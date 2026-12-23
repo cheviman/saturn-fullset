@@ -3,9 +3,10 @@
  *    Description:  The first list disc's forms and record (#983, #989): a list whose draw starts as soon as the variable
  *                  or the fixed mode is set, and whether its draw ends. Shared by main.c and
  *                  sdk/tests/vdp1_first_list.py, which parses this file.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      23-12-2026
- *    Modified:     23-12-2026 (0.2.0: the fixed mode's forms, #989)
+ *    Modified:     23-12-2026 (0.2.1: a line of the V blank the console's VCNT has, #989);
+ *                  23-12-2026 (0.2.0: the fixed mode's forms, #989)
  *    Author:       Sebastian Toyos
  *
  *    Setting the mode asks for a frame buffer change, which comes within the H-blank-in after VBLANK-OUT (#604). A list
@@ -41,8 +42,10 @@
 #define FL_FORM_FIXED_OLD	6
 #define FL_FORMS		7
 
-// The lines a fixed form's call is made at: the display's start, middle and end, and the V blank (224 lines shown)
-#define FL_CALL_LINES		2, 100, 200, 240
+// The lines a fixed form's call is made at: the display's start, middle and end, and the V blank (224 lines shown).
+// In the blank the console's VCNT goes from 224 to about 232 and then from 489 to 511 (#604): 0.2.0 waited for line 240
+// and never left "measuring..." there.
+#define FL_CALL_LINES		2, 100, 200, 228
 
 // ---------- The trials ----------
 #define FL_TRIALS		16

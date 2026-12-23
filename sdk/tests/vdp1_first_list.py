@@ -10,9 +10,10 @@ Description:  The first list disc's script (#983, #989): runs sdk/tests/vdp1_fir
               disc doesn't start its lists soon enough to see the fault (on the console 5 of 16 of the first one's did).
               Before #983 no list of the first two ended either, on both natives tried (29c9953e and
               saturn-chevoz#329's).
-Version:      0.2.0
+Version:      0.2.1
 Created:      23-12-2026
-Modified:     23-12-2026 (0.2.0: the fixed mode's forms, #989)
+Modified:     23-12-2026 (0.2.1: the disc's line of the V blank, #989);
+              23-12-2026 (0.2.0: the fixed mode's forms, #989)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list [--out FOLDER] [emulator options]

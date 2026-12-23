@@ -290,6 +290,9 @@ vdp2_tvmd_vcount_get(void)
 /// @brief Waits until VCNT matches the given scanline, accounting for double-density interlace.
 /// @chip VDP2 (VCNT, TVMD)
 /// @details In double-density interlace the counter is shifted right by 1 to get the line number.
+/// A line VCNT never holds is waited for for ever. In the V blank the console's counter jumps: with 224 lines on NTSC it
+/// goes from 224 to about 232 and then from 489 to 511 (US Model 2, #604), so a wait for line 240 doesn't return. The
+/// native emulator counts 224 to 262 there and returns (#989).
 /// @param scanline The line number to wait for (masked to 0-1023).
 ///
 /// ### Example

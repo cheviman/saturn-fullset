@@ -3,9 +3,10 @@
  *    Description:  The first list disc (#983, #989): sets the variable or the fixed mode, starts a list at once and says
  *                  whether its draw ends, in each of the forms of vdp1_first_list_test.h. Shown on the screen for a
  *                  console and left in VDP2 VRAM for sdk/tests/vdp1_first_list.py.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      23-12-2026
- *    Modified:     23-12-2026 (0.2.0: the fixed mode's forms, #989)
+ *    Modified:     23-12-2026 (0.2.1: a line of the V blank the console's VCNT has, #989);
+ *                  23-12-2026 (0.2.0: the fixed mode's forms, #989)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,7 +17,7 @@
 
 #include "vdp1_first_list_test.h"
 
-#define VERSION "vdp1_first_list 0.2.0 (#989)"
+#define VERSION "vdp1_first_list 0.2.1 (#989)"
 
 // The preamble's commands: system clip, user clip, local coordinates (vdp1_env.c)
 #define PREAMBLE_COUNT	3
