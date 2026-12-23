@@ -872,8 +872,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the first gap from the kind's end, then the oldest out; 1.7 % and 5.9 % with this one; 4 to 5 % and 9 % with a region
   for each kind; 1.1 % and 4.1 % if any free bytes would do, the floor. `texture_cache_add` stays as it was, the one for
   textures of one kind: it walks none of them, and evicts the oldest. The new add walks the textures between the end and
-  the place, by address. //? What that costs with 150 and 600 textures held is `sdk/tests/texture_cache_cost.py`'s to
-  say.
+  the place, by address: with 150 textures held and its records in high work RAM an add costs 51 microseconds into a gap
+  at its own end, 88 evicting what lies there and 306 into a gap behind all of them; with 600, 50, 88 and 1078
+  (`sdk/tests/texture_cache_cost.py`, on the emulator with the console's memory costs. //? The console hasn't run it).
 - **Tile sets and sprite sheets are our own code, not satconv** (Sebas, 20-11-2026, #129). libyaul's satconv
   (Nathan Misner) already converts BMP sprites, tiles and maps, but it is GPLv3 and the SDK is MIT, and Janus
   leaves it out for that (`sdk/janus/README.md`). satasset writes the formats from the hardware's own (the VDP

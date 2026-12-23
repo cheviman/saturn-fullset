@@ -333,10 +333,11 @@ texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0,
 /// - It fails: that second look, over every texture held, once. Until the next frame or texture_cache_remove(), the
 ///   adds of a size known not to fit fail at once; so does every add while every texture is kept.
 ///
-/// //? Still to be measured (sdk/tests/texture_cache_cost.py gives them on the native): microseconds an add with 1400
-/// textures held, the records in high work RAM: ____ with a gap that fits, ____ evicting, ____ for a frame's first
-/// failure; in low work RAM: ____, ____ and ____. Before #968 an add walked every texture held: 1.4 to 4.3 ms each on
-/// the native with 1400 records in low work RAM (OutRunners' port).
+/// Measured on the emulator, not on the console (sdk/tests/texture_cache_cost.py, 23-12-2026, chevoz fb2acf6d with the
+/// console's memory costs, the SH-2's cache purged before each call, 320 dots on NTSC): microseconds an add with 1400
+/// textures held, the records in high work RAM: 54 with a gap that fits, 113 evicting, 2204 for a frame's first
+/// failure; in low work RAM: 73, 150 and 6714. Before #968 an add walked every texture held: 1.4 to 4.3 ms each on
+/// the native with 1400 records in low work RAM (OutRunners' port). //? The console hasn't run it.
 ///
 /// The key must not be in the cache already (find it first): a debug build asserts it.
 ///
@@ -383,10 +384,10 @@ texture_cache_entry_t *texture_cache_add(texture_cache_t *cache, uint32_t key0, 
 /// that fails walks them all, once: until the next frame or texture_cache_remove(), the adds of either function of a
 /// size known not to fit fail at once.
 ///
-/// //? Still to be measured (sdk/tests/texture_cache_cost.py gives them on the native): microseconds an add with 150
-/// and with 600 textures held, the records in high work RAM: ____ and ____ into a gap at its own end, ____ and ____
-/// evicting what lies there, ____ and ____ into a gap at the other end, behind every texture; in low work RAM: ____ and
-/// ____, ____ and ____, ____ and ____.
+/// Measured on the emulator, not on the console, as texture_cache_add()'s: microseconds an add with 150 and with 600
+/// textures held, the records in high work RAM: 51 and 50 into a gap at its own end, 88 and 88 evicting what lies
+/// there, 306 and 1078 into a gap at the other end, behind every texture; in low work RAM: 67 and 64, 109 and 109, 803
+/// and 3038. The walk is some 46 cycles a texture in high work RAM and 132 in low. //? The console hasn't run it.
 ///
 /// The key must not be in the cache already (find it first): a debug build asserts it.
 ///
