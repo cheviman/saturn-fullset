@@ -6062,7 +6062,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     `saturn_video_file(... RATE 170)` for a video to be played from the disc.
   - **The native** (Windows, BIOS 1.01a (U); its drive seeks in 7 ms, #634): a 320x224 video's frames appear -8 to
     +20 ms from their time in the sound, none late, 20 s of a picture with noise at the full rate included (master
-    alone: 9.9 ms a field in the mean, 22 at most). A drive held 4 s is one underrun of the sound and 22 frames late,
+    alone: 10 ms a field in the mean, 22 at most). A drive held 4 s is one underrun of the sound and 22 frames late,
     61 ms at most, while the ring and the feed fill again, both counted.
   - Not measured: the console and its drive (#324), so the margin above is arithmetic; PAL; Linux and macOS.
 - **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
