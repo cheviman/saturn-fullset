@@ -40,9 +40,11 @@
 #define BLOCK_SAMPLES		SCSP_SOUND_RING_BLOCK
 #define CHANNELS_MAX		SCSP_SOUND_FEED_CHANNELS_MAX
 
-// The sectors taken from the CD block in an update at most, about 1 ms each: 235 KB/s (200 of picture and 44.1 kHz
-// stereo's QOA) need 2 an update at 60 a second. Filling the ring at the start takes more.
-#define UPDATE_SECTORS		4
+// The sectors taken from the CD block in an update at most, about 1 ms each. 2 an update at 60 a second are 240 KB/s,
+// past what a 2x drive's figures leave a video; more in each made frames late (video.h's sample: 19 of 120 with 4).
+// With the ring under half full, after a stall of the drive, REFILL_SECTORS. Filling the ring at the start takes more.
+#define UPDATE_SECTORS		2
+#define REFILL_SECTORS		4
 #define START_SECTORS		16
 // The sectors in the CD block below which the next range is asked for: 0.2 s at 235 KB/s, the drive's seek being some
 // 0.11 s (#34's console figures).
@@ -501,15 +503,29 @@ _sound_decode(void)
 	__qoa_feed_decode(&_video.qoa, __qoa_feed_slices(_video.file.info.sound_rate, updates, more));
 }
 
+// The sectors this update takes: more while the ring is under half full.
+static uint32_t
+_takes(void)
+{
+	const uint32_t voice = _needed(&_video.voice);
+	const uint32_t picture = _needed(&_video.picture);
+	const uint32_t oldest = (voice < picture) ? voice : picture;
+
+	if (oldest != UINT32_MAX && (int32_t)(_video.put - oldest) < (int32_t)(_video.ring_size / 2)) {
+		return REFILL_SECTORS;
+	}
+	return UPDATE_SECTORS;
+}
+
 // What another read's turn does: the drive's commands and the sound, not the picture.
 static void
 _work(void)
 {
-	_video.drive.reads.takes = UPDATE_SECTORS;
+	_video.drive.reads.takes = _takes();
 	__drive_step(false);
 	_sound_decode();
-	__drive_finish();
 	__drive_take_allow(true);
+	__drive_finish();
 }
 
 // ---------- The clock ----------
@@ -1364,12 +1380,14 @@ codec_video_play_update(void)
 
 	_least();
 	__drive_client_tick(&_video.drive);
-	_video.drive.reads.takes = (_video.state == CODEC_VIDEO_PLAY_STARTING) ? START_SECTORS : UPDATE_SECTORS;
+	_video.drive.reads.takes = (_video.state == CODEC_VIDEO_PLAY_STARTING) ? START_SECTORS : _takes();
 	__drive_step(false);
 	_sound_decode();
 	_picture(now);
-	__drive_finish();
+	// The sound's decoding ends with the takes off (qoa_feed.c), and the picture's takes more than a sector a field:
+	// on again before the wait, which then takes up to UPDATE_SECTORS. Left off, a field took one, under 120 KB/s.
 	__drive_take_allow(true);
+	__drive_finish();
 
 	// The file ended before the video did.
 	if (_video.put >= (_video.file.sectors - 1) * SECTOR_SIZE && !_video.open && _video.released == _video.decoded &&
