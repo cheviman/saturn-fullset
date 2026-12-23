@@ -5058,15 +5058,36 @@ and 1 to 3 kept frames, checked after every call against the test's own list of 
 may lie over another, off 20H bytes (CMDSRCA's boundary, ST-013-R3 §6.5, p. 103) or past its region's end; a texture
 used by one of the kept frames may never be evicted; nothing may be evicted while a gap and a record are free; an
 add may fail only when evicting every evictable texture would leave no gap that fits or no record, and then evicts
-nothing; and the counts must be the test's. Its controls build copies of the cache with one line changed, a texture
-of the frame before taken as evictable, a gap one unit short taken as fitting, and no eviction for room, and each
-must be caught by its own check ([`tests/texture_cache/texture_cache_test.c`](tests/texture_cache/texture_cache_test.c)).
-`LIBLAYER2D` points it at another copy of the layer:
+nothing; and the counts must be the test's. The gap lists must hold just the gaps between the textures, and the
+evictions and failures may pass a best fit's on the same workloads by a tenth at most (#968). Its controls build copies
+of the cache with one line changed, a texture of the frame before taken as evictable, a gap one unit short taken as
+fitting, no eviction for room, what a new texture leaves of its gap put in no list, and each eviction counted twice, and
+each must be caught by its own check
+([`tests/texture_cache/texture_cache_test.c`](tests/texture_cache/texture_cache_test.c)).
+
+`texture_cache_add_end` (#988) has the same workloads with textures of two kinds, one that stays from the low end and
+one that goes by from the high one: each must land at the place nearest its end that no kept texture lies on, by the
+test's own search, and evict what lay there and nothing else. By hand it has the case it is for: eight textures of the
+two kinds in a full region, where `texture_cache_add` finds no run for a large one and this places it. Its six controls:
+the frame before's texture taken as evictable, every texture taken as the end of a run, a texture beside the new one
+evicted too, the wrong side of the gap, what is left of the gap put in the wrong list, and the highest texture
+forgotten. `LIBLAYER2D` points the test at another copy of the layer:
 
 ```
 cmake -S sdk/tests/texture_cache -B build/texture_cache
 cmake --build build/texture_cache --config Release
 ctest --test-dir build/texture_cache -C Release --output-on-failure
+```
+
+What the texture cache costs: `texture_cache_cost.py` builds a disc that times `texture_cache_add` with 100, 400 and
+1400 textures held (#968) and `texture_cache_add_end` with 150 and 600 (#988), the records in high and in low work RAM,
+and runs it on the native. With a gap that fits, an add at 1400 textures may cost 1.2 times what it costs at 100; so may
+one from an end into a gap there, at 600 against 150. One to a gap at the other end walks every texture, and is
+reported. The controls are walks: one of every texture must cost at least 8 times more at 1400 than at 100, and what the
+far gap costs over the near one at least 3 times more at 600 than at 150.
+
+```
+python3 sdk/tests/texture_cache_cost.py build/sdk
 ```
 
 The check of the 2D layer's VDP2 banks and cycle patterns (liblayer2d's `plane_banks`, #123): for every

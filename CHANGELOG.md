@@ -43,6 +43,8 @@ with the last release's and fails on one that isn't.
   `cd_block_on()` hold and start the block, and `cd_block_cdda_play()` takes an audio CD's track 1.
 - **liblayer2d: a cache of VDP1 textures of any size** (#904). `texture_cache.h` keeps the textures a game streams in
   a region of VDP1 VRAM, by the program's own key, and evicts the oldest that no frame in flight uses.
+  `texture_cache_add_end()` (#988) places a texture from the end of the region the program says: the long-lived ones
+  from one and the short-lived from the other, so the room between them stays in one piece.
 - **libgame2d: `drawTriangle()` and `drawQuad()`** (#872). A filled triangle or quadrangle for one VDP1 command, in
   the camera and cut by the screen as `drawLine()`.
 - **libjanus: the VDP1's frame buffer change held for the VDP2 commit** (#906).

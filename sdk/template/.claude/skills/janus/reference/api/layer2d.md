@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.3
+	Version:      0.1.4
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -199,7 +199,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `TEXTURE_CACHE_UNIT` — 20H: where a character starts (CMDSRCA); sizes round up to it.
 - `TEXTURE_CACHE_KEPT_FRAMES_DEFAULT` — 2: the list being built and the one the VDP1 draws.
 - `TEXTURE_CACHE_GAP_LISTS` — the cache's lists of gaps by size; a program doesn't use it.
-- `texture_cache_entry_t` — key, vram, size, used_at, user (the program's word); the rest is the cache's. 44 bytes a texture held, plus 344 for the `texture_cache_t`.
+- `texture_cache_entry_t` — key, vram, size, used_at, user (the program's word); the rest is the cache's. 44 bytes a texture held, plus 348 for the `texture_cache_t`.
 - `texture_cache_stats_t` — hits, misses, evictions, failures, record_failures, entries, bytes_used, largest_gap.
 - `texture_cache_init(cache, base, size, records, record_count, kept_frames)` — region and work-RAM records; -1 on a bad argument.
 - `texture_cache_clear(cache)` — drops every texture; frame and counts stay.
@@ -207,6 +207,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `texture_cache_frame_get(cache)` — the current frame.
 - `texture_cache_find(cache, key0, key1, key2)` — the texture or NULL; a hit marks it used by this frame.
 - `texture_cache_add(cache, key0, key1, key2, size)` — places it, evicting the oldest unkept ones if needed; NULL (and nothing evicted) when the kept ones leave no room. The program writes the texture. Cost: no walk of the textures held, with a gap that fits or evicting; a frame's first failure walks them all, and the same or larger sizes then fail at once until the next frame. //? Microseconds still to be measured (#968, `sdk/tests/texture_cache_cost.py` in Janus's repository): ____ with a gap that fits, ____ evicting, ____ failing first, at 1400 textures.
+- `texture_cache_end_t` — `TEXTURE_CACHE_END_LOW` or `TEXTURE_CACHE_END_HIGH`: the region's first byte up, or its last byte down.
+- `texture_cache_add_end(cache, key0, key1, key2, size, end)` — places it from that end: in the first run of gaps and unkept textures that holds it, evicting only what lies there; NULL (and nothing evicted) when no run does. For textures of two kinds, the long-lived from one end and the short-lived from the other: with `texture_cache_add` the long-lived scatter, and large ones then find no room. With one kind use `texture_cache_add`, which evicts the oldest. Cost: a walk of the textures between that end and the place. //? Microseconds still to be measured (#988, the same script): at 150 and 600 textures, ____ and ____ into a gap at its end, ____ and ____ into one behind every texture.
 - `texture_cache_remove(cache, texture)` — takes one out, kept or not.
 - `texture_cache_stats_get(cache, stats)` — the counts and the largest gap; walks every texture held, so not each frame.
 
