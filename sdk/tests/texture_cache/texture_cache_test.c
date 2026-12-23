@@ -10,9 +10,10 @@
  *                  gives and each texture it evicts checked against the model's own, and the case it was made for,
  *                  where texture_cache_add fails. The cache never writes the region, so the test gives it a fake base
  *                  it never dereferences and reads every address as an offset.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      21-12-2026
- *    Modified:     23-12-2026 (0.3.0: texture_cache_add_end's checks, and that no failed add evicts, #988);
+ *    Modified:     23-12-2026 (0.3.1: short_gap, a gap one unit short by hand, for control_overlap, #988);
+ *                  23-12-2026 (0.3.0: texture_cache_add_end's checks, and that no failed add evicts, #988);
  *                  21-12-2026 (0.2.0: the gap lists checked, and the comparison with a best fit, #968)
  *    Author:       Sebastian Toyos
  */
@@ -1292,6 +1293,66 @@ static int check_merge(void) {
 	return ok(name);
 }
 
+/* A gap one unit short, with a record free: A of one unit, a gap of SHORT_UNITS and C of one unit, all in one frame, so
+ * nothing can be evicted. A texture of one unit more than the gap must fail, and one of the gap's size goes in it. The
+ * two sizes share a list of gaps (32 and 33 units, TEXTURE_CACHE_GAP_LISTS), so it is the gap's own size the cache has
+ * to compare, not its list. A cache that takes the short gap puts the texture over C, or past the region's end when the
+ * gap is the last thing in it. */
+#define SHORT_UNITS 32
+
+static int check_short_gap(void) {
+	const char *name = "short_gap";
+	enum { A = 1, B, C, D, E };
+
+	cache_reset((SHORT_UNITS + 2) * UNIT, 8, 2);
+	next_frame();
+	if ((do_add(name, A, 0, 0, UNIT) != 0) || (do_add(name, B, 0, 0, SHORT_UNITS * UNIT) != 0) ||
+	    (do_add(name, C, 0, 0, UNIT) != 0) || (check_state(name) != 0)) {
+		return 1;
+	}
+	if ((held_of(A) == NULL) || (held_of(B) == NULL) || (held_of(C) == NULL) || (held_of(A)->offset != 0) ||
+	    (held_of(B)->offset != UNIT) || (held_of(C)->offset != ((SHORT_UNITS + 1) * UNIT))) {
+		return failf(name, "A, B and C not placed at units 0, 1 and %u", (unsigned)(SHORT_UNITS + 1));
+	}
+	/* B taken out leaves the gap; the find that gives its record counts a hit. */
+	texture_cache_entry_t *b = texture_cache_find(&g_cache, B, 0, 0);
+	if (b == NULL) {
+		return failf(name, "B is not found");
+	}
+	g_hits++;
+	texture_cache_remove(&g_cache, b);
+	held_remove_at((uint32_t)(held_of(B) - g_held));
+	if (check_state(name) != 0) {
+		return 1;
+	}
+	if ((do_add(name, D, 0, 0, (SHORT_UNITS + 1) * UNIT) != 0) || (check_state(name) != 0)) {
+		return 1;
+	}
+	if ((held_of(D) != NULL) || (g_failures != 1)) {
+		return failf(name, "a texture of %u units did not fail with a gap of %u", (unsigned)(SHORT_UNITS + 1),
+		    (unsigned)SHORT_UNITS);
+	}
+	if ((do_add(name, E, 0, 0, SHORT_UNITS * UNIT) != 0) || (check_state(name) != 0)) {
+		return 1;
+	}
+	if ((held_of(E) == NULL) || (held_of(E)->offset != UNIT)) {
+		return failf(name, "a texture of the gap's %u units did not go in it", (unsigned)SHORT_UNITS);
+	}
+
+	/* The same gap at the region's end. */
+	cache_reset((SHORT_UNITS + 1) * UNIT, 8, 2);
+	next_frame();
+	if ((do_add(name, A, 0, 0, UNIT) != 0) || (do_add(name, D, 0, 0, (SHORT_UNITS + 1) * UNIT) != 0) ||
+	    (check_state(name) != 0)) {
+		return 1;
+	}
+	if ((held_of(D) != NULL) || (g_failures != 1)) {
+		return failf(name, "a texture of %u units did not fail with a gap of %u at the region's end",
+		    (unsigned)(SHORT_UNITS + 1), (unsigned)SHORT_UNITS);
+	}
+	return ok(name);
+}
+
 /* The texture of this key must be held at this unit of the region. */
 static int check_at(const char *name, const char *when, uint32_t k0, uint32_t unit) {
 	const held_t *h = held_of(k0);
@@ -1492,6 +1553,7 @@ static const test_t g_tests[] = {
 	{ "init", check_init },
 	{ "two_frames", check_two_frames },
 	{ "merge", check_merge },
+	{ "short_gap", check_short_gap },
 	{ "compare", check_compare },
 	{ "random_ends", check_random_ends },
 	{ "ends", check_ends },

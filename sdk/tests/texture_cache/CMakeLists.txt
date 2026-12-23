@@ -5,9 +5,10 @@
 #               more evictions nor failures than a best fit makes, but for a tenth (#968); and the adds from one end of
 #               the region (#988) in the first run from it, evicting only what lies there. Its controls build copies
 #               of the cache with each of those errors put in by hand, and each must be caught by its own check.
-# Version:      0.3.0
+# Version:      0.3.1
 # Created:      21-12-2026
-# Modified:     23-12-2026 (0.3.0: the six controls of texture_cache_add_end, #988);
+# Modified:     23-12-2026 (0.3.1: control_overlap by the test's short_gap, #988);
+#               23-12-2026 (0.3.0: the six controls of texture_cache_add_end, #988);
 #               21-12-2026 (0.2.0: the gap lists' control and the comparison's, #968)
 # Author:       Sebastian Toyos
 
@@ -74,11 +75,13 @@ texture_cache_control(kept random
 	"return (cache->frame - e->used_at) < cache->kept_frames;"
 	"return (cache->frame - e->used_at) < (cache->kept_frames - 1);"
 	"FAIL [^\n]*kept texture evicted")
-# A gap one unit short is taken as fitting, so a texture lies over the next or past the region's end.
-texture_cache_control(overlap random
+# A gap one unit short is taken as fitting, so a texture lies over the next or past the region's end. By the case made
+# for it, where a record is free: in the random workloads the add may find that gap with every record kept, and then it
+# places nothing and counts a failure for its record that is one for room, which the counts' check sees first.
+texture_cache_control(overlap short_gap
 	"if (_gap_above(cache, i) >= bytes) {"
 	"if ((_gap_above(cache, i) + TEXTURE_CACHE_UNIT) >= bytes) {"
-	"FAIL [^\n]*(overlaps|outside the region)")
+	"FAIL short_gap: overlaps")
 # No eviction for room: an add fails whenever no gap fits as things stand.
 texture_cache_control(avoidable random
 	"if (!fits && !_room_reachable(cache, bytes)) {"
