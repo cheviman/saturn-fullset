@@ -3,11 +3,13 @@
  *    Description:  What the 2D layer's texture cache costs (#968): the FRT ticks of texture_cache_add on the master with
  *                  100, 400 and 1400 textures held, its records in high and in low work RAM, when a gap fits, when it
  *                  evicts and when it fails, beside a walk of the textures held, whose cost is known to grow with them.
+ *                  And those of texture_cache_add_end (#988) with 150 and 600 held, into a gap at its own end, over
+ *                  what lies there, and into a gap at the other end, behind every texture.
  *                  sdk/tests/texture_cache_cost.py builds it, runs it on the native emulator with --sci-out and reads
  *                  the lines.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     23-12-2026 (0.2.0: texture_cache_add_end's cases, #988)
  *    Author:       Sebastian Toyos
  *
  *    Each call is timed alone, at interrupt mask 15 and with the cache purged just before it. A game's adds are apart,
@@ -35,6 +37,9 @@
 #define TEST_PASSES		2
 #define TEST_COUNTS		3
 #define TEST_COUNT_MOST		1400
+/* texture_cache_add_end's counts: some 150 textures, as OutRunners' port holds in VDP1 VRAM (#988), and four times as
+ * many. */
+#define TEST_END_COUNTS		2
 /* Records over the textures held, a quarter: the holes of the gap that fits, and a spare for the evictions, which are
  * then for room and not for a record. */
 #define TEST_RECORDS(count)	((count) + ((count) / 4))
@@ -73,6 +78,7 @@ typedef struct {
 } test_sum_t;
 
 static const uint32_t _counts[TEST_COUNTS] = { 100, 400, TEST_COUNT_MOST };
+static const uint32_t _end_counts[TEST_END_COUNTS] = { 150, 600 };
 static const char * const _memory_names[TEST_MEMORIES] = { "high", "low" };
 
 /* On a cache line's boundary in both memories, so the two differ in nothing but the memory. */
@@ -103,6 +109,14 @@ _add(uint32_t size)
 	_key++;
 
 	return texture_cache_add(&_cache, _key, 0, 0, size);
+}
+
+static texture_cache_entry_t *
+_add_end(uint32_t size, texture_cache_end_t end)
+{
+	_key++;
+
+	return texture_cache_add_end(&_cache, _key, 0, 0, size, end);
 }
 
 static void
@@ -140,6 +154,23 @@ _time_add(uint32_t size, texture_cache_entry_t **texture)
 	cpu_cache_purge();
 	cpu_perf_start(&perf);
 	*texture = _add(size);
+	cpu_perf_stop(&perf);
+	cpu_intc_mask_set(mask);
+
+	return cpu_perf_ticks_get(&perf);
+}
+
+static uint32_t __attribute__((noinline))
+_time_add_end(uint32_t size, texture_cache_end_t end, texture_cache_entry_t **texture)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+	cpu_perf_t perf;
+
+	cpu_intc_mask_set(TEST_MASK_ALL);
+	cpu_perf_clear(&perf);
+	cpu_cache_purge();
+	cpu_perf_start(&perf);
+	*texture = _add_end(size, end);
 	cpu_perf_stop(&perf);
 	cpu_intc_mask_set(mask);
 
@@ -304,6 +335,77 @@ _case_fail(texture_cache_entry_t *records, uint32_t count, test_sum_t *first, te
 	return true;
 }
 
+/* texture_cache_add_end into a gap: count textures from the low end up, all of them kept, and a gap for any picture
+ * over them. From the high end the gap is the first thing the add meets (near), and from the low one it is behind every
+ * texture (far): the same gap and the same sizes, so what far costs over near is the walk of count textures. Each
+ * texture is taken out again. The region is filled with texture_cache_add, which puts each texture on the one before,
+ * the room being one gap, and doesn't walk them. */
+static bool
+_case_end_gap(texture_cache_entry_t *records, uint32_t count, texture_cache_end_t end, test_sum_t *sum)
+{
+	if (!_cache_set(records, count, (count + 1) * TEST_UNITS_MOST, 1)) {
+		return false;
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		if (_add(_size_next()) == NULL) {
+			return false;
+		}
+	}
+
+	for (uint32_t i = 0; i < TEST_ADDS; i++) {
+		texture_cache_entry_t *texture;
+
+		_sum_add(sum, _time_add_end(_size_next(), end, &texture));
+
+		if (texture == NULL) {
+			return false;
+		}
+
+		texture_cache_remove(&_cache, texture);
+	}
+
+	return true;
+}
+
+/* texture_cache_add_end over what lies at its end (over): a full region, then an add a frame with none kept, so each
+ * goes to the end itself and evicts the one before it, and as many more as it is larger. The first is not timed: it may
+ * find the room the filling left there. */
+static bool
+_case_end_over(texture_cache_entry_t *records, uint32_t count, test_sum_t *sum)
+{
+	if (!_cache_set(records, count, count * TEST_UNITS_MEAN, 1)) {
+		return false;
+	}
+
+	/* Everything is kept in the first frame, so the first add that no gap fits fails: the region is full. */
+	while (_add(_size_next()) != NULL) {
+	}
+
+	texture_cache_frame_next(&_cache);
+
+	if (_add_end(_size_next(), TEXTURE_CACHE_END_HIGH) == NULL) {
+		return false;
+	}
+
+	const uint32_t evictions = _cache.evictions;
+
+	for (uint32_t i = 0; i < TEST_ADDS; i++) {
+		texture_cache_entry_t *texture;
+
+		texture_cache_frame_next(&_cache);
+		_sum_add(sum, _time_add_end(_size_next(), TEXTURE_CACHE_END_HIGH, &texture));
+
+		if (texture == NULL) {
+			return false;
+		}
+	}
+
+	sum->evictions = _cache.evictions - evictions;
+
+	return true;
+}
+
 static void
 _print(uint32_t pass, test_memory_t memory, uint32_t count, const char *what, const test_sum_t *sum)
 {
@@ -354,6 +456,43 @@ _count_run(uint32_t pass, test_memory_t memory, texture_cache_entry_t *records, 
 	return true;
 }
 
+static bool
+_end_count_run(uint32_t pass, test_memory_t memory, texture_cache_entry_t *records, uint32_t count)
+{
+	test_sum_t near = { 0 };
+	test_sum_t over = { 0 };
+	test_sum_t far = { 0 };
+
+	if (!_case_end_gap(records, count, TEXTURE_CACHE_END_HIGH, &near)) {
+		printf("bad %s %lu near\n", _memory_names[memory], (unsigned long)count);
+		return false;
+	}
+
+	near.evictions = _cache.evictions;
+	near.held = _cache.entries;
+
+	if (!_case_end_over(records, count, &over)) {
+		printf("bad %s %lu over\n", _memory_names[memory], (unsigned long)count);
+		return false;
+	}
+
+	over.held = _cache.entries;
+
+	if (!_case_end_gap(records, count, TEXTURE_CACHE_END_LOW, &far)) {
+		printf("bad %s %lu far\n", _memory_names[memory], (unsigned long)count);
+		return false;
+	}
+
+	far.evictions = _cache.evictions;
+	far.held = _cache.entries;
+
+	_print(pass, memory, count, "near", &near);
+	_print(pass, memory, count, "over", &over);
+	_print(pass, memory, count, "far", &far);
+
+	return true;
+}
+
 void
 main(void)
 {
@@ -397,6 +536,13 @@ main(void)
 			const test_memory_t memory = (test_memory_t)(at / TEST_COUNTS);
 
 			good = _count_run(pass, memory, records[memory], _counts[at % TEST_COUNTS]);
+		}
+
+		for (uint32_t k = 0; good && (k < (TEST_MEMORIES * TEST_END_COUNTS)); k++) {
+			const uint32_t at = ((pass & 1) == 0) ? k : ((TEST_MEMORIES * TEST_END_COUNTS) - 1 - k);
+			const test_memory_t memory = (test_memory_t)(at / TEST_END_COUNTS);
+
+			good = _end_count_run(pass, memory, records[memory], _end_counts[at % TEST_END_COUNTS]);
 		}
 	}
 
