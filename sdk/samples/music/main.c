@@ -57,6 +57,17 @@
 #ifdef MUSIC_MAC_CONTROL
 // The MAC control (#424): the BIOS's call that sets an SCU vector's handler (scu/ic.h), which this one calls itself.
 #define BIOS_SCU_IHR_SET	0x06000300
+
+// What a handler that multiplies leaves in MACL. The SMPC's own stopped multiplying with #919, and the control with it.
+static scu_ic_ihr_t _smpc_ihr;
+static volatile uint32_t _factor = 3;
+
+static void
+_multiplying_handler(void)
+{
+	_factor = _factor * _factor;
+	_smpc_ihr();
+}
 #endif
 
 static const char * const _state_names[] = {
@@ -193,11 +204,12 @@ main(void)
 	input_init();
 	cpu_perf_init();
 #ifdef MUSIC_MAC_CONTROL
-	// The SMPC's handler straight in the BIOS's table, without Janus's entry (scu_ic_entries.sx), as scu_ic_ihr_set
-	// set it before #424: the handler multiplies (smpc_peripheral.c's two buffers), and the QOA decoder it stops
-	// between a MULS.W and its STS MACL takes its product. The sample's check must fail.
+	// A handler that multiplies and calls the SMPC's, straight in the BIOS's table, without Janus's entry
+	// (scu_ic_entries.sx), as scu_ic_ihr_set set it before #424: the QOA decoder it stops between a MULS.W and its
+	// STS MACL takes its product. The sample's check must fail.
+	_smpc_ihr = scu_ic_ihr_get(SCU_IC_INTERRUPT_SYSTEM_MANAGER);
 	((void (*)(uint32_t, scu_ic_ihr_t))*(volatile uint32_t *)BIOS_SCU_IHR_SET)(SCU_IC_INTERRUPT_SYSTEM_MANAGER,
-	    scu_ic_ihr_get(SCU_IC_INTERRUPT_SYSTEM_MANAGER));
+	    _multiplying_handler);
 #endif
 
 	// The sound driver and the CD block first; then the file, found once; and its play.

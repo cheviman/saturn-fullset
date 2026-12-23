@@ -446,8 +446,11 @@ int32_t codec_stream_sound_init(uint32_t sound, const codec_stream_config_t *con
 /// ### Example
 /// @code{.c}
 /// // while the music plays at index 0
+/// codec_stream_file_t voice_file;
 /// const codec_stream_play_t play = { .level = 0, .pan = 0, .loop = false };
-/// (void)codec_stream_sound_play(1, &voice_file, &play);
+/// if (codec_stream_file_open("VOICE.QOA", &voice_file) == CODEC_STREAM_OK) {
+/// 	(void)codec_stream_sound_play(1, &voice_file, &play);
+/// }
 /// @endcode
 int32_t codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play);
 

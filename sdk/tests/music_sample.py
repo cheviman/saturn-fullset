@@ -19,7 +19,7 @@ run, and more of the loop.
 The control, --control with the music_control disc: its loop begins a step of the tune later, and the check must fail
 at the first sample that isn't the same. It passes when it does.
 
-The MAC control, --mac-control with the music_mac_control disc (#424): the SMPC's handler is set straight in the
+The MAC control, --mac-control with the music_mac_control disc (#424): a handler round the SMPC's is set straight in the
 BIOS's table, whose dispatcher doesn't keep MACH and MACL, and the handler multiplies; the QOA decoder it stops between
 a MULS.W and its STS MACL takes the handler's product, one wrong prediction the LMS carries. Where that lands depends
 on when the interrupts come, so the check must fail somewhere, not at a given sample. It passes when it does.

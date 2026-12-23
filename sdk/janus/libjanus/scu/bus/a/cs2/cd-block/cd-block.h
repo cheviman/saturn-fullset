@@ -231,6 +231,7 @@ extern int cd_block_transfer_data_post(uint16_t offset, uint16_t buffer_number);
 ///
 /// ### Example
 /// @code{.c}
+/// static uint8_t sector[CDFS_SECTOR_SIZE];
 /// int ret = cd_block_transfer_data_take(sector, CDFS_SECTOR_SIZE);
 /// @endcode
 extern int cd_block_transfer_data_take(uint8_t *output_buffer, uint32_t length);

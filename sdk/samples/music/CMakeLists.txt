@@ -2,7 +2,7 @@
 # Description:  The music sample (#17): music.wav (make_music.py) is encoded as QOA and put on the disc
 #               (saturn_qoa_file), and plays from there, looped to the sample. Its check, sdk/tests/music_sample.py,
 #               holds the sound against the file; the control disc's loop begins in the wrong place, and must
-#               fail. The MAC control (#424) has the SMPC's handler straight in the BIOS's table, which doesn't keep
+#               fail. The MAC control (#424) has a handler round the SMPC's straight in the BIOS's table, which doesn't keep
 #               MACH and MACL for the decoder, and must fail too. music_voice plays voice.wav over it, on the stream's
 #               second sound (#487). sdk/CMakeLists.txt adds this folder only when the 68k toolchain is there
 #               (saturn_m68k_found).

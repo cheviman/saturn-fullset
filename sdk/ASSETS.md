@@ -87,6 +87,7 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/ember_tide/title.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/water.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
+| `sdk/samples/music/voice.wav` | made for this repository by `make_music.py` (#487) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
 | `sdk/samples/palette/cells256.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
 | `sdk/samples/pcm/tone16.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
@@ -111,6 +112,7 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/game2d/band.png` | made for this repository by `make_rotmap_assets.py` (f5af4ba8, #720) | CC0-1.0 |
 | `sdk/tests/game2d/beam.png` | made for this repository by `make_effects_maps.py` (32e83fe7, #718) | CC0-1.0 |
 | `sdk/tests/game2d/checker.png` | made for this repository by `make_rotmap_assets.py` (f5af4ba8, #720) | CC0-1.0 |
+| `sdk/tests/game2d/checker_big.png` | made for this repository by `make_rotmap_assets.py` (#857) | CC0-1.0 |
 | `sdk/tests/game2d/fog.png` | made for this repository by `make_effects_maps.py` (32e83fe7, #718) | CC0-1.0 |
 | `sdk/tests/game2d/glow.png` | made for this repository by `make_blend_assets.py` (01da1bff, #721) | CC0-1.0 |
 | `sdk/tests/game2d/ground.png` | made for this repository by `make_blend_assets.py` (01da1bff, #721) | CC0-1.0 |
