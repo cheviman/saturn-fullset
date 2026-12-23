@@ -4,9 +4,10 @@
 #               failure that evicting could have avoided, the lists of gaps holding just the gaps there are, and no
 #               more evictions nor failures than a best fit makes, but for a tenth (#968). Its controls build copies
 #               of the cache with each of those five errors put in by hand, and each must be caught by its own check.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      21-12-2026
-# Modified:     21-12-2026 (0.2.0: the gap lists' control and the comparison's, #968)
+# Modified:     23-12-2026 (0.2.1: control_overlap by "compare", #979);
+#               21-12-2026 (0.2.0: the gap lists' control and the comparison's, #968)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:
@@ -72,8 +73,10 @@ texture_cache_control(kept random
 	"return (cache->frame - e->used_at) < cache->kept_frames;"
 	"return (cache->frame - e->used_at) < (cache->kept_frames - 1);"
 	"FAIL [^\n]*kept texture evicted")
-# A gap one unit short is taken as fitting, so a texture lies over the next or past the region's end.
-texture_cache_control(overlap random
+# A gap one unit short is taken as fitting, so a texture lies over the next or past the region's end. By "compare",
+# not "random": since #968 random's add finds that gap with every record kept, and the counts' check fails before any
+# texture lies over another. #988's test of its own (short_gap) replaces this when it lands.
+texture_cache_control(overlap compare
 	"if (_gap_above(cache, i) >= bytes) {"
 	"if ((_gap_above(cache, i) + TEXTURE_CACHE_UNIT) >= bytes) {"
 	"FAIL [^\n]*(overlaps|outside the region)")

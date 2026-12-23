@@ -1,9 +1,10 @@
 /**
  *    Name:         jsym.c
  *    Description:  Reads the crash screen's symbol table (jsym.h), on the Saturn and in satsym.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      18-11-2026
- *    Modified:     02-12-2026 (#398: the inlined calls)
+ *    Modified:     23-12-2026 (0.3.1: MSVC's C4701 on call, #978);
+ *                  02-12-2026 (#398: the inlined calls)
  *    Author:       Sebastian Toyos
  */
 
@@ -425,7 +426,13 @@ bool jsym_inline(const jsym_t *sym, uint32_t address, uint32_t level, jsym_inlin
 		return false;
 
 	// Out from it, one call a level. Every parent comes before its call, so the walk ends.
+#if defined(_MSC_VER)
+	// The loop below always reads call or returns (c.bad), which MSVC does not see: without a value it warns C4701.
+	// GCC for the SH-2 gets none, as it would add 10 instructions here (#978).
+	jsym_call_t call = { 0 };
+#else
 	jsym_call_t call;
+#endif
 	uint32_t want = best;
 	for (uint32_t k = 0u; ; k++) {
 		c.p = rows;
