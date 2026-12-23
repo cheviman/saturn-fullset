@@ -10,6 +10,10 @@ this repository names the commit and the issue that brought it, and the script t
 taken from elsewhere names its author and its source, and is CC0 there too. `sdk/tests/assets_cc0.py` checks the table
 against the files git tracks: a file with no row, a row with no file, or a licence other than CC0-1.0 fails it.
 
+A game's own sounds need no preparing: `saturn_add_asset(<program> <file> USE menu|game|voice|effect)` takes a WAV, or
+with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it for that use
+([`README.md`](README.md), "Sound and video codecs").
+
 | File | Where it came from | Licence |
 |---|---|---|
 | `sdk/samples/asset/picture.png` | made for this repository (0d3d8e3, #33) | CC0-1.0 |

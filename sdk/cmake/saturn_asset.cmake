@@ -1,16 +1,57 @@
 # Name:         saturn_asset.cmake
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27)
-# Version:      0.2.1
+# Version:      0.3.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     22-12-2026 (0.2.1: paths keep a Windows short name, #20); 22-12-2026 (0.2.0: LOSS, SILENCE and LOOP, #974)
+# Modified:     22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
+#               0.2.0: LOSS, SILENCE and LOOP, #974)
 # Author:       Sebastian Toyos
+
+# What a sound is for, USE (#50): the format, the most its rate and its channels may be, from the table of
+# docs/decisions.md ("A setting for each use"). menu: a menu has both SH-2s and the drive to itself; game: 256 kbps,
+# beside the game; voice: 32 kHz mono, which speech measured better at than 22.05; effect: PCM in sound RAM, at the
+# source's own rate (what band an effect needs is its own, and RATE auto picks a rate from it). Sets <prefix>_format,
+# _rate and _channels in the caller; _rate is empty for effect. who names the caller in the error.
+function(_saturn_audio_use who use prefix)
+	if(use STREQUAL "menu")
+		set(_setting qoa 44100 2)
+	elseif(use STREQUAL "game")
+		set(_setting qoa 39600 2)
+	elseif(use STREQUAL "voice")
+		set(_setting qoa 32000 1)
+	elseif(use STREQUAL "effect")
+		set(_setting pcm "" 1)
+	else()
+		message(FATAL_ERROR "${who}: USE '${use}' isn't one of menu, game, voice and effect")
+	endif()
+	list(GET _setting 0 _format)
+	list(GET _setting 1 _rate)
+	list(GET _setting 2 _channels)
+	set(${prefix}_format ${_format} PARENT_SCOPE)
+	set(${prefix}_rate "${_rate}" PARENT_SCOPE)
+	set(${prefix}_channels ${_channels} PARENT_SCOPE)
+endfunction()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT" "LANGUAGES;SORT_MATERIAL")
+		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
+		"LANGUAGES;SORT_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
+	endif()
+	# USE gives FORMAT, RATE and CHANNELS; RATE and CHANNELS given win.
+	if(DEFINED arg_USE)
+		_saturn_audio_use("saturn_add_asset(${name})" "${arg_USE}" _use)
+		if(arg_FORMAT AND NOT arg_FORMAT STREQUAL _use_format)
+			message(FATAL_ERROR "saturn_add_asset(${name}): USE ${arg_USE} is FORMAT ${_use_format}, not ${arg_FORMAT}")
+		endif()
+		set(arg_FORMAT ${_use_format})
+		if(NOT DEFINED arg_RATE AND _use_rate)
+			set(arg_RATE ${_use_rate})
+		endif()
+		if(NOT DEFINED arg_CHANNELS)
+			set(arg_CHANNELS ${_use_channels})
+		endif()
 	endif()
 	if(NOT arg_FORMAT)
 		message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT is required")

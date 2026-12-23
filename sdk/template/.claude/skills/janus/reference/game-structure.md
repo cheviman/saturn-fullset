@@ -78,7 +78,8 @@ Past about 630 KB each 100 KB is 20 frames more: 50 sectors at a 2x drive's 150 
 console's logo hides is #915's run.
 
 - **Everything linked into the program is read at boot**: its code, its data and every `saturn_add_asset` (satasset
-  writes a header and an array the program links; only QOA has a disc file, `saturn_qoa_file`). A disc file of a
+  writes a header and an array the program links; only QOA has a disc file, `saturn_qoa_file`, which takes `USE
+  game|menu|voice` as `saturn_add_asset` does). A disc file of a
   converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
 - **Code per mode goes in overlays** (#905, sdk/README.md's "Code overlays"): `saturn_add_overlay(<program> <NAME>
   SOURCES ...)` before the program and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")`

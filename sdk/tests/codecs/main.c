@@ -4,9 +4,9 @@
  *                  whole and time it (run_sh2.c, or run_m68k.c on the SCSP's 68000), writes the times, the samples'
  *                  hash, and the heap and the stack it took to VDP2 VRAM for sdk/tests/audio_codecs.py, and shows them on
  *                  the screen for a console.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     22-12-2026 (0.2.0: the hash reads ok or BAD, for a console's photo, #50)
  *    Author:       Sebastian Toyos
  */
 
@@ -26,7 +26,7 @@
 #include "linked.h"
 #endif
 
-#define TITLE		"codecs 0.1.0 (#50): " CODECS_DECODER
+#define TITLE		"codecs 0.2.0 (#50): " CODECS_DECODER
 
 #define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(0, CODECS_RECORD_OFFSET))
 // The back screen's colour word, the last word of bank B1 (tests/jobs's BACK_VRAM).
@@ -108,14 +108,14 @@ _show(void)
 		    (unsigned long)(us / US_PERCENT), (unsigned long)((us % US_PERCENT) / (US_PERCENT / 10)));
 		dbgio_printf("\x1b[%lu;1H %5lu Hz x%lu %08lX %s", (unsigned long)(row + 1), (unsigned long)rate,
 		    (unsigned long)w[CODECS_C_CHANNELS], (unsigned long)w[CODECS_C_HASH],
-		    (w[CODECS_C_HASH] == _clips[n].hash) ? "= host" : "! host");
+		    (w[CODECS_C_HASH] == _clips[n].hash) ? "ok" : "BAD");
 		dbgio_printf("\x1b[%lu;1H start %lu piece %lu heap %luK stk %luK", (unsigned long)(row + 2),
 		    (unsigned long)(_us(w[CODECS_C_START]) / US_MS), (unsigned long)_us(w[CODECS_C_PIECE]),
 		    (unsigned long)_kb(w[CODECS_C_HEAP]), (unsigned long)_kb(w[CODECS_C_STACK]));
 	}
 	dbgio_printf("\x1b[%d;1Hus/s: for a second of sound; start: ms", NOTES_ROW);
 	dbgio_printf("\x1b[%d;1Hpiece: the longest %d samples, in us", NOTES_ROW + 1, CODECS_PIECE);
-	dbgio_printf("\x1b[%d;1Hcomplete!", NOTES_ROW + 2);
+	dbgio_printf("\x1b[%d;1Hok: the PC's samples    complete!", NOTES_ROW + 2);
 }
 
 void

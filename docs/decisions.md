@@ -5616,7 +5616,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     | menu music | QOA 44.1 kHz stereo: 285 kbps, 20.9% of an SH-2 | a menu has the SH-2s and the drive to itself: QOA's best, NMR -12.3 dB, 10.8% of frames disturbed. Vorbis is better and takes 2.2 SH-2 |
     | in-game music | QOA 39.6 kHz stereo: 256 kbps, 18.8%, on the slave (#49) | 2.1 points of an SH-2 and 29 kbps less than 44.1, at 19.6% disturbed against 10.8%. 32 kHz saves 3.6 points more and disturbs half the frames (51.1%): only for a game that can't give 18.8% |
     | effect | 16-bit PCM in sound RAM, mono (`FORMAT pcm`) | a slot plays it from sound RAM as often as it's asked, with no SH-2 time: no codec. QOA would only shrink it on the disc, decoded once when it's loaded |
-    | voice | QOA 22.05 kHz mono: 71 kbps, 5.3% | the cheapest stream, beside the music. `//?` The table's quality is music's (99.9% disturbed at 22.05 kHz, 59% at 32): how much of speech's narrower band it disturbs wasn't measured, and the listening decides between it and 32 kHz mono (104 kbps, 7.6%) |
+    | voice | QOA 32 kHz mono: 104 kbps, 7.6% (22.05 kHz until 22-12-2026) | speech measured better at 32 than at 22.05: the entry on `USE`, below |
 
     Music and a voice streamed at once is `codec/stream.h`'s two sounds (#487, below). An effect's rate is what its
     band needs: not measured.
@@ -5627,6 +5627,47 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     difference heard. Then `Q39S` (in-game music), `Q32S`, and `Q22M` and `Q32M` against a voice. Each file plays at
     its own rate (39.6, 32, 22.05 kHz), which the player resamples for the output, as the SCSP's slots do to 44.1 kHz.
     Not done: the listening, and a voice track to measure and listen to.
+- **`USE` says what a sound is for, and a voice is QOA 32 kHz mono** (22-12-2026, #50).
+  - `USE menu|game|voice|effect` on `saturn_add_asset` and `saturn_qoa_file` gives the table above; the table is
+    in `saturn_asset.cmake`. `RATE` and `CHANNELS` given win, a `FORMAT` other than the use's is refused, and
+    `saturn_qoa_file` refuses `effect`, which is no file. There is no cutscene use: a video's sound is the video
+    codec's (#400).
+  - **An effect from any format.** `pcm` took only a mono 8- or 16-bit WAV. `satasset pcm --channels 1`, which
+    `effect` passes, converts anything else `qoa` reads to mono 16 bits at 44.1 kHz at most; the WAV `pcm` took stays
+    byte for byte. A converted WAV's loop (smpl chunk) isn't carried over, so it is refused instead of lost.
+  - **Speech, measured** with Windows's own voices (Zira, en-US, and Sabina, es-MX; 29 s each, made for this and not
+    in the repository), `codecs/host/quality.c` against the 48 kHz file, English / Spanish:
+
+    | rate, mono | kbps | CPU | QOA: SNR | QOA: NMR | QOA: disturbed | the rate alone: NMR | disturbed |
+    |---|---|---|---|---|---|---|---|
+    | 44.1 kHz | 143 | 10.5% | 42.5 / 43.8 dB | 0.6 / -0.1 dB | 85 / 84% | -34.0 / -34.4 dB | 0 / 0% |
+    | 32 kHz | 104 | 7.6% | 37.8 / 38.5 dB | 8.2 / 7.2 dB | 95 / 91% | -28.0 / -27.5 dB | 0.3 / 0.5% |
+    | 22.05 kHz | 71 | 5.3% | 32.4 / 32.3 dB | 13.3 / 11.0 dB | 98 / 96% | -16.6 / -15.6 dB | 9.4 / 12.2% |
+
+  - **32 kHz**: QOA's noise comes 4 to 5 dB less over the mask than at 22.05, and the lower rate by itself (the PCM
+    that is encoded) disturbs 0.5% of frames at most where 22.05 disturbs 9 to 12%. It costs 2.3 points of an SH-2 and
+    33 kbps more. The ABX listening can put it back at 22.05.
+  - QOA's noise is over the mask on speech where it is under it on the four music tracks (-5.5 dB at 22.05 kHz
+    mono). `//?` Why wasn't looked for: speech's narrow band and pauses leave a flat noise little to hide under.
+  - `//?` These voices have next to nothing above 10 kHz (-36 to -48 dB above 7.8 kHz, under -55 above 11), so they
+    don't say what 22.05 takes from recorded speech. A third voice, Raul (es-MX), renders at 16 kHz and measures
+    the same at every rate.
+  - **The ABX set** is outside the repository (`round-av/abx/`, `LEEME.md`): menu, game, and voice at 32 and 22.05 kHz
+    in both languages, 16 trials a pair. The CD tracks of the earlier runs aren't on this machine and the repository's
+    CC0 sounds are 8-bit at 22 kHz or less or short effects, so menu and game use the sound `audio_codecs.py` makes.
+  - **Test**: `sdk/tests/asset_use.py`, `USE` against the same settings by hand, byte for byte, from a WAV, an MP3,
+    an Ogg, a FLAC and an MP4, the refused names, and the error without ffmpeg. Windows.
+  - **The console's discs** are `codecs_qoa` and `codecs_vorbis` with `V236` alone (`audio_codecs.py <build> --disc
+    qoa --disc vorbis --setting V236 --build-only`), one screen each, every clip's hash `ok` or `BAD` against the
+    PC's. The native's figures for them (Windows, BIOS 1.01a (U), the made sound's first 3 s):
+
+    | clip | Q44S | Q39S | Q32S | Q44M | Q32M | Q22M | V236 |
+    |---|---|---|---|---|---|---|---|
+    | CPU of an SH-2 | 20.6% | 18.5% | 15.0% | 10.4% | 7.5% | 5.2% | 188.3% |
+    | start | 4.8 ms | 4.7 ms | 4.8 ms | 2.4 ms | 2.4 ms | 2.4 ms | 406 ms |
+
+  - **Not done**: the console's run, the ABX listening, and `asset_use.py` on Linux and macOS.
+
 - **Streamed sound is QOA from the disc, through a ring that the 68000 clears behind the slots** (30-11-2026,
   #17). `codec/stream.h` plays up to two sounds (#487), looped to the sample; under it, `scsp_sound_feed_*`
   (`scsp.h`) plays what a program writes. The costs are the native's (Windows, BIOS 1.01a (U)), at 26.8 MHz and for

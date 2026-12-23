@@ -2073,7 +2073,34 @@ libcodec decodes the sound that satasset's `qoa` format encodes (#50): QOA, abou
 integer decoder that costs 21% of one SH-2 for it, 8 KB of program and no heap. `saturn_add_asset(<program> <sound>
 FORMAT qoa [RATE <hz>] [CHANNELS 1|2])` takes a WAV, or through ffmpeg an MP3, an Ogg, a FLAC or an MP4's sound, and
 links the encoded sound into the program (`LIBRARIES codec`, `codec/qoa.h`). The source may be from 173 Hz to 384 kHz,
-and a sample that isn't a finite number is refused (#371, `tools/asset/audio.h` has the reasons):
+and a sample that isn't a finite number is refused (#371, `tools/asset/audio.h` has the reasons).
+
+Instead of `FORMAT`, `RATE` and `CHANNELS`, `USE` says what the sound is for (#50); `RATE` and `CHANNELS` given still
+win:
+
+| `USE` | what it gives | for |
+|---|---|---|
+| `menu` | QOA 44.1 kHz stereo (285 kbps, 20.9% of an SH-2) | menu music |
+| `game` | QOA 39.6 kHz stereo (256 kbps, 18.8%) | music while the game runs |
+| `voice` | QOA 32 kHz mono (104 kbps, 7.6%) | speech |
+| `effect` | 16-bit PCM mono in sound RAM, at the source's own rate up to 44.1 kHz (`FORMAT pcm`, no SH-2 time) | effects |
+
+```cmake
+saturn_add_asset(mygame menu.mp3 USE menu)
+saturn_add_asset(mygame jump.ogg USE effect)     # const uint16_t jump[], for the SCSP's slots
+saturn_qoa_file(_line line.flac NAME LINE.QOA USE voice)
+```
+
+There is no cutscene use: a video's sound goes with the video codec. Why each setting is this one is in
+`docs/decisions.md`. [`asset_use.py`](tests/asset_use.py) checks that `USE` and the same settings by hand give the
+same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused and that a sound that needs
+ffmpeg says so:
+
+```
+python3 sdk/tests/asset_use.py build/sdk
+```
+
+To play the decoded sound:
 
 ```c
 #include <codec/qoa.h>
@@ -2092,7 +2119,7 @@ Each channel is decoded on its own, as many slices at a time as the program want
 starts from nothing, so a sound can be streamed, entered or looped at any frame.
 
 The tests measure what a Saturn can decode, on the native emulator until a console's run, and leave the discs for one
-with `--build-only`. [`audio_codecs.py`](tests/audio_codecs.py) runs QOA on the SH-2 (assembly and C) and on the
+with `--build-only`; `--setting` keeps a disc to the settings named (`--disc vorbis --setting V236`). [`audio_codecs.py`](tests/audio_codecs.py) runs QOA on the SH-2 (assembly and C) and on the
 68000, Vorbis (Tremor) and FLAC (dr_flac), each at lower and lower settings, checks every sample against the host's
 decoder, and prints CPU, RAM and quality; without `--music` it makes its own sound, and real music gives the figures
 that matter. [`video.py`](tests/video.py) runs H.264 baseline (h264bsd) the same way, every frame checked against
@@ -2181,7 +2208,7 @@ the sample: music, or long voices. One plays at a time. `saturn_qoa_file` encode
 `codec/stream.h` plays it (`LIBRARIES codec`, and `saturn_add_sound_driver`):
 
 ```cmake
-saturn_qoa_file(_theme theme.ogg NAME THEME.QOA)   # and RATE and CHANNELS, as FORMAT qoa takes them
+saturn_qoa_file(_theme theme.ogg NAME THEME.QOA USE game)   # or RATE and CHANNELS, as FORMAT qoa takes them
 saturn_add_disc(mygame SOURCES main.c LIBRARIES codec FILES "${_theme}")
 saturn_add_sound_driver(mygame)
 ```

@@ -5,9 +5,9 @@ Description:  Measures the audio codecs a Saturn could play (issue #50): encodes
               lowered setting, decodes it on this machine and on the native emulator with the same decoders, checks
               that both give the same samples, and prints the table: bit rate, CPU for each second of sound, RAM, and
               the quality against the original. --build-only leaves the discs for a console.
-Version:      0.1.3
+Version:      0.2.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+Modified:     22-12-2026 (0.2.0: --setting, a disc of some settings, for a console, #50), 16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -25,7 +25,7 @@ The times are the native's until the console's run. The 68000's are the native's
 sound RAM: no slot plays while it decodes.
 
     py sdk/tests/audio_codecs.py <repository's build of the sdk> [--third-party FOLDER] [--fetch] [--music WAV]...
-        [--seconds N] [--disc NAME]... [--build-only] [--control flip] [--keep FOLDER]
+        [--seconds N] [--disc NAME]... [--setting NAME]... [--build-only] [--control flip] [--keep FOLDER]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
 It needs ffmpeg on PATH, for its Vorbis and FLAC encoders. The candidates' decoders are not in the repository:
@@ -324,6 +324,8 @@ def main():
 		help="measure this sound (any file satasset takes); the first one goes on the discs")
 	parser.add_argument("--seconds", type=float, default=SECONDS, help=f"of the first sound, on the discs (default {SECONDS})")
 	parser.add_argument("--disc", action="append", choices=[d for d in DISCS if d != "none"], help="only these discs")
+	parser.add_argument("--setting", action="append", choices=list(SETTINGS),
+		help="a disc that has any of these runs only those it has (a console's disc of one setting)")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop: for a console")
 	parser.add_argument("--control", choices=["flip"], help="flip a byte of a QOA clip on the disc: its hash must be another")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
@@ -365,7 +367,12 @@ def main():
 	base.mkdir(parents=True, exist_ok=True)
 	discs = args.disc or [d for d in DISCS if d != "none"]
 	if args.control:
+		if args.setting:
+			print("codecs: --control takes every setting, not --setting")
+			return 2
 		discs = ["qoa"]
+	# Each disc's settings: all of its own, or those of them --setting names.
+	settings = {d: [n for n in DISCS[d][0] if n in (args.setting or [])] or DISCS[d][0] for d in DISCS}
 	failures = []
 	try:
 		if args.fetch:
@@ -390,13 +397,13 @@ def main():
 		clip = base / "clip.wav"
 		Run.out(ffmpeg, "-v", "error", "-y", "-i", sounds[0], "-t", args.seconds, "-c:a", "pcm_s16le", clip)
 
-		wanted = [n for n in SETTINGS if any(n in DISCS[d][0] for d in discs)]
+		wanted = [n for n in SETTINGS if any(n in settings[d] for d in discs)]
 		encoded = {}
 		expected = {}
 		for name in wanted:
 			encoded[name] = encoder.encode(name, clip, base / "clips")
 		for disc in discs:
-			names, decoder = DISCS[disc]
+			names, decoder = settings[disc], DISCS[disc][1]
 			clips = []
 			for name in names:
 				wav = base / "clips" / f"{name}.{decoder}.wav"
@@ -408,7 +415,8 @@ def main():
 					reference = base / "clips" / f"{SETTINGS[name][1]}-{SETTINGS[name][2]}.dec.wav"
 					if wav.read_bytes() != reference.read_bytes():
 						failures.append(f"{name}: libcodec's samples ({decoder}) are not the reference decoder's")
-			if disc == "qoa":
+			# The linked sound is one of the settings: it goes where that one does.
+			if disc == "qoa" and LINKED_AS in names:
 				clips.append((LINKED, None, expected[(disc, LINKED_AS)][3]))
 			clips_write(base / "discs-clips", disc, clips)
 		shutil.copyfile(clip, base / "discs-clips" / "linked.wav")
@@ -470,10 +478,11 @@ def main():
 			div = 8 << (2 * words[h["W_CLOCK_DIV"]])
 			ms = div * 1000.0 / CLOCK_HZ[words[h["W_CLOCK"]]]
 			size = program_size(size_tool, base / "build" / f"codecs_{disc}.elf") - base_size
+			linked = disc == "qoa" and LINKED_AS in settings[disc]
 			if disc == "qoa":
-				# The linked sound is the disc's, not the decoder's.
-				size -= encoded[LINKED_AS].stat().st_size
-			for n, clip_name in enumerate(DISCS[disc][0] + ([LINKED] if disc == "qoa" else [])):
+				# The linked sound is the disc's, not the decoder's. The program links it whether a clip reads it or not.
+				size -= (base / "build" / "codecs_qoa.assets" / "linked.qoa").stat().st_size
+			for n, clip_name in enumerate(settings[disc] + ([LINKED] if linked else [])):
 				name = LINKED_AS if clip_name == LINKED else clip_name
 				w = words[h["W_CLIP"] + n * h["CLIP_WORDS"]:][:h["CLIP_WORDS"]]
 				rate, channels, samples, digest, _ = expected[(disc, name)]
