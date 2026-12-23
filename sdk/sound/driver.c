@@ -144,11 +144,11 @@ ca_model_key_on(uint16_t slot)
 /* The slot MSLC picks, and the sample requests seen since it was written (MONITOR_SAMPLES at most). What each slot's CA
  * gave when it was last read, and whether it was read since the slot's last key on (a bit each).
  *
- * A read of CA right after MSLC changes isn't the new slot's: //? the console's run of sdk/samples/music with its
- * voice (#990, 23-12-2026, US Model 2) stopped following the music's slots as soon as a third slot was fed, and the native
- * gives the same screen with a driver whose read gives the slot MSLC had before (SOUND_DRIVER_MODEL_CA_LATE). ST-077-R2
- * p. 88-89 says nothing of a wait, and how long it takes isn't measured: sdk/tests/sound_ca asks the console. The SCSP
- * goes over its 32 slots once a sample, so the driver leaves MSLC alone for two whole samples before it reads CA, and
+ * A read of CA right after MSLC changes gives the slot MSLC had before: on the console (US Model 2, 23-12-2026,
+ * sdk/tests/sound_ca) in 48 changes of 48, and the read after it, 0.29 samples later, the new slot's. So the driver that
+ * read it at once lost the music's slots as soon as a third was fed (#990). ST-077-R2 p. 88-89 says nothing of a wait.
+ * //? The probe writes MSLC always just after a sample request: elsewhere in the sample it isn't measured. The SCSP goes
+ * over its 32 slots once a sample, so the driver leaves MSLC alone for two whole samples before it reads CA, and
  * does the rest of its work meanwhile: MONITOR_SAMPLES requests, since the first can come at once. */
 #define MONITOR_SAMPLES		3
 static uint16_t monitored;

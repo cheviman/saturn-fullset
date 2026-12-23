@@ -118,7 +118,23 @@
 #define AST_W_HANDLER		(AST_W_SECOND_UNDERRUNS + 1)
 #define AST_W_HANDLER_INSIDE	(AST_W_HANDLER + 1)
 #define AST_W_HANDLER_FAILED	(AST_W_HANDLER + 2)
-#define AST_RECORD_WORDS	(AST_W_HANDLER + 3)
+// AST_READS's and AST_TWO's steps of the other reads, in their order: for each, the time it took in us, sound 1's underruns
+// so far, and the least samples ahead of sound 0 and of sound 1 so far.
+#define AST_W_STAGES		(AST_W_HANDLER + 3)
+#define AST_STAGE_WORDS		4
+#define AST_STAGE_START		0	/* a second of the sounds alone */
+#define AST_STAGE_FIND		1	/* cdfs_path_find() */
+#define AST_STAGE_BIG		2	/* DATA.BIN in one read */
+#define AST_STAGE_BIG_HASH	3	/* its hash and half a second */
+#define AST_STAGE_SMALL		4	/* the single sectors */
+#define AST_STAGE_FOPEN		5	/* fopen(), with its cd_block_init() */
+#define AST_STAGE_FREAD		6	/* DATA.BIN by fread() */
+#define AST_STAGE_FREAD_HASH	7	/* its hash and half a second */
+#define AST_STAGE_LOAD		8	/* fs_load() of the packed file */
+#define AST_STAGE_LOAD_AFTER	9	/* its hash and a second */
+#define AST_STAGE_EMPTIED	10	/* cd_block_init() and a second and a half */
+#define AST_STAGES		11
+#define AST_RECORD_WORDS	(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
 
 // AST_READS's results, in order.
 #define AST_READ_SECTORS	0

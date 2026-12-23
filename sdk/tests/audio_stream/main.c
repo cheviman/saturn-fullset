@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.7
+ *    Version:      0.1.8
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.1.7: two sounds at once and a CD command from a handler, #487, #951);
+ *    Modified:     23-12-2026 (0.1.8: where in the other reads a sound runs out, #487);
+ *                  22-12-2026 (0.1.7: two sounds at once and a CD command from a handler, #487, #951);
  *                  16-12-2026 (0.1.6: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.1.5: where the first bad header was; 0.1.4: the transfers answered WAIT;
  *                  0.1.3: the last failed transfer; 0.1.2: read_again by its reason, #821);
@@ -162,7 +163,7 @@ _record(void)
 static void
 _show(void)
 {
-	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.7 (#17), disc %d\n\n", AST_DISC);
+	dbgio_printf("\x1b[2J\x1b[1;1Hstreamed sound 0.1.8 (#17), disc %d\n\n", AST_DISC);
 	dbgio_printf("state %lu  frame %lu  failed %lu\n", (unsigned long)RECORD[AST_W_STATE],
 	    (unsigned long)_frames, (unsigned long)RECORD[AST_W_FAILED]);
 	dbgio_printf("underruns %lu, silent blocks %lu\n", (unsigned long)RECORD[AST_W_STATS],
@@ -175,6 +176,30 @@ _show(void)
 	    (unsigned long)RECORD[AST_W_STATS + 7]);
 	dbgio_printf("resumed %lu, read again %lu\n", (unsigned long)RECORD[AST_W_STATS + 8],
 	    (unsigned long)RECORD[AST_W_STATS + 9]);
+#if AST_DISC == AST_TWO
+	// In place of the reads again's reasons, once the disc is done: each step of the other reads.
+	if (RECORD[AST_W_DONE] == AST_DONE) {
+		static const char * const names[AST_STAGES] = { "alone", "find", "big", "hash", "small", "fopen", "fread",
+		    "hash", "load", "after", "empty" };
+
+		dbgio_printf("step       ms under least 0      1\n");
+		for (uint32_t s = 0; s < AST_STAGES; s++) {
+			const volatile uint32_t * const stage = &RECORD[AST_W_STAGES + s * AST_STAGE_WORDS];
+
+			dbgio_printf("%-6s %6lu %5lu %7lu %6lu\n", names[s], (unsigned long)(stage[0] / 1000),
+			    (unsigned long)stage[1], (unsigned long)stage[2], (unsigned long)stage[3]);
+		}
+		dbgio_printf("snd 1 under %lu+%lu again %lu irq err %lu\n", (unsigned long)RECORD[AST_W_SECOND_UNDERRUNS],
+		    (unsigned long)RECORD[AST_W_SECOND], (unsigned long)RECORD[AST_W_SECOND + 9],
+		    (unsigned long)RECORD[AST_W_HANDLER_FAILED]);
+		for (uint32_t i = 0; i < AST_RESULTS; i++) {
+			dbgio_printf("%08lX%s", (unsigned long)RECORD[AST_W_RESULTS + i], (i % 3 == 2) ? "\n" : " ");
+		}
+		dbgio_printf("complete!");
+		dbgio_flush();
+		return;
+	}
+#endif
 	dbgio_printf("again: fewer %lu more %lu xfer %lu frame %lu\n", (unsigned long)RECORD[AST_W_STATS + 10],
 	    (unsigned long)RECORD[AST_W_STATS + 11], (unsigned long)RECORD[AST_W_STATS + 12],
 	    (unsigned long)RECORD[AST_W_STATS + 13]);
@@ -385,6 +410,26 @@ _file_hash(uint32_t *words, uint32_t size)
 	return hash;
 }
 
+// A step of the other reads is over: its time and what the sounds have come to, and the next one's time begins.
+static void
+_stage(uint32_t stage)
+{
+	volatile uint32_t * const words = &RECORD[AST_W_STAGES + stage * AST_STAGE_WORDS];
+	codec_stream_stats_t stats;
+
+	cpu_perf_stop(&_wall);
+	words[0] = cpu_perf_us_get(&_wall);
+	codec_stream_stats_get(&stats);
+	words[2] = stats.samples_ahead_min;
+#if AST_TWO_SOUNDS
+	codec_stream_sound_stats_get(1, &stats);
+	words[1] = stats.underruns;
+	words[3] = stats.samples_ahead_min;
+#endif
+	cpu_perf_clear(&_wall);
+	cpu_perf_start(&_wall);
+}
+
 static void
 _reads(void)
 {
@@ -396,13 +441,19 @@ _reads(void)
 	if (data == NULL) {
 		return;
 	}
+	cpu_perf_clear(&_wall);
+	cpu_perf_start(&_wall);
 	_run(60);
+	_stage(AST_STAGE_START);
 
 	// The whole file in one read: 3.3 s of a 2x drive, as long as the CD block's sectors for the sound last.
 	CHECK(cdfs_path_find("DATA.BIN", &entry) == 0 && entry.size == AST_DATA_SIZE);
+	_stage(AST_STAGE_FIND);
 	CHECK(cd_block_sectors_read(entry.starting_fad, data, entry.size) == 0);
+	_stage(AST_STAGE_BIG);
 	RECORD[AST_W_RESULTS + AST_READ_SECTORS] = _file_hash(data, AST_DATA_SIZE);
 	_run(30);
+	_stage(AST_STAGE_BIG_HASH);
 
 	// Single sectors, each far from the one before.
 	uint32_t hash = AST_FNV_OFFSET;
@@ -415,23 +466,29 @@ _reads(void)
 		_run(2);
 	}
 	RECORD[AST_W_RESULTS + AST_READ_SMALL] = hash;
+	_stage(AST_STAGE_SMALL);
 
 	// The first fopen() calls cd_block_init(), which empties every partition, the sound's too; fread() then reads a
 	// sector at a time.
 	FILE * const f = fopen("DATA.BIN", "rb");
 
 	CHECK(f != NULL);
+	_stage(AST_STAGE_FOPEN);
 	if (f != NULL) {
 		CHECK(fread(data, 1, AST_DATA_SIZE, f) == AST_DATA_SIZE);
 		fclose(f);
+		_stage(AST_STAGE_FREAD);
 		RECORD[AST_W_RESULTS + AST_READ_FOPEN] = _file_hash(data, AST_DATA_SIZE);
 	}
 	_run(30);
+	_stage(AST_STAGE_FREAD_HASH);
 
 	// A packed file: its read, and the time it takes to unpack.
 	CHECK(fs_load("PACK.BIN", data, AST_PACK_SIZE, &size) == FS_LOAD_OK && size == AST_PACK_SIZE);
+	_stage(AST_STAGE_LOAD);
 	RECORD[AST_W_RESULTS + AST_READ_FS_LOAD] = _file_hash(data, AST_PACK_SIZE);
 	_run(60);
+	_stage(AST_STAGE_LOAD_AFTER);
 
 	// Every partition emptied again, with the read ahead done.
 	codec_stream_stats_t stats;
@@ -444,6 +501,7 @@ _reads(void)
 	codec_stream_stats_get(&stats);
 	RECORD[AST_W_RESULTS + AST_READ_EMPTIED] = stats.read_again - before;
 	_run(60);
+	_stage(AST_STAGE_EMPTIED);
 	lwram_free(data);
 }
 #endif

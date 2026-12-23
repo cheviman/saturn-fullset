@@ -40,7 +40,8 @@ stale CA when there is one.
 
 0.3.0 (#990): the disc also writes MSLC with another playing slot, 48 times, and reads $408 at once: the read from which
 CA is the new slot's. The console's sound driver lost the music's slots when a third was fed, as if it weren't at once;
-//? how long it takes is what this asks the console. The native's is the new slot's from read 0, and the model's disc
+the console's answer (23-12-2026): the first read gives the old slot's in the 48, and the second, 0.29 samples later,
+the new one's. The native's is the new slot's from read 0, and the model's disc
 gives the old one for its first 4 reads, which the check must find.
 
     py sdk/tests/sound_ca.py <repository's build of the sdk> [--build-only] [--keep <folder>] [--frames N]
@@ -76,7 +77,7 @@ MODEL_STALE = 4
 # (#403), and the CA of the slot replayed after its release, read before its key on with its release over (#517).
 CONSOLE_STALE = 0
 CONSOLE_CA_RELEASED = 0
-# The read from which CA is the new slot's after a write to MSLC, on the native. //? The console's isn't measured (#990).
+# The read from which CA is the new slot's after a write to MSLC, on the native. The console's is 1 (#990).
 NATIVE_MSLC_READS = 0
 
 

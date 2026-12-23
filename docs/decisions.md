@@ -5899,8 +5899,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     idle slot's CA. The native follows since then: `SystemBus::_scspRefreshCa` reads CA 0 for a slot in its release
     whose envelope is off, on the read, not by clearing the phase (a key on clears it anyway). `//?` CA while the
     release still sounds, and that of a slot keyed on whose one-pass sample passed LEA, aren't measured: the native
-    gives its phase. `//?` Whether a read right after an MSLC write that changes the slot gives the old slot: no
-    case changes MSLC.
+    gives its phase. A read right after an MSLC write that changes the slot gives the old slot:
+    #990's entry.
   - **The check**: `emu/tests/scsp/readback.cpp` 0.3.0, `console_408_ca_*` (playing at CA 2, after the release, at
     the key on, a unit on); `sound_ca.py` 0.2.0 holds "replayed" to CA 0 before its key on in both discs (the model's
     acts only after a key on).
@@ -16251,8 +16251,12 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   sample requests (bit 10) have come, two whole samples at least. With one slot streaming it reads at every pass.
 - `audio_stream.py --control mslc_model` passes, and `--control mslc` (the read as it was) fails, both on the model.
   `sound_replay`, `sound_stream`, `song` and the ten discs of `audio_stream` pass (Windows).
-- `//?` How long the console takes isn't known: `tests/sound_ca` 0.2.0 asks it. Neither this driver nor that disc has run
-  on the console.
+- **The console's answer** (`tests/sound_ca` 0.2.0, US Model 2, 23-12-2026): in 48 changes of MSLC of 48, the first read gives
+  the old slot's CA and the second the new one's, at 3.46 reads a sample; none went back. The native gives the new one's
+  from the first. The driver's two samples are more than it needs, and cost nothing. `//?` The probe writes MSLC just after
+  a sample request, always: the delay elsewhere in the sample isn't measured.
+- **The music with its voice on the console**, with this driver: 14 loops, 1,179 sectors, 0 underruns, 0 reads again; the voice 32
+  plays and 0 underruns.
 
 ### A SAROO leaves nine CD commands unanswered (#991, 23-12-2026)
 
@@ -16266,7 +16270,9 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   `audio_stream.py --control unanswered_model` passes, and `--control unanswered` (the code as it was) fails at line 349.
 - `cd_read.py` fails on the native with this change (5, 2 and 1 frames missed in its three discs) and without it (12, 0
   and 3): not this change's.
-- `//?` Not run on the console.
+- **On the console** (23-12-2026): the disc two gives failed 0, the four files' hashes, 13 loops and 0 underruns of the music.
+  Sound 1, looping while the other reads go on, had one underrun, and none on either native: `//?` which read isn't
+  known. The disc's 0.1.8 shows each step (#995).
 
 ### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
 
