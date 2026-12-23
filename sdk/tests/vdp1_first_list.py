@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """
 Name:         vdp1_first_list.py
-Description:  The first list disc's script (#983): runs sdk/tests/vdp1_first_list on an emulator and reads its record from
-              the VDP2 VRAM dump. A list started as soon as vdp1_sync_interval_set(-1) returns must end, also with a
-              V-blank-in callback that lasts until the display. The disc's two controls set the mode as Janus did before
-              #983, and with the change written in the display: on the native none of their lists may end, or the disc
-              doesn't start its lists soon enough to see the fault (on the console 5 of 16 of the first control's did). Before #983 no list of the first two ended either, on both natives tried
-              (29c9953e and saturn-chevoz#329's).
-Version:      0.1.1
+Description:  The first list disc's script (#983, #989): runs sdk/tests/vdp1_first_list on an emulator and reads its
+              record from the VDP2 VRAM dump. A list started as soon as vdp1_sync_interval_set(-1) returns must end, also
+              with a V-blank-in callback that lasts until the display, and so must one started as soon as the fixed mode's
+              vdp1_sync_interval_set(1) or (3) returns, called at different lines of the field. The disc's three
+              controls ask for the change without waiting for it: as Janus did before #983, with the change written in the
+              display, and as the fixed mode's setter did before #989. On the native none of their lists may end, or the
+              disc doesn't start its lists soon enough to see the fault (on the console 5 of 16 of the first one's did).
+              Before #983 no list of the first two ended either, on both natives tried (29c9953e and
+              saturn-chevoz#329's).
+Version:      0.2.0
 Created:      23-12-2026
-Modified:     23-12-2026 (0.1.1: LINE_0 is a control when any list is cut, as on the console)
+Modified:     23-12-2026 (0.2.0: the fixed mode's forms, #989)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list [--out FOLDER] [emulator options]
@@ -22,11 +25,12 @@ import sys
 
 import framecheck
 
-# The program starts near frame 855 (#832); its 64 trials take 7 to 9 fields each.
-FRAMES = 1600
+# The program starts near frame 855 (#832); its 112 trials take 7 to 9 fields each.
+FRAMES = 2400
 VDP2_VRAM_SIZE = 0x80000
 # The forms, and whether their lists must end.
-FORMS = (("JANUS", True), ("HELD", True), ("LINE_0", False), ("LATE", False))
+FORMS = (("JANUS", True), ("HELD", True), ("LINE_0", False), ("LATE", False), ("FIXED_1", True), ("FIXED_3", True),
+	("FIXED_OLD", False))
 
 
 def parse_header(path):
@@ -37,7 +41,7 @@ def parse_header(path):
 
 
 def main(argv=None):
-	parser = argparse.ArgumentParser(description="The first list disc (#983).")
+	parser = argparse.ArgumentParser(description="The first list disc (#983, #989).")
 	parser.add_argument("build", help="the folder with vdp1_first_list.cue (build/sdk/tests/vdp1_first_list)")
 	parser.add_argument("--out", default=None, help="output folder (default: <build>/vdp1_first_list_out)")
 	framecheck.add_emulator_args(parser)
@@ -80,7 +84,7 @@ def main(argv=None):
 		want = trials if ends else 0
 		ok = irq == want and cef == want
 		failures += not ok
-		print("%s %-6s %d of %d lists ended, CEF set after %d; %s" % ("ok  " if ok else "FAIL", form, irq, trials, cef,
+		print("%s %-9s %d of %d lists ended, CEF set after %d; %s" % ("ok  " if ok else "FAIL", form, irq, trials, cef,
 			"every one must" if ends else "the control: none may"))
 	print("vdp1_first_list: %s" % ("FAIL %d" % failures if failures else "ok"))
 	return 1 if failures else 0

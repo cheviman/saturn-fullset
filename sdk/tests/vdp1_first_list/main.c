@@ -1,11 +1,11 @@
 /**
  *    Name:         main.c
- *    Description:  The first list disc (#983): sets the variable mode, starts a list at once and says whether its draw
- *                  ends, in each of the forms of vdp1_first_list_test.h. Shown on the screen for a console and left in
- *                  VDP2 VRAM for sdk/tests/vdp1_first_list.py.
- *    Version:      0.1.1
+ *    Description:  The first list disc (#983, #989): sets the variable or the fixed mode, starts a list at once and says
+ *                  whether its draw ends, in each of the forms of vdp1_first_list_test.h. Shown on the screen for a
+ *                  console and left in VDP2 VRAM for sdk/tests/vdp1_first_list.py.
+ *    Version:      0.2.0
  *    Created:      23-12-2026
- *    Modified:     23-12-2026 (0.1.1: LINE_0 is a control when any list is cut, as on the console)
+ *    Modified:     23-12-2026 (0.2.0: the fixed mode's forms, #989)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,7 +16,7 @@
 
 #include "vdp1_first_list_test.h"
 
-#define VERSION "vdp1_first_list 0.1.1 (#983)"
+#define VERSION "vdp1_first_list 0.2.0 (#989)"
 
 // The preamble's commands: system clip, user clip, local coordinates (vdp1_env.c)
 #define PREAMBLE_COUNT	3
@@ -37,7 +37,10 @@
 #define AT(row, col)	"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 #define CLEAR		"\x1b[2J"
 
-static const char * const _form_names[FL_FORMS] = { "janus ", "held  ", "line 0", "late  " };
+static const char * const _form_names[FL_FORMS] = { "janus ", "held  ", "line 0", "late  ", "fix 1 ", "fix 3 ", "old   " };
+// Whether each form's lists must end. FL_FORM_LINE_0 isn't judged by this: the console cuts only some of its lists.
+static const bool _form_ends[FL_FORMS] = { true, true, false, false, true, true, false };
+static const uint16_t _call_lines[] = { FL_CALL_LINES };
 
 // The draw ends, counted by the SCU's sprite draw end interrupt
 static volatile uint32_t _ends;
@@ -107,11 +110,25 @@ _list_put(void)
 }
 
 static void
-_mode_set(uint32_t form)
+_mode_set(uint32_t form, uint32_t trial)
 {
 	volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
 
+	// The fixed forms' call comes at a line of the field, a different one each trial
+	if (form >= FL_FORM_FIXED_1) {
+		vdp2_tvmd_vcount_wait(_call_lines[trial % (sizeof(_call_lines) / sizeof(*_call_lines))]);
+	}
+
 	switch (form) {
+		case FL_FORM_FIXED_1:
+			vdp1_sync_interval_set(1);
+			break;
+		case FL_FORM_FIXED_3:
+			vdp1_sync_interval_set(3);
+			break;
+		case FL_FORM_FIXED_OLD:
+			vdp1_ioregs->fbcr = FBCR_FCM_FCT;
+			break;
 		case FL_FORM_HELD:
 			_hold = true;
 			vdp1_sync_interval_set(-1);
@@ -138,11 +155,11 @@ _mode_set(uint32_t form)
 }
 
 static void
-_trial(uint32_t form)
+_trial(uint32_t form, uint32_t trial)
 {
 	volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
 
-	_mode_set(form);
+	_mode_set(form, trial);
 
 	const uint32_t ends = _ends;
 
@@ -169,7 +186,7 @@ main(void)
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
 
-	dbgio_printf(CLEAR AT(5, 1) VERSION AT(6, 1) "measuring, about 10 seconds...");
+	dbgio_printf(CLEAR AT(5, 1) VERSION AT(6, 1) "measuring, about 15 seconds...");
 	dbgio_flush();
 	vdp2_sync();
 	vdp2_sync_wait();
@@ -185,10 +202,10 @@ main(void)
 
 	_list_put();
 
-	// The forms in turn, so a drift in time reaches the four alike
+	// The forms in turn, so a drift in time reaches them all alike
 	for (uint32_t trial = 0; trial < FL_TRIALS; trial++) {
 		for (uint32_t form = 0; form < FL_FORMS; form++) {
-			_trial(form);
+			_trial(form, trial);
 		}
 	}
 
@@ -209,7 +226,7 @@ main(void)
 	bool ok = true;
 
 	for (uint32_t form = 0; form < FL_FORMS; form++) {
-		const uint32_t want = (form <= FL_FORM_HELD) ? FL_TRIALS : 0;
+		const uint32_t want = _form_ends[form] ? FL_TRIALS : 0;
 		const uint32_t ends = _record[FL_W_ENDS + form];
 
 		// FL_FORM_LINE_0 cuts some of its lists on the console and all of them on the native.

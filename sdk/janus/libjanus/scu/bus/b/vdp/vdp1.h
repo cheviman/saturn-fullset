@@ -174,7 +174,11 @@ extern void vdp1_sync_wait(void);
 /// returns once that change has come, past line 1 of the display (#983), so a list may start at once: one
 /// drawing at the change would be cut by it. The variable mode changes the frame buffers when the list has ended, or with the
 /// program's VDP2 commit: vdp1_sync_change_set().
-/// Positive: fixed mode with this interval; FBCR gets FCM and FCT.
+/// Positive: fixed mode with this interval. It writes FCM and FCT to FBCR at once and returns once that change has
+/// come (#989): called in the display, up to a field later; in the V blank, when that blank ends, about two lines into
+/// the display.
+/// Both waits, the variable mode's and this one's, poll the V counter and last up to a field or so: call this from
+/// the program, not from an interrupt or one of its callbacks.
 /// The variable mode erases the buffer it changes to in the V blank (VBE), and the blank has time for only the top
 /// rows of the screen: vdp1_sync_erase_rows_get(). Its list covers the rest itself with
 /// vdp1_sync_erase_cover_set(), or it keeps what earlier frames drew there (#924).

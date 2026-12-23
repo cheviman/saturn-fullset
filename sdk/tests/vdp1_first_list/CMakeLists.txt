@@ -1,7 +1,8 @@
 # Name:         CMakeLists.txt
-# Description:  The first list disc (#983): a list started as soon as the variable mode is set, and whether its draw ends.
+# Description:  The first list disc (#983, #989): a list started as soon as the variable or fixed mode is set, and
+#               whether its draw ends.
 #               Shown on the screen for a console and left in VDP2 VRAM for sdk/tests/vdp1_first_list.py.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      23-12-2026
 # Modified:     23-12-2026
 # Author:       Sebastian Toyos

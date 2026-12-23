@@ -16296,8 +16296,25 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   `log.py` (an interrupt's line cut in a character later in one program than in the other) and `crash_slave_hold` (48 FRT
   ticks for the slave to reach its SMPC command; 64 failed and 80 passed). Janus did right in the three; the tests now
   take those cases, and pass on both trees.
-- `//?` The fixed mode's setter (a positive interval) writes the change and returns at once. A first list still drawing
-  at that field's end would be cut the same; not measured.
+- The fixed mode's setter did the same: measured and fixed in #989, below.
+
+### The fixed mode's setter returns after the change it asks for too (#989, 23-12-2026)
+
+- `vdp1_sync_interval_set()` with a positive interval wrote FCM and FCT and returned. The change comes at that field's
+  VBLANK-OUT (#604), so a list started as the call returned, and still drawing then, was cut. `vdp1_first_list.py`, with
+  the call at lines 2, 100, 200 and 240 (the V blank), for intervals 1 and 3: **0 of 16 lists end** before, 16 of 16 after,
+  on saturn-chevoz#329's native and on the round's. Its control writes FBCR as the old setter did and doesn't wait: 0 of
+  16. The list outlasts the field, so no result here rests on the change's place, which the native has some 1,200 cycles
+  late (saturn-chevoz#304). `//?` Not run on the console.
+- It reuses the variable mode's wait (`_vdp1_change_written_wait`): after the write, the next V-blank-in when the write
+  was in the display, then `_vdp1_change_wait`. The call now waits up to a field: 16.7 ms from line 2, 10.5 from line 100,
+  4.1 from line 200, 1.6 from the V blank (NTSC, 320 dots, FRT on the native). It worked with the display off too, on the
+  native only (`//?` the console).
+- Through the library (put, `vdp1_sync_render`, `vdp1_sync`, `vdp1_sync_wait`) the old setter did not hang a program:
+  the fixed handler stops a list at its change and ends the sync. That first list never reached its draw end (0 of 16,
+  16 of 16 with the fix, a temporary form of the disc). What hung was a program waiting for the draw end itself.
+- Nothing in the tree calls the setter from an interrupt: libgame2d calls it from `initGame` and `setFrameSync`, and uses
+  only 0 and -1. Its doc comment now says not to.
 
 ### slInitSystem's rotation tables start by the display's size (#677, 22-12-2026)
 
