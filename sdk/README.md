@@ -4230,7 +4230,8 @@ The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB
 
 The disc [`tests/task_list_cost`](tests/task_list_cost) times each of libtask's calls on the master SH-2 with the
 free-running timer, the least of 8 passes less an empty call's (#620); its control, a loop whose cycles the SH7604's
-manual gives, must come out right. The native's figures are in `task_list.h`.
+manual gives, must come out right. The native's figures are in `task_list.h`. The disc shows its rows on the screen too,
+for a console.
 
 ```
 py sdk/tests/task_list_cost.py build/sdk

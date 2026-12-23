@@ -3,9 +3,10 @@
 Name:         task_list_cost.py
 Description:  Prints what libtask's calls cost the master SH-2 (#620), from task_list_cost/cost.c's disc: the numbers
               of task_list.h. Its control, a loop whose cycles the SH7604's manual gives, must come out right.
-Version:      0.1.0
+Version:      0.1.1
 Created:      22-12-2026
-Modified:     22-12-2026
+Modified:     23-12-2026 (0.1.1: the disc shows the rows on the screen too, for the console),
+              22-12-2026
 Author:       Sebastian Toyos
 
 Each row is the least of 8 passes, less the empty call's, with the code in the cache after the first pass (game2d's

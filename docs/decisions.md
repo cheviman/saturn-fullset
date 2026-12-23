@@ -10237,6 +10237,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   native, the control loop 16,024 cycles for its 15,998): an add 96, after a task 113, a close 259 (429 with one
   block), a step of the run 17, a block's take 83 and its give 210. An add looks past a taken entry for 16.5 cycles
   and a give past a block for 9. `//?` Not run on the console (#439).
+- **The disc shows its rows on the screen** (23-12-2026): it wrote them to the SCI alone, which a console's photo
+  can't read. The screen is made after the last pass, but the program's code falls elsewhere, and on the native a give
+  past 15 blocks reads 382 cycles where it read 350, the other rows 3 or less apart. `//?` Why that one moves 32 isn't
+  known; the console's photo is compared with the same disc's screen on the native, not with the figures above.
 
 ### A list over the caller's memory in libtask, and SGL's events over it (#578, #484, 08-12-2026)
 

@@ -3,10 +3,11 @@
  *    Description:  What libtask's calls cost the master SH-2 (#620): task_list_add, task_list_add_after, task_close,
  *                  task_list_run's step, task_block_take and task_block_give, each timed with the free-running timer.
  *                  task_list_cost.py reads what it prints. The first row is a loop whose cycles are known, the
- *                  control.
- *    Version:      0.1.0
+ *                  control. The rows are shown on the screen too, for a console, whose SCI nobody reads (#439).
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     23-12-2026 (0.2.0: the rows on the screen),
+ *                  22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The method is game2d's cost.c (#46): each row the least of PASSES passes, with the interrupts masked and the
@@ -29,6 +30,13 @@
 /* The control: a loop of DT and a taken BF, 1 and 3 cycles (SH7604 Hardware Manual, the instructions' execution
  * states), as game2d's cost.c. */
 #define CONTROL_TURNS 4000
+/* The loop's cycles, its last BF not taken, and the most the call and the timer's two reads add (task_list_cost.py's
+ * CONTROL_CYCLES and CONTROL_EXTRA). */
+#define CONTROL_CYCLES ((CONTROL_TURNS * 4) - 2)
+#define CONTROL_EXTRA 150
+
+/* The timer counts the SH-2's clock over 8 (CPU_FRT_CLOCK_DIV_8). */
+#define CLOCK_DIV 8
 
 /* //? The native reads the timer 256 low when its low byte carries between the two bytes of a read (#313): a read is
  * taken when the next one is at most this many counts after it, as game2d's cost.c. */
@@ -172,6 +180,41 @@ static const row_t _rows[] = {
 };
 
 #define ROWS (sizeof(_rows) / sizeof(_rows[0]))
+#define ROW_CONTROL 0
+#define ROW_NOTHING 1
+
+#define VERSION "task_list_cost 0.2.0 (#620)"
+
+/* A row's cycles a call, in tenths. */
+static int32_t
+_tenths_get(const uint16_t *least, unsigned int row)
+{
+	return ((int32_t)least[row] * CLOCK_DIV * 10) / (int32_t)_rows[row].calls;
+}
+
+/* The rows on the screen, after the last pass: nothing of it is in what is timed. */
+static void
+_screen_show(const uint16_t *least)
+{
+	const int32_t control = _tenths_get(least, ROW_CONTROL) / 10;
+	const bool ok = (control >= (CONTROL_CYCLES - CLOCK_DIV)) && (control <= (CONTROL_CYCLES + CONTROL_EXTRA));
+
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	vdp2_tvmd_display_set();
+
+	dbgio_printf("\x1b[2J\x1b[3;1H" VERSION "\ncycles a call, less the empty call's\n\n");
+	dbgio_printf("%-31s%6ld\n", _rows[ROW_CONTROL].name, (long)control);
+	for (unsigned int i = ROW_NOTHING + 1; i < ROWS; i++) {
+		const int32_t tenths = _tenths_get(least, i) - _tenths_get(least, ROW_NOTHING);
+
+		dbgio_printf("%-31s%4ld.%ld\n", _rows[i].name, (long)(tenths / 10), (long)(tenths % 10));
+	}
+	dbgio_printf("\ncontrol %d to %d: %s\n", CONTROL_CYCLES - CLOCK_DIV, CONTROL_CYCLES + CONTROL_EXTRA,
+		ok ? "ALL OK" : "NO");
+	dbgio_flush();
+}
 
 int
 main(void)
@@ -208,6 +251,8 @@ main(void)
 		printf("COST %u %u %u %s\n", i, (unsigned)least[i], _rows[i].calls, _rows[i].name);
 	}
 	printf("done\n");
+
+	_screen_show(least);
 
 	while (true) {
 		vdp2_sync();
