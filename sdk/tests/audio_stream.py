@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.5.1
+Version:      0.5.2
 Created:      30-11-2026
-Modified:     23-12-2026 (0.5.1: the disc two's steps, and the least each sound had ahead in them);
+Modified:     23-12-2026 (0.5.2: the console's own drive's WAIT, as a model, #997);
+              23-12-2026 (0.5.1: the disc two's steps, and the least each sound had ahead in them);
               23-12-2026 (0.5.0: the console's late CA and the SAROO's missing answers, as models, #990, #991);
               22-12-2026 (0.4.0: two sounds at once, and a CD command from an interrupt handler, #487, #951);
               16-12-2026 (0.3.6: frames counted from power on with the console drive's boot, #832;
@@ -64,13 +65,17 @@ The controls, each of which passes only when the check it's for fails for its ow
                      a model of the console, where that CA is still the slot's that MSLC had: it must fail.
     --control unanswered  the disc two with a libjanus that takes a SAROO's missing answer for a refusal, as before
                      #991, on a model of it, where nine commands leave the answer before theirs: it must fail.
-Two more pass when the disc two passes: mslc_model and unanswered_model, the same two models and today's code.
+    --control wait     the disc two with a libcodec whose reads for the program take a WAIT for an error, as before #997,
+                     on a model of the console's own drive, which answers one Get Then Delete Sector Data in
+                     WAIT_EVERY with WAIT and doesn't carry it out: it must fail.
+Three more pass when the disc two passes: mslc_model, unanswered_model and wait_model, the same models and today's code.
 
 The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model]
+        [--control loop|late|noclear|lea|lea_ram|level|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
+                   |wait|wait_model]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
@@ -938,7 +943,8 @@ def control_before(what):
 # "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL, "onevoice":
 # sound 1 left out, "execute": cd_block_cmd_execute() as before #951, "mslc" and "mslc_model": the sound driver on the
 # model of a late CA, as before #990 and as it is, "unanswered" and "unanswered_model": cd_block_cmd_execute() on the model
-# of a SAROO's missing answers, as before #991 and as it is), and its check, which takes the files too for the disc two.
+# of a SAROO's missing answers, as before #991 and as it is, "wait" and "wait_model": libcodec's drive.c on the model of
+# the console's own drive's WAIT, as before #997 and as it is), and its check, which takes the files too for the disc two.
 CONTROLS = {
 	"loop": (*WRONG_LOOP, None, control_loop),
 	"late": ("late", DISCS["late"], None, control_late),
@@ -952,6 +958,8 @@ CONTROLS = {
 	"mslc_model": ("two", DISCS["two"], "mslc_model", check_two),
 	"unanswered": ("two", DISCS["two"], "unanswered", control_before("a SAROO's missing answers taken as refusals")),
 	"unanswered_model": ("two", DISCS["two"], "unanswered_model", check_two),
+	"wait": ("two", DISCS["two"], "wait", control_before("a WAIT taken for an error")),
+	"wait_model": ("two", DISCS["two"], "wait_model", check_two),
 }
 
 # What --control lea and lea_ram add to the sample the SH-2 writes at LEA (scsp_feed.c): a quarter of the full scale,
@@ -1003,6 +1011,41 @@ UNANSWERED_MODEL = (
 )
 # And cd_block_cmd_execute() as it was, which believes it.
 UNANSWERED_BELIEVED = (("if ((error != 0) && _unanswered(regs->cr1)) {", "if (false) {"),)
+
+
+# #997: the console's own block, which answers some Get Then Delete Sector Data with WAIT over its status and doesn't
+# carry them out: CR2-CR4 a status report's, neither DRDY nor EHST in HIRQ (#821's photo: 8380 4101 0100 0159). Here a
+# Get Status goes in the command's place, and its answer has the flag. //? What makes the block do it isn't known, nor
+# how often: 42 to 130 times in a music run (#821), so one in WAIT_EVERY is a figure of ours.
+WAIT_EVERY = 7
+WAIT_MODEL = (
+	("static void\n_answer_read(", "static uint32_t _takes;\nstatic bool _wait;\n\nstatic void\n_answer_read("),
+	("    status->cr1 = MEMORY_READ(16, CD_BLOCK(CR1));\n",
+		"    status->cr1 = MEMORY_READ(16, CD_BLOCK(CR1)) | (_wait ? (CD_STATUS_WAIT << 8) : 0);\n"),
+	("    MEMORY_WRITE(16, CD_BLOCK(CR1), regs->cr1);\n",
+		f"    _wait = ((regs->cr1 >> 8) == CODE_DATA_GET_DELETE) && ((++_takes % {WAIT_EVERY}) == 0);\n"
+		"    if (_wait) {\n        MEMORY_WRITE(16, CD_BLOCK(CR1), CODE_STATUS << 8);\n"
+		"        MEMORY_WRITE(16, CD_BLOCK(CR2), 0);\n        MEMORY_WRITE(16, CD_BLOCK(CR3), 0);\n"
+		"        MEMORY_WRITE(16, CD_BLOCK(CR4), 0);\n        return;\n    }\n"
+		"    MEMORY_WRITE(16, CD_BLOCK(CR1), regs->cr1);\n"),
+)
+# And drive.c's reads for the program as they were, for which a WAIT was an error.
+WAIT_ASKED = "_transfer_waited(ret = cd_block_transfer_data(0, READ_PARTITION, out, size))"
+WAIT_REFUSED = "((ret = cd_block_transfer_data(0, READ_PARTITION, out, size)), false)"
+
+
+def drive_refused(sdk, folder):
+	"""libcodec's drive.c with a WAIT taken for an error in the reads for the program, and nothing else (#997)."""
+	source = sdk / "janus" / "libcodec" / "drive.c"
+	text = source.read_text(encoding="utf-8")
+	if text.count(WAIT_ASKED) != 1:
+		raise RuntimeError("drive.c's transfer for the program's reads isn't there once to change")
+	text = text.replace(WAIT_ASKED, WAIT_REFUSED)
+	for name in ("drive.h", "stream.h"):
+		text = text.replace(f'#include "{name}"', f'#include "{(source.parent / name).as_posix()}"')
+	folder.mkdir(parents=True, exist_ok=True)
+	(folder / "drive.c").write_text(text, encoding="utf-8", newline="\n")
+	return folder / "drive.c"
 
 
 def driver_model(sdk, folder, names):
@@ -1097,6 +1140,10 @@ def main():
 		elif replaced in ("unanswered", "unanswered_model"):
 			changes = UNANSWERED_MODEL + (UNANSWERED_BELIEVED if replaced == "unanswered" else ())
 			configure.append(f"-DAST_EXECUTE={execute_changed(sdk, base / 'execute', changes).as_posix()}")
+		elif replaced in ("wait", "wait_model"):
+			configure.append(f"-DAST_EXECUTE={execute_changed(sdk, base / 'execute', WAIT_MODEL).as_posix()}")
+			if replaced == "wait":
+				configure.append(f"-DAST_DRIVE={drive_refused(sdk, base / 'drive').as_posix()}")
 		elif replaced in ("mslc", "mslc_model"):
 			model = ("SOUND_DRIVER_MODEL_CA_LATE",) + (("SOUND_DRIVER_TEST_CA_AT_ONCE",) if replaced == "mslc" else ())
 			configure.append(f"-DAST_DRIVER={driver_model(sdk, base / 'driver', model).as_posix()}")

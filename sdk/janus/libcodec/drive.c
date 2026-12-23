@@ -3,9 +3,11 @@
  *    Description:  A file's sectors read ahead from the disc for what plays from it (drive.h): the drive's ranges, the
  *                  update's posted commands to the CD block, the other reads while it plays, and the sound driver's
  *                  init hook. It was stream.c's (#17, #487, #951), and video_play.c (#400) reads the disc with it too.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      22-12-2026 (taken out of stream.c)
- *    Modified:     23-12-2026 (0.1.1: the sounds go on in a read whose sectors never keep it waiting, #995)
+ *    Modified:     23-12-2026 (0.1.2: a read for something else asks again what the block answers WAIT, and its waits
+ *                  end, #997);
+ *                  23-12-2026 (0.1.1: the sounds go on in a read whose sectors never keep it waiting, #995)
  *    Author:       Sebastian Toyos
  *
  *    A client's sectors in the order they are played make a sequence, which its next() gives. The drive is asked for it
@@ -54,6 +56,9 @@
 // CD-R run (#821) answered 0x63 with 0x83 (WAIT and PLAY) on most of the stream's sectors while the drive played, and
 // how long the block keeps answering WAIT isn't known; xfer_waits_most records the most it took.
 #define TRANSFER_TRIES		16
+// How long a read for something else waits for one sector, in FRT ticks: 15 s, cd-block_init.c's SECTOR_FIELDS_MAX. A
+// guard against a drive that never gives it, not a time of the hardware. Counted as QUIET_TICKS, so never less.
+#define SECTOR_TICKS_MAX	50400000
 // The status byte a transfer returns when the block answered a command with the WAIT flag; Janus's CD_STATUS_TIMEOUT
 // (0xAA, cd-block_init.c, DRDY never came) has that bit too, so it's told apart by its value.
 //? A real status 0xAA (WAIT, PERI and FATAL at once) would read as the timeout; none has been seen.
@@ -620,6 +625,10 @@ _ahead_wait(void)
 // waited for, or once for a sector that was already there: a SAROO has them there before they are asked for (1 MB in
 // 867 ms, where a 2x drive takes 3.3 s), and with the waits alone nothing was decoded in that read and a sound ran out
 // (#995, on the console).
+//
+// A transfer the block answers WAIT is asked again, as the clients' and cd-block_init.c's _sector_take(): it was taken
+// for an error, and on the console's own drive a file of 1 MB read while two sounds played came back cut (#997). A
+// SAROO and the native never answer it.
 static int
 _sectors_read(fad_t fad, uint8_t *out, uint32_t length, uint32_t sectors)
 {
@@ -634,12 +643,23 @@ _sectors_read(fad_t fad, uint8_t *out, uint32_t length, uint32_t sectors)
 		const uint32_t size = (length < SECTOR_SIZE) ? length : SECTOR_SIZE;
 
 		bool worked = false;
+		uint32_t waited = 0;
+		uint16_t looked = cpu_frt_count_get();
 
-		while (cd_block_cmd_sector_number_get(READ_PARTITION) == 0) {
+		while (cd_block_cmd_sector_number_get(READ_PARTITION) == 0 ||
+		    _transfer_waited(ret = cd_block_transfer_data(0, READ_PARTITION, out, size))) {
 			_owner->work();
 			worked = true;
+
+			const uint16_t now = cpu_frt_count_get();
+
+			waited += (uint16_t)(now - looked);
+			looked = now;
+			if (waited >= SECTOR_TICKS_MAX) {
+				return CD_BLOCK_ERROR_TIMEOUT;
+			}
 		}
-		if ((ret = cd_block_transfer_data(0, READ_PARTITION, out, size)) != 0) {
+		if (ret != 0) {
 			return ret;
 		}
 		out += size;

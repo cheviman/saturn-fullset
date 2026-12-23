@@ -2,9 +2,10 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      30-11-2026
-# Modified:     22-12-2026 (0.1.3: two sounds, and its controls, #487)
+# Modified:     23-12-2026 (0.1.4: AST_DRIVE, #997)
+#               22-12-2026 (0.1.3: two sounds, and its controls, #487)
 #               05-12-2026
 # Author:       Sebastian Toyos
 
@@ -18,6 +19,7 @@
 #   	[-DAST_LEVEL=<the play's TL: a control's, #17>]
 #   	[-DAST_VOICE_LEFT_OUT=1: a control's, #487, the second sound never played]
 #   	[-DAST_EXECUTE=<a cd-block_execute.c in the place of libjanus's: a control's, #951>]
+#   	[-DAST_DRIVE=<a drive.c in the place of libcodec's: a control's, #997>]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -54,6 +56,19 @@ if(AST_EXECUTE)
 		message(FATAL_ERROR "AST_EXECUTE: libjanus has no cd-block_execute.c, or more than one")
 	endif()
 	set_property(TARGET janus PROPERTY SOURCES ${_janus_sources} "${AST_EXECUTE}")
+endif()
+
+if(AST_DRIVE)
+	# A control's libcodec (#997): libcodec's drive.c in the place of the SDK's, and nothing else.
+	get_target_property(_janus_sources janus_codec SOURCES)
+	list(LENGTH _janus_sources _before)
+	list(FILTER _janus_sources EXCLUDE REGEX "/libcodec/drive\\.c$")
+	list(LENGTH _janus_sources _after)
+	math(EXPR _after "${_after} + 1")
+	if(NOT _before EQUAL _after)
+		message(FATAL_ERROR "AST_DRIVE: libcodec has no drive.c, or more than one")
+	endif()
+	set_property(TARGET janus_codec PROPERTY SOURCES ${_janus_sources} "${AST_DRIVE}")
 endif()
 
 if(AST_DRIVER)
