@@ -4,9 +4,11 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.7.1
+Version:      0.8.0
 Created:      13-12-2026
-Modified:     22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
+Modified:     23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
+              --cmake and --ctest-root, #979)
+              22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
               21-12-2026 (0.7.0: janus_check.py on an installed Janus, --install, #876; 0.6.0: the Pong sample's tests from a recording and their control, cheviman/saturn-chevoz#261;
               0.5.0: #27's check, a game's logic on the PC; 0.4.0: #41's check, every C example of the documentation compiled, and its control;
               0.3.0: #40's check, the public headers against the last release's, and its control)
@@ -15,9 +17,11 @@ Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
                                    [--install DIR] [--only REGEX] [--timeout SECONDS] [--not-run NAME=REASON]
+                                   [--cmake NAME] [--jobs N] [--ctest-root DIR]
 
     python3 sdk/tests/ci_checks.py --bios-dir ~/bios
     python3 sdk/tests/ci_checks.py --only sgl_system --timeout 600
+    python3 sdk/tests/ci_checks.py --only "^ctest " --cmake "C:/Program Files/CMake/bin/cmake.exe"
 
 The BIOS checks boot the disc on the native emulator and need the BIOS files, which are never uploaded to GitHub
 (not in the repository, artifacts or caches): without --bios-dir they are listed as NOT RUN with the reason
@@ -28,14 +32,22 @@ sdk/docs/build.py) needs Doxygen: $JANUS_DOXYGEN or doxygen on PATH (the workflo
 examples' check (#41, sdk/tests/doc_examples.py) needs sh2eb-elf-gcc, found under $SATURN_TOOLCHAIN (the workflow
 sets it) or ~/.local/x-tools/sh2eb-elf, and no build of the SDK. The log of every check goes to
 build/ci-logs/<slug>.log; the totals go to GITHUB_STEP_SUMMARY when the environment has it.
+
+The PC's ctest projects (#979) are every folder under sdk/tests whose CMakeLists.txt calls enable_testing or
+add_test, found there, so a new one can't be left out in silence: each is configured, built and tested (ctest, with
+the PC's own compiler and no BIOS) as a check of its own. --jobs of them run at once (threads), beside the other
+checks, and their results print at the end in the list's order. --cmake is the CMake to use, ctest being the one
+beside it; on Windows the native one (MSYS2's, which Git Bash finds first, is another toolchain).
 """
 
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,9 +70,12 @@ SGL_MATH_KNOWN = {"slInversMatrix", "slLookAt#3", "slLookAt#4", "slInversMatrix#
 class Check:
 	"""One check of the list: what to run, and how its exit code and output are judged."""
 
-	def __init__(self, name, argv, judge=None, needs_bios=False, needs_install=False):
+	def __init__(self, name, argv, judge=None, needs_bios=False, needs_install=False, steps=None):
 		self.name = name
-		self.argv = argv
+		# What runs, in order, each a (step's name, argv) until one fails: most checks are one.
+		self.steps = steps if steps is not None else [(None, argv)]
+		# Run in the pool beside the other checks: the ctest projects, which share nothing with them.
+		self.beside = steps is not None
 		self.judge = judge if judge is not None else (lambda code, out: code == 0)
 		self.needs_bios = needs_bios
 		self.needs_install = needs_install
@@ -74,8 +89,78 @@ class Check:
 		return None
 
 
+def ctest_projects(root):
+	"""Every folder under root whose CMakeLists.txt calls enable_testing or add_test, a submodule's apart (cJSON's has
+	its own tests, not ours)."""
+	found = []
+	for lists in sorted(root.rglob("CMakeLists.txt")):
+		if any((folder / ".git").exists() for folder in lists.parents if folder != root and root in folder.parents):
+			continue
+		if re.search(r"(?m)^[ \t]*(enable_testing|add_test)[ \t]*\(", lists.read_text(encoding="utf-8", errors="replace")):
+			found.append(lists.parent)
+	return found
+
+
+def ctest_checks(args):
+	"""One check a ctest project: configure, build and test it, in <build>/ctest/<its path>. A folder with no test
+	fails (--no-tests=error)."""
+	root = ROOT / args.ctest_root
+	cmake = shutil.which(args.cmake) or args.cmake
+	ctest = shutil.which("ctest", path=str(Path(cmake).parent)) or "ctest"
+	result = []
+	for project in ctest_projects(root):
+		name = project.relative_to(root).as_posix()
+		binary = str(ROOT / args.build / "ctest" / name)
+		result.append(Check(f"ctest {name}", None, steps=[
+			# Release for both kinds of generator: the single-configuration ones here, the others at --build's --config.
+			("configure", [cmake, "-S", str(project), "-B", binary, "-DCMAKE_BUILD_TYPE=Release",
+				f"-DPython3_EXECUTABLE={PY}"]),
+			("build", [cmake, "--build", binary, "--config", "Release", "--parallel", "4"]),
+			# --parallel: unpack's three tests take 9 s each, and no project's tests share anything.
+			("test", [ctest, "--test-dir", binary, "-C", "Release", "--output-on-failure", "--no-tests=error",
+				"--parallel", "4"]),
+		]))
+	return result
+
+
+# The control of the ctest checks: what each of these projects holds, and what must be said of it.
+CTEST_CONTROL = {
+	"passes": ("add_executable(t t.c)\nenable_testing()\nadd_test(NAME t COMMAND t)\n",
+		"int main(void) { return 0; }\n"),
+	"configure_fails": ("message(FATAL_ERROR \"control: the configure fails\")\nenable_testing()\n", None),
+	# As smpc_test stopped linking with #932.
+	"link_fails": ("add_executable(t t.c)\nenable_testing()\nadd_test(NAME t COMMAND t)\n",
+		"void missing(void);\nint main(void) { missing(); return 0; }\n"),
+}
+
+
+def ctest_control(args):
+	"""Writes CTEST_CONTROL's projects and runs this script on them: the good one must be ok, the other two FAIL at
+	the step each breaks. Returns the exit code of the control: 0, or 1."""
+	root = ROOT / args.build / "ctest-control"
+	for name, (lists, source) in CTEST_CONTROL.items():
+		folder = root / "projects" / name
+		folder.mkdir(parents=True, exist_ok=True)
+		(folder / "CMakeLists.txt").write_text(
+			f"cmake_minimum_required(VERSION 3.21)\nproject({name} LANGUAGES C)\n{lists}", encoding="utf-8")
+		if source is not None:
+			(folder / "t.c").write_text(source, encoding="utf-8")
+	done = subprocess.run([PY, str(Path(__file__).resolve()), "--build", str(root / "build"), "--ctest-root",
+		str(root / "projects"), "--only", "^ctest ", "--cmake", args.cmake, "--jobs", str(args.jobs)], cwd=ROOT,
+		capture_output=True, text=True, errors="replace")
+	print(done.stdout + done.stderr)
+	said = ("ok   ctest passes (", "FAIL ctest configure_fails: configure (", "FAIL ctest link_fails: build (",
+		"ci_checks: 1 ok, 2 FAIL, 0 not run")
+	missing = [line for line in said if line not in done.stdout]
+	for line in missing:
+		print(f"FAIL the control: not said: {line}")
+	ok = done.returncode == 1 and not missing
+	print("ok   the control: the broken projects fail" if ok else f"FAIL the control: exit code {done.returncode}")
+	return 0 if ok else 1
+
+
 def checks(args):
-	"""All 30 checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
+	"""All the checks, in the order of the list; the BIOS ones are built with args.emulator and args.bios_dir as
 	given (main() decides whether to run them)."""
 	B = args.build
 	CC = args.cc
@@ -154,7 +239,11 @@ def checks(args):
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],
 			needs_bios=True, needs_install=True),
-	]
+		# #979: sdk/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
+		# must be a FAIL.
+		Check("ctest_control (#979)", [PY, "sdk/tests/ci_checks.py", "--ctest-control", "--build", B, "--cmake",
+			args.cmake]),
+	] + ctest_checks(args)
 
 
 def emulator_ini(args):
@@ -163,29 +252,42 @@ def emulator_ini(args):
 
 
 def run_check(check, logs, timeout):
-	"""Runs one check, writes its stdout+stderr to the log, prints the verdict and the tail of the log on a FAIL.
-	Returns (ok, seconds)."""
-	print(f"run  {check.name}", flush=True)
+	"""Runs one check's steps, writes their stdout+stderr to its log, and judges it. Returns (ok, seconds, the failed
+	step's name or None, the output). It prints nothing: the checks beside the rest run it in threads."""
 	slug = re.sub(r"[^A-Za-z0-9]+", "_", check.name).strip("_")
 	log = logs / f"{slug}.log"
 	start = time.monotonic()
-	try:
-		with open(log, "w", encoding="utf-8", errors="replace") as f:
-			done = subprocess.run(check.argv, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
-				stdin=subprocess.DEVNULL, timeout=timeout)
-		code = done.returncode
-		out = log.read_text(encoding="utf-8", errors="replace")
-	except subprocess.TimeoutExpired:
-		code, out = -1, "timeout"
+	code, step = 0, None
+	with open(log, "w", encoding="utf-8", errors="replace") as f:
+		for step, argv in check.steps:
+			try:
+				done = subprocess.run(argv, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+					timeout=max(0.0, timeout - (time.monotonic() - start)))
+				code = done.returncode
+			except subprocess.TimeoutExpired:
+				code = -1
+				f.write("timeout\n")
+			except OSError as error:
+				code = -1
+				f.write(f"{argv[0]}: {error}\n")
+			f.flush()
+			if code != 0:
+				break
+	out = log.read_text(encoding="utf-8", errors="replace")
 	seconds = time.monotonic() - start
 	ok = check.judge(code, out)
+	return ok, seconds, None if ok else step, out
+
+
+def report(check, ok, seconds, step, out):
+	"""Prints a check's verdict, with the step that failed when it has more than one, and the tail of its log on a
+	FAIL."""
 	verdict = "ok" if ok else "FAIL"
-	print(f"{verdict:4} {check.name} ({seconds:.0f} s)", flush=True)
+	at = f": {step}" if step is not None else ""
+	print(f"{verdict:4} {check.name}{at} ({seconds:.0f} s)", flush=True)
 	if not ok:
-		tail = out.splitlines()[-15:]
-		for line in tail:
+		for line in out.splitlines()[-15:]:
 			print(f"    {line}", flush=True)
-	return ok, seconds
 
 
 def summary(rows, not_run, total_seconds):
@@ -220,7 +322,19 @@ def main():
 	parser.add_argument("--timeout", type=int, default=7200, help="seconds per check (default 7200)")
 	parser.add_argument("--not-run", action="append", default=[], metavar="NAME=REASON",
 		help="an extra line printed as NOT RUN with that reason (repeatable)")
+	parser.add_argument("--cmake", default="cmake", help="the CMake of the ctest checks (default cmake)")
+	# Half of this machine's cores at most (16 of 32 here), and no more than it has.
+	parser.add_argument("--jobs", type=int, default=min(16, os.cpu_count() or 1),
+		help="ctest projects run at once (default the machine's cores, up to 16)")
+	parser.add_argument("--ctest-root", default="sdk/tests", help="where the ctest projects are (default sdk/tests)")
+	parser.add_argument("--ctest-control", action="store_true",
+		help="only run the control of the ctest checks, and exit")
 	args = parser.parse_args()
+	# A failed check prints the tail of its log, which may hold a compiler's bytes in another code page: the console or
+	# pipe that can't encode them gets a stand-in instead of an exception.
+	sys.stdout.reconfigure(errors="replace")
+	if args.ctest_control:
+		return ctest_control(args)
 
 	if args.emulator is None:
 		args.emulator = str(ROOT / args.build / "emu" / "chevoz_headless")
@@ -241,12 +355,24 @@ def main():
 	start = time.monotonic()
 	rows = []
 	not_run = []
-	for check in all_checks:
-		if check.not_run(args) is not None:
-			not_run.append((check.name, check.not_run(args)))
-			continue
-		ok, seconds = run_check(check, logs, args.timeout)
-		rows.append((check, ok, seconds))
+	with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+		# Submitted first, so they run while the other checks do; their results are read, and printed, in the list's
+		# order.
+		beside = {c.name: pool.submit(run_check, c, logs, args.timeout) for c in all_checks
+			if c.beside and c.not_run(args) is None}
+		if beside:
+			print(f"run  {len(beside)} ctest projects, {args.jobs} at once, beside the rest", flush=True)
+		for check in all_checks:
+			if check.not_run(args) is not None:
+				not_run.append((check.name, check.not_run(args)))
+				continue
+			if check.beside:
+				result = beside[check.name].result()
+			else:
+				print(f"run  {check.name}", flush=True)
+				result = run_check(check, logs, args.timeout)
+			report(check, *result)
+			rows.append((check, result[0], result[1]))
 
 	for check in all_checks:
 		if check.not_run(args) is not None:
@@ -259,6 +385,9 @@ def main():
 		print(f"NOT RUN {name}: {reason}", flush=True)
 		not_run.append((name, reason))
 
+	# The control's run (--ctest-root) fails on purpose: its table isn't the job's.
+	if args.ctest_root != "sdk/tests":
+		os.environ.pop("GITHUB_STEP_SUMMARY", None)
 	summary(rows, not_run, time.monotonic() - start)
 	return 1 if any(not ok for _, ok, _ in rows) else 0
 
