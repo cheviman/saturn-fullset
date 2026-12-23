@@ -10,9 +10,10 @@
  *                  half-transparency, and without them. The program counts the frames it draws and the polygons
  *                  of each in a record in VDP2 VRAM, which hires.py reads for the load, and shows them on the
  *                  screen with dbgio for the console, where no dump is read.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      03-12-2026
- *    Modified:     03-12-2026
+ *    Modified:     22-12-2026 (0.1.3: the workarea has no z_values, #955);
+ *                  03-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Why the boxes are a plane and not VDP1 sprites with the sprite's colour calculation, as #417 first asked: the
@@ -123,7 +124,6 @@ static volatile uint32_t _fields;
 
 // The work area: one pool per field of workarea_mic3d_t, as the viewer sample has it.
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -134,7 +134,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

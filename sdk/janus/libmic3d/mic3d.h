@@ -119,7 +119,6 @@ __BEGIN_DECLS
  * // One static pool per field of the work area, each of the type mic3d/workarea.h sizes and aligns:
  * // libmic3d keeps them for the whole run.
  * static workarea_mic3d_depth_values_t depth_values;
- * static workarea_mic3d_z_values_t z_values;
  * static workarea_mic3d_screen_points_t screen_points;
  * static workarea_mic3d_sort_singles_t sort_singles;
  * static workarea_mic3d_cmdts_t cmdts;
@@ -128,7 +127,7 @@ __BEGIN_DECLS
  * static workarea_mic3d_colors_t colors;
  * static workarea_mic3d_work_t work;
  * static workarea_mic3d_t workarea = {
- * 	.depth_values = &depth_values, .z_values = &z_values, .screen_points = &screen_points,
+ * 	.depth_values = &depth_values, .screen_points = &screen_points,
  * 	.sort_singles = &sort_singles, .cmdts = &cmdts, .render_matrices = &render_matrices,
  * 	.light_matrices = &light_matrices, .colors = &colors, .work = &work
  * };

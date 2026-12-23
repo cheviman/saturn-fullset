@@ -208,6 +208,15 @@ typedef struct render {
         fix16_t depth_cue_step;
     };
 
+    /* The distance from the origin, on each axis, up to which a face's
+     * corners are cut in 32 bits (#964, render.c CLIP_SPAN_MAX), a power of
+     * two, or 0 for none: each camera's. At the end, so the offsets of the
+     * fields every face reads stay as they were */
+    struct {
+        uint32_t guard_slope_limit;
+        uint32_t guard_reach_limit;
+    };
+
     /* Matrices */
     struct {
         fix16_mat43_t *camera_matrix;

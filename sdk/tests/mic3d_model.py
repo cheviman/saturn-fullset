@@ -8,9 +8,11 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.3.1
+Version:      0.4.0
 Created:      09-12-2026
-Modified:     21-12-2026 (0.3.1: the controls' texts of the points and of the depths, #928)
+Modified:     22-12-2026 (0.4.0: the rotation given transposed, runs transposed and transposed_shift and their
+              controls, #670)
+              21-12-2026 (0.3.1: the controls' texts of the points and of the depths, #928)
               15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, negated from the back,
               times the light negated, and its control without the light's sign, #820)
               15-12-2026 (0.2.0: the near limit's whole part, a near-clip face's key with its fraction and its
@@ -26,7 +28,8 @@ placed and each command written. What this script expects is worked out from wha
 exact integers, not from a run:
 
 - a point after the matrix: each component a row of the rotation dotted with the point, the 64-bit sum rounded
-  down by 2^16 and kept to 32 bits, plus the translation's;
+  down by 2^16 and kept to 32 bits, plus the translation's; given transposed (rotation_transposed), the rows are
+  the given matrix's columns;
 - with perspective: the scale the distance (its low 16 bits cleared if whole) times 2^16 over z, cut towards zero,
   and x and y times it, rounded down by 2^32, their low 16 bits; with the shift: x and y rounded down by 2^16;
 - a face's back: its normal turned as a point is, without the translation, then its z at 0 or more, or its 64-bit
@@ -126,7 +129,11 @@ CONTROLS = [
 	("the normal against corner A", "mic3d/model_draw.h", "return (dot >= 0);", "(void)dot;\n\treturn (normal->z >= 0);"),
 	("the normal's z", "mic3d/model_draw.h", "if (cull == MODEL_CULL_NORMAL_Z) {", "if (false) {"),
 	("the normal turned by the rotation", "model_draw.c",
-		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);", "normal = face->normal;"),
+		"fix16_mat33_vec3_mul(&matrix->rotation, &face->normal, &normal);", "normal = face->normal;"),
+	("the rotation given transposed", "model_draw.c", "if (!view->rotation_transposed) {", "if (true) {"),
+	("the normal turned by the rotation turned back", "model_draw.c",
+		"fix16_mat33_vec3_mul(&matrix->rotation, &face->normal, &normal);",
+		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);"),
 	("corner A", "model_draw.c", "back = model_face_back(view->cull, &normal, &corners[0]->view);",
 		"back = model_face_back(view->cull, &normal, &corners[1]->view);"),
 	("the least", "mic3d/model_draw.h", "\t\treturn least;", "\t\treturn depths[0];"),
@@ -410,7 +417,7 @@ def model_random(rng, run):
 			"ctrl": rng.randrange(0x10000)})
 	levels = rng.randint(2, 6)
 	model = {
-		"rotation": rotation, "translation": translation,
+		"rotation": rotation, "translation": translation, "transposed": run.get("transposed", False),
 		"projection": projection,
 		"distance": rng.randint(100 * FIX16_ONE, 300 * FIX16_ONE),
 		"whole": run.get("whole", True),
@@ -446,8 +453,10 @@ def window_random(rng, model):
 
 
 def model_lines(m):
-	r = m["rotation"]
+	# The rotation as the view is given it: with rotation_transposed, its columns as the matrix's rows.
+	r = [list(c) for c in zip(*m["rotation"])] if m["transposed"] else m["rotation"]
 	lines = ["matrix " + " ".join(str(v) for v in (*r[0], *r[1], *r[2], *m["translation"])),
+		f"transposed {int(m['transposed'])}",
 		f"view {m['projection']} {m['distance']} {int(m['whole'])} {m['cull']} {m['near']} {m['near_clip_shift']} {m['far']}",
 		f"limits {int(m['near_whole'])} {int(m['near_clip_fraction'])} "
 		+ ("0 0 0 0 0" if m["window"] is None else "1 " + " ".join(str(v) for v in m["window"])),
@@ -477,6 +486,9 @@ RUNS = {
 	"limits_options": ({"kind": "limits", "fractions": True, "near_whole": True, "near_clip_fraction": True,
 		"window": True}, 120),
 	"dark": ({"kind": "random", "dark": True}, 15),
+	"transposed": ({"kind": "random", "transposed": True}, 30),
+	"transposed_shift": ({"kind": "random", "transposed": True, "projection": PROJECTION_SHIFT,
+		"cull": CULL_NORMAL_Z}, 20),
 }
 
 

@@ -10,6 +10,15 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **libsgl: `sl_def.h` names `slInitSystem`'s TV modes** (#937): `TV_320x224`, `TV_320x240`, `TV_320x256`,
+  `TV_320x448`, `TV_352x224`, `TV_352x240`, `TV_640x224`, `TV_640x480`, `TV_704x224`, `TV_704x240`, `TV_704x480` and
+  `TV_704x512`. A program started on SGL that says `slInitSystem(TV_320x224, ...)` compiles with these headers alone.
+- **libmic3d: `model_draw` takes a matrix given with its rotation transposed** (#670): `model_view_t`'s
+  `rotation_transposed`, for a program that keeps row-vector matrices, as SGL does. libsgl's `slPutPolygon` no longer
+  turns its matrix to SGL's layout and back: a cube's call went from 665 to 552 cycles on the native.
+- **libjanus: `SMPC_PERIPHERAL_NO_MULTITAP()`** (`smpc/peripheral.h`, #919). Written once at file scope by a program
+  that needs one controller a port, it makes the pads' driver and `input.h` take 0.55 KB of high work RAM instead of
+  11 KB; a port with a multitap then reads as nothing connected.
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
 - **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new
@@ -41,7 +50,8 @@ with the last release's and fails on one that isn't.
   synced list from the V-blank-in that applies the program's next `vdp2_sync()`, so below 60 frames a second a
   frame's sprites show with its own layers, not a frame ahead of them. A list still drawing at that V-blank-in is
   shown at the first one after it ends, counted by `vdp1_sync_change_late_get()`. The default,
-  `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was.
+  `VDP1_SYNC_CHANGE_DRAWN`, is the variable mode as it was. With the option set, VDP1's sprite draw end interrupt is
+  Janus's, and it calls the handler the program had set before (#977).
 - **libjanus: an order for the background reads** (`cd-block/read.h`, #943). `cd_read_t` has `priority`
   (`CD_READ_PRIORITY_LOW`, `_NORMAL`, `_HIGH`): the highest goes first, and those of one priority in the order they were
   started, as before. A read under way is set aside for one of a higher priority at the end of its range, or after the
@@ -88,9 +98,21 @@ with the last release's and fails on one that isn't.
   the WAV's own), and a sample that plays once loses its silent end (`--silence`, -60 dB). A line for each sample says its
   rate in and out, the loss and the bytes before and after. `saturn_add_asset` passes them as `RATE`, `LOSS`, `SILENCE`
   and `LOOP`. Without them the output is what it was. With `--rate`, `pcm` also takes a WAV above 44.1 kHz.
+- **libgame2d: the rotation map transparent past its sides** (#857). `setRotationMapOutside(map,
+  MAP_OUTSIDE_TRANSPARENT)` shows nothing past a map of 512 x 512 or 2048 x 2048 dots, so a turned picture doesn't show
+  its repeats at the screen's corners; without it a map repeats, as before. liblayer2d's `rotation_over_set()` changes
+  the same register after `rotation_layer_set`.
 
 ### Changed
 
+- **libsgl: `slInitSystem` starts the rotation parameter tables by the display's size** (#677). On a TV mode other than
+  `TV_320x224`, `TV_320x240`, `TV_320x256` and `TV_704x480` it wrote 320x224's screen start (Xst and Yst, B0H and C8H);
+  now 256 - width / 4 and 256 - height / 4, the rule those four keep. Those modes aren't measured: our choice.
+- **libmic3d: `workarea_mic3d_t` no longer has `z_values`** (#955), which libmic3d never used. A program made for 0.1
+  takes out its `static workarea_mic3d_z_values_t` and the `.z_values` line of its `workarea_mic3d_t`. With the field
+  `workarea_mic3d_t.z_values` go `struct workarea_mic3d_z_values` and its `workarea_mic3d_z_values_t`,
+  `POOL_MIC3D_Z_VALUES_COUNT`, `WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE`, `WORKAREA_MIC3D_Z_VALUES_ALIGNMENT` and
+  `STRUCT_MIC3D_Z_VALUES_BYTE_SIZE`.
 - **The disc's `COMPRESSED` files are LZ4, no longer LZSA2** (#34), because the console's own drive loads a program
   file fastest with it (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file is). A project's next build
   packs its files again; a file packed by 0.1 and kept is refused by `fs_load()` and `fs_unpack()`
@@ -148,6 +170,8 @@ with the last release's and fails on one that isn't.
   digits, a character of a font's first run is found with one look, and `drawText`, `drawRectangle`, `drawCircle`,
   `drawSprite` and `drawTileMap` take a quarter to seven tenths of what they took. `clearBackgroundGradient` and a
   rotation floor work out their lines when they change, not each frame. The frames are the same.
+- **liblayer2d: a tile that scrolls into a plane takes about 93 cycles, it took 159** (#944). A column of 64 tiles
+  that comes in takes `drawTileMap` 6,741 cycles, it took 10,965. The names in VRAM are the same.
 - **liblayer2d: `sprite_turn_fine_dots()`** (#929). A turned sprite's corners in whole dots, in 32 bits, for the turns
   that fit them.
 - **libjanus: gamemath in fewer cycles, the same bits** (#927). `fix16_sqrt` 279 cycles to 99, `fix16_vec3_normalize`
@@ -177,9 +201,43 @@ with the last release's and fails on one that isn't.
   `vdp1_sync_erase_rows_get()`, so libgame2d follows the display mode instead of a number for 320 x 224 on NTSC.
 - **libmic3d: the erase rows and the clear polygon come from libjanus** (#924), its own copies removed. Same rows
   and the same command table.
+- **libjanus: the slave is handed every job only it may run when it is posted** (`cpu/job.h`, #976). It held two jobs at
+  most, and a third with `.where = CPU_JOB_SLAVE` waited for the master's next `cpu_jobs_*` call with the slave idle. A
+  job the master may run too still goes to the slave only while it holds fewer than two, so one posted later for the
+  slave alone can run before it.
+- **libjanus: `vdp2_access_place` refuses what the VDP2 wouldn't show** (#673). It returns false, writing nothing,
+  for a color count a screen's reduction doesn't allow (ST-058-R2 p. 129) and for NBG2 or NBG3 when NBG0's or
+  NBG1's reduction hides it (Table 5.2, p. 130); before, it placed them. `vdp2_access_reduction_allows()` and
+  `vdp2_access_hidden_nbgs()` give the rules.
+- **libjanus: a put to the VDP1 no longer empties the whole cache** (`vdp1_sync_cmdt_put()` and the other puts, #938).
+  The SCU only reads work RAM there, which the cache writes through. A program that writes work RAM behind the cache
+  (a DMA, the other CPU) purges its own lines (`cpu_cache_area_purge()`) or reads them through `CPU_CACHE_THROUGH`:
+  the put no longer does it by accident. `usb_cart_dma_read()` purges what it wrote. So do libsgl's `slDMACopy` and
+  `DMA_ScuMemCopy`, for a program made for SGL that reads the copy with no purge of its own.
+- **libjanus: `smpc_peripheral_t.previous_data` is a pointer, not an array** (#919), and `parent`, `peripherals`
+  and `previous_data` come before `data`. A program that reads them compiles as before; one that builds the struct
+  itself points `previous_data` at bytes of its own, and one that copies a whole struct gets a copy whose
+  `previous_data` still points at the driver's. A program that places the driver's buffers by section still
+  finds them as `.bss._oreg_buf*`, `.bss._peripherals_memb*` and `.bss._devices*`.
+- **libjanus: dbgio's flush sends only the rows that changed** (`dbgio_flush()`, both VDP2 devices, #952), not the
+  whole page of 64 x 32 cells. What a program writes itself into dbgio's page in VRAM stays in the rows dbgio hasn't
+  written since the last flush; before, the flush put the whole page back. Text printed between the flush and the V
+  blank still shows in that V blank.
 
 ### Fixed
 
+- **libmic3d: a cut face with a corner thousands of units away is cut right** (#964). Past a distance that depends on
+  the view (about 5,100 units with a 90 degree view in 320 dots) the guard planes' reach did not fit 32 bits, and a face
+  across the near plane or past the screen kept a sliver of itself or nothing. Such a face is cut in 64 bits now; the
+  others give the same command list as before.
+- **libjanus: sprites no longer leave a trail when the pads are read each frame** (#977). In the variable mode
+  (`vdp1_sync_interval_set(-1)`) the V-blank-in handler asked for the V blank's erase after the SMPC's step, 0.6 to 1.2
+  lines in, and the console looks for it at about 0.75. It is asked for first now, and with `VDP1_SYNC_CHANGE_COMMIT` in
+  the display, before the blank starts. A handler held so long that the erase would miss leaves the change for the next
+  blank, and `vdp1_sync_change_late_get()` counts it, in either option.
+- **libgame2d: a scene change that loads maps goes dark once** (#920). Each load turned the screen off and on again,
+  and the old frame showed between them. Now `loadTileMap`, `loadRotationMap`, `unloadTileMaps`, `unloadRotationMap`
+  and the first `setTileMapLineScroll` leave the screen off until the frame's `endFrame` shows it.
 - **libjanus: `cd_block_sector_read()` no longer waits forever for a sector** (#975). With an audio CD in the drive
   `fopen()` hung there; the read now ends in `CD_BLOCK_ERROR_TIMEOUT`, as the reads of several sectors do.
 - **libmic3d: a twisted face cut by the near and guard planes no longer writes past its corners** (#962). A face whose
@@ -204,6 +262,8 @@ with the last release's and fails on one that isn't.
   addresses purge the same lines.
 - **libjanus: a background read into sound RAM writes it in 16-bit words** (`cd-block/read.h`, #943), as the SCSP asks
   of the main CPU: the bytes of a sector only partly the read's went there with `memcpy()`.
+- **libmic3d: a mesh drawn split no longer waits forever when the slave holds two of the program's jobs** (#976). Its
+  half stayed in the master's table while the master waited for it without calling the job system.
 
 ## 0.1.0 (20-12-2026)
 

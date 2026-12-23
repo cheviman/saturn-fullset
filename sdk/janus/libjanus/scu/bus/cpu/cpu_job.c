@@ -2,10 +2,12 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      29-11-2026
- *    Modified:     21-12-2026 (0.4.1: the DSP is a job's until its collect is back, #949; 0.4.0: the master's
- *                  bookkeeping in two lines of its cache, no scan for a worker with nothing to take, #931), 08-12-2026
+ *    Modified:     22-12-2026 (0.5.0: what only the slave may run is handed to it at once, in a queue as long as the
+ *                  table, #976), 21-12-2026 (0.4.1: the DSP is a job's until its collect is back, #949; 0.4.0: the
+ *                  master's bookkeeping in two lines of its cache, no scan for a worker with nothing to take, #931),
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -28,9 +30,11 @@
 // controls build a copy of this file with the installed headers alone (tests/jobs, tests/mic3d).
 extern void __crash_slave_check(void);
 
-// The jobs the slave holds at once: the one it runs and one more, so it goes from one to the next without waiting
-// for the master, which hands out only between its own jobs. More would leave the slave with work the master, idle
-// at the end of a batch, can't take back: the queue is the slave's alone to empty.
+// The jobs the slave holds when it is handed one another worker may run too: the one it runs and one more, so it goes
+// from one to the next without waiting for the master, which hands out only between its own jobs. More would leave the
+// slave with work the master, idle at the end of a batch, can't take back: the queue is the slave's alone to empty.
+// A job only the slave may run is nothing the master could take back, so it doesn't wait for the depth: it is handed
+// at once, however many the slave holds, and the slave has it even if the master doesn't come back here (#976).
 #define SLAVE_DEPTH		2
 
 // FTCSR's ICF (SH7604 hardware manual 11.2.5, p.301): the input capture flag cpu_dual's notifications set.
@@ -40,7 +44,7 @@ extern void __crash_slave_check(void);
 #define ID_MASK			0x7FFFFFFFUL
 
 static_assert((CPU_JOBS_MAX & (CPU_JOBS_MAX - 1)) == 0);
-// A place in the table, and a count of its jobs, fit in a byte (_own).
+// A place in the table, and a count of its jobs, fit in a byte (_own, the slave's queue).
 static_assert(CPU_JOBS_MAX <= UINT8_MAX);
 
 typedef enum {
@@ -54,9 +58,10 @@ typedef struct {
 	job_state_t state;
 } entry_t;
 
-// The master's own: only the master reads or writes these, so they are in memory as any variable is. A call comes from
-// the middle of a program's frame, with neither its code nor its data in the cache any more: what every call reads is
-// together, in two lines, and a job in two of its own (#931).
+// The master's own: only the master writes these, and of them the slave reads only the job it is handed, from memory
+// (_job_through), so they are in memory as any variable is. A call comes from the middle of a program's frame, with
+// neither its code nor its data in the cache any more: what every call reads is together, in two lines, and a job in
+// two of its own (#931).
 static entry_t _entries[CPU_JOBS_MAX] __aligned(CPU_CACHE_LINE_SIZE);
 static struct {
 	// The oldest job still in the table, and the next job's place: free-running counts of jobs.
@@ -67,13 +72,13 @@ static struct {
 	// The jobs handed to the slave, and how many of them the master has seen done.
 	uint32_t slave_handed;
 	uint32_t slave_seen;
-	// The pending jobs the DSP may run.
+	// The pending jobs the DSP may run, and those only the slave may.
 	uint8_t dsp_pending;
+	uint8_t slave_pending;
 	bool dsp_running;
 	uint8_t workers;
 	bool perf;
-	// The places in the table of the slave's jobs, by the count of jobs handed to it when each was, and the DSP's.
-	uint8_t slave_jobs[SLAVE_DEPTH];
+	// The place in the table of the DSP's job.
 	uint8_t dsp_job;
 	bool started;
 	// The DSP's job has ended and its collect is running: what it calls here gives the DSP nothing.
@@ -88,19 +93,15 @@ static cpu_perf_t _perfs[CPU_JOBS_WORKERS];
 // The hand-off's own costs (#328), the same way: the master's two on its FRT, the slave's purge on the slave's.
 static cpu_perf_t _costs[CPU_JOBS_COSTS];
 
-typedef struct {
-	cpu_job_run_t run;
-	void *arg;
-	uint32_t arg_size;
-} slave_slot_t;
-
 // What the two CPUs share, in the cache-through partition (janus.x's .uncached): every access is memory's, so
-// neither cache holds a copy the other CPU has since changed. One writer each: the master writes the slots, head
+// neither cache holds a copy the other CPU has since changed. One writer each: the master writes the queue, head
 // and perf; the slave writes done.
 static volatile struct {
-	// The slave's queue: slot n % SLAVE_DEPTH holds the n-th job handed to it.
-	slave_slot_t slots[SLAVE_DEPTH];
-	// Jobs handed to the slave: a slot is written whole before head counts it.
+	// The slave's queue: queue[n % CPU_JOBS_MAX] is the place in the table of the n-th job handed to it. A job stays in
+	// the table until the master sees it done, so the slave never holds more than the table does: the queue has a
+	// place for every one, and is never full (#976).
+	uint8_t queue[CPU_JOBS_MAX];
+	// Jobs handed to the slave: a job and its place in the queue are in memory before head counts it.
 	uint32_t head;
 	// Jobs the slave has done: a job's writes are in memory before done counts it.
 	uint32_t done;
@@ -120,11 +121,27 @@ _entry(uint32_t number)
 	return &_entries[number % CPU_JOBS_MAX];
 }
 
+// A job of the table as the slave reads it: through the cache-through partition, so the slave's cache never holds a
+// line of the table, which the master writes again for another job.
+static inline const volatile cpu_job_t *
+_job_through(uint32_t place)
+{
+	return (const volatile cpu_job_t *)((uintptr_t)&_entries[place].job | CPU_CACHE_THROUGH);
+}
+
 // Whether the DSP may run the job: it runs a job's DSP form, so a job without one can't go to it.
 static inline bool
 _dsp_may(const entry_t *e)
 {
 	return ((e->job.where & CPU_JOB_DSP) != 0) && (e->job.dsp != NULL);
+}
+
+// Whether the slave alone may run the job, whatever workers the system uses now: cpu_jobs_workers_set may give the
+// master back at any time.
+static inline bool
+_slave_only(const entry_t *e)
+{
+	return ((e->job.where & CPU_JOB_CPUS) == CPU_JOB_SLAVE) && (e->job.run != NULL) && !_dsp_may(e);
 }
 
 // Frees the table's oldest jobs that are done: after a job is.
@@ -166,7 +183,7 @@ static void __noinline
 _finished_mark(uint32_t done)
 {
 	while (_own.slave_seen != done) {
-		_job_finish(_own.slave_jobs[_own.slave_seen % SLAVE_DEPTH], CPU_JOBS_WORKER_SLAVE);
+		_job_finish(_shared.queue[_own.slave_seen % CPU_JOBS_MAX], CPU_JOBS_WORKER_SLAVE);
 		_own.slave_seen++;
 	}
 
@@ -242,6 +259,22 @@ _take(uint8_t worker_bit)
 	return n;
 }
 
+// The oldest pending job only the slave may run, marked running: its number. There is one (_own.slave_pending).
+static uint32_t
+_slave_only_take(void)
+{
+	uint32_t n = _own.oldest;
+
+	while (_entry(n)->state != JOB_PENDING || !_slave_only(_entry(n))) {
+		n++;
+	}
+	_entry_run(_entry(n));
+	if (n == _own.oldest) {
+		_own.oldest = n + 1;
+	}
+	return n;
+}
+
 static void
 _dsp_start(uint32_t number)
 {
@@ -264,17 +297,16 @@ _dsp_start(uint32_t number)
 static void
 _slave_hand(uint32_t number)
 {
-	const entry_t * const e = _entry(number);
-	volatile slave_slot_t * const slot = &_shared.slots[_own.slave_handed % SLAVE_DEPTH];
+	if (_slave_only(_entry(number))) {
+		_own.slave_pending--;
+	}
 
-	slot->run = e->job.run;
-	slot->arg = e->job.arg;
-	slot->arg_size = e->job.arg_size;
-
-	_own.slave_jobs[_own.slave_handed % SLAVE_DEPTH] = (uint8_t)(number % CPU_JOBS_MAX);
+	// The job is in memory before the queue has it, the queue before head counts it, and head before the notify: the
+	// cache is write-through and the CPU waits until each write is done (SH7604 hardware manual 8.4.2, p.219). The
+	// table isn't volatile, and GCC moves an ordinary write past a volatile one (#391): not past this.
+	__asm__ volatile ("" : : : "memory");
+	_shared.queue[_own.slave_handed % CPU_JOBS_MAX] = (uint8_t)(number % CPU_JOBS_MAX);
 	_own.slave_handed++;
-	// The slot is in memory before head counts it, and head before the notify: the cache is write-through and
-	// the CPU waits until each write is done (SH7604 hardware manual 8.4.2, p.219).
 	_shared.head = _own.slave_handed;
 
 	cpu_dual_slave_notify();
@@ -290,7 +322,7 @@ _pending_give(void)
 	}
 
 	if ((_own.workers & CPU_JOB_SLAVE) != 0) {
-		// A slot is free once the job that was in it is seen done: the slave copied it out before it ran it.
+		// Up to the depth, the oldest job the slave may run, whoever else may.
 		while (_own.slave_handed - _own.slave_seen < SLAVE_DEPTH && _own.oldest != _own.next) {
 			const uint32_t number = _take(CPU_JOB_SLAVE);
 
@@ -298,6 +330,11 @@ _pending_give(void)
 				break;
 			}
 			_slave_hand(number);
+		}
+		// Past it, only what no other worker may run, oldest first (SLAVE_DEPTH, #976). A count, as the DSP's: with
+		// none, which is nearly every call, the table isn't walked (#931).
+		while (_own.slave_pending != 0) {
+			_slave_hand(_slave_only_take());
 		}
 	}
 }
@@ -388,6 +425,7 @@ cpu_jobs_init(void)
 	_own.slave_handed = 0;
 	_own.slave_seen = 0;
 	_own.dsp_pending = 0;
+	_own.slave_pending = 0;
 	_own.dsp_running = false;
 	_own.dsp_collecting = false;
 	_own.perf = false;
@@ -438,6 +476,9 @@ cpu_jobs_post(const cpu_job_t *job)
 	e->state = JOB_PENDING;
 	if (_dsp_may(e)) {
 		_own.dsp_pending++;
+	}
+	if (_slave_only(e)) {
+		_own.slave_pending++;
 	}
 	_own.next++;
 
@@ -580,11 +621,11 @@ _slave_entry(void)
 			return;
 		}
 
-		// Copied out first: once done counts this job, the master may write the slot again.
-		volatile slave_slot_t * const slot = &_shared.slots[done % SLAVE_DEPTH];
-		const cpu_job_run_t run = slot->run;
-		void * const arg = slot->arg;
-		const uint32_t arg_size = slot->arg_size;
+		// The job is the slave's until done counts it: only then may the master give its place to another.
+		const volatile cpu_job_t * const job = _job_through(_shared.queue[done % CPU_JOBS_MAX]);
+		const cpu_job_run_t run = job->run;
+		void * const arg = job->arg;
+		const uint32_t arg_size = job->arg_size;
 		const bool perf = (_shared.perf != 0);
 
 		if (perf) {

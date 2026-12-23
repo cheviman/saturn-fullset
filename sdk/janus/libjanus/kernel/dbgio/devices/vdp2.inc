@@ -48,7 +48,10 @@ _sync_flush(void)
      * (#38, cons.c) */
     __cons_flush();
 
-    if ((_dev_state->state & STATE_BUFFER_DIRTY) != STATE_BUFFER_DIRTY) {
+    uint32_t first;
+    uint32_t last;
+
+    if (!_rows_dirty_get(&first, &last)) {
         return;
     }
 
@@ -60,12 +63,17 @@ _sync_flush(void)
       _dev_state->params.normal_map;
 
     uint16_t * const plane = (uint16_t *)normal_map->plane_a;
-    uint16_t * const page = plane;
 
-    scu_dma_transfer(2, page, _dev_state->page_ptr, _dev_state->page_size);
+    /* #952. Only the rows written since the last flush. Clean before the transfer starts: a row written while it
+     * runs is marked again, and goes with the next flush */
+    const uint32_t offset = first * _dev_state->page_stride;
+    const uint32_t bytes = (last - first + 1) * _dev_state->page_stride * sizeof(*_dev_state->page_ptr);
 
-    const uint8_t state_mask = STATE_BUFFER_DIRTY |
-      STATE_BUFFER_FLUSHING |
+    _rows_clean(first, last);
+
+    scu_dma_transfer(2, &plane[offset], &_dev_state->page_ptr[offset], bytes);
+
+    const uint8_t state_mask = STATE_BUFFER_FLUSHING |
       STATE_BUFFER_FORCE_FLUSHING;
 
     _dev_state->state &= ~state_mask;

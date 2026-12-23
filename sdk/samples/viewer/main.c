@@ -8,9 +8,10 @@
  *                  view.h holds every value the view uses (the projection, the camera, the steps and
  *                  their limits), and viewer.py reads it and model.obj to work out in floating point the
  *                  command list libmic3d must leave in VDP1 VRAM after a given input.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     22-12-2026 (0.1.1: the workarea has no z_values, #955);
+ *                  21-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -36,7 +37,6 @@
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it.
 // Static, because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -47,7 +47,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

@@ -4,9 +4,10 @@
 #	              with their members, the enumerations, the constants, the prototypes and the variables, each
 #	              header under the name a program includes. The macros are written by hand beside them
 #	              (<header>_macros.h), from the behavior interface.json gives each one in words.
-#	Version:      0.3.0
+#	Version:      0.4.0
 #	Created:      28-11-2026
-#	Modified:     13-12-2026 (0.3.0: each declaration's doc comment from docs.txt, #44); 08-12-2026 (0.2.0:
+#	Modified:     22-12-2026 (0.4.0: slInitSystem's TV modes in sl_def.h, #937)
+#	              13-12-2026 (0.3.0: each declaration's doc comment from docs.txt, #44); 08-12-2026 (0.2.0:
 #	              sgl_names.txt, the names the build keeps out of every other library, #484)
 #	Author:       Sebastian Toyos
 #
@@ -45,6 +46,19 @@ NAMES_FILE = os.path.join(HERE, "sgl_names.txt")
 
 # libsgl's own header, which interface.json doesn't list (README.md, "The parts"), is SGL's face too.
 OWN_HEADERS = ["libsgl.h"]
+
+# slInitSystem's TV modes (#937), constants interface.json doesn't list, in the header a program calls it from.
+# The names are the ones spec/sgl/system.md and scroll.md write. Each value is what spec/sgl/system.md's sweep of
+# slInitSystem's first argument gives for that width and height, bit by bit: bit 0 240 lines, bit 1 256, bit 2
+# 352 dots, bit 3 640 (704 with bit 2), bit 4 double interlace, twice the lines. system.md's calls by name give
+# the same for TV_320x224, 320x240, 320x256, 640x480, 704x240 and 704x480 (their TVMD).
+TV_HEADER = "sl_def.h"
+TV_WIDTH_BITS = {320: 0x00, 352: 0x04, 640: 0x08, 704: 0x0C}
+TV_HEIGHT_BITS = {224: 0x00, 240: 0x01, 256: 0x02, 448: 0x10, 480: 0x11, 512: 0x12}
+TV_NAMES = ["320x224", "320x240", "320x256", "320x448", "352x224", "352x240", "640x224", "640x480",
+	"704x224", "704x240", "704x480", "704x512"]
+TV_MODES = [(f"TV_{n}", TV_WIDTH_BITS[int(n.split("x")[0])] | TV_HEIGHT_BITS[int(n.split("x")[1])])
+	for n in TV_NAMES]
 
 DATE = "28-11-2026"
 WIDTH = 120	# the repository's line, with a tab as 8 columns
@@ -393,6 +407,13 @@ def write_header(iface, header):
 		for n, c in consts:
 			out += doc(n)
 			out.append(constant_text(n, c))
+		out.append("")
+
+	if header == TV_HEADER:
+		out.append("/* slInitSystem's TV modes, by the bits of its first argument (spec/sgl/system.md, the sweep). */")
+		for n, value in TV_MODES:
+			out += doc(n)
+			out.append(f"#define {n} 0x{value:02X}")
 		out.append("")
 
 	types = iface.ordered_types(header)

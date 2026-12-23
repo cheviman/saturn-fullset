@@ -4,9 +4,11 @@
 #	              "The state slInitSystem and the frames leave": VDP2's registers, the rotation parameter tables in
 #	              VDP2 VRAM, VDP1's command tables, Gouraud tables and registers, color RAM, for a display of 320 by
 #	              224 and what changes for the other sizes measured
-#	Version:      0.4.0
+#	Version:      0.5.0
 #	Created:      28-11-2026
-#	Modified:     05-12-2026 (0.3.0: of the command tables, only the words system.md says slInitSystem writes, #319, #350)
+#	Modified:     22-12-2026 (0.5.0: the rotation tables' screen start by the display's size checked against the four
+#	              sizes, FIRST_STATE_VDP2_ROTATION_START, #677)
+#	              05-12-2026 (0.3.0: of the command tables, only the words system.md says slInitSystem writes, #319, #350)
 #	              09-12-2026 (0.4.0: Janus's, in kernel/sys, from libsgl's gen_base_state.py; Janus's names and step
 #	              data; the TV mode's and the display's rules checked against each size's changes; VDP1's registers
 #	              and the greys' address read from system.md, #584)
@@ -21,11 +23,13 @@
 #	character data in VDP2 VRAM) is not here: a program puts its own there, Janus's cell set for one
 #	(gen_first_state_cells.py, #362).
 #
-#	Two rules of Janus's replace a size's changes, and are checked against each size system.md measured, so the data
+#	Three rules of Janus's are checked against each size system.md measured. Two replace a size's changes, so the data
 #	holds only what they don't give: FIRST_STATE_TV_MODE gives TVMD's LSMD, VRESO and HRESO (ST-058-R2 TVMD, p. 17),
 #	and FIRST_STATE_VDP1_CMDT_DISPLAY the clipping corner (width - 1, height - 1) and the local coordinates (width / 2,
-#	height / 2) of command tables 0, 1 and 2 (ST-013-R3 7.1 to 7.3). A size whose change one of them doesn't give
-#	stops the script.
+#	height / 2) of command tables 0, 1 and 2 (ST-013-R3 7.1 to 7.3). The third, FIRST_STATE_VDP2_ROTATION_START, the
+#	rotation parameter tables' screen start Xst and Yst (256 - width / 4, 256 - height / 4, #677), gives the sizes
+#	system.md didn't measure; the four measured keep their bytes. A size whose change one of them doesn't give stops
+#	the script.
 
 import argparse
 import os
@@ -51,6 +55,13 @@ SIZES = (
 	("320x256", "m256", 320, 256, (0b00, 0b10, 0b000)),
 	("704x480", "m704", 704, 480, (0b11, 0b01, 0b011)),
 )
+# The rotation parameter tables (ST-058-R2 6.3, Figure 6.3): table A's place in system.md's VDP2 VRAM, table B 80H
+# after it, and Xst's and Yst's integer words, their first at each table's start.
+ROTATION_TABLES = (0x25E3FF00, 0x25E3FF80)
+ROTATION_XST_OFFSET = 0x00
+ROTATION_YST_OFFSET = 0x04
+# first-state.c's FIRST_STATE_ROTATION_BASE: Xst and Yst are this less the display's size over 4.
+ROTATION_START_BASE = 256
 # TVMD's fields (ST-058-R2 TVMD, p. 17), first_state.c's FIRST_STATE_TVMD_*.
 TVMD_LSMD_SHIFT = 6
 TVMD_VRESO_SHIFT = 4
@@ -261,6 +272,34 @@ def vdp2_vram(text):
 	return regions, diffs
 
 
+def check_rotation(regions, diffs):
+	"""FIRST_STATE_VDP2_ROTATION_START's rule gives both tables' Xst and Yst in every size system.md measured, and
+	no size changes another byte of the regions."""
+	for size, _run, w, h, _fields in SIZES:
+		image = {start: bytearray(data) for start, data in regions}
+		written = set()
+		for addr, _old, new in diffs.get(size, []):
+			for start, data in image.items():
+				if start <= addr < start + len(data):
+					data[addr - start:addr - start + len(new)] = new
+			written.update(range(addr, addr + len(new)))
+		rule = set()
+		for table in ROTATION_TABLES:
+			start = next(s for s in image if s <= table < s + len(image[s]))
+			for offset, extent in ((ROTATION_XST_OFFSET, w), (ROTATION_YST_OFFSET, h)):
+				at = table - start + offset
+				got = int.from_bytes(image[start][at:at + 2], "big")
+				if got != ROTATION_START_BASE - extent // 4:
+					raise SystemExit(f"gen_first_state_base: {size}'s rotation table {table:08X} +{offset:02X} is {got:04X}, "
+						f"not the rule's {ROTATION_START_BASE - extent // 4:04X}")
+				rule.update((table + offset, table + offset + 1))
+		other = [a for a in written - rule
+			if any(a - s < len(d) and a >= s and d[a - s] != dict(regions)[s][a - s] for s, d in image.items())]
+		if other:
+			raise SystemExit(f"gen_first_state_base: {size} changes VRAM bytes the rotation's rule doesn't give: "
+				+ ", ".join(f"{a:08X}" for a in sorted(other)))
+
+
 def vdp1_registers(text, offsets):
 	"""The VDP1 registers slInitSystem writes, in order, up to the first that comes again (the V-blank-out's FBCR
 	writes that follow are the frames', system.md "One frame"); each a register of vdp1/map.h."""
@@ -306,6 +345,7 @@ def write_text(text, vdp2_offsets, vdp1_offsets):
 	check_display(tables, table_diffs)
 	cram_addr, cram = color_ram(text)
 	regions, vram_diffs = vdp2_vram(text)
+	check_rotation(regions, vram_diffs)
 	vdp1_regs = vdp1_registers(text, vdp1_offsets)
 	written = [sum(1 << w for w in words) for words in written_fields(text)]
 	for t in range(4):

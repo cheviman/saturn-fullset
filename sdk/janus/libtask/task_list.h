@@ -80,7 +80,15 @@
  *    THE COSTS. An add, a close (but for its blocks, one give each), a take and the run's step from one task to
  *    the next are a few loads and stores; a take, and an add, may look past taken entries up to the next free
  *    one (memb_alloc); task_block_give looks for the block among the task's, from its last one taken.
- *    //? Their cycles haven't been measured, on the native or on the console.
+ *
+ *    The master SH-2's cycles with the code in the cache, on the native (sdk/tests/task_list_cost.py, #620):
+ *        task_list_add                              96    past 30 taken entries       590
+ *        task_list_add_after                       113
+ *        task_close, a task with no block          259    holding one block           429
+ *        task_list_run, one step to the next task   17    a run of one task            54
+ *        task_block_take                            83
+ *        task_block_give, the last block taken     210    behind 15 taken after it    350
+ *    //? Not measured on the console (#439 runs the disc there).
  */
 
 /**

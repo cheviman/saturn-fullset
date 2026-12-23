@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.3
+ *    Version:      0.8.4
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
+ *    Modified:     22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
+ *                  21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
  *                  are Janus's vdp1_sync_erase_rows_get, #924);
  *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
  *                  12-12-2026 (#720: the rotation map's tables and display; #721: two sprite levels and their colour calculation; #718: the back gradient, the windows' tables; #717: the VRAM tables written with the registers; #716: setFrameSync's one field a
@@ -363,6 +364,18 @@ __game2d_regs_fresh(void)
 }
 
 void
+__game2d_display_hold(void)
+{
+	__game2d.display_held = true;
+	// The registers this commits are the program's as they are now, not FRAME_SYNC_FIELD's copy of the frame before's,
+	// which would turn the screens it hid on again.
+	__game2d_regs_fresh();
+	vdp2_tvmd_display_clear();
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
+void
 endFrame(void)
 {
 	GAME2D_READY("endFrame");
@@ -376,6 +389,11 @@ endFrame(void)
 		__game2d.frame_end();
 	}
 	__game2d_rotation_frame_end();
+	// A load's display off ends here (__game2d_display_hold): the registers of this frame are committed with it on.
+	if (__game2d.display_held) {
+		__game2d.display_held = false;
+		vdp2_tvmd_display_set();
+	}
 
 	if (_gradient_wanted) {
 		// The back table's registers at the gradient, a colour a line (BKCLMD, p. 175), in Janus's shadow; its colours

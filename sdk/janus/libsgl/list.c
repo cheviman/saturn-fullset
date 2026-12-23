@@ -217,7 +217,7 @@ static const draw_list_words_t _sgl_list_clear = {
 
 /* The modes SGL draws no clearing command in (SGL_CLEAR_CTRL's comment). */
 #define SGL_CLEAR_SKIP_COUNT	1
-static const uint16_t _sgl_list_clear_skip[SGL_CLEAR_SKIP_COUNT] = { SGL_TV_704X480 };
+static const uint16_t _sgl_list_clear_skip[SGL_CLEAR_SKIP_COUNT] = { TV_704x480 };
 
 /* END's 15 words (SGL_CTRL_END's comment). */
 static void

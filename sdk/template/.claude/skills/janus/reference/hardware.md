@@ -25,6 +25,9 @@ Master and slave, the same CPU, sharing the bus. The program runs on the master;
 `cpu/job.h` (`cpu_jobs_post`, `cpu_jobs_wait`), which also lets the SCU DSP take a job. `cpu/dual.h` is the raw
 master/slave entry pair, which the job system takes for itself.
 
+- **Work the slave does while the master runs the game** is posted with `.where = CPU_JOB_SLAVE`: the slave has every
+  such job at its post and runs them in order. A job the master may run too (`CPU_JOB_CPUS`) is handed to the slave
+  only while it holds fewer than two; the third waits for the master's next `cpu_jobs_*` call.
 - **Neither cache sees the other CPU's writes** (SH7604 Hardware Manual p. 219). A CPU reading what the other
   wrote reads it through the cache-through partition (`CPU_CACHE_THROUGH`, p. 216) or purges first
   (`cpu_cache_line_purge`, `cpu_cache_area_purge`, `cpu_cache_purge`, `cpu/cache.h`). The job system purges at
@@ -102,6 +105,9 @@ the dot clock change (352/320, ST-169-R1 pp. 30-31) and NMIREQ (table 2.5, p. 20
 - **A pad's `held` is a level**: the buttons down in this read and the one before. A program that acts once a
   press reads the edge, `pad.pressed.button.a && !pad.previous.pressed.button.a` (libgame2d's `isButtonPressed`
   does it).
+- **A program with no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();`** once, at file scope (`smpc/peripheral.h`):
+  the pads' driver takes 0.55 KB of high work RAM instead of 11 KB. A port with a multitap then reads as nothing
+  connected.
 - The console's backup memory is 256 Kbit of battery-backed RAM (ST-169-R1 p. 29): save through `save.h`.
 
 ## The SCSP and the 68000: sound (`scsp.h`, `scsp/*.h`)

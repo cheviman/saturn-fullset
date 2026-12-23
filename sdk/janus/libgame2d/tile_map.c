@@ -2,9 +2,10 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.7.2
+ *    Version:      0.7.3
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.7.2: a mosaic's size is every map's that has one, #859);
+ *    Modified:     22-12-2026 (0.7.3: the display stays off from a load to its frame, #920);
+ *                  21-12-2026 (0.7.2: a mosaic's size is every map's that has one, #859);
  *                  21-12-2026 (0.7.1: getTile by shifts, #929);
  *                  12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
  *    Author:       Sebastian Toyos
@@ -196,7 +197,8 @@ _mosaic_set(void)
 }
 
 // The maps' planes placed again, all of them: the plan of their banks and reads is one for all (plane_banks). With
-// the display off, the CPU reaches any bank, timings or not (p. 35 asks for them in the display interval).
+// the display off, the CPU reaches any bank, timings or not (p. 35 asks for them in the display interval), and it
+// stays off until the frame is shown (__game2d_display_hold).
 static void
 _planes_set(void)
 {
@@ -216,9 +218,7 @@ _planes_set(void)
 	}
 	config.cpu_banks = (uint8_t)(1U << NAMES_BANK);
 
-	vdp2_tvmd_display_clear();
-	vdp2_sync();
-	vdp2_sync_wait();
+	__game2d_display_hold();
 
 	plane_layer_set(&_layer, _planes, _count, &config);
 	_priorities_set();
@@ -239,7 +239,6 @@ _planes_set(void)
 	}
 	_display_set();
 
-	vdp2_tvmd_display_set();
 	__game2d_regs_fresh();
 	vdp2_sync();
 	vdp2_sync_wait();
@@ -317,10 +316,12 @@ unloadTileMaps(void)
 	for (uint32_t i = 0; i < GAME_TILE_MAPS_MAX; i++) {
 		_drawn[i] = false;
 	}
-	_display_set();
-	// The planes off the screen before their maps go.
-	vdp2_sync();
-	vdp2_sync_wait();
+	// The planes off the screen before their maps go, and the screen with them, as the loads that may follow keep it
+	// (#920); none loaded, nothing to hide.
+	if (_count > 0) {
+		_display_set();
+		__game2d_display_hold();
+	}
 
 	for (uint32_t i = 0; i < _count; i++) {
 		free(_cells[i]);

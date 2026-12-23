@@ -1,0 +1,66 @@
+/**
+ *    Name:         vdp1_vbe_test.h
+ *    Description:  The phases of the disc that shows where Janus writes the V blank's erase (TVMR's VBE, #977): the
+ *                  same short frame in each interval mode and frame buffer change, with the pads read each field, with
+ *                  the V-blank-in interrupt held by the program, with a list that ends after its commit, and with the
+ *                  commit asked for in the V-blank-in callback. Shared by main.c and sdk/tests/vdp1_vbe.py, which
+ *                  parses this file.
+ *    Version:      0.1.0
+ *    Created:      22-12-2026
+ *    Modified:     22-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#ifndef VDP1_VBE_TEST_H
+#define VDP1_VBE_TEST_H
+
+// PHASE(name, interval, change, list, ask, held, fields, late): VB_FRAMES frames each, in this order.
+//	interval	vdp1_sync_interval_set()'s
+//	change		vdp1_sync_change_set()'s
+//	list		VB_LIST_SHORT: one small polygon, which ends in a line or two; VB_LIST_LATE: VB_LATE_POLYGONS polygons
+//			of the whole screen, which end in the next field, after the V-blank-in that applies their commit
+//	ask		VB_ASK_NONE: no commit is needed; VB_ASK_SYNC: vdp2_sync() right after vdp1_sync(), with the list
+//			drawing; VB_ASK_ENDED: VB_ENDED_LINES lines after it, with the list ended; VB_ASK_CALLBACK: in the
+//			V-blank-in callback, which runs after the pads' read
+//	held		how many of a frame's V-blank-ins the program holds, from its first: it masks every interrupt from
+//			line VB_HOLD_LINE for VB_HOLD_LINES lines, over each
+//	fields		the fields a frame takes
+//	late		the changes a frame that Janus counts as late (vdp1_sync_change_late_get())
+//
+// What each is for. SYNC, ENDED, HELD: the change held for the commit is asked for in the display, by the sprite draw
+// end or by vdp2_sync(), so a held V-blank-in costs nothing. LATE: by the sprite draw end too, a field later. DRAWN:
+// the V-blank-in handler's own write, in time with the pads read each field. DRAWNHELD: the handler finds VBE too late
+// and leaves the change for the next blank. CAP2, CAP2HELD: with a cap, FCM alone erases a field before, and a late VBE
+// needs no wait. FIXED: no VBE at all. CALLBACK: the commit comes after the pads' read, too late for its own blank.
+#define VB_LIST_SHORT		0
+#define VB_LIST_LATE		1
+#define VB_ASK_NONE		0
+#define VB_ASK_SYNC		1
+#define VB_ASK_ENDED		2
+#define VB_ASK_CALLBACK		3
+
+#define VB_PHASES(PHASE)									\
+	PHASE(SYNC,      -1, VDP1_SYNC_CHANGE_COMMIT, VB_LIST_SHORT, VB_ASK_SYNC,     0, 1, 0)	\
+	PHASE(ENDED,     -1, VDP1_SYNC_CHANGE_COMMIT, VB_LIST_SHORT, VB_ASK_ENDED,    0, 1, 0)	\
+	PHASE(HELD,      -1, VDP1_SYNC_CHANGE_COMMIT, VB_LIST_SHORT, VB_ASK_SYNC,     1, 1, 0)	\
+	PHASE(LATE,      -1, VDP1_SYNC_CHANGE_COMMIT, VB_LIST_LATE,  VB_ASK_SYNC,     0, 2, 1)	\
+	PHASE(CALLBACK,  -1, VDP1_SYNC_CHANGE_COMMIT, VB_LIST_SHORT, VB_ASK_CALLBACK, 0, 2, 1)	\
+	PHASE(DRAWN,     -1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     0, 1, 0)	\
+	PHASE(DRAWNHELD, -1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     1, 2, 1)	\
+	PHASE(CAP2,      -2, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     0, 2, 0)	\
+	PHASE(CAP2HELD,  -2, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     2, 2, 0)	\
+	PHASE(FIXED,      1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     0, 2, 0)
+
+#define VB_PHASE_COUNT		10
+#define VB_FRAMES		12
+
+// The held V-blank-in: from two lines before the display's end (224 lines) to well past the blank's first line.
+#define VB_HOLD_LINE		222
+#define VB_HOLD_LINES		6
+// VB_ASK_ENDED's wait: a polygon of 16 by 16 dots ends in under a line on the native (#428's VDP1 times).
+#define VB_ENDED_LINES		8
+// A late list's polygons, 320 by 224 each, started near line 3: about 56 lines each on the native (vdp_sync's
+// LATE_POLYGONS), so five end some 60 lines into the next field.
+#define VB_LATE_POLYGONS	5
+
+#endif /* !VDP1_VBE_TEST_H */

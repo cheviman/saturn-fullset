@@ -2,32 +2,18 @@
  *    Name:         pattern_name.c
  *    Description:  The pattern names of a cell plane (pattern_name.h), shared by the scroll planes (#122) and the
  *                  rotation planes (#124). Moved here from scroll_plane.c, the rules as they were.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      24-11-2026
- *    Modified:     24-11-2026
+ *    Modified:     22-12-2026 (0.2.0: the word is built from what a plane fixes, pattern_name-internal.h, #944)
+ *                  24-11-2026
  *                  13-12-2026 (0.1.1: the pattern name control's supplement is Janus's vdp2_fields_pnc_supplement, #671)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
  */
 
-#include "pattern_name.h"
+#include "pattern_name-internal.h"
 
-// Two-word pattern name data (Figure 4.9, p. 69): vertical flip bit 31, horizontal 30, special priority 29,
-// special colour calculation 28, palette number bits 22-16, character number bits 14-0.
-#define _PN2_FLIP_V		31
-#define _PN2_FLIP_H		30
-#define _PN2_PR			29
-#define _PN2_CC			28
-#define _PN2_PALETTE		16
-#define _PN2_PALETTE_MASK	0x7FU
-// One-word pattern name data, supplement mode 0 (Table 4.6, p. 70; Figure 4.10 (1), (3), (5), (7), pp. 71-73):
-// palette bits 15-12 (bits 3-0 of the number at 16 colours, bits 6-4 otherwise, in 14-12), vertical flip 11,
-// horizontal 10, character number bits 9-0 (bits 9-0 of the number for 1x1 cells, bits 11-2 for 2x2).
-#define _PN1_PALETTE		12
-#define _PN1_FLIP_V		11
-#define _PN1_FLIP_H		10
-#define _PN1_CHAR_MASK		0x3FFU
 // The character number bits the supplement holds (Figure 4.10): 14-10 for 1x1 cells, 14-12 and 1-0 for 2x2.
 #define _SUPPLEMENT_CHARS_1X1	0x7C00U
 #define _SUPPLEMENT_CHARS_2X2	0x7003U
@@ -84,20 +70,7 @@ uint32_t
 pattern_name_word(plane_banks_colours_t colours, bool big, bool two_words, uint32_t first_char, uint32_t tile_chars,
     plane_cell_t cell)
 {
-	const uint32_t flags = PLANE_CELL_FLAGS(cell);
-	const uint32_t flip_h = ((flags & PLANE_FLIP_H) != 0) ? 1 : 0;
-	const uint32_t flip_v = ((flags & PLANE_FLIP_V) != 0) ? 1 : 0;
-	const uint32_t palette = pattern_name_palette_number(colours, PLANE_CELL_PALETTE(cell));
-	const uint32_t chr = (first_char + (uint32_t)PLANE_CELL_TILE(cell) * tile_chars) & PATTERN_NAME_CHAR_MASK;
+	const pattern_name_fixed_t fixed = pattern_name_fix(colours, big, first_char, tile_chars);
 
-	if (two_words) {
-		return (flip_v << _PN2_FLIP_V) | (flip_h << _PN2_FLIP_H) |
-		    ((((flags & PLANE_SPECIAL_PRIORITY) != 0) ? 1U : 0U) << _PN2_PR) |
-		    ((((flags & PLANE_SPECIAL_COLOR) != 0) ? 1U : 0U) << _PN2_CC) |
-		    ((palette & _PN2_PALETTE_MASK) << _PN2_PALETTE) | chr;
-	}
-	const uint32_t pal_field = (colours == PLANE_BANKS_COLOURS_16) ? (palette & 0x0F) : ((palette >> 4) & 0x07);
-	const uint32_t chr_field = big ? ((chr >> 2) & _PN1_CHAR_MASK) : (chr & _PN1_CHAR_MASK);
-
-	return (pal_field << _PN1_PALETTE) | (flip_v << _PN1_FLIP_V) | (flip_h << _PN1_FLIP_H) | chr_field;
+	return two_words ? pattern_name_two(&fixed, cell) : pattern_name_one(&fixed, cell);
 }

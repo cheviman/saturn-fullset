@@ -2681,6 +2681,17 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   devices) and tga samples are written on the layer and their frames pass. `sdk/tests/vdp2`: 27 checks, the six
   new ones failing against Janus before.
 
+- **A tile that scrolls in is named from what the plane fixes** (22-12-2026, #944). `_window_write` works out the
+  colour count's palette bits, the first character and the step once (`pattern_name-internal.h`, which
+  `pattern_name_word` is too, so the rules are written once), runs one copy of the loop for one-word names and one for
+  two, and keeps the word of the tile before while the entry is the same. **Measured** (game2d's `cost.py`, native,
+  the same emulator): "drawTileMap, a column of tiles in" 10,965 to 6,741 cycles for 64 tiles, `drawTileMap` without
+  it 789 to 797. **The names** are `sdk/tests/planes/names.py`'s: random maps in every format (16, 256, 2048 and
+  32,768 colours, 8x8 and 16x16, one and two words), 15 pages a format along a path of moves, jumps and whole periods,
+  worked out from the maps and `planes_rules` alone; the disc passes on the code before and after and leaves the same
+  VRAM byte for byte, and a copy with the flip bits swapped fails on the 16 formats. 16,770,000 colours in cells has no
+  cycle pattern, so the layer refuses it.
+
 - **A cue's FILE is read from its path relative to the cue** (23-11-2026, #178). Native only. `filesOfCue`
   dropped every name's folder and the headless looked the base name up in the cue's folder, as htmlsaturn's
   `cd.js` does with the flat list of files a browser hands it; a cue that names its tracks in a folder beside it
@@ -6063,7 +6074,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   chip and leaves the bus to the slave. The flag only says "look": what the slave has done is a count in memory, and
   the master reads that count again after it clears the flag, so two notifications that become one lose no job.
   Two jobs deep is enough for the slave to go from one to the next while the master runs its own; deeper leaves
-  the slave with work an idle master can't take back at the end of a batch.
+  the slave with work an idle master can't take back at the end of a batch. Since 22-12-2026 that is the rule for the
+  jobs the master may run too; those only the slave may run are all handed to it (#976, its own entry below).
   - Coherence at the hand-off (the SH-2's cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3,
     p.227): the slave purges the job's argument block before it runs it, and the master what a job says it writes
     when it sees it done. Two coherence probes run before the steps and are what the controls fail; the workload
@@ -6679,6 +6691,29 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     before and still does. The scripts' controls name their failure: an asserting control and one that doesn't
     boot passed `features.py` before, and an emulator that wrote nothing passed `features.py` and `limits.py` on
     the last run's files; each output is deleted before its run now.
+  - **A load leaves the display off until its frame is shown** (#920, 22-12-2026). Each placement turned the display
+    off, synced, wrote and turned it on again, so a scene's enter with several loads blinked: the frame before showed
+    between them, without the maps it had lost. Chosen over a call that groups the placements, which every program
+    would have to make: every load and unload of maps turns the display off and `endFrame` turns it on
+    (`__game2d_display_hold`, `game2d-internal.h`), with no new public name, at the price of a program that loads and
+    then takes long to reach `endFrame` staying dark meanwhile. In `FRAME_SYNC_FIELD` it comes on with the first
+    `endFrame` too: the frame shown in the first lit field already is the new one (measured with a frame number drawn
+    in each, so no extra field is waited). **Measured** (native, `--frame-hashes`, EMBER TIDE's START at field 1100):
+    before, 6 dark spans of 15 fields in all between fields of the old title without its emblem (1105-1126), the
+    field before the first already without it; after, one span of 23 fields (1104-1126), and the stage in at the same
+    field 1127. `ember_tide.py` now asks for one dark span from START. `features.py`, `sync.py`, `lines.py`,
+    `mosaic.py`, `effects.py`, `rotmap.py`, `blend.py`, `save_game.py` and `meter.py` pass. `//?` The console hasn't
+    run it: EMBER TIDE's START there is what #920 saw flicker.
+  - **A rotation map transparent past its sides is a setter, for the two sides the VDP2 cuts at** (#857,
+    22-12-2026). `setRotationMapOutside` rather than an argument, so a program that exists builds and draws as before.
+    The VDP2 cuts at its display area, 4 x 4 planes of one page (2048 x 2048), or at 512 x 512 from the origin (RxOVR
+    11B, 4.10, p. 115): a map of another side would show its repeats inside, so it stops the program; those sides
+    would need the planes outside the map pointed at a blank page, which nobody has asked for. A transparent map
+    keeps its point instead of taking it inside itself (#862), held within 7,936 dots, the most the table's shift
+    holds (Figure 6.2, p. 154). **Measured** (native): `rotmap.py` 16 of 16, its repeating control caught on 29,189
+    back dots, and the nine discs there before write the same frames byte for byte. `//?` p. 81 gives RxOVR 11B's
+    area as 0 <= X <= 512 and p. 115 as X < 512: the native shows the dot at 512, `rotmap.py` judges neither, and the
+    console hasn't run `game2d_rotmap_out`.
   - **A sound takes a slot while it plays**, and played again it starts over on it. Its end is worked out from its
     length at 60 frames a second, plus 4 frames for the driver, so nothing reads the SCSP. The music takes the last
     slots, as many as the voices of the loaded song with the most. When the driver's queue is full the call waits,
@@ -9235,6 +9270,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1800, 2700 and 3600 and Daytona's race: 45 of 45 frames the same as r10-base's (whether any of them makes such a
   transfer wasn't counted). Not run: Linux and macOS, and the console with the native's figures.
 
+### The pads' driver with no multitap: the program's own storage, by one line (#919, 22-12-2026)
+
+- **A line at file scope, not a call or a build option.** libjanus is built once for every program, so a limit can't
+  be a define of the program's. `SMPC_PERIPHERAL_NO_MULTITAP()` defines the driver's storage config, which is weak in
+  libjanus; the program's definition takes its place and the linker drops the full buffers. `input_init()`,
+  libgame2d and libsgl then run on the small ones as they are. An init call of its own would have left out libgame2d
+  and libsgl, which make the call themselves, and allocating at init would have needed a heap the pads never needed.
+- **`previous_data` became a pointer.** With both 256-byte arrays in `smpc_peripheral_t` the two ports' entries alone
+  were over 1 KB. `data` is last, so the driver stores a struct cut after its first 15 bytes, with the previous 15
+  behind.
+- **15 bytes a peripheral**, the SMPC's 15-byte mode, which the line also asks IREG1 for. A multitap plugged in all
+  the same is stepped over, and what falls past the 64 bytes of peripheral data kept reads as nothing connected.
+- **Data:** 11,374 bytes to 550 (nm, the driver's and input.c's variables). `sdk/tests/smpc_no_multitap` checks both
+  and what each port reads; `sdk/tests/smpc`, which had not linked since #932, checks the default storage again.
+  `//?` Not run on the console.
+
 ### A pad keeps its own previous bytes: behind a multitap, per connector (#467, 08-12-2026)
 
 - **The rule** (ST-169-R1 figure 3.14 and table 3.7, pp.67-68; figures 3.19 and 3.20, p.73; table 3.17, p.82): a
@@ -10111,6 +10162,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   closed itself (`run inside1: A`), and its program differs from the copy's. `py sdk/tests/sgl_names.py <build>`
   passes with libtask in it. **Not measured:** the cycles of each call (task_list.h says so); Linux and macOS (the
   join's).
+- **The calls' cycles** (#620, 22-12-2026, `sdk/tests/task_list_cost.py`, game2d's `cost.py` method, round-av's
+  native, the control loop 16,024 cycles for its 15,998): an add 96, after a task 113, a close 259 (429 with one
+  block), a step of the run 17, a block's take 83 and its give 210. An add looks past a taken entry for 16.5 cycles
+  and a give past a block for 9. `//?` Not run on the console (#439).
 
 ### A list over the caller's memory in libtask, and SGL's events over it (#578, #484, 08-12-2026)
 
@@ -11708,6 +11763,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   candidates and the control are the base's line for line, and the change reaches nothing else, so the whole list isn't
   run again.
 
+### The placement refuses what the VDP2 wouldn't show; libsgl keeps placing it (#673, 22-12-2026)
+
+`vdp2_access_place` returns false, writing nothing, for a color count a screen's reduction doesn't allow (up to 1/2:
+16 or 256 colors; up to 1/4: 16; ST-058-R2 p. 129) and for a screen another's reduction hides (Table 5.2, p. 130:
+NBG0 up to 1/4, or up to 1/2 at 256 colors, hides NBG2; NBG1 NBG3). Refusing, not leaving the hidden screen's reads
+out: a placement that silently drops a screen asked for would answer "placed" for a screen that doesn't show.
+`access.h` gives both rules as functions of values (`vdp2_access_reduction_allows`, `vdp2_access_hidden_nbgs`). The
+steps (`vdp2_access_row_place` and the rest) don't check: libsgl places through them, as SGL places those screens, so
+it needs no exception. A reduction set on an NBG0 or NBG1 that isn't placed doesn't count (`//?`: whether the VDP2
+hides a screen for one that is off isn't known). **Measured** (`access_place.py`, host): of 3239 cases, the 3228 of
+slScrAutoDisp's records and 11 by hand, 585 are refused by a reduction; records only, 1936 were placed before. Its two
+new controls (Table 5.2 left out; p. 129's left out) place what must be refused.
+
 ### A program's first state is Janus's first_state_set and its description; slInitSystem is one with SGL's (#584, #484, 09-12-2026)
 
 - **What Janus gains** (`kernel/sys/first-state.h`, `first-state.c`, installed as `<sys/first-state.h>`):
@@ -11921,6 +11989,15 @@ one step of seek, about a second to come up). The console's own drive, measured 
   on the console. The photos of cd_auth 0.1.0 and 0.1.1 give another point: the Play after Auth Device, from the same
   pause at FAD 96, took 66 and 65 fields for 16 sectors. A Play's wait depends on where the pickup is, and the probe
   that measures it is #833. `//?` N2's PEND (the second read with no Auth Device) is not legible on the photo.
+- **Since saturn-chevoz 4a3f79ee (22-12-2026, saturn-chevoz#284, #253) every seek of the console's drive takes its time
+  by the distance**, and what the entry above blames is not what hung those games. It was not the length of the seek:
+  the native reported the FAD the pickup had left while it lasted, and the console reports the seek's own FAD from the
+  second answer after the Play, within 1 ms (`sdk/tests/cd_seek` 0.3.0, US Model 2, Daytona USA's pressed disc). With
+  that FAD, 131 to 185 ms seeks and a Play of the same start seeking back (`sdk/tests/cd_replay`'s rule), Virtua Cop,
+  Virtua Fighter 2 and Daytona USA (attract and race) run on `--drive console`. `CD_AUTH_WAIT_CONSOLE_MS` is 4463 since,
+  the auth's own seek taking the rest. Not modelled: the waits of up to a second after a long pause, after Auth Device
+  and from the data track's end (saturn-chevoz#330), and SCDQ once a sector (saturn-chevoz#331). `emu/` doesn't have it
+  yet: the submodule moves with a join, since the discs' frames move with the reads.
 - **Not chosen:** raising every test's frames in this change (a batch replace moved counts made inside the program and
   left the samples' generators writing the old ones: #832 does it by reading each); the ODE as the default (the hardware
   is the reference, and a program timed on the ODE meets the console's waits only on the console).
@@ -13351,9 +13428,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     their commit, and reading `NO`, the others `ok`.
   - The syncs' absolute fields too: 6, 8, 11, 15, 18, 20, 22, 25, 29, 32, 34, 36, 39, 43, 46 on `vdp1_commit` and 6,
     8, 10, 13, 16, 18, 20, 22, 25, 28, 30, 32, 34, 37, 40 on the control, as the native's records.
-- `//?` **Not measured:** whether VBE written from the check after the callbacks still reaches as many lines of the
-  change's erase on the console (the pages show when the change comes, not what the erase clears); interlace and PAL;
-  Linux and macOS.
+- **Not measured:** interlace and PAL; Linux and macOS. Whether VBE written from the check after the callbacks still
+  erases was left open here (the pages show when the change comes, not what the erase clears): it doesn't, #977 below.
 
 ### Code overlays: one link, the region placed by it, each overlay a file the loader checks (#905, 21-12-2026)
 
@@ -13738,11 +13814,25 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   read and the write was lost: 29 of 200 with the library clearing flags without a pause (native), 1 at most since. Bits
   15 and 14 are written 1 now, as `cd-block_read.c` did already.
 - **`cd_block_transfer_data_dmac()` purges what its DMAC wrote** (#938), so the purge before a put to the VDP1
-  (`vdp_sync.c`) no longer hides this read. That purge and the frame's transfer list's stay: taking the first out is
-  #938's, worth 921 cycles a frame in tiles and 335 in pong.
+  (`vdp_sync.c`) no longer hides this read. The frame's transfer list's purge stays.
+- **A put to the VDP1 purges nothing** (#938). The SCU only reads work RAM and the SH-2's cache writes through (SH7604
+  Hardware Manual 8.4.2, p. 219). What else counted on it: `usb_cart_dma_read()`, which now purges its buffer (not run:
+  no USB cartridge on the native); the job system, libmic3d's split draw, libcodec's stream and the background reads
+  already purge what they read. Spare cycles a frame on the master, frames 1000 to 1240, every one of 1,240 frames'
+  hashes the same (native): tiles +1151, fade +1065, pong +302, ember_tide +232, primitives +258, files 0. demo3d loses:
+  -1406 cycles, the mean of three code layouts (-1010 to -1953; 0.3% of the frame), in cache misses inside libmic3d's
+  loops, which run the same instructions.
 - **dbgio's clear writes the cells with the CPU, not with the CPU-DMAC** (#942). Only the cells written are blanked.
   The native charges the DMAC nothing, so there a clear reads slower (2,384 to 3,976 cycles); on the console the DMAC
   has the bus for the whole page. `//?` Not measured on the console.
+- **dbgio's flush sends only the rows that changed** (#952). A write marks its row of the shadow page, a clear marks
+  them all, and the flush sends from the first marked row to the last in one DMA. The async device's callback, at
+  the V blank, copies by the CPU the rows marked after the flush was queued, so text printed in between still shows
+  in that V blank (`sdk/tests/dbgio_rows`). Native, frames 1100 to 1102: the V-blank-in handler goes from 3,412 to
+  2,518 cycles in `files` and from 3,454 to 1,606 in `menu`; a frame's cycles outside the main loop's wait, 1,052
+  fewer in `menu` and 29 fewer in `files`, which rewrites most of its rows every frame and pays the marks. Those are
+  counted with the CPU's waits for the DMA's bus: `--counts`' idle counts them as idle and says the opposite.
+  `//?` Not measured on the console.
 - **libbcl's figures of #34's console table are from before #942.** Native, high work RAM, cycles a byte over nine
   files: LZSA2 19.5 to 10.5, PRS 13.7 to 10.9, LZ77 12.7 to 10.4, LZ4 18.7 to 15.5; into VDP1 VRAM 58.1 to 32.8, 53.2
   to 34.1, 48.9 to 29.8, 74.8 to 55.0. LZSA2 is now faster than LZ4 and packs smaller. Huffman 138.4 to 71.0 into
@@ -13897,6 +13987,94 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Measured on a PC** (22-12-2026, that run's packages, BIOS 1.01a (U)): `clean_check.py` passes on Windows, in WSL and
   on an Intel Mac (macOS 12.7.6) with `janus check`, and from the archive to `janus new --2d`'s sprite checked takes
   36, 29 and 63 s, the first two with other work on the machine. Not run on Apple silicon with a BIOS.
+
+### VBE before the console looks at it: the change goes first in the V-blank-in handler, or in the display (#977, 22-12-2026)
+
+- **The question:** on the console (US Model 2, 22-12-2026) every sprite of OutRunners left a trail. Janus wrote VBE in
+  the V-blank-in handler after the SMPC's step, 0.6 to 1.2 lines after V-BLANK-IN. Of two builds, one with VBE at a
+  median of 0.67 of a line (13 % of the writes past 0.75) left no trail, and one at 0.81 (94 % past 0.75) erased
+  nothing: the console looks at VBE about 0.75 of a line in, near the first H-blank-in, and not after a whole line as
+  ST-013-R3 p. 35 has it. FCM and FCT it takes from anywhere in the blank (#604), so the change came, without its erase.
+- **Decided:**
+  - **The change's writes are the handler's first work.** Each mode's V-blank-in step writes TVMR and FBCR and returns
+    whether the render callback is due; the SMPC's step comes next, then that callback. The SMPC's window is still
+    counted from the handler's start (#835): the handler reads FRC first and gives it to the step.
+  - **A change held for the commit is asked for in the display,** at the later of the two things it waits for: by
+    `vdp2_sync()` when the list has ended, else by VDP1's sprite draw end, whose vector Janus takes with
+    `VDP1_SYNC_CHANGE_COMMIT` and passes on to the handler that was there. FCM|FCT written in the display is the next
+    blank's change (#604), the one that applies the commit. Only while TVSTAT's VBLANK is 0: in the blank, a commit
+    asked for after the handler's look is the next blank's, and FBCR written there would change a field before it.
+  - **A VBE that would be late waits for the next blank, once,** and `vdp1_sync_change_late_get()` counts it, in either
+    option. The handler latches the counters before the write and takes the place as late from dot 270 of the blank's
+    first line (`VDP1_VBE_DOTS`): the write lands some 30 dots later, at 0.70 of a line. The VBLANK-OUT handler asks for
+    the change in the display that follows. The other choice, the change without its erase and only a count, leaves the
+    old frame's sprites under the new ones until an erase gets them; the wait costs one field.
+  - **Commits asked for in a callback wait a field after the pads' read.** `_vdp1_change_commit_check()` looks after the
+    render callback too, so a short one in a program with no pads read is still in time.
+- **The other modes:**
+  - The fixed mode keeps VBE at 0 and erases with FCM alone a field before the change: no place in the blank matters.
+  - With a cap (-2 and lower) FCM alone erases a field before too, and the change's own VBE is a second erase: a late
+    one isn't waited for, since FCM alone a field more would show the erased buffer. A list that ends when the cap's
+    field has passed had no FCM, and waits as -1 does.
+  - Double-density interlace is not asked for in the display: FBCR carries the field the next drawing is for (#128).
+- **The tests:** `sdk/tests/vdp1_vbe.py` takes VBE's level at the console's place in every blank of ten phases, from the
+  native's events, with the pads read each field; its control is a tree from before this. `sdk/tests/vdp1_commit.py`
+  0.2.0 judges the late changes a pass. saturn-chevoz#329 makes the native take VBE at 0.75 of a line, so that a late
+  one shows as a trail there.
+- `//?` **Not measured:** the exact place, which `sdk/tests/vdp1_vbe_sweep` finds on the console (its run sheet in
+  `sdk/README.md`): `VDP1_VBE_DOTS` is a guess between the two builds until then. PAL, 352 dots and the other line
+  counts; whether FBCR has a place of its own for the erase (the disc's FBCR sweep asks).
+
+### The slave has at once what only it may run; the depth of two is for the others (#976, 22-12-2026)
+
+- **The question:** the slave's queue held two jobs, and only a call of the master's to `cpu_jobs_*` handed it another.
+  The OutRunners port posts three at its frame's start, all `CPU_JOB_SLAVE` (the sound program's run, the disc's reads
+  and the picture), and then runs the game's logic with no such call: the slave stood idle some 16 ms of every two
+  frames. The three put in one job took the pair of frames from 37.9 to 36.2 ms (the issue's figures, one player's
+  race).
+- **Decided:** the depth's reason (#49) is that the master, idle at the end of a batch, can't take back what is in the
+  slave's queue. It never could take a job only the slave may run, so those are handed at their post, past the depth, in
+  the order they were posted. A job another worker may run too, the DSP among them, keeps the depth of two.
+  - **The order between the two kinds isn't kept:** the slave's own goes ahead of one waiting for either SH-2. Holding
+    it behind that one would bring the idle slave back, and there was no such order to keep: the master could already
+    run the waiting one at the same time, or after. The API has no dependencies between jobs. What needs an order is
+    posted for the slave alone, as `slSlaveFunc` does.
+  - **Who may run it is read from the job** (`where`, `run` and `dsp`), not from the workers in use:
+    `cpu_jobs_workers_set` can give the master back while the jobs wait.
+  - **The queue has a place for every job of the table (32), so it is never full** and no case of a full one exists. It
+    holds the job's place in the table, a byte, and the slave reads the job from there through the cache-through
+    partition; before, the master wrote the job's three words again in a slot. 32 slots of three words would take 384
+    bytes; this takes 8 more than the two slots did.
+- **What it costs a batch**, read in the machine code (GCC 14.3.0, `-O2`), not timed: with no job only the slave may
+  run, a call that finds jobs pending tests one more byte, in a line of the cache it has already read (#931's two lines
+  still hold the bookkeeping); a post tests the job's `where` once more; a hand-off tests it again, and writes one byte
+  to the bus where it wrote three longwords and one. The table is walked for such a job only when one is pending, over
+  what was posted before it and still waits. `cpu_job.o` grows by 236 bytes of code.
+- **libmic3d could hang on the depth.** A mesh drawn split posts the slave's half and, when the slave has faces of it
+  too, waits for its points in a loop that calls nothing of the job system (`__slave_points_wait`). With two jobs of the
+  program's still in the slave's queue, that half was never handed over. Found by reading, not seen in a program; now it
+  is handed at its post.
+- **The test:** `jobs.py`'s master away, five cases, each against `cpu/job.h`'s rule worked out in the script: three
+  jobs of the slave's, three of either SH-2, three of either and one of the slave's, 32 of the slave's, and three of the
+  slave's with two posted before it was among the workers. `--control depth` builds `cpu_job.c` with the loop past the
+  depth left out, and its slave must have run two jobs in every case.
+- **Measured on the native** (22-12-2026, this change joined with #977's): `jobs.py` passes with the hashes it had, and
+  its controls `depth`, `arg` and `out` fail as they must.
+- `//?` **Not measured yet:** a batch's cycles beside #931's, the port with its three jobs apart again, and the console.
+
+### The line fills outside high work RAM and the 4 MB cartridge, on the native as on the console (cheviman/saturn-chevoz#189, 22-12-2026)
+
+- **Since saturn-chevoz 35f69522 the native charges them.** A measuring disc's memory page on a US Model 2 with a SAROO
+  as the 4 MB RAM cartridge (21-12-2026; the table is in the issue): a line costs 57 cycles in low work RAM (55.6 on the
+  bus in srg320's capture), 105.6 in the cartridge, 179 in VDP1 VRAM and 162 in VDP2 VRAM with the display off, each the
+  same by byte, word and longword loads; the cartridge 27.5 a read of any size and 8.0 / 8.0 / 16.2 a write in a row.
+  The native charged none of it.
+- **The cartridge's costs are the SAROO's and the default of `--cart ram-4m`, not an option:** the only one measured,
+  and a run without the option would be wrong in silence.
+- `//?` **Not measured, so still nothing:** the fills of the frame buffer, colour RAM, sound RAM, the BIOS ROM and the
+  CD block; the fetches with the cache off outside high work RAM; the 1 MB cartridge, the Action Replay's and Sega's
+  4 MB; a cartridge read that jumps; a fill from VDP2 VRAM with the display on (it waits for no timing of the bank's);
+  the other SH-2 against a fill.
 
 ## Hardware on the bench
 
@@ -15909,3 +16087,69 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   start again from row 01 with no BIOS logo, and that second run hung at row 47 (0.6.1's and 0.6.2's step discs). Row
   44 had passed in 0.2.0. `//?` What restarts it is not known (chevoz#325). Row 41 was blamed on a screen drawn late: in
   0.7.0 it runs last and takes vector 9 with R6 = 0, as the native.
+
+### libsgl's DMA copies purge what they wrote (#938, 22-12-2026)
+
+- With no purge in the put to the VDP1, nothing hid that `slDMACopy` and `DMA_ScuMemCopy` left the cache's old lines of
+  their destination. libsgl purges them: by lines under 4 KB, the whole cache from there on, and nothing when the
+  destination is given by its cache-through address. `sgl_dma.py`: 64 and 8,192 bytes by each call read right; its
+  control, the same copies by Janus's calls, reads 16 to 812 old longwords. `//?` Whether SGL purges isn't measured.
+- Janus's own `cpu_dmac_transfer` and `scu_dma_transfer` leave the purge to the program, as CHANGELOG says.
+
+### libsgl's `sl_def.h` names the TV modes `spec/` names (#937, 22-12-2026)
+
+- `gen_interface.py` writes twelve `TV_WxH` names, each the horizontal mode's bits (320, 352, 640, 704: 0, 4, 8, CH)
+  with the vertical's (224, 240, 256, 448, 480, 512: 0, 1, 2, 10H, 11H, 12H), the values `slInitSystem`'s argument
+  already takes (VDP2 TVMD's HRESO, VRESO and LSMD, `sgl_internal.h`'s bits). The list is the modes `spec/sgl` names:
+  `system.md`, `scroll.md` and `polygon.md`. `sgl_internal.h` keeps no `SGL_TV_*` copy of them.
+- `scroll.md` counts 22 resolutions, `TV_320x224` to `TV_704x512`, and doesn't name the other ten. They aren't added:
+  a name libsgl gives must be one SGL has. The spec side is asked to list them with their values.
+
+### libmic3d's workarea has no `z_values` (#955, 22-12-2026)
+
+- `workarea_mic3d_t`'s `z_values` was never read or written by libmic3d: the depths a face needs are locals of the
+  render and the sort's own `depth_values`. It goes in 0.2, with its type and its sizes. A program made for 0.1 takes
+  out the variable and the field; it then has 2 bytes a point of work RAM more.
+
+### `model_draw` takes a rotation given transposed, and libsgl copies its matrix (#670, 22-12-2026)
+
+- `model_view_t`'s `rotation_transposed`: a point's component k is column k of the given rotation dotted with the
+  point, plus the translation's; normals turn the same way. `model_draw` turns it back once a model into a copy, so the
+  points' loop is the one without the option. `mic3d_model.py` runs it (perspective and shift) with two controls.
+- The issue's premise, that libsgl holds SGL's transposed layout, is no longer so since #569: libsgl's current matrix
+  is gamemath's, by rows, and `slGetMatrix` turns it to SGL's. `_sgl_model_add` turned it back, so the option alone
+  left one turn at the call. libsgl now copies the current matrix as held (`_sgl_matrix_current`): no turn at the call
+  or at the draw, and it needs no option. `sgl_list_cost.py`, slPutPolygon of a cube on the native: 665 cycles
+  before, 619 with the option, 552 copied as held.
+
+### libmic3d cuts a face with a far corner in 64 bits (#964, 22-12-2026)
+
+- The reach (guard times -z) and a corner's distance to a plane are fix16 sums that pass 32 bits when a corner is
+  thousands of units away, and so does an edge's span, so a wider product alone isn't enough. A face whose near and
+  corners are within a limit L (a power of two, from the camera: `guard_slope_limit`, `guard_reach_limit`) is cut in
+  32 bits as before; any other goes to `_clip_corners_cut_far`, with 64-bit distances. Within L both give the same
+  corners bit for bit. `mic3d_clip.py` compares them with an exact integer model on random faces, and its control,
+  without the far test, is wrong on 1783 faces.
+- Cost, mic3d's frame on the native (master FRT ticks at phi/8, the data moved by 0 and 384 bytes, mean): near0
+  4043 before and 4218 after, near4 (no cut face) 2603 and 2750. A face not cut runs the same instructions as before.
+  With the far path never taken and its functions not linked, both are the old figures (4038, 2598); with only the
+  test in the cut's code, 4188 and 2710: where the code lands moves a frame by 100 to 250 ticks. The far functions are
+  `cold` and their branch unlikely, which took near4 from 2823 to 2750.
+- Measured again in the join of the round short-r1, over six layouts (the code moved by 0 to 2,048 bytes and the data by
+  0 to 640), each the same in the three trees: main before the round, the join, and the join with the cut as it was.
+  near0 4,065 ticks, 4,148 and 4,021; near4 2,634, 2,693 and 2,602. So the cut costs 3% of these two frames, the join is
+  2% over main, and one tree's layouts alone are 4 to 8% apart. demo3d's master has 341,934 spare cycles a frame,
+  344,370 and 344,324: the cut costs it nothing, and the round gives it 2,400, with #938's loss (1,406 on its own branch)
+  no longer there. demo3d's 1,240 frames have main's hashes.
+- A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
+  with corners more than 32768 apart.
+
+### slInitSystem's rotation tables start by the display's size (#677, 22-12-2026)
+
+- Both tables' Xst and Yst integer words are 256 - width / 4 and 256 - height / 4 in the four modes `system.md`
+  measured (320x224, 320x240, 320x256, 704x480), and no other byte of the tables changes between them.
+  `gen_first_state_base.py` checks both facts and stops when they don't hold (its control: one byte changed in a
+  copy of the measurement, and it names it).
+- The measured modes keep their bytes. The other TV modes take the rule as Janus's `FIRST_STATE_VDP2_ROTATION_START`:
+  `//?` our choice until measured on the console. On the native, `TV_640x224` starts both tables at 0060 and 00C8,
+  and `TV_352x240` at 00A8 and 00C4.

@@ -4,11 +4,13 @@ Name:         jobs.py
 Description:  Builds sdk/tests/jobs and runs its disc on the native emulator (issue #49): the program does a
               workload through Janus's job system (cpu/job.h) the master alone, with the slave, and with the slave
               and the SCU DSP, whose program satdsp assembles, and this script checks what each way left against
-              its own model of the workload, each worker's part, the times, and the SCU DSP as the emulator's
-              debugging face shows it: its program, its trace and its state at a breakpoint.
-Version:      0.1.2
+              its own model of the workload, each worker's part, the times, what the slave runs while the master is
+              away from the job system (#976), and the SCU DSP as the emulator's debugging face shows it: its
+              program, its trace and its state at a breakpoint.
+Version:      0.2.0
 Created:      29-11-2026
-Modified:     16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
+Modified:     22-12-2026 (0.2.0: the master away, and --control depth, #976),
+              16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -23,11 +25,16 @@ The controls are the two discs built with one of the job system's cache purges l
 doesn't purge what a job wrote; the coherence probes must then fail as jobs.h says, and the run exits 0 when they
 did. An emulator whose cache holds no data can't fail them: against it the controls fail.
 
+The master away (#976): what the slave must have run, and in which order, is worked out here from cpu/job.h's rule (a
+job only the slave may run is handed to it at its post, one either SH-2 may run while the slave holds fewer than two).
+--control depth runs the disc whose job system holds every job to the two, as it did before #976: its slave must have
+run two jobs in every case, and the run exits 0 when it did.
+
 The times are the native's: the slave's way must beat the master alone in most steps there. The DSP's way is
 printed and not judged: the native runs a DSP program whole at the write that starts it, in no time, so there the
 DSP takes every job; the console's times are the ones that say what the DSP adds (docs/decisions.md).
 
-    py sdk/tests/jobs.py <repository's build of the sdk> [--control arg|out] [--keep <folder>]
+    py sdk/tests/jobs.py <repository's build of the sdk> [--control arg|out|depth] [--keep <folder>]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
 The sdk, the toolchain and the other settings come from the reference's CMakeCache.txt, so the project is built as
@@ -72,6 +79,8 @@ BREAK_FILES = 16
 DSP_PARAMS_PAGE = 3
 DSP_PARAM_BLOCKS = 2
 DSP_MATRIX_PAGE = 2
+# The jobs the slave holds when it is handed one either SH-2 may run (cpu/job.h).
+SLAVE_DEPTH = 2
 # The share of the steps the slave's way must be faster in: more than a coin's.
 FASTER_NUM = 3
 FASTER_DEN = 4
@@ -80,8 +89,8 @@ MASK32 = 0xFFFFFFFF
 
 
 def read_header(header):
-	"""The JOBS_ defines of jobs.h as a dict: the integer ones, names resolved, and JOBS_ORDERS as a list of
-	rows. Raises ValueError naming what is missing."""
+	"""The JOBS_ defines of jobs.h as a dict: the integer ones, names resolved, and JOBS_ORDERS and JOBS_AWAY_LIST
+	as lists of rows. Raises ValueError naming what is missing."""
 	text = header.read_text(encoding="utf-8", errors="replace")
 	raw = {}
 	for line in text.splitlines():
@@ -106,7 +115,7 @@ def read_header(header):
 
 	entries = {}
 	for name in raw:
-		if name == "JOBS_ORDERS":
+		if name in ("JOBS_ORDERS", "JOBS_AWAY_LIST"):
 			entries[name] = [[int(n) for n in row] for row in re.findall(r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}", raw[name])]
 		else:
 			entries[name] = resolve(name)
@@ -293,6 +302,48 @@ def check_steps(w, h, model):
 	return failures, sum(dsp_jobs)
 
 
+def away_expected(jobs, either, early, depth_only):
+	"""A case of the master away by cpu/job.h's rule: how many jobs the slave has run when the master comes back, and
+	every job in the order it runs. depth_only is the rule before #976, the depth for every job."""
+	handed, waiting = [], []
+	for j in range(jobs):
+		waiting.append(j)
+		# The slave isn't among the workers yet: the job waits.
+		if j < early:
+			continue
+		while waiting and len(handed) < SLAVE_DEPTH:
+			handed.append(waiting.pop(0))
+		if not depth_only:
+			handed += [n for n in waiting if not either >> n & 1]
+			waiting = [n for n in waiting if either >> n & 1]
+	# The rest go in the order they were posted once the master is back.
+	return len(handed), handed + waiting
+
+
+def check_away(w, h, depth_only):
+	"""The cases of the master away against the rule. Returns the failures."""
+	failures = []
+	cases = h["JOBS_AWAY_LIST"]
+	if len(cases) != h["JOBS_AWAY_CASES"]:
+		return [f"JOBS_AWAY_LIST has {len(cases)} rows, not JOBS_AWAY_CASES's {h['JOBS_AWAY_CASES']}"]
+	for c, (jobs, either, early) in enumerate(cases):
+		s = w[h["JOBS_W_AWAY"] + c * h["JOBS_AWAY_WORDS"]:][:h["JOBS_AWAY_WORDS"]]
+		order = list(struct.pack(f">{h['JOBS_A_ORDER_WORDS']}I", *s[h["JOBS_A_ORDER"]:]))
+		ran, expected = away_expected(jobs, either, early, depth_only)
+		# The last job posted is done when the master comes back if it is among those run by then.
+		last = int(jobs - 1 in expected[:ran])
+		both = bin(either).count("1")
+		name = f"master away, {jobs} jobs, {both} of them either SH-2's" + (f", {early} before the slave" if early else "")
+		got = (s[h["JOBS_A_RAN"]], s[h["JOBS_A_LAST"]], s[h["JOBS_A_ALL"]])
+		if got != (ran, last, jobs) or order != expected + [h["JOBS_AWAY_NONE"]] * (len(order) - jobs):
+			failures.append(f"{name}: {got[0]} run when it came back, the last {'done' if got[1] else 'not done'}, {got[2]} in "
+				f"all, in the order {[n for n in order if n != h['JOBS_AWAY_NONE']]}; the rule gives {ran}, "
+				f"{'done' if last else 'not done'}, {jobs}, {expected}")
+		else:
+			print(f"ok: {name}: {ran} run when it came back, all in the rule's order")
+	return failures
+
+
 def check_dsp(dump_dir, trace_path, lines, h, model, program, labels, satdsp, dsp_jobs):
 	"""The SCU DSP as the emulator's debugging face shows it: the dump's program and state, the trace, and the
 	breakpoint's files. Returns the failures."""
@@ -398,9 +449,10 @@ def check_dsp(dump_dir, trace_path, lines, h, model, program, labels, satdsp, ds
 def main():
 	parser = argparse.ArgumentParser(description="The job system's test (issue #49): both SH-2 and the SCU DSP on one workload.")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--control", choices=["arg", "out"],
+	parser.add_argument("--control", choices=["arg", "out", "depth"],
 		help="run the disc without the slave's purge of a job's argument (arg) or the master's of its results (out): "
-			"the probes must fail")
+			"the probes must fail; or the one that hands the slave no more than two jobs (depth): it must leave the "
+			"rest waiting for the master")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -456,7 +508,7 @@ def main():
 				print(buildlog.command_failure(cmd, r))
 				return 1
 
-		disc = "jobs" if args.control is None else f"jobs_stale_{args.control}"
+		disc = {None: "jobs", "depth": "jobs_depth"}.get(args.control, f"jobs_stale_{args.control}")
 		cue = base / "build" / f"{disc}.cue"
 		if not cue.is_file():
 			print(f"FAIL: {cue} was not built")
@@ -489,6 +541,17 @@ def main():
 			print(f"FAIL: {message}")
 			return 1
 
+		if args.control == "depth":
+			failures = check_away(w, h, True)
+			if failures:
+				print("\n".join(f"FAIL: {f}" for f in failures))
+				print("jobs: the control did not leave the jobs waiting as it must")
+				return 1
+			print("ok: the control's slave runs two jobs of every case and stands idle until the master is back "
+				"(--control depth)")
+			print("jobs: passed")
+			return 0
+
 		failures = check_probes(w, h, args.control)
 		if args.control is not None:
 			if failures:
@@ -504,6 +567,7 @@ def main():
 		model = Model(h)
 		step_failures, dsp_jobs = check_steps(w, h, model)
 		failures += step_failures
+		failures += check_away(w, h, False)
 		if dsp_jobs is not None:
 			failures += check_dsp(dump_dir, trace_path, lines, h, model, program, labels, satdsp, dsp_jobs)
 

@@ -3,9 +3,11 @@
  *    Description:  A placement of the normal scroll screens' VRAM reads in the cycle pattern registers, within the
  *                  VDP2's access rules (vdp2/access.h, ST-058-R2 3.2), as an option beside the patterns a program
  *                  writes by hand (#484, #616)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     22-12-2026 (0.2.0: vdp2_access_place refuses a color count a reduction doesn't allow and a screen
+ *                  a reduction hides, #673);
+ *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The rules it keeps are the hardware's, as access.h gives them; the way it chooses within them is a choice, the
@@ -27,9 +29,9 @@
  *      so; a VRAM that isn't split is read through its first half's register (p. 33), so its row goes there
  *      whatever the caller says, and the other half's timings are the CPU's or as vdp2_access_fill_t says.
  *
- *    //? Not checked: the color counts the reduction enable bits allow (p. 129) and the screens Table 5.2 says
- *    can't be displayed with a reduction (NBG0 reduced to 1/4, or to 1/2 at 256 colors, hides NBG2; NBG1 NBG3):
- *    the program sets them, and the placement takes what is set.
+ *    vdp2_access_place alone checks what the VDP2 would not show: a color count a screen's reduction doesn't allow
+ *    (p. 129) and a screen another's reduction hides (Table 5.2, p. 130). The steps place what they are given, as
+ *    libsgl gives it: SGL places those screens too.
  */
 
 #include <assert.h>
@@ -254,6 +256,29 @@ vdp2_access_cycp_write(const vdp2_access_pattern_t *pattern)
 	}
 }
 
+/* Whether the VDP2 shows every screen that is on as it is set (p. 129; Table 5.2, p. 130). */
+static bool
+_shown(const vdp2_access_setup_t *setup)
+{
+	uint32_t on = 0;
+	uint32_t hidden = 0;
+
+	for (uint32_t nbg = 0; nbg < VDP2_ACCESS_NBG_COUNT; nbg++) {
+		const vdp2_access_screen_t * const screen = &setup->screen[nbg];
+
+		if (!screen->on) {
+			continue;
+		}
+		if (!vdp2_access_reduction_allows(screen->chcn, screen->reduction)) {
+			return false;
+		}
+		on |= 1UL << nbg;
+		hidden |= vdp2_access_hidden_nbgs(nbg, screen->chcn, screen->reduction);
+	}
+
+	return (on & hidden) == 0;
+}
+
 bool
 vdp2_access_place(uint32_t screens)
 {
@@ -266,6 +291,9 @@ vdp2_access_place(uint32_t screens)
 	uint8_t rows[VDP2_ACCESS_VRAM_COUNT][VDP2_ACCESS_TIMINGS];
 
 	vdp2_access_setup_get(screens, &setup);
+	if (!_shown(&setup)) {
+		return false;
+	}
 	for (uint32_t v = 0; v < VDP2_ACCESS_VRAM_COUNT; v++) {
 		if (!vdp2_access_row_place(&setup.screen[first_nbg[v]], VDP2_ACCESS_NBG_PER_VRAM, setup.timings,
 		    NULL, rows[v], NULL)) {

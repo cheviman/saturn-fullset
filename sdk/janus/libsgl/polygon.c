@@ -3,7 +3,7 @@
  *    Description:  SGL's models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, and the
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), from spec/sgl/polygon.md, with each rule's
  *                  records in spec/sgl/records/, over libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.7.1
+ *    Version:      0.8.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -19,6 +19,8 @@
  *                  15-12-2026 (0.7.0: the near plane's whole part, UseNearClip's key with its fraction and its four
  *                  corners against the window, #543, #545; slSetDepthTbl, #544; slInitSystem's light, #546)
  *                  15-12-2026 (0.7.1: slLight's rule is polygon.md 0.3.5's, model_draw's turned normal, #820)
+ *                  22-12-2026 (0.8.0: the current matrix copied as libsgl holds it, in gamemath's rows, with no
+ *                  transpose at the call or at the draw, #670)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -76,6 +78,7 @@
 
 #include "sgl_internal.h"
 #include "list_internal.h"
+#include "math_internal.h"
 
 #include <gamemath/fix16/fix16_mat43.h>
 #include <mic3d/model_draw.h>
@@ -186,12 +189,8 @@ static const model_attribute_layout_t _sgl_attribute_layout = {
 	.grda_at = offsetof(ATTR, gstb)
 };
 
-/* SGL's layouts as gamemath's: a FIXED[3] vector is a fix16_vec3_t, three 32-bit words in the same order, and a
- * fix16_mat43_t's twelve words are a MATRIX's (its rotation's rows SGL's first three, transposed, math_internal.h). */
+/* SGL's layouts as gamemath's: a FIXED[3] vector is a fix16_vec3_t, three 32-bit words in the same order. */
 #define SGL_AS_VEC3(v)		((const fix16_vec3_t *)(const void *)(v))
-#define SGL_MAT43_AS_MATRIX(m)	((FIXED (*)[SGL_MATRIX_COLS])(void *)(m))
-
-_Static_assert(sizeof(fix16_mat43_t) == sizeof(sgl_matrix_t), "a fix16_mat43_t isn't a MATRIX's twelve words");
 
 /* What model_draw's list is here: the model's faces go to its entries (list.c), in its window. */
 typedef struct {
@@ -338,11 +337,9 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes)
 	}
 
 	_sgl_list_model_draw_set(_sgl_model_draw);
-	/* The current matrix in gamemath's layout: SGL's MATRIX holds the rotation transposed and the translation in
-	 * the same twelve words (math_internal.h), so slGetMatrix's words are a fix16_mat43_t whose rotation, turned
-	 * back, is the current one. */
-	slGetMatrix(SGL_MAT43_AS_MATRIX(&kept->matrix));
-	fix16_mat33_inplace_transpose(&kept->matrix.rotation);
+	/* The current matrix as libsgl holds it, gamemath's rows (math_internal.h): copied with no turn to SGL's
+	 * layout and back (slGetMatrix turns it), so no transpose at all (#670). */
+	kept->matrix = *_sgl_matrix_current();
 	kept->data = data;
 	kept->screen_dist = _sgl_system.screen_dist;
 	kept->near = _sgl_list_near_plane();

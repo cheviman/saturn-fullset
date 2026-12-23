@@ -9,9 +9,9 @@
 #               planes_control_zoom_past and planes_control_screen_off ask a reduction the layer must refuse.
 #               #309's: planes_control_cram2_2048 gives NBG0 2048 colours in colour RAM mode 2, which the layer
 #               must refuse.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      23-11-2026
-# Modified:     29-11-2026
+# Modified:     22-12-2026 (0.2.0: planes_names, #944); 29-11-2026
 # Author:       Sebastian Toyos
 
 # scenes.h's SCENE_COUNT, read here so a scene added there gets its disc.
@@ -27,6 +27,13 @@ foreach(_scene RANGE ${_planes_last})
 	)
 	target_compile_definitions(planes_${_scene} PRIVATE PLANES_SCENE=${_scene})
 endforeach()
+
+# The pattern names of random maps in every format as the plane scrolls (#944), which names.py checks.
+saturn_add_disc(planes_names
+	SOURCES names.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET PLANES NAMES"
+)
 
 foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5" "cram2_2048=6")
 	string(REPLACE "=" ";" _pair "${_control}")

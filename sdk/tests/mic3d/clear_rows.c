@@ -14,9 +14,10 @@
  *                  bars and fill with white: the ruler reads where the erase stops. With CLEAR_PROBE_ECD_SPD_OFF it has
  *                  ECD and SPD off: libmic3d's has them on, as vdp1_cmdt_draw_mode_set sets them in a command with
  *                  no character and chapter 9 asks, and the console ran that one.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      01-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     22-12-2026 (0.2.2: the workarea has no z_values, #955);
+ *                  08-12-2026
  *                  14-12-2026 (0.2.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *    Author:       Sebastian Toyos
  */
@@ -61,7 +62,6 @@
 #endif
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -72,7 +72,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,
