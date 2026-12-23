@@ -263,6 +263,11 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/music_sample.py build/sdk/samples/music/music_mac_control.cue --mac-control
    ```
 
+   The video sample (#400) plays `INTRO.SVD` from the disc: 8 s of a zoom into the Mandelbrot set, which ffmpeg
+   draws, with the music sample's sound, encoded by the build (`saturn_video_file`). B or START stops it, A plays it
+   again, and when it ends the figures of the play are on the screen: frames shown, late, not shown, underruns and the
+   least read ahead. It needs ffmpeg on PATH and the 68k toolchain.
+
    The SCU interrupt entries' test (#424): the BIOS's trampoline calls an SCU interrupt's handler as a function and
    keeps neither MACH nor MACL, which a handler in C may change, so `scu_ic_ihr_set()` gives the BIOS an entry of
    Janus's that keeps them, for the SCU's own vectors and the A-Bus's external ones, 50H-5FH (#425). `scu_mac`'s main
@@ -2088,6 +2093,51 @@ needs ffmpeg and takes some ten minutes, most of it on the PC, and ends with `vi
 ```
 python3 sdk/tests/video_codec.py build/sdk
 python3 sdk/tests/video_codec.py build/sdk --control flip
+```
+
+**A video from the disc** (`codec/video_play.h`, #400) plays such a file with its sound, for cutscenes: the sound is
+the clock, every frame is decoded and only its copy to the screen is skipped when late, and two bitmaps swap at the
+vertical blank, so no frame is seen half drawn.
+
+```c
+#include <codec/video_play.h>
+
+static const codec_video_play_config_t config = CODEC_VIDEO_PLAY_CONFIG_DEFAULT;
+static codec_video_play_file_t movie;
+static uint8_t work[448 * 1024] __aligned(16);   /* codec_video_play_memory_get() says what a file needs */
+
+scsp_sound_init();
+cd_block_init();
+codec_video_play_init(&config);
+codec_video_play_file_open("MOVIE.SVD", &movie);
+codec_video_play_start(&movie, work, sizeof(work));
+while (codec_video_play_state_get() == CODEC_VIDEO_PLAY_STARTING ||
+    codec_video_play_state_get() == CODEC_VIDEO_PLAY_PLAYING) {
+	codec_video_play_update();             /* once in each field */
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+codec_video_play_stop();
+```
+
+It takes NBG0 as a 512x256 bitmap, VRAM-A0 and A1 (every bank in RGB555), a bank of color RAM, SCU DMA level 0, a
+sound feed and the CD block's first stream partition; `video_play.h` has all of it and what each call costs. The file
+is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. From a 2x drive at #34's console
+figures, keep a video with 44.1 kHz stereo at `RATE 170`: at the default 200 the drive has nothing to spare
+(`docs/decisions.md`). A program that reads another file while it plays gets it, as with a stream, and the video may
+pause meanwhile. A stream and a video don't play at once: the second is refused.
+
+[`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
+screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25
+ms of its place in the sound (100 ms in the 3 s after an underrun). It also stops half way and plays again, delays the
+drive and plays two damaged files, which must end in failed. It ends with `video_play: passed`, and so must its
+controls, which pass when the check each is for fails: a read that comes late, and the sound moved 100 ms.
+`--build-only --keep <folder>` leaves the discs for a console:
+
+```
+python3 sdk/tests/video_play.py build/sdk
+python3 sdk/tests/video_play.py build/sdk --control late
+python3 sdk/tests/video_play.py build/sdk --control shift
 ```
 
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.

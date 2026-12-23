@@ -6024,6 +6024,36 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   - Not measured: the console; Linux and macOS, so neither is the same bytes across platforms (the pictures' path is
     integers; the sound is resampled by satasset's resampler); a real film; another size or rate of frames; reading it
     from the disc while it plays (#400: 200 KB/s and QOA stereo are about 235 KB/s against the drive's 260, #34).
+- **A video and its sound play from the disc by one read, and the sound is the clock** (22-12-2026, #400,
+  `codec/video_play.h`, `sdk/tests/video_play.py`). One partition, chunks into a ring in work RAM, the sound into a
+  feed, two bitmaps swapped at the vertical blank; every frame is decoded, and only its copy is skipped when late.
+  The drive's commands are `stream.c`'s, now in `drive.c`, and its QOA decoding into a feed in `qoa_feed.c`. A stream
+  and a video don't play at once; another read works, as during a stream.
+  - **A frame's time**: the driver's count of the 4,096-sample blocks the slot has entered
+    (`scsp_sound_feed_entered_get()`), and the FRT within the block. The count alone is 93 ms at 44.1 kHz. The driver
+    publishes a block 1 to 16 ms after the FRT says it began (native), and the count pulls the FRT back at every block.
+  - **A chunk's sound waits for the whole chunk**, and its last QOA frame, which goes on past the chunk's pictures,
+    for the next one: a chunk's sound comes before its pictures, and fed early, a stall of the drive left frames to be
+    shown seconds after their sound.
+  - **An underrun's silence counts only as far as the slot has played it**: the feed skips ahead of the slot, and the
+    whole skip subtracted at once held the clock still short of the last samples written (a frame 2.4 s late).
+  - **A field takes 2 sectors from the CD block, 4 with the ring under half full.** The sound's decoding leaves the
+    takes off (`qoa_feed.c`), and left so a field took one, under 120 KB/s: it showed only as the ring draining. With
+    4 always, 19 of the sample's 120 frames were late.
+  - **It starts with the drive's first range whole** (168 sectors, or the file), about 1.4 s of a console's drive.
+  - **RGB555 takes all of VRAM**: two 256 KB bitmaps, four reads a cycle. 256 colours takes VRAM-A0 and A1 (#136) and
+    leaves B to the program.
+  - **The rate: 170 KB/s of picture with 44.1 kHz stereo, not 200.** By #34's console figures (113 ms a seek, 7.7 ms
+    a sector) the drive reads 144 sectors in 1.22 s, 117.8 a second. 170 KB/s with its sound and the sectors' padding
+    is 205 KB/s, 102 sectors a second (the console disc's video): 13% to spare. 200 is about 119 sectors a second:
+    none. A pause of the drive (up to 1 s more on the console, #34) is ridden out by what is ahead: at least 110
+    sectors, 1.1 s, on the native, and the feed's 0.74 s. `satvideo`'s default stays 200 (#50's measurements);
+    `saturn_video_file(... RATE 170)` for a video to be played from the disc.
+  - **The native** (Windows, BIOS 1.01a (U); its drive seeks in 7 ms, #634): a 320x224 video's frames appear -8 to
+    +20 ms from their time in the sound, none late, 20 s of a picture with noise at the full rate included (master
+    alone: 9.9 ms a field in the mean, 22 at most). A drive held 4 s is one underrun of the sound and 22 frames late,
+    61 ms at most, while the ring and the feed fill again, both counted.
+  - Not measured: the console and its drive (#324), so the margin above is arithmetic; PAL; Linux and macOS.
 - **Janus's job system: one table, only the master hands work out, and the slave's queue is two deep** (30-11-2026,
   #49). `cpu/job.h` (`cpu_job.c`). The master keeps the table of posted jobs (32) and is the only one that hands
   them out; the slave has a queue of its own that the master fills and the slave empties, and the DSP one job at a

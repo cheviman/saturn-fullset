@@ -10,7 +10,7 @@
 
 # libtask, libmeter and libcodec: the calls
 
-From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/stream.h`, `codec/video.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/stream.h`, `codec/video.h`, `codec/video_play.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Task List — Storage & Setup
@@ -199,3 +199,20 @@ A file `satvideo` makes (`saturn_video_file` in the build): chunks of frames and
 - `CODEC_VIDEO_SECTOR`, `CODEC_VIDEO_ALIGN`, `CODEC_VIDEO_BLOCK`, `CODEC_VIDEO_ENTRIES`, `CODEC_VIDEO_HALVES`,
   `CODEC_VIDEO_WIDTH_MAX`, `CODEC_VIDEO_HEIGHT_MAX`, `CODEC_VIDEO_VERSION`, `CODEC_VIDEO_HEADER_SIZE`,
   `CODEC_VIDEO_CHUNK_SIZE`, `CODEC_VIDEO_FRAME_SIZE`, `CODEC_VIDEO_ERROR`.
+
+## Video from the disc (`codec/video_play.h`, #400)
+
+Plays a `satvideo` file with its sound, for cutscenes: the sound is the clock, every frame is decoded, and only its
+copy to the screen is skipped when late. NBG0 as a 512x256 bitmap (VRAM-A0/A1; every bank in RGB555), one bank of
+color RAM, SCU DMA level 0, a feed, the first stream partition. A stream and a video don't play at once.
+
+- `codec_video_play_init(config)` — `CODEC_VIDEO_PLAY_CONFIG_DEFAULT`: slot, channels, feed blocks, workers
+  (`CPU_JOB_MASTER`, `CPU_JOB_CPUS` for both SH-2, `CPU_JOB_SLAVE`), level, pan, NBG0's priority, color bank.
+- `codec_video_play_file_open(path, file)` — finds a video and reads its header; waits for the drive.
+- `codec_video_play_memory_get(info)` — the work RAM a video needs (two frames, the ring, a frame across its end).
+- `codec_video_play_start(file, memory, size)` — takes the screen and starts; doesn't wait for the drive.
+- `codec_video_play_update()` — once each field, with `vdp2_sync()` and `vdp2_sync_wait()`.
+- `codec_video_play_stop()` — stops and takes NBG0 off the screen; also after it ends.
+- `codec_video_play_state_get()` — `STOPPED`, `STARTING`, `PLAYING`, `ENDED`, `FAILED` (`CODEC_VIDEO_PLAY_*`).
+- `codec_video_play_stats_get(stats)` — frames shown, late, skipped, underruns, silent blocks, waits, least read ahead.
+- Errors: `CODEC_VIDEO_PLAY_ERROR_ARGUMENT`, `_NOT_FOUND`, `_READ`, `_FORMAT`, `_SOUND`, `_BUSY`, `_MEMORY`.

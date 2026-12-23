@@ -283,7 +283,7 @@ int32_t codec_video_play_start(const codec_video_play_file_t *file, void *memory
 ///
 /// Cost: a call does at most half a frame's decoding by the master alone (codec/video.h), its share of the sound's (21%
 /// of an SH-2 for 44.1 kHz stereo) and a frame's copy (4.6 ms by DMA). On the native, a 320x224 video in 256 colours
-/// at 15 frames a second with that sound and the master alone takes 6 to 8 ms a call in the mean and up to 32 ms, past
+/// at 15 frames a second with that sound and the master alone takes 6 to 10 ms a call in the mean and up to 32 ms, past
 /// a field; with CPU_JOB_SLAVE the master's mean is 2.4 ms (sdk/tests/video_play.py).
 ///
 /// ### Example
