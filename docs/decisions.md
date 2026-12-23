@@ -16215,6 +16215,27 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
   with corners more than 32768 apart.
 
+### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
+
+- `vdp1_sync_interval_set()` with a negative interval writes FCM and FCT in the V blank and waited for line 0; the change
+  comes within the H-blank-in after VBLANK-OUT (#604, on the console). A list started in between is cut: no draw end,
+  CEF never set. It now waits for the line `_vdp1_mode_variable_vblank_out` waits for, and a field more when an
+  interrupt left the write in the display.
+- Found by `vdp1_erase_cover.py` in the close of the round short-r1: one of its three discs hung, a different one on each
+  native (29c9953e and saturn-chevoz#329's). Its first PTMR write came 3,010 and 3,070 master cycles after the V-blank-out
+  interrupt; one at 3,083 drew. The race is older than #938, which took the purge out of the put and moved the list's
+  start into it: published main passed.
+- `vdp1_first_list.py` starts a list as soon as the setter returns. On both natives 0 of 16 end before the fix and 16 of 16
+  after it; its two controls, 0 of 16. `//?` The write left in the display isn't reached by it: with that part taken
+  out it passes too. `//?` Not run on the console.
+- The same close had three tests of ours that failed by where an interrupt falls, with the round's layout of the code and
+  not with main's: `stack.py` (the SMPC's interrupt tripped the guard from the BIOS's entry, 26 cycles after it came),
+  `log.py` (an interrupt's line cut in a character later in one program than in the other) and `crash_slave_hold` (48 FRT
+  ticks for the slave to reach its SMPC command; 64 failed and 80 passed). Janus did right in the three; the tests now
+  take those cases, and pass on both trees.
+- `//?` The fixed mode's setter (a positive interval) writes the change and returns at once. A first list still drawing
+  at that field's end would be cut the same; not measured.
+
 ### slInitSystem's rotation tables start by the display's size (#677, 22-12-2026)
 
 - Both tables' Xst and Yst integer words are 256 - width / 4 and 256 - height / 4 in the four modes `system.md`

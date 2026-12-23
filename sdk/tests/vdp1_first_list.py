@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""
+Name:         vdp1_first_list.py
+Description:  The first list disc's script (#983): runs sdk/tests/vdp1_first_list on an emulator and reads its record from
+              the VDP2 VRAM dump. A list started as soon as vdp1_sync_interval_set(-1) returns must end, also with a
+              V-blank-in callback that lasts until the display. The disc's two controls set the mode as Janus did before
+              #983, and with the change written in the display: none of their lists may end, or the disc doesn't start its
+              lists soon enough to see the fault. Before #983 no list of the first two ended either, on both natives tried
+              (29c9953e and saturn-chevoz#329's).
+Version:      0.1.0
+Created:      23-12-2026
+Modified:     23-12-2026
+Author:       Sebastian Toyos
+
+    py sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list [--out FOLDER] [emulator options]
+"""
+
+import argparse
+import pathlib
+import re
+import sys
+
+import framecheck
+
+# The program starts near frame 855 (#832); its 64 trials take 7 to 9 fields each.
+FRAMES = 1600
+VDP2_VRAM_SIZE = 0x80000
+# The forms, and whether their lists must end.
+FORMS = (("JANUS", True), ("HELD", True), ("LINE_0", False), ("LATE", False))
+
+
+def parse_header(path):
+	"""The numbers vdp1_first_list_test.h defines."""
+	text = pathlib.Path(path).read_text(encoding="utf-8")
+	return {m.group(1): int(m.group(2), 0)
+		for m in re.finditer(r"^#define\s+(FL_\w+)\s+(0x[0-9A-Fa-f]+|\d+)\b", text, re.M)}
+
+
+def main(argv=None):
+	parser = argparse.ArgumentParser(description="The first list disc (#983).")
+	parser.add_argument("build", help="the folder with vdp1_first_list.cue (build/sdk/tests/vdp1_first_list)")
+	parser.add_argument("--out", default=None, help="output folder (default: <build>/vdp1_first_list_out)")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args(argv)
+
+	d = parse_header(pathlib.Path(__file__).resolve().parent / "vdp1_first_list" / "vdp1_first_list_test.h")
+	build = pathlib.Path(args.build)
+	out = pathlib.Path(args.out) if args.out else build / "vdp1_first_list_out"
+	out.mkdir(parents=True, exist_ok=True)
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(str(e), file=sys.stderr)
+		return 2
+	print("emulator: %s" % run)
+
+	code, _lines, stderr = framecheck.run_emulator(run, str(build / "vdp1_first_list.cue"), FRAMES,
+		str(out / "vdp1_first_list.png"), dump_dir=str(out / "dump"))
+	if code != 0:
+		print("FAIL the emulator exited %d: %s" % (code, stderr.strip()[-300:]))
+		return 1
+	vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
+	if len(vram) != VDP2_VRAM_SIZE:
+		print("FAIL no VDP2 VRAM dump")
+		return 1
+	words = [int.from_bytes(vram[at:at + 4], "big")
+		for at in range(d["FL_RECORD_OFFSET"], d["FL_RECORD_OFFSET"] + 4 * (d["FL_W_DONE"] + 1), 4)]
+	if words[d["FL_W_MAGIC"]] != d["FL_MAGIC"] or words[d["FL_W_DONE"]] != d["FL_DONE"]:
+		print("FAIL no whole record: the disc didn't finish")
+		return 1
+
+	failures = 0
+	trials = words[d["FL_W_TRIALS"]]
+	if trials != d["FL_TRIALS"]:
+		print("FAIL %d trials, not %d" % (trials, d["FL_TRIALS"]))
+		failures += 1
+	for form, ends in FORMS:
+		at = d["FL_FORM_" + form]
+		irq, cef = words[d["FL_W_ENDS"] + at], words[d["FL_W_CEF"] + at]
+		want = trials if ends else 0
+		ok = irq == want and cef == want
+		failures += not ok
+		print("%s %-6s %d of %d lists ended, CEF set after %d; %s" % ("ok  " if ok else "FAIL", form, irq, trials, cef,
+			"every one must" if ends else "the control: none may"))
+	print("vdp1_first_list: %s" % ("FAIL %d" % failures if failures else "ok"))
+	return 1 if failures else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

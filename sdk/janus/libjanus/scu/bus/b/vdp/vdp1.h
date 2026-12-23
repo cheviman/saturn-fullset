@@ -171,7 +171,8 @@ extern void vdp1_sync_wait(void);
 /// Negative: variable mode, at most one frame every -interval fields: -1 is no cap, -2 is 30 Hz on NTSC
 /// and
 /// 25 Hz on PAL. It waits for the next VBLANK-IN, stops plotting (PTMR), writes FCM and FCT to FBCR and
-/// waits for line 0. The variable mode changes the frame buffers when the list has ended, or with the
+/// returns once that change has come, past line 1 of the display (#983), so a list may start at once: one
+/// drawing at the change would be cut by it. The variable mode changes the frame buffers when the list has ended, or with the
 /// program's VDP2 commit: vdp1_sync_change_set().
 /// Positive: fixed mode with this interval; FBCR gets FCM and FCT.
 /// The variable mode erases the buffer it changes to in the V blank (VBE), and the blank has time for only the top

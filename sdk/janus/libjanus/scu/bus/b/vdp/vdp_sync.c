@@ -569,7 +569,16 @@ vdp1_sync_interval_set(int8_t interval)
         vdp2_tvmd_vblank_in_next_wait(1);
         vdp1_ioregs->ptmr = VDP1_PTMR_IDLE;
         vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
-        vdp2_tvmd_vcount_wait(0);
+
+        /* #983. A first list started before the change is cut by it: no draw end, CEF never set, and the program waits
+         * for ever. So this returns once the change has come (#604), not at line 0. Written in the display, when an
+         * interrupt held it past the V blank, the change comes at that field's end. With the display off VBLANK reads 1
+         * all the time and that case isn't seen (_vdp1_change_requested). */
+        if (vdp2_tvmd_vblank_out()) {
+            vdp2_tvmd_vblank_in_next_wait(1);
+        }
+
+        _vdp1_change_wait();
     } else {
         mode = VDP1_INTERVAL_MODE_FIXED;
 
