@@ -7,9 +7,9 @@
  *                  the write to OUTPUT as their one write, the acknowledge (#205): the bus they see
  *                  is a model of the card written from Charles MacDonald's "EMS Action Replay Plus
  *                  notes" and "Comms Link hardware notes", which records every access.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      26-11-2026
- *    Modified:     26-11-2026
+ *    Modified:     23-12-2026 (0.2.1: builds with Clang, on macOS too, #979)
  *    Author:       Sebastian Toyos
  */
 
@@ -129,10 +129,12 @@ static void *arp_test_memset(void *dst, int c, size_t len) {
 uint8_t arp_test_sr_mask = 0;
 
 // Provide a no-op for __builtin_unreachable, which MSVC does not define and arp.c uses in its
-// default case. The function is never reached in the test's cases.
+// default case. The function is never reached in the test's cases. GCC and Clang have it, and Clang refuses a definition.
+#if defined(_MSC_VER) && !defined(__clang__)
 void __builtin_unreachable(void) {
 	(void)0;
 }
+#endif
 
 // arp.c casts uint32_t to void* and vice versa, which MSVC warns about on 64-bit. Suppress these
 // for the included arp.c only.
@@ -140,6 +142,8 @@ void __builtin_unreachable(void) {
 #pragma warning(disable: 4312)
 #pragma warning(disable: 4311)
 
+// macOS's string.h makes memset a macro.
+#undef memset
 #define memset arp_test_memset
 
 #include "arp.c"

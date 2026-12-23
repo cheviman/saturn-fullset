@@ -91,10 +91,11 @@ class Check:
 
 def ctest_projects(root):
 	"""Every folder under root whose CMakeLists.txt calls enable_testing or add_test, a submodule's apart (cJSON's has
-	its own tests, not ours)."""
+	its own tests, not ours). The submodules are .gitmodules's: a copy of the tree may lack their .git."""
+	modules = {ROOT / path for path in re.findall(r"(?m)^\s*path\s*=\s*(\S+)", (ROOT / ".gitmodules").read_text(encoding="utf-8"))}
 	found = []
 	for lists in sorted(root.rglob("CMakeLists.txt")):
-		if any((folder / ".git").exists() for folder in lists.parents if folder != root and root in folder.parents):
+		if modules.intersection(lists.parents):
 			continue
 		if re.search(r"(?m)^[ \t]*(enable_testing|add_test)[ \t]*\(", lists.read_text(encoding="utf-8", errors="replace")):
 			found.append(lists.parent)

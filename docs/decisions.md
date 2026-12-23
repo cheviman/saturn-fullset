@@ -12533,12 +12533,13 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   first run is by hand (Run workflow) once #661 makes the minutes free.
 - **sdk/tests' ctest projects run in `ci_checks.py` (#979, 23-12-2026):** none ran in any check, and `smpc_test` had
   stopped linking with #932 for a day. The projects are found (every CMakeLists.txt under sdk/tests that calls
-  enable_testing or add_test, submodules apart), not listed, so a new one can't be left out; each is a check, in
+  enable_testing or add_test, .gitmodules's apart), not listed, so a new one can't be left out; each is a check, in
   threads beside the other checks. Measured on Windows (MSVC), 32 cores with other sessions working: the 13 and
   their control in 153 s of wall clock, `plane_banks` alone nearly all of it (145 s run by itself, 69 s on an idle
   machine per #979), so it isn't split: the other checks take longer (1149 s on Linux and 7317 s on macOS in run
   51063047238). The control, a project that doesn't configure and one that doesn't link, fails as it must, and
-  fails too when the runner is made to pass everything. Not run: Linux and macOS.
+  fails too when the runner is made to pass everything. The first run on macOS (Clang) found that `arp` had never
+  built there: it defined `__builtin_unreachable`, which only MSVC needs.
 - **texture_cache's `control_overlap` (#979):** broken by #968 (passes at 8fabf0a33~1, fails at 8fabf0a33 on the
   counts' check); it now runs "compare", which prints the overlap. #988's `short_gap` replaces it when it lands.
 - **Not measured:** CI (above); macOS; a clean machine of any platform (the clean session leaves out the user's
