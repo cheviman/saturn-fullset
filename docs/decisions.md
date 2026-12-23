@@ -16226,7 +16226,8 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
 - **The video codec** (`tests/video_codec`): the six videos give the PC's pictures. Milliseconds a frame, console (native):
   a whole-frame film in RGB555 20.4 (19.7) on one SH-2 and 14.7 (13.1) on two; in 256 colours 17.5 (17.2) and 11.5 (10.7).
   Decoding is 2 to 12 % slower than on the native. Putting an RGB555 picture in VRAM took 16.6 ms by the CPU (native 13.5)
-  and 10.2 by DMA (5.9); a 256-colour one 5.8 (5.9) and 6.1 (4.5): `//?` the native's writes to VRAM are too cheap.
+  and 10.2 by DMA (5.9); a 256-colour one 5.8 (5.9) and 6.1 (4.5): the native is fast in the
+  first and in both DMAs, and right in the 256-colour copy by the CPU (saturn-chevoz#306, #210).
 - **QOA** (`tests/codecs`): seven of seven are the PC's samples; 44.1 kHz stereo takes 19.5 % of an SH-2, 22.05 kHz mono
   4.9 %. **Vorbis**: six of six right, 197.4 % at 44.1 kHz stereo and 42.9 % at 22.05 kHz mono: not for a game.
 - **The compressed files** (`tests/compress`): 12 files, 0 failures, `memcpy` within 0.16 % of the console's earlier run.
@@ -16234,8 +16235,8 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   skipped, repeated or out of order through a pass and a half. `//?` Its last screen's figures weren't photographed.
 - **#920**: from the title to the game one dark stretch of some 0.35 s, no flash and nothing left of the title.
 - **#983**: 16 of 16 lists end with Janus's setter and 16 of 16 with the callback held. The control that waits for line 0
-  only, as before the fix, ends 5 of 16 on the console and none on the native, so the disc said NO (0.1.1 takes both): `//?` the change of the
-  frame buffers comes about there on the console, and a little later on the native.
+  only, as before the fix, ends 5 of 16 on the console and none on the native, so the disc said NO (0.1.1 takes both). The
+  native makes the change some 1,200 cycles late (saturn-chevoz#304), which would explain it: not checked.
 - **#620**: ALL OK, the control 16016 cycles (native 16024).
 - **Two discs failed**, and both causes are the next two entries.
 
