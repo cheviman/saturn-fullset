@@ -1,11 +1,11 @@
 /*
  * Name:         host.c
- * Description:  mic3d_clip.py's program on the PC: libmic3d's cut of a face by its planes (#964), render.c's own
- *               text in clip_code.h, which the script takes from it. It reads a face a line and prints the corners
- *               left of it.
- * Version:      0.1.0
+ * Description:  mic3d_clip.py's program on the PC: libmic3d's cut of a face by its planes (#964) and into pieces
+ *               (#980), render.c's own text in clip_types.h and clip_code.h, which the script takes from it. It reads
+ *               a face a line and prints the corners left of it, or of each of its pieces.
+ * Version:      0.2.0
  * Created:      22-12-2026
- * Modified:     22-12-2026
+ * Modified:     23-12-2026
  * Author:       Sebastian Toyos
  */
 
@@ -23,11 +23,22 @@ typedef struct {
     fix16_t y;
     fix16_t z;
 } fix16_vec3_t;
+typedef struct {
+    int16_t x;
+    int16_t y;
+} int16_vec2_t;
 
 #define COLOR_CHANNELS  3
 
+#undef __always_inline
 #define __noinline
 #define __always_inline
+#define __cold
+#define FIX16(x) ((fix16_t)((x) * 65536.0f))
+
+#define VDP1_CMDT_CHAR_FLIP_H 0x0010
+#define VDP1_CMDT_CHAR_FLIP_V 0x0020
+#define TEXTURE_PIECES_COLUMNS_MAX 8
 
 typedef enum {
     CAMERA_TYPE_PERSPECTIVE,
@@ -37,6 +48,29 @@ typedef enum {
 typedef struct {
     bool corners_colored;
 } pipeline_t;
+
+typedef struct {
+    uint16_t vram_index;
+    uint16_t size;
+} texture_t;
+
+typedef struct {
+    uint16_t vram_index;
+    uint16_t size;
+    uint16_t stride;
+    uint8_t columns;
+    uint8_t rows;
+} texture_pieces_t;
+
+typedef struct {
+    struct {
+        uint16_t raw;
+    } control;
+} attribute_t;
+
+typedef struct {
+    const attribute_t *attributes;
+} mesh_t;
 
 typedef struct {
     camera_type_t camera_type;
@@ -55,6 +89,8 @@ typedef struct {
     uint32_t guard_reach_limit;
     int32_t clip_x;
     int32_t clip_y;
+    const mesh_t *mesh;
+    texture_t *piece_texture;
     struct {
         fix16_t unit_width;
         uint32_t dots_shift;
@@ -113,15 +149,74 @@ math3d_view_distance_calc(fix16_t width, fix16_t fov_angle)
     return _view_distance;
 }
 
+#include "clip_types.h"
+
+/* What the cut into pieces (#980) takes that isn't the corners' arithmetic:
+ * the face's corners are the ones read, a point's screen place and depth are
+ * left out, and each piece's corners are printed as it comes */
+static clip_corner_t _face[POLYGON_CORNERS];
+
+static void
+_clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
+{
+    (void)polygon_index;
+    memcpy(corners, _face, sizeof(_face));
+}
+
+static inline int32_t
+_depth_normalize(fix16_t z)
+{
+    (void)z;
+
+    return -1;
+}
+
+static inline int16_t
+_screen_coord_calculate(fix16_t depth_value, fix16_t coord)
+{
+    (void)depth_value;
+    (void)coord;
+
+    return 0;
+}
+
+static inline void
+__tlist_pieces_columns_check(uint32_t columns)
+{
+    (void)columns;
+}
+
+static void
+_corner_print(const clip_corner_t *corner)
+{
+    printf(" %d %d %d %d %d %d", (int)corner->point.x, (int)corner->point.y,
+        (int)corner->point.z, (int)corner->channels[0],
+        (int)corner->channels[1], (int)corner->channels[2]);
+}
+
+static void
+_subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
+    const subdivide_point_t *lower)
+{
+    (void)polygon_index;
+
+    _corner_print(&upper[0].corner);
+    _corner_print(&upper[1].corner);
+    _corner_print(&lower[1].corner);
+    _corner_print(&lower[0].corner);
+}
+
 #include "clip_code.h"
 
-/* A line: far (1 to call the 64-bit cut itself), the camera (0 perspective, 1
- * orthographic), near, the view distance or the orthographic size (raw fix16),
- * then each corner's x, y, z and three channels */
+/* A line: mode, three numbers, then each corner's x, y, z and three channels.
+ * Mode 0 cuts by the planes, 1 calls the 64-bit cut itself, both with the
+ * camera (0 perspective, 1 orthographic), near, and the view distance or the
+ * orthographic size (raw fix16); mode 2 cuts into pieces, with columns, rows
+ * and 0 */
 int
 main(void)
 {
-    int far_direct;
+    int mode;
     int camera;
     int near;
     int distance;
@@ -129,7 +224,12 @@ main(void)
     _render.pipeline = &_pipeline;
     _pipeline.corners_colored = true;
 
-    while (scanf("%d %d %d %d", &far_direct, &camera, &near, &distance) == 4) {
+    static const attribute_t attributes[1];
+    static const mesh_t mesh = { attributes };
+
+    _render.mesh = &mesh;
+
+    while (scanf("%d %d %d %d", &mode, &camera, &near, &distance) == 4) {
         clip_corner_t face[POLYGON_CORNERS];
 
         for (int k = 0; k < POLYGON_CORNERS; k++) {
@@ -144,6 +244,20 @@ main(void)
             face[k].point.y = v[1];
             face[k].point.z = v[2];
             memcpy(face[k].channels, &v[3], sizeof(face[k].channels));
+        }
+
+        if (mode == 2) {
+            const texture_pieces_t pieces = { 0, 0, 0, (uint8_t)camera,
+                (uint8_t)near };
+
+            memcpy(_face, face, sizeof(_face));
+            _render.camera_type = CAMERA_TYPE_PERSPECTIVE;
+
+            printf("%d", camera * near * POLYGON_CORNERS);
+            _pipeline_subdivide(0, &pieces);
+            printf("\n");
+
+            continue;
         }
 
         _render.camera_type = (camera == 0)
@@ -162,7 +276,7 @@ main(void)
             &face[0], &face[1], &face[2], &face[3]
         };
 
-        const uint32_t count = far_direct
+        const uint32_t count = (mode == 1)
             ? _clip_corners_cut_far(corners, made)
             : _clip_corners_cut(corners, made);
 

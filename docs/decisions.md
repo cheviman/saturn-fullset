@@ -16216,8 +16216,22 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   2% over main, and one tree's layouts alone are 4 to 8% apart. demo3d's master has 341,934 spare cycles a frame,
   344,370 and 344,324: the cut costs it nothing, and the round gives it 2,400, with #938's loss (1,406 on its own branch)
   no longer there. demo3d's 1,240 frames have main's hashes.
-- A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
-  with corners more than 32768 apart.
+- A face drawn as pieces (#147) still lerped its pieces' corners in 32 bits: fixed by #980, below.
+
+### libmic3d works out the pieces of a face with far corners in 64 bits (#980, 23-12-2026)
+
+- The points between a face's corners are `a + fix16_mul(t, b - a)`, and `b - a` wraps past 32768 units. Such a face
+  gets there: the cut takes it in 64 bits (#964) and then draws it as pieces. `mic3d_clip.py` runs render.c's
+  `_pipeline_subdivide` on the PC against exact integers: before, 127 of 1045 faces had wrong corners (x, y and z);
+  now none, and 1010 faces under the limit give the same corners bit for bit.
+- Right at any distance, and no limit to document: a face with every coordinate within -16384..16384 units runs the
+  code it ran, and only tests its four corners for it. Any other goes to a cold second copy of the row's function
+  with the 64-bit lerp. A test of it inside the loop instead cost the faces that don't need it 4.7 to 7.2% of the
+  frame.
+- Cost, on the native (master FRT ticks, mean of six layouts: the code moved by 0 to 1,600 bytes and the data by 0 to
+  640), main before and after: the nine `mic3d_subdivide` discs that draw pieces are -1.5% to +0.7%, inside the spread
+  between layouts. The twelve of them and near0 and near4 leave the same VDP1 VRAM and frame in every layout.
+- `//?` The 64-bit copy ran on the PC only, not on an SH-2, and what a far face costs wasn't measured.
 
 ### The round av-r1's discs on the console (23-12-2026, #17, #34, #50, #400, #487, #951, #920, #983, #620)
 
