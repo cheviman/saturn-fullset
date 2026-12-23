@@ -494,7 +494,11 @@ list_block_insert(control_t *control, block_header_t *block, uint32_t list)
     block->prev_free = &control->block_null;
     current->prev_free = block;
 
-    tlsf_assert((tlsf_cast(tlsfptr_t, block_to_ptr(block)) % ALIGN_SIZE) == 0 &&
+    /* In a variable first: a cast straight on the call's result is -Wbad-function-cast (#978). Only the assert reads
+     * it, and NDEBUG takes the assert out. */
+    const void *ptr = block_to_ptr(block);
+    (void)ptr;
+    tlsf_assert((tlsf_cast(tlsfptr_t, ptr) % ALIGN_SIZE) == 0 &&
       "block not aligned properly");
     control->blocks[list] = block;
 }
