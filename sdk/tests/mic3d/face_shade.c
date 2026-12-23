@@ -5,9 +5,10 @@
  *                  plane, every frame, with the depth cue's tables in VDP1 VRAM; each mesh with its flat lighting
  *                  rule and its depth cue's (#580). face_shade.py checks the command list. The controls are this
  *                  program linked with a copy of libmic3d's shade.c with one line changed (CMakeLists.txt).
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      08-12-2026
- *    Modified:     08-12-2026 (0.2.0: one light's level and the depth cue by a shift, #580)
+ *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *                  08-12-2026 (0.2.0: one light's level and the depth cue by a shift, #580)
  *    Author:       Sebastian Toyos
  */
 
@@ -46,7 +47,6 @@
 #define ENTRY_MSB 0x8000
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -57,7 +57,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

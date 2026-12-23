@@ -84,6 +84,7 @@ void fix16_vec3_zero(fix16_vec3_t *result);
 fix16_t fix16_vec3_dot(const fix16_vec3_t *v0, const fix16_vec3_t *v1);
 void fix16_mat33_identity(fix16_mat33_t *m0);
 void fix16_mat33_inplace_transpose(fix16_mat33_t *m0);
+void fix16_mat33_transpose(const fix16_mat33_t *m0, fix16_mat33_t *result);
 void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1, fix16_mat33_t *result);
 void fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v, fix16_vec3_t *result);
 void fix16_mat43_identity(fix16_mat43_t *m0);

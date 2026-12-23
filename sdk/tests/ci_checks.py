@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.7.0
+Version:      0.7.1
 Created:      13-12-2026
-Modified:     21-12-2026 (0.7.0: janus_check.py on an installed Janus, --install, #876; 0.6.0: the Pong sample's tests from a recording and their control, cheviman/saturn-chevoz#261;
+Modified:     22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
+              21-12-2026 (0.7.0: janus_check.py on an installed Janus, --install, #876; 0.6.0: the Pong sample's tests from a recording and their control, cheviman/saturn-chevoz#261;
               0.5.0: #27's check, a game's logic on the PC; 0.4.0: #41's check, every C example of the documentation compiled, and its control;
               0.3.0: #40's check, the public headers against the last release's, and its control)
               13-12-2026 (0.2.0: #44's check, every public symbol documented, and its control)
@@ -105,6 +106,10 @@ def checks(args):
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),
 		Check("sgl_registers --cc", [PY, "sdk/tests/sgl_registers.py", "--cc", CC]),
 		Check("sgl_registers --cc controls", [PY, "sdk/tests/sgl_registers.py", "--cc", CC, "--controls"]),
+		# #964: libmic3d's cut of a face with corners far from the eye, on render.c's text; its control: the cut
+		# without the far test, as it was, must fail.
+		Check("mic3d_clip (#964)", [PY, "sdk/tests/mic3d_clip.py", "--cc", CC]),
+		Check("mic3d_clip --control", [PY, "sdk/tests/mic3d_clip.py", "--cc", CC, "--control"]),
 		Check("gen_interface --check", [PY, "sdk/janus/libsgl/gen_interface.py", "--check"]),
 		Check("gen_sine --check", [PY, "sdk/janus/libsgl/gen_sine.py", "--check"]),
 		Check("gen_first_state_base --check", [PY, "sdk/janus/libjanus/kernel/sys/gen_first_state_base.py",

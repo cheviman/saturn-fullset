@@ -8,9 +8,10 @@
  *                  MIC3D_PIECES_LIMIT_CASE) gives them as many columns as its row of scene_pieces_limit_cases says,
  *                  by hand or made. A split disc (#375, MIC3D_SPLIT) draws the same with the mesh's points split
  *                  between the master and the slave, and leaves the slave's time too.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -78,7 +79,6 @@
 #define COLOR_BLUE_SHIFT 10
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -89,7 +89,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

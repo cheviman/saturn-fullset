@@ -5,9 +5,10 @@
  *                  out in floating point the command list it must leave in VDP1 VRAM from house.obj and
  *                  view.h. The disc model_house_textured (#140) builds it with house_textured.obj under
  *                  the same symbol, house: its textured faces' characters go to VDP1 VRAM first.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      21-11-2026
- *    Modified:     21-11-2026
+ *    Modified:     22-12-2026 (0.2.2: the workarea has no z_values, #955);
+ *                  21-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -28,7 +29,6 @@
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it.
 // Static, because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -39,7 +39,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

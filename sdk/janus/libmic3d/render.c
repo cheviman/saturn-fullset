@@ -122,6 +122,17 @@
  * guard of theirs is never 0, G over 32768 at least */
 #define CLIP_GUARD_NONE    0
 
+/* The planes a face is cut by, the near one and the guard ones */
+#define CLIP_PLANES        5
+
+/* A face is cut in 32 bits while every distance it works out fits: the reach
+ * of a guard plane less a coordinate, and, for an edge's cut, the difference
+ * of two of them, under 2^31 when each is under this, 2^30 (#964) */
+#define CLIP_SPAN_MAX      (1U << 30)
+/* The most the limit of a face cut in 32 bits is: half of CLIP_SPAN_MAX, so
+ * the near plane's distances are under it too */
+#define CLIP_LIMIT_MAX     (CLIP_SPAN_MAX / 2)
+
 #define POLYGON_CORNERS    4
 /* The corners a cut can make. A flat face crosses each of the five planes
  * twice at most, 10; one whose corners aren't in one plane, more: 20 at most
@@ -263,6 +274,14 @@ static void _clip_corners_load(uint32_t polygon_index,
     clip_corner_t *corners);
 static uint32_t _clip_corners_cut(const clip_corner_t **corners,
     clip_corner_t *made);
+static uint32_t _clip_corners_cut_far(const clip_corner_t **corners,
+    clip_corner_t *made) __noinline __attribute__((cold));
+static uint32_t _clip_plane_cut_far(const clip_corner_t * const *in,
+    uint32_t count, const int64_t *distances, const clip_corner_t **out,
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored)
+    __attribute__((cold));
+static inline fix16_t _clip_lerp_wide(fix16_t a, fix16_t b, fix16_t t);
+static uint32_t _clip_limit_calculate(uint32_t bound);
 static uint32_t _clip_plane_cut(const clip_corner_t * const *in,
     uint32_t count, const fix16_t *distances, const clip_corner_t **out,
     clip_corner_t **made, const clip_corner_t *made_end, bool colored);
@@ -905,6 +924,11 @@ _perspective_update(void)
      * (_view_matrix_calculate, #111) */
     render->guard_slope = fix16_div(fix16_int32_from(CLIP_GUARD),
         render->screen_distance);
+    /* A corner within the limit L of the origin on each axis has a reach of
+     * slope * L at most, and a distance of (slope + 1) L: this over the slope's
+     * whole part plus 2, a bound of slope + 1 (#964) */
+    render->guard_slope_limit = _clip_limit_calculate(
+        CLIP_SPAN_MAX / (((uint32_t)render->guard_slope >> 16) + 2));
 
     if (render->screen_distance < OFF_DISTANCE_MIN) {
         render->off_slope_x = 0;
@@ -932,6 +956,12 @@ _orthographic_update(void)
     render->guard_reach = (render->ortho_size > ORTHO_SIZE_UNGUARDED)
         ? fix16_div(fix16_int32_from(CLIP_GUARD), render->ortho_size)
         : CLIP_GUARD_NONE;
+    /* A guard plane here is at G / s from the axis, its distance from a
+     * corner within L, L more (#964) */
+    render->guard_reach_limit =
+        _clip_limit_calculate(((uint32_t)render->guard_reach < CLIP_SPAN_MAX)
+            ? (CLIP_SPAN_MAX - render->guard_reach)
+            : 0);
 }
 
 static void
@@ -2423,6 +2453,8 @@ _clip_corners_cut(const clip_corner_t **corners, clip_corner_t *made)
     const bool colored = render->pipeline->corners_colored;
     const fix16_t near = render->near;
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
+    const uint32_t limit =
+        perspective ? render->guard_slope_limit : render->guard_reach_limit;
 
     const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
 
@@ -2438,11 +2470,25 @@ _clip_corners_cut(const clip_corner_t **corners, clip_corner_t *made)
     fix16_t any;
     any = 0;
 
+    /* Each coordinate plus limit, under 2 limit as an unsigned number while
+     * it is within -limit..limit - 1, and so is the OR of them all, limit
+     * being a power of two: the near plane's distance too (#964) */
+    uint32_t far_bits = (uint32_t)near + limit;
+
     for (uint32_t i = 0; i < POLYGON_CORNERS; i++) {
-        const fix16_t distance = -corners[i]->point.z - near;
+        const fix16_vec3_t * const point = &corners[i]->point;
+        const fix16_t distance = -point->z - near;
 
         distances[i] = distance;
         any |= distance;
+
+        far_bits |= ((uint32_t)point->x + limit) |
+            ((uint32_t)point->y + limit) | ((uint32_t)point->z + limit);
+    }
+
+    /* A corner far enough that a distance could pass 32 bits (#964) */
+    if (__builtin_expect(far_bits >= (limit << 1), 0)) {
+        return _clip_corners_cut_far(corners, made);
     }
 
     if (any < 0) {
@@ -3157,4 +3203,157 @@ static void
 _cpu_divu_ovfi_handler(void)
 {
     assert(false);
+}
+
+/* The largest power of two up to bound, CLIP_LIMIT_MAX at most, or 0 */
+static uint32_t
+_clip_limit_calculate(uint32_t bound)
+{
+    uint32_t limit = CLIP_LIMIT_MAX;
+
+    while (limit > bound) {
+        limit >>= 1;
+    }
+
+    return limit;
+}
+
+/* _clip_corners_cut for a face with a corner past the limit the 32-bit cut
+ * holds (#964): the same planes in the same order, each distance, edge's span
+ * and point made worked out in 64 bits. Where 32 bits hold them it gives the
+ * same corners bit for bit: the reach is fix16_mul's, and the shift of a span
+ * is none */
+static uint32_t __noinline
+_clip_corners_cut_far(const clip_corner_t **corners, clip_corner_t *made)
+{
+    const render_t * const render = __state.render;
+
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+    const bool colored = render->pipeline->corners_colored;
+    const fix16_t near = render->near;
+    const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
+
+    const clip_corner_t * const made_end = &made[CLIP_MADE_MAX];
+
+    const clip_corner_t *buffer[CLIP_CORNERS_MAX];
+    int64_t distances[CLIP_CORNERS_MAX];
+
+    const clip_corner_t **in = corners;
+    const clip_corner_t **out = buffer;
+
+    uint32_t count = POLYGON_CORNERS;
+
+    /* Plane 0 the near one, then CLIP_GUARD_X_MAX, X_MIN, Y_MAX and Y_MIN */
+    const uint32_t planes = (guard != CLIP_GUARD_NONE) ? CLIP_PLANES : 1;
+
+    for (uint32_t plane = 0; plane < planes; plane++) {
+        for (uint32_t i = 0; i < count; i++) {
+            const fix16_vec3_t * const point = &in[i]->point;
+
+            if (plane == 0) {
+                distances[i] = -(int64_t)point->z - near;
+                continue;
+            }
+
+            const int64_t reach = perspective
+                ? (((int64_t)guard * -(int64_t)point->z) >> 16)
+                : guard;
+            const int64_t coord = (plane <= 2) ? point->x : point->y;
+
+            /* Odd planes are the max ones */
+            distances[i] =
+                ((plane & 1) != 0) ? (reach - coord) : (reach + coord);
+        }
+
+        count = _clip_plane_cut_far(in, count, distances, out, &made, made_end,
+            colored);
+
+        if (count == 0) {
+            return 0;
+        }
+
+        const clip_corner_t ** const swap = in;
+
+        in = out;
+        out = swap;
+    }
+
+    if (in != corners) {
+        for (uint32_t i = 0; i < count; i++) {
+            corners[i] = in[i];
+        }
+    }
+
+    return count;
+}
+
+/* _clip_plane_cut with 64-bit distances (#964) */
+static uint32_t
+_clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
+    const int64_t *distances, const clip_corner_t **out, clip_corner_t **made,
+    const clip_corner_t *made_end, bool colored)
+{
+    clip_corner_t *corner = *made;
+    uint32_t out_count = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
+
+        const int64_t dc = distances[i];
+        const int64_t dn = distances[next];
+
+        if (dc >= 0) {
+            out[out_count] = in[i];
+            out_count++;
+        }
+
+        /* An edge from one side to the other */
+        if ((dc < 0) != (dn < 0)) {
+            if (corner == made_end) {
+                return 0;
+            }
+
+            const clip_corner_t * const a = in[i];
+            const clip_corner_t * const b = in[next];
+
+            /* The corner is at dc / (dc - dn) of the edge. Both shifted alike
+             * until the divider takes them: the quotient keeps 30 bits of
+             * the ratio, and none is lost where they fit 32 bits */
+            int64_t at = dc;
+            int64_t span = dc - dn;
+
+            while ((span > INT32_MAX) || (span < -INT32_MAX)) {
+                at >>= 1;
+                span >>= 1;
+            }
+
+            cpu_divu_fix16_set((fix16_t)at, (fix16_t)span);
+
+            out[out_count] = corner;
+            out_count++;
+
+            const fix16_t t = cpu_divu_quotient_get();
+
+            corner->point.x = _clip_lerp_wide(a->point.x, b->point.x, t);
+            corner->point.y = _clip_lerp_wide(a->point.y, b->point.y, t);
+            corner->point.z = _clip_lerp_wide(a->point.z, b->point.z, t);
+
+            if (colored) {
+                _clip_corner_colors_lerp(a, b, t, corner);
+            }
+
+            corner++;
+        }
+    }
+
+    *made = corner;
+
+    return out_count;
+}
+
+/* a + fix16_mul(t, b - a), t in 0..1, for b - a past 32 bits too */
+static inline fix16_t __always_inline
+_clip_lerp_wide(fix16_t a, fix16_t b, fix16_t t)
+{
+    return (fix16_t)(a + (((int64_t)t * ((int64_t)b - a)) >> 16));
 }

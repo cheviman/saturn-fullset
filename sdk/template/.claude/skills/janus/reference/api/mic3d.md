@@ -2,9 +2,9 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->
 
@@ -103,7 +103,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `model_t` — A model: `points`, `points_count`, `faces`, `faces_count`, `face_bytes`, `attributes`, `attribute_bytes`, `layout`, `textures`, `texture_bytes`, `texture_words_at`.
 - `model_depth_cue_t` — Depth cue config: `near`, `range_log2`, `levels_log2`, `table`.
 - `model_window_t` — A rectangle: `left`, `top`, `right`, `bottom` (int16_t).
-- `model_view_t` — How a model is drawn: `matrix`, `projection`, `distance`, `distance_whole`, `cull`, `near`, `near_clip_shift`, `near_whole`, `near_clip_fraction`, `far`, `near_clip_window`, `light`, `depth_cue`, `placed`.
+- `model_view_t` — How a model is drawn: `matrix`, `projection`, `distance`, `distance_whole`, `cull`, `near`, `near_clip_shift`, `near_whole`, `near_clip_fraction`, `far`, `near_clip_window`, `light`, `depth_cue`, `placed`, `rotation_transposed` (the matrix's rotation given
+  transposed, as a program that keeps row vectors holds it).
 - `model_take_t` — Callback: `uint16_t *(*)(void *list, uint16_t key)`.
 - `model_put_t` — Callback: `void (*)(void *list, uint16_t *command)`.
 - `model_list_t` — Command list: `take`, `put`, `list`.

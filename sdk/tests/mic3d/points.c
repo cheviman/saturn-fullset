@@ -5,9 +5,10 @@
  *                  the far point, every frame. MIC3D_POINTS_CASE picks the row of scene_points_cases, the camera
  *                  and the display mode; MIC3D_POINTS_CONTROL negates every mark's y, as a y of the wrong sign
  *                  leaves it. points.py checks the command list.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      02-12-2026
- *    Modified:     02-12-2026
+ *    Modified:     22-12-2026 (0.1.1: the workarea has no z_values, #955);
+ *                  02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,7 +46,6 @@
 #endif
 
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -56,7 +56,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

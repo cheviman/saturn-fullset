@@ -378,12 +378,14 @@ _sgl_first_clock(uint16_t tv)
  * on after one, with the shadow's write below); VDP2 VRAM cleared; the base state's rotation parameter tables; the
  * cell set in both regions; for the tv argument, SPCTL's high-resolution sprite type (bit 3: 640 or 704 dots,
  * system.md's sweep: 000C, which is m704's list) and the bytes system.md gives for the three other modes it
- * measured; the rotation tables'
- * copy; the shadow to the VDP2; VDP1's command tables 0 to 2, the words system.md says slInitSystem writes, then
- * their corner and centre for the display's size; END; the 32 grey Gouraud tables; color RAM; VDP1's registers.
+ * measured, the rotation tables' screen start by the display's size for the others (FIRST_STATE_VDP2_ROTATION_START,
+ * #677); the rotation tables' copy; the shadow to the VDP2; VDP1's command tables 0 to 2, the words system.md says
+ * slInitSystem writes, then their corner and centre for the display's size; END; the 32 grey Gouraud tables; color
+ * RAM; VDP1's registers.
  * The display's corner and centre are the rule all four measured modes keep (gen_first_state_base.py checks it
- * against system.md), the measured ones' own values; //? the other modes' command tables and VDP2 VRAM bytes are
- * not measured (#255): the rule for the first and the base state for the second. */
+ * against system.md), the measured ones' own values, and so is the rotation tables' screen start, which the other
+ * modes take by the same rule (gen_first_state_base.py checks it too); //? the other modes' command tables and
+ * rotation tables are our choice until measured (#255, #677). */
 static uint32_t
 _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 {
@@ -419,25 +421,31 @@ _sgl_first_state(uint16_t tv, first_state_step_t *steps)
 	}
 
 	switch (tv) {
-	case SGL_TV_320X240:
+	case TV_320x224:
+		break;
+	case TV_320x240:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_320x240, first_state_base_vdp2_vram_320x240_count }
 		};
 		break;
-	case SGL_TV_320X256:
+	case TV_320x256:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_320x256, first_state_base_vdp2_vram_320x256_count }
 		};
 		break;
-	case SGL_TV_704X480:
+	case TV_704x480:
 		steps[n++] = (first_state_step_t){
 			.kind = FIRST_STATE_BYTES,
 			.bytes = { first_state_base_vdp2_vram_704x480, first_state_base_vdp2_vram_704x480_count }
 		};
 		break;
 	default:
+		steps[n++] = (first_state_step_t){
+			.kind = FIRST_STATE_VDP2_ROTATION_START,
+			.rotation_start = { first_state_base_vdp2_vram[SGL_ROTATION_BLOCK].address }
+		};
 		break;
 	}
 

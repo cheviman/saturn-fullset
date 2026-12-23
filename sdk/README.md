@@ -1068,6 +1068,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_ortho4.cue --ortho-case 4
    ```
 
+   A corner far from the eye (#964) is cut in 64 bits, past where a distance would not fit 32. `mic3d_clip.py`
+   compiles render.c's cut on the PC and holds it to the same cut in exact integers, on the floor of #964 at
+   both sides of the old limit and on random faces anywhere fix16 holds, and checks that under the limit the
+   corners are as before, bit for bit; `--control`, the cut without the far test, must fail:
+
+   ```
+   py sdk/tests/mic3d_clip.py
+   py sdk/tests/mic3d_clip.py --control
+   ```
+
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
    hand `light_gst_set` a pool of the size their row of `scene_pool_cases` says: one table short of the
    seven lit faces, where libmic3d must stop on its pool's assert, naming the pool's size and how many

@@ -10,6 +10,12 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **libsgl: `sl_def.h` names `slInitSystem`'s TV modes** (#937): `TV_320x224`, `TV_320x240`, `TV_320x256`,
+  `TV_320x448`, `TV_352x224`, `TV_352x240`, `TV_640x224`, `TV_640x480`, `TV_704x224`, `TV_704x240`, `TV_704x480` and
+  `TV_704x512`. A program started on SGL that says `slInitSystem(TV_320x224, ...)` compiles with these headers alone.
+- **libmic3d: `model_draw` takes a matrix given with its rotation transposed** (#670): `model_view_t`'s
+  `rotation_transposed`, for a program that keeps row-vector matrices, as SGL does. libsgl's `slPutPolygon` no longer
+  turns its matrix to SGL's layout and back: a cube's call went from 665 to 552 cycles on the native.
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
 - **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new
@@ -96,6 +102,14 @@ with the last release's and fails on one that isn't.
 
 ### Changed
 
+- **libsgl: `slInitSystem` starts the rotation parameter tables by the display's size** (#677). On a TV mode other than
+  `TV_320x224`, `TV_320x240`, `TV_320x256` and `TV_704x480` it wrote 320x224's screen start (Xst and Yst, B0H and C8H);
+  now 256 - width / 4 and 256 - height / 4, the rule those four keep. Those modes aren't measured: our choice.
+- **libmic3d: `workarea_mic3d_t` no longer has `z_values`** (#955), which libmic3d never used. A program made for 0.1
+  takes out its `static workarea_mic3d_z_values_t` and the `.z_values` line of its `workarea_mic3d_t`. With the field
+  `workarea_mic3d_t.z_values` go `struct workarea_mic3d_z_values` and its `workarea_mic3d_z_values_t`,
+  `POOL_MIC3D_Z_VALUES_COUNT`, `WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE`, `WORKAREA_MIC3D_Z_VALUES_ALIGNMENT` and
+  `STRUCT_MIC3D_Z_VALUES_BYTE_SIZE`.
 - **The disc's `COMPRESSED` files are LZ4, no longer LZSA2** (#34), because the console's own drive loads a program
   file fastest with it (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file is). A project's next build
   packs its files again; a file packed by 0.1 and kept is refused by `fs_load()` and `fs_unpack()`
@@ -195,6 +209,10 @@ with the last release's and fails on one that isn't.
 
 ### Fixed
 
+- **libmic3d: a cut face with a corner thousands of units away is cut right** (#964). Past a distance that depends on
+  the view (about 5,100 units with a 90 degree view in 320 dots) the guard planes' reach did not fit 32 bits, and a face
+  across the near plane or past the screen kept a sliver of itself or nothing. Such a face is cut in 64 bits now; the
+  others give the same command list as before.
 - **libjanus: sprites no longer leave a trail when the pads are read each frame** (#977). In the variable mode
   (`vdp1_sync_interval_set(-1)`) the V-blank-in handler asked for the V blank's erase after the SMPC's step, 0.6 to 1.2
   lines in, and the console looks for it at about 0.75. It is asked for first now, and with `VDP1_SYNC_CHANGE_COMMIT` in

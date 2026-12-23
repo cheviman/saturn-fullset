@@ -24,9 +24,10 @@
  *                  what an orthographic one does, in the display mode of its row of scene_mode_cases, with the
  *                  frame buffer that mode takes; MIC3D_MODE_CONTROL asks for what libmic3d must refuse, and
  *                  MIC3D_MODE_LATE sets the mode after some frames in another.
- *    Version:      0.11.2
+ *    Version:      0.11.3
  *    Created:      21-11-2026
- *    Modified:     01-12-2026
+ *    Modified:     22-12-2026 (0.11.3: the workarea has no z_values, #955);
+ *                  01-12-2026
  *                  14-12-2026 (0.11.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *                  18-12-2026 (0.11.2: a mode disc's list has the time it takes on the console, #524)
  *    Author:       Sebastian Toyos
@@ -215,7 +216,6 @@ static void _slave_frame(void);
 // The work area: one pool per field of workarea_mic3d_t, each of the type mic3d/workarea.h sizes for it.
 // Static, because libmic3d holds them for the whole run.
 static workarea_mic3d_depth_values_t _depth_values;
-static workarea_mic3d_z_values_t _z_values;
 static workarea_mic3d_screen_points_t _screen_points;
 static workarea_mic3d_sort_singles_t _sort_singles;
 static workarea_mic3d_cmdts_t _cmdts;
@@ -226,7 +226,6 @@ static workarea_mic3d_work_t _work;
 
 static workarea_mic3d_t _workarea = {
 	.depth_values = &_depth_values,
-	.z_values = &_z_values,
 	.screen_points = &_screen_points,
 	.sort_singles = &_sort_singles,
 	.cmdts = &_cmdts,

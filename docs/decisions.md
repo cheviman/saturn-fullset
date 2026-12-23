@@ -15932,3 +15932,55 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   start again from row 01 with no BIOS logo, and that second run hung at row 47 (0.6.1's and 0.6.2's step discs). Row
   44 had passed in 0.2.0. `//?` What restarts it is not known (chevoz#325). Row 41 was blamed on a screen drawn late: in
   0.7.0 it runs last and takes vector 9 with R6 = 0, as the native.
+
+### libsgl's `sl_def.h` names the TV modes `spec/` names (#937, 22-12-2026)
+
+- `gen_interface.py` writes twelve `TV_WxH` names, each the horizontal mode's bits (320, 352, 640, 704: 0, 4, 8, CH)
+  with the vertical's (224, 240, 256, 448, 480, 512: 0, 1, 2, 10H, 11H, 12H), the values `slInitSystem`'s argument
+  already takes (VDP2 TVMD's HRESO, VRESO and LSMD, `sgl_internal.h`'s bits). The list is the modes `spec/sgl` names:
+  `system.md`, `scroll.md` and `polygon.md`. `sgl_internal.h` keeps no `SGL_TV_*` copy of them.
+- `scroll.md` counts 22 resolutions, `TV_320x224` to `TV_704x512`, and doesn't name the other ten. They aren't added:
+  a name libsgl gives must be one SGL has. The spec side is asked to list them with their values.
+
+### libmic3d's workarea has no `z_values` (#955, 22-12-2026)
+
+- `workarea_mic3d_t`'s `z_values` was never read or written by libmic3d: the depths a face needs are locals of the
+  render and the sort's own `depth_values`. It goes in 0.2, with its type and its sizes. A program made for 0.1 takes
+  out the variable and the field; it then has 2 bytes a point of work RAM more.
+
+### `model_draw` takes a rotation given transposed, and libsgl copies its matrix (#670, 22-12-2026)
+
+- `model_view_t`'s `rotation_transposed`: a point's component k is column k of the given rotation dotted with the
+  point, plus the translation's; normals turn the same way. `model_draw` turns it back once a model into a copy, so the
+  points' loop is the one without the option. `mic3d_model.py` runs it (perspective and shift) with two controls.
+- The issue's premise, that libsgl holds SGL's transposed layout, is no longer so since #569: libsgl's current matrix
+  is gamemath's, by rows, and `slGetMatrix` turns it to SGL's. `_sgl_model_add` turned it back, so the option alone
+  left one turn at the call. libsgl now copies the current matrix as held (`_sgl_matrix_current`): no turn at the call
+  or at the draw, and it needs no option. `sgl_list_cost.py`, slPutPolygon of a cube on the native: 665 cycles
+  before, 619 with the option, 552 copied as held.
+
+### libmic3d cuts a face with a far corner in 64 bits (#964, 22-12-2026)
+
+- The reach (guard times -z) and a corner's distance to a plane are fix16 sums that pass 32 bits when a corner is
+  thousands of units away, and so does an edge's span, so a wider product alone isn't enough. A face whose near and
+  corners are within a limit L (a power of two, from the camera: `guard_slope_limit`, `guard_reach_limit`) is cut in
+  32 bits as before; any other goes to `_clip_corners_cut_far`, with 64-bit distances. Within L both give the same
+  corners bit for bit. `mic3d_clip.py` compares them with an exact integer model on random faces, and its control,
+  without the far test, is wrong on 1783 faces.
+- Cost, mic3d's frame on the native (master FRT ticks at phi/8, the data moved by 0 and 384 bytes, mean): near0
+  4043 before and 4218 after, near4 (no cut face) 2603 and 2750. A face not cut runs the same instructions as before.
+  With the far path never taken and its functions not linked, both are the old figures (4038, 2598); with only the
+  test in the cut's code, 4188 and 2710: where the code lands moves a frame by 100 to 250 ticks. The far functions are
+  `cold` and their branch unlikely, which took near4 from 2823 to 2750.
+- A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
+  with corners more than 32768 apart.
+
+### slInitSystem's rotation tables start by the display's size (#677, 22-12-2026)
+
+- Both tables' Xst and Yst integer words are 256 - width / 4 and 256 - height / 4 in the four modes `system.md`
+  measured (320x224, 320x240, 320x256, 704x480), and no other byte of the tables changes between them.
+  `gen_first_state_base.py` checks both facts and stops when they don't hold (its control: one byte changed in a
+  copy of the measurement, and it names it).
+- The measured modes keep their bytes. The other TV modes take the rule as Janus's `FIRST_STATE_VDP2_ROTATION_START`:
+  `//?` our choice until measured on the console. On the native, `TV_640x224` starts both tables at 0060 and 00C8,
+  and `TV_352x240` at 00A8 and 00C4.

@@ -19,8 +19,6 @@
 #define STRUCT_MIC3D_CMDTS_BYTE_SIZE           32
 /** Byte size of the depth values data, 4 bytes. */
 #define STRUCT_MIC3D_DEPTH_VALUES_BYTE_SIZE    4
-/** Byte size of the Z values data, 2 bytes. */
-#define STRUCT_MIC3D_Z_VALUES_BYTE_SIZE        2
 /** Byte size of the screen points data, 4 bytes. */
 #define STRUCT_MIC3D_SCREEN_POINTS_BYTE_SIZE   4
 /** Byte size of the render matrices data, 48 bytes. */

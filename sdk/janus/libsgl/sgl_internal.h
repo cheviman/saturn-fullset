@@ -41,13 +41,6 @@
 #define SGL_TV_HRESO_640	0x0008
 #define SGL_TV_INTERLACE	0x0010
 
-/* The modes system.md measured whole (its runs m224, m240tex, m256 and m704), as SaturnRingLib passes them:
- * the bits above. */
-#define SGL_TV_320X224		0x0000
-#define SGL_TV_320X240		(SGL_TV_VRESO_240)
-#define SGL_TV_320X256		(SGL_TV_VRESO_256)
-#define SGL_TV_704X480		(SGL_TV_VRESO_240 | SGL_TV_HRESO_352 | SGL_TV_HRESO_640 | SGL_TV_INTERLACE)
-
 /* The registers the frame writes: 0x000 to 0x11E (system.md), vdp2_ioregs_t's 144 words. */
 #define SGL_VDP2_REG_COUNT	144
 

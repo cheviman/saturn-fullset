@@ -3,9 +3,10 @@
  *    Description:  gamemath's functions that libsgl's math.c and fix16_mat43_stack.c call, for building them on the
  *                  PC (#569): the same arithmetic as fix16_mat43.c, fix16_mat33.c and fix16_vec3.c, over this
  *                  folder's fix16_mat43.h; fix16_div as the division unit gives it
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.5.0: the divider on its own, cpu/divu.h, for model_draw.c, #928);
+ *    Modified:     22-12-2026 (0.6.0: fix16_mat33_transpose, for model_draw.c's rotation given transposed, #670);
+ *                  21-12-2026 (0.5.0: the divider on its own, cpu/divu.h, for model_draw.c, #928);
  *                  21-12-2026 (0.4.0: a product's result may be its left matrix, and the 3x3 one's its right one too,
  *                  as gamemath's, #927);
  *                  09-12-2026 (0.2.0: fix16_div, for fix16_mat43_affine.c, #585; 0.3.0: math3d_view_point_project,
@@ -94,6 +95,19 @@ fix16_mat33_identity(fix16_mat33_t *m0)
 	for (i = 0; i < FIX16_MAT33_ROWS; i++) {
 		for (j = 0; j < FIX16_MAT33_ROWS; j++) {
 			vec3_set(&m0->row[i], j, i == j ? 0x00010000 : 0);
+		}
+	}
+}
+
+void
+fix16_mat33_transpose(const fix16_mat33_t *m0, fix16_mat33_t *result)
+{
+	int i;
+	int j;
+
+	for (i = 0; i < FIX16_MAT33_ROWS; i++) {
+		for (j = 0; j < FIX16_MAT33_ROWS; j++) {
+			vec3_set(&result->row[i], j, vec3_get(&m0->row[j], i));
 		}
 	}
 }

@@ -119,6 +119,12 @@ _sgl_current(void)
 	return fix16_mat43_stack_top(&_sgl_matrix_stack);
 }
 
+const fix16_mat43_t *
+_sgl_matrix_current(void)
+{
+	return _sgl_current();
+}
+
 /* SGL's MATRIX is gamemath's layout by columns: m[i][j] (i < 3) is the rotation's row j, component i; row 3 the
  * translation (math_internal.h). */
 static void
