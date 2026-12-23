@@ -5,17 +5,18 @@ Description:  libmic3d's cut of a face by the near plane and the guard planes wi
               on the PC: render.c's own text, compiled with mic3d_clip/host.c's stand-ins, against the same cut in
               Python's exact integers (and the issue's floor in floating point). It checks faces with a corner on each side of the distance the 32-bit cut holds, faces
               anywhere fix16 holds, and that the 64-bit cut gives the same corners bit for bit where the 32-bit one
-              holds (so those faces' command lists are as they were).
-Version:      0.1.0
+              holds (so those faces' command lists are as they were). For a face drawn as pieces it checks every
+              piece's corners, with corners over 32768 units apart too.
+Version:      0.2.0
 Created:      22-12-2026
-Modified:     22-12-2026
+Modified:     23-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d_clip.py [--cc gcc] [--keep DIR]
     py sdk/tests/mic3d_clip.py --control [--cc gcc]
 
---control builds the cut without the test of a far corner, as it was before #964: the far faces must then differ, or
-the check proves nothing.
+--control builds the cut without the tests of a far corner, as it was before #964 and #980: the far faces must then
+differ in both, or the check proves nothing.
 """
 
 import argparse
@@ -36,8 +37,9 @@ HOST_C = HERE / "mic3d_clip" / "host.c"
 FIX16_ONE = 65536
 # render.c CLIP_GUARD: VDP1_VERTEX_MAX - 1.
 CLIP_GUARD = 1022
-# The test of a far corner, taken out by --control.
+# The tests of a far corner, taken out by --control: the cut's (#964) and the pieces' (#980).
 FAR_TEST = "if (__builtin_expect(far_bits >= (limit << 1), 0)) {"
+PIECES_TEST = "const bool far = ((far_bits & (PIECES_SPAN_BIAS << 1)) != 0);"
 
 INT32_MAX = (1 << 31) - 1
 # render.c CLIP_MADE_MAX: the corners a cut can make.
@@ -45,14 +47,17 @@ CLIP_MADE_MAX = 24
 
 DEFINES = ("VDP1_VERTEX_MAX", "CLIP_GUARD", "CLIP_GUARD_X_MAX", "CLIP_GUARD_X_MIN", "CLIP_GUARD_Y_MAX",
 	"CLIP_GUARD_Y_MIN", "CLIP_GUARD_NONE", "CLIP_PLANES", "CLIP_SPAN_MAX", "CLIP_LIMIT_MAX", "POLYGON_CORNERS",
-	"CLIP_MADE_MAX", "CLIP_CORNERS_MAX", "ORTHO_SIZE_UNGUARDED", "OFF_MARGIN", "OFF_DISTANCE_MIN")
+	"CLIP_MADE_MAX", "CLIP_CORNERS_MAX", "ORTHO_SIZE_UNGUARDED", "OFF_MARGIN", "OFF_DISTANCE_MIN",
+	"SUBDIVIDE_START", "SUBDIVIDE_END", "PIECES_SPAN_BIAS")
 FUNCTIONS = ("_clip_limit_calculate", "_clip_corner_colors_lerp", "_clip_lerp_wide", "_clip_guards_past",
 	"_clip_plane_cut", "_clip_plane_cut_far", "_clip_corners_cut_far", "_clip_corners_cut", "_perspective_update",
-	"_orthographic_update")
+	"_orthographic_update", "_clip_corner_lerp_far", "_clip_corner_lerp", "_subdivide_row", "_subdivide_row_calculate",
+	"_subdivide_row_calculate_far", "_pipeline_subdivide")
+TYPES = ("clip_corner_t", "subdivide_point_t")
 
 
 def extract(source):
-	"""render.c's own text of what the cut takes: its macros, the corner's type and each function, with a
+	"""render.c's own text of what the cut takes, as two headers: its macros and types, and each function with a
 	declaration of each before them."""
 	lines = source.replace("\r\n", "\n").split("\n")
 	out = []
@@ -62,10 +67,12 @@ def extract(source):
 			sys.exit("render.c: %d #define %s" % (len(found), name))
 		out.append(found[0])
 	body = "\n".join(lines)
-	corner = re.search(r"typedef struct \{\n(?:(?!typedef).)*?\} clip_corner_t;", body, re.S)
-	if corner is None:
-		sys.exit("render.c: no clip_corner_t")
-	out.append(corner.group(0))
+	for name in TYPES:
+		found = re.search(r"typedef struct \{\n(?:(?!typedef).)*?\} %s;" % name, body, re.S)
+		if found is None:
+			sys.exit("render.c: no %s" % name)
+		out.append(found.group(0))
+	types, out = "\n\n".join(out) + "\n", []
 	texts = []
 	for name in FUNCTIONS:
 		starts = [i for i, line in enumerate(lines) if line.startswith(name + "(")]
@@ -79,16 +86,18 @@ def extract(source):
 	for text in texts:
 		head = text[:text.index("\n{")]
 		out.append(head + ";")
-	return "\n\n".join(out + texts) + "\n"
+	return types, "\n\n".join(out + texts) + "\n"
 
 
 def build(cc, directory, control):
 	source = RENDER_C.read_text(encoding="utf-8")
-	code = extract(source)
+	types, code = extract(source)
+	(directory / "clip_types.h").write_text(types, encoding="utf-8")
 	if control:
-		if code.count(FAR_TEST) != 1:
-			sys.exit("control: %r is not in the cut once" % FAR_TEST)
-		code = code.replace(FAR_TEST, "if (false) {")
+		for test, off in ((FAR_TEST, "if (false) {"), (PIECES_TEST, "const bool far = false; (void)far_bits;")):
+			if code.count(test) != 1:
+				sys.exit("control: %r is not in render.c's text once" % test)
+			code = code.replace(test, off)
 	(directory / "clip_code.h").write_text(code, encoding="utf-8")
 	shutil.copy(HOST_C, directory / "host.c")
 	exe = directory / "host.exe"
@@ -268,6 +277,30 @@ def check_far(exe):
 	return failures
 
 
+def check_same_pieces(exe_old, exe):
+	"""Where 32 bits hold the pieces' corners (every coordinate within -2^30..2^30 - 1 raw), the pieces as they were
+	before #980 and now are the same bit for bit. The faces reach that bound on both sides."""
+	rng = random.Random(9800)
+	edge = (1 << 30) - 1
+	cases = []
+	for columns, rows in PIECES:
+		for _ in range(200):
+			face = random_face(rng, 14, 0, 160, 40)[4]
+			face = [tuple(max(-edge - 1, min(edge, v)) for v in p[:3]) + p[3:] for p in face]
+			cases.append((2, columns, rows, 0, face))
+		for x in (-edge - 1, edge):
+			face = axis_face(0, 100.0)
+			face[0] = (x,) + face[0][1:]
+			face[2] = (-x - 1,) + face[2][1:]
+			cases.append((2, columns, rows, 0, face))
+	failures = []
+	for i, (a, b) in enumerate(zip(run(exe_old, cases), run(exe, cases))):
+		if a != b:
+			failures.append("pieces %d (%r): before %r, now %r" % (i, cases[i], a, b))
+	print("same pieces: %d faces, %d differ" % (len(cases), len(failures)))
+	return failures
+
+
 def check_same(exe_old, exe):
 	"""Where the 32-bit cut holds every distance, the cut as it was before #964 (the control's text), the cut now and
 	the 64-bit one give the same corners bit for bit, so the command list is the same."""
@@ -291,6 +324,88 @@ def check_same(exe_old, exe):
 	return failures
 
 
+def pieces_model(case):
+	"""The corners of each piece of a face drawn as columns x rows (#980) in Python's exact integers: the side A-B
+	to D-C at v = row / rows, then along it at u = column / columns, u and v in 16 bits with the last one a whole 1,
+	each coordinate and channel a + ((t (b - a)) >> 16). A, B, C and D are the face's corners."""
+	_, columns, rows, _, corners = case
+
+	def lerp(a, b, t):
+		return tuple(x + ((t * (y - x)) >> 16) for x, y in zip(a, b))
+
+	def side(n, i):
+		return FIX16_ONE if i == n else i * (FIX16_ONE // n)
+
+	def row_of(i):
+		v = 0 if i == 0 else side(rows, i)
+		left, right = lerp(corners[0], corners[3], v), lerp(corners[1], corners[2], v)
+		return [lerp(left, right, side(columns, k)) for k in range(columns + 1)]
+
+	out = []
+	for row in range(rows):
+		upper, lower = row_of(row), row_of(row + 1)
+		for c in range(columns):
+			out += [upper[c], upper[c + 1], lower[c + 1], lower[c]]
+	return out
+
+
+def pieces_float(case):
+	"""The same corners in floating point, in units, so the integer model is held to the geometry."""
+	_, columns, rows, _, corners = case
+	a, b, c, d = [[v / FIX16_ONE for v in k[:3]] for k in corners]
+	out = []
+	for row in range(rows):
+		for col in range(columns):
+			for u, v in ((col, row), (col + 1, row), (col + 1, row + 1), (col, row + 1)):
+				u, v = u / columns, v / rows
+				out.append([(a[n] + v * (d[n] - a[n])) * (1 - u) + (b[n] + v * (c[n] - b[n])) * u for n in range(3)])
+	return out
+
+
+def axis_face(axis, half, z=-200.0):
+	"""A face whose corners A and D are at -half and B and C at half along one axis (0 x, 1 y, 2 z)."""
+	out = []
+	for k, sign in enumerate((-1, 1, 1, -1)):
+		point = [(-10.0, 10.0, 10.0, -10.0)[k], (-10.0, -10.0, 10.0, 10.0)[k], z]
+		point[axis] = sign * half
+		out.append(tuple(raw(v) for v in point) + (raw(31), raw(k * 10), raw(15)))
+	return out
+
+
+# The pieces of the faces the check cuts: columns x rows.
+PIECES = ((1, 1), (2, 2), (3, 4), (8, 8), (5, 7))
+
+
+def check_pieces(exe):
+	"""The pieces of faces with corners more than 32768 units apart in x, y and z, and of random faces anywhere
+	fix16 holds, against the exact integers (#980)."""
+	rng = random.Random(980)
+	cases = []
+	for half in (16500.0, 20000.0, 32000.0):
+		for axis in (0, 1, 2):
+			cases += [(2, columns, rows, 0, axis_face(axis, half)) for columns, rows in PIECES]
+	axis_cases = len(cases)
+	for columns, rows in PIECES:
+		cases += [(2, columns, rows, 0, random_face(rng, 15, 0, 160, 40)[4]) for _ in range(200)]
+	results = run(exe, cases)
+	failures = []
+	for i, (case, got) in enumerate(zip(cases, results)):
+		why = differs(got, pieces_model(case))
+		if why:
+			failures.append("pieces %d (%d x %d): %s" % (i, case[1], case[2], why))
+	for case, got in zip(cases[:axis_cases], results):
+		span = max(abs(a - b) for p in case[4] for q in case[4] for a, b in zip(p[:3], q[:3])) / FIX16_ONE
+		# u and v are floored to 16 bits, a column or row of step each, and two lerps floor on top.
+		tolerance = span * (case[1] + case[2] + 4) / FIX16_ONE + 0.01
+		want = pieces_float(case)
+		if len(got) != len(want) or any(abs(g[n] / FIX16_ONE - w[n]) > tolerance
+				for g, w in zip(got, want) for n in range(3)):
+			failures.append("pieces %d x %d of a face %g units wide: off the floating point's corners" % (case[1],
+				case[2], span))
+	print("pieces: %d faces, %d wrong" % (len(cases), len(failures)))
+	return failures
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("--cc", default="gcc", help="host C compiler (default gcc)")
@@ -304,14 +419,14 @@ def main():
 		(base / "now").mkdir(exist_ok=True)
 		old = build(args.cc, base / "old", True)
 		if args.control:
-			failures = check_far(old)
-			for f in failures[:5]:
+			cut, pieces = check_far(old), check_pieces(old)
+			for f in cut[:3] + pieces[:3]:
 				print("  " + f)
-			print("control: %s" % ("OK, the old cut is wrong on %d faces" % len(failures) if failures
-				else "FAILED, the old cut passes: the check proves nothing"))
-			return 0 if failures else 1
+			print("control: %s" % ("OK, the old code is wrong on %d faces cut and %d in pieces" % (len(cut), len(pieces))
+				if cut and pieces else "FAILED, the old code passes: the check proves nothing"))
+			return 0 if cut and pieces else 1
 		now = build(args.cc, base / "now", False)
-		failures = check_far(now) + check_same(old, now)
+		failures = check_far(now) + check_pieces(now) + check_same(old, now) + check_same_pieces(old, now)
 		for f in failures[:10]:
 			print("  " + f)
 		print("FAILED: %d" % len(failures) if failures else "OK")

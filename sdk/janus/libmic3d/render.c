@@ -133,6 +133,11 @@
  * the near plane's distances are under it too */
 #define CLIP_LIMIT_MAX     (CLIP_SPAN_MAX / 2)
 
+/* A face drawn as pieces (#147) lerps between its corners, and a difference of
+ * two of them fits 32 bits when every coordinate is within -2^30..2^30 - 1
+ * (#980): a coordinate plus this, unsigned, is then under 2^31 */
+#define PIECES_SPAN_BIAS   (1U << 30)
+
 #define POLYGON_CORNERS    4
 /* The corners a cut can make. A flat face crosses each of the five planes
  * twice at most, 10; one whose corners aren't in one plane, more: 20 at most
@@ -257,8 +262,13 @@ static const texture_pieces_t *_pipeline_pieces_get(
     const pipeline_t *pipeline, uint32_t polygon_index);
 static void _pipeline_subdivide(uint32_t polygon_index,
     const texture_pieces_t *pieces);
+static inline void _subdivide_row(const clip_corner_t *corners,
+    uint32_t columns, fix16_t v, subdivide_point_t *points, bool far);
 static void _subdivide_row_calculate(const clip_corner_t *corners,
     uint32_t columns, fix16_t v, subdivide_point_t *points);
+static void _subdivide_row_calculate_far(const clip_corner_t *corners,
+    uint32_t columns, fix16_t v, subdivide_point_t *points) __noinline
+    __attribute__((cold));
 static void _subdivide_piece_emit(uint32_t polygon_index,
     const subdivide_point_t *upper, const subdivide_point_t *lower);
 
@@ -289,6 +299,9 @@ static inline uint32_t _clip_guards_past(const clip_corner_t * const *corners,
     uint32_t count, bool perspective, fix16_t guard, fix16_t *reaches);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
     fix16_t t, clip_corner_t *out, bool colored);
+static void _clip_corner_lerp_far(const clip_corner_t *a,
+    const clip_corner_t *b, fix16_t t, clip_corner_t *out, bool colored)
+    __noinline __attribute__((cold));
 static inline void _clip_corner_colors_lerp(const clip_corner_t *a,
     const clip_corner_t *b, fix16_t t, clip_corner_t *out);
 static inline uint16_t _clip_corner_entry(const clip_corner_t *corner);
@@ -2102,6 +2115,24 @@ _pipeline_subdivide(uint32_t polygon_index, const texture_pieces_t *pieces)
 
     _clip_corners_load(polygon_index, corners);
 
+    /* A corner far enough that a difference of two could pass 32 bits (#980):
+     * the points between them are then worked out in 64 */
+    uint32_t far_bits = 0;
+
+    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+        const fix16_vec3_t * const point = &corners[k].point;
+
+        far_bits |= ((uint32_t)point->x + PIECES_SPAN_BIAS) |
+            ((uint32_t)point->y + PIECES_SPAN_BIAS) |
+            ((uint32_t)point->z + PIECES_SPAN_BIAS);
+    }
+
+    const bool far = ((far_bits & (PIECES_SPAN_BIAS << 1)) != 0);
+
+    void (* const row_calculate)(const clip_corner_t *, uint32_t, fix16_t,
+        subdivide_point_t *) = far
+        ? _subdivide_row_calculate_far : _subdivide_row_calculate;
+
     subdivide_point_t points[2][TEXTURE_PIECES_COLUMNS_MAX + 1];
 
     subdivide_point_t *upper = points[0];
@@ -2112,7 +2143,7 @@ _pipeline_subdivide(uint32_t polygon_index, const texture_pieces_t *pieces)
     texture.size = pieces->size;
     render->piece_texture = &texture;
 
-    _subdivide_row_calculate(corners, columns, SUBDIVIDE_START, upper);
+    row_calculate(corners, columns, SUBDIVIDE_START, upper);
 
     const fix16_t step = SUBDIVIDE_END / rows;
 
@@ -2122,7 +2153,7 @@ _pipeline_subdivide(uint32_t polygon_index, const texture_pieces_t *pieces)
         const fix16_t v = ((row + 1) == rows) ? SUBDIVIDE_END : ((row + 1) * step);
         const uint32_t piece_row = flip_v ? (rows - 1 - row) : row;
 
-        _subdivide_row_calculate(corners, columns, v, lower);
+        row_calculate(corners, columns, v, lower);
 
         for (uint32_t column = 0; column < columns; column++) {
             const uint32_t piece_column =
@@ -2148,9 +2179,9 @@ _pipeline_subdivide(uint32_t polygon_index, const texture_pieces_t *pieces)
  * its side A-B to its side D-C: in view space, with their colours, and on the
  * screen when they are not before the near plane, as __points_xform works out
  * a mesh's */
-static void
-_subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
-    fix16_t v, subdivide_point_t *points)
+static inline void __always_inline
+_subdivide_row(const clip_corner_t *corners, uint32_t columns, fix16_t v,
+    subdivide_point_t *points, bool far)
 {
     render_t * const render = __state.render;
 
@@ -2158,11 +2189,14 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
 
     const bool colored = render->pipeline->corners_colored;
 
+    void (* const lerp)(const clip_corner_t *, const clip_corner_t *, fix16_t,
+        clip_corner_t *, bool) = far ? _clip_corner_lerp_far : _clip_corner_lerp;
+
     clip_corner_t left;
     clip_corner_t right;
 
-    _clip_corner_lerp(&corners[0], &corners[3], v, &left, colored);
-    _clip_corner_lerp(&corners[1], &corners[2], v, &right, colored);
+    lerp(&corners[0], &corners[3], v, &left, colored);
+    lerp(&corners[1], &corners[2], v, &right, colored);
 
     const fix16_t step = SUBDIVIDE_END / columns;
 
@@ -2172,7 +2206,7 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
 
         const fix16_t u = (i == columns) ? SUBDIVIDE_END : (i * step);
 
-        _clip_corner_lerp(&left, &right, u, &out->corner, colored);
+        lerp(&left, &right, u, &out->corner, colored);
 
         out->z_value = _depth_normalize(point->z);
 
@@ -2194,6 +2228,23 @@ _subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
                 _screen_coord_calculate(-render->ortho_size, point->y);
         }
     }
+}
+
+/* _subdivide_row once for a face whose corners fit 32 bits, and once, apart
+ * and cold, for one whose don't (#980): with a test of it inside the loop, a
+ * face that doesn't need it cost 5 to 7% more (docs/decisions.md) */
+static void
+_subdivide_row_calculate(const clip_corner_t *corners, uint32_t columns,
+    fix16_t v, subdivide_point_t *points)
+{
+    _subdivide_row(corners, columns, v, points, false);
+}
+
+static void
+_subdivide_row_calculate_far(const clip_corner_t *corners, uint32_t columns,
+    fix16_t v, subdivide_point_t *points)
+{
+    _subdivide_row(corners, columns, v, points, true);
 }
 
 /* One piece of a face drawn as pieces, between upper[0], upper[1], lower[1]
@@ -2653,6 +2704,21 @@ _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
     out->point.x = a->point.x + fix16_mul(t, b->point.x - a->point.x);
     out->point.y = a->point.y + fix16_mul(t, b->point.y - a->point.y);
     out->point.z = a->point.z + fix16_mul(t, b->point.z - a->point.z);
+
+    if (colored) {
+        _clip_corner_colors_lerp(a, b, t, out);
+    }
+}
+
+/* _clip_corner_lerp for b - a past 32 bits (#980), the same point bit for bit
+ * where it fits them */
+static void
+_clip_corner_lerp_far(const clip_corner_t *a, const clip_corner_t *b, fix16_t t,
+    clip_corner_t *out, bool colored)
+{
+    out->point.x = _clip_lerp_wide(a->point.x, b->point.x, t);
+    out->point.y = _clip_lerp_wide(a->point.y, b->point.y, t);
+    out->point.z = _clip_lerp_wide(a->point.z, b->point.z, t);
 
     if (colored) {
         _clip_corner_colors_lerp(a, b, t, out);
