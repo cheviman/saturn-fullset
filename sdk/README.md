@@ -2933,11 +2933,12 @@ python3 sdk/tests/vdp1_change.py build/sdk/tests/vdp1_change
 python3 sdk/tests/vdp1_change.py build/sdk/tests/vdp1_change --control
 ```
 
-A list started as soon as the variable mode is set (#983): `vdp1_sync_interval_set(-1)` asks for a frame buffer change,
-and a list drawing when it comes is cut and never ends. [`tests/vdp1_first_list`](tests/vdp1_first_list) starts a list of
-ten whole-screen polygons the moment the call returns, sixteen times, and again with a V-blank-in callback that lasts
-until the display: all must end. Its two controls set the mode without waiting for the change, and none of their lists
-may end:
+A list started as soon as the variable or the fixed mode is set (#983, #989): `vdp1_sync_interval_set()` with -1, 1 or 3
+asks for a frame buffer change, and a list drawing when it comes is cut and never ends.
+[`tests/vdp1_first_list`](tests/vdp1_first_list) starts a list of ten whole-screen polygons the moment the call returns,
+sixteen times, for -1 (also with a V-blank-in callback that lasts until the display) and for 1 and 3 with the call at
+different lines of the field: all must end. Its three controls ask for the change without waiting for it, and none of
+their lists may end (the console ends some of one of them):
 
 ```
 python3 sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list

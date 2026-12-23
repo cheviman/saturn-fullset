@@ -1,11 +1,11 @@
 /**
  *    Name:         vdp1_first_list_test.h
- *    Description:  The first list disc's forms and record (#983): a list whose draw starts as soon as the variable mode
- *                  is set, and whether its draw ends. Shared by main.c and sdk/tests/vdp1_first_list.py, which parses
- *                  this file.
- *    Version:      0.1.1
+ *    Description:  The first list disc's forms and record (#983, #989): a list whose draw starts as soon as the variable
+ *                  or the fixed mode is set, and whether its draw ends. Shared by main.c and
+ *                  sdk/tests/vdp1_first_list.py, which parses this file.
+ *    Version:      0.2.0
  *    Created:      23-12-2026
- *    Modified:     23-12-2026 (0.1.1: LINE_0 is a control when any list is cut, as on the console)
+ *    Modified:     23-12-2026 (0.2.0: the fixed mode's forms, #989)
  *    Author:       Sebastian Toyos
  *
  *    Setting the mode asks for a frame buffer change, which comes within the H-blank-in after VBLANK-OUT (#604). A list
@@ -27,11 +27,22 @@
 //			23-12-2026).
 //	FL_FORM_LATE	the second control: the change written in the display, and the wait for its line without looking at
 //			where it was written. No list may end.
+// The fixed mode (#989), each trial's call at one of FL_CALL_LINES, in turn:
+//	FL_FORM_FIXED_1	vdp1_sync_interval_set(1). Every list must end.
+//	FL_FORM_FIXED_3	vdp1_sync_interval_set(3). Every list must end.
+//	FL_FORM_FIXED_OLD	the control: FBCR written here as vdp1_sync_interval_set() wrote it before #989, and no wait.
+//			No list may end: the list outlasts the field the change comes at the end of.
 #define FL_FORM_JANUS		0
 #define FL_FORM_HELD		1
 #define FL_FORM_LINE_0		2
 #define FL_FORM_LATE		3
-#define FL_FORMS		4
+#define FL_FORM_FIXED_1		4
+#define FL_FORM_FIXED_3		5
+#define FL_FORM_FIXED_OLD	6
+#define FL_FORMS		7
+
+// The lines a fixed form's call is made at: the display's start, middle and end, and the V blank (224 lines shown)
+#define FL_CALL_LINES		2, 100, 200, 240
 
 // ---------- The trials ----------
 #define FL_TRIALS		16
@@ -54,8 +65,8 @@
 #define FL_W_TRIALS		1
 // Each form's lists that ended, by the sprite draw end interrupt, then each form's by EDSR's CEF.
 #define FL_W_ENDS		2
-#define FL_W_CEF		6
-#define FL_W_DONE		10
+#define FL_W_CEF		9
+#define FL_W_DONE		16
 #define FL_RECORD_WORDS		(FL_W_DONE + 1)
 
 #endif /* !VDP1_FIRST_LIST_TEST_H */

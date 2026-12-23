@@ -254,6 +254,20 @@ _vdp1_change_wait(void)
     }
 }
 
+/* #983, #989. What vdp1_sync_interval_set() waits for after its write of FCM|FCT: a list started before the change is
+ * cut by it, no draw end, CEF never set, and a program that waits for the draw end itself waits for ever. Written in the
+ * V blank, the change is this blank's VBLANK-OUT's; written in the display, the next one's, a field later (#604). */
+static void
+_vdp1_change_written_wait(void)
+{
+    /* vdp2_tvmd_vblank_get() reads the V counter with the display off, where TVSTAT's VBLANK is always 1 */
+    if (!vdp2_tvmd_vblank_get()) {
+        vdp2_tvmd_vblank_in_next_wait(1);
+    }
+
+    _vdp1_change_wait();
+}
+
 /* #437. FCM and FCT are taken at the VDP1's field change (VDP1 User's Manual
  * ST-013-R3, 4.2, p.38), and the manual asks for them right after VBLANK-OUT:
  * a change written in a field's display comes at that field's end, not at the
@@ -570,15 +584,9 @@ vdp1_sync_interval_set(int8_t interval)
         vdp1_ioregs->ptmr = VDP1_PTMR_IDLE;
         vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
 
-        /* #983. A first list started before the change is cut by it: no draw end, CEF never set, and the program waits
-         * for ever. So this returns once the change has come (#604), not at line 0. Written in the display, when an
-         * interrupt held it past the V blank, the change comes at that field's end. With the display off VBLANK reads 1
-         * all the time and that case isn't seen (_vdp1_change_requested). */
-        if (vdp2_tvmd_vblank_out()) {
-            vdp2_tvmd_vblank_in_next_wait(1);
-        }
-
-        _vdp1_change_wait();
+        /* #983. Returns once the change has come, not at line 0. Written in the display only when an interrupt held it
+         * past the V blank */
+        _vdp1_change_written_wait();
     } else {
         mode = VDP1_INTERVAL_MODE_FIXED;
 
@@ -586,6 +594,9 @@ vdp1_sync_interval_set(int8_t interval)
         _state.vdp1.frame_count = 0;
 
         vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
+
+        /* #989. As the variable mode's (#983): written at whatever line of the field the call came at */
+        _vdp1_change_written_wait();
     }
 
     _state.vdp1.interval_mode = mode;
