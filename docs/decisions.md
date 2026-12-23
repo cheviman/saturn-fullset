@@ -16285,7 +16285,10 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   sound 1's least stays at its start's, 8,704 samples; the 1 MB takes 1,466 ms, with the decoding in it, and the hash after
   it 988 instead of 1,363. On the 2x drive it takes 4,418 ms (3 % more; one run of each).
 - Done after every sector, waited for or not, it slowed the read on a 2x drive from 4,276 to 4,510 ms: dropped.
-- `//?` Not run on the console, and no test of the repository fails without it until saturn-chevoz#333.
+- **On the console** with it (23-12-2026, the same disc): no underrun of either sound in any step, the four hashes right. The
+  1 MB takes 1,371 ms and the hash after it 1,237 (1,493 before); sound 1's least is 14,831 samples ahead (4,590 before) and
+  the music's 21,370 (8,410).
+- No test of the repository fails without it until saturn-chevoz#333.
 
 ### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
 
