@@ -3139,6 +3139,21 @@ python3 sdk/tests/field_length.py build/sdk
 python3 sdk/tests/field_length.py build/sdk --control swapped
 ```
 
+The same field by the sound's clock, in the modes libsgl's slInitSystem leaves (#269):
+[`tests/sgl_field`](tests/sgl_field) counts the SCSP's samples of 300 fields with its timer B, so a TV mode left on
+the wrong clock shows, which the FRT can't tell. `sgl_field_224` and `sgl_field_704` show the count on a console's
+screen; [`tests/sgl_field.py`](tests/sgl_field.py) runs them on the native emulator, and its control, 352 dots on the
+320 mode's clock, which must read 6.6 % more.
+
+Whether the pads bring a new reading at every field (#423): [`tests/pad_rate`](tests/pad_rate) counts them over 600
+fields at one field a frame and shows the count, then the buttons held; [`tests/pad_rate.py`](tests/pad_rate.py) runs
+it and its control, a field more each frame.
+
+```
+python3 sdk/tests/sgl_field.py build/sdk
+python3 sdk/tests/pad_rate.py build/sdk
+```
+
 A program's first state (#584): `first_state_set` (`<sys/first-state.h>`) runs a description, a list of steps in
 the program's order: the clock through the BIOS's clock change routine, VDP2 VRAM cleared, bytes copied and words
 written where the program says, VDP2's register shadow whole or word by word, the TV mode (TVMD's LSMD, VRESO and
