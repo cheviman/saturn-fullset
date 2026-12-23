@@ -246,9 +246,9 @@ with the last release's and fails on one that isn't.
 ### Fixed
 
 - **The sound driver lost the music when a second sound was streamed over it on a console** (#990). It read a slot's
-  position right after it picked the slot, and the console still gave the last one's..
+  position right after it picked the slot, and the console still gave the last one's.
 - **libjanus: on a SAROO, one CD command answered WAIT made the next reads fail** (#991). A SAROO leaves nine commands
-  unanswered, and the answer before theirs was taken for a refusal..
+  unanswered, and the answer before theirs was taken for a refusal.
 - **libjanus: a program's first list could hang it in the variable mode** (`vdp1_sync_interval_set()` with a negative
   interval, #983). The call returned at line 0, before the frame buffer change it asks for, and a list started in
   between was cut: its draw never ended. It now returns after the change, about two lines later.
