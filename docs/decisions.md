@@ -9149,6 +9149,22 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   1800, 2700 and 3600 and Daytona's race: 45 of 45 frames the same as r10-base's (whether any of them makes such a
   transfer wasn't counted). Not run: Linux and macOS, and the console with the native's figures.
 
+### The pads' driver with no multitap: the program's own storage, by one line (#919, 22-12-2026)
+
+- **A line at file scope, not a call or a build option.** libjanus is built once for every program, so a limit can't
+  be a define of the program's. `SMPC_PERIPHERAL_NO_MULTITAP()` defines the driver's storage config, which is weak in
+  libjanus; the program's definition takes its place and the linker drops the full buffers. `input_init()`,
+  libgame2d and libsgl then run on the small ones as they are. An init call of its own would have left out libgame2d
+  and libsgl, which make the call themselves, and allocating at init would have needed a heap the pads never needed.
+- **`previous_data` became a pointer.** With both 256-byte arrays in `smpc_peripheral_t` the two ports' entries alone
+  were over 1 KB. `data` is last, so the driver stores a struct cut after its first 15 bytes, with the previous 15
+  behind.
+- **15 bytes a peripheral**, the SMPC's 15-byte mode, which the line also asks IREG1 for. A multitap plugged in all
+  the same is stepped over, and what falls past the 64 bytes of peripheral data kept reads as nothing connected.
+- **Data:** 11,374 bytes to 550 (nm, the driver's and input.c's variables). `sdk/tests/smpc_no_multitap` checks both
+  and what each port reads; `sdk/tests/smpc`, which had not linked since #932, checks the default storage again.
+  `//?` Not run on the console.
+
 ### A pad keeps its own previous bytes: behind a multitap, per connector (#467, 08-12-2026)
 
 - **The rule** (ST-169-R1 figure 3.14 and table 3.7, pp.67-68; figures 3.19 and 3.20, p.73; table 3.17, p.82): a
@@ -10025,6 +10041,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   closed itself (`run inside1: A`), and its program differs from the copy's. `py sdk/tests/sgl_names.py <build>`
   passes with libtask in it. **Not measured:** the cycles of each call (task_list.h says so); Linux and macOS (the
   join's).
+- **The calls' cycles** (#620, 22-12-2026, `sdk/tests/task_list_cost.py`, game2d's `cost.py` method, round-av's
+  native, the control loop 16,024 cycles for its 15,998): an add 96, after a task 113, a close 259 (429 with one
+  block), a step of the run 17, a block's take 83 and its give 210. An add looks past a taken entry for 16.5 cycles
+  and a give past a block for 9. `//?` Not run on the console (#439).
 
 ### A list over the caller's memory in libtask, and SGL's events over it (#578, #484, 08-12-2026)
 
@@ -13673,11 +13693,25 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   read and the write was lost: 29 of 200 with the library clearing flags without a pause (native), 1 at most since. Bits
   15 and 14 are written 1 now, as `cd-block_read.c` did already.
 - **`cd_block_transfer_data_dmac()` purges what its DMAC wrote** (#938), so the purge before a put to the VDP1
-  (`vdp_sync.c`) no longer hides this read. That purge and the frame's transfer list's stay: taking the first out is
-  #938's, worth 921 cycles a frame in tiles and 335 in pong.
+  (`vdp_sync.c`) no longer hides this read. The frame's transfer list's purge stays.
+- **A put to the VDP1 purges nothing** (#938). The SCU only reads work RAM and the SH-2's cache writes through (SH7604
+  Hardware Manual 8.4.2, p. 219). What else counted on it: `usb_cart_dma_read()`, which now purges its buffer (not run:
+  no USB cartridge on the native); the job system, libmic3d's split draw, libcodec's stream and the background reads
+  already purge what they read. Spare cycles a frame on the master, frames 1000 to 1240, every one of 1,240 frames'
+  hashes the same (native): tiles +1151, fade +1065, pong +302, ember_tide +232, primitives +258, files 0. demo3d loses:
+  -1406 cycles, the mean of three code layouts (-1010 to -1953; 0.3% of the frame), in cache misses inside libmic3d's
+  loops, which run the same instructions.
 - **dbgio's clear writes the cells with the CPU, not with the CPU-DMAC** (#942). Only the cells written are blanked.
   The native charges the DMAC nothing, so there a clear reads slower (2,384 to 3,976 cycles); on the console the DMAC
   has the bus for the whole page. `//?` Not measured on the console.
+- **dbgio's flush sends only the rows that changed** (#952). A write marks its row of the shadow page, a clear marks
+  them all, and the flush sends from the first marked row to the last in one DMA. The async device's callback, at
+  the V blank, copies by the CPU the rows marked after the flush was queued, so text printed in between still shows
+  in that V blank (`sdk/tests/dbgio_rows`). Native, frames 1100 to 1102: the V-blank-in handler goes from 3,412 to
+  2,518 cycles in `files` and from 3,454 to 1,606 in `menu`; a frame's cycles outside the main loop's wait, 1,052
+  fewer in `menu` and 29 fewer in `files`, which rewrites most of its rows every frame and pays the marks. Those are
+  counted with the CPU's waits for the DMA's bus: `--counts`' idle counts them as idle and says the opposite.
+  `//?` Not measured on the console.
 - **libbcl's figures of #34's console table are from before #942.** Native, high work RAM, cycles a byte over nine
   files: LZSA2 19.5 to 10.5, PRS 13.7 to 10.9, LZ77 12.7 to 10.4, LZ4 18.7 to 15.5; into VDP1 VRAM 58.1 to 32.8, 53.2
   to 34.1, 48.9 to 29.8, 74.8 to 55.0. LZSA2 is now faster than LZ4 and packs smaller. Huffman 138.4 to 71.0 into

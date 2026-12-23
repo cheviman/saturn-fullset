@@ -1802,8 +1802,9 @@ _vdp1_dma_transfer(const scu_dma_handle_t *dma_handle)
     scu_dma_config_set(SCU_DMA_LEVEL_VDP1, SCU_DMA_START_FACTOR_ENABLE, dma_handle, NULL);
     scu_dma_level_end_set(SCU_DMA_LEVEL_VDP1, _vdp1_dma_level_end_handler, NULL);
 
-    cpu_cache_purge();
-
+    /* #938. No purge of the cache: the SCU only reads work RAM here, and the SH-2's cache writes through (SH7604
+     * Hardware Manual 8.4.2, p. 219), so memory already holds what the program wrote. What writes work RAM behind the
+     * cache (a DMA, the other CPU) purges its own lines */
     scu_dma_level_fast_start(SCU_DMA_LEVEL_VDP1);
 }
 

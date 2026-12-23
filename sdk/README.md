@@ -560,6 +560,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background --control
    ```
 
+   dbgio's flush of the changed rows (#952), [`tests/dbgio_rows`](tests/dbgio_rows): on both devices, the flush
+   must send the rows written since the last one and no other, and text printed after the flush must show in the
+   same V blank. The program writes sentinels into the page in VRAM and reads them back. `dbgio_rows.py` builds it
+   from a build of the SDK; `--control`, with a build of a libjanus that sends the whole page, checks that the
+   sentinel cases fail there:
+
+   ```
+   py sdk/tests/dbgio_rows.py build/sdk
+   py sdk/tests/dbgio_rows.py <build of the old libjanus> --control
+   ```
+
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
    NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
    the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames
@@ -4116,6 +4127,16 @@ The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB
 	and `dma to sound <T> us` is what a sector takes it there, **the figure this disc is run for**.
 9. The photos go to #925, #940 and #943.
 
+### What libtask's calls cost
+
+The disc [`tests/task_list_cost`](tests/task_list_cost) times each of libtask's calls on the master SH-2 with the
+free-running timer, the least of 8 passes less an empty call's (#620); its control, a loop whose cycles the SH7604's
+manual gives, must come out right. The native's figures are in `task_list.h`.
+
+```
+py sdk/tests/task_list_cost.py build/sdk
+```
+
 ### Memory zones
 
 The console has several memories, and each has its own allocator (#39), so a program asks for memory in the zone it
@@ -4130,6 +4151,18 @@ needs and never places it by address:
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
+
+The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
+bytes. A program that needs one controller a port and no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();` once, at
+file scope (`<smpc/peripheral.h>`, #919): the driver and `input.h` then take 0.55 KB, a port with a multitap reads as
+nothing connected, and a peripheral gives its first 15 data bytes. Nothing else changes. `tests/smpc_no_multitap.py`
+builds [`tests/smpc_no_multitap`](tests/smpc_no_multitap), adds up the driver's data with `nm` and reads pads, 3D pads,
+a wheel and both ports' multitaps on the native emulator; its control, the same program without the line, must fail:
+
+```
+py sdk/tests/smpc_no_multitap.py build/sdk
+py sdk/tests/smpc_no_multitap.py build/sdk --control
+```
 
 What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
 as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is

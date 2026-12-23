@@ -70,9 +70,7 @@ tga_read(tga_t *tga, const uint8_t *file)
 #define TGA_IMAGE_ORIGIN_MASK   0x30
 
     const uint8_t *header;
-    const uint8_t *image_buf;
 
-    uint8_t id_len;
     uint8_t image_type;
     uint8_t bpp;
     uint8_t bytes_pp;
@@ -88,7 +86,6 @@ tga_read(tga_t *tga, const uint8_t *file)
 
     /* Read the TGA header */
     header = &file[0];
-    id_len = header[0];
 
     image_type = header[2];
     bpp = header[16];
@@ -167,7 +164,7 @@ tga_read(tga_t *tga, const uint8_t *file)
         return TGA_FILE_NOT_SUPPORTED;
     }
 
-    tga->tga_file = header;
+    tga->tga_file = (const char *)header;
 
     tga->tga_type = image_type;
 
@@ -186,10 +183,6 @@ int32_t
 tga_image_decode_tiled(const tga_t *tga, void *dst)
 {
     /* XXX: Check if tga is valid */
-    const uint8_t *image_buf;
-    image_buf = (const uint8_t *)((uint32_t)tga->tga_file +
-        _image_calculate_offset(tga));
-
     switch (tga->tga_type) {
     case TGA_IMAGE_TYPE_GRAYSCALE:
     case TGA_IMAGE_TYPE_RLE_GRAYSCALE:
@@ -211,10 +204,6 @@ int32_t
 tga_image_decode(const tga_t *tga, void *dst)
 {
     /* XXX: Check if tga is valid */
-    const uint8_t *image_buf;
-    image_buf = (const uint8_t *)((uint32_t)tga->tga_file +
-        _image_calculate_offset(tga));
-
     switch (tga->tga_type) {
     case TGA_IMAGE_TYPE_GRAYSCALE:
     case TGA_IMAGE_TYPE_RLE_GRAYSCALE:
@@ -385,6 +374,9 @@ true_color_image_decode(uint16_t *dst, const tga_t *tga)
         case 4:
             pixel = BGRA32_DATA_TO_RGB555(pixel_data);
             break;
+        default:
+            /* A tga_t tga_read() didn't fill: it takes 2, 3 or 4 bytes a pixel */
+            return TGA_FILE_CORRUPTED;
         }
 
         pixel = (pixel == transparent_pixel) ? msb : (0x8000 | pixel);
@@ -403,7 +395,7 @@ true_color_rle_image_decode(uint16_t *dst, const tga_t *tga)
 
     const uint8_t *packet;
 
-    int pixel_idx;
+    uint32_t pixel_idx;
 
     const uint8_t *buf;
     buf = (const uint8_t *)((uint32_t)tga->tga_file +
@@ -448,6 +440,8 @@ true_color_rle_image_decode(uint16_t *dst, const tga_t *tga)
                 case 4:
                     pixel = BGRA32_DATA_TO_RGB555(pixel_data);
                     break;
+                default:
+                    return TGA_FILE_CORRUPTED;
                 }
 
                 pixel = (pixel == transparent_pixel) ? msb : (0x8000 | pixel);
@@ -469,6 +463,8 @@ true_color_rle_image_decode(uint16_t *dst, const tga_t *tga)
             case 4:
                 pixel = BGRA32_DATA_TO_RGB555(pixel_data);
                 break;
+            default:
+                return TGA_FILE_CORRUPTED;
             }
 
             pixel = (pixel == transparent_pixel) ? msb : (0x8000 | pixel);
@@ -613,7 +609,7 @@ static inline uint32_t
 _image_calculate_offset(const tga_t *tga)
 {
     const uint8_t *header;
-    header = &tga->tga_file[0];
+    header = (const uint8_t *)&tga->tga_file[0];
     uint8_t id_len;
     id_len = header[0];
 
@@ -624,7 +620,7 @@ static inline uint32_t
 _cmap_calculate_offset(const tga_t *tga)
 {
     const uint8_t *header;
-    header = &tga->tga_file[0];
+    header = (const uint8_t *)&tga->tga_file[0];
     uint8_t id_len;
     id_len = header[0];
 

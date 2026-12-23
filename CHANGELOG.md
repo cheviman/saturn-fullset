@@ -16,6 +16,9 @@ with the last release's and fails on one that isn't.
 - **libmic3d: `model_draw` takes a matrix given with its rotation transposed** (#670): `model_view_t`'s
   `rotation_transposed`, for a program that keeps row-vector matrices, as SGL does. libsgl's `slPutPolygon` no longer
   turns its matrix to SGL's layout and back: a cube's call went from 665 to 552 cycles on the native.
+- **libjanus: `SMPC_PERIPHERAL_NO_MULTITAP()`** (`smpc/peripheral.h`, #919). Written once at file scope by a program
+  that needs one controller a port, it makes the pads' driver and `input.h` take 0.55 KB of high work RAM instead of
+  11 KB; a port with a multitap then reads as nothing connected.
 - **`janus new --2d`** (#20). A project that starts with a sprite on the screen, moved with the pad: `main.c` on
   libgame2d and its picture, `player.png`, to draw over.
 - **CMake and Ninja in the package** (#20). `bin/` has both, so a project builds with nothing else installed. A new
@@ -206,6 +209,19 @@ with the last release's and fails on one that isn't.
   for a color count a screen's reduction doesn't allow (ST-058-R2 p. 129) and for NBG2 or NBG3 when NBG0's or
   NBG1's reduction hides it (Table 5.2, p. 130); before, it placed them. `vdp2_access_reduction_allows()` and
   `vdp2_access_hidden_nbgs()` give the rules.
+- **libjanus: a put to the VDP1 no longer empties the whole cache** (`vdp1_sync_cmdt_put()` and the other puts, #938).
+  The SCU only reads work RAM there, which the cache writes through. A program that writes work RAM behind the cache
+  (a DMA, the other CPU) purges its own lines (`cpu_cache_area_purge()`) or reads them through `CPU_CACHE_THROUGH`:
+  the put no longer does it by accident. `usb_cart_dma_read()` purges what it wrote.
+- **libjanus: `smpc_peripheral_t`'s `previous_data` is a pointer, not an array** (#919), and `parent`, `peripherals`
+  and `previous_data` come before `data`. A program that reads them compiles as before; one that builds the struct
+  itself points `previous_data` at bytes of its own, and one that copies a whole struct gets a copy whose
+  `previous_data` still points at the driver's. A program that places the driver's buffers by section still
+  finds them as `.bss._oreg_buf*`, `.bss._peripherals_memb*` and `.bss._devices*`.
+- **libjanus: dbgio's flush sends only the rows that changed** (`dbgio_flush()`, both VDP2 devices, #952), not the
+  whole page of 64 x 32 cells. What a program writes itself into dbgio's page in VRAM stays in the rows dbgio hasn't
+  written since the last flush; before, the flush put the whole page back. Text printed between the flush and the V
+  blank still shows in that V blank.
 
 ### Fixed
 
