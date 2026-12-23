@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      10-12-2026
- *    Modified:     21-12-2026 (0.5.0: the queue goes by priority, and a read under way is set aside for one of a
+ *    Modified:     23-12-2026 (0.5.1: a refused Reset Selector or connection goes again after a Get Status, #991);
+ *                  21-12-2026 (0.5.0: the queue goes by priority, and a read under way is set aside for one of a
  *                  higher priority; sound RAM written in words, with a take's cost of its own, #943);
  *                  21-12-2026 (0.4.0: the idle's window ends at the V blank the program waits for, whatever the last
  *                  frames' lengths, and goes on to the next if it still waits; a read with nothing for
@@ -198,6 +199,10 @@ static struct {
 	// A command sent and not answered, its tries, and the FRT ticks its answer has been awaited.
 	bool sent;
 	uint32_t tries;
+	// A Reset Selector or a connection was refused: a SAROO leaves in their answer the command before's, so Get Status
+	// goes before they are sent again (cd-block_execute.c's _unanswered(), #991); and that Get Status is out.
+	bool refresh;
+	bool refreshing;
 	uint32_t sent_waited;
 	uint16_t sent_at;
 	// The answer's registers.
@@ -1151,9 +1156,17 @@ _answered(void)
 {
 	const uint8_t status = (uint8_t)(_e.answer[0] >> 8);
 
+	if (_e.refreshing) {
+		// The refused command goes again, whatever the drive says.
+		_e.refreshing = false;
+		_e.refresh = false;
+		return STEP_NOW;
+	}
+
 	if ((status == CD_STATUS_REJECT) || ((status & CD_STATUS_WAIT) != 0)) {
 		// Sent again by the phase's action, a few times.
 		if (++_e.tries < COMMAND_TRIES) {
+			_e.refresh = (_e.phase == PHASE_RESET) || (_e.phase == PHASE_CONNECT);
 			return _e.answer_ticks;
 		}
 		_e.tries = 0;
@@ -1340,6 +1353,10 @@ _step(void)
 		return STEP_NOW;
 
 	case PHASE_RESET:
+		if (_e.refresh) {
+			_e.refreshing = _send(CMD_GET_STATUS << 8, 0, 0, 0, 0);
+			return _e.answer_ticks;
+		}
 		// Reset Selector of the partition alone (flags 0): its sectors deleted, its filter kept.
 		(void)_send(CMD_RESET_SELECTOR << 8, 0, partition, 0, EFLS | ESEL);
 		return _e.answer_ticks;
@@ -1362,6 +1379,10 @@ _step(void)
 		return _next();
 
 	case PHASE_CONNECT:
+		if (_e.refresh) {
+			_e.refreshing = _send(CMD_GET_STATUS << 8, 0, 0, 0, 0);
+			return _e.answer_ticks;
+		}
 		(void)_send(CMD_CONNECT << 8, 0, partition, 0, ESEL);
 		return _e.answer_ticks;
 

@@ -4,9 +4,10 @@ Name:         sound_ca.py
 Description:  Builds sdk/tests/sound_ca, the CA probe (#403), runs its two discs in the native emulator and reads
               what the 68000 read: how many reads of CA, right after a slot that played is keyed on again, still give
               the last play's value, beside a slot that never played. --build-only leaves the disc for the console.
-Version:      0.2.2
+Version:      0.3.0
 Created:      05-12-2026
-Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+Modified:     23-12-2026 (0.3.0: CA after a write to MSLC, #990),
+              16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622), 08-12-2026 (0.2.0)
 Author:       Sebastian Toyos
 
@@ -36,6 +37,11 @@ key on (probe.c's SCA_MODEL_STALE, as driver.c's model): the check must find exa
 before the key on gave a CA other than 0, and none where it gave 0 (the slot that never played, and since 0.2.0 the
 slot replayed after its release, whose old CA is 0 as on the console). So the reading of the record is seen to find a
 stale CA when there is one.
+
+0.3.0 (#990): the disc also writes MSLC with another playing slot, 48 times, and reads $408 at once: the read from which
+CA is the new slot's. The console's sound driver lost the music's slots when a third was fed, as if it weren't at once;
+//? how long it takes is what this asks the console. The native's is the new slot's from read 0, and the model's disc
+gives the old one for its first 4 reads, which the check must find.
 
     py sdk/tests/sound_ca.py <repository's build of the sdk> [--build-only] [--keep <folder>] [--frames N]
         [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -70,6 +76,8 @@ MODEL_STALE = 4
 # (#403), and the CA of the slot replayed after its release, read before its key on with its release over (#517).
 CONSOLE_STALE = 0
 CONSOLE_CA_RELEASED = 0
+# The read from which CA is the new slot's after a write to MSLC, on the native. //? The console's isn't measured (#990).
+NATIVE_MSLC_READS = 0
 
 
 class Record:
@@ -153,6 +161,11 @@ def check(record, h, model):
 			fails.append(f"{name}: {n} reads kept the old CA, the console's {CONSOLE_STALE}")
 		if c == h["CASE_RELEASED"] and case["ca_key_on"] != CONSOLE_CA_RELEASED:
 			fails.append(f"{name}: CA {case['ca_key_on']} with its release over, the console's {CONSOLE_CA_RELEASED}")
+	mslc = [record.word(h["W_MSLC"] + i) for i in range(h["MSLC_WORDS"])]
+	expected = MODEL_STALE if model else NATIVE_MSLC_READS
+	if (mslc[h["M_MIN"]], mslc[h["M_MAX"]]) != (expected, expected) or mslc[h["M_NEVER"]] or mslc[h["M_BACK"]]:
+		fails.append(f"MSLC changed: the new CA from read {mslc[h['M_MIN']]} to {mslc[h['M_MAX']]}, not {expected}; never "
+			f"{mslc[h['M_NEVER']]}, back {mslc[h['M_BACK']]}")
 	return fails, stale
 
 
@@ -168,6 +181,11 @@ def report(record, h, stale):
 			f"first word {case['first']:04X}; {case['reads']} reads, {per_tick:.1f} a tick "
 			f"({per_tick / h['TICK']:.2f} a sample); stale reads {n}{time}; changes (CA, read, tick) "
 			f"{case['changes'][:6]}")
+	mslc = [record.word(h["W_MSLC"] + i) for i in range(h["MSLC_WORDS"])]
+	rate = mslc[h["M_PASSES"]] * h["MSLC_READS"] / (h["M_TICKS"] * h["TICK"])
+	print(f"  MSLC changed {h['MSLC_TRIALS']} times: the new CA from read {mslc[h['M_MIN']]} to {mslc[h['M_MAX']]}, mean "
+		f"{mslc[h['M_SUM']] / h['MSLC_TRIALS']:.2f}, {rate:.2f} reads a sample; never {mslc[h['M_NEVER']]}, back "
+		f"{mslc[h['M_BACK']]}")
 
 
 def main():

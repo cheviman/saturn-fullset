@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.7.2
+ *    Version:      0.7.3
  *    Created:      23-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -141,11 +141,35 @@ ca_model_key_on(uint16_t slot)
 }
 #endif
 
+/* The slot MSLC picks, and the sample requests seen since it was written (MONITOR_SAMPLES at most). What each slot's CA
+ * gave when it was last read, and whether it was read since the slot's last key on (a bit each).
+ *
+ * A read of CA right after MSLC changes isn't the new slot's: //? the console's run of sdk/samples/music with its
+ * voice (#990, 23-12-2026, US Model 2) stopped following the music's slots as soon as a third slot was fed, and the native
+ * gives the same screen with a driver whose read gives the slot MSLC had before (SOUND_DRIVER_MODEL_CA_LATE). ST-077-R2
+ * p. 88-89 says nothing of a wait, and how long it takes isn't measured: sdk/tests/sound_ca asks the console. The SCSP
+ * goes over its 32 slots once a sample, so the driver leaves MSLC alone for two whole samples before it reads CA, and
+ * does the rest of its work meanwhile: MONITOR_SAMPLES requests, since the first can come at once. */
+#define MONITOR_SAMPLES		3
+static uint16_t monitored;
+static uint16_t monitor_samples;
+static uint32_t ca_known;
+static uint16_t ca_last[SCSP_SLOT_COUNT];
+
+#if defined(SOUND_DRIVER_MODEL_CA_LATE)
+/* For the test only, never in a program's driver: a model of a console whose CA is still the slot's that MSLC had before
+ * until a sample request has come since MSLC was written. The native's is the new slot's at once. */
+static uint16_t ca_model_before;
+#endif
+
 static uint16_t
 ca_read(uint16_t slot)
 {
-	SCSP_REG(SCSP_MONITOR) = slot << SCSP_MSLC_SHIFT;
 	const uint16_t ca = (SCSP_REG(SCSP_MONITOR) >> SCSP_CA_SHIFT) & SCSP_CA_MASK;
+#if defined(SOUND_DRIVER_MODEL_CA_LATE)
+	if (monitor_samples == 0)
+		return ca_model_before;
+#endif
 #if defined(SOUND_DRIVER_MODEL_CA_STALE)
 	ca_model_last[slot] = ca;
 	if (ca_model_stale[slot] != 0) {
@@ -154,6 +178,56 @@ ca_read(uint16_t slot)
 	}
 #endif
 	return ca;
+}
+
+/* Look at the slot MSLC picks, once it has had its samples, and pick the next that streams: called before each slot's
+ * step, so each one is looked at in its turn. With one slot streaming MSLC never changes and CA is read every time. */
+static void
+monitor_step(void)
+{
+#if !defined(SOUND_DRIVER_TEST_CA_AT_ONCE)
+	if (monitor_samples < MONITOR_SAMPLES) {
+		if (SCSP_REG(SCSP_SCIPD) & SCSP_INT_SAMPLE) {
+			SCSP_REG(SCSP_SCIRE) = SCSP_INT_SAMPLE;
+			monitor_samples++;
+		}
+		if (monitor_samples < MONITOR_SAMPLES)
+			return;
+	}
+#endif
+	uint16_t slot = monitored;
+	uint32_t bit = (uint32_t)1 << slot;
+
+	/* A feed's slot not keyed on yet has nothing to follow. */
+	if ((active_mask & bit) && (!(feed_mask & bit) || feeds[slot].started)) {
+		ca_last[slot] = ca_read(slot);
+		ca_known |= bit;
+	}
+	do {
+		slot++;
+		bit <<= 1;
+		if (slot == SCSP_SLOT_COUNT) {
+			slot = 0;
+			bit = 1;
+		}
+	} while (!(active_mask & bit));
+	if (slot == monitored)
+		return;
+#if defined(SOUND_DRIVER_MODEL_CA_LATE)
+	ca_model_before = (SCSP_REG(SCSP_MONITOR) >> SCSP_CA_SHIFT) & SCSP_CA_MASK;
+#endif
+	monitored = slot;
+	monitor_samples = 0;
+	SCSP_REG(SCSP_MONITOR) = slot << SCSP_MSLC_SHIFT;
+	SCSP_REG(SCSP_SCIRE) = SCSP_INT_SAMPLE;
+}
+
+/* The slot is keyed on: what CA gave before is another play's. */
+static inline __attribute__((always_inline)) void
+ca_forget(uint16_t slot)
+{
+	ca_known &= ~((uint32_t)1 << slot);
+	ca_model_key_on(slot);
 }
 
 /* Whether CA's ca can be taken as the play's that keyed the slot on last, *ca_new kept from one call to the next
@@ -319,7 +393,7 @@ slot_key_on(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t
 	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
 	slot_prepare(slot, sa, control, lsa, lea, eg_attack, eg_release, tl, pitch, dipan);
-	ca_model_key_on(slot);
+	ca_forget(slot);
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot] | SCSP_KYONEX;
 }
 
@@ -359,11 +433,12 @@ static void
 stream_service(uint16_t slot)
 {
 	stream_t *s = &streams[slot];
-	const uint16_t ca = ca_read(slot);
+	const uint16_t ca = ca_last[slot];
 	uint16_t b = (ca == 1) ? 1 : 0;
 
-	/* Until CA is this play's, the slot is taken to be where the play starts: in block 0 (ca_is_new()). */
-	if (!ca_is_new(&s->ca_new, ca))
+	/* Until CA is this play's, the slot is taken to be where the play starts: in block 0 (monitor_step(),
+	 * ca_is_new()). */
+	if (!(ca_known & ((uint32_t)1 << slot)) || !ca_is_new(&s->ca_new, ca))
 		b = s->block;
 	if (b != s->block) {
 		stream_fill_finish(s);
@@ -427,8 +502,8 @@ feed_service(uint16_t slot)
 {
 	feed_t *f = &feeds[slot];
 
-	if (f->started) {
-		const uint16_t b = ca_read(slot);
+	if (f->started && (ca_known & ((uint32_t)1 << slot))) {
+		const uint16_t b = ca_last[slot];
 
 		/* Nothing to follow before CA is this play's (ca_is_new()): the slot is in block 0 until then. Nor CA past
 		 * the ring, which can't be this slot's. */
@@ -523,7 +598,7 @@ feed_start(uint16_t first, const volatile uint16_t *entry)
 			pitch, entry[((slot == first) ? SCSP_SOUND_E_PAN : SCSP_SOUND_E_FEED_PAN_2) / 2]);
 		f->started = 1;
 		f->ca_new = 0;
-		ca_model_key_on(slot);
+		ca_forget(slot);
 	}
 	SCSP_SLOT_REG(first, SCSP_SLOT_CONTROL) = shadow[first] | SCSP_KYONEX;
 	return true;
@@ -928,6 +1003,11 @@ start(void)
 	}
 	active_mask = 0;
 	feed_mask = 0;
+	ca_known = 0;
+	monitored = 0;
+	monitor_samples = 0;
+	SCSP_REG(SCSP_MONITOR) = 0 << SCSP_MSLC_SHIFT;
+	SCSP_REG(SCSP_SCIRE) = SCSP_INT_SAMPLE;
 
 	/* The song's clock (#107): timer A counting every sample from 0, never reloaded, so its interrupt request comes
 	 * every 256 samples (scsp/song.h). Its request in SCIPD is polled, not taken: SCIEB is left as it is and the
@@ -976,6 +1056,7 @@ start(void)
 		if (active_mask) {
 			for (uint16_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
 				if (active_mask & ((uint32_t)1 << slot)) {
+					monitor_step();
 					if (feed_mask & ((uint32_t)1 << slot))
 						feed_service(slot);
 					else

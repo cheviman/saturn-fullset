@@ -3,9 +3,9 @@
  *    Description:  The CA probe's 68000 program (#403): plays a slot until its CA is 2, keys it off and on again, and
  *                  reads CA over and over right after the key on, beside a slot that never played, keeping every
  *                  change and the read it came at (sound_ca.h). The SH-2's program (main.c) shows them.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      05-12-2026
- *    Modified:     05-12-2026
+ *    Modified:     23-12-2026 (0.2.0: CA after a write to MSLC, #990)
  *    Author:       Sebastian Toyos
  *
  *    Why on the 68000: the sound driver reads CA from the 68000 right after a key on (driver.c's feed_service() and
@@ -194,6 +194,92 @@ reads(uint16_t c, uint16_t slot)
 	CASE(c, SCA_C_LOST) = lost;
 }
 
+static uint16_t mslc_words[SCA_MSLC_READS];
+
+/* $408 read SCA_MSLC_READS times in a row, right after MSLC is written with slot. */
+static __attribute__((noinline)) void
+mslc_reads(uint16_t slot)
+{
+	volatile uint16_t * const monitor = &SCSP_REG(SCSP_MONITOR);
+	uint16_t *d = mslc_words;
+	const uint16_t word = slot << SCSP_MSLC_SHIFT;
+
+	*monitor = word;
+	for (uint16_t i = SCA_MSLC_READS; i != 0; i--)
+		*d++ = *monitor;
+}
+
+/* CA after MSLC changes from one playing slot to another (sound_ca.h, #990). */
+static void
+mslc_cases(void)
+{
+	uint16_t min = SCA_MSLC_READS;
+	uint16_t max = 0;
+	uint16_t sum = 0;
+	uint16_t never = 0;
+	uint16_t back = 0;
+	uint16_t passes = 0;
+
+	slot_set(SCA_SLOT_FROM);
+	slot_set(SCA_SLOT_TO);
+	key(SCA_SLOT_FROM, true);
+	(void)play_to(SCA_SLOT_FROM, SCA_CA_PLAYED);
+	key(SCA_SLOT_TO, true);
+
+	for (uint16_t trial = 0; trial < SCA_MSLC_TRIALS; trial++) {
+		const bool forth = (trial & 1) == 0;
+		const uint16_t want = forth ? 0 : SCA_CA_PLAYED;
+		uint16_t first = SCA_MSLC_READS;
+		bool went_back = false;
+
+		SCSP_REG(SCSP_MONITOR) = (forth ? SCA_SLOT_FROM : SCA_SLOT_TO) << SCSP_MSLC_SHIFT;
+		/* The first request may come at once: two whole samples after it. */
+		for (uint16_t samples = 0; samples < 3; samples++) {
+			SCSP_REG(SCSP_SCIRE) = SCSP_INT_SAMPLE;
+			while (!(SCSP_REG(SCSP_SCIPD) & SCSP_INT_SAMPLE)) {
+			}
+		}
+		mslc_reads(forth ? SCA_SLOT_TO : SCA_SLOT_FROM);
+#if defined(SCA_MODEL_STALE)
+		for (uint16_t i = 0; i < SCA_MODEL_STALE; i++)
+			mslc_words[i] = (forth ? SCA_CA_PLAYED : 0) << SCSP_CA_SHIFT;
+#endif
+		for (uint16_t i = 0; i < SCA_MSLC_READS; i++) {
+			if (ca_of(mslc_words[i]) == want) {
+				if (first == SCA_MSLC_READS)
+					first = i;
+			} else if (first != SCA_MSLC_READS) {
+				went_back = true;
+			}
+		}
+		if (first < min)
+			min = first;
+		if (first > max)
+			max = first;
+		sum += first;
+		if (first == SCA_MSLC_READS)
+			never++;
+		if (went_back)
+			back++;
+	}
+	key(SCA_SLOT_FROM, false);
+	key(SCA_SLOT_TO, false);
+
+	ticks_wait(1);
+	for (uint16_t ticks = 0; ticks < SCA_M_TICKS; passes++) {
+		mslc_reads(SCA_SLOT_TO);
+		if (tick())
+			ticks++;
+	}
+
+	RESULT(SCA_W_MSLC + SCA_M_MIN) = min;
+	RESULT(SCA_W_MSLC + SCA_M_MAX) = max;
+	RESULT(SCA_W_MSLC + SCA_M_SUM) = sum;
+	RESULT(SCA_W_MSLC + SCA_M_NEVER) = never;
+	RESULT(SCA_W_MSLC + SCA_M_PASSES) = passes;
+	RESULT(SCA_W_MSLC + SCA_M_BACK) = back;
+}
+
 /* The 68000 comes here from its reset vector (vectors.sx). */
 void
 start(void)
@@ -266,6 +352,8 @@ start(void)
 	key(SCA_SLOT_AT_ONCE, true);
 	reads(SCA_CASE_AT_ONCE, SCA_SLOT_AT_ONCE);
 	key(SCA_SLOT_AT_ONCE, false);
+
+	mslc_cases();
 
 	RESULT(SCA_W_STATE) = SCA_STATE_DONE;
 	for (;;) {

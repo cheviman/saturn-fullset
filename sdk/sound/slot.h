@@ -2,9 +2,9 @@
  *    Name:         slot.h
  *    Description:  The SCSP registers Janus's 68000 sound driver writes, as the 68000 addresses them: the
  *                  slots' words and bits it uses, and the common control register.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      23-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     23-12-2026 (0.4.1: SCSP_INT_SAMPLE, #990)
  *    Author:       Sebastian Toyos
  *
  *    The names are the manual's (SCSP User's Manual ST-077-R2). Its Figure 4.2 (p. 25), the slot registers'
@@ -107,6 +107,7 @@
 #define SCSP_SCIPD			0x420
 #define SCSP_SCIRE			0x422
 #define SCSP_INT_TIMER_A		(1 << 6)	/* Table 4.38: bit 6, timer A */
+#define SCSP_INT_SAMPLE			(1 << 10)	/* Table 4.38: bit 10, one request each sample */
 
 /* The common control register at $400 (ST-077-R2 p. 28-29, Figure 4.3): MEM4MB and MVOL. The SH-2 API writes
  * it before it loads the driver (MEM4MB must be 1 before anything goes into sound memory, p. 5). */

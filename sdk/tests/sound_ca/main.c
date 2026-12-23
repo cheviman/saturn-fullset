@@ -3,9 +3,9 @@
  *    Description:  The CA probe's SH-2 program (#403): loads the 68000's probe (probe.c) into sound RAM, starts it,
  *                  waits for its results and shows them on the screen, for a photograph on the console and for
  *                  sound_ca.py on the native emulator, which reads them from its dump of sound RAM.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      05-12-2026
- *    Modified:     05-12-2026
+ *    Modified:     23-12-2026 (0.2.0: CA after a write to MSLC, #990)
  *    Author:       Sebastian Toyos
  */
 
@@ -40,7 +40,7 @@ extern const uint8_t sound_ca_probe_m68k_end[];
 // and the calibration's tick); ten times that before it's given up on.
 #define FRAMES_MAX		600
 // The changes shown a case: what a stale CA would be is in the first two or three.
-#define CHANGES_SHOWN		5
+#define CHANGES_SHOWN		2
 
 // The back screen's colour word: the last word of VDP2 VRAM, as the other tests have it.
 #define BACK_SCREEN_ADDR	VDP2_VRAM_ADDR(3, 0x01FFFE)
@@ -58,7 +58,7 @@ _show(uint32_t frames)
 {
 	const bool done = (RESULT(SCA_W_STATE) == SCA_STATE_DONE);
 
-	dbgio_printf("\x1b[2J\x1b[1;1HCA probe 0.1.0 (#403)%s\n", (RESULT(SCA_W_MODEL) != 0) ? "  MODEL" : "");
+	dbgio_printf("\x1b[2J\x1b[1;1HCA probe 0.2.0 (#403 #990)%s\n", (RESULT(SCA_W_MODEL) != 0) ? "  MODEL" : "");
 	if (RESULT(SCA_W_MAGIC) != SCA_MAGIC) {
 		dbgio_printf("\nthe 68000 never ran (magic %04X)\n", RESULT(SCA_W_MAGIC));
 		dbgio_flush();
@@ -78,6 +78,14 @@ _show(uint32_t frames)
 			    CASE(c, at + 3));
 		}
 	}
+	// The reads a sample, in hundredths: SCA_M_PASSES passes of SCA_MSLC_READS in SCA_M_TICKS ticks of SCA_TICK samples.
+	const uint32_t rate = (uint32_t)RESULT(SCA_W_MSLC + SCA_M_PASSES) * SCA_MSLC_READS * 100 / (SCA_M_TICKS * SCA_TICK);
+
+	dbgio_printf("\nMSLC changed, %u times: the new CA\n", SCA_MSLC_TRIALS);
+	dbgio_printf(" from read %u to %u, sum %u\n", RESULT(SCA_W_MSLC + SCA_M_MIN), RESULT(SCA_W_MSLC + SCA_M_MAX),
+	    RESULT(SCA_W_MSLC + SCA_M_SUM));
+	dbgio_printf(" never %u, back %u, %lu.%02lu reads a sample\n", RESULT(SCA_W_MSLC + SCA_M_NEVER),
+	    RESULT(SCA_W_MSLC + SCA_M_BACK), (unsigned long)(rate / 100), (unsigned long)(rate % 100));
 	dbgio_flush();
 }
 

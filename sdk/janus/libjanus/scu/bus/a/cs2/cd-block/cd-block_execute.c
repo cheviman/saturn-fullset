@@ -24,6 +24,19 @@
 #define CODE_DATA_GET_DELETE    0x63
 #define CODE_DATA_PUT           0x64
 #define CODE_FILE_INFO          0x73
+/* Get Status, and the commands a SAROO carries out and doesn't answer (_unanswered()): Set CD Device Connection, Set
+ * Filter Range, Subheader Conditions, Mode and Connection, Reset Selector, Calculate Actual Size, Set Sector Length and
+ * Abort File. */
+#define CODE_STATUS             0x00
+#define CODE_CONNECT            0x30
+#define CODE_FILTER_RANGE       0x40
+#define CODE_FILTER_SUBHEADER   0x42
+#define CODE_FILTER_MODE        0x44
+#define CODE_FILTER_CONNECTION  0x46
+#define CODE_SELECTOR_RESET     0x48
+#define CODE_SIZE_CALCULATE     0x52
+#define CODE_SECTOR_LENGTH      0x60
+#define CODE_FILE_ABORT         0x75
 
 /* The command sent by cd_block_cmd_post() and not collected (#951, Sebastian Toyos, 22-12-2026). Its answer stays in
  * CR1-CR4 until they are read; a command sent meanwhile reads it first, into status, for cd_block_cmd_collect().
@@ -108,6 +121,44 @@ _moves_data(uint16_t cr1)
         ((code >= CODE_DATA_GET) && (code <= CODE_DATA_PUT));
 }
 
+/* A SAROO (its firmware's saturn_cdc.c, 12-02-2026) sets CMOK for these with CR1-CR4 as the command before left them. If
+ * that one was answered WAIT or REJECT, these look refused too, and so did every read that came after, since each begins
+ * with Set Sector Length: a US Model 2 with a SAROO failed two files' opens in a row after a transfer of an empty
+ * partition (sdk/tests/audio_stream's disc two, 23-12-2026, #991, Sebastian Toyos). */
+static bool
+_unanswered(uint16_t cr1)
+{
+    switch (cr1 >> 8) {
+    case CODE_CONNECT:
+    case CODE_FILTER_RANGE:
+    case CODE_FILTER_SUBHEADER:
+    case CODE_FILTER_MODE:
+    case CODE_FILTER_CONNECTION:
+    case CODE_SELECTOR_RESET:
+    case CODE_SIZE_CALCULATE:
+    case CODE_SECTOR_LENGTH:
+    case CODE_FILE_ABORT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Sends a command and waits for its answer: false if the block doesn't give it. */
+static bool
+_command_run(const cd_block_regs_t *regs, cd_block_regs_t *status)
+{
+    _command_write(regs);
+
+    if (!_answer_wait()) {
+        return false;
+    }
+
+    _answer_read(status);
+
+    return true;
+}
+
 int
 cd_block_cmd_execute(struct cd_block_regs *regs, struct cd_block_regs *status)
 {
@@ -133,18 +184,24 @@ cd_block_cmd_execute(struct cd_block_regs *regs, struct cd_block_regs *status)
         goto busy;
     }
 
-    _command_write(regs);
-
-    /* Wait */
-    if (!_answer_wait()) {
+    if (!_command_run(regs, status)) {
         goto busy;
     }
 
-    /* Read status */
-    _answer_read(status);
-
     /* Verify if the command executed was successful */
     error = _answer_check(status);
+
+    /* A refusal that may be the command before's (_unanswered()): Get Status, which every block answers, puts the drive's
+     * own status in its place, and the command goes again, once. Each of these leaves the block the same however many
+     * times it's sent, so a block that did refuse it is only asked twice. */
+    if ((error != 0) && _unanswered(regs->cr1)) {
+        const cd_block_regs_t refresh = { .hirq_mask = 0, .cr1 = CODE_STATUS << 8 };
+
+        error = -1;
+        if (_command_run(&refresh, status) && _command_run(regs, status)) {
+            error = _answer_check(status);
+        }
+    }
 
 busy:
     cpu_intc_mask_set(sr_mask);

@@ -16219,6 +16219,54 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - A face drawn as pieces (#147) still lerps its pieces' corners in 32 bits (`_clip_corner_lerp`): `//?` not measured
   with corners more than 32768 apart.
 
+### The round av-r1's discs on the console (23-12-2026, #17, #34, #50, #400, #487, #951, #920, #983, #620)
+
+A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figures say nothing of the drive.
+
+- **The video codec** (`tests/video_codec`): the six videos give the PC's pictures. Milliseconds a frame, console (native):
+  a whole-frame film in RGB555 20.4 (19.7) on one SH-2 and 14.7 (13.1) on two; in 256 colours 17.5 (17.2) and 11.5 (10.7).
+  Decoding is 2 to 12 % slower than on the native. Putting an RGB555 picture in VRAM took 16.6 ms by the CPU (native 13.5)
+  and 10.2 by DMA (5.9); a 256-colour one 5.8 (5.9) and 6.1 (4.5): `//?` the native's writes to VRAM are too cheap.
+- **QOA** (`tests/codecs`): seven of seven are the PC's samples; 44.1 kHz stereo takes 19.5 % of an SH-2, 22.05 kHz mono
+  4.9 %. **Vorbis**: six of six right, 197.4 % at 44.1 kHz stereo and 42.9 % at 22.05 kHz mono: not for a game.
+- **The compressed files** (`tests/compress`): 12 files, 0 failures, `memcpy` within 0.16 % of the console's earlier run.
+- **The video with its sound** (`tests/video_play`): a phone's 30 pictures a second, each matched to the source: none
+  skipped, repeated or out of order through a pass and a half. `//?` Its last screen's figures weren't photographed.
+- **#920**: from the title to the game one dark stretch of some 0.35 s, no flash and nothing left of the title.
+- **#983**: 16 of 16 lists end with Janus's setter and 16 of 16 with the callback held. The control that waits for line 0
+  only, as before the fix, ends 5 of 16 on the console and none on the native, so the disc said NO (0.1.1 takes both): `//?` the change of the
+  frame buffers comes about there on the console, and a little later on the native.
+- **#620**: ALL OK, the control 16016 cycles (native 16024).
+- **Two discs failed**, and both causes are the next two entries.
+
+### The sound driver leaves MSLC alone for whole samples before it reads CA (#990, 23-12-2026)
+
+- `samples/music` with its voice on the console: only the voice was heard; the music stopped at 0 loops and 52 sectors, and
+  the voice counted 55 underruns in 52 plays. The driver wrote MSLC with a slot and read CA in the next instruction.
+- With a driver whose read gives the slot MSLC had before (`SOUND_DRIVER_MODEL_CA_LATE`), the native gives the same
+  screen: 0 loops and 62 sectors in 6,000 frames, against 9 and 778. The music alone had run on the console because its
+  two slots move together, so either one's CA served.
+- The driver now looks at one slot at a time: it writes MSLC, does its other work, and reads CA once three of SCIPD's
+  sample requests (bit 10) have come, two whole samples at least. With one slot streaming it reads at every pass.
+- `audio_stream.py --control mslc_model` passes, and `--control mslc` (the read as it was) fails, both on the model.
+  `sound_replay`, `sound_stream`, `song` and the ten discs of `audio_stream` pass (Windows).
+- `//?` How long the console takes isn't known: `tests/sound_ca` 0.2.0 asks it. Neither this driver nor that disc has run
+  on the console.
+
+### A SAROO leaves nine CD commands unanswered (#991, 23-12-2026)
+
+- Its firmware (tpunix/SAROO, `saturn_cdc.c`, 12-02-2026) carries out 0x30, 0x40, 0x42, 0x44, 0x46, 0x48, 0x52, 0x60 and
+  0x75 and sets CMOK, with CR1 to CR4 as the command before left them. After one answered WAIT, `cd_block_cmd_execute()`
+  took that WAIT for theirs, and every read, which begins with 0x60 and 0x48, failed until a Get Status was sent.
+- `audio_stream`'s disc two showed it on the console: line 349, right after its transfer of an empty partition, and
+  no music. The native made to answer the same way gives the same screen.
+- A refusal of one of those is now asked again once, after a Get Status, in `cd_block_cmd_execute()` and in the background
+  reads (`cd-block_read.c`, which no test drives through it yet). On that native the disc two gives the plain native's screen.
+  `audio_stream.py --control unanswered_model` passes, and `--control unanswered` (the code as it was) fails at line 349.
+- `cd_read.py` fails on the native with this change (5, 2 and 1 frames missed in its three discs) and without it (12, 0
+  and 3): not this change's.
+- `//?` Not run on the console.
+
 ### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
 
 - `vdp1_sync_interval_set()` with a negative interval writes FCM and FCT in the V blank and waited for line 0; the change

@@ -2,9 +2,9 @@
  *    Name:         sound_ca.h
  *    Description:  The CA probe (#403): where its 68000 program puts what it read, in sound RAM, for the SH-2 to
  *                  show and for sound_ca.py to read. Included by both CPUs' programs and read by sound_ca.py.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      05-12-2026
- *    Modified:     05-12-2026
+ *    Modified:     23-12-2026 (0.2.0: CA after a write to MSLC, #990)
  *    Author:       Sebastian Toyos
  *
  *    Everything is a 16-bit word, the 68000's own and the width the SH-2 reads sound RAM in, big-endian as both
@@ -81,6 +81,25 @@
 /* Timer A requests every 256 samples counting from 0 with the prescaler at 0 (sdk/sound/slot.h). */
 #define SCA_TICK		256
 
-#define SCA_RESULTS_WORDS	(SCA_W_CASES + SCA_CASES * SCA_CASE_WORDS)
+/* CA after MSLC changes (#990): slot SCA_SLOT_FROM at CA SCA_CA_PLAYED and slot SCA_SLOT_TO, keyed on then, at CA 0,
+ * both playing. SCA_MSLC_TRIALS times, MSLC is left on one of them for two samples or more, written with the other, one
+ * way and the other by turns, and $408 is read SCA_MSLC_READS times as close together as the 68000 can (a move and a
+ * dbra), all of them within the block both slots are in. Kept: the first read that gives the new slot's CA, from 0;
+ * SCA_MSLC_READS where none did. */
+#define SCA_SLOT_FROM		3
+#define SCA_SLOT_TO		4
+#define SCA_MSLC_TRIALS		48
+#define SCA_MSLC_READS		64
+#define SCA_W_MSLC		(SCA_W_CASES + SCA_CASES * SCA_CASE_WORDS)
+#define SCA_M_MIN		0	/* the soonest and the latest of the trials' first reads */
+#define SCA_M_MAX		1
+#define SCA_M_SUM		2	/* their sum */
+#define SCA_M_NEVER		3	/* the trials no read of which gave it */
+#define SCA_M_PASSES		4	/* times SCA_MSLC_READS reads were made in SCA_M_TICKS ticks of timer A: a read's time */
+#define SCA_M_BACK		5	/* the trials where a read gave the old slot's CA after one that gave the new's */
+#define SCA_MSLC_WORDS		6
+#define SCA_M_TICKS		8
+
+#define SCA_RESULTS_WORDS	(SCA_W_MSLC + SCA_MSLC_WORDS)
 
 #endif /* !SOUND_CA_H */

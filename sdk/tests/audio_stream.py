@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.4.0
+Version:      0.5.0
 Created:      30-11-2026
-Modified:     22-12-2026 (0.4.0: two sounds at once, and a CD command from an interrupt handler, #487, #951);
+Modified:     23-12-2026 (0.5.0: the console's late CA and the SAROO's missing answers, as models, #990, #991);
+              22-12-2026 (0.4.0: two sounds at once, and a CD command from an interrupt handler, #487, #951);
               16-12-2026 (0.3.6: frames counted from power on with the console drive's boot, #832;
               0.3.5: the flags found before each sector's transfer, #821)
               15-12-2026 (0.3.4: where the first bad header was; 0.3.3: the transfers answered WAIT;
@@ -58,12 +59,17 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control onevoice  the disc two with sound 1 never played: it must fail for the voice that isn't heard.
     --control handler  the disc two with a libjanus whose cd_block_cmd_execute() doesn't read a posted command's
                      answer first (cd-block_execute.c, made here), as before #951: it must fail.
+    --control mslc     the disc two with a driver that reads a slot's CA right after it writes MSLC, as before #990, on
+                     a model of the console, where that CA is still the slot's that MSLC had: it must fail.
+    --control unanswered  the disc two with a libjanus that takes a SAROO's missing answer for a refusal, as before
+                     #991, on a model of it, where nine commands leave the answer before theirs: it must fail.
+Two more pass when the disc two passes: mslc_model and unanswered_model, the same two models and today's code.
 
 The times, of the program and of the drive, are the native's. Its drive reads 150 sectors a second, as a 2x drive does,
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level|onevoice|handler]
+        [--control loop|late|noclear|lea|lea_ram|level|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
@@ -907,10 +913,22 @@ def control_handler(disc, h, sounds, files):
 	return []
 
 
+def control_before(what):
+	"""The disc two on a model of the console or the SAROO, with the code as it was before: the check must fail."""
+	def check(disc, h, sounds, files):
+		fails = check_two(disc, h, sounds, files)
+		if not fails:
+			return [f"control: with {what}, the disc passes"]
+		print(f"ok: with {what}, {len(fails)} checks fail: {fails[0]}")
+		return []
+	return check
+
+
 # Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
 # "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL, "onevoice":
-# sound 1 left out, "execute": cd_block_cmd_execute() as before #951), and its check, which takes the files too for the
-# last two.
+# sound 1 left out, "execute": cd_block_cmd_execute() as before #951, "mslc" and "mslc_model": the sound driver on the
+# model of a late CA, as before #990 and as it is, "unanswered" and "unanswered_model": cd_block_cmd_execute() on the model
+# of a SAROO's missing answers, as before #991 and as it is), and its check, which takes the files too for the disc two.
 CONTROLS = {
 	"loop": (*WRONG_LOOP, None, control_loop),
 	"late": ("late", DISCS["late"], None, control_late),
@@ -920,6 +938,10 @@ CONTROLS = {
 	"level": ("loop", DISCS["loop"], "level", control_level),
 	"onevoice": ("two", DISCS["two"], "onevoice", control_onevoice),
 	"handler": ("two", DISCS["two"], "execute", control_handler),
+	"mslc": ("two", DISCS["two"], "mslc", control_before("CA read right after MSLC, on the console's model")),
+	"mslc_model": ("two", DISCS["two"], "mslc_model", check_two),
+	"unanswered": ("two", DISCS["two"], "unanswered", control_before("a SAROO's missing answers taken as refusals")),
+	"unanswered_model": ("two", DISCS["two"], "unanswered_model", check_two),
 }
 
 # What --control lea and lea_ram add to the sample the SH-2 writes at LEA (scsp_feed.c): a quarter of the full scale,
@@ -943,19 +965,45 @@ def feed_wrong_lea(sdk, folder):
 	return folder / "scsp_feed.c"
 
 
-def execute_without_answer(sdk, folder):
-	"""libjanus's cd-block_execute.c without cd_block_cmd_execute()'s read of a posted command's answer (#951)."""
+def execute_changed(sdk, folder, changes):
+	"""libjanus's cd-block_execute.c with each of changes, (what is there once, what goes in its place)."""
 	source = sdk / "janus" / "libjanus" / "scu" / "bus" / "a" / "cs2" / "cd-block" / "cd-block_execute.c"
 	text = source.read_text(encoding="utf-8")
-	read = "    _posted_answer();\n\n    /* A data command"
-	if text.count(read) != 1:
-		raise RuntimeError("cd_block_cmd_execute()'s read of the posted answer isn't there once to take out")
-	text = text.replace(read, "    /* A data command")
+	for old, new in changes:
+		if text.count(old) != 1:
+			raise RuntimeError(f"cd-block_execute.c doesn't have this once to change: {old!r}")
+		text = text.replace(old, new)
 	for name in ("cd-block-internal.h", "cd-block/cmd.h"):
 		text = text.replace(f'#include "{name}"', f'#include "{(source.parent / name).as_posix()}"')
 	folder.mkdir(parents=True, exist_ok=True)
 	(folder / "cd-block_execute.c").write_text(text, encoding="utf-8", newline="\n")
 	return folder / "cd-block_execute.c"
+
+
+# #951: cd_block_cmd_execute() without its read of a posted command's answer.
+WITHOUT_ANSWER = (("    _posted_answer();\n\n    /* A data command", "    /* A data command"),)
+# #991: a SAROO's block, whose answer to a command of _unanswered()'s is the one the last command left.
+UNANSWERED_MODEL = (
+	("static void\n_answer_read(", "static cd_block_regs_t _left;\n\nstatic void\n_answer_read("),
+	("    status->cr4 = MEMORY_READ(16, CD_BLOCK(CR4));\n",
+		"    status->cr4 = MEMORY_READ(16, CD_BLOCK(CR4));\n    _left = *status;\n"),
+	("    _answer_read(status);\n\n    return true;\n",
+		"    if (_unanswered(regs->cr1)) {\n        *status = _left;\n    } else {\n        _answer_read(status);\n    }\n\n"
+		"    return true;\n"),
+)
+# And cd_block_cmd_execute() as it was, which believes it.
+UNANSWERED_BELIEVED = (("if ((error != 0) && _unanswered(regs->cr1)) {", "if (false) {"),)
+
+
+def driver_model(sdk, folder, names):
+	"""sdk/sound with driver.c's own names for a test defined, and nothing else (#990)."""
+	shutil.copytree(sdk / "sound", folder, dirs_exist_ok=True)
+	text = (folder / "driver.c").read_text(encoding="utf-8")
+	for name in names:
+		if f"defined({name})" not in text:
+			raise RuntimeError(f"the driver has no {name}")
+	(folder / "driver.c").write_text("".join(f"#define {n}\n" for n in names) + text, encoding="utf-8", newline="\n")
+	return folder
 
 
 def driver_without_clear(sdk, folder):
@@ -1035,7 +1083,13 @@ def main():
 		elif replaced == "onevoice":
 			configure.append("-DAST_VOICE_LEFT_OUT=1")
 		elif replaced == "execute":
-			configure.append(f"-DAST_EXECUTE={execute_without_answer(sdk, base / 'execute').as_posix()}")
+			configure.append(f"-DAST_EXECUTE={execute_changed(sdk, base / 'execute', WITHOUT_ANSWER).as_posix()}")
+		elif replaced in ("unanswered", "unanswered_model"):
+			changes = UNANSWERED_MODEL + (UNANSWERED_BELIEVED if replaced == "unanswered" else ())
+			configure.append(f"-DAST_EXECUTE={execute_changed(sdk, base / 'execute', changes).as_posix()}")
+		elif replaced in ("mslc", "mslc_model"):
+			model = ("SOUND_DRIVER_MODEL_CA_LATE",) + (("SOUND_DRIVER_TEST_CA_AT_ONCE",) if replaced == "mslc" else ())
+			configure.append(f"-DAST_DRIVER={driver_model(sdk, base / 'driver', model).as_posix()}")
 		for name in ("CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR",
 				"SATURN_M68K_TOOLCHAIN"):
 			if entries.get(name):
@@ -1043,7 +1097,7 @@ def main():
 		# The reference tree's Janus, built once per tree, unless these options change it (#622); never for the
 		# controls that put their own code in Janus's place, which no option says to janus_args: AST_FEED changes the
 		# janus target's sources and AST_DRIVER's driver waits on janus_stage, targets only a Janus of its own has.
-		if replaced not in ("driver", "feed", "execute"):
+		if replaced in (None, "level", "onevoice"):
 			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
@@ -1061,7 +1115,7 @@ def main():
 				print(f"{name}:")
 				disc = future.result()
 				if args.control:
-					extra = (files,) if args.control in ("onevoice", "handler") else ()
+					extra = (files,) if CONTROLS[args.control][0] == "two" else ()
 					fails = CONTROLS[args.control][3](disc, h, sounds, *extra)
 				else:
 					fails = CHECKS[name](disc, h, sounds, files)

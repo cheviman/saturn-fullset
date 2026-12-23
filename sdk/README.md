@@ -2011,7 +2011,9 @@ the CA before its key off.
 
 The console's answer (08-12-2026, a US Model 2 with a SAROO): every case's first read gave CA 0 and CA went to 1 at
 tick 16, so no read kept an old CA; the slot replayed after its release read CA 0 before its key on, its release
-over (#517); the console's 68000 made 353 reads a tick. The check now holds the native to those figures:
+over (#517); the console's 68000 made 353 reads a tick. Since 0.2.0 the disc also writes MSLC with another playing slot,
+48 times, and reads CA at once (#990): the screen's last lines give the read from which it is the new slot's, the soonest
+and the latest, and the reads a sample. `//?` The console hasn't been asked yet; the native's is read 0. The check now holds the native to those figures:
 `docs/decisions.md` has the run.
 
 ### A song from a .mid and its .sf2
