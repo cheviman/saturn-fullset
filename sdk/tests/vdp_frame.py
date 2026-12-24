@@ -5,9 +5,10 @@ Description:  Janus's vdp_frame on the native emulator (#582): builds sdk/tests/
               wait, each V-blank step's order and cycle window, and each option, against the rules vdp_frame.h states
               and the manuals they cite; then each control, a copy of vdp_frame.c with one option broken, which must
               fail.
-Version:      0.1.1
+Version:      0.2.0
 Created:      09-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.2.0: regs_each, phase 14, #933),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026
 Author:       Sebastian Toyos
 
@@ -56,7 +57,7 @@ EVENTS_FROM = 780
 EVENTS_TO = 1180
 
 DISC = "vdp_frame"
-CONTROLS = ("kept", "made_up", "reload", "interlaced", "wait", "blank", "regs", "regs_cpu", "regs_wait", "rotation",
+CONTROLS = ("kept", "made_up", "reload", "interlaced", "wait", "blank", "regs", "regs_cpu", "regs_wait", "regs_each", "rotation",
 	"mask", "ist", "fbcr", "list")
 
 # A line in the 320 mode on NTSC, in master cycles (sdk/tests/field_length, #197; vdp_frame.h).
@@ -88,6 +89,10 @@ SCRIPT_COUNT = (WAIT, WAIT, 2, WAIT, WAIT, 5, WAIT, WAIT, WAIT, WAIT)
 SCRIPT_BLANK = (IN_BLANK,) * 3
 SCRIPT_BLANK_ZERO = (IN_BLANK_ZERO,) * 3
 SCRIPT_ROTATION = (WAIT, 1, WAIT, 2, WAIT)
+SCRIPT_EACH = (1, 1, 1, 1, WAIT, WAIT, 1, 3)
+# The phases that judge the table's first longword, and the one with regs_each.
+ROTATION_PHASES = (11, 12, 13, 14)
+EACH_PHASE = 14
 ROT_SENTINEL = 0x5A5A5A5A
 ROT_EACH, ROT_WITH_REGS, ROT_NONE = 1, 2, 0
 DSTA_LEVEL2 = 0x00003000
@@ -107,10 +112,12 @@ PHASES = {
 	11: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_EACH, HANDLER_MASK),
 	12: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_WITH_REGS, HANDLER_MASK),
 	13: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_NONE, HANDLER_MASK),
+	14: (2, KEPT, RELOAD, 1, 1, False, SCRIPT_EACH, ROT_WITH_REGS, HANDLER_MASK),
 }
 PHASE_NAMES = {1: "H1", 2: "H2", 3: "H3", 4: "C1 kept", 5: "C2 made up", 6: "C3 made up, short frames",
 	7: "C4 reload", 8: "C5 interlaced", 9: "C6 in the blank, stays", 10: "C7 in the blank, goes on",
-	11: "R1 each", 12: "R2 with the registers", 13: "R3 none"}
+	11: "R1 each", 12: "R2 with the registers", 13: "R3 none",
+	14: "R4 the registers with no frame ended"}
 
 
 def s8(v):
@@ -153,6 +160,8 @@ def simulate(phase):
 
 	def vbi(k):
 		nonlocal count, rot, due
+		if phase == EACH_PHASE:
+			due = count <= 0
 		count = step(count, fields, rule, late_fields, reload)
 		if rotation == ROT_EACH or (rotation == ROT_WITH_REGS and due):
 			rot = k
@@ -161,7 +170,7 @@ def simulate(phase):
 
 	for index, op in enumerate(script):
 		# main.c's rotation phases put the script's step, k + 1, in the table before each op; the others leave 0.
-		k = index + 1 if phase in (11, 12, 13) else 0
+		k = index + 1 if phase in ROTATION_PHASES else 0
 		if op > 0:
 			for _n in range(op):
 				vbi(k)
@@ -184,7 +193,7 @@ def simulate(phase):
 		# The wait returns at the first V-blank-out after its V-blank-ins: from the display that is the last one's, one
 		# a V-blank-in; from the V blank the blank's own V-blank-out comes first.
 		waits.append((before, 1, ins, ins + (1 if in_blank else 0), count))
-	if phase not in (11, 12, 13):
+	if phase not in ROTATION_PHASES:
 		# Outside the rotation phases the table's first longword is whatever the frame last sent: not judged.
 		vbis = [(c, m, None) for c, m, _r in vbis]
 	return vbis, waits
