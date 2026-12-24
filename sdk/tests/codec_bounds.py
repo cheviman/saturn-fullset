@@ -59,7 +59,7 @@ CONTROLS = {
 	"height": ("cinepak.c", " || BLOCKS(picture_height) > BLOCKS(height_max)", "", "taller"),
 	"line": ("cinepak.c", " ||\n\t    width > line_bytes / decoder->pixels", "", "line"),
 	"edge": ("cinepak.c", "const bool edge = edges && ((column >= whole_columns) || (row >= whole_rows));",
-		"const bool edge = false;", "odd"),
+		"const bool edge = edges && false;", "odd"),
 	"room": ("film.c", "entries[i].size > room || ", "", "SIZE.CPK"),
 	"wrap": ("film.c", " || film->size > FILE_SIZE_MAX", "", "WRAP.CPK"),
 }
