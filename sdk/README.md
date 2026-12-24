@@ -3397,6 +3397,51 @@ python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
 ```
 
+### The benchmark
+
+What every change made for speed is measured with (#698): [`tests/bench`](tests/bench), one disc with five fixed
+scenes on our libraries and our own assets, and `tests/bench.py`, which runs it on the native and compares two builds.
+
+| Scene | What it is | What it is bound by |
+|---|---|---|
+| `cpu` | 120 small lit meshes, 1,280 faces, each turning | the transform, the light and the sort on the SH-2s |
+| `fill` | 8 textured quads that cover the screen several times | the VDP1's drawing |
+| `mixed` | the 3D tech demo's valley, its camera once round (its own code, included) | what a game's frame has |
+| `texture` | 768 KB of pictures through the 431 KB of VDP1 VRAM, 24 KB new a frame | the texture cache and its copies |
+| `load` | #34's sources and three files of a game's size, packed, read from the disc | the drive and the unpacking |
+
+Each drawn scene is 64 frames of a path that goes by frames drawn, not by time, so a slower build draws the same
+pictures. A frame gives the master's time drawing (`draw`: libmic3d's calls, `render_end` and the texture's copies) and
+in all (`work`), the slave's, the VDP1's, the fields it took, commands, faces, bytes copied and memory.
+
+A change is measured against the discs kept from before it, or against a build of another tree:
+
+```
+cmake --build build/sdk --target bench_disc
+python3 sdk/tests/bench.py build/sdk --save build/bench/before
+#   ... the change, and the target again
+python3 sdk/tests/bench.py build/bench/before build/sdk                     # all of it
+python3 sdk/tests/bench.py other/build/sdk build/sdk --scene cpu            # one scene
+python3 sdk/tests/bench.py build/sdk --define render.c:NAME=1 --scene cpu   # one tree, B with a define
+```
+
+It links each side four times, each with its functions in another order (`tests/placement.py`, #880), as where two
+functions fall in the cache moves a time by some per cent, runs them A B B A, and prints each figure's median and
+spread on both sides, the difference and how many orders went up and down. It says slower or faster only when all the
+orders agree; for a change under a per cent, `--orders 8`. It also says whether every run drew the same pictures. Its two controls: a build against itself must have
+no difference, and one with a loop in every frame must be slower.
+
+```
+python3 sdk/tests/bench.py build/sdk build/sdk
+python3 sdk/tests/bench.py build/sdk --control
+```
+
+On a console the same disc shows its table, four pages of 8 seconds each, with the hash of the program: the times'
+median of three passes, their spread, the work and the memory, and the files. The rows stay at the start of VDP2 VRAM,
+and `bench.py --record <dump>` prints them. The native's own limits are printed with every table: the SCU DSP takes no
+time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misses at once aren't charged
+(cheviman/saturn-chevoz#227).
+
 ### Profiling zones
 
 `janus/sys/profile.h` marks zones of a program for the native emulator to time on each SH-2 (#693):
