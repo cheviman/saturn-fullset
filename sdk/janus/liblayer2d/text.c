@@ -321,24 +321,12 @@ text_vdp1_draw(const text_vdp1_t *text, const char *utf8, int16_t x, int16_t y, 
 	return count;
 }
 
-// The byte after the line the string is in: its LF, or its end. A byte 0AH is always an LF: a lead byte up to 7FH is
-// its own character, and a continuation byte is 80H..BFH (Table 3-7), so no sequence text_utf8_next takes holds one.
-static const char *
-_line_end(const char *utf8)
-{
-	while ((*utf8 != '\0') && (*utf8 != TEXT_LINE_FEED)) {
-		utf8++;
-	}
-	return utf8;
-}
-
 uint16_t
 text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t y, const text_box_t *box,
     uint16_t depth)
 {
 	assert((text != NULL) && (utf8 != NULL) && (box != NULL));
-	assert((box->left >= TEXT_BOX_MIN) && (box->top >= TEXT_BOX_MIN) && (box->right <= TEXT_BOX_MAX) &&
-	    (box->bottom <= TEXT_BOX_MAX) && "text: a box outside -770..1023");
+	assert(__text_box_allowed(box) && "text: a box outside -770..1023");
 
 	const text_font_t *font = text->font;
 	// A glyph's sprite has a dot in the box when its corner is past these and not past right and bottom.
@@ -355,7 +343,7 @@ text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t
 	// and past the right side or above the top nothing of that line.
 	while ((*utf8 != '\0') && (py <= box->bottom)) {
 		if ((px > box->right) || (py <= top)) {
-			utf8 = _line_end(utf8);
+			utf8 = __text_line_end(utf8);
 			if (*utf8 == '\0') {
 				break;
 			}

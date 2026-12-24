@@ -150,6 +150,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `text_cache_deinit(cache)` — gives the room back.
 - `text_cache_frame_next(cache)` — once a frame, before its first draw.
 - `text_cache_draw(cache, utf8, x, y, depth)` — copies the glyphs not there and draws; `TEXT_CACHE_DRAWN`, or nothing drawn: `TEXT_CACHE_WAIT` (the next frame can) or `TEXT_CACHE_FULL` (more characters than the cache holds).
+- `text_cache_draw_cut(cache, utf8, x, y, box, depth)` — the same, only the glyphs with a dot in box: only those take room.
 
 ## Fades (VDP2 colour offset)
 
@@ -212,6 +213,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `texture_cache_frame_next(cache)` — once a frame, before its finds.
 - `texture_cache_frame_get(cache)` — the current frame.
 - `texture_cache_find(cache, key0, key1, key2)` — the texture or NULL; a hit marks it used by this frame.
+- `texture_cache_use(cache, texture)` — a hit without the search, for a record kept from the frame before whose key the program has checked.
 - `texture_cache_add(cache, key0, key1, key2, size)` — places it, evicting the oldest unkept ones if needed; NULL (and nothing evicted) when the kept ones leave no room. The program writes the texture. Cost: no walk of the textures held, with a gap that fits or evicting; a frame's first failure walks them all, and the same or larger sizes then fail at once until the next frame. Microseconds at 1400 textures, on the emulator (#968, `sdk/tests/texture_cache_cost.py` in Janus's repository; //? the console hasn't run it): 54 with a gap that fits, 113 evicting, 2204 failing first, the records in high work RAM; 73, 150 and 6714 in low.
 - `texture_cache_end_t` — `TEXTURE_CACHE_END_LOW` or `TEXTURE_CACHE_END_HIGH`: the region's first byte up, or its last byte down.
 - `texture_cache_add_end(cache, key0, key1, key2, size, end)` — places it from that end: in the first run of gaps and unkept textures that holds it, evicting only what lies there; NULL (and nothing evicted) when no run does. For textures of two kinds, the long-lived from one end and the short-lived from the other: with `texture_cache_add` the long-lived scatter, and large ones then find no room. With one kind use `texture_cache_add`, which evicts the oldest. Cost: a walk of the textures between that end and the place. Microseconds at 150 and 600 textures, on the emulator (#988, the same script; //? the console hasn't run it): 51 and 50 into a gap at its end, 88 and 88 evicting what lies there, 306 and 1078 into a gap behind every texture, the records in high work RAM; 67 and 64, 109 and 109, 803 and 3038 in low.

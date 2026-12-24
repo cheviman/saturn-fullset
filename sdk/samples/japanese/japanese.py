@@ -2,13 +2,13 @@
 # Description:  Checks the Japanese sample's discs (#696). It draws every page from ja.po and the font file alone, by
 #               line breaking rules of its own, and looks for the pages' frames, whole, in the hashes of a run's frames
 #               (the native's --frame-hashes): each page in its turn, for PAGE_FRAMES frames, with nothing between two of
-#               them but the one empty frame a cache that can't hold both asks for.
-#               --small is japanese_small's: a page over the cache is never drawn, not even in part, and its screen is
-#               red. --same <disc> checks that the other disc's program and strings are byte for byte the same
+#               them.
+#               --small is japanese_small's: the pages before the first one over the cache are drawn, and that one stops
+#               the program on drawTextFont's assert, with nothing of it drawn. --same <disc> checks that the other disc's program and strings are byte for byte the same
 #               (japanese_sjis). Before that, the font the build made holds the characters ja.po uses and no other.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     24-12-2026 (0.2.0: the sample is on libgame2d, #1009)
 # Author:       Sebastian Toyos
 #
 #     py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same .../japanese_sjis.cue
@@ -35,11 +35,12 @@ PAGE_FRAMES = 60
 # A new page's first frame copies its glyphs, and may take more than a field: the one before stays that much longer.
 LATE_FIELDS = 2
 BACK = (2, 4, 10)
-BACK_FULL = (16, 0, 0)
 INK = (31, 31, 31)
 GLYPH = 16
 # CMakeLists.txt's.
-CACHE, CACHE_SMALL = 240, 60
+CACHE, CACHE_SMALL = 240, 64
+# What the assert says (libgame2d's font_cache.c).
+FULL = "drawTextFont: more different characters in a frame than loadFontCache was told"
 # The BIOS and the disc's boot take the first (855 on the native), then a turn of every page.
 BOOT_FRAMES = 960
 
@@ -193,31 +194,22 @@ def main():
 	hashes_file.unlink(missing_ok=True)
 	run = framecheck.resolve_run(args)
 	frames = BOOT_FRAMES + (len(pages) + 1) * PAGE_FRAMES
-	code, _, stderr = framecheck.run_emulator(run, args.cue, frames, out / "frame.png", None, None,
+	code, _, stderr = framecheck.run_emulator(run, args.cue, frames, out / "frame.png", None, out / "dump",
 		["--frame-hashes", str(hashes_file)])
 	if code != 0:
 		print(stderr, file=sys.stderr)
 		return 2
 	runs = runs_of([(int(line.split()[0]), line.split()[1].lower()) for line in hashes_file.read_text().splitlines()])
 
-	empty = fnv(draw([], font))
-	red = fnv(draw([], font, BACK_FULL))
 	cache = CACHE_SMALL if args.small else CACHE
-	names = {empty: "empty", red: "red"}
+	names = {fnv(rows): name for name, rows in drawn}
 	want = []
-	before = set()
 	for (name, text), (_, rows) in zip(pages, drawn):
-		glyphs = glyphs_of(text)
-		value = fnv(rows)
-		if len(glyphs) > cache:
-			value = red
-		names.setdefault(value, name)
-		# The glyphs of the page before are kept a frame more: where both don't fit, the first frame is empty.
-		waits = 1 if len(glyphs | before) > cache else 0
-		if waits:
-			want.append((empty, waits))
-		want.append((value, PAGE_FRAMES - waits))
-		before = glyphs
+		if len(glyphs_of(text)) > cache:
+			break
+		want.append((fnv(rows), PAGE_FRAMES))
+	if args.small == (len(want) == len(pages)):
+		fails.append("FAIL pages: %d of %d fit the cache of %d" % (len(want), len(pages), cache))
 
 	first = next((i for i, r in enumerate(runs) if r[0] == want[0][0]), None)
 	if first is None:
@@ -226,10 +218,20 @@ def main():
 		for i, (value, count) in enumerate(want):
 			got = runs[first + i] if first + i < len(runs) else ["none", 0, 0]
 			line = "%-11s %3d frames" % (names[value], count)
-			if got[0] != value or not count <= got[2] <= count + LATE_FIELDS:
+			# The page before the one that stops the program stays until the assert has the screen.
+			last = args.small and i == len(want) - 1
+			if got[0] != value or got[2] < count or (got[2] > count + LATE_FIELDS and not last):
 				fails.append("FAIL %s: at frame %d %s for %d" % (line, got[1], names.get(got[0], got[0]), got[2]))
 			else:
 				print("ok   %s from %d, %d" % (line, got[1], got[2]))
+	if args.small:
+		seen = {value for value, _, _ in runs}
+		late = [name for name, rows in drawn[len(want):] if fnv(rows) in seen]
+		page = "".join("".join(chipcheck.dbgio_text((out / "dump" / "vdp2-vram.bin").read_bytes())).split())
+		if late or "".join(FULL.split()) not in page:
+			fails.append("FAIL full: %s, the screen says \"%s\"" % (", ".join(late) or "no page over the cache", page))
+		else:
+			print("ok   full: %s stops the program: %s" % (drawn[len(want)][0], FULL))
 	for line in fails:
 		print(line)
 	print("japanese: " + ("%d FAIL" % len(fails) if fails else "all checks pass"))

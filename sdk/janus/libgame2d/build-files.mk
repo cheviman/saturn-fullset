@@ -4,6 +4,7 @@ LIB_SRCS:= \
 	frame.c \
 	shapes.c \
 	text.c \
+	font_cache.c \
 	sprite.c \
 	buttons.c \
 	sound.c \

@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
+ *    Modified:     24-12-2026 (0.12.0: loadFontCache, a font too large for VDP1 VRAM, #1009);
+ *                  24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
  *                  22-12-2026 (0.10.0: setRotationMapOutside, #857);
  *                  22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
@@ -562,6 +563,7 @@ extern void drawCircle(int x, int y, int radius, Color color);
 
 // A game's own font, as loadFont left it. The fields are the layer's.
 struct text_font;
+struct game2d_font_cache;
 /** A game's own font, as loadFont left it, with the layer's state for drawing text in it. */
 typedef struct Font {
 	/** The font data loadFont was given, kept as-is for the duration. */
@@ -572,6 +574,8 @@ typedef struct Font {
 	uint32_t colors;
 	/** Dots between two glyphs, as loadFont received it. */
 	uint8_t spacing;
+	/** The glyphs of a font from loadFontCache, or NULL for one from loadFont. */
+	struct game2d_font_cache *cache;
 } Font;
 
 /**
@@ -629,7 +633,7 @@ extern int measureText(const char *text);
  * font: what liblayer2d's TEXT_FONT makes of satasset's font format (saturn_add_asset's FORMAT font), which stays
  * where it is while the font is used. palette: its 16 colours (\<symbol\>_palette). spacing: dots between two glyphs
  * of a font with widths. Returns the font. Puts its glyphs and its colours in VDP1 VRAM, and an assert stops one
- * that doesn't fit.
+ * that doesn't fit: loadFontCache is for those.
  *
  * Cost: a write of 32 bits to VDP1 VRAM for each 4 bytes, at load. VDP1 VRAM: its glyphs and 32 bytes.
  *
@@ -650,10 +654,41 @@ extern int measureText(const char *text);
 extern Font loadFont(const struct text_font *font, const uint16_t *palette, int spacing);
 
 /**
+ * Loads a font too large for VDP1 VRAM, or for the part of it the sprites leave (#1009): a Japanese one.
+ *
+ * font, palette, spacing: loadFont's. characters: how many different ones a frame's text may use, spaces aside; more
+ * stop the program with an assert in drawTextFont. A screen of 16x16 ones has at most 280, and the strings of a build
+ * can be checked against it (saturn_add_asset's FORMAT font CACHE makes \<SYMBOL\>_CACHE_GLYPHS, and FORMAT strings
+ * CACHE refuses the string that needs more, by its name). Returns a font to draw with drawTextFont and free with
+ * unloadFont, as loadFont's. The glyphs stay in the program's memory, and each is copied to VDP1 VRAM when a string
+ * first draws it, in the place of the one drawn longest ago (liblayer2d's text_cache.h).
+ *
+ * Cost: at load, 8 writes to VDP1 VRAM. VDP1 VRAM: characters times the glyph's bytes (128 for 16x16) and 32 bytes. Work
+ * RAM: 44 bytes a character from malloc.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <text.h>
+ * #include "letters.h"
+ * static const text_font_t letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
+ * static Font font;
+ * void startStory(void) { font = loadFontCache(&letters_font, letters_palette, 0, 240); }
+ * void drawStory(const char *page) { drawTextFont(font, page, 16, 16); }
+ * @endcode
+ *
+ * @param font The font data, as TEXT_FONT makes it; it stays where it is while the font is used.
+ * @param palette The font's 16 colours.
+ * @param spacing Dots between two glyphs of a font with widths, 0 to 255.
+ * @param characters The different characters a frame's text may use, at least 1.
+ * @return The loaded font.
+ */
+extern Font loadFontCache(const struct text_font *font, const uint16_t *palette, int spacing, int characters);
+
+/**
  * Frees a font's VDP1 VRAM.
  *
- * font: from loadFont; an assert stops one that isn't loaded. It isn't used again, nor in a frame that already
- * drew with it: call it before the frame's first draw.
+ * font: from loadFont or loadFontCache; an assert stops one that isn't loaded. It isn't used again, nor in a frame
+ * that already drew with it: call it before the frame's first draw.
  *
  * Cost: none worth counting.
  *
@@ -670,13 +705,21 @@ extern void unloadFont(Font font);
 /**
  * Text in a game's own font, in the font's own colours.
  *
- * font: from loadFont. text: a UTF-8 string, as drawText's; a character the font lacks draws its '?', or nothing
- * when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h). The screen
- * cuts it as drawText's, by the glyph's whole box (the font's glyph width and height, not its width in the text).
+ * font: from loadFont or loadFontCache. text: a UTF-8 string, as drawText's; a character the font lacks draws its '?',
+ * or nothing when it has none. (x, y): the first glyph's top-left dot. A VDP1 sprite a glyph (liblayer2d's text.h).
+ * The screen cuts it as drawText's, by the glyph's whole box (the font's glyph width and height, not its width in the
+ * text).
  *
  * Cost: 1 command, the glyph's dots and about 300 cycles a character on the screen, and off it as drawText's; a
  * font with widths searches each glyph left of the screen too, for its width.
  * //? cost.py measures drawText only.
+ *
+ * With a font from loadFontCache a character costs about 650 cycles on the native (134,000 for a page of 208), and one
+ * that isn't in VDP1 VRAM is copied there first: a page of new ones takes two fields, and is shown whole.
+ *
+ * Returns true when the text was drawn, and it always is but for one case: in FRAME_SYNC_FIELD, where the VDP1 draws
+ * the frame before while the game draws this one, the characters of both must fit in a loadFontCache's. When they
+ * don't, nothing of the text is drawn and it returns false; the same text the next frame is.
  *
  * ### Example
  * @code{.c}
@@ -691,8 +734,9 @@ extern void unloadFont(Font font);
  * @param text The UTF-8 string; a character the font lacks draws its '?', or nothing when it has none.
  * @param x The x of the first glyph's top-left dot.
  * @param y The y of the first glyph's top-left dot.
+ * @return true, or false when the frame before's characters hold the room (FRAME_SYNC_FIELD with loadFontCache).
  */
-extern void drawTextFont(Font font, const char *text, int x, int y);
+extern bool drawTextFont(Font font, const char *text, int x, int y);
 
 /*
  * Sprites.

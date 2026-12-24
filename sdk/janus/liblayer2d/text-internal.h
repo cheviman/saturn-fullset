@@ -20,6 +20,25 @@
 // U+000A, LINE FEED: the pen moves back to the string's x and down a glyph's height (text.h).
 #define TEXT_LINE_FEED 0x0A
 
+// The byte after the line the string is in: its LF, or its end. A byte 0AH is always an LF: a lead byte up to 7FH is
+// its own character, and a continuation byte is 80H..BFH (Table 3-7), so no sequence text_utf8_next takes holds one.
+static inline const char *
+__text_line_end(const char *utf8)
+{
+	while ((*utf8 != '\0') && (*utf8 != TEXT_LINE_FEED)) {
+		utf8++;
+	}
+	return utf8;
+}
+
+// A box text_box_t's rule allows: a glyph corner kept for it is a vertex the draw list takes.
+static inline bool
+__text_box_allowed(const text_box_t *box)
+{
+	return (box->left >= TEXT_BOX_MIN) && (box->top >= TEXT_BOX_MIN) && (box->right <= TEXT_BOX_MAX) &&
+	    (box->bottom <= TEXT_BOX_MAX);
+}
+
 // A string's glyphs as sprites: what they all share, and whether the last one was added, so the next is that one again
 // with its own corner and character (__draw_list_sprite_again).
 typedef struct __text_run {

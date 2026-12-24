@@ -53,7 +53,7 @@ saturn_add_sound_driver(pong_control)
 # The limits of limits.c, each with its number there.
 foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite_vram=4" "sounds=5" "sound_ram=6"
 		"radius=7" "line=8" "color=9" "camera_left_on=10" "frame=11" "maps=12" "front_maps=13" "map_twice=14"
-		"action=15" "map_vram=16" "map_stale=17" "sheet_align=18")
+		"action=15" "map_vram=16" "map_stale=17" "sheet_align=18" "font_cache=19")
 	string(REPLACE "=" ";" _pair "${_limit}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _number)
@@ -76,6 +76,10 @@ foreach(_limit IN ITEMS "commands=1" "text_colors=2" "sprite_palettes=3" "sprite
 		# A sheet of 80-byte frames, padded to 20H by satasset and to 8 bytes by the past disc (#352).
 		if(_name STREQUAL "sheet_align")
 			saturn_add_asset(${_disc} "${_samples}/tiles/sheet.png" FORMAT sprite4 FRAME 12x10 NAME sheet4)
+		endif()
+		if(_name STREQUAL "font_cache")
+			saturn_add_asset(${_disc} "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.png" FORMAT font
+				CHARS "${CMAKE_CURRENT_SOURCE_DIR}/../text/font.txt" GLYPH 8x16 WIDTHS CACHE 4 NAME letters)
 		endif()
 	endforeach()
 endforeach()
@@ -107,8 +111,10 @@ foreach(_control IN ITEMS "game2d_mixed|" "game2d_mixed_control|UNDER=OVER")
 	saturn_add_disc(${_disc} SOURCES mixed.c LIBRARIES game2d IP_TITLE "SATURN-FULLSET GAME2D MIXED")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 endforeach()
-# The text at the edges (#373): text_edges.c, and its control a dot of camera off.
-foreach(_control IN ITEMS "game2d_text|" "game2d_text_control|TOP_CAMERA_X=2147483546")
+# The text at the edges (#373): text_edges.c, and its control a dot of camera off. game2d_text_cache draws the font with
+# widths from a cache of the three characters it shows (#1009).
+foreach(_control IN ITEMS "game2d_text|" "game2d_text_control|TOP_CAMERA_X=2147483546"
+		"game2d_text_cache|FONT_CHARACTERS=3")
 	string(REPLACE "|" ";" _pair "${_control}")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)

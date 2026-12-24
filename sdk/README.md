@@ -340,7 +340,8 @@ come on top of this (the SDK milestone's issues).
    compares it with the same match worked out by its rules: the native's hash of each frame (`--frame-hashes`),
    and a sound for each bounce and point. `features.py` checks the tile maps, cameras and animations, the scenes,
    actions and collisions, liblayer2d's shapes and registers beside the layer's, the music, the text that runs
-   off the screen and past -1024..1023 (#373, with the commands each part adds), and a tile map loaded in the
+   off the screen and past -1024..1023 (#373, with the commands each part adds), the same text with a font drawn from
+   a cache of the characters it shows (`loadFontCache`, #1009), and a tile map loaded in the
    middle of a frame, in a scene's enter and after `unloadTileMaps` (#374), with its control discs: each control
    must fail with the text `features.py` names for it, so one that asserts or doesn't start fails the script. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
    one at it, which must run; `sheet_align`'s past disc is a sheet padded to 8 bytes, as satasset padded one before
@@ -756,13 +757,13 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The Japanese text sample (#696), [`samples/japanese`](samples/japanese): `ja.po`'s twelve pages, 645 different
-   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn from a
-   cache of 240 glyphs in VDP1 VRAM (`text_cache.h`). `japanese.py` draws every page from the font file and `ja.po`, with
-   line breaking rules of its own, and finds every frame of the run equal to its page's, or empty in the one frame two
-   pages that don't fit the cache together take to turn; it also finds in the font the build made the characters the
-   pages use and no other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
-   `japanese_small` has a cache of 60: a page that needs more isn't drawn, not even in part, over a red screen, and the
-   others are. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
+   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn by
+   libgame2d's `drawTextFont`, as any other font, from a cache of 240 glyphs in VDP1 VRAM (`loadFontCache`, #1009).
+   `japanese.py` draws every page from the font file and `ja.po`, with line breaking rules of its own, and finds every
+   frame of the run equal to its page's; it also finds in the font the build made the characters the pages use and no
+   other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
+   `japanese_small` has a cache of 64: the four pages before the first that needs more are drawn, and that one stops the
+   program on the assert that says so, with nothing of it drawn. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
 
    ```
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same build/sdk/samples/japanese/japanese_sjis.cue
@@ -1769,7 +1770,8 @@ and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's 
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
 language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
-in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample).
+in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs: libgame2d's `loadFontCache`, or liblayer2d's
+`text_cache.h` (#696, #1009, the japanese sample).
 A map or a sprite can be the editor's own file (#691, the editors sample): a Tiled map (`.tmj`, `.tmx`), an LDtk project
 (`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) goes to the same picture formats as a PNG, one layer of it with
 `LAYER` and one level with `LEVEL`, and has tables besides: `FORMAT objects` (positions, types, shapes and custom

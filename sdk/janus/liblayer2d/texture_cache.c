@@ -3,9 +3,10 @@
  *    Description:  A cache of VDP1 textures of any size, keyed by the program, evicted by age outside the frames in
  *                  flight (#904). Four kinds of list over the program's records: hash buckets by key, the textures in
  *                  VRAM order, the textures in order of use, and the gaps between them by size (#968).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      21-12-2026
- *    Modified:     23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
+ *    Modified:     24-12-2026 (0.4.0: texture_cache_use, a hit without the search, #1009);
+ *                  23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
  *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
  */
@@ -367,17 +368,10 @@ _lookup(const texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key
 	return NULL;
 }
 
-texture_cache_entry_t *
-texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2)
+// Used by this frame: newest in the age list, so the age list stays in order of used_at.
+static inline void
+_use(texture_cache_t *cache, texture_cache_entry_t *e)
 {
-	texture_cache_entry_t * const e = _lookup(cache, key0, key1, key2);
-
-	if (e == NULL) {
-		cache->misses++;
-		return NULL;
-	}
-
-	// Used by this frame: newest in the age list, so the age list stays in order of used_at.
 	const uint16_t i = (uint16_t)(e - cache->records);
 
 	e->used_at = cache->frame;
@@ -388,6 +382,25 @@ texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_
 	}
 
 	cache->hits++;
+}
+
+void
+texture_cache_use(texture_cache_t *cache, texture_cache_entry_t *texture)
+{
+	_use(cache, texture);
+}
+
+texture_cache_entry_t *
+texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2)
+{
+	texture_cache_entry_t * const e = _lookup(cache, key0, key1, key2);
+
+	if (e == NULL) {
+		cache->misses++;
+		return NULL;
+	}
+
+	_use(cache, e);
 
 	return e;
 }
