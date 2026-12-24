@@ -29,7 +29,7 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
 Version:      0.7.0
 Created:      17-12-2026
 Modified:     24-12-2026 (0.7.0: --against and demo3d_lists_area, #882);
-Modified:     24-12-2026 (0.6.1: a disc older than its libraries is refused, #880);
+              24-12-2026 (0.6.1: a disc older than its libraries is refused, #880);
               24-12-2026 (0.6.0: --function-order, #703);
               24-12-2026 (0.5.0: --layouts, #880);
               24-12-2026 (0.4.2: the cull is libmic3d's, #870);
