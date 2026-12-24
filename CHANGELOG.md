@@ -257,6 +257,15 @@ project by itself, and only lists the other entries of Changed and Removed.
   and `scsp_cd_level_get()` (`scsp/cd_level.h`). No sound RAM and no 68000 time (#1005).
 - `tests/examples.py` takes the libyaul-examples checkout as `--examples DIR`, and refuses a folder that isn't one
   (#88).
+- libmic3d: texture sets (`mic3d/texture_set.h`), for scenes with more textures than VDP1 VRAM holds: textures live in
+  work RAM or the RAM cartridge and are loaded while they are drawn, the ones that cover most of the screen first and
+  up to a cap of bytes a frame; what doesn't fit is drawn with a 32-byte version of itself, so no frame waits, stops
+  or shows another texture's dots (#700).
+- liblayer2d: `texture_cache_above`, a texture cache's textures by their place in VRAM (#700).
+- Janus: `cpu_jobs_wait_begin` and `cpu_jobs_wait_end`, for a program that waits for its slave in a loop of its own:
+  that time counts in the job system's costs (#1003).
+- libmic3d: the split's costs count the master's wait for a mesh's points, which read 0 (#1003).
+- demo3d.py refuses a disc older than the libraries it links, and says which target builds it (#880).
 
 ### Changed
 
