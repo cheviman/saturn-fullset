@@ -16852,7 +16852,7 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
 - It counts the slave's jobs now, in the record since then. Fails on the costs disc, on a pad 2% long (+2.45%) and with one pad in 32 missing (-2.75%); passes with the frame's work 300, 900 and 1,500 ticks later.
 
 ### time() carries the RTC's second by bounds on its next change (#1012) (24-12-2026)
-- The SMPC gives whole seconds and an ask costs up to a field, so the phase of the second has to be learned: each answer, read between two times of CLOCK_MONOTONIC, bounds the next change, and a call asks only inside the bounds. One wait a second in a loop, 3 to 8 ms, where there were 49 to 54 a second, 142 to 191 ms.
+- The SMPC gives whole seconds and an ask costs up to a field, so the phase of the second has to be learned: each answer, read between two times of CLOCK_MONOTONIC, bounds the next change, and a call asks only inside the bounds. One wait a second in a loop, 3 to 8 ms (two at some phases, mended below), where there were 49 to 54 a second, 142 to 191 ms.
 - Until it has seen one change a program still asks every field, a second at most. The alternative, counting whole seconds from the first answer, is up to a second late for the whole run: not taken.
 - Dropped when the FRT's count starts again, the CPU's clock changes or the RTC is set, and after 2 s. `//?` The bounds widen by 1 in 1,024: the RTC's crystal against the CPU's isn't measured on the console.
 - GimbalTests_49_51: 4,897 frames to 2,955, none waiting now; the rest is libGimbal's logging.
@@ -16886,3 +16886,9 @@ pictures in every run. //? The console's: not measured.
 - **The library's variables together at .bss's start lose too**: `cpu` 31.402 ms against 30.578 (+2.7 %), `mixed` 8.842
   against 8.802. They then fall on the lines of the code that reads them. Searched as the functions are, their order would
   take 4 % of the misses off, about 1 % of the time by the functions' rate (simulated, not measured): not worth a second list.
+
+### time() asks once a second at most: near bounds give the second before (#1012, 24-12-2026)
+- clocks.py failed on saturn-chevoz's fb2acf6d (2 waits, 21 ms, in the first second) and passed on 29c9953e. The check was right: the first ask, 965 ms into the second, took 4.3 ms and still got the old second, and the next, 20 ms later, took 17.5 ms and got the new one. The bounds are as wide as the field the change was seen in, so an ask inside them can come before the change; the older emulator's phase never showed it.
+- Now, with the bounds 20 ms apart or less, or 40 ms and an ask in the last second, a call inside them doesn't ask: it gives the second before until the later bound. The price is a second seen up to two fields late; the pads' INTBACK gives one a field or two late too.
+- A model of the two rules (600 phases of the V blank against the RTC, 12 s each): the old one waits twice in some second in 2 phases of NTSC's 600 and 506 of PAL's; the new one in none, and gives a second at most 29.2 ms late (NTSC) and 23.2 (PAL), where the old one gave it 15.1 and 16.2.
+- Widening the check to two waits a second was not taken: it would have hidden it.

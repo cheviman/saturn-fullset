@@ -468,8 +468,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - satasset's glTF reader: an offset or a length that is negative, a fraction or too large for its buffer is refused by
   name; one that wrapped was read outside the buffer (#957)
 - `time()`, `gettimeofday()`, `timespec_get()` and `clock_gettime(CLOCK_REALTIME)` in a program that doesn't read the
-  pads wait for the SMPC once a second instead of every field: `CLOCK_MONOTONIC` carries the RTC's seconds between.
-  The first second still asks every field (#1012).
+  pads wait for the SMPC once a second at most instead of every field: `CLOCK_MONOTONIC` carries the RTC's seconds
+  between, and a new second can be seen up to two fields late. The first second still asks every field (#1012).
 - The same calls give the clock `smpc_rtc_settime_call()` has just set, where they gave the old one for up to 16 ms
   (#1012).
 
