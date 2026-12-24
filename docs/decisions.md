@@ -16959,3 +16959,29 @@ pictures in every run. //? The console's: not measured.
 - #700: a texture takes the places of others the frame needs only in one run of VRAM and only if it covers 1.5 times all of them. By bytes alone, not in one piece, places were freed that added up and still held nothing, and the textures went and came back for ever.
 - #700, open: the gain Doom 32X Resurrection's notes give (17 to 29 % of the render time) isn't one here: a set makes possible what didn't fit, it doesn't draw faster. The benchmark's texture scene costs more with a set than with the bare cache (the figures are in the commit). What the VDP1 gains from fewer texture reads the native doesn't model (#607).
 - #698, open: the benchmark's load scene is slower than at 68f54b3cc in three files, in 8 of 8 orders, so it isn't where the functions fall: PCM16 +0.70 ms (12.32 to 13.02), VOICE +0.99 (26.07 to 27.06), WATER +0.43 (93.81 to 94.24); the other seven don't change, nor do any file's bytes. The unpacking takes the same cycles; the time is in the wait for the CD block's commands, about one more poll a file. Ruled out by discs made for it: the heap's place (0xA0 and 0x170 bytes further) and the files' place on the disc (one to three sectors). Not ruled out: when in the drive's timing each command is asked, which moves with the time everything before it takes. //? One bisection of 68f54b3cc..28b061b1b with `--scene load --orders 4` would name the commit.
+
+### libmic3d's points on the SCU DSP: they lose in the benchmark, so they wait on a branch for the console (#701, 24-12-2026)
+
+The code is whole on the branch `701-points-dsp`, an option of the build that is off, and not in main: on the native it is
+slower in both of the benchmark's scenes, and it is 1,300 lines and a second copy of the projection to keep. The console's
+photo of `mic3d_dsp_points` decides: with a gain in large meshes it comes in, without one the branch goes.
+
+All on the native, which runs a DSP program in no time (#602): every figure here is the most there is to gain, the SH-2's
+side alone. //? The console's: `mic3d_dsp_points` has it on one page.
+
+- **The DSP does the matrix and the sort list, the SH-2 the rest.** The DSP has no division, so the near plane, the
+  projection and the outcodes stay. Its 48-bit sum's upper 32 bits are the ones the SH-2 takes, and the translation goes in
+  as a product by 65536, so nothing is rounded otherwise. 15 points a block: 45 words in, 60 and a mark out, in 64-word RAMs.
+- **It pays by the size of the mesh**: 46 cycles a point less, 320 more a mesh. 30 points 7,040 to 5,908 cycles, 120 18,992 to
+  13,548, 480 66,960 to 44,520; 8 points lose. A console adds the wait for the first block, 1,100 cycles at the least (438
+  commands and 121 words of DMA at one a SCU clock), so nothing is left under some 31 points: the least is 45, three blocks.
+  Then the DSP needs 53 cycles a point and its DMA, and the SH-2 90 to use one: it should keep ahead, by little. //?
+- **It can't pay in the benchmark, even so**: over 6 placements, giving it every mesh takes `cpu` from 32.711 to 34.344 ms (+5.0 %)
+  and `mixed` from 9.108 to 9.152 (+0.5 %); those of 8 points or more, 32.888 and 9.145; of 24 or more, 32.886 and 9.122.
+  The `cpu` scene's meshes have 7 points, half of them the slave's, and `mixed`'s largest 49.
+- **It doesn't pay in a mesh split between both CPUs**: the master waits for the slave's half all the same (480 points 39,990
+  against 39,340 cycles; 90 points 11,700 against 11,898).
+- **Not through the job system** (`cpu_job_dsp_t`): it ends a job whole, and here the SH-2 takes each block as it comes. So
+  while it is on the DSP is libmic3d's, and a program that uses it turns it off first.
+- **Left to the SH-2**: lit meshes (a normal is another product and its colour another table), points or matrices outside high
+  work RAM, whose addresses are the only ones the SCU's DMA is proven with here (#49), and the slave's half.
