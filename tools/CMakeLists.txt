@@ -82,6 +82,8 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # game's strings (#38).
 add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c asset/sjis.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/rate.c asset/qoa.c asset/symbol.c
+	# The files of Tiled, LDtk and Aseprite (#691).
+	asset/editor.c asset/editor_out.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
 	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:stb_truetype> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)

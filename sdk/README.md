@@ -748,6 +748,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_moved.cue
    ```
 
+   The editors sample (#691), [`samples/editors`](samples/editors): a village from a Tiled map, a cave from an LDtk level
+   and a hero from an Aseprite sprite, each converted from the editor's file as it is, with its objects, what is solid and
+   its tags. `editors_png` is the same program with its pictures from PNGs that `make_assets.py` draws apart: `editors.py`
+   finds every one of 720 frames equal in both, and each frame of the hero's animations changing when the file's
+   milliseconds say, at 60 Hz. Its two controls must fail: `editors_moved`, whose hero has one dot changed, and `--shift
+   17`, which adds a frame's time to the first frame's:
+
+   ```
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --same build/sdk/samples/editors/editors_png.cue
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --same build/sdk/samples/editors/editors_moved.cue
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --shift 17
+   ```
+
    The repository's font for it, `fonts/codes.bdf`, isn't a typeface: it draws each character as its code point, as no
    Japanese font at hand is CC0. For the pages to be read, `make_font.py --hex <unifont.hex> --out <font.bdf>` makes a
    BDF of their characters from GNU Unifont (SIL OFL 1.1), and the build takes it, or any BDF or TTF, with
@@ -1733,7 +1746,13 @@ and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's 
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
 language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
-in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample). Inside the repository, the samples
+in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample).
+A map or a sprite can be the editor's own file (#691, the editors sample): a Tiled map (`.tmj`, `.tmx`), an LDtk project
+(`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) goes to the same picture formats as a PNG, one layer of it with
+`LAYER` and one level with `LEVEL`, and has tables besides: `FORMAT objects` (positions, types, shapes and custom
+properties), `grid` (an LDtk IntGrid or a Tiled layer's tile numbers, for collision) and `animation` (Aseprite's tags as
+libgame2d's `Animation`, each frame as long as the file says). A tile or a frame past a limit of the hardware fails the
+build and is named. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its

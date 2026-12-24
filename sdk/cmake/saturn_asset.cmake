@@ -1,9 +1,10 @@
 # Name:         saturn_asset.cmake
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27)
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
+# Modified:     24-12-2026 (0.4.0: Tiled's, LDtk's and Aseprite's files, LAYER, LEVEL, HZ and PLANE, #691);
+#               22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
 #               0.2.0: LOSS, SILENCE and LOOP, #974)
 # Author:       Sebastian Toyos
 
@@ -34,7 +35,7 @@ endfunction()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
 		"LANGUAGES;SORT_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -86,6 +87,19 @@ function(saturn_add_asset name source)
 	endif()
 	if(arg_FRAME)
 		list(APPEND _options --frame ${arg_FRAME})
+	endif()
+	# A map's, and an editor's file's (#691). DEFINED: a layer can be called "0" or "off".
+	if(arg_PLANE)
+		list(APPEND _options --plane ${arg_PLANE})
+	endif()
+	if(DEFINED arg_LAYER)
+		list(APPEND _options --layer "${arg_LAYER}")
+	endif()
+	if(DEFINED arg_LEVEL)
+		list(APPEND _options --level "${arg_LEVEL}")
+	endif()
+	if(arg_HZ)
+		list(APPEND _options --hz ${arg_HZ})
 	endif()
 	if(arg_GLYPH)
 		list(APPEND _options --glyph ${arg_GLYPH})
@@ -214,9 +228,12 @@ function(saturn_add_asset name source)
 	endif()
 
 	# A model reads files its OBJ names (mtllib): satasset lists them in a depfile, so changing a material
-	# converts the model again, as changing the OBJ does.
+	# converts the model again, as changing the OBJ does. A map's tile sets and their pictures, and an LDtk project's
+	# levels, are the same (#691).
 	set(_depfile "")
-	if(arg_FORMAT STREQUAL "mesh")
+	string(TOLOWER "${_src}" _lower)
+	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)$"
+			AND NOT arg_FORMAT MATCHES "^(font|strings|pcm|qoa|song)$"))
 		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
 		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
 	endif()

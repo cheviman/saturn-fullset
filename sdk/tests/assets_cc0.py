@@ -5,10 +5,11 @@ Description:  Checks that every asset file tracked under sdk/samples/ and sdk/te
               with the licence CC0-1.0, that every listed file exists, and that the CC0 legal text is in the
               repository (issue #42): the examples' assets are free (CC0), so anyone can copy an example into
               their game.
-Version:      0.1.3
+Version:      0.1.4
 Created:      25-11-2026
 Modified:     25-11-2026, 13-12-2026 (0.1.1: compare_builds.txt, a disc list, is not an asset, #743),
-              14-12-2026 (0.1.2: font files are assets too: .bdf, .ttf, .otf, #751), 22-12-2026 (0.1.3: math_sh2.txt)
+              14-12-2026 (0.1.2: font files are assets too: .bdf, .ttf, .otf, #751), 22-12-2026 (0.1.3: math_sh2.txt),
+              24-12-2026 (0.1.4: the files of Tiled, LDtk and Aseprite, #691)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #42): the list is the record of where each asset came from and under which
@@ -26,7 +27,8 @@ from pathlib import Path
 # The extensions that make a tracked file an asset, and the names among them that are build files or test inputs
 # (compare_builds.py's disc list, #743; host.py's record of the SH-2's lines, #27), not assets.
 ASSET_EXTENSIONS = (".png", ".wav", ".obj", ".mtl", ".po", ".txt", ".tga", ".bmp", ".pcm", ".raw", ".mid", ".sf2",
-	".bdf", ".ttf", ".otf")
+	".bdf", ".ttf", ".otf", ".tmj", ".tsj", ".tmx", ".tsx", ".ldtk",
+	".ldtkl", ".ase", ".aseprite")
 NOT_ASSETS = ("CMakeLists.txt", "compare_builds.txt", "math_sh2.txt")
 
 

@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.25.0
+# Version:      0.26.0
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.26.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -181,12 +181,18 @@
 # stay out. Call it after the library's add_subdirectory, with the targets that compile (not INTERFACE ones).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa|objects|grid|animation
 #   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c,
-#   	                                  # song.c, qoa.c)
+#   	                                  # song.c, qoa.c, editor_out.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
+#   	[PLANE 1x1|2x1|2x2]               # tile4, tile8: the map must fit in a plane of that many pages of 512x512 dots
+#   	                                  # (default: any size; libgame2d streams a map larger than its plane)
+#   	[LAYER <name>]                    # a .tmj, .tmx or .ldtk (#691): that layer, visible or not (default: the visible
+#   	                                  # ones, as the editor draws them; objects: every object layer)
+#   	[LEVEL <name>]                    # a .ldtk with several levels: which one
+#   	[HZ 50|60]                        # animation: the frames a second its steps are counted in (default 60)
 #   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
 #   	[GLYPH <w>x<h>] [WIDTHS]          # font: the glyph's size, w a multiple of 8 up to 248, h up to 255 (a sheet's
 #   	                                  # default 8x8, a font file's the smallest that holds it); each glyph's width
@@ -217,6 +223,16 @@
 # const uint8_t <symbol>[<SYMBOL>_TILES * <SYMBOL>_TILE_SIZE], the map's two-word pattern names in
 # const uint32_t <symbol>_map[] and every bank in <symbol>_palette[<SYMBOL>_PALETTES * <SYMBOL>_COLORS];
 # sprite4, sprite8 and sprite16 the frames, <SYMBOL>_FRAME_SIZE bytes each, and the bank (docs/decisions.md).
+# A map or a sprite can be the editor's own file (#691): a Tiled map (.tmj, .tmx), an LDtk project (.ldtk) or an Aseprite
+# sprite (.ase, .aseprite) is a picture to every format above, the tiles' flips in the pattern names, the sprite's frames
+# one under another and FRAME its canvas; an indexed sprite keeps its palette's order in sprite4 and sprite8. Its tables
+# have formats of their own, with a NAME each: objects gives Tiled's object layers or LDtk's entities, custom properties
+# among their fields, in const <symbol>_object_t <symbol>[<SYMBOL>_COUNT], with <SYMBOL>_TYPE_, _LAYER_ and _OBJECT_
+# numbers; grid gives an LDtk IntGrid layer, or a Tiled tile layer's tile numbers and one more, 0 for none, in
+# const uint8_t <symbol>[<SYMBOL>_HEIGHT][<SYMBOL>_WIDTH], cells of <SYMBOL>_CELL dots, the names in <SYMBOL>_VALUE_;
+# animation gives an Aseprite sprite's tags as libgame2d's const Animation <symbol>[<SYMBOL>_COUNT], each tag's place in
+# <SYMBOL>_<TAG>, their steps the file's milliseconds in frames (LIBRARIES game2d). The tile sets, pictures and level
+# files they name are dependencies too.
 # mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
 # render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons,
 # _polygon_normals (each face's, for RENDER_FLAGS_FLAT_LIGHTING, #618) and _attributes, <SYMBOL>_POINTS and

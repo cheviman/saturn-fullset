@@ -9,10 +9,12 @@
  *                  PO files into a table, in po.c (#38); a 3D model into
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
  *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
- *                  file, in qoa.c (#50).
- *    Version:      0.10.0
+ *                  file, in qoa.c (#50). A Tiled map, an LDtk level or an Aseprite sprite is a picture to every
+ *                  picture format, and has its objects, its collision and its tags besides (editor.h, #691).
+ *    Version:      0.11.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (#696: Japanese text: Shift-JIS files, a font of only the characters the strings use);
+ *    Modified:     24-12-2026 (#691: Tiled, LDtk and Aseprite files; --plane; an error names its tile or frame);
+ *                  24-12-2026 (#696: Japanese text: Shift-JIS files, a font of only the characters the strings use);
  *                  22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
  *                  21-12-2026 (#352: the console reads a character from CMDSRCA * 8 whatever its low bits);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
@@ -28,13 +30,23 @@
  *           [--rate <hz>|auto] [--loss <dB>] [--silence <dB>] (song.c)
  *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
  *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
+ *           satasset objects|grid <map.tmj|map.tmx|file.ldtk> <output.c> <output.h> <symbol> [--layer <name>]
+ *           [--level <name>] and satasset animation <sprite.aseprite> <output.c> <output.h> <symbol> [--hz 50|60]
+ *           (editor_out.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
  *           model as the input (model.c), or pcm with a WAV as the input and [--rate <hz>|auto] [--loss <dB>]
  *           [--silence <dB>] [--loop <first>] [--channels 1] (pcm.c).
  *           tile4, tile8:  --cell 8|16   the tile's side in dots (default 8)
  *                          --no-flip     equal tiles only, never equal under a flip
+ *                          --plane WxH   the map must fit in a plane of 1x1, 2x1 or 2x2 pages of 512 dots
+ *                                        (without it a map may be larger: a game streams it)
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
- *                                        whole sheet is one frame)
+ *                                        whole sheet is one frame; an Aseprite sprite's, its canvas)
+ *           a .tmj, .tmx, .ldtk, .ase or .aseprite input:
+ *                          --layer NAME  one tile layer, visible or not (default: the visible ones, as the
+ *                                        editor draws them)
+ *                          --level NAME  LDtk: the level, when the file has several
+ *                          --depfile P   the files the conversion read, as a make rule
  *           font:          --glyph WxH   the glyph's size: W a multiple of 8 up to 248, H up to 255 (a sheet's
  *                                        default 8x8; a font file's the smallest that holds its glyphs)
  *                          --widths      each glyph's width too: a sheet's from the columns it uses, a font
@@ -63,6 +75,7 @@
 #include "qoa.h"
 #include "rate.h"
 #include "chars.h"
+#include "editor.h"
 #include "fontfile.h"
 #include "po.h"
 #include "song.h"
@@ -91,6 +104,8 @@
 #define BYTE_BITS 8
 // The largest symbol_upper this tool accepts.
 #define SYMBOL_MAX 256
+// Room for what an editor calls a tile, in a message.
+#define WHERE_MAX 256
 // The ways a generated array prints a value.
 #define FMT_BYTE "0x%02X"
 #define FMT_WORD "0x%04X"
@@ -101,6 +116,9 @@
 // rows, the lower half 16).
 #define CELL_SIDE 8
 #define TILE_SIDE_2X2 16
+// A page of a plane, and the most pages a side of one has (ST-058-R2, chapter 4: page and plane).
+#define PAGE_DOTS 512
+#define PLANE_PAGES 2
 
 // The map is the VDP2's two-word pattern name data, one long word a cell (VDP2 User's Manual, pattern name
 // data; Janus's VDP2_SCRN_PND_CONFIG_8; htmlsaturn vdp2.js, _pixelTile, two words): vertical flip bit 31,
@@ -209,7 +227,10 @@ typedef struct {
 static void
 die_usage(void)
 {
-	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
+	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--plane 1x1|2x1|2x2] [--frame WxH]\n");
+	fprintf(stderr, "       satasset <format> <map.tmj|map.tmx|levels.ldtk|sprite.aseprite> ... [--layer <name>] [--level <name>] [--depfile <path>]\n");
+	fprintf(stderr, "       satasset objects|grid <map.tmj|map.tmx|levels.ldtk> <output.c> <output.h> <symbol> [--layer <name>] [--level <name>]\n");
+	fprintf(stderr, "       satasset animation <sprite.aseprite> <output.c> <output.h> <symbol> [--hz 50|60]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... [--cache <glyphs>]\n");
 	fprintf(stderr, "       satasset characters <output.txt> <language.po>... [--with <chars.txt>]\n");
@@ -287,12 +308,28 @@ parse_count(const char *s)
 	return v > 0 ? (int)v : -1;
 }
 
+// "<w>x<h>", two positive numbers; 1 when it isn't.
+static int
+parse_size(const char *v, int *w, int *h)
+{
+	const char *x = strchr(v, 'x');
+	char wtext[16];
+	if (!x || (size_t)(x - v) >= sizeof(wtext)) {
+		return 1;
+	}
+	memcpy(wtext, v, (size_t)(x - v));
+	wtext[x - v] = '\0';
+	*w = parse_count(wtext);
+	*h = parse_count(x + 1);
+	return *w < 0 || *h < 0;
+}
+
 // Index 0 is the transparent code; opaque words take indices from 1 in the order they first appear in
 // words[], and two pixels with the same word share one index. palette gets colors entries, the unused ones
 // the transparent code, so a program copies the bank whole. Returns 0, or 1 when more than colors - 1
-// opaque words appear.
+// opaque words appear, with *at the one that is too many.
 static int
-index_words(const uint16_t *words, int count, int colors, uint16_t *indices, uint16_t *palette)
+index_words(const uint16_t *words, int count, int colors, uint16_t *indices, uint16_t *palette, int *at)
 {
 	int palette_len = 1;
 	palette[0] = RGB1555_TRANS;
@@ -311,6 +348,7 @@ index_words(const uint16_t *words, int count, int colors, uint16_t *indices, uin
 		}
 		if (idx < 0) {
 			if (palette_len >= colors) {
+				*at = i;
 				return 1;
 			}
 			palette[palette_len] = word;
@@ -395,12 +433,21 @@ bank_fits(const uint16_t *bank, int count, const uint16_t *seen, int seen_count,
 	return need <= colors - 1;
 }
 
+// What an editor's file says of the picture beyond its dots (#691); zeros for a PNG.
+static EditorPicture editor;
+
 // Cuts the picture (w x h RGB1555 words, rows top to bottom) into side x side tiles (side is CELL_SIDE or
 // TILE_SIDE_2X2), fills ts and returns 0; prints why to stderr and returns 1 when it cannot.
 static int
 tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, int h, int side, int flip,
     const char *input)
 {
+	// An editor's tile that isn't whole cells would be cut into tiles it doesn't have.
+	if (editor.cell_w % side != 0 || editor.cell_h % side != 0) {
+		fprintf(stderr, "satasset: %s: its tiles are %dx%d dots, not a whole number of %d-dot cells\n", input,
+			editor.cell_w, editor.cell_h, side);
+		return 1;
+	}
 	// A tile straddling the picture's edge would need dots the picture does not have.
 	if (w % side != 0 || h % side != 0) {
 		fprintf(stderr, "satasset: %s: %dx%d is not a whole number of %d-dot tiles\n", input, w, h, side);
@@ -432,9 +479,11 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 	int tiles_kept = 0;
 	int banks = 0;
 	int failed = 0;
+	char where[WHERE_MAX];
 
 	for (int ty = 0; ty < h && !failed; ty += side) {
 		for (int tx = 0; tx < w; tx += side) {
+			editor_where(&editor, tx, ty, where, sizeof(where));
 			// The tile's words, row by row.
 			for (int y = 0; y < side; y++) {
 				for (int x = 0; x < side; x++) {
@@ -458,8 +507,8 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 				}
 				if (!dup) {
 					if (seen_count >= colors - 1) {
-						fprintf(stderr, "satasset: %s: a tile with more than %d colours (index 0 is the transparent code)\n",
-							input, colors - 1);
+						fprintf(stderr, "satasset: %s: a tile with more than %d colours at column %d, row %d%s (index 0 is "
+							"the transparent code)\n", input, colors - 1, tx / side, ty / side, where);
 						failed = 1;
 						break;
 					}
@@ -479,7 +528,8 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 			}
 			if (b < 0) {
 				if (banks >= most_banks) {
-					fprintf(stderr, "satasset: %s: more than %d palettes\n", input, most_banks);
+					fprintf(stderr, "satasset: %s: more than %d palettes: the tile at column %d, row %d%s has colours of "
+						"none of them\n", input, most_banks, tx / side, ty / side, where);
 					failed = 1;
 					break;
 				}
@@ -609,6 +659,30 @@ frame_words_fill(uint16_t *out, const uint16_t *rgb, int w, int x0, int y0, int 
 	}
 }
 
+// An indexed sprite's own numbers and its palette, instead of index_words': the frames' order is frame_words_fill's.
+// Returns 0, or the first number past the bank, with *at its dot.
+static int
+editor_indices(int w, int h, int fw, int fh, int pw, int colors, uint16_t *indices, uint16_t *palette, int *at)
+{
+	int o = 0;
+	for (int y0 = 0; y0 < h; y0 += fh) {
+		for (int x0 = 0; x0 < w; x0 += fw) {
+			for (int y = 0; y < fh; y++) {
+				for (int x = 0; x < pw; x++) {
+					int index = (x < fw) ? editor.indices[(y0 + y) * w + x0 + x] : TRANSPARENT_INDEX;
+					if (index >= colors) {
+						*at = o;
+						return index;
+					}
+					indices[o++] = (uint16_t)index;
+				}
+			}
+		}
+	}
+	memcpy(palette, editor.palette, (size_t)colors * sizeof(*palette));
+	return 0;
+}
+
 // Cuts the sheet (w x h RGB1555 words, rows top to bottom) into frames of fw x fh dots, fills ss and returns
 // 0; prints why to stderr and returns 1 when it cannot.
 static int
@@ -665,9 +739,18 @@ sprite_sheet_build(SpriteSheet *ss, const Format *format, const uint16_t *rgb, i
 				o += words;
 			}
 		}
-		if (index_words(sheet, count, format->colors, indices, palette)) {
-			fprintf(stderr, "satasset: %s: more than %d colours for %s (index 0 is the transparent code)\n",
-				input, format->colors - 1, format->name);
+		int at = 0;
+		int bad = editor.indices ? editor_indices(w, h, fw, fh, pw, format->colors, indices, palette, &at)
+			: index_words(sheet, count, format->colors, indices, palette, &at);
+		if (bad) {
+			if (editor.indices) {
+				fprintf(stderr, "satasset: %s: frame %d uses colour %d of its palette, and %s has %d (0 to %d): move its "
+					"colours down in Aseprite, or convert it to RGB\n", input, at / words, bad, format->name,
+					format->colors, format->colors - 1);
+			} else {
+				fprintf(stderr, "satasset: %s: more than %d colours for %s, from frame %d on (index 0 is the transparent "
+					"code)\n", input, format->colors - 1, format->name, at / words);
+			}
 			free(sheet);
 			free(indices);
 			free(palette);
@@ -760,17 +843,25 @@ print_longs(FILE *f, const uint32_t *values, int count)
 
 // The picture as RGB1555 words, rows top to bottom; prints why and exits 1 when it can't be read.
 static uint16_t *
-rgb_load(const char *input, int *w, int *h)
+rgb_load(const char *input, const char *layer, const char *level, int *w, int *h)
 {
 	int ch = 0;
-	unsigned char *pixels = stbi_load(input, w, h, &ch, RGBA_CHANNELS);
+	unsigned char *pixels;
+	if (editor_is(input)) {
+		editor_picture_load(&editor, input, layer, level);
+		pixels = editor.rgba;
+		*w = editor.w;
+		*h = editor.h;
+	} else {
+		pixels = stbi_load(input, w, h, &ch, RGBA_CHANNELS);
+	}
 	if (!pixels) {
 		fprintf(stderr, "satasset: %s: %s\n", input, stbi_failure_reason());
 		exit(1);
 	}
-	if (*w > MAX_SIDE || *h > MAX_SIDE) {
+	// An editor's frames are one under another, as many as the sprite has.
+	if (*w > MAX_SIDE || (*h > MAX_SIDE && editor.frames == 0)) {
 		fprintf(stderr, "satasset: %s: %dx%d is larger than %dx%d\n", input, *w, *h, MAX_SIDE, MAX_SIDE);
-		stbi_image_free(pixels);
 		exit(1);
 	}
 	int total = *w * *h;
@@ -859,9 +950,10 @@ write_pal(const Names *n, const Format *format, const uint16_t *rgb, int w, int 
 	int total = w * h;
 	uint16_t *palette = (uint16_t *)alloc_or_die((size_t)format->colors, sizeof(uint16_t));
 	uint16_t *indices = (uint16_t *)alloc_or_die((size_t)total, sizeof(uint16_t));
-	if (index_words(rgb, total, format->colors, indices, palette)) {
-		fprintf(stderr, "satasset: %s: more than %d colours for %s (index 0 is the transparent code)\n",
-			input, format->colors - 1, n->fmt);
+	int at = 0;
+	if (index_words(rgb, total, format->colors, indices, palette, &at)) {
+		fprintf(stderr, "satasset: %s: more than %d colours for %s, from dot (%d, %d) on (index 0 is the transparent code)\n",
+			input, format->colors - 1, n->fmt, at % w, at / w);
 		free(indices);
 		free(palette);
 		return 1;
@@ -1423,7 +1515,7 @@ font_main(int argc, char **argv)
 	} else {
 		int w = 0;
 		int h = 0;
-		uint16_t *rgb = rgb_load(input, &w, &h);
+		uint16_t *rgb = rgb_load(input, NULL, NULL, &w, &h);
 		failed = write_font(&names, chars_path, &chars, only_path, rgb, w, h, glyph_w ? glyph_w : FONT_GLYPH_WIDTH_DEFAULT,
 			glyph_h ? glyph_h : FONT_GLYPH_HEIGHT_DEFAULT, widths, input);
 		free(rgb);
@@ -1447,6 +1539,11 @@ main(int argc, char **argv)
 	const char *fmt = argv[1];
 	const char *input = argv[2];
 	const char *symbol = argv[5];
+
+	// A map's objects, its collision and a sprite's tags are tables: editor_out.c writes them (#691).
+	if (strcmp(fmt, EDITOR_OBJECTS) == 0 || strcmp(fmt, EDITOR_GRID) == 0 || strcmp(fmt, EDITOR_ANIMATION) == 0) {
+		return editor_main(argc, argv);
+	}
 
 	// A font is a picture and its characters file, one argument more than the others (#38).
 	if (strcmp(fmt, FONT_FORMAT) == 0) {
@@ -1497,6 +1594,11 @@ main(int argc, char **argv)
 	int flip = 1;
 	int frame_w = 0;
 	int frame_h = 0;
+	int pages_w = 0;
+	int pages_h = 0;
+	const char *layer = NULL;
+	const char *level = NULL;
+	const char *depfile = NULL;
 	for (int i = 6; i < argc; i++) {
 		if (strcmp(argv[i], "--cell") == 0 && format->kind == KIND_TILE && i + 1 < argc) {
 			side = parse_count(argv[++i]);
@@ -1507,21 +1609,22 @@ main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--no-flip") == 0 && format->kind == KIND_TILE) {
 			flip = 0;
 		} else if (strcmp(argv[i], "--frame") == 0 && format->kind == KIND_SPRITE && i + 1 < argc) {
-			const char *v = argv[++i];
-			const char *x = strchr(v, 'x');
-			char wtext[16];
-			if (!x || (size_t)(x - v) >= sizeof(wtext)) {
+			if (parse_size(argv[++i], &frame_w, &frame_h)) {
 				fprintf(stderr, "satasset: --frame is <width>x<height>\n");
 				exit(2);
 			}
-			memcpy(wtext, v, (size_t)(x - v));
-			wtext[x - v] = '\0';
-			frame_w = parse_count(wtext);
-			frame_h = parse_count(x + 1);
-			if (frame_w < 0 || frame_h < 0) {
-				fprintf(stderr, "satasset: --frame is <width>x<height>\n");
+		} else if (strcmp(argv[i], "--plane") == 0 && format->kind == KIND_TILE && i + 1 < argc) {
+			// The plane sizes PLSZ has: 1x1, 2x1 and 2x2 pages (ST-058-R2 4.7, Plane Size Register).
+			if (parse_size(argv[++i], &pages_w, &pages_h) || pages_w > PLANE_PAGES || pages_h > pages_w) {
+				fprintf(stderr, "satasset: --plane is 1x1, 2x1 or 2x2\n");
 				exit(2);
 			}
+		} else if (strcmp(argv[i], "--layer") == 0 && editor_is(input) && i + 1 < argc) {
+			layer = argv[++i];
+		} else if (strcmp(argv[i], "--level") == 0 && editor_is(input) && i + 1 < argc) {
+			level = argv[++i];
+		} else if (strcmp(argv[i], "--depfile") == 0 && editor_is(input) && i + 1 < argc) {
+			depfile = argv[++i];
 		} else {
 			fprintf(stderr, "satasset: '%s' is not an option of %s\n", argv[i], fmt);
 			die_usage();
@@ -1530,7 +1633,22 @@ main(int argc, char **argv)
 
 	int w = 0;
 	int h = 0;
-	uint16_t *rgb = rgb_load(input, &w, &h);
+	uint16_t *rgb = rgb_load(input, layer, level, &w, &h);
+	if (depfile) {
+		editor_deps_write(depfile, argv[3]);
+	}
+	if (editor.frames > 0 && frame_w == 0) {
+		frame_w = editor.frame_w;
+		frame_h = editor.frame_h;
+	}
+	// A page is 512 dots a side with either tile: 64x64 cells of 8 or 32x32 of 16.
+	if (pages_w > 0 && (w > pages_w * PAGE_DOTS || h > pages_h * PAGE_DOTS)) {
+		fprintf(stderr, "satasset: %s: a %dx%d-dot map is larger than a plane of %dx%d pages, %dx%d dots: the tiles from "
+			"column %d, row %d on are outside it\n", input, w, h, pages_w, pages_h, pages_w * PAGE_DOTS,
+			pages_h * PAGE_DOTS, (w > pages_w * PAGE_DOTS) ? pages_w * PAGE_DOTS / side : 0,
+			(h > pages_h * PAGE_DOTS) ? pages_h * PAGE_DOTS / side : 0);
+		exit(1);
+	}
 
 	char symbol_upper[SYMBOL_MAX];
 	symbol_upper_of(symbol, symbol_upper, sizeof(symbol_upper));

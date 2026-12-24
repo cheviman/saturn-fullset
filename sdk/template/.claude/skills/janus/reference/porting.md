@@ -71,6 +71,10 @@ sprites on the console while the emulator shows it right ([hardware.md](hardware
 | `pal4`, `pal8` | PNG | 16- or 256-colour indices and the palette for colour RAM, index 0 transparent |
 | `tile4`, `tile8` (`CELL 16`, `NO_FLIP`) | PNG | a tile set and its map as pattern names |
 | `sprite4`, `sprite8`, `sprite16` (`FRAME <w>x<h>`) | a sprite sheet | VDP1 characters, padded as the VDP1 needs |
+| any of the above (`LAYER`, `LEVEL`) | a Tiled map (`.tmj`, `.tmx`), an LDtk file (`.ldtk`), an Aseprite sprite (`.ase`, `.aseprite`) | the same, from the editor's own file: don't export PNGs by hand |
+| `objects` | a Tiled map, an LDtk file | the objects or entities as a table: place, size, type, shape, `prop_<name>` fields |
+| `grid` | a Tiled tile layer, an LDtk IntGrid | the cells' numbers as `[y][x]` bytes, for collision |
+| `animation` (`HZ 50`) | an Aseprite sprite | its tags as libgame2d `Animation`s with the file's durations |
 | `pcm` (`RATE auto`, `LOSS`, `SILENCE`, `LOOP`) | mono WAV, 8 or 16 bits, up to 44.1 kHz (faster with `RATE`) | samples as the SCSP reads them, with their pitch |
 | `song` (`SOUNDFONT <file.sf2>`, `RATE auto`) | a `.mid` and its instruments | music Janus's sound driver plays from sound RAM |
 | `qoa` | WAV, OGG | QOA sound for libcodec |
