@@ -2696,6 +2696,39 @@ output; and every run also checks the check, with real runs given the wrong expe
 python3 sdk/tests/cdda.py build/sdk
 ```
 
+#### Its level, whole and by bands
+
+No CPU reads the CD's sound, which goes straight to the SCSP; its DSP does, and measures it (#1005,
+[`scsp/cd_level.h`](janus/libjanus/scu/bus/b/scsp/scsp/cd_level.h)): each channel's whole level and up to 10 bands', for
+bars, lights or a game that follows its music.
+
+```c
+static const scsp_cd_level_band_t bands[4] = {
+	{ .centre = 90, .width = 64 }, { .centre = 360, .width = 255 },
+	{ .centre = 1440, .width = 1018 }, { .centre = 5760, .width = 4073 }
+};
+scsp_cd_level_t level;
+
+scsp_cd_level_start(bands, 4, 23);   // after scsp_sound_init(); the mean of the last 23 ms or so
+scsp_cd_level_get(&level);           // whenever it wants: level.left, level.right, level.bands[0..3]
+```
+
+A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
+band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.
+
+What it costs: 15 of the DSP's 128 steps and 11 more a band; no sound RAM; nothing of the 68000's time; and of the SH-2's,
+20,000 cycles to start and 400 a read, with 10 bands (the native's). The DSP runs one program, so there is no other effect while it
+measures: `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
+
+The check, [`tests/cd_level`](tests/cd_level), native only: a disc whose tracks are sines of 1000, 4000, 40 and 7300 Hz and
+a silence, each level against the arithmetic (2 A / pi, times the gain the band's formula has there); each track's levels
+judged as another's, which must fail; and a second disc without the meter, whose sound must be the same sample for sample
+and whose program must have none of it. `--keep <folder>` leaves the discs for a console: the levels are on the screen.
+
+```
+python3 sdk/tests/cd_level.py build/sdk
+```
+
 ### A SAROO's switch to the console's own drive
 
 A program run from a SAROO reads its disc image from the SD card through the SAROO's own CD block; the console's
