@@ -281,6 +281,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - Test discs for a console's photo: `vblank_late_console` (#1011), `perf_meter_times_console_walks` (#605), and
   `smpc_race`'s counts on its screen (#556).
 - `sdk/tests/placement.py` links a disc again when `saturn_assets` converts its files (#700).
+- `scsp_sound_sample_take()` and `scsp_sound_sample_write()`: a sample goes into sound RAM by pieces, in any order,
+  when it isn't whole in work RAM; `scsp_sound_sample_load()` is the two together (#1020).
 
 ### Changed
 
