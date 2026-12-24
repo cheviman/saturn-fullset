@@ -30,7 +30,8 @@ typedef enum camera_type {
 /** Which CPUs work out a mesh (#115, #871): the master alone, or both at the
  * same time, the master the first half of its points and the slave the rest,
  * then the slave the last half of its faces (at most
- * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. The command list is
+ * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. Half is mic3d/config.h's
+ * CONFIG_MIC3D_SPLIT_POINTS_SHARE and CONFIG_MIC3D_SPLIT_FACES_SHARE (#883). The command list is
  * the one the master alone makes: the master joins the slave's faces after its
  * own, in face order */
 typedef enum render_cpus {
@@ -304,8 +305,19 @@ typedef enum render_cull {
      * one side of the screen is left out.
      */
     RENDER_CULL_FRUSTUM = 1 << 0,
+    /**
+     * The occluders (render_occluder_add): a mesh wholly behind one of them, as
+     * the camera sees it, is left out.
+     */
+    RENDER_CULL_OCCLUDERS = 1 << 1,
+    /**
+     * The portals (render_portal_enter): a mesh drawn inside one that shows
+     * nothing in the part of the screen the portal takes is left out.
+     */
+    RENDER_CULL_PORTALS = 1 << 2,
     /** All of them. */
-    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM
+    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM | RENDER_CULL_OCCLUDERS |
+                          RENDER_CULL_PORTALS
 } render_cull_t;
 
 /** What a frame's render_mesh_xform calls did with their meshes. */
@@ -314,6 +326,10 @@ typedef struct render_mesh_stats {
     uint32_t meshes;
     /** Of them, the ones RENDER_CULL_FRUSTUM left out. */
     uint32_t frustum;
+    /** The ones RENDER_CULL_OCCLUDERS left out. */
+    uint32_t occluders;
+    /** The ones RENDER_CULL_PORTALS left out. */
+    uint32_t portals;
     /** The points transformed: those of the meshes not left out. */
     uint32_t points;
 } render_mesh_stats_t;
@@ -413,6 +429,24 @@ static_assert(sizeof(texture_t) == 4);
  * is drawn with more, however its texture_pieces_t was filled (#375). Rows
  * have no limit of their own: two rows of points are held, however many */
 #define TEXTURE_PIECES_COLUMNS_MAX 8
+
+/** A lookup table of a group of lamps (#1010), as satasset writes them in
+ * <symbol>_lamps_<group>: where it is, what the group's light gives the faces
+ * drawn with it, and its colours with the group at its most. lamp_group_set
+ * (mic3d.h) writes it for a level */
+typedef struct lamp_table {
+    /** Its place in VDP1 VRAM, in CMDCOLR's 8 bytes, counted from the start of <symbol>_characters. */
+    uint16_t vram_index;
+    /** The part of the colours that is the group's, a channel, 0 to 31. */
+    rgb1555_t light;
+    /** The 16 colours; one of 0 is the transparent code. */
+    rgb1555_t colors[16];
+} lamp_table_t;
+
+static_assert(sizeof(lamp_table_t) == 36);
+
+/** The most of a group's level: its lamps lit as satasset baked them */
+#define LAMP_LEVEL_MAX 256
 
 /** A texture's character cut in pieces of one size, for a face drawn as
  * columns x rows faces, each with its own piece (#147). They follow one

@@ -4,14 +4,16 @@
  *                  (RENDER_CULL_NONE) and with it, whose command lists in VDP1 VRAM must be the same, with the counts
  *                  of what it left out. cull.py runs it and checks the record it leaves in VDP2 VRAM; the page shows
  *                  the same for a console.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: its random numbers in random.h, shared with hide.c)
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 #include <mic3d.h>
 #include "cull.h"
+#include "random.h"
 
 #ifndef MIC3D_CULL_MODE
 #define MIC3D_CULL_MODE CULL_MODE_NORMAL
@@ -77,30 +79,6 @@ static attribute_t _attributes[CULL_FACES];
 static mesh_t _meshes[CULL_MESHES];
 static fix16_mat43_t _worlds[CULL_MESHES];
 
-static uint32_t _random_state = CULL_SEED;
-
-static uint32_t
-_random(void)
-{
-	uint32_t x = _random_state;
-
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
-	_random_state = x;
-
-	return x;
-}
-
-// A fix16 from least to most, in fix16: 256 steps of a unit are enough, and the product fits 32 bits.
-static fix16_t
-_random_fix16(int32_t least, int32_t most)
-{
-	const uint32_t span = (uint32_t)(most - least) >> 8;
-
-	return least + (fix16_t)((uint32_t)(((uint64_t)_random() * span) >> 32) << 8);
-}
-
 static fix16_t
 _units(int32_t units)
 {
@@ -115,17 +93,17 @@ _mesh_fill(uint32_t m)
 	fix16_vec3_t extent;
 	fix16_vec3_t middle;
 
-	extent.x = _random_fix16(_units(1), _units(CULL_EXTENT_MAX));
-	extent.y = _random_fix16(_units(1), _units(CULL_EXTENT_MAX));
-	extent.z = _random_fix16(_units(1), _units(CULL_EXTENT_MAX));
-	middle.x = _random_fix16(_units(-CULL_OFFSET_MAX), _units(CULL_OFFSET_MAX));
-	middle.y = _random_fix16(_units(-CULL_OFFSET_MAX), _units(CULL_OFFSET_MAX));
-	middle.z = _random_fix16(_units(-CULL_OFFSET_MAX), _units(CULL_OFFSET_MAX));
+	extent.x = random_fix16(_units(1), _units(CULL_EXTENT_MAX));
+	extent.y = random_fix16(_units(1), _units(CULL_EXTENT_MAX));
+	extent.z = random_fix16(_units(1), _units(CULL_EXTENT_MAX));
+	middle.x = random_fix16(_units(-CULL_OFFSET_MAX), _units(CULL_OFFSET_MAX));
+	middle.y = random_fix16(_units(-CULL_OFFSET_MAX), _units(CULL_OFFSET_MAX));
+	middle.z = random_fix16(_units(-CULL_OFFSET_MAX), _units(CULL_OFFSET_MAX));
 
 	for (uint32_t i = 0; i < CULL_POINTS; i++) {
-		_points[m][i].x = middle.x + _random_fix16(-extent.x, extent.x);
-		_points[m][i].y = middle.y + _random_fix16(-extent.y, extent.y);
-		_points[m][i].z = middle.z + _random_fix16(-extent.z, extent.z);
+		_points[m][i].x = middle.x + random_fix16(-extent.x, extent.x);
+		_points[m][i].y = middle.y + random_fix16(-extent.y, extent.y);
+		_points[m][i].z = middle.z + random_fix16(-extent.z, extent.z);
 	}
 
 	mesh_bound_make(&_meshes[m]);
@@ -163,7 +141,7 @@ _world_fill(uint32_t m, uint32_t kind, const fix16_mat33_t *camera, uint32_t far
 	fix16_mat33_identity(&shape);
 	switch (kind) {
 	case 1: {
-		const fix16_t scale = _random_fix16(FIX16(0.25), FIX16(4.0));
+		const fix16_t scale = random_fix16(FIX16(0.25), FIX16(4.0));
 
 		shape.row[0].x = scale;
 		shape.row[1].y = scale;
@@ -171,29 +149,29 @@ _world_fill(uint32_t m, uint32_t kind, const fix16_mat33_t *camera, uint32_t far
 		break;
 	}
 	case 2:
-		shape.row[0].x = _random_fix16(FIX16(0.5), FIX16(4.0));
-		shape.row[1].y = _random_fix16(FIX16(0.5), FIX16(4.0));
+		shape.row[0].x = random_fix16(FIX16(0.5), FIX16(4.0));
+		shape.row[1].y = random_fix16(FIX16(0.5), FIX16(4.0));
 		break;
 	case 3:
-		shape.row[0].y = _random_fix16(FIX16(-2.0), FIX16(2.0));
-		shape.row[1].z = _random_fix16(FIX16(-2.0), FIX16(2.0));
+		shape.row[0].y = random_fix16(FIX16(-2.0), FIX16(2.0));
+		shape.row[1].z = random_fix16(FIX16(-2.0), FIX16(2.0));
 		break;
 	default:
 		break;
 	}
 
-	fix16_mat33_x_rotate(&shape, (angle_t)_random(), &turned);
-	fix16_mat33_y_rotate(&turned, (angle_t)_random(), &shape);
-	fix16_mat33_z_rotate(&shape, (angle_t)_random(), &turned);
+	fix16_mat33_x_rotate(&shape, (angle_t)random_next(), &turned);
+	fix16_mat33_y_rotate(&turned, (angle_t)random_next(), &shape);
+	fix16_mat33_z_rotate(&shape, (angle_t)random_next(), &turned);
 	_worlds[m].rotation = turned;
 
 	const fix16_t far = _units(VIEW_UNITS << far_level);
-	const fix16_t depth = _random_fix16(_units(-CULL_BEHIND), (far / 4) * PLACE_DEPTH_QUARTERS);
+	const fix16_t depth = random_fix16(_units(-CULL_BEHIND), (far / 4) * PLACE_DEPTH_QUARTERS);
 	const fix16_t across = orthographic ? (ortho_scale / 2) : ((depth < 0) ? -depth : depth);
 	const fix16_t side = ((across / 4) * PLACE_SIDE_QUARTERS) + _units(CULL_EXTENT_MAX);
 
-	view.x = _random_fix16(-side, side);
-	view.y = _random_fix16(-side, side);
+	view.x = random_fix16(-side, side);
+	view.y = random_fix16(-side, side);
 	view.z = -depth;
 
 	fix16_mat33_transpose(camera, &back);
@@ -281,6 +259,7 @@ main(void)
 	RECORD[CULL_W_FIRST] = CULL_STEPS;
 
 	mic3d_init(&_workarea);
+	random_seed(CULL_SEED);
 
 	for (uint32_t f = 0; f < CULL_FACES; f++) {
 		_polygons[f].flags.sort_type = SORT_TYPE_CENTER;
@@ -302,23 +281,23 @@ main(void)
 	}
 
 	for (uint32_t step = 0; step < CULL_STEPS; step++) {
-		const bool orthographic = ((_random() & 3) == 0);
-		const uint32_t far_level = _random() % 3;
-		const fix16_t ortho_scale = _random_fix16(_units(50), _units(400));
+		const bool orthographic = ((random_next() & 3) == 0);
+		const uint32_t far_level = random_next() % 3;
+		const fix16_t ortho_scale = random_fix16(_units(50), _units(400));
 		fix16_mat43_t * const camera = camera_matrix_get();
 
 		fix16_mat43_identity(camera);
-		fix16_mat33_y_rotate(&camera->rotation, (angle_t)_random(), &camera->rotation);
+		fix16_mat33_y_rotate(&camera->rotation, (angle_t)random_next(), &camera->rotation);
 
 		camera_type_set(orthographic ? CAMERA_TYPE_ORTHOGRAPHIC : CAMERA_TYPE_PERSPECTIVE);
-		render_perspective_set((angle_t)(DEG2ANGLE(40.0f) + (_random() % DEG2ANGLE(70.0f))));
+		render_perspective_set((angle_t)(DEG2ANGLE(40.0f) + (random_next() % DEG2ANGLE(70.0f))));
 		render_orthographic_set(ortho_scale);
-		render_near_level_set(_random() % 8);
+		render_near_level_set(random_next() % 8);
 		render_far_level_set(far_level);
 		render_sort_depth_set(_sort_lists, CULL_SORT_LISTS);
 		// The near plane moved after the sort lists were worked out from the last one: both tell a point then.
-		if ((_random() & 7) == 0) {
-			render_near_level_set(_random() % 8);
+		if ((random_next() & 7) == 0) {
+			render_near_level_set(random_next() % 8);
 		}
 
 		for (uint32_t m = 0; m < CULL_MESHES; m++) {

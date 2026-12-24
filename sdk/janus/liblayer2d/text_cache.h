@@ -87,14 +87,31 @@ typedef enum text_cache_result {
 	TEXT_CACHE_FULL
 } text_cache_result_t;
 
+/// The glyphs of a frame whose place is kept from finding them to drawing them, and to the next frame, whose text is
+/// most often the same: a screen of 16 columns by 16 rows, or 18 by 14. The ones past them are drawn too, at the cost
+/// of searching for them twice.
+#define TEXT_CACHE_PLACED_MAX 256
+
+/// One of them: the cache's.
+typedef struct text_cache_placed {
+	/** The number of the record that holds the glyph. */
+	uint16_t record;
+	/** The column it is drawn at. */
+	int16_t x;
+	/** The row it is drawn at. */
+	int16_t y;
+} text_cache_placed_t;
+
 /// A font drawn from a cache. The fields are the cache's; text_cache_* is how they are used.
 typedef struct text_cache {
 	/** The font, its glyphs in work RAM, and where its colours are; glyph_base is unused. */
 	text_vdp1_t text;
-	/** The glyphs held in VDP1 VRAM, each keyed by its number in the font. */
+	/** The glyphs held in VDP1 VRAM, each keyed by its character; its record's user is its number in the font. */
 	texture_cache_t cache;
-	/** The different glyphs the current frame has used. */
-	uint32_t used;
+	/** The glyphs the current frame has drawn, in order, and past placed_count the frame before's. */
+	text_cache_placed_t placed[TEXT_CACHE_PLACED_MAX];
+	/** How many the current frame has drawn. */
+	uint32_t placed_count;
 } text_cache_t;
 
 /// Takes room in VDP1 VRAM for glyph_count glyphs of the font and for its 16 colours (sprite_vram_alloc), and writes the
@@ -148,10 +165,12 @@ void text_cache_frame_next(text_cache_t *cache);
 /// them): first every glyph it uses is found in the cache or copied there, then its sprites are added. When the cache
 /// can't hold them all nothing is drawn, and the glyphs it did copy stay for the next frame's try.
 ///
-/// Its cost is a search of the font's table and of the cache for each character, and for each glyph it has to copy a
-/// write of glyph_size bytes to VDP1 VRAM by the CPU, which waits while the VDP1 reads it: a new page's glyphs are all
-/// copied in its first frame. The string's first 256 characters are searched once, the ones past them twice.
-//? Not measured on the console. On the native, 208 characters of 645 take about half a field of the master.
+/// Its cost: a character that is where the frame before had one, the n-th drawn the same as then, takes one look; any
+/// other a search of the cache, and one that isn't there a search of the font's table and a write of glyph_size bytes to
+/// VDP1 VRAM by the CPU, which waits while the VDP1 reads it: a new page's glyphs are all copied in its first frame. The
+/// frame's glyphs past TEXT_CACHE_PLACED_MAX are searched twice.
+//? Not measured on the console. On the native, 208 characters of a font of 645 take 134,000 cycles of the master, under a
+//? third of a field, once the page is up, and 744,000 in its first frame.
 ///
 /// @param cache The cache.
 /// @param utf8 The string to draw.
@@ -172,6 +191,31 @@ void text_cache_frame_next(text_cache_t *cache);
 /// draw_list_submit();
 /// @endcode
 text_cache_result_t text_cache_draw(text_cache_t *cache, const char *utf8, int16_t x, int16_t y, uint16_t depth);
+
+/// As text_cache_draw, but only the glyphs with a dot in box are drawn and take room in the cache, as text_vdp1_draw_cut
+/// (text.h) cuts a string: the pen may start and run anywhere.
+///
+/// @param cache The cache.
+/// @param utf8 The string to draw.
+/// @param x The pen's starting column, which may be outside the box.
+/// @param y The pen's starting row, which may be outside the box.
+/// @param box The region whose dots a glyph must touch to be drawn.
+/// @param depth The sprite depth every kept glyph is drawn at.
+/// @return TEXT_CACHE_DRAWN, or why nothing was drawn.
+///
+/// ### Example
+/// @code{.c}
+/// extern text_cache_t text; // from text_cache_init
+/// extern const char *credits;
+/// extern int32_t scrolled;
+/// const text_box_t screen = { 0, 0, 319, 223 };
+/// text_cache_frame_next(&text);
+/// draw_list_begin(NULL);
+/// text_cache_draw_cut(&text, credits, 16, 224 - scrolled, &screen, 0);
+/// draw_list_submit();
+/// @endcode
+text_cache_result_t text_cache_draw_cut(text_cache_t *cache, const char *utf8, int32_t x, int32_t y,
+    const text_box_t *box, uint16_t depth);
 
 __END_DECLS
 

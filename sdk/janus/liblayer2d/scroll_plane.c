@@ -5,9 +5,10 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.1.8
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     22-12-2026 (0.1.8: the streaming's pattern names from what the plane fixes, #944)
+ *    Modified:     24-12-2026 (0.2.0: plane_map_update, and a tile set left empty for the program to write, #1008)
+ *                  22-12-2026 (0.1.8: the streaming's pattern names from what the plane fixes, #944)
  *                  21-12-2026 (0.1.7: a jump of whole periods of the map in its page writes nothing, #861)
  *                  21-12-2026 (0.1.6: the tiles that enter and the lines' table without a division or a test each,
  *                  #929)
@@ -325,6 +326,17 @@ _copy16(uint32_t vram, const void *data, uint32_t bytes)
 	}
 }
 
+// bytes: a multiple of 4.
+static void
+_zero(uint32_t vram, uint32_t bytes)
+{
+	volatile uint32_t * const clear = (volatile uint32_t *)VDP2_VRAM_ADDR(0, vram);
+
+	for (uint32_t i = 0; i < (bytes / 4); i++) {
+		clear[i] = 0;
+	}
+}
+
 // #125. Whether the plane shows rows or columns its scroll's window doesn't hold, and whether its map fills its page.
 static bool
 _moves_rows(const plane_t *plane)
@@ -388,7 +400,7 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 		(void)_bitmap_size(plane);
 		return;
 	}
-	assert(((plane->tiles != NULL) && (plane->tile_count > 0)) || !"plane: cells and no tiles");
+	assert((plane->tile_count > 0) || !"plane: cells and no tiles");
 	assert(((uint32_t)plane->tile_count * _tile_bytes(plane) <= PLANE_BANKS_BANK_SIZE) ||
 	    !"plane: a tile set larger than a bank");
 	assert(((plane->map != NULL) && (plane->map_width > 0) && (plane->map_height > 0)) ||
@@ -732,11 +744,7 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 			const uint8_t size = _bitmap_size(plane);
 			const uint32_t stride = (uint32_t)_BITMAP_W[size] * _BITS[plane->colours] / 8;
 			const uint32_t row = (uint32_t)plane->picture_width * _BITS[plane->colours] / 8;
-			volatile uint32_t * const clear = (volatile uint32_t *)VDP2_VRAM_ADDR(0, state->cg_vram);
-
-			for (uint32_t i = 0; i < (_bitmap_bytes(plane) / 4); i++) {
-				clear[i] = 0;
-			}
+			_zero(state->cg_vram, _bitmap_bytes(plane));
 			for (uint32_t y = 0; (plane->picture != NULL) && (y < plane->picture_height); y++) {
 				_copy16(state->cg_vram + y * stride, (const uint8_t *)plane->picture + y * row, row);
 			}
@@ -750,7 +758,13 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 
 			vdp2_scrn_bitmap_format_set(&format);
 		} else {
-			_copy16(state->cg_vram, plane->tiles, (uint32_t)plane->tile_count * _tile_bytes(plane));
+			const uint32_t tile_bytes = (uint32_t)plane->tile_count * _tile_bytes(plane);
+
+			if (plane->tiles != NULL) {
+				_copy16(state->cg_vram, plane->tiles, tile_bytes);
+			} else {
+				_zero(state->cg_vram, tile_bytes);
+			}
 			// The supplement's palette bits 6-4 (16 colours) come, in Janus, from the palette base's palette
 			// number: the map's shared bits, as a colour RAM address of that palette number (in the mode's layout:
 			// Janus reads mode 2's at four bytes an entry, #309).
@@ -865,6 +879,40 @@ plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	}
 	state->window_x = nx;
 	state->window_y = ny;
+}
+
+void
+plane_map_update(plane_layer_t *layer, vdp2_scrn_t screen, uint16_t column, uint16_t row, uint16_t width,
+    uint16_t height)
+{
+	assert(layer != NULL);
+	const plane_state_t * const state = &layer->nbg[_screen_index(screen)];
+	const plane_t * const plane = state->plane;
+
+	assert((plane != NULL) || !"plane: no plane on that screen");
+	assert(!plane->bitmap || !"plane: a bit map has no map");
+	assert(((((uint32_t)column + width) <= plane->map_width) && (((uint32_t)row + height) <= plane->map_height)) ||
+	    !"plane: a box outside the map");
+	const int32_t right = state->window_x + state->page_tiles;
+	const int32_t bottom = state->window_y + state->page_tiles;
+	// The map repeats past its edges, so the page holds the box once each map_width x map_height tiles: from the copy
+	// that starts at the window's first tile or before it, what the window has of each.
+	const int32_t first_x = state->window_x - _mod(state->window_x - column, plane->map_width);
+	const int32_t first_y = state->window_y - _mod(state->window_y - row, plane->map_height);
+
+	for (int32_t y = first_y; y < bottom; y += plane->map_height) {
+		const int32_t y0 = (y > state->window_y) ? y : state->window_y;
+		const int32_t y1 = ((y + height) < bottom) ? (y + height) : bottom;
+
+		for (int32_t x = first_x; (x < right) && (y0 < y1); x += plane->map_width) {
+			const int32_t x0 = (x > state->window_x) ? x : state->window_x;
+			const int32_t x1 = ((x + width) < right) ? (x + width) : right;
+
+			if (x0 < x1) {
+				_window_write(state, x0, y0, x1 - x0, y1 - y0);
+			}
+		}
+	}
 }
 
 // #125.

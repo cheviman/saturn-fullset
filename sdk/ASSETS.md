@@ -114,6 +114,11 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/viewer/model.mtl` | made for this repository (fa2d886, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.obj` | made for this repository (fa2d886, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.png` | made for this repository (fa2d886, #86) | CC0-1.0 |
+| `sdk/tests/bench/check/cpu/check/expected.png` | made for this repository: `bench_still`'s frame 1050 on the native, `janus check --accept` (#698) | CC0-1.0 |
+| `sdk/tests/bench/check/fill/check/expected.png` | made for this repository: `bench_still`'s frame 1355 on the native, `janus check --accept` (#698) | CC0-1.0 |
+| `sdk/tests/bench/check/load/check/expected.png` | made for this repository: `bench_still`'s frame 2300 on the native, `janus check --accept` (#698) | CC0-1.0 |
+| `sdk/tests/bench/check/mixed/check/expected.png` | made for this repository: `bench_still`'s frame 1660 on the native, `janus check --accept` (#698) | CC0-1.0 |
+| `sdk/tests/bench/check/texture/check/expected.png` | made for this repository: `bench_still`'s frame 1960 on the native, `janus check --accept` (#698) | CC0-1.0 |
 | `sdk/tests/file/data/UPPER.TXT` | made for this repository (030759b, #195) | CC0-1.0 |
 | `sdk/tests/file/data/hello.txt` | made for this repository (030759b, #195) | CC0-1.0 |
 | `sdk/tests/font_file/bitmap/chars.txt` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |

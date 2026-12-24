@@ -56,8 +56,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `drawText(const char *text, int x, int y, Color color)` — built-in 8×8 ASCII font; VDP1 sprite per char. 1 command, 64 dots, ~800 cycles/char on screen. Off-screen chars add no command. >16 colours asserts.
 - `measureText(const char *text)` — width of longest line in dots (8/char). No chip; ~300 cycles/char.
 - `loadFont(const struct text_font *font, const uint16_t *palette, int spacing)` — loads custom font into VDP1 VRAM. Assert if it doesn't fit.
+- `loadFontCache(const struct text_font *font, const uint16_t *palette, int spacing, int characters)` — a font too large for VDP1 VRAM (Japanese): the glyphs stay in work RAM, VDP1 VRAM holds `characters` of them. More different characters in a frame: assert in `drawTextFont`.
 - `unloadFont(Font font)` — frees font's VDP1 VRAM. Assert if not loaded or used this frame.
-- `drawTextFont(Font font, const char *text, int x, int y)` — draws text in custom font; VDP1 sprite per glyph. Cost like `drawText`.
+- `drawTextFont(Font font, const char *text, int x, int y)` — draws text in custom font, from `loadFont` or `loadFontCache`; VDP1 sprite per glyph. Cost like `drawText`. True; false only in `FRAME_SYNC_FIELD` when a `loadFontCache` can't hold this frame's characters and the one before's (drawn the next frame).
 
 ## Sprites
 - `SpriteAsset` — struct describing a satasset sheet (data, palette, frame size, bpp, etc.).

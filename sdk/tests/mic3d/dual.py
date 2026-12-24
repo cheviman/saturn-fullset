@@ -7,9 +7,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
               photo is compared with (against the console's own with --console). --costs prints what the split's
               hand-off cost (mic3d_dual_costs), and --pad checks its control (mic3d_dual_costs_pad).
-Version:      0.4.1
+Version:      0.5.1
 Created:      27-11-2026
-Modified:     24-12-2026 (0.4.1: --pad counts a pad a job, not a start, #600),
+Modified:     24-12-2026 (0.5.1: --pad counts a pad a job, not a start, #600),
+              24-12-2026 (0.5.0: --deferred, #884),
               24-12-2026 (0.4.0: --costs and --pad read mic3d_dual_costs' record, #600),
               24-12-2026 (0.3.2: --console's help takes the build and the date from beside CONSOLE, #601),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
@@ -32,6 +33,9 @@ over every step's master-alone hash) are printed as info:. --console checks them
 (CONSOLE, built at CONSOLE_BUILD): those discs came after #381 moved the clear polygon's first row
 into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
 
+--deferred runs a disc of #884's scenes, whose faces are cut, drawn as pieces or turned, which only the master can work
+out: it prints how many of the slave's faces a frame it leaves, and the split's time isn't judged.
+
 --costs reads what mic3d_dual_costs writes after the record (dual.h's DUAL_W_COSTS and DUAL_W_PURGE, #328) and prints
 it by step and as page 1 does, a step's mean with page 1's integer divisions. --pad is its control's check, on
 mic3d_dual_costs_pad, whose slave holds each job DUAL_PAD_TICKS longer once the master waits for it: it also runs the
@@ -40,7 +44,7 @@ times DUAL_PAD_TICKS) within PAD_TOLERANCE, with the master's own work moved no 
 code is the same, but for OWN_TOLERANCE. The split isn't faster there, so that check is left out. Given
 mic3d_dual_costs.cue itself, --pad must fail: nothing grew.
 
-    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--console] [--out FOLDER] [emulator options]
+    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--deferred] [--console] [--out FOLDER] [emulator options]
     py sdk/tests/mic3d/dual.py <mic3d_dual_costs.cue> --costs [--out FOLDER] [emulator options]
     py sdk/tests/mic3d/dual.py <mic3d_dual_costs_pad.cue> --pad [--out FOLDER] [emulator options]
 """
@@ -235,6 +239,8 @@ def main():
 	parser = argparse.ArgumentParser(description="libmic3d's test disc on both SH-2's: the record's checks against the dump's VDP1 VRAM.")
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
+	parser.add_argument("--deferred", action="store_true",
+		help="a disc of the faces the slave leaves to the master (mic3d_dual_cut, _pieces, _turned)")
 	parser.add_argument("--console", action="store_true",
 		help=f"check the first and fold hashes against the console's ({CONSOLE_DATE}, discs built at {CONSOLE_BUILD})")
 	parser.add_argument("--costs", action="store_true", help="mic3d_dual_costs.cue: also print the split's hand-off costs")
@@ -402,7 +408,15 @@ def main():
 			sum_alone += alone
 			sum_split += split
 			sum_slave += slave
-		if not args.stale and not args.pad:
+		if args.deferred:
+			# The scenes the slave leaves to the master (#884): what split saves there is what is read, whatever it is.
+			deferred, joined = struct.unpack_from(">2I", vram2, off + h["DUAL_W_DEFERRED"] * 4)
+			print(f"info: the slave left {deferred / h['DUAL_STEPS']:.1f} faces a frame to the master and worked out "
+				f"{joined / h['DUAL_STEPS']:.1f}; split faster in {faster} of {h['DUAL_STEPS']} steps")
+			if deferred == 0:
+				print("FAIL: no face left to the master")
+				failed = True
+		elif not args.stale and not args.pad:
 			if faster * 4 < h["DUAL_STEPS"] * 3:
 				print(f"FAIL: split faster in only {faster} of {h['DUAL_STEPS']} steps")
 				failed = True

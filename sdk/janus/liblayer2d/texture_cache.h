@@ -314,6 +314,25 @@ uint32_t texture_cache_frame_get(const texture_cache_t *cache);
 /// @endcode
 texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2);
 
+/// Marks a texture as used by the current frame, as a hit of texture_cache_find() without its search: for a program that
+/// kept the record from the frame before and has checked that its key is still the one it draws. A record whose texture
+/// was evicted, and not placed again since, still has its old key: a program that keeps one longer than the kept frames
+/// finds the texture again instead.
+///
+/// @param cache The cache.
+/// @param texture The texture's record.
+///
+/// ### Example
+/// @code{.c}
+/// extern texture_cache_t cache; // from texture_cache_init
+/// extern texture_cache_entry_t *last; // what texture_cache_find gave in the frame before
+/// extern uint32_t picture;
+/// if (last->key[0] == picture) {
+/// 	texture_cache_use(&cache, last);
+/// }
+/// @endcode
+void texture_cache_use(texture_cache_t *cache, texture_cache_entry_t *texture);
+
 /// Places a texture of size bytes, rounded up to TEXTURE_CACHE_UNIT, under this key, marked as used by the current
 /// frame. A gap that fits takes it, at the gap's start: one of the smallest sizes that fit (TEXTURE_CACHE_GAP_LISTS),
 /// not always the smallest. When none fits, the oldest evictable textures (last used before the kept frames) are

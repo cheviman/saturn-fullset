@@ -344,7 +344,8 @@ come on top of this (the SDK milestone's issues).
    compares it with the same match worked out by its rules: the native's hash of each frame (`--frame-hashes`),
    and a sound for each bounce and point. `features.py` checks the tile maps, cameras and animations, the scenes,
    actions and collisions, liblayer2d's shapes and registers beside the layer's, the music, the text that runs
-   off the screen and past -1024..1023 (#373, with the commands each part adds), and a tile map loaded in the
+   off the screen and past -1024..1023 (#373, with the commands each part adds), the same text with a font drawn from
+   a cache of the characters it shows (`loadFontCache`, #1009), and a tile map loaded in the
    middle of a frame, in a scene's enter and after `unloadTileMaps` (#374), with its control discs: each control
    must fail with the text `features.py` names for it, so one that asserts or doesn't start fails the script. `limits.py` runs two discs for each limit, one past it, which must stop on the assert that names it, and
    one at it, which must run; `sheet_align`'s past disc is a sheet padded to 8 bytes, as satasset padded one before
@@ -772,18 +773,25 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The Japanese text sample (#696), [`samples/japanese`](samples/japanese): `ja.po`'s twelve pages, 645 different
-   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn from a
-   cache of 240 glyphs in VDP1 VRAM (`text_cache.h`). `japanese.py` draws every page from the font file and `ja.po`, with
-   line breaking rules of its own, and finds every frame of the run equal to its page's, or empty in the one frame two
-   pages that don't fit the cache together take to turn; it also finds in the font the build made the characters the
-   pages use and no other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
-   `japanese_small` has a cache of 60: a page that needs more isn't drawn, not even in part, over a red screen, and the
-   others are. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
+   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn by
+   libgame2d's `drawTextFont`, as any other font, from a cache of 240 glyphs in VDP1 VRAM (`loadFontCache`, #1009).
+   `japanese.py` draws every page from the font file and `ja.po`, with line breaking rules of its own, and finds every
+   frame of the run equal to its page's; it also finds in the font the build made the characters the pages use and no
+   other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
+   `japanese_small` has a cache of 64: the four pages before the first that needs more are drawn, and that one stops the
+   program on the assert that says so, with nothing of it drawn. `japanese_plane` shows the same pages, dot for dot, on a
+   scroll screen with no VDP1 command, its VDP2 VRAM with room for 240 glyphs (`text_plane.h`, #1008):
+   `japanese_plane_all` has room for all of them, and `japanese_plane_small` for 60, where a page that needs more isn't
+   shown, not even in part, over a red screen. `japanese_plane_moved` is its control. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
 
    ```
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same build/sdk/samples/japanese/japanese_sjis.cue
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_small.cue --small
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_moved.cue
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane.cue --plane 240
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane_all.cue --plane 660
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane_small.cue --plane 60
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane_moved.cue --plane 240
    ```
 
    The editors sample (#691), [`samples/editors`](samples/editors): a village from a Tiled map, a cave from an LDtk level
@@ -1300,6 +1308,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull_control.cue build/sdk/tests/mic3d/mic3d_cull_unstretched.cue --control
    ```
 
+   A program can say what hides what (#702): `render_occluder_add` gives a flat face that hides what is behind it, and
+   between `render_portal_enter` and `render_portal_leave` only what shows inside the rectangle of the screen an opening
+   takes is transformed; portals go one inside another. `mic3d_hide` draws 200 steps of 40 meshes at random, behind two
+   occluders square to the view or one at a slant, and through one portal or two, with both cameras, each step without
+   the tests and with them, and reads both pictures from the VDP1's frame buffer: they must be the same dot for dot (a
+   portal's, inside its opening). Of the meshes with a point on the eye's side of an occluder, worked out by the disc
+   from their points, none may be left out. In `mic3d_hide_control` libmic3d is given occluders a quarter larger than
+   they are drawn and portals a quarter smaller, and pictures of both must differ. On the native (24-12-2026), 0 of 200
+   pictures different, 969 meshes left out by occluders and 1,569 by portals, 27,584 points transformed of 47,712; the
+   control, 109:
+
+   ```
+   py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide.cue
+   py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide_control.cue --control
+   ```
+
    A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
    dots across on the screen as it is told or more, with a margin on the way back to a finer one. `mic3d_level` takes a
    model of 64, 9 and 1 faces away from the camera and back, turned and twice as large, and with the orthographic
@@ -1349,6 +1373,21 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked.cue
    py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked_control.cue --control
+   ```
+
+   A lamp of that list can name a group, and `lamp_group_set` gives the group a level while the program runs (#1010): it
+   writes the lookup tables of the 16-colour faces the group lights, a table for each of 8 lights and each picture's table
+   at most, however many the faces. `<SYMBOL>_LAMPS_<GROUP>_WORDS` is that number, and satasset prints it. A face follows
+   the group that lights it the most: lamps that reach the same faces are best in one group. The program calls it between
+   `vdp1_sync_wait()` and the next `vdp1_sync_render()`, when the VDP1 reads no table. `mic3d_lamps` draws a room as it was
+   baked and beside it with one lamp off and another turned down; it switches the first every frame and reads each frame
+   back from the frame buffer, which must be the lit room or the unlit one, whole. `lamps.py` works out every table and the
+   light on every corner. The control switches the lamp by the other group's tables. On the native (24-12-2026) the lamp's
+   256 words take the master 2,122 counts and the other's 80 take 687:
+
+   ```
+   py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps.cue
+   py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps_control.cue --control
    ```
 
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
@@ -1558,6 +1597,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs.cue --costs
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_pad.cue --pad
+   ```
+
+   The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
+   draws, one drawn as pieces (`render_subdivide_set`), and an unlit Gouraud face libmic3d turns, which take pieces,
+   commands or tables from the master's pools. Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as
+   the scene allows, and `--deferred` prints how many are left: on the native (24-12-2026), `mic3d_dual_cut` 26.0 faces
+   a frame of 175.0 (14,178 us alone, 12,330 split, 1.15), `mic3d_dual_pieces` 240.0 of 240.0 (120,444 and 124,105,
+   0.97) and `mic3d_dual_turned` 33.1 of 214.4 (7,094 and 6,713, 1.06). `demo3d` leaves 2. The lists of the two are
+   equal in 32 of 32 steps:
+
+   ```
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --deferred
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_pieces.cue --deferred
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_turned.cue --deferred
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
@@ -1862,7 +1915,9 @@ and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's 
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
 language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
-in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample).
+in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs: libgame2d's `loadFontCache`, or liblayer2d's
+`text_cache.h` (#696, #1009, the japanese sample); on a scroll screen, `text_plane.h` (#1008) keeps the glyphs a page
+shows in VDP2 VRAM.
 A map or a sprite can be the editor's own file (#691, the editors sample): a Tiled map (`.tmj`, `.tmx`), an LDtk project
 (`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) goes to the same picture formats as a PNG, one layer of it with
 `LAYER` and one level with `LEVEL`, and has tables besides: `FORMAT objects` (positions, types, shapes and custom
@@ -3529,6 +3584,84 @@ Built as a project like field_length.
 python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
 ```
+
+What a `mac.l` and a `dmuls.l` take with no other instruction after them and with one, two and three (#954):
+[`tests/mult_timing`](tests/mult_timing), a disc for the console. The SH7604 manual gives them 3 and 2 states, up to 4
+"when there is contention with preceding or following instructions" (table 2.13): what other instructions can do in
+that time decides whether libmic3d's loop over the points is worth interleaving. Each loop of eight is timed against
+the same one with a `nop` in the multiplication's place, and the table's one page has both: the control's figures must
+be the instructions' own states (1, 2, 3 and 4; with the `sts` 1 more). A figure that falls from left to right is time
+the console gives back. The native charges 4 whatever comes after (cheviman/saturn-chevoz#327), so
+`tests/mult_timing.py` checks there that the disc measures that, plus the cycle of a `mac.l` at 4n + 2 (#75), and its
+control, which expects 2, must fail every figure:
+
+```
+cmake --build build/sdk --target mult_timing_disc
+python3 sdk/tests/mult_timing.py build/sdk
+python3 sdk/tests/mult_timing.py build/sdk --control
+```
+
+### The benchmark
+
+What every change made for speed is measured with (#698): [`tests/bench`](tests/bench), one disc with five fixed
+scenes on our libraries and our own assets, and `tests/bench.py`, which runs it on the native and compares two builds.
+
+| Scene | What it is | What it is bound by |
+|---|---|---|
+| `cpu` | 120 small lit meshes, 1,280 faces, each turning | the transform, the light and the sort on the SH-2s |
+| `fill` | 8 textured quads that cover the screen several times | the VDP1's drawing |
+| `mixed` | the 3D tech demo's valley, its camera once round (its own code, included) | what a game's frame has |
+| `texture` | 768 KB of pictures through the 431 KB of VDP1 VRAM, 24 KB new a frame | the texture cache and its copies |
+| `load` | #34's sources and three files of a game's size, packed, read from the disc | the drive and the unpacking |
+
+Each drawn scene is 64 frames of a path that goes by frames drawn, not by time, so a slower build draws the same
+pictures. A frame gives the master's time drawing (`draw`: libmic3d's calls, `render_end` and the texture's copies) and
+in all (`work`), the slave's, the VDP1's, the fields it took, commands, faces, bytes copied and memory.
+
+A change is measured against the discs kept from before it, or against a build of another tree:
+
+```
+cmake --build build/sdk --target bench_disc
+python3 sdk/tests/bench.py build/sdk --save build/bench/before
+#   ... the change, and the target again
+python3 sdk/tests/bench.py build/bench/before build/sdk                     # all of it
+python3 sdk/tests/bench.py other/build/sdk build/sdk --scene cpu            # one scene
+python3 sdk/tests/bench.py build/sdk --define render.c:NAME=1 --scene cpu   # one tree, B with a define
+```
+
+It links each side four times, each with its functions in another order (`tests/placement.py`, #880), as where two
+functions fall in the cache moves a time by some per cent, runs them A B B A, and prints each figure's median and
+spread on both sides, the difference and how many orders went up and down. It says slower or faster only when all the
+orders agree; for a change under a per cent, `--orders 8`. It also says whether every run drew the same pictures. Its two controls: a build against itself must have
+no difference, and one with a loop in every frame must be slower.
+
+```
+python3 sdk/tests/bench.py build/sdk build/sdk
+python3 sdk/tests/bench.py build/sdk --control
+```
+
+`bench_still` shows one frame of each scene, and no times, so `janus check` (#658) has a picture to compare whatever the
+build's speed; [`tests/bench/check`](tests/bench/check) has a folder a scene (`fill`, `mixed`, `texture` and `load`
+are run as `cpu` is):
+
+```
+cmake --build build/sdk --target bench_still_disc
+janus check sdk/tests/bench/check/cpu --disc build/sdk/tests/bench/bench_still.cue --config sdk/tests/emulator.ini
+```
+
+[`baseline.md`](tests/bench/baseline.md) is the table of the revision it names, and `baseline.json` the figures with
+their spread. The same build again gives them back; a later one says by `--baseline check` what left the spread since:
+
+```
+python3 sdk/tests/bench.py build/sdk --baseline check
+python3 sdk/tests/bench.py build/sdk --baseline write      # when a change moved it for good
+```
+
+On a console the same disc shows its table, four pages of 8 seconds each, with the hash of the program: the times'
+median of three passes, their spread, the work and the memory, and the files. The rows stay at the start of VDP2 VRAM,
+and `bench.py --record <dump>` prints them. The native's own limits are printed with every table: the SCU DSP takes no
+time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misses at once aren't charged
+(cheviman/saturn-chevoz#227).
 
 ### Profiling zones
 

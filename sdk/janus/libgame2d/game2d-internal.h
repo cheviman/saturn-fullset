@@ -20,6 +20,7 @@
 #include "../liblayer2d/draw_list.h"
 #include "../liblayer2d/scroll_plane.h"
 #include "../liblayer2d/sprite_format.h"
+#include "../liblayer2d/text.h"
 
 #include "game2d.h"
 
@@ -83,6 +84,8 @@ typedef struct game2d_state {
 	// Called by endFrame before the frame closes, once a tile map was loaded: tile_map.c sets it, so a program
 	// without tile maps doesn't link them.
 	void (*frame_end)(void);
+	// Called by endFrame once a frame is shown, once loadFontCache loaded a font: font_cache.c sets it (#1009).
+	void (*fonts_next)(void);
 	// Called in the VBLANK-IN where a frame's VDP2 registers are committed, once a line scroll was set (#717):
 	// writes that frame's VRAM tables, so they change with the registers. shown: FRAME_SYNC_FIELD's, whose commit is
 	// the frame before's (setFrameSync); tables_keep then keeps this frame's for the next. tile_map.c sets both.
@@ -143,6 +146,16 @@ extern void __game2d_display_hold(void);
 
 // Text's part of initGame: the built-in font, put in VDP1 VRAM.
 extern void __game2d_text_init(void);
+
+// A font drawn from a cache (loadFontCache, font_cache.c, #1009). text.c calls what it does through it, so a program
+// whose fonts are all whole doesn't link the cache. draw: the string cut to the screen, whether it was drawn.
+struct game2d_font_cache {
+	bool (*draw)(struct game2d_font_cache *cache, const char *text, int32_t x, int32_t y);
+	void (*unload)(struct game2d_font_cache *cache);
+};
+
+// The screen, as liblayer2d's text cuts a string to it (text.c).
+extern const text_box_t __game2d_text_screen;
 
 // Copies to VDP1 VRAM now, size bytes, a multiple of 4, as src and dst are.
 extern void __game2d_load(uint32_t dst, const void *src, uint32_t size);

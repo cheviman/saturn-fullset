@@ -1,0 +1,68 @@
+/**
+ *    Name:         loops.sx
+ *    Description:  The multiplier's timing disc's kernels (#954): eight MAC.L or DMULS.L a loop with 0 to 3 other
+ *                  instructions after each, and the same loops with a NOP in their place.
+ *    Version:      0.1.0
+ *    Created:      24-12-2026
+ *    Modified:     24-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "mult_timing_test.h"
+
+/* Each is void f(uint32_t iterations, const int32_t *a, const int32_t *b): the count in R4 (at least 1), the MAC.L's
+ * operands at R5 and R6, whose first ones are the DMULS.L's too. The loop starts on a cache line (16 bytes) and its first
+ * unit at 8 bytes from there, or 10 in the ODD rows. */
+
+	.text
+
+	.macro	KERNEL name, gap, sts, odd, op:vararg
+	.align	4
+	.global	_\name
+_\name:
+	mov.l	@r5,r1
+	mov.l	@r6,r2
+	add	#MT_REWIND,r5
+	add	#MT_REWIND,r6
+	clrmac
+	mov	#0,r3
+	nop
+	nop
+1:	dt	r4
+	add	#-MT_REWIND,r5
+	add	#-MT_REWIND,r6
+	nop
+	.if	\odd
+	nop
+	.endif
+	.rept	MT_UNITS
+	\op
+	.rept	\gap
+	add	#1,r3
+	.endr
+	.if	\sts
+	sts	macl,r0
+	.endif
+	.endr
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+	.macro	ROW name, sts, odd, op:vararg
+	KERNEL	\name\()_0, 0, \sts, \odd, \op
+	KERNEL	\name\()_1, 1, \sts, \odd, \op
+	KERNEL	\name\()_2, 2, \sts, \odd, \op
+	KERNEL	\name\()_3, 3, \sts, \odd, \op
+	KERNEL	\name\()_nop_0, 0, \sts, \odd, nop
+	KERNEL	\name\()_nop_1, 1, \sts, \odd, nop
+	KERNEL	\name\()_nop_2, 2, \sts, \odd, nop
+	KERNEL	\name\()_nop_3, 3, \sts, \odd, nop
+	.endm
+
+	ROW	mt_mac, 0, 0, mac.l @r5+,@r6+
+	ROW	mt_mac_odd, 0, 1, mac.l @r5+,@r6+
+	ROW	mt_mac_sts, 1, 0, mac.l @r5+,@r6+
+	ROW	mt_dmuls, 0, 0, dmuls.l r1,r2
+	ROW	mt_dmuls_sts, 1, 0, dmuls.l r1,r2

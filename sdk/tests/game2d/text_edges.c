@@ -4,9 +4,9 @@
  *                  -1024..1023 every way, with and without a camera, in the built-in font and in one with widths, and
  *                  places near the ends of int and of int16_t. features.py works out from drawScene's calls the frame
  *                  and how many commands each part of it adds, which the bars at the bottom show.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     24-12-2026 (0.2.0: with FONT_CHARACTERS, the font with widths from a cache, #1009)
  *    Author:       Sebastian Toyos
  */
 
@@ -173,7 +173,12 @@ void
 main(void)
 {
 	initGame();
+#ifdef FONT_CHARACTERS
+	// game2d_text_cache: drawn from a cache of so many characters, the frame and the commands are the same.
+	_letters = loadFontCache(&_letters_font, letters_palette, LETTERS_SPACING, FONT_CHARACTERS);
+#else
 	_letters = loadFont(&_letters_font, letters_palette, LETTERS_SPACING);
+#endif
 
 	_repeat(_right, "R", RIGHT_CHARS);
 	strcat(_right, "\nBACK");

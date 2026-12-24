@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
  *                  measured, and mic3d_dual_costs' hand-off costs (#328). The one source for dual.c and dual.py,
  *                  which reads it.
- *    Version:      0.2.2
+ *    Version:      0.3.2
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.2.2: the slave's jobs in the costs, beside its starts, #600);
+ *    Modified:     24-12-2026 (0.3.2: the slave's jobs in the costs, beside its starts, #600);
+ *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.1: the pad from the master's wait on, #600);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
@@ -47,6 +48,9 @@
 #define DUAL_FACE_CTRL		0x0004
 #define DUAL_FACE_PMOD		0x00C4
 #define DUAL_FACE_GREY		20
+// The textured scene's (DUAL_SCENE_PIECES): a distorted sprite, of RGB code, replaced.
+#define DUAL_TEXTURED_CTRL	0x0002
+#define DUAL_TEXTURED_PMOD	0x00E8
 // libmic3d's Gouraud tables, one a face, at the start of Janus's default Gouraud partition (vdp1/vram.h: after
 // the command tables and the textures), as scene.h's SCENE_GST_VRAM.
 #define DUAL_LIGHT_GST_VRAM	0x7BFE0
@@ -127,6 +131,40 @@
 // a read on the bus the master works through: every 16 ticks they slowed the master's own work by 1.4%.
 #define DUAL_PAD_POLL_TICKS	64
 #define DUAL_DONE		0x4455414CUL	/* "DUAL" */
+
+// The deferred faces' discs (#884, MIC3D_DUAL_SCENE): the same grids and steps, but with the faces the slave can only
+// leave to the master (render.c's _face_run), as many as a scene can well have.
+//	DUAL_SCENE_LIT		mic3d_dual's own: none
+//	DUAL_SCENE_CUT		mic3d_dual_cut: the grids are the floors and the ceilings of a corridor the camera is in, of
+//				faces a row long that go past it, so the near plane and the guard planes cut one of each
+//				row, which still draws
+//	DUAL_SCENE_PIECES	mic3d_dual_pieces: every face textured and drawn as DUAL_PIECES x DUAL_PIECES pieces
+//	DUAL_SCENE_TURNED	mic3d_dual_turned: unlit Gouraud faces, the grids across the screen's sides, so libmic3d
+//				turns the ones whose corner A is out
+#define DUAL_SCENE_LIT		0
+#define DUAL_SCENE_CUT		1
+#define DUAL_SCENE_PIECES	2
+#define DUAL_SCENE_TURNED	3
+#define DUAL_PIECES		2
+// Farther than any face: all of them are drawn as pieces.
+#define DUAL_PIECES_DISTANCE	1000
+// The cut scene's grids: DUAL_CUT_LONG times as long as wide, about DUAL_CUT_Z, and off the camera's height by
+// DUAL_CUT_OFF, twice as much, and the same on the other side.
+#define DUAL_CUT_LONG		12
+#define DUAL_CUT_Z		-50
+#define DUAL_CUT_OFF		6
+// The turned scene's grids' z: nearer than the lit scene's, and past the screen's sides.
+#define DUAL_TURNED_Z		90
+// The textured faces' character, 16 dots a side of RGB code, and the unlit faces' Gouraud table, each in Janus's default
+// texture partition.
+#define DUAL_TEXTURE_VRAM	0x10000
+#define DUAL_TEXTURE_SIZE	16
+#define DUAL_PIECES_VRAM	0x10400
+#define DUAL_UNLIT_GST_VRAM	0x20000
+// After the purge's word, drawn once more split when the times are taken: the faces the slave left to the master, of the
+// steps, and the ones it worked out itself (culled ones in neither).
+#define DUAL_W_DEFERRED		(DUAL_W_PURGE + 1)
+#define DUAL_W_JOINED		(DUAL_W_DEFERRED + 1)
 
 // FNV-1a's 32-bit offset basis and prime (tests/cdda's).
 #define DUAL_FNV_OFFSET		0x811C9DC5UL

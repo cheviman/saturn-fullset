@@ -39,10 +39,10 @@
 #define MATRIX_INDEX_CAMERA 0
 #define MATRIX_INDEX_VIEW   1
 
-/* With RENDER_CPUS_SPLIT a mesh's points are the master's first half,
- * rounded up, and the slave's the rest (#115): both work out their part at
+/* With RENDER_CPUS_SPLIT a mesh's points are the master's first half
+ * (CONFIG_MIC3D_SPLIT_POINTS_SHARE), rounded up, and the slave's the rest (#115): both work out their part at
  * the same time. Then the faces (#871): the slave takes the last half of
- * them, rounded down and at most CONFIG_MIC3D_SPLIT_FACES_COUNT, the master
+ * them (CONFIG_MIC3D_SPLIT_FACES_SHARE), rounded down and at most CONFIG_MIC3D_SPLIT_FACES_COUNT, the master
  * the rest, and the master joins the slave's after its own, in face order,
  * so the command list is the one the master alone makes. A mesh of one point,
  * or one face, has no second half, so it is the master's alone. No bigger
@@ -54,6 +54,13 @@
  *? and the hand-off's purges both lean on */
 #define SPLIT_POINTS_MIN   2
 #define SPLIT_FACES_MIN    2
+/* The slave's part of so many points or faces, share in 256ths (config.h,
+ * #883): what the slave has left over is the master's */
+#define SPLIT_SHARE(count, share) (((count) * (uint32_t)(share)) / 256)
+static_assert((CONFIG_MIC3D_SPLIT_POINTS_SHARE > 0) &&
+    (CONFIG_MIC3D_SPLIT_POINTS_SHARE < 256));
+static_assert((CONFIG_MIC3D_SPLIT_FACES_SHARE >= 0) &&
+    (CONFIG_MIC3D_SPLIT_FACES_SHARE < 256));
 
 /* The near clip (#112). A face with a corner before the near plane is cut
  * in view space, where z is negative in front and w = -z is the distance in
@@ -1151,11 +1158,16 @@ _points_xform(const faces_t *faces)
     uint32_t slave_faces;
     slave_faces = 0;
 
-    if ((render->cpus == RENDER_CPUS_SPLIT) && (count >= SPLIT_POINTS_MIN)) {
-        master_count = (count + 1) / 2;
+    const uint32_t slave_points =
+        SPLIT_SHARE(count, CONFIG_MIC3D_SPLIT_POINTS_SHARE);
+
+    if ((render->cpus == RENDER_CPUS_SPLIT) && (count >= SPLIT_POINTS_MIN) &&
+        (slave_points != 0)) {
+        master_count = count - slave_points;
 
         if (faces_count >= SPLIT_FACES_MIN) {
-            slave_faces = min(faces_count / 2,
+            slave_faces = min(
+                SPLIT_SHARE(faces_count, CONFIG_MIC3D_SPLIT_FACES_SHARE),
                 (uint32_t)CONFIG_MIC3D_SPLIT_FACES_COUNT);
         }
 

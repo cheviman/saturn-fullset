@@ -1,9 +1,10 @@
 """
     Name:         satasset_mesh_light.py
     Description:  The test of the light a model carries (#957), which satasset_mesh.py runs: a glTF's COLOR_0 and the lamps
-                  of --lamps, in the Gouraud tables of its faces, entry by entry.
-    Version:      0.1.0
+                  of --lamps, in the Gouraud tables of its faces, entry by entry; and the lookup tables of a group of lamps.
+    Version:      0.2.0
     Created:      24-12-2026
+    Modified:     24-12-2026 (0.2.0: the groups of lamps whose light changes, #1010)
     Author:       Sebastian Toyos
 
     The reference is the model and the lamps themselves, worked out here: what a corner's colour must be, by the VDP1's
@@ -74,6 +75,9 @@ class Lights:
 		self.fails, self.tmp = self.c.fails, tmp
 		dots = [optimize._picture()[y][x] for y in range(16) for x in range(16)]
 		self.mean = [sum(d[k] >> 3 for d in dots) / len(dots) for k in range(3)]
+		# And of the whole picture.
+		dots = [d for row in optimize._picture() for d in row]
+		self.whole = [sum(d[k] >> 3 for d in dots) / len(dots) for k in range(3)]
 
 	def text(self, name):
 		return satasset_mesh._get(os.path.join(self.tmp, name))
@@ -245,9 +249,151 @@ def _lamps(c):
 	c.c.refuse("lmissing", source, "nowhere.txt", ("--lamps", "nowhere.txt"))
 
 
+GROUP_LIGHTS = 8
+
+
+def group_gives(place, normal, walls, ambient, lamps, group):
+	"""What a group's lamps give each corner, a channel, 0 to 1: the light there, in the 8 bits satasset keeps, less the
+	part the rest of the lamps make. lamps are (where, colour, reach, group)."""
+	out = []
+	for k in range(4):
+		every = light_at(place, k, normal, walls, ambient, [l[:3] for l in lamps])[0]
+		rest = light_at(place, k, normal, walls, ambient, [l[:3] for l in lamps if l[3] != group])[0]
+		out.append([math.floor(a * 255 + 0.5) / 255 * (1 - b / a) if a > 0 else 0.0 for a, b in zip(every, rest)])
+	return out
+
+
+def read_groups(text, symbol):
+	"""The groups of a C file: {name: [(its place in 8 bytes, its light's channels, its 16 words)]}."""
+	groups = {}
+	for name, body in re.findall(r"const lamp_table_t " + symbol + r"_lamps_(\w+)\[\d+\] = \{\n(.*?)\n\};", text, re.S):
+		words = [int(w, 16) for w in re.findall(r"= 0x(\w+)", body)]
+		groups[name] = [(words[i], channels(words[i + 1]), words[i + 2:i + 18]) for i in range(0, len(words), 18)]
+	return groups
+
+
+def lamps_text(ambient, lamps, groups=True):
+	line = lambda v: " ".join("%g" % n for n in v)
+	return "ambient " + line(ambient) + "\n" + "".join("lamp %s %s %g %s\n" % (line(at), line(color), reach, (group or "") if groups else "")
+		for at, color, reach, group in lamps)
+
+
+def _groups(c):
+	"""Lamps with a group (#1010): a floor of squares with a picture and a wall without one, under four lamps, one of no
+	group, two of torch and one of cold, and the floor again with four squares for each."""
+	whole = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+	ambient = (0.15, 0.1, 0.1)
+	lamps = [((1.0, 2.0, -1.0), (0.9, 0.8, 0.5), 7.0, None), ((3.0, 1.0, -2.5), (0.9, 0.5, 0.2), 5.0, "torch"),
+		((5.0, 1.5, -1.0), (0.6, 0.4, 0.1), 4.0, "torch"), ((7.5, 1.0, -3.5), (0.1, 0.3, 0.9), 4.0, "cold")]
+	c.put("groups.txt", lamps_text(ambient, lamps))
+	c.put("nogroups.txt", lamps_text(ambient, lamps, False))
+	counted = []
+	for name, fine in (("ground", 1), ("finer", 2)):
+		w, h = 8 * fine, 5 * fine
+		points = [(x / fine, 0.0, -z / fine) for z in range(h + 1) for x in range(w + 1)]
+		faces = [("brick", (x + z * (w + 1), x + 1 + z * (w + 1), x + 1 + (z + 1) * (w + 1), x + (z + 1) * (w + 1)), whole)
+			for z in range(h) for x in range(w)]
+		at = len(points)
+		points += [(4.0, 0.0, -4.0), (6.0, 0.0, -4.0), (6.0, 2.0, -4.0), (4.0, 2.0, -4.0)]
+		faces.append(("red", (at, at + 1, at + 2, at + 3), None))
+		source = c.c.obj(name, points, faces)
+		said = c.c.convert(name, source, ("--lamps", "groups.txt", "--colors", "16"))
+		plain = c.c.convert(name + "p", source, ("--lamps", "nogroups.txt", "--colors", "16"))
+		if said is None or plain is None:
+			return
+		text, before = c.text(name + ".c"), c.text(name + "p.c")
+		groups = read_groups(text, name)
+		head = c.text(name + ".h")
+		value = lambda what: int(re.search(rf"#define {name.upper()}_{what} (\d+)", head).group(1))
+		characters = lambda t: [int(v, 16) for v in re.findall(r"0x(\w+)", re.search(r"_characters\[.*?\{(.*?)\};", t, re.S).group(1))]
+		words, old = characters(text), characters(before)
+		bad = []
+		# The groups' tables come after what there was, which stays; so do the Gouraud tables and all of a face but its table.
+		if words[:len(old)] != old:
+			bad.append("the characters and the pictures' tables aren't the ones without groups")
+		same = lambda t: re.sub(r"\.palette_data = \{ \.raw = 0x\w+ \}", "", t.split("lamp_table_t")[0].split("_characters[")[0])
+		if same(text) != same(before).replace(name + "p", name).replace(name.upper() + "P", name.upper()):
+			bad.append("more than the faces' tables changed")
+		base = value("LOOKUP_TABLES_OFFSET") // 2
+		places = {}
+		for group, tables in groups.items():
+			for place, light, colors in tables:
+				places[place] = (group, light)
+				if words[place * 4:place * 4 + 16] != colors or colors != words[base:base + 16]:
+					bad.append(f"the table at {place:04X} of {group} isn't the picture's")
+			many = value(f"LAMPS_{group.upper()}_WORDS")
+			if many != 16 * len(tables) or many > 16 * GROUP_LIGHTS or f"lamps '{group}': {many} words a change" not in said.stdout:
+				bad.append(f"{group}: {many} words for {len(tables)} tables")
+		if set(groups) != {"torch", "cold"} or value("LOOKUP_TABLES") != 1 + sum(len(t) for t in groups.values()):
+			bad.append(f"the groups are {set(groups)}")
+		colrs = [int(v, 16) for v in re.findall(r"\.palette_data = \{ \.raw = 0x(\w+) \}", text)]
+		walls = [[points[p] for p in (q[0], q[i], q[i + 1])] for _, q, _ in faces for i in (1, 2)]
+		mean, worst, kept, both, clamped = c.whole, {}, {"torch": 0, "cold": 0}, 0, 0
+		for (corners, *_), colr, picture in zip(read(text, name)[0], colrs, _textured(text), strict=True):
+			normal = optimize.normal_of(corners)
+			gives = {g: group_gives(corners, normal, walls, ambient, lamps, g) for g in groups}
+			middle = {g: [sum(k[ch] for k in v) / 4 for ch in range(3)] for g, v in gives.items()}
+			word = {g: tuple(math.floor(v * 31 + 0.5) for v in m) for g, m in middle.items()}
+			seen = [g for g in groups if any(word[g])]
+			follows = max(seen, key=lambda g: sum(middle[g])) if seen and picture else None
+			for g in seen:
+				kept[g] += g != follows
+			both += len(seen) == 2
+			got = places.get(colr, (None, None))
+			if got[0] != follows:
+				bad.append(f"a face at {corners[0]} follows {got[0]}, want {follows}")
+			elif follows:
+				far = lambda light: sum((a - b) ** 2 for a, b in zip(light, word[follows]))
+				if far(got[1]) > min(far(light) for _, light, _ in groups[follows]):
+					bad.append(f"the face at {corners[0]} has the light {got[1]}, and another is nearer {word[follows]}")
+				off = max(abs(k[ch] - got[1][ch] / 31) * mean[ch] for k in gives[follows] for ch in range(3))
+				worst[follows] = max(worst.get(follows, 0.0), off)
+				# A corner the lamps light past 1 loses less than the group's own light.
+				clamped += any(light_at(corners, k, normal, walls, ambient, [l[:3] for l in lamps])[0][0] == 1.0 for k in range(4))
+		for g in groups:
+			line = re.search(rf"lamps '{g}': .* (\d+) faces; at level 0 a corner is ([\d.]+) of 31.*?(?:; (\d+) faces keep|$)", said.stdout, re.M)
+			if not line or abs(float(line.group(2)) - worst[g]) > 0.051 or int(line.group(3) or 0) != kept[g]:
+				bad.append(f"{g} says {line and line.groups()}, want {worst[g]:.2f} and {kept[g]} kept")
+		# The controls of the test's own cases: faces two groups light, and corners past 1, must be there.
+		if not both or not clamped or not kept["torch"]:
+			bad.append(f"{both} faces of two groups, {clamped} past 1, {kept} kept: the test asks nothing")
+		if bad:
+			c.fails.append(f"{name} (mesh light groups): {len(bad)} wrong: {bad[:4]}")
+		counted.append([value("LAMPS_TORCH_WORDS"), value("LAMPS_COLD_WORDS")])
+	# Four times the faces, and no more words than a table a light.
+	if counted[1] != [16 * GROUP_LIGHTS] * 2:
+		c.fails.append(f"mesh light groups: {counted} words for the floor and the finer one")
+
+	# A corner two lamps light, by hand: straight over a square so small that all of it is one corner, 0.75 of no group and 0.5
+	# of the group make 1, not 1.25, so the group gives 0.25 and not 0.5: 7.75 of 31.
+	tiny = [(0.0, 0.0, 0.0), (0.001, 0.0, 0.0), (0.001, 0.0, -0.001), (0.0, 0.0, -0.001)]
+	source = c.c.obj("two", tiny, [("brick", (0, 1, 2, 3), whole)])
+	over = lambda still: f"lamp 0 1 0 {still} {still} {still} 1e6\nlamp 0 1 0 0.5 0.25 0 1e6 g\n"
+	c.put("two.txt", over(0.75))
+	c.c.convert("two", source, ("--lamps", "two.txt", "--colors", "16"))
+	lights = [t[1] for t in read_groups(c.text("two.c"), "two")["g"]]
+	if lights != [(8, 8, 0)]:
+		c.fails.append(f"two (mesh light groups): a corner of two lamps gives {lights}, want 8, 8, 0")
+	c.put("past.txt", over(1.2))
+	c.c.refuse("past", source, "no face follows the lamps of the group 'g'", ("--lamps", "past.txt", "--colors", "16"))
+	c.c.refuse("rgb", source, "no face follows the lamps of the group 'g'", ("--lamps", "two.txt"))
+	for name, last, says in (("gnumber", "9x", "a group is a C name"), ("gdash", "a-b", "a group is a C name"),
+			("glong", "a" * 25, "a group is a C name"), ("gmore", "a b", "a lamp is in one group at most"),
+			("gcase", "Torch\nlamp 0 1 0 1 1 1 9 torch", "two groups' names differ in capitals"),
+			("gmany", "a" + "".join(f"\nlamp 0 1 0 1 1 1 9 g{n}" for n in range(16)), "more groups than a list takes")):
+		c.put(name + ".txt", "lamp 0 1 0 1 1 1 9 " + last + "\n")
+		c.c.refuse(name, source, says, ("--lamps", name + ".txt", "--colors", "16"))
+
+
+def _textured(text):
+	"""Whether each face has a picture."""
+	return [t == "true" for t in re.findall(r"\.use_texture = (true|false)", text)]
+
+
 def check(run, tmp):
 	"""satasset_mesh.py's hook, as satasset_mesh_optimize.check. The mesh for the disc is sdk/tests/asset_disc's."""
 	c = Lights(run, tmp)
 	_colored(c)
 	_lamps(c)
+	_groups(c)
 	return c.fails

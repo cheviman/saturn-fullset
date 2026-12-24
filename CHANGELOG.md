@@ -177,6 +177,54 @@ with the last release's and fails on one that isn't.
 - a 3D model carries its light in the Gouraud tables of its faces: satasset reads a glTF's vertex colours (`COLOR_0`),
   and `--lamps` (saturn_add_asset's `LAMPS`) lights a model from a list of lamps with the shadows of its own faces
   (#957)
+- libjanus: `scu_ic_status_chg` writes the SCU's IST once instead of reading it and writing it back: an interrupt that
+  came in between was lost. `vdp.h` and `vdp_frame.h` say how long a V-blank-in callback may last and what it delays
+  (#1006).
+- `replay_check.py --report` leaves the expected, obtained and diff pictures and the count of dots of the first frame
+  of a recording that changed, as `framecheck.py --report`; `--write` keeps the pictures beside the hashes (#1002).
+- liblayer2d: high-speed shrink (`hss_enable`) for scaled and distorted sprites, with what it leaves out said in
+  `draw_list.h` (#706).
+- libjanus: the V-blank-in's handler takes about half the time before a program's callbacks: slIntFunction's function
+  starts 800 to 950 cycles after the V-blank-in instead of 1,470 to 1,640 (#1001). `callback_masked_call`, for a
+  handler whose level masks everything already.
+- **liblayer2d and libgame2d: a loading screen that moves by itself** (`layer2d/loading.h`, #914). `loading_start()`,
+  a blocking load and `loading_stop()`: planes that scroll, colours that turn, screens or sprites that blink and words
+  of VRAM, moved from the V-blank-in, and the screen given back as it was. libgame2d's `startLoading()`,
+  `stopLoading()`, `loadingMapScroll()`, `loadingMapBlink()`, `loadingMapColors()`, `loadingSpritesBlink()` and
+  `loadingSpriteColors()` go over it. The console hasn't run it.
+- **libjanus: `mm_stats_type_walk()`** (#605) walks the blocks of one heap; `mm_stats_walk()` walks them all, as
+  before.
+- libmic3d's `lamp_group_set` and satasset's groups of lamps: a lamp of `--lamps`' file can name a group, and one call
+  turns the group up, down or off while the program runs, by writing a number of words fixed when the mesh is made, on
+  the faces of 16 colours (#1010)
+- libmic3d leaves out a whole mesh out of view by its bounding sphere before it transforms a point of it: `mesh_t`'s
+  `bound` (satasset writes it, `mesh_bound_make` for a mesh a program makes), `render_cull_set`,
+  `render_mesh_stats_get` (#870).
+- libmic3d's programs whose list changes take the VDP1's variable interval, and in double-density interlace
+  `render_end` waits for the VDP1 (`vdp1_sync_draw_wait`, new in libjanus), so no field is drawn from half of two
+  lists (#890).
+- `sdk/tests/placement.py` links a disc again with its functions in other orders and its sources with other defines,
+  and `demo3d.py --layouts` runs an A/B on them (#880).
+- libmic3d draws a model by levels of detail, chosen by the dots it is across on the screen, with a margin against
+  flicker: `render_levels_xform`, `render_levels_pick`, `mesh_levels_t` (#705).
+- libmic3d leaves out meshes behind an occluder (`render_occluder_add`) and outside a portal (`render_portal_enter`,
+  `render_portal_leave`) before it transforms them (#702).
+- libmic3d: the slave's share of a split mesh can be set by the build, `CONFIG_MIC3D_SPLIT_POINTS_SHARE` and
+  `CONFIG_MIC3D_SPLIT_FACES_SHARE`; half, the default, is the fastest measured (#883).
+- **libgame2d: `loadFontCache`** (#1009), a font too large for VDP1 VRAM, a Japanese one, drawn with `drawTextFont` as
+  any other: the program says how many different characters a frame's text uses, and VDP1 VRAM holds that many. The
+  sample `samples/japanese` is on libgame2d now.
+- **liblayer2d: `text_plane.h`** (#1008), the same on a scroll screen: text on an NBG whose VDP2 VRAM has room for the
+  glyphs a page shows, not for the whole font. A glyph on the screen never gives up its place, and a page with more
+  characters than there is room for isn't written and says so.
+- liblayer2d: `text_cache_draw_cut()`, cut to a box; `texture_cache_use()`; `plane_map_update()`, which shows what the
+  program changed of a plane's map; a plane's `tiles` may be NULL, a tile set the program writes (#1008, #1009).
+- The benchmark (#698): `tests/bench`, one disc with five fixed scenes (many small meshes, the VDP1's fill, the 3D
+  tech demo's valley, more textures than VRAM holds, files from the disc), and `tests/bench.py`, which compares two
+  builds A B B A over several placements of their functions: median, spread, the sign of every order and the pictures.
+  `tests/bench/baseline.md` is its baseline, and `bench_still` has a frame of each scene for `janus check`.
+- `tests/mult_timing`, a console disc that times `mac.l` and `dmuls.l` with 0 to 3 other instructions after them
+  (#954).
 
 ### Changed
 
@@ -313,6 +361,11 @@ with the last release's and fails on one that isn't.
   program (#912).
 - **The song image's format is 4** (`scsp/song.h`, #707): the events LOOP and ONCE. A song an older satasset wrote
   isn't played by the new driver: build it again.
+- libmeter's memory page walks each heap once and not three times (#605): `perf_meter_memory_get()` takes 533 cycles
+  for high work RAM where it took 1,336, on the native.
+- libgame2d: `drawTextFont` returns whether the text was drawn: always, but with `loadFontCache` in `FRAME_SYNC_FIELD`
+  when the frame before's characters hold the room (#1009).
+- liblayer2d: `text_cache.h` draws text that stays on the screen in half the time (#1009).
 
 ### Fixed
 
