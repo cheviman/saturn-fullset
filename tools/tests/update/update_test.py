@@ -4,9 +4,9 @@ Name:         update_test.py
 Description:  janus's updater (#43) on releases made here: small packages with the real janus and launcher in them,
               served from 127.0.0.1 or given as files. Nothing is downloaded from outside and no installed Janus is
               touched.
-Version:      0.1.0
+Version:      0.1.1
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     24-12-2026 (0.1.1: the zips with DOS's entries and Unix's on every system, and the disk after each)
 Author:       Sebastian Toyos
 
     py tools/tests/update/update_test.py <janus> <launcher> [--cmake <cmake>] [--only <words>]
@@ -17,13 +17,14 @@ Author:       Sebastian Toyos
   current works and is byte for byte what it was, and the same command then finishes. The control of that check: a
   current.txt that names a half unpacked version must fail it.
 - A package that isn't its release's, and archives whose entries leave the folder: refused before anything is
-  unpacked. The control: cmake -E tar alone does write those outside.
+  unpacked, and nothing else on the disk changes. The control: cmake -E tar alone does write those outside.
 - A project keeps its version, and janus migrate moves it: the renames written, the rest listed.
 
 The packages hold files of every length around a SHA-256 block's end, whose sums Python's hashlib gives.
 """
 
 import argparse
+import functools
 import http.server
 import io
 import json
@@ -45,6 +46,8 @@ import package  # noqa: E402  (its archives and its sums are the releases' own)
 import release_info  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
+# A zip entry's "version made by", its upper byte (PKWARE's APPNOTE.TXT, 4.4.2).
+ZIP_DOS, ZIP_UNIX = 0, 3
 PLAT = package.host_platform_name()
 CUT_CODE = 99		# update.c's step()
 RUN_TIMEOUT = 120
@@ -514,10 +517,10 @@ def test_wrong(base, stages, references, url, site):
 	check(r.returncode == 1 and "cannot download" in r.stderr, f"an address with nothing: {said(r)}")
 
 
-def tar_of(entries):
+def tar_of(entries, added=()):
 	out = io.BytesIO()
 	with tarfile.open(fileobj=out, mode="w:xz", format=tarfile.PAX_FORMAT) as t:
-		for name, data, kind, link in entries:
+		for name, data, kind, link in [*entries, *added]:
 			info = tarfile.TarInfo(name)
 			info.type, info.linkname, info.mode = kind, link, 0o755
 			info.size = len(data) if kind == tarfile.REGTYPE else 0
@@ -525,26 +528,48 @@ def tar_of(entries):
 	return out.getvalue()
 
 
-def zip_of(entries):
+def zip_of(entries, added=(), system=ZIP_UNIX):
+	"""system is the added entries' "version made by": an entry's Unix mode, which is what tells a link and a program,
+	counts only with ZIP_UNIX. Python writes the one of the system it runs on, so here it is said; the package's own
+	are Unix's, so that on Linux its programs run."""
 	out = io.BytesIO()
 	with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-		for name, data, kind, link in entries:
+		for i, (name, data, kind, link) in enumerate([*entries, *added]):
 			info = zipfile.ZipInfo("x")
 			info.filename = name	# not through ZipInfo's own cleaning of it
+			info.create_system = system if i >= len(entries) else ZIP_UNIX
 			mode = stat.S_IFLNK if kind == tarfile.SYMTYPE else stat.S_IFREG
 			info.external_attr = (mode | 0o755) << 16
 			z.writestr(info, link if kind == tarfile.SYMTYPE else data)
 	return out.getvalue()
 
 
+def on_disk(base, but):
+	"""{path: what it is} of everything in a folder but one of its folders, links not followed."""
+	found, folders = {}, [long_path(base)]
+	while folders:
+		for e in os.scandir(folders.pop()):
+			if Path(e.path) == Path(long_path(but)):
+				continue
+			s = e.stat(follow_symlinks=False)
+			found[e.path] = (s.st_mode, s.st_size, s.st_mtime_ns) if not e.is_dir(follow_symlinks=False) else "a folder"
+			if e.is_dir(follow_symlinks=False):
+				folders.append(e.path)
+	return found
+
+
 def test_archives(base, stages, references, url, site):
-	"""Packages with the release's own sum whose entries aren't a package's. As zip and as tar.xz on any system: which
-	one a computer's packages are is what the installed MANIFEST.json says."""
+	"""Packages with the release's own sum whose entries aren't a package's. As zip, with those entries made on DOS's
+	side of the format and on Unix's, and as tar.xz, on any system: which one a computer's packages are is what the installed
+	MANIFEST.json says. After each, nothing may have changed on the disk but in janus-current, and what the listing
+	shows is refused before anything is unpacked."""
 	regular, sym, hard = tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE
-	outside = base / "outside"
+	outside, whole = base / "outside", base
 	outside.mkdir()
-	for plat in ("windows-x64", "linux-x64"):
-		make = zip_of if plat == "windows-x64" else tar_of
+	for plat, kind in (("windows-x64", "zip"), ("windows-x64", "Unix's zip"), ("linux-x64", "tar.xz")):
+		make = {"zip": functools.partial(zip_of, system=ZIP_DOS), "Unix's zip": zip_of, "tar.xz": tar_of}[kind]
+		base = whole / kind.replace("'", "").replace(" ", "-").replace(".", "-")	# a folder of its own for each kind
+		base.mkdir()
 		top = f"janus-{NEW}-{plat}"
 		good = [(f"{top}/{rel}", data, regular, "") for rel, (data, _) in stage_files(NEW, plat).items()]
 		manifest = write_stage(base / f"stage-{plat}", NEW, plat) / "MANIFEST.json"
@@ -559,8 +584,16 @@ def test_archives(base, stages, references, url, site):
 		before = tree(home / old.name)
 		entry = lambda name, kind=regular, link="": (name, b"out", kind, link)
 		absolute = (outside / "abs").as_posix()
-		# A zip's listing doesn't tell a link, and its packages have none: the manifest check finds it.
-		links = "" if plat == "windows-x64" else "link points outside"
+		# Where each kind's link is refused. DOS's zip lists it as a file, and it is written as one: the manifest's check.
+		unnamed, through, twice = "has files its MANIFEST.json doesn't name", "goes through a link or a file", "a name twice"
+		is_link = "an entry is a link"
+		links = {"zip": unnamed, "Unix's zip": is_link, "tar.xz": "link points outside"}[kind]
+		if kind == "Unix's zip":
+			through_link = twice_link = is_link
+		else:
+			through_link, twice_link = through, twice
+		# A tar.xz's may point inside: there it isn't the link that is refused, but what goes through it.
+		to_folder, to_file = ("bin", "bin/janus") if kind == "tar.xz" else (outside.as_posix(), absolute)
 		cases = [
 			("..", [entry(f"../../../{plat}-out")], "isn't a path inside"),
 			(".. after the top folder", [entry(f"{top}/../../../../{plat}-out")], "isn't a path inside"),
@@ -575,18 +608,18 @@ def test_archives(base, stages, references, url, site):
 			("a name with a link's words", [entry(f"{top}/a link to {top}/bin")], "doesn't name"),
 			("a line break", [entry(f"{top}/a\n{top}/b")], ""),
 			("a letter outside ASCII", [entry(f"{top}/ñ")], "isn't a path inside"),
-			("one file more than the manifest's", [entry(f"{top}/bin/more")], "has files its MANIFEST.json doesn't name"),
+			("one file more than the manifest's", [entry(f"{top}/bin/more")], unnamed),
 			("a link outside", [entry(f"{top}/l", sym, "../../x")], links),
 			("an absolute link", [entry(f"{top}/l", sym, absolute)], links),
-			("a file under a file", [entry(f"{top}/bin/janus{EXE}/x")], "goes through a link or a file"),
-			("a file under a link", [entry(f"{top}/Dir", sym, absolute if plat == "windows-x64" else "bin"),
-				entry(f"{top}/dir/x")], "goes through a link or a file"),
-			("a name twice", [entry(f"{top}/bin/janus{EXE}")], "a name twice"),
-			("a link and a file with its name", [entry(f"{top}/l", sym, absolute if plat == "windows-x64" else "bin/janus"),
-				entry(f"{top}/L")], "a name twice"),
+			("a file under a file", [entry(f"{top}/bin/janus{EXE}/x")], through),
+			("a file under a link", [entry(f"{top}/Dir", sym, to_folder), entry(f"{top}/Dir/x")], through_link),
+			("a file under a link in other case", [entry(f"{top}/Dir", sym, to_folder), entry(f"{top}/dir/x")], through_link),
+			("a name twice", [entry(f"{top}/bin/janus{EXE}")], twice),
+			("a link and a file with its name", [entry(f"{top}/l", sym, to_file), entry(f"{top}/l")], twice_link),
+			("a link and a file with its name in other case", [entry(f"{top}/l", sym, to_file), entry(f"{top}/L")], twice_link),
 		]
 		if plat == "windows-x64":
-			cases.append(("a link", [entry(f"{top}/l", sym, "bin/janus")], ""))
+			cases.append(("a link", [entry(f"{top}/l", sym, "bin/janus")], links))
 		else:
 			cases += [
 				("a second name of a file outside", [entry(f"{top}/l", hard, absolute)], "link points outside"),
@@ -598,11 +631,17 @@ def test_archives(base, stages, references, url, site):
 		if os.name == "nt":
 			cases.append(("a backslash", [entry(f"{top}/..\\..\\{plat}-out")], "isn't a path inside"))
 		for what, more, words in cases:
-			publish(site, NEW, plat=plat, archive=make(good + more))
+			publish(site, NEW, plat=plat, archive=make(good, more))
+			was = on_disk(whole, home / "janus-current")
 			r = run(janus, "update", "--url", url)
+			now = on_disk(whole, home / "janus-current")
 			check(r.returncode == 1 and words in r.stderr and {p.name for p in home.iterdir()} == {"janus-current", old.name}
 				and not (home / "janus-current/current.txt").exists() and tree(home / old.name) == before
-				and not list(outside.iterdir()) and not list(base.rglob(f"{plat}-out")), f"{plat}, {what}: {said(r)}")
+				and not list(base.rglob(f"{plat}-out")), f"{kind}, {what}: {said(r)}")
+			check(now == was, f"{kind}, {what}: written outside: {sorted(set(now.items()) ^ set(was.items()))[:4]}")
+			# "": a name of two lines, which a system may list in another way.
+			if words:
+				check(("unpacking" in r.stdout) == ("doesn't name" in words), f"{kind}, {what}: unpacked, or not: {said(r)}")
 		# A file changed, or missing, inside an archive whose own sum is right.
 		for what, entries, words in (("a file changed", [(n, d + b"!", k, l) if n.endswith("api.h") else (n, d, k, l)
 				for n, d, k, l in good], "isn't the file its MANIFEST.json says"),
@@ -611,22 +650,28 @@ def test_archives(base, stages, references, url, site):
 				("nothing", [], "")):
 			publish(site, NEW, plat=plat, archive=make(entries))
 			r = run(janus, "update", "--url", url)
-			check(r.returncode == 1 and words in r.stderr and not (home / top).exists(), f"{plat}, {what}: {said(r)}")
+			check(r.returncode == 1 and words in r.stderr and not (home / top).exists(), f"{kind}, {what}: {said(r)}")
 		publish(site, NEW, plat=plat, archive=b"not an archive")
 		r = run(janus, "update", "--url", url)
-		check(r.returncode == 1 and "can't be read" in r.stderr, f"{plat}, no archive: {said(r)}")
+		check(r.returncode == 1 and "can't be read" in r.stderr, f"{kind}, no archive: {said(r)}")
 		# The same without what was added is taken: what was refused is what the cases added.
 		publish(site, NEW, plat=plat, archive=make(good))
 		r = run(janus, "update", "--url", url)
-		check(r.returncode == 0 and (home / top / "bin").is_dir(), f"{plat}, the good one: {said(r)}")
+		check(r.returncode == 0 and (home / top / "bin").is_dir(), f"{kind}, the good one: {said(r)}")
 		# The control: cmake alone writes the first case outside the folder it unpacks in.
 		inner = base / f"control-{plat}/a/b/c"
 		inner.mkdir(parents=True)
-		bad = base / f"control-{plat}" / ("x.zip" if plat == "windows-x64" else "x.tar.xz")
+		bad = base / f"control-{plat}" / ("x.tar.xz" if kind == "tar.xz" else "x.zip")
 		bad.write_bytes(make([entry(f"../../{plat}-out")]))
 		subprocess.run([CMAKE, "-E", "tar", "xf", str(bad)], cwd=inner, capture_output=True)
-		check((base / f"control-{plat}/a/{plat}-out").is_file(), f"control: cmake -E tar kept {plat}'s '..' inside")
-		(base / f"control-{plat}/a/{plat}-out").unlink(missing_ok=True)
+		check((base / f"control-{plat}/a/{plat}-out").is_file(), f"control: cmake -E tar kept the '..' of the {kind} inside")
+		# And, on Linux and macOS, goes through a link its listing tells: what "a file under a link" stops. Windows has
+		# links only for who may make them, so nothing is asked of it.
+		if os.name != "nt" and kind != "zip":
+			bad.write_bytes(make([entry(f"{top}/Dir", sym, outside.as_posix()), entry(f"{top}/Dir/x")]))
+			subprocess.run([CMAKE, "-E", "tar", "xf", str(bad)], cwd=inner, capture_output=True)
+			check((outside / "x").is_file(), f"control: cmake -E tar didn't go through the {kind}'s link")
+			(outside / "x").unlink(missing_ok=True)
 
 
 def test_offline(base, stages, references, url, site):
