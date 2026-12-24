@@ -287,6 +287,12 @@ _case_end(uint32_t number, bool ok, cpu_perf_t *perf)
 static void
 _pieces(uint32_t number)
 {
+#ifdef CD_AHEAD_PLAIN
+	// Only the cases this control is for, 10 s of the drive each.
+	if ((number != CA_PIECED) && (number != CA_HANDLER) && (number != CA_SLOW) && (number != CA_OWN)) {
+		return;
+	}
+#endif
 	cpu_perf_t perf;
 	bool ok = true;
 
