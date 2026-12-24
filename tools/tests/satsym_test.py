@@ -4,9 +4,10 @@ Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines and, with -f -i,
               for the functions inlined at each address and the lines of their calls (#398), readelf for the
               functions and the unwind rules, at every address of every function.
-Version:      0.6.0
+Version:      0.6.1
 Created:      18-11-2026
-Modified:     02-12-2026 (#398: the inlined functions)
+Modified:     24-12-2026 (0.6.1: addr2line is asked again for the addresses that differ, #398)
+              02-12-2026 (#398: the inlined functions)
               14-12-2026 (0.5.0: embed's --limit by a symbol's name, #552)
               21-12-2026 (0.6.0: the overlays' functions left out, and embed past low work RAM's code, #905)
 Author:       Sebastian Toyos
@@ -25,8 +26,10 @@ before satsym was written: 10,117 and 10,301 addresses, no difference.
 
 The inlined functions (#398): at every address, the frames addr2line -f -i lists (each inlined call's function with
 its own line, then the function it is in with the line of the call) are the ones satsym's table gives: lookup's last
-column, the calls innermost first, and the address's line and function. The out-of-line function's name is the
-symbol's, as the crash screen prints it (cut at its first '.', so foo.constprop.0 is foo); addr2line's is DWARF's.
+column, the calls innermost first, and the address's line and function. addr2line is asked
+again for the addresses that differ, and its longest answer is the one that counts: binutils 2.44's leaves calls out at
+random (demo3d's 0x06007b0c alone, 12 runs: 8 functions in 9 and 6 in 3), and never adds one. The out-of-line
+function's name is the symbol's, as the crash screen prints it (cut at its first '.', so foo.constprop.0 is foo); addr2line's is DWARF's.
 """
 
 import os
@@ -157,6 +160,8 @@ _cfi_asm:
 EH_FUNCTIONS = ("__udivdi3", "cfi_asm")
 
 FAILURES = []
+# How many times addr2line is asked again for the addresses that differ.
+AGAIN = 12
 
 
 def fail(msg):
@@ -293,7 +298,8 @@ def symbol_name(name):
 def frames_differ(want, got, outer=()):
 	"""Why satsym's frames aren't addr2line's, or None. A function addr2line names "??" matches any name, and one
 	with no DWARF name, which addr2line names by its ELF symbol, matches satsym's name as symbol_name() writes it
-	(addr2line on Linux names hello's "__deinit.lto_priv.1" so). Where there's no line either, addr2line's name is
+	(addr2line on Linux names hello's "__deinit.lto_priv.1" so), or its cut alone, where addr2line took the '_' off
+	itself (demo3d's "_append_device.part.0.lto_priv.0" on Windows). Where there's no line either, addr2line's name is
 	the nearest ELF symbol of any kind, a local assembler label among them (newlib's memcpy at hello's 0x0600445e is "L_even", a NOTYPE LOCAL), not the
 	function: the name isn't compared there, the function table's test checks it. The outermost frame also takes
 	any name in outer: the other functions on the same bytes (aliases())."""
@@ -301,7 +307,7 @@ def frames_differ(want, got, outer=()):
 		return f"{len(got)} frames, not {len(want)}"
 	for i, ((wn, wl), (gn, gl)) in enumerate(zip(want, got)):
 		names = (gn,) + (tuple(outer) if i == len(got) - 1 else ())
-		if wl != gl or (wl != ("?", 0) and wn not in names and symbol_name(wn) not in names and not wn.startswith("??")):
+		if wl != gl or (wl != ("?", 0) and not {wn, symbol_name(wn), symbol_name("_" + wn)} & set(names) and not wn.startswith("??")):
 			return f"{gn} {gl[0]}:{gl[1]}, not {wn} {wl[0]}:{wl[1]}"
 	return None
 
@@ -406,6 +412,13 @@ def check_elf(satsym, prefix, elf, work, root=None):
 	line_errors = errors
 	errors = []
 	inlined = 0
+	for _ in range(AGAIN):
+		again = [a for a in addrs if a in got and frames_differ(ref_frames.get(a, []), satsym_frames(got[a]), outer(got[a]))]
+		if not again:
+			break
+		for a, frames in inline_frames(prefix, elf, again, root).items():
+			if len(frames) > len(ref_frames.get(a, [])):
+				ref_frames[a] = frames
 	for a in addrs:
 		if a not in got:
 			continue
