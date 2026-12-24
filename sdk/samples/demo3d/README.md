@@ -117,7 +117,7 @@ py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 6 --split --v
 About a minute a run.
 
 The slave's share of a split mesh (#883), of its points and of its faces, by that A/B on the native (24-12-2026), 4
-placements, the same 120 lists in every run. Half of each is the best: every other share is slower in 4 of 4.
+placements, the same 120 lists in every run. Half of each is the best: every other share is slower in all its placements.
 
 | The slave's share | Points, the faces at half | Faces, the points at half |
 |---|---|---|
@@ -128,8 +128,7 @@ placements, the same 120 lists in every run. Half of each is the best: every oth
 | 144 | 8.601 ms (+1.16 %) | 8.607 ms (+1.23 %) |
 | 160 | 8.792 ms (+3.41 %), 2 placements | 8.748 ms (+2.89 %) |
 
-More for the slave makes the master wait for it in each mesh, and what the slave does in a frame (3.5 ms) isn't time the
-master has to spare: it is short because only the big meshes split.
+How much of the master's time at each share is its wait for the slave wasn't measured apart.
 
 ```
 py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant f144=render.c:CONFIG_MIC3D_SPLIT_FACES_SHARE=144 --variant p144=render.c:CONFIG_MIC3D_SPLIT_POINTS_SHARE=144
@@ -147,9 +146,8 @@ as before.
 | 6 | and the crystals | 9.038 ms | 4.013 ms | +6.30 % |
 | 5 | and the pyramids | 9.168 ms | 4.120 ms | +7.82 % |
 
-Each is slower than 36 in 4 of 4 placements. These 120 frames hardly draw a crystal. No mesh of the demo has from 10 to
-47 points, so where
-between them the split starts to pay isn't said here.
+Each is slower than 36 in 4 of 4 placements. The crystals change nothing in these 120 frames. No mesh of the demo has
+from 10 to 47 points, so where between them the split starts to pay isn't said here.
 
 ```
 py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant t9=main.c:DEMO_SPLIT_POINTS=9
