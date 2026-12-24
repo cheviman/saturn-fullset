@@ -1919,6 +1919,28 @@ earlier output; and every run also checks the check, with real runs given the wr
 python3 sdk/tests/sound_pcm.py build/sdk
 ```
 
+A slot's pitch changes while it plays with `scsp_sound_pitch_set(slot, oct, fns)` (#999): the sample goes on from where
+it is, faster or slower, and nothing is keyed. A program that moves many voices every frame (its own sequencer, an
+engine that follows the speed) sends them in one call, `scsp_sound_changes_set(changes, count)`, each change a slot's
+pitch, its level and place, or both. Four go in each command, so the 32 slots' take 8 of the 15 the queue holds. The call
+queues them all or none: on `SCSP_SOUND_ERROR_QUEUE_FULL`, send the next frame's values then, not the same again.
+
+```c
+scsp_sound_change_t changes[2] = {
+	{ .slot = 0, .pitch = true, .oct = 0, .fns = 512 },                                /* a fifth up */
+	{ .slot = 1, .pitch = true, .oct = -1, .fns = 0, .place = true, .level = 16, .pan = 0 }
+};
+
+(void)scsp_sound_changes_set(changes, 2);
+```
+
+`tests/sound_pitch.py` reads each step's frequency in the audio, that no change jumps further than the sine's own slope,
+and the 32 slots' registers; in its control the sample is played again at each pitch, and the clicks are heard:
+
+```
+python3 sdk/tests/sound_pitch.py build/sdk
+```
+
 A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
 with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and the DSP (`scsp_dsp_stop()`, below) and masks
 and clears every SCSP interrupt; [`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's
