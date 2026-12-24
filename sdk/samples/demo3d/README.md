@@ -116,6 +116,25 @@ py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 6 --split --v
 
 About a minute a run.
 
+The slave's share of a split mesh (#883), of its points and of its faces, by that A/B on the native (24-12-2026), 4
+placements, the same 120 lists in every run. Half of each is the best: every other share is slower in 4 of 4.
+
+| The slave's share | Points, the faces at half | Faces, the points at half |
+|---|---|---|
+| 96 of 256 | 8.738 ms (+2.77 %) | 8.558 ms (+0.65 %) |
+| 112 | 8.591 ms (+1.04 %) | 8.527 ms (+0.29 %) |
+| **128** | **8.502 ms**, the slave 3.528 | the same |
+| 136 | 8.541 ms (+0.45 %) | - |
+| 144 | 8.601 ms (+1.16 %) | 8.607 ms (+1.23 %) |
+| 160 | 8.792 ms (+3.41 %), 2 placements | 8.748 ms (+2.89 %) |
+
+More for the slave makes the master wait for it in each mesh, and what the slave does in a frame (3.5 ms) isn't time the
+master has to spare: it is short because only the big meshes split.
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant f144=render.c:CONFIG_MIC3D_SPLIT_FACES_SHARE=144 --variant p144=render.c:CONFIG_MIC3D_SPLIT_POINTS_SHARE=144
+```
+
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
 FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by

@@ -30,7 +30,8 @@ typedef enum camera_type {
 /** Which CPUs work out a mesh (#115, #871): the master alone, or both at the
  * same time, the master the first half of its points and the slave the rest,
  * then the slave the last half of its faces (at most
- * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. The command list is
+ * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. Half is mic3d/config.h's
+ * CONFIG_MIC3D_SPLIT_POINTS_SHARE and CONFIG_MIC3D_SPLIT_FACES_SHARE (#883). The command list is
  * the one the master alone makes: the master joins the slave's faces after its
  * own, in face order */
 typedef enum render_cpus {
