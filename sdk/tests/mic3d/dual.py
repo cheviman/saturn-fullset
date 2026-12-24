@@ -5,10 +5,12 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               dual.h) and checks the record: the done marker, the steps' order, ticks, divisor, the hashes of
               the VDP1 VRAM each step's two frames leave (equal, or not on --stale), the last step's hash
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
-              photo is compared with (against the console's own with --console).
-Version:      0.3.2
+              photo is compared with (against the console's own with --console). --costs prints what the split's
+              hand-off cost (mic3d_dual_costs), and --pad checks its control (mic3d_dual_costs_pad).
+Version:      0.4.0
 Created:      27-11-2026
-Modified:     24-12-2026 (0.3.2: --console's help takes the build and the date from beside CONSOLE, #601),
+Modified:     24-12-2026 (0.4.0: --costs and --pad read mic3d_dual_costs' record, #600),
+              24-12-2026 (0.3.2: --console's help takes the build and the date from beside CONSOLE, #601),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
 Author:       Sebastian Toyos
@@ -29,7 +31,17 @@ over every step's master-alone hash) are printed as info:. --console checks them
 (CONSOLE, built at CONSOLE_BUILD): those discs came after #381 moved the clear polygon's first row
 into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
 
+--costs reads what mic3d_dual_costs writes after the record (dual.h's DUAL_W_COSTS and DUAL_W_PURGE, #328) and prints
+it by step and as page 1 does, a step's mean with page 1's integer divisions. --pad is its control's check, on
+mic3d_dual_costs_pad, whose slave holds each job DUAL_PAD_TICKS longer once the master waits for it: it also runs the
+mic3d_dual_costs.cue beside the disc given, and the wait must have grown by the pads' ticks (the slave's jobs a step
+times DUAL_PAD_TICKS) within PAD_TOLERANCE, with the master's own work moved no more than its work alone is, whose
+code is the same, but for OWN_TOLERANCE. The split isn't faster there, so that check is left out. Given
+mic3d_dual_costs.cue itself, --pad must fail: nothing grew.
+
     py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--console] [--out FOLDER] [emulator options]
+    py sdk/tests/mic3d/dual.py <mic3d_dual_costs.cue> --costs [--out FOLDER] [emulator options]
+    py sdk/tests/mic3d/dual.py <mic3d_dual_costs_pad.cue> --pad [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -61,6 +73,15 @@ CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}
 # A Janus disc reaches its program near frame 855 with the US BIOS; on the native the steps with their hashes
 # are done well before this.
 FRAMES = 2580
+
+# --pad: the disc the control is compared with, beside it in the build.
+COSTS_CUE = "mic3d_dual_costs.cue"
+# How near the wait's growth must be to the pads' ticks (#600): what isn't the pad is the slave's poll of the master's
+# wait, at most DUAL_PAD_POLL_TICKS a job, 0.32% of it.
+PAD_TOLERANCE = 0.01
+# What the master's own work may move past its work alone, as a part of itself: the two discs' code falls in other
+# cache lines, which moves the two apart by 0.1% on the console and 0.2% on the native (08-12-2026, docs/decisions.md).
+OWN_TOLERANCE = 0.01
 
 # 512 KB, the size of vdp2-vram.bin in the dump.
 VDP2_VRAM_SIZE = 0x80000
@@ -119,15 +140,108 @@ def fnv1a(data, h):
 	return h
 
 
+def ticks_us(ticks, div, clock):
+	"""cpu_perf_ticks_us: FRT ticks to the nearest microsecond."""
+	hz = CLOCK_HZ[clock]
+	return (ticks * (8 << (2 * div)) * 1000000 + hz // 2) // hz
+
+
+def costs_read(vram2, h):
+	"""mic3d_dual_costs' figures: each step's costs (dual.h's DUAL_C_*) with its master's ticks alone and split, their
+	sums, and the mesh purge's ticks."""
+	words = h["DUAL_W_PURGE"] + 1
+	off = h["DUAL_RECORD_OFFSET"]
+	w = struct.unpack(f">{words}I", vram2[off:off + words * 4])
+	steps = []
+	for k in range(h["DUAL_STEPS"]):
+		c = w[h["DUAL_W_COSTS"] + k * h["DUAL_COSTS_WORDS"]:][:h["DUAL_COSTS_WORDS"]]
+		s = w[h["DUAL_W_STEP"] + k * h["DUAL_STEP_WORDS"]:][:h["DUAL_STEP_WORDS"]]
+		steps.append({"wait": c[h["DUAL_C_WAIT"]], "master purge": c[h["DUAL_C_MASTER_PURGE"]],
+			"slave purge": c[h["DUAL_C_SLAVE_PURGE"]], "start": c[h["DUAL_C_START"]], "starts": c[h["DUAL_C_STARTS"]],
+			"alone": s[h["DUAL_S_MASTER_ALONE"]], "split": s[h["DUAL_S_MASTER_SPLIT"]]})
+	return {"steps": steps, "sums": {name: sum(s[name] for s in steps) for name in steps[0]},
+		"purge": w[h["DUAL_W_PURGE"]], "clock": w[h["DUAL_W_CLOCK"]],
+		"div": w[h["DUAL_W_STEP"] + h["DUAL_S_CLOCK_DIV"]]}
+
+
+def costs_print(costs, h):
+	"""The costs by step and as page 1 shows them. Returns False when the disc wrote none: every job has a start, and a
+	program that isn't mic3d_dual_costs leaves the words after the record alone."""
+	n = h["DUAL_STEPS"]
+	if any(not 1 <= s["starts"] <= 0xFFFF or s["start"] == 0 or s["wait"] > s["split"] for s in costs["steps"]):
+		print("FAIL: a step without the slave's starts, or with more wait than time: not a costs disc")
+		return False
+
+	def us(ticks):
+		return ticks_us(ticks, costs["div"], costs["clock"])
+
+	print("info: step, in us (FRT ticks): wait, master purge, slave purge, starts' time; starts")
+	for k, s in enumerate(costs["steps"]):
+		print(f"info: {k:4} " + " ".join(f"{us(s[c]):6} ({s[c]:5})" for c in ("wait", "master purge", "slave purge", "start"))
+			+ f" {s['starts']:3}")
+	sums = costs["sums"]
+	print(f"info: all  " + " ".join(f"{us(sums[c]):6} ({sums[c]:5})" for c in ("wait", "master purge", "slave purge", "start"))
+		+ f" {sums['starts']:3}")
+	x100 = sums["start"] * 100 // sums["starts"]
+	print("info: page 1, a step:")
+	print(f"info:   master wait:  {us(sums['wait'] // n)} us")
+	print(f"info:   master own:   {us((sums['split'] - sums['wait']) // n)} us")
+	print(f"info:   job purges m/s: {us(sums['master purge'] // n)} {us(sums['slave purge'] // n)} us")
+	print(f"info:   slave starts: {sums['starts'] // n} a step")
+	print(f"info:   a start:      {x100 // 100}.{x100 % 100:02} ticks")
+	print(f"info:   mesh purge:   {costs['purge']} ticks")
+	return True
+
+
+def pad_check(pad, base, h):
+	"""The control against the costs disc: the wait's growth is the pads' time, and the master's own work moves as its
+	work alone does."""
+	good = True
+	if (pad["clock"], pad["div"]) != (base["clock"], base["div"]):
+		print("FAIL: the two discs count with other clocks")
+		return False
+	n = h["DUAL_STEPS"]
+
+	def us(ticks):
+		return ticks * (8 << (2 * pad["div"])) * 1000000 / CLOCK_HZ[pad["clock"]] / n
+
+	pads = pad["sums"]["starts"] * h["DUAL_PAD_TICKS"]
+	grown = pad["sums"]["wait"] - base["sums"]["wait"]
+	text = (f"the wait {us(base['sums']['wait']):.0f} -> {us(pad['sums']['wait']):.0f} us a step, {us(grown):+.0f} against "
+		f"the {pad['sums']['starts'] // n} pads' {us(pads):.0f} ({100 * (grown - pads) / pads:+.2f}%)")
+	if abs(grown - pads) > PAD_TOLERANCE * pads:
+		print(f"FAIL: {text}")
+		good = False
+	else:
+		print(f"ok: {text}")
+
+	own_base = base["sums"]["split"] - base["sums"]["wait"]
+	own = pad["sums"]["split"] - pad["sums"]["wait"] - own_base
+	alone = pad["sums"]["alone"] - base["sums"]["alone"]
+	text = (f"the master's own work {us(own_base):.0f} us {us(own):+.0f}, its work alone {us(alone):+.0f}: "
+		f"{us(own - alone):+.0f} apart")
+	if abs(own - alone) > OWN_TOLERANCE * own_base:
+		print(f"FAIL: {text}, more than {100 * OWN_TOLERANCE:.0f}%")
+		good = False
+	else:
+		print(f"ok: {text}")
+	return good
+
+
 def main():
 	parser = argparse.ArgumentParser(description="libmic3d's test disc on both SH-2's: the record's checks against the dump's VDP1 VRAM.")
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
 	parser.add_argument("--console", action="store_true",
 		help=f"check the first and fold hashes against the console's ({CONSOLE_DATE}, discs built at {CONSOLE_BUILD})")
+	parser.add_argument("--costs", action="store_true", help="mic3d_dual_costs.cue: also print the split's hand-off costs")
+	parser.add_argument("--pad", action="store_true",
+		help=f"mic3d_dual_costs_pad.cue: check the pads against the {COSTS_CUE} beside it")
 	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
+	if args.stale and (args.costs or args.pad):
+		parser.error("--stale is another disc than --costs' and --pad's")
 	try:
 		run = framecheck.resolve_run(args)
 	except ValueError as e:
@@ -285,7 +399,7 @@ def main():
 			sum_alone += alone
 			sum_split += split
 			sum_slave += slave
-		if not args.stale:
+		if not args.stale and not args.pad:
 			if faster * 4 < h["DUAL_STEPS"] * 3:
 				print(f"FAIL: split faster in only {faster} of {h['DUAL_STEPS']} steps")
 				failed = True
@@ -318,6 +432,34 @@ def main():
 				failed = True
 			else:
 				print(f"ok: first hash and fold hash match the console's")
+
+		# Check 7: the split's hand-off, and its control.
+		if args.costs or args.pad:
+			costs = costs_read(vram2, h)
+			if not costs_print(costs, h):
+				failed = True
+			elif args.pad:
+				base_cue = cue.with_name(COSTS_CUE)
+				if not base_cue.is_file():
+					print(f"FAIL: not found: {base_cue}")
+					return 1
+				base_dump = base / "costs-dump"
+				code, lines, stderr = framecheck.run_emulator(run, base_cue, FRAMES, base / "costs.png", None, base_dump,
+					extra_args=[])
+				if code not in (0, 1) or not (base_dump / "vdp2-vram.bin").is_file():
+					print(f"FAIL: {run.kind} on {base_cue.name}, {FRAMES} frames (exit {code})\n" + "\n".join(lines)
+						+ f"\n{stderr[-2000:]}")
+					return 1
+				base_vram2 = (base_dump / "vdp2-vram.bin").read_bytes()
+				(base_done,) = struct.unpack_from(">I", base_vram2, off + h["DUAL_W_DONE"] * 4)
+				print(f"info: {base_cue.name}:")
+				if base_done != h["DUAL_DONE"]:
+					print(f"FAIL: {base_cue.name} never got to the end of its record in {FRAMES} frames")
+					failed = True
+				else:
+					base_costs = costs_read(base_vram2, h)
+					if not costs_print(base_costs, h) or not pad_check(costs, base_costs, h):
+						failed = True
 
 		if failed:
 			print("dual: checks failed")

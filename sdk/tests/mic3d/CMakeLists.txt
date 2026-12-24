@@ -28,9 +28,10 @@
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed.
-# Version:      0.16.1
+# Version:      0.16.2
 # Created:      21-11-2026
-# Modified:     18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
+# Modified:     24-12-2026 (0.16.2: mic3d_dual_costs_pad's pad starts when the master waits, #600),
+#               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -352,9 +353,10 @@ target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
 target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 
 # The split's hand-off timed (#328): mic3d_dual with the job system's counters on and its costs on page 1 (dual.c's
-# MIC3D_DUAL_COSTS). Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose slave spins DUAL_PAD_TICKS
-# after each job (dual.c's dual_slave_pad): the slave's half then outlasts the master's, so what the split master
-# gains over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not move.
+# MIC3D_DUAL_COSTS), which dual.py --costs reads. Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose
+# slave spins DUAL_PAD_TICKS after each job, from when the master waits for it (dual.c's dual_slave_pad): what the
+# split master takes over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not
+# move (dual.py --pad).
 saturn_add_disc(mic3d_dual_costs
 	SOURCES dual.c
 	LIBRARIES mic3d

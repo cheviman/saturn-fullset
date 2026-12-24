@@ -1407,8 +1407,10 @@ come on top of this (the SDK milestone's issues).
    to keep. `//?` The console hasn't run that disc, so `--stale --console` fails until it does. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
    the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
    notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
-   `mic3d_dual_costs_pad`, its control, spins the slave 20,000 FRT ticks after each job, so the master's wait must
-   grow by those four pads and its own work stay:
+   `dual.py --costs` prints the same, by step and as page 1 does. `mic3d_dual_costs_pad`, its control, holds the slave
+   20,000 FRT ticks more in each job once the master waits for it: `dual.py --pad` checks against the costs disc
+   beside it that the master's wait grew by those four pads, within 1%, and that its own work moved as its work alone
+   did. Given the costs disc itself it must fail:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -1416,6 +1418,8 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue --console
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs.cue --costs
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_pad.cue --pad
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the

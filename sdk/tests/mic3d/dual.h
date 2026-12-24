@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
  *                  measured, and mic3d_dual_costs' hand-off costs (#328). The one source for dual.c and dual.py,
  *                  which reads it.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      27-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     24-12-2026 (0.2.1: the pad from the master's wait on, #600);
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -113,11 +114,14 @@
 #define DUAL_COSTS_WORDS	5
 // Then one word: the master's ticks for dual.c's DUAL_PURGE_REPS times render.c's purges of a mesh's slave half.
 #define DUAL_W_PURGE		(DUAL_W_COSTS + DUAL_STEPS * DUAL_COSTS_WORDS)
-// mic3d_dual_costs_pad, the control: the slave spins this many of its FRT ticks after each job it runs, so its half
-// outlasts the master's and the master waits for it. 20,000 ticks at phi/8 (DUAL_S_CLOCK_DIV) are 5.96 ms at
-// 26.8 MHz: a mesh's slave half is about 1.15 ms on the console (4,610 us for DUAL_GRIDS meshes, 08-12-2026), so
-// the slave's four end well after the master's 17.3 ms. Below 2^16, the FRC's span.
+// mic3d_dual_costs_pad, the control: after each job it runs, the slave waits until the master waits for that job, then
+// spins this many of its FRT ticks, so the master's wait grows by these ticks a job (dual.py --pad checks it). 20,000
+// ticks at phi/8 (DUAL_S_CLOCK_DIV) are 5.96 ms at 26.8 MHz, where a whole step is 8.7 ms split. Below 2^16, the FRC's
+// span.
 #define DUAL_PAD_TICKS		20000
+// How often it looks whether the master waits, in the same ticks: 512 cycles, against the pad's 160,000. Each look is
+// a read on the bus the master works through: every 16 ticks they slowed the master's own work by 1.4%.
+#define DUAL_PAD_POLL_TICKS	64
 #define DUAL_DONE		0x4455414CUL	/* "DUAL" */
 
 // FNV-1a's 32-bit offset basis and prime (tests/cdda's).
