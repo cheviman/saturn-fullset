@@ -3,9 +3,9 @@
 Name:         ci.py
 Description:  The small file steps of the package's CI (.github/workflows/package.yml, #657) as Python, so the same
               step runs on the three runners with no shell of its own (CLAUDE.md, THREE PLATFORMS).
-Version:      0.2.0
+Version:      0.3.0
 Created:      12-12-2026
-Modified:     19-12-2026 (0.2.0: clean_check.py given package.py's Janus build, for the demos' A.BIN, #664 #666),
+Modified:     24-12-2026 (0.3.0: update_check.py on the package, #43), 19-12-2026 (0.2.0: clean_check.py given package.py's Janus build, for the demos' A.BIN, #664 #666),
               12-12-2026
 Author:       Sebastian Toyos
 
@@ -14,7 +14,8 @@ Author:       Sebastian Toyos
     py tools/package/ci.py manifest <package archive> <out>    the package's MANIFEST.json, for sources.py
     py tools/package/ci.py submodule <path>                    the commit the tree pins <path> at (a cache key)
     py tools/package/ci.py package <platform> <artifacts> <out>  the toolchain jobs' artifacts into package.py's
-                                                               arguments, then clean_check.py on the package
+                                                               arguments, then clean_check.py and
+                                                               update_check.py on the package
     py tools/package/ci.py sources <artifacts> <out>           sources.py over every package's manifest, then
                                                                check_sources.py on the packages, with its control
 
@@ -109,6 +110,7 @@ def package(platform, artifacts, out):
 	os.environ["SATURN_M68K_TOOLCHAIN"] = str(work / "toolchains/m68k-elf")
 	call(REPO / "tools/package/clean_check.py", one(str(Path(out) / "janus-*")), "--no-bios", "--tree-build",
 		work / "build/sdk")
+	call(REPO / "tools/package/update_check.py", one(str(Path(out) / "janus-*")))
 
 
 def sources(artifacts, out):

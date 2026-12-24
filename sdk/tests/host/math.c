@@ -2,9 +2,10 @@
  *    Name:         math.c
  *    Description:  gamemath's functions over some thousands of values each, and a line with the hash of what every one
  *                  gave: built for the PC and for the SH-2 by sdk/tests/host.py, which compares the two (#27)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: fix16_round_int32_to over all of fix16, and against the exact answer, #953)
+ *    Modified:     24-12-2026 (0.3.0: the 4-vector and the 4x4 matrix, #96);
+ *                  21-12-2026 (0.2.0: fix16_round_int32_to over all of fix16, and against the exact answer, #953)
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +16,7 @@
 #include <gamemath.h>
 #include <gamemath/fix16/fix16_mat43_affine.h>
 #include <gamemath/fix16/fix16_mat43_stack.h>
+#include <gamemath/fix16/fix16_mat44.h>
 #include <gamemath/fix16/fix16_screen_plane.h>
 #include <gamemath/fix16/fix16_trig_trunc.h>
 #include <gamemath/fix16/fix16_quat.h>
@@ -115,6 +117,15 @@ _vec3(fix16_vec3_t *v)
 	v->x = _small();
 	v->y = _small();
 	v->z = _small();
+}
+
+static void
+_vec4(fix16_vec4_t *v)
+{
+	v->x = _value();
+	v->y = _value();
+	v->z = _value();
+	v->w = _value();
 }
 
 // No call here has two of these in its arguments, nor an initializer: C leaves their order to the compiler, and
@@ -248,6 +259,12 @@ _matrices(void)
 	    fix16_mat43_t * const top = fix16_mat43_stack_top(&stack); _mat43(&m); _vec3(&v); fix16_mat43_inplace_mul(top, &m);
 	    fix16_mat43_inplace_translate(top, &v); fix16_mat43_inplace_scale(top, &v);
 	    fix16_mat43_inplace_y_sincos_rotate(top, fix16_sin(0x1234), fix16_cos(0x1234)); _put_words(top, sizeof(*top)); });
+	CHECK("fix16_vec4", { fix16_vec4_t a; fix16_vec4_t b; _vec4(&a); _vec4(&b); _put((uint32_t)fix16_vec4_dot(&a, &b));
+	    _put((uint32_t)fix16_vec4_length(&a)); fix16_vec4_normalized(&a, &a); _put_words(&a, sizeof(a)); });
+	CHECK("fix16_mat44_mul", { fix16_mat44_t a; fix16_mat44_t b; fix16_vec4_t v; fix16_vec3_t p;
+	    for (int i = 0; i < 4; i++) { _vec4(&a.row[i]); _vec4(&b.row[i]); }
+	    _vec3(&p); fix16_mat44_mul(&a, &b, &a); fix16_mat44_transpose(&a, &a); fix16_mat44_pos3_mul(&a, &p, &v);
+	    _put_words(&a, sizeof(a)); _put_words(&v, sizeof(v)); });
 	CHECK("math3d_view_point_project", { fix16_vec3_t v; xform_t r; memset(&r, 0, sizeof(r)); _vec3(&v);
 	    v.z = (v.z & 0x7FFFF) + FIX16(1.0); math3d_view_point_project(FIX16(160.0), &v, &r);
 	    _put((uint32_t)r.screen_point.x); _put((uint32_t)r.screen_point.y); _put((uint32_t)r.depth_value); });

@@ -1757,6 +1757,8 @@ that drives it with its manual's pages, the known traps and the measurement meth
 loads as a commercial one does (`reference/game-structure.md`, #910: the boot, loading screens, the disc's layout and
 the numbers to measure; and the game's `STRUCTURE.md` written first and read before any work, #921), and what to do when something is missing (an issue draft, `propose_issue` or
 `proposals/<name>.md`, never a silent workaround). It names no machine path, so a project keeps it in git.
+`janus-version.txt`, in git too, names the version the project is built with, and `janus migrate` moves it to another (#43,
+[the updater](../tools/README.md#the-updater)).
 `reference/api/` holds a digest of each library's header, one line a call, drafted from the headers. Its check, which
 needs nothing built, and its control (each broken case must fail):
 
@@ -4334,7 +4336,7 @@ The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests
 fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
 and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
 is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
-fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
+fixed-point functions are apart (`shz_fixed.h`, below). The tests are C++23, which the fork's discs
 compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
 The eight suites run (scalar, trig, vector, quat, matrix, XMTRX, memory, complex) and each gives the host's cases,
 in order and with the same status. The XMTRX suite's disc is larger than high work RAM, by 183,120 bytes at Release:
@@ -4353,6 +4355,16 @@ and `clang++` with libc++, each with a one-line test compile, and fails in one l
 
 ```
 python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --cglm <cglm>
+```
+
+The fork's fixed-point API (`<sh4zam/shz_fixed.h>`, #96) is the same shape on 16.16 numbers, over gamemath and the
+SH-2's divider: `shz_fx_vec3_normalize`, `shz_fx_quat_slerp`, `shz_fx_mat4x4_mult`, 213 calls. Each has its tolerance
+written before it in the header: how many steps of 1/65536 it may be from cglm on float. `sh4zam_fixed.py` checks
+that on the emulator and on the PC, that both give the same numbers, and that a control five steps off fails; then
+prints what each call takes against the float API. It needs GCC or clang for the PC's half, as `host.py` does.
+
+```
+python3 sdk/tests/sh4zam_fixed.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
 ```
 
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`

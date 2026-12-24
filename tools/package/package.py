@@ -5,9 +5,10 @@ Description:  The SDK's package for one platform (#657): the sh2eb-elf and m68k-
               libraries built, the host tools, janus new's template, CMake and Ninja (#20), the emulator's headless and
               chevoz, the emulator with a window (#739), with the licenses, where each GPL source is (#659) and a manifest of every file,
               in one archive.
-Version:      0.3.0
+Version:      0.3.1
 Created:      12-12-2026
-Modified:     21-12-2026 (0.3.0: CMake and Ninja in bin/, build_tools.py, #20),
+Modified:     24-12-2026 (0.3.1: a file name janus update would refuse stops the package, #43),
+              21-12-2026 (0.3.0: CMake and Ninja in bin/, build_tools.py, #20),
               21-12-2026 (0.2.7: a toolchain file Windows can't read stops the copy, naming it, #923),
               21-12-2026 (0.2.6: emu/third_party/saturn-fullset's licence gathered, chevoz's copies of this tree, #922),
               20-12-2026 (0.2.5: every Mach-O of the macOS stage against the oldest macOS it runs on, macos_floor.py, #19),
@@ -441,6 +442,15 @@ def walk_files(stage):
 	return files
 
 
+def refused_names(files):
+	"""The files of a package whose names janus update refuses (#43; tools/janus/update.c, inner_path): it takes
+	printable ASCII with none of the characters Windows reads as something else, and no part that is empty, ends in a
+	dot or has a blank at an end; a link's name no blank at all. A package with another couldn't be updated to."""
+	def good(part):
+		return part and part[-1] != "." and part == part.strip(" ") and all(" " <= c <= "~" and c not in '\\:*?"<>|' for c in part)
+	return [f for f in files if not all(good(part) for part in f.split("/"))]
+
+
 def write_licenses_md(stage, components):
 	lines = [
 		"# What this package holds, its licenses, and where each source is",
@@ -739,6 +749,9 @@ def main(argv):
 		]
 		components += build_tool_components
 		write_licenses_md(stage, components)
+		refused = refused_names(walk_files(stage))
+		if refused:
+			raise SystemExit("package: janus update refuses these names (#43):\n  " + "\n  ".join(refused[:8]))
 		files = []
 		for rel in walk_files(stage):
 			p = stage / rel
