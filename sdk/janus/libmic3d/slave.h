@@ -3,9 +3,10 @@
  *    Description:  libmic3d's hand-off to the slave SH-2 (#115): the slave's job, posting it and waiting for it,
  *                  and the end of a frame for the slave's time. Since #871 the job takes the mesh's last faces too,
  *                  each left for the master to join in face order.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.4.0: a face can take several records, in pieces or cut, #1014)
+ *    Modified:     24-12-2026 (0.5.0: what a flat face's light is read from, once a mesh, #1030)
+ *                  24-12-2026 (0.4.0: a face can take several records, in pieces or cut, #1014)
  *                  21-12-2026 (0.3.0: what a face reads, once a mesh, #928)
  *                  17-12-2026 (0.2.0: the slave's faces, #871)
  *    Author:       Sebastian Toyos
@@ -48,7 +49,13 @@ typedef struct faces {
 	uint32_t gst_slot_base;
 	// FACES_*, what a face goes through besides: a bit each, so a plain mesh's faces test them together (#928).
 	uint32_t modes;
+	// Lit flat (#1030): from a face to its normal, in bytes, a face and a normal being the same size; and with one
+	// light's level (FACES_SIDED) the light's direction in the mesh's axes.
+	intptr_t normals_offset;
+	const fix16_vec3_t *flat_row;
 } faces_t;
+
+static_assert(sizeof(polygon_t) == sizeof(fix16_vec3_t));
 
 // A face of the slave's the master works out itself, in its place (render.c's _face_run and _face_split say which).
 #define SPLIT_FACE_DEFER	0x01

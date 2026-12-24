@@ -17223,3 +17223,30 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
   ms left at the least; with `--sized` (4 sectors) 438 to 442 and 253. With a play in the change's place, 14,298 outputs of
   silence.
 - **Not measured**: the console, a SAROO, and a file at the other end of the disc.
+
+### libmic3d against a program's own loops, and its faces lit flat (#1030, 24-12-2026)
+
+A program with loops of its own for the points and the faces, the first in SH-2 assembly, asked how libmic3d compares. The
+same mesh in both: four of 240 points and 224 faces at the same places, faces of one colour lit flat by one light, the
+master alone; cycles of one frame on the native (chevoz cad81ca2, `--profile`), each with its data cache's misses.
+
+| | The program's | libmic3d before | libmic3d now |
+|---|---|---|---|
+| Points | 134,575 | 129,338 | 129,319 |
+| Faces | 161,458 | 238,682 | 192,999 |
+| The list, in order | 58,000 | in the faces | in the faces |
+| The rest of the frame | 6,000 | 19,000 | 20,021 |
+| In all | 360,000 | 395,000 | 350,361 |
+
+- **The points and the order were already as fast as the assembly**; the light of each face wasn't: 209 cycles a face over
+  the same mesh unlit, of which 133 in a function that looked for the light, the mesh and the normal through the library's
+  state, face by face.
+- **What it reads is given to it now** (`faces_t`'s `normals_offset` and `flat_row`, once a mesh), and the colour's three
+  channels move in one word (`light_level_color()`, the same result for the 65,536 colours by the 32 levels, compared with
+  `light_entry_color()` on the PC): 89 cycles.
+- **A loop of its own for that mode**, as the plain one's: 17 cycles a face less, 850 bytes on each CPU's side. One loop for
+  every mesh lit flat and nothing more, the rule and the byte dots asked in it, took 1,034 bytes and gave 11.
+- **The function stays out of the loop**, as #625 found.
+- **Nothing else changes**: `bench.py`, scenes cpu and mixed, 4 orders by 3 passes: no difference in any time, and every one
+  of the 12 runs of the new build draws the old one's pictures.
+- **Not measured**: the console, and the slave's side of the new loop on its own.

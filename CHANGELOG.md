@@ -312,6 +312,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   without starting dbgio, with `DBGIO_FONT_DEFAULT_GLYPHS`, `_SIZE` and `_GLYPH_BYTES`.
 - **libcodec: `codec_stream_change()`** and `codec_stream_sound_change()` (`codec/stream.h`, #1029): the streamed music
   goes on into another file with no silence between them, the new one heard some 0.6 s after the call with 8 blocks.
+- libmic3d draws a mesh lit flat by one light's level (`LIGHT_FLAT_RULE_ONE_LEVEL`) with a fifth fewer cycles in its
+  faces, the same pictures (#1030).
 - **sdk/cmake: `INTEGER_PRINTF`** in `saturn_add_disc()` and `saturn_add_program()` (#1031): `printf` and `scanf` with no
   floating point, 7 to 9 KB of high work RAM less. `%f`, `%e` and `%g` print `*float*`.
 
