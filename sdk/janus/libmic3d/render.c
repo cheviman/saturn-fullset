@@ -218,6 +218,7 @@ static void _render_reset(void);
 static inline void _display_check(void);
 static void _display_update(void) __noinline;
 static void _display_set(void);
+static inline bool _window_same(const window_t *a, const window_t *b);
 static void _perspective_update(void);
 static void _orthographic_update(void);
 static void _near_update(void);
@@ -229,6 +230,7 @@ static void _vdp1_init(void);
 static inline void _points_job_mesh_fill(points_job_t *job, uint32_t modes,
     uint32_t first, uint32_t count);
 static void _points_job_settings_fill(points_job_t *job);
+static void _points_job_window_fill(points_job_t *job);
 static void _mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
 static void _view_matrix_calculate(const fix16_mat43_t *world_matrix,
     fix16_mat43_t *view_matrix);
@@ -254,8 +256,10 @@ static inline void _points_project(const points_job_t *job, bool perspective);
 static void _point_past(const points_job_t *job, const fix16_vec3_t *p,
     int32_t x, int32_t y, int32_t list, screen_point_t *screen_point,
     depth_value_t *depth_value) __noinline;
-static inline uint32_t _outcode_sides(int32_t x, int32_t y, int32_t clip_x,
-    int32_t clip_y);
+static void _point_past_window(const points_job_t *job,
+    const screen_point_t *screen_point, depth_value_t *depth_value) __noinline;
+static inline uint32_t _outcode_sides(int32_t x, int32_t y, int32_t left,
+    int32_t right, int32_t top, int32_t bottom);
 static inline fix16_t _off_reach_calculate(fix16_t slope, fix16_t w);
 static inline int32_t _job_depth_normalize(const points_job_t *job,
     fix16_t z);
@@ -344,9 +348,10 @@ static const int16_vec2_t *_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
 static int16_t _zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size);
 
 static uint32_t _clip_flags_calculate(const int16_vec2_t *screen_points,
-    uint32_t *and_flags, uint32_t *or_flags);
+    const window_t *window, uint32_t *and_flags, uint32_t *or_flags);
 
 static inline uint32_t _face_turn(uint32_t clip_flags);
+static uint32_t _screen_sides(int16_vec2_t point) __noinline;
 static inline uint32_t _face_turn_flips(uint32_t clip_flags);
 static inline bool _face_gouraud(const attribute_t *attribute);
 static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
@@ -375,6 +380,14 @@ static points_job_t _master_job;
 /* And what its faces share */
 static faces_t _master_faces;
 
+/* The windows the frame's meshes were drawn in, in order, each with the first
+ * command that could be of it (#1016): the ones after it are too, or have no
+ * user clipping, up to the next window's */
+static struct {
+    uint32_t cmdts_first;
+    window_t window;
+} _windows[CONFIG_MIC3D_WINDOWS_COUNT];
+
 void
 __render_init(void)
 {
@@ -398,6 +411,7 @@ __render_init(void)
     render->pipeline->piece_texture = NULL;
     render->pipeline->note = SUBDIVIDE_NOTE_NONE;
     render->subdivide_auto = NULL;
+    render->windows_count = 0;
 
     render->render_flags = RENDER_FLAGS_NONE;
     render->cpus = RENDER_CPUS_MASTER;
@@ -748,6 +762,10 @@ _faces_modes_get(void)
         }
     }
 
+    if (render->windowed) {
+        modes |= FACES_WINDOW;
+    }
+
 #ifdef DEBUG
     if (render->display.byte_dots) {
         modes |= FACES_BYTE_DOTS;
@@ -823,7 +841,8 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
     uint32_t or_flags;
 
     const uint32_t clip_flags =
-        _clip_flags_calculate(corners, &and_flags, &or_flags);
+        _clip_flags_calculate(corners, &__state.render->screen, &and_flags,
+            &or_flags);
 
     /* Cull if what the command draws is entirely off screen */
     if (and_flags != CLIP_FLAGS_NONE) {
@@ -882,7 +901,8 @@ render_end(void)
         render->subdivide_ops->frame_end(render->subdivide_auto);
     }
 
-    const uint32_t cmdt_count = _cmdts_count_get();
+    uint32_t cmdt_count;
+    cmdt_count = _cmdts_count_get();
 
     render->last_cmdt_count = cmdt_count;
 
@@ -891,7 +911,9 @@ render_end(void)
      * every field, so they go once it has drawn this one (#890); in the other
      * modes a program whose list changes takes a variable interval */
     if (render->display.double_density) {
-        (void)vdp1_sync_draw_wait(cmdt_count);
+        /* A window's command goes before a face of it at most (#1016) */
+        (void)vdp1_sync_draw_wait((render->windows_count == 0)
+            ? cmdt_count : min(2 * cmdt_count, _cmdts_limit_get()));
     }
 
     /* Where the erase reaches every row the clear polygon has none to paint
@@ -906,6 +928,8 @@ render_end(void)
 
         /* Force a render to invoke a put callback */
         vdp1_sync_force_put();
+
+        render->windows_count = 0;
 
         return;
     }
@@ -935,7 +959,16 @@ render_end(void)
         vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
     }
 
-    __sort_iterate();
+    if (__builtin_expect(render->windows_count == 0, 1)) {
+        __sort_iterate();
+    } else {
+        __sort_windows_iterate();
+
+        cmdt_count = _cmdts_count_get();
+
+        render->last_cmdt_count = cmdt_count;
+        render->windows_count = 0;
+    }
 
     vdp1_cmdt_t * const last_cmdt = render->sort_cmdt;
 
@@ -1001,6 +1034,128 @@ _display_set(void)
 
     render->clip_x = render->display.width / 2;
     render->clip_y = render->display.height / 2;
+
+    render->screen = (window_t){
+        .left = -render->clip_x,
+        .right = render->clip_x,
+        .top = -render->clip_y,
+        .bottom = render->clip_y
+    };
+
+    /* A portal's was in the last mode's dots */
+    render->window = render->screen;
+    render->windowed = false;
+}
+
+void
+__render_window_set(const window_t *window)
+{
+    render_t * const render = __state.render;
+
+    render->window = render->screen;
+    render->windowed = false;
+
+    if (window != NULL) {
+        const uint32_t cmdts_first = _cmdts_count_get();
+
+        uint32_t count;
+        count = render->windows_count;
+
+        /* The last one, when nothing was drawn in it, isn't needed */
+        if ((count != 0) && (_windows[count - 1].cmdts_first == cmdts_first)) {
+            count--;
+        }
+
+        render->windowed = (count != 0) &&
+            _window_same(&_windows[count - 1].window, window);
+
+        if (!render->windowed && (count < CONFIG_MIC3D_WINDOWS_COUNT)) {
+            _windows[count].cmdts_first = cmdts_first;
+            _windows[count].window = *window;
+            count++;
+
+            render->windowed = true;
+        }
+
+        render->windows_count = count;
+
+        if (render->windowed) {
+            render->window = *window;
+        }
+    }
+
+    _points_job_window_fill(&_master_job);
+    _points_job_window_fill(&__slave_job_get()->points);
+}
+
+static inline bool
+_window_same(const window_t *a, const window_t *b)
+{
+    return (a->left == b->left) && (a->right == b->right) &&
+        (a->top == b->top) && (a->bottom == b->bottom);
+}
+
+vdp1_cmdt_t *
+__render_window_cmdt_make(uint32_t cmdt_index, const window_t **last)
+{
+    const render_t * const render = __state.render;
+
+    uint32_t i;
+    i = render->windows_count;
+
+    while ((i != 0) && (_windows[i - 1].cmdts_first > cmdt_index)) {
+        i--;
+    }
+
+    if (i == 0) {
+        return NULL;
+    }
+
+    const window_t * const window = &_windows[i - 1].window;
+
+    if ((*last != NULL) && _window_same(*last, window)) {
+        return NULL;
+    }
+
+    *last = window;
+
+    /* From the frame buffer's corner, whatever the local coordinates, and no
+     * further than the system clipping area (ST-013-R3 §7.2, page 113) */
+    const int16_vec2_t upper_left = INT16_VEC2_INITIALIZER(
+        window->left + render->clip_x, window->top + render->clip_y);
+    const int16_vec2_t lower_right = INT16_VEC2_INITIALIZER(
+        min(window->right + render->clip_x, render->display.width - 1),
+        min(window->bottom + render->clip_y, render->display.height - 1));
+
+    vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+    cmdt->cmd_ctrl = 0;
+    vdp1_cmdt_user_clip_coord_set(cmdt);
+    vdp1_cmdt_link_type_set(cmdt, VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN);
+    vdp1_cmdt_vtx_user_clip_coord_set(cmdt, upper_left, lower_right);
+
+    return cmdt;
+}
+
+int16_vec2_t
+__render_view_point_project(const fix16_vec3_t *view)
+{
+    const render_t * const render = __state.render;
+
+    fix16_t scale;
+    scale = render->ortho_size;
+
+    if (render->camera_type == CAMERA_TYPE_PERSPECTIVE) {
+        cpu_divu_fix16_set(render->screen_distance, view->z);
+
+        scale = cpu_divu_quotient_get();
+    }
+
+    const int16_vec2_t point = INT16_VEC2_INITIALIZER(
+        _screen_coord_calculate(scale, view->x),
+        _screen_coord_calculate(-scale, view->y));
+
+    return point;
 }
 
 static void
@@ -1429,7 +1584,9 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
     uint32_t shading_slot = faces->gst_slot_base + attribute->shading_slot;
     uint32_t turn = ORIENT_TURN_NONE;
 
-    /* The corners before the sort, which leaves their registers to it */
+    /* The corners before the sort, which leaves their registers to it. In a
+     * portal the sides are its rectangle's (#1016), and one past them is drawn
+     * inside it, turned as it is on the whole screen, so the dots are the same */
     if (__builtin_expect((any_past & OUTCODE_SIDES) == 0, 1)) {
         /* If no clip flags are set, disable pre-clipping. This
          * should help with performance */
@@ -1441,8 +1598,17 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
         cmdt->cmd_vertices[3] = ((screen_point_t){ .raw = point_d }).point;
     } else {
         /* Vertex k is corner k ^ turn, so corner k is vertex k ^ turn */
-        turn = _face_turn(depth_a);
-        control_mode ^= _face_turn_flips(depth_a) << 16;
+        uint32_t past = depth_a;
+
+        if (__builtin_expect((modes & FACES_WINDOW) != 0, 0)) {
+            past = _screen_sides(((screen_point_t){ .raw = point_a }).point);
+
+            control_mode &= ~PMOD_USER_CLIPPING_MASK;
+            control_mode |= PMOD_USER_CLIPPING_INSIDE;
+        }
+
+        turn = _face_turn(past);
+        control_mode ^= _face_turn_flips(past) << 16;
 
         cmdt->cmd_vertices[turn] = ((screen_point_t){ .raw = point_a }).point;
         cmdt->cmd_vertices[1 ^ turn] = ((screen_point_t){ .raw = point_b }).point;
@@ -1830,6 +1996,19 @@ _points_job_mesh_fill(points_job_t *job, uint32_t modes, uint32_t first,
     }
 }
 
+/* As _points_project's loop takes it, so that a portal costs it nothing */
+static void
+_points_job_window_fill(points_job_t *job)
+{
+    const window_t * const window = &__state.render->window;
+
+    job->windowed = __state.render->windowed;
+    job->shown_x = -window->left;
+    job->shown_y = -window->top;
+    job->shown_width = window->right - window->left;
+    job->shown_height = window->bottom - window->top;
+}
+
 static void
 _points_job_settings_fill(points_job_t *job)
 {
@@ -1847,6 +2026,8 @@ _points_job_settings_fill(points_job_t *job)
     job->depth_scale = render->depth_scale;
     job->depth_offset = render->depth_offset;
     job->sort_scale = render->sort_scale;
+    _points_job_window_fill(job);
+
     job->clip_x = render->clip_x;
     job->clip_y = render->clip_y;
     job->sort_last = _sort_last_list();
@@ -1916,12 +2097,13 @@ _points_project(const points_job_t *job, bool perspective)
     screen_point_t *screen_point = &job->screen_points[job->first];
     depth_value_t *depth_value = &job->depth_values[job->first];
 
-    /* On the screen, a coordinate plus half the screen is no more than the
-     * whole of it as an unsigned number, one past int32_t's half too */
-    const uint32_t clip_x = job->clip_x;
-    const uint32_t clip_y = job->clip_y;
-    const uint32_t clip_width = 2 * clip_x;
-    const uint32_t clip_height = 2 * clip_y;
+    /* On the screen, or in the part of it that shows (#1016), a coordinate less
+     * its first is no more than the whole of it as an unsigned number, one past
+     * int32_t's half too */
+    const uint32_t clip_x = job->shown_x;
+    const uint32_t clip_y = job->shown_y;
+    const uint32_t clip_width = job->shown_width;
+    const uint32_t clip_height = job->shown_height;
     const uint32_t sort_last = job->sort_last;
 
     uint32_t distance_high;
@@ -1961,6 +2143,10 @@ _points_project(const points_job_t *job, bool perspective)
             _point_past(job, &view_point, _screen_coord_clamp(screen_x),
                 _screen_coord_clamp(screen_y), list, screen_point,
                 depth_value);
+
+            if (__builtin_expect(job->windowed, 0)) {
+                _point_past_window(job, screen_point, depth_value);
+            }
         }
 
         screen_point++;
@@ -2020,13 +2206,17 @@ _point_past(const points_job_t *job, const fix16_vec3_t *p, int32_t x,
         outcode = OUTCODE_FAR;
     }
 
-    const uint32_t sides = _outcode_sides(x, y, job->clip_x, job->clip_y);
+    const uint32_t sides = _outcode_sides(x, y, -job->clip_x, job->clip_x,
+        -job->clip_y, job->clip_y);
 
     if (sides != CLIP_FLAGS_NONE) {
         outcode |= sides;
 
-        outcode |= _outcode_sides(x, y, job->clip_x + OFF_MARGIN,
-            job->clip_y + OFF_MARGIN) << OUTCODE_OFF_SHIFT;
+        const int32_t off_x = job->clip_x + OFF_MARGIN;
+        const int32_t off_y = job->clip_y + OFF_MARGIN;
+
+        outcode |= _outcode_sides(x, y, -off_x, off_x, -off_y, off_y)
+            << OUTCODE_OFF_SHIFT;
 
         /* Past the coordinates the VDP1 takes, -1024..1023 (#142): each plus
          * VDP1_VERTEX_BIAS is then past VDP1_VERTEX_MASK as an unsigned
@@ -2041,22 +2231,42 @@ _point_past(const points_job_t *job, const fix16_vec3_t *p, int32_t x,
     depth_value->raw = ((uint32_t)list << 16) | outcode;
 }
 
+/* In a portal (#1016), the sides of _point_past's outcode are its rectangle's.
+ * The rest stays the screen's: a point off it by a margin, or past the VDP1's
+ * coordinates, is past the rectangle too. Apart, for the frames without one */
+static void __noinline
+_point_past_window(const points_job_t *job, const screen_point_t *screen_point,
+    depth_value_t *depth_value)
+{
+    /* Behind the eye the screen point says nothing (_point_past) */
+    if (((int32_t)depth_value->raw < 0) &&
+        (job->camera_type == CAMERA_TYPE_PERSPECTIVE)) {
+        return;
+    }
+
+    depth_value->raw = (depth_value->raw & ~OUTCODE_SIDES) |
+        _outcode_sides(screen_point->point.x + job->shown_x,
+            screen_point->point.y + job->shown_y, 0, job->shown_width, 0,
+            job->shown_height);
+}
+
 /* The sides of the screen, or of a wider one, a screen point is past: a point
  * on the side isn't. Remember, -Y up so this is why the top is the least y */
 static inline uint32_t __always_inline
-_outcode_sides(int32_t x, int32_t y, int32_t clip_x, int32_t clip_y)
+_outcode_sides(int32_t x, int32_t y, int32_t left, int32_t right, int32_t top,
+    int32_t bottom)
 {
     uint32_t sides = CLIP_FLAGS_NONE;
 
-    if (x < -clip_x) {
+    if (x < left) {
         sides = CLIP_FLAGS_LEFT;
-    } else if (x > clip_x) {
+    } else if (x > right) {
         sides = CLIP_FLAGS_RIGHT;
     }
 
-    if (y < -clip_y) {
+    if (y < top) {
         sides |= CLIP_FLAGS_TOP;
-    } else if (y > clip_y) {
+    } else if (y > bottom) {
         sides |= CLIP_FLAGS_BOTTOM;
     }
 
@@ -3002,7 +3212,7 @@ _clip_piece_emit(pipeline_t *pipeline,
     uint32_t or_flags;
 
     const uint32_t clip_flags =
-        _clip_flags_calculate(points, &and_flags, &or_flags);
+        _clip_flags_calculate(points, &render->window, &and_flags, &or_flags);
 
     if (and_flags != CLIP_FLAGS_NONE) {
         return;
@@ -3049,8 +3259,17 @@ _clip_piece_emit(pipeline_t *pipeline,
     if (or_flags == CLIP_FLAGS_NONE) {
         draw_mode |= PMOD_PRE_CLIPPING_DISABLE;
     } else {
-        turn = _face_turn(clip_flags);
-        control ^= _face_turn_flips(clip_flags);
+        uint32_t past = clip_flags;
+
+        if (__builtin_expect(render->windowed, 0)) {
+            past = _screen_sides(points[0]);
+
+            draw_mode &= ~PMOD_USER_CLIPPING_MASK;
+            draw_mode |= PMOD_USER_CLIPPING_INSIDE;
+        }
+
+        turn = _face_turn(past);
+        control ^= _face_turn_flips(past);
     }
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
@@ -3208,27 +3427,39 @@ _zoom_side_calculate(uint32_t zoom, int16_t at, int16_t size)
     }
 }
 
-/* The sides of the screen the four corners of a quad are past: corner 0's
+/* The sides of the whole screen a point is past, which is what a face's turn
+ * goes by in a portal too (#1016). Apart, as the rest of a portal's: a frame
+ * without one pays for a test alone */
+static uint32_t __noinline
+_screen_sides(int16_vec2_t point)
+{
+    const window_t * const screen = &__state.render->screen;
+
+    return _outcode_sides(point.x, point.y, screen->left, screen->right, screen->top,
+        screen->bottom);
+}
+
+/* The sides of a window the four corners of a quad are past: corner 0's
  * clip_flags_t, which is all its turn reads (_face_turn), and the AND and the
  * OR of the four */
 static uint32_t
-_clip_flags_calculate(const int16_vec2_t *screen_points, uint32_t *and_flags,
-    uint32_t *or_flags)
+_clip_flags_calculate(const int16_vec2_t *screen_points, const window_t *window,
+    uint32_t *and_flags, uint32_t *or_flags)
 {
-    const render_t * const render = __state.render;
-
-    const int32_t clip_x = render->clip_x;
-    const int32_t clip_y = render->clip_y;
+    const int32_t left = window->left;
+    const int32_t right = window->right;
+    const int32_t top = window->top;
+    const int32_t bottom = window->bottom;
 
     const uint32_t first = _outcode_sides(screen_points[0].x,
-        screen_points[0].y, clip_x, clip_y);
+        screen_points[0].y, left, right, top, bottom);
 
     uint32_t all_past = first;
     uint32_t any_past = first;
 
     for (uint32_t k = 1; k < POLYGON_CORNERS; k++) {
         const uint32_t sides = _outcode_sides(screen_points[k].x,
-            screen_points[k].y, clip_x, clip_y);
+            screen_points[k].y, left, right, top, bottom);
 
         all_past &= sides;
         any_past |= sides;

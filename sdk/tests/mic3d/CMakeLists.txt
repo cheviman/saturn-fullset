@@ -32,9 +32,10 @@
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
-# Version:      0.26.0
+# Version:      0.27.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.26.0: the pieces libmic3d picks, mic3d_subdivide_auto and mic3d_room, #959),
+# Modified:     24-12-2026 (0.27.0: a portal's faces, mic3d_portal, #1016),
+#               24-12-2026 (0.26.0: the pieces libmic3d picks, mic3d_subdivide_auto and mic3d_room, #959),
 #               24-12-2026 (0.25.1: mic3d_dual_cut and _pieces are shared, #1014),
 #               24-12-2026 (0.25.0: the texture set's discs, #700),
 #               24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
@@ -570,6 +571,14 @@ foreach(_disc IN ITEMS mic3d_hide mic3d_hide_control)
 	)
 endforeach()
 target_compile_definitions(mic3d_hide_control PRIVATE MIC3D_HIDE_CONTROL=1)
+
+# What a portal does with the faces that cross its sides (#1016): portal.c draws portal.h's wall whole, clipped by the
+# VDP1 and cut, and portal.py prints what each costs and checks the pictures.
+saturn_add_disc(mic3d_portal
+	SOURCES portal.c
+	LIBRARIES mic3d meter
+	IP_TITLE "SATURN-FULLSET MIC3D PORTAL"
+)
 
 # satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
 # writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and

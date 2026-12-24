@@ -52,6 +52,12 @@
 #define CONFIG_MIC3D_PORTALS_COUNT 8
 #endif /* !CONFIG_MIC3D_PORTALS_COUNT */
 
+#ifndef CONFIG_MIC3D_WINDOWS_COUNT
+/** Most times a frame goes from clipping faces to one rectangle to another's, a portal entered or gone back to (#1016):
+ * past them the faces of a room are drawn whole. 12 bytes each. */
+#define CONFIG_MIC3D_WINDOWS_COUNT 32
+#endif /* !CONFIG_MIC3D_WINDOWS_COUNT */
+
 /* The slave's share of a split mesh (#883) */
 #ifndef CONFIG_MIC3D_SPLIT_POINTS_SHARE
 /** The points of a mesh the slave SH-2 works out with RENDER_CPUS_SPLIT, in 256ths of them: 128 is half. */

@@ -53,5 +53,6 @@ void __sort_init(void);
 void __sort_reset(void);
 void __sort_insert(uint32_t z);
 void __sort_iterate(void);
+void __sort_windows_iterate(void) __noinline;
 
 #endif /* _MIC3D_SORT_H_ */

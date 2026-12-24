@@ -31,6 +31,8 @@
 #define FACES_SUBDIVIDE	0x10
 // A textured face may be drawn in pieces libmic3d picks, for its texture would slide (#959, subdivide.h).
 #define FACES_SUBDIVIDE_AUTO	0x40
+// In a portal: a face past a side of render_t's window is drawn inside it (#1016).
+#define FACES_WINDOW	0x80
 // An 8-bit frame buffer, whose commands are checked (display.h), under DEBUG.
 #define FACES_BYTE_DOTS	0x20
 

@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.7.0
+	Version:      0.8.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.7.0: the pieces libmic3d picks, #959),
+	Modified:     24-12-2026 (0.8.0: a portal's faces, #1016),
+	              24-12-2026 (0.7.0: the pieces libmic3d picks, #959),
 	              24-12-2026 (0.6.0: texture sets, #700),
 	              24-12-2026 (0.5.0: lamp_group_set, #1010),
 	              24-12-2026 (0.4.0: tlist_mesh_place, #704),
@@ -54,9 +55,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
 - `render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)` — Draws the level of detail a model takes by the dots it is across on the screen, or nothing under its last level's. One `level` variable a model, 0 to start with, keeps it from flickering at a threshold (`margin`, 256ths). satasset makes the levels from one model: `saturn_add_asset(... FORMAT mesh LEVEL_FACES 100 40)` gives `<symbol>_levels`. Uses DIVU; not from an interrupt handler.
 - `render_levels_pick(levels, world_matrix, level)` — The same choice, returning the mesh (NULL for none) without drawing it.
-- `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_ALL` (on from `mic3d_init`), `RENDER_CULL_NONE`, or `RENDER_CULL_FRUSTUM`, `RENDER_CULL_OCCLUDERS` and `RENDER_CULL_PORTALS` together. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
+- `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_ALL` (on from `mic3d_init`), `RENDER_CULL_NONE`, or `RENDER_CULL_FRUSTUM`, `RENDER_CULL_OCCLUDERS`, `RENDER_CULL_PORTALS` and `RENDER_CULL_PORTAL_FACES` together. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
 - `render_occluder_add(const fix16_vec3_t *corners)` — Says that a flat four-cornered face the program draws, in world space, hides what is behind it until `render_end`: meshes given later whose sphere is wholly behind it are left out. After the camera is placed, before the meshes; at most `CONFIG_MIC3D_OCCLUDERS_COUNT` a frame. Uses DIVU; not from an interrupt handler.
-- `render_portal_enter(const fix16_vec3_t *corners)` / `render_portal_leave()` — Between them only meshes whose sphere shows inside the screen rectangle of an opening (four corners in the world) are transformed; portals nest. False when nothing shows through: skip the room, and leave the portal all the same. Uses DIVU; not from an interrupt handler.
+- `render_portal_enter(const fix16_vec3_t *corners)` / `render_portal_leave()` — Between them only meshes whose sphere shows inside the screen rectangle of an opening (four corners in the world) are transformed, and their faces are drawn inside it alone, by the VDP1's user clipping (the frame leaves its area set); portals nest. False when nothing shows through: skip the room, and leave the portal all the same. Uses DIVU; not from an interrupt handler.
 - `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
 - `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.
 - `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.

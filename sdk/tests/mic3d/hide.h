@@ -2,8 +2,9 @@
  *    Name:         hide.h
  *    Description:  What hide.c and hide.py share (#702): the steps of the test of libmic3d's occluders and portals, each
  *                  drawn with the tests off and on, and the record the disc leaves in VDP2 VRAM.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: nothing outside the portals' rectangles, #1016)
  *    Author:       Sebastian Toyos
  */
 
@@ -43,6 +44,9 @@
 //	HIDE_W_KIND_LEFT	the meshes left out, by kind: HIDE_KINDS words
 //	HIDE_W_KIND_DOTS	the dots of a mesh or an occluder in the pictures compared, by kind: HIDE_KINDS words
 //	HIDE_W_KIND_DIFFERENT	the steps whose pictures differ, by kind: HIDE_KINDS words
+//	HIDE_W_OUTSIDE		the dots drawn outside the rectangle the opening takes on the screen, or both openings
+//				do, in the steps whose portals are in front of the near plane (#1016): must be 0
+//	HIDE_W_OUTSIDE_OFF	the same dots with the portals' tests off
 //	HIDE_W_DONE		HIDE_DONE, written last
 #define HIDE_RECORD_OFFSET	0x5F000
 #define HIDE_W_STEPS		0
@@ -58,12 +62,14 @@
 #define HIDE_W_KIND_LEFT	10
 #define HIDE_W_KIND_DOTS	14
 #define HIDE_W_KIND_DIFFERENT	18
-#define HIDE_W_DONE		22
-#define HIDE_RECORD_WORDS	23
+#define HIDE_W_OUTSIDE		22
+#define HIDE_W_OUTSIDE_OFF	23
+#define HIDE_W_DONE		24
+#define HIDE_RECORD_WORDS	25
 #define HIDE_DONE		0x48494445UL	/* "HIDE" */
 
 // mic3d_hide_control gives libmic3d the occluders a quarter larger than they are drawn, and the portals a quarter
-// smaller than what is compared.
+// smaller than what is compared, with RENDER_CULL_PORTAL_FACES off, so that the faces past their sides show.
 #define HIDE_CONTROL_OCCLUDER	1.25f
 #define HIDE_CONTROL_PORTAL	0.75f
 

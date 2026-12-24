@@ -2,10 +2,12 @@
  *    Name:         hide.c
  *    Description:  The test disc of libmic3d's occluders and portals (#702): hide.h's steps, each drawn without their
  *                  tests (RENDER_CULL_FRUSTUM) and with them (RENDER_CULL_ALL), whose pictures, read from the VDP1's
- *                  frame buffer before it is shown, must be the same dot for dot. hide.py runs it and checks the record
- *                  it leaves in VDP2 VRAM; the page shows the same for a console.
- *    Version:      0.1.0
+ *                  frame buffer before it is shown, must be the same dot for dot, and with them no dot is outside the
+ *                  portals' rectangles (#1016). hide.py runs it and checks the record it leaves in VDP2 VRAM; the page
+ *                  shows the same for a console.
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the dots outside the portals' rectangles, #1016)
  *    Author:       Sebastian Toyos
  */
 
@@ -17,9 +19,9 @@
 #include "random.h"
 
 #ifdef MIC3D_HIDE_CONTROL
-#define HIDE_TITLE "mic3d_hide 0.1.0 (#702) CONTROL"
+#define HIDE_TITLE "mic3d_hide 0.2.0 (#702) CONTROL"
 #else
-#define HIDE_TITLE "mic3d_hide 0.1.0 (#702)"
+#define HIDE_TITLE "mic3d_hide 0.2.0 (#702)"
 #endif
 
 #define KIND_FACING 0
@@ -56,6 +58,12 @@
 #define NEAR_LEVEL 5
 #define VIEW_UNITS 176
 #define FAR_UNITS (VIEW_UNITS << FAR_LEVEL)
+
+#ifdef MIC3D_HIDE_CONTROL
+#define CULLS_ON (RENDER_CULL_ALL & ~RENDER_CULL_PORTAL_FACES)
+#else
+#define CULLS_ON RENDER_CULL_ALL
+#endif
 
 static workarea_mic3d_depth_values_t _depth_values;
 static workarea_mic3d_screen_points_t _screen_points;
@@ -109,6 +117,12 @@ static fix16_t _ortho_scale;
 // The first and the past-last dot of each row that is compared.
 static int16_t _row_first[HEIGHT];
 static int16_t _row_end[HEIGHT];
+
+// The rectangle of the screen the step's portals take, its sides in it, in dots of the frame buffer (#1016).
+static int32_t _rect_left;
+static int32_t _rect_right;
+static int32_t _rect_top;
+static int32_t _rect_bottom;
 
 static fix16_t
 _units(int32_t units)
@@ -327,13 +341,45 @@ _rows_cut(const quad_t *quad)
 	}
 }
 
-// The compared dots' hash (FNV-1a over 16-bit words), and how many a face drew.
+static void
+_rect_whole(void)
+{
+	_rect_left = 0;
+	_rect_right = WIDTH - 1;
+	_rect_top = 0;
+	_rect_bottom = HEIGHT - 1;
+}
+
+// The rectangle cut to the one a quad's corners take.
+static void
+_rect_cut(const quad_t *quad)
+{
+	int32_t left = INT32_MAX;
+	int32_t right = INT32_MIN;
+	int32_t top = INT32_MAX;
+	int32_t bottom = INT32_MIN;
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		left = min(left, (int32_t)quad->screen[i].x);
+		right = max(right, (int32_t)quad->screen[i].x);
+		top = min(top, (int32_t)quad->screen[i].y);
+		bottom = max(bottom, (int32_t)quad->screen[i].y);
+	}
+
+	_rect_left = max(_rect_left, left + (WIDTH / 2));
+	_rect_right = min(_rect_right, right + (WIDTH / 2));
+	_rect_top = max(_rect_top, top + (HEIGHT / 2));
+	_rect_bottom = min(_rect_bottom, bottom + (HEIGHT / 2));
+}
+
+// The compared dots' hash (FNV-1a over 16-bit words), and how many a face drew, among them and outside the rectangle.
 static uint32_t
-_picture_hash(uint32_t *dots)
+_picture_hash(uint32_t *dots, uint32_t *outside)
 {
 	uint32_t h = 0x811C9DC5UL;
 
 	*dots = 0;
+	*outside = 0;
 	for (uint32_t y = 0; y < HEIGHT; y++) {
 		const volatile uint16_t * const row = (const volatile uint16_t *)(FRAME_BUFFER + (y * FRAME_BUFFER_PITCH));
 
@@ -342,6 +388,11 @@ _picture_hash(uint32_t *dots)
 
 			h = (h ^ dot) * 0x01000193UL;
 			*dots += (dot != 0);
+		}
+		for (int32_t x = 0; x < WIDTH; x++) {
+			if ((x < _rect_left) || (x > _rect_right) || ((int32_t)y < _rect_top) || ((int32_t)y > _rect_bottom)) {
+				*outside += (row[x] != 0);
+			}
 		}
 	}
 
@@ -373,7 +424,7 @@ _occluder_paint(const quad_t *quad, uint32_t color)
 
 // The frame, and its picture: the list is drawn whole and read before the frame buffers change.
 static uint32_t
-_frame_draw(render_cull_t culls, uint32_t kind, const bool *drawn, uint32_t *dots)
+_frame_draw(render_cull_t culls, uint32_t kind, const bool *drawn, uint32_t *dots, uint32_t *outside)
 {
 	const bool portals = (kind >= KIND_PORTAL);
 
@@ -408,7 +459,7 @@ _frame_draw(render_cull_t culls, uint32_t kind, const bool *drawn, uint32_t *dot
 	while (vdp1_transfer_status_get().cef == 0) {
 	}
 
-	const uint32_t hash = _picture_hash(dots);
+	const uint32_t hash = _picture_hash(dots, outside);
 
 	vdp1_sync();
 	vdp1_sync_wait();
@@ -524,6 +575,7 @@ main(void)
 
 		_meshes_place();
 		_rows_whole();
+		_rect_whole();
 
 		_quads_count = ((kind == KIND_FACING) || (kind == KIND_NESTED)) ? 2 : 1;
 		for (uint32_t q = 0; q < _quads_count; q++) {
@@ -538,6 +590,7 @@ main(void)
 				_quad_project(quad);
 				if (portals) {
 					_rows_cut(quad);
+					_rect_cut(quad);
 				}
 			} else if (_quad_behind(quad)) {
 				_rows_none();
@@ -546,18 +599,23 @@ main(void)
 
 		uint32_t dots_off;
 		uint32_t dots_on;
+		uint32_t outside_off;
+		uint32_t outside_on;
 		const render_mesh_stats_t * const stats = render_mesh_stats_get();
 
-		const uint32_t off = _frame_draw(RENDER_CULL_FRUSTUM, kind, NULL, &dots_off);
+		const uint32_t off = _frame_draw(RENDER_CULL_FRUSTUM, kind, NULL, &dots_off, &outside_off);
 
 		RECORD[HIDE_W_POINTS_OFF] += stats->points;
 		RECORD[HIDE_W_OFF_COUNTED] += stats->occluders + stats->portals;
 		RECORD[HIDE_W_KIND_DOTS + kind] += dots_off;
 
-		const uint32_t on = _frame_draw(RENDER_CULL_ALL, kind, NULL, &dots_on);
+		const uint32_t on = _frame_draw(CULLS_ON, kind, NULL, &dots_on, &outside_on);
 
 		RECORD[HIDE_W_POINTS] += stats->points;
 		RECORD[HIDE_W_KIND_LEFT + kind] += portals ? stats->portals : stats->occluders;
+
+		RECORD[HIDE_W_OUTSIDE] += outside_on;
+		RECORD[HIDE_W_OUTSIDE_OFF] += outside_off;
 
 		if ((off != on) || (dots_off != dots_on)) {
 			RECORD[HIDE_W_DIFFERENT]++;
@@ -569,7 +627,7 @@ main(void)
 
 		if (kind == KIND_SLANTED) {
 			_front_find(front);
-			(void)_frame_draw(RENDER_CULL_ALL, kind, front, &dots_on);
+			(void)_frame_draw(CULLS_ON, kind, front, &dots_on, &outside_on);
 			for (uint32_t m = 0; m < HIDE_MESHES; m++) {
 				RECORD[HIDE_W_FRONT] += front[m];
 			}
@@ -596,6 +654,8 @@ main(void)
 	    (unsigned long)RECORD[HIDE_W_FRONT]);
 	dbgio_printf("\x1b[7;1Hpoints:     %lu of %lu", (unsigned long)RECORD[HIDE_W_POINTS],
 	    (unsigned long)RECORD[HIDE_W_POINTS_OFF]);
+	dbgio_printf("\x1b[8;1Houtside:    %lu of %lu", (unsigned long)RECORD[HIDE_W_OUTSIDE],
+	    (unsigned long)RECORD[HIDE_W_OUTSIDE_OFF]);
 	dbgio_printf("\x1b[27;1Hcomplete!");
 	dbgio_flush();
 	vdp2_sync();

@@ -316,9 +316,16 @@ typedef enum render_cull {
      * nothing in the part of the screen the portal takes is left out.
      */
     RENDER_CULL_PORTALS = 1 << 2,
+    /**
+     * The portals' faces (#1016), with RENDER_CULL_PORTALS: of a mesh that is
+     * drawn inside a portal, a face that shows nothing in the part of the screen
+     * the portal takes is left out, and one that crosses its sides is drawn in it
+     * alone, by the VDP1's user clipping.
+     */
+    RENDER_CULL_PORTAL_FACES = 1 << 3,
     /** All of them. */
     RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM | RENDER_CULL_OCCLUDERS |
-                          RENDER_CULL_PORTALS
+                          RENDER_CULL_PORTALS | RENDER_CULL_PORTAL_FACES
 } render_cull_t;
 
 /** What a frame's render_mesh_xform calls did with their meshes. */

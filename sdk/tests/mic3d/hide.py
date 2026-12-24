@@ -4,14 +4,16 @@ Name:         hide.py
 Description:  Runs libmic3d's occluder and portal test discs (#702, sdk/tests/mic3d/hide.c; the steps and the record in
               hide.h) and checks the record: every step's picture with the tests the same dot for dot as without them,
               meshes left out in every kind of step, none of them with a point before its occluder, fewer points
-              transformed.
-Version:      0.1.0
+              transformed, and not a dot outside the rectangle a portal takes.
+Version:      0.2.0
 Created:      24-12-2026
+Modified:     24-12-2026 (0.2.0: the dots outside the portals' rectangles, #1016)
 Author:       Sebastian Toyos
 
 The tests are judged by the picture without them, read from the VDP1's frame buffer: a mesh an occluder hides, or out of
 its portal, must not have a dot in it. --control runs mic3d_hide_control (occluders a quarter larger than they are drawn,
-portals a quarter smaller), which passes only when a picture differs of an occluder's steps and one of a portal's.
+portals a quarter smaller and their faces not clipped), which passes only when a picture differs of an occluder's steps
+and one of a portal's, and dots show outside the portals.
 
     py sdk/tests/mic3d/hide.py <mic3d_hide.cue> [--control] [--frames N] [--out FOLDER] [emulator options]
 """
@@ -62,7 +64,11 @@ def check(run, cue, h, frames, folder, control):
 		f"{w[h['HIDE_W_CLOSED']]} portals closed; pictures that differ: {sum(different)}")
 	for k, name in enumerate(KINDS):
 		text += f"\n     {name}: {left[k]} meshes left out, {dots[k]} dots drawn, {different[k]} pictures differ"
+	outside, outside_off = w[h["HIDE_W_OUTSIDE"]], w[h["HIDE_W_OUTSIDE_OFF"]]
+	text += f"\n     outside the portals' rectangles: {outside} dots, {outside_off} with the tests off"
 	fails = []
+	if outside_off == 0:
+		fails.append("no dot outside a portal with the tests off")
 	if w[h["HIDE_W_STEPS"]] != h["HIDE_STEPS"]:
 		fails.append(f"{w[h['HIDE_W_STEPS']]} steps, not {h['HIDE_STEPS']}")
 	if w[h["HIDE_W_OFF_COUNTED"]] != 0:
@@ -78,9 +84,13 @@ def check(run, cue, h, frames, folder, control):
 	if control:
 		if not (different[0] + different[1]) or not (different[2] + different[3]):
 			fails.append(f"the control's pictures are the same: {different}")
+		if outside == 0:
+			fails.append("the control draws nothing outside its portals")
 	else:
 		if sum(different):
 			fails.append(f"{sum(different)} pictures differ, the first at step {w[h['HIDE_W_FIRST']]}")
+		if outside != 0:
+			fails.append(f"{outside} dots outside the portals' rectangles")
 		if w[h["HIDE_W_FRONT_LEFT"]] != 0:
 			fails.append(f"{w[h['HIDE_W_FRONT_LEFT']]} meshes left out before their occluder")
 	return fails, text

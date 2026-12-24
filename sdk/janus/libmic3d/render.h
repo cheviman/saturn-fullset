@@ -43,6 +43,10 @@
 /* CMDPMOD bit 11, Pclp: the VDP1 doesn't work out whether the part needs
  * clipping (VDP1 User's Manual ST-013-R3, §6.3 CMDPMOD) */
 #define PMOD_PRE_CLIPPING_DISABLE 0x0800
+/* CMDPMOD's Clip and Cmod, bits 10 and 9 (ST-013-R3 §6.3, page 84), and the
+ * first alone: drawn inside the user clipping coordinates */
+#define PMOD_USER_CLIPPING_MASK 0x0600
+#define PMOD_USER_CLIPPING_INSIDE 0x0400
 
 /* CMDGRDA holds its Gouraud table's address in VDP1 VRAM over 8 (VDP1 User's
  * Manual ST-013-R3, §8.3, Figure 8.3, page 142: "Gouraud shading table/8H") */
@@ -107,6 +111,14 @@ typedef union screen_point {
     int16_vec2_t point;
     uint32_t raw;
 } __aligned(4) screen_point_t;
+
+/* A part of the screen, in dots from its centre, its sides in it */
+typedef struct window {
+    int16_t left;
+    int16_t right;
+    int16_t top;
+    int16_t bottom;
+} window_t;
 
 /* The face that is being cut, or drawn as pieces: what _face_run hands to
  * _pipeline_near_clip and _pipeline_subdivide. The rest of a face goes from the
@@ -251,6 +263,15 @@ typedef struct render {
     /* render_subdivide_auto_set's (#959), or NULL, and what is asked of it */
     struct subdivide_auto *subdivide_auto;
     const struct subdivide_auto_ops *subdivide_ops;
+
+    /* The whole screen, and what of it a mesh's faces show in: the same, or in
+     * a portal the part its opening takes (#1016), windowed then */
+    struct {
+        window_t screen;
+        window_t window;
+        uint32_t windows_count;
+        bool windowed;
+    };
 } __aligned(4) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
@@ -260,5 +281,17 @@ int32_t __render_depth_normalize(fix16_t z);
  * what reads it outside render.c (#705). With the DIVU then, as every call
  * that draws */
 void __render_display_check(void);
+/* The part of the screen the next meshes show in (#1016), NULL for all of it.
+ * After every mesh before it is done */
+void __render_window_set(const window_t *window);
+/* The screen point of one in view space (cull.h's __cull_view_place), in front
+ * of the eye: the one a mesh's point there gets. With the DIVU */
+int16_vec2_t __render_view_point_project(const fix16_vec3_t *view);
+/* A new command that sets the VDP1's user clipping coordinates to the window
+ * command cmdt_index was drawn in, for the sort's list
+ * (__sort_windows_iterate), or NULL when it was drawn in none, or in one like
+ * last. last is set to it */
+vdp1_cmdt_t *__render_window_cmdt_make(uint32_t cmdt_index,
+    const window_t **last);
 
 #endif /* _MIC3D_RENDER_H_ */

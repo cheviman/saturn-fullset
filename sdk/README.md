@@ -1317,11 +1317,24 @@ come on top of this (the SDK milestone's issues).
    from their points, none may be left out. In `mic3d_hide_control` libmic3d is given occluders a quarter larger than
    they are drawn and portals a quarter smaller, and pictures of both must differ. On the native (24-12-2026), 0 of 200
    pictures different, 969 meshes left out by occluders and 1,569 by portals, 27,584 points transformed of 47,712; the
-   control, 109:
+   control, 109. Outside the rectangles the portals take no dot may be drawn (#1016): 0, and 833,129 without the tests;
+   the control, whose portals leave out no face, draws 330,574:
 
    ```
    py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide.cue
    py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide_control.cue --control
+   ```
+
+   A face that crosses the sides of that rectangle is drawn in the VDP1's user clipping, which was cheaper than cutting
+   it (#1016). `mic3d_portal` measures it: a wall of 48 textured squares through an opening that shows 16 and crosses
+   12, whole, clipped, and as squares the program already cut; and, for what the cut itself takes, 12 faces ahead and
+   across the near plane, one of the four planes an opening would be. With the master alone and with the work split, the
+   clipped squares must leave the same dots inside the opening as the whole ones and none outside. On the native, the
+   master alone: whole, 1.28 ms of the master and 5.10 of the VDP1; clipped, 1.43 and 1.81; already cut, 1.60 of the
+   VDP1, and the 12 cuts would take the master 1.35 ms more at the least:
+
+   ```
+   py sdk/tests/mic3d/portal.py build/sdk/tests/mic3d/mic3d_portal.cue
    ```
 
    A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
