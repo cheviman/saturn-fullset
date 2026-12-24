@@ -1755,8 +1755,15 @@ the last frame with it, with the same code `tests/framecheck.py` judges with (`j
 frame it got, and `build/check/diff.png`, where it differs (in magenta), and the count of differing pixels. When the
 program changes, look at `build/check/frame.png` and `janus check --accept` makes it the expected frame. A project
 whose `expected.json` names a png that isn't there yet (its first check) still runs: it writes `build/check/frame.png`
-and fails with "no expected frame yet: look at ... and --accept", and `--accept` takes that frame (#860). Where the
-headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
+and fails with "no expected frame yet: look at ... and --accept", and `--accept` takes that frame (#860).
+
+A picture that moves every frame says `"from": "program"` in its `expected.json`: `frames` counts then from the frame
+the program starts in, not from power on, so the check holds when the emulator's drive or the program's size move the
+boot (#1017; EMBER TIDE's title is one). `janus check` and `framecheck.py` find that frame in the headless's `--trace`,
+a run more that ends before the program's picture: the first frame the master ends in the program, after the IP.BIN's
+wait for it. Without the key, or with `"power on"`, nothing changes.
+
+Where the headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
 `tests/emulator.example.ini`'s sections, paths relative to the file; `--config` or `JANUS_EMULATOR_INI` name another,
 and the install's `share/janus/emulator.ini` is the last one looked for. With no `[emulator] native` the headless is
 `bin/chevoz_headless` beside janus, where the package is to put it (#657).

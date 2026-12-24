@@ -6,9 +6,9 @@
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739). janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
  *                  and what it asks of the system host.c's (#43).
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -770,6 +770,7 @@ static void print_usage(FILE *f);
 #define CHECK_OUT_DIR "build/check"
 #define CHECK_FRAME "build/check/frame.png"
 #define CHECK_DIFF "build/check/diff.png"
+#define CHECK_TRACE "build/check/trace.txt"
 /* The settings' file name: sdk/tests' emulator.ini, the same sections and keys, so one file serves both. */
 #define CHECK_INI_NAME "emulator.ini"
 #define CHECK_INI_ENV "JANUS_EMULATOR_INI"
@@ -855,9 +856,23 @@ out:
 	return rc;
 }
 
+/* The frame the program starts in, from the file a headless's --trace went to: 0, or -1 when it can't be read; *start
+   is -1 when the trace has no start (fc_program_start). */
+static int read_program_start(const char *path, long *start)
+{
+	size_t len;
+	char *text = (char *)read_file(path, &len);
+	if (!text) return -1;
+	*start = fc_program_start(text);
+	free(text);
+	return 0;
+}
+
 /* janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]]: the check
-   sdk/tests/framecheck.py runs.
-   With no frame it reads expected.json and prints its count of frames; with one it checks it and prints every
+   sdk/tests/framecheck.py runs. janus framecheck --program-start <trace>: "program <frame>", where the program starts in
+   a headless's --trace (#1017); 1 when it has none.
+   With no frame it reads expected.json and prints its count of frames, "frames <n>", and " from the program" after it
+   when they are counted from there; with one it checks it and prints every
    line. Exit 0 everything matches, 1 not, 2 expected.json or the frame cannot be read (its reason on stderr,
    "framecheck: " in front, as framecheck.py printed it). */
 static int cmd_framecheck(int argc, char **argv)
@@ -870,6 +885,16 @@ static int cmd_framecheck(int argc, char **argv)
 		} else if (strcmp(argv[i], "--report") == 0) {
 			if (i + 1 >= argc) { fprintf(stderr, "janus: --report requires a folder\n"); return 2; }
 			folder = argv[++i];
+		} else if (strcmp(argv[i], "--program-start") == 0) {
+			long start;
+			if (argc != 4 || i != 2) { fprintf(stderr, "janus: --program-start requires a trace and nothing else\n"); return 2; }
+			if (read_program_start(argv[3], &start) != 0) {
+				fprintf(stderr, "framecheck: %s: cannot read the file\n", argv[3]);
+				return 2;
+			}
+			if (start < 0) { fprintf(stderr, "framecheck: %s: no program starts\n", argv[3]); return 1; }
+			printf("program %ld\n", start);
+			return 0;
 		} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
 			fprintf(stderr, "janus: unknown option %s\n", argv[i]);
 			return 2;
@@ -898,7 +923,7 @@ static int cmd_framecheck(int argc, char **argv)
 		return 2;
 	}
 	if (!frame) {
-		printf("frames %ld\n", e.frames);
+		printf("frames %ld%s\n", e.frames, e.from_program ? " from the program" : "");
 		fc_free_expected(&e);
 		return 0;
 	}
@@ -1166,6 +1191,41 @@ static char *accept_png_name(const char *expected)
 	return name;
 }
 
+/* Runs the disc until its program starts (#1017), and says in *start the frame it does. 0, or -1 with the reason said:
+   the headless's own way to fail is a FAIL of the check, *rc 1. */
+static int find_program_start(const emu_paths *emu, const char *cue, const char *trace, long *start, int *rc)
+{
+	static const int tries[] = { FC_START_FRAMES, FC_START_FRAMES_MORE };
+	for (size_t t = 0; t < sizeof(tries) / sizeof(tries[0]); t++) {
+		char frames_text[24];
+		snprintf(frames_text, sizeof(frames_text), "%d", tries[t]);
+		char *args[8];
+		int na = 0;
+		args[na++] = emu->headless;
+		args[na++] = (char *)cue;
+		args[na++] = frames_text;
+		args[na++] = emu->bios;
+		args[na++] = "--trace";
+		if (emu->firmware) { args[na++] = "--cdblock-firmware"; args[na++] = emu->firmware; }
+		args[na] = NULL;
+		child_end end;
+		int code = run_to_file(args, trace, &end);
+		if (code != 0) {
+			printf("FAIL: %s %s before the program started\n", emu->headless, end.started ? "ended" : "did not start");
+			*rc = 1;
+			return -1;
+		}
+		if (read_program_start(trace, start) != 0) {
+			fprintf(stderr, "janus: cannot read %s\n", trace);
+			return -1;
+		}
+		if (*start >= 0) return 0;
+	}
+	printf("FAIL: the program didn't start in %d frames\n", FC_START_FRAMES_MORE);
+	*rc = 1;
+	return -1;
+}
+
 /* janus check [<project folder>] [--accept] [--config <ini>] [--disc <cue>]: runs the project's disc in the
    headless for expected.json's count of frames and checks the last frame. 0 PASS, 1 FAIL, 2 the check cannot run.
    With --accept, the frame the last check wrote (build/check/frame.png, which the user has looked at) becomes the
@@ -1203,12 +1263,13 @@ static int cmd_check(const char *root, int argc, char **argv)
 	char *expected = str_join(project, CHECK_EXPECTED);
 	char *frame = str_join(project, CHECK_FRAME);
 	char *diff = str_join(project, CHECK_DIFF);
+	char *trace = str_join(project, CHECK_TRACE);
 	char *out_dir = str_join(project, CHECK_OUT_DIR);
 	char *build_dir = str_join(project, "build");
 	char *cue = NULL;
 	unsigned char *rgba = NULL, *marks = NULL;
 	fc_lines lines = { 0 };
-	if (!expected || !frame || !diff || !out_dir || !build_dir) goto out;
+	if (!expected || !frame || !diff || !trace || !out_dir || !build_dir) goto out;
 
 	/* expected.json first, its png apart: a project's first check has no expected frame yet, and must still run to
 	   write the frame --accept takes (#860). A png that is there but can't be read stops the check, as before. */
@@ -1280,8 +1341,11 @@ static int cmd_check(const char *root, int argc, char **argv)
 
 	/* The headless's arguments are framecheck.py's: <disc.cue> <frames> <bios> --png <file>
 	   [--cdblock-firmware <file>]. An earlier frame goes first, so a run that writes none isn't judged by it. */
+	long start = 0;
+	fflush(stdout);
+	if (e.from_program && find_program_start(&emu, cue, trace, &start, &rc) != 0) goto out;
 	char frames_text[24];
-	snprintf(frames_text, sizeof(frames_text), "%ld", e.frames);
+	snprintf(frames_text, sizeof(frames_text), "%ld", start + e.frames);
 	char *args[9];
 	int na = 0;
 	args[na++] = emu.headless;
@@ -1327,7 +1391,8 @@ static int cmd_check(const char *root, int argc, char **argv)
 		printf("FAIL: no expected frame yet: look at %s and --accept it, which writes %s\n", frame, e.png_path);
 		rc = 1;
 	} else if (ok) {
-		printf("PASS: %s, %ld frames, against %s\n", cue, e.frames, expected);
+		if (e.from_program) printf("PASS: %s, %ld frames from its start in frame %ld, against %s\n", cue, e.frames, start, expected);
+		else printf("PASS: %s, %ld frames, against %s\n", cue, e.frames, expected);
 		rc = 0;
 	} else {
 		size_t count = 0;
@@ -1346,7 +1411,7 @@ out:
 	stbi_image_free(rgba);
 	fc_free_expected(&e);
 	free_emu_paths(&emu);
-	free(expected); free(frame); free(diff); free(out_dir); free(build_dir);
+	free(expected); free(frame); free(diff); free(trace); free(out_dir); free(build_dir);
 	free(cue);
 	return rc;
 }
@@ -1533,7 +1598,7 @@ static void print_usage(FILE *f)
 	fprintf(f, "usage: janus new <folder> [--2d] [--title <text>]\n");
 	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
-	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]]\n");
+	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]] | --program-start <trace>\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
 	fprintf(f, "       janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]\n");

@@ -6,9 +6,10 @@
 #               check is janus framecheck's (tools/frame/framecheck.c, #658), the one janus check runs in a project
 #               outside this repository, so htmlsaturn's frame.mjs, the native chevoz_headless and an SDK user's
 #               disc are judged alike. Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.5.1
+# Version:      0.6.0
 # Created:      22-11-2026
-# Modified:     24-12-2026 (0.5.1: report_open's holds, for replay_check.py's report, #1002),
+# Modified:     24-12-2026 (0.6.0: a count of frames from the program's start, #1017),
+#               24-12-2026 (0.5.1: report_open's holds, for replay_check.py's report, #1002),
 #               24-12-2026 (0.5.0: --report, what a failed check leaves for a pull request's comment, #690),
 #               21-12-2026 (0.4.1: the headless's stamp checked against emu/, whose root its paths start at since
 #               cheviman/saturn-chevoz#300),
@@ -150,12 +151,47 @@ def find_janus(config=None):
 
 
 def janus_frames(janus, expected_path):
-	"""expected.json's count of frames, read and validated by janus framecheck. Raises ValueError with its reason."""
+	"""expected.json's count of frames, read and validated by janus framecheck, and whether it is counted from the
+	program's start (#1017): (frames, from_program). Raises ValueError with its reason."""
 	proc = subprocess.run([str(janus), "framecheck", str(expected_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-	m = re.fullmatch(r"frames (\d+)\s*", proc.stdout)
+	m = re.fullmatch(r"frames (\d+)( from the program)?\s*", proc.stdout)
 	if proc.returncode != 0 or not m:
 		raise ValueError(proc.stderr.strip().removeprefix("framecheck: ") or "janus framecheck %s ended with %d" % (expected_path, proc.returncode))
-	return int(m.group(1))
+	return int(m.group(1)), m.group(2) is not None
+
+
+# The runs that look for a program's start last these many frames, the second when the first had none (framecheck.h's
+# FC_START_FRAMES says why).
+START_FRAMES = (1000, 4000)
+
+
+def program_start(run, cue, trace, extra_args=None):
+	"""The frame the disc's program starts in (#1017): what comes before it, the BIOS's logo and its read of the program,
+	lasts what the emulator's drive and the program's size say. From the native's --trace, left in the file trace, by
+	janus framecheck --program-start. Raises ValueError when it doesn't start, or the emulator isn't the native."""
+	if run.kind != "native":
+		raise ValueError("a count from the program's start needs the native's --trace, not %s" % run.kind)
+	janus = getattr(run, "janus", None) or find_janus(getattr(run, "config", None))
+	for frames in START_FRAMES:
+		# --trace is the native's fourth argument or none
+		cmd = [str(run.path), str(cue), str(frames), run.bios, "--trace"]
+		if run.cdblock_firmware:
+			cmd += ["--cdblock-firmware", run.cdblock_firmware]
+		if run.drive:
+			cmd += ["--drive", run.drive]
+		cmd += [str(a) for a in extra_args or []]
+		with open(trace, "wb") as out:
+			proc = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE)
+		if proc.returncode != 0:
+			raise ValueError("the emulator ended with %d before the program started: %s" % (proc.returncode,
+				proc.stderr.decode("utf-8", "replace").strip()))
+		found = subprocess.run([str(janus), "framecheck", "--program-start", str(trace)], capture_output=True, text=True)
+		m = re.fullmatch(r"program (\d+)\s*", found.stdout)
+		if found.returncode == 0 and m:
+			return int(m.group(1))
+		if found.returncode != 1:
+			raise ValueError(found.stderr.strip() or "janus framecheck --program-start ended with %d" % found.returncode)
+	raise ValueError("%s: its program didn't start in %d frames" % (cue, START_FRAMES[-1]))
 
 
 def check_input(input_path, frames):
@@ -418,13 +454,20 @@ def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=Non
 		shutil.rmtree(report, ignore_errors=True)
 	try:
 		janus = getattr(run, "janus", None) or find_janus(getattr(run, "config", None))
-		frames = janus_frames(janus, expected_path)
-		if input_path:
-			check_input(input_path, frames)
+		frames, from_program = janus_frames(janus, expected_path)
+		if out_png is None:
+			out_png = os.path.join(os.path.dirname(cue), pathlib.Path(cue).stem + ".f%d.png" % frames)
+		steps = check_input(input_path, frames) if input_path else None
+		if from_program:
+			# The input's steps count from where the frames do
+			start = program_start(run, cue, str(out_png) + ".trace", extra_args)
+			print("program starts in frame %d, %d more" % (start, frames))
+			frames += start
+			if steps:
+				input_path = str(out_png) + ".input.json"
+				Path(input_path).write_text(json.dumps([dict(s, frame=s["frame"] + start) for s in steps]), encoding="utf-8")
 	except (OSError, ValueError) as e:
 		return 2, [], "framecheck: %s\n" % e
-	if out_png is None:
-		out_png = os.path.join(os.path.dirname(cue), pathlib.Path(cue).stem + ".f%d.png" % frames)
 	code, lines, stderr = run_emulator(run, cue, frames, out_png, input_path, dump_dir, extra_args)
 	for line in lines:
 		print(line)
