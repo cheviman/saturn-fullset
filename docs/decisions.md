@@ -16704,3 +16704,54 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
   - Frames: 1,200 frames of 16 programs hash as before but for two that print the change itself: game2d_meter_shown's
     times, and the register dump of game2d_action's assert. `sgl_system.py` fails with a start over 1,100 (the median of
     intf_f1_6400: 949; before, 1,637).
+
+### perf_meter's 342,888 against 344,803 was an interrupt at a wait's edge, not the model (#555) (24-12-2026)
+- The SCU's DMA end interrupt of the list's put is taken as vdp1_sync_cmdt_put's wait ends, or between it and the next
+  wait: 480 to 615 cycles the emulator's marks count as wait and the meter as work. The meter is right: its parts add up
+  to the frame within a tick. The rest is edges, 163 to 184 cycles between the program's two waits the largest.
+- perf_meter.py 0.5.0 finds the interrupts at a wait's edge in the emulator's events, measures each, and gives that time
+  to the tolerance of that frame alone, printed; the gap between the two waits has a mark of its own. A frame with no
+  such interrupt has a lower tolerance than before.
+- Measured: 05e27f63a's tree failed on frame 86's wait (342,888 against 344,803, tolerance 1,896) and passes with the
+  change; the four controls are still caught; the figures disc with 1 to 12 polygons passes 12 of 12, 0.73 of the
+  tolerance at worst (0.90 before).
+- `//?` The FRT's overflow at an edge, and an interrupt inside vdp1_sync_render's own wait, still go to the tolerance.
+
+### draw_list_work's send keeps its general path: none of #680's three cuts is taken (#680) (24-12-2026)
+- libsgl's list of 32 sprites and a cube, `sgl_list_cost.py`'s disc on the native, least of 8 passes, each variant run
+  twice in A B B A order with the same figure. Each is the file with the cut, linked over the library's; uncut and
+  linked that way, 1,462 (1,445 from the library, 1,142 at #624: 193 of the difference are the transfer started with
+  interrupts masked, #838).
+
+  | Cut | Send | Close | What it costs |
+  |---|---|---|---|
+  | The words' loop in SH-2 assembly | 1,429 (-33) | the same | assembly in liblayer2d |
+  | The head and END as constants, word writes | 1,246 (-216) | the same | libsgl does list work of its own, against #484 |
+  | The same, END in longwords as before #579 | 1,942 (+480) | the same | |
+  | The head and END through the SCU's indirect table | 886 (-576) | +648 | 6 transfers fewer for the frame's commands |
+
+- The table moves the work from the V blank to the close and adds 72 cycles in all; the constants go against #484; the
+  assembly saves 2%. A program whose V blank is short by 600 cycles is what would reopen the table, as an option.
+- `//?` The native's longword write to VDP1 VRAM against two word writes: no console measurement.
+
+### libGimbal's and sh4zam's discs: their peak heap and stack (#535) (24-12-2026)
+- `sdk/tests/memory_peaks.py`, the native. libGimbal: the stack 28,092 bytes at most (GimbalTests_0_6) and 6,612 to
+  7,272 in 11 of the 13, the heap 126,584 at most. sh4zam: the stack 18,444 at most (the complex numbers), the heap
+  45,732 to 48,612. libgimbal_ram: 3,504 of its default 8.5 KB, and 15,560.
+- The discs keep their 1 MB and 640 KB of stack: nothing else wants that memory in them, and 64 KB would do.
+
+### A check that asks for another Janus gets one the tree keeps (#675) (24-12-2026)
+- `<tree>/janus-sets/<12 digits of the options' SHA-256>`, a build of the sdk with those options and only
+  `janus_stage` built, under the tree's lock. Only the configuration, compiler flags and LIBJANUS_ options: another
+  sdk, toolchain or LIBJANUS_DIR still builds its own.
+- Windows, the build halves alone, interleaved: log.py's three builds 123 and 173 s before, 57 and 70 after; crash.py's
+  Debug 89 and 99, 69 and 70; save.py's without asserts 44 and 34, 8 and 12. A set's first build adds 33 s.
+
+### A loading screen writes the VDP2's registers, not Janus's shadow (#914) (24-12-2026)
+- liblayer2d's `loading.h` puts each piece's registers in the VDP2 after the frame's commit, in every V-blank-in, from
+  the shadow's value plus the piece's own. So a program's vdp2_sync goes through in the middle of a load, a half-set
+  shadow is never committed by the loading screen, and giving the screen back is writing the shadow's values again.
+- libjanus's handler calls it by a weak symbol, as cd_read's and the SMPC's: the program's three V-blank callbacks stay
+  free, which libgame2d and vdp_frame use.
+- The VDP1 isn't touched: a list drawn again from an interrupt would fight the sync mode the program chose. Sprites
+  blink through their priority registers.

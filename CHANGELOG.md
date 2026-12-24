@@ -187,6 +187,13 @@ with the last release's and fails on one that isn't.
 - libjanus: the V-blank-in's handler takes about half the time before a program's callbacks: slIntFunction's function
   starts 800 to 950 cycles after the V-blank-in instead of 1,470 to 1,640 (#1001). `callback_masked_call`, for a
   handler whose level masks everything already.
+- **liblayer2d and libgame2d: a loading screen that moves by itself** (`layer2d/loading.h`, #914). `loading_start()`,
+  a blocking load and `loading_stop()`: planes that scroll, colours that turn, screens or sprites that blink and words
+  of VRAM, moved from the V-blank-in, and the screen given back as it was. libgame2d's `startLoading()`,
+  `stopLoading()`, `loadingMapScroll()`, `loadingMapBlink()`, `loadingMapColors()`, `loadingSpritesBlink()` and
+  `loadingSpriteColors()` go over it. The console hasn't run it.
+- **libjanus: `mm_stats_type_walk()`** (#605) walks the blocks of one heap; `mm_stats_walk()` walks them all, as
+  before.
 
 ### Changed
 
@@ -323,6 +330,8 @@ with the last release's and fails on one that isn't.
   program (#912).
 - **The song image's format is 4** (`scsp/song.h`, #707): the events LOOP and ONCE. A song an older satasset wrote
   isn't played by the new driver: build it again.
+- libmeter's memory page walks each heap once and not three times (#605): `perf_meter_memory_get()` takes 533 cycles
+  for high work RAM where it took 1,336, on the native.
 
 ### Fixed
 
