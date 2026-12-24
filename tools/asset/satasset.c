@@ -10,9 +10,10 @@
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
  *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
  *                  file, in qoa.c (#50).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      18-11-2026
- *    Modified:     22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
+ *    Modified:     24-12-2026 (#696: Japanese text: Shift-JIS files, a font of only the characters the strings use);
+ *                  22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
  *                  21-12-2026 (#352: the console reads a character from CMDSRCA * 8 whatever its low bits);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
  *    Author:       Sebastian Toyos
@@ -20,7 +21,9 @@
  *    Usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [options]
  *           satasset font <sheet.png|font.bdf|font.ttf|font.otf> <chars.txt> <output.c> <output.h> <symbol>
  *           [--glyph WxH] [--widths] [--size <dots>] [--levels 2|16] [--threshold <1-255>]
- *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
+ *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... [--cache <glyphs>]
+ *           [--encoding utf-8|shift_jis] (po.c)
+ *           satasset characters <output.txt> <language.po>... [--with <chars.txt>] [--encoding ...] (po.c, #696)
  *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>]
  *           [--rate <hz>|auto] [--loss <dB>] [--silence <dB>] (song.c)
  *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
@@ -36,6 +39,10 @@
  *                                        default 8x8; a font file's the smallest that holds its glyphs)
  *                          --widths      each glyph's width too: a sheet's from the columns it uses, a font
  *                                        file's its advance
+ *                          --only FILE   a sheet's: only the glyphs of the characters in FILE (#696)
+ *                          --cache N     the font is drawn from a cache of N glyphs (text_cache.h, #696): only
+ *                                        those have to fit in VDP1 VRAM
+ *                          --encoding E  the characters file's: utf-8 (default) or shift_jis
  *                          --size N      TTF/OTF: N dots to the em (required)
  *                          --levels L    TTF/OTF: 16 levels of coverage (default) or 2
  *                          --threshold T TTF/OTF at --levels 2: a dot is on from coverage T of 255 (default 128)
@@ -204,7 +211,8 @@ die_usage(void)
 {
 	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--frame WxH]\n");
 	fprintf(stderr, "       satasset font <sheet.png> <chars.txt> <output.c> <output.h> <symbol> [--glyph 8x8|8x16] [--widths]\n");
-	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
+	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... [--cache <glyphs>]\n");
+	fprintf(stderr, "       satasset characters <output.txt> <language.po>... [--with <chars.txt>]\n");
 	fprintf(stderr, "       satasset pcm <input> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>] [--channels 1]\n");
 	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>] " RATE_USAGE "\n");
 	exit(2);
@@ -1023,10 +1031,14 @@ font_dot(const uint16_t *glyph, int glyph_w, int x, int y)
 
 // A sheet glyph's width: its columns from the left edge to the rightmost dot that isn't the transparent code. A
 // glyph with no dot (a space) gives nothing to measure, so it keeps the whole glyph's width, the room its
-// author drew (docs/decisions.md, #38).
+// author drew (docs/decisions.md, #38); and so does a full-width character, whose place in its cell is part of it: a
+// full stop's dots reach a quarter of the way (#696).
 static int
-font_width(const uint16_t *glyph, int glyph_w, int glyph_h)
+font_width(const uint16_t *glyph, int glyph_w, int glyph_h, uint32_t point)
 {
+	if (chars_full_width(point)) {
+		return glyph_w;
+	}
 	int width = 0;
 	for (int y = 0; y < glyph_h; y++) {
 		for (int x = width; x < glyph_w; x++) {
@@ -1051,6 +1063,9 @@ typedef struct {
 	const FontFile *file;       // the font file's baseline and origin, or NULL for a sheet
 } FontOut;
 
+// The glyphs of the cache the font is drawn from (--cache), 0 when it is loaded whole.
+static int font_cache;
+
 // The limits every font meets, whatever it was made from, each refusal naming the glyph past it; then the
 // header and the C file: the glyphs, the bank, the table from code point to glyph ascending (for a binary
 // search) and, with widths, each glyph's.
@@ -1063,13 +1078,18 @@ font_emit(const Names *n, const FontOut *o, const char *chars_path, const Chars 
 		return 1;
 	}
 	// Only a glyph 8 dots wide and whole cells high is VDP2 cells too.
-	if (o->glyph_w == CELL_SIDE && o->glyph_h % CELL_SIDE == 0 &&
+	if (!font_cache && o->glyph_w == CELL_SIDE && o->glyph_h % CELL_SIDE == 0 &&
 	    o->glyphs * (o->glyph_h / CELL_SIDE) > FONT_CELLS_MAX) {
 		fprintf(stderr, "satasset: %s: %d glyphs of %dx%d are more than the %d VDP2 characters a pattern name numbers\n",
 			input, o->glyphs, o->glyph_w, o->glyph_h, FONT_CELLS_MAX);
 		return 1;
 	}
-	if ((long)o->glyphs * o->frame_size > FONT_VRAM_MAX) {
+	if (font_cache && (long)font_cache * o->frame_size > FONT_VRAM_MAX) {
+		fprintf(stderr, "satasset: %s: a cache of %d glyphs of %d bytes is past VDP1 VRAM's %d bytes for a font\n", input,
+			font_cache, o->frame_size, FONT_VRAM_MAX);
+		return 1;
+	}
+	if (!font_cache && (long)o->glyphs * o->frame_size > FONT_VRAM_MAX) {
 		int g = FONT_VRAM_MAX / o->frame_size;
 		fprintf(stderr, "satasset: %s: glyph %d, U+%04X (%s:%d:%d), and the %d after it don't fit in VDP1 VRAM: "
 			"%d glyphs of %d bytes are past its %d bytes for a font\n", input, g + 1, (unsigned)chars->points[g],
@@ -1101,6 +1121,9 @@ font_emit(const Names *n, const FontOut *o, const char *chars_path, const Chars 
 	fprintf(fh, "#define %s_GLYPH_SIZE %d\n", n->upper, o->frame_size);
 	fprintf(fh, "#define %s_BPP %d\n", n->upper, FONT_CUT.bpp);
 	fprintf(fh, "#define %s_COLORS %d\n", n->upper, FONT_CUT.colors);
+	if (font_cache) {
+		fprintf(fh, "#define %s_CACHE_GLYPHS %d\n", n->upper, font_cache);
+	}
 	if (o->file) {
 		// A font file's glyphs sit on a shared baseline, its first row under the baseline, with the pen at column
 		// ORIGIN_X of the glyph (fontfile.c).
@@ -1146,11 +1169,49 @@ font_emit(const Names *n, const FontOut *o, const char *chars_path, const Chars 
 	return 0;
 }
 
+// Keeps of a sheet's glyphs those whose character is in the file at only_path (--only, #696), in the sheet's order:
+// chars, data and width_of (or NULL) close up. Returns how many stay, or 0 once it has said what is wrong: a file it
+// can't read, or a character of it the sheet doesn't have.
+static int
+font_only(Chars *chars, const char *chars_path, const char *only_path, uint16_t *data, int frame_size,
+    uint16_t *width_of)
+{
+	Chars only;
+	int kept = 0;
+	if (chars_read(only_path, &only)) {
+		return 0;
+	}
+	for (int i = 0; i < only.count; i++) {
+		if (chars_find(chars, only.points[i]) < 0) {
+			fprintf(stderr, "satasset: %s:%d:%d: U+%04X is not in %s\n", only_path, only.lines[i], only.columns[i],
+				(unsigned)only.points[i], chars_path);
+			chars_free(&only);
+			return 0;
+		}
+	}
+	for (int g = 0; g < chars->count; g++) {
+		if (chars_find(&only, chars->points[g]) < 0) {
+			continue;
+		}
+		chars->points[kept] = chars->points[g];
+		chars->lines[kept] = chars->lines[g];
+		chars->columns[kept] = chars->columns[g];
+		memmove(data + (size_t)kept * frame_size, data + (size_t)g * frame_size, (size_t)frame_size * sizeof(*data));
+		if (width_of) {
+			width_of[kept] = width_of[g];
+		}
+		kept++;
+	}
+	chars->count = kept;
+	chars_free(&only);
+	return kept;
+}
+
 // font from a sheet: its glyphs, left to right, top to bottom, as sprite4 cuts them (one bank for the whole
 // font), the first chars->count of them; with widths, each glyph's width (font_width).
 static int
-write_font(const Names *n, const char *chars_path, const Chars *chars, const uint16_t *rgb, int w, int h,
-    int glyph_w, int glyph_h, int widths, const char *input)
+write_font(const Names *n, const char *chars_path, Chars *chars, const char *only_path, const uint16_t *rgb, int w,
+    int h, int glyph_w, int glyph_h, int widths, const char *input)
 {
 	SpriteSheet ss;
 	memset(&ss, 0, sizeof(ss));
@@ -1181,7 +1242,13 @@ write_font(const Names *n, const char *chars_path, const Chars *chars, const uin
 	if (widths) {
 		width_of = (uint16_t *)alloc_or_die((size_t)glyphs, sizeof(uint16_t));
 		for (int g = 0; g < glyphs; g++) {
-			width_of[g] = (uint16_t)font_width(ss.data + g * ss.frame_size, glyph_w, glyph_h);
+			width_of[g] = (uint16_t)font_width(ss.data + g * ss.frame_size, glyph_w, glyph_h, chars->points[g]);
+		}
+	}
+	if (only_path) {
+		glyphs = font_only(chars, chars_path, only_path, ss.data, ss.frame_size, width_of);
+		if (glyphs == 0) {
+			goto done;
 		}
 	}
 	FontOut out = { glyphs, glyph_w, glyph_h, ss.frame_size, ss.data, ss.palette, width_of, NULL };
@@ -1252,7 +1319,8 @@ font_glyph_parse(const char *v, int *glyph_w, int *glyph_h)
 }
 
 // satasset font <sheet.png|font.bdf|font.ttf|font.otf> <chars.txt> <output.c> <output.h> <symbol> [--glyph WxH]
-// [--widths] [--size <dots>] [--levels 2|16] [--threshold <1-255>] (#38, #695).
+// [--widths] [--only <chars.txt>] [--cache <glyphs>] [--encoding <name>] [--size <dots>] [--levels 2|16]
+// [--threshold <1-255>] (#38, #695, #696).
 static int
 font_main(int argc, char **argv)
 {
@@ -1273,11 +1341,25 @@ font_main(int argc, char **argv)
 	int widths = 0;
 	FontFileOptions options = { 0, 0, 0, FONTFILE_LEVELS_4BIT, FONTFILE_THRESHOLD_DEFAULT };
 	int threshold_given = 0;
+	const char *only_path = NULL;
 	for (int i = FONT_ARGS; i < argc; i++) {
 		if (strcmp(argv[i], "--glyph") == 0 && i + 1 < argc) {
 			font_glyph_parse(argv[++i], &glyph_w, &glyph_h);
 		} else if (strcmp(argv[i], "--widths") == 0) {
 			widths = 1;
+		} else if (strcmp(argv[i], "--only") == 0 && !bdf && !outline && i + 1 < argc) {
+			only_path = argv[++i];
+		} else if (strcmp(argv[i], "--cache") == 0 && i + 1 < argc) {
+			font_cache = parse_count(argv[++i]);
+			if (font_cache < 1) {
+				fprintf(stderr, "satasset: --cache is a number of glyphs, 1 to %d\n", MAX_SIDE);
+				exit(2);
+			}
+		} else if (strcmp(argv[i], "--encoding") == 0 && i + 1 < argc) {
+			if (chars_encoding_set(argv[++i])) {
+				fprintf(stderr, "satasset: --encoding is utf-8 or shift_jis\n");
+				exit(2);
+			}
 		} else if (strcmp(argv[i], "--size") == 0 && outline && i + 1 < argc) {
 			options.size = parse_count(argv[++i]);
 			if (options.size < 1 || options.size > FONT_GLYPH_HEIGHT_MAX) {
@@ -1342,7 +1424,7 @@ font_main(int argc, char **argv)
 		int w = 0;
 		int h = 0;
 		uint16_t *rgb = rgb_load(input, &w, &h);
-		failed = write_font(&names, chars_path, &chars, rgb, w, h, glyph_w ? glyph_w : FONT_GLYPH_WIDTH_DEFAULT,
+		failed = write_font(&names, chars_path, &chars, only_path, rgb, w, h, glyph_w ? glyph_w : FONT_GLYPH_WIDTH_DEFAULT,
 			glyph_h ? glyph_h : FONT_GLYPH_HEIGHT_DEFAULT, widths, input);
 		free(rgb);
 	}
@@ -1354,6 +1436,10 @@ font_main(int argc, char **argv)
 int
 main(int argc, char **argv)
 {
+	// The characters a game's strings use, as a characters file (#696): no symbol, so it is before the count below.
+	if (argc > 1 && strcmp(argv[1], CHARACTERS_COMMAND) == 0) {
+		return characters_main(argc, argv);
+	}
 	if (argc < 6) {
 		die_usage();
 	}

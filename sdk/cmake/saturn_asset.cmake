@@ -34,7 +34,7 @@ endfunction()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
 		"LANGUAGES;SORT_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -95,6 +95,18 @@ function(saturn_add_asset name source)
 	endif()
 	if(arg_SIZE)
 		list(APPEND _options --size ${arg_SIZE})
+	endif()
+	# A font's and the strings' (#696, saturn_text.cmake).
+	set(_only "")
+	if(arg_ONLY)
+		cmake_path(ABSOLUTE_PATH arg_ONLY BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _only)
+		list(APPEND _options --only "${_only}")
+	endif()
+	if(DEFINED arg_CACHE)
+		list(APPEND _options --cache ${arg_CACHE})
+	endif()
+	if(arg_ENCODING)
+		list(APPEND _options --encoding ${arg_ENCODING})
 	endif()
 	if(arg_LEVELS)
 		list(APPEND _options --levels ${arg_LEVELS})
@@ -223,7 +235,7 @@ function(saturn_add_asset name source)
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND ${_command}
-		DEPENDS "${_src}" ${_chars} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
+		DEPENDS "${_src}" ${_chars} ${_only} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
 		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)

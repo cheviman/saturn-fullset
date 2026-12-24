@@ -86,6 +86,10 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/ember_tide/title.mid` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/title.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/water.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/japanese/fonts/codes.bdf` | made for this repository by `make_font.py`, each character drawn as its code point (#696) | CC0-1.0 |
+| `sdk/samples/japanese/fonts/codes_moved.bdf` | made for this repository by `make_font.py`, `codes.bdf` with one dot moved (#696) | CC0-1.0 |
+| `sdk/samples/japanese/ja.po` | made for this repository: a story of its own and the characters of the first three school years (#696) | CC0-1.0 |
+| `sdk/samples/japanese/sjis/ja.po` | made for this repository by `make_font.py`: `ja.po` in Shift-JIS (#696) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
 | `sdk/samples/music/voice.wav` | made for this repository by `make_music.py` (#487) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (420bf1a, #83) | CC0-1.0 |

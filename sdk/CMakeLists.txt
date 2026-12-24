@@ -119,6 +119,7 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/asset)
 	add_subdirectory(samples/palette)
 	add_subdirectory(samples/tiles)
+	add_subdirectory(samples/japanese)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
 	add_subdirectory(samples/fade)
@@ -283,6 +284,7 @@ install(FILES
 	cmake/sh2eb-elf.cmake
 	cmake/saturn.cmake
 	cmake/saturn_asset.cmake
+	cmake/saturn_text.cmake
 	cmake/saturn_host.cmake
 	cmake/saturn_make_ip.cmake
 	cmake/saturn_m68k.cmake

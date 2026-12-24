@@ -733,6 +733,26 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_outline_control.cue --mode outline --expect-fail "FAIL advances: font 0" --expect-fail "FAIL advances: font 1"
    ```
 
+   The Japanese text sample (#696), [`samples/japanese`](samples/japanese): `ja.po`'s twelve pages, 645 different
+   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn from a
+   cache of 240 glyphs in VDP1 VRAM (`text_cache.h`). `japanese.py` draws every page from the font file and `ja.po`, with
+   line breaking rules of its own, and finds every frame of the run equal to its page's, or empty in the one frame two
+   pages that don't fit the cache together take to turn; it also finds in the font the build made the characters the
+   pages use and no other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
+   `japanese_small` has a cache of 60: a page that needs more isn't drawn, not even in part, over a red screen, and the
+   others are. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
+
+   ```
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same build/sdk/samples/japanese/japanese_sjis.cue
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_small.cue --small
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_moved.cue
+   ```
+
+   The repository's font for it, `fonts/codes.bdf`, isn't a typeface: it draws each character as its code point, as no
+   Japanese font at hand is CC0. For the pages to be read, `make_font.py --hex <unifont.hex> --out <font.bdf>` makes a
+   BDF of their characters from GNU Unifont (SIL OFL 1.1), and the build takes it, or any BDF or TTF, with
+   `-DJAPANESE_FONT=<font.bdf>` (the check then needs `--font <font.bdf>`).
+
    gamemath's vec3 test (#136), [`tests/fix16_vec3`](tests/fix16_vec3): `fix16_vec3_normalize`,
    `fix16_vec3_normalized` and `fix16_vec3_length` on 21 vectors, from components of one step to +-32768 and
    lengths around 181, 1000 and 30000, printed through `--sci-out` (the native's). `fix16_vec3.py` checks each
@@ -1712,7 +1732,8 @@ with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` t
 and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
-language. Inside the repository, the samples
+language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
+in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample). Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its

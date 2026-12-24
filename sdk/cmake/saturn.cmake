@@ -238,6 +238,11 @@
 # <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
 # character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"
 # would hide the C library's <strings.h>.
+# A Japanese game's font (#696) holds only the characters its strings use: saturn_string_characters() (saturn_text.cmake)
+# writes them as a characters file for CHARS, or for ONLY with a sheet, whose CHARS says what the sheet draws. CACHE
+# <glyphs> in font lets a font past VDP1 VRAM through, with <SYMBOL>_CACHE_GLYPHS, for liblayer2d's text_cache.h; in
+# strings it refuses a string with more different characters than that, naming it. A PO file's header says its charset,
+# UTF-8 or Shift_JIS; ENCODING shift_jis is the characters file's.
 # song (#107) takes a Standard MIDI File and its instruments in a SoundFont 2 (SOUNDFONT), after
 # saturn_add_sound_driver(<name>), and gives the song image Janus's sound driver plays (scsp/song.h) in
 # const uint8_t <symbol>[<SYMBOL>_SIZE], with <SYMBOL>_VOICES, _TRACKS and _LENGTH (samples at 44,100 Hz); the program
@@ -1588,6 +1593,7 @@ endfunction()
 
 # saturn_add_asset(), above: a program of the PC takes it too (saturn_host.cmake, #27).
 include(${CMAKE_CURRENT_LIST_DIR}/saturn_asset.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/saturn_text.cmake)
 
 # The QOA file alone, in the build's folder (#17): satasset's C header goes beside it and isn't used, since the
 # program reads the rate and the rest from the file.
