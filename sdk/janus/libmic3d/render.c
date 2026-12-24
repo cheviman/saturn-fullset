@@ -39,10 +39,10 @@
 #define MATRIX_INDEX_CAMERA 0
 #define MATRIX_INDEX_VIEW   1
 
-/* With RENDER_CPUS_SPLIT a mesh's points are the master's first half,
- * rounded up, and the slave's the rest (#115): both work out their part at
+/* With RENDER_CPUS_SPLIT a mesh's points are the master's first half
+ * (CONFIG_MIC3D_SPLIT_POINTS_SHARE), rounded up, and the slave's the rest (#115): both work out their part at
  * the same time. Then the faces (#871): the slave takes the last half of
- * them, rounded down and at most CONFIG_MIC3D_SPLIT_FACES_COUNT, the master
+ * them (CONFIG_MIC3D_SPLIT_FACES_SHARE), rounded down and at most CONFIG_MIC3D_SPLIT_FACES_COUNT, the master
  * the rest, and the master joins the slave's after its own, in face order,
  * so the command list is the one the master alone makes. A mesh of one point,
  * or one face, has no second half, so it is the master's alone. No bigger
@@ -54,6 +54,13 @@
  *? and the hand-off's purges both lean on */
 #define SPLIT_POINTS_MIN   2
 #define SPLIT_FACES_MIN    2
+/* The slave's part of so many points or faces, share in 256ths (config.h,
+ * #883): what the slave has left over is the master's */
+#define SPLIT_SHARE(count, share) (((count) * (uint32_t)(share)) / 256)
+static_assert((CONFIG_MIC3D_SPLIT_POINTS_SHARE > 0) &&
+    (CONFIG_MIC3D_SPLIT_POINTS_SHARE < 256));
+static_assert((CONFIG_MIC3D_SPLIT_FACES_SHARE >= 0) &&
+    (CONFIG_MIC3D_SPLIT_FACES_SHARE < 256));
 
 /* The near clip (#112). A face with a corner before the near plane is cut
  * in view space, where z is negative in front and w = -z is the distance in
@@ -363,6 +370,8 @@ __render_init(void)
     render->cpus = RENDER_CPUS_MASTER;
     render->piece_texture = NULL;
 
+    __cull_init();
+
     render_subdivide_set(RENDER_SUBDIVIDE_NEVER);
 
     fix16_mat43_identity(render->view_matrix);
@@ -428,6 +437,7 @@ render_perspective_set(angle_t fov_angle)
     render->fov_angle = fov_angle;
 
     _perspective_update();
+    __cull_sides_update(OFF_MARGIN);
 }
 
 void
@@ -440,6 +450,7 @@ render_orthographic_set(fix16_t scale)
     render->ortho_scale = scale;
 
     _orthographic_update();
+    __cull_sides_update(OFF_MARGIN);
 }
 
 void
@@ -557,6 +568,12 @@ _point_xform(const fix16_mat43_t *view_matrix, const fix16_vec3_t *point,
 }
 
 void
+__render_display_check(void)
+{
+    _display_check();
+}
+
+void
 render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
     xform_t *xform)
 {
@@ -616,6 +633,11 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     render->mesh = mesh;
     render->world_matrix = world_matrix;
+
+    /* A mesh wholly out of view leaves nothing in the list (#870) */
+    if (!__cull_mesh_seen(mesh, world_matrix)) {
+        return;
+    }
 
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
@@ -805,10 +827,19 @@ render_end(void)
 
     /* Every mesh's points are worked out by now, the slave's part too */
     __slave_frame_end();
+    __cull_frame_end();
 
     const uint32_t cmdt_count = _cmdts_count_get();
 
     render->last_cmdt_count = cmdt_count;
+
+    /* From here on VDP1 VRAM is written: the subroutine's link, the list, the
+     * lights' tables. In double-density interlace the VDP1 draws them again
+     * every field, so they go once it has drawn this one (#890); in the other
+     * modes a program whose list changes takes a variable interval */
+    if (render->display.double_density) {
+        (void)vdp1_sync_draw_wait(cmdt_count);
+    }
 
     /* Where the erase reaches every row the clear polygon has none to paint
      * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
@@ -897,6 +928,7 @@ _display_update(void)
     _display_set();
     _perspective_update();
     _orthographic_update();
+    __cull_sides_update(OFF_MARGIN);
     _near_update();
     _far_update();
 
@@ -1030,6 +1062,8 @@ _sort_depth_update(void)
     render->sort_scale = fix16_int32_from(render->sort_count - 1);
     render->depth_scale = fix16_div(FIX16(-1.0f), render->far - render->near);
     render->depth_offset = fix16_mul(render->depth_scale, render->near);
+
+    __cull_depth_update();
 }
 
 /* The camera's matrix times the world's. Where a unit has more dots one way
@@ -1124,11 +1158,16 @@ _points_xform(const faces_t *faces)
     uint32_t slave_faces;
     slave_faces = 0;
 
-    if ((render->cpus == RENDER_CPUS_SPLIT) && (count >= SPLIT_POINTS_MIN)) {
-        master_count = (count + 1) / 2;
+    const uint32_t slave_points =
+        SPLIT_SHARE(count, CONFIG_MIC3D_SPLIT_POINTS_SHARE);
+
+    if ((render->cpus == RENDER_CPUS_SPLIT) && (count >= SPLIT_POINTS_MIN) &&
+        (slave_points != 0)) {
+        master_count = count - slave_points;
 
         if (faces_count >= SPLIT_FACES_MIN) {
-            slave_faces = min(faces_count / 2,
+            slave_faces = min(
+                SPLIT_SHARE(faces_count, CONFIG_MIC3D_SPLIT_FACES_SHARE),
                 (uint32_t)CONFIG_MIC3D_SPLIT_FACES_COUNT);
         }
 

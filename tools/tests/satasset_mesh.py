@@ -5,10 +5,15 @@
                   depfile satasset's `mesh` command must produce from them, and the cases: two models compared
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
-                  satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py.
-    Version:      0.5.0
+                  satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py; the light (#957)
+                  through satasset_mesh_light.py.
+    Version:      0.9.0
     Created:      21-11-2026
-    Modified:     21-12-2026 (0.5.0: each face's normal, in whole numbers, and the other winding's control, #618)
+    Modified:     24-12-2026 (0.9.0: the light a model carries, satasset_mesh_light.py, #957)
+                  24-12-2026 (0.8.0: the cases without --optimize, and satasset_mesh_optimize.py's, #699)
+                  24-12-2026 (0.7.0: the colour modes, satasset_mesh_colors.py, #704)
+                  24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
+                  21-12-2026 (0.5.0: each face's normal, in whole numbers, and the other winding's control, #618)
                   18-12-2026 (0.4.0: each face's material and expected_files's sorts, for the sort types, #894)
     Author:       Sebastian Toyos
 
@@ -129,6 +134,18 @@ def polygon_normal(a, b, c, d):
 		step = (twice + 1) // 2
 		normal.append(-step if n < 0 else step)
 	return tuple(normal)
+
+
+def bound(points):
+	"""model.c's header: the sphere round points in fix16, (x, y, z, radius): the box's centre, the least plus half the
+	way to the most rounded down, and the farthest point's distance rounded up, and a step; all zeros when the radius
+	is past fix16."""
+	least = [min(p[k] for p in points) for k in range(3)]
+	most = [max(p[k] for p in points) for k in range(3)]
+	center = [a + (b - a) // 2 for a, b in zip(least, most)]
+	square = max(sum((p[k] - center[k]) ** 2 for k in range(3)) for p in points)
+	radius = math.isqrt(square - 1) + 1 if square > 0 else 0
+	return (*center, radius + 1) if radius + 1 < FIX16_LIMIT else (0, 0, 0, 0)
 
 
 def _color(r, g, b):
@@ -443,6 +460,7 @@ def expected_files(model, obj_arg, out_c_arg, out_h_arg, symbol, sorts=None):
 	c.append("\t.polygon_normals = %s_polygon_normals," % symbol)
 	c.append("\t.attributes = %s_attributes," % symbol)
 	c.append("\t.polygons_count = %s_POLYGONS," % upper)
+	c.append("\t.bound = { .center = { %d, %d, %d }, .radius = %d }," % bound(points))
 	c.append("};")
 	# model.c's header: the characters, then their textures, only when a face is textured.
 	words = []
@@ -818,9 +836,43 @@ def _normals_cases(run, tmp, fails):
 		"f 1 2 3 4\nf 4 3 2 1\nf 1 5 3\nf 1 5 2 3\nf 5 6 7\nf 6 7 1 3\n"), {}, fails)
 
 
+# The mesh's sphere (#870): a box off the origin with sides of 4, 6 and 12, so 14 from corner to corner (16 + 36 +
+# 144 is 196): its sphere is 7 and a step round (3, 5, 9).
+BOUND_OBJ = (
+	"v 1 2 3\nv 5 2 3\nv 5 8 3\nv 1 8 3\nv 1 2 15\nv 5 2 15\nv 5 8 15\nv 1 8 15\n"
+	"f 1 2 3 4\nf 5 6 7 8\n"
+)
+BOUND_WANT = (3 * FIX16_SCALE, 5 * FIX16_SCALE, 9 * FIX16_SCALE, 7 * FIX16_SCALE + 1)
+
+
+def _bound_cases(run, tmp, fails):
+	"""The mesh's sphere (#870): satasset's of BOUND_OBJ against the one geometry gives, then a mesh whose sphere is
+	past fix16, which must have none, through the byte for byte comparison too."""
+	for name, obj, want in (("bound", BOUND_OBJ, BOUND_WANT),
+			("bound_far", "v -32768 -32768 -32768\nv 32767 32767 32767\nv 0 0 0\nf 1 2 3\n", (0, 0, 0, 0))):
+		_convert(run, tmp, name, obj, {}, fails)
+		c_path = os.path.join(tmp, name + ".c")
+		if not os.path.isfile(c_path):
+			continue
+		row = re.search(r"\.bound = \{ \.center = \{ (-?\d+), (-?\d+), (-?\d+) \}, \.radius = (\d+) \}", _get(c_path))
+		got = tuple(int(v) for v in row.groups()) if row else None
+		if got != want:
+			fails.append(f"mesh {name}: the sphere is {got}, want {want}")
+
+
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
-	fails = []
+	import satasset_mesh_light
+	import satasset_mesh_optimize
+	# The faces paired and merged (#699), a textured glTF, and a model's light (#957), each against its own reference.
+	fails = satasset_mesh_optimize.check(run, tmp) + satasset_gltf.check_optimized(run, tmp)
+	fails += satasset_mesh_light.check(run, tmp)
+	# The rest is the mesh with a face for each of the file's, which this module's reference writes byte for byte.
+	satasset = run
+
+	def run(*args):
+		return satasset(*args, "--optimize", "none")
+
 	if _fix16(0.5 / 65536) != 1 or _fix16(-0.5 / 65536) != -1 or _color(1.0, 0.0, 0.5) != 0x8000 | 16 << 10 | 31:
 		fails.append("this test's own arithmetic is wrong")
 
@@ -891,6 +943,7 @@ def check(run, tmp):
 	)
 	_convert(run, tmp, "plain", obj_plain, {}, fails)
 	_normals_cases(run, tmp, fails)
+	_bound_cases(run, tmp, fails)
 
 	# Refused cases, one file each, LF line ends.
 	_refuse(run, tmp, "r5", "a five-corner face",
@@ -940,6 +993,7 @@ def check(run, tmp):
 
 	# The textured faces (#140).
 	_textured_cases(run, tmp, fails)
+	fails += satasset_mesh_texture.check(run, tmp)
 
 	# An input that is not there: exit 1, the reference need not be asked.
 	r = run("mesh", "nope.obj", "nope.c", "nope.h", "nope")

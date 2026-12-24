@@ -5,9 +5,10 @@ Description:  Checks libgame2d's limits (#46): each game2d_<limit> disc must sto
               went past, and each game2d_<limit>_in, one less, must run on with its green screen. Each pair is the
               other's control: the same program, one step apart. The discs run in threads through pieces.py,
               half the cores by default (#612).
-Version:      0.4.1
+Version:      0.5.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.5.0: the characters of a font that is drawn from a cache, #1009),
+              16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: --jobs is pieces.py's, its default half the cores, not 1, #612)
 Author:       Sebastian Toyos
 
@@ -48,6 +49,7 @@ LIMITS = {
 	"action": "game2d: an action that isn't bound (bindAction)",
 	"map_vram": "plane_banks: NBG3's data fits in no bank",
 	"map_stale": "game2d: a tile map from before unloadTileMaps",
+	"font_cache": "drawTextFont: more different characters in a frame than loadFontCache was told",
 	# A sheet whose frames are padded to 8 bytes, as satasset's were before #352: frame 1 starts off 20H.
 	"sheet_align": "draw_list: character base is not on a 20H-byte boundary",
 }

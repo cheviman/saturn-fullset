@@ -5,9 +5,10 @@
  *                  out in floating point the command list it must leave in VDP1 VRAM from house.obj and
  *                  view.h. The disc model_house_textured (#140) builds it with house_textured.obj under
  *                  the same symbol, house: its textured faces' characters go to VDP1 VRAM first.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      21-11-2026
- *    Modified:     22-12-2026 (0.2.2: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.2.3: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.2.2: the workarea has no z_values, #955);
  *                  21-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -83,6 +84,10 @@ main(void)
 
 	// libmic3d keeps its transformed points, depths, sort entries and command tables in the pools above.
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
 
 #ifdef HOUSE_TEXTURES
 	// The textured faces' characters (#140): word by word into VDP1 VRAM at SCENE_TEXTURE_VRAM, the start

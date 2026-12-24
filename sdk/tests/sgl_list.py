@@ -4,9 +4,10 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.22.4
+Version:      0.23.0
 Created:      30-11-2026
-Modified:     22-12-2026 (0.22.4: four controls follow libmic3d's text since #928),
+Modified:     24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC, #960),
+              22-12-2026 (0.22.4: four controls follow libmic3d's text since #928),
               02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
               is the END table's block now, #18, #319)
@@ -139,6 +140,7 @@ import tempfile
 from pathlib import Path
 
 import buildtree
+import host_gamemath
 import pieces
 
 HERE = Path(__file__).resolve().parent
@@ -153,19 +155,12 @@ MIC3D = ROOT / "sdk" / "janus" / "libmic3d"
 # as its bus, and list.c finds its header beside libsgl's folder (../liblayer2d), as in the tree.
 LIBLAYER2D = ROOT / "sdk" / "janus" / "liblayer2d"
 PROJECT = HERE / "sgl_list"
-# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
-GAMEMATH_HOST_INCLUDES = [x for path in (HERE / "gamemath_host", ROOT / "sdk" / "janus" / "libjanus" / "gamemath")
-	for x in ("-I", str(path))]
-# math.c's sine and perspective.c's distance are gamemath's too (#576): their sources are plain C, built as they are.
-GAMEMATH_HOST_SOURCES = [str(HERE / "gamemath_host" / "gamemath_host.c"),
-	*[str(ROOT / "sdk" / "janus" / "libjanus" / "gamemath" / f) for f in ("fix16/fix16_mat43_stack.c",
-		"fix16/fix16_trig_trunc.c", "fix16/fix16_tan_trunc.c", "fix16/fix16_tan_trunc_step4.c", "math3d_view.c",
-		"fix16/fix16_mat43_affine.c", "uint64.c")]]
+# math.c's stack, sine and matrices and perspective.c's distance are gamemath's (#569, #576, #585): on the PC, its own
+# sources over sdk/host (host_gamemath.py, #960).
 # sprite.c's turn is liblayer2d's sprite_turn_fine.c (#577), which includes <stdint.h> and vdp1/corners.h only, so
 # it builds on the PC as it is. sprite.c includes "../liblayer2d/sprite_turn_fine.h": from a copy of libsgl (the
 # controls') gcc finds it through this folder on the path.
-GAMEMATH_HOST_INCLUDES += ["-I", str(LIBLAYER2D)]
-GAMEMATH_HOST_SOURCES += [str(LIBLAYER2D / "sprite_turn_fine.c")]
+SPRITE_TURN_SOURCE = str(LIBLAYER2D / "sprite_turn_fine.c")
 
 # A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
 FAR_DOTS = 512
@@ -2343,12 +2338,17 @@ def run_pc(args, folder):
 	includes = [x for path in (PROJECT, folder, libsgl, libsgl / "include", Path(args.janus_vdp), Path(args.mic3d),
 		Path(args.layer2d))
 		for x in ("-I", str(path))]
-	includes += GAMEMATH_HOST_INCLUDES
+	includes += [*host_gamemath.flags(), "-I", str(LIBLAYER2D)]
+	gamemath, log = host_gamemath.objects(args.cc, folder)
+	if gamemath is None:
+		print("FAIL gamemath doesn't build on the PC:\n" + log)
+		return 1
+	gamemath += host_gamemath.libraries()
 	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
 		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")],
-		*layer2d_host_sources(args), *mic3d_host_sources(args), *GAMEMATH_HOST_SOURCES]
+		*layer2d_host_sources(args), *mic3d_host_sources(args), SPRITE_TURN_SOURCE, *gamemath]
 	r = subprocess.run(cmd, capture_output=True, text=True)
 	if r.returncode:
 		print("FAIL it doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -2365,7 +2365,7 @@ def run_pc(args, folder):
 		print(f"FAIL the program ended with code {r.returncode}")
 		bad += 1
 	if not args.wrong:
-		bad += run_negative_pc(args, folder, libsgl, includes)
+		bad += run_negative_pc(args, folder, libsgl, includes, gamemath)
 	return bad
 
 
@@ -2377,7 +2377,7 @@ def layer2d_host_sources(args):
 
 
 def mic3d_host_sources(args):
-	"""libmic3d's model_draw.c, which draws polygon.c's models (#586): plain C over gamemath_host."""
+	"""libmic3d's model_draw.c, which draws polygon.c's models (#586): plain C over gamemath."""
 	return [str(Path(args.mic3d) / "model_draw.c")]
 
 
@@ -2579,7 +2579,7 @@ def print_negative(name, problems, tables, words, passes, errors):
 	return int(not problems)
 
 
-def run_negative_pc(args, folder, libsgl, includes):
+def run_negative_pc(args, folder, libsgl, includes, gamemath):
 	"""negative.c built on the PC for each of NEGATIVE_RUNS."""
 	rule = negative_rule(args.spec)
 	bad = 0
@@ -2590,7 +2590,7 @@ def run_negative_pc(args, folder, libsgl, includes):
 			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
 			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
 			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")],
-			*layer2d_host_sources(args), *mic3d_host_sources(args), *GAMEMATH_HOST_SOURCES]
+			*layer2d_host_sources(args), *mic3d_host_sources(args), SPRITE_TURN_SOURCE, *gamemath]
 		r = subprocess.run(cmd, capture_output=True, text=True)
 		if r.returncode:
 			print(f"FAIL negative: {name} doesn't build:\n" + (r.stdout + r.stderr)[-4000:])
@@ -3117,7 +3117,16 @@ def controls(args):
 
 	later(left_control)
 	later(wrong_control)
-	bad = sum(pieces.run("sgl_list controls", pending, lambda work: work(), args.jobs))
+	# The controls' runs take gamemath's objects from here instead of building them each.
+	shared = tempfile.mkdtemp(prefix="gamemath-objects-")
+	try:
+		log = host_gamemath.share(args.cc, shared)
+		if log:
+			print(f"FAIL gamemath doesn't build on the PC:\n{log}")
+			return 1
+		bad = sum(pieces.run("sgl_list controls", pending, lambda work: work(), args.jobs))
+	finally:
+		shutil.rmtree(shared, ignore_errors=True)
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

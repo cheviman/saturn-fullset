@@ -18,6 +18,7 @@
 
 #include <vdp.h>
 
+#include "../liblayer2d/loading.h"
 #include "../liblayer2d/rotation_plane.h"
 #include "../liblayer2d/scroll_plane.h"
 
@@ -383,6 +384,46 @@ drawTileMap(TileMap map, int x, int y)
 	_scroll_y[map.index] = fix16_int32_from(scroll_y);
 	plane_scroll_set(&_layer, _screens[map.index], _scroll_x[map.index], _scroll_y[map.index]);
 	_drawn[map.index] = true;
+}
+
+// The loading screen's pieces that are a map's (#914, loading.h): its screen, and its colours in the layer's region of
+// colour RAM.
+void
+loadingMapScroll(struct loading_piece *piece, TileMap map, int x, int y, int fields)
+{
+	_check(map);
+	assert((piece != NULL) && (fields >= 1) && "loadingMapScroll: no piece, or a step of no fields");
+	assert((x >= SCROLL_MIN) && (x <= SCROLL_MAX) && (y >= SCROLL_MIN) && (y <= SCROLL_MAX) &&
+	    "loadingMapScroll: more than 32767 dots a step");
+
+	// The scroll is the plane's dot at the screen's top left, so a map that goes right scrolls to the left.
+	*piece = (loading_piece_t)LOADING_SCROLL(_screens[map.index], (uint16_t)fields, fix16_int32_from(-x),
+	    fix16_int32_from(-y));
+}
+
+void
+loadingMapBlink(struct loading_piece *piece, TileMap map, int fields)
+{
+	_check(map);
+	assert((piece != NULL) && (fields >= 1) && "loadingMapBlink: no piece, or a step of no fields");
+
+	*piece = (loading_piece_t)LOADING_BLINK(_screens[map.index], (uint16_t)fields);
+}
+
+void
+loadingMapColors(struct loading_piece *piece, TileMap map, int palette, int first, int count, int fields)
+{
+	_check(map);
+
+	const plane_t * const plane = &_planes[map.index];
+	const int size = (plane->colours == PLANE_BANKS_COLOURS_256) ? GAME_SPRITE_PALETTE_SIZE : PALETTE_SIZE;
+
+	assert((piece != NULL) && (fields >= 1) && "loadingMapColors: no piece, or a step of no fields");
+	assert((palette >= 0) && (palette < plane->palette_count) && (first >= 0) && (count >= 2) &&
+	    ((first + count) <= size) && "loadingMapColors: colours outside the map's palettes");
+
+	*piece = (loading_piece_t)LOADING_COLOURS(VDP2_CRAM_ADDR(_layer.nbg[map.index].cram_region +
+	    ((uint32_t)palette * (uint32_t)size) + (uint32_t)first), (uint16_t)count, (uint16_t)fields);
 }
 
 int

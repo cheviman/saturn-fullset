@@ -4,9 +4,9 @@ Name:         frame_comment.py
 Description:  The frame checks that failed in a pull request's run, as one comment on it (#690): each check's expected,
               obtained and diff pictures, how many pixels differ and where, and the file to change when the new frame is
               right. .github/workflows/frames.yml runs it.
-Version:      0.1.0
+Version:      0.1.1
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     24-12-2026 (0.1.1: a replay's hashes, #1002)
 Author:       Sebastian Toyos
 
 <reports> has a folder for each platform, what ci_checks.py left in its --frame-report: ran.json, the frame checks that
@@ -134,6 +134,9 @@ def where(change):
 def accept(change):
 	if change.expected.endswith(".png"):
 		return f"If the new frame is right, replace <code>{html.escape(change.expected)}</code> with the obtained picture."
+	if change.expected.endswith(".hashes"):
+		return ("If the new frame is right, write the replay's hashes and pictures again: <code>sdk/tests/replay_check.py "
+			f"--write</code>, into <code>{html.escape(change.expected)}</code>.")
 	# A sample whose regions are worked out from its picture has the script beside them.
 	script = Path(change.expected).with_name("make_expected.py")
 	made = f" (<code>{html.escape(script.as_posix())}</code> writes it)" if (ROOT / script).is_file() else ""

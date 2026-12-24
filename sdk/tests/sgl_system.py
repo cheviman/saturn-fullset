@@ -4,9 +4,10 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.14.0
+Version:      0.15.0
 Created:      28-11-2026
-Modified:     24-12-2026 (0.14.0: every SMPC write of a frame and of slInitSystem's call, and their control, #486),
+Modified:     24-12-2026 (0.15.0: how long after the V-blank-in slIntFunction's function starts, #1001),
+              24-12-2026 (0.14.0: every SMPC write of a frame and of slInitSystem's call, and their control, #486),
               24-12-2026 (0.13.2: the V-blank-out's interrupt where the console raises it, #551),
               16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
@@ -110,7 +111,8 @@ Then, with no control, intf_f1_6400's margin (#804): its mid step's function end
 V-blank-out, so what Janus does between the V-blank-in and the function decides whether it fits. Its disc runs again
 with --events, and every frame whose function call lasts the record's mid length gives the cycles from the IST write
 after it to the V-blank-out; the least must be INTF_MARGIN_MIN or more, so that a code move that eats the margin
-fails here and not by chance in the printed lines.
+fails here and not by chance in the printed lines. The same frames give the cycles from the V-blank-in to the
+function's start mark (#1001), whose median must be INTF_START_MAX or less.
 Then the frame's INTBACK with the function set (#835), on intf_f1_6400 and intf_f1_6800's events over the same
 frames: every field whose function was called has one INTBACK, after the function's end and after 300 us from the
 V-blank-in (ST-169-R1 p.56, acquisition time optimized): before the V-blank-out where the function ended before it,
@@ -178,6 +180,11 @@ INTF_MARGIN_FRAMES = (780, 1080)
 # The least margin, in master cycles: about three times the most a code move alone took from it, 107 (114 to 7, a
 # variant of callback_set with the same work, sdk01-r6's s06 session on 61aa7bf7).
 INTF_MARGIN_MIN = 300
+# The most the median start may be, in master cycles (#1001). On intf_f1_6400 the handler that set the registers'
+# transfer up whole every field gave 1,566 to 1,876, its median 1,637; one that keeps the transfer's tables and doesn't
+# fetch the steps a field doesn't have, 845 to 1,285, its median 949. The record's SGL is 297: docs/decisions.md says
+# what the rest is.
+INTF_START_MAX = 1100
 # A frame belongs to the mid step when its function's first call, start mark to end mark, lasts the record's mid
 # length within this share: the quick and long steps' calls are far shorter in this run.
 INTF_MID_SHARE = 0.01
@@ -1191,6 +1198,22 @@ def intf_margins(lines, mid):
 	return margins
 
 
+def intf_starts(lines):
+	"""The cycles from each V-blank-in in --events lines to its function's start mark (#1001)."""
+	starts, vbi = [], None
+	for line in lines:
+		m = EVENT_LINE.match(line)
+		if not m:
+			continue
+		kind, _level, vector, addr, _value, _pc, mc = m.groups()
+		if kind == "irq" and vector == VECTOR_VBLANK_IN:
+			vbi = int(mc)
+		elif vbi is not None and addr == ADDR_VER and kind.startswith("r"):
+			starts.append(int(mc) - vbi)
+			vbi = None
+	return starts
+
+
 def intf_intbacks(lines):
 	"""The fields in which slIntFunction's function was called, in --events lines: for each V-blank-in whose function
 	made its start and end marks, (end, [intbacks]), both in cycles from that V-blank-in: end the end mark's, intbacks
@@ -1273,7 +1296,8 @@ def check_intf_intback(run, dirs, runs):
 
 
 def check_intf_margin(run, dirs, runs):
-	"""intf_f1_6400's least margin against INTF_MARGIN_MIN (#804): 1 when it fails, 0 when it holds."""
+	"""intf_f1_6400's least margin against INTF_MARGIN_MIN (#804) and its function's start against INTF_START_MAX
+	(#1001): 1 when either fails, 0 when both hold."""
 	matches = [k for k, r in enumerate(runs) if r["name"] == INTF_MARGIN_RUN]
 	if not matches:
 		print(f"FAIL: records/intf.txt has no {INTF_MARGIN_RUN}")
@@ -1286,7 +1310,14 @@ def check_intf_margin(run, dirs, runs):
 	if p.returncode:
 		print(f"FAIL {INTF_MARGIN_RUN} margin: the emulator ended with code {p.returncode}\n{p.stderr[-1000:]}")
 		return 1
-	margins = intf_margins(p.stdout.splitlines() + p.stderr.splitlines(), runs[k]["mid"])
+	events = p.stdout.splitlines() + p.stderr.splitlines()
+	# There are as many marks as calls: with none, the margin below says so
+	starts = sorted(intf_starts(events)) or [0]
+	start = starts[len(starts) // 2]
+	early = start <= INTF_START_MAX
+	print(f"{'ok  ' if early else 'FAIL'} {INTF_MARGIN_RUN} start: the function {start} cycles after the V-blank-in, the "
+		f"median of {len(starts)} fields (at most {INTF_START_MAX}; {starts[0]} to {starts[-1]})")
+	margins = intf_margins(events, runs[k]["mid"])
 	if not margins:
 		print(f"FAIL {INTF_MARGIN_RUN} margin: no frame of frames {first}-{last} called a function of the mid "
 			f"step's {runs[k]['mid']} cycles")
@@ -1295,7 +1326,7 @@ def check_intf_margin(run, dirs, runs):
 	verdict = "ok  " if least >= INTF_MARGIN_MIN else "FAIL"
 	print(f"{verdict} {INTF_MARGIN_RUN} margin: {least} cycles from the IST write to the V-blank-out at the least "
 		f"(at least {INTF_MARGIN_MIN}; the mid step's frames: {', '.join(str(x) for x in margins)})")
-	return 0 if least >= INTF_MARGIN_MIN else 1
+	return 0 if least >= INTF_MARGIN_MIN and early else 1
 
 
 def main():

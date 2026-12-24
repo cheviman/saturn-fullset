@@ -3,9 +3,10 @@
  *    Description:  libgame2d's limits (#46): with LIMIT_PAST the program goes one past LIMIT, and the library's
  *                  assert must stop it; without, it stays at the limit and must run on, with a green screen.
  *                  limits.py reads the screen and the assert's message.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      30-11-2026
- *    Modified:     02-12-2026 (#352: a sheet's frames off 20H bytes)
+ *    Modified:     24-12-2026 (0.4.0: the characters of a font drawn from a cache, #1009; 02-12: #352, a sheet's
+ *                  frames off 20H bytes)
  *    Author:       Sebastian Toyos
  */
 
@@ -39,9 +40,14 @@
 #define LIMIT_MAP_VRAM		16
 #define LIMIT_MAP_STALE		17
 #define LIMIT_SHEET_ALIGN	18
+#define LIMIT_FONT_CACHE	19
 
 #if LIMIT == LIMIT_SHEET_ALIGN
 #include "sheet4.h"
+#elif LIMIT == LIMIT_FONT_CACHE
+#include <text.h>
+
+#include "letters.h"
 #endif
 
 // The maps that go over the sprites, and the ones whose tiles take a whole bank: VRAM-B1 has the names and the 16 KB
@@ -271,6 +277,27 @@ _draw(void)
 #elif LIMIT == LIMIT_MAP_STALE
 	drawTileMap(LIMIT_PAST ? _old : _map, 0, 0);
 	drawRectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, COLOR_GREEN);
+#elif LIMIT == LIMIT_FONT_CACHE
+	static const text_font_t letters_font = TEXT_FONT(letters, LETTERS, letters_widths);
+	static const char *const words[] = { "Mana", "1002", "3" };
+	static Font font;
+
+	if (getFrameCount() == 0) {
+		// Its glyphs are freed and taken again: what a scene that changes does.
+		unloadFont(loadFontCache(&letters_font, letters_palette, 0, LETTERS_CACHE_GLYPHS));
+		font = loadFontCache(&letters_font, letters_palette, 0, LETTERS_CACHE_GLYPHS);
+	}
+	// Three different characters and one more are the cache's four. The word changes every frame, so each frame's
+	// need the room of the ones before; what is off the screen takes none.
+	const int word = getFrameCount() % 2;
+
+	drawTextFont(font, words[word], 0, 0);
+	drawTextFont(font, words[2], 0, 16);
+	drawTextFont(font, words[1 - word], 0, LIMIT_PAST ? 32 : GAME_HEIGHT);
+	if (!LIMIT_PAST) {
+		// The letters' dots would be on the green that limits.py reads.
+		drawRectangle(0, 0, GAME_WIDTH, 32, COLOR_GREEN);
+	}
 #elif LIMIT == LIMIT_ACTION
 	if (isActionDown(LIMIT_PAST)) {
 		drawRectangle(0, 0, 8, 8, COLOR_RED);

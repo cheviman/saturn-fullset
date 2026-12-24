@@ -808,7 +808,7 @@ def build_project(reference, base, jobs, config, sdk):
 	for name in ("CMAKE_MAKE_PROGRAM", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "LIBYAUL_IP_DIR"):
 		if entries.get(name):
 			configure.append("-D%s=%s" % (name, entries[name]))
-	# The reference tree's Janus, built once per tree, unless these options change it (#622).
+	# The reference tree's Janus, built once per tree (#622), and once per set of Janus options, as Debug's (#675).
 	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(build)] + (["-j", str(jobs)] if jobs else [])):
 		r = subprocess.run(cmd, capture_output=True, text=True)

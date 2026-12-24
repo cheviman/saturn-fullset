@@ -1,0 +1,30 @@
+# texture_colors.py --make wrote this: a box with a wall and a window texture (#704)
+mtllib texture_colors.mtl
+v -24 24 24
+v 24 24 24
+v -24 -24 24
+v 24 -24 24
+v -24 24 -24
+v 24 24 -24
+v -24 -24 -24
+v 24 -24 -24
+vt 0 1
+vt 0.5 1
+vt 0.5 0
+vt 0 0
+vt 0.5 1
+vt 1 1
+vt 1 0
+vt 0.5 0
+usemtl wall
+f 3/4 4/3 2/2 1/1
+usemtl window
+f 4/8 8/7 6/6 2/5
+usemtl wall
+f 8/4 7/3 5/2 6/1
+usemtl window
+f 7/8 3/7 1/6 5/5
+usemtl plain
+f 1 2 6 5
+usemtl plain
+f 7 8 4 3

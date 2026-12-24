@@ -4,10 +4,14 @@
  *                  step twice, by the master alone and split in the order dual.h's parity gives, and writes each
  *                  step's times and VDP1 VRAM hashes to VDP2 VRAM, which dual.py reads; the pages show the same
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
- *                  costs) and shows them on page 1.
- *    Version:      0.2.1
+ *                  costs) and shows them on page 1. Its scene can be one whose faces the slave leaves to the master
+ *                  (MIC3D_DUAL_SCENE, #884), and then it counts them.
+ *    Version:      0.3.1
  *    Created:      27-11-2026
- *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.3.1: the deferred faces' scenes, #884);
+ *                  24-12-2026 (0.2.3: the control's pad starts when the master waits, #600);
+ *                  24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -15,6 +19,15 @@
 #include <janus.h>
 #include <mic3d.h>
 #include "dual.h"
+
+#ifndef MIC3D_DUAL_SCENE
+#define MIC3D_DUAL_SCENE DUAL_SCENE_LIT
+#endif /* !MIC3D_DUAL_SCENE */
+
+#if MIC3D_DUAL_SCENE != DUAL_SCENE_LIT
+// libmic3d's own, for the slave's records of a mesh's faces (__slave_faces_get)
+#include <slave.h>
+#endif
 
 // The back screen's colour word, the last word of bank B1 (main.c's BACK_VRAM): the scene keeps all its data in
 // VDP1 VRAM, so nothing else uses the VDP2's.
@@ -39,6 +52,12 @@
 #define DUAL_TITLE "mic3d_dual 0.2.0 (#328) COSTS, CONTROL: pad"
 #elif defined(MIC3D_DUAL_COSTS)
 #define DUAL_TITLE "mic3d_dual 0.2.0 (#328) COSTS"
+#elif MIC3D_DUAL_SCENE == DUAL_SCENE_CUT
+#define DUAL_TITLE "mic3d_dual 0.3.0 (#884) CUT faces"
+#elif MIC3D_DUAL_SCENE == DUAL_SCENE_PIECES
+#define DUAL_TITLE "mic3d_dual 0.3.0 (#884) PIECES"
+#elif MIC3D_DUAL_SCENE == DUAL_SCENE_TURNED
+#define DUAL_TITLE "mic3d_dual 0.3.0 (#884) TURNED faces"
 #else
 #define DUAL_TITLE "mic3d_dual 0.1.0 (#115)"
 #endif
@@ -147,17 +166,113 @@ _purge_time(void)
 #endif
 
 #ifdef MIC3D_DUAL_COSTS_PAD
-// The control's pad (CMakeLists.txt's mic3d_dual_costs_pad calls it on the slave after each job): DUAL_PAD_TICKS
-// of the slave's FRC, which counts on by 16 bits' wrap.
-void
-dual_slave_pad(void)
+static void
+_slave_spin(uint32_t ticks)
 {
 	const uint16_t start = cpu_frt_count_get();
 
-	while ((uint16_t)(cpu_frt_count_get() - start) < DUAL_PAD_TICKS) {
+	// FRC counts on by 16 bits' wrap.
+	while ((uint16_t)(cpu_frt_count_get() - start) < ticks) {
+	}
+}
+
+// The control's pad (CMakeLists.txt's mic3d_dual_costs_pad calls it on the slave after each job): DUAL_PAD_TICKS
+// of the slave's FRC from when the master waits for the job, so the wait grows by the whole pad. Since the slave
+// works out faces too (#871) its job ends before the master's part, and a pad from the job's end would lose what the
+// master still had to do, which no figure in the record says (#600). The master's wait has begun when its counter's
+// start changes (cpu_perf_start in cpu_job.c's _idle; the counters are on for the whole run). It is read through the
+// cache, which has no snoop function, and only every DUAL_PAD_POLL_TICKS, to leave the master the bus.
+void
+dual_slave_pad(void)
+{
+	static uint32_t seen;
+	const volatile cpu_perf_t * const wait = (const volatile cpu_perf_t *)
+	    ((uintptr_t)cpu_jobs_cost_get(CPU_JOBS_COST_MASTER_WAIT) | CPU_CACHE_THROUGH);
+
+	while (wait->start == seen) {
+		_slave_spin(DUAL_PAD_POLL_TICKS);
+	}
+
+	_slave_spin(DUAL_PAD_TICKS);
+	seen = wait->start;
+}
+#endif
+
+#if MIC3D_DUAL_SCENE != DUAL_SCENE_LIT
+// The mesh drawn last, split: the faces the slave left to the master and the ones it worked out, from libmic3d's own
+// records, which stay until the next mesh.
+static uint32_t _deferred;
+static uint32_t _joined;
+static bool _counting;
+
+static void
+_faces_count(void)
+{
+	uint32_t count;
+	const split_face_t * const records = __slave_faces_get(&count);
+
+	for (uint32_t r = 0; r < count; r++) {
+		if ((records[r].flags & SPLIT_FACE_DEFER) != 0) {
+			_deferred++;
+		} else {
+			_joined++;
+		}
 	}
 }
 #endif
+
+#if MIC3D_DUAL_SCENE == DUAL_SCENE_PIECES
+static texture_t _texture;
+static texture_pieces_t _pieces;
+
+static void
+_texture_set(void)
+{
+	volatile uint16_t * const dots = (volatile uint16_t *)VDP1_VRAM(DUAL_TEXTURE_VRAM);
+
+	for (uint32_t i = 0; i < (DUAL_TEXTURE_SIZE * DUAL_TEXTURE_SIZE); i++) {
+		dots[i] = RGB1555(1, i % DUAL_TEXTURE_SIZE, i / DUAL_TEXTURE_SIZE, DUAL_FACE_GREY).raw;
+	}
+
+	_texture.vram_index = TEXTURE_VRAM_INDEX(VDP1_VRAM(DUAL_TEXTURE_VRAM));
+	_texture.size = TEXTURE_SIZE(DUAL_TEXTURE_SIZE, DUAL_TEXTURE_SIZE);
+	tlist_set(&_texture, 1);
+	(void)tlist_pieces_make(&_pieces, &_texture, VDP1_CMDT_CM_RGB_32768, DUAL_PIECES, DUAL_PIECES,
+	    VDP1_VRAM(DUAL_PIECES_VRAM));
+	tlist_pieces_set(&_pieces, 1);
+	render_subdivide_set(fix16_int32_from(DUAL_PIECES_DISTANCE));
+}
+#endif
+
+// Grid g's place, turned by angle.
+static void
+_world_place(uint32_t g, angle_t angle)
+{
+	fix16_mat43_t * const world = &_worlds[g];
+
+	fix16_mat43_identity(world);
+#if MIC3D_DUAL_SCENE == DUAL_SCENE_CUT
+	// Lying flat, its rows across, and then its length
+	fix16_mat33_t flat;
+
+	fix16_mat33_x_rotate(&world->rotation, DEG2ANGLE(90.0f), &flat);
+	fix16_mat33_y_rotate(&flat, DEG2ANGLE(90.0f) + angle, &world->rotation);
+	world->rotation.row[2].x *= DUAL_CUT_LONG;
+	world->rotation.row[2].y *= DUAL_CUT_LONG;
+	world->rotation.row[2].z *= DUAL_CUT_LONG;
+	world->translation.y = fix16_int32_from(DUAL_CAMERA_Y +
+	    (((g & 1) ? DUAL_CUT_OFF : -DUAL_CUT_OFF) * ((g & 2) ? 2 : 1)));
+	world->translation.z = fix16_int32_from(DUAL_CUT_Z);
+#else
+	fix16_mat33_y_rotate(&world->rotation, angle, &world->rotation);
+	world->translation.x = fix16_int32_from(((g & 1) ? DUAL_CENTRE_X : -DUAL_CENTRE_X));
+	world->translation.y = fix16_int32_from(((g & 2) ? DUAL_CENTRE_Y : -DUAL_CENTRE_Y));
+	world->translation.z = FIX16(0);
+#if MIC3D_DUAL_SCENE == DUAL_SCENE_TURNED
+	world->translation.z = fix16_int32_from(DUAL_TURNED_Z);
+#endif
+#endif
+}
 
 static void
 _frame_draw(uint32_t step, render_cpus_t cpus, uint32_t *master_ticks, uint32_t *slave_ticks, uint32_t *hash)
@@ -168,20 +283,18 @@ _frame_draw(uint32_t step, render_cpus_t cpus, uint32_t *master_ticks, uint32_t 
 #endif
 
 	for (uint32_t g = 0; g < DUAL_GRIDS; g++) {
-		fix16_mat43_t * const world = &_worlds[g];
-		const angle_t angle = (angle_t)(step * DUAL_TURN + g * DUAL_PHASE);
-
-		fix16_mat43_identity(world);
-		fix16_mat33_y_rotate(&world->rotation, angle, &world->rotation);
-		world->translation.x = fix16_int32_from(((g & 1) ? DUAL_CENTRE_X : -DUAL_CENTRE_X));
-		world->translation.y = fix16_int32_from(((g & 2) ? DUAL_CENTRE_Y : -DUAL_CENTRE_Y));
-		world->translation.z = FIX16(0);
+		_world_place(g, (angle_t)(step * DUAL_TURN + g * DUAL_PHASE));
 	}
 
 	cpu_perf_clear(&_master_time);
 	cpu_perf_start(&_master_time);
 	for (uint32_t g = 0; g < DUAL_GRIDS; g++) {
 		render_mesh_xform(&_meshes[g], &_worlds[g]);
+#if MIC3D_DUAL_SCENE != DUAL_SCENE_LIT
+		if (_counting) {
+			_faces_count();
+		}
+#endif
 	}
 	render_end();
 	cpu_perf_stop(&_master_time);
@@ -396,6 +509,10 @@ main(void)
 	// libmic3d keeps its transformed points, depths, sort entries and command tables in the pools above.
 	mic3d_init(&_workarea);
 
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
+
 	// The projection: the near and far levels are worked out from the view distance the perspective
 	// sets, so the perspective goes first; the sort lists come last of all, because
 	// render_sort_depth_set reads both levels.
@@ -435,7 +552,21 @@ main(void)
 	light_dir_set(0, &dir);
 	light_color_set(0, RGB1555(1, 31, 31, 31));
 	light_toggle(0, true);
+#if (MIC3D_DUAL_SCENE == DUAL_SCENE_LIT) || (MIC3D_DUAL_SCENE == DUAL_SCENE_CUT)
 	render_enable(RENDER_FLAGS_LIGHTING);
+#elif MIC3D_DUAL_SCENE == DUAL_SCENE_PIECES
+	_texture_set();
+#else
+	// The unlit faces' own table, a colour a corner: a face turned must keep each on its corner (#143)
+	gst_set(VDP1_VRAM(DUAL_UNLIT_GST_VRAM));
+
+	volatile uint16_t * const table = (volatile uint16_t *)VDP1_VRAM(DUAL_UNLIT_GST_VRAM);
+
+	table[0] = RGB1555(1, 31, 16, 16).raw;
+	table[1] = RGB1555(1, 16, 31, 16).raw;
+	table[2] = RGB1555(1, 16, 16, 31).raw;
+	table[3] = RGB1555(1, 0, 16, 16).raw;
+#endif
 
 	// The grid's points: DUAL_GRID x DUAL_GRID, DUAL_SPACING apart, corners DUAL_DEPTH deep on alternate
 	// points (exp.c's grid, dual.h's macros).
@@ -468,6 +599,11 @@ main(void)
 			_attributes[f].palette_data.base_color = RGB1555(1, DUAL_FACE_GREY, DUAL_FACE_GREY, DUAL_FACE_GREY);
 			_attributes[f].texture_slot = 0;
 			_attributes[f].shading_slot = 0;
+#if MIC3D_DUAL_SCENE == DUAL_SCENE_PIECES
+			_polygons[f].flags.use_texture = true;
+			_attributes[f].control.raw = DUAL_TEXTURED_CTRL;
+			_attributes[f].draw_mode.raw = DUAL_TEXTURED_PMOD;
+#endif
 		}
 	}
 
@@ -529,6 +665,17 @@ main(void)
 
 #ifdef MIC3D_DUAL_COSTS
 	RECORD[DUAL_W_PURGE] = _purge_time();
+#endif
+
+#if MIC3D_DUAL_SCENE != DUAL_SCENE_LIT
+	_counting = true;
+	for (uint32_t k = 0; k < DUAL_STEPS; k++) {
+		uint32_t unused;
+
+		_frame_draw(k + DUAL_WARMUP_STEPS, RENDER_CPUS_SPLIT, &unused, &unused, &unused);
+	}
+	RECORD[DUAL_W_DEFERRED] = _deferred;
+	RECORD[DUAL_W_JOINED] = _joined;
 #endif
 
 	RECORD[DUAL_W_CLOCK] = cpu_perf_clock_get();

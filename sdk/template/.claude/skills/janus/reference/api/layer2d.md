@@ -2,15 +2,15 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.4
+	Version:      0.1.5
 	Created:      17-12-2026
-	Modified:     23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -78,6 +78,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `plane_lines_t` — interval, x/y/zoom arrays for line scroll.
 - `plane_layer_set(layer, planes, count, config)` — places all planes; asserts on what a screen can't take.
 - `plane_scroll_set(layer, screen, x, y)` — scrolls plane; streams map tiles into the page.
+- `plane_map_update(layer, screen, column, row, width, height)` — shows the entries of its map the program changed; in the vertical blank.
 - `plane_zoom_set(layer, screen, x, y)` — coordinate increments (NBG0/NBG1 only); asserts past 8.
 - `plane_lines_set(layer, screen, lines)` — writes line scroll table; NULL turns it off.
 - `plane_columns_set(layer, screen, values)` — vertical cell scroll values (NBG0/NBG1 only).
@@ -144,6 +145,18 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `TEXT_BOX_MIN` (-770) / `TEXT_BOX_MAX` (1023) — box limits within VDP1 vertex range.
 - `text_vdp1_draw_cut(text, utf8, x, y, box, depth)` — draws only glyphs touching box; returns sprite count.
 - `text_vdp2_write(font, map, map_width, map_height, column, row, palette, utf8)` — writes glyphs into a plane map; returns glyph count.
+- `text_wrap(font, spacing, utf8, width, out, size)` — breaks a string into lines of a width, by the Japanese rules too; false when out is short.
+- `text_cache_t` — a font drawn from a cache of its glyphs in VDP1 VRAM: for a Japanese one, too large to load whole.
+- `text_cache_init(cache, font, palette, spacing, records, glyph_count)` — room for glyph_count glyphs; false when no room.
+- `text_cache_deinit(cache)` — gives the room back.
+- `text_cache_frame_next(cache)` — once a frame, before its first draw.
+- `text_cache_draw(cache, utf8, x, y, depth)` — copies the glyphs not there and draws; `TEXT_CACHE_DRAWN`, or nothing drawn: `TEXT_CACHE_WAIT` (the next frame can) or `TEXT_CACHE_FULL` (more characters than the cache holds).
+- `text_cache_draw_cut(cache, utf8, x, y, box, depth)` — the same, only the glyphs with a dot in box: only those take room.
+- `text_plane_t` — the same on a scroll screen: the plane's tile set has room for a number of glyphs, `TEXT_PLANE_TILES(glyphs, width, height)` tiles left empty (`tiles` NULL), 16 colours, 8x8 cells; no VDP1 command.
+- `text_plane_init(text, layer, screen, font, shown, cells, glyphs, glyph_count)` — after `plane_layer_set`; `shown` is the plane's map, `cells` another as large.
+- `text_plane_write(text, utf8, column, row, palette)` — copies the glyphs not held (the characters' bank needs `cpu_banks`) and writes the text to show; `TEXT_PLANE_WRITTEN`, or nothing written: `TEXT_PLANE_WAIT` (after the next commit it is) or `TEXT_PLANE_FULL`.
+- `text_plane_clear(text, column, row, width, height)` — empties a box of cells; a page is cleared before the next one.
+- `text_plane_commit(text)` — in the vertical blank: shows it.
 
 ## Fades (VDP2 colour offset)
 
@@ -155,6 +168,16 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `fade_step(fade)` — advances one step; false at end.
 - `fade_offset_get(fade, step)` — computes offset at any step.
 - `fade_stop(fade)` — turns offset off for the fade's screens.
+
+## loading.h: a loading screen that moves by itself from the V-blank-in while the program waits on the drive
+- `loading_piece_t` — a piece: what moves, a step's fields and what it has moved; the program's memory until the stop.
+- `LOADING_SCROLL(screen, fields, dx, dy)` — a scroll plane moves (NBG0 to NBG3; NBG2 and NBG3 by whole dots).
+- `LOADING_COLOURS(address, count, fields)` — 2 to 256 colours of colour RAM turn a place a step.
+- `LOADING_BLINK(screens, fields)` — planes or all the sprites hidden and shown.
+- `LOADING_WORDS(address, words, values, frames, saved, fields)` — words of VRAM (pattern names) take each frame's values.
+- `loading_start(pieces, count)` — from the next V-blank-in, over the VDP2's own registers: Janus's shadow stays the program's.
+- `loading_stop()` — gives the screen back as it was; returns after the next V-blank-in.
+- `loading_on()`, `loading_fields_get()` — whether it is on, and the fields it has moved in.
 
 ## Windows (VDP2 masking)
 
@@ -206,6 +229,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `texture_cache_frame_next(cache)` — once a frame, before its finds.
 - `texture_cache_frame_get(cache)` — the current frame.
 - `texture_cache_find(cache, key0, key1, key2)` — the texture or NULL; a hit marks it used by this frame.
+- `texture_cache_use(cache, texture)` — a hit without the search, for a record kept from the frame before whose key the program has checked.
 - `texture_cache_add(cache, key0, key1, key2, size)` — places it, evicting the oldest unkept ones if needed; NULL (and nothing evicted) when the kept ones leave no room. The program writes the texture. Cost: no walk of the textures held, with a gap that fits or evicting; a frame's first failure walks them all, and the same or larger sizes then fail at once until the next frame. Microseconds at 1400 textures, on the emulator (#968, `sdk/tests/texture_cache_cost.py` in Janus's repository; //? the console hasn't run it): 54 with a gap that fits, 113 evicting, 2204 failing first, the records in high work RAM; 73, 150 and 6714 in low.
 - `texture_cache_end_t` — `TEXTURE_CACHE_END_LOW` or `TEXTURE_CACHE_END_HIGH`: the region's first byte up, or its last byte down.
 - `texture_cache_add_end(cache, key0, key1, key2, size, end)` — places it from that end: in the first run of gaps and unkept textures that holds it, evicting only what lies there; NULL (and nothing evicted) when no run does. For textures of two kinds, the long-lived from one end and the short-lived from the other: with `texture_cache_add` the long-lived scatter, and large ones then find no room. With one kind use `texture_cache_add`, which evicts the oldest. Cost: a walk of the textures between that end and the place. Microseconds at 150 and 600 textures, on the emulator (#988, the same script; //? the console hasn't run it): 51 and 50 into a gap at its end, 88 and 88 evicting what lies there, 306 and 1078 into a gap behind every texture, the records in high work RAM; 67 and 64, 109 and 109, 803 and 3038 in low.

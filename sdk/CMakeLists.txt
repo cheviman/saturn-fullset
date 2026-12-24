@@ -69,7 +69,8 @@ endif()
 # checks that build a program of their own pass their reference tree here (tests/buildtree.py's janus_args), after
 # building its janus_stage under the tree's lock: whether the stage is up to date is the tree's own build's answer, so
 # a Janus source changed since makes that build compile it again, or fail. One configuration only: a tree of a
-# generator with several keeps each one's archives in lib/<config>, which this doesn't pick.
+# generator with several keeps each one's archives in lib/<config>, which this doesn't pick. A check that asks for
+# another Janus is given a build the tree keeps for that set of options (#675), which the check below holds it to.
 set(SATURN_JANUS_TREE "" CACHE PATH "A build tree of this sdk whose built Janus (its janus/ stage) to link, instead of building Janus here")
 if(SATURN_JANUS_TREE)
 	if(CMAKE_CONFIGURATION_TYPES)
@@ -119,6 +120,8 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/asset)
 	add_subdirectory(samples/palette)
 	add_subdirectory(samples/tiles)
+	add_subdirectory(samples/japanese)
+	add_subdirectory(samples/editors)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
 	add_subdirectory(samples/fade)
@@ -156,6 +159,7 @@ option(SATURN_BUILD_TESTS "Build the test discs" ON)
 if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/layer2d)
 	add_subdirectory(tests/fx)
+	add_subdirectory(tests/loading)
 	add_subdirectory(tests/gradation)
 	add_subdirectory(tests/planes)
 	add_subdirectory(tests/rotation)
@@ -174,6 +178,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/dbgio_wide)
 	add_subdirectory(tests/dbgio_background)
 	add_subdirectory(tests/draw_list_heap)
+	add_subdirectory(tests/draw_list_hss)
 	add_subdirectory(tests/draw_list_windows)
 	add_subdirectory(tests/text_run)
 	add_subdirectory(tests/sprite_turn)
@@ -207,6 +212,9 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/scu_mask_chg)
 	add_subdirectory(tests/scu_aiack)
 	add_subdirectory(tests/pcm_dma_end)
+	add_subdirectory(tests/mult_timing)
+	# The benchmark (#698), which every change for speed is measured with (sdk/tests/bench.py).
+	add_subdirectory(tests/bench)
 	add_subdirectory(tests/scu_dma_illegal)
 	add_subdirectory(tests/scu_dma_off)
 	# libgame2d's (#46) play sounds, so they need the 68k toolchain, as its samples.
@@ -283,6 +291,7 @@ install(FILES
 	cmake/sh2eb-elf.cmake
 	cmake/saturn.cmake
 	cmake/saturn_asset.cmake
+	cmake/saturn_text.cmake
 	cmake/saturn_host.cmake
 	cmake/saturn_make_ip.cmake
 	cmake/saturn_m68k.cmake

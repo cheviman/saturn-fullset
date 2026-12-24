@@ -3,9 +3,9 @@
 A night valley drawn by libmic3d with our libraries alone (libmic3d, gamemath, libjanus; no libsgl): rolling hills,
 obelisks, pyramids, rings standing across the path and crystals floating over the hills. Every face is lit flat by its
 normal under a moon and a blue fill light, and fades with its depth toward the sky (#574's flat lighting and depth
-cueing). The camera flies round the valley through the rings, one turn in 39 seconds. A model wholly outside the
-view is not given to libmic3d at all (`_model_seen`: its bounding sphere against the view's planes), and the big
-meshes are worked out by both SH-2s, half their points and half their faces each (`render_cpus_set(RENDER_CPUS_SPLIT)`,
+cueing). The camera flies round the valley through the rings, one turn in 39 seconds. libmic3d leaves out
+a model wholly outside the view before it transforms a point of it, by the sphere satasset writes with each
+(`render_cull_set`, #870), and the big meshes are worked out by both SH-2s, half their points and half their faces each (`render_cpus_set(RENDER_CPUS_SPLIT)`,
 mesh by mesh, #871).
 
 | File | What it is |
@@ -14,7 +14,7 @@ mesh by mesh, #871).
 | `demo3d.h` | every value it uses, with where it comes from |
 | `make_models.py` | writes `models/`: the ground's sixteen tiles, the obelisk, the pyramid, the ring and the crystal, as OBJ and MTL (CC0, `sdk/ASSETS.md`) |
 | `models/` | the models; satasset's mesh format converts them at build time |
-| `demo3d.py` | runs the disc on an emulator and prints the frame rate and the polygons a frame; `--cull` runs the cull's control, `--lists` the split's command lists check, `--ab` the split's A/B |
+| `demo3d.py` | runs the disc on an emulator and prints the frame rate and the polygons a frame; `--cull` runs the cull's control, `--lists` the split's command lists check, `--ab` the split's A/B, `--layouts` the time over placements of the functions |
 | `check/` | its `janus check`: the frame and how many frames in |
 
 ## On the screen
@@ -89,7 +89,7 @@ demo starts split; A shows the master alone.
 
 The master alone is slower than before #871 on the native: main's libmic3d gave 15.08 to 15.46 ms a frame on the same
 six placements, this one 15.72 to 16.21. Where the code falls moves these times (a build that differed from main only
-in comments gave 32.63 frames a second against 32.25), and the placements move the whole library together, so they
+in comments gave 32.63 frames a second against 32.25), and the pads move the whole library together, so they
 don't sample where its functions fall against each other. With the master's cache off, where code placement costs
 nothing, the master alone does the same work as before: 71.27 ms a frame against main's 71.69 on the same 120
 frames (`docs/decisions.md`, #871). The 4 % is where the code falls in the instruction cache; the console says what
@@ -98,6 +98,60 @@ it is there.
 The A/B, `demo3d.py <build folder> --ab [--out <folder>]`: `demo3d` and `demo3d_pad1` to `demo3d_pad5` (the code after
 `main.c`'s moved by 104 instructions a step), each split and alone, interleaved and counterbalanced (split first on
 the even reps, alone first on the odd), and each rep's sign and the means. About 50 minutes on the native.
+
+The pads move the whole library together. `demo3d.py <build folder> --layouts N [--split]` moves its functions against
+each other (#880): `sdk/tests/placement.py` links `demo3d_lists_master` (`demo3d_lists` with `--split`) again N times,
+its functions in N orders, 0 the linker's own, and each run draws the same 120 frames, whose lists must be the build's
+own. On the native (24-12-2026) the master alone takes 9.225 ms a frame, the mean of 12 orders, 9.137 to 9.472, 3.7 %
+from the best to the worst, and 9.257 as the linker leaves it: a change of the code that gives less than that in one
+build of each side says nothing. So an A/B of the code goes on the same orders:
+`--variant NAME=SOURCE:DEFINE[,...]` builds the demo with that source of libmic3d or of the demo compiled with those
+defines, on every order, its turn first or last every other one, and prints the sign against the build's own code rep
+by rep (`--base-variant` gives another side to compare with):
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 12
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 6 --split --variant few=render.c:CONFIG_MIC3D_SPLIT_FACES_COUNT=12
+```
+
+About a minute a run.
+
+The slave's share of a split mesh (#883), of its points and of its faces, by that A/B on the native (24-12-2026), 4
+placements, the same 120 lists in every run. Half of each is the best: every other share is slower in all its placements.
+
+| The slave's share | Points, the faces at half | Faces, the points at half |
+|---|---|---|
+| 96 of 256 | 8.738 ms (+2.77 %) | 8.558 ms (+0.65 %) |
+| 112 | 8.591 ms (+1.04 %) | 8.527 ms (+0.29 %) |
+| **128** | **8.502 ms**, the slave 3.528 | the same |
+| 136 | 8.541 ms (+0.45 %) | - |
+| 144 | 8.601 ms (+1.16 %) | 8.607 ms (+1.23 %) |
+| 160 | 8.792 ms (+3.41 %), 2 placements | 8.748 ms (+2.89 %) |
+
+How much of the master's time at each share is its wait for the slave wasn't measured apart.
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant f144=render.c:CONFIG_MIC3D_SPLIT_FACES_SHARE=144 --variant p144=render.c:CONFIG_MIC3D_SPLIT_POINTS_SHARE=144
+```
+
+The meshes that split (`DEMO_SPLIT_POINTS`, #885), the same way, now that their faces split too: the tiles and the rings,
+as before.
+
+| Split from | Meshes that split | The master | The slave | On 36 |
+|---|---|---|---|---|
+| 50 points | none | 9.231 ms | 0 ms | +8.57 % |
+| 49 | the tiles | 8.725 ms | 2.586 ms | +2.62 % |
+| **36** | **and the rings (48)** | **8.502 ms** | 3.528 ms | |
+| 9 | and the obelisks | 9.037 ms | 4.013 ms | +6.29 % |
+| 6 | and the crystals | 9.038 ms | 4.013 ms | +6.30 % |
+| 5 | and the pyramids | 9.168 ms | 4.120 ms | +7.82 % |
+
+Each is slower than 36 in 4 of 4 placements. The crystals change nothing in these 120 frames. No mesh of the demo has
+from 10 to 47 points, so where between them the split starts to pay isn't said here.
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant t9=main.c:DEMO_SPLIT_POINTS=9
+```
 
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
@@ -110,14 +164,14 @@ hash A96947C3);
 (first hash 4AA77111, 13228 polygons; what the stale cache reads depends on the timing). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
-frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (13273
-in all, 98 to 124 a frame) and their last pictures are the same, and the cull's frame rate is 1.79 times the other's
-(35.47 against 19.62 frames a second, both split; master 14.54 ms against 50.12 ms). Before #891's loop the VDP1's
-drawing and the CPUs' work added up and the ratio was larger: 2.13 times (29.27 against 13.74) with #889's interval,
-2.32 (34.78 against 15.00) in #871's run before it, 2.12 (31.86 against 15.00) before #871 split the faces, all with
-the old back face test's 12587 polygons. Its control: a cull too narrow (the sides at tan 24.6 degrees instead of 30)
-fails it, 12455 polygons against 12587 (the old test's). That run's last pictures were the same, so the polygons are
-what catch it.
+frames of flight (their clock counts frames drawn, 4 fields each), with libmic3d's cull (#870) and with
+`render_cull_set(RENDER_CULL_NONE)`. Their polygons (13193 in all, 98 to 121 a frame) and their last pictures are the
+same; on the native the master takes 8.41 ms a frame against 17.61 ms and the slave 3.54 against 8.44, and the frame
+rate is 1.17 times the other's (37.89 against 32.43 frames a second: the VDP1's drawing holds it now). The demo's own
+cull, which libmic3d's replaced, took no account of a matrix that stretches a model and cost the master 1.1 ms a frame
+less, 7.32 ms, at the same frame rate. In #871's run, before the faces drew faster (#928, #931), a cull too narrow (the
+sides at tan 24.6 degrees instead of 30) failed it, 12455 polygons against 12587; `sdk/tests/mic3d/cull.py` has the
+library's controls.
 
 The console's numbers are measured on the console: #871's disc.
 

@@ -8,9 +8,10 @@
  *                  view.h holds every value the view uses (the projection, the camera, the steps and
  *                  their limits), and viewer.py reads it and model.obj to work out in floating point the
  *                  command list libmic3d must leave in VDP1 VRAM after a given input.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      21-11-2026
- *    Modified:     22-12-2026 (0.1.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.2.0: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.1.1: the workarea has no z_values, #955);
  *                  21-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -212,6 +213,11 @@ main(void)
 
 	// libmic3d keeps its transformed points, depths, sort entries and command tables in the pools above.
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and a view the pad has just moved
+	// would come out half of the last list (#889, #890). vdp1_sync_wait returns after the change, so each list goes to
+	// a VDP1 at rest.
+	vdp1_sync_interval_set(-1);
 
 #ifdef MODEL_TEXTURES
 	// The textured faces' characters: word by word into VDP1 VRAM at SCENE_TEXTURE_VRAM, the start of

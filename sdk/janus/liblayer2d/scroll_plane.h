@@ -5,9 +5,10 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.1.6
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     18-12-2026 (0.1.6: an example for every function, #44);
+ *    Modified:     24-12-2026 (0.2.0: plane_map_update, and a tile set the program writes, #1008);
+ *                  18-12-2026 (0.1.6: an example for every function, #44);
  *                  13-12-2026 (0.1.5: a doc comment for every public name, #44);
  *                  02-12-2026 (#388: plane_layer_usage_add)
  *    Author:       Sebastian Toyos
@@ -158,7 +159,8 @@ typedef struct plane {
 
 	/// Cells. The tiles as the VDP2 reads them: each cell's dots row by row, 4, 8, 16 or 32 bits a dot
 	/// (Table 4.1, p. 53; Figure 4.5, p. 55), a 16x16 tile's four cells in Figure 4.7's order (top left, top
-	/// right, bottom left, bottom right). At most a bank of bytes (PLANE_BANKS_BANK_SIZE).
+	/// right, bottom left, bottom right). At most a bank of bytes (PLANE_BANKS_BANK_SIZE). NULL: the tile set of
+	/// tile_count tiles is left at 0, for the program to write (plane_vram_get), as text_plane.h does.
 	const void *tiles;
 	/** How many tiles the tile set holds, at most a bank of bytes (PLANE_BANKS_BANK_SIZE). */
 	uint16_t tile_count;
@@ -376,6 +378,29 @@ extern void plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t
 /// plane_scroll_set(&layer, VDP2_SCRN_NBG0, FIX16(48.0), FIX16(32.0));
 /// @endcode
 extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y);
+
+/// Shows what the program changed of the plane's map (plane_t.map, which it writes itself): the pattern names of a box of
+/// its entries are written, now and by the CPU, wherever the page holds it. A program calls it in the vertical blank, or
+/// gives the pattern names' bank to the CPU (cpu_banks). The new entries' palettes and flags must be ones the plane's
+/// names can have: one word when the map it was placed with could be named so (this file's first comment).
+///
+/// @param layer The layer holding the plane.
+/// @param screen The screen whose plane's map changed.
+/// @param column The box's first entry across.
+/// @param row The box's first entry down.
+/// @param width The box's entries across, up to the map's side.
+/// @param height The box's entries down, up to the map's side.
+///
+/// ### Example
+/// @code{.c}
+/// extern plane_layer_t layer; // filled by plane_layer_set, its NBG0's map being this one
+/// extern plane_cell_t map[64 * 64];
+/// map[(10 * 64) + 20] = PLANE_CELL(7, 0, 0); // the door is open now
+/// vdp2_sync_wait();
+/// plane_map_update(&layer, VDP2_SCRN_NBG0, 20, 10, 1, 1);
+/// @endcode
+extern void plane_map_update(plane_layer_t *layer, vdp2_scrn_t screen, uint16_t column, uint16_t row, uint16_t width,
+    uint16_t height);
 
 /// #125. The coordinate increments of NBG0 or NBG1 (ZMXIN, ZMXDN, ZMYIN, ZMYDN, p. 127): plane dots a screen dot,
 /// in steps of 1/256. Above 1 is a reduction: x must stay within the plane's ZMCTL designation (p. 129), and both

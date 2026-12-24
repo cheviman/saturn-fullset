@@ -89,6 +89,7 @@ __display_fill(display_t *display)
 	display->unit_width = (is_352 != 0) ? WIDTH_352 : WIDTH_320;
 	display->unit_height = _lines[vreso];
 	display->byte_dots = high;
+	display->double_density = double_density;
 
 	// A dot is half as wide at 640 and 704, and half as tall in double-density interlace, whose fields draw a line
 	// each of the two: the VDP1 draws only the lines of the field FBCR's DIL picks, from the same coordinates (VDP1

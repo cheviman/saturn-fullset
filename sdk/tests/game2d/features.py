@@ -4,9 +4,10 @@ Name:         features.py
 Description:  Checks what libgame2d has besides its primitives (#46): the tile maps, cameras and animations
               (world.c), the scenes, actions and collisions (logic.c), the layers under it beside it (mixed.c), and
               the music beside the sounds (music.c), and the text at the screen's edges (text_edges.c, #373).
-Version:      0.2.1
+Version:      0.3.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.3.0: the text with a font drawn from a cache, #1009),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               30-11-2026
 Author:       Sebastian Toyos
 
@@ -25,11 +26,12 @@ music   the SCSP's keys (the native's --scsp-keys): the song keys on its own slo
         it did before. The screen is green for the frames isSoundPlaying counts. Native only.
 text    every dot, A up and A down (the parts past -1024..1023), and the commands each part of drawScene adds, which
         the program shows as bars: one for each glyph with a dot of its box on the screen (game2d.h), counted from the
-        same calls by reference.py. An assert's message on the screen is named.
+        same calls by reference.py. An assert's message on the screen is named. text_cache is the same with the font
+        with widths drawn from a cache of the characters on the screen (loadFontCache): not one dot or command changes.
 
 The control discs change one value of the program, and the check must fail on them.
 
-    py sdk/tests/game2d/features.py <build of the sdk>/tests/game2d [--only world|logic|mixed|music|text]...
+    py sdk/tests/game2d/features.py <build of the sdk>/tests/game2d [--only world|logic|mixed|music|text|text_cache]...
         [the emulator's options, framecheck.py's]
 """
 
@@ -356,6 +358,7 @@ CHECKS = {
 	"text": (text, "game2d_text", ("game2d_text_control",
 		"FAIL frame: 154 dots differ, from (41, 100) to (96, 106); the first, (41, 100), is (2, 4, 8), expected (0, 31, 0) "
 		"(A up)")),
+	"text_cache": (text, "game2d_text_cache", None),
 	"load": (load, "game2d_load", ("game2d_load_control", LOAD_CONTROL)),
 	"load_enter": (load, "game2d_load_enter", None),
 	"load_unload": (load, "game2d_load_unload", None),

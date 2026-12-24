@@ -1,0 +1,5 @@
+# lamps.py --make wrote this: the room's lamps, two of them in groups (#1010)
+ambient 0.34 0.32 0.36
+lamp -22 10 4 0.9 0.6 0.25 70 torch
+lamp 40 10 26 0.2 0.35 0.8 52 cold
+lamp 10 70 40 0.5 0.5 0.45 200 

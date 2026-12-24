@@ -10698,8 +10698,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   test once a mesh, one once a face (`sided`, false) and one once a lit face; the prologue of `__shade_face`
   saves the same registers. What moved is the layout: `__shade_face` grew from 1FCH to 474H bytes (the one
   light's path inlined), so every function after it moved, and render_t's fields after the depth cue's moved 12
-  bytes. //? The share of each isn't measured: no control separates them (the one light's path out of line would
-  be one).
+  bytes. The share of each is in #625's entry (round n24's lane mic3d, below).
 - **sgl_cubes' hashes moved** (light, depth, texture and their controls): the controls, which take neither rule,
   moved as the discs did, so it is the program, not the rules; each disc still differs from its control (34 and
   35 bytes for light, before and after). //? Why the whole picture moves (the program's size, its start frame)
@@ -16629,3 +16628,182 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
   TL 0.376 dB, DIPAN 3 dB; the line between two points costs a sine of 32 points a turn 0.03 dB.
 - **`//?` Under OCT 0 the native drops FNS's low bits** (`finc = ((0x400 + FNS) << 7) >> fsft`, 10 bits of fraction): a tone asked at
   621.43 Hz (OCT -2, FNS 823) sounds at about 620.4. ST-077-R2 p. 73 gives the pitch with all of FNS. Not measured on the console.
+
+### Round n24, lane text (24-12-2026)
+
+- **A Japanese font is the characters the strings use, drawn from a cache (#696).** The build writes the characters
+  file from the PO files; the glyphs stay in work RAM and VDP1 VRAM holds a fixed number of them (`text_cache.h`, over
+  `texture_cache.h`). A string is drawn whole or not at all: `TEXT_CACHE_WAIT` when the frame before's glyphs hold the
+  room, `TEXT_CACHE_FULL` when it has more characters than the cache; `strings CACHE` refuses such a string in the
+  build. VDP1 only: a VDP2 plane of 16x16 text has no cache.
+- **"Shift_JIS" is read as Windows' code page 932 (#696)**, what the tools that write it mean by it: 5CH is `\` and 7EH
+  is `~`, not the yen sign and the overline of JIS X 0201.
+- **Line breaking follows JIS X 4051's classes (#696)** as Unicode's Annex #14 and W3C's JLREQ give them; a line that
+  has no place to break is cut at the width.
+- **No Japanese font in the repository (#696)**: none at hand is CC0, the licence of every asset. The sample's font
+  draws each character as its code point. GNU Unifont (SIL OFL 1.1) works through `-DJAPANESE_FONT`.
+- **An editor's file is a picture (#691).** A map's visible layers, or an Aseprite sprite's frames, are drawn as the
+  editor draws them and go through the same code as a PNG: tiles are found again by their dots, not taken from the
+  editor's tile set, so the VRAM holds only what is used and a flip costs nothing. What a picture hasn't is a format of
+  its own: `objects`, `grid`, `animation`.
+- **What the output hasn't is said or refused, never dropped (#691).** A layer's opacity, tint and offset, and an LDtk
+  field of a kind the table hasn't (points, tiles, arrays), are notes on stdout; infinite and non-orthogonal maps, zstd,
+  object templates, blend modes, tilemap cels and translucent indexed layers are errors.
+- **A map larger than a plane is an error only with `PLANE` (#691)**: libgame2d's `loadTileMap` streams a larger one, so
+  a limit always on would take that away.
+- **An animation's milliseconds are rounded on the running total (#691)**, not step by step, so a tag is as long as the
+  editor's to half a frame; each step shows for one frame at least. 60 Hz, or 50 with `HZ 50`; NTSC's 59.94 is taken as
+  60.
+
+### Round n24, lane mesh (24-12-2026)
+
+- **#704, a 3D model's textures in 16 and 256 colours.** The default stays RGB and its bytes are the same (27 models, 81 conversions against the satasset before it, with and without `--disc`). In 16 colours the characters cut from one picture share a lookup table when their colours fit in it, and each has its own when they don't; a character with no transparent dot uses the 16 entries (SPD 1), the others 15. In 256 colours the model has one bank, entry 0 left for the undrawn dots, as the VDP2 draws none of that code. The quantizer is whole numbers only (median cut, then the means until they stay), so the three platforms write the same bytes. The lookup tables go after the characters in the same array, so one copy to VDP1 VRAM takes both. A 256-colour face can't take Gouraud: the VDP1 only guarantees it on RGB words (ST-013-R3, p. 92). On the native the VDP1 takes the same time in the three modes; the console hasn't said yet (`mic3d_texture_colors` shows its count).
+- **#699, a model in as few VDP1 commands as it goes, by default.** `tools/asset/mesh_opt.c` states the limits. Two triangles are one quad when their planes are no farther apart than a sine of 1/64, the outline is convex, and, textured, the picture moves 0.5 dots or less: the VDP1's quad is bilinear, and against the triangles' two straight mappings it moves t(1-s)(B+D-A-C), at most a quarter of B+D-A-C, in the middle of the diagonal; what passes the limit is refused with the line and the dots, or stays a triangle when flat coloured. Flat quads of one material, side by side in one plane, are merged when the result is a convex quad of 16 faces or fewer (a large quad sorts by one depth). A face never goes in front of one of the same centre that came before it, so the painter's order of overlapping faces holds. A program that reads its model face by face asks for `OPTIMIZE none`, whose bytes are the ones of before (27 models, 81 conversions).
+- **#957, a model carries its light, in the Gouraud tables of its faces.** libmic3d already drew them: nothing changed in it. A flat coloured face has the exact 5-bit colour of its light on each corner (CMDCOLR the most of its corners less 15, the entries what is left); a textured one can't, since the VDP1 adds and doesn't multiply, so its entry is 16 + M (light - 1), M the mean of its picture's dots: the mean is right and the contrast isn't, more so the darker it is. A corner that would need more than 16 of 31 taken off is counted by satasset. Two triangles pair only when they agree on the colours of the edge they share, and flat quads merge only when one colour is on every corner of both; the light's own bilinear difference inside a quad has no limit, as the console's Gouraud is what the model is made for. 256 colours with light is refused (p. 92). `--lamps`: ambient + colour x cosine x (1 - d2/reach2)2, each corner's shadow by a segment to the lamp that starts 1/64 of the way to the face's centre, the model's own faces cast on both sides; no bounce, and nothing outside the model. A glTF's COLOR_0 is taken as the file has it, with no curve, as baseColorFactor was already. The cost: 8 bytes of VDP1 VRAM a distinct table, and on the native 8.5% more VDP1 time in the test's room.
+
+### Round n24, lane blank (24-12-2026)
+
+- **A V-blank-out held by the V-blank-in's handler is late, not lost** (24-12-2026, #1006). The BIOS's trampoline masks it
+  in IMS while the handler runs; the SCU keeps the request in IST and passes it at the IMS write that unmasks it (SCU
+  manual, Table 3.8, p. 59; the console's #780 and #822). It is lost only by a write of 0 to its IST bit: libsgl's 0080
+  after slIntFunction's function, SGL's own write, kept as an SGL exception; and `scu_ic_status_chg`'s read then write,
+  now one write. Measured on the native (`vblank_late.py`): 63 of 63 with a callback past the V-blank-out, 3 of 63 with
+  0080 written after it, 54 of 63 with the old `scu_ic_status_chg`. One IST bit a source: a callback longer than a field
+  loses the ones in between. Not measured on the console with this disc.
+
+- **liblayer2d offers high-speed shrink on scaled and distorted sprites** (24-12-2026, #706; the assert waited for an
+  emulator that drew it, #133). On a normal sprite or a shape an assert refuses the bit: the manual keeps it at 0 there
+  (ST-013-R3, p. 81). Janus leaves FBCR's EOS at 0, so the even columns are the ones drawn. `draw_list_hss.py`: 328
+  sprites, every dot of the frame as Figure 6.5's rules give them; with the bit off, the 110 it changes fail and no other.
+  - What it saves, already measured on the console by vdp1_timing's second disc (#524), a 64 x 64 character kept 64 lines
+    high: 152,400 to 52,600 VDP1 cycles at 32 dots wide, 114,900 to 82,700 at 16, 90,300 to 59,200 at 8. Without it the
+    first is dearer than the character unscaled (92,000), and it is where the bit saves the most of the three.
+  - //? To see on the console: a flipped character's columns (the native takes the parity of the character as stored),
+    the widths the figure doesn't show, and a whole scene's gain (#698's VDP1 scene, which doesn't exist yet).
+
+- **slIntFunction's function starts 800 to 950 cycles after the V-blank-in, where it started 1,470 to 1,640; the record's
+  SGL is 297, and the rest stays** (24-12-2026, #1001). Native, medians, before to after: intf_f2 1,466 to 837 with the
+  registers' block and 1,495 to 798 without, intf_f1_5800 1,609 to 910, intf_f1_6400 1,635 to 948. With and without the
+  block are level since #804: the rotation tables' transfer starts every field, with the block in it or not.
+  - The handler runs with a cold cache and its cost is the lines it fetches, 8 to 16 cycles each on the native, about 75
+    of them before. The cuts: the transfer's tables are made when the program gives other rotation tables and not every
+    field, and the level is set up and started in one piece (650 to 324 cycles); the SMPC's step reads its flags from
+    one line and jumps out only for a gun, a queued command, the steady way or a stopped INTBACK (259 to 110); the
+    handler doesn't fetch the steps the field doesn't have, nor mask what its level masks (318 to 162).
+  - Tried and left out: the count before the transfer, so that less is fetched while the SCU reads work RAM: 878 and 893
+    against 837 and 798. The registers are written again at every start (26 cycles for the five): a program may use the
+    level between two fields.
+  - What is left (intf_f2, frame 900, --profile): the BIOS's trampoline and Janus's entry, which keeps MACH and MACL,
+    about 190; the SMPC's step 110 (SGL's collection isn't in its V-blank-in's handler before the function); vdp_frame's
+    step 324, of which some 120 are the count, the late rules and the level's state that a program's own transfers need
+    (#838, #851, #863); the handler, its two callbacks and libsgl's call, about 180. Each is a layer a program without
+    libsgl uses too. //? The console's figure: only the native was measured.
+  - A function that ends 500 to 650 cycles or less before SGL's V-blank-out may still end past ours; that no longer loses
+    the V-blank-out by itself (#1006), only with libsgl's 0080.
+  - Frames: 1,200 frames of 16 programs hash as before but for two that print the change itself: game2d_meter_shown's
+    times, and the register dump of game2d_action's assert. `sgl_system.py` fails with a start over 1,100 (the median of
+    intf_f1_6400: 949; before, 1,637).
+
+### perf_meter's 342,888 against 344,803 was an interrupt at a wait's edge, not the model (#555) (24-12-2026)
+- The SCU's DMA end interrupt of the list's put is taken as vdp1_sync_cmdt_put's wait ends, or between it and the next
+  wait: 480 to 615 cycles the emulator's marks count as wait and the meter as work. The meter is right: its parts add up
+  to the frame within a tick. The rest is edges, 163 to 184 cycles between the program's two waits the largest.
+- perf_meter.py 0.5.0 finds the interrupts at a wait's edge in the emulator's events, measures each, and gives that time
+  to the tolerance of that frame alone, printed; the gap between the two waits has a mark of its own. A frame with no
+  such interrupt has a lower tolerance than before.
+- Measured: 05e27f63a's tree failed on frame 86's wait (342,888 against 344,803, tolerance 1,896) and passes with the
+  change; the four controls are still caught; the figures disc with 1 to 12 polygons passes 12 of 12, 0.73 of the
+  tolerance at worst (0.90 before).
+- `//?` The FRT's overflow at an edge, and an interrupt inside vdp1_sync_render's own wait, still go to the tolerance.
+
+### draw_list_work's send keeps its general path: none of #680's three cuts is taken (#680) (24-12-2026)
+- libsgl's list of 32 sprites and a cube, `sgl_list_cost.py`'s disc on the native, least of 8 passes, each variant run
+  twice in A B B A order with the same figure. Each is the file with the cut, linked over the library's; uncut and
+  linked that way, 1,462 (1,445 from the library, 1,142 at #624: 193 of the difference are the transfer started with
+  interrupts masked, #838).
+
+  | Cut | Send | Close | What it costs |
+  |---|---|---|---|
+  | The words' loop in SH-2 assembly | 1,429 (-33) | the same | assembly in liblayer2d |
+  | The head and END as constants, word writes | 1,246 (-216) | the same | libsgl does list work of its own, against #484 |
+  | The same, END in longwords as before #579 | 1,942 (+480) | the same | |
+  | The head and END through the SCU's indirect table | 886 (-576) | +648 | 6 transfers fewer for the frame's commands |
+
+- The table moves the work from the V blank to the close and adds 72 cycles in all; the constants go against #484; the
+  assembly saves 2%. A program whose V blank is short by 600 cycles is what would reopen the table, as an option.
+- `//?` The native's longword write to VDP1 VRAM against two word writes: no console measurement.
+
+### libGimbal's and sh4zam's discs: their peak heap and stack (#535) (24-12-2026)
+- `sdk/tests/memory_peaks.py`, the native. libGimbal: the stack 28,092 bytes at most (GimbalTests_0_6) and 6,612 to
+  7,272 in 11 of the 13, the heap 126,584 at most. sh4zam: the stack 18,444 at most (the complex numbers), the heap
+  45,732 to 48,612. libgimbal_ram: 3,504 of its default 8.5 KB, and 15,560.
+- The discs keep their 1 MB and 640 KB of stack: nothing else wants that memory in them, and 64 KB would do.
+
+### A check that asks for another Janus gets one the tree keeps (#675) (24-12-2026)
+- `<tree>/janus-sets/<12 digits of the options' SHA-256>`, a build of the sdk with those options and only
+  `janus_stage` built, under the tree's lock. Only the configuration, compiler flags and LIBJANUS_ options: another
+  sdk, toolchain or LIBJANUS_DIR still builds its own.
+- Windows, the build halves alone, interleaved: log.py's three builds 123 and 173 s before, 57 and 70 after; crash.py's
+  Debug 89 and 99, 69 and 70; save.py's without asserts 44 and 34, 8 and 12. A set's first build adds 33 s.
+
+### A loading screen writes the VDP2's registers, not Janus's shadow (#914) (24-12-2026)
+- liblayer2d's `loading.h` puts each piece's registers in the VDP2 after the frame's commit, in every V-blank-in, from
+  the shadow's value plus the piece's own. So a program's vdp2_sync goes through in the middle of a load, a half-set
+  shadow is never committed by the loading screen, and giving the screen back is writing the shadow's values again.
+- libjanus's handler calls it by a weak symbol, as cd_read's and the SMPC's: the program's three V-blank callbacks stay
+  free, which libgame2d and vdp_frame use.
+- The VDP1 isn't touched: a list drawn again from an interrupt would fight the sync mode the program chose. Sprites
+  blink through their priority registers.
+
+### A baked lamp that changes (#1010, 24-12-2026)
+
+- **#1010, a baked lamp that changes, by the lookup tables and not the Gouraud ones.** The Gouraud tables stay as they are with every lamp lit, and a group's level darkens the colours of the lookup tables of the faces that follow it: c (1 - light (1 - level)). Darkening from the lit picture, and not lighting from the dark one, never goes past 31, so nothing is lost at the top, and the group at its most is byte for byte the bake without groups. A group's part of a corner is what the light, its sum kept to 1, loses without the group (1 - rest / all): a corner the rest light to 1 by themselves doesn't change, and two lamps of 0.75 and 0.5 give the second 0.25.
+- **The words are fixed: 16 a table, a table for each of 8 lights a group and each picture's table at most.** The faces share the 8 lights (colors.c finds them), and a face's four corners share one, their mean, so a corner is off its light at level 0 by what satasset prints: 4.3 and 5.7 of 31 at worst in the test's room, whose faces are large beside the lamps' reach. Smaller faces near a lamp bring it down, and cost no words. 8 is a choice.
+- **A face follows one group,** the one that lights it the most, since it has one table; the other's light stays on it, and so it does on a face with no lookup table. satasset counts them; a group no face follows is refused. Two groups on one face would take a table a pair of lights, and a call would need the other's level: not done, lamps that reach the same faces go in one group.
+- **When to write them: between `vdp1_sync_wait()` and the next `vdp1_sync_render()`,** when the last list is over and the next hasn't started; in the automatic interval, after `vdp1_sync_draw_wait()`. `mic3d_lamps` switches a lamp every frame at that time and reads each frame back: the 14 after the first lit and unlit ones are the same as theirs, bit for bit. The same change at three quarters of the drawing gives a mixed frame. On the native; the automatic interval isn't tested.
+
+### Round n24, lane mic3d (24-12-2026)
+
+- #870, a mesh out of view is left out by its sphere, on by default: the sphere is tested with the world's matrix and then the camera's, half the cost of the product the points take, its radius grown by a 2^10th and the coordinates' 2^16th for fix16's floors; a mesh about to be left out pays for asking whether its matrices stretch it (the largest row sum of M M'), so a scaled one is right. It must not move the list: 1,200 random steps in three display modes, 0 lists differ. It costs demo3d's master 1.1 ms a frame more than the demo's own test, which didn't look at the matrix, and saves 9.2 ms against no cull.
+- #890, a list goes to VRAM only when the VDP1 is at rest: a program whose list changes takes `vdp1_sync_interval_set(-1)`, libmic3d doesn't set it by itself (the program owns the interval), and double-density interlace, which must draw every field, waits in `render_end` for the drawing's end with room before the change. It gives up on a list that doesn't fit a field (BEF) instead of dropping to a list every other field: mic3d_mode8 keeps 195 lists in 195 fields. Lists sent while the VDP1 drew, before and after: the viewer 301 of 301 and 0, model_house 189 of 195 and 0, mic3d_mode20 188 of 194 and 0; hires keeps the automatic interval, 0 of 101 (its picture is still).
+- #960, the PC's gamemath is one: sdk/host's. `sdk/tests/host_gamemath.py` builds it for the tests that compile the library's C on the PC; the copy in `sdk/tests/gamemath_host` went.
+- #880, where libmic3d's functions fall against each other in the cache moves demo3d's master by 3.7 % (12 orders of the functions, 9.137 to 9.472 ms a frame, mean 9.225, the linker's own 9.257). An A/B of the code is read over the same orders on both sides (`demo3d.py --layouts N --variant`), by its sign rep by rep: one build of each side can't tell a change under that.
+- #705, a model's level of detail goes by the dots its finest level's sphere is across, in the display mode's own dots, and not by distance: one table serves any field of view, a scaled model and 640 dots. The margin is on the way back to a finer level alone, a state the program keeps for each model. Reducing a model by the tool isn't done (proposed apart): the levels are the artist's meshes.
+- #702, what is hidden by something else is the program's to say, and only whole meshes are left out by it: an occluder is a flat face whose planes are taken two dots in and by its farthest corner, a portal a rectangle of the screen two dots out; what crosses the near plane hides nothing (occluder) or frames nothing (portal). Faces aren't cut at a portal's rectangle (proposed apart).
+- #884, the faces the slave defers (cut ones that draw, pieces, turned unlit Gouraud ones) stay on the master. Measured on the native, a scene made of each kind: 26.0 cut faces a frame, 38 % of the drawing's cycles in the cut, so about 2.5 of the master's 12.3 ms are what sharing them could take off; 33.1 turned ones, 0.2 of 6.7 ms; 240 in 2 x 2 pieces, 251 us a face and 0.97 of the master alone's time with the split, where sharing could take off nearly half. demo3d defers 2 a frame (0.35 ms) and hires none. The first two don't pay for what moving takes (a second pipeline state, a variable count of records a face, the pools' order kept in the join). The pieces' share grows with their number and is a change of its own (proposed apart); until then a scene of pieces alone goes with `RENDER_CPUS_MASTER`, or fewer pieces.
+- #625, what #580 cost and by what. Three builds, A B C C B A, 40 of README's tick figures, each build's two runs equal and the pictures the same: #580 cost 1.10 % of the ticks on average (-1.1 to 3.1 %); 0.76 of it (-0.5 to 2.1 %) was the one light's path inlined in `__shade_face`, which never ran in those discs, so its size alone; 0.34 (-1.8 to 2.8 %) is the tests by mesh and by face with the layout they moved, and at that size the sign goes both ways (23 up, 16 down). Since #928 the path is out of the faces' loop.
+- #883 and #885, libmic3d's split gives the slave half a mesh's points and half its faces, and demo3d splits from 36 points: both measured again with #880's method after #928 and #931 (4 placements, the same 120 lists), and every other value is slower in every placement. Shares of the points 96/112/136/144 of 256: +2.77, +1.04, +0.45, +1.16 %; of the faces 96/112/144/160: +0.65, +0.29, +1.23, +2.89 %, on 8.502 ms of the master. That the slave works 3.5 ms against the master's 8.5 isn't a share left to give: more for it was tried and costs. Thresholds: none split 9.231 ms, tiles 8.725, and rings 8.502, and obelisks (9 points) 9.037. The shares are build options (`CONFIG_MIC3D_SPLIT_POINTS_SHARE`, `CONFIG_MIC3D_SPLIT_FACES_SHARE`). Not measured on the console.
+
+### Fonts too large for VRAM: loadFontCache and text_plane.h (#1009, #1008, 24-12-2026)
+
+- **A cached font is asked for by name, `loadFontCache`, not by `loadFont` when the glyphs don't fit (#1009).** How many
+  characters a frame uses is the game's to say, and whether a font fits would depend on what was loaded before it. Drawing
+  and unloading are the same calls. More characters than that is an assert, as every limit of libgame2d; the build refuses
+  the string before (`strings CACHE`).
+- **In `FRAME_SYNC_LIST` a page may use the whole cache (#1009)**: endFrame waits for the VDP1, so the list before no longer
+  holds its glyphs, and libgame2d steps the cache two frames. In `FRAME_SYNC_FIELD` the VDP1 is still drawing it, and
+  `drawTextFont` says false for a frame when both don't fit.
+- **`text_cache` looks for the n-th glyph of a frame where the frame before had it (#1009)**, then by character: 134,000
+  cycles of the master for a page of 208, from 281,000 (native). With the old search the two longest pages of the
+  sample ran at 30 on libgame2d, which draws only after the CPU is done.
+- **Text on a scroll screen is 8x8 cells, two across for a full-width character (#1008)**, not 16x16 tiles: half-width
+  characters go in one column, so a page is the sprites' one dot for dot. It costs a map of 8 bytes a cell in work RAM.
+- **A glyph's place on a scroll screen counts the cells that show it and the ones that will (#1008)**, not frames as
+  `text_cache`'s: a plane keeps its text without being drawn. A place is free when both are 0. The glyphs are copied
+  during the display over places nothing names, so their bank has timings for the CPU (`cpu_banks`), and the names in the
+  vertical blank.
+
+### The benchmark: what a change for speed is measured with (#698, 24-12-2026)
+
+- **One disc, five scenes, a path that goes by frames drawn.** A slower build draws the same 64 pictures a scene, so the
+  pictures are compared as well as the times. The mixed scene is samples/demo3d's own source, included: a change of the
+  demo's scene is a change of the benchmark's, and its baseline is written again.
+- **A build is compared in several placements of its functions** (`tests/placement.py`, #880), the same order for both
+  sides by a hash of the names. One link isn't enough: the same code's `cpu` scene takes 26.9 to 28.3 ms of the master a
+  frame by placement alone, on the native. Four orders agree by chance one time in 8, eight one in 128.
+- **A single A B B A on the native says nothing more than one run of each**: the same disc gives the same figures to the
+  tick. What spreads is the placement and the pass.
+- **#34's files alone don't measure a load**: packed, each is one sector, 12 to 20 ms whatever it holds. Three files of a
+  game's size go with them (title, water, voice: 26 to 94 ms).
+- **The native's multiplier, by mult_timing (#954)**: 4 cycles a `mac.l` or `dmuls.l` with 0 to 3 instructions after it,
+  and 1 more a `mac.l` at 4n + 2, but one the loop's BF/S follows. //? The console's: not measured; the disc is for it.

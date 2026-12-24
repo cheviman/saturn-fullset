@@ -7,8 +7,8 @@
  *    Modified:     21-12-2026
  *    Author:       Sebastian Toyos
  *
- *    Plain C, and fix16_t the includer's, from gamemath's own header or from the PC's stand-in
- *    (sdk/tests/gamemath_host): files that build on the PC as they are use it, where Janus's sys/cdefs.h isn't either.
+ *    Plain C, and fix16_t the includer's: files that build on the PC as they are use it (sdk/host), so nothing of the
+ *    SH-2's is here.
  *    GCC makes it two dmuls.l, clrt, two addc and one xtrct: 16 cycles from registers, where three mac.l from memory
  *    take 16 besides the words' way there.
  */

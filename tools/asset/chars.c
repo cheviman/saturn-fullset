@@ -2,13 +2,14 @@
  *    Name:         chars.c
  *    Description:  A font's characters file read as UTF-8 (#38), and the UTF-8 decoder satasset's font
  *                  and strings formats share.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-11-2026
- *    Modified:     25-11-2026
+ *    Modified:     24-12-2026 (0.2.0: Shift-JIS files, #696)
  *    Author:       Sebastian Toyos
  */
 
 #include "chars.h"
+#include "sjis.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -72,6 +73,52 @@
 // Line endings (ASCII).
 #define BYTE_LF               0x0A
 #define BYTE_CR               0x0D
+
+// The characters files' encoding (chars_encoding_set).
+#define UTF8_NAME "utf-8"
+static int chars_sjis;
+
+// The code points chars_full_width takes, block by block (UAX #11's W and F).
+static const uint32_t FULL_WIDTH[][2] = {
+	{ 0x2E80, 0x303E },   // CJK radicals, the ideographic space and punctuation
+	{ 0x3041, 0x33FF },   // hiragana, katakana, bopomofo, enclosed and squared CJK
+	{ 0x3400, 0x4DBF },   // CJK ideographs, extension A
+	{ 0x4E00, 0x9FFF },   // CJK ideographs
+	{ 0xF900, 0xFAFF },   // CJK compatibility ideographs
+	{ 0xFE30, 0xFE4F },   // CJK compatibility forms
+	{ 0xFF01, 0xFF60 },   // full-width forms
+	{ 0xFFE0, 0xFFE6 },   // full-width signs
+	{ 0x20000, 0x3FFFD }, // the supplementary ideographic planes
+};
+
+int
+chars_full_width(uint32_t point)
+{
+	for (size_t i = 0; i < sizeof(FULL_WIDTH) / sizeof(FULL_WIDTH[0]); i++) {
+		if (point >= FULL_WIDTH[i][0] && point <= FULL_WIDTH[i][1]) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int
+chars_encoding_set(const char *name)
+{
+	chars_sjis = sjis_named(name, strlen(name));
+	return !chars_sjis && strcmp(name, UTF8_NAME) != 0;
+}
+
+int
+chars_find(const Chars *chars, uint32_t point)
+{
+	for (int i = 0; i < chars->count; i++) {
+		if (chars->points[i] == point) {
+			return i;
+		}
+	}
+	return -1;
+}
 
 static void
 error_path(const char *path)
@@ -173,6 +220,20 @@ utf8_decode(const unsigned char *s, size_t n, uint32_t *point)
 	return row->length;
 }
 
+int
+utf8_encode(uint32_t point, char *out)
+{
+	// The lead byte's bits by length, and what the lead holds of the point.
+	static const unsigned char leads[UTF8_ENCODED_MAX + 1] = { 0, 0x00, 0xC0, 0xE0, 0xF0 };
+	int length = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+	for (int i = length - 1; i > 0; i--) {
+		out[i] = (char)(UTF8_CONT_MIN | (point & UTF8_MASK_CONT));
+		point >>= UTF8_SHIFT_CONT;
+	}
+	out[0] = (char)(leads[length] | point);
+	return length;
+}
+
 static void
 chars_clear(Chars *chars)
 {
@@ -267,6 +328,15 @@ chars_read(const char *path, Chars *chars)
 		free(buf);
 		error_path(path);
 		return 1;
+	}
+
+	if (chars_sjis) {
+		unsigned char *utf8 = (unsigned char *)sjis_to_utf8(path, (const char *)buf, bytes_read, &bytes_read);
+		free(buf);
+		if (!utf8) {
+			return 1;
+		}
+		buf = utf8;
 	}
 
 	size_t offset = 0;

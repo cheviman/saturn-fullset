@@ -2,11 +2,15 @@
 
 LIB_SRCS:= \
 	camera.c \
+	cull.c \
 	display.c \
 	gst.c \
+	lamp.c \
+	level.c \
 	light.c \
 	mic3d.c \
 	model_draw.c \
+	occlude.c \
 	render.c \
 	shade.c \
 	slave.c \

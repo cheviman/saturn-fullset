@@ -31,6 +31,7 @@
 
 include_guard(GLOBAL)
 include(${CMAKE_CURRENT_LIST_DIR}/saturn_asset.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/saturn_text.cmake)
 
 if(NOT CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" OR CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
 	message(FATAL_ERROR "saturn_add_host: Janus's headers need GCC or clang, and this is ${CMAKE_C_COMPILER_ID} "

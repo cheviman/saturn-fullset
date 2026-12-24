@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.0
+Version:      0.9.1
 Created:      13-12-2026
-Modified:     24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
+Modified:     24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
+              24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
               24-12-2026 (0.8.2: size_report.py, #692)
               24-12-2026 (0.8.1: tools/tests' ctest projects too, #916; satvideo_jobs.py, #987)
               23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
@@ -159,7 +160,13 @@ def frame_checks(args):
 		f"{args.build}/sdk/samples/{name}/{name}.cue", f"sdk/samples/{expected}",
 		str(ROOT / args.build / "ci-logs" / f"frame_{name}.png"), "--config", str(emulator_ini(args)),
 		"--report", str(frame_report(args) / name), "--report-name", name, *more], needs_bios=True)
-		for name, expected, more in FRAMES]
+		for name, expected, more in FRAMES] + [
+		# cheviman/saturn-chevoz#261's test of a recording, with a sample's report when a frame of it changes (#1002).
+		Check(f"{FRAME_PREFIX}pong_replay", [PY, "sdk/tests/replay_check.py",
+			f"{args.build}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
+			"sdk/tests/game2d/pong_replay.hashes", "--config", str(emulator_ini(args)),
+			"--out", str(ROOT / args.build / "ci-logs" / "pong_replay"),
+			"--report", str(frame_report(args) / "pong_replay"), "--report-name", "pong_replay"], needs_bios=True)]
 
 
 def frame_report(args):
@@ -273,16 +280,18 @@ def checks(args):
 			needs_bios=True),
 		# cheviman/saturn-chevoz#261: a sample's test from a recording. pong.py plays pong_replay.jsonl, the script's match
 		# recorded by chevoz_headless --record, and judges it by its model of the rules; replay_check.py is a project's
-		# test of the same recording, the hashes at the frames pong.py judged; its control, START one frame later,
-		# must fail at 1084, the first frame START changes.
+		# test of the same recording, the hashes at the frames pong.py judged (frame_checks); its control, START one
+		# frame later, must fail at 1084, the first frame START changes.
 		Check("pong --replay (saturn-chevoz#261)", [PY, "sdk/tests/game2d/pong.py", f"{B}/sdk/samples/pong/pong.cue",
 			"--replay", "sdk/tests/game2d/pong_replay.jsonl"] + emu, needs_bios=True),
-		Check("replay_check pong (saturn-chevoz#261)", [PY, "sdk/tests/replay_check.py",
-			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
-			"sdk/tests/game2d/pong_replay.hashes"] + emu, needs_bios=True),
 		Check("replay_check pong --control moved (saturn-chevoz#261)", [PY, "sdk/tests/replay_check.py",
 			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay_moved.jsonl",
 			"sdk/tests/game2d/pong_replay.hashes", "--expect-fail", "frame 1084:"] + emu, needs_bios=True),
+		# #1002: one dot of one frame's expected picture moved: the report is of that dot.
+		Check("replay_check pong --control-dot (#1002)", [PY, "sdk/tests/replay_check.py",
+			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
+			"sdk/tests/game2d/pong_replay.hashes", "--control-dot", "1200,123,45",
+			"--out", f"{B}/ci-logs/pong_control"] + emu, needs_bios=True),
 		# #690: what a frame check that fails leaves, on frames made there, and the comment made of it, on a GitHub made there.
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
