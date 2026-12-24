@@ -534,6 +534,8 @@ extern void CPK_CompleteDisp(CpkHn);
  * The movie is a FILM file with Cinepak pictures of up to two strips, and with sound of 8 or 16 bits, in mono or
  * stereo, uncompressed. The PCM buffer isn't used: Janus's sound driver has its own.
  *
+ * @return The movie's handle, or NULL.
+ *
  * ### Example
  * @code{.c}
  * // the arguments are the program's own
@@ -557,6 +559,8 @@ extern void CPK_DestroyGfsMovie(CpkHn);
  * Returns the address of the movie's header, the FILM file's own, at the ring buffer's start. Its fields are the file's
  * once CPK_PreloadHeader or the first CPK_Task after CPK_Start has read it.
  *
+ * @return The header's address, in the ring buffer.
+ *
  * ### Example
  * @code{.c}
  * extern CpkHn movie; // the program's own
@@ -570,6 +574,8 @@ extern CpkHeader * CPK_GetHeader(CpkHn);
  * CPK_STAT_PLAY_END at the end or after CPK_Stop, and CPK_STAT_PLAY_ERR_STOP when the disc isn't read or the file isn't
  * a movie libsgl plays.
  *
+ * @return A CPK_STAT_PLAY value.
+ *
  * ### Example
  * @code{.c}
  * extern CpkHn movie; // the program's own
@@ -580,6 +586,8 @@ extern CpkPlayStatus CPK_GetPlayStatus(CpkHn);
 /**
  * Returns the movie's time in units of its header's time_scale_film: a picture's number while each lasts one unit, and
  * the movie's length at its end. It doesn't move during a pause.
+ *
+ * @return The time, in the header's time_scale_film units.
  *
  * ### Example
  * @code{.c}
@@ -595,6 +603,8 @@ extern int32_t CPK_GetTime(CpkHn);
  * CPK_VblIn in every V-blank and CPK_Task once a frame. The sound needs Janus's sound driver (scsp_sound_init); without
  * it a movie plays silent. One movie plays at a time.
  *
+ * @return true.
+ *
  * ### Example
  * @code{.c}
  * bool result = CPK_Init();
@@ -603,6 +613,8 @@ extern int32_t CPK_GetTime(CpkHn);
 extern bool CPK_Init(void);
 /**
  * Returns true when a decoded picture's time has come. The program shows it and calls CPK_CompleteDisp.
+ *
+ * @return true when the picture has to be shown.
  *
  * ### Example
  * @code{.c}
@@ -616,6 +628,8 @@ extern bool CPK_IsDispTime(CpkHn);
  * on with it (CPK_PAUSE_OFF). Returns true, or false for a movie that hasn't started or has ended, where nothing
  * changes. With sound, going on reads the disc again, some 20 V-blanks.
  *
+ * @return true, or false for a movie that hasn't started or has ended.
+ *
  * ### Example
  * @code{.c}
  * // the arguments are the program's own
@@ -628,6 +642,8 @@ extern bool CPK_Pause(CpkHn, CpkPauseCmd);
 /**
  * Reads the movie's header, waiting for the disc, and returns the bytes read, whole sectors of 2048, or 0 when it can't
  * be read or isn't a movie libsgl plays. The movie stays stopped.
+ *
+ * @return The bytes read, or 0.
  *
  * ### Example
  * @code{.c}

@@ -3,9 +3,10 @@
 #	              from libsgl's own code and README: what each is, which of our calls it goes to, its SGL
 #	              exceptions. Nothing here comes from Sega's material (docs/cleanroom.md); a name libsgl has no
 #	              body for says only what its prototype shows.
-#	Version:      0.1.5
+#	Version:      0.1.6
 #	Created:      13-12-2026
-#	Modified:     22-12-2026 (0.1.5: the examples declare what they use, as the headers' do since #41);
+#	Modified:     24-12-2026 (0.1.6: CPK's @return lines, and SND_MoveData without one, as it is void, #44);
+#	              22-12-2026 (0.1.5: the examples declare what they use, as the headers' do since #41);
 #	              21-12-2026 (0.1.4: the ports, slRequestCommand, Smpc_Peripheral, Smpc_Status and six GFS
 #	              functions, which libsgl has now, #932); 18-12-2026 (0.1.3: examples under ### Example, which clangd's hover shows as a title, #867; an
 #	              example for every function, #44);
@@ -1201,8 +1202,6 @@ SND_Init(arg1);
 @@ SND_MoveData
 libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
 
-@return A SndRet.
-
 ### Example
 @code{.c}
 // the arguments are the program's own
@@ -1928,6 +1927,8 @@ Makes a movie from a file opened with GFS_Open and returns its handle, or NULL w
 
 The movie is a FILM file with Cinepak pictures of up to two strips, and with sound of 8 or 16 bits, in mono or stereo, uncompressed. The PCM buffer isn't used: Janus's sound driver has its own.
 
+@return The movie's handle, or NULL.
+
 ### Example
 @code{.c}
 // the arguments are the program's own
@@ -1948,6 +1949,8 @@ CPK_DestroyGfsMovie(movie);
 @@ CPK_GetHeader
 Returns the address of the movie's header, the FILM file's own, at the ring buffer's start. Its fields are the file's once CPK_PreloadHeader or the first CPK_Task after CPK_Start has read it.
 
+@return The header's address, in the ring buffer.
+
 ### Example
 @code{.c}
 extern CpkHn movie; // the program's own
@@ -1957,6 +1960,8 @@ CpkHeader * result = CPK_GetHeader(movie);
 @@ CPK_GetPlayStatus
 Returns what the movie is doing: CPK_STAT_PLAY_STOP before CPK_Start, CPK_STAT_PLAY_START after it, CPK_STAT_PLAY_HEADER while the first sectors come, CPK_STAT_PLAY_TIME as it plays, CPK_STAT_PLAY_PAUSE, CPK_STAT_PLAY_END at the end or after CPK_Stop, and CPK_STAT_PLAY_ERR_STOP when the disc isn't read or the file isn't a movie libsgl plays.
 
+@return A CPK_STAT_PLAY value.
+
 ### Example
 @code{.c}
 extern CpkHn movie; // the program's own
@@ -1965,6 +1970,8 @@ CpkPlayStatus result = CPK_GetPlayStatus(movie);
 
 @@ CPK_GetTime
 Returns the movie's time in units of its header's time_scale_film: a picture's number while each lasts one unit, and the movie's length at its end. It doesn't move during a pause.
+
+@return The time, in the header's time_scale_film units.
 
 ### Example
 @code{.c}
@@ -1977,6 +1984,8 @@ Returns true: libsgl's movies need nothing started.
 
 They are codec/film.h's (libcodec), with a movie's memory in the work area CPK_CreateGfsMovie takes. A program calls CPK_VblIn in every V-blank and CPK_Task once a frame. The sound needs Janus's sound driver (scsp_sound_init); without it a movie plays silent. One movie plays at a time.
 
+@return true.
+
 ### Example
 @code{.c}
 bool result = CPK_Init();
@@ -1984,6 +1993,8 @@ bool result = CPK_Init();
 
 @@ CPK_IsDispTime
 Returns true when a decoded picture's time has come. The program shows it and calls CPK_CompleteDisp.
+
+@return true when the picture has to be shown.
 
 ### Example
 @code{.c}
@@ -1993,6 +2004,8 @@ bool result = CPK_IsDispTime(movie);
 
 @@ CPK_Pause
 Pauses the movie at once (CPK_PAUSE_ON_AT_ONCE) or after the next key frame is shown (CPK_PAUSE_ON_KEYFRAME), or goes on with it (CPK_PAUSE_OFF). Returns true, or false for a movie that hasn't started or has ended, where nothing changes. With sound, going on reads the disc again, some 20 V-blanks.
+
+@return true, or false for a movie that hasn't started or has ended.
 
 ### Example
 @code{.c}
@@ -2004,6 +2017,8 @@ bool result = CPK_Pause(movie, arg1);
 
 @@ CPK_PreloadHeader
 Reads the movie's header, waiting for the disc, and returns the bytes read, whole sectors of 2048, or 0 when it can't be read or isn't a movie libsgl plays. The movie stays stopped.
+
+@return The bytes read, or 0.
 
 ### Example
 @code{.c}

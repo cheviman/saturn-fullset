@@ -146,8 +146,6 @@ extern void SND_Init(SndIniDt *);
 /**
  * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
  *
- * @return A SndRet.
- *
  * ### Example
  * @code{.c}
  * // the arguments are the program's own

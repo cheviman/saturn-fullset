@@ -380,6 +380,7 @@ extern void codec_film_vblank_in(void);
 
 /// @brief Whether a decoded picture's time has come, and the program must show it.
 /// @param film The movie.
+/// @return true when the program must show the picture and then call codec_film_picture_done().
 ///
 /// ### Example
 /// @code{.c}

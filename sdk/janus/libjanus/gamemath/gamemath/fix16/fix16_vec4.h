@@ -100,7 +100,7 @@ fix16_vec4_sub(const fix16_vec4_t *v1, const fix16_vec4_t *v0, fix16_vec4_t *res
 	fix16_vec4_set(v1->x - v0->x, v1->y - v0->y, v1->z - v0->z, v1->w - v0->w, result);
 }
 
-/// @brief Multiplies a vector by a scalar, each product rounded down as @ref fix16_mul's. The result may be v.
+/// @brief Multiplies a vector by a scalar, each product rounded down as fix16_mul's. The result may be v.
 ///
 /// @param scalar The factor.
 /// @param v The vector.
@@ -169,7 +169,7 @@ __END_ASM
 
 __BEGIN_DECLS
 
-/// @brief The dot product of two vectors: @ref fix16_vec4_inline_dot as a call.
+/// @brief The dot product of two vectors: fix16_vec4_inline_dot as a call.
 ///
 /// @param v0 The first vector.
 /// @param v1 The second vector.

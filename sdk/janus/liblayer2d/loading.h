@@ -46,6 +46,13 @@
  *    moves each of its colours once a step, LOADING_WORDS writes each of its words.
  */
 
+/**
+ * @file
+ * @brief A loading screen that moves by itself (#914): pieces of the picture already on the screen (a scroll plane, a
+ * palette range, a screen that blinks, words of VRAM) animated from the V-blank-in while the program waits on the
+ * drive, and the screen given back as it was. loading_start before the load, loading_stop after it.
+ */
+
 #ifndef _LAYER2D_LOADING_H_
 #define _LAYER2D_LOADING_H_
 
@@ -84,7 +91,6 @@ typedef struct loading_piece {
 	uint16_t step;
 	/** What the piece is, by its kind. */
 	union {
-		/** LOADING_KIND_SCROLL's. */
 		struct {
 			/** VDP2_SCRN_NBG0 to VDP2_SCRN_NBG3. NBG2 and NBG3 move by whole dots (SCXN2, ST-058-R2 p. 123). */
 			vdp2_scrn_t screen;
@@ -96,20 +102,17 @@ typedef struct loading_piece {
 			fix16_t at_x;
 			/** And vertically. */
 			fix16_t at_y;
-		} scroll;
-		/** LOADING_KIND_COLOURS's. */
+		} scroll; /**< LOADING_KIND_SCROLL's. */
 		struct {
 			/** The first colour's address (VDP2_CRAM_ADDR in modes 0 and 1), a multiple of its size. */
 			vdp2_cram_t first;
 			/** How many: 2 to LOADING_COLOURS_MAX. */
 			uint16_t count;
-		} colours;
-		/** LOADING_KIND_BLINK's. */
+		} colours; /**< LOADING_KIND_COLOURS's. */
 		struct {
 			/** The screens hidden together: VDP2_SCRN_NBG0 to NBG3, VDP2_SCRN_RBG0 and VDP2_SCRN_SPRITE, or'ed. */
 			uint16_t screens;
-		} blink;
-		/** LOADING_KIND_WORDS's. */
+		} blink; /**< LOADING_KIND_BLINK's. */
 		struct {
 			/** The first word's address in VDP1's VRAM or VDP2's (VDP2_VRAM_ADDR), even: a pattern name, a CMDSRCA. */
 			uintptr_t address;
@@ -121,7 +124,7 @@ typedef struct loading_piece {
 			uint16_t words;
 			/** How many frames, at least 1. */
 			uint16_t frames;
-		} words;
+		} words; /**< LOADING_KIND_WORDS's. */
 	};
 } loading_piece_t;
 
