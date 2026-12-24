@@ -2,9 +2,10 @@
 # Description:  sh4zam's own unit tests on Janus (#96): the fork's Sh4zamTests, built by the fork's CMake on the
 #               Saturn target (SHZ_SH2) into a disc per suite, with the libGimbal fork (#95) as their framework and
 #               cglm as their reference; each report goes out through printf and --sci-out.
-# Version:      0.4.1
+# Version:      0.5.0
 # Created:      05-12-2026
-# Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+# Modified:     24-12-2026 (0.5.0: MEMORY_PEAKS, #535),
+#               16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
 #               08-12-2026
 # Author:       Sebastian Toyos
 
@@ -53,8 +54,10 @@ endif()
 # same patterns, the ryu tables and a few KB of the rest in the others.
 # As tests/libgimbal: the master's stack at the top of low work RAM, now above those sections (janus.x checks it):
 # 640 KB of it, its end at 00260000H, leaves them 384 KB.
-#? The stack's depth is not measured; 640 KB of low work RAM leaves the question out of the test, as the whole MB did.
-#? How much heap the XMTRX suite needs is not measured either: 21,124 bytes weren't enough and 138,308 were.
+# The stack goes 6,612 bytes down in seven of the discs and 18,444 in the complex numbers' (Sh4zamTests_7): 64 KB would
+# do. The peak of malloc's heap, its used blocks with their headers, is 45,732 to 48,612 bytes, the most the XMTRX
+# suite's (Sh4zamTests_4), so 21,124 weren't enough and 138,308 were; the least room is the memory suite's, 103,128
+# bytes (sdk/tests/memory_peaks.py, #535, the native, 24-12-2026; a build moves the heap's up to 36 bytes).
 # The memory suite's .bss ran 93,132 bytes past high work RAM's end (___end 06116BCCH, its map, 08-12-2026): its
 # buffers are the function-local statics of its memcpy templates, .bss._ZZ<...>memcpy_verify<...>, memcpy_bench and
 # memcpy_offset_bench, 211,456 bytes. Their .bss patterns put them in low work RAM's zeroed part, in no file (#532),
@@ -75,6 +78,17 @@ set(SHZ_SATURN_DISC_OPTIONS
 option(SH4ZAM_CONTROL "Build the control: float products one unit in the last place off" OFF)
 if(SH4ZAM_CONTROL)
 	list(APPEND SHZ_SATURN_DISC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/control_mulsf3.c")
+endif()
+
+# Each disc prints its peak heap and its stack's deepest use at its end (#535, sdk/tests/memory_peaks.py).
+option(MEMORY_PEAKS "Measure the discs' peak heap and stack" OFF)
+option(MEMORY_PEAKS_CONTROL "Its control: a block and a call more, of known sizes" OFF)
+if(MEMORY_PEAKS)
+	if(MEMORY_PEAKS_CONTROL)
+		list(APPEND SHZ_SATURN_DISC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../memory_peaks/peaks_control.c")
+	else()
+		list(APPEND SHZ_SATURN_DISC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../memory_peaks/peaks.c")
+	endif()
 endif()
 
 # The benchmarks time each function with the host's clock (std::chrono) or the SH-4's performance counters; the

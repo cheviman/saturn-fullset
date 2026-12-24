@@ -1,0 +1,226 @@
+/**
+ *    Name:         main.c
+ *    Description:  The test program of #1006: a V-blank-in callback that lasts past the V-blank-out, in each of the ways
+ *                  Janus gives a program to have one, counting the V-blank-ins and the V-blank-outs. The V-blank-out comes
+ *                  while the BIOS's trampoline holds it masked in IMS, and stays in IST until the trampoline puts IMS
+ *                  back (sdk/tests/scu_mask_chg, on the console, #780, #822), so it is late and not lost. What loses it
+ *                  is a 0 written to its IST bit meanwhile (SCU User's Manual, Table 3.8, p. 59): the cases that do are
+ *                  the controls. sdk/tests/vblank_late.py reads what it writes to its debug port.
+ *    Version:      0.1.0
+ *    Created:      24-12-2026
+ *    Modified:     24-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+
+#include <stdint.h>
+#include <stdio.h>
+
+/* The byte port the native emulator's --mednafen-debug writes to a file (sdk/tests/isr_setters/main.c's) */
+#define MEDNAFEN_DEBUG_PORT (0x22100001UL)
+#define LINE_SIZE (128)
+
+/* The V-blank-ins of a case whose callback is held */
+#define HELD_FIELDS (60)
+/* V-blank-ins after them with a short callback, so that a V-blank-out still waiting is taken before the counts are read */
+#define QUIET_FIELDS (3)
+/* How far into the display a held callback goes on, in FRT ticks of 8 cycles (cpu_frt_init's default): some 8 lines of
+ * 1708 cycles, well past the V-blank-out */
+#define PAST_TICKS (1708)
+
+/* What SGL writes to IST after slIntFunction's function (spec/sgl/system.md): every bit but the system manager's to 0 */
+#define IST_SGL (SCU_IC_IST_SYSTEM_MANAGER)
+/* The same with the V-blank-out's bit kept */
+#define IST_KEEP_OUT (SCU_IC_IST_SYSTEM_MANAGER | SCU_IC_IST_VBLANK_OUT)
+
+typedef enum hold {
+	HOLD_DISPLAY, /* until PAST_TICKS after the V-blank-out */
+	HOLD_FIELD,   /* the same after the next V-blank-out */
+	HOLD_CHG,     /* HOLD_DISPLAY, with scu_ic_status_chg called all along */
+	HOLD_CHG_OLD  /* the same with scu_ic_status_chg as it was before #1006 */
+} hold_t;
+
+typedef enum place {
+	PLACE_IN,    /* vdp_sync_vblank_in_set */
+	PLACE_AFTER, /* vdp_sync_vblank_in_after_set */
+	PLACE_FRAME  /* vdp_frame_after_set */
+} place_t;
+
+typedef struct test_case {
+	const char *name;
+	place_t place;
+	hold_t hold;
+	uint32_t ist; /* PLACE_FRAME's after_ist, 0 for no write */
+} test_case_t;
+
+static const test_case_t _cases[] = {
+	{ "in",         PLACE_IN,    HOLD_DISPLAY, 0 },
+	{ "after",      PLACE_AFTER, HOLD_DISPLAY, 0 },
+	{ "frame",      PLACE_FRAME, HOLD_DISPLAY, 0 },
+	{ "frame_keep", PLACE_FRAME, HOLD_DISPLAY, IST_KEEP_OUT },
+	{ "frame_0080", PLACE_FRAME, HOLD_DISPLAY, IST_SGL },
+	{ "chg",        PLACE_IN,    HOLD_CHG,     0 },
+	{ "chg_old",    PLACE_IN,    HOLD_CHG_OLD, 0 },
+	{ "field",      PLACE_IN,    HOLD_FIELD,   0 }
+};
+
+#define CASE_COUNT (sizeof(_cases) / sizeof(_cases[0]))
+
+static volatile uint32_t _ins;
+static volatile uint32_t _outs;
+/* The V-blank-in callbacks that ended with the display already on */
+static volatile uint32_t _past;
+static volatile hold_t _hold;
+
+static vdp_frame_t _frame;
+
+static void
+_print(const char *text)
+{
+	while (*text != '\0') {
+		*(volatile uint8_t *)MEDNAFEN_DEBUG_PORT = (uint8_t)*text++;
+	}
+}
+
+/* scu_ic_status_chg before #1006: what rose between the read and the write was written 0 */
+static void
+_status_chg_old(uint32_t and_mask, uint32_t or_mask)
+{
+	volatile uint32_t * const reg_ist = (volatile uint32_t *)SCU(IST);
+
+	*reg_ist = (*reg_ist & and_mask) | or_mask;
+}
+
+static void
+_step(hold_t hold)
+{
+	if (hold == HOLD_CHG) {
+		scu_ic_status_chg(~SCU_IC_IST_SYSTEM_MANAGER, SCU_IC_IST_NONE);
+	} else if (hold == HOLD_CHG_OLD) {
+		_status_chg_old(~SCU_IC_IST_SYSTEM_MANAGER, SCU_IC_IST_NONE);
+	}
+}
+
+static void
+_ticks_wait(uint16_t ticks)
+{
+	const uint16_t start = cpu_frt_count_get();
+
+	while ((uint16_t)(cpu_frt_count_get() - start) < ticks) {
+	}
+}
+
+/* From inside the V blank until PAST_TICKS after its end */
+static void
+_blank_pass(hold_t hold)
+{
+	while (vdp2_tvmd_vblank_in()) {
+		_step(hold);
+	}
+
+	_ticks_wait(PAST_TICKS);
+}
+
+static void
+_held(void *work __unused)
+{
+	_ins++;
+
+	if (_ins > HELD_FIELDS) {
+		return;
+	}
+
+	const hold_t hold = _hold;
+
+	_blank_pass(hold);
+
+	if (hold == HOLD_FIELD) {
+		while (!vdp2_tvmd_vblank_in()) {
+		}
+		_blank_pass(hold);
+	}
+
+	if (!vdp2_tvmd_vblank_in()) {
+		_past++;
+	}
+}
+
+static void
+_out(void *work __unused)
+{
+	_outs++;
+}
+
+static void
+_case_run(const test_case_t *test)
+{
+	/* In the display, past the V-blank-out, so that both counts start together */
+	vdp2_tvmd_vblank_in_next_wait(1);
+	vdp2_tvmd_vblank_out_wait();
+	_ticks_wait(PAST_TICKS);
+
+	_hold = test->hold;
+	_ins = 0;
+	_outs = 0;
+	_past = 0;
+
+	switch (test->place) {
+	case PLACE_IN:
+		vdp_sync_vblank_out_set(_out, NULL);
+		vdp_sync_vblank_in_set(_held, NULL);
+		break;
+	case PLACE_AFTER:
+		vdp_sync_vblank_out_set(_out, NULL);
+		vdp_sync_vblank_in_after_set(_held, NULL);
+		break;
+	case PLACE_FRAME:
+		vdp_frame_init(&_frame, 1);
+		_frame.after_ist_write = (test->ist != 0);
+		_frame.after_ist = test->ist;
+		vdp_frame_after_set(&_frame, _held, NULL);
+		vdp_frame_out_set(&_frame, _out, NULL);
+		vdp_frame_start(&_frame);
+		break;
+	}
+
+	while (_ins < (HELD_FIELDS + QUIET_FIELDS)) {
+	}
+	/* The last V-blank-in's own V-blank-out */
+	vdp2_tvmd_vblank_out_wait();
+	_ticks_wait(PAST_TICKS);
+
+	const uint32_t ins = _ins;
+	const uint32_t outs = _outs;
+
+	vdp_frame_stop();
+
+	char line[LINE_SIZE];
+
+	(void)snprintf(line, sizeof(line), "case %s ins=%lu outs=%lu past=%lu\n", test->name, ins, outs, _past);
+	_print(line);
+}
+
+int
+main(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_tvmd_display_set();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	for (uint32_t i = 0; i < CASE_COUNT; i++) {
+		_case_run(&_cases[i]);
+	}
+
+	_print("done\n");
+
+	while (true) {
+	}
+}
+
+void
+user_init(void)
+{
+	smpc_peripheral_init();
+}

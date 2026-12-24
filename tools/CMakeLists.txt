@@ -4,9 +4,9 @@
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
 #               host program (#918).
-# Version:      0.7.1
+# Version:      0.7.2
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
+# Modified:     24-12-2026 (0.7.2: satasset's mesh_opt.c, #699, and lamps.c, #957; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
 #               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
 #               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
 #               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
@@ -78,10 +78,11 @@ endif()
 # The image's builder is its own file (#70): emu/ compiles it too, to boot a disc folder as the image satdisc writes.
 add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
-# satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
-# pcm.c its sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a
-# game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c asset/sjis.c
+# satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85), colors.c
+# their textures' tables (#704), mesh_opt.c their triangles into quads (#699) and lamps.c their light (#957), pcm.c its
+# sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a game's strings (#38).
+add_executable(satasset asset/satasset.c asset/model.c asset/colors.c asset/mesh_opt.c asset/lamps.c asset/gltf.c
+	asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c asset/sjis.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/module.c
 	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c asset/symbol.c asset/disc.c
 	# The files of Tiled, LDtk and Aseprite (#691).

@@ -64,6 +64,20 @@ typedef void (*mm_stats_walker_t)(const mm_stats_walk_entry_t *walk_entry);
 /// @endcode
 void mm_stats_walk(mm_stats_walker_t walker, void *work);
 
+/// @brief Walks one memory pool and calls walker for each allocation block.
+/// @details As mm_stats_walk for that heap alone: no other heap's memory is read. A heap the program doesn't have (or
+/// hasn't used yet) has no blocks, so walker isn't called.
+/// @param type Which heap to walk.
+/// @param walker Callback invoked for every allocation block found.
+/// @param work Opaque pointer stored in each entry's work field.
+///
+/// ### Example
+/// @code{.c}
+/// extern void my_walker(const mm_stats_walk_entry_t *);
+/// mm_stats_type_walk(MM_STATS_TYPE_LWRAM, my_walker, NULL);
+/// @endcode
+void mm_stats_type_walk(mm_stats_type_t type, mm_stats_walker_t walker, void *work);
+
 __END_DECLS
 
 #endif /* _JANUS_KERNEL_MM_MM_STATS_H_ */

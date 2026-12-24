@@ -3,9 +3,10 @@
 Name:         screen_plane.py
 Description:  gamemath's fix16_screen_plane.h against the exact arithmetic (#484, #615): the plane's depth ramp over
               the screen, each value exact and rounded to the nearest fix16, and the matrix's z column turned
-Version:      0.1.1
+Version:      0.2.0
 Created:      09-12-2026
-Modified:     21-12-2026 (0.1.1: the rounding control follows the quotient by products, #927)
+Modified:     24-12-2026 (0.2.0: over sdk/host and gamemath's own headers and sources, #960)
+              21-12-2026 (0.1.1: the rounding control follows the quotient by products, #927)
 Author:       Sebastian Toyos
 
     py sdk/tests/screen_plane.py [--cc gcc]
@@ -15,8 +16,8 @@ same matrices at every width and height SGL's resolutions have (320, 352, 640 an
 512), the edges (0, 1, -1, the largest and -2^31 in x and y, and the translation's z at -1, 0 and 1), and 20000
 seeded random ones, with the spans 511 and 1023. The reference is Python's exact fractions (the file header's
 formulas), rounded to the nearest, a half away from zero: every value must be it. The turn's cases are checked
-against the 32-bit negation of the z column. The include path is tests/gamemath_host's stand-in for
-fix16_mat43.h first, then the header's folder.
+against the 32-bit negation of the z column. It builds over sdk/host and gamemath's own
+headers and sources (host_gamemath.py).
 
 The controls: copies of the header with the rounding taken out (truncation), with the side of the plane read from
 the translation's z at 0 too, and with the turn negating the translation's z as well must each fail; the copy
@@ -35,11 +36,12 @@ import sys
 import tempfile
 from fractions import Fraction
 
+import host_gamemath
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 HEADER = os.path.join(GAMEMATH, "gamemath", "fix16", "fix16_screen_plane.h")
-HOST = os.path.join(HERE, "gamemath_host")
 DRIVER = os.path.join(HERE, "screen_plane", "screen_plane_driver.c")
 RECORDS = os.path.join(ROOT, "spec", "sgl", "records", "slScrMatSet.txt")
 
@@ -126,11 +128,11 @@ def cases(recs):
 	return ramps, turns
 
 
-def check(cc, header_dir, folder, ramps, turns):
+def check(cc, header_dir, objects, folder, ramps, turns):
 	"""The problems the header in header_dir gives: [] when every value is the exact one."""
 	exe = os.path.join(folder, "screen_plane_driver.exe")
-	build = subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", HOST, "-I", header_dir, "-I",
-		GAMEMATH, DRIVER, "-o", exe], capture_output=True, text=True)
+	build = subprocess.run([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(header_dir),
+		*host_gamemath.flags(), DRIVER, *objects, "-o", exe, *host_gamemath.libraries()], capture_output=True, text=True)
 	if build.returncode != 0:
 		return [f"the driver didn't build: {(build.stdout + build.stderr)[-1500:]}"]
 	lines = [f"r {x} {y} {tz} {w} {h} {span}" for x, y, tz, w, h, span in ramps] + \
@@ -182,7 +184,11 @@ def main():
 	folder = tempfile.mkdtemp(prefix="screen-plane-")
 	bad = 0
 	try:
-		problems = check(args.cc, GAMEMATH, folder, ramps, turns)
+		objects, log = host_gamemath.objects(args.cc, folder)
+		if objects is None:
+			print(f"FAIL gamemath doesn't build on the PC:\n{log}")
+			return 1
+		problems = check(args.cc, GAMEMATH, objects, folder, ramps, turns)
 		print(f"{'FAIL' if problems else 'ok  '} {len(ramps)} ramps and {len(turns)} turns against the exact values"
 			+ (": " + "; ".join(problems[:5]) if problems else ""))
 		bad += bool(problems)
@@ -196,7 +202,7 @@ def main():
 				continue
 			open(os.path.join(copy, "gamemath", "fix16", "fix16_screen_plane.h"), "w", encoding="utf-8",
 				newline="\n").write(text.replace(old, new))
-			got = check(args.cc, copy, folder, ramps, turns)
+			got = check(args.cc, copy, objects, folder, ramps, turns)
 			built = got and not got[0].startswith("the driver didn't build")
 			print(f"{'ok  ' if built else 'FAIL'} control {name}: "
 				+ (f"{len(got)} cases fail, as they must" if built else (got[0] if got else "nothing fails")))

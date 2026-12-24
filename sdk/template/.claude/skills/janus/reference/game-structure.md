@@ -6,10 +6,7 @@
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
 	Version:      0.2.4
 	Created:      21-12-2026
-	Modified:     24-12-2026 (0.2.4: a budget for each zone the build checks, #692);
-	              22-12-2026 (0.2.3: LZ4's time into VRAM with the decoder of ours, #950);
-	              21-12-2026 (0.2.2: packed files are LZ4, with the console's own drive's times, #34; 0.2.1: a frame on
-	              vdp1_sync alone covers the bottom rows, #924; 0.2.0: the structure first, STRUCTURE.md, #921)
+	Modified:     24-12-2026 (0.2.4: a budget for each zone the build checks, #692)
 	Author:       Sebastian Toyos
 -->
 
@@ -110,8 +107,12 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   its control, the same read at interrupt mask 15, counted 0. A `vdp2_sync()` asked for in that callback is
   committed in the same V blank (`vdp.h`, #617), so the callback can move a plane, change colours or blink a layer
   through the VDP2's registers. The rules of a handler hold there: no `fix16_div` or other DIVU work
-  ([traps.md](traps.md)), no CD block call. Janus has no ready-made loading animation: `//?` #914. On the console
-  `//?` #915.
+  ([traps.md](traps.md)), no CD block call. **It is ready made** (#914): liblayer2d's `loading.h`
+  (`loading_start(pieces, count)`, the load, `loading_stop()`) and libgame2d's `startLoading` and `stopLoading` over
+  it. A piece is a plane that scrolls, a palette that turns, a screen or the sprites blinking, or words of VRAM; it
+  takes no callback of the game's and gives the screen back as it was. Its header says what the game leaves alone
+  meanwhile, and that the VDP1's picture stays still. Native: another picture in every field of a 600 KB `fs_load()`.
+  On the console `//?` #915.
 - **Reads in the frame's idle, while the game keeps drawing** (`cd-block/read.h`, #682, #715). `cd_read_start()`
   queues a file's byte range and returns; the program calls `cd_read_update()` once a frame at its start and
   `cd_read_idle()` after `vdp1_sync()`, and the sectors are taken in what is left of the frame, until the V blank the
@@ -193,7 +194,7 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 - **A RAM cartridge (1 or 4 MB) only caches**, unless the game is made to require one:
   `dram_cart_init()`, then `dram_cart_heap_present()` and `dram_cart_malloc()` (`<mm/dram_cart_heap.h>`). With it,
   keep what was read so the next mode reads less; without it, the game runs the same, slower to load.
-- Plan each mode's budget per zone; the heaps' use walks with `mm_stats_walk`, VDP1 VRAM's with
+- Plan each mode's budget per zone; the heaps' use walks with `mm_stats_type_walk`, VDP1 VRAM's with
   `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get` (sdk/README.md, "Memory zones").
 
 ## 8. The numbers to measure before calling a disc ready

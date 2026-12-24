@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      21-11-2026
- *    Modified:     18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *    Modified:     24-12-2026 (0.2.4: high-speed shrink, #706);
+ *                  18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: windows and the refusing mode, #572; 0.2.1: draw_list_work, #579)
@@ -150,8 +151,16 @@ typedef struct draw_list_sprite {
 	/** How the character is turned over, set through vdp1_cmdt_char_flip_t. */
 	vdp1_cmdt_char_flip_t flip;
 	/// Everything CMDPMOD holds: colour mode, colour calculation, transparent pixel, end codes, mesh, MSB
-	/// on, pre-clipping, user clipping. High-speed shrink is not offered until an emulator can judge it
-	/// (#133).
+	/// on, pre-clipping, user clipping, and high-speed shrink.
+	///
+	/// High-speed shrink (hss_enable) draws a scaled or distorted sprite faster where it is reduced, and less
+	/// exactly: a line drawn with fewer dots than the character is wide takes only the character's even columns
+	/// (0, 2, 4...), and those once each at half the width; the odd ones are never drawn, so a detail one dot wide
+	/// can disappear or stay by the column it is in. Drawn as wide or wider nothing changes, and lines left out
+	/// of a sprite reduced in height are the same with it or without. The end codes are ignored with it. On a
+	/// normal sprite or a shape the bit is refused by an assert. On the console a 64 x 64 character drawn 64
+	/// lines high took the VDP1 152,400 cycles at 32 dots wide and 52,600 with it, 114,900 and 82,700 at 16,
+	/// and 90,300 and 59,200 at 8 (#524).
 	vdp1_cmdt_draw_mode_t draw_mode;
 	/// The colour bank in colour modes 0, 2, 3 and 4, its low 4, 6, 7 or 8 bits 0, where the dot goes;
 	/// ignored in modes 1 and 5.

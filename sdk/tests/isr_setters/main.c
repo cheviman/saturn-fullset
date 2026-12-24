@@ -6,9 +6,10 @@
  *                  the first time the interrupt calls it. Before #741 GCC's LTO could find the setter's store
  *                  dead: nothing after it reads the storage, as the compiler sees the program, so the interrupt
  *                  called the old handler. sdk/tests/isr_setters.py reads what the disc writes to its debug port.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      13-12-2026
- *    Modified:     15-12-2026 (0.1.1: DMA_BYTES its own 4 KB, VDP_DMA_XFER_MAX being 100000H since #796)
+ *    Modified:     24-12-2026 (0.1.2: main is flatten, so FRT's compare setters are lost before #741 too, #763)
+ *                  15-12-2026 (0.1.1: DMA_BYTES its own 4 KB, VDP_DMA_XFER_MAX being 100000H since #796)
  *    Author:       Sebastian Toyos
  */
 
@@ -151,7 +152,10 @@ _cmdt_list_init(void)
 }
 #endif
 
-int
+/* flatten: every setter goes inside main, as LTO's choice may be in any program. Left as a call of its own, a setter
+ * keeps its store, since whoever calls it could read the table: that hid cpu_frt_oca_set's and _ocb_set's, whose store
+ * was the last thing they did, and GCC drops both here on the build before #741 (#763) */
+int __attribute__((flatten))
 main(void)
 {
 	vdp2_sync();

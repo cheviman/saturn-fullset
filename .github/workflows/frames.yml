@@ -100,7 +100,7 @@ jobs:
       # The discs of ci_checks.py's FRAMES.
       - run: >-
           cmake --build build/sdk --parallel 4 --target hello_disc asset_disc tiles_disc palette_disc tga_disc
-          fiber_disc fade_disc menu_disc ember_tide_disc demo3d_disc
+          fiber_disc fade_disc menu_disc ember_tide_disc demo3d_disc pong_disc
       # Fails when a frame isn't the expected one, so the pull request's check is red until it is accepted.
       - name: Frames
         run: python sdk/tests/ci_checks.py --only "^frame "

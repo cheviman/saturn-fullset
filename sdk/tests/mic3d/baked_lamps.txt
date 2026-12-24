@@ -1,0 +1,4 @@
+# baked.py --make wrote this: the room's lamps (#957; tools/asset/lamps.c says the format)
+ambient 0.18 0.18 0.25
+lamp -24 34 4  1 0.85 0.55  90
+lamp 46 22 26  0.25 0.4 0.9  85

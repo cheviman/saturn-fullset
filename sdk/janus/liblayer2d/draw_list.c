@@ -5,9 +5,10 @@
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572).
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      21-11-2026
- *    Modified:     21-12-2026 (0.3.1: built without asserts, an add refuses, counts and writes as it did, #929),
+ *    Modified:     24-12-2026 (0.4.0: high-speed shrink, #706),
+ *                  21-12-2026 (0.3.1: built without asserts, an add refuses, counts and writes as it did, #929),
  *                  21-12-2026 (0.3.0: an add writes its table once, a longword at a time, and the sort goes by the
  *                  depths' digits, #929),
  *                  08-12-2026 (0.2.0: windows, each sorted alone with a far limit, and the refusing mode, #572)
@@ -140,9 +141,6 @@ _draw_mode_check(vdp1_cmdt_draw_mode_t draw_mode)
 	// 5 is prohibited (§6.3, Colour Calculation, p. 93).
 	assert((draw_mode.cc_mode != 5) && "draw_list: colour calculation 5 is prohibited");
 
-	// High-speed shrink is not offered until an emulator can judge it (#133).
-	assert((draw_mode.hss_enable == 0) && "draw_list: high-speed shrink is not offered");
-
 	// Clip 0 with Cmod 1 is prohibited (§6.3, User Clipping Mode, p. 84):
 	// user_clipping_mode is the 2-bit field of bits 10-9, value 1 means bit 9 (Cmod) set and bit 10
 	// (Clip) clear.
@@ -158,6 +156,15 @@ _draw_mode_check(vdp1_cmdt_draw_mode_t draw_mode)
 	// (§6.3, Colour Calculation).
 	assert(((vdp1_env_get()->bpp != VDP1_ENV_BPP_8) || (draw_mode.cc_mode == VDP1_CMDT_CC_REPLACE)) &&
 	    "draw_list: colour calculation in an 8-bit frame buffer");
+}
+
+// High-speed shrink is a scaled or a distorted sprite's; for every other command the bit must be 0 (§6.3, High Speed
+// Shrink, p. 81) (#706).
+static void
+_hss_check(vdp1_cmdt_draw_mode_t draw_mode, bool shrinks)
+{
+	assert(((draw_mode.hss_enable == 0) || shrinks) &&
+	    "draw_list: high-speed shrink is for scaled and distorted sprites");
 }
 
 // A Gouraud colour calculation (4, 6 or 7) needs its table: 8 bytes on 8-byte boundaries (§3.3, p. 31)
@@ -284,7 +291,7 @@ static_assert(sizeof(int16_vec2_t) == sizeof(_pair_t));
 #define _PMOD_COLOR_MODE	0x0038U
 #define _PMOD_COLOR_MODE_SHIFT	3
 #define _PMOD_CC		0x0007U
-// Every bit a rule of _draw_mode_check or _gouraud_check reads. With all of them 0, a table that replaces with no user
+// Every bit a rule of _draw_mode_check, _hss_check or _gouraud_check reads. With all of them 0, a table that replaces with no user
 // clipping, which most are, each of those rules holds.
 #define _PMOD_RULED		(_PMOD_MSB_ON | _PMOD_HSS | _PMOD_CLIP | _PMOD_CMOD | _PMOD_CC)
 
@@ -309,7 +316,7 @@ _mode_passes(uint32_t mode, uint32_t gouraud_offset, bool calculable)
 {
 	const uint32_t cc = mode & _PMOD_CC;
 
-	if (((mode & _PMOD_HSS) != 0) || ((mode & (_PMOD_CLIP | _PMOD_CMOD)) == _PMOD_CMOD)) {
+	if ((mode & (_PMOD_CLIP | _PMOD_CMOD)) == _PMOD_CMOD) {
 		return false;
 	}
 
@@ -734,6 +741,7 @@ _sprite_check(const draw_list_sprite_t *sprite, uint16_t depth)
 	}
 
 	_draw_mode_check(sprite->draw_mode);
+	_hss_check(sprite->draw_mode, sprite->form != DRAW_LIST_FORM_NORMAL);
 	_gouraud_check(sprite->draw_mode, sprite->gouraud_base);
 
 	// CMDSIZE (Table 8.5, p. 149): width a multiple of 8 and 8..504, height 1..255.
@@ -949,7 +957,8 @@ draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
 	if ((mode & _PMOD_RULED) != 0) {
 		const uint32_t offset = sprite->gouraud_base - VDP1_VRAM(0);
 
-		if (!_mode_passes(mode, offset, (color_mode == VDP1_CMDT_CM_CLUT_16) ||
+		if ((((mode & _PMOD_HSS) != 0) && (sprite->form == DRAW_LIST_FORM_NORMAL)) ||
+		    !_mode_passes(mode, offset, (color_mode == VDP1_CMDT_CM_CLUT_16) ||
 		    (color_mode == VDP1_CMDT_CM_RGB_32768))) {
 			goto check;
 		}
@@ -1087,6 +1096,7 @@ _shape_check(const draw_list_shape_t *shape, uint16_t depth)
 	}
 
 	_draw_mode_check(shape->draw_mode);
+	_hss_check(shape->draw_mode, false);
 	_gouraud_check(shape->draw_mode, shape->gouraud_base);
 
 	// The colour mode is 0 (000B) for a shape (§7.7, p. 126).
@@ -1189,7 +1199,7 @@ draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 		const uint32_t offset = shape->gouraud_base - VDP1_VRAM(0);
 
 		// A calculation needs an RGB code, whose MSB is set (§7.7, p. 126).
-		if (((color_mode_pair & _PMOD_COLOR_MODE) != 0) ||
+		if (((color_mode_pair & (_PMOD_COLOR_MODE | _PMOD_HSS)) != 0) ||
 		    !_mode_passes(color_mode_pair & 0xFFFF, offset, (color_mode_pair >> 31) != 0)) {
 			goto check;
 		}

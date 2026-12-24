@@ -2,9 +2,9 @@
  *    Name:         disc.c
  *    Description:  A converted asset as a file for the disc (#913): the arrays the C file would hold, one after another
  *                  in the bytes the SH-2 has them in, and in the header, in place of the arrays, where each one is
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: room for the arrays of a mesh with groups of lamps, #1010)
  *    Author:       Sebastian Toyos
  */
 #include "disc.h"
@@ -15,7 +15,7 @@
 // What satasset aligns each generated array to, so a long word of any of them is read whole and a DMA starts on one.
 #define DISC_ALIGN 4
 // More than any format writes: a textured mesh with normals has 7.
-#define DISC_ARRAYS_MAX 8
+#define DISC_ARRAYS_MAX 32
 #define DISC_FIRST_CAPACITY 4096
 // The name in the macros of the array with no suffix.
 #define DISC_MAIN_NAME "DATA"

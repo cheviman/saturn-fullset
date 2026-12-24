@@ -5,9 +5,10 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               tests as the control: the Saturn discs, one per range of suites, must give the host's cases in the
               same order and with the same status, the control disc must stop inside GblHashTestSuite, and the ram
               disc says what libGimbal's type registry takes against the baseline.
-Version:      0.3.1
+Version:      0.4.0
 Created:      05-12-2026
-Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.4.0: the fork is the submodule tests/libgimbal/libgimbal unless --libgimbal, #845),
+              16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -24,10 +25,11 @@ and the baseline types=0; the heap the registry holds and the sections' differen
 The first draft of this script was the local worker's, reviewed and changed to the ranges.
 
 The discs are built from sdk/tests/libgimbal (the reference build of the sdk gives the toolchain and the settings,
-as cjson.py does). The emulator is the native one (chevoz_headless), as --sci-out is its option; htmlsaturn has no
-such option and stays as it is.
+as cjson.py does). libGimbal is the fork's commit the submodule sdk/tests/libgimbal/libgimbal pins (#845);
+--libgimbal takes another checkout, to try a change of the fork before the submodule moves. The emulator is the native
+one (chevoz_headless), as --sci-out is its option; htmlsaturn has no such option and stays as it is.
 
-    py sdk/tests/libgimbal.py <reference> --libgimbal DIR [--host-exe PATH] [--keep FOLDER] [--jobs N]
+    py sdk/tests/libgimbal.py <reference> [--libgimbal DIR] [--host-exe PATH] [--keep FOLDER] [--jobs N]
         [--emulator native|htmlsaturn|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 """
 
@@ -54,8 +56,12 @@ from sci_out import parse_sci_out, read_cache
 # (lehmerDuplicate: 799,933 generations, some 18,400 frames) and then searches 9999 numbers for duplicates
 # (lehmerBenchmark); its last line leaves at frame 19,291 with the ODE, and FRAMES_LONG gives some 2200 more.
 # Why a generation takes that long is not measured. The ram discs are done by frame 691 with the ODE.
+# GblExceptionTestSuite's benchmark (GimbalTests_49_51) throws 4096 exceptions in 3,500 frames, and most of each is
+# time() waiting for a V blank to ask the SMPC in: 354,511 of 449,205 cycles in vdp2_tvmd_vcount_blank (the native's
+# --profile, frame 2500, 24-12-2026). These discs leave the display off, where time() failed at once before #566, and
+# libGimbal's logger asks the time for every line, those its filter drops too. The last line leaves at frame 4897.
 FRAMES = 4380
-FRAMES_LONG = {"GimbalTests_48_48": 21680}
+FRAMES_LONG = {"GimbalTests_48_48": 21680, "GimbalTests_49_51": 6120}
 FRAMES_RAM = 1680
 # Each disc's last line, the runs stopping at the end of the frame it went out in, the frames above only caps (#621).
 # A range disc and the control end on the scenario's verdict (the fork's gimbal_test_scenario.c, through the logger's
@@ -73,6 +79,12 @@ SUITE_SKIPS = {}
 
 # The suite the control stops in, and the line libgimbal_ram prints about its heap.
 CONTROL_SUITE = "GblHashTestSuite"
+# The fork, as this repository pins it (#845), and what puts it there: its own three submodules come with it. sh4zam.py
+# takes it from here too.
+LIBGIMBAL_DIR = Path(__file__).resolve().parent / "libgimbal" / "libgimbal"
+LIBGIMBAL_HELP = ("the libGimbal fork's checkout with its submodules (default: the submodule sdk/tests/libgimbal/libgimbal, "
+	"#845)")
+SUBMODULE_COMMAND = "git submodule update --init --recursive sdk/tests/libgimbal/libgimbal"
 CONTROL_TYPE = "GBL_HASH_TEST_SUITE_TYPE"
 RAM_LINE = re.compile(
 	r"LIBGIMBAL_RAM types=(\d+) heap_before_blocks=(\d+) heap_before_bytes=(\d+) heap_after_blocks=(\d+) heap_after_bytes=(\d+)")
@@ -215,7 +227,7 @@ def build(cmake, cmds):
 def main():
 	parser = argparse.ArgumentParser(description="libGimbal's unit tests on the native emulator (#95).")
 	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--libgimbal", metavar="DIR", required=True, help="the fork's checkout with its submodules")
+	parser.add_argument("--libgimbal", metavar="DIR", default=str(LIBGIMBAL_DIR), help=LIBGIMBAL_HELP)
 	parser.add_argument("--host-exe", metavar="PATH", help="an already built host GimbalTests; without it the script builds it")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	parser.add_argument("--jobs", type=int, default=4, help="the number of discs to run in parallel")
@@ -250,7 +262,8 @@ def main():
 		libgimbal = Path(args.libgimbal).resolve()
 		place = control_place(libgimbal) if libgimbal.is_dir() else None
 		if place is None:
-			print(f"FAIL: {libgimbal} has no GBL_TESTS_ENQUEUE_ of {CONTROL_TYPE} (not the fork's saturn branch?)")
+			print(f"FAIL: {libgimbal} has no GBL_TESTS_ENQUEUE_ of {CONTROL_TYPE} (" + (f"the submodule isn't there: "
+				f"{SUBMODULE_COMMAND}" if libgimbal == LIBGIMBAL_DIR else "not the fork's saturn branch?") + ")")
 			return 1
 		project = Path(__file__).resolve().parent / "libgimbal"
 		cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"

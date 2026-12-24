@@ -13,3 +13,7 @@
 [submodule "emu"]
 	path = emu
 	url = https://github.com/cheviman/saturn-chevoz.git
+[submodule "sdk/tests/libgimbal/libgimbal"]
+	path = sdk/tests/libgimbal/libgimbal
+	url = https://github.com/cheviman/libgimbal.git
+	branch = saturn
