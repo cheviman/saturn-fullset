@@ -3293,6 +3293,18 @@ run, is the code of before:
 python3 sdk/tests/jobs_collect.py build/sdk
 ```
 
+A notification between the two SH-2 is a flag of the other CPU's FRT and nothing else, so neither side waits on it alone:
+the master looks now and then at the slave's count of jobs done, and the slave at its queue (#992,
+[`tests/notify_lost`](tests/notify_lost)). The disc clears the flag by hand on each side while the job system waits for
+it, and the job must be done with the wait ending by itself; the control has the waits of before, and the disc has to
+end them. It also puts notifications between a read of FTCSR and the write back, and counts the ones lost: none by the
+SH7604's manual (11.2.5) nor on the native. Its line `again`, a second notification with the flag at 1 and already
+read, is the console's to answer (`--keep <folder>` leaves `notify_lost.cue`; the native loses 1000 of 1000):
+
+```
+python3 sdk/tests/notify_lost.py build/sdk
+```
+
 The driver paths written again for speed (#931: the cache's purges, the SMPC's report, the VDP1's preamble) are run beside
 the code they replaced over every case, against what the manual says each must leave, with the cycles of a call of each
 ([`tests/driver_paths`](tests/driver_paths)); the control's new paths are broken copies, and every one must fail:

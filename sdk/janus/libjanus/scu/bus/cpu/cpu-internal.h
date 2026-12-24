@@ -106,6 +106,9 @@ extern bool __cpu_crash_screen(void);
 extern void __cpu_init(void);
 extern void __cpu_divu_init(void);
 extern void __cpu_dual_restart(void);
+/* What the slave calls now and then while it waits for a notification (#992): the job system's look at its queue, so a
+ * notification that is lost doesn't leave a job never taken. cpu_job.c declares it by itself, as its test controls do */
+extern void __cpu_dual_slave_look_set(void (*look)(void));
 
 /* The locks both CPUs take given back, by the master once the slave is stopped (#793): callback-list.c's, and
  * atomic.c's, weak, so a program with no atomic links none of atomic.c and has no lock to give back */
