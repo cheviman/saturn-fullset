@@ -4,9 +4,10 @@
  *                  load on each SH-2 and for the VDP1. It leaves what the meter said of every frame in VDP2 VRAM,
  *                  and marks that the emulator prints with its own cycles, which sdk/tests/perf_meter.py compares.
  *                  Built with TEST_CONSOLE, the same steps go round with the meter shown, for a console.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#29: TEST_CART_WAIT_OFF, the console control with CS0's external wait off)
+ *    Modified:     24-12-2026 (0.2.2: a mark on each side of every wait, not of each pair, #555);
+ *                  08-12-2026 (#29: TEST_CART_WAIT_OFF, the console control with CS0's external wait off)
  *    Author:       Sebastian Toyos
  */
 
@@ -329,6 +330,16 @@ _load(uint32_t iterations)
 	}
 }
 
+// Between the two calls of a wait the master is in the program, and the interrupts it takes there are the program's
+// time for the meter: marked, they are for the reference too (#555: the list's DMA end interrupt, some 500 cycles, is
+// taken there or in the second call by how long the DMA is).
+static inline void __always_inline
+_wait_between(void)
+{
+	_mark(TEST_MARK_WAIT_OUT, 0);
+	_mark(TEST_MARK_WAIT_IN, 0);
+}
+
 static void
 _step_frame(const step_t *step)
 {
@@ -337,6 +348,7 @@ _step_frame(const step_t *step)
 
 	_mark(TEST_MARK_WAIT_IN, 0);
 	vdp1_sync_cmdt_put(_cmdts, _cmdts_count, 0);
+	_wait_between();
 	vdp1_sync_put_wait();
 	_mark(TEST_MARK_WAIT_OUT, 0);
 	vdp1_sync_render();
@@ -348,6 +360,7 @@ _step_frame(const step_t *step)
 	vdp2_sync();
 	_mark(TEST_MARK_WAIT_IN, 0);
 	vdp1_sync_wait();
+	_wait_between();
 	vdp2_sync_wait();
 	_mark(TEST_MARK_WAIT_OUT, 0);
 
