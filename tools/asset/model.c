@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.9.0: a model's light in its faces' Gouraud tables, a glTF's COLOR_0 and --lamps, #957)
+ *    Modified:     24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
+ *                  24-12-2026 (0.9.0: a model's light in its faces' Gouraud tables, a glTF's COLOR_0 and --lamps, #957)
  *                  24-12-2026 (0.8.0: pairs of triangles, merged quads and the faces' order, --optimize; a textured
  *                  glTF, #699)
  *                  24-12-2026 (0.7.0: --colors and --colors-material, characters of 4 and 8 bits a dot, #704)
@@ -126,6 +127,25 @@
  *           darker ones darker, the more the light is far from 1; and a dot can't go down more than 16 of 31: a corner
  *           that should is counted in what satasset says. A light of 1 on every corner needs no table;
  *      a face of 256 colours can't be shaded, and is refused when it carries light.
+ *    The lamps that change (#1010). A lamp of --lamps' file may name a group, and lamp_group_set gives a group its level
+ *    while the program runs. The tables above are made with every lamp lit, so with every group at its most the model is the
+ *    one that light alone gives. What a group gives a corner is what the light there loses without its lamps: with all the
+ *    sum of the lamps kept to 1, and rest the same without the group's, 1 - rest / all of the corner's light, a channel. So
+ *    at level 0 the light is that of the rest, whatever passed 1; a corner the rest light to 1 by themselves doesn't
+ *    change; and between the two a level goes straight from one light to the other.
+ *      A face's group changes the colours of its lookup table, so it is a face of 16 colours, and all its dots change by
+ *           one light: the mean of what the group gives its four corners. The table is the picture's with each colour c at
+ *           c (1 - light (1 - level)), and the Gouraud table stays.
+ *      The faces of a group share MESH_GROUP_LIGHTS lights at most, the nearest ones colors.c finds, so a group has a table
+ *           a light and a picture's table at most, however many its faces are, and lamp_group_set writes them all:
+ *           <SYMBOL>_LAMPS_<GROUP>_TABLES, <SYMBOL>_LAMPS_<GROUP>_WORDS, 16 words a table
+ *           const lamp_table_t <symbol>_lamps_<group>[]
+ *      Each group's tables are of its own, after the pictures' in <symbol>_characters. satasset says how many there are and
+ *           how far, of 31, the worst corner is from its own light at level 0, for the face's mean and the shared lights.
+ *      A face that can't follow keeps the group's light as when it is lit, and satasset counts it: one with no lookup table,
+ *           and one that another group's lamps light more, as a face has one table. A group that no face follows is
+ *           refused.
+ *
  *    libmic3d gives a Gouraud face it cuts or turns on the screen's edge a table of light_gst_set's pool, so a program
  *    whose view can cut the model sets one.
  *
@@ -218,6 +238,7 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_POLYGON_BYTES 12
 #define MESH_ATTRIBUTE_BYTES 12
 #define MESH_TEXTURE_BYTES 4
+#define MESH_LAMP_TABLE_BYTES 36
 
 // CMDCTRL (ST-013-R3, appendix CMDCTRL p. 143, and Table 6.1 p. 71): JP bits 14-12 = 001 jump assign, the
 // link libmic3d's sort writes into CMDLINK; Comm bits 3-0 = 0100 the polygon draw command.
@@ -315,6 +336,10 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_LIGHT_BITS 8
 #define MESH_LIGHT_FULL 0xFFFFFFu
 
+// The most lights the faces of a group of lamps share (#1010). A choice: with 8 a lamp's light goes down in steps of 4 of
+// 31, and a group writes 128 words a picture's table.
+#define MESH_GROUP_LIGHTS 8
+
 typedef struct {
 	double x, y, z;
 } Vec3;
@@ -357,6 +382,8 @@ typedef struct {
 	int picture;
 	int transparent;      // entry 0 is the transparent code
 	int exact;            // every colour of its characters is in it, so another's may go in what is left
+	int of;               // a group's: the picture's table it darkens
+	uint16_t light;       // and what the group gives it, a colour word
 } LookupTable;
 
 // The colour modes, by their names on the command line and in the order of mesh_colors: bits a dot and CMDPMOD's mode.
@@ -365,6 +392,15 @@ typedef struct {
 	int bits;
 	uint16_t pmod;
 } Colors;
+
+// A group of lamps: its name, its tables among the model's, and what satasset says of it.
+typedef struct {
+	char name[LAMP_GROUP_NAME];
+	int first, count;
+	int faces;            // the faces that follow it
+	int kept;             // the ones that can't
+	double off;           // how far the worst corner is from its light at level 0, of 31
+} Group;
 
 #define MESH_COLORS_RGB 0
 #define MESH_COLORS_LOOKUP 1
@@ -454,6 +490,8 @@ typedef struct {
 	int palette_count;    // entry 0 included; 0 when no character is of 256 colours
 	uint16_t (*gourauds)[MESH_CORNERS];
 	int gouraud_count, gouraud_cap;
+	Group groups[LAMP_GROUPS_MAX];
+	int group_count;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -1586,20 +1624,19 @@ unpaired(const Model *m, const char *path, int gltf, const MeshOptFace *face, do
 	return 1;
 }
 
-// The light of the lamps on every corner, times what the model has there. A corner looks where its point's normal does, or
-// its face when the model has none.
-static void
-faces_lamps(Model *m, const Lamps *lamps)
+// The model's triangles, what a lamp's light is stopped by; free gives them back.
+static LampWall *
+model_walls(const Model *m, int *wall_count)
 {
 	LampWall *walls = (LampWall *)malloc(((size_t)m->face_count * 2 + 1) * sizeof(LampWall));
 	if (!walls) {
 		die_memory();
 	}
-	int wall_count = 0;
+	*wall_count = 0;
 	for (int f = 0; f < m->face_count; f++) {
 		const Face *face = &m->faces[f];
 		for (int t = 0; t < face->count - 2; t++) {
-			LampWall *wall = &walls[wall_count++];
+			LampWall *wall = &walls[(*wall_count)++];
 			wall->face = f;
 			for (int k = 0; k < 3; k++) {
 				const Vec3 *v = &m->v[m->points[face->corners[k == 0 ? 0 : t + k]].v];
@@ -1609,44 +1646,65 @@ faces_lamps(Model *m, const Lamps *lamps)
 			}
 		}
 	}
+	return walls;
+}
+
+// The light of the lamps, but for the ones of the group without, on each corner of face f, by the corner's normal, or
+// its face's when the model has none.
+static void
+face_lamps(const Model *m, const Lamps *lamps, const LampWall *walls, int wall_count, int f, int without,
+	double light[MESH_CORNERS][3])
+{
+	const Face *face = &m->faces[f];
+	double at[MESH_CORNERS][3];
+	double centre[3] = { 0.0, 0.0, 0.0 };
+	for (int k = 0; k < MESH_CORNERS; k++) {
+		const Vec3 *v = &m->v[m->points[face->corners[k]].v];
+		at[k][0] = v->x;
+		at[k][1] = v->y;
+		at[k][2] = v->z;
+		for (int c = 0; k < face->count && c < 3; c++) {
+			centre[c] += at[k][c] / face->count;
+		}
+	}
+	// (C - A) x (D - B), the area's normal: the face's, whatever its corners.
+	double p[3], q[3];
+	for (int c = 0; c < 3; c++) {
+		p[c] = at[2][c] - at[0][c];
+		q[c] = at[3][c] - at[1][c];
+	}
+	const double flat[3] = { p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0] };
+	for (int k = 0; k < MESH_CORNERS; k++) {
+		double normal[3] = { flat[0], flat[1], flat[2] };
+		if (m->normals == 1) {
+			const Vec3 *n = &m->vn[m->points[face->corners[k]].vn];
+			normal[0] = n->x;
+			normal[1] = n->y;
+			normal[2] = n->z;
+		}
+		double length = sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+		for (int c = 0; c < 3 && length > 0.0; c++) {
+			normal[c] /= length;
+		}
+		lamps_light(lamps, walls, wall_count, f, at[k], centre, normal, without, light[k]);
+	}
+}
+
+// The light of --lamps' list on each corner of each face, times what the corner has.
+static void
+faces_lamps(Model *m, const Lamps *lamps)
+{
+	int wall_count;
+	LampWall *walls = model_walls(m, &wall_count);
 	for (int f = 0; f < m->face_count; f++) {
 		Face *face = &m->faces[f];
-		double at[MESH_CORNERS][3];
-		double centre[3] = { 0.0, 0.0, 0.0 };
+		double light[MESH_CORNERS][3];
+		face_lamps(m, lamps, walls, wall_count, f, LAMP_NO_GROUP, light);
 		for (int k = 0; k < MESH_CORNERS; k++) {
-			const Vec3 *v = &m->v[m->points[face->corners[k]].v];
-			at[k][0] = v->x;
-			at[k][1] = v->y;
-			at[k][2] = v->z;
-			for (int c = 0; k < face->count && c < 3; c++) {
-				centre[c] += at[k][c] / face->count;
-			}
-		}
-		// (C - A) x (D - B), the area's normal: the face's, whatever its corners.
-		double p[3], q[3];
-		for (int c = 0; c < 3; c++) {
-			p[c] = at[2][c] - at[0][c];
-			q[c] = at[3][c] - at[1][c];
-		}
-		const double flat[3] = { p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0] };
-		for (int k = 0; k < MESH_CORNERS; k++) {
-			double normal[3] = { flat[0], flat[1], flat[2] };
-			if (m->normals == 1) {
-				const Vec3 *n = &m->vn[m->points[face->corners[k]].vn];
-				normal[0] = n->x;
-				normal[1] = n->y;
-				normal[2] = n->z;
-			}
-			double length = sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
-			for (int c = 0; c < 3 && length > 0.0; c++) {
-				normal[c] /= length;
-			}
-			double light[3];
-			lamps_light(lamps, walls, wall_count, f, at[k], centre, normal, light);
 			for (int c = 0; c < 3; c++) {
-				light[c] *= light_channel(face->shade[k], c);
+				light[k][c] *= light_channel(face->shade[k], c);
 			}
-			face->shade[k] = light_of(light);
+			face->shade[k] = light_of(light[k]);
 		}
 	}
 	free(walls);
@@ -1794,6 +1852,161 @@ faces_shade(Model *m, const char *path)
 		}
 		printf("\n");
 	}
+	return failed;
+}
+
+// A face's part of the light of a group: a corner's, a channel, 0 to 1, times what the corner has.
+typedef struct {
+	int group;            // the one the face follows, LAMP_NO_GROUP none
+	double gives[MESH_CORNERS][3];
+} FaceGroup;
+
+// The group that lights face f the most, of the ones whose light on it is a step of 31 or more; the others' is kept.
+static void
+face_group(Model *m, const Lamps *lamps, const LampWall *walls, int wall_count, int f, FaceGroup *out)
+{
+	const Face *face = &m->faces[f];
+	int follows = face->textured && m->chars[face->slot].colors == MESH_COLORS_LOOKUP;
+	double all[MESH_CORNERS][3];
+	double most = 0.0;
+	out->group = LAMP_NO_GROUP;
+	face_lamps(m, lamps, walls, wall_count, f, LAMP_NO_GROUP, all);
+	for (int g = 0; g < m->group_count; g++) {
+		FaceGroup part;
+		double sum = 0.0;
+		int seen = 0;
+		face_lamps(m, lamps, walls, wall_count, f, g, part.gives);
+		for (int c = 0; c < 3; c++) {
+			double mean = 0.0;
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				// A polygon's shade is its colour word by now, and it follows no group: its light is counted whole.
+				double light = face->textured ? light_channel(face->shade[k], c) : 1.0;
+				part.gives[k][c] = all[k][c] > 0.0 ? light * (1.0 - part.gives[k][c] / all[k][c]) : 0.0;
+				mean += part.gives[k][c] / MESH_CORNERS;
+			}
+			seen = seen || floor(mean * MESH_CHANNEL_MOST + 0.5) >= 1.0;
+			sum += mean;
+		}
+		if (!seen) {
+			continue;
+		}
+		if (follows && sum > most) {
+			if (out->group != LAMP_NO_GROUP) {
+				m->groups[out->group].kept++;
+			}
+			most = sum;
+			part.group = g;
+			*out = part;
+		} else {
+			m->groups[g].kept++;
+		}
+	}
+}
+
+// The mean of what a face's group gives its corners, as a colour word.
+static uint16_t
+group_word(const FaceGroup *part)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	uint16_t word = MESH_RGB_MSB;
+	for (int c = 0; c < 3; c++) {
+		double mean = 0.0;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			mean += part->gives[k][c] / MESH_CORNERS;
+		}
+		word |= (uint16_t)((int)floor(mean * MESH_CHANNEL_MOST + 0.5) << shifts[c]);
+	}
+	return word;
+}
+
+// The table of group g that darkens the picture's table of by light, a new one when it has none.
+static int
+group_table_of(Model *m, Group *group, int of, uint16_t light)
+{
+	for (int t = group->first; t < group->first + group->count; t++) {
+		if (m->tables[t].of == of && m->tables[t].light == light) {
+			return t;
+		}
+	}
+	grow((void **)&m->tables, &m->table_cap, m->table_count, sizeof(LookupTable));
+	LookupTable *table = &m->tables[m->table_count];
+	*table = m->tables[of];
+	table->of = of;
+	table->light = light;
+	group->count++;
+	return m->table_count++;
+}
+
+// The lookup tables of the groups' faces, once the pictures' are made (characters_colors): the lights each group's
+// share, and a table a light and a picture's table. Says what each group has.
+static int
+faces_groups(Model *m, const Lamps *lamps, const char *path)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	int wall_count;
+	LampWall *walls = model_walls(m, &wall_count);
+	FaceGroup *parts = (FaceGroup *)malloc((size_t)m->face_count * sizeof(FaceGroup));
+	uint16_t *words = (uint16_t *)malloc((size_t)m->face_count * sizeof(uint16_t));
+	if (!parts || !words) {
+		die_memory();
+	}
+	for (int f = 0; f < m->face_count; f++) {
+		face_group(m, lamps, walls, wall_count, f, &parts[f]);
+	}
+	int failed = 0;
+	for (int g = 0; !failed && g < m->group_count; g++) {
+		Group *group = &m->groups[g];
+		int count = 0;
+		for (int f = 0; f < m->face_count; f++) {
+			if (parts[f].group == g) {
+				words[count++] = group_word(&parts[f]);
+			}
+		}
+		if (count == 0) {
+			fprintf(stderr, "satasset: %s: no face follows the lamps of the group '%s': none of 16 colours has more of its light than of another group's (--colors 16)\n",
+				path, group->name);
+			failed = 1;
+			continue;
+		}
+		uint16_t lights[MESH_GROUP_LIGHTS];
+		int light_count = colors_distinct(words, (size_t)count, lights, MESH_GROUP_LIGHTS);
+		if (light_count < 0) {
+			light_count = colors_reduce(words, (size_t)count, lights, MESH_GROUP_LIGHTS);
+		}
+		if (light_count < 0) {
+			die_memory();
+		}
+		group->first = m->table_count;
+		for (int f = 0; f < m->face_count; f++) {
+			if (parts[f].group != g) {
+				continue;
+			}
+			Face *face = &m->faces[f];
+			const Character *character = &m->chars[face->slot];
+			uint16_t light = lights[colors_nearest(lights, light_count, group_word(&parts[f]))];
+			double mean[3];
+			character_mean(m, character, mean);
+			for (int c = 0; c < 3; c++) {
+				double given = (double)(light >> shifts[c] & MESH_CHANNEL_MOST) / MESH_CHANNEL_MOST;
+				for (int k = 0; k < MESH_CORNERS; k++) {
+					double off = fabs(parts[f].gives[k][c] - given) * mean[c];
+					group->off = off > group->off ? off : group->off;
+				}
+			}
+			int table = group_table_of(m, group, character->table, light);
+			face->colr = (uint16_t)((m->char_words + table * MESH_LOOKUP_COLORS) * MESH_CHAR_WORD / MESH_SRCA_UNIT);
+			group->faces++;
+		}
+		printf("satasset: %s: lamps '%s': %d words a change, %d lookup tables for %d faces; at level 0 a corner is %.1f of 31 from its light at worst",
+			path, group->name, group->count * MESH_LOOKUP_COLORS, group->count, group->faces, group->off);
+		if (group->kept > 0) {
+			printf("; %d faces keep its light on: not of 16 colours, or another group lights them more", group->kept);
+		}
+		printf("\n");
+	}
+	free(words);
+	free(parts);
+	free(walls);
 	return failed;
 }
 
@@ -2155,6 +2368,31 @@ write_gouraud_count(const Model *m, FILE *f, const char *upper)
 	}
 }
 
+// A group's name in capitals, into name.
+static const char *
+group_upper(const Group *group, char *name)
+{
+	size_t length = strlen(group->name);
+	for (size_t i = 0; i <= length; i++) {
+		char c = group->name[i];
+		name[i] = (char)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+	}
+	return name;
+}
+
+// The counts of each group of lamps, for the header of either output.
+static void
+write_groups_counts(const Model *m, FILE *f, const char *upper)
+{
+	for (int g = 0; g < m->group_count; g++) {
+		const Group *group = &m->groups[g];
+		char name[LAMP_GROUP_NAME];
+		(void)group_upper(group, name);
+		fprintf(f, "#define %s_LAMPS_%s_TABLES %d\n", upper, name, group->count);
+		fprintf(f, "#define %s_LAMPS_%s_WORDS %d\n", upper, name, group->count * MESH_LOOKUP_COLORS);
+	}
+}
+
 static int
 write_header(const Model *m, const char *out_h, const char *in_base, const char *symbol, const char *upper)
 {
@@ -2203,6 +2441,17 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 		fprintf(f, "\n");
 		fprintf(f, "extern const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2];\n", symbol, upper);
 		fprintf(f, "extern texture_t %s_textures[%s_TEXTURES];\n", symbol, upper);
+		if (m->group_count > 0) {
+			fprintf(f, "\n");
+			fprintf(f, "/* The lamps whose light changes, a group each: lamp_group_set gives one its level, and writes these words of the\n");
+			fprintf(f, " * lookup tables, however many the faces it lights are. */\n");
+			write_groups_counts(m, f, upper);
+			for (int g = 0; g < m->group_count; g++) {
+				char name[LAMP_GROUP_NAME];
+				fprintf(f, "extern const lamp_table_t %s_lamps_%s[%s_LAMPS_%s_TABLES];\n", symbol, m->groups[g].name,
+					upper, group_upper(&m->groups[g], name));
+			}
+		}
 		if (m->palette_count > 0) {
 			fprintf(f, "\n");
 			fprintf(f, "/* The colour bank of the faces of 256 colours, for colour RAM: tlist_mesh_place takes the bank's CMDCOLR. */\n");
@@ -2260,6 +2509,13 @@ character_texture(const Model *m, int i, unsigned *index, unsigned *size)
 	*size = (unsigned)((c->w / MESH_CHAR_WIDTH_STEP) << MESH_SIZE_WIDTH_SHIFT | c->h);
 }
 
+// Table t's place, counted from the first character, in CMDCOLR's 8 bytes.
+static unsigned
+table_index(const Model *m, int t)
+{
+	return (unsigned)((m->char_words + t * MESH_LOOKUP_COLORS) * MESH_CHAR_WORD / MESH_SRCA_UNIT);
+}
+
 static void
 disc_vectors(const char *suffix, const int32_t *values, int count)
 {
@@ -2309,6 +2565,20 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 			disc_value(m->gourauds[i / MESH_CORNERS][i % MESH_CORNERS], 2);
 		}
 	}
+	// disc.c keeps the names until it writes the header.
+	char lamps_names[LAMP_GROUPS_MAX][sizeof("lamps_") + LAMP_GROUP_NAME];
+	for (int g = 0; g < m->group_count; g++) {
+		const Group *group = &m->groups[g];
+		snprintf(lamps_names[g], sizeof(lamps_names[g]), "lamps_%s", group->name);
+		disc_array(lamps_names[g], "lamp_table_t", 0);
+		for (int t = group->first; t < group->first + group->count; t++) {
+			disc_value(table_index(m, t), 2);
+			disc_value(m->tables[t].light, 2);
+			for (int k = 0; k < MESH_LOOKUP_COLORS; k++) {
+				disc_value(m->tables[t].words[k], 2);
+			}
+		}
+	}
 	if (m->char_count > 0) {
 		disc_array("textures", "texture_t", 1);
 		for (int i = 0; i < m->char_count; i++) {
@@ -2351,12 +2621,16 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 		write_table_counts(m, f, upper);
 	}
 	write_gouraud_count(m, f, upper);
+	write_groups_counts(m, f, upper);
 	fprintf(f, "\n");
 	fprintf(f, "/* More points than libmic3d transforms in a render call (CONFIG_MIC3D_POINTS_COUNT) fail here; so do types\n");
 	fprintf(f, " * of other sizes than the file's. */\n");
 	fprintf(f, "static_assert(%s_POINTS <= CONFIG_MIC3D_POINTS_COUNT);\n", upper);
 	fprintf(f, "static_assert(sizeof(polygon_t) == %d && sizeof(attribute_t) == %d && sizeof(texture_t) == %d);\n",
 		MESH_POLYGON_BYTES, MESH_ATTRIBUTE_BYTES, MESH_TEXTURE_BYTES);
+	if (m->group_count > 0) {
+		fprintf(f, "static_assert(sizeof(lamp_table_t) == %d);\n", MESH_LAMP_TABLE_BYTES);
+	}
 	fprintf(f, "\n");
 	disc_declare(f, symbol, upper);
 	fprintf(f, "\n");
@@ -2492,6 +2766,21 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	}
 	if (m->char_count > 0) {
 		write_characters(m, f, symbol, upper);
+	}
+	for (int g = 0; g < m->group_count; g++) {
+		const Group *group = &m->groups[g];
+		fprintf(f, "\n");
+		fprintf(f, "const lamp_table_t %s_lamps_%s[%d] = {\n", symbol, group->name, group->count);
+		for (int t = group->first; t < group->first + group->count; t++) {
+			fprintf(f, "\t{ .vram_index = 0x%04X, .light = { .raw = 0x%04X }, .colors = {", table_index(m, t),
+				(unsigned)m->tables[t].light);
+			for (int k = 0; k < MESH_LOOKUP_COLORS; k++) {
+				fprintf(f, "%s{ .raw = 0x%04X }", k % MESH_VALUES_PER_LINE == 0 ? (k > 0 ? ",\n\t\t" : "\n\t\t") : ", ",
+					(unsigned)m->tables[t].words[k]);
+			}
+			fprintf(f, " } },\n");
+		}
+		fprintf(f, "};\n");
 	}
 	return close_or_fail(f, out_c);
 }
@@ -2709,14 +2998,18 @@ model_main(int argc, char **argv)
 	m.warp = warp >= 0.0 ? warp : MESH_OPT_WARP;
 	int gltf = is_gltf(input);
 	int failed = gltf ? read_gltf(&m, input) : read_obj(&m, input);
+	Lamps lamps;
+	memset(&lamps, 0, sizeof(lamps));
 	if (!failed && lamps_path) {
-		Lamps lamps;
 		add_dep(&m, lamps_path);
 		failed = lamps_read(lamps_path, &lamps);
 		if (!failed) {
 			faces_lamps(&m, &lamps);
 		}
-		lamps_free(&lamps);
+		for (int g = 0; g < lamps.group_count; g++) {
+			memcpy(m.groups[g].name, lamps.groups[g], sizeof(m.groups[g].name));
+		}
+		m.group_count = lamps.group_count;
 	}
 	if (!failed) {
 		faces_light(&m);
@@ -2726,7 +3019,9 @@ model_main(int argc, char **argv)
 		|| faces_shade(&m, input);
 	if (!failed) {
 		characters_colors(&m);
+		failed = m.group_count > 0 && faces_groups(&m, &lamps, input);
 	}
+	lamps_free(&lamps);
 	int32_t *points = NULL;
 	int32_t *normals = NULL;
 	int32_t *polygon_normals = NULL;

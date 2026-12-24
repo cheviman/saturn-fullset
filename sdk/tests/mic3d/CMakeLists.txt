@@ -31,9 +31,10 @@
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back. The last three draw what
 #               satasset does to a model: textures of 16 and 256 colours, fewer commands, and its light.
-# Version:      0.19.0
+# Version:      0.20.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
+# Modified:     24-12-2026 (0.20.0: the baked lamps that change, #1010),
+#               24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
 #               its light, #957),
 #               24-12-2026 (0.18.0: the level discs, #705),
 #               24-12-2026 (0.17.0: the cull discs, #870),
@@ -525,3 +526,16 @@ foreach(_disc IN ITEMS mic3d_baked mic3d_baked_control)
 	saturn_add_asset(${_disc} baked_lamps.obj FORMAT mesh LAMPS baked_lamps.txt)
 endforeach()
 target_compile_definitions(mic3d_baked_control PRIVATE MIC3D_BAKED_CONTROL=1)
+
+# The baked lamps that change (#1010): lamps.c draws lamps_room.obj, lit by lamps_room.txt's lamps (lamps.py --make writes
+# both), as it was baked and beside it with one lamp switched off and another turned down by lamp_group_set. The control
+# switches the lamp by the other group's tables, and must fail.
+foreach(_disc IN ITEMS mic3d_lamps mic3d_lamps_control)
+	saturn_add_disc(${_disc}
+		SOURCES lamps.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D LAMPS"
+	)
+	saturn_add_asset(${_disc} lamps_room.obj FORMAT mesh COLORS 16 LAMPS lamps_room.txt)
+endforeach()
+target_compile_definitions(mic3d_lamps_control PRIVATE MIC3D_LAMPS_CONTROL=1)

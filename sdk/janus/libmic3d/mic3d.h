@@ -644,6 +644,45 @@ extern const texture_t *tlist_get(void);
 extern void tlist_mesh_place(texture_t *textures, uint32_t textures_count,
   attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base,
   uint16_t color_bank);
+/** Gives a group of a mesh's baked lamps its level (#1010): the light of the
+ * lamps that name the group in satasset's --lamps file, on every face that
+ * follows it. The words written are <SYMBOL>_LAMPS_<GROUP>_WORDS, 16 a table,
+ * at every call: a number fixed when the mesh is made, however many the faces.
+ *
+ * LAMP_LEVEL_MAX is the mesh as it was baked, every lamp lit. The baked light
+ * of a corner is the sum of its lamps kept to 1, and the group's part of it is
+ * what that sum loses without the group: 0 leaves the light of the other lamps,
+ * and a corner they light to 1 by themselves doesn't change. A level between
+ * the two goes straight from one light to the other. Each colour c of a table
+ * is written as c (1 - light / 31 (1 - level / LAMP_LEVEL_MAX)), to the nearest
+ * step; tools/asset/model.c says what a face is off by. Each group has tables
+ * of its own, so the order of the calls doesn't matter.
+ *
+ * It writes at once, by the CPU, so it is called when the VDP1 isn't drawing:
+ * a face drawn while its table is written has some dots of each level. With a
+ * variable or a fixed interval (vdp1_sync_interval_set) that is between
+ * vdp1_sync_wait(), which returns when the frame buffers have changed and the
+ * last list is over, and the next vdp1_sync_render(), which starts the next:
+ * before the frame's first render_mesh_xform is a good place. In the automatic
+ * interval, double-density interlace's, the VDP1 draws the list again every
+ * field, so vdp1_sync_draw_wait() goes just before it: it returns when this
+ * field's drawing is over
+ *
+ * @param tables <symbol>_lamps_<group>.
+ * @param count <SYMBOL>_LAMPS_<GROUP>_TABLES.
+ * @param vram_base Where <symbol>_characters is in VDP1 VRAM, what tlist_mesh_place was given.
+ * @param level 0, the group's lamps off, to LAMP_LEVEL_MAX, lit as baked.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const lamp_table_t house_lamps_torch[8]; // satasset's
+ * extern uint32_t flicker; // 0 to LAMP_LEVEL_MAX
+ * vdp1_sync_wait();
+ * lamp_group_set(house_lamps_torch, 8, VDP1_VRAM(0x40000), flicker);
+ * @endcode
+ */
+extern void lamp_group_set(const lamp_table_t *tables, uint32_t count,
+  vdp1_vram_t vram_base, uint32_t level);
 /** The pieces of the texture list's textures, by texture slot (#147): those of
  * a slot past count, or of any with NULL, are none
  *

@@ -1335,6 +1335,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked_control.cue --control
    ```
 
+   A lamp of that list can name a group, and `lamp_group_set` gives the group a level while the program runs (#1010): it
+   writes the lookup tables of the 16-colour faces the group lights, a table for each of 8 lights and each picture's table
+   at most, however many the faces. `<SYMBOL>_LAMPS_<GROUP>_WORDS` is that number, and satasset prints it. A face follows
+   the group that lights it the most: lamps that reach the same faces are best in one group. The program calls it between
+   `vdp1_sync_wait()` and the next `vdp1_sync_render()`, when the VDP1 reads no table. `mic3d_lamps` draws a room as it was
+   baked and beside it with one lamp off and another turned down; it switches the first every frame and reads each frame
+   back from the frame buffer, which must be the lit room or the unlit one, whole. `lamps.py` works out every table and the
+   light on every corner. The control switches the lamp by the other group's tables. On the native (24-12-2026) the lamp's
+   256 words take the master 2,122 counts and the other's 80 take 687:
+
+   ```
+   py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps.cue
+   py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
