@@ -396,6 +396,7 @@ static const struct vdp1_mode_table {
 
 static void _vdp1_init(void);
 
+static inline __always_inline void _vdp1_request_wait(uint8_t request, uint8_t done);
 static inline __always_inline void _vdp1_sync_put(void);
 static inline __always_inline void _vdp1_dma_call(void);
 static inline __always_inline void _vdp1_sync_render_call(void);
@@ -820,8 +821,7 @@ vdp1_sync_put_wait(void)
     const uint32_t sr_mask = cpu_intc_mask_get();
     cpu_intc_mask_set(0);
 
-    while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
-    }
+    _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
 
     cpu_intc_mask_set(sr_mask);
 }
@@ -839,8 +839,7 @@ vdp1_sync_render(void)
         return;
     }
 
-    while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
-    }
+    _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
 
     _vdp1_sync_render_call();
 
@@ -1074,6 +1073,16 @@ _vdp1_transfer_over_process(void)
     }
 }
 
+/* Waits for what was asked for to be done. The VBLANK-OUT that ends a sync clears both flags: one that came between the
+ * caller's look at the request and the first look here left nothing to wait for, and the wait for the done flag alone
+ * never ended (#696: the japanese_small sample, stopped there with VBLANK-OUT taken between the two) */
+static inline void __always_inline
+_vdp1_request_wait(uint8_t request, uint8_t done)
+{
+    while ((_state.vdp1.flags & (request | done)) == request) {
+    }
+}
+
 static inline void __always_inline
 _vdp1_sync_put(void)
 {
@@ -1083,8 +1092,7 @@ _vdp1_sync_put(void)
      * rendering. We don't have to wait for request for frame buffer change
      * as at that point, the VDP1 is idling */
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST) {
-        while ((_state.vdp1.flags & VDP1_FLAG_LIST_COMMITTED) != VDP1_FLAG_LIST_COMMITTED) {
-        }
+        _vdp1_request_wait(VDP1_FLAG_REQUEST_COMMIT_LIST, VDP1_FLAG_LIST_COMMITTED);
 
         /* #906. A list held for the commit stays in the buffer being drawn, its commit request standing, until the
          * change: vdp1_sync_render() would find that request and draw nothing of the next list, and a draw started
@@ -1096,8 +1104,7 @@ _vdp1_sync_put(void)
             }
         }
     } else if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) == VDP1_FLAG_REQUEST_XFER_LIST) {
-        while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
-        }
+        _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
     }
 
     const uint32_t sr_mask = cpu_intc_mask_get();

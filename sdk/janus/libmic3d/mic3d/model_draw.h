@@ -7,9 +7,11 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      09-12-2026
- *    Modified:     22-12-2026 (0.4.0: the matrix's rotation given transposed, rotation_transposed, #670);
+ *    Modified:     24-12-2026 (0.5.0: a face shaded by its corners' normals into Gouraud tables of the caller's,
+ *                  model_gouraud_t, #933);
+ *                  22-12-2026 (0.4.0: the matrix's rotation given transposed, rotation_transposed, #670);
  *                  21-12-2026 (0.3.2: model_face_depth goes through the corners once, for its rule alone, #928);
  *                  18-12-2026 (0.3.1: an example for every function, #44);
  *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, #820)
@@ -201,6 +203,8 @@ typedef struct model_attribute_layout {
 	uint8_t colr_at;
 	/** Byte offset from the attribute record's start to the CMDGRDA word. */
 	uint8_t grda_at;
+	/** A bit mask of the options byte; when set, the face's Gouraud table is worked out (model_gouraud_t). */
+	uint8_t gouraud;
 } model_attribute_layout_t;
 
 /// What a model is: its points (model's axes, 16.16), its faces and their attributes, in the caller's records.
@@ -234,6 +238,8 @@ typedef struct model {
 	uint32_t texture_bytes;
 	/** The offset in bytes from a texture record's start to its two command words, CMDSRCA's then CMDSIZE's. */
 	uint32_t texture_words_at;
+	/** One normal for each point, in the model's axes, for the faces with the gouraud bit; NULL when none has it. */
+	const fix16_vec3_t *normals;
 } model_t;
 
 /// The depth cue a face with the depth_cue bit takes (render_depth_shift_grda, mic3d/shade_rules.h, #580): its
@@ -278,6 +284,33 @@ model_depth_cue_table(uint16_t color, uint16_t words[MODEL_DEPTH_CUE_TABLE_WORDS
 		words[c] = color;
 	}
 }
+
+/// The light of a model's points, for its faces with the gouraud bit: a level for each point, from its normal, and in
+/// each such face's Gouraud table the colours its corners' levels name, corner A's first.
+///
+///   L     = the rotation's transpose times light: the light turned into the model's axes
+///   d     = L . n, n the point's normal: each of the two the 64-bit sum of three products floored by 2^16
+///   level = (10000H - d) / 1000H, floored and kept from 0 to 31 (light_level_one): 0 for a normal along the light,
+///           31 for one against it
+///
+/// The levels are worked out once a model, at its first drawn face with the bit. A face's table is the one its
+/// attribute's CMDGRDA word numbers (ST-013-R3, 6.8, page 106: an address divided by 8), and model_draw writes it in
+/// the caller's copy, tables, never in VDP1 VRAM: the caller sends the first `count` of them when the VDP1 isn't
+/// drawing. With two faces of one table the last one's colours stay.
+typedef struct model_gouraud {
+	/** The light's direction in the view's axes before the matrix, as model_view_t's light. */
+	const fix16_vec3_t *light;
+	/** The 32 colours by level (0 to 31), written as they are. */
+	const uint16_t *colors;
+	/** The caller's memory for the levels, one byte for each point of the model. */
+	uint8_t *levels;
+	/** The caller's copy of the tables, MODEL_DEPTH_CUE_TABLE_WORDS colours each, the one numbered first at its start. */
+	uint16_t *tables;
+	/** The number of the first table of tables; a face whose CMDGRDA is below it gets no colours. */
+	uint16_t first;
+	/** Kept by model_draw: the tables from the first to the last one written. The caller sets it to 0 for a frame. */
+	uint32_t count;
+} model_gouraud_t;
 
 /// A rectangle of the screen in the corners' frame (model_point_t's x and y: whole dots from the projection's
 /// origin), its edges included: a corner is inside when left <= x <= right and top <= y <= bottom.
@@ -334,6 +367,8 @@ typedef struct model_view {
 	const fix16_vec3_t *light;
 	/// NULL: no face takes a depth cue.
 	const model_depth_cue_t *depth_cue;
+	/// NULL: no face's Gouraud table is worked out, and its command's words are the attribute's either way.
+	model_gouraud_t *gouraud;
 	/// The caller's memory for the model's points after the matrix, points_count of them.
 	model_point_t *placed;
 	/// The matrix's rotation is given transposed, as a program that keeps row vectors holds it: a point's component

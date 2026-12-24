@@ -19,7 +19,9 @@ LIB_SRCS:= \
 	pattern_name.c \
 	scroll_plane.c \
 	rotation_plane.c \
-	text.c
+	text.c \
+	text_cache.c \
+	text_wrap.c
 
 INSTALL_HEADER_FILES:= \
 	./:vram_pool.h:./layer2d/ \
@@ -39,7 +41,8 @@ INSTALL_HEADER_FILES:= \
 	./:pattern_name.h:./layer2d/ \
 	./:scroll_plane.h:./layer2d/ \
 	./:rotation_plane.h:./layer2d/ \
-	./:text.h:./layer2d/
+	./:text.h:./layer2d/ \
+	./:text_cache.h:./layer2d/
 
 USER_FILES:= \
 	build/build.layer2d.mk

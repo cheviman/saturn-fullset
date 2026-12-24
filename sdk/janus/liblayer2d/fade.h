@@ -86,14 +86,7 @@ typedef struct fade {
 extern const vdp2_scrn_coff_rgb_t FADE_RGB_NONE;
 /** A colour offset a fade can end at; the fade-to-black example in the file ends at it. */
 extern const vdp2_scrn_coff_rgb_t FADE_RGB_BLACK;
-/**
- * A colour offset of the fades, of the type fade_start takes as from and to.
- *
- * Still uncertain: the flagged blocks (59, 60, 61) are the three the review names, and the .c that would show their
- * channel values is not among the files I was given, so I removed the channel-value claims and left only what fade.h
- * shows (their type, and for NONE and BLACK their place in the file's example). If the .c is meant to be part of the
- * files, the three blocks above are the ones to redo.
- */
+/** A colour offset a fade can start from or end at: FADE_TO_WHITE on the three channels, every colour white. */
 extern const vdp2_scrn_coff_rgb_t FADE_RGB_WHITE;
 
 /// Turns the offset on for screens, selecting offset select for each, and puts from in the offset's registers
