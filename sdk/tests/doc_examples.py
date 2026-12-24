@@ -5,16 +5,18 @@ Description:  Every C example of the documentation compiled with the SDK's compi
               public headers and each ```c block of the pages, as a reader would paste it, so an example that names
               something a library no longer has, or reads a variable it never set, fails here and not in a program.
               Nothing is linked and nothing runs.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     24-12-2026 (0.2.0: an example's own #include lines go to the top of the file, as in a program, and
+              "// LIBRARIES <names>" in it gives it those libraries);
+              21-12-2026
 Author:       Sebastian Toyos
 
     python3 sdk/tests/doc_examples.py [--gcc PATH] [--jobs N] [--out DIR] [--only REGEX] [--list FILE]
     python3 sdk/tests/doc_examples.py --control
 
 An example is one file: the headers a program includes for it (the library's, then the example's own), and its text,
-as it is, either at file scope or as a function's body: whichever of the two compiles, since an example may show
+as it is but for its own #include lines, which go above it, either at file scope or as a function's body: whichever of the two compiles, since an example may show
 declarations or statements. It has to declare what it uses: a name it takes from nowhere is an error, as it is for
 who pastes it. So is a variable read before anything sets it, which takes the optimizer's passes to see: the example
 is compiled to assembly, which is thrown away. //? GCC sees it for a value and for a const pointer; an unset object
@@ -27,7 +29,8 @@ then $SATURN_TOOLCHAIN/bin, then ~/.local/x-tools/sh2eb-elf/bin, then PATH.
 
 --control: each of a list of examples written here must get its own verdict: a call to a function that doesn't
 exist, a call with an argument too many, an undeclared variable, a wrong struct field, a value nobody set and an
-object nobody set fail; a body, a file-scope declaration and a function pass.
+object nobody set fail, and so does another library's header whose library the example doesn't name; a body, a
+file-scope declaration, a function, an #include above statements and that library's header with its name pass.
 """
 
 import argparse
@@ -93,6 +96,20 @@ def page_examples(source, text):
 		for m in re.finditer(r"^[ \t]*```c[ \t]*\n(.*?)^[ \t]*```[ \t]*$", text, re.S | re.M)]
 
 
+INCLUDE = re.compile(r"^[ \t]*#[ \t]*include\b.*$", re.M)
+
+# A header's example that uses a library besides the header's own says so, as its program does to saturn_add_program.
+LIBRARIES = re.compile(r"//[ \t]*LIBRARIES[ \t]+(\w+(?:[ \t]+\w+)*)")
+
+
+def own_includes(example):
+	"""The example's #include lines, each with its place, and its text with them blank. In a function's body they would
+	declare a header's structures in that body, other types than the ones of a prototype read before it."""
+	lines = "".join(f'#line {example.line + example.text.count(chr(10), 0, m.start())} "{example.source}"\n{m.group(0)}\n'
+		for m in INCLUDE.finditer(example.text))
+	return lines, INCLUDE.sub("", example.text)
+
+
 def includes(example):
 	"""What the program that holds the example includes: libsgl's programs take SGL's headers, the others janus.h."""
 	own = f"#include <{example.installed}>\n" if example.installed else ""
@@ -101,10 +118,13 @@ def includes(example):
 
 def folders(example, include):
 	"""The include folders of the program that holds the example, as saturn_add_program gives them: janus's, and the
-	folder of each library it takes with LIBRARIES (its own for a header, any for a page)."""
+	folder of each library it takes with LIBRARIES (its own and the ones it names for a header, any for a page)."""
 	if example.installed:
 		library = Path(example.installed).parts[0]
-		own = [include / name for name in (library, *BRINGS.get(library, ())) if (include / name).is_dir()]
+		names = [library, *BRINGS.get(library, ())]
+		for m in LIBRARIES.finditer(example.text):
+			names += m.group(1).split()
+		own = [include / name for name in names if (include / name).is_dir()]
 	else:
 		own = sorted(p for p in include.iterdir() if p.is_dir() and p.name not in ("janus", "sgl", "sys"))
 	return [include / "janus", *own, ASSETS]
@@ -114,8 +134,9 @@ def compile_example(example, gcc, include, work):
 	"""None when the example compiles, at file scope or as a body; else the errors of the scope it is written for, which
 	is tried first."""
 	where = f'#line {example.line} "{example.source}"\n'
-	units = (includes(example) + "void example(void);\nvoid example(void)\n{\n" + where + example.text + "\n;}\n",
-		includes(example) + where + example.text + "\n")
+	own, text = own_includes(example)
+	top = includes(example) + own
+	units = (top + "void example(void);\nvoid example(void)\n{\n" + where + text + "\n;}\n", top + where + text + "\n")
 	# A function defined at the text's left edge says file scope; anything else is read as statements.
 	if DEFINES_FUNCTION.search(example.text):
 		units = units[::-1]
@@ -151,6 +172,7 @@ def check(examples, gcc, include, work, jobs):
 		return list(pool.map(lambda e: compile_example(e, gcc, include, work), examples))
 
 
+# What it is, whether it has to compile, its text and the library whose header holds it (none: a page's).
 CONTROLS = (
 	("a function that doesn't exist", False, "vdp2_sync_that_never_was();"),
 	("an argument too many", False, "vdp2_sync(1, 2, 3);"),
@@ -161,6 +183,11 @@ CONTROLS = (
 	("a body", True, "vdp1_cmdt_t cmdt = {0};\nvdp1_cmdt_end_set(&cmdt);"),
 	("a declaration at file scope", True, "static vdp1_cmdt_t cmdts[4];"),
 	("a function", True, "static void\nframe(void)\n{\n\tvdp2_sync();\n}"),
+	("another library's header, not named", False, "#include <fs_load.h>\nfs_load_status_name(FS_LOAD_OK);", "game2d"),
+	("another library's header, named", True, "#include <fs_load.h> // LIBRARIES bcl\nfs_load_status_name(FS_LOAD_OK);",
+		"game2d"),
+	("an #include above statements", True, "#include <loading.h>\nstatic loading_piece_t pieces[1];\n"
+		"loadingSpritesBlink(&pieces[0], 30);", "game2d"),
 )
 
 
@@ -182,9 +209,10 @@ def main():
 	include = args.out / "include"
 
 	if args.control:
-		examples = [Example(f"control/{name}", 1, text) for name, _, text in CONTROLS]
+		examples = [Example(f"control/{name}", 1, text, *((library[0], f"{library[0]}/{library[0]}.h") if library else ()))
+			for name, _, text, *library in CONTROLS]
 		wrong = 0
-		for (name, passes, _), errors in zip(CONTROLS, check(examples, gcc, include, args.out, args.jobs)):
+		for (name, passes, *_), errors in zip(CONTROLS, check(examples, gcc, include, args.out, args.jobs)):
 			ok = (errors is None) == passes
 			wrong += not ok
 			print(f"{'ok  ' if ok else 'FAIL'} {name}: {'compiles' if errors is None else errors[0]}")

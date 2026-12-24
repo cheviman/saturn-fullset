@@ -2338,7 +2338,7 @@ extern void loadingSpriteColors(struct loading_piece *piece, Sprite sprite, int 
  * ### Example
  * @code{.c}
  * #include <loading.h>
- * #include <fs_load.h>
+ * #include <fs_load.h> // LIBRARIES bcl
  * extern TileMap stars; // the program's own, loaded before
  * static loading_piece_t pieces[2];
  * static uint8_t level[65536];

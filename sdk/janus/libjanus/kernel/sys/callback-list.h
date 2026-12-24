@@ -94,6 +94,7 @@ callback_call(const callback_t *callback)
 ///
 /// ### Example
 /// @code{.c}
+/// extern callback_t cb; // the program's own, set before with callback_set
 /// // in a handler of the V-blank-in, whose level is 15
 /// callback_masked_call(&cb);
 /// @endcode

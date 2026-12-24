@@ -3974,6 +3974,10 @@ V-blank-in handler (#914): a plane that scrolls, a range of colours that turns, 
 or words of VRAM (pattern names) that take each frame's values.
 
 ```c
+#include <fs_load.h>
+#include <loading.h>
+
+static uint8_t level[0xA0000];                                  /* what the file unpacks to */
 static loading_piece_t pieces[] = {
 	LOADING_SCROLL(VDP2_SCRN_NBG0, 1, FIX16(1.0f), 0),      /* a dot a field */
 	LOADING_BLINK(VDP2_SCRN_SPRITE, 30)                     /* the text, half a second on and off */
