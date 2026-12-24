@@ -3,7 +3,7 @@
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md), over liblayer2d's
  *                  draw_list in the program's memory (#579)
- *    Version:      0.10.1
+ *    Version:      0.10.2
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -27,6 +27,7 @@
  *                  14-12-2026 (0.10.0: a second window's words the VDP1 doesn't read, as SGL writes them, an SGL
  *                  exception; SGL's generator, whose state one of them holds, #509)
  *                  24-12-2026 (0.10.1: the frames closed counted, _sgl_list_frames, #933)
+ *                  24-12-2026 (0.10.2: a model's place among the frame's, _sgl_list_model_index, #933)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579, #484): the entries, their halves, the order of each window, the
@@ -156,13 +157,6 @@
 
 /* SpriteBuf's halves (sprite.md, "Where a command is built"). */
 #define SGL_HALVES		2
-
-/* The models a frame keeps until slSynch. //? SGL keeps them in its work area, how and how many isn't in spec/: 512
- * records hold the most a frame of sgl_list.py's records reserves, 459 (list_limits, 08-12-2026). Until #579 they
- * were in Janus's heap, doubling from 16 records as the frames asked, so no frame was refused for its count of
- * models (a heap with no room stopped the program); now the 513th model of a frame is refused as MaxPolygons
- * refuses, its call returning 0, and counted (draw_list_work_refused_get). */
-#define SGL_MODELS		512
 
 /* SGL's generator (sprite.md, "The generator", #509): S' = S x 1103515245 + 12345 modulo 2^32, gamemath's lcg.h with
  * the C standard's pair. slInitSystem steps it five times and doesn't set it, each slSynch once (system.c), slWindow
@@ -327,6 +321,12 @@ _sgl_list_model_take(uint32_t faces, uint32_t points, bool from_end)
 	model->from_end = from_end;
 
 	return model;
+}
+
+uint32_t
+_sgl_list_model_index(const sgl_model_t *model)
+{
+	return (uint32_t)(model - _sgl_list.models);
 }
 
 uint16_t *

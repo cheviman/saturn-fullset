@@ -1,7 +1,7 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
@@ -15,6 +15,7 @@
  *                  09-12-2026 (0.6.0: a model keeps the matrix in gamemath's layout, which libmic3d's model_draw
  *                  takes, #586)
  *                  24-12-2026 (0.8.0: a model of slPutPolygonX's keeps its light, and _sgl_list_frames, #933)
+ *                  24-12-2026 (0.8.1: that light in polygon.c, which only a program with slInitGouraud links, #933)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579), in SGL's work area. A sprite's command is built in an entry of
@@ -77,6 +78,13 @@ typedef struct {
 
 _Static_assert(sizeof(sgl_entry_t) == SGL_ENTRY_BYTES, "an entry is not the 36 bytes SGL builds a command in");
 
+/* The models a frame keeps until slSynch. //? SGL keeps them in its work area, how and how many isn't in spec/: 512
+ * records hold the most a frame of sgl_list.py's records reserves, 459 (list_limits, 08-12-2026). Until #579 they
+ * were in Janus's heap, doubling from 16 records as the frames asked, so no frame was refused for its count of
+ * models (a heap with no room stopped the program); now the 513th model of a frame is refused as MaxPolygons
+ * refuses, its call returning 0, and counted (draw_list_work_refused_get). */
+#define SGL_MODELS		512
+
 /* A model waiting for slSynch: SGL reads it after the call returns (sprite.md, "When SGL reads a model"), so
  * what the call fixes is kept with it. A record of draw_list_work's (draw_list_work_reserve), in list.c's reserve
  * and not in the work area: an entry's words that the face's command doesn't write are what it held before (#509),
@@ -92,8 +100,7 @@ typedef struct {
 	bool perspective;
 	bool own_attributes;	/* each face's, or the first one for all of them */
 	bool from_end;		/* its faces take their entries from the half's end, as the sprites (slDispPolygon) */
-	bool shaded;		/* slPutPolygonX's: data is an XPDATA, whose normals light works on */
-	FIXED light[SGL_MATRIX_COLS];
+	bool shaded;		/* slPutPolygonX's: data is an XPDATA, whose normals its light (polygon.c) works on */
 } sgl_model_t;
 
 /* slWindow's (polygon.md): the edges and the center, in dots of the screen. Its fifth argument, the far limit, is
@@ -131,6 +138,9 @@ sgl_model_t *_sgl_list_model_take(uint32_t faces, uint32_t points, bool from_end
 /* What the model's draw calls for each face it draws, in the order they are drawn: the face's command in the next
  * entry with this key, the words as the entry held them. */
 uint16_t *_sgl_list_face(const sgl_model_t *model, uint16_t key);
+
+/* A model's place among the frame's, below SGL_MODELS. */
+uint32_t _sgl_list_model_index(const sgl_model_t *model);
 
 /* The window the calls are in, and one of the frame's by its number (sgl_model_t's window). */
 const sgl_window_t *_sgl_list_window(void);
