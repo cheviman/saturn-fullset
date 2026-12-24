@@ -5,9 +5,10 @@ Description:  The CD block and loading test (#392, #393, #394, #409) on the nati
               sdk/tests/cd_load's discs against a reference build of the SDK, runs them and checks their records.
               Against a reference of the SDK before those issues, --control checks that each disc's check fails as
               it must there.
-Version:      0.2.2
+Version:      0.2.3
 Created:      01-12-2026
-Modified:     16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.2.3: the sectors taken with no Get Sector Number before them, #963),
+              16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -48,6 +49,8 @@ DISCS = {
 # The discs' runs at a time: each is an emulator.
 JOBS = 2
 
+# Get Sector Number's code, CR1's high byte (cd-block_cmds.c's cd_block_cmd_sector_number_get()).
+GET_SECTOR_NUMBER = 0x51
 VDP2_VRAM_SIZE = 0x80000
 SOUND_RAM_SIZE = 0x80000
 
@@ -176,6 +179,23 @@ def transfer_gets(commands, h):
 	return [cmd for cmd in commands[at + 1:] if cmd[0] >> 8 == h["GET_DELETE"]]
 
 
+def looks(commands, h):
+	"""The reads' Get Sector Number commands, between the two marks, and how many of their sectors were taken with none
+	since the sector before (#963)."""
+	at, end = mark_at(commands, h, "MARK_FILTER"), mark_at(commands, h, "MARK_TRANSFER")
+	if at is None or end is None:
+		return 0, 0
+	asked, unasked, since = 0, 0, 0
+	for cmd in commands[at + 1:end]:
+		if cmd[0] >> 8 == GET_SECTOR_NUMBER:
+			asked += 1
+			since += 1
+		elif cmd[0] >> 8 == h["GET_DELETE"]:
+			unasked += since == 0
+			since = 0
+	return asked, unasked
+
+
 def check_filter(disc, h):
 	fails = disc.check_record()
 	for i, filt in enumerate((h["FILTER_A"], h["FILTER_B"])):
@@ -223,6 +243,11 @@ def check_sectors(disc, h, commands, sect):
 	expected = 2 * h["SECT_SECTORS"] + math.ceil(h["ABIN_SIZE"] / 2048) + 2 * h["TRANSFER_SECTORS"]
 	if asked != expected:
 		fails.append(f"sectors: {asked} sectors asked, not {expected}")
+	# The busy read finds several sectors ready at a time: the ones after the first are known, and not asked for (#963).
+	asked_number, unasked = looks(commands, h)
+	if unasked == 0:
+		fails.append("sectors: every sector was asked for with a Get Sector Number, though several were ready")
+	print(f"  sectors: the three reads sent {asked_number} Get Sector Number, and took {unasked} sectors with none")
 	tgets = transfer_gets(commands, h)
 	if tgets is None:
 		fails.append("sectors: the second mark isn't in the --events")
