@@ -1,11 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  The stdout test's project (#48, step 3): an SH-2 program whose master and slave write known texts
-#               with printf, fprintf to stderr and puts, built twice: as the SDK leaves the SCIs, and the control,
-#               where each CPU clears its SCI's TE first. sdk/tests/stdio.py configures it, runs both discs with
+#               with printf, fprintf to stderr and puts, built three times: as the SDK leaves the SCIs, the control,
+#               where each CPU clears its SCI's TE first, and with INTEGER_PRINTF (#1031). sdk/tests/stdio.py configures it, runs both discs with
 #               --sci-out and checks the file.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      24-11-2026
-# Modified:     30-11-2026
+# Modified:     24-12-2026 (0.2.0: stdio_out_integer, INTEGER_PRINTF, #1031)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -32,3 +32,11 @@ foreach(_te IN ITEMS 1 0)
 	)
 	target_compile_definitions(${_disc} PRIVATE STDIO_TEST_TE=${_te})
 endforeach()
+
+# The same program with picolibc's integer printf (#1031): each number with a point comes out as *float*.
+saturn_add_disc(stdio_out_integer
+	SOURCES main.c
+	INTEGER_PRINTF
+	IP_TITLE "SATURN-FULLSET STDIO"
+)
+target_compile_definitions(stdio_out_integer PRIVATE STDIO_TEST_TE=1)

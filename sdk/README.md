@@ -4318,6 +4318,10 @@ check, [`tests/stdio`](tests/stdio): the master writes known texts with `%d %s %
 character at least one character time at 9600 bit/s after the one before, the closest exactly one; the control,
 each CPU clearing its SCI's TE first, sends nothing.
 
+A program that prints no number with a point asks for `INTEGER_PRINTF` in `saturn_add_disc` (#1031) and has picolibc's
+integer `printf` and `scanf`, 7 to 9 KB of high work RAM less: `%f`, `%e` and `%g` then print `*float*`. The disc
+`stdio_out_integer` is the same program with it, and the check compares its texts and its size.
+
 ```
 python3 sdk/tests/stdio.py build/sdk
 ```
