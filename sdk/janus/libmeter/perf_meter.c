@@ -1,9 +1,10 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     03-12-2026 (#29: a frame of more than 999 fields shows ">999")
+ *    Modified:     24-12-2026 (0.1.3: a memory row walks its own heap alone, #605);
+ *                  03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
  *
  *    It measures with what Janus has: the FRT counters (cpu/perf.h, #114), the job system's (cpu/job.h, #49), the
@@ -732,9 +733,8 @@ _buttons_pressed(void)
 	return false;
 }
 
-// What a heap has free, from mm_stats_walk.
+// What a heap has free, from its blocks.
 typedef struct heap {
-	mm_stats_type_t type;
 	bool found;
 	uint32_t free;
 } heap_t;
@@ -743,10 +743,6 @@ static void
 _heap_walker(const mm_stats_walk_entry_t *entry)
 {
 	heap_t * const heap = entry->work;
-
-	if (entry->pool_type != heap->type) {
-		return;
-	}
 
 	heap->found = true;
 	if (!entry->used) {
@@ -757,9 +753,9 @@ _heap_walker(const mm_stats_walk_entry_t *entry)
 static bool
 _heap_free_get(mm_stats_type_t type, uint32_t *free)
 {
-	heap_t heap = { .type = type };
+	heap_t heap = { 0 };
 
-	mm_stats_walk(_heap_walker, &heap);
+	mm_stats_type_walk(type, _heap_walker, &heap);
 	*free = heap.free;
 
 	return heap.found;

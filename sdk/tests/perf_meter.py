@@ -5,9 +5,10 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.5.0
+Version:      0.6.0
 Created:      30-11-2026
-Modified:     24-12-2026 (0.5.0: each wait has its own marks, and an interrupt at a wait's edge is measured, #555),
+Modified:     24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
+              24-12-2026 (0.5.0: each wait has its own marks, and an interrupt at a wait's edge is measured, #555),
               16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: the discs in threads, --jobs, the run's standard per thread, #612; the tree's Janus, #622)
 Author:       Sebastian Toyos
@@ -55,13 +56,17 @@ puts it inside. Each one is listed, and there can't be more than that rate expla
 finds none, and nothing is allowed.
 The microseconds on the screen are exact: they are the recorded ticks', by the SMPC manual's clock (ST-169-R1 p. 3).
 
+THE WALKS (#605). perf_meter_walks counts, in a copy of Janus's tlsf.c, how often one page of the meter walks each heap:
+the three the page shows once each, and Janus's own never. It needs the cartridge, so it takes ram-1m if --cart is none.
+
 THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names:
 - stale: the load changes and the meter doesn't see it. The program keeps the first frame's times, and reads the
   memory before it takes any;
 - wrong_counter: the library reads the FRT's FRC alone, 16 bits with no wraps. Every frame over 65536 ticks is a
   whole number of them short;
 - colours: hiding the text doesn't give the program its 16 colours back;
-- shown: the last dump is taken with the text still shown, as A isn't pressed again.
+- shown: the last dump is taken with the text still shown, as A isn't pressed again;
+- walks: each memory row walks every heap, as before #605.
 
     py sdk/tests/perf_meter.py <repository's build of the sdk> [--control NAME] [--keep FOLDER] [--build-only]
         [--cart ram-1m|ram-4m|none] [--jobs N] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -185,6 +190,11 @@ VDP1_CHAR_BLOCK = 32
 LOOP_CYCLES = 8
 LOOP_TOLERANCE = 0.01
 
+# The walks of one page by heap, in mm_stats_type_t's order (mm/mm_stats.h): Janus's own isn't on the page. walks.c shows
+# one page and is done well before this frame.
+WALKS = [("Janus's own heap", 0), ("the program's heap", 1), ("low work RAM's heap", 1), ("the cartridge's heap", 1)]
+WALKS_FRAME = 1000
+
 # screen.c's dumps, by the frames they are taken at, and the presses of A between them.
 SCREEN_BEFORE, SCREEN_SHOWN, SCREEN_AFTER = 1180, 1300, 1420
 SCREEN_PRESSES = (1190, 1310)
@@ -218,6 +228,11 @@ CONTROLS = {
 	"shown": ("perf_meter_screen", [
 		r"FAIL screen: hidden again, the VDP2's registers: \d+ bytes differ, from 21H to 21H$",
 		r"FAIL screen: hidden again, colour RAM: \d+ bytes differ, from FE0H to FFFH$"]),
+	"walks": ("perf_meter_walks_all", [
+		r"FAIL walks: a page walks Janus's own heap 3 times, not 0$",
+		r"FAIL walks: a page walks the program's heap 3 times, not 1$",
+		r"FAIL walks: a page walks low work RAM's heap 3 times, not 1$",
+		r"FAIL walks: a page walks the cartridge's heap 3 times, not 1$"]),
 }
 
 
@@ -1050,6 +1065,29 @@ def screen(report, run, disc, out, build_dir, control):
 		f"meter ({distinct} colours)")
 
 
+# ============================================================================
+#   THE WALKS OF THE HEAPS
+# ============================================================================
+def walks(report, names, run, disc, out, build_dir, cart):
+	out.mkdir(parents=True, exist_ok=True)
+	code, lines, stderr = framecheck.run_emulator(run, build_dir / (disc + ".cue"), WALKS_FRAME, out / "frame.png", None,
+		out / "dump", extra_args=["--cart", cart if CART_SIZES[cart] else "ram-1m"])
+	if code != 0:
+		raise RuntimeError(f"{disc}: exit {code}: " + " ".join(lines) + stderr[-500:])
+	vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
+
+	def word(i):
+		at = names["TEST_RECORD_OFFSET"] + 4 * i
+		return int.from_bytes(vram[at:at + 4], "big")
+
+	if word(names["TEST_W_DONE"]) != names["TEST_DONE"]:
+		raise RuntimeError(f"{disc} never wrote its record in {WALKS_FRAME} frames")
+	for t, (heap, want) in enumerate(WALKS):
+		got, blocks = (word(names["TEST_W_WALKS"] + names["TEST_WALK_WORDS"] * t + k) for k in range(2))
+		report.check(got == want, f"walks: a page walks {heap} {got} times, {blocks} blocks",
+			f"walks: a page walks {heap} {got} times, not {want}")
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The performance meter's test (issue #29).")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
@@ -1088,7 +1126,7 @@ def main():
 			return 0
 
 		discs = [CONTROLS[args.control][0]] if args.control else [
-			"perf_meter_times", "perf_meter_screen", "perf_meter_screen_mode0"]
+			"perf_meter_times", "perf_meter_walks", "perf_meter_screen", "perf_meter_screen_mode0"]
 
 		# A disc is a piece (#612): its own folder (run-<disc>) and its own report, the reports' FAIL lines added up
 		# in the discs' order. A disc that can't be read ends the test, as the loop's return did.
@@ -1099,6 +1137,8 @@ def main():
 			try:
 				if disc.startswith("perf_meter_screen"):
 					screen(own, run, disc, out, build_dir, args.control)
+				elif disc.startswith("perf_meter_walks"):
+					walks(own, names, run, disc, out, build_dir, args.cart)
 				else:
 					times(own, names, steps, run, disc, out, build_dir, entries, args.cart)
 			except (RuntimeError, OSError, StopIteration) as e:

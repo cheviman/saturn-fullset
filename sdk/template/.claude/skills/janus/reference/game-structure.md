@@ -186,7 +186,7 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 - **A RAM cartridge (1 or 4 MB) only caches**, unless the game is made to require one:
   `dram_cart_init()`, then `dram_cart_heap_present()` and `dram_cart_malloc()` (`<mm/dram_cart_heap.h>`). With it,
   keep what was read so the next mode reads less; without it, the game runs the same, slower to load.
-- Plan each mode's budget per zone; the heaps' use walks with `mm_stats_walk`, VDP1 VRAM's with
+- Plan each mode's budget per zone; the heaps' use walks with `mm_stats_type_walk`, VDP1 VRAM's with
   `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get` (sdk/README.md, "Memory zones").
 
 ## 8. The numbers to measure before calling a disc ready

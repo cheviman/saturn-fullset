@@ -3424,9 +3424,13 @@ one used block is the program's (#388). //? The cartridge is the native's, measu
 The jobs on the slave are known on every frame but the first after a `cpu_jobs_init`, which turns the job counters
 off and whose jobs ran untimed (#390); its control marks the second frame unknown too, and must be found.
 
+`perf_meter_walks` counts the walks of each heap one page of the meter makes, in a copy of Janus's `tlsf.c` (#605): the
+three heaps on the page once each and Janus's own never.
+
 Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
 program takes any (the sound RAM before its driver, the cartridge before `dram_cart_init`), `wrong_counter` reads FRC
-without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
+without its wraps, `colours` doesn't give the colours back, `shown` leaves the meter on, and `walks` walks every heap
+for each memory row:
 
 ```
 python3 sdk/tests/perf_meter.py build/sdk
@@ -3434,6 +3438,7 @@ python3 sdk/tests/perf_meter.py build/sdk --control stale
 python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
 python3 sdk/tests/perf_meter.py build/sdk --control colours
 python3 sdk/tests/perf_meter.py build/sdk --control shown
+python3 sdk/tests/perf_meter.py build/sdk --control walks
 ```
 
 With `--bios eur` it runs on PAL (#29): the events' window starts earlier, as the program's first frame comes at
@@ -4308,8 +4313,8 @@ py sdk/tests/smpc_no_multitap.py build/sdk
 py sdk/tests/smpc_no_multitap.py build/sdk --control
 ```
 
-What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
-as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
+What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_type_walk`, one heap a
+call (the cartridge's is `MM_STATS_TYPE_DRAM_CART`; `mm_stats_walk` walks them all, #605), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
 0 when it is full and before the driver, so `scsp_sound_loaded` tells the two apart. The VDP2 keeps no record of what
 is in its memories, so `vdp2/usage.h` counts what it is told, once where it overlaps: dbgio's own while it is
 started, the colour RAM the libraries' palettes take (what they tell dbgio, #355), and the ranges a program adds with
