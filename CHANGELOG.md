@@ -292,6 +292,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 - liblayer2d: `texture_cache_peek`, a texture cache's entry without marking it used (#959).
 - libmic3d: a face that crosses the sides of a portal's rectangle is drawn inside it alone, by the VDP1's user
   clipping, and one wholly outside it isn't drawn; `RENDER_CULL_PORTAL_FACES` turns it off (#1016).
+- libmic3d: a command inserted in a portal (`render_cmdt_insert`) is drawn inside its rectangle, as the faces are
+  (#1021).
+- libmic3d: its render state is laid out in the order it is read, and a frame draws up to 1 % faster on the native
+  (#1018).
 
 ### Changed
 
