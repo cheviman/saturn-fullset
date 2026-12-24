@@ -1,0 +1,25 @@
+{
+ "name": "village",
+ "image": "village_tiles.png",
+ "imagewidth": 60,
+ "imageheight": 30,
+ "tilewidth": 8,
+ "tileheight": 8,
+ "margin": 1,
+ "spacing": 2,
+ "columns": 6,
+ "tilecount": 18,
+ "type": "tileset",
+ "version": "1.10",
+ "tiledversion": "1.10.2",
+ "tiles": [
+  {
+   "id": 2,
+   "type": "ground"
+  },
+  {
+   "id": 3,
+   "type": "dirt"
+  }
+ ]
+}

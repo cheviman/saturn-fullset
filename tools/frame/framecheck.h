@@ -3,9 +3,9 @@
  *    Description:  The SDK's frame check, once (#658): a frame against expected.json, the whole frame against a
  *                  reference PNG (its pixels of alpha 0 left undecided, #120) and/or named regions, in 5 bits a
  *                  channel. janus check and sdk/tests/framecheck.py (through janus framecheck) both judge with it.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      12-12-2026
- *    Modified:     17-12-2026 (0.1.1: fc_load_expected_json and fc_load_png, #860), 12-12-2026
+ *    Modified:     24-12-2026 (0.2.0: fc_expected_picture, #690), 17-12-2026 (0.1.1: fc_load_expected_json and fc_load_png, #860), 12-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -70,5 +70,10 @@ int fc_write_png(const char *path, int w, int h, const unsigned char *rgba);
 /* Where the frame differs: the marked pixels in FC_DIFF_MARK, every other pixel the frame's own at a third of its
    brightness, so the marks stand out on any picture and the picture is still recognisable. */
 void fc_diff_picture(int w, int h, const unsigned char *rgba, const unsigned char *marks, unsigned char *out);
+
+/* The frame as it should be: the frame's own pixels, and where marks says one is wrong the reference's, the region's
+   colour, or the first of an allowed region's, which it can't know better. w x h is the frame's, as fc_check had it. */
+void fc_expected_picture(const fc_expected *e, int w, int h, const unsigned char *rgba, const unsigned char *marks,
+	unsigned char *out);
 
 #endif

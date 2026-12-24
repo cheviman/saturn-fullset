@@ -104,7 +104,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `stopMusic(void)` — stops music; notes end as instruments do. Cost like `playSound`.
 
 ## Animations
-- `Animation` — struct { first, count, ticks, loop, elapsed }; game fills first four, elapsed is layer's.
+- `Animation` — struct { first, count, ticks, loop, elapsed, steps }; game fills first four, elapsed is layer's. With `steps` (count of them), frames in any order each with its own length, `ticks` not read.
+- `AnimationStep` — struct { frame, end }; end = game frames from the animation's start to the step's end. `saturn_add_asset(... FORMAT animation)` writes them from an Aseprite sprite's tags: `Animation walk = hero_moves[HERO_MOVES_WALK];`.
 - `updateAnimation(Animation *animation)` — advances animation by one game frame. ~100 cycles; no chip. Assert on count/ticks = 0.
 - `resetAnimation(Animation *animation)` — resets to start. ~100 cycles; no chip.
 - `getAnimationFrame(const Animation *animation)` — returns current sheet frame. ~100 cycles; no chip.

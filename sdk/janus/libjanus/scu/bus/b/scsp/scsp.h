@@ -295,6 +295,93 @@ int32_t scsp_sound_stop(uint8_t slot);
 /// @endcode
 int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 
+/* The pitch of a slot while it plays (#999): its OCT and FNS alone change, so the sample goes on from where it is, faster
+ * or slower, and nothing is keyed. The next scsp_sound_play() on the slot sets its own.
+ *
+ * Several changes at once: scsp_sound_changes_set() sends up to SCSP_SOUND_CHANGES_MAX (4) of them in one command, so the
+ * 32 slots' in 8 of the 15 the queue holds, all of them or none. It is what a program that moves many voices every frame
+ * calls, once a frame. The driver takes a command in a few samples' time, so the queue is empty again by the next frame;
+ * if it isn't (a long sample's play copies its ring first), the call returns SCSP_SOUND_ERROR_QUEUE_FULL and queues
+ * nothing: keep going, and send the values of the next frame then, not the old ones. A slide loses a step so, and never
+ * falls behind. Only the last of a slot's changes in a frame is heard: send one a slot.
+ *
+ * The two slots of a stereo sound are changed one right after the other, not in the same sample. Keep them in one call, side
+ * by side: //? how many samples apart the 68000 of the console writes them isn't measured, and what they are apart stays
+ * between the two until they are played again. A long sample's ring (SCSP_SOUND_SAMPLES_MAX) is refilled at the pace the
+ * slot plays it: a higher pitch leaves the 68000 less time, as a play at that pitch does. A song's voices are the song's:
+ * its next event sets the slot again. */
+/// @brief One slot's change for scsp_sound_changes_set().
+typedef struct scsp_sound_change {
+	/// @brief The slot, 0 to 31.
+	uint8_t slot;
+	/// @brief True to change the pitch: oct and fns.
+	bool pitch;
+	/// @brief True to change the level and place: level and pan.
+	bool place;
+	/// @brief The octave, -8 to 7, as scsp_sound_play_t's.
+	int8_t oct;
+	/// @brief The frequency number, 0 to 1023, as scsp_sound_play_t's.
+	uint16_t fns;
+	/// @brief TL: 0 the loudest, each step about 0.4 dB down.
+	uint8_t level;
+	/// @brief DIPAN: 0 the centre, 0x01-0x0F the right, 0x11-0x1F the left.
+	uint8_t pan;
+} scsp_sound_change_t;
+
+/// @brief Queues the pitch of slot, while it plays: the sample goes on from where it is. It returns before the
+/// driver executes it.
+/// @param slot The slot, 0 to 31.
+/// @param oct The octave, -8 to 7.
+/// @param fns The frequency number, 0 to 1023: with oct, the rate is 2^oct * (1024 + fns) / 1024 of the sample's own.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t slot = 0;
+/// uint16_t fns = 512; // a fifth up
+/// int32_t err = scsp_sound_pitch_set(slot, 0, fns);
+/// if (err != SCSP_SOUND_OK) {
+/// 	return;
+/// }
+/// @endcode
+int32_t scsp_sound_pitch_set(uint8_t slot, int8_t oct, uint16_t fns);
+/// @brief Queues the changes of several slots, all of them or none: a frame's slides and levels in one call. It
+/// returns before the driver executes them.
+/// @param changes The changes, each its slot's pitch, its level and place, or both.
+/// @param count How many: SCSP_SOUND_CHANGES_MAX go in each command, and the queue holds 15.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED. But for SCSP_SOUND_OK, nothing was queued.
+/// @details With the queue full, send the next frame's values then, not these again.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_change_t changes[2] = {
+/// 	{ .slot = 0, .pitch = true, .oct = 0, .fns = 100 },
+/// 	{ .slot = 1, .pitch = true, .oct = -1, .fns = 0, .place = true, .level = 16, .pan = 0 }
+/// };
+/// int32_t err = scsp_sound_changes_set(changes, 2);
+/// if (err == SCSP_SOUND_ERROR_QUEUE_FULL) {
+/// 	return; // the next frame's go instead
+/// }
+/// @endcode
+int32_t scsp_sound_changes_set(const scsp_sound_change_t *changes, uint32_t count);
+
+/* The queue has one writer (#935, 24-12-2026): an interrupt handler that queued a command in the middle of the
+ * program's would take the same entry. So a handler asks this first, and with true leaves its command for the next
+ * interrupt; with false the program isn't in one, and doesn't go on until the handler ends. */
+/// @brief Whether the program is in the middle of queueing a command: for an interrupt handler that would queue one.
+/// @return true, and the handler must leave its command for another interrupt; or false, and it may queue it.
+///
+/// ### Example
+/// @code{.c}
+/// // In the vertical blank's handler
+/// if (!scsp_sound_queueing()) {
+/// 	scsp_sound_stop(0);
+/// }
+/// @endcode
+bool scsp_sound_queueing(void);
+
 /* The CD's audio (#108): the CD block sends a playing audio track's samples straight to the SCSP's external
  * input, with no CPU and no sound RAM (cd_block_cdda_play()); this sets how loud each of its two channels
  * reaches the DAC and where. channel is SCSP_SOUND_CDDA_LEFT or SCSP_SOUND_CDDA_RIGHT; level is EFSDL, 0
@@ -325,7 +412,8 @@ int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 int32_t scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan);
 
 /* A song (#107): the image satasset's song format writes from a .mid and its .sf2 (saturn_add_asset(<program> <file.mid>
- * FORMAT song SOUNDFONT <file.sf2>), copied into sound RAM, the samples its notes play inside it. The tool resolved
+ * FORMAT song SOUNDFONT <file.sf2>), or from a tracker's module (<file.xm> FORMAT song, #707), copied into sound RAM,
+ * the samples its notes play inside it. The tool resolved
  * every note (its sample, pitch, level, place and voice); the driver keys the voices on and off at the notes' times on
  * the SCSP's timer A, up to a tick (SCSP_SONG_TICK_SAMPLES samples, 5.8 ms) late. One song plays at a time. */
 /// @brief A loaded song: its address and size in sound RAM, its voices and tracks.
@@ -336,8 +424,10 @@ typedef struct scsp_sound_song {
 	uint32_t size;		/* bytes */
 	/// @brief Number of voices the song plays on at once.
 	uint16_t voices;	/* the slots it plays on at once: voice v on the play's first slot + v */
-	/// @brief Number of tracks in the .mid; bit t of scsp_sound_song_tracks_set()'s mask is track t.
-	uint16_t tracks;	/* the .mid's tracks: bit t of scsp_sound_song_tracks_set()'s mask is track t */
+	/// @brief Number of tracks in the .mid, or channels in the module; bit t of scsp_sound_song_tracks_set()'s mask is
+	/// track t.
+	uint16_t tracks;	/* the .mid's tracks, or the module's channels: bit t of
+				 * scsp_sound_song_tracks_set()'s mask is track t */
 } scsp_sound_song_t;
 
 /* Copies the image (size bytes, 2-aligned, as satasset writes it) into sound RAM after what was loaded before, and
@@ -615,6 +705,114 @@ bool scsp_sound_feed_played_get(const scsp_sound_feed_t *feed);
 /// int32_t err = scsp_sound_feed_stop(&feed);
 /// @endcode
 int32_t scsp_sound_feed_stop(scsp_sound_feed_t *feed);
+
+/* A sound in the program's memory played as it is (#935, Sebastian Toyos, 24-12-2026): any length, 8 or 16 bits, one
+ * channel or two, through a feed that an update a frame keeps ahead of the slot. The memory is read while it plays.
+ *
+ * Cost. Sound RAM: 65,560 bytes for each scsp_sound_pcm_t, taken at its first play and kept until scsp_sound_init(). It
+ * starts some updates after the call. Three blocks of 4,096 samples, or the whole of a shorter sound, are written first, a
+ * block an update; and the driver clears the feed's ring before that, 7 frames of one channel and 13 of two on the native,
+ * but it does it at the end of a sound for the next one: only the first, or one with other channels or slot, waits. Its end is known a block at a time: up to 4,096
+ * samples after the last one, 93 ms at 44,100 Hz. */
+/// @brief The samples of a sound in the program's memory, signed and big-endian.
+typedef struct scsp_sound_pcm_data {
+	/// @brief The first sample of each channel: the left and the right, or one.
+	const void *samples[SCSP_SOUND_FEED_CHANNELS_MAX];
+	/// @brief The samples of a channel.
+	uint32_t count;
+	/// @brief true for samples of 8 bits.
+	bool pcm8b;
+} scsp_sound_pcm_data_t;
+
+/// @brief A sound played from memory: zeroed before its first play, as a static one is.
+typedef struct scsp_sound_pcm {
+	/// @brief Its feed.
+	scsp_sound_feed_t feed;
+	/// @brief What it plays.
+	scsp_sound_pcm_data_t data;
+	/// @brief Its pitch, level and pan.
+	scsp_sound_play_t play;
+	/// @brief The samples of a channel already in the feed.
+	uint32_t at;
+	/// @brief The scsp_sound_init() its sound RAM is from.
+	uint32_t starts;
+	/// @brief What its slots were given to when its feed was opened.
+	uint16_t takes[SCSP_SOUND_FEED_CHANNELS_MAX];
+	/// @brief The channels its feed is open for, waiting for another sound; 0 for none.
+	uint8_t ready;
+	/// @brief Whether it plays, for scsp_pcm.c.
+	volatile uint8_t state;
+} scsp_sound_pcm_t;
+
+/// @brief Plays samples of the program's memory. The updates after it start them.
+/// @chip SCSP, through the driver's mailbox
+/// @param pcm The sound; one that plays stops first.
+/// @param slot The slot, 0 to 31; two channels take the next one too. Another sound played on them ends this one.
+/// @param channels 1 or 2.
+/// @param data What to play. The samples stay where they are until it ends.
+/// @param play The pitch, the level and the pan; two channels play left and right, whatever the pan. Its loop isn't used.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_NO_ROOM, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+///
+/// ### Example
+/// @code{.c}
+/// extern const int16_t shot[8192]; // the program's own
+/// static scsp_sound_pcm_t pcm;
+///
+/// const scsp_sound_pcm_data_t data = { .samples = { shot }, .count = 8192 };
+/// const scsp_sound_play_t play = { .oct = -1 }; // 22050 Hz
+///
+/// scsp_sound_pcm_play(&pcm, 0, 1, &data, &play);
+/// @endcode
+int32_t scsp_sound_pcm_play(scsp_sound_pcm_t *pcm, uint8_t slot, uint8_t channels, const scsp_sound_pcm_data_t *data,
+    const scsp_sound_play_t *play);
+
+/// @brief Copies the sound's next samples to sound RAM, and starts and ends it. Once a frame.
+/// @param pcm The sound.
+/// @details It may be called from the vertical blank's handler, over any call of the program's to these functions. It
+/// copies up to 4,096 samples of a channel before the start, and 1,536 after it.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm; // from scsp_sound_pcm_play
+/// scsp_sound_pcm_update(&pcm);
+/// @endcode
+void scsp_sound_pcm_update(scsp_sound_pcm_t *pcm);
+
+/// @brief Whether the sound plays, from its play to its end.
+/// @param pcm The sound.
+/// @return false before a play, after its end or a stop, and after scsp_sound_init().
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm;
+/// bool playing = scsp_sound_pcm_playing(&pcm);
+/// @endcode
+bool scsp_sound_pcm_playing(const scsp_sound_pcm_t *pcm);
+
+/// @brief Stops the sound.
+/// @param pcm The sound.
+/// @return SCSP_SOUND_OK, also when nothing plays, or SCSP_SOUND_ERROR_QUEUE_FULL, and it goes on.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm;
+/// scsp_sound_pcm_stop(&pcm);
+/// @endcode
+int32_t scsp_sound_pcm_stop(scsp_sound_pcm_t *pcm);
+
+/// @brief Changes the pitch, the level and the pan of the sound while it plays.
+/// @param pcm The sound.
+/// @param play What it plays with from now on, as in scsp_sound_pcm_play().
+/// @return SCSP_SOUND_OK, also when nothing plays, SCSP_SOUND_ERROR_ARGUMENT or SCSP_SOUND_ERROR_QUEUE_FULL.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm;
+/// const scsp_sound_play_t play = { .oct = 0, .level = 16 }; // 44100 Hz, 6 dB down
+/// scsp_sound_pcm_change(&pcm, &play);
+/// @endcode
+int32_t scsp_sound_pcm_change(scsp_sound_pcm_t *pcm, const scsp_sound_play_t *play);
 
 /* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
 /// @brief The commands the driver has executed since scsp_sound_init(), modulo 65536.

@@ -1,9 +1,10 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.1.3
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.1.3: a memory row walks its own heap alone, #605);
+ *    Modified:     24-12-2026 (0.2.1: a memory row walks its own heap alone, #605);
+ *                  24-12-2026 (0.2.0: vdp1_sync_draw_wait is a wait, #890);
  *                  03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
  *
@@ -405,6 +406,17 @@ vdp1_sync_wait(void)
 
 	__janus_vdp1_sync_wait();
 	_wait_end(from);
+}
+
+bool
+vdp1_sync_draw_wait(uint16_t count)
+{
+	const part_t from = _wait_begin();
+	const bool idle = __janus_vdp1_sync_draw_wait(count);
+
+	_wait_end(from);
+
+	return idle;
 }
 
 void

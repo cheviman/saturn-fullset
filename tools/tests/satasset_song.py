@@ -93,6 +93,10 @@ RELEASE_PITCHES = {"release-changes": [(480, 0), (2000, 0)],
 	"release-taken": [(480, 0), (2000, 0), (4400, 0)]}
 SAMPLES_PER_TICK = 500000 * 44100 / (PPQ * 1000000)
 
+# A gap that takes two WAITs, 2 x 65,535 samples and one more: counted in 65,536s it takes one, and the events ended
+# inside the points (found by the review of #707). 131,071.2 samples.
+GAP_TICKS, GAP_TEMPO, GAP_SAMPLES = 2853, 500044, 131071
+
 
 def _driver(version):
 	"""The driver image: zeros, DRIVER_END at 0x400, the version word at 0x404."""
@@ -161,6 +165,30 @@ def _mid_bends(notes, bends):
 		events.append((tick, bytes([0xE0, value & 0x7F, value >> 7])))
 	events.sort(key=lambda e: e[0])
 	return make_song.smf_bytes([events], PPQ)
+
+
+def _mid_gap():
+	"""A one-track MIDI whose first note comes GAP_SAMPLES after its start: GAP_TICKS at a tempo of GAP_TEMPO us a quarter."""
+	return make_song.smf_bytes([[(0, b"\xFF\x51\x03" + GAP_TEMPO.to_bytes(3, "big")), PROG_CHANGE,
+		(GAP_TICKS, bytes([0x90, 60, 100])), (GAP_TICKS + 480, bytes([0x80, 60, 0]))]], PPQ)
+
+
+def _events_end(c_text):
+	"""Where the image's events end, where its first zone's points start, and the first KEY_ON's time in samples."""
+	m = re.search(r"\{(.*)\}", c_text or "", re.S)
+	image = bytes(int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{2})", m.group(1))) if m else b""
+	if len(image) < H_EVENTS + 4:
+		return None
+	zones, at = (int.from_bytes(image[o:o + 4], "big") for o in (H_ZONES, H_EVENTS))
+	time, first = 0, None
+	while at + EVENT_SIZE <= len(image):
+		time += int.from_bytes(image[at:at + 2], "big")
+		op = (int.from_bytes(image[at + 2:at + 4], "big") >> OP_SHIFT) & OP_MASK
+		first = time if op == OP_KEY_ON and first is None else first
+		at += EVENT_SIZES.get(op, EVENT_SIZE)
+		if op == OP_END:
+			return at, int.from_bytes(image[zones:zones + 4], "big"), first
+	return None
 
 
 def _pitch_events(c_text):
@@ -292,4 +320,10 @@ def check(run, tmp):
 		if r.returncode or got != RELEASE_PITCHES[name]:
 			fails.append(f"song {name}: exit {r.returncode}, stderr {r.stderr!r}, PITCH events (tick, voice) {got}, "
 				f"{RELEASE_PITCHES[name]} expected")
+	# 14. A gap of two WAITs and a sample: the events end where the points start.
+	d, r = _case(run, tmp, "gap", _mid_gap(), _tone_sf2(), SYMBOL)
+	got = _events_end(_read(os.path.join(d, "out.c"))) if r.returncode == 0 else None
+	if got is None or got[0] != got[1] or got[2] != GAP_SAMPLES:
+		fails.append(f"song gap: exit {r.returncode}, stderr {r.stderr!r}: the events' end, the points' start and the first note "
+			f"are {got}, the first two equal and {GAP_SAMPLES} expected")
 	return fails

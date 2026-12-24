@@ -5,9 +5,9 @@
  *                  zone) a voice; and what changes a note while it sounds (#203): pitch bends, volume, expression
  *                  and pan as PITCH and LEVEL events, the sustain pedal as a later key off, each change reaching a
  *                  note's release too (#208). song.c lays the result out as the song image (scsp/song.h).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      25-11-2026
- *    Modified:     22-12-2026 (song_lower: the zones' points at a lower rate, #974); 27-11-2026
+ *    Modified:     24-12-2026 (0.6.0: 8-bit zones and zones that start inside a sample, for a module, #707); 22-12-2026 (song_lower: the zones' points at a lower rate, #974); 27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The rules are the song format's (docs/decisions.md), and sdk/tests/song_reference.py states them again from the
@@ -83,12 +83,11 @@
 #define DIPAN_STEPS_MAX			15
 #define DIPAN_LEFT			0x10
 // LPCTL's normal loop, in the control word's bits 6-5 (ST-077-R2 p. 38, Table 4.14).
-#define CONTROL_LOOP			(1 << 5)
+#define CONTROL_LOOP			SONG_CONTROL_LOOP
 // The .sf2's points are 16-bit.
 #define POINT_SCALE			32768.0f
-#define POINT_BYTES			2
 // A slot reaches LEA, a 16-bit count of samples from SA (ST-077-R2 p. 37).
-#define SLOT_POINTS_MAX			0x10000
+#define SLOT_POINTS_MAX			SONG_SLOT_POINTS_MAX
 
 // The volume envelope (#202), as the console runs it (docs/decisions.md, 26-11-2026): at rate R, with KRS FH (off,
 // as satasset writes it) the attenuation moves a step every 2^(13 - R/2) samples for even R and 2/3 of the even rate
@@ -210,8 +209,8 @@ pitch_step(const Sf2Zone *z, double bend)
 
 // The slot's $10 word for a step of that many points: 2^OCT * (1024 + FNS) / 1024 of them, at 44,100 Hz (ST-077-R2
 // p. 73).
-static uint16_t
-pitch_word(double ratio, uint32_t *clamped)
+uint16_t
+song_pitch_word(double ratio, uint32_t *clamped)
 {
 	int oct = (int)floor(log2(ratio));
 	int fns = (int)rint((ratio / ldexp(1.0, oct) - 1.0) * FNS_ONE);
@@ -240,6 +239,25 @@ pan_steps(double x)
 	}
 	int steps = (int)rint(-20.0 * log10(1.0 - x) / DIPAN_STEP_DB);
 	return steps > DIPAN_STEPS_MAX ? DIPAN_STEPS_MAX : steps;
+}
+
+// TL and DIPAN for a gain on each side: TL the louder's, DIPAN what the other is under it (#707).
+uint16_t
+song_level_word(double left, double right)
+{
+	const double most = left > right ? left : right;
+	const double least = left > right ? right : left;
+	int tl = TL_MAX, dipan = 0;
+
+	if (most > 0.0) {
+		tl = (int)rint(-TL_STEPS_PER_HALVING * log2(most));
+		tl = tl < 0 ? 0 : (tl > TL_MAX ? TL_MAX : tl);
+		dipan = pan_steps(1.0 - least / most);
+		if (dipan != 0 && left > right) {
+			dipan |= DIPAN_LEFT;
+		}
+	}
+	return (uint16_t)((unsigned)tl << SCSP_SONG_TL_SHIFT | (unsigned)dipan);
 }
 
 // TL and DIPAN for a zone at a note-on, by the song format's rule (docs/decisions.md).
@@ -326,6 +344,7 @@ zone_index(const char *mid_path, const Sf2 *sf2, const Sf2Zone *z, Song *song, s
 	const int loop = (z->sample_modes == 1 || z->sample_modes == 3) && z->loop_end > z->loop_start;
 	n.start = z->start;
 	n.points = NULL;
+	n.skip = 0;
 	n.sample = z->sample;
 	if (loop) {
 		n.count = z->loop_end - z->start + 1;
@@ -398,7 +417,7 @@ changes_add(Entry *entries, size_t entry_n, uint8_t channel, uint32_t t, uint8_t
 			continue;
 		}
 		const double step = (op == SCSP_SONG_OP_PITCH) ? pitch_step(&en->src, bend) : 0.0;
-		const uint16_t now = (op == SCSP_SONG_OP_PITCH) ? pitch_word(step, &clamped)
+		const uint16_t now = (op == SCSP_SONG_OP_PITCH) ? song_pitch_word(step, &clamped)
 			: level_word(&en->src, volume, expression, pan);
 		uint16_t *mine = (op == SCSP_SONG_OP_PITCH) ? &en->pitch_now : &en->level_now;
 		if (now == *mine) {
@@ -608,7 +627,7 @@ song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 				en->note = (uint32_t)note_n;
 				en->src = zones[z];
 				en->step = pitch_step(&zones[z], bend_cents(bend[c], bend_semitones[c], bend_cents_[c]));
-				en->pitch = pitch_word(en->step, &song->pitch_clamped);
+				en->pitch = song_pitch_word(en->step, &song->pitch_clamped);
 				en->level = level_word(&zones[z], volume[c], expression[c], pan[c]);
 				en->pitch_now = en->pitch;
 				en->level_now = en->level;
@@ -786,6 +805,12 @@ out:
 	return failed;
 }
 
+uint32_t
+song_point_bytes(const SongZone *zone)
+{
+	return (zone->control & SONG_CONTROL_PCM8B) ? 1 : 2;
+}
+
 size_t
 song_points_owner(const Song *song, size_t i)
 {
@@ -805,7 +830,7 @@ song_points_bytes(const Song *song)
 	uint32_t bytes = 0;
 	for (size_t i = 0; i < song->zone_count; i++) {
 		if (song_points_owner(song, i) == i) {
-			bytes += song->zones[i].count * POINT_BYTES;
+			bytes += song->zones[i].count * song_point_bytes(&song->zones[i]);
 		}
 	}
 	return bytes;
@@ -842,7 +867,7 @@ zone_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Son
 	sample.samples = values;
 	// The zone's last point with a loop is the loop's first again, which rate_lower puts itself.
 	sample.count = loops ? old.count - 1 : old.count;
-	sample.loop = loops ? old.lsa : RATE_NO_LOOP;
+	sample.loop = loops ? old.lsa + old.skip : RATE_NO_LOOP;
 	sample.rate = from->rate;
 	// No bound: OCT goes up to 7, so a slot plays any rate a .sf2 has.
 	sample.ceiling = UINT32_MAX;
@@ -870,12 +895,16 @@ zone_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Son
 		}
 		z->points = points;
 		z->count = result.count;
-		z->lsa = (uint16_t)(loops ? result.loop : 0);
-		z->lea = (uint16_t)(result.count - 1);
 		rates[j].part = (double)result.up / result.down;
+		// Where a sample offset starts it, at the new rate: the point nearest, the loop's first at the latest.
+		const uint32_t last = loops ? result.loop : result.count - 1;
+		z->skip = (uint32_t)lrint(z->skip * rates[j].part);
+		z->skip = z->skip > last ? last : z->skip;
+		z->lsa = (uint16_t)(loops ? result.loop - z->skip : 0);
+		z->lea = (uint16_t)(result.count - 1 - z->skip);
 	}
 	printf("satasset: %s: %s: %s, %lu bytes (from %lu)\n", mid_path, from->name, text,
-		(unsigned long)result.count * POINT_BYTES, (unsigned long)old.count * POINT_BYTES);
+		(unsigned long)result.count * song_point_bytes(&old), (unsigned long)old.count * song_point_bytes(&old));
 	return 0;
 }
 
@@ -925,7 +954,7 @@ song_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Son
 			continue;
 		}
 		ev->step *= rates[sounding[ev->voice]].part;
-		ev->pitch = pitch_word(ev->step, (ev->op == SCSP_SONG_OP_KEY_ON) ? &song->pitch_clamped : &bends);
+		ev->pitch = song_pitch_word(ev->step, (ev->op == SCSP_SONG_OP_KEY_ON) ? &song->pitch_clamped : &bends);
 	}
 	free(rates);
 	if (clipped != 0) {

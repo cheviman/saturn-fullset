@@ -6,9 +6,11 @@
 #               check is janus framecheck's (tools/frame/framecheck.c, #658), the one janus check runs in a project
 #               outside this repository, so htmlsaturn's frame.mjs, the native chevoz_headless and an SDK user's
 #               disc are judged alike. Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.4.1
+# Version:      0.5.1
 # Created:      22-11-2026
-# Modified:     21-12-2026 (0.4.1: the headless's stamp checked against emu/, whose root its paths start at since
+# Modified:     24-12-2026 (0.5.1: report_open's holds, for replay_check.py's report, #1002),
+#               24-12-2026 (0.5.0: --report, what a failed check leaves for a pull request's comment, #690),
+#               21-12-2026 (0.4.1: the headless's stamp checked against emu/, whose root its paths start at since
 #               cheviman/saturn-chevoz#300),
 #               16-12-2026 (0.4.0: the tests run the native's own drive, the console's, and count from its boot, #832),
 #               16-12-2026 (0.3.0: the native's drive, --drive or [emulator] drive, ode for the tests until #832, #634),
@@ -386,11 +388,34 @@ def outputs_written(png, dump_dir=None):
 	return not dump_dir or (Path(dump_dir).is_dir() and any(e.is_file() for e in Path(dump_dir).iterdir()))
 
 
-def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=None, dump_dir=None, extra_args=None):
+def report_open(folder, name, expected_path, holds=None):
+	"""The folder a failed check's report goes in (#690), empty but for check.json: the check's name and the file that
+	holds what it expects, expected.json or the PNG it names, from the repository's root: what a change that is right
+	updates (holds, when that is neither: a replay's hashes, #1002). janus framecheck --report adds the pictures and report.json, frame_comment.py reads them all."""
+	folder = Path(folder)
+	shutil.rmtree(folder, ignore_errors=True)
+	folder.mkdir(parents=True)
+	if holds is None:
+		expected = Path(expected_path).resolve()
+		png = json.loads(expected.read_text(encoding="utf-8")).get("png")
+		holds = expected.parent / png if png else expected
+	try:
+		holds = holds.resolve().relative_to(Path(__file__).resolve().parents[2])
+	except ValueError:
+		pass			# a project's, outside the repository: its whole path
+	(folder / "check.json").write_text(json.dumps({"check": name, "expected": holds.as_posix()}) + "\n", encoding="utf-8")
+	return folder
+
+
+def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=None, dump_dir=None, extra_args=None,
+		report=None, report_name=None):
 	"""frame.mjs's whole job on either emulator: reads expected.json (and the input file), runs the disc, checks
 	the frame. Prints every line as frame.mjs did; returns (code, FAIL lines, stderr), code 0 everything matches, 1
 	the frame or a region differs or there is no frame, 2 a usage or load error. extra_args go to the emulator as
-	run_emulator takes them (the native's --smem, #38)."""
+	run_emulator takes them (the native's --smem, #38). report is a folder that is there afterwards only when the frame
+	was checked and failed, with what report_open says; report_name the check's name in it (the disc's)."""
+	if report:
+		shutil.rmtree(report, ignore_errors=True)
 	try:
 		janus = getattr(run, "janus", None) or find_janus(getattr(run, "config", None))
 		frames = janus_frames(janus, expected_path)
@@ -416,6 +441,12 @@ def check_disc(run, cue, expected_path, out_png=None, scale=None, input_path=Non
 		stderr=subprocess.PIPE, text=True)
 	if proc.returncode not in (0, 1):
 		return 2, fail_lines, proc.stderr
+	if report and proc.returncode == 1:
+		folder = report_open(report, report_name or pathlib.Path(cue).stem, expected_path)
+		again = subprocess.run([str(janus), "framecheck", str(expected_path), str(out_png), "--report", str(folder)],
+			stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+		if again.returncode != 1:
+			return 2, fail_lines, again.stderr
 	all_ok = proc.returncode == 0
 	check_lines = proc.stdout.splitlines()
 	for line in check_lines:
@@ -437,13 +468,17 @@ def main():
 	parser.add_argument("--scale", type=int, choices=range(2, 9), metavar="N", help="also write the frame N times larger (2 to 8)")
 	parser.add_argument("--input", metavar="FILE.json", help="input steps: [{frame, set: {bus field: value}}]")
 	parser.add_argument("--dump", metavar="DIR", help="write the chips' memories at the last frame there")
+	parser.add_argument("--report", metavar="DIR", help="when the frame fails, leave there the expected, obtained and "
+		"diff pictures and what differs, for sdk/tests/frame_comment.py (#690)")
+	parser.add_argument("--report-name", metavar="NAME", help="the check's name in the report (default the disc's)")
 	args = parser.parse_args()
 	try:
 		run = resolve_run(args)
 	except ValueError as e:
 		sys.stderr.write("framecheck: %s\n" % e)
 		return 2
-	code, _, stderr = check_disc(run, args.cue, args.expected, args.out_png, args.scale, args.input, args.dump)
+	code, _, stderr = check_disc(run, args.cue, args.expected, args.out_png, args.scale, args.input, args.dump,
+		report=args.report, report_name=args.report_name)
 	if code == 2:
 		sys.stderr.write(stderr)
 	return code

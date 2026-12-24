@@ -24,4 +24,17 @@ extern int32_t __scsp_sound_queue(const uint16_t *words);
  * isn't room or scsp_sound_init() wasn't called. */
 extern uint32_t __scsp_sound_take(uint32_t bytes);
 
+/* The scsp_sound_init() calls until now: sound RAM taken under another count isn't its taker's any more. */
+extern uint32_t __scsp_sound_starts(void);
+
+/* The sounds a slot was given to until now, modulo 65536: a play, a stream, a feed's opening or a song. Under another count
+ * than its feed's opening left, the slot is another sound's. */
+extern uint16_t __scsp_sound_takes(uint8_t slot);
+
+/* The pitch's ranges, OCT 4 bits in two's complement and FNS 10 (ST-077-R2 p. 73-74), and DIPAN's (p. 86, Table 4.28). */
+#define SCSP_SOUND_OCT_MIN	(-8)
+#define SCSP_SOUND_OCT_MAX	7
+#define SCSP_SOUND_FNS_MAX	1023
+#define SCSP_SOUND_PAN_MAX	31
+
 #endif /* !_SCSP_INTERNAL_H_ */

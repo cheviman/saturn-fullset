@@ -187,7 +187,7 @@ typedef union vdp1_cmdt_draw_mode {
         /// @brief Bit 15: MSB enable.
         unsigned int msb_enable:1;           /* Bit 15 */
         unsigned int :2;
-        /// @brief Bit 12: half-tone screen (HSS) enable.
+        /// @brief Bit 12: high-speed shrink (HSS) enable, for scaled and distorted sprites (ST-013-R3, p. 81).
         unsigned int hss_enable:1;           /* Bit 12 */
         /// @brief Bit 11: disables pre-clipping.
         unsigned int pre_clipping_disable:1; /* Bit 11 */

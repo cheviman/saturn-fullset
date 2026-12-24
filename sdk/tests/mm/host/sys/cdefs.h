@@ -3,9 +3,9 @@
  *    Description:  The few of Janus's sys/cdefs.h macros that arena.c, memb.c and their headers use, for
  *                  building them on the PC (mm_test, and smpc_test for the SMPC parser): Janus's own
  *                  cdefs.h is written for GCC on the SH-2, and MSVC knows none of its attributes.
- *    Version:      0.2.4
+ *    Version:      0.2.5
  *    Created:      19-11-2026
- *    Modified:     22-12-2026 (0.2.4: __weak, smpc_peripheral.c's config, #919), 16-12-2026 (0.2.3: macOS measured, as glibc; 0.2.2: a system header for GCC and clang,
+ *    Modified:     24-12-2026 (0.2.5: __noinline, smpc_peripheral.c, #1001), 22-12-2026 (0.2.4: __weak, smpc_peripheral.c's config, #919), 16-12-2026 (0.2.3: macOS measured, as glibc; 0.2.2: a system header for GCC and clang,
  *                  so MinGW's -pedantic passes its #include_next, #606), 30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -77,6 +77,10 @@
 #ifndef __noreturn
 #define __noreturn	__attribute__((__noreturn__))
 #endif
+// smpc_peripheral.c's step apart from the V-blank-in's common one (#1001).
+#ifndef __noinline
+#define __noinline	__attribute__((__noinline__))
+#endif
 // dbgio/dbgio.h's dbgio_printf, which plane_banks_test never calls (#345). macOS has its own.
 #ifndef __printflike
 #define __printflike(fmt, args)	__attribute__((__format__(__printf__, fmt, args)))
@@ -93,6 +97,7 @@
 #define __unused
 #define __weak
 #define __noreturn
+#define __noinline
 #define __printflike(fmt, args)
 // Inlining is a hint the host compiler may take or not.
 #define __always_inline

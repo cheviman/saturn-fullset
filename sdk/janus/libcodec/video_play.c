@@ -3,9 +3,9 @@
  *    Description:  The video player (#400): see video_play.h. A video's sectors read ahead into a ring in work RAM, its
  *                  sound decoded into a feed of the sound driver, its frames decoded into two work frames and copied to
  *                  two bitmaps that swap at a vertical blank, each at its time in the sound, from one call a field.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.1.1: after a pause of the drive the picture catches up first, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The file is read once, in order (drive.h), and two cursors walk the chunks in the ring: the sound's, ahead by
@@ -57,6 +57,9 @@
 // The blocks of the feed there are before the sound starts: half of it, and at least the two its slots need clear of
 // the writer (scsp/sound.h) and one more to write in, as in stream.c.
 #define START_BLOCKS_MIN	3
+// The blocks the feed must have for the sound's decoding to go no faster than it plays while the picture is behind:
+// 0.37 s at 44.1 kHz, half of the feed.
+#define BEHIND_BLOCKS		4
 // The frames skipped in a row at most: a picture that moves, however late the decoding is.
 #define SKIPS_IN_A_ROW		3
 // How long nothing may happen, of the calls' time, before the video fails.
@@ -224,6 +227,8 @@ static struct {
 	// The ticks of calls since something happened, and the sum of what has.
 	uint32_t stall;
 	uint32_t progress;
+	// Whether the last frame shown came later than the vertical blank nearest its time.
+	bool behind;
 } _video;
 
 static codec_video_decoder_t _decoder;
@@ -487,6 +492,13 @@ _all_written(void)
 	return _video.voice.ended && __qoa_feed_idle(&_video.qoa);
 }
 
+// The samples of the sound the slot has still to play.
+static uint32_t
+_voice_ahead(void)
+{
+	return (_video.qoa.written > _video.position) ? _video.qoa.written - _video.position : 0;
+}
+
 static void
 _sound_decode(void)
 {
@@ -494,15 +506,21 @@ _sound_decode(void)
 		return;
 	}
 
+	// After a pause of the drive the feed, the ring and the picture all have to catch up on the CPU's spare time. The
+	// sound's reserve and the ring's fill more slowly until the picture has: with the drive held 4 s, 19 frames of a
+	// video that takes all of its rate came late, 45 ms at most, where 27 had, 56 ms (video_play.py's late disc). With
+	// 3 blocks and not 4 they were 10 and 27 ms, but another read then left the sound 0.2 s ahead, and not 0.28.
 	const bool more = _video.state == CODEC_VIDEO_PLAY_STARTING || _video.qoa.workers != CPU_JOB_MASTER ||
-	    scsp_sound_feed_room_get(&_video.feed) >= 2 * BLOCK_SAMPLES;
+	    (scsp_sound_feed_room_get(&_video.feed) >= 2 * BLOCK_SAMPLES &&
+	    !(_video.behind && _voice_ahead() >= BEHIND_BLOCKS * BLOCK_SAMPLES));
 	// The calls a second: a field's.
 	const uint32_t updates = (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? 50 : 60;
 
 	__qoa_feed_decode(&_video.qoa, __qoa_feed_slices(_video.file.info.sound_rate, updates, more));
 }
 
-// The sectors this update takes: more while the ring is under half full.
+// The sectors this update takes: more while the ring is under half full, but not while the picture is behind and has its
+// chunk there.
 static uint32_t
 _takes(void)
 {
@@ -510,6 +528,9 @@ _takes(void)
 	const uint32_t picture = _needed(&_video.picture);
 	const uint32_t oldest = (voice < picture) ? voice : picture;
 
+	if (_video.behind && _have(_video.picture.chunk, _video.file.info.sectors_max * SECTOR_SIZE)) {
+		return UPDATE_SECTORS;
+	}
 	if (oldest != UINT32_MAX && (int32_t)(_video.put - oldest) < (int32_t)(_video.ring_size / 2)) {
 		return REFILL_SECTORS;
 	}
@@ -1035,6 +1056,7 @@ _picture(uint32_t now)
 		flipped = true;
 		_video.stats.frame = _video.back_frame;
 		_video.stats.shown++;
+		_video.behind = now + blank > due + field / 2;
 		if (now + blank > due + field) {
 			const uint32_t late = (uint32_t)((uint64_t)(now + blank - due) * 1000000U / _video.rate);
 

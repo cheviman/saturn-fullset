@@ -17,6 +17,7 @@
  */
 
 #define vdp1_sync_wait			__janus_vdp1_sync_wait
+#define vdp1_sync_draw_wait		__janus_vdp1_sync_draw_wait
 #define vdp1_sync_put_wait		__janus_vdp1_sync_put_wait
 #define vdp1_sync_render		__janus_vdp1_sync_render
 #define vdp1_sync_interval_set		__janus_vdp1_sync_interval_set

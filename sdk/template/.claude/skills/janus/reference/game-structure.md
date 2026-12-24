@@ -4,9 +4,10 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.3
+	Version:      0.2.4
 	Created:      21-12-2026
-	Modified:     22-12-2026 (0.2.3: LZ4's time into VRAM with the decoder of ours, #950);
+	Modified:     24-12-2026 (0.2.4: a budget for each zone the build checks, #692);
+	              22-12-2026 (0.2.3: LZ4's time into VRAM with the decoder of ours, #950);
 	              21-12-2026 (0.2.2: packed files are LZ4, with the console's own drive's times, #34; 0.2.1: a frame on
 	              vdp1_sync alone covers the bottom rows, #924; 0.2.0: the structure first, STRUCTURE.md, #921)
 	Author:       Sebastian Toyos
@@ -78,9 +79,10 @@ Past about 630 KB each 100 KB is 20 frames more: 50 sectors at a 2x drive's 150 
 console's logo hides is #915's run.
 
 - **Everything linked into the program is read at boot**: its code, its data and every `saturn_add_asset` (satasset
-  writes a header and an array the program links; only QOA has a disc file, `saturn_qoa_file`, which takes `USE
-  game|menu|voice` as `saturn_add_asset` does). A disc file of a
-  converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
+  writes a header and an array the program links). What a later screen needs is a file of the disc:
+  `saturn_asset_file(<variable> <source> FORMAT <format> NAME <file>)` (#913), with `saturn_add_asset`'s formats and words,
+  goes in `saturn_add_disc`'s `FILES` or `COMPRESSED`; a sound to stream is `saturn_qoa_file`, with `USE
+  game|menu|voice`.
 - **Code per mode goes in overlays** (#905, sdk/README.md's "Code overlays"): `saturn_add_overlay(<program> <NAME>
   SOURCES ...)` before the program and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")`
   from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking. `overlay_load_start("<NAME>", priority)` and
@@ -133,6 +135,8 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   one priority as they were started. One of a higher priority goes before what is left of a lower one under way, 64
   sectors later at most (0.43 s of a 2x drive), or after the sector being taken with `cut`; the other keeps its bytes
   and goes on later. Every change is a seek there and back, and a low read ends only when the others leave the drive.
+- **A wait for one read is `cd_read_wait()`** (#994), not a loop over its `state`: after it the struct is the program's
+  again, on the stack or not. A read whose struct goes away before it is told is let go with `cd_read_release()`.
 - **Not the slave reading the disc.** The CD block's functions hold no lock between the two CPUs (#682's decision in
   docs/decisions.md): one CPU drives the drive.
 
@@ -144,12 +148,12 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 - **Not `fopen`/`fread` for big data, today**: `read()` sends a Play for each sector (#911), 34.3 s for 512 KB where
   one `cd_block_sectors_read()` takes 1.71-1.84 s (native). `//?` What they cost after #911 is in #911.
 - **One file per load**: a level's or a mode's data in one file is one read, no seek between pieces.
-- **The files in the order the game reads them.** satdisc lays the root's files out first, then each folder's, and
-  inside a folder by ISO 9660 name (`tools/disc/satdisc_iso.c`); `saturn_add_disc` doesn't choose the order, `//?`
-  #912. Until then, put the files a load reads one after another in one folder with names that sort in that order
-  (`DATA/00TITLE.BIN`, `DATA/01MENU.BIN`). **Not in the root with a digit first**: the BIOS reads the root's first
-  file record in ISO 9660 order as the program, `A.BIN` (libyaul's rule and the emulators', satdisc_iso.c's `//?`:
-  the console's isn't measured), and `01TITLE.BIN` sorts before it.
+- **The files in the order the game reads them**: `saturn_add_disc(... DISC_ORDER TITLE.BIN MENU.BIN MAP/LEVEL1.BIN)`
+  puts them one after another right after the program (#912); each is its path on the disc, or the file as `FILES` or
+  `COMPRESSED` names it. The rest follow as without it: the root's, then each folder's, by ISO 9660 name. **No name with
+  a digit first in the root**: the BIOS reads the root's first file record in ISO 9660 order as the program, `A.BIN`
+  (libyaul's rule and the emulators', satdisc_iso.c's `//?`: the console's isn't measured), and `01TITLE.BIN` sorts
+  before it, so satdisc refuses it.
 - The native charges no seek by distance (cheviman/saturn-chevoz#284), so the order's gain shows only on the
   console's own drive.
 
@@ -157,7 +161,10 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 
 - **Ready to go where it goes**: pictures in the formats VRAM and colour RAM take (satasset's `rgb555`, `pal4`,
   `pal8`, `tile4`, `tile8`, `sprite4/8/16`, [porting.md](porting.md)), samples as the SCSP reads them (`pcm`),
-  made on the PC at build time. As disc files: `//?` #913.
+  made on the PC at build time. As disc files with `saturn_asset_file` (#913): the same bytes the linked array has. The
+  program includes `<symbol>.h` for the sizes, each array's place (`LOGO_DATA_OFFSET`, `LOGO_PALETTE_OFFSET`) and a function
+  that gives it from the buffer (`logo(file)`, `logo_palette(file)`); a range read with `cd_read_start()` puts one array
+  straight where it goes, and `crate(file)` is a mesh's `mesh_t` over the file.
 - **Records ready to use**: the game's own build tool (a host program, run by `add_custom_command`) writes them in the
   layout the SH-2 reads (big-endian, aligned); at load the program at most fixes offsets up in one pass. No text to
   parse, no tables rebuilt at load.
@@ -210,6 +217,8 @@ There is no published commercial norm Janus has a source for; these are the meas
 **A new game:**
 - [ ] `STRUCTURE.md` filled (the scenes, the disc, each zone's budget) before the code that loads; every piece of
   work after it has its row there.
+- [ ] Each zone's budget in `CMakeLists.txt` too, `saturn_budget(<game> HIGH_WORK_RAM 900K VDP1_VRAM 400K ...)`, so a build
+  over one fails; `cmake --build --preset saturn --target <game>_size` says what fills each (#692).
 - [ ] The program (`A.BIN`) holds the resident core and the first screen's data; its size is known and under ~630 KB
   (the native's figure; the console's is #915).
 - [ ] `main()` shows a screen before the first file read; no black screen at any load.

@@ -240,13 +240,13 @@ extern "C" {
 #define ZOOM_HALF 1
 /** The value 2: a zoom level constant; libsgl's code doesn't use it. */
 #define ZOOM_QUARTER 2
-/** The value 0: a sound format constant for mono; libsgl's code doesn't use it. */
+/** The value 0 in PCM.mode: one channel. */
 #define _Mono 0
-/** The value 0: a sound format constant for 16-bit PCM; libsgl's code doesn't use it. */
+/** The value 0 in PCM.mode: samples of 16 bits. */
 #define _PCM16Bit 0
-/** The value 16: a sound format constant for 8-bit PCM; libsgl's code doesn't use it. */
+/** The value 16 in PCM.mode: samples of 8 bits. */
 #define _PCM8Bit 16
-/** The value 128: a sound format constant for stereo; libsgl's code doesn't use it. */
+/** The value 128 in PCM.mode: two channels, the samples of one after the other's. */
 #define _Stereo 128
 /** The value 1: a bit-mask constant for NBG0; libsgl's code doesn't use it. */
 #define bmNBG0 1
@@ -492,33 +492,33 @@ typedef int32_t FIXED;
 typedef uint16_t GOURAUDTBL[4];
 
 /**
- * A structure describing one PCM sound channel's parameters: mode, channel, level, pan, pitch, and left/right effect
- * level and select fields. slPCMOn, slPCMOff, slPCMParmChange, and slPCMStat operate on it.
+ * One sound: what slPCMOn plays it with, and slPCMParmChange changes. Its channel is what names it in slPCMOff,
+ * slPCMParmChange and slPCMStat.
  */
 typedef struct {
-	/**
-	 * A uint8_t member of PCM. In list.c it is set from the system's TV mode (_sgl_system.tv) when building a PCM
-	 * entry.
-	 */
+	/** _Mono or _Stereo, with _PCM16Bit or _PCM8Bit. */
 	uint8_t mode;
-	/** A uint8_t member of PCM; libsgl's code doesn't read or write it. */
+	/** The number that names the sound: two sounds that play at once have different ones. */
 	uint8_t channel;
-	/**
-	 * A uint8_t member of PCM. In math.c it is initialised to SGL_MATRIX_START_LEVEL when building a default matrix
-	 * entry.
-	 */
+	/** The volume, 0 to 127: its upper three bits count, 6 dB a step, and under 16 there is no sound. */
 	uint8_t level;
-	/** An int8_t member of PCM; libsgl's code doesn't read or write it. */
+	/**
+	 * The pan of a mono sound, -128 to 127: 0 is the middle, up to 127 takes the left output down, and below 0 the
+	 * right one, 3 dB each 8. A stereo sound's channels go left and right whatever it is.
+	 */
 	int8_t pan;
-	/** A uint16_t member of PCM; libsgl's code doesn't read or write it. */
+	/**
+	 * The slot's pitch as the SCSP has it: the octave in bits 14 to 11, signed, and the fraction in bits 9 to 0. 0
+	 * is 44100 Hz, 7000H 11025 Hz.
+	 */
 	uint16_t pitch;
-	/** A uint8_t member of PCM for the right-channel effect level; libsgl's code doesn't read or write it. */
+	/** Not used: what the effect fields do isn't measured. */
 	uint8_t eflevelR;
-	/** A uint8_t member of PCM for the right-channel effect select; libsgl's code doesn't read or write it. */
+	/** Not used: what the effect fields do isn't measured. */
 	uint8_t efselectR;
-	/** A uint8_t member of PCM for the left-channel effect level; libsgl's code doesn't read or write it. */
+	/** Not used: what the effect fields do isn't measured. */
 	uint8_t eflevelL;
-	/** A uint8_t member of PCM for the left-channel effect select; libsgl's code doesn't read or write it. */
+	/** Not used: what the effect fields do isn't measured. */
 	uint8_t efselectL;
 } PCM;
 
@@ -1132,9 +1132,12 @@ extern const uint16_t MaxVertices; /* defined by the program */
  * no capacity, so a take with a count past MaxWorks reads and writes past RemainWork.
  */
 extern const uint16_t MaxWorks; /* defined by the program */
-/** A const uint32_t defined by the program; workarea.c sets it to 0, the size of the PCM work area. */
+/**
+ * A const uint32_t the program defines (workarea.c: 0). Not read: the sounds' work area is in the sound RAM Janus's
+ * driver gives.
+ */
 extern const uint32_t PCM_WkSize; /* defined by the program */
-/** A const void * defined by the program; workarea.c sets it to NULL, the pointer to the PCM work area. */
+/** A const void * the program defines (workarea.c: NULL). Not read, as PCM_WkSize. */
 extern const void *PCM_Work; /* defined by the program */
 /**
  * A const void * defined by the program; polygon.c uses it as the placed buffer for model points (each 16 bytes) when
@@ -1602,8 +1605,8 @@ extern void slColorCalcOn(uint16_t);
  */
 extern FIXED slConvert3Dto2DFX(FIXED *, FIXED *);
 /**
- * Declared under SGL's name in sl_def.h (the print module), taking an uint16_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Chooses the palette number of what slPrint writes from then on: the argument's 4 low bits. It changes no register and
+ * nothing in VRAM. libsgl doesn't have slPrint, which isn't in the interface, so nothing reads it.
  *
  * ### Example
  * @code{.c}
@@ -1645,10 +1648,10 @@ extern void slDMACopy(void *, void *, uint32_t);
  */
 extern void slDMAWait(void);
 /**
- * Declared under SGL's name in sl_def.h (the print module), taking an uint32_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads the argument's hexadecimal digits as decimal ones, digits above 9 too: 0x1999 gives 1999, 0xFF gives 165. Goes
+ * to gamemath's uint32_digits_decimal.
  *
- * @return An uint32_t; nothing in libsgl gives it a meaning yet.
+ * @return The number.
  *
  * ### Example
  * @code{.c}
@@ -1817,8 +1820,9 @@ extern uint8_t slGetPortData2(void);
  */
 extern WORK * slGetWork(void);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Copies the program's Gouraud tables to VDP1 VRAM, at slInitGouraud's table number times 8: from the first entry to
+ * the last one the last slSynch's drawing gave colors to, 8 bytes each. With no such polygon drawn it copies nothing.
+ * The CPU copies them, before the function returns.
  *
  * ### Example
  * @code{.c}
@@ -1838,9 +1842,11 @@ extern void slGouraudTblCopy(void);
  */
 extern void slInitEvent(void);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking a GOURAUDTBL (*), an uint32_t, an uint32_t and an
- * uint8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
- * stands").
+ * Starts the Gouraud shading that slPutPolygonX works out from its light. The arguments are the program's table of 4
+ * colors for each shaded polygon, the most polygons it holds (which limits nothing), the Gouraud table number of its
+ * first entry (a VDP1 VRAM address divided by 8, as an ATTR's gstb), and a work buffer of one byte for each vertex of a
+ * model. It also goes back to the starting colors, slSetGouraudColor(C_RGB(31, 31, 31))'s. Goes to libmic3d's
+ * model_draw as its model_gouraud_t.
  *
  * ### Example
  * @code{.c}
@@ -1854,9 +1860,8 @@ extern void slInitEvent(void);
  */
 extern void slInitGouraud(GOURAUDTBL (*), uint32_t, uint32_t, uint8_t *);
 /**
- * Declared under SGL's name in sl_def.h (the sound module), taking an uint8_t *, an uint32_t, an uint8_t * and an
- * uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
- * stands").
+ * Starts the sound, as SND_Init: the driver and the map given aren't read, and may be NULL. The program embeds Janus's
+ * driver, with saturn_add_sound_driver() in CMake.
  *
  * ### Example
  * @code{.c}
@@ -2114,10 +2119,9 @@ extern void slOverRA(uint16_t);
  */
 extern void slOverRB(uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program
- * that calls it doesn't link (libsgl's README, "Where it stands").
+ * Stops the sound of the PCM's channel, if it plays.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return true, always.
  *
  * ### Example
  * @code{.c}
@@ -2127,10 +2131,12 @@ extern void slOverRB(uint16_t);
  */
 extern bool slPCMOff(PCM *);
 /**
- * Declared under SGL's name in sl_def.h (the sound module), taking a PCM *, a void * and an uint32_t. libsgl has no
- * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Plays samples of the program's memory, signed and big-endian, on the PCM's channel, with its mode, level, pan and
+ * pitch. size is in bytes, both channels of a stereo sound together: all of the first one's samples, then all of the
+ * second one's. Two sounds play at a time. The memory is read while the sound plays, a piece in every vertical blank,
+ * so interrupts must be on.
  *
- * @return An int8_t; nothing in libsgl gives it a meaning yet.
+ * @return 0 or 1, the sound's place, or -2 when the channel already plays, two sounds do, or the driver isn't there.
  *
  * ### Example
  * @code{.c}
@@ -2143,10 +2149,9 @@ extern bool slPCMOff(PCM *);
  */
 extern int8_t slPCMOn(PCM *, void *, uint32_t);
 /**
- * Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program
- * that calls it doesn't link (libsgl's README, "Where it stands").
+ * Gives the sound of the PCM's channel the structure's level, pan and pitch as they are now, if it plays.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return true, always.
  *
  * ### Example
  * @code{.c}
@@ -2156,10 +2161,9 @@ extern int8_t slPCMOn(PCM *, void *, uint32_t);
  */
 extern bool slPCMParmChange(PCM *);
 /**
- * Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program
- * that calls it doesn't link (libsgl's README, "Where it stands").
+ * Whether the PCM's channel plays, from slPCMOn to the sound's end or slPCMOff.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return true while it plays.
  *
  * ### Example
  * @code{.c}
@@ -2376,8 +2380,10 @@ extern bool slPutPolygon(PDATA *);
  */
 extern bool slPutPolygonS(PDATA *);
 /**
- * Adds a flat polygon model to the display list. Goes to libsgl's internal _sgl_model_add() with shading and depth
- * enabled. The light argument is unused in the current implementation.
+ * Adds a model with a normal for each vertex to the display list, drawn as slPutPolygon draws it. Each of its polygons
+ * drawn with UseGouraud gets 4 colors in slInitGouraud's table, in the entry its ATTR's gstb numbers, from the second
+ * argument, the light's direction in the program's axes, and its vertices' normals. slGouraudTblCopy sends the table to
+ * VDP1 VRAM.
  *
  * ### Example
  * @code{.c}
@@ -2745,8 +2751,8 @@ extern EVENT * slSetEventNext(EVENT *, void (*) (void));
  */
 extern void slSetFlatColor(uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Makes the 32 colors slPutPolygonX's Gouraud shading takes from one color: each channel of entry i is i + c - 31,
+ * where c is the color's, and 0 below that. Bit 15 is 0. slSetGouraudTbl and this one replace each other's.
  *
  * ### Example
  * @code{.c}
@@ -2756,8 +2762,9 @@ extern void slSetFlatColor(uint16_t);
  */
 extern void slSetGouraudColor(uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Makes the program's 32 colors the ones slPutPolygonX's Gouraud shading takes: entry 0 for a normal along the light,
+ * entry 31 for one against it. They are taken as they are, bit 15 included, and read when a model is drawn.
+ * slSetGouraudColor and this one replace each other's.
  *
  * ### Example
  * @code{.c}

@@ -49,11 +49,9 @@ same run, from its own pair of marks. So:
 - the slave: the same;
 - the VDP1: 16 + 2 x 2C, plus the interrupt's own latency where an interrupt gives the edge (from the instant in
   the reference to the first mark in its handler).
-//? The native's FRT has no TEMP register (#313), so a read of FRC across a carry of its lower byte is 256 ticks low.
-In the meter, that read moves 256 ticks between the two parts it divides. The program looks for such reads first
-(TEST_TORN_READS). Only if it finds any, a figure out of its tolerance passes when moving exactly 256 ticks back
-puts it inside. Each one is listed, and there can't be more than that rate explains. Once #313 is fixed the program
-finds none, and nothing is allowed.
+A read of FRC across a carry of its lower byte is 256 ticks low where the FRT has no TEMP register, or where an
+interrupt reads FRC between the two bytes (#313, #837): the program looks for such reads (TEST_TORN_READS), and one
+is a failure (#853).
 The microseconds on the screen are exact: they are the recorded ticks', by the SMPC manual's clock (ST-169-R1 p. 3).
 
 THE WALKS (#605). perf_meter_walks counts, in a copy of Janus's tlsf.c, how often one page of the meter walks each heap:
@@ -118,10 +116,6 @@ EDGES = 2 * TICK
 FRC_WRAP = 0x10000
 # How near a whole number of wraps a missing total is: 1/8 of one, far over any tolerance of a frame's.
 WRAP_EDGE = FRC_WRAP // 8
-# A read of FRC with no TEMP register is this many ticks low (#313), and how many of them pass for each expected,
-# and besides.
-TORN_TICKS = 0x100
-TORN_FACTOR, TORN_BESIDES = 3, 3
 # What a change of part can move its edge by, in reads of the count.
 READS_A_CHANGE = 2
 # Changes of part with no mark, two each: vdp1_sync_render's wait, the sprite draw end handler and the copy of the text.
@@ -241,15 +235,6 @@ class Report:
 
 	def __init__(self):
 		self.fails = []
-		self.torn_rate = 0
-		self.torn_found = []
-
-	def torn(self, what, error, tolerance):
-		"""Whether a read of FRC 256 ticks low explains an error, in cycles, in a machine that has them."""
-		if not self.torn_rate or min(abs(error - TORN_TICKS * TICK), abs(error + TORN_TICKS * TICK)) > tolerance:
-			return False
-		self.torn_found.append(what)
-		return True
 
 	def ok(self, text):
 		print("ok   " + text)
@@ -657,8 +642,6 @@ def check_parts(report, names, steps, reference, frames, read):
 		texts, bad, worst = [], [], {}
 		for f in compared:
 			ref = reference.frames[f]
-			# One read of FRC moves 256 ticks from a part to another, or to the next frame, which the total shows.
-			moved = []
 			for part in TIMES[:5]:
 				time = frames[f][part]
 				changes = 2 if part == "total" else ref["marks"] + UNMARKED_CHANGES
@@ -669,9 +652,6 @@ def check_parts(report, names, steps, reference, frames, read):
 				if time["mark"] != EXACT:
 					bad.append(f"frame {f}'s {part} is {MARK_NAMES[time['mark']]}")
 				elif abs(error) > tolerance:
-					if len(moved) < 2 and report.torn(f"frame {f}'s {part}", error, tolerance):
-						moved.append(part)
-						continue
 					bad.append(f"frame {f}'s {part}: meter {cycles(time)}, emulator {ref[part]}, tolerance {tolerance}")
 				if abs(error) > worst.get(part, (-1,))[0]:
 					worst[part] = (abs(error), cycles(time), ref[part], tolerance)
@@ -748,8 +728,7 @@ def check_slave(report, names, steps, frames, loads, read):
 			elif mark == EXACT:
 				if expected is None:
 					bad.append("--sci-out has too few characters")
-				elif abs(cycles(time) - expected) > tolerance and not report.torn(
-						f"frame {at + k}'s slave", cycles(time) - expected, tolerance):
+				elif abs(cycles(time) - expected) > tolerance:
 					bad.append(f"frame {at + k}: meter {cycles(time)}, emulator {expected}")
 				values.append(f"{cycles(time)}/{expected}")
 			both.append((expected or 0, cycles(time) if time["mark"] == EXACT else 0))
@@ -787,8 +766,7 @@ def check_vdp1(report, names, steps, reference, frames, read):
 			marks = (AT_LEAST,) if drawing["how"] == "cut" else (EXACT, AT_MOST)
 			if time["mark"] not in marks:
 				bad.append(f"frame {f} is {MARK_NAMES[time['mark']]}, and the drawing was {drawing['how']}")
-			elif abs(cycles(time) - expected) > tolerance and not report.torn(
-					f"frame {f}'s vdp1", cycles(time) - expected, tolerance):
+			elif abs(cycles(time) - expected) > tolerance:
 				bad.append(f"frame {f}: meter {cycles(time)}, emulator {expected}, tolerance {tolerance}")
 			values.append(f"{MARK_CHARS.get(time['mark'], '?')}{cycles(time)}/{expected} (+-{tolerance})")
 		at += step["frames"]
@@ -945,7 +923,6 @@ def times(report, names, steps, run, disc, out, build_dir, entries, cart):
 	reference = Reference(names, events)
 	vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
 	zones, frames, torn = read_record(names, vram)
-	report.torn_rate = torn / names["TEST_TORN_READS"]
 	want = sum(step["frames"] for step in steps)
 	if len(frames) != want or len(reference.frames) < want:
 		raise RuntimeError(f"{len(frames)} frames recorded and {len(reference.frames)} in the events, not {want}")
@@ -963,13 +940,8 @@ def times(report, names, steps, run, disc, out, build_dir, entries, cart):
 	check_vdp1(report, names, steps, reference, frames, read)
 	check_load(report, names, steps, reference, frames, read, slave)
 
-	reads = sum(frame["marks"] + UNMARKED_CHANGES for frame in reference.frames[:want])
-	most = TORN_FACTOR * report.torn_rate * reads + (TORN_BESIDES if torn else 0)
-	# The two parts a read divides are two figures, and the program's other reads are about the changes of part.
-	found = len({what.split("'")[0] for what in report.torn_found})
-	report.check(found <= most, f"torn reads (#313): {torn} of {names['TEST_TORN_READS']} reads of FRC went back, "
-		f"and they explain {found} frames of at most {most:.1f}: " + (", ".join(report.torn_found) or "none"),
-		f"torn reads (#313): {found} frames are explained by them, over {most:.1f}: " + ", ".join(report.torn_found))
+	report.check(torn == 0, f"torn reads (#313): none of {names['TEST_TORN_READS']} reads of FRC went back",
+		f"torn reads (#313): {torn} of {names['TEST_TORN_READS']} reads of FRC went back")
 
 	end = symbol(entries, build_dir / (disc + ".elf"), "___end") - HWRAM
 	high = (out / f"wh_cpp_{DUMP_FRAME}.bin").read_bytes()

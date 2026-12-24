@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.28.0
+	Version:      0.30.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -36,6 +36,9 @@
 	              vdp2_scrn_rotation_matrix_center_set, #825)
 	              21-12-2026 (0.28.0: the ports, slRequestCommand, the peripherals and six GFS functions, and
 	              SaturnRingLib's samples linked and booted, #932)
+	              24-12-2026 (0.29.0: the folders and the open files of GFS, slPutPolygonX's Gouraud shading, slDec2Hex
+	              and slCurColor, #933; the SMPC's writes of a frame and of slInitSystem's call, #486; the movies, #936)
+	              24-12-2026 (0.30.0: the CD block's drive and the sound, #935)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -276,6 +279,10 @@ py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers
 py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
+py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
+py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
+py sdk/tests/sgl_cdc.py <reference>             (its controls run with it)
+py sdk/tests/sgl_sound.py <reference>           (its controls run with it)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -303,29 +310,32 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   format, and with it GNU ld (2.44) opens an ELF archive and takes no member of it, without a word: every name stays
   undefined. The script sets the target back to `elf32-sh` for its libraries. They are in `LIB/janus/`, since
   `libsgl.a` beside `LIBSGL.A` would be the same file on Windows and macOS.
-- `sdk/tests/srl_link.py` links the 25 samples whose functions are all here, each with its own makefile, and with
-  `--boot` runs their discs: 25 of 25 link and reach their main loop (Windows, 21-12-2026). Its frames are to be looked
-  at; whether they equal Sega's SGL's is #934.
+- `sdk/tests/srl_link.py` links the 31 samples whose functions are all here, each with its own makefile, and with
+  `--boot` runs their discs: #932's 25 link and reach their main loop (Windows, 21-12-2026). The six #933 added haven't
+  been linked yet: their functions are checked against `spec/`'s records alone (`sgl_gfs.py`, `sgl_gouraud.py`). The
+  frames are to be looked at; whether they equal Sega's SGL's is #934.
 - `VDP2 - RBG0 Rotation Parameters` runs and shows only its back screen: with `K_FIX` the plane reads its coefficients
   from the start of slMakeKtable's table, the transparent ones, and not around its middle (#947).
-- The other 14 wait for #933, #935 and #936. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
-  test makes its discs with `satdisc`.
+- The other 8 have sound (#935; `VDP1 - Cinepak` has movies too, #936). The functions are here but the six below, and
+  the folder has Janus's sound driver in `LIB/janus/sound-driver.a`, which only a program that calls them takes. None has
+  been linked yet, so which ones call one of the six isn't known. DRV/ and DSP/, Sega's driver and its data, aren't made.
+- The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the test makes its discs with `satdisc`.
 
-## Where it stands (21-12-2026)
+## Where it stands (24-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
-| system | 15 | 15 | slSynch's own `//?` are #257's; the frame's INTBACK is SGL's, slInitSystem's own SMPC sequence and the level-1 DMA aren't yet (#486) |
+| system | 15 | 15 | slSynch's own `//?` are #257's; the SMPC's writes of a frame and of slInitSystem's call are SGL's (#486); the level-1 DMA's table isn't in the spec (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 10 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
+| polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
-| cd | 20 | 6 (GFS_Init, GFS_NameToId, GFS_Load, GFS_Open, GFS_Close, GFS_GetFileSize) | the rest is measured (cd.md, #251) and not written: #933 has the ones SaturnRingLib's samples call |
-| print | 2 | 0 | measured (print.md) and not written |
-| sound | 15 | 0 | measured (sound.md, #252) and not written (#935) |
-| cinepak | 19 | 0 | measured (cinepak.md) and not written (#936) |
+| cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
+| print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
+| sound | 15 | 9 (SND_Init, SND_ChgMap, SND_SetCdDaLev, SND_SetCdDaPan, slInitSound, slPCMOn, slPCMOff, slPCMParmChange, slPCMStat) | SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl and SND_GetAnlHzVl (the values with sound), SND_ChgEfct (what it does) and SND_MoveData (its place) aren't measured |
+| cinepak | 19 | 19 | none; the sound at another speed (CPK_SetSpeed's third argument) isn't measured and there is none (`//?`) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
   them. SaturnRingLib's 39 samples compile against it, and 25 link and reach their main loop (below).
@@ -352,7 +362,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     each product floored on its own (`FIX16_MAT43_SUM_PRODUCTS_16_16`), and slLookAt
     (`fix16_mat43_inplace_lookat_sincos`). What stays SGL's own, marked in `math.c`: the sine's exceptions,
     slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 403 words in 154 of the record's 646
-    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
+    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/host` has the C version of gamemath's SH-2 instructions (`sdk/tests/host_gamemath.py`).
   - **system** (`system.c`, `sgl_internal.h`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slCheckIntBackSet, slIntBackCancel, slSlaveFunc,
     SYS_CheckTrack, SYS_Exit, and the variables SaturnRingLib
@@ -420,8 +430,10 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
     `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
     The frame's INTBACK (#486) is Janus's `smpc_peripheral` with SGL's IREGs (`smpc_peripheral_intback_set`: 00, 08,
-    F0), at the V-blank-out when slIntFunction's function is set (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
-    and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail). `slSlaveFunc` is a slave job
+    F0; the first one with the status, as system.md's), after slIntFunction's function, or at the V-blank-out when it
+    leaves no time for it (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
+    and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail) and compares every SMPC write
+    of a frame and of slInitSystem's call with system.md's (`--control smpc` must fail). `slSlaveFunc` is a slave job
     of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
     `slDMACopy` and `DMA_ScuMemCopy` purge the cache of what they wrote (#938), as Janus's calls leave to the program:
     `sgl_dma.py` reads it through the cache, and its control (`--control nopurge`) must read old values.
@@ -550,8 +562,36 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     register accesses, return and following COMREG writes as the record has them, 330 of 330, then reads two pads, a
     multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
     must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
-  - **cd** (`gfs.c`, #932): the folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come by
-    its `cd_block_sectors_read`; the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
-    <reference>` prints records/gfs.txt's and gfs2.txt's lines for these six functions on a disc of the same files, 103 of
-    103 equal; its six controls must fail. SGL's exception: a file closed twice counts twice.
-  - print, sound and cinepak aren't written.
+  - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
+    by its `cd_block_sectors_read`; the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
+    <reference>` prints records/gfs.txt's and gfs2.txt's lines on a disc of the same files, 420 of 420 equal; its fifteen
+    controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
+    aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's
+    exception: a file closed twice counts twice.
+  - **Gouraud shading** (`polygon.c`, #933): slPutPolygonX's light works out the colors of its faces with UseGouraud, by
+    libmic3d's `model_gouraud_t` (`mic3d/model_draw.h`), in the program's table, and slGouraudTblCopy sends it to VDP1
+    VRAM. `py sdk/tests/sgl_gouraud.py <reference>` draws records/gouraud.txt's 260 drawings on the native and finds
+    their colors, and slDec2Hex's values, 281 of 281 lines equal; its six controls, one without each function, must fail.
+  - **print** (`print.c`, #933): slDec2Hex is gamemath's `uint32_digits_decimal`.
+  - **cinepak** (`cpk.c`, #936): the player is libcodec's `codec/film.h` and the decoder its `codec/cinepak.h`; SGL's are
+    the work area a movie lives in, the states' and commands' numbers, and the volume's and pan's scales. `py
+    sdk/tests/sgl_cpk.py <reference>` makes records/cpk.txt's five movies again with ffmpeg (their SHA-256 are the
+    record's), makes the calls of its six programs on the native and finds their lines, 718 of 718: each picture's
+    CRC-32, its time, the states, the speeds, the pauses and the ring sizes; its eight controls, one without each
+    function, must fail. On the PC the decoder gives ffmpeg's pictures but for its green, one less in 5% of the pixels:
+    ffmpeg rounds U / 2 the other way, and the record's pictures are ours. Not as SGL does: a movie waits for the drive
+    to be some sectors ahead before its first picture (7 V-blanks on the native's 2x drive), a pause's end with sound
+    reads them again (some 20), a picture of three strips is left out instead of drawn wrong, odd chunks play instead
+    of stopping the program, and the sound's registers are Janus's driver's.
+  - **the CD block's drive** (`cdc.c`, #935): the five CDC functions are Janus's commands (`cd-block/cmd.h`). `py
+    sdk/tests/sgl_cdc.py <reference>` makes records/cdc.txt's calls on the native, with its two audio tracks: the words
+    written to the CD block, the returns and the drive's state after each, 95 of 95.
+  - **sound** (`snd.c`, `pcm.c`, #935): on Janus's driver, which the program embeds with `saturn_add_sound_driver()`: the
+    driver, the map and PCM_Work a program gives are Sega's or for Sega's and aren't read. slPCMOn's sounds are Janus's
+    `scsp_sound_pcm_t`, fed in every V-blank. `py sdk/tests/sgl_sound.py <reference>` makes records/pcm.txt's and
+    snd.txt's calls on the native, 66 of 66 lines (the returns, the slots' pitch, level and pan, the CD's levels and
+    pans), and finds every sample of four sounds in the audio; its controls, one without each function, must fail. Not as
+    SGL does: a sound of any length ends when its samples do, and not at frame 25 or later; the level is in the slots' TL
+    and not in DISDL; a stereo sound's two channels are on the other slot of the two; and slPCMOff and slPCMParmChange
+    return true, where SGL leaves an address. The rule from level and pan to the registers is the one that gives all of
+    the record's values, and which half of a stereo sound is the left one is deduced (`//?`).

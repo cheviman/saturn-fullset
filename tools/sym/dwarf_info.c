@@ -2,9 +2,10 @@
  *    Name:         dwarf_info.c
  *    Description:  A reader for the functions GCC inlined (#398): every DW_TAG_inlined_subroutine of .debug_info
  *                  (DWARF versions 2 to 5, 32-bit), with its code's ranges, its name and the line of its call.
- *    Version:      0.1.0
+ *                  And the source file of every function and variable that has an address (#692).
+ *    Version:      0.2.0
  *    Created:      02-12-2026
- *    Modified:     02-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the places, #692); 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The numbers are DWARF 5's (sections 7.5 to 7.25), which keeps the earlier versions' ones. What binutils does
@@ -40,8 +41,11 @@
 
 // Tags (7.5.3).
 #define DW_TAG_inlined_subroutine	0x1du
+#define DW_TAG_subprogram		0x2eu
+#define DW_TAG_variable			0x34u
 
 // Attributes (7.5.4).
+#define DW_AT_location			0x02u
 #define DW_AT_name			0x03u
 #define DW_AT_stmt_list			0x10u
 #define DW_AT_low_pc			0x11u
@@ -104,6 +108,9 @@
 #define DWARF_DATA16_SIZE		16u
 #define DWARF_DATA8_SIZE		8u
 #define DWARF_INDIRECT_DEPTH		4u		// an indirect form naming an indirect form: no compiler writes it
+
+// The one operation of a variable's location that is a fixed address (7.7.1).
+#define DW_OP_addr			0x03u
 
 // Range list entries (7.25).
 #define DW_RLE_end_of_list		0x00u
@@ -191,6 +198,18 @@ typedef struct raw_inline {
 	uint32_t range_count;
 } raw_inline_t;
 
+// A function or variable with an address, as it is read: its file is found once every unit is.
+typedef struct raw_place {
+	uint32_t address;
+	uint32_t die;
+} raw_place_t;
+
+// Where each unit starts in .debug_info, in the section's order, and its name.
+typedef struct unit_name {
+	uint32_t start;
+	const char *name;
+} unit_name_t;
+
 // A unit's own values (the compile unit DIE's), which its other DIEs read through.
 typedef struct unit {
 	uint16_t version;
@@ -218,6 +237,12 @@ typedef struct reader {
 	dwarf_info_range_t *ranges;
 	uint32_t range_count;
 	uint32_t range_capacity;
+	raw_place_t *places;
+	uint32_t place_count;
+	uint32_t place_capacity;
+	unit_name_t *units;
+	uint32_t unit_count;
+	uint32_t unit_capacity;
 	uint32_t *stack;		// for each open level of the tree, the innermost inlined call around it
 	uint32_t stack_count;
 	uint32_t stack_capacity;
@@ -772,6 +797,46 @@ static const char *name_resolve(const reader_t *r, uint32_t offset) {
 	return name;
 }
 
+// Whether an attribute at the cursor is an expression that is one fixed address, which it then gives; the cursor stays.
+static bool location_address(cursor_t c, uint32_t form, uint32_t *address) {
+	uint32_t length = 0;
+	uint8_t b;
+
+	if (form == DW_FORM_exprloc || form == DW_FORM_block) {
+		if (!cr_uleb(&c, &length))
+			return false;
+	} else if (form == DW_FORM_block1) {
+		if (!cr_u8(&c, &b))
+			return false;
+		length = b;
+	} else {
+		return false;
+	}
+	return length == 1u + DWARF_ADDRESS_SIZE && cr_u8(&c, &b) && b == DW_OP_addr && cr_u32(&c, address);
+}
+
+// The name of the unit that holds the DIE at offset; NULL when there is none.
+static const char *unit_name_at(const reader_t *r, uint32_t offset) {
+	uint32_t lo = 0, hi = r->unit_count;
+
+	while (lo < hi) {
+		uint32_t mid = lo + (hi - lo) / 2u;
+
+		if (r->units[mid].start <= offset)
+			lo = mid + 1u;
+		else
+			hi = mid;
+	}
+	return (lo > 0u) ? r->units[lo - 1u].name : NULL;
+}
+
+static int place_compare(const void *a, const void *b) {
+	uint32_t x = ((const dwarf_info_place_t *)a)->address;
+	uint32_t y = ((const dwarf_info_place_t *)b)->address;
+
+	return (x > y) - (x < y);
+}
+
 // --- the units ---
 
 static bool stack_push(reader_t *r, uint32_t value) {
@@ -790,6 +855,8 @@ static bool die_read(reader_t *r, cursor_t *c, unit_t *u, const abbrev_table_t *
 	bool inlined = (a->tag == DW_TAG_inlined_subroutine);
 	uint32_t call_file = DWARF_INFO_NONE;
 	uint32_t call_line = 0;
+	uint32_t address = 0;
+	bool placed = false;
 	value_t name_value, linkage_value;
 
 	named.offset = offset;
@@ -807,6 +874,8 @@ static bool die_read(reader_t *r, cursor_t *c, unit_t *u, const abbrev_table_t *
 		const attr_spec_t *sp = &t->specs[a->spec_first + i];
 		value_t v;
 
+		if (sp->attr == DW_AT_location && a->tag == DW_TAG_variable)
+			placed = location_address(*c, sp->form, &address);
 		if (!value_read(r, c, u, sp->form, sp->implicit, &v, 0u)) {
 			if (c->bad)
 				return fail(r, "a truncated DIE at 0x%x", offset, 0);
@@ -879,6 +948,20 @@ static bool die_read(reader_t *r, cursor_t *c, unit_t *u, const abbrev_table_t *
 
 	named.name = value_string(r, u, &name_value);
 	named.linkage = value_string(r, u, &linkage_value);
+	if (first) {
+		if (!grow((void **)&r->units, &r->unit_capacity, r->unit_count, sizeof(*r->units)))
+			return fail(r, "no memory for the units", 0, 0);
+		r->units[r->unit_count].start = u->start;
+		r->units[r->unit_count++].name = named.name;
+	}
+	if (a->tag == DW_TAG_subprogram)
+		placed = value_address(r, u, &low, &address);
+	if (placed) {
+		if (!grow((void **)&r->places, &r->place_capacity, r->place_count, sizeof(*r->places)))
+			return fail(r, "no memory for the places", 0, 0);
+		r->places[r->place_count].address = address;
+		r->places[r->place_count++].die = offset;
+	}
 	if ((named.name != NULL || named.linkage != NULL || named.origin != DWARF_INFO_NONE ||
 	    named.specification != DWARF_INFO_NONE) && !named_add(r, &named))
 		return false;
@@ -1085,6 +1168,36 @@ static bool result_make(reader_t *r, dwarf_info_t *out) {
 	return true;
 }
 
+// Each place's file: its DIE's unit, or, by its abstract origins and specifications, the unit where it was declared.
+static bool places_make(reader_t *r, dwarf_info_t *out) {
+	if (r->place_count == 0u)
+		return true;
+	out->places = malloc(r->place_count * sizeof(*out->places));
+	if (out->places == NULL)
+		return fail(r, "no memory for the places", 0, 0);
+	for (uint32_t i = 0; i < r->place_count; i++) {
+		uint32_t offset = r->places[i].die;
+
+		for (uint32_t hop = 0; hop < NAME_HOPS_MAX; hop++) {
+			const named_die_t *d = named_find(r, offset);
+			uint32_t next;
+
+			if (d == NULL)
+				break;
+			next = (d->origin != DWARF_INFO_NONE) ? d->origin : d->specification;
+			if (next == DWARF_INFO_NONE)
+				break;
+			offset = next;
+		}
+		out->places[i].address = r->places[i].address;
+		out->places[i].name = name_resolve(r, r->places[i].die);
+		out->places[i].file = unit_name_at(r, offset);
+	}
+	out->place_count = r->place_count;
+	qsort(out->places, out->place_count, sizeof(*out->places), place_compare);
+	return true;
+}
+
 bool dwarf_info_read(dwarf_info_t *out, const dwarf_info_sections_t *sections, const dwarf_line_t *lines,
 	char *error, size_t error_size) {
 	reader_t r;
@@ -1103,7 +1216,7 @@ bool dwarf_info_read(dwarf_info_t *out, const dwarf_info_sections_t *sections, c
 	while (ok && pos < sections->info_size)
 		ok = unit_read(&r, &pos);
 	if (ok)
-		ok = result_make(&r, out);
+		ok = result_make(&r, out) && places_make(&r, out);
 
 	for (uint32_t i = 0; i < r.table_count; i++) {
 		free(r.tables[i].abbrevs);
@@ -1113,6 +1226,8 @@ bool dwarf_info_read(dwarf_info_t *out, const dwarf_info_sections_t *sections, c
 	free(r.named);
 	free(r.raw);
 	free(r.ranges);
+	free(r.places);
+	free(r.units);
 	free(r.stack);
 	if (!ok)
 		dwarf_info_free(out);
@@ -1124,5 +1239,6 @@ void dwarf_info_free(dwarf_info_t *info) {
 		return;
 	free(info->inlines);
 	free(info->ranges);
+	free(info->places);
 	memset(info, 0, sizeof(*info));
 }

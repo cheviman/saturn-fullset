@@ -34,6 +34,14 @@ __BEGIN_DECLS
 /// @details The VBLANK-IN interrupt's first callback: called before the VDP2 registers' commit, so a vdp2_sync()
 /// asked for in it is committed in the same V blank (#617). One asked for in vdp_sync_vblank_in_after_set's
 /// callback, which runs after the commit, is committed at the next VBLANK-IN.
+///
+/// How long it may last (#1006): one that ends past the V-blank-out delays that interrupt and loses nothing. The
+/// V-blank-out waits in the SCU's IST while the handler masks it, and is taken at the handler's end
+/// (sdk/tests/vblank_late: 60 of 60, on the native), unless the callback writes a 0 to its IST bit (@ref
+/// scu_ic_status_set). What Janus and the program do at the V-blank-out comes as late. One that also goes past the
+/// next V-blank-out loses one of the two at least: IST has one bit for both.
+//? On the native both are lost: the V-blank-in that waits too is taken first, and masks the V-blank-out the SCU had
+//? passed. Whether the console's masking takes it back isn't measured (#843).
 /// @param callback_handler The function to call at V-blank-in.
 /// @param work The work pointer passed to the callback.
 ///
@@ -66,6 +74,7 @@ extern void vdp_sync_vblank_out_set(callback_handler_t callback_handler,
 } while (false)
 
 /// @brief Sets the V-blank-in-after callback.
+/// @details How long it may last: as @ref vdp_sync_vblank_in_set's.
 /// @param callback_handler The function to call at the end of V-blank-in.
 /// @param work The work pointer passed to the callback.
 ///

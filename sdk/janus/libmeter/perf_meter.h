@@ -2,9 +2,10 @@
  *    Name:         perf_meter.h
  *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
- *    Version:      0.1.5
+ *    Version:      0.2.1
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.1.5: what a memory query costs since #605);
+ *    Modified:     24-12-2026 (0.2.1: what a memory query costs since #605);
+ *                  24-12-2026 (0.2.0: vdp1_sync_draw_wait counts as wait, #890);
  *                  18-12-2026 (0.1.4: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  13-12-2026 (0.1.3: a doc comment for every public name, #44);
@@ -25,8 +26,9 @@
  *
  *    What the master's time is split into. The master is always in one of these four, and each tick of its FRT
  *    (cpu/perf.h) goes to the one it is in, so the four add up to the frame, from one perf_meter_update to the next:
- *    - wait: inside vdp1_sync_wait, vdp2_sync_wait, vdp1_sync_put_wait, the vdp1_sync_*_put calls (which wait for
- *      the list before, when it isn't done), vdp1_sync_render's wait for the list to reach VDP1 VRAM, and
+ *    - wait: inside vdp1_sync_wait, vdp2_sync_wait, vdp1_sync_put_wait, vdp1_sync_draw_wait (libmic3d's render_end
+ *      in double-density interlace, #890), the vdp1_sync_*_put calls (which wait for the list before, when it isn't
+ *      done), vdp1_sync_render's wait for the list to reach VDP1 VRAM, and
  *      vdp1_sync_interval_set. The library has its own copy of Janus's vdp_sync.c with these timed
  *      (janus_vdp_sync.c), so liblayer2d's, libgame2d's and libmic3d's calls count too. A program that waits in
  *      another way says so with perf_meter_wait_begin and _end. Any other wait is work, cpu_jobs_wait's among them,

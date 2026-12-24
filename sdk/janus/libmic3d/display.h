@@ -2,9 +2,10 @@
  *    Name:         display.h
  *    Description:  libmic3d's display mode (#111): what it draws with in the mode the VDP2 has set, and what that
  *                  mode's frame buffer can't draw.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.2.0: __display_byte_dots_check inline, #928)
+ *    Modified:     24-12-2026 (0.3.0: double_density, #890)
+ *                  21-12-2026 (0.2.0: __display_byte_dots_check inline, #928)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,6 +52,8 @@ typedef struct display {
 	// An 8-bit frame buffer (640 and 704), and the VDP1's HDTV mode (the exclusive monitor).
 	bool byte_dots;
 	bool hdtv;
+	// Double-density interlace: each field takes a drawing of its own lines, so the VDP1 draws the list every field.
+	bool double_density;
 	// What render_orthographic_set divides by its scale, in the finer way's dots.
 	fix16_t ortho_dividend;
 } display_t;

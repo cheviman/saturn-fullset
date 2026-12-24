@@ -120,6 +120,8 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/asset)
 	add_subdirectory(samples/palette)
 	add_subdirectory(samples/tiles)
+	add_subdirectory(samples/japanese)
+	add_subdirectory(samples/editors)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
 	add_subdirectory(samples/fade)
@@ -176,6 +178,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/dbgio_wide)
 	add_subdirectory(tests/dbgio_background)
 	add_subdirectory(tests/draw_list_heap)
+	add_subdirectory(tests/draw_list_hss)
 	add_subdirectory(tests/draw_list_windows)
 	add_subdirectory(tests/text_run)
 	add_subdirectory(tests/sprite_turn)
@@ -285,6 +288,7 @@ install(FILES
 	cmake/sh2eb-elf.cmake
 	cmake/saturn.cmake
 	cmake/saturn_asset.cmake
+	cmake/saturn_text.cmake
 	cmake/saturn_host.cmake
 	cmake/saturn_make_ip.cmake
 	cmake/saturn_m68k.cmake

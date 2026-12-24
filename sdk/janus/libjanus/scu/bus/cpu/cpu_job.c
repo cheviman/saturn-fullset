@@ -2,9 +2,10 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      29-11-2026
- *    Modified:     22-12-2026 (0.5.0: what only the slave may run is handed to it at once, in a queue as long as the
+ *    Modified:     24-12-2026 (0.5.1: neither CPU waits on the notification's flag alone, #992),
+ *                  22-12-2026 (0.5.0: what only the slave may run is handed to it at once, in a queue as long as the
  *                  table, #976), 21-12-2026 (0.4.1: the DSP is a job's until its collect is back, #949; 0.4.0: the
  *                  master's bookkeeping in two lines of its cache, no scan for a worker with nothing to take, #931),
  *                  08-12-2026
@@ -29,6 +30,8 @@
 // kernel/crash/crash.c's (crash-internal.h says what it does). Declared here, and not included, because the stale
 // controls build a copy of this file with the installed headers alone (tests/jobs, tests/mic3d).
 extern void __crash_slave_check(void);
+// cpu_dual.c's, the same way: what the slave looks at now and then while it waits with no notification (#992).
+extern void __cpu_dual_slave_look_set(void (*look)(void));
 
 // The jobs the slave holds when it is handed one another worker may run too: the one it runs and one more, so it goes
 // from one to the next without waiting for the master, which hands out only between its own jobs. More would leave the
@@ -39,6 +42,10 @@ extern void __crash_slave_check(void);
 
 // FTCSR's ICF (SH7604 hardware manual 11.2.5, p.301): the input capture flag cpu_dual's notifications set.
 #define FTCSR_ICF		0x80
+// The turns of _idle's loop from one look at the slave's count in memory to the next (#992). A choice: a turn
+// is some ten instructions, so one read past the cache in about 0.1 ms is nothing on the bus the slave works through,
+// and a notification that is lost costs the master that.
+#define IDLE_LOOK_TURNS		256
 // A job's number is the count of jobs posted before it, in 31 bits, so it is never CPU_JOB_NONE. CPU_JOBS_MAX
 // divides the numbers' range, so a number's place in the table stays its remainder across the wrap.
 #define ID_MASK			0x7FFFFFFFUL
@@ -113,7 +120,11 @@ static volatile struct {
 	uint32_t starts;
 } _shared __uncached;
 
+// The slave's own: _slave_entry was called by _slave_look, not by a notification.
+static bool _slave_looked;
+
 static void _slave_entry(void);
+static void _slave_look(void);
 
 static inline entry_t *
 _entry(uint32_t number)
@@ -374,10 +385,14 @@ _master_run(uint32_t number)
 // A slave that fails stops this CPU with an NMI (#368, kernel/crash/crash.c), and no time is measured here: a job
 // takes as long as it takes. If the program has its own NMI handler, the slave's crash comes as a notification
 // too, which is checked when it is seen, and before the wait, as its flag may have been cleared already.
+//
+// The flag alone can't end the wait: one notification lost would stop the program for good with the job done (#992).
+// What the slave has done is in memory before it notifies, so it is looked at there too, now and then.
 static void
 _idle(void)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+	uint32_t turns = IDLE_LOOK_TURNS;
 
 	__crash_slave_check();
 
@@ -394,6 +409,14 @@ _idle(void)
 		// polling costs the slave on the console is not measured (#602: on the native the DSP takes no time, so the polling never runs).
 		if (_own.dsp_running && scu_dsp_program_end()) {
 			break;
+		}
+		if (--turns == 0) {
+			turns = IDLE_LOOK_TURNS;
+			if (_shared.done != _own.slave_seen) {
+				break;
+			}
+			// A crash that came as a notification may be lost as any other.
+			__crash_slave_check();
 		}
 	}
 	if (_own.perf) {
@@ -439,6 +462,7 @@ cpu_jobs_init(void)
 	// The master's input capture is the slave's "a job is done": taken as a flag, with no entry.
 	cpu_dual_master_clear();
 	cpu_dual_slave_set(_slave_entry);
+	__cpu_dual_slave_look_set(_slave_look);
 
 	_own.started = true;
 }
@@ -612,7 +636,11 @@ _slave_entry(void)
 	// The notification's moment, which this CPU's FRT latched in its input capture register (SH7604 hardware
 	// manual 11.2.3, p.299): read first, before another notification can latch a later one.
 	const uint16_t notified = cpu_frt_input_capture_get();
-	bool first = true;
+	// A job _slave_look found has no such moment, and its start isn't counted.
+	bool first = !_slave_looked;
+
+	// Here and not when _slave_look ends: a slave stopped in a job never gets there.
+	_slave_looked = false;
 
 	for (;;) {
 		const uint32_t done = _shared.done;
@@ -664,5 +692,16 @@ _slave_entry(void)
 		// What the job wrote is in memory before done counts it, and done before the notify (8.4.2, p.219).
 		_shared.done = done + 1;
 		cpu_dual_master_notify();
+	}
+}
+
+// cpu_dual calls it now and then while the slave waits: a job handed whose notification was lost is taken here (#992).
+// The notification of a job handed just now may come after this has taken it: it finds the queue empty.
+static void
+_slave_look(void)
+{
+	if (_shared.done != _shared.head) {
+		_slave_looked = true;
+		_slave_entry();
 	}
 }

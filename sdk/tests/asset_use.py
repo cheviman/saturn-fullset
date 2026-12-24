@@ -4,10 +4,11 @@ Name:         asset_use.py
 Description:  USE, a sound's use (issue #50): saturn_add_asset() and saturn_qoa_file() give the same bytes by USE and
               by FORMAT, RATE and CHANNELS written by hand, for a WAV, an MP3, an Ogg, a FLAC and an MP4's sound; what
               they make is the table's rate, channels and bits; RATE and CHANNELS given win; a wrong name is refused,
-              and a sound that needs ffmpeg says so where there is none. Only the assets are built, no program.
-Version:      0.1.0
+              and a sound that needs ffmpeg says so where there is none; a WAV with a loop that has to be converted keeps
+              it (#986). Only the assets are built, no program.
+Version:      0.2.0
 Created:      22-12-2026
-Modified:     22-12-2026
+Modified:     24-12-2026 (0.2.0: the looped WAVs built and their loops checked, #986); 22-12-2026
 Author:       Sebastian Toyos
 
 The expected rate, channels and bits are the table's (docs/decisions.md, "A setting for each use"), written here and
@@ -19,6 +20,7 @@ It needs ffmpeg on PATH, to make the MP3, the Ogg, the FLAC and the MP4.
 """
 
 import argparse
+import math
 import os
 import re
 import shutil
@@ -49,6 +51,61 @@ BY_HAND = {
 }
 
 
+# The looped WAVs (#986), stereo so pcm converts them: name, rate, saturn_add_asset's extra words, and the rate and the
+# loop's length each must come to. The loop is LOOP_LENGTH samples, 5 turns of the sine; at 44100 Hz it would be 918.75
+# samples, so a 48 kHz one goes to the nearest rate it is whole at, 918 of them, 44064 Hz.
+LOOP_FIRST, LOOP_LENGTH, LOOP_AFTER = 400, 1000, 300
+LOOPED = (
+	("same", 22050, "", 22050, LOOP_LENGTH),
+	("fast", 48000, "", 48000 * 918 / LOOP_LENGTH, 918),
+	("half", 44100, "RATE 22050", 22050, LOOP_LENGTH // 2),
+	("slow", 48000, "RATE 11025", 48000 * 229 / LOOP_LENGTH, 229),
+)
+# How far a sample may be from the sine, in 16-bit steps, away from where the sound starts and is cut dead: the two
+# roundings to 16 bits and the resampler's band (tools/tests/satasset_rate.py).
+LOOP_NEAR = 2
+# How much later than its place the loop may start: as far as the resampler looks (tools/asset/audio.h).
+LOOP_LATER = 96
+
+
+def loop_level(at):
+	"""The looped WAVs' sound mixed to mono, `at` samples of the source from its first."""
+	return 9000 * math.sin(2 * math.pi * 5 * at / LOOP_LENGTH)
+
+
+def looped_write(path, rate):
+	"""A stereo WAV, the sine at two levels, with a smpl chunk's loop and more sound after its end, which isn't its."""
+	data = bytearray()
+	end = LOOP_FIRST + LOOP_LENGTH
+	for i in range(end + LOOP_AFTER):
+		level = loop_level(i) if i < end else 0
+		data += struct.pack("<hh", round(level * 4 / 3), round(level * 2 / 3))
+	smpl = struct.pack("<9I", 0, 0, 0, 60, 0, 0, 0, 1, 0) + struct.pack("<6I", 0, 0, LOOP_FIRST, end - 1, 0, 0)
+	body = (b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, rate, rate * 4, 4, 16) + b"data" + struct.pack("<I", len(data))
+		+ data + b"smpl" + struct.pack("<I", len(smpl)) + smpl)
+	path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+
+
+def loop_wrong(header, words, rate, exact, length):
+	"""What is wrong with a looped asset, or None: its loop's length and rate, so its pitch; where it starts; the first
+	sample of the loop again at its end; and the sound, from the start of the loop on."""
+	first, count = header.get("LOOP_START"), header["SAMPLES"]
+	if first is None:
+		return "no LOOP_START"
+	samples = [w - 0x10000 if w & 0x8000 else w for w in words]
+	if len(samples) != count or header["RATE"] != round(exact):
+		return f"{header}, {len(samples)} samples written"
+	if count - 1 - first != length:
+		return f"a loop of {count - 1 - first} samples, not {length}"
+	place = LOOP_FIRST * exact / rate
+	if not place <= first <= place + LOOP_LATER + 1:
+		return f"the loop starts at {first}, not from {place:.1f}"
+	if samples[-1] != samples[first]:
+		return "its last sample isn't the loop's first"
+	worst = max(abs(samples[i] - loop_level(i * rate / exact)) for i in range(first, count))
+	return f"{worst:.1f} steps from the sound" if worst > LOOP_NEAR else None
+
+
 def wav_write(path, rate, channels, frames):
 	data = bytearray()
 	for i in range(frames):
@@ -65,6 +122,8 @@ def make_sources(folder, ffmpeg):
 	wav_write(folder / "in.wav", SOURCE_RATE, 2, SOURCE_RATE // 2)
 	# A mono 16-bit WAV at a slot's rate, which pcm takes as it is.
 	wav_write(folder / "mono.wav", 22050, 1, 11025)
+	for name, rate, *_ in LOOPED:
+		looped_write(folder / f"loop_{name}.wav", rate)
 	for name, options in (("mp3", ["-c:a", "libmp3lame", "-b:a", "192k"]), ("ogg", ["-c:a", "libvorbis"]),
 			("flac", ["-c:a", "flac"])):
 		subprocess.run([ffmpeg, "-v", "error", "-y", "-i", folder / "in.wav", *options, folder / f"in.{name}"], check=True)
@@ -90,6 +149,9 @@ def project_write(folder, bad):
 		"saturn_qoa_file(_u in.ogg NAME BYUSE.QOA USE voice)",
 		"saturn_qoa_file(_h in.ogg NAME BYHAND.QOA RATE 32000 CHANNELS 1)",
 		"add_custom_target(files DEPENDS \"${_u}\" \"${_h}\")"]
+	for name, _, words, _, _ in LOOPED:
+		lines += [f"saturn_add_asset(use_u loop_{name}.wav USE effect {words})",
+			f"saturn_add_asset(use_h loop_{name}.wav FORMAT pcm CHANNELS 1 {words})"]
 	if bad:
 		lines.append(bad)
 	(folder / "CMakeLists.txt").write_text("\n".join(lines) + "\n", newline="\n")
@@ -103,11 +165,13 @@ def targets():
 			ext = "qoa" if kind == "qoa" else "c"
 			names += [f"{program}.assets/{use}_{source}.{ext}" for source in SOURCES]
 		names += [f"{program}.assets/won.qoa", f"{program}.assets/asis.c", f"{program}.assets/low.c"]
+		names += [f"{program}.assets/loop_{name}.c" for name, *_ in LOOPED]
 	return names + ["files"]
 
 
 def defines(path):
-	return {m.group(1): m.group(2) for m in re.finditer(r"#define \w+?_(RATE|CHANNELS|BITS|SAMPLES) (\d+)", path.read_text())}
+	return {m.group(1): m.group(2) for m in
+		re.finditer(r"#define \w+?_(RATE|CHANNELS|BITS|SAMPLES|LOOP_START) (\d+)", path.read_text())}
 
 
 def main():
@@ -214,16 +278,19 @@ def main():
 		if r.returncode:
 			failures.append(f"a stereo WAV to pcm without ffmpeg: exit {r.returncode}: {r.stderr.strip()}")
 
-		# A WAV with a loop that has to be converted: refused, not dropped.
-		looped = (project / "in.wav").read_bytes()
-		smpl = struct.pack("<9I", 0, 0, 0, 60, 0, 0, 0, 1, 0) + struct.pack("<6I", 0, 0, 0, 999, 0, 0)
-		looped += b"smpl" + struct.pack("<I", len(smpl)) + smpl
-		looped = looped[:4] + struct.pack("<I", len(looped) - 8) + looped[8:]
-		(base / "looped.wav").write_bytes(looped)
-		r = subprocess.run([satasset, "pcm", str(base / "looped.wav"), str(base / "z.c"), str(base / "z.h"), "z",
-			"--channels", "1"], capture_output=True, text=True)
-		if r.returncode != 1 or "would be lost" not in r.stderr:
-			failures.append(f"a looped stereo WAV to pcm: exit {r.returncode}: {r.stderr.strip()}")
+		# A WAV with a loop that has to be converted keeps it, at the new rate if the rate changed (#986). The control: the
+		# same asset with its loop said to start a sample later must be told apart.
+		for name, rate, _, exact, length in LOOPED:
+			same(u / f"loop_{name}.c", h / f"loop_{name}.c", f"loop_{name}")
+			header = {k: int(v) for k, v in defines(u / f"loop_{name}.h").items()}
+			words = [int(w, 16) for w in re.findall(r"0x([0-9A-F]{4})", (u / f"loop_{name}.c").read_text())]
+			wrong = loop_wrong(header, words, rate, exact, length)
+			if wrong:
+				failures.append(f"loop_{name}: {wrong}")
+			elif loop_wrong({**header, "LOOP_START": header["LOOP_START"] + 1}, words, rate, exact, length) is None:
+				failures.append(f"loop_{name}: the control, its loop a sample later, passes")
+			else:
+				print(f"ok: loop_{name}: {LOOP_LENGTH} samples at {rate} Hz, {length} at {exact:g}, from {header['LOOP_START']}")
 
 		if failures:
 			print("\n".join(f"FAIL: {f}" for f in failures))

@@ -1,0 +1,6 @@
+newmtl wall
+map_Kd texture_colors.png
+newmtl window
+map_Kd texture_colors.png
+newmtl plain
+Kd 0.9 0.7 0.2

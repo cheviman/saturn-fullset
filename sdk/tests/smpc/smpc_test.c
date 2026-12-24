@@ -8,9 +8,10 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.4.5
+ *    Version:      0.5.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026
+ *                  23-12-2026 (0.5.0: smpc_peripheral_steady_set's collections, #998)
  *                  22-12-2026 (0.4.5: previous_data is a pointer, #919; the port lines and the queued command stood
  *                  in for, without which it had not linked since #932)
  *                  13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
@@ -180,8 +181,19 @@ uint8_t cpu_intc_mask_get(void) {
 	return g_intc_mask;
 }
 
+// Called once, where the parser first lowers the mask from the VBLANK-IN's level: an interrupt that waited (#998)
+static void (*g_unmasked)(void) = NULL;
+
 void cpu_intc_mask_set(uint8_t mask) {
+	const uint8_t before = g_intc_mask;
+
 	g_intc_mask = mask;
+	if (before == 15 && mask < before && g_unmasked != NULL) {
+		void (* const waited)(void) = g_unmasked;
+
+		g_unmasked = NULL;
+		waited();
+	}
 }
 
 // The Stunner's VDP2 latch (host/vdp2/tvmd.h): no VDP2 on the PC, and the test never runs the VBLANK-IN path
@@ -252,8 +264,8 @@ static void reg_set(unsigned long address, uint8_t value) {
 
 // --- Frame delivery ---
 
-// Deliver one INTBACK frame: status batch then peripheral batch, then let the parser process it.
-static void deliver_frame(const uint8_t *bytes, size_t count) {
+// One INTBACK's collection through the driver's handler: status batch then peripheral batch.
+static void collect_frame(const uint8_t *bytes, size_t count) {
 	if (g_handler == NULL) {
 		failf("handler", "smpc_peripheral_init installed no System Manager handler");
 		return;
@@ -282,6 +294,11 @@ static void deliver_frame(const uint8_t *bytes, size_t count) {
 	}
 	reg_set(SMPC(SR), SR_LAST_PERIPHERAL);
 	g_handler();
+}
+
+// Deliver one INTBACK frame, then let the parser process it.
+static void deliver_frame(const uint8_t *bytes, size_t count) {
+	collect_frame(bytes, count);
 
 	// Janus returns bool, libyaul void; a statement works for both.
 	smpc_peripheral_process();
@@ -293,7 +310,7 @@ static void deliver_frame(const uint8_t *bytes, size_t count) {
 #define MAX_CONNECTORS		6
 #define CASE_COUNT			10
 #if TEST_GETTERS
-#define GETTER_CASE_COUNT	14
+#define GETTER_CASE_COUNT	16
 #else
 #define GETTER_CASE_COUNT	0
 #endif
@@ -1131,6 +1148,123 @@ static void getters_devices(void) {
 }
 #endif
 
+#if TEST_GETTERS
+// --- The steady way (#998): the collection that was whole at the last VBLANK-IN ---
+
+extern uint32_t __smpc_peripheral_vblank_in(uint16_t vblank_in_frc);
+
+static const uint8_t steady_a[] = { PORT_DIRECT, ID_PAD_BYTE, PAD_A_BYTE0, PAD_NONE_BYTE1, PORT_NOTHING };
+static const uint8_t steady_c[] = { PORT_DIRECT, ID_PAD_BYTE, PAD_C_BYTE0, PAD_NONE_BYTE1, PORT_NOTHING };
+static const uint8_t steady_none[] = { PORT_DIRECT, ID_PAD_BYTE, PAD_NONE_BYTE0, PAD_NONE_BYTE1, PORT_NOTHING };
+
+// A V-blank-in with the SMPC free: the driver's step, which issues the field's INTBACK
+static void steady_vblank_in(void) {
+	const uint8_t level = g_intc_mask;
+
+	reg_set(SMPC(SF), 0x00);
+	g_intc_mask = 15;
+	(void)__smpc_peripheral_vblank_in(0);
+	g_intc_mask = level;
+}
+
+static bool steady_reads(const char *name, const char *what, bool fresh, uint8_t byte0) {
+	const bool got = smpc_peripheral_process();
+	const uint8_t data = __smpc_peripheral_ports[0].peripheral->data[0];
+
+	if (got != fresh || data != byte0) {
+		failf(name, "%s: process %d and byte 1 %02XH, %d and %02XH wanted", what, got, data, fresh, byte0);
+		return false;
+	}
+	return true;
+}
+
+static bool g_steady_held_off;
+
+// The V-blank-in that comes in the middle of a parse, and its INTBACK's collection. The SMPC's interrupt is level 8:
+// with the mask at 8 or over it waits, and goes once the parse is done.
+static void steady_vblank_in_inside(void) {
+	steady_vblank_in();
+	g_steady_held_off = g_intc_mask >= 8;
+	if (!g_steady_held_off) {
+		collect_frame(steady_none, sizeof steady_none);
+	}
+}
+
+static void steady_collections(void) {
+	const char *name = "steady_collections";
+	bool all = true;
+
+	// The default: the newest one, as soon as it is whole
+	steady_vblank_in();
+	collect_frame(steady_a, sizeof steady_a);
+	all &= steady_reads(name, "default, after the collection", true, PAD_A_BYTE0);
+
+	smpc_peripheral_steady_set(true);
+	steady_vblank_in();
+	all &= steady_reads(name, "steady, nothing new at the V-blank-in", false, PAD_A_BYTE0);
+	collect_frame(steady_c, sizeof steady_c);
+	all &= steady_reads(name, "steady, a collection since the V-blank-in", false, PAD_A_BYTE0);
+	steady_vblank_in();
+	all &= steady_reads(name, "steady, before the field's collection", true, PAD_C_BYTE0);
+	collect_frame(steady_a, sizeof steady_a);
+	all &= steady_reads(name, "steady, asked twice in a field", false, PAD_C_BYTE0);
+	steady_vblank_in();
+	collect_frame(steady_none, sizeof steady_none);
+	all &= steady_reads(name, "steady, after the field's collection", true, PAD_A_BYTE0);
+
+	// Fields nobody read: the last one's
+	steady_vblank_in();
+	collect_frame(steady_a, sizeof steady_a);
+	steady_vblank_in();
+	collect_frame(steady_c, sizeof steady_c);
+	all &= steady_reads(name, "steady, a frame of two fields", true, PAD_A_BYTE0);
+
+	// Stopped, the last collection is still given at the next V-blank-in
+	smpc_peripheral_intback_enable(false);
+	steady_vblank_in();
+	all &= steady_reads(name, "steady, the INTBACK stopped", true, PAD_C_BYTE0);
+	smpc_peripheral_intback_enable(true);
+
+	// Off with one held: it isn't lost
+	steady_vblank_in();
+	collect_frame(steady_a, sizeof steady_a);
+	steady_vblank_in();
+	smpc_peripheral_steady_set(false);
+	all &= steady_reads(name, "back to the default", true, PAD_A_BYTE0);
+	collect_frame(steady_none, sizeof steady_none);
+	all &= steady_reads(name, "the default again", true, PAD_NONE_BYTE0);
+	if (all) {
+		ok(name);
+	}
+}
+
+// A V-blank-in inside the parse issues the INTBACK that fills the buffer being parsed
+static void steady_parse_held(void) {
+	const char *name = "steady_parse_held";
+
+	smpc_peripheral_steady_set(true);
+	steady_vblank_in();
+	collect_frame(steady_a, sizeof steady_a);
+	steady_vblank_in();
+	collect_frame(steady_c, sizeof steady_c);
+
+	g_steady_held_off = false;
+	g_unmasked = steady_vblank_in_inside;
+	bool all = steady_reads(name, "a V-blank-in inside the parse", true, PAD_A_BYTE0);
+
+	if (!g_steady_held_off || g_intc_mask != 0) {
+		failf(name, "the SMPC's interrupt wasn't held off in the parse, or the mask is left at %u", g_intc_mask);
+		all = false;
+	}
+	collect_frame(steady_none, sizeof steady_none);
+	all &= steady_reads(name, "the field after it", true, PAD_C_BYTE0);
+	smpc_peripheral_steady_set(false);
+	if (all) {
+		ok(name);
+	}
+}
+#endif
+
 // --- main ---
 
 int main(void) {
@@ -1158,6 +1292,8 @@ int main(void) {
 	getters_tap_frames();
 	getters_sixp_after_tap();
 	getters_devices();
+	steady_collections();
+	steady_parse_held();
 #else
 	printf("skip getters: TEST_GETTERS is off\n");
 #endif

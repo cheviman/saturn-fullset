@@ -8,9 +8,11 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.4.0
+Version:      0.5.0
 Created:      09-12-2026
-Modified:     22-12-2026 (0.4.0: the rotation given transposed, runs transposed and transposed_shift and their
+Modified:     24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, runs gouraud and
+              gouraud_transposed and their controls, #933; over sdk/host and gamemath's own sources, #960)
+              22-12-2026 (0.4.0: the rotation given transposed, runs transposed and transposed_shift and their
               controls, #670)
               21-12-2026 (0.3.1: the controls' texts of the points and of the depths, #928)
               15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, negated from the back,
@@ -44,6 +46,11 @@ exact integers, not from a run:
   its back is seen, times the light negated; a cued face's Gouraud bit and level by the shift; corners A to D; put once after; the other words as
   the list gave them.
 
+- with a model_gouraud_t, a point's level: the light turned by the rotation's transpose, times the point's normal,
+  each floored by 2^16, and (10000H less that) / 1000H, floored, kept from 0 to 31; a drawn face with the bit has its
+  corners' colours in the table its CMDGRDA numbers from the first one, and none below it; the count the last one
+  written, plus 1.
+
 The models are random, from a fixed seed, with runs that put keys on the limits. Each run prints how many faces
 took each path, so a path no model takes shows.
 
@@ -62,13 +69,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+import host_gamemath
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 MIC3D = ROOT / "sdk" / "janus" / "libmic3d"
 HOST = HERE / "mic3d_model" / "host.c"
-# gamemath on the PC: its stand-ins of the SH-2's code (gamemath_host, #569), first on the path.
-GAMEMATH_HOST = HERE / "gamemath_host"
-GAMEMATH = ROOT / "sdk" / "janus" / "libjanus" / "gamemath"
 
 # mic3d/model_draw.h's.
 PROJECTION_PERSPECTIVE = 0
@@ -106,9 +112,13 @@ BIT_TEXTURE = 0x10
 BIT_LIGHT = 0x20
 BIT_CUE = 0x40
 BIT_NEAR_CLIP = 0x80
+BIT_GOURAUD = 0x08
 BIT_DOUBLE = 0x02
+GOURAUD_TABLES = 16
+GOURAUD_COLOR = 0xC000
+GOURAUD_FILL = 0x5A5A
 # Bits no mask of host.c's layout holds: set at random, they must change nothing.
-NOISE_OPTIONS = 0x0C
+NOISE_OPTIONS = 0x04
 NOISE_PLANE = 0x81
 POINTS_MAX = 64
 FACES_MAX = 64
@@ -182,6 +192,18 @@ CONTROLS = [
 	("the depth cue's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", ""),
 	("the depth cue's level from the key", "model_draw.c", "render_depth_shift_grda(key, cue->near,",
 		"render_depth_shift_grda((uint16_t)(key + 1), cue->near,"),
+	("the points' light not turned back", "model_draw.c",
+		"fix16_mat33_vec3_mul(turn, gouraud->light, &light);", "(void)turn;\n\tlight = *gouraud->light;"),
+	("the points' light turned as the points", "model_draw.c",
+		"fix16_mat33_transpose(&matrix->rotation, &back);", "back = matrix->rotation;"),
+	("a transposed view's light", "model_draw.c",
+		"const fix16_mat33_t *turn = &view->matrix->rotation;", "const fix16_mat33_t *turn = &matrix->rotation;"),
+	("a level's side", "model_draw.c", "&model->normals[k]), false);", "&model->normals[k]), true);"),
+	("the gouraud bit", "model_draw.c", "(shaded && ((options & layout->gouraud) != 0))", "(shaded)"),
+	("a corner's own colour", "model_draw.c", "gouraud->levels[face->corners[c]]", "gouraud->levels[face->corners[0]]"),
+	("the first table's number", "model_draw.c", "if (table < gouraud->first) {",
+		"if (table <= gouraud->first) {"),
+	("the tables counted", "model_draw.c", "if (place >= gouraud->count) {", "if (true) {"),
 	("put after the words", "model_draw.c", "\t\tif (list->put != NULL) {\n\t\t\tlist->put(list->list, command);\n\t\t}\n", ""),
 	("only the words it says", "model_draw.c", "\t\tconst uint16_t color = _word(attribute, layout->colr_at);\n",
 		"\t\tconst uint16_t color = _word(attribute, layout->colr_at);\n\n\t\tcommand[1] = 0;\n"),
@@ -255,6 +277,14 @@ def expected(model, counts):
 		out.append(f"P {k} {view[0] & 0xFFFFFFFF:08X} {view[1] & 0xFFFFFFFF:08X} {view[2] & 0xFFFFFFFF:08X} "
 			f"{x & 0xFFFF:04X} {y & 0xFFFF:04X}")
 
+	shade = model["gouraud"]
+	tables = [GOURAUD_FILL] * (GOURAUD_TABLES * 4)
+	tables_count = 0
+	levels = []
+	if shade is not None:
+		light = [dot_floor([rotation[j][i] for j in range(3)], shade["light"]) for i in range(3)]
+		levels = [min(max((FIX16_ONE - dot_floor(light, n)) >> LEVEL_SHIFT, 0), CHANNEL_MAX) for n in shade["normals"]]
+
 	drawn = False
 	key = 0
 	depth_before = 0
@@ -324,6 +354,14 @@ def expected(model, counts):
 		if options & BIT_TEXTURE:
 			words[WORD_SRCA], words[WORD_SIZE] = model["textures"][attribute["texture"]]
 			counts["textured"] += 1
+		if (options & BIT_GOURAUD) and shade is not None:
+			place = attribute["grda"] - shade["first"]
+			if place >= 0:
+				tables[4 * place:4 * place + 4] = [GOURAUD_COLOR + levels[c] for c in face["corners"]]
+				tables_count = max(tables_count, place + 1)
+				counts["shaded"] += 1
+			else:
+				counts["shaded below the first table"] += 1
 		if (options & BIT_CUE) and model["cue"] is not None:
 			cue = model["cue"]
 			words[WORD_PMOD] |= PMOD_GOURAUD
@@ -335,6 +373,8 @@ def expected(model, counts):
 		out.append(f"C {key:04X} " + " ".join(f"{w:04X}" for w in words) + " 1")
 		counts["drawn"] += 1
 		commands += 1
+	if shade is not None:
+		out.append(f"G {tables_count} " + " ".join(f"{w:04X}" for w in tables))
 	out.append("end")
 	return out
 
@@ -428,6 +468,7 @@ def model_random(rng, run):
 		"light": None if run.get("dark") else unit(rng),
 		"cue": None if run.get("dark") else {"near": rng.randint(0, 120), "range": rng.randint(levels - 2, levels + 6),
 			"levels": levels, "table": rng.randrange(0x2000)},
+		"gouraud": None,
 		"own": run.get("own", True),
 		"points": points, "faces": faces, "attributes": attributes, "textures": textures}
 	if run.get("window"):
@@ -452,6 +493,16 @@ def window_random(rng, model):
 	return (max(x - 200, -0x8000), max(y - 200, -0x8000), x, y)
 
 
+def gouraud_random(rng, model):
+	"""The points' normals, a light and the faces' tables, from a generator of their own: the model stays as it was."""
+	first = rng.randrange(1, 0x1000)
+	for attribute in model["attributes"]:
+		if rng.random() < 0.6:
+			attribute["options"] |= BIT_GOURAUD
+			attribute["grda"] = first + rng.randrange(-1, GOURAUD_TABLES)
+	return {"light": unit(rng), "first": first, "normals": [unit(rng) for _ in model["points"]]}
+
+
 def model_lines(m):
 	# The rotation as the view is given it: with rotation_transposed, its columns as the matrix's rows.
 	r = [list(c) for c in zip(*m["rotation"])] if m["transposed"] else m["rotation"]
@@ -463,8 +514,12 @@ def model_lines(m):
 		"light " + ("0 0 0 0" if m["light"] is None else "1 " + " ".join(str(v) for v in m["light"])),
 		"cue " + ("0 0 0 0 0" if m["cue"] is None else
 			f"1 {m['cue']['near']} {m['cue']['range']} {m['cue']['levels']} {m['cue']['table']}"),
+		"gouraud " + ("0 0 0 0 0" if m["gouraud"] is None else
+			"1 " + " ".join(str(v) for v in (*m["gouraud"]["light"], m["gouraud"]["first"]))),
 		f"stride {int(m['own'])}",
-		f"points {len(m['points'])}", *(" ".join(str(v) for v in p) for p in m["points"]),
+		f"points {len(m['points'])}",
+		*(" ".join(str(v) for v in (*p, *(m["gouraud"]["normals"][k] if m["gouraud"] is not None else ())))
+			for k, p in enumerate(m["points"])),
 		f"faces {len(m['faces'])}", *(" ".join(str(v) for v in (*f["normal"], *f["corners"])) for f in m["faces"]),
 		f"attributes {len(m['attributes'])}",
 		*(" ".join(str(a[k]) for k in ("plane", "options", "texture", "pmod", "colr", "grda", "ctrl")) for a in m["attributes"]),
@@ -489,6 +544,8 @@ RUNS = {
 	"transposed": ({"kind": "random", "transposed": True}, 30),
 	"transposed_shift": ({"kind": "random", "transposed": True, "projection": PROJECTION_SHIFT,
 		"cull": CULL_NORMAL_Z}, 20),
+	"gouraud": ({"kind": "random", "gouraud": True}, 60),
+	"gouraud_transposed": ({"kind": "random", "gouraud": True, "transposed": True}, 30),
 }
 
 
@@ -497,18 +554,22 @@ def runs():
 	out = {}
 	for name, (run, count) in RUNS.items():
 		models = [model_random(rng, run) for _ in range(count)]
+		if run.get("gouraud"):
+			shades = random.Random(SEED + 1)
+			for model in models:
+				model["gouraud"] = gouraud_random(shades, model)
 		out[name] = models
 	return out
 
 
-def build(cc, folder, mic3d, name):
+def build(cc, folder, mic3d, name, objects):
 	exe = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
 	obj = os.path.join(folder, name + ".o")
-	flags = ["-std=c11", "-Wall", "-Werror", "-O1", "-I", str(GAMEMATH_HOST), "-I", str(GAMEMATH), "-I", str(mic3d)]
+	flags = ["-std=c11", "-Wall", "-Werror", "-O1", *host_gamemath.flags(), "-I", str(mic3d)]
 	r = subprocess.run([cc] + flags + ["-c", "-o", obj, str(Path(mic3d) / "model_draw.c")], capture_output=True, text=True)
 	if r.returncode:
 		return None, None, (r.stdout + r.stderr)[-3000:]
-	r = subprocess.run([cc] + flags + ["-o", exe, str(HOST), obj, str(GAMEMATH_HOST / "gamemath_host.c")],
+	r = subprocess.run([cc] + flags + ["-o", exe, str(HOST), obj, *objects, *host_gamemath.libraries()],
 		capture_output=True, text=True)
 	if r.returncode:
 		return None, None, (r.stdout + r.stderr)[-3000:]
@@ -522,7 +583,7 @@ def check(exe, models_by_run, errors=20, quiet=False):
 		counts = {k: 0 for k in ("drawn", "back, left out", "near, left out", "near clip, left out", "far, left out",
 			"key at the near limit, kept", "key at the far limit, kept", "previous", "previous, none before",
 			"lit from the front", "lit from the back", "textured", "depth cue", "four corners outside, left out",
-			"near clip with a fraction, kept")}
+			"near clip with a fraction, kept", "shaded", "shaded below the first table")}
 		lines = [line for m in models for line in model_lines(m)]
 		want = [line for m in models for line in expected(m, counts)]
 		r = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True)
@@ -556,7 +617,12 @@ def main():
 	folder = os.path.abspath(args.keep or tempfile.mkdtemp(prefix="mic3d_model_"))
 	os.makedirs(folder, exist_ok=True)
 	try:
-		exe, obj, log = build(args.cc, folder, args.mic3d, "t")
+		objects, log = host_gamemath.objects(args.cc, folder)
+		if objects is None:
+			print(log)
+			print("FAIL mic3d_model: gamemath doesn't build")
+			return 2
+		exe, obj, log = build(args.cc, folder, args.mic3d, "t", objects)
 		if exe is None:
 			print(log)
 			print("FAIL mic3d_model: doesn't build")
@@ -580,7 +646,7 @@ def main():
 			for header in ("model_draw.h", "shade_rules.h"):
 				shutil.copy2(Path(args.mic3d) / "mic3d" / header, copy / "mic3d" / header)
 			(copy / file).write_text(source.replace(old, new), encoding="utf-8", newline="\n")
-			exe_c, obj_c, log = build(args.cc, str(copy), copy, "c")
+			exe_c, obj_c, log = build(args.cc, str(copy), copy, "c", objects)
 			if exe_c is None:
 				print(log)
 				print(f"FAIL control {name}: doesn't build")

@@ -12,6 +12,9 @@
 
 #include "cd-block-internal.h"
 
+/* How long the software reset is waited for: _answer_wait()'s count (cd-block_execute.c), seconds. */
+#define RESET_WAIT_READS        0x00240000
+
 static void
 _hirq_flag_wait(uint16_t flag)
 {
@@ -186,6 +189,38 @@ cd_block_cmd_cd_system_init(int16_t standby)
     return cd_block_cmd_execute(&regs, &status);
 }
 
+/* #935, Sebastian Toyos, 24-12-2026: the whole command, as spec/sgl/cd.md's CDC_CdInit sends it. With the reset its end
+ * is taken by ESEL: SGL clears that bit before the command (records/cdc.txt, HIRQ FFBE) and writes HIRQ once more when it
+ * goes on. //? On the console nobody has measured which flags the reset sets. */
+int
+cd_block_cmd_cd_system_init_all(uint8_t flags, uint16_t standby, uint8_t ecc, uint8_t retry)
+{
+    const bool reset = (flags & CD_BLOCK_SYSTEM_INIT_RESET) != 0;
+
+    cd_block_regs_t regs;
+    cd_block_regs_t status;
+
+    regs.hirq_mask = reset ? ESEL : 0;
+    regs.cr1 = 0x0400 | flags;
+    regs.cr2 = standby;
+    regs.cr3 = 0x0000;
+    regs.cr4 = (uint16_t)((ecc << 8) | retry);
+
+    const int ret = cd_block_cmd_execute(&regs, &status);
+
+    if ((ret != 0) || !reset) {
+        return ret;
+    }
+
+    for (uint32_t w = 0; w < RESET_WAIT_READS; w++) {
+        if ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & ESEL) != 0) {
+            return 0;
+        }
+    }
+
+    return CD_BLOCK_ERROR_TIMEOUT;
+}
+
 int
 cd_block_cmd_tray_open(int16_t standby __unused)
 {
@@ -252,6 +287,42 @@ cd_block_cmd_disk_play(int32_t mode, fad_t start_fad, int32_t num_sectors)
     }
 
     return _return_status_check(&status);
+}
+
+/* #935, Sebastian Toyos, 24-12-2026: positions as they go in the registers, 24 bits, high byte and low word. PEND is the
+ * range's end, cleared before the play as cd_block_cdda_play() does. */
+int
+cd_block_cmd_disk_range_play(uint8_t mode, uint32_t start, uint32_t end)
+{
+    cd_block_regs_t status;
+    cd_block_regs_t regs;
+
+    regs.hirq_mask = PEND;
+    regs.cr1 = 0x1000 | ((start >> 16) & 0xFF);
+    regs.cr2 = (uint16_t)start;
+    regs.cr3 = (uint16_t)((mode << 8) | ((end >> 16) & 0xFF));
+    regs.cr4 = (uint16_t)end;
+
+    const int ret = cd_block_cmd_execute(&regs, &status);
+
+    return (ret != 0) ? ret : _return_status_check(&status);
+}
+
+int
+cd_block_cmd_disk_position_seek(uint32_t position)
+{
+    cd_block_regs_t status;
+    cd_block_regs_t regs;
+
+    regs.hirq_mask = 0;
+    regs.cr1 = 0x1100 | ((position >> 16) & 0xFF);
+    regs.cr2 = (uint16_t)position;
+    regs.cr3 = 0x0000;
+    regs.cr4 = 0x0000;
+
+    const int ret = cd_block_cmd_execute(&regs, &status);
+
+    return (ret != 0) ? ret : _return_status_check(&status);
 }
 
 int

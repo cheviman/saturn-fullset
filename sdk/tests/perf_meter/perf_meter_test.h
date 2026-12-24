@@ -116,8 +116,8 @@
 
 // The reads of FRC that look for one that goes back, masked and one after another. FRC is read a byte at a time, the
 // upper one first, and its TEMP register keeps the lower one meanwhile (SH7604 hardware manual 11.3, p. 304). With
-// no TEMP, as in the native (#313), a carry between the two reads gives a value 256 ticks low. The reads take less
-// than one turn of FRC.
+// no TEMP (as the native once was, #313) a carry between the two reads gives a value 256 ticks low. There can't be
+// one (#853). The reads take less than one turn of FRC.
 #define TEST_TORN_READS		20000
 
 // THE COSTS, each the number of its TEST_MARK_COST. EMPTY is the two marks alone, to take off the others, and LOOP

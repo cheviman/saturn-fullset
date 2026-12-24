@@ -85,7 +85,11 @@ __BEGIN_DECLS
  * mode or, with no character, with an RGB colour. Double-density interlace
  * takes Janus's automatic interval (vdp1_sync_interval_set(0), the default),
  * where every field draws its own lines of the same list: the program puts it
- * once, as in any other mode
+ * once, as in any other mode. There render_end waits for the VDP1 to draw the
+ * field before it sends the list (vdp1_sync_draw_wait, #890), so a field is of
+ * one list. A list the VDP1 can't draw in a field, with the time to send the
+ * next one, still comes out mixed, and cut short besides: a program there keeps
+ * its lists under a field
  *
  * In that automatic interval the VDP1 draws the list in its VRAM again at
  * every change of frame buffers (PTMR 10B, ST-013-R3 4.3, p. 44), fetching it
@@ -98,9 +102,6 @@ __BEGIN_DECLS
  * (render_mesh_xform) can go while the VDP1 draws the last list: they write
  * only work RAM, and render_end is what writes VDP1 VRAM, so vdp1_sync_wait
  * goes between the last mesh and render_end (#891, demo3d's loop) */
-/*? The other programs on libmic3d still take the automatic interval, and so
- *? does double-density interlace, where the mix is between the fields' lines:
- *? #890 */
 
 /** A frame holds as many commands (one for each face drawn, each quad of a cut
  * one, each piece and each command inserted) as the smaller of two limits
@@ -352,9 +353,57 @@ extern void render_end(void);
  * @endcode
  */
 extern uint32_t render_cmdt_count_get(void);
+/** Which tests leave out a whole mesh, by its bounding sphere (mesh_t's
+ * bound), before a point of it is transformed (#870): RENDER_CULL_FRUSTUM, what
+ * mic3d_init leaves, or RENDER_CULL_NONE. The frustum's leaves out only meshes
+ * none of whose faces would have been drawn, so the frame is the same with it
+ * and without it: the sphere wholly before the near plane, past the last sort
+ * list, or past one side of the screen, with either camera and in every display
+ * mode. A mesh with no sphere (MESH_BOUND_NONE) is always transformed. The
+ * world and the camera's matrix can scale: a sphere they stretch is tested
+ * stretched, one they shrink at its own size, so it is kept a little longer.
+ * The sphere, placed in view space, must fit fix16, as the points must. Set
+ * before a mesh, it is that mesh's
+ *
+ * @param culls The tests to run, RENDER_CULL_* together.
+ *
+ * ### Example
+ * @code{.c}
+ * render_cull_set(RENDER_CULL_NONE); // every mesh transformed, to see what the cull saves
+ * @endcode
+ */
+extern void render_cull_set(render_cull_t culls);
+/** What the last frame's meshes came to (up to the last render_end): how many
+ * render_mesh_xform was given, how many each test left out, and the points
+ * transformed (#870)
+ *
+ * @return The last frame's counts.
+ *
+ * ### Example
+ * @code{.c}
+ * render_end();
+ * const render_mesh_stats_t *stats = render_mesh_stats_get();
+ * uint32_t drawn = stats->meshes - stats->frustum;
+ * @endcode
+ */
+extern const render_mesh_stats_t *render_mesh_stats_get(void);
+/** Works out a mesh's bounding sphere from its points (#870): the centre of the
+ * box round them, and the distance to the farthest, rounded up. satasset's meshes
+ * have theirs, so it is for a mesh the program makes. It reads every point, so it
+ * goes once, when the mesh is made
+ *
+ * @param mesh The mesh, its points set; its bound is written.
+ *
+ * ### Example
+ * @code{.c}
+ * extern mesh_t my_mesh; // the program's own, its points filled in
+ * mesh_bound_make(&my_mesh);
+ * @endcode
+ */
+extern void mesh_bound_make(mesh_t *mesh);
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
- * for the frame.
+ * for the frame. A mesh whose bounding sphere is out of view is left out before any of it (render_cull_set).
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
@@ -370,6 +419,57 @@ extern uint32_t render_cmdt_count_get(void);
  */
 extern void render_mesh_xform(const mesh_t *mesh,
   const fix16_mat43_t *world_matrix);
+/** Picks the mesh a model of several levels of detail is drawn with (#705), by
+ * how many dots it is across on the screen: those of its finest level's sphere
+ * (mesh_t's bound, satasset's or mesh_bound_make's), as large as world_matrix
+ * makes it, at its centre's distance, in dots of the display mode's finer way,
+ * so 640 dots across keep a level twice as far as 320. A level is left for the
+ * next when the model is under its dots, and taken back when it is over them by
+ * the margin. A sphere whose centre is level with the eye or behind it is the
+ * finest. render_levels_xform picks and draws; this is for a program that does
+ * something else with the mesh too
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param levels The model's levels, the finest first; the finest's mesh must have a sphere.
+ * @param world_matrix The model's world transformation matrix.
+ * @param level What the last call picked for this model, updated: one variable for each model on the scene, 0 to
+ *              start with. NULL picks with no margin.
+ * @return The mesh, or NULL when the model is under its last level's dots.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_levels_t tree; // the program's own levels
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * static uint8_t tree_level;
+ * const mesh_t *mesh = render_levels_pick(&tree, &world_matrix, &tree_level);
+ * @endcode
+ */
+extern const mesh_t *render_levels_pick(const mesh_levels_t *levels,
+  const fix16_mat43_t *world_matrix, uint8_t *level);
+/** Transforms and draws the level of detail a model takes at its distance
+ * (render_levels_pick), or nothing under its last level's dots (#705). The
+ * levels are meshes of the program's, such as satasset's of two or three
+ * versions of a model, in the same axes
+ *
+ * @param levels The model's levels, the finest first; the finest's mesh must have a sphere.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ * @param level What the last call picked for this model, updated, or NULL for no margin.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t tree_near, tree_middle, tree_far; // satasset's meshes
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * // The full tree down to 64 dots across, the middle one down to 20, the far one below, and an eighth of margin
+ * static const mesh_level_t levels[] = {{&tree_near, 64}, {&tree_middle, 20}, {&tree_far, 0}};
+ * static const mesh_levels_t tree = {.levels = levels, .count = 3, .margin = 32};
+ * static uint8_t tree_level;
+ * render_levels_xform(&tree, &world_matrix, &tree_level);
+ * @endcode
+ */
+extern void render_levels_xform(const mesh_levels_t *levels,
+  const fix16_mat43_t *world_matrix, uint8_t *level);
 /** A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
  * front), unless all it draws is past one side of the screen: worked out from
  * the words its command reads, its four vertices, a normal sprite's A and
@@ -517,6 +617,33 @@ extern void tlist_set(const texture_t *textures, uint16_t count);
  * @endcode
  */
 extern const texture_t *tlist_get(void);
+/** Gives a mesh of satasset's its places in VDP1 VRAM and colour RAM (#704), when
+ * some of its textures are of 16 or 256 colours: the textures and the CMDCOLR
+ * of the faces with a lookup table, which count from the start of
+ * <symbol>_characters, count from where the program copied it, and the CMDCOLR
+ * of those with a colour bank is the bank's. Once for each copy, as it adds. A
+ * mesh of RGB characters alone needs only its textures' vram_index moved, and
+ * its attributes are const
+ *
+ * @param textures <symbol>_textures.
+ * @param textures_count <SYMBOL>_TEXTURES.
+ * @param attributes <symbol>_attributes; the faces with no texture and those of the RGB mode stay as they are.
+ * @param attributes_count <SYMBOL>_POLYGONS.
+ * @param vram_base Where <symbol>_characters is in VDP1 VRAM; on a 20H-byte boundary.
+ * @param color_bank The CMDCOLR of the colour bank <symbol>_palette is in, for the VDP2's sprite type and place in
+ * colour RAM the program uses: its low 8 bits are 0. 0 when the mesh has no palette.
+ *
+ * ### Example
+ * @code{.c}
+ * extern texture_t house_textures[4]; // satasset's
+ * extern attribute_t house_attributes[24];
+ * tlist_mesh_place(house_textures, 4, house_attributes, 24, VDP1_VRAM(0x40000), 0);
+ * tlist_set(house_textures, 4);
+ * @endcode
+ */
+extern void tlist_mesh_place(texture_t *textures, uint32_t textures_count,
+  attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base,
+  uint16_t color_bank);
 /** The pieces of the texture list's textures, by texture slot (#147): those of
  * a slot past count, or of any with NULL, are none
  *

@@ -4,9 +4,12 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.13.1
+Version:      0.15.0
 Created:      28-11-2026
-Modified:     16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.15.0: how long after the V-blank-in slIntFunction's function starts, #1001),
+              24-12-2026 (0.14.0: every SMPC write of a frame and of slInitSystem's call, and their control, #486),
+              24-12-2026 (0.13.2: the V-blank-out's interrupt where the console raises it, #551),
+              16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
@@ -76,6 +79,13 @@ and the system manager's interrupt comes. Right after that mark the program writ
 returns to the SCU's version register, which is read-only (SCU User's Manual: VER), so the native's events show
 it: 1, as slInitSystem leaves it. Its control, --control intback, calls slIntBackCancel before the mark: no
 frame has an INTBACK and slCheckIntBackSet gives 0, and this part must fail.
+The same trace gives every write to the SMPC's registers (#486). In a frame they must be the five of "One frame with
+nothing drawn" and no other (the parameters' order aside: the SMPC takes them at COMREG's write, ST-169-R1 section
+2.2), so no BREAK, which Janus wrote after each collection until 0.14.0. From the first mark on, the writes before the
+first command must be the ports' ones of "What slInitSystem writes to the chips' registers", and the first INTBACK must
+have its IREGs, the status's bit 0 set, and the continue after it; between the two, RESENAB, SSHOFF and SSHON. Its
+control, --control smpc, writes DDR1 01 after the first mark and the BREAK (IREG0 40) after each slSynch, and must fail
+the frames' line and the ports'.
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1380 and to frame 1680, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
@@ -101,7 +111,8 @@ Then, with no control, intf_f1_6400's margin (#804): its mid step's function end
 V-blank-out, so what Janus does between the V-blank-in and the function decides whether it fits. Its disc runs again
 with --events, and every frame whose function call lasts the record's mid length gives the cycles from the IST write
 after it to the V-blank-out; the least must be INTF_MARGIN_MIN or more, so that a code move that eats the margin
-fails here and not by chance in the printed lines.
+fails here and not by chance in the printed lines. The same frames give the cycles from the V-blank-in to the
+function's start mark (#1001), whose median must be INTF_START_MAX or less.
 Then the frame's INTBACK with the function set (#835), on intf_f1_6400 and intf_f1_6800's events over the same
 frames: every field whose function was called has one INTBACK, after the function's end and after 300 us from the
 V-blank-in (ST-169-R1 p.56, acquisition time optimized): before the V-blank-out where the function ended before it,
@@ -140,7 +151,7 @@ FRAMES = 1380
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libjanus" / "kernel" / "sys" / "first-state-cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty", "whole", "word", "order", "tvmd", "intback", "intf_once", "intf_null", "intf_ist")
+CONTROLS = ("twice", "empty", "whole", "word", "order", "tvmd", "intback", "smpc", "intf_once", "intf_null", "intf_ist")
 
 # slIntFunction's record (#547) and its parts: a run's head, its printed line, and its events' STEP and mark lines
 # (records/intf.txt's head: the program reads PPAF between steps, the function VER at its start and its end).
@@ -153,6 +164,13 @@ INTF_STEPS = ("quick", "mid", "long", "NULL")
 # Where intf.c leaves the lines it printed: VDP2 VRAM from 0x25E7FE00 (intf.c's TEST_LINES_*), in the dump.
 INTF_LINES_OFFSET = 0x7FE00
 INTF_LINES_BYTES = 256
+# The record's native (1129befd) raised the V-blank-out's interrupt with line 0, 66,612 cycles after the V-blank-in
+# (39 lines). The console raises it in the blank's last line: a handler reads VCNT 511 there (#604), and the native does
+# since cheviman/saturn-chevoz#297: 64,904, a line sooner (1,708 cycles, system clock 26.8741 MHz, 263 lines a field).
+# So a function that ended before the record's V-blank-out by less than a line ends past today's, SGL's own too (64,908
+# in intf_f1_6400), and is another run. Each mid or long function longer than a line lasts a line less here, and ends
+# as far from the V-blank-out as the record's (#551). //? The record taken again on such a native, on the spec side.
+INTF_RECORD_EARLIER = 1708
 # intf_f1_6400's margin (#804): the run whose mid step's function ends nearest the V-blank-out (the record: +297 to
 # its start, +66612 to the V-blank-out).
 INTF_MARGIN_RUN = "intf_f1_6400"
@@ -162,6 +180,11 @@ INTF_MARGIN_FRAMES = (780, 1080)
 # The least margin, in master cycles: about three times the most a code move alone took from it, 107 (114 to 7, a
 # variant of callback_set with the same work, sdk01-r6's s06 session on 61aa7bf7).
 INTF_MARGIN_MIN = 300
+# The most the median start may be, in master cycles (#1001). On intf_f1_6400 the handler that set the registers'
+# transfer up whole every field gave 1,566 to 1,876, its median 1,637; one that keeps the transfer's tables and doesn't
+# fetch the steps a field doesn't have, 845 to 1,285, its median 949. The record's SGL is 297: docs/decisions.md says
+# what the rest is.
+INTF_START_MAX = 1100
 # A frame belongs to the mid step when its function's first call, start mark to end mark, lasts the record's mid
 # length within this share: the quick and long steps' calls are far shorter in this run.
 INTF_MID_SHARE = 0.01
@@ -259,14 +282,23 @@ FRAME_SMPC_SAID = re.compile(r"^- at \d+: SMPC: (SMPC SF 01, SMPC IREG2 ([0-9A-F
 	r"SMPC IREG0 ([0-9A-F]{2}), SMPC COMREG 10)$", re.M)
 IREG_ADDRESSES = {SMPC_BASE + 0x01 + 2 * k: k for k in range(3)}
 SMC_INTBACK = 0x10
+# IREG0's bit 0 in INTBACK: the SMPC's status too (ST-169-R1 figure 3.9).
+SMC_INTBACK_STATUS = 0x01
+# Every SMPC register a frame and slInitSystem's call write (#486), by its offset (Janus's smpc/map.h), and system.md's
+# line of the call: each write "SMPC <register> <value>", in the order made.
+SMPC_REGISTERS = {
+	0x01: "IREG0", 0x03: "IREG1", 0x05: "IREG2", 0x07: "IREG3", 0x09: "IREG4", 0x0B: "IREG5", 0x0D: "IREG6", 0x1F: "COMREG",
+	0x63: "SF", 0x75: "PDR1", 0x77: "PDR2", 0x79: "DDR1", 0x7B: "DDR2", 0x7D: "IOSEL", 0x7F: "EXLE",
+}
+CALL_SMPC_SAID = re.compile(r"^- SMPC: (SMPC DDR1 00, .*)$", re.M)
 SYSTEM_MANAGER_VECTOR = 0x47
 # The frame's INTBACK with slIntFunction's function set (#835): the runs, and the classes of the function's end each
 # must have. In master cycles from the V-blank-in: INTF_HOLD is 300 us (ST-169-R1 p.56) at CLOCK_320_HZ,
-# INTF_VBLANK_OUT the V-blank-out in TV_320x224 (spec/sgl/system.md, slIntFunction), INTF_SEND Janus's time for the
+# INTF_VBLANK_OUT the V-blank-out in TV_320x224 (INTF_RECORD_EARLIER, above), INTF_SEND Janus's time for the
 # send itself (INTBACK_SEND_US, smpc_peripheral.c): a function that ends that near the V-blank-out is "edge".
 INTF_INTBACK_RUNS = {"intf_f1_6400": ("short", "late"), "intf_f1_6800": ("short", "past")}
 INTF_HOLD = 300 * CLOCK_320_HZ // 1000000
-INTF_VBLANK_OUT = 66612
+INTF_VBLANK_OUT = 66612 - INTF_RECORD_EARLIER
 INTF_SEND = 50 * CLOCK_320_HZ // 1000000
 FRAME_INTBACKS = 8
 FRAME_RUN = "224"
@@ -915,7 +947,9 @@ def frame_intbacks(run, cue, out):
 	"""The frames after slInitSystem (#486, #561), from the native's --events over the clock order's window: what
 	the program writes to the SCU's VER right after the second mark (slCheckIntBackSet's result), and for each of
 	the first FRAME_INTBACKS whole frames after it, a list of its INTBACKs, each the IREG0 to IREG2 last written
-	before it, and the count of system manager interrupts. None when the second mark isn't in the window."""
+	before it, and the count of system manager interrupts; and every SMPC write (#486), (register, value): the
+	program's from the first mark to the first whole frame, and each frame's. None when the second mark isn't in the
+	window."""
 	out.mkdir(parents=True, exist_ok=True)
 	cmd = [str(run.path), str(cue), str(ORDER_EVENTS_TO), run.bios, f"--events={ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}"]
 	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) m=([0-9a-f]+) mc=(\d+)")
@@ -925,6 +959,9 @@ def frame_intbacks(run, cue, out):
 	ireg = [None, None, None]
 	frames = []
 	frame = None
+	call_writes = []
+	frames_writes = []
+	writes = call_writes
 	done = False
 	with open(out / "stderr.txt", "w", encoding="utf-8") as err:
 		proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, cwd=out)
@@ -940,6 +977,8 @@ def frame_intbacks(run, cue, out):
 					elif marks == 2 and checked is None:
 						checked = value
 					continue
+				if kind == "w" and marks and code_of(pc) == PROGRAM and address - SMPC_BASE in SMPC_REGISTERS:
+					writes.append((SMPC_REGISTERS[address - SMPC_BASE], value & 0xFF))
 				if kind == "w" and address in IREG_ADDRESSES:
 					ireg[IREG_ADDRESSES[address]] = value & 0xFF
 				elif kind == "w" and address == COMREG_ADDRESS and frame is not None and (value & 0xFF) == SMC_INTBACK:
@@ -950,12 +989,18 @@ def frame_intbacks(run, cue, out):
 				continue
 			vector = int(m.group(1), 16)
 			if vector == VBLANK_IN_VECTOR:
-				if frame is not None:
+				if frame is not None and not frames and frame[0] and (frame[0][0][0] & SMC_INTBACK_STATUS):
+					# The call's own first INTBACK, with the status, goes out at the V-blank-in after libsgl's
+					# returns: SGL's call lasts 5 of them (system.md) and has it inside.
+					call_writes += frames_writes.pop()
+				elif frame is not None:
 					frames.append(frame)
 					if len(frames) >= FRAME_INTBACKS:
 						done = True
 						break
 				frame = ([], 0)
+				writes = []
+				frames_writes.append(writes)
 			elif vector == SYSTEM_MANAGER_VECTOR and frame is not None:
 				frame = (frame[0], frame[1] + 1)
 		if done:
@@ -965,7 +1010,53 @@ def frame_intbacks(run, cue, out):
 		raise RuntimeError(f"the emulator exited {code}: see {out / 'stderr.txt'}")
 	if marks < 2:
 		return None
-	return checked, frames
+	return checked, frames, call_writes, frames_writes
+
+
+def smpc_said(line):
+	"""system.md's "SMPC <register> <value>, ..." as a list of (register, value)."""
+	return [(name, int(value, 16)) for name, value in re.findall(r"SMPC (\w+) ([0-9A-F]{2})(?=,|$)", line)]
+
+
+def smpc_verdicts(call_writes, frames_writes, call_said, frame_said):
+	"""#486's verdicts on every SMPC write, as a list of (ok, line): a frame has the record's and no other, whatever
+	order the parameters go in; the call's ports before its first command, its commands before its first INTBACK, and
+	that one's parameters and continue are the record's."""
+	def shown(writes):
+		return ", ".join(f"{name} {value:02X}" for name, value in writes) or "none"
+
+	verdicts = []
+	bad = [k for k, writes in enumerate(frames_writes) if sorted(writes) != sorted(frame_said)]
+	if bad:
+		verdicts.append((False, f"{len(bad)} of {len(frames_writes)} frames' SMPC writes aren't the record's "
+			f"({shown(frame_said)}); frame {bad[0] + 1}: {shown(frames_writes[bad[0]])}"))
+	else:
+		verdicts.append((True, f"{len(frames_writes)} of {len(frames_writes)} frames: the record's SMPC writes and no "
+			f"other ({shown(frame_said)})"))
+
+	def parts(writes):
+		"""The ports' writes before the first command, the commands before the first INTBACK, the first INTBACK's
+		parameters by register, and IREG0's writes after it up to the next command: the continue."""
+		first = next((k for k, (name, _v) in enumerate(writes) if name in ("SF", "COMREG")), len(writes))
+		command = next((k for k, w in enumerate(writes) if w == ("COMREG", SMC_INTBACK)), len(writes))
+		names = [value for name, value in writes[:command] if name == "COMREG"]
+		iregs = {name: value for name, value in writes[:command] if name.startswith("IREG")}
+		after = []
+		for name, value in writes[command + 1:]:
+			if name == "SF":
+				break
+			after.append((name, value))
+		return writes[:first], names, iregs, after
+
+	ours = parts(call_writes + [w for writes in frames_writes for w in writes])
+	said = parts(call_said)
+	texts = ("the ports before the first command: {}", "the commands before the first INTBACK: {}",
+		"the first INTBACK's parameters: {}", "what follows it: {}")
+	shows = (shown, lambda v: " ".join(f"{c:02X}" for c in v), lambda v: shown(sorted(v.items())), shown)
+	for text, show, got, want in zip(texts, shows, ours, said):
+		line = "slInitSystem's SMPC writes, " + text.format(show(got))
+		verdicts.append((got == want, line if got == want else f"{line}; the record's {show(want)}"))
+	return verdicts
 
 
 def intback_verdicts(checked, frames, want):
@@ -995,10 +1086,15 @@ def intback_verdicts(checked, frames, want):
 	return verdicts
 
 
+def intf_length(cycles):
+	"""A record's function length as this native needs it: INTF_RECORD_EARLIER says why (#551)."""
+	return cycles - INTF_RECORD_EARLIER if cycles > INTF_RECORD_EARLIER else cycles
+
+
 def read_intf(path):
 	"""records/intf.txt's runs: [{name, frames, loops_mid, loops_long, printed, mid, long}], mid and long the lengths
-	in master cycles of the step's function, from its first call's start mark to its end mark; a loop count the
-	record never measured gives 0 (#547)."""
+	in master cycles of the step's function, from its first call's start mark to its end mark, as intf_length() gives
+	it; a loop count the record never measured gives 0 (#547)."""
 	runs, run, step, marks = [], None, 0, []
 	for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
 		m = re.match(INTF_HEAD, line)
@@ -1029,8 +1125,8 @@ def read_intf(path):
 	for r in runs:
 		measured.setdefault(r["loops_mid"], r["lengths"]["mid"])
 	for r in runs:
-		r["mid"] = r["lengths"]["mid"]
-		r["long"] = measured.get(r["loops_long"], 0)
+		r["mid"] = intf_length(r["lengths"]["mid"])
+		r["long"] = intf_length(measured.get(r["loops_long"], 0))
 	return runs
 
 
@@ -1100,6 +1196,22 @@ def intf_margins(lines, mid):
 		elif vbi is not None and addr == ADDR_IST and kind.startswith("w") and len(marks) >= 2 and ist is None:
 			ist = mc
 	return margins
+
+
+def intf_starts(lines):
+	"""The cycles from each V-blank-in in --events lines to its function's start mark (#1001)."""
+	starts, vbi = [], None
+	for line in lines:
+		m = EVENT_LINE.match(line)
+		if not m:
+			continue
+		kind, _level, vector, addr, _value, _pc, mc = m.groups()
+		if kind == "irq" and vector == VECTOR_VBLANK_IN:
+			vbi = int(mc)
+		elif vbi is not None and addr == ADDR_VER and kind.startswith("r"):
+			starts.append(int(mc) - vbi)
+			vbi = None
+	return starts
 
 
 def intf_intbacks(lines):
@@ -1184,7 +1296,8 @@ def check_intf_intback(run, dirs, runs):
 
 
 def check_intf_margin(run, dirs, runs):
-	"""intf_f1_6400's least margin against INTF_MARGIN_MIN (#804): 1 when it fails, 0 when it holds."""
+	"""intf_f1_6400's least margin against INTF_MARGIN_MIN (#804) and its function's start against INTF_START_MAX
+	(#1001): 1 when either fails, 0 when both hold."""
 	matches = [k for k, r in enumerate(runs) if r["name"] == INTF_MARGIN_RUN]
 	if not matches:
 		print(f"FAIL: records/intf.txt has no {INTF_MARGIN_RUN}")
@@ -1197,7 +1310,14 @@ def check_intf_margin(run, dirs, runs):
 	if p.returncode:
 		print(f"FAIL {INTF_MARGIN_RUN} margin: the emulator ended with code {p.returncode}\n{p.stderr[-1000:]}")
 		return 1
-	margins = intf_margins(p.stdout.splitlines() + p.stderr.splitlines(), runs[k]["mid"])
+	events = p.stdout.splitlines() + p.stderr.splitlines()
+	# There are as many marks as calls: with none, the margin below says so
+	starts = sorted(intf_starts(events)) or [0]
+	start = starts[len(starts) // 2]
+	early = start <= INTF_START_MAX
+	print(f"{'ok  ' if early else 'FAIL'} {INTF_MARGIN_RUN} start: the function {start} cycles after the V-blank-in, the "
+		f"median of {len(starts)} fields (at most {INTF_START_MAX}; {starts[0]} to {starts[-1]})")
+	margins = intf_margins(events, runs[k]["mid"])
 	if not margins:
 		print(f"FAIL {INTF_MARGIN_RUN} margin: no frame of frames {first}-{last} called a function of the mid "
 			f"step's {runs[k]['mid']} cycles")
@@ -1206,7 +1326,7 @@ def check_intf_margin(run, dirs, runs):
 	verdict = "ok  " if least >= INTF_MARGIN_MIN else "FAIL"
 	print(f"{verdict} {INTF_MARGIN_RUN} margin: {least} cycles from the IST write to the V-blank-out at the least "
 		f"(at least {INTF_MARGIN_MIN}; the mid step's frames: {', '.join(str(x) for x in margins)})")
-	return 0 if least >= INTF_MARGIN_MIN else 1
+	return 0 if least >= INTF_MARGIN_MIN and early else 1
 
 
 def main():
@@ -1221,6 +1341,7 @@ def main():
 		"written after slInitSystem (#319); order, RESENAB sent before slInitSystem's clock change (#514); "
 		"tvmd, TVMD 0000 written before slInitSystem, as Janus's kept start did before #568; "
 		"intback, slIntBackCancel called after slInitSystem (#486, #561); "
+		"smpc, a port's DDR1 01 before slInitSystem and a BREAK in every frame (#486); "
 		"intf_once, slIntFunction's function called once less, intf_null, still called after NULL, and intf_ist, no IST write after it (#547)")
 	parser.add_argument("--intf-only", action="store_true", help="only slIntFunction's part (#547)")
 	framecheck.add_emulator_args(parser)
@@ -1568,9 +1689,11 @@ def main():
 		# The frame's INTBACK (#486) and slCheckIntBackSet (#561), against system.md's frame.
 		print(f"== the frame's INTBACK (m{FRAME_RUN}, {FRAME_INTBACKS} frames after slInitSystem)")
 		said_frame = FRAME_SMPC_SAID.search(system_md.read_text(encoding="utf-8"))
-		if said_frame is None:
+		said_call = CALL_SMPC_SAID.search(system_md.read_text(encoding="utf-8"))
+		if said_frame is None or said_call is None:
 			failed += 1
-			print("DIFF system.md's \"One frame with nothing drawn\" no longer has its SMPC line as this test reads it")
+			print("DIFF system.md's \"One frame with nothing drawn\" or \"What slInitSystem writes to the chips' "
+				"registers\" no longer has its SMPC line as this test reads it")
 		else:
 			want = (int(said_frame.group(4), 16), int(said_frame.group(3), 16), int(said_frame.group(2), 16))
 			try:
@@ -1582,7 +1705,9 @@ def main():
 				failed += 1
 				print(f"DIFF no second mark in frames {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}")
 			else:
-				for ok, line in intback_verdicts(*result, want):
+				checked, frames, call_writes, frames_writes = result
+				for ok, line in intback_verdicts(checked, frames, want) + smpc_verdicts(call_writes,
+						frames_writes, smpc_said(said_call.group(1)), smpc_said(said_frame.group(1))):
 					if not ok:
 						failed += 1
 					print(f"{'ok  ' if ok else 'DIFF'} {line}")

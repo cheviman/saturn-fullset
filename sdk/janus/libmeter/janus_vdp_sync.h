@@ -21,6 +21,7 @@ __BEGIN_DECLS
 
 // Janus's calls (vdp.h has what each does).
 void __janus_vdp1_sync_wait(void);
+bool __janus_vdp1_sync_draw_wait(uint16_t count);
 void __janus_vdp1_sync_put_wait(void);
 void __janus_vdp1_sync_render(void);
 void __janus_vdp1_sync_interval_set(int8_t interval);

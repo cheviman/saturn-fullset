@@ -494,11 +494,15 @@ scu_ic_status_get(void)
 
 /// @brief Write to the SCU @ref IST register.
 ///
+/// @details A bit written 0 resets that interrupt, one written 1 keeps its status (SCU User's Manual, Table 3.8,
+/// p. 59). An interrupt that is waiting, masked in @ref IMS, is lost with its bit: written from a V-blank-in callback
+/// that lasts past the V-blank-out, a 0 in SCU_IC_IST_VBLANK_OUT loses that frame's V-blank-out (#1006).
+///
 /// @param value The 32-bit-value.
 ///
 /// ### Example
 /// @code{.c}
-/// scu_ic_status_set(SCU_IC_IST_VBLANK_IN | SCU_IC_IST_VBLANK_OUT);
+/// scu_ic_status_set(~SCU_IC_IST_TIMER_0); // timer 0's status reset, the others kept
 /// @endcode
 static inline void __always_inline
 scu_ic_status_set(scu_ic_status_reg_t value)
@@ -508,22 +512,23 @@ scu_ic_status_set(scu_ic_status_reg_t value)
 
 /// @brief Change value in the SCU @ref IST register.
 ///
-/// @details This function behaves exactly in the same way as @ref
-/// scu_ic_mask_chg, except the SCU @ref IST is changed.
+/// @details Resets the bits that are 0 in both masks and leaves the others as they are: a 0 written to an IST bit
+/// resets that interrupt and a 1 keeps its status (SCU User's Manual, Table 3.8, p. 59), so no write sets one. It is
+/// one write, without a read of @ref IST before it: an interrupt that rose between the read and the write was written
+/// 0 and lost, the V-blank-out's among them while the V-blank-in's handler masks it (#1006, 10 in 60 with this call
+/// made all along the handler, sdk/tests/vblank_late).
 ///
-/// @param and_mask The bitwise AND mask.
-/// @param or_mask  The bitwise OR mask.
+/// @param and_mask 0 in each bit to reset.
+/// @param or_mask  1 in each bit to keep whatever @p and_mask says.
 ///
 /// ### Example
 /// @code{.c}
-/// scu_ic_status_chg(~SCU_IC_IST_TIMER_0, SCU_IC_IST_SOUND_REQUEST);
+/// scu_ic_status_chg(~SCU_IC_IST_TIMER_0, SCU_IC_IST_NONE); // timer 0's status reset, the others kept
 /// @endcode
 static inline void __always_inline
 scu_ic_status_chg(scu_ic_status_reg_t and_mask, scu_ic_status_reg_t or_mask)
 {
-    volatile uint32_t * const reg_ist = (volatile uint32_t *)SCU(IST);
-
-    *reg_ist = (*reg_ist & and_mask) | or_mask;
+    MEMORY_WRITE(32, SCU(IST), and_mask | or_mask);
 }
 
 /// @brief Obtain a read-only pointer to the priority table.

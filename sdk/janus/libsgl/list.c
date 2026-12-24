@@ -3,7 +3,7 @@
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md), over liblayer2d's
  *                  draw_list in the program's memory (#579)
- *    Version:      0.10.0
+ *    Version:      0.10.1
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -26,6 +26,7 @@
  *                  command draw_list_work's options, SGL's corners with all four outside an SGL exception, #579)
  *                  14-12-2026 (0.10.0: a second window's words the VDP1 doesn't read, as SGL writes them, an SGL
  *                  exception; SGL's generator, whose state one of them holds, #509)
+ *                  24-12-2026 (0.10.1: the frames closed counted, _sgl_list_frames, #933)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579, #484): the entries, their halves, the order of each window, the
@@ -198,6 +199,7 @@ static struct {
 	sgl_window_t first_window;
 	sgl_window_t second_before;	/* the window in force when the second slWindow came */
 	uint32_t second_random;		/* the generator's state then */
+	uint32_t frames;		/* _sgl_list_close calls, this one's included */
 	sgl_model_draw_t model_draw;
 	volatile bool ready;		/* sent at the next V-blank-out */
 } _sgl_list;
@@ -564,9 +566,16 @@ _sgl_list_second_words(void)
 
 /* The frame's models drawn where they were called, each window sorted and SortList's transfers made
  * (draw_list_work_close), and the next frame in the other half. */
+uint32_t
+_sgl_list_frames(void)
+{
+	return _sgl_list.frames;
+}
+
 void
 _sgl_list_close(void)
 {
+	_sgl_list.frames++;
 	_sgl_list.first_window = _sgl_list.windows[0];
 	/* Each slSynch moves to the other half, whether it sends its list or not (sprite.md: the frame after the n-th
 	 * slSynch builds in half n mod 2). //? The halves were measured with slSynch calls that waited: that one that

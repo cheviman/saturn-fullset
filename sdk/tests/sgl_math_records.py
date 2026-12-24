@@ -4,9 +4,10 @@ Name:         sgl_math_records.py
 Description:  libsgl's math against spec/sgl/records/ (#18, #256): every case of slInversMatrix.txt (the matrix
               loaded, inverted, read back) and slLookAt.txt (a unit matrix, then slLookAt(camera, target, angle),
               read back), run on the PC with libsgl's math.c, each matrix compared word for word.
-Version:      0.1.2
+Version:      0.2.0
 Created:      28-11-2026
-Modified:     08-12-2026 (0.1.2: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576)
+Modified:     24-12-2026 (0.2.0: gamemath's own sources over sdk/host, #960)
+              08-12-2026 (0.1.2: math.c's sine is gamemath's, fix16_trig_trunc.c built on the PC, #576)
               08-12-2026 (0.1.1: math.c over gamemath's stack, built over gamemath_host on the PC, #569)
 Author:       Sebastian Toyos
 
@@ -23,13 +24,12 @@ import subprocess
 import sys
 import tempfile
 
+import host_gamemath
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 RECORDS = os.path.join(ROOT, "spec", "sgl", "records")
 LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
-# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
-GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
-GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 
 # A record line: the inputs, "->", the 12 words read back. slInversMatrix's inputs are the 12 words loaded;
 # slLookAt's are the camera's 3, the target's 3 and the angle.
@@ -90,15 +90,16 @@ def main():
 	os.makedirs(folder, exist_ok=True)
 	bad = 0
 	try:
+		objects, log = host_gamemath.objects(args.cc, folder)
+		if objects is None:
+			print(f"BUILD gamemath\n{log}")
+			return 1
 		for name in CASES:
 			src = os.path.join(folder, f"{name}.c")
 			open(src, "w", encoding="utf-8").write("#include <stdlib.h>\n" + program(name, read(name)))
 			exe = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
 			cmd = [args.cc, "-std=c11", "-O1", "-o", exe, "-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL,
-				"-I", GAMEMATH_HOST, "-I", GAMEMATH, src, os.path.join(LIBSGL, "math.c"),
-				os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c"),
-				os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c"),
-				os.path.join(GAMEMATH, "fix16", "fix16_mat43_affine.c"), os.path.join(GAMEMATH, "uint64.c")]
+				*host_gamemath.flags(), src, os.path.join(LIBSGL, "math.c"), *objects, *host_gamemath.libraries()]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(f"BUILD {name}\n{r.stderr[-2000:]}")

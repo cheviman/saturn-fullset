@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.15.1
+ *    Version:      0.17.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -23,6 +23,10 @@
  *                  16-12-2026 (0.14.0: with slIntFunction's function, the INTBACK after it, as SGL does, #835)
  *                  21-12-2026 (0.15.0: each INTBACK fills Smpc_Peripheral and Smpc_Status, #932)
  *                  22-12-2026 (0.15.1: slDMACopy and DMA_ScuMemCopy purge the cache of what they wrote, #938)
+ *                  24-12-2026 (0.16.0: the ports' registers and the first INTBACK are the call's, as SGL's; the
+ *                              INTBACK a function leaves no time for goes from the V-blank-out, #486)
+ *                  24-12-2026 (0.17.0: the PCM sounds' copy in the frame, #935)
+ *                  24-12-2026 (0.17.1: the IST write marked as SGL's exception, #1006)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -57,6 +61,7 @@
 #include <scu/dma.h>
 #include <scu/ic.h>
 #include <smpc/peripheral.h>
+#include <smpc/port.h>
 #include <smpc/smc.h>
 #include <sys/first-state.h>
 #include <vdp.h>
@@ -166,14 +171,55 @@ static const smpc_peripheral_intback_t _sgl_intback = {
  * SGL exception: there SGL sends it anyway, past V-BLANK-OUT: in 193 of 193 fields on intf_f1_6800, 5001 to 5410
  * master cycles after it (#835); missed sends ours there too.
  * Where it ends in the last 50 us before V-BLANK-OUT (intf_f1_6400, 6 fields) ours goes past it too, as SGL's
- * does there. */
+ * does there: from the V-BLANK-OUT's own work (_sgl_intback_owed). Sent at once it kept the V-blank-in's handler some
+ * 330 cycles more, past the V-BLANK-OUT's interrupt, which the handler has masked: it never came, and the program
+ * stopped (#486). */
+static bool _sgl_intback_owed;
+
+/* VCNT in the blank's last line, where the V-BLANK-OUT's interrupt comes (#899; #604's 3-604 fieldsctl, on the
+ * console). */
+#define SGL_VCNT_LAST_LINE	511
+
+static void
+_sgl_intback_missed(void)
+{
+	/* //? With DISP at 0 TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p. 21): an INTBACK past the
+	 * V-BLANK-OUT then waits for the next one. */
+	if (vdp2_tvmd_vblank_in()) {
+		vdp2_tvmd_extern_latch();
+		if (vdp2_tvmd_vcount_get() != SGL_VCNT_LAST_LINE) {
+			_sgl_intback_owed = true;
+			return;
+		}
+	}
+	smpc_peripheral_intback_issue();
+}
+
+/* The PCM sounds' copy, in every V-blank-out (sound.md, slPCMOn: SGL's is in the V-blank-in, by DMA). It's set by the first
+ * slPCMOn (pcm.c), so a program without one doesn't link the sound driver's calls. */
+void (*volatile _sgl_pcm_frame)(void) = NULL;
+
+static void
+_sgl_frame_out(void *work __unused)
+{
+	void (* const pcm_frame)(void) = _sgl_pcm_frame;
+
+	if (_sgl_intback_owed) {
+		_sgl_intback_owed = false;
+		smpc_peripheral_intback_issue();
+	}
+	if (pcm_frame != NULL) {
+		pcm_frame();
+	}
+}
+
 static const smpc_peripheral_intback_t _sgl_intback_after_function = {
 	.status = false,
 	.optimized = true,
 	.ports_15byte = true,
 	.deferred = false,
 	.after_callbacks = true,
-	.missed = smpc_peripheral_intback_issue,
+	.missed = _sgl_intback_missed,
 	.complete = _sgl_peripheral_complete
 };
 
@@ -292,8 +338,10 @@ _sgl_frame_list(void *work __unused)
  *   interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547), at interrupt
  *   mask 0, then 0080 written to the SCU's IST, then the mask put back. //? Whether SGL writes the IST with no function
  *   set, and whether its mask goes back before or after that write, aren't measured: here only after a function, and
- *   the mask back after the write. What follows a function that ends past the V-blank-out (system.md: the program
- *   stops) is the chips' answer to these writes, not modelled here;
+ *   the mask back after the write.
+ *   SGL exception: 0080 has the V-blank-out's bit at 0, so a function that ends past the V-blank-out loses that
+ *   interrupt, held in IST until then, and slSynch never returns (system.md, 193 of 193 fields; #1006). Janus writes
+ *   no IST after a callback, and one as long only delays the V-blank-out;
  * - every V-blank-out writes FBCR 0000 (system.md, "One frame", at 66745), and then the list.
  * slIntFunction's function lasts across slInitSystem. */
 static void
@@ -324,6 +372,7 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 	vdp_frame_close_set(&_sgl_frame, _sgl_frame_close, NULL);
 	vdp_frame_after_set(&_sgl_frame, (_sgl_int_function != NULL) ? _sgl_int_function_call : NULL, NULL);
 	vdp_frame_list_set(&_sgl_frame, _sgl_frame_list, NULL);
+	vdp_frame_out_set(&_sgl_frame, _sgl_frame_out, NULL);
 }
 
 void
@@ -528,6 +577,21 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	/* The stack holds only the current matrix, the unit one (system.md, "The matrix stack"). */
 	_sgl_matrix_reset();
 
+	/* Both ports the SMPC's before any command: their pins inputs, IOSEL and EXLE at 0 (system.md, "What slInitSystem
+	 * writes to the chips' registers": DDR1 00, DDR2 00, IOSEL 00 and EXLE 00 twice each, then RESENAB, #486). A
+	 * program that had a port in SH-2 direct mode gets it back read by INTBACK (ST-169-R1 figure 3.2). */
+	for (uint8_t port = 1; port <= MAX_PORTS; port++) {
+		smpc_port_direction_set(port, 0x00);
+	}
+
+	for (uint8_t port = 1; port <= MAX_PORTS; port++) {
+		smpc_port_direct_set(port, false);
+	}
+
+	for (uint8_t port = 1; port <= MAX_PORTS; port++) {
+		smpc_port_latch_set(port, false);
+	}
+
 	/* RESENAB, the first SMPC command slInitSystem's own code sends (system.md): after the clock change, whose
 	 * routine sends one of its own at its end. */
 	smpc_smc_resenab_call();
@@ -551,19 +615,14 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 
 	/* The peripherals, read with INTBACK after every V-blank-in from here on (#486; system.md, "One frame with
 	 * nothing drawn" and slCheckIntBackSet): Janus's collection with SGL's parameters, IREG0 00, IREG1 08 and IREG2
-	 * F0 (_sgl_intback). Not SGL's yet: SGL's first INTBACK in the call asks for the status too (IREG0 01) and takes
-	 * a second batch (IREG0 80), and SGL writes the ports' registers (DDR1, DDR2, IOSEL, EXLE) before RESENAB
-	 * (system.md, "What slInitSystem writes to the chips' registers"), where Janus's start of the collection writes
-	 * EXLE1, IOSEL1, DDR1 and PDR1 here. After the first state, so that TVMD stays
-	 * the call's first VDP2 write before its next V-blank-in in m704 too (#568). */
+	 * F0 (_sgl_intback). After the first state, so that TVMD stays the call's first VDP2 write before its next
+	 * V-blank-in in m704 too (#568). */
 	smpc_peripheral_init();
 	smpc_peripheral_intback_set((_sgl_int_function != NULL) ? &_sgl_intback_after_function : &_sgl_intback);
 
-	/* The first one with the status, as SGL's first is, for Smpc_Status (#932). A program without it keeps its
-	 * INTBACKs as they were. */
-	if (_sgl_peripheral_complete != NULL) {
-		smpc_peripheral_intback_status_request();
-	}
+	/* The first one with the status, IREG0 01 and then the continue, 80, as SGL's first is (system.md, "What
+	 * slInitSystem writes to the chips' registers", #486): Smpc_Status's (#932), and Janus's clock and SMEM. */
+	smpc_peripheral_intback_status_request();
 
 	/* Half the screen's width: 160.0 with 320 dots, 352.0 with 704 (system.md, MsScreenDist), the distance of a
 	 * field of view of 90 degrees, whose half's tangent is 1. //? The other widths are not measured (#257): half of

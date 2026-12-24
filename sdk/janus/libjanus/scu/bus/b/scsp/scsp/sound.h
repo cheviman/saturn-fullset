@@ -3,9 +3,9 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      23-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -67,7 +67,7 @@
 
 /// @brief Sound driver protocol version (currently 4) agreed by the SH-2 and 68000.
 #define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107). The
-						 * FEED_* ones (#17) are still 4: satasset makes songs only for its
+						 * FEED_* ones (#17) and CHANGE (#999) are still 4: satasset makes songs only for its
 						 * own number, and they change nothing that a song uses */
 /// @brief The value 0x5244 ("RD") the 68000 driver writes to the ready word when start-up is done.
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
@@ -126,6 +126,28 @@
 #define SCSP_SOUND_E_FEED_SLOTS		0x0A	/* FEED_START: the slots keyed on at once, 1 or 2, from SLOT up */
 /// @brief Entry word at 0x0C: FEED_START's second slot DIPAN; PAN is the first slot's.
 #define SCSP_SOUND_E_FEED_PAN_2		0x0C	/* FEED_START: the second slot's DIPAN (PAN is the first's) */
+/* CHANGE (#999) carries the changes of up to SCSP_SOUND_CHANGES_MAX slots that play, SCSP_SOUND_CHANGE_SIZE bytes each
+ * from E_CHANGES_AT, so that a frame's changes of every slot fit in the queue. Its E_SLOT is 0. */
+/// @brief Entry word at 0x04: CHANGE's changes, 1 to SCSP_SOUND_CHANGES_MAX.
+#define SCSP_SOUND_E_CHANGES		0x04	/* CHANGE: its changes, 1 to SCSP_SOUND_CHANGES_MAX */
+/// @brief Byte offset of CHANGE's first change in a command entry.
+#define SCSP_SOUND_E_CHANGES_AT		0x08	/* CHANGE: the first change; the others follow it */
+/// @brief The changes one CHANGE command carries at most: 4.
+#define SCSP_SOUND_CHANGES_MAX		4
+/// @brief Size of one change in bytes (3 words).
+#define SCSP_SOUND_CHANGE_SIZE		0x06
+/// @brief Offset within a change of its slot (0 to 31) and SCSP_SOUND_CHANGE_* flags.
+#define SCSP_SOUND_C_SLOT		0x00	/* the slot, 0 to 31, and what changes: SCSP_SOUND_CHANGE_* */
+/// @brief Offset within a change of the slot's $10 word: OCT and FNS.
+#define SCSP_SOUND_C_PITCH		0x02	/* the slot's $10 word, OCT and FNS (ST-077-R2 p. 73) */
+/// @brief Offset within a change of the slot's DIPAN (high byte) and TL (low byte).
+#define SCSP_SOUND_C_LEVEL		0x04	/* DIPAN in the high byte, TL in the low one (p. 72, 86) */
+/// @brief The bits of a change's first word that are the slot.
+#define SCSP_SOUND_C_SLOT_MASK		0x00FF
+/// @brief Change flag: the slot's octave and frequency number.
+#define SCSP_SOUND_CHANGE_PITCH		0x0100
+/// @brief Change flag: the slot's TL and DIPAN.
+#define SCSP_SOUND_CHANGE_LEVEL		0x0200
 
 /* The commands. 0 is no command, so a cleared entry is never taken for one. */
 /// @brief Command 0x0001: key a slot on with a sample, stopping it first if playing.
@@ -158,6 +180,10 @@
 						 * (#17) */
 /// @brief Command 0x000B: key the feed's slots on at the same sample.
 #define SCSP_SOUND_OP_FEED_START	0x000B	/* key the feed's slots on, all at the same sample */
+/// @brief Command 0x000C: the pitch, or the level and place, or both, of up to 4 playing slots, #999.
+#define SCSP_SOUND_OP_CHANGE		0x000C	/* the pitch, the level and place, or both, of up to
+						 * SCSP_SOUND_CHANGES_MAX slots, while they play or not: nothing is
+						 * keyed (#999) */
 
 /* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the
