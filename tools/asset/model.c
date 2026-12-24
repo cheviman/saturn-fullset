@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-11-2026
- *    Modified:     21-12-2026 (0.5.0: <symbol>_polygon_normals, each face's normal, #618, #869)
+ *    Modified:     24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
+ *                  21-12-2026 (0.5.0: <symbol>_polygon_normals, each face's normal, #618, #869)
  *                  18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
  *    Author:       Sebastian Toyos
  *
@@ -61,7 +62,8 @@
  *      const fix16_vec3_t <symbol>_polygon_normals[]  one a face, for RENDER_FLAGS_FLAT_LIGHTING (#618): below;
  *      const attribute_t <symbol>_attributes[]  one a face: a VDP1 polygon in its material's colour, or a
  *                                               distorted sprite of its character;
- *      const mesh_t <symbol>                    the mesh render_mesh_xform takes;
+ *      const mesh_t <symbol>                    the mesh render_mesh_xform takes, with the sphere round its points
+ *                                               (bound, #870), by which it leaves out a mesh out of view: below;
  *    and only when a face is textured:
  *      <SYMBOL>_TEXTURES, <SYMBOL>_CHARACTERS_SIZE (bytes)
  *      const uint16_t <symbol>_characters[]     the characters in the order the faces first use them, each
@@ -80,6 +82,11 @@
  *    The model's vn is not used even when the four corners share one: it says how the points are lit, and may lean
  *    from the face. A face with no area (its corners on one line, or crossed so that its halves cancel) has no side
  *    and its normal is { 0, 0, 0 }, which no light reaches: it is drawn in the ambient light alone.
+ *
+ *    The mesh's sphere has its centre at the centre of the box round its points, each coordinate the least plus half
+ *    the way to the most, rounded down, and its radius is the distance to the farthest point rounded up to a fix16
+ *    step, and a step more, so a point on it is inside: libmic3d's mesh_bound_make, in whole numbers, so every
+ *    platform writes the same. A mesh too big for its radius to fit fix16 has none ({ 0, 0, 0 } and 0).
  *
  *    A glTF 2.0 model (#141, gltf.c reads it): the triangles of its default scene, each corner's position and
  *    normal turned by its node's matrix, each triangle a face with corner D repeating C, as an OBJ triangle.
@@ -1172,6 +1179,58 @@ polygon_normals_fix16(const Model *m, const int32_t *points, int32_t *normals)
 	}
 }
 
+// The least whole number whose square is value or more.
+static uint32_t
+sqrt_ceil(uint64_t value)
+{
+	uint64_t root = 0;
+	uint64_t rest = value;
+	for (uint64_t bit = (uint64_t)1 << 62; bit != 0; bit >>= 2) {
+		if (rest >= root + bit) {
+			rest -= root + bit;
+			root = (root >> 1) + bit;
+		} else {
+			root >>= 1;
+		}
+	}
+	return rest != 0 && root != UINT32_MAX ? (uint32_t)root + 1 : (uint32_t)root;
+}
+
+// The sphere round the points, x, y, z and radius in fix16 (the header says which).
+static void
+bound_fix16(const Model *m, const int32_t *points, int32_t *bound)
+{
+	bound[0] = bound[1] = bound[2] = bound[3] = 0;
+	int32_t center[3];
+	for (int k = 0; k < 3; k++) {
+		int32_t least = points[k];
+		int32_t most = points[k];
+		for (int i = 1; i < m->point_count; i++) {
+			int32_t v = points[i * 3 + k];
+			least = v < least ? v : least;
+			most = v > most ? v : most;
+		}
+		center[k] = (int32_t)(least + ((int64_t)most - least) / 2);
+	}
+	uint64_t farthest = 0;
+	for (int i = 0; i < m->point_count; i++) {
+		// At most 2^31 each way from the centre: the three squares' sum is under 2^64.
+		uint64_t square = 0;
+		for (int k = 0; k < 3; k++) {
+			int64_t d = (int64_t)points[i * 3 + k] - center[k];
+			square += (uint64_t)(d * d);
+		}
+		farthest = square > farthest ? square : farthest;
+	}
+	uint32_t radius = sqrt_ceil(farthest);
+	if (radius < (uint32_t)INT32_MAX) {
+		for (int k = 0; k < 3; k++) {
+			bound[k] = center[k];
+		}
+		bound[3] = (int32_t)radius + 1;
+	}
+}
+
 static FILE *
 open_or_fail(const char *path)
 {
@@ -1292,7 +1351,8 @@ write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 
 static int
 write_source(const Model *m, const char *out_c, const char *in_base, const char *h_base, const char *symbol,
-	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals)
+	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals,
+	const int32_t *bound)
 {
 	FILE *f = open_or_fail(out_c);
 	if (!f) {
@@ -1340,6 +1400,8 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "\t.polygon_normals = %s_polygon_normals,\n", symbol);
 	fprintf(f, "\t.attributes = %s_attributes,\n", symbol);
 	fprintf(f, "\t.polygons_count = %s_POLYGONS,\n", upper);
+	fprintf(f, "\t.bound = { .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)bound[0], (long)bound[1],
+		(long)bound[2], (long)bound[3]);
 	fprintf(f, "};\n");
 	if (m->char_count > 0) {
 		write_characters(m, f, symbol, upper);
@@ -1493,6 +1555,7 @@ model_main(int argc, char **argv)
 	int32_t *points = NULL;
 	int32_t *normals = NULL;
 	int32_t *polygon_normals = NULL;
+	int32_t bound[4] = { 0, 0, 0, 0 };
 	if (!failed) {
 		points = (int32_t *)malloc((size_t)m.point_count * 3 * sizeof(int32_t));
 		if (m.normals == 1) {
@@ -1506,6 +1569,7 @@ model_main(int argc, char **argv)
 	}
 	if (!failed) {
 		polygon_normals_fix16(&m, points, polygon_normals);
+		bound_fix16(&m, points, bound);
 	}
 	if (!failed && (long)m.char_words * MESH_CHAR_WORD > MESH_VDP1_VRAM_SIZE) {
 		fprintf(stderr, "satasset: %s: the characters take %ld bytes, more than VDP1 VRAM's %d\n", input,
@@ -1515,7 +1579,7 @@ model_main(int argc, char **argv)
 	if (!failed) {
 		failed = write_header(&m, out_h, base_name(input), symbol, upper)
 			|| write_source(&m, out_c, base_name(input), base_name(out_h), symbol, upper, points, normals,
-				polygon_normals)
+				polygon_normals, bound)
 			|| (depfile && write_depfile(&m, depfile, out_c));
 	}
 	free(points);

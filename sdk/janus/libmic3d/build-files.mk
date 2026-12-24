@@ -2,6 +2,7 @@
 
 LIB_SRCS:= \
 	camera.c \
+	cull.c \
 	display.c \
 	gst.c \
 	light.c \

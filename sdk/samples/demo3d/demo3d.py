@@ -8,7 +8,7 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               and adds up, and that the frames were drawn; the numbers are what it reports, not what it judges: the
               console's are measured on the console (the coordinator's trip, README.md).
               With --cull it runs the cull's control instead: demo3d_frames and demo3d_frames_nocull, the demo
-              with its clock in frames drawn, with main.c's cull and without it. Both draw the same
+              with its clock in frames drawn, with libmic3d's cull (#870) and without it. Both draw the same
               DEMO_CONTROL_FRAMES frames, so the cull is right when their polygons and their last pictures are the
               same; it prints both frame rates, the cull's gain.
               With --lists it runs #871's check of the command lists: demo3d_lists, split, and demo3d_lists_master,
@@ -21,9 +21,10 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               The plain run checks the means' row too (#871, demo3d.h's DEMO_MEAN_ROW): the text on dbgio's page
               against the sums the record says it shows, and the whole turns it has shown against the run's sums
               on the same frames.
-Version:      0.4.1
+Version:      0.4.2
 Created:      17-12-2026
-Modified:     18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
+Modified:     24-12-2026 (0.4.2: the cull is libmic3d's, #870);
+              18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
               17-12-2026 (0.3.0: --lists and --ab, #871; 0.3.1: --lists's cache control)
 Author:       Sebastian Toyos
 

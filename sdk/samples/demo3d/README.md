@@ -3,9 +3,9 @@
 A night valley drawn by libmic3d with our libraries alone (libmic3d, gamemath, libjanus; no libsgl): rolling hills,
 obelisks, pyramids, rings standing across the path and crystals floating over the hills. Every face is lit flat by its
 normal under a moon and a blue fill light, and fades with its depth toward the sky (#574's flat lighting and depth
-cueing). The camera flies round the valley through the rings, one turn in 39 seconds. A model wholly outside the
-view is not given to libmic3d at all (`_model_seen`: its bounding sphere against the view's planes), and the big
-meshes are worked out by both SH-2s, half their points and half their faces each (`render_cpus_set(RENDER_CPUS_SPLIT)`,
+cueing). The camera flies round the valley through the rings, one turn in 39 seconds. libmic3d leaves out
+a model wholly outside the view before it transforms a point of it, by the sphere satasset writes with each
+(`render_cull_set`, #870), and the big meshes are worked out by both SH-2s, half their points and half their faces each (`render_cpus_set(RENDER_CPUS_SPLIT)`,
 mesh by mesh, #871).
 
 | File | What it is |
@@ -110,14 +110,14 @@ hash A96947C3);
 (first hash 4AA77111, 13228 polygons; what the stale cache reads depends on the timing). About 5 minutes.
 
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
-frames of flight (their clock counts frames drawn, 4 fields each), with the cull and without. Their polygons (13273
-in all, 98 to 124 a frame) and their last pictures are the same, and the cull's frame rate is 1.79 times the other's
-(35.47 against 19.62 frames a second, both split; master 14.54 ms against 50.12 ms). Before #891's loop the VDP1's
-drawing and the CPUs' work added up and the ratio was larger: 2.13 times (29.27 against 13.74) with #889's interval,
-2.32 (34.78 against 15.00) in #871's run before it, 2.12 (31.86 against 15.00) before #871 split the faces, all with
-the old back face test's 12587 polygons. Its control: a cull too narrow (the sides at tan 24.6 degrees instead of 30)
-fails it, 12455 polygons against 12587 (the old test's). That run's last pictures were the same, so the polygons are
-what catch it.
+frames of flight (their clock counts frames drawn, 4 fields each), with libmic3d's cull (#870) and with
+`render_cull_set(RENDER_CULL_NONE)`. Their polygons (13193 in all, 98 to 121 a frame) and their last pictures are the
+same; on the native the master takes 8.41 ms a frame against 17.61 ms and the slave 3.54 against 8.44, and the frame
+rate is 1.17 times the other's (37.89 against 32.43 frames a second: the VDP1's drawing holds it now). The demo's own
+cull, which libmic3d's replaced, took no account of a matrix that stretches a model and cost the master 1.1 ms a frame
+less, 7.32 ms, at the same frame rate. In #871's run, before the faces drew faster (#928, #931), a cull too narrow (the
+sides at tan 24.6 degrees instead of 30) failed it, 12455 polygons against 12587; `sdk/tests/mic3d/cull.py` has the
+library's controls.
 
 The console's numbers are measured on the console: #871's disc.
 

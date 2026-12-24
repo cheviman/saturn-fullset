@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.2.0
+	Version:      0.3.0
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
+	Modified:     24-12-2026 (0.3.0: the cull of a whole mesh, #870),
+	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->
 
@@ -47,6 +48,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Mesh Rendering
 
 - `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
+- `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_FRUSTUM` (on from `mic3d_init`), `RENDER_CULL_NONE`. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
+- `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
+- `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.
 - `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.
 - `render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *points, xform_t *xforms, uint32_t count)` — Projects an array of world-space points. Uses DIVU; not from an interrupt handler.
 

@@ -27,10 +27,12 @@
 #               pads the slave's jobs. The points discs (#396) mark each point of a mesh with
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
-#               cued, and their two controls a copy of libmic3d's shade.c with one line changed.
-# Version:      0.16.1
+#               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
+#               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it.
+# Version:      0.17.0
 # Created:      21-11-2026
-# Modified:     18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
+# Modified:     24-12-2026 (0.17.0: the cull discs, #870),
+#               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -426,3 +428,37 @@ foreach(_control IN ITEMS unturned unclamped unsided unkept)
 	# shade.c's own headers, libmic3d's internal ones
 	target_include_directories(mic3d_face_shade_${_control} PRIVATE "${_shade_dir}")
 endforeach()
+
+# libmic3d's cull of a whole mesh (#870): cull.c draws cull.h's steps with the cull and without it, and the command
+# lists must be the same; cull.py checks them. One disc for each display mode of MIC3D_CULL_MODE (cull.h's CULL_MODE_*:
+# 352x224, double-density interlace, 640 dots), whose dots change the sides' planes. The controls must fail cull.py:
+# mic3d_cull_control's spheres are too small, and mic3d_cull_unstretched has a copy of libmic3d's cull.c that takes no
+# matrix to stretch a mesh.
+foreach(_disc IN ITEMS mic3d_cull mic3d_cull_interlace mic3d_cull_hires mic3d_cull_control)
+	saturn_add_disc(${_disc}
+		SOURCES cull.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D CULL"
+	)
+endforeach()
+target_compile_definitions(mic3d_cull_interlace PRIVATE MIC3D_CULL_MODE=1)
+target_compile_definitions(mic3d_cull_hires PRIVATE MIC3D_CULL_MODE=2)
+target_compile_definitions(mic3d_cull_control PRIVATE MIC3D_CULL_CONTROL=1)
+
+set(_cull_source "${_shade_dir}/cull.c")
+file(READ "${_cull_source}" _cull)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_cull_source}")
+set(_line "if (square <= (CULL_ONE + CULL_STRETCH_SLACK)) {")
+string(FIND "${_cull}" "${_line}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_cull_unstretched: ${_cull_source} has no '${_line}' to change")
+endif()
+string(REPLACE "${_line}" "if (square >= 0) { /* mic3d_cull_unstretched: CMakeLists.txt */" _copy "${_cull}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cull_unstretched.c" CONTENT "${_copy}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_cull_unstretched
+	SOURCES cull.c "${CMAKE_CURRENT_BINARY_DIR}/cull_unstretched.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D CULL"
+)
+target_compile_definitions(mic3d_cull_unstretched PRIVATE MIC3D_CULL_UNSTRETCHED=1)
+target_include_directories(mic3d_cull_unstretched PRIVATE "${_shade_dir}")

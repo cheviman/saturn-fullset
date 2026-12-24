@@ -352,9 +352,57 @@ extern void render_end(void);
  * @endcode
  */
 extern uint32_t render_cmdt_count_get(void);
+/** Which tests leave out a whole mesh, by its bounding sphere (mesh_t's
+ * bound), before a point of it is transformed (#870): RENDER_CULL_FRUSTUM, what
+ * mic3d_init leaves, or RENDER_CULL_NONE. The frustum's leaves out only meshes
+ * none of whose faces would have been drawn, so the frame is the same with it
+ * and without it: the sphere wholly before the near plane, past the last sort
+ * list, or past one side of the screen, with either camera and in every display
+ * mode. A mesh with no sphere (MESH_BOUND_NONE) is always transformed. The
+ * world and the camera's matrix can scale: a sphere they stretch is tested
+ * stretched, one they shrink at its own size, so it is kept a little longer.
+ * The sphere, placed in view space, must fit fix16, as the points must. Set
+ * before a mesh, it is that mesh's
+ *
+ * @param culls The tests to run, RENDER_CULL_* together.
+ *
+ * ### Example
+ * @code{.c}
+ * render_cull_set(RENDER_CULL_NONE); // every mesh transformed, to see what the cull saves
+ * @endcode
+ */
+extern void render_cull_set(render_cull_t culls);
+/** What the last frame's meshes came to (up to the last render_end): how many
+ * render_mesh_xform was given, how many each test left out, and the points
+ * transformed (#870)
+ *
+ * @return The last frame's counts.
+ *
+ * ### Example
+ * @code{.c}
+ * render_end();
+ * const render_mesh_stats_t *stats = render_mesh_stats_get();
+ * uint32_t drawn = stats->meshes - stats->frustum;
+ * @endcode
+ */
+extern const render_mesh_stats_t *render_mesh_stats_get(void);
+/** Works out a mesh's bounding sphere from its points (#870): the centre of the
+ * box round them, and the distance to the farthest, rounded up. satasset's meshes
+ * have theirs, so it is for a mesh the program makes. It reads every point, so it
+ * goes once, when the mesh is made
+ *
+ * @param mesh The mesh, its points set; its bound is written.
+ *
+ * ### Example
+ * @code{.c}
+ * extern mesh_t my_mesh; // the program's own, its points filled in
+ * mesh_bound_make(&my_mesh);
+ * @endcode
+ */
+extern void mesh_bound_make(mesh_t *mesh);
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
- * for the frame.
+ * for the frame. A mesh whose bounding sphere is out of view is left out before any of it (render_cull_set).
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *

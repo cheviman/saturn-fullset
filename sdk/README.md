@@ -226,7 +226,7 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The 3D tech demo (#666) flies through a night valley drawn by libmic3d (`samples/demo3d/README.md`).
-   `demo3d.py --cull` checks the cull of the models outside the view: with it and without it, the same 120 frames
+   `demo3d.py --cull` checks libmic3d's cull of the models outside the view (#870): with it and without it, the same 120 frames
    (the demo's clock counts frames drawn) give the same polygons and the same last picture. `demo3d.py --lists`
    checks libmic3d's split of a mesh's faces between the SH-2s (#871): the same 120 frames, split and on the master
    alone, give the same VDP1 command list frame by frame, and its two controls must differ from it: the slave's
@@ -1212,6 +1212,21 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/face_shade.py build/sdk
    py sdk/tests/mic3d/face_shade.py build/sdk --control
+   ```
+
+   libmic3d leaves out a whole mesh by its bounding sphere before it transforms a point of it (#870,
+   `render_cull_set`), and a mesh left out is one that would have drawn nothing: `mic3d_cull` draws 400 steps of 24
+   meshes at random round the view, perspective and orthographic, under matrices that turn, scale, stretch and shear,
+   each step with the cull and without it, and the two command lists must be the same. `mic3d_cull_interlace` and
+   `mic3d_cull_hires` do it where the dots are half as tall or half as wide. `cull.py` reads the disc's record: the
+   lists that differ (0), the meshes left out of each kind of matrix and the points transformed. The controls must have
+   lists that differ: `mic3d_cull_control`, whose spheres are three quarters of their radius, and
+   `mic3d_cull_unstretched`, a copy of `cull.c` that doesn't see a matrix stretch a mesh. On the native (24-12-2026),
+   6,674 of 9,600 meshes left out at 352x224 and 35,112 points transformed of 115,200, no list different:
+
+   ```
+   py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull.cue build/sdk/tests/mic3d/mic3d_cull_interlace.cue build/sdk/tests/mic3d/mic3d_cull_hires.cue
+   py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull_control.cue build/sdk/tests/mic3d/mic3d_cull_unstretched.cue --control
    ```
 
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given

@@ -275,6 +275,49 @@ typedef struct camera {
     fix16_vec3_t position;
 } camera_t;
 
+/** A sphere's radius for a mesh that has none: it is never left out whole. */
+#define MESH_BOUND_NONE ((fix16_t)0)
+
+/** The sphere round every point of a mesh, in the mesh's own axes (#870).
+ * render_mesh_xform tests it against the view before it transforms a point
+ * (render_cull_set). satasset's mesh format writes it, mesh_bound_make works it
+ * out for a mesh a program makes, and one of radius MESH_BOUND_NONE, as a
+ * mesh_t that doesn't name it has, is none. A point outside it can be missing
+ * from the screen: a program that moves a mesh's points gives it a sphere that
+ * holds them wherever they go, or none */
+typedef struct mesh_bound {
+    /** The sphere's centre. */
+    fix16_vec3_t center;
+    /** Its radius, or MESH_BOUND_NONE for no sphere. */
+    fix16_t radius;
+} __aligned(4) mesh_bound_t;
+
+static_assert(sizeof(mesh_bound_t) == 16);
+
+/** The tests that leave a whole mesh out before its points are transformed,
+ * by its bounding sphere (mesh_t's bound), for render_cull_set. */
+typedef enum render_cull {
+    /** No test: every mesh's points are transformed. */
+    RENDER_CULL_NONE    = 0,
+    /**
+     * The view: a mesh wholly before the near plane, past the far plane or off
+     * one side of the screen is left out.
+     */
+    RENDER_CULL_FRUSTUM = 1 << 0,
+    /** All of them. */
+    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM
+} render_cull_t;
+
+/** What a frame's render_mesh_xform calls did with their meshes. */
+typedef struct render_mesh_stats {
+    /** The meshes render_mesh_xform was given. */
+    uint32_t meshes;
+    /** Of them, the ones RENDER_CULL_FRUSTUM left out. */
+    uint32_t frustum;
+    /** The points transformed: those of the meshes not left out. */
+    uint32_t points;
+} render_mesh_stats_t;
+
 /** A 3D mesh: its points, normals, polygons, and per-polygon attributes, ready for rendering. */
 typedef struct mesh {
     /** The mesh's vertices, in fixed-point 16.16 coordinates. */
@@ -293,6 +336,9 @@ typedef struct mesh {
      * read only with RENDER_FLAGS_FLAT_LIGHTING, NULL otherwise (#574). satasset's
      * mesh format writes them (#618) */
     const fix16_vec3_t *polygon_normals;
+    /** The sphere round the mesh's points, by which a mesh out of view is left
+     * out whole (render_cull_set, #870) */
+    mesh_bound_t bound;
 } __aligned(4) mesh_t;
 
 /** An object: its meshes and the number of them. */
