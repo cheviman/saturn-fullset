@@ -10,9 +10,10 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.5.0: scsp_sound_pitch_set and scsp_sound_changes_set, #999);
+ *    Modified:     24-12-2026 (0.6.0: scsp_sound_sample_take and scsp_sound_sample_write, #1020);
+ *                  24-12-2026 (0.5.0: scsp_sound_pitch_set and scsp_sound_changes_set, #999);
  *                  22-12-2026 (0.4.4: the DSP's program cleared by scsp_dsp_stop(), scsp_dsp.c, #973);
  *                  02-12-2026 (#388: scsp_sound_loaded)
  *    Author:       Sebastian Toyos
@@ -230,18 +231,21 @@ scsp_sound_free_get(void)
 	return SCSP_SOUND_RAM_SIZE - _next;
 }
 
+// Whether data can hold samples of the width: 16-bit ones are read as words.
+static bool
+_data_right(const void *data, bool pcm8b)
+{
+	return data != NULL && (pcm8b || ((uintptr_t)data & 1) == 0);
+}
+
 int32_t
-scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t length, bool pcm8b)
+scsp_sound_sample_take(scsp_sound_sample_t *sample, uint32_t length, bool pcm8b)
 {
 	if (_next == 0) {
 		return SCSP_SOUND_ERROR_NOT_LOADED;
 	}
 
-	if (sample == NULL || data == NULL || length == 0) {
-		return SCSP_SOUND_ERROR_ARGUMENT;
-	}
-
-	if (!pcm8b && ((uintptr_t)data & 1) != 0) {
+	if (sample == NULL || length == 0) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
@@ -264,24 +268,6 @@ scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t l
 		}
 	}
 
-	volatile uint16_t *dst = (volatile uint16_t *)SOUND_RAM(_next);
-
-	if (pcm8b) {
-		const uint8_t *src8 = (const uint8_t *)data;
-		for (uint32_t i = 0; i < length; i += 2) {
-			uint16_t word = (uint16_t)(src8[i] << BYTE_SHIFT);
-			if (i + 1 < length) {
-				word |= src8[i + 1];
-			}
-			dst[i / 2] = word;
-		}
-	} else {
-		const uint16_t *src16 = (const uint16_t *)data;
-		for (uint32_t i = 0; i < length; i++) {
-			dst[i] = src16[i];
-		}
-	}
-
 	sample->address = _next;
 	sample->length = length;
 	sample->pcm8b = pcm8b;
@@ -291,6 +277,88 @@ scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t l
 	_next += sample_room + ring_room;
 
 	return SCSP_SOUND_OK;
+}
+
+// Whether the sample's room is in the sound RAM taken since the driver was loaded: one scsp_sound_init() forgot, or
+// that no call here filled, may lie over the driver or in the room of the next sample.
+static bool
+_room_taken(const scsp_sound_sample_t *sample)
+{
+	if (sample->address == 0 || sample->address >= _next || (sample->address & 1) != 0) {
+		return false;
+	}
+
+	const uint32_t bytes = _next - sample->address;
+
+	return sample->length <= (sample->pcm8b ? bytes : bytes / 2);
+}
+
+int32_t
+scsp_sound_sample_write(const scsp_sound_sample_t *sample, uint32_t offset, const void *data, uint32_t length)
+{
+	if (_next == 0) {
+		return SCSP_SOUND_ERROR_NOT_LOADED;
+	}
+
+	if (sample == NULL || length == 0 || !_data_right(data, sample->pcm8b) || !_room_taken(sample)) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	// Taken from the length and not added to offset, which could wrap.
+	if (offset > sample->length || length > sample->length - offset) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	if (!sample->pcm8b) {
+		volatile uint16_t *dst16 = (volatile uint16_t *)SOUND_RAM(sample->address) + offset;
+		const uint16_t *src16 = (const uint16_t *)data;
+
+		for (uint32_t i = 0; i < length; i++) {
+			dst16[i] = src16[i];
+		}
+		return SCSP_SOUND_OK;
+	}
+
+	// The main CPU can't access sound RAM by bytes, only by words (ST-077-R2 3.1, caution (1), p. 19). So a piece
+	// that begins or ends inside a word writes that word whole, with the byte that isn't its own as it was, read
+	// from sound RAM: the piece beside it may be there already.
+	const uint8_t *src8 = (const uint8_t *)data;
+	volatile uint16_t *dst = (volatile uint16_t *)SOUND_RAM(sample->address) + offset / 2;
+	uint32_t i = 0;
+
+	if ((offset & 1) != 0) {
+		*dst = (uint16_t)((*dst & 0xFF00) | src8[0]);
+		dst++;
+		i = 1;
+	}
+	for (; i + 1 < length; i += 2) {
+		*dst++ = (uint16_t)(src8[i] << BYTE_SHIFT | src8[i + 1]);
+	}
+	if (i < length) {
+		// Past the sample's own end there is no piece: 0, whatever was in sound RAM.
+		const uint16_t beside = (offset + length < sample->length) ? (*dst & 0x00FF) : 0;
+
+		*dst = (uint16_t)(src8[i] << BYTE_SHIFT | beside);
+	}
+
+	return SCSP_SOUND_OK;
+}
+
+int32_t
+scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t length, bool pcm8b)
+{
+	if (_next == 0) {
+		return SCSP_SOUND_ERROR_NOT_LOADED;
+	}
+
+	// Before the room is taken: a load that fails takes none.
+	if (!_data_right(data, pcm8b)) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	const int32_t result = scsp_sound_sample_take(sample, length, pcm8b);
+
+	return (result == SCSP_SOUND_OK) ? scsp_sound_sample_write(sample, 0, data, length) : result;
 }
 
 int32_t

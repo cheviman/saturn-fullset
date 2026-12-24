@@ -157,7 +157,7 @@ program can hand the CD block to the console's own drive and back (`saroo.h`: `s
 | VDP1 VRAM, 512 KB | command tables, then sprites | liblayer2d's `sprite_vram`, `vram_pool`, `texture_cache` (textures loaded as they are drawn) |
 | VDP2 VRAM, 512 KB in four banks | planes | liblayer2d's planes with `plane_banks` |
 | colour RAM, 4 KB | colours | the planes and sprite formats |
-| sound RAM, 512 KB | the driver, then samples | `scsp_sound_sample_load` |
+| sound RAM, 512 KB | the driver, then samples | `scsp_sound_sample_load`; by pieces, `scsp_sound_sample_take` and `_write` |
 | a RAM cartridge, 1 or 4 MB | after `dram_cart_init` | `dram_cart_malloc` |
 
 A program asks for memory in the zone it needs; it never places things by address.

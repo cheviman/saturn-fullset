@@ -104,13 +104,13 @@ void scsp_dsp_stop(void);
 #define SCSP_SOUND_ERROR_NOT_READY	(-5)	/* the driver hasn't cleared the feed's ring yet: ask again */
 
 /* The most samples a slot plays straight from the sample: LSA and LEA are 16-bit counts of samples from SA
- * (ST-077-R2 p. 37). A longer sample plays through a ring that scsp_sound_sample_load() reserves after it, which
+ * (ST-077-R2 p. 37). A longer sample plays through a ring that scsp_sound_sample_take() reserves after it, which
  * the driver keeps filling from the sample while the slot plays the ring (scsp/sound.h, #175). */
 /// @brief The most samples a slot plays straight from the sample; a longer one plays through a ring.
 #define SCSP_SOUND_SAMPLES_MAX		0x10000
 
-/* A sample in sound RAM, as scsp_sound_sample_load() left it. */
-/// @brief A sample in sound RAM, as scsp_sound_sample_load() left it.
+/* A sample in sound RAM, as scsp_sound_sample_load() or scsp_sound_sample_take() left it. */
+/// @brief A sample in sound RAM, as scsp_sound_sample_load() or scsp_sound_sample_take() left it.
 typedef struct scsp_sound_sample {
 	/// @brief The sample's byte address in sound RAM, even.
 	uint32_t address;	/* byte address in sound RAM, even */
@@ -241,6 +241,61 @@ bool scsp_sound_loaded(void);
 /// @endcode
 int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t length, bool pcm8b);
 
+/* The two halves of scsp_sound_sample_load(), for a sample that isn't whole in work RAM (#1020): take its room, then
+ * write it by pieces, in any order. Until a piece is written, its place holds what sound RAM had: playing the sample
+ * plays that. It may be played and written at once:
+ * - A sample of SCSP_SOUND_SAMPLES_MAX samples or fewer plays from its own place, so a piece is heard if it is there
+ *   before the slot reaches it.
+ * - A longer one plays through its ring, which the driver fills from the sample a block of SCSP_SOUND_RING_BLOCK
+ *   samples at a time: the first two at the play, and each one after them when the slot enters the block before it. So
+ *   the first two blocks have to be there when it is played, and block n before the slot enters block n - 1; a piece
+ *   written while the slot is SCSP_SOUND_RING_LEA samples (two blocks) or more behind it is always in time. One
+ *   written later is heard only when the sample is played again, or its loop comes back to it.
+ * The ring is the driver's alone: scsp_sound_sample_write() has no way to write in it, and a program must not. */
+/// @brief Takes a sample's room in sound RAM, with its ring if it is long, and fills sample; copies nothing.
+/// @chip SCSP, sound RAM (SOUND_RAM)
+/// @param sample Where the address, length, pcm8b and ring of the sample are written.
+/// @param length The number of samples of the whole sample.
+/// @param pcm8b True for 8-bit samples, false for 16-bit.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_NOT_LOADED, SCSP_SOUND_ERROR_ARGUMENT or
+/// SCSP_SOUND_ERROR_NO_ROOM; on the last two nothing is taken.
+/// @details The room is the one scsp_sound_sample_load() takes. scsp_sound_sample_write() puts the samples
+/// there. Until then it holds what sound RAM had, and that is what the sample plays.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_sample_t sample = { 0 };
+/// uint8_t piece[2] = { 0x80, 0x00 };
+/// int32_t err = scsp_sound_sample_take(&sample, 4, true);
+/// for (uint32_t at = 0; err == SCSP_SOUND_OK && at < sample.length; at += 2) {
+/// 	err = scsp_sound_sample_write(&sample, at, piece, 2);
+/// }
+/// @endcode
+int32_t scsp_sound_sample_take(scsp_sound_sample_t *sample, uint32_t length, bool pcm8b);
+/// @brief Copies a piece of a sample into the room scsp_sound_sample_take() took.
+/// @chip SCSP, sound RAM (SOUND_RAM)
+/// @param sample The sample scsp_sound_sample_take() left.
+/// @param offset Where in the sample the piece goes, in samples from its first.
+/// @param data The piece: bytes when the sample is pcm8b, 2-aligned words when not.
+/// @param length The number of samples to copy.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_NOT_LOADED or SCSP_SOUND_ERROR_ARGUMENT, also for a piece
+/// that goes past the sample's end and for a sample scsp_sound_init() has forgotten; then nothing is written.
+/// @details The pieces go in any order, and an 8-bit one may begin and end at an odd sample. A long sample
+/// that plays meanwhile needs its first two blocks of SCSP_SOUND_RING_BLOCK samples at the play, and each
+/// piece after them SCSP_SOUND_RING_LEA samples before the slot gets there.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_sample_t sample = { 0 };
+/// uint16_t piece[2] = { 0x8000, 0x7FFF };
+/// if (scsp_sound_sample_take(&sample, 4, false) == SCSP_SOUND_OK) {
+/// 	scsp_sound_sample_write(&sample, 2, piece, 2);
+/// 	scsp_sound_sample_write(&sample, 0, piece, 2);
+/// }
+/// @endcode
+int32_t scsp_sound_sample_write(const scsp_sound_sample_t *sample, uint32_t offset, const void *data,
+    uint32_t length);
+
 /* Queues a command for the driver: play sample on slot (0 to 31), stop slot, or set slot's level and pan.
  * They return before the driver executes them; SCSP_SOUND_ERROR_QUEUE_FULL if the queue has no room.
  *
@@ -252,7 +307,7 @@ int32_t scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, ui
  * the sample's last sample, then silence, and the slot keyed off. */
 /// @brief Queues the play of sample on slot; it returns before the driver executes it.
 /// @param slot The slot to play on, 0 to 31.
-/// @param sample The sample scsp_sound_sample_load() left.
+/// @param sample The sample scsp_sound_sample_load() or scsp_sound_sample_take() left.
 /// @param play The octave, fns, level, pan, loop and loop_start.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
