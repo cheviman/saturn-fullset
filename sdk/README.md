@@ -1471,6 +1471,13 @@ come on top of this (the SDK milestone's issues).
    py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> --threads 12
    ```
 
+   With `--emulator-b` in place of build B it runs the same discs on two builds of the emulator (#766), A's repeat the
+   control as before:
+
+   ```
+   py -3.14t -u sdk/tests/compare_builds.py <build A> --emulator <headless A> --emulator-b <headless B> --threads 12
+   ```
+
    The host tools' stamp (#736) and janus's `--version` (#737) have their tests in
    [`../tools/README.md`](../tools/README.md).
 

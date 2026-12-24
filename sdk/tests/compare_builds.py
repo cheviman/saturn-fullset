@@ -3,19 +3,28 @@
 Name:         compare_builds.py
 Description:  Runs every disc of a list on two SDK builds, build A twice, and says which discs' frame and dump
               differ between the builds (#743): the second run of A is the control, and a disc whose two runs on
-              the same build differ is reported as not repeatable instead of judged.
-Version:      0.1.1
+              the same build differ is reported as not repeatable instead of judged. With --emulator-b, the same for
+              two builds of the emulator: the same discs on both (#766).
+Version:      0.2.0
 Created:      13-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.2.0: --emulator-b, #766),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               13-12-2026
 Author:       Sebastian Toyos
 
     py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> [--discs LIST] [--frames N] [--out DIR]
         [--threads N] [--emulator ...] [--config ...] [--bios ...] [--bios-dir ...] [--cdblock-firmware ...]
+    py -3.14t -u sdk/tests/compare_builds.py <build A> --emulator-b <chevoz_headless> [the same options]
 
 <build A> and <build B> are two SDK build folders (build/sdk of two trees, say before and after a change). The
 emulator and the BIOS are emulator.ini's, or the options framecheck.py takes: the same for both builds, so what
 differs is the builds.
+
+--emulator-b runs B on another emulator, with the same BIOS and options: a path, or native or htmlsaturn as
+--emulator takes them. <build B> is then build A unless it is given, so what differs is the emulators. It is the A/B
+framecheck's warning about a headless of another tree allows (#748): the warning comes for each one that isn't this
+tree's, and an emulator that dumps a memory the other doesn't is a DIFF that names the file. Given <build B> too, a
+DIFF may be the discs' or the emulator's: run each change alone to tell.
 
 --discs LIST is a text file, default compare_builds.txt beside this script (the discs round sdk01-r3 compared for
 #667: every sample and the tests that set TV modes or commit VDP2 registers from paths of their own). Each line
@@ -28,7 +37,7 @@ first line. A glob that matches nothing in A is an error: a list that silently s
 They are deleted first, so no earlier run's files are judged.
 
 Each disc runs three times: on A, on A again (the control) and on B. One line a disc on stdout, in the list's order:
-    SAME <disc>                  A, A again and B wrote the same bytes
+    SAME <disc>                  A, A again and B wrote the same bytes (B: build B, or the emulator --emulator-b names)
     DIFF <disc>: <files>         A twice the same, B different in these files
     UNSTABLE <disc>: <files>     A's two runs differ in these files: the disc says nothing about A against B
     MISSING <disc>: not in build B
@@ -161,7 +170,9 @@ def main():
 	ap = argparse.ArgumentParser(description="Runs a list of discs on two SDK builds and says which discs' frame or "
 		"dump differ, with a second run of build A as the control (#743).")
 	ap.add_argument("build_a", help="the first SDK build folder")
-	ap.add_argument("build_b", help="the second SDK build folder")
+	ap.add_argument("build_b", nargs="?", help="the second SDK build folder; build A with --emulator-b")
+	ap.add_argument("--emulator-b", metavar="native|htmlsaturn|PATH", help="the emulator B runs on, as --emulator takes "
+		"it (#766): the same discs on two emulators (default: the one A runs on)")
 	ap.add_argument("--discs", metavar="LIST", help="the disc list (default: %s beside this script)" % DEFAULT_DISCS.name)
 	ap.add_argument("--frames", type=int, default=DEFAULT_FRAMES, help="frames each disc runs (default: %(default)s)")
 	ap.add_argument("--out", metavar="DIR", help="where the runs go (default: build/compare_builds)")
@@ -169,8 +180,11 @@ def main():
 		help="emulators at once (default: %(default)s)")
 	framecheck.add_emulator_args(ap)
 	args = ap.parse_args()
+	if args.build_b is None and args.emulator_b is None:
+		ap.error("nothing to compare: give build B, or --emulator-b")
 
-	build_a, build_b = pathlib.Path(args.build_a), pathlib.Path(args.build_b)
+	build_a = pathlib.Path(args.build_a)
+	build_b = pathlib.Path(args.build_b) if args.build_b else build_a
 	try:
 		for build in (build_a, build_b):
 			if not build.is_dir():
@@ -179,7 +193,17 @@ def main():
 			raise ValueError("--threads %d: at least 1" % args.threads)
 		discs = read_discs(pathlib.Path(args.discs) if args.discs else DEFAULT_DISCS, build_a)
 		run = framecheck.resolve_run(args)
-		run_of = runs_for(args, run, [word for _, word in discs])
+		words = [word for _, word in discs]
+		run_of = {"a": runs_for(args, run, words)}
+		run_of["a2"] = run_of["b"] = run_of["a"]
+		if args.emulator_b is not None:
+			args_b = copy.copy(args)
+			args_b.emulator = args.emulator_b
+			run_b = framecheck.resolve_run(args_b)
+			if pathlib.Path(run_b.path).resolve() == pathlib.Path(run.path).resolve() and build_b == build_a:
+				raise ValueError("--emulator-b %s: A's own emulator, on A's own discs" % args.emulator_b)
+			run_of["b"] = runs_for(args_b, run_b, words)
+			print("compare_builds: A on %s\ncompare_builds: B on %s" % (run, run_b), file=sys.stderr, flush=True)
 	except ValueError as e:
 		print("compare_builds: %s" % e, file=sys.stderr)
 		return 2
@@ -197,7 +221,7 @@ def main():
 			cue = (build_b if r == "b" else build_a) / key
 			if r == "b" and not cue.is_file():
 				continue
-			jobs.append((key, r, run_of[word], cue, out / r / stem))
+			jobs.append((key, r, run_of[r][word], cue, out / r / stem))
 	start = time.monotonic()
 	with concurrent.futures.ThreadPoolExecutor(max_workers=args.threads) as pool:
 		futures = [pool.submit(run_disc, job_run, cue, folder, args.frames) for _, _, job_run, cue, folder in jobs]
