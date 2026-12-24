@@ -2,9 +2,9 @@
 # Description:  libGimbal's own unit tests on Janus (#95): the fork's GimbalTests, built by the fork's CMake with its
 #               Saturn platform (GBL_SATURN) into one disc, whose report goes out through printf and --sci-out.
 #               sdk/tests/libgimbal.py configures it, runs the disc and compares the report with the host's.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      05-12-2026
-# Modified:     24-12-2026 (0.4.0: the fork is the submodule libgimbal/ unless LIBGIMBAL_DIR, #845),
+# Modified:     24-12-2026 (0.5.0: MEMORY_PEAKS, #535; 0.4.0: the fork is the submodule libgimbal/ unless LIBGIMBAL_DIR, #845),
 #               08-12-2026
 # Author:       Sebastian Toyos
 
@@ -31,14 +31,32 @@ add_subdirectory("${SATURN_SDK}" sdk)
 
 option(LIBGIMBAL_CONTROL "Build the control: the unaligned loads libGimbal's Saturn platform takes away" OFF)
 
-#? The master's stack is the top of low work RAM, as tests/cjson's (map.h's LWRAM, 1 MB that libjanus doesn't use),
+# The master's stack is the top of low work RAM, as tests/cjson's (map.h's LWRAM, 1 MB that libjanus doesn't use),
 #  not the default 8.5 KB below the program: libGimbal takes its strings' and its tests' buffers with alloca
-#  (GBL_ALLOCA), and its test scenario nests every suite's cases under its own frames. How deep it goes on the
-#  Saturn is not measured; the whole of low work RAM leaves the question out of the test.
+#  (GBL_ALLOCA), and its test scenario nests every suite's cases under its own frames. The deepest
+#  disc goes 28,092 bytes down (GimbalTests_0_6, the lists, trees and hashes), then 18,092 (GimbalTests_49_51) and
+#  7,272, and the other ten 6,612 to 6,820, over the default in the first two; so 64 KB would do, and the megabyte is
+#  free of anything else. libgimbal_ram has the default 8.5 KB and goes 3,504.
+# The peak of malloc's heap, its used blocks with their headers: 126,584 bytes of the 236,296 there are in
+#  GimbalTests_0_6, 121,764 of 462,728 in GimbalTests_48_48 (the random numbers) and 44,780 to 55,524 in the others,
+#  whose smallest heap is GimbalTests_31_32's 201,944; libgimbal_ram's 15,560 (sdk/tests/memory_peaks.py, #535, the
+#  native, 24-12-2026).
 set(GBL_SATURN_DISC_OPTIONS
 	IP_TITLE "SATURN-FULLSET LIBGIMBAL"
 	IP_MASTER_STACK_ADDR 0x00300000
 	IP_MASTER_STACK_SIZE 0x00100000)
+
+# Each disc prints its peak heap and its stack's deepest use at its end (#535, sdk/tests/memory_peaks.py).
+option(MEMORY_PEAKS "Measure the discs' peak heap and stack" OFF)
+option(MEMORY_PEAKS_CONTROL "Its control: a block and a call more, of known sizes" OFF)
+set(_peaks "")
+if(MEMORY_PEAKS)
+	set(_peaks "${CMAKE_CURRENT_SOURCE_DIR}/../memory_peaks/peaks.c")
+	set(GBL_SATURN_DISC_SOURCES ${_peaks})
+	if(MEMORY_PEAKS_CONTROL)
+		set(GBL_SATURN_DISC_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../memory_peaks/peaks_control.c")
+	endif()
+endif()
 
 set(GBL_ENABLE_TESTS ON CACHE BOOL "Enable LibGimbal unit tests" FORCE)
 add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
@@ -49,7 +67,7 @@ saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static GimbalTestSuit
 
 # What the type registry takes (ram.c): the program that initializes it, and the same program without the call, whose
 # sections' difference is libGimbal's code and data in a program.
-saturn_add_disc(libgimbal_ram SOURCES ram.c IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
+saturn_add_disc(libgimbal_ram SOURCES ram.c ${_peaks} IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
 target_link_libraries(libgimbal_ram PRIVATE libGimbal)
 saturn_add_disc(libgimbal_ram_baseline SOURCES ram.c IP_TITLE "SATURN-FULLSET LIBGIMBAL RAM")
 target_compile_definitions(libgimbal_ram_baseline PRIVATE RAM_BASELINE)

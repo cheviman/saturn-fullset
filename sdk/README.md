@@ -3866,6 +3866,16 @@ add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
 saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static)
 ```
 
+How much stack and heap these discs take is measured (#535): the same discs with
+[`tests/memory_peaks/peaks.c`](tests/memory_peaks/peaks.c) added, which counts malloc's blocks inside the allocator,
+paints the stack before `main` and prints both peaks when the program ends; any program can add it to its `SOURCES`.
+libGimbal's go 28,092 bytes down the stack and take 126,584 of heap at most, sh4zam's 18,444 and 48,612. The control
+holds a block of 4 KB and makes a call 96 KB deep, and every disc's figures must show both:
+
+```sh
+py sdk/tests/memory_peaks.py build/sdk --sh4zam <sh4zam's fork> --cglm <cglm> [--control]
+```
+
 The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
 fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
 and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
