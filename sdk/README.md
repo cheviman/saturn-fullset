@@ -47,6 +47,28 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
+   `--report DIR` leaves there, when the frame fails, what someone who didn't see the run needs (#690):
+   `expected.png`, `obtained.png`, `diff.png` (the wrong pixels in magenta over the frame darkened), `report.json`, how
+   many pixels differ and the box they are in, and `check.json`, the check's name and the file that holds what it
+   expects. Where the check has regions and no reference picture, the expected one is the frame with each wrong pixel
+   in the colour its region asks for (the first of them, where a region allows several). `tests/ci_checks.py` runs the
+   samples' frames that way, into `build/frame-report`, and [`tests/frame_comment.py`](tests/frame_comment.py) makes of
+   it the comment a pull request gets:
+
+   ```
+   py sdk/tests/ci_checks.py --only "^frame " --bios-dir <the BIOS files>
+   py sdk/tests/frame_comment.py <folder with a frame-report for each platform> --out comment.md
+   py sdk/tests/frame_comment_test.py build/tools/janus
+   ```
+
+   On GitHub that is [`frames.yml`](../.github/workflows/frames.yml): one comment on the pull request, kept up to date,
+   with each check whose frame changed, the three pictures, the count and the place, and the file to change when the new
+   frame is right; none when no frame changed. **A disc boots through the console's BIOS, which is never uploaded to
+   GitHub**, so the frames run only on self-hosted runners that have one, which the repository's variable
+   `JANUS_FRAME_RUNNERS` lists: the workflow's header has its form and what a runner needs. With no variable only
+   the last command above runs there, on the three systems. A pull request from a fork is never run on those machines by
+   itself: read it, then run its frames here with the first two commands.
+
    The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
    `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
    another. Each piece works in its own folder and what it prints comes out whole, in the pieces' order, so the

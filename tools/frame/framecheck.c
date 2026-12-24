@@ -2,9 +2,10 @@
  *    Name:         framecheck.c
  *    Description:  The SDK's frame check, once (#658): sdk/tests/framecheck.py's load_expected and check_frame in C,
  *                  so janus check runs it with no Python and framecheck.py calls it through janus framecheck.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      12-12-2026
- *    Modified:     17-12-2026 (0.1.1: expected.json read apart from its png, so janus check runs with none yet, #860),
+ *    Modified:     24-12-2026 (0.2.0: fc_expected_picture, #690),
+ *                  17-12-2026 (0.1.1: expected.json read apart from its png, so janus check runs with none yet, #860),
  *                  12-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -971,6 +972,41 @@ int fc_write_png(const char *path, int w, int h, const unsigned char *rgba)
 	}
 	fclose(f);
 	return 0;
+}
+
+/* A 5-bit channel as the emulators widen it, 31 to 255. */
+static unsigned char fc_widen(int channel)
+{
+	return (unsigned char)(channel << FC_CHANNEL_SHIFT | channel >> 2);
+}
+
+void fc_expected_picture(const fc_expected *e, int w, int h, const unsigned char *rgba, const unsigned char *marks,
+	unsigned char *out)
+{
+	size_t i;
+	int x, y, j;
+	memcpy(out, rgba, (size_t)w * (size_t)h * 4);
+	/* The regions first: where a reference frame decides a pixel too, it is the whole picture's. */
+	for (i = 0; i < e->nregions; i++) {
+		const fc_region *r = &e->regions[i];
+		const int *want = r->has_rgb ? r->rgb : r->allowed[0];
+		if (r->x < 0 || r->y < 0 || r->x + r->w > w || r->y + r->h > h)
+			continue;
+		for (y = (int)r->y; y < r->y + r->h; y++) {
+			for (x = (int)r->x; x < r->x + r->w; x++) {
+				if (!marks[y * w + x])
+					continue;
+				for (j = 0; j < 3; j++)
+					out[(y * w + x) * 4 + j] = fc_widen(want[j]);
+			}
+		}
+	}
+	if (e->ref_rgba == NULL || e->rw != w || e->rh != h)
+		return;
+	for (i = 0; i < (size_t)w * (size_t)h; i++) {
+		if (marks[i] && e->ref_rgba[i * 4 + 3] != 0)
+			memcpy(&out[i * 4], &e->ref_rgba[i * 4], 3);
+	}
 }
 
 void fc_diff_picture(int w, int h, const unsigned char *rgba, const unsigned char *marks, unsigned char *out)
