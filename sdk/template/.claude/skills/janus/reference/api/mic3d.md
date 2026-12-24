@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.7.0
+	Version:      0.8.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.7.0: the cull of a whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010;
+	Modified:     24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016),
+	              24-12-2026 (0.7.0: the cull of a whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010;
 	              the point lights, #958; texture sets, #700),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
@@ -12,7 +13,7 @@
 
 # libmic3d: the calls
 
-From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h`, `mic3d/texture_set.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h`, `mic3d/texture_set.h`, `mic3d/subdivide_auto.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Initialization & Camera
@@ -51,9 +52,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
 - `render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)` — Draws the level of detail a model takes by the dots it is across on the screen, or nothing under its last level's. One `level` variable a model, 0 to start with, keeps it from flickering at a threshold (`margin`, 256ths). satasset makes the levels from one model: `saturn_add_asset(... FORMAT mesh LEVEL_FACES 100 40)` gives `<symbol>_levels`. Uses DIVU; not from an interrupt handler.
 - `render_levels_pick(levels, world_matrix, level)` — The same choice, returning the mesh (NULL for none) without drawing it.
-- `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_ALL` (on from `mic3d_init`), `RENDER_CULL_NONE`, or `RENDER_CULL_FRUSTUM`, `RENDER_CULL_OCCLUDERS` and `RENDER_CULL_PORTALS` together. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
+- `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_ALL` (on from `mic3d_init`), `RENDER_CULL_NONE`, or `RENDER_CULL_FRUSTUM`, `RENDER_CULL_OCCLUDERS`, `RENDER_CULL_PORTALS` and `RENDER_CULL_PORTAL_FACES` together. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
 - `render_occluder_add(const fix16_vec3_t *corners)` — Says that a flat four-cornered face the program draws, in world space, hides what is behind it until `render_end`: meshes given later whose sphere is wholly behind it are left out. After the camera is placed, before the meshes; at most `CONFIG_MIC3D_OCCLUDERS_COUNT` a frame. Uses DIVU; not from an interrupt handler.
-- `render_portal_enter(const fix16_vec3_t *corners)` / `render_portal_leave()` — Between them only meshes whose sphere shows inside the screen rectangle of an opening (four corners in the world) are transformed; portals nest. False when nothing shows through: skip the room, and leave the portal all the same. Uses DIVU; not from an interrupt handler.
+- `render_portal_enter(const fix16_vec3_t *corners)` / `render_portal_leave()` — Between them only meshes whose sphere shows inside the screen rectangle of an opening (four corners in the world) are transformed, and their faces are drawn inside it alone, by the VDP1's user clipping (the frame leaves its area set); portals nest. False when nothing shows through: skip the room, and leave the portal all the same. Uses DIVU; not from an interrupt handler.
 - `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
 - `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.
 - `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.
@@ -72,6 +73,10 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `texture_set_need(set, texture, dots)` — One texture, by the dots it covers; 0 dots loads it ahead, after every other.
 - `texture_set_frame_load(set)` — Chooses, loads and writes the list. `texture_set_stats_get(set)` — needed, resident, loaded, loaded_bytes, evicted, small, delayed, no_room, bytes_used.
 - `lamp_group_set(const lamp_table_t *tables, uint32_t count, vdp1_vram_t vram_base, uint32_t level)` — Gives a group of a mesh's baked lamps its level, 0 off to `LAMP_LEVEL_MAX` as baked: writes the group's lookup tables, a fixed count of words. Call it when the VDP1 isn't drawing: after `vdp1_sync_wait()`, before the next `vdp1_sync_render()`.
+- `<mic3d/subdivide_auto.h>`, faces near the eye drawn in pieces with nothing prepared (`LIBRARIES mic3d layer2d`): each textured face in the fewest pieces that keep its texture within some dots (8) of where perspective puts it, the perspective camera's alone. Rows cost no memory; columns take a copy of the texture, made when a face first asks, in a region of VDP1 VRAM the program gives. No room: the face is drawn whole. Each piece is a command, and lit a Gouraud table: leave room for them.
+- `subdivide_auto_init(pieces, config)` — `subdivide_auto_config_t`: the region and its records (`texture_cache_entry_t`), `copy_max` bytes a frame, `limit` dots, `columns_max` and `rows_max` (1, 2, 4 or 8); 0 is the default. -1 on a bad one.
+- `render_subdivide_auto_set(pieces)` — From the next mesh on; it needs `render_subdivide_set` too, `RENDER_SUBDIVIDE_ALWAYS` or the farthest distance to look at. NULL turns it off. Textures with pieces of the program's (`tlist_pieces_set`) keep them.
+- `subdivide_auto_changed(pieces, vram, size)` — The program writes other dots in a texture's place: before the frame's meshes. `subdivide_auto_stats_get(pieces)` — asked, copied, copied_bytes, no_room, delayed, bytes_used.
 - `tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count)` — Sets texture pieces by slot; NULL clears.
 - `tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns, uint32_t rows, vdp1_vram_t vram_base)` — Cuts a character into pieces. Asserts if columns/rows don't divide into whole dots. Returns bytes used.
 

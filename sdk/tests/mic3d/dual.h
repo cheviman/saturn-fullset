@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
  *                  measured, and mic3d_dual_costs' hand-off costs (#328). The one source for dual.c and dual.py,
  *                  which reads it.
- *    Version:      0.3.2
+ *    Version:      0.3.3
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.2: the slave's jobs in the costs, beside its starts, #600);
+ *    Modified:     24-12-2026 (0.3.3: the slave shares the cut faces and the pieces, #1014);
+ *                  24-12-2026 (0.3.2: the slave's jobs in the costs, beside its starts, #600);
  *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.1: the pad from the master's wait on, #600);
  *                  08-12-2026
@@ -132,8 +133,9 @@
 #define DUAL_PAD_POLL_TICKS	64
 #define DUAL_DONE		0x4455414CUL	/* "DUAL" */
 
-// The deferred faces' discs (#884, MIC3D_DUAL_SCENE): the same grids and steps, but with the faces the slave can only
-// leave to the master (render.c's _face_run), as many as a scene can well have.
+// The special faces' discs (#884, MIC3D_DUAL_SCENE): the same grids and steps, with the faces that take more than one
+// command, or a table libmic3d makes, as many as a scene can well have. The slave shares the first two since #1014
+// (render.c's _face_split) and leaves the third to the master.
 //	DUAL_SCENE_LIT		mic3d_dual's own: none
 //	DUAL_SCENE_CUT		mic3d_dual_cut: the grids are the floors and the ceilings of a corridor the camera is in, of
 //				faces a row long that go past it, so the near plane and the guard planes cut one of each

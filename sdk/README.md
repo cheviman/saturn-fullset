@@ -1319,11 +1319,24 @@ come on top of this (the SDK milestone's issues).
    from their points, none may be left out. In `mic3d_hide_control` libmic3d is given occluders a quarter larger than
    they are drawn and portals a quarter smaller, and pictures of both must differ. On the native (24-12-2026), 0 of 200
    pictures different, 969 meshes left out by occluders and 1,569 by portals, 27,584 points transformed of 47,712; the
-   control, 109:
+   control, 109. Outside the rectangles the portals take no dot may be drawn (#1016): 0, and 833,129 without the tests;
+   the control, whose portals leave out no face, draws 330,574:
 
    ```
    py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide.cue
    py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide_control.cue --control
+   ```
+
+   A face that crosses the sides of that rectangle is drawn in the VDP1's user clipping, which was cheaper than cutting
+   it (#1016). `mic3d_portal` measures it: a wall of 48 textured squares through an opening that shows 16 and crosses
+   12, whole, clipped, and as squares the program already cut; and, for what the cut itself takes, 12 faces ahead and
+   across the near plane, one of the four planes an opening would be. With the master alone and with the work split, the
+   clipped squares must leave the same dots inside the opening as the whole ones and none outside. On the native, the
+   master alone: whole, 1.28 ms of the master and 5.10 of the VDP1; clipped, 1.43 and 1.81; already cut, 1.60 of the
+   VDP1, and the 12 cuts would take the master 1.35 ms more at the least:
+
+   ```
+   py sdk/tests/mic3d/portal.py build/sdk/tests/mic3d/mic3d_portal.cue
    ```
 
    A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
@@ -1503,6 +1516,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
    ```
 
+   With `--auto` it runs the discs whose pieces libmic3d picks (#959, `mic3d/subdivide_auto.h`), `mic3d_subdivide_auto0`
+   to `mic3d_subdivide_auto9`, one row of `scene_subdivide_auto_cases` each, and their split twins: a quad just under
+   the limit and just over it, a copy with no room, no room for any, faces lit and behind the eye, a texture with the
+   program's own pieces, and a floor so far that nothing is cut, which must leave what `RENDER_SUBDIVIDE_NEVER` does.
+   The script picks the pieces and the copies' places itself, from its own projection. With `--control` its limit is a dot
+   over the disc's, and the check must fail:
+
+   ```
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --auto
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --auto --control --out build/sdk/tests/mic3d/subdivide_control
+   ```
+
+   `mic3d_room` goes down a corridor with a texture on each side three times: drawn whole, in the program's pieces and
+   in libmic3d's. On the native, a frame's average: whole, 61.1 commands, 1.42 ms of the master SH-2 and 15.66 of the
+   VDP1; the program's pieces, 154.2, 8.36 and 6.75; libmic3d's, 79.9, 6.22 (9.60 the worst frame) and 6.09, with 8
+   copies of parts of the textures, the last of them made at step 20 of 32:
+
+   ```
+   py sdk/tests/mic3d/room.py build/sdk/tests/mic3d/mic3d_room.cue
+   ```
+
    The mode discs (#111), `mic3d_mode0` to `mic3d_mode63`, draw the near discs' scene in every display mode the VDP2
    manual allows, one row of `scene_mode_cases` each: 320, 352, 640 and 704 dots by 224 and 240 lines on an NTSC
    console and 224, 240 and 256 on a PAL one, with no interlace and with single- and double-density interlace,
@@ -1668,17 +1702,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_points.cue --points
    ```
 
-   The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
-   draws, one drawn as pieces (`render_subdivide_set`), and an unlit Gouraud face libmic3d turns, which take pieces,
-   commands or tables from the master's pools. Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as
-   the scene allows, and `--deferred` prints how many are left: on the native (24-12-2026), `mic3d_dual_cut` 26.0 faces
-   a frame of 175.0 (14,178 us alone, 12,330 split, 1.15), `mic3d_dual_pieces` 240.0 of 240.0 (120,444 and 124,105,
-   0.97) and `mic3d_dual_turned` 33.1 of 214.4 (7,094 and 6,713, 1.06). `demo3d` leaves 2. The lists of the two are
-   equal in 32 of 32 steps:
+   The slave cuts a face the near plane or a guard plane crosses, and works out the pieces of one drawn as pieces
+   (`render_subdivide_set`), as the master does (#1014). It leaves to the master an unlit Gouraud face libmic3d turns,
+   whose table comes from the master's pool, and the faces a mesh has no records left for
+   (`CONFIG_MIC3D_SPLIT_RECORDS_COUNT`). Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as the
+   scene allows (#884): `--shared` asks that none is left and how many times faster the split is, `--deferred` prints
+   how many are. On the native (24-12-2026), a frame alone and split, in us: `mic3d_dual_cut` 14,492 and 12,178 (1.19),
+   `mic3d_dual_pieces` 123,714 and 83,700 (1.48), and `mic3d_dual_turned` 7,131 and 6,641 (1.07) with 33.1 faces of
+   214.4 left. The lists of the two are equal in 32 of 32 steps:
 
    ```
-   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --deferred
-   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_pieces.cue --deferred
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --shared 1.15
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_pieces.cue --shared 1.3
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_turned.cue --deferred
    ```
 

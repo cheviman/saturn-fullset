@@ -3,9 +3,10 @@
  *    Description:  A cache of VDP1 textures of any size, keyed by the program, evicted by age outside the frames in
  *                  flight (#904). Four kinds of list over the program's records: hash buckets by key, the textures in
  *                  VRAM order, the textures in order of use, and the gaps between them by size (#968).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.5.0: texture_cache_above, the textures by their place, #700);
+ *    Modified:     24-12-2026 (0.6.0: texture_cache_peek, a find that marks nothing, #959);
+ *                  24-12-2026 (0.5.0: texture_cache_above, the textures by their place, #700);
  *                  24-12-2026 (0.4.0: texture_cache_use, a hit without the search, #1009);
  *                  23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
  *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
@@ -404,6 +405,12 @@ texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_
 	_use(cache, e);
 
 	return e;
+}
+
+const texture_cache_entry_t *
+texture_cache_peek(const texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2)
+{
+	return _lookup(cache, key0, key1, key2);
 }
 
 // Out of every list and back to the free records, its room joined with the gaps on both sides of it into one: the

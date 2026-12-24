@@ -8,9 +8,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               photo is compared with (against the console's own with --console). --costs prints what the split's
               hand-off cost (mic3d_dual_costs), and --pad and --points check its controls (mic3d_dual_costs_pad and
               mic3d_dual_costs_points).
-Version:      0.6.0
+Version:      0.7.0
 Created:      27-11-2026
-Modified:     24-12-2026 (0.6.0: --points, #1003),
+Modified:     24-12-2026 (0.7.0: --shared, #1014),
+              24-12-2026 (0.6.0: --points, #1003),
               24-12-2026 (0.5.1: --pad counts a pad a job, not a start, #600),
               24-12-2026 (0.5.0: --deferred, #884),
               24-12-2026 (0.4.0: --costs and --pad read mic3d_dual_costs' record, #600),
@@ -35,8 +36,10 @@ over every step's master-alone hash) are printed as info:. --console checks them
 (CONSOLE, built at CONSOLE_BUILD): those discs came after #381 moved the clear polygon's first row
 into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
 
---deferred runs a disc of #884's scenes, whose faces are cut, drawn as pieces or turned, which only the master can work
-out: it prints how many of the slave's faces a frame it leaves, and the split's time isn't judged.
+--deferred runs mic3d_dual_turned (#884), whose unlit Gouraud faces only the master can turn: it prints how many of the
+slave's faces a frame are left to it, and the split's time isn't judged. --shared runs mic3d_dual_cut or
+mic3d_dual_pieces, whose faces are cut or drawn as pieces (#1014): the slave must leave none, and the split be the times
+faster given at least.
 
 --costs reads what mic3d_dual_costs writes after the record (dual.h's DUAL_W_COSTS and DUAL_W_PURGE, #328) and prints
 it by step and as page 1 does, a step's mean with page 1's integer divisions. --pad is its control's check, on
@@ -51,7 +54,8 @@ mic3d_dual_costs_points, whose slave works its points out twice. Against mic3d_d
 and by what the slave's own time grew, within POINTS_TOLERANCE, and the master's own work moved no more than --pad lets
 it. A wait that isn't counted shows as own work, so it fails both.
 
-    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--deferred] [--console] [--out FOLDER] [emulator options]
+    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--deferred] [--shared TIMES] [--console] [--out FOLDER]
+        [emulator options]
     py sdk/tests/mic3d/dual.py <mic3d_dual_costs.cue> --costs [--out FOLDER] [emulator options]
     py sdk/tests/mic3d/dual.py <mic3d_dual_costs_pad.cue> --pad [--out FOLDER] [emulator options]
     py sdk/tests/mic3d/dual.py <mic3d_dual_costs_points.cue> --points [--out FOLDER] [emulator options]
@@ -257,7 +261,9 @@ def main():
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
 	parser.add_argument("--deferred", action="store_true",
-		help="a disc of the faces the slave leaves to the master (mic3d_dual_cut, _pieces, _turned)")
+		help="mic3d_dual_turned.cue: the faces the slave leaves to the master")
+	parser.add_argument("--shared", type=float, metavar="TIMES",
+		help="mic3d_dual_cut.cue or mic3d_dual_pieces.cue: no face left to the master, and the split TIMES faster")
 	parser.add_argument("--console", action="store_true",
 		help=f"check the first and fold hashes against the console's ({CONSOLE_DATE}, discs built at {CONSOLE_BUILD})")
 	parser.add_argument("--costs", action="store_true", help="mic3d_dual_costs.cue: also print the split's hand-off costs")
@@ -427,13 +433,19 @@ def main():
 			sum_alone += alone
 			sum_split += split
 			sum_slave += slave
-		if args.deferred:
-			# The scenes the slave leaves to the master (#884): what split saves there is what is read, whatever it is.
+		if args.deferred or args.shared is not None:
+			# The scenes of #884: what split saves in one left to the master is what is read, whatever it is.
 			deferred, joined = struct.unpack_from(">2I", vram2, off + h["DUAL_W_DEFERRED"] * 4)
 			print(f"info: the slave left {deferred / h['DUAL_STEPS']:.1f} faces a frame to the master and worked out "
-				f"{joined / h['DUAL_STEPS']:.1f}; split faster in {faster} of {h['DUAL_STEPS']} steps")
-			if deferred == 0:
+				f"{joined / h['DUAL_STEPS']:.1f} commands; split faster in {faster} of {h['DUAL_STEPS']} steps")
+			if args.deferred and deferred == 0:
 				print("FAIL: no face left to the master")
+				failed = True
+			if args.shared is not None and deferred != 0:
+				print("FAIL: faces left to the master")
+				failed = True
+			if args.shared is not None and sum_alone < args.shared * sum_split:
+				print(f"FAIL: split less than {args.shared} times faster")
 				failed = True
 		elif not args.stale and not args.pad and not args.points:
 			if faster * 4 < h["DUAL_STEPS"] * 3:

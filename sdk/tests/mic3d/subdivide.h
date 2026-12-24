@@ -6,10 +6,12 @@
  *                  subdivide.py reads this file, and only this file, to work out the command list and how far
  *                  the picture is from the perspective-correct one.
  *                  Its pieces' limit cases (#375) set slot 0's columns of pieces by hand, or have them made, past
- *                  what libmic3d draws and, the control, at the most it does.
- *    Version:      0.2.0
+ *                  what libmic3d draws and, the control, at the most it does. In the discs of
+ *                  scene_subdivide_auto_cases libmic3d picks the pieces (#959).
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     24-12-2026 (0.3.0: scene_subdivide_auto_cases, #959);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  *
  *    The form is scene.h's, so chipcheck.py's reader takes it, and so are the camera, the projection and the
@@ -137,6 +139,33 @@ static const int32_t scene_subdivide_cases[] = {
 	-3, 98, 195,  0,  4, 4,  -1,  0,       4,
 	// the orthographic camera, the floor across the near plane (#145)
 	0, 99, 198,   0,  4, 4,  -1,  163840,  4,
+};
+
+// The discs whose pieces libmic3d picks (#959, CMakeLists.txt, MIC3D_SUBDIVIDE_AUTO_CASE), one row each: the floor's x,
+// y and z, 1 to light it, the dots a texture may slide (SCENE_AUTO_NEVER for RENDER_SUBDIVIDE_NEVER), the copies of
+// slot 0's character there is room for at SCENE_PIECES_VRAM, the distance of the program's own 4 by 4 pieces of slot 0 in
+// whole units (0 for none, and then libmic3d has no distance), and how many quads are drawn as pieces. The slide of the
+// right quad of the back row is 7.46 dots with the floor at z 197 (subdivide.py prints them all): just over 7 and just
+// under 8.
+#define SCENE_AUTO_NEVER -1
+#define SCENE_SUBDIVIDE_AUTO_CASE_FIELDS 8
+static const int32_t scene_subdivide_auto_cases[] = {
+	// across the near plane, with room for every copy
+	0, 98, 197,   0,  8,   4,  0,  4,
+	0, 98, 197,   0,  7,   4,  0,  5,
+	// in front, with room for one copy, the 4 columns', and the quad that takes 2 whole; and no region, so rows alone
+	0, 98, 194,   0,  8,   1,  0,  2,
+	0, 98, 197,   0,  8,   0,  0,  4,
+	// the same in front with room, and more of it behind the eye and lit
+	0, 98, 194,   0,  8,   4,  0,  3,
+	1, 98, 201,   1,  8,   4,  0,  5,
+	// the program's own pieces stay as in case 7 of the others
+	0, 98, 194,   0,  8,   4,  4,  2,
+	// far: nothing is cut, the quads asked one by one, or with a limit that leaves out the whole mesh by its sphere,
+	// and the list is the one of never, the control
+	0, 60, 150,   0,  8,   4,  0,  0,
+	0, 60, 150,   0,  32,  4,  0,  0,
+	0, 60, 150,   0,  -1,  4,  0,  0,
 };
 
 // The pieces' limit discs (#375, CMakeLists.txt, MIC3D_PIECES_LIMIT_CASE) draw the floor of row

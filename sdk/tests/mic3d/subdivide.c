@@ -8,9 +8,12 @@
  *                  MIC3D_PIECES_LIMIT_CASE) gives them as many columns as its row of scene_pieces_limit_cases says,
  *                  by hand or made. A split disc (#375, MIC3D_SPLIT) draws the same with the mesh's points split
  *                  between the master and the slave, and leaves the slave's time too.
- *    Version:      0.2.2
+ *                  An auto disc (#959, MIC3D_SUBDIVIDE_AUTO_CASE) has libmic3d pick the pieces, as its row of
+ *                  scene_subdivide_auto_cases says.
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *    Modified:     24-12-2026 (0.3.0: the pieces libmic3d picks, #959);
+ *                  24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
  *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
@@ -18,6 +21,9 @@
 
 #include <janus.h>
 #include <mic3d.h>
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+#include <mic3d/subdivide_auto.h>
+#endif
 #include "subdivide.h"
 #include "frame_time.h"
 
@@ -48,7 +54,18 @@
 #ifdef MIC3D_PIECES_LIMIT_CASE
 #define MIC3D_SUBDIVIDE_CASE SCENE_PIECES_LIMIT_FLOOR
 #endif
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+// scene_subdivide_auto_cases's columns, the first four the others'.
+#define CASE_AUTO_LIMIT 4
+#define CASE_AUTO_COPIES 5
+#define CASE_AUTO_OWN 6
+#define CASE(column) \
+	scene_subdivide_auto_cases[(MIC3D_SUBDIVIDE_AUTO_CASE * SCENE_SUBDIVIDE_AUTO_CASE_FIELDS) + (column)]
+#define AUTO_OWN_PIECES 4
+#define TEXTURE_BYTES (SCENE_TEXTURE_WIDTH * SCENE_TEXTURE_HEIGHT * 2)
+#else
 #define CASE(column) scene_subdivide_cases[(MIC3D_SUBDIVIDE_CASE * SCENE_SUBDIVIDE_CASE_FIELDS) + (column)]
+#endif
 
 // scene_pieces_limit_cases's columns.
 #define PIECES_LIMIT_COLUMNS 0
@@ -117,9 +134,17 @@ static fix16_mat43_t _world;
 
 static cpu_perf_t _master_time;
 
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+static subdivide_auto_t _auto;
+static texture_cache_entry_t _auto_records[8];
+#endif
+
 static void _textures_set(void);
 #ifdef MIC3D_PIECES_LIMIT_CASE
 static void _pieces_limit_set(void);
+#endif
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+static void _auto_set(void);
 #endif
 static void _gouraud_set(void);
 static void _floor_set(void);
@@ -157,10 +182,12 @@ main(void)
 	render_near_level_set(SCENE_NEAR_LEVEL);
 	render_far_level_set(SCENE_FAR_LEVEL);
 	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);
+#ifndef MIC3D_SUBDIVIDE_AUTO_CASE
 	if (CASE(CASE_ORTHO) != 0) {
 		camera_type_set(CAMERA_TYPE_ORTHOGRAPHIC);
 		render_orthographic_set(CASE(CASE_ORTHO));
 	}
+#endif
 
 	const camera_t camera = {
 		.position = {
@@ -200,9 +227,13 @@ main(void)
 		render_enable(RENDER_FLAGS_LIGHTING);
 	}
 
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+	_auto_set();
+#else
 	render_subdivide_set((CASE(CASE_DISTANCE) == SCENE_SUBDIVIDE_ALWAYS)
 	    ? RENDER_SUBDIVIDE_ALWAYS
 	    : fix16_int32_from(CASE(CASE_DISTANCE)));
+#endif
 
 	cpu_perf_init();
 	render_cpus_set(RENDER_CPUS);
@@ -256,7 +287,13 @@ _textures_set(void)
 	_textures[SCENE_TEXTURE_SLOT_PLAIN].size = TEXTURE_SIZE(SCENE_PLAIN_WIDTH, SCENE_PLAIN_HEIGHT);
 	tlist_set(_textures, TEXTURE_COUNT);
 
-#ifdef MIC3D_PIECES_LIMIT_CASE
+#if defined(MIC3D_SUBDIVIDE_AUTO_CASE)
+	if (CASE(CASE_AUTO_OWN) == 0) {
+		return;
+	}
+	(void)tlist_pieces_make(&_pieces[SCENE_TEXTURE_SLOT_PIECES], &_textures[SCENE_TEXTURE_SLOT_PIECES],
+	    VDP1_CMDT_CM_RGB_32768, AUTO_OWN_PIECES, AUTO_OWN_PIECES, VDP1_VRAM(SCENE_PIECES_VRAM));
+#elif defined(MIC3D_PIECES_LIMIT_CASE)
 	_pieces_limit_set();
 #else
 	(void)tlist_pieces_make(&_pieces[SCENE_TEXTURE_SLOT_PIECES], &_textures[SCENE_TEXTURE_SLOT_PIECES],
@@ -283,6 +320,34 @@ _pieces_limit_set(void)
 	pieces->stride = 0;
 	pieces->columns = PIECES_LIMIT_CASE(PIECES_LIMIT_COLUMNS);
 	pieces->rows = 1;
+}
+#endif
+
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+// The pieces libmic3d picks, their copies where the program's are in the other discs, or after them.
+static void
+_auto_set(void)
+{
+	const uint32_t copies = CASE(CASE_AUTO_COPIES);
+	const uint32_t own = CASE(CASE_AUTO_OWN);
+	const subdivide_auto_config_t config = {
+		.vram = (copies != 0) ? (void *)VDP1_VRAM(SCENE_PIECES_VRAM + ((own != 0) ? TEXTURE_BYTES : 0)) : NULL,
+		.vram_size = copies * TEXTURE_BYTES,
+		.records = _auto_records,
+		.records_count = sizeof(_auto_records) / sizeof(_auto_records[0]),
+		.limit = (CASE(CASE_AUTO_LIMIT) != SCENE_AUTO_NEVER) ? CASE(CASE_AUTO_LIMIT) : 0
+	};
+
+	if (subdivide_auto_init(&_auto, &config) != 0) {
+		return;
+	}
+
+	render_subdivide_auto_set(&_auto);
+	if (CASE(CASE_AUTO_LIMIT) == SCENE_AUTO_NEVER) {
+		render_subdivide_set(RENDER_SUBDIVIDE_NEVER);
+	} else {
+		render_subdivide_set((own != 0) ? fix16_int32_from(own) : RENDER_SUBDIVIDE_ALWAYS);
+	}
 }
 #endif
 
@@ -341,6 +406,9 @@ _floor_set(void)
 	_mesh.polygons = _polygons;
 	_mesh.attributes = _attributes;
 	_mesh.polygons_count = POLYGON_COUNT;
+#ifdef MIC3D_SUBDIVIDE_AUTO_CASE
+	mesh_bound_make(&_mesh);
+#endif
 
 	fix16_mat43_identity(&_world);
 	fix16_mat33_y_rotate(&_world.rotation, SCENE_FLOOR_TURN, &_world.rotation);

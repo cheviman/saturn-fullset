@@ -430,9 +430,22 @@ extern bool render_occluder_add(const fix16_vec3_t *corners);
  * (#702): until its render_portal_leave, a mesh whose bounding sphere is wholly
  * outside the rectangle of the screen the opening takes is left out before a
  * point of it is transformed. A portal entered inside another keeps only what
- * both take. The rectangle leaves out whole meshes and cuts no face: what of a
- * room shows past its opening is covered by the walls round it, which are drawn
- * over it, being nearer. The camera is the same from the portal to its leave
+ * both take. The camera is the same from the portal to its leave
+ *
+ * Of a mesh that isn't left out, a face wholly outside that rectangle isn't
+ * drawn, and one that crosses its sides is drawn inside it alone, by the VDP1's
+ * user clipping (#1016): the dots inside are the ones it has whole. What of a
+ * room shows between the rectangle and an opening that isn't one on the screen
+ * is still for the walls round it to cover, which are nearer. Each time the
+ * sorted list goes from the faces of one rectangle to another's, a command more
+ * sets it, so a frame's commands need room for those. The VDP1 keeps one user
+ * clipping area, and a frame with a portal leaves its own in it: a program that
+ * draws with one sets it again after libmic3d's list, and what has user clipping
+ * in its own draw mode, a face or a render_cmdt_insert command, is drawn in a
+ * portal's. On the native, at 12 faces across the sides of a 140 by 100 opening,
+ * the clipping took the VDP1 207 us more than the same faces already cut, and
+ * cutting 12 faces at one plane, of the four there would be, took the SH-2 1351.
+ * render_cull_set without RENDER_CULL_PORTAL_FACES draws those faces whole
  *
  * After a change of display mode it works the projection out again, with the DIVU,
  * and it divides with it: not from an interrupt handler (cpu/divu.h).
@@ -646,7 +659,8 @@ extern void render_points_xform(const fix16_mat43_t *world_matrix,
  * shading takes a table of light_gst_set's pool. RENDER_SUBDIVIDE_NEVER, the
  * default, draws every face whole and RENDER_SUBDIVIDE_ALWAYS none that has
  * pieces; set before a mesh, it is that mesh's. The orthographic camera has no
- * perspective to gain from it */
+ * perspective to gain from it. mic3d/subdivide_auto.h has libmic3d pick the
+ * pieces of the textures that have none, by how far each face's would slide */
 #define RENDER_SUBDIVIDE_NEVER  ((fix16_t)0)
 /** Subdivides every textured face that has pieces, regardless of distance. */
 #define RENDER_SUBDIVIDE_ALWAYS ((fix16_t)INT32_MAX)

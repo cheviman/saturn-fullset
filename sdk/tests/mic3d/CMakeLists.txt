@@ -33,9 +33,12 @@
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail; and
 #               the point discs (#958) light meshes with libmic3d's point lights.
-# Version:      0.26.0
+# Version:      0.28.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.26.0: the point lights, #958),
+# Modified:     24-12-2026 (0.28.0: the point lights, #958),
+#               24-12-2026 (0.27.0: a portal's faces, mic3d_portal, #1016),
+#               24-12-2026 (0.26.0: the pieces libmic3d picks, mic3d_subdivide_auto and mic3d_room, #959),
+#               24-12-2026 (0.25.1: mic3d_dual_cut and _pieces are shared, #1014),
 #               24-12-2026 (0.25.0: the texture set's discs, #700),
 #               24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
 #               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
@@ -273,6 +276,20 @@ foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9 10 11)
 	target_compile_definitions(mic3d_subdivide${_case} PRIVATE MIC3D_SUBDIVIDE_CASE=${_case})
 endforeach()
 
+# MIC3D_SUBDIVIDE_AUTO_CASE picks the row of scene_subdivide_auto_cases (#959): the same floor with the pieces libmic3d
+# picks, their copies in liblayer2d's texture cache; subdivide.py --auto runs and checks them all, and their twins.
+foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9)
+	foreach(_split IN ITEMS "" _split)
+		saturn_add_disc(mic3d_subdivide_auto${_case}${_split}
+			SOURCES subdivide.c
+			LIBRARIES mic3d layer2d
+			IP_TITLE "SATURN-FULLSET MIC3D"
+		)
+		target_compile_definitions(mic3d_subdivide_auto${_case}${_split} PRIVATE MIC3D_SUBDIVIDE_AUTO_CASE=${_case})
+	endforeach()
+	target_compile_definitions(mic3d_subdivide_auto${_case}_split PRIVATE MIC3D_SPLIT=1)
+endforeach()
+
 # The pieces' limit discs (#375): MIC3D_PIECES_LIMIT_CASE picks the row of subdivide.h's scene_pieces_limit_cases,
 # slot 0's columns of pieces, by hand or made, past what libmic3d draws or at the most it does; pieces_limit.py
 # runs and checks them all.
@@ -320,7 +337,7 @@ saturn_add_disc(mic3d_dual
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
 
-# The scenes whose faces the slave leaves to the master (#884): cut by the near and guard planes, drawn as pieces, and
+# The scenes of special faces (#884, #1014): cut by the near and guard planes, drawn as pieces, and
 # unlit Gouraud faces turned, dual.h's DUAL_SCENE_*. dual.py checks them as mic3d_dual and prints how many.
 foreach(_case IN ITEMS "mic3d_dual_cut 1" "mic3d_dual_pieces 2" "mic3d_dual_turned 3")
 	separate_arguments(_case)
@@ -557,6 +574,14 @@ foreach(_disc IN ITEMS mic3d_hide mic3d_hide_control)
 endforeach()
 target_compile_definitions(mic3d_hide_control PRIVATE MIC3D_HIDE_CONTROL=1)
 
+# What a portal does with the faces that cross its sides (#1016): portal.c draws portal.h's wall whole, clipped by the
+# VDP1 and cut, and portal.py prints what each costs and checks the pictures.
+saturn_add_disc(mic3d_portal
+	SOURCES portal.c
+	LIBRARIES mic3d meter
+	IP_TITLE "SATURN-FULLSET MIC3D PORTAL"
+)
+
 # satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
 # writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and
 # texture_colors.py checks the command list, the characters and that the four look the same. The control doesn't give the
@@ -649,3 +674,11 @@ target_compile_definitions(mic3d_point_control PRIVATE MIC3D_POINT_CONTROL=1)
 target_compile_definitions(mic3d_point_refused_palette PRIVATE MIC3D_POINT_REFUSED=1)
 target_compile_definitions(mic3d_point_refused_lighting PRIVATE MIC3D_POINT_REFUSED=2)
 target_compile_definitions(mic3d_point_refused_cue PRIVATE MIC3D_POINT_REFUSED=3)
+
+# The pieces libmic3d picks (#959): room.c goes down room.h's corridor three times, whole, in the program's pieces and in
+# libmic3d's, and room.py prints what each costs.
+saturn_add_disc(mic3d_room
+	SOURCES room.c
+	LIBRARIES mic3d layer2d meter
+	IP_TITLE "SATURN-FULLSET MIC3D ROOM"
+)

@@ -14,9 +14,10 @@
 #               doesn't reach and the screen's dots a frame's dot covers, all from the two manuals' tables.
 #               It never reads libmic3d's output; mic3d.py (#109) and the model checks of #85 and #86 compare
 #               against it.
-# Version:      0.9.1
+# Version:      0.10.0
 # Created:      21-11-2026
-# Modified:     18-12-2026 (0.9.1: the back face test of a whole quad by its area, #889)
+# Modified:     24-12-2026 (0.10.0: the pieces a caller picks face by face, #959),
+#               18-12-2026 (0.9.1: the back face test of a whole quad by its area, #889)
 # Author:       Sebastian Toyos
 #
 # libmic3d computes in fix16 and floors to whole pixels and whole sort lists; this computes in floating
@@ -498,7 +499,10 @@ def project(scene):
 	optional (#147) "subdivide": the distance, in world units, the program hands render_subdivide_set, and
 	"pieces": {texture slot: {"columns", "rows", "offset": the first piece's VDP1 VRAM offset, "width",
 	"height": a piece's, "bytes": from one piece to the next, down each column and then the next column's}}: a
-	textured face of those slots with a corner nearer than the distance is drawn as its pieces;
+	textured face of those slots with a corner nearer than the distance is drawn as its pieces; optional (#959) "pick":
+	a function that gives a textured face of any other slot its own pieces, as "pieces"'s, or None, from its name, its
+	polygon, its corners in view space, the projection of one of them and the near plane's distance, called in the
+	order libmic3d draws the faces;
 	optional (#312) "cmdts": the command tables the program inserts with render_cmdt_insert after its meshes,
 	in that order, each {"name", "vertices": [(x, y)] * 4 on the screen, "depth_z": the view-space z it is
 	inserted at, "ctrl", "pmod", "colr", "grda", "gouraud": the four words of the table its CMDGRDA points at,
@@ -670,27 +674,30 @@ def project(scene):
 			return
 		if poly["plane"] != PLANE_DOUBLE and _back_facing_cut(name, clipped[1]):
 			culled["back face"].append(name)
-		elif subdivided(name, poly, views):
-			subdivide(name, poly, views, attrs)
+			return
+		pieces = subdivided(name, poly, views)
+		if pieces:
+			subdivide(name, poly, views, attrs, pieces)
 		else:
 			fan(name, poly, clipped)
 
 	def subdivided(name, poly, views):
-		"""render.c _pipeline_pieces_get (#147): whether the face is drawn as pieces."""
-		if not poly["textured"] or poly["texture_slot"] not in scene.get("pieces", {}):
-			return False
+		"""render.c _pipeline_pieces_get (#147): the pieces the face is drawn as, or None."""
+		if not poly["textured"]:
+			return None
+		if poly["texture_slot"] not in scene.get("pieces", {}):
+			return scene["pick"](name, poly, views, to_screen, near) if "pick" in scene else None
 		distance_set = scene["subdivide"]
 		if distance_set == 0:
-			return False
+			return None
 		nearest = min(-v[2] for v in views)
-		return _decide(name, "nearer than render_subdivide_set's distance",
-			(nearest + e < distance_set for e in (-CLIP_SLACK, CLIP_SLACK)))
+		return scene["pieces"][poly["texture_slot"]] if _decide(name, "nearer than render_subdivide_set's distance",
+			(nearest + e < distance_set for e in (-CLIP_SLACK, CLIP_SLACK))) else None
 
-	def subdivide(name, poly, views, attrs):
+	def subdivide(name, poly, views, attrs, pieces):
 		"""render.c _pipeline_subdivide (#147): the face cut evenly in view space in its texture's columns and
 		rows, each piece with its own character (from the other end when the face's own control flips it), and
 		a face of its own from the near plane on but for the back face test, the whole face's."""
-		pieces = scene["pieces"][poly["texture_slot"]]
 		columns, rows = pieces["columns"], pieces["rows"]
 
 		def at(corners, u, v):
@@ -757,13 +764,14 @@ def project(scene):
 			if poly["plane"] != PLANE_DOUBLE and _back_facing(name, pts):
 				culled["back face"].append(name)
 				continue
-			if subdivided(name, poly, face_views):
+			pieces = subdivided(name, poly, face_views)
+			if pieces:
 				# The whole face's off screen cull is every piece's too; the far cull is each one's own.
 				sides = [_clip_flags(name, "ABCD"[k], *pts[k], mode) for k in range(CORNERS)]
 				if any(all(side[j] for side in sides) for j in range(len(sides[0]))):
 					culled["off screen"].append(name)
 				else:
-					subdivide(name, poly, face_views, corner_attrs(poly, face_colors))
+					subdivide(name, poly, face_views, corner_attrs(poly, face_colors), pieces)
 				continue
 			allocate(name, poly, pts, [_front_buckets(z) for z in zs], face_colors, None)
 

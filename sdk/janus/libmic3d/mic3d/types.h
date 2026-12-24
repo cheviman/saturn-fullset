@@ -30,7 +30,8 @@ typedef enum camera_type {
 /** Which CPUs work out a mesh (#115, #871): the master alone, or both at the
  * same time, the master the first half of its points and the slave the rest,
  * then the slave the last half of its faces (at most
- * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. Half is mic3d/config.h's
+ * CONFIG_MIC3D_SPLIT_FACES_COUNT, and those cut or in pieces while their quads
+ * fit CONFIG_MIC3D_SPLIT_RECORDS_COUNT) and the master the rest. Half is mic3d/config.h's
  * CONFIG_MIC3D_SPLIT_POINTS_SHARE and CONFIG_MIC3D_SPLIT_FACES_SHARE (#883). The command list is
  * the one the master alone makes: the master joins the slave's faces after its
  * own, in face order */
@@ -315,9 +316,16 @@ typedef enum render_cull {
      * nothing in the part of the screen the portal takes is left out.
      */
     RENDER_CULL_PORTALS = 1 << 2,
+    /**
+     * The portals' faces (#1016), with RENDER_CULL_PORTALS: of a mesh that is
+     * drawn inside a portal, a face that shows nothing in the part of the screen
+     * the portal takes is left out, and one that crosses its sides is drawn in it
+     * alone, by the VDP1's user clipping.
+     */
+    RENDER_CULL_PORTAL_FACES = 1 << 3,
     /** All of them. */
     RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM | RENDER_CULL_OCCLUDERS |
-                          RENDER_CULL_PORTALS
+                          RENDER_CULL_PORTALS | RENDER_CULL_PORTAL_FACES
 } render_cull_t;
 
 /** What a frame's render_mesh_xform calls did with their meshes. */

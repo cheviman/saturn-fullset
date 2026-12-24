@@ -60,7 +60,7 @@ DEFINES_FUNCTION = re.compile(r"^(?!(?:if|for|while|switch|else|do)\b)\w[^\n;=(]
 # What a library brings with it (LIBRARIES game2d takes liblayer2d too).
 BRINGS = {"game2d": ("layer2d",)}
 # And what a header asks its program to name beside its own library.
-HEADER_ASKS = {"mic3d/texture_set.h": ("layer2d",)}
+HEADER_ASKS = {"mic3d/texture_set.h": ("layer2d",), "mic3d/subdivide_auto.h": ("layer2d",)}
 
 # What a program of the SDK is compiled with (sdk/cmake/saturn.cmake's C list, without its warnings: an example's
 # unused variable is not a fault, and what makes a stale example fail is an error on GCC 14), and the two warnings of

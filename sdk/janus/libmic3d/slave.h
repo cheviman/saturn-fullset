@@ -3,9 +3,10 @@
  *    Description:  libmic3d's hand-off to the slave SH-2 (#115): the slave's job, posting it and waiting for it,
  *                  and the end of a frame for the slave's time. Since #871 the job takes the mesh's last faces too,
  *                  each left for the master to join in face order.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-11-2026
- *    Modified:     21-12-2026 (0.3.0: what a face reads, once a mesh, #928)
+ *    Modified:     24-12-2026 (0.4.0: a face can take several records, in pieces or cut, #1014)
+ *                  21-12-2026 (0.3.0: what a face reads, once a mesh, #928)
  *                  17-12-2026 (0.2.0: the slave's faces, #871)
  *    Author:       Sebastian Toyos
  */
@@ -28,6 +29,10 @@
 #define FACES_SIDED	0x08
 // render_subdivide_set's distance is set: a textured face may be drawn as pieces (#147).
 #define FACES_SUBDIVIDE	0x10
+// A textured face may be drawn in pieces libmic3d picks, for its texture would slide (#959, subdivide.h).
+#define FACES_SUBDIVIDE_AUTO	0x40
+// In a portal: a face past a side of render_t's window is drawn inside it (#1016).
+#define FACES_WINDOW	0x80
 // An 8-bit frame buffer, whose commands are checked (display.h), under DEBUG.
 #define FACES_BYTE_DOTS	0x20
 
@@ -47,25 +52,38 @@ typedef struct faces {
 	uint32_t modes;
 } faces_t;
 
-// A face of the slave's: the master works it out itself, in its place (render.c's _face_run says which).
+// A face of the slave's the master works out itself, in its place (render.c's _face_run and _face_split say which).
 #define SPLIT_FACE_DEFER	0x01
 // Lit: its table's entries are in colors, and the master takes it a table of the pool.
 #define SPLIT_FACE_LIT		0x02
 // Textured: its command table's CMDSRCA and CMDSIZE are written.
 #define SPLIT_FACE_TEXTURED	0x04
+// No command, only a note: a face of which nothing is on the screen.
+#define SPLIT_FACE_SKIP		0x08
+// What the master does for the pieces of the face whose first record this is (subdivide.h's note), over these bits.
+#define SPLIT_FACE_NOTE_SHIFT	16
 
-// A face the slave worked out, for the master to join (render.c's _faces_join).
-typedef struct split_face {
+// A face the slave worked out, or a quad of one it cut or drew as pieces (#1014), for the master to join (render.c's
+// _faces_join).
+// Three lines of the cache, for the master's purge and its reads: a command table asks for 32 bytes' alignment, which
+// only the VDP1's need, and would make them four.
+typedef vdp1_cmdt_t split_cmdt_t __aligned(16);
+
+struct split_face {
 	// The words _face_run writes: the master copies those and no others.
-	vdp1_cmdt_t cmdt;
-	// Its sort list.
-	int32_t depth;
-	// Its index in the mesh.
-	uint32_t face;
-	uint32_t flags;
+	split_cmdt_t cmdt;
 	// Lit: its table's entries, in the order its corners go out.
 	rgb1555_t colors[4];
-} split_face_t;
+	union {
+		// Its sort list.
+		int32_t depth;
+		// SPLIT_FACE_DEFER: its index in the mesh.
+		uint32_t face;
+	};
+	uint32_t flags;
+} __aligned(16);
+
+static_assert(sizeof(split_face_t) == 48);
 
 // The slave's job for a mesh: its part of the points, then, when faces_count isn't 0, faces faces_first to
 // faces_first + faces_count - 1, once the master's points are done (__slave_faces_go).
@@ -91,7 +109,8 @@ const split_face_t *__slave_faces_get(uint32_t *count);
 // The frame's end (render_end): the slave's time since the last one becomes what render_slave_perf_get gives.
 void __slave_frame_end(void);
 
-// render.c: the slave's faces, from the job, in the slave's pipeline, to records. Returns how many it wrote.
+// render.c: the slave's faces, from the job, in the slave's pipeline, to records, CONFIG_MIC3D_SPLIT_RECORDS_COUNT of
+// them at most. Returns how many it wrote.
 uint32_t __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline, split_face_t *records);
 
 #endif /* !_MIC3D_SLAVE_H_ */

@@ -63,6 +63,9 @@ typedef struct {
 	bool closed;
 	// No rectangle: the whole screen.
 	bool whole;
+	// The rectangle in dots, what its faces are drawn in (#1016): the opening's and the ones' outside it, the dots of
+	// its sides too, with none of the two dots the sides above are out by.
+	window_t window;
 } portal_t;
 
 typedef struct {
@@ -74,6 +77,8 @@ typedef struct {
 
 static occlude_t _occlude;
 
+static void _portal_window_cut(portal_t *portal, const fix16_vec3_t *view);
+static void _portal_window_set(void);
 static fix16_t _inset_calculate(void);
 static uint32_t _shift_calculate(const int64_t *values, uint32_t bits);
 static void _cross(const fix16_vec3_t *a, const fix16_vec3_t *b, int64_t *result);
@@ -143,7 +148,9 @@ render_portal_enter(const fix16_vec3_t *corners)
 	} else {
 		portal->closed = false;
 		portal->whole = true;
+		portal->window = render->screen;
 	}
+	_portal_window_set();
 
 	if (((__cull_options_get() & RENDER_CULL_PORTALS) == 0) || portal->closed) {
 		return !portal->closed;
@@ -236,6 +243,11 @@ render_portal_enter(const fix16_vec3_t *corners)
 		}
 	}
 
+	if (!portal->closed) {
+		_portal_window_cut(portal, view);
+		_portal_window_set();
+	}
+
 	return !portal->closed;
 }
 
@@ -247,6 +259,7 @@ render_portal_leave(void)
 	_occlude.portals_count--;
 
 	__cull_quick_update();
+	_portal_window_set();
 }
 
 bool
@@ -341,6 +354,44 @@ __occlude_hidden(const cull_sphere_t *sphere)
 	}
 
 	return false;
+}
+
+// The part of the screen the opening's corners take, in view space and in front of the eye, of the one outside it.
+static void
+_portal_window_cut(portal_t *portal, const fix16_vec3_t *view)
+{
+	window_t * const window = &portal->window;
+	window_t own = { .left = INT16_MAX, .right = INT16_MIN, .top = INT16_MAX, .bottom = INT16_MIN };
+
+	for (uint32_t i = 0; i < OCCLUDE_CORNERS; i++) {
+		const int16_vec2_t point = __render_view_point_project(&view[i]);
+
+		own.left = min(own.left, point.x);
+		own.right = max(own.right, point.x);
+		own.top = min(own.top, point.y);
+		own.bottom = max(own.bottom, point.y);
+	}
+
+	window->left = max(window->left, own.left);
+	window->right = min(window->right, own.right);
+	window->top = max(window->top, own.top);
+	window->bottom = min(window->bottom, own.bottom);
+
+	if ((window->left > window->right) || (window->top > window->bottom)) {
+		portal->closed = true;
+	}
+}
+
+// What the next meshes' faces show in: the portal entered last's, when it has a rectangle.
+static void
+_portal_window_set(void)
+{
+	const portal_t * const portal =
+	    (_occlude.portals_count == 0) ? NULL : &_occlude.portals[_occlude.portals_count - 1];
+	const bool windowed = (portal != NULL) && !portal->whole && !portal->closed &&
+	    ((__cull_options_get() & RENDER_CULL_PORTAL_FACES) != 0);
+
+	__render_window_set(windowed ? &portal->window : NULL);
 }
 
 // OCCLUDE_DOTS dots: with the perspective camera a slope, with the orthographic one units.
