@@ -2,9 +2,9 @@
  *    Name:         scsp_cd_level.c
  *    Description:  The level of the CD's sound, whole and by bands, measured by the SCSP's DSP (scsp/cd_level.h, #1005):
  *                  the DSP program, made here for the bands asked for, and the read of what it leaves in EFREG
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a band of one side's sound, #935)
  *    Author:       Sebastian Toyos
  *
  *    The DSP runs its 128 steps at every sample. A step adds one product to one number: SFT = X * Y + B, X a TEMP word or
@@ -98,6 +98,7 @@ enum {
 	COEF_ZERO,
 	COEF_MINUS_ONE,
 	COEF_QUARTER,		/* a half of the two channels' mean */
+	COEF_HALF,		/* a half of one */
 	COEF_REST,		/* 1 - a */
 	COEF_MEAN,		/* a, and -2 a after it: a channel's */
 	COEF_MEAN_CUT,
@@ -118,12 +119,16 @@ enum {
 #define TEMP_LEVEL(level)	((uint16_t)(TEMP_LEVELS + (2 * (level))))
 #define TEMP_LOW(band)		((uint16_t)(TEMP_BANDS + (4 * (band))))
 #define TEMP_BAND(band)		((uint16_t)(TEMP_LOW(band) + 2))
+#define TEMP_SIDES		(TEMP_BANDS + (4 * SCSP_CD_LEVEL_BANDS_MAX))
+#define TEMP_SIDE(channel)	((uint16_t)(TEMP_SIDES + (2 * (channel))))	/* a half of a channel, for its bands */
 #define TEMP_BEFORE(temp)	((uint16_t)((temp) + 1))	/* the sample before's */
 
 #define CHANNELS		2
 #define LEVELS_MAX		(CHANNELS + SCSP_CD_LEVEL_BANDS_MAX)
 
-_Static_assert(SCSP_CD_LEVEL_STEPS(SCSP_CD_LEVEL_BANDS_MAX) <= DSP_STEPS, "the program doesn't fit the DSP's steps");
+_Static_assert((SCSP_CD_LEVEL_STEPS(SCSP_CD_LEVEL_BANDS_MAX) + CHANNELS) <= DSP_STEPS,
+    "the program doesn't fit the DSP's steps");
+_Static_assert(TEMP_SIDE(CHANNELS) <= 128, "TEMP has 128 words");
 _Static_assert(SCSP_CD_LEVEL_STEPS(SCSP_CD_LEVEL_BANDS_MAX + 1) > DSP_STEPS, "one more band would fit");
 
 #define SAMPLES_PER_SECOND	44100
@@ -196,7 +201,7 @@ _mean_add(step_t *step, uint16_t wave, uint32_t level, uint16_t coef)
 }
 
 static void
-_band_add(step_t *step, uint32_t band)
+_band_add(step_t *step, uint32_t band, uint16_t sound)
 {
 	const uint16_t f = COEF_F(band);
 	const uint16_t q = COEF_Q(band);
@@ -206,7 +211,7 @@ _band_add(step_t *step, uint32_t band)
 	_temp_mul(step, before, f, STEP_BSEL);				/* low */
 	_temp_write(step, TEMP_LOW(band));
 	_temp_mul(step, before, q, STEP_BSEL);
-	_temp_mul(step, TEMP_MONO, q, STEP_BSEL | STEP_NEGB);		/* high */
+	_temp_mul(step, sound, q, STEP_BSEL | STEP_NEGB);		/* high */
 	_temp_write(step, TEMP_HIGH);
 	_temp_mul(step, before, COEF_ZERO, 0);
 	_temp_mul(step, TEMP_HIGH, f, STEP_BSEL);			/* band */
@@ -267,6 +272,24 @@ _minus_one_load(void)
 	return answered;
 }
 
+/* The side of a channel of EXTS, 0 the left's (ST-077-R2 p. 107). */
+static scsp_cd_level_side_t
+_side(uint32_t channel)
+{
+	return (channel == 0) ? SCSP_CD_LEVEL_LEFT : SCSP_CD_LEVEL_RIGHT;
+}
+
+static bool
+_side_used(const scsp_cd_level_band_t *bands, uint32_t count, scsp_cd_level_side_t side)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		if (bands[i].side == side) {
+			return true;
+		}
+	}
+	return false;
+}
+
 int32_t
 scsp_cd_level_start(const scsp_cd_level_band_t *bands, uint32_t count, uint16_t time)
 {
@@ -276,7 +299,7 @@ scsp_cd_level_start(const scsp_cd_level_band_t *bands, uint32_t count, uint16_t 
 	}
 	for (uint32_t i = 0; i < count; i++) {
 		if ((bands[i].centre < SCSP_CD_LEVEL_CENTRE_MIN) || (bands[i].centre > SCSP_CD_LEVEL_CENTRE_MAX) ||
-		    (bands[i].width >= bands[i].centre) ||
+		    (bands[i].width >= bands[i].centre) || ((uint32_t)bands[i].side > SCSP_CD_LEVEL_RIGHT) ||
 		    (((uint32_t)bands[i].width * SCSP_CD_LEVEL_NARROWEST) < bands[i].centre)) {
 			return SCSP_SOUND_ERROR_ARGUMENT;
 		}
@@ -295,6 +318,7 @@ scsp_cd_level_start(const scsp_cd_level_band_t *bands, uint32_t count, uint16_t 
 	_coef_set(COEF_ZERO, 0);
 	_coef_set(COEF_MINUS_ONE, -COEF_ONE);
 	_coef_set(COEF_QUARTER, COEF_ONE / 4);
+	_coef_set(COEF_HALF, COEF_ONE / 2);
 	_coef_set(COEF_REST, COEF_ONE - mean);
 	_coef_set(COEF_MEAN, mean);
 	_coef_set(COEF_MEAN_CUT, -2 * mean);
@@ -313,12 +337,19 @@ scsp_cd_level_start(const scsp_cd_level_band_t *bands, uint32_t count, uint16_t 
 	_input_mul(&step, INPUT_EXTS(1), COEF_QUARTER, STEP_BSEL);
 	_temp_write(&step, TEMP_MONO);
 	for (uint32_t i = 0; i < CHANNELS; i++) {
+		if (_side_used(bands, count, _side(i))) {
+			_input_mul(&step, INPUT_EXTS(i), COEF_HALF, STEP_ZERO);
+			_temp_write(&step, TEMP_SIDE(i));
+		}
+	}
+	for (uint32_t i = 0; i < CHANNELS; i++) {
 		/* -x: its absolute value is x's, and -1 is a coefficient that 1 isn't. */
 		_input_mul(&step, INPUT_EXTS(i), COEF_MINUS_ONE, STEP_ZERO);
 		_mean_add(&step, TEMP_WAVE, i, COEF_MEAN);
 	}
 	for (uint32_t i = 0; i < count; i++) {
-		_band_add(&step, i);
+		_band_add(&step, i, (bands[i].side == SCSP_CD_LEVEL_BOTH) ? TEMP_MONO :
+		    TEMP_SIDE((bands[i].side == SCSP_CD_LEVEL_LEFT) ? 0 : 1));
 	}
 	_step_end(&step);
 	_bands_count = count;

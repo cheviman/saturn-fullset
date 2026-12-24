@@ -127,8 +127,7 @@ RAM). QOA is decoded by libcodec (`LIBRARIES codec`); `RATE` and `CHANNELS` over
   there. `scsp_sound_init` stops it, and so does `scsp_init`, the start for a program with a 68000 program of its own
   (`saturn_add_m68k_program`) or that writes the SCSP's registers itself (`scsp/slot.h`, `scsp/control.h`): call one of
   them before anything goes into sound RAM. `scsp_dsp_stop` does only that, for a program that loads a DSP program of its
-  own and takes it out again. (`scsp_cdda_meter_start` puts one of Janus's there: the level of the CD's sound, by bands,
-  which the CPUs can't read otherwise.) A program that sends SNDOFF by itself and calls none of the three has the BIOS's still
+  own and takes it out again. A program that sends SNDOFF by itself and calls none of the three has the BIOS's still
   running. How it shows: [debugging.md](debugging.md).
 
 **The CD's sound reaches neither CPU**: an audio track goes from the CD block straight to the SCSP. For its level

@@ -1,9 +1,9 @@
 /**
  *    Name:         cd_level.h
  *    Description:  The level of the CD's sound, whole and by bands, measured by the SCSP's DSP (#1005)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a band of one side's sound, #935)
  *    Author:       Sebastian Toyos
  *
  *    The CD block sends a playing audio track straight to the SCSP, and only the SCSP's DSP can read it: its external
@@ -11,7 +11,8 @@
  *    at every sample and leaves each level in EFREG, which the CPUs do read (p. 107).
  *
  *    What it costs:
- *      - The DSP: SCSP_CD_LEVEL_STEPS(bands) of its 128 steps, 15 for the whole level and 11 a band. It runs one program,
+ *      - The DSP: SCSP_CD_LEVEL_STEPS(bands) of its 128 steps, 15 for the whole level and 11 a band,
+ *        and one more for each side a band takes alone. It runs one program,
  *        so while this one runs there is no other: no effect on the slots' sound.
  *      - Sound RAM: none, and no access to it once started. The 68000: nothing, driver or not.
  *      - The SH-2: scsp_cd_level_start() once, and a read of a word a level in scsp_cd_level_get().
@@ -34,7 +35,7 @@ __BEGIN_DECLS
 
 /// @brief The most bands the DSP's 128 steps have room for: 10.
 #define SCSP_CD_LEVEL_BANDS_MAX		10
-/// @brief The DSP steps the program takes, of 128, for so many bands.
+/// @brief The DSP steps the program takes, of 128, for so many bands; one more for each side that some band takes alone.
 #define SCSP_CD_LEVEL_STEPS(bands)	(15 + (11 * (bands)))
 /// @brief The lowest centre a band can have, in Hz: below it the DSP's 13-bit coefficients (ST-077-R2 p. 107) miss it by
 /// more than 2 %.
@@ -47,6 +48,16 @@ __BEGIN_DECLS
 /// @brief The slowest level, in milliseconds.
 #define SCSP_CD_LEVEL_TIME_MAX		93
 
+/// @brief The sound a band is of: both channels' mean, the left's or the right's.
+typedef enum scsp_cd_level_side {
+	/// @brief Both channels' mean: what a band that doesn't say has.
+	SCSP_CD_LEVEL_BOTH,
+	/// @brief The left channel.
+	SCSP_CD_LEVEL_LEFT,
+	/// @brief The right channel.
+	SCSP_CD_LEVEL_RIGHT
+} scsp_cd_level_side_t;
+
 /// @brief A band of the CD's sound: two poles, a tone at its centre whole and one at either side of its width at 0.71
 /// (-3 dB). In the highest ones what is over the centre comes a little louder: a 7300 Hz tone, 1.12 in a band at 5600.
 typedef struct scsp_cd_level_band {
@@ -54,6 +65,8 @@ typedef struct scsp_cd_level_band {
 	uint16_t centre;
 	/// @brief Its width in Hz, from centre / SCSP_CD_LEVEL_NARROWEST to less than centre.
 	uint16_t width;
+	/// @brief Which sound it is of: SCSP_CD_LEVEL_BOTH, 0, when it isn't given.
+	scsp_cd_level_side_t side;
 } scsp_cd_level_band_t;
 
 /// @brief The levels: each the mean of the samples' absolute values, 0 to 32767, in the track's own 16-bit units.
@@ -62,7 +75,7 @@ typedef struct scsp_cd_level {
 	uint16_t left;
 	/// @brief The right channel, whole.
 	uint16_t right;
-	/// @brief Each band of both channels' mean, in scsp_cd_level_start()'s order; 0 past its count.
+	/// @brief Each band, in scsp_cd_level_start()'s order; 0 past its count.
 	uint16_t bands[SCSP_CD_LEVEL_BANDS_MAX];
 } scsp_cd_level_t;
 
