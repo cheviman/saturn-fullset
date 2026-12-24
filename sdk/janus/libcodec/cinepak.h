@@ -95,10 +95,14 @@ extern void codec_cinepak_init(codec_cinepak_t *decoder, void *codebooks, uint8_
 /// @param to Where the picture's first pixel goes, the buffer the picture before was decoded into. On a boundary of 4.
 /// Work RAM, or VDP1's or VDP2's VRAM: it is written 2 bytes at a time at least, and never read.
 /// @param line_bytes The bytes from a line to the next, a multiple of 4.
-/// @return true, or false with data that isn't a Cinepak picture, one cut short, or one with more strips than the
-/// decoder has room for: what was decoded until there stays.
-/// @details A picture whose width or height isn't a multiple of 4 is decoded in whole blocks, as the format has it: the
-/// buffer has room for up to 3 pixels and 3 lines more.
+/// @param width_max The pixels of a line there is room for.
+/// @param height_max The lines there is room for.
+/// @return true, or false with nothing written for a picture with more blocks of 4x4 across or down than width_max by
+/// height_max has, a line longer than line_bytes, or more strips than the decoder has room for; or false with data that
+/// isn't a Cinepak picture or is cut short: what was decoded until there stays.
+/// @details Nothing is written past width_max or height_max, nor past the picture's own size. The format has whole
+/// blocks of 4x4; of one that passes the right or lower side, when the size isn't a multiple of 4, what is past it is
+/// left out. So an output of exactly the picture's size is enough.
 ///
 /// ### Example
 /// @code{.c}
@@ -107,10 +111,10 @@ extern void codec_cinepak_init(codec_cinepak_t *decoder, void *codebooks, uint8_
 /// extern uint32_t size;
 /// static uint32_t pixels[(320 * 224 * 2) / sizeof(uint32_t)];
 ///
-/// bool decoded = codec_cinepak_decode(&decoder, picture, size, pixels, 320 * 2);
+/// bool decoded = codec_cinepak_decode(&decoder, picture, size, pixels, 320 * 2, 320, 224);
 /// @endcode
 extern bool codec_cinepak_decode(codec_cinepak_t *decoder, const uint8_t *data, uint32_t size, void *to,
-    uint32_t line_bytes);
+    uint32_t line_bytes, uint32_t width_max, uint32_t height_max);
 
 #ifdef __cplusplus
 }

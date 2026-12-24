@@ -52,20 +52,28 @@
 #define ENTRIES			256
 #define ENTRY_PIXELS		4
 #define BLOCK_SIDE		4
+#define BLOCKS(length)		(((length) + (BLOCK_SIDE - 1)) / BLOCK_SIDE)
 #define FLAGS_BYTES		4
 #define FLAGS_FIRST		0x80000000U
 
+/* The words of 32 bits of a block's line, and of the longest. */
+#define BLOCK_WORDS(pixels)	(BLOCK_SIDE * (uint32_t)(pixels) / sizeof(uint32_t))
+#define BLOCK_WORDS_MAX		4
 /* The words of 32 bits of an entry of a codebook, and of a codebook. */
 #define ENTRY_WORDS(pixels)	(ENTRY_PIXELS * (uint32_t)(pixels) / sizeof(uint32_t))
 #define BOOK_WORDS(pixels)	(ENTRIES * ENTRY_WORDS(pixels))
 #define STRIP_WORDS(pixels)	(2 * BOOK_WORDS(pixels))
 
+_Static_assert(BLOCK_WORDS(CODEC_CINEPAK_RGB888) == BLOCK_WORDS_MAX, "a block's line in 24 bits");
 _Static_assert(STRIP_WORDS(CODEC_CINEPAK_RGB555) * sizeof(uint32_t) == CODEC_CINEPAK_STRIP_BYTES,
     "a strip's codebooks in 15 bits");
 
 /* RGB555 with its top bit, and the VDP2's RGB888's. */
 #define RGB555_OPAQUE		0x8000U
 #define RGB888_OPAQUE		0x80000000U
+
+typedef bool (*strip_function_t)(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line,
+    uint32_t width, uint32_t height);
 
 static uint32_t
 _u16(const uint8_t *data)
@@ -221,20 +229,45 @@ _block_v4(uint32_t *to, uint32_t line, const uint32_t *book, const uint8_t *data
 	}
 }
 
-/* The blocks' chunk of a strip, from its first line. False when the data ends before the blocks. line is the words from
- * a line to the next. */
-static inline bool
-_blocks(const uint32_t *v4, const uint32_t *v1, uint32_t id, const uint8_t *data, const uint8_t *end, uint32_t *to,
-    uint32_t line, uint32_t columns, uint32_t rows, codec_cinepak_pixels_t pixels)
+/* The part of a block that is inside the picture, where its right or its lower side isn't: nothing is written past the
+ * picture's size (#936). */
+static void
+_block_edge_copy(uint32_t *to, uint32_t line, const uint32_t *block, uint32_t width, uint32_t height,
+    codec_cinepak_pixels_t pixels)
 {
-	const uint32_t block_words = BLOCK_SIDE * (uint32_t)pixels / sizeof(uint32_t);
+	const uint32_t halves = width * (uint32_t)pixels / sizeof(uint16_t);
+
+	for (uint32_t y = 0; y < height; y++) {
+		uint16_t * const out = (uint16_t *)(void *)&to[y * line];
+		const uint16_t * const in = (const uint16_t *)(const void *)&block[y * BLOCK_WORDS(pixels)];
+
+		for (uint32_t i = 0; i < halves; i++) {
+			out[i] = in[i];
+		}
+	}
+}
+
+/* The blocks' chunk of a strip, from its first line. False when the data ends before the blocks. line is the words from
+ * a line to the next, and width and height the pixels of the picture from there on. edges is false for a picture of
+ * whole blocks, a loop of its own: with the test in it, a 320x224 movie took 31% longer to decode. */
+static inline __attribute__((always_inline)) bool
+_blocks(const uint32_t *v4, const uint32_t *v1, uint32_t id, const uint8_t *data, const uint8_t *end, uint32_t *to,
+    uint32_t line, uint32_t width, uint32_t height, codec_cinepak_pixels_t pixels, bool edges)
+{
+	const uint32_t columns = BLOCKS(width);
+	const uint32_t rows = BLOCKS(height);
+	const uint32_t whole_columns = width / BLOCK_SIDE;
+	const uint32_t whole_rows = height / BLOCK_SIDE;
 	uint32_t flags = 0;
 	uint32_t mask = 0;
 
 	for (uint32_t row = 0; row < rows; row++) {
-		uint32_t *block = to;
+		uint32_t *next = to;
 
-		for (uint32_t column = 0; column < columns; column++, block += block_words) {
+		for (uint32_t column = 0; column < columns; column++) {
+			uint32_t * const place = next;
+
+			next += BLOCK_WORDS(pixels);
 			if ((id & BLOCKS_SOME) != 0) {
 				mask >>= 1;
 				if (mask == 0) {
@@ -250,6 +283,10 @@ _blocks(const uint32_t *v4, const uint32_t *v1, uint32_t id, const uint8_t *data
 				}
 			}
 
+			const bool edge = edges && ((column >= whole_columns) || (row >= whole_rows));
+			uint32_t scratch[BLOCK_SIDE * BLOCK_WORDS_MAX];
+			uint32_t * const block = edge ? scratch : place;
+			const uint32_t block_line = edge ? BLOCK_WORDS(pixels) : line;
 			bool quarters = false;
 
 			if ((id & BLOCKS_V1) == 0) {
@@ -268,14 +305,19 @@ _blocks(const uint32_t *v4, const uint32_t *v1, uint32_t id, const uint8_t *data
 				if ((end - data) < ENTRY_PIXELS) {
 					return false;
 				}
-				_block_v4(block, line, v4, data, pixels);
+				_block_v4(block, block_line, v4, data, pixels);
 				data += ENTRY_PIXELS;
 			} else {
 				if (data == end) {
 					return false;
 				}
-				_block_v1(block, line, &v1[*data * ENTRY_WORDS(pixels)], pixels);
+				_block_v1(block, block_line, &v1[*data * ENTRY_WORDS(pixels)], pixels);
 				data++;
+			}
+			if (edge) {
+				_block_edge_copy(place, line, scratch,
+				    (column >= whole_columns) ? width % BLOCK_SIDE : BLOCK_SIDE,
+				    (row >= whole_rows) ? height % BLOCK_SIDE : BLOCK_SIDE, pixels);
 			}
 		}
 		to += BLOCK_SIDE * line;
@@ -284,9 +326,9 @@ _blocks(const uint32_t *v4, const uint32_t *v1, uint32_t id, const uint8_t *data
 }
 
 /* A strip's chunks, the pixels' kind known when it is compiled: a loop for each. */
-static inline bool
-_strip(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line, uint32_t columns,
-    uint32_t rows, codec_cinepak_pixels_t pixels)
+static inline __attribute__((always_inline)) bool
+_strip(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line, uint32_t width,
+    uint32_t height, codec_cinepak_pixels_t pixels, bool edges)
 {
 	uint32_t * const v4 = books;
 	uint32_t * const v1 = &books[BOOK_WORDS(pixels)];
@@ -306,12 +348,41 @@ _strip(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, u
 			_codebook(((id & CODEBOOK_V1) != 0) ? v1 : v4, id, data, chunk_end, pixels);
 		} else if ((id & CHUNK_KIND) == CHUNK_BLOCKS) {
 			/* The last one of a strip. */
-			return _blocks(v4, v1, id, data, chunk_end, to, line, columns, rows, pixels);
+			return _blocks(v4, v1, id, data, chunk_end, to, line, width, height, pixels, edges);
 		}
 		data = chunk_end;
 	}
 	/* No blocks: the strip stays as it was. */
 	return true;
+}
+
+/* The four kinds of strip, each its own function: only what a movie uses stays in the cache. */
+static __attribute__((noinline)) bool
+_strip_555(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line, uint32_t width,
+    uint32_t height)
+{
+	return _strip(books, data, end, to, line, width, height, CODEC_CINEPAK_RGB555, false);
+}
+
+static __attribute__((noinline)) bool
+_strip_555_edges(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line, uint32_t width,
+    uint32_t height)
+{
+	return _strip(books, data, end, to, line, width, height, CODEC_CINEPAK_RGB555, true);
+}
+
+static __attribute__((noinline)) bool
+_strip_888(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line, uint32_t width,
+    uint32_t height)
+{
+	return _strip(books, data, end, to, line, width, height, CODEC_CINEPAK_RGB888, false);
+}
+
+static __attribute__((noinline)) bool
+_strip_888_edges(uint32_t *books, const uint8_t *data, const uint8_t *end, uint32_t *to, uint32_t line, uint32_t width,
+    uint32_t height)
+{
+	return _strip(books, data, end, to, line, width, height, CODEC_CINEPAK_RGB888, true);
 }
 
 void
@@ -325,7 +396,8 @@ codec_cinepak_init(codec_cinepak_t *decoder, void *codebooks, uint8_t strips, co
 }
 
 bool
-codec_cinepak_decode(codec_cinepak_t *decoder, const uint8_t *data, uint32_t size, void *to, uint32_t line_bytes)
+codec_cinepak_decode(codec_cinepak_t *decoder, const uint8_t *data, uint32_t size, void *to, uint32_t line_bytes,
+    uint32_t width_max, uint32_t height_max)
 {
 	const uint8_t * const end = data + size;
 
@@ -334,13 +406,24 @@ codec_cinepak_decode(codec_cinepak_t *decoder, const uint8_t *data, uint32_t siz
 	}
 
 	const bool keep = (data[0] & PICTURE_STRIPS_KEEP) != 0;
-	const uint32_t columns = (_u16(&data[PICTURE_WIDTH]) + (BLOCK_SIDE - 1)) / BLOCK_SIDE;
-	const uint32_t height = (_u16(&data[PICTURE_HEIGHT]) + (BLOCK_SIDE - 1)) & ~(uint32_t)(BLOCK_SIDE - 1);
+	const uint32_t picture_width = _u16(&data[PICTURE_WIDTH]);
+	const uint32_t picture_height = _u16(&data[PICTURE_HEIGHT]);
+	const uint32_t width = (picture_width < width_max) ? picture_width : width_max;
+	const uint32_t height = (picture_height < height_max) ? picture_height : height_max;
 	const uint32_t strips = _u16(&data[PICTURE_STRIPS]);
 	const uint32_t words = STRIP_WORDS(decoder->pixels);
+	const bool edges = (width % BLOCK_SIDE) != 0 || (height % BLOCK_SIDE) != 0;
+	const strip_function_t strip = (decoder->pixels == CODEC_CINEPAK_RGB555) ?
+	    (edges ? _strip_555_edges : _strip_555) : (edges ? _strip_888_edges : _strip_888);
 	uint32_t top = 0;
 
 	if (strips == 0 || strips > decoder->strips) {
+		return false;
+	}
+	/* The picture's size is the data's word, the output's the program's (#936). One rounded up to whole blocks, as an
+	 * encoder may say it, is drawn without what passes the output; a larger one isn't this movie's. */
+	if (BLOCKS(picture_width) > BLOCKS(width_max) || BLOCKS(picture_height) > BLOCKS(height_max) ||
+	    width > line_bytes / decoder->pixels) {
 		return false;
 	}
 	data += PICTURE_HEADER_SIZE;
@@ -387,12 +470,10 @@ codec_cinepak_decode(codec_cinepak_t *decoder, const uint8_t *data, uint32_t siz
 		const uint8_t * const chunks = data + STRIP_HEADER_SIZE;
 		uint32_t * const from = (uint32_t *)(void *)((uint8_t *)to + first * line_bytes);
 		const uint32_t line = line_bytes / sizeof(uint32_t);
-		const uint32_t rows = (last - first) / BLOCK_SIDE;
+		const uint32_t lines = last - first;
 
 		data += strip_size;
-		if (!((decoder->pixels == CODEC_CINEPAK_RGB555) ?
-		    _strip(books, chunks, data, from, line, columns, rows, CODEC_CINEPAK_RGB555) :
-		    _strip(books, chunks, data, from, line, columns, rows, CODEC_CINEPAK_RGB888))) {
+		if (!strip(books, chunks, data, from, line, width, lines)) {
 			return false;
 		}
 	}

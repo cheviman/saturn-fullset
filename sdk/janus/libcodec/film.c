@@ -73,6 +73,8 @@ _Static_assert(sizeof(codec_film_header_t) == 64 && sizeof(codec_film_entry_t) =
 #define ALIGN(x)		(((x) + (RING_ALIGN - 1)) & ~(RING_ALIGN - 1))
 
 #define NO_PLACE		UINT32_MAX
+/* The largest file: places in it, rounded up to a sector, stay in 32 bits. A CD's is far below. */
+#define FILE_SIZE_MAX		((uint32_t)INT32_MAX)
 
 /* What plays: the drive's client and the sound's ring in sound RAM are one for all the movies. */
 static struct {
@@ -143,7 +145,9 @@ _place(const codec_film_t *film, uint32_t entry)
 static bool
 _have(const codec_film_t *film, uint32_t place, uint32_t size)
 {
-	return place >= film->origin && place + size <= film->origin + film->put;
+	const uint32_t at = place - film->origin;
+
+	return place >= film->origin && at <= film->put && size <= film->put - at;
 }
 
 /* size bytes of the file in one piece: what crosses the ring's end goes on after it, copied there. */
@@ -482,7 +486,7 @@ _picture(codec_film_t *film)
 	/* A picture this doesn't decode is shown as it is: the movie's time goes on. */
 	if (film->to != NULL) {
 		(void)codec_cinepak_decode(&film->decoder, _bytes(film, place, entry->size), entry->size, film->to,
-		    film->line_bytes);
+		    film->line_bytes, film->header->width, film->header->height);
 	}
 	film->ready = true;
 	film->ready_time = _time(entry);
@@ -536,12 +540,12 @@ static bool
 _header_good(const codec_film_t *film, const codec_film_header_t *header, uint32_t *largest)
 {
 	const codec_film_entry_t * const entries = (const codec_film_entry_t *)(const void *)(header + 1);
+	const uint32_t room = film->size - header->size;
 	uint32_t end = 0;
 
 	*largest = 0;
 	for (uint32_t i = 0; i < header->count; i++) {
-		if (entries[i].offset < end || entries[i].size > film->size ||
-		    entries[i].offset > film->size - header->size - entries[i].size) {
+		if (entries[i].offset < end || entries[i].size > room || entries[i].offset > room - entries[i].size) {
 			return false;
 		}
 		end = entries[i].offset + entries[i].size;
@@ -568,7 +572,8 @@ codec_film_open(codec_film_t *film, fad_t fad, uint32_t size, void *buffer, uint
 uint32_t
 codec_film_header_read(codec_film_t *film)
 {
-	if (_player.film == film || film->size < sizeof(codec_film_header_t) || film->buffer_size < SECTOR_SIZE) {
+	if (_player.film == film || film->size < sizeof(codec_film_header_t) || film->size > FILE_SIZE_MAX ||
+	    film->buffer_size < SECTOR_SIZE) {
 		return 0;
 	}
 
@@ -580,6 +585,7 @@ codec_film_header_read(codec_film_t *film)
 	}
 	if (header->magic != MAGIC_FILM || header->table_id[0] != MAGIC_TABLE || header->codec != CODEC_CINEPAK ||
 	    header->time_scale == 0 || header->size < sizeof(*header) || header->size >= film->size ||
+	    header->size > film->buffer_size ||
 	    header->count > (header->size - sizeof(*header)) / sizeof(codec_film_entry_t)) {
 		return 0;
 	}
@@ -602,6 +608,11 @@ codec_film_header_read(codec_film_t *film)
 	/* After the header, the ring, whole sectors, and what a picture that crosses its end needs. */
 	const uint32_t kept = ALIGN(header->size);
 	const uint32_t tail = ALIGN(largest);
+
+	if (kept > film->buffer_size) {
+		return 0;
+	}
+
 	const uint32_t room = film->buffer_size - kept;
 
 	if (room < tail || ((room - tail) & ~(SECTOR_SIZE - 1)) < tail + RING_SPARE) {

@@ -92,6 +92,10 @@ CPK_CreateGfsMovie(CpkCreatePara *para, GfsHn gfs)
 	cpk_movie_t * const movie = (cpk_movie_t *)(void *)para->work_addr;
 	const CdcFile * const file = &gfs->flow.finfo.finfo;
 
+	if (file->size <= 0) {
+		return NULL;
+	}
+
 	codec_film_open(&movie->film, (fad_t)file->fad, (uint32_t)file->size, para->buf_addr, para->buf_size, movie + 1,
 	    CPK_STRIPS);
 	movie->volume = CPK_VOLUME_MAX;
@@ -138,7 +142,8 @@ CPK_SetColor(CpkHn handle, CpkColorType color)
 void
 CPK_SetDecodeAddr(CpkHn handle, void *address, int32_t line_bytes)
 {
-	codec_film_output_set(&_movie(handle)->film, address, (uint32_t)line_bytes);
+	/* A line of 0 bytes takes no picture. //? What SGL does with a line below 0 isn't measured. */
+	codec_film_output_set(&_movie(handle)->film, address, (line_bytes > 0) ? (uint32_t)line_bytes : 0);
 }
 
 void

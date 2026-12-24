@@ -103,7 +103,7 @@ int main(int count, char **args)
 	for (uint32_t i = 0; i < be(&file[60]); i++) {
 		const uint8_t *entry = &file[64 + (16 * i)];
 		if (be(&entry[8]) == 0xFFFFFFFFu) continue;
-		if (!codec_cinepak_decode(&decoder, &file[be(&file[4]) + be(entry)], be(&entry[4]), pixels, 640)) return 3;
+		if (!codec_cinepak_decode(&decoder, &file[be(&file[4]) + be(entry)], be(&entry[4]), pixels, 640, 160, 112)) return 3;
 		fwrite(pixels, 4, 160 * 112, out);
 	}
 	return fclose(out) != 0;

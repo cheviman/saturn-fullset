@@ -2201,6 +2201,8 @@ disc into the program's own buffer, for programs that already have them; SGL's C
 is better served by `video_play.h`'s codec. The program calls `codec_film_vblank_in()` in each vertical blank and
 `codec_film_update()` once a frame, and shows each picture when it is due; `codec/cinepak.h` is the decoder alone.
 libsgl's `sgl_cpk.py` checks both against `spec/sgl/records/cpk.txt` and ffmpeg's decoder.
+`codec_bounds.py` gives both damaged pictures and headers: what is refused writes nothing, and nothing is written past
+the output's size (#936).
 
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
 [`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with

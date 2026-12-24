@@ -272,7 +272,8 @@ extern void codec_film_pixels_set(codec_film_t *film, codec_cinepak_pixels_t pix
 
 /// @brief Says where the pictures are decoded. Each is decoded over the one before.
 /// @param film The movie.
-/// @param to The first pixel's place, on a boundary of 4: work RAM or VRAM.
+/// @param to The first pixel's place, on a boundary of 4: work RAM or VRAM. There is room for the header's width by
+/// height, and nothing past it is written: a picture that says it is larger, or passes line_bytes, is left out.
 /// @param line_bytes The bytes from a line to the next, a multiple of 4.
 ///
 /// ### Example
