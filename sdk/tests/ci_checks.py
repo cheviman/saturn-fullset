@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.8.0
+Version:      0.8.1
 Created:      13-12-2026
-Modified:     23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
+Modified:     24-12-2026 (0.8.1: tools/tests' ctest projects too, #916)
+              23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
               --cmake and --ctest-root, #979)
               22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
               21-12-2026 (0.7.0: janus_check.py on an installed Janus, --install, #876; 0.6.0: the Pong sample's tests from a recording and their control, cheviman/saturn-chevoz#261;
@@ -33,8 +34,8 @@ examples' check (#41, sdk/tests/doc_examples.py) needs sh2eb-elf-gcc, found unde
 sets it) or ~/.local/x-tools/sh2eb-elf, and no build of the SDK. The log of every check goes to
 build/ci-logs/<slug>.log; the totals go to GITHUB_STEP_SUMMARY when the environment has it.
 
-The PC's ctest projects (#979) are every folder under sdk/tests whose CMakeLists.txt calls enable_testing or
-add_test, found there, so a new one can't be left out in silence: each is configured, built and tested (ctest, with
+The PC's ctest projects (#979) are every folder under sdk/tests and tools/tests whose CMakeLists.txt calls
+enable_testing or add_test, found there, so a new one can't be left out in silence: each is configured, built and tested (ctest, with
 the PC's own compiler and no BIOS) as a check of its own. --jobs of them run at once (threads), beside the other
 checks, and their results print at the end in the list's order. --cmake is the CMake to use, ctest being the one
 beside it; on Windows the native one (MSYS2's, which Git Bash finds first, is another toolchain).
@@ -105,11 +106,11 @@ def ctest_projects(root):
 def ctest_checks(args):
 	"""One check a ctest project: configure, build and test it, in <build>/ctest/<its path>. A folder with no test
 	fails (--no-tests=error)."""
-	root = ROOT / args.ctest_root
 	cmake = shutil.which(args.cmake) or args.cmake
 	ctest = shutil.which("ctest", path=str(Path(cmake).parent)) or "ctest"
 	result = []
-	for project in ctest_projects(root):
+	for root, project in [(ROOT / root, project) for root in args.ctest_root.split(",")
+			for project in ctest_projects(ROOT / root)]:
 		name = project.relative_to(root).as_posix()
 		binary = str(ROOT / args.build / "ctest" / name)
 		result.append(Check(f"ctest {name}", None, steps=[
@@ -123,6 +124,9 @@ def ctest_checks(args):
 		]))
 	return result
 
+
+# Where the ctest projects are: the SDK's, and the PC tools' (#916). No two may have the same path below their root.
+CTEST_ROOTS = "sdk/tests,tools/tests"
 
 # The control of the ctest checks: what each of these projects holds, and what must be said of it.
 CTEST_CONTROL = {
@@ -240,7 +244,7 @@ def checks(args):
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],
 			needs_bios=True, needs_install=True),
-		# #979: sdk/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
+		# #979: sdk/tests' and tools/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
 		# must be a FAIL.
 		Check("ctest_control (#979)", [PY, "sdk/tests/ci_checks.py", "--ctest-control", "--build", B, "--cmake",
 			args.cmake]),
@@ -327,7 +331,8 @@ def main():
 	# Half of this machine's cores at most (16 of 32 here), and no more than it has.
 	parser.add_argument("--jobs", type=int, default=min(16, os.cpu_count() or 1),
 		help="ctest projects run at once (default the machine's cores, up to 16)")
-	parser.add_argument("--ctest-root", default="sdk/tests", help="where the ctest projects are (default sdk/tests)")
+	parser.add_argument("--ctest-root", default=CTEST_ROOTS,
+		help=f"where the ctest projects are, separated by commas (default {CTEST_ROOTS})")
 	parser.add_argument("--ctest-control", action="store_true",
 		help="only run the control of the ctest checks, and exit")
 	args = parser.parse_args()
@@ -387,7 +392,7 @@ def main():
 		not_run.append((name, reason))
 
 	# The control's run (--ctest-root) fails on purpose: its table isn't the job's.
-	if args.ctest_root != "sdk/tests":
+	if args.ctest_root != CTEST_ROOTS:
 		os.environ.pop("GITHUB_STEP_SUMMARY", None)
 	summary(rows, not_run, time.monotonic() - start)
 	return 1 if any(not ok for _, ok, _ in rows) else 0

@@ -101,3 +101,13 @@ On a program of the SDK (an LTO link) the Windows build of binutils 2.44's `addr
 hello it gives other frames than its Linux build at 66 of 23,084 addresses, and another set again when the same
 addresses are asked in another order; its Linux build and `llvm-symbolizer` agree with satsym at all of them,
 and on Linux `satsym_test.py` passes on hello.
+
+`dwarf_line` is satsym's `path_absolute` on names that end where the readable memory ends (#916): a byte read past one
+stops it on any system. Its control is the function as it was before #916. `sdk/tests/ci_checks.py` runs it with the
+SDK's ctest projects.
+
+```
+cmake -S tools/tests/dwarf_line -B build/dwarf_line
+cmake --build build/dwarf_line --config Release
+ctest --test-dir build/dwarf_line -C Release --output-on-failure
+```
