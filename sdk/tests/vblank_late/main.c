@@ -6,9 +6,9 @@
  *                  back (sdk/tests/scu_mask_chg, on the console, #780, #822), so it is late and not lost. What loses it
  *                  is a 0 written to its IST bit meanwhile (SCU User's Manual, Table 3.8, p. 59): the cases that do are
  *                  the controls. sdk/tests/vblank_late.py reads what it writes to its debug port.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: vblank_late_console, its cases on the screen, #1011)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,6 +16,10 @@
 
 #include <stdint.h>
 #include <stdio.h>
+
+#ifdef VBLANK_LATE_CONSOLE
+#include "../console_probes/probe.h"
+#endif
 
 /* The byte port the native emulator's --mednafen-debug writes to a file (sdk/tests/isr_setters/main.c's) */
 #define MEDNAFEN_DEBUG_PORT (0x22100001UL)
@@ -78,10 +82,44 @@ static vdp_frame_t _frame;
 static void
 _print(const char *text)
 {
+#ifdef VBLANK_LATE_CONSOLE
+	/* On a console the debug port is the cartridge's space, where a SAROO may be: nothing is written there */
+	(void)text;
+#else
 	while (*text != '\0') {
 		*(volatile uint8_t *)MEDNAFEN_DEBUG_PORT = (uint8_t)*text++;
 	}
+#endif
 }
+
+#ifdef VBLANK_LATE_CONSOLE
+/* Each case's V-blank-ins, V-blank-outs and callbacks held past the blank, for the page: the text screen starts after
+ * the last case, so that its own work in the V blank is in none of them */
+static uint32_t _counts[CASE_COUNT][3];
+
+static void __noreturn
+_page(void)
+{
+	bool controls = true;
+
+	probe_video_init();
+	probe_begin("vblank_late 0.2.0 (#1006, #1011)");
+	probe_line("%-11s%6s%6s%6s", "case", "ins", "outs", "past");
+	for (uint32_t i = 0; i < CASE_COUNT; i++) {
+		const uint32_t * const counts = _counts[i];
+
+		probe_line("%-11s%6lu%6lu%6lu", _cases[i].name, counts[0], counts[1], counts[2]);
+		/* SGL's write to IST puts the V-blank-out's bit to 0: the case that must lose them */
+		if (_cases[i].ist == IST_SGL) {
+			controls = controls && (counts[1] < counts[0]);
+		} else if (i == 0) {
+			controls = controls && (counts[1] == counts[0]);
+		}
+	}
+	probe_line("//? how many outs \"field\" keeps");
+	probe_end(controls);
+}
+#endif
 
 /* scu_ic_status_chg before #1006: what rose between the read and the write was written 0 */
 static void
@@ -199,6 +237,13 @@ _case_run(const test_case_t *test)
 
 	(void)snprintf(line, sizeof(line), "case %s ins=%lu outs=%lu past=%lu\n", test->name, ins, outs, _past);
 	_print(line);
+#ifdef VBLANK_LATE_CONSOLE
+	uint32_t * const counts = _counts[test - _cases];
+
+	counts[0] = ins;
+	counts[1] = outs;
+	counts[2] = _past;
+#endif
 }
 
 int
@@ -214,6 +259,9 @@ main(void)
 	}
 
 	_print("done\n");
+#ifdef VBLANK_LATE_CONSOLE
+	_page();
+#endif
 
 	while (true) {
 	}

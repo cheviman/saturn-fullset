@@ -10,9 +10,10 @@
  *                  half-transparency, and without them. The program counts the frames it draws and the polygons
  *                  of each in a record in VDP2 VRAM, which hires.py reads for the load, and shows them on the
  *                  screen with dbgio for the console, where no dump is read.
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      03-12-2026
- *    Modified:     22-12-2026 (0.1.3: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.1.5: the variable interval, #417);
+ *                  22-12-2026 (0.1.3: the workarea has no z_values, #955);
  *                  03-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -276,6 +277,11 @@ main(void)
 	vdp2_sync_wait();
 
 	vdp_sync_vblank_in_set(_field_count, NULL);
+#ifndef HIRES_AUTO
+	// The list takes the VDP1 more than a field (28.1 ms at 704 dots and 21.6 at 352 on the native): the automatic
+	// interval changes the frame buffers at each one, and cuts it before the nearest polygons, its last.
+	vdp1_sync_interval_set(-1);
+#endif
 
 	mic3d_init(&_workarea);
 

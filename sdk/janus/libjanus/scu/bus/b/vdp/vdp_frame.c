@@ -368,7 +368,9 @@ _frame_xfers_fill(vdp2_vram_t vram, const vdp2_scrn_rotation_table_t *tables)
  * by the CPU's copy, as before.
  * //? A program that changes its tables in slIntFunction's function, or another callback after this step, while the
  * transfer still reads them, gives VRAM part of each: as with the shadow, which the transfer reads beside the
- * program's writes since #582. With regs_wait the step waits for the transfer's end. */
+ * program's writes since #582. With regs_wait the step waits for the transfer's end.
+ * //? The level could be armed before the blank and started by the V-blank-in itself (DxFT 0), with no CPU work here.
+ * When it starts then, against the interrupt, is the console's to say: sdk/tests/console_probes's dma_vblank (#814). */
 static bool
 _frame_dma_send(const vdp_frame_t *frame, bool regs)
 {

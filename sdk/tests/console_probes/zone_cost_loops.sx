@@ -1,0 +1,37 @@
+/*
+ * Name:         zone_cost_loops.sx
+ * Description:  zone_cost.c's two loops (#712), from the cache: eight long words written to R5's address an iteration,
+ *               and the same with eight NOPs in their place. One's time less the other's is the writes'.
+ * Version:      0.1.0
+ * Created:      24-12-2026
+ * Modified:     24-12-2026
+ * Author:       Sebastian Toyos
+ *
+ * R4: iterations. R5: the address.
+ */
+
+	.text
+
+	.align	4
+	.global	_zone_cost_writes
+_zone_cost_writes:
+1:	.rept	8
+	mov.l	r5, @r5
+	.endr
+	dt	r4
+	bf/s	1b
+	nop
+	rts
+	nop
+
+	.align	4
+	.global	_zone_cost_nops
+_zone_cost_nops:
+1:	.rept	8
+	nop
+	.endr
+	dt	r4
+	bf/s	1b
+	nop
+	rts
+	nop

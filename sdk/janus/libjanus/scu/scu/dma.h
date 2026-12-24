@@ -32,7 +32,9 @@ __BEGIN_DECLS
 ///   - HWRAM ↔ B-bus
 ///   - A-bus ↔ B-bus
 /// -# Writing to the A-Bus is prohibited.
-/// -# Read of the VDP2 is prohibited.
+/// -# Sega's bulletin prohibits reading the VDP2. The console did read its VRAM right, 64 bytes into HWRAM, direct
+///    and indirect (sdk/tests/scu_dma_illegal, #286). //? Its colour RAM, its registers and longer reads are not
+///    measured on a console: sdk/tests/console_probes's dma_vdp2 asks it (#808).
 /// -# Reading from or writing to LWRAM locks up the machine.
 /// -# The write address add values allowed depend on the area the
 ///    DMA accesses:

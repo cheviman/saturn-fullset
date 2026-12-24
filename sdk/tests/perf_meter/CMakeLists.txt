@@ -48,6 +48,8 @@ endfunction()
 set(_times times.c "${SATURN_SDK}/tests/frt_perf/loops.sx")
 _disc(perf_meter_times SOUND SOURCES ${_times})
 _disc(perf_meter_times_console SOUND SYMBOLS SOURCES ${_times} DEFINES TEST_CONSOLE=1)
+# And with each memory row walking every heap, as before #605: the meter's self time beside perf_meter_times_console's.
+_disc(perf_meter_times_console_walks SOUND SYMBOLS SOURCES ${_times} meter_walks_all.c DEFINES TEST_CONSOLE=1)
 # Its control on a console with a SAROO (#29): the same disc with CS0's external wait off, as before #29.
 _disc(perf_meter_times_console_wait_off SOUND SYMBOLS SOURCES ${_times} DEFINES TEST_CONSOLE=1 TEST_CART_WAIT_OFF=1)
 

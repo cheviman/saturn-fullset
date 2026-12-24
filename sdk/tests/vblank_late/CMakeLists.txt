@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The test project of #1006: V-blank-in callbacks that last past the V-blank-out. sdk/tests/vblank_late.py
 #               configures it and reads its disc's debug port.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     24-12-2026 (0.2.0: vblank_late_console, #1011)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -22,3 +22,10 @@ saturn_add_disc(vblank_late
 	SOURCES main.c
 	IP_TITLE "SATURN-FULLSET VBLANK LATE"
 )
+
+# The same for a console (#1011): nothing written to the debug port, and the cases on the screen, for a photo.
+saturn_add_disc(vblank_late_console
+	SOURCES main.c
+	IP_TITLE "SATURN-FULLSET VBLANK LATE"
+)
+target_compile_definitions(vblank_late_console PRIVATE VBLANK_LATE_CONSOLE=1)

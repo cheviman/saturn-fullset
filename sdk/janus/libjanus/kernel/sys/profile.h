@@ -70,7 +70,8 @@ __BEGIN_DECLS
 
 /* The console's side, the same zones timed by perf_meter's FRT counters (#29), is not there yet: a PROFILE build is
  * for the emulator (#712). //? Not run on a console: whether a longword write to an empty CS0 costs there what it costs on
- * the native is not measured (the console probe of #117's A-bus figures has no write to CS0) */
+ * the native is not measured (the console probe of #117's A-bus figures has no write to CS0):
+ * sdk/tests/console_probes's zone_cost asks it, with each SH-2's FRT over the same three zones (#712) */
 
 #if defined(JANUS_PROFILE) && JANUS_PROFILE
 

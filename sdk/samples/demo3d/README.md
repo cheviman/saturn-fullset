@@ -153,6 +153,16 @@ from 10 to 47 points, so where between them the split starts to pay isn't said h
 py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant t9=main.c:DEMO_SPLIT_POINTS=9
 ```
 
+The slave drops its whole cache before a mesh's faces. Purging by area what they read instead (#882: libmic3d's state,
+the lights' matrices, the master's points and the mesh's faces, `demo3d_lists_area` and, for a console, `demo3d_area`)
+keeps its code's lines, and doesn't pay: on the native (24-12-2026), 4 placements, the slave takes 3.622 ms a frame
+against 3.518, slower in 4 of 4, and the master 7.617 against 7.676, faster in 2 of 4. On a console, read the `S` of the
+`LOOP` row of `demo3d_area` beside `demo3d`'s.
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --against demo3d_lists_area
+```
+
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
 FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by
