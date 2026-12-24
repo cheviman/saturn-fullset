@@ -44,11 +44,23 @@ PROBES = {
 		r"8bit field 1  left ", r"704x480 none  left 131072 ")),
 	"zone_cost": ("#712", (r"master alone: a write \d+\.\d\d, a zone \d+\.\d\d$", r"slave alone: a write ",
 		r"master, both: a write ", r"slave, both: a write ")),
+	"blocking_read": ("#915", (r"first  ok \d+ ms, blanks [1-9]", r"second ok \d+ ms, blanks [1-9]\d* of ",
+		r"masked ok \d+ ms, blanks 0 of ", r"fread  ok \d+ ms, blanks [1-9]")),
 }
+
+# boot_size's discs (#915): the program's KB and the frame its first line goes out in on the native. #910 measured
+# 849 up to 604 KB, and 861, 881 and 901 for 706, 808 and 911 KB, with 29c9953e.
+BOOTS = {"113": 849, "399": 849, "604": 849, "706": 861, "808": 881, "911": 901}
+# Its control has the smallest program under the biggest one's name.
+BOOT_CONTROL = "911"
+# What the sizes' own order is told by: two of the steps between the big ones are 20 frames. saturn-chevoz fb2acf6d
+# starts every program 7 frames later than 29c9953e (#1017), and that is not this probe's to tell.
+BOOT_TOLERANCE = 8
 
 
 def rows_read(run, cue, folder):
-	"""The rows a disc sent through the SCI up to DONE. Raises ValueError when it doesn't get there."""
+	"""The rows a disc sent through the SCI up to DONE, and the frame of the first character. Raises ValueError when it
+	doesn't get there."""
 	folder.mkdir(parents=True, exist_ok=True)
 	out = folder / "sci.txt"
 	out.unlink(missing_ok=True)
@@ -57,14 +69,16 @@ def rows_read(run, cue, folder):
 	if code != 0 or not out.is_file():
 		raise ValueError("emulator exit %d: %s" % (code, lines[-1] if lines else "no output"))
 	text = bytearray()
+	first = None
 	for line in out.read_text(encoding="ascii").splitlines():
 		words = line.split()
 		if len(words) == 4 and words[1] == "master":
 			text.append(int(words[3], 16))
+			first = int(words[0]) if first is None else first
 	rows = text.decode("ascii", "replace").replace("\r", "").split("\n")
 	if DONE not in rows:
 		raise ValueError("the disc never got to its end: %s" % (rows[-3:],))
-	return rows[:rows.index(DONE)]
+	return rows[:rows.index(DONE)], first
 
 
 def problems_find(rows, patterns):
@@ -81,9 +95,9 @@ def probe_run(run, build, folder, name):
 	failures = []
 	rows = []
 	try:
-		rows = rows_read(run, build / f"{name}.cue", folder / name)
+		rows, _ = rows_read(run, build / f"{name}.cue", folder / name)
 		failures += problems_find(rows, patterns)
-		spoiled = rows_read(run, build / f"{name}_control.cue", folder / f"{name}_control")
+		spoiled, _ = rows_read(run, build / f"{name}_control.cue", folder / f"{name}_control")
 		if not problems_find(spoiled, patterns):
 			failures.append("its control disc passes: the check can't tell")
 	except (ValueError, OSError) as e:
@@ -91,14 +105,34 @@ def probe_run(run, build, folder, name):
 	return rows, [f"{name} ({issue}): {f}" for f in failures]
 
 
+def boots_run(run, build, folder):
+	"""boot_size's discs: the frame main() starts in for each size. Returns (rows, failures)."""
+	def start(name):
+		return rows_read(run, build / f"boot_size_{name}.cue", folder / f"boot_size_{name}")[1]
+
+	rows, failures = [], []
+	try:
+		for name, want in BOOTS.items():
+			frame = start(name)
+			rows.append("a program of %s KB: main() at frame %d" % (name, frame))
+			if abs(frame - want) > BOOT_TOLERANCE:
+				failures.append("%s KB starts at frame %d, not about %d" % (name, frame, want))
+		frame = start(BOOT_CONTROL + "_control")
+		if abs(frame - BOOTS[BOOT_CONTROL]) <= BOOT_TOLERANCE:
+			failures.append("the control, a small program, starts as late as %s KB: frame %d" % (BOOT_CONTROL, frame))
+	except (ValueError, OSError) as e:
+		failures.append(str(e))
+	return rows, [f"boot_size (#915): {f}" for f in failures]
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The console probes on the native emulator.")
 	parser.add_argument("build", help="the folder with the discs (build/sdk/tests/console_probes)")
-	parser.add_argument("probes", nargs="*", metavar="probe", help="which ones (default: all): " + ", ".join(PROBES))
+	parser.add_argument("probes", nargs="*", metavar="probe", help="which ones (default: all): " + ", ".join([*PROBES, "boot_size"]))
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep what the runs write")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
-	unknown = [p for p in args.probes if p not in PROBES]
+	unknown = [p for p in args.probes if p not in PROBES and p != "boot_size"]
 	if unknown:
 		parser.error("no such probe: " + ", ".join(unknown))
 	try:
@@ -111,12 +145,14 @@ def main():
 		return 2
 	print(f"emulator: {run}")
 
-	names = args.probes or list(PROBES)
+	names = args.probes or [*PROBES, "boot_size"]
 	failures = []
 	with tempfile.TemporaryDirectory(prefix="console-probes-") as temporary:
 		folder = Path(args.keep).resolve() if args.keep else Path(temporary)
 		with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-			results = pool.map(lambda n: probe_run(run, Path(args.build).resolve(), folder, n), names)
+			build = Path(args.build).resolve()
+			results = pool.map(lambda n: boots_run(run, build, folder) if n == "boot_size" else
+				probe_run(run, build, folder, n), names)
 			for name, (rows, failed) in zip(names, results):
 				print(f"\n{name}, the native's rows:")
 				for row in rows:

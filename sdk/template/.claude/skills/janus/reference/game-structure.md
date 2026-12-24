@@ -59,7 +59,7 @@ own drive, from a CD-R.**
 | the same 512 KB with one `fread()` | 34.3 s: a Play a sector (#911) | native (#910's probe) |
 | a seek over 12,762 sectors | no sector in 16 polls, one a field (267 ms) | console's own drive, CD-R (cd_replay's FAR) |
 | a seek on the native | one step after the first Play, whatever the distance: file order costs nothing there | docs/decisions.md (#634); `//?` cheviman/saturn-chevoz#284 |
-| power-on to `main()` | frame 849 (14.2 s) for a program up to ~630 KB | native (#910's probe); console `//?` #915 |
+| power-on to `main()` | frame 849 (14.2 s) for a program up to ~630 KB | native (#910's probe); console `//?` #915, `boot_size` |
 
 ## 1. The boot: a small first program
 
