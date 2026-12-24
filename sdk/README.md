@@ -3157,6 +3157,20 @@ and, with `--rule`, when a case isn't that rule's. With `--png` it reads frames 
 py sdk/tests/pn_timing/pn_timing.py build/sdk/tests/pn_timing/pn_timing.cue --rule or
 ```
 
+### The console probes
+
+`tests/console_probes` holds small discs, each asking the hardware one thing no manual or emulator settles. A disc's
+answer is its text screen: one photo of it, once the back screen turns green, is the whole reading. Red means its own
+controls didn't come out, and nothing else on the screen counts. `tests/console_probes.py` runs them on the native:
+each must reach its end with its rows, and its `_control` disc, the same one with its reading spoiled, must fail.
+
+    cmake --build build/sdk --target <probe>_disc
+    py sdk/tests/console_probes.py build/sdk/tests/console_probes [<probe>...]
+
+| probe | asks | on the native, 24-12-2026 |
+|---|---|---|
+| `dma_vdp2` | whether the SCU's DMA reads the VDP2 (#808): 8 KB of VRAM, colour RAM and the registers against the CPU's reads; the control is the 64 bytes of VRAM the console already read right. `ok` and `bad` are long words, `kept` the ones never written | every row `bad 0`: 19 ticks of 8 cycles for 64 bytes, 273 for 8 KB |
+
 ### Each SH-2's cache, and what the other CPU writes
 
 An SH-2's cache doesn't see what the other CPU writes (SH7604 hardware manual p.219), so a CPU that reads what the
