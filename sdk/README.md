@@ -763,12 +763,19 @@ come on top of this (the SDK milestone's issues).
    frame of the run equal to its page's; it also finds in the font the build made the characters the pages use and no
    other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
    `japanese_small` has a cache of 64: the four pages before the first that needs more are drawn, and that one stops the
-   program on the assert that says so, with nothing of it drawn. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
+   program on the assert that says so, with nothing of it drawn. `japanese_plane` shows the same pages, dot for dot, on a
+   scroll screen with no VDP1 command, its VDP2 VRAM with room for 240 glyphs (`text_plane.h`, #1008):
+   `japanese_plane_all` has room for all of them, and `japanese_plane_small` for 60, where a page that needs more isn't
+   shown, not even in part, over a red screen. `japanese_plane_moved` is its control. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
 
    ```
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same build/sdk/samples/japanese/japanese_sjis.cue
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_small.cue --small
    py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_moved.cue
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane.cue --plane 240
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane_all.cue --plane 660
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane_small.cue --plane 60
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_plane_moved.cue --plane 240
    ```
 
    The editors sample (#691), [`samples/editors`](samples/editors): a village from a Tiled map, a cave from an LDtk level
@@ -1771,7 +1778,8 @@ UTF-8 strings, a string with a character the font lacks failing the build (#38).
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
 language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
 in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs: libgame2d's `loadFontCache`, or liblayer2d's
-`text_cache.h` (#696, #1009, the japanese sample).
+`text_cache.h` (#696, #1009, the japanese sample); on a scroll screen, `text_plane.h` (#1008) keeps the glyphs a page
+shows in VDP2 VRAM.
 A map or a sprite can be the editor's own file (#691, the editors sample): a Tiled map (`.tmj`, `.tmx`), an LDtk project
 (`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) goes to the same picture formats as a PNG, one layer of it with
 `LAYER` and one level with `LEVEL`, and has tables besides: `FORMAT objects` (positions, types, shapes and custom

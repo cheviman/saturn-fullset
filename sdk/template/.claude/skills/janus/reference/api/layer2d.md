@@ -10,7 +10,7 @@
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -78,6 +78,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `plane_lines_t` — interval, x/y/zoom arrays for line scroll.
 - `plane_layer_set(layer, planes, count, config)` — places all planes; asserts on what a screen can't take.
 - `plane_scroll_set(layer, screen, x, y)` — scrolls plane; streams map tiles into the page.
+- `plane_map_update(layer, screen, column, row, width, height)` — shows the entries of its map the program changed; in the vertical blank.
 - `plane_zoom_set(layer, screen, x, y)` — coordinate increments (NBG0/NBG1 only); asserts past 8.
 - `plane_lines_set(layer, screen, lines)` — writes line scroll table; NULL turns it off.
 - `plane_columns_set(layer, screen, values)` — vertical cell scroll values (NBG0/NBG1 only).
@@ -151,6 +152,11 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `text_cache_frame_next(cache)` — once a frame, before its first draw.
 - `text_cache_draw(cache, utf8, x, y, depth)` — copies the glyphs not there and draws; `TEXT_CACHE_DRAWN`, or nothing drawn: `TEXT_CACHE_WAIT` (the next frame can) or `TEXT_CACHE_FULL` (more characters than the cache holds).
 - `text_cache_draw_cut(cache, utf8, x, y, box, depth)` — the same, only the glyphs with a dot in box: only those take room.
+- `text_plane_t` — the same on a scroll screen: the plane's tile set has room for a number of glyphs, `TEXT_PLANE_TILES(glyphs, width, height)` tiles left empty (`tiles` NULL), 16 colours, 8x8 cells; no VDP1 command.
+- `text_plane_init(text, layer, screen, font, shown, cells, glyphs, glyph_count)` — after `plane_layer_set`; `shown` is the plane's map, `cells` another as large.
+- `text_plane_write(text, utf8, column, row, palette)` — copies the glyphs not held (the characters' bank needs `cpu_banks`) and writes the text to show; `TEXT_PLANE_WRITTEN`, or nothing written: `TEXT_PLANE_WAIT` (after the next commit it is) or `TEXT_PLANE_FULL`.
+- `text_plane_clear(text, column, row, width, height)` — empties a box of cells; a page is cleared before the next one.
+- `text_plane_commit(text)` — in the vertical blank: shows it.
 
 ## Fades (VDP2 colour offset)
 
