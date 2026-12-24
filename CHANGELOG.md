@@ -478,6 +478,7 @@ project by itself, and only lists the other entries of Changed and Removed.
   between, and a new second can be seen up to two fields late. The first second still asks every field (#1012).
 - The same calls give the clock `smpc_rtc_settime_call()` has just set, where they gave the old one for up to 16 ms
   (#1012).
+- The packages carry the licences of the fonts the emulator embeds, which they lacked (#878).
 
 ## 0.1.0 (20-12-2026)
 
