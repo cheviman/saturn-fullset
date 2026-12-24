@@ -3,9 +3,9 @@
  *    Description:  A movie in the FILM format (.cpk), Cinepak pictures and PCM sound, played from the disc into the
  *                  program's own buffer (#936): the format of the Saturn's own movies, for programs that already have
  *                  them. SGL's CPK functions go through it (libsgl). For a new video, codec/video_play.h (#50).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: another file read while a movie plays, #1024); 24-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -41,6 +41,24 @@ extern "C" {
 // The time is the sound's, what the SCSP has played of it, and with no sound the vertical blanks'. A picture that is
 // late is shown late; one is left out only when the picture after it is a key one, which needs none before it, and is late
 // by two pictures too.
+//
+// Another file read while a movie plays (a cd-block/read.h call, cdfs) works as during a video (codec/video_play.h
+// has how, and why such a read is slow): the movie goes first, its sound without a gap, and the drive goes to the
+// other file when the trip fits in what the movie has ahead. The pictures are decoded meanwhile, one over another,
+// into the program's buffer, and codec_film_picture_due() is asked again when the read returns: those in between
+// aren't shown. A program that draws from the buffer itself may see them change there. On the native with the
+// console's drive (#1024), a movie of 185 KB a second with a buffer of 200 KB (the header in it), 78 % of what a 2x
+// drive gives:
+//
+// | the read | the file | time |
+// |---|---|---|
+// | 4 sectors | next to the movie | 0.55 s |
+// | 128 sectors (256 KB) | next to the movie | 2.2 s |
+// | 128 sectors | 15,000 sectors away | 4.7 s |
+//
+// A movie of 211 KB a second, 250 in its fullest 12 s, took 3.5 s for the second and 10.9 s for the third. So load
+// what follows a movie before it, from files next to it on the disc (saturn_add_disc()'s DISC_ORDER). A movie the
+// drive only just gives leaves nothing to read ahead with, and a read may still stop its sound.
 //
 // The sound needs the sound driver (scsp_sound_init()), and takes CODEC_FILM_SOUND_RAM bytes of sound RAM the first time
 // a movie with sound plays. Without the driver, or without that room, the movie plays silent, by the vertical blanks.
