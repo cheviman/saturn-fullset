@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.28.0
+	Version:      0.29.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -36,6 +36,7 @@
 	              vdp2_scrn_rotation_matrix_center_set, #825)
 	              21-12-2026 (0.28.0: the ports, slRequestCommand, the peripherals and six GFS functions, and
 	              SaturnRingLib's samples linked and booted, #932)
+	              24-12-2026 (0.29.0: the folders and the open files of GFS, #933)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -322,7 +323,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 10 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
-| cd | 20 | 6 (GFS_Init, GFS_NameToId, GFS_Load, GFS_Open, GFS_Close, GFS_GetFileSize) | the rest is measured (cd.md, #251) and not written: #933 has the ones SaturnRingLib's samples call |
+| cd | 20 | 15 (every GFS one) | the CD's own five (CDC_*) are measured (cd.md, #251) and not written (#935) |
 | print | 2 | 0 | measured (print.md) and not written |
 | sound | 15 | 0 | measured (sound.md, #252) and not written (#935) |
 | cinepak | 19 | 0 | measured (cinepak.md) and not written (#936) |
@@ -550,8 +551,10 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     register accesses, return and following COMREG writes as the record has them, 330 of 330, then reads two pads, a
     multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
     must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
-  - **cd** (`gfs.c`, #932): the folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come by
-    its `cd_block_sectors_read`; the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
-    <reference>` prints records/gfs.txt's and gfs2.txt's lines for these six functions on a disc of the same files, 103 of
-    103 equal; its six controls must fail. SGL's exception: a file closed twice counts twice.
+  - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
+    by its `cd_block_sectors_read`; the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
+    <reference>` prints records/gfs.txt's and gfs2.txt's lines on a disc of the same files, 420 of 420 equal; its fifteen
+    controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
+    aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's
+    exception: a file closed twice counts twice.
   - print, sound and cinepak aren't written.

@@ -639,10 +639,10 @@ enum GfsSeekMode {
 };
 
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn and an int32_t. libsgl has no body for it
- * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * How many of the file's sectors, 2048 bytes each, that many bytes take, rounded up. The bytes count as a number
+ * without a sign, so a negative count gives a large number, or 0 from -1 to -2047.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return The sectors.
  *
  * ### Example
  * @code{.c}
@@ -665,10 +665,12 @@ extern int32_t GFS_ByteToSct(GfsHn, int32_t);
  */
 extern void GFS_Close(GfsHn);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t, a void * and an int32_t. libsgl
- * has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads sectors of an open file from its place into memory, whole sectors in one Play, waiting for them: the arguments
+ * are the file, how many sectors at most, where the bytes go and how many bytes at most. Nothing past the bytes asked
+ * for or the file's end is written. The place moves on by the sectors read, however many bytes were asked for. The
+ * bytes come through Janus's cd_block_sectors_read.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return The bytes read, 0 at the file's end and for 0 sectors, or GFS_ERR_CDRD when the disc can't be read.
  *
  * ### Example
  * @code{.c}
@@ -682,10 +684,10 @@ extern void GFS_Close(GfsHn);
  */
 extern int32_t GFS_Fread(GfsHn, int32_t, void *, int32_t);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirId *. libsgl has no body for
- * it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * What the folder in use says of the entry at a place: its first sector's frame address, its size in bytes and its
+ * attribute (128 a folder, 1 the last entry of the table).
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return GFS_ERR_OK, or GFS_ERR_FID for no such place, with nothing written.
  *
  * ### Example
  * @code{.c}
@@ -697,9 +699,8 @@ extern int32_t GFS_Fread(GfsHn, int32_t, void *, int32_t);
  */
 extern int32_t GFS_GetDirInfo(int32_t, GfsDirId *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t *, an int32_t * and
- * an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
- * stands").
+ * What an open file is: its place in the folder it was opened from, its file number, its size in bytes and its
+ * attribute, as GFS_GetDirInfo gives it. Any of the four can be NULL.
  *
  * ### Example
  * @code{.c}
@@ -748,10 +749,9 @@ extern void GFS_GetFileSize(GfsHn, int32_t *, int32_t *, int32_t *);
  */
 extern int32_t GFS_Init(int32_t, void *, GfsDirTbl *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program
- * that calls it doesn't link (libsgl's README, "Where it stands").
+ * Whether an open file's place is its end.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * @return true at the end, which an empty file is at from the start, and false before it.
  *
  * ### Example
  * @code{.c}
@@ -780,10 +780,11 @@ extern bool GFS_IsEof(GfsHn);
  */
 extern int32_t GFS_Load(int32_t, int32_t, void *, int32_t);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirTbl *. libsgl has no body for
- * it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads the folder at a place of the folder in use into the program's table, up to the table's ndir entries, with "."
+ * at 0 and ".." at 1. The folder in use stays until GFS_SetDir, unless the table is the one in use. The folder is read
+ * by Janus's cdfs_filelist_walk_all.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return How many entries the table got, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_DIR for a file.
  *
  * ### Example
  * @code{.c}
@@ -820,10 +821,11 @@ extern int32_t GFS_NameToId(int8_t *);
  */
 extern GfsHn GFS_Open(int32_t);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t and an int32_t. libsgl has no
- * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Moves an open file's place, in sectors from its start (GFS_SEEK_SET), from its place (GFS_SEEK_CUR) or from its end
+ * (GFS_SEEK_END). The start and the end are places too.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return The new place, or a negative number with the place as it was: GFS_ERR_SEEK for a place outside the file,
+ * GFS_ERR_ORG for another third argument.
  *
  * ### Example
  * @code{.c}
@@ -836,10 +838,10 @@ extern GfsHn GFS_Open(int32_t);
  */
 extern int32_t GFS_Seek(GfsHn, int32_t, int32_t);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsDirTbl *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Makes the folder in the program's table the one in use. The table isn't checked: its entries go up to the one
+ * GFS_LoadDir marked as the last, or to its ndir with none marked. A file already open can still be read.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return GFS_ERR_OK.
  *
  * ### Example
  * @code{.c}
@@ -849,10 +851,9 @@ extern int32_t GFS_Seek(GfsHn, int32_t, int32_t);
  */
 extern int32_t GFS_SetDir(GfsDirTbl *);
 /**
- * Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program
- * that calls it doesn't link (libsgl's README, "Where it stands").
+ * An open file's place, in sectors from its start.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return The place.
  *
  * ### Example
  * @code{.c}

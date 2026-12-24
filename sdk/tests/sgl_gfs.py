@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 Name:         sgl_gfs.py
-Description:  GFS_Init, GFS_NameToId, GFS_Load, GFS_Open, GFS_Close and GFS_GetFileSize on libsgl give what
-              spec/sgl/records/gfs.txt and gfs2.txt say, on a disc of the same files (#932)
-Version:      0.1.0
+Description:  The GFS functions on libsgl give what spec/sgl/records/gfs.txt and gfs2.txt say, on a disc of the same
+              files (#932, #933)
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     24-12-2026 (0.2.0: the folders, GFS_Fread, GFS_Seek and what they need: the records whole, #933)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_gfs.py <build> [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -13,13 +13,16 @@ Author:       Sebastian Toyos
 
 <build> is the sdk's build tree: its toolchain and host tools build sdk/tests/sgl_gfs, a project outside sdk/, in a
 temporary folder (or --keep's). The records are the reference, printed by Sega's GFS on the native: program 1 makes
-gfs.txt's calls of these six functions and program 2 gfs2.txt's, each prints the records' own lines, and every one must
-be equal. Lines of functions libsgl doesn't have yet (GFS_LoadDir, GFS_Fread and the rest) are left out by name below.
+gfs.txt's calls and program 2 gfs2.txt's, each prints the records' own lines, and every one must be equal. Three things
+aren't the records': the part "a read going on", whose GFS_Nw functions aren't in spec/sgl/interface.json; the entries of
+the record's own program, 0.BIN, and of its empty CPY.TXT, other files here; and the frame addresses, the discs being
+two: what a file's address is worth is told by its bytes, which are read from it.
 
-Six more discs are the controls: program 1 without one of the functions each, whose lines must differ.
+The other discs are the controls: program 1 without one of the functions each, whose lines must differ.
 """
 
 import argparse
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -35,10 +38,17 @@ FILES = (("A5000.BIN", 1, 5000), ("B4096.BIN", 2, 4096), ("C0.BIN", 3, 0), ("D1.
 	("DIR2/Y.BIN", 10, 6144))
 MORE = (("more/ABCDEFGH.BIN", 11, 300),) + tuple((f"more/DIRBIG/F{i:03}.BIN", 20 + i, 10 + i) for i in range(90))
 
-CONTROLS = ("GFS_Init", "GFS_NameToId", "GFS_Load", "GFS_Open", "GFS_Close", "GFS_GetFileSize")
+CONTROLS = ("GFS_Init", "GFS_NameToId", "GFS_Load", "GFS_Open", "GFS_Close", "GFS_GetFileSize", "GFS_GetFileInfo",
+	"GFS_ByteToSct", "GFS_Fread", "GFS_Seek", "GFS_Tell", "GFS_IsEof", "GFS_LoadDir", "GFS_SetDir", "GFS_GetDirInfo")
 # E204810.BIN takes the 2x drive under a second, and every program ends well before this.
 FRAMES = 2400
 DISCS_AT_ONCE = 8
+# What isn't the record's file here: the program, at the root's place 2 (the one line of a table by number that shows it
+# has no name), and CPY.TXT, empty on the record's disc.
+OTHER_ENTRIES = ("0.BIN", "A.BIN", "CPY.TXT")
+PROGRAM_BY_NUMBER = re.compile(r"  \[2\] 0 .* name $")
+# A line's frame address, and the first sector in a folder's own record (its third byte, ECMA-119 9.1.3).
+PLACES = ((re.compile(r" fad \d+ "), " fad "), (re.compile(r"^(  first bytes \d+ \d+) \d+ "), r"\1 "))
 
 
 def write_files(folder):
@@ -63,30 +73,28 @@ def sections(name):
 	return found
 
 
-def between(lines, first, last):
-	"""The lines from the one that starts with first to the one that starts with last, both in."""
-	start = next(i for i, line in enumerate(lines) if line.startswith(first))
-	end = next(i for i, line in enumerate(lines) if i >= start and line.startswith(last))
-	return lines[start:end + 1]
+def compared(lines):
+	"""The lines without what this disc has of its own: two files' entries and where on the disc everything is."""
+	kept = []
+	for line in lines:
+		if line.startswith("  [") and (line.rpartition(" name ")[2] in OTHER_ENTRIES or
+				PROGRAM_BY_NUMBER.match(line)):
+			continue
+		for pattern, blank in PLACES:
+			line = pattern.sub(blank, line)
+		kept.append(line)
+	return kept
 
 
 def expected():
 	"""{program: the records' lines it must print}."""
 	one, two = sections("gfs.txt"), sections("gfs2.txt")
-	# 0.BIN is the record's own program, which has another name on this disc.
-	listing = [line for line in one[""] if not line.startswith((" ", "root", 'GFS_NameToId("0.BIN")'))]
-	opened = [line for line in one["open"] if not line.startswith(("  GFS_GetFileInfo", "  tell", "  eof"))]
-	ids = one["ids"]
-	by_number = [line for line in ids if line.startswith("GFS_NameToId")] + between(ids, "GFS_Load(3)", "  right")
-	again = between(ids, "GFS_Init again", "GFS_Init with ndir 3")
-	again.append(ids[ids.index(again[-1]) + 1])
-	errors = [line for line in one["errors of GFS_Init"] if line.startswith("GFS_Init")]
-	init = [line for line in two[""] if line.startswith("GFS_Init")]
-	sizes = [line for line in two["NULL pointers"] if line.startswith("GFS_GetFileSize")]
-	return {
-		1: listing + one["load"] + opened + by_number + again + errors,
-		2: init + two["names"] + two["close twice"] + two["load"] + sizes,
-	}
+	del two["a read going on"]
+	lines = {1: [line for part in one.values() for line in part if not line.startswith('GFS_NameToId("0.BIN")')],
+		2: [line for part in two.values() for line in part]}
+	start, end = lines[2].index("start"), lines[2].index("end")
+	lines[2] = lines[2][start + 1:end]
+	return {program: compared(kept) for program, kept in lines.items()}
 
 
 def main():
@@ -129,6 +137,7 @@ def main():
 		ended = "end" in got
 		if ended:
 			got = got[:got.index("end")]
+		got = compared(got)
 		wrong = [(w, g) for w, g in zip(want[program], got) if w != g]
 		equal = ended and len(got) == len(want[program]) and not wrong
 		if control == "none":
