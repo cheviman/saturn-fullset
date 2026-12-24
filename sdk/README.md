@@ -3413,9 +3413,9 @@ and its palette, the program's own ranges and a sound RAM it fills, #388), the t
 compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
 the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
-(#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
-native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
-gives, and not how long a list takes.
+(#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. For the VDP1
+the test checks the interval the machine gives, and not how long a list takes: the native's times for a list aren't
+the console's yet (cheviman/saturn-chevoz#226).
 
 The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
 the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
@@ -3444,12 +3444,20 @@ reference build (`-DCMAKE_BUILD_TYPE=Debug`) runs the discs in Debug.
 For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
 `<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.
 Under the meter it gives the step's name and its loops, before the list, after it and on the slave. Compare these:
-- **`work`** is at least the two loops' iterations x 8 cycles, plus a few tens of microseconds: an iteration is 0.298 us at
-  26.8741 MHz. `light` (10,000) is 2,977 us, `heavier` 5,954, `late_list` 11,907 and `long_frame` 24,410.
+- **`work`** is the two loops' iterations x 8 cycles, plus what the step does besides them. An iteration is 0.298 us at
+  26.8741 MHz, so the loops alone are 2,977 us in `light` (10,000), 5,954 in `heavier`, 11,907 in `late_list` and
+  24,410 in `long_frame`. Above them the console read about 190 us more in the three first and 330 in `long_frame`
+  (#29, 08-12-2026: 3,164-3,173, 6,142, 12,094-12,104 and 24,739-24,747 us), and so did that day's native. The native
+  of 24-12-2026 reads about 145 (3,122, 6,100 and 12,052), with the Janus of that day; no console has run this one
+  yet. Of those 145, some 45 are the list's build and the calls (`times.c`'s marks around `light`), and some 45 more
+  what the meter counts as work around its waits and an interrupt between them (#555). //? The rest is only in the
+  console's disc, which also reads the pad and shows the meter, and wasn't taken apart.
 - **SLAVE** is the slave's iterations in the same way (`light_marked` 1,488, `longer_job` 4,465).
-- **VDP1**: `many` has to take longer than `light`, and `end_only` the least. On the native they don't differ.
-  `nothing` shows `-`, and `cut` shows `>`.
-- **`sync`** has to be well under the native's 14,351 us, as VCNT reads 0 on the display's first line (#357).
+- **VDP1**: `many` has to take longer than `light`, and `end_only` the least: 181-183, 8,188 and 18 us on the console
+  (#29). The native's differ by list too, since cheviman/saturn-chevoz#157, but aren't the console's: 205, 9,559 and
+  14 us; closing that is cheviman/saturn-chevoz#226. `nothing` shows `-`, and `cut` shows `>`.
+- **`sync`** was 216-225 us on the console (#29), and is about 290 on the native of 24-12-2026: a few hundred at most.
+  Thousands would be a wait for the wrong line, as when the native's VCNT didn't start at the display's first (#357).
 - **`FRC reads that go back`** has to be 0 (#313).
 
 ### A frame's task list
