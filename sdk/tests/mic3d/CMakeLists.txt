@@ -494,3 +494,17 @@ foreach(_disc IN ITEMS mic3d_texture_colors mic3d_texture_colors_control)
 	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 COLORS_MATERIAL window 256 NAME texture_mixed)
 endforeach()
 target_compile_definitions(mic3d_texture_colors_control PRIVATE MIC3D_TEXTURE_COLORS_CONTROL=1)
+
+# satasset's --optimize (#699): optimize.c draws optimize_quads.obj, a command a face, over the same model's triangles in
+# optimize_triangles.gltf (optimize.py --make writes both), paired and merged, in four poses, and optimize.py checks that
+# the second takes fewer commands and draws the same picture. The control leaves out one of its faces, and must fail.
+foreach(_disc IN ITEMS mic3d_optimize mic3d_optimize_control)
+	saturn_add_disc(${_disc}
+		SOURCES optimize.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D OPTIMIZE"
+	)
+	saturn_add_asset(${_disc} optimize_quads.obj FORMAT mesh OPTIMIZE none)
+	saturn_add_asset(${_disc} optimize_triangles.gltf FORMAT mesh)
+endforeach()
+target_compile_definitions(mic3d_optimize_control PRIVATE MIC3D_OPTIMIZE_CONTROL=1)

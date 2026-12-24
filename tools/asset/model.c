@@ -5,9 +5,11 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.7.0: --colors and --colors-material, characters of 4 and 8 bits a dot, #704)
+ *    Modified:     24-12-2026 (0.8.0: pairs of triangles, merged quads and the faces' order, --optimize; a textured
+ *                  glTF, #699)
+ *                  24-12-2026 (0.7.0: --colors and --colors-material, characters of 4 and 8 bits a dot, #704)
  *                  24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
  *                  21-12-2026 (0.5.0: <symbol>_polygon_normals, each face's normal, #618, #869)
  *                  18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
@@ -16,6 +18,7 @@
  *    Usage: satasset mesh <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
+ *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -27,6 +30,11 @@
  *           --colors gives the textured faces' characters their colour mode (#704): rgb, 16 bits a dot, the default;
  *           16, 4 bits a dot and a lookup table; 256, 8 bits a dot and a colour bank. --colors-material gives one
  *           material's its own over --colors', as --sort-material does, so a model can mix the three.
+ *           --optimize says how far the model goes into fewer VDP1 commands (#699, mesh_opt.c): merge, the default, pairs
+ *           triangles into quads, merges flat quads of one plane and orders the faces; pair leaves the merging out; none
+ *           writes the faces as the file has them. --optimize-material gives one material's its own: libmic3d sorts a face
+ *           by one depth, so a floor that things stand on may want its squares apart. --warp is how many dots of its
+ *           picture two textured triangles may move it by in one quad, 0.5 when not given.
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -52,10 +60,11 @@
  *    character's corners do in one of the four flips, from corner A or, turning the face's corners, from B,
  *    C or D (the first that fits, A first, and unflipped, H, V, HV). The rectangle is its character: RGB
  *    words (pixel.h), a multiple of 8 wide, at most 504x255 (CMDSIZE); one for each distinct rectangle of a
- *    picture. A textured triangle is refused: the VDP1 draws a triangle as a quad with C and D at one point,
- *    which squashes the character's whole bottom edge into it, so no triangle of a picture comes out as the
- *    picture has it. A textured face's Kd is not used: the RGB colour mode takes its colours from the
- *    character alone.
+ *    picture. The VDP1 draws a triangle as a quad with C and D at one point, which squashes the character's whole
+ *    bottom edge into it, so no triangle of a picture comes out as the picture has it: a textured triangle needs
+ *    another to make a quad with (#699, mesh_opt.c), and is refused, saying why, when it has none, or with
+ *    --optimize none. A textured face's Kd is not used: the RGB colour mode takes its colours from the character
+ *    alone.
  *
  *    What it writes (the header declares, the C file defines; <SYMBOL> the symbol uppercased):
  *      <SYMBOL>_POINTS, <SYMBOL>_POLYGONS
@@ -63,7 +72,9 @@
  *                                               faces first use them;
  *      const fix16_vec3_t <symbol>_normals[]    only when the model has normals: the vn of each point,
  *                                               normalized;
- *      const polygon_t <symbol>_polygons[]      one a face, in the file's order;
+ *      const polygon_t <symbol>_polygons[]      one a face, in the file's order with --optimize none, and otherwise in
+ *                                               mesh_opt.c's, which keeps the materials'; points and characters
+ *                                               are in the order these use them first;
  *      const fix16_vec3_t <symbol>_polygon_normals[]  one a face, for RENDER_FLAGS_FLAT_LIGHTING (#618): below;
  *      const attribute_t <symbol>_attributes[]  one a face: a VDP1 polygon in its material's colour, or a
  *                                               distorted sprite of its character;
@@ -114,9 +125,10 @@
  *    normal turned by its node's matrix, each triangle a face with corner D repeating C, as an OBJ triangle.
  *    A point is a distinct position and normal, by value, in the order the faces first use them: what an OBJ
  *    export of the same model gives, one v a position and one vn a normal, so the two make the same mesh. A
- *    material's baseColorFactor is its colour as an OBJ's Kd is, through the same 8 bits; a material with a
- *    baseColorTexture is refused, since glTF holds triangles only and the VDP1 draws a character on a quad
- *    (#140's rule for a textured triangle).
+ *    material's baseColorFactor is its colour as an OBJ's Kd is, through the same 8 bits. A material with a
+ *    baseColorTexture is textured as an OBJ's with map_Kd is (#699): glTF holds triangles only, so every one of its
+ *    triangles must pair into a quad. Its picture is a file beside the model or in one of its buffers, and its
+ *    baseColorFactor, which would multiply the picture, must be white. glTF's v counts down from the picture's top row.
  *
  *    Written from the statements above, as the OBJ and MTL files of the modelling tools write them, and from
  *    the Khronos glTF 2.0 specification; no other converter's code was read.
@@ -130,6 +142,7 @@
 
 #include "colors.h"
 #include "gltf.h"
+#include "mesh_opt.h"
 #include "model.h"
 #include "disc.h"
 #include "pixel.h"
@@ -334,6 +347,13 @@ typedef struct {
 	int next;
 } Point;
 
+// A rectangle of whole dots of a picture, how many corners its face is turned by to go round it as a character does, and
+// the flip that draws it so.
+typedef struct {
+	int x, y, w, h;
+	int turn, flip;
+} Rectangle;
+
 // A face: its points, A to D, the command table fields it is drawn with, and its sort type.
 typedef struct {
 	uint16_t corners[MESH_CORNERS];
@@ -341,6 +361,10 @@ typedef struct {
 	int textured;
 	int slot;             // its character, when textured
 	int sort;             // in mesh_sort_types
+	int count;            // the corners the model gives it, 3 or 4
+	int material;         // -1 none
+	int vts[MESH_CORNERS];
+	int source;           // its line in the OBJ, or its triangle in the glTF's scene
 } Face;
 
 // What an option gives one material, --sort-material a sort type (#894) and --colors-material a colour mode (#704), and
@@ -384,6 +408,9 @@ typedef struct {
 	MaterialOptions sort_materials;
 	int colors;           // the characters' colour mode, --colors'
 	MaterialOptions colors_materials;
+	int optimize;         // a MESH_OPT_ level, --optimize's
+	MaterialOptions optimize_materials;
+	double warp;
 	LookupTable *tables;
 	int table_count, table_cap;
 	uint16_t palette[MESH_BANK_COLORS];
@@ -462,11 +489,24 @@ colors_of(const char *name)
 	return -1;
 }
 
+// How far --optimize goes, by its names on the command line, in the order of MESH_OPT_'s levels.
+static int
+optimize_of(const char *name)
+{
+	static const char *const levels[] = { "none", "pair", "merge" };
+	for (int i = MESH_OPT_NONE; i <= MESH_OPT_MERGE; i++) {
+		if (strcmp(levels[i], name) == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 // The model has a material of this name: an option that names it has found it.
 static void
 material_found(Model *m, const char *name)
 {
-	MaterialOptions *const all[] = { &m->sort_materials, &m->colors_materials };
+	MaterialOptions *const all[] = { &m->sort_materials, &m->colors_materials, &m->optimize_materials };
 	for (size_t k = 0; k < sizeof(all) / sizeof(all[0]); k++) {
 		for (int i = 0; i < all[k]->count; i++) {
 			if (strcmp(all[k]->items[i].material, name) == 0) {
@@ -713,10 +753,10 @@ character_of(Model *m, int picture, int colors, int x, int y, int w, int h)
 	return m->char_count++;
 }
 
-// A textured face: its four texture coordinates into the rectangle of whole pixels they are the corners of,
-// the turn of its corners and the flip that draw the rectangle as the coordinates have it, and its character.
+// A textured face's four texture coordinates into the rectangle of whole pixels they are the corners of, the turn of its
+// corners and the flip that draw the rectangle as the coordinates have it. With no at, only whether they are one.
 static int
-texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture, int colors)
+texture_rectangle(const Model *m, const Where *at, const int *vts, int picture, Rectangle *r)
 {
 	// The corner of the character each vertex shows, A to D, under each flip (CMDCTRL Dir).
 	static const int shows[MESH_FLIPS][MESH_CORNERS] = {
@@ -725,15 +765,12 @@ texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture,
 		{ MESH_CHAR_LOWER_LEFT, MESH_CHAR_LOWER_RIGHT, MESH_CHAR_UPPER_RIGHT, MESH_CHAR_UPPER_LEFT },
 		{ MESH_CHAR_LOWER_RIGHT, MESH_CHAR_LOWER_LEFT, MESH_CHAR_UPPER_LEFT, MESH_CHAR_UPPER_RIGHT }
 	};
-	static const uint16_t flips[MESH_FLIPS] = {
-		0, MESH_CTRL_FLIP_H, MESH_CTRL_FLIP_V, MESH_CTRL_FLIP_H | MESH_CTRL_FLIP_V
-	};
 	const Picture *pic = &m->pictures[picture];
 	int x[MESH_CORNERS], y[MESH_CORNERS];
 	for (int i = 0; i < MESH_CORNERS; i++) {
 		const Vec2 *t = &m->vt[vts[i]];
 		if (t->u < 0.0 || t->u > 1.0 || t->v < 0.0 || t->v > 1.0) {
-			return fail(at, "a texture coordinate is outside its picture (0 to 1): the VDP1 does not repeat a character");
+			return at ? fail(at, "a texture coordinate is outside its picture (0 to 1): the VDP1 does not repeat a character") : 1;
 		}
 		// OBJ's v counts up from the picture's bottom row, a picture's rows down from its top.
 		double px = t->u * pic->w;
@@ -741,7 +778,7 @@ texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture,
 		x[i] = (int)floor(px + 0.5);
 		y[i] = (int)floor(py + 0.5);
 		if (fabs(px - x[i]) > MESH_TEXEL_SLACK || fabs(py - y[i]) > MESH_TEXEL_SLACK) {
-			return fail(at, "a texture coordinate falls inside a pixel: a character starts and ends on a pixel's edge");
+			return at ? fail(at, "a texture coordinate falls inside a pixel: a character starts and ends on a pixel's edge") : 1;
 		}
 	}
 	int x0 = x[0], x1 = x[0], y0 = y[0], y1 = y[0];
@@ -765,7 +802,7 @@ texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture,
 			at_corner[i] = MESH_CHAR_LOWER_LEFT;
 		}
 	}
-	int turn = -1, flip = -1;
+	int turn = -1;
 	for (int s = 0; turn < 0 && x1 > x0 && y1 > y0 && s < MESH_CORNERS; s++) {
 		for (int f = 0; turn < 0 && f < MESH_FLIPS; f++) {
 			int fits = 1;
@@ -774,30 +811,98 @@ texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture,
 			}
 			if (fits) {
 				turn = s;
-				flip = f;
+				r->flip = f;
 			}
 		}
 	}
 	if (turn < 0) {
-		return fail(at, "the texture coordinates map no rectangle the VDP1 draws: they must be a rectangle's corners going round it as a character's do (A upper left, B upper right, C lower right, D lower left), flipped or turned");
+		return at ? fail(at, "the texture coordinates map no rectangle the VDP1 draws: they must be a rectangle's corners going round it as a character's do (A upper left, B upper right, C lower right, D lower left), flipped or turned") : 1;
 	}
 	int w = x1 - x0, h = y1 - y0;
 	if (w % MESH_CHAR_WIDTH_STEP != 0 || w > MESH_CHAR_WIDTH_MAX || h > MESH_CHAR_HEIGHT_MAX) {
-		fprintf(stderr, "satasset: %s:%d: the texture's rectangle is %dx%d pixels: CMDSIZE takes a width that is a multiple of %d up to %d, and a height up to %d\n",
-			at->path, at->line, w, h, MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX, MESH_CHAR_HEIGHT_MAX);
+		if (at) {
+			fprintf(stderr, "satasset: %s:%d: the texture's rectangle is %dx%d pixels: CMDSIZE takes a width that is a multiple of %d up to %d, and a height up to %d\n",
+				at->path, at->line, w, h, MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX, MESH_CHAR_HEIGHT_MAX);
+		}
 		return 1;
 	}
+	r->x = x0;
+	r->y = y0;
+	r->w = w;
+	r->h = h;
+	r->turn = turn;
+	return 0;
+}
+
+// A textured face as the sprite of its rectangle: its corners turned, its command table fields and its character.
+static void
+texture_face(Model *m, Face *face, int picture, int colors, const Rectangle *r)
+{
+	static const uint16_t flips[MESH_FLIPS] = {
+		0, MESH_CTRL_FLIP_H, MESH_CTRL_FLIP_V, MESH_CTRL_FLIP_H | MESH_CTRL_FLIP_V
+	};
 	// Turning the corners keeps the face's winding, so the back face cull still takes it as it did.
 	uint16_t corners[MESH_CORNERS];
 	for (int i = 0; i < MESH_CORNERS; i++) {
-		corners[i] = face->corners[(i + turn) % MESH_CORNERS];
+		corners[i] = face->corners[(i + r->turn) % MESH_CORNERS];
 	}
 	memcpy(face->corners, corners, sizeof(corners));
-	face->ctrl = (uint16_t)(MESH_CTRL_JUMP_ASSIGN | MESH_CTRL_DISTORTED | flips[flip]);
+	face->ctrl = (uint16_t)(MESH_CTRL_JUMP_ASSIGN | MESH_CTRL_DISTORTED | flips[r->flip]);
 	face->pmod = (uint16_t)(MESH_PMOD_ECD | mesh_colors[colors].pmod);
 	face->colr = MESH_COLR_TEXTURED;
 	face->textured = 1;
-	face->slot = character_of(m, picture, colors, x0, y0, w, h);
+	face->slot = character_of(m, picture, colors, r->x, r->y, r->w, r->h);
+}
+
+// How far a face of the material (-1 none) is optimized.
+static int
+optimize_level(const Model *m, int material)
+{
+	return material_option(&m->optimize_materials, material >= 0 ? m->materials[material].name : NULL, m->optimize);
+}
+
+// Whether any face is: then the points and characters are numbered at the end, once the faces are what they will be.
+static int
+optimizes(const Model *m)
+{
+	int any = m->optimize > MESH_OPT_NONE;
+	for (int i = 0; i < m->optimize_materials.count; i++) {
+		any = any || m->optimize_materials.items[i].value > MESH_OPT_NONE;
+	}
+	return any;
+}
+
+// A face's fields from its corners' count and its material: a polygon in its colour, or, when its material has a picture,
+// the character its texture coordinates name. A triangle of a picture is left for mesh_optimize to pair.
+static int
+face_fields(Model *m, const Where *at, Face *face)
+{
+	const Material *material = face->material >= 0 ? &m->materials[face->material] : NULL;
+	if (face->count == MESH_TRIANGLE) {
+		face->corners[3] = face->corners[2];
+	}
+	face->ctrl = MESH_CTRL;
+	face->pmod = MESH_PMOD;
+	face->colr = material ? material->color : MESH_DEFAULT_COLOR;
+	face->textured = 0;
+	face->slot = 0;
+	face->sort = sort_of(m, material ? material->name : NULL);
+	if (!material || material->picture < 0) {
+		return 0;
+	}
+	if (face->count == MESH_TRIANGLE) {
+		if (optimize_level(m, face->material) == MESH_OPT_NONE) {
+			return fail(at, "a textured face has four corners: the VDP1 draws a triangle as a quad with C and D at one point, which squashes the character's bottom edge into it");
+		}
+		return 0;
+	}
+	Rectangle r;
+	if (texture_rectangle(m, at, face->vts, material->picture, &r)) {
+		return 1;
+	}
+	if (!optimizes(m)) {
+		texture_face(m, face, material->picture, material_option(&m->colors_materials, material->name, m->colors), &r);
+	}
 	return 0;
 }
 
@@ -811,37 +916,26 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 	}
 	grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
 	Face *face = &m->faces[m->face_count];
-	int vts[MESH_CORNERS];
+	memset(face, 0, sizeof(*face));
+	face->count = corners;
+	face->material = material;
+	face->source = at->line;
+	int coordinates = 1;
 	for (int i = 0; i < corners; i++) {
 		int p;
-		if (parse_corner(m, at, tokens[1 + i], &p, &vts[i])) {
+		if (parse_corner(m, at, tokens[1 + i], &p, &face->vts[i])) {
 			return 1;
 		}
 		face->corners[i] = (uint16_t)p;
+		coordinates = coordinates && face->vts[i] >= 0;
 	}
-	if (corners == MESH_TRIANGLE) {
-		face->corners[3] = face->corners[2];
+	// A triangle's own refusal goes first when nothing pairs it.
+	int pairs = corners == MESH_TRIANGLE && optimize_level(m, material) != MESH_OPT_NONE;
+	if (material >= 0 && m->materials[material].picture >= 0 && !coordinates && (corners == MESH_CORNERS || pairs)) {
+		return fail(at, "a face of a material with map_Kd names a texture coordinate on every corner");
 	}
-	face->ctrl = MESH_CTRL;
-	face->pmod = MESH_PMOD;
-	face->colr = material >= 0 ? m->materials[material].color : MESH_DEFAULT_COLOR;
-	face->textured = 0;
-	face->slot = 0;
-	face->sort = sort_of(m, material >= 0 ? m->materials[material].name : NULL);
-	int picture = material >= 0 ? m->materials[material].picture : -1;
-	if (picture >= 0) {
-		if (corners == MESH_TRIANGLE) {
-			return fail(at, "a textured face has four corners: the VDP1 draws a triangle as a quad with C and D at one point, which squashes the character's bottom edge into it");
-		}
-		for (int i = 0; i < corners; i++) {
-			if (vts[i] < 0) {
-				return fail(at, "a face of a material with map_Kd names a texture coordinate on every corner");
-			}
-		}
-		int colors = material_option(&m->colors_materials, m->materials[material].name, m->colors);
-		if (texture_face(m, at, face, vts, picture, colors)) {
-			return 1;
-		}
+	if (face_fields(m, at, face)) {
+		return 1;
 	}
 	m->face_count++;
 	return 0;
@@ -887,9 +981,10 @@ add_dep(Model *m, const char *path)
 	m->deps[m->dep_count++] = copy_string(path);
 }
 
-// A map_Kd's picture into RGB words, once however many materials name it; *picture its index.
+// A map_Kd's picture into RGB words, once however many materials name it; *picture its index. A glTF's may be bytes of its
+// buffers, data, and path is then only its name.
 static int
-read_picture(Model *m, const Where *at, const char *path, int *picture)
+read_picture(Model *m, const Where *at, const char *path, const unsigned char *data, size_t size, int *picture)
 {
 	for (int i = 0; i < m->picture_count; i++) {
 		if (strcmp(m->pictures[i].path, path) == 0) {
@@ -898,7 +993,8 @@ read_picture(Model *m, const Where *at, const char *path, int *picture)
 		}
 	}
 	int w, h, ch;
-	unsigned char *pixels = stbi_load(path, &w, &h, &ch, RGBA_CHANNELS);
+	unsigned char *pixels = data ? stbi_load_from_memory(data, (int)size, &w, &h, &ch, RGBA_CHANNELS)
+		: stbi_load(path, &w, &h, &ch, RGBA_CHANNELS);
 	if (!pixels) {
 		fprintf(stderr, "satasset: %s:%d: %s: %s\n", at->path, at->line, path, stbi_failure_reason());
 		return 1;
@@ -908,7 +1004,9 @@ read_picture(Model *m, const Where *at, const char *path, int *picture)
 		fprintf(stderr, "satasset: %s:%d: %s: larger than %d pixels a side\n", at->path, at->line, path, MESH_PICTURE_SIDE_MAX);
 		return 1;
 	}
-	add_dep(m, path);
+	if (!data) {
+		add_dep(m, path);
+	}
 	grow((void **)&m->pictures, &m->picture_cap, m->picture_count, sizeof(Picture));
 	Picture *pic = &m->pictures[m->picture_count];
 	pic->path = copy_string(path);
@@ -989,7 +1087,7 @@ read_mtl(Model *m, const char *path)
 			} else if (mtl_path(path, tokens[1], picture)) {
 				failed = fail(&at, "the picture's path is too long");
 			} else {
-				failed = read_picture(m, &at, picture, &current->picture);
+				failed = read_picture(m, &at, picture, NULL, 0, &current->picture);
 			}
 		} else {
 			fprintf(stderr, "satasset: %s:%d: '%s' is not a statement this converter reads\n", path, at.line, tokens[0]);
@@ -1301,22 +1399,42 @@ read_gltf(Model *m, const char *path)
 	for (int i = 0; i < g.dep_count; i++) {
 		add_dep(m, g.deps[i]);
 	}
+	Where at = { path, 0 };
 	for (int i = 0; i < g.material_count; i++) {
-		material_found(m, g.materials[i].name);
+		grow((void **)&m->materials, &m->material_cap, m->material_count, sizeof(Material));
+		Material *material = &m->materials[m->material_count++];
+		material->name = copy_string(g.materials[i].name);
+		material->color = color_word(g.materials[i].rgb);
+		material->picture = -1;
+		material_found(m, material->name);
 	}
 	for (int i = 0; !failed && i < g.material_count; i++) {
-		if (g.materials[i].textured) {
+		const GltfMaterial *material = &g.materials[i];
+		if (material->textured && optimize_level(m, i) != MESH_OPT_NONE) {
+			char name[64];
+			snprintf(name, sizeof(name), "image %d", material->image);
+			if (material->refused) {
+				fprintf(stderr, "satasset: %s: material %d (%s): %s\n", path, i, material->name, material->refused);
+				failed = 1;
+			} else {
+				failed = read_picture(m, &at, material->picture ? material->picture : name,
+					material->picture ? NULL : material->data, material->size, &m->materials[i].picture);
+			}
+		} else if (material->textured) {
 			fprintf(stderr, "satasset: %s: material %d (%s) has a baseColorTexture: glTF holds triangles, and the VDP1 draws a character on a quad, which squashes it onto a triangle\n",
 				path, i, g.materials[i].name);
 			failed = 1;
 		}
 	}
 	m->normals = g.normals;
-	Where at = { path, 0 };
 	for (int t = 0; !failed && t < g.triangle_count; t++) {
 		const GltfTriangle *tri = &g.triangles[t];
 		grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
 		Face *face = &m->faces[m->face_count];
+		memset(face, 0, sizeof(*face));
+		face->count = MESH_TRIANGLE;
+		face->material = tri->material;
+		face->source = t;
 		for (int k = 0; !failed && k < MESH_TRIANGLE; k++) {
 			int v = vec3_of(&m->v, &m->v_count, &m->v_cap, tri->corners[k].pos);
 			int vn = g.normals ? vec3_of(&m->vn, &m->vn_count, &m->vn_cap, tri->corners[k].normal) : -1;
@@ -1333,17 +1451,189 @@ read_gltf(Model *m, const char *path)
 				failed = fail(&at, "more points than polygon_t's 16-bit indices reach");
 			}
 			face->corners[k] = (uint16_t)p;
+			// An OBJ's v goes up from the picture's bottom row, a glTF's down from its top.
+			grow((void **)&m->vt, &m->vt_cap, m->vt_count, sizeof(Vec2));
+			face->vts[k] = m->vt_count;
+			m->vt[m->vt_count].u = tri->corners[k].uv[0];
+			m->vt[m->vt_count++].v = 1.0 - tri->corners[k].uv[1];
 		}
-		face->corners[3] = face->corners[2];
-		face->ctrl = MESH_CTRL;
-		face->pmod = MESH_PMOD;
-		face->colr = tri->material >= 0 ? color_word(g.materials[tri->material].rgb) : MESH_DEFAULT_COLOR;
-		face->textured = 0;
-		face->slot = 0;
-		face->sort = sort_of(m, tri->material >= 0 ? g.materials[tri->material].name : NULL);
+		failed = failed || face_fields(m, &at, face);
 		m->face_count++;
 	}
 	gltf_free(&g);
+	return failed;
+}
+
+// mesh_opt.c's question of a quad: whether its texture coordinates are a rectangle a character can be cut from.
+static int
+rectangle_fits(const void *context, const MeshOptFace *quad)
+{
+	const Model *m = (const Model *)context;
+	Rectangle r;
+	return texture_rectangle(m, NULL, quad->coords, m->materials[quad->material].picture, &r) == 0;
+}
+
+// A textured triangle no other made a quad with: where it is and why.
+static int
+unpaired(const Model *m, const char *path, int gltf, const MeshOptFace *face, double warp)
+{
+	const char *name = m->materials[face->material].name;
+	if (gltf) {
+		fprintf(stderr, "satasset: %s: triangle %d of the scene, of the textured material '%s', ", path, face->source, name);
+	} else {
+		fprintf(stderr, "satasset: %s:%d: a triangle of the textured material '%s' ", path, face->source, name);
+	}
+	switch (face->reason) {
+	case MESH_OPT_ALONE:
+		fprintf(stderr, "shares no edge with another of its material");
+		break;
+	case MESH_OPT_BENT:
+		fprintf(stderr, "is in no plane with a neighbour of its material");
+		break;
+	case MESH_OPT_CONCAVE:
+		fprintf(stderr, "makes no convex quad with a neighbour of its material");
+		break;
+	case MESH_OPT_NO_RECTANGLE:
+		fprintf(stderr, "makes no quad whose texture coordinates are a rectangle of whole pixels CMDSIZE takes (a width that is a multiple of %d up to %d, a height up to %d)",
+			MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX, MESH_CHAR_HEIGHT_MAX);
+		break;
+	case MESH_OPT_WARPED:
+		fprintf(stderr, "makes a quad that would move its picture by %.2f pixels, more than --warp's %g", face->warp, warp);
+		break;
+	case MESH_OPT_TAKEN:
+		fprintf(stderr, "is left alone, its neighbours in quads of their own");
+		break;
+	}
+	fprintf(stderr, ": the VDP1 draws a character on a quad, and squashes it onto a triangle\n");
+	return 1;
+}
+
+// The points the faces use, numbered in the order they first use them, as the readers number them.
+static void
+points_renumber(Model *m)
+{
+	int *number = (int *)malloc(((size_t)m->point_count + 1) * sizeof(int));
+	Point *points = (Point *)malloc(((size_t)m->point_count + 1) * sizeof(Point));
+	if (!number || !points) {
+		die_memory();
+	}
+	for (int i = 0; i < m->point_count; i++) {
+		number[i] = -1;
+	}
+	int count = 0;
+	for (int f = 0; f < m->face_count; f++) {
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			int p = m->faces[f].corners[k];
+			if (number[p] < 0) {
+				number[p] = count;
+				points[count++] = m->points[p];
+			}
+			m->faces[f].corners[k] = (uint16_t)number[p];
+		}
+	}
+	free(number);
+	free(m->points);
+	m->points = points;
+	m->point_cap = m->point_count + 1;
+	m->point_count = count;
+}
+
+// The model's faces in fewer commands (#699): mesh_opt.c's pairs, merges and order, and then the points and characters as
+// those faces use them. What it saved goes to stdout.
+static int
+mesh_optimize(Model *m, const char *path, int gltf)
+{
+	double *positions = (double *)malloc((size_t)m->point_count * 3 * sizeof(double));
+	double *normals = m->normals == 1 ? (double *)malloc((size_t)m->point_count * 3 * sizeof(double)) : NULL;
+	MeshOptFace *faces = (MeshOptFace *)calloc((size_t)m->face_count, sizeof(MeshOptFace));
+	if (!positions || (m->normals == 1 && !normals) || !faces) {
+		die_memory();
+	}
+	for (int i = 0; i < m->point_count; i++) {
+		const Vec3 *v = &m->v[m->points[i].v];
+		positions[i * 3] = v->x;
+		positions[i * 3 + 1] = v->y;
+		positions[i * 3 + 2] = v->z;
+		if (normals) {
+			const Vec3 *n = &m->vn[m->points[i].vn];
+			normals[i * 3] = n->x;
+			normals[i * 3 + 1] = n->y;
+			normals[i * 3 + 2] = n->z;
+		}
+	}
+	for (int f = 0; f < m->face_count; f++) {
+		const Face *face = &m->faces[f];
+		int picture = face->material >= 0 ? m->materials[face->material].picture : -1;
+		faces[f].count = face->count;
+		faces[f].material = face->material;
+		faces[f].level = optimize_level(m, face->material);
+		faces[f].source = face->source;
+		for (int k = 0; k < face->count; k++) {
+			faces[f].corners[k] = face->corners[k];
+			faces[f].coords[k] = face->vts[k];
+		}
+		if (picture >= 0) {
+			faces[f].textured = 1;
+			faces[f].size[0] = m->pictures[picture].w;
+			faces[f].size[1] = m->pictures[picture].h;
+		}
+	}
+	MeshOptPoints points = { positions, normals, m->point_count, m->vt_count > 0 ? &m->vt[0].u : NULL };
+	int count = m->face_count;
+	int pairs = mesh_opt_pair(&points, faces, &count, m->warp, rectangle_fits, m);
+	if (pairs < 0) {
+		die_memory();
+	}
+	int failed = 0;
+	for (int f = 0; !failed && f < count; f++) {
+		if (faces[f].textured && faces[f].count == MESH_TRIANGLE) {
+			failed = unpaired(m, path, gltf, &faces[f], m->warp);
+		}
+	}
+	int merged = failed ? 0 : mesh_opt_merge(&points, faces, &count);
+	if (merged < 0) {
+		die_memory();
+	}
+	// Twice: the order needs each face's character, and the characters go in the order the faces first use them.
+	for (int pass = 0; !failed && pass < 2; pass++) {
+		m->char_count = 0;
+		m->char_words = 0;
+		for (int f = 0; f < count; f++) {
+			Face *face = &m->faces[f];
+			memset(face, 0, sizeof(*face));
+			face->count = faces[f].count;
+			face->material = faces[f].material;
+			for (int k = 0; k < face->count; k++) {
+				face->corners[k] = (uint16_t)faces[f].corners[k];
+				face->vts[k] = faces[f].coords[k];
+			}
+			(void)face_fields(m, NULL, face);
+			if (!faces[f].textured) {
+				continue;
+			}
+			const Material *material = &m->materials[face->material];
+			Rectangle r;
+			(void)texture_rectangle(m, NULL, face->vts, material->picture, &r);
+			texture_face(m, face, material->picture, material_option(&m->colors_materials, material->name, m->colors), &r);
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				faces[f].corners[k] = face->corners[k];
+				faces[f].coords[k] = face->vts[(k + r.turn) % MESH_CORNERS];
+			}
+			faces[f].slot = face->slot;
+		}
+		if (pass == 0 && mesh_opt_order(&points, faces, count)) {
+			die_memory();
+		}
+	}
+	if (!failed) {
+		printf("satasset: %s: %d VDP1 commands from %d faces: %d pairs of triangles, %d faces merged into others\n",
+			path, count, m->face_count, pairs, merged);
+		m->face_count = count;
+		points_renumber(m);
+	}
+	free(positions);
+	free(normals);
+	free(faces);
 	return failed;
 }
 
@@ -1993,16 +2283,21 @@ model_main(int argc, char **argv)
 	const char *depfile = NULL;
 	int sort = -1;
 	int colors = -1;
+	int optimize = -1;
+	double warp = -1.0;
 	// Each of these takes three of argv, so argc entries hold every one.
 	MaterialOptions sort_materials = { "--sort-material", NULL, 0 };
 	MaterialOptions colors_materials = { "--colors-material", NULL, 0 };
+	MaterialOptions optimize_materials = { "--optimize-material", NULL, 0 };
 	sort_materials.items = (MaterialOption *)calloc((size_t)argc, sizeof(MaterialOption));
 	colors_materials.items = (MaterialOption *)calloc((size_t)argc, sizeof(MaterialOption));
-	if (!sort_materials.items || !colors_materials.items) {
+	optimize_materials.items = (MaterialOption *)calloc((size_t)argc, sizeof(MaterialOption));
+	if (!sort_materials.items || !colors_materials.items || !optimize_materials.items) {
 		die_memory();
 	}
 	static const char *const no_sort = "names a type that is not one of libmic3d's sort types";
 	static const char *const no_colors = "names a colour mode that is not rgb, 16 or 256";
+	static const char *const no_optimize = "names a level that is not none, pair or merge";
 	for (int i = 6; i < argc; i++) {
 		// The option, for the message: i moves past its arguments.
 		const char *option = argv[i];
@@ -2021,6 +2316,21 @@ model_main(int argc, char **argv)
 			} else if ((colors = colors_of(argv[++i])) < 0) {
 				why = no_colors;
 			}
+		} else if (strcmp(argv[i], "--optimize") == 0 && i + 1 < argc) {
+			if (optimize >= 0) {
+				why = "is given once";
+			} else if ((optimize = optimize_of(argv[++i])) < 0) {
+				why = no_optimize;
+			}
+		} else if (strcmp(argv[i], "--warp") == 0 && i + 1 < argc) {
+			if (warp >= 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &warp) || warp < 0.0) {
+				why = "is a number of pixels, 0 or more";
+			}
+		} else if (strcmp(argv[i], optimize_materials.option) == 0 && i + 2 < argc) {
+			why = option_material(&optimize_materials, argv[i + 1], optimize_of(argv[i + 2]), no_optimize);
+			i += 2;
 		} else if (strcmp(argv[i], sort_materials.option) == 0 && i + 2 < argc) {
 			why = option_material(&sort_materials, argv[i + 1], sort_type_of(argv[i + 2]), no_sort);
 			i += 2;
@@ -2029,18 +2339,21 @@ model_main(int argc, char **argv)
 			i += 2;
 		} else if (strcmp(argv[i], "--depfile") == 0 || strcmp(argv[i], "--sort") == 0
 			|| strcmp(argv[i], sort_materials.option) == 0 || strcmp(argv[i], "--colors") == 0
-			|| strcmp(argv[i], colors_materials.option) == 0) {
+			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
+			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]...\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
+			fprintf(stderr, "       <level>: none, pair or merge\n");
 			free(sort_materials.items);
 			free(colors_materials.items);
+			free(optimize_materials.items);
 			return 2;
 		}
 	}
@@ -2059,8 +2372,13 @@ model_main(int argc, char **argv)
 	m.sort_materials = sort_materials;
 	m.colors = colors >= 0 ? colors : MESH_COLORS_RGB;
 	m.colors_materials = colors_materials;
-	int failed = is_gltf(input) ? read_gltf(&m, input) : read_obj(&m, input);
-	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input);
+	m.optimize = optimize >= 0 ? optimize : MESH_OPT_MERGE;
+	m.optimize_materials = optimize_materials;
+	m.warp = warp >= 0.0 ? warp : MESH_OPT_WARP;
+	int gltf = is_gltf(input);
+	int failed = gltf ? read_gltf(&m, input) : read_obj(&m, input);
+	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input)
+		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input, gltf));
 	if (!failed) {
 		characters_colors(&m);
 	}
@@ -2102,6 +2420,7 @@ model_main(int argc, char **argv)
 	free(upper);
 	free(sort_materials.items);
 	free(colors_materials.items);
+	free(optimize_materials.items);
 	model_free(&m);
 	return failed ? 1 : 0;
 }

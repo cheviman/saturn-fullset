@@ -3,9 +3,10 @@
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     24-12-2026 (0.2.0: baseColorTexture and its TEXCOORD, #699; a node's rotation, which turned by a
+ *                  matrix that was no rotation)
  *    Author:       Sebastian Toyos
  *
  *    Written from the Khronos glTF 2.0 specification; no other reader's code was read.
@@ -273,9 +274,10 @@ mat4_from_trs(const double *t, const double *q, const double *s)
 {
 	Mat4 m = mat4_identity();
 	double x = q[0], y = q[1], z = q[2], w = q[3];
-	double xx = x * x, yy = y * y, zz = z * z;
-	double xy = x * y, xz = x * z, yz = y * z;
-	double wx = w * x, wy = w * y, wz = w * z;
+	// Each product is in the matrix twice.
+	double xx = 2.0 * x * x, yy = 2.0 * y * y, zz = 2.0 * z * z;
+	double xy = 2.0 * x * y, xz = 2.0 * x * z, yz = 2.0 * y * z;
+	double wx = 2.0 * w * x, wy = 2.0 * w * y, wz = 2.0 * w * z;
 	m.m[0] = (1.0 - (yy + zz)) * s[0];
 	m.m[1] = (xy + wz) * s[0];
 	m.m[2] = (xz - wy) * s[0];
@@ -391,6 +393,8 @@ gltf_state_free(GltfState *s)
 	free(s->nodes);
 	for (int i = 0; i < s->material_count; i++) {
 		free(s->materials[i].name);
+		free(s->materials[i].picture);
+		free(s->materials[i].data);
 	}
 	free(s->materials);
 	if (s->root) {
@@ -487,23 +491,34 @@ load_buffer(GltfState *s, int index, const cJSON *buf)
 	return 0;
 }
 
-// Reads element i of a float VEC3 accessor into out[3]; returns 0 or 1.
+// Reads element i of a vector accessor into out, acc->components numbers: floats, or unsigned integers as the part of
+// their type's range they are, 0 to 1 (glTF 2.0 specification, Accessors: normalized). Returns 0 or 1.
 static int
-read_float_vec3(GltfState *s, const Accessor *acc, int i, double out[3])
+read_vector(GltfState *s, const Accessor *acc, int i, double *out)
 {
 	if (i < 0 || i >= acc->count) {
 		return 1;
 	}
 	const BufferView *bv = &s->bufferViews[acc->bufferView];
 	const Buffer *buf = &s->buffers[bv->buffer];
-	size_t elem = 4 * (size_t)acc->components;
+	size_t each = acc->componentType == GLTF_COMPONENT_UINT8 ? 1 : acc->componentType == GLTF_COMPONENT_UINT16 ? 2 : 4;
+	size_t elem = each * (size_t)acc->components;
 	size_t stride = bv->stride ? bv->stride : elem;
 	size_t off = bv->offset + acc->offset + (size_t)i * stride;
 	if (off + elem > buf->length) {
 		return 1;
 	}
 	for (int c = 0; c < acc->components; c++) {
-		uint32_t bits = u32le(buf->data + off + (size_t)c * 4);
+		const uint8_t *at = buf->data + off + (size_t)c * each;
+		if (each == 1) {
+			out[c] = at[0] / 255.0;
+			continue;
+		}
+		if (each == 2) {
+			out[c] = (at[0] | at[1] << 8) / 65535.0;
+			continue;
+		}
+		uint32_t bits = u32le(at);
 		float f;
 		memcpy(&f, &bits, sizeof(f));
 		out[c] = (double)f;
@@ -679,6 +694,22 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 							}
 						}
 
+						// The texture coordinates its material's picture takes.
+						const Accessor *uv_acc = NULL;
+						if (mat_index >= 0 && s->materials[mat_index].textured && !s->materials[mat_index].refused) {
+							char coord[32];
+							snprintf(coord, sizeof(coord), "TEXCOORD_%d", s->materials[mat_index].coord);
+							const cJSON *uv_item = cJSON_GetObjectItemCaseSensitive(attrs, coord);
+							int uv_index = uv_item && cJSON_IsNumber(uv_item) ? (int)uv_item->valuedouble : -1;
+							if (uv_index < 0 || uv_index >= s->accessor_count) {
+								return fail(s->path, "primitive %d: no %s, which its material's baseColorTexture takes", p, coord);
+							}
+							uv_acc = &s->accessors[uv_index];
+							if (uv_acc->components != 2 || uv_acc->componentType == GLTF_COMPONENT_UINT32) {
+								return fail(s->path, "primitive %d: %s is a VEC2 of floats, uint8 or uint16", p, coord);
+							}
+						}
+
 						// The inverse transpose of the world's 3x3, for normals.
 						double nmat[3][3] = {{0.0}};
 						if (has_normal) {
@@ -721,16 +752,22 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 									return fail(s->path, "primitive %d: index %d out of range", p, idx);
 								}
 								double pos[3] = {0.0, 0.0, 0.0};
-								if (read_float_vec3(s, pos_acc, idx, pos) != 0) {
+								if (read_vector(s, pos_acc, idx, pos) != 0) {
 									return fail(s->path, "primitive %d: cannot read position", p);
 								}
 								tri->corners[c].pos[0] = world.m[0] * pos[0] + world.m[4] * pos[1] + world.m[8] * pos[2] + world.m[12];
 								tri->corners[c].pos[1] = world.m[1] * pos[0] + world.m[5] * pos[1] + world.m[9] * pos[2] + world.m[13];
 								tri->corners[c].pos[2] = world.m[2] * pos[0] + world.m[6] * pos[1] + world.m[10] * pos[2] + world.m[14];
 
+								tri->corners[c].uv[0] = 0.0;
+								tri->corners[c].uv[1] = 0.0;
+								if (uv_acc && read_vector(s, uv_acc, idx, tri->corners[c].uv) != 0) {
+									return fail(s->path, "primitive %d: cannot read texture coordinate", p);
+								}
+
 								if (has_normal) {
 									double nrm[3] = {0.0, 0.0, 0.0};
-									if (read_float_vec3(s, &s->accessors[norm_acc_idx], idx, nrm) != 0) {
+									if (read_vector(s, &s->accessors[norm_acc_idx], idx, nrm) != 0) {
 										return fail(s->path, "primitive %d: cannot read normal", p);
 									}
 									tri->corners[c].normal[0] = nmat[0][0] * nrm[0] + nmat[1][0] * nrm[1] + nmat[2][0] * nrm[2];
@@ -757,6 +794,78 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 		}
 	}
 	return 0;
+}
+
+// An item of one of the model's arrays by the index an object has under name; NULL when either isn't there.
+static const cJSON *
+item_of(const GltfState *s, const char *array, const cJSON *object, const char *name, int *index)
+{
+	const cJSON *items = cJSON_GetObjectItemCaseSensitive(s->root, array);
+	const cJSON *i = cJSON_GetObjectItemCaseSensitive(object, name);
+	if (!cJSON_IsArray(items) || !cJSON_IsNumber(i)) {
+		return NULL;
+	}
+	*index = (int)i->valuedouble;
+	return *index >= 0 && *index < cJSON_GetArraySize(items) ? cJSON_GetArrayItem(items, *index) : NULL;
+}
+
+// A material's baseColorTexture (glTF 2.0 specification, Materials, Textures and Images): its picture, a file beside the
+// model, a data URI or a bufferView's bytes, and the texture coordinates it takes; or why it isn't taken, which the
+// caller says only when it wants the picture.
+static void
+material_texture(const GltfState *s, GltfMaterial *material, const cJSON *info)
+{
+	material->textured = 1;
+	const cJSON *coord = cJSON_GetObjectItemCaseSensitive(info, "texCoord");
+	material->coord = cJSON_IsNumber(coord) ? (int)coord->valuedouble : 0;
+	if (material->rgb[0] != 1.0 || material->rgb[1] != 1.0 || material->rgb[2] != 1.0) {
+		material->refused = "its baseColorFactor would multiply its baseColorTexture: the VDP1 draws a character as it is, so the factor must be white";
+		return;
+	}
+	const cJSON *extensions = cJSON_GetObjectItemCaseSensitive(info, "extensions");
+	if (cJSON_GetObjectItemCaseSensitive(extensions, "KHR_texture_transform")) {
+		material->refused = "its baseColorTexture has a KHR_texture_transform, which this reader does not take";
+		return;
+	}
+	int index;
+	const cJSON *texture = item_of(s, "textures", info, "index", &index);
+	const cJSON *image = texture ? item_of(s, "images", texture, "source", &material->image) : NULL;
+	material->refused = "its baseColorTexture names no image that is there";
+	if (!image) {
+		return;
+	}
+	const cJSON *uri = cJSON_GetObjectItemCaseSensitive(image, "uri");
+	if (cJSON_IsString(uri)) {
+		const char *text = uri->valuestring;
+		if (strncmp(text, "data:", 5) != 0) {
+			material->picture = uri_to_path(s->base_dir, text);
+			material->refused = material->picture ? NULL : "out of memory";
+			return;
+		}
+		const char *payload = strstr(text, ";base64,");
+		int size;
+		if (payload && base64_decode(payload + 8, (int)strlen(payload + 8), &material->data, &size) == 0 && size > 0) {
+			material->size = (size_t)size;
+			material->refused = NULL;
+		} else {
+			material->refused = "its baseColorTexture's data URI is not base64";
+		}
+		return;
+	}
+	const cJSON *view_item = cJSON_GetObjectItemCaseSensitive(image, "bufferView");
+	int view = cJSON_IsNumber(view_item) ? (int)view_item->valuedouble : -1;
+	if (view < 0 || view >= s->bufferView_count || s->bufferViews[view].length == 0) {
+		return;
+	}
+	const BufferView *bytes = &s->bufferViews[view];
+	material->data = (uint8_t *)malloc(bytes->length);
+	if (!material->data) {
+		material->refused = "out of memory";
+		return;
+	}
+	memcpy(material->data, s->buffers[bytes->buffer].data + bytes->offset, bytes->length);
+	material->size = bytes->length;
+	material->refused = NULL;
 }
 
 int
@@ -1113,8 +1222,12 @@ gltf_read(const char *path, Gltf *out)
 			int comps = 0;
 			if (strcmp(ty, "SCALAR") == 0) {
 				comps = 1;
+			} else if (strcmp(ty, "VEC2") == 0) {
+				comps = 2;
 			} else if (strcmp(ty, "VEC3") == 0) {
 				comps = 3;
+			} else if (strcmp(ty, "VEC4") == 0) {
+				comps = 4;
 			} else {
 				// The type is cJSON's string: the message goes out before the tree is freed.
 				fail(path, "accessor %d: type %s not supported", i, ty);
@@ -1315,7 +1428,7 @@ gltf_read(const char *path, Gltf *out)
 				}
 				const cJSON *bct = cJSON_GetObjectItemCaseSensitive(pbr, "baseColorTexture");
 				if (bct) {
-					s.materials[i].textured = 1;
+					material_texture(&s, &s.materials[i], bct);
 				}
 			}
 		}
@@ -1406,6 +1519,12 @@ gltf_read(const char *path, Gltf *out)
 			out->materials[i].rgb[1] = s.materials[i].rgb[1];
 			out->materials[i].rgb[2] = s.materials[i].rgb[2];
 			out->materials[i].textured = s.materials[i].textured;
+			out->materials[i].refused = s.materials[i].refused;
+			out->materials[i].image = s.materials[i].image;
+			out->materials[i].coord = s.materials[i].coord;
+			out->materials[i].size = s.materials[i].size;
+			out->materials[i].picture = NULL;
+			out->materials[i].data = NULL;
 			size_t nl = strlen(s.materials[i].name) + 1;
 			out->materials[i].name = (char *)malloc(nl);
 			if (!out->materials[i].name) {
@@ -1429,6 +1548,13 @@ gltf_read(const char *path, Gltf *out)
 			}
 			memcpy(out->materials[i].name, s.materials[i].name, nl);
 		}
+		// The pictures go over as they are.
+		for (int i = 0; i < s.material_count; i++) {
+			out->materials[i].picture = s.materials[i].picture;
+			out->materials[i].data = s.materials[i].data;
+			s.materials[i].picture = NULL;
+			s.materials[i].data = NULL;
+		}
 		out->material_count = s.material_count;
 	}
 
@@ -1448,6 +1574,8 @@ gltf_free(Gltf *g)
 	g->triangle_count = 0;
 	for (int i = 0; i < g->material_count; i++) {
 		free(g->materials[i].name);
+		free(g->materials[i].picture);
+		free(g->materials[i].data);
 	}
 	free(g->materials);
 	g->materials = NULL;

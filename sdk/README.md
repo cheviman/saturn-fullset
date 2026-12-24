@@ -1278,6 +1278,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors_control.cue --control
    ```
 
+   satasset puts a model in fewer VDP1 commands (#699, `saturn_add_asset`'s `OPTIMIZE`): triangles in pairs, flat quads
+   of one plane merged. `mic3d_optimize` draws a box from its quads, a command each, over the same box from the
+   triangles of a textured glTF, optimized, in four poses; `optimize.py` checks that the second takes fewer commands and
+   that the two pictures are the same but for the dots of an edge. The control leaves out one face. On the native
+   (24-12-2026), 74 commands and 24; the master's counts 8,148 and 3,900, the VDP1's 7,921 and 6,123:
+
+   ```
+   py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize.cue
+   py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and

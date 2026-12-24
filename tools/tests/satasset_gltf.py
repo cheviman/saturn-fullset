@@ -3,9 +3,9 @@
     Description:  The test of satasset's glTF 2.0 input for its mesh format (#141), which satasset_mesh.py runs:
                   a check of the conversion of house_tri (OBJ, glTF, GLB) to the same mesh, a check of a plain
                   model against its OBJ twin, and the cases: every malformed input the format refuses.
-    Version:      0.1.0
+    Version:      0.2.0
     Created:      29-11-2026
-    Modified:     29-11-2026
+    Modified:     24-12-2026 (0.2.0: check_optimized, a glTF's triangles in fewer commands, #699), 29-11-2026
     Author:       Sebastian Toyos
 
     The reference is the OBJ conversion (satasset_mesh.py's reference) and the glTF 2.0 specification;
@@ -181,6 +181,12 @@ def _plain_obj_text():
 	Returns the OBJ text for the plain model.
 	"""
 	return "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4\n"
+
+
+def check_optimized(run, tmp):
+	"""satasset_mesh.py's hook for a glTF's triangles paired into quads, textured ones among them (#699)."""
+	import satasset_mesh_optimize
+	return satasset_mesh_optimize.check_gltf(run, tmp)
 
 
 def check(run, tmp):
