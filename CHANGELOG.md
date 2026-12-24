@@ -283,6 +283,15 @@ project by itself, and only lists the other entries of Changed and Removed.
 - `sdk/tests/placement.py` links a disc again when `saturn_assets` converts its files (#700).
 - `scsp_sound_sample_take()` and `scsp_sound_sample_write()`: a sample goes into sound RAM by pieces, in any order,
   when it isn't whole in work RAM; `scsp_sound_sample_load()` is the two together (#1020).
+- libmic3d: with the work split, the slave SH-2 cuts the faces that cross the near plane and works out the pieces of
+  the ones near the eye itself, which it left to the master before; a mesh drawn in pieces is worked out 1.48 times as
+  fast as by the master alone, where it was slower before (#1014).
+- libmic3d: `mic3d/subdivide_auto.h` draws textured faces near the eye in as many pieces as they need, by how far the
+  texture would slide, with nothing prepared by the program (`render_subdivide_auto_set`); the copies of the textures
+  cut in columns are made by libmic3d in the VDP1 VRAM the program gives it, and their room is used again (#959).
+- liblayer2d: `texture_cache_peek`, a texture cache's entry without marking it used (#959).
+- libmic3d: a face that crosses the sides of a portal's rectangle is drawn inside it alone, by the VDP1's user
+  clipping, and one wholly outside it isn't drawn; `RENDER_CULL_PORTAL_FACES` turns it off (#1016).
 
 ### Changed
 
