@@ -2187,19 +2187,26 @@ is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the scre
 rate, 170 KB/s of picture, with 44.1 kHz stereo takes 102 of the 117.9 sectors a second a 2x drive reads, and the
 console's own drive played 20 s of it twice with no frame late (`docs/decisions.md`); `satvideo` warns in the build when
 the picture and the sound leave the drive less than 5 % to spare, as `RATE 200` with that sound does (#985). A program
-that reads another file while it plays gets it, as with a stream, and the video may pause meanwhile. A stream and a video don't play at once: the second is refused.
+that reads another file while it plays gets it, as with a stream: the sound goes on, and the picture stops until the read
+ends, so read little pieces while a video plays. A stream and a video don't play at once: the second is refused.
 
 [`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
 screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25
-ms of its place in the sound (100 ms in the 3 s after an underrun). It also stops half way and plays again, delays the
-drive and plays two damaged files, which must end in failed. It ends with `video_play: passed`, and so must its
-controls, which pass when the check each is for fails: a read that comes late, and the sound moved 100 ms.
+ms of its place in the sound (100 ms in the 4 s after an underrun; 30 ms on a PAL field). It also stops half way and plays
+again, delays the drive, plays two damaged files, which must end in failed, reads another file while it plays, asks for
+a stream while it plays and for it while a stream does, both of which must be told `BUSY`, and plays on a PAL console (the
+EUR BIOS). It ends with `video_play: passed`, and so must its controls, which pass when the check each is for fails: a
+read that comes late, the sound moved 100 ms, a byte of the other file changed on the disc, the stream asked for with the
+video ended, and the PAL disc on an NTSC console.
 `--build-only --keep <folder>` leaves the discs for a console:
 
 ```
 python3 sdk/tests/video_play.py build/sdk
 python3 sdk/tests/video_play.py build/sdk --control late
 python3 sdk/tests/video_play.py build/sdk --control shift
+python3 sdk/tests/video_play.py build/sdk --control other
+python3 sdk/tests/video_play.py build/sdk --control busy
+python3 sdk/tests/video_play.py build/sdk --control pal
 ```
 
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.

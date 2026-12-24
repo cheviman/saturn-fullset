@@ -1,9 +1,9 @@
 /**
  *    Name:         video_play.h
  *    Description:  The video player (#400): a video of codec/video.h with its sound, from the disc, on the screen.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.1.1: what another read and a pause of the drive do to the picture, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -53,7 +53,13 @@
  * One video plays at a time, and not with a stream of codec/stream.h: codec_video_play_start() answers
  * CODEC_VIDEO_PLAY_ERROR_BUSY while a stream plays, and codec_stream_play() answers CODEC_STREAM_ERROR_BUSY while a
  * video does. Another read of the disc while a video plays (a cd-block/read.h call, cdfs, opening another file) works
- * as during a stream: the video goes on from what was read ahead, and a long one makes it wait.
+ * as during a stream: the sound goes on from what was read ahead, and the picture stops while the program is in the
+ * call and goes on where the sound is, the frames in between skipped (#984: 128 sectors, 0.9 s on the native). Read
+ * little pieces, a sector or some a field, to keep it moving.
+ *
+ * After a pause of the drive long enough to run out of what was read ahead, the sound and the picture go on together
+ * where they stopped, and while the ring and the sound's feed fill again some frames come late, up to 60 ms, none
+ * skipped: the CPU has all three to do at once, and the picture goes first once the sound has half its feed.
  *
  * The CPU's FRT must count with its default prescaler (cpu/perf.h), which codec_video_play_start() sets if nothing
  * else counts with it.
