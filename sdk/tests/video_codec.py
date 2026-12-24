@@ -6,9 +6,9 @@ Description:  Checks and measures the Saturn's own video codec (#50, codec/video
               SH-2 and split between the two, checks every frame's hash against the PC's decoder, and prints each
               clip's rate, times, memory and SSIM, with Cinepak's SSIM at the same rate beside it. --table measures
               more rates on the PC alone. --build-only leaves the disc for a console.
-Version:      0.1.0
+Version:      0.2.0
 Created:      22-12-2026
-Modified:     22-12-2026
+Modified:     24-12-2026 (0.2.0: the drive's warning, #985); 22-12-2026
 Author:       Sebastian Toyos
 
 The clips are made by ffmpeg, none downloaded: "fractal", a fractal being zoomed into, so the whole picture moves;
@@ -21,7 +21,8 @@ best that isn't over the clip's rate (tests/video.py).
 
 The checks: the disc's hashes are the PC decoder's, frame by frame; the same clip encoded twice gives the same
 bytes; satvideo fuzz decodes damaged copies with guards around the frames; a clip with sound carries whole QOA frames
-whose samples add up, each chunk's ahead of its pictures. The control, --control flip: a byte of the first clip is
+whose samples add up, each chunk's ahead of its pictures; satvideo warns of a video past what a 2x drive reads, and of
+no other (#985). The control, --control flip: a byte of the first clip is
 flipped on the disc only, and the SH-2's frames must not be the PC's (or the decoder must refuse them).
 
     py sdk/tests/video_codec.py <repository's build of the sdk> [--table] [--build-only] [--control flip]
@@ -52,7 +53,7 @@ FORMATS = ("rgb555", "p8")
 # The disc's videos: name, clip, format, the picture's KB a second.
 DISC = [("FRA_RGB", "fractal", "rgb555", 200), ("FRA_P8", "fractal", "p8", 200), ("CUT_RGB", "cuts", "rgb555", 200),
 	("CUT_P8", "cuts", "p8", 200), ("FLM_RGB", "film", "rgb555", 200), ("FLM_P8", "film", "p8", 200)]
-TABLE_RATES = (200, 150, 100)
+TABLE_RATES = (200, 170, 150, 100)
 
 FRACTAL = "mandelbrot=size=640x448:rate=30:start_scale=0.2:end_scale=0.002:end_pts=120"
 STILL = "mandelbrot=size=900x640:rate=1:start_scale=0.012:end_scale=0.012:inner=period"
@@ -156,6 +157,27 @@ def sound_check(ffmpeg, satvideo, folder):
 	return [] if done == samples else [f"sound: {done} samples of {samples}"]
 
 
+def drive_check(ffmpeg, satvideo, folder):
+	"""satvideo warns of a video whose picture and sound take all a 2x drive reads (#985): one that takes all of its
+	rate, at 200 KB/s, and not at the default; nor at 200 without sound."""
+	movie = folder / "drive.mkv"
+	Run.out(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i",
+		"testsrc2=size=320x224:rate=15:duration=4,noise=alls=40:allf=t", "-f", "lavfi", "-i",
+		"sine=frequency=440:sample_rate=44100:duration=4", "-ac", 2, "-c:v", "ffv1", "-c:a", "pcm_s16le", movie)
+	fails = []
+	for options, warns in (((), False), (("--rate", 200), True), (("--rate", 200, "--no-sound"), False)):
+		r = subprocess.run([str(x) for x in (satvideo, "encode", movie, folder / "drive.svid", *options)],
+			capture_output=True, text=True)
+		what = "drive: " + (" ".join(map(str, options)) or "the default")
+		if r.returncode:
+			fails.append(f"{what}: exit {r.returncode}: {r.stderr.strip()}")
+		elif ("a 2x drive reads" in r.stderr) != warns:
+			fails.append(f"{what}: {'no warning' if warns else 'a warning: ' + r.stderr.strip()}")
+		else:
+			print(f"{what}: {r.stderr.strip() if warns else 'no warning'}")
+	return fails
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The Saturn's own video codec (issue #50).")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
@@ -225,6 +247,7 @@ def main():
 		for f in figures[:2]:
 			print(Run.out(satvideo, "fuzz", f["file"], FUZZ_ROUNDS, FUZZ_SEED).strip())
 		failures += sound_check(ffmpeg, satvideo, base)
+		failures += drive_check(ffmpeg, satvideo, base)
 
 		lines = ["/* Written by video_codec.py */", "#ifndef CLIPS_H", "#define CLIPS_H", "", "#include <stdint.h>", "",
 			"typedef struct { const char *name; const char *path; uint32_t frames; const uint32_t *hashes; } clip_t;", ""]

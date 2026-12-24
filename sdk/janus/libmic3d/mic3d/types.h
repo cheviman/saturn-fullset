@@ -430,6 +430,24 @@ static_assert(sizeof(texture_t) == 4);
  * have no limit of their own: two rows of points are held, however many */
 #define TEXTURE_PIECES_COLUMNS_MAX 8
 
+/** A lookup table of a group of lamps (#1010), as satasset writes them in
+ * <symbol>_lamps_<group>: where it is, what the group's light gives the faces
+ * drawn with it, and its colours with the group at its most. lamp_group_set
+ * (mic3d.h) writes it for a level */
+typedef struct lamp_table {
+    /** Its place in VDP1 VRAM, in CMDCOLR's 8 bytes, counted from the start of <symbol>_characters. */
+    uint16_t vram_index;
+    /** The part of the colours that is the group's, a channel, 0 to 31. */
+    rgb1555_t light;
+    /** The 16 colours; one of 0 is the transparent code. */
+    rgb1555_t colors[16];
+} lamp_table_t;
+
+static_assert(sizeof(lamp_table_t) == 36);
+
+/** The most of a group's level: its lamps lit as satasset baked them */
+#define LAMP_LEVEL_MAX 256
+
 /** A texture's character cut in pieces of one size, for a face drawn as
  * columns x rows faces, each with its own piece (#147). They follow one
  * another in VDP1 VRAM down each column, the left column first, stride 8-byte

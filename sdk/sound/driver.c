@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.7.3
+ *    Version:      0.9.0
  *    Created:      23-11-2026
- *    Modified:     23-12-2026
+ *    Modified:     24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -631,7 +631,7 @@ song_long(uint32_t a)
 #define SONG_OWNER_NONE		0xFF
 
 static uint32_t song_base;
-static uint32_t song_events;
+static uint32_t song_loop_to;	/* the event a play with the loop goes back to: the one after LOOP, or the first (#707) */
 static uint32_t song_next;
 static int32_t song_wait;	/* 1/256 of a sample at the tempo as written: the time left before the event at song_next */
 static uint32_t song_tracks_off;
@@ -743,12 +743,26 @@ song_execute(void)
 
 		case SCSP_SONG_OP_END:
 			if (song_loop) {
-				song_next = song_events;
+				song_next = song_loop_to;
 			} else {
 				song_key_off_voices();
 				song_active = 0;
 				return;
 			}
+			break;
+
+		case SCSP_SONG_OP_LOOP:
+			song_next += SCSP_SONG_EVENT_SIZE;
+			song_loop_to = song_next;
+			break;
+
+		case SCSP_SONG_OP_ONCE:
+			if (!song_loop) {
+				song_key_off_voices();
+				song_active = 0;
+				return;
+			}
+			song_next += SCSP_SONG_EVENT_SIZE;
 			break;
 
 		default:
@@ -783,8 +797,8 @@ song_command(uint16_t op, const volatile uint16_t *entry)
 		song_key_off_voices();
 
 		song_base = base;
-		song_events = base + song_long(base + SCSP_SONG_H_EVENTS);
-		song_next = song_events;
+		song_next = base + song_long(base + SCSP_SONG_H_EVENTS);
+		song_loop_to = song_next;
 		song_first = first;
 		song_voices = voices;
 		song_loop = entry[SCSP_SOUND_E_FLAGS / 2] & SCSP_SOUND_F_LOOP;
@@ -853,6 +867,48 @@ song_service(void)
 		song_wait -= (int32_t)SCSP_SONG_TICK_SAMPLES * song_tempo;
 }
 
+/* The slot's TL and DIPAN, while it plays or not (ST-077-R2 p. 72, 86). */
+static void
+level_set(uint16_t slot, uint16_t level, uint16_t pan)
+{
+	SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = level & SCSP_TL_MASK;
+	direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
+		| ((pan & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
+}
+
+/* CHANGE (#999): the pitch, the level and place, or both, of the entry's slots. The slot's $10 is one word, so OCT and FNS
+ * change together, and nothing else of the slot is written: its address goes on from where it is (p. 73). A wrong
+ * count or slot refuses the entry before anything is written. */
+static bool
+change(const volatile uint16_t *entry)
+{
+	const uint16_t count = entry[SCSP_SOUND_E_CHANGES / 2];
+	const volatile uint16_t * const changes = &entry[SCSP_SOUND_E_CHANGES_AT / 2];
+
+	if (count == 0 || count > SCSP_SOUND_CHANGES_MAX)
+		return false;
+
+	for (uint16_t i = 0; i < count; i++) {
+		if ((changes[(i * SCSP_SOUND_CHANGE_SIZE + SCSP_SOUND_C_SLOT) / 2] & SCSP_SOUND_C_SLOT_MASK) >= SCSP_SLOT_COUNT)
+			return false;
+	}
+
+	for (uint16_t i = 0; i < count; i++) {
+		const volatile uint16_t * const c = &changes[(i * SCSP_SOUND_CHANGE_SIZE) / 2];
+		const uint16_t what = c[SCSP_SOUND_C_SLOT / 2];
+		const uint16_t slot = what & SCSP_SOUND_C_SLOT_MASK;
+
+		if (what & SCSP_SOUND_CHANGE_PITCH)
+			SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = c[SCSP_SOUND_C_PITCH / 2];
+		if (what & SCSP_SOUND_CHANGE_LEVEL) {
+			const uint16_t level = c[SCSP_SOUND_C_LEVEL / 2];
+
+			level_set(slot, level, level >> 8);
+		}
+	}
+	return true;
+}
+
 /* Execute one entry of the queue (scsp/sound.h): true if it was executed, false if it was refused. */
 static bool
 execute(const volatile uint16_t *entry)
@@ -882,11 +938,11 @@ execute(const volatile uint16_t *entry)
 		return true;
 
 	case SCSP_SOUND_OP_LEVEL:
-		/* The slot's TL and DIPAN, while it plays or not (ST-077-R2 p. 72, 86). */
-		SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_TL_MASK;
-		direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
-			| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
+		level_set(slot, entry[SCSP_SOUND_E_LEVEL / 2], entry[SCSP_SOUND_E_PAN / 2]);
 		return true;
+
+	case SCSP_SOUND_OP_CHANGE:
+		return change(entry);
 
 	case SCSP_SOUND_OP_EFFECT:
 		/* The slot's EFSDL and EFPAN: the level of its EFREG or external input to the DAC, and where it goes

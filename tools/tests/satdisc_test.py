@@ -4,10 +4,11 @@ Name:         satdisc_test.py
 Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox, and for the folders and Joliet
               names of #195 a reader of our own written from ECMA-119 and the Joliet specification; the full
               ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own;
+              the files' order of #912 against that reader's extents;
               the directory records' dates of #315 against that reader and, where it is installed, osirrox's.
-Version:      0.4.1
+Version:      0.5.0
 Created:      17-11-2026
-Modified:     30-11-2026
+Modified:     24-12-2026 (0.5.0: the files' order, #912); 30-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -194,10 +195,11 @@ def full_name(name, is_dir):
 	return f"{d_chars(base, 30 - keep)}.{d_chars(ext, keep)};1"
 
 
-def read_tree(image, joliet):
+def read_tree(image, joliet, extents=None):
 	"""Our own reader of a volume's tree, written from ECMA-119 (9.1 directory records, 9.4 path tables) and the
 	Joliet specification, independent of satdisc's code: {path: bytes} for files and the set of folders, from
-	the directory records; and the path tables' folders, (L, M), each {path: extent}, checked to agree."""
+	the directory records; and the path tables' folders, (L, M), each {path: extent}, checked to agree. extents, when
+	given, gets each file's (first sector, sectors), an empty file taking one."""
 	vd = None
 	for sector in range(16, 32):
 		d = image[sector * 2048:(sector + 1) * 2048]
@@ -229,6 +231,8 @@ def read_tree(image, joliet):
 					walk(ext, size, full)
 				else:
 					files[full] = image[ext * 2048:ext * 2048 + size]
+					if extents is not None:
+						extents[full] = (ext, max(1, (size + 2047) // 2048))
 			off += n
 
 	root = vd[156:190]
@@ -347,6 +351,7 @@ def check_tree(satdisc_path, tmp, env):
 	refused = {
 		"collision": ({"a-b.bin": 1, "a_b.bin": 1}, "A_B.BIN"),
 		"folder-first": ({"0data/x.bin": 1}, "0data"),
+		"file-first": ({"01TITLE.BIN": 1}, "01TITLE.BIN"),
 		"too-deep": ({"deep/a/b/c/d/e/f/g/leaf.bin": 1}, "g"),
 		"joliet-long": ({"x" * 61 + ".bin": 1}, "x" * 61),
 	}
@@ -361,6 +366,84 @@ def check_tree(satdisc_path, tmp, env):
 		res = run_satdisc(satdisc_path, "iso", str(d), str(ip), str(out), case)
 		if res.returncode != 1 or holds not in res.stderr:
 			failures.append(f"satdisc iso must refuse {case} (exit 1, naming {holds!r}); exit {res.returncode}, {res.stderr.strip()!r}")
+	return failures
+
+
+def check_order(satdisc_path, tmp, env):
+	"""satdisc iso --order (#912): the files the order names follow one another, after the program; the rest keep their
+	order; the directories' records and every file's bytes are the disc's without it, in both volumes. The control is
+	that disc, whose files must not be in the order asked for. And the orders satdisc refuses."""
+	failures = []
+	ip = tmp / "IP.BIN"
+	ip.write_bytes(bytes(4352))
+	src = tmp / "order"
+	for rel, size in TREE.items():
+		p = src / rel
+		p.parent.mkdir(parents=True, exist_ok=True)
+		p.write_bytes(os.urandom(size))
+	out = tmp / "order-out"
+	out.mkdir()
+	# Files of folders and of the root by turns, in no order of names.
+	order = sorted((rel for rel in TREE if rel != "A.BIN"), key=lambda rel: rel[::-1])[:5]
+	listing = tmp / "order.txt"
+
+	def image(name, lines, newline="\n"):
+		listing.write_text("".join(line + newline for line in lines), encoding="utf-8", newline="")
+		return run_satdisc(satdisc_path, "iso", *(("--order", str(listing)) if lines else ()), str(src), str(ip), str(out),
+			name, env=env)
+
+	def chained(extents, first):
+		"""Whether the order's files follow one another, the first right after the file first."""
+		at = sum(extents[first])
+		for rel in order:
+			if extents[rel + ";1"][0] != at:
+				return False
+			at = sum(extents[rel + ";1"])
+		return True
+
+	read = {}
+	for name, lines, newline in (("plain", [], ""), ("ordered", order, "\n"), ("crlf", order, "\r\n")):
+		res = image(name, lines, newline)
+		if res.returncode != 0:
+			return [f"satdisc iso of {name} exited {res.returncode}: {res.stderr.strip()}"]
+		data = (out / f"{name}.iso").read_bytes()
+		extents = {}
+		# The Joliet tree has the names of the folder, which the order's are.
+		joliet = read_tree(data, True, extents)
+		read[name] = (joliet, read_tree(data, False), extents, data)
+	if chained(read["plain"][2], "A.BIN;1"):
+		failures.append("the control: the disc with no order has its files in the order asked for")
+	if not chained(read["ordered"][2], "A.BIN;1"):
+		failures.append(f"with --order the files {order} don't follow A.BIN and one another: {read['ordered'][2]}")
+	if read["crlf"][3] != read["ordered"][3]:
+		failures.append("an order with CRLF line ends gives another image")
+	for at, what in ((0, "Joliet"), (1, "primary")):
+		if read["plain"][at][0] != read["ordered"][at][0] or list(read["plain"][at][0]) != list(read["ordered"][at][0]):
+			failures.append(f"the order changes the {what} tree's files or their records' order")
+	rest = [[k for k, _ in sorted(read[n][2].items(), key=lambda kv: kv[1]) if k[:-2] not in order] for n in ("plain", "ordered")]
+	if rest[0] != rest[1]:
+		failures.append(f"the files the order doesn't name are {rest[1]}, not in the order they had: {rest[0]}")
+	extents = read["ordered"][2]
+	at = min(e for e, _ in extents.values())
+	for _, (e, n) in sorted(extents.items(), key=lambda kv: kv[1]):
+		if e != at:
+			failures.append("with --order the files leave a gap or overlap")
+			break
+		at = e + n
+	# The program where the order puts it, when it names it.
+	res = image("program", [order[0], "A.BIN"])
+	extents = {}
+	if res.returncode == 0:
+		read_tree((out / "program.iso").read_bytes(), True, extents)
+	if res.returncode != 0 or extents["A.BIN;1"][0] != sum(extents[order[0] + ";1"]):
+		failures.append(f"an order that names A.BIN second doesn't put it there: exit {res.returncode}, {extents}")
+	folder = next(rel for rel in TREE if "/" in rel).split("/")[0]
+	for case, lines, holds in (("a name that isn't on the disc", [order[0], "NOT/THERE.BIN"], "NOT/THERE.BIN"),
+			("a folder", [folder], folder), ("a file twice", [order[0], order[1], order[0]], order[0])):
+		res = image("refused", lines)
+		if res.returncode != 1 or holds not in res.stderr or (out / "refused.iso").exists():
+			failures.append(f"satdisc iso must refuse an order with {case}, naming {holds!r}: exit {res.returncode}, "
+				f"{res.stderr.strip()!r}")
 	return failures
 
 
@@ -669,6 +752,16 @@ def main():
 			return 1
 		print("ok: satdisc writes folders and names that aren't 8.3 (#195): the Joliet tree and the primary one read "
 			"back as their sources, path tables included" + ("" if shutil.which("xorriso") else " (xorriso not installed)"))
+		# The files' order of #912, with our reader.
+		with tempfile.TemporaryDirectory() as tmpdir:
+			env = os.environ.copy()
+			env["SOURCE_DATE_EPOCH"] = "820497600"
+			failures = check_order(str(Path(sys.argv[1]).resolve()), Path(tmpdir), env)
+		if failures:
+			for f in failures:
+				print(f)
+			return 1
+		print("ok: satdisc iso --order lays the files out in the order given, after the program (#912)")
 		# The full ISO 9660 names of #248: our reader everywhere, xorrisofs's names where it is installed.
 		with tempfile.TemporaryDirectory() as tmpdir:
 			env = os.environ.copy()

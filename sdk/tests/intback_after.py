@@ -5,9 +5,10 @@ Description:  The test of smpc_peripheral_intback_t's after_callbacks (#835): bu
               against a reference build of the SDK, runs them on the native emulator and reads each field's INTBACK
               from --events: one after a callback that ended before the V-blank-out, in ST-169-R1's window, and none
               after one that ran past it.
-Version:      0.1.1
+Version:      0.1.2
 Created:      16-12-2026
-Modified:     17-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.1.2: the V-blank-out where the console raises it, #551),
+              17-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               16-12-2026
 Author:       Sebastian Toyos
 
@@ -39,8 +40,10 @@ FRAMES = 940
 # The event range passed to --events, the last 60 frames
 EVENT_START = 880
 EVENT_END = 940
-# The V-blank-out after the V-blank-in, TV_320x224 NTSC, spec/sgl/system.md
-VBLANK_OUT = 66612
+# The V-blank-out's interrupt after the V-blank-in, TV_320x224 NTSC: in the blank's last line, where a handler of the
+# console's reads VCNT 511 (#604), 38 lines of 1,708 cycles. spec/sgl/system.md's 66,612 is of a native before
+# cheviman/saturn-chevoz#297, which raised it a line later (#551).
+VBLANK_OUT = 64904
 # 300 us from the V-blank-in (ST-169-R1 p.56, acquisition time optimized) at 26.8741 MHz
 HOLD = 8062
 # 50 us, the send itself (smpc_peripheral.c's INTBACK_SEND_US): a callback that ends that near the V-blank-out may

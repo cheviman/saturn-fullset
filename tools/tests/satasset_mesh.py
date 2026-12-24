@@ -5,10 +5,14 @@
                   depfile satasset's `mesh` command must produce from them, and the cases: two models compared
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
-                  satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py.
-    Version:      0.6.0
+                  satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py; the light (#957)
+                  through satasset_mesh_light.py.
+    Version:      0.9.0
     Created:      21-11-2026
-    Modified:     24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
+    Modified:     24-12-2026 (0.9.0: the light a model carries, satasset_mesh_light.py, #957)
+                  24-12-2026 (0.8.0: the cases without --optimize, and satasset_mesh_optimize.py's, #699)
+                  24-12-2026 (0.7.0: the colour modes, satasset_mesh_colors.py, #704)
+                  24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
                   21-12-2026 (0.5.0: each face's normal, in whole numbers, and the other winding's control, #618)
                   18-12-2026 (0.4.0: each face's material and expected_files's sorts, for the sort types, #894)
     Author:       Sebastian Toyos
@@ -858,7 +862,17 @@ def _bound_cases(run, tmp, fails):
 
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
-	fails = []
+	import satasset_mesh_light
+	import satasset_mesh_optimize
+	# The faces paired and merged (#699), a textured glTF, and a model's light (#957), each against its own reference.
+	fails = satasset_mesh_optimize.check(run, tmp) + satasset_gltf.check_optimized(run, tmp)
+	fails += satasset_mesh_light.check(run, tmp)
+	# The rest is the mesh with a face for each of the file's, which this module's reference writes byte for byte.
+	satasset = run
+
+	def run(*args):
+		return satasset(*args, "--optimize", "none")
+
 	if _fix16(0.5 / 65536) != 1 or _fix16(-0.5 / 65536) != -1 or _color(1.0, 0.0, 0.5) != 0x8000 | 16 << 10 | 31:
 		fails.append("this test's own arithmetic is wrong")
 
@@ -979,6 +993,7 @@ def check(run, tmp):
 
 	# The textured faces (#140).
 	_textured_cases(run, tmp, fails)
+	fails += satasset_mesh_texture.check(run, tmp)
 
 	# An input that is not there: exit 1, the reference need not be asked.
 	r = run("mesh", "nope.obj", "nope.c", "nope.h", "nope")

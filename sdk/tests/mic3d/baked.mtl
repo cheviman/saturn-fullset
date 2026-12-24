@@ -1,0 +1,16 @@
+newmtl floor
+Kd 0.8 0.75 0.6
+newmtl back
+Kd 0.55 0.65 0.8
+newmtl top
+Kd 0.9 0.5 0.3
+newmtl front
+Kd 0.9 0.5 0.3
+newmtl right
+Kd 0.9 0.5 0.3
+newmtl left
+Kd 0.9 0.5 0.3
+newmtl behind
+Kd 0.9 0.5 0.3
+newmtl wall
+map_Kd baked.png

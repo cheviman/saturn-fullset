@@ -5,9 +5,11 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.4.1
+Version:      0.6.0
 Created:      30-11-2026
-Modified:     16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
+              24-12-2026 (0.5.0: each wait has its own marks, and an interrupt at a wait's edge is measured, #555),
+              16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: the discs in threads, --jobs, the run's standard per thread, #612; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -36,19 +38,24 @@ are each a tick (8 cycles) wide. The meter reads its count once for each change 
 the program's marks. Each change can move that edge by the read and as much again. The read (C) is measured in the
 same run, from its own pair of marks. So:
 - a part: 16 cycles + 2C for each change: those of the frame's marks and UNMARKED_CHANGES more, which have none:
-  two each in vdp1_sync_render's wait, the sprite draw end handler and the copy of the text, and two each between
-  the two calls of the program's two marked waits. The first count left out those last four. Every run passed
-  without them, but with VCNT as #357 asks it was by 22 cycles. The rule didn't change;
+  two each in vdp1_sync_render's wait, the sprite draw end handler and the copy of the text;
+- an interrupt with no mark (the list's DMA end, the sprite draw end) taken within 2C of a wait's mark, at its edge:
+  the meter may have it on one side and the reference on the other. What it took, measured by the frame's own events
+  (from the interrupt to the BIOS giving the SCU's mask back at its exit), is added to the work's and the wait's
+  tolerance in that frame, and only in it (#555). //? The FRT's overflow interrupt isn't the SCU's and writes no
+  mask: what it takes isn't measured, and a frame with it at an edge has no more tolerance. Nor is one taken inside
+  vdp1_sync_render's own wait seen, some 140 cycles with no marks of the program's: none has been;
 - the frame: 16 + 2 x 2C, as it has two edges;
 - the slave: the same;
 - the VDP1: 16 + 2 x 2C, plus the interrupt's own latency where an interrupt gives the edge (from the instant in
   the reference to the first mark in its handler).
-//? The native's FRT has no TEMP register (#313), so a read of FRC across a carry of its lower byte is 256 ticks low.
-In the meter, that read moves 256 ticks between the two parts it divides. The program looks for such reads first
-(TEST_TORN_READS). Only if it finds any, a figure out of its tolerance passes when moving exactly 256 ticks back
-puts it inside. Each one is listed, and there can't be more than that rate explains. Once #313 is fixed the program
-finds none, and nothing is allowed.
+A read of FRC across a carry of its lower byte is 256 ticks low where the FRT has no TEMP register, or where an
+interrupt reads FRC between the two bytes (#313, #837): the program looks for such reads (TEST_TORN_READS), and one
+is a failure (#853).
 The microseconds on the screen are exact: they are the recorded ticks', by the SMPC manual's clock (ST-169-R1 p. 3).
+
+THE WALKS (#605). perf_meter_walks counts, in a copy of Janus's tlsf.c, how often one page of the meter walks each heap:
+the three the page shows once each, and Janus's own never. It needs the cartridge, so it takes ram-1m if --cart is none.
 
 THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names:
 - stale: the load changes and the meter doesn't see it. The program keeps the first frame's times, and reads the
@@ -56,7 +63,8 @@ THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names
 - wrong_counter: the library reads the FRT's FRC alone, 16 bits with no wraps. Every frame over 65536 ticks is a
   whole number of them short;
 - colours: hiding the text doesn't give the program its 16 colours back;
-- shown: the last dump is taken with the text still shown, as A isn't pressed again.
+- shown: the last dump is taken with the text still shown, as A isn't pressed again;
+- walks: each memory row walks every heap, as before #605.
 
     py sdk/tests/perf_meter.py <repository's build of the sdk> [--control NAME] [--keep FOLDER] [--build-only]
         [--cart ram-1m|ram-4m|none] [--jobs N] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -108,15 +116,12 @@ EDGES = 2 * TICK
 FRC_WRAP = 0x10000
 # How near a whole number of wraps a missing total is: 1/8 of one, far over any tolerance of a frame's.
 WRAP_EDGE = FRC_WRAP // 8
-# A read of FRC with no TEMP register is this many ticks low (#313), and how many of them pass for each expected,
-# and besides.
-TORN_TICKS = 0x100
-TORN_FACTOR, TORN_BESIDES = 3, 3
 # What a change of part can move its edge by, in reads of the count.
 READS_A_CHANGE = 2
-# Changes of part with no mark, two each: vdp1_sync_render's wait, the sprite draw end handler, the copy of the text,
-# and between the two calls of each of the two marked waits (times.c, _step_frame).
-UNMARKED_CHANGES = 10
+# Changes of part with no mark, two each: vdp1_sync_render's wait, the sprite draw end handler and the copy of the text.
+# Until #555 the two calls of each of the program's two waits had none between them, four more: an interrupt there was
+# the reference's wait and the meter's work, 480 cycles that no change's tolerance is for.
+UNMARKED_CHANGES = 6
 
 # The clock at 320 dots, the mode the discs set, NTSC's and PAL's (ST-169-R1 p. 3, table 1.1; cpu/frt.h's
 # CPU_CLOCK_NTSC_320_HZ and CPU_CLOCK_PAL_320_HZ): the meter turns ticks into microseconds by the console's own.
@@ -135,10 +140,13 @@ _standard = _Standard()
 T0C = 0x05FE0090
 DMA2_FIRST, DMA2_LAST = 0x05FE0040, 0x05FE005F
 DSTA = 0x05FE007C
+# The SCU's interrupt mask: the BIOS writes it as it takes one of the SCU's interrupts and gives it back at its exit.
+IMS = 0x05FE00A0
 PTMR = 0x05D00004
 PTMR_PLOT, PTMR_AUTO = 1, 2
 # The SCU's vectors (the SCU manual's Table 2.1).
 VBLANK_IN, VBLANK_OUT, SPRITE_END = 0x40, 0x41, 0x4D
+SCU_VECTORS = range(0x40, 0x60)
 
 # perf_meter_mark_t and the character each shows (perf_meter.h).
 UNKNOWN, NONE, EXACT, AT_MOST, AT_LEAST = range(5)
@@ -176,6 +184,11 @@ VDP1_CHAR_BLOCK = 32
 LOOP_CYCLES = 8
 LOOP_TOLERANCE = 0.01
 
+# The walks of one page by heap, in mm_stats_type_t's order (mm/mm_stats.h): Janus's own isn't on the page. walks.c shows
+# one page and is done well before this frame.
+WALKS = [("Janus's own heap", 0), ("the program's heap", 1), ("low work RAM's heap", 1), ("the cartridge's heap", 1)]
+WALKS_FRAME = 1000
+
 # screen.c's dumps, by the frames they are taken at, and the presses of A between them.
 SCREEN_BEFORE, SCREEN_SHOWN, SCREEN_AFTER = 1180, 1300, 1420
 SCREEN_PRESSES = (1190, 1310)
@@ -209,6 +222,11 @@ CONTROLS = {
 	"shown": ("perf_meter_screen", [
 		r"FAIL screen: hidden again, the VDP2's registers: \d+ bytes differ, from 21H to 21H$",
 		r"FAIL screen: hidden again, colour RAM: \d+ bytes differ, from FE0H to FFFH$"]),
+	"walks": ("perf_meter_walks_all", [
+		r"FAIL walks: a page walks Janus's own heap 3 times, not 0$",
+		r"FAIL walks: a page walks the program's heap 3 times, not 1$",
+		r"FAIL walks: a page walks low work RAM's heap 3 times, not 1$",
+		r"FAIL walks: a page walks the cartridge's heap 3 times, not 1$"]),
 }
 
 
@@ -217,15 +235,6 @@ class Report:
 
 	def __init__(self):
 		self.fails = []
-		self.torn_rate = 0
-		self.torn_found = []
-
-	def torn(self, what, error, tolerance):
-		"""Whether a read of FRC 256 ticks low explains an error, in cycles, in a machine that has them."""
-		if not self.torn_rate or min(abs(error - TORN_TICKS * TICK), abs(error + TORN_TICKS * TICK)) > tolerance:
-			return False
-		self.torn_found.append(what)
-		return True
 
 	def ok(self, text):
 		print("ok   " + text)
@@ -317,7 +326,7 @@ def build(args, base):
 # ============================================================================
 def run_times(run, cue, out, cart):
 	"""Runs a figures disc, with that cartridge in the slot. The events that count, in order: (mc, kind, value),
-	kind one of "frame" (the frame's end), "irq", "mark", "ptmr" and "dma2". --events prints every register access,
+	kind one of "frame" (the frame's end), "irq", "mark", "ims", "ptmr" and "dma2". --events prints every register access,
 	some hundred megabytes, so it is read as it comes."""
 	out.mkdir(parents=True, exist_ok=True)
 	pal = _standard.pal = Path(run.bios).name == framecheck.BIOS_FILES["eur"]
@@ -341,6 +350,8 @@ def run_times(run, cue, out, cart):
 				address, value, mc = int(m.group(2), 16), int(m.group(3), 16), int(m.group(4))
 				if address == T0C and m.group(1) == "w":
 					events.append((mc, "mark", value))
+				elif address == IMS and m.group(1) == "w":
+					events.append((mc, "ims", value))
 				elif address == PTMR and m.group(1) == "w":
 					events.append((mc, "ptmr", value))
 				elif DMA2_FIRST <= address <= DMA2_LAST or address == DSTA:
@@ -362,11 +373,14 @@ class Reference:
 		self.n = names
 		self.kinds = {names["TEST_MARK_" + k]: k for k in
 			("WAIT_IN", "WAIT_OUT", "UPDATE_IN", "UPDATE_OUT", "IRQ_IN", "IRQ_OUT", "COST")}
+		self.costs = self._costs(events)
+		self.edges = self._edges(events)
+		# Only _edges reads the SCU's mask: the rest looks at what follows an interrupt or a mark.
+		events = [e for e in events if e[1] != "ims"]
 		first = next(i for i, e in enumerate(events) if e[1] == "mark" and self.kind(e) == "UPDATE_IN")
 		self.all = events
 		self.frames = self._frames(events[first:])
 		self.drawings = self._drawings(events)
-		self.costs = self._costs(events)
 		self.entry_without = self._entry(events[:first])
 		self.entry_with = self._entry(events[first:])
 
@@ -387,6 +401,34 @@ class Reference:
 			wrote = wrote or value != DSTA
 			end = mc
 		return end if wrote else None
+
+	def _edges(self, events):
+		"""The interrupts with no mark taken at a wait's edge, within a change's 2C of its mark: (when, what it took)."""
+		near = READS_A_CHANGE * self.costs[self.n["TEST_COST_COUNT_GET"]]
+		found, wait_in, irq = [], None, None
+		# An interrupt that has ended and whose mark may still come: its end and what it took.
+		ended = None
+		for mc, kind, value in events:
+			if kind == "irq":
+				# One inside another is in the first one's time.
+				if irq is None and value in SCU_VECTORS and value not in (VBLANK_IN, VBLANK_OUT):
+					irq = [mc, 0]
+			elif kind == "ims" and irq is not None:
+				irq[1] += 1
+				if irq[1] == 2:
+					start, took = irq[0], mc - irq[0]
+					ended = (mc, took)
+					if wait_in is not None and start - wait_in <= near:
+						found.append((start, took))
+						ended = None
+					irq = None
+			elif kind == "mark":
+				name = self.kind((mc, kind, value))
+				if name == "WAIT_OUT" and ended is not None and mc - ended[0] <= near:
+					found.append((ended[0], ended[1]))
+				if name in ("WAIT_IN", "WAIT_OUT"):
+					wait_in, ended = mc if name == "WAIT_IN" else None, None
+		return found
 
 	def _frames(self, events):
 		frames = []
@@ -425,6 +467,7 @@ class Reference:
 				if frame is not None:
 					frame["end"] = mc
 					frame["total"] = mc - frame["start"]
+					frame["edge"] = sum(took for at, took in self.edges if frame["start"] < at <= mc)
 					frames.append(frame)
 				frame = {"start": mc, "number": self.number(event), "fields": 0, "marks": 0, "copy": None,
 					"work": 0, "sync": 0, "wait": 0, "meter": 0}
@@ -599,19 +642,16 @@ def check_parts(report, names, steps, reference, frames, read):
 		texts, bad, worst = [], [], {}
 		for f in compared:
 			ref = reference.frames[f]
-			# One read of FRC moves 256 ticks from a part to another, or to the next frame, which the total shows.
-			moved = []
 			for part in TIMES[:5]:
 				time = frames[f][part]
 				changes = 2 if part == "total" else ref["marks"] + UNMARKED_CHANGES
 				tolerance = EDGES + changes * READS_A_CHANGE * read
+				if part in ("work", "wait"):
+					tolerance += ref["edge"]
 				error = cycles(time) - ref[part]
 				if time["mark"] != EXACT:
 					bad.append(f"frame {f}'s {part} is {MARK_NAMES[time['mark']]}")
 				elif abs(error) > tolerance:
-					if len(moved) < 2 and report.torn(f"frame {f}'s {part}", error, tolerance):
-						moved.append(part)
-						continue
 					bad.append(f"frame {f}'s {part}: meter {cycles(time)}, emulator {ref[part]}, tolerance {tolerance}")
 				if abs(error) > worst.get(part, (-1,))[0]:
 					worst[part] = (abs(error), cycles(time), ref[part], tolerance)
@@ -627,7 +667,10 @@ def check_parts(report, names, steps, reference, frames, read):
 			report.fail(f"master {step['name']}: " + "; ".join(bad[:4]) + (f"; {len(bad) - 4} more" if len(bad) > 4 else ""))
 		else:
 			report.ok(f"master {step['name']}, {reference.frames[compared[0]]['fields']} fields, the worst of "
-				f"{len(compared)} frames, meter/emulator in cycles: " + ", ".join(texts))
+				f"{len(compared)} frames, meter/emulator in cycles: " + ", ".join(texts)
+				+ ("; interrupts at a wait's edge, cycles by frame: "
+				+ ", ".join(f"{f}: {reference.frames[f]['edge']}" for f in compared if reference.frames[f]["edge"])
+				if any(reference.frames[f]["edge"] for f in compared) else ""))
 
 
 def jobs_unknown(names, steps, frames):
@@ -685,8 +728,7 @@ def check_slave(report, names, steps, frames, loads, read):
 			elif mark == EXACT:
 				if expected is None:
 					bad.append("--sci-out has too few characters")
-				elif abs(cycles(time) - expected) > tolerance and not report.torn(
-						f"frame {at + k}'s slave", cycles(time) - expected, tolerance):
+				elif abs(cycles(time) - expected) > tolerance:
 					bad.append(f"frame {at + k}: meter {cycles(time)}, emulator {expected}")
 				values.append(f"{cycles(time)}/{expected}")
 			both.append((expected or 0, cycles(time) if time["mark"] == EXACT else 0))
@@ -724,8 +766,7 @@ def check_vdp1(report, names, steps, reference, frames, read):
 			marks = (AT_LEAST,) if drawing["how"] == "cut" else (EXACT, AT_MOST)
 			if time["mark"] not in marks:
 				bad.append(f"frame {f} is {MARK_NAMES[time['mark']]}, and the drawing was {drawing['how']}")
-			elif abs(cycles(time) - expected) > tolerance and not report.torn(
-					f"frame {f}'s vdp1", cycles(time) - expected, tolerance):
+			elif abs(cycles(time) - expected) > tolerance:
 				bad.append(f"frame {f}: meter {cycles(time)}, emulator {expected}, tolerance {tolerance}")
 			values.append(f"{MARK_CHARS.get(time['mark'], '?')}{cycles(time)}/{expected} (+-{tolerance})")
 		at += step["frames"]
@@ -882,7 +923,6 @@ def times(report, names, steps, run, disc, out, build_dir, entries, cart):
 	reference = Reference(names, events)
 	vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
 	zones, frames, torn = read_record(names, vram)
-	report.torn_rate = torn / names["TEST_TORN_READS"]
 	want = sum(step["frames"] for step in steps)
 	if len(frames) != want or len(reference.frames) < want:
 		raise RuntimeError(f"{len(frames)} frames recorded and {len(reference.frames)} in the events, not {want}")
@@ -900,13 +940,8 @@ def times(report, names, steps, run, disc, out, build_dir, entries, cart):
 	check_vdp1(report, names, steps, reference, frames, read)
 	check_load(report, names, steps, reference, frames, read, slave)
 
-	reads = sum(frame["marks"] + UNMARKED_CHANGES for frame in reference.frames[:want])
-	most = TORN_FACTOR * report.torn_rate * reads + (TORN_BESIDES if torn else 0)
-	# The two parts a read divides are two figures, and the program's other reads are about the changes of part.
-	found = len({what.split("'")[0] for what in report.torn_found})
-	report.check(found <= most, f"torn reads (#313): {torn} of {names['TEST_TORN_READS']} reads of FRC went back, "
-		f"and they explain {found} frames of at most {most:.1f}: " + (", ".join(report.torn_found) or "none"),
-		f"torn reads (#313): {found} frames are explained by them, over {most:.1f}: " + ", ".join(report.torn_found))
+	report.check(torn == 0, f"torn reads (#313): none of {names['TEST_TORN_READS']} reads of FRC went back",
+		f"torn reads (#313): {torn} of {names['TEST_TORN_READS']} reads of FRC went back")
 
 	end = symbol(entries, build_dir / (disc + ".elf"), "___end") - HWRAM
 	high = (out / f"wh_cpp_{DUMP_FRAME}.bin").read_bytes()
@@ -1002,6 +1037,29 @@ def screen(report, run, disc, out, build_dir, control):
 		f"meter ({distinct} colours)")
 
 
+# ============================================================================
+#   THE WALKS OF THE HEAPS
+# ============================================================================
+def walks(report, names, run, disc, out, build_dir, cart):
+	out.mkdir(parents=True, exist_ok=True)
+	code, lines, stderr = framecheck.run_emulator(run, build_dir / (disc + ".cue"), WALKS_FRAME, out / "frame.png", None,
+		out / "dump", extra_args=["--cart", cart if CART_SIZES[cart] else "ram-1m"])
+	if code != 0:
+		raise RuntimeError(f"{disc}: exit {code}: " + " ".join(lines) + stderr[-500:])
+	vram = (out / "dump" / "vdp2-vram.bin").read_bytes()
+
+	def word(i):
+		at = names["TEST_RECORD_OFFSET"] + 4 * i
+		return int.from_bytes(vram[at:at + 4], "big")
+
+	if word(names["TEST_W_DONE"]) != names["TEST_DONE"]:
+		raise RuntimeError(f"{disc} never wrote its record in {WALKS_FRAME} frames")
+	for t, (heap, want) in enumerate(WALKS):
+		got, blocks = (word(names["TEST_W_WALKS"] + names["TEST_WALK_WORDS"] * t + k) for k in range(2))
+		report.check(got == want, f"walks: a page walks {heap} {got} times, {blocks} blocks",
+			f"walks: a page walks {heap} {got} times, not {want}")
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The performance meter's test (issue #29).")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
@@ -1040,7 +1098,7 @@ def main():
 			return 0
 
 		discs = [CONTROLS[args.control][0]] if args.control else [
-			"perf_meter_times", "perf_meter_screen", "perf_meter_screen_mode0"]
+			"perf_meter_times", "perf_meter_walks", "perf_meter_screen", "perf_meter_screen_mode0"]
 
 		# A disc is a piece (#612): its own folder (run-<disc>) and its own report, the reports' FAIL lines added up
 		# in the discs' order. A disc that can't be read ends the test, as the loop's return did.
@@ -1051,6 +1109,8 @@ def main():
 			try:
 				if disc.startswith("perf_meter_screen"):
 					screen(own, run, disc, out, build_dir, args.control)
+				elif disc.startswith("perf_meter_walks"):
+					walks(own, names, run, disc, out, build_dir, args.cart)
 				else:
 					times(own, names, steps, run, disc, out, build_dir, entries, args.cart)
 			except (RuntimeError, OSError, StopIteration) as e:

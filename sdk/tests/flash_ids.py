@@ -109,8 +109,8 @@ def build_disc(entries, project, build_dir, extra=()):
 		if entries.get(name):
 			configure.append(f"-D{name}={entries[name]}")
 	configure += list(extra)
-	# The reference tree's Janus, built once per tree, unless these options change it (#622): after extra, as save.py's
-	# disc without libjanus's asserts gives LIBJANUS_DEBUG_RELEASE there, and builds its own.
+	# The reference tree's Janus, built once per tree (#622), and once per set of Janus options (#675): after extra, as
+	# save.py's disc without libjanus's asserts gives LIBJANUS_DEBUG_RELEASE there.
 	configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 	for cmd in (configure, [cmake, "--build", str(build_dir)]):
 		r = subprocess.run(cmd, capture_output=True, text=True)

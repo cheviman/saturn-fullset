@@ -5,9 +5,9 @@
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      18-11-2026
- *    Modified:     21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     24-12-2026 (0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -1122,17 +1122,66 @@ static int write_diff(const char *path, int w, int h, const unsigned char *rgba,
 	return rc;
 }
 
-/* janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]: the check sdk/tests/framecheck.py runs.
+/* What a frame that fails leaves for whoever reads the run and not the console (#690), in a folder that is there:
+   expected.png, obtained.png, diff.png, and report.json, how many pixels differ and the first and last column and row
+   they are in. A frame of another size than its reference has no pixels to compare: pixels is -1, the expected picture
+   the reference and the diff the frame. 0, or -1. */
+static int write_report(const char *folder, const fc_expected *e, int w, int h, const unsigned char *rgba,
+	const unsigned char *marks)
+{
+	int other_size = e->ref_rgba != NULL && (e->rw != w || e->rh != h);
+	int x0 = w, y0 = h, x1 = -1, y1 = -1, rc = -1;
+	long count = 0;
+	char *expected = str_join(folder, "expected.png"), *obtained = str_join(folder, "obtained.png");
+	char *diff = str_join(folder, "diff.png"), *json = str_join(folder, "report.json");
+	unsigned char *pic = (unsigned char *)malloc((size_t)w * (size_t)h * 4);
+	FILE *f = NULL;
+	if (!expected || !obtained || !diff || !json || !pic) goto out;
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			if (!marks[(size_t)y * (size_t)w + (size_t)x]) continue;
+			count++;
+			if (x < x0) x0 = x;
+			if (x > x1) x1 = x;
+			if (y < y0) y0 = y;
+			if (y > y1) y1 = y;
+		}
+	}
+	if (other_size) {
+		if (fc_write_png(expected, e->rw, e->rh, e->ref_rgba) != 0) goto out;
+	} else {
+		fc_expected_picture(e, w, h, rgba, marks, pic);
+		if (fc_write_png(expected, w, h, pic) != 0) goto out;
+	}
+	fc_diff_picture(w, h, rgba, other_size ? NULL : marks, pic);
+	if (fc_write_png(obtained, w, h, rgba) != 0 || fc_write_png(diff, w, h, pic) != 0) goto out;
+	f = open_wb(json);
+	if (!f) goto out;
+	fprintf(f, "{\"width\": %d, \"height\": %d, \"pixels\": %ld", w, h, other_size ? -1L : count);
+	if (!other_size && count > 0) fprintf(f, ", \"box\": [%d, %d, %d, %d]", x0, y0, x1, y1);
+	fprintf(f, "}\n");
+	rc = ferror(f) ? -1 : 0;
+	if (fclose(f) != 0) rc = -1;
+out:
+	free(expected); free(obtained); free(diff); free(json); free(pic);
+	return rc;
+}
+
+/* janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]]: the check
+   sdk/tests/framecheck.py runs.
    With no frame it reads expected.json and prints its count of frames; with one it checks it and prints every
    line. Exit 0 everything matches, 1 not, 2 expected.json or the frame cannot be read (its reason on stderr,
    "framecheck: " in front, as framecheck.py printed it). */
 static int cmd_framecheck(int argc, char **argv)
 {
-	const char *expected = NULL, *frame = NULL, *diff = NULL;
+	const char *expected = NULL, *frame = NULL, *diff = NULL, *folder = NULL;
 	for (int i = 2; i < argc; i++) {
 		if (strcmp(argv[i], "--diff") == 0) {
 			if (i + 1 >= argc) { fprintf(stderr, "janus: --diff requires a file\n"); return 2; }
 			diff = argv[++i];
+		} else if (strcmp(argv[i], "--report") == 0) {
+			if (i + 1 >= argc) { fprintf(stderr, "janus: --report requires a folder\n"); return 2; }
+			folder = argv[++i];
 		} else if (argv[i][0] == '-' && argv[i][1] != '\0') {
 			fprintf(stderr, "janus: unknown option %s\n", argv[i]);
 			return 2;
@@ -1149,8 +1198,8 @@ static int cmd_framecheck(int argc, char **argv)
 		print_usage(stderr);
 		return 2;
 	}
-	if (diff && !frame) {
-		fprintf(stderr, "janus: --diff needs a frame\n");
+	if ((diff || folder) && !frame) {
+		fprintf(stderr, "janus: %s needs a frame\n", diff ? "--diff" : "--report");
 		return 2;
 	}
 
@@ -1185,6 +1234,10 @@ static int cmd_framecheck(int argc, char **argv)
 			fprintf(stderr, "framecheck: cannot write %s\n", diff);
 			rc = 2;
 		}
+	}
+	if (!ok && folder && write_report(folder, &e, w, h, rgba, marks) != 0) {
+		fprintf(stderr, "framecheck: cannot write the report in %s\n", folder);
+		rc = 2;
 	}
 out:
 	fc_free_lines(&lines);
@@ -2037,7 +2090,7 @@ static void print_usage(FILE *f)
 	fprintf(f, "usage: janus new <folder> [--2d] [--title <text>]\n");
 	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
-	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>]]\n");
+	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]]\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
 	fprintf(f, "       janus --version\n");

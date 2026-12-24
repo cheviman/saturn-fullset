@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.4
+ *    Version:      0.8.5
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
+ *    Modified:     23-12-2026 (0.8.5: the pads of the last VBLANK-IN, #998);
+ *                  22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
  *                  are Janus's vdp1_sync_erase_rows_get, #924);
  *                  14-12-2026 (0.8.1: #593 the V-blank erase back in FRAME_SYNC_LIST);
@@ -265,6 +266,9 @@ initGame(void)
 	(void)cut;
 	draw_list_init();
 	input_init();
+	// endFrame reads the pads after the frame's change, at VBLANK-OUT, about when the SMPC's collection comes in, and
+	// after copies whose length is the game's (_field_end): the steady way, so a press has one delay (#998).
+	smpc_peripheral_steady_set(true);
 
 	__game2d.ready = true;
 	__game2d_text_init();

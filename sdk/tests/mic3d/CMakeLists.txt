@@ -30,11 +30,16 @@
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
-#               (#702) put occluders and portals before meshes at random.
-# Version:      0.20.0
+#               (#702) put occluders and portals before meshes at random. The last four draw what satasset does to a
+#               model: textures of 16 and 256 colours, fewer commands, its light, and lamps that change.
+# Version:      0.22.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.20.0: the deferred faces' discs, #884),
-#               24-12-2026 (0.19.0: the hide discs, #702),
+# Modified:     24-12-2026 (0.22.0: the deferred faces' discs, #884),
+#               24-12-2026 (0.21.0: the hide discs, #702),
+#               24-12-2026 (0.20.0: the baked lamps that change, #1010),
+#               24-12-2026 (0.19.1: mic3d_dual_costs_pad's pad starts when the master waits, #600),
+#               24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
+#               its light, #957),
 #               24-12-2026 (0.18.0: the level discs, #705),
 #               24-12-2026 (0.17.0: the cull discs, #870),
 #               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
@@ -375,9 +380,10 @@ target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
 target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 
 # The split's hand-off timed (#328): mic3d_dual with the job system's counters on and its costs on page 1 (dual.c's
-# MIC3D_DUAL_COSTS). Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose slave spins DUAL_PAD_TICKS
-# after each job (dual.c's dual_slave_pad): the slave's half then outlasts the master's, so what the split master
-# gains over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not move.
+# MIC3D_DUAL_COSTS), which dual.py --costs reads. Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose
+# slave spins DUAL_PAD_TICKS after each job, from when the master waits for it (dual.c's dual_slave_pad): what the
+# split master takes over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not
+# move (dual.py --pad).
 saturn_add_disc(mic3d_dual_costs
 	SOURCES dual.c
 	LIBRARIES mic3d
@@ -508,3 +514,61 @@ foreach(_disc IN ITEMS mic3d_hide mic3d_hide_control)
 	)
 endforeach()
 target_compile_definitions(mic3d_hide_control PRIVATE MIC3D_HIDE_CONTROL=1)
+
+# satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
+# writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and
+# texture_colors.py checks the command list, the characters and that the four look the same. The control doesn't give the
+# faces' lookup tables and colour banks their places, and must fail.
+foreach(_disc IN ITEMS mic3d_texture_colors mic3d_texture_colors_control)
+	saturn_add_disc(${_disc}
+		SOURCES texture_colors.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D COLORS"
+	)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh NAME texture_rgb)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 NAME texture_lookup)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 256 NAME texture_bank)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 COLORS_MATERIAL window 256 NAME texture_mixed)
+endforeach()
+target_compile_definitions(mic3d_texture_colors_control PRIVATE MIC3D_TEXTURE_COLORS_CONTROL=1)
+
+# satasset's --optimize (#699): optimize.c draws optimize_quads.obj, a command a face, over the same model's triangles in
+# optimize_triangles.gltf (optimize.py --make writes both), paired and merged, in four poses, and optimize.py checks that
+# the second takes fewer commands and draws the same picture. The control leaves out one of its faces, and must fail.
+foreach(_disc IN ITEMS mic3d_optimize mic3d_optimize_control)
+	saturn_add_disc(${_disc}
+		SOURCES optimize.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D OPTIMIZE"
+	)
+	saturn_add_asset(${_disc} optimize_quads.obj FORMAT mesh OPTIMIZE none)
+	saturn_add_asset(${_disc} optimize_triangles.gltf FORMAT mesh)
+endforeach()
+target_compile_definitions(mic3d_optimize_control PRIVATE MIC3D_OPTIMIZE_CONTROL=1)
+
+# A model that carries its light (#957): baked.c draws one room twice, baked_vertex.gltf with its light in COLOR_0, which
+# baked.py --make worked out, and baked_lamps.obj with satasset's from baked_lamps.txt's lamps, and baked.py checks each
+# face's Gouraud table against the lamps. The control changes the tables' colours, and must fail.
+foreach(_disc IN ITEMS mic3d_baked mic3d_baked_control)
+	saturn_add_disc(${_disc}
+		SOURCES baked.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D BAKED"
+	)
+	saturn_add_asset(${_disc} baked_vertex.gltf FORMAT mesh)
+	saturn_add_asset(${_disc} baked_lamps.obj FORMAT mesh LAMPS baked_lamps.txt)
+endforeach()
+target_compile_definitions(mic3d_baked_control PRIVATE MIC3D_BAKED_CONTROL=1)
+
+# The baked lamps that change (#1010): lamps.c draws lamps_room.obj, lit by lamps_room.txt's lamps (lamps.py --make writes
+# both), as it was baked and beside it with one lamp switched off and another turned down by lamp_group_set. The control
+# switches the lamp by the other group's tables, and must fail.
+foreach(_disc IN ITEMS mic3d_lamps mic3d_lamps_control)
+	saturn_add_disc(${_disc}
+		SOURCES lamps.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D LAMPS"
+	)
+	saturn_add_asset(${_disc} lamps_room.obj FORMAT mesh COLORS 16 LAMPS lamps_room.txt)
+endforeach()
+target_compile_definitions(mic3d_lamps_control PRIVATE MIC3D_LAMPS_CONTROL=1)

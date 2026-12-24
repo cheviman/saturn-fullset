@@ -47,6 +47,16 @@ static void _default_entry(void);
 static cpu_dual_master_entry_t volatile _master_entry = _default_entry;
 static cpu_dual_slave_entry_t volatile _slave_entry __uncached = _default_entry;
 
+/* FTCSR's ICF (SH7604 hardware manual 11.2.5, p. 301): the input capture flag a notification sets */
+#define FTCSR_ICF 0x80
+/* The turns of the slave's wait from one look to the next (#992). A choice: about 0.1 ms, so that a lost notification
+ * costs that, and the wait's two reads past the cache are nothing on the bus the master works through */
+#define SLAVE_LOOK_TURNS 256
+
+/* What the slave looks at in its wait with no notification: the job system's queue (cpu_job.c). A notification is
+ * nothing but its flag, and a flag that is lost would leave the job it was for never taken (#992). NULL for nothing */
+static void (* volatile _slave_look)(void) __uncached = NULL;
+
 /* The communication mode cpu_dual_comm_mode_set set last, for __cpu_dual_restart */
 static cpu_dual_comm_mode_t _comm_mode = CPU_DUAL_ENTRY_POLLING;
 
@@ -139,13 +149,42 @@ cpu_dual_slave_set(cpu_dual_slave_entry_t entry)
     _slave_entry = (entry != NULL) ? entry : _default_entry;
 }
 
+void
+__cpu_dual_slave_look_set(void (*look)(void))
+{
+    _slave_look = look;
+}
+
+static inline void __always_inline
+_slave_look_call(void)
+{
+    void (* const look)(void) = _slave_look;
+
+    if (look != NULL) {
+        look();
+    }
+}
+
 void __noreturn __aligned(16) __used
     __slave_polling_entry(void)
 {
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
     _slave_init();
 
     while (true) {
-        cpu_dual_notification_wait();
+        /* cpu_dual_notification_wait's loop, with a look now and then */
+        uint32_t turns = SLAVE_LOOK_TURNS;
+
+        while ((cpu_ioregs->ftcsr & FTCSR_ICF) == 0) {
+            if (--turns == 0) {
+                turns = SLAVE_LOOK_TURNS;
+
+                _slave_look_call();
+            }
+        }
+
+        cpu_ioregs->ftcsr &= ~FTCSR_ICF;
 
         _slave_entry();
     }
@@ -161,6 +200,16 @@ void __noreturn __aligned(16) __used
     cpu_ioregs->tier |= 0x80;
 
     while (true) {
+        for (uint32_t turns = SLAVE_LOOK_TURNS; turns != 0; turns--) {
+            cpu_instr_nop();
+        }
+
+        /* What the look runs, the entry runs too, from the notification's interrupt: never one inside the other */
+        cpu_intc_mask_set(15);
+
+        _slave_look_call();
+
+        cpu_intc_mask_set(14);
     }
 }
 

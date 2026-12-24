@@ -4,11 +4,12 @@ Name:         disc_kit.py
 Description:  The disc kit's two halves (#918): saturn_add_disc builds the kit without the player's files and the disc
               with them, and the maker, built from the installed satdisc sources, makes the image, tracks and cue from
               the kit with the player's files in it. The maker's output is compared byte for byte with the build's.
+              DISC_ORDER's files follow the program in the image, in that order (#912).
               Control: --control missing drops player_long_name.dat from the maker's kit; --control changed XORs a
               byte of PLAYER.BIN. Either must make the test fail.
-Version:      0.1.1
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     22-12-2026 (0.1.1: a relative --janus), 21-12-2026
+Modified:     24-12-2026 (0.2.0: DISC_ORDER, #912), 22-12-2026 (0.1.1: a relative --janus), 21-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/disc_kit.py --janus PREFIX [--toolchain DIR] [--cmake PATH] [--generator NAME]
@@ -32,6 +33,8 @@ from pathlib import Path
 import buildlog
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "tests"))
+import satdisc_test  # noqa: E402
 
 EPOCH = "1766300000"
 NAME = "disc_kit"
@@ -179,7 +182,8 @@ def main():
 		audio_dir = kit / "audio"
 
 		expected_image = (
-			b"satdisc-kit 1\nnames full\nplayer PLAYER.BIN\n"
+			b"satdisc-kit 1\nnames full\norder levels/sub/stage2.bin\norder PLAYER.BIN\norder PACKED.DAT\n"
+			b"player PLAYER.BIN\n"
 			b"player player_long_name.dat\ntrack 01.raw\ntrack 02.raw\n"
 		)
 		check(image_txt.is_file() and image_txt.read_bytes() == expected_image,
@@ -219,6 +223,16 @@ def main():
 
 		check((saturn_build / "disc_kit.iso").is_file(), "disc_kit.iso exists")
 		check((saturn_build / "disc_kit.cue").is_file(), "disc_kit.cue exists")
+		# The files DISC_ORDER names, one after another after the program; in any other order of the three they aren't.
+		extents = {}
+		satdisc_test.read_tree((saturn_build / "disc_kit.iso").read_bytes(), True, extents)
+
+		def chained(files):
+			return all(extents[a + ";1"][0] + extents[a + ";1"][1] == extents[b + ";1"][0] for a, b in zip(files, files[1:]))
+
+		want = ["A.BIN", "levels/sub/stage2.bin", "PLAYER.BIN", "PACKED.DAT"]
+		check(chained(want), "DISC_ORDER's files follow the program in the image", str(extents))
+		check(not chained(["A.BIN", *sorted(want[1:])]), "the control: they don't in their names' order")
 		check((saturn_build / "disc_kit.audio" / "01.bin").is_file(), "disc_kit.audio/01.bin exists")
 		check((saturn_build / "disc_kit.audio" / "02.bin").is_file(), "disc_kit.audio/02.bin exists")
 

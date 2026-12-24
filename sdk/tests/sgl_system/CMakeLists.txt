@@ -6,9 +6,10 @@
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
 #               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
 #               the clock change's order (#514).
-# Version:      0.9.1
+# Version:      0.10.0
 # Created:      28-11-2026
-# Modified:     16-12-2026 (0.9.1: frames counted from power on with the console drive's boot, #832),
+# Modified:     24-12-2026 (0.10.0: the smpc control, #486),
+#               16-12-2026 (0.9.1: frames counted from power on with the console drive's boot, #832),
 #               07-12-2026 (0.7.0: the order control, #514)
 #               08-12-2026 (0.8.0: slIntFunction's discs from records/intf.txt and their two controls, #547)
 #               14-12-2026 (0.9.0: the tvmd control, #568; the intback control, #486, #561)
@@ -36,7 +37,7 @@ add_subdirectory("${SATURN_SDK}" sdk)
 # word libsgl leaves (SGL_SYSTEM_CONTROL_WHOLE, main.c), word one word more than system.md's (SGL_SYSTEM_CONTROL_WORD,
 # #350). Empty, the default, is the test itself.
 set(SGL_SYSTEM_CONTROL "" CACHE STRING
-	"a control: twice, empty (#362), whole, word (#319), order (#514), tvmd (#568), intback (#486), intf_once, intf_null, intf_ist (#547), or nothing")
+	"a control: twice, empty (#362), whole, word (#319), order (#514), tvmd (#568), intback, smpc (#486), intf_once, intf_null, intf_ist (#547), or nothing")
 if(SGL_SYSTEM_CONTROL MATCHES "^intf_")
 	# slIntFunction's controls change only the intf discs, below.
 	set(_control "")
@@ -54,10 +55,12 @@ elseif(SGL_SYSTEM_CONTROL STREQUAL "tvmd")
 	set(_control SGL_SYSTEM_CONTROL_TVMD)
 elseif(SGL_SYSTEM_CONTROL STREQUAL "intback")
 	set(_control SGL_SYSTEM_CONTROL_INTBACK)
+elseif(SGL_SYSTEM_CONTROL STREQUAL "smpc")
+	set(_control SGL_SYSTEM_CONTROL_SMPC)
 elseif(SGL_SYSTEM_CONTROL STREQUAL "")
 	set(_control "")
 else()
-	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order, tvmd, intback, intf_once, intf_null, intf_ist or nothing, not "
+	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order, tvmd, intback, smpc, intf_once, intf_null, intf_ist or nothing, not "
 		"'${SGL_SYSTEM_CONTROL}'")
 endif()
 

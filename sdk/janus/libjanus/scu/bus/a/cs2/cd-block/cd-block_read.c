@@ -2,9 +2,13 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.5.3
+ *    Version:      0.6.1
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.3: no sector's take is under way at a VBLANK-IN, stats.blank, #982);
+ *    Modified:     24-12-2026 (0.6.1: a whole tick runs at copy_level, and one that stopped another handler is put off,
+ *                  #996);
+ *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), and a read taken back is let go at once,
+ *                  #994);
+ *                  23-12-2026 (0.5.3: no sector's take is under way at a VBLANK-IN, stats.blank, #982);
  *                  23-12-2026 (0.5.2: a tick's steps leave the V-blank-in interrupt in, so its handler is in time for
  *                  the frame buffer's change, #982);
  *                  23-12-2026 (0.5.1: a refused Reset Selector or connection goes again after a Get Status, #991);
@@ -44,6 +48,7 @@
  *    it stays there.
  */
 
+#include <assert.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -58,6 +63,7 @@
 
 #include <scsp/sound.h>
 
+#include <cpu-internal.h>
 #include <vdp-internal.h>
 
 #include "cd-block-internal.h"
@@ -139,6 +145,9 @@
 //  - BLANK_TAKE_US for a take's length before one has been measured: the console's, 1,181 us through a SAROO (#982).
 #define BLANK_GUARD_US		100
 #define BLANK_TAKE_US		1200
+//  - FIELD_DEFAULT_US for cd_read_wait()'s fields where a field's length isn't known (an exclusive monitor's modes):
+//    NTSC's.
+#define FIELD_DEFAULT_US	16683
 // The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
 // isn't measured, but it is often 16 counts or more: #715's bg disc found 274 compares late in 145 frames on the
 // console (the native 1), each set again by _arm() (stats.late), and read 275 sectors a second, against 90 when
@@ -146,6 +155,10 @@
 #define ARM_MIN_TICKS		16
 // The steps a tick runs at most before it lets the game run.
 #define TICK_STEPS		8
+// A tick that stopped a handler of a level above copy_level comes back this long after, and this many times in a row at
+// most (_tick()): half a millisecond, for a handler that takes longer isn't one of a line's.
+#define HELD_US			20
+#define HELD_TRIES		25
 // The times a refused command (status REJECT or WAIT) is sent, and the looks at the drive while it stops
 // (codec/stream.c's HALT_TRIES, about 80 ms on the native).
 #define COMMAND_TRIES		3
@@ -201,6 +214,9 @@ static cd_read_stats_t _stats;
 // The queue, its head the next to begin (the one read is _e.read, out of it), and the reads ended and not yet told.
 static cd_read_t *_queue = NULL;
 static cd_read_t *_ended = NULL;
+// What the engine holds in the place of a read taken back until its next command (cd_read_cancel()): the program's
+// struct may be gone by then (#994).
+static cd_read_t _gone = { .state = CD_READ_STATE_CANCELLED };
 // The ended reads cd_read_update() is telling, in order: a done that starts one of them again takes it out, as
 // cd_read_start() takes a read out of _ended. Only the program's calls touch it, never a tick.
 static cd_read_t *_telling = NULL;
@@ -258,6 +274,9 @@ static struct {
 	// The timer's compare B is set, and parked (nothing to do until it comes, or until the program asks: _park()).
 	bool ticking;
 	bool parked;
+	// The mask of what the tick stopped, 0 outside a tick (_level()), and the ticks put off in a row for it (_tick()).
+	uint8_t under;
+	uint32_t held_tries;
 	// The engine's clock in FRT counts (_clock()), and whether it has been carried since the frame's update: the
 	// timer ran all along, so FRC was read every turn.
 	uint32_t clock;
@@ -269,6 +288,8 @@ static struct {
 	uint32_t periods[CD_READ_PERIODS];
 	uint32_t period_next;
 	bool idle_called;
+	// The program is in cd_read_wait(): it has no frame to keep, and the sectors are taken as they come.
+	bool blocked;
 	// The window: open until window_end, the next frame's start foretold, and the sectors begun in it. window_field is
 	// a field's ticks in the window of a program that waits for the V blank, which goes on field by field, else 0.
 	bool window;
@@ -297,6 +318,7 @@ static struct {
 	uint32_t starved_ticks;
 	uint32_t blank_guard_ticks;
 	uint32_t blank_take_ticks;
+	uint32_t held_ticks;
 	// The last VBLANK-IN told, in the engine's clock, and whether there was one; a field's ticks, 0 if not known.
 	uint32_t blank_at;
 	bool blank_known;
@@ -601,10 +623,13 @@ _window_open(uint32_t field, uint32_t first)
 
 // Whether a sector may be begun now: the update's sectors aren't all taken, and the window is open and the take ends
 // before it does by what the last ones cost (before a take has been measured, one sector a window); or the read has
-// starved.
+// starved; or the program waits for it (cd_read_wait()).
 static bool
 _fits(void)
 {
+	if (_e.blocked) {
+		return true;
+	}
 	if (_e.budget == 0) {
 		return false;
 	}
@@ -666,16 +691,34 @@ _longest(uint32_t longest, uint32_t took)
 
 // ---------- The queue ----------
 
-static void
+// Whether it was there.
+static bool
 _unlink(cd_read_t **list, cd_read_t *read)
 {
 	for (cd_read_t **at = list; *at != NULL; at = &(*at)->next) {
 		if (*at == read) {
 			*at = read->next;
 			read->next = NULL;
-			return;
+			return true;
 		}
 	}
+	return false;
+}
+
+// Out of the ones ended and not told, whichever of the two lists has it: whether one had it.
+static bool
+_untold(cd_read_t *read)
+{
+	return _unlink(&_ended, read) || _unlink(&_telling, read);
+}
+
+// Whether the read is the engine's still: queued, being read or set aside.
+static bool
+_live(const cd_read_t *read)
+{
+	const cd_read_state_t state = read->state;
+
+	return state == CD_READ_STATE_QUEUED || state == CD_READ_STATE_READING;
 }
 
 static void
@@ -708,7 +751,7 @@ _enqueue(cd_read_t *read, bool begun)
 static void
 _end(cd_read_t *read, cd_read_state_t state, int32_t error)
 {
-	_unlink(&_queue, read);
+	(void)_unlink(&_queue, read);
 	read->error = error;
 	read->state = state;
 	_append(&_ended, read);
@@ -1066,6 +1109,14 @@ _dma_aside(void)
 	}
 }
 
+// The mask a step runs at: copy_level, or the mask of what its tick stopped where that is higher, for that code may count
+// on what it holds.
+static uint8_t
+_level(void)
+{
+	return (_config.copy_level > _e.under) ? _config.copy_level : _e.under;
+}
+
 // The CPU's copy: every word read out, with the interrupts above copy_level taken meanwhile, the one long piece of a
 // tick.
 static void
@@ -1073,9 +1124,10 @@ _copy_cpu(void)
 {
 	uint16_t * const words = _e.words;
 	const uint8_t mask = cpu_intc_mask_get();
+	const uint8_t level = _level();
 
-	if (_config.copy_level < mask) {
-		cpu_intc_mask_set(_config.copy_level);
+	if (level < mask) {
+		cpu_intc_mask_set(level);
 	}
 
 	cd_block_words_read(words, SECTOR_WORDS);
@@ -1103,9 +1155,10 @@ _bounce_out(uint8_t *to, const uint8_t *from, uint32_t bytes)
 	}
 
 	const uint8_t mask = cpu_intc_mask_get();
+	const uint8_t level = _level();
 
-	if (_config.copy_level < mask) {
-		cpu_intc_mask_set(_config.copy_level);
+	if (level < mask) {
+		cpu_intc_mask_set(level);
 	}
 
 	for (uint32_t i = 0; i < bytes; ) {
@@ -1598,20 +1651,18 @@ _step(void)
 
 // A tick's steps, a few at most: their last says the ticks to the next tick.
 //
-// The timer's interrupt is at level 15, the V blank's, so a tick that runs as the blank comes holds the V-blank-in
-// handler until it returns. That handler writes VBE in the first 270 dots of the blank's line (VDP1_VBE_DOTS, #977):
-// later, the frame buffer change waits a field. On the native a tick held it 2,333 cycles (87 us), past that bound of
-// some 40 us, which cost cd_read's discs 6 to 19 of their 272 frames (#982). So the steps run with the mask at
-// VBLANK-OUT's level: only level 15 takes the CPU from them. Compare B's interrupt is off while a tick runs (cpu_frt.c),
-// so it can't come in again, and no handler may call cd_read_*() (cd-block/read.h). The compare is armed back at level
-// 15: it writes OCRB through TEMP, which a handler that reads FRC would overwrite (#837). A copy_level of 15 keeps the
-// tick whole.
+// The timer's interrupt is at level 15, the V blank's, so a tick would hold every other handler until it returned: 87 us
+// on the native, 1.4 lines. The V-blank-in's came too late to write VBE (#982, VDP1_VBE_DOTS, #977), and an H-blank-in's
+// was a quarter of a line late or more in 6 of 100 lines of a read (#996). So the steps run with the mask at copy_level:
+// every interrupt above it takes the CPU from them, as if the read were an interrupt of that level. Compare B's
+// interrupt is off while a tick runs (cpu_frt.c), so it can't come in again, and no handler may call cd_read_*()
+// (cd-block/read.h). The compare is armed back at level 15: it writes OCRB through TEMP, which a handler that reads FRC
+// would overwrite (#837). A copy_level of 15 keeps the tick whole.
 static uint32_t
 _steps(void)
 {
 	const uint8_t mask = cpu_intc_mask_get();
-	const uint8_t level = (_config.copy_level > CPU_INTC_PRIORITY_VBLANK_OUT) ? _config.copy_level :
-	    CPU_INTC_PRIORITY_VBLANK_OUT;
+	const uint8_t level = _level();
 
 	if (level < mask) {
 		cpu_intc_mask_set(level);
@@ -1628,16 +1679,30 @@ _steps(void)
 }
 
 // The FRT's compare B: a few steps, and the next tick set.
+//
+// A tick that stopped another handler, one above copy_level, comes back a moment later instead: that handler would wait for
+// it, and so would every other of the SCU's, for the BIOS's trampoline keeps them masked in IMS until the handler
+// returns, whatever the CPU's mask is. An H-blank-in handler stopped so by a tick of the CPU's copy held the next one
+// 24,740 cycles (#996). HELD_TRIES bounds it: a program may run at such a level for long, and its reads go on.
 static void
 _tick(void)
 {
 	const uint16_t from = cpu_frt_count_get();
+	uint32_t next;
 
 	(void)_clock();
 	_stats.ticks++;
 	_e.master_at = from;
 
-	const uint32_t next = _steps();
+	_e.under = __cpu_frt_oci_level_get();
+	if (_e.under > _config.copy_level && _e.held_tries < HELD_TRIES) {
+		_e.held_tries++;
+		next = _e.held_ticks;
+	} else {
+		_e.held_tries = 0;
+		next = _steps();
+	}
+	_e.under = 0;
 
 	if (next == STEP_PARK) {
 		_park();
@@ -1735,7 +1800,7 @@ int32_t
 cd_read_start(cd_read_t *read)
 {
 	if (read == NULL || read->buffer == NULL || read->length == 0 || read->fad < 150 ||
-	    read->state == CD_READ_STATE_QUEUED || read->state == CD_READ_STATE_READING) {
+	    _live(read)) {
 		return CD_READ_ERROR_ARGUMENT;
 	}
 
@@ -1769,14 +1834,14 @@ cd_read_start(cd_read_t *read)
 		_e.starved_ticks = _us_ticks(CD_READ_STARVED_US, ticks_1ms);
 		_e.blank_guard_ticks = _us_ticks(BLANK_GUARD_US, ticks_1ms);
 		_e.blank_take_ticks = _us_ticks(BLANK_TAKE_US, ticks_1ms);
+		_e.held_ticks = _us_ticks(HELD_US, ticks_1ms);
 		_e.field_ticks = _field_ticks();
 		_e.budget = _config.sectors_per_update;
 		cd_block_read_hook_set(_hook);
 	}
 
 	// Ended and not told: it's told no more, this start is what counts.
-	_unlink(&_ended, read);
-	_unlink(&_telling, read);
+	(void)_untold(read);
 	read->bytes = 0;
 	read->error = 0;
 	read->state = CD_READ_STATE_QUEUED;
@@ -1823,20 +1888,111 @@ cd_read_cancel(cd_read_t *read)
 
 	cpu_intc_mask_set(15);
 
-	if (read->state == CD_READ_STATE_QUEUED || read->state == CD_READ_STATE_READING) {
+	if (_live(read)) {
 		// One set aside is in the queue, though READING, and _end() takes it out. The one being read is out of it
-		// already: the engine sees its state at its next command. Its buffer is the program's again once this returns,
-		// so a transfer into it goes elsewhere from here.
+		// already: the engine sees at its next command that what it holds was taken back. Its buffer is the program's
+		// again once this returns, so a transfer into it goes elsewhere from here; and its struct is once it is told,
+		// which may be before that command, so the engine holds _gone from here (#994).
 		if (_e.read == read && _e.phase == PHASE_COPY && _e.words != _bounce) {
 			_dma_aside();
 		}
 		_end(read, CD_READ_STATE_CANCELLED, 0);
-		if (_e.parked && _e.read == read) {
-			_arm(ARM_MIN_TICKS);
+		if (_e.read == read) {
+			_e.read = &_gone;
+			if (_e.parked) {
+				_arm(ARM_MIN_TICKS);
+			}
 		}
 	}
 
 	cpu_intc_mask_set(mask);
+}
+
+void
+cd_read_release(cd_read_t *read)
+{
+	if (read == NULL) {
+		return;
+	}
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(15);
+	cd_read_cancel(read);
+	(void)_untold(read);
+	cpu_intc_mask_set(mask);
+}
+
+// Waits until the read has ended, or until fields of them have gone by, from left's count; 0, as long as it takes. The
+// time is the engine's clock's and not the VDP2's: TVSTAT says V blank for as long as the display is off, which it may
+// well be while a program loads.
+static void
+_live_wait(const cd_read_t *read, uint32_t fields, uint32_t *left)
+{
+	const uint32_t field_ticks = _field_ticks();
+	const uint32_t field = (field_ticks != 0) ? field_ticks : _us_ticks(FIELD_DEFAULT_US, cpu_frt_count_1ms_get());
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(15);
+	_e.blocked = true;
+	if (_e.parked) {
+		_arm(ARM_MIN_TICKS);
+	}
+
+	uint32_t from = _clock();
+
+	cpu_intc_mask_set(mask);
+
+	while (_live(read) && (fields == 0 || *left != 0)) {
+		// The clock is the ticks' too.
+		cpu_intc_mask_set(15);
+		const uint32_t now = _clock();
+		cpu_intc_mask_set(mask);
+
+		if (now - from >= field) {
+			from += field;
+			if (*left != 0) {
+				(*left)--;
+			}
+		}
+	}
+
+	_e.blocked = false;
+}
+
+cd_read_state_t
+cd_read_wait(cd_read_t *read, uint32_t fields)
+{
+	uint32_t left = fields;
+
+	if (read == NULL) {
+		return CD_READ_STATE_IDLE;
+	}
+
+	for (;;) {
+		if (_live(read)) {
+			_live_wait(read, fields, &left);
+			cd_read_cancel(read);
+		}
+
+		const uint8_t mask = cpu_intc_mask_get();
+
+		cpu_intc_mask_set(15);
+		const bool untold = _untold(read);
+		cpu_intc_mask_set(mask);
+
+		if (untold && read->done != NULL) {
+			read->done(read, read->work);
+		}
+		if (!_live(read)) {
+			return read->state;
+		}
+		// Its done started it again: that one is waited for too, in what is left of the fields.
+		if (fields != 0 && left == 0) {
+			cd_read_release(read);
+			return read->state;
+		}
+	}
 }
 
 void
@@ -1896,6 +2052,11 @@ cd_read_update(void)
 	// Told in the order they ended. A done may start a read again, this one or another, or one still to be told.
 	while (_telling != NULL) {
 		cd_read_t * const read = _telling;
+
+		// A read that was let go of before it was told: a struct on the stack of a function that has returned, whose
+		// state is what was written over it (cd_read_wait(), cd_read_release()).
+		assert(read->state == CD_READ_STATE_DONE || read->state == CD_READ_STATE_CANCELLED ||
+		    read->state == CD_READ_STATE_FAILED);
 
 		_telling = read->next;
 		read->next = NULL;

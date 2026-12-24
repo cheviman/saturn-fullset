@@ -47,6 +47,28 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
+   `--report DIR` leaves there, when the frame fails, what someone who didn't see the run needs (#690):
+   `expected.png`, `obtained.png`, `diff.png` (the wrong pixels in magenta over the frame darkened), `report.json`, how
+   many pixels differ and the box they are in, and `check.json`, the check's name and the file that holds what it
+   expects. Where the check has regions and no reference picture, the expected one is the frame with each wrong pixel
+   in the colour its region asks for (the first of them, where a region allows several). `tests/ci_checks.py` runs the
+   samples' frames that way, into `build/frame-report`, and [`tests/frame_comment.py`](tests/frame_comment.py) makes of
+   it the comment a pull request gets:
+
+   ```
+   py sdk/tests/ci_checks.py --only "^frame " --bios-dir <the BIOS files>
+   py sdk/tests/frame_comment.py <folder with a frame-report for each platform> --out comment.md
+   py sdk/tests/frame_comment_test.py build/tools/janus
+   ```
+
+   On GitHub that is [`frames.yml`](../.github/workflows/frames.yml): one comment on the pull request, kept up to date,
+   with each check whose frame changed, the three pictures, the count and the place, and the file to change when the new
+   frame is right; none when no frame changed. **A disc boots through the console's BIOS, which is never uploaded to
+   GitHub**, so the frames run only on self-hosted runners that have one, which the repository's variable
+   `JANUS_FRAME_RUNNERS` lists: the workflow's header has its form and what a runner needs. With no variable only
+   the last command above runs there, on the three systems. A pull request from a fork is never run on those machines by
+   itself: read it, then run its frames here with the first two commands.
+
    The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
    `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
    another. Each piece works in its own folder and what it prints comes out whole, in the pieces' order, so the
@@ -64,8 +86,10 @@ come on top of this (the SDK milestone's issues).
    The checks that build a program of their own link the Janus of the tree they are given (#622), as a project links
    an installed one: `-DSATURN_JANUS_TREE=<tree>` makes the sdk link `<tree>/janus` and build no Janus of its own.
    `buildtree.janus_args` gives it, after building the tree's `janus_stage` under the tree's lock, so a Janus
-   source changed since is compiled again, or its build fails and the check with it. A check whose project gets an
-   sdk, a toolchain file, a configuration or a `LIBJANUS_` option other than the tree's builds its own, as do the
+   source changed since is compiled again, or its build fails and the check with it. A check whose project gets a
+   configuration, compiler flags or a `LIBJANUS_` option other than the tree's links a Janus the tree builds once for
+   that set of options, in `<tree>/janus-sets` and under the same lock (#675): `log.py`'s, `crash.py`'s and
+   `cart_intback.py`'s builds. One with another sdk or toolchain file builds its own, as do the
    checks whose subject is that build (`relink.py`, `reproducible.py`, `subdir_project.py` and the ones that build
    an installed Janus); so does every check with `SATURN_JANUS_TREE=off` in the environment. `shared_janus.py`
    builds the SCI project both ways and must find the same A.BIN, and times them; its control puts an `#error` in a
@@ -75,6 +99,8 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/shared_janus.py build/sdk
    py sdk/tests/shared_janus.py build/sdk --control
+   py sdk/tests/shared_janus.py build/sdk --option CMAKE_BUILD_TYPE=Debug
+   py sdk/tests/shared_janus.py build/sdk --option LIBJANUS_DEBUG_RELEASE=0 --option LIBJANUS_LOG_LEVEL=debug
    ```
 
    The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
@@ -355,7 +381,9 @@ come on top of this (the SDK milestone's issues).
    <file>` writes what the pads set each frame and what the SMPC hands the program for it, and `--replay <file>`
    plays it back, checking those bytes every frame. `replay_check.py` is a project's test from one: the disc, the
    recording, and the hashes at the frames the project chose (`--write F1,F2,...` writes them from a run, once the
-   frames are judged right). `pong.py --replay` plays the Pong match from `pong_replay.jsonl`, its script's match
+   frames are judged right, and the frames' pictures beside them). With the pictures, `--report DIR` leaves for the first
+   frame that changed what `framecheck.py --report` leaves of a sample's (#690, #1002): the expected, obtained and diff
+   pictures, and how many dots differ and where. `--control-dot 1200,123,45` is its control. `pong.py --replay` plays the Pong match from `pong_replay.jsonl`, its script's match
    recorded, and judges it by its rules as it does the script; `pong_replay_moved.jsonl`, with START one frame later,
    is `replay_check.py`'s control.
 
@@ -617,6 +645,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug --control
    ```
 
+   High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
+   column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
+   the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc
+   leaves the bit off, and must fail in the sprites the bit changes and in no other:
+
+   ```
+   py sdk/tests/draw_list_hss/draw_list_hss.py build/sdk/tests/draw_list_hss
+   py sdk/tests/draw_list_hss/draw_list_hss.py build/sdk/tests/draw_list_hss --control
+   ```
+
    A string's glyphs (#929), [`tests/text_run`](tests/text_run): the same strings through `text_vdp1_draw` and a
    sprite at a time, with a character the font hasn't, two lines, glyphs past the vertices' range on either side, a
    string past the far limit and a list without room for a whole one. The script works out every table and the calls
@@ -732,6 +770,39 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_outline.cue --mode outline
    py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_outline_control.cue --mode outline --expect-fail "FAIL advances: font 0" --expect-fail "FAIL advances: font 1"
    ```
+
+   The Japanese text sample (#696), [`samples/japanese`](samples/japanese): `ja.po`'s twelve pages, 645 different
+   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn from a
+   cache of 240 glyphs in VDP1 VRAM (`text_cache.h`). `japanese.py` draws every page from the font file and `ja.po`, with
+   line breaking rules of its own, and finds every frame of the run equal to its page's, or empty in the one frame two
+   pages that don't fit the cache together take to turn; it also finds in the font the build made the characters the
+   pages use and no other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
+   `japanese_small` has a cache of 60: a page that needs more isn't drawn, not even in part, over a red screen, and the
+   others are. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
+
+   ```
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same build/sdk/samples/japanese/japanese_sjis.cue
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_small.cue --small
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_moved.cue
+   ```
+
+   The editors sample (#691), [`samples/editors`](samples/editors): a village from a Tiled map, a cave from an LDtk level
+   and a hero from an Aseprite sprite, each converted from the editor's file as it is, with its objects, what is solid and
+   its tags. `editors_png` is the same program with its pictures from PNGs that `make_assets.py` draws apart: `editors.py`
+   finds every one of 720 frames equal in both, and each frame of the hero's animations changing when the file's
+   milliseconds say, at 60 Hz. Its two controls must fail: `editors_moved`, whose hero has one dot changed, and `--shift
+   17`, which adds a frame's time to the first frame's:
+
+   ```
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --same build/sdk/samples/editors/editors_png.cue
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --same build/sdk/samples/editors/editors_moved.cue
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --shift 17
+   ```
+
+   The repository's font for it, `fonts/codes.bdf`, isn't a typeface: it draws each character as its code point, as no
+   Japanese font at hand is CC0. For the pages to be read, `make_font.py --hex <unifont.hex> --out <font.bdf>` makes a
+   BDF of their characters from GNU Unifont (SIL OFL 1.1), and the build takes it, or any BDF or TTF, with
+   `-DJAPANESE_FONT=<font.bdf>` (the check then needs `--font <font.bdf>`).
 
    gamemath's vec3 test (#136), [`tests/fix16_vec3`](tests/fix16_vec3): `fix16_vec3_normalize`,
    `fix16_vec3_normalized` and `fix16_vec3_length` on 21 vectors, from components of one step to +-32768 and
@@ -1259,15 +1330,68 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level_control.cue --control
    ```
 
+   A textured model can be in 16 or 256 colours instead of RGB (#704, `saturn_add_asset`'s `COLORS` and
+   `COLORS_MATERIAL`; the program gives the lookup tables and the colour bank their places with `tlist_mesh_place`).
+   `mic3d_texture_colors` draws one model four times, in RGB, in 16 colours, in 256 and with a material of each, a whole
+   number of dots apart: `texture_colors.py` reads each face's character from the dump by its CMDPMOD and CMDCOLR, which
+   must be the picture's dots, and the four must be the same in the frame. The control doesn't place the tables. On the
+   native (24-12-2026) the characters take 4,096 bytes in RGB, 1,088 in 16 colours, 2,048 in 256 and 1,568 mixed, and
+   the VDP1 the same time within its own spread; what it takes on a console, the disc's screen shows:
+
+   ```
+   py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors.cue
+   py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors_control.cue --control
+   ```
+
+   satasset puts a model in fewer VDP1 commands (#699, `saturn_add_asset`'s `OPTIMIZE`): triangles in pairs, flat quads
+   of one plane merged. `mic3d_optimize` draws a box from its quads, a command each, over the same box from the
+   triangles of a textured glTF, optimized, in four poses; `optimize.py` checks that the second takes fewer commands and
+   that the two pictures are the same but for the dots of an edge. The control leaves out one face. On the native
+   (24-12-2026), 74 commands and 24; the master's counts 8,148 and 3,900, the VDP1's 7,921 and 6,123:
+
+   ```
+   py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize.cue
+   py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize_control.cue --control
+   ```
+
+   A model can carry its light in the Gouraud tables of its faces (#957): a glTF's vertex colours (`COLOR_0`, what
+   Blender bakes), or a list of lamps that satasset lights it with, shadows included (`saturn_add_asset`'s `LAMPS`). The
+   program copies `<name>_gourauds` to VDP1 VRAM and names the place with `gst_set`; a face cut at the edge of the screen
+   takes its new tables from `light_gst_set`'s pool. `mic3d_baked` draws one room twice, lit each way, and `baked.py`
+   works out the light itself and checks it on every corner of the list, in the tables and in the frame. The control
+   changes the tables' colours. On the native (24-12-2026), 57 faces, 57 tables, 456 bytes: with the light and without it
+   the master's counts are 3,986 and 3,984, the slave's 1,556 and 1,545, and the VDP1's 7,315 and 6,743:
+
+   ```
+   py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked.cue
+   py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked_control.cue --control
+   ```
+
+   A lamp of that list can name a group, and `lamp_group_set` gives the group a level while the program runs (#1010): it
+   writes the lookup tables of the 16-colour faces the group lights, a table for each of 8 lights and each picture's table
+   at most, however many the faces. `<SYMBOL>_LAMPS_<GROUP>_WORDS` is that number, and satasset prints it. A face follows
+   the group that lights it the most: lamps that reach the same faces are best in one group. The program calls it between
+   `vdp1_sync_wait()` and the next `vdp1_sync_render()`, when the VDP1 reads no table. `mic3d_lamps` draws a room as it was
+   baked and beside it with one lamp off and another turned down; it switches the first every frame and reads each frame
+   back from the frame buffer, which must be the lit room or the unlit one, whole. `lamps.py` works out every table and the
+   light on every corner. The control switches the lamp by the other group's tables. On the native (24-12-2026) the lamp's
+   256 words take the master 2,122 counts and the other's 80 take 687:
+
+   ```
+   py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps.cue
+   py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
    projected by perspective (the distance whole or not) or by a shift, a face's back by its normal's z or by its
    normal times corner A, a face's depth the least, the greatest or the mean of its corners or the key before
    it, the near and far limits on its key with the near shifted for a near-clip face, and its command's words
-   (the attribute's, the texture's, one light's level, the depth cue's shift), every point placed and every word
-   of every command. Nine runs of 325 random models from a fixed seed, two of them with keys put on the limits.
-   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 30 must differ, and its
+   (the attribute's, the texture's, one light's level, the depth cue's shift), and the Gouraud tables a light and the
+   points' normals give (#933): every point placed and every word of every command and table. Fourteen runs of 585
+   random models from a fixed seed, three of them with keys put on the limits.
+   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 46 must differ, and its
    object must not be the original's. libsgl's models run over it (`sgl_list.py`), and `render_mesh_xform` doesn't
    use it, so the discs above are what they were:
 
@@ -1452,8 +1576,10 @@ come on top of this (the SDK milestone's issues).
    to keep. `//?` The console hasn't run that disc, so `--stale --console` fails until it does. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
    the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
    notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
-   `mic3d_dual_costs_pad`, its control, spins the slave 20,000 FRT ticks after each job, so the master's wait must
-   grow by those four pads and its own work stay:
+   `dual.py --costs` prints the same, by step and as page 1 does. `mic3d_dual_costs_pad`, its control, holds the slave
+   20,000 FRT ticks more in each job once the master waits for it: `dual.py --pad` checks against the costs disc
+   beside it that the master's wait grew by those four pads, within 1%, and that its own work moved as its work alone
+   did. Given the costs disc itself it must fail:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -1461,6 +1587,8 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue --console
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs.cue --costs
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_pad.cue --pad
    ```
 
    The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
@@ -1524,6 +1652,13 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> --threads 12
+   ```
+
+   With `--emulator-b` in place of build B it runs the same discs on two builds of the emulator (#766), A's repeat the
+   control as before:
+
+   ```
+   py -3.14t -u sdk/tests/compare_builds.py <build A> --emulator <headless A> --emulator-b <headless B> --threads 12
    ```
 
    The host tools' stamp (#736) and janus's `--version` (#737) have their tests in
@@ -1771,8 +1906,59 @@ with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` t
 and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
-language. Inside the repository, the samples
+language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
+in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample).
+A map or a sprite can be the editor's own file (#691, the editors sample): a Tiled map (`.tmj`, `.tmx`), an LDtk project
+(`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) goes to the same picture formats as a PNG, one layer of it with
+`LAYER` and one level with `LEVEL`, and has tables besides: `FORMAT objects` (positions, types, shapes and custom
+properties), `grid` (an LDtk IntGrid or a Tiled layer's tile numbers, for collision) and `animation` (Aseprite's tags as
+libgame2d's `Animation`, each frame as long as the file says). A tile or a frame past a limit of the hardware fails the
+build and is named. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
+
+An asset linked this way is read at boot with the program and stays in high work RAM. `saturn_asset_file` converts it
+into a file of the disc instead (#913), for what a level or a mode loads when it needs it:
+
+```cmake
+saturn_asset_file(_logo art/logo.png FORMAT pal8 NAME LOGO.PAL)
+saturn_asset_file(_town art/town.png FORMAT tile4 NAME TOWN.TIL)
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES ${_logo}
+	COMPRESSED ${_town}
+	LIBRARIES bcl
+)
+```
+
+It takes every format of `saturn_add_asset` but `strings` and `qoa` (`saturn_qoa_file`), with its words, or `USE effect`;
+the symbol is the source's name, or `SYMBOL`. The file holds the arrays the C would, one after another, each on 4 bytes
+and in the SH-2's own bytes: the pixels first, then the map and the palette. The program of a disc that has the file
+includes `logo.h`, with the sizes and counts it has when linked, each array's place in the file (`LOGO_DATA_OFFSET`,
+`LOGO_DATA_SIZE`, `LOGO_PALETTE_OFFSET`, `LOGO_PALETTE_SIZE`), `LOGO_FILE_SIZE`, and for each array a function of its name
+that gives it from where the file was read:
+
+```c
+#include "logo.h"
+
+uint8_t *file = malloc(LOGO_FILE_SIZE);
+cdfs_path_entry_t entry;
+if (cdfs_path_find("LOGO.PAL", &entry) == 0 && cd_block_sectors_read(entry.starting_fad, file, LOGO_FILE_SIZE) == 0) {
+	memcpy((void *)VDP2_VRAM_ADDR(0, 0), logo(file), LOGO_DATA_SIZE);
+	memcpy((void *)VDP2_CRAM_ADDR(0), logo_palette(file), LOGO_PALETTE_SIZE);
+}
+```
+
+`cd_read_start()` takes a range of the file's bytes, so it can also put one array straight where it goes. A file in
+`COMPRESSED` is read whole with `fs_load()`. A mesh's arrays are `polygon_t`, `attribute_t` and the rest, its characters the
+last, so they can go straight to VDP1 VRAM; `mesh_t mesh = crate(file);` builds the mesh over the file, which stays where
+it is while it is drawn. A song isn't measured against the program's sound driver at build time, as the linked one is:
+`scsp_sound_song_load()` refuses one that doesn't fit. The check, [`tests/asset_disc`](tests/asset_disc), converts 14
+sources both ways, one of each format, two of them packed, and compares on the native each array read from the disc with
+the linked one; its control changes a byte of each after the read, and every comparison must fail:
+
+```
+py sdk/tests/asset_disc.py build/sdk
+```
 
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its
 binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCES`, `LIBRARIES` and
@@ -1978,6 +2164,28 @@ earlier output; and every run also checks the check, with real runs given the wr
 python3 sdk/tests/sound_pcm.py build/sdk
 ```
 
+A slot's pitch changes while it plays with `scsp_sound_pitch_set(slot, oct, fns)` (#999): the sample goes on from where
+it is, faster or slower, and nothing is keyed. A program that moves many voices every frame (its own sequencer, an
+engine that follows the speed) sends them in one call, `scsp_sound_changes_set(changes, count)`, each change a slot's
+pitch, its level and place, or both. Four go in each command, so the 32 slots' take 8 of the 15 the queue holds. The call
+queues them all or none: on `SCSP_SOUND_ERROR_QUEUE_FULL`, send the next frame's values then, not the same again.
+
+```c
+scsp_sound_change_t changes[2] = {
+	{ .slot = 0, .pitch = true, .oct = 0, .fns = 512 },                                /* a fifth up */
+	{ .slot = 1, .pitch = true, .oct = -1, .fns = 0, .place = true, .level = 16, .pan = 0 }
+};
+
+(void)scsp_sound_changes_set(changes, 2);
+```
+
+`tests/sound_pitch.py` reads each step's frequency in the audio, that no change jumps further than the sine's own slope,
+and the 32 slots' registers; in its control the sample is played again at each pitch, and the clicks are heard:
+
+```
+python3 sdk/tests/sound_pitch.py build/sdk
+```
+
 A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
 with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and the DSP (`scsp_dsp_stop()`, below) and masks
 and clears every SCSP interrupt; [`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's
@@ -2129,6 +2337,54 @@ releases until the record's `end` or another note's key on (#208), and nothing e
 python3 sdk/tests/song.py build/sdk
 ```
 
+### A song from a tracker's module
+
+A MOD, an XM, an S3M or an IT is the same song (#707): the build plays the module, tick by tick, and writes what each tick
+leaves in each voice as the song image above, with the module's own samples (8 or 16 bits, with their loops) and no
+SoundFont. The program loads, plays, stops and changes it with the same calls, and its tracks are the module's channels:
+
+```cmake
+saturn_add_sound_driver(mygame)
+saturn_add_asset(mygame music/stage1.xm FORMAT song NAME stage1 VOICES 16)   # 16 slots; the game keeps the other 16
+```
+
+`VOICES` (32 without it) is how many slots the game leaves the music; `STAGE1_VOICES` is how many it uses. A channel takes
+one, and an IT's new note action one more for each old note it leaves sounding: a module that needs more than `VOICES`
+stops the build at the row that does. The samples and the events are in sound RAM, and satasset warns, with the numbers,
+when they don't fit in what the driver leaves; `RATE auto` works on a module's samples too.
+
+What a module asks for and this path plays, by each format's own letters:
+
+| | played | stops the build |
+|---|---|---|
+| MOD | 0 to 9, A to F; E1, E2, E4, E6 to EE | E0 (the Amiga's filter), E3 (glissando), E5 (a finetune in a pattern), EF (a loop turned over), F00 |
+| XM | 0 to 9, A to H, K, L, P, R, T, X1, X2; the E ones of a MOD; the volume column | E3, E5, EF, F00, X past 2 |
+| S3M | A to L, O, Q to V, X; S3, S4, S8, SB to SE | S1, S2, S9, SA, SF, XA4 (surround), Z; an AdLib voice |
+| IT | A to Y; S3 to S8, SA to SE; the volume column; new note actions and duplicate checks | S1, S2, S9 (surround), Z; a filter; a volume or a place at random; a loop until the key off |
+
+Volume, panning and an IT's pitch envelopes, their sustains and loops, the fadeout and a sample's own vibrato are played in
+every format that has them; a wave at random isn't, in any. An error names the order, pattern, row and channel; a module with several says up to 20 at once.
+
+- **The loop.** A song played with the loop goes back to where the module does (its restart, or a jump). When it isn't there as
+  it was the first time, at another tempo or volume or with a note still sounding, the image holds the rows until it is, up
+  to four times round; a play without the loop stops where the first one ends. Where a tremolo's or a panbrello's wave is
+  isn't part of that.
+- **The level.** One gain goes over the whole song, so that its voices never add up past the DAC's full scale. A place is
+  DIPAN's, in steps of 3 dB.
+- **The time.** An event waits for the driver's tick, up to 5.8 ms; a module's own tick is 20 ms at tempo 125.
+
+The check, [`tests/tracker`](tests/tracker), native only, compares the console's sound with libopenmpt's render of the same
+modules, `song.xm` and `song.it`, which [`make_module.py`](tests/tracker/make_module.py) writes: when each note starts, and
+each channel's pitch and level at each tick, `song.it`'s second time round too, each channel in a band of its own. Its
+controls are a module with one note a row late, which must fail at that row, and one with an effect that isn't carried,
+which must stop the build naming its row. libopenmpt's measures are in `tests/tracker.json`, with its version; where the
+library is installed, `--live` measures it again. Each effect of each format has a module of its own in satasset's tests
+(`tools/tests/satasset_module.py`, over 200, against libopenmpt's render too):
+
+```
+python3 sdk/tests/tracker.py build/sdk
+```
+
 ### Sound and video codecs
 
 libcodec decodes the sound that satasset's `qoa` format encodes (#50): QOA, about 285 kbps for 44.1 kHz stereo, with an
@@ -2153,10 +2409,16 @@ saturn_add_asset(mygame jump.ogg USE effect)     # const uint16_t jump[], for th
 saturn_qoa_file(_line line.flac NAME LINE.QOA USE voice)
 ```
 
+An effect's WAV with a loop (its `smpl` chunk) that has to be converted, stereo, 24 bits or 48 kHz, keeps it (#986): the
+samples end at the loop's end, with its first again, and `<SYMBOL>_LOOP_START` is where it starts, for `scsp_sound_play_t`'s
+`loop_start`. Its pitch is the one it had: one over 44,100 Hz whose loop isn't a whole number of samples there goes to the
+nearest rate under it at which it is, and `_OCT` and `_FNS` are that rate's (1,000 samples at 48 kHz are 918 at 44,064 Hz).
+A mono 8- or 16-bit WAV at 44.1 kHz or less stays as it is, and the program names its loop.
+
 There is no cutscene use: a video's sound goes with the video codec. Why each setting is this one is in
 `docs/decisions.md`. [`asset_use.py`](tests/asset_use.py) checks that `USE` and the same settings by hand give the
-same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused and that a sound that needs
-ffmpeg says so:
+same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused, that a sound that needs
+ffmpeg says so and that a loop comes through the conversion:
 
 ```
 python3 sdk/tests/asset_use.py build/sdk
@@ -2198,7 +2460,7 @@ python3 sdk/tests/video.py build/sdk --control flip
 ```
 
 **The Saturn's own video** (`codec/video.h`, #50) is what plays at full screen: 320x224 at 15 frames a second in one
-SH-2's spare time, from 200 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
+SH-2's spare time, from 170 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
 file from any video ffmpeg reads, for `saturn_add_disc`'s `FILES`; `codec/video.h` has the format, how to decode it on
 both SH-2 and how to show a frame. [`video_codec.py`](tests/video_codec.py) encodes clips it makes, decodes them on
 the Saturn, checks every frame's hash against the PC's decoder and prints times, memory and SSIM beside Cinepak's. It
@@ -2236,23 +2498,39 @@ codec_video_play_stop();
 
 It takes NBG0 as a 512x256 bitmap, VRAM-A0 and A1 (every bank in RGB555), a bank of color RAM, SCU DMA level 0, a
 sound feed and the CD block's first stream partition; `video_play.h` has all of it and what each call costs. The file
-is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. From a 2x drive at #34's console
-figures, keep a video with 44.1 kHz stereo at `RATE 170`: at the default 200 the drive has nothing to spare
-(`docs/decisions.md`). A program that reads another file while it plays gets it, as with a stream, and the video may
-pause meanwhile. A stream and a video don't play at once: the second is refused.
+is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. The default
+rate, 170 KB/s of picture, with 44.1 kHz stereo takes 102 of the 117.9 sectors a second a 2x drive reads, and the
+console's own drive played 20 s of it twice with no frame late (`docs/decisions.md`); `satvideo` warns in the build when
+the picture and the sound leave the drive less than 5 % to spare, as `RATE 200` with that sound does (#985). A program
+that reads another file while it plays gets it, as with a stream: the sound goes on, and the picture stops until the read
+ends, so read little pieces while a video plays. A stream and a video don't play at once: the second is refused.
 
 [`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
 screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25
-ms of its place in the sound (100 ms in the 3 s after an underrun). It also stops half way and plays again, delays the
-drive and plays two damaged files, which must end in failed. It ends with `video_play: passed`, and so must its
-controls, which pass when the check each is for fails: a read that comes late, and the sound moved 100 ms.
+ms of its place in the sound (100 ms in the 4 s after an underrun; 30 ms on a PAL field). It also stops half way and plays
+again, delays the drive, plays two damaged files, which must end in failed, reads another file while it plays, asks for
+a stream while it plays and for it while a stream does, both of which must be told `BUSY`, and plays on a PAL console (the
+EUR BIOS). It ends with `video_play: passed`, and so must its controls, which pass when the check each is for fails: a
+read that comes late, the sound moved 100 ms, a byte of the other file changed on the disc, the stream asked for with the
+video ended, and the PAL disc on an NTSC console.
 `--build-only --keep <folder>` leaves the discs for a console:
 
 ```
 python3 sdk/tests/video_play.py build/sdk
 python3 sdk/tests/video_play.py build/sdk --control late
 python3 sdk/tests/video_play.py build/sdk --control shift
+python3 sdk/tests/video_play.py build/sdk --control other
+python3 sdk/tests/video_play.py build/sdk --control busy
+python3 sdk/tests/video_play.py build/sdk --control pal
 ```
+
+**The Saturn's own movies** (`codec/film.h`, #936): a FILM file (.cpk), Cinepak pictures and PCM sound, played from the
+disc into the program's own buffer, for programs that already have them; SGL's CPK functions go through it. A new video
+is better served by `video_play.h`'s codec. The program calls `codec_film_vblank_in()` in each vertical blank and
+`codec_film_update()` once a frame, and shows each picture when it is due; `codec/cinepak.h` is the decoder alone.
+libsgl's `sgl_cpk.py` checks both against `spec/sgl/records/cpk.txt` and ffmpeg's decoder.
+`codec_bounds.py` gives both damaged pictures and headers: what is refused writes nothing, and nothing is written past
+the output's size (#936).
 
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
 [`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
@@ -2303,6 +2581,12 @@ doesn't: there is one pickup.
 
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.
+
+`scsp_sound_pcm_*` (#935) is that feed for a sound that is in the program's memory as it is: any length, 8 or 16 bits,
+at any address. `scsp_sound_pcm_play()` gives the samples, the slot and what to play them with;
+`scsp_sound_pcm_update()`, once a frame, copies the next ones and starts and ends it; `_playing`, `_change` (pitch, level
+and pan) and `_stop` do the rest. `scsp_sound_pitch_set()` changes any slot's pitch while it sounds.
+[`sgl_sound.py`](tests/sgl_sound.py) plays four such sounds through libsgl and finds every sample in the audio.
 
 [`audio_stream.py`](tests/audio_stream.py) (native only) plays a sound that loops, decoded by the master and by the
 slave, a voice that ends, and a play that is stopped. It reads the disc in five ways meanwhile, delays the program and
@@ -3216,6 +3500,18 @@ python3 sdk/tests/sgl_field.py build/sdk
 python3 sdk/tests/pad_rate.py build/sdk
 ```
 
+The frame a press is seen in (#998): the pads' collection is whole soon after VBLANK-OUT, about where a loop that waits
+for the VDP1 calls `input_update()`, so by what each frame did before the call the same press shows in one frame or in
+the next. `smpc_peripheral_steady_set(true)` (`smpc/peripheral.h`) gives the collection that was whole at the last
+VBLANK-IN, wherever in the frame the call is; libgame2d asks for it. [`tests/pad_frame`](tests/pad_frame) runs the loop
+with the same work before the call and with one that changes, both ways, and
+[`tests/pad_frame.py`](tests/pad_frame.py) presses at known fields and gives each press's delay. Its control is the
+default with the changing work, which must show two delays.
+
+```
+python3 sdk/tests/pad_frame.py build/sdk
+```
+
 A program's first state (#584): `first_state_set` (`<sys/first-state.h>`) runs a description, a list of steps in
 the program's order: the clock through the BIOS's clock change routine, VDP2 VRAM cleared, bytes copied and words
 written where the program says, VDP2's register shadow whole or word by word, the TV mode (TVMD's LSMD, VRESO and
@@ -3352,6 +3648,18 @@ run, is the code of before:
 python3 sdk/tests/jobs_collect.py build/sdk
 ```
 
+A notification between the two SH-2 is a flag of the other CPU's FRT and nothing else, so neither side waits on it alone:
+the master looks now and then at the slave's count of jobs done, and the slave at its queue (#992,
+[`tests/notify_lost`](tests/notify_lost)). The disc clears the flag by hand on each side while the job system waits for
+it, and the job must be done with the wait ending by itself; the control has the waits of before, and the disc has to
+end them. It also puts notifications between a read of FTCSR and the write back, and counts the ones lost: none by the
+SH7604's manual (11.2.5) nor on the native. Its line `again`, a second notification with the flag at 1 and already
+read, is the console's to answer (`--keep <folder>` leaves `notify_lost.cue`; the native loses 1000 of 1000):
+
+```
+python3 sdk/tests/notify_lost.py build/sdk
+```
+
 The driver paths written again for speed (#931: the cache's purges, the SMPC's report, the VDP1's preamble) are run beside
 the code they replaced over every case, against what the manual says each must leave, with the cycles of a call of each
 ([`tests/driver_paths`](tests/driver_paths)); the control's new paths are broken copies, and every one must fail:
@@ -3460,10 +3768,10 @@ the VDP1. It also checks the memory (the heaps against their blocks in the dumps
 and its palette, the program's own ranges and a sound RAM it fills, #388), the text on the screen and the costs, and
 compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
-the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
-(#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
-native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
-gives, and not how long a list takes.
+the cost of reading it, and were set before the results were seen. The program looks for reads of FRC that go back, as
+one torn between its two bytes does (#313, #837), and one is a failure. For the VDP1 the test checks the interval the
+machine gives, and not how long a list takes: the native's times for a list aren't the console's yet
+(cheviman/saturn-chevoz#226).
 
 The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
 the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
@@ -3472,9 +3780,13 @@ one used block is the program's (#388). //? The cartridge is the native's, measu
 The jobs on the slave are known on every frame but the first after a `cpu_jobs_init`, which turns the job counters
 off and whose jobs ran untimed (#390); its control marks the second frame unknown too, and must be found.
 
+`perf_meter_walks` counts the walks of each heap one page of the meter makes, in a copy of Janus's `tlsf.c` (#605): the
+three heaps on the page once each and Janus's own never.
+
 Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
 program takes any (the sound RAM before its driver, the cartridge before `dram_cart_init`), `wrong_counter` reads FRC
-without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
+without its wraps, `colours` doesn't give the colours back, `shown` leaves the meter on, and `walks` walks every heap
+for each memory row:
 
 ```
 python3 sdk/tests/perf_meter.py build/sdk
@@ -3482,6 +3794,7 @@ python3 sdk/tests/perf_meter.py build/sdk --control stale
 python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
 python3 sdk/tests/perf_meter.py build/sdk --control colours
 python3 sdk/tests/perf_meter.py build/sdk --control shown
+python3 sdk/tests/perf_meter.py build/sdk --control walks
 ```
 
 With `--bios eur` it runs on PAL (#29): the events' window starts earlier, as the program's first frame comes at
@@ -3492,13 +3805,68 @@ reference build (`-DCMAKE_BUILD_TYPE=Debug`) runs the discs in Debug.
 For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
 `<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.
 Under the meter it gives the step's name and its loops, before the list, after it and on the slave. Compare these:
-- **`work`** is at least the two loops' iterations x 8 cycles, plus a few tens of microseconds: an iteration is 0.298 us at
-  26.8741 MHz. `light` (10,000) is 2,977 us, `heavier` 5,954, `late_list` 11,907 and `long_frame` 24,410.
+- **`work`** is the two loops' iterations x 8 cycles, plus what the step does besides them. An iteration is 0.298 us at
+  26.8741 MHz, so the loops alone are 2,977 us in `light` (10,000), 5,954 in `heavier`, 11,907 in `late_list` and
+  24,410 in `long_frame`. Above them the console read about 190 us more in the three first and 330 in `long_frame`
+  (#29, 08-12-2026: 3,164-3,173, 6,142, 12,094-12,104 and 24,739-24,747 us), and so did that day's native. The native
+  of 24-12-2026 reads about 145 (3,122, 6,100 and 12,052), with the Janus of that day; no console has run this one
+  yet. Of those 145, some 45 are the list's build and the calls (`times.c`'s marks around `light`), and some 45 more
+  what the meter counts as work around its waits and an interrupt between them (#555). //? The rest is only in the
+  console's disc, which also reads the pad and shows the meter, and wasn't taken apart.
 - **SLAVE** is the slave's iterations in the same way (`light_marked` 1,488, `longer_job` 4,465).
-- **VDP1**: `many` has to take longer than `light`, and `end_only` the least. On the native they don't differ.
-  `nothing` shows `-`, and `cut` shows `>`.
-- **`sync`** has to be well under the native's 14,351 us, as VCNT reads 0 on the display's first line (#357).
+- **VDP1**: `many` has to take longer than `light`, and `end_only` the least: 181-183, 8,188 and 18 us on the console
+  (#29). The native's differ by list too, since cheviman/saturn-chevoz#157, but aren't the console's: 205, 9,559 and
+  14 us; closing that is cheviman/saturn-chevoz#226. `nothing` shows `-`, and `cut` shows `>`.
+- **`sync`** was 216-225 us on the console (#29), and is about 290 on the native of 24-12-2026: a few hundred at most.
+  Thousands would be a wait for the wrong line, as when the native's VCNT didn't start at the display's first (#357).
 - **`FRC reads that go back`** has to be 0 (#313).
+
+### A loading screen that moves by itself
+
+A blocking load leaves the screen still for seconds, and liblayer2d's `loading.h` moves it meanwhile, from Janus's
+V-blank-in handler (#914): a plane that scrolls, a range of colours that turns, a screen or all the sprites that blink,
+or words of VRAM (pattern names) that take each frame's values.
+
+```c
+static loading_piece_t pieces[] = {
+	LOADING_SCROLL(VDP2_SCRN_NBG0, 1, FIX16(1.0f), 0),      /* a dot a field */
+	LOADING_BLINK(VDP2_SCRN_SPRITE, 30)                     /* the text, half a second on and off */
+};
+
+loading_start(pieces, 2);
+fs_load("LEVEL1.BIN", level, sizeof(level), NULL);
+loading_stop();                                                 /* the screen as it was */
+```
+
+It writes the VDP2's own registers after the frame's commit, so Janus's shadow stays the program's, and takes none of
+its callbacks; a program that doesn't call it doesn't link it. libgame2d has it as `startLoading` and `stopLoading`,
+with its maps and sprites as the pieces. What the program leaves alone meanwhile, and that the VDP1's picture stays
+still, is in the header. [`tests/loading`](tests/loading) loads 600 KB with `fs_load()` for each kind of piece and reads
+the hash of every frame's picture: another one in each of the load's 136 to 139 frames, and the first one again after
+the stop, with liblayer2d's calls, with libgame2d's in both syncs, and with a program that commits its registers in every
+field too. Its control, the same discs without the start, must be frozen in every frame:
+
+```sh
+py sdk/tests/loading.py build/sdk
+py sdk/tests/loading.py build/sdk --control
+```
+
+The console's sheet (`//?` the console hasn't run it), on a US Model 2:
+
+1. Build the disc (`cmake --build build/sdk --target loading_console_disc`), copy `loading_console.cue` and
+   `loading_console.iso` from `build/sdk/tests/loading` into a folder of their own on the SAROO's card, and burn the same
+   two files on a CD-R.
+2. From the SAROO's menu, start it. The title says `loading 0.1.0 (#914)`, and seven rows load a file each, again and
+   again. While its row says `loading`: the background slides up and to the left (`NBG0 scrolls`), only the white dots
+   slide to the right (`NBG2 scrolls`), the background's colours run (`colours turn`), the background, and then the red
+   box, go and come three times in two seconds (`NBG0 blinks`, `sprites blink`), the seventh row of tiles turns over
+   (`names change`), and the background slides again (`with vdp2_sync`). Nothing jumps or tears at a row's end, and the
+   picture between two rows is always the same.
+3. What each row must read once it has loaded: two equal numbers and `ok`, the fields it moved in and the load's.
+   Photograph the page in its second round.
+4. The same with the CD-R in the console's own drive, started without the SAROO (its loads are longer: 142 fields on
+   the native).
+5. The photos and what was seen go to #914.
 
 ### A frame's task list
 
@@ -3749,6 +4117,18 @@ python3 sdk/tests/isr_setters.py build/sdk
 python3 sdk/tests/isr_race.py build/sdk
 ```
 
+A V-blank-in callback that lasts past the V-blank-out delays that interrupt and doesn't lose it (#1006): masked in the
+SCU's IMS by the BIOS's trampoline, it waits in IST until the handler ends. [`tests/vblank_late`](tests/vblank_late)
+holds each of Janus's V-blank-in callbacks until some 8 lines into the display, in 60 fields, and counts as many
+V-blank-outs as V-blank-ins. What loses one is a 0 written to its IST bit meanwhile, which its two controls do:
+`vdp_frame`'s `after_ist` at 0080, SGL's own write after `slIntFunction`'s function, and `scu_ic_status_chg` as it was,
+a read of IST and then the write.
+
+```
+python3 sdk/tests/vblank_late.py build/sdk
+python3 sdk/tests/vblank_late.py build/sdk --sdk <a tree before #1006>/sdk
+```
+
 A slave stopped while it holds one of the locks both CPUs take, callback-list.c's or atomic.c's, would leave it taken,
 and the master's next take would wait for good (#793). Every path of Janus's that stops the slave gives both back once
 it is off: SSHOFF in `cpu_dual_comm_mode_set` and `__cpu_dual_restart`, the clock change of
@@ -3806,8 +4186,10 @@ python3 sdk/tests/cjson.py build/sdk
 ```
 
 An extended standard library builds against Janus with a Saturn platform and its own tests pass (#95): libGimbal
-(MIT), taken from the fork cheviman/libgimbal, branch saturn, a checkout given as `--libgimbal DIR` with its three
-submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
+(MIT), the fork cheviman/libgimbal, branch saturn, at the commit the submodule
+[`tests/libgimbal/libgimbal`](tests/libgimbal) pins (#845), with its own three submodules tinycthread, tiny-regex-c and
+lz4 (`git submodule update --init --recursive sdk/tests/libgimbal/libgimbal`); `--libgimbal DIR` takes another
+checkout of it. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
 `CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
 libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
 do; its atomics are Janus's `__atomic_*` calls (#497). Loads of
@@ -3830,7 +4212,7 @@ registers libGimbal's types against the same program without the call: `.text` +
 `.data` +1,968, `.bss` +960; the type registry's init takes 55 heap blocks, 15,244 bytes, for 19 types.
 
 ```
-python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
+python3 sdk/tests/libgimbal.py build/sdk
 ```
 
 A library that brings its own CMake, added with `add_subdirectory`, makes its targets with the toolchain alone, so
@@ -3846,6 +4228,16 @@ themselves. It refuses a name that is no target and an INTERFACE library, which 
 ```cmake
 add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
 saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static)
+```
+
+How much stack and heap these discs take is measured (#535): the same discs with
+[`tests/memory_peaks/peaks.c`](tests/memory_peaks/peaks.c) added, which counts malloc's blocks inside the allocator,
+paints the stack before `main` and prints both peaks when the program ends; any program can add it to its `SOURCES`.
+libGimbal's go 28,092 bytes down the stack and take 126,584 of heap at most, sh4zam's 18,444 and 48,612. The control
+holds a block of 4 KB and makes a call 96 KB deep, and every disc's figures must show both:
+
+```sh
+py sdk/tests/memory_peaks.py build/sdk --sh4zam <sh4zam's fork> --cglm <cglm> [--control]
 ```
 
 The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
@@ -3870,7 +4262,7 @@ not confirmed (the script's header says why). The script tries CMake's default c
 and `clang++` with libc++, each with a one-line test compile, and fails in one line when none has `<print>`.
 
 ```
-python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
+python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --cglm <cglm>
 ```
 
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
@@ -3891,7 +4283,30 @@ tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', 
 them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. On the
 console (SAROO) such a disc boots and shows what the native shows; the console's own drive is pending (#324,
 `docs/decisions.md`). The disc folder (`<name>.cd`) doesn't say which names the build chose, so the native emulator
-boots one built with `ISO9660_FULL_NAMES` with `--full-names`. Read only: a mode that writes
+boots one built with `ISO9660_FULL_NAMES` with `--full-names`.
+
+`saturn_add_disc(... DISC_ORDER <file>...)` puts those files' sectors one after another, in the order given, right
+after the program's, and the rest after them (#912): a load that reads its files one after another then finds them
+under the pickup. Without it the root's files go first, by name, and then each folder's. A file is its path on the
+disc or, for one of `FILES` or `COMPRESSED`, the file as it is written there:
+
+```cmake
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES data/TITLE.BIN data/MENU.BIN
+	FOLDERS MAP
+	DISC_ORDER data/TITLE.BIN data/MENU.BIN MAP/LEVEL1.BIN MAP/LEVEL2.BIN
+)
+```
+
+A name that isn't a file of the disc, or comes twice, stops the build. The directories stay in ISO 9660's order, so the
+program is still the root's first file, the one the BIOS reads; a root file whose name would come before `A.BIN` there
+(`01TITLE.BIN`) is refused, with or without an order. The order is the image's: the disc folder has none, and the
+native emulator charges no seek by distance (cheviman/saturn-chevoz#284), so what an order saves is measured on a
+console's own drive. The check, `tools/tests/satdisc_test.py`, reads the files' sectors out of the image's directories;
+its control is the same disc without the order.
+
+`fopen` only reads: a mode that writes
 (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
 the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
 check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
@@ -4198,15 +4613,15 @@ once the others leave it the drive; `cd_read_stats_get()` counts the reads that 
 was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). Its `bytes` grows as sectors come and
 its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
 are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
-returns, never waits, and the V-blank-in interrupt is taken during it, so a tick that runs as the blank comes doesn't
-hold the frame buffer's change back a field (#982). Nor is a sector begun that would still be under way at a V blank:
+returns, never waits, and every interrupt above level 7 (`cd_read_config_t`'s `copy_level`) is taken during it: a tick
+that runs as the blank comes doesn't hold the frame buffer's change back a field (#982), and an H-blank-in handler comes
+31 us late at worst, on the native, and never loses its line (#996). Nor is a sector begun that would still be under way at a V blank:
 the DMAC's copy makes each bus access of the V blank's handler wait. `stats.blank` counts the blanks that found one, 0
 with the DMAC's copy. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
 (#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
 the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
 words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
-the DMAC can't take a sector the CPU copies it, with the mask lowered to 7, so the VDPs' interrupts are taken during
-it; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
+the DMAC can't take a sector the CPU copies it, in the tick; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
 copied, what a sector costs the master (`master`) and how long the DMAC's transfer takes (`transfer`). The CD block's
 own interrupt would be the natural trigger, but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the
 frame's free time (#715): the program calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`,
@@ -4285,6 +4700,27 @@ fail, their reads standing still after a sector at most, and its second pass. `o
 `cd-block_read.c` as it was in 163e1106 its high reads must wait for the low one's end and the four short ones end as
 they were started.
 
+A program that can't go on without a read's data waits with `cd_read_wait(&read, fields)` (#994): the sectors are taken as
+they come, with no window, the read is told, and its struct is the program's again when the call returns, so it may be on
+the stack. A loop over the read's `state` in its place looks right and isn't: a tick may end the read after the loop's
+last `cd_read_update()`, which leaves a struct of a function that has returned in the list of those to tell.
+`cd_read_release(&read)` takes a read back and out of that list untold, for a struct that goes away.
+[`tests/cd_read_wait`](tests/cd_read_wait) does each with a read on a function's stack, writes over that stack and calls
+`cd_read_update()`; its control waits as programs did, and the dead stack is called:
+
+```
+python3 sdk/tests/cd_read_wait.py build/sdk
+```
+
+`tests/cd_read_hblank.py` (#996) builds [`tests/cd_read_hblank`](tests/cd_read_hblank), whose H-blank-in handler times
+every line of 100 fields with no read, and during a read copied by the DMAC and by the CPU: no line may be lost. In its
+control the ticks run at VBLANK-OUT's level, and lines are lost. The delays of a console are its own, longer than the
+native's, which charges the A-bus nothing: the disc shows the same lines on the screen.
+
+```
+python3 sdk/tests/cd_read_hblank.py build/sdk
+```
+
 The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
 
 1. Build the discs with `--build-only --tag 943-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
@@ -4348,8 +4784,8 @@ py sdk/tests/smpc_no_multitap.py build/sdk
 py sdk/tests/smpc_no_multitap.py build/sdk --control
 ```
 
-What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
-as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
+What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_type_walk`, one heap a
+call (the cartridge's is `MM_STATS_TYPE_DRAM_CART`; `mm_stats_walk` walks them all, #605), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
 0 when it is full and before the driver, so `scsp_sound_loaded` tells the two apart. The VDP2 keeps no record of what
 is in its memories, so `vdp2/usage.h` counts what it is told, once where it overlaps: dbgio's own while it is
 started, the colour RAM the libraries' palettes take (what they tell dbgio, #355), and the ranges a program adds with
@@ -4665,6 +5101,49 @@ The console's run sheet (#908), after the same build:
 	a frame's `cd_read_update()` and poll took, in microseconds: the CRC's cost on the console, which nobody has
 	measured. `block_fields`' value is the fields the same load takes with the program stopped.
 5. The photo goes to #908.
+
+### What a program takes of each memory, and its budget
+
+`cmake --build <build> --target <name>_size` says what each memory of the Saturn holds of a program that `saturn_add_disc`
+or `saturn_add_program` made (#692, `satsym size`):
+
+- **`HIGH_WORK_RAM`** and **`LOW_WORK_RAM`**, from the ELF: each section, the biggest functions and variables with their
+  source file, and each source file's share. Every byte is somebody's: what no symbol names (a string, a jump table) is
+  its object's, from the link map, and what is between two things is `(alignment)`, so a memory's list adds up to its
+  total, the link map's own. The overlays' region counts once, whole, and `OVERLAYS` has what each one holds of it.
+- **`VDP1_VRAM`, `VDP2_VRAM`, `COLOR_RAM`** and **`SOUND_RAM`**: the assets of `saturn_add_asset` and `saturn_asset_file`,
+  each array in the memory its format is for (a sprite in the VDP1's, its palette in the colour RAM, a tile set and its
+  map in the VDP2's, a sample or a song in sound RAM), and the sound driver. What a program makes there as it runs
+  isn't counted, and a program that loads its files in turns has fewer of them there at once than the total says.
+- **`DISC`**: the files of the disc's data track.
+- The stacks of the two SH-2s and what is left for the heap of each work RAM.
+
+An asset is found by its symbol. One nothing uses isn't in the program and isn't counted, and neither is a `uint8_t` array
+that a `memcpy()` copies whole, whose bytes GCC puts among its own constants: the report names both under `Not counted`,
+and a budget of that memory warns.
+
+`saturn_budget` makes the build watch it:
+
+```cmake
+saturn_budget(mygame HIGH_WORK_RAM 900K VDP1_VRAM 400K SOUND_RAM 480K)
+```
+
+A build that passes one fails, naming the memory, its budget and the five biggest things in it:
+
+```
+satsym: error: build/mygame.elf: HIGH_WORK_RAM holds 936288 bytes, 14688 over its budget of 921600. The biggest:
+        458752  _work_ram                                game/main.c
+```
+
+K is 1024 bytes and M 1024 K. The crash screen's symbols (`CRASH_SYMBOLS`, a Debug build's) go after the program and
+aren't counted: `satsym embed` measures those against the heap's end.
+
+`satsym size <new.elf> --diff <old.elf>` says what changed between two builds of a program, and only that; keep the old
+`.map` beside its `.elf`, as the build leaves them. `--top 0` lists everything and `--tsv` writes it for a script.
+
+`py sdk/tests/size_report.py build/sdk` checks them (15 s, no emulator): `hello`'s and `video`'s totals against their link
+maps, two builds of a program with an array of 4096 bytes between them, its pictures in each memory, and each budget at
+the size, which passes, and one byte under, which fails.
 
 ### Saving
 

@@ -7,9 +7,10 @@ Description:  The test for emu_licenses.py (#873, #877): refreshes a build, chec
               that a dependency vendored under deps/<name> needs a licence file of its own, and that package.py's
               gathering puts the ones the vendored copies lack in share/janus/licenses, and every one of the build's
               list.
-Version:      0.3.0
+Version:      0.4.0
 Created:      17-12-2026
-Modified:     21-12-2026 (0.3.0: the gathering holds every licence file of the build's list, #922),
+Modified:     24-12-2026 (0.4.0: the fonts chevoz embeds, one of their licences taken away as a control, #878),
+              21-12-2026 (0.3.0: the gathering holds every licence file of the build's list, #922),
               18-12-2026 (0.2.0: libchdr's deps, each with its own licence file; zstd's taken away as a second
               control; the gathering, with a control, #877), 17-12-2026
 Author:       Sebastian Toyos
@@ -54,6 +55,11 @@ NOT_LINKED = ("emu/third_party/imgui/examples/libs/glfw/COPYING.txt", "emu/third
 # The files the controls take away, one a run: a third party's own (#873 names it) and the one kept for zstd, whose
 # copy in libchdr's deps has none (#877).
 TAKEN = ("emu/third_party/SDL/LICENSE.txt", "emu/third_party/licenses/libchdr/deps/zstd-1.5.7/LICENSE")
+# The licences of what chevoz embeds and nothing compiles, its fonts (#878), and the one its control takes away. They are
+# the build's to say: saturn-chevoz's CMakeLists.txt names the font files among chevoz's sources.
+EMBEDDED = ("emu/third_party/fonts/inter/LICENSE.txt", "emu/third_party/fonts/jetbrains-mono/OFL.txt",
+	"emu/third_party/fonts/fontawesome/LICENSE.txt")
+EMBEDDED_TAKEN = "emu/third_party/fonts/jetbrains-mono/OFL.txt"
 # The suffix one is renamed with while its control runs.
 AWAY = ".away-873"
 # The words zstd's BSD licence file starts with (its first and third lines), looked for in the gathered copy.
@@ -125,6 +131,13 @@ def rule_checks():
 	need, unlicensed = emu_licenses.licence_files(sources, top, known | {overlay}, LICENSE_NAMES)
 	if need != sorted([f"{chdr}/LICENSE.txt", overlay]) or unlicensed:
 		fails.append(f"rules: with zstd's file kept in the overlay, need {need} and unlicensed {unlicensed}")
+	# A font among the sources needs its own folder's licence, and another font's doesn't stand in (#878).
+	fonts = "emu/third_party/fonts"
+	sources = [top / fonts / "mono/Mono.ttf", top / fonts / "inter/Inter.ttf"]
+	known = {f"{fonts}/mono/Mono.ttf", f"{fonts}/inter/Inter.ttf", f"{fonts}/inter/LICENSE.txt"}
+	need, unlicensed = emu_licenses.licence_files(sources, top, known, LICENSE_NAMES)
+	if need != [f"{fonts}/inter/LICENSE.txt"] or unlicensed != [fonts]:
+		fails.append(f"rules: a font without its licence, need {need} and unlicensed {unlicensed}")
 	print(f"emu_licenses_test: the deps rule on a made-up tree: {'PASS' if not fails else 'FAIL'}")
 	return fails
 
@@ -162,7 +175,7 @@ def main(argv):
 	ap = argparse.ArgumentParser(description="The test for emu_licenses.py (#873).")
 	ap.add_argument("build", type=Path, help="a build of emu/ with CHEVOZ_WINDOW=ON")
 	args = ap.parse_args(argv)
-	for rel in TAKEN:
+	for rel in TAKEN + (EMBEDDED_TAKEN,):
 		away = REPO / (rel + AWAY)
 		if away.exists():
 			print(f"emu_licenses_test: {away} is left from a run that stopped: rename it back to {Path(rel).name} first")
@@ -177,6 +190,14 @@ def main(argv):
 	for rel in LINKED:
 		if rel not in need:
 			fails.append(f"{rel} is not in the build's list")
+	taken_away = TAKEN
+	if any(rel in need for rel in EMBEDDED):
+		taken_away += (EMBEDDED_TAKEN,)
+		fails += [f"{rel} is not in the build's list" for rel in EMBEDDED if rel not in need]
+	else:
+		# //? #878's change to saturn-chevoz isn't in the commit emu is at until it is merged there and the submodule moved:
+		# then this branch goes.
+		print("emu_licenses_test: NOT CHECKED: this emu's build doesn't name chevoz's fonts among its sources (#878)")
 	for rel in NOT_LINKED:
 		if rel in need:
 			fails.append(f"{rel} is in the list, and no target compiles its code")
@@ -197,7 +218,7 @@ def main(argv):
 			print(f"  {line}")
 		if not (code != 0 and PASSED_LICENCES in out and REFUSED not in out):
 			fails.append("package.py did not get past the emulator's licences with all of them there")
-		for rel in TAKEN:
+		for rel in taken_away:
 			taken = REPO / rel
 			away = REPO / (rel + AWAY)
 			taken.rename(away)

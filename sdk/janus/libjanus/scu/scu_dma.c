@@ -253,6 +253,60 @@ scu_dma_config_start(scu_dma_level_t level, const scu_dma_handle_t *handle, scu_
     cpu_intc_mask_set(sr_mask);
 }
 
+/* The end of a transfer with no callback of its own */
+static void
+_table_end(void *work __unused)
+{
+}
+
+/* What scu_dma_config_start does for an indirect table, for the V-blank-in's handler alone: the interrupt mask at 15
+ * there, so nothing comes between the waits, the registers and the start, and the level's end can't be taken before
+ * the callback's slot is set. In one piece because that handler's cost is the lines it fetches, 8 to 16 cycles each,
+ * not its instructions (#1001): vdp_frame's step, which made its tables and a handle every field and went through
+ * scu_dma_config_set, scu_dma_level_wait twice, scu_dma_level_end_set and scu_dma_level_fast_start, took 650 cycles of
+ * the handler, and with its tables kept and this 324 (sgl_system's intf_f2 disc, frame 900, by --profile).
+ *
+ * DSTA is read once: with the three levels stopped there is nothing to wait for, whatever their flags say, and with
+ * any of them busy it is left to scu_dma_level_wait, level 1 before level 2. The table's end bit and its alignment are
+ * the caller's (scu/dma.h, scu_dma_level_cfg_t). */
+void
+__scu_dma_table_start(scu_dma_level_t level, const scu_dma_xfer_t *table, uint32_t dst_stride)
+{
+    assert(level <= 2);
+    assert(table != NULL);
+    assert(cpu_intc_mask_get() >= CPU_INTC_PRIORITY_VBLANK_IN);
+
+    volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
+    volatile scu_dma_ioregs_t * const ioregs = &scu_ioregs->levels[level];
+
+    if ((scu_ioregs->dsta & (SCU_DMA_DSTA_LEVEL0_BUSY | SCU_DMA_DSTA_LEVEL1_BUSY | SCU_DMA_DSTA_LEVEL2_BUSY)) != 0) {
+        if (level == 2) {
+            scu_dma_level_wait(1);
+        }
+
+        scu_dma_level_wait(level);
+    } else if (level == 2) {
+        /* As scu_dma_level_wait leaves a level that has stopped: its end interrupt may never come (libsgl's write of
+         * IST after slIntFunction's function drops it), and scu_dma_level_unused_get reads the flag */
+        _level_state.flags[1] = LEVEL_STATE_IDLING;
+    }
+
+    ioregs->dnen = 0x00000000;
+    ioregs->dnr = 0x00000000;
+    ioregs->dnw = CPU_CACHE_THROUGH | (uintptr_t)table;
+    ioregs->dnc = 0x00000000;
+    ioregs->dnad = SCU_DMA_DNAD_RA | dst_stride;
+    ioregs->dnmd = SCU_DMA_DNMD_MOD | SCU_DMA_START_FACTOR_ENABLE;
+
+    /* One store and not callback_set's pair: the end is held until the handler returns, and this one takes no work */
+    _level_state.callbacks[level].handler = _table_end;
+
+    _level_state.flags[level] = LEVEL_STATE_WORKING;
+    _level_state.armed[level] = 1;
+
+    ioregs->dnen = SCU_DMA_DNEN_EN | SCU_DMA_DNEN_GO;
+}
+
 void
 scu_dma_transfer_wait(scu_dma_level_t level)
 {

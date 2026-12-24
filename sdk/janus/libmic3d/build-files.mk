@@ -5,6 +5,7 @@ LIB_SRCS:= \
 	cull.c \
 	display.c \
 	gst.c \
+	lamp.c \
 	level.c \
 	light.c \
 	mic3d.c \

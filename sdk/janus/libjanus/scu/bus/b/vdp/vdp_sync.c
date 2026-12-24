@@ -166,7 +166,7 @@ static scu_dma_handle_t _vdp1_orderlist_dma_handle;
 static scu_dma_handle_t _vdp1_stride_dma_handle;
 
 static void _dma_queue_init(void);
-static void _dma_queue_transfer(void);
+static void __noinline _dma_queue_transfer(void);
 
 static callback_t _vdp1_put_callback;
 static callback_t _vdp1_render_callback;
@@ -358,7 +358,7 @@ static bool _vdp1_change_ask(bool commit_now);
 static void _vdp1_change_vblank_ask(bool commit_now);
 static bool _vdp1_change_pending(void);
 static void _vdp1_change_display_ask(void);
-static void _vdp1_change_commit_check(void);
+static void __noinline _vdp1_change_commit_check(void);
 
 static void _vdp1_sprite_end_claim(void);
 static void _vdp1_sprite_end_release(void);
@@ -396,6 +396,7 @@ static const struct vdp1_mode_table {
 
 static void _vdp1_init(void);
 
+static inline __always_inline void _vdp1_request_wait(uint8_t request, uint8_t done);
 static inline __always_inline void _vdp1_sync_put(void);
 static inline __always_inline void _vdp1_dma_call(void);
 static inline __always_inline void _vdp1_sync_render_call(void);
@@ -820,8 +821,7 @@ vdp1_sync_put_wait(void)
     const uint32_t sr_mask = cpu_intc_mask_get();
     cpu_intc_mask_set(0);
 
-    while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
-    }
+    _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
 
     cpu_intc_mask_set(sr_mask);
 }
@@ -839,8 +839,7 @@ vdp1_sync_render(void)
         return;
     }
 
-    while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
-    }
+    _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
 
     _vdp1_sync_render_call();
 
@@ -981,14 +980,10 @@ _dma_queue_init(void)
     _dma_callback_list = __callback_list_alloc(DMA_QUEUE_REQUESTS_MAX_COUNT);
 }
 
-static void
+static void __noinline
 _dma_queue_transfer(void)
 {
     dma_queue_t * const dma_queue = &_state.dma_queue;
-
-    if (dma_queue_count_get(dma_queue) == 0) {
-        return;
-    }
 
     /* Indirect, each stretch of transfers with the write address add value its
      * destinations take (__dma_queue_transfer, #788) */
@@ -1074,6 +1069,16 @@ _vdp1_transfer_over_process(void)
     }
 }
 
+/* Waits for what was asked for to be done. The VBLANK-OUT that ends a sync clears both flags: one that came between the
+ * caller's look at the request and the first look here left nothing to wait for, and the wait for the done flag alone
+ * never ended (#696: the japanese_small sample, stopped there with VBLANK-OUT taken between the two) */
+static inline void __always_inline
+_vdp1_request_wait(uint8_t request, uint8_t done)
+{
+    while ((_state.vdp1.flags & (request | done)) == request) {
+    }
+}
+
 static inline void __always_inline
 _vdp1_sync_put(void)
 {
@@ -1083,8 +1088,7 @@ _vdp1_sync_put(void)
      * rendering. We don't have to wait for request for frame buffer change
      * as at that point, the VDP1 is idling */
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST) {
-        while ((_state.vdp1.flags & VDP1_FLAG_LIST_COMMITTED) != VDP1_FLAG_LIST_COMMITTED) {
-        }
+        _vdp1_request_wait(VDP1_FLAG_REQUEST_COMMIT_LIST, VDP1_FLAG_LIST_COMMITTED);
 
         /* #906. A list held for the commit stays in the buffer being drawn, its commit request standing, until the
          * change: vdp1_sync_render() would find that request and draw nothing of the next list, and a draw started
@@ -1096,8 +1100,7 @@ _vdp1_sync_put(void)
             }
         }
     } else if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) == VDP1_FLAG_REQUEST_XFER_LIST) {
-        while ((_state.vdp1.flags & VDP1_FLAG_LIST_XFERRED) != VDP1_FLAG_LIST_XFERRED) {
-        }
+        _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
     }
 
     const uint32_t sr_mask = cpu_intc_mask_get();
@@ -1710,17 +1713,21 @@ _vdp1_change_display_ask(void)
     cpu_intc_mask_set(sr_mask);
 }
 
+/* Whether the change waits for a commit at all (#906), asked before the check so that a V blank without it doesn't
+ * fetch it (#1001). */
+static inline bool __always_inline
+_vdp1_change_commit_held(void)
+{
+    return ((_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_VARIABLE) && (_state.vdp1.change_commit != 0));
+}
+
 /* #906. Called by the V-blank-in handler after each of its callbacks: a commit asked for in the render callback or in
  * the V-blank-in callback (#617), after the variable mode's step looked at it, takes the change here, in the same
  * V blank if VBE is still in time and at the next one if it isn't (#977). With the commit asked for before the
  * V-blank-in the change has been asked for already. */
-static void
+static void __noinline
 _vdp1_change_commit_check(void)
 {
-    if ((_state.vdp1.interval_mode != VDP1_INTERVAL_MODE_VARIABLE) || (_state.vdp1.change_commit == 0)) {
-        return;
-    }
-
     /* The flags as they are now, after the callback (#617) */
     if ((_state.flags & (SYNC_FLAG_MASK_V1SVBI | SYNC_FLAG_VDP2_SYNC)) !=
         (SYNC_FLAG_MASK_V1SVBI | SYNC_FLAG_VDP2_SYNC)) {
@@ -1978,6 +1985,26 @@ extern void __smpc_peripheral_vblank_in_after(uint32_t field) __weak;
 // SMPC's: a program that reads nothing in the background links none of it.
 extern void __cd_read_vblank_in(uint16_t vblank_in_frc) __weak;
 
+// #914. liblayer2d's loading screen (loading.h), linked only by a program that uses it: no callback of the program's
+// is taken for it.
+extern void __loading_vblank_in(void) __weak;
+
+/* The two callbacks of a V blank that finds a list ended (#906, below in the handler). Apart from it, as every step a
+ * V blank may not have (#1001): the handler runs with a cold cache and pays 8 to 16 cycles a line it fetches on the
+ * native, those of code it jumps over among them, and the program's work after it waits for that. The second goes by
+ * callback_call: the first is the program's, and may have lowered the interrupt mask. */
+static void __noinline
+_vblank_in_render_call(void)
+{
+    _vdp1_sprite_end_call();
+
+    if (_vdp1_change_commit_held()) {
+        _vdp1_change_commit_check();
+    }
+
+    callback_call(&_vblank_in_callback);
+}
+
 static void
 _vblank_in_handler(void)
 {
@@ -1985,7 +2012,12 @@ _vblank_in_handler(void)
     // (VDP1_VBE_DOTS), and the SMPC's step takes 0.6 to 1.2 lines, so VBE written after it erased nothing. The render
     // callback the step finds due comes after the SMPC's, below. FRC before it: the SMPC's window is counted from here
     // (#835).
-    const uint16_t vblank_in_frc = cpu_frt_count_get();
+    //
+    // Its two bytes read as cpu_frt_count_get does, without its mask: the handler comes at level 15, so no interrupt
+    // takes TEMP between them, and a read the program was in the middle of is masked in the program (#837, #1001).
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+    const uint8_t vblank_in_frch = cpu_ioregs->frch;
+    const uint16_t vblank_in_frc = (uint16_t)((vblank_in_frch << 8) | cpu_ioregs->frcl);
 
     bool sprite_end = false;
     if ((_state.flags & SYNC_FLAG_MASK_V1SVBI) == SYNC_FLAG_MASK_V1SVBI) {
@@ -2014,13 +2046,14 @@ _vblank_in_handler(void)
      * both run after the VDP1's step looked at the flags. After each, so a commit of the first doesn't wait for the
      * second: the change is in time for this blank's erase, or it isn't (#977) */
     if (sprite_end) {
-        _vdp1_sprite_end_call();
-        _vdp1_change_commit_check();
+        _vblank_in_render_call();
+    } else {
+        callback_masked_call(&_vblank_in_callback);
     }
 
-    callback_call(&_vblank_in_callback);
-
-    _vdp1_change_commit_check();
+    if (_vdp1_change_commit_held()) {
+        _vdp1_change_commit_check();
+    }
 
     /* VBLANK-IN interrupt runs at the first line after the active display:
      * #224 with 224 lines (vdp2/tvmd.h's diagram) */
@@ -2035,11 +2068,18 @@ _vblank_in_handler(void)
         _vdp2_sync_commit();
     }
 
-    _dma_queue_transfer();
+    if (dma_queue_count_get(&_state.dma_queue) != 0) {
+        _dma_queue_transfer();
+    }
 
     _vdp2_sync_commit_wait();
 
     _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
+
+    /* After the commit, which would put the shadow's registers over its own */
+    if (__loading_vblank_in != NULL) {
+        __loading_vblank_in();
+    }
 
     /* Last, after the VDP2 registers' commit (#547): the callback may lower
      * the interrupt mask, and by then this handler's own work is done. */
