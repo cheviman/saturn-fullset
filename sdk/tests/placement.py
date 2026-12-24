@@ -5,9 +5,10 @@ Description:  Links a disc of an SDK build again with its functions in another o
               of its own compiled with other options, for an A/B over relative placements (#880): where two functions
               that call each other fall in the SH-2's instruction cache decides a few per cent of a program's time, so
               one link of each side compares the placements as much as the code.
-Version:      0.2.0
+Version:      0.2.1
 Created:      24-12-2026
-Modified:     24-12-2026 (0.2.0: put_first, and a disc's FUNCTION_ORDER kept, #703)
+Modified:     24-12-2026 (0.2.1: a disc of saturn_assets, #700);
+              24-12-2026 (0.2.0: put_first, and a disc's FUNCTION_ORDER kept, #703)
 Author:       Sebastian Toyos
 
     py sdk/tests/placement.py build/sdk samples/demo3d/demo3d_lists_master --orders 4 --out FOLDER
@@ -158,9 +159,10 @@ class Disc:
 		link = re.sub(r" -o \S+", lambda _: f"{extra} -o {(out / (self.name + '.elf')).as_posix()}", link, count=1)
 		self._run(self._moved(link, out), "linking")
 		# What the disc's files are made of besides the ELF is made once, by the build.
-		default = self.folder / f"{self.name}.default"
-		if default.is_dir():
-			shutil.copytree(default, out / default.name, dirs_exist_ok=True)
+		# asset_files is saturn_assets's (saturn_asset.cmake): the converted files the disc's packing reads.
+		for made in (self.folder / f"{self.name}.default", self.folder / "asset_files"):
+			if made.is_dir():
+				shutil.copytree(made, out / made.name, dirs_exist_ok=True)
 		for command in self.after:
 			self._run(self._moved(command, out), "making the disc")
 		return out / f"{self.name}.cue"
