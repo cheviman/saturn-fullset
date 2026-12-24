@@ -32,9 +32,11 @@
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
-# Version:      0.23.0
+#               The dsp_points discs (#701) time the points on the SCU DSP against the SH-2.
+# Version:      0.24.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
+# Modified:     24-12-2026 (0.24.0: the points on the SCU DSP, #701),
+#               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
 #               24-12-2026 (0.22.0: the deferred faces' discs, #884),
 #               24-12-2026 (0.21.0: the hide discs, #702),
 #               24-12-2026 (0.20.0: the baked lamps that change, #1010),
@@ -590,3 +592,40 @@ target_compile_definitions(mic3d_reduce_control PRIVATE MIC3D_REDUCE_CONTROL=1)
 # And a count the model can't get to, which no build asks for but reduce.py --build: it must fail, saying the fewest.
 saturn_asset_file(_unreached reduce_cask.obj NAME REDUCE.MSH FORMAT mesh LEVEL_FACES 100 1 SYMBOL reduce_unreached)
 add_custom_target(mic3d_reduce_unreached DEPENDS "${_unreached}")
+
+# libmic3d's points on the SCU DSP (#701): dsp_points.c times them against the SH-2's by the points of a mesh, on one page
+# for a console, and dsp_points.py checks that both ways leave the same points. libmic3d is built without that way (an
+# option, LIBJANUS_MIC3D_POINTS_DSP), so the discs have their own copy of the two files that make it. The control's program
+# has one command wrong, the 1.0 the matrix's translation is taken by, which is a half, and must fail; dsp_lists.py runs the
+# other mic3d discs with both programs.
+set(_mic3d_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
+set(_program_source "${_mic3d_dir}/points_dsp.dsp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_program_source}")
+file(READ "${_program_source}" _program)
+set(_line "	MVI 65536,MC3")
+string(FIND "${_program}" "${_line}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_dsp_points_control: ${_program_source} has no '${_line}' to change")
+endif()
+string(REPLACE "${_line}" "	MVI 32768,MC3" _copy "${_program}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/points_dsp_control.dsp" CONTENT "${_copy}" @ONLY NEWLINE_STYLE UNIX)
+# render.c calls points_dsp.c from its split of the points; without that call the DSP does nothing to time. No
+# CMAKE_CONFIGURE_DEPENDS on it, as mic3d_dual_stale's.
+file(READ "${_mic3d_dir}/render.c" _render)
+string(FIND "${_render}" "__points_dsp_xform(&job)" _at)
+if(_at EQUAL -1)
+	message(STATUS "mic3d_dsp_points: libmic3d's render.c doesn't call __points_dsp_xform: not built")
+else()
+	foreach(_disc IN ITEMS mic3d_dsp_points mic3d_dsp_points_control)
+		saturn_add_disc(${_disc}
+			SOURCES dsp_points.c "${_mic3d_dir}/render.c" "${_mic3d_dir}/points_dsp.c"
+			LIBRARIES mic3d
+			IP_TITLE "SATURN-FULLSET MIC3D DSP"
+		)
+		target_compile_definitions(${_disc} PRIVATE CONFIG_MIC3D_POINTS_DSP=1)
+		target_include_directories(${_disc} PRIVATE "${_mic3d_dir}")
+	endforeach()
+	saturn_add_dsp_program(mic3d_dsp_points "${_program_source}" NAME points_dsp_program)
+	saturn_add_dsp_program(mic3d_dsp_points_control "${CMAKE_CURRENT_BINARY_DIR}/points_dsp_control.dsp"
+		NAME points_dsp_program)
+endif()

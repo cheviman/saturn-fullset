@@ -1,8 +1,9 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.3.2
+# Version:      0.4.0
 # Created:      17-11-2026
-# Modified:     15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
+# Modified:     24-12-2026 (0.4.0: LIBJANUS_MIC3D_POINTS_DSP, #701),
+#               15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
 #               15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
 #               08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
 # Author:       Sebastian Toyos
@@ -353,6 +354,13 @@ endfunction()
 foreach(_project IN LISTS _janus_projects)
 	_janus_optional_library(${_project})
 endforeach()
+
+# libmic3d's points on the SCU DSP (#701): off, points_dsp.c is empty and render.c has none of it. On, sdk/CMakeLists.txt
+# assembles the DSP's program into janus_mic3d, once saturn.cmake has saturn_add_dsp_program, which asks for satdsp.
+option(LIBJANUS_MIC3D_POINTS_DSP "libmic3d can give the points of large meshes to the SCU DSP (<mic3d/points_dsp.h>)" OFF)
+if(LIBJANUS_MIC3D_POINTS_DSP)
+	target_compile_definitions(janus_mic3d PRIVATE CONFIG_MIC3D_POINTS_DSP=1)
+endif()
 
 # The stage holds the headers, linker scripts and specs files the lists name and no others (#801, #815). They are
 # copied above at configure, and a copy stayed after its entry left its list: a build folder configured again kept the

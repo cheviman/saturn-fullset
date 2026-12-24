@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.6
+# Version:      0.2.7
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
+# Modified:     24-12-2026 (0.2.7: libmic3d's DSP program, if it is asked for, #701),
+#               21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
 #               21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
 #               17-12-2026 (0.2.4: the 3D tech demo, #666, and EMBER TIDE, #664),
 #               16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
@@ -106,6 +107,9 @@ endif()
 set(SATURN_IP_SX "${LIBJANUS_DIR}/libjanus/ip/ip.sx")
 set(SATURN_IP_DIR "${LIBYAUL_IP_DIR}")
 include(cmake/saturn.cmake)
+if(LIBJANUS_MIC3D_POINTS_DSP AND NOT SATURN_JANUS_TREE)
+	saturn_add_dsp_program(janus_mic3d "${LIBJANUS_DIR}/libmic3d/points_dsp.dsp" NAME points_dsp_program)
+endif()
 include(cmake/saturnringlib.cmake)
 
 option(SATURN_BUILD_SAMPLES "Build the samples" ON)

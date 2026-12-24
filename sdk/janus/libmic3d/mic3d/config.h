@@ -56,4 +56,19 @@
 #define CONFIG_MIC3D_SPLIT_FACES_SHARE 128
 #endif /* !CONFIG_MIC3D_SPLIT_FACES_SHARE */
 
+/* The points on the SCU DSP (#701) */
+#ifndef CONFIG_MIC3D_POINTS_DSP
+/** 1 to build libmic3d with the points' way through the SCU DSP, which a program turns on with
+ * <mic3d/points_dsp.h>'s render_points_dsp_set. 0 leaves nothing of it in libmic3d. */
+#define CONFIG_MIC3D_POINTS_DSP 0
+#endif /* !CONFIG_MIC3D_POINTS_DSP */
+
+#ifndef CONFIG_MIC3D_POINTS_DSP_MIN
+/** The fewest points of a mesh the SCU DSP is given (render_points_dsp_min_set changes it): three of its blocks. The
+ * SH-2 saves some 46 cycles a point and 320 less a mesh, and waits for the first block, no less than 1,100 cycles
+ * (438 commands and 121 words of DMA at one a SCU clock), so under some 31 points nothing is left (#701).
+ * //? the console's figure, with what its DMA waits: sdk/tests/mic3d's mic3d_points_dsp shows it */
+#define CONFIG_MIC3D_POINTS_DSP_MIN 45
+#endif /* !CONFIG_MIC3D_POINTS_DSP_MIN */
+
 #endif /* !_MIC3D_CONFIG_H_ */

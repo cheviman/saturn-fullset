@@ -11,6 +11,7 @@ LIB_SRCS:= \
 	mic3d.c \
 	model_draw.c \
 	occlude.c \
+	points_dsp.c \
 	render.c \
 	shade.c \
 	slave.c \
@@ -25,6 +26,7 @@ INSTALL_HEADER_FILES:= \
 	./mic3d/:workarea.h:./mic3d/ \
 	./mic3d/:shade_rules.h:./mic3d/ \
 	./mic3d/:model_draw.h:./mic3d/ \
+	./mic3d/:points_dsp.h:./mic3d/ \
 	./:mic3d.h:./ \
 
 USER_FILES:= \

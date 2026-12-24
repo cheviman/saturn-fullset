@@ -1407,6 +1407,21 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
    ```
 
+   libmic3d's points on the SCU DSP (#701), an option of the build (`-DLIBJANUS_MIC3D_POINTS_DSP=ON`) that is off:
+   [libmic3d's README](janus/libmic3d/README.md) says when to turn it on. `dsp_lists.py` takes every mic3d disc and links it
+   again with the DSP doing every mesh it can: both must leave the same VDP1 VRAM, and each mesh of each frame, done by both,
+   the same bits. The control links a DSP program with one command wrong. `mic3d_dsp_points` times both ways by the points
+   of a mesh, for a console, where the DSP takes its time (the native runs it in none, #602): one page, with the DSP's own
+   time and how many of the comparisons are equal. `dsp_points.py` checks that page's record on the native, and `--record`
+   prints a console's:
+
+   ```
+   py sdk/tests/mic3d/dsp_lists.py build/sdk
+   py sdk/tests/mic3d/dsp_lists.py build/sdk --control
+   py sdk/tests/mic3d/dsp_points.py build/sdk/tests/mic3d/mic3d_dsp_points.cue
+   py sdk/tests/mic3d/dsp_points.py build/sdk/tests/mic3d/mic3d_dsp_points_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
