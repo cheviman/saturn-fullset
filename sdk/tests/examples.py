@@ -189,7 +189,12 @@ LEFT_HELD = re.compile(rb"(?:\.|->)held\b")
 # its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026), and
 # again since 26-11-2026, when the port gave the programs with their own specs and scripts picolibc and the
 # thread-local blocks (#188) and gamemath its own stdout (#189).
-KNOWN = {}
+KNOWN = {
+	# libyaul's own examples pass HWRAM(x), an integer, where adpcm_load_file and memcpy take a pointer: GCC 14 refuses it on
+	# libyaul's headers too. The fix is offered upstream (yaul-org/libyaul-examples#15); once it is merged this reads
+	# "builds now", and the entry goes.
+	"scsp-adpcm": ("#558", "[-Wint-conversion]"),
+}
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
 # (fileserver and scu-timers, whose APIs libyaul no longer has), and libyaul's own build stops there too.
