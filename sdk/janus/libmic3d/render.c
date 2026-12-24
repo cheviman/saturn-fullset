@@ -223,6 +223,10 @@ static void _sort_depth_update(void);
 
 static void _vdp1_init(void);
 
+static inline void _points_job_mesh_fill(points_job_t *job, uint32_t modes,
+    uint32_t first, uint32_t count);
+static void _points_job_settings_fill(points_job_t *job);
+static void _mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
 static void _view_matrix_calculate(const fix16_mat43_t *world_matrix,
     fix16_mat43_t *view_matrix);
 static void _view_matrix_halve(fix16_mat43_t *view_matrix,
@@ -241,8 +245,6 @@ static void _faces_master(pipeline_t *pipeline, const faces_t *faces,
     uint32_t first, uint32_t end) __noinline;
 static void _faces_join(pipeline_t *pipeline, const faces_t *faces);
 static inline void _points_project(const points_job_t *job, bool perspective);
-static inline fix16_t _row_point_transform(const fix16_t **row,
-    const fix16_t **point, int32_t at, int32_t next, bool again);
 static void _point_past(const points_job_t *job, const fix16_vec3_t *p,
     int32_t x, int32_t y, int32_t list, screen_point_t *screen_point,
     depth_value_t *depth_value) __noinline;
@@ -346,6 +348,11 @@ static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
 
 static void _cpu_divu_ovfi_handler(void);
+
+/* The master's points job, kept filled but for what each mesh sets */
+static points_job_t _master_job;
+/* And what its faces share */
+static faces_t _master_faces;
 
 void
 __render_init(void)
@@ -621,12 +628,21 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     assert(mesh != NULL);
     assert(world_matrix != NULL);
 
+    /* A mesh wholly out of view leaves nothing in the list (#870), and pays for
+     * none of what one that is drawn sets up (#698). The display mode is asked
+     * for there, before the projection is read */
+    if (__cull_mesh_seen(mesh, world_matrix)) {
+        _mesh_xform(mesh, world_matrix);
+    }
+}
+
+static void __noinline
+_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
+{
     render_t * const render = __state.render;
     pipeline_t * const pipeline = render->pipeline;
 
-    faces_t faces;
-
-    _display_check();
+    faces_t * const faces = &_master_faces;
 
     /* A face goes to the sort without this test of its own (sort.h) */
     assert(__state.sort->sort_lists_pool != NULL);
@@ -634,40 +650,37 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     render->mesh = mesh;
     render->world_matrix = world_matrix;
 
-    /* A mesh wholly out of view leaves nothing in the list (#870) */
-    if (!__cull_mesh_seen(mesh, world_matrix)) {
-        return;
-    }
-
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
-    __light_transform();
+    const uint32_t modes = _faces_modes_get();
 
-    /* Flat lighting and the depth cue (#574): what a mesh's faces share is
-     * worked out once, before _points_xform takes the master's divider */
-    if (__shade_enabled()) {
-        __shade_mesh_begin();
+    if ((modes & (FACES_LIT | FACES_FLAT)) != 0) {
+        __light_transform();
     }
 
-    faces.modes = _faces_modes_get();
+    /* The flat lit faces' normals: a mesh drawn lit flat must have them */
+    assert(!RENDER_FLAG_TEST(FLAT_LIGHTING) || (mesh->polygon_normals != NULL));
 
-    faces.polygons = mesh->polygons;
-    faces.attributes = mesh->attributes;
-    faces.depth_values = render->depth_values_pool;
-    faces.screen_points = render->screen_points_pool;
-    faces.colors = __state.light->colors_pool;
-    faces.textures = tlist_get();
-    faces.gst_slot_base = __state.gst->slot_base;
+    /* render_depth_cue_set must come first: with no tables there is no CMDGRDA
+     * to give */
+    assert(((modes & FACES_CUED) == 0) || (render->depth_cue_count != 0));
+
+    /* The pools are __points_settings_update's */
+    faces->modes = modes;
+    faces->polygons = mesh->polygons;
+    faces->attributes = mesh->attributes;
+    faces->textures = tlist_get();
+    faces->gst_slot_base = __state.gst->slot_base;
 
     /* The slave's part of the faces, if any, is the mesh's last faces: the
      * master works out the first ones meanwhile and then joins the slave's
      * after its own, in face order (#871) */
-    const uint32_t master_end = _points_xform(&faces);
+    const uint32_t master_end = _points_xform(faces);
 
-    _faces_master(pipeline, &faces, 0, master_end);
+    _faces_master(pipeline, faces, 0, master_end);
 
     if (master_end < mesh->polygons_count) {
-        _faces_join(pipeline, &faces);
+        _faces_join(pipeline, faces);
     }
 }
 
@@ -1027,6 +1040,8 @@ _near_update(void)
     }
 
     render->near = near_value;
+
+    __points_settings_update();
 }
 
 static void
@@ -1173,7 +1188,7 @@ _points_xform(const faces_t *faces)
 
         slave_job_t * const slave_job = __slave_job_get();
 
-        __points_job_fill(&slave_job->points, master_count,
+        __points_job_fill(&slave_job->points, faces->modes, master_count,
             count - master_count);
         __points_job_own(&slave_job->points);
 
@@ -1184,10 +1199,8 @@ _points_xform(const faces_t *faces)
         __slave_job_post();
     }
 
-    points_job_t job;
-
-    __points_job_fill(&job, 0, master_count);
-    __points_xform(&job);
+    _points_job_mesh_fill(&_master_job, faces->modes, 0, master_count);
+    __points_xform(&_master_job);
 
     if (master_count == count) {
         return faces_count;
@@ -1215,7 +1228,7 @@ _points_xform(const faces_t *faces)
     cpu_cache_area_purge(&render->depth_values_pool[master_count],
         slave_count * sizeof(depth_value_t));
 
-    if (job.lit) {
+    if (_master_job.lit) {
         cpu_cache_area_purge(&__state.light->colors_pool[master_count],
             slave_count * sizeof(rgb1555_t));
     }
@@ -1639,23 +1652,62 @@ _faces_join(pipeline_t *pipeline, const faces_t *faces)
 }
 
 void
-__points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
+__points_job_fill(points_job_t *job, uint32_t modes, uint32_t first,
+    uint32_t count)
+{
+    /* Its settings are __points_settings_update's */
+    _points_job_mesh_fill(job, modes, first, count);
+}
+
+/* What the projection, the depths and the camera's type say of every mesh,
+ * worked out when one of them changes: a mesh pays for none of it (#698) */
+void
+__points_settings_update(void)
+{
+    const render_t * const render = __state.render;
+
+    _points_job_settings_fill(&_master_job);
+    _points_job_settings_fill(&__slave_job_get()->points);
+
+    _master_faces.depth_values = render->depth_values_pool;
+    _master_faces.screen_points = render->screen_points_pool;
+    _master_faces.colors = __state.light->colors_pool;
+
+    __shade_cue_update();
+    __cull_quick_update();
+}
+
+/* What a mesh sets in its job, over what _points_job_settings_fill did */
+static inline void __always_inline
+_points_job_mesh_fill(points_job_t *job, uint32_t modes, uint32_t first,
+    uint32_t count)
+{
+    const render_t * const render = __state.render;
+    const mesh_t * const mesh = render->mesh;
+
+    job->points = mesh->points;
+    job->first = first;
+    job->count = count;
+    job->lit = ((modes & FACES_LIT) != 0);
+
+    if (job->lit) {
+        job->normals = mesh->normals;
+        job->lights_enabled_mask = __state.light->enabled_mask;
+    }
+}
+
+static void
+_points_job_settings_fill(points_job_t *job)
 {
     const render_t * const render = __state.render;
     const light_t * const light = __state.light;
-    const mesh_t * const mesh = render->mesh;
 
     job->view_matrix = render->view_matrix;
     job->world_light_matrix = light->world_light_matrix;
     job->color_matrix = light->color_matrix;
-    job->lights_enabled_mask = light->enabled_mask;
-    job->points = mesh->points;
-    job->normals = mesh->normals;
     job->screen_points = render->screen_points_pool;
     job->depth_values = render->depth_values_pool;
     job->colors = light->colors_pool;
-    job->first = first;
-    job->count = count;
     job->screen_distance = render->screen_distance;
     job->ortho_size = render->ortho_size;
     job->depth_scale = render->depth_scale;
@@ -1668,7 +1720,6 @@ __points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
     job->off_slope_x = render->off_slope_x;
     job->off_slope_y = render->off_slope_y;
     job->camera_type = render->camera_type;
-    job->lit = __light_enabled();
 }
 
 /* The job's matrices become copies of its own: the slave's job, which must
@@ -1676,12 +1727,12 @@ __points_job_fill(points_job_t *job, uint32_t first, uint32_t count)
 void
 __points_job_own(points_job_t *job)
 {
-    job->view_matrix_copy = *job->view_matrix;
+    job->view_matrix_copy = *__state.render->view_matrix;
     job->view_matrix = &job->view_matrix_copy;
 
     if (job->lit) {
-        job->world_light_matrix_copy = *job->world_light_matrix;
-        job->color_matrix_copy = *job->color_matrix;
+        job->world_light_matrix_copy = *__state.light->world_light_matrix;
+        job->color_matrix_copy = *__state.light->color_matrix;
         job->world_light_matrix = &job->world_light_matrix_copy;
         job->color_matrix = &job->color_matrix_copy;
     }
@@ -1718,7 +1769,7 @@ __points_xform(const points_job_t *job)
  * orthographic one x = s * x and y = -s * y (_point_xform).
  *
  * The matrix's rows and the point are walked by their dot products
- * (_row_point_transform): the last row, the first and the second, so three of
+ * (__row_point_transform): the last row, the first and the second, so three of
  * them leave the point at the next one and the row at the last again. The depth
  * goes first, and the divider works out d / z while the CPU does x, y and the
  * sort list: its 39 cycles (SH7604 hardware manual, section 10.3, p. 293) */
@@ -1745,14 +1796,14 @@ _points_project(const points_job_t *job, bool perspective)
     cpu_divu_fix16_split(job->screen_distance, &distance_high, &distance_low);
 
     for (uint32_t left = job->count; left != 0; left--) {
-        const fix16_t z = _row_point_transform(&row, &point, 2, 0, true);
+        const fix16_t z = __row_point_transform(&row, &point, 2, 0, true);
 
         if (perspective) {
             cpu_divu_64_32_set(distance_high, distance_low, z);
         }
 
-        const fix16_t x = _row_point_transform(&row, &point, 0, 1, true);
-        const fix16_t y = _row_point_transform(&row, &point, 1, 2, false);
+        const fix16_t x = __row_point_transform(&row, &point, 0, 1, true);
+        const fix16_t y = __row_point_transform(&row, &point, 1, 2, false);
 
         const int32_t list = (int16_t)_job_depth_normalize(job, z);
 
@@ -1781,61 +1832,6 @@ _points_project(const points_job_t *job, bool perspective)
         screen_point++;
         depth_value++;
     }
-}
-
-/* A point times row number at of a matrix's rotation, plus its translation:
- * fix16_vec3_dot's, the 64-bit sum of three products floored by 2^16. row is at
- * the matrix's row at, and is left at row next; point is left at the next
- * point, or at the same one when again. The multiplier is still at the last
- * product after its MAC.L, and STS MACH waits for it (SH7604 hardware manual,
- * section 7), so the pointers are moved meanwhile. What it reads is named, so
- * the compiler keeps the stores to it before */
-static inline fix16_t __always_inline
-_row_point_transform(const fix16_t **row, const fix16_t **point, int32_t at,
-    int32_t next, bool again)
-{
-    fix16_t translation;
-    uint32_t mach;
-    fix16_t out;
-
-    __declare_asm("\tclrmac\n"
-                  "\tmac.l @%[row]+, @%[point]+\n"
-                  "\tmac.l @%[row]+, @%[point]+\n"
-                  "\tmac.l @%[row]+, @%[point]+\n"
-                  "\tmov.l @(%O[offset],%[row]), %[translation]\n"
-                  /* No instruction for a step of none */
-                  "\t.if %O[row_step]\n"
-                  "\tadd %[row_step], %[row]\n"
-                  "\t.endif\n"
-                  "\t.if %O[point_step]\n"
-                  "\tadd %[point_step], %[point]\n"
-                  "\t.endif\n"
-                  "\tsts mach, %[mach]\n"
-                  "\tsts macl, %[out]\n"
-                  "\txtrct %[mach], %[out]\n"
-                  "\tadd %[translation], %[out]\n"
-                  /* Output */
-                  : [row] "+r" (*row),
-                    [point] "+r" (*point),
-                    [translation] "=&r" (translation),
-                    [mach] "=&r" (mach),
-                    [out] "=&r" (out)
-                  /* Input: from the end of row at to the translation's
-                   * component at, and to row next */
-                  : [offset] "i" (offsetof(fix16_mat43_t, translation) +
-                        (at * sizeof(fix16_t)) -
-                        ((at + 1) * sizeof(fix16_vec3_t))),
-                    [row_step] "i" ((next - at - 1) *
-                        (int32_t)sizeof(fix16_vec3_t)),
-                    [point_step] "i" (again
-                        ? -(int32_t)sizeof(fix16_vec3_t) : 0),
-                    "m" (*(const fix16_vec3_t *)*row),
-                    "m" (*(const fix16_vec3_t *)*point),
-                    "m" (*(*row + ((offsetof(fix16_mat43_t, translation) -
-                        (at * sizeof(fix16_vec3_t))) / sizeof(fix16_t)) + at))
-                  : "mach", "macl");
-
-    return out;
 }
 
 /* A point that is past something, and its outcode (render.h, #928): p is its

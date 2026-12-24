@@ -166,10 +166,10 @@ hash A96947C3);
 The cull's control, `demo3d.py <build folder> --cull`: `demo3d_frames` and `demo3d_frames_nocull` draw the same 120
 frames of flight (their clock counts frames drawn, 4 fields each), with libmic3d's cull (#870) and with
 `render_cull_set(RENDER_CULL_NONE)`. Their polygons (13193 in all, 98 to 121 a frame) and their last pictures are the
-same; on the native the master takes 8.41 ms a frame against 17.61 ms and the slave 3.54 against 8.44, and the frame
-rate is 1.17 times the other's (37.89 against 32.43 frames a second: the VDP1's drawing holds it now). The demo's own
-cull, which libmic3d's replaced, took no account of a matrix that stretches a model and cost the master 1.1 ms a frame
-less, 7.32 ms, at the same frame rate. In #871's run, before the faces drew faster (#928, #931), a cull too narrow (the
+same; on the native the master takes 7.57 ms a frame against 17.53 ms and the slave 3.47 against 8.33, and the frame
+rate is 1.16 times the other's (37.89 against 32.58 frames a second: the VDP1's drawing holds it now). The demo's own
+cull, which libmic3d's replaced, took no account of a matrix that stretches a model and took the master 7.32 ms;
+libmic3d's cost 1.1 ms more until #698, 0.25 since. In #871's run, before the faces drew faster (#928, #931), a cull too narrow (the
 sides at tan 24.6 degrees instead of 30) failed it, 12455 polygons against 12587; `sdk/tests/mic3d/cull.py` has the
 library's controls.
 

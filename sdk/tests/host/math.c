@@ -2,9 +2,10 @@
  *    Name:         math.c
  *    Description:  gamemath's functions over some thousands of values each, and a line with the hash of what every one
  *                  gave: built for the PC and for the SH-2 by sdk/tests/host.py, which compares the two (#27)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: fix16_round_int32_to over all of fix16, and against the exact answer, #953)
+ *    Modified:     24-12-2026 (0.2.1: fix16_vec3_mat33_mul, #698)
+ *                  21-12-2026 (0.2.0: fix16_round_int32_to over all of fix16, and against the exact answer, #953)
  *    Author:       Sebastian Toyos
  */
 
@@ -232,6 +233,12 @@ _matrices(void)
 	CHECK("fix16_mat33_rotation_create", { fix16_mat33_t m; _mat33(&m); _put_words(&m, sizeof(m)); });
 	CHECK("fix16_mat33_mul", { fix16_mat33_t a; fix16_mat33_t b; fix16_mat33_t r; fix16_vec3_t v; fix16_vec3_t w;
 	    _mat33(&a); _mat33(&b); _vec3(&v); fix16_mat33_mul(&a, &b, &r); fix16_mat33_vec3_mul(&r, &v, &w);
+	    fix16_mat33_inplace_transpose(&r); _put_words(&r, sizeof(r)); _put_words(&w, sizeof(w)); });
+	// fix16_mat33_mul's product a row at a time, the last in place: its line is that one's (#698)
+	CHECK("fix16_vec3_mat33_mul", { fix16_mat33_t a; fix16_mat33_t b; fix16_mat33_t r; fix16_vec3_t v; fix16_vec3_t w;
+	    _mat33(&a); _mat33(&b); _vec3(&v); fix16_vec3_mat33_mul(&a.row[0], &b, &r.row[0]);
+	    fix16_vec3_mat33_mul(&a.row[1], &b, &r.row[1]); r.row[2] = a.row[2];
+	    fix16_vec3_mat33_mul(&r.row[2], &b, &r.row[2]); fix16_mat33_vec3_mul(&r, &v, &w);
 	    fix16_mat33_inplace_transpose(&r); _put_words(&r, sizeof(r)); _put_words(&w, sizeof(w)); });
 	CHECK("fix16_mat33_rotate", { fix16_mat33_t a; fix16_mat33_t b; _mat33(&a); fix16_mat33_x_rotate(&a, _angle(), &b);
 	    fix16_mat33_y_rotate(&b, _angle(), &a); fix16_mat33_z_rotate(&a, _angle(), &b); _put_words(&b, sizeof(b)); });

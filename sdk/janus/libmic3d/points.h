@@ -1,10 +1,12 @@
 /**
  *    Name:         points.h
  *    Description:  What one CPU needs to work out a range of a mesh's points (#115): their screen points, their
- *                  depths and, lit, their colours. The master fills one for its own part and one for the slave's.
- *    Version:      0.2.0
+ *                  depths and, lit, their colours. The master keeps one for its own part and one for the slave's.
+ *                  With it, a point times a matrix's row, which the cull's test takes too.
+ *    Version:      0.3.0
  *    Created:      27-11-2026
- *    Modified:     21-12-2026 (0.2.0: what a point's outcode is told by, #928)
+ *    Modified:     24-12-2026 (0.3.0: a job keeps its settings from a mesh to the next, #698; the row helper's here)
+ *                  21-12-2026 (0.2.0: what a point's outcode is told by, #928)
  *    Author:       Sebastian Toyos
  */
 
@@ -12,6 +14,7 @@
 #define _MIC3D_POINTS_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <cpu/perf.h>
@@ -65,8 +68,66 @@ typedef struct points_job {
 	cpu_perf_t *perf;
 } __aligned(16) points_job_t;
 
-void __points_job_fill(points_job_t *job, uint32_t first, uint32_t count);
+// modes is the mesh's FACES_* (slave.h).
+void __points_job_fill(points_job_t *job, uint32_t modes, uint32_t first, uint32_t count);
+// After the projection, the depths, the sort lists or the camera's type change. With the DIVU.
+void __points_settings_update(void);
 void __points_job_own(points_job_t *job);
 void __points_xform(const points_job_t *job);
+
+/* A point times row number at of a matrix's rotation, plus its translation:
+ * fix16_vec3_dot's, the 64-bit sum of three products floored by 2^16. row is at
+ * the matrix's row at, and is left at row next; point is left at the next
+ * point, or at the same one when again. The multiplier is still at the last
+ * product after its MAC.L, and STS MACH waits for it (SH7604 hardware manual,
+ * section 7), so the pointers are moved meanwhile. What it reads is named, so
+ * the compiler keeps the stores to it before */
+static inline fix16_t __always_inline
+__row_point_transform(const fix16_t **row, const fix16_t **point, int32_t at,
+    int32_t next, bool again)
+{
+    fix16_t translation;
+    uint32_t mach;
+    fix16_t out;
+
+    __declare_asm("\tclrmac\n"
+                  "\tmac.l @%[row]+, @%[point]+\n"
+                  "\tmac.l @%[row]+, @%[point]+\n"
+                  "\tmac.l @%[row]+, @%[point]+\n"
+                  "\tmov.l @(%O[offset],%[row]), %[translation]\n"
+                  /* No instruction for a step of none */
+                  "\t.if %O[row_step]\n"
+                  "\tadd %[row_step], %[row]\n"
+                  "\t.endif\n"
+                  "\t.if %O[point_step]\n"
+                  "\tadd %[point_step], %[point]\n"
+                  "\t.endif\n"
+                  "\tsts mach, %[mach]\n"
+                  "\tsts macl, %[out]\n"
+                  "\txtrct %[mach], %[out]\n"
+                  "\tadd %[translation], %[out]\n"
+                  /* Output */
+                  : [row] "+r" (*row),
+                    [point] "+r" (*point),
+                    [translation] "=&r" (translation),
+                    [mach] "=&r" (mach),
+                    [out] "=&r" (out)
+                  /* Input: from the end of row at to the translation's
+                   * component at, and to row next */
+                  : [offset] "i" (offsetof(fix16_mat43_t, translation) +
+                        (at * sizeof(fix16_t)) -
+                        ((at + 1) * sizeof(fix16_vec3_t))),
+                    [row_step] "i" ((next - at - 1) *
+                        (int32_t)sizeof(fix16_vec3_t)),
+                    [point_step] "i" (again
+                        ? -(int32_t)sizeof(fix16_vec3_t) : 0),
+                    "m" (*(const fix16_vec3_t *)*row),
+                    "m" (*(const fix16_vec3_t *)*point),
+                    "m" (*(*row + ((offsetof(fix16_mat43_t, translation) -
+                        (at * sizeof(fix16_vec3_t))) / sizeof(fix16_t)) + at))
+                  : "mach", "macl");
+
+    return out;
+}
 
 #endif /* !_MIC3D_POINTS_H_ */

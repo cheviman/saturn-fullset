@@ -5,8 +5,9 @@
  *                  occluder is a flat four-sided face: a mesh wholly behind it, as the camera sees it, is left out. A
  *                  portal is an opening between two rooms: what is drawn between render_portal_enter and
  *                  render_portal_leave shows only inside the rectangle of the screen the opening takes.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: the quick test is told when there is one, #698)
  *    Author:       Sebastian Toyos
  */
 
@@ -115,6 +116,8 @@ render_occluder_add(const fix16_vec3_t *corners)
 
 	_occlude.occluders_count++;
 
+	__cull_quick_update();
+
 	return true;
 }
 
@@ -132,6 +135,8 @@ render_portal_enter(const fix16_vec3_t *corners)
 	portal_t * const portal = &_occlude.portals[_occlude.portals_count];
 
 	_occlude.portals_count++;
+
+	__cull_quick_update();
 
 	if (outer != NULL) {
 		*portal = *outer;
@@ -240,6 +245,14 @@ render_portal_leave(void)
 	assert(_occlude.portals_count > 0);
 
 	_occlude.portals_count--;
+
+	__cull_quick_update();
+}
+
+bool
+__occlude_any(void)
+{
+	return ((_occlude.occluders_count | _occlude.portals_count) != 0);
 }
 
 void
@@ -255,7 +268,12 @@ __occlude_frame_end(void)
 	// Every room entered is left before its frame ends.
 	assert(_occlude.portals_count == 0);
 
-	_occlude.occluders_count = 0;
+	if (_occlude.occluders_count != 0) {
+		_occlude.occluders_count = 0;
+
+		// The next frame's meshes take the quick test again (#698)
+		__cull_quick_update();
+	}
 }
 
 bool

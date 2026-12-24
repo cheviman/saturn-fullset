@@ -228,11 +228,7 @@ __light_transform(void)
     light_t * const light = __state.light;
 
     /* The vertices' lighting and the faces' (#574) both read the lights in
-     * the mesh's axes */
-    if (!__light_enabled() && !__light_flat_enabled()) {
-        return;
-    }
-
+     * the mesh's axes: render_mesh_xform asks for it when either is on */
     render_t * const render = __state.render;
 
     const fix16_mat33_t * const world_rotation = &render->world_matrix->rotation;
@@ -244,7 +240,19 @@ __light_transform(void)
      * direction in the mesh's own space, and the normals are never turned */
     /*? R n is the turned normal only when R is a rotation: a world matrix
      *? that scales turns normals by the inverse transpose, which is not done */
-    fix16_mat33_mul(light->light_matrix, world_rotation, world_light_matrix);
+    /* The rows of the lights that are on, and no others: no one reads them
+     * (_light_reach, #698) */
+    const fix16_vec3_t *row = &light->light_matrix->row[0];
+    fix16_vec3_t *world_row = &world_light_matrix->row[0];
+
+    for (uint32_t left = light->enabled_mask; left != 0; left >>= 1) {
+        if ((left & 1) != 0) {
+            fix16_vec3_mat33_mul(row, world_rotation, world_row);
+        }
+
+        row++;
+        world_row++;
+    }
 
     /* The vertices' colours are worked out with the points, on the CPU that
      * works out each one (__points_xform, #115) */

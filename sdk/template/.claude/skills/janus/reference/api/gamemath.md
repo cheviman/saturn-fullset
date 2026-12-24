@@ -108,6 +108,7 @@ divider, which an interrupt handler must not).
 - `fix16_mat33_lookat(from, to, up, *result)` — view matrix from eye to target with up.
 - `fix16_mat33_mul(m0, m1, *result)` — matrix multiply; result may be m0 or m1 (as m1 it costs a copy, 55 cycles more than over m0).
 - `fix16_mat33_vec3_mul(m0, v, *result)` — transform vector by matrix.
+- `fix16_vec3_mat33_mul(v, m0, *result)` — a vector as a row times a matrix: one row of fix16_mat33_mul's.
 - `fix16_mat33_x_rotate(m0, angle, *result)` — rotate about X by angle (1024-step table).
 - `fix16_mat33_x_sincos_rotate(m0, sin_value, cos_value, *result)` — rotate about X by given sine/cosine; may alias `m0`.
 - `fix16_mat33_y_rotate(m0, angle, *result)` — rotate about Y.

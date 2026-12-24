@@ -366,7 +366,16 @@ extern uint32_t render_cmdt_count_get(void);
  * world and the camera's matrix can scale: a sphere they stretch is tested
  * stretched, one they shrink at its own size, so it is kept a little longer.
  * The sphere, placed in view space, must fit fix16, as the points must. Set
- * before a mesh, it is that mesh's
+ * before a mesh, it is that mesh's.
+ *
+ * The frustum's test costs about 170 cycles a mesh that is seen, and one left
+ * out about 450 in all, where its points and faces cost thousands (#698, on
+ * chevoz: 0.8 ms of 27 with 120 small meshes all in view, and 7.7 ms where 17.6
+ * were with 13 of a scene's 53 in view). It pays unless nearly nothing is ever
+ * out: a program whose meshes are always in view takes it off. It is that cheap
+ * for a world matrix that doesn't scale, a world within 2048 units of 0 and a
+ * mode whose dots aren't halved. The others, and every mesh while there is an
+ * occluder or a portal, take the whole test, 800 to 1100 a mesh
  *
  * @param culls The tests to run, RENDER_CULL_* together.
  *

@@ -207,6 +207,23 @@ extern void fix16_mat33_mul(const fix16_mat33_t *m0, const fix16_mat33_t *m1,
 extern void fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
   fix16_vec3_t *result);
 
+/// @brief The vector v, as a row, times matrix m0: one row of fix16_mat33_mul's product, to the bit, in a third of its
+/// time (#698). A direction v turned back by a rotation m0, so it can be compared with what m0 has yet to turn.
+///
+/// @param v The row.
+/// @param m0 The matrix.
+/// @param[out] result The row of the product. It may be v.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_mat33_t mat;
+/// fix16_mat33_identity(&mat);
+/// fix16_vec3_t v = FIX16_VEC3(1.0, 2.0, 3.0), out;
+/// fix16_vec3_mat33_mul(&v, &mat, &out);
+/// @endcode
+extern void fix16_vec3_mat33_mul(const fix16_vec3_t *v, const fix16_mat33_t *m0,
+  fix16_vec3_t *result);
+
 /// @brief m0 turned about X by an angle: fix16_mat33_x_sincos_rotate with fix16_sincos's sine and cosine of the angle
 /// (gamemath's table of 1024 steps a turn, the angle's top 10 bits); a program that wants another sine, #576's 16-bit
 /// one (fix16_sincos_trunc) or its own, calls the entry with it (#590).
