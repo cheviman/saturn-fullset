@@ -855,13 +855,26 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   the address / 8 with its low 2 bits 0 (ST-013-R3 §6.5, p. 103, #352 above), and `draw_list_sprite_add` asserts
   it; the brief that asked for the cache said 8, and the manual's page wins. A texture used by one of the last
   `kept_frames` frames (2 by default: the list being built and the one the VDP1 draws) is kept, since the VDP1 may
-  be reading it and its address is in a command table; the kept ones are never moved. An add takes the smallest gap
-  that fits; when none does, it evicts the oldest evictable textures until the room one leaves joins its neighbours'
-  into a gap that fits. Before evicting anything it checks that evicting every evictable texture would make room,
-  so an add that fails evicts nothing: OutRunners' provisional cache evicted until none was left and then failed,
-  emptying the cache of everything the next frames could have found. The books are three lists over records the
-  program gives in work RAM (no malloc), so either SH-2 can run it. #700's libmic3d residency can add its value by
-  coverage and its upload cap over the same placement.
+  be reading it and its address is in a command table; the kept ones are never moved. An add takes one of the smallest
+  gaps that fit, from lists of gaps by size (#968: the walk for the smallest one cost 1.4 to 4.3 ms an add with 1400
+  records in low work RAM); when none does, it evicts the oldest evictable textures until the room one leaves joins its
+  neighbours' into a gap that fits. Before evicting anything it checks that evicting every evictable texture would make
+  room, so an add that fails evicts nothing: OutRunners' provisional cache evicted until none was left and then
+  failed, emptying the cache of everything the next frames could have found. The books are lists over records the
+  program gives in work RAM (no malloc), by key, by place, by age and by gap size, so either SH-2 can run it. #700's
+  libmic3d residency can add its value by coverage and its upload cap over the same placement.
+- **A texture's lifetime chooses its end of the region: `texture_cache_add_end`** (23-12-2026, #988). With textures of
+  two kinds, some drawn for long and others for a few frames, the placement above scatters the long ones over the
+  region, and a third of it free or evictable holds no run for a large texture. So a second add takes the end to place
+  from, and goes to the place nearest that end that no kept texture lies on, whatever the age of what it evicts there.
+  Frames of OutRunners' races with a texture missing, in a model of its region (484 KB, some 150 textures, 23 runs), in
+  races its lists of textures had seen and in others: 3.3 % and 7.4 % with `texture_cache_add`; 2.3 % and 6.2 % with
+  the first gap from the kind's end, then the oldest out; 1.7 % and 5.9 % with this one; 4 to 5 % and 9 % with a region
+  for each kind; 1.1 % and 4.1 % if any free bytes would do, the floor. `texture_cache_add` stays as it was, the one for
+  textures of one kind: it walks none of them, and evicts the oldest. The new add walks the textures between the end and
+  the place, by address: with 150 textures held and its records in high work RAM an add costs 51 microseconds into a gap
+  at its own end, 88 evicting what lies there and 306 into a gap behind all of them; with 600, 50, 88 and 1078
+  (`sdk/tests/texture_cache_cost.py`, on the emulator with the console's memory costs. //? The console hasn't run it).
 - **Tile sets and sprite sheets are our own code, not satconv** (Sebas, 20-11-2026, #129). libyaul's satconv
   (Nathan Misner) already converts BMP sprites, tiles and maps, but it is GPLv3 and the SDK is MIT, and Janus
   leaves it out for that (`sdk/janus/README.md`). satasset writes the formats from the hardware's own (the VDP

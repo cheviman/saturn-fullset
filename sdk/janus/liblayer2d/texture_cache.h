@@ -4,9 +4,10 @@
  *                  texture keyed by three words of the program's, found or placed once a frame, and the oldest
  *                  ones no frame in flight uses evicted to make room. The cache keeps its books in work RAM the
  *                  program gives and never writes VRAM: the program writes each texture where the cache places it.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
+ *    Modified:     23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
+ *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
  */
 
@@ -36,6 +37,15 @@
  * An add doesn't walk the textures held to find its place: the gaps between them are kept in lists by size, and the
  * next texture to evict is the first of the list by age. Only an add that fails walks them all, once a frame for a
  * size, and one whose oldest textures are shut in by kept ones may walk some. texture_cache_add() has the costs.
+ *
+ * ### Textures of two kinds: texture_cache_add_end()
+ *
+ * texture_cache_add() puts a texture in whatever gap is nearest its size. When a program's textures come in two kinds,
+ * some drawn for a long time (a course's scenery) and others for a few frames (a car's turning pictures), the long
+ * ones end scattered over the whole region, and between them no run is left that holds a large texture, even with a
+ * third of the region free or evictable. Such a program adds each texture with texture_cache_add_end(), the long-lived
+ * from one end of the region and the short-lived from the other: each kind stays together on its side, and the room
+ * between them stays in one piece. One cache may mix both adds.
  *
  * Nothing here is the master's alone, so either SH-2 can run the cache, one at a time: its books are ordinary work
  * RAM, so a cache handed from one CPU to the other is read through the cache-through addresses or with the reader's
@@ -98,6 +108,14 @@ __BEGIN_DECLS
 
 /// The most records a cache takes: the cache links its records by 16-bit index and keeps 0xFFFF for "none".
 #define TEXTURE_CACHE_RECORDS_MAX 0xFFFF
+
+/// The end of the region texture_cache_add_end() places a texture from.
+typedef enum texture_cache_end {
+	/// From the region's first byte up.
+	TEXTURE_CACHE_END_LOW,
+	/// From the region's last byte down.
+	TEXTURE_CACHE_END_HIGH
+} texture_cache_end_t;
 
 /// The words of a key.
 #define TEXTURE_CACHE_KEY_WORDS 3
@@ -187,6 +205,8 @@ typedef struct texture_cache {
 	uint16_t free;
 	/** The texture lowest in VRAM. */
 	uint16_t lowest;
+	/** The texture highest in VRAM. */
+	uint16_t highest;
 	/** The texture used longest ago. */
 	uint16_t oldest;
 	/** The texture used last. */
@@ -313,10 +333,11 @@ texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0,
 /// - It fails: that second look, over every texture held, once. Until the next frame or texture_cache_remove(), the
 ///   adds of a size known not to fit fail at once; so does every add while every texture is kept.
 ///
-/// //? Still to be measured (sdk/tests/texture_cache_cost.py gives them on the native): microseconds an add with 1400
-/// textures held, the records in high work RAM: ____ with a gap that fits, ____ evicting, ____ for a frame's first
-/// failure; in low work RAM: ____, ____ and ____. Before #968 an add walked every texture held: 1.4 to 4.3 ms each on
-/// the native with 1400 records in low work RAM (OutRunners' port).
+/// Measured on the emulator, not on the console (sdk/tests/texture_cache_cost.py, 23-12-2026, chevoz fb2acf6d with the
+/// console's memory costs, the SH-2's cache purged before each call, 320 dots on NTSC): microseconds an add with 1400
+/// textures held, the records in high work RAM: 54 with a gap that fits, 113 evicting, 2204 for a frame's first
+/// failure; in low work RAM: 73, 150 and 6714. Before #968 an add walked every texture held: 1.4 to 4.3 ms each on
+/// the native with 1400 records in low work RAM (OutRunners' port). //? The console hasn't run it.
 ///
 /// The key must not be in the cache already (find it first): a debug build asserts it.
 ///
@@ -339,11 +360,65 @@ texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0,
 texture_cache_entry_t *texture_cache_add(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2,
     uint32_t size);
 
+/// Places a texture of size bytes, rounded up to TEXTURE_CACHE_UNIT, under this key, from one end of the region, marked
+/// as used by the current frame. Counting from that end, it takes the first run of gaps and evictable textures together
+/// (last used before the kept frames, whatever their age) that holds the texture, evicts those of the run that lie
+/// where the texture goes and no others, and places it against that end's side of the run: in other words, at the place
+/// nearest that end that no kept texture lies on. The kept textures are never moved or evicted. The add fails, and is
+/// counted, only when no run holds the texture, or when every record holds a kept texture: then nothing is evicted.
+/// The cache writes nothing to VRAM: the program writes the texture at vram.
+///
+/// When every record holds a texture and this one's place needed no eviction, the oldest evictable texture is evicted
+/// for its record, as in texture_cache_add().
+///
+/// When to use it: when the program knows how long its textures last. Those it draws for long go to one end and those
+/// it draws for a few frames to the other, always the same end for the same kind. In a model of OutRunners' port's
+/// region (484 KB, some 150 textures of 32 bytes to 32 KB), played over its races, 5.9 % of the frames had a texture
+/// missing in the races its lists of textures had never seen, against 7.4 % with texture_cache_add() and 9 % with a
+/// region for each kind (#988). With textures of one kind, or when nothing is known of them, texture_cache_add() is the
+/// one to use: it walks no textures to place one, and it evicts the oldest, while this evicts what is in the way, which
+/// may have been drawn a few frames ago and be asked for again.
+///
+/// Its cost: a walk of the textures held, by address, from that end to the run it takes, one record read for each; then
+/// the work of an eviction for each texture evicted, and the placing, which don't grow with the textures held. An add
+/// that fails walks them all, once: until the next frame or texture_cache_remove(), the adds of either function of a
+/// size known not to fit fail at once.
+///
+/// Measured on the emulator, not on the console, as texture_cache_add()'s: microseconds an add with 150 and with 600
+/// textures held, the records in high work RAM: 51 and 50 into a gap at its own end, 88 and 88 evicting what lies
+/// there, 306 and 1078 into a gap at the other end, behind every texture; in low work RAM: 67 and 64, 109 and 109, 803
+/// and 3038. The walk is some 46 cycles a texture in high work RAM and 132 in low. //? The console hasn't run it.
+///
+/// The key must not be in the cache already (find it first): a debug build asserts it.
+///
+/// @param cache The cache.
+/// @param key0 The key's first word.
+/// @param key1 The key's second word.
+/// @param key2 The key's third word: 0 for a key of two words.
+/// @param size The texture's bytes; 0 places nothing and counts nothing.
+/// @param end The end of the region it is placed from.
+/// @return The texture, its user word 0, or NULL when it can't be placed.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint32_t place, shape, bytes; // the picture's
+/// extern bool scenery;                 // the course's, drawn for long, or the car's, for a few frames
+/// extern texture_cache_t cache;        // from texture_cache_init
+/// texture_cache_entry_t *texture = texture_cache_add_end(&cache, place, shape, 0, bytes,
+///     scenery ? TEXTURE_CACHE_END_LOW : TEXTURE_CACHE_END_HIGH);
+/// if (texture != NULL) {
+/// 	// write the picture at texture->vram before the VDP1 draws it
+/// }
+/// @endcode
+texture_cache_entry_t *texture_cache_add_end(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2,
+    uint32_t size, texture_cache_end_t end);
+
 /// Takes a texture out of the cache, kept or not, without counting an eviction: for a texture whose load failed,
 /// or that the program knows it won't draw again.
 ///
 /// @param cache The cache.
-/// @param texture A texture texture_cache_find() or texture_cache_add() gave, still in the cache.
+/// @param texture A texture texture_cache_find(), texture_cache_add() or texture_cache_add_end() gave, still in the
+///        cache.
 ///
 /// ### Example
 /// @code{.c}

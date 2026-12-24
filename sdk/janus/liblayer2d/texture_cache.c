@@ -3,9 +3,10 @@
  *    Description:  A cache of VDP1 textures of any size, keyed by the program, evicted by age outside the frames in
  *                  flight (#904). Four kinds of list over the program's records: hash buckets by key, the textures in
  *                  VRAM order, the textures in order of use, and the gaps between them by size (#968).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
+ *    Modified:     23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
+ *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
  */
 
@@ -240,6 +241,7 @@ _records_reset(texture_cache_t *cache)
 
 	cache->free = 0;
 	cache->lowest = NONE;
+	cache->highest = NONE;
 	cache->oldest = NONE;
 	cache->newest = NONE;
 	cache->bytes_used = 0;
@@ -427,6 +429,8 @@ _drop(texture_cache_t *cache, uint16_t i)
 
 	if (higher != NONE) {
 		records[higher].lower = lower;
+	} else {
+		cache->highest = lower;
 	}
 
 	_age_unlink(cache, i);
@@ -566,18 +570,107 @@ _room_reachable(texture_cache_t *cache, uint32_t bytes)
 	return false;
 }
 
-// Evicts the oldest texture: the bytes of the gap it leaves, above the texture that was just below it.
+// The first run of gaps and evictable textures together, counting from one end of the region, that holds bytes:
+// the kept texture on that end's side of the run, or NONE when the run starts at the region's end itself. The walk
+// stops at the first texture that shows the run is large enough. When no run is, it has measured every one, and the
+// largest holds until the next frame for the reason _room_reachable gives, so both kinds of add share it.
+static bool
+_run_from_low(texture_cache_t *cache, uint32_t bytes, uint16_t *side)
+{
+	const texture_cache_entry_t * const records = cache->records;
+	const uint8_t *bottom = cache->base;
+	uint32_t largest = 0;
+	uint16_t kept = NONE;
+	uint16_t i = cache->lowest;
+
+	for (;;) {
+		const uint8_t * const top = (i != NONE) ? (const uint8_t *)records[i].vram : (cache->base + cache->size);
+		const uint32_t run = (uint32_t)(top - bottom);
+
+		if (run >= bytes) {
+			*side = kept;
+			return true;
+		}
+
+		largest = (run > largest) ? run : largest;
+
+		if (i == NONE) {
+			break;
+		}
+
+		if (_kept(cache, &records[i])) {
+			kept = i;
+			bottom = _end_of(&records[i]);
+		}
+
+		i = records[i].higher;
+	}
+
+	cache->reachable = largest;
+
+	return false;
+}
+
+// The same from the region's high end down.
+static bool
+_run_from_high(texture_cache_t *cache, uint32_t bytes, uint16_t *side)
+{
+	const texture_cache_entry_t * const records = cache->records;
+	const uint8_t *top = cache->base + cache->size;
+	uint32_t largest = 0;
+	uint16_t kept = NONE;
+	uint16_t i = cache->highest;
+
+	for (;;) {
+		const uint8_t * const bottom = (i != NONE) ? _end_of(&records[i]) : cache->base;
+		const uint32_t run = (uint32_t)(top - bottom);
+
+		if (run >= bytes) {
+			*side = kept;
+			return true;
+		}
+
+		largest = (run > largest) ? run : largest;
+
+		if (i == NONE) {
+			break;
+		}
+
+		if (_kept(cache, &records[i])) {
+			kept = i;
+			top = (const uint8_t *)records[i].vram;
+		}
+
+		i = records[i].lower;
+	}
+
+	cache->reachable = largest;
+
+	return false;
+}
+
+// Evicts a texture: the bytes of the gap it leaves, above the texture that was just below it.
+static uint32_t
+_evict(texture_cache_t *cache, uint16_t victim)
+{
+	assert((victim != NONE) && !_kept(cache, &cache->records[victim]));
+
+	cache->evictions++;
+
+	return _drop(cache, victim);
+}
+
+// Evicts the oldest texture: the bytes of that gap, and the texture it is above.
 static uint32_t
 _evict_oldest(texture_cache_t *cache, uint16_t *below)
 {
 	const uint16_t victim = cache->oldest;
 
-	assert((victim != NONE) && !_kept(cache, &cache->records[victim]));
+	assert(victim != NONE);
 
 	*below = cache->records[victim].lower;
-	cache->evictions++;
 
-	return _drop(cache, victim);
+	return _evict(cache, victim);
 }
 
 static texture_cache_entry_t *
@@ -590,6 +683,64 @@ _fail(texture_cache_t *cache, bool record)
 	}
 
 	return NULL;
+}
+
+// Places a texture in the gap above another (NONE for the gap at the region's start), at that gap's low or high end,
+// with a free record: into every list, and what is left of the gap back into the books.
+static texture_cache_entry_t *
+_place(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2, uint32_t bytes, uint16_t below,
+    texture_cache_end_t end)
+{
+	texture_cache_entry_t * const records = cache->records;
+	const uint32_t gap = _gap_above(cache, below);
+
+	assert((cache->free != NONE) && (gap >= bytes));
+
+	_gap_unlink(cache, below, gap);
+
+	const uint16_t i = cache->free;
+	texture_cache_entry_t * const e = &records[i];
+	uint8_t * const bottom = (below != NONE) ? _end_of(&records[below]) : cache->base;
+	const bool high = (end == TEXTURE_CACHE_END_HIGH);
+
+	cache->free = e->hash_next;
+
+	e->key[0] = key0;
+	e->key[1] = key1;
+	e->key[2] = key2;
+	e->vram = high ? (bottom + (gap - bytes)) : bottom;
+	e->size = bytes;
+	e->used_at = cache->frame;
+	e->user = 0;
+
+	// The hash bucket's first.
+	uint16_t * const bucket = &records[_hash(key0, key1, key2) & cache->bucket_mask].bucket;
+
+	e->hash_next = *bucket;
+	*bucket = i;
+
+	// The VRAM order, just above the texture below its gap.
+	uint16_t * const link = (below != NONE) ? &records[below].higher : &cache->lowest;
+
+	e->lower = below;
+	e->higher = *link;
+
+	if (e->higher != NONE) {
+		records[e->higher].lower = i;
+	} else {
+		cache->highest = i;
+	}
+
+	*link = i;
+
+	// What is left is above the new texture, or below it, which is above the texture that was below the gap.
+	_gap_link(cache, high ? below : i, gap - bytes);
+	_age_append(cache, i);
+
+	cache->bytes_used += bytes;
+	cache->entries++;
+
+	return e;
 }
 
 texture_cache_entry_t *
@@ -638,48 +789,76 @@ texture_cache_add(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t
 	}
 
 	// At the start of its gap, and what is left of the gap above it.
-	const uint32_t gap = _gap_above(cache, below);
+	return _place(cache, key0, key1, key2, bytes, below, TEXTURE_CACHE_END_LOW);
+}
 
-	_gap_unlink(cache, below, gap);
+texture_cache_entry_t *
+texture_cache_add_end(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2, uint32_t size,
+    texture_cache_end_t end)
+{
+	assert((_lookup(cache, key0, key1, key2) == NULL) && "texture_cache_add_end: the key is in the cache already");
+	assert(((end == TEXTURE_CACHE_END_LOW) || (end == TEXTURE_CACHE_END_HIGH)) && "texture_cache_add_end: no such end");
 
-	const uint16_t i = cache->free;
-	texture_cache_entry_t * const e = &records[i];
-
-	cache->free = e->hash_next;
-
-	e->key[0] = key0;
-	e->key[1] = key1;
-	e->key[2] = key2;
-	e->vram = (below != NONE) ? _end_of(&records[below]) : cache->base;
-	e->size = bytes;
-	e->used_at = cache->frame;
-	e->user = 0;
-
-	// The hash bucket's first.
-	uint16_t * const bucket = &records[_hash(key0, key1, key2) & cache->bucket_mask].bucket;
-
-	e->hash_next = *bucket;
-	*bucket = i;
-
-	// The VRAM order, just above the texture below its gap.
-	uint16_t * const link = (below != NONE) ? &records[below].higher : &cache->lowest;
-
-	e->lower = below;
-	e->higher = *link;
-
-	if (e->higher != NONE) {
-		records[e->higher].lower = i;
+	if (size == 0) {
+		return NULL;
 	}
 
-	*link = i;
+	// Before rounding up, as texture_cache_add's.
+	if (size > cache->size) {
+		return _fail(cache, false);
+	}
 
-	_gap_link(cache, i, gap - bytes);
-	_age_append(cache, i);
+	const uint32_t bytes = (size + (TEXTURE_CACHE_UNIT - 1)) & ~(uint32_t)(TEXTURE_CACHE_UNIT - 1);
+	texture_cache_entry_t * const records = cache->records;
+	const bool high = (end == TEXTURE_CACHE_END_HIGH);
+	uint16_t side = NONE;
 
-	cache->bytes_used += bytes;
-	cache->entries++;
+	if ((bytes > cache->reachable) ||
+	    !(high ? _run_from_high(cache, bytes, &side) : _run_from_low(cache, bytes, &side))) {
+		return _fail(cache, false);
+	}
 
-	return e;
+	// With no free record and nothing evictable, the run is a gap and there is no record for it.
+	if ((cache->free == NONE) && ((cache->oldest == NONE) || _kept(cache, &records[cache->oldest]))) {
+		return _fail(cache, true);
+	}
+
+	// The run's textures that lie where this one goes, from its side of the run on: they are evictable, or the run
+	// would have ended before them.
+	if (high) {
+		uint8_t * const top = (side != NONE) ? (uint8_t *)records[side].vram : (cache->base + cache->size);
+		uint16_t i = (side != NONE) ? records[side].lower : cache->highest;
+
+		while ((i != NONE) && (_end_of(&records[i]) > (top - bytes))) {
+			const uint16_t next = records[i].lower;
+
+			(void)_evict(cache, i);
+			i = next;
+		}
+	} else {
+		uint8_t * const bottom = (side != NONE) ? _end_of(&records[side]) : cache->base;
+		uint16_t i = (side != NONE) ? records[side].higher : cache->lowest;
+
+		while ((i != NONE) && ((uint8_t *)records[i].vram < (bottom + bytes))) {
+			const uint16_t next = records[i].higher;
+
+			(void)_evict(cache, i);
+			i = next;
+		}
+	}
+
+	// It lay on no texture, and every record holds one: the oldest goes for its record. That may widen the gap, but on
+	// the far side only, as the near one is a kept texture or the region's end.
+	if (cache->free == NONE) {
+		uint16_t under;
+
+		(void)_evict_oldest(cache, &under);
+	}
+
+	// The gap's lower neighbour, asked for after the evictions: from the high end one of them may have been it.
+	const uint16_t below = !high ? side : ((side != NONE) ? records[side].lower : cache->highest);
+
+	return _place(cache, key0, key1, key2, bytes, below, end);
 }
 
 void

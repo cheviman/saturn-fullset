@@ -4,10 +4,11 @@ Name:         texture_cache_cost.py
 Description:  What the 2D layer's texture cache costs (#968): builds sdk/tests/texture_cache_cost from a reference
               build of the sdk, runs its disc on the native emulator with --sci-out and gives the cycles of a
               texture_cache_add with 100, 400 and 1400 textures held, its records in high and in low work RAM, when a
-              gap fits, when it evicts and when it fails; an add's cost may not grow with the textures held.
-Version:      0.1.0
+              gap fits, when it evicts and when it fails; an add's cost may not grow with the textures held. And of
+              a texture_cache_add_end (#988) with 150 and 600 held, which walks the ones between its end and its place.
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     23-12-2026 (0.2.0: texture_cache_add_end's cases, #988)
 Author:       Sebastian Toyos
 
 The disc times each call alone, with the cache purged before it, and prints the ticks of each case (main.c says why and
@@ -18,6 +19,13 @@ how each is set up). The cases:
     fail    a frame's first add that fails, which walks every texture held: reported, not judged
     again   the same add again in the same frame, which fails by what that walk found: at most FIT_GROWTH times
     walk    texture_cache_stats_get, a walk of every texture held: the control
+
+And of texture_cache_add_end, with 150 textures held (OutRunners' port's sprites) and with 600:
+
+    near    into a gap at its own end, with no texture to walk: at 600 at most FIT_GROWTH times what it costs at 150
+    over    over what lies at its own end, evicting it: at most EVICT_GROWTH times
+    far     into that same gap from the other end, past every texture held, all kept: the most a placing walks.
+            Reported; and what it costs over near, the walk alone, must grow at least END_WALK_GROWTH times
 
 The controls: the walk, whose cost is known to go with the textures, must cost WALK_GROWTH times more at 1400 than at
 100, or the probe wouldn't see an add that walks; the interval with nothing in it is what the probe itself adds, and is
@@ -48,7 +56,13 @@ MEMORIES = ("high", "low")
 CASES = ("fit", "evict", "fail", "again", "walk")
 PASSES = 2
 # main.c's TEST_ADDS and TEST_FAILS.
-CALLS = {"fit": 64, "evict": 64, "fail": 8, "again": 8, "walk": 8}
+CALLS = {"fit": 64, "evict": 64, "fail": 8, "again": 8, "walk": 8, "near": 64, "over": 64, "far": 64}
+# texture_cache_add_end's (#988): main.c's _end_counts, and its cases.
+END_COUNTS = (150, 600)
+END_CASES = ("near", "over", "far")
+# Every line the disc must print, but for the pass and the memory.
+LINES = ([(count, case) for count in COUNTS for case in CASES]
+	+ [(count, case) for count in END_COUNTS for case in END_CASES])
 # Where the records must be: high and low work RAM (map.h).
 AREAS = {"high": range(0x06000000, 0x06100000), "low": range(0x00200000, 0x00300000)}
 
@@ -59,6 +73,9 @@ FIT_GROWTH = 1.20
 EVICT_GROWTH = 1.50
 # 1400 textures walked against 100 is 14 times the work, less what a call costs whatever it walks.
 WALK_GROWTH = 8
+# 600 textures walked against 150 is 4 times the work, and what far costs over near is little else: a walk that stopped
+# short, or a probe that didn't see it, would give less than 3.
+END_WALK_GROWTH = 3
 # The two passes do the same calls on the same records with the cache purged, so each gives the same ticks, but for the
 # FRT's phase, one tick a call.
 SAME_TICKS_A_CALL = 1
@@ -78,8 +95,8 @@ CLOCK_MHZ = 26.8741
 START_RE = re.compile(r"ccr ([0-9A-F]{2}) cks (\d+) record (\d+) cache (\d+)")
 RECORDS_RE = re.compile(r"records high ([0-9A-F]{8}) low ([0-9A-F]{8})")
 NOTHING_RE = re.compile(r"nothing calls (\d+) ticks (\d+) most (\d+)")
-CASE_RE = re.compile(r"pass (\d+) (high|low) (\d+) (fit|evict|fail|again|walk) calls (\d+) ticks (\d+) most (\d+)"
-	r" evictions (\d+) held (\d+)")
+CASE_RE = re.compile(r"pass (\d+) (high|low) (\d+) (fit|evict|fail|again|walk|near|over|far) calls (\d+) ticks (\d+)"
+	r" most (\d+) evictions (\d+) held (\d+)")
 
 
 class Results:
@@ -115,8 +132,8 @@ class Results:
 			return "no ccr, records or nothing line"
 		if self.start[1] not in FRT_DIVISORS:
 			return f"the FRT counted with CKS1-0 {self.start[1]}, not phi/8, /32 or /128"
-		missing = [f"pass {p} {memory} {count} {case}" for p in range(PASSES) for memory in MEMORIES for count in COUNTS
-			for case in CASES if (p, memory, count, case) not in self.cases]
+		missing = [f"pass {p} {memory} {count} {case}" for p in range(PASSES) for memory in MEMORIES
+			for count, case in LINES if (p, memory, count, case) not in self.cases]
 		return f"no line for {', '.join(missing)}" if missing else None
 
 
@@ -150,9 +167,20 @@ def report(results):
 			evict = results.cases[0, memory, count, "evict"]
 			print(f"{memory:4} work RAM, {count:4} textures, cycles a call: {figures}"
 				f"  ({evict['evictions'] / evict['calls']:.2f} evictions an add, {evict['held']} held)")
+	for memory in MEMORIES:
+		for count in END_COUNTS:
+			figures = "  ".join(f"{case} {cycles(memory, count, case):8.0f}" for case in END_CASES)
+			over = results.cases[0, memory, count, "over"]
+			walked = (cycles(memory, count, "far") - cycles(memory, count, "near")) / count
+			print(f"{memory:4} work RAM, {count:4} textures, from an end, cycles a call: {figures}  ({walked:.1f} a texture"
+				f" walked, {over['evictions'] / over['calls']:.2f} evictions an add over, {over['held']} held)")
 	print("for texture_cache.h and the skill's layer2d.md, microseconds an add at 1400 textures, 320 dots on NTSC: "
 		+ "; ".join(f"{memory} work RAM: " + ", ".join(f"{case} {cycles(memory, 1400, case) / CLOCK_MHZ:.0f}"
 			for case in ("fit", "evict", "fail")) for memory in MEMORIES))
+	print(f"and for texture_cache_add_end, at {END_COUNTS[0]} and {END_COUNTS[1]} textures: "
+		+ "; ".join(f"{memory} work RAM: " + ", ".join(f"{case} "
+			+ " and ".join(f"{cycles(memory, count, case) / CLOCK_MHZ:.0f}" for count in END_COUNTS)
+			for case in END_CASES) for memory in MEMORIES))
 
 	judge = Judge()
 	judge.check(ccr & CCR_CE, f"the cache is on (CCR {ccr:02X})")
@@ -168,23 +196,23 @@ def report(results):
 
 	apart = []
 	for memory in MEMORIES:
-		for count in COUNTS:
-			for case in CASES:
-				a, b = (results.cases[p, memory, count, case] for p in range(PASSES))
-				if abs(a["ticks"] - b["ticks"]) > SAME_TICKS_A_CALL * a["calls"] or a["evictions"] != b["evictions"] \
-						or a["held"] != b["held"]:
-					apart.append(f"{memory} {count} {case}: {a} and {b}")
+		for count, case in LINES:
+			a, b = (results.cases[p, memory, count, case] for p in range(PASSES))
+			if abs(a["ticks"] - b["ticks"]) > SAME_TICKS_A_CALL * a["calls"] or a["evictions"] != b["evictions"] \
+					or a["held"] != b["held"]:
+				apart.append(f"{memory} {count} {case}: {a} and {b}")
 	judge.check(not apart, f"control, each case twice, in the other order: the same ticks within {SAME_TICKS_A_CALL} a call"
 		+ "".join(f"; {x}" for x in apart))
 
 	wrong = []
 	for (_, memory, count, case), r in results.cases.items():
-		if case == "fit" and (r["held"] != count or r["evictions"] != 0):
-			wrong.append(f"{memory} {count} fit: {r['held']} held, {r['evictions']} evictions")
-		elif case != "fit" and abs(r["held"] - count) > HELD_WITHIN * count:
+		gap = case in ("fit", "near", "far")
+		if gap and (r["held"] != count or r["evictions"] != 0):
+			wrong.append(f"{memory} {count} {case}: {r['held']} held, {r['evictions']} evictions")
+		elif not gap and abs(r["held"] - count) > HELD_WITHIN * count:
 			wrong.append(f"{memory} {count} {case}: {r['held']} held")
-		elif case == "evict" and r["evictions"] < r["calls"]:
-			wrong.append(f"{memory} {count} evict: {r['evictions']} evictions in {r['calls']} adds")
+		elif case in ("evict", "over") and r["evictions"] < r["calls"]:
+			wrong.append(f"{memory} {count} {case}: {r['evictions']} evictions in {r['calls']} adds")
 	judge.check(not wrong, "each case is what it says: the count held (within"
 		f" {HELD_WITHIN:.0%} in the full regions), no eviction where a gap fits, one or more in each add that evicts"
 		+ "".join(f"; {w}" for w in wrong))
@@ -200,6 +228,18 @@ def report(results):
 			f" what they cost at {least} (at most {EVICT_GROWTH:.2f})")
 		judge.check(growth["again"] <= FIT_GROWTH, f"{memory} work RAM, a failure the frame knows already:"
 			f" {growth['again']:.2f} times at {most} what it costs at {least} (at most {FIT_GROWTH:.2f})")
+
+	least, most = END_COUNTS
+	for memory in MEMORIES:
+		near, over = (cycles(memory, most, case) / cycles(memory, least, case) for case in ("near", "over"))
+		walk_least, walk_most = (cycles(memory, count, "far") - cycles(memory, count, "near") for count in END_COUNTS)
+		judge.check(near <= FIT_GROWTH, f"{memory} work RAM, from an end into a gap there: {near:.2f} times at {most} what"
+			f" it costs at {least} (at most {FIT_GROWTH:.2f})")
+		judge.check(over <= EVICT_GROWTH, f"{memory} work RAM, from an end over what lies there: {over:.2f} times at {most}"
+			f" what it costs at {least} (at most {EVICT_GROWTH:.2f})")
+		judge.check(walk_least > 0 and walk_most >= END_WALK_GROWTH * walk_least, f"control, {memory} work RAM: the walk"
+			f" to a gap at the other end is {walk_most:.0f} cycles at {most} and {walk_least:.0f} at {least} (at least"
+			f" {END_WALK_GROWTH} times more)")
 	return judge.failed
 
 
