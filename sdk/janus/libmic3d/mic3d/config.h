@@ -33,4 +33,15 @@
 #define CONFIG_MIC3D_SPLIT_FACES_COUNT 128
 #endif /* !CONFIG_MIC3D_SPLIT_FACES_COUNT */
 
+/* What render_occluder_add and render_portal_enter keep (#702) */
+#ifndef CONFIG_MIC3D_OCCLUDERS_COUNT
+/** Most occluders a frame keeps (render_occluder_add): each is tested against every mesh the frustum lets through. */
+#define CONFIG_MIC3D_OCCLUDERS_COUNT 8
+#endif /* !CONFIG_MIC3D_OCCLUDERS_COUNT */
+
+#ifndef CONFIG_MIC3D_PORTALS_COUNT
+/** Most portals one inside another (render_portal_enter). */
+#define CONFIG_MIC3D_PORTALS_COUNT 8
+#endif /* !CONFIG_MIC3D_PORTALS_COUNT */
+
 #endif /* !_MIC3D_CONFIG_H_ */

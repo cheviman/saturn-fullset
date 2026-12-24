@@ -354,8 +354,10 @@ extern void render_end(void);
  */
 extern uint32_t render_cmdt_count_get(void);
 /** Which tests leave out a whole mesh, by its bounding sphere (mesh_t's
- * bound), before a point of it is transformed (#870): RENDER_CULL_FRUSTUM, what
- * mic3d_init leaves, or RENDER_CULL_NONE. The frustum's leaves out only meshes
+ * bound), before a point of it is transformed (#870): RENDER_CULL_ALL, what
+ * mic3d_init leaves, RENDER_CULL_NONE, or RENDER_CULL_* together. The
+ * occluders' and the portals' (#702) do nothing until the program gives one
+ * (render_occluder_add, render_portal_enter). The frustum's leaves out only meshes
  * none of whose faces would have been drawn, so the frame is the same with it
  * and without it: the sphere wholly before the near plane, past the last sort
  * list, or past one side of the screen, with either camera and in every display
@@ -383,10 +385,74 @@ extern void render_cull_set(render_cull_t culls);
  * @code{.c}
  * render_end();
  * const render_mesh_stats_t *stats = render_mesh_stats_get();
- * uint32_t drawn = stats->meshes - stats->frustum;
+ * uint32_t drawn = stats->meshes - stats->frustum - stats->occluders - stats->portals;
  * @endcode
  */
 extern const render_mesh_stats_t *render_mesh_stats_get(void);
+/** Says that a flat face hides what is behind it, until render_end (#702): a
+ * mesh given after it (render_mesh_xform) whose bounding sphere is wholly behind
+ * the face, as the camera sees it, is left out before a point of it is
+ * transformed. For a frame's few large faces, a wall or a hillside: each mesh the
+ * frustum lets through is tested against each of them. The face is the program's
+ * to draw: it must be there, whole and with no hole or transparent dot, or what
+ * it hides is missing. A mesh that only touches its outline on the screen, two
+ * dots in, is drawn
+ *
+ * After a change of display mode it works the projection out again, with the DIVU,
+ * and it divides with it: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param corners Its four corners in the world, in order round it, convex; two the same make a triangle.
+ * @return Whether it hides: not when a corner is before the near plane or past the last sort list, where a face may
+ *         not be drawn, nor when it is seen edge on, nor past CONFIG_MIC3D_OCCLUDERS_COUNT a frame, nor with
+ *         RENDER_CULL_OCCLUDERS off.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const fix16_vec3_t wall[4]; // a wall the program draws too
+ * extern const mesh_t house; // behind it, or not: the camera moves
+ * extern fix16_mat43_t house_matrix;
+ * render_occluder_add(wall); // the frame's occluders first, once the camera is placed
+ * render_mesh_xform(&house, &house_matrix);
+ * @endcode
+ */
+extern bool render_occluder_add(const fix16_vec3_t *corners);
+/** Enters a portal, the opening through which a room is seen from another
+ * (#702): until its render_portal_leave, a mesh whose bounding sphere is wholly
+ * outside the rectangle of the screen the opening takes is left out before a
+ * point of it is transformed. A portal entered inside another keeps only what
+ * both take. The rectangle leaves out whole meshes and cuts no face: what of a
+ * room shows past its opening is covered by the walls round it, which are drawn
+ * over it, being nearer. The camera is the same from the portal to its leave
+ *
+ * After a change of display mode it works the projection out again, with the DIVU,
+ * and it divides with it: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param corners The opening's four corners in the world; with one before the near plane the camera may be in the
+ *                opening, and what the portal outside it takes is taken.
+ * @return Whether anything can be seen through it. When false the room can be skipped, and what is drawn in it is left
+ *         out, meshes with no sphere too. Either way the portal is entered, and must be left before render_end. With
+ *         RENDER_CULL_PORTALS off it takes the whole screen.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const fix16_vec3_t doorway[4]; // the program's own
+ * extern const mesh_t room;
+ * extern fix16_mat43_t room_matrix;
+ * if (render_portal_enter(doorway)) {
+ *     render_mesh_xform(&room, &room_matrix);
+ * }
+ * render_portal_leave();
+ * @endcode
+ */
+extern bool render_portal_enter(const fix16_vec3_t *corners);
+/** Leaves the portal entered last (render_portal_enter, #702)
+ *
+ * ### Example
+ * @code{.c}
+ * render_portal_leave(); // the room is drawn: back to the one it is seen from
+ * @endcode
+ */
+extern void render_portal_leave(void);
 /** Works out a mesh's bounding sphere from its points (#870): the centre of the
  * box round them, and the distance to the farthest, rounded up. satasset's meshes
  * have theirs, so it is for a mesh the program makes. It reads every point, so it

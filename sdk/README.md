@@ -1229,6 +1229,22 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull_control.cue build/sdk/tests/mic3d/mic3d_cull_unstretched.cue --control
    ```
 
+   A program can say what hides what (#702): `render_occluder_add` gives a flat face that hides what is behind it, and
+   between `render_portal_enter` and `render_portal_leave` only what shows inside the rectangle of the screen an opening
+   takes is transformed; portals go one inside another. `mic3d_hide` draws 200 steps of 40 meshes at random, behind two
+   occluders square to the view or one at a slant, and through one portal or two, with both cameras, each step without
+   the tests and with them, and reads both pictures from the VDP1's frame buffer: they must be the same dot for dot (a
+   portal's, inside its opening). Of the meshes with a point on the eye's side of an occluder, worked out by the disc
+   from their points, none may be left out. In `mic3d_hide_control` libmic3d is given occluders a quarter larger than
+   they are drawn and portals a quarter smaller, and pictures of both must differ. On the native (24-12-2026), 0 of 200
+   pictures different, 969 meshes left out by occluders and 1,569 by portals, 27,584 points transformed of 47,712; the
+   control, 109:
+
+   ```
+   py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide.cue
+   py sdk/tests/mic3d/hide.py build/sdk/tests/mic3d/mic3d_hide_control.cue --control
+   ```
+
    A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
    dots across on the screen as it is told or more, with a margin on the way back to a finer one. `mic3d_level` takes a
    model of 64, 9 and 1 faces away from the camera and back, turned and twice as large, and with the orthographic

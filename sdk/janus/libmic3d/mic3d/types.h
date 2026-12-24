@@ -304,8 +304,19 @@ typedef enum render_cull {
      * one side of the screen is left out.
      */
     RENDER_CULL_FRUSTUM = 1 << 0,
+    /**
+     * The occluders (render_occluder_add): a mesh wholly behind one of them, as
+     * the camera sees it, is left out.
+     */
+    RENDER_CULL_OCCLUDERS = 1 << 1,
+    /**
+     * The portals (render_portal_enter): a mesh drawn inside one that shows
+     * nothing in the part of the screen the portal takes is left out.
+     */
+    RENDER_CULL_PORTALS = 1 << 2,
     /** All of them. */
-    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM
+    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM | RENDER_CULL_OCCLUDERS |
+                          RENDER_CULL_PORTALS
 } render_cull_t;
 
 /** What a frame's render_mesh_xform calls did with their meshes. */
@@ -314,6 +325,10 @@ typedef struct render_mesh_stats {
     uint32_t meshes;
     /** Of them, the ones RENDER_CULL_FRUSTUM left out. */
     uint32_t frustum;
+    /** The ones RENDER_CULL_OCCLUDERS left out. */
+    uint32_t occluders;
+    /** The ones RENDER_CULL_PORTALS left out. */
+    uint32_t portals;
     /** The points transformed: those of the meshes not left out. */
     uint32_t points;
 } render_mesh_stats_t;

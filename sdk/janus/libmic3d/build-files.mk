@@ -9,6 +9,7 @@ LIB_SRCS:= \
 	light.c \
 	mic3d.c \
 	model_draw.c \
+	occlude.c \
 	render.c \
 	shade.c \
 	slave.c \

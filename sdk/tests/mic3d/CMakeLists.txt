@@ -29,10 +29,12 @@
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
-#               level discs (#705) take a model of three meshes away from the camera and back.
-# Version:      0.18.0
+#               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
+#               (#702) put occluders and portals before meshes at random.
+# Version:      0.19.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.18.0: the level discs, #705),
+# Modified:     24-12-2026 (0.19.0: the hide discs, #702),
+#               24-12-2026 (0.18.0: the level discs, #705),
 #               24-12-2026 (0.17.0: the cull discs, #870),
 #               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
@@ -477,3 +479,15 @@ foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
 endforeach()
 target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
 target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
+
+# libmic3d's occluders and portals (#702): hide.c draws hide.h's steps with their tests and without them, and hide.py
+# checks that the two pictures, read from the VDP1's frame buffer, are the same dot for dot. The control gives libmic3d
+# occluders larger than they are drawn, and portals smaller than what is compared.
+foreach(_disc IN ITEMS mic3d_hide mic3d_hide_control)
+	saturn_add_disc(${_disc}
+		SOURCES hide.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D HIDE"
+	)
+endforeach()
+target_compile_definitions(mic3d_hide_control PRIVATE MIC3D_HIDE_CONTROL=1)
