@@ -1636,17 +1636,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_points.cue --points
    ```
 
-   The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
-   draws, one drawn as pieces (`render_subdivide_set`), and an unlit Gouraud face libmic3d turns, which take pieces,
-   commands or tables from the master's pools. Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as
-   the scene allows, and `--deferred` prints how many are left: on the native (24-12-2026), `mic3d_dual_cut` 26.0 faces
-   a frame of 175.0 (14,178 us alone, 12,330 split, 1.15), `mic3d_dual_pieces` 240.0 of 240.0 (120,444 and 124,105,
-   0.97) and `mic3d_dual_turned` 33.1 of 214.4 (7,094 and 6,713, 1.06). `demo3d` leaves 2. The lists of the two are
-   equal in 32 of 32 steps:
+   The slave cuts a face the near plane or a guard plane crosses, and works out the pieces of one drawn as pieces
+   (`render_subdivide_set`), as the master does (#1014). It leaves to the master an unlit Gouraud face libmic3d turns,
+   whose table comes from the master's pool, and the faces a mesh has no records left for
+   (`CONFIG_MIC3D_SPLIT_RECORDS_COUNT`). Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as the
+   scene allows (#884): `--shared` asks that none is left and how many times faster the split is, `--deferred` prints
+   how many are. On the native (24-12-2026), a frame alone and split, in us: `mic3d_dual_cut` 14,492 and 12,178 (1.19),
+   `mic3d_dual_pieces` 123,714 and 83,700 (1.48), and `mic3d_dual_turned` 7,131 and 6,641 (1.07) with 33.1 faces of 214.4 left. The
+   lists of the two are equal in 32 of 32 steps:
 
    ```
-   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --deferred
-   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_pieces.cue --deferred
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --shared 1.15
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_pieces.cue --shared 1.3
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_turned.cue --deferred
    ```
 

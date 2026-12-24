@@ -29,10 +29,17 @@
 /* Most faces of a mesh the slave works out when it is split (#871) */
 #ifndef CONFIG_MIC3D_SPLIT_FACES_COUNT
 /** Most faces of a mesh the slave SH-2 works out with RENDER_CPUS_SPLIT: its part is the mesh's last faces,
- * CONFIG_MIC3D_SPLIT_FACES_SHARE of them, at most this many, each kept in libmic3d's memory until the master joins it
- * (64 bytes a face). */
+ * CONFIG_MIC3D_SPLIT_FACES_SHARE of them, at most this many. */
 #define CONFIG_MIC3D_SPLIT_FACES_COUNT 128
 #endif /* !CONFIG_MIC3D_SPLIT_FACES_COUNT */
+
+/* The quads the slave's faces can make (#1014) */
+#ifndef CONFIG_MIC3D_SPLIT_RECORDS_COUNT
+/** Most commands the slave SH-2 works out for a mesh, each kept in libmic3d's memory until the master joins it, 48
+ * bytes a command: one for each of its faces, CONFIG_MIC3D_SPLIT_FACES_COUNT at least, and one for each piece of a
+ * face drawn in pieces or cut. The faces whose pieces don't fit are the master's. */
+#define CONFIG_MIC3D_SPLIT_RECORDS_COUNT 256
+#endif /* !CONFIG_MIC3D_SPLIT_RECORDS_COUNT */
 
 /* What render_occluder_add and render_portal_enter keep (#702) */
 #ifndef CONFIG_MIC3D_OCCLUDERS_COUNT

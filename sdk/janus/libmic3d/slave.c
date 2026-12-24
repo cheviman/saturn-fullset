@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points and then its
  *                  last faces (#871), posted and waited for as a job of Janus's job system (cpu/job.h, #49), and
  *                  the slave's time for its part of a frame.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.1: the wait for the slave's points is counted as wait, #1003);
+ *    Modified:     24-12-2026 (0.3.2: records for faces in pieces, #1014);
+ *                  24-12-2026 (0.3.1: the wait for the slave's points is counted as wait, #1003);
  *                  17-12-2026 (0.3.0: the slave's faces, #871)
  *    Author:       Sebastian Toyos
  */
@@ -39,7 +40,7 @@ static slave_job_t _job;
 // The slave's faces (#871): its own pipeline, and the faces it leaves for the master, with their count, written
 // by the slave and read by the master after the job (the count through the cache, the faces after a purge).
 static pipeline_t _pipeline;
-static split_face_t _faces[CONFIG_MIC3D_SPLIT_FACES_COUNT];
+static split_face_t _faces[CONFIG_MIC3D_SPLIT_RECORDS_COUNT];
 static uint32_t _faces_count;
 
 // The two CPUs' points of a mesh whose faces are split, each done: set by the one, read by the other, through the

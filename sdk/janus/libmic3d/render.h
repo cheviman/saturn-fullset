@@ -111,6 +111,8 @@ typedef union screen_point {
 /* The face that is being cut, or drawn as pieces: what _face_run hands to
  * _pipeline_near_clip and _pipeline_subdivide. The rest of a face goes from the
  * points to its command table in registers (#928) */
+typedef struct split_face split_face_t;
+
 typedef struct pipeline {
     polygon_t polygon;
     /* The face is seen from its back (a PLANE_TYPE_DOUBLE face whose corners
@@ -120,6 +122,17 @@ typedef struct pipeline {
     /* The corners being cut have a colour each: the lights' or the face's own
      * Gouraud table's */
     bool corners_colored;
+    /* The character of the piece being drawn, NULL for a whole face, whose
+     * character is its texture slot's (#147) */
+    const texture_t *piece_texture;
+    /* On the slave (#1014, slave.h), where the next quad of the face goes, and
+     * the end of the records its quads may take, one of them kept for each
+     * face after it: NULL on the master. And what that end is worked out from:
+     * the end of its records and of its faces */
+    split_face_t *record;
+    split_face_t *records_end;
+    split_face_t *records_limit;
+    const polygon_t *polygons_end;
 } __aligned(16) pipeline_t;
 
 typedef struct render {
@@ -196,9 +209,6 @@ typedef struct render {
         /* One past the last command that fits (#372), worked out at the
          * frame's first command */
         vdp1_cmdt_t *cmdts_end;
-        /* The character of the piece being drawn, NULL for a whole face,
-         * whose character is its texture slot's (#147) */
-        const texture_t *piece_texture;
         /* The commands the last render_end gave the VDP1, which
          * render_cmdt_count_get answers (#417) */
         uint32_t last_cmdt_count;

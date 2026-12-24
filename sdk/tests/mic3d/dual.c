@@ -4,11 +4,12 @@
  *                  step twice, by the master alone and split in the order dual.h's parity gives, and writes each
  *                  step's times and VDP1 VRAM hashes to VDP2 VRAM, which dual.py reads; the pages show the same
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
- *                  costs) and shows them on page 1. Its scene can be one whose faces the slave leaves to the master
- *                  (MIC3D_DUAL_SCENE, #884), and then it counts them.
- *    Version:      0.4.0
+ *                  costs) and shows them on page 1. Its scene can be one of special faces (MIC3D_DUAL_SCENE,
+ *                  #884), and then it counts the ones the slave leaves to the master.
+ *    Version:      0.4.1
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.4.0: the control whose slave works its points twice, and the pad's flag, #1003);
+ *    Modified:     24-12-2026 (0.4.1: the slave shares the cut faces and the pieces, #1014);
+ *                  24-12-2026 (0.4.0: the control whose slave works its points twice, and the pad's flag, #1003);
  *                  24-12-2026 (0.3.2: the record has the slave's jobs, #600);
  *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.3: the control's pad starts when the master waits, #600);
@@ -209,8 +210,8 @@ dual_slave_pad(void)
 #endif
 
 #if MIC3D_DUAL_SCENE != DUAL_SCENE_LIT
-// The mesh drawn last, split: the faces the slave left to the master and the ones it worked out, from libmic3d's own
-// records, which stay until the next mesh.
+// The mesh drawn last, split: the faces the slave left to the master and the commands it worked out, from libmic3d's
+// own records, which stay until the next mesh.
 static uint32_t _deferred;
 static uint32_t _joined;
 static bool _counting;

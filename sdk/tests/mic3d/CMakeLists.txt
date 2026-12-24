@@ -32,9 +32,10 @@
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
-# Version:      0.25.0
+# Version:      0.25.1
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.25.0: the texture set's discs, #700),
+# Modified:     24-12-2026 (0.25.1: mic3d_dual_cut and _pieces are shared, #1014),
+#               24-12-2026 (0.25.0: the texture set's discs, #700),
 #               24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
 #               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
 #               24-12-2026 (0.22.0: the deferred faces' discs, #884),
@@ -318,7 +319,7 @@ saturn_add_disc(mic3d_dual
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
 
-# The scenes whose faces the slave leaves to the master (#884): cut by the near and guard planes, drawn as pieces, and
+# The scenes of special faces (#884, #1014): cut by the near and guard planes, drawn as pieces, and
 # unlit Gouraud faces turned, dual.h's DUAL_SCENE_*. dual.py checks them as mic3d_dual and prints how many.
 foreach(_case IN ITEMS "mic3d_dual_cut 1" "mic3d_dual_pieces 2" "mic3d_dual_turned 3")
 	separate_arguments(_case)
