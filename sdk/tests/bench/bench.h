@@ -38,6 +38,11 @@
 // the field and in the refresh of the RAM, which is what moves a repeated run on the console.
 #define BENCH_PASSES		3
 
+// bench_still, for janus check (#658): one frame of each scene's path, held BENCH_STILL_FIELDS fields, one scene after
+// another, and no time on the screen, so its picture is the same however fast the build is.
+#define BENCH_STILL_FRAME	40
+#define BENCH_STILL_FIELDS	300
+
 // ---------- cpu ----------
 // A wall of BENCH_CPU_COLUMNS x BENCH_CPU_ROWS models BENCH_CPU_DISTANCE from the eye, each turning on its own: at
 // that distance a unit is 305 / 1500 of a dot (DEMO_FOV_ANGLE), so the demo's crystal (44 units, 8 faces, 6 points) is

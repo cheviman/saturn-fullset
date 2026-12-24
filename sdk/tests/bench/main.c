@@ -40,6 +40,11 @@
 // The line it prints when it is done, where bench.py has the emulator stop.
 #define DONE_LINE	"bench: done"
 
+// bench_still's program instead of the benchmark (CMakeLists.txt).
+#ifndef BENCH_STILL
+#define BENCH_STILL	0
+#endif
+
 static const volatile uint32_t _run = BENCH_RUN;
 static const volatile uint32_t _slow = BENCH_SLOW;
 
@@ -372,6 +377,65 @@ _page_load(uint32_t page)
 	    (unsigned long)RECORD[BENCH_W_ERRORS]);
 }
 
+// ---------- bench_still ----------
+
+// An empty list sent and drawn: the text alone on the screen.
+static void
+_vdp1_clear(void)
+{
+	render_end();
+	vdp1_sync_render();
+	vdp1_sync();
+	vdp1_sync_wait();
+}
+
+static void
+_still_load(void)
+{
+	uint32_t row = TITLE_ROW + 2;
+
+	_vdp1_clear();
+	if (bench_load_init() != 0) {
+		dbgio_printf(ROW_AT " the disc can't be read", (unsigned long)row);
+		return;
+	}
+	for (uint32_t file = 0; file < BENCH_LOAD_FILES; file++) {
+		volatile uint32_t * const record = _row(0, BENCH_SCENE_LOAD, file);
+
+		bench_load_file(file, record);
+		dbgio_printf(ROW_AT " %-10s %7lu bytes  %s", (unsigned long)(row + file), bench_load_name(file),
+		    (unsigned long)record[BENCH_LOAD_BYTES], (record[BENCH_LOAD_STATUS] == 0) ? "loaded" : "FAILED");
+	}
+}
+
+static void
+_stills_show(void)
+{
+	for (uint32_t number = 0; number < BENCH_SCENES; number++) {
+		dbgio_printf(CLEAR ROW_AT " BENCH %d  %s", (unsigned long)TITLE_ROW, BENCH_VERSION, _scene_names[number]);
+		if (number == BENCH_SCENE_LOAD) {
+			_still_load();
+		} else {
+			const bench_scene_t * const scene = &bench_scenes[number];
+			bench_drawn_t drawn = { 0, 0 };
+
+			vdp1_sync_wait();
+			scene->start();
+			scene->place(BENCH_STILL_FRAME);
+			scene->draw(&drawn);
+			vdp1_sync_wait();
+			render_end();
+			vdp1_sync_render();
+			vdp1_sync();
+			vdp1_sync_wait();
+		}
+		_text_show();
+		vdp2_tvmd_vblank_in_next_wait(BENCH_STILL_FIELDS);
+	}
+	while (true) {
+	}
+}
+
 // ---------- Entry ----------
 
 void
@@ -392,6 +456,9 @@ main(void)
 	_text_show();
 	vdp_sync_vblank_in_set(_field_count, NULL);
 	bench_scenes_init();
+	if (BENCH_STILL) {
+		_stills_show();
+	}
 
 	const uint32_t program_size = (uint32_t)__janus_initfini_start - PROGRAM_START;
 
@@ -432,11 +499,7 @@ main(void)
 		}
 	}
 
-	// An empty list: the table alone on the screen
-	render_end();
-	vdp1_sync_render();
-	vdp1_sync();
-	vdp1_sync_wait();
+	_vdp1_clear();
 
 	RECORD[BENCH_W_MAGIC] = BENCH_MAGIC;
 	RECORD[BENCH_W_DONE] = BENCH_DONE;

@@ -3452,6 +3452,15 @@ python3 sdk/tests/bench.py build/sdk build/sdk
 python3 sdk/tests/bench.py build/sdk --control
 ```
 
+`bench_still` shows one frame of each scene, and no times, so `janus check` (#658) has a picture to compare whatever the
+build's speed; [`tests/bench/check`](tests/bench/check) has a folder a scene (`fill`, `mixed`, `texture` and `load`
+are run as `cpu` is):
+
+```
+cmake --build build/sdk --target bench_still_disc
+janus check sdk/tests/bench/check/cpu --disc build/sdk/tests/bench/bench_still.cue --config sdk/tests/emulator.ini
+```
+
 On a console the same disc shows its table, four pages of 8 seconds each, with the hash of the program: the times'
 median of three passes, their spread, the work and the memory, and the files. The rows stay at the start of VDP2 VRAM,
 and `bench.py --record <dump>` prints them. The native's own limits are printed with every table: the SCU DSP takes no

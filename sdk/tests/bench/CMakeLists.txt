@@ -35,13 +35,18 @@ foreach(_source IN LISTS _sources)
 	list(APPEND _files "${_file}")
 endforeach()
 
-saturn_add_disc(bench
-	SOURCES main.c scenes.c load.c
-	COMPRESSED ${_files}
-	DISC_ORDER ${_files}
-	LIBRARIES mic3d meter layer2d
-	IP_TITLE "JANUS BENCHMARK"
-)
+# bench_still shows a frame of each scene and no times, for janus check (check/<scene>, README.md).
+set(_discs bench bench_still)
+foreach(_disc IN LISTS _discs)
+	saturn_add_disc(${_disc}
+		SOURCES main.c scenes.c load.c
+		COMPRESSED ${_files}
+		DISC_ORDER ${_files}
+		LIBRARIES mic3d meter layer2d
+		IP_TITLE "JANUS BENCHMARK"
+	)
+endforeach()
+target_compile_definitions(bench_still PRIVATE BENCH_STILL=1)
 
 # The demo's models, converted as its CMakeLists.txt does.
 set(_models obelisk pyramid ring crystal)
@@ -55,5 +60,7 @@ foreach(_model IN LISTS _models)
 	if(_model MATCHES "^(obelisk|ring)$")
 		set(_sort SORT SORT_TYPE_MIN)
 	endif()
-	saturn_add_asset(bench "${_sdk}/samples/demo3d/models/${_model}.obj" FORMAT mesh ${_sort})
+	foreach(_disc IN LISTS _discs)
+		saturn_add_asset(${_disc} "${_sdk}/samples/demo3d/models/${_model}.obj" FORMAT mesh ${_sort})
+	endforeach()
 endforeach()
