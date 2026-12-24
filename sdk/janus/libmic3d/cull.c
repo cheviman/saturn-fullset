@@ -5,8 +5,10 @@
  *                  its points are transformed. A mesh left out is one none of whose faces would have been drawn, so
  *                  the command list is the same with the cull and without it. With it, the sphere of a mesh
  *                  (mesh_bound_make) and the last frame's counts.
- *    Version:      0.1.0
+ *                  The occluders' and the portals' tests (occlude.c) are asked here too.
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the occluders and the portals, #702)
  *    Author:       Sebastian Toyos
  */
 
@@ -65,6 +67,7 @@ static cull_t _cull;
 
 static inline uint32_t _units_floor(fix16_t coord);
 static inline fix16_t _radius_grow(uint32_t radius, uint32_t slack);
+static render_cull_t _sphere_out(const cull_sphere_t *sphere);
 static bool _frustum_past(const cull_sphere_t *sphere);
 static inline bool _side_past(const cull_side_t *side, fix16_t coord, fix16_t depth, fix16_t radius);
 static uint32_t _stretch(const fix16_mat43_t *world_matrix, const fix16_mat43_t *camera_matrix);
@@ -147,13 +150,15 @@ mesh_bound_make(mesh_t *mesh)
 void
 __cull_init(void)
 {
-	_cull.culls = RENDER_CULL_FRUSTUM;
+	_cull.culls = RENDER_CULL_ALL;
 	_cull.near = CULL_NEAR_NONE;
 	_cull.far = CULL_FAR_NONE;
 	memset(&_cull.camera_rotation, 0, sizeof(_cull.camera_rotation));
 	_cull.camera_stretch = CULL_ONE;
 	_cull.counts = (render_mesh_stats_t){ 0 };
 	_cull.last_counts = (render_mesh_stats_t){ 0 };
+
+	__occlude_init();
 }
 
 void
@@ -227,6 +232,13 @@ __cull_mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
 	const mesh_bound_t * const bound = &mesh->bound;
 
+	// Nothing shows through the portal, wherever the mesh is
+	if (((_cull.culls & RENDER_CULL_PORTALS) != 0) && __occlude_portal_closed()) {
+		_cull.counts.portals++;
+
+		return false;
+	}
+
 	if ((_cull.culls == RENDER_CULL_NONE) || (bound->radius <= MESH_BOUND_NONE)) {
 		_cull.counts.points += mesh->points_count;
 
@@ -242,13 +254,7 @@ __cull_mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 	cull_sphere_t sphere;
 
 	fix16_mat43_pos3_mul(world_matrix, &bound->center, &center);
-	fix16_mat43_pos3_mul(render->camera_matrix, &center, &sphere.center);
-
-	if (render->display.halved == DISPLAY_HALVED_X) {
-		sphere.center.x >>= 1;
-	} else if (render->display.halved == DISPLAY_HALVED_Y) {
-		sphere.center.y >>= 1;
-	}
+	__cull_view_place(&center, &sphere.center);
 
 	const uint32_t slack = CULL_SLACK + _units_floor(bound->center.x) + _units_floor(bound->center.y) +
 	    _units_floor(bound->center.z);
@@ -257,15 +263,21 @@ __cull_mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
 	// The radius is the mesh's own while no way of the matrices is longer than 1, as a rotation's: only a mesh about to
 	// be left out pays for asking, and one they stretch is tested again with the radius stretched.
-	if (((_cull.culls & RENDER_CULL_FRUSTUM) != 0) && _frustum_past(&sphere)) {
+	render_cull_t by;
+	by = _sphere_out(&sphere);
+
+	if (by != RENDER_CULL_NONE) {
 		const uint32_t stretch = _stretch(world_matrix, render->camera_matrix);
 
 		if (stretch != CULL_ONE) {
 			sphere.radius = _radius_stretch(bound->radius, stretch, slack);
+			by = (sphere.radius != 0) ? _sphere_out(&sphere) : RENDER_CULL_NONE;
 		}
 
-		if ((sphere.radius != 0) && ((stretch == CULL_ONE) || _frustum_past(&sphere))) {
-			_cull.counts.frustum++;
+		if (by != RENDER_CULL_NONE) {
+			_cull.counts.frustum += (by == RENDER_CULL_FRUSTUM);
+			_cull.counts.portals += (by == RENDER_CULL_PORTALS);
+			_cull.counts.occluders += (by == RENDER_CULL_OCCLUDERS);
 
 			return false;
 		}
@@ -281,6 +293,65 @@ __cull_frame_end(void)
 {
 	_cull.last_counts = _cull.counts;
 	_cull.counts = (render_mesh_stats_t){ 0 };
+
+	__occlude_frame_end();
+}
+
+render_cull_t
+__cull_options_get(void)
+{
+	return _cull.culls;
+}
+
+void
+__cull_view_place(const fix16_vec3_t *world, fix16_vec3_t *view)
+{
+	const render_t * const render = __state.render;
+
+	fix16_mat43_pos3_mul(render->camera_matrix, world, view);
+
+	if (render->display.halved == DISPLAY_HALVED_X) {
+		view->x >>= 1;
+	} else if (render->display.halved == DISPLAY_HALVED_Y) {
+		view->y >>= 1;
+	}
+}
+
+void
+__cull_depths_get(fix16_t *near, fix16_t *far)
+{
+	*near = max(_cull.near, __state.render->near);
+	*far = _cull.far;
+}
+
+bool
+__cull_side_out(uint32_t way, fix16_t coord)
+{
+	const cull_side_t * const sides = (way == 0) ? _cull.sides_x : _cull.sides_y;
+	const cull_side_t * const side = &sides[__state.render->camera_type];
+
+	return !side->none && (coord < -(side->slope + side->reach));
+}
+
+// The first test that says none of a sphere is seen, of the options on, or RENDER_CULL_NONE.
+static render_cull_t
+_sphere_out(const cull_sphere_t *sphere)
+{
+	const render_cull_t culls = _cull.culls;
+
+	if (((culls & RENDER_CULL_FRUSTUM) != 0) && _frustum_past(sphere)) {
+		return RENDER_CULL_FRUSTUM;
+	}
+
+	if (((culls & RENDER_CULL_PORTALS) != 0) && __occlude_portal_past(sphere)) {
+		return RENDER_CULL_PORTALS;
+	}
+
+	if (((culls & RENDER_CULL_OCCLUDERS) != 0) && __occlude_hidden(sphere)) {
+		return RENDER_CULL_OCCLUDERS;
+	}
+
+	return RENDER_CULL_NONE;
 }
 
 uint32_t

@@ -212,6 +212,9 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/scu_mask_chg)
 	add_subdirectory(tests/scu_aiack)
 	add_subdirectory(tests/pcm_dma_end)
+	add_subdirectory(tests/mult_timing)
+	# The benchmark (#698), which every change for speed is measured with (sdk/tests/bench.py).
+	add_subdirectory(tests/bench)
 	add_subdirectory(tests/scu_dma_illegal)
 	add_subdirectory(tests/scu_dma_off)
 	# libgame2d's (#46) play sounds, so they need the 68k toolchain, as its samples.
@@ -322,6 +325,8 @@ endforeach()
 # already checks.
 install(DIRECTORY template/ DESTINATION share/janus/template)
 install(FILES samples/hello/main.c DESTINATION share/janus/template)
+# What changed from one release to the next, which janus update shows and janus migrate reads (#43).
+install(FILES ../CHANGELOG.md DESTINATION share/janus)
 # janus new --2d's (#20): the files that go over the template's, and EMBER TIDE's player for its sprite.
 install(DIRECTORY template-2d/ DESTINATION share/janus/template-2d)
 install(FILES samples/ember_tide/player.png DESTINATION share/janus/template-2d)

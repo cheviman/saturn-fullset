@@ -6,11 +6,12 @@
  *                  against the emulator's RTC. CLOCKS_CONTROL links the clocks as Janus had them before, none.
  *                  c11.c reads CLOCK_MONOTONIC as a strict C11 program (#565), and clock() is read between two
  *                  monotonic reads (#564).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      08-12-2026
  *    Modified:     09-12-2026
  *                  13-12-2026 (0.3.0: the C11 read, #565)
  *                  13-12-2026 (0.4.0: clock(), #564)
+ *                  24-12-2026 (0.5.0: time() in a loop with the display off, and after the clock is set, #1012)
  *    Author:       Sebastian Toyos
  *
  *    The program judges nothing: every value goes out as it came, and clocks.py holds the references (the
@@ -44,6 +45,13 @@
 #define WAIT_LIMIT_MS		((SPAN_SECONDS + 2) * 1000UL)
 
 #define US_PER_MS		1000UL
+
+// _loop's seconds, and how long a call of time() takes at least to be one that waited: an ask's hold alone is 300 us
+// (libc/sys/time.c's SMPC_VBLANK_IN_HOLD_US) and its INTBACK 261 more, where a carried answer takes some 20 us.
+#define LOOP_SECONDS		3
+#define LOOP_WAIT_US		500UL
+// The changes _set sees: 23:59:59, 00:00:00 and 00:00:01.
+#define SET_SECONDS		3
 
 // TCR's CKS1-0 (SH7604 hardware manual, 11.2.6, p. 302): the FRT's divisor, phi/8, /32, /128 or the external clock.
 #define TCR_CKS_MASK		0x03
@@ -153,6 +161,82 @@ _next_second(time_t after, time_t *second, struct timespec *at)
 	return false;
 }
 
+// time() over and over with the display off (#1012), LOOP_SECONDS of the RTC's from one of its changes: how many of the
+// calls in each waited for the SMPC and for how long, and the frame each change was seen in, which is its line's.
+static void
+_loop(void)
+{
+	const uint32_t count_1ms = cpu_frt_count_1ms_get();
+
+	vdp2_tvmd_display_clear();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	time_t second;
+	struct timespec at;
+
+	if (!_next_second(time(NULL), &second, &at)) {
+		printf("loop none\n");
+		return;
+	}
+
+	for (uint32_t s = 0; s < LOOP_SECONDS; s++) {
+		const uint32_t start = cpu_perf_count_get();
+		uint32_t calls = 0;
+		uint32_t waits = 0;
+		uint32_t waited = 0;
+		time_t now = second;
+
+		while ((now == second) && ((cpu_perf_count_get() - start) < (WAIT_LIMIT_MS * count_1ms))) {
+			const uint32_t before = cpu_perf_count_get();
+
+			now = time(NULL);
+
+			const uint32_t took = cpu_perf_count_get() - before;
+
+			calls++;
+			if (took > ((LOOP_WAIT_US * count_1ms) / US_PER_MS)) {
+				waits++;
+				waited += took;
+			}
+		}
+
+		second = now;
+
+		printf("loop %ld %lu %lu %lu\n", (long)now, (unsigned long)calls, (unsigned long)waits,
+		    (unsigned long)((waited / count_1ms) * US_PER_MS));
+	}
+}
+
+#ifndef CLOCKS_PADS
+// The clock set two seconds from the next century (#1012): time() gives it at once, not the second it was carrying, and
+// goes on over the year's end.
+static void
+_set(void)
+{
+	const smpc_time_dec_t set = {
+		.year = 1999, .month = 12, .day = 31, .week_day = 5, .hours = 23, .minutes = 59, .seconds = 58
+	};
+	smpc_time_t bcd;
+
+	smpc_rtc_time_bcd_to(&set, &bcd);
+	time(NULL);
+
+	const uint8_t result = smpc_rtc_settime_call(&bcd);
+	const time_t now = time(NULL);
+	time_t last = now;
+	struct timespec at;
+
+	for (uint32_t s = 0; s < SET_SECONDS; s++) {
+		if (!_next_second(last, &last, &at)) {
+			break;
+		}
+	}
+
+	printf("set %u %ld %ld\n", (unsigned)result, (long)now, (long)last);
+}
+#endif /* !CLOCKS_PADS */
+
 int
 main(void)
 {
@@ -261,6 +345,11 @@ main(void)
 	} else {
 		printf("span none\n");
 	}
+
+	_loop();
+#ifndef CLOCKS_PADS
+	_set();
+#endif /* !CLOCKS_PADS */
 
 	printf("monotonic %lu %lu\n", (unsigned long)_monotonic_reads, (unsigned long)_monotonic_decreases);
 	printf("clocks: done\n");

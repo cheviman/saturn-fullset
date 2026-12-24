@@ -144,9 +144,12 @@
 #define DEMO_CONTROL_FRAMES	120
 
 // Split (A not pressed): the meshes of DEMO_SPLIT_POINTS points or more go to both SH-2s, the rest to the master:
-// the ground's tiles (49) and the ring (48), not the obelisk (9), the pyramid (5) or the crystal (6). decisions.md's
-// sweep of the hand-off on the native (#115): from 36 points split pays, lit and unlit; under 16 it costs.
+// the ground's tiles (49) and the ring (48), not the obelisk (9), the pyramid (5) or the crystal (6). Measured on
+// the native with the faces split too (#885, README.md): the ring split takes 0.22 ms a frame off the master and the
+// tiles 0.51; the obelisk puts 0.53 on it.
+#ifndef DEMO_SPLIT_POINTS
 #define DEMO_SPLIT_POINTS	36
+#endif /* !DEMO_SPLIT_POINTS */
 
 // The command lists' check (#871, CMakeLists.txt's demo3d_lists discs, demo3d.py --lists): each counted frame's
 // command tables in VDP1 VRAM hashed, from the first table to the frame's last command: libmic3d's

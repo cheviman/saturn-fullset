@@ -6,10 +6,7 @@
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
 	Version:      0.2.4
 	Created:      21-12-2026
-	Modified:     24-12-2026 (0.2.4: a budget for each zone the build checks, #692);
-	              22-12-2026 (0.2.3: LZ4's time into VRAM with the decoder of ours, #950);
-	              21-12-2026 (0.2.2: packed files are LZ4, with the console's own drive's times, #34; 0.2.1: a frame on
-	              vdp1_sync alone covers the bottom rows, #924; 0.2.0: the structure first, STRUCTURE.md, #921)
+	Modified:     24-12-2026 (0.2.4: a budget for each zone the build checks, #692)
 	Author:       Sebastian Toyos
 -->
 

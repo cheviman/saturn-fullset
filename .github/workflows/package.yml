@@ -3,9 +3,10 @@
 #               janus-build-scripts (#19) for Linux x64, Windows x64 and macOS universal, then one package per platform
 #               with tools/package/package.py, its check on a clean runner, and the release's source folder with the
 #               check that every copyleft component has its source (and that check's control).
-# Version:      0.4.1
+# Version:      0.5.0
 # Created:      12-12-2026
-# Modified:     21-12-2026 (0.4.1: the package holds CMake and Ninja, which package.py downloads, #20);
+# Modified:     24-12-2026 (0.5.0: the release has janus-release.json and CHANGELOG.md, which janus update reads, #43; not run yet);
+#               21-12-2026 (0.4.1: the package holds CMake and Ninja, which package.py downloads, #20);
 #               20-12-2026 (0.4.0: on a tag, the release page with the three packages, the sources and docs/releases/<tag>.md as its notes, #668);
 #               20-12-2026 (0.3.2: the universal toolchain keeps arm64's log and mkheaders, the two non-Mach-O files that differ, #19);
 #               19-12-2026 (0.3.1: crosstool-ng's log uploaded when a macOS toolchain fails; the Homebrew step adds nothing to PATH, build.py orders it, #19;
@@ -444,6 +445,10 @@ jobs:
         with:
           name: sources
           path: release
+      # janus-release.json (the version, each package's size and SHA-256) and the changelog: what janus update reads of
+      # a release (#43). It refuses packages that aren't the tag's version.
+      - name: What janus update reads
+        run: python3 tools/package/release_info.py release --tag "$GITHUB_REF_NAME"
       - name: The release page
         env:
           GH_TOKEN: ${{ github.token }}

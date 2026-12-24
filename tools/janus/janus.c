@@ -4,10 +4,11 @@
  *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
- *                  chevoz's window (#739).
- *    Version:      0.6.0
+ *                  chevoz's window (#739). janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
+ *                  and what it asks of the system host.c's (#43).
+ *    Version:      0.7.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -16,37 +17,15 @@
  *    Author:       Sebastian Toyos
  */
 
-#ifndef _WIN32
-#define _POSIX_C_SOURCE 200809L
-#define _XOPEN_SOURCE 700
-#ifdef __APPLE__
-#define _DARWIN_C_SOURCE
-#endif
-#endif
-
-#ifdef _WIN32
-#include <windows.h>
-#include <shellapi.h>
-#else
-#include <unistd.h>
-#include <dirent.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <spawn.h>
-extern char **environ;
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
-#endif
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include <stdarg.h>
 #include <stdint.h>
 
+#include "host.h"
+#include "project.h"
+#include "update.h"
 #include "framecheck.h"
 #include "cJSON.h"
 #include "stb_image.h"
@@ -54,51 +33,10 @@ extern char **environ;
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.5.0"
+#define JANUS_TOOL_VERSION "0.7.0"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
-
-/* ---- string helpers ---- */
-
-static char *str_dup(const char *s)
-{
-	size_t n = strlen(s) + 1;
-	char *p = (char *)malloc(n);
-	if (p) memcpy(p, s, n);
-	return p;
-}
-
-static char *str_join(const char *a, const char *b)
-{
-	size_t la = strlen(a), lb = strlen(b);
-	char *p = (char *)malloc(la + lb + 2);
-	if (!p) return NULL;
-	memcpy(p, a, la);
-	p[la] = '/';
-	memcpy(p + la + 1, b, lb + 1);
-	return p;
-}
-
-static void strip_trailing_sep(char *s)
-{
-	size_t len = strlen(s);
-	while (len > 0 && (s[len - 1] == '/' || s[len - 1] == '\\')) {
-		s[len - 1] = '\0';
-		len--;
-	}
-}
-
-static char *last_component(const char *path)
-{
-	const char *p = path + strlen(path) - 1;
-	while (p > path) {
-		if (*p == '/' || *p == '\\') break;
-		p--;
-	}
-	if (*p == '/' || *p == '\\') p++;
-	return str_dup(p);
-}
 
 static char *to_upper_ascii(const char *s)
 {
@@ -108,230 +46,6 @@ static char *to_upper_ascii(const char *s)
 		if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
 	}
 	return p;
-}
-
-/* ---- platform layer: one small function per OS call so the rest is portable ---- */
-
-#ifdef _WIN32
-
-static int utf8_to_wide(const char *utf8, wchar_t **out)
-{
-	int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
-	if (n <= 0) return -1;
-	wchar_t *w = (wchar_t *)malloc((size_t)n * sizeof(wchar_t));
-	if (!w) return -1;
-	MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w, n);
-	*out = w;
-	return 0;
-}
-
-static int path_is_dir(const char *path)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return 0;
-	DWORD a = GetFileAttributesW(w);
-	free(w);
-	return (a != INVALID_FILE_ATTRIBUTES) && (a & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-static int path_exists(const char *path)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return 0;
-	DWORD a = GetFileAttributesW(w);
-	free(w);
-	return a != INVALID_FILE_ATTRIBUTES;
-}
-
-static int make_dir(const char *path)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return -1;
-	int ok = CreateDirectoryW(w, NULL) ? 0 : -1;
-	free(w);
-	return ok;
-}
-
-static FILE *open_rb(const char *path)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return NULL;
-	FILE *f = _wfopen(w, L"rb");
-	free(w);
-	return f;
-}
-
-static FILE *open_wb(const char *path)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return NULL;
-	FILE *f = _wfopen(w, L"wb");
-	free(w);
-	return f;
-}
-
-typedef int (*dir_cb)(const char *name, int is_dir, void *user);
-
-static int list_dir(const char *path, dir_cb cb, void *user)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return -1;
-
-	/* The path, "\*" and the terminator: wlen + 3. With wlen + 2 the terminator went one character past the
-	   buffer, which corrupted the heap when the block had no slack after it, so whether janus new crashed
-	   depended on the installed Janus's path length (#201: a 77-character prefix, and every fourth length). */
-	size_t wlen = wcslen(w);
-	wchar_t *pat = (wchar_t *)malloc((wlen + 3) * sizeof(wchar_t));
-	if (!pat) { free(w); return -1; }
-	wcscpy(pat, w);
-	wcscat(pat, L"\\*");
-	free(w);
-
-	WIN32_FIND_DATAW fd;
-	HANDLE h = FindFirstFileW(pat, &fd);
-	free(pat);
-	if (h == INVALID_HANDLE_VALUE) return -1;
-
-	int ret = 0;
-	do {
-		if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
-		int is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
-		int nlen = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, NULL, 0, NULL, NULL);
-		if (nlen <= 0) { ret = -1; break; }
-		char *name = (char *)malloc((size_t)nlen);
-		if (!name) { ret = -1; break; }
-		WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, nlen, NULL, NULL);
-		if (cb(name, is_dir, user) != 0) {
-			free(name);
-			break;
-		}
-		free(name);
-	} while (FindNextFileW(h, &fd));
-	FindClose(h);
-	return ret;
-}
-
-static char *get_exe_path(void)
-{
-	DWORD size = 1024;
-	for (;;) {
-		wchar_t *w = (wchar_t *)malloc(size * sizeof(wchar_t));
-		if (!w) return NULL;
-		DWORD n = GetModuleFileNameW(NULL, w, size);
-		if (n > 0 && n < size) {
-			int len = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
-			if (len <= 0) { free(w); return NULL; }
-			char *utf8 = (char *)malloc((size_t)len);
-			if (!utf8) { free(w); return NULL; }
-			WideCharToMultiByte(CP_UTF8, 0, w, -1, utf8, len, NULL, NULL);
-			free(w);
-			return utf8;
-		}
-		free(w);
-		size *= 2;
-	}
-}
-
-#else /* POSIX */
-
-static int path_is_dir(const char *path)
-{
-	struct stat st;
-	if (stat(path, &st) != 0) return 0;
-	return S_ISDIR(st.st_mode);
-}
-
-static int path_exists(const char *path)
-{
-	struct stat st;
-	return stat(path, &st) == 0;
-}
-
-static int make_dir(const char *path)
-{
-	return mkdir(path, 0777);
-}
-
-static FILE *open_rb(const char *path)
-{
-	return fopen(path, "rb");
-}
-
-static FILE *open_wb(const char *path)
-{
-	return fopen(path, "wb");
-}
-
-typedef int (*dir_cb)(const char *name, int is_dir, void *user);
-
-static int list_dir(const char *path, dir_cb cb, void *user)
-{
-	DIR *d = opendir(path);
-	if (!d) return -1;
-	int ret = 0;
-	struct dirent *ent;
-	while ((ent = readdir(d)) != NULL) {
-		if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-		char *full = str_join(path, ent->d_name);
-		if (!full) { ret = -1; break; }
-		int is_dir = 0;
-		struct stat st;
-		if (stat(full, &st) == 0) is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
-		free(full);
-		if (cb(ent->d_name, is_dir, user) != 0) break;
-	}
-	closedir(d);
-	return ret;
-}
-
-static char *get_exe_path(void)
-{
-#ifdef __APPLE__
-	char *buf = NULL;
-	uint32_t size = 0;
-	/* First call with NULL buffer only retrieves the required size; its return value is ignored. */
-	(void)_NSGetExecutablePath(NULL, &size);
-	if (size == 0) return NULL;
-	buf = (char *)malloc(size);
-	if (!buf) return NULL;
-	if (_NSGetExecutablePath(buf, &size) != 0) { free(buf); return NULL; }
-	char *resolved = realpath(buf, NULL);
-	free(buf);
-	return resolved;
-#else
-	return realpath("/proc/self/exe", NULL);
-#endif
-}
-
-#endif
-
-/* ---- read a whole file into a malloc'd buffer ---- */
-
-static unsigned char *read_file(const char *path, size_t *out_size)
-{
-	FILE *f = open_rb(path);
-	if (!f) return NULL;
-
-	if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
-	long sz = ftell(f);
-	if (sz < 0) { fclose(f); return NULL; }
-	rewind(f);
-
-	unsigned char *buf = (unsigned char *)malloc((size_t)sz + 1);
-	if (!buf) { fclose(f); return NULL; }
-
-	size_t total = 0;
-	while (total < (size_t)sz) {
-		size_t n = fread(buf + total, 1, (size_t)sz - total, f);
-		if (n == 0) break;
-		total += n;
-	}
-	fclose(f);
-
-	if (total != (size_t)sz) { free(buf); return NULL; }
-	*out_size = total;
-	buf[total] = '\0';
-	return buf;
 }
 
 /* ---- template collection: read every file, render tokens, hold in memory ----
@@ -369,13 +83,7 @@ static int ensure_space(unsigned char **buf, size_t *cap, size_t pos, size_t nee
 	return 0;
 }
 
-#ifdef _WIN32
-#define PROGRAM_SUFFIX ".exe"
-#else
-#define PROGRAM_SUFFIX ""
-#endif
-
-static int render_in_file(const unsigned char *src, size_t len,
+int render_in_file(const unsigned char *src, size_t len,
 	const char *project, const char *title,
 	const char *root, const char *file_label,
 	unsigned char **out, size_t *out_size)
@@ -394,6 +102,8 @@ static int render_in_file(const unsigned char *src, size_t len,
 	char cmake[4096];
 	int cn = snprintf(cmake, sizeof cmake, "%s/bin/cmake%s", root, PROGRAM_SUFFIX);
 	if (cn < 0 || (size_t)cn >= sizeof cmake || !path_exists(cmake)) strcpy(cmake, "cmake");
+	/* The version a new project is made with, which it keeps until janus migrate or janus pin (#43). */
+	char *version = installed_version(root);
 
 	size_t oi = 0;
 	size_t i = 0;
@@ -401,6 +111,7 @@ static int render_in_file(const unsigned char *src, size_t len,
 		if (src[i] != '@') {
 			if (ensure_space(&buf, &cap, oi, 1) != 0) {
 				free(buf);
+				free(version);
 				fprintf(stderr, "janus: memory error\n");
 				return -1;
 			}
@@ -412,6 +123,7 @@ static int render_in_file(const unsigned char *src, size_t len,
 		if (len - i < 7 || memcmp(src + i, "@JANUS_", 7) != 0) {
 			if (ensure_space(&buf, &cap, oi, 1) != 0) {
 				free(buf);
+				free(version);
 				fprintf(stderr, "janus: memory error\n");
 				return -1;
 			}
@@ -435,6 +147,7 @@ static int render_in_file(const unsigned char *src, size_t len,
 			/* not a complete token: copy the @ and move on */
 			if (ensure_space(&buf, &cap, oi, 1) != 0) {
 				free(buf);
+				free(version);
 				fprintf(stderr, "janus: memory error\n");
 				return -1;
 			}
@@ -447,6 +160,7 @@ static int render_in_file(const unsigned char *src, size_t len,
 		char *tok = (char *)malloc(tok_len + 1);
 		if (!tok) {
 			free(buf);
+			free(version);
 			fprintf(stderr, "janus: memory error\n");
 			return -1;
 		}
@@ -458,17 +172,20 @@ static int render_in_file(const unsigned char *src, size_t len,
 		else if (strcmp(tok, "@JANUS_TITLE@") == 0) repl = title;
 		else if (strcmp(tok, "@JANUS_ROOT@") == 0) repl = root;
 		else if (strcmp(tok, "@JANUS_CMAKE@") == 0) repl = cmake;
+		else if (strcmp(tok, "@JANUS_VERSION@") == 0) repl = version;
 
 		if (!repl) {
 			fprintf(stderr, "janus: unknown token %s in %s\n", tok, file_label);
 			free(tok);
 			free(buf);
+			free(version);
 			return -1;
 		}
 
 		size_t rl = strlen(repl);
 		if (ensure_space(&buf, &cap, oi, rl) != 0) {
 			free(buf);
+			free(version);
 			free(tok);
 			fprintf(stderr, "janus: memory error\n");
 			return -1;
@@ -479,6 +196,7 @@ static int render_in_file(const unsigned char *src, size_t len,
 		i = j + 1; /* resume after the closing @ */
 	}
 
+	free(version);
 	*out = buf;
 	*out_size = oi;
 	return 0;
@@ -634,36 +352,6 @@ static int probe_cb(const char *name, int is_dir, void *user)
 	(void)name; (void)is_dir;
 	((probe_ctx *)user)->found = 1;
 	return 1; /* stop after first entry */
-}
-
-/* ---- root resolution: the folder above the executable's directory ---- */
-
-static char *get_root(void)
-{
-	char *exe = get_exe_path();
-	if (!exe) return NULL;
-
-	char *bin_dir = str_dup(exe);
-	free(exe);
-	if (!bin_dir) return NULL;
-
-	char *s1 = strrchr(bin_dir, '/');
-	if (!s1) s1 = strrchr(bin_dir, '\\');
-	if (s1) *s1 = '\0';
-
-	char *root = str_dup(bin_dir);
-	free(bin_dir);
-	if (!root) return NULL;
-
-	char *s2 = strrchr(root, '/');
-	if (!s2) s2 = strrchr(root, '\\');
-	if (s2) *s2 = '\0';
-
-	for (char *c = root; *c; c++) {
-		if (*c == '\\') *c = '/';
-	}
-	strip_trailing_sep(root);
-	return root;
 }
 
 /* ---- janus add: modify CMakeLists.txt to add a library to saturn_add_disc ---- */
@@ -1328,12 +1016,6 @@ static int read_ini(const char *path, check_ini *ini)
 	return 0;
 }
 
-static int is_absolute(const char *p)
-{
-	if (p[0] == '/' || p[0] == '\\') return 1;
-	return isalpha((unsigned char)p[0]) && p[1] == ':';
-}
-
 /* A path from the settings: relative ones are from the file's folder (sdk/tests' are from the repository's root,
    which an outside project doesn't have). */
 static char *ini_path(const check_ini *ini, const char *value)
@@ -1342,161 +1024,6 @@ static char *ini_path(const check_ini *ini, const char *value)
 }
 
 /* ---- running the headless ---- */
-
-/* How a child ended. A crash is not "did not start": on Windows a crashed process's exit code is the NTSTATUS that
-   stopped it (0xC0000005, an access violation), which as an int is negative and used to read as a process never
-   created (#888); on POSIX it is a signal. */
-typedef struct {
-	int started;		/* 0: the process was never created (or exec failed) */
-	int crashed;		/* 1: it was stopped, not exited: code is the NTSTATUS (Windows) or the signal (POSIX) */
-	unsigned long code;	/* its exit code when it exited */
-} child_end;
-
-/* NTSTATUS's severity is its top two bits, and an error's are both set; 0xC in the top nibble with the customer bit
-   (0x2) clear is a system error status, the codes Windows ends a crashed process with (0xC0000005 access
-   violation, 0xC00000FD stack overflow, 0xC0000409 fast fail). exit(-1)'s 0xFFFFFFFF is not one: it is an exit. */
-#define NTSTATUS_ERROR_NIBBLE 0xCul
-#define NTSTATUS_NIBBLE_SHIFT 28
-
-/* "0xC0000005" or "signal 11": what stopped a crashed child. */
-static void crash_text(const child_end *e, char *buf, size_t size)
-{
-#ifdef _WIN32
-	snprintf(buf, size, "0x%08lX", e->code);
-#else
-	snprintf(buf, size, "signal %lu", e->code);
-#endif
-}
-
-#ifdef _WIN32
-/* The end of a process that ran: an exit, or a crash when its code is a system error NTSTATUS. */
-static void windows_end(DWORD code, child_end *end)
-{
-	end->started = 1;
-	end->code = (unsigned long)code;
-	end->crashed = ((unsigned long)code >> NTSTATUS_NIBBLE_SHIFT) == NTSTATUS_ERROR_NIBBLE;
-}
-
-/* One argument quoted for CommandLineToArgvW and the CRT, which is how the headless reads its command line:
-   backslashes before a quote doubled, quotes escaped, the whole in quotes. */
-static void append_quoted(wchar_t *out, size_t *pos, const wchar_t *arg)
-{
-	out[(*pos)++] = L'"';
-	for (const wchar_t *p = arg;; p++) {
-		size_t slashes = 0;
-		while (*p == L'\\') { slashes++; p++; }
-		if (*p == L'\0') {
-			for (size_t i = 0; i < slashes * 2; i++) out[(*pos)++] = L'\\';
-			break;
-		}
-		if (*p == L'"') {
-			for (size_t i = 0; i < slashes * 2 + 1; i++) out[(*pos)++] = L'\\';
-		} else {
-			for (size_t i = 0; i < slashes; i++) out[(*pos)++] = L'\\';
-		}
-		out[(*pos)++] = *p;
-	}
-	out[(*pos)++] = L'"';
-}
-
-/* Runs argv[0] with argv, its output on ours; its exit code, or -1 when it did not start or crashed (end says
-   which). */
-static int run_process(char *const *argv, child_end *end)
-{
-	size_t cap = 1, n = 0;
-	wchar_t **w = NULL;
-	memset(end, 0, sizeof(*end));
-	for (n = 0; argv[n]; n++) {}
-	w = (wchar_t **)calloc(n, sizeof(*w));
-	if (!w) return -1;
-	for (size_t i = 0; i < n; i++) {
-		if (utf8_to_wide(argv[i], &w[i]) != 0) { cap = 0; break; }
-		cap += wcslen(w[i]) * 2 + 3;
-	}
-	int rc = -1;
-	wchar_t *cmd = cap ? (wchar_t *)malloc(cap * sizeof(wchar_t)) : NULL;
-	if (cmd) {
-		size_t pos = 0;
-		for (size_t i = 0; i < n; i++) {
-			if (i) cmd[pos++] = L' ';
-			append_quoted(cmd, &pos, w[i]);
-		}
-		cmd[pos] = L'\0';
-		STARTUPINFOW si;
-		PROCESS_INFORMATION pi;
-		memset(&si, 0, sizeof(si));
-		si.cb = sizeof(si);
-		if (CreateProcessW(w[0], cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-			DWORD code = 1;
-			WaitForSingleObject(pi.hProcess, INFINITE);
-			GetExitCodeProcess(pi.hProcess, &code);
-			CloseHandle(pi.hThread);
-			CloseHandle(pi.hProcess);
-			windows_end(code, end);
-			rc = end->crashed ? -1 : (int)code;
-		}
-		free(cmd);
-	}
-	for (size_t i = 0; i < n; i++) free(w[i]);
-	free(w);
-	return rc;
-}
-
-static void remove_file(const char *path)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return;
-	_wremove(w);
-	free(w);
-}
-
-/* The file's last write time, in the platform's units: only compared with another of the same call. */
-static int file_mtime(const char *path, unsigned long long *t)
-{
-	wchar_t *w = NULL;
-	if (utf8_to_wide(path, &w) != 0) return -1;
-	WIN32_FILE_ATTRIBUTE_DATA a;
-	BOOL ok = GetFileAttributesExW(w, GetFileExInfoStandard, &a);
-	free(w);
-	if (!ok) return -1;
-	*t = ((unsigned long long)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
-	return 0;
-}
-#else
-static void remove_file(const char *path)
-{
-	remove(path);
-}
-
-static int run_process(char *const *argv, child_end *end)
-{
-	pid_t pid;
-	memset(end, 0, sizeof(*end));
-	if (posix_spawn(&pid, argv[0], NULL, NULL, argv, environ) != 0) return -1;
-	end->started = 1;
-	int status;
-	if (waitpid(pid, &status, 0) < 0) return -1;
-	if (WIFSIGNALED(status)) {
-		end->crashed = 1;
-		end->code = (unsigned long)WTERMSIG(status);
-		return -1;
-	}
-	end->code = WIFEXITED(status) ? (unsigned long)WEXITSTATUS(status) : 0;
-	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
-static int file_mtime(const char *path, unsigned long long *t)
-{
-	struct stat st;
-	if (stat(path, &st) != 0) return -1;
-#ifdef __APPLE__
-	*t = (unsigned long long)st.st_mtimespec.tv_sec * 1000000000ull + (unsigned long long)st.st_mtimespec.tv_nsec;
-#else
-	*t = (unsigned long long)st.st_mtim.tv_sec * 1000000000ull + (unsigned long long)st.st_mtim.tv_nsec;
-#endif
-	return 0;
-}
-#endif
 
 /* ---- janus check ---- */
 
@@ -1639,21 +1166,6 @@ static char *accept_png_name(const char *expected)
 	return name;
 }
 
-static int copy_file(const char *from, const char *to)
-{
-	size_t size;
-	unsigned char *data = read_file(from, &size);
-	if (!data) return -1;
-	FILE *f = open_wb(to);
-	int rc = -1;
-	if (f) {
-		rc = (size == 0 || fwrite(data, 1, size, f) == size) ? 0 : -1;
-		if (fclose(f) != 0) rc = -1;
-	}
-	free(data);
-	return rc;
-}
-
 /* janus check [<project folder>] [--accept] [--config <ini>] [--disc <cue>]: runs the project's disc in the
    headless for expected.json's count of frames and checks the last frame. 0 PASS, 1 FAIL, 2 the check cannot run.
    With --accept, the frame the last check wrote (build/check/frame.png, which the user has looked at) becomes the
@@ -1681,6 +1193,8 @@ static int cmd_check(const char *root, int argc, char **argv)
 	}
 
 	int rc = 2;
+	/* A project on another version is checked by that one's emulator (#43). */
+	if (run_pinned(root, project, argc, argv, &rc)) return rc;
 	char err[1024];
 	fc_expected e;
 	memset(&e, 0, sizeof(e));
@@ -1850,78 +1364,6 @@ out:
 #define RUN_BUILD_DIR "build"
 #define RUN_PRESET_DEFAULT "saturn"
 
-#ifdef _WIN32
-/* Runs argv[0] with argv attached to janus's own standard input, output and error, so a client that speaks to janus
-   over pipes (gdb's debug adapter reading "GDB: listening", an MCP client on stdin and stdout) speaks to the headless.
-   The headless is in a job that closes with janus, so a debug adapter that ends janus ends the headless too: on
-   POSIX, exec does the same by being the headless. Its exit code, or -1 when it did not start or crashed (end says
-   which). */
-static int run_attached(char *const *argv, child_end *end)
-{
-	size_t cap = 1, n = 0;
-	wchar_t **w = NULL;
-	memset(end, 0, sizeof(*end));
-	for (n = 0; argv[n]; n++) {}
-	w = (wchar_t **)calloc(n, sizeof(*w));
-	if (!w) return -1;
-	for (size_t i = 0; i < n; i++) {
-		if (utf8_to_wide(argv[i], &w[i]) != 0) { cap = 0; break; }
-		cap += wcslen(w[i]) * 2 + 3;
-	}
-	int rc = -1;
-	wchar_t *cmd = cap ? (wchar_t *)malloc(cap * sizeof(wchar_t)) : NULL;
-	HANDLE job = CreateJobObjectW(NULL, NULL);
-	if (cmd && job) {
-		JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
-		memset(&limits, 0, sizeof(limits));
-		limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-		SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-		size_t pos = 0;
-		for (size_t i = 0; i < n; i++) {
-			if (i) cmd[pos++] = L' ';
-			append_quoted(cmd, &pos, w[i]);
-		}
-		cmd[pos] = L'\0';
-		STARTUPINFOW si;
-		PROCESS_INFORMATION pi;
-		memset(&si, 0, sizeof(si));
-		si.cb = sizeof(si);
-		si.dwFlags = STARTF_USESTDHANDLES;
-		si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-		si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-		si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-		HANDLE std[3] = { si.hStdInput, si.hStdOutput, si.hStdError };
-		for (int i = 0; i < 3; i++)
-			if (std[i] && std[i] != INVALID_HANDLE_VALUE) SetHandleInformation(std[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-		if (CreateProcessW(w[0], cmd, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
-			DWORD code = 1;
-			AssignProcessToJobObject(job, pi.hProcess);
-			ResumeThread(pi.hThread);
-			WaitForSingleObject(pi.hProcess, INFINITE);
-			GetExitCodeProcess(pi.hProcess, &code);
-			CloseHandle(pi.hThread);
-			CloseHandle(pi.hProcess);
-			windows_end(code, end);
-			rc = end->crashed ? -1 : (int)code;
-		}
-	}
-	if (job) CloseHandle(job);
-	free(cmd);
-	for (size_t i = 0; i < n; i++) free(w[i]);
-	free(w);
-	return rc;
-}
-#else
-static int run_attached(char *const *argv, child_end *end)
-{
-	memset(end, 0, sizeof(*end));
-	fflush(stdout);
-	fflush(stderr);
-	execv(argv[0], argv);
-	return -1;
-}
-#endif
-
 /* janus run [<project folder>] [--config <ini>] [--preset <name>] [--disc <disc>] [--frames <n>] [--png <file>]
    [--input <file.json>] |
    [--gdb <port>] | [--mcp]: the headless with the emulator.ini's BIOS. The disc: --disc, or the one .cue in the
@@ -1987,6 +1429,7 @@ static int cmd_run(const char *root, int argc, char **argv)
 	}
 
 	int rc = 2;
+	if (run_pinned(root, project, argc, argv, &rc)) return rc;
 	emu_paths emu;
 	memset(&emu, 0, sizeof(emu));
 	char *cue = NULL, *frame = NULL, *out_dir = NULL, *build_dir = NULL, *disc_dir = NULL, *hint = NULL;
@@ -2093,43 +1536,19 @@ static void print_usage(FILE *f)
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]]\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
+	fprintf(f, "       janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]\n");
+	fprintf(f, "       janus rollback | janus use <x.y.z> | janus versions\n");
+	fprintf(f, "       janus migrate [<project folder>] [--from <x.y.z>] [--dry-run]\n");
+	fprintf(f, "       janus pin [<x.y.z>] [<project folder>]\n");
 	fprintf(f, "       janus --version\n");
 	fprintf(f, "       janus --help\n");
 }
 
 int main(int c_argc, char **c_argv)
 {
-#ifdef _WIN32
-	/* argv from the CRT is in the ANSI code page; non-ASCII becomes '?'.
-	   GetCommandLineW + CommandLineToArgvW keeps the wide string intact. */
-	(void)c_argc;
-	(void)c_argv;
-	int argc = 0;
-	LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	if (!wargv) return 2;
-
-	char **argv = (char **)malloc((size_t)argc * sizeof(char *));
-	if (!argv) { LocalFree(wargv); return 2; }
-	for (int i = 0; i < argc; i++) {
-		int n = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, NULL, 0, NULL, NULL);
-		if (n <= 0) {
-			for (int j = 0; j < i; j++) free(argv[j]);
-			free(argv); LocalFree(wargv);
-			return 2;
-		}
-		argv[i] = (char *)malloc((size_t)n);
-		if (!argv[i]) {
-			for (int j = 0; j < i; j++) free(argv[j]);
-			free(argv); LocalFree(wargv);
-			return 2;
-		}
-		WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, argv[i], n, NULL, NULL);
-	}
-	LocalFree(wargv);
-#else
-	int argc = c_argc;
-	char **argv = c_argv;
-#endif
+	int argc;
+	char **argv = utf8_arguments(c_argc, c_argv, &argc);
+	if (!argv) return 2;
 
 	int rc = 1;
 	char *name = NULL, *title = NULL, *folder_copy = NULL, *tpl_path = NULL, *root = NULL;
@@ -2395,7 +1814,7 @@ int main(int c_argc, char **c_argv)
 
 		if (!folder) folder = ".";
 
-		rc = cmd_add(root, lib, folder);
+		if (!run_pinned(root, folder, argc, argv, &rc)) rc = cmd_add(root, lib, folder);
 		goto done;
 	}
 
@@ -2404,23 +1823,20 @@ int main(int c_argc, char **c_argv)
 		goto done;
 	}
 
-	if (strcmp(cmd, "check") == 0) {
+	/* The commands that take the install they are of. */
+	static const struct { const char *name; int (*run)(const char *root, int argc, char **argv); } commands[] = {
+		{ "check", cmd_check }, { "run", cmd_run },
+		{ "update", cmd_update }, { "rollback", cmd_rollback }, { "use", cmd_use }, { "versions", cmd_versions },
+		{ "pin", cmd_pin }, { "migrate", cmd_migrate },
+	};
+	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+		if (strcmp(cmd, commands[i].name) != 0) continue;
 		root = get_root();
 		if (!root) {
 			fprintf(stderr, "janus: cannot determine executable path\n");
 			goto done;
 		}
-		rc = cmd_check(root, argc, argv);
-		goto done;
-	}
-
-	if (strcmp(cmd, "run") == 0) {
-		root = get_root();
-		if (!root) {
-			fprintf(stderr, "janus: cannot determine executable path\n");
-			goto done;
-		}
-		rc = cmd_run(root, argc, argv);
+		rc = commands[i].run(root, argc, argv);
 		goto done;
 	}
 
@@ -2433,9 +1849,6 @@ done:
 	free(folder_copy);
 	free(tpl_path);
 	free(root);
-#ifdef _WIN32
-	for (int i = 0; i < argc; i++) free(argv[i]);
-	free(argv);
-#endif
+	free_arguments(argc, argv);
 	return rc;
 }

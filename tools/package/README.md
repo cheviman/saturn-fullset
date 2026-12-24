@@ -108,6 +108,25 @@ before janus check.
 This is not a clean machine, since the system's own folders are this machine's and no other version of the operating
 system is tried; CI's runners are the clean machines.
 
+## What janus update reads (#43)
+
+```
+py tools/package/release_info.py <folder with a release's packages> [--tag v<version>]
+```
+
+writes `janus-release.json` (the version, the commit, each package's name, size and SHA-256) and copies
+CHANGELOG.md beside it; the release job runs it before it makes the release's page. It stops when the packages are of
+different versions or commits, when the tag isn't their version, and when CHANGELOG.md has no heading for it. package.py stops
+on a file whose name `janus update` would refuse.
+
+```
+py tools/package/update_check.py <archive>
+```
+
+tries `janus update` on a whole package: it makes the next release out of the package's own files, in a folder, updates to
+it, builds a project from both versions, migrates it and goes back; the project's A.BIN must be the same each time. Its control
+is the next release's package with one byte changed, which must be refused. `ci.py package` runs it on each platform.
+
 ## The sources (#659)
 
 ```
@@ -138,7 +157,7 @@ it builds are byte for byte the package toolchain's; the discs are too when both
 
 - the toolchain jobs build with `sdk/toolchain/build.py` (Linux on Ubuntu 22.04, then the Windows one from it on
   24.04; macOS on an arm64 and an x86_64 runner, joined by `lipo_merge.py`), cached by their recipe;
-- the package jobs run `ci.py package`, which calls package.py and clean_check.py `--no-bios` (a runner has no BIOS)
+- the package jobs run `ci.py package`, which calls package.py, clean_check.py `--no-bios` (a runner has no BIOS) and update_check.py
   with `--tree-build` naming package.py's Janus build, so the demos are compared with the tree's;
   Linux's on Ubuntu 22.04, the oldest system the package is for;
 - the sources job runs `ci.py sources`, which calls sources.py and check_sources.py `--control`.

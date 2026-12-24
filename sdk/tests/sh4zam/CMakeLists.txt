@@ -4,7 +4,7 @@
 #               cglm as their reference; each report goes out through printf and --sci-out.
 # Version:      0.5.0
 # Created:      05-12-2026
-# Modified:     24-12-2026 (0.5.0: MEMORY_PEAKS, #535),
+# Modified:     24-12-2026 (0.5.0: the fixed-point API's tests on the host, #96; MEMORY_PEAKS, #535),
 #               16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
 #               08-12-2026
 # Author:       Sebastian Toyos
@@ -42,6 +42,14 @@ else()
 	# The host has the same threadless libGimbal the Saturn has, so both run the same code.
 	set(TINYCTHREAD_ENABLE_THREADS OFF CACHE BOOL "" FORCE)
 	set(GBL_LZ4_FROM_SOURCE ON CACHE BOOL "" FORCE)
+	# The fixed-point API's host run (sh4zam_fixed.py) is over gamemath, which takes GCC or clang (sdk/host).
+	option(SH4ZAM_FIXED_HOST "Build the fixed-point tests for the PC" OFF)
+	if(SH4ZAM_FIXED_HOST)
+		get_filename_component(_sdk "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+		set(SATURN_HOST_DIR "${_sdk}/host")
+		set(SATURN_HOST_JANUS_DIR "${_sdk}/janus")
+		include("${_sdk}/cmake/saturn_host.cmake")
+	endif()
 endif()
 
 # The XMTRX suite's disc is larger than high work RAM (#502): 1,213,812 bytes of .text, .rodata and .eh_frame at
