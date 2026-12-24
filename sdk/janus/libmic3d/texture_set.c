@@ -35,7 +35,7 @@ enum {
 #define CLASS_EXACT 4
 #define CLASSES_A_DOUBLING_LOG2 2
 
-static_assert(TEXTURE_SET_SMALL_BYTES == TEXTURE_CACHE_UNIT);
+static_assert(TEXTURE_SET_SMALL_BYTES == TEXTURE_CACHE_UNIT, "a small version is a unit of the cache's places");
 
 // texture_t's size, as TEXTURE_SIZE packs it: the width in 8 dots, then the height.
 static inline uint32_t
