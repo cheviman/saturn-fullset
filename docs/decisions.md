@@ -16629,3 +16629,29 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
   TL 0.376 dB, DIPAN 3 dB; the line between two points costs a sine of 32 points a turn 0.03 dB.
 - **`//?` Under OCT 0 the native drops FNS's low bits** (`finc = ((0x400 + FNS) << 7) >> fsft`, 10 bits of fraction): a tone asked at
   621.43 Hz (OCT -2, FNS 823) sounds at about 620.4. ST-077-R2 p. 73 gives the pitch with all of FNS. Not measured on the console.
+
+### Round n24, lane text (24-12-2026)
+
+- **A Japanese font is the characters the strings use, drawn from a cache (#696).** The build writes the characters
+  file from the PO files; the glyphs stay in work RAM and VDP1 VRAM holds a fixed number of them (`text_cache.h`, over
+  `texture_cache.h`). A string is drawn whole or not at all: `TEXT_CACHE_WAIT` when the frame before's glyphs hold the
+  room, `TEXT_CACHE_FULL` when it has more characters than the cache; `strings CACHE` refuses such a string in the
+  build. VDP1 only: a VDP2 plane of 16x16 text has no cache.
+- **"Shift_JIS" is read as Windows' code page 932 (#696)**, what the tools that write it mean by it: 5CH is `\` and 7EH
+  is `~`, not the yen sign and the overline of JIS X 0201.
+- **Line breaking follows JIS X 4051's classes (#696)** as Unicode's Annex #14 and W3C's JLREQ give them; a line that
+  has no place to break is cut at the width.
+- **No Japanese font in the repository (#696)**: none at hand is CC0, the licence of every asset. The sample's font
+  draws each character as its code point. GNU Unifont (SIL OFL 1.1) works through `-DJAPANESE_FONT`.
+- **An editor's file is a picture (#691).** A map's visible layers, or an Aseprite sprite's frames, are drawn as the
+  editor draws them and go through the same code as a PNG: tiles are found again by their dots, not taken from the
+  editor's tile set, so the VRAM holds only what is used and a flip costs nothing. What a picture hasn't is a format of
+  its own: `objects`, `grid`, `animation`.
+- **What the output hasn't is said or refused, never dropped (#691).** A layer's opacity, tint and offset, and an LDtk
+  field of a kind the table hasn't (points, tiles, arrays), are notes on stdout; infinite and non-orthogonal maps, zstd,
+  object templates, blend modes, tilemap cels and translucent indexed layers are errors.
+- **A map larger than a plane is an error only with `PLANE` (#691)**: libgame2d's `loadTileMap` streams a larger one, so
+  a limit always on would take that away.
+- **An animation's milliseconds are rounded on the running total (#691)**, not step by step, so a tag is as long as the
+  editor's to half a frame; each step shows for one frame at least. 60 Hz, or 50 with `HZ 50`; NTSC's 59.94 is taken as
+  60.

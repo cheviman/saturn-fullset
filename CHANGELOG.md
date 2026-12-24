@@ -155,6 +155,19 @@ with the last release's and fails on one that isn't.
   IT, with its own samples and no SoundFont, played by the same driver and the same `scsp_sound_song_*` calls; its
   channels are the song's tracks. `VOICES` is how many slots the game leaves it. An effect it doesn't carry stops the
   build and names its order, pattern, row and channel; `README.md` lists them.
+- **Japanese text** (#696). `saturn_string_characters(<variable> <language.po>...)` gives a font just the characters a
+  game's strings use; `saturn_add_asset()`'s fonts and strings take `ONLY`, `CACHE` and `ENCODING`, and PO files may
+  be in Shift-JIS. liblayer2d's `text_cache.h` draws a font too large for VDP1 VRAM from a cache of its glyphs, and
+  `text_wrap()` breaks a string into lines by the Japanese rules. The sample is `samples/japanese`: 645 characters at
+  16x16.
+- **Tiled, LDtk and Aseprite files** (#691). `saturn_add_asset()` takes a Tiled map (`.tmj`, `.tmx`), an LDtk project
+  (`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) wherever it took a PNG, with `LAYER` and `LEVEL`, and has
+  three formats of their own: `objects` (positions, types, shapes and custom properties), `grid` (what is solid) and
+  `animation` (a sprite's tags as libgame2d animations, each frame as long as the file says). The sample is
+  `samples/editors`.
+- **libgame2d: `Animation.steps`** (#691), frames of different lengths in any order; one without steps is as it was.
+- **satasset: `--plane`** (`PLANE`, #691) refuses a map larger than a plane, and a tile or a frame past a limit is
+  named in the error.
 
 ### Changed
 
@@ -364,6 +377,8 @@ with the last release's and fails on one that isn't.
   of samples at (#986).
 - **satasset: a .mid's song with a long silence could come out broken** (#707). A gap of 131,071 samples (3 s), and some
   longer ones, made the song's last events run into its samples. Convert such a song again.
+- **libjanus: `vdp1_sync_cmdt_put()` could wait for ever** (#696) when the VBLANK-OUT that ended the list before came
+  just as it was called.
 
 ## 0.1.0 (20-12-2026)
 
