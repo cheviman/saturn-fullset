@@ -419,6 +419,57 @@ extern void mesh_bound_make(mesh_t *mesh);
  */
 extern void render_mesh_xform(const mesh_t *mesh,
   const fix16_mat43_t *world_matrix);
+/** Picks the mesh a model of several levels of detail is drawn with (#705), by
+ * how many dots it is across on the screen: those of its finest level's sphere
+ * (mesh_t's bound, satasset's or mesh_bound_make's), as large as world_matrix
+ * makes it, at its centre's distance, in dots of the display mode's finer way,
+ * so 640 dots across keep a level twice as far as 320. A level is left for the
+ * next when the model is under its dots, and taken back when it is over them by
+ * the margin. A sphere whose centre is level with the eye or behind it is the
+ * finest. render_levels_xform picks and draws; this is for a program that does
+ * something else with the mesh too
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param levels The model's levels, the finest first; the finest's mesh must have a sphere.
+ * @param world_matrix The model's world transformation matrix.
+ * @param level What the last call picked for this model, updated: one variable for each model on the scene, 0 to
+ *              start with. NULL picks with no margin.
+ * @return The mesh, or NULL when the model is under its last level's dots.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_levels_t tree; // the program's own levels
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * static uint8_t tree_level;
+ * const mesh_t *mesh = render_levels_pick(&tree, &world_matrix, &tree_level);
+ * @endcode
+ */
+extern const mesh_t *render_levels_pick(const mesh_levels_t *levels,
+  const fix16_mat43_t *world_matrix, uint8_t *level);
+/** Transforms and draws the level of detail a model takes at its distance
+ * (render_levels_pick), or nothing under its last level's dots (#705). The
+ * levels are meshes of the program's, such as satasset's of two or three
+ * versions of a model, in the same axes
+ *
+ * @param levels The model's levels, the finest first; the finest's mesh must have a sphere.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ * @param level What the last call picked for this model, updated, or NULL for no margin.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t tree_near, tree_middle, tree_far; // satasset's meshes
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * // The full tree down to 64 dots across, the middle one down to 20, the far one below, and an eighth of margin
+ * static const mesh_level_t levels[] = {{&tree_near, 64}, {&tree_middle, 20}, {&tree_far, 0}};
+ * static const mesh_levels_t tree = {.levels = levels, .count = 3, .margin = 32};
+ * static uint8_t tree_level;
+ * render_levels_xform(&tree, &world_matrix, &tree_level);
+ * @endcode
+ */
+extern void render_levels_xform(const mesh_levels_t *levels,
+  const fix16_mat43_t *world_matrix, uint8_t *level);
 /** A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
  * front), unless all it draws is past one side of the screen: worked out from
  * the words its command reads, its four vertices, a normal sprite's A and

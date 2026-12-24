@@ -35,5 +35,7 @@ void __cull_depth_update(void);
 bool __cull_mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
 // The frame's end (render_end): the counts since the last one become what render_mesh_stats_get gives.
 void __cull_frame_end(void);
+// The least whole number whose square is value or more.
+uint32_t __cull_sqrt_ceil(uint64_t value);
 
 #endif /* !_MIC3D_CULL_H_ */

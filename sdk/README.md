@@ -1229,6 +1229,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull_control.cue build/sdk/tests/mic3d/mic3d_cull_unstretched.cue --control
    ```
 
+   A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
+   dots across on the screen as it is told or more, with a margin on the way back to a finer one. `mic3d_level` takes a
+   model of 64, 9 and 1 faces away from the camera and back, turned and twice as large, and with the orthographic
+   camera; `level.py` works out from the projection which level each of the 360 frames takes, and each frame's command
+   list must be the one that level's mesh gives drawn by itself. `mic3d_level_hires` does it at 640 dots, where the
+   model is twice as many dots across. The control picks with no margin, and must be wrong in the frames the margin
+   holds, 21. On the native (24-12-2026), no level wrong, and 8,185 points transformed where the finest mesh alone
+   takes 29,160:
+
+   ```
+   py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level.cue build/sdk/tests/mic3d/mic3d_level_hires.cue
+   py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and

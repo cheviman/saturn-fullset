@@ -63,7 +63,6 @@ typedef struct {
 
 static cull_t _cull;
 
-static uint32_t _sqrt_ceil(uint64_t value);
 static inline uint32_t _units_floor(fix16_t coord);
 static inline fix16_t _radius_grow(uint32_t radius, uint32_t slack);
 static bool _frustum_past(const cull_sphere_t *sphere);
@@ -137,7 +136,7 @@ mesh_bound_make(mesh_t *mesh)
 	}
 
 	// A step more, so a mesh of one point has a sphere too. A sphere past fix16 is none.
-	const uint32_t radius = _sqrt_ceil(farthest);
+	const uint32_t radius = __cull_sqrt_ceil(farthest);
 
 	if (radius < (uint32_t)INT32_MAX) {
 		mesh->bound.center = center;
@@ -173,7 +172,7 @@ __cull_sides_update(uint32_t margin)
 
 		// The slope's square, a raw fix16's, is under 2^62, and 1's is 2^32.
 		perspective->slope = slope;
-		perspective->secant = (fix16_t)_sqrt_ceil(((uint64_t)CULL_ONE * CULL_ONE) + ((uint64_t)slope * slope));
+		perspective->secant = (fix16_t)__cull_sqrt_ceil(((uint64_t)CULL_ONE * CULL_ONE) + ((uint64_t)slope * slope));
 		perspective->reach = 0;
 		// No slope: a screen too near the eye (render.c, OFF_DISTANCE_MIN).
 		perspective->none = (slope == 0);
@@ -284,9 +283,8 @@ __cull_frame_end(void)
 	_cull.counts = (render_mesh_stats_t){ 0 };
 }
 
-// The least whole number whose square is value or more.
-static uint32_t
-_sqrt_ceil(uint64_t value)
+uint32_t
+__cull_sqrt_ceil(uint64_t value)
 {
 	uint64_t root = 0;
 	uint64_t rest = value;
@@ -431,7 +429,7 @@ _rotation_stretch(const fix16_mat33_t *rotation)
 	}
 
 	// The root in raw fix16 of a raw fix16 is the root of it times 2^16, and a step a product for their floors.
-	return _sqrt_ceil((uint64_t)((uint32_t)square + 3) << 16);
+	return __cull_sqrt_ceil((uint64_t)((uint32_t)square + 3) << 16);
 }
 
 // The radius of the sphere a mesh's becomes when its matrices stretch it, or 0 when that isn't known or passes fix16.

@@ -48,6 +48,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Mesh Rendering
 
 - `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
+- `render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)` — Draws the level of detail a model takes by the dots it is across on the screen, or nothing under its last level's. One `level` variable a model, 0 to start with, keeps it from flickering at a threshold (`margin`, 256ths). Uses DIVU; not from an interrupt handler.
+- `render_levels_pick(levels, world_matrix, level)` — The same choice, returning the mesh (NULL for none) without drawing it.
 - `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_FRUSTUM` (on from `mic3d_init`), `RENDER_CULL_NONE`. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
 - `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
 - `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.

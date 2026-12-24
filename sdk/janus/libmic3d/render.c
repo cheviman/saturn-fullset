@@ -561,6 +561,12 @@ _point_xform(const fix16_mat43_t *view_matrix, const fix16_vec3_t *point,
 }
 
 void
+__render_display_check(void)
+{
+    _display_check();
+}
+
+void
 render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
     xform_t *xform)
 {

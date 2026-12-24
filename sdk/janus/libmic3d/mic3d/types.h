@@ -341,6 +341,36 @@ typedef struct mesh {
     mesh_bound_t bound;
 } __aligned(4) mesh_t;
 
+/** The unit of a model's margin between two levels (mesh_levels_t): 256ths of a
+ * threshold. */
+#define LEVEL_MARGIN_ONE 256
+
+/** One of a model's levels of detail (#705): the mesh, and how small the model
+ * gets on the screen before the next one takes its place */
+typedef struct mesh_level {
+    /** The mesh drawn at this level. */
+    const mesh_t *mesh;
+    /** The fewest dots the model is across for this level: under them the next
+     * one is drawn, and under the last's nothing is. 0 for a last level that is
+     * drawn however far. */
+    uint16_t dots;
+} mesh_level_t;
+
+/** A model's levels of detail (#705), the finest first, for
+ * render_levels_xform. */
+typedef struct mesh_levels {
+    /** The levels, the finest first, each with fewer dots than the one before. */
+    const mesh_level_t *levels;
+    /** How many there are, 1 to 254. */
+    uint8_t count;
+    /**
+     * How far over a level's dots the model must grow before it goes back to
+     * that level from a coarser one, in LEVEL_MARGIN_ONE-ths of them, so that a
+     * model at a threshold doesn't change every frame: 32 is an eighth.
+     */
+    uint8_t margin;
+} mesh_levels_t;
+
 /** An object: its meshes and the number of them. */
 typedef struct object {
     /** The array of meshes that make up the object. */

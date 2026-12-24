@@ -28,10 +28,12 @@
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
-#               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it.
-# Version:      0.17.0
+#               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
+#               level discs (#705) take a model of three meshes away from the camera and back.
+# Version:      0.18.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.17.0: the cull discs, #870),
+# Modified:     24-12-2026 (0.18.0: the level discs, #705),
+#               24-12-2026 (0.17.0: the cull discs, #870),
 #               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
 
@@ -462,3 +464,16 @@ saturn_add_disc(mic3d_cull_unstretched
 )
 target_compile_definitions(mic3d_cull_unstretched PRIVATE MIC3D_CULL_UNSTRETCHED=1)
 target_include_directories(mic3d_cull_unstretched PRIVATE "${_shade_dir}")
+
+# libmic3d's levels of detail (#705): level.c takes level.h's model away from the camera and back, and level.py checks
+# the level each distance takes against the projection, and its list. mic3d_level_hires does it at 640 dots, where the
+# model is twice as many dots across. The control picks with no margin.
+foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
+	saturn_add_disc(${_disc}
+		SOURCES level.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D LEVEL"
+	)
+endforeach()
+target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
+target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
