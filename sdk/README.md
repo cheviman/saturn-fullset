@@ -3397,6 +3397,22 @@ python3 sdk/tests/frt_perf.py build/sdk
 python3 sdk/tests/frt_perf.py build/sdk --control slot
 ```
 
+What a `mac.l` and a `dmuls.l` take with no other instruction after them and with one, two and three (#954):
+[`tests/mult_timing`](tests/mult_timing), a disc for the console. The SH7604 manual gives them 3 and 2 states, up to 4
+"when there is contention with preceding or following instructions" (table 2.13): what other instructions can do in
+that time decides whether libmic3d's loop over the points is worth interleaving. Each loop of eight is timed against
+the same one with a `nop` in the multiplication's place, and the table's one page has both: the control's figures must
+be the instructions' own states (1, 2, 3 and 4; with the `sts` 1 more). A figure that falls from left to right is time
+the console gives back. The native charges 4 whatever comes after (cheviman/saturn-chevoz#327), so
+`tests/mult_timing.py` checks there that the disc measures that, plus the cycle of a `mac.l` at 4n + 2 (#75), and its
+control, which expects 2, must fail every figure:
+
+```
+cmake --build build/sdk --target mult_timing_disc
+python3 sdk/tests/mult_timing.py build/sdk
+python3 sdk/tests/mult_timing.py build/sdk --control
+```
+
 ### The benchmark
 
 What every change made for speed is measured with (#698): [`tests/bench`](tests/bench), one disc with five fixed

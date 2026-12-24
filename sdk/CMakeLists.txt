@@ -207,6 +207,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/scu_mask_chg)
 	add_subdirectory(tests/scu_aiack)
 	add_subdirectory(tests/pcm_dma_end)
+	add_subdirectory(tests/mult_timing)
 	# The benchmark (#698), which every change for speed is measured with (sdk/tests/bench.py).
 	add_subdirectory(tests/bench)
 	add_subdirectory(tests/scu_dma_illegal)
