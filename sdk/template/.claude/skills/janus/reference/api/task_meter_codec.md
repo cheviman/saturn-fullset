@@ -151,6 +151,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `codec_stream_init(config)` — takes the feed's sound RAM and sets how sounds play; stops what plays. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_ARGUMENT` or `CODEC_STREAM_ERROR_SOUND`.
 - `codec_stream_file_open(path, file)` — finds a sound on the disc and reads its first sector; waits for the drive. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_NOT_FOUND`, `CODEC_STREAM_ERROR_READ` or `CODEC_STREAM_ERROR_FORMAT`.
 - `codec_stream_play(file, play)` — starts a sound after stopping the current one; doesn't wait for the drive. Returns `CODEC_STREAM_OK`, `CODEC_STREAM_ERROR_ARGUMENT` or `CODEC_STREAM_ERROR_SOUND`.
+- `codec_stream_change(file, play)` — goes on into another file with no silence: same channels and rate, and only `loop` and `loop_start` are read. The new one is heard when what the feed holds ends (`samples_ahead` right after the call, some 0.6 s). Open the file beforehand. `codec_stream_sound_change(sound, file, play)` for either sound.
 - `codec_stream_stop()` — stops the sound; waits for the decode job and the drive.
 - `codec_stream_update()` — keeps the sounds going; call once per game loop turn, never from an interrupt handler. One 44.1 kHz stereo sound: 5.1 ms typical, 8.2 ms max on master; 1.7 / 6.0 ms on slave. With a 32 kHz mono voice over it, master: 6.9 ms, 11.2 ms max.
 - `codec_stream_state_get()` — returns the current state.

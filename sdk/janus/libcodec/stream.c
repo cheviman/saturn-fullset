@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.7.0: each sound's buffers are the program's choice, CODEC_STREAM_BUFFERS, #1026);
+ *    Modified:     24-12-2026 (0.8.0: a sound changed for another with no silence, codec_stream_change, #1029;
+ *                  0.7.0: each sound's buffers are the program's choice, CODEC_STREAM_BUFFERS, #1026);
  *                  22-12-2026 (0.6.0: the decoding into a feed moved to qoa_feed.c, the same behaviour, #400);
  *                  22-12-2026 (0.5.0: the drive's side moved to drive.c, the same behaviour; a play is refused while a
  *                  video plays, #400);
@@ -532,15 +533,10 @@ codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *pl
 	return codec_stream_sound_play(0, file, play);
 }
 
-int32_t
-codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play)
+// Whether a sound can play a file this way: CODEC_STREAM_OK, or why not.
+static int32_t
+_playable(const sound_t *s, const codec_stream_file_t *file, const codec_stream_play_t *play)
 {
-	if (sound >= CODEC_STREAM_SOUNDS) {
-		return CODEC_STREAM_ERROR_ARGUMENT;
-	}
-
-	sound_t * const s = &_sounds[sound];
-
 	if (s->feed.address == 0) {
 		return CODEC_STREAM_ERROR_SOUND;
 	}
@@ -558,26 +554,20 @@ codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const c
 	if (cd_read_busy() || __drive_busy(&_stream)) {
 		return CODEC_STREAM_ERROR_BUSY;
 	}
+	return CODEC_STREAM_OK;
+}
 
-	codec_stream_sound_stop(sound);
-
+// The file's sequence from its first sample: its shape, the figures, the decoding and the drive's side from their
+// start. What the feed has isn't touched.
+static void
+_sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_play_t *play)
+{
 	s->file = *file;
-	s->play = (scsp_sound_play_t) { .level = play->level, .pan = play->pan };
-	__qoa_feed_pitch(file->info.rate, &s->play);
 	s->loop = play->loop;
 	s->frames = _frames(&file->info);
 	s->sectors = (_file_size(&file->info) + SECTOR_MASK) / SECTOR_SIZE;
 	s->loop_frame = play->loop ? play->loop_start / CODEC_QOA_FRAME_SAMPLES : 0;
 	s->loop_skip = play->loop ? play->loop_start % CODEC_QOA_FRAME_SAMPLES : 0;
-
-	// The driver takes its commands at once: with the queue full, it's a moment until there is room.
-	for (uint32_t i = 0; scsp_sound_feed_open(&s->feed, s->config.slot, (uint8_t)file->info.channels) != SCSP_SOUND_OK;
-	    i++) {
-		if (i != 0) {
-			return CODEC_STREAM_ERROR_SOUND;
-		}
-		scsp_sound_sync();
-	}
 
 	(void)memset(&s->stats, 0, sizeof(s->stats));
 	(void)memset(s->slot_info, 0, (s->window_size / SECTOR_SIZE) * sizeof(s->slot_info[0]));
@@ -589,7 +579,7 @@ codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const c
 	const uint32_t offset = _frame_offset(&file->info, 0);
 
 	_window_begin(s, offset);
-	(void)__drive_client_set(&_stream, sound, &s->drive);
+	(void)__drive_client_set(&_stream, (uint32_t)(s - _sounds), &s->drive);
 	s->drive.owner = s;
 	s->drive.partition = s->partition;
 	s->drive.ahead_max = CODEC_STREAM_SECTORS_AHEAD;
@@ -601,8 +591,79 @@ codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const c
 	s->drive.room = _client_room;
 	s->drive.taken = _client_taken;
 	s->drive.underruns = _client_underruns;
-	s->state = CODEC_STREAM_STARTING;
 	__drive_client_start(&s->drive, offset / SECTOR_SIZE);
+}
+
+int32_t
+codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play)
+{
+	if (sound >= CODEC_STREAM_SOUNDS) {
+		return CODEC_STREAM_ERROR_ARGUMENT;
+	}
+
+	sound_t * const s = &_sounds[sound];
+	const int32_t refused = _playable(s, file, play);
+
+	if (refused != CODEC_STREAM_OK) {
+		return refused;
+	}
+
+	codec_stream_sound_stop(sound);
+
+	s->play = (scsp_sound_play_t) { .level = play->level, .pan = play->pan };
+	__qoa_feed_pitch(file->info.rate, &s->play);
+
+	// The driver takes its commands at once: with the queue full, it's a moment until there is room.
+	for (uint32_t i = 0; scsp_sound_feed_open(&s->feed, s->config.slot, (uint8_t)file->info.channels) != SCSP_SOUND_OK;
+	    i++) {
+		if (i != 0) {
+			return CODEC_STREAM_ERROR_SOUND;
+		}
+		scsp_sound_sync();
+	}
+
+	s->state = CODEC_STREAM_STARTING;
+	_sequence_begin(s, file, play);
+	return CODEC_STREAM_OK;
+}
+
+int32_t
+codec_stream_change(const codec_stream_file_t *file, const codec_stream_play_t *play)
+{
+	return codec_stream_sound_change(0, file, play);
+}
+
+// The slots go on through the ring: only what comes into the feed next is another file's, from the sample after the
+// last one written (#1029).
+int32_t
+codec_stream_sound_change(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play)
+{
+	if (sound >= CODEC_STREAM_SOUNDS) {
+		return CODEC_STREAM_ERROR_ARGUMENT;
+	}
+
+	sound_t * const s = &_sounds[sound];
+
+	// Nothing is heard yet, or any more: there is nothing to go on from.
+	if (s->state != CODEC_STREAM_PLAYING) {
+		return codec_stream_sound_play(sound, file, play);
+	}
+
+	const int32_t refused = _playable(s, file, play);
+
+	if (refused != CODEC_STREAM_OK) {
+		return refused;
+	}
+	// The feed's parts and the slots' pitch are the ones it plays with.
+	if (file->info.channels != s->file.info.channels || file->info.rate != s->file.info.rate) {
+		return CODEC_STREAM_ERROR_ARGUMENT;
+	}
+
+	// As codec_stream_sound_stop(), but the feed: a piece decoded and not written yet is left out.
+	__drive_client_hold(&s->drive);
+	__qoa_feed_wait(&s->qoa);
+	__drive_client_stop(&s->drive);
+	_sequence_begin(s, file, play);
 	return CODEC_STREAM_OK;
 }
 

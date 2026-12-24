@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.5.0: CODEC_STREAM_BUFFERS, each sound's buffers by what it plays, #1026);
+ *    Modified:     24-12-2026 (0.6.0: codec_stream_change, #1029);
+ *                  24-12-2026 (0.5.0: CODEC_STREAM_BUFFERS, each sound's buffers by what it plays, #1026);
  *                  22-12-2026 (0.4.0: two sounds at a time, by index, #487; the update sends its CD commands before
  *                  decoding, #951);
  *                  20-12-2026 (0.3.0: CODEC_STREAM_ERROR_BUSY, #682);
@@ -423,6 +424,39 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 /// @endcode
 int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_play_t *play);
 
+/// @brief Changes the sound that plays at index 0 for another with no silence between them (#1029): what the feed has
+/// of the old one goes on being heard, up to blocks x 4,096 samples (0.7 s of 44.1 kHz with 8), and the new one's
+/// first sample comes right after the last of them, while the drive goes to its file. The figures begin again but
+/// underruns and silent_blocks, which are the feed's and go on; samples_ahead right after the call is how much of
+/// the old one is left, and so how late the new one is heard. If the drive takes longer than that to bring the
+/// first frames there is a silence, counted as an underrun. Open the file beforehand: codec_stream_file_open()
+/// waits for the drive, and that time comes out of what is left to hear.
+/// On the native, with a console drive's seek times, 0.56 to 0.6 s were left and the new file's first frames came with
+/// 0.37 s of them to spare; with a window of 4 sectors (CODEC_STREAM_BUFFERS()) 0.44 and 0.25.
+/// //? How long the seek takes to a file at the other end of the disc isn't measured, nor on a console.
+///
+/// The slots play on as they are: the new sound has to have the old one's channels and rate, and play's level and pan
+/// aren't taken (scsp_sound_changes_set() changes them at once). With nothing playing it is codec_stream_play().
+/// Like codec_stream_stop(), it waits for the job being decoded, if any.
+///
+/// @returns codec_stream_play's, and CODEC_STREAM_ERROR_ARGUMENT for other channels or another rate; on any error the
+/// old sound plays on.
+///
+/// @param file The opened sound to go on with.
+/// @param play Its loop and loop_start.
+///
+/// ### Example
+/// @code{.c}
+/// // The boss comes: its music goes on from the scene's
+/// extern const codec_stream_file_t boss;
+/// const codec_stream_play_t play = { .loop = true };
+///
+/// if (codec_stream_change(&boss, &play) != CODEC_STREAM_OK) {
+/// 	// the scene's music plays on
+/// }
+/// @endcode
+int32_t codec_stream_change(const codec_stream_file_t *file, const codec_stream_play_t *play);
+
 /// @brief Stops the sound at index 0. It waits for the job being decoded, if any (up to 14 ms of the slave, and what the slave
 /// had before it), and for the drive to stop. Other reads are then done without this code.
 ///
@@ -526,6 +560,22 @@ int32_t codec_stream_sound_init(uint32_t sound, const codec_stream_config_t *con
 /// }
 /// @endcode
 int32_t codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play);
+
+/// @brief codec_stream_change() for the sound at index sound, without stopping the other.
+///
+/// @returns As codec_stream_change(), and CODEC_STREAM_ERROR_ARGUMENT for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+/// @param file The opened sound to go on with.
+/// @param play Its loop and loop_start.
+///
+/// ### Example
+/// @code{.c}
+/// extern const codec_stream_file_t rain;
+///
+/// (void)codec_stream_sound_change(1, &rain, &(codec_stream_play_t){ .loop = true });
+/// @endcode
+int32_t codec_stream_sound_change(uint32_t sound, const codec_stream_file_t *file, const codec_stream_play_t *play);
 
 /// @brief codec_stream_stop() for the sound at index sound.
 ///

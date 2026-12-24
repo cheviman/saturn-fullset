@@ -2774,7 +2774,9 @@ the check each is for fails for its own reason: a loop from a wrong sample, a re
 doesn't clear what was played, which must be heard repeating an old lap, and a play 6 dB down (TL 0x10), whose gain
 must fail held to TL 0. `wait` puts the console's own drive in, which answers some transfers WAIT, with the reads for the
 program as they were before #997, and `wait_model` the same drive with today's code, which must pass. `--sized` gives
-each sound the buffers of a program that sizes them (`CODEC_STREAM_BUFFERS`, #1026):
+each sound the buffers of a program that sizes them (`CODEC_STREAM_BUFFERS`, #1026). The disc `change` goes from one file
+to another three times without a silence (`codec_stream_change`, #1029); its control, `change`, plays each instead, and a
+silence must be found at the first:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2785,6 +2787,7 @@ python3 sdk/tests/audio_stream.py build/sdk --control level
 python3 sdk/tests/audio_stream.py build/sdk --control wait
 python3 sdk/tests/audio_stream.py build/sdk --control wait_model
 python3 sdk/tests/audio_stream.py build/sdk --sized
+python3 sdk/tests/audio_stream.py build/sdk --control change
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with

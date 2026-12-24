@@ -2,9 +2,9 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.5
+# Version:      0.1.6
 # Created:      30-11-2026
-# Modified:     24-12-2026 (0.1.5: AST_SIZED, #1026)
+# Modified:     24-12-2026 (0.1.5: AST_SIZED, #1026; 0.1.6: the disc change, #1029)
 #               23-12-2026 (0.1.4: AST_DRIVE, #997)
 #               22-12-2026 (0.1.3: two sounds, and its controls, #487)
 #               05-12-2026
@@ -13,12 +13,13 @@
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
 #   cmake -S sdk/tests/audio_stream -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
-#   	-DAST_FILES=<the folder audio_stream.py wrote: LONG.QOA, VOICE.QOA, VOICE32.QOA, BROKEN.QOA, DATA.BIN and PACK.BIN>
+#   	-DAST_FILES=<the folder audio_stream.py wrote: LONG.QOA, VOICE.QOA, VOICE32.QOA, SECOND.QOA, BROKEN.QOA, DATA.BIN and PACK.BIN>
 #   	-DAST_DISCS=<the discs to build, of the names below>
 #   	[-DAST_DRIVER=<a folder with a driver's sources in the place of sdk/sound: a control's>]
 #   	[-DAST_FEED=<a scsp_feed.c in the place of libjanus's: a control's, #408>]
 #   	[-DAST_LEVEL=<the play's TL: a control's, #17>]
 #   	[-DAST_VOICE_LEFT_OUT=1: a control's, #487, the second sound never played]
+#   	[-DAST_CHANGE_PLAYED=1: a control's, #1029, each change a play]
 #   	[-DAST_EXECUTE=<a cd-block_execute.c in the place of libjanus's: a control's, #951>]
 #   	[-DAST_DRIVE=<a drive.c in the place of libcodec's: a control's, #997>]
 #   	[-DAST_SIZED=1: each sound's buffers sized for what it plays, #1026]
@@ -87,6 +88,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	if(_disc STREQUAL "two" OR _disc STREQUAL "cost_two")
 		list(APPEND _files "${AST_FILES}/VOICE32.QOA")
 	endif()
+	if(_disc STREQUAL "change")
+		list(APPEND _files "${AST_FILES}/SECOND.QOA")
+	endif()
 	if(_disc STREQUAL "reads" OR _disc STREQUAL "two")
 		list(APPEND _files "${AST_FILES}/DATA.BIN")
 		set(_packed COMPRESSED "${AST_FILES}/PACK.BIN")
@@ -105,6 +109,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	endif()
 	if(DEFINED AST_SIZED)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_SIZED=${AST_SIZED})
+	endif()
+	if(DEFINED AST_CHANGE_PLAYED)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_CHANGE_PLAYED=${AST_CHANGE_PLAYED})
 	endif()
 	if(DEFINED AST_VOICE_LEFT_OUT)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_VOICE_LEFT_OUT=${AST_VOICE_LEFT_OUT})

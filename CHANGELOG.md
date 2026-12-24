@@ -310,6 +310,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   saves, in the same memory or in another.
 - **libjanus: `dbgio_font_default_get()`** (`dbgio.h`, #1028): Janus's 8x8 font for a program that draws its own text,
   without starting dbgio, with `DBGIO_FONT_DEFAULT_GLYPHS`, `_SIZE` and `_GLYPH_BYTES`.
+- **libcodec: `codec_stream_change()`** and `codec_stream_sound_change()` (`codec/stream.h`, #1029): the streamed music
+  goes on into another file with no silence between them, the new one heard some 0.6 s after the call with 8 blocks.
 
 ### Changed
 

@@ -17208,3 +17208,18 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
   34,304 bytes less. `audio_stream.py --disc two`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)): no underrun, the
   least ahead 13,064 samples of the music and 8,704 of the voice with 4 sectors, 13,904 and 8,704 with the default.
 - **Not measured**: the console and a SAROO.
+
+### A streamed music changes for another without a silence (#1029, 24-12-2026)
+
+- **The feed isn't touched**: `codec_stream_change()` stops the drive's reads and the decoder, begins the new file and writes
+  its first sample after the last one the feed has. A play takes the slots again, and there the silence is.
+- **What was decoded and not written is dropped**, so the new file is heard as soon as the feed allows: 0.56 to 0.6 s with
+  8 blocks. That is the time the drive has for the seek and the first frames.
+- **The level and the pan are the old sound's**: they are the slots', which play on. `scsp_sound_changes_set()` moves them.
+- **The files are opened before**: the first version of the test opened the new one inside the change, 0.19 s before the feed's
+  end, and there was a silence of 8,041 outputs.
+- **Measured**: `audio_stream.py --disc change`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)), from one file to another and
+  back, one of them after the first had ended: 644,479 samples in order and no silence, heard 557, 598 and 602 ms later with 371
+  ms left at the least; with `--sized` (4 sectors) 438 to 442 and 253. With a play in the change's place, 14,298 outputs of
+  silence.
+- **Not measured**: the console, a SAROO, and a file at the other end of the disc.
