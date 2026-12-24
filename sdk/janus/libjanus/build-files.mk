@@ -197,6 +197,7 @@ LIB_SRCS+= \
 	gamemath/math3d.c \
 	gamemath/math3d_view.c \
 \
+	scu/bus/a/cs2/cd-block/cd-block_ahead.c \
 	scu/bus/a/cs2/cd-block/cd-block_cdda.c \
 	scu/bus/a/cs2/cd-block/cd-block_cmds.c \
 	scu/bus/a/cs2/cd-block/cd-block_execute.c \

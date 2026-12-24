@@ -3,11 +3,12 @@
  *    Description:  The CD's audio (#108): the CD block plays a range of the disc's audio tracks, and their
  *                  samples go straight to the SCSP's external input; the SH-2 starts, pauses and stops it.
  *                  How loud it sounds is the SCSP's (scsp_sound_cdda_level_set()).
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *                  14-12-2026 (0.2.0: the TOC, a track's cue and the CD player's exit, #561)
  *                  20-12-2026 (0.3.0: an audio CD's track 1, checked against the TOC, #902)
+ *                  24-12-2026 (0.3.1: __cd_block_drive_halt(), from cd-block_read.c, #1023)
  *    Author:       Sebastian Toyos
  */
 
@@ -143,6 +144,20 @@ int
 cd_block_cdda_pause(void)
 {
 	return _command((CMD_SEEK_DISC << CMD_SHIFT) | SEEK_PAUSE_HI, SEEK_PAUSE_LO, 0, 0);
+}
+
+void
+__cd_block_drive_halt(void)
+{
+	(void)cd_block_cdda_pause();
+
+	for (uint32_t i = 0; i < CD_BLOCK_HALT_TRIES; i++) {
+		cd_block_status_t status;
+
+		if ((cd_block_cmd_status_get(&status) == 0) && __cd_block_status_stopped(status.cd_status)) {
+			break;
+		}
+	}
 }
 
 int

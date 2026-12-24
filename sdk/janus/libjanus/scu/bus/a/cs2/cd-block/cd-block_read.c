@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.6.1
+ *    Version:      0.6.2
  *    Created:      10-12-2026
- *    Modified:     24-12-2026 (0.6.1: a whole tick runs at copy_level, and one that stopped another handler is put off,
+ *    Modified:     24-12-2026 (0.6.2: cd_read_start() lets go what a blocking read had read ahead, #1023);
+ *                  24-12-2026 (0.6.1: a whole tick runs at copy_level, and one that stopped another handler is put off,
  *                  #996);
  *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), and a read taken back is let go at once,
  *                  #994);
@@ -90,9 +91,6 @@
 // Seek Disc to this position holds the pickup where it is: the drive pauses (CD_BLOCK_SEEK_PAUSE, cd-block_cdda.c).
 #define SEEK_PAUSE		0xFFFFFFUL
 
-// The status byte's code, under its flags (cd-block/cmd.h).
-#define STATUS_CODE_MASK	0x0F
-
 // The FRT's bits this writes (SH7604 Hardware Manual, section 11): TOCR's OCRS selects OCRB at the address OCRA and
 // OCRB share. The bit cpu_frt_ocb_set() writes too.
 #define TOCR_OCRS		0x10
@@ -159,10 +157,8 @@
 // most (_tick()): half a millisecond, for a handler that takes longer isn't one of a line's.
 #define HELD_US			20
 #define HELD_TRIES		25
-// The times a refused command (status REJECT or WAIT) is sent, and the looks at the drive while it stops
-// (codec/stream.c's HALT_TRIES, about 80 ms on the native).
+// The times a refused command (status REJECT or WAIT) is sent.
 #define COMMAND_TRIES		3
-#define HALT_TRIES		200
 // The steps a read through cd_block_sectors_read() runs before it takes the drive, to end a sector being taken: the
 // spin cd_block_cmd_execute() allows a command.
 #define YIELD_STEPS		0x00240000UL
@@ -793,21 +789,6 @@ _waited(void)
 	return _e.waited;
 }
 
-static bool
-_stopped(uint8_t status)
-{
-	switch (status & STATUS_CODE_MASK) {
-	case CD_STATUS_BUSY:
-	case CD_STATUS_PLAY:
-	case CD_STATUS_SEEK:
-	case CD_STATUS_SCAN:
-	case CD_STATUS_RETRY:
-		return false;
-	default:
-		return true;
-	}
-}
-
 // The read the drive works for can go no further: it ends with this status, and the drive and partition are let go.
 static uint32_t
 _fail(int32_t status)
@@ -1382,7 +1363,7 @@ _answered(void)
 		return _e.answer_ticks;
 
 	case PHASE_HALT_STATUS:
-		if (_stopped(status) || ++_e.halt_tries >= HALT_TRIES) {
+		if (__cd_block_status_stopped(status) || ++_e.halt_tries >= CD_BLOCK_HALT_TRIES) {
 			_e.ours = false;
 			_phase(PHASE_RESET);
 			return STEP_NOW;
@@ -1390,7 +1371,7 @@ _answered(void)
 		return _e.answer_ticks;
 
 	case PHASE_QUIET_STATUS:
-		if (_stopped(status)) {
+		if (__cd_block_status_stopped(status)) {
 			// It stopped with sectors of the range still to come: they are asked for again.
 			_stats.resumed++;
 			_e.ours = false;
@@ -1737,15 +1718,7 @@ _hook(fad_t fad, void *output_buffer, uint32_t length)
 
 	if (_e.ours && _range_left() != 0) {
 		// Stopped, as the stream stops it (codec/stream.c's _drive_halt()).
-		(void)cd_block_cdda_pause();
-
-		for (uint32_t i = 0; i < HALT_TRIES; i++) {
-			cd_block_status_t status;
-
-			if (cd_block_cmd_status_get(&status) == 0 && _stopped(status.cd_status)) {
-				break;
-			}
-		}
+		__cd_block_drive_halt();
 	}
 	_e.ours = false;
 
@@ -1809,6 +1782,9 @@ cd_read_start(cd_read_t *read)
 	if (!cd_block_initialized() || ticks_1ms == 0) {
 		return CD_READ_ERROR_STATE;
 	}
+
+	// What a blocking read had the drive read ahead (#1023) is let go here, where the wait for it holds no interrupt.
+	__cd_block_ahead_end();
 
 	const uint8_t mask = cpu_intc_mask_get();
 

@@ -665,10 +665,10 @@ extern int32_t GFS_ByteToSct(GfsHn, int32_t);
  */
 extern void GFS_Close(GfsHn);
 /**
- * Reads sectors of an open file from its place into memory, whole sectors in one Play, waiting for them: the arguments
- * are the file, how many sectors at most, where the bytes go and how many bytes at most. Nothing past the bytes asked
- * for or the file's end is written. The place moves on by the sectors read, however many bytes were asked for. The
- * bytes come through Janus's cd_block_sectors_read.
+ * Reads sectors of an open file from its place into memory, whole sectors, waiting for them: the arguments are the
+ * file, how many sectors at most, where the bytes go and how many bytes at most. Nothing past the bytes asked for or
+ * the file's end is written. The place moves on by the sectors read, however many bytes were asked for. The bytes come
+ * through Janus's cd_block_ahead_read: a file read in order is one Play, whatever the pieces.
  *
  * @return The bytes read, 0 at the file's end and for 0 sectors, or GFS_ERR_CDRD when the disc can't be read.
  *

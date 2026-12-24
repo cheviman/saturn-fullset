@@ -4,9 +4,9 @@ Name:         file_reads.py
 Description:  The file reads test (#911) on the native emulator: writes PATTERN.BIN and the control's copy, builds
               sdk/tests/file_reads's two discs, runs them with the 4 MB RAM cartridge and checks every read's line,
               the Plays each read sent and the control's failures.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     24-12-2026 (0.2.0: a file read in order is one Play, whatever the pieces, #1023)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #911): the judge of the bytes is main.c's own check against the pattern; the judge of
@@ -187,7 +187,9 @@ def plays_model(h, after, fast):
 	"""Runs ops(h) through two layers and returns (plays, hook_calls): plays a dict mark -> number of Plays,
 	only marks with at least one, hook_calls an int. The lower layer is libc/sys/file.c's read(): after #911 (after)
 	one Play for the sectors the file's buffered sector doesn't hold (with a read hook, cd_block_bytes_read()'s calls,
-	at most three), before it one Play a sector. The upper one is picolibc 1.8.12's stdio buffer (libc/stdio/bufio.c
+	at most three), before it one Play a sector. Since #1023 a read from the file's start, or from the sector after the
+	buffered one, leaves the drive reading on to the file's end, and the read that begins where that one ended sends no
+	Play. The upper one is picolibc 1.8.12's stdio buffer (libc/stdio/bufio.c
 	and fread.c), 512 bytes (BUFSIZ): an fseek inside the buffer or just past it moves in it, any other reads nothing
 	and empties it; without fast-bufio (fast false, picolibc's default) fread takes the buffer's bytes and refills it
 	with a 512-byte read() each time; with it, a read of 512 bytes or more goes to read() whole once the buffer's
@@ -198,9 +200,12 @@ def plays_model(h, after, fast):
 	hook_calls = 0
 	p = 0
 	B = -1
+	# The sector the drive's trip gives next (#1023), or None with no trip; it goes to the file's end.
+	trip = None
+	sectors = (h["FR_FILE_SIZE"] + S - 1) // S
 
 	def read_fd(n, mark, hooked):
-		nonlocal p, B, hook_calls
+		nonlocal p, B, hook_calls, trip
 		n = min(n, h["FR_FILE_SIZE"] - p)
 		if n <= 0:
 			return 0
@@ -233,8 +238,14 @@ def plays_model(h, after, fast):
 						calls += 1
 					plays[mark] = plays.get(mark, 0) + calls
 					hook_calls += calls
+					trip = None
 				else:
-					plays[mark] = plays.get(mark, 0) + 1
+					begin = start // S
+					if begin != trip:
+						plays[mark] = plays.get(mark, 0) + 1
+						trip = begin if begin == 0 or B == begin - 1 else None
+					if trip is not None:
+						trip = last + 1 if last + 1 < sectors else None
 				B = last
 		p += n
 		return n
@@ -611,7 +622,7 @@ def main():
 		if failed:
 			return 1
 		after_label = "after" if not args.control else "before"
-		print(f"file_reads: every read gave the pattern, with the Plays of read() {after_label} #911, and the control's wrong byte is seen by the reads that cover it")
+		print(f"file_reads: every read gave the pattern, with the Plays of read() {after_label} #911{'' if args.control else ' and #1023'}, and the control's wrong byte is seen by the reads that cover it")
 		return 0
 	finally:
 		if not keep:

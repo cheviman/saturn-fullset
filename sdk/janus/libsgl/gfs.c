@@ -2,15 +2,17 @@
  *    Name:         gfs.c
  *    Description:  SGL's files of the disc by their place in a folder (#932, #933): GFS_Init, GFS_NameToId, GFS_Load,
  *                  the folders, and the open files, from spec/sgl/cd.md
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.2.0: GFS_LoadDir, GFS_SetDir, GFS_GetDirInfo, GFS_Fread, GFS_Seek, GFS_Tell, GFS_IsEof,
+ *    Modified:     24-12-2026 (0.2.1: GFS_Fread leaves the drive reading on for the next one, #1023);
+ *                  24-12-2026 (0.2.0: GFS_LoadDir, GFS_SetDir, GFS_GetDirInfo, GFS_Fread, GFS_Seek, GFS_Tell, GFS_IsEof,
  *                  GFS_ByteToSct and GFS_GetFileInfo, #933)
  *    Author:       Sebastian Toyos
  *
  *    The folder is read by Janus's walk of the ISO 9660 records (cdfs_filelist_walk_all), and a file's bytes by its
- *    cd_block_sectors_read, whole sectors in one Play. What is SGL's here is the table in the program's memory, the
- *    files' numbers, their places in the folder in use with "." at 0 and ".." at 1, and what each call returns.
+ *    cd_block_sectors_read, whole sectors in one Play, or cd_block_ahead_read for an open file's. What is SGL's here is
+ *    the table in the program's memory, the files' numbers, their places in the folder in use with "." at 0 and ".." at
+ *    1, and what each call returns.
  *
  *    The work area is the program's, GFS_WORK_SIZE(n) bytes (sega_gfs_macros.h): a GfsMng and its files. The table's
  *    entries stay in the program's memory and are read there at each call, as SGL does (cd.md, GFS_LoadDir).
@@ -460,7 +462,8 @@ GFS_Fread(GfsHn handle, int32_t sectors, void *buffer, int32_t size)
 	 * any. //? The error of a read that fails isn't measured: the place stays. //? A size of 0 or below isn't either:
 	 * nothing is written, and the place moves on by the sectors, as it does for any size. */
 	if ((length > 0) &&
-	    (cd_block_sectors_read((fad_t)(flow->finfo.finfo.fad + flow->sct), buffer, (uint32_t)length) != 0)) {
+	    (cd_block_ahead_read((fad_t)(flow->finfo.finfo.fad + flow->sct), 0, buffer, (uint32_t)length, NULL,
+	    (uint32_t)(sectors_left - taken)) != 0)) {
 		return GFS_ERR_CDRD;
 	}
 
