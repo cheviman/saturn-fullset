@@ -8,7 +8,7 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               and adds up, and that the frames were drawn; the numbers are what it reports, not what it judges: the
               console's are measured on the console (the coordinator's trip, README.md).
               With --cull it runs the cull's control instead: demo3d_frames and demo3d_frames_nocull, the demo
-              with its clock in frames drawn, with main.c's cull and without it. Both draw the same
+              with its clock in frames drawn, with libmic3d's cull (#870) and without it. Both draw the same
               DEMO_CONTROL_FRAMES frames, so the cull is right when their polygons and their last pictures are the
               same; it prints both frame rates, the cull's gain.
               With --lists it runs #871's check of the command lists: demo3d_lists, split, and demo3d_lists_master,
@@ -18,12 +18,19 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               before its faces). With --ab it runs #871's A/B: demo3d and demo3d_pad1 to
               5 (the same demo, its code at other places in the cache), each split and alone, the order turned every
               other rep, and prints the sign of split against alone rep by rep.
+              With --layouts N it draws the same DEMO_CONTROL_FRAMES frames on N placements of the disc's functions
+              against each other (tests/placement.py, #880) and prints the master's time a frame of each and their
+              spread: demo3d_lists_master, or demo3d_lists with --split. Each --variant is the same code built with
+              other options, run on the same placements, its order turned every rep, and is read by its sign against
+              the first one's rep by rep; every run's lists must be the build's own.
               The plain run checks the means' row too (#871, demo3d.h's DEMO_MEAN_ROW): the text on dbgio's page
               against the sums the record says it shows, and the whole turns it has shown against the run's sums
               on the same frames.
-Version:      0.4.1
+Version:      0.5.0
 Created:      17-12-2026
-Modified:     18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
+Modified:     24-12-2026 (0.5.0: --layouts, #880);
+              24-12-2026 (0.4.2: the cull is libmic3d's, #870);
+              18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
               17-12-2026 (0.3.0: --lists and --ab, #871; 0.3.1: --lists's cache control)
 Author:       Sebastian Toyos
 
@@ -32,6 +39,8 @@ Author:       Sebastian Toyos
     py sdk/samples/demo3d/demo3d.py <build folder> --cull [--frames N] [--out FOLDER] [emulator options]
     py sdk/samples/demo3d/demo3d.py <build folder> --lists [--frames N] [--out FOLDER] [emulator options]
     py sdk/samples/demo3d/demo3d.py <build folder> --ab [--frames N] [--out FOLDER] [emulator options]
+    py sdk/samples/demo3d/demo3d.py <build folder> --layouts N [--split] [--variant NAME=SOURCE:DEFINE,...]...
+        [--base-variant NAME=SOURCE:DEFINE,...] [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -47,6 +56,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "tests"))
 
 import chipcheck
 import framecheck
+import placement
 
 # The frames run by default: the program starts near frame 855 (#832), holds DEMO_HOLD_FIELDS (480), so the flight
 # starts near 1335; 4800 leaves about 3460 frames of flight, a turn and a half of the path (2341 fields a turn).
@@ -320,6 +330,62 @@ def ab(run, folder, frames, out, H):
 	return 0
 
 
+def parse_variant(text):
+	"""NAME=SOURCE:DEFINE,...: (the name, [(source, define)])."""
+	name, _, defines = text.partition("=")
+	try:
+		return name, [placement.parse_define(d) for d in defines.split(",") if d]
+	except argparse.ArgumentTypeError as e:
+		raise argparse.ArgumentTypeError(f"--variant {text}: {e}")
+
+
+def layouts(run, folder, count, split, variants, frames, out, H):
+	"""#880: the same frames on `count` placements of the functions against each other, for each variant."""
+	target = "demo3d_lists" if split else "demo3d_lists_master"
+	build = next((p for p in folder.parents if (p / "CMakeCache.txt").is_file()), None)
+	if build is None:
+		print(f"FAIL: {folder} is in no build folder")
+		return 1
+	times = {name: [] for name, _ in variants}
+	slaves = {name: [] for name, _ in variants}
+	first = None
+	try:
+		disc = placement.Disc(build, (folder / target).relative_to(build).as_posix())
+		for seed in range(count):
+			turn = variants if seed % 2 == 0 else variants[::-1]
+			for name, defines in turn:
+				where = out / f"order{seed}" / name
+				cue = placement.build(disc, where, seed, defines)
+				r, _ = run_disc(run, cue, frames, where, None, H)
+				lists_got = (r["frames"], r["polys_sum"], read_list_hashes(where / "dump", H))
+				first = first or lists_got
+				if lists_got != first or r["frames"] != H["DEMO_CONTROL_FRAMES"]:
+					print(f"FAIL: order {seed} {name}: {r['frames']} frames, {r['polys_sum']} polygons, not the lists of the "
+						"first run")
+					return 1
+				times[name].append((r["split_master_us"] + r["alone_master_us"]) / r["frames"] / US_PER_MS)
+				slaves[name].append(r["split_slave_us"] / r["frames"] / US_PER_MS)
+			print(f"order {seed}: " + ", ".join(f"{name} {times[name][-1]:.3f}"
+				+ (f" + {slaves[name][-1]:.3f} slave" if split else "") for name, _ in variants) + " ms a frame", flush=True)
+	except ValueError as e:
+		print(f"FAIL: {e}")
+		return 1
+	base = variants[0][0]
+	for name, _ in variants:
+		t = times[name]
+		mean = sum(t) / len(t)
+		line = (f"{name}: master {mean:.3f} ms a frame over {count} placements, {min(t):.3f} to {max(t):.3f} "
+			f"({(max(t) / min(t) - 1) * 100:.1f} %), the linker's own {t[0]:.3f}")
+		if split:
+			line += f"; slave {sum(slaves[name]) / count:.3f}"
+		if name != base:
+			signs = "".join("+" if a < b else ("-" if a > b else "=") for a, b in zip(t, times[base]))
+			line += f"; {(mean / (sum(times[base]) / count) - 1) * 100:+.2f} % on {base}, faster in {signs.count('+')} of {count} {signs}"
+		print(line)
+	print(f"PASS: the same {first[0]} lists in every run ({first[1]} polygons, first hash {first[2][0]:08X})")
+	return 0
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The 3D tech demo's frame rate and polygons on an emulator.")
 	parser.add_argument("folder", help="the build folder of the demo, with demo3d.cue")
@@ -333,6 +399,13 @@ def main():
 		% CULL_FRAMES)
 	parser.add_argument("--ab", action="store_true",
 		help="split against alone on the placement discs, each both ways (default %d frames)" % DEFAULT_FRAMES)
+	parser.add_argument("--layouts", type=int, metavar="N",
+		help="the master alone's time on N placements of the functions against each other (default %d frames)" % CULL_FRAMES)
+	parser.add_argument("--split", action="store_true", help="--layouts with both SH-2s")
+	parser.add_argument("--variant", type=parse_variant, action="append", default=[], metavar="NAME=SOURCE:DEFINE,...",
+		help="--layouts on this build of the code too: these sources compiled with these defines")
+	parser.add_argument("--base-variant", type=parse_variant, default=("base", []), metavar="NAME=SOURCE:DEFINE,...",
+		help="what the variants are compared with (default the build's own code)")
 	parser.add_argument("--out", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -346,9 +419,12 @@ def main():
 	H = read_header(Path(__file__).resolve().parent / "demo3d.h")
 	out = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix="janus-demo3d-"))
 	out.mkdir(parents=True, exist_ok=True)
-	if sum((args.cull, args.lists, args.ab, args.alone)) > 1:
-		print("demo3d: --cull, --lists, --ab and --alone go one at a time")
+	if sum((args.cull, args.lists, args.ab, args.alone, bool(args.layouts))) > 1:
+		print("demo3d: --cull, --lists, --ab, --alone and --layouts go one at a time")
 		return 2
+	if args.layouts:
+		return layouts(run, Path(args.folder).resolve(), args.layouts, args.split, [args.base_variant] + args.variant,
+			args.frames or CULL_FRAMES, out, H)
 	if args.lists:
 		return lists(run, Path(args.folder).resolve(), args.frames or CULL_FRAMES, out, H)
 	if args.ab:

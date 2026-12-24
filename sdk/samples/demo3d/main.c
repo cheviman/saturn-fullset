@@ -3,17 +3,18 @@
  *    Description:  The 3D tech demo (#666), made with our libraries alone (libmic3d, gamemath, libjanus): a night
  *                  valley of hills, obelisks, pyramids, rings and floating crystals, every face lit flat by its
  *                  normal under a moon and a fill light and faded with its depth toward the sky (#574), and a
- *                  camera that flies round the valley through the rings. A model wholly outside the view is left
- *                  out by its bounding sphere; the big meshes are worked out by both SH-2s, their points and their
+ *                  camera that flies round the valley through the rings. libmic3d leaves a model wholly outside the view
+ *                  out by its bounding sphere (render_cull_set, #870); the big meshes are worked out by both SH-2s, their points and their
  *                  faces (render_cpus_set's RENDER_CPUS_SPLIT, mesh by mesh, #871); A turns the split off and on, to
  *                  see what the slave gives. The top of the screen reads the frame rate, the polygons the last frame drew
  *                  and which CPUs, and under them the render's mean time a frame on each SH-2 over the camera's last
  *                  whole turn of the path (#871); Y shows libmeter's rows. The models are make_models.py's, converted by satasset's mesh format. The demo
  *                  holds still under its title for its first seconds (or until Start), so janus check's frame is the
  *                  same whatever the frame rate; demo3d.py reads the run's counts from VDP2 VRAM.
- *    Version:      0.2.9
+ *    Version:      0.2.10
  *    Created:      17-12-2026
- *    Modified:     22-12-2026 (0.2.9: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.2.10: libmic3d's cull in place of the demo's own, #870);
+ *                  22-12-2026 (0.2.9: the workarea has no z_values, #955);
  *                  21-12-2026 (0.2.8: the faces' normals are satasset's, #618, #869);
  *                  18-12-2026 (0.2.7: the obelisks' and rings' sort from their assets, _model_sort_set gone, #894; 0.2.6: the rings at DEMO_RING_HEIGHT, #893; 0.2.5: the obelisks and rings sorted by DEMO_STANDING_SORT, #893; 0.2.4: the meshes worked out while the VDP1 draws the last list, render_end after its change,
  *                  #891; 0.2.3: #871's means' rows merged with the VDP1's variable interval, #889; 0.2.2: the
@@ -106,28 +107,17 @@ static workarea_mic3d_t _workarea = {
 
 static sort_list_t _sort_lists[DEMO_SORT_LIST_COUNT];
 
-// One model as the demo draws it: satasset's mesh, its faces' normals in it, and the sphere round its points (in its
-// own axes) the cull tests.
-typedef struct {
-	const mesh_t *mesh;
-	fix16_vec3_t centre;
-	fix16_t radius;
-} demo_model_t;
-
-static const mesh_t * const _ground_sources[DEMO_GROUND_TILES] = {
+// The models as satasset wrote them, a normal a face with each, and the sphere round its points by which libmic3d leaves
+// it out (tools/asset/model.c). make_models.py writes every face counter-clockwise seen from outside, so its normal
+// points out of the solid: the side flat lighting lights.
+static const mesh_t * const _ground[DEMO_GROUND_TILES] = {
 	&ground00, &ground01, &ground02, &ground03, &ground10, &ground11, &ground12, &ground13,
 	&ground20, &ground21, &ground22, &ground23, &ground30, &ground31, &ground32, &ground33
 };
 
-static demo_model_t _ground[DEMO_GROUND_TILES];
-static demo_model_t _obelisk;
-static demo_model_t _pyramid;
-static demo_model_t _ring;
-static demo_model_t _crystal;
-
 // What may be drawn each frame, in this order: a model and its world matrix. render_mesh_xform keeps the matrix's
 // pointer until render_end, so they are static.
-static const demo_model_t *_draw_models[DEMO_MESHES];
+static const mesh_t *_draw_models[DEMO_MESHES];
 static fix16_mat43_t _worlds[DEMO_MESHES];
 
 static rgb1555_t _sky[DEMO_SCREEN_LINES];
@@ -143,8 +133,6 @@ static void _title_print(void);
 #ifndef DEMO_CLOCK_FRAMES
 static void _mean_print(render_cpus_t cpus, uint32_t loop, uint32_t frames, uint32_t master_us, uint32_t slave_us);
 #endif
-static void _model_make(demo_model_t *model, const mesh_t *source);
-static bool _model_seen(const demo_model_t *model, const fix16_mat43_t *world);
 static void _cue_tables_put(void);
 static void _lights_set(void);
 static void _sky_set(void);
@@ -216,13 +204,10 @@ main(void)
 	_lights_set();
 	render_flags_set(RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE);
 
-	for (uint32_t t = 0; t < DEMO_GROUND_TILES; t++) {
-		_model_make(&_ground[t], _ground_sources[t]);
-	}
-	_model_make(&_obelisk, &obelisk);
-	_model_make(&_pyramid, &pyramid);
-	_model_make(&_ring, &ring);
-	_model_make(&_crystal, &crystal);
+#ifdef DEMO_NO_CULL
+	// The cull's control (CMakeLists.txt's demo3d_frames_nocull): every model is worked out, in the view or not.
+	render_cull_set(RENDER_CULL_NONE);
+#endif
 
 	// Both SH-2s from the first frame: libmic3d starts the job system on the slave (render_cpus_set). The command
 	// lists' check starts one of its discs on the master alone (CMakeLists.txt's demo3d_lists_master).
@@ -347,11 +332,8 @@ main(void)
 		cpu_perf_clear(&master_time);
 		cpu_perf_start(&master_time);
 		for (uint32_t i = 0; i < DEMO_MESHES; i++) {
-			const mesh_t * const mesh = _draw_models[i]->mesh;
+			const mesh_t * const mesh = _draw_models[i];
 
-			if (!_model_seen(_draw_models[i], &_worlds[i])) {
-				continue;
-			}
 			// Split, only meshes of DEMO_SPLIT_POINTS or more (decisions.md, #115): the hand-off costs more than a small
 			// mesh's work.
 			if (cpus == RENDER_CPUS_SPLIT) {
@@ -589,77 +571,6 @@ _fix16_whole(int32_t units)
 	return fix16_int32_from(units);
 }
 
-// The model as satasset wrote it, a normal a face with it (tools/asset/model.c). make_models.py writes every face
-// counter-clockwise seen from outside, so its normal points out of the solid: the side flat lighting lights.
-static void
-_model_make(demo_model_t *model, const mesh_t *source)
-{
-	model->mesh = source;
-
-	// The sphere: the centre of the box round the points, and the farthest point from it.
-	fix16_vec3_t least = source->points[0];
-	fix16_vec3_t most = source->points[0];
-
-	for (uint32_t i = 1; i < source->points_count; i++) {
-		const fix16_vec3_t * const p = &source->points[i];
-
-		least.x = (p->x < least.x) ? p->x : least.x;
-		least.y = (p->y < least.y) ? p->y : least.y;
-		least.z = (p->z < least.z) ? p->z : least.z;
-		most.x = (p->x > most.x) ? p->x : most.x;
-		most.y = (p->y > most.y) ? p->y : most.y;
-		most.z = (p->z > most.z) ? p->z : most.z;
-	}
-	model->centre.x = least.x + ((most.x - least.x) / 2);
-	model->centre.y = least.y + ((most.y - least.y) / 2);
-	model->centre.z = least.z + ((most.z - least.z) / 2);
-	model->radius = 0;
-	for (uint32_t i = 0; i < source->points_count; i++) {
-		fix16_vec3_t d;
-
-		fix16_vec3_sub(&source->points[i], &model->centre, &d);
-		const fix16_t length = fix16_vec3_length(&d);
-
-		model->radius = (length > model->radius) ? length : model->radius;
-	}
-	// fix16_vec3_length rounds: a unit more, so the sphere holds every point.
-	model->radius += _fix16_whole(DEMO_CULL_SLACK);
-}
-
-// Whether any of a model can be on the screen: its sphere, turned and moved by its world matrix and then by the
-// camera's (camera_matrix_get, the view space where z is negative in front), against the view's pyramid, the near
-// and far planes and the four sides, each side widened by the sphere's radius over its cosine. A sphere wholly
-// outside one of them has nothing to draw, and libmic3d would still transform its points and test each face.
-//? libmic3d has no cull of a whole mesh (#666's notes propose render_mesh_xform's own bound test): render_mesh_xform
-//? transforms every point and tests every face of a mesh out of view, so the program tests the sphere itself.
-static bool
-_model_seen(const demo_model_t *model, const fix16_mat43_t *world)
-{
-#ifdef DEMO_NO_CULL
-	(void)model;
-	(void)world;
-	return true;
-#else
-	fix16_vec3_t at;
-	fix16_vec3_t view;
-
-	fix16_mat43_pos3_mul(world, &model->centre, &at);
-	fix16_mat43_pos3_mul(camera_matrix_get(), &at, &view);
-
-	const fix16_t depth = -view.z;
-	const fix16_t r = model->radius;
-
-	if (((depth + r) < _fix16_whole(DEMO_CULL_NEAR)) || ((depth - r) > _fix16_whole(DEMO_CULL_FAR))) {
-		return false;
-	}
-	const fix16_t reach = fix16_mul(depth, DEMO_CULL_TAN) + fix16_mul(r, DEMO_CULL_SEC);
-	const fix16_t x = (view.x < 0) ? -view.x : view.x;
-	const fix16_t y = (view.y < 0) ? -view.y : view.y;
-
-	return (x <= reach) && (y <= reach);
-#endif
-}
-
 // The depth cue's tables, word by word (VDP1 VRAM is written a word at a time): table k's four entries are the
 // neutral entry less k's share of each channel's fade (demo3d.h).
 static void
@@ -774,7 +685,7 @@ _scene_place(uint32_t clock)
 	uint32_t m = 0;
 
 	for (uint32_t t = 0; t < DEMO_GROUND_TILES; t++) {
-		_draw_models[m] = &_ground[t];
+		_draw_models[m] = _ground[t];
 		fix16_mat43_identity(&_worlds[m]);
 		m++;
 	}
@@ -789,7 +700,7 @@ _scene_place(uint32_t clock)
 		fix16_vec3_t at;
 
 		_path_point(a, DEMO_RING_HEIGHT, &at);
-		_draw_models[m] = &_ring;
+		_draw_models[m] = &ring;
 		_world_yaw(&_worlds[m], (angle_t)-a, at.x, at.y, at.z);
 		fix16_mat33_z_rotate(&_worlds[m].rotation, (angle_t)(clock * DEMO_RING_SPIN + r * DEMO_RING_PHASE),
 		    &_worlds[m].rotation);
@@ -803,7 +714,7 @@ _scene_place(uint32_t clock)
 		const fix16_t x = fix16_mul(_fix16_whole(radius), fix16_cos(a));
 		const fix16_t z = fix16_mul(_fix16_whole(radius), fix16_sin(a));
 
-		_draw_models[m] = &_obelisk;
+		_draw_models[m] = &obelisk;
 		_world_yaw(&_worlds[m], (angle_t)-a, x, 0, z);
 		m++;
 	}
@@ -817,7 +728,7 @@ _scene_place(uint32_t clock)
 		const fix16_t x = fix16_mul(_fix16_whole(radius), fix16_cos(a));
 		const fix16_t z = fix16_mul(_fix16_whole(radius), fix16_sin(a));
 
-		_draw_models[m] = &_pyramid;
+		_draw_models[m] = &pyramid;
 		_world_yaw(&_worlds[m], a, x, 0, z);
 		m++;
 	}
@@ -831,7 +742,7 @@ _scene_place(uint32_t clock)
 		const fix16_t y = _fix16_whole(DEMO_CRYSTAL_HEIGHT) +
 		    fix16_mul(_fix16_whole(DEMO_CRYSTAL_BOB), fix16_sin(phase));
 
-		_draw_models[m] = &_crystal;
+		_draw_models[m] = &crystal;
 		_world_yaw(&_worlds[m], (angle_t)(clock * DEMO_CRYSTAL_SPIN), x, y, z);
 		m++;
 	}

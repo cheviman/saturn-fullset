@@ -157,6 +157,7 @@ _model_mesh(void *file)
 	    mesh.normals == model_normals(file) && mesh.polygons == model_polygons(file) &&
 	    mesh.polygon_normals == model_polygon_normals(file) && mesh.attributes == model_attributes(file) &&
 	    mesh.polygons_count == linked_model.polygons_count &&
+	    memcmp(&mesh.bound, &linked_model.bound, sizeof(mesh.bound)) == 0 &&
 	    memcmp(model_textures(file), linked_model_textures, sizeof(linked_model_textures)) == 0;
 }
 

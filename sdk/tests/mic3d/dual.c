@@ -5,9 +5,10 @@
  *                  step's times and VDP1 VRAM hashes to VDP2 VRAM, which dual.py reads; the pages show the same
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
  *                  costs) and shows them on page 1.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      27-11-2026
- *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -395,6 +396,10 @@ main(void)
 
 	// libmic3d keeps its transformed points, depths, sort entries and command tables in the pools above.
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
 
 	// The projection: the near and far levels are worked out from the view distance the perspective
 	// sets, so the perspective goes first; the sort lists come last of all, because

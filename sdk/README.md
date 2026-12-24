@@ -248,7 +248,7 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The 3D tech demo (#666) flies through a night valley drawn by libmic3d (`samples/demo3d/README.md`).
-   `demo3d.py --cull` checks the cull of the models outside the view: with it and without it, the same 120 frames
+   `demo3d.py --cull` checks libmic3d's cull of the models outside the view (#870): with it and without it, the same 120 frames
    (the demo's clock counts frames drawn) give the same polygons and the same last picture. `demo3d.py --lists`
    checks libmic3d's split of a mesh's faces between the SH-2s (#871): the same 120 frames, split and on the master
    alone, give the same VDP1 command list frame by frame, and its two controls must differ from it: the slave's
@@ -1234,6 +1234,35 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/face_shade.py build/sdk
    py sdk/tests/mic3d/face_shade.py build/sdk --control
+   ```
+
+   libmic3d leaves out a whole mesh by its bounding sphere before it transforms a point of it (#870,
+   `render_cull_set`), and a mesh left out is one that would have drawn nothing: `mic3d_cull` draws 400 steps of 24
+   meshes at random round the view, perspective and orthographic, under matrices that turn, scale, stretch and shear,
+   each step with the cull and without it, and the two command lists must be the same. `mic3d_cull_interlace` and
+   `mic3d_cull_hires` do it where the dots are half as tall or half as wide. `cull.py` reads the disc's record: the
+   lists that differ (0), the meshes left out of each kind of matrix and the points transformed. The controls must have
+   lists that differ: `mic3d_cull_control`, whose spheres are three quarters of their radius, and
+   `mic3d_cull_unstretched`, a copy of `cull.c` that doesn't see a matrix stretch a mesh. On the native (24-12-2026),
+   6,674 of 9,600 meshes left out at 352x224 and 35,112 points transformed of 115,200, no list different:
+
+   ```
+   py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull.cue build/sdk/tests/mic3d/mic3d_cull_interlace.cue build/sdk/tests/mic3d/mic3d_cull_hires.cue
+   py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull_control.cue build/sdk/tests/mic3d/mic3d_cull_unstretched.cue --control
+   ```
+
+   A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
+   dots across on the screen as it is told or more, with a margin on the way back to a finer one. `mic3d_level` takes a
+   model of 64, 9 and 1 faces away from the camera and back, turned and twice as large, and with the orthographic
+   camera; `level.py` works out from the projection which level each of the 360 frames takes, and each frame's command
+   list must be the one that level's mesh gives drawn by itself. `mic3d_level_hires` does it at 640 dots, where the
+   model is twice as many dots across. The control picks with no margin, and must be wrong in the frames the margin
+   holds, 21. On the native (24-12-2026), no level wrong, and 8,185 points transformed where the finest mesh alone
+   takes 29,160:
+
+   ```
+   py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level.cue build/sdk/tests/mic3d/mic3d_level_hires.cue
+   py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level_control.cue --control
    ```
 
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
@@ -4524,6 +4553,16 @@ end and its callback run once, after it, since a level's end handler ignores an 
 
 ```
 python3 sdk/tests/dma_list.py build/sdk
+```
+
+`list_race.py` (#890) counts a disc's command lists sent while the VDP1 still draws the last one, on the native: a field
+of those is half one list and half the other (#889). libmic3d's programs whose list changes take a variable interval, and
+double-density interlace, which needs the automatic one, waits in `render_end` (`vdp1_sync_draw_wait`): 0 lists each.
+Before, 301 of the viewer's 301 with the pad held, and 188 of `mic3d_mode20`'s 194:
+
+```
+python3 sdk/tests/list_race.py build/sdk/samples/viewer/viewer.cue --fields 1000-1300 --expect-none
+python3 sdk/tests/list_race.py build/sdk/tests/mic3d/mic3d_mode20.cue --fields 850-1050 --expect-none
 ```
 
 Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give

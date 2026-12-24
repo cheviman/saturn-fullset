@@ -363,6 +363,8 @@ __render_init(void)
     render->cpus = RENDER_CPUS_MASTER;
     render->piece_texture = NULL;
 
+    __cull_init();
+
     render_subdivide_set(RENDER_SUBDIVIDE_NEVER);
 
     fix16_mat43_identity(render->view_matrix);
@@ -428,6 +430,7 @@ render_perspective_set(angle_t fov_angle)
     render->fov_angle = fov_angle;
 
     _perspective_update();
+    __cull_sides_update(OFF_MARGIN);
 }
 
 void
@@ -440,6 +443,7 @@ render_orthographic_set(fix16_t scale)
     render->ortho_scale = scale;
 
     _orthographic_update();
+    __cull_sides_update(OFF_MARGIN);
 }
 
 void
@@ -557,6 +561,12 @@ _point_xform(const fix16_mat43_t *view_matrix, const fix16_vec3_t *point,
 }
 
 void
+__render_display_check(void)
+{
+    _display_check();
+}
+
+void
 render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
     xform_t *xform)
 {
@@ -616,6 +626,11 @@ render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     render->mesh = mesh;
     render->world_matrix = world_matrix;
+
+    /* A mesh wholly out of view leaves nothing in the list (#870) */
+    if (!__cull_mesh_seen(mesh, world_matrix)) {
+        return;
+    }
 
     _view_matrix_calculate(world_matrix, render->view_matrix);
 
@@ -805,10 +820,19 @@ render_end(void)
 
     /* Every mesh's points are worked out by now, the slave's part too */
     __slave_frame_end();
+    __cull_frame_end();
 
     const uint32_t cmdt_count = _cmdts_count_get();
 
     render->last_cmdt_count = cmdt_count;
+
+    /* From here on VDP1 VRAM is written: the subroutine's link, the list, the
+     * lights' tables. In double-density interlace the VDP1 draws them again
+     * every field, so they go once it has drawn this one (#890); in the other
+     * modes a program whose list changes takes a variable interval */
+    if (render->display.double_density) {
+        (void)vdp1_sync_draw_wait(cmdt_count);
+    }
 
     /* Where the erase reaches every row the clear polygon has none to paint
      * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
@@ -897,6 +921,7 @@ _display_update(void)
     _display_set();
     _perspective_update();
     _orthographic_update();
+    __cull_sides_update(OFF_MARGIN);
     _near_update();
     _far_update();
 
@@ -1030,6 +1055,8 @@ _sort_depth_update(void)
     render->sort_scale = fix16_int32_from(render->sort_count - 1);
     render->depth_scale = fix16_div(FIX16(-1.0f), render->far - render->near);
     render->depth_offset = fix16_mul(render->depth_scale, render->near);
+
+    __cull_depth_update();
 }
 
 /* The camera's matrix times the world's. Where a unit has more dots one way

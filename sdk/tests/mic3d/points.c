@@ -5,9 +5,10 @@
  *                  the far point, every frame. MIC3D_POINTS_CASE picks the row of scene_points_cases, the camera
  *                  and the display mode; MIC3D_POINTS_CONTROL negates every mark's y, as a y of the wrong sign
  *                  leaves it. points.py checks the command list.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      02-12-2026
- *    Modified:     22-12-2026 (0.1.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.1.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.1.1: the workarea has no z_values, #955);
  *                  02-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -104,6 +105,11 @@ main(void)
 	vdp2_sync_wait();
 
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
+
 	render_perspective_set(SCENE_FOV_ANGLE);
 	render_near_level_set(SCENE_NEAR_LEVEL);
 	render_far_level_set(SCENE_FAR_LEVEL);
