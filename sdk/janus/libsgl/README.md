@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.29.0
+	Version:      0.30.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -38,6 +38,7 @@
 	              SaturnRingLib's samples linked and booted, #932)
 	              24-12-2026 (0.29.0: the folders and the open files of GFS, slPutPolygonX's Gouraud shading, slDec2Hex
 	              and slCurColor, #933; the SMPC's writes of a frame and of slInitSystem's call, #486; the movies, #936)
+	              24-12-2026 (0.30.0: the CD block's drive and the sound, #935)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -280,6 +281,8 @@ py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
 py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
 py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
+py sdk/tests/sgl_cdc.py <reference>             (its controls run with it)
+py sdk/tests/sgl_sound.py <reference>           (its controls run with it)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -313,8 +316,10 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   frames are to be looked at; whether they equal Sega's SGL's is #934.
 - `VDP2 - RBG0 Rotation Parameters` runs and shows only its back screen: with `K_FIX` the plane reads its coefficients
   from the start of slMakeKtable's table, the transparent ones, and not around its middle (#947).
-- The other 8 wait for #935: `VDP1 - Cinepak`, whose movies are here (#936), has sound too. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
-  test makes its discs with `satdisc`.
+- The other 8 have sound (#935; `VDP1 - Cinepak` has movies too, #936). The functions are here but the six below, and
+  the folder has Janus's sound driver in `LIB/janus/sound-driver.a`, which only a program that calls them takes. None has
+  been linked yet, so which ones call one of the six isn't known. DRV/ and DSP/, Sega's driver and its data, aren't made.
+- The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the test makes its discs with `satdisc`.
 
 ## Where it stands (24-12-2026)
 
@@ -327,9 +332,9 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
-| cd | 20 | 15 (every GFS one) | the CD's own five (CDC_*) are measured (cd.md, #251) and not written (#935) |
+| cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
-| sound | 15 | 0 | measured (sound.md, #252) and not written (#935) |
+| sound | 15 | 9 (SND_Init, SND_ChgMap, SND_SetCdDaLev, SND_SetCdDaPan, slInitSound, slPCMOn, slPCMOff, slPCMParmChange, slPCMStat) | SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl and SND_GetAnlHzVl (the values with sound), SND_ChgEfct (what it does) and SND_MoveData (its place) aren't measured |
 | cinepak | 19 | 19 | none; the sound at another speed (CPK_SetSpeed's third argument) isn't measured and there is none (`//?`) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
@@ -578,4 +583,15 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     to be some sectors ahead before its first picture (7 V-blanks on the native's 2x drive), a pause's end with sound
     reads them again (some 20), a picture of three strips is left out instead of drawn wrong, odd chunks play instead
     of stopping the program, and the sound's registers are Janus's driver's.
-  - sound isn't written.
+  - **the CD block's drive** (`cdc.c`, #935): the five CDC functions are Janus's commands (`cd-block/cmd.h`). `py
+    sdk/tests/sgl_cdc.py <reference>` makes records/cdc.txt's calls on the native, with its two audio tracks: the words
+    written to the CD block, the returns and the drive's state after each, 95 of 95.
+  - **sound** (`snd.c`, `pcm.c`, #935): on Janus's driver, which the program embeds with `saturn_add_sound_driver()`: the
+    driver, the map and PCM_Work a program gives are Sega's or for Sega's and aren't read. slPCMOn's sounds are Janus's
+    `scsp_sound_pcm_t`, fed in every V-blank. `py sdk/tests/sgl_sound.py <reference>` makes records/pcm.txt's and
+    snd.txt's calls on the native, 66 of 66 lines (the returns, the slots' pitch, level and pan, the CD's levels and
+    pans), and finds every sample of four sounds in the audio; its controls, one without each function, must fail. Not as
+    SGL does: a sound of any length ends when its samples do, and not at frame 25 or later; the level is in the slots' TL
+    and not in DISDL; a stereo sound's two channels are on the other slot of the two; and slPCMOff and slPCMParmChange
+    return true, where SGL leaves an address. The rule from level and pan to the registers is the one that gives all of
+    the record's values, and which half of a stereo sound is the left one is deduced (`//?`).

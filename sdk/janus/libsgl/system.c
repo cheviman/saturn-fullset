@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.16.0
+ *    Version:      0.17.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -25,6 +25,7 @@
  *                  22-12-2026 (0.15.1: slDMACopy and DMA_ScuMemCopy purge the cache of what they wrote, #938)
  *                  24-12-2026 (0.16.0: the ports' registers and the first INTBACK are the call's, as SGL's; the
  *                              INTBACK a function leaves no time for goes from the V-blank-out, #486)
+ *                  24-12-2026 (0.17.0: the PCM sounds' copy in the frame, #935)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -193,12 +194,21 @@ _sgl_intback_missed(void)
 	smpc_peripheral_intback_issue();
 }
 
+/* The PCM sounds' copy, in every V-blank-out (sound.md, slPCMOn: SGL's is in the V-blank-in, by DMA). It's set by the first
+ * slPCMOn (pcm.c), so a program without one doesn't link the sound driver's calls. */
+void (*volatile _sgl_pcm_frame)(void) = NULL;
+
 static void
 _sgl_frame_out(void *work __unused)
 {
+	void (* const pcm_frame)(void) = _sgl_pcm_frame;
+
 	if (_sgl_intback_owed) {
 		_sgl_intback_owed = false;
 		smpc_peripheral_intback_issue();
+	}
+	if (pcm_frame != NULL) {
+		pcm_frame();
 	}
 }
 

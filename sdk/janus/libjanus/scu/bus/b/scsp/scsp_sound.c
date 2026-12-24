@@ -39,19 +39,9 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 // ST-077-R2 p. 37: a 16-bit sample's SA must be even, so samples are aligned to 4 bytes.
 #define SAMPLE_ALIGN 4
 
-// ST-077-R2 p. 73-74: FNS is 10 bits (0 to 1023).
-#define SCSP_SOUND_FNS_MAX 1023
-
-// ST-077-R2 p. 86, Table 4.28: DIPAN is 5 bits (0 to 31).
-#define SCSP_SOUND_PAN_MAX 31
-
 // ST-077-R2 p. 37: SA is a 20-bit byte address; the low 16 bits go in SA_LO, the top 4 in SA_HI.
 #define SCSP_SOUND_SA_LO_MASK 0xFFFF
 #define SCSP_SOUND_SA_HI_SHIFT 16
-
-// ST-077-R2 p. 73: OCT is a 4-bit two's complement.
-#define SCSP_SOUND_OCT_MIN (-8)
-#define SCSP_SOUND_OCT_MAX 7
 
 // The driver's end in the image is a big-endian long, read as two words, high first.
 #define WORD_SHIFT 16
@@ -77,9 +67,36 @@ scsp_sound_init_hook_set(scsp_sound_init_hook_t hook)
 	_init_hook = hook;
 }
 
-// Queues one entry: its 16 words as the command gives them, 0 in the words it doesn't use.
+// How many times scsp_sound_init() was called (__scsp_sound_starts()).
+static volatile uint32_t _starts;
+
+uint32_t
+__scsp_sound_starts(void)
+{
+	return _starts;
+}
+
+// How many sounds each slot was given to (__scsp_sound_takes()).
+static uint16_t _takes[SCSP_SLOT_COUNT];
+
+uint16_t
+__scsp_sound_takes(uint8_t slot)
+{
+	return _takes[slot];
+}
+
+// An entry is being written (scsp_sound_queueing()).
+static volatile bool _queueing;
+
+bool
+scsp_sound_queueing(void)
+{
+	return _queueing;
+}
+
+// Writes one entry and moves HEAD on.
 static int32_t
-scsp_sound_queue_entry(const uint16_t *words)
+_entry_write(const uint16_t *words)
 {
 	if (_next == 0) {
 		return SCSP_SOUND_ERROR_NOT_LOADED;
@@ -108,6 +125,23 @@ scsp_sound_queue_entry(const uint16_t *words)
 	mb[SCSP_SOUND_MB_HEAD / 2] = (head + 1) % SCSP_SOUND_QUEUE_LENGTH;
 
 	return SCSP_SOUND_OK;
+}
+
+// Queues one entry: its 16 words as the command gives them, 0 in the words it doesn't use.
+static int32_t
+scsp_sound_queue_entry(const uint16_t *words)
+{
+	_queueing = true;
+
+	const int32_t result = _entry_write(words);
+	const uint16_t op = words[E(SCSP_SOUND_E_OP)];
+
+	if (result == SCSP_SOUND_OK && (op == SCSP_SOUND_OP_PLAY || op == SCSP_SOUND_OP_STREAM ||
+	    op == SCSP_SOUND_OP_FEED_OPEN)) {
+		_takes[words[E(SCSP_SOUND_E_SLOT)]]++;
+	}
+	_queueing = false;
+	return result;
 }
 
 int32_t
@@ -140,6 +174,9 @@ scsp_sound_init(void)
 		_init_hook = NULL;
 		hook();
 	}
+
+	// Before the sound RAM is anyone else's: an update in an interrupt handler looks at it (scsp_pcm.c).
+	_starts++;
 
 	// The 68000 stopped before its memory is written: the BIOS's driver must not run on half a copy.
 	smpc_smc_sndoff_call();
@@ -354,6 +391,22 @@ scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan)
 }
 
 int32_t
+scsp_sound_pitch_set(uint8_t slot, int8_t oct, uint16_t fns)
+{
+	if (slot >= SCSP_SLOT_COUNT || oct < SCSP_SOUND_OCT_MIN || oct > SCSP_SOUND_OCT_MAX || fns > SCSP_SOUND_FNS_MAX) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+	e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_PITCH;
+	e[E(SCSP_SOUND_E_SLOT)] = slot;
+	e[E(SCSP_SOUND_E_OCT)] = (uint16_t)oct;
+	e[E(SCSP_SOUND_E_FNS)] = fns;
+	return scsp_sound_queue_entry(e);
+}
+
+int32_t
 scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan)
 {
 	if (channel > SCSP_SOUND_CDDA_RIGHT || level > SCSP_SOUND_CDDA_LEVEL_MAX || pan > SCSP_SOUND_PAN_MAX) {
@@ -456,7 +509,12 @@ scsp_sound_song_play(const scsp_sound_song_t *song, uint8_t first_slot, bool loo
 	e[E(SCSP_SOUND_E_SA_HI)] = (uint16_t)(song->address >> SCSP_SOUND_SA_HI_SHIFT);
 	e[E(SCSP_SOUND_E_SA_LO)] = (uint16_t)(song->address & SCSP_SOUND_SA_LO_MASK);
 
-	return scsp_sound_queue_entry(e);
+	const int32_t result = scsp_sound_queue_entry(e);
+
+	for (uint32_t i = 0; result == SCSP_SOUND_OK && i < song->voices; i++) {
+		_takes[first_slot + i]++;
+	}
+	return result;
 }
 
 int32_t

@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.7.3
+ *    Version:      0.7.4
  *    Created:      23-11-2026
- *    Modified:     23-12-2026
+ *    Modified:     24-12-2026 (0.7.4: the pitch of a slot that sounds, #935)
  *    Author:       Sebastian Toyos
  */
 
@@ -886,6 +886,12 @@ execute(const volatile uint16_t *entry)
 		SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_TL_MASK;
 		direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
 			| ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
+		return true;
+
+	case SCSP_SOUND_OP_PITCH:
+		/* The slot's OCT and FNS (ST-077-R2 p. 73-74), as a key on writes them. */
+		SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = ((entry[SCSP_SOUND_E_OCT / 2] & SCSP_OCT_MASK) << SCSP_OCT_SHIFT)
+			| (entry[SCSP_SOUND_E_FNS / 2] & SCSP_FNS_MASK);
 		return true;
 
 	case SCSP_SOUND_OP_EFFECT:

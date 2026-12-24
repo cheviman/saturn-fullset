@@ -158,6 +158,8 @@
 						 * (#17) */
 /// @brief Command 0x000B: key the feed's slots on at the same sample.
 #define SCSP_SOUND_OP_FEED_START	0x000B	/* key the feed's slots on, all at the same sample */
+/// @brief Command 0x000C: the slot's OCT and FNS, while it plays or not, #935.
+#define SCSP_SOUND_OP_PITCH		0x000C	/* the slot's OCT and FNS, while it plays or not (#935) */
 
 /* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the

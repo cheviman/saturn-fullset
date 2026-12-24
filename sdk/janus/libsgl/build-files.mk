@@ -1,18 +1,21 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
+	cdc.c \
 	cpk.c \
 	event.c \
 	gfs.c \
 	interface_check.c \
 	list.c \
 	math.c \
+	pcm.c \
 	peripheral.c \
 	perspective.c \
 	polygon.c \
 	print.c \
 	scroll.c \
 	smpc.c \
+	snd.c \
 	sprite.c \
 	start.c \
 	system.c \

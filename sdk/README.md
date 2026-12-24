@@ -2254,6 +2254,12 @@ doesn't: there is one pickup.
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.
 
+`scsp_sound_pcm_*` (#935) is that feed for a sound that is in the program's memory as it is: any length, 8 or 16 bits,
+at any address. `scsp_sound_pcm_play()` gives the samples, the slot and what to play them with;
+`scsp_sound_pcm_update()`, once a frame, copies the next ones and starts and ends it; `_playing`, `_change` (pitch, level
+and pan) and `_stop` do the rest. `scsp_sound_pitch_set()` changes any slot's pitch while it sounds.
+[`sgl_sound.py`](tests/sgl_sound.py) plays four such sounds through libsgl and finds every sample in the audio.
+
 [`audio_stream.py`](tests/audio_stream.py) (native only) plays a sound that loops, decoded by the master and by the
 slave, a voice that ends, and a play that is stopped. It reads the disc in five ways meanwhile, delays the program and
 the drive, breaks a frame of the file, and measures what it costs. It compares sound RAM with the file first, byte for

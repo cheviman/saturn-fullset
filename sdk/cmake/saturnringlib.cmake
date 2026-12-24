@@ -1,8 +1,8 @@
 # Name:         saturnringlib.cmake
 # Description:  The folder SaturnRingLib's makefiles take SGL from (its modules/sgl), made of our libraries (#932)
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      21-12-2026
-# Modified:     24-12-2026 (0.1.1: libcodec, for the CPK functions, #936)
+# Modified:     24-12-2026 (0.2.0: the sound driver, #935; libcodec, for the CPK functions, #936)
 # Author:       Sebastian Toyos
 
 # SaturnRingLib's saturnringlib/shared.mk names what it takes from that folder (SGLDIR): LIB/LIBSGL.A, LIBCD.A,
@@ -14,7 +14,9 @@
 #
 # (or the folder copied as SaturnRingLib's modules/sgl). SaturnRingLib isn't changed. sdk/tests/srl_link.py links and
 # boots its samples with it. DRV/ and DSP/, which shared.mk copies to the disc of a program with SGL's sound driver, are
-# not made (#935).
+# not made: they are Sega's driver, map and DSP programs, and Janus's driver is in the program (sound-driver.a below).
+# //? A program that reads those files itself, before giving them to slInitSound, needs a file by each name in its data
+# folder. Which names, only a SaturnRingLib checkout says (#935).
 
 set(_srl_dir "${LIBJANUS_DIR}/libsgl")
 set(_srl_out "${CMAKE_BINARY_DIR}/saturnringlib/sgl")
@@ -22,6 +24,23 @@ set(_srl_out "${CMAKE_BINARY_DIR}/saturnringlib/sgl")
 # Janus's side, in LIB/janus: libsgl.a beside LIBSGL.A would be the same file where names don't tell case.
 set(_srl_built janus-crt0.o init.o sgl-layout.o libsgl.a libmic3d.a libcodec.a liblayer2d.a libtask.a libjanus.a)
 list(TRANSFORM _srl_built PREPEND "${SATURN_JANUS_STAGE_BUILT}/")
+
+# Janus's sound driver, which SGL's sound functions start (libsgl's snd.c), as an archive: only a program that calls them
+# takes it. It needs the m68k-elf toolchain. Without one its place has an empty script, and a program with sound doesn't
+# link, for janus_sound_driver_m68k.
+saturn_m68k_found(_srl_m68k)
+if(_srl_m68k)
+	add_library(saturnringlib_sound STATIC EXCLUDE_FROM_ALL)
+	set_target_properties(saturnringlib_sound PROPERTIES LINKER_LANGUAGE C)
+	saturn_add_sound_driver(saturnringlib_sound)
+	# saturn_add_m68k_program builds with everything; this one only with the folder.
+	set_target_properties(saturnringlib_sound_sound_driver PROPERTIES EXCLUDE_FROM_ALL TRUE)
+	set(_srl_driver "$<TARGET_FILE:saturnringlib_sound>")
+	set(_srl_driver_target saturnringlib_sound)
+else()
+	set(_srl_driver "${_srl_dir}/srl/empty.ld")
+	set(_srl_driver_target "")
+endif()
 
 # INC/: the headers a program on the SGL face includes, from libsgl's folder.
 file(GLOB _srl_headers CONFIGURE_DEPENDS "${_srl_dir}/include/*.h")
@@ -63,6 +82,7 @@ add_custom_command(OUTPUT "${_srl_out}/made.txt"
 	COMMAND "${CMAKE_COMMAND}" -E make_directory "${_srl_out}/INC" "${_srl_out}/LIB/janus" "${_srl_out}/SRC/include"
 	COMMAND "${CMAKE_COMMAND}" -E copy ${_srl_headers} "${_srl_out}/INC"
 	COMMAND "${CMAKE_COMMAND}" -E copy ${_srl_built} "${_srl_out}/LIB/janus"
+	COMMAND "${CMAKE_COMMAND}" -E copy "${_srl_driver}" "${_srl_out}/LIB/janus/sound-driver.a"
 	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SATURN_JANUS_STAGE}/lib/ldscripts" "${_srl_out}/LIB/ldscripts"
 	COMMAND "${CMAKE_COMMAND}" -E copy "${_srl_dir}/srl/libsgl.ld" "${_srl_out}/LIB/LIBSGL.A"
 	${_srl_commands}
@@ -71,7 +91,7 @@ add_custom_command(OUTPUT "${_srl_out}/made.txt"
 	COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/saturnringlib/sl_def.h" "${_srl_out}/SRC/include"
 	COMMAND "${CMAKE_COMMAND}" -E copy "${_srl_dir}/srl/sgl.linker" "${_srl_ip}/IP.BIN" "${_srl_out}"
 	COMMAND "${CMAKE_COMMAND}" -E touch "${_srl_out}/made.txt"
-	DEPENDS ${_srl_headers} ${_srl_built} ${_srl_scripts} ${_srl_sources} "${_srl_ip}/IP.BIN"
+	DEPENDS ${_srl_headers} ${_srl_built} ${_srl_scripts} ${_srl_sources} "${_srl_ip}/IP.BIN" ${_srl_driver_target}
 	COMMENT "saturnringlib/sgl: the SGL folder of SaturnRingLib's makefiles, from our libraries"
 	VERBATIM)
 add_custom_target(saturnringlib_sgl DEPENDS "${_srl_out}/made.txt")

@@ -36,11 +36,11 @@ typedef uint8_t SndAreaMap;
 /** A type alias for uint16_t, the type of the left and right members of SndCdHzVl. */
 typedef uint16_t SndCdVlAnl;
 
-/** A structure holding two SndCdVlAnl members, left and right; libsgl's code names both in list.c and sprite.c. */
+/** A structure holding two SndCdVlAnl members, left and right. */
 typedef struct {
-	/** A member of SndCdHzVl of type SndCdVlAnl, named left; libsgl's code names it in list.c and sprite.c. */
+	/** The left channel's level. */
 	SndCdVlAnl left;
-	/** A member of SndCdHzVl of type SndCdVlAnl, named right; libsgl's code names it in list.c and sprite.c. */
+	/** The right channel's level. */
 	SndCdVlAnl right;
 } SndCdHzVl;
 
@@ -85,10 +85,9 @@ typedef int8_t SndPan;
 typedef uint8_t SndRet;
 
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndEfctBnkNum. libsgl has no body for it yet, so
- * a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
  *
- * @return A sndret; nothing in libsgl gives it a meaning yet.
+ * @return A SndRet.
  *
  * ### Example
  * @code{.c}
@@ -98,10 +97,10 @@ typedef uint8_t SndRet;
  */
 extern SndRet SND_ChgEfct(SndEfctBnkNum);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndAreaMap. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Waits until the driver has done every command before it. There is no map to change: Janus's driver places its data
+ * itself.
  *
- * @return A sndret; nothing in libsgl gives it a meaning yet.
+ * @return 0.
  *
  * ### Example
  * @code{.c}
@@ -111,8 +110,7 @@ extern SndRet SND_ChgEfct(SndEfctBnkNum);
  */
 extern SndRet SND_ChgMap(SndAreaMap);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdHzSrVl *. libsgl has no body for it yet, so
- * a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
  *
  * ### Example
  * @code{.c}
@@ -122,8 +120,7 @@ extern SndRet SND_ChgMap(SndAreaMap);
  */
 extern void SND_GetAnlHzVl(SndCdHzSrVl *);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdVlAnl * and a SndCdVlAnl *. libsgl has no
- * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
  *
  * ### Example
  * @code{.c}
@@ -135,8 +132,9 @@ extern void SND_GetAnlHzVl(SndCdHzSrVl *);
  */
 extern void SND_GetAnlTlVl(SndCdVlAnl *, SndCdVlAnl *);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndIniDt *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Starts the sound: the 68EC000 is stopped, Janus's driver goes to sound RAM and starts. The driver and the map the
+ * structure gives are Sega's data and aren't read. The program embeds the driver, with saturn_add_sound_driver() in
+ * CMake.
  *
  * ### Example
  * @code{.c}
@@ -146,9 +144,9 @@ extern void SND_GetAnlTlVl(SndCdVlAnl *, SndCdVlAnl *);
  */
 extern void SND_Init(SndIniDt *);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking an uint16_t *, an uint32_t, an uint16_t and an
- * uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
- * stands").
+ * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ *
+ * @return A SndRet.
  *
  * ### Example
  * @code{.c}
@@ -162,10 +160,10 @@ extern void SND_Init(SndIniDt *);
  */
 extern void SND_MoveData(uint16_t *, uint32_t, uint16_t, uint16_t);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndLev and a SndLev. libsgl has no body for it
- * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets the level of the CD's sound, the left channel's and the right one's, 0 (none) to 7. A step is 6 dB. The pans
+ * stay. SND_Init and slInitSound leave both at 0.
  *
- * @return A sndret; nothing in libsgl gives it a meaning yet.
+ * @return 0, or 1 when the driver's queue is full; the same call again then gives both.
  *
  * ### Example
  * @code{.c}
@@ -177,10 +175,10 @@ extern void SND_MoveData(uint16_t *, uint32_t, uint16_t, uint16_t);
  */
 extern SndRet SND_SetCdDaLev(SndLev, SndLev);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking a SndPan and a SndPan. libsgl has no body for it
- * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets the pan of the CD's two channels: 0 is the middle, 1 to 15 take the left output down 3 dB a step, and 17 to 31
+ * the right one. 15 and 31 leave only the other. The levels stay.
  *
- * @return A sndret; nothing in libsgl gives it a meaning yet.
+ * @return 0, or 1 when the driver's queue is full; the same call again then gives both.
  *
  * ### Example
  * @code{.c}
@@ -192,10 +190,9 @@ extern SndRet SND_SetCdDaLev(SndLev, SndLev);
  */
 extern SndRet SND_SetCdDaPan(SndPan, SndPan);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
  *
- * @return A sndret; nothing in libsgl gives it a meaning yet.
+ * @return A SndRet.
  *
  * ### Example
  * @code{.c}
@@ -204,10 +201,9 @@ extern SndRet SND_SetCdDaPan(SndPan, SndPan);
  */
 extern SndRet SND_StartVlAnl(void);
 /**
- * Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
  *
- * @return A sndret; nothing in libsgl gives it a meaning yet.
+ * @return A SndRet.
  *
  * ### Example
  * @code{.c}
