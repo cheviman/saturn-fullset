@@ -105,7 +105,7 @@
 #define DUAL_RECORD_WORDS	(DUAL_W_DONE + 1)
 // mic3d_dual_costs (#328) writes after the record, a step at DUAL_W_COSTS + k * DUAL_COSTS_WORDS, what the split
 // frame's hand-off cost (cpu/job.h's cpu_jobs_cost_get and cpu_jobs_slave_start_get), in FRT ticks:
-//	  DUAL_C_WAIT		the master waiting for the slave
+//	  DUAL_C_WAIT		the master waiting for the slave, its points of a mesh or its job
 //	  DUAL_C_MASTER_PURGE	the master purging the slave's results
 //	  DUAL_C_SLAVE_PURGE	the slave purging its jobs' argument blocks (its FRT)
 //	  DUAL_C_START		the slave's starts, from the master's notification (its FRT)

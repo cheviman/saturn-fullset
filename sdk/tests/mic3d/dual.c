@@ -6,9 +6,10 @@
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
  *                  costs) and shows them on page 1. Its scene can be one whose faces the slave leaves to the master
  *                  (MIC3D_DUAL_SCENE, #884), and then it counts them.
- *    Version:      0.3.2
+ *    Version:      0.4.0
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.2: the record has the slave's jobs, #600);
+ *    Modified:     24-12-2026 (0.4.0: the control whose slave works its points twice, and the pad's flag, #1003);
+ *                  24-12-2026 (0.3.2: the record has the slave's jobs, #600);
  *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.3: the control's pad starts when the master waits, #600);
  *                  24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
@@ -51,6 +52,8 @@
 #define DUAL_TITLE "mic3d_dual 0.1.0 (#115) CONTROL: stale job"
 #elif defined(MIC3D_DUAL_COSTS_PAD)
 #define DUAL_TITLE "mic3d_dual 0.2.0 (#328) COSTS, CONTROL: pad"
+#elif defined(MIC3D_DUAL_COSTS_POINTS)
+#define DUAL_TITLE "mic3d_dual 0.4.0 (#1003) COSTS, CONTROL: points"
 #elif defined(MIC3D_DUAL_COSTS)
 #define DUAL_TITLE "mic3d_dual 0.2.0 (#328) COSTS"
 #elif MIC3D_DUAL_SCENE == DUAL_SCENE_CUT
@@ -180,22 +183,28 @@ _slave_spin(uint32_t ticks)
 // The control's pad (CMakeLists.txt's mic3d_dual_costs_pad calls it on the slave after each job): DUAL_PAD_TICKS
 // of the slave's FRC from when the master waits for the job, so the wait grows by the whole pad. Since the slave
 // works out faces too (#871) its job ends before the master's part, and a pad from the job's end would lose what the
-// master still had to do, which no figure in the record says (#600). The master's wait has begun when its counter's
-// start changes (cpu_perf_start in cpu_job.c's _idle; the counters are on for the whole run). It is read through the
-// cache, which has no snoop function, and only every DUAL_PAD_POLL_TICKS, to leave the master the bus.
+// master still had to do, which no figure in the record says (#600). The master says it waits for the job from the
+// copy's _idle (dual_master_waits): the wait's counter doesn't tell, as libmic3d's wait for the slave's points counts in
+// it too (#1003). It is read through the cache, which has no snoop function, and only every DUAL_PAD_POLL_TICKS, to
+// leave the master the bus.
+static volatile uint32_t _master_waits;
+
+#define MASTER_WAITS	((volatile uint32_t *)((uintptr_t)&_master_waits | CPU_CACHE_THROUGH))
+
+void
+dual_master_waits(uint32_t waits)
+{
+	*MASTER_WAITS = waits;
+}
+
 void
 dual_slave_pad(void)
 {
-	static uint32_t seen;
-	const volatile cpu_perf_t * const wait = (const volatile cpu_perf_t *)
-	    ((uintptr_t)cpu_jobs_cost_get(CPU_JOBS_COST_MASTER_WAIT) | CPU_CACHE_THROUGH);
-
-	while (wait->start == seen) {
+	while (*MASTER_WAITS == 0) {
 		_slave_spin(DUAL_PAD_POLL_TICKS);
 	}
 
 	_slave_spin(DUAL_PAD_TICKS);
-	seen = wait->start;
 }
 #endif
 

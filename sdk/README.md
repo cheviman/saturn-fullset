@@ -1604,7 +1604,9 @@ come on top of this (the SDK milestone's issues).
    `dual.py --costs` prints the same, by step and as page 1 does. `mic3d_dual_costs_pad`, its control, holds the slave
    20,000 FRT ticks more in each job once the master waits for it: `dual.py --pad` checks against the costs disc
    beside it that the master's wait grew by those four pads, within 1%, and that its own work moved as its work alone
-   did. Given the costs disc itself it must fail:
+   did. Given the costs disc itself it must fail. The master's wait for a mesh's points (#871) counts in it since #1003,
+   77 us a step on the native: `mic3d_dual_costs_points`, whose slave works its points out twice, is its control
+   (`dual.py --points`), the wait 2273 us longer against 2297 more of the slave's and the master's own work the same:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -1614,6 +1616,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs.cue --costs
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_pad.cue --pad
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_points.cue --points
    ```
 
    The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
