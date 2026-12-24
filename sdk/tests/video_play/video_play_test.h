@@ -2,9 +2,9 @@
  *    Name:         video_play_test.h
  *    Description:  The video player test's numbers (#400): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/video_play.py. Only numbers: the script reads it too.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.2.0: OTHER, BUSY, FREE and PAL, #984); 22-12-2026
+ *    Modified:     24-12-2026 (0.3.0: TRIPS, #1022); 24-12-2026 (0.2.0: OTHER, BUSY, FREE and PAL, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -18,7 +18,8 @@
 // a video of 32,768 colours, whose bitmaps take all of VRAM. AVT_OTHER reads another file, a short piece and a long
 // one, while the video plays; AVT_BUSY starts a stream while the video plays, and the video while a stream does: both
 // must be refused; AVT_FREE, AVT_BUSY's control, asks for the stream with the video ended. AVT_PAL is AVT_PLAY for a
-// PAL console.
+// PAL console. AVT_TRIPS reads more of another file than the video can have ahead, with the least ring the player asks
+// for: the drive has to go back for the video, more than once. The slave decodes in it.
 #define AVT_PLAY		1
 #define AVT_CPUS		2
 #define AVT_SLAVE		3
@@ -31,6 +32,7 @@
 #define AVT_BUSY		10
 #define AVT_FREE		11
 #define AVT_PAL			12
+#define AVT_TRIPS		13
 
 // The video the script makes: 320x224 at 15 frames a second in 256 colours, its sound stereo noise at 44.1 kHz.
 #define AVT_WIDTH		320
@@ -40,6 +42,8 @@
 #define AVT_LONG_FRAMES		150
 // AVT_CONSOLE's: 20 s, with noise in the picture so that it takes all of its rate.
 #define AVT_CONSOLE_FRAMES	300
+// AVT_TRIPS's: 20 s, longer than its read takes.
+#define AVT_TRIPS_FRAMES	300
 
 // The work RAM the player is given.
 #define AVT_MEMORY		0xA0000
@@ -49,7 +53,8 @@
 #define AVT_STOPPED_FIELDS	30
 // AVT_LATE: the fields playing before the drive is held, and the fields it is held: enough to run out of what was
 // read ahead (in the CD block and work RAM, some 2.5 s) and of the sound in the feed.
-#define AVT_LATE_BEFORE		120
+// From field 90 the player of 0.1.1 showed a frame 3 s before its sound; from 120 it didn't (#1022).
+#define AVT_LATE_BEFORE		90
 #define AVT_LATE_HOLD		240
 // AVT_OTHER: the fields playing before each read of OTHER.BIN, and its sectors: a short one, and one longer than a frame's
 // time many times over, during both of which the sound must go on. The file's long words, from its first:
@@ -60,6 +65,10 @@
 #define AVT_OTHER_LONG		128
 #define AVT_OTHER_STEP		0x9E3779B1UL
 #define AVT_OTHER_FIRST		0x53454741UL
+// AVT_TRIPS: the fields playing before its read of OTHER.BIN, and its sectors: 3 s of a 2x drive alone, where the CD
+// block and the ring have some 2 s of the video.
+#define AVT_TRIPS_AT		180
+#define AVT_TRIPS_SECTORS	384
 // AVT_BUSY: the fields playing before the stream is asked for, and the fields a stream plays before the video is.
 #define AVT_BUSY_AT		120
 #define AVT_BUSY_STREAM		30
@@ -91,8 +100,8 @@
 #define AVT_P_STATS		2
 #define AVT_P_US_SUM		15
 #define AVT_P_US_MAX		16
-// After three plays' words. AVT_OTHER's: for each read, its answer, its wrong words, its microseconds and the player's
-// state after it.
+// After three plays' words. AVT_OTHER's and AVT_TRIPS's: for each read, its answer, its wrong words, its microseconds
+// and the player's state after it.
 #define AVT_W_OTHER		62
 #define AVT_W_OTHER_WORDS	4
 // AVT_BUSY's and AVT_FREE's: codec_stream_play()'s answer with the video there, whether the video went on, the stream's

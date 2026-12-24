@@ -1,9 +1,11 @@
 /**
  *    Name:         video_play.h
  *    Description:  The video player (#400): a video of codec/video.h with its sound, from the disc, on the screen.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.1.1: what another read and a pause of the drive do to the picture, #984); 22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: what another read takes on the console's drive, #1022);
+ *                  24-12-2026 (0.1.1: what another read and a pause of the drive do to the picture, #984);
+ *                  22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -53,9 +55,30 @@
  * One video plays at a time, and not with a stream of codec/stream.h: codec_video_play_start() answers
  * CODEC_VIDEO_PLAY_ERROR_BUSY while a stream plays, and codec_stream_play() answers CODEC_STREAM_ERROR_BUSY while a
  * video does. Another read of the disc while a video plays (a cd-block/read.h call, cdfs, opening another file) works
- * as during a stream: the sound goes on from what was read ahead, and the picture stops while the program is in the
- * call and goes on where the sound is, the frames in between skipped (#984: 128 sectors, 0.9 s on the native). Read
- * little pieces, a sector or some a field, to keep it moving.
+ * as during a stream: the sound goes on without a gap, and the picture stops while the program is in the call and goes
+ * on where the sound is, the frames in between skipped.
+ *
+ * The video goes first, so such a read is slow (#1022). The drive goes to the other file when the trip, there and
+ * back, fits in what the video has ahead, and reads ahead for the video before it when it doesn't; a read longer than
+ * that is done in several trips. At 170 KB/s with 44.1 kHz stereo a video takes 102 of the 150 sectors a second a 2x
+ * drive reads, and a trip costs 0.4 s of seeks to a file near it, 0.75 s to one some 15,000 sectors away and 1.4 s
+ * across the disc (the console's figures, cheviman/saturn-chevoz#284). On the native with that drive:
+ *
+ * | the read | the file | time |
+ * |---|---|---|
+ * | 4 sectors | near the video | 0.43 to 0.55 s |
+ * | 128 sectors (256 KB) | near the video | 3.2 to 3.3 s |
+ * | 384 sectors (768 KB) | near the video | 10.4 to 12.8 s, 60 to 74 KB/s |
+ * | 4 sectors | 15,000 sectors away | 0.62 s |
+ * | 128 sectors | 15,000 sectors away | 4.3 s |
+ * | 4 sectors | 200,000 sectors away | 3.4 s |
+ *
+ * So load what follows a cutscene before it, or little of it, from files next to the video on the disc
+ * (saturn_add_disc()'s DISC_ORDER). Finding a file reads the directory, at the start of the disc: find them before the
+ * video starts. Many calls cost more than one, since each may be a trip.
+ *
+ * What always fits is a trip of some 1.7 s, at that rate and with the ring of codec_video_play_memory_get(). With less
+ * memory, or a higher rate and a file at the other end of the disc, a read may still stop the sound: an underrun.
  *
  * After a pause of the drive long enough to run out of what was read ahead, the sound and the picture go on together
  * where they stopped, and while the ring and the sound's feed fill again some frames come late, up to 60 ms, none

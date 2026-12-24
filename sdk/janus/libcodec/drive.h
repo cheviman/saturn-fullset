@@ -3,9 +3,9 @@
  *    Description:  libcodec's own, not installed: a file's sectors read ahead from the disc while the program runs, for
  *                  what plays from it (stream.c, video_play.c). The CD block's partition, the drive's ranges, the
  *                  update's posted commands, the other reads meanwhile, and the sound driver's one init hook.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17, #487 and #951)
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: what a client has ahead, in time, for another read's trips, #1022); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -67,6 +67,11 @@ typedef struct drive_client {
 	void (*taken)(struct drive_client *client, uint32_t sector, uint32_t waits, uint32_t ends);
 	// The times it ran out, for another read that waits for it: it stops waiting when this grows.
 	uint32_t (*underruns)(const struct drive_client *client);
+	// The milliseconds it plays with what is read, if the drive leaves now and is back reading for it by then, or
+	// UINT32_MAX with nothing left to read; and the most ahead() can be. Another read goes to the drive when its trip
+	// fits in them (#1022). With ahead NULL it goes when the CD block has low sectors at least.
+	uint32_t (*ahead)(const struct drive_client *client);
+	uint32_t ahead_full;
 	// Whether it is playing: the drive reads for no other.
 	bool active;
 

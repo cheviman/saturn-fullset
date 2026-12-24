@@ -3,9 +3,11 @@
  *    Description:  The video player (#400): see video_play.h. A video's sectors read ahead into a ring in work RAM, its
  *                  sound decoded into a feed of the sound driver, its frames decoded into two work frames and copied to
  *                  two bitmaps that swap at a vertical blank, each at its time in the sound, from one call a field.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.1.1: after a pause of the drive the picture catches up first, #984); 22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: another read's trips fit in what is ahead, and the pictures are decoded
+ *                  meanwhile, #1022);
+ *                  24-12-2026 (0.1.1: after a pause of the drive the picture catches up first, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The file is read once, in order (drive.h), and two cursors walk the chunks in the ring: the sound's, ahead by
@@ -46,9 +48,11 @@
 #define UPDATE_SECTORS		2
 #define REFILL_SECTORS		4
 #define START_SECTORS		16
-// The sectors in the CD block below which the next range is asked for: 0.2 s at 235 KB/s, the drive's seek being some
-// 0.11 s (#34's console figures).
-#define SECTORS_LOW		24
+// The sectors in the CD block below which the next range is asked for: with 96 to read, which take a console's drive
+// 0.87 s with their Play (131 ms, cheviman/saturn-chevoz#284, and 7.7 ms each, #34) and play 0.94 at 205 KB/s. If the
+// drive is slower fewer are left, and the range is longer. It was 24, enough for a seek, but then another read found
+// 0.4 s less ahead, and had to wait for it (#1022).
+#define SECTORS_LOW		72
 // The ring of work RAM in sectors: what codec_video_play_memory_get() asks for is this many of the largest chunk and
 // RING_SPARE more; what start() takes at least is one of them and the spare. The sound's cursor is some 3 chunks ahead
 // of the picture's (a feed of 743 ms, 4 frames a chunk at 15 a second).
@@ -68,6 +72,11 @@
 #define CHUNK_TRIES		3
 // The sectors a chunk may take: a ring of RING_CHUNKS of them fits work RAM.
 #define CHUNK_SECTORS_MAX	200
+
+#define SECOND_MS		1000
+// What another read leaves the program for its own work, before the next update, of what the video has ahead: ours, 12
+// fields.
+#define RESERVE_MS		200
 
 // The time base of a video without sound: microseconds.
 #define SILENT_RATE		1000000U
@@ -171,6 +180,8 @@ static struct {
 	uint32_t frame_size;
 	uint8_t *ring;
 	uint32_t ring_size;
+	// The milliseconds a chunk plays.
+	uint32_t chunk_ms;
 
 	// The bytes of the sequence in the ring so far.
 	uint32_t put;
@@ -244,6 +255,11 @@ _Static_assert(CODEC_VIDEO_PLAY_SECTORS_AHEAD + CODEC_STREAM_READ_SECTORS <= 200
 
 static void _work(void);
 static uint8_t *_client_room(const drive_client_t *client);
+static uint32_t _elapsed(void);
+static uint32_t _clock(uint32_t ticks);
+static void _picture_follow(uint32_t now);
+static void _least(void);
+static bool _all_written(void);
 static bool _read_to(uint32_t position);
 static uint32_t _due(uint32_t frame);
 static uint32_t _voice_open(void *owner, qoa_feed_piece_t *piece);
@@ -411,12 +427,43 @@ _client_taken(drive_client_t *client, uint32_t sector, uint32_t waits, uint32_t 
 	_video.put += SECTOR_SIZE;
 }
 
-// What another read waits for goes on until the video runs out: an underrun of its sound, or a frame waited for.
+// What another read waits for goes on until the video runs out: an underrun of its sound, or, with no sound to come, a
+// frame waited for. While there is sound, a frame that waits is a drive that has to stay (#1022).
 static uint32_t
 _client_underruns(const drive_client_t *client)
 {
 	(void)client;
-	return (_video.sound ? _video.feed.underruns : 0) + _video.stats.waits;
+	return (_video.sound ? _video.feed.underruns : 0) + (_video.voice.ended ? _video.stats.waits : 0);
+}
+
+// The time some sectors play, as if every chunk were the largest.
+static uint32_t
+_sectors_ms(uint32_t sectors)
+{
+	return sectors * _video.chunk_ms / _video.file.info.sectors_max;
+}
+
+// How long the video plays with what is read, if the drive leaves now: the sound in the feed, or nothing for a silent
+// one, and the chunks past the one its cursor is in, less one: the last, half read, gives no sound until the drive is
+// back and has read the rest, which takes less than it plays. RESERVE_MS is left out too. What is left of the chunk the
+// cursor is in isn't counted.
+static uint32_t
+_client_ahead(const drive_client_t *client)
+{
+	if (_read_to((_video.file.sectors - 1) * SECTOR_SIZE)) {
+		return UINT32_MAX;
+	}
+
+	const bool sound = !_video.voice.ended;
+	const cursor_t * const front = sound ? &_video.voice : &_video.picture;
+	const int32_t bytes = (int32_t)(_video.put + client->reads.buffered * SECTOR_SIZE -
+	    (front->open ? front->next : front->chunk));
+	const uint32_t sectors = (bytes > 0) ? (uint32_t)bytes / SECTOR_SIZE : 0;
+	const uint32_t feed = sound ? scsp_sound_feed_ahead_get(&_video.feed) * SECOND_MS / _video.rate : 0;
+	const uint32_t ahead = feed + _sectors_ms(sectors);
+	const uint32_t cut = _video.chunk_ms + RESERVE_MS;
+
+	return (ahead > cut) ? ahead - cut : 0;
 }
 
 // ---------- The sound ----------
@@ -537,13 +584,21 @@ _takes(void)
 	return UPDATE_SECTORS;
 }
 
-// What another read's turn does: the drive's commands and the sound, not the picture.
+// What another read's turn does: the drive's commands, the sound, and the pictures decoded in time with it but not
+// shown. With the pictures still, the ring stayed full of theirs, and a read longer than the ring ran the sound out
+// with 168 sectors in the CD block (#1022).
 static void
 _work(void)
 {
+	const uint32_t now = _clock(_elapsed());
+
+	_least();
 	_video.drive.reads.takes = _takes();
 	__drive_step(false);
 	_sound_decode();
+	if (_video.state == CODEC_VIDEO_PLAY_PLAYING) {
+		_picture_follow(now);
+	}
 	__drive_take_allow(true);
 	__drive_finish();
 }
@@ -630,6 +685,31 @@ _silence_played(uint32_t pos)
 		}
 	}
 	return played;
+}
+
+// Whether a frame's sound comes out by the time pos is until. Its sample is in the feed after the silences that began
+// before it; one that isn't written yet has no time, since a silence may still come before it. With the video's time
+// alone, which stands still in a silence, the frame after one was shown while the silence lasted, up to 2.8 s before its
+// sound (video_play.py's late disc, #1022).
+static bool
+_sound_by(uint32_t frame, uint32_t until)
+{
+	uint32_t at = _due(frame);
+
+	if (_video.sound && at <= _video.written) {
+		at += _video.gap_played;
+		for (uint32_t i = 0; i < _video.gap_count; i++) {
+			if (at >= _video.gaps[i].start) {
+				at += _video.gaps[i].length;
+			}
+		}
+	} else if (_video.sound && !_all_written()) {
+		return false;
+	} else {
+		// Past the sound's end, or with none, the time goes on.
+		at += _video.pos - _video.position;
+	}
+	return until >= at;
 }
 
 // The video's time now, in units of rate: what the slot has played of the sound, or the time since the start.
@@ -1037,6 +1117,18 @@ _decode(bool behind)
 	}
 }
 
+// A frame whose time came and that _decode() just found not all read is counted, once.
+static void
+_wait_count(uint32_t now)
+{
+	if (_video.state == CODEC_VIDEO_PLAY_PLAYING && !_video.open && !_video.waited &&
+	    _video.released == _video.decoded && _video.decoded < _video.file.info.frames &&
+	    now >= _due(_video.decoded) && _video.back != BACK_COPYING) {
+		_video.stats.waits++;
+		_video.waited = true;
+	}
+}
+
 static void
 _picture(uint32_t now)
 {
@@ -1050,7 +1142,7 @@ _picture(uint32_t now)
 
 	// The swap, for the vertical blank nearest the frame's time.
 	if (_video.back == BACK_READY && _video.state == CODEC_VIDEO_PLAY_PLAYING &&
-	    now + blank + field / 2 >= _due(_video.back_frame) && _flip()) {
+	    _sound_by(_video.back_frame, _video.pos + blank + field / 2) && _flip()) {
 		const uint32_t due = _due(_video.back_frame);
 
 		flipped = true;
@@ -1078,14 +1170,29 @@ _picture(uint32_t now)
 		}
 	}
 
-	if (_video.state == CODEC_VIDEO_PLAY_PLAYING && !_video.open && !_video.waited &&
-	    _video.released == _video.decoded && _video.decoded < info->frames && now >= _due(_video.decoded) &&
-	    (!_video.picture.open || !_have(_video.picture.at, info->frame_bytes_max))) {
-		_video.stats.waits++;
-		_video.waited = true;
-	}
-
 	_decode(now + blank + 2 * field >= _due(_video.decoded));
+	_wait_count(now);
+}
+
+// The pictures while the program is in another read: decoded one ahead of the sound, and let go when the next one's
+// time comes, so the ring moves and the picture is in time when the read returns.
+static void
+_picture_follow(uint32_t now)
+{
+	_jobs_collect(false);
+	(void)_copying();
+	if (_video.back == BACK_READY && _video.back_frame + 1 < _video.file.info.frames &&
+	    now >= _due(_video.back_frame + 1)) {
+		_video.back = BACK_FREE;
+		_video.stats.skipped++;
+	}
+	if (_video.released != _video.decoded && _video.decoded < _video.file.info.frames &&
+	    now >= _due(_video.decoded)) {
+		_video.released = _video.decoded;
+		_video.stats.skipped++;
+	}
+	_decode(false);
+	_wait_count(now);
 }
 
 // ---------- The calls ----------
@@ -1251,6 +1358,9 @@ codec_video_play_start(const codec_video_play_file_t *file, void *memory, uint32
 	_video.frames[1] = (uint8_t *)base + _video.frame_size;
 	_video.ring = (uint8_t *)base + 2 * _video.frame_size;
 	_video.ring_size = (room - 2 * _video.frame_size - _tail_size(info)) & ~(uint32_t)(SECTOR_SIZE - 1);
+	// The mean of the frames a chunk, which are the same in all but the last (satvideo).
+	_video.chunk_ms = (uint32_t)((uint64_t)info->frames * SECOND_MS * info->rate_den /
+	    ((uint64_t)info->rate_num * _max(info->chunks, 1)));
 
 	_video.put = 0;
 	_video.picture = (cursor_t) { 0 };
@@ -1301,6 +1411,13 @@ codec_video_play_start(const codec_video_play_file_t *file, void *memory, uint32
 	_video.drive.room = _client_room;
 	_video.drive.taken = _client_taken;
 	_video.drive.underruns = _client_underruns;
+	// The CD block's sectors and the ring's, whose data the picture keeps until it is shown: what the feed is ahead is
+	// in it. Less what _client_ahead() doesn't count: two chunks, and the reserve.
+	const uint32_t most = _sectors_ms(CODEC_VIDEO_PLAY_SECTORS_AHEAD + _video.ring_size / SECTOR_SIZE);
+	const uint32_t cut = 2 * _video.chunk_ms + RESERVE_MS;
+
+	_video.drive.ahead = _client_ahead;
+	_video.drive.ahead_full = (most > cut) ? most - cut : 0;
 	_video.state = CODEC_VIDEO_PLAY_STARTING;
 	// The file's first chunk, after the header's sector.
 	__drive_client_start(&_video.drive, 1);
