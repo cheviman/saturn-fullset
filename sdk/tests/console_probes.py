@@ -42,6 +42,8 @@ PROBES = {
 		for kind in ("nrm", "scl"))),
 	"hires_clear": ("#589", (r"320x224 clear left +0 +\d+$", r"704x480 clear left ", r"8bit field 0  left ",
 		r"8bit field 1  left ", r"704x480 none  left 131072 ")),
+	"zone_cost": ("#712", (r"master alone: a write \d+\.\d\d, a zone \d+\.\d\d$", r"slave alone: a write ",
+		r"master, both: a write ", r"slave, both: a write ")),
 }
 
 
