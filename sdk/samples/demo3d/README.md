@@ -135,6 +135,26 @@ master has to spare: it is short because only the big meshes split.
 py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant f144=render.c:CONFIG_MIC3D_SPLIT_FACES_SHARE=144 --variant p144=render.c:CONFIG_MIC3D_SPLIT_POINTS_SHARE=144
 ```
 
+The meshes that split (`DEMO_SPLIT_POINTS`, #885), the same way, now that their faces split too: the tiles and the rings,
+as before.
+
+| Split from | Meshes that split | The master | The slave | On 36 |
+|---|---|---|---|---|
+| 50 points | none | 9.231 ms | 0 ms | +8.57 % |
+| 49 | the tiles | 8.725 ms | 2.586 ms | +2.62 % |
+| **36** | **and the rings (48)** | **8.502 ms** | 3.528 ms | |
+| 9 | and the obelisks | 9.037 ms | 4.013 ms | +6.29 % |
+| 6 | and the crystals | 9.038 ms | 4.013 ms | +6.30 % |
+| 5 | and the pyramids | 9.168 ms | 4.120 ms | +7.82 % |
+
+Each is slower than 36 in 4 of 4 placements. These 120 frames hardly draw a crystal. No mesh of the demo has from 10 to
+47 points, so where
+between them the split starts to pay isn't said here.
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 4 --split --variant t9=main.c:DEMO_SPLIT_POINTS=9
+```
+
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
 FNV-1a hash in the record (the four fixed tables and the commands, 32 bytes each). They must be the same frame by
