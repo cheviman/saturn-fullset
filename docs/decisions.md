@@ -16865,3 +16865,24 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
 - **A level's size is 2 r error / off,** r the radius of the model's sphere, by which `render_levels_pick` has its size, rounded down and always under the level before's; the last level is drawn however far. The error is 1 dot by default, a choice, and the margin an eighth, as in #705.
 - **All the levels are in the finest's arrays,** and their points in the order the coarsest uses them, so each mesh is of the first ones of one array: a level costs its polygons, normals and attributes, and a Gouraud table where its light came out new. `tlist_mesh_place` then places them all in one call, with `<SYMBOL>_LEVELS_POLYGONS`.
 - **A count is "at most",** since a row goes together: 100, 66 and 28 give 92, 66 and 24 on the test's cask. A count under the fewest is refused and not rounded up, so nobody believes in a level that isn't there. 4096 faces a model at most: the run looks at every face for each change, and the slowest model tried of that size took 17 s.
+
+### The functions' order comes from a trace and a simulated cache; two ways and a data order don't pay (#703, 24-12-2026)
+
+All on the native, `tests/bench` at 28b061b1b, master's draw, median over placements of the rest of the functions; the same
+pictures in every run. //? The console's: not measured.
+
+- **The order of the functions pays**: `cpu` 32.037 to 30.582 ms (-4.57 %, 8 of 8 placements), `mixed` 9.096 to 8.803
+  (-3.29 %, 8 of 8). It also takes away the noise: 1.54 ms between placements of `cpu` becomes 0.30.
+  demo3d, the master alone, its lists hash by hash: 9.490 to 9.274 ms (-2.28 %, 8 of 8), 0.47 ms between placements
+  becomes 0.01. An order made from the frames of its hold, before the flight, gave 9.266 (4 placements): as good.
+- **A profile's counts don't choose an order.** Hot functions first by their cycles: `cpu` 32.146 ms against the plain
+  orders' 31.959, no gain. How often a line runs doesn't say what ran between two times. Models of the cache on the counts
+  went with 16 measured orders at r 0.2 to 0.6; the cache simulated over a trace of the reads, at 0.97 (`cpu`, 28 orders).
+- **The two-way mode loses.** Two ways alone: `cpu` 38.464 ms against 30.578 (+25.8 %), `mixed` 10.281 against 8.802
+  (+16.8 %). With the draw's stack, the most read data of the frame, in the 2 KB it frees: 35.577 (+16.3 %) and 9.628
+  (+9.4 %). Simulated, with the 2 KB full of each frame's most read data wherever it is, which no program could place, and
+  the functions ordered for two ways, the misses only draw level: 4 % fewer in `cpu`, 2 and 4 % more in `mixed`. The code
+  a frame runs is as big as the cache, so it can't give half away. The slave couldn't read that RAM either. No code stays.
+- **The library's variables together at .bss's start lose too**: `cpu` 31.402 ms against 30.578 (+2.7 %), `mixed` 8.842
+  against 8.802. They then fall on the lines of the code that reads them. Searched as the functions are, their order would
+  take 4 % of the misses off, about 1 % of the time by the functions' rate (simulated, not measured): not worth a second list.

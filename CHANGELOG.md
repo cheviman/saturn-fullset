@@ -243,6 +243,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   own points, characters and light, and the `mesh_levels_t` that `render_levels_xform` takes, each level from the size
   at which it is `--level-error` dots (`LEVEL_ERROR`, 1) off the model; a count the model can't get to fails the build
   and says the fewest (#1015)
+- `saturn_add_disc(... FUNCTION_ORDER <file>)` and `saturn_add_program`'s: the program's functions in an order made
+  from the program itself, that misses the SH-2's cache less (#703). `tests/function_order.py` makes the file: it
+  traces what frames of the disc read on the native emulator, and the new `satsym order` finds the order on a
+  simulated cache. `bench.py` and `demo3d.py --layouts` take `--function-order` to measure one.
 
 ### Changed
 
