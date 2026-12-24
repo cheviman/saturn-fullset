@@ -6,22 +6,26 @@ Description:  Counts the command lists a disc sends to the VDP1 while the VDP1 i
               the two differ (#889).
 Version:      0.1.0
 Created:      24-12-2026
+Modified:     24-12-2026
 Author:       Sebastian Toyos
 
-What the native's --events says of a field, by the SH-2 master's own bus and interrupts: PTMR's writes (05D00004H: 1
-draws once, now; 2 draws at every change of frame buffers, ST-013-R3 4.3 p. 44), VBLANK-OUT (vector 41H), the draw's
-end (sprite end, vector 4DH) and the SCU's level 0 DMA, its write address (05FE0004H) and its start (05FE0010H). The
-VDP1 is drawing from a PTMR of 1, or from each VBLANK-OUT under a PTMR of 2, to the next draw end. A level 0 start
-whose write address is in VDP1 VRAM, below --tables, while it draws is counted.
+The native's --events has the SH-2 master's writes to the SCU's level 0 (its write address, 05FE0004H, and its start,
+05FE0010H) and its V-blank-in interrupt (vector 40H), on the master's cycle count; --zones has each of the VDP1's drawings
+and each V-blank in on one timeline. The V-blank in puts both on the same one, field by field. A level 0 start whose write
+address is in VDP1 VRAM, below --tables, inside a drawing is a list sent while the VDP1 reads the last one.
 
-//? The program must take the sprite end's interrupt, as Janus's vdp_sync does for every one of its programs, and send its
-//? list by SCU level 0; a list of a program that does neither isn't seen here.
+A list equal to the last one does no harm wherever it goes: what a program with a still picture counts here says nothing
+of its picture. --expect-none is for the ones whose list changes.
+
+//? A program that sends its list with something else than SCU level 0, Janus's, isn't seen here.
 
     py sdk/tests/list_race.py <disc.cue> [...] --fields 1200-1500 [--input FILE.json] [--expect-none | --expect-some]
         [emulator options]
 """
 
 import argparse
+import bisect
+import json
 import re
 import sys
 import tempfile
@@ -31,47 +35,65 @@ import framecheck
 
 EVENT = re.compile(r"^ev (irq l=(\d+) v=([0-9a-f]+)|w([124]) a=([0-9a-f]{8}) v=([0-9a-f]{8})) m=[0-9a-f]+ mc=(\d+)")
 
-PTMR = 0x05D00004
 D0W = 0x05FE0004
 D0EN = 0x05FE0010
+D0EN_START = 0x001
+D0EN_ENABLE = 0x100
 VDP1_VRAM = 0x05C00000
-VBLANK_OUT = 0x41
-SPRITE_END = 0x4D
+VBLANK_IN = 0x40
 
 
-def races(lines, tables):
-	"""(lists sent, those sent while the VDP1 drew, drawings that ended, fields) of the events' lines."""
-	ptmr = None
-	drawing = None
-	dst = None
-	lists = mixed = ends = fields = 0
-	for line in lines:
-		m = EVENT.match(line)
-		if not m:
-			continue
+def timeline(path):
+	"""(V-blank-in's time by frame, the VDP1's drawings as (start, end)), in microseconds, and the drawings' cycles a
+	microsecond, the SH-2's."""
+	blanks, drawings, rate = {}, [], None
+	for event in json.loads(Path(path).read_text(encoding="utf-8"))["traceEvents"]:
+		if event["name"] == "V-blank in":
+			blanks[event["args"]["frame"]] = event["ts"]
+		elif event["name"] == "VDP1 draw":
+			drawings.append((event["ts"], event["ts"] + event["dur"]))
+			if event["dur"] > 0:
+				rate = event["args"]["cycles"] / event["dur"]
+	return blanks, drawings, rate
+
+
+def irq_frames(times, last, field):
+	"""Each V-blank-in interrupt's frame, from the last one's back by the cycles between them: Janus's start keeps its
+	interrupts off for some fields, so there are fewer than frames and the first one isn't the first frame's."""
+	frames, frame = {}, last
+	for k in range(len(times) - 1, -1, -1):
+		frames[times[k]] = frame
+		if k:
+			frame -= max(1, round((times[k] - times[k - 1]) / field))
+	return frames
+
+
+def races(lines, tables, first, last, blanks, drawings, rate):
+	"""(lists sent, those sent inside a drawing) of the events' lines, of the frames first to last."""
+	starts = [d[0] for d in drawings]
+	events = [m for m in (EVENT.match(line) for line in lines) if m]
+	field = (blanks[last] - blanks[last - 1]) * rate
+	frames = irq_frames([int(m.group(7)) for m in events if m.group(2) and int(m.group(3), 16) == VBLANK_IN], last, field)
+	anchor = dst = None
+	lists = mixed = 0
+	for m in events:
+		cycles = int(m.group(7))
 		if m.group(2):
-			vector = int(m.group(3), 16)
-			if vector == VBLANK_OUT:
-				fields += 1
-				if ptmr == 2:
-					drawing = True
-			elif vector == SPRITE_END:
-				ends += 1
-				drawing = False
+			if int(m.group(3), 16) == VBLANK_IN:
+				anchor = cycles
 			continue
 		address, value = int(m.group(5), 16) & 0x07FFFFFF, int(m.group(6), 16)
-		if address == PTMR:
-			ptmr = value & 3
-			if ptmr == 1:
-				drawing = True
-		elif address == D0W:
+		if address == D0W:
 			dst = value & 0x07FFFFFF
-		elif address == D0EN and value & 0x100:
-			if dst is not None and VDP1_VRAM <= dst < VDP1_VRAM + tables:
-				lists += 1
-				# Before the first draw end or VBLANK-OUT of the window nothing is known.
-				mixed += 1 if drawing else 0
-	return lists, mixed, ends, fields
+		elif address == D0EN and value & D0EN_ENABLE and value & D0EN_START:
+			if anchor is None or frames[anchor] not in blanks or dst is None or not VDP1_VRAM <= dst < VDP1_VRAM + tables:
+				continue
+			lists += 1
+			at = blanks[frames[anchor]] + (cycles - anchor) / rate
+			k = bisect.bisect_right(starts, at) - 1
+			if k >= 0 and at < drawings[k][1]:
+				mixed += 1
+	return lists, mixed
 
 
 def main():
@@ -97,13 +119,15 @@ def main():
 	failed = False
 	with tempfile.TemporaryDirectory(prefix="janus-race-") as tmp:
 		for cue in args.cues:
+			zones = Path(tmp) / "zones.json"
 			_, lines, stderr = framecheck.run_emulator(run, Path(cue).resolve(), last + 1, Path(tmp) / "frame.png",
-				args.input, None, [f"--events={first}-{last}"])
-			lists, mixed, ends, fields = races(lines + stderr.splitlines(), args.tables)
+				args.input, None, [f"--events={first}-{last}", "--zones", str(zones)])
+			blanks, drawings, rate = timeline(zones)
+			lists, mixed = races(lines + stderr.splitlines(), args.tables, first, last, blanks, drawings, rate)
 			bad = lists == 0 or (args.expect_none and mixed != 0) or (args.expect_some and mixed == 0)
 			failed = failed or bad
 			print(f"{'FAIL' if bad else 'ok'} {Path(cue).stem}: {mixed} of {lists} lists sent while the VDP1 drew the last "
-				f"one ({fields} fields, {ends} draw ends)", flush=True)
+				f"one ({last - first + 1} fields)", flush=True)
 	return 1 if failed else 0
 
 

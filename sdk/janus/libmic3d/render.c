@@ -820,6 +820,14 @@ render_end(void)
 
     render->last_cmdt_count = cmdt_count;
 
+    /* From here on VDP1 VRAM is written: the subroutine's link, the list, the
+     * lights' tables. In double-density interlace the VDP1 draws them again
+     * every field, so they go once it has drawn this one (#890); in the other
+     * modes a program whose list changes takes a variable interval */
+    if (render->display.double_density) {
+        (void)vdp1_sync_draw_wait(cmdt_count);
+    }
+
     /* Where the erase reaches every row the clear polygon has none to paint
      * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
     const bool clear =

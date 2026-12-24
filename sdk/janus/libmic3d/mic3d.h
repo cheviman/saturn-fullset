@@ -85,7 +85,11 @@ __BEGIN_DECLS
  * mode or, with no character, with an RGB colour. Double-density interlace
  * takes Janus's automatic interval (vdp1_sync_interval_set(0), the default),
  * where every field draws its own lines of the same list: the program puts it
- * once, as in any other mode
+ * once, as in any other mode. There render_end waits for the VDP1 to draw the
+ * field before it sends the list (vdp1_sync_draw_wait, #890), so a field is of
+ * one list. A list the VDP1 can't draw in a field, with the time to send the
+ * next one, still comes out mixed, and cut short besides: a program there keeps
+ * its lists under a field
  *
  * In that automatic interval the VDP1 draws the list in its VRAM again at
  * every change of frame buffers (PTMR 10B, ST-013-R3 4.3, p. 44), fetching it
@@ -98,9 +102,6 @@ __BEGIN_DECLS
  * (render_mesh_xform) can go while the VDP1 draws the last list: they write
  * only work RAM, and render_end is what writes VDP1 VRAM, so vdp1_sync_wait
  * goes between the last mesh and render_end (#891, demo3d's loop) */
-/*? The other programs on libmic3d still take the automatic interval, and so
- *? does double-density interlace, where the mix is between the fields' lines:
- *? #890 */
 
 /** A frame holds as many commands (one for each face drawn, each quad of a cut
  * one, each piece and each command inserted) as the smaller of two limits

@@ -24,9 +24,10 @@
  *                  what an orthographic one does, in the display mode of its row of scene_mode_cases, with the
  *                  frame buffer that mode takes; MIC3D_MODE_CONTROL asks for what libmic3d must refuse, and
  *                  MIC3D_MODE_LATE sets the mode after some frames in another.
- *    Version:      0.11.3
+ *    Version:      0.11.4
  *    Created:      21-11-2026
- *    Modified:     22-12-2026 (0.11.3: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.11.4: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.11.3: the workarea has no z_values, #955);
  *                  01-12-2026
  *                  14-12-2026 (0.11.1: the colour RAM modes by vdp2/cram.h's names, #760)
  *                  18-12-2026 (0.11.2: a mode disc's list has the time it takes on the console, #524)
@@ -321,6 +322,8 @@ main(void)
 	vdp1_env_default_init(&env);
 	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
 	vdp1_env_set(&env);
+	// One drawing a list, as above: the first frames' lists change, and the automatic interval mixed them (#890).
+	vdp1_sync_interval_set(-1);
 #endif
 
 	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);

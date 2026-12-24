@@ -126,6 +126,8 @@ struct vdp1_state {
     /* #977. FCM was written alone for this change: the frame buffer that comes back to be drawn on is erased in the
      * display, a field before the change, and VBE's place no longer matters */
     unsigned int erase_asked:1;
+    /* #890. The automatic mode has a list, which the VDP1 draws every field from here on */
+    unsigned int auto_draws:1;
     int8_t frame_count;
     const struct vdp1_mode_table *current_mode;
 } __aligned(4);
@@ -600,6 +602,7 @@ vdp1_sync_interval_set(int8_t interval)
     }
 
     _state.vdp1.interval_mode = mode;
+    _state.vdp1.auto_draws = 0;
     _state.vdp1.change_late = 0;
     _state.vdp1.change_owed = VDP1_CHANGE_OWED_NONE;
     _state.vdp1.erase_asked = 0;
@@ -731,6 +734,80 @@ vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
     dma_handle->dnc = count * sizeof(uint16_t);
 
     _vdp1_dma_transfer(dma_handle);
+}
+
+/* #890. The command tables the SCU's DMA is counted to send in a line. The
+ * native sends 107 (2 bytes a cycle of the SH-2, 1708 of them a line at 320
+ * dots, 24-12-2026).
+ *? The console's rate isn't measured: this is under a sixth of that */
+#define VDP1_LINE_CMDTS     16
+/* VCNT jumps in the V blank, from the last lines of the display's count to the
+ * end of its 9 bits: from here up, the lines to VBLANK-OUT are 512 less it */
+#define VDP1_VCNT_JUMPED    400
+#define VDP1_VCNT_END       512
+/* The least lines of a field, NTSC's */
+#define VDP1_FIELD_LINES    262
+/* A count that goes back by more than this is a new field: the jump takes the
+ * count below back by a line on NTSC and by about fifty on PAL */
+#define VDP1_VCNT_BACK      100
+
+bool
+vdp1_sync_draw_wait(uint16_t count)
+{
+    volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
+
+    if ((_state.vdp1.interval_mode != VDP1_INTERVAL_MODE_AUTO) || (_state.vdp1.auto_draws == 0)) {
+        return true;
+    }
+
+    /* In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait) */
+    const uint16_t shift =
+      (((vdp2_ioregs->tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) ? 1 : 0;
+    /* A line for the DMA's setup, and one for the line this one started in */
+    const uint32_t lines_needed = (count / VDP1_LINE_CMDTS) + 2;
+
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(0);
+
+    uint32_t fields = 0;
+    uint32_t last_line = 0;
+    bool idle = false;
+
+    while (fields < 2) {
+        vdp2_tvmd_extern_latch();
+
+        const uint32_t vcnt = vdp2_tvmd_vcount_get() >> shift;
+        /* From VBLANK-OUT on, one count up to the next one */
+        const uint32_t line = (vcnt >= VDP1_VCNT_JUMPED) ? (vcnt - VDP1_VCNT_END + VDP1_FIELD_LINES) : vcnt;
+
+        if ((line + VDP1_VCNT_BACK) < last_line) {
+            fields++;
+        }
+        last_line = line;
+
+        /* Under the change's line CEF can still be the last field's (_vdp1_change_wait). A PAL field's 51 lines more, and
+         * the exclusive monitor's, are counted as gone before the jump: it can wait a field more than it must there */
+        if (line < VDP1_CHANGE_DONE_LINE) {
+            continue;
+        }
+
+        const vdp1_transfer_status_t status = vdp1_transfer_status_get();
+
+        if ((status.cef != 0) && ((line + lines_needed) <= VDP1_FIELD_LINES)) {
+            idle = true;
+            break;
+        }
+
+        /* The last field's drawing was cut by its change (BEF, ST-013-R3 p. 54): this list takes more than a field, so
+         * the VDP1 has no rest to wait for, and each field waited is one the program loses */
+        if ((status.cef == 0) && (status.bef == 0)) {
+            break;
+        }
+    }
+
+    cpu_intc_mask_set(sr_mask);
+
+    return idle;
 }
 
 void
@@ -1096,6 +1173,8 @@ _vdp1_mode_auto_dma(void)
     volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
 
     vdp1_ioregs->ptmr = VDP1_PTMR_AUTO;
+
+    _state.vdp1.auto_draws = 1;
 
     _state.vdp1.flags |= VDP1_FLAG_LIST_XFERRED;
 

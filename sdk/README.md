@@ -4371,6 +4371,16 @@ end and its callback run once, after it, since a level's end handler ignores an 
 python3 sdk/tests/dma_list.py build/sdk
 ```
 
+`list_race.py` (#890) counts a disc's command lists sent while the VDP1 still draws the last one, on the native: a field
+of those is half one list and half the other (#889). libmic3d's programs whose list changes take a variable interval, and
+double-density interlace, which needs the automatic one, waits in `render_end` (`vdp1_sync_draw_wait`): 0 lists each.
+Before, 301 of the viewer's 301 with the pad held, and 188 of `mic3d_mode20`'s 194:
+
+```
+python3 sdk/tests/list_race.py build/sdk/samples/viewer/viewer.cue --fields 1000-1300 --expect-none
+python3 sdk/tests/list_race.py build/sdk/tests/mic3d/mic3d_mode20.cue --fields 850-1050 --expect-none
+```
+
 Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give
 blocks from the second MB of work RAM, a TLSF pool of its own made on the first call, while `malloc` stays in high
 work RAM. With a CPU's stack top in low work RAM the heap is the part below that stack's end (its top less its

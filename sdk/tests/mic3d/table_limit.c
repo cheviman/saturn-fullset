@@ -4,9 +4,10 @@
  *                  right after the command tables, and inserts as many commands a frame as its row of table_limit.h
  *                  says, the most that fit or one more. table_limit.py checks the texture, the list and the frame,
  *                  or the assert libmic3d must stop on.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.1.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.1.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.1.1: the workarea has no z_values, #955);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -86,6 +87,11 @@ main(void)
 		_partitions_set();
 	}
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
+
 	if (LIMIT_CASE(CASE_AFTER_INIT) != 0) {
 		_partitions_set();
 	}

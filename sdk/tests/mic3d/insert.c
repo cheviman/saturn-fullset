@@ -4,9 +4,10 @@
  *                  frame. insert.py checks the command list and the frame they leave against what the VDP1 User's
  *                  Manual says each command has and draws. A split disc (#375, MIC3D_SPLIT) sets libmic3d to split
  *                  the meshes' points with the slave, which these commands have none of, and must leave the same.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -88,6 +89,11 @@ main(void)
 	vdp2_sync_wait();
 
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
+
 	render_perspective_set(SCENE_FOV_ANGLE);
 	render_far_level_set(SCENE_FAR_LEVEL);
 	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);

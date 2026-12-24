@@ -5,9 +5,10 @@
  *                  plane, every frame, with the depth cue's tables in VDP1 VRAM; each mesh with its flat lighting
  *                  rule and its depth cue's (#580). face_shade.py checks the command list. The controls are this
  *                  program linked with a copy of libmic3d's shade.c with one line changed (CMakeLists.txt).
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      08-12-2026
- *    Modified:     22-12-2026 (0.2.1: the workarea has no z_values, #955);
+ *    Modified:     24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
  *                  08-12-2026 (0.2.0: one light's level and the depth cue by a shift, #580)
  *    Author:       Sebastian Toyos
  */
@@ -109,6 +110,11 @@ main(void)
 
 	// The planes before the sort lists: render_sort_depth_set works the depth's scale out from them.
 	mic3d_init(&_workarea);
+
+	// One drawing a list: Janus's automatic interval draws it again every field, and the frame's list would come while
+	// it does (#890).
+	vdp1_sync_interval_set(-1);
+
 	render_perspective_set(SCENE_FOV_ANGLE);
 	render_near_level_set(SCENE_NEAR_LEVEL);
 	render_far_level_set(SCENE_FAR_LEVEL);

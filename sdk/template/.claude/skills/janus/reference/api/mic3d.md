@@ -40,7 +40,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Frame & Command List
 
-- `render_end()` — Finishes the frame: sorts accumulated commands, sets up VDP1 subroutine call, and sends the command list. Uses DIVU; not from an interrupt handler.
+- `render_end()` — Finishes the frame: sorts accumulated commands, sets up VDP1 subroutine call, and sends the command list. Uses DIVU; not from an interrupt handler. Take a variable interval first (`vdp1_sync_interval_set(-1)`): in the automatic one, the default, the VDP1 draws the list every field and a list sent meanwhile comes out mixed with the last. Double-density interlace needs the automatic one, and there `render_end` waits for the VDP1 itself.
 - `render_cmdt_count_get()` — Returns the number of commands the last `render_end` gave the VDP1 (0 before the first).
 - `render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)` — Inserts a command into the sort with screen bounds checking. Commands with four vertices are turned if vertex A is off-screen. Uses DIVU; not from an interrupt handler.
 - `render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)` — Inserts a command without screen bounds checking. Uses DIVU; not from an interrupt handler.
