@@ -1,14 +1,18 @@
 /**
  *    Name:         lamps.c
  *    Description:  A model's light from a list of lamps, with the shadows of its own faces (#957): satasset mesh --lamps
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: groups, #1010)
  *    Author:       Sebastian Toyos
  *
  *    The file, one statement a line, "#" to the end of the line a comment, the places in the model's own units:
  *      ambient r g b           the light everywhere, once; none when not given.
- *      lamp x y z r g b reach  a lamp, its colour, 1 the material's colour as it is where its light falls straight and
+ *      lamp x y z r g b reach [group]
+ *                              a lamp, its colour, 1 the material's colour as it is where its light falls straight and
  *                              near, and how far it reaches. A colour may pass 1: a lamp that is brighter near.
+ *                              Lamps that name one group, a C name, change together while the program runs (model.c says
+ *                              how, #1010).
  *
  *    The light on a corner is the ambient plus each lamp's colour by cos a (1 - d^2 / reach^2)^2, d how far the lamp is and
  *    a the angle between the corner's normal and the way to it: 0 from a right angle on, and at the reach, where it comes
@@ -22,6 +26,7 @@
  *    side only still stops a lamp.
  */
 
+#include <ctype.h>
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
@@ -55,6 +60,42 @@ lamps_fail(const char *path, int line, const char *why)
 	return 1;
 }
 
+// The number of a group by its name, a new one's when no lamp named it before. LAMP_NO_GROUP and the reason in why when
+// it can't be one.
+static int
+lamps_group(Lamps *lamps, const char *name, const char **why)
+{
+	size_t length = strlen(name);
+	int good = length < LAMP_GROUP_NAME && !isdigit((unsigned char)name[0]);
+	for (size_t i = 0; i < length; i++) {
+		good = good && (isalnum((unsigned char)name[i]) || name[i] == '_') && (unsigned char)name[i] < 0x80;
+	}
+	if (!good) {
+		*why = "a group is a C name of 24 characters or fewer";
+		return LAMP_NO_GROUP;
+	}
+	for (int g = 0; g < lamps->group_count; g++) {
+		if (strcmp(lamps->groups[g], name) == 0) {
+			return g;
+		}
+		// The header's macros are the names in capitals.
+		size_t same = 0;
+		while (same < length && toupper((unsigned char)name[same]) == toupper((unsigned char)lamps->groups[g][same])) {
+			same++;
+		}
+		if (same == length && lamps->groups[g][length] == '\0') {
+			*why = "two groups' names differ in capitals alone";
+			return LAMP_NO_GROUP;
+		}
+	}
+	if (lamps->group_count == LAMP_GROUPS_MAX) {
+		*why = "more groups than a list takes";
+		return LAMP_NO_GROUP;
+	}
+	memcpy(lamps->groups[lamps->group_count], name, length + 1);
+	return lamps->group_count++;
+}
+
 // One line of the list, without its comment.
 static int
 lamps_line(Lamps *lamps, const char *path, int line, char *text, int *ambient)
@@ -69,7 +110,16 @@ lamps_line(Lamps *lamps, const char *path, int line, char *text, int *ambient)
 	}
 	double numbers[LAMP_NUMBERS] = { 0.0 };
 	int count = 0;
+	int group = LAMP_NO_GROUP;
 	for (char *s = strtok(NULL, LAMP_BLANKS); s; s = strtok(NULL, LAMP_BLANKS)) {
+		if (lamp && count == LAMP_NUMBERS) {
+			const char *why = group == LAMP_NO_GROUP ? NULL : "a lamp is in one group at most";
+			group = why ? group : lamps_group(lamps, s, &why);
+			if (why) {
+				return lamps_fail(path, line, why);
+			}
+			continue;
+		}
 		char *end;
 		double v = strtod(s, &end);
 		if (*end != '\0' || !(fabs(v) <= LAMP_NUMBER_MAX)) {
@@ -81,7 +131,7 @@ lamps_line(Lamps *lamps, const char *path, int line, char *text, int *ambient)
 		count++;
 	}
 	if (count != (lamp ? LAMP_NUMBERS : LAMP_AMBIENT_NUMBERS)) {
-		return lamps_fail(path, line, lamp ? "a lamp is x y z r g b reach" : "ambient is r g b");
+		return lamps_fail(path, line, lamp ? "a lamp is x y z r g b reach, and a group if it has one" : "ambient is r g b");
 	}
 	const double *color = lamp ? &numbers[3] : numbers;
 	if (color[0] < 0.0 || color[1] < 0.0 || color[2] < 0.0) {
@@ -101,6 +151,7 @@ lamps_line(Lamps *lamps, const char *path, int line, char *text, int *ambient)
 	memcpy(item->at, numbers, sizeof(item->at));
 	memcpy(item->color, color, sizeof(item->color));
 	item->reach = numbers[6];
+	item->group = group;
 	return 0;
 }
 
@@ -200,7 +251,7 @@ wall_stops(const LampWall *wall, const double *from, const double *to)
 
 void
 lamps_light(const Lamps *lamps, const LampWall *walls, int wall_count, int face, const double *at,
-	const double *centre, const double *normal, double *out)
+	const double *centre, const double *normal, int without, double *out)
 {
 	double from[3];
 	for (int k = 0; k < 3; k++) {
@@ -209,6 +260,9 @@ lamps_light(const Lamps *lamps, const LampWall *walls, int wall_count, int face,
 	}
 	for (int i = 0; i < lamps->count; i++) {
 		const Lamp *lamp = &lamps->items[i];
+		if (without != LAMP_NO_GROUP && lamp->group == without) {
+			continue;
+		}
 		double way[3];
 		minus(lamp->at, at, way);
 		double far2 = dot(way, way);

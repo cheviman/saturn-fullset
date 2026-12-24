@@ -236,7 +236,8 @@
 #   	[OPTIMIZE_MATERIAL <material> <level>...] # mesh: a material's own level, over OPTIMIZE's
 #   	[WARP <pixels>]                   # mesh: how far two textured triangles may move their picture in one quad, 0.5
 #   	[LAMPS <file>])                   # mesh: the light of a list of lamps, with the model's own shadows, in its faces'
-#   	                                  # Gouraud tables (#957; tools/asset/lamps.c says the file)
+#   	                                  # Gouraud tables (#957; tools/asset/lamps.c says the file); the lamps
+#   	                                  # that name a group change while the program runs (#1010, lamp_group_set)
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
