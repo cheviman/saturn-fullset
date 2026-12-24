@@ -4,9 +4,9 @@
  *                  sdk/tests/bench.py, which reads this file: the scenes, what each one draws, and the record the disc
  *                  leaves in VDP2 VRAM. Lengths are whole units of libmic3d's world, angles are angle_t steps, 65536 a
  *                  turn, times are ticks of the FRT.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: every load begins at the same place of the drive's step, #698)
  *    Author:       Sebastian Toyos
  *
  *    The scenes don't change once a baseline is committed with them: a change here is another benchmark, so it moves
@@ -16,7 +16,7 @@
 #ifndef BENCH_H
 #define BENCH_H
 
-#define BENCH_VERSION		1
+#define BENCH_VERSION		2
 
 // ---------- The scenes, in the order they run ----------
 #define BENCH_SCENE_CPU		0	// many small lit meshes, few dots each: the transform, the light and the sort
@@ -98,6 +98,10 @@
 
 // ---------- load ----------
 // The files (load.c has their names): each loaded whole with fs_load() and its bytes hashed after, outside its time.
+// The drive gives a sector every 6.67 ms (2x) whenever it is asked, so a read waits for what is left of the step it begins
+// in: a file's time took up to a whole step from what the program did before it, the hash too, which isn't timed. The
+// hash 0.7 to 0.9 ms faster, for its place in memory alone, made the next file as much slower (#698). So load.c reads the
+// sector before the file first, not timed, and the load begins as that one comes.
 #define BENCH_LOAD_FILES	11
 
 // ---------- The record ----------

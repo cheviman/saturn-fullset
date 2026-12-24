@@ -3734,7 +3734,9 @@ scenes on our libraries and our own assets, and `tests/bench.py`, which runs it 
 
 Each drawn scene is 64 frames of a path that goes by frames drawn, not by time, so a slower build draws the same
 pictures. A frame gives the master's time drawing (`draw`: libmic3d's calls, `render_end` and the texture's copies) and
-in all (`work`), the slave's, the VDP1's, the fields it took, commands, faces, bytes copied and memory.
+in all (`work`), the slave's, the VDP1's, the fields it took, commands, faces, bytes copied and memory. A file of `load`
+begins as the sector before it comes, which is read first and not timed: the drive gives one every 6.67 ms, and a read
+waits for what is left of the step it begins in, so without that a file's time had in it whatever ran before.
 
 A change is measured against the discs kept from before it, or against a build of another tree:
 
