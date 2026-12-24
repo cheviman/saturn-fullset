@@ -38,6 +38,8 @@ PROBES = {
 		+ (r" ist -?\d+ dma \d+ to \d+ end -?\d+", r"control: dma -1 end -1 copied 0$")),
 	"list_clear": ("#844", (r"none +\d+ +\d+ over none 0", r"cover +\d+ +\d+ over none [1-9]",
 		r"full +\d+ +\d+ over none [1-9]", r"the V blank \d+")),
+	"srca_align": ("#965", tuple(r"%s +%s +0( +\d+){3}$" % (mode, kind) for mode in ("4bank", "4lut", "8bank", "16rgb")
+		for kind in ("nrm", "scl"))),
 }
 
 
