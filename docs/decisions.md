@@ -16934,3 +16934,20 @@ pictures in every run. //? The console's: not measured.
 
 ### The emulator of the pin is cad81ca2 (#878, 24-12-2026)
 - It has the fonts of the window among the sources CMake names, so the package asks for their licences, and the console drive's seek times (saturn-chevoz#284): programs start 7 frames later than with 29c9953e.
+
+### The CD's level is measured by a DSP program made for the bands asked for (#1005, 24-12-2026)
+
+- No CPU reads the CD's digital input (EXTS, ST-077-R2 p. 107), so the SCSP's DSP measures it and leaves the levels in
+  EFREG, which both CPUs read. The sound driver has nothing of this: #999 changes a slot's pitch.
+- A level is the mean absolute value, not the mean square: in the DSP's 24 bits a square leaves half the decibels. An
+  absolute value has no step of its own: |x| = x - 2 min(x, 0), and min(x, 0) comes out of what TEMP holds, 24 bits, after
+  adding 1.0. That 1.0 is a word a first program reads into MEMS from sound RAM (0x3FE, the 68000's vector 255, borrowed
+  for less than a millisecond and put back), so the meter itself takes no sound RAM and makes no access to it. ST-077-R2
+  p. 107 gives MEMS as written by the CPU too: the native doesn't take that write, and the console hasn't been asked.
+- A band is a state-variable filter whose input is scaled by its damping: a tone at its centre comes out whole. 11 steps with its
+  mean, so 10 bands and the two channels are 125 of the 128. The filters take half the sound: with it whole, a full-scale
+  7300 Hz tone read 12,767 in the 4000 Hz band instead of 14,062, its "high" past what TEMP holds.
+- `fix16_sin()` isn't used for the coefficients: its table gave the 40 Hz band a coefficient of 0, and `fix16_sin_trunc()` brings 32 KB.
+- Ours says the level in the sample's units. SGL's face and its range wait for #1004.
+- `//?` The microprogram's bit fields are the native's (`ScspEngine::_decodeDsp`): ST-077-R2 has no table of them.
+  `tests/cd_level --keep` leaves a disc that shows the levels, for the console.

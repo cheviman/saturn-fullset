@@ -253,6 +253,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   lights', and work out again only the ones that moved or changed (#958).
 - `"from": "program"` in an `expected.json`: `janus check` and `framecheck.py` count its `frames` from the frame the
   program starts in, so a check of a picture that moves holds when the boot's length changes (#1017).
+- Janus: the level of the CD's sound, whole and by up to 10 bands, measured by the SCSP's DSP: `scsp_cd_level_start()`
+  and `scsp_cd_level_get()` (`scsp/cd_level.h`). No sound RAM and no 68000 time (#1005).
+- `tests/examples.py` takes the libyaul-examples checkout as `--examples DIR`, and refuses a folder that isn't one
+  (#88).
 
 ### Changed
 
