@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.5
+	Version:      0.1.6
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -234,6 +234,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `texture_cache_end_t` — `TEXTURE_CACHE_END_LOW` or `TEXTURE_CACHE_END_HIGH`: the region's first byte up, or its last byte down.
 - `texture_cache_add_end(cache, key0, key1, key2, size, end)` — places it from that end: in the first run of gaps and unkept textures that holds it, evicting only what lies there; NULL (and nothing evicted) when no run does. For textures of two kinds, the long-lived from one end and the short-lived from the other: with `texture_cache_add` the long-lived scatter, and large ones then find no room. With one kind use `texture_cache_add`, which evicts the oldest. Cost: a walk of the textures between that end and the place. Microseconds at 150 and 600 textures, on the emulator (#988, the same script; //? the console hasn't run it): 51 and 50 into a gap at its end, 88 and 88 evicting what lies there, 306 and 1078 into a gap behind every texture, the records in high work RAM; 67 and 64, 109 and 109, 803 and 3038 in low.
 - `texture_cache_remove(cache, texture)` — takes one out, kept or not.
+- `texture_cache_above(cache, texture)` — the texture just above in VRAM, or the lowest with NULL; NULL at the end.
 - `texture_cache_stats_get(cache, stats)` — the counts and the largest gap; walks every texture held, so not each frame.
 
 ## Sprite Format (VDP2 sprite type and colour)

@@ -18,7 +18,7 @@ come on top of this (the SDK milestone's issues).
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1349,6 +1349,23 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors.cue
    py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors_control.cue --control
+   ```
+
+   A scene can have more textures than VDP1 VRAM holds (#700, `mic3d/texture_set.h`): they live in work RAM and are
+   loaded while they are drawn, those that cover most of the screen first and up to so many bytes a frame, and what
+   doesn't fit is drawn with a version of itself of 32 bytes. `mic3d_textures` draws a wall of 96 pictures, 768 KB where
+   there are 431, from near one end of it to all of it on the screen, and then its first row forward. After each frame
+   the words of every picture are read back from where its list says, and again once the next frame has loaded;
+   `textures.py` checks that all of them were its own, the cap, that the loads stop, that the row that comes forward
+   ends whole, and that two runs give the same pictures. The control keeps no picture of the last list, and its loads
+   must go over some. On the native (24-12-2026), 60 loads of 480 KB, 53 of the 96 whole at the end, none wrong.
+   Choosing costs the master about 1,000 cycles for a mesh with one texture, the test of whether it is in view included:
+   4.7 ms for the wall's 96 with 43 that don't fit, and 0.9 ms more than the bare `texture_cache` in the benchmark's
+   texture scene, whose pictures are the same (`bench.py build/sdk --scene texture --define scenes.c:BENCH_TEX_SET=1`):
+
+   ```
+   py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures.cue
+   py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures_control.cue --control
    ```
 
    satasset puts a model in fewer VDP1 commands (#699, `saturn_add_asset`'s `OPTIMIZE`): triangles in pairs, flat quads
@@ -5925,6 +5942,20 @@ forgotten. `LIBLAYER2D` points the test at another copy of the layer:
 cmake -S sdk/tests/texture_cache -B build/texture_cache
 cmake --build build/texture_cache --config Release
 ctest --test-dir build/texture_cache -C Release --output-on-failure
+```
+
+The check of libmic3d's texture sets (`mic3d/texture_set.h`, #700), built on the PC over that cache: the test's memory
+stands for VDP1 VRAM and every load is written at once, the worst the hardware can do to the list being drawn. After each
+frame every texture drawn is read from where the list says and must be its own dots, or its own small version, for that
+frame's list and for the last one's. On top of it, what is evicted and in what order, the cap a frame, a full DMA queue,
+which textures give their places when a frame's don't fit, and that a scene that stays the same stops loading. Its eight
+controls change a line of the set each: a frame less kept, no order, no cap, no place given, no margin, a loading frame
+left in the order it loaded, a texture no longer needed left in the list, and half the room asked for:
+
+```
+cmake -S sdk/tests/texture_set -B build/texture_set
+cmake --build build/texture_set --config Release
+ctest --test-dir build/texture_set -C Release --output-on-failure
 ```
 
 What the texture cache costs: `texture_cache_cost.py` builds a disc that times `texture_cache_add` with 100, 400 and

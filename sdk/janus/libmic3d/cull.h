@@ -3,9 +3,10 @@
  *    Description:  libmic3d's cull of a whole mesh (#870, #702): render_mesh_xform asks it, with the mesh's bounding
  *                  sphere and its world matrix, whether anything of the mesh can be drawn, before a point is
  *                  transformed. Each test is a RENDER_CULL_* option (render_cull_set).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.3.0: what the quick test is told, #698);
+ *    Modified:     24-12-2026 (0.4.0: the test without the count, #700);
+ *                  24-12-2026 (0.3.0: what the quick test is told, #698);
  *                  24-12-2026 (0.2.0: what the occluders and the portals take, #702)
  *    Author:       Sebastian Toyos
  */
@@ -41,6 +42,8 @@ void __cull_camera_changed(bool shared);
 // Whether anything of the mesh can be drawn with this world matrix, by the options on. Counts the mesh either way, and
 // asks first whether the display mode changed (__render_display_check).
 bool __cull_mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
+// The same answer for a mesh that isn't being drawn yet: the frame's counts stay as they were (#700).
+bool __cull_mesh_asked(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
 // The frame's end (render_end): the counts since the last one become what render_mesh_stats_get gives.
 void __cull_frame_end(void);
 // The options on, for what gives the tests something to test (occlude.c).

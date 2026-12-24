@@ -3,14 +3,16 @@
  *    Description:  libmic3d's levels of detail (#705): a model given as several meshes, the finest first, and the one
  *                  drawn chosen by the dots the model takes on the screen at its distance, with a margin so that one
  *                  at a threshold doesn't go back and forth between two.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: the scale is the texture sets' too, #700)
  *    Author:       Sebastian Toyos
  */
 
 #include <assert.h>
 
 #include "internal.h"
+#include "level.h"
 
 // 1.0 in fix16, its square as a row's length squared has it (2^32 a unit), and how far off it a rotation's rows come
 // out: fix16's steps (cull.c, CULL_STRETCH_SLACK).
@@ -19,8 +21,6 @@
 #define LEVEL_ONE_SLACK		(64ULL << 16)
 
 static_assert(LEVEL_MARGIN_ONE == 256);
-
-static uint32_t _scale_calculate(const fix16_mat33_t *rotation);
 
 const mesh_t *
 render_levels_pick(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)
@@ -53,7 +53,8 @@ render_levels_pick(const mesh_levels_t *levels, const fix16_mat43_t *world_matri
 	// orthographic camera, s its dots a unit. It is under t dots when 2 r D < t w: no division, both sides in 2^32 a
 	// unit. r and D are under 2^31, t under 2^16, w under 2^31, and the margin's sum under 2^9: every product is under
 	// 2^64.
-	const uint64_t radius = ((uint64_t)(uint32_t)bound->radius * _scale_calculate(&world_matrix->rotation)) >> 16;
+	const uint64_t radius =
+	    ((uint64_t)(uint32_t)bound->radius * __level_scale_calculate(&world_matrix->rotation)) >> 16;
 	const uint64_t size =
 	    2 * min(radius, (uint64_t)INT32_MAX) * (uint32_t)(perspective ? render->screen_distance : render->ortho_size);
 	const fix16_t depth = perspective ? -view.z : LEVEL_ONE;
@@ -95,8 +96,8 @@ render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matr
 
 // How many times its size a matrix draws a mesh, in fix16: its longest row's length, which is a scale's own and the
 // most along an axis of a stretch. A rotation's is 1 but for fix16's steps, and is told without the root.
-static uint32_t
-_scale_calculate(const fix16_mat33_t *rotation)
+uint32_t
+__level_scale_calculate(const fix16_mat33_t *rotation)
 {
 	uint64_t longest;
 	longest = 0;

@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.5.0
+	Version:      0.6.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.5.0: lamp_group_set, #1010),
+	Modified:     24-12-2026 (0.6.0: texture sets, #700),
+	              24-12-2026 (0.5.0: lamp_group_set, #1010),
 	              24-12-2026 (0.4.0: tlist_mesh_place, #704),
 	              24-12-2026 (0.3.0: the cull of a whole mesh, #870),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
@@ -13,7 +14,7 @@
 
 # libmic3d: the calls
 
-From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h`, `mic3d/texture_set.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Initialization & Camera
@@ -66,6 +67,12 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `tlist_set(const texture_t *textures, uint16_t count)` — Sets the texture list; NULL clears the count.
 - `tlist_get()` — Returns the current texture list pointer.
 - `tlist_mesh_place(texture_t *textures, uint32_t textures_count, attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base, uint16_t color_bank)` — Gives a satasset mesh's textures, lookup tables and colour bank their places in VDP1 VRAM and colour RAM. Call once per place.
+- `<mic3d/texture_set.h>`, more textures than VDP1 VRAM holds (`LIBRARIES mic3d layer2d`): they live in work RAM or the RAM cartridge and are loaded while they are drawn. What doesn't fit is drawn with a 32-byte version of itself; no frame waits or stops. A frame: `texture_set_frame_begin`, a `texture_set_mesh_need` a mesh, `texture_set_frame_load`, then the meshes. Lookup tables stay where the program put them.
+- `texture_set_init(set, config)` — `texture_set_config_t`: the region, the `texture_t` list given to `tlist_set`, a `texture_source_t` (data, bytes) and two records a texture, `upload_max` bytes a frame. -1 when the region is too small.
+- `texture_needs_make(mesh, needs, needs_max)` — Once a mesh: its textures and how much of it each covers. The mesh needs its sphere.
+- `texture_set_mesh_need(set, mesh, needs, needs_count, world_matrix)` — The frame needs that mesh's textures, by its size on the screen. False when the mesh is out of view: it needn't be drawn.
+- `texture_set_need(set, texture, dots)` — One texture, by the dots it covers; 0 dots loads it ahead, after every other.
+- `texture_set_frame_load(set)` — Chooses, loads and writes the list. `texture_set_stats_get(set)` — needed, resident, loaded, loaded_bytes, evicted, small, delayed, no_room, bytes_used.
 - `lamp_group_set(const lamp_table_t *tables, uint32_t count, vdp1_vram_t vram_base, uint32_t level)` — Gives a group of a mesh's baked lamps its level, 0 off to `LAMP_LEVEL_MAX` as baked: writes the group's lookup tables, a fixed count of words. Call it when the VDP1 isn't drawing: after `vdp1_sync_wait()`, before the next `vdp1_sync_render()`.
 - `tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count)` — Sets texture pieces by slot; NULL clears.
 - `tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns, uint32_t rows, vdp1_vram_t vram_base)` — Cuts a character into pieces. Asserts if columns/rows don't divide into whole dots. Returns bytes used.

@@ -16,6 +16,8 @@ LIB_SRCS:= \
 	slave.c \
 	sort.c \
 	state.c \
+	texture_need.c \
+	texture_set.c \
 	tlist.c
 
 INSTALL_HEADER_FILES:= \
@@ -25,6 +27,7 @@ INSTALL_HEADER_FILES:= \
 	./mic3d/:workarea.h:./mic3d/ \
 	./mic3d/:shade_rules.h:./mic3d/ \
 	./mic3d/:model_draw.h:./mic3d/ \
+	./mic3d/:texture_set.h:./mic3d/ \
 	./:mic3d.h:./ \
 
 USER_FILES:= \

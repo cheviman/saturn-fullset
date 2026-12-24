@@ -32,9 +32,10 @@
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
-# Version:      0.24.0
+# Version:      0.25.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
+# Modified:     24-12-2026 (0.25.0: the texture set's discs, #700),
+#               24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
 #               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
 #               24-12-2026 (0.22.0: the deferred faces' discs, #884),
 #               24-12-2026 (0.21.0: the hide discs, #702),
@@ -529,6 +530,18 @@ foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
 endforeach()
 target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
 target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
+
+# libmic3d's texture sets (#700): textures.c draws a wall of pictures larger than VDP1 VRAM, and textures.py checks that
+# each one drawn had its own dots there, what each frame loaded, and that two runs are the same. The control keeps no
+# picture of the last list. ../texture_set checks the set's choices on the PC.
+foreach(_disc IN ITEMS mic3d_textures mic3d_textures_control)
+	saturn_add_disc(${_disc}
+		SOURCES textures.c
+		LIBRARIES mic3d layer2d
+		IP_TITLE "SATURN-FULLSET MIC3D TEXTURES"
+	)
+endforeach()
+target_compile_definitions(mic3d_textures_control PRIVATE MIC3D_TEXTURES_CONTROL=1)
 
 # libmic3d's occluders and portals (#702): hide.c draws hide.h's steps with their tests and without them, and hide.py
 # checks that the two pictures, read from the VDP1's frame buffer, are the same dot for dot. The control gives libmic3d
