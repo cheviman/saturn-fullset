@@ -3822,8 +3822,10 @@ python3 sdk/tests/cjson.py build/sdk
 ```
 
 An extended standard library builds against Janus with a Saturn platform and its own tests pass (#95): libGimbal
-(MIT), taken from the fork cheviman/libgimbal, branch saturn, a checkout given as `--libgimbal DIR` with its three
-submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
+(MIT), the fork cheviman/libgimbal, branch saturn, at the commit the submodule
+[`tests/libgimbal/libgimbal`](tests/libgimbal) pins (#845), with its own three submodules tinycthread, tiny-regex-c and
+lz4 (`git submodule update --init --recursive sdk/tests/libgimbal/libgimbal`); `--libgimbal DIR` takes another
+checkout of it. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
 `CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
 libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
 do; its atomics are Janus's `__atomic_*` calls (#497). Loads of
@@ -3846,7 +3848,7 @@ registers libGimbal's types against the same program without the call: `.text` +
 `.data` +1,968, `.bss` +960; the type registry's init takes 55 heap blocks, 15,244 bytes, for 19 types.
 
 ```
-python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
+python3 sdk/tests/libgimbal.py build/sdk
 ```
 
 A library that brings its own CMake, added with `add_subdirectory`, makes its targets with the toolchain alone, so
@@ -3886,7 +3888,7 @@ not confirmed (the script's header says why). The script tries CMake's default c
 and `clang++` with libc++, each with a one-line test compile, and fails in one line when none has `<print>`.
 
 ```
-python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
+python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --cglm <cglm>
 ```
 
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`

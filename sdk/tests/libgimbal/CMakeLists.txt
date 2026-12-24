@@ -2,16 +2,17 @@
 # Description:  libGimbal's own unit tests on Janus (#95): the fork's GimbalTests, built by the fork's CMake with its
 #               Saturn platform (GBL_SATURN) into one disc, whose report goes out through printf and --sci-out.
 #               sdk/tests/libgimbal.py configures it, runs the disc and compares the report with the host's.
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      05-12-2026
-# Modified:     08-12-2026
+# Modified:     24-12-2026 (0.4.0: the fork is the submodule libgimbal/ unless LIBGIMBAL_DIR, #845),
+#               08-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/cjson is the same): SATURN_SDK is the repository's sdk/ folder, added
-# as subdirectory, and LIBGIMBAL_DIR is a checkout of the fork (cheviman/libgimbal, branch saturn) with its three
-# submodules (tinycthread, tiny-regex-c, lz4).
+# as subdirectory. The fork (cheviman/libgimbal, branch saturn) is the submodule libgimbal/ beside this file, with its
+# own three (tinycthread, tiny-regex-c, lz4); LIBGIMBAL_DIR names another checkout of it (#845).
 #   cmake -S sdk/tests/libgimbal -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
-#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DLIBGIMBAL_DIR=<fork>
+#   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build>
 #   	-DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 # LIBGIMBAL_CONTROL=ON builds the control instead (below).
 
@@ -21,9 +22,10 @@ project(libgimbal_suite LANGUAGES C CXX ASM)
 if(NOT SATURN_SDK)
 	message(FATAL_ERROR "SATURN_SDK is not set: the repository's sdk/ folder")
 endif()
-if(NOT LIBGIMBAL_DIR OR NOT EXISTS "${LIBGIMBAL_DIR}/lib/lib/lz4/lib/lz4.c")
+set(LIBGIMBAL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libgimbal" CACHE PATH "The libGimbal fork's checkout")
+if(NOT EXISTS "${LIBGIMBAL_DIR}/lib/lib/lz4/lib/lz4.c")
 	message(FATAL_ERROR "LIBGIMBAL_DIR is not a checkout of the fork with its submodules: "
-		"git clone -b saturn https://github.com/cheviman/libgimbal && git submodule update --init")
+		"git submodule update --init --recursive sdk/tests/libgimbal/libgimbal")
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
