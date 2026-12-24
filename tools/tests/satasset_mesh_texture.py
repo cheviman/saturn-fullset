@@ -3,9 +3,10 @@
     Description:  Reference for satasset's textured mesh faces (#140): the rectangle of whole pixels a
                   face's four texture coordinates name, the character words cut from it and the VDP1
                   command that draws it. Independent of satasset's C code, written from model.c's spec.
-    Version:      0.1.0
+                  check() runs satasset_mesh_colors.py's cases, the characters of 16 and 256 colours (#704).
+    Version:      0.2.0
     Created:      21-11-2026
-    Modified:     21-11-2026
+    Modified:     24-12-2026 (0.2.0: check, #704)
     Author:       Sebastian Toyos
 """
 
@@ -171,3 +172,9 @@ def texture_entry(offset_words, w, h):
 def ctrl_of(flip):
 	"""CMDCTRL of a textured face: jump assign and distorted sprite, with the character's flips."""
 	return CTRL_JUMP_ASSIGN | CTRL_DISTORTED | flip
+
+
+def check(run, tmp):
+	"""satasset_mesh.py's hook, for what this reference doesn't say byte for byte: the colour modes with a table (#704)."""
+	import satasset_mesh_colors
+	return satasset_mesh_colors.check(run, tmp)

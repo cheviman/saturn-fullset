@@ -2,9 +2,11 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.2.0
+	Version:      0.4.0
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
+	Modified:     24-12-2026 (0.4.0: tlist_mesh_place, #704),
+	              24-12-2026 (0.3.0: the cull of a whole mesh, #870),
+	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->
 
@@ -39,7 +41,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Frame & Command List
 
-- `render_end()` — Finishes the frame: sorts accumulated commands, sets up VDP1 subroutine call, and sends the command list. Uses DIVU; not from an interrupt handler.
+- `render_end()` — Finishes the frame: sorts accumulated commands, sets up VDP1 subroutine call, and sends the command list. Uses DIVU; not from an interrupt handler. Take a variable interval first (`vdp1_sync_interval_set(-1)`): in the automatic one, the default, the VDP1 draws the list every field and a list sent meanwhile comes out mixed with the last. Double-density interlace needs the automatic one, and there `render_end` waits for the VDP1 itself.
 - `render_cmdt_count_get()` — Returns the number of commands the last `render_end` gave the VDP1 (0 before the first).
 - `render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)` — Inserts a command into the sort with screen bounds checking. Commands with four vertices are turned if vertex A is off-screen. Uses DIVU; not from an interrupt handler.
 - `render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)` — Inserts a command without screen bounds checking. Uses DIVU; not from an interrupt handler.
@@ -47,6 +49,11 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Mesh Rendering
 
 - `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
+- `render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)` — Draws the level of detail a model takes by the dots it is across on the screen, or nothing under its last level's. One `level` variable a model, 0 to start with, keeps it from flickering at a threshold (`margin`, 256ths). Uses DIVU; not from an interrupt handler.
+- `render_levels_pick(levels, world_matrix, level)` — The same choice, returning the mesh (NULL for none) without drawing it.
+- `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_FRUSTUM` (on from `mic3d_init`), `RENDER_CULL_NONE`. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.
+- `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
+- `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.
 - `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.
 - `render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *points, xform_t *xforms, uint32_t count)` — Projects an array of world-space points. Uses DIVU; not from an interrupt handler.
 
@@ -55,6 +62,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_subdivide_set(fix16_t distance)` — Sets the distance threshold for subdividing textured faces. `RENDER_SUBDIVIDE_NEVER` (0) disables; `RENDER_SUBDIVIDE_ALWAYS` subdivides all.
 - `tlist_set(const texture_t *textures, uint16_t count)` — Sets the texture list; NULL clears the count.
 - `tlist_get()` — Returns the current texture list pointer.
+- `tlist_mesh_place(texture_t *textures, uint32_t textures_count, attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base, uint16_t color_bank)` — Gives a satasset mesh's textures, lookup tables and colour bank their places in VDP1 VRAM and colour RAM. Call once per place.
 - `tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count)` — Sets texture pieces by slot; NULL clears.
 - `tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns, uint32_t rows, vdp1_vram_t vram_base)` — Cuts a character into pieces. Asserts if columns/rows don't divide into whole dots. Returns bytes used.
 

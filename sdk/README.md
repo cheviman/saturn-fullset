@@ -248,7 +248,7 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The 3D tech demo (#666) flies through a night valley drawn by libmic3d (`samples/demo3d/README.md`).
-   `demo3d.py --cull` checks the cull of the models outside the view: with it and without it, the same 120 frames
+   `demo3d.py --cull` checks libmic3d's cull of the models outside the view (#870): with it and without it, the same 120 frames
    (the demo's clock counts frames drawn) give the same polygons and the same last picture. `demo3d.py --lists`
    checks libmic3d's split of a mesh's faces between the SH-2s (#871): the same 120 frames, split and on the master
    alone, give the same VDP1 command list frame by frame, and its two controls must differ from it: the slave's
@@ -767,6 +767,39 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/font_file/font_file.py build/sdk/tests/font_file/font_file_outline_control.cue --mode outline --expect-fail "FAIL advances: font 0" --expect-fail "FAIL advances: font 1"
    ```
 
+   The Japanese text sample (#696), [`samples/japanese`](samples/japanese): `ja.po`'s twelve pages, 645 different
+   characters, in 16x16 glyphs (8x16 the half-width ones), each page broken into lines by `text_wrap` and drawn from a
+   cache of 240 glyphs in VDP1 VRAM (`text_cache.h`). `japanese.py` draws every page from the font file and `ja.po`, with
+   line breaking rules of its own, and finds every frame of the run equal to its page's, or empty in the one frame two
+   pages that don't fit the cache together take to turn; it also finds in the font the build made the characters the
+   pages use and no other. `japanese_sjis` is built from the same file in Shift-JIS and its program is the same bytes.
+   `japanese_small` has a cache of 60: a page that needs more isn't drawn, not even in part, over a red screen, and the
+   others are. `japanese_moved`, the control, has one dot of one glyph moved and must fail:
+
+   ```
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese.cue --same build/sdk/samples/japanese/japanese_sjis.cue
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_small.cue --small
+   py sdk/samples/japanese/japanese.py build/sdk/samples/japanese/japanese_moved.cue
+   ```
+
+   The editors sample (#691), [`samples/editors`](samples/editors): a village from a Tiled map, a cave from an LDtk level
+   and a hero from an Aseprite sprite, each converted from the editor's file as it is, with its objects, what is solid and
+   its tags. `editors_png` is the same program with its pictures from PNGs that `make_assets.py` draws apart: `editors.py`
+   finds every one of 720 frames equal in both, and each frame of the hero's animations changing when the file's
+   milliseconds say, at 60 Hz. Its two controls must fail: `editors_moved`, whose hero has one dot changed, and `--shift
+   17`, which adds a frame's time to the first frame's:
+
+   ```
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --same build/sdk/samples/editors/editors_png.cue
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --same build/sdk/samples/editors/editors_moved.cue
+   py sdk/samples/editors/editors.py build/sdk/samples/editors/editors.cue --shift 17
+   ```
+
+   The repository's font for it, `fonts/codes.bdf`, isn't a typeface: it draws each character as its code point, as no
+   Japanese font at hand is CC0. For the pages to be read, `make_font.py --hex <unifont.hex> --out <font.bdf>` makes a
+   BDF of their characters from GNU Unifont (SIL OFL 1.1), and the build takes it, or any BDF or TTF, with
+   `-DJAPANESE_FONT=<font.bdf>` (the check then needs `--font <font.bdf>`).
+
    gamemath's vec3 test (#136), [`tests/fix16_vec3`](tests/fix16_vec3): `fix16_vec3_normalize`,
    `fix16_vec3_normalized` and `fix16_vec3_length` on 21 vectors, from components of one step to +-32768 and
    lengths around 181, 1000 and 30000, printed through `--sci-out` (the native's). `fix16_vec3.py` checks each
@@ -1246,6 +1279,72 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/face_shade.py build/sdk
    py sdk/tests/mic3d/face_shade.py build/sdk --control
+   ```
+
+   libmic3d leaves out a whole mesh by its bounding sphere before it transforms a point of it (#870,
+   `render_cull_set`), and a mesh left out is one that would have drawn nothing: `mic3d_cull` draws 400 steps of 24
+   meshes at random round the view, perspective and orthographic, under matrices that turn, scale, stretch and shear,
+   each step with the cull and without it, and the two command lists must be the same. `mic3d_cull_interlace` and
+   `mic3d_cull_hires` do it where the dots are half as tall or half as wide. `cull.py` reads the disc's record: the
+   lists that differ (0), the meshes left out of each kind of matrix and the points transformed. The controls must have
+   lists that differ: `mic3d_cull_control`, whose spheres are three quarters of their radius, and
+   `mic3d_cull_unstretched`, a copy of `cull.c` that doesn't see a matrix stretch a mesh. On the native (24-12-2026),
+   6,674 of 9,600 meshes left out at 352x224 and 35,112 points transformed of 115,200, no list different:
+
+   ```
+   py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull.cue build/sdk/tests/mic3d/mic3d_cull_interlace.cue build/sdk/tests/mic3d/mic3d_cull_hires.cue
+   py sdk/tests/mic3d/cull.py build/sdk/tests/mic3d/mic3d_cull_control.cue build/sdk/tests/mic3d/mic3d_cull_unstretched.cue --control
+   ```
+
+   A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
+   dots across on the screen as it is told or more, with a margin on the way back to a finer one. `mic3d_level` takes a
+   model of 64, 9 and 1 faces away from the camera and back, turned and twice as large, and with the orthographic
+   camera; `level.py` works out from the projection which level each of the 360 frames takes, and each frame's command
+   list must be the one that level's mesh gives drawn by itself. `mic3d_level_hires` does it at 640 dots, where the
+   model is twice as many dots across. The control picks with no margin, and must be wrong in the frames the margin
+   holds, 21. On the native (24-12-2026), no level wrong, and 8,185 points transformed where the finest mesh alone
+   takes 29,160:
+
+   ```
+   py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level.cue build/sdk/tests/mic3d/mic3d_level_hires.cue
+   py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level_control.cue --control
+   ```
+
+   A textured model can be in 16 or 256 colours instead of RGB (#704, `saturn_add_asset`'s `COLORS` and
+   `COLORS_MATERIAL`; the program gives the lookup tables and the colour bank their places with `tlist_mesh_place`).
+   `mic3d_texture_colors` draws one model four times, in RGB, in 16 colours, in 256 and with a material of each, a whole
+   number of dots apart: `texture_colors.py` reads each face's character from the dump by its CMDPMOD and CMDCOLR, which
+   must be the picture's dots, and the four must be the same in the frame. The control doesn't place the tables. On the
+   native (24-12-2026) the characters take 4,096 bytes in RGB, 1,088 in 16 colours, 2,048 in 256 and 1,568 mixed, and
+   the VDP1 the same time within its own spread; what it takes on a console, the disc's screen shows:
+
+   ```
+   py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors.cue
+   py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors_control.cue --control
+   ```
+
+   satasset puts a model in fewer VDP1 commands (#699, `saturn_add_asset`'s `OPTIMIZE`): triangles in pairs, flat quads
+   of one plane merged. `mic3d_optimize` draws a box from its quads, a command each, over the same box from the
+   triangles of a textured glTF, optimized, in four poses; `optimize.py` checks that the second takes fewer commands and
+   that the two pictures are the same but for the dots of an edge. The control leaves out one face. On the native
+   (24-12-2026), 74 commands and 24; the master's counts 8,148 and 3,900, the VDP1's 7,921 and 6,123:
+
+   ```
+   py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize.cue
+   py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize_control.cue --control
+   ```
+
+   A model can carry its light in the Gouraud tables of its faces (#957): a glTF's vertex colours (`COLOR_0`, what
+   Blender bakes), or a list of lamps that satasset lights it with, shadows included (`saturn_add_asset`'s `LAMPS`). The
+   program copies `<name>_gourauds` to VDP1 VRAM and names the place with `gst_set`; a face cut at the edge of the screen
+   takes its new tables from `light_gst_set`'s pool. `mic3d_baked` draws one room twice, lit each way, and `baked.py`
+   works out the light itself and checks it on every corner of the list, in the tables and in the frame. The control
+   changes the tables' colours. On the native (24-12-2026), 57 faces, 57 tables, 456 bytes: with the light and without it
+   the master's counts are 3,986 and 3,984, the slave's 1,556 and 1,545, and the VDP1's 7,315 and 6,743:
+
+   ```
+   py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked.cue
+   py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked_control.cue --control
    ```
 
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
@@ -1747,7 +1846,14 @@ with each one's glyph and, with `WIDTHS`, each glyph's width; `FORMAT strings` t
 and the others (`LANGUAGES es.po`), each msgid a string's name, with the font's `CHARS`, and gives one table of
 UTF-8 strings, a string with a character the font lacks failing the build (#38). liblayer2d's `text.h` draws
 them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_console` picks the console's
-language. Inside the repository, the samples
+language. A Japanese game's font takes the characters its strings use from `saturn_string_characters(<variable> ja.po)`,
+in UTF-8 or Shift-JIS, and is drawn from a cache of its glyphs, `text_cache.h` (#696, the japanese sample).
+A map or a sprite can be the editor's own file (#691, the editors sample): a Tiled map (`.tmj`, `.tmx`), an LDtk project
+(`.ldtk`) or an Aseprite sprite (`.ase`, `.aseprite`) goes to the same picture formats as a PNG, one layer of it with
+`LAYER` and one level with `LEVEL`, and has tables besides: `FORMAT objects` (positions, types, shapes and custom
+properties), `grid` (an LDtk IntGrid or a Tiled layer's tile numbers, for collision) and `animation` (Aseprite's tags as
+libgame2d's `Animation`, each frame as long as the file says). A tile or a frame past a limit of the hardware fails the
+build and is named. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
 An asset linked this way is read at boot with the program and stays in high work RAM. `saturn_asset_file` converts it
@@ -2169,6 +2275,54 @@ releases until the record's `end` or another note's key on (#208), and nothing e
 
 ```
 python3 sdk/tests/song.py build/sdk
+```
+
+### A song from a tracker's module
+
+A MOD, an XM, an S3M or an IT is the same song (#707): the build plays the module, tick by tick, and writes what each tick
+leaves in each voice as the song image above, with the module's own samples (8 or 16 bits, with their loops) and no
+SoundFont. The program loads, plays, stops and changes it with the same calls, and its tracks are the module's channels:
+
+```cmake
+saturn_add_sound_driver(mygame)
+saturn_add_asset(mygame music/stage1.xm FORMAT song NAME stage1 VOICES 16)   # 16 slots; the game keeps the other 16
+```
+
+`VOICES` (32 without it) is how many slots the game leaves the music; `STAGE1_VOICES` is how many it uses. A channel takes
+one, and an IT's new note action one more for each old note it leaves sounding: a module that needs more than `VOICES`
+stops the build at the row that does. The samples and the events are in sound RAM, and satasset warns, with the numbers,
+when they don't fit in what the driver leaves; `RATE auto` works on a module's samples too.
+
+What a module asks for and this path plays, by each format's own letters:
+
+| | played | stops the build |
+|---|---|---|
+| MOD | 0 to 9, A to F; E1, E2, E4, E6 to EE | E0 (the Amiga's filter), E3 (glissando), E5 (a finetune in a pattern), EF (a loop turned over), F00 |
+| XM | 0 to 9, A to H, K, L, P, R, T, X1, X2; the E ones of a MOD; the volume column | E3, E5, EF, F00, X past 2 |
+| S3M | A to L, O, Q to V, X; S3, S4, S8, SB to SE | S1, S2, S9, SA, SF, XA4 (surround), Z; an AdLib voice |
+| IT | A to Y; S3 to S8, SA to SE; the volume column; new note actions and duplicate checks | S1, S2, S9 (surround), Z; a filter; a volume or a place at random; a loop until the key off |
+
+Volume, panning and an IT's pitch envelopes, their sustains and loops, the fadeout and a sample's own vibrato are played in
+every format that has them; a wave at random isn't, in any. An error names the order, pattern, row and channel; a module with several says up to 20 at once.
+
+- **The loop.** A song played with the loop goes back to where the module does (its restart, or a jump). When it isn't there as
+  it was the first time, at another tempo or volume or with a note still sounding, the image holds the rows until it is, up
+  to four times round; a play without the loop stops where the first one ends. Where a tremolo's or a panbrello's wave is
+  isn't part of that.
+- **The level.** One gain goes over the whole song, so that its voices never add up past the DAC's full scale. A place is
+  DIPAN's, in steps of 3 dB.
+- **The time.** An event waits for the driver's tick, up to 5.8 ms; a module's own tick is 20 ms at tempo 125.
+
+The check, [`tests/tracker`](tests/tracker), native only, compares the console's sound with libopenmpt's render of the same
+modules, `song.xm` and `song.it`, which [`make_module.py`](tests/tracker/make_module.py) writes: when each note starts, and
+each channel's pitch and level at each tick, `song.it`'s second time round too, each channel in a band of its own. Its
+controls are a module with one note a row late, which must fail at that row, and one with an effect that isn't carried,
+which must stop the build naming its row. libopenmpt's measures are in `tests/tracker.json`, with its version; where the
+library is installed, `--live` measures it again. Each effect of each format has a module of its own in satasset's tests
+(`tools/tests/satasset_module.py`, over 200, against libopenmpt's render too):
+
+```
+python3 sdk/tests/tracker.py build/sdk
 ```
 
 ### Sound and video codecs
@@ -4563,6 +4717,16 @@ end and its callback run once, after it, since a level's end handler ignores an 
 
 ```
 python3 sdk/tests/dma_list.py build/sdk
+```
+
+`list_race.py` (#890) counts a disc's command lists sent while the VDP1 still draws the last one, on the native: a field
+of those is half one list and half the other (#889). libmic3d's programs whose list changes take a variable interval, and
+double-density interlace, which needs the automatic one, waits in `render_end` (`vdp1_sync_draw_wait`): 0 lists each.
+Before, 301 of the viewer's 301 with the pad held, and 188 of `mic3d_mode20`'s 194:
+
+```
+python3 sdk/tests/list_race.py build/sdk/samples/viewer/viewer.cue --fields 1000-1300 --expect-none
+python3 sdk/tests/list_race.py build/sdk/tests/mic3d/mic3d_mode20.cue --fields 850-1050 --expect-none
 ```
 
 Low work RAM's heap (`mm/lwram.h`, #39): `lwram_malloc`, `lwram_memalign`, `lwram_realloc` and `lwram_free` give

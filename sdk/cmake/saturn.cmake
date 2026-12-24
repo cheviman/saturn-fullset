@@ -10,9 +10,9 @@
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.28.1
+# Version:      0.31.0
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -191,19 +191,26 @@
 # stay out. Call it after the library's add_subdirectory, with the targets that compile (not INTERFACE ones).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa|objects|grid|animation
 #   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c,
-#   	                                  # song.c, qoa.c)
+#   	                                  # song.c, qoa.c, editor_out.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
+#   	[PLANE 1x1|2x1|2x2]               # tile4, tile8: the map must fit in a plane of that many pages of 512x512 dots
+#   	                                  # (default: any size; libgame2d streams a map larger than its plane)
+#   	[LAYER <name>]                    # a .tmj, .tmx or .ldtk (#691): that layer, visible or not (default: the visible
+#   	                                  # ones, as the editor draws them; objects: every object layer)
+#   	[LEVEL <name>]                    # a .ldtk with several levels: which one
+#   	[HZ 50|60]                        # animation: the frames a second its steps are counted in (default 60)
 #   	[CHARS <chars.txt>]               # font, strings: the font's characters, in its sheet's order (#38)
 #   	[GLYPH <w>x<h>] [WIDTHS]          # font: the glyph's size, w a multiple of 8 up to 248, h up to 255 (a sheet's
 #   	                                  # default 8x8, a font file's the smallest that holds it); each glyph's width
 #   	[SIZE <dots>] [LEVELS 2|16]       # font from a TTF/OTF: dots to the em, required; levels of coverage (16)
 #   	[THRESHOLD <1-255>]               # font from a TTF/OTF at LEVELS 2: the coverage from which a dot is on (128)
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
-#   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
+#   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107); a tracker's module has its own
+#   	[VOICES <1-32>]                   # song from a module: the slots the game leaves the music, 32 without it (#707)
 #   	[USE menu|game|voice|effect]      # a sound: what it is for. It gives FORMAT (which may then be left out), RATE
 #   	                                  # and CHANNELS; RATE and CHANNELS given win (#50, the table below)
 #   	[RATE <hz>] [CHANNELS 1|2]        # qoa: the most its rate and its channels may be (default 44100 and 2)
@@ -218,8 +225,18 @@
 #   	[SORT <type>]                     # mesh: every face's sort type, a libmic3d sort_type_t name: SORT_TYPE_MIN
 #   	                                  # (its nearest corner), SORT_TYPE_MAX (its farthest), SORT_TYPE_CENTER (the
 #   	                                  # default, corners A and C) or SORT_TYPE_BFR (render.c sorts it as CENTER)
-#   	[SORT_MATERIAL <material> <type>...]) # mesh: the faces of a material (usemtl, a glTF material's name) with
+#   	[SORT_MATERIAL <material> <type>...] # mesh: the faces of a material (usemtl, a glTF material's name) with
 #   	                                  # their own sort type, over SORT's; a material the model hasn't fails (#894)
+#   	[COLORS rgb|16|256]               # mesh: the textures' colour mode (#704): 16 bits a dot, the default; 4 and a
+#   	                                  # lookup table; 8 and a colour bank, whose faces can't be lit
+#   	[COLORS_MATERIAL <material> <mode>...] # mesh: a material's textures in their own colour mode, over COLORS'
+#   	[OPTIMIZE none|pair|merge]        # mesh: how far it goes into fewer VDP1 commands (#699): a command a face of the
+#   	                                  # file, triangles paired into quads, or, the default, flat quads of one plane
+#   	                                  # merged too
+#   	[OPTIMIZE_MATERIAL <material> <level>...] # mesh: a material's own level, over OPTIMIZE's
+#   	[WARP <pixels>]                   # mesh: how far two textured triangles may move their picture in one quad, 0.5
+#   	[LAMPS <file>])                   # mesh: the light of a list of lamps, with the model's own shadows, in its faces'
+#   	                                  # Gouraud tables (#957; tools/asset/lamps.c says the file)
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -227,6 +244,16 @@
 # const uint8_t <symbol>[<SYMBOL>_TILES * <SYMBOL>_TILE_SIZE], the map's two-word pattern names in
 # const uint32_t <symbol>_map[] and every bank in <symbol>_palette[<SYMBOL>_PALETTES * <SYMBOL>_COLORS];
 # sprite4, sprite8 and sprite16 the frames, <SYMBOL>_FRAME_SIZE bytes each, and the bank (docs/decisions.md).
+# A map or a sprite can be the editor's own file (#691): a Tiled map (.tmj, .tmx), an LDtk project (.ldtk) or an Aseprite
+# sprite (.ase, .aseprite) is a picture to every format above, the tiles' flips in the pattern names, the sprite's frames
+# one under another and FRAME its canvas; an indexed sprite keeps its palette's order in sprite4 and sprite8. Its tables
+# have formats of their own, with a NAME each: objects gives Tiled's object layers or LDtk's entities, custom properties
+# among their fields, in const <symbol>_object_t <symbol>[<SYMBOL>_COUNT], with <SYMBOL>_TYPE_, _LAYER_ and _OBJECT_
+# numbers; grid gives an LDtk IntGrid layer, or a Tiled tile layer's tile numbers and one more, 0 for none, in
+# const uint8_t <symbol>[<SYMBOL>_HEIGHT][<SYMBOL>_WIDTH], cells of <SYMBOL>_CELL dots, the names in <SYMBOL>_VALUE_;
+# animation gives an Aseprite sprite's tags as libgame2d's const Animation <symbol>[<SYMBOL>_COUNT], each tag's place in
+# <SYMBOL>_<TAG>, their steps the file's milliseconds in frames (LIBRARIES game2d). The tile sets, pictures and level
+# files they name are dependencies too.
 # mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
 # render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons,
 # _polygon_normals (each face's, for RENDER_FLAGS_FLAT_LIGHTING, #618) and _attributes, <SYMBOL>_POINTS and
@@ -248,12 +275,21 @@
 # <SYMBOL>_LANG_<NAME> for each language (en.po is EN) and <SYMBOL>_STR_<KEY> for each string; a string with a
 # character CHARS lacks fails the build, naming it (docs/decisions.md). Name the strings yourself: "strings.h"
 # would hide the C library's <strings.h>.
+# A Japanese game's font (#696) holds only the characters its strings use: saturn_string_characters() (saturn_text.cmake)
+# writes them as a characters file for CHARS, or for ONLY with a sheet, whose CHARS says what the sheet draws. CACHE
+# <glyphs> in font lets a font past VDP1 VRAM through, with <SYMBOL>_CACHE_GLYPHS, for liblayer2d's text_cache.h; in
+# strings it refuses a string with more different characters than that, naming it. A PO file's header says its charset,
+# UTF-8 or Shift_JIS; ENCODING shift_jis is the characters file's.
 # song (#107) takes a Standard MIDI File and its instruments in a SoundFont 2 (SOUNDFONT), after
 # saturn_add_sound_driver(<name>), and gives the song image Janus's sound driver plays (scsp/song.h) in
 # const uint8_t <symbol>[<SYMBOL>_SIZE], with <SYMBOL>_VOICES, _TRACKS and _LENGTH (samples at 44,100 Hz); the program
 # loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). RATE auto does with each of the
 # instruments' samples what pcm's does, its notes at the pitch they had (#974). satasset warns, and the build goes
 # on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
+# song takes a tracker's module too (#707): a MOD, an XM, an S3M or an IT, told by what is in the file, with its own
+# samples and no SOUNDFONT, and gives the same image, played and stopped the same way; its tracks are the module's
+# channels. An effect the song format doesn't carry, a channel with no slot left in VOICES and a sample a slot can't play
+# stop the build, each naming its pattern, row and channel, or its sample (sdk/README.md lists the effects).
 # USE (#50) picks a sound's setting from what it is for (docs/decisions.md has the measurements):
 #   menu     FORMAT qoa, 44100 Hz stereo: menu music
 #   game     FORMAT qoa, 39600 Hz stereo (256 kbps): music while the game runs
@@ -1759,6 +1795,7 @@ endfunction()
 
 # saturn_add_asset(), above: a program of the PC takes it too (saturn_host.cmake, #27).
 include(${CMAKE_CURRENT_LIST_DIR}/saturn_asset.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/saturn_text.cmake)
 
 # The QOA file alone, in the build's folder (#17): satasset's C header goes beside it and isn't used, since the
 # program reads the rate and the rest from the file.

@@ -5,9 +5,9 @@ Description:  A converted asset as a file for the disc (#913): the same sources 
               by saturn_asset_file, on the disc, in every format a file can have, two of them packed. The program reads
               each file from the native's drive and compares every array in it, where the file's header says it is, with
               the linked one, whose bytes are the compiler's.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
 Author:       Sebastian Toyos
 
 The control is the same program changing one byte of each array it has read: every array's comparison must fail and
@@ -35,8 +35,8 @@ from sci_out import read_cache
 
 # The files and how many arrays each has, as main.c's table.
 FILES = {"PICTURE.RGB": 1, "CELLS4.PAL": 2, "CELLS8.PAL": 2, "PLANE.TIL": 3, "BIG.TIL": 3, "SHEET.SPR": 2,
-	"SPRITE8.SPR": 2, "SPRITE16.SPR": 1, "GLYPHS.FNT": 5, "HOUSE.MSH": 5, "MODEL.MSH": 7, "TONE16.PCM": 1,
-	"TONE8.PCM": 1, "TUNE.SNG": 1}
+	"SPRITE8.SPR": 2, "SPRITE16.SPR": 1, "GLYPHS.FNT": 5, "HOUSE.MSH": 5, "MODEL.MSH": 7, "COLORS.MSH": 7, "LIT.MSH": 7,
+	"TONE16.PCM": 1, 	"TONE8.PCM": 1, "TUNE.SNG": 1}
 MESHES = {"MODEL_MESH", "HOUSE_MESH"}
 # The program starts near frame 855 (#832); the run stops at its last line (#621), this is only the cap.
 FRAMES = 3000

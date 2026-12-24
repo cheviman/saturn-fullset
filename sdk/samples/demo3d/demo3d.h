@@ -5,9 +5,10 @@
  *                  the readout and the record demo3d.py reads from VDP2 VRAM. Lengths are whole units of libmic3d's
  *                  world (fix16 1.0), the units make_models.py writes the models in; angles are angle_t steps,
  *                  65536 a turn; times are fields (V-blanks).
- *    Version:      0.1.6
+ *    Version:      0.1.7
  *    Created:      17-12-2026
- *    Modified:     18-12-2026 (0.1.6: DEMO_STANDING_SORT moved to CMakeLists.txt, the obelisks' and rings' assets, #894; 0.1.5: DEMO_RING_HEIGHT, the rings over the ground, #893; 0.1.4: DEMO_STANDING_SORT, the obelisks and rings by their nearest corner, #893; 0.1.3: #871's means' rows merged with DEMO_VDP1_INTERVAL, #889; 0.1.2: the means' row
+ *    Modified:     24-12-2026 (0.1.7: DEMO_CULL_* gone, the cull is libmic3d's, #870)
+ *                  18-12-2026 (0.1.6: DEMO_STANDING_SORT moved to CMakeLists.txt, the obelisks' and rings' assets, #894; 0.1.5: DEMO_RING_HEIGHT, the rings over the ground, #893; 0.1.4: DEMO_STANDING_SORT, the obelisks and rings by their nearest corner, #893; 0.1.3: #871's means' rows merged with DEMO_VDP1_INTERVAL, #889; 0.1.2: the means' row
  *                  over a whole turn, DEMO_PATH_TURN and the run's words; 0.1.1: the means' row and its record words,
  *                  #871; 0.1.1 on #889's branch: DEMO_VDP1_INTERVAL)
  *    Author:       Sebastian Toyos
@@ -137,18 +138,6 @@
 // The ground's sixteen tiles (make_models.py's ground00 to ground33) and the meshes that may be drawn a frame.
 #define DEMO_GROUND_TILES	16
 #define DEMO_MESHES		(DEMO_GROUND_TILES + DEMO_RINGS + DEMO_OBELISKS + DEMO_PYRAMIDS + DEMO_CRYSTALS)
-
-// The cull (main.c's _model_seen): a model whose sphere is wholly behind DEMO_CULL_NEAR units, past DEMO_CULL_FAR
-// (libmic3d's far plane, 2438 units at DEMO_FOV_ANGLE and DEMO_FAR_LEVEL, above, rounded up) or outside a side of
-// the view is not drawn. The sides are tested at the horizontal half-angle, 30 degrees, for both axes: the vertical
-// one is narrower (224 lines against 352 dots), so the test keeps more than it must and never less. DEMO_CULL_TAN is
-// tan 30 degrees and DEMO_CULL_SEC 1 / cos 30 degrees in fix16, rounded up; DEMO_CULL_SLACK a unit on each
-// radius for fix16_vec3_length's rounding, far more than it needs.
-#define DEMO_CULL_NEAR		1
-#define DEMO_CULL_FAR		2440
-#define DEMO_CULL_TAN		37838
-#define DEMO_CULL_SEC		75675
-#define DEMO_CULL_SLACK		1
 
 // The cull's control discs (CMakeLists.txt's demo3d_frames): the flight's frames they count, then keep drawing the
 // last. 120 frames at 4 fields a frame is 8 s of flight, past the first ring and pyramid.

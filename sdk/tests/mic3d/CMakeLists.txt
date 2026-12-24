@@ -27,10 +27,17 @@
 #               pads the slave's jobs. The points discs (#396) mark each point of a mesh with
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
-#               cued, and their two controls a copy of libmic3d's shade.c with one line changed.
-# Version:      0.16.1
+#               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
+#               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
+#               level discs (#705) take a model of three meshes away from the camera and back. The last three draw what
+#               satasset does to a model: textures of 16 and 256 colours, fewer commands, and its light.
+# Version:      0.19.0
 # Created:      21-11-2026
-# Modified:     18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
+# Modified:     24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
+#               its light, #957),
+#               24-12-2026 (0.18.0: the level discs, #705),
+#               24-12-2026 (0.17.0: the cull discs, #870),
+#               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
 
 # MIC3D_FRAME_INDEX picks the row of scene_frames the disc holds; mic3d.py --frame-index takes the same.
@@ -426,3 +433,95 @@ foreach(_control IN ITEMS unturned unclamped unsided unkept)
 	# shade.c's own headers, libmic3d's internal ones
 	target_include_directories(mic3d_face_shade_${_control} PRIVATE "${_shade_dir}")
 endforeach()
+
+# libmic3d's cull of a whole mesh (#870): cull.c draws cull.h's steps with the cull and without it, and the command
+# lists must be the same; cull.py checks them. One disc for each display mode of MIC3D_CULL_MODE (cull.h's CULL_MODE_*:
+# 352x224, double-density interlace, 640 dots), whose dots change the sides' planes. The controls must fail cull.py:
+# mic3d_cull_control's spheres are too small, and mic3d_cull_unstretched has a copy of libmic3d's cull.c that takes no
+# matrix to stretch a mesh.
+foreach(_disc IN ITEMS mic3d_cull mic3d_cull_interlace mic3d_cull_hires mic3d_cull_control)
+	saturn_add_disc(${_disc}
+		SOURCES cull.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D CULL"
+	)
+endforeach()
+target_compile_definitions(mic3d_cull_interlace PRIVATE MIC3D_CULL_MODE=1)
+target_compile_definitions(mic3d_cull_hires PRIVATE MIC3D_CULL_MODE=2)
+target_compile_definitions(mic3d_cull_control PRIVATE MIC3D_CULL_CONTROL=1)
+
+set(_cull_source "${_shade_dir}/cull.c")
+file(READ "${_cull_source}" _cull)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_cull_source}")
+set(_line "if (square <= (CULL_ONE + CULL_STRETCH_SLACK)) {")
+string(FIND "${_cull}" "${_line}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_cull_unstretched: ${_cull_source} has no '${_line}' to change")
+endif()
+string(REPLACE "${_line}" "if (square >= 0) { /* mic3d_cull_unstretched: CMakeLists.txt */" _copy "${_cull}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cull_unstretched.c" CONTENT "${_copy}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_cull_unstretched
+	SOURCES cull.c "${CMAKE_CURRENT_BINARY_DIR}/cull_unstretched.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D CULL"
+)
+target_compile_definitions(mic3d_cull_unstretched PRIVATE MIC3D_CULL_UNSTRETCHED=1)
+target_include_directories(mic3d_cull_unstretched PRIVATE "${_shade_dir}")
+
+# libmic3d's levels of detail (#705): level.c takes level.h's model away from the camera and back, and level.py checks
+# the level each distance takes against the projection, and its list. mic3d_level_hires does it at 640 dots, where the
+# model is twice as many dots across. The control picks with no margin.
+foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
+	saturn_add_disc(${_disc}
+		SOURCES level.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D LEVEL"
+	)
+endforeach()
+target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
+target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
+
+# satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
+# writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and
+# texture_colors.py checks the command list, the characters and that the four look the same. The control doesn't give the
+# faces' lookup tables and colour banks their places, and must fail.
+foreach(_disc IN ITEMS mic3d_texture_colors mic3d_texture_colors_control)
+	saturn_add_disc(${_disc}
+		SOURCES texture_colors.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D COLORS"
+	)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh NAME texture_rgb)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 NAME texture_lookup)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 256 NAME texture_bank)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 COLORS_MATERIAL window 256 NAME texture_mixed)
+endforeach()
+target_compile_definitions(mic3d_texture_colors_control PRIVATE MIC3D_TEXTURE_COLORS_CONTROL=1)
+
+# satasset's --optimize (#699): optimize.c draws optimize_quads.obj, a command a face, over the same model's triangles in
+# optimize_triangles.gltf (optimize.py --make writes both), paired and merged, in four poses, and optimize.py checks that
+# the second takes fewer commands and draws the same picture. The control leaves out one of its faces, and must fail.
+foreach(_disc IN ITEMS mic3d_optimize mic3d_optimize_control)
+	saturn_add_disc(${_disc}
+		SOURCES optimize.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D OPTIMIZE"
+	)
+	saturn_add_asset(${_disc} optimize_quads.obj FORMAT mesh OPTIMIZE none)
+	saturn_add_asset(${_disc} optimize_triangles.gltf FORMAT mesh)
+endforeach()
+target_compile_definitions(mic3d_optimize_control PRIVATE MIC3D_OPTIMIZE_CONTROL=1)
+
+# A model that carries its light (#957): baked.c draws one room twice, baked_vertex.gltf with its light in COLOR_0, which
+# baked.py --make worked out, and baked_lamps.obj with satasset's from baked_lamps.txt's lamps, and baked.py checks each
+# face's Gouraud table against the lamps. The control changes the tables' colours, and must fail.
+foreach(_disc IN ITEMS mic3d_baked mic3d_baked_control)
+	saturn_add_disc(${_disc}
+		SOURCES baked.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D BAKED"
+	)
+	saturn_add_asset(${_disc} baked_vertex.gltf FORMAT mesh)
+	saturn_add_asset(${_disc} baked_lamps.obj FORMAT mesh LAMPS baked_lamps.txt)
+endforeach()
+target_compile_definitions(mic3d_baked_control PRIVATE MIC3D_BAKED_CONTROL=1)

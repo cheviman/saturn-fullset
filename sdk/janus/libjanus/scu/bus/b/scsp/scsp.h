@@ -412,7 +412,8 @@ bool scsp_sound_queueing(void);
 int32_t scsp_sound_cdda_level_set(uint8_t channel, uint8_t level, uint8_t pan);
 
 /* A song (#107): the image satasset's song format writes from a .mid and its .sf2 (saturn_add_asset(<program> <file.mid>
- * FORMAT song SOUNDFONT <file.sf2>), copied into sound RAM, the samples its notes play inside it. The tool resolved
+ * FORMAT song SOUNDFONT <file.sf2>), or from a tracker's module (<file.xm> FORMAT song, #707), copied into sound RAM,
+ * the samples its notes play inside it. The tool resolved
  * every note (its sample, pitch, level, place and voice); the driver keys the voices on and off at the notes' times on
  * the SCSP's timer A, up to a tick (SCSP_SONG_TICK_SAMPLES samples, 5.8 ms) late. One song plays at a time. */
 /// @brief A loaded song: its address and size in sound RAM, its voices and tracks.
@@ -423,8 +424,10 @@ typedef struct scsp_sound_song {
 	uint32_t size;		/* bytes */
 	/// @brief Number of voices the song plays on at once.
 	uint16_t voices;	/* the slots it plays on at once: voice v on the play's first slot + v */
-	/// @brief Number of tracks in the .mid; bit t of scsp_sound_song_tracks_set()'s mask is track t.
-	uint16_t tracks;	/* the .mid's tracks: bit t of scsp_sound_song_tracks_set()'s mask is track t */
+	/// @brief Number of tracks in the .mid, or channels in the module; bit t of scsp_sound_song_tracks_set()'s mask is
+	/// track t.
+	uint16_t tracks;	/* the .mid's tracks, or the module's channels: bit t of
+				 * scsp_sound_song_tracks_set()'s mask is track t */
 } scsp_sound_song_t;
 
 /* Copies the image (size bytes, 2-aligned, as satasset writes it) into sound RAM after what was loaded before, and

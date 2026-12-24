@@ -2,9 +2,9 @@
 # Description:  sdk/tests/asset_disc.py's project (#913): the same sources converted twice, linked into the program
 #               (saturn_add_asset) and as files of its disc (saturn_asset_file), in every format a file can have, two of
 #               them packed; and the control, the same program that damages what it reads.
-# Version:      0.1.0
+# Version:      0.3.0
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     24-12-2026 (0.3.0: a mesh that carries its light, #957); 24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/overlay is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -32,6 +32,8 @@ set(_assets
 	"glyphs|GLYPHS.FNT|tests/font_file/fonts/PixelOperator.ttf|FORMAT font CHARS ${SATURN_SDK}/tests/font_file/outline/chars.txt SIZE 16 WIDTHS"
 	"house|HOUSE.MSH|tests/model/house.obj|FORMAT mesh SORT SORT_TYPE_MAX"
 	"model|MODEL.MSH|samples/viewer/model.obj|FORMAT mesh"
+	"colors|COLORS.MSH|tests/mic3d/texture_colors.obj|FORMAT mesh COLORS 16 COLORS_MATERIAL window 256"
+	"lit|LIT.MSH|tests/mic3d/baked_vertex.gltf|FORMAT mesh"
 	"tone16|TONE16.PCM|samples/pcm/tone16.wav|FORMAT pcm"
 	"tone8|TONE8.PCM|samples/pcm/tone8.wav|USE effect"
 	"tune|TUNE.SNG|tests/song/song.mid|FORMAT song SOUNDFONT ${SATURN_SDK}/tests/song/song.sf2"

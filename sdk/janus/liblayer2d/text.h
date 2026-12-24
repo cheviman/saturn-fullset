@@ -4,9 +4,10 @@
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
  *                  strings format) or are built at run time; both go through the same decoding.
- *    Version:      0.3.3
+ *    Version:      0.4.0
  *    Created:      25-11-2026
- *    Modified:     18-12-2026 (0.3.3: an example for every function, #44);
+ *    Modified:     24-12-2026 (0.4.0: text_wrap, #696);
+ *                  18-12-2026 (0.3.3: an example for every function, #44);
  *                  16-12-2026 (0.3.2: what text_vdp1_load leaves when it can't queue, #824);
  *                  13-12-2026 (0.3.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs wider than 8 dots)
@@ -42,6 +43,8 @@
  *    TITLE_FONT_ORIGIN_X; with widths each glyph moves the pen by its advance as the file gives it (spacing 0). A
  *    glyph may be any multiple of 8 dots wide up to 248 and up to 255 high: text_vdp1_draw draws it as one sprite,
  *    and text_vdp2_write takes only a font 8 dots wide and whole cells high.
+ *
+ *    A font too large for VDP1 VRAM, a Japanese one's, is drawn from a cache of its glyphs (text_cache.h, #696).
  */
 
 /**
@@ -56,6 +59,7 @@
 #define _LAYER2D_TEXT_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -267,6 +271,35 @@ typedef struct text_box {
 /// @endcode
 uint16_t text_vdp1_draw_cut(const text_vdp1_t *text, const char *utf8, int32_t x, int32_t y, const text_box_t *box,
     uint16_t depth);
+
+/// Breaks the string into lines no wider than width dots, as text_vdp1_draw() moves the pen: out is the string with an
+/// LF where each line ends, to be drawn by any of the draws. An LF of the string's own stays where it is.
+///
+/// A line ends after a space, which it drops (U+0020 or U+3000), or between two characters one of which is Japanese: a
+/// kana, an ideograph or a full-width or half-width form. By the Japanese rules (JIS X 4051; The Unicode Standard Annex
+/// #14's classes CL, CP, EX, IS, NS, CJ and OP), no line begins with a closing mark, a comma, a full stop, a question
+/// or exclamation mark, a middle dot, an iteration or prolonged sound mark or a small kana, and none ends with an
+/// opening mark: the character before (or after) goes with it. A word with no place to break that is wider than a line
+/// is cut where the line ends, those rules or not; so is a character wider than width, alone on its line.
+///
+/// @param font The font the string will be drawn in.
+/// @param spacing Dots between two glyphs of a font with widths, as the draw will have it.
+/// @param utf8 The string.
+/// @param width The most dots a line may take, the spacing after its last glyph aside.
+/// @param out Where the broken string goes, NUL included; not the string itself.
+/// @param size The bytes at out: the string's own and one for every line are always enough.
+/// @return true, or false when out hasn't the room: it then holds as much as fits, whole characters and a NUL.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_font_t font; // made with TEXT_FONT
+/// extern const char *speech;
+/// extern const text_vdp1_t text; // from text_vdp1_load
+/// char lines[512];
+/// text_wrap(&font, 0, speech, 288, lines, sizeof lines);
+/// text_vdp1_draw(&text, lines, 16, 160, 0);
+/// @endcode
+bool text_wrap(const text_font_t *font, uint8_t spacing, const char *utf8, uint16_t width, char *out, size_t size);
 
 /// Writes the string into a plane's map, one glyph a column of cells: glyph g of an 8 x 8h font (no other) is tiles
 /// g * h to g * h + h - 1 of the plane's tile set, one under the other from row. The plane's tiles are the

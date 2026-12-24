@@ -430,6 +430,36 @@ extern void vdp1_sync_cmdt_orderlist_put(const vdp1_cmdt_orderlist_t *cmdt_order
 extern void vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
   uint16_t cmdt_index, uint16_t index);
 
+/// @brief In the automatic interval, blocks until the VDP1 has drawn this field and a list can be sent before it starts
+/// the next.
+/// @chip VDP1 (EDSR's CEF, ST-013-R3 p. 54), VDP2 (VCNT)
+/// @param count The command tables the program sends next.
+/// @return Whether the VDP1 is idle. False at once when the last field's drawing was cut by the change (EDSR's BEF): the
+/// list takes more than a field, the VDP1 never rests, and the automatic interval cuts it short whatever is sent. False
+/// too after a field whose drawing ended too late to send the tables.
+/// @details In the automatic interval (vdp1_sync_interval_set(0)) the VDP1 draws the tables in its VRAM again every
+/// field, fetching them as it draws: a list sent meanwhile comes out half in one field and half in the next (#889). This
+/// goes between the frame's work and the put. Double-density interlace needs it, whose fields each take a drawing of
+/// their own lines and so the automatic interval (#890); a program in any other mode takes a variable interval
+/// (vdp1_sync_interval_set(-1)), whose vdp1_sync_wait() is enough. In the other intervals, and before the first list, it
+/// returns true at once.
+///
+/// It unmasks every interrupt level while it waits, then puts the mask back. A callback that runs long between its
+/// return and the put can use up the time it left.
+///
+/// ### Example
+/// @code{.c}
+/// extern const vdp1_cmdt_t cmdts[]; // the frame's list, ended by a table with its end bit set
+/// extern const uint16_t count;
+///
+/// vdp1_sync_draw_wait(count);
+/// vdp1_sync_cmdt_put(cmdts, count, 0);
+/// vdp1_sync_render();
+/// vdp1_sync();
+/// vdp1_sync_wait();
+/// @endcode
+extern bool vdp1_sync_draw_wait(uint16_t count);
+
 /// @brief Blocks until the pending CMDT list transfer to VDP1 has completed.
 /// @details Returns immediately if no transfer was requested. Unmasks every interrupt level while it
 /// waits, so the transfer's end comes in, then puts the mask back.

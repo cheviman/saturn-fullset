@@ -11,7 +11,7 @@
  *    by 2^16, modulo 2^32, as mac.l's (GCC makes each product a dmuls.l). The lone products are fix16_mul, the
  *    quotients fix16_div (the division unit), the roots uint64_sqrt, and m x T and the move are
  *    fix16_mat43_stack.h's: nothing here is redone. With no SH-2 instruction of its own the file builds on the PC as
- *    it is, over sdk/tests/gamemath_host's fix16_mul and fix16_div, for libsgl's checks there.
+ *    it is, over sdk/host's fix16_mul and fix16_div, for libsgl's checks there.
  */
 
 #include <gamemath/fix16/fix16_mat43_affine.h>

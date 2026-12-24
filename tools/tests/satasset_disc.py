@@ -10,6 +10,7 @@ Modified:     24-12-2026
 Author:       Sebastian Toyos
 """
 
+import json
 import os
 import re
 import wave
@@ -68,6 +69,14 @@ def check(run, tmp, write_png):
 		("rgb555", "pal4", "pal8", "tile4", "tile8", "sprite4", "sprite8", "sprite16")]
 	cases += [("font", ("font", "disc4.png", "disc.txt", *files, "--widths")),
 		("pcm 8", ("pcm", "disc8.wav", *files)), ("pcm 16", ("pcm", "disc16.wav", *files))]
+	# A map of an editor (#691) is a picture here too.
+	with open(path("disc.tmj"), "w", encoding="utf-8", newline="\n") as f:
+		json.dump({"type": "map", "version": "1.10", "orientation": "orthogonal", "renderorder": "right-down", "infinite": False,
+			"width": 4, "height": 2, "tilewidth": 8, "tileheight": 8, "layers": [{"type": "tilelayer", "id": 1, "name": "ground",
+			"visible": True, "opacity": 1, "x": 0, "y": 0, "width": 4, "height": 2, "data": [1, 2, 3, 4, 5, 6, 7, 8]}],
+			"tilesets": [{"firstgid": 1, "name": "tiles", "image": "disc4.png", "imagewidth": 32, "imageheight": 24, "tilewidth": 8,
+			"tileheight": 8, "tilecount": 12, "columns": 4, "margin": 0, "spacing": 0}]}, f)
+	cases.append(("a Tiled map", ("tile4", "disc.tmj", *files, "--layer", "ground")))
 	for what, args in cases:
 		results = []
 		for disc in ((), ("--disc",)):
@@ -89,7 +98,8 @@ def check(run, tmp, write_png):
 		# The control: a byte of the file changed is seen.
 		if not _differences(arrays, linked, header, bytes([data[0] ^ 1]) + data[1:]):
 			fails.append(f"{what} for the disc: the control, a changed byte, wasn't seen")
-	for args in (("strings", "disc.txt", *files, "en.po"), ("qoa", "disc16.wav", *files)):
+	for args in (("strings", "disc.txt", *files, "en.po"), ("qoa", "disc16.wav", *files), ("objects", "disc.tmj", *files),
+			("grid", "disc.tmj", *files), ("animation", "disc.aseprite", *files)):
 		r = run("--disc", *args)
 		if r.returncode != 2 or "--disc" not in r.stderr:
 			fails.append(f"--disc {args[0]}: exit {r.returncode}, {r.stderr.strip()!r}, 2 and a word of --disc expected")

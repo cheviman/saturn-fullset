@@ -10,7 +10,7 @@
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `fade.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -144,6 +144,12 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `TEXT_BOX_MIN` (-770) / `TEXT_BOX_MAX` (1023) — box limits within VDP1 vertex range.
 - `text_vdp1_draw_cut(text, utf8, x, y, box, depth)` — draws only glyphs touching box; returns sprite count.
 - `text_vdp2_write(font, map, map_width, map_height, column, row, palette, utf8)` — writes glyphs into a plane map; returns glyph count.
+- `text_wrap(font, spacing, utf8, width, out, size)` — breaks a string into lines of a width, by the Japanese rules too; false when out is short.
+- `text_cache_t` — a font drawn from a cache of its glyphs in VDP1 VRAM: for a Japanese one, too large to load whole.
+- `text_cache_init(cache, font, palette, spacing, records, glyph_count)` — room for glyph_count glyphs; false when no room.
+- `text_cache_deinit(cache)` — gives the room back.
+- `text_cache_frame_next(cache)` — once a frame, before its first draw.
+- `text_cache_draw(cache, utf8, x, y, depth)` — copies the glyphs not there and draws; `TEXT_CACHE_DRAWN`, or nothing drawn: `TEXT_CACHE_WAIT` (the next frame can) or `TEXT_CACHE_FULL` (more characters than the cache holds).
 
 ## Fades (VDP2 colour offset)
 
