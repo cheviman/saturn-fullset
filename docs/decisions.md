@@ -16824,6 +16824,9 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
 - **An archive's names are ASCII that Windows can hold**, under the package's one top folder; links only in the tar.xz, to
   inside. No name twice, letter case apart (a tar's two plain files that differ only in case are allowed: Linux's
   toolchain may have them). Then the tree is checked against MANIFEST.json: size, SHA-256, nothing over.
+- **Links are refused from the listing, before unpacking,** because `cmake -E tar` goes through one on Linux (3.28.3) and
+  writes outside, from a tar.xz or from a zip whose entry is made by Unix (system byte 3); not on Windows (4.2.3). A zip's link made by
+  DOS (0) is listed and written as a file, which MANIFEST.json's check finds. A test's zip must say that byte: Python writes its own system's.
 - **Flushed once, not a file at a time:** `FlushFileBuffers` on each of 6,000 files took over 10 minutes; each file is now
   written out without waiting (`NtFlushBuffersFileEx`, no sync) and the last one flushed: 133 s for the whole update.
 - **A project is pinned** (`janus-version.txt`) by `janus new`, so an update never changes what a project builds with.
@@ -16892,3 +16895,20 @@ pictures in every run. //? The console's: not measured.
 - Now, with the bounds 20 ms apart or less, or 40 ms and an ask in the last second, a call inside them doesn't ask: it gives the second before until the later bound. The price is a second seen up to two fields late; the pads' INTBACK gives one a field or two late too.
 - A model of the two rules (600 phases of the V blank against the RTC, 12 s each): the old one waits twice in some second in 2 phases of NTSC's 600 and 506 of PAL's; the new one in none, and gives a second at most 29.2 ms late (NTSC) and 23.2 (PAL), where the old one gave it 15.1 and 16.2.
 - Widening the check to two waits a second was not taken: it would have hidden it.
+
+### Round n24, lane blank2 (24-12-2026)
+
+- **A sample's frame counted from power on goes with the emulator of emu's pin** (24-12-2026, #658, #664). EMBER TIDE's
+  title moves every field, on a cycle of 1,024, so `check/expected.png` at frame 1380 holds for one boot length. With
+  saturn-chevoz fb2acf6d the game starts 7 fields later (the console drive's seek takes the console's time,
+  saturn-chevoz#284, 4a3f79ee): the frames are the same ones, each 7 later, and the pin's 1380 is its 1387. Main's build
+  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: when the pin
+  moves past 4a3f79ee, its commit moves the frame's number.
+- **A test on the disc drive counts from the drive's state, not from the call** (24-12-2026, #935). `sgl_cdc` read a
+  play's address 60 frames after it; with the console's seek times that is 9 to 52 sectors less than the record's, whose
+  emulator took one step for any seek.
+- **A PC layout isn't the Saturn's once a struct has a pointer** (24-12-2026, #27, #691). `host.py` read EMBER TIDE's
+  animations at the PC's offsets; `ember_state.c` lays them out as the SH-2 does, and the sizes are checked against the ELF.
+- **What only some SGL programs use isn't in what all of them have** (24-12-2026, #933). slPutPolygonX's lights, 12 bytes
+  for each of 512 models, were in every SGL program's .bss through sgl_model_t. They are an array of their own that only
+  slInitGouraud reaches, so ld leaves it out of the rest.
