@@ -42,7 +42,7 @@ CONTROLS = ("GFS_Init", "GFS_NameToId", "GFS_Load", "GFS_Open", "GFS_Close", "GF
 	"GFS_ByteToSct", "GFS_Fread", "GFS_Seek", "GFS_Tell", "GFS_IsEof", "GFS_LoadDir", "GFS_SetDir", "GFS_GetDirInfo")
 # E204810.BIN takes the 2x drive under a second, and every program ends well before this.
 FRAMES = 2400
-DISCS_AT_ONCE = 8
+DISCS_AT_ONCE = 4
 # What isn't the record's file here: the program, at the root's place 2 (the one line of a table by number that shows it
 # has no name), and CPY.TXT, empty on the record's disc.
 OTHER_ENTRIES = ("0.BIN", "A.BIN", "CPY.TXT")

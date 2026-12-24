@@ -1220,9 +1220,10 @@ come on top of this (the SDK milestone's issues).
    projected by perspective (the distance whole or not) or by a shift, a face's back by its normal's z or by its
    normal times corner A, a face's depth the least, the greatest or the mean of its corners or the key before
    it, the near and far limits on its key with the near shifted for a near-clip face, and its command's words
-   (the attribute's, the texture's, one light's level, the depth cue's shift), every point placed and every word
-   of every command. Nine runs of 325 random models from a fixed seed, two of them with keys put on the limits.
-   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 30 must differ, and its
+   (the attribute's, the texture's, one light's level, the depth cue's shift), and the Gouraud tables a light and the
+   points' normals give (#933): every point placed and every word of every command and table. Fourteen runs of 585
+   random models from a fixed seed, three of them with keys put on the limits.
+   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 46 must differ, and its
    object must not be the original's. libsgl's models run over it (`sgl_list.py`), and `render_mesh_xform` doesn't
    use it, so the discs above are what they were:
 

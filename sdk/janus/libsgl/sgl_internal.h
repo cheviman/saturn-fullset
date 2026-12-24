@@ -126,6 +126,9 @@ typedef struct {
 
 extern sgl_system_t _sgl_system;
 
+/* The palette slCurColor chose for what slPrint writes (print.c). */
+extern uint16_t _sgl_print_palette;
+
 /* The variables SaturnRingLib declares itself (system.md, #257). */
 extern uint8_t SynchConst;
 extern int8_t SynchCount;

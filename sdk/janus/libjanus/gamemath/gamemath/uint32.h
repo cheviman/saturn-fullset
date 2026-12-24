@@ -97,6 +97,32 @@ uint32_pow2_round(uint32_t value, uint32_t pow)
     return (((value + ((1 << pow) - 1)) >> pow) << pow);
 }
 
+/// @brief Reads a number's hexadecimal digits as decimal ones: the number a BCD value stands for (#933).
+///
+/// @details Digit k, bits 4k to 4k + 3, counts its value times 10^k, a digit above 9 too: 0x1A gives 20. Any value
+/// fits: 0xFFFFFFFF gives 166666665.
+///
+/// @param value The digits, four bits each.
+///
+/// @return The digits' sum, each times its power of ten.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t year = uint32_digits_decimal(0x1997); // 1997, from the SMPC's clock
+/// @endcode
+static inline uint32_t
+uint32_digits_decimal(uint32_t value)
+{
+    uint32_t number = 0;
+
+    // From the highest digit, each step times 10 and the next one: a multiply by a constant and no division.
+    for (int32_t shift = 28; shift >= 0; shift -= 4) {
+        number = (number * 10) + ((value >> shift) & 0xF);
+    }
+
+    return number;
+}
+
 /// @}
 
 __END_DECLS

@@ -9,6 +9,7 @@ LIB_SRCS:= \
 	peripheral.c \
 	perspective.c \
 	polygon.c \
+	print.c \
 	scroll.c \
 	smpc.c \
 	sprite.c \

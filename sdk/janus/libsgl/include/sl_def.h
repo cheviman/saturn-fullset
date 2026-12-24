@@ -1602,8 +1602,8 @@ extern void slColorCalcOn(uint16_t);
  */
 extern FIXED slConvert3Dto2DFX(FIXED *, FIXED *);
 /**
- * Declared under SGL's name in sl_def.h (the print module), taking an uint16_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Chooses the palette number of what slPrint writes from then on: the argument's 4 low bits. It changes no register and
+ * nothing in VRAM. libsgl doesn't have slPrint, which isn't in the interface, so nothing reads it.
  *
  * ### Example
  * @code{.c}
@@ -1645,10 +1645,10 @@ extern void slDMACopy(void *, void *, uint32_t);
  */
 extern void slDMAWait(void);
 /**
- * Declared under SGL's name in sl_def.h (the print module), taking an uint32_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Reads the argument's hexadecimal digits as decimal ones, digits above 9 too: 0x1999 gives 1999, 0xFF gives 165. Goes
+ * to gamemath's uint32_digits_decimal.
  *
- * @return An uint32_t; nothing in libsgl gives it a meaning yet.
+ * @return The number.
  *
  * ### Example
  * @code{.c}
@@ -1817,8 +1817,9 @@ extern uint8_t slGetPortData2(void);
  */
 extern WORK * slGetWork(void);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Copies the program's Gouraud tables to VDP1 VRAM, at slInitGouraud's table number times 8: from the first entry to
+ * the last one the last slSynch's drawing gave colors to, 8 bytes each. With no such polygon drawn it copies nothing.
+ * The CPU copies them, before the function returns.
  *
  * ### Example
  * @code{.c}
@@ -1838,9 +1839,11 @@ extern void slGouraudTblCopy(void);
  */
 extern void slInitEvent(void);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking a GOURAUDTBL (*), an uint32_t, an uint32_t and an
- * uint8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it
- * stands").
+ * Starts the Gouraud shading that slPutPolygonX works out from its light. The arguments are the program's table of 4
+ * colors for each shaded polygon, the most polygons it holds (which limits nothing), the Gouraud table number of its
+ * first entry (a VDP1 VRAM address divided by 8, as an ATTR's gstb), and a work buffer of one byte for each vertex of a
+ * model. It also goes back to the starting colors, slSetGouraudColor(C_RGB(31, 31, 31))'s. Goes to libmic3d's
+ * model_draw as its model_gouraud_t.
  *
  * ### Example
  * @code{.c}
@@ -2376,8 +2379,10 @@ extern bool slPutPolygon(PDATA *);
  */
 extern bool slPutPolygonS(PDATA *);
 /**
- * Adds a flat polygon model to the display list. Goes to libsgl's internal _sgl_model_add() with shading and depth
- * enabled. The light argument is unused in the current implementation.
+ * Adds a model with a normal for each vertex to the display list, drawn as slPutPolygon draws it. Each of its polygons
+ * drawn with UseGouraud gets 4 colors in slInitGouraud's table, in the entry its ATTR's gstb numbers, from the second
+ * argument, the light's direction in the program's axes, and its vertices' normals. slGouraudTblCopy sends the table to
+ * VDP1 VRAM.
  *
  * ### Example
  * @code{.c}
@@ -2745,8 +2750,8 @@ extern EVENT * slSetEventNext(EVENT *, void (*) (void));
  */
 extern void slSetFlatColor(uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Makes the 32 colors slPutPolygonX's Gouraud shading takes from one color: each channel of entry i is i + c - 31,
+ * where c is the color's, and 0 below that. Bit 15 is 0. slSetGouraudTbl and this one replace each other's.
  *
  * ### Example
  * @code{.c}
@@ -2756,8 +2761,9 @@ extern void slSetFlatColor(uint16_t);
  */
 extern void slSetGouraudColor(uint16_t);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Makes the program's 32 colors the ones slPutPolygonX's Gouraud shading takes: entry 0 for a normal along the light,
+ * entry 31 for one against it. They are taken as they are, bit 15 included, and read when a model is drawn.
+ * slSetGouraudColor and this one replace each other's.
  *
  * ### Example
  * @code{.c}

@@ -36,7 +36,8 @@
 	              vdp2_scrn_rotation_matrix_center_set, #825)
 	              21-12-2026 (0.28.0: the ports, slRequestCommand, the peripherals and six GFS functions, and
 	              SaturnRingLib's samples linked and booted, #932)
-	              24-12-2026 (0.29.0: the folders and the open files of GFS, #933)
+	              24-12-2026 (0.29.0: the folders and the open files of GFS, slPutPolygonX's Gouraud shading, slDec2Hex
+	              and slCurColor, #933)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -277,6 +278,7 @@ py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers
 py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
+py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -304,15 +306,16 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   format, and with it GNU ld (2.44) opens an ELF archive and takes no member of it, without a word: every name stays
   undefined. The script sets the target back to `elf32-sh` for its libraries. They are in `LIB/janus/`, since
   `libsgl.a` beside `LIBSGL.A` would be the same file on Windows and macOS.
-- `sdk/tests/srl_link.py` links the 25 samples whose functions are all here, each with its own makefile, and with
-  `--boot` runs their discs: 25 of 25 link and reach their main loop (Windows, 21-12-2026). Its frames are to be looked
-  at; whether they equal Sega's SGL's is #934.
+- `sdk/tests/srl_link.py` links the 31 samples whose functions are all here, each with its own makefile, and with
+  `--boot` runs their discs: #932's 25 link and reach their main loop (Windows, 21-12-2026). The six #933 added haven't
+  been linked yet: their functions are checked against `spec/`'s records alone (`sgl_gfs.py`, `sgl_gouraud.py`). The
+  frames are to be looked at; whether they equal Sega's SGL's is #934.
 - `VDP2 - RBG0 Rotation Parameters` runs and shows only its back screen: with `K_FIX` the plane reads its coefficients
   from the start of slMakeKtable's table, the transparent ones, and not around its middle (#947).
-- The other 14 wait for #933, #935 and #936. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
+- The other 8 wait for #935 and #936. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
   test makes its discs with `satdisc`.
 
-## Where it stands (21-12-2026)
+## Where it stands (24-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
@@ -321,10 +324,10 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 10 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon) | slNearClipFlag, slSetAmbient, slSetFlatColor and the Gouraud ones (#250); lit and depth faces in a model of several faces wait for the judge (#508) |
+| polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
 | cd | 20 | 15 (every GFS one) | the CD's own five (CDC_*) are measured (cd.md, #251) and not written (#935) |
-| print | 2 | 0 | measured (print.md) and not written |
+| print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
 | sound | 15 | 0 | measured (sound.md, #252) and not written (#935) |
 | cinepak | 19 | 0 | measured (cinepak.md) and not written (#936) |
 
@@ -557,4 +560,9 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
     aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's
     exception: a file closed twice counts twice.
-  - print, sound and cinepak aren't written.
+  - **Gouraud shading** (`polygon.c`, #933): slPutPolygonX's light works out the colors of its faces with UseGouraud, by
+    libmic3d's `model_gouraud_t` (`mic3d/model_draw.h`), in the program's table, and slGouraudTblCopy sends it to VDP1
+    VRAM. `py sdk/tests/sgl_gouraud.py <reference>` draws records/gouraud.txt's 260 drawings on the native and finds
+    their colors, and slDec2Hex's values, 281 of 281 lines equal; its six controls, one without each function, must fail.
+  - **print** (`print.c`, #933): slDec2Hex is gamemath's `uint32_digits_decimal`.
+  - sound and cinepak aren't written.
