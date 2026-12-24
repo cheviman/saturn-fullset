@@ -1289,6 +1289,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/optimize.py build/sdk/tests/mic3d/mic3d_optimize_control.cue --control
    ```
 
+   A model can carry its light in the Gouraud tables of its faces (#957): a glTF's vertex colours (`COLOR_0`, what
+   Blender bakes), or a list of lamps that satasset lights it with, shadows included (`saturn_add_asset`'s `LAMPS`). The
+   program copies `<name>_gourauds` to VDP1 VRAM and names the place with `gst_set`; a face cut at the edge of the screen
+   takes its new tables from `light_gst_set`'s pool. `mic3d_baked` draws one room twice, lit each way, and `baked.py`
+   works out the light itself and checks it on every corner of the list, in the tables and in the frame. The control
+   changes the tables' colours. On the native (24-12-2026), 57 faces, 57 tables, 456 bytes: with the light and without it
+   the master's counts are 3,986 and 3,984, the slave's 1,556 and 1,545, and the VDP1's 7,315 and 6,743:
+
+   ```
+   py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked.cue
+   py sdk/tests/mic3d/baked.py build/sdk/tests/mic3d/mic3d_baked_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and

@@ -2,8 +2,9 @@
  *    Name:         mesh_opt.c
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  *
  *    The VDP1 draws a quad per command, and a triangle as a quad with two corners at one point (ST-013-R3 p. 127): two
@@ -16,6 +17,10 @@
  *        5-bit channel in the light a face turned that much more takes. The outline is the triangles' whatever the bend;
  *      - the quad's four corners turn the same way, each by a sine of MESH_OPT_TURN at least: the VDP1 fills from edge AD
  *        to edge BC, which on a concave quad goes outside it;
+ *      - they have the same colour on each end of the shared edge, when the model carries light (#957). Between the
+ *        corners the VDP1 puts the four colours as it puts the character, so inside the quad they are apart from the two
+ *        triangles' by a quarter of the colours' B + D - A - C at most. No limit is set to that: the model says its
+ *        light at the corners alone, and which diagonal cuts the quad was the exporter's choice, not the light's;
  *      - textured, the four texture coordinates are a rectangle's corners, the two triangles having the same ones on
  *        their shared edge, and the picture stays where the triangles put it, within a limit.
  *    That limit. The VDP1 draws the dot at (s, t) of the character, each 0 to 1, at the bilinear point of its corners:
@@ -29,7 +34,7 @@
  *    fewest others, then the ones nearest in the file. A textured triangle has one candidate at most, the one across the
  *    diagonal of its rectangle, so if a model's can all pair, they do.
  *
- *    Merges. Two flat faces, of one colour each and not textured, go together when they are of one material, share an
+ *    Merges. Two flat faces, of one colour, the same on every corner of both, and not textured, go together when they are of one material, share an
  *    edge as above, their outline without the corners that lie on a straight line (within MESH_OPT_STRAIGHT of its
  *    length) has four at most and is convex by MESH_OPT_TURN, every plane of the faces in it is within MESH_OPT_BEND of
  *    one direction, and so is every normal of their corners, so no light is lost with the points that go. The most
@@ -283,10 +288,12 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 	for (int i = 0; i < 3; i++) {
 		from_b[quad->count] = i == k ? (j + 1) % 3 : i == (k + 1) % 3 ? j : -1;
 		quad->coords[quad->count] = a->coords[i];
+		quad->colors[quad->count] = a->colors[i];
 		quad->corners[quad->count++] = a->corners[i];
 		if (i == k) {
 			from_b[quad->count] = -1;
 			quad->coords[quad->count] = b->coords[(j + 2) % 3];
+			quad->colors[quad->count] = b->colors[(j + 2) % 3];
 			quad->corners[quad->count++] = b->corners[(j + 2) % 3];
 		}
 	}
@@ -297,6 +304,12 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 	Vector p[MESH_OPT_CORNERS];
 	for (int i = 0; i < MESH_OPT_CORNERS; i++) {
 		p[i] = point_at(points->positions, quad->corners[i]);
+	}
+	*why = MESH_OPT_LIT;
+	for (int i = 0; i < MESH_OPT_CORNERS; i++) {
+		if (from_b[i] >= 0 && b->colors[from_b[i]] != quad->colors[i]) {
+			return 1;
+		}
 	}
 	if (a->textured) {
 		*why = MESH_OPT_NO_RECTANGLE;
@@ -617,6 +630,11 @@ mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count)
 		// A face that isn't convex, or has no area, or whose own corners are lit apart, stays as it is.
 		face->level = face->level == MESH_OPT_MERGE && !face->textured && convex(points, face->corners, face->count)
 			? MESH_OPT_MERGE : face->level < MESH_OPT_PAIR ? face->level : MESH_OPT_PAIR;
+		for (int k = 1; k < face->count; k++) {
+			if (face->level == MESH_OPT_MERGE && face->colors[k] != face->colors[0]) {
+				face->level = MESH_OPT_PAIR;
+			}
+		}
 		for (int k = 0; points->normals && k < face->count; k++) {
 			double one[4];
 			cone_start(one, point_at(points->normals, face->corners[k]));
@@ -645,7 +663,8 @@ mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count)
 				for (int i = around.starts[p]; !failed && i < around.starts[p + 1]; i++) {
 					int g = around.faces[i];
 					const MeshOptFace *b = &faces[g];
-					int j = g > f && b->level == MESH_OPT_MERGE && b->material == a->material ? edge_of(b, q, p) : -1;
+					int j = g > f && b->level == MESH_OPT_MERGE && b->material == a->material
+						&& b->colors[0] == a->colors[0] ? edge_of(b, q, p) : -1;
 					MeshOptFace merged;
 					int shape;
 					if (j >= 0 && merge_make(points, a, k, b, j, &merged, &shape)) {

@@ -481,9 +481,10 @@ def _faces_of(c, name):
 	return int(found.group(1)) if found else 0
 
 
-def gltf(points, triangles, coords, materials, images, view=None, short=False):
+def gltf(points, triangles, coords, materials, images, view=None, short=False, colors=None):
 	"""A glTF of one primitive a material: triangles are (material, three point numbers, their coordinates or None), v
-	counting down from the picture's top. view: the picture's bytes go in a buffer. short: the coordinates as uint16."""
+	counting down from the picture's top. view: the picture's bytes go in a buffer. short: the coordinates as uint16. colors:
+	the COLOR_0 of a (material, point), as (numbers, componentType, type) of each."""
 	d = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}], "meshes": [{"primitives": []}],
 		"accessors": [], "bufferViews": [], "materials": materials, "textures": [{"source": 0}], "images": images}
 	data = b""
@@ -507,6 +508,12 @@ def gltf(points, triangles, coords, materials, images, view=None, short=False):
 			uv = [v for t in mine for pair in t[2] for v in pair]
 			attributes["TEXCOORD_0"] = accessor(struct.pack("<%dH" % len(uv), *(round(v * 65535) for v in uv)), "VEC2", 5123,
 				len(uv) // 2, normalized=True) if short else accessor(struct.pack("<%df" % len(uv), *uv), "VEC2", 5126, len(uv) // 2)
+		if colors:
+			of, component, kind = colors
+			values = [v for t in mine for p in t[1] for v in of[m, p]]
+			pack = {5126: "f", 5123: "H", 5121: "B", 5125: "I"}[component]
+			attributes["COLOR_0"] = accessor(struct.pack("<%d%s" % (len(values), pack), *values), kind, component, len(position),
+				normalized=component != 5126)
 		d["meshes"][0]["primitives"].append({"attributes": attributes, "material": m})
 	if view is not None:
 		d["images"] = [{"mimeType": "image/png", "bufferView": view_of(view)}]

@@ -35,8 +35,8 @@ from sci_out import read_cache
 
 # The files and how many arrays each has, as main.c's table.
 FILES = {"PICTURE.RGB": 1, "CELLS4.PAL": 2, "CELLS8.PAL": 2, "PLANE.TIL": 3, "BIG.TIL": 3, "SHEET.SPR": 2,
-	"SPRITE8.SPR": 2, "SPRITE16.SPR": 1, "GLYPHS.FNT": 5, "HOUSE.MSH": 5, "MODEL.MSH": 7, "COLORS.MSH": 7, "TONE16.PCM": 1,
-	"TONE8.PCM": 1, "TUNE.SNG": 1}
+	"SPRITE8.SPR": 2, "SPRITE16.SPR": 1, "GLYPHS.FNT": 5, "HOUSE.MSH": 5, "MODEL.MSH": 7, "COLORS.MSH": 7, "LIT.MSH": 7,
+	"TONE16.PCM": 1, 	"TONE8.PCM": 1, "TUNE.SNG": 1}
 MESHES = {"MODEL_MESH", "HOUSE_MESH"}
 # The program starts near frame 855 (#832); the run stops at its last line (#621), this is only the cap.
 FRAMES = 3000

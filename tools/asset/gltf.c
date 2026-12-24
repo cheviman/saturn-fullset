@@ -3,9 +3,10 @@
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from.
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     24-12-2026 (0.2.1: every size, offset, count and index is a whole number in range, and a view and an
+ *    Modified:     24-12-2026 (0.3.0: COLOR_0, #957)
+ *                  24-12-2026 (0.2.1: every size, offset, count and index is a whole number in range, and a view and an
  *                  accessor are checked against what they are in without a sum that can wrap, #957)
  *                  24-12-2026 (0.2.0: baseColorTexture and its TEXCOORD, #699; a node's rotation, which turned by a
  *                  matrix that was no rotation)
@@ -745,6 +746,21 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 							}
 						}
 
+						// The vertices' colours: the light a tool baked there (#957). An alpha, a fourth component, has nothing
+						// to go to in a VDP1 command.
+						const Accessor *color_acc = NULL;
+						const cJSON *color_item = cJSON_GetObjectItemCaseSensitive(attrs, "COLOR_0");
+						if (color_item) {
+							int color_index = index_of(color_item, s->accessor_count);
+							if (color_index < 0) {
+								return fail(s->path, "primitive %d: invalid COLOR_0 accessor", p);
+							}
+							color_acc = &s->accessors[color_index];
+							if (color_acc->components < 3 || color_acc->componentType == GLTF_COMPONENT_UINT32) {
+								return fail(s->path, "primitive %d: COLOR_0 is a VEC3 or VEC4 of floats, uint8 or uint16", p);
+							}
+						}
+
 						// The inverse transpose of the world's 3x3, for normals.
 						double nmat[3][3] = {{0.0}};
 						if (has_normal) {
@@ -801,6 +817,15 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 								tri->corners[c].uv[1] = 0.0;
 								if (uv_acc && read_vector(s, uv_acc, idx, tri->corners[c].uv) != 0) {
 									return fail(s->path, "primitive %d: cannot read texture coordinate", p);
+								}
+
+								double color[4] = {1.0, 1.0, 1.0, 1.0};
+								if (color_acc && read_vector(s, color_acc, idx, color) != 0) {
+									return fail(s->path, "primitive %d: cannot read colour", p);
+								}
+								for (int k = 0; k < 3; k++) {
+									// The specification has no more than 1; a tool's sum of lights may pass it.
+									tri->corners[c].color[k] = color[k] < 0.0 ? 0.0 : color[k] > 1.0 ? 1.0 : color[k];
 								}
 
 								if (has_normal) {

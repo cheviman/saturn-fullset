@@ -29,10 +29,13 @@
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
-#               level discs (#705) take a model of three meshes away from the camera and back.
-# Version:      0.18.0
+#               level discs (#705) take a model of three meshes away from the camera and back. The last three draw what
+#               satasset does to a model: textures of 16 and 256 colours, fewer commands, and its light.
+# Version:      0.19.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.18.0: the level discs, #705),
+# Modified:     24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
+#               its light, #957),
+#               24-12-2026 (0.18.0: the level discs, #705),
 #               24-12-2026 (0.17.0: the cull discs, #870),
 #               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
 # Author:       Sebastian Toyos
@@ -508,3 +511,17 @@ foreach(_disc IN ITEMS mic3d_optimize mic3d_optimize_control)
 	saturn_add_asset(${_disc} optimize_triangles.gltf FORMAT mesh)
 endforeach()
 target_compile_definitions(mic3d_optimize_control PRIVATE MIC3D_OPTIMIZE_CONTROL=1)
+
+# A model that carries its light (#957): baked.c draws one room twice, baked_vertex.gltf with its light in COLOR_0, which
+# baked.py --make worked out, and baked_lamps.obj with satasset's from baked_lamps.txt's lamps, and baked.py checks each
+# face's Gouraud table against the lamps. The control changes the tables' colours, and must fail.
+foreach(_disc IN ITEMS mic3d_baked mic3d_baked_control)
+	saturn_add_disc(${_disc}
+		SOURCES baked.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D BAKED"
+	)
+	saturn_add_asset(${_disc} baked_vertex.gltf FORMAT mesh)
+	saturn_add_asset(${_disc} baked_lamps.obj FORMAT mesh LAMPS baked_lamps.txt)
+endforeach()
+target_compile_definitions(mic3d_baked_control PRIVATE MIC3D_BAKED_CONTROL=1)

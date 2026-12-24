@@ -31,6 +31,7 @@
 #include "colors.h"
 #include "glyphs.h"
 #include "house.h"
+#include "lit.h"
 #include "model.h"
 #include "picture.h"
 #include "plane.h"
@@ -46,6 +47,7 @@
 #include "linked_colors.h"
 #include "linked_glyphs.h"
 #include "linked_house.h"
+#include "linked_lit.h"
 #include "linked_model.h"
 #include "linked_picture.h"
 #include "linked_plane.h"
@@ -104,6 +106,10 @@ static const array_t _colors[] = { ARRAY(COLORS, POINTS, linked_colors_points),
 	ARRAY(COLORS, POLYGONS, linked_colors_polygons), ARRAY(COLORS, POLYGON_NORMALS, linked_colors_polygon_normals),
 	ARRAY(COLORS, ATTRIBUTES, linked_colors_attributes), ARRAY(COLORS, TEXTURES, linked_colors_textures),
 	ARRAY(COLORS, CHARACTERS, linked_colors_characters), ARRAY(COLORS, PALETTE, linked_colors_palette) };
+static const array_t _lit[] = { ARRAY(LIT, POINTS, linked_lit_points), ARRAY(LIT, POLYGONS, linked_lit_polygons),
+	ARRAY(LIT, POLYGON_NORMALS, linked_lit_polygon_normals), ARRAY(LIT, ATTRIBUTES, linked_lit_attributes),
+	ARRAY(LIT, GOURAUDS, linked_lit_gourauds), ARRAY(LIT, TEXTURES, linked_lit_textures),
+	ARRAY(LIT, CHARACTERS, linked_lit_characters) };
 static const array_t _tone16[] = { ARRAY(TONE16, DATA, linked_tone16) };
 static const array_t _tone8[] = { ARRAY(TONE8, DATA, linked_tone8) };
 static const array_t _tune[] = { ARRAY(TUNE, DATA, linked_tune) };
@@ -121,6 +127,7 @@ static const asset_t _assets[] = {
 	ASSET("HOUSE.MSH", false, HOUSE, _house),
 	ASSET("MODEL.MSH", true, MODEL, _model),
 	ASSET("COLORS.MSH", false, COLORS, _colors),
+	ASSET("LIT.MSH", false, LIT, _lit),
 	ASSET("TONE16.PCM", false, TONE16, _tone16),
 	ASSET("TONE8.PCM", false, TONE8, _tone8),
 	ASSET("TUNE.SNG", false, TUNE, _tune),

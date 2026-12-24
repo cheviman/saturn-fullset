@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.8.0: pairs of triangles, merged quads and the faces' order, --optimize; a textured
+ *    Modified:     24-12-2026 (0.9.0: a model's light in its faces' Gouraud tables, a glTF's COLOR_0 and --lamps, #957)
+ *                  24-12-2026 (0.8.0: pairs of triangles, merged quads and the faces' order, --optimize; a textured
  *                  glTF, #699)
  *                  24-12-2026 (0.7.0: --colors and --colors-material, characters of 4 and 8 bits a dot, #704)
  *                  24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
@@ -19,6 +20,7 @@
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
+ *                         [--lamps <file>]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -35,6 +37,7 @@
  *           writes the faces as the file has them. --optimize-material gives one material's its own: libmic3d sorts a face
  *           by one depth, so a floor that things stand on may want its squares apart. --warp is how many dots of its
  *           picture two textured triangles may move it by in one quad, 0.5 when not given.
+ *           --lamps lights the model from a list of lamps, with the shadows of its own faces (#957, lamps.c).
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -107,6 +110,25 @@
  *    A face's CMDCOLR in those modes counts from the start of <symbol>_characters, or from bank 0, so the attributes of a
  *    model with either are not const: the program gives them, and the textures, their places with tlist_mesh_place.
  *
+ *    The light a model carries (#957): a glTF's COLOR_0, a number a channel a corner, 0 none to 1 the material's colour as
+ *    it is, times --lamps' when given. The numbers are taken as the file has them, as baseColorFactor's are: glTF calls
+ *    both linear, and no curve is put on them. A face with other colours on its corners is Gouraud shaded, and
+ *      <SYMBOL>_GOURAUDS
+ *      const vdp1_gouraud_table_t <symbol>_gourauds[]   the tables, equal ones once, each a face's shading_slot. The
+ *                                               program copies them to VDP1 VRAM and gives gst_set where, before it draws the
+ *                                               mesh: no light is worked out while it runs.
+ *    The VDP1 adds a table's entry less 16, a channel, to each dot, and stops at 0 and 31 (ST-013-R3 5.3, p. 64). So
+ *      a face with no texture has on each corner exactly the colour word its light gives: its CMDCOLR is, a channel, the
+ *           most of its corners less 15, or 0, and an entry what is left plus 16. The corners are 31 apart at most, which
+ *           is what the entries reach. One whose corners come out the same has no table: it is of that colour;
+ *      a textured face's dots can't be multiplied by its light: an entry is 16 + M (light - 1), M the mean of the dots
+ *           drawn of its character. So its mean is right, its brighter dots come out brighter than they would be and its
+ *           darker ones darker, the more the light is far from 1; and a dot can't go down more than 16 of 31: a corner
+ *           that should is counted in what satasset says. A light of 1 on every corner needs no table;
+ *      a face of 256 colours can't be shaded, and is refused when it carries light.
+ *    libmic3d gives a Gouraud face it cuts or turns on the screen's edge a table of light_gst_set's pool, so a program
+ *    whose view can cut the model sets one.
+ *
  *    A face's normal is (C - A) x (D - B) made one long, from the points as written (fix16): out of the side its
  *    corners go round counterclockwise seen from, as an OBJ's own vn points. For a flat face, a triangle (D is C)
  *    included, that is the plane's normal; for four corners out of one plane, the normal of the area they enclose,
@@ -142,6 +164,7 @@
 
 #include "colors.h"
 #include "gltf.h"
+#include "lamps.h"
 #include "mesh_opt.h"
 #include "model.h"
 #include "disc.h"
@@ -241,6 +264,13 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 // The colour modes with a table (#704), CMDPMOD bits 5-3 (ST-013-R3 p. 89): 001 lookup table, 100 colour bank of 256.
 #define MESH_PMOD_LOOKUP 0x0008
 #define MESH_PMOD_BANK 0x0020
+// Gouraud shading, CMDPMOD's colour calculation bits 2-0 = 100 (ST-013-R3 p. 92), and its tables: four entries
+// of 5 bits a channel, 16 adding nothing (5.3, p. 64, Table 5.3), 8 bytes on an 8-byte boundary (6.8, p. 106). Bit 15 is
+// set, as libmic3d sets it.
+#define MESH_PMOD_GOURAUD 0x0004
+#define MESH_GOURAUD_NONE 16
+#define MESH_GOURAUD_BYTES 8
+#define MESH_CHANNEL_MOST 31
 // A lookup table is 16 words, on a 20H boundary as a character is (5.2, p. 62; CMDCOLR, p. 101).
 #define MESH_LOOKUP_COLORS 16
 #define MESH_BANK_COLORS 256
@@ -281,6 +311,10 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_TOKENS_MAX 64
 #define MESH_PATH_MAX 4096
 
+// The light on a corner: 8 bits a channel, red in the low ones, all set for the material's colour as it is.
+#define MESH_LIGHT_BITS 8
+#define MESH_LIGHT_FULL 0xFFFFFFu
+
 typedef struct {
 	double x, y, z;
 } Vec3;
@@ -292,6 +326,7 @@ typedef struct {
 typedef struct {
 	char *name;
 	uint16_t color;
+	double rgb[3];        // the same before it was a word
 	int picture;          // its map_Kd among the model's pictures, -1 none
 } Material;
 
@@ -364,6 +399,8 @@ typedef struct {
 	int count;            // the corners the model gives it, 3 or 4
 	int material;         // -1 none
 	int vts[MESH_CORNERS];
+	uint32_t shade[MESH_CORNERS];  // the light on each corner, 0xBBGGRR; after faces_light a polygon's are colour words
+	int gouraud;          // its table, -1 none
 	int source;           // its line in the OBJ, or its triangle in the glTF's scene
 } Face;
 
@@ -415,6 +452,8 @@ typedef struct {
 	int table_count, table_cap;
 	uint16_t palette[MESH_BANK_COLORS];
 	int palette_count;    // entry 0 included; 0 when no character is of 256 colours
+	uint16_t (*gourauds)[MESH_CORNERS];
+	int gouraud_count, gouraud_cap;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -725,6 +764,16 @@ parse_corner(Model *m, const Where *at, char *s, int *point, int *vt)
 	return 0;
 }
 
+// No light on it: its material's colour everywhere.
+static void
+face_unlit(Face *face)
+{
+	for (int k = 0; k < MESH_CORNERS; k++) {
+		face->shade[k] = MESH_LIGHT_FULL;
+	}
+	face->gouraud = -1;
+}
+
 // The character of a rectangle of a picture in a colour mode: the one a face already cut from it, or a new one after the
 // last.
 static int
@@ -843,10 +892,13 @@ texture_face(Model *m, Face *face, int picture, int colors, const Rectangle *r)
 	};
 	// Turning the corners keeps the face's winding, so the back face cull still takes it as it did.
 	uint16_t corners[MESH_CORNERS];
+	uint32_t shade[MESH_CORNERS];
 	for (int i = 0; i < MESH_CORNERS; i++) {
 		corners[i] = face->corners[(i + r->turn) % MESH_CORNERS];
+		shade[i] = face->shade[(i + r->turn) % MESH_CORNERS];
 	}
 	memcpy(face->corners, corners, sizeof(corners));
+	memcpy(face->shade, shade, sizeof(shade));
 	face->ctrl = (uint16_t)(MESH_CTRL_JUMP_ASSIGN | MESH_CTRL_DISTORTED | flips[r->flip]);
 	face->pmod = (uint16_t)(MESH_PMOD_ECD | mesh_colors[colors].pmod);
 	face->colr = MESH_COLR_TEXTURED;
@@ -917,6 +969,7 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 	grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
 	Face *face = &m->faces[m->face_count];
 	memset(face, 0, sizeof(*face));
+	face_unlit(face);
 	face->count = corners;
 	face->material = material;
 	face->source = at->line;
@@ -956,12 +1009,11 @@ color_word(const double *rgb)
 
 // A material's Kd into the polygon's RGB code.
 static int
-parse_color(const Where *at, char **tokens, int count, uint16_t *color)
+parse_color(const Where *at, char **tokens, int count, uint16_t *color, double *rgb)
 {
 	if (count != 4) {
 		return fail(at, "Kd is three numbers");
 	}
-	double rgb[3];
 	for (int i = 0; i < 3; i++) {
 		if (parse_number(tokens[1 + i], &rgb[i])) {
 			return fail(at, "not a number");
@@ -1070,13 +1122,14 @@ read_mtl(Model *m, const char *path)
 			current = &m->materials[m->material_count++];
 			current->name = copy_string(tokens[1]);
 			current->color = MESH_DEFAULT_COLOR;
+			current->rgb[0] = current->rgb[1] = current->rgb[2] = 1.0;
 			current->picture = -1;
 			material_found(m, current->name);
 		} else if (strcmp(tokens[0], "Kd") == 0) {
 			if (!current) {
 				failed = fail(&at, "Kd before any newmtl");
 			} else {
-				failed = parse_color(&at, tokens, count, &current->color);
+				failed = parse_color(&at, tokens, count, &current->color, current->rgb);
 			}
 		} else if (strcmp(tokens[0], "map_Kd") == 0) {
 			char picture[MESH_PATH_MAX];
@@ -1388,6 +1441,24 @@ vec3_of(Vec3 **list, int *count, int *cap, const double *xyz)
 	return (*count)++;
 }
 
+// A light's three channels, 0 to 1, into a face's shade.
+static uint32_t
+light_of(const double *rgb)
+{
+	uint32_t light = 0;
+	for (int k = 0; k < 3; k++) {
+		light |= (uint32_t)floor(rgb[k] * MESH_CHANNEL_MAX + 0.5) << (k * MESH_LIGHT_BITS);
+	}
+	return light;
+}
+
+// A shade's channel k, 0 to 1.
+static double
+light_channel(uint32_t light, int k)
+{
+	return (double)(light >> (k * MESH_LIGHT_BITS) & 0xFF) / MESH_CHANNEL_MAX;
+}
+
 // A glTF model (#141): gltf.c's triangles into the points and faces an OBJ's give. Each corner's position is a
 // v and its normal a vn, each by value, so a point is a distinct (position, normal) as an OBJ export's (v, vn)
 // is; corner D repeats C, as parse_face does for an OBJ triangle.
@@ -1405,6 +1476,7 @@ read_gltf(Model *m, const char *path)
 		Material *material = &m->materials[m->material_count++];
 		material->name = copy_string(g.materials[i].name);
 		material->color = color_word(g.materials[i].rgb);
+		memcpy(material->rgb, g.materials[i].rgb, sizeof(material->rgb));
 		material->picture = -1;
 		material_found(m, material->name);
 	}
@@ -1432,6 +1504,7 @@ read_gltf(Model *m, const char *path)
 		grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
 		Face *face = &m->faces[m->face_count];
 		memset(face, 0, sizeof(*face));
+		face_unlit(face);
 		face->count = MESH_TRIANGLE;
 		face->material = tri->material;
 		face->source = t;
@@ -1451,12 +1524,14 @@ read_gltf(Model *m, const char *path)
 				failed = fail(&at, "more points than polygon_t's 16-bit indices reach");
 			}
 			face->corners[k] = (uint16_t)p;
+			face->shade[k] = light_of(tri->corners[k].color);
 			// An OBJ's v goes up from the picture's bottom row, a glTF's down from its top.
 			grow((void **)&m->vt, &m->vt_cap, m->vt_count, sizeof(Vec2));
 			face->vts[k] = m->vt_count;
 			m->vt[m->vt_count].u = tri->corners[k].uv[0];
 			m->vt[m->vt_count++].v = 1.0 - tri->corners[k].uv[1];
 		}
+		face->shade[MESH_TRIANGLE] = face->shade[MESH_TRIANGLE - 1];
 		failed = failed || face_fields(m, &at, face);
 		m->face_count++;
 	}
@@ -1493,6 +1568,9 @@ unpaired(const Model *m, const char *path, int gltf, const MeshOptFace *face, do
 	case MESH_OPT_CONCAVE:
 		fprintf(stderr, "makes no convex quad with a neighbour of its material");
 		break;
+	case MESH_OPT_LIT:
+		fprintf(stderr, "has other colours than its neighbours on the edges they share");
+		break;
 	case MESH_OPT_NO_RECTANGLE:
 		fprintf(stderr, "makes no quad whose texture coordinates are a rectangle of whole pixels CMDSIZE takes (a width that is a multiple of %d up to %d, a height up to %d)",
 			MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX, MESH_CHAR_HEIGHT_MAX);
@@ -1506,6 +1584,217 @@ unpaired(const Model *m, const char *path, int gltf, const MeshOptFace *face, do
 	}
 	fprintf(stderr, ": the VDP1 draws a character on a quad, and squashes it onto a triangle\n");
 	return 1;
+}
+
+// The light of the lamps on every corner, times what the model has there. A corner looks where its point's normal does, or
+// its face when the model has none.
+static void
+faces_lamps(Model *m, const Lamps *lamps)
+{
+	LampWall *walls = (LampWall *)malloc(((size_t)m->face_count * 2 + 1) * sizeof(LampWall));
+	if (!walls) {
+		die_memory();
+	}
+	int wall_count = 0;
+	for (int f = 0; f < m->face_count; f++) {
+		const Face *face = &m->faces[f];
+		for (int t = 0; t < face->count - 2; t++) {
+			LampWall *wall = &walls[wall_count++];
+			wall->face = f;
+			for (int k = 0; k < 3; k++) {
+				const Vec3 *v = &m->v[m->points[face->corners[k == 0 ? 0 : t + k]].v];
+				wall->corners[k][0] = v->x;
+				wall->corners[k][1] = v->y;
+				wall->corners[k][2] = v->z;
+			}
+		}
+	}
+	for (int f = 0; f < m->face_count; f++) {
+		Face *face = &m->faces[f];
+		double at[MESH_CORNERS][3];
+		double centre[3] = { 0.0, 0.0, 0.0 };
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			const Vec3 *v = &m->v[m->points[face->corners[k]].v];
+			at[k][0] = v->x;
+			at[k][1] = v->y;
+			at[k][2] = v->z;
+			for (int c = 0; k < face->count && c < 3; c++) {
+				centre[c] += at[k][c] / face->count;
+			}
+		}
+		// (C - A) x (D - B), the area's normal: the face's, whatever its corners.
+		double p[3], q[3];
+		for (int c = 0; c < 3; c++) {
+			p[c] = at[2][c] - at[0][c];
+			q[c] = at[3][c] - at[1][c];
+		}
+		const double flat[3] = { p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0] };
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			double normal[3] = { flat[0], flat[1], flat[2] };
+			if (m->normals == 1) {
+				const Vec3 *n = &m->vn[m->points[face->corners[k]].vn];
+				normal[0] = n->x;
+				normal[1] = n->y;
+				normal[2] = n->z;
+			}
+			double length = sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+			for (int c = 0; c < 3 && length > 0.0; c++) {
+				normal[c] /= length;
+			}
+			double light[3];
+			lamps_light(lamps, walls, wall_count, f, at[k], centre, normal, light);
+			for (int c = 0; c < 3; c++) {
+				light[c] *= light_channel(face->shade[k], c);
+			}
+			face->shade[k] = light_of(light);
+		}
+	}
+	free(walls);
+}
+
+// The faces of no picture have on each corner the colour word their light gives, which is what mesh_opt.c compares and
+// faces_shade makes tables of.
+static void
+faces_light(Model *m)
+{
+	static const double white[3] = { 1.0, 1.0, 1.0 };
+	for (int f = 0; f < m->face_count; f++) {
+		Face *face = &m->faces[f];
+		const Material *material = face->material >= 0 ? &m->materials[face->material] : NULL;
+		if (material && material->picture >= 0) {
+			continue;
+		}
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			double rgb[3];
+			for (int c = 0; c < 3; c++) {
+				rgb[c] = (material ? material->rgb : white)[c] * light_channel(face->shade[k], c);
+			}
+			face->shade[k] = color_word(rgb);
+		}
+	}
+}
+
+// The mean of the dots drawn of a character, a channel, 0 to 31.
+static void
+character_mean(const Model *m, const Character *c, double *mean)
+{
+	const uint16_t *words = m->pictures[c->picture].words;
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	long sum[3] = { 0, 0, 0 };
+	long drawn = 0;
+	for (int y = 0; y < c->h; y++) {
+		for (int x = 0; x < c->w; x++) {
+			uint16_t word = words[(size_t)(c->y + y) * (size_t)m->pictures[c->picture].w + (size_t)(c->x + x)];
+			if ((word & RGB1555_ALPHA) == 0) {
+				continue;
+			}
+			drawn++;
+			for (int k = 0; k < 3; k++) {
+				sum[k] += word >> shifts[k] & MESH_CHANNEL_MOST;
+			}
+		}
+	}
+	for (int k = 0; k < 3; k++) {
+		mean[k] = drawn > 0 ? (double)sum[k] / (double)drawn : 0.0;
+	}
+}
+
+// The number of a table of the model, an equal one's when there is one.
+static int
+gouraud_of(Model *m, const uint16_t *entries)
+{
+	for (int i = 0; i < m->gouraud_count; i++) {
+		if (memcmp(m->gourauds[i], entries, sizeof(m->gourauds[i])) == 0) {
+			return i;
+		}
+	}
+	grow((void **)&m->gourauds, &m->gouraud_cap, m->gouraud_count, sizeof(m->gourauds[0]));
+	memcpy(m->gourauds[m->gouraud_count], entries, sizeof(m->gourauds[0]));
+	return m->gouraud_count++;
+}
+
+// The light into what the VDP1 draws: a polygon's colour, or its base and its table; a character's table. Says what it
+// made, when it made some.
+static int
+faces_shade(Model *m, const char *path)
+{
+	static const int shifts[3] = { MESH_RED_SHIFT, MESH_GREEN_SHIFT, MESH_BLUE_SHIFT };
+	int shaded = 0;
+	int dark = 0;
+	double *means = (double *)malloc(((size_t)m->char_count * 3 + 1) * sizeof(double));
+	if (!means) {
+		die_memory();
+	}
+	for (int i = 0; i < m->char_count; i++) {
+		character_mean(m, &m->chars[i], &means[i * 3]);
+	}
+	int failed = 0;
+	for (int f = 0; !failed && f < m->face_count; f++) {
+		Face *face = &m->faces[f];
+		uint16_t entries[MESH_CORNERS] = { MESH_RGB_MSB, MESH_RGB_MSB, MESH_RGB_MSB, MESH_RGB_MSB };
+		uint16_t base = MESH_RGB_MSB;
+		int none = 1;
+		int short_of[MESH_CORNERS] = { 0, 0, 0, 0 };
+		for (int c = 0; c < 3; c++) {
+			double want[MESH_CORNERS];
+			if (face->textured) {
+				for (int k = 0; k < MESH_CORNERS; k++) {
+					want[k] = means[face->slot * 3 + c] * (light_channel(face->shade[k], c) - 1.0);
+				}
+			} else {
+				int most = 0;
+				for (int k = 0; k < MESH_CORNERS; k++) {
+					int channel = (int)(face->shade[k] >> shifts[c]) & MESH_CHANNEL_MOST;
+					most = channel > most ? channel : most;
+				}
+				int from = most - (MESH_CHANNEL_MOST - MESH_GOURAUD_NONE);
+				from = from > 0 ? from : 0;
+				base |= (uint16_t)(from << shifts[c]);
+				for (int k = 0; k < MESH_CORNERS; k++) {
+					want[k] = (double)((int)(face->shade[k] >> shifts[c]) & MESH_CHANNEL_MOST) - from;
+				}
+			}
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				int entry = MESH_GOURAUD_NONE + (int)floor(want[k] + 0.5);
+				if (entry < 0) {
+					short_of[k] = 1;
+					entry = 0;
+				}
+				none = none && entry == MESH_GOURAUD_NONE;
+				entries[k] |= (uint16_t)(entry << shifts[c]);
+			}
+		}
+		int same = face->shade[0] == face->shade[1] && face->shade[0] == face->shade[2] && face->shade[0] == face->shade[3];
+		if (!face->textured && same) {
+			face->colr = (uint16_t)face->shade[0];
+			continue;
+		}
+		if (face->textured && none) {
+			continue;
+		}
+		if (face->textured && m->chars[face->slot].colors == MESH_COLORS_BANK) {
+			fprintf(stderr, "satasset: %s: the material '%s' of 256 colours carries light: the VDP1 shades RGB words alone (--colors-material %s rgb or 16)\n",
+				path, m->materials[face->material].name, m->materials[face->material].name);
+			failed = 1;
+			continue;
+		}
+		if (!face->textured) {
+			face->colr = base;
+		}
+		dark += short_of[0] + short_of[1] + short_of[2] + short_of[3];
+		face->pmod |= MESH_PMOD_GOURAUD;
+		face->gouraud = gouraud_of(m, entries);
+		shaded++;
+	}
+	free(means);
+	if (!failed && shaded > 0) {
+		printf("satasset: %s: %d Gouraud tables for %d faces that carry light", path, m->gouraud_count, shaded);
+		if (dark > 0) {
+			printf("; %d corners would be darker than a table can make a picture", dark);
+		}
+		printf("\n");
+	}
+	return failed;
 }
 
 // The points the faces use, numbered in the order they first use them, as the readers number them.
@@ -1572,6 +1861,7 @@ mesh_optimize(Model *m, const char *path, int gltf)
 			faces[f].corners[k] = face->corners[k];
 			faces[f].coords[k] = face->vts[k];
 		}
+		memcpy(faces[f].colors, face->shade, sizeof(faces[f].colors));
 		if (picture >= 0) {
 			faces[f].textured = 1;
 			faces[f].size[0] = m->pictures[picture].w;
@@ -1607,6 +1897,8 @@ mesh_optimize(Model *m, const char *path, int gltf)
 				face->corners[k] = (uint16_t)faces[f].corners[k];
 				face->vts[k] = faces[f].coords[k];
 			}
+			memcpy(face->shade, faces[f].colors, sizeof(face->shade));
+			face->gouraud = -1;
 			(void)face_fields(m, NULL, face);
 			if (!faces[f].textured) {
 				continue;
@@ -1618,6 +1910,7 @@ mesh_optimize(Model *m, const char *path, int gltf)
 			for (int k = 0; k < MESH_CORNERS; k++) {
 				faces[f].corners[k] = face->corners[k];
 				faces[f].coords[k] = face->vts[(k + r.turn) % MESH_CORNERS];
+				faces[f].colors[k] = face->shade[k];
 			}
 			faces[f].slot = face->slot;
 		}
@@ -1854,6 +2147,14 @@ write_table_counts(const Model *m, FILE *f, const char *upper)
 	}
 }
 
+static void
+write_gouraud_count(const Model *m, FILE *f, const char *upper)
+{
+	if (m->gouraud_count > 0) {
+		fprintf(f, "#define %s_GOURAUDS %d\n", upper, m->gouraud_count);
+	}
+}
+
 static int
 write_header(const Model *m, const char *out_h, const char *in_base, const char *symbol, const char *upper)
 {
@@ -1878,6 +2179,13 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 	fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_POLYGONS];\n", symbol, upper);
 	fprintf(f, "extern %sattribute_t %s_attributes[%s_POLYGONS];\n", attributes_placed(m) ? "" : "const ", symbol, upper);
 	fprintf(f, "extern const mesh_t %s;\n", symbol);
+	if (m->gouraud_count > 0) {
+		fprintf(f, "\n");
+		fprintf(f, "/* The light the faces carry: the program copies the tables to VDP1 VRAM and gives gst_set where, before it draws\n");
+		fprintf(f, " * the mesh. A face libmic3d cuts or turns on the screen's edge takes one more, of light_gst_set's pool. */\n");
+		write_gouraud_count(m, f, upper);
+		fprintf(f, "extern const vdp1_gouraud_table_t %s_gourauds[%s_GOURAUDS];\n", symbol, upper);
+	}
 	if (m->char_count > 0) {
 		fprintf(f, "\n");
 		if (attributes_placed(m)) {
@@ -1992,8 +2300,14 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 		disc_value(face->pmod, 2);
 		disc_value(face->colr, 2);
 		disc_value((uint32_t)face->slot, 2);
-		disc_value(0, 2);      // shading_slot
+		disc_value((uint32_t)(face->gouraud > 0 ? face->gouraud : 0), 2);
 		disc_value(0, 2);      // attribute_t's room to its 4 bytes
+	}
+	if (m->gouraud_count > 0) {
+		disc_array("gourauds", "vdp1_gouraud_table_t", 0);
+		for (int i = 0; i < m->gouraud_count * MESH_CORNERS; i++) {
+			disc_value(m->gourauds[i / MESH_CORNERS][i % MESH_CORNERS], 2);
+		}
 	}
 	if (m->char_count > 0) {
 		disc_array("textures", "texture_t", 1);
@@ -2036,6 +2350,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
 		write_table_counts(m, f, upper);
 	}
+	write_gouraud_count(m, f, upper);
 	fprintf(f, "\n");
 	fprintf(f, "/* More points than libmic3d transforms in a render call (CONFIG_MIC3D_POINTS_COUNT) fail here; so do types\n");
 	fprintf(f, " * of other sizes than the file's. */\n");
@@ -2144,8 +2459,9 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 		attributes_placed(m) ? "" : "const ", symbol, upper);
 	for (int i = 0; i < m->face_count; i++) {
 		const Face *face = &m->faces[i];
-		fprintf(f, "\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = 0 },\n",
-			(unsigned)face->ctrl, (unsigned)face->pmod, (unsigned)face->colr, face->slot);
+		fprintf(f, "\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = %d },\n",
+			(unsigned)face->ctrl, (unsigned)face->pmod, (unsigned)face->colr, face->slot,
+			face->gouraud > 0 ? face->gouraud : 0);
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
@@ -2164,6 +2480,16 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "\t.bound = { .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)bound[0], (long)bound[1],
 		(long)bound[2], (long)bound[3]);
 	fprintf(f, "};\n");
+	if (m->gouraud_count > 0) {
+		fprintf(f, "\n");
+		fprintf(f, "const vdp1_gouraud_table_t %s_gourauds[%s_GOURAUDS] = {\n", symbol, upper);
+		for (int i = 0; i < m->gouraud_count; i++) {
+			const uint16_t *e = m->gourauds[i];
+			fprintf(f, "\t{ .colors = { { .raw = 0x%04X }, { .raw = 0x%04X }, { .raw = 0x%04X }, { .raw = 0x%04X } } },\n",
+				(unsigned)e[0], (unsigned)e[1], (unsigned)e[2], (unsigned)e[3]);
+		}
+		fprintf(f, "};\n");
+	}
 	if (m->char_count > 0) {
 		write_characters(m, f, symbol, upper);
 	}
@@ -2222,6 +2548,7 @@ model_free(Model *m)
 	}
 	free(m->chars);
 	free(m->tables);
+	free(m->gourauds);
 	free(m->first);
 	free(m->points);
 	free(m->faces);
@@ -2281,6 +2608,7 @@ model_main(int argc, char **argv)
 		return 2;
 	}
 	const char *depfile = NULL;
+	const char *lamps_path = NULL;
 	int sort = -1;
 	int colors = -1;
 	int optimize = -1;
@@ -2304,6 +2632,9 @@ model_main(int argc, char **argv)
 		const char *why = NULL;
 		if (strcmp(argv[i], "--depfile") == 0 && i + 1 < argc) {
 			depfile = argv[++i];
+		} else if (strcmp(argv[i], "--lamps") == 0 && i + 1 < argc) {
+			why = lamps_path ? "is given once" : NULL;
+			lamps_path = argv[++i];
 		} else if (strcmp(argv[i], "--sort") == 0 && i + 1 < argc) {
 			if (sort >= 0) {
 				why = "is given once";
@@ -2340,14 +2671,15 @@ model_main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--depfile") == 0 || strcmp(argv[i], "--sort") == 0
 			|| strcmp(argv[i], sort_materials.option) == 0 || strcmp(argv[i], "--colors") == 0
 			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
-			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0) {
+			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0
+			|| strcmp(argv[i], "--lamps") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -2377,8 +2709,21 @@ model_main(int argc, char **argv)
 	m.warp = warp >= 0.0 ? warp : MESH_OPT_WARP;
 	int gltf = is_gltf(input);
 	int failed = gltf ? read_gltf(&m, input) : read_obj(&m, input);
+	if (!failed && lamps_path) {
+		Lamps lamps;
+		add_dep(&m, lamps_path);
+		failed = lamps_read(lamps_path, &lamps);
+		if (!failed) {
+			faces_lamps(&m, &lamps);
+		}
+		lamps_free(&lamps);
+	}
+	if (!failed) {
+		faces_light(&m);
+	}
 	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input)
-		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input, gltf));
+		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input, gltf))
+		|| faces_shade(&m, input);
 	if (!failed) {
 		characters_colors(&m);
 	}
@@ -2401,9 +2746,10 @@ model_main(int argc, char **argv)
 		polygon_normals_fix16(&m, points, polygon_normals);
 		bound_fix16(&m, points, bound);
 	}
-	if (!failed && (long)characters_words(&m) * MESH_CHAR_WORD > MESH_VDP1_VRAM_SIZE) {
-		fprintf(stderr, "satasset: %s: the characters take %ld bytes, more than VDP1 VRAM's %d\n", input,
-			(long)characters_words(&m) * MESH_CHAR_WORD, MESH_VDP1_VRAM_SIZE);
+	long vram = (long)characters_words(&m) * MESH_CHAR_WORD + (long)m.gouraud_count * MESH_GOURAUD_BYTES;
+	if (!failed && vram > MESH_VDP1_VRAM_SIZE) {
+		fprintf(stderr, "satasset: %s: the characters%s take %ld bytes, more than VDP1 VRAM's %d\n", input,
+			m.gouraud_count > 0 ? " and Gouraud tables" : "", vram, MESH_VDP1_VRAM_SIZE);
 		failed = 1;
 	}
 	if (!failed) {

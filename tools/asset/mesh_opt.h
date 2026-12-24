@@ -3,13 +3,16 @@
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters. For model.c,
  *                  which reads the model and writes the mesh (mesh_opt.c says the rules and their limits).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  */
 
 #ifndef SATASSET_MESH_OPT_H
 #define SATASSET_MESH_OPT_H
+
+#include <stdint.h>
 
 #define MESH_OPT_CORNERS 4
 
@@ -26,6 +29,7 @@ typedef enum {
 	MESH_OPT_ALONE,          // no triangle of its material on the other side of an edge
 	MESH_OPT_BENT,           // the two are not in one plane
 	MESH_OPT_CONCAVE,        // their outline is not a convex quad
+	MESH_OPT_LIT,            // the two have other colours on the edge they share
 	MESH_OPT_NO_RECTANGLE,   // their texture coordinates are no rectangle's
 	MESH_OPT_WARPED,         // the picture would move more than the limit
 	MESH_OPT_TAKEN           // the partner it had went with another
@@ -49,6 +53,7 @@ typedef struct {
 	int level;               // MESH_OPT_*
 	int textured;
 	int coords[MESH_OPT_CORNERS];         // each corner's texture coordinate: textured ones only
+	uint32_t colors[MESH_OPT_CORNERS];    // each corner's colour, any numbers that say which are the same; D repeats C
 	int size[2];             // and its picture's dots, across and down
 	int slot;                // a textured face's character, once it has one: for mesh_opt_order
 	int source;              // the model's face, for the caller's messages
