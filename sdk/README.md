@@ -3831,6 +3831,18 @@ python3 sdk/tests/isr_setters.py build/sdk
 python3 sdk/tests/isr_race.py build/sdk
 ```
 
+A V-blank-in callback that lasts past the V-blank-out delays that interrupt and doesn't lose it (#1006): masked in the
+SCU's IMS by the BIOS's trampoline, it waits in IST until the handler ends. [`tests/vblank_late`](tests/vblank_late)
+holds each of Janus's V-blank-in callbacks until some 8 lines into the display, in 60 fields, and counts as many
+V-blank-outs as V-blank-ins. What loses one is a 0 written to its IST bit meanwhile, which its two controls do:
+`vdp_frame`'s `after_ist` at 0080, SGL's own write after `slIntFunction`'s function, and `scu_ic_status_chg` as it was,
+a read of IST and then the write.
+
+```
+python3 sdk/tests/vblank_late.py build/sdk
+python3 sdk/tests/vblank_late.py build/sdk --sdk <a tree before #1006>/sdk
+```
+
 A slave stopped while it holds one of the locks both CPUs take, callback-list.c's or atomic.c's, would leave it taken,
 and the master's next take would wait for good (#793). Every path of Janus's that stops the slave gives both back once
 it is off: SSHOFF in `cpu_dual_comm_mode_set` and `__cpu_dual_restart`, the clock change of
