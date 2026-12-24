@@ -2,9 +2,10 @@
  *    Name:         framecheck.c
  *    Description:  The SDK's frame check, once (#658): sdk/tests/framecheck.py's load_expected and check_frame in C,
  *                  so janus check runs it with no Python and framecheck.py calls it through janus framecheck.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      12-12-2026
- *    Modified:     24-12-2026 (0.2.0: fc_expected_picture, #690),
+ *    Modified:     24-12-2026 (0.3.0: a count of frames from the program's start, #1017),
+ *                  24-12-2026 (0.2.0: fc_expected_picture, #690),
  *                  17-12-2026 (0.1.1: expected.json read apart from its png, so janus check runs with none yet, #860),
  *                  12-12-2026
  *    Author:       Sebastian Toyos
@@ -369,7 +370,7 @@ static int fc_load(const char *path, fc_expected *out, int read_png, char *err, 
 {
 	char *text;
 	cJSON *root;
-	const cJSON *frames, *regions_json, *png;
+	const cJSON *frames, *from, *regions_json, *png;
 	fc_region *regions = NULL;
 	size_t nregions = 0, nalloc = 0, i;
 
@@ -393,6 +394,15 @@ static int fc_load(const char *path, fc_expected *out, int read_png, char *err, 
 		return -1;
 	}
 	out->frames = fc_long(frames);
+
+	from = cJSON_GetObjectItemCaseSensitive(root, "from");
+	if (from != NULL && (!cJSON_IsString(from) ||
+			(strcmp(from->valuestring, "program") != 0 && strcmp(from->valuestring, "power on") != 0))) {
+		snprintf(err, errlen, "%s: 'from' must be \"program\" or \"power on\"", path);
+		cJSON_Delete(root);
+		return -1;
+	}
+	out->from_program = from != NULL && strcmp(from->valuestring, "program") == 0;
 
 	png = cJSON_GetObjectItemCaseSensitive(root, "png");
 	regions_json = cJSON_GetObjectItemCaseSensitive(root, "regions");
@@ -571,6 +581,36 @@ int fc_load_png(fc_expected *e, char *err, size_t errlen)
 	if (e->png_path == NULL || e->ref_rgba != NULL)
 		return 0;
 	return fc_read_png(e->png_path, &e->rw, &e->rh, &e->ref_rgba, err, errlen);
+}
+
+/* The SH-2's address without the bits that choose the cache, which name the same memory. */
+#define FC_ADDRESS_MASK 0x1FFFFFFFul
+/* The BIOS puts the IP.BIN at 06002000H and runs its code there (the SDK's ip.sx); the program it reads goes after it,
+   and nothing of the disc's is below. The BIOS's own ROM ends far before, at 0007FFFFH. */
+#define FC_IP_FIRST 0x06002000ul
+#define FC_IP_END 0x06004000ul
+#define FC_BIOS_END 0x00080000ul
+
+long fc_program_start(const char *trace)
+{
+	int in_ip = 0;
+	const char *line = trace;
+	while (line != NULL && *line != '\0') {
+		long frame;
+		unsigned long pc;
+		if (sscanf(line, "f=%ld m=0x%lx", &frame, &pc) == 2) {
+			pc &= FC_ADDRESS_MASK;
+			if (pc >= FC_IP_FIRST && pc < FC_IP_END)
+				in_ip = 1;
+			/* The IP.BIN calls the BIOS for its read, and a frame can end there. */
+			else if (in_ip && pc >= FC_BIOS_END)
+				return frame;
+		}
+		line = strchr(line, '\n');
+		if (line != NULL)
+			line++;
+	}
+	return -1;
 }
 
 void fc_free_expected(fc_expected *e)
