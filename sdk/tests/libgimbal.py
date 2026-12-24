@@ -5,9 +5,10 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               tests as the control: the Saturn discs, one per range of suites, must give the host's cases in the
               same order and with the same status, the control disc must stop inside GblHashTestSuite, and the ram
               disc says what libGimbal's type registry takes against the baseline.
-Version:      0.4.1
+Version:      0.4.2
 Created:      05-12-2026
-Modified:     24-12-2026 (0.4.1: GimbalTests_49_51 has every disc's cap again, #1012),
+Modified:     24-12-2026 (0.4.2: a run has ten times the console's time before it is given up),
+              24-12-2026 (0.4.1: GimbalTests_49_51 has every disc's cap again, #1012),
               24-12-2026 (0.4.0: the fork is the submodule tests/libgimbal/libgimbal unless --libgimbal, #845),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
@@ -186,9 +187,9 @@ def run_disc(run, disc, cue, frames, base, until=None):
 	t = threading.Thread(target=drain_stderr, args=(proc,))
 	t.start()
 	try:
-		# Three times the console's time for the frames, as the emulator runs below the console's speed when the
-		# machine runs several at once.
-		proc.wait(timeout=max(300, frames / 60 * 3))
+		# Ten times the console's time for the frames: it only has to end a run that hangs, and with the machine full of
+		# other checks the longest disc passed three times it on Windows and on Linux (24-12-2026), and ended alone.
+		proc.wait(timeout=max(300, frames / 60 * 10))
 	except subprocess.TimeoutExpired:
 		proc.kill()
 		proc.wait()
