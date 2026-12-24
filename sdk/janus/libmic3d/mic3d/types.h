@@ -30,7 +30,8 @@ typedef enum camera_type {
 /** Which CPUs work out a mesh (#115, #871): the master alone, or both at the
  * same time, the master the first half of its points and the slave the rest,
  * then the slave the last half of its faces (at most
- * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. The command list is
+ * CONFIG_MIC3D_SPLIT_FACES_COUNT) and the master the rest. Half is mic3d/config.h's
+ * CONFIG_MIC3D_SPLIT_POINTS_SHARE and CONFIG_MIC3D_SPLIT_FACES_SHARE (#883). The command list is
  * the one the master alone makes: the master joins the slave's faces after its
  * own, in face order */
 typedef enum render_cpus {
@@ -304,8 +305,19 @@ typedef enum render_cull {
      * one side of the screen is left out.
      */
     RENDER_CULL_FRUSTUM = 1 << 0,
+    /**
+     * The occluders (render_occluder_add): a mesh wholly behind one of them, as
+     * the camera sees it, is left out.
+     */
+    RENDER_CULL_OCCLUDERS = 1 << 1,
+    /**
+     * The portals (render_portal_enter): a mesh drawn inside one that shows
+     * nothing in the part of the screen the portal takes is left out.
+     */
+    RENDER_CULL_PORTALS = 1 << 2,
     /** All of them. */
-    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM
+    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM | RENDER_CULL_OCCLUDERS |
+                          RENDER_CULL_PORTALS
 } render_cull_t;
 
 /** What a frame's render_mesh_xform calls did with their meshes. */
@@ -314,6 +326,10 @@ typedef struct render_mesh_stats {
     uint32_t meshes;
     /** Of them, the ones RENDER_CULL_FRUSTUM left out. */
     uint32_t frustum;
+    /** The ones RENDER_CULL_OCCLUDERS left out. */
+    uint32_t occluders;
+    /** The ones RENDER_CULL_PORTALS left out. */
+    uint32_t portals;
     /** The points transformed: those of the meshes not left out. */
     uint32_t points;
 } render_mesh_stats_t;

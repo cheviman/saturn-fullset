@@ -29,11 +29,14 @@
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
-#               level discs (#705) take a model of three meshes away from the camera and back. The last three draw what
-#               satasset does to a model: textures of 16 and 256 colours, fewer commands, and its light.
-# Version:      0.20.0
+#               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
+#               (#702) put occluders and portals before meshes at random. The last four draw what satasset does to a
+#               model: textures of 16 and 256 colours, fewer commands, its light, and lamps that change.
+# Version:      0.22.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.20.0: the baked lamps that change, #1010),
+# Modified:     24-12-2026 (0.22.0: the deferred faces' discs, #884),
+#               24-12-2026 (0.21.0: the hide discs, #702),
+#               24-12-2026 (0.20.0: the baked lamps that change, #1010),
 #               24-12-2026 (0.19.1: mic3d_dual_costs_pad's pad starts when the master waits, #600),
 #               24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
 #               its light, #957),
@@ -312,6 +315,22 @@ saturn_add_disc(mic3d_dual
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
 
+# The scenes whose faces the slave leaves to the master (#884): cut by the near and guard planes, drawn as pieces, and
+# unlit Gouraud faces turned, dual.h's DUAL_SCENE_*. dual.py checks them as mic3d_dual and prints how many.
+foreach(_case IN ITEMS "mic3d_dual_cut 1" "mic3d_dual_pieces 2" "mic3d_dual_turned 3")
+	separate_arguments(_case)
+	list(GET _case 0 _name)
+	list(GET _case 1 _scene)
+	saturn_add_disc(${_name}
+		SOURCES dual.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D DUAL"
+	)
+	target_compile_definitions(${_name} PRIVATE MIC3D_DUAL_SCENE=${_scene})
+	# slave.h, libmic3d's internal header
+	target_include_directories(${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
+endforeach()
+
 # The control of the split's coherence (#115): mic3d_dual with the job system's cpu_job.c (libjanus, #49) built into
 # the program without the slave's purge of a job's argument block, which is libmic3d's job for the slave's half of
 # a mesh: the slave reads the job its cache kept from the mesh before (the SH-2's cache has no snoop function,
@@ -483,6 +502,18 @@ foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
 endforeach()
 target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
 target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
+
+# libmic3d's occluders and portals (#702): hide.c draws hide.h's steps with their tests and without them, and hide.py
+# checks that the two pictures, read from the VDP1's frame buffer, are the same dot for dot. The control gives libmic3d
+# occluders larger than they are drawn, and portals smaller than what is compared.
+foreach(_disc IN ITEMS mic3d_hide mic3d_hide_control)
+	saturn_add_disc(${_disc}
+		SOURCES hide.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D HIDE"
+	)
+endforeach()
+target_compile_definitions(mic3d_hide_control PRIVATE MIC3D_HIDE_CONTROL=1)
 
 # satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
 # writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and

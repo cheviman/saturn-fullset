@@ -4,9 +4,10 @@
  *                  (__shade_mesh_begin), and each face's colour (__shade_face_color) and Gouraud table
  *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.3.0: a face's words given and returned, not in the pipeline, #928)
+ *    Modified:     24-12-2026 (0.3.1: why a flat face's colour is a function apart, #625)
+ *                  21-12-2026 (0.3.0: a face's words given and returned, not in the pipeline, #928)
  *                  08-12-2026 (0.2.0: LIGHT_FLAT_RULE_ONE_LEVEL and render_depth_cue_shift_set, #580)
  *    Author:       Sebastian Toyos
  */
@@ -117,6 +118,10 @@ __shade_face_color(uint32_t color, uint32_t polygon_index, bool back_seen)
 	const render_t * const render = __state.render;
 	const light_t * const light = __state.light;
 
+	// This function stays out of the faces' loop, which calls it for a face lit flat alone: with one light's level
+	// inlined in it the frame ticks went up 0.8 % with the rule off, by the code's size in the cache's lines and
+	// nothing else, since it didn't run (#625, 40 figures, from -0.5 % to 2.1 %).
+	//
 	// One light's level (#580): the light's row of the lights in the mesh's axes dotted with the normal, the side
 	// seen told by render.c from the corners as the face has them
 	if (light->flat_rule == LIGHT_FLAT_RULE_ONE_LEVEL) {
