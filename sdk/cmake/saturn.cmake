@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.26.0
+# Version:      0.27.0
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -266,6 +266,20 @@
 # resampled down to RATE, 44,100 Hz (the SCSP's own) unless it says less, and mixed down to CHANNELS.
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
+#
+#   saturn_asset_file(<variable> <source> # the same conversion as a file for the disc (#913), for what a level or a
+#   	NAME <file>                       # mode loads when it needs it: <variable> gets the file's path, for
+#   	FORMAT <format>                   # saturn_add_disc's FILES or COMPRESSED, whose name on the disc is <file>. From
+#   	[SYMBOL <symbol>]                 # the same folder. FORMAT, or USE effect, and the rest of saturn_add_asset's
+#   	[...])                            # words, but strings and qoa. SYMBOL: the source's name without its extension.
+#
+# The file is the C arrays of saturn_add_asset one after another, each on 4 bytes, in the SH-2's own bytes, so it is read
+# straight to where it goes: the pixels first, then the map and the palette; a mesh's characters last. A program whose
+# disc has it includes "<symbol>.h", which has the same sizes and counts, for each array <SYMBOL>_<ARRAY>_OFFSET and _SIZE
+# (DATA the main one: LOGO_DATA_OFFSET, LOGO_PALETTE_OFFSET), <SYMBOL>_FILE_SIZE, and a function of each array's name
+# that gives it from where the file was read: logo(file), logo_palette(file). A mesh's crate(file) is its mesh_t, over
+# the file. COMPRESSED is for the file whole, with fs_load(). satasset doesn't measure a song against the sound driver
+# here, as saturn_add_asset does: scsp_sound_song_load() refuses one that doesn't fit.
 #
 #   saturn_qoa_file(<variable> <sound>    # a sound to play from the disc (codec/stream.h, #17): <variable> gets
 #   	NAME <file>                       # the QOA file's path, for saturn_add_disc's FILES, whose name on the disc
@@ -1324,6 +1338,9 @@ function(saturn_add_disc name)
 		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}"
 		"-Wl,--defsym=___master_stack_end=${_MASTER_end}"
 		"-Wl,--defsym=___slave_stack_end=${_SLAVE_end}")
+
+	# The headers of the files saturn_asset_file made (#913).
+	_saturn_asset_headers(${name} ${arg_FILES} ${arg_COMPRESSED})
 
 	# c. The IP.BIN: libjanus's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
 	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through

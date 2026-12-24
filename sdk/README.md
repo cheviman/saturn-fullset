@@ -1715,6 +1715,50 @@ them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_c
 language. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
+An asset linked this way is read at boot with the program and stays in high work RAM. `saturn_asset_file` converts it
+into a file of the disc instead (#913), for what a level or a mode loads when it needs it:
+
+```cmake
+saturn_asset_file(_logo art/logo.png FORMAT pal8 NAME LOGO.PAL)
+saturn_asset_file(_town art/town.png FORMAT tile4 NAME TOWN.TIL)
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES ${_logo}
+	COMPRESSED ${_town}
+	LIBRARIES bcl
+)
+```
+
+It takes every format of `saturn_add_asset` but `strings` and `qoa` (`saturn_qoa_file`), with its words, or `USE effect`;
+the symbol is the source's name, or `SYMBOL`. The file holds the arrays the C would, one after another, each on 4 bytes
+and in the SH-2's own bytes: the pixels first, then the map and the palette. The program of a disc that has the file
+includes `logo.h`, with the sizes and counts it has when linked, each array's place in the file (`LOGO_DATA_OFFSET`,
+`LOGO_DATA_SIZE`, `LOGO_PALETTE_OFFSET`, `LOGO_PALETTE_SIZE`), `LOGO_FILE_SIZE`, and for each array a function of its name
+that gives it from where the file was read:
+
+```c
+#include "logo.h"
+
+uint8_t *file = malloc(LOGO_FILE_SIZE);
+cdfs_path_entry_t entry;
+if (cdfs_path_find("LOGO.PAL", &entry) == 0 && cd_block_sectors_read(entry.starting_fad, file, LOGO_FILE_SIZE) == 0) {
+	memcpy((void *)VDP2_VRAM_ADDR(0, 0), logo(file), LOGO_DATA_SIZE);
+	memcpy((void *)VDP2_CRAM_ADDR(0), logo_palette(file), LOGO_PALETTE_SIZE);
+}
+```
+
+`cd_read_start()` takes a range of the file's bytes, so it can also put one array straight where it goes. A file in
+`COMPRESSED` is read whole with `fs_load()`. A mesh's arrays are `polygon_t`, `attribute_t` and the rest, its characters the
+last, so they can go straight to VDP1 VRAM; `mesh_t mesh = crate(file);` builds the mesh over the file, which stays where
+it is while it is drawn. A song isn't measured against the program's sound driver at build time, as the linked one is:
+`scsp_sound_song_load()` refuses one that doesn't fit. The check, [`tests/asset_disc`](tests/asset_disc), converts 14
+sources both ways, one of each format, two of them packed, and compares on the native each array read from the disc with
+the linked one; its control changes a byte of each after the read, and every comparison must fail:
+
+```
+py sdk/tests/asset_disc.py build/sdk
+```
+
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its
 binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCES`, `LIBRARIES` and
 `BUILTIN_ASSETS` and writes `<name>.elf`, `.map` and `.bin`, with no IP.BIN and no disc. `SPECS` replaces

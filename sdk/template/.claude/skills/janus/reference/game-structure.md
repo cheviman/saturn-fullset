@@ -78,9 +78,10 @@ Past about 630 KB each 100 KB is 20 frames more: 50 sectors at a 2x drive's 150 
 console's logo hides is #915's run.
 
 - **Everything linked into the program is read at boot**: its code, its data and every `saturn_add_asset` (satasset
-  writes a header and an array the program links; only QOA has a disc file, `saturn_qoa_file`, which takes `USE
-  game|menu|voice` as `saturn_add_asset` does). A disc file of a
-  converted asset is `//?` #913; until then, big pictures, tiles and models linked in count against the boot.
+  writes a header and an array the program links). What a later screen needs is a file of the disc:
+  `saturn_asset_file(<variable> <source> FORMAT <format> NAME <file>)` (#913), with `saturn_add_asset`'s formats and words,
+  goes in `saturn_add_disc`'s `FILES` or `COMPRESSED`; a sound to stream is `saturn_qoa_file`, with `USE
+  game|menu|voice`.
 - **Code per mode goes in overlays** (#905, sdk/README.md's "Code overlays"): `saturn_add_overlay(<program> <NAME>
   SOURCES ...)` before the program and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")`
   from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking. `overlay_load_start("<NAME>", priority)` and
@@ -153,7 +154,10 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 
 - **Ready to go where it goes**: pictures in the formats VRAM and colour RAM take (satasset's `rgb555`, `pal4`,
   `pal8`, `tile4`, `tile8`, `sprite4/8/16`, [porting.md](porting.md)), samples as the SCSP reads them (`pcm`),
-  made on the PC at build time. As disc files: `//?` #913.
+  made on the PC at build time. As disc files with `saturn_asset_file` (#913): the same bytes the linked array has. The
+  program includes `<symbol>.h` for the sizes, each array's place (`LOGO_DATA_OFFSET`, `LOGO_PALETTE_OFFSET`) and a function
+  that gives it from the buffer (`logo(file)`, `logo_palette(file)`); a range read with `cd_read_start()` puts one array
+  straight where it goes, and `crate(file)` is a mesh's `mesh_t` over the file.
 - **Records ready to use**: the game's own build tool (a host program, run by `add_custom_command`) writes them in the
   layout the SH-2 reads (big-endian, aligned); at load the program at most fixes offsets up in one pass. No text to
   parse, no tables rebuilt at load.

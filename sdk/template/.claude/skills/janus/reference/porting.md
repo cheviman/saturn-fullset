@@ -63,7 +63,8 @@ sprites: the V blank's erase reaches only the screen's top rows, and without it 
 sprites on the console while the emulator shows it right ([hardware.md](hardware.md), [traps.md](traps.md)).
 
 **Assets** are converted at build time by `saturn_add_asset(<name> <file> FORMAT <format>)`, which writes a
-`<file>.h` the program includes and converts again when the file changes:
+`<file>.h` the program includes and converts again when the file changes; `saturn_asset_file` (#913) converts the same into
+a file of the disc instead, for what a level loads when it needs it ([game-structure.md](game-structure.md)):
 
 | format | from | gives |
 |---|---|---|
