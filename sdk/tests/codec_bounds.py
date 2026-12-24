@@ -12,7 +12,7 @@ Author:       Sebastian Toyos
 
 <build> is the sdk's build tree: its toolchain and host tools build sdk/tests/codec_bounds, a project outside sdk/, in a
 temporary folder (or --keep's). The pictures and the movies are made here and in main.c: sound ones, a picture wider and
-taller than the output and one longer than the line, an entry's size just past the file's room, a place just past it, a
+taller than the output and one longer than the line, movies whose header is too, an entry's size just past the file's room, a place just past it, a
 header as large as the buffer, and one whose size wraps when it is rounded up to sectors. What is refused leaves the
 guard bytes as they were.
 
@@ -48,8 +48,20 @@ WANT = (
 	"PLACE.CPK: returned 0, refused, outside 0",
 	"LIMIT.CPK: returned 0, refused, outside 0",
 	"WRAP.CPK: returned 0, refused, outside 0",
+	"exact, not read: output set, movie plays",
 	"GOOD.CPK: returned 1, inside 1024, outside 0",
+	"exact, read: output set, movie plays",
+	"GOOD.CPK: returned 1, inside 1024, outside 0",
+	"a larger picture: output set, movie plays",
 	"WIDE.CPK: returned 1, inside 0, outside 0",
+	"larger, not read: output set, movie failed",
+	"LONG.CPK: returned 0, inside 0, outside 0",
+	"larger, read: output refused, movie plays",
+	"LONG.CPK: returned 1, inside 0, outside 0",
+	"taller, not read: output set, movie failed",
+	"TALL.CPK: returned 0, inside 0, outside 0",
+	"taller, read: output refused, movie plays",
+	"TALL.CPK: returned 1, inside 0, outside 0",
 	"CPK size -1: NULL",
 )
 
@@ -60,6 +72,8 @@ CONTROLS = {
 	"line": ("cinepak.c", " ||\n\t    width > line_bytes / decoder->pixels", "", "line"),
 	"edge": ("cinepak.c", "const bool edge = edges && ((column >= whole_columns) || (row >= whole_rows));",
 		"const bool edge = edges && false;", "odd"),
+	"lines": ("film.c", "film->header->height <= lines && ", "(void)lines, ", "TALL.CPK"),
+	"start": ("film.c", "\t    (film->to != NULL && !_fits(film, film->line_bytes, film->lines)) ||", "\t   ", "TALL.CPK"),
 	"room": ("film.c", "entries[i].size > room || ", "", "SIZE.CPK"),
 	"wrap": ("film.c", " || film->size > FILE_SIZE_MAX", "", "WRAP.CPK"),
 }
@@ -75,12 +89,13 @@ def picture(width, height):
 	return b"\0" + (10 + len(strip)).to_bytes(3, "big") + struct.pack(">HHH", width, height, 1) + strip
 
 
-def movie(data, size=None, place=0, header=None, count=1, fill=0):
+def movie(data, size=None, place=0, header=None, count=1, fill=0, pixels=(WIDTH, HEIGHT)):
 	"""A FILM file of 32x16 pixels: one entry of data, with another size or place in its table, or another header size."""
+	width, height = pixels
 	real = 64 + 16 + fill
 	table = struct.pack(">IIII", place, len(data) if size is None else size, 0, 1)
 	return (struct.pack(">4sI4sI", b"FILM", real if header is None else header, b"1.09", 0)
-		+ struct.pack(">4sI4sIIBBBBHxxI", b"FDSC", 32, b"cvid", HEIGHT, WIDTH, 24, 0, 0, 0, 0, 0)
+		+ struct.pack(">4sI4sIIBBBBHxxI", b"FDSC", 32, b"cvid", height, width, 24, 0, 0, 0, 0, 0)
 		+ struct.pack(">4sIII", b"STAB", 32, 30, count) + table + bytes(fill) + data)
 
 
@@ -90,6 +105,8 @@ def make_movies(folder):
 	files = {
 		"GOOD.CPK": movie(good),
 		"WIDE.CPK": movie(picture(2 * WIDTH, 3 * HEIGHT)),
+		"LONG.CPK": movie(picture(2 * WIDTH, HEIGHT), pixels=(2 * WIDTH, HEIGHT)),
+		"TALL.CPK": movie(picture(WIDTH, 3 * HEIGHT), pixels=(WIDTH, 3 * HEIGHT)),
 		"SIZE.CPK": movie(good, size=len(good) + 1),
 		"PLACE.CPK": movie(good, place=1),
 		"LIMIT.CPK": movie(good, fill=BUFFER - 80),

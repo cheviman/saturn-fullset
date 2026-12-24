@@ -630,11 +630,24 @@ codec_film_pixels_set(codec_film_t *film, codec_cinepak_pixels_t pixels)
 	film->pixels = (uint8_t)pixels;
 }
 
-void
-codec_film_output_set(codec_film_t *film, void *to, uint32_t line_bytes)
+/* The movie's pictures in an output. The height goes as it is, not rounded up to whole blocks: the decoder writes
+ * nothing past the header's size. */
+static bool
+_fits(const codec_film_t *film, uint32_t line_bytes, uint32_t lines)
 {
+	return film->header->height <= lines && film->header->width <= line_bytes / film->pixels;
+}
+
+bool
+codec_film_output_set(codec_film_t *film, void *to, uint32_t line_bytes, uint32_t lines)
+{
+	if (to != NULL && film->header != NULL && !_fits(film, line_bytes, lines)) {
+		return false;
+	}
 	film->to = to;
 	film->line_bytes = line_bytes;
+	film->lines = lines;
+	return true;
 }
 
 void
@@ -707,7 +720,9 @@ _begin(codec_film_t *film, uint32_t sample)
 static void
 _start(codec_film_t *film)
 {
-	if ((film->header == NULL && codec_film_header_read(film) == 0) || cd_read_busy() ||
+	/* The header may have come after the output was set, or the pixels' kind have changed. */
+	if ((film->header == NULL && codec_film_header_read(film) == 0) ||
+	    (film->to != NULL && !_fits(film, film->line_bytes, film->lines)) || cd_read_busy() ||
 	    !__drive_client_set(&_owner, 0, &_player.drive)) {
 		_end(film, CODEC_FILM_FAILED);
 		return;

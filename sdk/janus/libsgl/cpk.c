@@ -142,8 +142,12 @@ CPK_SetColor(CpkHn handle, CpkColorType color)
 void
 CPK_SetDecodeAddr(CpkHn handle, void *address, int32_t line_bytes)
 {
-	/* A line of 0 bytes takes no picture. //? What SGL does with a line below 0 isn't measured. */
-	codec_film_output_set(&_movie(handle)->film, address, (line_bytes > 0) ? (uint32_t)line_bytes : 0);
+	/* SGL's interface gives no number of lines, here or in CPK_CreateGfsMovie: that the buffer takes the movie's height
+	 * is the program's to see, from CPK_GetHeader after CPK_PreloadHeader (cinepak.md), as it is with SGL. The movie
+	 * whose line is longer than line_bytes isn't taken: here, with its header read, the address stays the one it was, and
+	 * else it fails when it starts. //? What SGL does with one, and with a line below 0, isn't measured. */
+	(void)codec_film_output_set(&_movie(handle)->film, address, (line_bytes > 0) ? (uint32_t)line_bytes : 0,
+	    CODEC_FILM_LINES_UNKNOWN);
 }
 
 void

@@ -168,21 +168,36 @@ _header(const char *name, uint32_t size, uint32_t buffer_size)
 	GFS_Close(file);
 }
 
-/* A movie whose picture says more than its header does. */
+#ifdef FILM_UNSIZED
+#define OUTPUT_SET(lines)	(codec_film_output_set(&_film, _output(), LINE), true)
+#else
+#define OUTPUT_SET(lines)	codec_film_output_set(&_film, _output(), LINE, (lines))
+#endif
+
+/* A movie played until its first picture. read: its header before the output is set, as a program that looks at the size
+ * does. */
 static void
-_play(const char *name)
+_play(const char *name, const char *how, bool read)
 {
 	const GfsHn file = _open(name);
 	const CdcFile * const info = &file->flow.finfo.finfo;
 
 	(void)memset(_room, FILL, sizeof(_room));
 	codec_film_open(&_film, (fad_t)info->fad, (uint32_t)info->size, _buffer, BUFFER_SIZE, _codebooks, STRIPS);
-	codec_film_output_set(&_film, _output(), LINE);
+	if (read) {
+		(void)codec_film_header_read(&_film);
+	}
+
+	const bool set = OUTPUT_SET(HEIGHT);
+
 	codec_film_start(&_film);
-	for (uint32_t i = 0; i < UPDATES && !codec_film_picture_due(&_film); i++) {
+	for (uint32_t i = 0; i < UPDATES && !codec_film_picture_due(&_film) &&
+	    codec_film_state_get(&_film) != CODEC_FILM_FAILED; i++) {
 		codec_film_update(&_film);
 		slSynch();
 	}
+	printf("%s: output %s, movie %s\n", how, set ? "set" : "refused",
+	    (codec_film_state_get(&_film) == CODEC_FILM_FAILED) ? "failed" : "plays");
 	_written_print(name, codec_film_picture_due(&_film), LINE, WIDTH, HEIGHT);
 	codec_film_stop(&_film);
 	GFS_Close(file);
@@ -212,8 +227,13 @@ main(void)
 	_header("PLACE.CPK", 0, BUFFER_SIZE);
 	_header("LIMIT.CPK", 0, BUFFER_SIZE);
 	_header("WRAP.CPK", UINT32_MAX, BUFFER_SIZE);
-	_play("GOOD.CPK");
-	_play("WIDE.CPK");
+	_play("GOOD.CPK", "exact, not read", false);
+	_play("GOOD.CPK", "exact, read", true);
+	_play("WIDE.CPK", "a larger picture", false);
+	_play("LONG.CPK", "larger, not read", false);
+	_play("LONG.CPK", "larger, read", true);
+	_play("TALL.CPK", "taller, not read", false);
+	_play("TALL.CPK", "taller, read", true);
 
 	/* SGL's file with a size below 0. */
 	const GfsHn file = _open("GOOD.CPK");

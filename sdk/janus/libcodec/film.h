@@ -71,9 +71,12 @@ typedef enum codec_film_state {
 	CODEC_FILM_PAUSED,
 	/// @brief Its last picture's time has passed, or codec_film_stop() was called.
 	CODEC_FILM_ENDED,
-	/// @brief The disc wasn't read, or the file isn't a movie this plays.
+	/// @brief The disc wasn't read, the file isn't a movie this plays, or its pictures are larger than the output.
 	CODEC_FILM_FAILED
 } codec_film_state_t;
+
+/// @brief For codec_film_output_set(): the program has looked at the header's height itself, and nothing checks it.
+#define CODEC_FILM_LINES_UNKNOWN	UINT32_MAX
 
 /// @brief What codec_film_pause() does.
 typedef enum codec_film_pause {
@@ -170,6 +173,8 @@ typedef struct codec_film {
 	void *to;
 	/// @brief The bytes from a line of it to the next.
 	uint32_t line_bytes;
+	/// @brief The lines there is room for there.
+	uint32_t lines;
 	/// @brief The next picture's entry.
 	uint32_t picture;
 	/// @brief The next sound's entry.
@@ -272,17 +277,24 @@ extern void codec_film_pixels_set(codec_film_t *film, codec_cinepak_pixels_t pix
 
 /// @brief Says where the pictures are decoded. Each is decoded over the one before.
 /// @param film The movie.
-/// @param to The first pixel's place, on a boundary of 4: work RAM or VRAM. There is room for the header's width by
-/// height, and nothing past it is written: a picture that says it is larger, or passes line_bytes, is left out.
+/// @param to The first pixel's place, on a boundary of 4: work RAM or VRAM, or NULL to decode nothing.
 /// @param line_bytes The bytes from a line to the next, a multiple of 4.
+/// @param lines The lines there is room for, or CODEC_FILM_LINES_UNKNOWN.
+/// @return false, and the output stays the one it was, when the header has been read and its pictures are longer than
+/// line_bytes or have more lines than lines.
+/// @details With the header not read yet the size is looked at when the movie starts, and one that doesn't fit doesn't
+/// play: its state is CODEC_FILM_FAILED. The size is the file's own word, so nothing past the header's width by height is
+/// written either: a picture that says it is larger is left out.
 ///
 /// ### Example
 /// @code{.c}
 /// extern codec_film_t film; // from codec_film_open
 /// static uint32_t pixels[(320 * 224 * 2) / sizeof(uint32_t)];
-/// codec_film_output_set(&film, pixels, 320 * 2);
+/// if (!codec_film_output_set(&film, pixels, 320 * 2, 224)) {
+/// 	// The movie is larger than 320x224
+/// }
 /// @endcode
-extern void codec_film_output_set(codec_film_t *film, void *to, uint32_t line_bytes);
+extern bool codec_film_output_set(codec_film_t *film, void *to, uint32_t line_bytes, uint32_t lines);
 
 /// @brief Sets the sound's level and pan, now if it plays.
 /// @param film The movie.
