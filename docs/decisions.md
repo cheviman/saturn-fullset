@@ -16896,14 +16896,14 @@ pictures in every run. //? The console's: not measured.
 - A model of the two rules (600 phases of the V blank against the RTC, 12 s each): the old one waits twice in some second in 2 phases of NTSC's 600 and 506 of PAL's; the new one in none, and gives a second at most 29.2 ms late (NTSC) and 23.2 (PAL), where the old one gave it 15.1 and 16.2.
 - Widening the check to two waits a second was not taken: it would have hidden it.
 
-### Round n24, lane blank2 (24-12-2026)
+### What the close's first run on Linux found (#658, #935, #933, #27, 24-12-2026)
 
 - **A sample's frame counted from power on goes with the emulator of emu's pin** (24-12-2026, #658, #664). EMBER TIDE's
   title moves every field, on a cycle of 1,024, so `check/expected.png` at frame 1380 holds for one boot length. With
   saturn-chevoz fb2acf6d the game starts 7 fields later (the console drive's seek takes the console's time,
   saturn-chevoz#284, 4a3f79ee): the frames are the same ones, each 7 later, and the pin's 1380 is its 1387. Main's build
-  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: when the pin
-  moves past 4a3f79ee, its commit moves the frame's number.
+  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: counted
+  from the program's start its frame is the same on both (#1017, below).
 - **A test on the disc drive counts from the drive's state, not from the call** (24-12-2026, #935). `sgl_cdc` read a
   play's address 60 frames after it; with the console's seek times that is 9 to 52 sectors less than the record's, whose
   emulator took one step for any seek.
@@ -16926,3 +16926,11 @@ pictures in every run. //? The console's: not measured.
 - **One square root a point and one dot product a corner.** The weight is h K: K = (1 - s)^2 / d is the point's, and h, the normal by the way to the light, the corner's. 1 / sqrt(s) is a table of 192 numbers, within 0.4 %. The weights are 8 bits: on the test's disc no channel is more than 0.78 of a level off the sum in floating point.
 - **What it costs, on the native (24-12-2026), in FRT counts, 3.58 a microsecond:** a light whose sphere misses the mesh's, 0.1 thousand; one that hasn't moved, as much; one that meets it and reaches no point, 10 to 14 a point more; one that reaches all of a room of 75 points and 59 faces, 7.8 thousand (2.2 ms), about half of it the points and corners and half the 56 tables, 70 to 90 each. So a flicker, the colour alone, costs half. The slave does none of it.
 - **What a point light does on each kind of mesh:** characters of 16 colours, RGB ones and RGB polygons are lit; a baked mesh over its baked light; one with lamps that change too, since `lamp_group_set` writes the lookup tables and this the Gouraud ones. A face of palette numbers stops `light_mesh_init` on an assert (the VDP1 calculates colour on RGB words alone), and `RENDER_FLAGS_LIGHTING` and `RENDER_FLAGS_DEPTH_CUE` stop `light_mesh_xform`: each gives the face another table, and the light would be missing in silence. In place of the first there is `light_mesh_base_lights_set`. The depth cue and a point light on one face can't be: a face has one CMDGRDA.
+
+### A picture that moves is counted from the program's start (#1017) (24-12-2026)
+- The program's start is the first frame the master ends outside the IP.BIN (06002000H to 06003FFFH) and the BIOS's ROM, after some it ended in the IP.BIN: 847 on 29c9953e and 854 on fb2acf6d for EMBER TIDE, the 7 frames its pictures move by. It needs no change in the disc and no size or address of the program.
+- It takes a run of its own, 1,000 frames of `--trace`: the headless has no event for it. Only a check that says `"from": "program"` pays it.
+- With fb2acf6d only EMBER TIDE moved: the other nine samples, bench's five and pong_replay pass with their counts from power on.
+
+### The emulator of the pin is cad81ca2 (#878, 24-12-2026)
+- It has the fonts of the window among the sources CMake names, so the package asks for their licences, and the console drive's seek times (saturn-chevoz#284): programs start 7 frames later than with 29c9953e.

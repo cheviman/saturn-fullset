@@ -251,6 +251,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - Point lights in libmic3d, with a place and a reach: `light_mesh_init`, `light_mesh_update`, `light_mesh_xform` and
   `light_mesh_base_lights_set` add up to 8 to a mesh's Gouraud tables, over its baked light or the directional
   lights', and work out again only the ones that moved or changed (#958).
+- `"from": "program"` in an `expected.json`: `janus check` and `framecheck.py` count its `frames` from the frame the
+  program starts in, so a check of a picture that moves holds when the boot's length changes (#1017).
 
 ### Changed
 
