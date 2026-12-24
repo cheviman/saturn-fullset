@@ -6,9 +6,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               the VDP1 VRAM each step's two frames leave (equal, or not on --stale), the last step's hash
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
               photo is compared with (against the console's own with --console).
-Version:      0.3.1
+Version:      0.3.2
 Created:      27-11-2026
-Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.3.2: --console's help takes the build and the date from beside CONSOLE, #601),
+              16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
 Author:       Sebastian Toyos
 
@@ -25,7 +26,7 @@ works out its half of the points from the job its cache kept), as on the console
 the slave's ticks may be 0: on the console its time was 0 us in 15 of the 32 steps (docs/decisions.md). The two
 hashes the console's photo is compared with (dual.h's DUAL_S_HASH_ALONE, step 0's master-alone hash, and FNV-1a
 over every step's master-alone hash) are printed as info:. --console checks them against the console's run
-(CONSOLE): its discs were built at 904837ad (SAROO, 08-12-2026), after #381 moved the clear polygon's first row
+(CONSOLE, built at CONSOLE_BUILD): those discs came after #381 moved the clear polygon's first row
 into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
 
     py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--console] [--out FOLDER] [emulator options]
@@ -45,12 +46,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import framecheck
 from frt_perf import CLOCK_HZ
 
-# The console's first and fold hash from the photos of page 1 (SAROO, 08-12-2026, SD folders "K-111 mic3ddual
+# The console's first and fold hash from the photos of page 1 (SAROO, CONSOLE_DATE, SD folders "K-111 mic3ddual
 # 904837a" and "R-49 dualstale 904837a", docs/decisions.md), by disc: mic3d_dual and, with --stale,
-# mic3d_dual_stale, both built at 904837ad (#49, #328). The first run's, at 932bde8 (28-11-2026), were 37700DFE
+# mic3d_dual_stale, both built at CONSOLE_BUILD (#49, #328). The first run's, at 932bde8 (28-11-2026), were 37700DFE
 # 3CFD5AAC and 32D4AE93 324F82F0, before #136, #137, #142 and #381 changed the lists.
 # //? mic3d_dual_stale's pair is that build's: since #928 and #931 (21-12-2026) the native gives A6174C1A AC6E7D26 for the
 # disc of today, still different in 32 of 32 steps, and the console hasn't run it.
+# The commit those discs were built at and the day of the run, for --console's help: what changes CONSOLE changes these.
+# 904837ad is 83546f08 of before #661's rewrite of the history, as #49, #328 and #601 name it.
+CONSOLE_BUILD = "904837ad"
+CONSOLE_DATE = "08-12-2026"
 CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}
 
 # A Janus disc reaches its program near frame 855 with the US BIOS; on the native the steps with their hashes
@@ -119,7 +124,7 @@ def main():
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
 	parser.add_argument("--console", action="store_true",
-		help="check the first and fold hashes against the console's (a disc built at 932bde8)")
+		help=f"check the first and fold hashes against the console's ({CONSOLE_DATE}, discs built at {CONSOLE_BUILD})")
 	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
