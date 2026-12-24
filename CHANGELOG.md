@@ -301,9 +301,15 @@ project by itself, and only lists the other entries of Changed and Removed.
   for as long as what is ahead allows and comes back in the middle of a long read, and the pictures are decoded
   meanwhile, a movie's into the program's buffer. Beside a video 4 sectors take some 0.5 s and 256 KB 2.5 s, beside a
   movie 0.55 and 2.2 s, and more from a file far away: both headers have the table (#1022, #1024).
+- **libjanus: `vdp_dma_table_set()`** (`scu/bus/b/vdp/vdp.h`, #1025): the frame's transfer list in memory of the
+  program's, for one with no heap to spare.
 
 ### Changed
 
+- **Janus no longer keeps a heap of its own** (#1025): 40,960 bytes of work RAM are the program's, and a program is
+  smaller by 37 KB with nothing changed in it. The frame's transfer list starts in 192 bytes of its own, and
+  `vdp_dma_capacity_set()` takes its room from the program's heap (`malloc`); it returned false when Janus's was full,
+  and does when the program's is. `mm_stats`'s `MM_STATS_TYPE_JANUS` has no blocks any more.
 - **libsgl: `slInitSystem` starts the rotation parameter tables by the display's size** (#677). On a TV mode other than
   `TV_320x224`, `TV_320x240`, `TV_320x256` and `TV_704x480` it wrote 320x224's screen start (Xst and Yst, B0H and C8H);
   now 256 - width / 4 and 256 - height / 4, the rule those four keep. Those modes aren't measured: our choice.

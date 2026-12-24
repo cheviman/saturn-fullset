@@ -5192,10 +5192,11 @@ or `gst_put` loads comes from malloc.
 
 The frame's transfer list (#788, `vdp.h`): what a program queues with `vdp_dma_xfer_enqueue` the SCU copies at the next
 V-blank-in, after the registers, one transfer a call as given, with no split. `vdp_dma_capacity_set` gives the list
-room for as many transfers as the program wants (16 to start with, 12 bytes each on Janus's heap), and
-`vdp_dma_stride_set` how they are written: by default each transfer takes the write step its destination needs to
-arrive whole (2 bytes on the B-bus, 4 elsewhere, `scu_dma_write_stride_get`). libsgl's `slTransferEntry` is a call over
-it, with SGL's 20 transfers and SGL's 2-byte step for every destination, an SGL exception. The check,
+room for as many transfers as the program wants (16 to start with, 12 bytes each from its heap), `vdp_dma_table_set`
+puts the list in memory the program gives, with no heap (#1025), and `vdp_dma_stride_set` how they are written: by
+default each transfer takes the write step its destination needs to arrive whole (2 bytes on the B-bus, 4 elsewhere,
+`scu_dma_write_stride_get`). libsgl's `slTransferEntry` is a call over it, with SGL's 20 transfers and SGL's 2-byte
+step for every destination, an SGL exception. The check,
 [`tests/dma_list`](tests/dma_list): two frames of 20 copies into VDP2 VRAM and into work RAM-H, counts 1 to 8 and 12,
 a count of 0 and a 21st call refused. Its controls give every copy the 4-byte step (the copies of more than 2 bytes
 into VDP2 VRAM must fail, and only those) and the 2-byte step (the copies of more than 4 bytes into work RAM-H don't

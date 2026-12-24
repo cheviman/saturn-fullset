@@ -17182,3 +17182,15 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
   start to end; the ODE's drive. The movie without sound: 428, 1,399 and 1,585 ms, no picture late.
 - **Not measured**: the console, a SAROO, Linux and macOS; a program that draws from the decoder's buffer itself during a
   read; a pause asked for before one.
+
+### Janus has no heap of its own, and a list's table is where the program says (#1025, 24-12-2026)
+
+- **The private pool is gone.** Libyaul's TLSF pool of 40,960 bytes was in every program, for two users: the frame's
+  transfer list, 192 bytes at 16 transfers, and dbgio's VDP2 console, a page of 4 KB and a table of 512 bytes. Both have
+  memory of their own now, which `--gc-sections` drops from a program that doesn't use the console.
+- **`vdp_dma_capacity_set()` takes the program's heap**, and `vdp_dma_table_set()` a table of the program's, on
+  `dma_queue_table_align()`'s boundary: a program with no heap to spare, or libsgl, whose list has a fixed size.
+- **`MM_STATS_TYPE_JANUS` stays and walks no block**: a program that shows both heaps compiles and shows an empty one.
+- **Measured** on a game of 785 KB always taken (srush-saturn, with the console): .text -1,244 bytes, .rodata -712,
+  .bss -35,728; its overlays begin 37,680 bytes lower. `dma_list.py`'s discs `dma_list`, `dma_direct` and `sgl_transfer`
+  pass, and `dma_direct_enqueue_old` fails as it must.

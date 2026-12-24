@@ -57,7 +57,7 @@ static void _free_real(tlsf_t tlsf, void *ptr);
 #define PEAKS_CONTROL_HEAP	(4096)
 #define PEAKS_CONTROL_STACK	(0x18000)
 
-// Janus's private heap, malloc's and low work RAM's.
+// malloc's and low work RAM's.
 #define HEAPS_MAX		(4)
 
 typedef struct heap {

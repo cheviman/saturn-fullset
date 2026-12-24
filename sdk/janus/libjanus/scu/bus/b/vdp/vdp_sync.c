@@ -7,6 +7,8 @@
 
 #include <sys/cdefs.h>
 
+#include <malloc.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <cpu/cache.h>
@@ -174,7 +176,18 @@ static callback_t _vdp1_transfer_over_callback;
 static callback_t _vblank_in_callback;
 static callback_t _vblank_in_after_callback;
 static callback_t _vblank_out_callback;
-static callback_list_t *_dma_callback_list;
+/* The frame list's table and its callbacks (#1025): DMA_QUEUE_REQUESTS_MAX_COUNT of each. The table starts on the
+ * boundary dma_queue_table_align() gives its 192 bytes, which the assert below holds to */
+#define DMA_TABLE_ALIGN 256
+
+static scu_dma_xfer_t _dma_table[DMA_QUEUE_REQUESTS_MAX_COUNT] __aligned(DMA_TABLE_ALIGN);
+static callback_t _dma_callbacks[DMA_QUEUE_REQUESTS_MAX_COUNT];
+static callback_list_t _dma_callback_list;
+
+static_assert((sizeof(_dma_table) <= DMA_TABLE_ALIGN) && (sizeof(_dma_table) > (DMA_TABLE_ALIGN / 2)));
+
+/* The table vdp_dma_capacity_set() took from the program's heap, NULL with none: what it gives back */
+static scu_dma_xfer_t *_dma_heap_table;
 
 static const uint16_t _fbcr_bits[] = {
     /* Render even-numbered lines */
@@ -479,7 +492,38 @@ vdp_dma_xfer_enqueue(void *dst, const void *src, size_t len)
 bool
 vdp_dma_capacity_set(uint16_t capacity)
 {
-    return __dma_queue_capacity_set(&_state.dma_queue, capacity);
+    assert(capacity > 0);
+
+    scu_dma_xfer_t * const table = memalign(dma_queue_table_align(capacity), sizeof(scu_dma_xfer_t) * capacity);
+
+    if (table == NULL) {
+        return false;
+    }
+
+    if (!vdp_dma_table_set(table, capacity)) {
+        free(table);
+
+        return false;
+    }
+
+    _dma_heap_table = table;
+
+    return true;
+}
+
+bool
+vdp_dma_table_set(void *table, uint16_t capacity)
+{
+    if (!__dma_queue_table_set(&_state.dma_queue, table, capacity)) {
+        return false;
+    }
+
+    /* The list is no longer in the table a vdp_dma_capacity_set() before took */
+    free(_dma_heap_table);
+
+    _dma_heap_table = NULL;
+
+    return true;
 }
 
 uint32_t
@@ -937,7 +981,7 @@ vdp_dma_callback_add(callback_handler_t callback_handler, void *work)
 {
     assert(cpu_dual_executor_get() == CPU_MASTER);
 
-    return callback_list_callback_add(_dma_callback_list, callback_handler, work);
+    return callback_list_callback_add(&_dma_callback_list, callback_handler, work);
 }
 
 void
@@ -945,7 +989,7 @@ vdp_dma_callback_remove(callback_id_t callback_id)
 {
     assert(cpu_dual_executor_get() == CPU_MASTER);
 
-    callback_list_callback_remove(_dma_callback_list, callback_id);
+    callback_list_callback_remove(&_dma_callback_list, callback_id);
 }
 
 void
@@ -975,9 +1019,12 @@ vdp_sync_vblank_in_after_set(callback_handler_t callback_handler, void *work)
 static void
 _dma_queue_init(void)
 {
-    __dma_queue_init(&_state.dma_queue);
+    _state.dma_queue.xfer_table = _dma_table;
+    _state.dma_queue.count = 0;
+    _state.dma_queue.capacity = DMA_QUEUE_REQUESTS_MAX_COUNT;
+    _state.dma_queue.stride = DMA_QUEUE_STRIDE_DESTINATION;
 
-    _dma_callback_list = __callback_list_alloc(DMA_QUEUE_REQUESTS_MAX_COUNT);
+    callback_list_init(&_dma_callback_list, _dma_callbacks, DMA_QUEUE_REQUESTS_MAX_COUNT);
 }
 
 static void __noinline
@@ -993,7 +1040,7 @@ _dma_queue_transfer(void)
 
     /* Each slot taken and cleared in one step: a vdp_dma_callback_add() of a callback of this list between a slot's
      * call and a clear of the whole list was cleared without its call (#781) */
-    callback_list_process_clear(_dma_callback_list);
+    callback_list_process_clear(&_dma_callback_list);
 }
 
 static void

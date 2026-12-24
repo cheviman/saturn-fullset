@@ -13,7 +13,7 @@ __BEGIN_DECLS
 
 /// @brief Which heap a walk entry's block belongs to.
 typedef enum mm_stats_type {
-    /// @brief Janus's own private heap.
+    /// @brief Janus's own heap: none since #1025, so a walk of it gives no block.
     MM_STATS_TYPE_JANUS,
     /// @brief The program's heap, the one malloc and free use.
     MM_STATS_TYPE_USER,

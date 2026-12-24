@@ -259,7 +259,16 @@ static const dbgio_vdp2_t _default_params = {
     .normal_map   = &_default_normal_map,
 };
 
-/* Device state for both async and direct VDP2 devices */
+/* The cells of the page: 64x32 at most (DBGIO_ROWS_MAX), a word each */
+#define DBGIO_PAGE_CELLS (64 * DBGIO_ROWS_MAX)
+
+/* The state, the page and the default font's character map, one device at a time: static (#1025), so a program without
+ * this console has none of them */
+static struct dev_state _state_memory;
+static uint16_t _page_memory[DBGIO_PAGE_CELLS] __aligned(4);
+static dbgio_vdp2_charmap_t _default_charmap[DEFAULT_FONT_GLYPH_COUNT];
+
+/* Device state for both async and direct VDP2 devices: _state_memory, or NULL with none started */
 static struct dev_state *_dev_state;
 
 /* Whether NBG3 and its reads are the default parameters': from their init until
@@ -906,8 +915,7 @@ _dev_state_init(const dbgio_vdp2_t *params)
 {
     assert(params != NULL);
 
-    _dev_state = __malloc(sizeof(struct dev_state));
-    assert(_dev_state != NULL);
+    _dev_state = &_state_memory;
 
     (void)memset(_dev_state, 0, sizeof(struct dev_state));
 
@@ -949,8 +957,9 @@ _dev_state_init(const dbgio_vdp2_t *params)
     /* Restricting the page to 64x32 avoids wasting space */
     _dev_state->page_size >>= 1;
 
-    _dev_state->page_ptr = __malloc(_dev_state->page_size);
-    assert(_dev_state->page_ptr != NULL);
+    assert(_dev_state->page_size <= sizeof(_page_memory));
+
+    _dev_state->page_ptr = _page_memory;
     _dev_state->page_used = _dev_state->page_size / sizeof(*_dev_state->page_ptr);
 
     _dev_state->page_rows = _dev_state->page_size / (_dev_state->page_stride * sizeof(*_dev_state->page_ptr));
@@ -1028,10 +1037,7 @@ _scroll_screen_init(const dbgio_vdp2_t *params)
 static dbgio_vdp2_charmap_t *
 _default_charmap_make(const dbgio_vdp2_t *params)
 {
-    dbgio_vdp2_charmap_t * const font_charmap =
-      __malloc(DEFAULT_FONT_GLYPH_COUNT * sizeof(dbgio_vdp2_charmap_t));
-
-    assert(font_charmap != NULL);
+    dbgio_vdp2_charmap_t * const font_charmap = _default_charmap;
 
     vdp2_vram_t vram;
     vram = params->cell_format->cpd_base;
@@ -1101,12 +1107,7 @@ _shared_deinit(void)
 
     if (_dev_state->default_params) {
         _reads_release();
-
-        __free((void *)_dev_state->font_charmap);
     }
-
-    __free(_dev_state->page_ptr);
-    __free(_dev_state);
 
     _dev_state = NULL;
 }

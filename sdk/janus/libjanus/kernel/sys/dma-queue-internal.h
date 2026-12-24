@@ -23,23 +23,18 @@ __BEGIN_DECLS
  * docs/Sattechs.md; dma_queue_table_align) */
 #define DMA_QUEUE_TABLE_ALIGN_MIN (32)
 
-extern dma_queue_t *__dma_queue_alloc(void);
-extern void __dma_queue_free(dma_queue_t *queue);
-extern void __dma_queue_init(dma_queue_t *queue);
-extern void __dma_queue_deinit(dma_queue_t *queue);
-
 /* The queue from malloc_func and its table from memalign_func; __dma_queue_request_free gives both to free_func. Each
- * passes its own functions on: until #800 they called the public dma_queue_init and _deinit, so the table of a queue
- * on Janus's heap came from libc's memalign and went back to libc's free */
+ * passes its own functions on (#800) */
 extern dma_queue_t *__dma_queue_request_alloc(malloc_func_t malloc_func, memalign_func_t memalign_func);
 extern void __dma_queue_request_free(dma_queue_t *queue, free_func_t free_func);
 extern void __dma_queue_request_init(dma_queue_t *queue, memalign_func_t memalign_func);
 extern void __dma_queue_request_deinit(dma_queue_t *queue, free_func_t free_func);
 extern bool __dma_queue_request_capacity_set(dma_queue_t *queue, uint16_t capacity,
     memalign_func_t memalign_func, free_func_t free_func);
-
-/* dma_queue_capacity_set on Janus's own heap, for a queue __dma_queue_init made */
-extern bool __dma_queue_capacity_set(dma_queue_t *queue, uint16_t capacity);
+/* The queue goes on in table, capacity transfers of the caller's memory on the boundary dma_queue_table_align gives,
+ * with what it holds. False, and the queue as it was, when it holds more than capacity. The table before stays its
+ * owner's to free (#1025) */
+extern bool __dma_queue_table_set(dma_queue_t *queue, scu_dma_xfer_t *table, uint16_t capacity);
 
 /* Runs the queue's transfers on the SCU DMA level and waits for their end. The table is left changed (its
  * stretches moved to its start, __dma_queue_transfer): the caller clears the queue after it (#788) */

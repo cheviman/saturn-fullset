@@ -8,18 +8,6 @@
 #include "callback-list-internal.h"
 
 callback_list_t *
-__callback_list_alloc(uint32_t count)
-{
-    return __callback_list_request_alloc(count, __malloc);
-}
-
-void
-__callback_list_free(callback_list_t *callback_list)
-{
-    __callback_list_request_free(callback_list, __free);
-}
-
-callback_list_t *
 __callback_list_request_alloc(uint32_t count, malloc_func_t malloc_func)
 {
     assert(count > 0);
