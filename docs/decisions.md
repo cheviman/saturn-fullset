@@ -16596,8 +16596,6 @@ A sound level or band the program draws (SND_GetAnlTlVl) is compared only once i
 - slPCMOn's sound ends with its samples: SGL's minimum of 25 frames is its driver's, not a behavior a program could want.
 - Two voices, slots 0-1 and 2-3, as pcm.txt has them. A movie (CPK) plays on slot 0, SGL's too: it takes the slot from a
   PCM sound, which then says it ended.
-- Undefined on purpose, so a program that calls them doesn't link: SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl,
-  SND_GetAnlHzVl, SND_ChgEfct, SND_MoveData.
 
 ### #936: movies (24-12-2026)
 - The decoder's bounds are the caller's (`width_max`, `height_max`, `codec_film_output_set`'s lines). CPK_SetDecodeAddr
@@ -16985,3 +16983,58 @@ side alone. //? The console's: `mic3d_dsp_points` has it on one page.
   while it is on the DSP is libmic3d's, and a program that uses it turns it off first.
 - **Left to the SH-2**: lit meshes (a normal is another product and its colour another table), points or matrices outside high
   work RAM, whose addresses are the only ones the SCU's DMA is proven with here (#49), and the slave's half.
+
+### #935: a sample's sound is checked here against the file it plays (24-12-2026)
+The comparison with Sega's is the spec side's. What this side can say without it is that the sound is the file's:
+srl_link.py takes pieces of 4,096 samples of the file (ffmpeg's decoding), one every 2 s, the loudest there, and looks for
+them in the run's audio. The first is looked for anywhere; the rest in their place after it, within 2 frames. Each must be
+alike at 0.9 or more of 1 (normalised correlation) and its two sides within 1 dB of each other. So a gap, a repeated block,
+a wrong pitch or a side left out fails, and the control, a piece a semitone up, isn't found. 1 dB and not the verdict's
+0.5: against ffmpeg's resampling the SCSP's own loses highs, 0.5 dB on an 11,025 Hz sound; against SGL's both have it.
+Measured on the native: the CD's 1.000 and 0.0 dB; the PCM's and the movie's 0.98 or more.
+
+### #935: SGL's CD sound comes out in the middle, and ours too (24-12-2026)
+SaturnRingLib sets the CD's level and not its pan. With Sega's driver both channels are then at EFPAN 0 (snd.txt: 00E0 in
+slots 16 and 17), so each side has left plus right and the stereo is lost. It is SGL's result, not an error of ours: libsgl
+keeps it. A Janus program pans with scsp_sound_cdda_level_set().
+
+### #935: SND_MoveData and SND_ChgEfct do nothing, and are defined (24-12-2026; what is lost is #1019)
+They were left undefined so that a program that needs them wouldn't link. SaturnRingLib's start calls
+SND_MoveData in every program with SRL_ENABLE_FREQ_ANALYSIS, four of its samples, and its analysis SND_ChgEfct, both only
+for the bands, which ours measures by itself. What they
+move is for Sega's driver (tones, sequences, DSP programs). A program that would play a tone or a sequence still doesn't
+link, as those functions aren't in libsgl. What is lost without a word is a DSP effect of the program's own on its sounds.
+
+### #935, #1004: libsgl's level is ours until SGL's is measured (24-12-2026)
+SND_GetAnlTlVl gives the samples' mean absolute value over 16 ms, and SND_GetAnlHzVl three bands of each side at 150, 1000
+and 5600 Hz. //? SaturnRingLib's Sound - CDDA says its track's most is "around 14.7k" with SGL's. The track's own mean over
+one field is at most 9,526, and its peak 26,961: SGL's is another measure or another scale, and with it the sample's meters may be
+drawn taller.
+
+### #933: the registers go every SynchConst V-blank-ins, slSynch or not (24-12-2026)
+system.md says it, and "CD - Folders", which never calls slSynch, is black without it. It is vdp_frame's option regs_each
+and not the default: a Janus program that is halfway through its setters when the field ends would show half a state.
+//? Which V-blank-in of the SynchConst carries them with SGL isn't measured: here the last.
+
+### #933: slGouraudTblCopy uses the SCU's DMA, level 0 (24-12-2026)
+Level 0 is the only one whose count takes the table whole and the one Janus's V-blank-in doesn't use. //? A program of its
+own that has level 0 busy at that moment waits for it.
+
+### #1005: one meter (24-12-2026)
+Two lanes wrote it the same night. scsp/cd_level.h stays (bands of the program's choice); scsp_cdda_meter, of three fixed
+bands, went with 8812d868b. Tried there and not needed: the 1.0 the absolute value wants can be had without a word of sound
+RAM, ONE = 2 (ONE + x * x) held at the 24 bits' limit, 24 samples after the first sound.
+
+### #936: SaturnRingLib's movie (24-12-2026)
+320 x 224, 30 pictures a second, 35.7 s. It plays to its end and starts again: on the native its sound is in the audio
+whole (17 of 17 pieces, 1.6 ms late at the end against ffmpeg's), the next time starts 36.0 s after the first, and the
+pictures at 10, 20 and 30 s are ffmpeg's within 1 of 31 in every sample compared.
+
+### #934: SaturnRingLib's samples give the same bytes on the three systems (24-12-2026)
+The 39 linked on Windows (MSYS2's make 4.4), Linux (make 4.3) and macOS on Intel (Apple's make 3.81), with the toolchain
+of each: every 0.bin is the same. The verdicts against Sega's SGL are the spec side's.
+
+### srl_link.py asks for libsgl's step at the V-blank-out, not the VDP2's transfer (#933, 24-12-2026)
+The transfer comes from the V-blank-in, which goes on when a function of slIntFunction's loses the V-blank-out and slSynch
+never returns: the smooth teapot passed that way with only its title on the screen. FBCR is written at every V-blank-out
+libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.

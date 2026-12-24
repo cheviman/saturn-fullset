@@ -108,7 +108,7 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libsgl: the ports, `slRequestCommand`, `Smpc_Peripheral`, `Smpc_Status` and six GFS functions** (#932): `GFS_Init`,
   `GFS_NameToId`, `GFS_Load`, `GFS_Open`, `GFS_Close` and `GFS_GetFileSize`.
 - **SaturnRingLib on libsgl** (#932). The target `saturnringlib_sgl` makes the SGL folder SaturnRingLib's makefiles take
-  as `SGLDIR`, from our libraries; 25 of its 39 samples link and run with nothing of theirs changed.
+  as `SGLDIR`, from our libraries; its 39 samples link and run with nothing of theirs changed.
 - **libjanus: `vdp1_sync_erase_rows_get()` and `vdp1_sync_erase_cover_set()`** (#924). In the variable mode
   (`vdp1_sync_interval_set(-1)`) the erase in the V blank has time for only the top rows of the buffer it changes to,
   179 of 224 at 320 x 224 on NTSC (ST-013-R3 Table 4.5, p. 50); the rows below keep the sprites drawn there two
@@ -254,7 +254,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - `"from": "program"` in an `expected.json`: `janus check` and `framecheck.py` count its `frames` from the frame the
   program starts in, so a check of a picture that moves holds when the boot's length changes (#1017).
 - Janus: the level of the CD's sound, whole and by up to 10 bands, measured by the SCSP's DSP: `scsp_cd_level_start()`
-  and `scsp_cd_level_get()` (`scsp/cd_level.h`). No sound RAM and no 68000 time (#1005).
+  and `scsp_cd_level_get()` (`scsp/cd_level.h`). No sound RAM and no 68000 time. A band can be of
+  the left or the right side alone (`side`) (#1005).
 - `tests/examples.py` takes the libyaul-examples checkout as `--examples DIR`, and refuses a folder that isn't one
   (#88).
 - libmic3d: texture sets (`mic3d/texture_set.h`), for scenes with more textures than VDP1 VRAM holds: textures live in
@@ -266,6 +267,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   that time counts in the job system's costs (#1003).
 - libmic3d: the split's costs count the master's wait for a mesh's points, which read 0 (#1003).
 - demo3d.py refuses a disc older than the libraries it links, and says which target builds it (#880).
+- **SaturnRingLib's 39 samples link and run on our libraries** (#933, #935, #936), each unchanged and with its own
+  makefile: the eight with sound and the movie too. `saturnringlib_sgl` makes the three files its sound start looks
+  for on the disc.
+- libsgl: the level of the CD's sound, SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl and SND_GetAnlHzVl, and
+  SND_MoveData and SND_ChgEfct, which leave what is for Sega's driver (#935, #1005).
 
 ### Changed
 
@@ -492,6 +498,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 - The same calls give the clock `smpc_rtc_settime_call()` has just set, where they gave the old one for up to 16 ms
   (#1012).
 - The packages carry the licences of the fonts the emulator embeds, which they lacked (#878).
+- libsgl: a program that turns the display on and never calls slSynch had a black screen: VDP2's registers now go
+  every SynchConst V-blank-ins, as SGL's (#933). In vdp_frame it is an option, `regs_each`, off by default.
+- libsgl: slGouraudTblCopy copies with the SCU's DMA. With a thousand tables, inside slIntFunction's function, the
+  CPU's copy ran past the V-blank and slSynch never returned (#933).
 
 ## 0.1.0 (20-12-2026)
 
