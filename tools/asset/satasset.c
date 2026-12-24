@@ -8,11 +8,13 @@
  *                  a sorted table from code point to glyph and optional widths, and a game's strings from
  *                  PO files into a table, in po.c (#38); a 3D model into
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
- *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
+ *                  and its .sf2, or a tracker's module (#707), into a song for Janus's sound driver, in song.c (#107);
+ *                  any audio file into a QOA
  *                  file, in qoa.c (#50).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      18-11-2026
- *    Modified:     22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
+ *    Modified:     24-12-2026 (#707: song takes a MOD, XM, S3M or IT);
+ *                  22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
  *                  21-12-2026 (#352: the console reads a character from CMDSRCA * 8 whatever its low bits);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
  *    Author:       Sebastian Toyos
@@ -23,6 +25,7 @@
  *           satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>... (po.c)
  *           satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>]
  *           [--rate <hz>|auto] [--loss <dB>] [--silence <dB>] (song.c)
+ *           satasset song <input.mod|xm|s3m|it> <output.c> <output.h> <symbol> [--voices <1-32>] [the same but --soundfont]
  *           satasset qoa <input audio> <output.qoa> <output.h> <symbol> [--rate <hz>] [--channels 1|2]
  *           [--wav <decoded.wav>] [--pcm <encoded.wav>] (qoa.c)
  *           <format> is rgb555, pal4, pal8, tile4, tile8, sprite4, sprite8 or sprite16, mesh with an OBJ
@@ -207,6 +210,7 @@ die_usage(void)
 	fprintf(stderr, "       satasset strings <chars.txt> <output.c> <output.h> <symbol> <language.po>...\n");
 	fprintf(stderr, "       satasset pcm <input> <output.c> <output.h> <symbol> " RATE_USAGE " [--loop <first>] [--channels 1]\n");
 	fprintf(stderr, "       satasset song <input.mid> <output.c> <output.h> <symbol> --soundfont <file.sf2> [--driver <driver.bin>] " RATE_USAGE "\n");
+	fprintf(stderr, "       satasset song <input.mod|xm|s3m|it> <output.c> <output.h> <symbol> [--voices <1-32>] [--driver <driver.bin>] " RATE_USAGE "\n");
 	exit(2);
 }
 

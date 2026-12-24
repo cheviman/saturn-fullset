@@ -1,12 +1,13 @@
 /**
  *    Name:         song.h
- *    Description:  The song image (#107): what satasset's song format writes from a .mid and its .sf2, what
+ *    Description:  The song image (#107): what satasset's song format writes from a .mid and its .sf2 or from a
+ *                  tracker's module (#707), what
  *                  scsp_sound_song_load() copies into sound RAM, and what Janus's 68000 sound driver plays. Read by
  *                  three compilers (satasset on the host, libjanus on the SH-2, the driver on the 68000), so it holds
  *                  only numbers: no types, no libc.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      25-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     24-12-2026 (format 4: LOOP and ONCE, #707); 27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes from the image's first byte and every field a 16-bit big-endian word (a long where it
@@ -24,6 +25,11 @@
  *    voice that sounds a note of that channel then; the sustain pedal moves a note's KEY_OFF to the pedal's release.
  *    A note sounds until its release ends (#208): satasset takes the release to end a whole fall of the zone's RR
  *    after its KEY_OFF, and sends its changes until then, or until another note's KEY_ON takes its voice.
+ *
+ *    A tracker's module (#707) comes the same way: satasset plays it, and its rows, ticks and effects are these events.
+ *    Its tracks are the module's channels, and its zones may have 8-bit points and start inside a sample another zone
+ *    plays whole. A song that goes back to a place after its start says it with LOOP, and one that isn't the same the
+ *    second time round holds what differs, with ONCE where the first ends.
  */
 
 #ifndef _JANUS_SCSP_SONG_H_
@@ -40,8 +46,9 @@
 /// @brief The song image's magic word at SCSP_SONG_H_MAGIC: 0x534F, the ASCII "SO".
 #define SCSP_SONG_MAGIC			0x534F	/* "SO" */
 /// @brief The song image's format version; 3 adds pitch and level changes during a note's release
-/// (#208).
-#define SCSP_SONG_FORMAT		0x0003	/* 2: PITCH and LEVEL (#203); 3: they reach a note's release (#208) */
+/// (#208), 4 the LOOP and ONCE events (#707).
+#define SCSP_SONG_FORMAT		0x0004	/* 2: PITCH and LEVEL (#203); 3: they reach a note's release (#208);
+						 * 4: LOOP and ONCE (#707) */
 
 /* The header. */
 /// @brief Byte offset of the magic word in the song image header; holds SCSP_SONG_MAGIC ("SO").
@@ -60,9 +67,9 @@
 /// @brief Byte offset of a long holding the image's total size in bytes, samples included.
 #define SCSP_SONG_H_SIZE		0x10	/* long: the image's size in bytes, its samples included */
 /// @brief Byte offset of a long holding the song's length in samples at 44,100 Hz,
-/// at the written tempo, the time of its END event.
+/// at the written tempo, the time of its END event, or of its ONCE.
 #define SCSP_SONG_H_LENGTH		0x14	/* long: the song's length in samples at 44,100 Hz, at the tempo as
-						 * written: the time of its END event */
+						 * written: the time of its END event, or of its ONCE */
 /// @brief The song image header size in bytes: 0x18.
 #define SCSP_SONG_HEADER_SIZE		0x18
 
@@ -71,12 +78,12 @@
 /// @brief Maximum MIDI tracks a song can carry: 32, one bit each in the tracks' mask.
 #define SCSP_SONG_TRACKS_MAX		32	/* a bit each in the tracks' mask */
 
-/* A zone: one of the bank's samples as a slot plays it. The table has one per sample, loop and envelope the song
- * uses; a sample two zones share is in the image once. */
+/* A zone: one of the bank's samples as a slot plays it. The table has one per sample, loop, envelope and start the song
+ * uses; a sample two zones share is in the image once, and a zone may start inside it (#707). */
 /// @brief Byte offset within a zone of a long giving the sample's byte offset in the image,
-/// even.
-#define SCSP_SONG_Z_SA			0x00	/* long: the sample's offset in the image, even (a 16-bit sample's SA is,
-						 * ST-077-R2 p. 37) */
+/// even for a 16-bit one.
+#define SCSP_SONG_Z_SA			0x00	/* long: the sample's offset in the image, even for a 16-bit sample, whose
+						 * SA is (ST-077-R2 p. 37) */
 /// @brief Byte offset within a zone of the slot's $00 word: LPCTL and PCM8B,
 /// without KYONEX, KYONB and SA[19:16].
 #define SCSP_SONG_Z_CONTROL		0x04	/* the slot's $00 word without KYONEX, KYONB and SA[19:16]: LPCTL and
@@ -133,9 +140,11 @@
 #define SCSP_SONG_OP_KEY_OFF		0x2	/* key the voice off: its envelope releases */
 /// @brief Op 0x3: advance by the delta only, marking a gap longer than a single delta.
 #define SCSP_SONG_OP_WAIT		0x3	/* nothing but its delta: a gap longer than a delta holds */
-/// @brief Op 0x4: the song's end; a looping play restarts, a non-looping play stops.
+/// @brief Op 0x4: the song's end; a looping play goes back to its LOOP or its first event, another
+/// stops.
 #define SCSP_SONG_OP_END		0x4	/* the song's end, the .mid's last end of track: a play with the loop
-						 * starts over from the first event, a play without it stops */
+						 * goes on from its LOOP event, or from the first when it has none; a
+						 * play without it stops */
 /// @brief Op 0x5: change the voice's OCT/FNS pitch, if it still sounds that track's note.
 #define SCSP_SONG_OP_PITCH		0x5	/* the voice's note is bent: its slot's $10 word (OCT, FNS) becomes
 						 * the value, if the voice still sounds that track's note: keyed
@@ -146,10 +155,20 @@
 						 * the value's, if the voice still sounds that track's note (#203,
 						 * #208) */
 
+/// @brief Op 0x7: where a play with the loop goes back to at END; without one, the first event.
+#define SCSP_SONG_OP_LOOP		0x7	/* nothing but its delta, and the place a play with the loop goes back to
+						 * at the END: the event after it (#707). Without one it is the first
+						 * event */
+
+/// @brief Op 0x8: where a play without the loop stops, in a song that isn't the same its second time round.
+#define SCSP_SONG_OP_ONCE		0x8	/* nothing but its delta: a play without the loop stops here, as at the END,
+						 * and one with it goes on (#707). A song that comes back to its start
+						 * at another tempo or volume holds its second time round after it */
+
 /// @brief The size in bytes of a KEY_ON event: delta, op, zone, pitch and level.
 #define SCSP_SONG_KEY_ON_SIZE		0x0A
-/// @brief The size in bytes of a KEY_OFF, WAIT or END event: delta and op only.
-#define SCSP_SONG_EVENT_SIZE		0x04	/* KEY_OFF, WAIT and END */
+/// @brief The size in bytes of a KEY_OFF, WAIT, END, LOOP or ONCE event: delta and op only.
+#define SCSP_SONG_EVENT_SIZE		0x04	/* KEY_OFF, WAIT, END, LOOP and ONCE */
 /// @brief The size in bytes of a PITCH or LEVEL event: delta, op and value.
 #define SCSP_SONG_CHANGE_SIZE		0x06	/* PITCH and LEVEL */
 /// @brief The largest delta between events, 0xFFFF samples.

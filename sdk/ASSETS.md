@@ -141,3 +141,6 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/text/font.png` | made for this repository by `make_font.py` (1e75010, #38) | CC0-1.0 |
 | `sdk/tests/text/font.txt` | made for this repository by `make_font.py` (1e75010, #38) | CC0-1.0 |
 | `sdk/tests/text/font_moved.png` | made for this repository by `make_font.py` (1e75010, #38) | CC0-1.0 |
+| `sdk/tests/tracker/moved.xm` | made for this repository by `make_module.py` (#707) | CC0-1.0 |
+| `sdk/tests/tracker/song.it` | made for this repository by `make_module.py` (#707) | CC0-1.0 |
+| `sdk/tests/tracker/song.xm` | made for this repository by `make_module.py` (#707) | CC0-1.0 |

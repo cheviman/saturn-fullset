@@ -2092,6 +2092,54 @@ releases until the record's `end` or another note's key on (#208), and nothing e
 python3 sdk/tests/song.py build/sdk
 ```
 
+### A song from a tracker's module
+
+A MOD, an XM, an S3M or an IT is the same song (#707): the build plays the module, tick by tick, and writes what each tick
+leaves in each voice as the song image above, with the module's own samples (8 or 16 bits, with their loops) and no
+SoundFont. The program loads, plays, stops and changes it with the same calls, and its tracks are the module's channels:
+
+```cmake
+saturn_add_sound_driver(mygame)
+saturn_add_asset(mygame music/stage1.xm FORMAT song NAME stage1 VOICES 16)   # 16 slots; the game keeps the other 16
+```
+
+`VOICES` (32 without it) is how many slots the game leaves the music; `STAGE1_VOICES` is how many it uses. A channel takes
+one, and an IT's new note action one more for each old note it leaves sounding: a module that needs more than `VOICES`
+stops the build at the row that does. The samples and the events are in sound RAM, and satasset warns, with the numbers,
+when they don't fit in what the driver leaves; `RATE auto` works on a module's samples too.
+
+What a module asks for and this path plays, by each format's own letters:
+
+| | played | stops the build |
+|---|---|---|
+| MOD | 0 to 9, A to F; E1, E2, E4, E6 to EE | E0 (the Amiga's filter), E3 (glissando), E5 (a finetune in a pattern), EF (a loop turned over), F00 |
+| XM | 0 to 9, A to H, K, L, P, R, T, X1, X2; the E ones of a MOD; the volume column | E3, E5, EF, F00, X past 2 |
+| S3M | A to L, O, Q to V, X; S3, S4, S8, SB to SE | S1, S2, S9, SA, SF, XA4 (surround), Z; an AdLib voice |
+| IT | A to Y; S3 to S8, SA to SE; the volume column; new note actions and duplicate checks | S1, S2, S9 (surround), Z; a filter; a volume or a place at random; a loop until the key off |
+
+Volume, panning and an IT's pitch envelopes, their sustains and loops, the fadeout and a sample's own vibrato are played in
+every format that has them; a wave at random isn't, in any. An error names the order, pattern, row and channel; a module with several says up to 20 at once.
+
+- **The loop.** A song played with the loop goes back to where the module does (its restart, or a jump). When it isn't there as
+  it was the first time, at another tempo or volume or with a note still sounding, the image holds the rows until it is, up
+  to four times round; a play without the loop stops where the first one ends. Where a tremolo's or a panbrello's wave is
+  isn't part of that.
+- **The level.** One gain goes over the whole song, so that its voices never add up past the DAC's full scale. A place is
+  DIPAN's, in steps of 3 dB.
+- **The time.** An event waits for the driver's tick, up to 5.8 ms; a module's own tick is 20 ms at tempo 125.
+
+The check, [`tests/tracker`](tests/tracker), native only, compares the console's sound with libopenmpt's render of the same
+modules, `song.xm` and `song.it`, which [`make_module.py`](tests/tracker/make_module.py) writes: when each note starts, and
+each channel's pitch and level at each tick, `song.it`'s second time round too, each channel in a band of its own. Its
+controls are a module with one note a row late, which must fail at that row, and one with an effect that isn't carried,
+which must stop the build naming its row. libopenmpt's measures are in `tests/tracker.json`, with its version; where the
+library is installed, `--live` measures it again. Each effect of each format has a module of its own in satasset's tests
+(`tools/tests/satasset_module.py`, over 200, against libopenmpt's render too):
+
+```
+python3 sdk/tests/tracker.py build/sdk
+```
+
 ### Sound and video codecs
 
 libcodec decodes the sound that satasset's `qoa` format encodes (#50): QOA, about 285 kbps for 44.1 kHz stereo, with an

@@ -1,9 +1,9 @@
 # Name:         saturn_asset.cmake
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27)
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
+# Modified:     24-12-2026 (0.4.0: a tracker's module as a song, VOICES, #707); 22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
 #               0.2.0: LOSS, SILENCE and LOOP, #974)
 # Author:       Sebastian Toyos
 
@@ -34,7 +34,7 @@ endfunction()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
+		"FORMAT;NAME;CELL;FRAME;CHARS;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT"
 		"LANGUAGES;SORT_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -153,29 +153,37 @@ function(saturn_add_asset name source)
 	if(_languages AND NOT arg_FORMAT STREQUAL "strings")
 		message(FATAL_ERROR "saturn_add_asset(${name}): LANGUAGES is for FORMAT strings")
 	endif()
-	# A song reads its instruments from a SoundFont, and the program's sound driver's image: the tool warns when the
-	# song doesn't fit in the sound RAM the driver leaves (#107), so the driver is made first.
+	# A song reads its instruments from a SoundFont, or has its own when it is a tracker's module (#707), and the program's
+	# sound driver's image: the tool warns when the song doesn't fit in the sound RAM the driver leaves (#107), so the
+	# driver is made first.
 	set(_soundfont "")
 	set(_driver_bin "")
 	set(_driver_target "")
 	if(arg_FORMAT STREQUAL "song")
-		if(NOT arg_SOUNDFONT)
-			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs SOUNDFONT <file.sf2>")
+		# satasset tells a module by what is in the file; here only what a .mid needs is known.
+		if(NOT arg_SOUNDFONT AND _src MATCHES "\\.([Mm][Ii][Dd][Ii]?|[Ss][Mm][Ff])$")
+			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs SOUNDFONT <file.sf2> for a .mid")
 		endif()
 		if(NOT _host AND NOT TARGET ${name}_sound_driver)
 			message(FATAL_ERROR "saturn_add_asset(${name}): FORMAT song needs the program's sound driver: call "
 				"saturn_add_sound_driver(${name}) first")
 		endif()
-		cmake_path(ABSOLUTE_PATH arg_SOUNDFONT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _soundfont)
-		list(APPEND _options --soundfont "${_soundfont}")
+		if(arg_SOUNDFONT)
+			cmake_path(ABSOLUTE_PATH arg_SOUNDFONT BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
+				OUTPUT_VARIABLE _soundfont)
+			list(APPEND _options --soundfont "${_soundfont}")
+		endif()
+		if(DEFINED arg_VOICES)
+			list(APPEND _options --voices ${arg_VOICES})
+		endif()
 		# A program of the PC has no sound driver, and no sound RAM to measure the song against.
 		if(NOT _host)
 			set(_driver_target ${name}_sound_driver)
 			get_target_property(_driver_bin ${_driver_target} SATURN_M68K_BINARY)
 			list(APPEND _options --driver "${_driver_bin}")
 		endif()
-	elseif(arg_SOUNDFONT)
-		message(FATAL_ERROR "saturn_add_asset(${name}): SOUNDFONT is for FORMAT song")
+	elseif(arg_SOUNDFONT OR DEFINED arg_VOICES)
+		message(FATAL_ERROR "saturn_add_asset(${name}): SOUNDFONT and VOICES are for FORMAT song")
 	endif()
 
 	# The generated files live in the program's own folder of the build, never beside the source.

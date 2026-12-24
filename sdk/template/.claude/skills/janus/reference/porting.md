@@ -73,6 +73,7 @@ sprites on the console while the emulator shows it right ([hardware.md](hardware
 | `sprite4`, `sprite8`, `sprite16` (`FRAME <w>x<h>`) | a sprite sheet | VDP1 characters, padded as the VDP1 needs |
 | `pcm` (`RATE auto`, `LOSS`, `SILENCE`, `LOOP`) | mono WAV, 8 or 16 bits, up to 44.1 kHz (faster with `RATE`) | samples as the SCSP reads them, with their pitch |
 | `song` (`SOUNDFONT <file.sf2>`, `RATE auto`) | a `.mid` and its instruments | music Janus's sound driver plays from sound RAM |
+| `song` (`VOICES <n>`, `RATE auto`) | a MOD, XM, S3M or IT module | the same, from a tracker; its channels are the tracks |
 | `qoa` | WAV, OGG | QOA sound for libcodec |
 | `font` (`GLYPH 8x16`, `CHARS`, `WIDTHS`) | a glyph sheet and its characters | a font for liblayer2d's `text.h` and libgame2d |
 | `strings` (`LANGUAGES es.po`) | PO files | the strings, checked against the font |

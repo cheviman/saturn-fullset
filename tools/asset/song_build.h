@@ -4,9 +4,10 @@
  *                  into the key ons and key offs the 68000's driver plays, each note's zone, pitch, level and place
  *                  worked out, and each a voice (song_build.c). song.c lays the result out as the song image
  *                  (scsp/song.h).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      25-11-2026
- *    Modified:     22-12-2026 (song_lower: the zones' points at a lower rate, #974)
+ *    Modified:     24-12-2026 (what module_song.c shares: 8-bit zones that start inside a sample, the level and pitch
+ *                  words, a single play's end, #707); 22-12-2026 (song_lower: the zones' points at a lower rate, #974)
  *    Author:       Sebastian Toyos
  */
 
@@ -28,6 +29,8 @@
 typedef struct {
 	uint32_t start;		// the first point, in sf2->data
 	uint32_t count;		// points: the zone's data is sf2->data[start .. start + count), or points when it has them
+	uint32_t skip;		// the zone plays them from this one on: its SA is there, and LSA and LEA count from it (a
+				// module's sample offset, #707; 0 for a .mid's)
 	int16_t *points;	// the zone's points at a lower rate (song_lower), the loop's copy among them, one block for
 				// every zone that had the same ones; NULL for the .sf2's
 	uint32_t sample;	// the .sf2's sample they are from
@@ -35,8 +38,8 @@ typedef struct {
 				// that one, so the data at LEA is the data at LSA (ST-077-R2 p. 38); else
 				// SONG_NO_LOOP_COPY
 	uint16_t lsa, lea;	// the slot's LSA and LEA, in points from the zone's first
-	uint16_t control;	// the slot's $00 bits the zone sets: LPCTL (bits 6-5) and PCM8B (bit 4, 0: the .sf2's
-				// points are 16-bit)
+	uint16_t control;	// the slot's $00 bits the zone sets: LPCTL (bits 6-5) and PCM8B (bit 4: a module's 8-bit
+				// sample, #707; 0: the .sf2's points are 16-bit)
 	uint16_t eg_attack;	// the slot's $08 word: D1R and AR from the .sf2's decay and attack (#202)
 	uint16_t eg_release;	// the slot's $0A word: KRS off, DL from the sustain, RR from the release
 } SongZone;
@@ -44,7 +47,7 @@ typedef struct {
 // A key on or off, or a change of a sounding voice's pitch or level (#203), in time order.
 typedef struct {
 	uint32_t time;		// samples at 44,100 Hz from the song's start, at the tempo as written
-	uint8_t op;		// SCSP_SONG_OP_KEY_ON, KEY_OFF, PITCH or LEVEL
+	uint8_t op;		// SCSP_SONG_OP_KEY_ON, KEY_OFF, PITCH, LEVEL or LOOP
 	uint8_t voice;		// 0 to SCSP_SONG_VOICES_MAX - 1
 	uint16_t track;		// the .mid's track
 	uint16_t zone;		// KEY_ON: the index in Song.zones
@@ -59,6 +62,7 @@ typedef struct {
 	SongEvent *events;
 	size_t event_count;
 	uint32_t length;		// the song's end: the .mid's last end of track, in samples
+	uint32_t once;			// a module's: where a play without the loop ends, when that is before its end; or 0
 	uint16_t tracks;		// the .mid's tracks
 	uint16_t voices;		// the most voices the events use at once, at most SCSP_SONG_VOICES_MAX
 	uint16_t voices_needed;		// the most (note, zone) pairs sounding at once: more than SCSP_SONG_VOICES_MAX
@@ -86,6 +90,24 @@ int song_build(const char *mid_path, const Smf *smf, const Sf2 *sf2, Song *song)
 // slowest a slot steps. A line for each on stdout: the sample, its rate out and in, what it lost and its bytes. Returns
 // 0, or 1 with the reason on stderr.
 int song_lower(const char *mid_path, const RateOptions *options, const Sf2 *sf2, Song *song);
+
+// The slot's words, for module_song.c too (#707): $10 for a step of that many points an output sample, *clamped gaining
+// one when it is past OCT's range; and TL << SCSP_SONG_TL_SHIFT | DIPAN for a gain on each side, 1.0 all of it.
+uint16_t song_pitch_word(double step, uint32_t *clamped);
+uint16_t song_level_word(double left, double right);
+
+// The slot's $00 bits a zone sets.
+#define SONG_CONTROL_LOOP	(1 << 5)	// LPCTL's normal loop (ST-077-R2 p. 38, Table 4.14)
+#define SONG_CONTROL_PCM8B	(1 << 4)	// 8-bit points (ST-077-R2 p. 37, Table 4.13)
+// The $08 and $0A words of an envelope that is only the key on and the key off: AR and RR their fastest (1FH), D1R, D2R
+// and DL 0, KRS off (ST-077-R2 p. 40-43).
+#define SONG_EG_ATTACK_FASTEST	0x001F
+#define SONG_EG_RELEASE_FASTEST	0x3C1F
+// A slot reaches LEA, a 16-bit count of samples from SA (ST-077-R2 p. 37).
+#define SONG_SLOT_POINTS_MAX	0x10000
+
+// The bytes a zone's point takes in sound RAM: 1 or 2.
+uint32_t song_point_bytes(const SongZone *zone);
 
 // The zone whose points zone i shares: the first with the same ones, i itself when none before it has them.
 size_t song_points_owner(const Song *song, size_t i);

@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.25.0
+# Version:      0.26.0
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.26.0: a tracker's module as a song, VOICES, #707); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -193,7 +193,8 @@
 #   	[SIZE <dots>] [LEVELS 2|16]       # font from a TTF/OTF: dots to the em, required; levels of coverage (16)
 #   	[THRESHOLD <1-255>]               # font from a TTF/OTF at LEVELS 2: the coverage from which a dot is on (128)
 #   	[LANGUAGES <file.po>...]          # strings: the other languages; the source is the first one's PO file
-#   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107)
+#   	[SOUNDFONT <file.sf2>]            # song: the .mid's instruments (#107); a tracker's module has its own
+#   	[VOICES <1-32>]                   # song from a module: the slots the game leaves the music, 32 without it (#707)
 #   	[USE menu|game|voice|effect]      # a sound: what it is for. It gives FORMAT (which may then be left out), RATE
 #   	                                  # and CHANNELS; RATE and CHANNELS given win (#50, the table below)
 #   	[RATE <hz>] [CHANNELS 1|2]        # qoa: the most its rate and its channels may be (default 44100 and 2)
@@ -244,6 +245,10 @@
 # loads it with scsp_sound_song_load() and plays it with scsp_sound_song_play(). RATE auto does with each of the
 # instruments' samples what pcm's does, its notes at the pitch they had (#974). satasset warns, and the build goes
 # on, when the song needs more than 32 voices at once or doesn't fit in the sound RAM the driver leaves.
+# song takes a tracker's module too (#707): a MOD, an XM, an S3M or an IT, told by what is in the file, with its own
+# samples and no SOUNDFONT, and gives the same image, played and stopped the same way; its tracks are the module's
+# channels. An effect the song format doesn't carry, a channel with no slot left in VOICES and a sample a slot can't play
+# stop the build, each naming its pattern, row and channel, or its sample (sdk/README.md lists the effects).
 # USE (#50) picks a sound's setting from what it is for (docs/decisions.md has the measurements):
 #   menu     FORMAT qoa, 44100 Hz stereo: menu music
 #   game     FORMAT qoa, 39600 Hz stereo (256 kbps): music while the game runs

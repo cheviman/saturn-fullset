@@ -1258,7 +1258,7 @@ extern void unloadSounds(void);
  */
 
 /// A song satasset converted from a .mid and its .sf2 (saturn_add_asset's FORMAT song SOUNDFONT <file.sf2>, after
-/// saturn_add_sound_driver): MUSIC_ASSET(stage1, STAGE1).
+/// saturn_add_sound_driver) or from a tracker's module (FORMAT song alone): MUSIC_ASSET(stage1, STAGE1).
 typedef struct MusicAsset {
 	/** Pointer to the song's image. */
 	const void *data;
@@ -1266,7 +1266,7 @@ typedef struct MusicAsset {
 	uint32_t size;
 } MusicAsset;
 
-/** Builds a MusicAsset from a satasset converted with FORMAT song SOUNDFONT. */
+/** Builds a MusicAsset from an asset converted with FORMAT song. */
 #define MUSIC_ASSET(symbol, SYMBOL)	{ .data = (symbol), .size = SYMBOL##_SIZE }
 
 /// A loaded song. voices and tracks are the game's to read; the rest is the layer's.
