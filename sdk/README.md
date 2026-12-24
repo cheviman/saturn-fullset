@@ -2247,6 +2247,38 @@ scsp_sound_level_set(0, 0x10, 0x0F);       // TL 6 dB down; only the right chann
 scsp_sound_stop(0);
 ```
 
+A sample that isn't whole in work RAM loads by pieces (#1020): `scsp_sound_sample_take` takes its room, and its ring if
+it is a long one, and `scsp_sound_sample_write` puts each piece at its offset, in any order. `scsp_sound_sample_load` is
+the two together. A piece past the sample's end is `SCSP_SOUND_ERROR_ARGUMENT` and writes nothing:
+
+```c
+enum { VOICE_SAMPLES = 89088, PIECE = 36864 };
+extern const uint8_t *voice_read(uint32_t at, uint32_t bytes); // the program's own: a piece read from the disc
+
+scsp_sound_sample_t voice;
+int32_t error = scsp_sound_sample_take(&voice, VOICE_SAMPLES, true);
+
+for (uint32_t at = 0; (error == SCSP_SOUND_OK) && (at < VOICE_SAMPLES); at += PIECE) {
+	const uint32_t bytes = ((VOICE_SAMPLES - at) < PIECE) ? (VOICE_SAMPLES - at) : PIECE;
+
+	error = scsp_sound_sample_write(&voice, at, voice_read(at, bytes), bytes);
+}
+```
+
+Until a piece is written, its place holds what sound RAM had, and the sample plays that. A sample may play while its
+pieces come: a short one needs each before the slot gets there, and a long one, which plays through its ring, its first
+two blocks of `SCSP_SOUND_RING_BLOCK` (4,096) samples at the play and each piece after them two blocks before the slot
+gets there. The ring is the driver's alone.
+
+The check, [`tests/sound_pieces`](tests/sound_pieces), native only: samples of 16 and 8 bits, longer than a slot
+reaches and shorter, of odd length, written by odd pieces out of order, and one written while it plays. They must be in
+sound RAM and in the sound as the program made them and as `scsp_sound_sample_load` leaves them, byte by byte. Its
+control, a piece of each a sample before its place, and the last one's written late, must fail for each:
+
+```
+python3 sdk/tests/sound_pieces.py build/sdk
+```
+
 The check, [`tests/sound`](tests/sound), native only (it reads the audio of `chevoz_headless --audio`):
 five discs from one program, a 16-bit and an 8-bit sample each played, changed in level and pan and stopped,
 both mixed, and two controls (no play; the 68000 stopped, so the commands wait in the queue). The output is
@@ -2320,10 +2352,11 @@ read and written).
 ### A sample longer than a slot reaches
 
 A slot reaches 65,536 samples of a sample (`LSA` and `LEA` are 16-bit counts from `SA`, ST-077-R2 p. 37). A longer
-one loads and plays as any other (#175): `scsp_sound_sample_load` reserves a ring after it, `SCSP_SOUND_RING_SAMPLES`
-samples of its width (16 KB for 16 bits, 8 KB for 8), and the driver plays the slot over the ring, copying the
-sample into each half of it the slot has left. A loop goes from `loop_start` to the sample's end, as a short
-sample's. A long sample plays on one slot at a time: playing it on another stops it on the first.
+one loads and plays as any other (#175): `scsp_sound_sample_load` (or `scsp_sound_sample_take`, by pieces) reserves a
+ring after it, `SCSP_SOUND_RING_SAMPLES` samples of its width (16 KB for 16 bits, 8 KB for 8), and the driver plays the
+slot over the ring, copying the sample into each half of it the slot has left. A loop goes from `loop_start` to the
+sample's end, as a short sample's. A long sample plays on one slot at a time: playing it on another stops it on the
+first.
 
 The check, [`tests/sound_stream`](tests/sound_stream), native only: five discs from one program, a 16-bit sample of
 100,000 samples in one pass, an 8-bit one of 150,000 looped, both at once, and two controls (the first 65,536
@@ -5063,7 +5096,7 @@ needs and never places it by address:
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region, `texture_cache` for textures loaded as they are drawn |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
-| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load` and the streams, after the driver |
+| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
 The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
