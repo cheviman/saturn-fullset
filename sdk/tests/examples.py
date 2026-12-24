@@ -4,9 +4,10 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.6.1
+Version:      0.7.0
 Created:      20-11-2026
-Modified:     16-12-2026 (0.6.1: smpc_smc_wait(0) becomes smpc_smc_wait(), #792)
+Modified:     24-12-2026 (0.7.0: libmic3d's work area without z_values, #955; scsp-adpcm known at plain develop, #558),
+              16-12-2026 (0.6.1: smpc_smc_wait(0) becomes smpc_smc_wait(), #792)
               03-12-2026
 Author:       Sebastian Toyos
 
@@ -41,6 +42,8 @@ difference in its Janus API column:
                         every frame the button stayed down
     #792                smpc_smc_wait(0) becomes smpc_smc_wait(): Janus's only waits for SF to clear, and
                         the take of SF libyaul's argument asked for is no longer in the public API
+    #955                vdp1-mic3d's work area loses z_values, its variable and its place in the initializer:
+                        nothing in libmic3d wrote or read them
 
 #438's lines are listed after the table, each example's file and upstream line, and so is any read of held
 the entries don't match (`held` after `.` or `->`): such a read builds and keeps Janus's level, so the check
@@ -92,6 +95,11 @@ JANUS_API = [
 	# #792: only the call with 0 (wait, take nothing) is the same call; any other argument still fails to compile.
 	("#792", re.compile(rb"\bsmpc_smc_wait\(0\);"), b"smpc_smc_wait();",
 		"smpc_smc_wait() takes no argument: Janus's only waits, SF's take is not in the public API"),
+	# #955: the two places vdp1-mic3d names them, each exact, so a program that uses its z_values fails to compile.
+	("#955", re.compile(rb"^static workarea_mic3d_z_values_t _pool_z_values;[ \t]*\r?\n", re.M), b"",
+		"the work area's z_values dropped: libmic3d neither wrote nor read them"),
+	("#955", re.compile(rb"(&_pool_depth_values,[ \t]*)&_pool_z_values,[ \t]*"), rb"\1",
+		"the work area's z_values dropped from its initializer"),
 	("#48", re.compile(rb"^(#include <stdlib\.h>[ \t]*(\r?\n))(?=[\s\S]*\bmemalign\b)", re.M), rb"#include <malloc.h>\2\1",
 		"<malloc.h> included for memalign: picolibc declares it there, libyaul's <stdlib.h> did"),
 	# #188: a program's own specs and linker script, as sdk/README.md says a port gives them. The specs link
