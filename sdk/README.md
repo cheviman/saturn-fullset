@@ -2145,7 +2145,7 @@ python3 sdk/tests/video.py build/sdk --control flip
 ```
 
 **The Saturn's own video** (`codec/video.h`, #50) is what plays at full screen: 320x224 at 15 frames a second in one
-SH-2's spare time, from 200 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
+SH-2's spare time, from 170 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
 file from any video ffmpeg reads, for `saturn_add_disc`'s `FILES`; `codec/video.h` has the format, how to decode it on
 both SH-2 and how to show a frame. [`video_codec.py`](tests/video_codec.py) encodes clips it makes, decodes them on
 the Saturn, checks every frame's hash against the PC's decoder and prints times, memory and SSIM beside Cinepak's. It
@@ -2183,10 +2183,11 @@ codec_video_play_stop();
 
 It takes NBG0 as a 512x256 bitmap, VRAM-A0 and A1 (every bank in RGB555), a bank of color RAM, SCU DMA level 0, a
 sound feed and the CD block's first stream partition; `video_play.h` has all of it and what each call costs. The file
-is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. From a 2x drive at #34's console
-figures, keep a video with 44.1 kHz stereo at `RATE 170`: at the default 200 the drive has nothing to spare
-(`docs/decisions.md`). A program that reads another file while it plays gets it, as with a stream, and the video may
-pause meanwhile. A stream and a video don't play at once: the second is refused.
+is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. The default
+rate, 170 KB/s of picture, with 44.1 kHz stereo takes 102 of the 117.9 sectors a second a 2x drive reads, and the
+console's own drive played 20 s of it twice with no frame late (`docs/decisions.md`); `satvideo` warns in the build when
+the picture and the sound leave the drive less than 5 % to spare, as `RATE 200` with that sound does (#985). A program
+that reads another file while it plays gets it, as with a stream, and the video may pause meanwhile. A stream and a video don't play at once: the second is refused.
 
 [`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
 screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25

@@ -27,8 +27,8 @@ add_custom_command(OUTPUT "${_movie}"
 	VERBATIM
 )
 
-# 170 KB/s with its sound leaves a 2x drive some margin (codec/video_play.h).
-saturn_video_file(_video "${_movie}" NAME INTRO.SVD FORMAT p8 RATE 170)
+# The default rate, 170 KB/s, with its sound leaves a 2x drive some margin (codec/video_play.h).
+saturn_video_file(_video "${_movie}" NAME INTRO.SVD)
 
 saturn_add_disc(video
 	SOURCES main.c

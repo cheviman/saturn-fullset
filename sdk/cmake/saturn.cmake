@@ -266,7 +266,7 @@
 #   	NAME <file>                       # ffmpeg reads, ffmpeg being on PATH: <variable> gets the video file's
 #   	[SIZE <w>x<h>] [FPS <n>[/<d>]]    # path, for saturn_add_disc's FILES, whose name on the disc is <file>.
 #   	[FORMAT p8|rgb555] [RATE <KB>]    # What isn't given is satvideo's default: 320x224, 15 frames a second,
-#   	[SOUND_RATE <hz>] [CHANNELS 1|2]  # 256 colours, 200 KB a second of picture, its sound in QOA at 44,100 Hz in
+#   	[SOUND_RATE <hz>] [CHANNELS 1|2]  # 256 colours, 170 KB a second of picture, its sound in QOA at 44,100 Hz in
 #   	[NO_SOUND] [KEY <frames>]         # stereo. KEY: the most frames from one key frame to the next, 60. FILTER:
 #   	[FILTER <ffmpeg filter>])         # an ffmpeg video filter run before the picture is scaled. From the same
 #                                        # folder.
