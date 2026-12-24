@@ -3,9 +3,10 @@
 Name:         isr_setters.py
 Description:  The test of the interrupt setters (#741): builds sdk/tests/isr_setters's discs against a reference
               build of the SDK, runs them on the native emulator and reads their debug log.
-Version:      0.1.1
+Version:      0.1.2
 Created:      13-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.1.2: frt_oca and frt_ocb have their control, #763),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               13-12-2026
 Author:       Sebastian Toyos
 
@@ -15,11 +16,14 @@ The discs:
     prints "called" the first time the interrupt calls it. Before #741 GCC's LTO dropped the store of every setter
     on callback_set whose path had no call to the BIOS after it, so the interrupt kept the old handler and "called"
     never came. The print between the store and the loop is what the disc needs: with the store right before the
-    loop all twelve were called on the build before #741 (13-12-2026).
+    loop all twelve were called on the build before #741 (13-12-2026). main is flatten, so each setter is inside it:
+    in a function of its own its store is kept, as its caller could read the table (#763).
 
 --control runs the same discs on a build of the sdk/ that --sdk names, one before #741 (2909b5a0): the tags in
-LOST_BEFORE must never be called, and the rest only reported: a path through a call the compiler can't see kept the
-store, so a tag may pass either way.
+LOST_BEFORE must never be called, and the rest only reported. The rest have no control, and can't have one of this
+shape (#763): each calls the BIOS after its store, a call the compiler can't see into, so it keeps the store. The FRT's
+overflow setter, the DIVU's and the CPU-DMAC's read the vector there to claim it (__cpu_intc_master_claim), and
+cpu_wdt_enable, which starts the WDT after its setter, does it again. #741's barrier in those four doesn't depend on it.
 
     py sdk/tests/isr_setters.py <reference> [--sdk DIR] [--control] [--keep FOLDER] [emulator options]
 """
@@ -46,10 +50,10 @@ FRAMES = 1380
 # The setter tags, in the order the discs are run
 SETTERS = ("vblank_in", "vblank_out", "vblank_in_after", "vdp1_render", "vdp_dma", "scu_dma_end", "cpu_dmac",
 	"frt_ovi", "frt_oca", "frt_ocb", "wdt", "divu")
-# The tags whose callback a build before #741 (2909b5a0) loses: every callback_set path with no call to the BIOS after
-# the store (13-12-2026). cpu_dmac's config calls the BIOS to claim the vector after it (__cpu_intc_master_claim), and
-# FRT, WDT and DIVU's tables kept their stores on that build too: reported, not judged
-LOST_BEFORE = ("vblank_in", "vblank_out", "vblank_in_after", "vdp1_render", "vdp_dma", "scu_dma_end")
+# The tags whose handler a build before #741 (2909b5a0) loses: every path with no call to the BIOS after the store
+# (13-12-2026; the FRT's compare ones 24-12-2026). The other four call it (above): reported, not judged
+LOST_BEFORE = ("vblank_in", "vblank_out", "vblank_in_after", "vdp1_render", "vdp_dma", "scu_dma_end", "frt_oca",
+	"frt_ocb")
 
 
 def read_log(path):

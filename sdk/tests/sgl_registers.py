@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.8.1
+Version:      0.9.0
 Created:      28-11-2026
-Modified:     15-12-2026 (0.8.1: the controls on slScrMatSet's center by Janus's two calls, #825),
+Modified:     24-12-2026 (0.9.0: gamemath's own sources over sdk/host, #960),
+              15-12-2026 (0.8.1: the controls on slScrMatSet's center by Janus's two calls, #825),
               15-12-2026 (0.8.0: records/slScrMatSet.txt's 480 tables whole, line 385's KAst, dKAst and dKAx among
               them, and records/slScrMatSet_wrap.txt's 639 and its center, written into SGL's copy; the controls on
               slScrMatSet's 32 bits with the cases scroll.md says each broken copy misses, #541),
@@ -78,6 +79,7 @@ import subprocess
 import sys
 import tempfile
 
+import host_gamemath
 import pieces
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -87,16 +89,7 @@ LIBSGL = os.path.join(ROOT, "sdk", "janus", "libsgl")
 # Janus's base state, which slInitSystem sets (#584).
 FIRST_STATE_BASE = os.path.join(ROOT, "sdk", "janus", "libjanus", "kernel", "sys", "first-state-base.inc")
 JANUS_VDP = os.path.join(ROOT, "sdk", "janus", "libjanus", "scu", "bus", "b", "vdp")
-# math.c's stack is gamemath's (#569): on the PC its source builds over gamemath_host's stand-ins of the SH-2 code.
-GAMEMATH_HOST = os.path.join(HERE, "gamemath_host")
-GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
-# math.c's sine is gamemath's too (#576): fix16_trig_trunc.c is plain C, built as it is.
-GAMEMATH_HOST_SOURCES = [os.path.join(GAMEMATH_HOST, "gamemath_host.c"), os.path.join(GAMEMATH, "fix16", "fix16_mat43_stack.c"),
-	os.path.join(GAMEMATH, "fix16", "fix16_trig_trunc.c"),
-	# math.c's matrices are gamemath's fix16_mat43_affine.c and uint64.c too (#585), plain C as well.
-	os.path.join(GAMEMATH, "fix16", "fix16_mat43_affine.c"), os.path.join(GAMEMATH, "uint64.c")]
 VDP2_MAP = os.path.join(JANUS_VDP, "vdp2", "map.h")
-JANUS_GAMEMATH = os.path.join(ROOT, "sdk", "janus", "libjanus", "gamemath")
 SGL_REGISTERS_HOST = os.path.join(HERE, "sgl_registers", "host")
 VDP2_TEST_HOST = os.path.join(HERE, "vdp2", "host")
 MM_TEST_HOST = os.path.join(HERE, "mm", "host")
@@ -1519,11 +1512,10 @@ def janus_sources(folder):
 
 def compile_and_run(cc, folder, sources):
 	exe = os.path.join(folder, "t.exe" if os.name == "nt" else "t")
-	# Janus's setters (#571): this test's vdp-internal.h first, then sdk/tests/vdp2's host stubs (assert.h,
-	# gamemath/fix16.h, scu/map.h) and sdk/tests/mm's sys/cdefs.h, then Janus's headers. math.c's stack is gamemath's
-	# (#569), over gamemath_host's stand-ins of the SH-2 code.
+	# Janus's setters (#571): this test's vdp-internal.h first, then sdk/host's sys/cdefs.h and gamemath's own headers
+	# (host_gamemath.py, #960), sdk/tests/vdp2's host stubs (assert.h, scu/map.h), then Janus's headers.
 	inc = ["-I", os.path.join(LIBSGL, "include"), "-I", LIBSGL, "-I", folder, "-I", SGL_REGISTERS_HOST,
-		"-I", GAMEMATH_HOST, "-I", VDP2_TEST_HOST, "-I", MM_TEST_HOST, "-I", JANUS_VDP, "-I", JANUS_GAMEMATH]
+		*host_gamemath.flags(), "-I", VDP2_TEST_HOST, "-I", MM_TEST_HOST, "-I", JANUS_VDP]
 	# The records' addresses are 32 bits, the PC's pointers usually 64.
 	# Windows' C runtime has the maths in it, and its linker has no libm to take (clang there links with MSVC's).
 	libm = [] if os.name == "nt" else ["-lm"]
@@ -1543,7 +1535,7 @@ def check_group(args, folder, source, regs, runs):
 	"""Builds and runs one program with these runs: ([(run, states checked, differences)], [its other lines])."""
 	h = os.path.join(folder, f"h_{runs[0].name}.c")
 	open(h, "w", encoding="utf-8").write(harness(runs, regs))
-	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c")] + GAMEMATH_HOST_SOURCES)
+	code, out = compile_and_run(args.cc, folder, [h, source, os.path.join(LIBSGL, "math.c"), *args.gamemath_objects])
 	done = {int(i): (int(c), int(f)) for i, c, f in re.findall(r"^RUN (\d+) (\d+) (\d+)$", out, re.M)}
 	unreached = {}
 	for i in re.findall(r"^UNREACHED (\d+)$", out, re.M):
@@ -1619,6 +1611,11 @@ def main():
 	checked270 = 0
 	by_function = {}
 	try:
+		objects, log = host_gamemath.objects(args.cc, folder)
+		if objects is None:
+			print(f"FAIL gamemath doesn't build on the PC:\n{log}")
+			return 1
+		args.gamemath_objects = objects + host_gamemath.libraries()
 		for name, group in groups.items():
 			results, other, code = check_group(args, folder, source, regs, group)
 			short = [f"{run.label} checked {states} of its {run.states()} states" for run, states, _f in results
@@ -1986,7 +1983,16 @@ def controls(args):
 	source_control("slScrAutoDisp with the blocks interleaved", ["slScrAutoDisp"],
 		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(k % pnd)", auto_diff,
 		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"), "vdp2_access.c")
-	bad = sum(pieces.run("sgl_registers controls", pending, lambda work: work(), args.jobs))
+	# The controls' runs take gamemath's objects from here instead of building them each.
+	shared = tempfile.mkdtemp(prefix="gamemath-objects-")
+	try:
+		log = host_gamemath.share(args.cc, shared)
+		if log:
+			print(f"FAIL gamemath doesn't build on the PC:\n{log}")
+			return 1
+		bad = sum(pieces.run("sgl_registers controls", pending, lambda work: work(), args.jobs))
+	finally:
+		shutil.rmtree(shared, ignore_errors=True)
 	print("ok" if bad == 0 else f"FAIL {bad} controls")
 	return 1 if bad else 0
 

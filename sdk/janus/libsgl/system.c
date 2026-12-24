@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.17.0
+ *    Version:      0.17.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -26,6 +26,7 @@
  *                  24-12-2026 (0.16.0: the ports' registers and the first INTBACK are the call's, as SGL's; the
  *                              INTBACK a function leaves no time for goes from the V-blank-out, #486)
  *                  24-12-2026 (0.17.0: the PCM sounds' copy in the frame, #935)
+ *                  24-12-2026 (0.17.1: the IST write marked as SGL's exception, #1006)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -337,8 +338,10 @@ _sgl_frame_list(void *work __unused)
  *   interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547), at interrupt
  *   mask 0, then 0080 written to the SCU's IST, then the mask put back. //? Whether SGL writes the IST with no function
  *   set, and whether its mask goes back before or after that write, aren't measured: here only after a function, and
- *   the mask back after the write. What follows a function that ends past the V-blank-out (system.md: the program
- *   stops) is the chips' answer to these writes, not modelled here;
+ *   the mask back after the write.
+ *   SGL exception: 0080 has the V-blank-out's bit at 0, so a function that ends past the V-blank-out loses that
+ *   interrupt, held in IST until then, and slSynch never returns (system.md, 193 of 193 fields; #1006). Janus writes
+ *   no IST after a callback, and one as long only delays the V-blank-out;
  * - every V-blank-out writes FBCR 0000 (system.md, "One frame", at 66745), and then the list.
  * slIntFunction's function lasts across slInitSystem. */
 static void

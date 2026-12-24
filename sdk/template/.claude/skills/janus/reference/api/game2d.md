@@ -2,9 +2,9 @@
 	Name:         game2d.md
 	Description:  libgame2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.1
+	Version:      0.1.2
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.1.1: setRotationMapOutside, #857), 17-12-2026
+	Modified:     24-12-2026 (0.1.2: startLoading, #914), 22-12-2026 (0.1.1: setRotationMapOutside, #857), 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -56,8 +56,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `drawText(const char *text, int x, int y, Color color)` — built-in 8×8 ASCII font; VDP1 sprite per char. 1 command, 64 dots, ~800 cycles/char on screen. Off-screen chars add no command. >16 colours asserts.
 - `measureText(const char *text)` — width of longest line in dots (8/char). No chip; ~300 cycles/char.
 - `loadFont(const struct text_font *font, const uint16_t *palette, int spacing)` — loads custom font into VDP1 VRAM. Assert if it doesn't fit.
+- `loadFontCache(const struct text_font *font, const uint16_t *palette, int spacing, int characters)` — a font too large for VDP1 VRAM (Japanese): the glyphs stay in work RAM, VDP1 VRAM holds `characters` of them. More different characters in a frame: assert in `drawTextFont`.
 - `unloadFont(Font font)` — frees font's VDP1 VRAM. Assert if not loaded or used this frame.
-- `drawTextFont(Font font, const char *text, int x, int y)` — draws text in custom font; VDP1 sprite per glyph. Cost like `drawText`.
+- `drawTextFont(Font font, const char *text, int x, int y)` — draws text in custom font, from `loadFont` or `loadFontCache`; VDP1 sprite per glyph. Cost like `drawText`. True; false only in `FRAME_SYNC_FIELD` when a `loadFontCache` can't hold this frame's characters and the one before's (drawn the next frame).
 
 ## Sprites
 - `SpriteAsset` — struct describing a satasset sheet (data, palette, frame size, bpp, etc.).
@@ -104,7 +105,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `stopMusic(void)` — stops music; notes end as instruments do. Cost like `playSound`.
 
 ## Animations
-- `Animation` — struct { first, count, ticks, loop, elapsed }; game fills first four, elapsed is layer's.
+- `Animation` — struct { first, count, ticks, loop, elapsed, steps }; game fills first four, elapsed is layer's. With `steps` (count of them), frames in any order each with its own length, `ticks` not read.
+- `AnimationStep` — struct { frame, end }; end = game frames from the animation's start to the step's end. `saturn_add_asset(... FORMAT animation)` writes them from an Aseprite sprite's tags: `Animation walk = hero_moves[HERO_MOVES_WALK];`.
 - `updateAnimation(Animation *animation)` — advances animation by one game frame. ~100 cycles; no chip. Assert on count/ticks = 0.
 - `resetAnimation(Animation *animation)` — resets to start. ~100 cycles; no chip.
 - `getAnimationFrame(const Animation *animation)` — returns current sheet frame. ~100 cycles; no chip.
@@ -156,6 +158,13 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `isActionDown(int action)` — whether any bound button is down. ~200 cycles; no chip. Assert on unbound action.
 - `isActionPressed(int action)` — whether an action just began. ~200 cycles; no chip.
 - `isActionReleased(int action)` — whether an action just ended. ~200 cycles; no chip.
+
+## Loading screens
+- `loadingMapScroll(piece, TileMap map, int x, int y, int fields)` — a piece: the map goes x, y dots every fields fields.
+- `loadingMapBlink(piece, map, fields)`, `loadingSpritesBlink(piece, fields)` — a map, or all the frame's text and sprites, blink.
+- `loadingMapColors(piece, map, palette, first, count, fields)`, `loadingSpriteColors(piece, Sprite, first, count, fields)` — colours of a palette turn; sprites of 256 colours only.
+- `startLoading(struct loading_piece *pieces, int count)` — after endFrame: the last frame moves by itself through a blocking load (`<loading.h>`).
+- `stopLoading(void)` — gives the frame back. `loadTileMap` goes after it: it turns the display off.
 
 ## Scenes
 - `Scene` — struct { enter, update, draw, leave }; function pointers, enter/leave may be 0.

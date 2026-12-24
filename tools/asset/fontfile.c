@@ -53,7 +53,7 @@
 #define RGB1555_GREEN_SHIFT 5
 #define RGB_TO_5BIT 3
 // The longest UTF-8 sequence and its NUL, for a character named in a message.
-#define UTF8_NAME_MAX 5
+#define UTF8_NAME_MAX (UTF8_ENCODED_MAX + 1)
 
 // A glyph's dots as the file gives them, before they are placed: w x h coverages from 0 to
 // FONTFILE_COVERAGE_FULL, its top-left dot x0 dots right of the pen and y0 rows under the baseline (negative:
@@ -141,25 +141,7 @@ fontfile_is_outline(const char *path)
 static void
 utf8_name(uint32_t point, char out[UTF8_NAME_MAX])
 {
-	if (point < 0x80) {
-		out[0] = (char)point;
-		out[1] = '\0';
-	} else if (point < 0x800) {
-		out[0] = (char)(0xC0 | (point >> 6));
-		out[1] = (char)(0x80 | (point & 0x3F));
-		out[2] = '\0';
-	} else if (point < 0x10000) {
-		out[0] = (char)(0xE0 | (point >> 12));
-		out[1] = (char)(0x80 | ((point >> 6) & 0x3F));
-		out[2] = (char)(0x80 | (point & 0x3F));
-		out[3] = '\0';
-	} else {
-		out[0] = (char)(0xF0 | (point >> 18));
-		out[1] = (char)(0x80 | ((point >> 12) & 0x3F));
-		out[2] = (char)(0x80 | ((point >> 6) & 0x3F));
-		out[3] = (char)(0x80 | (point & 0x3F));
-		out[4] = '\0';
-	}
+	out[utf8_encode(point, out)] = '\0';
 }
 
 // "satasset: <path>: U+XXXX 'c' (<chars>:<line>:<column>) <why>": the glyph a refusal is about.

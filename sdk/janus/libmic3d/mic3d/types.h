@@ -275,6 +275,49 @@ typedef struct camera {
     fix16_vec3_t position;
 } camera_t;
 
+/** A sphere's radius for a mesh that has none: it is never left out whole. */
+#define MESH_BOUND_NONE ((fix16_t)0)
+
+/** The sphere round every point of a mesh, in the mesh's own axes (#870).
+ * render_mesh_xform tests it against the view before it transforms a point
+ * (render_cull_set). satasset's mesh format writes it, mesh_bound_make works it
+ * out for a mesh a program makes, and one of radius MESH_BOUND_NONE, as a
+ * mesh_t that doesn't name it has, is none. A point outside it can be missing
+ * from the screen: a program that moves a mesh's points gives it a sphere that
+ * holds them wherever they go, or none */
+typedef struct mesh_bound {
+    /** The sphere's centre. */
+    fix16_vec3_t center;
+    /** Its radius, or MESH_BOUND_NONE for no sphere. */
+    fix16_t radius;
+} __aligned(4) mesh_bound_t;
+
+static_assert(sizeof(mesh_bound_t) == 16);
+
+/** The tests that leave a whole mesh out before its points are transformed,
+ * by its bounding sphere (mesh_t's bound), for render_cull_set. */
+typedef enum render_cull {
+    /** No test: every mesh's points are transformed. */
+    RENDER_CULL_NONE    = 0,
+    /**
+     * The view: a mesh wholly before the near plane, past the far plane or off
+     * one side of the screen is left out.
+     */
+    RENDER_CULL_FRUSTUM = 1 << 0,
+    /** All of them. */
+    RENDER_CULL_ALL     = RENDER_CULL_FRUSTUM
+} render_cull_t;
+
+/** What a frame's render_mesh_xform calls did with their meshes. */
+typedef struct render_mesh_stats {
+    /** The meshes render_mesh_xform was given. */
+    uint32_t meshes;
+    /** Of them, the ones RENDER_CULL_FRUSTUM left out. */
+    uint32_t frustum;
+    /** The points transformed: those of the meshes not left out. */
+    uint32_t points;
+} render_mesh_stats_t;
+
 /** A 3D mesh: its points, normals, polygons, and per-polygon attributes, ready for rendering. */
 typedef struct mesh {
     /** The mesh's vertices, in fixed-point 16.16 coordinates. */
@@ -293,7 +336,40 @@ typedef struct mesh {
      * read only with RENDER_FLAGS_FLAT_LIGHTING, NULL otherwise (#574). satasset's
      * mesh format writes them (#618) */
     const fix16_vec3_t *polygon_normals;
+    /** The sphere round the mesh's points, by which a mesh out of view is left
+     * out whole (render_cull_set, #870) */
+    mesh_bound_t bound;
 } __aligned(4) mesh_t;
+
+/** The unit of a model's margin between two levels (mesh_levels_t): 256ths of a
+ * threshold. */
+#define LEVEL_MARGIN_ONE 256
+
+/** One of a model's levels of detail (#705): the mesh, and how small the model
+ * gets on the screen before the next one takes its place */
+typedef struct mesh_level {
+    /** The mesh drawn at this level. */
+    const mesh_t *mesh;
+    /** The fewest dots the model is across for this level: under them the next
+     * one is drawn, and under the last's nothing is. 0 for a last level that is
+     * drawn however far. */
+    uint16_t dots;
+} mesh_level_t;
+
+/** A model's levels of detail (#705), the finest first, for
+ * render_levels_xform. */
+typedef struct mesh_levels {
+    /** The levels, the finest first, each with fewer dots than the one before. */
+    const mesh_level_t *levels;
+    /** How many there are, 1 to 254. */
+    uint8_t count;
+    /**
+     * How far over a level's dots the model must grow before it goes back to
+     * that level from a coarser one, in LEVEL_MARGIN_ONE-ths of them, so that a
+     * model at a threshold doesn't change every frame: 32 is an eighth.
+     */
+    uint8_t margin;
+} mesh_levels_t;
 
 /** An object: its meshes and the number of them. */
 typedef struct object {
@@ -337,6 +413,24 @@ static_assert(sizeof(texture_t) == 4);
  * is drawn with more, however its texture_pieces_t was filled (#375). Rows
  * have no limit of their own: two rows of points are held, however many */
 #define TEXTURE_PIECES_COLUMNS_MAX 8
+
+/** A lookup table of a group of lamps (#1010), as satasset writes them in
+ * <symbol>_lamps_<group>: where it is, what the group's light gives the faces
+ * drawn with it, and its colours with the group at its most. lamp_group_set
+ * (mic3d.h) writes it for a level */
+typedef struct lamp_table {
+    /** Its place in VDP1 VRAM, in CMDCOLR's 8 bytes, counted from the start of <symbol>_characters. */
+    uint16_t vram_index;
+    /** The part of the colours that is the group's, a channel, 0 to 31. */
+    rgb1555_t light;
+    /** The 16 colours; one of 0 is the transparent code. */
+    rgb1555_t colors[16];
+} lamp_table_t;
+
+static_assert(sizeof(lamp_table_t) == 36);
+
+/** The most of a group's level: its lamps lit as satasset baked them */
+#define LAMP_LEVEL_MAX 256
 
 /** A texture's character cut in pieces of one size, for a face drawn as
  * columns x rows faces, each with its own piece (#147). They follow one

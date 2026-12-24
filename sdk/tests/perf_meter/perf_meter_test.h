@@ -157,6 +157,11 @@
 #define TEST_FRAME_WORDS	(2 * TEST_TIMES + 1)
 #define TEST_RECORD_WORDS	(TEST_W_TIMES + TEST_FRAME_WORDS * TEST_FRAMES_MAX)
 
+// walks.c's record, in the same place and with TEST_W_DONE: for each heap (mm/mm_stats.h's mm_stats_type_t), how many
+// times one page of the meter walked it, and how many blocks its walker was called for.
+#define TEST_W_WALKS		1
+#define TEST_WALK_WORDS		2
+
 // The meter's first row on the screen, in times.c and in screen.c.
 #define TEST_SCREEN_ROW		2
 

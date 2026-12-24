@@ -254,6 +254,22 @@ loadFont(const struct text_font *font, const uint16_t *palette, int spacing)
 	return loaded;
 }
 
+// The host draws no glyph, so it doesn't count the different ones a frame draws against characters.
+Font
+loadFontCache(const struct text_font *font, const uint16_t *palette, int spacing, int characters)
+{
+	GAME2D_READY("loadFontCache");
+	assert((font != NULL) && (palette != NULL) && "loadFontCache: no font or palette");
+	assert((spacing >= 0) && (spacing <= UINT8_MAX) && "loadFontCache: a spacing outside 0..255");
+	assert((characters > 0) && (characters <= UINT16_MAX) && "loadFontCache: characters outside 1..65535");
+
+	const Font loaded = { .font = font, .glyphs = host_load(), .colors = 0, .spacing = (uint8_t)spacing };
+
+	(void)palette;
+	host_trace("loadFontCache %u spacing %d characters %d", (unsigned int)loaded.glyphs, spacing, characters);
+	return loaded;
+}
+
 void
 unloadFont(Font font)
 {
@@ -261,7 +277,7 @@ unloadFont(Font font)
 	host_trace("unloadFont %u", (unsigned int)font.glyphs);
 }
 
-void
+bool
 drawTextFont(Font font, const char *text, int x, int y)
 {
 	GAME2D_READY("drawTextFont");
@@ -269,6 +285,7 @@ drawTextFont(Font font, const char *text, int x, int y)
 
 	host_trace("drawTextFont %u \"%s\" %d %d", (unsigned int)font.glyphs, text, x - __game2d.camera.x,
 	    y - __game2d.camera.y);
+	return true;
 }
 
 Sprite

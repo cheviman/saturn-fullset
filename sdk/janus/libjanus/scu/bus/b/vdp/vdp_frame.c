@@ -2,11 +2,12 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
  *                  16-12-2026 (0.4.0: the frame's V-blank-out counted from its V-blank-in, not from the wait, #835)
+ *                  24-12-2026 (0.5.0: the transfer's tables kept from one V-blank-in to the next, #1001)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -50,6 +51,7 @@
  * size's power of two, 36 bytes to 64, or the level locks up (scu/dma.h, scu_dma_level_cfg_t). */
 #define VDP_FRAME_XFERS_MAX         3
 #define VDP_FRAME_XFERS_ALIGN       64
+#define VDP_FRAME_ROTATION_ALIGN    32
 /* A longword's address: its low two bits 0 (SH7604 Hardware Manual 2.2.2, p. 18). */
 #define VDP_FRAME_LONG_MASK         3UL
 
@@ -57,9 +59,14 @@ static void _frame_vblank_in(void *work);
 static void _frame_vblank_in_after(void *work);
 static void _frame_vblank_out(void *work);
 
-/* The table _frame_dma_send fills at each V-blank-in that sends anything: the SCU reads it from memory, which holds
- * what the CPU wrote, since the SH-2's cache writes through (SH7604 Hardware Manual 8.4.2, p. 219). */
-static scu_dma_xfer_t _frame_xfers[VDP_FRAME_XFERS_MAX] __aligned(VDP_FRAME_XFERS_ALIGN);
+/* The transfer's two tables: with the registers, and the rotation tables alone, whose base is on the boundary of 24
+ * bytes' power of two, 32. Filled when the program gives other tables, not at each V-blank-in (#1001): nothing in them
+ * changes from one to the next, and the SCU doesn't write to them. The SCU reads them from memory, which holds what the
+ * CPU wrote, since the SH-2's cache writes through (SH7604 Hardware Manual 8.4.2, p. 219). */
+static struct {
+    scu_dma_xfer_t all[VDP_FRAME_XFERS_MAX] __aligned(VDP_FRAME_XFERS_ALIGN);
+    scu_dma_xfer_t rotation[VDP_FRAME_ROTATION_TABLES] __aligned(VDP_FRAME_ROTATION_ALIGN);
+} _frame_xfers;
 
 void
 vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
@@ -318,6 +325,35 @@ vdp_frame_regs_send(vdp_frame_regs_t regs, uint8_t level, bool wait)
     }
 }
 
+/* The two transfer tables for the program's rotation tables: false where they can't go by DMA (_frame_dma_send). Apart
+ * from the step, which runs it once, so that the V-blank-in doesn't fetch it. */
+static bool __noinline
+_frame_xfers_fill(vdp2_vram_t vram, const vdp2_scrn_rotation_table_t *tables)
+{
+    if ((((uintptr_t)vram & VDP_FRAME_LONG_MASK) != 0) || (((uintptr_t)tables & VDP_FRAME_LONG_MASK) != 0)) {
+        return false;
+    }
+
+    for (uint32_t t = 0; t < VDP_FRAME_ROTATION_TABLES; t++) {
+        _frame_xfers.rotation[t].len = VDP_FRAME_ROTATION_BYTES;
+        _frame_xfers.rotation[t].dst = (uint32_t)vram + (t * VDP2_FIELDS_RPT_B_OFFSET);
+        _frame_xfers.rotation[t].src = (uint32_t)tables[t];
+    }
+
+    /* The last entry's end bit, or the level locks up (scu/dma.h, SCU_DMA_INDIRECT_TABLE_END) */
+    _frame_xfers.rotation[VDP_FRAME_ROTATION_TABLES - 1].src |= SCU_DMA_INDIRECT_TABLE_END;
+
+    _frame_xfers.all[0].len = VDP_FRAME_REGS_BYTES;
+    _frame_xfers.all[0].dst = VDP2(0);
+    _frame_xfers.all[0].src = (uint32_t)_state_vdp2()->shadow_regs.buffer;
+
+    for (uint32_t t = 0; t < VDP_FRAME_ROTATION_TABLES; t++) {
+        _frame_xfers.all[t + 1] = _frame_xfers.rotation[t];
+    }
+
+    return true;
+}
+
 /* Steps 1 and 2 as one SCU DMA, indirect, on the registers' level (#804): the shadow when the registers are due, then
  * 60H bytes of table A and of table B, from the tables vdp2_scrn_rotation_tables_set keeps. The 96 word writes of
  * vdp2_scrn_rotation_tables_sync kept the CPU 814 of the 1814 master cycles from the V-blank-in to libsgl's
@@ -336,46 +372,25 @@ _frame_dma_send(const vdp_frame_t *frame, bool regs)
 {
     vdp2_vram_t vram;
     const vdp2_scrn_rotation_table_t * const tables = __vdp2_scrn_rotation_tables_get(&vram);
+    const scu_dma_xfer_t * const first = &_frame_xfers.rotation[0];
 
-    if ((tables == NULL) || (((uintptr_t)vram & VDP_FRAME_LONG_MASK) != 0) ||
-        (((uintptr_t)tables & VDP_FRAME_LONG_MASK) != 0)) {
+    if (tables == NULL) {
         return false;
+    }
+
+    /* The tables of the V-blank-in before, by the entry they were written in. Ones that can't go by DMA aren't
+     * written, so they are looked at every time */
+    if (((uint32_t)tables != first->src) || ((uint32_t)vram != first->dst)) {
+        if (!_frame_xfers_fill(vram, tables)) {
+            return false;
+        }
     }
 
     assert(frame->regs_level <= VDP_FRAME_LEVEL_LAST);
 
-    scu_dma_xfer_t *xfer = _frame_xfers;
-
-    if (regs) {
-        xfer->len = VDP_FRAME_REGS_BYTES;
-        xfer->dst = VDP2(0);
-        xfer->src = (uint32_t)_state_vdp2()->shadow_regs.buffer;
-        xfer++;
-    }
-
-    for (uint32_t t = 0; t < VDP_FRAME_ROTATION_TABLES; t++) {
-        xfer->len = VDP_FRAME_ROTATION_BYTES;
-        xfer->dst = (uint32_t)vram + (t * VDP2_FIELDS_RPT_B_OFFSET);
-        xfer->src = (uint32_t)tables[t];
-        xfer++;
-    }
-
-    /* The last entry's end bit, or the level locks up (scu/dma.h, SCU_DMA_INDIRECT_TABLE_END) */
-    xfer[-1].src |= SCU_DMA_INDIRECT_TABLE_END;
-
     const scu_dma_level_t level = (scu_dma_level_t)frame->regs_level;
-    const scu_dma_handle_t handle = {
-        .dnr  = 0x00000000,
-        .dnw  = CPU_CACHE_THROUGH | (uintptr_t)_frame_xfers,
-        .dnc  = 0x00000000,
-        .dnad = SCU_DMA_DNAD_RA | scu_dma_write_stride_get(VDP2(0)),
-        .dnmd = SCU_DMA_DNMD_MOD
-    };
 
-    /* As scu_dma_transfer starts its direct one: the level waited for and set, no end callback, then started */
-    scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, &handle, NULL);
-    scu_dma_level_end_set(level, NULL, NULL);
-    scu_dma_level_fast_start(level);
+    __scu_dma_table_start(level, regs ? _frame_xfers.all : _frame_xfers.rotation, scu_dma_write_stride_get(VDP2(0)));
 
     if (frame->regs_wait) {
         scu_dma_transfer_wait(level);

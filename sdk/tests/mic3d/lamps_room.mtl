@@ -1,0 +1,4 @@
+newmtl brick
+map_Kd lamps_brick.png
+newmtl tile
+map_Kd lamps_tile.png

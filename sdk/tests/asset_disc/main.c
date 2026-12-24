@@ -5,9 +5,9 @@
  *                  into the program, whose bytes are the SH-2 compiler's. ASSET_DISC_CONTROL changes a byte of each
  *                  array after the read: every comparison must fail. Each one's line goes out through printf over the
  *                  master's SCI, and the back screen ends green or red for a console.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
  *    Author:       Sebastian Toyos
  */
 
@@ -28,8 +28,11 @@
 #include "big.h"
 #include "cells4.h"
 #include "cells8.h"
+#include "colors.h"
 #include "glyphs.h"
 #include "house.h"
+#include "lit.h"
+#include "lamps.h"
 #include "model.h"
 #include "picture.h"
 #include "plane.h"
@@ -42,8 +45,11 @@
 #include "linked_big.h"
 #include "linked_cells4.h"
 #include "linked_cells8.h"
+#include "linked_colors.h"
 #include "linked_glyphs.h"
 #include "linked_house.h"
+#include "linked_lit.h"
+#include "linked_lamps.h"
 #include "linked_model.h"
 #include "linked_picture.h"
 #include "linked_plane.h"
@@ -98,6 +104,19 @@ static const array_t _model[] = { ARRAY(MODEL, POINTS, linked_model_points), ARR
 	ARRAY(MODEL, POLYGONS, linked_model_polygons), ARRAY(MODEL, POLYGON_NORMALS, linked_model_polygon_normals),
 	ARRAY(MODEL, ATTRIBUTES, linked_model_attributes), ARRAY(MODEL, TEXTURES, linked_model_textures),
 	ARRAY(MODEL, CHARACTERS, linked_model_characters) };
+static const array_t _colors[] = { ARRAY(COLORS, POINTS, linked_colors_points),
+	ARRAY(COLORS, POLYGONS, linked_colors_polygons), ARRAY(COLORS, POLYGON_NORMALS, linked_colors_polygon_normals),
+	ARRAY(COLORS, ATTRIBUTES, linked_colors_attributes), ARRAY(COLORS, TEXTURES, linked_colors_textures),
+	ARRAY(COLORS, CHARACTERS, linked_colors_characters), ARRAY(COLORS, PALETTE, linked_colors_palette) };
+static const array_t _lit[] = { ARRAY(LIT, POINTS, linked_lit_points), ARRAY(LIT, POLYGONS, linked_lit_polygons),
+	ARRAY(LIT, POLYGON_NORMALS, linked_lit_polygon_normals), ARRAY(LIT, ATTRIBUTES, linked_lit_attributes),
+	ARRAY(LIT, GOURAUDS, linked_lit_gourauds), ARRAY(LIT, TEXTURES, linked_lit_textures),
+	ARRAY(LIT, CHARACTERS, linked_lit_characters) };
+static const array_t _lamps[] = { ARRAY(LAMPS, POINTS, linked_lamps_points),
+	ARRAY(LAMPS, POLYGONS, linked_lamps_polygons), ARRAY(LAMPS, POLYGON_NORMALS, linked_lamps_polygon_normals),
+	ARRAY(LAMPS, ATTRIBUTES, linked_lamps_attributes), ARRAY(LAMPS, GOURAUDS, linked_lamps_gourauds),
+	ARRAY(LAMPS, LAMPS_TORCH, linked_lamps_lamps_torch), ARRAY(LAMPS, LAMPS_COLD, linked_lamps_lamps_cold),
+	ARRAY(LAMPS, TEXTURES, linked_lamps_textures), ARRAY(LAMPS, CHARACTERS, linked_lamps_characters) };
 static const array_t _tone16[] = { ARRAY(TONE16, DATA, linked_tone16) };
 static const array_t _tone8[] = { ARRAY(TONE8, DATA, linked_tone8) };
 static const array_t _tune[] = { ARRAY(TUNE, DATA, linked_tune) };
@@ -114,6 +133,9 @@ static const asset_t _assets[] = {
 	ASSET("GLYPHS.FNT", false, GLYPHS, _glyphs),
 	ASSET("HOUSE.MSH", false, HOUSE, _house),
 	ASSET("MODEL.MSH", true, MODEL, _model),
+	ASSET("COLORS.MSH", false, COLORS, _colors),
+	ASSET("LIT.MSH", false, LIT, _lit),
+	ASSET("LAMPS.MSH", false, LAMPS, _lamps),
 	ASSET("TONE16.PCM", false, TONE16, _tone16),
 	ASSET("TONE8.PCM", false, TONE8, _tone8),
 	ASSET("TUNE.SNG", false, TUNE, _tune),
@@ -157,6 +179,7 @@ _model_mesh(void *file)
 	    mesh.normals == model_normals(file) && mesh.polygons == model_polygons(file) &&
 	    mesh.polygon_normals == model_polygon_normals(file) && mesh.attributes == model_attributes(file) &&
 	    mesh.polygons_count == linked_model.polygons_count &&
+	    memcmp(&mesh.bound, &linked_model.bound, sizeof(mesh.bound)) == 0 &&
 	    memcmp(model_textures(file), linked_model_textures, sizeof(linked_model_textures)) == 0;
 }
 

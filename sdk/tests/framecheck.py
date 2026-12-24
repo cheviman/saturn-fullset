@@ -6,9 +6,10 @@
 #               check is janus framecheck's (tools/frame/framecheck.c, #658), the one janus check runs in a project
 #               outside this repository, so htmlsaturn's frame.mjs, the native chevoz_headless and an SDK user's
 #               disc are judged alike. Every run starts with no frame and no dump from an earlier one (#405).
-# Version:      0.5.0
+# Version:      0.5.1
 # Created:      22-11-2026
-# Modified:     24-12-2026 (0.5.0: --report, what a failed check leaves for a pull request's comment, #690),
+# Modified:     24-12-2026 (0.5.1: report_open's holds, for replay_check.py's report, #1002),
+#               24-12-2026 (0.5.0: --report, what a failed check leaves for a pull request's comment, #690),
 #               21-12-2026 (0.4.1: the headless's stamp checked against emu/, whose root its paths start at since
 #               cheviman/saturn-chevoz#300),
 #               16-12-2026 (0.4.0: the tests run the native's own drive, the console's, and count from its boot, #832),
@@ -387,16 +388,17 @@ def outputs_written(png, dump_dir=None):
 	return not dump_dir or (Path(dump_dir).is_dir() and any(e.is_file() for e in Path(dump_dir).iterdir()))
 
 
-def report_open(folder, name, expected_path):
+def report_open(folder, name, expected_path, holds=None):
 	"""The folder a failed check's report goes in (#690), empty but for check.json: the check's name and the file that
 	holds what it expects, expected.json or the PNG it names, from the repository's root: what a change that is right
-	updates. janus framecheck --report adds the pictures and report.json, frame_comment.py reads them all."""
+	updates (holds, when that is neither: a replay's hashes, #1002). janus framecheck --report adds the pictures and report.json, frame_comment.py reads them all."""
 	folder = Path(folder)
 	shutil.rmtree(folder, ignore_errors=True)
 	folder.mkdir(parents=True)
-	expected = Path(expected_path).resolve()
-	png = json.loads(expected.read_text(encoding="utf-8")).get("png")
-	holds = expected.parent / png if png else expected
+	if holds is None:
+		expected = Path(expected_path).resolve()
+		png = json.loads(expected.read_text(encoding="utf-8")).get("png")
+		holds = expected.parent / png if png else expected
 	try:
 		holds = holds.resolve().relative_to(Path(__file__).resolve().parents[2])
 	except ValueError:

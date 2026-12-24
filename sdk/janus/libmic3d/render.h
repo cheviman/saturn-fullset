@@ -233,5 +233,9 @@ typedef struct render {
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
 void __render_init(void);
 int32_t __render_depth_normalize(fix16_t z);
+/* The projection worked out again if the program changed the display mode, for
+ * what reads it outside render.c (#705). With the DIVU then, as every call
+ * that draws */
+void __render_display_check(void);
 
 #endif /* _MIC3D_RENDER_H_ */

@@ -18,6 +18,9 @@
 /* CMDSRCA's unit */
 #define CHARACTER_ADDRESS_UNIT 8
 
+/* The bits of a dot under a colour bank of 256 (§6.4, page 99) */
+#define COLOR_BANK_256_MASK 0xFF
+
 #define BITS_PER_BYTE 8
 
 /* The pieces' limit's assert's message (#375): "N columns of pieces asked,
@@ -56,6 +59,42 @@ tlist_set(const texture_t *textures, uint16_t count)
 
     /* The pieces were the last list's textures' */
     tlist_pieces_set(NULL, 0);
+}
+
+/* A lookup table and a character start on 20H bytes (ST-013-R3 §5.2, page 62, and §6.5, page 103), and satasset puts
+ * each so from the first one, so the base must be too (#704) */
+void
+tlist_mesh_place(texture_t *textures, uint32_t textures_count,
+    attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base,
+    uint16_t color_bank)
+{
+    assert((vram_base % CHARACTER_BOUNDARY) == 0);
+    assert((color_bank & COLOR_BANK_256_MASK) == 0);
+
+    const uint16_t vram_index = TEXTURE_VRAM_INDEX(vram_base);
+
+    for (uint32_t i = 0; i < textures_count; i++) {
+        textures[i].vram_index += vram_index;
+    }
+
+    for (uint32_t i = 0; i < attributes_count; i++) {
+        attribute_t * const attribute = &attributes[i];
+
+        if (attribute->control.command != COMMAND_TYPE_DISTORTED_SPRITE) {
+            continue;
+        }
+
+        switch (attribute->draw_mode.color_mode) {
+        case VDP1_CMDT_CM_CLUT_16:
+            attribute->palette_data.raw += vram_index;
+            break;
+        case VDP1_CMDT_CM_CB_256:
+            attribute->palette_data.raw += color_bank;
+            break;
+        default:
+            break;
+        }
+    }
 }
 
 void

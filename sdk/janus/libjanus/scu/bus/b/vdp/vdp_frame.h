@@ -162,7 +162,10 @@ typedef struct vdp_frame {
     bool after_ist_write;
     /// What is written: a bit at 0 resets that interrupt's status, at 1 keeps it (SCU User's Manual 3.5, Table 3.8,
     /// p. 59). So 0080 drops every interrupt that came during the callback and is still waiting, but the system
-    /// manager's (IST7, Figure 3.22, p. 58).
+    /// manager's (IST7, Figure 3.22, p. 58): the V-blank-out too, when the callback lasts past it. Then the frame has no
+    /// V-blank-out, no list and no vblank_outs, and vdp_frame_wait never returns if every callback is as long (#1006,
+    /// sdk/tests/vblank_late). A program that wants the others dropped and the V-blank-out kept, late, adds its bit:
+    /// SCU_IC_IST_SYSTEM_MANAGER | SCU_IC_IST_VBLANK_OUT.
     uint32_t after_ist;
 
     /// Whether fbcr is written to VDP1's FBCR at every V-blank-out.

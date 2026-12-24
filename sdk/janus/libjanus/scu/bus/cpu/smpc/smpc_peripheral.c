@@ -109,7 +109,32 @@ static volatile uint32_t _oreg_fill_offset = 0;
  * offset and IREG0 alone (#443) */
 static volatile uint8_t _intback_issue = 0;
 static volatile uint8_t _continue_toggle = 0;
-static bool _initialized = false;
+
+/* What every VBLANK-IN reads first, together in one line of the cache (16 bytes, as cpu/cache.h has it):
+ * that handler's cost is the lines it fetches, 8 to 16 cycles each on the native, and these were in six (#1001).
+ * - initialized: smpc_peripheral_init has started the collection;
+ * - steady: below, "The steady way";
+ * - guns_found: ports whose status said Stunner, which the next VBLANK-IN switches to SH-2 direct mode;
+ * - iosel: the ports in direct mode with a gun; IOSEL is write-only (ST-169 p.7), so its bits are kept;
+ * - intback_on, intback_deferred, intback_after: the INTBACK's stop and its place (smpc_peripheral_intback_enable and
+ *   _set, #486, #835);
+ * - vblank_in_frc and vblank_ins: the VBLANK-INs seen, and FRC at the last one that left its INTBACK to the
+ *   callbacks' end (#835). */
+#define VBLANK_IN_LINE_BYTES 16
+
+typedef struct smpc_blank {
+        bool initialized;
+        volatile bool steady;
+        volatile uint8_t guns_found;
+        uint8_t iosel;
+        volatile bool intback_on;
+        volatile bool intback_deferred;
+        volatile bool intback_after;
+        uint16_t vblank_in_frc;
+        volatile uint32_t vblank_ins;
+} __aligned(VBLANK_IN_LINE_BYTES) smpc_blank_t;
+
+static smpc_blank_t _blank = { .intback_on = true };
 
 /* The OREG buffers: an INTBACK's status (time, cartridge code, area code, etc.) and then the peripheral data.
  *
@@ -136,7 +161,6 @@ static uint8_t _oreg_read = 0;
  * one field or in the next, and 51 of 180 frames had no reading.
  * Two buffers are enough: the INTBACK of a VBLANK-IN fills the other one than the newest complete, which is the one
  * that VBLANK-IN takes here. */
-static volatile bool _steady = false;
 static volatile bool _whole_new = false;
 static volatile uint8_t _oreg_whole = 0;
 
@@ -170,21 +194,15 @@ static void _system_manager_handler(void);
 #define GUN_PORTS_BOTH      ((1 << MAX_PORTS) - 1)
 
 /* The guns as the last V-blank read them; IOSEL and EXLE are write-only (ST-169 p.7), so their bits are kept,
- * the program's own beside them (smpc_port.c, #932). */
+ * the program's own beside them (smpc_port.c, #932); IOSEL's are in _blank. */
 static smpc_peripheral_gun_t _guns[MAX_PORTS];
-static uint8_t _iosel = 0;
 static uint8_t _exle = 0;
-/* Ports whose status said Stunner: the next VBLANK-IN switches them to SH-2 direct mode */
-static volatile uint8_t _guns_found = 0;
 /* The port whose EXLE is on this frame (one at a time with a gun on each port) */
 static uint8_t _gun_turn = 0;
 /* The INTBACK's parameters and its stop (smpc_peripheral_intback_set and _enable, #486): Janus's own by default. */
 static uint8_t _ireg0 = IREG0_STATUS;
 static uint8_t _ireg1_base = IREG1_PEN | IREG1_OPE_OFF;
 static bool _ports_15byte = false;
-static volatile bool _intback_deferred = false;
-static volatile bool _intback_on = true;
-static volatile bool _intback_after = false;
 static void (*_intback_missed)(void) = NULL;
 static void (*_intback_complete)(void) = NULL;
 /* The next INTBACK asks for the status whatever _ireg0 says (smpc_peripheral_intback_status_request(), #932) */
@@ -192,9 +210,6 @@ static volatile bool _status_wanted = false;
 /* OREG0 to OREG15 of the last processed INTBACK with the status (smpc_peripheral_status_get(), #932) */
 static uint8_t _status_oregs[OREG_STATUS_COUNT];
 static bool _status_read = false;
-/* The VBLANK-INs seen, and FRC at the last one that left its INTBACK to the callbacks' end (#835) */
-static volatile uint32_t _vblank_ins = 0;
-static uint16_t _vblank_in_frc = 0;
 /* Whether each buffer's collection holds the SMPC's status (IREG0's bit 0 when it was issued): without it the
  * peripheral data's first batch is written from SMPC_OREGS on, where it goes after the status, and the status's
  * place keeps nothing to read. */
@@ -274,7 +289,7 @@ smpc_peripheral_init(void)
         scu_ic_ihr_set(SCU_IC_INTERRUPT_SYSTEM_MANAGER, &_system_manager_handler);
         scu_ic_mask_chg(~SCU_IC_MASK_SYSTEM_MANAGER, SCU_IC_MASK_NONE);
 
-        _initialized = true;
+        _blank.initialized = true;
 }
 
 void
@@ -290,8 +305,8 @@ smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback)
         _ireg0 = intback->status ? IREG0_STATUS : 0x00;
         _ireg1_base = IREG1_PEN | (intback->optimized ? 0x00 : IREG1_OPE_OFF);
         _ports_15byte = intback->ports_15byte;
-        _intback_deferred = intback->deferred;
-        _intback_after = intback->after_callbacks;
+        _blank.intback_deferred = intback->deferred;
+        _blank.intback_after = intback->after_callbacks;
         _intback_missed = intback->missed;
         _intback_complete = intback->complete;
 
@@ -301,7 +316,7 @@ smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback)
 void
 smpc_peripheral_intback_enable(bool on)
 {
-        _intback_on = on;
+        _blank.intback_on = on;
 }
 
 void
@@ -316,7 +331,7 @@ smpc_peripheral_steady_set(bool on)
                 _whole_new = false;
                 _collection_complete = true;
         }
-        _steady = on;
+        _blank.steady = on;
 
         cpu_intc_mask_set(level);
 }
@@ -324,7 +339,7 @@ smpc_peripheral_steady_set(bool on)
 bool
 smpc_peripheral_intback_enabled(void)
 {
-        return _intback_on;
+        return _blank.intback_on;
 }
 
 void
@@ -347,30 +362,16 @@ smpc_peripheral_status_get(smpc_peripheral_status_t *status)
         return true;
 }
 
-/* The INTBACK of this VBLANK-IN, or, where it goes after the callbacks (smpc_peripheral_intback_t's after_callbacks),
- * the number to give __smpc_peripheral_vblank_in_after() once they end; 0 for none to give. */
-uint32_t
-__smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
+/* The fields with more to do than a count and an INTBACK: a queued command, the steady way, a gun, no INTBACK. Apart
+ * from the common one, which doesn't fetch it (#1001). What it returns is __smpc_peripheral_vblank_in's. */
+static uint32_t __noinline
+_vblank_in_whole(uint16_t vblank_in_frc)
 {
-        // Without acquisition time optimization the INTBACK must go out between 300 us before
-        // VBLANK-IN and VBLANK-OUT (ST-169); the VBLANK-IN handler is inside that window.
-        if (!_initialized) {
-                return 0;
-        }
-
         /* A queued command goes at the handler's end, 300 us from here, and this field's INTBACK after it (#932) */
         const bool queued = __smpc_smc_queued();
 
-        /* The window after the callbacks is counted from the handler's start (#835), where the handler reads FRC: the
-         * VDP1's change goes before this step (#977). Kept only then: nothing else wants it. cpu_frt_count_get's mask
-         * keeps that read off one the program was in the middle of (#837) */
-        if (_intback_after || queued) {
-                _vblank_in_frc = vblank_in_frc;
-        }
-
-        /* 0 is "none to give": skipped when the count wraps */
-        if (++_vblank_ins == 0) {
-                _vblank_ins = 1;
+        if (queued) {
+                _blank.vblank_in_frc = vblank_in_frc;
         }
 
         /* Before the program's callbacks, and whether or not this field has an INTBACK */
@@ -383,15 +384,51 @@ __smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
          * _intback_vblank's drop once the INTBACK is on again. Deferred: the program issues it
          * (smpc_peripheral_intback_issue). */
         if (queued) {
-                return _vblank_ins;
+                return _blank.vblank_ins;
         }
 
-        if (!_intback_on || _intback_deferred) {
+        if (!_blank.intback_on || _blank.intback_deferred) {
                 return 0;
         }
 
-        if (_intback_after) {
-                return _vblank_ins;
+        if (_blank.intback_after) {
+                return _blank.vblank_ins;
+        }
+
+        _intback_vblank();
+        return 0;
+}
+
+/* The INTBACK of this VBLANK-IN, or, where it goes after the callbacks (smpc_peripheral_intback_t's after_callbacks),
+ * the number to give __smpc_peripheral_vblank_in_after() once they end; 0 for none to give. */
+uint32_t
+__smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
+{
+        // Without acquisition time optimization the INTBACK must go out between 300 us before
+        // VBLANK-IN and VBLANK-OUT (ST-169); the VBLANK-IN handler is inside that window.
+        if (!_blank.initialized) {
+                return 0;
+        }
+
+        /* The window after the callbacks is counted from the handler's start (#835), where the handler reads FRC: the
+         * VDP1's change goes before this step (#977). Kept only then, or with a queued command (_vblank_in_whole):
+         * nothing else wants it */
+        if (_blank.intback_after) {
+                _blank.vblank_in_frc = vblank_in_frc;
+        }
+
+        /* 0 is "none to give": skipped when the count wraps */
+        if (++_blank.vblank_ins == 0) {
+                _blank.vblank_ins = 1;
+        }
+
+        if (__smpc_smc_queued() || _blank.steady || ((_blank.guns_found | _blank.iosel) != 0) ||
+            !_blank.intback_on || _blank.intback_deferred) {
+                return _vblank_in_whole(vblank_in_frc);
+        }
+
+        if (_blank.intback_after) {
+                return _blank.vblank_ins;
         }
 
         _intback_vblank();
@@ -399,14 +436,14 @@ __smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
 }
 
 /* Until 300 us from the VBLANK-IN, before which no command goes out but an INTBACK without the acquisition time
- * optimized (ST-169-R1 p.17). FRC counts from _vblank_in_frc. */
+ * optimized (ST-169-R1 p.17). FRC counts from _blank.vblank_in_frc. */
 static void
 _vblank_in_hold(uint32_t count_1ms)
 {
         /* Rounded up: the hold is a minimum */
         const uint32_t hold = ((INTBACK_VBLANK_IN_HOLD_US * count_1ms) + US_PER_MS - 1) / US_PER_MS;
 
-        while ((uint16_t)(cpu_frt_count_get() - _vblank_in_frc) < hold) {
+        while ((uint16_t)(cpu_frt_count_get() - _blank.vblank_in_frc) < hold) {
         }
 }
 
@@ -416,7 +453,7 @@ void
 __smpc_peripheral_vblank_in_after(uint32_t field)
 {
         /* A VBLANK-IN that came inside the callbacks had its own handler for its field */
-        if (field != _vblank_ins) {
+        if (field != _blank.vblank_ins) {
                 return;
         }
 
@@ -425,7 +462,7 @@ __smpc_peripheral_vblank_in_after(uint32_t field)
         const uint32_t count_1ms = cpu_frt_count_1ms_get();
 
         /* Without a queued command at the VBLANK-IN, one a callback queued goes only where this field's INTBACK does,
-         * as FRC wasn't read at the VBLANK-IN otherwise: _vblank_in_frc is this field's in both cases (#932). */
+         * as FRC wasn't read at the VBLANK-IN otherwise: _blank.vblank_in_frc is this field's in both cases (#932). */
         if (__smpc_smc_queued()) {
                 _vblank_in_hold(count_1ms);
 
@@ -436,11 +473,11 @@ __smpc_peripheral_vblank_in_after(uint32_t field)
                 cpu_intc_mask_set(queue_level);
         }
 
-        if (!_intback_on || _intback_deferred) {
+        if (!_blank.intback_on || _blank.intback_deferred) {
                 return;
         }
 
-        const uint16_t elapsed = (uint16_t)(cpu_frt_count_get() - _vblank_in_frc);
+        const uint16_t elapsed = (uint16_t)(cpu_frt_count_get() - _blank.vblank_in_frc);
         /* With DISP 0 TVSTAT's VBLANK reads 1 all the time (ST-058-R2, TVSTAT, p.21): the V counter says it */
         const bool blank = vdp2_tvmd_display() ? vdp2_tvmd_vblank_in() : __vdp2_tvmd_vcount_blank();
 
@@ -472,7 +509,7 @@ smpc_peripheral_intback_issue(void)
 {
         /* Neither deferred nor after the callbacks: the VBLANK-IN's handler issues it, and a second one would find
          * the first pending. */
-        if (!_initialized || !_intback_on || (!_intback_deferred && !_intback_after)) {
+        if (!_blank.initialized || !_blank.intback_on || (!_blank.intback_deferred && !_blank.intback_after)) {
                 return;
         }
 
@@ -489,7 +526,7 @@ smpc_peripheral_intback_issue(void)
 static void
 _collection_hold(void)
 {
-        if (_steady && _collection_complete) {
+        if (_blank.steady && _collection_complete) {
                 _oreg_whole = _oreg_ready;
                 _collection_complete = false;
                 _whole_new = true;
@@ -532,7 +569,7 @@ _intback_vblank(void)
 
         uint8_t ireg1 = _ireg1_base;
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
-                if (((_iosel | __smpc_port_direct()) & (1 << port_idx)) != 0) {
+                if (((_blank.iosel | __smpc_port_direct()) & (1 << port_idx)) != 0) {
                         /* A port in SH-2 direct mode goes in 0-byte mode (ST-169 figure 3.8's note) */
                         ireg1 |= (port_idx == 0) ? IREG1_P1_0BYTE : IREG1_P2_0BYTE;
                 } else if (!_ports_15byte &&
@@ -577,12 +614,12 @@ smpc_peripheral_process(void)
 
         cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
 
-        if (!(_steady ? _whole_new : _collection_complete)) {
+        if (!(_blank.steady ? _whole_new : _collection_complete)) {
                 cpu_intc_mask_set(level);
                 return false;
         }
 
-        if (_steady) {
+        if (_blank.steady) {
                 _oreg_read = _oreg_whole;
                 _whole_new = false;
         } else {
@@ -596,8 +633,8 @@ smpc_peripheral_process(void)
 
         /* That INTBACK's bytes are copied by the SMPC's handler, held off until these are parsed (#998). The newest
          * collection's buffer isn't filled before the VBLANK-IN after next. */
-        cpu_intc_mask_set((_steady && (level < CPU_INTC_PRIORITY_SYSTEM_MANAGER)) ? CPU_INTC_PRIORITY_SYSTEM_MANAGER :
-            level);
+        cpu_intc_mask_set((_blank.steady && (level < CPU_INTC_PRIORITY_SYSTEM_MANAGER)) ?
+            CPU_INTC_PRIORITY_SYSTEM_MANAGER : level);
 
         /* Without the SMPC's status (smpc_peripheral_intback_t's status, #486) the time and SMEM stay as they were */
         if (status_read) {
@@ -642,7 +679,7 @@ smpc_peripheral_process(void)
                 per_port->status = status;
 
                 if (status == PORT_STATUS_STUNNER) {
-                        _guns_found |= 1 << port_idx;
+                        _blank.guns_found |= 1 << port_idx;
                 }
 
                 uint32_t peripherals = _port_peripherals(status);
@@ -1025,8 +1062,8 @@ _gun_enter(uint32_t port_idx)
 {
         vdp2_tvmd_external_latch_set(true);
 
-        _iosel |= 1 << port_idx;
-        __smpc_port_guns_iosel(_iosel);
+        _blank.iosel |= 1 << port_idx;
+        __smpc_port_guns_iosel(_blank.iosel);
         MEMORY_WRITE(8, (port_idx == 0) ? SMPC(DDR1) : SMPC(DDR2), PORT_PINS_INPUT);
         MEMORY_WRITE(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2), PORT_LINES);
 
@@ -1040,12 +1077,12 @@ _gun_leave(uint32_t port_idx)
 {
         _guns[port_idx].connected = false;
 
-        _iosel &= ~(1 << port_idx);
-        __smpc_port_guns_iosel(_iosel);
+        _blank.iosel &= ~(1 << port_idx);
+        __smpc_port_guns_iosel(_blank.iosel);
         MEMORY_WRITE(8, (port_idx == 0) ? SMPC(DDR1) : SMPC(DDR2), PORT_PINS_INPUT);
         MEMORY_WRITE(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2), PORT_PINS_LOW);
 
-        if (_iosel == 0) {
+        if (_blank.iosel == 0) {
                 vdp2_tvmd_external_latch_set(false);
         }
 }
@@ -1056,16 +1093,16 @@ _gun_leave(uint32_t port_idx)
 static void
 _guns_vblank_in(void)
 {
-        const uint8_t found = _guns_found;
-        _guns_found = 0;
+        const uint8_t found = _blank.guns_found;
+        _blank.guns_found = 0;
 
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
-                if (((found & (1 << port_idx)) != 0) && ((_iosel & (1 << port_idx)) == 0)) {
+                if (((found & (1 << port_idx)) != 0) && ((_blank.iosel & (1 << port_idx)) == 0)) {
                         _gun_enter(port_idx);
                 }
         }
 
-        if (_iosel == 0) {
+        if (_blank.iosel == 0) {
                 return;
         }
 
@@ -1079,7 +1116,7 @@ _guns_vblank_in(void)
         __smpc_port_guns_exle(_exle);
 
         for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
-                if ((_iosel & (1 << port_idx)) == 0) {
+                if ((_blank.iosel & (1 << port_idx)) == 0) {
                         continue;
                 }
 
@@ -1101,14 +1138,14 @@ _guns_vblank_in(void)
                 }
         }
 
-        if (_iosel == 0) {
+        if (_blank.iosel == 0) {
                 return;
         }
 
-        if (_iosel == GUN_PORTS_BOTH) {
+        if (_blank.iosel == GUN_PORTS_BOTH) {
                 _gun_turn ^= 1;
         } else {
-                _gun_turn = ((_iosel & 1) != 0) ? 0 : 1;
+                _gun_turn = ((_blank.iosel & 1) != 0) ? 0 : 1;
         }
 
         _exle = 1 << _gun_turn;
@@ -1119,15 +1156,15 @@ _guns_vblank_in(void)
  * processed that collection: time() reads it (libc/sys/time.c, #498), and once smpc_peripheral_init has started the
  * collection there is one every frame, read or not, since VBLANK-IN's handler asks for the SMPC status with every
  * INTBACK. The buffer, the index and
- * _initialized are read through the cache-through partition, so the slave reads what the master wrote and not its
- * own cache's copy (SH7604 hardware manual 8.5.3, p.227); at the VBLANK-IN's level neither handler can change them
+ * _blank.initialized are read through the cache-through partition, so the slave reads what the master wrote and not
+ * its own cache's copy (SH7604 hardware manual 8.5.3, p.227); at the VBLANK-IN's level neither handler can change them
  * on the master meanwhile. NONE when no collection runs: time() then asks the SMPC itself, which it may not do while
  * the collection's INTBACKs go out. PENDING until the first INTBACK is complete: its buffer is still all 0, and the
  * RTC's year is never 0 (a cold reset starts it at 1993, ST-169-R1 p.46). */
 smpc_rtc_latest_t
 __smpc_rtc_latest_get(smpc_time_t *time)
 {
-        if (!*(volatile bool *)(CPU_CACHE_THROUGH | (uintptr_t)&_initialized)) {
+        if (!*(volatile bool *)(CPU_CACHE_THROUGH | (uintptr_t)&_blank.initialized)) {
                 return SMPC_RTC_LATEST_NONE;
         }
 

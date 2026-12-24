@@ -434,6 +434,9 @@ endFrame(void)
 	// The frame's RBG0 tables are in VRAM and kept by now (_drawn, _field_end): the next frame shows RBG0 only if it
 	// draws it, as a tile map.
 	__game2d_rotation_frame_next();
+	if (__game2d.fonts_next != NULL) {
+		__game2d.fonts_next();
+	}
 
 	input_update();
 	__game2d.frame++;

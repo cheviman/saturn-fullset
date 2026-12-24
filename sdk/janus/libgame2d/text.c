@@ -167,7 +167,7 @@ _measure(const text_font_t *font, uint8_t spacing, const char *text, int *width,
 }
 
 // The screen, as liblayer2d's text cuts a string to it.
-static const text_box_t _screen = { 0, 0, SCREEN_LAST_X, SCREEN_LAST_Y };
+const text_box_t __game2d_text_screen = { 0, 0, SCREEN_LAST_X, SCREEN_LAST_Y };
 
 // A place minus the camera's, which an int doesn't hold (two ints' difference), brought into the int32_t of
 // text_vdp1_draw_cut's pen. One past the screen's right or bottom stays past it: the pen only goes right and down,
@@ -194,7 +194,7 @@ static void
 _draw(const text_vdp1_t *vdp1, const char *text, int x, int y)
 {
 	(void)text_vdp1_draw_cut(vdp1, text, _pen((int64_t)x - __game2d.camera.x), _pen((int64_t)y - __game2d.camera.y),
-	    &_screen, GAME_DEPTH);
+	    &__game2d_text_screen, GAME_DEPTH);
 }
 
 void
@@ -248,6 +248,11 @@ loadFont(const struct text_font *font, const unsigned short *palette, int spacin
 void
 unloadFont(Font font)
 {
+	if (font.cache != NULL) {
+		font.cache->unload(font.cache);
+		return;
+	}
+
 	const int glyphs = sprite_vram_free(SPRITE_VRAM_CHAR, (void *)(uintptr_t)font.glyphs);
 	const int colors = sprite_vram_free(SPRITE_VRAM_LUT, (void *)(uintptr_t)font.colors);
 
@@ -256,11 +261,16 @@ unloadFont(Font font)
 	(void)colors;
 }
 
-void
+bool
 drawTextFont(Font font, const char *text, int x, int y)
 {
 	GAME2D_READY("drawTextFont");
 	assert((font.font != NULL) && (text != NULL) && "drawTextFont: no font or text");
+
+	if (font.cache != NULL) {
+		return font.cache->draw(font.cache, text, _pen((int64_t)x - __game2d.camera.x),
+		    _pen((int64_t)y - __game2d.camera.y));
+	}
 
 	const text_vdp1_t vdp1 = {
 		.font = font.font,
@@ -270,4 +280,5 @@ drawTextFont(Font font, const char *text, int x, int y)
 	};
 
 	_draw(&vdp1, text, x, y);
+	return true;
 }

@@ -11,7 +11,7 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
 Version:      0.5.0
 Created:      09-12-2026
 Modified:     24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, runs gouraud and
-              gouraud_transposed and their controls, #933)
+              gouraud_transposed and their controls, #933; over sdk/host and gamemath's own sources, #960)
               22-12-2026 (0.4.0: the rotation given transposed, runs transposed and transposed_shift and their
               controls, #670)
               21-12-2026 (0.3.1: the controls' texts of the points and of the depths, #928)
@@ -69,13 +69,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+import host_gamemath
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 MIC3D = ROOT / "sdk" / "janus" / "libmic3d"
 HOST = HERE / "mic3d_model" / "host.c"
-# gamemath on the PC: its stand-ins of the SH-2's code (gamemath_host, #569), first on the path.
-GAMEMATH_HOST = HERE / "gamemath_host"
-GAMEMATH = ROOT / "sdk" / "janus" / "libjanus" / "gamemath"
 
 # mic3d/model_draw.h's.
 PROJECTION_PERSPECTIVE = 0
@@ -563,14 +562,14 @@ def runs():
 	return out
 
 
-def build(cc, folder, mic3d, name):
+def build(cc, folder, mic3d, name, objects):
 	exe = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
 	obj = os.path.join(folder, name + ".o")
-	flags = ["-std=c11", "-Wall", "-Werror", "-O1", "-I", str(GAMEMATH_HOST), "-I", str(GAMEMATH), "-I", str(mic3d)]
+	flags = ["-std=c11", "-Wall", "-Werror", "-O1", *host_gamemath.flags(), "-I", str(mic3d)]
 	r = subprocess.run([cc] + flags + ["-c", "-o", obj, str(Path(mic3d) / "model_draw.c")], capture_output=True, text=True)
 	if r.returncode:
 		return None, None, (r.stdout + r.stderr)[-3000:]
-	r = subprocess.run([cc] + flags + ["-o", exe, str(HOST), obj, str(GAMEMATH_HOST / "gamemath_host.c")],
+	r = subprocess.run([cc] + flags + ["-o", exe, str(HOST), obj, *objects, *host_gamemath.libraries()],
 		capture_output=True, text=True)
 	if r.returncode:
 		return None, None, (r.stdout + r.stderr)[-3000:]
@@ -618,7 +617,12 @@ def main():
 	folder = os.path.abspath(args.keep or tempfile.mkdtemp(prefix="mic3d_model_"))
 	os.makedirs(folder, exist_ok=True)
 	try:
-		exe, obj, log = build(args.cc, folder, args.mic3d, "t")
+		objects, log = host_gamemath.objects(args.cc, folder)
+		if objects is None:
+			print(log)
+			print("FAIL mic3d_model: gamemath doesn't build")
+			return 2
+		exe, obj, log = build(args.cc, folder, args.mic3d, "t", objects)
 		if exe is None:
 			print(log)
 			print("FAIL mic3d_model: doesn't build")
@@ -642,7 +646,7 @@ def main():
 			for header in ("model_draw.h", "shade_rules.h"):
 				shutil.copy2(Path(args.mic3d) / "mic3d" / header, copy / "mic3d" / header)
 			(copy / file).write_text(source.replace(old, new), encoding="utf-8", newline="\n")
-			exe_c, obj_c, log = build(args.cc, str(copy), copy, "c")
+			exe_c, obj_c, log = build(args.cc, str(copy), copy, "c", objects)
 			if exe_c is None:
 				print(log)
 				print(f"FAIL control {name}: doesn't build")

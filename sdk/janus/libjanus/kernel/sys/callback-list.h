@@ -86,6 +86,27 @@ callback_call(const callback_t *callback)
     handler(work);
 }
 
+/// @brief callback_call() for a caller whose interrupts are masked already: an interrupt's handler at level 15 before
+/// it lowers the mask.
+/// @details Nothing but the NMI comes between the pair's two loads there, so the mask isn't written: the V-blank-in's
+/// handler runs with a cold cache, and the two writes were 20 instructions and a literal of it (#1001).
+/// @param callback Pointer to the callback to invoke.
+///
+/// ### Example
+/// @code{.c}
+/// // in a handler of the V-blank-in, whose level is 15
+/// callback_masked_call(&cb);
+/// @endcode
+static inline void __always_inline
+callback_masked_call(const callback_t *callback)
+{
+    assert(callback != NULL);
+    assert(cpu_intc_mask_get() == CALLBACK_CALL_MASK_ALL);
+    assert(callback->handler != NULL);
+
+    callback->handler(callback->work);
+}
+
 /// @brief Invokes the handler of a slot both CPUs set, with its work pointer.
 /// @details The pair is read whole, as callback_shared_set() last stored it on either CPU: under the lock that takes,
 /// through the slot's cache-through address (the SH-2's cache doesn't see the other CPU's stores). The handler is

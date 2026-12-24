@@ -6,7 +6,8 @@ Description:  Test satasset against pixels this script writes: the C and header 
               tile8 and the sprite formats #129), and its usage and conversion errors; the mesh format, an OBJ
               model into libmic3d's mesh (#85), in satasset_mesh.py; a sheet of glyphs and its characters file
               into a font (#38), in satasset_font.py; a game's PO files into its strings (#38), in
-              satasset_strings.py; for a WAV, the samples as the SCSP reads them and the pitch that plays them
+              satasset_strings.py, and in Japanese and Shift-JIS (#696), in satasset_japanese.py; for Tiled's, LDtk's
+              and Aseprite's files (#691), in satasset_editors.py; for a WAV, the samples as the SCSP reads them and the pitch that plays them
               (pcm, #84); and a .mid with its .sf2 into a song for Janus's sound driver, its warnings for more than
               32 voices at once and for more than the sound RAM the driver leaves (#107), in satasset_song.py; and
               any audio file into a QOA file, resampled and lowered (#50), in satasset_qoa.py; and a sound or a
@@ -15,7 +16,7 @@ Description:  Test satasset against pixels this script writes: the C and header 
               module into a song that sounds as libopenmpt plays it (#707), in satasset_module.py.
 Version:      0.9.0
 Created:      18-11-2026
-Modified:     24-12-2026 (#707: satasset_module.py; #913: satasset_disc.py); 22-12-2026 (#974: satasset_rate.py); 02-12-2026 (#352: frames on 20H bytes)
+Modified:     24-12-2026 (#691: satasset_editors.py; #696: satasset_japanese.py; #707: satasset_module.py; #913: satasset_disc.py); 22-12-2026 (#974: satasset_rate.py); 02-12-2026 (#352: frames on 20H bytes)
 Author:       Sebastian Toyos
 
 Why the reference is this script's own pixels: the PNGs are written here, so the words and indices they must
@@ -45,7 +46,9 @@ import tempfile
 import zlib
 
 import satasset_disc
+import satasset_editors
 import satasset_font
+import satasset_japanese
 import satasset_mesh
 import satasset_module
 import satasset_qoa
@@ -731,6 +734,8 @@ def main():
 		fails += satasset_font.check(run, tmp, write_png)
 		fails += satasset_disc.check(run, tmp, write_png)
 		fails += satasset_strings.check(run, tmp)
+		fails += satasset_japanese.check(run, tmp, write_png)
+		fails += satasset_editors.check(run, tmp, write_png)
 		fails += satasset_song.check(run, tmp)
 		fails += satasset_module.check(run, tmp)
 		fails += satasset_qoa.check(run, tmp, satasset)

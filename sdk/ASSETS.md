@@ -58,6 +58,17 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/demo3d/models/pyramid.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/ring.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/ring.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
+| `sdk/samples/editors/cave.png` | made for this repository by `make_assets.py`: the cave's picture (#691) | CC0-1.0 |
+| `sdk/samples/editors/cave_tiles.png` | made for this repository by `make_assets.py`: the cave's tile set (#691) | CC0-1.0 |
+| `sdk/samples/editors/caves.ldtk` | made for this repository by `make_assets.py`: the cave in LDtk's format (#691) | CC0-1.0 |
+| `sdk/samples/editors/hero.aseprite` | made for this repository by `make_assets.py`: the hero in Aseprite's format (#691) | CC0-1.0 |
+| `sdk/samples/editors/hero.png` | made for this repository by `make_assets.py`: the hero's frames (#691) | CC0-1.0 |
+| `sdk/samples/editors/hero_moved.png` | made for this repository by `make_assets.py`: `hero.png` with one dot changed, a control (#691) | CC0-1.0 |
+| `sdk/samples/editors/village.tmj` | made for this repository by `make_assets.py`: the village in Tiled's format (#691) | CC0-1.0 |
+| `sdk/samples/editors/village.tsj` | made for this repository by `make_assets.py`: its tile set in Tiled's format (#691) | CC0-1.0 |
+| `sdk/samples/editors/village_decor.png` | made for this repository by `make_assets.py`: the village's decor layer (#691) | CC0-1.0 |
+| `sdk/samples/editors/village_ground.png` | made for this repository by `make_assets.py`: the village's ground layer (#691) | CC0-1.0 |
+| `sdk/samples/editors/village_tiles.png` | made for this repository by `make_assets.py`: the village's tile set (#691) | CC0-1.0 |
 | `sdk/samples/ember_tide/boom.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/boss.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/boss_arm.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
@@ -86,6 +97,10 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/ember_tide/title.mid` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/title.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/water.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
+| `sdk/samples/japanese/fonts/codes.bdf` | made for this repository by `make_font.py`, each character drawn as its code point (#696) | CC0-1.0 |
+| `sdk/samples/japanese/fonts/codes_moved.bdf` | made for this repository by `make_font.py`, `codes.bdf` with one dot moved (#696) | CC0-1.0 |
+| `sdk/samples/japanese/ja.po` | made for this repository: a story of its own and the characters of the first three school years (#696) | CC0-1.0 |
+| `sdk/samples/japanese/sjis/ja.po` | made for this repository by `make_font.py`: `ja.po` in Shift-JIS (#696) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
 | `sdk/samples/music/voice.wav` | made for this repository by `make_music.py` (#487) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
