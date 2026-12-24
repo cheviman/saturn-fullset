@@ -10,9 +10,9 @@
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.31.0
+# Version:      0.32.0
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -235,9 +235,13 @@
 #   	                                  # merged too
 #   	[OPTIMIZE_MATERIAL <material> <level>...] # mesh: a material's own level, over OPTIMIZE's
 #   	[WARP <pixels>]                   # mesh: how far two textured triangles may move their picture in one quad, 0.5
-#   	[LAMPS <file>])                   # mesh: the light of a list of lamps, with the model's own shadows, in its faces'
+#   	[LAMPS <file>]                    # mesh: the light of a list of lamps, with the model's own shadows, in its faces'
 #   	                                  # Gouraud tables (#957; tools/asset/lamps.c says the file); the lamps
 #   	                                  # that name a group change while the program runs (#1010, lamp_group_set)
+#   	[LEVEL_FACES <count>...]          # mesh: its levels of detail (#1015), each of that many faces at most, fewer than
+#   	                                  # the one before; a count the model can't get to fails, saying the fewest it can
+#   	[LEVEL_ERROR <dots>])             # mesh: how far a level may be off the model, in dots of the screen, at the size
+#   	                                  # it takes its place, 1; more changes them nearer
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -258,7 +262,8 @@
 # mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
 # render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons,
 # _polygon_normals (each face's, for RENDER_FLAGS_FLAT_LIGHTING, #618) and _attributes, <SYMBOL>_POINTS and
-# <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d.
+# <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d. With LEVEL_FACES it gives const mesh_levels_t
+# <symbol>_levels too, for render_levels_xform, and tlist_mesh_place takes <SYMBOL>_LEVELS_POLYGONS attributes.
 # pcm (#84) takes a mono 8- or 16-bit WAV, or with CHANNELS 1 any sound (converted to 16 bits, 44100 Hz at most),
 # and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
@@ -316,8 +321,9 @@
 # disc has it includes "<symbol>.h", which has the same sizes and counts, for each array <SYMBOL>_<ARRAY>_OFFSET and _SIZE
 # (DATA the main one: LOGO_DATA_OFFSET, LOGO_PALETTE_OFFSET), <SYMBOL>_FILE_SIZE, and a function of each array's name
 # that gives it from where the file was read: logo(file), logo_palette(file). A mesh's crate(file) is its mesh_t, over
-# the file. COMPRESSED is for the file whole, with fs_load(). satasset doesn't measure a song against the sound driver
-# here, as saturn_add_asset does: scsp_sound_song_load() refuses one that doesn't fit.
+# the file, and crate_levels(file, &room) its levels of detail, whose meshes go in the program's crate_levels_t.
+# COMPRESSED is for the file whole, with fs_load(). satasset doesn't measure a song against the sound driver here, as
+# saturn_add_asset does: scsp_sound_song_load() refuses one that doesn't fit.
 #
 #   saturn_qoa_file(<variable> <sound>    # a sound to play from the disc (codec/stream.h, #17): <variable> gets
 #   	NAME <file>                       # the QOA file's path, for saturn_add_disc's FILES, whose name on the disc

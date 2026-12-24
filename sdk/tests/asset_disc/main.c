@@ -5,9 +5,10 @@
  *                  into the program, whose bytes are the SH-2 compiler's. ASSET_DISC_CONTROL changes a byte of each
  *                  array after the read: every comparison must fail. Each one's line goes out through printf over the
  *                  master's SCI, and the back screen ends green or red for a console.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
+ *    Modified:     24-12-2026 (0.3.0: a mesh with levels of detail, #1015)
+ *                  24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
  *    Author:       Sebastian Toyos
  */
 
@@ -26,6 +27,7 @@
 
 // The files' headers and the linked arrays'.
 #include "big.h"
+#include "cask.h"
 #include "cells4.h"
 #include "cells8.h"
 #include "colors.h"
@@ -43,6 +45,7 @@
 #include "tone8.h"
 #include "tune.h"
 #include "linked_big.h"
+#include "linked_cask.h"
 #include "linked_cells4.h"
 #include "linked_cells8.h"
 #include "linked_colors.h"
@@ -117,6 +120,10 @@ static const array_t _lamps[] = { ARRAY(LAMPS, POINTS, linked_lamps_points),
 	ARRAY(LAMPS, ATTRIBUTES, linked_lamps_attributes), ARRAY(LAMPS, GOURAUDS, linked_lamps_gourauds),
 	ARRAY(LAMPS, LAMPS_TORCH, linked_lamps_lamps_torch), ARRAY(LAMPS, LAMPS_COLD, linked_lamps_lamps_cold),
 	ARRAY(LAMPS, TEXTURES, linked_lamps_textures), ARRAY(LAMPS, CHARACTERS, linked_lamps_characters) };
+static const array_t _cask[] = { ARRAY(CASK, POINTS, linked_cask_points), ARRAY(CASK, POLYGONS, linked_cask_polygons),
+	ARRAY(CASK, POLYGON_NORMALS, linked_cask_polygon_normals), ARRAY(CASK, ATTRIBUTES, linked_cask_attributes),
+	ARRAY(CASK, GOURAUDS, linked_cask_gourauds), ARRAY(CASK, TEXTURES, linked_cask_textures),
+	ARRAY(CASK, CHARACTERS, linked_cask_characters) };
 static const array_t _tone16[] = { ARRAY(TONE16, DATA, linked_tone16) };
 static const array_t _tone8[] = { ARRAY(TONE8, DATA, linked_tone8) };
 static const array_t _tune[] = { ARRAY(TUNE, DATA, linked_tune) };
@@ -136,6 +143,7 @@ static const asset_t _assets[] = {
 	ASSET("COLORS.MSH", false, COLORS, _colors),
 	ASSET("LIT.MSH", false, LIT, _lit),
 	ASSET("LAMPS.MSH", false, LAMPS, _lamps),
+	ASSET("CASK.MSH", false, CASK, _cask),
 	ASSET("TONE16.PCM", false, TONE16, _tone16),
 	ASSET("TONE8.PCM", false, TONE8, _tone8),
 	ASSET("TUNE.SNG", false, TUNE, _tune),
@@ -183,6 +191,30 @@ _model_mesh(void *file)
 	    memcmp(model_textures(file), linked_model_textures, sizeof(linked_model_textures)) == 0;
 }
 
+// What a mesh's levels' function builds over the file: each level's faces, points, sphere and size are the linked one's.
+static bool
+_cask_levels(void *file)
+{
+	cask_levels_t room;
+	const mesh_levels_t levels = cask_levels(file, &room);
+	bool same = levels.levels == room.steps && levels.count == linked_cask_levels.count &&
+	    levels.margin == linked_cask_levels.margin;
+
+	for (uint32_t i = 0; same && i < levels.count; i++) {
+		const mesh_t * const mesh = levels.levels[i].mesh;
+		const mesh_t * const linked = linked_cask_levels.levels[i].mesh;
+
+		same = levels.levels[i].dots == linked_cask_levels.levels[i].dots && mesh->points == cask_points(file) &&
+		    mesh->normals == linked->normals && mesh->points_count == linked->points_count &&
+		    mesh->polygons_count == linked->polygons_count &&
+		    mesh->polygons - cask_polygons(file) == linked->polygons - linked_cask_polygons &&
+		    mesh->polygon_normals - cask_polygon_normals(file) == linked->polygon_normals - linked_cask_polygon_normals &&
+		    mesh->attributes - cask_attributes(file) == linked->attributes - linked_cask_attributes &&
+		    memcmp(&mesh->bound, &linked->bound, sizeof(mesh->bound)) == 0;
+	}
+	return same;
+}
+
 int
 main(void)
 {
@@ -210,6 +242,9 @@ main(void)
 		}
 		if (asset->arrays == _model) {
 			_check("MODEL_MESH", _model_mesh(file), linked_model.polygons_count);
+		}
+		if (asset->arrays == _cask) {
+			_check("CASK_LEVELS", _cask_levels(file), CASK_LEVELS_POLYGONS);
 		}
 		if (asset->arrays == _house) {
 			_check("HOUSE_MESH", house(file).normals == house_normals(file), HOUSE_POLYGONS);

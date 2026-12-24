@@ -1366,6 +1366,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps_control.cue --control
    ```
 
+   satasset makes a model's levels of detail from the model itself (#1015): `LEVEL_FACES 100 66 28` gives three more
+   meshes of that many faces at most, over the same points, characters and tables, and `<name>_levels`, which
+   `render_levels_xform` takes. A face with a picture is there with its four corners and its whole picture, on corners that
+   moved, or it isn't there, so a wall of bricks has fewer and larger bricks. Each level takes its place at the size where
+   it is `LEVEL_ERROR` dots off the model, 1 when not given; satasset prints the sizes, and a count the model can't get to
+   fails the build, saying the fewest. `tlist_mesh_place` takes `<NAME>_LEVELS_POLYGONS` attributes. `mic3d_reduce` draws a
+   cask at the three sizes where its levels change, whole above and by its level below: `reduce.py` checks that each
+   shows the same materials within 2 dots and the rounding, and that each face is drawn as one of the model's. The control
+   draws the last level at every size. With `--build` it asks the build for one face, which must fail. On the native
+   (24-12-2026) the master's counts for the cask of 360 faces are 14,257, and for its levels of 92, 66 and 24 faces 4,382,
+   3,507 and 1,978:
+
+   ```
+   py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce.cue --build build/sdk
+   py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and

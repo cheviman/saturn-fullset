@@ -2,9 +2,10 @@
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913)
-# Version:      0.8.0
+# Version:      0.9.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     24-12-2026 (0.8.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704);
+# Modified:     24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
+#               24-12-2026 (0.8.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704);
 #               24-12-2026 (0.7.0: Tiled's, LDtk's and Aseprite's files, LAYER, LEVEL, HZ and PLANE, #691; ONLY, CACHE and ENCODING, #696);
 #               24-12-2026 (0.6.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.5.0: each asset in the list of the program's size, #692); 24-12-2026 (0.4.0: saturn_asset_file, a converted asset as a file for the disc, #913);
 #               22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
@@ -137,6 +138,13 @@ macro(_saturn_asset_options who)
 		cmake_path(ABSOLUTE_PATH arg_LAMPS BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
 		list(APPEND _options --lamps "${arg_LAMPS}")
 	endif()
+	if(DEFINED arg_LEVEL_FACES)
+		list(JOIN arg_LEVEL_FACES "," _faces)
+		list(APPEND _options --level-faces ${_faces})
+	endif()
+	if(DEFINED arg_LEVEL_ERROR)
+		list(APPEND _options --level-error ${arg_LEVEL_ERROR})
+	endif()
 	# The pairs of SORT_MATERIAL, COLORS_MATERIAL and OPTIMIZE_MATERIAL, each a material and what it takes: satasset checks
 	# the names, the pairs are counted here.
 	foreach(_pairs IN ITEMS SORT_MATERIAL COLORS_MATERIAL OPTIMIZE_MATERIAL)
@@ -162,8 +170,8 @@ endmacro()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS"
-		"LANGUAGES;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL")
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR"
+		"LANGUAGES;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -308,8 +316,8 @@ endfunction()
 function(saturn_asset_file variable source)
 	set(_who "saturn_asset_file(${source})")
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;SYMBOL"
-		"SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL")
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;SYMBOL"
+		"SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
 	_saturn_asset_use("${_who}")
 	if(NOT arg_NAME OR NOT arg_FORMAT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
 		message(FATAL_ERROR "${_who}: it takes NAME <file>, FORMAT <format> (or USE) and saturn_add_asset's words for it, "
