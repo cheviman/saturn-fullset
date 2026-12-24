@@ -7,9 +7,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
               photo is compared with (against the console's own with --console). --costs prints what the split's
               hand-off cost (mic3d_dual_costs), and --pad checks its control (mic3d_dual_costs_pad).
-Version:      0.4.0
+Version:      0.4.1
 Created:      27-11-2026
-Modified:     24-12-2026 (0.4.0: --costs and --pad read mic3d_dual_costs' record, #600),
+Modified:     24-12-2026 (0.4.1: --pad counts a pad a job, not a start, #600),
+              24-12-2026 (0.4.0: --costs and --pad read mic3d_dual_costs' record, #600),
               24-12-2026 (0.3.2: --console's help takes the build and the date from beside CONSOLE, #601),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
@@ -158,6 +159,7 @@ def costs_read(vram2, h):
 		s = w[h["DUAL_W_STEP"] + k * h["DUAL_STEP_WORDS"]:][:h["DUAL_STEP_WORDS"]]
 		steps.append({"wait": c[h["DUAL_C_WAIT"]], "master purge": c[h["DUAL_C_MASTER_PURGE"]],
 			"slave purge": c[h["DUAL_C_SLAVE_PURGE"]], "start": c[h["DUAL_C_START"]], "starts": c[h["DUAL_C_STARTS"]],
+			"jobs": c[h["DUAL_C_JOBS"]],
 			"alone": s[h["DUAL_S_MASTER_ALONE"]], "split": s[h["DUAL_S_MASTER_SPLIT"]]})
 	return {"steps": steps, "sums": {name: sum(s[name] for s in steps) for name in steps[0]},
 		"purge": w[h["DUAL_W_PURGE"]], "clock": w[h["DUAL_W_CLOCK"]],
@@ -168,20 +170,20 @@ def costs_print(costs, h):
 	"""The costs by step and as page 1 shows them. Returns False when the disc wrote none: every job has a start, and a
 	program that isn't mic3d_dual_costs leaves the words after the record alone."""
 	n = h["DUAL_STEPS"]
-	if any(not 1 <= s["starts"] <= 0xFFFF or s["start"] == 0 or s["wait"] > s["split"] for s in costs["steps"]):
+	if any(not 1 <= s["starts"] <= s["jobs"] <= 0xFFFF or s["start"] == 0 or s["wait"] > s["split"] for s in costs["steps"]):
 		print("FAIL: a step without the slave's starts, or with more wait than time: not a costs disc")
 		return False
 
 	def us(ticks):
 		return ticks_us(ticks, costs["div"], costs["clock"])
 
-	print("info: step, in us (FRT ticks): wait, master purge, slave purge, starts' time; starts")
+	print("info: step, in us (FRT ticks): wait, master purge, slave purge, starts' time; starts, jobs")
 	for k, s in enumerate(costs["steps"]):
 		print(f"info: {k:4} " + " ".join(f"{us(s[c]):6} ({s[c]:5})" for c in ("wait", "master purge", "slave purge", "start"))
-			+ f" {s['starts']:3}")
+			+ f" {s['starts']:3} {s['jobs']:3}")
 	sums = costs["sums"]
 	print(f"info: all  " + " ".join(f"{us(sums[c]):6} ({sums[c]:5})" for c in ("wait", "master purge", "slave purge", "start"))
-		+ f" {sums['starts']:3}")
+		+ f" {sums['starts']:3} {sums['jobs']:3}")
 	x100 = sums["start"] * 100 // sums["starts"]
 	print("info: page 1, a step:")
 	print(f"info:   master wait:  {us(sums['wait'] // n)} us")
@@ -205,10 +207,11 @@ def pad_check(pad, base, h):
 	def us(ticks):
 		return ticks * (8 << (2 * pad["div"])) * 1000000 / CLOCK_HZ[pad["clock"]] / n
 
-	pads = pad["sums"]["starts"] * h["DUAL_PAD_TICKS"]
+	# A pad a job, not a start: the slave counts no start for a job it takes before the notification (#992).
+	pads = pad["sums"]["jobs"] * h["DUAL_PAD_TICKS"]
 	grown = pad["sums"]["wait"] - base["sums"]["wait"]
 	text = (f"the wait {us(base['sums']['wait']):.0f} -> {us(pad['sums']['wait']):.0f} us a step, {us(grown):+.0f} against "
-		f"the {pad['sums']['starts'] // n} pads' {us(pads):.0f} ({100 * (grown - pads) / pads:+.2f}%)")
+		f"the {pad['sums']['jobs'] / n:g} pads' {us(pads):.0f} ({100 * (grown - pads) / pads:+.2f}%)")
 	if abs(grown - pads) > PAD_TOLERANCE * pads:
 		print(f"FAIL: {text}")
 		good = False
