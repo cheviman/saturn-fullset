@@ -16661,3 +16661,46 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
 - **#704, a 3D model's textures in 16 and 256 colours.** The default stays RGB and its bytes are the same (27 models, 81 conversions against the satasset before it, with and without `--disc`). In 16 colours the characters cut from one picture share a lookup table when their colours fit in it, and each has its own when they don't; a character with no transparent dot uses the 16 entries (SPD 1), the others 15. In 256 colours the model has one bank, entry 0 left for the undrawn dots, as the VDP2 draws none of that code. The quantizer is whole numbers only (median cut, then the means until they stay), so the three platforms write the same bytes. The lookup tables go after the characters in the same array, so one copy to VDP1 VRAM takes both. A 256-colour face can't take Gouraud: the VDP1 only guarantees it on RGB words (ST-013-R3, p. 92). On the native the VDP1 takes the same time in the three modes; the console hasn't said yet (`mic3d_texture_colors` shows its count).
 - **#699, a model in as few VDP1 commands as it goes, by default.** `tools/asset/mesh_opt.c` states the limits. Two triangles are one quad when their planes are no farther apart than a sine of 1/64, the outline is convex, and, textured, the picture moves 0.5 dots or less: the VDP1's quad is bilinear, and against the triangles' two straight mappings it moves t(1-s)(B+D-A-C), at most a quarter of B+D-A-C, in the middle of the diagonal; what passes the limit is refused with the line and the dots, or stays a triangle when flat coloured. Flat quads of one material, side by side in one plane, are merged when the result is a convex quad of 16 faces or fewer (a large quad sorts by one depth). A face never goes in front of one of the same centre that came before it, so the painter's order of overlapping faces holds. A program that reads its model face by face asks for `OPTIMIZE none`, whose bytes are the ones of before (27 models, 81 conversions).
 - **#957, a model carries its light, in the Gouraud tables of its faces.** libmic3d already drew them: nothing changed in it. A flat coloured face has the exact 5-bit colour of its light on each corner (CMDCOLR the most of its corners less 15, the entries what is left); a textured one can't, since the VDP1 adds and doesn't multiply, so its entry is 16 + M (light - 1), M the mean of its picture's dots: the mean is right and the contrast isn't, more so the darker it is. A corner that would need more than 16 of 31 taken off is counted by satasset. Two triangles pair only when they agree on the colours of the edge they share, and flat quads merge only when one colour is on every corner of both; the light's own bilinear difference inside a quad has no limit, as the console's Gouraud is what the model is made for. 256 colours with light is refused (p. 92). `--lamps`: ambient + colour x cosine x (1 - d2/reach2)2, each corner's shadow by a segment to the lamp that starts 1/64 of the way to the face's centre, the model's own faces cast on both sides; no bounce, and nothing outside the model. A glTF's COLOR_0 is taken as the file has it, with no curve, as baseColorFactor was already. The cost: 8 bytes of VDP1 VRAM a distinct table, and on the native 8.5% more VDP1 time in the test's room.
+
+### Round n24, lane blank (24-12-2026)
+
+- **A V-blank-out held by the V-blank-in's handler is late, not lost** (24-12-2026, #1006). The BIOS's trampoline masks it
+  in IMS while the handler runs; the SCU keeps the request in IST and passes it at the IMS write that unmasks it (SCU
+  manual, Table 3.8, p. 59; the console's #780 and #822). It is lost only by a write of 0 to its IST bit: libsgl's 0080
+  after slIntFunction's function, SGL's own write, kept as an SGL exception; and `scu_ic_status_chg`'s read then write,
+  now one write. Measured on the native (`vblank_late.py`): 63 of 63 with a callback past the V-blank-out, 3 of 63 with
+  0080 written after it, 54 of 63 with the old `scu_ic_status_chg`. One IST bit a source: a callback longer than a field
+  loses the ones in between. Not measured on the console with this disc.
+
+- **liblayer2d offers high-speed shrink on scaled and distorted sprites** (24-12-2026, #706; the assert waited for an
+  emulator that drew it, #133). On a normal sprite or a shape an assert refuses the bit: the manual keeps it at 0 there
+  (ST-013-R3, p. 81). Janus leaves FBCR's EOS at 0, so the even columns are the ones drawn. `draw_list_hss.py`: 328
+  sprites, every dot of the frame as Figure 6.5's rules give them; with the bit off, the 110 it changes fail and no other.
+  - What it saves, already measured on the console by vdp1_timing's second disc (#524), a 64 x 64 character kept 64 lines
+    high: 152,400 to 52,600 VDP1 cycles at 32 dots wide, 114,900 to 82,700 at 16, 90,300 to 59,200 at 8. Without it the
+    first is dearer than the character unscaled (92,000), and it is where the bit saves the most of the three.
+  - //? To see on the console: a flipped character's columns (the native takes the parity of the character as stored),
+    the widths the figure doesn't show, and a whole scene's gain (#698's VDP1 scene, which doesn't exist yet).
+
+- **slIntFunction's function starts 800 to 950 cycles after the V-blank-in, where it started 1,470 to 1,640; the record's
+  SGL is 297, and the rest stays** (24-12-2026, #1001). Native, medians, before to after: intf_f2 1,466 to 837 with the
+  registers' block and 1,495 to 798 without, intf_f1_5800 1,609 to 910, intf_f1_6400 1,635 to 948. With and without the
+  block are level since #804: the rotation tables' transfer starts every field, with the block in it or not.
+  - The handler runs with a cold cache and its cost is the lines it fetches, 8 to 16 cycles each on the native, about 75
+    of them before. The cuts: the transfer's tables are made when the program gives other rotation tables and not every
+    field, and the level is set up and started in one piece (650 to 324 cycles); the SMPC's step reads its flags from
+    one line and jumps out only for a gun, a queued command, the steady way or a stopped INTBACK (259 to 110); the
+    handler doesn't fetch the steps the field doesn't have, nor mask what its level masks (318 to 162).
+  - Tried and left out: the count before the transfer, so that less is fetched while the SCU reads work RAM: 878 and 893
+    against 837 and 798. The registers are written again at every start (26 cycles for the five): a program may use the
+    level between two fields.
+  - What is left (intf_f2, frame 900, --profile): the BIOS's trampoline and Janus's entry, which keeps MACH and MACL,
+    about 190; the SMPC's step 110 (SGL's collection isn't in its V-blank-in's handler before the function); vdp_frame's
+    step 324, of which some 120 are the count, the late rules and the level's state that a program's own transfers need
+    (#838, #851, #863); the handler, its two callbacks and libsgl's call, about 180. Each is a layer a program without
+    libsgl uses too. //? The console's figure: only the native was measured.
+  - A function that ends 500 to 650 cycles or less before SGL's V-blank-out may still end past ours; that no longer loses
+    the V-blank-out by itself (#1006), only with libsgl's 0080.
+  - Frames: 1,200 frames of 16 programs hash as before but for two that print the change itself: game2d_meter_shown's
+    times, and the register dump of game2d_action's assert. `sgl_system.py` fails with a start over 1,100 (the median of
+    intf_f1_6400: 949; before, 1,637).

@@ -177,6 +177,16 @@ with the last release's and fails on one that isn't.
 - a 3D model carries its light in the Gouraud tables of its faces: satasset reads a glTF's vertex colours (`COLOR_0`),
   and `--lamps` (saturn_add_asset's `LAMPS`) lights a model from a list of lamps with the shadows of its own faces
   (#957)
+- libjanus: `scu_ic_status_chg` writes the SCU's IST once instead of reading it and writing it back: an interrupt that
+  came in between was lost. `vdp.h` and `vdp_frame.h` say how long a V-blank-in callback may last and what it delays
+  (#1006).
+- `replay_check.py --report` leaves the expected, obtained and diff pictures and the count of dots of the first frame
+  of a recording that changed, as `framecheck.py --report`; `--write` keeps the pictures beside the hashes (#1002).
+- liblayer2d: high-speed shrink (`hss_enable`) for scaled and distorted sprites, with what it leaves out said in
+  `draw_list.h` (#706).
+- libjanus: the V-blank-in's handler takes about half the time before a program's callbacks: slIntFunction's function
+  starts 800 to 950 cycles after the V-blank-in instead of 1,470 to 1,640 (#1001). `callback_masked_call`, for a
+  handler whose level masks everything already.
 
 ### Changed
 
