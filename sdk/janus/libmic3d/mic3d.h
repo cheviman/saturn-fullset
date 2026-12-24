@@ -900,10 +900,10 @@ extern void light_toggle(light_id_t id, bool enabled);
  * takes the sums alone, and one that did neither nothing. A light whose sphere
  * doesn't meet the mesh's (mesh_t bound) costs a test. Only the tables of the
  * faces whose light changed are written. The program says which lights to look
- * at, so with several moving it can take one a frame in turns. A light costs a
- * mesh something for each point and face it has, about six times as much for
- * each point it reaches, and the most for each table it writes: sdk/README.md
- * has the figures. Only the master works them out */
+ * at, so with several moving it can take one a frame in turns. A light whose
+ * sphere meets the mesh's costs something for each point, more for each it
+ * reaches, and more for each table it writes: sdk/README.md has the figures.
+ * Only the master works them out */
 /** Gives a mesh in one place its point lights (#958): its faces get Gouraud
  * tables of their own, a face's its number from vram_base, and attributes that
  * name them. No light is on it yet. Everything passed stays the program's and
