@@ -16950,13 +16950,12 @@ pictures in every run. //? The console's: not measured.
 - `//?` The microprogram's bit fields are the native's (`ScspEngine::_decodeDsp`): ST-077-R2 has no table of them.
   `tests/cd_level --keep` leaves a disc that shows the levels, for the console.
 
-### Texture sets, and what the load scene costs now (#700, #698, 24-12-2026)
+### Texture sets (#700, 24-12-2026)
 
 - #700: a texture set chooses among the frame's needs before any mesh is drawn, not as each face is, so the choice sees all of them; that asks the program for a pass over its meshes (`texture_set_mesh_need`). libmic3d's drawing code doesn't know of sets: they write the texture list it reads, so a program without one pays nothing.
 - #700: what doesn't fit is drawn with the texture's own small version (8 dots across, 32 bytes, always in VRAM) and not untextured: an untextured face needs another command and colour, which would be a branch in the drawing of every face, and the small version is right in the three colour modes.
 - #700: a texture takes the places of others the frame needs only in one run of VRAM and only if it covers 1.5 times all of them. By bytes alone, not in one piece, places were freed that added up and still held nothing, and the textures went and came back for ever.
 - #700, open: the gain Doom 32X Resurrection's notes give (17 to 29 % of the render time) isn't one here: a set makes possible what didn't fit, it doesn't draw faster. The benchmark's texture scene costs more with a set than with the bare cache (the figures are in the commit). What the VDP1 gains from fewer texture reads the native doesn't model (#607).
-- #698, open: the benchmark's load scene is slower than at 68f54b3cc in three files, in 8 of 8 orders, so it isn't where the functions fall: PCM16 +0.70 ms (12.32 to 13.02), VOICE +0.99 (26.07 to 27.06), WATER +0.43 (93.81 to 94.24); the other seven don't change, nor do any file's bytes. The unpacking takes the same cycles; the time is in the wait for the CD block's commands, about one more poll a file. Ruled out by discs made for it: the heap's place (0xA0 and 0x170 bytes further) and the files' place on the disc (one to three sectors). Not ruled out: when in the drive's timing each command is asked, which moves with the time everything before it takes. //? One bisection of 68f54b3cc..28b061b1b with `--scene load --orders 4` would name the commit.
 
 ### libmic3d's points on the SCU DSP: they lose in the benchmark, so they wait on a branch for the console (#701, 24-12-2026)
 
@@ -17038,3 +17037,26 @@ of each: every 0.bin is the same. The verdicts against Sega's SGL are the spec s
 The transfer comes from the V-blank-in, which goes on when a function of slIntFunction's loses the V-blank-out and slSynch
 never returns: the smooth teapot passed that way with only its title on the screen. FBCR is written at every V-blank-out
 libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
+
+### The load scene's rise was the benchmark's, and where the memory went (#698, 24-12-2026)
+
+- **#698, the load scene's rise wasn't a slower read**. PCM16 +0.70 ms, VOICE +0.99 and WATER +0.43 begin at 5377b1cad, a libmic3d commit that fs_load uses nothing of; 28b061b1b and the join before it, c784fb7e5, read as 68f54b3cc does. The drive gives a sector every 6.67 ms, so a read waits for what is left of the step it begins in, and every millisecond the program takes less before a read is one the read takes more. What took less is the benchmark's own hash of the file before, not timed: 0.7 to 0.8 ms after PCM8, 0.4 to 0.6 after TITLE, 0.85 after WATER, for where its loop fell when main moved. bench.py's orders move functions, not a loop inside main, so all 8 agreed. Over 16 waits before each file, 68f54b3cc and 28b061b1b give the same means: 290.90 and 290.84 ms in all. No commit of the CD's nor of the V blank's costs a read anything; #994, #996 and #966 were already in 68f54b3cc.
+- **A file of the load scene begins as the sector before it comes** (HIRQ's CSCT), read first and not timed. Dead: the mean of 8 starts spread over the step, which still moves by an eighth of it, 0.83 ms, as large as what it was for. What the scene no longer tells: a setup of the read (path, commands) faster by less than what is left of its step doesn't show, as it wouldn't in a game.
+- **The benchmark's baseline is of version 1** and has to be written again: a file has the rest of its step in it always now, so 309 ms in all and not 292.
+- **#698, the 8.6 KB of memory since the baseline are the program's own**, code and variables, none of the heap's. In bytes, each commit's library part over the ones before it:
+
+  | Commit | Code | Constants, data | Variables | All |
+  |---|---|---|---|---|
+  | #696, vdp_sync's put (508348bdf) | 48 | 0 | -16 | 32 |
+  | #1006 (199293c97) | -16 | 0 | 16 | 0 |
+  | #1001, the V-blank-in handler (a503e5d02) | 1,392 | 120 | 0 | 1,512 |
+  | #870, the cull (b2c99062e) | 2,224 | 316 | 1,792 | 4,332 |
+  | #605, the heap's walk (390f79c5a) | -288 | 0 | 0 | -288 |
+  | #890, the VDP1 at rest (1c10ae236) | 512 | 0 | 32 | 544 |
+  | #705, #704 | 0 | 0 | 0 | 0 |
+  | #702, occluders and portals (058f5e742) | 736 | 80 | 1,392 | 2,208 |
+  | the others up to c784fb7e5, the models too, not split | -928 | -48 | -400 | -1,376 |
+  | 5377b1cad, the cull's cost taken back | 1,600 | 0 | 288 | 1,888 |
+  | **All** | 5,280 | 468 | 3,104 | 8,852 |
+
+  #870's variables are a mesh_t's sphere, 16 bytes for each of the benchmark's 112 meshes. #702's are the 1,384 bytes of the occluders' and portals' state, which every program that draws a mesh has, with or without one.
