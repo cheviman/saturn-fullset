@@ -14,7 +14,7 @@ mesh by mesh, #871).
 | `demo3d.h` | every value it uses, with where it comes from |
 | `make_models.py` | writes `models/`: the ground's sixteen tiles, the obelisk, the pyramid, the ring and the crystal, as OBJ and MTL (CC0, `sdk/ASSETS.md`) |
 | `models/` | the models; satasset's mesh format converts them at build time |
-| `demo3d.py` | runs the disc on an emulator and prints the frame rate and the polygons a frame; `--cull` runs the cull's control, `--lists` the split's command lists check, `--ab` the split's A/B |
+| `demo3d.py` | runs the disc on an emulator and prints the frame rate and the polygons a frame; `--cull` runs the cull's control, `--lists` the split's command lists check, `--ab` the split's A/B, `--layouts` the time over placements of the functions |
 | `check/` | its `janus check`: the frame and how many frames in |
 
 ## On the screen
@@ -89,7 +89,7 @@ demo starts split; A shows the master alone.
 
 The master alone is slower than before #871 on the native: main's libmic3d gave 15.08 to 15.46 ms a frame on the same
 six placements, this one 15.72 to 16.21. Where the code falls moves these times (a build that differed from main only
-in comments gave 32.63 frames a second against 32.25), and the placements move the whole library together, so they
+in comments gave 32.63 frames a second against 32.25), and the pads move the whole library together, so they
 don't sample where its functions fall against each other. With the master's cache off, where code placement costs
 nothing, the master alone does the same work as before: 71.27 ms a frame against main's 71.69 on the same 120
 frames (`docs/decisions.md`, #871). The 4 % is where the code falls in the instruction cache; the console says what
@@ -98,6 +98,23 @@ it is there.
 The A/B, `demo3d.py <build folder> --ab [--out <folder>]`: `demo3d` and `demo3d_pad1` to `demo3d_pad5` (the code after
 `main.c`'s moved by 104 instructions a step), each split and alone, interleaved and counterbalanced (split first on
 the even reps, alone first on the odd), and each rep's sign and the means. About 50 minutes on the native.
+
+The pads move the whole library together. `demo3d.py <build folder> --layouts N [--split]` moves its functions against
+each other (#880): `sdk/tests/placement.py` links `demo3d_lists_master` (`demo3d_lists` with `--split`) again N times,
+its functions in N orders, 0 the linker's own, and each run draws the same 120 frames, whose lists must be the build's
+own. On the native (24-12-2026) the master alone takes 9.225 ms a frame, the mean of 12 orders, 9.137 to 9.472, 3.7 %
+from the best to the worst, and 9.257 as the linker leaves it: a change of the code that gives less than that in one
+build of each side says nothing. So an A/B of the code goes on the same orders:
+`--variant NAME=SOURCE:DEFINE[,...]` builds the demo with that source of libmic3d or of the demo compiled with those
+defines, on every order, its turn first or last every other one, and prints the sign against the build's own code rep
+by rep (`--base-variant` gives another side to compare with):
+
+```
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 12
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d --layouts 6 --split --variant few=render.c:CONFIG_MIC3D_SPLIT_FACES_COUNT=12
+```
+
+About a minute a run.
 
 The lists check, `demo3d.py <build folder> --lists`: `demo3d_lists` (split) and `demo3d_lists_master` (the master
 alone) draw the same 120 frames (their clock counts frames drawn, 4 fields each) and keep each frame's VDP1 list's
