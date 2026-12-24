@@ -4,9 +4,10 @@
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
 #               host program (#918).
-# Version:      0.7.0
+# Version:      0.7.1
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
+# Modified:     24-12-2026 (0.7.1: satvideo's threads, #987);
+#               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
 #               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
 #               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
 #               29-11-2026
@@ -179,14 +180,16 @@ if(NOT WIN32)
 endif()
 
 # satvideo encodes a video into the codec libcodec decodes (#50, sdk/janus/libcodec/video.h): video/encode.c, its
-# codebooks in video/vq.c, the sound read and resampled by satasset's asset/audio.c and encoded by QOA's reference
+# codebooks in video/vq.c, its threads in video/jobs.c (#987), the sound read and resampled by satasset's asset/audio.c and encoded by QOA's reference
 # encoder, and libcodec's decoder as it is, which checks every chunk written.
-add_executable(satvideo video/satvideo.c video/encode.c video/vq.c asset/audio.c
+add_executable(satvideo video/satvideo.c video/encode.c video/vq.c video/jobs.c asset/audio.c
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/video.c"
 	$<TARGET_OBJECTS:qoa>)
 target_include_directories(satvideo PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec")
 if(NOT WIN32)
-	target_link_libraries(satvideo PRIVATE m)
+	set(THREADS_PREFER_PTHREAD_FLAG ON)
+	find_package(Threads REQUIRED)
+	target_link_libraries(satvideo PRIVATE m Threads::Threads)
 endif()
 
 # The sources stamp (#736): host_tools.sources beside the tools, every file they were built from with its SHA-256, and

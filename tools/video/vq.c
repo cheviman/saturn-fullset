@@ -1,9 +1,9 @@
 /**
  *    Name:         vq.c
  *    Description:  satvideo's codebook training (#50): see vq.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: each vector's nearest centroid looked for on every thread, #987); 22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Splitting the worst cluster along its widest component, then Lloyd's iterations (the LBG design: Linde, Buzo and
@@ -13,7 +13,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "jobs.h"
 #include "vq.h"
+
+// The vectors a thread takes at once.
+#define PART_VECTORS	256
 
 uint32_t
 vq_distance(const int16_t *a, const int16_t *b, const uint8_t *weights, unsigned dim, uint32_t limit)
@@ -51,6 +55,26 @@ vq_nearest(const int16_t *vector, const int16_t *centroids, unsigned count, cons
 	}
 	*distance = best;
 	return at;
+}
+
+// Every vector's nearest centroid, in owner[], and its distance, in distance[].
+typedef struct {
+	const int16_t *vectors, *centroids;
+	unsigned count, dim;		// of centroids, and of their components
+	const uint8_t *weights;
+	uint16_t *owner;
+	uint32_t *distance;
+} Owners;
+
+static void
+owners_part(void *work, unsigned long first, unsigned long end)
+{
+	const Owners * const w = work;
+
+	for (unsigned long i = first; i < end; i++) {
+		w->owner[i] = (uint16_t)vq_nearest(w->vectors + (size_t)i * w->dim, w->centroids, w->count, w->weights, w->dim,
+			&w->distance[i]);
+	}
 }
 
 typedef struct {
@@ -132,12 +156,16 @@ vq_train(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_
 
 	uint32_t *order = malloc(count * sizeof(*order));
 	uint16_t *owner = malloc(count * sizeof(*owner));
+	uint16_t *now = malloc(count * sizeof(*now));
+	uint32_t *distance = malloc(count * sizeof(*distance));
 	Cluster clusters[VQ_ENTRIES_MAX];
 	unsigned used = 1;
 
-	if (!order || !owner) {
+	if (!order || !owner || !now || !distance) {
 		free(order);
 		free(owner);
+		free(now);
+		free(distance);
 		return 0;
 	}
 	for (unsigned long i = 0; i < count; i++) {
@@ -182,10 +210,13 @@ vq_train(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_
 		if (!sum) {
 			break;
 		}
+
+		Owners owners = { vectors, centroids, used, dim, weights, now, distance };
+
+		jobs_run(count, PART_VECTORS, owners_part, &owners);
 		for (unsigned long i = 0; i < count; i++) {
 			const int16_t * const v = vectors + (size_t)i * dim;
-			uint32_t d;
-			const unsigned n = vq_nearest(v, centroids, used, weights, dim, &d);
+			const unsigned n = now[i];
 
 			moved += (pass == 0 || owner[i] != n);
 			owner[i] = (uint16_t)n;
@@ -214,6 +245,8 @@ vq_train(const int16_t *vectors, unsigned long count, unsigned dim, const uint8_
 
 	free(order);
 	free(owner);
+	free(now);
+	free(distance);
 	return used;
 }
 
@@ -235,8 +268,10 @@ vq_refine(const int16_t *vectors, unsigned long count, unsigned dim, const uint8
 	for (unsigned pass = 0; pass < iterations; pass++) {
 		unsigned long members[VQ_ENTRIES_MAX] = { 0 };
 
+		Owners owners = { vectors, centroids, n, dim, weights, owner, distance };
+
+		jobs_run(count, PART_VECTORS, owners_part, &owners);
 		for (unsigned long i = 0; i < count; i++) {
-			owner[i] = (uint16_t)vq_nearest(vectors + (size_t)i * dim, centroids, n, weights, dim, &distance[i]);
 			members[owner[i]]++;
 		}
 		// An entry nothing uses, or one still free, goes to the vector coded worst.

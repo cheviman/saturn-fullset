@@ -6,7 +6,7 @@ Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #1
               reason. Nothing is skipped silently.
 Version:      0.8.1
 Created:      13-12-2026
-Modified:     24-12-2026 (0.8.1: tools/tests' ctest projects too, #916)
+Modified:     24-12-2026 (0.8.1: tools/tests' ctest projects too, #916; satvideo_jobs.py, #987)
               23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
               --cmake and --ctest-root, #979)
               22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
@@ -53,6 +53,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
+EXE = ".exe" if os.name == "nt" else ""
 
 NO_BIOS = ("needs a BIOS to boot the disc on the native emulator; BIOS files are never uploaded to GitHub "
 	"(not in the repository, artifacts or caches): run it where a BIOS is, with --bios-dir (#722)")
@@ -191,6 +192,8 @@ def checks(args):
 		Check("host (#27)", [PY, "sdk/tests/host.py", "--host-tools", f"{B}/tools", "--cc", CC, "--control"]),
 		Check("host --sdk (#27)", [PY, "sdk/tests/host.py", "--host-tools", f"{B}/tools", "--cc", CC,
 			"--sdk", f"{B}/sdk", "--control"] + emu, needs_bios=True),
+		# #987: satvideo's file is the same with any number of threads; its control: another rate gives another file.
+		Check("satvideo_jobs (#987)", [PY, "tools/tests/satvideo_jobs.py", f"{B}/tools/satvideo{EXE}"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

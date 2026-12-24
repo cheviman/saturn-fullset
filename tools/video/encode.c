@@ -1,15 +1,20 @@
 /**
  *    Name:         encode.c
  *    Description:  satvideo's encoder (#50): see encode.h; codec/video.h describes the file.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: threads, #987); 22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Scenes are cut where the picture changes, and at key_frames at the latest. Each scene trains its codebooks (and,
  *    for 256 colours, its palette) from its own blocks. Each chunk's blocks are then chosen by the cost D + lambda * R,
  *    and lambda is searched for the smallest whose chunk fits its bytes. Everything is in integers, so the same frames
  *    give the same file on every platform.
+ *
+ *    The threads (#987, jobs.h) share out what is worked out for each block, vector or frame by itself: the colours, the
+ *    motion, the nearest entries; and lambda's search, where the next encodings of the search are done at once and the
+ *    ones it doesn't get to thrown away. What is chosen from them is chosen on one thread, in the order one thread would,
+ *    so any number of threads gives the same file.
  */
 
 #include <stdio.h>
@@ -17,6 +22,7 @@
 #include <string.h>
 
 #include "encode.h"
+#include "jobs.h"
 #include "video.h"
 #include "vq.h"
 
@@ -74,6 +80,14 @@ static const uint8_t WEIGHTS[3] = { 4, 2, 2 };
 // nothing still costs its bytes.
 #define ADAPT_LAMBDA_LEAST	256
 
+// Lambda's search is done this many steps ahead at most, each encoding that a step may ask for on a thread of its own: 1
+// step is 1 encoding, 2 are 3, 3 are 7.
+#define AHEAD_MOST		4
+#define PASSES_MOST		((1 << AHEAD_MOST) - 1)
+// Items a thread takes at once: enough of them that taking them costs nothing beside the work.
+#define PART_BLOCKS		256
+#define PART_ENTRIES		64
+
 typedef int16_t Yuv[3];
 
 typedef struct {
@@ -95,6 +109,20 @@ typedef struct {
 	unsigned long size, room;
 } Buffer;
 
+// One encoding of a chunk, at one lambda: what it writes is its own, so several run at once.
+typedef struct {
+	uint16_t *recon[2];			// frame n goes into recon[n & 1]
+	uint8_t *types;				// of the chunk's frames' blocks
+	uint32_t *distortion;			// of each of them
+	uint64_t distortion_sum;
+	Buffer video;
+	VideoStats counted;
+	uint64_t lambda;
+	unsigned long frame_max;
+	unsigned low, high;			// the step of the search it is
+	int failed;
+} Pass;
+
 typedef struct {
 	const VideoSettings *s;
 	unsigned w, h, bw, bh, blocks;		// pixels and blocks across and down
@@ -104,12 +132,14 @@ typedef struct {
 	uint16_t palette[ENTRIES];
 	unsigned palette_count;
 	Book one, four;
-	uint16_t *recon[2];			// frame n goes into recon[n & 1]
+	uint16_t *recon[2];			// as last encoded, as are the types and the distortion
 	Analysis *analysis;			// of the chunk's frames
 	int8_t (*global)[2][2];			// of the chunk's frames, per half
 	uint8_t *types;				// of the chunk's frames' blocks, as last encoded
 	uint32_t *distortion;			// of each of them
 	uint64_t distortion_sum;		// of the blocks of the last encoding
+	Pass passes[PASSES_MOST];
+	unsigned ahead;				// the steps of lambda's search done at once
 } Encoder;
 
 // The entries a chunk writes into each codebook: 0 is the 2x2 one, 1 the 4x4.
@@ -300,14 +330,30 @@ segment_length(const Encoder *e, unsigned long first, unsigned long count)
 	return n;
 }
 
+typedef struct {
+	const Encoder *e;
+	Book *book;
+	const int16_t *centroids;
+} BookSet;
+
 static void
-book_set(Encoder *e, Book *book, const int16_t *centroids, unsigned count)
+book_set_part(void *work, unsigned long first, unsigned long end)
 {
-	book->count = count;
-	for (unsigned i = 0; i < count * book->pixels; i++) {
-		book->code[i] = frame_code(e, centroids + (size_t)i * 3);
-		memcpy(&book->yuv[i * 3], look(e, book->code[i]), sizeof(Yuv));
+	const BookSet * const w = work;
+
+	for (unsigned long i = first * w->book->pixels; i < end * w->book->pixels; i++) {
+		w->book->code[i] = frame_code(w->e, w->centroids + (size_t)i * 3);
+		memcpy(&w->book->yuv[i * 3], look(w->e, w->book->code[i]), sizeof(Yuv));
 	}
+}
+
+static void
+book_set(const Encoder *e, Book *book, const int16_t *centroids, unsigned count)
+{
+	BookSet work = { e, book, centroids };
+
+	book->count = count;
+	jobs_run(count, PART_ENTRIES, book_set_part, &work);
 }
 
 // Trains a book of size x size entries on count vectors, TRAIN at most.
@@ -508,6 +554,30 @@ books_prune(Encoder *e, unsigned frames)
 	}
 }
 
+// What each vector gains from a book moved toward it.
+typedef struct {
+	const int16_t *vectors;
+	unsigned dim;
+	const Book *now, *before;
+	uint8_t *at;		// the entry of the new book it takes
+	int64_t *gain;		// how much nearer it is than the old one's
+} Gains;
+
+static void
+gains_part(void *work, unsigned long first, unsigned long end)
+{
+	const Gains * const w = work;
+
+	for (unsigned long i = first; i < end; i++) {
+		const int16_t * const v = w->vectors + (size_t)i * w->dim;
+		uint32_t now, then;
+
+		w->at[i] = (uint8_t)vq_nearest(v, w->now->yuv, w->now->count, WEIGHTS, w->dim, &now);
+		(void)vq_nearest(v, w->before->yuv, w->before->count, WEIGHTS, w->dim, &then);
+		w->gain[i] = (int64_t)then - (int64_t)now;
+	}
+}
+
 // Moves both codebooks toward what a chunk's last encoding needed, and lists the entries worth sending: the ones whose
 // gain over the chunk is past what their bytes cost at lambda.
 static int
@@ -542,15 +612,22 @@ books_adapt(Encoder *e, unsigned long first, unsigned frames, uint64_t lambda, U
 		vq_refine(vectors, n, dim, WEIGHTS, ENTRIES, ADAPT_ITERATIONS, centroids, &used);
 		book_set(e, book, centroids, used);
 
+		Gains gains = { vectors, dim, book, &before, malloc(n), malloc(n * sizeof(*gains.gain)) };
+
+		if (!gains.at || !gains.gain) {
+			fprintf(stderr, "satvideo: out of memory\n");
+			free(gains.at);
+			free(gains.gain);
+			free(vectors);
+			return 1;
+		}
+		jobs_run(n, PART_BLOCKS, gains_part, &gains);
 		memset(gain, 0, sizeof(gain));
 		for (unsigned long i = 0; i < n; i++) {
-			const int16_t * const v = vectors + (size_t)i * dim;
-			uint32_t now, then;
-			const unsigned at = vq_nearest(v, book->yuv, book->count, WEIGHTS, dim, &now);
-
-			(void)vq_nearest(v, before.yuv, before.count, WEIGHTS, dim, &then);
-			gain[at] += (int64_t)then - (int64_t)now;
+			gain[gains.at[i]] += gains.gain[i];
 		}
+		free(gains.at);
+		free(gains.gain);
 		free(vectors);
 
 		// An entry is worth its number and its pixels; what it isn't, stays as it was.
@@ -584,16 +661,25 @@ books_adapt(Encoder *e, unsigned long first, unsigned frames, uint64_t lambda, U
 	return 0;
 }
 
-// What each block of a frame can be coded with: the nearest entries, and how the source moved.
-static void
-entries_analyze(Encoder *e, unsigned long first, unsigned long k)
-{
-	const unsigned long frame = first + k;
-	Analysis * const out = e->analysis + (size_t)k * e->blocks;
+// The blocks of a chunk's frames, one frame after another.
+typedef struct {
+	Encoder *e;
+	unsigned long first;		// the chunk's first frame
+	int key;			// it takes nothing from the one before
+} Blocks;
 
-	for (unsigned b = 0; b < e->blocks; b++) {
+// What each block of a chunk can be coded with: the nearest entries.
+static void
+entries_part(void *work, unsigned long first, unsigned long end)
+{
+	const Blocks * const w = work;
+	const Encoder * const e = w->e;
+
+	for (unsigned long i = first; i < end; i++) {
+		const unsigned b = (unsigned)(i % e->blocks);
+		const unsigned long frame = w->first + i / e->blocks;
 		const unsigned x = (b % e->bw) * BLOCK, y = (b / e->bw) * BLOCK;
-		Analysis * const a = &out[b];
+		Analysis * const a = &e->analysis[i];
 		int16_t vector[VQ_DIM_MAX];
 
 		source_vector(e, frame, x, y, BLOCK, vector);
@@ -609,16 +695,19 @@ entries_analyze(Encoder *e, unsigned long first, unsigned long k)
 	}
 }
 
-// How the source moved: each block's, and each half's vector. key: the frame takes nothing from the one before.
+// How the source moved: each block's.
 static void
-motion_analyze(Encoder *e, unsigned long first, unsigned long k, int key)
+motion_part(void *work, unsigned long first, unsigned long end)
 {
-	const unsigned long frame = first + k;
-	Analysis * const out = e->analysis + (size_t)k * e->blocks;
+	const Blocks * const w = work;
+	const Encoder * const e = w->e;
 
-	for (unsigned b = 0; b < e->blocks; b++) {
+	for (unsigned long i = first; i < end; i++) {
+		const unsigned b = (unsigned)(i % e->blocks);
+		const unsigned long frame = w->first + i / e->blocks;
+		const int key = w->key && i < e->blocks;
 		const unsigned x = (b % e->bw) * BLOCK, y = (b / e->bw) * BLOCK;
-		Analysis * const a = &out[b];
+		Analysis * const a = &e->analysis[i];
 
 		a->dx = a->dy = 0;
 		a->changed = 0;
@@ -651,8 +740,18 @@ motion_analyze(Encoder *e, unsigned long first, unsigned long k, int key)
 			}
 		}
 	}
+}
 
-	for (unsigned half = 0; half < 2; half++) {
+// How the source moved in a chunk: each block's, and each frame's halves' vectors.
+static void
+motion_analyze(Encoder *e, unsigned long first, unsigned frames, int key)
+{
+	Blocks work = { e, first, key };
+
+	jobs_run((unsigned long)frames * e->blocks, PART_BLOCKS, motion_part, &work);
+	for (unsigned n = 0; n < 2 * frames; n++) {
+		const unsigned k = n / 2, half = n % 2;
+		const Analysis * const out = e->analysis + (size_t)k * e->blocks;
 		static unsigned seen[2 * GLOBAL_MAX + 1][2 * GLOBAL_MAX + 1];
 		const unsigned first_block = half * (e->blocks / 2);
 		unsigned most = 0;
@@ -664,10 +763,10 @@ motion_analyze(Encoder *e, unsigned long first, unsigned long k, int key)
 
 			if (a->changed && (a->dx || a->dy) && a->dx >= -GLOBAL_MAX && a->dx <= GLOBAL_MAX && a->dy >= -GLOBAL_MAX &&
 				a->dy <= GLOBAL_MAX) {
-				const unsigned n = ++seen[a->dy + GLOBAL_MAX][a->dx + GLOBAL_MAX];
+				const unsigned times = ++seen[a->dy + GLOBAL_MAX][a->dx + GLOBAL_MAX];
 
-				if (n > most) {
-					most = n;
+				if (times > most) {
+					most = times;
 					gx = a->dx;
 					gy = a->dy;
 				}
@@ -721,14 +820,15 @@ inside(const Encoder *e, unsigned x, unsigned y, int dx, int dy)
 
 // Chooses and writes the blocks of one half of a frame into recon, and its bytes into out.
 static int
-half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int key, uint64_t lambda, Buffer *out,
-	VideoStats *stats)
+half_encode(const Encoder *e, Pass *p, unsigned long first, unsigned long k, unsigned half, int key)
 {
+	const uint64_t lambda = p->lambda;
+	Buffer * const out = &p->video;
 	const unsigned long frame = first + k;
-	uint16_t * const current = e->recon[frame & 1];
-	const uint16_t * const previous = e->recon[(frame + 1) & 1];
+	uint16_t * const current = p->recon[frame & 1];
+	const uint16_t * const previous = p->recon[(frame + 1) & 1];
 	const Analysis * const analysis = e->analysis + (size_t)k * e->blocks;
-	uint8_t * const types = e->types + (size_t)k * e->blocks;
+	uint8_t * const types = p->types + (size_t)k * e->blocks;
 	const int gx = e->global[k][half][0], gy = e->global[k][half][1];
 	const unsigned first_block = half * (e->blocks / 2);
 	const unsigned groups = e->blocks / 2 / GROUP;
@@ -808,8 +908,8 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 				type = TYPE_FOUR;
 				chosen = a->four_d;
 			}
-			e->distortion[(size_t)k * e->blocks + b] = chosen;
-			e->distortion_sum += chosen;
+			p->distortion[(size_t)k * e->blocks + b] = chosen;
+			p->distortion_sum += chosen;
 
 			types[b] = (uint8_t)type;
 			control = (uint8_t)((control << 2) | type);
@@ -835,9 +935,7 @@ half_encode(Encoder *e, unsigned long first, unsigned long k, unsigned half, int
 				}
 				break;
 			}
-			if (stats) {
-				stats->blocks[type]++;
-			}
+			p->counted.blocks[type]++;
 		}
 
 		if (control == 0 && run_at != 0 && out->data[run_at] < 255) {
@@ -892,12 +990,12 @@ book_write(const Encoder *e, const Book *book, const uint8_t *numbers, unsigned 
 	return 0;
 }
 
-// One frame's data at the end of out. slot: its place in the chunk, for what was analyzed. update: the codebook
+// One frame's data at the end of the pass's. slot: its place in the chunk, for what was analyzed. update: the codebook
 // entries it writes, NULL for none.
 static int
-frame_encode(Encoder *e, unsigned long first, unsigned long slot, int key, const Update *update, uint64_t lambda,
-	Buffer *out, VideoStats *stats)
+frame_encode(const Encoder *e, Pass *pass, unsigned long first, unsigned long slot, int key, const Update *update)
 {
+	Buffer * const out = &pass->video;
 	const unsigned long start = out->size;
 	uint8_t header[CODEC_VIDEO_FRAME_SIZE] = { 0 };
 	unsigned flags = key ? CODEC_VIDEO_FLAG_KEY : 0;
@@ -924,16 +1022,14 @@ frame_encode(Encoder *e, unsigned long first, unsigned long slot, int key, const
 			return 1;
 		}
 	}
-	if (stats) {
-		stats->book_bytes += out->size - start - sizeof(header);
-	}
+	pass->counted.book_bytes += out->size - start - sizeof(header);
 	put16(header, flags);
 	for (unsigned half = 0; half < 2; half++) {
 		const unsigned long at = out->size;
 
 		header[8 + 2 * half] = (uint8_t)e->global[slot][half][0];
 		header[9 + 2 * half] = (uint8_t)e->global[slot][half][1];
-		if (half_encode(e, first, slot, half, key, lambda, out, stats)) {
+		if (half_encode(e, pass, first, slot, half, key)) {
 			return 1;
 		}
 		put32(header + 12 + 4 * half, out->size - at);
@@ -948,7 +1044,7 @@ frame_encode(Encoder *e, unsigned long first, unsigned long slot, int key, const
 	if (key) {
 		const unsigned long frame = first + slot;
 
-		memcpy(e->recon[(frame + 1) & 1], e->recon[frame & 1], (size_t)e->w * e->h * sizeof(uint16_t));
+		memcpy(pass->recon[(frame + 1) & 1], pass->recon[frame & 1], (size_t)e->w * e->h * sizeof(uint16_t));
 	}
 	return 0;
 }
@@ -1023,49 +1119,154 @@ typedef struct {
 	unsigned long sectors, frame_max;
 } Attempt;
 
+// The pass the search ended at: its buffers, types and distortion become the encoder's, and its data the attempt's.
+static void
+pass_take(Encoder *e, Pass *p, Attempt *out)
+{
+	const Buffer video = out->video;
+
+	for (unsigned b = 0; b < 2; b++) {
+		uint16_t * const recon = e->recon[b];
+
+		e->recon[b] = p->recon[b];
+		p->recon[b] = recon;
+	}
+
+	uint8_t * const types = e->types;
+	uint32_t * const distortion = e->distortion;
+
+	e->types = p->types;
+	e->distortion = p->distortion;
+	e->distortion_sum = p->distortion_sum;
+	p->types = types;
+	p->distortion = distortion;
+	out->video = p->video;
+	p->video = video;
+	out->counted = p->counted;
+	out->distortion = p->distortion_sum;
+	out->lambda = p->lambda;
+	out->frame_max = p->frame_max;
+}
+
+// The lambda a step of the search encodes at: the middle of what is left, or the one left, which ends it.
+static unsigned
+step_lambda(const Pass *p)
+{
+	return (p->low >= p->high) ? p->low : (p->low + p->high) / 2;
+}
+
+typedef struct {
+	Encoder *e;
+	const Chunk *chunk;
+	const Update *update;
+	unsigned todo[PASSES_MOST];	// the passes to do, by their place in the encoder's
+} Passes;
+
+static void
+passes_part(void *work, unsigned long first, unsigned long end)
+{
+	const Passes * const w = work;
+	const Encoder * const e = w->e;
+	const Chunk * const chunk = w->chunk;
+	const size_t recon_bytes = (size_t)e->w * e->h * sizeof(uint16_t);
+
+	for (unsigned long t = first; t < end; t++) {
+		Pass * const p = &w->e->passes[w->todo[t]];
+
+		memcpy(p->recon[0], chunk->start[0], recon_bytes);
+		memcpy(p->recon[1], chunk->start[1], recon_bytes);
+		p->video.size = 0;
+		p->frame_max = 0;
+		p->lambda = lambda_of(step_lambda(p));
+		memset(&p->counted, 0, sizeof(p->counted));
+		p->distortion_sum = 0;
+		p->failed = 0;
+		for (unsigned n = 0; n < chunk->frames && !p->failed; n++) {
+			const unsigned long before = p->video.size;
+
+			p->failed = frame_encode(e, p, chunk->first, n, chunk->key && n == 0, n == 0 ? w->update : NULL);
+			if (p->video.size - before > p->frame_max) {
+				p->frame_max = p->video.size - before;
+			}
+		}
+	}
+}
+
 // Codes the chunk with the books as they are, its first frame writing update: the smallest lambda whose chunk fits.
 // It leaves the buffers, the types and the distortion of that coding in the encoder.
 static int
 chunk_code(Encoder *e, const Chunk *chunk, const Update *update, Attempt *out)
 {
-	const size_t recon_bytes = (size_t)e->w * e->h * sizeof(uint16_t);
+	const unsigned nodes = (1U << e->ahead) - 1;
+	Blocks blocks = { e, chunk->first, 0 };
+	Passes passes = { e, chunk, update, { 0 } };
 	unsigned low = LAMBDA_FIRST, high = LAMBDA_LAST;
 
-	for (unsigned long k = 0; k < chunk->frames; k++) {
-		entries_analyze(e, chunk->first, k);
-	}
+	jobs_run((unsigned long)chunk->frames * e->blocks, PART_BLOCKS, entries_part, &blocks);
 	for (;;) {
-		const int final = (low >= high);
-		const unsigned i = final ? low : (low + high) / 2;
+		// The steps the search may take from here, as a tree: after pass n, 2n + 1 when it fits and 2n + 2 when it
+		// doesn't, and none after the search's last.
+		int there[PASSES_MOST] = { 1 };
+		unsigned count = 0;
 
-		memcpy(e->recon[0], chunk->start[0], recon_bytes);
-		memcpy(e->recon[1], chunk->start[1], recon_bytes);
-		out->video.size = 0;
-		out->frame_max = 0;
-		out->lambda = lambda_of(i);
-		memset(&out->counted, 0, sizeof(out->counted));
-		e->distortion_sum = 0;
-		for (unsigned n = 0; n < chunk->frames; n++) {
-			const unsigned long before = out->video.size;
+		e->passes[0].low = low;
+		e->passes[0].high = high;
+		for (unsigned n = 0; n < nodes; n++) {
+			const Pass * const p = &e->passes[n];
 
-			if (frame_encode(e, chunk->first, n, chunk->key && n == 0, n == 0 ? update : NULL, out->lambda,
-				&out->video, &out->counted)) {
+			if (!there[n]) {
+				continue;
+			}
+			passes.todo[count++] = n;
+			if (p->low < p->high && 2 * n + 2 < nodes) {
+				Pass * const fits = &e->passes[2 * n + 1], * const passed = &e->passes[2 * n + 2];
+
+				there[2 * n + 1] = there[2 * n + 2] = 1;
+				fits->low = p->low;
+				fits->high = step_lambda(p);
+				passed->low = step_lambda(p) + 1;
+				passed->high = p->high;
+			}
+		}
+		jobs_run(count, 1, passes_part, &passes);
+
+		for (unsigned n = 0; n < nodes;) {
+			Pass * const p = &e->passes[n];
+
+			if (p->failed) {
 				return 1;
 			}
-			if (out->video.size - before > out->frame_max) {
-				out->frame_max = out->video.size - before;
+			out->sectors = (CODEC_VIDEO_CHUNK_SIZE + chunk->sound_size + p->video.size + SECTOR - 1) / SECTOR;
+			if (p->low >= p->high) {
+				pass_take(e, p, out);
+				return 0;
+			}
+			if ((long long)(out->sectors * SECTOR - chunk->sound_size) <= chunk->target) {
+				low = p->low;
+				high = step_lambda(p);
+				n = 2 * n + 1;
+			} else {
+				low = step_lambda(p) + 1;
+				high = p->high;
+				n = 2 * n + 2;
 			}
 		}
-		out->distortion = e->distortion_sum;
-		out->sectors = (CODEC_VIDEO_CHUNK_SIZE + chunk->sound_size + out->video.size + SECTOR - 1) / SECTOR;
-		if (final) {
-			return 0;
-		}
-		if ((long long)(out->sectors * SECTOR - chunk->sound_size) <= chunk->target) {
-			high = i;
-		} else {
-			low = i + 1;
-		}
+	}
+}
+
+typedef struct {
+	const uint8_t *rgb;
+	Yuv *yuv;
+	size_t pixels;		// of a frame
+} Colours;
+
+static void
+colours_part(void *work, unsigned long first, unsigned long end)
+{
+	const Colours * const w = work;
+
+	for (size_t i = first * w->pixels; i < end * w->pixels; i++) {
+		yuv_of(w->rgb[3 * i], w->rgb[3 * i + 1], w->rgb[3 * i + 2], w->yuv[i]);
 	}
 }
 
@@ -1122,10 +1323,26 @@ video_encode(const uint8_t *rgb, unsigned long count, const VideoSound *sound, c
 		fprintf(stderr, "satvideo: out of memory\n");
 		goto done;
 	}
-	codes_init(e);
-	for (size_t i = 0; i < count * pixels; i++) {
-		yuv_of(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2], e->yuv[i]);
+	for (e->ahead = 1; e->ahead < AHEAD_MOST && jobs_count() >= (2U << e->ahead) - 1;) {
+		e->ahead++;
 	}
+	for (unsigned n = 0; n < (1U << e->ahead) - 1; n++) {
+		Pass * const p = &e->passes[n];
+
+		p->recon[0] = malloc(recon_bytes);
+		p->recon[1] = malloc(recon_bytes);
+		p->types = malloc(slots);
+		p->distortion = malloc(slots * sizeof(*p->distortion));
+		if (!p->recon[0] || !p->recon[1] || !p->types || !p->distortion) {
+			fprintf(stderr, "satvideo: out of memory\n");
+			goto done;
+		}
+	}
+	codes_init(e);
+
+	Colours colours = { rgb, e->yuv, pixels };
+
+	jobs_run(count, 1, colours_part, &colours);
 
 	codec_video_info_t info = { 0 };
 
@@ -1180,9 +1397,7 @@ video_encode(const uint8_t *rgb, unsigned long count, const VideoSound *sound, c
 			chunk.target = (chunk.target > TARGET_MOST * budget) ? TARGET_MOST * budget : chunk.target;
 			memcpy(chunk.start[0], e->recon[0], recon_bytes);
 			memcpy(chunk.start[1], e->recon[1], recon_bytes);
-			for (unsigned long n = 0; n < chunk.frames; n++) {
-				motion_analyze(e, chunk.first, n, chunk.key && n == 0);
-			}
+			motion_analyze(e, chunk.first, chunk.frames, chunk.key);
 
 			Update whole = { { { 0 } }, { e->four.count, e->one.count } };
 			Update changed = { { { 0 } }, { 0, 0 } };
@@ -1311,6 +1526,13 @@ done:
 		free(e->global);
 		free(e->types);
 		free(e->distortion);
+		for (unsigned n = 0; n < PASSES_MOST; n++) {
+			free(e->passes[n].recon[0]);
+			free(e->passes[n].recon[1]);
+			free(e->passes[n].types);
+			free(e->passes[n].distortion);
+			free(e->passes[n].video.data);
+		}
 	}
 	if (verify) {
 		free(verify->buffers[0]);

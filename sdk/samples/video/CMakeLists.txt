@@ -14,7 +14,7 @@ if(NOT SATURN_FFMPEG)
 	return()
 endif()
 
-# A few seconds: satvideo takes about 5 minutes per minute of picture (video.h).
+# A few seconds: satvideo takes about 4 minutes of one core per minute of picture, 45 s with 8 or more (#987).
 set(_seconds 8)
 set(_movie "${CMAKE_CURRENT_BINARY_DIR}/intro.mkv")
 set(_music "${CMAKE_CURRENT_SOURCE_DIR}/../music/music.wav")
