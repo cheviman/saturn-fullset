@@ -1,9 +1,9 @@
 /**
  *    Name:         film.c
  *    Description:  The player of movies in the FILM format (film.h, #936)
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: the next range is asked for with 72 sectors left, #1022); 24-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The format is the one FFmpeg's segafilm.c and segafilmenc.c read and write: a header, its table of entries, and
@@ -38,9 +38,11 @@ _Static_assert(sizeof(codec_film_header_t) == 64 && sizeof(codec_film_entry_t) =
 #define MAGIC_TABLE		0x53544142U
 #define CODEC_CINEPAK		0x63766964U
 
-/* The CD block's sectors: as many ahead as video_play.h's video, and the next range asked for below as many. */
+/* The CD block's sectors: as many ahead as video_play.h's video, and the next range asked for below as many
+ * (video_play.c has why). With 24, a movie of 125 sectors a second for 12 s had 11 to 24 left at each Play of a
+ * console's drive, whose 131 ms take 16, and its sound stopped once the ring had given what was missing (#1022). */
 #define SECTORS_AHEAD		168
-#define SECTORS_LOW		24
+#define SECTORS_LOW		72
 /* The sectors taken in an update (video_play.c has why): 2 are 240 KB/s at 60 updates a second, 4 with the ring under
  * half full, 16 before the first picture. */
 #define UPDATE_SECTORS		2

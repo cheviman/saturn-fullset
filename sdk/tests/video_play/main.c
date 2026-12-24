@@ -4,9 +4,10 @@
  *                  codec/video_play.h as a game would, one update a field, and leaves each play's figures in VDP2
  *                  VRAM. What is on the screen and in the sound is checked from outside, by sdk/tests/video_play.py.
  *                  The console's disc also shows the figures on the screen.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.2.0: another read, a refused stream and PAL, #984); 22-12-2026
+ *    Modified:     24-12-2026 (0.3.0: a read longer than what the video has ahead, #1022);
+ *                  24-12-2026 (0.2.0: another read, a refused stream and PAL, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -54,7 +55,7 @@ _fields(uint32_t fields)
 	}
 }
 
-#if AVT_DISC == AVT_OTHER
+#if AVT_DISC == AVT_OTHER || AVT_DISC == AVT_TRIPS
 // One of the reads of OTHER.BIN, from its start, into work RAM-L, with the video playing: what a game does when it loads
 // the next scene under a cutscene.
 static void
@@ -130,7 +131,9 @@ _play(const char *path, uint32_t fields, bool held)
 
 	CHECK(codec_video_play_file_open(path, &file) == CODEC_VIDEO_PLAY_OK);
 	CHECK(codec_video_play_memory_get(&file.info) <= sizeof(_memory));
-	CHECK(codec_video_play_start(&file, _memory, sizeof(_memory)) == CODEC_VIDEO_PLAY_OK);
+	// AVT_TRIPS with the ring the player asks for, the others with all there is.
+	CHECK(codec_video_play_start(&file, _memory, (AVT_DISC == AVT_TRIPS) ?
+	    codec_video_play_memory_get(&file.info) : sizeof(_memory)) == CODEC_VIDEO_PLAY_OK);
 
 	for (; n < fields; n++) {
 		cpu_perf_clear(&call);
@@ -154,6 +157,10 @@ _play(const char *path, uint32_t fields, bool held)
 			_other_read(0, AVT_OTHER_SHORT);
 		} else if (n == AVT_OTHER_LONG_AT) {
 			_other_read(1, AVT_OTHER_LONG);
+		}
+#elif AVT_DISC == AVT_TRIPS
+		if (n == AVT_TRIPS_AT) {
+			_other_read(0, AVT_TRIPS_SECTORS);
 		}
 #elif AVT_DISC == AVT_BUSY
 		if (n == AVT_BUSY_AT) {
@@ -241,7 +248,7 @@ main(void)
 	CHECK(cd_block_init() == 0);
 	if (AVT_DISC == AVT_CPUS) {
 		config.workers = CPU_JOB_CPUS;
-	} else if (AVT_DISC == AVT_SLAVE) {
+	} else if (AVT_DISC == AVT_SLAVE || AVT_DISC == AVT_TRIPS) {
 		config.workers = CPU_JOB_SLAVE;
 	}
 	CHECK(codec_video_play_init(&config) == CODEC_VIDEO_PLAY_OK);
@@ -250,6 +257,8 @@ main(void)
 	_play("VIDEO.SVD", AVT_FIELDS_MAX, false);
 #elif AVT_DISC == AVT_OTHER
 	_play("LONG.SVD", AVT_FIELDS_MAX, false);
+#elif AVT_DISC == AVT_TRIPS
+	_play("TRIPS.SVD", AVT_FIELDS_MAX, false);
 #elif AVT_DISC == AVT_BUSY || AVT_DISC == AVT_FREE
 	const codec_stream_config_t stream = CODEC_STREAM_CONFIG_DEFAULT;
 

@@ -2666,12 +2666,15 @@ rate, 170 KB/s of picture, with 44.1 kHz stereo takes 102 of the 117.9 sectors a
 console's own drive played 20 s of it twice with no frame late (`docs/decisions.md`); `satvideo` warns in the build when
 the picture and the sound leave the drive less than 5 % to spare, as `RATE 200` with that sound does (#985). A program
 that reads another file while it plays gets it, as with a stream: the sound goes on, and the picture stops until the read
-ends, so read little pieces while a video plays. A stream and a video don't play at once: the second is refused.
+ends. The video goes first, so on the console's drive such a read is slow: 4 sectors take 0.5 s, 256 KB 3.3 s and a long
+one some 60 KB a second, from a file next to the video on the disc (#1022, the native with that drive). A stream and a
+video don't play at once: the second is refused.
 
 [`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
 screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25
 ms of its place in the sound (100 ms in the 4 s after an underrun; 30 ms on a PAL field). It also stops half way and plays
-again, delays the drive, plays two damaged files, which must end in failed, reads another file while it plays, asks for
+again, delays the drive, plays two damaged files, which must end in failed, reads another file while it plays, a short
+piece, a long one and one of more than the video can have ahead, asks for
 a stream while it plays and for it while a stream does, both of which must be told `BUSY`, and plays on a PAL console (the
 EUR BIOS). It ends with `video_play: passed`, and so must its controls, which pass when the check each is for fails: a
 read that comes late, the sound moved 100 ms, a byte of the other file changed on the disc, the stream asked for with the

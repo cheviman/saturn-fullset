@@ -5,9 +5,10 @@ Description:  The video player (issue #400, codec/video_play.h) on the native em
               satvideo, builds sdk/tests/video_play's discs, which play them, and checks the screen of every emulated
               frame against the PC's decoder, the sound that came out against the file's, and where in the sound each
               picture appeared.
-Version:      0.2.0
+Version:      0.3.0
 Created:      22-12-2026
-Modified:     24-12-2026 (0.2.0: the discs other, busy and pal, #984); 22-12-2026
+Modified:     24-12-2026 (0.3.0: the disc trips, #1022); 24-12-2026 (0.2.0: the discs other, busy and pal, #984);
+              22-12-2026
 Author:       Sebastian Toyos
 
 The videos are made here: ffmpeg's testsrc2, whose counter and moving pattern make every frame different, and noise for
@@ -23,7 +24,8 @@ the sound, so a place in the output is one place in the sound. The checks, each 
    that sample came out is found by 2; and the frame's picture must appear within LIMIT_MS of it.
 4. The figures the player counted: no late frame, none skipped, no underrun, every frame shown, where there must be.
 5. "other" reads another file while the video plays: its data is the file's, the sound goes on without a gap, and the
-   picture, which stops while the program waits for the drive, is on time again after it.
+   picture, which stops while the program waits for the drive, is on time again after it. "trips" is the same with one
+   read of more than the video can have ahead, and the least ring the player asks for (#1022).
 6. "busy" asks for a stream while the video plays, and for the video while a stream does: both must be told they are
    busy, and what played must go on. The video is checked whole, as "play"'s.
 7. "pal" is "play" on a PAL console: the EUR BIOS, whatever --bios says.
@@ -86,7 +88,7 @@ SEED = 400
 SECTOR = 2048
 # The frames each disc runs: it reaches main() near frame 855 with the US BIOS.
 DISCS = {"play": 1500, "cpus": 1500, "slave": 1500, "rgb": 1500, "stop": 1780, "late": 2400, "broken": 2100,
-	"console": 3900, "other": 1900, "busy": 1600, "free": 1600, "pal": 1500}
+	"console": 3900, "other": 1900, "busy": 1600, "free": 1600, "pal": 1500, "trips": 2600}
 # The console's disc takes minutes of the PC to encode.
 ON_REQUEST = ("console",)
 # Only for its control.
@@ -346,7 +348,8 @@ def check_other(disc, video, shown, sound, fps):
 	state, _, figures = disc.play(0)
 	segments, silences, done = sound
 	fails = []
-	for n, sectors in enumerate((h["OTHER_SHORT"], h["OTHER_LONG"])):
+	reads = (h["TRIPS_SECTORS"],) if disc.words[h["W_DISC"]] == h["TRIPS"] else (h["OTHER_SHORT"], h["OTHER_LONG"])
+	for n, sectors in enumerate(reads):
 		answer, wrong, us, after = disc.words[h["W_OTHER"] + n * h["W_OTHER_WORDS"]:][:h["W_OTHER_WORDS"]]
 		after = STATES[after] if after < len(STATES) else str(after)
 		print(f"  read {n}: {sectors} sectors in {us / 1000:.0f} ms, answer {answer}, {wrong} words wrong; the video "
@@ -386,7 +389,8 @@ def check_busy(disc):
 def check(name, disc, videos, h):
 	back = fnv(BACK * (h["WIDTH"] * h["HEIGHT"]))
 	fps = h["FPS"]
-	video = videos[{"late": "LONG", "other": "LONG", "console": "CONSOLE", "rgb": "RGB"}.get(name, "VIDEO")]
+	video = videos[{"late": "LONG", "other": "LONG", "console": "CONSOLE", "rgb": "RGB",
+		"trips": "TRIPS"}.get(name, "VIDEO")]
 	plays = {"stop": 2, "broken": 3, "console": 2}.get(name, 1)
 	fails = disc.check_done(plays)
 	for p in range(plays):
@@ -419,7 +423,7 @@ def check(name, disc, videos, h):
 			fails.append(f"play 0: {len(first)} frames before the stop")
 		fails += check_sync(disc, video, shown[0], sounds[0][0], 0, fps)
 		return fails + check_whole(disc, video, 1, shown[1], sounds[1], fps)
-	if name == "other":
+	if name in ("other", "trips"):
 		return fails + check_other(disc, video, shown[0], sounds[0], fps)[0]
 	if name in ("busy", "free"):
 		fails += check_busy(disc)
@@ -505,6 +509,8 @@ def main():
 			"LONG": video_make(ffmpeg, satvideo, base, "long", h["LONG_FRAMES"], h, picture=noisy)}
 		if "rgb" in names:
 			made["RGB"] = video_make(ffmpeg, satvideo, base, "rgb", h["FRAMES"], h, colours="rgb555")
+		if "trips" in names:
+			made["TRIPS"] = video_make(ffmpeg, satvideo, base, "trips", h["TRIPS_FRAMES"], h, picture=noisy)
 		if "console" in names:
 			made["CONSOLE"] = video_make(ffmpeg, satvideo, base, "console", h["CONSOLE_FRAMES"], h, picture=noisy)
 			print(f"console video: {made['CONSOLE'][0].stat().st_size * h['FPS'] / h['CONSOLE_FRAMES'] / 1024:.0f} "
@@ -517,11 +523,12 @@ def main():
 		data[offsets[len(offsets) // 2]] ^= 0xFF
 		(files / "BROKEN.SVD").write_bytes(bytes(data))
 
-		words = h["OTHER_LONG"] * SECTOR // 4
+		words = h["TRIPS_SECTORS"] * SECTOR // 4
 		data = bytearray(struct.pack(f">{words}I",
 			*((n * h["OTHER_STEP"] + h["OTHER_FIRST"]) & 0xFFFFFFFF for n in range(words))))
 		if args.control == "other":
-			data[len(data) // 2] ^= 0xFF
+			# In the middle of the long read.
+			data[h["OTHER_LONG"] * SECTOR // 2] ^= 0xFF
 		(files / "OTHER.BIN").write_bytes(bytes(data))
 		# The stream's file is the video's own sound.
 		data = (files / "VIDEO.SVD").read_bytes()
