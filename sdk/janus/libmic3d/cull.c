@@ -6,9 +6,10 @@
  *                  the command list is the same with the cull and without it. With it, the sphere of a mesh
  *                  (mesh_bound_make) and the last frame's counts.
  *                  The occluders' and the portals' tests (occlude.c) are asked here too.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.4.0: the test without the count, #700);
+ *    Modified:     24-12-2026 (0.5.0: the occluders and the portals by pointers, #1021);
+ *                  24-12-2026 (0.4.0: the test without the count, #700);
  *                  24-12-2026 (0.3.0: a quick test for the frustum alone, and the whole one after it only for a mesh
  *                  it can't tell, #698);
  *                  24-12-2026 (0.2.0: the occluders and the portals, #702)
@@ -114,6 +115,8 @@ typedef struct {
 	// The program has the camera's matrix to write at any time (camera_matrix_get).
 	bool camera_shared;
 	render_mesh_stats_t last_counts;
+	// The occluders' and the portals' tests, once the program has given one (__cull_occlude_set).
+	const occlude_ops_t *occlude;
 } cull_t;
 
 static cull_t _cull;
@@ -238,7 +241,15 @@ __cull_init(void)
 	_cull.counts = (render_mesh_stats_t){ 0 };
 	_cull.last_counts = (render_mesh_stats_t){ 0 };
 
-	__occlude_init();
+	if (_cull.occlude != NULL) {
+		_cull.occlude->reset();
+	}
+}
+
+void
+__cull_occlude_set(const occlude_ops_t *occlude)
+{
+	_cull.occlude = occlude;
 }
 
 void
@@ -292,7 +303,9 @@ __cull_quick_update(void)
 	quick->secant_y = side_y->secant;
 	quick->reach_y = side_y->reach;
 
-	const bool ready = ((_cull.culls & RENDER_CULL_FRUSTUM) != 0) && !__occlude_any() && (_cull.near != CULL_NEAR_NONE) &&
+	const bool occlude = (_cull.occlude != NULL) && _cull.occlude->any();
+
+	const bool ready = ((_cull.culls & RENDER_CULL_FRUSTUM) != 0) && !occlude && (_cull.near != CULL_NEAR_NONE) &&
 	    (render->display.halved == DISPLAY_HALVED_NONE) && !side_x->none && !side_y->none &&
 	    (side_x->slope < CULL_QUICK_SLOPE) && (side_y->slope < CULL_QUICK_SLOPE) &&
 	    (side_x->reach < CULL_QUICK_REACH) && (side_y->reach < CULL_QUICK_REACH);
@@ -474,7 +487,7 @@ _mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 	const mesh_bound_t * const bound = &mesh->bound;
 
 	// Nothing shows through the portal, wherever the mesh is
-	if (((_cull.culls & RENDER_CULL_PORTALS) != 0) && __occlude_portal_closed()) {
+	if ((_cull.occlude != NULL) && ((_cull.culls & RENDER_CULL_PORTALS) != 0) && _cull.occlude->portal_closed()) {
 		_cull.counts.portals++;
 
 		return false;
@@ -548,7 +561,9 @@ __cull_frame_end(void)
 	_cull.last_counts = _cull.counts;
 	_cull.counts = (render_mesh_stats_t){ 0 };
 
-	__occlude_frame_end();
+	if (_cull.occlude != NULL) {
+		_cull.occlude->frame_end();
+	}
 }
 
 render_cull_t
@@ -597,11 +612,15 @@ _sphere_out(const cull_sphere_t *sphere)
 		return RENDER_CULL_FRUSTUM;
 	}
 
-	if (((culls & RENDER_CULL_PORTALS) != 0) && __occlude_portal_past(sphere)) {
+	if (_cull.occlude == NULL) {
+		return RENDER_CULL_NONE;
+	}
+
+	if (((culls & RENDER_CULL_PORTALS) != 0) && _cull.occlude->portal_past(sphere)) {
 		return RENDER_CULL_PORTALS;
 	}
 
-	if (((culls & RENDER_CULL_OCCLUDERS) != 0) && __occlude_hidden(sphere)) {
+	if (((culls & RENDER_CULL_OCCLUDERS) != 0) && _cull.occlude->hidden(sphere)) {
 		return RENDER_CULL_OCCLUDERS;
 	}
 

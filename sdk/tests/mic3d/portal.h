@@ -3,8 +3,9 @@
  *    Description:  The scene and the record of the test of what a portal does with the faces that cross its sides
  *                  (#1016): a wall of textured squares seen through an opening, drawn whole, in the VDP1's user
  *                  clipping and already cut. The one source for portal.c and portal.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a portal all of whose faces are left out, and a command in one, #1021)
  *    Author:       Sebastian Toyos
  */
 
@@ -36,14 +37,21 @@
 //	PORTAL_WAY_AHEAD	the floor, whole
 //	PORTAL_WAY_NEAR		the floor across the near plane, so that every square is cut by it: what libmic3d takes
 //				to cut a face at one plane of the four of an opening
+//	PORTAL_WAY_OUTSIDE	in the portal, the wall's first square alone, which doesn't show in it: the whole wall's
+//				sphere does, so libmic3d has every command of the frame to leave out
+//	PORTAL_WAY_COMMAND	the same and a polygon of the program's, PORTAL_COMMAND_X by _Y dots each way
 // Each with the master alone, and with the work split.
 #define PORTAL_WAY_WHOLE	0
 #define PORTAL_WAY_CLIP		1
 #define PORTAL_WAY_CUT		2
 #define PORTAL_WAY_AHEAD	3
 #define PORTAL_WAY_NEAR		4
-#define PORTAL_WAYS		5
+#define PORTAL_WAY_OUTSIDE	5
+#define PORTAL_WAY_COMMAND	6
+#define PORTAL_WAYS		7
 #define PORTAL_CPUS		2
+#define PORTAL_COMMAND_X	100
+#define PORTAL_COMMAND_Y	20
 #define PORTAL_FRAMES		4
 
 // VDP1 VRAM, in Janus's default texture partition.

@@ -38,59 +38,6 @@ __sort_insert(uint32_t z)
     __sort_face_insert(z);
 }
 
-/* As __sort_iterate, for a frame with faces clipped to a portal's rectangle
- * (#1016): the VDP1 has one, so before a face of another than the last one's
- * goes a command that sets it */
-void
-__sort_windows_iterate(void)
-{
-    render_t * const render = __state.render;
-    sort_t * const sort = __state.sort;
-
-    assert(sort->sort_lists_pool != NULL);
-
-    const sort_single_t * const singles = sort->singles_pool;
-    vdp1_cmdt_t * const cmdts = render->cmdts_pool;
-    const uint32_t link_base = render->sort_link;
-
-    sort_list_t * const first_list = sort->sort_lists_pool;
-
-    vdp1_cmdt_t *last_cmdt;
-    last_cmdt = render->sort_cmdt;
-
-    const window_t *window;
-    window = NULL;
-
-    for (sort_list_t *list_head = &first_list[sort->max_depth];
-         list_head >= first_list; list_head--) {
-        uint32_t index = list_head->head;
-
-        list_head->head = 0;
-
-        for (; index != 0; index = singles[index].next_single) {
-            vdp1_cmdt_t * const cmdt = &cmdts[index - 1];
-
-            if ((cmdt->cmd_pmod & PMOD_USER_CLIPPING_INSIDE) != 0) {
-                vdp1_cmdt_t * const window_cmdt =
-                    __render_window_cmdt_make(index - 1, &window);
-
-                if (window_cmdt != NULL) {
-                    vdp1_cmdt_link_set(last_cmdt,
-                        (window_cmdt - cmdts) + link_base);
-
-                    last_cmdt = window_cmdt;
-                }
-            }
-
-            vdp1_cmdt_link_set(last_cmdt, (index - 1) + link_base);
-
-            last_cmdt = cmdt;
-        }
-    }
-
-    render->sort_cmdt = last_cmdt;
-}
-
 void
 __sort_iterate(void)
 {

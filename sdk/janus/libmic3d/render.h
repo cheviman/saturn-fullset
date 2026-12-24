@@ -264,14 +264,11 @@ typedef struct render {
     struct subdivide_auto *subdivide_auto;
     const struct subdivide_auto_ops *subdivide_ops;
 
-    /* The whole screen, and what of it a mesh's faces show in: the same, or in
-     * a portal the part its opening takes (#1016), windowed then */
-    struct {
-        window_t screen;
-        window_t window;
-        uint32_t windows_count;
-        bool windowed;
-    };
+    /* What the frame's list goes through in place of __sort_iterate when some of
+     * it was drawn in a portal (occlude.c, #1016), or NULL: it returns how many
+     * of the frame's commands it left out. A program without portals links none
+     * of it (#1021) */
+    uint32_t (*windows_iterate)(void);
 } __aligned(4) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
@@ -281,17 +278,15 @@ int32_t __render_depth_normalize(fix16_t z);
  * what reads it outside render.c (#705). With the DIVU then, as every call
  * that draws */
 void __render_display_check(void);
-/* The part of the screen the next meshes show in (#1016), NULL for all of it.
- * After every mesh before it is done */
-void __render_window_set(const window_t *window);
+/* How many commands the frame has */
+uint32_t __render_cmdts_count_get(void);
 /* The screen point of one in view space (cull.h's __cull_view_place), in front
  * of the eye: the one a mesh's point there gets. With the DIVU */
 int16_vec2_t __render_view_point_project(const fix16_vec3_t *view);
-/* A new command that sets the VDP1's user clipping coordinates to the window
- * command cmdt_index was drawn in, for the sort's list
- * (__sort_windows_iterate), or NULL when it was drawn in none, or in one like
- * last. last is set to it */
-vdp1_cmdt_t *__render_window_cmdt_make(uint32_t cmdt_index,
-    const window_t **last);
+/* The four corners of what a command draws: its own vertices, or box */
+const int16_vec2_t *__render_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
+    int16_vec2_t *box);
+/* A new command that sets the VDP1's user clipping coordinates to a window */
+vdp1_cmdt_t *__render_window_cmdt_make(const window_t *window);
 
 #endif /* _MIC3D_RENDER_H_ */

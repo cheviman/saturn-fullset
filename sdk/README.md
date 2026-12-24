@@ -1331,9 +1331,11 @@ come on top of this (the SDK milestone's issues).
    it (#1016). `mic3d_portal` measures it: a wall of 48 textured squares through an opening that shows 16 and crosses
    12, whole, clipped, and as squares the program already cut; and, for what the cut itself takes, 12 faces ahead and
    across the near plane, one of the four planes an opening would be. With the master alone and with the work split, the
-   clipped squares must leave the same dots inside the opening as the whole ones and none outside. On the native, the
-   master alone: whole, 1.28 ms of the master and 5.10 of the VDP1; clipped, 1.43 and 1.81; already cut, 1.60 of the
-   VDP1, and the 12 cuts would take the master 1.35 ms more at the least:
+   clipped squares must leave the same dots inside the opening as the whole ones and none outside, and so must a
+   polygon of the program's in the portal, with every square left out. On the native, the master alone: whole, 1.26 ms
+   of the master and 5.10 of the VDP1; clipped, 1.65 and 1.81; already cut, 1.60 of the VDP1, and the 12 cuts would
+   take the master 1.39 ms more at the least. A program that enters no portal has neither the code nor the state of any
+   of this (#1021):
 
    ```
    py sdk/tests/mic3d/portal.py build/sdk/tests/mic3d/mic3d_portal.cue
