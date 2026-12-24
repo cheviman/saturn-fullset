@@ -308,6 +308,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   `CODEC_STREAM_BUFFERS(1, 1, 4, 50)`, take 23 KB less than the two at their default size.
 - **libjanus: `save_end()`** (`bup/save.h`, #1027): the 24 KB of `save_init()` are the program's again until it next
   saves, in the same memory or in another.
+- **libjanus: `dbgio_font_default_get()`** (`dbgio.h`, #1028): Janus's 8x8 font for a program that draws its own text,
+  without starting dbgio, with `DBGIO_FONT_DEFAULT_GLYPHS`, `_SIZE` and `_GLYPH_BYTES`.
 
 ### Changed
 

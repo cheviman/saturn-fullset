@@ -607,6 +607,14 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_rows.py <build of the old libjanus> --control
    ```
 
+   The default font by its public name (#1028), [`tests/dbgio_font`](tests/dbgio_font): a program that never starts
+   dbgio draws a line of it in a VDP2 bitmap; `dbgio_font.py` compares the picture with the bytes of
+   `font/default_font.c`, and the program must hold the font once:
+
+   ```
+   py sdk/tests/dbgio_font.py build/sdk
+   ```
+
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
    NBG3's colour RAM address offset left where a plane had it, the text's dots must read the font's colours by
    the VDP2's rules (RAMCTL, CRAOFA, PNCN3 and the pattern names, ST-058-R2 pp. 43-45 and 217), and the three frames
