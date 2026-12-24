@@ -377,7 +377,9 @@ come on top of this (the SDK milestone's issues).
    <file>` writes what the pads set each frame and what the SMPC hands the program for it, and `--replay <file>`
    plays it back, checking those bytes every frame. `replay_check.py` is a project's test from one: the disc, the
    recording, and the hashes at the frames the project chose (`--write F1,F2,...` writes them from a run, once the
-   frames are judged right). `pong.py --replay` plays the Pong match from `pong_replay.jsonl`, its script's match
+   frames are judged right, and the frames' pictures beside them). With the pictures, `--report DIR` leaves for the first
+   frame that changed what `framecheck.py --report` leaves of a sample's (#690, #1002): the expected, obtained and diff
+   pictures, and how many dots differ and where. `--control-dot 1200,123,45` is its control. `pong.py --replay` plays the Pong match from `pong_replay.jsonl`, its script's match
    recorded, and judges it by its rules as it does the script; `pong_replay_moved.jsonl`, with START one frame later,
    is `replay_check.py`'s control.
 
