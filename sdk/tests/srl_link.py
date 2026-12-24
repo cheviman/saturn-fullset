@@ -3,9 +3,9 @@
 Name:         srl_link.py
 Description:  SaturnRingLib's samples linked against our libraries with their own makefiles, and booted on the native
               (#932)
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     24-12-2026 (0.2.0: #933's six samples)
 Author:       Sebastian Toyos
 
     cmake --build <build> --target saturnringlib_sgl
@@ -48,7 +48,9 @@ import framecheck
 HERE = Path(__file__).resolve().parent
 
 # The samples with every function they call in libsgl (#932): the 10 that need the ports and GFS_Init, then those that
-# open files too. The other 14 of the 39 are #933's, #935's and #936's.
+# open files too, then #933's: the disc's folders and files read through GFS, the clock and slPutPolygonX's Gouraud
+# shading. The other 8 of the 39 are #935's and #936's. //? #933's six haven't been linked yet: no checkout of
+# SaturnRingLib was on the machine that wrote their functions.
 SAMPLES = (
 	"Input - Gun", "Logs", "Makefile - pre and post build", "Math - Random", "Math - Random image", "SH2 - Slave",
 	"SRL - Event", "SRL - Modules", "STL", "VDP1 - Lines",
@@ -56,6 +58,8 @@ SAMPLES = (
 	"VDP1 - 3D - Time Based Teapot", "VDP1 - Clipping", "VDP1 - Distorted sprite", "VDP1 - Sprite effects",
 	"VDP1 - Sprites", "VDP2 - Bmp2Tile", "VDP2 - ColorCalc", "VDP2 - Layers", "VDP2 - RBG0 Rotation",
 	"VDP2 - RBG0 Rotation Parameters",
+	"CD - File reading", "CD - Folders", "SMPC - Clock", "VDP1 - 3D - Animation", "VDP1 - 3D - Smooth teapot",
+	"VDP1 - Interactive polygon",
 )
 
 # What a sample needs of the checkout beside itself (shared.mk's SDK_ROOT, MODDIR and modules_extra).
@@ -63,7 +67,7 @@ SRL_FOLDERS = ("saturnringlib", "modules", "modules_extra")
 # What an earlier build of the checkout leaves in it.
 BUILT = shutil.ignore_patterns("*.o", "BuildDrop", "0.bin", ".git")
 
-# A program is reached near frame 855 (#832) and the slowest of the 25 shows its picture well before this.
+# A program is reached near frame 855 (#832) and the slowest of #932's 25 shows its picture well before this.
 FRAMES = 1500
 # The frames before the last whose accesses are read, and the fewest slSynch transfers in them: SRL_FRAMERATE is at most
 # a few fields a frame.

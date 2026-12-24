@@ -1,9 +1,10 @@
 /**
  *    Name:         polygon.c
  *    Description:  SGL's models (#18, #271): slPutPolygon, slPutPolygonS, slPutPolygonX and slDispPolygon, and the
- *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), from spec/sgl/polygon.md, with each rule's
- *                  records in spec/sgl/records/, over libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.8.0
+ *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
+ *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
+ *                  libmic3d's model (mic3d/model_draw.h, #586)
+ *    Version:      0.9.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -21,6 +22,8 @@
  *                  15-12-2026 (0.7.1: slLight's rule is polygon.md 0.3.5's, model_draw's turned normal, #820)
  *                  22-12-2026 (0.8.0: the current matrix copied as libsgl holds it, in gamemath's rows, with no
  *                  transpose at the call or at the draw, #670)
+ *                  24-12-2026 (0.9.0: slInitGouraud, slSetGouraudTbl, slSetGouraudColor and slGouraudTblCopy, and
+ *                  slPutPolygonX's light, #933)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -67,6 +70,8 @@
  *      //? Lit and UseDepth faces were measured one quad at a time: in a model of several faces, and with a
  *      texture or Gouraud, they aren't (polygon.md). //? Only atrb with the colour calculation bits at 0
  *      (CL_Replace) was measured with UseDepth: the quad's CMDPMOD 0028 became 002C, and model_draw ORs the bit in.
+ *    - slPutPolygonX's faces with UseGouraud get their colours in the program's table: model_draw's model_gouraud_t
+ *      (slInitGouraud, below).
  *    - slDispPolygon's second argument 0 gives every face the first ATTR: model_t's attribute_bytes 0.
  *    //? A point further than 512 dots from the center isn't brought closer, as SGL does by a rule spec/ doesn't
  *    have. //? A point at z 0 or behind the eye in a face that is drawn isn't measured: it is divided like the
@@ -186,8 +191,31 @@ static const model_attribute_layout_t _sgl_attribute_layout = {
 	.ctrl_at = offsetof(ATTR, dir),
 	.pmod_at = offsetof(ATTR, atrb),
 	.colr_at = offsetof(ATTR, colno),
-	.grda_at = offsetof(ATTR, gstb)
+	.grda_at = offsetof(ATTR, gstb),
+	.gouraud = UseGouraud
 };
+
+/* slPutPolygonX's Gouraud shading (polygon.md, slInitGouraud, "How a polygon gets its colors", #250: the 960 words of
+ * records/gouraud.txt's 240 cases) is model_draw's model_gouraud_t: the light turned into the model's axes, a level for
+ * each vertex, and the colours by level in the entry (gstb less slInitGouraud's third argument) of the program's
+ * table. What is SGL's here: the 32 colours by default, one step a level from the brightest down, bit 15 at 0, and
+ * whose table and levels they are. */
+#define SGL_GOURAUD_COLORS	32
+/* slSetGouraudColor(C_RGB(31, 31, 31)), the table slInitGouraud goes back to. */
+#define SGL_GOURAUD_START	0x7FFF
+#define SGL_CHANNEL_BITS	5
+#define SGL_CHANNEL_MAX		0x1F
+#define SGL_CHANNELS		3
+
+/* A GOURAUDTBL is a table of model_gouraud_t's, the VDP1's four colours. */
+_Static_assert(sizeof(GOURAUDTBL) == (MODEL_DEPTH_CUE_TABLE_WORDS * sizeof(uint16_t)), "a GOURAUDTBL isn't 4 colours");
+
+/* slSetGouraudColor's 32 colours, and what the shading is worked out with: its light is each model's. No table before
+ * slInitGouraud. */
+static uint16_t _sgl_gouraud_made[SGL_GOURAUD_COLORS];
+static model_gouraud_t _sgl_gouraud = { .colors = _sgl_gouraud_made };
+/* The frame (list.c's count of closes) _sgl_gouraud's count of tables is of. */
+static uint32_t _sgl_gouraud_frame;
 
 /* SGL's layouts as gamemath's: a FIXED[3] vector is a fix16_vec3_t, three 32-bit words in the same order. */
 #define SGL_AS_VEC3(v)		((const fix16_vec3_t *)(const void *)(v))
@@ -215,6 +243,19 @@ _sgl_face_put(void *list, uint16_t *command)
 	_sgl_list_corners_turn(command, faces->window, true);
 }
 
+/* The tables counted are the frame's being drawn: slGouraudTblCopy takes the ones "the drawing gave colors to", and
+ * nothing after a frame with no such face (polygon.md, slGouraudTblCopy). */
+static void
+_sgl_gouraud_frame_start(void)
+{
+	const uint32_t frame = _sgl_list_frames();
+
+	if (_sgl_gouraud_frame != frame) {
+		_sgl_gouraud_frame = frame;
+		_sgl_gouraud.count = 0;
+	}
+}
+
 static void
 _sgl_model_draw(sgl_model_t *kept)
 {
@@ -234,7 +275,8 @@ _sgl_model_draw(sgl_model_t *kept)
 		.layout = &_sgl_attribute_layout,
 		.textures = _sgl_system.textures,
 		.texture_bytes = sizeof(TEXTURE),
-		.texture_words_at = offsetof(TEXTURE, CGadr)
+		.texture_words_at = offsetof(TEXTURE, CGadr),
+		.normals = kept->shaded ? SGL_AS_VEC3(((const XPDATA *)kept->data)->vntbl) : NULL
 	};
 	const model_depth_cue_t depth_cue = {
 		.near = _sgl_depth_limit.near,
@@ -263,6 +305,7 @@ _sgl_model_draw(sgl_model_t *kept)
 		.near_clip_window = &window,
 		.light = SGL_AS_VEC3(_sgl_light),
 		.depth_cue = &depth_cue,
+		.gouraud = kept->shaded ? &_sgl_gouraud : NULL,
 		.placed = (model_point_t *)(uintptr_t)Pbuffer
 	};
 	const model_list_t list = {
@@ -270,6 +313,11 @@ _sgl_model_draw(sgl_model_t *kept)
 		.put = _sgl_face_put,
 		.list = (void *)(uintptr_t)&faces
 	};
+
+	if (kept->shaded) {
+		_sgl_gouraud_frame_start();
+		_sgl_gouraud.light = SGL_AS_VEC3(kept->light);
+	}
 
 	model_draw(&model, &view, &list);
 }
@@ -320,10 +368,74 @@ slSetDepthTbl(uint16_t *table, uint16_t number, uint16_t count)
 	_sgl_depth_table = number;
 }
 
+/* The colours go to the program's table when slSynch draws the model, and to VDP1 VRAM only with slGouraudTblCopy. The
+ * third argument is the Gouraud table number of the program's first entry, and the fourth holds the levels, a byte a
+ * vertex. //? What the second one, the largest number of polygons, limits isn't known: with 1, two polygons still got
+ * their entries and both were copied (polygon.md), so it limits nothing here. //? What SGL keeps in the fourth isn't
+ * measured either. */
+void
+slInitGouraud(GOURAUDTBL *table, uint32_t polygons, uint32_t number, uint8_t *work)
+{
+	(void)polygons;
+	_sgl_gouraud.tables = table[0];
+	_sgl_gouraud.first = (uint16_t)number;
+	_sgl_gouraud.levels = work;
+	_sgl_gouraud.count = 0;
+	slSetGouraudColor(SGL_GOURAUD_START);
+}
+
+/* The program's 32 colours, read when a model is drawn. //? Whether SGL copies them in the call isn't measured: the
+ * table was the same from the call to the drawing. */
+void
+slSetGouraudTbl(uint16_t *colors)
+{
+	_sgl_gouraud.colors = colors;
+}
+
+/* Entry i's channels are i + c - 31, 0 below 0, and bit 15 is 0 (polygon.md, slSetGouraudColor: the 256 words of
+ * records/gouraud.txt's "color" lines). */
+void
+slSetGouraudColor(uint16_t color)
+{
+	for (int32_t i = 0; i < SGL_GOURAUD_COLORS; i++) {
+		uint16_t made = 0;
+
+		for (uint32_t c = 0; c < SGL_CHANNELS; c++) {
+			const uint32_t shift = c * SGL_CHANNEL_BITS;
+			const int32_t channel = i + (int32_t)((color >> shift) & SGL_CHANNEL_MAX) - SGL_CHANNEL_MAX;
+
+			made |= (uint16_t)(((channel > 0) ? channel : 0) << shift);
+		}
+		_sgl_gouraud_made[i] = made;
+	}
+	_sgl_gouraud.colors = _sgl_gouraud_made;
+}
+
+/* From the table's first entry to the last one the frame's drawing gave colours, to VDP1 VRAM at slInitGouraud's
+ * number times 8, before it returns. By the CPU, not by a DMA: the table can be in work RAM-L, which the SCU can't
+ * read, and channel 0 is the program's own (slDMACopy). //? How SGL copies isn't in spec/. //? Before slInitGouraud
+ * SGL's wrote over the first command table (polygon.md); nothing was drawn with a table then, and here it copies
+ * nothing. */
+void
+slGouraudTblCopy(void)
+{
+	/* The frame slSynch drew last had no shaded model when its number isn't the one kept. */
+	if ((_sgl_gouraud.tables == NULL) || (_sgl_gouraud_frame != _sgl_list_frames())) {
+		return;
+	}
+
+	const uint32_t words = _sgl_gouraud.count * MODEL_DEPTH_CUE_TABLE_WORDS;
+	const uint32_t address = SGL_VDP1_VRAM + ((uint32_t)_sgl_gouraud.first * MODEL_DEPTH_CUE_TABLE_BYTES);
+
+	for (uint32_t w = 0; w < words; w++) {
+		_sgl_bus_write16(address + (w * (uint32_t)sizeof(uint16_t)), _sgl_gouraud.tables[w]);
+	}
+}
+
 /* Returns 0 for the limits alone (sprite.md, "The limits"): a model whose faces are all turned away, too near or
  * off the screen returns 1. */
 static bool
-_sgl_model_add(const void *model, bool perspective, bool own_attributes)
+_sgl_model_add(const void *model, bool perspective, bool own_attributes, const FIXED *light)
 {
 	const PDATA * const data = model;
 	/* slDispPolygon, the one without perspective, takes its faces' entries from the half's end (#509). */
@@ -345,6 +457,15 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes)
 	kept->near = _sgl_list_near_plane();
 	kept->perspective = perspective;
 	kept->own_attributes = own_attributes;
+	/* A model whose faces are to be shaded, slPutPolygonX's, once slInitGouraud has said where. Its light is kept as
+	 * the call finds it, as the matrix is. //? Whether SGL reads it in the call or when it draws isn't measured: it was
+	 * the same at both. */
+	kept->shaded = (light != NULL) && (_sgl_gouraud.tables != NULL);
+	if (kept->shaded) {
+		for (uint32_t k = 0; k < SGL_MATRIX_COLS; k++) {
+			kept->light[k] = light[k];
+		}
+	}
 
 	return true;
 }
@@ -352,27 +473,28 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes)
 bool
 slPutPolygon(PDATA *model)
 {
-	return _sgl_model_add(model, true, true);
+	return _sgl_model_add(model, true, true, NULL);
 }
 
 /* slPutPolygon's commands, word for word, in the models measured. //? In what it differs isn't in spec/. */
 bool
 slPutPolygonS(PDATA *model)
 {
-	return _sgl_model_add(model, true, true);
+	return _sgl_model_add(model, true, true, NULL);
 }
 
-/* slPutPolygon's commands for flat faces. //? The light and the normals of the points change nothing in them,
- * and what they do to shaded ones isn't in spec/. */
+/* slPutPolygon's commands (CMDPMOD, CMDCOLR and CMDGRDA the ATTR's), and the faces with UseGouraud get their colours
+ * from the light and the points' normals in the program's table (slInitGouraud). //? A gstb below slInitGouraud's
+ * number (no colours here), a shaded face that is textured, and one turned away or out of the limits (no colours
+ * here) aren't measured. */
 void
 slPutPolygonX(XPDATA *model, FIXED *light)
 {
-	(void)light;
-	(void)_sgl_model_add(model, true, true);
+	(void)_sgl_model_add(model, true, true, light);
 }
 
 bool
 slDispPolygon(PDATA *model, uint16_t attributes)
 {
-	return _sgl_model_add(model, false, attributes != SGL_DISP_FIRST_ATTR);
+	return _sgl_model_add(model, false, attributes != SGL_DISP_FIRST_ATTR, NULL);
 }

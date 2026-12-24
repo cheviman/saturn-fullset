@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.8.0: CHANGE, #999); 23-12-2026
+ *    Modified:     24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -631,7 +631,7 @@ song_long(uint32_t a)
 #define SONG_OWNER_NONE		0xFF
 
 static uint32_t song_base;
-static uint32_t song_events;
+static uint32_t song_loop_to;	/* the event a play with the loop goes back to: the one after LOOP, or the first (#707) */
 static uint32_t song_next;
 static int32_t song_wait;	/* 1/256 of a sample at the tempo as written: the time left before the event at song_next */
 static uint32_t song_tracks_off;
@@ -743,12 +743,26 @@ song_execute(void)
 
 		case SCSP_SONG_OP_END:
 			if (song_loop) {
-				song_next = song_events;
+				song_next = song_loop_to;
 			} else {
 				song_key_off_voices();
 				song_active = 0;
 				return;
 			}
+			break;
+
+		case SCSP_SONG_OP_LOOP:
+			song_next += SCSP_SONG_EVENT_SIZE;
+			song_loop_to = song_next;
+			break;
+
+		case SCSP_SONG_OP_ONCE:
+			if (!song_loop) {
+				song_key_off_voices();
+				song_active = 0;
+				return;
+			}
+			song_next += SCSP_SONG_EVENT_SIZE;
 			break;
 
 		default:
@@ -783,8 +797,8 @@ song_command(uint16_t op, const volatile uint16_t *entry)
 		song_key_off_voices();
 
 		song_base = base;
-		song_events = base + song_long(base + SCSP_SONG_H_EVENTS);
-		song_next = song_events;
+		song_next = base + song_long(base + SCSP_SONG_H_EVENTS);
+		song_loop_to = song_next;
 		song_first = first;
 		song_voices = voices;
 		song_loop = entry[SCSP_SOUND_E_FLAGS / 2] & SCSP_SOUND_F_LOOP;

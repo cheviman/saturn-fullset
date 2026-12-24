@@ -16,3 +16,5 @@
 *.otf binary
 *.ase binary
 *.aseprite binary
+*.xm binary
+*.it binary

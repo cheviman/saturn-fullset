@@ -125,6 +125,11 @@ typedef struct {
 } sgl_system_t;
 
 extern sgl_system_t _sgl_system;
+/* system.c's: what the PCM functions (pcm.c) do in every V-blank, or NULL. */
+extern void (*volatile _sgl_pcm_frame)(void);
+
+/* The palette slCurColor chose for what slPrint writes (print.c). */
+extern uint16_t _sgl_print_palette;
 
 /* The variables SaturnRingLib declares itself (system.md, #257). */
 extern uint8_t SynchConst;

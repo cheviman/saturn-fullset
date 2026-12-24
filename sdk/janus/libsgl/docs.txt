@@ -145,16 +145,16 @@ A uint8_t member of CdcSubh, named cival; libsgl's code doesn't read it.
 Position-type codes for a CdcPos member; libsgl's code doesn't use them.
 
 @@ CDC_PTYPE_DFL
-The value 0 in CdcPosType; libsgl's code doesn't use it.
+The value 0 in CdcPosType: the disc's start or end in a play, and a stop of the drive in a seek.
 
 @@ CDC_PTYPE_FAD
-The value 1 in CdcPosType; libsgl's code doesn't use it.
+The value 1 in CdcPosType: the position is a frame address, in pbody.fad.
 
 @@ CDC_PTYPE_TNO
-The value 2 in CdcPosType; libsgl's code doesn't use it.
+The value 2 in CdcPosType: the position is a track and an index, in pbody.trkidx.
 
 @@ CDC_PTYPE_NOCHG
-The value 3 in CdcPosType; libsgl's code doesn't use it.
+The value 3 in CdcPosType: the play before's start or end, or the pickup's place in a seek.
 
 @@ CDC_PTYPE_END
 The value 4 in CdcPosType; libsgl's code doesn't use it.
@@ -208,9 +208,9 @@ The value 128 in CdcStatus; libsgl's code doesn't use it.
 The value 255 in CdcStatus; libsgl's code doesn't use it.
 
 @@ CDC_CdInit
-Declared under SGL's name in sega_cdc.h (the cd module), taking an int32_t, an int32_t, an int32_t and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Gives the CD block its settings: the flags, the seconds until the drive stops in pause, and the ECC's and the read's tries. The block stops what it does and clears its buffer and filters when flag 0 is set, and the call waits for that to end.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return 0, or -5 when the CD block rejects the command, or -1 with no answer.
 
 ### Example
 @code{.c}
@@ -223,9 +223,9 @@ int32_t result = CDC_CdInit(arg1, arg2, arg3, arg4);
 @endcode
 
 @@ CDC_CdPlay
-Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPly *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Plays from one position to another: each a frame address, a track and index, the block's own (CDC_PTYPE_DFL) or the play before's (CDC_PTYPE_NOCHG). pmode is the repeats, 0 to 14 or 15 without end; 80H more keeps the pickup where it is. It returns when the CD block has the command, with the drive still on its way.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return 0, or -5 when the CD block rejects the command (a play backwards), or -1 with no answer.
 
 ### Example
 @code{.c}
@@ -234,9 +234,9 @@ int32_t result = CDC_CdPlay(arg1);
 @endcode
 
 @@ CDC_CdSeek
-Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPos *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Moves the pickup to a position and leaves the drive in pause there; CDC_PTYPE_DFL stops the drive, and CDC_PTYPE_NOCHG pauses a play where it is.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return 0, or -5 when the CD block rejects the command, or -1 with no answer.
 
 ### Example
 @code{.c}
@@ -245,9 +245,9 @@ int32_t result = CDC_CdSeek(arg1);
 @endcode
 
 @@ CDC_GetCurStat
-Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcStat *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Fills the structure with the drive's state and the position its report has: flags and repeats, control and address, track, index and frame address.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return 0, or -1 with no answer.
 
 ### Example
 @code{.c}
@@ -256,9 +256,9 @@ int32_t result = CDC_GetCurStat(arg1);
 @endcode
 
 @@ CDC_TgetToc
-Declared under SGL's name in sega_cdc.h (the cd module), taking an uint32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Copies the disc's table of contents: 102 longwords, one for each of 99 tracks (FFFFFFFFH when there is none), the first track, the last one and the lead-out.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return 0, or -1 with no answer.
 
 ### Example
 @code{.c}
@@ -897,9 +897,9 @@ The value 1: the enumerator GFS_SEEK_CUR of GfsSeekMode; libsgl's code doesn't u
 The value 2: the enumerator GFS_SEEK_END of GfsSeekMode; libsgl's code doesn't use it.
 
 @@ GFS_ByteToSct
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+How many of the file's sectors, 2048 bytes each, that many bytes take, rounded up. The bytes count as a number without a sign, so a negative count gives a large number, or 0 from -1 to -2047.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return The sectors.
 
 ### Example
 @code{.c}
@@ -919,9 +919,9 @@ GFS_Close(file);
 @endcode
 
 @@ GFS_Fread
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Reads sectors of an open file from its place into memory, whole sectors in one Play, waiting for them: the arguments are the file, how many sectors at most, where the bytes go and how many bytes at most. Nothing past the bytes asked for or the file's end is written. The place moves on by the sectors read, however many bytes were asked for. The bytes come through Janus's cd_block_sectors_read.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return The bytes read, 0 at the file's end and for 0 sectors, or GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
@@ -934,9 +934,9 @@ int32_t result = GFS_Fread(file, arg1, arg2, arg3);
 @endcode
 
 @@ GFS_GetDirInfo
-Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirId *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+What the folder in use says of the entry at a place: its first sector's frame address, its size in bytes and its attribute (128 a folder, 1 the last entry of the table).
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return GFS_ERR_OK, or GFS_ERR_FID for no such place, with nothing written.
 
 ### Example
 @code{.c}
@@ -947,7 +947,7 @@ int32_t result = GFS_GetDirInfo(arg1, arg2);
 @endcode
 
 @@ GFS_GetFileInfo
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t *, an int32_t *, an int32_t * and an int32_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+What an open file is: its place in the folder it was opened from, its file number, its size in bytes and its attribute, as GFS_GetDirInfo gives it. Any of the four can be NULL.
 
 ### Example
 @code{.c}
@@ -988,9 +988,9 @@ int32_t result = GFS_Init(arg1, arg2, arg3);
 @endcode
 
 @@ GFS_IsEof
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Whether an open file's place is its end.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return true at the end, which an empty file is at from the start, and false before it.
 
 ### Example
 @code{.c}
@@ -1014,9 +1014,9 @@ int32_t result = GFS_Load(arg1, arg2, arg3, arg4);
 @endcode
 
 @@ GFS_LoadDir
-Declared under SGL's name in sega_gfs.h (the cd module), taking an int32_t and a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Reads the folder at a place of the folder in use into the program's table, up to the table's ndir entries, with "." at 0 and ".." at 1. The folder in use stays until GFS_SetDir, unless the table is the one in use. The folder is read by Janus's cdfs_filelist_walk_all.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return How many entries the table got, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_DIR for a file.
 
 ### Example
 @code{.c}
@@ -1049,9 +1049,9 @@ GfsHn result = GFS_Open(arg1);
 @endcode
 
 @@ GFS_Seek
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn, an int32_t and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Moves an open file's place, in sectors from its start (GFS_SEEK_SET), from its place (GFS_SEEK_CUR) or from its end (GFS_SEEK_END). The start and the end are places too.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return The new place, or a negative number with the place as it was: GFS_ERR_SEEK for a place outside the file, GFS_ERR_ORG for another third argument.
 
 ### Example
 @code{.c}
@@ -1063,9 +1063,9 @@ int32_t result = GFS_Seek(file, arg1, arg2);
 @endcode
 
 @@ GFS_SetDir
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsDirTbl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Makes the folder in the program's table the one in use. The table isn't checked: its entries go up to the one GFS_LoadDir marked as the last, or to its ndir with none marked. A file already open can still be read.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return GFS_ERR_OK.
 
 ### Example
 @code{.c}
@@ -1074,9 +1074,9 @@ int32_t result = GFS_SetDir(arg1);
 @endcode
 
 @@ GFS_Tell
-Declared under SGL's name in sega_gfs.h (the cd module), taking a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+An open file's place, in sectors from its start.
 
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+@return The place.
 
 ### Example
 @code{.c}
@@ -1109,13 +1109,13 @@ A member of SndCdHzSrVl of type SndCdHzVl, named mid.
 A member of SndCdHzSrVl of type SndCdHzVl, named low.
 
 @@ SndCdHzVl
-A structure holding two SndCdVlAnl members, left and right; libsgl's code names both in list.c and sprite.c.
+A structure holding two SndCdVlAnl members, left and right.
 
 @@ SndCdHzVl.left
-A member of SndCdHzVl of type SndCdVlAnl, named left; libsgl's code names it in list.c and sprite.c.
+The left channel's level.
 
 @@ SndCdHzVl.right
-A member of SndCdHzVl of type SndCdVlAnl, named right; libsgl's code names it in list.c and sprite.c.
+The right channel's level.
 
 @@ SndCdVlAnl
 A type alias for uint16_t, the type of the left and right members of SndCdHzVl.
@@ -1148,9 +1148,9 @@ A type alias for int8_t, the type of both parameters of SND_SetCdDaPan.
 A type alias for uint8_t, the return type of SND_ChgEfct, SND_ChgMap, SND_SetCdDaLev, SND_SetCdDaPan, SND_StartVlAnl and SND_StopVlAnl.
 
 @@ SND_ChgEfct
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndEfctBnkNum. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
 
-@return A sndret; nothing in libsgl gives it a meaning yet.
+@return A SndRet.
 
 ### Example
 @code{.c}
@@ -1159,9 +1159,9 @@ SndRet result = SND_ChgEfct(arg1);
 @endcode
 
 @@ SND_ChgMap
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndAreaMap. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Waits until the driver has done every command before it. There is no map to change: Janus's driver places its data itself.
 
-@return A sndret; nothing in libsgl gives it a meaning yet.
+@return 0.
 
 ### Example
 @code{.c}
@@ -1170,7 +1170,7 @@ SndRet result = SND_ChgMap(arg1);
 @endcode
 
 @@ SND_GetAnlHzVl
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdHzSrVl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
 
 ### Example
 @code{.c}
@@ -1179,7 +1179,7 @@ SND_GetAnlHzVl(arg1);
 @endcode
 
 @@ SND_GetAnlTlVl
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndCdVlAnl * and a SndCdVlAnl *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
 
 ### Example
 @code{.c}
@@ -1190,7 +1190,7 @@ SND_GetAnlTlVl(arg1, arg2);
 @endcode
 
 @@ SND_Init
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndIniDt *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Starts the sound: the 68EC000 is stopped, Janus's driver goes to sound RAM and starts. The driver and the map the structure gives are Sega's data and aren't read. The program embeds the driver, with saturn_add_sound_driver() in CMake.
 
 ### Example
 @code{.c}
@@ -1199,7 +1199,9 @@ SND_Init(arg1);
 @endcode
 
 @@ SND_MoveData
-Declared under SGL's name in sega_snd.h (the sound module), taking an uint16_t *, an uint32_t, an uint16_t and an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+
+@return A SndRet.
 
 ### Example
 @code{.c}
@@ -1212,9 +1214,9 @@ SND_MoveData(arg1, arg2, arg3, arg4);
 @endcode
 
 @@ SND_SetCdDaLev
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndLev and a SndLev. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets the level of the CD's sound, the left channel's and the right one's, 0 (none) to 7. A step is 6 dB. The pans stay. SND_Init and slInitSound leave both at 0.
 
-@return A sndret; nothing in libsgl gives it a meaning yet.
+@return 0, or 1 when the driver's queue is full; the same call again then gives both.
 
 ### Example
 @code{.c}
@@ -1225,9 +1227,9 @@ SndRet result = SND_SetCdDaLev(arg1, arg2);
 @endcode
 
 @@ SND_SetCdDaPan
-Declared under SGL's name in sega_snd.h (the sound module), taking a SndPan and a SndPan. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets the pan of the CD's two channels: 0 is the middle, 1 to 15 take the left output down 3 dB a step, and 17 to 31 the right one. 15 and 31 leave only the other. The levels stay.
 
-@return A sndret; nothing in libsgl gives it a meaning yet.
+@return 0, or 1 when the driver's queue is full; the same call again then gives both.
 
 ### Example
 @code{.c}
@@ -1238,9 +1240,9 @@ SndRet result = SND_SetCdDaPan(arg1, arg2);
 @endcode
 
 @@ SND_StartVlAnl
-Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
 
-@return A sndret; nothing in libsgl gives it a meaning yet.
+@return A SndRet.
 
 ### Example
 @code{.c}
@@ -1248,9 +1250,9 @@ SndRet result = SND_StartVlAnl();
 @endcode
 
 @@ SND_StopVlAnl
-Declared under SGL's name in sega_snd.h (the sound module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
 
-@return A sndret; nothing in libsgl gives it a meaning yet.
+@return A SndRet.
 
 ### Example
 @code{.c}
@@ -1325,13 +1327,13 @@ SYS_Exit(0); // to the BIOS's CD player; doesn't come back
 @endcode
 
 @@ CPK_15WORK_BSIZE
-The value 0x21CC (8652): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
+The value 0x21CC (8652): the bytes of a movie's work area for 15 bit pictures, two strips' codebooks and the movie's own fields.
 
 @@ CPK_15WORK_DSIZE
 The value 0x873 (2163): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
 
 @@ CPK_24WORK_BSIZE
-The value 0x41CC (16844): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
+The value 0x41CC (16844): the bytes of a movie's work area for 24 bit pictures, two strips' codebooks and the movie's own fields.
 
 @@ CPK_24WORK_DSIZE
 The value 0x1073 (4211): a constant declared in sgl_cpk.h; libsgl's code doesn't use it.
@@ -1414,13 +1416,11 @@ A member of CpkExecFunc of type void (*)(CpkHn, int32_t), named set_load_num; li
 @@ CpkExecFunc.set_trmode
 A member of CpkExecFunc of type void (*)(CpkHn, CpkTrMode), named set_trmode; libsgl's code doesn't call it.
 
-Still uncertain: the draft's blocks for CpkExecFunc.get_stock_size and CpkExecFunc.get_stock_time are flagged in the review but are not in the task's list of 30 names, so they are not written here; if they are wanted, they would read "A member of CpkExecFunc of type void (*)(CpkHn, int32_t *, int32_t *), named get_stock_size; libsgl's code doesn't call it." and the same with get_stock_time. Also uncertain whether the reviewer would accept "one of the members of CpkCType" for the enumerators, since the files show the name, the value and the enum it belongs to and nothing else.
-
 @@ CpkExecFunc.get_stock_size
-A member of CpkExecFunc, a pointer to a function that gets the current stock size, taking a CpkHn handle and two int32_t pointers.
+A member of CpkExecFunc of type void (*)(CpkHn, int32_t *, int32_t *), named get_stock_size; libsgl's code doesn't call it.
 
 @@ CpkExecFunc.get_stock_time
-A member of CpkExecFunc, a pointer to a function that gets the current stock time, taking a CpkHn handle and two int32_t pointers.
+A member of CpkExecFunc of type void (*)(CpkHn, int32_t *, int32_t *), named get_stock_time; libsgl's code doesn't call it.
 
 @@ CpkFileGfsPara
 Parameters for file access through the GFS interface: a GfsHn handle, sector counts, load state flags and a transfer mode.
@@ -1579,7 +1579,7 @@ A member of CpkHeader of type uint32_t, named sample_total; libsgl's code doesn'
 A member of CpkHeader of type CpkFilmSample[1], named sample; libsgl's code doesn't use it.
 
 @@ CpkHn
-An opaque handle type (void *) identifying a CPK movie instance; returned by CPK_CreateGfsMovie; libsgl's code doesn't use it.
+A movie's handle, CPK_CreateGfsMovie's: the address of its work area.
 
 @@ CpkPara
 A struct named CpkPara, holding a buffer address and size, a trigger size, a VRAM address and line size, PCM buffer addresses and sizes, pan and level, a command block number, a PCM stream number and a VBL frequency; libsgl's code doesn't use it.
@@ -1915,7 +1915,7 @@ A member of CpkWork of type CpkExecFunc, named execfunc; holds function pointers
 A member of CpkWork of type uint32_t[4096], named code_book; a code book array; libsgl's code doesn't read it.
 
 @@ CPK_CompleteDisp
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Says that the picture has been shown: the next CPK_Task decodes the next one over it.
 
 ### Example
 @code{.c}
@@ -1924,9 +1924,9 @@ CPK_CompleteDisp(movie);
 @endcode
 
 @@ CPK_CreateGfsMovie
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkCreatePara * and a GfsHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Makes a movie from a file opened with GFS_Open and returns its handle, or NULL with a ring buffer under 65536 bytes or a work area under CPK_15WORK_BSIZE. Nothing is read: the state is CPK_STAT_PLAY_STOP and the time 0.
 
-@return A cpkhn; nothing in libsgl gives it a meaning yet.
+The movie is a FILM file with Cinepak pictures of up to two strips, and with sound of 8 or 16 bits, in mono or stereo, uncompressed. The PCM buffer isn't used: Janus's sound driver has its own.
 
 ### Example
 @code{.c}
@@ -1937,7 +1937,7 @@ CpkHn result = CPK_CreateGfsMovie(arg1, file);
 @endcode
 
 @@ CPK_DestroyGfsMovie
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Ends a movie, playing or not: the program can use its buffers and close its file.
 
 ### Example
 @code{.c}
@@ -1946,9 +1946,7 @@ CPK_DestroyGfsMovie(movie);
 @endcode
 
 @@ CPK_GetHeader
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
-
-@return A cpkheader *; nothing in libsgl gives it a meaning yet.
+Returns the address of the movie's header, the FILM file's own, at the ring buffer's start. Its fields are the file's once CPK_PreloadHeader or the first CPK_Task after CPK_Start has read it.
 
 ### Example
 @code{.c}
@@ -1957,9 +1955,7 @@ CpkHeader * result = CPK_GetHeader(movie);
 @endcode
 
 @@ CPK_GetPlayStatus
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
-
-@return A cpkplaystatus; nothing in libsgl gives it a meaning yet.
+Returns what the movie is doing: CPK_STAT_PLAY_STOP before CPK_Start, CPK_STAT_PLAY_START after it, CPK_STAT_PLAY_HEADER while the first sectors come, CPK_STAT_PLAY_TIME as it plays, CPK_STAT_PLAY_PAUSE, CPK_STAT_PLAY_END at the end or after CPK_Stop, and CPK_STAT_PLAY_ERR_STOP when the disc isn't read or the file isn't a movie libsgl plays.
 
 ### Example
 @code{.c}
@@ -1968,9 +1964,7 @@ CpkPlayStatus result = CPK_GetPlayStatus(movie);
 @endcode
 
 @@ CPK_GetTime
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
-
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+Returns the movie's time in units of its header's time_scale_film: a picture's number while each lasts one unit, and the movie's length at its end. It doesn't move during a pause.
 
 ### Example
 @code{.c}
@@ -1979,9 +1973,9 @@ int32_t result = CPK_GetTime(movie);
 @endcode
 
 @@ CPK_Init
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Returns true: libsgl's movies need nothing started.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+They are codec/film.h's (libcodec), with a movie's memory in the work area CPK_CreateGfsMovie takes. A program calls CPK_VblIn in every V-blank and CPK_Task once a frame. The sound needs Janus's sound driver (scsp_sound_init); without it a movie plays silent. One movie plays at a time.
 
 ### Example
 @code{.c}
@@ -1989,9 +1983,7 @@ bool result = CPK_Init();
 @endcode
 
 @@ CPK_IsDispTime
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
-
-@return A bool; nothing in libsgl gives it a meaning yet.
+Returns true when a decoded picture's time has come. The program shows it and calls CPK_CompleteDisp.
 
 ### Example
 @code{.c}
@@ -2000,9 +1992,7 @@ bool result = CPK_IsDispTime(movie);
 @endcode
 
 @@ CPK_Pause
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkPauseCmd. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
-
-@return A bool; nothing in libsgl gives it a meaning yet.
+Pauses the movie at once (CPK_PAUSE_ON_AT_ONCE) or after the next key frame is shown (CPK_PAUSE_ON_KEYFRAME), or goes on with it (CPK_PAUSE_OFF). Returns true, or false for a movie that hasn't started or has ended, where nothing changes. With sound, going on reads the disc again, some 20 V-blanks.
 
 ### Example
 @code{.c}
@@ -2013,9 +2003,7 @@ bool result = CPK_Pause(movie, arg1);
 @endcode
 
 @@ CPK_PreloadHeader
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
-
-@return An int32_t; nothing in libsgl gives it a meaning yet.
+Reads the movie's header, waiting for the disc, and returns the bytes read, whole sectors of 2048, or 0 when it can't be read or isn't a movie libsgl plays. The movie stays stopped.
 
 ### Example
 @code{.c}
@@ -2024,7 +2012,7 @@ int32_t result = CPK_PreloadHeader(movie);
 @endcode
 
 @@ CPK_SetColor
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkColorType. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Chooses the pictures' color depth before CPK_Start: CPK_COLOR_15BIT, 2 bytes a pixel, 8000H and 5 bits each of blue, green and red, or CPK_COLOR_24BIT, 4 bytes a pixel, 80H, blue, green and red. 24 bits need a work area of CPK_24WORK_BSIZE; with a smaller one the movie stays at 15.
 
 ### Example
 @code{.c}
@@ -2035,7 +2023,7 @@ CPK_SetColor(movie, arg1);
 @endcode
 
 @@ CPK_SetDecodeAddr
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, a void * and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Says where the pictures are decoded, and the bytes from a line to the next, both multiples of 4. Only the pixels are written, each picture over the one before.
 
 ### Example
 @code{.c}
@@ -2047,7 +2035,7 @@ CPK_SetDecodeAddr(movie, arg1, arg2);
 @endcode
 
 @@ CPK_SetPan
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets the pan of a mono movie's sound, the SCSP's DIPAN: 0 the center, 1 to 15 to the right and 17 to 31 to the left. A stereo movie has each channel on its side.
 
 ### Example
 @code{.c}
@@ -2058,7 +2046,7 @@ CPK_SetPan(movie, arg1);
 @endcode
 
 @@ CPK_SetSpeed
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, an int32_t and a bool. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets how fast a movie with no sound plays, in 1024ths: 1024 is the normal speed, and so are 0 and what is below it. Set to another speed before its sound starts, a movie with sound plays silent; once it sounds nothing changes. The third argument, the sound at another speed, isn't used.
 
 ### Example
 @code{.c}
@@ -2070,7 +2058,7 @@ CPK_SetSpeed(movie, arg1, arg2);
 @endcode
 
 @@ CPK_SetVolume
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Sets the volume of the movie's sound, 0 (none) to 7 (the loudest, and a new movie's), 6 dB a step.
 
 ### Example
 @code{.c}
@@ -2081,7 +2069,7 @@ CPK_SetVolume(movie, arg1);
 @endcode
 
 @@ CPK_Start
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Starts the movie from its first picture: the state is CPK_STAT_PLAY_START, and CPK_Task does the rest. After the end it plays again.
 
 ### Example
 @code{.c}
@@ -2090,7 +2078,7 @@ CPK_Start(movie);
 @endcode
 
 @@ CPK_Stop
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Stops the movie: the state is CPK_STAT_PLAY_END and the time stays as it was. The drive and the sound are free.
 
 ### Example
 @code{.c}
@@ -2099,7 +2087,7 @@ CPK_Stop(movie);
 @endcode
 
 @@ CPK_Task
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Does the movie's work, once a frame or more: reads the disc into the ring buffer, gives the sound driver its samples, decodes the next picture and moves the state on.
 
 ### Example
 @code{.c}
@@ -2108,7 +2096,7 @@ CPK_Task(movie);
 @endcode
 
 @@ CPK_VblIn
-Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Counts a V-blank, the time of a movie with no sound. The program calls it in every V-blank, from slIntFunction's function for instance.
 
 ### Example
 @code{.c}
@@ -2377,16 +2365,16 @@ The value 1: a zoom level constant; libsgl's code doesn't use it.
 The value 2: a zoom level constant; libsgl's code doesn't use it.
 
 @@ _Mono
-The value 0: a sound format constant for mono; libsgl's code doesn't use it.
+The value 0 in PCM.mode: one channel.
 
 @@ _PCM16Bit
-The value 0: a sound format constant for 16-bit PCM; libsgl's code doesn't use it.
+The value 0 in PCM.mode: samples of 16 bits.
 
 @@ _PCM8Bit
-The value 16: a sound format constant for 8-bit PCM; libsgl's code doesn't use it.
+The value 16 in PCM.mode: samples of 8 bits.
 
 @@ _Stereo
-The value 128: a sound format constant for stereo; libsgl's code doesn't use it.
+The value 128 in PCM.mode: two channels, the samples of one after the other's.
 
 @@ bmNBG0
 The value 1: a bit-mask constant for NBG0; libsgl's code doesn't use it.
@@ -2494,34 +2482,34 @@ A 32-bit signed integer type (int32_t) used throughout libsgl for fixed-point co
 A typedef for an array of four uint16_t values, representing a Gouraud colour table entry. slInitGouraud accepts a pointer to such an array.
 
 @@ PCM
-A structure describing one PCM sound channel's parameters: mode, channel, level, pan, pitch, and left/right effect level and select fields. slPCMOn, slPCMOff, slPCMParmChange, and slPCMStat operate on it.
+One sound: what slPCMOn plays it with, and slPCMParmChange changes. Its channel is what names it in slPCMOff, slPCMParmChange and slPCMStat.
 
 @@ PCM.mode
-A uint8_t member of PCM. In list.c it is set from the system's TV mode (_sgl_system.tv) when building a PCM entry.
+_Mono or _Stereo, with _PCM16Bit or _PCM8Bit.
 
 @@ PCM.channel
-A uint8_t member of PCM; libsgl's code doesn't read or write it.
+The number that names the sound: two sounds that play at once have different ones.
 
 @@ PCM.level
-A uint8_t member of PCM. In math.c it is initialised to SGL_MATRIX_START_LEVEL when building a default matrix entry.
+The volume, 0 to 127: its upper three bits count, 6 dB a step, and under 16 there is no sound.
 
 @@ PCM.pan
-An int8_t member of PCM; libsgl's code doesn't read or write it.
+The pan of a mono sound, -128 to 127: 0 is the middle, up to 127 takes the left output down, and below 0 the right one, 3 dB each 8. A stereo sound's channels go left and right whatever it is.
 
 @@ PCM.pitch
-A uint16_t member of PCM; libsgl's code doesn't read or write it.
+The slot's pitch as the SCSP has it: the octave in bits 14 to 11, signed, and the fraction in bits 9 to 0. 0 is 44100 Hz, 7000H 11025 Hz.
 
 @@ PCM.eflevelR
-A uint8_t member of PCM for the right-channel effect level; libsgl's code doesn't read or write it.
+Not used: what the effect fields do isn't measured.
 
 @@ PCM.efselectR
-A uint8_t member of PCM for the right-channel effect select; libsgl's code doesn't read or write it.
+Not used: what the effect fields do isn't measured.
 
 @@ PCM.eflevelL
-A uint8_t member of PCM for the left-channel effect level; libsgl's code doesn't read or write it.
+Not used: what the effect fields do isn't measured.
 
 @@ PCM.efselectL
-A uint8_t member of PCM for the left-channel effect select; libsgl's code doesn't read or write it.
+Not used: what the effect fields do isn't measured.
 
 @@ PDATA
 A structure describing a polygon model: a pointer to its vertex table and count, a pointer to its face table and count, and a pointer to its attribute table. slPutPolygon, slPutPolygonS, and slDispPolygon take a PDATA pointer.
@@ -3097,10 +3085,10 @@ A const uint16_t defined by the program; list.c uses it as the point limit for s
 A const uint16_t defined by the program; event.c uses it as the capacity of the work stack (RemainWork). SGL checks no capacity, so a take with a count past MaxWorks reads and writes past RemainWork.
 
 @@ PCM_WkSize
-A const uint32_t defined by the program; workarea.c sets it to 0, the size of the PCM work area.
+A const uint32_t the program defines (workarea.c: 0). Not read: the sounds' work area is in the sound RAM Janus's driver gives.
 
 @@ PCM_Work
-A const void * defined by the program; workarea.c sets it to NULL, the pointer to the PCM work area.
+A const void * the program defines (workarea.c: NULL). Not read, as PCM_WkSize.
 
 @@ Pbuffer
 A const void * defined by the program; polygon.c uses it as the placed buffer for model points (each 16 bytes) when slSynch transforms a model's vertices.
@@ -3549,7 +3537,7 @@ FIXED result = slConvert3Dto2DFX(arg1, arg2);
 @endcode
 
 @@ slCurColor
-Declared under SGL's name in sl_def.h (the print module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Chooses the palette number of what slPrint writes from then on: the argument's 4 low bits. It changes no register and nothing in VRAM. libsgl doesn't have slPrint, which isn't in the interface, so nothing reads it.
 
 ### Example
 @code{.c}
@@ -3584,9 +3572,9 @@ slDMACopy(src, dst, 256); slDMAWait();
 @endcode
 
 @@ slDec2Hex
-Declared under SGL's name in sl_def.h (the print module), taking an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Reads the argument's hexadecimal digits as decimal ones, digits above 9 too: 0x1999 gives 1999, 0xFF gives 165. Goes to gamemath's uint32_digits_decimal.
 
-@return An uint32_t; nothing in libsgl gives it a meaning yet.
+@return The number.
 
 ### Example
 @code{.c}
@@ -3720,7 +3708,7 @@ WORK *w = slGetWork();
 SGL exception: when the work count exceeds the capacity, SGL takes RemainWork[WorkCount - 1] read as a signed 16-bit index, leaves WorkCount - 1 and sets the work's next to NULL, rather than refusing a count above the capacity as libtask's take does.
 
 @@ slGouraudTblCopy
-Declared under SGL's name in sl_def.h (the polygon module), taking no arguments. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Copies the program's Gouraud tables to VDP1 VRAM, at slInitGouraud's table number times 8: from the first entry to the last one the last slSynch's drawing gave colors to, 8 bytes each. With no such polygon drawn it copies nothing. The CPU copies them, before the function returns.
 
 ### Example
 @code{.c}
@@ -3736,7 +3724,7 @@ slInitEvent();
 @endcode
 
 @@ slInitGouraud
-Declared under SGL's name in sl_def.h (the polygon module), taking a GOURAUDTBL (*), an uint32_t, an uint32_t and an uint8_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Starts the Gouraud shading that slPutPolygonX works out from its light. The arguments are the program's table of 4 colors for each shaded polygon, the most polygons it holds (which limits nothing), the Gouraud table number of its first entry (a VDP1 VRAM address divided by 8, as an ATTR's gstb), and a work buffer of one byte for each vertex of a model. It also goes back to the starting colors, slSetGouraudColor(C_RGB(31, 31, 31))'s. Goes to libmic3d's model_draw as its model_gouraud_t.
 
 ### Example
 @code{.c}
@@ -3749,7 +3737,7 @@ slInitGouraud(arg1, arg2, arg3, arg4);
 @endcode
 
 @@ slInitSound
-Declared under SGL's name in sl_def.h (the sound module), taking an uint8_t *, an uint32_t, an uint8_t * and an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Starts the sound, as SND_Init: the driver and the map given aren't read, and may be NULL. The program embeds Janus's driver, with saturn_add_sound_driver() in CMake.
 
 ### Example
 @code{.c}
@@ -3942,9 +3930,9 @@ slOverRB(1);
 @endcode
 
 @@ slPCMOff
-Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Stops the sound of the PCM's channel, if it plays.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return true, always.
 
 ### Example
 @code{.c}
@@ -3953,9 +3941,9 @@ bool result = slPCMOff(arg1);
 @endcode
 
 @@ slPCMOn
-Declared under SGL's name in sl_def.h (the sound module), taking a PCM *, a void * and an uint32_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Plays samples of the program's memory, signed and big-endian, on the PCM's channel, with its mode, level, pan and pitch. size is in bytes, both channels of a stereo sound together: all of the first one's samples, then all of the second one's. Two sounds play at a time. The memory is read while the sound plays, a piece in every vertical blank, so interrupts must be on.
 
-@return An int8_t; nothing in libsgl gives it a meaning yet.
+@return 0 or 1, the sound's place, or -2 when the channel already plays, two sounds do, or the driver isn't there.
 
 ### Example
 @code{.c}
@@ -3967,9 +3955,9 @@ int8_t result = slPCMOn(arg1, arg2, arg3);
 @endcode
 
 @@ slPCMParmChange
-Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Gives the sound of the PCM's channel the structure's level, pan and pitch as they are now, if it plays.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return true, always.
 
 ### Example
 @code{.c}
@@ -3978,9 +3966,9 @@ bool result = slPCMParmChange(arg1);
 @endcode
 
 @@ slPCMStat
-Declared under SGL's name in sl_def.h (the sound module), taking a PCM *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Whether the PCM's channel plays, from slPCMOn to the sound's end or slPCMOff.
 
-@return A bool; nothing in libsgl gives it a meaning yet.
+@return true while it plays.
 
 ### Example
 @code{.c}
@@ -4151,7 +4139,7 @@ slPutPolygonS(&model);
 @endcode
 
 @@ slPutPolygonX
-Adds a flat polygon model to the display list. Goes to libsgl's internal _sgl_model_add() with shading and depth enabled. The light argument is unused in the current implementation.
+Adds a model with a normal for each vertex to the display list, drawn as slPutPolygon draws it. Each of its polygons drawn with UseGouraud gets 4 colors in slInitGouraud's table, in the entry its ATTR's gstb numbers, from the second argument, the light's direction in the program's axes, and its vertices' normals. slGouraudTblCopy sends the table to VDP1 VRAM.
 
 ### Example
 @code{.c}
@@ -4448,7 +4436,7 @@ slSetFlatColor(arg1);
 @endcode
 
 @@ slSetGouraudColor
-Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Makes the 32 colors slPutPolygonX's Gouraud shading takes from one color: each channel of entry i is i + c - 31, where c is the color's, and 0 below that. Bit 15 is 0. slSetGouraudTbl and this one replace each other's.
 
 ### Example
 @code{.c}
@@ -4457,7 +4445,7 @@ slSetGouraudColor(arg1);
 @endcode
 
 @@ slSetGouraudTbl
-Declared under SGL's name in sl_def.h (the polygon module), taking an uint16_t *. libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+Makes the program's 32 colors the ones slPutPolygonX's Gouraud shading takes: entry 0 for a normal along the light, entry 31 for one against it. They are taken as they are, bit 15 included, and read when a model is drawn. slSetGouraudColor and this one replace each other's.
 
 ### Example
 @code{.c}

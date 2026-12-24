@@ -11,10 +11,12 @@ Description:  Test satasset against pixels this script writes: the C and header 
               (pcm, #84); and a .mid with its .sf2 into a song for Janus's sound driver, its warnings for more than
               32 voices at once and for more than the sound RAM the driver leaves (#107), in satasset_song.py; and
               any audio file into a QOA file, resampled and lowered (#50), in satasset_qoa.py; and a sound or a
-              song's instruments at the lowest rate that keeps them (#974), in satasset_rate.py.
+              song's instruments at the lowest rate that keeps them (#974), in satasset_rate.py; the same data as
+              a file for the disc (--disc, #913), in satasset_disc.py; and a tracker's
+              module into a song that sounds as libopenmpt plays it (#707), in satasset_module.py.
 Version:      0.9.0
 Created:      18-11-2026
-Modified:     24-12-2026 (#691: satasset_editors.py; #696: satasset_japanese.py); 22-12-2026 (#974: satasset_rate.py); 02-12-2026 (#352: frames on 20H bytes)
+Modified:     24-12-2026 (#691: satasset_editors.py; #696: satasset_japanese.py; #707: satasset_module.py; #913: satasset_disc.py); 22-12-2026 (#974: satasset_rate.py); 02-12-2026 (#352: frames on 20H bytes)
 Author:       Sebastian Toyos
 
 Why the reference is this script's own pixels: the PNGs are written here, so the words and indices they must
@@ -43,10 +45,12 @@ import sys
 import tempfile
 import zlib
 
+import satasset_disc
 import satasset_editors
 import satasset_font
 import satasset_japanese
 import satasset_mesh
+import satasset_module
 import satasset_qoa
 import satasset_rate
 import satasset_song
@@ -728,10 +732,12 @@ def main():
 
 		fails += satasset_mesh.check(run, tmp)
 		fails += satasset_font.check(run, tmp, write_png)
+		fails += satasset_disc.check(run, tmp, write_png)
 		fails += satasset_strings.check(run, tmp)
 		fails += satasset_japanese.check(run, tmp, write_png)
 		fails += satasset_editors.check(run, tmp, write_png)
 		fails += satasset_song.check(run, tmp)
+		fails += satasset_module.check(run, tmp)
 		fails += satasset_qoa.check(run, tmp, satasset)
 		fails += satasset_rate.check(run, tmp)
 		pcm_checks(run, tmp, fails)

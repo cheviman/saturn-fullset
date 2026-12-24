@@ -116,9 +116,10 @@
  *
  * 12 KB for the decoder, two frames (143 KB at 320x224 in 256 colours, 287 KB in RGB555), and the chunk being decoded.
  *
- * At 320x224 and 200 KB/s, on the native emulator and not yet on the console (tests/video_codec.py, #50): a frame
- * takes one SH-2 3 to 20 ms in the mean and 25 ms at most, or 2 to 13 ms split between the two, 17 ms at most. SCU
- * DMA copies it to VRAM in 4.6 ms (256 colours) or 5.9 ms (RGB555), memcpy() in 5.9 or 13.5.
+ * At 320x224 and 200 KB/s, on the native emulator (tests/video_codec.py, #50): a frame takes one SH-2 3 to 20 ms in
+ * the mean and 25 ms at most, or 2 to 13 ms split between the two, 17 ms at most. On a console, for a film whose whole
+ * picture moves: 17.5 ms in 256 colours and 20.4 in RGB555 in the mean, or 11.5 and 14.7 split; memcpy() puts it in VRAM
+ * in 5.8 ms (256 colours) or 16.6 (RGB555), SCU DMA in 6.1 or 10.2.
  */
 
 #ifndef _JANUS_CODEC_VIDEO_H_

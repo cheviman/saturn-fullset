@@ -18,10 +18,6 @@
 
 // 32 slots (ST-077-R2 p. 25, Figure 4.2); the pitch's and the pan's ranges (p. 73-74; p. 86, Table 4.28).
 #define SLOT_COUNT		32
-#define OCT_MIN			(-8)
-#define OCT_MAX			7
-#define FNS_MAX			1023
-#define PAN_MAX			31
 
 // SA is a 20-bit byte address in two words (ST-077-R2 p. 37).
 #define ADDRESS_LO_MASK		0xFFFF
@@ -303,8 +299,8 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 int32_t
 scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *play)
 {
-	if (feed == NULL || play == NULL || feed->playing || play->oct < OCT_MIN || play->oct > OCT_MAX ||
-	    play->fns > FNS_MAX || play->pan > PAN_MAX) {
+	if (feed == NULL || play == NULL || feed->playing || play->oct < SCSP_SOUND_OCT_MIN || play->oct > SCSP_SOUND_OCT_MAX ||
+	    play->fns > SCSP_SOUND_FNS_MAX || play->pan > SCSP_SOUND_PAN_MAX) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 	// What isn't written has to be clear before it's heard.

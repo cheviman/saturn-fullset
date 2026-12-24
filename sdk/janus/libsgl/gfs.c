@@ -1,10 +1,11 @@
 /**
  *    Name:         gfs.c
- *    Description:  SGL's files of the disc by their place in a folder (#932): GFS_Init, GFS_NameToId, GFS_Load,
- *                  GFS_Open, GFS_Close and GFS_GetFileSize, from spec/sgl/cd.md
- *    Version:      0.1.0
+ *    Description:  SGL's files of the disc by their place in a folder (#932, #933): GFS_Init, GFS_NameToId, GFS_Load,
+ *                  the folders, and the open files, from spec/sgl/cd.md
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     24-12-2026 (0.2.0: GFS_LoadDir, GFS_SetDir, GFS_GetDirInfo, GFS_Fread, GFS_Seek, GFS_Tell, GFS_IsEof,
+ *                  GFS_ByteToSct and GFS_GetFileInfo, #933)
  *    Author:       Sebastian Toyos
  *
  *    The folder is read by Janus's walk of the ISO 9660 records (cdfs_filelist_walk_all), and a file's bytes by its
@@ -168,6 +169,84 @@ GFS_NameToId(int8_t *name)
 	return GFS_ERR_NEXIST;
 }
 
+/* What the record's atr 1 on the last entry is for (cd.md, GFS_GetDirInfo, GFS_SetDir): the end of a table. A GfsDirTbl
+ * has no count of its own, and GFS_SetDir must know how many entries a table it is given holds: the entry past DIR1's
+ * five isn't there (GFS_GetDirInfo(5) is GFS_ERR_FID), and every one of a table never read is, all 24 (its
+ * GFS_GetDirInfo(0), GFS_Load(2) and GFS_Open(2) all answer). So the places go up to the first entry with the bit, or
+ * to the table's ndir with none. //? That SGL counts so isn't measured apart: it is what gives gfs.txt's and gfs2.txt's
+ * answers. */
+static int32_t
+_dir_count(const GfsDirTbl *table)
+{
+	for (int32_t i = 0; i < table->ndir; i++) {
+		if ((_record(table, i)->atr & GFS_ATR_LAST) != 0) {
+			return i + 1;
+		}
+	}
+
+	return table->ndir;
+}
+
+int32_t
+GFS_LoadDir(int32_t id, GfsDirTbl *table)
+{
+	const CdcFile * const file = _file(id);
+
+	if (file == NULL) {
+		return GFS_ERR_FID;
+	}
+
+	if ((file->atr & GFS_ATR_FOLDER) == 0) {
+		return GFS_ERR_DIR;
+	}
+
+	/* The walk reads the folder from its first sector and takes its length from its own record. A copy of its place:
+	 * the table may be the one in use, which the walk writes over. */
+	const cdfs_filelist_entry_t folder = {
+		.type = CDFS_ENTRY_TYPE_DIRECTORY,
+		.starting_fad = (fad_t)file->fad,
+		.size = (size_t)file->size
+	};
+	GfsDirMng dir = { .dirtbl = *table };
+
+	_dir_read(&dir, &folder);
+
+	/* Read into the table in use, the folder in use changes with the call (cd.md, GFS_LoadDir: from DIRBIG's 92
+	 * entries to the root's 16, F050.BIN, at place 52, isn't found before any GFS_SetDir). */
+	if (table->dir.dir_i == _gfs->curdir.dirtbl.dir.dir_i) {
+		_gfs->curdir.nfile = dir.nfile;
+	}
+
+	return dir.nfile;
+}
+
+int32_t
+GFS_SetDir(GfsDirTbl *table)
+{
+	/* //? Before GFS_Init isn't measured: there is no work area to keep the folder in. What it holds isn't checked
+	 * (cd.md): 0 for any table. */
+	if (_gfs != NULL) {
+		_gfs->curdir.dirtbl = *table;
+		_gfs->curdir.nfile = _dir_count(table);
+	}
+
+	return GFS_ERR_OK;
+}
+
+int32_t
+GFS_GetDirInfo(int32_t id, GfsDirId *info)
+{
+	const CdcFile * const file = _file(id);
+
+	if (file == NULL) {
+		return GFS_ERR_FID;
+	}
+
+	info->dirrec = *file;
+
+	return GFS_ERR_OK;
+}
+
 int32_t
 GFS_Load(int32_t id, int32_t offset, void *buffer, int32_t size)
 {
@@ -278,4 +357,115 @@ GFS_GetFileSize(GfsHn handle, int32_t *sector_size, int32_t *sectors, int32_t *l
 	if (last_size != NULL) {
 		*last_size = handle->flow.finfo.lstrm;
 	}
+}
+
+void
+GFS_GetFileInfo(GfsHn handle, int32_t *id, int32_t *file_number, int32_t *size, int32_t *attribute)
+{
+	if (handle == NULL) {
+		return;
+	}
+
+	const GfsFinfo * const file = &handle->flow.finfo;
+
+	/* Any of them can be NULL (cd.md). */
+	if (id != NULL) {
+		*id = file->fid;
+	}
+
+	if (file_number != NULL) {
+		*file_number = file->finfo.fn;
+	}
+
+	if (size != NULL) {
+		*size = file->finfo.size;
+	}
+
+	if (attribute != NULL) {
+		*attribute = file->finfo.atr;
+	}
+}
+
+int32_t
+GFS_ByteToSct(GfsHn handle, int32_t bytes)
+{
+	/* Rounded up, as a 32-bit number without a sign (cd.md: -2048 gives 2097151). */
+	const uint32_t sector = (uint32_t)handle->flow.finfo.sctsz;
+
+	return (int32_t)(((uint32_t)bytes + (sector - 1)) / sector);
+}
+
+int32_t
+GFS_Tell(GfsHn handle)
+{
+	return handle->flow.sct;
+}
+
+bool
+GFS_IsEof(GfsHn handle)
+{
+	return (handle->flow.sct == handle->flow.finfo.nsct);
+}
+
+int32_t
+GFS_Seek(GfsHn handle, int32_t offset, int32_t origin)
+{
+	int32_t from;
+
+	switch (origin) {
+	case GFS_SEEK_SET:
+		from = 0;
+		break;
+	case GFS_SEEK_CUR:
+		from = handle->flow.sct;
+		break;
+	case GFS_SEEK_END:
+		from = handle->flow.finfo.nsct;
+		break;
+	default:
+		return GFS_ERR_ORG;
+	}
+
+	/* From the start to the end, both in; the place stays after an error (cd.md). In 64 bits, so no offset wraps
+	 * back into the file. */
+	const int64_t place = (int64_t)from + offset;
+
+	if ((place < 0) || (place > handle->flow.finfo.nsct)) {
+		return GFS_ERR_SEEK;
+	}
+
+	handle->flow.sct = (int32_t)place;
+
+	return handle->flow.sct;
+}
+
+int32_t
+GFS_Fread(GfsHn handle, int32_t sectors, void *buffer, int32_t size)
+{
+	GfsFlow * const flow = &handle->flow;
+	const int32_t sectors_left = flow->finfo.nsct - flow->sct;
+	/* //? A number of sectors below 0 isn't measured: none. */
+	const int32_t taken = (sectors <= 0) ? 0 : ((sectors < sectors_left) ? sectors : sectors_left);
+
+	if (taken == 0) {
+		return 0;
+	}
+
+	/* The bytes those sectors hold: the last one of the file only its own. */
+	const int32_t held = (taken == sectors_left) ?
+	    (((taken - 1) * flow->finfo.sctsz) + flow->finfo.lstrm) : (taken * flow->finfo.sctsz);
+	const int32_t length = (size < held) ? size : held;
+
+	/* A buffer at an address that isn't a multiple of 4 is an address error inside SGL's (cd.md): Janus's read takes
+	 * any. //? The error of a read that fails isn't measured: the place stays. //? A size of 0 or below isn't either:
+	 * nothing is written, and the place moves on by the sectors, as it does for any size. */
+	if ((length > 0) &&
+	    (cd_block_sectors_read((fad_t)(flow->finfo.finfo.fad + flow->sct), buffer, (uint32_t)length) != 0)) {
+		return GFS_ERR_CDRD;
+	}
+
+	/* On by the sectors, however many bytes were asked for (cd.md: 2 sectors with a size of 3000 moved on 2). */
+	flow->sct += taken;
+
+	return (length > 0) ? length : 0;
 }

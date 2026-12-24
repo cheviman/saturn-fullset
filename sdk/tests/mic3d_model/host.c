@@ -4,9 +4,10 @@
  *                  options from stdin, draws each into a list of its own, and prints the points placed and every
  *                  command written, word by word, for the script to compare with what mic3d/model_draw.h's arithmetic
  *                  gives
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      09-12-2026
- *    Modified:     22-12-2026 (0.3.0: the matrix's rotation given transposed, #670)
+ *    Modified:     24-12-2026 (0.4.0: the points' normals and the faces' Gouraud tables, #933)
+ *                  22-12-2026 (0.3.0: the matrix's rotation given transposed, #670)
  *                  15-12-2026 (0.2.0: the limits' options, near_whole, near_clip_fraction and near_clip_window,
  *                  #543, #545)
  *                  09-12-2026
@@ -25,8 +26,9 @@
  *        limits near_whole near_clip_fraction window_given left top right bottom
  *        light given x y z
  *        cue given near range_log2 levels_log2 table
+ *        gouraud given x y z first       (the colour of level i is GOURAUD_COLOR + i)
  *        stride own          (own 0: every face takes the first attribute record)
- *        points n            then n lines: x y z
+ *        points n            then n lines: x y z, and with gouraud given its normal's nx ny nz
  *        faces n             then n lines: nx ny nz a b c d
  *        attributes n        then n lines: plane options texture pmod colr grda ctrl
  *        textures n          then n lines: srca size
@@ -34,6 +36,7 @@
  *    stdout, for each model:
  *        P k vx vy vz x y    each point placed (vx, vy, vz 8 hex digits, x and y 4)
  *        C key w0 ... w15 puts   each command taken, in order, and how many times put was called on it
+ *        G count w0 ...      with gouraud given: the tables model_draw counts and the words of all GOURAUD_TABLES
  *        end
  */
 
@@ -70,12 +73,17 @@
 #define BIT_LIGHT		0x20
 #define BIT_CUE			0x40
 #define BIT_NEAR_CLIP		0x80
+#define BIT_GOURAUD		0x08
 #define BIT_DOUBLE		0x02
 /* A texture record: a pad word, then CMDSRCA's and CMDSIZE's. */
 #define TEXTURE_BYTES		6
 #define TEXTURE_WORDS_AT	2
 /* What the pads hold. */
 #define PAD_BYTE		0x5A
+/* The Gouraud tables a model's faces can number, from the given first one, and the colour of level 0. */
+#define GOURAUD_TABLES		16
+#define GOURAUD_COLOR		0xC000
+#define GOURAUD_COLORS		32
 
 static const model_attribute_layout_t _layout = {
 	.plane_at = AT_PLANE,
@@ -90,10 +98,14 @@ static const model_attribute_layout_t _layout = {
 	.ctrl_at = AT_CTRL,
 	.pmod_at = AT_PMOD,
 	.colr_at = AT_COLR,
-	.grda_at = AT_GRDA
+	.grda_at = AT_GRDA,
+	.gouraud = BIT_GOURAUD
 };
 
 static fix16_vec3_t _points[POINTS_MAX];
+static fix16_vec3_t _normals[POINTS_MAX];
+static uint8_t _levels[POINTS_MAX];
+static uint16_t _tables[GOURAUD_TABLES * MODEL_DEPTH_CUE_TABLE_WORDS];
 static model_point_t _placed[POINTS_MAX];
 static uint8_t _faces[FACES_MAX * FACE_BYTES] __attribute__((aligned(4)));
 static uint8_t _attributes[FACES_MAX * ATTRIBUTE_BYTES] __attribute__((aligned(4)));
@@ -174,6 +186,7 @@ main(void)
 		int64_t near_whole, near_clip_fraction, window_given, left, top, right, bottom;
 		int64_t light_given, lx, ly, lz;
 		int64_t cue_given, cue_near, cue_range, cue_levels, cue_table;
+		int64_t gouraud_given, gx, gy, gz, gouraud_first;
 		int64_t own, transposed;
 		uint32_t points, faces, attributes, textures;
 
@@ -204,6 +217,10 @@ main(void)
 		    &cue_range, &cue_levels, &cue_table) != 5)) {
 			return 1;
 		}
+		if (!_read("gouraud") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &gouraud_given, &gx,
+		    &gy, &gz, &gouraud_first) != 5)) {
+			return 1;
+		}
 		if (!_read("stride") || (scanf("%" SCNd64, &own) != 1)) {
 			return 1;
 		}
@@ -218,6 +235,12 @@ main(void)
 				return 1;
 			}
 			_points[k] = (fix16_vec3_t){ .x = (fix16_t)x, .y = (fix16_t)y, .z = (fix16_t)z };
+			if (gouraud_given) {
+				if (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64, &x, &y, &z) != 3) {
+					return 1;
+				}
+				_normals[k] = (fix16_vec3_t){ .x = (fix16_t)x, .y = (fix16_t)y, .z = (fix16_t)z };
+			}
 		}
 
 		memset(_faces, PAD_BYTE, sizeof(_faces));
@@ -303,7 +326,17 @@ main(void)
 			.layout = &_layout,
 			.textures = _textures,
 			.texture_bytes = TEXTURE_BYTES,
-			.texture_words_at = TEXTURE_WORDS_AT
+			.texture_words_at = TEXTURE_WORDS_AT,
+			.normals = gouraud_given ? _normals : NULL
+		};
+		const fix16_vec3_t gouraud_light = { .x = (fix16_t)gx, .y = (fix16_t)gy, .z = (fix16_t)gz };
+		uint16_t gouraud_colors[GOURAUD_COLORS];
+		model_gouraud_t gouraud = {
+			.light = &gouraud_light,
+			.colors = gouraud_colors,
+			.levels = _levels,
+			.tables = _tables,
+			.first = (uint16_t)gouraud_first
 		};
 		const model_window_t window = { (int16_t)left, (int16_t)top, (int16_t)right, (int16_t)bottom };
 		const model_view_t view = {
@@ -321,10 +354,15 @@ main(void)
 			.near_clip_window = window_given ? &window : NULL,
 			.light = light_given ? &light : NULL,
 			.depth_cue = cue_given ? &cue : NULL,
+			.gouraud = gouraud_given ? &gouraud : NULL,
 			.placed = _placed
 		};
 		const model_list_t list = { .take = _take, .put = _put, .list = NULL };
 
+		for (uint32_t i = 0; i < GOURAUD_COLORS; i++) {
+			gouraud_colors[i] = (uint16_t)(GOURAUD_COLOR + i);
+		}
+		memset(_tables, PAD_BYTE, sizeof(_tables));
 		memset(_placed, PAD_BYTE, sizeof(_placed));
 		for (uint32_t n = 0; n < COMMANDS_MAX; n++) {
 			for (uint32_t w = 0; w < COMMAND_WORDS; w++) {
@@ -347,6 +385,13 @@ main(void)
 				printf(" %04X", (unsigned int)_list.words[n][w]);
 			}
 			printf(" %" PRIu32 "\n", _list.puts[n]);
+		}
+		if (gouraud_given) {
+			printf("G %" PRIu32, gouraud.count);
+			for (uint32_t w = 0; w < (GOURAUD_TABLES * MODEL_DEPTH_CUE_TABLE_WORDS); w++) {
+				printf(" %04X", (unsigned int)_tables[w]);
+			}
+			printf("\n");
 		}
 		printf("end\n");
 	}

@@ -1,7 +1,9 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
+	cinepak.c \
 	drive.c \
+	film.c \
 	qoa_feed.c \
 	qoa.c \
 	qoa_sh2.sx \
@@ -10,6 +12,8 @@ LIB_SRCS:= \
 	video_play.c
 
 INSTALL_HEADER_FILES:= \
+	./:cinepak.h:./codec/ \
+	./:film.h:./codec/ \
 	./:qoa.h:./codec/ \
 	./:stream.h:./codec/ \
 	./:video.h:./codec/ \

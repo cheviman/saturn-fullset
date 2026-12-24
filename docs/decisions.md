@@ -16475,3 +16475,157 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   `smpc_test` shows the damage without it.
 - **libgame2d asks for it**: endFrame reads after the change, and after copies whose length is the game's. Pong's frames are
   the same with and without it.
+
+### Neither SH-2 waits on a notification's flag alone (#992) (24-12-2026)
+
+- **What failed:** a program that clears FTCSR.ICF in the window between its read as 1 and the write loses the other
+  CPU's notification, and `cpu_jobs_wait_all()` or the slave's wait never ended.
+- **Decided:** both waits look, every 256 turns, at what the notification stands for: the shared counts of jobs queued
+  and done, uncached. The flag stays the fast way.
+- **Measured** (`notify_lost.py`): with the look both waits end by themselves; the control, the waits before it, had to
+  be ended by the disc. A clear that finds the flag at 0 keeps a notification in 1,000 of 1,000 and the window lost none
+  in 1,000 on the native; a second clear loses it in 1,000 of 1,000. //? The console's own window: the disc's "window",
+  "again" and "sweep" lines.
+
+### A background read's struct can go away: cd_read_wait() and cd_read_release() (#994) (24-12-2026)
+
+- **Decided:** the wait is by the engine's clock, in fields, not by TVSTAT, whose VBLANK stays 1 with the display off. In
+  it the sectors are taken as they come, with no window. At its limit the read is cancelled and told.
+- **Found:** `cd_read_cancel()` left the engine with the program's struct until its next command, which may come after the
+  update that told it. It holds one of its own (`_gone`) from the cancel.
+- **Measured** (`cd_read_wait.py`): 7 cases, no call after any; the control is called from the dead stack.
+
+### A tick of a background read runs at copy_level whole (#996) (24-12-2026)
+
+- **Measured** (`cd_read_hblank.py`, 20,300 lines a part): an H-blank-in handler's worst delay is 144 cycles with no read.
+  During one it was 2,832 to 3,144 with the DMAC's copy, 94 to 143 lines lost, and 24,576 with the CPU's, 582 lost.
+- **Why the long ones:** not the CPU's mask. A tick (level 15) that stopped the H-blank-in handler itself held every
+  other SCU interrupt, which the BIOS's trampoline keeps masked in IMS until the handler returns: 24,740 cycles in
+  `--events`. Lowering the steps to `copy_level` alone left 641 lines lost with the CPU's copy.
+- **Decided:** the steps run at `copy_level`, never below the mask of what the tick stopped, and a tick that stopped a
+  handler above `copy_level` comes back 20 us later, 25 times at most. `cpu_frt.c` reads SR from what the interrupt pushed
+  (SH7604 table 4.11).
+- **Now:** no line lost with either copy, 828 cycles (31 us) at worst, what is left at level 15. `cd_read.py` passes with
+  the same hashes, no frame missed, the three reads within 60 us of their 4.5 s.
+- //? The console, where the A-bus makes each step longer.
+
+### crash_slave_hold sweeps its compare (#966) (24-12-2026)
+
+- The native holds SF for SNDOFF's 30 us, as ST-169-R1 says (table 2.1, p. 12). What moved was how long the slave takes
+  to its command: over 64 FRT ticks in one layout with its cache empty, under 24 with it warm. The disc tries every 8 ticks from
+  16 until one falls inside.
+
+### The ready sectors are counted, not asked for again (#963) (24-12-2026)
+
+- `_range_read()` keeps Get Sector Number's count, one less for each sector taken, and asks at 0.
+- **Measured** (`cd_load.py --disc sectors`, native): 2,822 commands before, none of the sectors taken without one; 2,820
+  now, 2 taken without. The native's drive gives sectors slower than the program takes them, so no time changes there. //? The
+  console from a fast drive (the SAROO).
+
+### A slot's pitch while it plays (#999) (24-12-2026)
+
+- **Decided:** one command, CHANGE, with up to 4 slots' changes, each a pitch, a level and place, or both: the 32 slots'
+  go in 8 of the queue's 15 commands. A longer queue was the other way: it takes sound RAM from every program, and its
+  entries of 16 words would go mostly empty. The call queues all of its changes or none.
+- The slot's $10 is written alone, in one word, so its address goes on: no key, no click. The driver's version stays 4,
+  as FEED's commands left it: a song uses nothing of this.
+- **Measured** (`sound_pitch.py`): each step's frequency within 0.1% of OCT and FNS's ratio, no jump past the sine's own
+  slope in 33 changes, 30 of them a slide; the control, the sample played again at each pitch, clicks.
+- TL has no ramp: a change of level is a step of the wave, as it always was.
+
+### slIntFunction's record is of a native whose V-blank-out came a line late (#551) (24-12-2026)
+
+- **Cause:** chevoz#297 (18-12) raised the V-blank-out in the blank's last line, as the console does (VCNT 511 in the
+  handler, #604): 64,904 cycles after the V-blank-in, not 66,612. One disc, two natives: 38807ca gives the record's
+  lines, 3e5de41 stops at quick.
+- **Decided:** `sgl_system.py` takes 1,708 cycles, a line, from each function longer than a line: each ends as far from
+  the V-blank-out as the record's. The six runs pass, least margin 1,168 cycles.
+- **Dead:** the CEF guard as the cause. EDSR isn't read in any field of the run.
+- //? `spec/sgl/records/intf.txt` and system.md's 66,612 taken again on today's native (spec side).
+
+### dispoff and perf_meter work around no FRT without TEMP (#853) (24-12-2026)
+
+- perf_meter.py: a read of FRC that goes back is a failure, no figure is excused by one. None of 20,000 on the native,
+  with the script before and after. dispoff reads FRC once: phases of 5,001.1 ms, of 5,000.
+
+### Round n24, lane tools (24-12-2026)
+
+- **A looped sample that has to be converted goes to the nearest rate one turn of its loop is a whole number of samples
+  at (#986).** 1000 samples at 48 kHz are 918.75 at 44,100 Hz, so it goes to 44,064 Hz and 918. Replaces what the "converted
+  WAV" note (~line 5650) says, that its loop is refused. A mono WAV that is taken as it is still gives no `_LOOP_START`.
+- **satvideo's default picture rate is 170 KB/s, not 200 (#985)** (the notes ~6047, 6051 and 6116 say 200). 200 with sound
+  asks 117.2 sectors a second of the console's measured 117.9: nothing to spare. Quality, 200 to 170: film p8 SSIM 0.9119 to
+  0.9049, a fractal the same 0.9594, cuts the same. The warning starts at 5 % of the drive to spare; the 5 % is ours,
+  not measured (`//?` in satvideo.c).
+- **satvideo's threads (#987)**: each frame's blocks and codebooks are shared out, the results joined in block order, so the
+  file is the same for any number of threads. 8 s of video on 32 logical cores: 31.1 s with 1 thread, 10.3 with 4, 6.3 with
+  8, 6.0 with 16, 5.9 with 32.
+- **The video player catches up from 4 blocks behind, not at once (#984)**: after a pause of the drive's it was late on 27
+  frames of 150 by up to 56 ms; now 19 by up to 45. With 3 blocks the sound could run 0.2 s ahead once another read had
+  the drive, so 4. Another read stops the picture, not the sound; on PAL 90 frames of 90 are within -7.0 and +17.2 ms.
+- **What a package's emulator embeds is told by its CMake targets' sources (#878)**: chevoz lists the font files among
+  chevoz's sources, so emu_licenses.py finds their licences as it finds any other third party's.
+- **satdisc's order is a list of paths, first the program (#912)**: the directories' records can't be reordered (ECMA-119 9.3
+  sorts them), only the extents. The program stays first unless the order names it, since the BIOS reads it before
+  anything. What the order saves isn't measured: the native charges no seek by distance (cheviman/saturn-chevoz#284).
+- **A converted asset for the disc is `saturn_asset_file`, not a word of `saturn_add_asset` (#913)**: that one is called after
+  `saturn_add_disc`, whose files are already declared; the file goes in FILES or COMPRESSED as saturn_qoa_file's does, and
+  its header reaches the program through saturn_add_disc. One file an asset, the arrays aligned to 4 bytes, the pixels
+  first; a mesh's characters last. polygon_t has 2 bytes after its flags (indices_t is on 4), which the compare against the
+  compiler's bytes found.
+- **The size report reads the linked ELF, its map and the DWARF, not the objects (#692)**: with LTO the objects say nothing.
+  Bytes with no symbol (an asset GCC copied among the constants) are listed as "Not counted", and a budget on them warns.
+- **The frames of a pull request run on self-hosted runners with a BIOS, or not at all (#690)**: a disc boots through the
+  BIOS, never uploaded to GitHub (#722). `JANUS_FRAME_RUNNERS` lists them; GitHub's own runners only test the report and
+  the comment on frames made there. The pictures go to a branch, `frame-reports`, since GitHub's API takes no attachment.
+  A fork's pull request runs its own copy of the workflow, so what keeps it off those machines is the repository's setting
+  "Require approval for all external contributors", not the workflow's condition.
+
+### #935: what the verdict of a program with sound compares (PROPOSED, the default taken here; Sebas may change it) (24-12-2026)
+Ours is another sound driver (#13, #106), so sound RAM and the SCSP's slots can't be equal. A program with the sound
+driver is EQUAL when:
+1. VDP1 VRAM, VDP2 VRAM, color RAM and both chips' registers are equal at the frames compared, as for any program;
+2. what the program reads back is equal: returns, slPCMStat, the drive's state (CDC_GetCurStat), with the ends of the
+   sounds left out (SGL ends none before frame 25; ours ends with its samples);
+3. the audio is the same sound: each sound found by its samples and in its order, starting within 15 frames of SGL's (ours
+   waits for its ring to be cleared, 7 to 13 frames the first time), at the same level within 0.5 dB on each side, and
+   without a gap or repeated block. Not sample against sample from a common start: the two drivers start at other times.
+A sound level or band the program draws (SND_GetAnlTlVl) is compared only once it is measured.
+
+### #935: libsgl's sound (24-12-2026)
+- Sega's driver, map and work area are accepted and not read. SND_ChgMap only waits. The program must embed ours.
+- slPCMOn's sound ends with its samples: SGL's minimum of 25 frames is its driver's, not a behavior a program could want.
+- Two voices, slots 0-1 and 2-3, as pcm.txt has them. A movie (CPK) plays on slot 0, SGL's too: it takes the slot from a
+  PCM sound, which then says it ended.
+- Undefined on purpose, so a program that calls them doesn't link: SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl,
+  SND_GetAnlHzVl, SND_ChgEfct, SND_MoveData.
+
+### #936: movies (24-12-2026)
+- The decoder's bounds are the caller's (`width_max`, `height_max`, `codec_film_output_set`'s lines). CPK_SetDecodeAddr
+  gives a line's size and no height, so there the size is the program's responsibility, as with SGL.
+- A movie waits for the drive to be some sectors ahead before its first picture, and re-reads after a pause with sound.
+
+### #486: what of the frame isn't copied (24-12-2026)
+The two SMPC registers' protocol (MINIT 6500/6504), the SCU mask's sequence inside the handlers, and SGL's own H-blank-in
+and sprite-end handlers are SGL's insides: no program sees them. The writes a program can see are SGL's, in its order.
+
+### A tracker's module is a song, played at build time (#707, 24-12-2026)
+
+- **satasset plays the module and writes the song image; the 68000 has no second player.** The driver keeps one format, the
+  game one API, and every effect is a pitch, a level or a key at a time. The cost is the events' size: `song.it` of the test,
+  3.3 s a time and held twice round, is 3,252 bytes with its samples (`--rate auto`). A per-tick player on the driver would have needed each format's rules on it.
+- **Reference: libopenmpt 0.7.3's render** (measured; no player's code was read). It keeps FastTracker 2's rules only for a file
+  whose tracker name is "FastTracker v2.00   " with its title padded with spaces, and Scream Tracker 3's only with a click
+  removal byte and sample places in it: a test module without them is played by other rules.
+- **Two events, format 4:** LOOP (where a play with the loop goes back to) and ONCE (where one without it stops). A row is the
+  same the second time only with the same speed, tempo, volumes, places and notes still sounding on the same slots. Compared
+  with every time round before and not the last alone: an IT's notes that fade under the new ones swap slots at every other one.
+  Four times round at most, then a warning. `//?` A tremolo's and a panbrello's wave isn't in the comparison.
+- **Dead: comparing the row alone.** The first `song.it` looped as its first time round, 22 ms and more out in its second.
+- **Refused and not approximated:** glissando, surround, filters, random, the finetune in a pattern, sustain loops of a sample,
+  an instrument changed under a note (all but an IT's). There-and-back loops are written out forward: LPCTL 3's turn isn't
+  measured on the console.
+- **Tolerances:** 2 cents, 0.5 dB, 2 dB a side, a driver's tick (256 samples) plus 32. FNS steps 1.7 cents at an octave's foot,
+  TL 0.376 dB, DIPAN 3 dB; the line between two points costs a sine of 32 points a turn 0.03 dB.
+- **`//?` Under OCT 0 the native drops FNS's low bits** (`finc = ((0x400 + FNS) << 7) >> fsft`, 10 bits of fraction): a tone asked at
+  621.43 Hz (OCT -2, FNS 823) sounds at about 620.4. ST-077-R2 p. 73 gives the pitch with all of FNS. Not measured on the console.

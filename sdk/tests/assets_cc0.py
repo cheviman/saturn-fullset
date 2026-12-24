@@ -9,7 +9,7 @@ Version:      0.1.4
 Created:      25-11-2026
 Modified:     25-11-2026, 13-12-2026 (0.1.1: compare_builds.txt, a disc list, is not an asset, #743),
               14-12-2026 (0.1.2: font files are assets too: .bdf, .ttf, .otf, #751), 22-12-2026 (0.1.3: math_sh2.txt),
-              24-12-2026 (0.1.4: the files of Tiled, LDtk and Aseprite, #691)
+              24-12-2026 (0.1.4: the files of Tiled, LDtk and Aseprite, #691; trackers' modules, #707)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #42): the list is the record of where each asset came from and under which
@@ -28,7 +28,7 @@ from pathlib import Path
 # (compare_builds.py's disc list, #743; host.py's record of the SH-2's lines, #27), not assets.
 ASSET_EXTENSIONS = (".png", ".wav", ".obj", ".mtl", ".po", ".txt", ".tga", ".bmp", ".pcm", ".raw", ".mid", ".sf2",
 	".bdf", ".ttf", ".otf", ".tmj", ".tsj", ".tmx", ".tsx", ".ldtk",
-	".ldtkl", ".ase", ".aseprite")
+	".ldtkl", ".ase", ".aseprite", ".mod", ".xm", ".s3m", ".it")
 NOT_ASSETS = ("CMakeLists.txt", "compare_builds.txt", "math_sh2.txt")
 
 
