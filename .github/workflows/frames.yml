@@ -1,0 +1,147 @@
+# Name:         frames.yml
+# Description:  A pull request whose frames changed gets a comment with the expected, obtained and diff pictures (#690):
+#               ci_checks.py's frame checks on each platform that has a BIOS, then sdk/tests/frame_comment.py. And on
+#               GitHub's own runners, on the three systems, what those two make of frames of their own, with no BIOS.
+# Version:      0.1.0
+# Created:      24-12-2026
+# Modified:     24-12-2026
+# Author:       Sebastian Toyos
+#
+# Where the frames run: a disc boots through the console's BIOS, which is never uploaded to GitHub in any form
+# (sdk.yml), so not on GitHub's runners. They run on self-hosted ones, each with the BIOS in a folder of its own, which
+# the repository's variable JANUS_FRAME_RUNNERS lists (Settings > Secrets and variables > Actions > Variables), one
+# object a platform:
+#   [{"platform": "windows-x64", "runs-on": ["self-hosted", "Windows", "janus-bios"]},
+#    {"platform": "linux-x64", "runs-on": ["self-hosted", "Linux", "janus-bios"]},
+#    {"platform": "macos-x64", "runs-on": ["self-hosted", "macOS", "janus-bios"]}]
+# With no variable the frames and the comment are skipped. Each runner has CMake, Ninja, a C and C++ compiler that
+# CMake finds with Ninja, Python 3 (as python) and git, and in its .env file, beside its run script:
+#   JANUS_BIOS_DIR     the folder with the BIOS files, as ci_checks.py's --bios-dir takes it
+#   SATURN_TOOLCHAIN, SATURN_M68K_TOOLCHAIN   the sh2eb-elf and m68k-elf toolchains' folders (sdk/toolchain/README.md)
+#
+# Only for a pull request from a branch of this repository: one from a fork is anybody's code, and its token can't write
+# the comment. Its frames are run by hand, once read (sdk/README.md). The condition below is not what keeps a fork off
+# our machines: GitHub runs a pull request's own copy of this file, which can drop it. What does is the repository's
+# setting that a fork's run waits for our approval, "Require approval for all external contributors" (Settings > Actions
+# > General), which has to be on before a self-hosted runner is registered.
+
+name: Frames
+
+on:
+  pull_request:
+    paths:
+      - sdk/**
+      - tools/**
+      - emu
+      - .github/workflows/frames.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's newer push cancels its older run: the comment is the last commit's.
+concurrency:
+  group: frames-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: report (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - name: Host tools
+        run: cmake -S tools -B build/tools -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/tools --config Release --parallel 4 --target janus
+      - name: The report and the comment, on frames made there
+        run: python sdk/tests/ci_checks.py --only "^frame_comment_test"
+
+  frames:
+    name: frames (${{ matrix.platform }})
+    if: >-
+      vars.JANUS_FRAME_RUNNERS != '' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(vars.JANUS_FRAME_RUNNERS) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      # As sdk.yml's: libyaul's ip folder, the emulator and its libchdr.
+      - name: Submodules
+        run: git submodule update --init --depth 1 sdk/libyaul emu
+      - run: git -C emu submodule update --init --depth 1 third_party/libchdr
+      - name: Host tools
+        run: cmake -S tools -B build/tools -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/tools --parallel 4
+      - name: Emulator (headless)
+        run: cmake -S emu -B build/emu -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHEVOZ_WINDOW=OFF
+      - run: cmake --build build/emu --parallel 4 --target chevoz_headless
+      - name: SDK
+        run: >-
+          cmake -S sdk -B build/sdk -G Ninja --toolchain "${{ github.workspace }}/sdk/cmake/sh2eb-elf.cmake"
+          -DCMAKE_BUILD_TYPE=Release
+          "-DSATURN_HOST_TOOLS=${{ github.workspace }}/build/tools"
+          "-DLIBYAUL_IP_DIR=${{ github.workspace }}/sdk/libyaul/libyaul/ip"
+      # The discs of ci_checks.py's FRAMES.
+      - run: >-
+          cmake --build build/sdk --parallel 4 --target hello_disc asset_disc tiles_disc palette_disc tga_disc
+          fiber_disc fade_disc menu_disc ember_tide_disc demo3d_disc
+      # Fails when a frame isn't the expected one, so the pull request's check is red until it is accepted.
+      - name: Frames
+        run: python sdk/tests/ci_checks.py --only "^frame "
+      # The pictures are the programs', never a BIOS file.
+      - name: The report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-report-${{ matrix.platform }}
+          path: build/frame-report
+          # Not even ran.json: no check ran, as when the runner's .env names no BIOS.
+          if-no-files-found: error
+
+  comment:
+    name: comment
+    needs: frames
+    if: always() && needs.frames.result != 'skipped' && needs.frames.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # The branch with the pictures, and the comment.
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: frame-report-*
+          path: artifacts
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNERS: ${{ vars.JANUS_FRAME_RUNNERS }}
+        run: |
+          mkdir -p artifacts reports
+          for folder in artifacts/frame-report-*; do
+            [ -d "$folder" ] && mv "$folder" "reports/${folder#artifacts/frame-report-}"
+          done
+          python3 sdk/tests/frame_comment.py reports --post --repo "$GITHUB_REPOSITORY" \
+            --pr "${{ github.event.pull_request.number }}" --sha "${{ github.event.pull_request.head.sha }}" \
+            --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --platforms "$(jq -r 'map(.platform) | join(",")' <<< "$RUNNERS")"

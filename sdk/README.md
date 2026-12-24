@@ -47,6 +47,28 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/hello/hello.cue sdk/samples/hello/expected.json
    ```
 
+   `--report DIR` leaves there, when the frame fails, what someone who didn't see the run needs (#690):
+   `expected.png`, `obtained.png`, `diff.png` (the wrong pixels in magenta over the frame darkened), `report.json`, how
+   many pixels differ and the box they are in, and `check.json`, the check's name and the file that holds what it
+   expects. Where the check has regions and no reference picture, the expected one is the frame with each wrong pixel
+   in the colour its region asks for (the first of them, where a region allows several). `tests/ci_checks.py` runs the
+   samples' frames that way, into `build/frame-report`, and [`tests/frame_comment.py`](tests/frame_comment.py) makes of
+   it the comment a pull request gets:
+
+   ```
+   py sdk/tests/ci_checks.py --only "^frame " --bios-dir <the BIOS files>
+   py sdk/tests/frame_comment.py <folder with a frame-report for each platform> --out comment.md
+   py sdk/tests/frame_comment_test.py build/tools/janus
+   ```
+
+   On GitHub that is [`frames.yml`](../.github/workflows/frames.yml): one comment on the pull request, kept up to date,
+   with each check whose frame changed, the three pictures, the count and the place, and the file to change when the new
+   frame is right; none when no frame changed. **A disc boots through the console's BIOS, which is never uploaded to
+   GitHub**, so the frames run only on self-hosted runners that have one, which the repository's variable
+   `JANUS_FRAME_RUNNERS` lists: the workflow's header has its form and what a runner needs. With no variable only
+   the last command above runs there, on the three systems. A pull request from a fork is never run on those machines by
+   itself: read it, then run its frames here with the first two commands.
+
    The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
    `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
    another. Each piece works in its own folder and what it prints comes out whole, in the pieces' order, so the
@@ -1715,6 +1737,50 @@ them, as VDP1 sprites or VDP2 cells, and `smpc_smem_language_get` with `<name>_c
 language. Inside the repository, the samples
 call it with no `find_package`: `sdk/CMakeLists.txt` has already included it.
 
+An asset linked this way is read at boot with the program and stays in high work RAM. `saturn_asset_file` converts it
+into a file of the disc instead (#913), for what a level or a mode loads when it needs it:
+
+```cmake
+saturn_asset_file(_logo art/logo.png FORMAT pal8 NAME LOGO.PAL)
+saturn_asset_file(_town art/town.png FORMAT tile4 NAME TOWN.TIL)
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES ${_logo}
+	COMPRESSED ${_town}
+	LIBRARIES bcl
+)
+```
+
+It takes every format of `saturn_add_asset` but `strings` and `qoa` (`saturn_qoa_file`), with its words, or `USE effect`;
+the symbol is the source's name, or `SYMBOL`. The file holds the arrays the C would, one after another, each on 4 bytes
+and in the SH-2's own bytes: the pixels first, then the map and the palette. The program of a disc that has the file
+includes `logo.h`, with the sizes and counts it has when linked, each array's place in the file (`LOGO_DATA_OFFSET`,
+`LOGO_DATA_SIZE`, `LOGO_PALETTE_OFFSET`, `LOGO_PALETTE_SIZE`), `LOGO_FILE_SIZE`, and for each array a function of its name
+that gives it from where the file was read:
+
+```c
+#include "logo.h"
+
+uint8_t *file = malloc(LOGO_FILE_SIZE);
+cdfs_path_entry_t entry;
+if (cdfs_path_find("LOGO.PAL", &entry) == 0 && cd_block_sectors_read(entry.starting_fad, file, LOGO_FILE_SIZE) == 0) {
+	memcpy((void *)VDP2_VRAM_ADDR(0, 0), logo(file), LOGO_DATA_SIZE);
+	memcpy((void *)VDP2_CRAM_ADDR(0), logo_palette(file), LOGO_PALETTE_SIZE);
+}
+```
+
+`cd_read_start()` takes a range of the file's bytes, so it can also put one array straight where it goes. A file in
+`COMPRESSED` is read whole with `fs_load()`. A mesh's arrays are `polygon_t`, `attribute_t` and the rest, its characters the
+last, so they can go straight to VDP1 VRAM; `mesh_t mesh = crate(file);` builds the mesh over the file, which stays where
+it is while it is drawn. A song isn't measured against the program's sound driver at build time, as the linked one is:
+`scsp_sound_song_load()` refuses one that doesn't fit. The check, [`tests/asset_disc`](tests/asset_disc), converts 14
+sources both ways, one of each format, two of them packed, and compares on the native each array read from the disc with
+the linked one; its control changes a byte of each after the read, and every comparison must fail:
+
+```
+py sdk/tests/asset_disc.py build/sdk
+```
+
 A program can bring its own specs and linker script, as a make program's `SH_SPECS` does, and stop at its
 binary, as `build.post.bin.mk` does: `saturn_add_program` takes the same `SOURCES`, `LIBRARIES` and
 `BUILTIN_ASSETS` and writes `<name>.elf`, `.map` and `.bin`, with no IP.BIN and no disc. `SPECS` replaces
@@ -2116,10 +2182,16 @@ saturn_add_asset(mygame jump.ogg USE effect)     # const uint16_t jump[], for th
 saturn_qoa_file(_line line.flac NAME LINE.QOA USE voice)
 ```
 
+An effect's WAV with a loop (its `smpl` chunk) that has to be converted, stereo, 24 bits or 48 kHz, keeps it (#986): the
+samples end at the loop's end, with its first again, and `<SYMBOL>_LOOP_START` is where it starts, for `scsp_sound_play_t`'s
+`loop_start`. Its pitch is the one it had: one over 44,100 Hz whose loop isn't a whole number of samples there goes to the
+nearest rate under it at which it is, and `_OCT` and `_FNS` are that rate's (1,000 samples at 48 kHz are 918 at 44,064 Hz).
+A mono 8- or 16-bit WAV at 44.1 kHz or less stays as it is, and the program names its loop.
+
 There is no cutscene use: a video's sound goes with the video codec. Why each setting is this one is in
 `docs/decisions.md`. [`asset_use.py`](tests/asset_use.py) checks that `USE` and the same settings by hand give the
-same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused and that a sound that needs
-ffmpeg says so:
+same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused, that a sound that needs
+ffmpeg says so and that a loop comes through the conversion:
 
 ```
 python3 sdk/tests/asset_use.py build/sdk
@@ -2161,7 +2233,7 @@ python3 sdk/tests/video.py build/sdk --control flip
 ```
 
 **The Saturn's own video** (`codec/video.h`, #50) is what plays at full screen: 320x224 at 15 frames a second in one
-SH-2's spare time, from 200 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
+SH-2's spare time, from 170 KB a second of disc. `saturn_video_file(<variable> movie.mp4 NAME MOVIE.SVD)` makes the
 file from any video ffmpeg reads, for `saturn_add_disc`'s `FILES`; `codec/video.h` has the format, how to decode it on
 both SH-2 and how to show a frame. [`video_codec.py`](tests/video_codec.py) encodes clips it makes, decodes them on
 the Saturn, checks every frame's hash against the PC's decoder and prints times, memory and SSIM beside Cinepak's. It
@@ -2199,22 +2271,30 @@ codec_video_play_stop();
 
 It takes NBG0 as a 512x256 bitmap, VRAM-A0 and A1 (every bank in RGB555), a bank of color RAM, SCU DMA level 0, a
 sound feed and the CD block's first stream partition; `video_play.h` has all of it and what each call costs. The file
-is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. From a 2x drive at #34's console
-figures, keep a video with 44.1 kHz stereo at `RATE 170`: at the default 200 the drive has nothing to spare
-(`docs/decisions.md`). A program that reads another file while it plays gets it, as with a stream, and the video may
-pause meanwhile. A stream and a video don't play at once: the second is refused.
+is read once, in order, `codec_video_play_memory_get()`'s ring ahead of the screen. The default
+rate, 170 KB/s of picture, with 44.1 kHz stereo takes 102 of the 117.9 sectors a second a 2x drive reads, and the
+console's own drive played 20 s of it twice with no frame late (`docs/decisions.md`); `satvideo` warns in the build when
+the picture and the sound leave the drive less than 5 % to spare, as `RATE 200` with that sound does (#985). A program
+that reads another file while it plays gets it, as with a stream: the sound goes on, and the picture stops until the read
+ends, so read little pieces while a video plays. A stream and a video don't play at once: the second is refused.
 
 [`video_play.py`](tests/video_play.py) (native only) plays videos it makes and checks, outside the program, that every
 screen is a frame of the file as the PC decodes it and in order, the sound sample for sample, and each frame within 25
-ms of its place in the sound (100 ms in the 3 s after an underrun). It also stops half way and plays again, delays the
-drive and plays two damaged files, which must end in failed. It ends with `video_play: passed`, and so must its
-controls, which pass when the check each is for fails: a read that comes late, and the sound moved 100 ms.
+ms of its place in the sound (100 ms in the 4 s after an underrun; 30 ms on a PAL field). It also stops half way and plays
+again, delays the drive, plays two damaged files, which must end in failed, reads another file while it plays, asks for
+a stream while it plays and for it while a stream does, both of which must be told `BUSY`, and plays on a PAL console (the
+EUR BIOS). It ends with `video_play: passed`, and so must its controls, which pass when the check each is for fails: a
+read that comes late, the sound moved 100 ms, a byte of the other file changed on the disc, the stream asked for with the
+video ended, and the PAL disc on an NTSC console.
 `--build-only --keep <folder>` leaves the discs for a console:
 
 ```
 python3 sdk/tests/video_play.py build/sdk
 python3 sdk/tests/video_play.py build/sdk --control late
 python3 sdk/tests/video_play.py build/sdk --control shift
+python3 sdk/tests/video_play.py build/sdk --control other
+python3 sdk/tests/video_play.py build/sdk --control busy
+python3 sdk/tests/video_play.py build/sdk --control pal
 ```
 
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
@@ -3878,7 +3958,30 @@ tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', 
 them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. On the
 console (SAROO) such a disc boots and shows what the native shows; the console's own drive is pending (#324,
 `docs/decisions.md`). The disc folder (`<name>.cd`) doesn't say which names the build chose, so the native emulator
-boots one built with `ISO9660_FULL_NAMES` with `--full-names`. Read only: a mode that writes
+boots one built with `ISO9660_FULL_NAMES` with `--full-names`.
+
+`saturn_add_disc(... DISC_ORDER <file>...)` puts those files' sectors one after another, in the order given, right
+after the program's, and the rest after them (#912): a load that reads its files one after another then finds them
+under the pickup. Without it the root's files go first, by name, and then each folder's. A file is its path on the
+disc or, for one of `FILES` or `COMPRESSED`, the file as it is written there:
+
+```cmake
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES data/TITLE.BIN data/MENU.BIN
+	FOLDERS MAP
+	DISC_ORDER data/TITLE.BIN data/MENU.BIN MAP/LEVEL1.BIN MAP/LEVEL2.BIN
+)
+```
+
+A name that isn't a file of the disc, or comes twice, stops the build. The directories stay in ISO 9660's order, so the
+program is still the root's first file, the one the BIOS reads; a root file whose name would come before `A.BIN` there
+(`01TITLE.BIN`) is refused, with or without an order. The order is the image's: the disc folder has none, and the
+native emulator charges no seek by distance (cheviman/saturn-chevoz#284), so what an order saves is measured on a
+console's own drive. The check, `tools/tests/satdisc_test.py`, reads the files' sectors out of the image's directories;
+its control is the same disc without the order.
+
+`fopen` only reads: a mode that writes
 (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
 the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
 check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower
@@ -4663,6 +4766,49 @@ The console's run sheet (#908), after the same build:
 	a frame's `cd_read_update()` and poll took, in microseconds: the CRC's cost on the console, which nobody has
 	measured. `block_fields`' value is the fields the same load takes with the program stopped.
 5. The photo goes to #908.
+
+### What a program takes of each memory, and its budget
+
+`cmake --build <build> --target <name>_size` says what each memory of the Saturn holds of a program that `saturn_add_disc`
+or `saturn_add_program` made (#692, `satsym size`):
+
+- **`HIGH_WORK_RAM`** and **`LOW_WORK_RAM`**, from the ELF: each section, the biggest functions and variables with their
+  source file, and each source file's share. Every byte is somebody's: what no symbol names (a string, a jump table) is
+  its object's, from the link map, and what is between two things is `(alignment)`, so a memory's list adds up to its
+  total, the link map's own. The overlays' region counts once, whole, and `OVERLAYS` has what each one holds of it.
+- **`VDP1_VRAM`, `VDP2_VRAM`, `COLOR_RAM`** and **`SOUND_RAM`**: the assets of `saturn_add_asset` and `saturn_asset_file`,
+  each array in the memory its format is for (a sprite in the VDP1's, its palette in the colour RAM, a tile set and its
+  map in the VDP2's, a sample or a song in sound RAM), and the sound driver. What a program makes there as it runs
+  isn't counted, and a program that loads its files in turns has fewer of them there at once than the total says.
+- **`DISC`**: the files of the disc's data track.
+- The stacks of the two SH-2s and what is left for the heap of each work RAM.
+
+An asset is found by its symbol. One nothing uses isn't in the program and isn't counted, and neither is a `uint8_t` array
+that a `memcpy()` copies whole, whose bytes GCC puts among its own constants: the report names both under `Not counted`,
+and a budget of that memory warns.
+
+`saturn_budget` makes the build watch it:
+
+```cmake
+saturn_budget(mygame HIGH_WORK_RAM 900K VDP1_VRAM 400K SOUND_RAM 480K)
+```
+
+A build that passes one fails, naming the memory, its budget and the five biggest things in it:
+
+```
+satsym: error: build/mygame.elf: HIGH_WORK_RAM holds 936288 bytes, 14688 over its budget of 921600. The biggest:
+        458752  _work_ram                                game/main.c
+```
+
+K is 1024 bytes and M 1024 K. The crash screen's symbols (`CRASH_SYMBOLS`, a Debug build's) go after the program and
+aren't counted: `satsym embed` measures those against the heap's end.
+
+`satsym size <new.elf> --diff <old.elf>` says what changed between two builds of a program, and only that; keep the old
+`.map` beside its `.elf`, as the build leaves them. `--top 0` lists everything and `--tsv` writes it for a script.
+
+`py sdk/tests/size_report.py build/sdk` checks them (15 s, no emulator): `hello`'s and `video`'s totals against their link
+maps, two builds of a program with an array of 4096 bytes between them, its pictures in each memory, and each budget at
+the size, which passes, and one byte under, which fails.
 
 ### Saving
 

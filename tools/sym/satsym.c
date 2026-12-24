@@ -3,12 +3,14 @@
  *    Description:  The command line of satsym: it turns the ELF of a Saturn program into the symbol
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
- *                  binary (embed), which is how it gets to the console.
- *    Version:      0.6.0
+ *                  binary (embed), which is how it gets to the console. And the program's size by memory,
+ *                  function and file (size, size.c).
+ *    Version:      0.7.0
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
  *                  21-12-2026 (0.6.0: embed's origin leaves out low work RAM's and the overlays' code, #905)
+ *                  24-12-2026 (0.7.0: size, #692)
  *    Author:       Sebastian Toyos
  */
 
@@ -17,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "debug.h"
 #include "dwarf_frame.h"
 #include "dwarf_info.h"
 #include "dwarf_line.h"
@@ -25,6 +28,7 @@
 #include "jsym.h"
 #include "jsym_write.h"
 #include "rows.h"
+#include "size.h"
 
 #define EXIT_OK		0
 #define EXIT_ERROR	1
@@ -75,6 +79,7 @@ static void usage(void)
 	fprintf(stderr, "       satsym verify <elf> <table> [--root <dir>]\n");
 	fprintf(stderr, "       satsym lookup <table>\n");
 	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>] [--limit <address or symbol>]\n");
+	size_usage();
 }
 
 static void fail(const char *msg)
@@ -435,7 +440,6 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	dwarf_line_t lines;
 	dwarf_frame_t frames;
 	dwarf_info_t info;
-	dwarf_info_sections_t info_sections;
 	file_table_t file_table;
 	rows_segment_t *segments = NULL;
 	uint32_t segment_count = 0;
@@ -443,9 +447,6 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	jsym_write_table_t write_table;
 	uint32_t i;
 	char *norm_root = NULL;
-	const elf_section_t *sec_line;
-	const elf_section_t *sec_line_str;
-	const elf_section_t *sec_str;
 	const elf_section_t *sec_frame;
 	bool ok = false;
 
@@ -472,19 +473,8 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	if (!functions_read(&elf, &funcs, &func_count, error, error_size))
 		goto cleanup;
 
-	// 3. Read the line programs. A missing section is passed as NULL with size 0.
-	sec_line = elf_section_find(&elf, ".debug_line");
-	sec_line_str = elf_section_find(&elf, ".debug_line_str");
-	sec_str = elf_section_find(&elf, ".debug_str");
-
-	if (!dwarf_line_read(&lines,
-		sec_line != NULL ? sec_line->data : NULL,
-		sec_line != NULL ? sec_line->size : 0,
-		sec_line_str != NULL ? sec_line_str->data : NULL,
-		sec_line_str != NULL ? sec_line_str->size : 0,
-		sec_str != NULL ? sec_str->data : NULL,
-		sec_str != NULL ? sec_str->size : 0,
-		error, error_size))
+	// 3. Read the line programs and the inlined calls (#398).
+	if (!debug_read(&elf, &lines, &info, error, error_size))
 		goto cleanup;
 
 	// 4. Read the frame info. Only when the section exists and has data. .debug_frame first, then .eh_frame (#397):
@@ -499,32 +489,6 @@ static bool table_build(const char *elf_path, const char *root, uint8_t **table,
 	sec_frame = elf_section_find(&elf, ".eh_frame");
 	if (sec_frame != NULL && sec_frame->data != NULL && sec_frame->size > 0) {
 		if (!dwarf_frame_read_eh(&frames, sec_frame->data, sec_frame->size, sec_frame->addr, error, error_size))
-			goto cleanup;
-	}
-
-	// 4b. Read the inlined calls (#398): .debug_info's DW_TAG_inlined_subroutine.
-	{
-		static const char *const names[] = {
-			".debug_info", ".debug_abbrev", ".debug_str", ".debug_line_str", ".debug_str_offsets",
-			".debug_addr", ".debug_ranges", ".debug_rnglists"
-		};
-		const uint8_t **data[] = {
-			&info_sections.info, &info_sections.abbrev, &info_sections.str, &info_sections.line_str,
-			&info_sections.str_offsets, &info_sections.addr, &info_sections.ranges, &info_sections.rnglists
-		};
-		size_t *sizes[] = {
-			&info_sections.info_size, &info_sections.abbrev_size, &info_sections.str_size,
-			&info_sections.line_str_size, &info_sections.str_offsets_size, &info_sections.addr_size,
-			&info_sections.ranges_size, &info_sections.rnglists_size
-		};
-
-		for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-			const elf_section_t *sec = elf_section_find(&elf, names[i]);
-
-			*data[i] = (sec != NULL) ? sec->data : NULL;
-			*sizes[i] = (sec != NULL && sec->data != NULL) ? sec->size : 0;
-		}
-		if (!dwarf_info_read(&info, &info_sections, &lines, error, error_size))
 			goto cleanup;
 	}
 
@@ -1033,6 +997,8 @@ int main(int argc, char **argv)
 	}
 
 	cmd = argv[1];
+	if (strcmp(cmd, "size") == 0)
+		return size_command(argc - 2, argv + 2);
 	i = 2;
 
 	if (strcmp(cmd, "build") == 0) {

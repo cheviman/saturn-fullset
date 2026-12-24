@@ -101,6 +101,7 @@
 
 #include "gltf.h"
 #include "model.h"
+#include "disc.h"
 #include "pixel.h"
 #include "symbol.h"
 #include "stb_image.h"
@@ -136,10 +137,21 @@
 // libmic3d's sort types (mic3d/types.h sort_type_t), by the names the C file writes, in the enum's order (#894):
 // render.c sorts a face by the centre of corners A and C (CENTER, and BFR, which falls to it), the nearest of its
 // corners (MIN) or the farthest (MAX). A face's sort is an index into this table.
+// The names in sort_type_t's order, whose values a mesh for the disc carries (write_disc).
 static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN", "SORT_TYPE_MAX", "SORT_TYPE_CENTER" };
 #define MESH_SORT_TYPES ((int)(sizeof(mesh_sort_types) / sizeof(mesh_sort_types[0])))
 // The sort type of a face that neither --sort nor --sort-material names: the format's before #894.
 #define MESH_SORT_DEFAULT 3
+
+// A mesh for the disc (#913): polygon_t's flags as a word, flags_t's fields from its bit 15 down (mic3d/types.h): 11
+// bits unused, the sort type's 3, the plane type's 1 (PLANE_TYPE_SINGLE is 0) and the texture's 1; and the bytes of the
+// types written, which the header checks.
+#define MESH_FLAGS_SORT_SHIFT 2
+#define MESH_FLAGS_PLANE_SINGLE 0
+#define MESH_FLAGS_TEXTURE 1
+#define MESH_POLYGON_BYTES 12
+#define MESH_ATTRIBUTE_BYTES 12
+#define MESH_TEXTURE_BYTES 4
 
 // CMDCTRL (ST-013-R3, appendix CMDCTRL p. 143, and Table 6.1 p. 71): JP bits 14-12 = 001 jump assign, the
 // link libmic3d's sort writes into CMDLINK; Comm bits 3-0 = 0100 the polygon draw command.
@@ -1256,8 +1268,141 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 	return close_or_fail(f, out_h);
 }
 
-// The characters, each its rectangle's rows of picture words then the transparent code to its next
-// MESH_CHAR_ALIGN bytes, MESH_VALUES_PER_LINE words a line; then their textures.
+// Word k of the characters, one of character i's: its rectangle's rows of picture words, then the transparent code to
+// the next character's MESH_CHAR_ALIGN bytes.
+static uint16_t
+character_word(const Model *m, int i, int k)
+{
+	const Character *c = &m->chars[i];
+	const Picture *pic = &m->pictures[c->picture];
+	int dot = k - c->offset;
+	if (dot >= c->w * c->h) {
+		return RGB1555_TRANS;
+	}
+	return pic->words[(size_t)(c->y + dot / c->w) * (size_t)pic->w + (size_t)(c->x + dot % c->w)];
+}
+
+// Where character i's words end: at the next one's.
+static int
+character_end(const Model *m, int i)
+{
+	return i + 1 < m->char_count ? m->chars[i + 1].offset : m->char_words;
+}
+
+// Character i's texture_t, its place counted from the first character.
+static void
+character_texture(const Model *m, int i, unsigned *index, unsigned *size)
+{
+	const Character *c = &m->chars[i];
+	*index = (unsigned)(c->offset * MESH_CHAR_WORD / MESH_SRCA_UNIT);
+	*size = (unsigned)((c->w / MESH_CHAR_WIDTH_STEP) << MESH_SIZE_WIDTH_SHIFT | c->h);
+}
+
+static void
+disc_vectors(const char *suffix, const int32_t *values, int count)
+{
+	disc_array(suffix, "fix16_vec3_t", 0);
+	for (int i = 0; i < count * 3; i++) {
+		disc_value((uint32_t)values[i], 4);
+	}
+}
+
+// The mesh as a file for the disc (#913): write_source's arrays, the characters last, so a program can read what stays
+// in work RAM and then the characters straight into VDP1 VRAM. The mesh_t is made of pointers, so the header has a
+// function that builds it over the file where the program read it. The bytes are those of libmic3d's types on the SH-2
+// (mic3d/types.h, whose sizes the header checks; sdk/tests/asset_disc compares them with the C file's compiled).
+static int
+write_disc(const Model *m, const char *out, const char *out_h, const char *in_base, const char *symbol,
+	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals)
+{
+	disc_vectors("points", points, m->point_count);
+	if (normals) {
+		disc_vectors("normals", normals, m->point_count);
+	}
+	disc_array("polygons", "polygon_t", 0);
+	for (int i = 0; i < m->face_count; i++) {
+		const Face *face = &m->faces[i];
+		disc_value((uint32_t)(face->sort << MESH_FLAGS_SORT_SHIFT | MESH_FLAGS_PLANE_SINGLE |
+			(face->textured ? MESH_FLAGS_TEXTURE : 0)), 2);
+		disc_value(0, 2);      // indices_t is on 4 bytes
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			disc_value(face->corners[k], 2);
+		}
+	}
+	disc_vectors("polygon_normals", polygon_normals, m->face_count);
+	disc_array("attributes", "attribute_t", 0);
+	for (int i = 0; i < m->face_count; i++) {
+		const Face *face = &m->faces[i];
+		disc_value(face->ctrl, 2);
+		disc_value(face->pmod, 2);
+		disc_value(face->colr, 2);
+		disc_value((uint32_t)face->slot, 2);
+		disc_value(0, 2);      // shading_slot
+		disc_value(0, 2);      // attribute_t's room to its 4 bytes
+	}
+	if (m->char_count > 0) {
+		disc_array("textures", "texture_t", 1);
+		for (int i = 0; i < m->char_count; i++) {
+			unsigned index, size;
+			character_texture(m, i, &index, &size);
+			disc_value(index, 2);
+			disc_value(size, 2);
+		}
+		disc_array("characters", "uint16_t", 0);
+		for (int i = 0; i < m->char_count; i++) {
+			for (int k = m->chars[i].offset; k < character_end(m, i); k++) {
+				disc_value(character_word(m, i, k), MESH_CHAR_WORD);
+			}
+		}
+	}
+
+	FILE *f = open_or_fail(out_h);
+	if (!f) {
+		return 1;
+	}
+	fprintf(f, "/* Generated by satasset from %s (%s): the build writes it again, do not edit. */\n", in_base, MODEL_FORMAT);
+	fprintf(f, "#ifndef SATASSET_%s_H\n", upper);
+	fprintf(f, "#define SATASSET_%s_H\n", upper);
+	fprintf(f, "\n");
+	fprintf(f, "#include <mic3d.h>\n");
+	fprintf(f, "\n");
+	fprintf(f, "#define %s_POINTS %d\n", upper, m->point_count);
+	fprintf(f, "#define %s_POLYGONS %d\n", upper, m->face_count);
+	if (m->char_count > 0) {
+		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
+	}
+	fprintf(f, "\n");
+	fprintf(f, "/* More points than libmic3d transforms in a render call (CONFIG_MIC3D_POINTS_COUNT) fail here; so do types\n");
+	fprintf(f, " * of other sizes than the file's. */\n");
+	fprintf(f, "static_assert(%s_POINTS <= CONFIG_MIC3D_POINTS_COUNT);\n", upper);
+	fprintf(f, "static_assert(sizeof(polygon_t) == %d && sizeof(attribute_t) == %d && sizeof(texture_t) == %d);\n",
+		MESH_POLYGON_BYTES, MESH_ATTRIBUTE_BYTES, MESH_TEXTURE_BYTES);
+	fprintf(f, "\n");
+	disc_declare(f, symbol, upper);
+	fprintf(f, "\n");
+	fprintf(f, "/* The mesh over the file, which stays where it is while the mesh is drawn%s. */\n",
+		m->char_count > 0 ? ", its characters aside" : "");
+	fprintf(f, "static inline mesh_t %s(const void *file) {\n", symbol);
+	fprintf(f, "\tmesh_t mesh;\n");
+	fprintf(f, "\tmesh.points = %s_points(file);\n", symbol);
+	fprintf(f, "\tmesh.points_count = %s_POINTS;\n", upper);
+	if (normals) {
+		fprintf(f, "\tmesh.normals = %s_normals(file);\n", symbol);
+	} else {
+		fprintf(f, "\tmesh.normals = NULL;\n");
+	}
+	fprintf(f, "\tmesh.polygons = %s_polygons(file);\n", symbol);
+	fprintf(f, "\tmesh.polygon_normals = %s_polygon_normals(file);\n", symbol);
+	fprintf(f, "\tmesh.attributes = %s_attributes(file);\n", symbol);
+	fprintf(f, "\tmesh.polygons_count = %s_POLYGONS;\n", upper);
+	fprintf(f, "\treturn mesh;\n");
+	fprintf(f, "}\n");
+	fprintf(f, "\n");
+	fprintf(f, "#endif\n");
+	return close_or_fail(f, out_h) || disc_write(out);
+}
+
+// The characters, MESH_VALUES_PER_LINE words a line; then their textures.
 static void
 write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 {
@@ -1265,16 +1410,9 @@ write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 	fprintf(f, "const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2] __attribute__((aligned(4))) = {\n", symbol, upper);
 	int n = 0;
 	for (int i = 0; i < m->char_count; i++) {
-		const Character *c = &m->chars[i];
-		const Picture *pic = &m->pictures[c->picture];
-		int end = i + 1 < m->char_count ? m->chars[i + 1].offset : m->char_words;
-		for (int k = c->offset; k < end; k++, n++) {
-			int dot = k - c->offset;
-			uint16_t word = RGB1555_TRANS;
-			if (dot < c->w * c->h) {
-				word = pic->words[(size_t)(c->y + dot / c->w) * (size_t)pic->w + (size_t)(c->x + dot % c->w)];
-			}
-			fprintf(f, "%s0x%04X", n % MESH_VALUES_PER_LINE == 0 ? (n > 0 ? ",\n\t" : "\t") : ", ", (unsigned)word);
+		for (int k = m->chars[i].offset; k < character_end(m, i); k++, n++) {
+			fprintf(f, "%s0x%04X", n % MESH_VALUES_PER_LINE == 0 ? (n > 0 ? ",\n\t" : "\t") : ", ",
+				(unsigned)character_word(m, i, k));
 		}
 	}
 	fprintf(f, ",\n");
@@ -1282,9 +1420,8 @@ write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 	fprintf(f, "\n");
 	fprintf(f, "texture_t %s_textures[%s_TEXTURES] = {\n", symbol, upper);
 	for (int i = 0; i < m->char_count; i++) {
-		const Character *c = &m->chars[i];
-		unsigned index = (unsigned)(c->offset * MESH_CHAR_WORD / MESH_SRCA_UNIT);
-		unsigned size = (unsigned)((c->w / MESH_CHAR_WIDTH_STEP) << MESH_SIZE_WIDTH_SHIFT | c->h);
+		unsigned index, size;
+		character_texture(m, i, &index, &size);
 		fprintf(f, "\t{ .vram_index = 0x%04X, .size = 0x%04X },\n", index, size);
 	}
 	fprintf(f, "};\n");
@@ -1513,9 +1650,11 @@ model_main(int argc, char **argv)
 		failed = 1;
 	}
 	if (!failed) {
-		failed = write_header(&m, out_h, base_name(input), symbol, upper)
-			|| write_source(&m, out_c, base_name(input), base_name(out_h), symbol, upper, points, normals,
+		failed = (disc_asked ? write_disc(&m, out_c, out_h, base_name(input), symbol, upper, points, normals,
 				polygon_normals)
+			: write_header(&m, out_h, base_name(input), symbol, upper)
+			|| write_source(&m, out_c, base_name(input), base_name(out_h), symbol, upper, points, normals,
+				polygon_normals))
 			|| (depfile && write_depfile(&m, depfile, out_c));
 	}
 	free(points);

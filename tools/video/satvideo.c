@@ -3,9 +3,10 @@
  *    Description:  The Saturn video codec's host tool (#50): encodes a video, any file ffmpeg reads, into the file
  *                  libcodec decodes (codec/video.h), with its sound as QOA; and decodes such a file back, with the
  *                  SH-2's own decoder compiled here.
- *    Version:      0.1.0
+ *    Version:      0.3.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.3.0: 170 KB/s by default, and a warning past what the drive reads, #985; 0.2.0: --jobs,
+ *                  #987); 22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    ffmpeg is run as a program: none of its code is in this tool. It gives raw RGB frames, and the sound, which
@@ -21,6 +22,7 @@
 #include "../asset/audio.h"
 #include "../third_party/qoa/qoa.h"
 #include "encode.h"
+#include "jobs.h"
 #include "video.h"
 
 #ifdef _WIN32
@@ -32,17 +34,29 @@
 #define COMMAND_MAX		8192
 #define PATH_MAX_LENGTH		2048
 
-// What a video is made with when the command line doesn't say: docs/decisions.md's setting for cutscenes (#50).
+// What a video is made with when the command line doesn't say: docs/decisions.md's setting for cutscenes (#50), at the
+// rate the console's own drive played with 44,100 Hz stereo sound (#985).
 #define DEFAULT_WIDTH		320
 #define DEFAULT_HEIGHT		224
 #define DEFAULT_FPS		15
-#define DEFAULT_KB		200
+#define DEFAULT_KB		170
 #define DEFAULT_CHUNK		4
 #define DEFAULT_KEY		60
 #define DEFAULT_ADAPT		1
 #define DEFAULT_SOUND_RATE	44100
 #define KB			1024
 #define SOUND_RATE_MAX		44100
+
+// What a 2x drive reads in a second, by the console's figures (docs/decisions.md, #34): 113 ms for a seek and 7.7 for a
+// sector, 144 sectors from one seek to the next: 117.9. With 170 KB/s of picture and 44,100 Hz stereo sound a video takes
+// 102 sectors a second at most, and at 200 KB/s 117.4: all the drive reads. One that takes more stops when what was read
+// ahead ends, and one that takes the same never reads ahead again after a pause of the drive, so what must be left over
+// is part of the figure. //? The part is ours, not measured: 170 leaves 13 %, 200 none (#985).
+#define DRIVE_SECTORS		144
+#define DRIVE_SEEK_MS		113.0
+#define DRIVE_SECTOR_MS		7.7
+#define DRIVE_RATE		(DRIVE_SECTORS * 1000.0 / (DRIVE_SEEK_MS + DRIVE_SECTORS * DRIVE_SECTOR_MS))
+#define DRIVE_SPARE		0.05
 
 #define FNV_OFFSET		0x811C9DC5UL
 #define FNV_PRIME		0x01000193UL
@@ -57,11 +71,12 @@ usage(void)
 	fprintf(stderr,
 		"usage: satvideo encode <video> <out.svid> [--size WxH] [--fps N[/D]] [--format p8|rgb555] [--rate KB]\n"
 		"           [--chunk FRAMES] [--key FRAMES] [--adapt 0|1] [--sound-rate HZ] [--channels 1|2] [--no-sound]\n"
-		"           [--filter FFMPEG_FILTER] [--raw]\n"
+		"           [--filter FFMPEG_FILTER] [--raw] [--jobs N]\n"
 		"       satvideo decode <file.svid> [--rgb <frames.rgb24>] [--hashes <hashes.txt>]\n"
 		"       satvideo info <file.svid>\n"
 		"       satvideo fuzz <file.svid> <rounds> <seed>\n"
-		"Defaults: 320x224, 15 fps, p8, 200 KB, 44100 Hz in 2 channels. --rate is the picture's KB a second. --raw: <video> is RGB24 frames of --size, not for ffmpeg; no sound.\n");
+		"Defaults: 320x224, 15 fps, p8, 170 KB, 44100 Hz in 2 channels. --rate is the picture's KB a second. --raw: <video> is RGB24 frames of --size, not for ffmpeg; no sound.\n"
+		"--jobs: the threads, one a core by default; the file is the same with any number.\n");
 	return 2;
 }
 
@@ -217,7 +232,7 @@ encode_main(int argc, char **argv)
 	VideoSettings s = { DEFAULT_WIDTH, DEFAULT_HEIGHT, CODEC_VIDEO_PALETTE_256, DEFAULT_FPS, 1, DEFAULT_KB * KB,
 		DEFAULT_CHUNK, DEFAULT_KEY, DEFAULT_ADAPT };
 	uint32_t sound_rate = DEFAULT_SOUND_RATE;
-	unsigned channels = 2;
+	unsigned channels = 2, threads = jobs_cores();
 	int raw = 0, no_sound = 0;
 
 	for (int i = 4; i < argc; i++) {
@@ -265,6 +280,12 @@ encode_main(int argc, char **argv)
 			sound_rate = (uint32_t)strtoul(v, NULL, 10);
 		} else if (strcmp(a, "--channels") == 0) {
 			channels = (unsigned)strtoul(v, NULL, 10);
+		} else if (strcmp(a, "--jobs") == 0) {
+			threads = (unsigned)strtoul(v, NULL, 10);
+			if (threads < 1 || threads > JOBS_MAX) {
+				fprintf(stderr, "satvideo: --jobs %s: 1 to %d threads\n", v, JOBS_MAX);
+				return 2;
+			}
 		} else if (strcmp(a, "--filter") == 0) {
 			filter = v;
 		} else {
@@ -318,7 +339,12 @@ encode_main(int argc, char **argv)
 	uint8_t *file = NULL;
 	unsigned long file_size = 0;
 	VideoStats stats;
+
+	jobs_start(threads);
+
 	const int failed = video_encode(rgb, size / frame_bytes, &sound, &s, &file, &file_size, &stats);
+
+	jobs_stop();
 
 	free(rgb);
 	free(qoa);
@@ -347,6 +373,15 @@ encode_main(int argc, char **argv)
 	printf("satvideo: blocks: same %.1f%%, motion %.1f%%, one %.1f%%, four %.1f%%\n",
 		100.0 * stats.blocks[0] / total, 100.0 * stats.blocks[1] / total, 100.0 * stats.blocks[2] / total,
 		100.0 * stats.blocks[3] / total);
+
+	// The chunks, each padded to whole sectors: all the file but its header's.
+	const double sectors = (file_size / CODEC_VIDEO_SECTOR - 1) / seconds;
+
+	if (sectors > DRIVE_RATE * (1 - DRIVE_SPARE)) {
+		fprintf(stderr, "satvideo: %s: warning: the picture and the sound take %.1f sectors a second of the disc and a 2x "
+			"drive reads %.1f: from the disc it may stop to wait for the drive. A lower --rate (RATE) than %lu KB/s, or "
+			"less sound\n", output, sectors, DRIVE_RATE, s.bytes_a_second / KB);
+	}
 	return 0;
 }
 

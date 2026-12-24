@@ -4,9 +4,9 @@
  *                  codec/video_play.h as a game would, one update a field, and leaves each play's figures in VDP2
  *                  VRAM. What is on the screen and in the sound is checked from outside, by sdk/tests/video_play.py.
  *                  The console's disc also shows the figures on the screen.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: another read, a refused stream and PAL, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,7 +15,10 @@
 
 #include <janus.h>
 
+#include <codec/stream.h>
 #include <codec/video_play.h>
+#include <fs/cd/cdfs.h>
+#include <scu/map.h>
 
 #include "video_play_test.h"
 
@@ -51,6 +54,68 @@ _fields(uint32_t fields)
 	}
 }
 
+#if AVT_DISC == AVT_OTHER
+// One of the reads of OTHER.BIN, from its start, into work RAM-L, with the video playing: what a game does when it loads
+// the next scene under a cutscene.
+static void
+_other_read(uint32_t n, uint32_t sectors)
+{
+	static cdfs_path_entry_t entry;
+	volatile uint32_t * const words = &RECORD[AVT_W_OTHER + n * AVT_W_OTHER_WORDS];
+	const uint32_t * const data = (const uint32_t *)LWRAM(0);
+	const uint32_t size = sectors * CDFS_SECTOR_SIZE;
+	cpu_perf_t call;
+	uint32_t wrong = 0;
+
+	cpu_perf_clear(&call);
+	cpu_perf_start(&call);
+	CHECK(cdfs_path_find("OTHER.BIN", &entry) == 0 && entry.size >= size);
+	words[0] = (uint32_t)cd_block_sectors_read(entry.starting_fad, (void *)LWRAM(0), size);
+	cpu_perf_stop(&call);
+	for (uint32_t i = 0; i < size / sizeof(uint32_t); i++) {
+		wrong += data[i] != i * AVT_OTHER_STEP + AVT_OTHER_FIRST;
+	}
+	words[1] = wrong;
+	words[2] = cpu_perf_us_get(&call);
+	words[3] = codec_video_play_state_get();
+}
+#endif
+
+#if AVT_DISC == AVT_BUSY || AVT_DISC == AVT_FREE
+static codec_stream_file_t _song;
+
+// Asks for the stream, and says what it was told and whether the video goes on.
+static void
+_stream_ask(void)
+{
+	const codec_stream_play_t play = { .level = 0, .loop = false };
+	const codec_video_play_state_t before = codec_video_play_state_get();
+
+	RECORD[AVT_W_BUSY + AVT_BUSY_STREAM_ANSWER] = (uint32_t)codec_stream_play(&_song, &play);
+	RECORD[AVT_W_BUSY + AVT_BUSY_VIDEO_ON] = before == CODEC_VIDEO_PLAY_PLAYING &&
+	    codec_video_play_state_get() == CODEC_VIDEO_PLAY_PLAYING;
+}
+
+// With the video gone: the stream, and the video while it plays.
+static void
+_video_ask(void)
+{
+	static codec_video_play_file_t file;
+	const codec_stream_play_t play = { .level = 0, .loop = false };
+
+	CHECK(codec_video_play_file_open("VIDEO.SVD", &file) == CODEC_VIDEO_PLAY_OK);
+	RECORD[AVT_W_BUSY + AVT_BUSY_STREAM_ALONE] = (uint32_t)codec_stream_play(&_song, &play);
+	for (uint32_t i = 0; i < AVT_BUSY_STREAM; i++) {
+		codec_stream_update();
+		_field();
+	}
+	RECORD[AVT_W_BUSY + AVT_BUSY_VIDEO_ANSWER] =
+	    (uint32_t)codec_video_play_start(&file, _memory, sizeof(_memory));
+	RECORD[AVT_W_BUSY + AVT_BUSY_STREAM_ON] = codec_stream_state_get() == CODEC_STREAM_PLAYING;
+	codec_stream_stop();
+}
+#endif
+
 // Plays a file until it ends, fails, or fields updates have gone by; with held, the drive is held for a stretch.
 // The play's figures go to the record.
 static void
@@ -84,6 +149,17 @@ _play(const char *path, uint32_t fields, bool held)
 		if (codec_video_play_state_get() >= CODEC_VIDEO_PLAY_ENDED) {
 			break;
 		}
+#if AVT_DISC == AVT_OTHER
+		if (n == AVT_OTHER_SHORT_AT) {
+			_other_read(0, AVT_OTHER_SHORT);
+		} else if (n == AVT_OTHER_LONG_AT) {
+			_other_read(1, AVT_OTHER_LONG);
+		}
+#elif AVT_DISC == AVT_BUSY
+		if (n == AVT_BUSY_AT) {
+			_stream_ask();
+		}
+#endif
 		_field();
 	}
 
@@ -159,6 +235,7 @@ main(void)
 	}
 	RECORD[AVT_W_MAGIC] = AVT_MAGIC;
 	RECORD[AVT_W_DISC] = AVT_DISC;
+	RECORD[AVT_W_PAL] = vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL;
 
 	scsp_sound_init();
 	CHECK(cd_block_init() == 0);
@@ -169,8 +246,25 @@ main(void)
 	}
 	CHECK(codec_video_play_init(&config) == CODEC_VIDEO_PLAY_OK);
 
-#if AVT_DISC == AVT_PLAY || AVT_DISC == AVT_CPUS || AVT_DISC == AVT_SLAVE
+#if AVT_DISC == AVT_PLAY || AVT_DISC == AVT_CPUS || AVT_DISC == AVT_SLAVE || AVT_DISC == AVT_PAL
 	_play("VIDEO.SVD", AVT_FIELDS_MAX, false);
+#elif AVT_DISC == AVT_OTHER
+	_play("LONG.SVD", AVT_FIELDS_MAX, false);
+#elif AVT_DISC == AVT_BUSY || AVT_DISC == AVT_FREE
+	const codec_stream_config_t stream = CODEC_STREAM_CONFIG_DEFAULT;
+
+	CHECK(codec_stream_init(&stream) == CODEC_STREAM_OK);
+	CHECK(codec_stream_file_open("SONG.QOA", &_song) == CODEC_STREAM_OK);
+	_play("VIDEO.SVD", AVT_FIELDS_MAX, false);
+#if AVT_DISC == AVT_FREE
+	codec_video_play_stop();
+	_stream_ask();
+	codec_stream_stop();
+#endif
+	_fields(AVT_AFTER);
+	codec_video_play_stop();
+	_fields(AVT_AFTER);
+	_video_ask();
 #elif AVT_DISC == AVT_RGB
 	_play("RGB.SVD", AVT_FIELDS_MAX, false);
 	// The bitmaps took all of VRAM: the back screen's colour and the record's head again.

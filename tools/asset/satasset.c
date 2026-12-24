@@ -10,9 +10,10 @@
  *                  libmic3d's mesh, in model.c (#85); a WAV into the SCSP's PCM samples, in pcm.c (#84); a .mid
  *                  and its .sf2 into a song for Janus's sound driver, in song.c (#107); any audio file into a QOA
  *                  file, in qoa.c (#50).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      18-11-2026
- *    Modified:     22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
+ *    Modified:     24-12-2026 (#913: --disc, the converted data as a file for the disc);
+ *                  22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
  *                  21-12-2026 (#352: the console reads a character from CMDSRCA * 8 whatever its low bits);
  *                  12-12-2026 (#695: fonts from BDF and TTF/OTF files, glyphs past 8x16)
  *    Author:       Sebastian Toyos
@@ -39,6 +40,8 @@
  *                          --size N      TTF/OTF: N dots to the em (required)
  *                          --levels L    TTF/OTF: 16 levels of coverage (default) or 2
  *                          --threshold T TTF/OTF at --levels 2: a dot is on from coverage T of 255 (default 128)
+ *           satasset --disc <any of the above but strings and qoa>: <output.c> is a file for the disc, the C file's
+ *           arrays one after another in the SH-2's bytes, and the header says where each one is (disc.c, #913)
  *    Exit: 0 written, 1 the input could not be converted, 2 a usage error.
  *
  *    Written from the hardware's formats, not from libyaul's satconv (GPLv3), whose code was not read
@@ -56,6 +59,7 @@
 #include "qoa.h"
 #include "rate.h"
 #include "chars.h"
+#include "disc.h"
 #include "fontfile.h"
 #include "po.h"
 #include "song.h"
@@ -818,6 +822,87 @@ typedef struct {
 	const char *upper;
 } Names;
 
+// The most characters an array's length takes in the generated files, the symbol in it.
+#define LENGTH_MAX (3 * SYMBOL_MAX + 64)
+
+// An array of the generated C: its symbol's suffix (NULL for the main one), its elements' type and bytes, its length as
+// the C writes it, "$" standing for the symbol in capitals, and its values, longs for the 4-byte ones.
+typedef struct {
+	const char *suffix;
+	const char *ctype;
+	int bytes;
+	const char *length;
+	const uint16_t *values;
+	const uint32_t *longs;
+	int count;
+} Array;
+
+static const char *
+array_length(const Names *n, const Array *a, char *out, size_t size)
+{
+	size_t at = 0;
+	for (const char *p = a->length; *p; p++) {
+		const char *piece = (*p == '$') ? n->upper : p;
+		size_t len = (*p == '$') ? strlen(n->upper) : 1;
+		if (at + len >= size) {
+			fprintf(stderr, "satasset: symbol too long\n");
+			exit(1);
+		}
+		memcpy(out + at, piece, len);
+		at += len;
+	}
+	out[at] = '\0';
+	return out;
+}
+
+// What every picture's and font's header and C file end with once the header's macros are written: the arrays, declared
+// and defined, or, with --disc, the disc's file and where each array is in it.
+static void
+arrays_write(const Names *n, FILE *fh, const Array *arrays, int count)
+{
+	char length[LENGTH_MAX];
+	fprintf(fh, "\n");
+	if (disc_asked) {
+		for (int i = 0; i < count; i++) {
+			const Array *a = &arrays[i];
+			disc_array(a->suffix, a->ctype, 0);
+			for (int k = 0; k < a->count; k++) {
+				disc_value(a->longs ? a->longs[k] : a->values[k], a->bytes);
+			}
+		}
+		disc_declare(fh, n->symbol, n->upper);
+	} else {
+		for (int i = 0; i < count; i++) {
+			const Array *a = &arrays[i];
+			fprintf(fh, "extern const %s %s%s%s[%s];\n", a->ctype, n->symbol, a->suffix ? "_" : "",
+				a->suffix ? a->suffix : "", array_length(n, a, length, sizeof(length)));
+		}
+	}
+	fprintf(fh, "\n");
+	fprintf(fh, "#endif\n");
+	close_or_die(fh, n->out_h);
+	if (disc_asked) {
+		if (disc_write(n->out_c)) {
+			exit(1);
+		}
+		return;
+	}
+
+	FILE *fc = open_or_die(n->out_c);
+	print_source_start(fc, n->in_base, n->fmt, n->h_base);
+	for (int i = 0; i < count; i++) {
+		const Array *a = &arrays[i];
+		fprintf(fc, "%sconst %s %s%s%s[%s] __attribute__((aligned(4))) = {\n", i > 0 ? "\n" : "", a->ctype, n->symbol,
+			a->suffix ? "_" : "", a->suffix ? a->suffix : "", array_length(n, a, length, sizeof(length)));
+		if (a->longs) {
+			print_longs(fc, a->longs, a->count);
+		} else {
+			print_values(fc, a->bytes == 1 ? FMT_BYTE : FMT_WORD, a->values, a->count);
+		}
+	}
+	close_or_die(fc, n->out_c);
+}
+
 // rgb555: the words are the picture, written as the VDP reads them.
 static void
 write_rgb555(const Names *n, const uint16_t *rgb, int w, int h)
@@ -826,17 +911,8 @@ write_rgb555(const Names *n, const uint16_t *rgb, int w, int h)
 	print_header_start(fh, n->in_base, n->fmt, n->upper);
 	fprintf(fh, "#define %s_WIDTH %d\n", n->upper, w);
 	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, h);
-	fprintf(fh, "\n");
-	fprintf(fh, "extern const uint16_t %s[%s_WIDTH * %s_HEIGHT];\n", n->symbol, n->upper, n->upper);
-	fprintf(fh, "\n");
-	fprintf(fh, "#endif\n");
-	close_or_die(fh, n->out_h);
-
-	FILE *fc = open_or_die(n->out_c);
-	print_source_start(fc, n->in_base, n->fmt, n->h_base);
-	fprintf(fc, "const uint16_t %s[%s_WIDTH * %s_HEIGHT] __attribute__((aligned(4))) = {\n", n->symbol, n->upper, n->upper);
-	print_values(fc, FMT_WORD, rgb, w * h);
-	close_or_die(fc, n->out_c);
+	const Array picture = { NULL, "uint16_t", 2, "$_WIDTH * $_HEIGHT", rgb, NULL, w * h };
+	arrays_write(n, fh, &picture, 1);
 }
 
 // pal4/pal8: the words become indices into one bank, entry 0 the transparent code, rows in order.
@@ -868,22 +944,11 @@ write_pal(const Names *n, const Format *format, const uint16_t *rgb, int w, int 
 	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, h);
 	fprintf(fh, "#define %s_BPP %d\n", n->upper, format->bpp);
 	fprintf(fh, "#define %s_COLORS %d\n", n->upper, format->colors);
-	fprintf(fh, "\n");
-	fprintf(fh, "extern const uint8_t %s[%s_WIDTH * %s_HEIGHT * %s_BPP / 8];\n", n->symbol, n->upper, n->upper, n->upper);
-	fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", n->symbol, n->upper);
-	fprintf(fh, "\n");
-	fprintf(fh, "#endif\n");
-	close_or_die(fh, n->out_h);
-
-	FILE *fc = open_or_die(n->out_c);
-	print_source_start(fc, n->in_base, n->fmt, n->h_base);
-	fprintf(fc, "const uint8_t %s[%s_WIDTH * %s_HEIGHT * %s_BPP / 8] __attribute__((aligned(4))) = {\n",
-		n->symbol, n->upper, n->upper, n->upper);
-	print_values(fc, FMT_BYTE, data, data_len);
-	fprintf(fc, "\n");
-	fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
-	print_values(fc, FMT_WORD, palette, format->colors);
-	close_or_die(fc, n->out_c);
+	const Array arrays[] = {
+		{ NULL, "uint8_t", 1, "$_WIDTH * $_HEIGHT * $_BPP / 8", data, NULL, data_len },
+		{ "palette", "uint16_t", 2, "$_COLORS", palette, NULL, format->colors },
+	};
+	arrays_write(n, fh, arrays, 2);
 
 	free(data);
 	free(palette);
@@ -913,28 +978,12 @@ write_tiles(const Names *n, const Format *format, const uint16_t *rgb, int w, in
 	fprintf(fh, "#define %s_PALETTES %d\n", n->upper, ts.palettes);
 	fprintf(fh, "#define %s_MAP_WIDTH %d\n", n->upper, ts.map_w);
 	fprintf(fh, "#define %s_MAP_HEIGHT %d\n", n->upper, ts.map_h);
-	fprintf(fh, "\n");
-	fprintf(fh, "extern const uint8_t %s[%s_TILES * %s_TILE_SIZE];\n", n->symbol, n->upper, n->upper);
-	fprintf(fh, "extern const uint32_t %s_map[%s_MAP_WIDTH * %s_MAP_HEIGHT];\n", n->symbol, n->upper, n->upper);
-	fprintf(fh, "extern const uint16_t %s_palette[%s_PALETTES * %s_COLORS];\n", n->symbol, n->upper, n->upper);
-	fprintf(fh, "\n");
-	fprintf(fh, "#endif\n");
-	close_or_die(fh, n->out_h);
-
-	FILE *fc = open_or_die(n->out_c);
-	print_source_start(fc, n->in_base, n->fmt, n->h_base);
-	fprintf(fc, "const uint8_t %s[%s_TILES * %s_TILE_SIZE] __attribute__((aligned(4))) = {\n",
-		n->symbol, n->upper, n->upper);
-	print_values(fc, FMT_BYTE, ts.data, ts.tiles * ts.tile_size);
-	fprintf(fc, "\n");
-	fprintf(fc, "const uint32_t %s_map[%s_MAP_WIDTH * %s_MAP_HEIGHT] __attribute__((aligned(4))) = {\n",
-		n->symbol, n->upper, n->upper);
-	print_longs(fc, ts.map, ts.map_w * ts.map_h);
-	fprintf(fc, "\n");
-	fprintf(fc, "const uint16_t %s_palette[%s_PALETTES * %s_COLORS] __attribute__((aligned(4))) = {\n",
-		n->symbol, n->upper, n->upper);
-	print_values(fc, FMT_WORD, ts.palette, ts.palettes * format->colors);
-	close_or_die(fc, n->out_c);
+	const Array arrays[] = {
+		{ NULL, "uint8_t", 1, "$_TILES * $_TILE_SIZE", ts.data, NULL, ts.tiles * ts.tile_size },
+		{ "map", "uint32_t", 4, "$_MAP_WIDTH * $_MAP_HEIGHT", NULL, ts.map, ts.map_w * ts.map_h },
+		{ "palette", "uint16_t", 2, "$_PALETTES * $_COLORS", ts.palette, NULL, ts.palettes * format->colors },
+	};
+	arrays_write(n, fh, arrays, 3);
 
 	free(ts.data);
 	free(ts.map);
@@ -964,32 +1013,16 @@ write_sprites(const Names *n, const Format *format, const uint16_t *rgb, int w, 
 	if (!rgb_mode) {
 		fprintf(fh, "#define %s_COLORS %d\n", n->upper, format->colors);
 	}
-	fprintf(fh, "\n");
 	if (rgb_mode) {
-		fprintf(fh, "extern const uint16_t %s[%s_FRAMES * %s_FRAME_SIZE / 2];\n", n->symbol, n->upper, n->upper);
+		const Array frames = { NULL, "uint16_t", 2, "$_FRAMES * $_FRAME_SIZE / 2", ss.data, NULL, ss.data_len };
+		arrays_write(n, fh, &frames, 1);
 	} else {
-		fprintf(fh, "extern const uint8_t %s[%s_FRAMES * %s_FRAME_SIZE];\n", n->symbol, n->upper, n->upper);
-		fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", n->symbol, n->upper);
+		const Array arrays[] = {
+			{ NULL, "uint8_t", 1, "$_FRAMES * $_FRAME_SIZE", ss.data, NULL, ss.data_len },
+			{ "palette", "uint16_t", 2, "$_COLORS", ss.palette, NULL, format->colors },
+		};
+		arrays_write(n, fh, arrays, 2);
 	}
-	fprintf(fh, "\n");
-	fprintf(fh, "#endif\n");
-	close_or_die(fh, n->out_h);
-
-	FILE *fc = open_or_die(n->out_c);
-	print_source_start(fc, n->in_base, n->fmt, n->h_base);
-	if (rgb_mode) {
-		fprintf(fc, "const uint16_t %s[%s_FRAMES * %s_FRAME_SIZE / 2] __attribute__((aligned(4))) = {\n",
-			n->symbol, n->upper, n->upper);
-		print_values(fc, FMT_WORD, ss.data, ss.data_len);
-	} else {
-		fprintf(fc, "const uint8_t %s[%s_FRAMES * %s_FRAME_SIZE] __attribute__((aligned(4))) = {\n",
-			n->symbol, n->upper, n->upper);
-		print_values(fc, FMT_BYTE, ss.data, ss.data_len);
-		fprintf(fc, "\n");
-		fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
-		print_values(fc, FMT_WORD, ss.palette, format->colors);
-	}
-	close_or_die(fc, n->out_c);
 
 	free(ss.data);
 	free(ss.palette);
@@ -1107,38 +1140,14 @@ font_emit(const Names *n, const FontOut *o, const char *chars_path, const Chars 
 		fprintf(fh, "#define %s_BASELINE %d\n", n->upper, o->file->baseline);
 		fprintf(fh, "#define %s_ORIGIN_X %d\n", n->upper, o->file->origin_x);
 	}
-	fprintf(fh, "\n");
-	fprintf(fh, "extern const uint8_t %s[%s_GLYPHS * %s_GLYPH_SIZE];\n", n->symbol, n->upper, n->upper);
-	fprintf(fh, "extern const uint16_t %s_palette[%s_COLORS];\n", n->symbol, n->upper);
-	fprintf(fh, "extern const uint32_t %s_chars[%s_GLYPHS];\n", n->symbol, n->upper);
-	fprintf(fh, "extern const uint16_t %s_char_glyphs[%s_GLYPHS];\n", n->symbol, n->upper);
-	if (o->width_of) {
-		fprintf(fh, "extern const uint8_t %s_widths[%s_GLYPHS];\n", n->symbol, n->upper);
-	}
-	fprintf(fh, "\n");
-	fprintf(fh, "#endif\n");
-	close_or_die(fh, n->out_h);
-
-	FILE *fc = open_or_die(n->out_c);
-	print_source_start(fc, n->in_base, n->fmt, n->h_base);
-	fprintf(fc, "const uint8_t %s[%s_GLYPHS * %s_GLYPH_SIZE] __attribute__((aligned(4))) = {\n",
-		n->symbol, n->upper, n->upper);
-	print_values(fc, FMT_BYTE, o->data, glyphs * o->frame_size);
-	fprintf(fc, "\n");
-	fprintf(fc, "const uint16_t %s_palette[%s_COLORS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
-	print_values(fc, FMT_WORD, o->palette, FONT_CUT.colors);
-	fprintf(fc, "\n");
-	fprintf(fc, "const uint32_t %s_chars[%s_GLYPHS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
-	print_longs(fc, points, glyphs);
-	fprintf(fc, "\n");
-	fprintf(fc, "const uint16_t %s_char_glyphs[%s_GLYPHS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
-	print_values(fc, FMT_WORD, glyph_of, glyphs);
-	if (o->width_of) {
-		fprintf(fc, "\n");
-		fprintf(fc, "const uint8_t %s_widths[%s_GLYPHS] __attribute__((aligned(4))) = {\n", n->symbol, n->upper);
-		print_values(fc, FMT_BYTE, o->width_of, glyphs);
-	}
-	close_or_die(fc, n->out_c);
+	const Array arrays[] = {
+		{ NULL, "uint8_t", 1, "$_GLYPHS * $_GLYPH_SIZE", o->data, NULL, glyphs * o->frame_size },
+		{ "palette", "uint16_t", 2, "$_COLORS", o->palette, NULL, FONT_CUT.colors },
+		{ "chars", "uint32_t", 4, "$_GLYPHS", NULL, points, glyphs },
+		{ "char_glyphs", "uint16_t", 2, "$_GLYPHS", glyph_of, NULL, glyphs },
+		{ "widths", "uint8_t", 1, "$_GLYPHS", o->width_of, NULL, glyphs },
+	};
+	arrays_write(n, fh, arrays, o->width_of ? 5 : 4);
 
 	free(table);
 	free(points);
@@ -1354,11 +1363,22 @@ font_main(int argc, char **argv)
 int
 main(int argc, char **argv)
 {
+	// --disc before the format (#913): the rest of the line is the format's own, as without it.
+	if (argc > 1 && strcmp(argv[1], "--disc") == 0) {
+		disc_asked = 1;
+		argc--;
+		argv++;
+	}
 	if (argc < 6) {
 		die_usage();
 	}
 
 	const char *fmt = argv[1];
+	// The strings are a table of pointers, few bytes a language, and a QOA is already a file (saturn_qoa_file).
+	if (disc_asked && (strcmp(fmt, PO_FORMAT) == 0 || strcmp(fmt, QOA_FORMAT) == 0)) {
+		fprintf(stderr, "satasset: --disc doesn't take %s\n", fmt);
+		exit(2);
+	}
 	const char *input = argv[2];
 	const char *symbol = argv[5];
 

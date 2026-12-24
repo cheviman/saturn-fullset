@@ -14,7 +14,7 @@ if(NOT SATURN_FFMPEG)
 	return()
 endif()
 
-# A few seconds: satvideo takes about 5 minutes per minute of picture (video.h).
+# A few seconds: satvideo takes about 4 minutes of one core per minute of picture, 45 s with 8 or more (#987).
 set(_seconds 8)
 set(_movie "${CMAKE_CURRENT_BINARY_DIR}/intro.mkv")
 set(_music "${CMAKE_CURRENT_SOURCE_DIR}/../music/music.wav")
@@ -27,8 +27,8 @@ add_custom_command(OUTPUT "${_movie}"
 	VERBATIM
 )
 
-# 170 KB/s with its sound leaves a 2x drive some margin (codec/video_play.h).
-saturn_video_file(_video "${_movie}" NAME INTRO.SVD FORMAT p8 RATE 170)
+# The default rate, 170 KB/s, with its sound leaves a 2x drive some margin (codec/video_play.h).
+saturn_video_file(_video "${_movie}" NAME INTRO.SVD)
 
 saturn_add_disc(video
 	SOURCES main.c

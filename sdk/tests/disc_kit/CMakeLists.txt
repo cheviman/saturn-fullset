@@ -1,11 +1,11 @@
 # Name:         CMakeLists.txt
 # Description:  The disc of sdk/tests/disc_kit (#918), built with an installed Janus: two of its FILES are a
 #               player's (PLAYER_FILES), so disc_kit_kit builds its kit without them and disc_kit_disc the disc
-#               with them; full ISO 9660 names, a folder, a packed file and two audio tracks, all of which the kit
-#               must carry. sdk/tests/disc_kit.py writes the files into DISC_KIT_DATA and builds both.
-# Version:      0.1.0
+#               with them; full ISO 9660 names, a folder, a packed file two audio tracks and the files' order,
+#               all of which the kit must carry. sdk/tests/disc_kit.py writes the files into DISC_KIT_DATA and builds both.
+# Version:      0.2.0
 # Created:      21-12-2026
-# Modified:     21-12-2026
+# Modified:     24-12-2026 (0.2.0: DISC_ORDER, #912); 21-12-2026
 # Author:       Sebastian Toyos
 #
 #   cmake -S sdk/tests/disc_kit -B <build> -G Ninja --toolchain <prefix>/share/janus/cmake/sh2eb-elf.cmake
@@ -29,5 +29,7 @@ saturn_add_disc(disc_kit
 	COMPRESSED "${DISC_KIT_DATA}/kit/PACKED.DAT"
 	AUDIO_TRACKS "${DISC_KIT_DATA}/kit/one.raw" "${DISC_KIT_DATA}/kit/two.raw"
 	ISO9660_FULL_NAMES
+	# One by its path on the disc, a player's one and a packed one by their files (#912).
+	DISC_ORDER levels/sub/stage2.bin "${DISC_KIT_DATA}/player/PLAYER.BIN" "${DISC_KIT_DATA}/kit/PACKED.DAT"
 	IP_TITLE "SATURN-FULLSET DISC KIT"
 )
