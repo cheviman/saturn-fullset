@@ -238,6 +238,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **gamemath: a 4-vector and a 4x4 matrix** (`gamemath/fix16/fix16_vec4.h`, `fix16_mat44.h`, #96): `fix16_vec4_add()`,
   `_sub()`, `_scaled()`, `_dot()`, `_length()`, `_normalized()`; `fix16_mat44_identity()`, `_mat43_from()`,
   `_transpose()`, `_mul()`, `_vec4_mul()`, `_pos3_mul()`.
+- satasset makes a model's levels of detail from the model: `--level-faces 100,66,28` (`LEVEL_FACES 100 66 28` in
+  `saturn_add_asset` and `saturn_asset_file`) gives a mesh of that many faces at most for each count, on the model's
+  own points, characters and light, and the `mesh_levels_t` that `render_levels_xform` takes, each level from the size
+  at which it is `--level-error` dots (`LEVEL_ERROR`, 1) off the model; a count the model can't get to fails the build
+  and says the fewest (#1015)
 
 ### Changed
 
