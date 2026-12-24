@@ -3,7 +3,7 @@
  *    Description:  The clocks picolibc asks the system for (#498): gettimeofday and CLOCK_REALTIME read the SMPC's
  *                  RTC, CLOCK_MONOTONIC the FRT of the CPU that asks; clock_getres says what each one resolves;
  *                  times, which clock() calls, counts that same FRT
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (no _GNU_SOURCE: Janus has _POSIX_MONOTONIC_CLOCK, #565)
@@ -11,6 +11,7 @@
  *                  13-12-2026 (the console's INTBACK timing in the comments, #744)
  *                  21-12-2026 (0.3.0: with the display off the window is found on VCNT, not EAGAIN, #566)
  *                  24-12-2026 (0.4.0: CLOCK_MONOTONIC carries the RTC's seconds between two asks, #1012)
+ *                  24-12-2026 (0.4.1: an ask just before the second changes isn't made again after it, #1012)
  *    Author:       Sebastian Toyos
  *
  *    picolibc's time() calls gettimeofday, its timespec_get() and timespec_getres() call clock_gettime and
@@ -22,12 +23,13 @@
  *    and these calls take the newest one, at most a frame or two old; one that doesn't has no INTBACK going out, so
  *    these calls ask the SMPC for its status themselves, in the window ST-169-R1 gives an INTBACK, which costs up to
  *    a frame's wait, and carry the answer on by CLOCK_MONOTONIC (which then takes the FRT's overflow interrupt, as
- *    below): the answers bound when the RTC's second changes, and only a call inside those bounds asks again (#1012).
- *    A program that calls them in a loop asks every frame until it has seen one second change, and about once a
- *    second from then on. With the display off the window is found on the V counter, which counts on with DISP 0
- *    (#416, #566: the console answers that INTBACK). It moves a second at a time: tv_usec and tv_nsec are 0. The RTC
- *    has no time zone: its date and time are taken as UTC, as a system with no TZ takes its clock (picolibc's
- *    localtime and gmtime then give back the RTC's own fields).
+ *    below): the answers bound when the RTC's second changes, and a call inside those bounds asks again unless they
+ *    are near (RTC_LATE_NS), where it gives the second before, two fields late at most (#1012). A program that calls
+ *    them in a loop asks every frame until it has seen one second change, and once a second at most from then on. With
+ *    the display off the window is found on the V counter, which counts on with DISP 0 (#416, #566: the console
+ *    answers that INTBACK). It moves a second at a time: tv_usec and tv_nsec are 0. The RTC has no time zone: its date
+ *    and time are taken as UTC, as a system with no TZ takes its clock (picolibc's localtime and gmtime then give back
+ *    the RTC's own fields).
  *
  *    The time between two moments: the FRT of the CPU that asks, which counts the CPU clock divided by 8, 32 or 128
  *    (TCR's CKS1-0, SH7604 hardware manual, 11.2.6, p. 302), extended by cpu_perf's count of its wraps
@@ -131,6 +133,13 @@
 // A choice: a program that asks once a second or more keeps the bounds, and what the two clocks can come to differ by
 // (FRC written by the program, a second set past smpc_rtc_settime_call) is mended within it.
 #define RTC_CARRY_NS		(2 * NS_PER_SECOND)
+
+// How near each other the bounds of the RTC's next second must be for it to be taken as changed only at the later one:
+// it is seen that late at most, and no ask is spent on it (#1012). A choice: a PAL field, the longest, as the pads'
+// INTBACK's time is a field or two old. An ask's answer can still come from before the change, and the bounds are then
+// what is left of its field and the ones before: an ask made in the last second isn't made again while they are two
+// fields apart or less.
+#define RTC_LATE_NS		20000000ULL
 
 // How far the RTC's crystal and the CPU's may drift apart: 1 in 1024 of the time gone by, 2 ms over RTC_CARRY_NS.
 //? A choice, far over a quartz crystal's error: the console's two clocks haven't been measured against each other. More
@@ -356,7 +365,8 @@ _rtc_bcd_seconds(const smpc_time_t *bcd, time_t *seconds)
 }
 
 // The RTC's second now, from this CPU's last ask and the time gone by, or false when it has to be asked: there is none,
-// it is too old, or the second may be changing now. An answer younger than RTC_REUSE_NS is given again even then.
+// it is too old, or the second may be changing now and the bounds are too far apart to give the one before it
+// (RTC_LATE_NS). An answer younger than RTC_REUSE_NS is given again even then.
 static bool
 _rtc_carried(time_t *seconds)
 {
@@ -386,7 +396,11 @@ _rtc_carried(time_t *seconds)
 			late_ns += NS_PER_SECOND;
 		}
 
-		if (((now_ns + drift_ns) < early_ns) || (age_ns < RTC_REUSE_NS)) {
+		const uint64_t apart_ns = (late_ns - early_ns) + (2 * drift_ns);
+		const bool near = (apart_ns <= RTC_LATE_NS) ||
+		    ((age_ns < NS_PER_SECOND) && (apart_ns <= (2 * RTC_LATE_NS)));
+
+		if (((now_ns + drift_ns) < early_ns) || near || (age_ns < RTC_REUSE_NS)) {
 			*seconds = now;
 			carried = true;
 		}
