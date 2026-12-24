@@ -3,9 +3,12 @@
  *    Description:  A file's sectors read ahead from the disc for what plays from it (drive.h): the drive's ranges, the
  *                  update's posted commands to the CD block, the other reads while it plays, and the sound driver's
  *                  init hook. It was stream.c's (#17, #487, #951), and video_play.c (#400) reads the disc with it too.
- *    Version:      0.1.3
+ *    Version:      0.2.1
  *    Created:      22-12-2026 (taken out of stream.c)
- *    Modified:     24-12-2026 (0.1.3: a third player's hook on the sound driver's init, film.c's, #936);
+ *    Modified:     24-12-2026 (0.2.1: a read isn't cut some sectors before its end, #1024);
+ *                  24-12-2026 (0.2.0: another read goes to the drive when its trip fits in what the client has ahead,
+ *                  and a range cut short goes on to a whole one, #1022);
+ *                  24-12-2026 (0.1.3: a third player's hook on the sound driver's init, film.c's, #936);
  *                  23-12-2026 (0.1.2: a read for something else asks again what the block answers WAIT, and its waits
  *                  end, #997);
  *                  23-12-2026 (0.1.1: the sounds go on in a read whose sectors never keep it waiting, #995)
@@ -82,6 +85,29 @@
 #define COUNT_SHIFT		16
 #define COUNT_MASK		0xFFFFUL
 
+// What another read's trip takes of the console's own drive, for a client that says how long it has (ahead()). The time
+// from a Play to its first sector by the distance in sectors: the medians of cd_play 0.1.2 and cd_seek 0.3.0 on a
+// pressed disc up to 2,813 (131 to 185 ms) and of cd_play 0.1.0 on a CD-R past that (372 ms at 15,000, 360 at 50,000,
+// 702 at 225,011), 16 and 22-12-2026 (cheviman/saturn-chevoz#284). Between two of them, the longer: what is there
+// wasn't measured.
+#define SEEK_NONE_MS		131
+#define SEEK_NEAR_SECTORS	2813
+#define SEEK_NEAR_MS		185
+#define SEEK_FAR_SECTORS	50000
+#define SEEK_FAR_MS		372
+#define SEEK_MOST_MS		702
+// The times at one distance differ by up to this much (the same runs).
+#define SEEK_SPREAD_MS		70
+// The sectors read in that time: a read isn't cut for its last ones when they are no more than these. A trip counts
+// the spread twice, and when they come the CD block's room has the read's first ones back, already taken. 128 sectors
+// beside a movie's 73 went as 127 and, a trip after, 1 (#1024).
+#define SPREAD_SECTORS		(SEEK_SPREAD_MS * 1000 / DRIVE_SECTOR_US)
+// The sectors the CD block's RAM holds, in all its partitions (stream.h).
+#define BLOCK_SECTORS		200
+// The room in a client's partition for which it's worth asking for more while another read waits: a Play for less would
+// spend its time on the way.
+#define FILL_SECTORS		32
+
 // The filter and partition of the other reads: cd_block_sector_read()'s.
 #define READ_PARTITION		0
 
@@ -119,6 +145,13 @@ static struct {
 	uint32_t ends;
 	bool no_take;
 } _cd;
+
+// Whether another read waits for the clients to have more ahead: those with ahead() ask for all they have room for.
+static bool _filling;
+
+// Where the last sector of another read left the drive, or 0 since it read for a client: a read that goes on from there
+// has no way to go.
+static fad_t _left_at;
 
 static void (*_lost[LOST_HOOKS])(void);
 
@@ -283,6 +316,7 @@ _range_play(drive_client_t *c)
 {
 	const uint32_t left = _range_left(c);
 
+	_left_at = 0;
 	_drive.quiet = 0;
 	_drive.looked = cpu_frt_count_get();
 	_drive.owner = (cd_block_cmd_cd_dev_connection_set(c->partition) == 0 &&
@@ -309,7 +343,8 @@ static bool
 _wants_drive(const drive_client_t *c)
 {
 	return c != NULL && c->active && (_range_left(c) != 0 ||
-	    (c->reads.request != DRIVE_SECTOR_NONE && c->reads.buffered <= c->low));
+	    (c->reads.request != DRIVE_SECTOR_NONE && (c->reads.buffered <= c->low ||
+	    (_filling && c->ahead != NULL && c->ahead_max - c->reads.buffered >= FILL_SECTORS))));
 }
 
 // With the drive free, the client that wants it with the least time of what it has ahead gets it: the sectors it has
@@ -336,13 +371,28 @@ _schedule(void)
 	if (next == NULL) {
 		return;
 	}
+	for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
+		others = others || (_clients[i] != NULL && _clients[i] != next && _clients[i]->active);
+	}
 	if (_range_left(next) != 0) {
+		// Another read cut it short. It goes on with what comes after it in the file too, up to a whole range: what
+		// was left alone was a seek for some sectors, and another Play right after (#1022).
+		const uint32_t after = next->reads.range + next->reads.range_count;
+
+		if (!others && next->reads.request == after) {
+			const uint32_t room = next->ahead_max - next->reads.buffered - _range_left(next);
+			const uint32_t to_end = next->file_sectors - after;
+			const uint32_t more = (room < to_end) ? room : to_end;
+
+			if (more != 0) {
+				next->reads.range_count += more;
+				next->reads.requested += more;
+				next->reads.request = next->next(next, after + more - 1);
+			}
+		}
 		next->stats.resumed++;
 		_range_play(next);
 		return;
-	}
-	for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
-		others = others || (_clients[i] != NULL && _clients[i] != next && _clients[i]->active);
 	}
 
 	// To the file's last sector at most: what comes after that one is elsewhere on the disc. With another client
@@ -579,13 +629,115 @@ __drive_pending(void)
 
 // ---------- The other reads ----------
 
-// Reads ahead for the clients, if they need it, before something else takes the drive. If the drive can't keep up one
-// runs out, and the other read goes on.
-static void
-_ahead_wait(void)
+// The most a Play over that many sectors takes to give its first one.
+static uint32_t
+_seek_ms(fad_t from, fad_t to)
 {
-	bool low = false;
+	const uint32_t distance = (to > from) ? to - from : from - to;
+	const uint32_t ms = (distance <= SEEK_NEAR_SECTORS) ? SEEK_NEAR_MS :
+	    ((distance <= SEEK_FAR_SECTORS) ? SEEK_FAR_MS : SEEK_MOST_MS);
+
+	return ms + SEEK_SPREAD_MS;
+}
+
+// The time a read for something else keeps the drive from a client: there, its sectors, and back. A drive that is there
+// already pauses at the end of a Play unless the next one comes at once, and takes a seek's time to go on.
+static uint32_t
+_trip_ms(const drive_client_t *c, fad_t fad, uint32_t sectors, bool there)
+{
+	const uint32_t seek = _seek_ms(c->fad + c->reads.range + c->reads.range_count, fad);
+
+	return (there ? SEEK_NONE_MS : seek) + sectors * DRIVE_SECTOR_US / 1000 + seek;
+}
+
+// Whether a client has enough ahead for another read to take the drive now. For one with ahead(), when the whole read
+// fits in the most it can have, that much, so that it's one trip there and one back; when it doesn't, half of the most,
+// and with the drive there, or here to fill (_filling), what the next sectors take, or all there is room for.
+static bool
+_ahead_enough(const drive_client_t *c, fad_t fad, uint32_t sectors, bool there)
+{
+	if (c == NULL || !c->active) {
+		return true;
+	}
+	if (c->ahead == NULL) {
+		return _filling ? !_wants_drive(c) : (c->reads.buffered >= c->low);
+	}
+
+	const uint32_t ahead = c->ahead(c);
+	const uint32_t piece = (sectors < CODEC_STREAM_READ_SECTORS) ? sectors : CODEC_STREAM_READ_SECTORS;
+
+	if (there && !_filling) {
+		return ahead >= _trip_ms(c, fad, piece, true);
+	}
+
+	const uint32_t trip = _trip_ms(c, fad, sectors, false);
+	const uint32_t half = c->ahead_full / 2;
+
+	if (_filling) {
+		return ahead >= ((trip > half) ? trip : half) || !_wants_drive(c);
+	}
+	if (trip <= c->ahead_full) {
+		return ahead >= trip;
+	}
+
+	const uint32_t least = _trip_ms(c, fad, piece, false);
+
+	return ahead >= ((least > half) ? least : half);
+}
+
+static bool
+_all_enough(fad_t fad, uint32_t sectors)
+{
+	const bool there = _left_at == fad;
+	bool enough = true;
+
+	for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
+		enough = _ahead_enough(_clients[i], fad, sectors, there) && enough;
+	}
+	return enough;
+}
+
+// The sectors the next Play of another read asks for, of those it has left: what the clients have ahead allows, and
+// what fits the CD block beside what they have there, since none comes for them meanwhile. A Play for each 32 paused
+// the drive between them, 0.13 s each time (#1022). Beside a client without ahead(), CODEC_STREAM_READ_SECTORS.
+static uint32_t
+_play_sectors(fad_t fad, uint32_t left)
+{
+	uint32_t most = BLOCK_SECTORS;
+
+	for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
+		const drive_client_t * const c = _clients[i];
+
+		if (c == NULL || !c->active) {
+			continue;
+		}
+		if (c->ahead == NULL) {
+			return (left < CODEC_STREAM_READ_SECTORS) ? left : CODEC_STREAM_READ_SECTORS;
+		}
+		most -= c->reads.buffered;
+
+		const uint32_t ahead = c->ahead(c);
+		const uint32_t way = _trip_ms(c, fad, 0, _left_at == fad);
+
+		if (ahead != UINT32_MAX) {
+			const uint32_t time = (ahead > way) ? (ahead - way) * 1000 / DRIVE_SECTOR_US : 0;
+
+			most = (time < most) ? time : most;
+		}
+	}
+	if (most < CODEC_STREAM_READ_SECTORS) {
+		most = CODEC_STREAM_READ_SECTORS;
+	}
+	return (left <= most + SPREAD_SECTORS) ? left : most;
+}
+
+// Reads ahead for the clients, if they need it, before something else takes the drive for so many sectors from fad. If
+// the drive can't keep up one runs out, and the other read goes on.
+static void
+_ahead_wait(fad_t fad, uint32_t sectors)
+{
 	uint32_t underruns[DRIVE_CLIENTS] = { 0 };
+	bool ran_out = false;
 
 	for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
 		drive_client_t * const c = _clients[i];
@@ -596,30 +748,23 @@ _ahead_wait(void)
 		underruns[i] = c->underruns(c);
 		if (c->active) {
 			(void)_poll(c);
-			low = low || c->reads.buffered < c->low;
 		}
 	}
-	if (!low) {
+	if (_all_enough(fad, sectors)) {
 		return;
 	}
 
-	for (;;) {
-		bool wanted = false;
-
+	_filling = true;
+	while (!ran_out && !_all_enough(fad, sectors)) {
+		_drive_service();
+		_owner->work();
 		for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
 			const drive_client_t * const c = _clients[i];
 
-			if (c != NULL && c->active && c->underruns(c) != underruns[i]) {
-				return;
-			}
-			wanted = wanted || _wants_drive(c);
+			ran_out = ran_out || (c != NULL && c->active && c->underruns(c) != underruns[i]);
 		}
-		if (!wanted) {
-			return;
-		}
-		_drive_service();
-		_owner->work();
 	}
+	_filling = false;
 }
 
 // A range of sectors for something else, into memory, one for each command. The clients' work is done while a sector is
@@ -679,15 +824,13 @@ _read(fad_t fad, void *output_buffer, uint32_t length)
 	uint8_t *out = output_buffer;
 
 	while (length != 0) {
-		uint32_t sectors = (length + SECTOR_MASK) / SECTOR_SIZE;
+		const uint32_t left = (length + SECTOR_MASK) / SECTOR_SIZE;
 
-		sectors = (sectors < CODEC_STREAM_READ_SECTORS) ? sectors : CODEC_STREAM_READ_SECTORS;
-
-		const uint32_t size = (length < sectors * SECTOR_SIZE) ? length : sectors * SECTOR_SIZE;
-
-		_ahead_wait();
+		_ahead_wait(fad, left);
 		_drive_release();
 
+		const uint32_t sectors = _play_sectors(fad, left);
+		const uint32_t size = (length < sectors * SECTOR_SIZE) ? length : sectors * SECTOR_SIZE;
 		const int ret = _sectors_read(fad, out, size, sectors);
 
 		if (ret != 0) {
@@ -696,6 +839,16 @@ _read(fad_t fad, void *output_buffer, uint32_t length)
 		fad += sectors;
 		out += size;
 		length -= size;
+		_left_at = fad;
+	}
+	// The drive goes back now for a client that couldn't wait for another read from here: the program may take its time
+	// before the next update.
+	for (uint32_t i = 0; i < DRIVE_CLIENTS; i++) {
+		const drive_client_t * const c = _clients[i];
+
+		if (c != NULL && c->ahead != NULL && !_ahead_enough(c, fad, CODEC_STREAM_READ_SECTORS, true)) {
+			_drive_service();
+		}
 	}
 	return 0;
 }

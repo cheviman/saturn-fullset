@@ -3,9 +3,9 @@
  * Description:  mic3d_clip.py's program on the PC: libmic3d's cut of a face by its planes (#964) and into pieces
  *               (#980), render.c's own text in clip_types.h and clip_code.h, which the script takes from it. It reads
  *               a face a line and prints the corners left of it, or of each of its pieces.
- * Version:      0.2.0
+ * Version:      0.2.1
  * Created:      22-12-2026
- * Modified:     23-12-2026
+ * Modified:     24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
  * Author:       Sebastian Toyos
  */
 
@@ -46,13 +46,14 @@ typedef enum {
 } camera_type_t;
 
 typedef struct {
-    bool corners_colored;
-} pipeline_t;
-
-typedef struct {
     uint16_t vram_index;
     uint16_t size;
 } texture_t;
+
+typedef struct {
+    bool corners_colored;
+    const texture_t *piece_texture;
+} pipeline_t;
 
 typedef struct {
     uint16_t vram_index;
@@ -74,7 +75,6 @@ typedef struct {
 
 typedef struct {
     camera_type_t camera_type;
-    pipeline_t *pipeline;
     fix16_t near;
     fix16_t view_distance;
     fix16_t screen_distance;
@@ -90,7 +90,6 @@ typedef struct {
     int32_t clip_x;
     int32_t clip_y;
     const mesh_t *mesh;
-    texture_t *piece_texture;
     struct {
         fix16_t unit_width;
         uint32_t dots_shift;
@@ -157,8 +156,10 @@ math3d_view_distance_calc(fix16_t width, fix16_t fov_angle)
 static clip_corner_t _face[POLYGON_CORNERS];
 
 static void
-_clip_corners_load(uint32_t polygon_index, clip_corner_t *corners)
+_clip_corners_load(pipeline_t *pipeline, uint32_t polygon_index,
+    clip_corner_t *corners)
 {
+    (void)pipeline;
     (void)polygon_index;
     memcpy(corners, _face, sizeof(_face));
 }
@@ -195,9 +196,10 @@ _corner_print(const clip_corner_t *corner)
 }
 
 static void
-_subdivide_piece_emit(uint32_t polygon_index, const subdivide_point_t *upper,
-    const subdivide_point_t *lower)
+_subdivide_piece_emit(pipeline_t *pipeline, uint32_t polygon_index,
+    const subdivide_point_t *upper, const subdivide_point_t *lower)
 {
+    (void)pipeline;
     (void)polygon_index;
 
     _corner_print(&upper[0].corner);
@@ -221,7 +223,6 @@ main(void)
     int near;
     int distance;
 
-    _render.pipeline = &_pipeline;
     _pipeline.corners_colored = true;
 
     static const attribute_t attributes[1];
@@ -254,7 +255,7 @@ main(void)
             _render.camera_type = CAMERA_TYPE_PERSPECTIVE;
 
             printf("%d", camera * near * POLYGON_CORNERS);
-            _pipeline_subdivide(0, &pieces);
+            _pipeline_subdivide(&_pipeline, 0, &pieces);
             printf("\n");
 
             continue;
@@ -277,8 +278,8 @@ main(void)
         };
 
         const uint32_t count = (mode == 1)
-            ? _clip_corners_cut_far(corners, made)
-            : _clip_corners_cut(corners, made);
+            ? _clip_corners_cut_far(&_pipeline, corners, made)
+            : _clip_corners_cut(&_pipeline, corners, made);
 
         printf("%u", (unsigned)count);
 

@@ -1,11 +1,12 @@
 /**
  *    Name:         drive.h
  *    Description:  libcodec's own, not installed: a file's sectors read ahead from the disc while the program runs, for
- *                  what plays from it (stream.c, video_play.c). The CD block's partition, the drive's ranges, the
- *                  update's posted commands, the other reads meanwhile, and the sound driver's one init hook.
- *    Version:      0.1.0
+ *                  what plays from it (stream.c, video_play.c, film.c). The CD block's partition, the drive's ranges,
+ *                  the update's posted commands, the other reads meanwhile, and the sound driver's one init hook.
+ *    Version:      0.2.1
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17, #487 and #951)
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.1: what film.c's ahead() shares with video_play.c's, #1024);
+ *                  24-12-2026 (0.2.0: what a client has ahead, in time, for another read's trips, #1022); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -22,6 +23,13 @@
 
 // The clients there may be at once: the stream's two sounds (#487), or the video alone.
 #define DRIVE_CLIENTS		2
+
+// A sector's time in a read of the console's own drive, its transfer in it: 7.7 ms (#34), where 2x is 6.67.
+#define DRIVE_SECTOR_US		7700
+
+// What another read leaves the program for its own work, before the next update, of what a client has ahead: ours, 12
+// fields. ahead() leaves it out.
+#define DRIVE_RESERVE_MS	200
 
 // What the drive counted for a client, by the names of codec_stream_stats_t's fields, which have the meaning of each.
 typedef struct drive_stats {
@@ -67,6 +75,11 @@ typedef struct drive_client {
 	void (*taken)(struct drive_client *client, uint32_t sector, uint32_t waits, uint32_t ends);
 	// The times it ran out, for another read that waits for it: it stops waiting when this grows.
 	uint32_t (*underruns)(const struct drive_client *client);
+	// The milliseconds it plays with what is read, if the drive leaves now and is back reading for it by then, or
+	// UINT32_MAX with nothing left to read; and the most ahead() can be. Another read goes to the drive when its trip
+	// fits in them (#1022). With ahead NULL it goes when the CD block has low sectors at least.
+	uint32_t (*ahead)(const struct drive_client *client);
+	uint32_t ahead_full;
 	// Whether it is playing: the drive reads for no other.
 	bool active;
 

@@ -48,13 +48,13 @@ PROBES = {
 		r"masked ok \d+ ms, blanks 0 of ", r"fread  ok \d+ ms, blanks [1-9]")),
 }
 
-# boot_size's discs (#915): the program's KB and the frame its first line goes out in on the native. #910 measured
-# 849 up to 604 KB, and 861, 881 and 901 for 706, 808 and 911 KB, with 29c9953e.
-BOOTS = {"113": 849, "399": 849, "604": 849, "706": 861, "808": 881, "911": 901}
+# boot_size's discs (#915): the program's KB and the frame its first line goes out in on the native, with saturn-chevoz
+# cad81ca2, whose drive takes the console's seek times. 29c9953e's, which seeks in one step, gave 849 up to 604 KB, and 861,
+# 881 and 901 for 706, 808 and 911 KB (#910).
+BOOTS = {"113": 856, "399": 856, "604": 856, "706": 872, "808": 892, "911": 912}
 # Its control has the smallest program under the biggest one's name.
 BOOT_CONTROL = "911"
-# What the sizes' own order is told by: two of the steps between the big ones are 20 frames. saturn-chevoz fb2acf6d
-# starts every program 7 frames later than 29c9953e (#1017), and that is not this probe's to tell.
+# What the sizes' own order is told by: two of the steps between the big ones are 20 frames.
 BOOT_TOLERANCE = 8
 
 

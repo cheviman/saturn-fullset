@@ -5,9 +5,11 @@ Description:  The video player (issue #400, codec/video_play.h) on the native em
               satvideo, builds sdk/tests/video_play's discs, which play them, and checks the screen of every emulated
               frame against the PC's decoder, the sound that came out against the file's, and where in the sound each
               picture appeared.
-Version:      0.2.0
+Version:      0.4.0
 Created:      22-12-2026
-Modified:     24-12-2026 (0.2.0: the discs other, busy and pal, #984); 22-12-2026
+Modified:     24-12-2026 (0.4.0: the disc film, #1024);
+              24-12-2026 (0.3.0: the disc trips, #1022); 24-12-2026 (0.2.0: the discs other, busy and pal, #984);
+              22-12-2026
 Author:       Sebastian Toyos
 
 The videos are made here: ffmpeg's testsrc2, whose counter and moving pattern make every frame different, and noise for
@@ -23,7 +25,10 @@ the sound, so a place in the output is one place in the sound. The checks, each 
    that sample came out is found by 2; and the frame's picture must appear within LIMIT_MS of it.
 4. The figures the player counted: no late frame, none skipped, no underrun, every frame shown, where there must be.
 5. "other" reads another file while the video plays: its data is the file's, the sound goes on without a gap, and the
-   picture, which stops while the program waits for the drive, is on time again after it.
+   picture, which stops while the program waits for the drive, is on time again after it. "trips" is the same with one
+   read of more than the video can have ahead, and the least ring the player asks for (#1022). "film" is the same with
+   a FILM movie (codec/film.h, #1024), one of whose reads is of a file far from it: its sound without a gap, the reads'
+   data, and by the program's count no picture shown past its end but the first after each read.
 6. "busy" asks for a stream while the video plays, and for the video while a stream does: both must be told they are
    busy, and what played must go on. The video is checked whole, as "play"'s.
 7. "pal" is "play" on a PAL console: the EUR BIOS, whatever --bios says.
@@ -33,10 +38,12 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control shift   the video made with its sound SHIFT_MS later than the source's: the sync must fail.
     --control other   a byte of the other file changed on the disc only: the read's data must fail.
     --control busy    the stream asked for with the video ended: the answer, which isn't busy, must fail.
+    --control film    a byte of the file far from the movie changed on the disc only: that read's data must fail.
     --control pal     the disc of a PAL console run on an NTSC one: the field's standard must fail.
 
-    py sdk/tests/video_play.py <repository's build of the sdk> [--disc NAME]... [--control late|shift|other|busy|pal]
-        [--build-only] [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
+    py sdk/tests/video_play.py <repository's build of the sdk> [--disc NAME]...
+        [--control late|shift|other|film|busy|pal] [--build-only] [--keep FOLDER] [--emulator native|PATH]
+        [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 
 The disc "console" runs only when asked (--disc console): 20 s of a picture with noise, which takes all of the rate,
 played by the master and then by both SH-2, with the figures on the screen; it takes some minutes to encode.
@@ -60,6 +67,7 @@ import buildlog
 import buildtree
 import framecheck
 import pieces
+import sgl_cpk
 from audio_codecs import Run, read_header
 from audio_hash import parse_wav
 from frt_perf import read_cache
@@ -81,12 +89,14 @@ LIMIT_PAL_MS = 30.0
 CATCH_UP_S = 4.0
 CATCH_UP_MS = 100.0
 SHIFT_MS = 100.0
+# The disc film's reads: after each the picture that was waiting may be shown past its end.
+FILM_READS = 3
 NOISE = 12000
 SEED = 400
 SECTOR = 2048
 # The frames each disc runs: it reaches main() near frame 855 with the US BIOS.
 DISCS = {"play": 1500, "cpus": 1500, "slave": 1500, "rgb": 1500, "stop": 1780, "late": 2400, "broken": 2100,
-	"console": 3900, "other": 1900, "busy": 1600, "free": 1600, "pal": 1500}
+	"console": 3900, "other": 1900, "busy": 1600, "free": 1600, "pal": 1500, "trips": 2600, "film": 2600}
 # The console's disc takes minutes of the PC to encode.
 ON_REQUEST = ("console",)
 # Only for its control.
@@ -128,6 +138,25 @@ def video_make(ffmpeg, satvideo, folder, name, frames, h, delay=0, picture="", c
 	return file, sides[0]
 
 
+def film_make(ffmpeg, folder, h, file):
+	"""The FILM movie in file, near the drive's rate, with ffmpeg's encoder and muxer as sgl_cpk.py: its sound."""
+	frames, rate = h["FILM_FRAMES"], RATE // h["FILM_STEP"]
+	sound = noise(frames * rate // h["FPS"], SEED)
+	pcm = folder / "film.s16"
+	pcm.write_bytes(struct.pack(f"<{len(sound)}h", *sound))
+	Run.out(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=size={h['FILM_WIDTH']}x{h['FILM_HEIGHT']}:"
+		f"rate={h['FPS']}:duration={frames / h['FPS']},noise=alls=40:allf=t", "-f", "s16le", "-ar", rate, "-ac", 1,
+		"-i", pcm, *sgl_cpk.CODEC, *sgl_cpk.TWO, "-c:a", "pcm_s16be_planar", "-f", "film_cpk", file)
+	print(f"film: {file.stat().st_size * h['FPS'] / frames / SECTOR:.0f} sectors a second")
+	return sound
+
+
+def other_bytes(first, sectors, h):
+	"""The other files' words, from their first."""
+	words = sectors * SECTOR // 4
+	return bytearray(struct.pack(f">{words}I", *((n * h["OTHER_STEP"] + first) & 0xFFFFFFFF for n in range(words))))
+
+
 def chunks_of(data):
 	"""A video file's chunks: (offset, first frame, frames, sound bytes)."""
 	at, sectors = SECTOR, struct.unpack_from(">H", data, 36)[0]
@@ -149,6 +178,9 @@ def fnv(data):
 
 class Video:
 	"""What the PC knows of a video: each frame's hash as the screen shows it, and its sound."""
+	# The outputs each sample of the sound takes.
+	step = 1
+
 	def __init__(self, satvideo, folder, file, source, h):
 		data = file.read_bytes()
 		rgb = folder / f"{file.stem}.rgb"
@@ -177,6 +209,13 @@ class Video:
 		window = source[start:start + count]
 		self.delta = max(range(-8000, 8001),
 			key=lambda d: sum(a * b for a, b in zip(window, self.sides[0][start + d:start + d + count])))
+
+
+class Film:
+	"""What the PC knows of a FILM movie: its sound, which is PCM, the same on both sides."""
+	def __init__(self, source, h):
+		self.step = h["FILM_STEP"]
+		self.sides = (source, source)
 
 
 class Disc:
@@ -262,11 +301,11 @@ def sound_segments(disc, video, plays):
 			# The quiet the codec made of the silence isn't nothing: past it, to where the sound is loud.
 			while player.at < total and max(abs(disc.sides[0][player.at]), abs(disc.sides[1][player.at])) <= loud:
 				player.at += 1
-		fail = player.begin([side[lead:] for side in video.sides])
+		fail = player.begin([side[lead:] for side in video.sides], video.step)
 		if fail:
 			return found, [f"play {p}: {fail}"]
-		start = player.at - lead
-		done = lead + player.match(video.sides, lead, size - lead, attack=audio_stream.ATTACK)
+		start = player.at - lead * video.step
+		done = lead + player.match(video.sides, lead, size - lead, video.step, audio_stream.ATTACK)
 		segments, silences = [(start, 0, done)], []
 		while done < size and player.at < total:
 			where = player.at
@@ -277,8 +316,12 @@ def sound_segments(disc, video, plays):
 				if p + 1 < plays:
 					player.sound_skip()
 				break
-			at = player.at
-			more = player.match(video.sides, done, size - done)
+			# With more than one output a sample, those from the silence to the first sample are heard before it.
+			for at in range(player.at, player.at + video.step):
+				player.at = at
+				more = player.match(video.sides, done, size - done, video.step)
+				if more >= 64:
+					break
 			if more < 64:
 				# Another play's start, or the end.
 				player.at = at
@@ -340,25 +383,32 @@ def check_whole(disc, video, play, shown, sound, fps):
 	return fails + check_sync(disc, video, shown, segments, play, fps)
 
 
-def check_other(disc, video, shown, sound, fps):
-	"""The video with another file read while it plays: what fails."""
+def check_reads(disc, count, sound, samples, underruns):
+	"""The reads of another file while the disc's one play goes on, and that play: what fails."""
 	h = disc.h
 	state, _, figures = disc.play(0)
-	segments, silences, done = sound
+	_, silences, done = sound
 	fails = []
-	for n, sectors in enumerate((h["OTHER_SHORT"], h["OTHER_LONG"])):
+	reads = {h["TRIPS"]: (h["TRIPS_SECTORS"],), h["FILM"]: (h["OTHER_SHORT"], h["OTHER_LONG"], h["OTHER_LONG"])}.get(
+		disc.words[h["W_DISC"]], (h["OTHER_SHORT"], h["OTHER_LONG"]))
+	for n, sectors in enumerate(reads):
 		answer, wrong, us, after = disc.words[h["W_OTHER"] + n * h["W_OTHER_WORDS"]:][:h["W_OTHER_WORDS"]]
 		after = STATES[after] if after < len(STATES) else str(after)
 		print(f"  read {n}: {sectors} sectors in {us / 1000:.0f} ms, answer {answer}, {wrong} words wrong; the video "
 			f"{after}")
 		if answer != OK or wrong or after != "playing":
 			fails.append(f"read {n}: answer {answer}, {wrong} words that aren't the file's, the video {after}")
-	if state != "ended" or figures["shown"] + figures["skipped"] != len(video.hashes):
-		fails.append(f"play 0: {state}, shown {figures['shown']} and skipped {figures['skipped']} of "
-			f"{len(video.hashes)}")
-	if silences or figures["underruns"] or done != len(video.sides[0]):
-		fails.append(f"play 0: {done} of {len(video.sides[0])} samples in order, {figures['underruns']} underruns, "
-			f"silences {silences}")
+	if state != "ended" or figures["shown"] + figures["skipped"] != count:
+		fails.append(f"play 0: {state}, shown {figures['shown']} and skipped {figures['skipped']} of {count}")
+	if silences or underruns or done != samples:
+		fails.append(f"play 0: {done} of {samples} samples in order, {underruns} underruns, silences {silences}")
+	return fails
+
+
+def check_other(disc, video, shown, sound, fps):
+	"""The video with another file read while it plays: what fails."""
+	segments = sound[0]
+	fails = check_reads(disc, len(video.hashes), sound, len(video.sides[0]), disc.play(0)[2]["underruns"])
 	# A read's frames, held while it lasts, are past their time: the ones on time are looked at, before and after.
 	late = [e for e, n in shown if (at := output_of(segments, max(0, n * RATE // fps + video.delta))) is not None and
 		(e * disc.per_frame - at) * 1000.0 / RATE > LIMIT_MS]
@@ -383,10 +433,24 @@ def check_busy(disc):
 	return fails
 
 
+def check_film(disc, film, h):
+	"""The movie with other files read while it plays: what fails."""
+	sounds, fails = sound_segments(disc, film, 1)
+	if not sounds:
+		return fails
+	# The player's own underruns aren't public: a silence in the sound is one.
+	fails += check_reads(disc, h["FILM_FRAMES"], sounds[0], len(film.sides[0]), len(sounds[0][1]))
+	late = disc.play(0)[2]["late"]
+	if late > FILM_READS:
+		fails.append(f"play 0: {late} pictures shown past their end, more than one for each read")
+	return fails
+
+
 def check(name, disc, videos, h):
 	back = fnv(BACK * (h["WIDTH"] * h["HEIGHT"]))
 	fps = h["FPS"]
-	video = videos[{"late": "LONG", "other": "LONG", "console": "CONSOLE", "rgb": "RGB"}.get(name, "VIDEO")]
+	video = videos[{"late": "LONG", "other": "LONG", "console": "CONSOLE", "rgb": "RGB",
+		"trips": "TRIPS", "film": "FILM"}.get(name, "VIDEO")]
 	plays = {"stop": 2, "broken": 3, "console": 2}.get(name, 1)
 	fails = disc.check_done(plays)
 	for p in range(plays):
@@ -394,6 +458,8 @@ def check(name, disc, videos, h):
 		words = disc.words[h["W_PLAY"] + p * h["W_PLAY_WORDS"]:]
 		print(f"  play {p}: {state} after {fields} fields; " + ", ".join(f"{k} {v}" for k, v in figures.items())
 			+ f"; update {words[h['P_US_SUM']] // max(fields, 1)} us a field, {words[h['P_US_MAX']]} the longest")
+	if name == "film":
+		return fails + check_film(disc, video, h)
 	shown, more = screen_runs(disc, video, back)
 	fails += more
 	if name == "broken":
@@ -419,7 +485,7 @@ def check(name, disc, videos, h):
 			fails.append(f"play 0: {len(first)} frames before the stop")
 		fails += check_sync(disc, video, shown[0], sounds[0][0], 0, fps)
 		return fails + check_whole(disc, video, 1, shown[1], sounds[1], fps)
-	if name == "other":
+	if name in ("other", "trips"):
 		return fails + check_other(disc, video, shown[0], sounds[0], fps)[0]
 	if name in ("busy", "free"):
 		fails += check_busy(disc)
@@ -445,7 +511,7 @@ def main():
 	parser = argparse.ArgumentParser(description="The video player on the native emulator (issue #400).")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--disc", action="append", choices=[n for n in DISCS if n not in FOR_CONTROL], help="only this disc")
-	parser.add_argument("--control", choices=["late", "shift", "other", "busy", "pal"])
+	parser.add_argument("--control", choices=["late", "shift", "other", "film", "busy", "pal"])
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop: for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -505,6 +571,8 @@ def main():
 			"LONG": video_make(ffmpeg, satvideo, base, "long", h["LONG_FRAMES"], h, picture=noisy)}
 		if "rgb" in names:
 			made["RGB"] = video_make(ffmpeg, satvideo, base, "rgb", h["FRAMES"], h, colours="rgb555")
+		if "trips" in names:
+			made["TRIPS"] = video_make(ffmpeg, satvideo, base, "trips", h["TRIPS_FRAMES"], h, picture=noisy)
 		if "console" in names:
 			made["CONSOLE"] = video_make(ffmpeg, satvideo, base, "console", h["CONSOLE_FRAMES"], h, picture=noisy)
 			print(f"console video: {made['CONSOLE'][0].stat().st_size * h['FPS'] / h['CONSOLE_FRAMES'] / 1024:.0f} "
@@ -517,12 +585,19 @@ def main():
 		data[offsets[len(offsets) // 2]] ^= 0xFF
 		(files / "BROKEN.SVD").write_bytes(bytes(data))
 
-		words = h["OTHER_LONG"] * SECTOR // 4
-		data = bytearray(struct.pack(f">{words}I",
-			*((n * h["OTHER_STEP"] + h["OTHER_FIRST"]) & 0xFFFFFFFF for n in range(words))))
+		data = other_bytes(h["OTHER_FIRST"], h["TRIPS_SECTORS"], h)
 		if args.control == "other":
-			data[len(data) // 2] ^= 0xFF
+			# In the middle of the long read.
+			data[h["OTHER_LONG"] * SECTOR // 2] ^= 0xFF
 		(files / "OTHER.BIN").write_bytes(bytes(data))
+		if "film" in names:
+			film = Film(film_make(ffmpeg, base, h, files / "FILM.CPK"), h)
+			data = other_bytes(h["OTHER_FIRST"] + 1, h["OTHER_LONG"], h)
+			if args.control == "film":
+				data[len(data) // 2] ^= 0xFF
+			(files / "FAR.BIN").write_bytes(bytes(data))
+			with open(files / "MID.BIN", "wb") as f:
+				f.truncate(h["FILM_MID"] * SECTOR)
 		# The stream's file is the video's own sound.
 		data = (files / "VIDEO.SVD").read_bytes()
 		(files / "SONG.QOA").write_bytes(b"qoaf" + data[24:28] + b"".join(c[3] for c in chunks_of(data)))
@@ -548,6 +623,8 @@ def main():
 		videos = {name: Video(satvideo, base, files / f"{name}.SVD", source, h) for name, (_, source) in made.items()
 			if name != "LONG" or "late" in names or "other" in names}
 		print("sound's place in the file: " + ", ".join(f"{n} {v.delta:+d} samples" for n, v in videos.items()))
+		if "film" in names:
+			videos["FILM"] = film
 		for name in names:
 			disc = Disc(pal if name == "pal" else run, base / "build" / f"video_play_{name}.cue", DISCS[name], base / f"run-{name}", h)
 			print(f"{name}:")
@@ -565,8 +642,9 @@ def main():
 					print("ok: the sound moved fails the sync: " + "; ".join(got))
 			elif args.control:
 				got = check(name, disc, videos, h)
-				reason = {"other": "words that aren't the file's", "busy": "the stream asked for while the video "
-					"played was told", "pal": "the field isn't PAL's"}[args.control]
+				reason = {"other": "read 1: answer 0, 1 words", "film": "read 2: answer 0, 1 words",
+					"busy": "the stream asked for while the video played was told",
+					"pal": "the field isn't PAL's"}[args.control]
 				if not any(reason in f for f in got):
 					failures.append(f"the control {args.control} didn't fail for its reason: {got}")
 				else:

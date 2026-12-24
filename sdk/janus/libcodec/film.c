@@ -1,9 +1,11 @@
 /**
  *    Name:         film.c
  *    Description:  The player of movies in the FILM format (film.h, #936)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: another read's trips fit in what is ahead, and the pictures are decoded
+ *                  meanwhile, #1024);
+ *                  24-12-2026 (0.1.1: the next range is asked for with 72 sectors left, #1022); 24-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The format is the one FFmpeg's segafilm.c and segafilmenc.c read and write: a header, its table of entries, and
@@ -38,9 +40,11 @@ _Static_assert(sizeof(codec_film_header_t) == 64 && sizeof(codec_film_entry_t) =
 #define MAGIC_TABLE		0x53544142U
 #define CODEC_CINEPAK		0x63766964U
 
-/* The CD block's sectors: as many ahead as video_play.h's video, and the next range asked for below as many. */
+/* The CD block's sectors: as many ahead as video_play.h's video, and the next range asked for below as many
+ * (video_play.c has why). With 24, a movie of 125 sectors a second for 12 s had 11 to 24 left at each Play of a
+ * console's drive, whose 131 ms take 16, and its sound stopped once the ring had given what was missing (#1022). */
 #define SECTORS_AHEAD		168
-#define SECTORS_LOW		24
+#define SECTORS_LOW		72
 /* The sectors taken in an update (video_play.c has why): 2 are 240 KB/s at 60 updates a second, 4 with the ring under
  * half full, 16 before the first picture. */
 #define UPDATE_SECTORS		2
@@ -65,6 +69,7 @@ _Static_assert(sizeof(codec_film_header_t) == 64 && sizeof(codec_film_entry_t) =
 #define FIELD_US_NTSC		16683
 #define FIELD_US_PAL		20000
 #define SECOND_US		1000000U
+#define SECOND_MS		1000U
 
 /* A sector's room in the ring besides the largest entry: what is before it in its first sector, and the sector being
  * written. */
@@ -81,12 +86,15 @@ static struct {
 	codec_film_t *film;
 	drive_client_t drive;
 	scsp_sound_feed_t feed;
+	/* The times a picture whose time had come wasn't read. */
+	uint32_t waits;
 } _player;
 
 static volatile uint32_t _vblanks;
 static int16_t _samples[CHANNELS_MAX][COPY_SAMPLES];
 
 static void _work(void);
+static bool _sound_written(const codec_film_t *film);
 
 static const drive_owner_t _owner = { .work = _work, .service = _work };
 
@@ -212,13 +220,87 @@ _client_taken(drive_client_t *client, uint32_t sector __unused, uint32_t waits _
 	film->put += SECTOR_SIZE;
 }
 
-/* What another read waits for goes on until the sound runs out. */
+/* What another read waits for goes on until the sound runs out, or, with no sound to come, a picture isn't there. */
 static uint32_t
 _client_underruns(const drive_client_t *client)
 {
 	const codec_film_t * const film = client->owner;
 
-	return film->sounding ? _player.feed.underruns : 0;
+	return (film->sounding ? _player.feed.underruns : 0) +
+	    ((film->sounding && !_sound_written(film)) ? 0 : _player.waits);
+}
+
+/* The milliseconds the pictures' time takes, in the header's units, at the movie's speed. */
+static uint32_t
+_time_ms(const codec_film_t *film, uint32_t time)
+{
+	return (uint32_t)(((uint64_t)time * SECOND_MS * CODEC_FILM_SPEED_NORMAL) /
+	    ((uint64_t)film->header->time_scale * film->speed));
+}
+
+/* How long the movie plays with what is read, if the drive leaves now: the sound in the feed and of the entries that
+ * are whole, by the table, or with no sound the pictures'. The next entry needs the drive back and the rest of it read,
+ * and that time and DRIVE_RESERVE_MS are left out. A movie that isn't playing has nothing to stop. */
+static uint32_t
+_client_ahead(const drive_client_t *client)
+{
+	const codec_film_t * const film = client->owner;
+	const codec_film_entry_t * const entries = _entries(film);
+	const uint32_t count = film->header->count;
+	const uint32_t read = film->origin + film->put + (client->reads.buffered * SECTOR_SIZE);
+	const bool sound = film->sounding && !_sound_written(film);
+	uint32_t next = sound ? film->sound : film->picture;
+	uint32_t samples = 0;
+	uint32_t end = film->ready ? film->ready_end : film->time;
+
+	if (film->state != CODEC_FILM_PLAYING) {
+		return UINT32_MAX;
+	}
+	while (next < count && _place(film, next) + entries[next].size <= read) {
+		if (sound) {
+			samples += entries[next].size / _sample_size(film);
+		} else {
+			end = _time(&entries[next]) + entries[next].duration;
+		}
+		next = _next(film, next + 1, sound);
+	}
+	if (next >= count) {
+		return UINT32_MAX;
+	}
+
+	uint32_t ahead;
+
+	if (sound) {
+		samples += scsp_sound_feed_ahead_get(&_player.feed);
+		ahead = ((samples > film->sound_done) ? samples - film->sound_done : 0) * SECOND_MS / film->header->sample_rate;
+	} else {
+		ahead = (end > film->time) ? _time_ms(film, end - film->time) : 0;
+	}
+
+	const uint32_t rest = (_place(film, next) + entries[next].size - read + (SECTOR_SIZE - 1)) / SECTOR_SIZE;
+	const uint32_t cut = (rest * DRIVE_SECTOR_US / SECOND_MS) + DRIVE_RESERVE_MS;
+
+	return (ahead > cut) ? ahead - cut : 0;
+}
+
+/* The most _client_ahead() gives, about: what the CD block and the ring hold, at the file's mean rate. */
+static uint32_t
+_ahead_full(const codec_film_t *film)
+{
+	uint32_t last = film->header->count;
+
+	while (last != 0 && _is_sound(&_entries(film)[last - 1])) {
+		last--;
+	}
+	if (last == 0) {
+		return 0;
+	}
+
+	const codec_film_entry_t * const entry = &_entries(film)[last - 1];
+	const uint32_t ms = (uint32_t)(((uint64_t)_time_ms(film, _time(entry) + entry->duration) *
+	    ((SECTORS_AHEAD * SECTOR_SIZE) + film->ring_size)) / film->size);
+
+	return (ms > DRIVE_RESERVE_MS) ? ms - DRIVE_RESERVE_MS : 0;
 }
 
 /* The sectors an update takes. */
@@ -262,6 +344,8 @@ _read_from_here(codec_film_t *film)
 	_player.drive.room = _client_room;
 	_player.drive.taken = _client_taken;
 	_player.drive.underruns = _client_underruns;
+	_player.drive.ahead = _client_ahead;
+	_player.drive.ahead_full = _ahead_full(film);
 	__drive_client_start(&_player.drive, sector);
 }
 
@@ -480,6 +564,9 @@ _picture(codec_film_t *film)
 	const uint32_t place = _place(film, film->picture);
 
 	if (!_have(film, place, entry->size)) {
+		if (film->state == CODEC_FILM_PLAYING && film->time >= _time(entry)) {
+			_player.waits++;
+		}
 		return;
 	}
 
@@ -493,6 +580,20 @@ _picture(codec_film_t *film)
 	film->ready_end = film->ready_time + entry->duration;
 	film->ready_key = _is_key(entry);
 	film->picture = _next(film, film->picture + 1, false);
+}
+
+/* The pictures while the program is in another read, where it shows none: one whose time has passed gives its place to
+ * the next, so the ring moves and the one that is ready when the read returns is in time. With the pictures still, the
+ * ring stayed full of theirs, and the sound ran out with sectors in the CD block (#1024, as video_play.c's in #1022).
+ * The key picture a pause waits for stays: the program must show it. */
+static void
+_picture_follow(codec_film_t *film)
+{
+	if (film->ready && film->picture < film->header->count && film->time >= film->ready_end &&
+	    !(film->pause_key && film->ready_key)) {
+		film->ready = false;
+	}
+	_picture(film);
 }
 
 /* ---------- The calls ---------- */
@@ -517,7 +618,8 @@ _end(codec_film_t *film, codec_film_state_t state)
 	film->state = (uint8_t)state;
 }
 
-/* Another read of the program's, or its long work, while the movie plays: the drive and the sound go on. */
+/* Another read of the program's, or its long work, while the movie plays: the drive, the sound and the pictures go
+ * on. */
 static void
 _work(void)
 {
@@ -526,10 +628,14 @@ _work(void)
 	if (film == NULL || !_player.drive.active) {
 		return;
 	}
+	_clock(film);
 	_player.drive.reads.takes = _takes(film);
 	__drive_step(false);
 	if (film->sounding) {
 		_sound_write(film);
+	}
+	if (film->state == CODEC_FILM_PLAYING) {
+		_picture_follow(film);
 	}
 	__drive_take_allow(true);
 	__drive_finish();
