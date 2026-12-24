@@ -1407,6 +1407,36 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
    ```
 
+   A light can have a place and a reach (#958, `light_mesh_init`), for the few that move: `light_mesh_update` adds up to 8
+   of them to the Gouraud tables of a mesh, over its baked light or the directional lights', and `light_mesh_xform` draws
+   it. It works out again only a light that moved or changed, on the meshes its sphere meets, and the program says which to
+   look at, so several can take turns. `mic3d.h` says the sum, and what a mesh of each kind of colours does with it.
+   `mic3d_point` lights a room, baked, of 16 colours and with lamps that change, and a ball under a sun, turned on the
+   screen's edge: `point.py` works out every table again in floating point, for a light at four places and for three at
+   once, and no channel may be more than a level off (0.78 at worst). With no light on, the command list must be the plain
+   meshes'. The control's light is 4 units off; the refused discs ask for a light on a face of 256 colours, with
+   `RENDER_FLAGS_LIGHTING` on and with the depth cue on, and must stop on the assert. On the native (24-12-2026), the
+   room's 59 faces and the ball's 96, in FRT counts:
+
+   | Lights that move | Master, the frame | Of it, `light_mesh_update` | Split: master | Split: slave |
+   |---|---|---|---|---|
+   | none, with `render_mesh_xform` | 7,769 | | 7,003 | 3,303 |
+   | none, with `light_mesh_xform` | 7,926 | 118 | 7,154 | 3,307 |
+   | 1 | 12,292 | 4,487 | 11,784 | 3,309 |
+   | 3 | 22,936 | 15,110 | 22,251 | 3,301 |
+
+   One light on one mesh, the room of 75 points and the ball of 86: 111 and 108 counts when its sphere misses the mesh's;
+   117 and 146 when it hasn't moved; 885 and 1,286 when it reaches no point; 7,765 and 6,164 when it reaches them all, with
+   56 and 40 tables written; and 4,001 and 3,510 when only its colour changed:
+
+   ```
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point.cue
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_control.cue --control
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_palette.cue --refused
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_lighting.cue --refused
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_cue.cue --refused
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
