@@ -2056,8 +2056,13 @@ of `held`, in 12 examples, that way, and lists each after its table by file and 
 doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
 
 ```
-py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
+py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-examples> --only cd-block
 ```
+
+Without `--only` it builds every one of them, down to its disc, or says why not: an example that fails is an issue's,
+named in the table, or fails the check (#88). `--examples` takes a checkout of
+[libyaul-examples](https://github.com/yaul-org/libyaul-examples), which isn't in this repository: it has no LICENSE file
+yet. Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
 
 The files a ported program puts on its disc keep their names (#495): `rebrand.py` copies the `cd/` folder beside a
 program's Makefile as it is, and leaves "yaul" in the string literals that name its files, since scsp-adpcm's

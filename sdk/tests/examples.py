@@ -4,9 +4,10 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.7.0
+Version:      0.8.0
 Created:      20-11-2026
-Modified:     24-12-2026 (0.7.0: libmic3d's work area without z_values, #955; scsp-adpcm known at plain develop, #558),
+Modified:     24-12-2026 (0.8.0: --examples, and a folder that isn't a checkout says so, #88),
+              24-12-2026 (0.7.0: libmic3d's work area without z_values, #955; scsp-adpcm known at plain develop, #558),
               16-12-2026 (0.6.1: smpc_smc_wait(0) becomes smpc_smc_wait(), #792)
               03-12-2026
 Author:       Sebastian Toyos
@@ -56,13 +57,20 @@ What the table says of each example:
     builds now: #NN     KNOWN expects it to fail and it built: the check fails until KNOWN is updated
     disabled upstream   its Makefile stops make on its first line, so libyaul doesn't build it either
 
-    py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]
+    py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-examples> [--only <name>[,<name>...]]
+        [--configure-only]
+
+libyaul-examples isn't in this repository, and isn't a submodule either while it has no LICENSE file (asked upstream,
+yaul-org/libyaul-examples#16): --examples takes a checkout, which this never writes, as srl_link.py's --srl does. A
+folder that isn't one is refused: with no example to build, the table would have no failure in it. The folder may also be
+given between the other two, as before 0.8.0.
 
 <work folder> gets src/ (the rebranded examples and their CMakeLists), out/ (the build), logs/ (one log
 per step) and examples.md (the table and the lists). CMAKE in the environment picks the cmake to run (default: the one
 on PATH).
 """
 
+import argparse
 import os
 import re
 import subprocess
@@ -458,32 +466,46 @@ def first_error_line(text):
 	return lines[-1].strip() if lines else ""
 
 
-def main():
-	args = sys.argv[1:]
-	only = None
-	configure_only = False
-	if "--only" in args:
-		i = args.index("--only")
-		if i + 1 >= len(args):
-			print("--only needs a list of names")
-			return 2
-		only = [n for n in args[i + 1].split(",") if n]
-		del args[i:i + 2]
-	if "--configure-only" in args:
-		configure_only = True
-		del args[args.index("--configure-only")]
-	if len(args) != 3:
-		print(f"usage: {sys.argv[0]} <installed Janus> <libyaul-examples> <work folder> [--only <name>[,<name>...]] [--configure-only]")
-		return 2
+def example_names(root):
+	"""The examples of a checkout, or of its rebranded copy: its folders with a Makefile, but _template."""
+	if not root.is_dir():
+		return []
+	return sorted(n for n in os.listdir(root) if not n.startswith(("_", ".")) and (root / n / "Makefile").is_file())
 
-	prefix = Path(args[0]).resolve()
-	examples = Path(args[1]).resolve()
-	work = Path(args[2]).resolve()
+
+def main():
+	parser = argparse.ArgumentParser(description="libyaul-examples built against an installed Janus (#88).")
+	parser.add_argument("paths", nargs="+", metavar="PATH", help="the toolchain folder Janus was installed into, and the work folder")
+	parser.add_argument("--examples", type=Path, metavar="DIR", help="a libyaul-examples checkout")
+	parser.add_argument("--only", metavar="NAME[,NAME...]", help="build only these examples")
+	parser.add_argument("--configure-only", action="store_true", help="write the CMakeLists and configure, and build nothing")
+	args = parser.parse_args()
+	paths = args.paths
+	if args.examples is None and len(paths) == 3:
+		args.examples = Path(paths.pop(1))
+	if args.examples is None:
+		parser.error("--examples is needed: a libyaul-examples checkout, which isn't in this repository (#88)")
+	if len(paths) != 2:
+		parser.error("two folders are needed: the installed Janus and the work folder")
+	only = [n for n in args.only.split(",") if n] if args.only else None
+	configure_only = args.configure_only
+
+	prefix = Path(paths[0]).resolve()
+	examples = args.examples.resolve()
+	work = Path(paths[1]).resolve()
 	cmake = os.environ.get("CMAKE", "cmake")
 	rebrand = Path(__file__).resolve().parents[1] / "rebrand.py"
 	toolchain = prefix / "share" / "janus" / "cmake" / "sh2eb-elf.cmake"
 	if not toolchain.is_file():
 		print(f"not found: {toolchain}")
+		return 1
+	found = example_names(examples)
+	if not found:
+		print(f"{examples} isn't a libyaul-examples checkout: no folder in it has a Makefile (#88)")
+		return 1
+	missing = [n for n in only or [] if n not in found]
+	if missing:
+		print(f"not in {examples}: {' '.join(missing)}")
 		return 1
 
 	src = work / "src"
@@ -501,8 +523,7 @@ def main():
 	api, listed, left = adapt_janus_api(src)
 
 	# 2. Parse and classify
-	names = sorted(n for n in os.listdir(src)
-		if not n.startswith(("_", ".")) and os.path.isfile(os.path.join(src, n, "Makefile")))
+	names = example_names(src)
 	ready = []
 	disabled = {}
 	for n in names:
