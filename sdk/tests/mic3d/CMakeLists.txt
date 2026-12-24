@@ -31,10 +31,12 @@
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
-#               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
-# Version:      0.23.0
+#               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail; and
+#               the point discs (#958) light meshes with libmic3d's point lights.
+# Version:      0.24.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
+# Modified:     24-12-2026 (0.24.0: the point lights, #958),
+#               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
 #               24-12-2026 (0.22.0: the deferred faces' discs, #884),
 #               24-12-2026 (0.21.0: the hide discs, #702),
 #               24-12-2026 (0.20.0: the baked lamps that change, #1010),
@@ -590,3 +592,21 @@ target_compile_definitions(mic3d_reduce_control PRIVATE MIC3D_REDUCE_CONTROL=1)
 # And a count the model can't get to, which no build asks for but reduce.py --build: it must fail, saying the fewest.
 saturn_asset_file(_unreached reduce_cask.obj NAME REDUCE.MSH FORMAT mesh LEVEL_FACES 100 1 SYMBOL reduce_unreached)
 add_custom_target(mic3d_reduce_unreached DEPENDS "${_unreached}")
+
+# The point lights (#958): point.c lights lamps.py's room, baked, of 16 colours and with lamps that change, and a ball with a
+# normal a point (point.py --make writes it), and point.py works out every table again in floating point. The control's
+# light is off its place, and must fail. The refused ones ask for a light on a face of 256 colours, with
+# RENDER_FLAGS_LIGHTING on and with the depth cue on, and must stop on the assert.
+foreach(_disc IN ITEMS mic3d_point mic3d_point_control mic3d_point_refused_palette mic3d_point_refused_lighting mic3d_point_refused_cue)
+	saturn_add_disc(${_disc}
+		SOURCES point.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D POINT"
+	)
+	saturn_add_asset(${_disc} lamps_room.obj FORMAT mesh COLORS 16 LAMPS lamps_room.txt)
+	saturn_add_asset(${_disc} point_ball.obj FORMAT mesh)
+endforeach()
+target_compile_definitions(mic3d_point_control PRIVATE MIC3D_POINT_CONTROL=1)
+target_compile_definitions(mic3d_point_refused_palette PRIVATE MIC3D_POINT_REFUSED=1)
+target_compile_definitions(mic3d_point_refused_lighting PRIVATE MIC3D_POINT_REFUSED=2)
+target_compile_definitions(mic3d_point_refused_cue PRIVATE MIC3D_POINT_REFUSED=3)
