@@ -3435,10 +3435,10 @@ the VDP1. It also checks the memory (the heaps against their blocks in the dumps
 and its palette, the program's own ranges and a sound RAM it fills, #388), the text on the screen and the costs, and
 compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
-the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
-(#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
-native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
-gives, and not how long a list takes.
+the cost of reading it, and were set before the results were seen. The program looks for reads of FRC that go back, as
+one torn between its two bytes does (#313, #837), and one is a failure. On the native a drawing's time doesn't
+depend on its list (#387), so for the VDP1 the test checks the interval the machine gives, and not how long a list
+takes.
 
 The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
 the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its

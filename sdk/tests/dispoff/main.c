@@ -3,9 +3,9 @@
  *    Description:  The display-off probe (#249): what the console shows while TVMD's DISP is 0, with a red back
  *                  screen, under BDCLMD 1 and under BDCLMD 0. The native shows the blanking's black (vdp2.cpp's
  *                  VDP2_BLANKING_RGB, the reading of ST-058-R2); the console's photo settles it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     24-12-2026 (0.1.1: FRC read once, #853)
  *    Author:       Sebastian Toyos
  *
  *    Four phases of DISPOFF_PHASE_MS each, in a loop, timed by the CPU's FRT: with DISP 0 the VBLANK bit of TVSTAT
@@ -62,34 +62,16 @@ static const dispoff_phase_t _phases[] = {
 
 #define DISPOFF_PHASES		(sizeof(_phases) / sizeof(_phases[0]))
 
-// The FRC, read again when its upper byte changed between two reads.
-//? #313: the native has no FRT TEMP register (SH7604 section 11.3, p.304), so a carry out of FRCL between
-//? cpu_frt_count_get()'s two byte reads gives a value 256 low, a step of about 65,280 ticks, and the phases ended
-//? after 2 frames. On the console the read through TEMP is whole and this loop reads once more; it goes with #313.
-static uint16_t
-_frc_get(void)
-{
-	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-	while (true) {
-		const uint16_t count = cpu_frt_count_get();
-
-		if (cpu_ioregs->frch == (uint8_t)(count >> 8)) {
-			return count;
-		}
-	}
-}
-
 // Waits ms milliseconds on the FRT, adding the 16-bit counter's steps so its wraps don't matter.
 static void
 _wait_ms(uint32_t ms)
 {
 	const uint32_t target = ms * cpu_frt_count_1ms_get();
 	uint32_t ticks = 0;
-	uint16_t last = _frc_get();
+	uint16_t last = cpu_frt_count_get();
 
 	while (ticks < target) {
-		const uint16_t now = _frc_get();
+		const uint16_t now = cpu_frt_count_get();
 
 		ticks += (uint16_t)(now - last);
 		last = now;
