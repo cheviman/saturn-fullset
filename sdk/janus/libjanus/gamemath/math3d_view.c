@@ -9,7 +9,7 @@
  *    Author:       Sebastian Toyos
  *
  *    Its own file, apart from math3d.c, because it is plain C with no SH-2 register: the PC checks of libsgl build
- *    it as it is (sdk/tests/sgl_list.py with --cc, over gamemath_host's headers).
+ *    it as it is (sdk/tests/sgl_list.py with --cc, over sdk/host).
  */
 
 #include <stdint.h>

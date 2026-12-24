@@ -2,14 +2,14 @@
  *    Name:         screen_plane_driver.c
  *    Description:  Runs gamemath's fix16_screen_plane.h on the PC for screen_plane.py (#615): one case a line in,
  *                  one result a line out
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     24-12-2026 (0.1.1: sdk/host in the stand-in's place, #960)
  *    Author:       Sebastian Toyos
  *
  *    "r x y tz width height span" prints the ramp's start, line and dot as signed decimals; "m z0 z1 z2 tx ty tz"
  *    prints the matrix's z column and translation after fix16_screen_plane_mirror_z. The values are decimal
- *    32-bit numbers. The include path gives tests/gamemath_host's fix16_mat43.h before Janus's own.
+ *    32-bit numbers. sdk/host's headers come first on the include path, then gamemath's (host_gamemath.py).
  */
 
 #include <inttypes.h>

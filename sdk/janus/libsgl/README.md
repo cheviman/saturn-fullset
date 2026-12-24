@@ -352,7 +352,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     each product floored on its own (`FIX16_MAT43_SUM_PRODUCTS_16_16`), and slLookAt
     (`fix16_mat43_inplace_lookat_sincos`). What stays SGL's own, marked in `math.c`: the sine's exceptions,
     slInversMatrix's translation (an `SGL exception:`, its low 8 bits lost: 403 words in 154 of the record's 646
-    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/tests/gamemath_host/` stands in for gamemath's SH-2 code.
+    cases), the translation slTransposeMatrix clears, and slCalcPoint's returned address. On the PC (`--cc`), `sdk/host` has the C version of gamemath's SH-2 instructions (`sdk/tests/host_gamemath.py`).
   - **system** (`system.c`, `sgl_internal.h`): slInitSystem, slSynch, slDynamicFrame,
     slTVOff, slTVOn, slDMACopy, slDMAWait, DMA_ScuMemCopy, slCheckIntBackSet, slIntBackCancel, slSlaveFunc,
     SYS_CheckTrack, SYS_Exit, and the variables SaturnRingLib
