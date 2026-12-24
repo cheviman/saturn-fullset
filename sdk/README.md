@@ -234,8 +234,9 @@ come on top of this (the SDK milestone's issues).
    half-transparency (p. 94), and `hires_low_bare`. It checks, pixel by pixel, that nothing outside the
    boxes changes, that each box has the scene's edges and colours behind it, that `hires` and `hires_low`
    blend their boxes half and half with what `hires_bare` and `hires_low_bare` draw there, and that
-   `hires_opaque` draws them opaque and fails the blend. `hires_variable` and `hires_low_variable` change the frame
-   buffers once the VDP1 has drawn the whole list, for a console, where the nearest polygons of the other two flicker. At 352 the VDP1 replaces where no polygon is behind
+   `hires_opaque` draws them opaque and fails the blend. `hires_auto` and `hires_low_auto` are the two
+   scenes in Janus's automatic interval, whose frame buffers change before the VDP1 ends the list (28.1 ms at 704 dots
+   and 21.6 at 352, on the native): the nearest polygons are missing there, and flickered on the console. At 352 the VDP1 replaces where no polygon is behind
    a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
    check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also
    prints the load: the polygons in the VDP1's list and the frames a second the program holds on the
