@@ -4,11 +4,8 @@
 	              local worker and read against them
 	Version:      0.7.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.7.0: texture sets, #700),
-	              24-12-2026 (0.6.0: the point lights, #958),
-	              24-12-2026 (0.5.0: lamp_group_set, #1010),
-	              24-12-2026 (0.4.0: tlist_mesh_place, #704),
-	              24-12-2026 (0.3.0: the cull of a whole mesh, #870),
+	Modified:     24-12-2026 (0.7.0: the cull of a whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010;
+	              the point lights, #958; texture sets, #700),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->
