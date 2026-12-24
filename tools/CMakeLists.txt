@@ -4,9 +4,9 @@
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
 #               host program (#918).
-# Version:      0.7.1
+# Version:      0.8.0
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
+# Modified:     24-12-2026 (0.8.0: janus's updater, its launcher and its download script, #43; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
 #               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
 #               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
 #               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
@@ -101,7 +101,8 @@ add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 
 # janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
 # reads the PNGs, cJSON expected.json.
-add_executable(janus janus/janus.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+# Its updater (#43) downloads and unpacks with the package's cmake, and checks with its own SHA-256.
+add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
 # janus --version names the SDK it came with besides its own version (#737): the version in sdk/CMakeLists.txt's
 # project(janus VERSION ...), the line tools/package/package.py names the package by, so the two can't disagree.
@@ -117,9 +118,13 @@ if(NOT WIN32)
 	# stb_image's pow(), as for satasset.
 	target_link_libraries(janus PRIVATE m)
 endif()
+# What janus update puts in the folder on PATH under each program's name (#43): it runs the current version's.
+add_executable(janus_launcher janus/launcher.c janus/host.c)
+set_target_properties(janus_launcher PROPERTIES OUTPUT_NAME launcher)
 if(WIN32)
-	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (janus.c).
+	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (host.c).
 	target_link_libraries(janus PRIVATE shell32)
+	target_link_libraries(janus_launcher PRIVATE shell32)
 endif()
 
 # satsym writes the symbol table a program carries for its crash screen (#25). jsym.c is the console's
@@ -201,11 +206,13 @@ endif()
 # instead of failing later on an asset the old satasset doesn't know.
 include(cmake/sources_stamp.cmake)
 saturn_sources_stamp(host_tools.sources ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.."
-	TARGETS satasset satdisc satdsp satsym janus satpack satvideo VALUES "sdk-version=${JANUS_SDK_VERSION}")
+	TARGETS satasset satdisc satdsp satsym janus janus_launcher satpack satvideo VALUES "sdk-version=${JANUS_SDK_VERSION}")
 
 # Into bin/ of the folder the SDK installs into (sdk/CMakeLists.txt), after the build:
 #   cmake --install build/tools --config Release --prefix <folder>
 install(TARGETS satdisc satasset satdsp satsym janus satpack satvideo RUNTIME DESTINATION bin)
+install(TARGETS janus_launcher RUNTIME DESTINATION share/janus)
+install(FILES janus/janus_download.cmake DESTINATION share/janus/cmake)
 # The disc image's builder as sources, for a host program that makes a game's image on the player's computer (a disc
 # maker, #918): the program is one executable on each system, which can't link satdisc (MSVC doesn't take MinGW's
 # objects), so it compiles them in. find_package(Janus COMPONENTS disc) names the folder (SATURN_DISC_SOURCES).

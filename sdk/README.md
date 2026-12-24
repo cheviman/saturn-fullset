@@ -1578,6 +1578,8 @@ that drives it with its manual's pages, the known traps and the measurement meth
 loads as a commercial one does (`reference/game-structure.md`, #910: the boot, loading screens, the disc's layout and
 the numbers to measure; and the game's `STRUCTURE.md` written first and read before any work, #921), and what to do when something is missing (an issue draft, `propose_issue` or
 `proposals/<name>.md`, never a silent workaround). It names no machine path, so a project keeps it in git.
+`janus-version.txt`, in git too, names the version the project is built with, and `janus migrate` moves it to another (#43,
+[the updater](../tools/README.md#the-updater)).
 `reference/api/` holds a digest of each library's header, one line a call, drafted from the headers. Its check, which
 needs nothing built, and its control (each broken case must fail):
 

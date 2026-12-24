@@ -22,6 +22,10 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 | `satdsp asm <in.dsp> <out.c> <out.h> <symbol>` | an SCU DSP program, in the SCU User's Manual's mnemonics (one command a line, an operation command's ALU operation and bus transfers together; labels, names, expressions, `ORG`, `DW`), as the 32-bit words `scu_dsp_program_load` takes: `<symbol>[<SYMBOL>_WORDS]`, and each label's address as `<SYMBOL>_<LABEL>`, what the DSP's program counter is set to (labels that would give the same macro, or the header's own, are refused, #370); `saturn_add_dsp_program` runs it. `satdsp bin <in.dsp> <out.bin>` writes the words alone, `satdsp list <in.dsp>` each command's address and word beside its line, and `satdsp dis <in.bin>` disassembles a program's words into text that assembles back into them (#49, `dsp/dsp_asm.c`, whose header has the language; `dsp/dsp_dis.c`, which `emu/` compiles too; `dsp/dsp_isa.h`, every field and code with its page) | Sega's DSP assembler (not used, not read): our own, written from the SCU User's Manual's command pages (ST-97-R5-072694, chapter 4) |
 | `janus new <folder> [--title <text>]` | a project from the installed template, with the presets that point at this Janus | |
 | `janus --version` | the tool's version and the SDK's it came with, `janus 0.4.1, Janus SDK 0.1.0`: the SDK's is `sdk/CMakeLists.txt`'s `project(janus VERSION ...)`, the version the package is named by (#737) | |
+| `janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]` | a newer release beside this one, made the current one (#43, below) | |
+| `janus rollback`, `janus use <x.y.z>`, `janus versions` | the version before, an installed one, the list | |
+| `janus migrate [<project folder>] [--from <x.y.z>] [--dry-run]` | a project onto this version: what changed between the two, from `share/janus/CHANGELOG.md`, against its sources | |
+| `janus pin [<x.y.z>] [<project folder>]` | the version a project is built with (`janus-version.txt`), and this computer's files pointed at it | |
 | `janus add <library> [<project folder>]` | one of Janus's optional libraries into the project's `saturn_add_disc(... LIBRARIES ...)` | |
 | `satsym build <program.elf> <table> [--root <dir>]` | the symbol table a program carries for its crash screen (#25): its functions, their source lines and how to unwind them, from the ELF's symbols and DWARF, with the functions inlined at each address (`.debug_info`, #398); `verify` checks a table against its ELF and `lookup` reads one the way the console does. `satsym embed <program.elf> <program.bin> [--root <dir>]` puts the table in the program's binary, after the program: `saturn_add_disc`'s `CRASH_SYMBOLS` runs it. The binary starts at the program's code, not at low work RAM's or an overlay's, which the binary leaves out, and the table names no function of an overlay's: they share one region's addresses (#905) | |
 | `satsym size <program.elf> [--assets <list>] [--budget <memory>=<bytes>[K\|M]]... [--top <n>] [--diff <older.elf>] [--tsv] [--quiet]` | what a program takes of each memory (#692): the work RAMs by section, function, variable and source file, from the ELF, its DWARF and the link map beside it, every byte of them; the VRAMs, the colour RAM, sound RAM and the disc from the list of assets and files `saturn.cmake` writes (`<name>.size.txt`); fails when a budget is passed, naming the five biggest; `--diff` says what changed from an older build. The `<name>_size` target and `saturn_budget` run it (`sym/size.c`) | |
@@ -84,6 +88,33 @@ cmake --install build/tools --config Release --prefix <folder>
 
 `janus` finds the template from where it sits: `<folder>/bin/janus` reads `<folder>/share/janus/template`.
 
+## The updater
+
+`janus update` (`janus/update.c`, #43) keeps the versions side by side in the folder the packages are unpacked in:
+
+```
+janus-0.2.0-linux-x64/      a package, as it was unpacked: never changed
+janus-0.3.0-linux-x64/
+janus-current/current.txt   the current one's folder name, and the one before: this is what an update changes
+janus-current/bin/          on the PATH: a launcher for each program, which runs the current version's
+janus-current/part/         an update under way
+```
+
+Each step leaves something that works: the package is downloaded and checked, its entries' names are checked before any is
+unpacked, it is unpacked in `part/`, every file is checked against its MANIFEST.json, its `janus` is run, the folder is
+moved to its place, and one rename of `current.txt` makes it the current one. A launcher is written once and never replaced,
+since Windows doesn't let a program that is running be written. The names in `current.txt` have no path, so the
+folder can be moved. The download and the unpacking are the package's own `cmake`'s.
+
+A release holds, beside its packages, what `janus update` reads:
+[`package/release_info.py`](package/README.md#what-janus-update-reads-43) writes it. `--url` or `JANUS_UPDATE_URL` names a mirror of
+the releases with the same layout: `latest/download/janus-release.json` and `download/v<version>/<file>`, by https, file, or
+http on this computer. The SHA-256 finds a download that is cut, damaged or changed on its way; it comes from the
+same release as the package, so it says nothing against someone who can write in the release.
+
+Only a package can be updated: a Janus installed from the repository has no MANIFEST.json, and is updated by building
+it again.
+
 ## Tests
 
 With Python 3 (`py` on Windows, `python3` elsewhere):
@@ -108,6 +139,10 @@ and on Linux `satsym_test.py` passes on hello.
 
 `satvideo_jobs.py` encodes clips it makes with 1 to 61 threads and compares the files byte for byte (#987). The sample's
 8 s of video took 31.1 s with one thread, 10.3 with 4, 6.3 with 8 and 5.9 with 32 (a PC of 32 logical cores, 24-12-2026).
+
+`update` is janus's updater on releases made there, with a server on 127.0.0.1 (#43), and `janus_test.py`. It takes some
+three minutes: an update is cut at each of its fifty steps. `sdk/tests/ci_checks.py` runs it, as below, with
+`dwarf_line`.
 
 `dwarf_line` is satsym's `path_absolute` on names that end where the readable memory ends (#916): a byte read past one
 stops it on any system. Its control is the function as it was before #916. `sdk/tests/ci_checks.py` runs it with the

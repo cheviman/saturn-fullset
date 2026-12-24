@@ -316,6 +316,8 @@ endforeach()
 # already checks.
 install(DIRECTORY template/ DESTINATION share/janus/template)
 install(FILES samples/hello/main.c DESTINATION share/janus/template)
+# What changed from one release to the next, which janus update shows and janus migrate reads (#43).
+install(FILES ../CHANGELOG.md DESTINATION share/janus)
 # janus new --2d's (#20): the files that go over the template's, and EMBER TIDE's player for its sprite.
 install(DIRECTORY template-2d/ DESTINATION share/janus/template-2d)
 install(FILES samples/ember_tide/player.png DESTINATION share/janus/template-2d)
