@@ -3176,6 +3176,7 @@ each must reach its end with its rows, and its `_control` disc, the same one wit
 | `hires_clear` | whether a draw can clear the frame buffer in 704 x 480 (#589): the words it leaves of a buffer filled by the CPU and its time, with the VDP1 as SGL has it there and with the 8-bit buffer of each field; 320 x 224 and a list with no clear are the controls. Then, 8 s each, a box going right over frames of two V blanks in 704 x 480, cleared by the list and not | 0 words left in every one; 415,456 cycles in 704 x 480, just under its field, against 90,176; the box alone, then a trail over red |
 | `zone_cost` | what a profiling zone costs and whether the FRT gives its length (#712), on the master alone, the slave alone and both: a long word written to CS0, a zone's start and end, and `profile_zones`' three zones beside the cycles of the SH7604's table, which must be within 1 % | a write 1.5 cycles, an empty zone 2.0 to 2.3; the zones 24 cycles over the table's 64,000, 60,000 and 128,000 |
 | `blocking_read` | a blocking read of 512 KB on the console's own drive (#915), and one `fread()` of the same file: the time, and the V-blank-in callbacks that ran while it waited. Burn it on a CD-R | 1,712 to 1,714 ms with 102 or 103 callbacks for the 102 fields it takes; 0 with the interrupts masked, the control; `fread()` 1,755 ms and 105 of 105 |
+| `blocking_read_ask` | the same reads as Janus made them before #963, asking the CD block how many sectors are ready before each one, for the console alone: run it beside `blocking_read` | the same times: the native's drive is slower than the program |
 | `boot_size_113` to `boot_size_911` | from power-on to `main()` (#915) with a program of 113, 399, 604, 706, 808 and 911 KB, a colour each: film from the power light to the colour. CD-Rs for the own drive, or the SAROO for its own figures | `main()` at frame 849 up to 604 KB, then 865, 885 and 906; the biggest one's name with a small program, the control, at 849 |
 
 ### Each SH-2's cache, and what the other CPU writes
@@ -3978,7 +3979,8 @@ reference build (`-DCMAKE_BUILD_TYPE=Debug`) runs the discs in Debug.
 
 For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
 `<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.
-Under the meter it gives the step's name and its loops, before the list, after it and on the slave. Compare these:
+`perf_meter_times_console_walks` is the same disc with each memory row walking every heap, as before #605: `self` in one
+against the other is what the walks cost there. Under the meter it gives the step's name and its loops, before the list, after it and on the slave. Compare these:
 - **`work`** is the two loops' iterations x 8 cycles, plus what the step does besides them. An iteration is 0.298 us at
   26.8741 MHz, so the loops alone are 2,977 us in `light` (10,000), 5,954 in `heavier`, 11,907 in `late_list` and
   24,410 in `long_frame`. Above them the console read about 190 us more in the three first and 330 in `long_frame`
@@ -4306,6 +4308,8 @@ a read of IST and then the write.
 python3 sdk/tests/vblank_late.py build/sdk
 python3 sdk/tests/vblank_late.py build/sdk --sdk <a tree before #1006>/sdk
 ```
+
+`vblank_late_console` is the disc for a console (#1011): the same cases, on the screen and not on the native's debug port.
 
 A slave stopped while it holds one of the locks both CPUs take, callback-list.c's or atomic.c's, would leave it taken,
 and the master's next take would wait for good (#793). Every path of Janus's that stops the slave gives both back once
@@ -4672,6 +4676,9 @@ slave reports on its SCI. Not measured on the console.
 ```
 python3 sdk/tests/smpc_race.py build/sdk
 ```
+
+After its sweep each disc but the nested ones shows its shots and its wrong answers, for a photo of a console: 0 on
+Janus's discs, more than 0 on the two `_tail_control` (133 and 174 on the native, 24-12-2026).
 
 INTBACK's port 2 in 0-byte mode through `smpc_smc_intback_call` (#791): the call masked IREG1 with 7FH and dropped bit 7,
 P2MD1, so P2MD 11 (ST-169-R1 p. 37: the port is not accessed and its data is left out of the result, figure 3.11, p.

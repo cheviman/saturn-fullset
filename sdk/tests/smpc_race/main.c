@@ -9,13 +9,14 @@
  *                  With SMPC_RACE_TAIL each shot's SNDOFF ends at VBLANK-IN instead of starting there (#757), and its
  *                  control sends the commands as smpc_smc_call did before #757: OREG31 read after the lock is given
  *                  back.
- *    Version:      0.3.2
+ *    Version:      0.4.0
  *    Created:      13-12-2026
  *    Modified:     13-12-2026
  *                  13-12-2026 (0.2.0: the slave's sweep, #745)
  *                  14-12-2026 (0.3.0: the tail's sweep, #757)
  *                  15-12-2026 (0.3.1: the tail's control takes SF through raw.h, smpc_smc_wait(true) is gone, #792)
  *                  15-12-2026 (0.3.2: the tail's control sends with smpc_smc_send, not raw.h's take, #806)
+ *                  24-12-2026 (0.4.0: the counts on the screen after the sweep, for a console photo, #556)
  *    Author:       Sebastian Toyos
  *
  *    The race is a few instructions wide: before #556 Janus's wait read SF at 0, then wrote it to 1, and a VBLANK-IN
@@ -47,6 +48,8 @@
 #include <stdio.h>
 
 #include <janus.h>
+
+#include "../console_probes/probe.h"
 
 // The shot's offset from its VBLANK-IN's expected tick, either side: 48 ticks of 8 cycles, 0.28 to 0.30 us a tick
 // (phi 26.8741/28.6364 MHz, ST-169-R1 p. 3, table 1.1), past what TVSTAT's poll and the FRT's wait move a shot by.
@@ -270,6 +273,43 @@ _sweep(void)
 	_sweep_done = 1;
 }
 
+// The disc's name, and what the page says its wrong answers must be. The control of #556 and the slave's (#745) show
+// their dual issues in the native's --events alone, so the page asks nothing of them.
+#ifdef SMPC_RACE_SLAVE
+#define PAGE_CPU		"slave"
+#else
+#define PAGE_CPU		"master"
+#endif /* SMPC_RACE_SLAVE */
+#ifdef SMPC_RACE_TAIL
+#define PAGE_SWEEP		"tail"
+#else
+#define PAGE_SWEEP		"start"
+#endif /* SMPC_RACE_TAIL */
+#ifndef SMPC_RACE_CONTROL
+#define PAGE_KIND		""
+#define PAGE_MUST		"must be 0"
+#elif defined(SMPC_RACE_TAIL)
+#define PAGE_KIND		" control"
+#define PAGE_MUST		"must be more than 0"
+#else
+#define PAGE_KIND		" control"
+#define PAGE_MUST		"any count"
+#endif /* !SMPC_RACE_CONTROL */
+
+// What a photo of the console reads (#556). It starts after the sweep and its lines on the SCI, so the text screen's
+// work is in no shot.
+static void
+_page(void)
+{
+	probe_video_init();
+	probe_begin("smpc_race 0.4.0 (#556)");
+	probe_line("%s, %s%s", PAGE_CPU, PAGE_SWEEP, PAGE_KIND);
+	probe_line("shots %lu, period %lu ticks", (unsigned long)SHOT_COUNT, (unsigned long)_sweep_period);
+	probe_line("wrong %lu, %s", (unsigned long)_sweep_wrong, PAGE_MUST);
+	probe_line("complete!");
+	probe_show();
+}
+
 int
 main(void)
 {
@@ -302,6 +342,7 @@ main(void)
 	printf("smpc_race: shots %lu period %lu wrong %lu\n", (unsigned long)SHOT_COUNT, (unsigned long)_sweep_period,
 	    (unsigned long)_sweep_wrong);
 	printf("smpc_race: done\n");
+	_page();
 
 	for (;;) {
 	}

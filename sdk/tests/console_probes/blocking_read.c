@@ -4,6 +4,7 @@
  *                  callbacks ran while it waited, with cd_block_sectors_read() and with one fread(). The control reads
  *                  it with the interrupts masked, where no callback may run. The slave keeps the time, with its own
  *                  FRT and from its cache, since the master's clocks need the interrupts one of the reads masks.
+ *                  blocking_read_ask reads as Janus did before #963, asking the CD block before every sector.
  *    Version:      0.1.0
  *    Created:      24-12-2026
  *    Modified:     24-12-2026
@@ -112,7 +113,11 @@ main(void)
 	cdfs_path_entry_t entry;
 	uint32_t open, closed, callbacks;
 
+#ifdef ASK_EACH
+	probe_begin("blocking_read_ask 0.1.0 (#963)");
+#else
 	probe_begin("blocking_read 0.1.0 (#915)");
+#endif
 	probe_line("512 KB: its time, V-blank-in callbacks");
 	cpu_dual_slave_set(_slave_entry);
 	cpu_dual_slave_notify();
