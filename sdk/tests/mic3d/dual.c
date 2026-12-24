@@ -5,9 +5,10 @@
  *                  step's times and VDP1 VRAM hashes to VDP2 VRAM, which dual.py reads; the pages show the same
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
  *                  costs) and shows them on page 1.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
+ *    Modified:     24-12-2026 (0.2.3: the control's pad starts when the master waits, #600);
+ *                  24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
  *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
@@ -148,15 +149,35 @@ _purge_time(void)
 #endif
 
 #ifdef MIC3D_DUAL_COSTS_PAD
-// The control's pad (CMakeLists.txt's mic3d_dual_costs_pad calls it on the slave after each job): DUAL_PAD_TICKS
-// of the slave's FRC, which counts on by 16 bits' wrap.
-void
-dual_slave_pad(void)
+static void
+_slave_spin(uint32_t ticks)
 {
 	const uint16_t start = cpu_frt_count_get();
 
-	while ((uint16_t)(cpu_frt_count_get() - start) < DUAL_PAD_TICKS) {
+	// FRC counts on by 16 bits' wrap.
+	while ((uint16_t)(cpu_frt_count_get() - start) < ticks) {
 	}
+}
+
+// The control's pad (CMakeLists.txt's mic3d_dual_costs_pad calls it on the slave after each job): DUAL_PAD_TICKS
+// of the slave's FRC from when the master waits for the job, so the wait grows by the whole pad. Since the slave
+// works out faces too (#871) its job ends before the master's part, and a pad from the job's end would lose what the
+// master still had to do, which no figure in the record says (#600). The master's wait has begun when its counter's
+// start changes (cpu_perf_start in cpu_job.c's _idle; the counters are on for the whole run). It is read through the
+// cache, which has no snoop function, and only every DUAL_PAD_POLL_TICKS, to leave the master the bus.
+void
+dual_slave_pad(void)
+{
+	static uint32_t seen;
+	const volatile cpu_perf_t * const wait = (const volatile cpu_perf_t *)
+	    ((uintptr_t)cpu_jobs_cost_get(CPU_JOBS_COST_MASTER_WAIT) | CPU_CACHE_THROUGH);
+
+	while (wait->start == seen) {
+		_slave_spin(DUAL_PAD_POLL_TICKS);
+	}
+
+	_slave_spin(DUAL_PAD_TICKS);
+	seen = wait->start;
 }
 #endif
 

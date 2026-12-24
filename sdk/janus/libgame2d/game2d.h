@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
+ *    Modified:     24-12-2026 (0.12.0: startLoading, a loading screen that moves by itself, #914);
+ *                  24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
  *                  22-12-2026 (0.10.0: setRotationMapOutside, #857);
  *                  22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
@@ -2174,6 +2175,158 @@ extern bool isActionPressed(int action);
  * @return true when an action's button went up this frame.
  */
 extern bool isActionReleased(int action);
+
+/*
+ * Loading screens that move by themselves (#914): the last frame, animated from the V-blank-in while the game waits on
+ * the drive. The pieces are liblayer2d's: a game includes <loading.h> for loading_piece_t, which says what each kind
+ * touches.
+ */
+
+struct loading_piece;
+
+/**
+ * A piece of a loading screen: a tile map that moves.
+ *
+ * piece: filled for startLoading. map: one the last frame drew. (x, y): the dots it goes right and down a step, as
+ * drawTileMap's. fields: how many fields a step lasts, from 1 (60 steps a second). The map moves inside the page of
+ * 64 x 64 8x8 tiles (32 x 32 of 16x16) VDP2 VRAM holds of it: one whose sides divide that goes on for ever, and any
+ * other shows a seam once it has moved more than the tiles around the screen.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * extern TileMap stars; // the program's own, loaded before
+ * static loading_piece_t pieces[1];
+ * loadingMapScroll(&pieces[0], stars, -1, 0, 1);
+ * @endcode
+ *
+ * @param piece The piece to fill.
+ * @param map A map from loadTileMap.
+ * @param x The dots it goes to the right a step.
+ * @param y The dots it goes down a step.
+ * @param fields The fields a step lasts, at least 1.
+ */
+extern void loadingMapScroll(struct loading_piece *piece, TileMap map, int x, int y, int fields);
+
+/**
+ * A piece of a loading screen: a tile map that blinks, fields fields off and as many on.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * extern TileMap now_loading; // the program's own, loaded before
+ * static loading_piece_t pieces[1];
+ * loadingMapBlink(&pieces[0], now_loading, 30);
+ * @endcode
+ *
+ * @param piece The piece to fill.
+ * @param map A map from loadTileMap.
+ * @param fields The fields it is hidden, and shown.
+ */
+extern void loadingMapBlink(struct loading_piece *piece, TileMap map, int fields);
+
+/**
+ * A piece of a loading screen: colours of a map's palette that turn, each taking the next one's place.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * extern TileMap water; // the program's own, loaded before
+ * static loading_piece_t pieces[1];
+ * loadingMapColors(&pieces[0], water, 0, 4, 8, 4); // colours 4 to 11 of its palette 0
+ * @endcode
+ *
+ * @param piece The piece to fill.
+ * @param map A map from loadTileMap.
+ * @param palette Which of the map's palettes.
+ * @param first The first colour, in the palette.
+ * @param count How many, at least 2.
+ * @param fields The fields a step lasts, at least 1.
+ */
+extern void loadingMapColors(struct loading_piece *piece, TileMap map, int palette, int first, int count, int fields);
+
+/**
+ * A piece of a loading screen: everything the frame drew with the VDP1 blinks, all at once: its text, sprites and
+ * shapes, fields fields off and as many on.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * static loading_piece_t pieces[1];
+ * loadingSpritesBlink(&pieces[0], 30); // a drawText("NOW LOADING") blinks
+ * @endcode
+ *
+ * @param piece The piece to fill.
+ * @param fields The fields they are hidden, and shown.
+ */
+extern void loadingSpritesBlink(struct loading_piece *piece, int fields);
+
+/**
+ * A piece of a loading screen: colours of a 256-colour sprite that turn, each taking the next one's place. An assert
+ * stops a sprite of 16 or 32,768 colours: its dots in the frame buffer are the colours themselves.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * extern Sprite wheel; // the program's own, 256 colours, loaded before
+ * static loading_piece_t pieces[1];
+ * loadingSpriteColors(&pieces[0], wheel, 16, 8, 3);
+ * @endcode
+ *
+ * @param piece The piece to fill.
+ * @param sprite A 256-colour sprite from loadSprite.
+ * @param first The first colour, in its palette.
+ * @param count How many, at least 2.
+ * @param fields The fields a step lasts, at least 1.
+ */
+extern void loadingSpriteColors(struct loading_piece *piece, Sprite sprite, int first, int count, int fields);
+
+/**
+ * Starts moving the last frame by itself: the game draws its loading screen, calls endFrame, then this, and loads.
+ *
+ * pieces: count of them, in memory until stopLoading. The VDP1's picture stays as endFrame left it, so what moves is
+ * the tile maps, the colours and what blinks. Between this and stopLoading the game reads its files (fs_load, fopen's
+ * reads, cd_block_sectors_read) into memory: loadTileMap and unloadTileMaps turn the display off until the next
+ * endFrame, so they go after stopLoading, and so do setFrameSync and the draws of the next frame's maps.
+ *
+ * Cost: in each V blank, what each piece writes (loading.h).
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * #include <fs_load.h>
+ * extern TileMap stars; // the program's own, loaded before
+ * static loading_piece_t pieces[2];
+ * static uint8_t level[65536];
+ * drawTileMap(stars, 0, 0);
+ * drawText("NOW LOADING", 112, 180, COLOR_WHITE);
+ * endFrame();
+ * loadingMapScroll(&pieces[0], stars, -1, 0, 1);
+ * loadingSpritesBlink(&pieces[1], 30);
+ * startLoading(pieces, 2);
+ * fs_load("LEVEL1.BIN", level, sizeof(level), 0);
+ * stopLoading();
+ * @endcode
+ *
+ * @param pieces The pieces, the game's until stopLoading.
+ * @param count How many, at least 1.
+ */
+extern void startLoading(struct loading_piece *pieces, int count);
+
+/**
+ * Stops the loading screen and gives the picture back as endFrame left it. It returns after the next V-blank-in.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <loading.h>
+ * static loading_piece_t pieces[1];
+ * loadingSpritesBlink(&pieces[0], 30);
+ * startLoading(pieces, 1);
+ * // ... the load ...
+ * stopLoading();
+ * @endcode
+ */
+extern void stopLoading(void);
 
 /*
  * Scenes: the parts of a game (a title, a level, the end), one at a time.

@@ -31,9 +31,10 @@
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back. The last three draw what
 #               satasset does to a model: textures of 16 and 256 colours, fewer commands, and its light.
-# Version:      0.19.0
+# Version:      0.19.1
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
+# Modified:     24-12-2026 (0.19.1: mic3d_dual_costs_pad's pad starts when the master waits, #600),
+#               24-12-2026 (0.19.0: the textures' colour modes, #704, a model in fewer commands, #699, and one with
 #               its light, #957),
 #               24-12-2026 (0.18.0: the level discs, #705),
 #               24-12-2026 (0.17.0: the cull discs, #870),
@@ -359,9 +360,10 @@ target_compile_definitions(mic3d_dual_stale PRIVATE MIC3D_DUAL_STALE=1)
 target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 
 # The split's hand-off timed (#328): mic3d_dual with the job system's counters on and its costs on page 1 (dual.c's
-# MIC3D_DUAL_COSTS). Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose slave spins DUAL_PAD_TICKS
-# after each job (dual.c's dual_slave_pad): the slave's half then outlasts the master's, so what the split master
-# gains over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not move.
+# MIC3D_DUAL_COSTS), which dual.py --costs reads. Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose
+# slave spins DUAL_PAD_TICKS after each job, from when the master waits for it (dual.c's dual_slave_pad): what the
+# split master takes over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not
+# move (dual.py --pad).
 saturn_add_disc(mic3d_dual_costs
 	SOURCES dual.c
 	LIBRARIES mic3d

@@ -3,9 +3,10 @@
 #               (times.c) and that show and hide it over a program's own plane, sprites and colours (screen.c).
 #               sdk/tests/perf_meter.py configures it, runs the discs and compares them with the emulator's cycles
 #               and dumps.
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      30-11-2026
-# Modified:     08-12-2026 (#29: the console disc carries its crash symbols; its wait-off control)
+# Modified:     24-12-2026 (0.1.4: the walks of a page and their control, #605),
+#               08-12-2026 (#29: the console disc carries its crash symbols; its wait-off control)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -54,6 +55,11 @@ _disc(perf_meter_times_console_wait_off SOUND SYMBOLS SOURCES ${_times} DEFINES 
 # of libmeter's) counts with FRC alone.
 _disc(perf_meter_times_stale SOUND SOURCES ${_times} DEFINES TEST_CONTROL_STALE=1)
 _disc(perf_meter_times_wrong_counter SOUND SOURCES ${_times} meter_wrong_count.c)
+
+# The heaps one page of the meter walks (#605), counted in a copy of tlsf.c; the control's library walks every heap for
+# each memory row.
+_disc(perf_meter_walks SOURCES walks.c tlsf_count.c)
+_disc(perf_meter_walks_all SOURCES walks.c tlsf_count.c meter_walks_all.c)
 
 # Showing and hiding it, in colour RAM's modes 1 and 0. The _without ones are the same programs with no meter, and
 # perf_meter_screen_colours is the control whose library doesn't give the program its colours back.

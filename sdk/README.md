@@ -86,8 +86,10 @@ come on top of this (the SDK milestone's issues).
    The checks that build a program of their own link the Janus of the tree they are given (#622), as a project links
    an installed one: `-DSATURN_JANUS_TREE=<tree>` makes the sdk link `<tree>/janus` and build no Janus of its own.
    `buildtree.janus_args` gives it, after building the tree's `janus_stage` under the tree's lock, so a Janus
-   source changed since is compiled again, or its build fails and the check with it. A check whose project gets an
-   sdk, a toolchain file, a configuration or a `LIBJANUS_` option other than the tree's builds its own, as do the
+   source changed since is compiled again, or its build fails and the check with it. A check whose project gets a
+   configuration, compiler flags or a `LIBJANUS_` option other than the tree's links a Janus the tree builds once for
+   that set of options, in `<tree>/janus-sets` and under the same lock (#675): `log.py`'s, `crash.py`'s and
+   `cart_intback.py`'s builds. One with another sdk or toolchain file builds its own, as do the
    checks whose subject is that build (`relink.py`, `reproducible.py`, `subdir_project.py` and the ones that build
    an installed Janus); so does every check with `SATURN_JANUS_TREE=off` in the environment. `shared_janus.py`
    builds the SCI project both ways and must find the same A.BIN, and times them; its control puts an `#error` in a
@@ -97,6 +99,8 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/shared_janus.py build/sdk
    py sdk/tests/shared_janus.py build/sdk --control
+   py sdk/tests/shared_janus.py build/sdk --option CMAKE_BUILD_TYPE=Debug
+   py sdk/tests/shared_janus.py build/sdk --option LIBJANUS_DEBUG_RELEASE=0 --option LIBJANUS_LOG_LEVEL=debug
    ```
 
    The native emulator also boots the disc folder the build writes before the image (`hello.cd`, which holds
@@ -1541,8 +1545,10 @@ come on top of this (the SDK milestone's issues).
    to keep. `//?` The console hasn't run that disc, so `--stale --console` fails until it does. `mic3d_dual_costs` (#328) also times the split's hand-off on page 1:
    the master's wait for the slave, its own work, the job system's purges, the slave's start from the master's
    notification (its FRT's input capture) and render.c's purges of the slave's half timed apart;
-   `mic3d_dual_costs_pad`, its control, spins the slave 20,000 FRT ticks after each job, so the master's wait must
-   grow by those four pads and its own work stay:
+   `dual.py --costs` prints the same, by step and as page 1 does. `mic3d_dual_costs_pad`, its control, holds the slave
+   20,000 FRT ticks more in each job once the master waits for it: `dual.py --pad` checks against the costs disc
+   beside it that the master's wait grew by those four pads, within 1%, and that its own work moved as its work alone
+   did. Given the costs disc itself it must fail:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -1550,6 +1556,8 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual.cue --console
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs.cue --costs
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_pad.cue --pad
    ```
 
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
@@ -1599,6 +1607,13 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py -3.14t -u sdk/tests/compare_builds.py <build A> <build B> --threads 12
+   ```
+
+   With `--emulator-b` in place of build B it runs the same discs on two builds of the emulator (#766), A's repeat the
+   control as before:
+
+   ```
+   py -3.14t -u sdk/tests/compare_builds.py <build A> --emulator <headless A> --emulator-b <headless B> --threads 12
    ```
 
    The host tools' stamp (#736) and janus's `--version` (#737) have their tests in
@@ -3709,9 +3724,9 @@ and its palette, the program's own ranges and a sound RAM it fills, #388), the t
 compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
 the cost of reading it, and were set before the results were seen. The program looks for reads of FRC that go back, as
-one torn between its two bytes does (#313, #837), and one is a failure. On the native a drawing's time doesn't
-depend on its list (#387), so for the VDP1 the test checks the interval the machine gives, and not how long a list
-takes.
+one torn between its two bytes does (#313, #837), and one is a failure. For the VDP1 the test checks the interval the
+machine gives, and not how long a list takes: the native's times for a list aren't the console's yet
+(cheviman/saturn-chevoz#226).
 
 The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
 the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
@@ -3720,9 +3735,13 @@ one used block is the program's (#388). //? The cartridge is the native's, measu
 The jobs on the slave are known on every frame but the first after a `cpu_jobs_init`, which turns the job counters
 off and whose jobs ran untimed (#390); its control marks the second frame unknown too, and must be found.
 
+`perf_meter_walks` counts the walks of each heap one page of the meter makes, in a copy of Janus's `tlsf.c` (#605): the
+three heaps on the page once each and Janus's own never.
+
 Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
 program takes any (the sound RAM before its driver, the cartridge before `dram_cart_init`), `wrong_counter` reads FRC
-without its wraps, `colours` doesn't give the colours back, and `shown` leaves the meter on:
+without its wraps, `colours` doesn't give the colours back, `shown` leaves the meter on, and `walks` walks every heap
+for each memory row:
 
 ```
 python3 sdk/tests/perf_meter.py build/sdk
@@ -3730,6 +3749,7 @@ python3 sdk/tests/perf_meter.py build/sdk --control stale
 python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
 python3 sdk/tests/perf_meter.py build/sdk --control colours
 python3 sdk/tests/perf_meter.py build/sdk --control shown
+python3 sdk/tests/perf_meter.py build/sdk --control walks
 ```
 
 With `--bios eur` it runs on PAL (#29): the events' window starts earlier, as the program's first frame comes at
@@ -3740,13 +3760,68 @@ reference build (`-DCMAKE_BUILD_TYPE=Debug`) runs the discs in Debug.
 For a console, `perf_meter.py build/sdk --build-only --keep <folder>` leaves `perf_meter_times_console.cue` in
 `<folder>/build`. It repeats the steps with the meter shown, for 300 frames each, and START hides it and shows it.
 Under the meter it gives the step's name and its loops, before the list, after it and on the slave. Compare these:
-- **`work`** is at least the two loops' iterations x 8 cycles, plus a few tens of microseconds: an iteration is 0.298 us at
-  26.8741 MHz. `light` (10,000) is 2,977 us, `heavier` 5,954, `late_list` 11,907 and `long_frame` 24,410.
+- **`work`** is the two loops' iterations x 8 cycles, plus what the step does besides them. An iteration is 0.298 us at
+  26.8741 MHz, so the loops alone are 2,977 us in `light` (10,000), 5,954 in `heavier`, 11,907 in `late_list` and
+  24,410 in `long_frame`. Above them the console read about 190 us more in the three first and 330 in `long_frame`
+  (#29, 08-12-2026: 3,164-3,173, 6,142, 12,094-12,104 and 24,739-24,747 us), and so did that day's native. The native
+  of 24-12-2026 reads about 145 (3,122, 6,100 and 12,052), with the Janus of that day; no console has run this one
+  yet. Of those 145, some 45 are the list's build and the calls (`times.c`'s marks around `light`), and some 45 more
+  what the meter counts as work around its waits and an interrupt between them (#555). //? The rest is only in the
+  console's disc, which also reads the pad and shows the meter, and wasn't taken apart.
 - **SLAVE** is the slave's iterations in the same way (`light_marked` 1,488, `longer_job` 4,465).
-- **VDP1**: `many` has to take longer than `light`, and `end_only` the least. On the native they don't differ.
-  `nothing` shows `-`, and `cut` shows `>`.
-- **`sync`** has to be well under the native's 14,351 us, as VCNT reads 0 on the display's first line (#357).
+- **VDP1**: `many` has to take longer than `light`, and `end_only` the least: 181-183, 8,188 and 18 us on the console
+  (#29). The native's differ by list too, since cheviman/saturn-chevoz#157, but aren't the console's: 205, 9,559 and
+  14 us; closing that is cheviman/saturn-chevoz#226. `nothing` shows `-`, and `cut` shows `>`.
+- **`sync`** was 216-225 us on the console (#29), and is about 290 on the native of 24-12-2026: a few hundred at most.
+  Thousands would be a wait for the wrong line, as when the native's VCNT didn't start at the display's first (#357).
 - **`FRC reads that go back`** has to be 0 (#313).
+
+### A loading screen that moves by itself
+
+A blocking load leaves the screen still for seconds, and liblayer2d's `loading.h` moves it meanwhile, from Janus's
+V-blank-in handler (#914): a plane that scrolls, a range of colours that turns, a screen or all the sprites that blink,
+or words of VRAM (pattern names) that take each frame's values.
+
+```c
+static loading_piece_t pieces[] = {
+	LOADING_SCROLL(VDP2_SCRN_NBG0, 1, FIX16(1.0f), 0),      /* a dot a field */
+	LOADING_BLINK(VDP2_SCRN_SPRITE, 30)                     /* the text, half a second on and off */
+};
+
+loading_start(pieces, 2);
+fs_load("LEVEL1.BIN", level, sizeof(level), NULL);
+loading_stop();                                                 /* the screen as it was */
+```
+
+It writes the VDP2's own registers after the frame's commit, so Janus's shadow stays the program's, and takes none of
+its callbacks; a program that doesn't call it doesn't link it. libgame2d has it as `startLoading` and `stopLoading`,
+with its maps and sprites as the pieces. What the program leaves alone meanwhile, and that the VDP1's picture stays
+still, is in the header. [`tests/loading`](tests/loading) loads 600 KB with `fs_load()` for each kind of piece and reads
+the hash of every frame's picture: another one in each of the load's 136 to 139 frames, and the first one again after
+the stop, with liblayer2d's calls, with libgame2d's in both syncs, and with a program that commits its registers in every
+field too. Its control, the same discs without the start, must be frozen in every frame:
+
+```sh
+py sdk/tests/loading.py build/sdk
+py sdk/tests/loading.py build/sdk --control
+```
+
+The console's sheet (`//?` the console hasn't run it), on a US Model 2:
+
+1. Build the disc (`cmake --build build/sdk --target loading_console_disc`), copy `loading_console.cue` and
+   `loading_console.iso` from `build/sdk/tests/loading` into a folder of their own on the SAROO's card, and burn the same
+   two files on a CD-R.
+2. From the SAROO's menu, start it. The title says `loading 0.1.0 (#914)`, and seven rows load a file each, again and
+   again. While its row says `loading`: the background slides up and to the left (`NBG0 scrolls`), only the white dots
+   slide to the right (`NBG2 scrolls`), the background's colours run (`colours turn`), the background, and then the red
+   box, go and come three times in two seconds (`NBG0 blinks`, `sprites blink`), the seventh row of tiles turns over
+   (`names change`), and the background slides again (`with vdp2_sync`). Nothing jumps or tears at a row's end, and the
+   picture between two rows is always the same.
+3. What each row must read once it has loaded: two equal numbers and `ok`, the fields it moved in and the load's.
+   Photograph the page in its second round.
+4. The same with the CD-R in the console's own drive, started without the SAROO (its loads are longer: 142 fields on
+   the native).
+5. The photos and what was seen go to #914.
 
 ### A frame's task list
 
@@ -4066,8 +4141,10 @@ python3 sdk/tests/cjson.py build/sdk
 ```
 
 An extended standard library builds against Janus with a Saturn platform and its own tests pass (#95): libGimbal
-(MIT), taken from the fork cheviman/libgimbal, branch saturn, a checkout given as `--libgimbal DIR` with its three
-submodules tinycthread, tiny-regex-c and lz4. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
+(MIT), the fork cheviman/libgimbal, branch saturn, at the commit the submodule
+[`tests/libgimbal/libgimbal`](tests/libgimbal) pins (#845), with its own three submodules tinycthread, tiny-regex-c and
+lz4 (`git submodule update --init --recursive sdk/tests/libgimbal/libgimbal`); `--libgimbal DIR` takes another
+checkout of it. The fork's Saturn platform is `GBL_SATURN`, set from `__SH2__` (and from
 `CMAKE_SYSTEM_PROCESSOR sh2` in its CMake). Janus has libfiber, cooperative fibers with no scheduler and no mutex, so
 libGimbal is built threadless: tinycthread's `TINYCTHREAD_ENABLE_THREADS` off, as libGimbal's GameCube and Wii builds
 do; its atomics are Janus's `__atomic_*` calls (#497). Loads of
@@ -4090,7 +4167,7 @@ registers libGimbal's types against the same program without the call: `.text` +
 `.data` +1,968, `.bss` +960; the type registry's init takes 55 heap blocks, 15,244 bytes, for 19 types.
 
 ```
-python3 sdk/tests/libgimbal.py build/sdk --libgimbal <fork>
+python3 sdk/tests/libgimbal.py build/sdk
 ```
 
 A library that brings its own CMake, added with `add_subdirectory`, makes its targets with the toolchain alone, so
@@ -4106,6 +4183,16 @@ themselves. It refuses a name that is no target and an INTERFACE library, which 
 ```cmake
 add_subdirectory("${LIBGIMBAL_DIR}" libgimbal)
 saturn_target_compile(libGimbal tinycthread TinyRegexC lz4_static)
+```
+
+How much stack and heap these discs take is measured (#535): the same discs with
+[`tests/memory_peaks/peaks.c`](tests/memory_peaks/peaks.c) added, which counts malloc's blocks inside the allocator,
+paints the stack before `main` and prints both peaks when the program ends; any program can add it to its `SOURCES`.
+libGimbal's go 28,092 bytes down the stack and take 126,584 of heap at most, sh4zam's 18,444 and 48,612. The control
+holds a block of 4 KB and makes a call 96 KB deep, and every disc's figures must show both:
+
+```sh
+py sdk/tests/memory_peaks.py build/sdk --sh4zam <sh4zam's fork> --cglm <cglm> [--control]
 ```
 
 The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests pass on the float API (#96): the
@@ -4130,7 +4217,7 @@ not confirmed (the script's header says why). The script tries CMake's default c
 and `clang++` with libc++, each with a one-line test compile, and fails in one line when none has `<print>`.
 
 ```
-python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
+python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --cglm <cglm>
 ```
 
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`
@@ -4652,8 +4739,8 @@ py sdk/tests/smpc_no_multitap.py build/sdk
 py sdk/tests/smpc_no_multitap.py build/sdk --control
 ```
 
-What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_walk` (the cartridge's
-as `MM_STATS_TYPE_DRAM_CART`), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
+What is used of each (#388): the two work RAMs' and the cartridge's heaps walk with `mm_stats_type_walk`, one heap a
+call (the cartridge's is `MM_STATS_TYPE_DRAM_CART`; `mm_stats_walk` walks them all, #605), VDP1 VRAM's with `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get`, which is
 0 when it is full and before the driver, so `scsp_sound_loaded` tells the two apart. The VDP2 keeps no record of what
 is in its memories, so `vdp2/usage.h` counts what it is told, once where it overlaps: dbgio's own while it is
 started, the colour RAM the libraries' palettes take (what they tell dbgio, #355), and the ranges a program adds with

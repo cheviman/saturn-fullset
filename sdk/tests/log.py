@@ -586,8 +586,8 @@ def build_all(reference, base, jobs):
 		build = base / config
 		build_command = [cmake, "--build", str(build)] + (["-j", str(jobs)] if jobs else [])
 		configure = [cmake, "-S", str(PROJECT), "-B", str(build), "-DCMAKE_BUILD_TYPE=" + build_type] + common + options
-		# The reference tree's Janus, built once per tree, unless this build's options change it (#622): the whole
-		# line, its type and options too, as debug's Debug and noassert's LIBJANUS_ options make a Janus of their own.
+		# The reference tree's Janus, built once per tree (#622), and once per set of Janus options (#675): the whole
+		# line, its type and options too, as debug's Debug and noassert's LIBJANUS_ options are another Janus.
 		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		for cmd in (configure, build_command):
 			r = subprocess.run(cmd, capture_output=True, text=True)

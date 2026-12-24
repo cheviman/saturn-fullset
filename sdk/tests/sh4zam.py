@@ -5,9 +5,10 @@ Description:  sh4zam's own unit tests (Sh4zamTests) on the native emulator (#96)
               with the host run of the same tests as the control: each suite's disc must give the host's cases for
               that suite, in the same order and with the same status, and the control disc, whose float products are
               one unit in the last place off, must fail the scalar suite.
-Version:      0.4.2
+Version:      0.5.0
 Created:      05-12-2026
-Modified:     16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.5.0: libGimbal is the submodule of tests/libgimbal unless --libgimbal, #845),
+              16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
               16-12-2026 (0.4.1: MacPorts' clang 20 with its own libc++ for the host control, #96),
               09-12-2026 (0.4.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
@@ -30,7 +31,7 @@ CMake's default, then g++-14, g++-15, clang++ with libc++ and MacPorts' clang 20
   16-12-2026. //? Xcode 16's clang: cppreference lists Apple Clang 15.0.0 and 16.0.0 for <print> with notes that were
   not read; not measured.
 
-    py sdk/tests/sh4zam.py <reference> --sh4zam DIR --libgimbal DIR --cglm DIR [--host-exe PATH] [--keep FOLDER]
+    py sdk/tests/sh4zam.py <reference> --sh4zam DIR [--libgimbal DIR] --cglm DIR [--host-exe PATH] [--keep FOLDER]
         [--jobs N] [--emulator native|htmlsaturn|PATH] [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
 """
 
@@ -46,7 +47,7 @@ from pathlib import Path
 
 import buildtree
 import framecheck
-from libgimbal import PASS_LINE, VERDICT_LINE, build, parse_report, run_disc
+from libgimbal import LIBGIMBAL_DIR, LIBGIMBAL_HELP, PASS_LINE, VERDICT_LINE, build, parse_report, run_disc
 from sci_out import read_cache
 
 # The discs start near frame 855 and the slowest's last line leaves at frame 4144 with the ODE (the memory suite, whose
@@ -168,7 +169,7 @@ def main():
 	parser = argparse.ArgumentParser(description="sh4zam's unit tests on the native emulator (#96).")
 	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--sh4zam", metavar="DIR", required=True, help="the sh4zam fork's checkout (branch saturn)")
-	parser.add_argument("--libgimbal", metavar="DIR", required=True, help="the libGimbal fork's checkout (#95)")
+	parser.add_argument("--libgimbal", metavar="DIR", default=str(LIBGIMBAL_DIR), help=LIBGIMBAL_HELP)
 	parser.add_argument("--cglm", metavar="DIR", required=True, help="cglm's checkout at sh4zam's pinned commit")
 	parser.add_argument("--host-exe", metavar="PATH", help="an already built host Sh4zamTests; without it the script builds it")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
