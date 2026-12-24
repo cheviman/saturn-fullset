@@ -173,6 +173,7 @@ LIB_SRCS+= \
 	gamemath/fix16/fix16_mat43.c \
 	gamemath/fix16/fix16_mat43_affine.c \
 	gamemath/fix16/fix16_mat43_stack.c \
+	gamemath/fix16/fix16_mat44.c \
 	gamemath/fix16/fix16_plane.c \
 	gamemath/fix16/fix16_sqrt.c \
 	gamemath/fix16/fix16_str.c \
@@ -183,6 +184,7 @@ LIB_SRCS+= \
 	gamemath/fix16/fix16_quat.c \
 	gamemath/fix16/fix16_vec2.c \
 	gamemath/fix16/fix16_vec3.c \
+	gamemath/fix16/fix16_vec4.c \
 	gamemath/fix16/fix16_vec_newton.c \
 \
 	gamemath/fix16/c++/fix16_vec3.cxx \
@@ -328,6 +330,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/fix16/:fix16_mat43.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_mat43_affine.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_mat43_stack.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_mat44.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_plane.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_quat.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_screen_plane.h:janus/gamemath/fix16/ \
@@ -335,6 +338,7 @@ INSTALL_HEADER_FILES+= \
 	./gamemath/gamemath/fix16/:fix16_trig_trunc.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_vec2.h:janus/gamemath/fix16/ \
 	./gamemath/gamemath/fix16/:fix16_vec3.h:janus/gamemath/fix16/ \
+	./gamemath/gamemath/fix16/:fix16_vec4.h:janus/gamemath/fix16/ \
 \
 	./gamemath/gamemath/:defs.h:janus/gamemath/ \
 	./gamemath/gamemath/:float.h:janus/gamemath/ \

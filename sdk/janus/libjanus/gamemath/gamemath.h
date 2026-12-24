@@ -21,6 +21,7 @@
 #include <gamemath/fix16/fix16_mat43.h>
 #include <gamemath/fix16/fix16_mat43_affine.h>
 #include <gamemath/fix16/fix16_mat43_stack.h>
+#include <gamemath/fix16/fix16_mat44.h>
 #include <gamemath/fix16/fix16_plane.h>
 #include <gamemath/fix16/fix16_quat.h>
 #include <gamemath/fix16/fix16_screen_plane.h>
@@ -28,6 +29,7 @@
 #include <gamemath/fix16/fix16_trig_trunc.h>
 #include <gamemath/fix16/fix16_vec2.h>
 #include <gamemath/fix16/fix16_vec3.h>
+#include <gamemath/fix16/fix16_vec4.h>
 #include <gamemath/int16.h>
 #include <gamemath/int32.h>
 #include <gamemath/lcg.h>
