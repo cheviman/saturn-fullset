@@ -34,6 +34,8 @@ WORKERS = 2
 # Per probe: its issue, and the patterns that must have a row on its disc.
 PROBES = {
 	"dma_vdp2": ("#808", (r"vram 64B end ok 16 bad 0 ", r"vram 8KB ", r"cram 64B ", r"cram 1KB ", r"regs 12B ")),
+	"dma_vblank": ("#814", tuple(r"level %d blank at \d+" % level for level in range(3))
+		+ (r" ist -?\d+ dma \d+ to \d+ end -?\d+", r"control: dma -1 end -1 copied 0$")),
 }
 
 

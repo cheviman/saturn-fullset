@@ -22,3 +22,4 @@ function(console_probe name)
 endfunction()
 
 console_probe(dma_vdp2 SOURCES dma_vdp2.c)
+console_probe(dma_vblank SOURCES dma_vblank.c)
