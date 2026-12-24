@@ -33,9 +33,11 @@
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail; and
 #               the point discs (#958) light meshes with libmic3d's point lights.
-# Version:      0.24.0
+# Version:      0.26.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.24.0: the point lights, #958),
+# Modified:     24-12-2026 (0.26.0: the point lights, #958),
+#               24-12-2026 (0.25.0: the texture set's discs, #700),
+#               24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
 #               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
 #               24-12-2026 (0.22.0: the deferred faces' discs, #884),
 #               24-12-2026 (0.21.0: the hide discs, #702),
@@ -386,7 +388,9 @@ target_include_directories(mic3d_dual_stale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}
 # MIC3D_DUAL_COSTS), which dual.py --costs reads. Its control, mic3d_dual_costs_pad, links a copy of cpu_job.c whose
 # slave spins DUAL_PAD_TICKS after each job, from when the master waits for it (dual.c's dual_slave_pad): what the
 # split master takes over mic3d_dual_costs must all be in the master's wait, and what the master does itself must not
-# move (dual.py --pad).
+# move (dual.py --pad). mic3d_dual_costs_points is the control of the other wait, the master's for the slave's points
+# (#1003): it links a copy of libmic3d's slave.c that works its points out twice, so that wait grows by what the slave
+# takes more, and again the master's own work must not move (dual.py --points).
 saturn_add_disc(mic3d_dual_costs
 	SOURCES dual.c
 	LIBRARIES mic3d
@@ -395,14 +399,20 @@ saturn_add_disc(mic3d_dual_costs
 target_compile_definitions(mic3d_dual_costs PRIVATE MIC3D_DUAL_COSTS=1)
 set(_job_run "\t\trun(arg);\n")
 set(_job_extern "extern void __crash_slave_check(void);")
-foreach(_needed IN ITEMS "${_job_run}" "${_job_extern}")
+set(_job_idle_start "\t\tcpu_perf_start(&_costs[CPU_JOBS_COST_MASTER_WAIT]);\n\t}\n\tfor (;;) {\n")
+set(_job_idle_stop "\t\tcpu_perf_stop(&_costs[CPU_JOBS_COST_MASTER_WAIT]);\n\t}\n\t// Checked again")
+foreach(_needed IN ITEMS "${_job_run}" "${_job_extern}" "${_job_idle_start}" "${_job_idle_stop}")
 	string(FIND "${_job_source_text}" "${_needed}" _at)
 	if(_at EQUAL -1)
 		message(FATAL_ERROR "mic3d_dual_costs_pad: ${_job_source} has no '${_needed}' to pad the slave's jobs at")
 	endif()
 endforeach()
 string(REPLACE "${_job_run}" "${_job_run}\t\tdual_slave_pad();\n" _job_pad "${_job_source_text}")
-string(REPLACE "${_job_extern}" "${_job_extern}\nextern void dual_slave_pad(void);" _job_pad "${_job_pad}")
+string(REPLACE "${_job_extern}"
+	"${_job_extern}\nextern void dual_slave_pad(void);\nextern void dual_master_waits(uint32_t waits);"
+	_job_pad "${_job_pad}")
+string(REPLACE "${_job_idle_start}" "\t\tdual_master_waits(1);\n${_job_idle_start}" _job_pad "${_job_pad}")
+string(REPLACE "${_job_idle_stop}" "\t\tdual_master_waits(0);\n${_job_idle_stop}" _job_pad "${_job_pad}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_pad.c" CONTENT "${_job_pad}" @ONLY NEWLINE_STYLE UNIX)
 saturn_add_disc(mic3d_dual_costs_pad
 	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/cpu_job_pad.c"
@@ -410,6 +420,23 @@ saturn_add_disc(mic3d_dual_costs_pad
 	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
 )
 target_compile_definitions(mic3d_dual_costs_pad PRIVATE MIC3D_DUAL_COSTS=1 MIC3D_DUAL_COSTS_PAD=1)
+# No CMAKE_CONFIGURE_DEPENDS on slave.c, as on render.c above: samples/demo3d names it.
+set(_slave_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/slave.c")
+set(_slave_points "\t__points_xform(job);\n")
+file(READ "${_slave_source}" _slave)
+string(FIND "${_slave}" "${_slave_points}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_dual_costs_points: ${_slave_source} has no '${_slave_points}' to do twice")
+endif()
+string(REPLACE "${_slave_points}" "${_slave_points}${_slave_points}" _slave "${_slave}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/slave_points_twice.c" CONTENT "${_slave}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_dual_costs_points
+	SOURCES dual.c "${CMAKE_CURRENT_BINARY_DIR}/slave_points_twice.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
+)
+target_compile_definitions(mic3d_dual_costs_points PRIVATE MIC3D_DUAL_COSTS=1 MIC3D_DUAL_COSTS_POINTS=1)
+target_include_directories(mic3d_dual_costs_points PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
 # libmic3d's faces lit flat and depth cued (#574): face_shade.c draws face_shade.h's faces, and face_shade.py checks
 # each one's CMDCOLR, CMDPMOD and CMDGRDA against mic3d.h's arithmetic. Its two controls link the program with a copy
 # of libmic3d's shade.c with one line changed, in place of the library's: mic3d_face_shade_unturned lights each face
@@ -505,6 +532,18 @@ foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
 endforeach()
 target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
 target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
+
+# libmic3d's texture sets (#700): textures.c draws a wall of pictures larger than VDP1 VRAM, and textures.py checks that
+# each one drawn had its own dots there, what each frame loaded, and that two runs are the same. The control keeps no
+# picture of the last list. ../texture_set checks the set's choices on the PC.
+foreach(_disc IN ITEMS mic3d_textures mic3d_textures_control)
+	saturn_add_disc(${_disc}
+		SOURCES textures.c
+		LIBRARIES mic3d layer2d
+		IP_TITLE "SATURN-FULLSET MIC3D TEXTURES"
+	)
+endforeach()
+target_compile_definitions(mic3d_textures_control PRIVATE MIC3D_TEXTURES_CONTROL=1)
 
 # libmic3d's occluders and portals (#702): hide.c draws hide.h's steps with their tests and without them, and hide.py
 # checks that the two pictures, read from the VDP1's frame buffer, are the same dot for dot. The control gives libmic3d

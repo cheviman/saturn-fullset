@@ -6,9 +6,10 @@
  *                  the command list is the same with the cull and without it. With it, the sphere of a mesh
  *                  (mesh_bound_make) and the last frame's counts.
  *                  The occluders' and the portals' tests (occlude.c) are asked here too.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.3.0: a quick test for the frustum alone, and the whole one after it only for a mesh
+ *    Modified:     24-12-2026 (0.4.0: the test without the count, #700);
+ *                  24-12-2026 (0.3.0: a quick test for the frustum alone, and the whole one after it only for a mesh
  *                  it can't tell, #698);
  *                  24-12-2026 (0.2.0: the occluders and the portals, #702)
  *    Author:       Sebastian Toyos
@@ -528,6 +529,17 @@ _mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 	_cull.counts.points += mesh->points_count;
 
 	return true;
+}
+
+bool
+__cull_mesh_asked(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
+{
+	const render_mesh_stats_t counts = _cull.counts;
+	const bool seen = __cull_mesh_seen(mesh, world_matrix);
+
+	_cull.counts = counts;
+
+	return seen;
 }
 
 void

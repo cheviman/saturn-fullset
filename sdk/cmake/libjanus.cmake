@@ -1,8 +1,9 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.3.2
+# Version:      0.3.3
 # Created:      17-11-2026
-# Modified:     15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
+# Modified:     24-12-2026 (0.3.3: libmic3d compiles with liblayer2d's headers, #700),
+#               15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
 #               15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
 #               08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
 # Author:       Sebastian Toyos
@@ -308,6 +309,10 @@ function(_janus_optional_library project)
 	# <mic3d/shade_rules.h> (#580), from libmic3d's folder after libjanus's, so none of its own headers comes first.
 	if(_name STREQUAL "sgl")
 		target_include_directories(janus_sgl PRIVATE "${LIBJANUS_DIR}/libmic3d")
+	endif()
+	# libmic3d's texture sets place their textures with liblayer2d's <texture_cache.h> (#700).
+	if(_name STREQUAL "mic3d")
+		target_include_directories(janus_mic3d PRIVATE "${LIBJANUS_DIR}/liblayer2d")
 	endif()
 	_libjanus_stage_headers("${_dir}" "${LIBJANUS_INSTALL_HEADER_FILES}")
 	add_dependencies(janus_stage janus_${_name})

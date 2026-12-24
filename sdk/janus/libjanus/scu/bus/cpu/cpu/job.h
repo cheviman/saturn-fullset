@@ -3,9 +3,10 @@
  *    Description:  The job system (#49): work posted by the master and run by whichever worker is free, the master
  *                  itself, the slave SH-2 and the SCU DSP, with the caches' coherence between the two SH-2 taken
  *                  care of at the hand-off.
- *    Version:      0.2.3
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     22-12-2026 (0.2.3: how many jobs the slave holds, and which, #976);
+ *    Modified:     24-12-2026 (0.3.0: a wait of the program's own, cpu_jobs_wait_begin and _end, #1003);
+ *                  22-12-2026 (0.2.3: how many jobs the slave holds, and which, #976);
  *                  21-12-2026 (0.2.2: what a DSP job's collect may call, #949);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  08-12-2026
@@ -315,7 +316,8 @@ uint32_t cpu_jobs_count_get(cpu_jobs_worker_t worker);
 /// @brief What the hand-off itself costs, as cpu_jobs_cost_get names it (#328): the time around the jobs, not in them.
 typedef enum cpu_jobs_cost {
 	/// The master waiting for the slave or the DSP: no job of its own left to run and the workers' not done
-	/// (cpu_jobs_wait, cpu_jobs_job_wait), on the master's FRT.
+	/// (cpu_jobs_wait, cpu_jobs_job_wait), on the master's FRT, and the program's own waits for a job that is still
+	/// running (cpu_jobs_wait_begin).
 	CPU_JOBS_COST_MASTER_WAIT,
 	/// The master purging from its cache what a job the slave or the DSP did wrote (the job's out), on its FRT.
 	CPU_JOBS_COST_MASTER_PURGE,
@@ -336,6 +338,36 @@ typedef enum cpu_jobs_cost {
 /// uint32_t ticks = cpu_perf_ticks_get(cost);
 /// @endcode
 const cpu_perf_t *cpu_jobs_cost_get(cpu_jobs_cost_t cost);
+
+/// @brief Counts the master's time from here to cpu_jobs_wait_end in CPU_JOBS_COST_MASTER_WAIT, while the counters
+/// are on.
+///
+/// @details For a wait the job system can't see: the master waiting for a part of a job that goes on running, by a
+/// word the two CPUs share, as libmic3d waits for the slave's points of a mesh before its faces (#1003). Without it
+/// that time reads as the master's own work. Master only, and not around cpu_jobs_wait or cpu_jobs_job_wait, which
+/// count theirs.
+///
+/// ### Example
+/// @code{.c}
+/// extern volatile uint32_t half_done; // Through the cache: the slave's job sets it halfway
+///
+/// if (half_done == 0) {
+/// 	cpu_jobs_wait_begin();
+/// 	while (half_done == 0) {
+/// 	}
+/// 	cpu_jobs_wait_end();
+/// }
+/// @endcode
+void cpu_jobs_wait_begin(void);
+
+/// @brief Ends what cpu_jobs_wait_begin began. Master only.
+///
+/// ### Example
+/// @code{.c}
+/// cpu_jobs_wait_begin();
+/// cpu_jobs_wait_end();
+/// @endcode
+void cpu_jobs_wait_end(void);
 
 /// @brief The slave's start: from the master's notification to the slave starting the first job it finds, in the
 /// slave's FRT ticks, summed since cpu_jobs_perf_clear while the counters are on. The notification is the slave's

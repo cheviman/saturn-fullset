@@ -4,9 +4,10 @@
  *                  texture keyed by three words of the program's, found or placed once a frame, and the oldest
  *                  ones no frame in flight uses evicted to make room. The cache keeps its books in work RAM the
  *                  program gives and never writes VRAM: the program writes each texture where the cache places it.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      21-12-2026
- *    Modified:     23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
+ *    Modified:     24-12-2026 (0.4.0: texture_cache_above, the textures by their place, #700);
+ *                  23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
  *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
  */
@@ -450,6 +451,22 @@ texture_cache_entry_t *texture_cache_add_end(texture_cache_t *cache, uint32_t ke
 /// }
 /// @endcode
 void texture_cache_remove(texture_cache_t *cache, texture_cache_entry_t *texture);
+
+/// The texture just above another in VRAM, for a program that walks them by place. Marks nothing as used.
+///
+/// @param cache The cache.
+/// @param texture One of its textures, or NULL to start.
+/// @return The one above it, or the lowest one with NULL; NULL when there is none.
+///
+/// ### Example
+/// @code{.c}
+/// extern texture_cache_t cache; // made before
+/// uint32_t bytes = 0;
+/// for (texture_cache_entry_t *t = texture_cache_above(&cache, NULL); t != NULL; t = texture_cache_above(&cache, t)) {
+/// 	bytes += t->size; // as stats' bytes_used
+/// }
+/// @endcode
+texture_cache_entry_t *texture_cache_above(const texture_cache_t *cache, const texture_cache_entry_t *texture);
 
 /// The counts and what the cache holds now. The largest gap is found by walking the textures held, one step each.
 ///

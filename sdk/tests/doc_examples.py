@@ -5,9 +5,10 @@ Description:  Every C example of the documentation compiled with the SDK's compi
               public headers and each ```c block of the pages, as a reader would paste it, so an example that names
               something a library no longer has, or reads a variable it never set, fails here and not in a program.
               Nothing is linked and nothing runs.
-Version:      0.2.0
+Version:      0.2.1
 Created:      21-12-2026
-Modified:     24-12-2026 (0.2.0: an example's own #include lines go to the top of the file, as in a program, and
+Modified:     24-12-2026 (0.2.1: a header that asks for another library, #700);
+              24-12-2026 (0.2.0: an example's own #include lines go to the top of the file, as in a program, and
               "// LIBRARIES <names>" in it gives it those libraries);
               21-12-2026
 Author:       Sebastian Toyos
@@ -58,6 +59,8 @@ DEFINES_FUNCTION = re.compile(r"^(?!(?:if|for|while|switch|else|do)\b)\w[^\n;=(]
 
 # What a library brings with it (LIBRARIES game2d takes liblayer2d too).
 BRINGS = {"game2d": ("layer2d",)}
+# And what a header asks its program to name beside its own library.
+HEADER_ASKS = {"mic3d/texture_set.h": ("layer2d",)}
 
 # What a program of the SDK is compiled with (sdk/cmake/saturn.cmake's C list, without its warnings: an example's
 # unused variable is not a fault, and what makes a stale example fail is an error on GCC 14), and the two warnings of
@@ -121,7 +124,7 @@ def folders(example, include):
 	folder of each library it takes with LIBRARIES (its own and the ones it names for a header, any for a page)."""
 	if example.installed:
 		library = Path(example.installed).parts[0]
-		names = [library, *BRINGS.get(library, ())]
+		names = [library, *BRINGS.get(library, ()), *HEADER_ASKS.get(example.installed, ())]
 		for m in LIBRARIES.finditer(example.text):
 			names += m.group(1).split()
 		own = [include / name for name in names if (include / name).is_dir()]
