@@ -3,9 +3,9 @@
 Name:         sgl_cdc.py
 Description:  SGL's CDC functions on libsgl send the CD block's commands of spec/sgl/records/cdc.txt, and return and leave
               the drive as it says (#935)
-Version:      0.1.0
+Version:      0.1.1
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     24-12-2026 (0.1.1: a play's address counted from the drive's start of it, whatever its seek takes)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_cdc.py <build> [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -16,7 +16,9 @@ temporary folder (or --keep's). The disc has the record's two audio tracks, 4 an
 The record, measured with Sega's CDC on the native, is the reference: each of its calls is made here in its order, and
 three things are compared: the words written to CR1 to CR4, read from the native's events between two marks; what the
 call returned; and the drive's state after it (status, flgrep, ctladr, tno and idx equal; the frame address equal in a
-pause, and within SECTORS while it plays, as the record's frames after a call are "30 to 60"). Addresses are counted
+pause, and within SECTORS while it plays, as the record's frames after a call are "30 to 60"). The frames of a play
+are counted from where the drive starts it: the record's emulator took one step for any seek, and one that takes the
+console's time (cheviman/saturn-chevoz#284) reads 9 to 52 sectors less 60 frames after the call. Addresses are counted
 from track 2, whose place depends on the size of track 1, the program.
 
 Not compared: the state before the first call and after CDC_TgetToc, the program's own boot; the address in the play

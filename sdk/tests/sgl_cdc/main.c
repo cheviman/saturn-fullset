@@ -2,9 +2,9 @@
  *    Name:         main.c
  *    Description:  SGL's CDC functions on libsgl (#935): the calls of spec/sgl/records/cdc.txt, in its order, each between
  *                  two marks, with what they returned and the drive's state after them. sdk/tests/sgl_cdc.py compares
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: a play's frames counted from the drive's own start of it)
  *    Author:       Sebastian Toyos
  *
  *    The marks are reads of the SCU's version register (SCU User's Manual: VER at 25FE00C8H), as sgl_smpc's. A control
@@ -39,11 +39,13 @@
 #define FILL			0x5A
 #define TOC_LONGWORDS		104
 #define TEXT_SIZE		4096
-/* The frames from a call to its status: 60 of a play are 75 sectors, the record's; SHORT is before 60 sectors end, and
- * PASS is a pass and a half of them. */
+/* The frames from a call to its status, and for a play from the drive's start of it: 60 of them are 75 sectors, the
+ * record's. SHORT is before 60 sectors end, and PASS is a pass and a half of them. */
 #define FRAMES			60
 #define SHORT			20
 #define PASS			100
+/* The most frames waited for a play's seek: 5 s, past the 0.7 s of the longest one here. */
+#define SEEK_FRAMES		300
 /* Track 2's index 1 plus 10 and 60 sectors from it, the record's; and places past the disc's end. */
 #define FAD_FROM_TRACK		10
 #define FAD_SECTORS		60
@@ -122,6 +124,25 @@ seek(CdcPos position)
 	status_print(FRAMES);
 }
 
+/* The drive takes a play and seeks to it first, a frame or most of a second by where it was: the record's emulator took
+ * a step for any distance, and the console, which the native follows since cheviman/saturn-chevoz#284, does not. The
+ * status is asked for from the frame after the call, as the one before the drive answers is the old play's. Returns the
+ * frames left to wait. */
+static uint32_t
+play_wait(uint32_t frames)
+{
+	CdcStat stat;
+
+	for (uint32_t i = 0; i < SEEK_FRAMES; i++) {
+		wait(1);
+		if ((CDC_GetCurStat(&stat) == 0) && (stat.status != CD_STATUS_BUSY) &&
+		    (stat.status != CD_STATUS_SEEK)) {
+			break;
+		}
+	}
+	return (frames - 1);
+}
+
 static int32_t
 play(CdcPos start, CdcPos end, uint8_t mode, uint32_t frames)
 {
@@ -133,7 +154,7 @@ play(CdcPos start, CdcPos end, uint8_t mode, uint32_t frames)
 
 	TEST_MARK();
 	say("call %ld\n", (long)ret);
-	return status_print(frames);
+	return status_print(play_wait(frames));
 }
 
 int

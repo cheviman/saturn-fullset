@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.9.0
+ *    Version:      0.9.1
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -24,6 +24,8 @@
  *                  transpose at the call or at the draw, #670)
  *                  24-12-2026 (0.9.0: slInitGouraud, slSetGouraudTbl, slSetGouraudColor and slGouraudTblCopy, and
  *                  slPutPolygonX's light, #933)
+ *                  24-12-2026 (0.9.1: the lights in memory of their own, which only a program with slInitGouraud
+ *                  links, #933)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -214,6 +216,11 @@ _Static_assert(sizeof(GOURAUDTBL) == (MODEL_DEPTH_CUE_TABLE_WORDS * sizeof(uint1
  * slInitGouraud. */
 static uint16_t _sgl_gouraud_made[SGL_GOURAUD_COLORS];
 static model_gouraud_t _sgl_gouraud = { .colors = _sgl_gouraud_made };
+/* The light of each of the frame's models, by its place in the frame. Reached only through _sgl_lights, which
+ * slInitGouraud alone sets, so the linker leaves these 6 KB out of a program that shades nothing: in sgl_model_t every
+ * program had them in its .bss, and one of sgl_list.py's no longer ended below SGL's system area. */
+static FIXED _sgl_lights_kept[SGL_MODELS][SGL_MATRIX_COLS];
+static FIXED (*_sgl_lights)[SGL_MATRIX_COLS];
 /* The frame (list.c's count of closes) _sgl_gouraud's count of tables is of. */
 static uint32_t _sgl_gouraud_frame;
 
@@ -316,7 +323,7 @@ _sgl_model_draw(sgl_model_t *kept)
 
 	if (kept->shaded) {
 		_sgl_gouraud_frame_start();
-		_sgl_gouraud.light = SGL_AS_VEC3(kept->light);
+		_sgl_gouraud.light = SGL_AS_VEC3(_sgl_lights[_sgl_list_model_index(kept)]);
 	}
 
 	model_draw(&model, &view, &list);
@@ -377,6 +384,7 @@ void
 slInitGouraud(GOURAUDTBL *table, uint32_t polygons, uint32_t number, uint8_t *work)
 {
 	(void)polygons;
+	_sgl_lights = _sgl_lights_kept;
 	_sgl_gouraud.tables = table[0];
 	_sgl_gouraud.first = (uint16_t)number;
 	_sgl_gouraud.levels = work;
@@ -462,8 +470,10 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes, const F
 	 * the same at both. */
 	kept->shaded = (light != NULL) && (_sgl_gouraud.tables != NULL);
 	if (kept->shaded) {
+		FIXED * const kept_light = _sgl_lights[_sgl_list_model_index(kept)];
+
 		for (uint32_t k = 0; k < SGL_MATRIX_COLS; k++) {
-			kept->light[k] = light[k];
+			kept_light[k] = light[k];
 		}
 	}
 

@@ -4,9 +4,10 @@ Name:         host.py
 Description:  The PC build of a game's logic (#27) against the Saturn's: gamemath's functions give the same words on
               both, and EMBER TIDE, unmodified, ends a run with the same variables on the PC and in the native emulator's work
               RAM. It says nothing of drawing, sound or pace, which the PC doesn't have.
-Version:      0.2.0
+Version:      0.3.0
 Created:      21-12-2026
-Modified:     21-12-2026 (0.2.0: an answer that isn't the exact one fails, whoever gives it, #953)
+Modified:     24-12-2026 (0.3.0: the variables' sizes against the ELF's, #691),
+              21-12-2026 (0.2.0: an answer that isn't the exact one fails, whoever gives it, #953)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/host.py --host-tools build/tools [--cc gcc]                 # the PC's half, no BIOS
@@ -123,18 +124,22 @@ def math_check(what, got, want):
 
 
 def ember_run(exe, base, name, frames, text):
-	"""Plays EMBER TIDE on the PC. Returns its variables, [(variable, offset, size, value)], and its trace."""
+	"""Plays EMBER TIDE on the PC. Returns its variables, [(variable, offset, size, value)], its trace, and the size the
+	SH-2 must give each variable that is a struct or an array, {variable: size}."""
 	paths = {kind: base / f"ember-{name}.{kind}" for kind in ("input", "state", "trace")}
 	for path in paths.values():
 		path.unlink(missing_ok=True)
 	paths["input"].write_text(text, encoding="ascii")
 	command([exe, "--frames", frames, "--input", paths["input"], "--trace", paths["trace"]],
 		env=dict(os.environ, HOST_STATE=str(paths["state"])))
-	state = []
+	state, sizes = [], {}
 	for line in paths["state"].read_text().splitlines():
-		variable, offset, size, value = line.split()
-		state.append((variable, int(offset), int(size), int(value)))
-	return state, paths["trace"].read_text()
+		words = line.split()
+		if words[1] == "size":
+			sizes[words[0]] = int(words[2])
+		else:
+			state.append((words[0], *map(int, words[1:])))
+	return state, paths["trace"].read_text(), sizes
 
 
 def ember_host_check(exe, base):
@@ -193,15 +198,18 @@ def state_differences(state, ram, addresses):
 	return bad
 
 
-def variable_addresses(entries, elf, state):
-	"""{variable: address}: play.c's statics may carry LTO's suffix; one with two candidates can't be told apart."""
+def variable_addresses(entries, elf, state, sizes):
+	"""{variable: address}: play.c's statics may carry LTO's suffix; one with two candidates can't be told apart. A
+	variable of another size than host/ember_state.c lays out is read at the wrong places, and that isn't the game's."""
 	symbols = nm_symbols(entries["CMAKE_NM"], elf)
 	found = {}
 	for variable in {v[0] for v in state} | {"__game2d"}:
-		at = [a for name, (a, _size) in symbols.items() if name.split(".")[0] == f"_{variable}"]
+		at = [symbol for name, symbol in symbols.items() if name.split(".")[0] == f"_{variable}"]
 		if len(at) != 1:
 			raise HostError(f"{elf}: {len(at)} symbols for {variable}")
-		found[variable] = at[0]
+		found[variable], size = at[0]
+		if size != sizes.get(variable, size):
+			raise HostError(f"{variable} is {size} bytes on the Saturn, and host/ember_state.c lays out {sizes[variable]}")
 	return found
 
 
@@ -217,14 +225,15 @@ def ember_native_check(run, entries, build, exe, base, control):
 		rams = dict(zip([(name, field) for name, _s, field in jobs],
 			pool.map(lambda job: native_ram(run, cue, base, *job), jobs)))
 	problems = []
-	addresses = variable_addresses(entries, elf, ember_run(exe, base, "names", 1, "")[0])
+	state, _trace, sizes = ember_run(exe, base, "names", 1, "")
+	addresses = variable_addresses(entries, elf, state, sizes)
 	for name, (steps, last) in RUNS.items():
 		frames = {field: word(rams[name, field], addresses["__game2d"] + FRAME_OFFSET) for field in
 			[s[0] for s in steps] + [last]}
 		for shift in ((0, 1) if control else (0,)):
 			text = "".join(f"{frames[field] + LATENCY + shift} 1 {buttons(a, b)}\n" for field, a, b in steps)
 			# The dump's frame is worked out and waiting for its end; the PC stops when it ends.
-			state, _trace = ember_run(exe, base, f"{name}-{shift}", frames[last] + 1, text)
+			state, _trace, _sizes = ember_run(exe, base, f"{name}-{shift}", frames[last] + 1, text)
 			bad = state_differences(state, rams[name, last], addresses)
 			what = f"ember_tide {name}, {frames[last] + 1} frames, {len(state)} values"
 			if shift:
