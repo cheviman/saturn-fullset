@@ -3,9 +3,9 @@
  *    Description:  The CD block off and on (#902): the SMPC's CDOFF holds it, CDON lets it come up from its power-on
  *                  state, and cd_block_on() waits until the block answers, its drive settles and the disc is
  *                  authenticated again, so a program can read or play right after. A SAROO's switch to the console's own drive goes through them (saroo.c).
- *    Version:      0.1.3
+ *    Version:      0.1.4
  *    Created:      20-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     24-12-2026 (0.1.4: cd_block_off() ends a read ahead, #1023); 21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -169,6 +169,8 @@ _auth(void)
 void
 cd_block_off(void)
 {
+	/* What was read ahead goes with the block (#1023). */
+	__cd_block_ahead_end();
 	(void)smpc_smc_call(SMPC_SMC_CDOFF);
 }
 

@@ -569,7 +569,8 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
     must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
   - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
-    by its `cd_block_sectors_read`; the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
+    by its `cd_block_sectors_read`, an open file's by its `cd_block_ahead_read`, so a file read in pieces is one trip of
+    the drive (#1023); the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
     <reference>` prints records/gfs.txt's and gfs2.txt's lines on a disc of the same files, 420 of 420 equal; its fifteen
     controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
     aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's

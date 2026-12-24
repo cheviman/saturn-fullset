@@ -4639,7 +4639,9 @@ any address, and the first when the bytes start inside it and the last go throug
 which keeps the last for the next `read`; before #911 each sector was a Play of its own, a seek a sector. picolibc's
 `fread` goes through its own 512-byte buffer, built with its fast-bufio option (#917): it copies what the buffer
 holds, and hands the rest of the request to `read` whole when it is 512 bytes or more, so a big `fread` is one Play;
-a smaller rest refills the buffer with a `read` of 512 bytes. A toolchain built before #917 takes each byte through `getc` and calls `read`
+a smaller rest refills the buffer with a `read` of 512 bytes. A file read in order, from its start or from the sector
+after the last one read, has the drive go on to the file's end, so whatever the pieces it takes one Play (#1023,
+`cd_block_ahead_read`, below); a `read` anywhere else asks for its own sectors and no more. A toolchain built before #917 takes each byte through `getc` and calls `read`
 512 bytes at a time, a Play a sector.
 `saturn_add_disc(... FOLDERS <folder>...)` puts each folder in the disc's root under its own name with all it holds,
 and `FILES` puts files there; any name goes: satdisc gives the BIOS's ISO 9660 tree an 8.3 name for each
@@ -4694,7 +4696,8 @@ the pattern; the whole file's read and each place's are timed. `tests/file_reads
 discs, runs them with `--cart ram-4m` and counts the Plays each read sends between the program's marks (Get Filter
 Mode, in the native's `--events`) against a model of the two layers a read goes through: picolibc's 512-byte stdio
 buffer, with or without its fast-bufio option as the toolchain's `picolibc.h` says (`--fast-bufio` names it), over
-`read()` after #911 (one Play for what the buffered sector doesn't hold, three hook calls at most) or before it (a
+`read()` after #911 (one Play for what the buffered sector doesn't hold, three hook calls at most) and #1023 (none for
+the piece after a read in order) or before it (a
 Play a sector). The control disc has one byte changed, and only the reads that cover it must fail; `--control` runs
 the same discs built on the SDK before #911, where the bytes pass and the Plays are the old ones. On the native's ODE
 drive the whole file takes 36.9 s and 1,385 Plays with the toolchain built without fast-bufio, before #911 and after
@@ -4703,6 +4706,29 @@ fast-bufio (#917), the console's drive reads it in 9.4 s with one Play, 184.7 s 
 
 ```
 python3 sdk/tests/file_reads.py build/sdk
+```
+
+A file read in pieces, in order, is one trip of the drive with `cd_block_ahead_read(fad, offset, buffer, length, sector,
+ahead)` (`cd-block.h`, #1023). `cd_block_sectors_read` ends its Play with what it reads and the drive pauses; on the
+console's drive the next piece then waits 131 ms for it to read again, as long as 19 sectors take. This one takes how many
+sectors the program will read `ahead` of the piece, the rest of the file's: the Play goes on for them, they wait in the CD
+block (partition 0, of its 200 sectors), and the call that begins where the last one ended takes them from there. `read()`
+and `fread` use it, and libsgl's `GFS_Fread`. Nobody else sees those sectors: any other read, a background one
+(`cd-block/read.h`), a sound or a movie from the disc, `cd_block_init()`, a command of the program's that would meet them
+(a Play, a pause, a filter's or partition 0's) and a changed disc end the trip first, by itself, and the next piece starts
+another. Get Status and the other commands that only ask leave it, and so do the ones on the program's own partitions. A
+program that writes the CD block's registers itself calls `cd_block_ahead_end()` before. For a read while the game runs,
+`cd-block/read.h` is the one: this one waits for its sectors.
+
+The check, [`tests/cd_ahead`](tests/cd_ahead) (#1023): a file of 305 sectors in one go, in pieces of 5 with a Play each and
+in pieces with `cd_block_ahead_read`, 10 ms of work after each, and with `fread` a sector at a time; then with each other
+use of the CD block in the middle, the CD block left to fill, the drive stopped behind Janus's back, and commands from the
+V-blank-in handler. Every byte, the Plays of each case and its time are checked. On the native's console drive the file
+takes 2,165 ms in one go, 10,611 in pieces with a Play each and 2,209 in one trip. Its controls: the pieces with a Play
+each, and a trip that doesn't end for the program's own Play, which then gets the file's sectors for its own:
+
+```
+python3 sdk/tests/cd_ahead.py build/sdk
 ```
 
 The console's run sheet (#911), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):

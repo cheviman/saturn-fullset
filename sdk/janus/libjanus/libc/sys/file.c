@@ -2,9 +2,11 @@
  *    Name:         file.c
  *    Description:  open, read, write, lseek and close for files on the disc, read only (#195): what picolibc's
  *                  fopen and fdopen call, which libjanus didn't give.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      26-11-2026
- *    Modified:     21-12-2026 (0.2.0: read() takes a read's sectors with one Play, cd_block_bytes_read(), #911),
+ *    Modified:     24-12-2026 (0.3.0: a file read in order is read in one trip of the drive, cd_block_ahead_read(),
+ *                  #1023),
+ *                  21-12-2026 (0.2.0: read() takes a read's sectors with one Play, cd_block_bytes_read(), #911),
  *                  01-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -154,9 +156,17 @@ read(int fd, void *buf, size_t count)
 	// native and over a minute on a console with a SAROO. While a read hook is set it reads instead (#17).
 	if (offset < to_read) {
 		const size_t rest = to_read - offset;
+		const uint32_t from = f->position / FILE_SECTOR_SIZE;
 		const uint32_t last = (f->position + rest - 1) / FILE_SECTOR_SIZE;
 
-		if (cd_block_bytes_read(f->starting_fad, f->position, dst + offset, rest, f->buffer.buffer8) != 0) {
+		// A file read in order, from its start or from the sector after the last one read, has the drive go on to its
+		// end, and the next read() finds its sectors in the CD block (#1023): stdio reads a file 512 bytes at a time
+		// when it is asked for less, and each of its sectors waited for the drive to start again, 131 ms on the
+		// console's. A read anywhere else has nothing after it asked for: the next is as likely to be elsewhere.
+		const bool in_order = from == 0 || f->buffer_sector == (int32_t)from - 1;
+		const uint32_t ahead = in_order ? (f->size - 1) / FILE_SECTOR_SIZE - last : 0;
+
+		if (cd_block_ahead_read(f->starting_fad, f->position, dst + offset, rest, f->buffer.buffer8, ahead) != 0) {
 			f->buffer_sector = -1;
 			errno = EIO;
 			return -1;

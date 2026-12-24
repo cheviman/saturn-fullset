@@ -455,6 +455,11 @@ _sector_transfer_dmac(uint16_t offset, uint16_t buffer_number,
 void
 cd_block_read_hook_set(cd_block_read_hook_t hook)
 {
+    /* What was read ahead is the reads' it takes the place of (#1023). */
+    if (hook != NULL) {
+        __cd_block_ahead_end();
+    }
+
     _read_hook = hook;
 }
 
@@ -532,9 +537,13 @@ _fields_over(_fields_t *fields)
  * the block answers WAIT are bounded by SECTOR_FIELDS_MAX. ready is how many sectors the partition is known to hold, 0
  * at the read's start: it is asked only then (Get Sector Number, a command waited for of some 9,500 cycles on the
  * native), and each sector taken is one less. Nothing else takes sectors out while a read runs, so what was there
- * still is (#963, Sebastian Toyos, 24-12-2026). */
+ * still is (#963, Sebastian Toyos, 24-12-2026).
+ *
+ * With goes_on the Play is of a read before (cd-block_ahead.c, #1023), whose first sectors came, so a drive that has
+ * stopped will give no more: CD_BLOCK_ERROR_STOPPED. The partition is counted once more after the status, for the last
+ * sector may come between the two. */
 static int
-_sector_take(uint8_t *output_buffer, uint32_t length, uint32_t *ready)
+_sector_take(uint8_t *output_buffer, uint32_t length, uint32_t *ready, bool goes_on)
 {
     _fields_t fields;
 
@@ -542,7 +551,16 @@ _sector_take(uint8_t *output_buffer, uint32_t length, uint32_t *ready)
 
     /* Wait until there's data ready */
     while (*ready == 0) {
-        const int number = cd_block_cmd_sector_number_get(0);
+        int number = cd_block_cmd_sector_number_get(0);
+
+        if ((number <= 0) && goes_on) {
+            uint8_t flags;
+
+            if ((_status_flags_get(&flags) == 0) && __cd_block_status_stopped(flags) &&
+              ((number = cd_block_cmd_sector_number_get(0)) <= 0)) {
+                return CD_BLOCK_ERROR_STOPPED;
+            }
+        }
 
         if (number > 0) {
             *ready = (uint32_t)number;
@@ -602,13 +620,44 @@ cd_block_sector_read(fad_t fad, void *output_buffer)
     /* The sector, its wait bounded as the reads' of several (#975, Sebastian Toyos, 22-12-2026) */
     uint32_t ready = 0;
 
-    return _sector_take(output_buffer, CDFS_SECTOR_SIZE, &ready);
+    return _sector_take(output_buffer, CDFS_SECTOR_SIZE, &ready, false);
 }
 
-/* Bytes offset to offset + length of the sectors from fad, offset less than a sector, with one Play for all the
- * sectors they touch (#911). With sector NULL (offset 0) every sector goes straight to buffer, the last one's first
- * bytes only, as cd_block_sectors_read() always took them. With a sector, the first goes through it when the bytes
- * start inside it, and the last always does, so it ends holding the last sector whole. */
+/* Bytes offset to offset + length of the count sectors a Play gives, offset less than a sector. With sector NULL (offset
+ * 0) every sector goes straight to buffer, the last one's first bytes only, as cd_block_sectors_read() always took them.
+ * With a sector, the first goes through it when the bytes start inside it, and the last always does, so it ends holding
+ * the last sector whole. */
+int
+__cd_block_sectors_take(uint32_t offset, uint8_t *buffer, uint32_t length, uint32_t count, uint8_t *sector,
+  uint32_t *ready, bool goes_on)
+{
+    const uint32_t end = offset + length;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t from = (i == 0) ? offset : 0;
+        const uint32_t to = (i == (count - 1)) ? (end - (i * CDFS_SECTOR_SIZE)) : CDFS_SECTOR_SIZE;
+        const bool through = (sector != NULL) && ((from != 0) || (i == (count - 1)));
+
+        int ret;
+
+        if (through) {
+            if ((ret = _sector_take(sector, CDFS_SECTOR_SIZE, ready, goes_on)) != 0) {
+                return ret;
+            }
+
+            (void)memcpy(buffer, sector + from, to - from);
+        } else if ((ret = _sector_take(buffer, to, ready, goes_on)) != 0) {
+            return ret;
+        }
+
+        buffer += to - from;
+    }
+
+    return 0;
+}
+
+/* Bytes offset to offset + length of the sectors from fad (__cd_block_sectors_take()), with one Play for all the sectors
+ * they touch (#911). */
 static int
 _range_read(fad_t fad, uint32_t offset, uint8_t *buffer, uint32_t length, uint32_t count, uint8_t *sector)
 {
@@ -626,28 +675,9 @@ _range_read(fad_t fad, uint32_t offset, uint8_t *buffer, uint32_t length, uint32
         return ret;
     }
 
-    const uint32_t end = offset + length;
     uint32_t ready = 0;
 
-    for (uint32_t i = 0; i < count; i++) {
-        const uint32_t from = (i == 0) ? offset : 0;
-        const uint32_t to = (i == (count - 1)) ? (end - (i * CDFS_SECTOR_SIZE)) : CDFS_SECTOR_SIZE;
-        const bool through = (sector != NULL) && ((from != 0) || (i == (count - 1)));
-
-        if (through) {
-            if ((ret = _sector_take(sector, CDFS_SECTOR_SIZE, &ready)) != 0) {
-                return ret;
-            }
-
-            (void)memcpy(buffer, sector + from, to - from);
-        } else if ((ret = _sector_take(buffer, to, &ready)) != 0) {
-            return ret;
-        }
-
-        buffer += to - from;
-    }
-
-    return 0;
+    return __cd_block_sectors_take(offset, buffer, length, count, sector, &ready, false);
 }
 
 int
