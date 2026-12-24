@@ -50,14 +50,8 @@ typedef struct points_job {
 	fix16_t depth_scale;
 	fix16_t depth_offset;
 	int32_t sort_scale;
-	// What a point's outcode is told by (#928): what shows of the screen (#1016), as what takes its first dot to 0 and
-	// its last one then; half the screen, the last sort list, the near plane, and the slopes of render.h's OUTCODE_OFF.
-	int32_t shown_x;
-	int32_t shown_y;
-	int32_t shown_width;
-	int32_t shown_height;
-	// It isn't the whole screen.
-	bool windowed;
+	// What a point's outcode is told by (#928): half the screen, the last sort list, the near plane, and the slopes
+	// of render.h's OUTCODE_OFF.
 	int32_t clip_x;
 	int32_t clip_y;
 	int32_t sort_last;

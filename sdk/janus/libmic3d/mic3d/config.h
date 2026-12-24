@@ -53,8 +53,8 @@
 #endif /* !CONFIG_MIC3D_PORTALS_COUNT */
 
 #ifndef CONFIG_MIC3D_WINDOWS_COUNT
-/** Most times a frame goes from clipping faces to one rectangle to another's, a portal entered or gone back to (#1016):
- * past them the faces of a room are drawn whole. 12 bytes each. */
+/** Most times a frame goes to clipping faces to a rectangle, a portal entered or gone back to (#1016): past them the
+ * faces of a room are drawn whole. 12 bytes each, in a program that enters a portal (#1021). */
 #define CONFIG_MIC3D_WINDOWS_COUNT 32
 #endif /* !CONFIG_MIC3D_WINDOWS_COUNT */
 

@@ -6,8 +6,9 @@ Description:  Runs the test disc of what a portal does with the faces that cross
               and the VDP1: whole, in the VDP1's user clipping, and cut. Checks that the clipped faces show the same
               dots inside the opening as the whole ones and none outside, with the master alone and with the work split,
               and that the user clipping is still the cheaper of the two.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
+Modified:     24-12-2026 (0.2.0: a portal all of whose faces are left out, and a command in one, #1021)
 Author:       Sebastian Toyos
 
 A cut's cost isn't measured whole, since libmic3d has none: the VDP1's is that of the squares already cut by the
@@ -30,9 +31,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import framecheck
 from frt_perf import CLOCK_HZ
 
-# The program starts near frame 855 with the US BIOS (#832), and draws 50 frames, reading 10 of them.
-FRAMES = 1800
-WAYS = ("whole", "clipped", "cut by the program", "floor ahead", "floor across the near plane")
+# The program starts near frame 855 with the US BIOS (#832), and draws 70 frames, reading 14 of them.
+FRAMES = 2000
+WAYS = ("whole", "clipped", "cut by the program", "floor ahead", "floor across the near plane", "all left out",
+	"a command of the program's")
 CPUS = ("alone", "split")
 
 
@@ -90,7 +92,7 @@ def main():
 		for way, name in enumerate(WAYS):
 			print(f"{cpus:5s} {name:28s} {commands[way]:3d} commands, master {master[way]:7.0f} us, "
 				f"VDP1 {vdp1[way]:7.0f} us, {outside[way]} dots outside, inside {inside[way]:08X}")
-		whole, clip, cut, ahead, near = range(ways)
+		whole, clip, cut, ahead, near, out, command = range(ways)
 		pictures.append((inside[clip], commands[:]))
 
 		if inside[clip] != inside[whole]:
@@ -101,6 +103,12 @@ def main():
 		if commands[clip] != h["PORTAL_SEEN"] + 1 or commands[cut] != h["PORTAL_SEEN"]:
 			fails.append(f"{cpus}: {commands[clip]} commands clipped and {commands[cut]} cut, of "
 				f"{h['PORTAL_SEEN']} squares seen")
+		# The one that sets the clipping coordinates is left alone, as a list has one command at least
+		if commands[out] != 1 or commands[command] != 2:
+			fails.append(f"{cpus}: {commands[out]} commands with every face left out and {commands[command]} with "
+				"one more")
+		if outside[out] != 0 or outside[command] != 0 or len({inside[out], inside[command], inside[clip]}) != 3:
+			fails.append(f"{cpus}: a command in a portal isn't drawn inside it alone")
 		clipping = vdp1[clip] - vdp1[cut]
 		cutting = master[near] - master[ahead]
 		print(f"      over the cut squares, the clipped ones take the VDP1 {clipping:.0f} us more; to cut "

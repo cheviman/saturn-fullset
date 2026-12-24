@@ -157,62 +157,104 @@ typedef struct pipeline {
 } __aligned(16) pipeline_t;
 
 typedef struct render {
-    /* Pools */
+    /* In the order they are read (#1018), a cache line's 16 bytes each group: a
+     * trace of the benchmark's cpu and mixed scenes (#703) counted the reads */
+    /* Each face's */
+    struct {
+        const mesh_t *mesh;
+        vdp1_cmdt_t *cmdts;
+        /* One past the last command that fits (#372), worked out at the
+         * frame's first command */
+        vdp1_cmdt_t *cmdts_end;
+        render_flags_t render_flags;
+    };
+
+    /* Each mesh's */
     struct {
         screen_point_t *screen_points_pool;
         depth_value_t *depth_values_pool;
-        vdp1_cmdt_t *cmdts_pool;
+        render_cpus_t cpus;
+        fix16_mat43_t *view_matrix;
     };
 
-    /* Settings */
+    /* The depth cue's faces' (#574, render_depth_cue_set): the CMDGRDA of level
+     * 0's table, whether the levels go by a shift (#580,
+     * render_depth_cue_shift_set) in place of the even spread, how many levels,
+     * and for the mesh being drawn (shade.c) the sort list of its near distance
+     * and the levels a sort list is, in fix16 */
+    struct {
+        uint16_t depth_cue_slot;
+        bool depth_cue_by_shift;
+        uint32_t depth_cue_count;
+        int32_t depth_cue_key;
+        fix16_t depth_cue_step;
+    };
+
+    /* What a mesh's points are worked out with. The distance from the eye to
+     * the screen in the dots of the display's finer way, which the projection
+     * divides by depth, as the orthographic camera's size is (#111) */
     struct {
         camera_type_t camera_type;
-        render_cpus_t cpus;
-        /* The distance from the eye to the screen in units, which the near
-         * and far planes are taken from, and in the dots of the display's
-         * finer way, which the projection divides by depth, as the
-         * orthographic camera's size is (#111) */
-        fix16_t view_distance;
         fix16_t screen_distance;
         fix16_t near;
-        fix16_t far;
         fix16_t ortho_size;
+
+        int32_t sort_scale;
+        fix16_t depth_scale;
+        fix16_t depth_offset;
+        /* Half the screen: a point past it is off the screen, its origin the
+         * centre */
+        int32_t clip_x;
+
+        int32_t clip_y;
         /* How far from the eye's axis a point is off a side of the screen for
          * OUTCODE_OFF, a unit in front of the eye: x's and y's (#928) */
         fix16_t off_slope_x;
         fix16_t off_slope_y;
+        fix16_mat43_t *camera_matrix;
+    };
+
+    struct {
+        pipeline_t *pipeline;
+        const fix16_mat43_t *world_matrix;
+        fix16_t subdivide_distance;
+        vdp1_cmdt_t *cmdts_pool;
+    };
+
+    /* The display mode (#111) */
+    display_t display;
+
+    /* A frame's or a setting's from here on. The depth cue's distances in front
+     * of the eye of the first level's end and the last's start, in units, and
+     * its levels by a shift: 2^levels_log2 levels over 2^range_log2 lists */
+    struct {
+        fix16_t depth_cue_near;
+        fix16_t depth_cue_far;
+        uint32_t depth_cue_range_log2;
+        uint32_t depth_cue_levels_log2;
+    };
+
+    struct {
+        /* The distance from the eye to the screen in units, which the near and
+         * far planes are taken from */
+        fix16_t view_distance;
+        fix16_t far;
         /* The guard planes a cut face is cut by (render.c, CLIP_GUARD): the
          * perspective camera's slope, and how far from the eye's axis the
          * orthographic camera's are, CLIP_GUARD_NONE without them */
         fix16_t guard_slope;
         fix16_t guard_reach;
-        fix16_t subdivide_distance;
-        int32_t sort_scale;
-        fix16_t depth_scale;
-        fix16_t depth_offset;
-        /* The depth cue (#574, render_depth_cue_set): the CMDGRDA of level
-         * 0's table, how many levels, and the distances in front of the eye
-         * of the first level's end and the last's start, in units */
-        uint16_t depth_cue_slot;
-        uint32_t depth_cue_count;
-        fix16_t depth_cue_near;
-        fix16_t depth_cue_far;
-        /* The levels by a shift (#580, render_depth_cue_shift_set) in place
-         * of the even spread: 2^levels_log2 levels over 2^range_log2 lists */
-        bool depth_cue_by_shift;
-        uint32_t depth_cue_range_log2;
-        uint32_t depth_cue_levels_log2;
+        /* The distance from the origin, on each axis, up to which a face's
+         * corners are cut in 32 bits (#964, render.c CLIP_SPAN_MAX), a power of
+         * two, or 0 for none: each camera's */
+        uint32_t guard_slope_limit;
+        uint32_t guard_reach_limit;
     };
 
-    /* The display mode (#111), and what the program last set of what depends
-     * on it, to work that out again when the mode changes: sort_count is 0
-     * until render_sort_depth_set */
+    /* What the program last set of what depends on the display mode, to work
+     * that out again when the mode changes: sort_count is 0 until
+     * render_sort_depth_set */
     struct {
-        display_t display;
-        /* Half the screen: a point past it is off the screen, its origin the
-         * centre */
-        int32_t clip_x;
-        int32_t clip_y;
         angle_t fov_angle;
         fix16_t ortho_scale;
         uint32_t near_level;
@@ -220,39 +262,9 @@ typedef struct render {
         uint16_t sort_count;
     };
 
-    /* Rendering */
-    struct {
-        const mesh_t *mesh;
-        const fix16_mat43_t *world_matrix;
-        pipeline_t *pipeline;
-        render_flags_t render_flags;
-        vdp1_cmdt_t *cmdts;
-        /* One past the last command that fits (#372), worked out at the
-         * frame's first command */
-        vdp1_cmdt_t *cmdts_end;
-        /* The commands the last render_end gave the VDP1, which
-         * render_cmdt_count_get answers (#417) */
-        uint32_t last_cmdt_count;
-        /* The depth cue's for the mesh being drawn (shade.c): the sort list
-         * of its near distance, and the levels a sort list is, in fix16 */
-        int32_t depth_cue_key;
-        fix16_t depth_cue_step;
-    };
-
-    /* The distance from the origin, on each axis, up to which a face's
-     * corners are cut in 32 bits (#964, render.c CLIP_SPAN_MAX), a power of
-     * two, or 0 for none: each camera's. At the end, so the offsets of the
-     * fields every face reads stay as they were */
-    struct {
-        uint32_t guard_slope_limit;
-        uint32_t guard_reach_limit;
-    };
-
-    /* Matrices */
-    struct {
-        fix16_mat43_t *camera_matrix;
-        fix16_mat43_t *view_matrix;
-    };
+    /* The commands the last render_end gave the VDP1, which
+     * render_cmdt_count_get answers (#417) */
+    uint32_t last_cmdt_count;
 
     /* Sorting */
     struct {
@@ -264,15 +276,12 @@ typedef struct render {
     struct subdivide_auto *subdivide_auto;
     const struct subdivide_auto_ops *subdivide_ops;
 
-    /* The whole screen, and what of it a mesh's faces show in: the same, or in
-     * a portal the part its opening takes (#1016), windowed then */
-    struct {
-        window_t screen;
-        window_t window;
-        uint32_t windows_count;
-        bool windowed;
-    };
-} __aligned(4) render_t;
+    /* What the frame's list goes through in place of __sort_iterate when some of
+     * it was drawn in a portal (occlude.c, #1016), or NULL: it returns how many
+     * of the frame's commands it left out. A program without portals links none
+     * of it (#1021) */
+    uint32_t (*windows_iterate)(void);
+} __aligned(16) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
 void __render_init(void);
@@ -281,17 +290,15 @@ int32_t __render_depth_normalize(fix16_t z);
  * what reads it outside render.c (#705). With the DIVU then, as every call
  * that draws */
 void __render_display_check(void);
-/* The part of the screen the next meshes show in (#1016), NULL for all of it.
- * After every mesh before it is done */
-void __render_window_set(const window_t *window);
+/* How many commands the frame has */
+uint32_t __render_cmdts_count_get(void);
 /* The screen point of one in view space (cull.h's __cull_view_place), in front
  * of the eye: the one a mesh's point there gets. With the DIVU */
 int16_vec2_t __render_view_point_project(const fix16_vec3_t *view);
-/* A new command that sets the VDP1's user clipping coordinates to the window
- * command cmdt_index was drawn in, for the sort's list
- * (__sort_windows_iterate), or NULL when it was drawn in none, or in one like
- * last. last is set to it */
-vdp1_cmdt_t *__render_window_cmdt_make(uint32_t cmdt_index,
-    const window_t **last);
+/* The four corners of what a command draws: its own vertices, or box */
+const int16_vec2_t *__render_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
+    int16_vec2_t *box);
+/* A new command that sets the VDP1's user clipping coordinates to a window */
+vdp1_cmdt_t *__render_window_cmdt_make(const window_t *window);
 
 #endif /* _MIC3D_RENDER_H_ */

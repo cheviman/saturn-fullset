@@ -3,8 +3,9 @@
  *    Description:  The test of what a portal does with the faces that cross its sides (#1016): draws portal.h's wall
  *                  whole, in the VDP1's user clipping and already cut, and a floor whole and cut by the near plane,
  *                  with each CPU setting, and leaves the times and the pictures' hashes in VDP2 VRAM, for portal.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a portal all of whose faces are left out, and a command in one, #1021)
  *    Author:       Sebastian Toyos
  */
 
@@ -27,6 +28,10 @@
 // ST-013-R3 §6.3, p. 86 on).
 #define FACE_CTRL	0x1002
 #define FACE_PMOD	0x00E8
+// A polygon in RGB code, and its colour.
+#define COMMAND_CTRL	0x0004
+#define COMMAND_PMOD	0x00C0
+#define COMMAND_COLOR	0x801F
 
 // The frame buffer the VDP1 draws in, at 16 bits a dot: 512 dots a row (ST-013-R3 2.2, p. 16).
 #define FRAME_BUFFER		0x25C80000UL
@@ -74,6 +79,7 @@ static attribute_t _attributes[PORTAL_FACES];
 static mesh_t _wall;
 static mesh_t _cut;
 static mesh_t _floor;
+static mesh_t _corner;
 static fix16_mat43_t _world;
 static fix16_vec3_t _opening[4];
 
@@ -82,6 +88,7 @@ static texture_t _texture;
 static void _texture_make(void);
 static void _grid_make(mesh_t *mesh, fix16_vec3_t *points, polygon_t *polygons, bool cut);
 static void _floor_make(void);
+static void _command_insert(void);
 static uint32_t _frame_draw(uint32_t way);
 static uint32_t _picture_read(uint32_t *outside);
 static void _page_show(void);
@@ -139,6 +146,8 @@ main(void)
 	}
 	_grid_make(&_wall, _wall_points, _wall_polygons, false);
 	_grid_make(&_cut, _cut_points, _cut_polygons, true);
+	_corner = _wall;
+	_corner.polygons_count = 1;
 	_floor_make();
 
 	for (uint32_t i = 0; i < 4; i++) {
@@ -220,6 +229,16 @@ _frame_draw(uint32_t way)
 		render_mesh_xform(&_floor, &_world);
 		_world.translation.z = 0;
 		break;
+	case PORTAL_WAY_OUTSIDE:
+	case PORTAL_WAY_COMMAND:
+		if (render_portal_enter(_opening)) {
+			render_mesh_xform(&_corner, &_world);
+			if (way == PORTAL_WAY_COMMAND) {
+				_command_insert();
+			}
+		}
+		render_portal_leave();
+		break;
 	default:
 		if (render_portal_enter(_opening)) {
 			render_mesh_xform(&_wall, &_world);
@@ -237,6 +256,24 @@ _frame_draw(uint32_t way)
 	cpu_perf_stop(&master);
 
 	return cpu_perf_ticks_get(&master);
+}
+
+static void
+_command_insert(void)
+{
+	const vdp1_cmdt_t cmdt = {
+		.cmd_ctrl = COMMAND_CTRL,
+		.cmd_pmod = COMMAND_PMOD,
+		.cmd_colr = COMMAND_COLOR,
+		.cmd_vertices = {
+			{ .x = -PORTAL_COMMAND_X, .y = -PORTAL_COMMAND_Y },
+			{ .x = PORTAL_COMMAND_X, .y = -PORTAL_COMMAND_Y },
+			{ .x = PORTAL_COMMAND_X, .y = PORTAL_COMMAND_Y },
+			{ .x = -PORTAL_COMMAND_X, .y = PORTAL_COMMAND_Y }
+		}
+	};
+
+	render_cmdt_insert(&cmdt, -fix16_int32_from(PORTAL_DEPTH));
 }
 
 // The hash of the dots inside the opening (FNV-1a over 16-bit words), and how many are drawn outside it.
@@ -365,7 +402,7 @@ _floor_make(void)
 static void
 _page_show(void)
 {
-	static const char * const names[PORTAL_WAYS] = { "whole", "clip", "cut", "ahead", "near" };
+	static const char * const names[PORTAL_WAYS] = { "whole", "clip", "cut", "ahead", "near", "out", "cmd" };
 
 	vdp2_sprite_priority_set(0, SPRITE_HIDDEN);
 	dbgio_init();

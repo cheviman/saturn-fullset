@@ -5,9 +5,11 @@
  *                  occluder is a flat four-sided face: a mesh wholly behind it, as the camera sees it, is left out. A
  *                  portal is an opening between two rooms: what is drawn between render_portal_enter and
  *                  render_portal_leave shows only inside the rectangle of the screen the opening takes.
- *    Version:      0.1.1
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.1.1: the quick test is told when there is one, #698)
+ *    Modified:     24-12-2026 (0.3.0: reached by pointers, and a portal's faces clipped as the list is made, #1021)
+ *                  24-12-2026 (0.2.0: a portal's faces clipped to its rectangle, #1016)
+ *                  24-12-2026 (0.1.1: the quick test is told when there is one, #698)
  *    Author:       Sebastian Toyos
  */
 
@@ -68,17 +70,40 @@ typedef struct {
 	window_t window;
 } portal_t;
 
+// The frame's commands of indices first to end, less one, were drawn in a window (#1016).
+typedef struct {
+	uint16_t first;
+	uint16_t end;
+	window_t window;
+} drawn_t;
+
 typedef struct {
 	occluder_t occluders[CONFIG_MIC3D_OCCLUDERS_COUNT];
 	uint32_t occluders_count;
 	portal_t portals[CONFIG_MIC3D_PORTALS_COUNT];
 	uint32_t portals_count;
+	drawn_t drawn[CONFIG_MIC3D_WINDOWS_COUNT];
+	uint32_t drawn_count;
+	// The last of them is still being drawn in.
+	bool drawing;
 } occlude_t;
 
 static occlude_t _occlude;
 
 static void _portal_window_cut(portal_t *portal, const fix16_vec3_t *view);
 static void _portal_window_set(void);
+static void _drawn_begin(const window_t *window);
+static void _drawn_end(void);
+static const drawn_t *_drawn_find(const drawn_t *last, uint32_t index);
+static bool _cmdt_window_cut(vdp1_cmdt_t *cmdt, const window_t *window, bool *crosses);
+static uint32_t _windows_iterate(void);
+static inline bool _window_same(const window_t *a, const window_t *b);
+static void _reset(void);
+static void _frame_end(void);
+static bool _any(void);
+static bool _portal_closed(void);
+static bool _portal_past(const cull_sphere_t *sphere);
+static bool _hidden(const cull_sphere_t *sphere);
 static fix16_t _inset_calculate(void);
 static uint32_t _shift_calculate(const int64_t *values, uint32_t bits);
 static void _cross(const fix16_vec3_t *a, const fix16_vec3_t *b, int64_t *result);
@@ -87,6 +112,15 @@ static void _plane_flip(plane_t *plane);
 static inline int64_t _plane_dot(const plane_t *plane, const fix16_vec3_t *p);
 static bool _occluder_make(occluder_t *occluder, const fix16_vec3_t *corners);
 static inline bool _occluder_hides(const occluder_t *occluder, const cull_sphere_t *sphere, uint32_t reach);
+
+static const occlude_ops_t _ops = {
+	.reset = _reset,
+	.frame_end = _frame_end,
+	.any = _any,
+	.portal_closed = _portal_closed,
+	.portal_past = _portal_past,
+	.hidden = _hidden
+};
 
 bool
 render_occluder_add(const fix16_vec3_t *corners)
@@ -121,6 +155,7 @@ render_occluder_add(const fix16_vec3_t *corners)
 
 	_occlude.occluders_count++;
 
+	__cull_occlude_set(&_ops);
 	__cull_quick_update();
 
 	return true;
@@ -141,6 +176,7 @@ render_portal_enter(const fix16_vec3_t *corners)
 
 	_occlude.portals_count++;
 
+	__cull_occlude_set(&_ops);
 	__cull_quick_update();
 
 	if (outer != NULL) {
@@ -148,7 +184,12 @@ render_portal_enter(const fix16_vec3_t *corners)
 	} else {
 		portal->closed = false;
 		portal->whole = true;
-		portal->window = render->screen;
+		portal->window = (window_t){
+			.left = -render->clip_x,
+			.right = render->clip_x,
+			.top = -render->clip_y,
+			.bottom = render->clip_y
+		};
 	}
 	_portal_window_set();
 
@@ -262,21 +303,23 @@ render_portal_leave(void)
 	_portal_window_set();
 }
 
-bool
-__occlude_any(void)
+static bool
+_any(void)
 {
 	return ((_occlude.occluders_count | _occlude.portals_count) != 0);
 }
 
-void
-__occlude_init(void)
+static void
+_reset(void)
 {
 	_occlude.occluders_count = 0;
 	_occlude.portals_count = 0;
+	_occlude.drawn_count = 0;
+	_occlude.drawing = false;
 }
 
-void
-__occlude_frame_end(void)
+static void
+_frame_end(void)
 {
 	// Every room entered is left before its frame ends.
 	assert(_occlude.portals_count == 0);
@@ -289,14 +332,14 @@ __occlude_frame_end(void)
 	}
 }
 
-bool
-__occlude_portal_closed(void)
+static bool
+_portal_closed(void)
 {
 	return (_occlude.portals_count != 0) && _occlude.portals[_occlude.portals_count - 1].closed;
 }
 
-bool
-__occlude_portal_past(const cull_sphere_t *sphere)
+static bool
+_portal_past(const cull_sphere_t *sphere)
 {
 	if (_occlude.portals_count == 0) {
 		return false;
@@ -326,8 +369,8 @@ __occlude_portal_past(const cull_sphere_t *sphere)
 	return false;
 }
 
-bool
-__occlude_hidden(const cull_sphere_t *sphere)
+static bool
+_hidden(const cull_sphere_t *sphere)
 {
 	if (_occlude.occluders_count == 0) {
 		return false;
@@ -391,7 +434,181 @@ _portal_window_set(void)
 	const bool windowed = (portal != NULL) && !portal->whole && !portal->closed &&
 	    ((__cull_options_get() & RENDER_CULL_PORTAL_FACES) != 0);
 
-	__render_window_set(windowed ? &portal->window : NULL);
+	_drawn_end();
+	if (windowed) {
+		_drawn_begin(&portal->window);
+	}
+}
+
+// The commands from here on are drawn in a window.
+static void
+_drawn_begin(const window_t *window)
+{
+	const uint32_t first = __render_cmdts_count_get();
+	const uint32_t count = _occlude.drawn_count;
+
+	// Left and entered again with nothing between
+	if ((count != 0) && (_occlude.drawn[count - 1].end == first) &&
+	    _window_same(&_occlude.drawn[count - 1].window, window)) {
+		_occlude.drawing = true;
+
+		return;
+	}
+
+	if (count == CONFIG_MIC3D_WINDOWS_COUNT) {
+		return;
+	}
+
+	_occlude.drawn[count].first = first;
+	_occlude.drawn[count].window = *window;
+	_occlude.drawn_count = count + 1;
+	_occlude.drawing = true;
+}
+
+static void
+_drawn_end(void)
+{
+	if (!_occlude.drawing) {
+		return;
+	}
+	_occlude.drawing = false;
+
+	drawn_t * const drawn = &_occlude.drawn[_occlude.drawn_count - 1];
+
+	drawn->end = __render_cmdts_count_get();
+	if (drawn->end == drawn->first) {
+		_occlude.drawn_count--;
+
+		return;
+	}
+
+	__state.render->windows_iterate = _windows_iterate;
+}
+
+// The window a command was drawn in, or NULL. Asked first of the last one's: the faces of a room are often together.
+static const drawn_t *
+_drawn_find(const drawn_t *last, uint32_t index)
+{
+	if ((last != NULL) && (index >= last->first) && (index < last->end)) {
+		return last;
+	}
+
+	for (uint32_t i = 0; i < _occlude.drawn_count; i++) {
+		const drawn_t * const drawn = &_occlude.drawn[i];
+
+		if ((index >= drawn->first) && (index < drawn->end)) {
+			return drawn;
+		}
+	}
+
+	return NULL;
+}
+
+// Whether a command shows in its window. One that crosses its sides is given the VDP1's user clipping, drawn inside: it
+// stays turned as it is on the whole screen, so the dots are the same.
+static bool
+_cmdt_window_cut(vdp1_cmdt_t *cmdt, const window_t *window, bool *crosses)
+{
+	int16_vec2_t box[OCCLUDE_CORNERS];
+	const int16_vec2_t * const corners = __render_cmdt_corners_get(cmdt, box);
+
+	int32_t left = corners[0].x;
+	int32_t right = left;
+	int32_t top = corners[0].y;
+	int32_t bottom = top;
+
+	for (uint32_t i = 1; i < OCCLUDE_CORNERS; i++) {
+		const int32_t x = corners[i].x;
+		const int32_t y = corners[i].y;
+
+		left = min(left, x);
+		right = max(right, x);
+		top = min(top, y);
+		bottom = max(bottom, y);
+	}
+
+	if ((right < window->left) || (left > window->right) || (bottom < window->top) || (top > window->bottom)) {
+		return false;
+	}
+
+	*crosses = (left < window->left) || (right > window->right) || (top < window->top) || (bottom > window->bottom);
+	if (*crosses) {
+		cmdt->cmd_pmod = (cmdt->cmd_pmod & ~(PMOD_USER_CLIPPING_MASK | PMOD_PRE_CLIPPING_DISABLE)) |
+		    PMOD_USER_CLIPPING_INSIDE;
+	}
+
+	return true;
+}
+
+// As sort.c's __sort_iterate, for a frame with commands drawn in a portal's window (#1016): the ones outside it are
+// left out, and before one that crosses its sides goes a command that sets the VDP1's user clipping coordinates, which
+// it has one of, when they are another window's. Returns how many it left out.
+static uint32_t
+_windows_iterate(void)
+{
+	render_t * const render = __state.render;
+	sort_t * const sort = __state.sort;
+
+	assert(sort->sort_lists_pool != NULL);
+
+	const sort_single_t * const singles = sort->singles_pool;
+	vdp1_cmdt_t * const cmdts = render->cmdts_pool;
+	const uint32_t link_base = render->sort_link;
+	sort_list_t * const first_list = sort->sort_lists_pool;
+
+	vdp1_cmdt_t *last_cmdt = render->sort_cmdt;
+	const drawn_t *drawn = NULL;
+	const window_t *set = NULL;
+	uint32_t left_out = 0;
+
+	for (sort_list_t *list_head = &first_list[sort->max_depth]; list_head >= first_list; list_head--) {
+		uint32_t index = list_head->head;
+
+		list_head->head = 0;
+
+		for (; index != 0; index = singles[index].next_single) {
+			vdp1_cmdt_t * const cmdt = &cmdts[index - 1];
+			const drawn_t * const own = _drawn_find(drawn, index - 1);
+
+			if (own != NULL) {
+				bool crosses;
+
+				drawn = own;
+				if (!_cmdt_window_cut(cmdt, &own->window, &crosses)) {
+					left_out++;
+					continue;
+				}
+
+				if (crosses && ((set == NULL) || !_window_same(set, &own->window))) {
+					vdp1_cmdt_t * const window_cmdt = __render_window_cmdt_make(&own->window);
+
+					set = &own->window;
+					vdp1_cmdt_link_set(last_cmdt, (window_cmdt - cmdts) + link_base);
+					last_cmdt = window_cmdt;
+				}
+			}
+
+			vdp1_cmdt_link_set(last_cmdt, (index - 1) + link_base);
+			last_cmdt = cmdt;
+		}
+	}
+
+	// The list has one command at least, for render_end to end it with
+	if (last_cmdt == render->sort_cmdt) {
+		last_cmdt = __render_window_cmdt_make(&_occlude.drawn[0].window);
+		vdp1_cmdt_link_set(render->sort_cmdt, (last_cmdt - cmdts) + link_base);
+	}
+
+	render->sort_cmdt = last_cmdt;
+	_occlude.drawn_count = 0;
+
+	return left_out;
+}
+
+static inline bool
+_window_same(const window_t *a, const window_t *b)
+{
+	return (a->left == b->left) && (a->right == b->right) && (a->top == b->top) && (a->bottom == b->bottom);
 }
 
 // OCCLUDE_DOTS dots: with the perspective camera a slope, with the orthographic one units.

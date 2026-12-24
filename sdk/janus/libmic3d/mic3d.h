@@ -436,15 +436,17 @@ extern bool render_occluder_add(const fix16_vec3_t *corners);
  * drawn, and one that crosses its sides is drawn inside it alone, by the VDP1's
  * user clipping (#1016): the dots inside are the ones it has whole. What of a
  * room shows between the rectangle and an opening that isn't one on the screen
- * is still for the walls round it to cover, which are nearer. Each time the
- * sorted list goes from the faces of one rectangle to another's, a command more
- * sets it, so a frame's commands need room for those. The VDP1 keeps one user
- * clipping area, and a frame with a portal leaves its own in it: a program that
- * draws with one sets it again after libmic3d's list, and what has user clipping
- * in its own draw mode, a face or a render_cmdt_insert command, is drawn in a
- * portal's. On the native, at 12 faces across the sides of a 140 by 100 opening,
- * the clipping took the VDP1 207 us more than the same faces already cut, and
- * cutting 12 faces at one plane, of the four there would be, took the SH-2 1351.
+ * is still for the walls round it to cover, which are nearer. The commands the
+ * program inserts (render_cmdt_insert) in the portal are taken like the faces.
+ * One left out takes its place in the frame's commands all the same. Each time
+ * the sorted list goes from the faces of one rectangle to another's, a command
+ * more sets it, so a frame's commands need room for those. The VDP1 keeps one
+ * user clipping area, and a frame with a portal leaves its own in it: a program
+ * that draws with one sets it again after libmic3d's list, and what has user
+ * clipping in its own draw mode is drawn in a portal's. On the native, at 12
+ * faces across the sides of a 140 by 100 opening, the clipping took the VDP1 207
+ * us more than the same faces already cut, and cutting 12 faces at one plane, of
+ * the four there would be, took the SH-2 1394.
  * render_cull_set without RENDER_CULL_PORTAL_FACES draws those faces whole
  *
  * After a change of display mode it works the projection out again, with the DIVU,
