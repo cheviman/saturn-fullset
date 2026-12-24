@@ -140,7 +140,35 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/game2d/logo.png` | the Cheviman Ports logo, Sebastian Toyos's own, halved by `make_logo.py` from the ports' boot picture (79b7ceb1, #719) | CC0-1.0 |
 | `sdk/tests/game2d/mosaic_map.png` | made for this repository by `make_lines_maps.py` (855e3e84, #717) | CC0-1.0 |
 | `sdk/tests/game2d/panel.png` | made for this repository by `make_effects_maps.py` (32e83fe7, #718) | CC0-1.0 |
+| `sdk/tests/game2d/pong_replay_frames/1084.png` | made for this repository: `pong`'s frame 1084 on the native, its recording played back (#1002) | CC0-1.0 |
+| `sdk/tests/game2d/pong_replay_frames/1200.png` | made for this repository: `pong`'s frame 1200 on the native, its recording played back (#1002) | CC0-1.0 |
+| `sdk/tests/game2d/pong_replay_frames/1400.png` | made for this repository: `pong`'s frame 1400 on the native, its recording played back (#1002) | CC0-1.0 |
+| `sdk/tests/game2d/pong_replay_frames/1600.png` | made for this repository: `pong`'s frame 1600 on the native, its recording played back (#1002) | CC0-1.0 |
+| `sdk/tests/game2d/pong_replay_frames/3180.png` | made for this repository: `pong`'s frame 3180 on the native, its recording played back (#1002) | CC0-1.0 |
+| `sdk/tests/game2d/pong_replay_frames/900.png` | made for this repository: `pong`'s frame 900 on the native, its recording played back (#1002) | CC0-1.0 |
 | `sdk/tests/game2d/sync_map.png` | made for this repository by `make_sync_map.py` (4c856343, #716) | CC0-1.0 |
+| `sdk/tests/mic3d/baked.mtl` | made for this repository by `baked.py --make` (#957) | CC0-1.0 |
+| `sdk/tests/mic3d/baked.png` | made for this repository by `baked.py --make` (#957) | CC0-1.0 |
+| `sdk/tests/mic3d/baked_lamps.obj` | made for this repository by `baked.py --make` (#957) | CC0-1.0 |
+| `sdk/tests/mic3d/baked_lamps.txt` | made for this repository by `baked.py --make` (#957) | CC0-1.0 |
+| `sdk/tests/mic3d/lamps_brick.png` | made for this repository by `lamps.py --make` (#1010) | CC0-1.0 |
+| `sdk/tests/mic3d/lamps_room.mtl` | made for this repository by `lamps.py --make` (#1010) | CC0-1.0 |
+| `sdk/tests/mic3d/lamps_room.obj` | made for this repository by `lamps.py --make` (#1010) | CC0-1.0 |
+| `sdk/tests/mic3d/lamps_room.txt` | made for this repository by `lamps.py --make` (#1010) | CC0-1.0 |
+| `sdk/tests/mic3d/lamps_tile.png` | made for this repository by `lamps.py --make` (#1010) | CC0-1.0 |
+| `sdk/tests/mic3d/optimize.mtl` | made for this repository by `optimize.py --make` (#699) | CC0-1.0 |
+| `sdk/tests/mic3d/optimize.png` | made for this repository by `optimize.py --make` (#699) | CC0-1.0 |
+| `sdk/tests/mic3d/optimize_quads.obj` | made for this repository by `optimize.py --make` (#699) | CC0-1.0 |
+| `sdk/tests/mic3d/point_ball.mtl` | made for this repository by `point.py --make` (#958) | CC0-1.0 |
+| `sdk/tests/mic3d/point_ball.obj` | made for this repository by `point.py --make` (#958) | CC0-1.0 |
+| `sdk/tests/mic3d/reduce_cask.mtl` | made for this repository by `reduce.py --make` (#1015) | CC0-1.0 |
+| `sdk/tests/mic3d/reduce_cask.obj` | made for this repository by `reduce.py --make` (#1015) | CC0-1.0 |
+| `sdk/tests/mic3d/reduce_cask.txt` | made for this repository by `reduce.py --make` (#1015) | CC0-1.0 |
+| `sdk/tests/mic3d/reduce_hoop.png` | made for this repository by `reduce.py --make` (#1015) | CC0-1.0 |
+| `sdk/tests/mic3d/reduce_staves.png` | made for this repository by `reduce.py --make` (#1015) | CC0-1.0 |
+| `sdk/tests/mic3d/texture_colors.mtl` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
+| `sdk/tests/mic3d/texture_colors.obj` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
+| `sdk/tests/mic3d/texture_colors.png` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
 | `sdk/tests/model/house.mtl` | made for this repository (e09c177, #141) | CC0-1.0 |
 | `sdk/tests/model/house.obj` | made for this repository (e09c177, #141) | CC0-1.0 |
 | `sdk/tests/model/house_textured.mtl` | made for this repository (a388192, #140) | CC0-1.0 |

@@ -206,6 +206,7 @@ LIB_SRCS+= \
 	scu/bus/a/cs2/saroo/saroo.c \
 	\
 	scu/bus/b/scsp/scsp_cdda_meter.c \
+	scu/bus/b/scsp/scsp_cd_level.c \
 	scu/bus/b/scsp/scsp_dsp.c \
 	scu/bus/b/scsp/scsp_feed.c \
 	scu/bus/b/scsp/scsp_pcm.c \
@@ -431,6 +432,7 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/scsp/scsp/:song.h:janus/scsp/ \
 	./scu/bus/b/scsp/scsp/:map.h:janus/scsp/ \
 	./scu/bus/b/scsp/scsp/:slot.h:janus/scsp/ \
+	./scu/bus/b/scsp/scsp/:cd_level.h:janus/scsp/ \
 	./scu/bus/b/scsp/scsp/:control.h:janus/scsp/
 
 INSTALL_HEADER_FILES+= \

@@ -1407,6 +1407,36 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
    ```
 
+   A light can have a place and a reach (#958, `light_mesh_init`), for the few that move: `light_mesh_update` adds up to 8
+   of them to the Gouraud tables of a mesh, over its baked light or the directional lights', and `light_mesh_xform` draws
+   it. It works out again only a light that moved or changed, on the meshes its sphere meets, and the program says which to
+   look at, so several can take turns. `mic3d.h` says the sum, and what a mesh of each kind of colours does with it.
+   `mic3d_point` lights a room, baked, of 16 colours and with lamps that change, and a ball under a sun, turned on the
+   screen's edge: `point.py` works out every table again in floating point, for a light at four places and for three at
+   once, and no channel may be more than a level off (0.78 at worst). With no light on, the command list must be the plain
+   meshes'. The control's light is 4 units off; the refused discs ask for a light on a face of 256 colours, with
+   `RENDER_FLAGS_LIGHTING` on and with the depth cue on, and must stop on the assert. On the native (24-12-2026), the
+   room's 59 faces and the ball's 96, in FRT counts:
+
+   | Lights that move | Master, the frame | Of it, `light_mesh_update` | Split: master | Split: slave |
+   |---|---|---|---|---|
+   | none, with `render_mesh_xform` | 7,769 | | 7,003 | 3,303 |
+   | none, with `light_mesh_xform` | 7,926 | 118 | 7,154 | 3,307 |
+   | 1 | 12,292 | 4,487 | 11,784 | 3,309 |
+   | 3 | 22,936 | 15,110 | 22,251 | 3,301 |
+
+   One light on one mesh, the room of 75 points and the ball of 86: 111 and 108 counts when its sphere misses the mesh's;
+   117 and 146 when it hasn't moved; 885 and 1,286 when it reaches no point; 7,765 and 6,164 when it reaches them all, with
+   56 and 40 tables written; and 4,001 and 3,510 when only its colour changed:
+
+   ```
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point.cue
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_control.cue --control
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_palette.cue --refused
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_lighting.cue --refused
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_cue.cue --refused
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
@@ -1725,8 +1755,15 @@ the last frame with it, with the same code `tests/framecheck.py` judges with (`j
 frame it got, and `build/check/diff.png`, where it differs (in magenta), and the count of differing pixels. When the
 program changes, look at `build/check/frame.png` and `janus check --accept` makes it the expected frame. A project
 whose `expected.json` names a png that isn't there yet (its first check) still runs: it writes `build/check/frame.png`
-and fails with "no expected frame yet: look at ... and --accept", and `--accept` takes that frame (#860). Where the
-headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
+and fails with "no expected frame yet: look at ... and --accept", and `--accept` takes that frame (#860).
+
+A picture that moves every frame says `"from": "program"` in its `expected.json`: `frames` counts then from the frame
+the program starts in, not from power on, so the check holds when the emulator's drive or the program's size move the
+boot (#1017; EMBER TIDE's title is one). `janus check` and `framecheck.py` find that frame in the headless's `--trace`,
+a run more that ends before the program's picture: the first frame the master ends in the program, after the IP.BIN's
+wait for it. Without the key, or with `"power on"`, nothing changes.
+
+Where the headless and the BIOS are goes in an `emulator.ini` beside the project's `CMakeLists.txt` (git ignores it), with
 `tests/emulator.example.ini`'s sections, paths relative to the file; `--config` or `JANUS_EMULATOR_INI` name another,
 and the install's `share/janus/emulator.ini` is the last one looked for. With no `[emulator] native` the headless is
 `bin/chevoz_headless` beside janus, where the package is to put it (#657).
@@ -2056,8 +2093,13 @@ of `held`, in 12 examples, that way, and lists each after its table by file and 
 doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
 
 ```
-py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
+py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-examples> --only cd-block
 ```
+
+Without `--only` it builds every one of them, down to its disc, or says why not: an example that fails is an issue's,
+named in the table, or fails the check (#88). `--examples` takes a checkout of
+[libyaul-examples](https://github.com/yaul-org/libyaul-examples), which isn't in this repository: it has no LICENSE file
+yet. Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
 
 The files a ported program puts on its disc keep their names (#495): `rebrand.py` copies the `cd/` folder beside a
 program's Makefile as it is, and leaves "yaul" in the string literals that name its files, since scsp-adpcm's
@@ -2712,6 +2754,39 @@ output; and every run also checks the check, with real runs given the wrong expe
 
 ```
 python3 sdk/tests/cdda.py build/sdk
+```
+
+#### Its level, whole and by bands
+
+No CPU reads the CD's sound, which goes straight to the SCSP; its DSP does, and measures it (#1005,
+[`scsp/cd_level.h`](janus/libjanus/scu/bus/b/scsp/scsp/cd_level.h)): each channel's whole level and up to 10 bands', for
+bars, lights or a game that follows its music.
+
+```c
+static const scsp_cd_level_band_t bands[4] = {
+	{ .centre = 90, .width = 64 }, { .centre = 360, .width = 255 },
+	{ .centre = 1440, .width = 1018 }, { .centre = 5760, .width = 4073 }
+};
+scsp_cd_level_t level;
+
+scsp_cd_level_start(bands, 4, 23);   // after scsp_sound_init(); the mean of the last 23 ms or so
+scsp_cd_level_get(&level);           // whenever it wants: level.left, level.right, level.bands[0..3]
+```
+
+A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
+band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.
+
+What it costs: 15 of the DSP's 128 steps and 11 more a band; no sound RAM; nothing of the 68000's time; and of the SH-2's,
+20,000 cycles to start and 400 a read, with 10 bands (the native's). The DSP runs one program, so there is no other effect while it
+measures: `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
+
+The check, [`tests/cd_level`](tests/cd_level), native only: a disc whose tracks are sines of 1000, 4000, 40 and 7300 Hz and
+a silence, each level against the arithmetic (2 A / pi, times the gain the band's formula has there); each track's levels
+judged as another's, which must fail; and a second disc without the meter, whose sound must be the same sample for sample
+and whose program must have none of it. `--keep <folder>` leaves the discs for a console: the levels are on the screen.
+
+```
+python3 sdk/tests/cd_level.py build/sdk
 ```
 
 ### A SAROO's switch to the console's own drive

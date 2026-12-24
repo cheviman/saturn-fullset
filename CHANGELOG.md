@@ -248,6 +248,15 @@ project by itself, and only lists the other entries of Changed and Removed.
   traces what frames of the disc read on the native emulator, and the new `satsym order` finds the order on a
   simulated cache. `bench.py` and `demo3d.py --layouts` take `--function-order` to measure one.
 - gamemath: `fix16_vec3_mat33_mul`, a row vector by a matrix, one row of `fix16_mat33_mul` to the bit (#698).
+- Point lights in libmic3d, with a place and a reach: `light_mesh_init`, `light_mesh_update`, `light_mesh_xform` and
+  `light_mesh_base_lights_set` add up to 8 to a mesh's Gouraud tables, over its baked light or the directional
+  lights', and work out again only the ones that moved or changed (#958).
+- `"from": "program"` in an `expected.json`: `janus check` and `framecheck.py` count its `frames` from the frame the
+  program starts in, so a check of a picture that moves holds when the boot's length changes (#1017).
+- Janus: the level of the CD's sound, whole and by up to 10 bands, measured by the SCSP's DSP: `scsp_cd_level_start()`
+  and `scsp_cd_level_get()` (`scsp/cd_level.h`). No sound RAM and no 68000 time (#1005).
+- `tests/examples.py` takes the libyaul-examples checkout as `--examples DIR`, and refuses a folder that isn't one
+  (#88).
 
 ### Changed
 
@@ -473,6 +482,7 @@ project by itself, and only lists the other entries of Changed and Removed.
   between, and a new second can be seen up to two fields late. The first second still asks every field (#1012).
 - The same calls give the clock `smpc_rtc_settime_call()` has just set, where they gave the old one for up to 16 ms
   (#1012).
+- The packages carry the licences of the fonts the emulator embeds, which they lacked (#878).
 
 ## 0.1.0 (20-12-2026)
 

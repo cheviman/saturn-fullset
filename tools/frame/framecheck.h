@@ -3,9 +3,9 @@
  *    Description:  The SDK's frame check, once (#658): a frame against expected.json, the whole frame against a
  *                  reference PNG (its pixels of alpha 0 left undecided, #120) and/or named regions, in 5 bits a
  *                  channel. janus check and sdk/tests/framecheck.py (through janus framecheck) both judge with it.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      12-12-2026
- *    Modified:     24-12-2026 (0.2.0: fc_expected_picture, #690), 17-12-2026 (0.1.1: fc_load_expected_json and fc_load_png, #860), 12-12-2026
+ *    Modified:     24-12-2026 (0.3.0: a count of frames from the program's start, #1017), 24-12-2026 (0.2.0: fc_expected_picture, #690), 17-12-2026 (0.1.1: fc_load_expected_json and fc_load_png, #860), 12-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -30,6 +30,9 @@ typedef struct {
 
 typedef struct {
 	long frames;
+	/* 1 when expected.json says "from": "program": frames is counted from the program's start (fc_program_start), and
+	   the run lasts that many more. 0 without it or with "power on": frames is the run's (#1017). */
+	int from_program;
 	fc_region *regions;
 	size_t nregions;
 	/* The reference frame, when expected.json names a "png": its path as framecheck.py printed it (the folder of
@@ -54,6 +57,18 @@ int fc_load_expected_json(const char *path, fc_expected *out, char *err, size_t 
    -1 with err, as fc_load_expected. */
 int fc_load_png(fc_expected *e, char *err, size_t errlen);
 void fc_free_expected(fc_expected *e);
+
+/* The frame a program starts in, from the headless's --trace, a line "f=<frame> m=0x<the master SH-2's PC> ..." at the
+   end of each frame: the first one that ends in the program after some that ended in the IP.BIN, whose code waits at
+   06002000H for the BIOS to read the program. -1 when the trace has none (it ends before, or the disc has no IP.BIN's
+   wait to see). The run that shows the program's frame n lasts this plus n frames: every frame before the program is
+   the BIOS's, the drive's and the program's size, which an emulator's or a console's timing moves (#1017). */
+long fc_program_start(const char *trace);
+
+/* The frames of a run that has to see a program start: the BIOS starts the largest program work RAM-H holds, 1,008 KB,
+   by frame 920 with the console's drive (decisions.md, #910); and those of a second try, for a slower one. */
+#define FC_START_FRAMES 1000
+#define FC_START_FRAMES_MORE 4000
 
 /* Checks a frame. Returns 1 when everything matches, 0 when not, -1 on a memory error. The lines go to `lines`;
    `marks`, when not NULL, is w*h bytes set to 1 at every pixel that made a FAIL (a differing pixel of the reference,

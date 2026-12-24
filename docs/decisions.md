@@ -16896,14 +16896,14 @@ pictures in every run. //? The console's: not measured.
 - A model of the two rules (600 phases of the V blank against the RTC, 12 s each): the old one waits twice in some second in 2 phases of NTSC's 600 and 506 of PAL's; the new one in none, and gives a second at most 29.2 ms late (NTSC) and 23.2 (PAL), where the old one gave it 15.1 and 16.2.
 - Widening the check to two waits a second was not taken: it would have hidden it.
 
-### Round n24, lane blank2 (24-12-2026)
+### What the close's first run on Linux found (#658, #935, #933, #27, 24-12-2026)
 
 - **A sample's frame counted from power on goes with the emulator of emu's pin** (24-12-2026, #658, #664). EMBER TIDE's
   title moves every field, on a cycle of 1,024, so `check/expected.png` at frame 1380 holds for one boot length. With
   saturn-chevoz fb2acf6d the game starts 7 fields later (the console drive's seek takes the console's time,
   saturn-chevoz#284, 4a3f79ee): the frames are the same ones, each 7 later, and the pin's 1380 is its 1387. Main's build
-  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: when the pin
-  moves past 4a3f79ee, its commit moves the frame's number.
+  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: counted
+  from the program's start its frame is the same on both (#1017, below).
 - **A test on the disc drive counts from the drive's state, not from the call** (24-12-2026, #935). `sgl_cdc` read a
   play's address 60 frames after it; with the console's seek times that is 9 to 52 sectors less than the record's, whose
   emulator took one step for any seek.
@@ -16918,3 +16918,36 @@ pictures in every run. //? The console's: not measured.
 - #698 with #870 and #702, the cull stays on by default, and what it costs a scene all in view is inside the benchmark's spread (cpu.draw 27.28 ms where the baseline has 26.94 to 28.28; it was 31.96). Of the +15.9 % found by the round's benchmark, #870 was 15.7 points and #702 4.0, and #890 gave 4.3 back. The test every mesh pays is the frustum's alone, in 32 bits and wrong only towards "seen"; the 64-bit one, the matrices' stretch, the occluders and the portals are asked of a mesh it says is out, or of every mesh while there is an occluder or a portal. The lists' and the cue's numbers are worked out when they change and not for each mesh. Off, the cull saves 0.7 to 0.9 ms of 27 with 120 small meshes all in view, and costs 9.9 of 17.6 in mixed: a program whose meshes are always in view takes it off.
 - #699 with #698, mixed's missing face (1164 to 1163) is a merged pair of ground20's flat quads, not a lost one: with the models built with OPTIMIZE none the 64 pictures are the baseline's. The baseline of 68f54b3cc keeps "other pictures" in mixed until it is taken again.
 - #698, `demo3d_disc` doesn't build demo3d_frames nor demo3d_lists: `demo3d.py --cull` and `--lists` need their own targets built, or they run the discs that were there.
+
+### Point lights with a position and a reach (#958, 24-12-2026)
+
+- **#958, a point light goes in the tables and not in the pipeline.** `light_mesh_t` keeps a Gouraud table a face in VDP1 VRAM and what each light gives each corner, and `light_mesh_xform` draws the mesh with them. So a light that stands still costs nothing to draw, one a frame in turns is a bit of `which`, a cut or turned face takes its table as a baked one does, and render.c, shade.c and light.c aren't touched. Worked out with the points at each drawing it would be paid every frame, and a mesh with no point normals, which every satasset mesh without vn is, couldn't have it.
+- **The light is satasset's lamps',** cos a (1 - (d / reach)^2)^2, so a lamp baked and the same lamp moving look alike, but for the shadow: a point light casts none. It adds its colour to the entry, as the directional lights do, and not the colour by the face's: the entry is what the VDP1 adds, and the product would need the picture's mean at run time.
+- **One square root a point and one dot product a corner.** The weight is h K: K = (1 - s)^2 / d is the point's, and h, the normal by the way to the light, the corner's. 1 / sqrt(s) is a table of 192 numbers, within 0.4 %. The weights are 8 bits: on the test's disc no channel is more than 0.78 of a level off the sum in floating point.
+- **What it costs, on the native (24-12-2026), in FRT counts, 3.58 a microsecond:** a light whose sphere misses the mesh's, 0.1 thousand; one that hasn't moved, as much; one that meets it and reaches no point, 10 to 14 a point more; one that reaches all of a room of 75 points and 59 faces, 7.8 thousand (2.2 ms), about half of it the points and corners and half the 56 tables, 70 to 90 each. So a flicker, the colour alone, costs half. The slave does none of it.
+- **What a point light does on each kind of mesh:** characters of 16 colours, RGB ones and RGB polygons are lit; a baked mesh over its baked light; one with lamps that change too, since `lamp_group_set` writes the lookup tables and this the Gouraud ones. A face of palette numbers stops `light_mesh_init` on an assert (the VDP1 calculates colour on RGB words alone), and `RENDER_FLAGS_LIGHTING` and `RENDER_FLAGS_DEPTH_CUE` stop `light_mesh_xform`: each gives the face another table, and the light would be missing in silence. In place of the first there is `light_mesh_base_lights_set`. The depth cue and a point light on one face can't be: a face has one CMDGRDA.
+
+### A picture that moves is counted from the program's start (#1017) (24-12-2026)
+- The program's start is the first frame the master ends outside the IP.BIN (06002000H to 06003FFFH) and the BIOS's ROM, after some it ended in the IP.BIN: 847 on 29c9953e and 854 on fb2acf6d for EMBER TIDE, the 7 frames its pictures move by. It needs no change in the disc and no size or address of the program.
+- It takes a run of its own, 1,000 frames of `--trace`: the headless has no event for it. Only a check that says `"from": "program"` pays it.
+- With fb2acf6d only EMBER TIDE moved: the other nine samples, bench's five and pong_replay pass with their counts from power on.
+
+### The emulator of the pin is cad81ca2 (#878, 24-12-2026)
+- It has the fonts of the window among the sources CMake names, so the package asks for their licences, and the console drive's seek times (saturn-chevoz#284): programs start 7 frames later than with 29c9953e.
+
+### The CD's level is measured by a DSP program made for the bands asked for (#1005, 24-12-2026)
+
+- No CPU reads the CD's digital input (EXTS, ST-077-R2 p. 107), so the SCSP's DSP measures it and leaves the levels in
+  EFREG, which both CPUs read. The sound driver has nothing of this: #999 changes a slot's pitch.
+- A level is the mean absolute value, not the mean square: in the DSP's 24 bits a square leaves half the decibels. An
+  absolute value has no step of its own: |x| = x - 2 min(x, 0), and min(x, 0) comes out of what TEMP holds, 24 bits, after
+  adding 1.0. That 1.0 is a word a first program reads into MEMS from sound RAM (0x3FE, the 68000's vector 255, borrowed
+  for less than a millisecond and put back), so the meter itself takes no sound RAM and makes no access to it. ST-077-R2
+  p. 107 gives MEMS as written by the CPU too: the native doesn't take that write, and the console hasn't been asked.
+- A band is a state-variable filter whose input is scaled by its damping: a tone at its centre comes out whole. 11 steps with its
+  mean, so 10 bands and the two channels are 125 of the 128. The filters take half the sound: with it whole, a full-scale
+  7300 Hz tone read 12,767 in the 4000 Hz band instead of 14,062, its "high" past what TEMP holds.
+- `fix16_sin()` isn't used for the coefficients: its table gave the 40 Hz band a coefficient of 0, and `fix16_sin_trunc()` brings 32 KB.
+- Ours says the level in the sample's units. SGL's face and its range wait for #1004.
+- `//?` The microprogram's bit fields are the native's (`ScspEngine::_decodeDsp`): ST-077-R2 has no table of them.
+  `tests/cd_level --keep` leaves a disc that shows the levels, for the console.

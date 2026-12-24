@@ -8,6 +8,7 @@ LIB_SRCS:= \
 	lamp.c \
 	level.c \
 	light.c \
+	light_point.c \
 	mic3d.c \
 	model_draw.c \
 	occlude.c \

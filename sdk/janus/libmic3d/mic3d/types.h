@@ -361,6 +361,53 @@ typedef struct mesh {
  * threshold. */
 #define LEVEL_MARGIN_ONE 256
 
+/** The most point lights a light_mesh_t takes */
+#define LIGHT_POINTS_MAX 8
+
+/** The least reach of a point light, one unit in fix16: under it its distances
+ * have too few bits */
+#define LIGHT_POINT_REACH_MIN ((fix16_t)0x10000)
+
+/** A light with a place and a reach (#958): a torch, a lamp, a fireball.
+ * light_mesh_update adds it to a mesh's Gouraud tables */
+typedef struct light_point {
+    /** Where it is, in the world. */
+    fix16_vec3_t position;
+    /** How far it reaches, LIGHT_POINT_REACH_MIN or more: at that distance there is none of it left. */
+    fix16_t reach;
+    /** What it adds to a face it falls straight on from near, 0 to 31 a channel; black is off. */
+    rgb1555_t color;
+} __aligned(4) light_point_t;
+
+/** The words of a light_mesh_t's weights: four bytes a face and a light. */
+#define LIGHT_MESH_WEIGHTS(faces, lights) ((faces) * (lights))
+
+/** A mesh in one place with point lights on it (#958): the tables of its faces
+ * and what each light gives them, kept from a frame to the next. light_mesh_init
+ * fills it, and the fields are libmic3d's */
+typedef struct light_mesh {
+    /** The mesh with the tables of its own, as light_mesh_xform draws it while a light is on it. */
+    mesh_t mesh;
+    /** The program's mesh. */
+    const mesh_t *source;
+    /** The tables without point lights, or NULL. */
+    const vdp1_gouraud_table_t *gourauds;
+    /** The program's memory: an attribute a face. */
+    attribute_t *attributes;
+    /** The program's memory: a word a face and a light, a byte a corner. */
+    uint32_t *weights;
+    /** Each light as it was last worked out, in the mesh's axes. */
+    light_point_t points[LIGHT_POINTS_MAX];
+    /** How many lights there are. */
+    uint32_t points_count;
+    /** A bit a light: it was on the mesh when last worked out. */
+    uint32_t touched;
+    /** The faces' tables, in VDP1 VRAM. */
+    vdp1_vram_t vram_base;
+    /** gourauds has a table a face, light_mesh_base_lights_set's. */
+    bool own_tables;
+} __aligned(4) light_mesh_t;
+
 /** One of a model's levels of detail (#705): the mesh, and how small the model
  * gets on the screen before the next one takes its place */
 typedef struct mesh_level {
