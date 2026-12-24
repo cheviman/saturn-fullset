@@ -5,15 +5,16 @@ Description:  The benchmark (#698): runs the bench disc (sdk/tests/bench), five 
               prints a table a run: each SH-2's time, the VDP1's, commands, faces, uploads and memory a frame. With two
               builds it runs them A B B A over several placements of their functions and says what changed, by how much,
               with the sign of every pair, and whether the pictures are the same.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     24-12-2026 (0.2.0: --function-order, #703)
 Author:       Sebastian Toyos
 
     py sdk/tests/bench.py build/sdk                              # one build's table
     py sdk/tests/bench.py build/sdk --save build/bench/before    # keep its discs before a change ...
     py sdk/tests/bench.py build/bench/before build/sdk           # ... and measure the change against them
     py sdk/tests/bench.py build/sdk --define render.c:NAME=1     # the same build, B with a source's define changed
+    py sdk/tests/bench.py build/sdk --function-order F           # the same build, B with a function order (#703)
     py sdk/tests/bench.py build/sdk --control                    # B is A with a loop in every frame; must say slower
     py sdk/tests/bench.py build/sdk build/sdk                    # A against itself; must say no difference
     py sdk/tests/bench.py build/sdk --scene cpu --scene mixed    # some scenes: quicker (with --save too, the same ones)
@@ -157,19 +158,19 @@ class Record:
 class Side:
 	"""One of the two things compared: its discs, by order."""
 
-	def __init__(self, label, source, args, folder, defines):
+	def __init__(self, label, source, args, folder, defines, function_order=None):
 		self.label = label
 		self.discs = []
 		self.about = {"defines": [":".join(d) for d in defines]}
 		source = Path(source)
 		if source.suffix == ".cue":
-			if defines or args.scene:
-				raise ValueError(f"{source}: a disc alone can't be built again with a define or fewer scenes")
+			if defines or args.scene or function_order:
+				raise ValueError(f"{source}: a disc alone can't be built again with a define, an order or fewer scenes")
 			self.discs = [source.resolve()]
 		elif (source / "bench.json").is_file():
 			saved = json.loads((source / "bench.json").read_text(encoding="utf-8"))
-			if defines:
-				raise ValueError(f"{source}: --save's discs can't be built again: give --define with --save")
+			if defines or function_order:
+				raise ValueError(f"{source}: --save's discs can't be built again: give the option with --save")
 			if sorted(args.scene or SCENES) != sorted(saved["scenes"]):
 				raise ValueError(f"{source}: saved with the scenes {' '.join(saved['scenes'])}: give the same --scene")
 			self.about = saved["about"]
@@ -177,6 +178,9 @@ class Side:
 		else:
 			disc = placement.Disc(source, TARGET)
 			self.about |= build_about(source, disc)
+			if function_order:
+				disc.put_first(function_order)
+				self.about["function order"] = Path(function_order).name
 			if args.scene:
 				defines = [*defines, ("main.c", f"BENCH_RUN={sum(1 << SCENES.index(s) for s in args.scene)}")]
 			for k in range(args.orders):
@@ -434,6 +438,8 @@ def main():
 	parser.add_argument("--orders", type=int, default=ORDERS, help=f"placements of the functions (default {ORDERS})")
 	parser.add_argument("--define", action="append", default=[], type=placement.parse_define, metavar="SOURCE:NAME=VALUE",
 		help="B's source compiled with this define; without a B, B is A's build with it")
+	parser.add_argument("--function-order", metavar="FILE", help="B's functions of this file (satsym order's, #703) first, "
+		"in its order; without a B, B is A's build with it")
 	parser.add_argument("--control", action="store_true", help="B is A's build made slower on purpose: every scene's draw "
 		"and work must be slower and its pictures the same, or the exit code is 1")
 	parser.add_argument("--save", metavar="FOLDER", help="write A's discs there to compare a later build with, and stop")
@@ -459,12 +465,13 @@ def main():
 			parser.error("a build, a folder of --save's or a .cue")
 		if args.b and args.control:
 			parser.error("--control makes its own B")
-		if args.baseline == "write" and (args.scene or args.orders != ORDERS or args.b or args.define or args.control):
+		if args.baseline == "write" and (args.scene or args.orders != ORDERS or args.b or args.define or args.control
+				or args.function_order):
 			parser.error("the baseline is one build's, of every scene and the default orders")
 		if args.save:
 			folder = Path(args.save)
 			folder.mkdir(parents=True, exist_ok=True)
-			Side("A", args.a, args, folder, args.define)
+			Side("A", args.a, args, folder, args.define, args.function_order)
 			print(f"{args.orders} discs in {folder}")
 			return 0
 
@@ -477,10 +484,10 @@ def main():
 		for f in folders:
 			f.mkdir(parents=True, exist_ok=True)
 		defines = [*args.define, *([("main.c", f"BENCH_SLOW={SLOW_TURNS}")] if args.control else [])]
-		two = args.b or defines
+		two = args.b or defines or args.function_order
 		sides = [Side("A", args.a, args, folders[0], [])]
 		if two:
-			sides.append(Side("B", args.b or args.a, args, folders[1], defines))
+			sides.append(Side("B", args.b or args.a, args, folders[1], defines, args.function_order))
 			if len(sides[0].discs) != len(sides[1].discs):
 				raise ValueError(f"A has {len(sides[0].discs)} discs and B {len(sides[1].discs)}: the same --orders")
 		run_sides(run, sides, out, h, args.jobs)

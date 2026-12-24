@@ -26,9 +26,10 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               The plain run checks the means' row too (#871, demo3d.h's DEMO_MEAN_ROW): the text on dbgio's page
               against the sums the record says it shows, and the whole turns it has shown against the run's sums
               on the same frames.
-Version:      0.5.0
+Version:      0.6.0
 Created:      17-12-2026
-Modified:     24-12-2026 (0.5.0: --layouts, #880);
+Modified:     24-12-2026 (0.6.0: --function-order, #703);
+              24-12-2026 (0.5.0: --layouts, #880);
               24-12-2026 (0.4.2: the cull is libmic3d's, #870);
               18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
               17-12-2026 (0.3.0: --lists and --ab, #871; 0.3.1: --lists's cache control)
@@ -330,6 +331,10 @@ def ab(run, folder, frames, out, H):
 	return 0
 
 
+# --function-order's variant
+ORDERED = "ordered"
+
+
 def parse_variant(text):
 	"""NAME=SOURCE:DEFINE,...: (the name, [(source, define)])."""
 	name, _, defines = text.partition("=")
@@ -339,7 +344,7 @@ def parse_variant(text):
 		raise argparse.ArgumentTypeError(f"--variant {text}: {e}")
 
 
-def layouts(run, folder, count, split, variants, frames, out, H):
+def layouts(run, folder, count, split, variants, function_order, frames, out, H):
 	"""#880: the same frames on `count` placements of the functions against each other, for each variant."""
 	target = "demo3d_lists" if split else "demo3d_lists_master"
 	build = next((p for p in folder.parents if (p / "CMakeCache.txt").is_file()), None)
@@ -350,12 +355,19 @@ def layouts(run, folder, count, split, variants, frames, out, H):
 	slaves = {name: [] for name, _ in variants}
 	first = None
 	try:
-		disc = placement.Disc(build, (folder / target).relative_to(build).as_posix())
+		path = (folder / target).relative_to(build).as_posix()
+		discs = {name: placement.Disc(build, path) for name, _ in variants}
+		if function_order:
+			# The base's code with its functions in the file's order (#703)
+			variants = [*variants, (ORDERED, variants[0][1])]
+			discs[ORDERED] = placement.Disc(build, path)
+			discs[ORDERED].put_first(function_order)
+			times[ORDERED], slaves[ORDERED] = [], []
 		for seed in range(count):
 			turn = variants if seed % 2 == 0 else variants[::-1]
 			for name, defines in turn:
 				where = out / f"order{seed}" / name
-				cue = placement.build(disc, where, seed, defines)
+				cue = placement.build(discs[name], where, seed, defines)
 				r, _ = run_disc(run, cue, frames, where, None, H)
 				lists_got = (r["frames"], r["polys_sum"], read_list_hashes(where / "dump", H))
 				first = first or lists_got
@@ -402,6 +414,8 @@ def main():
 	parser.add_argument("--layouts", type=int, metavar="N",
 		help="the master alone's time on N placements of the functions against each other (default %d frames)" % CULL_FRAMES)
 	parser.add_argument("--split", action="store_true", help="--layouts with both SH-2s")
+	parser.add_argument("--function-order", metavar="FILE", help="--layouts with the base's functions of this file "
+		"(satsym order's, #703) first too, as the variant \"ordered\"")
 	parser.add_argument("--variant", type=parse_variant, action="append", default=[], metavar="NAME=SOURCE:DEFINE,...",
 		help="--layouts on this build of the code too: these sources compiled with these defines")
 	parser.add_argument("--base-variant", type=parse_variant, default=("base", []), metavar="NAME=SOURCE:DEFINE,...",
@@ -423,7 +437,7 @@ def main():
 		print("demo3d: --cull, --lists, --ab, --alone and --layouts go one at a time")
 		return 2
 	if args.layouts:
-		return layouts(run, Path(args.folder).resolve(), args.layouts, args.split, [args.base_variant] + args.variant,
+		return layouts(run, Path(args.folder).resolve(), args.layouts, args.split, [args.base_variant] + args.variant, args.function_order,
 			args.frames or CULL_FRAMES, out, H)
 	if args.lists:
 		return lists(run, Path(args.folder).resolve(), args.frames or CULL_FRAMES, out, H)

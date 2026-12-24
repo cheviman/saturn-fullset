@@ -4,13 +4,15 @@
  *                  table its crash screen reads (build), checks a table against its ELF (verify),
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console. And the program's size by memory,
- *                  function and file (size, size.c).
- *    Version:      0.7.0
+ *                  function and file (size, size.c), and the order of its functions that misses the cache
+ *                  least (order, order.c).
+ *    Version:      0.8.0
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
  *                  21-12-2026 (0.6.0: embed's origin leaves out low work RAM's and the overlays' code, #905)
  *                  24-12-2026 (0.7.0: size, #692)
+ *                  24-12-2026 (0.8.0: order, #703)
  *    Author:       Sebastian Toyos
  */
 
@@ -27,6 +29,7 @@
 #include "functions.h"
 #include "jsym.h"
 #include "jsym_write.h"
+#include "order.h"
 #include "rows.h"
 #include "size.h"
 
@@ -80,6 +83,7 @@ static void usage(void)
 	fprintf(stderr, "       satsym lookup <table>\n");
 	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>] [--limit <address or symbol>]\n");
 	size_usage();
+	order_usage();
 }
 
 static void fail(const char *msg)
@@ -999,6 +1003,8 @@ int main(int argc, char **argv)
 	cmd = argv[1];
 	if (strcmp(cmd, "size") == 0)
 		return size_command(argc - 2, argv + 2);
+	if (strcmp(cmd, "order") == 0)
+		return order_command(argc - 2, argv + 2);
 	i = 2;
 
 	if (strcmp(cmd, "build") == 0) {

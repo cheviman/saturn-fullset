@@ -5,9 +5,9 @@ Description:  Links a disc of an SDK build again with its functions in another o
               of its own compiled with other options, for an A/B over relative placements (#880): where two functions
               that call each other fall in the SH-2's instruction cache decides a few per cent of a program's time, so
               one link of each side compares the placements as much as the code.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     24-12-2026 (0.2.0: put_first, and a disc's FUNCTION_ORDER kept, #703)
 Author:       Sebastian Toyos
 
     py sdk/tests/placement.py build/sdk samples/demo3d/demo3d_lists_master --orders 4 --out FOLDER
@@ -32,9 +32,13 @@ changes no code gives every function at the build's own address at every order (
 
 An order names the functions the disc has, so discs of two versions of the code get the same order where the names are
 the same, and a function only one has goes after them.
+
+A disc with a FUNCTION_ORDER (#703) keeps its functions first, in its order, in every link: only the rest is shuffled.
+put_first does the same with a file the disc doesn't have, to measure one.
 """
 
 import argparse
+import fnmatch
 import os
 import random
 import re
@@ -44,6 +48,8 @@ import sys
 from pathlib import Path
 
 SECTION = re.compile(r"^ \.text\.(\S+)", re.M)
+ORDERING = re.compile(r' "?-Wl,--section-ordering-file=([^"\s]+)"?')
+ORDERED = re.compile(r"^\s*\*\(\.text\.(\S+)\)", re.M)
 
 
 class Disc:
@@ -66,6 +72,11 @@ class Disc:
 		self.after = [self._inner(c) for c in commands[at[0] + 1:]]
 		self.compiles = [c for c in commands if " -c " in c]
 		self.map = (self.folder / f"{self.name}.map").read_text(encoding="utf-8", errors="replace")
+		# The functions that go first in every order: a FUNCTION_ORDER's (#703), the disc's own or one put_first gives.
+		self.first = []
+		own = ORDERING.search(self.link)
+		if own:
+			self.put_first(own.group(1))
 
 	def _commands(self, target):
 		r = subprocess.run([self.ninja, "-t", "commands", target], cwd=self.build, capture_output=True, text=True)
@@ -86,6 +97,14 @@ class Disc:
 		for name in SECTION.findall(linked):
 			seen.setdefault(name)
 		return list(seen)
+
+	def put_first(self, path):
+		"""A file of satsym order's (#703): its functions go first in every order, and only the rest is shuffled."""
+		names = self.functions()
+		for pattern in ORDERED.findall(Path(path).read_text(encoding="utf-8")):
+			self.first += [n for n in names if fnmatch.fnmatchcase(n, pattern) and n not in self.first]
+		if not self.first:
+			raise ValueError(f"placement: {path} names no function of {self.name}")
 
 	def order(self, seed):
 		"""The functions' order of a seed; None for 0, the linker's own."""
@@ -126,7 +145,10 @@ class Disc:
 			if not replaced:
 				link = re.sub(r"(?= -o )", lambda _: " " + Path(obj).as_posix(), link, count=1)
 		extra = ""
+		if self.first:
+			order = [*self.first, *(n for n in order or self.functions() if n not in self.first)]
 		if order is not None:
+			link = ORDERING.sub("", link)
 			ordering = out / "order.txt"
 			# .text itself first, as the linker's own order has it: it begins with the program's entry, at the address
 			# the disc's boot jumps to.

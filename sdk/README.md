@@ -3663,6 +3663,45 @@ and `bench.py --record <dump>` prints them. The native's own limits are printed 
 time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misses at once aren't charged
 (cheviman/saturn-chevoz#227).
 
+### The order of the functions
+
+Where the linker puts the functions that run in a frame decides which take each other's lines out of the SH-2's cache:
+some 4 KB of code and data run over 4 KB of cache. `tests/function_order.py` (#703) makes an order for a program from
+the program itself:
+
+```
+python3 sdk/tests/function_order.py build/sdk samples/demo3d/demo3d_lists_master --frame 1360 --frame 1480 \
+    --frame 1600 --out game.order
+```
+
+It runs the disc on the native to each frame, traces what the master reads for about a field, and has `satsym order`
+([`tools/README.md`](../tools/README.md)) try orders on a simulated cache. The file is a list of names for ld, and
+goes in the program's `saturn_add_disc`:
+
+```cmake
+saturn_add_disc(game
+	SOURCES main.c
+	FUNCTION_ORDER game.order
+)
+```
+
+The code is the same at other addresses, and without the keyword the program is byte for byte the one it was. Make the
+file from a build without it, at frames where the game is slow and that do different work
+(`chevoz_headless --frame-hashes` says on which frames the picture moves). When the code changes the file still links,
+and what it gives wears off: make it again before a release. `bench.py --function-order <file>` and
+`demo3d.py --layouts 8 --function-order <file>` measure one against the same build without it.
+
+On the native, the master's milliseconds a frame over 8 placements of the rest of the functions (24-12-2026), the same
+pictures or command lists in every one:
+
+| | the linker's order: median, least to most | ordered | |
+|---|---|---|---|
+| benchmark, `cpu` | 32.037, 31.333 to 32.873 | 30.582, 30.553 to 30.851 | 4.6 % less, 8 of 8 |
+| benchmark, `mixed` | 9.096, 8.952 to 9.177 | 8.803, 8.784 to 8.842 | 3.3 % less, 8 of 8 |
+| demo3d, the master alone (means) | 9.490, 9.377 to 9.843 | 9.274, 9.268 to 9.278 | 2.3 % less, 8 of 8 |
+
+//? The console's: not measured. Only the master is traced: a slave's functions go where its master's put them.
+
 ### Profiling zones
 
 `janus/sys/profile.h` marks zones of a program for the native emulator to time on each SH-2 (#693):
