@@ -74,9 +74,6 @@
 #define CHUNK_SECTORS_MAX	200
 
 #define SECOND_MS		1000
-// What another read leaves the program for its own work, before the next update, of what the video has ahead: ours, 12
-// fields.
-#define RESERVE_MS		200
 
 // The time base of a video without sound: microseconds.
 #define SILENT_RATE		1000000U
@@ -445,8 +442,8 @@ _sectors_ms(uint32_t sectors)
 
 // How long the video plays with what is read, if the drive leaves now: the sound in the feed, or nothing for a silent
 // one, and the chunks past the one its cursor is in, less one: the last, half read, gives no sound until the drive is
-// back and has read the rest, which takes less than it plays. RESERVE_MS is left out too. What is left of the chunk the
-// cursor is in isn't counted.
+// back and has read the rest, which takes less than it plays. DRIVE_RESERVE_MS is left out too. What is left of the
+// chunk the cursor is in isn't counted.
 static uint32_t
 _client_ahead(const drive_client_t *client)
 {
@@ -461,7 +458,7 @@ _client_ahead(const drive_client_t *client)
 	const uint32_t sectors = (bytes > 0) ? (uint32_t)bytes / SECTOR_SIZE : 0;
 	const uint32_t feed = sound ? scsp_sound_feed_ahead_get(&_video.feed) * SECOND_MS / _video.rate : 0;
 	const uint32_t ahead = feed + _sectors_ms(sectors);
-	const uint32_t cut = _video.chunk_ms + RESERVE_MS;
+	const uint32_t cut = _video.chunk_ms + DRIVE_RESERVE_MS;
 
 	return (ahead > cut) ? ahead - cut : 0;
 }
@@ -1414,7 +1411,7 @@ codec_video_play_start(const codec_video_play_file_t *file, void *memory, uint32
 	// The CD block's sectors and the ring's, whose data the picture keeps until it is shown: what the feed is ahead is
 	// in it. Less what _client_ahead() doesn't count: two chunks, and the reserve.
 	const uint32_t most = _sectors_ms(CODEC_VIDEO_PLAY_SECTORS_AHEAD + _video.ring_size / SECTOR_SIZE);
-	const uint32_t cut = 2 * _video.chunk_ms + RESERVE_MS;
+	const uint32_t cut = 2 * _video.chunk_ms + DRIVE_RESERVE_MS;
 
 	_video.drive.ahead = _client_ahead;
 	_video.drive.ahead_full = (most > cut) ? most - cut : 0;

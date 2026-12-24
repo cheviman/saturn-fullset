@@ -1,9 +1,10 @@
 /**
  *    Name:         video_play.h
  *    Description:  The video player (#400): a video of codec/video.h with its sound, from the disc, on the screen.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.2.0: what another read takes on the console's drive, #1022);
+ *    Modified:     24-12-2026 (0.2.1: a read of 128 sectors is faster, #1024);
+ *                  24-12-2026 (0.2.0: what another read takes on the console's drive, #1022);
  *                  24-12-2026 (0.1.1: what another read and a pause of the drive do to the picture, #984);
  *                  22-12-2026
  *    Author:       Sebastian Toyos
@@ -67,11 +68,11 @@
  * | the read | the file | time |
  * |---|---|---|
  * | 4 sectors | near the video | 0.43 to 0.55 s |
- * | 128 sectors (256 KB) | near the video | 3.2 to 3.3 s |
+ * | 128 sectors (256 KB) | near the video | 2.5 s |
  * | 384 sectors (768 KB) | near the video | 10.4 to 12.8 s, 60 to 74 KB/s |
  * | 4 sectors | 15,000 sectors away | 0.62 s |
  * | 128 sectors | 15,000 sectors away | 4.3 s |
- * | 4 sectors | 200,000 sectors away | 3.4 s |
+ * | 4 sectors | 200,000 sectors away | 2.9 to 3.4 s |
  *
  * So load what follows a cutscene before it, or little of it, from files next to the video on the disc
  * (saturn_add_disc()'s DISC_ORDER). Finding a file reads the directory, at the start of the disc: find them before the

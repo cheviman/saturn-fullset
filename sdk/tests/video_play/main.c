@@ -4,9 +4,10 @@
  *                  codec/video_play.h as a game would, one update a field, and leaves each play's figures in VDP2
  *                  VRAM. What is on the screen and in the sound is checked from outside, by sdk/tests/video_play.py.
  *                  The console's disc also shows the figures on the screen.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.3.0: a read longer than what the video has ahead, #1022);
+ *    Modified:     24-12-2026 (0.4.0: a FILM movie with other reads, #1024);
+ *                  24-12-2026 (0.3.0: a read longer than what the video has ahead, #1022);
  *                  24-12-2026 (0.2.0: another read, a refused stream and PAL, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -16,6 +17,7 @@
 
 #include <janus.h>
 
+#include <codec/film.h>
 #include <codec/stream.h>
 #include <codec/video_play.h>
 #include <fs/cd/cdfs.h>
@@ -46,6 +48,33 @@ _field(void)
 	vdp2_sync_wait();
 }
 
+#if AVT_DISC == AVT_FILM
+static codec_film_t _film;
+#endif
+
+// What plays, in codec/video_play.h's numbers.
+static uint32_t
+_state(void)
+{
+#if AVT_DISC == AVT_FILM
+	switch (codec_film_state_get(&_film)) {
+	case CODEC_FILM_STOPPED:
+		return CODEC_VIDEO_PLAY_STOPPED;
+	case CODEC_FILM_STARTING:
+	case CODEC_FILM_READING:
+		return CODEC_VIDEO_PLAY_STARTING;
+	case CODEC_FILM_PLAYING:
+		return CODEC_VIDEO_PLAY_PLAYING;
+	case CODEC_FILM_ENDED:
+		return CODEC_VIDEO_PLAY_ENDED;
+	default:
+		return CODEC_VIDEO_PLAY_FAILED;
+	}
+#else
+	return codec_video_play_state_get();
+#endif
+}
+
 static void
 _fields(uint32_t fields)
 {
@@ -55,11 +84,11 @@ _fields(uint32_t fields)
 	}
 }
 
-#if AVT_DISC == AVT_OTHER || AVT_DISC == AVT_TRIPS
-// One of the reads of OTHER.BIN, from its start, into work RAM-L, with the video playing: what a game does when it loads
-// the next scene under a cutscene.
+#if AVT_DISC == AVT_OTHER || AVT_DISC == AVT_TRIPS || AVT_DISC == AVT_FILM
+// One of the reads of a file whose first word is first, from its start, into work RAM-L, with the video playing: what
+// a game does when it loads the next scene under a cutscene.
 static void
-_other_read(uint32_t n, uint32_t sectors)
+_other_read(uint32_t n, const char *path, uint32_t first, uint32_t sectors)
 {
 	static cdfs_path_entry_t entry;
 	volatile uint32_t * const words = &RECORD[AVT_W_OTHER + n * AVT_W_OTHER_WORDS];
@@ -70,15 +99,15 @@ _other_read(uint32_t n, uint32_t sectors)
 
 	cpu_perf_clear(&call);
 	cpu_perf_start(&call);
-	CHECK(cdfs_path_find("OTHER.BIN", &entry) == 0 && entry.size >= size);
+	CHECK(cdfs_path_find(path, &entry) == 0 && entry.size >= size);
 	words[0] = (uint32_t)cd_block_sectors_read(entry.starting_fad, (void *)LWRAM(0), size);
 	cpu_perf_stop(&call);
 	for (uint32_t i = 0; i < size / sizeof(uint32_t); i++) {
-		wrong += data[i] != i * AVT_OTHER_STEP + AVT_OTHER_FIRST;
+		wrong += data[i] != i * AVT_OTHER_STEP + first;
 	}
 	words[1] = wrong;
 	words[2] = cpu_perf_us_get(&call);
-	words[3] = codec_video_play_state_get();
+	words[3] = _state();
 }
 #endif
 
@@ -117,6 +146,24 @@ _video_ask(void)
 }
 #endif
 
+// A play's figures, to the record.
+static void
+_play_record(volatile uint32_t *words, uint32_t fields, uint32_t us_sum, uint32_t us_max,
+    const codec_video_play_stats_t *stats)
+{
+	const uint32_t * const from = (const uint32_t *)(const void *)stats;
+
+	words[AVT_P_STATE] = _state();
+	words[AVT_P_FIELDS] = fields;
+	words[AVT_P_US_SUM] = us_sum;
+	words[AVT_P_US_MAX] = us_max;
+	for (uint32_t i = 0; i < sizeof(*stats) / sizeof(uint32_t); i++) {
+		words[AVT_P_STATS + i] = from[i];
+	}
+	_plays++;
+	RECORD[AVT_W_PLAYS] = _plays;
+}
+
 // Plays a file until it ends, fails, or fields updates have gone by; with held, the drive is held for a stretch.
 // The play's figures go to the record.
 static void
@@ -154,13 +201,13 @@ _play(const char *path, uint32_t fields, bool held)
 		}
 #if AVT_DISC == AVT_OTHER
 		if (n == AVT_OTHER_SHORT_AT) {
-			_other_read(0, AVT_OTHER_SHORT);
+			_other_read(0, "OTHER.BIN", AVT_OTHER_FIRST, AVT_OTHER_SHORT);
 		} else if (n == AVT_OTHER_LONG_AT) {
-			_other_read(1, AVT_OTHER_LONG);
+			_other_read(1, "OTHER.BIN", AVT_OTHER_FIRST, AVT_OTHER_LONG);
 		}
 #elif AVT_DISC == AVT_TRIPS
 		if (n == AVT_TRIPS_AT) {
-			_other_read(0, AVT_TRIPS_SECTORS);
+			_other_read(0, "OTHER.BIN", AVT_OTHER_FIRST, AVT_TRIPS_SECTORS);
 		}
 #elif AVT_DISC == AVT_BUSY
 		if (n == AVT_BUSY_AT) {
@@ -173,19 +220,82 @@ _play(const char *path, uint32_t fields, bool held)
 	codec_video_play_stats_t stats;
 
 	codec_video_play_stats_get(&stats);
-	words[AVT_P_STATE] = codec_video_play_state_get();
-	words[AVT_P_FIELDS] = n;
-	words[AVT_P_US_SUM] = us_sum;
-	words[AVT_P_US_MAX] = us_max;
-
-	const uint32_t * const from = (const uint32_t *)(const void *)&stats;
-
-	for (uint32_t i = 0; i < sizeof(stats) / sizeof(uint32_t); i++) {
-		words[AVT_P_STATS + i] = from[i];
-	}
-	_plays++;
-	RECORD[AVT_W_PLAYS] = _plays;
+	_play_record(words, n, us_sum, us_max, &stats);
 }
+
+#if AVT_DISC == AVT_FILM
+static void
+_vblank_in(void *work __unused)
+{
+	codec_film_vblank_in();
+}
+
+// Plays FILM.CPK to its end, one update a field, with the other reads. A picture is shown by counting it: where it goes
+// on the screen is the program's own business, and what the decoder writes is sgl_cpk.py's.
+static void
+_film_play(void)
+{
+	static uint32_t pixels[(AVT_FILM_WIDTH * AVT_FILM_HEIGHT * CODEC_CINEPAK_RGB555) / sizeof(uint32_t)];
+	static uint32_t codebooks[CODEC_CINEPAK_MEMORY_SIZE(AVT_FILM_STRIPS, CODEC_CINEPAK_RGB555) / sizeof(uint32_t)];
+	static cdfs_path_entry_t entry;
+	volatile uint32_t * const words = &RECORD[AVT_W_PLAY];
+	uint32_t n = 0;
+	uint32_t shown = 0;
+	uint32_t late = 0;
+	uint32_t late_max = 0;
+	uint32_t us_sum = 0;
+	uint32_t us_max = 0;
+	cpu_perf_t call;
+
+	_Static_assert(AVT_FILM_RING <= AVT_MEMORY, "the movie's ring in the memory there is");
+	vdp_sync_vblank_in_set(_vblank_in, NULL);
+	CHECK(cdfs_path_find("FILM.CPK", &entry) == 0);
+	codec_film_open(&_film, entry.starting_fad, entry.size, _memory, AVT_FILM_RING, codebooks, AVT_FILM_STRIPS);
+	CHECK(codec_film_output_set(&_film, pixels, AVT_FILM_WIDTH * CODEC_CINEPAK_RGB555, AVT_FILM_HEIGHT));
+	codec_film_start(&_film);
+
+	for (; n < AVT_FIELDS_MAX; n++) {
+		cpu_perf_clear(&call);
+		cpu_perf_start(&call);
+		codec_film_update(&_film);
+		cpu_perf_stop(&call);
+
+		const uint32_t us = cpu_perf_us_get(&call);
+
+		us_sum += us;
+		us_max = (us > us_max) ? us : us_max;
+		if (_state() >= CODEC_VIDEO_PLAY_ENDED) {
+			break;
+		}
+		if (codec_film_picture_due(&_film)) {
+			// Its fields and not the call's time, which stops at the picture's end.
+			const uint32_t after = (_film.time > _film.ready_end) ? _film.time - _film.ready_end : 0;
+
+			shown++;
+			late += after != 0;
+			late_max = (after > late_max) ? after : late_max;
+			codec_film_picture_done(&_film);
+		}
+		if (n == AVT_OTHER_SHORT_AT) {
+			_other_read(0, "OTHER.BIN", AVT_OTHER_FIRST, AVT_OTHER_SHORT);
+		} else if (n == AVT_OTHER_LONG_AT) {
+			_other_read(1, "OTHER.BIN", AVT_OTHER_FIRST, AVT_OTHER_LONG);
+		} else if (n == AVT_FILM_FAR_AT) {
+			_other_read(2, "FAR.BIN", AVT_OTHER_FIRST + 1, AVT_OTHER_LONG);
+		}
+		_field();
+	}
+
+	codec_video_play_stats_t stats = { 0 };
+
+	stats.frames = AVT_FILM_FRAMES;
+	stats.shown = shown;
+	stats.late = late;
+	stats.skipped = AVT_FILM_FRAMES - shown;
+	stats.late_max_us = (uint32_t)(((uint64_t)late_max * 1000000) / _film.header->time_scale);
+	_play_record(words, n, us_sum, us_max, &stats);
+}
+#endif
 
 #if AVT_DISC == AVT_CONSOLE
 // The figures of both plays, from the record, on one screen that a photo can be read from.
@@ -259,6 +369,8 @@ main(void)
 	_play("LONG.SVD", AVT_FIELDS_MAX, false);
 #elif AVT_DISC == AVT_TRIPS
 	_play("TRIPS.SVD", AVT_FIELDS_MAX, false);
+#elif AVT_DISC == AVT_FILM
+	_film_play();
 #elif AVT_DISC == AVT_BUSY || AVT_DISC == AVT_FREE
 	const codec_stream_config_t stream = CODEC_STREAM_CONFIG_DEFAULT;
 

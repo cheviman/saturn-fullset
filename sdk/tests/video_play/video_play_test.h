@@ -2,9 +2,10 @@
  *    Name:         video_play_test.h
  *    Description:  The video player test's numbers (#400): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/video_play.py. Only numbers: the script reads it too.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.3.0: TRIPS, #1022); 24-12-2026 (0.2.0: OTHER, BUSY, FREE and PAL, #984); 22-12-2026
+ *    Modified:     24-12-2026 (0.4.0: FILM, #1024);
+ *                  24-12-2026 (0.3.0: TRIPS, #1022); 24-12-2026 (0.2.0: OTHER, BUSY, FREE and PAL, #984); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -19,7 +20,8 @@
 // one, while the video plays; AVT_BUSY starts a stream while the video plays, and the video while a stream does: both
 // must be refused; AVT_FREE, AVT_BUSY's control, asks for the stream with the video ended. AVT_PAL is AVT_PLAY for a
 // PAL console. AVT_TRIPS reads more of another file than the video can have ahead, with the least ring the player asks
-// for: the drive has to go back for the video, more than once. The slave decodes in it.
+// for: the drive has to go back for the video, more than once. The slave decodes in it. AVT_FILM plays a FILM movie
+// (codec/film.h, #1024) and reads a short piece and a long one of a file next to it, and a long one of a file far away.
 #define AVT_PLAY		1
 #define AVT_CPUS		2
 #define AVT_SLAVE		3
@@ -33,6 +35,7 @@
 #define AVT_FREE		11
 #define AVT_PAL			12
 #define AVT_TRIPS		13
+#define AVT_FILM		14
 
 // The video the script makes: 320x224 at 15 frames a second in 256 colours, its sound stereo noise at 44.1 kHz.
 #define AVT_WIDTH		320
@@ -45,8 +48,17 @@
 // AVT_TRIPS's: 20 s, longer than its read takes.
 #define AVT_TRIPS_FRAMES	300
 
+// AVT_FILM's: 20 s, its sound of one channel at half the SCSP's rate, so each sample is two outputs.
+#define AVT_FILM_WIDTH		192
+#define AVT_FILM_HEIGHT		128
+#define AVT_FILM_FRAMES		300
+#define AVT_FILM_STEP		2
+#define AVT_FILM_STRIPS		2
+
 // The work RAM the player is given.
 #define AVT_MEMORY		0xA0000
+// AVT_FILM's ring: 200 KB, SaturnRingLib's player's.
+#define AVT_FILM_RING		0x32000
 
 // AVT_STOP: the fields the first play runs before it is stopped, and the fields stopped.
 #define AVT_STOP_AFTER		170
@@ -69,6 +81,11 @@
 // block and the ring have some 2 s of the video.
 #define AVT_TRIPS_AT		180
 #define AVT_TRIPS_SECTORS	384
+// AVT_FILM: its reads are AVT_OTHER's, and then as long a one of FAR.BIN, whose first word is one more than
+// OTHER.BIN's, with MID.BIN's sectors between the two: the console's own drive takes twice as long to get there
+// (#1022).
+#define AVT_FILM_FAR_AT		600
+#define AVT_FILM_MID		15000
 // AVT_BUSY: the fields playing before the stream is asked for, and the fields a stream plays before the video is.
 #define AVT_BUSY_AT		120
 #define AVT_BUSY_STREAM		30
@@ -81,7 +98,7 @@
 // and figures of each play after W_PLAY, W_PLAY_WORDS each.
 #define AVT_RECORD_BANK		3
 #define AVT_RECORD_OFFSET	0x18000
-#define AVT_RECORD_WORDS	72
+#define AVT_RECORD_WORDS	76
 #define AVT_MAGIC		0x56504C59UL
 #define AVT_DONE		0x444F4E45UL
 #define AVT_W_MAGIC		0
@@ -94,14 +111,16 @@
 #define AVT_W_PLAY		8
 #define AVT_W_PLAY_WORDS	18
 // In a play's words: the state at its end, the fields it took, then codec_video_play_stats_t's fields in order, and
-// the microseconds of codec_video_play_update(): their sum over the fields, and the longest.
+// the microseconds of codec_video_play_update(): their sum over the fields, and the longest. AVT_FILM's are of
+// codec_film_update(), its state in codec/video_play.h's numbers, and of the figures only those the program counts: the
+// pictures, those shown, those shown past their end, the ones it wasn't given, and the latest.
 #define AVT_P_STATE		0
 #define AVT_P_FIELDS		1
 #define AVT_P_STATS		2
 #define AVT_P_US_SUM		15
 #define AVT_P_US_MAX		16
-// After three plays' words. AVT_OTHER's and AVT_TRIPS's: for each read, its answer, its wrong words, its microseconds
-// and the player's state after it.
+// After three plays' words. AVT_OTHER's, AVT_TRIPS's and AVT_FILM's: for each read, its answer, its wrong words, its
+// microseconds and the player's state after it.
 #define AVT_W_OTHER		62
 #define AVT_W_OTHER_WORDS	4
 // AVT_BUSY's and AVT_FREE's: codec_stream_play()'s answer with the video there, whether the video went on, the stream's
