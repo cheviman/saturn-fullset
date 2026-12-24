@@ -2,9 +2,10 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.6.0
+ *    Version:      0.6.1
  *    Created:      10-12-2026
- *    Modified:     24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), #994);
+ *    Modified:     24-12-2026 (0.6.1: a whole tick runs at copy_level, #996);
+ *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), #994);
  *                  23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
  *                  23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
  *                  21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
@@ -60,9 +61,13 @@ __BEGIN_DECLS
 // returns. It never waits for the drive, nor for the CD block's answer to a command: those are the waits
 // cd_block_sectors_read() spins in, with every interrupt masked. The CD block's own interrupt would be the natural
 // trigger, but with a SAROO no A-Bus interrupt reaches the SH-2 (#288): the timer is the SH-2's own and works on both.
-// The timer's interrupt is at level 15 (cpu_frt.c). A tick's steps run with the mask at VBLANK-OUT's level, so the
-// V-blank-in interrupt (level 15) is taken during them and its handler writes VBE in time (#977, #982). The other
-// interrupts wait for the tick's end, but for the CPU's copy below.
+// The timer's interrupt is at level 15 (cpu_frt.c), but a tick's steps run with the mask at CD_READ_COPY_LEVEL, as if the
+// read were an interrupt of that level: every interrupt above it is taken during them, the V-blank-in's in time to write
+// VBE (#977, #982), and an H-blank-in's, a timer's or the sound request's within its line (#996). What is left at level
+// 15 is a tick's entry and the setting of the next. An H-blank-in handler came 828 cycles late at worst during a read, 31
+// us, a quarter of a line or more in 7 or 8 of 1,000, and 144 with no read (sdk/tests/cd_read_hblank.py, on the native).
+// //? Not measured on the console. A tick that finds it stopped a handler above that level is put off until the handler
+// ends, half a millisecond at most.
 //
 // The drive reads up to CD_READ_RANGE_SECTORS of the read's sectors into partition CD_READ_PARTITION of the CD block's
 // buffer, and the next range once CD_READ_RANGE_LOW or fewer are left, as codec/stream.h does. A tick takes a sector out
@@ -77,8 +82,7 @@ __BEGIN_DECLS
 // The CPU copies the sector itself, in the tick, where the DMAC can't: a buffer in the cache used as RAM, the channel
 // or the DMAC taken by the program, the sector after one whose transfer was halted (an NMI, an address error); or
 // where the program asks for it (cd_read_config_t's copy). stats.dma and stats.cpu count each. The CPU's copy is the
-// one long piece of a tick: it runs with the interrupt mask lowered to CD_READ_COPY_LEVEL, so the VDPs' interrupts and
-// the others above that level are taken during it, as if the read were an interrupt of that level. With it a sector
+// one long piece of a tick. With it a sector
 // cost the master 1,103 us of a tick's time on the console through a SAROO, about half that on the native, which
 // charges the A-bus's reads nothing (#715, docs/decisions.md). //? With the DMAC's it isn't measured on the console:
 // stats.master is the master's time a sector and stats.transfer the DMAC's.
@@ -175,7 +179,7 @@ __BEGIN_DECLS
 #define CD_READ_SECTORS_PER_UPDATE_DEFAULT	3
 /// @brief The most sectors_per_update may be: a range's.
 #define CD_READ_SECTORS_PER_UPDATE_MAX		64
-/// @brief The CPU's interrupt mask while a sector is copied, by default: the CD block's own interrupt's level (SCU
+/// @brief The CPU's interrupt mask during a read's ticks, by default: the CD block's own interrupt's level (SCU
 /// external 0 is level 7, SCU User's Manual Table 3.7), so everything the SCU gives a higher level is taken during it.
 #define CD_READ_COPY_LEVEL			7
 /// @brief The channel of the master's DMAC that copies the sectors: Janus's own transfers and clears are on channel 0,
@@ -283,8 +287,8 @@ typedef struct cd_read_config {
 	/// Sectors taken between two calls of cd_read_update() at most, 1 to CD_READ_SECTORS_PER_UPDATE_MAX: a cap on
 	/// the window, which is what keeps the frame.
 	uint8_t sectors_per_update;
-	/// The CPU's interrupt mask while it copies a sector, 0 to 15 (15: nothing is taken during the copy, nor the V blank
-	/// during the rest of a tick).
+	/// The CPU's interrupt mask during a tick's steps and the CPU's copy, 0 to 15 (15: nothing is taken meanwhile, nor
+	/// the V blank): the interrupts above it are taken then.
 	uint8_t copy_level;
 	/// Who copies a sector: CD_READ_COPY_DMA (0) or CD_READ_COPY_CPU.
 	uint8_t copy;
@@ -321,8 +325,8 @@ typedef struct cd_read_stats {
 	uint32_t slice_full;
 	/// The FRT's counts the ticks took, from their first line to their last: the CPU time the reads took from the
 	/// program, at cpu_frt_count_1ms_get() counts a millisecond. Not in it: the interrupt's entry and exit around each
-	/// tick, and what the DMAC's words make the program wait for the bus. In it: the V-blank-in's handler where it comes
-	/// during a tick, and the interrupts above copy_level taken during the CPU's copy.
+	/// tick, and what the DMAC's words make the program wait for the bus. In it: the interrupts above copy_level
+	/// taken during a tick.
 	uint32_t frt;
 	/// Windows opened.
 	uint32_t windows;

@@ -103,6 +103,10 @@ __cpu_intc_master_claim(cpu_intc_interrupt_t vector, cpu_intc_ihr_t ihr)
  * (sys_start.exceptions), or sys_crash_screen_set's (cpu_init.c, #583) */
 extern bool __cpu_crash_screen(void);
 
+/* For a handler of cpu_frt_oca_set's or cpu_frt_ocb_set's on the master: the interrupt mask of what it interrupted, so
+ * one that takes long can leave another handler end first (#996) */
+extern uint8_t __cpu_frt_oci_level_get(void);
+
 extern void __cpu_init(void);
 extern void __cpu_divu_init(void);
 extern void __cpu_dual_restart(void);

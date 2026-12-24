@@ -4151,15 +4151,15 @@ once the others leave it the drive; `cd_read_stats_get()` counts the reads that 
 was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). Its `bytes` grows as sectors come and
 its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
 are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
-returns, never waits, and the V-blank-in interrupt is taken during it, so a tick that runs as the blank comes doesn't
-hold the frame buffer's change back a field (#982). Nor is a sector begun that would still be under way at a V blank:
+returns, never waits, and every interrupt above level 7 (`cd_read_config_t`'s `copy_level`) is taken during it: a tick
+that runs as the blank comes doesn't hold the frame buffer's change back a field (#982), and an H-blank-in handler comes
+31 us late at worst, on the native, and never loses its line (#996). Nor is a sector begun that would still be under way at a V blank:
 the DMAC's copy makes each bus access of the V blank's handler wait. `stats.blank` counts the blanks that found one, 0
 with the DMAC's copy. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
 (#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
 the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
 words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
-the DMAC can't take a sector the CPU copies it, with the mask lowered to 7, so the VDPs' interrupts are taken during
-it; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
+the DMAC can't take a sector the CPU copies it, in the tick; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
 copied, what a sector costs the master (`master`) and how long the DMAC's transfer takes (`transfer`). The CD block's
 own interrupt would be the natural trigger, but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the
 frame's free time (#715): the program calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`,
@@ -4248,6 +4248,15 @@ last `cd_read_update()`, which leaves a struct of a function that has returned i
 
 ```
 python3 sdk/tests/cd_read_wait.py build/sdk
+```
+
+`tests/cd_read_hblank.py` (#996) builds [`tests/cd_read_hblank`](tests/cd_read_hblank), whose H-blank-in handler times
+every line of 100 fields with no read, and during a read copied by the DMAC and by the CPU: no line may be lost. In its
+control the ticks run at VBLANK-OUT's level, and lines are lost. The delays of a console are its own, longer than the
+native's, which charges the A-bus nothing: the disc shows the same lines on the screen.
+
+```
+python3 sdk/tests/cd_read_hblank.py build/sdk
 ```
 
 The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):

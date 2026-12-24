@@ -2,9 +2,11 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.6.0
+ *    Version:      0.6.1
  *    Created:      10-12-2026
- *    Modified:     24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), and a read taken back is let go at once,
+ *    Modified:     24-12-2026 (0.6.1: a whole tick runs at copy_level, and one that stopped another handler is put off,
+ *                  #996);
+ *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), and a read taken back is let go at once,
  *                  #994);
  *                  23-12-2026 (0.5.3: no sector's take is under way at a VBLANK-IN, stats.blank, #982);
  *                  23-12-2026 (0.5.2: a tick's steps leave the V-blank-in interrupt in, so its handler is in time for
@@ -61,6 +63,7 @@
 
 #include <scsp/sound.h>
 
+#include <cpu-internal.h>
 #include <vdp-internal.h>
 
 #include "cd-block-internal.h"
@@ -152,6 +155,10 @@
 #define ARM_MIN_TICKS		16
 // The steps a tick runs at most before it lets the game run.
 #define TICK_STEPS		8
+// A tick that stopped a handler of a level above copy_level comes back this long after, and this many times in a row at
+// most (_tick()): half a millisecond, for a handler that takes longer isn't one of a line's.
+#define HELD_US			20
+#define HELD_TRIES		25
 // The times a refused command (status REJECT or WAIT) is sent, and the looks at the drive while it stops
 // (codec/stream.c's HALT_TRIES, about 80 ms on the native).
 #define COMMAND_TRIES		3
@@ -267,6 +274,9 @@ static struct {
 	// The timer's compare B is set, and parked (nothing to do until it comes, or until the program asks: _park()).
 	bool ticking;
 	bool parked;
+	// The mask of what the tick stopped, 0 outside a tick (_level()), and the ticks put off in a row for it (_tick()).
+	uint8_t under;
+	uint32_t held_tries;
 	// The engine's clock in FRT counts (_clock()), and whether it has been carried since the frame's update: the
 	// timer ran all along, so FRC was read every turn.
 	uint32_t clock;
@@ -308,6 +318,7 @@ static struct {
 	uint32_t starved_ticks;
 	uint32_t blank_guard_ticks;
 	uint32_t blank_take_ticks;
+	uint32_t held_ticks;
 	// The last VBLANK-IN told, in the engine's clock, and whether there was one; a field's ticks, 0 if not known.
 	uint32_t blank_at;
 	bool blank_known;
@@ -1098,6 +1109,14 @@ _dma_aside(void)
 	}
 }
 
+// The mask a step runs at: copy_level, or the mask of what its tick stopped where that is higher, for that code may count
+// on what it holds.
+static uint8_t
+_level(void)
+{
+	return (_config.copy_level > _e.under) ? _config.copy_level : _e.under;
+}
+
 // The CPU's copy: every word read out, with the interrupts above copy_level taken meanwhile, the one long piece of a
 // tick.
 static void
@@ -1105,9 +1124,10 @@ _copy_cpu(void)
 {
 	uint16_t * const words = _e.words;
 	const uint8_t mask = cpu_intc_mask_get();
+	const uint8_t level = _level();
 
-	if (_config.copy_level < mask) {
-		cpu_intc_mask_set(_config.copy_level);
+	if (level < mask) {
+		cpu_intc_mask_set(level);
 	}
 
 	cd_block_words_read(words, SECTOR_WORDS);
@@ -1135,9 +1155,10 @@ _bounce_out(uint8_t *to, const uint8_t *from, uint32_t bytes)
 	}
 
 	const uint8_t mask = cpu_intc_mask_get();
+	const uint8_t level = _level();
 
-	if (_config.copy_level < mask) {
-		cpu_intc_mask_set(_config.copy_level);
+	if (level < mask) {
+		cpu_intc_mask_set(level);
 	}
 
 	for (uint32_t i = 0; i < bytes; ) {
@@ -1630,20 +1651,18 @@ _step(void)
 
 // A tick's steps, a few at most: their last says the ticks to the next tick.
 //
-// The timer's interrupt is at level 15, the V blank's, so a tick that runs as the blank comes holds the V-blank-in
-// handler until it returns. That handler writes VBE in the first 270 dots of the blank's line (VDP1_VBE_DOTS, #977):
-// later, the frame buffer change waits a field. On the native a tick held it 2,333 cycles (87 us), past that bound of
-// some 40 us, which cost cd_read's discs 6 to 19 of their 272 frames (#982). So the steps run with the mask at
-// VBLANK-OUT's level: only level 15 takes the CPU from them. Compare B's interrupt is off while a tick runs (cpu_frt.c),
-// so it can't come in again, and no handler may call cd_read_*() (cd-block/read.h). The compare is armed back at level
-// 15: it writes OCRB through TEMP, which a handler that reads FRC would overwrite (#837). A copy_level of 15 keeps the
-// tick whole.
+// The timer's interrupt is at level 15, the V blank's, so a tick would hold every other handler until it returned: 87 us
+// on the native, 1.4 lines. The V-blank-in's came too late to write VBE (#982, VDP1_VBE_DOTS, #977), and an H-blank-in's
+// was a quarter of a line late or more in 6 of 100 lines of a read (#996). So the steps run with the mask at copy_level:
+// every interrupt above it takes the CPU from them, as if the read were an interrupt of that level. Compare B's
+// interrupt is off while a tick runs (cpu_frt.c), so it can't come in again, and no handler may call cd_read_*()
+// (cd-block/read.h). The compare is armed back at level 15: it writes OCRB through TEMP, which a handler that reads FRC
+// would overwrite (#837). A copy_level of 15 keeps the tick whole.
 static uint32_t
 _steps(void)
 {
 	const uint8_t mask = cpu_intc_mask_get();
-	const uint8_t level = (_config.copy_level > CPU_INTC_PRIORITY_VBLANK_OUT) ? _config.copy_level :
-	    CPU_INTC_PRIORITY_VBLANK_OUT;
+	const uint8_t level = _level();
 
 	if (level < mask) {
 		cpu_intc_mask_set(level);
@@ -1660,16 +1679,30 @@ _steps(void)
 }
 
 // The FRT's compare B: a few steps, and the next tick set.
+//
+// A tick that stopped another handler, one above copy_level, comes back a moment later instead: that handler would wait for
+// it, and so would every other of the SCU's, for the BIOS's trampoline keeps them masked in IMS until the handler
+// returns, whatever the CPU's mask is. An H-blank-in handler stopped so by a tick of the CPU's copy held the next one
+// 24,740 cycles (#996). HELD_TRIES bounds it: a program may run at such a level for long, and its reads go on.
 static void
 _tick(void)
 {
 	const uint16_t from = cpu_frt_count_get();
+	uint32_t next;
 
 	(void)_clock();
 	_stats.ticks++;
 	_e.master_at = from;
 
-	const uint32_t next = _steps();
+	_e.under = __cpu_frt_oci_level_get();
+	if (_e.under > _config.copy_level && _e.held_tries < HELD_TRIES) {
+		_e.held_tries++;
+		next = _e.held_ticks;
+	} else {
+		_e.held_tries = 0;
+		next = _steps();
+	}
+	_e.under = 0;
 
 	if (next == STEP_PARK) {
 		_park();
@@ -1801,6 +1834,7 @@ cd_read_start(cd_read_t *read)
 		_e.starved_ticks = _us_ticks(CD_READ_STARVED_US, ticks_1ms);
 		_e.blank_guard_ticks = _us_ticks(BLANK_GUARD_US, ticks_1ms);
 		_e.blank_take_ticks = _us_ticks(BLANK_TAKE_US, ticks_1ms);
+		_e.held_ticks = _us_ticks(HELD_US, ticks_1ms);
 		_e.field_ticks = _field_ticks();
 		_e.budget = _config.sectors_per_update;
 		cd_block_read_hook_set(_hook);
