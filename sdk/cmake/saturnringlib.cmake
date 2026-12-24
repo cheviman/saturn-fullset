@@ -1,8 +1,8 @@
 # Name:         saturnringlib.cmake
 # Description:  The folder SaturnRingLib's makefiles take SGL from (its modules/sgl), made of our libraries (#932)
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      21-12-2026
-# Modified:     21-12-2026
+# Modified:     24-12-2026 (0.1.1: libcodec, for the CPK functions, #936)
 # Author:       Sebastian Toyos
 
 # SaturnRingLib's saturnringlib/shared.mk names what it takes from that folder (SGLDIR): LIB/LIBSGL.A, LIBCD.A,
@@ -20,7 +20,7 @@ set(_srl_dir "${LIBJANUS_DIR}/libsgl")
 set(_srl_out "${CMAKE_BINARY_DIR}/saturnringlib/sgl")
 
 # Janus's side, in LIB/janus: libsgl.a beside LIBSGL.A would be the same file where names don't tell case.
-set(_srl_built janus-crt0.o init.o sgl-layout.o libsgl.a libmic3d.a liblayer2d.a libtask.a libjanus.a)
+set(_srl_built janus-crt0.o init.o sgl-layout.o libsgl.a libmic3d.a libcodec.a liblayer2d.a libtask.a libjanus.a)
 list(TRANSFORM _srl_built PREPEND "${SATURN_JANUS_STAGE_BUILT}/")
 
 # INC/: the headers a program on the SGL face includes, from libsgl's folder.

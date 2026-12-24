@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.25.0
+# Version:      0.25.1
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.25.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -704,6 +704,9 @@ function(_saturn_program caller name)
 	if("sgl" IN_LIST arg_LIBRARIES)
 		list(REMOVE_ITEM arg_LIBRARIES mic3d)
 		list(APPEND arg_LIBRARIES mic3d)
+		# And its movies are libcodec's film.h (#936), linked only where a CPK function is called.
+		list(REMOVE_ITEM arg_LIBRARIES codec)
+		list(APPEND arg_LIBRARIES codec)
 	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")

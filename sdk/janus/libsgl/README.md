@@ -37,7 +37,7 @@
 	              21-12-2026 (0.28.0: the ports, slRequestCommand, the peripherals and six GFS functions, and
 	              SaturnRingLib's samples linked and booted, #932)
 	              24-12-2026 (0.29.0: the folders and the open files of GFS, slPutPolygonX's Gouraud shading, slDec2Hex
-	              and slCurColor, #933; the SMPC's writes of a frame and of slInitSystem's call, #486)
+	              and slCurColor, #933; the SMPC's writes of a frame and of slInitSystem's call, #486; the movies, #936)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -279,6 +279,7 @@ py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
 py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
+py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -312,7 +313,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   frames are to be looked at; whether they equal Sega's SGL's is #934.
 - `VDP2 - RBG0 Rotation Parameters` runs and shows only its back screen: with `K_FIX` the plane reads its coefficients
   from the start of slMakeKtable's table, the transparent ones, and not around its middle (#947).
-- The other 8 wait for #935 and #936. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
+- The other 8 wait for #935: `VDP1 - Cinepak`, whose movies are here (#936), has sound too. The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the
   test makes its discs with `satdisc`.
 
 ## Where it stands (24-12-2026)
@@ -329,7 +330,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | cd | 20 | 15 (every GFS one) | the CD's own five (CDC_*) are measured (cd.md, #251) and not written (#935) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
 | sound | 15 | 0 | measured (sound.md, #252) and not written (#935) |
-| cinepak | 19 | 0 | measured (cinepak.md) and not written (#936) |
+| cinepak | 19 | 19 | none; the sound at another speed (CPK_SetSpeed's third argument) isn't measured and there is none (`//?`) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
   them. SaturnRingLib's 39 samples compile against it, and 25 link and reach their main loop (below).
@@ -567,4 +568,14 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     VRAM. `py sdk/tests/sgl_gouraud.py <reference>` draws records/gouraud.txt's 260 drawings on the native and finds
     their colors, and slDec2Hex's values, 281 of 281 lines equal; its six controls, one without each function, must fail.
   - **print** (`print.c`, #933): slDec2Hex is gamemath's `uint32_digits_decimal`.
-  - sound and cinepak aren't written.
+  - **cinepak** (`cpk.c`, #936): the player is libcodec's `codec/film.h` and the decoder its `codec/cinepak.h`; SGL's are
+    the work area a movie lives in, the states' and commands' numbers, and the volume's and pan's scales. `py
+    sdk/tests/sgl_cpk.py <reference>` makes records/cpk.txt's five movies again with ffmpeg (their SHA-256 are the
+    record's), makes the calls of its six programs on the native and finds their lines, 718 of 718: each picture's
+    CRC-32, its time, the states, the speeds, the pauses and the ring sizes; its eight controls, one without each
+    function, must fail. On the PC the decoder gives ffmpeg's pictures but for its green, one less in 5% of the pixels:
+    ffmpeg rounds U / 2 the other way, and the record's pictures are ours. Not as SGL does: a movie waits for the drive
+    to be some sectors ahead before its first picture (7 V-blanks on the native's 2x drive), a pause's end with sound
+    reads them again (some 20), a picture of three strips is left out instead of drawn wrong, odd chunks play instead
+    of stopping the program, and the sound's registers are Janus's driver's.
+  - sound isn't written.

@@ -1,9 +1,9 @@
 /*
  * Name:         libsgl.ld
  * Description:  LIBSGL.A for SaturnRingLib's link (#932): libsgl and the libraries of ours it calls, as an ld script
- * Version:      0.1.0
+ * Version:      0.1.1
  * Created:      21-12-2026
- * Modified:     21-12-2026
+ * Modified:     24-12-2026 (0.1.1: libcodec, for the CPK functions, #936)
  * Author:       Sebastian Toyos
  *
  * SaturnRingLib's shared.mk reads its libraries as COFF (-Wl,-bcoff-sh), as Sega's are. Under that option ld (2.44)
@@ -17,7 +17,7 @@
 TARGET (elf32-sh)
 
 /* A group: libsgl calls our libraries, they call picolibc, and picolibc calls Janus back (sgl-main.specs). */
-GROUP (janus/libsgl.a janus/libmic3d.a janus/liblayer2d.a janus/libtask.a janus/libjanus.a -lc -lm -lgcc)
+GROUP (janus/libsgl.a janus/libmic3d.a janus/libcodec.a janus/liblayer2d.a janus/libtask.a janus/libjanus.a -lc -lm -lgcc)
 
 /* The ends of what sgl.linker's crti.o and crtbegin.o open, after every object of the program. */
 INPUT (crtend.o crtn.o)

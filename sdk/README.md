@@ -2196,6 +2196,12 @@ python3 sdk/tests/video_play.py build/sdk --control late
 python3 sdk/tests/video_play.py build/sdk --control shift
 ```
 
+**The Saturn's own movies** (`codec/film.h`, #936): a FILM file (.cpk), Cinepak pictures and PCM sound, played from the
+disc into the program's own buffer, for programs that already have them; SGL's CPK functions go through it. A new video
+is better served by `video_play.h`'s codec. The program calls `codec_film_vblank_in()` in each vertical blank and
+`codec_film_update()` once a frame, and shows each picture when it is due; `codec/cinepak.h` is the decoder alone.
+libsgl's `sgl_cpk.py` checks both against `spec/sgl/records/cpk.txt` and ffmpeg's decoder.
+
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
 [`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
 `qoa_frames: passed`. So does its control, a libcodec without the check, which must take an address error on the disc:

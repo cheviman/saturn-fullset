@@ -3,9 +3,10 @@
  *    Description:  A file's sectors read ahead from the disc for what plays from it (drive.h): the drive's ranges, the
  *                  update's posted commands to the CD block, the other reads while it plays, and the sound driver's
  *                  init hook. It was stream.c's (#17, #487, #951), and video_play.c (#400) reads the disc with it too.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      22-12-2026 (taken out of stream.c)
- *    Modified:     23-12-2026 (0.1.2: a read for something else asks again what the block answers WAIT, and its waits
+ *    Modified:     24-12-2026 (0.1.3: a third player's hook on the sound driver's init, film.c's, #936);
+ *                  23-12-2026 (0.1.2: a read for something else asks again what the block answers WAIT, and its waits
  *                  end, #997);
  *                  23-12-2026 (0.1.1: the sounds go on in a read whose sectors never keep it waiting, #995)
  *    Author:       Sebastian Toyos
@@ -85,7 +86,7 @@
 #define READ_PARTITION		0
 
 // The players that may add a hook on the sound driver's init.
-#define LOST_HOOKS		2
+#define LOST_HOOKS		3
 
 // The command the update has out, or none.
 typedef enum command {

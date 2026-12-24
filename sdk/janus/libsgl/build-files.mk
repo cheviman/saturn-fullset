@@ -1,6 +1,7 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
+	cpk.c \
 	event.c \
 	gfs.c \
 	interface_check.c \

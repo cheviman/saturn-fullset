@@ -29,11 +29,17 @@ extern "C" {
 #endif
 
 /* The constants, with the value, size and signedness interface.json gives each. */
-/** The value 0x21CC (8652): a constant declared in sgl_cpk.h; libsgl's code doesn't use it. */
+/**
+ * The value 0x21CC (8652): the bytes of a movie's work area for 15 bit pictures, two strips' codebooks and the movie's
+ * own fields.
+ */
 #define CPK_15WORK_BSIZE 0x21CCU
 /** The value 0x873 (2163): a constant declared in sgl_cpk.h; libsgl's code doesn't use it. */
 #define CPK_15WORK_DSIZE 0x873U
-/** The value 0x41CC (16844): a constant declared in sgl_cpk.h; libsgl's code doesn't use it. */
+/**
+ * The value 0x41CC (16844): the bytes of a movie's work area for 24 bit pictures, two strips' codebooks and the movie's
+ * own fields.
+ */
 #define CPK_24WORK_BSIZE 0x41CCU
 /** The value 0x1073 (4211): a constant declared in sgl_cpk.h; libsgl's code doesn't use it. */
 #define CPK_24WORK_DSIZE 0x1073U
@@ -86,10 +92,7 @@ typedef struct {
 	uint32_t cnt;
 } CpkDmaStock;
 
-/**
- * An opaque handle type (void *) identifying a CPK movie instance; returned by CPK_CreateGfsMovie; libsgl's code
- * doesn't use it.
- */
+/** A movie's handle, CPK_CreateGfsMovie's: the address of its work area. */
 typedef void *CpkHn;
 
 /** An enum of transfer modes for CPK playback, with four values: CPU, SDMA, SCU and SCUDSPDMA. */
@@ -522,8 +525,7 @@ typedef struct {
 } CpkWork;
 
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Says that the picture has been shown: the next CPK_Task decodes the next one over it.
  *
  * ### Example
  * @code{.c}
@@ -533,10 +535,11 @@ typedef struct {
  */
 extern void CPK_CompleteDisp(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkCreatePara * and a GfsHn. libsgl has no body
- * for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Makes a movie from a file opened with GFS_Open and returns its handle, or NULL with a ring buffer under 65536 bytes
+ * or a work area under CPK_15WORK_BSIZE. Nothing is read: the state is CPK_STAT_PLAY_STOP and the time 0.
  *
- * @return A cpkhn; nothing in libsgl gives it a meaning yet.
+ * The movie is a FILM file with Cinepak pictures of up to two strips, and with sound of 8 or 16 bits, in mono or
+ * stereo, uncompressed. The PCM buffer isn't used: Janus's sound driver has its own.
  *
  * ### Example
  * @code{.c}
@@ -548,8 +551,7 @@ extern void CPK_CompleteDisp(CpkHn);
  */
 extern CpkHn CPK_CreateGfsMovie(CpkCreatePara *, GfsHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Ends a movie, playing or not: the program can use its buffers and close its file.
  *
  * ### Example
  * @code{.c}
@@ -559,10 +561,8 @@ extern CpkHn CPK_CreateGfsMovie(CpkCreatePara *, GfsHn);
  */
 extern void CPK_DestroyGfsMovie(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
- *
- * @return A cpkheader *; nothing in libsgl gives it a meaning yet.
+ * Returns the address of the movie's header, the FILM file's own, at the ring buffer's start. Its fields are the file's
+ * once CPK_PreloadHeader or the first CPK_Task after CPK_Start has read it.
  *
  * ### Example
  * @code{.c}
@@ -572,10 +572,10 @@ extern void CPK_DestroyGfsMovie(CpkHn);
  */
 extern CpkHeader * CPK_GetHeader(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
- *
- * @return A cpkplaystatus; nothing in libsgl gives it a meaning yet.
+ * Returns what the movie is doing: CPK_STAT_PLAY_STOP before CPK_Start, CPK_STAT_PLAY_START after it,
+ * CPK_STAT_PLAY_HEADER while the first sectors come, CPK_STAT_PLAY_TIME as it plays, CPK_STAT_PLAY_PAUSE,
+ * CPK_STAT_PLAY_END at the end or after CPK_Stop, and CPK_STAT_PLAY_ERR_STOP when the disc isn't read or the file isn't
+ * a movie libsgl plays.
  *
  * ### Example
  * @code{.c}
@@ -585,10 +585,8 @@ extern CpkHeader * CPK_GetHeader(CpkHn);
  */
 extern CpkPlayStatus CPK_GetPlayStatus(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
- *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * Returns the movie's time in units of its header's time_scale_film: a picture's number while each lasts one unit, and
+ * the movie's length at its end. It doesn't move during a pause.
  *
  * ### Example
  * @code{.c}
@@ -598,10 +596,11 @@ extern CpkPlayStatus CPK_GetPlayStatus(CpkHn);
  */
 extern int32_t CPK_GetTime(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Returns true: libsgl's movies need nothing started.
  *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * They are codec/film.h's (libcodec), with a movie's memory in the work area CPK_CreateGfsMovie takes. A program calls
+ * CPK_VblIn in every V-blank and CPK_Task once a frame. The sound needs Janus's sound driver (scsp_sound_init); without
+ * it a movie plays silent. One movie plays at a time.
  *
  * ### Example
  * @code{.c}
@@ -610,10 +609,7 @@ extern int32_t CPK_GetTime(CpkHn);
  */
 extern bool CPK_Init(void);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
- *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * Returns true when a decoded picture's time has come. The program shows it and calls CPK_CompleteDisp.
  *
  * ### Example
  * @code{.c}
@@ -623,10 +619,9 @@ extern bool CPK_Init(void);
  */
 extern bool CPK_IsDispTime(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkPauseCmd. libsgl has no body for
- * it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
- *
- * @return A bool; nothing in libsgl gives it a meaning yet.
+ * Pauses the movie at once (CPK_PAUSE_ON_AT_ONCE) or after the next key frame is shown (CPK_PAUSE_ON_KEYFRAME), or goes
+ * on with it (CPK_PAUSE_OFF). Returns true, or false for a movie that hasn't started or has ended, where nothing
+ * changes. With sound, going on reads the disc again, some 20 V-blanks.
  *
  * ### Example
  * @code{.c}
@@ -638,10 +633,8 @@ extern bool CPK_IsDispTime(CpkHn);
  */
 extern bool CPK_Pause(CpkHn, CpkPauseCmd);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
- *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * Reads the movie's header, waiting for the disc, and returns the bytes read, whole sectors of 2048, or 0 when it can't
+ * be read or isn't a movie libsgl plays. The movie stays stopped.
  *
  * ### Example
  * @code{.c}
@@ -651,8 +644,9 @@ extern bool CPK_Pause(CpkHn, CpkPauseCmd);
  */
 extern int32_t CPK_PreloadHeader(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and a CpkColorType. libsgl has no body
- * for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Chooses the pictures' color depth before CPK_Start: CPK_COLOR_15BIT, 2 bytes a pixel, 8000H and 5 bits each of blue,
+ * green and red, or CPK_COLOR_24BIT, 4 bytes a pixel, 80H, blue, green and red. 24 bits need a work area of
+ * CPK_24WORK_BSIZE; with a smaller one the movie stays at 15.
  *
  * ### Example
  * @code{.c}
@@ -664,8 +658,8 @@ extern int32_t CPK_PreloadHeader(CpkHn);
  */
 extern void CPK_SetColor(CpkHn, CpkColorType);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, a void * and an int32_t. libsgl has no
- * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Says where the pictures are decoded, and the bytes from a line to the next, both multiples of 4. Only the pixels are
+ * written, each picture over the one before.
  *
  * ### Example
  * @code{.c}
@@ -678,8 +672,8 @@ extern void CPK_SetColor(CpkHn, CpkColorType);
  */
 extern void CPK_SetDecodeAddr(CpkHn, void *, int32_t);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it
- * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets the pan of a mono movie's sound, the SCSP's DIPAN: 0 the center, 1 to 15 to the right and 17 to 31 to the left.
+ * A stereo movie has each channel on its side.
  *
  * ### Example
  * @code{.c}
@@ -691,8 +685,9 @@ extern void CPK_SetDecodeAddr(CpkHn, void *, int32_t);
  */
 extern void CPK_SetPan(CpkHn, int32_t);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn, an int32_t and a bool. libsgl has no
- * body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets how fast a movie with no sound plays, in 1024ths: 1024 is the normal speed, and so are 0 and what is below it.
+ * Set to another speed before its sound starts, a movie with sound plays silent; once it sounds nothing changes. The
+ * third argument, the sound at another speed, isn't used.
  *
  * ### Example
  * @code{.c}
@@ -705,8 +700,7 @@ extern void CPK_SetPan(CpkHn, int32_t);
  */
 extern void CPK_SetSpeed(CpkHn, int32_t, bool);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn and an int32_t. libsgl has no body for it
- * yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Sets the volume of the movie's sound, 0 (none) to 7 (the loudest, and a new movie's), 6 dB a step.
  *
  * ### Example
  * @code{.c}
@@ -718,8 +712,8 @@ extern void CPK_SetSpeed(CpkHn, int32_t, bool);
  */
 extern void CPK_SetVolume(CpkHn, int32_t);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Starts the movie from its first picture: the state is CPK_STAT_PLAY_START, and CPK_Task does the rest. After the end
+ * it plays again.
  *
  * ### Example
  * @code{.c}
@@ -729,8 +723,7 @@ extern void CPK_SetVolume(CpkHn, int32_t);
  */
 extern void CPK_Start(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Stops the movie: the state is CPK_STAT_PLAY_END and the time stays as it was. The drive and the sound are free.
  *
  * ### Example
  * @code{.c}
@@ -740,8 +733,8 @@ extern void CPK_Start(CpkHn);
  */
 extern void CPK_Stop(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking a CpkHn. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Does the movie's work, once a frame or more: reads the disc into the ring buffer, gives the sound driver its samples,
+ * decodes the next picture and moves the state on.
  *
  * ### Example
  * @code{.c}
@@ -751,8 +744,8 @@ extern void CPK_Stop(CpkHn);
  */
 extern void CPK_Task(CpkHn);
 /**
- * Declared under SGL's name in sgl_cpk.h (the cinepak module), taking no arguments. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Counts a V-blank, the time of a movie with no sound. The program calls it in every V-blank, from slIntFunction's
+ * function for instance.
  *
  * ### Example
  * @code{.c}
