@@ -2,11 +2,13 @@
  *    Name:         main.c
  *    Description:  libsgl's options in a model for the judge (#508, #259): three cubes of six Dual_Plane faces at
  *                  z 300, turned three ways, drawn with slPutPolygon every frame with one option in every face's
- *                  sort byte: UseLight, UseDepth or UseTexture. The spec side links this same file with SGL and
- *                  compares the two discs frame by frame (spec/README.md, "Asking for a verdict").
- *    Version:      0.1.1
+ *                  sort byte, UseLight, UseDepth or UseTexture, or with two or more, other ones in each face. The spec
+ *                  side links this same file with SGL and compares the two discs frame by frame (spec/README.md,
+ *                  "Asking for a verdict").
+ *    Version:      0.2.0
  *    Created:      07-12-2026
- *    Modified:     15-12-2026 (0.1.1: sl_def.h's CL16Look, interface.json's since #546, in place of the local copy)
+ *    Modified:     24-12-2026 (0.2.0: SGL_CUBES_MIXED, the options together, which polygon.md leaves unmeasured, #508)
+ *                  15-12-2026 (0.1.1: sl_def.h's CL16Look, interface.json's since #546, in place of the local copy)
  *                  07-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -14,9 +16,11 @@
  *    CL16Look, CL256Bnk and CL32KRGB in turn), color, and gstb E000 plus the face. The picture is the same in every
  *    frame (the cubes don't move), so the comparison doesn't depend on the frame the program starts at.
  *
- *    SGL_CUBES_OPTION is the option (CMakeLists.txt builds one disc per option): SGL_CUBES_LIGHT, SGL_CUBES_DEPTH
- *    or SGL_CUBES_TEXTURE. SGL_CUBES_CONTROL builds the same disc without the option in the sort byte (and, for
- *    light and depth, without their call): against SGL's disc with it, the judge must answer DIFFER, or it doesn't
+ *    SGL_CUBES_OPTION is the option (CMakeLists.txt builds one disc per option): SGL_CUBES_LIGHT, SGL_CUBES_DEPTH,
+ *    SGL_CUBES_TEXTURE or SGL_CUBES_MIXED. The mixed cubes' faces are what polygon.md marks "Not measured: lit or
+ *    UseDepth faces in a model with several faces, either of them with a texture or Gouraud": lit and textured, lit
+ *    and Gouraud, depth and textured, depth and Gouraud, lit and depth, and the four at once. SGL_CUBES_CONTROL builds the same disc without the option in the sort byte (and, for
+ *    light, depth and mixed, without their calls): against SGL's disc with it, the judge must answer DIFFER, or it doesn't
  *    see the option.
  */
 
@@ -27,9 +31,10 @@
 #define SGL_CUBES_LIGHT		1
 #define SGL_CUBES_DEPTH		2
 #define SGL_CUBES_TEXTURE	3
+#define SGL_CUBES_MIXED		4
 
 #ifndef SGL_CUBES_OPTION
-#error "SGL_CUBES_OPTION is set by CMakeLists.txt: SGL_CUBES_LIGHT, SGL_CUBES_DEPTH or SGL_CUBES_TEXTURE"
+#error "SGL_CUBES_OPTION is set by CMakeLists.txt: SGL_CUBES_LIGHT, _DEPTH, _TEXTURE or _MIXED"
 #endif
 
 /* The records' control program (event.md: slInitSystem(TV_320x224, NULL, 1)), with the texture table: TV_320x224
@@ -85,28 +90,40 @@ static TEXTURE _textures[TEST_TEXTURES] __attribute__((aligned(4))) = {
 #define TEST_DEPTH_DEPTH	6
 #define TEST_DEPTH_STEP		4
 
+/* Whether the disc has a light, and slSetDepthLimit's call. */
+#define TEST_LIT		((SGL_CUBES_OPTION == SGL_CUBES_LIGHT) || (SGL_CUBES_OPTION == SGL_CUBES_MIXED))
+#define TEST_CUED		((SGL_CUBES_OPTION == SGL_CUBES_DEPTH) || (SGL_CUBES_OPTION == SGL_CUBES_MIXED))
+
+/* Face k's options: the disc's one, or the mixed cubes' k-th. */
 #if SGL_CUBES_OPTION == SGL_CUBES_LIGHT
-#define TEST_OPTION		UseLight
+#define TEST_OPTION(k)		UseLight
 #elif SGL_CUBES_OPTION == SGL_CUBES_DEPTH
-#define TEST_OPTION		UseDepth
+#define TEST_OPTION(k)		UseDepth
 #elif SGL_CUBES_OPTION == SGL_CUBES_TEXTURE
-#define TEST_OPTION		UseTexture
+#define TEST_OPTION(k)		UseTexture
+#elif SGL_CUBES_OPTION == SGL_CUBES_MIXED
+#define TEST_OPTION(k)		TEST_MIXED_ ## k
+#define TEST_MIXED_0		(UseLight | UseTexture)
+#define TEST_MIXED_1		(UseLight | UseGouraud)
+#define TEST_MIXED_2		(UseDepth | UseTexture)
+#define TEST_MIXED_3		(UseDepth | UseGouraud)
+#define TEST_MIXED_4		(UseLight | UseDepth)
+#define TEST_MIXED_5		(UseLight | UseDepth | UseTexture | UseGouraud)
 #else
-#error "SGL_CUBES_OPTION: SGL_CUBES_LIGHT, SGL_CUBES_DEPTH or SGL_CUBES_TEXTURE"
+#error "SGL_CUBES_OPTION: SGL_CUBES_LIGHT, _DEPTH, _TEXTURE or _MIXED"
 #endif
 
 #ifdef SGL_CUBES_CONTROL
-#define TEST_SORT		SORT_CEN
+#define TEST_SORT(k)		SORT_CEN
 #else
-#define TEST_SORT		(SORT_CEN | TEST_OPTION)
+#define TEST_SORT(k)		(SORT_CEN | TEST_OPTION(k))
 #endif
 
-/* A textured face is a distorted sprite (polygon.md, "Options in a model": sprNoflip), the others polygons. */
-#if SGL_CUBES_OPTION == SGL_CUBES_TEXTURE
-#define TEST_DIR		((uint16_t)sprNoflip)
-#else
-#define TEST_DIR		((uint16_t)sprPolygon)
-#endif
+/* A textured face is a distorted sprite (polygon.md, "Options in a model": sprNoflip), the others polygons; and one
+ * with UseGouraud has CL_Gouraud in its atrb, as polygon.md's do. The control's words are the disc's own, so that what
+ * differs is the sort byte alone. */
+#define TEST_DIR(k)		((uint16_t)(((TEST_OPTION(k) & UseTexture) != 0) ? sprNoflip : sprPolygon))
+#define TEST_ATRB(k, mode)	((uint16_t)((mode) | (((TEST_OPTION(k) & UseGouraud) != 0) ? CL_Gouraud : 0)))
 
 static POINT _points[TEST_POINTS] = {
 	{ TEST_FIXED(-TEST_HALF), TEST_FIXED(-TEST_HALF), TEST_FIXED(-TEST_HALF) },
@@ -132,12 +149,12 @@ static POLYGON _faces[TEST_FACES] = {
 /* Each face's texno (0 to 3), color mode in turn, color and gstb E000 plus the face (polygon.md). The CL32KRGB
  * colors keep bit 15 set, as polygon.md's quads did. */
 static ATTR _attributes[TEST_FACES] = {
-	{ Dual_Plane, TEST_SORT, 0, CL16Bnk, 0x0010, TEST_GOURAUD + 0, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 1, CL16Look, TEST_LOOKUP0, TEST_GOURAUD + 1, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 2, CL256Bnk, 0x0100, TEST_GOURAUD + 2, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 3, CL32KRGB, 0xBDEF, TEST_GOURAUD + 3, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 0, CL16Bnk, 0x0020, TEST_GOURAUD + 4, TEST_DIR },
-	{ Dual_Plane, TEST_SORT, 1, CL16Look, TEST_LOOKUP1, TEST_GOURAUD + 5, TEST_DIR }
+	{ Dual_Plane, TEST_SORT(0), 0, TEST_ATRB(0, CL16Bnk), 0x0010, TEST_GOURAUD + 0, TEST_DIR(0) },
+	{ Dual_Plane, TEST_SORT(1), 1, TEST_ATRB(1, CL16Look), TEST_LOOKUP0, TEST_GOURAUD + 1, TEST_DIR(1) },
+	{ Dual_Plane, TEST_SORT(2), 2, TEST_ATRB(2, CL256Bnk), 0x0100, TEST_GOURAUD + 2, TEST_DIR(2) },
+	{ Dual_Plane, TEST_SORT(3), 3, TEST_ATRB(3, CL32KRGB), 0xBDEF, TEST_GOURAUD + 3, TEST_DIR(3) },
+	{ Dual_Plane, TEST_SORT(4), 0, TEST_ATRB(4, CL16Bnk), 0x0020, TEST_GOURAUD + 4, TEST_DIR(4) },
+	{ Dual_Plane, TEST_SORT(5), 1, TEST_ATRB(5, CL16Look), TEST_LOOKUP1, TEST_GOURAUD + 5, TEST_DIR(5) }
 };
 
 static PDATA _cube = { _points, TEST_POINTS, _faces, TEST_FACES, _attributes };
@@ -166,7 +183,7 @@ main(void)
 	_vram_fill(TEST_VRAM_TEXTURES, TEST_VRAM_TEXTURES_END);
 	_vram_fill(TEST_VRAM_GOURAUD, TEST_VRAM_GOURAUD_END);
 
-#if !defined(SGL_CUBES_CONTROL) && (SGL_CUBES_OPTION == SGL_CUBES_LIGHT)
+#if !defined(SGL_CUBES_CONTROL) && TEST_LIT
 	{
 		/* Before slPushMatrix, as polygon.md's slLight quads (the light is in the program's axes). */
 		static FIXED light[3] = { TEST_LIGHT_X, TEST_LIGHT_Y, TEST_LIGHT_Z };
@@ -174,7 +191,7 @@ main(void)
 		slLight(light);
 	}
 #endif
-#if !defined(SGL_CUBES_CONTROL) && (SGL_CUBES_OPTION == SGL_CUBES_DEPTH)
+#if !defined(SGL_CUBES_CONTROL) && TEST_CUED
 	slSetDepthLimit(TEST_DEPTH_NEAR, TEST_DEPTH_DEPTH, TEST_DEPTH_STEP);
 #endif
 

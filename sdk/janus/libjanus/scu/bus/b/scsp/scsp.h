@@ -367,6 +367,21 @@ int32_t scsp_sound_pitch_set(uint8_t slot, int8_t oct, uint16_t fns);
 /// @endcode
 int32_t scsp_sound_changes_set(const scsp_sound_change_t *changes, uint32_t count);
 
+/* The queue has one writer (#935, 24-12-2026): an interrupt handler that queued a command in the middle of the
+ * program's would take the same entry. So a handler asks this first, and with true leaves its command for the next
+ * interrupt; with false the program isn't in one, and doesn't go on until the handler ends. */
+/// @brief Whether the program is in the middle of queueing a command: for an interrupt handler that would queue one.
+/// @return true, and the handler must leave its command for another interrupt; or false, and it may queue it.
+///
+/// ### Example
+/// @code{.c}
+/// // In the vertical blank's handler
+/// if (!scsp_sound_queueing()) {
+/// 	scsp_sound_stop(0);
+/// }
+/// @endcode
+bool scsp_sound_queueing(void);
+
 /* The CD's audio (#108): the CD block sends a playing audio track's samples straight to the SCSP's external
  * input, with no CPU and no sound RAM (cd_block_cdda_play()); this sets how loud each of its two channels
  * reaches the DAC and where. channel is SCSP_SOUND_CDDA_LEFT or SCSP_SOUND_CDDA_RIGHT; level is EFSDL, 0
@@ -687,6 +702,114 @@ bool scsp_sound_feed_played_get(const scsp_sound_feed_t *feed);
 /// int32_t err = scsp_sound_feed_stop(&feed);
 /// @endcode
 int32_t scsp_sound_feed_stop(scsp_sound_feed_t *feed);
+
+/* A sound in the program's memory played as it is (#935, Sebastian Toyos, 24-12-2026): any length, 8 or 16 bits, one
+ * channel or two, through a feed that an update a frame keeps ahead of the slot. The memory is read while it plays.
+ *
+ * Cost. Sound RAM: 65,560 bytes for each scsp_sound_pcm_t, taken at its first play and kept until scsp_sound_init(). It
+ * starts some updates after the call. Three blocks of 4,096 samples, or the whole of a shorter sound, are written first, a
+ * block an update; and the driver clears the feed's ring before that, 7 frames of one channel and 13 of two on the native,
+ * but it does it at the end of a sound for the next one: only the first, or one with other channels or slot, waits. Its end is known a block at a time: up to 4,096
+ * samples after the last one, 93 ms at 44,100 Hz. */
+/// @brief The samples of a sound in the program's memory, signed and big-endian.
+typedef struct scsp_sound_pcm_data {
+	/// @brief The first sample of each channel: the left and the right, or one.
+	const void *samples[SCSP_SOUND_FEED_CHANNELS_MAX];
+	/// @brief The samples of a channel.
+	uint32_t count;
+	/// @brief true for samples of 8 bits.
+	bool pcm8b;
+} scsp_sound_pcm_data_t;
+
+/// @brief A sound played from memory: zeroed before its first play, as a static one is.
+typedef struct scsp_sound_pcm {
+	/// @brief Its feed.
+	scsp_sound_feed_t feed;
+	/// @brief What it plays.
+	scsp_sound_pcm_data_t data;
+	/// @brief Its pitch, level and pan.
+	scsp_sound_play_t play;
+	/// @brief The samples of a channel already in the feed.
+	uint32_t at;
+	/// @brief The scsp_sound_init() its sound RAM is from.
+	uint32_t starts;
+	/// @brief What its slots were given to when its feed was opened.
+	uint16_t takes[SCSP_SOUND_FEED_CHANNELS_MAX];
+	/// @brief The channels its feed is open for, waiting for another sound; 0 for none.
+	uint8_t ready;
+	/// @brief Whether it plays, for scsp_pcm.c.
+	volatile uint8_t state;
+} scsp_sound_pcm_t;
+
+/// @brief Plays samples of the program's memory. The updates after it start them.
+/// @chip SCSP, through the driver's mailbox
+/// @param pcm The sound; one that plays stops first.
+/// @param slot The slot, 0 to 31; two channels take the next one too. Another sound played on them ends this one.
+/// @param channels 1 or 2.
+/// @param data What to play. The samples stay where they are until it ends.
+/// @param play The pitch, the level and the pan; two channels play left and right, whatever the pan. Its loop isn't used.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_NO_ROOM, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+///
+/// ### Example
+/// @code{.c}
+/// extern const int16_t shot[8192]; // the program's own
+/// static scsp_sound_pcm_t pcm;
+///
+/// const scsp_sound_pcm_data_t data = { .samples = { shot }, .count = 8192 };
+/// const scsp_sound_play_t play = { .oct = -1 }; // 22050 Hz
+///
+/// scsp_sound_pcm_play(&pcm, 0, 1, &data, &play);
+/// @endcode
+int32_t scsp_sound_pcm_play(scsp_sound_pcm_t *pcm, uint8_t slot, uint8_t channels, const scsp_sound_pcm_data_t *data,
+    const scsp_sound_play_t *play);
+
+/// @brief Copies the sound's next samples to sound RAM, and starts and ends it. Once a frame.
+/// @param pcm The sound.
+/// @details It may be called from the vertical blank's handler, over any call of the program's to these functions. It
+/// copies up to 4,096 samples of a channel before the start, and 1,536 after it.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm; // from scsp_sound_pcm_play
+/// scsp_sound_pcm_update(&pcm);
+/// @endcode
+void scsp_sound_pcm_update(scsp_sound_pcm_t *pcm);
+
+/// @brief Whether the sound plays, from its play to its end.
+/// @param pcm The sound.
+/// @return false before a play, after its end or a stop, and after scsp_sound_init().
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm;
+/// bool playing = scsp_sound_pcm_playing(&pcm);
+/// @endcode
+bool scsp_sound_pcm_playing(const scsp_sound_pcm_t *pcm);
+
+/// @brief Stops the sound.
+/// @param pcm The sound.
+/// @return SCSP_SOUND_OK, also when nothing plays, or SCSP_SOUND_ERROR_QUEUE_FULL, and it goes on.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm;
+/// scsp_sound_pcm_stop(&pcm);
+/// @endcode
+int32_t scsp_sound_pcm_stop(scsp_sound_pcm_t *pcm);
+
+/// @brief Changes the pitch, the level and the pan of the sound while it plays.
+/// @param pcm The sound.
+/// @param play What it plays with from now on, as in scsp_sound_pcm_play().
+/// @return SCSP_SOUND_OK, also when nothing plays, SCSP_SOUND_ERROR_ARGUMENT or SCSP_SOUND_ERROR_QUEUE_FULL.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_pcm_t pcm;
+/// const scsp_sound_play_t play = { .oct = 0, .level = 16 }; // 44100 Hz, 6 dB down
+/// scsp_sound_pcm_change(&pcm, &play);
+/// @endcode
+int32_t scsp_sound_pcm_change(scsp_sound_pcm_t *pcm, const scsp_sound_play_t *play);
 
 /* The commands the driver has executed since scsp_sound_init(), modulo 65536 (the mailbox's DONE). */
 /// @brief The commands the driver has executed since scsp_sound_init(), modulo 65536.

@@ -42,6 +42,13 @@ __BEGIN_DECLS
  * commands: the native emulator's Seek Disc reads them so */
 /// @brief Bit 23 set in a seek position tells the drive the remaining bits are a frame address.
 #define CD_BLOCK_POSITION_FAD   0x800000
+/// @brief A position by track, 1 to 99, and index in it, 0 to 99, for cd_block_cmd_disk_range_play() and
+/// cd_block_cmd_disk_position_seek().
+#define CD_BLOCK_POSITION_TRACK(track, index)	((uint32_t)(((track) << 8) | (index)))
+/// @brief A play's start or end the program doesn't give: the disc's first or last.
+#define CD_BLOCK_POSITION_DEFAULT	0x000000
+/// @brief The start or the end of the play before, again: the native restarts that range. //? Not measured on a console.
+#define CD_BLOCK_POSITION_KEEP	0xFFFFFF
 /// @brief Seek value 0x000000: stops the drive.
 #define CD_BLOCK_SEEK_STOP      0x000000
 /// @brief Seek value 0xFFFFFF: pauses the drive at the current position.
@@ -180,6 +187,21 @@ extern int cd_block_cmd_session_info_get(uint8_t session_num, uint8_t *cd_status
 /// int ret = cd_block_cmd_cd_system_init(0x0002);
 /// @endcode
 extern int cd_block_cmd_cd_system_init(int16_t standby);
+/// @brief The software reset, in cd_block_cmd_cd_system_init_all()'s flags.
+#define CD_BLOCK_SYSTEM_INIT_RESET	0x01
+/// @brief Initializes the CD system with every field of the command, and waits for the end of the reset it asks for.
+/// @chip CD block, command 0x04 written to CR1-CR4; with the reset, ESEL in HIRQ
+/// @param flags CR1's low byte: CD_BLOCK_SYSTEM_INIT_RESET or 0.
+/// @param standby CR2: the time before the drive stands by.
+/// @param ecc CR4's high byte: the error correction's tries.
+/// @param retry CR4's low byte: the reads' tries.
+/// @return 0 on success, or the error from cd_block_cmd_execute.
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_cmd_cd_system_init_all(0, 0, 5, 15);
+/// @endcode
+extern int cd_block_cmd_cd_system_init_all(uint8_t flags, uint16_t standby, uint8_t ecc, uint8_t retry);
 /// @brief Opens the disc tray.
 /// @chip CD block, command 0x05 written to CR1-CR4
 /// @param standby Unused.
@@ -211,6 +233,21 @@ extern int cd_block_cmd_data_transfer_end(void);
 /// int ret = cd_block_cmd_disk_play(0, 0, 1);
 /// @endcode
 extern int cd_block_cmd_disk_play(int32_t mode, fad_t start_fad, int32_t num_sectors);
+/// @brief Plays the disc from a position to another, each by frame address or by track and index.
+/// @chip CD block, command 0x10 written to CR1-CR4; clears PEND in HIRQ
+/// @param mode CR3's high byte: how many times the range is repeated, 0 to 14, or 15 without end.
+/// @param start CD_BLOCK_POSITION_FAD and a frame address, CD_BLOCK_POSITION_TRACK(), CD_BLOCK_POSITION_DEFAULT or
+/// CD_BLOCK_POSITION_KEEP.
+/// @param end The same, but with CD_BLOCK_POSITION_FAD the number of sectors. The CD block rejects a start by frame
+/// address with an end by track.
+/// @return 0 on success, CD_STATUS_REJECT when the CD block rejects it, or a nonzero error status.
+///
+/// ### Example
+/// @code{.c}
+/// // Track 2, whole, and again without end
+/// int ret = cd_block_cmd_disk_range_play(15, CD_BLOCK_POSITION_TRACK(2, 1), CD_BLOCK_POSITION_TRACK(2, 99));
+/// @endcode
+extern int cd_block_cmd_disk_range_play(uint8_t mode, uint32_t start, uint32_t end);
 /* A frame address. CD_BLOCK_SEEK_STOP stops the drive and
  * CD_BLOCK_SEEK_PAUSE pauses it (upstream's b3e3c0a2) */
 /// @brief Seeks the disc to a frame address, or stops or pauses it.
@@ -223,6 +260,17 @@ extern int cd_block_cmd_disk_play(int32_t mode, fad_t start_fad, int32_t num_sec
 /// int ret = cd_block_cmd_disk_seek(CD_BLOCK_SEEK_STOP);
 /// @endcode
 extern int cd_block_cmd_disk_seek(uint32_t start_play_pos);
+/// @brief Seeks the disc to a position by frame address or by track and index, and pauses there.
+/// @chip CD block, command 0x11 written to CR1-CR4
+/// @param position CD_BLOCK_POSITION_FAD and a frame address, CD_BLOCK_POSITION_TRACK(), CD_BLOCK_SEEK_STOP or
+/// CD_BLOCK_SEEK_PAUSE.
+/// @return 0 on success, or a nonzero error status.
+///
+/// ### Example
+/// @code{.c}
+/// int ret = cd_block_cmd_disk_position_seek(CD_BLOCK_POSITION_TRACK(2, 1));
+/// @endcode
+extern int cd_block_cmd_disk_position_seek(uint32_t position);
 /// @brief Scans the disc in the given direction.
 /// @chip CD block, command 0x12 written to CR1-CR4
 /// @param scan_direction Scan direction, placed in CR1 low byte.

@@ -1242,9 +1242,10 @@ come on top of this (the SDK milestone's issues).
    projected by perspective (the distance whole or not) or by a shift, a face's back by its normal's z or by its
    normal times corner A, a face's depth the least, the greatest or the mean of its corners or the key before
    it, the near and far limits on its key with the near shifted for a near-clip face, and its command's words
-   (the attribute's, the texture's, one light's level, the depth cue's shift), every point placed and every word
-   of every command. Nine runs of 325 random models from a fixed seed, two of them with keys put on the limits.
-   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 30 must differ, and its
+   (the attribute's, the texture's, one light's level, the depth cue's shift), and the Gouraud tables a light and the
+   points' normals give (#933): every point placed and every word of every command and table. Fourteen runs of 585
+   random models from a fixed seed, three of them with keys put on the limits.
+   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 46 must differ, and its
    object must not be the original's. libsgl's models run over it (`sgl_list.py`), and `render_mesh_xform` doesn't
    use it, so the discs above are what they were:
 
@@ -2297,6 +2298,14 @@ python3 sdk/tests/video_play.py build/sdk --control busy
 python3 sdk/tests/video_play.py build/sdk --control pal
 ```
 
+**The Saturn's own movies** (`codec/film.h`, #936): a FILM file (.cpk), Cinepak pictures and PCM sound, played from the
+disc into the program's own buffer, for programs that already have them; SGL's CPK functions go through it. A new video
+is better served by `video_play.h`'s codec. The program calls `codec_film_vblank_in()` in each vertical blank and
+`codec_film_update()` once a frame, and shows each picture when it is due; `codec/cinepak.h` is the decoder alone.
+libsgl's `sgl_cpk.py` checks both against `spec/sgl/records/cpk.txt` and ffmpeg's decoder.
+`codec_bounds.py` gives both damaged pictures and headers: what is refused writes nothing, and nothing is written past
+the output's size (#936).
+
 A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what comes after it would be an address error.
 [`qoa_frames.py`](tests/qoa_frames.py) decodes good and malformed files on the SH-2 and on the host, and ends with
 `qoa_frames: passed`. So does its control, a libcodec without the check, which must take an address error on the disc:
@@ -2346,6 +2355,12 @@ doesn't: there is one pickup.
 
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.
+
+`scsp_sound_pcm_*` (#935) is that feed for a sound that is in the program's memory as it is: any length, 8 or 16 bits,
+at any address. `scsp_sound_pcm_play()` gives the samples, the slot and what to play them with;
+`scsp_sound_pcm_update()`, once a frame, copies the next ones and starts and ends it; `_playing`, `_change` (pitch, level
+and pan) and `_stop` do the rest. `scsp_sound_pitch_set()` changes any slot's pitch while it sounds.
+[`sgl_sound.py`](tests/sgl_sound.py) plays four such sounds through libsgl and finds every sample in the audio.
 
 [`audio_stream.py`](tests/audio_stream.py) (native only) plays a sound that loops, decoded by the master and by the
 slave, a voice that ends, and a play that is stopped. It reads the disc in five ways meanwhile, delays the program and

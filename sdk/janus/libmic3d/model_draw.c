@@ -2,9 +2,10 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      09-12-2026
- *    Modified:     22-12-2026 (0.4.0: the rotation given transposed, turned back once a model, #670)
+ *    Modified:     24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, model_gouraud_t, #933)
+ *                  22-12-2026 (0.4.0: the rotation given transposed, turned back once a model, #670)
  *                  21-12-2026 (0.3.1: the divider works while the points' x and y are turned, #928)
  *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, times the light
  *                  negated, #820)
@@ -112,11 +113,53 @@ model_points_place(const model_t *model, const model_view_t *view)
 	_points_place(model, view, _rows_matrix(view, &turned));
 }
 
+// Each point's level, from its normal and the light turned into the model's axes (model_gouraud_t). matrix is
+// _rows_matrix's, so its transpose is the turn back, which a view with its rotation given transposed holds already.
+static void
+_points_light(const model_t *model, const model_view_t *view, const fix16_mat43_t *matrix)
+{
+	const model_gouraud_t * const gouraud = view->gouraud;
+	const fix16_mat33_t *turn = &view->matrix->rotation;
+	fix16_mat33_t back;
+	fix16_vec3_t light;
+
+	if (matrix == view->matrix) {
+		fix16_mat33_transpose(&matrix->rotation, &back);
+		turn = &back;
+	}
+	fix16_mat33_vec3_mul(turn, gouraud->light, &light);
+
+	for (uint32_t k = 0; k < model->points_count; k++) {
+		gouraud->levels[k] = (uint8_t)light_level_one(fix16_vec3_dot(&light, &model->normals[k]), false);
+	}
+}
+
+// A drawn face's Gouraud table, in the caller's copy.
+static void
+_face_shade(const model_face_t *face, uint16_t table, model_gouraud_t *gouraud)
+{
+	if (table < gouraud->first) {
+		return;
+	}
+
+	const uint32_t place = (uint32_t)table - gouraud->first;
+	uint16_t * const colors = &gouraud->tables[place * MODEL_DEPTH_CUE_TABLE_WORDS];
+
+	for (uint32_t c = 0; c < MODEL_CORNERS; c++) {
+		colors[c] = gouraud->colors[gouraud->levels[face->corners[c]]];
+	}
+	if (place >= gouraud->count) {
+		gouraud->count = place + 1;
+	}
+}
+
 void
 model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)
 {
 	const model_attribute_layout_t * const layout = model->layout;
 	const model_point_t * const placed = view->placed;
+	const bool shaded = (view->gouraud != NULL) && (model->normals != NULL);
+	bool points_lit = false;
 	bool drawn = false;
 	uint16_t key = 0;
 	fix16_t depth = 0;
@@ -189,6 +232,13 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 
 			command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);
 			command[MODEL_WORD_SIZE] = _word(texture, model->texture_words_at + sizeof(uint16_t));
+		}
+		if (shaded && ((options & layout->gouraud) != 0)) {
+			if (!points_lit) {
+				_points_light(model, view, matrix);
+				points_lit = true;
+			}
+			_face_shade(face, _word(attribute, layout->grda_at), view->gouraud);
 		}
 		if (((options & layout->depth_cue) != 0) && (view->depth_cue != NULL)) {
 			const model_depth_cue_t * const cue = view->depth_cue;
