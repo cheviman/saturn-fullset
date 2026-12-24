@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.1
+Version:      0.9.2
 Created:      13-12-2026
-Modified:     24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
+Modified:     24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
+              24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
               24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
               24-12-2026 (0.8.2: size_report.py, #692)
               24-12-2026 (0.8.1: tools/tests' ctest projects too, #916; satvideo_jobs.py, #987)
@@ -223,6 +224,7 @@ def checks(args):
 		Check("docs --control (#44)", [PY, "sdk/docs/build.py", "--control", "--out", f"{B}/docs"]),
 		# #40: what a program of the last release would no longer find is named in CHANGELOG.md; its control: one change
 		# of each kind. It reads the release's tag (sdk.yml fetches the tags).
+		Check("assets_cc0", [PY, "sdk/tests/assets_cc0.py"]),
 		Check("api_changes (#40)", [PY, "sdk/tests/api_changes.py", "--out", f"{B}/api"]),
 		Check("api_changes --control (#40)", [PY, "sdk/tests/api_changes.py", "--control", "--out", f"{B}/api"]),
 		# #41: every C example of the public headers and the pages compiled with sh2eb-elf-gcc; its control: a function
