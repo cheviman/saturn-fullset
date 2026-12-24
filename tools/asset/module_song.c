@@ -740,7 +740,7 @@ cell_play(Player *p, unsigned number, const ModuleCell *cell)
 	}
 	const ModuleInstrument *in = instrument_of(p, c->instrument);
 	int note = cell->note >= 1 && cell->note <= MODULE_NOTES ? cell->note - 1 : -1;
-	const int asked = note;
+	int asked = note;	// the note as the cell has it, before the instrument's map
 	unsigned sample = c->instrument;
 	if (note >= 0 && p->m->has_instruments) {
 		sample = in ? in->sample[note] : 0;
@@ -753,7 +753,7 @@ cell_play(Player *p, unsigned number, const ModuleCell *cell)
 		const unsigned now = p->m->has_instruments ? (in ? in->sample[v->played] : 0) : c->instrument;
 		if (v->sounding && now != v->sample && now != 0) {
 			if (kind == MODULE_IT) {
-				note = (int)v->played;
+				note = asked = (int)v->played;
 				sample = now;
 				s = sample_of(p, sample);
 				note = in ? in->note[v->played] : note;

@@ -290,6 +290,10 @@ _HIGH = {"name": "high", "data": make_module.sine(128, 16, 20000), "bits": 16, "
 case("xm samples by note", xm([c(60, 1), R, c(72, 1), R, c(59, 1), R], samples=[_TONE, _HIGH], instrument={"map": [0] * 60 + [1] * 36}))
 case("it samples by note", it([c(60, 1), R, c(72, 1), R, c(59, 1), R], samples=[_TONE, _HIGH],
 	instrument={"map": [(n, 1) if n < 72 else (n - 5, 2) for n in range(120)]}))
+# An instrument alone, twice, each with another sample: the note goes on in the new one.
+for name, instruments in (("instruments", [{"name": "tone", "sample": 1}, {"name": "high", "sample": 2, "pps": 16, "ppc": 60}]), ("samples", None)):
+	case(f"it {name} alone, one after another", make_module.it_bytes([_TONE, _HIGH],
+		[one([c(60, 1), R, c(None, 2), R, c(None, 1), R, c(None, 2), R])], (0,), instruments))
 for kind, make in (("mod", mod), ("xm", xm), ("s3m", s3m), ("it", it)):
 	tone = {"name": "tone", "data": TONE8 if kind == "mod" else TONE16, "bits": 8 if kind == "mod" else 16, "loop": (0, 128)}
 	four = make_module.mod_bytes if kind == "mod" else getattr(make_module, f"{kind}_bytes")

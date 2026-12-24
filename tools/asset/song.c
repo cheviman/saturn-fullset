@@ -161,8 +161,9 @@ be32_read(const uint8_t *p)
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | (uint32_t)p[3];
 }
 
-// The bytes an event takes, with the WAITs before it when its delta is more than a delta holds (scsp/song.h).
-static uint32_t
+// The bytes an event takes, with the WAITs event_put() writes before it when its delta is more than a delta holds
+// (scsp/song.h).
+static uint64_t
 event_bytes(uint32_t delta, uint8_t op)
 {
 	uint32_t size = SCSP_SONG_EVENT_SIZE;
@@ -171,7 +172,7 @@ event_bytes(uint32_t delta, uint8_t op)
 	} else if (op == SCSP_SONG_OP_PITCH || op == SCSP_SONG_OP_LEVEL) {
 		size = SCSP_SONG_CHANGE_SIZE;
 	}
-	return (delta / (SCSP_SONG_DELTA_MAX + 1)) * SCSP_SONG_EVENT_SIZE + size;
+	return (uint64_t)(delta > SCSP_SONG_DELTA_MAX ? (delta - 1) / SCSP_SONG_DELTA_MAX : 0) * SCSP_SONG_EVENT_SIZE + size;
 }
 
 // Writes an event's delta, with a WAIT before it for each SCSP_SONG_DELTA_MAX it holds past the first, and its op
@@ -195,8 +196,8 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 {
 	// The layout (scsp/song.h): the header, the zone table, the events, then the points.
 	const uint32_t zones_off = SCSP_SONG_HEADER_SIZE;
-	const uint32_t events_off = zones_off + (uint32_t)song->zone_count * SCSP_SONG_ZONE_SIZE;
-	uint32_t events_size = 0;
+	const uint64_t events_at = zones_off + (uint64_t)song->zone_count * SCSP_SONG_ZONE_SIZE;
+	uint64_t events_size = 0;
 	uint32_t prev = 0;
 	for (size_t i = 0; i < song->event_count; i++) {
 		events_size += event_bytes(song->events[i].time - prev, song->events[i].op);
@@ -208,17 +209,25 @@ song_image(const Song *song, const Sf2 *sf2, uint8_t **image, uint32_t *size)
 	if (!offsets) {
 		return 1;
 	}
-	uint32_t total = events_off + events_size;
+	uint64_t sum = events_at + events_size;
 	for (size_t i = 0; i < song->zone_count; i++) {
 		const size_t owner = song_points_owner(song, i);
 		if (owner == i) {
-			offsets[i] = total;
+			offsets[i] = (uint32_t)sum;
 			// An 8-bit sample's points may be odd, and what comes after it starts even (scsp/song.h).
-			total += (song->zones[i].count * song_point_bytes(&song->zones[i]) + 1) & ~1u;
+			sum += ((uint64_t)song->zones[i].count * song_point_bytes(&song->zones[i]) + 1) & ~(uint64_t)1;
 		} else {
 			offsets[i] = offsets[owner];
 		}
 	}
+	// The image's offsets and size are longs; the sound RAM ends far below, and what is over it is only warned of.
+	if (sum > INT32_MAX) {
+		fprintf(stderr, "satasset: the song takes %.0f MB: the sound RAM has %u KB\n", (double)sum / (1024 * 1024),
+			(unsigned)(SCSP_SOUND_RAM_SIZE / 1024));
+		free(offsets);
+		return 1;
+	}
+	const uint32_t events_off = (uint32_t)events_at, total = (uint32_t)sum;
 	uint8_t *img = calloc(total, 1);
 	if (!img) {
 		free(offsets);
