@@ -6,9 +6,10 @@ Description:  Runs libmic3d's test disc on both SH-2's (sdk/tests/mic3d/dual.c; 
               the VDP1 VRAM each step's two frames leave (equal, or not on --stale), the last step's hash
               against FNV-1a over the dump's VDP1 VRAM, the split's speedup, and the two hashes the console's
               photo is compared with (against the console's own with --console).
-Version:      0.3.1
+Version:      0.4.0
 Created:      27-11-2026
-Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.4.0: --deferred, #884),
+              16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               08-12-2026
 Author:       Sebastian Toyos
 
@@ -28,7 +29,10 @@ over every step's master-alone hash) are printed as info:. --console checks them
 (CONSOLE): its discs were built at 904837ad (SAROO, 08-12-2026), after #381 moved the clear polygon's first row
 into the lists; a disc whose libmic3d or clear polygon draws other lists isn't compared.
 
-    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--console] [--out FOLDER] [emulator options]
+--deferred runs a disc of #884's scenes, whose faces are cut, drawn as pieces or turned, which only the master can work
+out: it prints how many of the slave's faces a frame it leaves, and the split's time isn't judged.
+
+    py sdk/tests/mic3d/dual.py <mic3d_dual.cue> [--stale] [--deferred] [--console] [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -118,6 +122,8 @@ def main():
 	parser = argparse.ArgumentParser(description="libmic3d's test disc on both SH-2's: the record's checks against the dump's VDP1 VRAM.")
 	parser.add_argument("cue", help="the mic3d_dual.cue (or mic3d_dual_stale.cue with --stale)")
 	parser.add_argument("--stale", action="store_true", help="run the control disc, whose slave doesn't purge its job")
+	parser.add_argument("--deferred", action="store_true",
+		help="a disc of the faces the slave leaves to the master (mic3d_dual_cut, _pieces, _turned)")
 	parser.add_argument("--console", action="store_true",
 		help="check the first and fold hashes against the console's (a disc built at 932bde8)")
 	parser.add_argument("--out", metavar="FOLDER", help="build and run in this folder and keep it")
@@ -280,7 +286,15 @@ def main():
 			sum_alone += alone
 			sum_split += split
 			sum_slave += slave
-		if not args.stale:
+		if args.deferred:
+			# The scenes the slave leaves to the master (#884): what split saves there is what is read, whatever it is.
+			deferred, joined = struct.unpack_from(">2I", vram2, off + h["DUAL_W_DEFERRED"] * 4)
+			print(f"info: the slave left {deferred / h['DUAL_STEPS']:.1f} faces a frame to the master and worked out "
+				f"{joined / h['DUAL_STEPS']:.1f}; split faster in {faster} of {h['DUAL_STEPS']} steps")
+			if deferred == 0:
+				print("FAIL: no face left to the master")
+				failed = True
+		elif not args.stale:
 			if faster * 4 < h["DUAL_STEPS"] * 3:
 				print(f"FAIL: split faster in only {faster} of {h['DUAL_STEPS']} steps")
 				failed = True

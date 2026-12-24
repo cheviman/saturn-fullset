@@ -31,9 +31,10 @@
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random.
-# Version:      0.19.0
+# Version:      0.20.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.19.0: the hide discs, #702),
+# Modified:     24-12-2026 (0.20.0: the deferred faces' discs, #884),
+#               24-12-2026 (0.19.0: the hide discs, #702),
 #               24-12-2026 (0.18.0: the level discs, #705),
 #               24-12-2026 (0.17.0: the cull discs, #870),
 #               18-12-2026 (0.16.1: mic3d_dual_stale splits the points alone, #871)
@@ -308,6 +309,22 @@ saturn_add_disc(mic3d_dual
 	LIBRARIES mic3d
 	IP_TITLE "SATURN-FULLSET MIC3D DUAL"
 )
+
+# The scenes whose faces the slave leaves to the master (#884): cut by the near and guard planes, drawn as pieces, and
+# unlit Gouraud faces turned, dual.h's DUAL_SCENE_*. dual.py checks them as mic3d_dual and prints how many.
+foreach(_case IN ITEMS "mic3d_dual_cut 1" "mic3d_dual_pieces 2" "mic3d_dual_turned 3")
+	separate_arguments(_case)
+	list(GET _case 0 _name)
+	list(GET _case 1 _scene)
+	saturn_add_disc(${_name}
+		SOURCES dual.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D DUAL"
+	)
+	target_compile_definitions(${_name} PRIVATE MIC3D_DUAL_SCENE=${_scene})
+	# slave.h, libmic3d's internal header
+	target_include_directories(${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d")
+endforeach()
 
 # The control of the split's coherence (#115): mic3d_dual with the job system's cpu_job.c (libjanus, #49) built into
 # the program without the slave's purge of a job's argument block, which is libmic3d's job for the slave's half of

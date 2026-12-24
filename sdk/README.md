@@ -1463,6 +1463,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    ```
 
+   The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
+   draws, one drawn as pieces (`render_subdivide_set`), and an unlit Gouraud face libmic3d turns, which take pieces,
+   commands or tables from the master's pools. Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as
+   the scene allows, and `--deferred` prints how many are left: on the native (24-12-2026), `mic3d_dual_cut` 26.0 faces
+   a frame of 175.0 (14,178 us alone, 12,330 split, 1.15), `mic3d_dual_pieces` 240.0 of 240.0 (120,444 and 124,105,
+   0.97) and `mic3d_dual_turned` 33.1 of 214.4 (7,094 and 6,713, 1.06). `demo3d` leaves 2. The lists of the two are
+   equal in 32 of 32 steps:
+
+   ```
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --deferred
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_pieces.cue --deferred
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_turned.cue --deferred
+   ```
+
    `tests/chipcheck.py` holds what both scripts share: the `scene.h` reader, the frame check's run, the
    masked memory compare and the walk of a VDP1 command list.
 
