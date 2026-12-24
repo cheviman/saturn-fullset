@@ -23,8 +23,10 @@ compiled with that sample's sizes, and so the samples build at once.
 What is checked for each sample:
 - its makefile, up to convert_binary (0.bin), ends well: its sources compile and link with its own flags;
 - the linked ELF has no undefined symbol: the link line has no --no-undefined of ours, so it is read, not assumed;
-- with --boot, its disc runs, its last frame isn't of one colour, and in the last frames the VDP2's registers still go
-  by the transfer libsgl starts only after a slSynch (system.c's SGL_REGS_LEVEL): the program is in its own main loop.
+- with --boot, its disc runs, its last frame isn't of one colour, and in the last frames libsgl's step at each V-blank-out
+  still comes (its write of FBCR, #582): a function of slIntFunction's that ends past the V-blank-out loses it, and
+  slSynch never returns (#1006). The smooth teapot did that, title and all, until #933, and passed while what was counted
+  was the VDP2's transfer at the V-blank-in, which goes on.
   The frames are written side by side to sheet.png to be looked at: what they should show isn't checked here (#934).
   A sample whose main returns after one picture (RETURNS) has only its frame checked;
 - with --boot, the sound of the samples that play one (SOUNDS) is the file's, by the default #935 has in
@@ -87,7 +89,7 @@ SOUND_FOLDERS = ("DRV", "DSP")
 # (shared.mk's PREGAP).
 SECTOR = 2352
 MUSIC = (".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a", ".wma")
-# The samples whose main returns once their picture is up: no slSynch after it.
+# The samples whose main returns once their picture is up: nothing runs after it.
 RETURNS = ("Debug - Print",)
 # What a sample plays without a button pressed, in its order: the file, what ffmpeg must be told of one with no header
 # (GUN.PCM's format is the sample's own RawPcm line), and whether each side has the two channels added. The CD's do: the
@@ -127,14 +129,13 @@ BUILT = shutil.ignore_patterns("*.o", "BuildDrop", "0.bin", ".git")
 
 # A program is reached near frame 855 (#832) and the slowest of #932's 25 shows its picture well before this.
 FRAMES = 1500
-# The frames before the last whose accesses are read, and the fewest slSynch transfers in them: SRL_FRAMERATE is at most
-# a few fields a frame.
+# The frames before the last whose accesses are read, and the fewest V-blank-outs with libsgl's step in them: all but the
+# two that the first and the last frame may cut.
 EVENTS_FRAMES = 16
-SYNCHS_MIN = 2
-# D2EN, the SCU's DMA level 2 enable register (SCU User's Manual, 3.2: 25FE0050H), in the 27 bits --events prints.
-D2EN = 0x05FE0050
-D2EN_ENABLE = 0x100
-ACCESS = re.compile(r"ev w\d a=([0-9a-f]+) v=([0-9a-f]+) ")
+STEPS_MIN = EVENTS_FRAMES - 2
+# FBCR, VDP1's frame buffer change register (ST-013-R3, 4.2: 25D00002H), in the 27 bits --events prints.
+FBCR = 0x05D00002
+ACCESS = re.compile(r"ev w\d a=([0-9a-f]+) ")
 
 # The file --control takes out of libsgl.a and the name every sample must miss then.
 CONTROL_SOURCE = "gfs.c"
@@ -366,16 +367,12 @@ def boot(args, run, name, sample, kit, folder):
 	code, lines, stderr = framecheck.run_emulator(run, cue, frames, png, extra_args=extra)
 	if code != 0:
 		return f"the emulator exited {code}: {(stderr.splitlines() or lines or [''])[-1]}", ""
-	synchs = 0
-	for line in lines:
-		access = ACCESS.match(line)
-		if access and int(access.group(1), 16) == D2EN and (int(access.group(2), 16) & D2EN_ENABLE) != 0:
-			synchs += 1
+	steps = sum(1 for access in map(ACCESS.match, lines) if access and int(access.group(1), 16) == FBCR)
 	width, height, rgba = framecheck.read_rgba(png)
 	colours = len({bytes(rgba[i:i + 4]) for i in range(0, len(rgba), 4)})
-	detail = f"{synchs} slSynch transfers in the last {EVENTS_FRAMES} frames, {width}x{height}, {colours} colours"
-	if synchs < SYNCHS_MIN and name not in RETURNS:
-		return f"not in its main loop: {detail}", detail
+	detail = f"libsgl's step in {steps} of the last {EVENTS_FRAMES} V-blank-outs, {width}x{height}, {colours} colours"
+	if steps < STEPS_MIN and name not in RETURNS:
+		return f"it stopped: {detail}", detail
 	if colours < 2:
 		return f"a frame of one colour: {detail}", detail
 	if name in SOUNDS:

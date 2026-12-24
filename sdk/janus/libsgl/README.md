@@ -2,7 +2,7 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.30.0
+	Version:      0.31.0
 	Created:      28-11-2026
 	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
@@ -39,6 +39,8 @@
 	              24-12-2026 (0.29.0: the folders and the open files of GFS, slPutPolygonX's Gouraud shading, slDec2Hex
 	              and slCurColor, #933; the SMPC's writes of a frame and of slInitSystem's call, #486; the movies, #936)
 	              24-12-2026 (0.30.0: the CD block's drive and the sound, #935)
+	              24-12-2026 (0.31.0: the registers every SynchConst V-blank-ins and slGouraudTblCopy by DMA, #933; the
+	              level of the CD's sound, #1005; SaturnRingLib's 39 samples linked and booted, #935, #936)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -283,6 +285,7 @@ py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
 py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
 py sdk/tests/sgl_cdc.py <reference>             (its controls run with it)
 py sdk/tests/sgl_sound.py <reference>           (its controls run with it)
+py sdk/tests/sgl_level.py <reference>           (its control runs with it)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -310,15 +313,18 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   format, and with it GNU ld (2.44) opens an ELF archive and takes no member of it, without a word: every name stays
   undefined. The script sets the target back to `elf32-sh` for its libraries. They are in `LIB/janus/`, since
   `libsgl.a` beside `LIBSGL.A` would be the same file on Windows and macOS.
-- `sdk/tests/srl_link.py` links the 31 samples whose functions are all here, each with its own makefile, and with
-  `--boot` runs their discs: #932's 25 link and reach their main loop (Windows, 21-12-2026). The six #933 added haven't
-  been linked yet: their functions are checked against `spec/`'s records alone (`sgl_gfs.py`, `sgl_gouraud.py`). The
-  frames are to be looked at; whether they equal Sega's SGL's is #934.
+- `sdk/tests/srl_link.py` links the 39 samples (SaturnRingLib 796552f), each unchanged and with its own makefile, and with
+  `--boot` runs their discs: all reach their main loop and show their picture on the native (24-12-2026), but the one
+  below. The frames are to be looked at; whether they equal Sega's SGL's is #934. They link on Linux and on macOS too.
 - `VDP2 - RBG0 Rotation Parameters` runs and shows only its back screen: with `K_FIX` the plane reads its coefficients
   from the start of slMakeKtable's table, the transparent ones, and not around its middle (#947).
-- The other 8 have sound (#935; `VDP1 - Cinepak` has movies too, #936). The functions are here but the six below, and
-  the folder has Janus's sound driver in `LIB/janus/sound-driver.a`, which only a program that calls them takes. None has
-  been linked yet, so which ones call one of the six isn't known. DRV/ and DSP/, Sega's driver and its data, aren't made.
+- The samples with sound (#935; `VDP1 - Cinepak` has a movie too, #936) take Janus's sound driver from
+  `LIB/janus/sound-driver.a`; one that doesn't call it doesn't. `DRV/` and `DSP/` have a line of ours by the names of
+  Sega's driver, map and DSP program: `srl_sound.hpp` starts the sound only if the disc has the files. With `--boot` the
+  sound of the four that play one without a button is compared with the file they play, piece by piece.
+- `Debug - Print` shows `%i`, `%3d`, `%03d` and `%08X` unlike what it expects: SaturnRingLib's own `snprintfEx` has no
+  such formats. The CD's sound comes out with both channels on both sides: the samples set the level and not the pan,
+  which is the middle for both with SGL too (`records/snd.txt`).
 - The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the test makes its discs with `satdisc`.
 
 ## Where it stands (24-12-2026)
@@ -334,11 +340,11 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
 | cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
-| sound | 15 | 9 (SND_Init, SND_ChgMap, SND_SetCdDaLev, SND_SetCdDaPan, slInitSound, slPCMOn, slPCMOff, slPCMParmChange, slPCMStat) | SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl and SND_GetAnlHzVl (the values with sound), SND_ChgEfct (what it does) and SND_MoveData (its place) aren't measured |
+| sound | 15 | 15 | none; SND_MoveData and SND_ChgEfct take data for Sega's driver and leave it (`SGL exception:`); the values of SGL's analysis with sound aren't measured (`//?`, #1004), ours are the samples' mean absolute value |
 | cinepak | 19 | 19 | none; the sound at another speed (CPK_SetSpeed's third argument) isn't measured and there is none (`//?`) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
-  them. SaturnRingLib's 39 samples compile against it, and 25 link and reach their main loop (below).
+  them. SaturnRingLib's 39 samples compile against it, link and run (above).
 - The functions come module by module, from `spec/sgl/<module>.md`:
   - **math** (`math.c`, `math_internal.h`, `sine_table.inc`): 23 of its 25. On the native, `py
     sdk/tests/sgl_math.py <reference>` gives 23 of math.md's 30 cases word for word (the stack, get, load,
@@ -595,3 +601,6 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     and not in DISDL; a stereo sound's two channels are on the other slot of the two; and slPCMOff and slPCMParmChange
     return true, where SGL leaves an address. The rule from level and pan to the registers is the one that gives all of
     the record's values, and which half of a stereo sound is the left one is deduced (`//?`).
+    The analysis (SND_StartVlAnl) is Janus's meter in the SCSP's DSP (`scsp/cd_level.h`, #1005), with three bands of each
+    side, 150, 1000 and 5600 Hz, over 16 ms. `py sdk/tests/sgl_level.py <reference>` measures sines of known level and
+    frequency, different in each channel, against the arithmetic; its control never starts the analysis.
