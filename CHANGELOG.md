@@ -272,6 +272,15 @@ project by itself, and only lists the other entries of Changed and Removed.
   for on the disc.
 - libsgl: the level of the CD's sound, SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl and SND_GetAnlHzVl, and
   SND_MoveData and SND_ChgEfct, which leave what is for Sega's driver (#935, #1005).
+- `sdk/tests/console_probes`: discs whose screen answers what only a console can, for a photo, each with a control
+  that fails on the native: `dma_vdp2` (#808), `dma_vblank` (#814), `list_clear` (#844), `srca_align` (#965),
+  `hires_clear` (#589), `zone_cost` (#712), `blocking_read` and `boot_size_113` to `_911` (#915), `blocking_read_ask`
+  (#963).
+- `demo3d.py --layouts` takes `--against`, another disc of the folder on the same orders; `demo3d_area` and
+  `demo3d_lists_area` purge the slave's cache by area (#882).
+- Test discs for a console's photo: `vblank_late_console` (#1011), `perf_meter_times_console_walks` (#605), and
+  `smpc_race`'s counts on its screen (#556).
+- `sdk/tests/placement.py` links a disc again when `saturn_assets` converts its files (#700).
 
 ### Changed
 
@@ -502,6 +511,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   every SynchConst V-blank-ins, as SGL's (#933). In vdp_frame it is an option, `regs_each`, off by default.
 - libsgl: slGouraudTblCopy copies with the SCU's DMA. With a thousand tables, inside slIntFunction's function, the
   CPU's copy ran past the V-blank and slSynch never returned (#933).
+- `samples/hires`: the nearest polygons were missing, since the frame buffers changed before the VDP1 ended the list;
+  the sample is in the variable interval. `hires_auto` and `hires_low_auto` keep the old one, as the control (#417).
 
 ## 0.1.0 (20-12-2026)
 

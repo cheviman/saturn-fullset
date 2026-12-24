@@ -17060,3 +17060,31 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
   | **All** | 5,280 | 468 | 3,104 | 8,852 |
 
   #870's variables are a mesh_t's sphere, 16 bytes for each of the benchmark's 112 meshes. #702's are the 1,384 bytes of the occluders' and portals' state, which every program that draws a mesh has, with or without one.
+
+### The console's probes: one screen a question, and a control that fails (#808, #814, #844, #965, #589, #712, #915) (24-12-2026)
+- Each is a disc of `sdk/tests/console_probes` with its rows on the screen, the same ones on the SCI, and a `_control` disc with its reading spoiled; `console_probes.py` runs both on the native and fails if the control passes. What the native answers is a reading to have beside the console's, not what the console must give.
+- The native, 24-12-2026, chevoz 29c9953e:
+  - `dma_vdp2` (#808): every word right; 19 ticks of 8 cycles for 64 bytes, 273 for 8 KB, 48 for 1 KB of colour RAM, 18 for the registers.
+  - `dma_vblank` (#814): the transfer starts within 19 ticks of the blank on the three levels and copies its 120 of 120; its end bit is never seen in IST, and its end handler runs 29 ticks after the V-blank-in's.
+  - `list_clear` (#844): over a list without one, a clear of rows 179 to 223 costs 17,952 cycles and of the whole buffer 89,120.
+  - `srca_align` (#965): 0 dots wrong at every offset. OutRunners' photos say otherwise of the console.
+  - `hires_clear` (#589): a draw clears 704 x 480 whole in 415,456 cycles, just under its field; 320 x 224 in 90,176.
+  - `zone_cost` (#712): a write to CS0 1.5 cycles, an empty zone 2.0 to 2.3, and 16 to 32 cycles over the table's lengths.
+  - `blocking_read` (#915): 512 KB in 1,712 to 1,714 ms with the V-blank-in's callback in every field (102 or 103 of 102); 0 of 102 with the interrupts masked. One `fread()` of the same 1,755 ms: the 34.3 s of before #911 are gone.
+  - `boot_size` (#915): `main()` at frame 849 up to 604 KB, 865 at 706, 885 at 808 and 906 at 911.
+- `//?` The console, for all of them: `dma.h`, `vdp_frame.c`, `profile.h` and the skill's `game-structure.md` name the probe that each question waits for, and Janus isn't changed on a guess.
+
+### A read that knows how many sectors are ready, on a drive as fast as a SAROO (#963) (24-12-2026)
+- `blocking_read_ask` is `blocking_read` over the read of before #963. On chevoz's build with a drive seven times as fast: 273 ms against 260 for 512 KB, and `fread()` 282 against 269, some 50 us a sector. On the console's drive the native gives both the same. `//?` The SAROO itself.
+
+### The slave's whole purge stays (#882) (24-12-2026)
+- Purging by area what a mesh's faces read keeps the lines of the slave's code, and costs a store a line: on 4 placements of the native the slave takes 3.622 ms a frame against 3.518, slower in 4 of 4, and the master 7.617 against 7.676, faster in 2 of 4. The lists are the same 120. `//?` The console: `demo3d_area` beside `demo3d`.
+
+### The master alone before and after #871, two discs of that day (#879) (24-12-2026)
+- demo3d of 71c4aaf8a, which has the means' row, started on the master alone (`-DDEMO_START_MASTER`), over its own libmic3d and over 49602450c's, the last one before #871; nothing else differs. On today's native: 15.157 ms a frame before and 16.186 after, 6.8 % more. #880's `--layouts` has since shown that the functions' order alone moves today's code by 3.7 %, so a console's gap of that size is placement too. `//?` The console's two `LOOP` rows.
+- How they were made: `git archive` of both commits, `demo3d` alone in `sdk/CMakeLists.txt`, the host tools of that day. No commit keeps them.
+
+### hires was cut by the automatic interval, and the native shows it (#417) (24-12-2026)
+- The VDP1 takes 28.1 ms for hires's list and 21.6 for hires_low's (chevoz 29c9953e). In Janus's automatic interval the frame buffers changed before the end, and the nearest polygons, the list's last, were missing: in the native's frames 2401 to 2406 as in the console's photo of 21-12-2026. With the variable interval the whole list is drawn, one each 3 fields, 20 frames a second.
+- #890 had left hires in the automatic interval because its picture is still, so a list sent late mixes nothing. A list cut short is another fault, and list_race.py doesn't count it: a drawing that never ends is no drawing in `--zones`.
+- `hires_auto` and `hires_low_auto` are the sample as it was, the control. `//?` The console with the new one.
