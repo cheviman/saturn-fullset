@@ -3171,6 +3171,7 @@ each must reach its end with its rows, and its `_control` disc, the same one wit
 |---|---|---|
 | `dma_vdp2` | whether the SCU's DMA reads the VDP2 (#808): 8 KB of VRAM, colour RAM and the registers against the CPU's reads; the control is the 64 bytes of VRAM the console already read right. `ok` and `bad` are long words, `kept` the ones never written | every row `bad 0`: 19 ticks of 8 cycles for 64 bytes, 273 for 8 KB |
 | `dma_vblank` | when a DMA level armed with the V-blank-in start factor starts (#814), on the three levels: the ticks after the blank at which IST, the level in DSTA and its end show, the handlers' ticks, and how many of four blanks a level armed once served; the control is a level that is on and never started | the level is working at the blank's first read and in the V-blank-in handler, ends 29 ticks after that handler, 4 of 4 blanks, all 480 bytes |
+| `list_clear` | what the polygon that clears the frame buffer at a VDP1 list's head costs (#844): the same 32 squares with none, with libgame2d's of today (the rows the blank's erase doesn't reach), with one over the screen and with two, timed to CEF beside the V blank's length; the control is that the second one costs what the first did | cycles over none: 17,952 for rows 179 to 223, 89,120 for the screen; the blank is 66,632 |
 
 ### Each SH-2's cache, and what the other CPU writes
 

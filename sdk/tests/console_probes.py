@@ -36,6 +36,8 @@ PROBES = {
 	"dma_vdp2": ("#808", (r"vram 64B end ok 16 bad 0 ", r"vram 8KB ", r"cram 64B ", r"cram 1KB ", r"regs 12B ")),
 	"dma_vblank": ("#814", tuple(r"level %d blank at \d+" % level for level in range(3))
 		+ (r" ist -?\d+ dma \d+ to \d+ end -?\d+", r"control: dma -1 end -1 copied 0$")),
+	"list_clear": ("#844", (r"none +\d+ +\d+ over none 0", r"cover +\d+ +\d+ over none [1-9]",
+		r"full +\d+ +\d+ over none [1-9]", r"the V blank \d+")),
 }
 
 
