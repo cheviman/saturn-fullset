@@ -719,9 +719,10 @@ static const char *check_entries(const char *names, const char *details, const c
 		}
 	}
 	if (next_line(&detail_at, &detail)) { why = "its listing can't be read"; goto out; }
-	/* A file unpacked "under" a link would be written where the link points. A zip's links aren't told from its files
-	   in the listing, so nothing is under anything but a folder; and a name comes once, or a file could be written
-	   through the link that had it. */
+	/* A file unpacked "under" a link would be written where the link points: cmake -E tar does it on Linux (3.28.3,
+	   24-12-2026). So nothing is under anything but a folder; and a name comes once, or a file could be written
+	   through the link that had it. A zip's link made on Windows' side of the format (system byte 0) is listed as a
+	   file, and cmake writes it as one: check_tree finds it. */
 	qsort(entry, count, sizeof(*entry), by_name);
 	for (size_t i = 1; i < count; i++) {
 		const archive_entry *before = &entry[i - 1], *this = &entry[i];
