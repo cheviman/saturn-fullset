@@ -40,6 +40,8 @@ PROBES = {
 		r"full +\d+ +\d+ over none [1-9]", r"the V blank \d+")),
 	"srca_align": ("#965", tuple(r"%s +%s +0( +\d+){3}$" % (mode, kind) for mode in ("4bank", "4lut", "8bank", "16rgb")
 		for kind in ("nrm", "scl"))),
+	"hires_clear": ("#589", (r"320x224 clear left +0 +\d+$", r"704x480 clear left ", r"8bit field 0  left ",
+		r"8bit field 1  left ", r"704x480 none  left 131072 ")),
 }
 
 
