@@ -3,15 +3,18 @@
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-11-2026
- *    Modified:     24-12-2026 (0.2.0: baseColorTexture and its TEXCOORD, #699; a node's rotation, which turned by a
+ *    Modified:     24-12-2026 (0.2.1: every size, offset, count and index is a whole number in range, and a view and an
+ *                  accessor are checked against what they are in without a sum that can wrap, #957)
+ *                  24-12-2026 (0.2.0: baseColorTexture and its TEXCOORD, #699; a node's rotation, which turned by a
  *                  matrix that was no rotation)
  *    Author:       Sebastian Toyos
  *
  *    Written from the Khronos glTF 2.0 specification; no other reader's code was read.
  */
 
+#include <limits.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -38,6 +41,11 @@
 
 // The primitive mode for triangles (glTF 2.0 specification, Meshes).
 #define GLTF_MODE_TRIANGLES 4
+
+// The most a size, an offset or a count of the file may be: 2 GB less a byte, an int's most. This reader's own bound.
+#define GLTF_SIZE_MAX 2147483647.0
+// The most triangles, whose array doubles inside an int. This reader's own bound.
+#define GLTF_TRIANGLES_MAX (1 << 30)
 
 // The base64 alphabet value of a character, -1 when not in the alphabet.
 static int
@@ -78,7 +86,8 @@ base64_decode(const char *in, int in_len, uint8_t **out, int *out_len)
 		if (i >= in_len) {
 			break;
 		}
-		int v[4];
+		// What a group cut short lacks is as '='.
+		int v[4] = { -2, -2, -2, -2 };
 		int cnt = 0;
 		while (cnt < 4 && i < in_len) {
 			if (in[i] == '=') {
@@ -87,11 +96,18 @@ base64_decode(const char *in, int in_len, uint8_t **out, int *out_len)
 			} else {
 				int x = b64_val(in[i]);
 				if (x < 0) {
+					free(*out);
+					*out = NULL;
 					return -1;
 				}
 				v[cnt++] = x;
 				i++;
 			}
+		}
+		if (v[0] < 0 || v[1] < 0 || (v[2] < 0 && v[3] >= 0)) {
+			free(*out);
+			*out = NULL;
+			return -1;
 		}
 		uint8_t bytes[3];
 		int bc = 0;
@@ -343,10 +359,13 @@ typedef struct {
 	size_t stride;
 } BufferView;
 
-// An accessor (glTF 2.0 specification, Accessors).
+// An accessor (glTF 2.0 specification, Accessors), checked when it is read (read_accessor): its elements 0 to count - 1 are
+// inside its bufferView, and that inside its buffer.
 typedef struct {
-	int bufferView;
-	size_t offset;
+	int buffer;
+	size_t offset;        // of element 0, from the buffer's start
+	size_t stride;        // from one element to the next
+	size_t component;     // a component's bytes
 	int componentType;
 	int count;
 	int components;
@@ -415,17 +434,55 @@ fail(const char *path, const char *fmt, ...)
 	return 1;
 }
 
+// A JSON number as a size: whole, not negative and GLTF_SIZE_MAX at most, so a cast can't change it and two of them
+// multiplied, and a third added, fit in 64 bits. Returns 0, or 1 when the item is none.
+static int
+size_of(const cJSON *item, size_t *out)
+{
+	if (!cJSON_IsNumber(item)) {
+		return 1;
+	}
+	double v = item->valuedouble;
+	if (!(v >= 0.0 && v <= GLTF_SIZE_MAX) || floor(v) != v) {
+		return 1;
+	}
+	*out = (size_t)v;
+	return 0;
+}
+
+// A JSON number as an index into count things; -1 when it is no number, or none of theirs.
+static int
+index_of(const cJSON *item, int count)
+{
+	size_t v;
+	return size_of(item, &v) || v >= (size_t)(count > 0 ? count : 0) ? -1 : (int)v;
+}
+
+// The size name of item i of the model's what: 0 when it isn't there and needn't be.
+static int
+size_field(const char *path, const char *what, int i, const cJSON *object, const char *name, int needed, size_t *out)
+{
+	const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+	*out = 0;
+	if (!item) {
+		return needed ? fail(path, "%s %d: no %s", what, i, name) : 0;
+	}
+	if (size_of(item, out)) {
+		return fail(path, "%s %d: %s is not a whole number from 0 to %.0f", what, i, name, GLTF_SIZE_MAX);
+	}
+	return 0;
+}
+
 // Loads buffer index from its JSON object; the data is independently allocated.
 static int
 load_buffer(GltfState *s, int index, const cJSON *buf)
 {
 	const cJSON *uri_item = cJSON_GetObjectItemCaseSensitive(buf, "uri");
 	const char *uri = (uri_item && cJSON_IsString(uri_item)) ? uri_item->valuestring : NULL;
-	const cJSON *len_item = cJSON_GetObjectItemCaseSensitive(buf, "byteLength");
-	if (!len_item || !cJSON_IsNumber(len_item)) {
-		return fail(s->path, "buffer %d: no byteLength", index);
+	size_t byteLength;
+	if (size_field(s->path, "buffer", index, buf, "byteLength", 1, &byteLength)) {
+		return 1;
 	}
-	size_t byteLength = (size_t)len_item->valuedouble;
 
 	uint8_t *data = NULL;
 	size_t size = 0;
@@ -494,22 +551,15 @@ load_buffer(GltfState *s, int index, const cJSON *buf)
 // Reads element i of a vector accessor into out, acc->components numbers: floats, or unsigned integers as the part of
 // their type's range they are, 0 to 1 (glTF 2.0 specification, Accessors: normalized). Returns 0 or 1.
 static int
-read_vector(GltfState *s, const Accessor *acc, int i, double *out)
+read_vector(const GltfState *s, const Accessor *acc, int i, double *out)
 {
 	if (i < 0 || i >= acc->count) {
 		return 1;
 	}
-	const BufferView *bv = &s->bufferViews[acc->bufferView];
-	const Buffer *buf = &s->buffers[bv->buffer];
-	size_t each = acc->componentType == GLTF_COMPONENT_UINT8 ? 1 : acc->componentType == GLTF_COMPONENT_UINT16 ? 2 : 4;
-	size_t elem = each * (size_t)acc->components;
-	size_t stride = bv->stride ? bv->stride : elem;
-	size_t off = bv->offset + acc->offset + (size_t)i * stride;
-	if (off + elem > buf->length) {
-		return 1;
-	}
+	size_t each = acc->component;
+	const uint8_t *element = s->buffers[acc->buffer].data + acc->offset + (size_t)i * acc->stride;
 	for (int c = 0; c < acc->components; c++) {
-		const uint8_t *at = buf->data + off + (size_t)c * each;
+		const uint8_t *at = element + (size_t)c * each;
 		if (each == 1) {
 			out[c] = at[0] / 255.0;
 			continue;
@@ -521,6 +571,9 @@ read_vector(GltfState *s, const Accessor *acc, int i, double *out)
 		uint32_t bits = u32le(at);
 		float f;
 		memcpy(&f, &bits, sizeof(f));
+		if (!isfinite(f)) {
+			return 1;
+		}
 		out[c] = (double)f;
 	}
 	return 0;
@@ -528,35 +581,19 @@ read_vector(GltfState *s, const Accessor *acc, int i, double *out)
 
 // Reads element i of a SCALAR index accessor (uint8/16/32) into *out; returns 0 or 1.
 static int
-read_index(GltfState *s, const Accessor *acc, int i, int *out)
+read_index(const GltfState *s, const Accessor *acc, int i, int *out)
 {
 	if (i < 0 || i >= acc->count) {
 		return 1;
 	}
-	const BufferView *bv = &s->bufferViews[acc->bufferView];
-	const Buffer *buf = &s->buffers[bv->buffer];
-	size_t elem = 0;
-	switch (acc->componentType) {
-	case GLTF_COMPONENT_UINT8:
-		elem = 1;
-		break;
-	case GLTF_COMPONENT_UINT16:
-		elem = 2;
-		break;
-	case GLTF_COMPONENT_UINT32:
-		elem = 4;
-		break;
-	default:
-		return 1;
-	}
-	size_t stride = bv->stride ? bv->stride : elem;
-	size_t off = bv->offset + acc->offset + (size_t)i * stride;
-	if (off + elem > buf->length) {
-		return 1;
-	}
+	const uint8_t *element = s->buffers[acc->buffer].data + acc->offset + (size_t)i * acc->stride;
 	uint32_t val = 0;
-	for (size_t b = 0; b < elem; b++) {
-		val |= (uint32_t)buf->data[off + b] << (8 * b);
+	for (size_t b = 0; b < acc->component; b++) {
+		val |= (uint32_t)element[b] << (8 * b);
+	}
+	// No vertex has a number past an int's: the caller compares it with how many there are.
+	if (val > INT_MAX) {
+		return 1;
 	}
 	*out = (int)val;
 	return 0;
@@ -570,7 +607,7 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 		return fail(s->path, "node graph too deep (cycle)");
 	}
 	if (node_index < 0 || node_index >= s->node_count) {
-		return fail(s->path, "invalid node index %d", node_index);
+		return fail(s->path, "a node of the scene or a child isn't one of the model's");
 	}
 	Node *node = &s->nodes[node_index];
 	if (node->visited) {
@@ -587,11 +624,10 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 		if (node_json) {
 			const cJSON *mesh_item = cJSON_GetObjectItemCaseSensitive(node_json, "mesh");
 			if (mesh_item && cJSON_IsNumber(mesh_item)) {
-				int mesh_index = (int)mesh_item->valuedouble;
 				const cJSON *meshes_arr = cJSON_GetObjectItemCaseSensitive(s->root, "meshes");
-				if (!meshes_arr || !cJSON_IsArray(meshes_arr) ||
-				    mesh_index < 0 || mesh_index >= cJSON_GetArraySize(meshes_arr)) {
-					return fail(s->path, "node %d: invalid mesh index %d", node_index, mesh_index);
+				int mesh_index = index_of(mesh_item, cJSON_IsArray(meshes_arr) ? cJSON_GetArraySize(meshes_arr) : 0);
+				if (mesh_index < 0) {
+					return fail(s->path, "node %d: invalid mesh index", node_index);
 				}
 				cJSON *mesh_json = cJSON_GetArrayItem(meshes_arr, mesh_index);
 				const cJSON *prims = cJSON_GetObjectItemCaseSensitive(mesh_json, "primitives");
@@ -606,9 +642,8 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						// Mode: absent or 4 (TRIANGLES).
 						const cJSON *mode_item = cJSON_GetObjectItemCaseSensitive(prim_json, "mode");
 						if (mode_item && cJSON_IsNumber(mode_item)) {
-							int mode = (int)mode_item->valuedouble;
-							if (mode != GLTF_MODE_TRIANGLES) {
-								return fail(s->path, "primitive %d: mode %d: only triangles (4) are read", p, mode);
+							if (mode_item->valuedouble != GLTF_MODE_TRIANGLES) {
+								return fail(s->path, "primitive %d: mode %g: only triangles (4) are read", p, mode_item->valuedouble);
 							}
 						}
 
@@ -621,8 +656,8 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						if (!pos_item || !cJSON_IsNumber(pos_item)) {
 							return fail(s->path, "primitive %d: no POSITION", p);
 						}
-						int pos_acc_idx = (int)pos_item->valuedouble;
-						if (pos_acc_idx < 0 || pos_acc_idx >= s->accessor_count) {
+						int pos_acc_idx = index_of(pos_item, s->accessor_count);
+						if (pos_acc_idx < 0) {
 							return fail(s->path, "primitive %d: invalid POSITION accessor", p);
 						}
 						const Accessor *pos_acc = &s->accessors[pos_acc_idx];
@@ -640,8 +675,8 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						}
 						int norm_acc_idx = -1;
 						if (has_normal) {
-							norm_acc_idx = (int)norm_item->valuedouble;
-							if (norm_acc_idx < 0 || norm_acc_idx >= s->accessor_count) {
+							norm_acc_idx = index_of(norm_item, s->accessor_count);
+							if (norm_acc_idx < 0) {
 								return fail(s->path, "primitive %d: invalid NORMAL accessor", p);
 							}
 							const Accessor *norm_acc = &s->accessors[norm_acc_idx];
@@ -654,8 +689,8 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						const cJSON *idx_item = cJSON_GetObjectItemCaseSensitive(prim_json, "indices");
 						int idx_acc_idx = -1;
 						if (idx_item && cJSON_IsNumber(idx_item)) {
-							idx_acc_idx = (int)idx_item->valuedouble;
-							if (idx_acc_idx < 0 || idx_acc_idx >= s->accessor_count) {
+							idx_acc_idx = index_of(idx_item, s->accessor_count);
+							if (idx_acc_idx < 0) {
 								return fail(s->path, "primitive %d: invalid indices accessor", p);
 							}
 							const Accessor *idx_acc = &s->accessors[idx_acc_idx];
@@ -688,9 +723,9 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						const cJSON *mat_item = cJSON_GetObjectItemCaseSensitive(prim_json, "material");
 						int mat_index = -1;
 						if (mat_item && cJSON_IsNumber(mat_item)) {
-							mat_index = (int)mat_item->valuedouble;
-							if (mat_index < 0 || mat_index >= s->material_count) {
-								return fail(s->path, "primitive %d: invalid material index %d", p, mat_index);
+							mat_index = index_of(mat_item, s->material_count);
+							if (mat_index < 0) {
+								return fail(s->path, "primitive %d: invalid material index", p);
 							}
 						}
 
@@ -700,8 +735,8 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 							char coord[32];
 							snprintf(coord, sizeof(coord), "TEXCOORD_%d", s->materials[mat_index].coord);
 							const cJSON *uv_item = cJSON_GetObjectItemCaseSensitive(attrs, coord);
-							int uv_index = uv_item && cJSON_IsNumber(uv_item) ? (int)uv_item->valuedouble : -1;
-							if (uv_index < 0 || uv_index >= s->accessor_count) {
+							int uv_index = index_of(uv_item, s->accessor_count);
+							if (uv_index < 0) {
 								return fail(s->path, "primitive %d: no %s, which its material's baseColorTexture takes", p, coord);
 							}
 							uv_acc = &s->accessors[uv_index];
@@ -723,7 +758,10 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 							mat3_inverse_transpose(&world, nmat);
 						}
 
-						// Grow the triangle array.
+						// Grow the triangle array. Many primitives can name one accessor, so the file's size doesn't bound it.
+						if (tri_count > GLTF_TRIANGLES_MAX - s->out->triangle_count) {
+							return fail(s->path, "primitive %d: more than %d triangles", p, GLTF_TRIANGLES_MAX);
+						}
 						int needed = s->out->triangle_count + tri_count;
 						int cap = s->out->triangle_count ? s->out->triangle_count : 0;
 						while (cap < needed) {
@@ -801,12 +839,8 @@ static const cJSON *
 item_of(const GltfState *s, const char *array, const cJSON *object, const char *name, int *index)
 {
 	const cJSON *items = cJSON_GetObjectItemCaseSensitive(s->root, array);
-	const cJSON *i = cJSON_GetObjectItemCaseSensitive(object, name);
-	if (!cJSON_IsArray(items) || !cJSON_IsNumber(i)) {
-		return NULL;
-	}
-	*index = (int)i->valuedouble;
-	return *index >= 0 && *index < cJSON_GetArraySize(items) ? cJSON_GetArrayItem(items, *index) : NULL;
+	*index = index_of(cJSON_GetObjectItemCaseSensitive(object, name), cJSON_IsArray(items) ? cJSON_GetArraySize(items) : 0);
+	return *index >= 0 ? cJSON_GetArrayItem(items, *index) : NULL;
 }
 
 // A material's baseColorTexture (glTF 2.0 specification, Materials, Textures and Images): its picture, a file beside the
@@ -817,7 +851,8 @@ material_texture(const GltfState *s, GltfMaterial *material, const cJSON *info)
 {
 	material->textured = 1;
 	const cJSON *coord = cJSON_GetObjectItemCaseSensitive(info, "texCoord");
-	material->coord = cJSON_IsNumber(coord) ? (int)coord->valuedouble : 0;
+	// Any other number names no TEXCOORD_n, and the primitive that lacks it is refused.
+	material->coord = coord ? index_of(coord, INT_MAX) : 0;
 	if (material->rgb[0] != 1.0 || material->rgb[1] != 1.0 || material->rgb[2] != 1.0) {
 		material->refused = "its baseColorFactor would multiply its baseColorTexture: the VDP1 draws a character as it is, so the factor must be white";
 		return;
@@ -852,11 +887,11 @@ material_texture(const GltfState *s, GltfMaterial *material, const cJSON *info)
 		}
 		return;
 	}
-	const cJSON *view_item = cJSON_GetObjectItemCaseSensitive(image, "bufferView");
-	int view = cJSON_IsNumber(view_item) ? (int)view_item->valuedouble : -1;
-	if (view < 0 || view >= s->bufferView_count || s->bufferViews[view].length == 0) {
+	int view = index_of(cJSON_GetObjectItemCaseSensitive(image, "bufferView"), s->bufferView_count);
+	if (view < 0 || s->bufferViews[view].length == 0) {
 		return;
 	}
+	// read_view checked that the view is inside its buffer.
 	const BufferView *bytes = &s->bufferViews[view];
 	material->data = (uint8_t *)malloc(bytes->length);
 	if (!material->data) {
@@ -866,6 +901,88 @@ material_texture(const GltfState *s, GltfMaterial *material, const cJSON *info)
 	memcpy(material->data, s->buffers[bytes->buffer].data + bytes->offset, bytes->length);
 	material->size = bytes->length;
 	material->refused = NULL;
+}
+
+// Reads bufferView i: whole numbers, and inside its buffer.
+static int
+read_view(GltfState *s, int i, const cJSON *json)
+{
+	BufferView *view = &s->bufferViews[i];
+	view->buffer = index_of(cJSON_GetObjectItemCaseSensitive(json, "buffer"), s->buffer_count);
+	if (view->buffer < 0) {
+		return fail(s->path, "bufferView %d: its buffer isn't one of the model's", i);
+	}
+	if (size_field(s->path, "bufferView", i, json, "byteOffset", 0, &view->offset)
+		|| size_field(s->path, "bufferView", i, json, "byteLength", 1, &view->length)
+		|| size_field(s->path, "bufferView", i, json, "byteStride", 0, &view->stride)) {
+		return 1;
+	}
+	size_t size = s->buffers[view->buffer].length;
+	if (view->length > size || view->offset > size - view->length) {
+		return fail(s->path, "bufferView %d: byteOffset and byteLength go past its buffer's %lu bytes", i, (unsigned long)size);
+	}
+	return 0;
+}
+
+// Reads accessor i: its last element ends inside its bufferView, which is inside its buffer, so no other read asks.
+static int
+read_accessor(GltfState *s, int i, const cJSON *json)
+{
+	static const struct {
+		const char *name;
+		int components;
+	} types[] = { { "SCALAR", 1 }, { "VEC2", 2 }, { "VEC3", 3 }, { "VEC4", 4 } };
+	Accessor *acc = &s->accessors[i];
+	if (cJSON_GetObjectItemCaseSensitive(json, "sparse")) {
+		return fail(s->path, "accessor %d: sparse is not supported", i);
+	}
+	int view_index = index_of(cJSON_GetObjectItemCaseSensitive(json, "bufferView"), s->bufferView_count);
+	if (view_index < 0) {
+		return fail(s->path, "accessor %d: its bufferView isn't one of the model's", i);
+	}
+	const BufferView *view = &s->bufferViews[view_index];
+	const cJSON *type = cJSON_GetObjectItemCaseSensitive(json, "type");
+	acc->components = 0;
+	for (size_t t = 0; cJSON_IsString(type) && t < sizeof(types) / sizeof(types[0]); t++) {
+		if (strcmp(type->valuestring, types[t].name) == 0) {
+			acc->components = types[t].components;
+		}
+	}
+	if (acc->components == 0) {
+		return fail(s->path, "accessor %d: type %s not supported", i, cJSON_IsString(type) ? type->valuestring : "?");
+	}
+	size_t offset, component, count;
+	if (size_field(s->path, "accessor", i, json, "byteOffset", 0, &offset)
+		|| size_field(s->path, "accessor", i, json, "componentType", 1, &component)
+		|| size_field(s->path, "accessor", i, json, "count", 1, &count)) {
+		return 1;
+	}
+	acc->componentType = (int)component;
+	switch (acc->componentType) {
+	case GLTF_COMPONENT_FLOAT:
+	case GLTF_COMPONENT_UINT32:
+		acc->component = 4;
+		break;
+	case GLTF_COMPONENT_UINT16:
+		acc->component = 2;
+		break;
+	case GLTF_COMPONENT_UINT8:
+		acc->component = 1;
+		break;
+	default:
+		return fail(s->path, "accessor %d: componentType %d not supported", i, acc->componentType);
+	}
+	size_t element = acc->component * (size_t)acc->components;
+	acc->stride = view->stride ? view->stride : element;
+	// The bytes from the first element to the last one's end: in 64 bits, whatever size_t is.
+	uint64_t used = count > 0 ? (uint64_t)acc->stride * (count - 1) + element : 0;
+	if (used > view->length || offset > view->length - used) {
+		return fail(s->path, "accessor %d: its elements go past its bufferView's %lu bytes", i, (unsigned long)view->length);
+	}
+	acc->buffer = view->buffer;
+	acc->offset = view->offset + offset;
+	acc->count = (int)count;
+	return 0;
 }
 
 int
@@ -927,11 +1044,12 @@ gltf_read(const char *path, Gltf *out)
 		}
 		// Walk the chunks (glTF 2.0 specification, GLB File Format Specification).
 		size_t off = 12;
-		while (off + 8 <= file_size) {
+		while (off <= file_size && file_size - off >= 8) {
 			uint32_t chunk_len = u32le(file_data + off);
 			uint32_t chunk_type = u32le(file_data + off + 4);
 			off += 8;
-			if (off + chunk_len > file_size) {
+			if (chunk_len > file_size - off) {
+				gltf_state_free(&s);
 				free(out->deps[0]);
 				free(out->deps);
 				out->deps = NULL;
@@ -942,7 +1060,7 @@ gltf_read(const char *path, Gltf *out)
 			if (chunk_type == GLTF_CHUNK_JSON) {
 				json_data = file_data + off;
 				json_size = chunk_len;
-			} else if (chunk_type == GLTF_CHUNK_BIN) {
+			} else if (chunk_type == GLTF_CHUNK_BIN && !s.buffers) {
 				// Copy the BIN chunk into a separate allocation so it can be freed independently
 				// of file_data (glTF 2.0 specification, GLB File Format Specification).
 				uint8_t *bin_copy = (uint8_t *)malloc(chunk_len);
@@ -1106,12 +1224,7 @@ gltf_read(const char *path, Gltf *out)
 			}
 		}
 		for (int i = 0; i < s.bufferView_count; i++) {
-			cJSON *bv = cJSON_GetArrayItem(bvs_arr, i);
-			const cJSON *buf_i = cJSON_GetObjectItemCaseSensitive(bv, "buffer");
-			const cJSON *off_i = cJSON_GetObjectItemCaseSensitive(bv, "byteOffset");
-			const cJSON *len_i = cJSON_GetObjectItemCaseSensitive(bv, "byteLength");
-			const cJSON *str_i = cJSON_GetObjectItemCaseSensitive(bv, "byteStride");
-			if (!buf_i || !cJSON_IsNumber(buf_i) || !len_i || !cJSON_IsNumber(len_i)) {
+			if (read_view(&s, i, cJSON_GetArrayItem(bvs_arr, i)) != 0) {
 				gltf_state_free(&s);
 				for (int d = 0; d < out->dep_count; d++) {
 					free(out->deps[d]);
@@ -1120,38 +1233,8 @@ gltf_read(const char *path, Gltf *out)
 				out->deps = NULL;
 				out->dep_count = 0;
 				free(file_data);
-				return fail(path, "bufferView %d: missing buffer or byteLength", i);
+				return 1;
 			}
-			int b = (int)buf_i->valuedouble;
-			size_t o = off_i ? (size_t)off_i->valuedouble : 0;
-			size_t l = (size_t)len_i->valuedouble;
-			size_t st = str_i ? (size_t)str_i->valuedouble : 0;
-			if (b < 0 || b >= s.buffer_count) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "bufferView %d: invalid buffer index %d", i, b);
-			}
-			if (o + l > s.buffers[b].length) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "bufferView %d: offset+length exceeds buffer", i);
-			}
-			s.bufferViews[i].buffer = b;
-			s.bufferViews[i].offset = o;
-			s.bufferViews[i].length = l;
-			s.bufferViews[i].stride = st;
 		}
 	}
 
@@ -1174,63 +1257,7 @@ gltf_read(const char *path, Gltf *out)
 			}
 		}
 		for (int i = 0; i < s.accessor_count; i++) {
-			cJSON *acc = cJSON_GetArrayItem(accs_arr, i);
-			const cJSON *bv_i = cJSON_GetObjectItemCaseSensitive(acc, "bufferView");
-			const cJSON *off_i = cJSON_GetObjectItemCaseSensitive(acc, "byteOffset");
-			const cJSON *ct_i = cJSON_GetObjectItemCaseSensitive(acc, "componentType");
-			const cJSON *cnt_i = cJSON_GetObjectItemCaseSensitive(acc, "count");
-			const cJSON *ty_i = cJSON_GetObjectItemCaseSensitive(acc, "type");
-			const cJSON *sp_i = cJSON_GetObjectItemCaseSensitive(acc, "sparse");
-			if (sp_i) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "accessor %d: sparse is not supported", i);
-			}
-			if (!bv_i || !cJSON_IsNumber(bv_i)) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "accessor %d: no bufferView", i);
-			}
-			if (!ct_i || !cJSON_IsNumber(ct_i) || !cnt_i || !cJSON_IsNumber(cnt_i) || !ty_i || !cJSON_IsString(ty_i)) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "accessor %d: missing required fields", i);
-			}
-			int bv = (int)bv_i->valuedouble;
-			size_t o = off_i ? (size_t)off_i->valuedouble : 0;
-			int ct = (int)ct_i->valuedouble;
-			int cnt = (int)cnt_i->valuedouble;
-			const char *ty = ty_i->valuestring;
-			int comps = 0;
-			if (strcmp(ty, "SCALAR") == 0) {
-				comps = 1;
-			} else if (strcmp(ty, "VEC2") == 0) {
-				comps = 2;
-			} else if (strcmp(ty, "VEC3") == 0) {
-				comps = 3;
-			} else if (strcmp(ty, "VEC4") == 0) {
-				comps = 4;
-			} else {
-				// The type is cJSON's string: the message goes out before the tree is freed.
-				fail(path, "accessor %d: type %s not supported", i, ty);
+			if (read_accessor(&s, i, cJSON_GetArrayItem(accs_arr, i)) != 0) {
 				gltf_state_free(&s);
 				for (int d = 0; d < out->dep_count; d++) {
 					free(out->deps[d]);
@@ -1241,57 +1268,6 @@ gltf_read(const char *path, Gltf *out)
 				free(file_data);
 				return 1;
 			}
-			if (bv < 0 || bv >= s.bufferView_count) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "accessor %d: invalid bufferView index", i);
-			}
-			size_t elem = 0;
-			switch (ct) {
-			case GLTF_COMPONENT_FLOAT:
-			case GLTF_COMPONENT_UINT32:
-				elem = 4;
-				break;
-			case GLTF_COMPONENT_UINT16:
-				elem = 2;
-				break;
-			case GLTF_COMPONENT_UINT8:
-				elem = 1;
-				break;
-			default:
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "accessor %d: componentType %d not supported", i, ct);
-			}
-			size_t stride = s.bufferViews[bv].stride ? s.bufferViews[bv].stride : elem * (size_t)comps;
-			if (cnt > 0 && o + stride * (size_t)(cnt - 1) + elem * (size_t)comps > s.bufferViews[bv].length) {
-				gltf_state_free(&s);
-				for (int d = 0; d < out->dep_count; d++) {
-					free(out->deps[d]);
-				}
-				free(out->deps);
-				out->deps = NULL;
-				out->dep_count = 0;
-				free(file_data);
-				return fail(path, "accessor %d: exceeds bufferView", i);
-			}
-			s.accessors[i].bufferView = bv;
-			s.accessors[i].offset = o;
-			s.accessors[i].componentType = ct;
-			s.accessors[i].count = cnt;
-			s.accessors[i].components = comps;
 		}
 	}
 
@@ -1362,7 +1338,7 @@ gltf_read(const char *path, Gltf *out)
 					return fail(path, "out of memory");
 				}
 				for (int j = 0; j < nc; j++) {
-					s.nodes[i].children[j] = (int)cJSON_GetArrayItem(ch, j)->valuedouble;
+					s.nodes[i].children[j] = index_of(cJSON_GetArrayItem(ch, j), s.node_count);
 				}
 				s.nodes[i].child_count = nc;
 			}
@@ -1436,9 +1412,10 @@ gltf_read(const char *path, Gltf *out)
 
 	// The default scene (glTF 2.0 specification, Scenes).
 	const cJSON *scene_i = cJSON_GetObjectItemCaseSensitive(s.root, "scene");
-	int scene_idx = (scene_i && cJSON_IsNumber(scene_i)) ? (int)scene_i->valuedouble : 0;
 	const cJSON *scenes_arr = cJSON_GetObjectItemCaseSensitive(s.root, "scenes");
-	if (!scenes_arr || !cJSON_IsArray(scenes_arr) || scene_idx < 0 || scene_idx >= cJSON_GetArraySize(scenes_arr)) {
+	int scene_count = cJSON_IsArray(scenes_arr) ? cJSON_GetArraySize(scenes_arr) : 0;
+	int scene_idx = scene_i ? index_of(scene_i, scene_count) : 0;
+	if (scene_idx < 0 || scene_idx >= scene_count) {
 		gltf_state_free(&s);
 		for (int d = 0; d < out->dep_count; d++) {
 			free(out->deps[d]);
@@ -1465,7 +1442,7 @@ gltf_read(const char *path, Gltf *out)
 
 	Mat4 identity = mat4_identity();
 	for (int i = 0; i < cJSON_GetArraySize(scene_nodes); i++) {
-		int ni = (int)cJSON_GetArrayItem(scene_nodes, i)->valuedouble;
+		int ni = index_of(cJSON_GetArrayItem(scene_nodes, i), s.node_count);
 		if (walk_node(&s, ni, &identity, 0) != 0) {
 			gltf_state_free(&s);
 			for (int d = 0; d < out->dep_count; d++) {

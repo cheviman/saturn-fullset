@@ -3,9 +3,10 @@
     Description:  The test of satasset's glTF 2.0 input for its mesh format (#141), which satasset_mesh.py runs:
                   a check of the conversion of house_tri (OBJ, glTF, GLB) to the same mesh, a check of a plain
                   model against its OBJ twin, and the cases: every malformed input the format refuses.
-    Version:      0.2.0
+    Version:      0.3.0
     Created:      29-11-2026
-    Modified:     24-12-2026 (0.2.0: check_optimized, a glTF's triangles in fewer commands, #699), 29-11-2026
+    Modified:     24-12-2026 (0.3.0: check_bounds, the numbers of a buffer, a view and an accessor, #957)
+                  24-12-2026 (0.2.0: check_optimized, a glTF's triangles in fewer commands, #699), 29-11-2026
     Author:       Sebastian Toyos
 
     The reference is the OBJ conversion (satasset_mesh.py's reference) and the glTF 2.0 specification;
@@ -184,9 +185,97 @@ def _plain_obj_text():
 
 
 def check_optimized(run, tmp):
-	"""satasset_mesh.py's hook for a glTF's triangles paired into quads, textured ones among them (#699)."""
+	"""satasset_mesh.py's hook for a glTF's triangles paired into quads, textured ones among them (#699), and the
+	numbers of its buffers (#957), whose model is a textured one."""
 	import satasset_mesh_optimize
-	return satasset_mesh_optimize.check_gltf(run, tmp)
+	return satasset_mesh_optimize.check_gltf(run, tmp) + check_bounds(run, tmp)
+
+
+def check_bounds(run, tmp):
+	"""The numbers that say where the bytes are (#957): each case changes some of a model that converts, and is refused by
+	a message that names what is wrong, or, in PASSES, converts. The model's picture is in a view of its own, as the
+	positions, the coordinates and the indices are."""
+	import satasset_mesh
+	failures = []
+	points = struct.pack("<12f", 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0)
+	coords = struct.pack("<8f", 0, 1, 1, 1, 1, 0, 0, 0)
+	indices = struct.pack("<6H", 0, 1, 2, 0, 2, 3)
+	satasset_mesh._put_extra(tmp, {"b.png": [[(255, 0, 0, 255)] * 8] * 8})
+	with open(os.path.join(tmp, "b.png"), "rb") as f:
+		png = f.read()
+	pieces = [points, coords, indices, png]
+	data = b"".join(p + b"\0" * (-len(p) % 4) for p in pieces)
+
+	def model():
+		views, at = [], 0
+		for p in pieces:
+			views.append({"buffer": 0, "byteOffset": at, "byteLength": len(p)})
+			at += len(p) + -len(p) % 4
+		# One with a stride, which no primitive takes: accessor 3's.
+		views.append({"buffer": 0, "byteLength": 60, "byteStride": 16})
+		return {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+			"meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}]}],
+			"materials": [{"name": "m", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+			"textures": [{"source": 0}], "images": [{"mimeType": "image/png", "bufferView": 3}],
+			"accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+				{"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2"},
+				{"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+				{"bufferView": 4, "componentType": 5126, "count": 4, "type": "VEC3"}],
+			"bufferViews": views, "buffers": [{"byteLength": len(data),
+				"uri": "data:application/octet-stream;base64," + base64.b64encode(data).decode("ascii")}]}
+
+	def case(name, changes, says):
+		d = model()
+		for path, value in changes:
+			at = d
+			for k in path[:-1]:
+				at = at[k]
+			at[path[-1]] = value
+		with open(os.path.join(tmp, name + ".gltf"), "w", encoding="utf-8") as f:
+			json.dump(d, f)
+		r = run("mesh", name + ".gltf", name + ".c", name + ".h", name)
+		if says is None:
+			if r.returncode != 0:
+				failures.append("FAIL: %s expected exit 0, got %d: %s" % (name, r.returncode, r.stderr.strip()))
+		elif r.returncode != 1 or says not in r.stderr:
+			failures.append("FAIL: %s expected exit 1 and %r, got %d: %s" % (name, says, r.returncode, r.stderr.strip()))
+
+	view, accessor = lambda i, k: ("bufferViews", i, k), lambda i, k: ("accessors", i, k)
+	total = len(data)
+	case("b_plain", [], None)
+	# Sums that wrap 64 bits to a place inside the buffer. 2^64 less 2048 is the last number under it a double holds.
+	case("b_view_wraps", [(view(3, "byteOffset"), 2 ** 64 - 2048), (view(3, "byteLength"), 2048 + total)], "bufferView 3: byteOffset")
+	case("b_view_length_wraps", [(view(3, "byteOffset"), 2048), (view(3, "byteLength"), 2 ** 64 - 2048)], "bufferView 3: byteLength")
+	case("b_accessor_wraps", [(accessor(0, "byteOffset"), 2 ** 64 - 2048)], "accessor 0: byteOffset")
+	case("b_stride_wraps", [(view(0, "byteStride"), 2 ** 63)], "bufferView 0: byteStride")
+	for what, path, says in (("view_offset", view(3, "byteOffset"), "bufferView 3: byteOffset"),
+			("view_length", view(3, "byteLength"), "bufferView 3: byteLength"),
+			("view_stride", view(1, "byteStride"), "bufferView 1: byteStride"),
+			("view_buffer", view(1, "buffer"), "bufferView 1: its buffer"),
+			("accessor_offset", accessor(1, "byteOffset"), "accessor 1: byteOffset"),
+			("accessor_count", accessor(1, "count"), "accessor 1: count"),
+			("accessor_view", accessor(1, "bufferView"), "accessor 1: its bufferView"),
+			("buffer_length", ("buffers", 0, "byteLength"), "buffer 0: byteLength"),
+			("position", ("meshes", 0, "primitives", 0, "attributes", "POSITION"), "invalid POSITION accessor"),
+			("indices", ("meshes", 0, "primitives", 0, "indices"), "invalid indices accessor"),
+			("material", ("meshes", 0, "primitives", 0, "material"), "invalid material index"),
+			("mesh", ("nodes", 0, "mesh"), "node 0: invalid mesh index"),
+			("node", ("scenes", 0, "nodes", 0), "a node of the scene"),
+			("scene", ("scene",), "no scene to draw"),
+			("image_view", ("images", 0, "bufferView"), "names no image that is there")):
+		for kind, value in (("negative", -4), ("fraction", 0.5), ("huge", 1e300)):
+			case("b_%s_%s" % (what, kind), [(path, value)], says)
+	# The last byte: a view that ends with its buffer, and an accessor with its view, are right; one more is not.
+	last = (total - len(png)) // 4 * 4
+	case("b_view_ends", [(view(3, "byteOffset"), last), (view(3, "byteLength"), total - last)], None)
+	case("b_view_past", [(view(3, "byteOffset"), last), (view(3, "byteLength"), total - last + 1)], "bufferView 3: byteOffset and byteLength")
+	case("b_view_starts_past", [(view(3, "byteOffset"), total + 1), (view(3, "byteLength"), 0)], "bufferView 3: byteOffset and byteLength")
+	case("b_accessor_ends", [(view(0, "byteLength"), len(points))], None)
+	case("b_accessor_past", [(view(0, "byteLength"), len(points) - 1)], "accessor 0: its elements")
+	case("b_accessor_offset_past", [(accessor(0, "byteOffset"), 1)], "accessor 0: its elements")
+	# With a stride only the last element is short of it: 3 strides of 16 and a VEC3 are the 60 bytes b_plain has.
+	case("b_stride_past", [(view(4, "byteLength"), 59)], "accessor 3: its elements")
+	return failures
 
 
 def check(run, tmp):
