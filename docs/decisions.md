@@ -16608,3 +16608,24 @@ A sound level or band the program draws (SND_GetAnlTlVl) is compared only once i
 ### #486: what of the frame isn't copied (24-12-2026)
 The two SMPC registers' protocol (MINIT 6500/6504), the SCU mask's sequence inside the handlers, and SGL's own H-blank-in
 and sprite-end handlers are SGL's insides: no program sees them. The writes a program can see are SGL's, in its order.
+
+### A tracker's module is a song, played at build time (#707, 24-12-2026)
+
+- **satasset plays the module and writes the song image; the 68000 has no second player.** The driver keeps one format, the
+  game one API, and every effect is a pitch, a level or a key at a time. The cost is the events' size: `song.it` of the test,
+  3.3 s a time and held twice round, is 3,252 bytes with its samples (`--rate auto`). A per-tick player on the driver would have needed each format's rules on it.
+- **Reference: libopenmpt 0.7.3's render** (measured; no player's code was read). It keeps FastTracker 2's rules only for a file
+  whose tracker name is "FastTracker v2.00   " with its title padded with spaces, and Scream Tracker 3's only with a click
+  removal byte and sample places in it: a test module without them is played by other rules.
+- **Two events, format 4:** LOOP (where a play with the loop goes back to) and ONCE (where one without it stops). A row is the
+  same the second time only with the same speed, tempo, volumes, places and notes still sounding on the same slots. Compared
+  with every time round before and not the last alone: an IT's notes that fade under the new ones swap slots at every other one.
+  Four times round at most, then a warning. `//?` A tremolo's and a panbrello's wave isn't in the comparison.
+- **Dead: comparing the row alone.** The first `song.it` looped as its first time round, 22 ms and more out in its second.
+- **Refused and not approximated:** glissando, surround, filters, random, the finetune in a pattern, sustain loops of a sample,
+  an instrument changed under a note (all but an IT's). There-and-back loops are written out forward: LPCTL 3's turn isn't
+  measured on the console.
+- **Tolerances:** 2 cents, 0.5 dB, 2 dB a side, a driver's tick (256 samples) plus 32. FNS steps 1.7 cents at an octave's foot,
+  TL 0.376 dB, DIPAN 3 dB; the line between two points costs a sine of 32 points a turn 0.03 dB.
+- **`//?` Under OCT 0 the native drops FNS's low bits** (`finc = ((0x400 + FNS) << 7) >> fsft`, 10 bits of fraction): a tone asked at
+  621.43 Hz (OCT -2, FNS 823) sounds at about 620.4. ST-077-R2 p. 73 gives the pitch with all of FNS. Not measured on the console.

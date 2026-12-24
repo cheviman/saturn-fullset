@@ -151,6 +151,10 @@ with the last release's and fails on one that isn't.
   after the V blank's callbacks ends 114 us before the V-blank-out (#486).
 - libsgl: slInitSystem's and the frame's SMPC writes are SGL's (#486).
 - SaturnRingLib's folder (`saturnringlib_sgl`) has Janus's sound driver (#935) and libcodec (#936).
+- **`saturn_add_asset(... FORMAT song)`: a tracker's module as the game's music** (#707): a MOD, an XM, an S3M or an
+  IT, with its own samples and no SoundFont, played by the same driver and the same `scsp_sound_song_*` calls; its
+  channels are the song's tracks. `VOICES` is how many slots the game leaves it. An effect it doesn't carry stops the
+  build and names its order, pattern, row and channel; `README.md` lists them.
 
 ### Changed
 
@@ -285,6 +289,8 @@ with the last release's and fails on one that isn't.
   another read has the drive (#984).
 - `satdisc` refuses a file in the disc's root whose name comes before `A.BIN`, which the BIOS would read as the
   program (#912).
+- **The song image's format is 4** (`scsp/song.h`, #707): the events LOOP and ONCE. A song an older satasset wrote
+  isn't played by the new driver: build it again.
 
 ### Fixed
 
@@ -356,6 +362,8 @@ with the last release's and fails on one that isn't.
 - A background read taken back no longer leaves its struct in the engine until the next command (#994).
 - `satasset pcm` keeps a WAV's loop when it converts it (stereo, another rate), at a rate the loop is a whole number
   of samples at (#986).
+- **satasset: a .mid's song with a long silence could come out broken** (#707). A gap of 131,071 samples (3 s), and some
+  longer ones, made the song's last events run into its samples. Convert such a song again.
 
 ## 0.1.0 (20-12-2026)
 
