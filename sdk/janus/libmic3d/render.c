@@ -17,6 +17,7 @@
 #include <gamemath/fix16.h>
 
 #include "internal.h"
+#include "subdivide.h"
 
 #define NEAR_LEVEL_MIN 1U
 #define NEAR_LEVEL_MAX 8U
@@ -272,8 +273,12 @@ static inline uint32_t _face_depth_calculate(sort_type_t sort_type,
     uint32_t a, uint32_t b, uint32_t c, uint32_t d);
 static bool _vertex_range_test(const int16_vec2_t *screen_points);
 
+static void _pipeline_note_give(pipeline_t *pipeline,
+    const attribute_t *attribute);
+static inline void _subdivide_note_give(uint32_t texture, uint32_t draw_mode,
+    uint32_t note);
 static const texture_pieces_t *_pipeline_pieces_get(
-    const pipeline_t *pipeline, uint32_t polygon_index);
+    pipeline_t *pipeline, uint32_t polygon_index, bool cut);
 static void _pipeline_subdivide(pipeline_t *pipeline,
     uint32_t polygon_index,
     const texture_pieces_t *pieces);
@@ -391,6 +396,8 @@ __render_init(void)
     /* The master's faces go to the command tables, never to records */
     render->pipeline->record = NULL;
     render->pipeline->piece_texture = NULL;
+    render->pipeline->note = SUBDIVIDE_NOTE_NONE;
+    render->subdivide_auto = NULL;
 
     render->render_flags = RENDER_FLAGS_NONE;
     render->cpus = RENDER_CPUS_MASTER;
@@ -728,7 +735,17 @@ _faces_modes_get(void)
     }
 
     if (render->subdivide_distance != RENDER_SUBDIVIDE_NEVER) {
-        modes |= FACES_SUBDIVIDE;
+        /* Without this a mesh whose textures slide too little, or have no
+         * pieces of the program's, would be asked face by face (#959) */
+        if ((render->subdivide_auto != NULL) &&
+            render->subdivide_ops->mesh_test(render->subdivide_auto,
+                render->mesh, render->world_matrix)) {
+            modes |= FACES_SUBDIVIDE | FACES_SUBDIVIDE_AUTO;
+        }
+
+        if (__state.tlist->pieces_count != 0) {
+            modes |= FACES_SUBDIVIDE;
+        }
     }
 
 #ifdef DEBUG
@@ -859,6 +876,11 @@ render_end(void)
     /* Every mesh's points are worked out by now, the slave's part too */
     __slave_frame_end();
     __cull_frame_end();
+
+    /* The textures the frame's faces asked to be cut (#959) */
+    if (render->subdivide_auto != NULL) {
+        render->subdivide_ops->frame_end(render->subdivide_auto);
+    }
 
     const uint32_t cmdt_count = _cmdts_count_get();
 
@@ -1323,6 +1345,10 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
 
             _pipeline_near_clip(pipeline, polygon - faces->polygons);
 
+            if ((modes & FACES_SUBDIVIDE) != 0) {
+                _pipeline_note_give(pipeline, attribute);
+            }
+
             return NULL;
         }
 
@@ -1366,7 +1392,7 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
         pipeline->back_seen = back_seen;
 
         const texture_pieces_t * const pieces =
-            _pipeline_pieces_get(pipeline, i);
+            _pipeline_pieces_get(pipeline, i, false);
 
         if (pieces != NULL) {
             if (on_slave) {
@@ -1375,12 +1401,17 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
             }
 
             _pipeline_subdivide(pipeline, i, pieces);
+            _pipeline_note_give(pipeline, attribute);
 
             return NULL;
         }
 
         if ((any_past & OUTCODE_FAR) != 0) {
             return record;
+        }
+
+        if (!on_slave) {
+            _pipeline_note_give(pipeline, attribute);
         }
     }
 
@@ -1508,6 +1539,10 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
             (((modes & FACES_LIT) != 0) ? SPLIT_FACE_LIT : 0) |
             (polygon->flags.use_texture ? SPLIT_FACE_TEXTURED : 0);
 
+        if ((modes & FACES_SUBDIVIDE) != 0) {
+            record->flags |= pipeline->note << SPLIT_FACE_NOTE_SHIFT;
+        }
+
         return (record + 1);
     }
 
@@ -1589,6 +1624,24 @@ _face_split(pipeline_t *pipeline, const faces_t *faces,
         return _face_defer(faces, polygon, record);
     }
 
+    if (((faces->modes & FACES_SUBDIVIDE_AUTO) != 0) &&
+        (pipeline->note != SUBDIVIDE_NOTE_NONE)) {
+        /* A face always has a record for it, so a note with no quad does */
+        if (pipeline->record == record) {
+            const texture_t * const texture =
+                &faces->textures[attribute->texture_slot];
+
+            record->cmdt.cmd_pmod = attribute->draw_mode.raw;
+            record->cmdt.cmd_srca = texture->vram_index;
+            record->cmdt.cmd_size = texture->size;
+            record->flags = SPLIT_FACE_SKIP;
+
+            pipeline->record++;
+        }
+
+        record->flags |= pipeline->note << SPLIT_FACE_NOTE_SHIFT;
+    }
+
     return pipeline->record;
 }
 
@@ -1605,6 +1658,8 @@ _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
     const attribute_t *attribute = &faces->attributes[first];
 
     const uint32_t modes = faces->modes;
+
+    pipeline->faces = faces;
 
     if ((modes & ~FACES_BYTE_DOTS) == 0) {
         for (; polygon != polygons_end; polygon++, attribute++) {
@@ -1635,6 +1690,7 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
     split_face_t *record;
     record = records;
 
+    pipeline->faces = faces;
     pipeline->polygons_end = polygons_end;
     pipeline->records_limit = &records[CONFIG_MIC3D_SPLIT_RECORDS_COUNT];
 
@@ -1678,6 +1734,19 @@ _faces_join(pipeline_t *pipeline, const faces_t *faces)
             _faces_master(pipeline, faces, record->face, record->face + 1);
 
             continue;
+        }
+
+        const uint32_t note = record->flags >> SPLIT_FACE_NOTE_SHIFT;
+
+        if (note != SUBDIVIDE_NOTE_NONE) {
+            /* A face that asks for a copy is drawn whole: its command has its
+             * texture */
+            _subdivide_note_give(((uint32_t)record->cmdt.cmd_srca << 16) |
+                record->cmdt.cmd_size, record->cmdt.cmd_pmod, note);
+
+            if ((record->flags & SPLIT_FACE_SKIP) != 0) {
+                continue;
+            }
         }
 
         vdp1_cmdt_t * const cmdt = _cmdts_alloc();
@@ -2140,20 +2209,51 @@ _face_depth_calculate(sort_type_t sort_type, uint32_t a, uint32_t b,
     }
 }
 
+/* What the master does for a face whose pieces libmic3d picked, or would have
+ * (#959): of the pipeline's face, once it is known that it isn't culled whole,
+ * as the join does with the slave's, so that both leave the same copies */
+static void
+_pipeline_note_give(pipeline_t *pipeline, const attribute_t *attribute)
+{
+    if (pipeline->note == SUBDIVIDE_NOTE_NONE) {
+        return;
+    }
+
+    const texture_t * const texture =
+        &pipeline->faces->textures[attribute->texture_slot];
+
+    _subdivide_note_give(((uint32_t)texture->vram_index << 16) | texture->size,
+        attribute->draw_mode.raw, pipeline->note);
+}
+
+static inline void
+_subdivide_note_give(uint32_t texture, uint32_t draw_mode, uint32_t note)
+{
+    const render_t * const render = __state.render;
+
+    render->subdivide_ops->face_note(render->subdivide_auto, texture,
+        ((vdp1_cmdt_draw_mode_t){ .raw = draw_mode }).color_mode, note);
+}
+
 /* The pieces face polygon_index of the mesh, in the pipeline, is drawn as, or
  * NULL when it is drawn whole (#147): its texture has them, and a corner of it
  * is less than render_subdivide_set's distance in front of the eye (one behind
  * the eye is). The depths in the pipeline are whole sort lists, too coarse for
  * a distance of a few units, so the corners' own are worked out, for a face
- * whose texture has pieces only */
+ * whose texture has pieces only. For one that has none, the pieces libmic3d
+ * picks (#959), with cut when a corner has no screen point */
 static const texture_pieces_t *
-_pipeline_pieces_get(const pipeline_t *pipeline, uint32_t polygon_index)
+_pipeline_pieces_get(pipeline_t *pipeline, uint32_t polygon_index, bool cut)
 {
-    render_t * const render = __state.render;
+    const uint32_t modes = pipeline->faces->modes;
 
-    if (render->subdivide_distance == RENDER_SUBDIVIDE_NEVER) {
+    pipeline->note = SUBDIVIDE_NOTE_NONE;
+
+    if ((modes & FACES_SUBDIVIDE) == 0) {
         return NULL;
     }
+
+    render_t * const render = __state.render;
 
     if (!pipeline->polygon.flags.use_texture) {
         return NULL;
@@ -2166,7 +2266,13 @@ _pipeline_pieces_get(const pipeline_t *pipeline, uint32_t polygon_index)
         __tlist_pieces_get(attribute->texture_slot);
 
     if (pieces == NULL) {
-        return NULL;
+        if ((modes & FACES_SUBDIVIDE_AUTO) == 0) {
+            return NULL;
+        }
+
+        return (render->subdivide_ops->face_test(render->subdivide_auto,
+            pipeline->faces, polygon_index, cut, &pipeline->auto_pieces,
+            &pipeline->note) ? &pipeline->auto_pieces : NULL);
     }
 
     const fix16_mat43_t * const view_matrix = render->view_matrix;
@@ -2422,6 +2528,8 @@ _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index)
     int16_vec2_t screen_points[CLIP_CORNERS_MAX];
     int16_t z_values[CLIP_CORNERS_MAX];
 
+    pipeline->note = SUBDIVIDE_NOTE_NONE;
+
     _clip_corners_load(pipeline, polygon_index, face);
 
     const uint32_t count =
@@ -2449,7 +2557,7 @@ _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index)
     }
 
     const texture_pieces_t * const pieces =
-        _pipeline_pieces_get(pipeline, polygon_index);
+        _pipeline_pieces_get(pipeline, polygon_index, true);
 
     if (pieces != NULL) {
         _pipeline_subdivide(pipeline, polygon_index, pieces);

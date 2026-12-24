@@ -29,6 +29,8 @@
 #define FACES_SIDED	0x08
 // render_subdivide_set's distance is set: a textured face may be drawn as pieces (#147).
 #define FACES_SUBDIVIDE	0x10
+// A textured face may be drawn in pieces libmic3d picks, for its texture would slide (#959, subdivide.h).
+#define FACES_SUBDIVIDE_AUTO	0x40
 // An 8-bit frame buffer, whose commands are checked (display.h), under DEBUG.
 #define FACES_BYTE_DOTS	0x20
 
@@ -54,6 +56,10 @@ typedef struct faces {
 #define SPLIT_FACE_LIT		0x02
 // Textured: its command table's CMDSRCA and CMDSIZE are written.
 #define SPLIT_FACE_TEXTURED	0x04
+// No command, only a note: a face of which nothing is on the screen.
+#define SPLIT_FACE_SKIP		0x08
+// What the master does for the pieces of the face whose first record this is (subdivide.h's note), over these bits.
+#define SPLIT_FACE_NOTE_SHIFT	16
 
 // A face the slave worked out, or a quad of one it cut or drew as pieces (#1014), for the master to join (render.c's
 // _faces_join).

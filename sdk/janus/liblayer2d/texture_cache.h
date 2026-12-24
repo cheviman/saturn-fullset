@@ -4,9 +4,10 @@
  *                  texture keyed by three words of the program's, found or placed once a frame, and the oldest
  *                  ones no frame in flight uses evicted to make room. The cache keeps its books in work RAM the
  *                  program gives and never writes VRAM: the program writes each texture where the cache places it.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.4.0: texture_cache_above, the textures by their place, #700);
+ *    Modified:     24-12-2026 (0.5.0: texture_cache_peek, a find that marks nothing, #959);
+ *                  24-12-2026 (0.4.0: texture_cache_above, the textures by their place, #700);
  *                  23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
  *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
@@ -314,6 +315,25 @@ uint32_t texture_cache_frame_get(const texture_cache_t *cache);
 /// }
 /// @endcode
 texture_cache_entry_t *texture_cache_find(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint32_t key2);
+
+/// Looks for a texture as texture_cache_find() does, and marks nothing as used nor counts a hit or a miss: for a program
+/// that asks from the other CPU, whose caches must hold nothing older of the records, and tells the first one, which
+/// calls texture_cache_use() for the ones it draws.
+///
+/// @param cache The cache.
+/// @param key0 The key's first word.
+/// @param key1 The key's second word.
+/// @param key2 The key's third word: 0 for a key of two words.
+/// @return The texture, or NULL when the cache doesn't hold it.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint32_t place, shape;        // the picture's, as texture_cache_add had them
+/// extern const texture_cache_t cache;  // the other CPU's
+/// const texture_cache_entry_t *texture = texture_cache_peek(&cache, place, shape, 0);
+/// @endcode
+const texture_cache_entry_t *texture_cache_peek(const texture_cache_t *cache, uint32_t key0, uint32_t key1,
+    uint32_t key2);
 
 /// Marks a texture as used by the current frame, as a hit of texture_cache_find() without its search: for a program that
 /// kept the record from the frame before and has checked that its key is still the one it draws. A record whose texture

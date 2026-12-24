@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.6
+	Version:      0.1.7
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -229,6 +229,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `texture_cache_frame_next(cache)` — once a frame, before its finds.
 - `texture_cache_frame_get(cache)` — the current frame.
 - `texture_cache_find(cache, key0, key1, key2)` — the texture or NULL; a hit marks it used by this frame.
+- `texture_cache_peek(cache, key0, key1, key2)` — the texture or NULL, and marks nothing: for the other CPU to ask, with nothing older of the records in its cache.
 - `texture_cache_use(cache, texture)` — a hit without the search, for a record kept from the frame before whose key the program has checked.
 - `texture_cache_add(cache, key0, key1, key2, size)` — places it, evicting the oldest unkept ones if needed; NULL (and nothing evicted) when the kept ones leave no room. The program writes the texture. Cost: no walk of the textures held, with a gap that fits or evicting; a frame's first failure walks them all, and the same or larger sizes then fail at once until the next frame. Microseconds at 1400 textures, on the emulator (#968, `sdk/tests/texture_cache_cost.py` in Janus's repository; //? the console hasn't run it): 54 with a gap that fits, 113 evicting, 2204 failing first, the records in high work RAM; 73, 150 and 6714 in low.
 - `texture_cache_end_t` — `TEXTURE_CACHE_END_LOW` or `TEXTURE_CACHE_END_HIGH`: the region's first byte up, or its last byte down.

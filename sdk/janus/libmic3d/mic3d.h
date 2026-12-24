@@ -646,7 +646,8 @@ extern void render_points_xform(const fix16_mat43_t *world_matrix,
  * shading takes a table of light_gst_set's pool. RENDER_SUBDIVIDE_NEVER, the
  * default, draws every face whole and RENDER_SUBDIVIDE_ALWAYS none that has
  * pieces; set before a mesh, it is that mesh's. The orthographic camera has no
- * perspective to gain from it */
+ * perspective to gain from it. mic3d/subdivide_auto.h has libmic3d pick the
+ * pieces of the textures that have none, by how far each face's would slide */
 #define RENDER_SUBDIVIDE_NEVER  ((fix16_t)0)
 /** Subdivides every textured face that has pieces, regardless of distance. */
 #define RENDER_SUBDIVIDE_ALWAYS ((fix16_t)INT32_MAX)

@@ -32,9 +32,10 @@
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
-# Version:      0.25.1
+# Version:      0.26.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.25.1: mic3d_dual_cut and _pieces are shared, #1014),
+# Modified:     24-12-2026 (0.26.0: the pieces libmic3d picks, mic3d_subdivide_auto and mic3d_room, #959),
+#               24-12-2026 (0.25.1: mic3d_dual_cut and _pieces are shared, #1014),
 #               24-12-2026 (0.25.0: the texture set's discs, #700),
 #               24-12-2026 (0.24.0: mic3d_dual_costs_points, #1003),
 #               24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
@@ -270,6 +271,20 @@ foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9 10 11)
 		IP_TITLE "SATURN-FULLSET MIC3D"
 	)
 	target_compile_definitions(mic3d_subdivide${_case} PRIVATE MIC3D_SUBDIVIDE_CASE=${_case})
+endforeach()
+
+# MIC3D_SUBDIVIDE_AUTO_CASE picks the row of scene_subdivide_auto_cases (#959): the same floor with the pieces libmic3d
+# picks, their copies in liblayer2d's texture cache; subdivide.py --auto runs and checks them all, and their twins.
+foreach(_case IN ITEMS 0 1 2 3 4 5 6 7 8 9)
+	foreach(_split IN ITEMS "" _split)
+		saturn_add_disc(mic3d_subdivide_auto${_case}${_split}
+			SOURCES subdivide.c
+			LIBRARIES mic3d layer2d
+			IP_TITLE "SATURN-FULLSET MIC3D"
+		)
+		target_compile_definitions(mic3d_subdivide_auto${_case}${_split} PRIVATE MIC3D_SUBDIVIDE_AUTO_CASE=${_case})
+	endforeach()
+	target_compile_definitions(mic3d_subdivide_auto${_case}_split PRIVATE MIC3D_SPLIT=1)
 endforeach()
 
 # The pieces' limit discs (#375): MIC3D_PIECES_LIMIT_CASE picks the row of subdivide.h's scene_pieces_limit_cases,
@@ -630,3 +645,11 @@ target_compile_definitions(mic3d_reduce_control PRIVATE MIC3D_REDUCE_CONTROL=1)
 # And a count the model can't get to, which no build asks for but reduce.py --build: it must fail, saying the fewest.
 saturn_asset_file(_unreached reduce_cask.obj NAME REDUCE.MSH FORMAT mesh LEVEL_FACES 100 1 SYMBOL reduce_unreached)
 add_custom_target(mic3d_reduce_unreached DEPENDS "${_unreached}")
+
+# The pieces libmic3d picks (#959): room.c goes down room.h's corridor three times, whole, in the program's pieces and in
+# libmic3d's, and room.py prints what each costs.
+saturn_add_disc(mic3d_room
+	SOURCES room.c
+	LIBRARIES mic3d layer2d meter
+	IP_TITLE "SATURN-FULLSET MIC3D ROOM"
+)

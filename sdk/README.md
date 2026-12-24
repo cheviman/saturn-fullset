@@ -1471,6 +1471,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --control --out build/sdk/tests/mic3d/subdivide_control
    ```
 
+   With `--auto` it runs the discs whose pieces libmic3d picks (#959, `mic3d/subdivide_auto.h`), `mic3d_subdivide_auto0`
+   to `mic3d_subdivide_auto9`, one row of `scene_subdivide_auto_cases` each, and their split twins: a quad just under
+   the limit and just over it, a copy with no room, no room for any, faces lit and behind the eye, a texture with the
+   program's own pieces, and a floor so far that nothing is cut, which must leave what `RENDER_SUBDIVIDE_NEVER` does.
+   The script picks the pieces and the copies' places itself, from its own projection. With `--control` its limit is a dot
+   over the disc's, and the check must fail:
+
+   ```
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --auto
+   py sdk/tests/mic3d/subdivide.py build/sdk/tests/mic3d --auto --control --out build/sdk/tests/mic3d/subdivide_control
+   ```
+
+   `mic3d_room` goes down a corridor with a texture on each side three times: drawn whole, in the program's pieces and
+   in libmic3d's. On the native, a frame's average: whole, 61.1 commands, 1.42 ms of the master SH-2 and 15.66 of the
+   VDP1; the program's pieces, 154.2, 8.36 and 6.75; libmic3d's, 79.9, 6.22 (9.60 the worst frame) and 6.09, with 8
+   copies of parts of the textures, the last of them made at step 20 of 32:
+
+   ```
+   py sdk/tests/mic3d/room.py build/sdk/tests/mic3d/mic3d_room.cue
+   ```
+
    The mode discs (#111), `mic3d_mode0` to `mic3d_mode63`, draw the near discs' scene in every display mode the VDP2
    manual allows, one row of `scene_mode_cases` each: 320, 352, 640 and 704 dots by 224 and 240 lines on an NTSC
    console and 224, 240 and 256 on a PAL one, with no interlace and with single- and double-density interlace,
@@ -1642,8 +1663,8 @@ come on top of this (the SDK milestone's issues).
    (`CONFIG_MIC3D_SPLIT_RECORDS_COUNT`). Three discs draw `mic3d_dual`'s grids with nothing but one kind as far as the
    scene allows (#884): `--shared` asks that none is left and how many times faster the split is, `--deferred` prints
    how many are. On the native (24-12-2026), a frame alone and split, in us: `mic3d_dual_cut` 14,492 and 12,178 (1.19),
-   `mic3d_dual_pieces` 123,714 and 83,700 (1.48), and `mic3d_dual_turned` 7,131 and 6,641 (1.07) with 33.1 faces of 214.4 left. The
-   lists of the two are equal in 32 of 32 steps:
+   `mic3d_dual_pieces` 123,714 and 83,700 (1.48), and `mic3d_dual_turned` 7,131 and 6,641 (1.07) with 33.1 faces of
+   214.4 left. The lists of the two are equal in 32 of 32 steps:
 
    ```
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_cut.cue --shared 1.15

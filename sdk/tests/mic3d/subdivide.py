@@ -11,10 +11,18 @@
 #               leave the same VDP1 VRAM and frame as one that never subdivides. --control swaps two pieces'
 #               characters in the dumped list, and the check must fail naming one.
 #
-#                   py sdk/tests/mic3d/subdivide.py <build>/tests/mic3d [--case N] [--control] [emulator options]
-# Version:      0.1.0
+#               --auto runs the discs of scene_subdivide_auto_cases (#959) in place of those, whose pieces libmic3d
+#               picks: this script picks them too, from its own projection and how far a texture slides along each side, and
+#               checks everything above against them, the copies' places and their dots besides. A far floor must leave
+#               what never subdividing does, the program's own pieces what they do in case 7 without libmic3d's, and
+#               each disc's split twin the VDP1 VRAM and frame it does. With --control the script takes a limit a dot
+#               higher for the disc whose quad is just over its own, and the check must fail.
+#
+#                   py sdk/tests/mic3d/subdivide.py <build>/tests/mic3d [--auto] [--case N] [--control]
+#                       [emulator options]
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     24-12-2026 (0.2.0: --auto, #959)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -34,6 +42,15 @@ import near_texture
 
 # subdivide.h's scene_subdivide_cases columns.
 CASE_X, CASE_Y, CASE_Z, CASE_LIT, CASE_COLUMNS, CASE_ROWS, CASE_DISTANCE, CASE_ORTHO, CASE_PIECES = range(9)
+# subdivide.h's scene_subdivide_auto_cases columns, after the others' first four.
+AUTO_LIMIT, AUTO_COPIES, AUTO_OWN, AUTO_PIECES = range(4, 8)
+AUTO_OWN_PIECES = 4
+# mic3d/subdivide_auto.h's SUBDIVIDE_AUTO_PIECES_DEFAULT, and the character's unit (ST-013-R3 6.5, p. 103).
+AUTO_PIECES_MOST = 4
+CHARACTER_BOUNDARY = 0x20
+# The auto case whose quad slides just over its limit, and the one whose list is libmic3d's with the program's pieces.
+AUTO_CONTROL_CASE = 1
+OWN_CASE = 7
 # scene_polygons's columns, mic3d.py's.
 CORNERS = projection.CORNERS
 DOT_BYTES = 2
@@ -113,6 +130,90 @@ def scene_of(s, row):
 	return scene
 
 
+def slide(dots, near, far):
+	"""How far, in dots, a texture is from its place along a side so many dots long whose ends are near and far in front
+	of the eye, where it is most: t of the way along, perspective puts what is t near / (far - t (far - near))
+	of it, and the difference is greatest at t = sqrt(far) / (sqrt(far) + sqrt(near)), (sqrt(far) - sqrt(near)) /
+	(sqrt(far) + sqrt(near)) of the side."""
+	a, b = math.sqrt(near), math.sqrt(far)
+	return dots * (b - a) / (b + a)
+
+
+def side_pieces(name, a, b, to_screen, near, limit, most):
+	"""How many pieces a side from a to b, in view space, takes for its piece nearest the eye to slide limit dots at
+	most (mic3d/subdivide_auto.h), 1, 2 or 4. A side across the near plane counts from it, the screen's width long. Raises
+	projection.Undecidable when libmic3d's whole pixels could make it another number."""
+	if a[2] < b[2]:
+		a, b = b, a
+	depth_a, depth_b = -a[2], -b[2]
+	if depth_b <= near:
+		return 1, 0.0
+	if depth_a < near:
+		depth_a, dots, error = near, SW, 0
+	else:
+		pa, pb = to_screen(a), to_screen(b)
+		dots, error = max(abs(pa[0] - pb[0]), abs(pa[1] - pb[1])), 1 + projection.VERTEX_SLACK
+
+	def count(d):
+		n = 1
+		while n < most:
+			# The piece nearest the eye, cut evenly in space: from depth_a, 1/n of the way to depth_b.
+			end = depth_a + (depth_b - depth_a) / n
+			if slide(d * depth_b * (end - depth_a) / (end * (depth_b - depth_a)) if depth_b > depth_a else 0,
+					depth_a, end) <= limit:
+				break
+			n *= 2
+		return n
+
+	return projection._decide(name, "a side's pieces, %.2f dots of slide" % slide(dots, depth_a, depth_b),
+		(count(max(dots + e, 0)) for e in (-error, 0, error))), slide(dots, depth_a, depth_b)
+
+
+def auto_pick(s, limit, copies, distance):
+	"""projection.py's "pick" for one auto case: libmic3d's pieces for a face, whose copies take their places in the
+	order the faces ask. The function's picked says what each quad got, for the report."""
+	size = s["TEXTURE_WIDTH"] * s["TEXTURE_HEIGHT"] * DOT_BYTES
+	held = {}
+
+	def pick(name, poly, views, to_screen, near):
+		pick.picked[name] = None
+		if limit == s["AUTO_NEVER"] or min(-v[2] for v in views) >= distance:
+			return None
+		slot = poly["texture_slot"]
+		width, height, place = ((s["TEXTURE_WIDTH"], s["TEXTURE_HEIGHT"], s["TEXTURE_VRAM"])
+			if slot == s["TEXTURE_SLOT_PIECES"] else (s["PLAIN_WIDTH"], s["PLAIN_HEIGHT"], s["PLAIN_VRAM"]))
+		a, b, c, d = views
+		sides = [side_pieces(name, p, q, to_screen, near, limit, AUTO_PIECES_MOST)
+			for p, q in ((a, b), (d, c), (a, d), (b, c))]
+		pick.slides[name] = max(x for _, x in sides)
+		columns = max(sides[0][0], sides[1][0]) if copies else 1
+		rows = max(sides[2][0], sides[3][0])
+
+		def fits(columns, rows):
+			w, h = width // columns, height // rows
+			return not (width % (columns * 8) or height % rows or w * h * DOT_BYTES % CHARACTER_BOUNDARY)
+
+		while columns > 1 and not fits(columns, 1):
+			columns //= 2
+		while rows > 1 and not fits(columns, rows):
+			rows //= 2
+		if columns * rows == 1:
+			return None
+		if columns > 1:
+			if (slot, columns) not in held:
+				if len(held) == copies:
+					pick.picked[name] = "whole, no room for %d columns" % columns
+					return None
+				held[slot, columns] = s["PIECES_VRAM"] + len(held) * size
+			place = held[slot, columns]
+		pick.picked[name] = "%dx%d" % (columns, rows)
+		return {"columns": columns, "rows": rows, "width": width // columns, "height": height // rows,
+			"bytes": width // columns * (height // rows) * DOT_BYTES, "offset": place}
+
+	pick.picked, pick.slides, pick.held = {}, {}, held
+	return pick
+
+
 def quad_views(scene, poly):
 	"""A quad's corners in view space."""
 	mesh = scene["meshes"][0]
@@ -130,7 +231,12 @@ def memory_checks(s, row, proj):
 	"""mic3d.py's words of VDP1 VRAM, and the pieces' characters: each one's words from the whole character."""
 	words = character(s)
 	out = mic3d.memory_checks(dict(s, texture=words), proj)
-	p = pieces_of(s, row)
+	return out + characters_checks(s, words, pieces_of(s, row))
+
+
+def characters_checks(s, words, p):
+	"""The pieces p of slot 0's character, each one's words from the whole character's."""
+	out = []
 	for column in range(p["columns"]):
 		for r in range(p["rows"]):
 			expected = b"".join(words[(r * p["height"] + y) * s["TEXTURE_WIDTH"] + column * p["width"] + x]
@@ -185,10 +291,11 @@ def texels_off(s, poly, reference, shown, pixels):
 	return sum(off) / max(len(off), 1), sum(1 for d in off if d <= 1.0) / max(len(pixels), 1), missing
 
 
-def frame_checks(s, row, scene, png):
+def frame_checks(s, scene, png, how):
 	"""The frame against the perspective-correct picture: how far each quad with slot 0's character and no shading
-	is from it; and the whole floor, no pixel of it the back screen's. Returns FAIL lines and, by quad, whether
-	it is drawn as pieces and how many texels it is off (main compares the cases')."""
+	is from it; and the whole floor, no pixel of it the back screen's. how gives the pieces a quad is drawn as, "4x2",
+	or None for whole. Returns FAIL lines and, by quad, whether it is drawn as pieces and how many texels it is off
+	(main compares the cases')."""
 	width, height, rgba = framecheck.read_rgba(str(png))
 	if (width, height) != (SW, SH):
 		return ["FAIL frame: %dx%d, expected %dx%d" % (width, height, SW, SH)], {}
@@ -206,11 +313,11 @@ def frame_checks(s, row, scene, png):
 		pixels = [i for i, m in enumerate(inside([r is not None for r in reference])) if m]
 		if not pixels:
 			continue
-		divided = is_pieces(scene, poly)
+		divided = how(poly)
 		got = texels_off(s, poly, reference, shown, pixels)
-		measured[poly["name"]] = (divided, got[0])
+		measured[poly["name"]] = (bool(divided), got[0])
 		text = "frame: %s, %s: %d pixels, %.2f texels from perspective, %.1f %% within one" % (poly["name"],
-			"%dx%d pieces" % (row[CASE_COLUMNS], row[CASE_ROWS]) if divided else "whole", len(pixels), got[0],
+			"%s pieces" % divided if divided else "whole", len(pixels), got[0],
 			100 * got[1])
 		if got[2]:
 			fails.append("FAIL %s: %d pixels show no texel of the character" % (text, got[2]))
@@ -294,8 +401,8 @@ def run_case(run, control, s, case, build, out):
 	if time_line:
 		print(time_line)
 	# The frame says nothing of the texels when it is lit, and the model is the perspective camera's.
-	frame_fails, measured = ([], {}) if row[CASE_LIT] or row[CASE_ORTHO] else frame_checks(s, row, scene,
-		png)
+	frame_fails, measured = ([], {}) if row[CASE_LIT] or row[CASE_ORTHO] else frame_checks(s, scene, png,
+		lambda poly: "%dx%d" % (row[CASE_COLUMNS], row[CASE_ROWS]) if is_pieces(scene, poly) else None)
 	for line in ([time_fail] if time_fail else []) + mic3d.check_order(vram, proj) + mic3d.check_vertices(vram,
 			proj, VERTEX_TOLERANCE) + mic3d.light_checks(vram, s, proj) + frame_fails:
 		print(line)
@@ -310,10 +417,132 @@ def run_case(run, control, s, case, build, out):
 	return 1 if failed else 0, (vram, png.read_bytes(), measured)
 
 
+def dump_of(run, cue, out):
+	"""A disc's dump and frame, or None and what failed."""
+	out.mkdir(parents=True, exist_ok=True)
+	png = out / "frame.png"
+	code, _, stderr = framecheck.run_emulator(run, cue, mic3d.FRAMES, png, None, out / "dump", extra_args=[])
+	if code not in (0, 1):
+		return None, "FAIL %s on %s, exit %d" % (run.kind, cue.name, code)
+	return chipcheck.read_dump("subdivide", out, stderr), png
+
+
+def run_auto_case(run, control, s, case, build, out):
+	"""One row of scene_subdivide_auto_cases and its split twin: 0, 1 or 2, and its VDP1 VRAM, frame, what frame_checks
+	measured and its time."""
+	fields = s["SUBDIVIDE_AUTO_CASE_FIELDS"]
+	row = s["subdivide_auto_cases"][case * fields:(case + 1) * fields]
+	own = row[AUTO_OWN]
+	limit = row[AUTO_LIMIT] + (1 if control else 0)
+	print("auto case %d: floor at (%d, %d, %d)%s, %s, room for %d copies%s" % (case, row[CASE_X], row[CASE_Y],
+		row[CASE_Z], ", lit" if row[CASE_LIT] else "", "never" if limit == s["AUTO_NEVER"] else "limit %d" % limit,
+		row[AUTO_COPIES], ", the program's pieces nearer than %d" % own if own else ""))
+	scene = scene_of(s, list(row[:CASE_COLUMNS]) + [AUTO_OWN_PIECES, AUTO_OWN_PIECES, own, 0, 0])
+	if not own:
+		scene["pieces"] = {}
+	pick = auto_pick(s, limit, row[AUTO_COPIES], own or math.inf)
+	scene["pick"] = pick
+	try:
+		proj = projection.project(scene)
+	except projection.Undecidable as e:
+		print("subdivide: auto case %d can't be decided: %s" % (case, e))
+		return 2, None
+	polygons = scene["meshes"][0]["polygons"]
+
+	def how(poly):
+		if own and poly["texture_slot"] == s["TEXTURE_SLOT_PIECES"]:
+			return "%dx%d" % (AUTO_OWN_PIECES, AUTO_OWN_PIECES) if is_pieces(scene, poly) else None
+		got = pick.picked.get("%s %s" % (MESH, poly["name"]))
+		return got if got and got[0].isdigit() else None
+
+	for p in polygons:
+		name = "%s %s" % (MESH, p["name"])
+		if name in pick.slides:
+			print("     %s slides %.2f dots: %s" % (p["name"], pick.slides[name], pick.picked[name] or "whole"))
+	divided = [p["name"] for p in polygons if p["textured"] and how(p)]
+	whole_off = [name for name in proj["culled"]["off screen"] if " part " not in name]
+	if whole_off or len(divided) != row[AUTO_PIECES] - (1 if control else 0):
+		print("subdivide: auto case %d says %d quads are drawn as pieces, the projection %d; off the screen: %s" %
+			(case, row[AUTO_PIECES], len(divided), whole_off))
+		return 2, None
+
+	folder = out / ("auto%d" % case)
+	dump, png = dump_of(run, build / ("mic3d_subdivide_auto%d.cue" % case), folder)
+	if dump is None:
+		print(png)
+		return 1, None
+	words = character(s)
+	checks = mic3d.memory_checks(dict(s, texture=words), proj)
+	for (slot, columns), offset in pick.held.items():
+		width = s["TEXTURE_WIDTH"] // columns
+		checks += characters_checks(s, words, {"columns": columns, "rows": 1, "width": width,
+			"height": s["TEXTURE_HEIGHT"], "bytes": width * s["TEXTURE_HEIGHT"] * DOT_BYTES, "offset": offset})
+	_, lines = chipcheck.compare_memory(dump, checks)
+	fails = list(lines)
+	time_line, time_fail = mic3d.frame_time(dump["vdp2-vram"])
+	if time_line:
+		print(time_line)
+	vram = dump["vdp1-vram"]
+	frame_fails, measured = ([], {}) if row[CASE_LIT] else frame_checks(s, scene, png, how)
+	more = ([time_fail] if time_fail else []) + mic3d.check_order(vram, proj) + mic3d.check_vertices(vram, proj,
+		VERTEX_TOLERANCE) + mic3d.light_checks(vram, s, proj) + frame_fails
+	frame = png.read_bytes()
+	if not control:
+		twin, twin_png = dump_of(run, build / ("mic3d_subdivide_auto%d_split.cue" % case), folder / "split")
+		if twin is None:
+			more.append(twin_png)
+		elif twin["vdp1-vram"] != vram or twin_png.read_bytes() != frame:
+			more.append("FAIL the split twin leaves another VDP1 VRAM or frame")
+		else:
+			print("ok   the split twin leaves the same VDP1 VRAM and frame; %s" %
+				mic3d.frame_time(twin["vdp2-vram"])[0])
+	for line in more:
+		print(line)
+	fails += more
+	if control:
+		print("control: %s" % ("failed as it must, %d lines" % len(fails) if fails else "nothing fails"))
+		return 0 if fails else 1, None
+	print("auto case %d: %s\n" % (case, "failed" if fails else "passed"))
+	return 1 if fails else 0, (vram, frame, measured, time_line)
+
+
+def main_auto(run, args, s, build, out):
+	"""--auto: every case, and what one must leave as another."""
+	fields = s["SUBDIVIDE_AUTO_CASE_FIELDS"]
+	if args.control:
+		return run_auto_case(run, True, s, AUTO_CONTROL_CASE if args.case is None else args.case, build, out)[0]
+	if args.case is not None:
+		return run_auto_case(run, False, s, args.case, build, out)[0]
+	rows = [s["subdivide_auto_cases"][i:i + fields] for i in range(0, len(s["subdivide_auto_cases"]), fields)]
+	results = [run_auto_case(run, False, s, case, build, out) for case in range(len(rows))]
+	worst = max(code for code, _ in results)
+	never = next(i for i, row in enumerate(rows) if row[AUTO_LIMIT] == s["AUTO_NEVER"])
+	far = [i for i, row in enumerate(rows) if i != never and row[:CASE_COLUMNS] == rows[never][:CASE_COLUMNS]]
+	own = next(i for i, row in enumerate(rows) if row[AUTO_OWN])
+	if None in [results[i][1] for i in [never, own] + far]:
+		return max(worst, 1)
+	dump, png = dump_of(run, build / ("mic3d_subdivide%d.cue" % OWN_CASE), out / "own")
+	if dump is None:
+		print(png)
+		return 1
+	pairs = [("a far floor (%d) and never (%d)" % (i, never), results[i][1], results[never][1]) for i in far]
+	pairs.append(("the program's pieces with libmic3d's (%d) and alone (case %d)" % (own, OWN_CASE), results[own][1],
+		(dump["vdp1-vram"], png.read_bytes())))
+	for name, a, b in pairs:
+		same = a[:2] == b[:2]
+		print("%s %s leave the same VDP1 VRAM and frame" % ("ok  " if same else "FAIL", name))
+		worst = max(worst, 0 if same else 1)
+	for i in far + [never]:
+		print("info: the far floor, limit %d: %s" % (rows[i][AUTO_LIMIT], results[i][1][3]))
+	print("subdivide: passed" if worst == 0 else "subdivide: failed")
+	return worst
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description="Check libmic3d's textured quads drawn as pieces of their character.")
 	parser.add_argument("build", help="the folder with the mic3d_subdivide discs (<build>/tests/mic3d)")
-	parser.add_argument("--case", type=int, help="only this row of scene_subdivide_cases")
+	parser.add_argument("--case", type=int, help="only this row of scene_subdivide_cases, or of the auto ones")
+	parser.add_argument("--auto", action="store_true", help="the discs whose pieces libmic3d picks (#959)")
 	chipcheck.add_emulator_args(parser)
 	parser.add_argument("--out", help="output directory (default: <build>/subdivide.out)")
 	parser.add_argument("--control", action="store_true",
@@ -330,6 +559,8 @@ def main(argv):
 		print("subdivide: %s" % e)
 		return 2
 	print("emulator: %s" % run)
+	if args.auto:
+		return main_auto(run, args, s, build, out)
 	if args.control:
 		return run_case(run, True, s, 1 if args.case is None else args.case, build, out)[0]
 	if args.case is not None:

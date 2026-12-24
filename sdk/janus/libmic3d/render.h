@@ -112,6 +112,9 @@ typedef union screen_point {
  * _pipeline_near_clip and _pipeline_subdivide. The rest of a face goes from the
  * points to its command table in registers (#928) */
 typedef struct split_face split_face_t;
+struct faces;
+struct subdivide_auto;
+struct subdivide_auto_ops;
 
 typedef struct pipeline {
     polygon_t polygon;
@@ -133,6 +136,12 @@ typedef struct pipeline {
     split_face_t *records_end;
     split_face_t *records_limit;
     const polygon_t *polygons_end;
+    /* The mesh's faces (slave.h) */
+    const struct faces *faces;
+    /* The pieces libmic3d picked for the face (#959, subdivide.h), and what
+     * the master has to do for them, SUBDIVIDE_NOTE_NONE or not */
+    uint32_t note;
+    texture_pieces_t auto_pieces;
 } __aligned(16) pipeline_t;
 
 typedef struct render {
@@ -238,6 +247,10 @@ typedef struct render {
         vdp1_cmdt_t *sort_cmdt;
         vdp1_link_t sort_link;
     };
+
+    /* render_subdivide_auto_set's (#959), or NULL, and what is asked of it */
+    struct subdivide_auto *subdivide_auto;
+    const struct subdivide_auto_ops *subdivide_ops;
 } __aligned(4) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */
