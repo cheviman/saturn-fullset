@@ -870,12 +870,13 @@ typedef struct smpc_peripheral_intback {
         /// after callback): for a program whose V-blank-in work goes before the peripheral read (#835). It stays in
         /// ST-169-R1's window (p.17; p.56): with optimized, not before 300 us from VBLANK-IN, waited for in the
         /// handler (by the FRT, on an internal clock, as Janus leaves it); and none goes out that field when the
-        /// callbacks end past VBLANK-OUT or in the last 50 us before it, the time the send takes. A VBLANK-IN that comes inside the callbacks sends its own. Ignored with
-        /// deferred.
+        /// callbacks end past VBLANK-OUT or in the last 114 us before it: the 50 us the send takes, and the blank's
+        /// last line, where the VBLANK-OUT interrupt comes, which a send that lasts into it would lose (#486). A
+        /// VBLANK-IN that comes inside the callbacks sends its own. Ignored with deferred.
         bool after_callbacks;
         /// @brief With after_callbacks, called from the VBLANK-IN's handler where the callbacks ended too late
-        /// (past VBLANK-OUT, or in the last 50 us before it) and none goes out; NULL for none. It may send one with smpc_peripheral_intback_issue(),
-        /// outside the window, as the program decides.
+        /// (past VBLANK-OUT, or in the last 114 us before it) and none goes out; NULL for none. It may send one with
+        /// smpc_peripheral_intback_issue(), outside the window, as the program decides.
         void (*missed)(void);
         /// @brief Called once an INTBACK's collection is whole, from the SMPC's interrupt handler (level 8, during the
         /// display); NULL for none. For a program that wants the pads as soon as they arrive, whatever its main code

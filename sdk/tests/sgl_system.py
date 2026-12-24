@@ -4,9 +4,11 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.13.1
+Version:      0.14.0
 Created:      28-11-2026
-Modified:     16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.14.0: every SMPC write of a frame and of slInitSystem's call, and their control, #486;
+              slIntFunction's functions as far from #899's V-blank-out as the record's from its own),
+              16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
@@ -76,6 +78,13 @@ and the system manager's interrupt comes. Right after that mark the program writ
 returns to the SCU's version register, which is read-only (SCU User's Manual: VER), so the native's events show
 it: 1, as slInitSystem leaves it. Its control, --control intback, calls slIntBackCancel before the mark: no
 frame has an INTBACK and slCheckIntBackSet gives 0, and this part must fail.
+The same trace gives every write to the SMPC's registers (#486). In a frame they must be the five of "One frame with
+nothing drawn" and no other (the parameters' order aside: the SMPC takes them at COMREG's write, ST-169-R1 section
+2.2), so no BREAK, which Janus wrote after each collection until 0.14.0. From the first mark on, the writes before the
+first command must be the ports' ones of "What slInitSystem writes to the chips' registers", and the first INTBACK must
+have its IREGs, the status's bit 0 set, and the continue after it; between the two, RESENAB, SSHOFF and SSHON. Its
+control, --control smpc, writes DDR1 01 after the first mark and the BREAK (IREG0 40) after each slSynch, and must fail
+the frames' line and the ports'.
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1380 and to frame 1680, and
 the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
@@ -140,7 +149,7 @@ FRAMES = 1380
 # libsgl's own cells (#362), the block slInitSystem copies to both regions, as the repository holds it.
 CELLS_BIN = Path(__file__).resolve().parent.parent / "janus" / "libjanus" / "kernel" / "sys" / "first-state-cells.bin"
 # The controls (#362, #319): the CMake project's SGL_SYSTEM_CONTROL (sgl_system/CMakeLists.txt).
-CONTROLS = ("twice", "empty", "whole", "word", "order", "tvmd", "intback", "intf_once", "intf_null", "intf_ist")
+CONTROLS = ("twice", "empty", "whole", "word", "order", "tvmd", "intback", "smpc", "intf_once", "intf_null", "intf_ist")
 
 # slIntFunction's record (#547) and its parts: a run's head, its printed line, and its events' STEP and mark lines
 # (records/intf.txt's head: the program reads PPAF between steps, the function VER at its start and its end).
@@ -259,6 +268,15 @@ FRAME_SMPC_SAID = re.compile(r"^- at \d+: SMPC: (SMPC SF 01, SMPC IREG2 ([0-9A-F
 	r"SMPC IREG0 ([0-9A-F]{2}), SMPC COMREG 10)$", re.M)
 IREG_ADDRESSES = {SMPC_BASE + 0x01 + 2 * k: k for k in range(3)}
 SMC_INTBACK = 0x10
+# IREG0's bit 0 in INTBACK: the SMPC's status too (ST-169-R1 figure 3.9).
+SMC_INTBACK_STATUS = 0x01
+# Every SMPC register a frame and slInitSystem's call write (#486), by its offset (Janus's smpc/map.h), and system.md's
+# line of the call: each write "SMPC <register> <value>", in the order made.
+SMPC_REGISTERS = {
+	0x01: "IREG0", 0x03: "IREG1", 0x05: "IREG2", 0x07: "IREG3", 0x09: "IREG4", 0x0B: "IREG5", 0x0D: "IREG6", 0x1F: "COMREG",
+	0x63: "SF", 0x75: "PDR1", 0x77: "PDR2", 0x79: "DDR1", 0x7B: "DDR2", 0x7D: "IOSEL", 0x7F: "EXLE",
+}
+CALL_SMPC_SAID = re.compile(r"^- SMPC: (SMPC DDR1 00, .*)$", re.M)
 SYSTEM_MANAGER_VECTOR = 0x47
 # The frame's INTBACK with slIntFunction's function set (#835): the runs, and the classes of the function's end each
 # must have. In master cycles from the V-blank-in: INTF_HOLD is 300 us (ST-169-R1 p.56) at CLOCK_320_HZ,
@@ -266,7 +284,13 @@ SYSTEM_MANAGER_VECTOR = 0x47
 # send itself (INTBACK_SEND_US, smpc_peripheral.c): a function that ends that near the V-blank-out is "edge".
 INTF_INTBACK_RUNS = {"intf_f1_6400": ("short", "late"), "intf_f1_6800": ("short", "past")}
 INTF_HOLD = 300 * CLOCK_320_HZ // 1000000
-INTF_VBLANK_OUT = 66612
+# INTF_VBLANK_OUT is the native's since #899, the interrupt in the blank's last line; the record's (#547) came where the
+# line after it starts, INTF_LINE later, and its functions of thousands of cycles are that much shorter here, so that
+# each ends as far from the interrupt as the record's did. //? What SGL itself does with the interrupt there isn't
+# measured: the record is of a native before #899, and is the spec side's to make again.
+INTF_LINE = 1708
+INTF_VBLANK_OUT = 66612 - INTF_LINE
+INTF_SHIFTED = 10000
 INTF_SEND = 50 * CLOCK_320_HZ // 1000000
 FRAME_INTBACKS = 8
 FRAME_RUN = "224"
@@ -915,7 +939,9 @@ def frame_intbacks(run, cue, out):
 	"""The frames after slInitSystem (#486, #561), from the native's --events over the clock order's window: what
 	the program writes to the SCU's VER right after the second mark (slCheckIntBackSet's result), and for each of
 	the first FRAME_INTBACKS whole frames after it, a list of its INTBACKs, each the IREG0 to IREG2 last written
-	before it, and the count of system manager interrupts. None when the second mark isn't in the window."""
+	before it, and the count of system manager interrupts; and every SMPC write (#486), (register, value): the
+	program's from the first mark to the first whole frame, and each frame's. None when the second mark isn't in the
+	window."""
 	out.mkdir(parents=True, exist_ok=True)
 	cmd = [str(run.path), str(cue), str(ORDER_EVENTS_TO), run.bios, f"--events={ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}"]
 	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) m=([0-9a-f]+) mc=(\d+)")
@@ -925,6 +951,9 @@ def frame_intbacks(run, cue, out):
 	ireg = [None, None, None]
 	frames = []
 	frame = None
+	call_writes = []
+	frames_writes = []
+	writes = call_writes
 	done = False
 	with open(out / "stderr.txt", "w", encoding="utf-8") as err:
 		proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, cwd=out)
@@ -940,6 +969,8 @@ def frame_intbacks(run, cue, out):
 					elif marks == 2 and checked is None:
 						checked = value
 					continue
+				if kind == "w" and marks and code_of(pc) == PROGRAM and address - SMPC_BASE in SMPC_REGISTERS:
+					writes.append((SMPC_REGISTERS[address - SMPC_BASE], value & 0xFF))
 				if kind == "w" and address in IREG_ADDRESSES:
 					ireg[IREG_ADDRESSES[address]] = value & 0xFF
 				elif kind == "w" and address == COMREG_ADDRESS and frame is not None and (value & 0xFF) == SMC_INTBACK:
@@ -950,12 +981,18 @@ def frame_intbacks(run, cue, out):
 				continue
 			vector = int(m.group(1), 16)
 			if vector == VBLANK_IN_VECTOR:
-				if frame is not None:
+				if frame is not None and not frames and frame[0] and (frame[0][0][0] & SMC_INTBACK_STATUS):
+					# The call's own first INTBACK, with the status, goes out at the V-blank-in after libsgl's
+					# returns: SGL's call lasts 5 of them (system.md) and has it inside.
+					call_writes += frames_writes.pop()
+				elif frame is not None:
 					frames.append(frame)
 					if len(frames) >= FRAME_INTBACKS:
 						done = True
 						break
 				frame = ([], 0)
+				writes = []
+				frames_writes.append(writes)
 			elif vector == SYSTEM_MANAGER_VECTOR and frame is not None:
 				frame = (frame[0], frame[1] + 1)
 		if done:
@@ -965,7 +1002,53 @@ def frame_intbacks(run, cue, out):
 		raise RuntimeError(f"the emulator exited {code}: see {out / 'stderr.txt'}")
 	if marks < 2:
 		return None
-	return checked, frames
+	return checked, frames, call_writes, frames_writes
+
+
+def smpc_said(line):
+	"""system.md's "SMPC <register> <value>, ..." as a list of (register, value)."""
+	return [(name, int(value, 16)) for name, value in re.findall(r"SMPC (\w+) ([0-9A-F]{2})(?=,|$)", line)]
+
+
+def smpc_verdicts(call_writes, frames_writes, call_said, frame_said):
+	"""#486's verdicts on every SMPC write, as a list of (ok, line): a frame has the record's and no other, whatever
+	order the parameters go in; the call's ports before its first command, its commands before its first INTBACK, and
+	that one's parameters and continue are the record's."""
+	def shown(writes):
+		return ", ".join(f"{name} {value:02X}" for name, value in writes) or "none"
+
+	verdicts = []
+	bad = [k for k, writes in enumerate(frames_writes) if sorted(writes) != sorted(frame_said)]
+	if bad:
+		verdicts.append((False, f"{len(bad)} of {len(frames_writes)} frames' SMPC writes aren't the record's "
+			f"({shown(frame_said)}); frame {bad[0] + 1}: {shown(frames_writes[bad[0]])}"))
+	else:
+		verdicts.append((True, f"{len(frames_writes)} of {len(frames_writes)} frames: the record's SMPC writes and no "
+			f"other ({shown(frame_said)})"))
+
+	def parts(writes):
+		"""The ports' writes before the first command, the commands before the first INTBACK, the first INTBACK's
+		parameters by register, and IREG0's writes after it up to the next command: the continue."""
+		first = next((k for k, (name, _v) in enumerate(writes) if name in ("SF", "COMREG")), len(writes))
+		command = next((k for k, w in enumerate(writes) if w == ("COMREG", SMC_INTBACK)), len(writes))
+		names = [value for name, value in writes[:command] if name == "COMREG"]
+		iregs = {name: value for name, value in writes[:command] if name.startswith("IREG")}
+		after = []
+		for name, value in writes[command + 1:]:
+			if name == "SF":
+				break
+			after.append((name, value))
+		return writes[:first], names, iregs, after
+
+	ours = parts(call_writes + [w for writes in frames_writes for w in writes])
+	said = parts(call_said)
+	texts = ("the ports before the first command: {}", "the commands before the first INTBACK: {}",
+		"the first INTBACK's parameters: {}", "what follows it: {}")
+	shows = (shown, lambda v: " ".join(f"{c:02X}" for c in v), lambda v: shown(sorted(v.items())), shown)
+	for text, show, got, want in zip(texts, shows, ours, said):
+		line = "slInitSystem's SMPC writes, " + text.format(show(got))
+		verdicts.append((got == want, line if got == want else f"{line}; the record's {show(want)}"))
+	return verdicts
 
 
 def intback_verdicts(checked, frames, want):
@@ -1029,8 +1112,8 @@ def read_intf(path):
 	for r in runs:
 		measured.setdefault(r["loops_mid"], r["lengths"]["mid"])
 	for r in runs:
-		r["mid"] = r["lengths"]["mid"]
-		r["long"] = measured.get(r["loops_long"], 0)
+		r["mid"], r["long"] = (length - INTF_LINE if length >= INTF_SHIFTED else length
+			for length in (r["lengths"]["mid"], measured.get(r["loops_long"], 0)))
 	return runs
 
 
@@ -1221,6 +1304,7 @@ def main():
 		"written after slInitSystem (#319); order, RESENAB sent before slInitSystem's clock change (#514); "
 		"tvmd, TVMD 0000 written before slInitSystem, as Janus's kept start did before #568; "
 		"intback, slIntBackCancel called after slInitSystem (#486, #561); "
+		"smpc, a port's DDR1 01 before slInitSystem and a BREAK in every frame (#486); "
 		"intf_once, slIntFunction's function called once less, intf_null, still called after NULL, and intf_ist, no IST write after it (#547)")
 	parser.add_argument("--intf-only", action="store_true", help="only slIntFunction's part (#547)")
 	framecheck.add_emulator_args(parser)
@@ -1568,9 +1652,11 @@ def main():
 		# The frame's INTBACK (#486) and slCheckIntBackSet (#561), against system.md's frame.
 		print(f"== the frame's INTBACK (m{FRAME_RUN}, {FRAME_INTBACKS} frames after slInitSystem)")
 		said_frame = FRAME_SMPC_SAID.search(system_md.read_text(encoding="utf-8"))
-		if said_frame is None:
+		said_call = CALL_SMPC_SAID.search(system_md.read_text(encoding="utf-8"))
+		if said_frame is None or said_call is None:
 			failed += 1
-			print("DIFF system.md's \"One frame with nothing drawn\" no longer has its SMPC line as this test reads it")
+			print("DIFF system.md's \"One frame with nothing drawn\" or \"What slInitSystem writes to the chips' "
+				"registers\" no longer has its SMPC line as this test reads it")
 		else:
 			want = (int(said_frame.group(4), 16), int(said_frame.group(3), 16), int(said_frame.group(2), 16))
 			try:
@@ -1582,7 +1668,9 @@ def main():
 				failed += 1
 				print(f"DIFF no second mark in frames {ORDER_EVENTS_FROM}-{ORDER_EVENTS_TO}")
 			else:
-				for ok, line in intback_verdicts(*result, want):
+				checked, frames, call_writes, frames_writes = result
+				for ok, line in intback_verdicts(checked, frames, want) + smpc_verdicts(call_writes,
+						frames_writes, smpc_said(said_call.group(1)), smpc_said(said_frame.group(1))):
 					if not ok:
 						failed += 1
 					print(f"{'ok  ' if ok else 'DIFF'} {line}")

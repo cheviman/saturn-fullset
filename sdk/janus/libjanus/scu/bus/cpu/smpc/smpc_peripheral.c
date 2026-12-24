@@ -50,8 +50,7 @@
 #define PDL               0x40 /* Peripheral Data Location */
 #define SR_PERIPHERAL_DATA 0x80 /* The batch is peripheral data, not the SMPC's status */
 
-/* IREG0 for INTBACK */
-#define BR                0x40
+/* IREG0 for INTBACK: the continue request (ST-169-R1 p.50) */
 #define CONT              0x80
 
 //ok, 03-12-2026
@@ -75,6 +74,9 @@
  * 200 master cycles after V-BLANK-IN, and the write comes some 1000 cycles (37 us) after the callbacks' end (#835):
  * callbacks that end nearer V-BLANK-OUT than this send none. */
 #define INTBACK_SEND_US 50UL
+/* The V-BLANK-OUT's interrupt comes in the blank's last line (#899), and the VBLANK-IN's handler has it masked: a send
+ * that lasts into it loses the interrupt (#486). NTSC's 63.5 us and PAL's 64, rounded up. */
+#define INTBACK_LAST_LINE_US 64UL
 #define US_PER_MS 1000UL
 
 #define OREG_GET(x)     (_oreg_buf[_oreg_read][(x)])
@@ -414,7 +416,7 @@ __smpc_peripheral_vblank_in_after(uint32_t field)
         const uint32_t vblank_us = __vdp2_tvmd_vblank_us();
 
         if (!blank || ((count_1ms != 0) && (vblank_us != 0) &&
-                       (elapsed >= (((vblank_us - INTBACK_SEND_US) * count_1ms) / US_PER_MS)))) {
+                       (elapsed >= (((vblank_us - INTBACK_LAST_LINE_US - INTBACK_SEND_US) * count_1ms) / US_PER_MS)))) {
                 if (_intback_missed != NULL) {
                         _intback_missed();
                 }
@@ -892,8 +894,9 @@ _system_manager_handler(void)
 
                         _oreg_fill_offset = 0;
 
-                        /* Issue a "BREAK" for the "INTBACK" command */
-                        MEMORY_WRITE(8, IREG(0), BR);
+                        /* Nothing to write (#486): with no data left the INTBACK ends by itself (ST-169-R1 figure 3.3
+                         * and p.50, termination condition 1). The BREAK libyaul wrote here is the request that stops
+                         * one whose data remains (figure 3.4). */
                 } else {
                         _oreg_fill_offset = offset;
 

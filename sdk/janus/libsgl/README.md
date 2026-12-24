@@ -37,7 +37,7 @@
 	              21-12-2026 (0.28.0: the ports, slRequestCommand, the peripherals and six GFS functions, and
 	              SaturnRingLib's samples linked and booted, #932)
 	              24-12-2026 (0.29.0: the folders and the open files of GFS, slPutPolygonX's Gouraud shading, slDec2Hex
-	              and slCurColor, #933)
+	              and slCurColor, #933; the SMPC's writes of a frame and of slInitSystem's call, #486)
 	Author:       Sebastian Toyos
 -->
 # libsgl: the SGL face
@@ -319,7 +319,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
-| system | 15 | 15 | slSynch's own `//?` are #257's; the frame's INTBACK is SGL's, slInitSystem's own SMPC sequence and the level-1 DMA aren't yet (#486) |
+| system | 15 | 15 | slSynch's own `//?` are #257's; the SMPC's writes of a frame and of slInitSystem's call are SGL's (#486); the level-1 DMA's table isn't in the spec (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
@@ -424,8 +424,10 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
     `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
     The frame's INTBACK (#486) is Janus's `smpc_peripheral` with SGL's IREGs (`smpc_peripheral_intback_set`: 00, 08,
-    F0), at the V-blank-out when slIntFunction's function is set (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
-    and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail). `slSlaveFunc` is a slave job
+    F0; the first one with the status, as system.md's), after slIntFunction's function, or at the V-blank-out when it
+    leaves no time for it (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
+    and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail) and compares every SMPC write
+    of a frame and of slInitSystem's call with system.md's (`--control smpc` must fail). `slSlaveFunc` is a slave job
     of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
     `slDMACopy` and `DMA_ScuMemCopy` purge the cache of what they wrote (#938), as Janus's calls leave to the program:
     `sgl_dma.py` reads it through the cache, and its control (`--control nopurge`) must read old values.

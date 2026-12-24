@@ -3,9 +3,10 @@
  *    Description:  libsgl's base state against spec/sgl/system.md (#18, #255): the records' control program,
  *                  slInitSystem, 8 frames, then slSynch in a loop, with nothing called; sgl_system.py dumps the
  *                  chips at frame 1200 and compares them with system.md's state for the disc's mode.
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      28-11-2026
- *    Modified:     07-12-2026 (0.7.0: the marks around slInitSystem and the order control, #514)
+ *    Modified:     24-12-2026 (0.10.0: the smpc control, #486)
+ *                  07-12-2026 (0.7.0: the marks around slInitSystem and the order control, #514)
  *                  09-12-2026 (0.7.1: the controls take Janus's cell set and base state, #584)
  *                  14-12-2026 (0.8.0: the tvmd control, #568)
  *                  14-12-2026 (0.9.0: slCheckIntBackSet's result and the intback control, #486, #561)
@@ -35,6 +36,9 @@
  *
  *    0.9.0 (#486, #561): after the second mark the program writes slCheckIntBackSet's result to the SCU's VER;
  *    SGL_SYSTEM_CONTROL_INTBACK calls slIntBackCancel before that mark, so no frame has an INTBACK.
+ *
+ *    0.10.0 (#486): SGL_SYSTEM_CONTROL_SMPC writes port 1's DDR1 at 01 between the first mark and slInitSystem, and
+ *    INTBACK's break request (IREG0 40, ST-169-R1 p. 50) after each slSynch: SMPC writes system.md's lists don't have.
  */
 
 #include <stdint.h>
@@ -156,6 +160,9 @@ main(void)
 	 * before #568 (vdp_init.c's _vdp2_kept_init). */
 	MEMORY_WRITE(16, VDP2(TVMD), SGL_SYSTEM_CONTROL_TVMD_VALUE);
 #endif
+#ifdef SGL_SYSTEM_CONTROL_SMPC
+	smpc_port_direction_set(1, 0x01);
+#endif
 	slInitSystem(SGL_SYSTEM_TV, (SGL_SYSTEM_TV == TEST_TV_320X224) ? NULL : _textures, TEST_FRAMES);
 #ifdef SGL_SYSTEM_CONTROL_INTBACK
 	/* #486's and #561's control: no INTBACK from the next frame on, and slCheckIntBackSet false. */
@@ -199,6 +206,9 @@ main(void)
 
 	for (uint32_t i = 0; i < TEST_WARM_UP; i++) {
 		slSynch();
+#ifdef SGL_SYSTEM_CONTROL_SMPC
+		MEMORY_WRITE(8, IREG(0), 0x40);
+#endif
 	}
 
 	while (true) {
