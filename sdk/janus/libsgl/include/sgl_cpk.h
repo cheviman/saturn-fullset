@@ -127,23 +127,16 @@ typedef struct {
 	void (*set_load_num)(CpkHn, int32_t);
 	/**
 	 * A member of CpkExecFunc of type void (*)(CpkHn, CpkTrMode), named set_trmode; libsgl's code doesn't call it.
-	 *
-	 * Still uncertain: the draft's blocks for CpkExecFunc.get_stock_size and CpkExecFunc.get_stock_time are flagged
-	 * in the review but are not in the task's list of 30 names, so they are not written here; if they are wanted,
-	 * they would read "A member of CpkExecFunc of type void (*)(CpkHn, int32_t *, int32_t *), named get_stock_size;
-	 * libsgl's code doesn't call it." and the same with get_stock_time. Also uncertain whether the reviewer would
-	 * accept "one of the members of CpkCType" for the enumerators, since the files show the name, the value and the
-	 * enum it belongs to and nothing else.
 	 */
 	void (*set_trmode)(CpkHn, CpkTrMode);
 	/**
-	 * A member of CpkExecFunc, a pointer to a function that gets the current stock size, taking a CpkHn handle and
-	 * two int32_t pointers.
+	 * A member of CpkExecFunc of type void (*)(CpkHn, int32_t *, int32_t *), named get_stock_size; libsgl's code
+	 * doesn't call it.
 	 */
 	void (*get_stock_size)(CpkHn, int32_t *, int32_t *);
 	/**
-	 * A member of CpkExecFunc, a pointer to a function that gets the current stock time, taking a CpkHn handle and
-	 * two int32_t pointers.
+	 * A member of CpkExecFunc of type void (*)(CpkHn, int32_t *, int32_t *), named get_stock_time; libsgl's code
+	 * doesn't call it.
 	 */
 	void (*get_stock_time)(CpkHn, int32_t *, int32_t *);
 } CpkExecFunc;
