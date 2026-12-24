@@ -641,6 +641,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug --control
    ```
 
+   High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
+   column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
+   the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc
+   leaves the bit off, and must fail in the sprites the bit changes and in no other:
+
+   ```
+   py sdk/tests/draw_list_hss/draw_list_hss.py build/sdk/tests/draw_list_hss
+   py sdk/tests/draw_list_hss/draw_list_hss.py build/sdk/tests/draw_list_hss --control
+   ```
+
    A string's glyphs (#929), [`tests/text_run`](tests/text_run): the same strings through `text_vdp1_draw` and a
    sprite at a time, with a character the font hasn't, two lines, glyphs past the vertices' range on either side, a
    string past the far limit and a list without room for a whole one. The script works out every table and the calls
