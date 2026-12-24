@@ -2215,6 +2215,29 @@ and the 32 slots' registers; in its control the sample is played again at each p
 python3 sdk/tests/sound_pitch.py build/sdk
 ```
 
+**The CD's level, for a meter on the screen** (#1005). The CD's sound goes from the CD block to the SCSP and never passes by
+memory, so a program of Janus's in the SCSP's DSP measures it there: the mean distance from 0 of each channel's samples
+over some 46 ms, whole and in three bands, below 300 Hz, from there to 3 kHz, and above. It changes nothing of what is
+heard and uses no sound memory:
+
+```c
+scsp_sound_init();
+scsp_cdda_meter_start();
+
+scsp_cdda_meter_t left;		/* .whole, .low, .mid and .high, 0 to 32767 */
+scsp_cdda_meter_t right;
+
+scsp_cdda_meter_get(&left, &right);	/* once a frame */
+```
+
+`tests/cdda_meter.py` plays a track of sines whose level and frequency are known and compares each of the eight values
+with the filters' arithmetic, with the silence and a disc that never starts the meter as its controls. It has run on
+the native only, not on the console:
+
+```
+python3 sdk/tests/cdda_meter.py build/sdk
+```
+
 A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
 with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and the DSP (`scsp_dsp_stop()`, below) and masks
 and clears every SCSP interrupt; [`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's

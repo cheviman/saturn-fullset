@@ -12,7 +12,8 @@
  *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026). A song, a .mid and
  *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026). A feed plays what
  *    the program writes while it plays (#17, 30-11-2026). The DSP is stopped by both starts, scsp_sound_init() and
- *    scsp_init(), and by scsp_dsp_stop() (#973, 22-12-2026).
+ *    scsp_init(), and by scsp_dsp_stop() (#973, 22-12-2026). The CD's level is measured by a DSP program of ours,
+ *    scsp_cdda_meter_start() (#1005, 24-12-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -86,6 +87,65 @@ void scsp_init(void);
 /// scsp_dsp_stop();
 /// @endcode
 void scsp_dsp_stop(void);
+
+/* The level of the CD's sound (#1005). The CD's samples go from the CD block to the SCSP and never pass by memory, so a
+ * program of ours in the DSP measures them there, at every sample (scsp_cdda_meter.c): the mean distance from 0 of each
+ * channel, over some 46 ms, whole and in three bands. A sine whose peak is P gives 2 P / pi in whole, and in a band that
+ * times the band's response, which is a half at its edges and goes down 12 dB an octave past them (two poles each side):
+ * 0.96 at 60 Hz in low, 0.83 at 950 Hz in mid, 0.95 at 10 kHz in high. */
+/// @brief The level of one channel of the CD's sound: the samples' mean distance from 0, 0 to 32767.
+typedef struct scsp_cdda_meter {
+	/// @brief All of the sound. A sine of peak P gives 0.637 P.
+	uint16_t whole;
+	/// @brief What it has below 300 Hz.
+	uint16_t low;
+	/// @brief What it has from 300 Hz to 3 kHz.
+	uint16_t mid;
+	/// @brief What it has above 3 kHz.
+	uint16_t high;
+} scsp_cdda_meter_t;
+
+/// @brief Starts measuring the CD's sound, with a program of Janus's in the SCSP's DSP, in the place of the one there is.
+/// @chip SCSP (DSP: COEF, MPRO, TEMP and EFREG 0 to 7 and 15)
+/// @details Call it after scsp_sound_init(), which stops the DSP, and from the program, not from an interrupt: it waits
+/// for the DSP, a sample or two (up to a field on an emulator). It measures what the CD block sends, whatever
+/// scsp_sound_cdda_level_set() lets through, and changes nothing of what is heard: the driver never plays EFREG 0 to 15.
+/// A program without the driver leaves EFSDL at 0 in slots 0 to 7. It uses no sound memory. A program that loads a DSP
+/// program of its own can't have this one too.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_init();
+/// scsp_cdda_meter_start();
+/// @endcode
+void scsp_cdda_meter_start(void);
+
+/// @brief Stops measuring: the DSP without a program, and the levels at 0.
+/// @chip SCSP (DSP program, EFREG 0 to 7)
+///
+/// ### Example
+/// @code{.c}
+/// scsp_cdda_meter_stop();
+/// @endcode
+void scsp_cdda_meter_stop(void);
+
+/// @brief Reads the CD's level now: once a frame for a meter on the screen.
+/// @chip SCSP (EFREG 0 to 7)
+/// @param left The left channel's level, or NULL.
+/// @param right The right channel's level, or NULL.
+/// @details They are the DSP's running means: they follow a change in some 46 ms, reach a steady sound's value in 0.2 s,
+/// and read some 30 low, 50 at most, which is all of a level that small.
+/// //? Measured on the native emulator only (sdk/tests/cdda_meter).
+///
+/// ### Example
+/// @code{.c}
+/// scsp_cdda_meter_t left;
+/// scsp_cdda_meter_t right;
+///
+/// scsp_cdda_meter_get(&left, &right);
+/// bool loud = (left.whole > 8000) || (right.whole > 8000);
+/// @endcode
+void scsp_cdda_meter_get(scsp_cdda_meter_t *left, scsp_cdda_meter_t *right);
 
 /* What the scsp_sound_* calls return: 0, or one of these. */
 /// @brief What the scsp_sound_* calls return when they succeeded (0).
