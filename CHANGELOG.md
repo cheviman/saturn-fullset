@@ -303,6 +303,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   movie 0.55 and 2.2 s, and more from a file far away: both headers have the table (#1022, #1024).
 - **libjanus: `vdp_dma_table_set()`** (`scu/bus/b/vdp/vdp.h`, #1025): the frame's transfer list in memory of the
   program's, for one with no heap to spare.
+- **libcodec: `CODEC_STREAM_BUFFERS()`** (`codec/stream.h`, #1026): the work RAM of each streamed sound by what it
+  plays. For stereo music and a mono voice, `CODEC_STREAM_BUFFERS(0, 2, 8, 50)` and
+  `CODEC_STREAM_BUFFERS(1, 1, 4, 50)`, take 23 KB less than the two at their default size.
 
 ### Changed
 

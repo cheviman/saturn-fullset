@@ -17194,3 +17194,17 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
 - **Measured** on a game of 785 KB always taken (srush-saturn, with the console): .text -1,244 bytes, .rodata -712,
   .bss -35,728; its overlays begin 37,680 bytes lower. `dma_list.py`'s discs `dma_list`, `dma_direct` and `sgl_transfer`
   pass, and `dma_direct_enqueue_old` fails as it must.
+
+### A streamed sound's work RAM is the program's choice (#1026, 24-12-2026)
+
+- **Each sound had 32,664 bytes for any configuration**: a window of 8 sectors and a frame of two channels (20,520), and a
+  piece decoded for 20 updates a second (12,112). `CODEC_STREAM_BUFFERS(sound, channels, sectors, updates)`, a line in the
+  program, sizes one; without it the weak ones of before are linked, so nothing changes for a program that says nothing.
+- **A macro and not a pointer in `codec_stream_config_t`**: the default's room would be linked anyway, being named by the
+  code that takes it when the pointer is NULL. A strong symbol over a weak one leaves it out.
+- **The window has no size to recommend for every game**: 4 sectors hold a stereo frame (10,328 bytes) but not the next
+  one, so the feed's blocks alone cover a late update. `audio_stream.py --sized` plays 4 sectors for both sounds.
+- **Measured**: srush-saturn with music at 8 sectors and a mono voice at 4, 50 updates, and its pads without the multitap:
+  34,304 bytes less. `audio_stream.py --disc two`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)): no underrun, the
+  least ahead 13,064 samples of the music and 8,704 of the voice with 4 sectors, 13,904 and 8,704 with the default.
+- **Not measured**: the console and a SAROO.

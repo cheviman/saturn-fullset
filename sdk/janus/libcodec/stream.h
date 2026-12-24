@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.4.0: two sounds at a time, by index, #487; the update sends its CD commands before
+ *    Modified:     24-12-2026 (0.5.0: CODEC_STREAM_BUFFERS, each sound's buffers by what it plays, #1026);
+ *                  22-12-2026 (0.4.0: two sounds at a time, by index, #487; the update sends its CD commands before
  *                  decoding, #951);
  *                  20-12-2026 (0.3.0: CODEC_STREAM_ERROR_BUSY, #682);
  *                  18-12-2026 (0.2.6: examples under ### Example, which clangd's hover shows as a title, #867; an
@@ -28,7 +29,9 @@
 #ifndef _JANUS_CODEC_STREAM_H_
 #define _JANUS_CODEC_STREAM_H_
 
+#include <assert.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <cd-block.h>
@@ -110,7 +113,8 @@ extern "C" {
  * sound at 44.1 kHz stereo.
  */
 #define CODEC_STREAM_SECTORS_LOW	32
-/// @brief The window, in sectors: a power of two, with room for a frame however it lies (4 sectors) twice.
+/// @brief The window, in sectors, unless CODEC_STREAM_BUFFERS() says another: a power of two, with room for a frame
+/// however it lies (4 sectors) twice.
 #define CODEC_STREAM_WINDOW_SECTORS	8
 /// @brief The sectors another read takes from the drive before the sound is looked at: 213 ms of a 2x drive.
 #define CODEC_STREAM_READ_SECTORS	32
@@ -160,6 +164,75 @@ typedef struct codec_stream_config {
 	/// (cpu/job.h). The stream then starts the job system if the program hasn't.
 	uint8_t workers;
 } codec_stream_config_t;
+
+/* What a sound's buffers are (#1026): libcodec's own, weak, take any configuration, and CODEC_STREAM_BUFFERS() gives a
+ * program its own, smaller */
+struct __codec_stream_buffers {
+	uint8_t *window;		/* sectors sectors, and a frame of channels after them */
+	uint32_t *slot_info;		/* a longword a sector */
+	void *piece;			/* __CODEC_STREAM_PIECE_SIZE() */
+	uint8_t sectors;
+	uint8_t channels;
+	uint8_t slices;
+};
+
+extern const struct __codec_stream_buffers __codec_stream_buffers_0;
+extern const struct __codec_stream_buffers __codec_stream_buffers_1;
+
+/* The SH-2's cache line (SH7604 hardware manual 8.2, p. 212), and a sector's bytes */
+#define __CODEC_STREAM_LINE		16
+#define __CODEC_STREAM_SECTOR_SIZE	2048
+/* The most slices of a channel an update decodes: twice what 44,100 Hz plays between two updates, up to a piece's 150 */
+#define __CODEC_STREAM_SLICES_MAX	150
+#define __CODEC_STREAM_SLICES_TWICE(updates) \
+	(2 * ((44100 / CODEC_QOA_SLICE_SAMPLES + (updates) - 1) / (updates)))
+#define __CODEC_STREAM_SLICES(updates) \
+	((__CODEC_STREAM_SLICES_TWICE(updates) < __CODEC_STREAM_SLICES_MAX) ? \
+	__CODEC_STREAM_SLICES_TWICE(updates) : __CODEC_STREAM_SLICES_MAX)
+/* A decoded piece: two channels' decoding and three longwords, then the samples, to the end of a cache line */
+#define __CODEC_STREAM_PIECE_SIZE(channels, slices) \
+	((2 * sizeof(codec_qoa_channel_t) + 3 * sizeof(uint32_t) + \
+	(channels) * (slices) * CODEC_QOA_SLICE_SAMPLES * sizeof(int16_t) + __CODEC_STREAM_LINE - 1) & \
+	~(size_t)(__CODEC_STREAM_LINE - 1))
+
+#define __CODEC_STREAM_BUFFERS_DEFINE(attributes, sound, channels_max, window_sectors, updates_min) \
+	static uint8_t __codec_stream_window_##sound[(window_sectors) * __CODEC_STREAM_SECTOR_SIZE + \
+	    CODEC_QOA_FRAME_SIZE(channels_max)] __aligned(__CODEC_STREAM_LINE); \
+	static uint32_t __codec_stream_slot_info_##sound[window_sectors]; \
+	static uint8_t __codec_stream_piece_##sound[__CODEC_STREAM_PIECE_SIZE(channels_max, \
+	    __CODEC_STREAM_SLICES(updates_min))] __aligned(__CODEC_STREAM_LINE); \
+	const attributes struct __codec_stream_buffers __codec_stream_buffers_##sound = { \
+		__codec_stream_window_##sound, __codec_stream_slot_info_##sound, __codec_stream_piece_##sound, \
+		window_sectors, channels_max, __CODEC_STREAM_SLICES(updates_min) \
+	}
+
+/// @brief Sizes a sound's buffers in work RAM by what the program plays on it, instead of for any configuration.
+/// @details Written once a sound, at file scope, in one of the program's C or C++ files. A sound with no such line has
+/// libcodec's own buffers, 32,664 bytes, for 2 channels, 20 updates a second and a window of 8 sectors. With 4 sectors,
+/// 50 updates a second and one channel they are 13,992 bytes, and with two channels 19,656. The window is what an update
+/// has to decode without the CD block: with 4 sectors a frame has to end before the one after it is all there, so the
+/// feed's blocks are what covers a late update.
+///
+/// codec_stream_init() and codec_stream_sound_init() answer CODEC_STREAM_ERROR_ARGUMENT to a configuration with more
+/// channels, or with fewer updates a second.
+///
+/// @param sound The sound's index, written as 0 or 1.
+/// @param channels The most channels codec_stream_config_t will say, 1 or 2.
+/// @param sectors The window: 4, 8 or 16 sectors of 2,048 bytes.
+/// @param updates The fewest updates a second codec_stream_config_t will say, CODEC_STREAM_UPDATES_MIN to _MAX.
+///
+/// ### Example
+/// @code{.c}
+/// // Music in stereo and a voice in mono, updated each frame of a game at 50 or 60 a second.
+/// CODEC_STREAM_BUFFERS(0, 2, 8, 50);
+/// CODEC_STREAM_BUFFERS(1, 1, 4, 50);
+/// @endcode
+#define CODEC_STREAM_BUFFERS(sound, channels, sectors, updates) \
+	static_assert((channels) == 1 || (channels) == 2, "CODEC_STREAM_BUFFERS: 1 or 2 channels"); \
+	static_assert((sectors) == 4 || (sectors) == 8 || (sectors) == 16, "CODEC_STREAM_BUFFERS: 4, 8 or 16 sectors"); \
+	static_assert((updates) >= CODEC_STREAM_UPDATES_MIN && (updates) <= CODEC_STREAM_UPDATES_MAX, \
+	    "CODEC_STREAM_BUFFERS: the updates are out of codec_stream_config_t's range"); \
+	__CODEC_STREAM_BUFFERS_DEFINE(, sound, channels, sectors, updates)
 
 /// @brief A sound on the disc, as codec_stream_file_open found it.
 typedef struct codec_stream_file {

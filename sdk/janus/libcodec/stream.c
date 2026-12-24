@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.6.0: the decoding into a feed moved to qoa_feed.c, the same behaviour, #400);
+ *    Modified:     24-12-2026 (0.7.0: each sound's buffers are the program's choice, CODEC_STREAM_BUFFERS, #1026);
+ *                  22-12-2026 (0.6.0: the decoding into a feed moved to qoa_feed.c, the same behaviour, #400);
  *                  22-12-2026 (0.5.0: the drive's side moved to drive.c, the same behaviour; a play is refused while a
  *                  video plays, #400);
  *                  22-12-2026 (0.4.0: two sounds at a time, #487; an update sends its CD commands before decoding and
@@ -38,7 +39,6 @@
 
 #define SECTOR_SIZE		CDFS_SECTOR_SIZE
 #define SECTOR_MASK		(SECTOR_SIZE - 1)
-#define WINDOW_SIZE		(CODEC_STREAM_WINDOW_SECTORS * SECTOR_SIZE)
 #define CHANNELS_MAX		SCSP_SOUND_FEED_CHANNELS_MAX
 #define BLOCK_SAMPLES		SCSP_SOUND_RING_BLOCK
 
@@ -103,22 +103,31 @@ typedef struct sound {
 	} decoder;
 	qoa_feed_t qoa;
 
-	// The window, and room after it for what a frame that reaches its end goes on with at its start; and each window
-	// slot's record of the transfer that filled it (SLOT_*_SHIFT), for the first bad header (#821).
+	// The window, its bytes, and room after it for what a frame that reaches its end goes on with at its start; and
+	// each window slot's record of the transfer that filled it (SLOT_*_SHIFT), for the first bad header (#821).
 	uint8_t *window;
+	uint32_t window_size;
 	uint32_t *slot_info;
 } sound_t;
 
-// Each sound's buffers. The second's are only in a program that calls codec_stream_sound_init(): each is a section of
-// its own, and --gc-sections drops what nothing refers to.
-static uint8_t _window_0[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(QOA_FEED_CACHE_LINE);
-static uint32_t _slot_info_0[CODEC_STREAM_WINDOW_SECTORS];
-static qoa_feed_piece_t _piece_0;
-static uint8_t _window_1[WINDOW_SIZE + CODEC_QOA_FRAME_SIZE(CHANNELS_MAX)] __aligned(QOA_FEED_CACHE_LINE);
-static uint32_t _slot_info_1[CODEC_STREAM_WINDOW_SECTORS];
-static qoa_feed_piece_t _piece_1;
+// Each sound's buffers, for any configuration. The second's are only in a program that calls codec_stream_sound_init():
+// each is a section of its own, and --gc-sections drops what nothing refers to. A program's CODEC_STREAM_BUFFERS()
+// (stream.h) is taken for the weak one of its sound, whose buffers the linker drops then (#1026).
+#define DEFAULT_BUFFERS(sound) \
+	__CODEC_STREAM_BUFFERS_DEFINE(__weak, sound, CHANNELS_MAX, CODEC_STREAM_WINDOW_SECTORS, CODEC_STREAM_UPDATES_MIN)
 
-_Static_assert((WINDOW_SIZE & (WINDOW_SIZE - 1)) == 0, "a position in the window is its low bits");
+DEFAULT_BUFFERS(0);
+DEFAULT_BUFFERS(1);
+
+// stream.h's sizes, which can't name what isn't installed.
+_Static_assert(__CODEC_STREAM_LINE == QOA_FEED_CACHE_LINE, "stream.h has the cache line");
+_Static_assert(__CODEC_STREAM_SLICES_MAX == QOA_FEED_PIECE_SLICES, "stream.h has the piece's slices");
+_Static_assert(__CODEC_STREAM_PIECE_SIZE(1, 74) == QOA_FEED_PIECE_SIZE(1, 74) &&
+    __CODEC_STREAM_PIECE_SIZE(CHANNELS_MAX, QOA_FEED_PIECE_SLICES) ==
+    QOA_FEED_PIECE_SIZE(CHANNELS_MAX, QOA_FEED_PIECE_SLICES), "stream.h has the piece's size");
+_Static_assert(__CODEC_STREAM_SECTOR_SIZE == SECTOR_SIZE, "stream.h has the sector's size");
+_Static_assert((CODEC_STREAM_WINDOW_SECTORS & (CODEC_STREAM_WINDOW_SECTORS - 1)) == 0,
+    "a position in the window is its low bits");
 _Static_assert(CODEC_STREAM_SECTORS_AHEAD > CODEC_STREAM_SECTORS_LOW, "a range has at least a sector");
 _Static_assert(CODEC_STREAM_SOUNDS == 2, "a buffer for each sound");
 _Static_assert(CODEC_STREAM_SOUNDS == DRIVE_CLIENTS, "a client of the drive for each sound");
@@ -218,17 +227,17 @@ _client_room(const drive_client_t *client)
 {
 	const sound_t * const s = client->owner;
 
-	if (s->decoder.put - (s->decoder.get & ~(uint32_t)SECTOR_MASK) > WINDOW_SIZE - SECTOR_SIZE) {
+	if (s->decoder.put - (s->decoder.get & ~(uint32_t)SECTOR_MASK) > s->window_size - SECTOR_SIZE) {
 		return NULL;
 	}
-	return &s->window[s->decoder.put & (WINDOW_SIZE - 1)];
+	return &s->window[s->decoder.put & (s->window_size - 1)];
 }
 
 static void
 _client_taken(drive_client_t *client, uint32_t sector, uint32_t waits, uint32_t ends)
 {
 	sound_t * const s = client->owner;
-	const uint32_t slot = (s->decoder.put / SECTOR_SIZE) % CODEC_STREAM_WINDOW_SECTORS;
+	const uint32_t slot = (s->decoder.put & (s->window_size - 1)) / SECTOR_SIZE;
 
 	s->slot_info[slot] = (sector & COUNT_MASK) | (waits << SLOT_WAITS_SHIFT) |
 	    ((ends & SLOT_FIELD_MASK) << SLOT_ENDS_SHIFT);
@@ -268,10 +277,10 @@ _frame_open(void *owner, qoa_feed_piece_t *piece)
 		return 0;
 	}
 
-	const uint32_t at = s->decoder.get & (WINDOW_SIZE - 1);
+	const uint32_t at = s->decoder.get & (s->window_size - 1);
 
-	if (at + size > WINDOW_SIZE) {
-		(void)memcpy(&s->window[WINDOW_SIZE], s->window, at + size - WINDOW_SIZE);
+	if (at + size > s->window_size) {
+		(void)memcpy(&s->window[s->window_size], s->window, at + size - s->window_size);
 	}
 
 	// Every offset of a frame is a multiple of 8 (qoa.h's sizes), and the window starts on a cache line.
@@ -290,7 +299,8 @@ _frame_open(void *owner, qoa_feed_piece_t *piece)
 
 	s->stats.again_frame++;
 	if (s->stats.bad_header[0] == 0 && s->stats.bad_header[1] == 0) {
-		const uint32_t slot = (s->decoder.get / SECTOR_SIZE) % CODEC_STREAM_WINDOW_SECTORS;
+		const uint32_t slot = at / SECTOR_SIZE;
+		const uint32_t sectors = s->window_size / SECTOR_SIZE;
 		const uint32_t * const head = (const uint32_t *)(const void *)&s->window[slot * SECTOR_SIZE];
 
 		s->stats.bad_header[0] = header[0];
@@ -298,7 +308,7 @@ _frame_open(void *owner, qoa_feed_piece_t *piece)
 		s->stats.bad_where = (s->stats.loops << WHERE_LOOPS_SHIFT) | (s->decoder.frame & COUNT_MASK);
 		s->stats.bad_get = s->decoder.get;
 		s->stats.bad_slot = s->slot_info[slot];
-		s->stats.bad_slot_before = s->slot_info[(slot + CODEC_STREAM_WINDOW_SECTORS - 1) % CODEC_STREAM_WINDOW_SECTORS];
+		s->stats.bad_slot_before = s->slot_info[(slot + sectors - 1) % sectors];
 		s->stats.bad_slot_head[0] = head[0];
 		s->stats.bad_slot_head[1] = head[1];
 	}
@@ -420,16 +430,15 @@ _sound_lost(void)
 }
 
 static int32_t
-_init(uint32_t sound, const codec_stream_config_t *config, uint8_t *window, uint32_t *slot_info,
-    qoa_feed_piece_t *piece)
+_init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_stream_buffers *buffers)
 {
 	sound_t * const s = &_sounds[sound];
 
-	if (config == NULL || config->channels < 1 || config->channels > CHANNELS_MAX ||
+	if (config == NULL || config->channels < 1 || config->channels > buffers->channels ||
 	    config->slot + config->channels > SLOT_COUNT || config->blocks < SCSP_SOUND_FEED_BLOCKS_MIN ||
 	    config->blocks > SCSP_SOUND_FEED_BLOCKS_MAX || config->updates < CODEC_STREAM_UPDATES_MIN ||
 	    config->updates > CODEC_STREAM_UPDATES_MAX || (config->workers & CPU_JOB_CPUS) == 0 ||
-	    (config->workers & ~CPU_JOB_CPUS) != 0) {
+	    (config->workers & ~CPU_JOB_CPUS) != 0 || __CODEC_STREAM_SLICES(config->updates) > buffers->slices) {
 		return CODEC_STREAM_ERROR_ARGUMENT;
 	}
 	// The other sound's slots are its own.
@@ -456,11 +465,13 @@ _init(uint32_t sound, const codec_stream_config_t *config, uint8_t *window, uint
 	}
 	__drive_sound_lost_add(_sound_lost);
 	s->config = *config;
-	s->window = window;
-	s->slot_info = slot_info;
+	s->window = buffers->window;
+	s->window_size = (uint32_t)buffers->sectors * SECTOR_SIZE;
+	s->slot_info = buffers->slot_info;
 	s->qoa = (qoa_feed_t) {
 		.feed = &s->feed,
-		.piece = piece,
+		.piece = buffers->piece,
+		.slices_max = buffers->slices,
 		.workers = config->workers,
 		.source = &_source,
 		.owner = s
@@ -474,7 +485,7 @@ _init(uint32_t sound, const codec_stream_config_t *config, uint8_t *window, uint
 int32_t
 codec_stream_init(const codec_stream_config_t *config)
 {
-	return _init(0, config, _window_0, _slot_info_0, &_piece_0);
+	return _init(0, config, &__codec_stream_buffers_0);
 }
 
 int32_t
@@ -486,7 +497,7 @@ codec_stream_sound_init(uint32_t sound, const codec_stream_config_t *config)
 	if (sound == 0) {
 		return codec_stream_init(config);
 	}
-	return _init(sound, config, _window_1, _slot_info_1, &_piece_1);
+	return _init(sound, config, &__codec_stream_buffers_1);
 }
 
 int32_t
@@ -569,7 +580,7 @@ codec_stream_sound_play(uint32_t sound, const codec_stream_file_t *file, const c
 	}
 
 	(void)memset(&s->stats, 0, sizeof(s->stats));
-	(void)memset(s->slot_info, 0, CODEC_STREAM_WINDOW_SECTORS * sizeof(s->slot_info[0]));
+	(void)memset(s->slot_info, 0, (s->window_size / SECTOR_SIZE) * sizeof(s->slot_info[0]));
 	s->stats.samples_ahead_min = UINT32_MAX;
 	s->stats.sectors_ahead_min = UINT32_MAX;
 	(void)memset(&s->decoder, 0, sizeof(s->decoder));

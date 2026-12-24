@@ -136,6 +136,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `CODEC_STREAM_CONFIG_DEFAULT` — brace initializer: slot 30, 2 channels, 8 blocks, 50 updates, master.
 - `CODEC_STREAM_OK` (0), `CODEC_STREAM_ERROR_ARGUMENT` (-1), `CODEC_STREAM_ERROR_NOT_FOUND` (-2), `CODEC_STREAM_ERROR_READ` (-3), `CODEC_STREAM_ERROR_FORMAT` (-4), `CODEC_STREAM_ERROR_SOUND` (-5).
 
+- `CODEC_STREAM_BUFFERS(sound, channels, sectors, updates)` — once, at file scope in the program: that sound's work RAM for its most channels, a window of 4, 8 or 16 sectors and its fewest updates per second (each at or over what `codec_stream_config_t` asks). Without it a sound has room for any configuration, 33 KB.
+
 ## Streamed Sound — Types
 
 - `codec_stream_config_t` — slot, channels, blocks, updates, workers.

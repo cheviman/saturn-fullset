@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.5.2
+Version:      0.6.0
 Created:      30-11-2026
-Modified:     23-12-2026 (0.5.2: the console's own drive's WAIT, as a model, #997);
+Modified:     24-12-2026 (0.6.0: --sized, #1026);
+              23-12-2026 (0.5.2: the console's own drive's WAIT, as a model, #997);
               23-12-2026 (0.5.1: the disc two's steps, and the least each sound had ahead in them);
               23-12-2026 (0.5.0: the console's late CA and the SAROO's missing answers, as models, #990, #991);
               22-12-2026 (0.4.0: two sounds at once, and a CD command from an interrupt handler, #487, #951);
@@ -45,6 +46,9 @@ above; what the output has over it must be nothing, or VOICE32.QOA output by out
 sound 0 is checked unbroken. cost_two is the time of codec_stream_update() for the two. A 32 kHz sound is between two of
 its samples in almost every output, so this check does model the interpolation: linear (ST-077-R2 p. 11) at the slot's
 step (p. 73), with the fraction's 10 bits and the rounding down that the native has. //? The manual gives neither.
+
+With --sized the same discs are built with CODEC_STREAM_BUFFERS (#1026), each sound's buffers the smallest for what the
+disc plays on it, and every check is the same: the samples in sound RAM, the sound and the figures.
 
 The controls, each of which passes only when the check it's for fails for its own reason:
     --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
@@ -795,7 +799,10 @@ def check_two(disc, h, sounds, files):
 	whole = (h["VOICE32_SAMPLES"] - 1) * 1024 // step
 	if not whole <= plays[0][1] <= whole + 1024 // step + 2:
 		fails.append(f"sound: the voice's first play, {plays[0][1]} outputs, not its {whole}")
-	if not 0.5 < plays[1][1] / (h["TWO_STOP_FRAMES"] * LONG_RATE / 60) < 1:
+	# How long it is heard depends on where the drive was: it may first end a range of sound 0's, up to 64 sectors
+	# (CODEC_STREAM_SECTORS_AHEAD) or 427 ms at 150 a second, and three blocks take 160 ms more to decode, of the
+	# stop's 667. The same library gave 14,905 outputs here, and 4,531 with the buffers sized (#1026).
+	if not 0.1 < plays[1][1] / (h["TWO_STOP_FRAMES"] * LONG_RATE / 60) < 1:
 		fails.append(f"sound: the voice stopped after {h['TWO_STOP_FRAMES']} frames played {plays[1][1]} outputs")
 	if plays[2][1] <= whole or sum(plays[2]) < end - TAIL:
 		fails.append(f"sound: the voice looping, {plays[2]}, doesn't go on to the end at {end}")
@@ -1080,6 +1087,7 @@ def main():
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
 	parser.add_argument("--disc", action="append", choices=DISCS, help="only this disc (may be repeated)")
 	parser.add_argument("--control", choices=CONTROLS, help="a control, which passes when its check fails as it must")
+	parser.add_argument("--sized", action="store_true", help="the discs with each sound's buffers sized for it (#1026)")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -1126,6 +1134,8 @@ def main():
 			"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
 			"-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF", f"-DAST_FILES={(base / 'files').as_posix()}",
 			f"-DAST_DISCS={';'.join(names)}"]
+		if args.sized:
+			configure.append("-DAST_SIZED=1")
 		replaced = CONTROLS[args.control][2] if args.control else None
 		if replaced == "driver":
 			configure.append(f"-DAST_DRIVER={driver_without_clear(sdk, base / 'driver').as_posix()}")

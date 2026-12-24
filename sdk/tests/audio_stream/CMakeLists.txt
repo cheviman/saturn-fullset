@@ -2,9 +2,10 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.4
+# Version:      0.1.5
 # Created:      30-11-2026
-# Modified:     23-12-2026 (0.1.4: AST_DRIVE, #997)
+# Modified:     24-12-2026 (0.1.5: AST_SIZED, #1026)
+#               23-12-2026 (0.1.4: AST_DRIVE, #997)
 #               22-12-2026 (0.1.3: two sounds, and its controls, #487)
 #               05-12-2026
 # Author:       Sebastian Toyos
@@ -20,6 +21,7 @@
 #   	[-DAST_VOICE_LEFT_OUT=1: a control's, #487, the second sound never played]
 #   	[-DAST_EXECUTE=<a cd-block_execute.c in the place of libjanus's: a control's, #951>]
 #   	[-DAST_DRIVE=<a drive.c in the place of libcodec's: a control's, #997>]
+#   	[-DAST_SIZED=1: each sound's buffers sized for what it plays, #1026]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -100,6 +102,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	target_compile_definitions(audio_stream_${_disc} PRIVATE AST_DISC=${_name})
 	if(DEFINED AST_LEVEL)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_LEVEL=${AST_LEVEL})
+	endif()
+	if(DEFINED AST_SIZED)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_SIZED=${AST_SIZED})
 	endif()
 	if(DEFINED AST_VOICE_LEFT_OUT)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_VOICE_LEFT_OUT=${AST_VOICE_LEFT_OUT})

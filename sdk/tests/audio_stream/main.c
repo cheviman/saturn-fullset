@@ -40,6 +40,17 @@
 
 #define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
 
+// audio_stream.py's --sized: each sound's buffers are the smallest for what the disc plays on it (#1026).
+#ifndef AST_SIZED
+#define AST_SIZED 0
+#endif
+#if AST_SIZED
+CODEC_STREAM_BUFFERS(0, 2, 4, 50);
+#if AST_TWO_SOUNDS
+CODEC_STREAM_BUFFERS(1, 1, 4, 50);
+#endif
+#endif
+
 #if AST_DISC == AST_READS || AST_DISC == AST_TWO
 #include <fs_load.h>
 #include <mm/lwram.h>
@@ -371,6 +382,11 @@ _voice_init(void)
 	config.slot = AST_TWO_SLOT;
 	config.channels = 1;
 	config.blocks = AST_TWO_BLOCKS;
+	if (AST_SIZED) {
+		config.channels = 2;
+		CHECK(codec_stream_sound_init(1, &config) == CODEC_STREAM_ERROR_ARGUMENT);
+		config.channels = 1;
+	}
 	CHECK(codec_stream_sound_init(1, &config) == CODEC_STREAM_OK);
 	CHECK(codec_stream_file_open("VOICE32.QOA", &_voice) == CODEC_STREAM_OK);
 }
@@ -591,6 +607,10 @@ main(void)
 	if (AST_DISC == AST_SLAVE || AST_DISC == AST_COST_SLAVE) {
 		config.workers = CPU_JOB_SLAVE;
 	}
+	// Fewer updates than the buffers have room for are refused; libcodec's own have room for them (#1026).
+	config.updates = CODEC_STREAM_UPDATES_MIN;
+	CHECK(codec_stream_init(&config) == (AST_SIZED ? CODEC_STREAM_ERROR_ARGUMENT : CODEC_STREAM_OK));
+	config.updates = 50;
 	CHECK(codec_stream_init(&config) == CODEC_STREAM_OK);
 
 #if AST_DISC == AST_LOOP || AST_DISC == AST_SLAVE
