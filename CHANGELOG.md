@@ -168,6 +168,15 @@ with the last release's and fails on one that isn't.
 - **libgame2d: `Animation.steps`** (#691), frames of different lengths in any order; one without steps is as it was.
 - **satasset: `--plane`** (`PLANE`, #691) refuses a map larger than a plane, and a tile or a frame past a limit is
   named in the error.
+- satasset's 3D textures in 16 and 256 colours: `--colors` and `--colors-material` (saturn_add_asset's `COLORS` and
+  `COLORS_MATERIAL`), a quarter and half of the VDP1 VRAM of the RGB ones; `tlist_mesh_place` gives a mesh's textures,
+  lookup tables and colour bank their places (#704)
+- satasset puts a model in fewer VDP1 commands: triangles paired into quads, flat quads of one plane merged,
+  `--optimize` (saturn_add_asset's `OPTIMIZE`, `OPTIMIZE_MATERIAL` and `WARP`), on by default; a glTF model can have
+  textures, as its triangles pair into quads (#699)
+- a 3D model carries its light in the Gouraud tables of its faces: satasset reads a glTF's vertex colours (`COLOR_0`),
+  and `--lamps` (saturn_add_asset's `LAMPS`) lights a model from a list of lamps with the shadows of its own faces
+  (#957)
 
 ### Changed
 
@@ -379,6 +388,10 @@ with the last release's and fails on one that isn't.
   longer ones, made the song's last events run into its samples. Convert such a song again.
 - **libjanus: `vdp1_sync_cmdt_put()` could wait for ever** (#696) when the VBLANK-OUT that ended the list before came
   just as it was called.
+- satasset's glTF reader: a node's rotation given as a quaternion was read as a matrix that is no rotation, and the
+  model came out squashed (#699)
+- satasset's glTF reader: an offset or a length that is negative, a fraction or too large for its buffer is refused by
+  name; one that wrapped was read outside the buffer (#957)
 
 ## 0.1.0 (20-12-2026)
 
