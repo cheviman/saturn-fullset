@@ -26,9 +26,10 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
               The plain run checks the means' row too (#871, demo3d.h's DEMO_MEAN_ROW): the text on dbgio's page
               against the sums the record says it shows, and the whole turns it has shown against the run's sums
               on the same frames.
-Version:      0.6.0
+Version:      0.7.0
 Created:      17-12-2026
-Modified:     24-12-2026 (0.6.0: --function-order, #703);
+Modified:     24-12-2026 (0.7.0: --against and demo3d_lists_area, #882);
+              24-12-2026 (0.6.0: --function-order, #703);
               24-12-2026 (0.5.0: --layouts, #880);
               24-12-2026 (0.4.2: the cull is libmic3d's, #870);
               18-12-2026 (0.4.0: the means' row's check, #871; 0.4.1: the row's mean is a whole turn of the path);
@@ -41,7 +42,7 @@ Author:       Sebastian Toyos
     py sdk/samples/demo3d/demo3d.py <build folder> --lists [--frames N] [--out FOLDER] [emulator options]
     py sdk/samples/demo3d/demo3d.py <build folder> --ab [--frames N] [--out FOLDER] [emulator options]
     py sdk/samples/demo3d/demo3d.py <build folder> --layouts N [--split] [--variant NAME=SOURCE:DEFINE,...]...
-        [--base-variant NAME=SOURCE:DEFINE,...] [--out FOLDER] [emulator options]
+        [--base-variant NAME=SOURCE:DEFINE,...] [--against DISC]... [--out FOLDER] [emulator options]
 """
 
 import argparse
@@ -224,7 +225,8 @@ def read_list_hashes(dump_dir, H):
 
 def lists(run, folder, frames, out, H):
 	"""#871: the VDP1 command lists are the same whether the mesh is drawn split or by the master alone."""
-	names = ("demo3d_lists", "demo3d_lists_master", "demo3d_lists_control", "demo3d_lists_stale")
+	names = ("demo3d_lists", "demo3d_lists_master", "demo3d_lists_control", "demo3d_lists_stale",
+		"demo3d_lists_area")
 	results = {}
 	for name in names:
 		cue = folder / f"{name}.cue"
@@ -281,6 +283,11 @@ def lists(run, folder, frames, out, H):
 	print(f"cache's control: {len(stale_differ)} of {n} frames differ")
 	if not stale_differ:
 		print("FAIL: the stale slave's lists are the master's: the comparison can't see the slave's purge missing")
+		return 1
+	area_differ = [i for i in range(n) if results["demo3d_lists_area"][2][i] != master[2][i]]
+	print(f"area purges (#882): {n - len(area_differ)} of {n} frames the same")
+	if area_differ:
+		print(f"FAIL: the slave's area purges leave something out: the lists differ at frames {area_differ[:10]}")
 		return 1
 	print("PASS: the same command lists split and alone")
 	return 0
@@ -344,7 +351,7 @@ def parse_variant(text):
 		raise argparse.ArgumentTypeError(f"--variant {text}: {e}")
 
 
-def layouts(run, folder, count, split, variants, function_order, frames, out, H):
+def layouts(run, folder, count, split, variants, function_order, against, frames, out, H):
 	"""#880: the same frames on `count` placements of the functions against each other, for each variant."""
 	target = "demo3d_lists" if split else "demo3d_lists_master"
 	build = next((p for p in folder.parents if (p / "CMakeCache.txt").is_file()), None)
@@ -357,6 +364,11 @@ def layouts(run, folder, count, split, variants, function_order, frames, out, H)
 	try:
 		path = (folder / target).relative_to(build).as_posix()
 		discs = {name: placement.Disc(build, path) for name, _ in variants}
+		for name in against:
+			# Another disc of the folder on the same orders, its own sources and all (#882)
+			variants = [*variants, (name, [])]
+			discs[name] = placement.Disc(build, (folder / name).relative_to(build).as_posix())
+			times[name], slaves[name] = [], []
 		if function_order:
 			# The base's code with its functions in the file's order (#703)
 			variants = [*variants, (ORDERED, variants[0][1])]
@@ -418,6 +430,8 @@ def main():
 		"(satsym order's, #703) first too, as the variant \"ordered\"")
 	parser.add_argument("--variant", type=parse_variant, action="append", default=[], metavar="NAME=SOURCE:DEFINE,...",
 		help="--layouts on this build of the code too: these sources compiled with these defines")
+	parser.add_argument("--against", action="append", default=[], metavar="DISC",
+		help="--layouts on this disc of the folder too, demo3d_lists_area for the slave's area purges (#882)")
 	parser.add_argument("--base-variant", type=parse_variant, default=("base", []), metavar="NAME=SOURCE:DEFINE,...",
 		help="what the variants are compared with (default the build's own code)")
 	parser.add_argument("--out", metavar="FOLDER", help="run in this folder and keep it")
@@ -438,6 +452,7 @@ def main():
 		return 2
 	if args.layouts:
 		return layouts(run, Path(args.folder).resolve(), args.layouts, args.split, [args.base_variant] + args.variant, args.function_order,
+			args.against,
 			args.frames or CULL_FRAMES, out, H)
 	if args.lists:
 		return lists(run, Path(args.folder).resolve(), args.frames or CULL_FRAMES, out, H)

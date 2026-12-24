@@ -6,9 +6,10 @@
 #               janus check: the frame in the hold under the title (README.md). In the SDK's tree it also builds the
 #               checks of #871 (demo3d.py): the command lists' discs, split, alone and their control, and the A/B's
 #               placement discs.
-# Version:      0.2.2
+# Version:      0.2.3
 # Created:      17-12-2026
-# Modified:     18-12-2026 (0.2.2: the obelisks and rings converted with DEMO_STANDING_SORT, #894);
+# Modified:     24-12-2026 (0.2.3: the discs of the purge's A/B, #882);
+#               18-12-2026 (0.2.2: the obelisks and rings converted with DEMO_STANDING_SORT, #894);
 #               17-12-2026 (0.2.0: the lists' discs and the placement discs, #871; 0.2.1: the cache's control)
 # Author:       Sebastian Toyos
 
@@ -105,8 +106,49 @@ if(EXISTS "${_mic3d_dir}/render.c")
 		_slave "${_slave}")
 	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/slave_stale.c" CONTENT "${_slave}" @ONLY
 		NEWLINE_STYLE UNIX)
+	# The purge's A/B (#882), demo3d_lists_area and demo3d_area: a copy of slave.c that purges, by area, what this
+	# demo's faces read in place of the whole cache, so the slave keeps its code's lines. The mesh's own arrays are in
+	# it, as the whole purge has them, since a program may write its mesh between frames; a textured or subdivided
+	# mesh would add its tables. The lists must be the master's.
+	file(READ "${_slave_source}" _slave)
+	string(REPLACE "${_purge_line}" [=[
+/* demo3d_lists_area: area purges in place of the whole one (CMakeLists.txt) */
+		const faces_t * const read = &mesh_job->faces;
+		const uint32_t from = mesh_job->faces_first;
+		const uint32_t faces_count = mesh_job->faces_count;
+		const light_t * const light = __state.light;
+
+		cpu_cache_area_purge(__state.render, sizeof(render_t));
+		cpu_cache_area_purge(__state.light, sizeof(light_t));
+		cpu_cache_area_purge(light->world_light_matrix, sizeof(fix16_mat33_t));
+		cpu_cache_area_purge(light->color_matrix, sizeof(fix16_mat33_t));
+		// The master's points: the slave's own are in its cache as it wrote them
+		cpu_cache_area_purge((void *)read->screen_points, job->first * sizeof(screen_point_t));
+		cpu_cache_area_purge((void *)read->depth_values, job->first * sizeof(depth_value_t));
+		if (job->lit) {
+			cpu_cache_area_purge((void *)read->colors, job->first * sizeof(rgb1555_t));
+		}
+		cpu_cache_area_purge((void *)&read->polygons[from], faces_count * sizeof(polygon_t));
+		cpu_cache_area_purge((void *)&read->attributes[from], faces_count * sizeof(attribute_t));
+		if ((read->modes & FACES_FLAT) != 0) {
+			cpu_cache_area_purge((void *)&__state.render->mesh->polygon_normals[from],
+			    faces_count * sizeof(fix16_vec3_t));
+		}
+
+		*THROUGH(&_faces_count)]=] _slave "${_slave}")
+	string(PREPEND _slave "#include \"light.h\"\n#include \"render.h\"\n#include \"state.h\"\n")
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/slave_area.c" CONTENT "${_slave}" @ONLY
+		NEWLINE_STYLE UNIX)
+	# For the console: the demo itself with it, whose LOOP row is read against demo3d's.
+	saturn_add_disc(demo3d_area
+		SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/slave_area.c"
+		LIBRARIES mic3d meter
+		IP_TITLE "JANUS 3D TECH DEMO AREA"
+	)
+	target_include_directories(demo3d_area PRIVATE "${_mic3d_dir}")
+	list(APPEND _discs demo3d_area)
 	foreach(_case IN ITEMS "demo3d_lists 0 0" "demo3d_lists_master 1 0" "demo3d_lists_control 0 1"
-		"demo3d_lists_stale 0 2")
+		"demo3d_lists_stale 0 2" "demo3d_lists_area 0 3")
 		separate_arguments(_case)
 		list(GET _case 0 _name)
 		list(GET _case 1 _master)
@@ -116,6 +158,8 @@ if(EXISTS "${_mic3d_dir}/render.c")
 			list(APPEND _sources "${CMAKE_CURRENT_BINARY_DIR}/render_join_reversed.c")
 		elseif(_control EQUAL 2)
 			list(APPEND _sources "${CMAKE_CURRENT_BINARY_DIR}/slave_stale.c")
+		elseif(_control EQUAL 3)
+			list(APPEND _sources "${CMAKE_CURRENT_BINARY_DIR}/slave_area.c")
 		endif()
 		saturn_add_disc(${_name}
 			SOURCES ${_sources}
