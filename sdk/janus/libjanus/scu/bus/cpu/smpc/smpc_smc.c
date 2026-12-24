@@ -4,9 +4,10 @@
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
  *                  CPU out; the hold of a command whose result is read, until it is read (#757); the parameters and
  *                  COMREG written under the take's mask (#779); and a failed CPU's lock given back (#778)
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      13-12-2026
- *    Modified:     21-12-2026 (0.4.0: smpc_smc_queue, a command sent just before the next INTBACK, #932)
+ *    Modified:     24-12-2026 (0.4.1: the queue's two counts in one line of the cache, #1001)
+ *                  21-12-2026 (0.4.0: smpc_smc_queue, a command sent just before the next INTBACK, #932)
  *                  13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
  *                  14-12-2026 (0.3.0: smpc_smc_send, the hold writes the command too, #779)
@@ -332,8 +333,10 @@ typedef struct {
 } smc_queued_t;
 
 static smc_queued_t _queue[SMPC_SMC_QUEUE_COUNT];
-static volatile uint32_t _queued = 0;
-static volatile uint32_t _queue_sent = 0;
+// In one line of the cache, as every VBLANK-IN reads both (#1001): _queue_counts[0] of them queued, [1] sent
+static volatile uint32_t _queue_counts[2] __aligned(8);
+#define _queued		(_queue_counts[0])
+#define _queue_sent	(_queue_counts[1])
 
 /* How long the VBLANK-IN's handler waits for the command it sent to end. Every command but the clock changes, the
  * system reset and INTBACK takes 30 to 70 us at most (ST-169-R1, tables 2.1 to 2.3, pp. 11 and 12); one that takes
