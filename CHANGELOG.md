@@ -247,6 +247,7 @@ project by itself, and only lists the other entries of Changed and Removed.
   from the program itself, that misses the SH-2's cache less (#703). `tests/function_order.py` makes the file: it
   traces what frames of the disc read on the native emulator, and the new `satsym order` finds the order on a
   simulated cache. `bench.py` and `demo3d.py --layouts` take `--function-order` to measure one.
+- gamemath: `fix16_vec3_mat33_mul`, a row vector by a matrix, one row of `fix16_mat33_mul` to the bit (#698).
 
 ### Changed
 

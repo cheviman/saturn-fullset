@@ -16912,3 +16912,9 @@ pictures in every run. //? The console's: not measured.
 - **What only some SGL programs use isn't in what all of them have** (24-12-2026, #933). slPutPolygonX's lights, 12 bytes
   for each of 512 models, were in every SGL program's .bss through sgl_model_t. They are an array of their own that only
   slInitGouraud reaches, so ld leaves it out of the rest.
+
+### What the cull costs a scene all in view (#870, #702, #698, 24-12-2026)
+
+- #698 with #870 and #702, the cull stays on by default, and what it costs a scene all in view is inside the benchmark's spread (cpu.draw 27.28 ms where the baseline has 26.94 to 28.28; it was 31.96). Of the +15.9 % found by the round's benchmark, #870 was 15.7 points and #702 4.0, and #890 gave 4.3 back. The test every mesh pays is the frustum's alone, in 32 bits and wrong only towards "seen"; the 64-bit one, the matrices' stretch, the occluders and the portals are asked of a mesh it says is out, or of every mesh while there is an occluder or a portal. The lists' and the cue's numbers are worked out when they change and not for each mesh. Off, the cull saves 0.7 to 0.9 ms of 27 with 120 small meshes all in view, and costs 9.9 of 17.6 in mixed: a program whose meshes are always in view takes it off.
+- #699 with #698, mixed's missing face (1164 to 1163) is a merged pair of ground20's flat quads, not a lost one: with the models built with OPTIMIZE none the 64 pictures are the baseline's. The baseline of 68f54b3cc keeps "other pictures" in mixed until it is taken again.
+- #698, `demo3d_disc` doesn't build demo3d_frames nor demo3d_lists: `demo3d.py --cull` and `--lists` need their own targets built, or they run the discs that were there.
