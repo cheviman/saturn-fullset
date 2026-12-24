@@ -1,8 +1,9 @@
 # Name:         saturnringlib.cmake
 # Description:  The folder SaturnRingLib's makefiles take SGL from (its modules/sgl), made of our libraries (#932)
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      21-12-2026
-# Modified:     24-12-2026 (0.2.0: the sound driver, #935; libcodec, for the CPK functions, #936)
+# Modified:     24-12-2026 (0.2.0: the sound driver, #935; libcodec, for the CPK functions, #936;
+#               0.3.0: DRV/ and DSP/, the files a program with sound looks for on its disc, #935)
 # Author:       Sebastian Toyos
 
 # SaturnRingLib's saturnringlib/shared.mk names what it takes from that folder (SGLDIR): LIB/LIBSGL.A, LIBCD.A,
@@ -13,10 +14,12 @@
 #   make -C <SaturnRingLib>/Samples/<sample> SGLDIR=<build>/saturnringlib/sgl
 #
 # (or the folder copied as SaturnRingLib's modules/sgl). SaturnRingLib isn't changed. sdk/tests/srl_link.py links and
-# boots its samples with it. DRV/ and DSP/, which shared.mk copies to the disc of a program with SGL's sound driver, are
-# not made: they are Sega's driver, map and DSP programs, and Janus's driver is in the program (sound-driver.a below).
-# //? A program that reads those files itself, before giving them to slInitSound, needs a file by each name in its data
-# folder. Which names, only a SaturnRingLib checkout says (#935).
+# boots its samples with it.
+#
+# DRV/ and DSP/ are the files shared.mk copies to the disc of a program with SRL_USE_SGL_SOUND_DRIVER, and DSP/'s one with
+# SRL_ENABLE_FREQ_ANALYSIS: Sega's driver, its map and a DSP program. SaturnRingLib's srl_sound.hpp starts the sound only
+# if the disc has them, and hands them to slInitSound and SND_MoveData, which use neither: Janus's driver is in the program
+# (sound-driver.a below) and so is its DSP program. So each is here by its name with a line of ours that says so.
 
 set(_srl_dir "${LIBJANUS_DIR}/libsgl")
 set(_srl_out "${CMAKE_BINARY_DIR}/saturnringlib/sgl")
@@ -74,6 +77,13 @@ add_custom_command(OUTPUT "${_srl_ip}/IP.BIN"
 	COMMENT "IP.BIN of SaturnRingLib's programs"
 	VERBATIM)
 
+# The files of a program with sound, by the names srl_sound.hpp looks for (SaturnRingLib 796552f). A line each: a file of no
+# bytes would be a disc's file with no sector.
+set(_srl_sound "${CMAKE_CURRENT_BINARY_DIR}/saturnringlib/sound")
+foreach(_file IN ITEMS DRV/SDDRVS.TSK DRV/BOOTSND.MAP DSP/3BANDANA.EXB)
+	file(CONFIGURE OUTPUT "${_srl_sound}/${_file}" CONTENT "Janus's sound driver is in the program.\n" NEWLINE_STYLE UNIX)
+endforeach()
+
 file(GLOB _srl_scripts CONFIGURE_DEPENDS "${SATURN_JANUS_STAGE}/lib/ldscripts/*.x")
 set(_srl_sources "${_srl_dir}/workarea.c" "${_srl_dir}/sgl_layout.h" "${_srl_dir}/srl/sgl.linker"
 	"${_srl_dir}/srl/libsgl.ld" "${_srl_dir}/srl/empty.ld" "${_srl_dir}/srl/preloader.cxx")
@@ -85,6 +95,7 @@ add_custom_command(OUTPUT "${_srl_out}/made.txt"
 	COMMAND "${CMAKE_COMMAND}" -E copy "${_srl_driver}" "${_srl_out}/LIB/janus/sound-driver.a"
 	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SATURN_JANUS_STAGE}/lib/ldscripts" "${_srl_out}/LIB/ldscripts"
 	COMMAND "${CMAKE_COMMAND}" -E copy "${_srl_dir}/srl/libsgl.ld" "${_srl_out}/LIB/LIBSGL.A"
+	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_srl_sound}" "${_srl_out}"
 	${_srl_commands}
 	COMMAND "${CMAKE_COMMAND}" -E copy "${_srl_dir}/workarea.c" "${_srl_dir}/sgl_layout.h" "${_srl_dir}/srl/preloader.cxx"
 		"${_srl_out}/SRC"
