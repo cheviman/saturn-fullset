@@ -23,12 +23,9 @@
 #define LOGO_PALETTE_SIZE 512
 #define LOGO_FILE_SIZE 2560
 
-static inline const uint8_t *logo(const void *file) {
-	return (const uint8_t *)((const uint8_t *)file + LOGO_DATA_OFFSET);
-}
-
-static inline const uint16_t *logo_palette(const void *file) {
-	return (const uint16_t *)((const uint8_t *)file + LOGO_PALETTE_OFFSET);
-}
+// Declared alone: the example is compiled as a function's body, which can't hold a static function. The real ones are
+// static inline, and give the array's place in the file.
+const uint8_t *logo(const void *file);
+const uint16_t *logo_palette(const void *file);
 
 #endif
