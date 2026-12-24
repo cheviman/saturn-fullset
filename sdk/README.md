@@ -2094,10 +2094,16 @@ saturn_add_asset(mygame jump.ogg USE effect)     # const uint16_t jump[], for th
 saturn_qoa_file(_line line.flac NAME LINE.QOA USE voice)
 ```
 
+An effect's WAV with a loop (its `smpl` chunk) that has to be converted, stereo, 24 bits or 48 kHz, keeps it (#986): the
+samples end at the loop's end, with its first again, and `<SYMBOL>_LOOP_START` is where it starts, for `scsp_sound_play_t`'s
+`loop_start`. Its pitch is the one it had: one over 44,100 Hz whose loop isn't a whole number of samples there goes to the
+nearest rate under it at which it is, and `_OCT` and `_FNS` are that rate's (1,000 samples at 48 kHz are 918 at 44,064 Hz).
+A mono 8- or 16-bit WAV at 44.1 kHz or less stays as it is, and the program names its loop.
+
 There is no cutscene use: a video's sound goes with the video codec. Why each setting is this one is in
 `docs/decisions.md`. [`asset_use.py`](tests/asset_use.py) checks that `USE` and the same settings by hand give the
-same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused and that a sound that needs
-ffmpeg says so:
+same bytes, from a WAV, an MP3, an Ogg, a FLAC and an MP4, that a wrong name is refused, that a sound that needs
+ffmpeg says so and that a loop comes through the conversion:
 
 ```
 python3 sdk/tests/asset_use.py build/sdk

@@ -248,7 +248,8 @@
 #   menu     FORMAT qoa, 44100 Hz stereo: menu music
 #   game     FORMAT qoa, 39600 Hz stereo (256 kbps): music while the game runs
 #   voice    FORMAT qoa, 32000 Hz mono
-#   effect   FORMAT pcm, mono, at the source's own rate, 44100 Hz at most: PCM in sound RAM, played by a slot
+#   effect   FORMAT pcm, mono, at the source's own rate, 44100 Hz at most: PCM in sound RAM, played by a slot. A loop
+#            of the source's (a WAV's smpl chunk) comes through the conversion, with <SYMBOL>_LOOP_START (#986)
 # There is no cutscene: a video's sound is the video codec's.
 # qoa (#50) takes any sound, a WAV or whatever ffmpeg reads (MP3, Ogg, FLAC, the sound of an MP4), and links the QOA
 # file it encodes into the program, between the symbols <symbol> and <symbol>_end, with <SYMBOL>_RATE, _CHANNELS,
