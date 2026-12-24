@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.10.0: setRotationMapOutside, #857);
+ *    Modified:     24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
+ *                  22-12-2026 (0.10.0: setRotationMapOutside, #857);
  *                  22-12-2026 (0.9.1: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.9.0: drawTriangle and drawQuad, #872; how a game saves, #858; a mosaic's size is
  *                  every map's that has one, #859; the rotation map's point anywhere, #862);
@@ -1344,25 +1345,37 @@ extern void stopMusic(void);
  * Animations.
  */
 
-/// Frames of a sprite sheet, one after another. The game fills the first four; elapsed starts at 0 and is the
-/// layer's.
+/// A step of an animation whose frames don't last the same, as an editor's tags make them (Animation.steps).
+typedef struct AnimationStep {
+	/** The sheet's frame it shows, counted from the animation's first. */
+	unsigned short frame;
+	/** The game frames from the animation's start to this step's end: more than the step before's. */
+	unsigned short end;
+} AnimationStep;
+
+/// Frames of a sprite sheet, one after another, all as long as each other; or, with steps, any of them in any order,
+/// each with its length. The game fills the first four, or first, count, loop and steps; elapsed starts at 0 and is
+/// the layer's. saturn_add_asset's FORMAT animation writes one with steps for each tag of an Aseprite sprite.
 typedef struct Animation {
 	/// The sheet's first frame, how many there are, and the game's frames each one shows.
 	unsigned short first;
-	/** How many frames the animation's sheet has. */
+	/** How many frames the animation's sheet has, or how many steps. */
 	unsigned short count;
-	/** How many game frames each sheet frame shows before moving to the next. */
+	/** How many game frames each sheet frame shows before moving to the next; not read with steps. */
 	unsigned short ticks;
 	/// From its last frame back to the first; without it, it stays on the last.
 	bool loop;
 	/** The layer's counter of game frames since the animation started; starts at 0. */
 	unsigned int elapsed;
+	/** The steps, count of them, for frames of different lengths; NULL for ticks each. */
+	const AnimationStep *steps;
 } Animation;
 
 /**
  * Moves an animation on by one of the game's frames: once a frame, for each character that moves.
  *
- * animation: an assert stops one with a count or ticks of 0, in this call and the next four. No chip.
+ * animation: an assert stops one with a count of 0, or ticks of 0 and no steps, in this call and the next four. No
+ * chip.
  *
  * Cost: about 100 cycles.
  *
@@ -1370,6 +1383,11 @@ typedef struct Animation {
  * @code{.c}
  * Animation walk = { .first = 0, .count = 4, .ticks = 8, .loop = true };
  * updateAnimation(&walk); // once a frame
+ *
+ * // The first frame held for half a second, then two short ones.
+ * static const AnimationStep blink_steps[] = { { 0, 30 }, { 1, 33 }, { 2, 36 } };
+ * Animation blink = { .count = 3, .loop = true, .steps = blink_steps };
+ * updateAnimation(&blink);
  * @endcode
  *
  * @param animation The animation to move on by one game frame.
@@ -1396,7 +1414,7 @@ extern void resetAnimation(Animation *animation);
  *
  * Returns the frame, for drawSpriteFrame. No chip.
  *
- * Cost: about 100 cycles, a division among them.
+ * Cost: about 100 cycles, a division among them; with steps, a search among them instead: for 64, six looks.
  *
  * ### Example
  * @code{.c}
