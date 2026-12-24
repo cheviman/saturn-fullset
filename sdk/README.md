@@ -3157,6 +3157,18 @@ python3 sdk/tests/sgl_field.py build/sdk
 python3 sdk/tests/pad_rate.py build/sdk
 ```
 
+The frame a press is seen in (#998): the pads' collection is whole soon after VBLANK-OUT, about where a loop that waits
+for the VDP1 calls `input_update()`, so by what each frame did before the call the same press shows in one frame or in
+the next. `smpc_peripheral_steady_set(true)` (`smpc/peripheral.h`) gives the collection that was whole at the last
+VBLANK-IN, wherever in the frame the call is; libgame2d asks for it. [`tests/pad_frame`](tests/pad_frame) runs the loop
+with the same work before the call and with one that changes, both ways, and
+[`tests/pad_frame.py`](tests/pad_frame.py) presses at known fields and gives each press's delay. Its control is the
+default with the changing work, which must show two delays.
+
+```
+python3 sdk/tests/pad_frame.py build/sdk
+```
+
 A program's first state (#584): `first_state_set` (`<sys/first-state.h>`) runs a description, a list of steps in
 the program's order: the clock through the BIOS's clock change routine, VDP2 VRAM cleared, bytes copied and words
 written where the program says, VDP2's register shadow whole or word by word, the TV mode (TVMD's LSMD, VRESO and

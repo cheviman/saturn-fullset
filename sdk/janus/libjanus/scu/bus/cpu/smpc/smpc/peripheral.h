@@ -879,7 +879,8 @@ typedef struct smpc_peripheral_intback {
         void (*missed)(void);
         /// @brief Called once an INTBACK's collection is whole, from the SMPC's interrupt handler (level 8, during the
         /// display); NULL for none. For a program that wants the pads as soon as they arrive, whatever its main code
-        /// is doing: smpc_peripheral_process() from it, and only from it (#932).
+        /// is doing: smpc_peripheral_process() from it, and only from it (#932). Not with
+        /// smpc_peripheral_steady_set(): the collection it gives is then the field before's.
         void (*complete)(void);
 } smpc_peripheral_intback_t;
 
@@ -939,6 +940,32 @@ extern void smpc_peripheral_intback_issue(void);
 /// }
 /// @endcode
 extern bool smpc_peripheral_intback_enabled(void);
+
+/// @brief Which collection smpc_peripheral_process() gives, and input_update() with it: the newest whole one (false,
+/// Janus's own), or the one that was whole at the last VBLANK-IN (true), the same wherever in the field it is asked for.
+/// @details The collection of a field's INTBACK is whole soon after VBLANK-OUT (a third of a millisecond with one pad,
+/// on the native emulator; not measured on the console), about where a loop that ends its frame with
+/// vdp1_sync_wait() reads the pads. By what each frame did before the read, the newest one is then this field's or the
+/// one before's: the same press is seen a frame sooner or later, and some frames have no new reading (#998). With true
+/// there is one delay and a new reading every field: that of a loop that reads as soon as its wait ends, with either
+/// way. A program that always reads later in the display than the collection has this field's pads with false, and with
+/// true they come a field later.
+/// @param on true for the one whole at the last VBLANK-IN.
+///
+/// ### Example
+/// @code{.c}
+/// input_init();
+/// smpc_peripheral_steady_set(true);
+/// while (true) {
+/// 	input_update(); // once a frame, anywhere in it
+/// 	// the frame
+/// 	vdp1_sync();
+/// 	vdp2_sync();
+/// 	vdp1_sync_wait();
+/// 	vdp2_sync_wait();
+/// }
+/// @endcode
+extern void smpc_peripheral_steady_set(bool on);
 
 /// @brief The next INTBACK asks for the SMPC's status too, once, where smpc_peripheral_intback_t has status false: the
 /// clock, SMEM and what smpc_peripheral_status_get() gives are read by the program's asking, not every field (#932).
@@ -1109,7 +1136,7 @@ extern const smpc_peripheral_port_t *smpc_peripheral_raw_port(uint8_t port);
 // hiding that the request moved, or send a second INTBACK in the same frame.
 //
 // A program calls smpc_peripheral_process() once per frame to parse the last collection; it returns false
-// when no new collection has arrived since the last call (#36).
+// when no new collection has arrived since the last call (#36). Which one is the last is smpc_peripheral_steady_set()'s.
 /// @brief Parses the last completed INTBACK collection and updates peripheral state.
 /// @details Returns false when no new collection has arrived since the last call. It also keeps the
 /// time and the

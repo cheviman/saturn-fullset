@@ -1,9 +1,10 @@
 /**
  *    Name:         input.h
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      18-11-2026
- *    Modified:     18-12-2026 (0.2.1: an example for every function, #44);
+ *    Modified:     23-12-2026 (0.2.2: when to call input_update, #998);
+ *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  25-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -209,13 +210,24 @@ void input_init(void);
 /**
  * Updates the input state.
  *
- * Must be called once per frame.
+ * Must be called once per frame, at any point of it with smpc_peripheral_steady_set(true): it then gives
+ * the collection that was whole at the last VBLANK-IN, so a press has the same delay whatever the frame did before the
+ * call. That is the way for a loop that reads after vdp1_sync_wait().
+ *
+ * Without it the call gives the newest collection, and one comes in soon after each VBLANK-OUT. A read that is
+ * sometimes before it and sometimes after sees the same press in one frame or in the next (#998), so the call goes
+ * where it is always on the same side: right after vdp2_sync_wait() when that is the only wait (VBLANK-IN), or well
+ * into the display, which has the pads a field sooner.
+ *
+ * A frame that takes several fields gets the last of their collections either way. The Stunner is read
+ * at VBLANK-IN itself, so its state is the same with both.
  *
  * @return true if a new collection arrived and the device list was rebuilt.
  * @return false if no new collection arrived (pressed/released edges are cleared).
  *
  * ### Example
  * @code{.c}
+ * // after input_init(): smpc_peripheral_steady_set(true);
  * // once a frame
  * if (input_update()) {
  * 	uint8_t count = input_count();
