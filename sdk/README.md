@@ -5693,7 +5693,8 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   `CRASH_SYMBOLS=1` (`build.post.bin.mk` runs `satsym embed`, from the toolchain's `bin/` or `SATSYM`, and
   `CRASH_SYMBOLS_LIMIT` is the heap's end, 0x060FB800 on the SGL face), off by default (#25). One with `SPECS` or a
   `LINKER_SCRIPT` of its own can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
-  linked with libjanus.
+  linked with libjanus and with `-Wl,--undefined=_jsym_open`, which brings the symbols' reader: a program without
+  symbols doesn't carry it (3.3 KB, #1033), and `satsym embed` refuses one that lacks it.
 - **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
   function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
   its function has no unwind data, as `memcpy`, or it is an interrupt handler, which nothing called. Then

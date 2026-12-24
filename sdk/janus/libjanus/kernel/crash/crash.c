@@ -2,9 +2,10 @@
  *    Name:         crash.c
  *    Description:  A program's failure on either SH-2 (#25, #368): its report, the hand-off of the slave's to the
  *                  master, and its text, the same on the SCI and on the screen
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      30-11-2026
- *    Modified:     05-12-2026 (#25: SF_PASSES, the notification taken by cpu_dual too)
+ *    Modified:     24-12-2026 (0.4.2: a program without symbols has no reader of them, #1033)
+ *                  05-12-2026 (#25: SF_PASSES, the notification taken by cpu_dual too)
  *                  09-12-2026 (0.4.0, #583: the NMI's entry only when the start's description asks for the screen)
  *                  14-12-2026 (0.4.1, #778: the slave gives back the SMPC's lock once it has asked for the NMI)
  *    Author:       Sebastian Toyos
@@ -139,7 +140,8 @@ __crash_symbols_open(jsym_t *sym, const char **reason)
 
 	const uint32_t size = __crash_symbols.size;
 
-	if (size == 0) {
+	// The second: a table put in a program whose link didn't ask for the reader (#1033)
+	if ((size == 0) || (jsym_open == NULL)) {
 		*reason = "this program has no symbols";
 		return false;
 	}

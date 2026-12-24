@@ -17250,3 +17250,15 @@ master alone; cycles of one frame on the native (chevoz cad81ca2, `--profile`), 
 - **Nothing else changes**: `bench.py`, scenes cpu and mixed, 4 orders by 3 passes: no difference in any time, and every one
   of the 12 runs of the new build draws the old one's pictures.
 - **Not measured**: the console, and the slave's side of the new loop on its own.
+
+### printf's floating point and the crash symbols' reader, only where they are used (#1031, #1033, 24-12-2026)
+
+- **`INTEGER_PRINTF` is the program's to ask for**: nothing at the link can tell that no `%f` is ever printed, a format being
+  text. It is picolibc's own integer variant under `vfprintf`'s and `vfscanf`'s names (`--defsym`), not a build of our own.
+  On a game that prints whole numbers and uses `sscanf`: 9,216 bytes less; on `tests/stdio`: 7,680.
+- **The symbols' reader (`jsym.c`) goes by itself**: the crash screen refers to it weakly, which takes nothing out of the
+  archive, and the link asks for it (`--undefined=_jsym_open`) when the build puts a table in the program. 3,584 bytes less
+  in `tests/stdio`'s Release build.
+- **The unwinder (`crash_trace.c`, 2.3 KB) stays**: without a table it still finds the access of an address error.
+- **Not done: an option that leaves the crash screen out.** It is some 10 KB with the console's code, but nothing else says
+  what failed on a real console.

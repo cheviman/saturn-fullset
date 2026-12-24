@@ -316,6 +316,7 @@ project by itself, and only lists the other entries of Changed and Removed.
   faces, the same pictures (#1030).
 - **sdk/cmake: `INTEGER_PRINTF`** in `saturn_add_disc()` and `saturn_add_program()` (#1031): `printf` and `scanf` with no
   floating point, 7 to 9 KB of high work RAM less. `%f`, `%e` and `%g` print `*float*`.
+- A program without `CRASH_SYMBOLS` no longer has the code that reads them (#1033): 3.3 KB of high work RAM less.
 
 ### Changed
 
