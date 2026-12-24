@@ -130,6 +130,8 @@ add_executable(satsym
 	sym/functions.c
 	sym/dwarf_line.c
 	sym/dwarf_info.c
+	sym/debug.c
+	sym/size.c
 	sym/dwarf_frame.c
 	sym/rows.c
 	sym/jsym_write.c

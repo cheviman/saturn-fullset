@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.8.1
+Version:      0.8.2
 Created:      13-12-2026
-Modified:     24-12-2026 (0.8.1: tools/tests' ctest projects too, #916; satvideo_jobs.py, #987)
+Modified:     24-12-2026 (0.8.2: size_report.py, #692)
+              24-12-2026 (0.8.1: tools/tests' ctest projects too, #916; satvideo_jobs.py, #987)
               23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
               --cmake and --ctest-root, #979)
               22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
@@ -194,6 +195,8 @@ def checks(args):
 			"--sdk", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		# #987: satvideo's file is the same with any number of threads; its control: another rate gives another file.
 		Check("satvideo_jobs (#987)", [PY, "tools/tests/satvideo_jobs.py", f"{B}/tools/satvideo{EXE}"]),
+		# #692: a program's size by memory against its link map, and its budgets, each failing one byte under.
+		Check("size_report (#692)", [PY, "sdk/tests/size_report.py", f"{B}/sdk"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

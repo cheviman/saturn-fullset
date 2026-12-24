@@ -2,9 +2,9 @@
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913)
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     24-12-2026 (0.4.0: saturn_asset_file, a converted asset as a file for the disc, #913);
+# Modified:     24-12-2026 (0.5.0: each asset in the list of the program's size, #692); 24-12-2026 (0.4.0: saturn_asset_file, a converted asset as a file for the disc, #913);
 #               22-12-2026 (0.3.0: a sound's use, USE, #50); 22-12-2026 (0.2.1: paths keep a Windows short name, #20;
 #               0.2.0: LOSS, SILENCE and LOOP, #974)
 # Author:       Sebastian Toyos
@@ -211,6 +211,7 @@ function(saturn_add_asset name source)
 		target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.h")
 		target_include_directories(${name} PRIVATE "${_dir}")
 		_saturn_builtin_asset("saturn_add_asset" ${name} "${_dir}/${arg_NAME}.qoa" ${arg_NAME})
+		_saturn_size_line(${name} asset qoa ${arg_NAME})
 		return()
 	endif()
 
@@ -242,6 +243,9 @@ function(saturn_add_asset name source)
 		VERBATIM)
 	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
 	target_include_directories(${name} PRIVATE "${_dir}")
+	if(NOT _host)
+		_saturn_size_line(${name} asset ${arg_FORMAT} ${arg_NAME})
+	endif()
 endfunction()
 
 # A converted asset as a file for the disc (#913), with satasset --disc; saturn.cmake's header says how it is used.
@@ -319,10 +323,12 @@ function(saturn_asset_file variable source)
 		VERBATIM)
 	# By the file's path: saturn_add_disc gives the header to the program (_saturn_asset_headers).
 	set_property(GLOBAL PROPERTY "SATURN_ASSET_HEADER:${_out}" "${_header}")
+	set_property(GLOBAL PROPERTY "SATURN_ASSET_KIND:${_out}" ${arg_FORMAT} ${arg_SYMBOL})
 	set(${variable} "${_out}" PARENT_SCOPE)
 endfunction()
 
-# saturn_add_disc's: the header of each of its files that saturn_asset_file made, for the program to include.
+# saturn_add_disc's: the header of each of its files that saturn_asset_file made, for the program to include, and what
+# satsym size is told of it (#692).
 function(_saturn_asset_headers name)
 	foreach(_file IN LISTS ARGN)
 		cmake_path(ABSOLUTE_PATH _file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
@@ -331,6 +337,8 @@ function(_saturn_asset_headers name)
 			cmake_path(GET _header PARENT_PATH _dir)
 			target_sources(${name} PRIVATE "${_header}")
 			target_include_directories(${name} PRIVATE "${_dir}")
+			get_property(_kind GLOBAL PROPERTY "SATURN_ASSET_KIND:${_file}")
+			_saturn_size_line(${name} file ${_kind} "${_header}")
 		endif()
 	endforeach()
 endfunction()

@@ -4678,6 +4678,49 @@ The console's run sheet (#908), after the same build:
 	measured. `block_fields`' value is the fields the same load takes with the program stopped.
 5. The photo goes to #908.
 
+### What a program takes of each memory, and its budget
+
+`cmake --build <build> --target <name>_size` says what each memory of the Saturn holds of a program that `saturn_add_disc`
+or `saturn_add_program` made (#692, `satsym size`):
+
+- **`HIGH_WORK_RAM`** and **`LOW_WORK_RAM`**, from the ELF: each section, the biggest functions and variables with their
+  source file, and each source file's share. Every byte is somebody's: what no symbol names (a string, a jump table) is
+  its object's, from the link map, and what is between two things is `(alignment)`, so a memory's list adds up to its
+  total, the link map's own. The overlays' region counts once, whole, and `OVERLAYS` has what each one holds of it.
+- **`VDP1_VRAM`, `VDP2_VRAM`, `COLOR_RAM`** and **`SOUND_RAM`**: the assets of `saturn_add_asset` and `saturn_asset_file`,
+  each array in the memory its format is for (a sprite in the VDP1's, its palette in the colour RAM, a tile set and its
+  map in the VDP2's, a sample or a song in sound RAM), and the sound driver. What a program makes there as it runs
+  isn't counted, and a program that loads its files in turns has fewer of them there at once than the total says.
+- **`DISC`**: the files of the disc's data track.
+- The stacks of the two SH-2s and what is left for the heap of each work RAM.
+
+An asset is found by its symbol. One nothing uses isn't in the program and isn't counted, and neither is a `uint8_t` array
+that a `memcpy()` copies whole, whose bytes GCC puts among its own constants: the report names both under `Not counted`,
+and a budget of that memory warns.
+
+`saturn_budget` makes the build watch it:
+
+```cmake
+saturn_budget(mygame HIGH_WORK_RAM 900K VDP1_VRAM 400K SOUND_RAM 480K)
+```
+
+A build that passes one fails, naming the memory, its budget and the five biggest things in it:
+
+```
+satsym: error: build/mygame.elf: HIGH_WORK_RAM holds 936288 bytes, 14688 over its budget of 921600. The biggest:
+        458752  _work_ram                                game/main.c
+```
+
+K is 1024 bytes and M 1024 K. The crash screen's symbols (`CRASH_SYMBOLS`, a Debug build's) go after the program and
+aren't counted: `satsym embed` measures those against the heap's end.
+
+`satsym size <new.elf> --diff <old.elf>` says what changed between two builds of a program, and only that; keep the old
+`.map` beside its `.elf`, as the build leaves them. `--top 0` lists everything and `--tsv` writes it for a script.
+
+`py sdk/tests/size_report.py build/sdk` checks them (15 s, no emulator): `hello`'s and `video`'s totals against their link
+maps, two builds of a program with an array of 4096 bytes between them, its pictures in each memory, and each budget at
+the size, which passes, and one byte under, which fails.
+
 ### Saving
 
 `<save.h>` (in `janus.h`, #35) is the save API over the BIOS's backup library (`bup.h`): `save_init` once, with
