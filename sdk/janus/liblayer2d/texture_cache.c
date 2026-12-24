@@ -3,9 +3,10 @@
  *    Description:  A cache of VDP1 textures of any size, keyed by the program, evicted by age outside the frames in
  *                  flight (#904). Four kinds of list over the program's records: hash buckets by key, the textures in
  *                  VRAM order, the textures in order of use, and the gaps between them by size (#968).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.4.0: texture_cache_use, a hit without the search, #1009);
+ *    Modified:     24-12-2026 (0.5.0: texture_cache_above, the textures by their place, #700);
+ *                  24-12-2026 (0.4.0: texture_cache_use, a hit without the search, #1009);
  *                  23-12-2026 (0.3.0: texture_cache_add_end, an add from one end of the region, #988);
  *                  21-12-2026 (0.2.0: the gaps in lists by size, so an add no longer walks the textures held, #968)
  *    Author:       Sebastian Toyos
@@ -872,6 +873,14 @@ texture_cache_add_end(texture_cache_t *cache, uint32_t key0, uint32_t key1, uint
 	const uint16_t below = !high ? side : ((side != NONE) ? records[side].lower : cache->highest);
 
 	return _place(cache, key0, key1, key2, bytes, below, end);
+}
+
+texture_cache_entry_t *
+texture_cache_above(const texture_cache_t *cache, const texture_cache_entry_t *texture)
+{
+	const uint16_t i = (texture != NULL) ? texture->higher : cache->lowest;
+
+	return (i != NONE) ? &cache->records[i] : NULL;
 }
 
 void

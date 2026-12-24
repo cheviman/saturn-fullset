@@ -3,9 +3,9 @@
  *    Description:  The benchmark's four drawn scenes (#698), on our libraries alone and our own assets (sdk/ASSETS.md):
  *                  libmic3d draws them all, liblayer2d's texture cache keeps the texture scene's pictures. bench.h has
  *                  what each one is for and its values.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the texture scene by a texture set, BENCH_TEX_SET, #700)
  *    Author:       Sebastian Toyos
  *
  *    The 3D tech demo's own source is part of this one (below), with its main and its user_init renamed and never
@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include <mm/lwram.h>
+#include <mic3d/texture_set.h>
 #include <texture_cache.h>
 
 #include "bench.h"
@@ -59,6 +60,17 @@ static mesh_t _picture_quads[BENCH_TEX_PICTURES];
 static uint16_t *_pictures;
 static texture_cache_entry_t _cache_entries[BENCH_TEX_PICTURES];
 static texture_cache_t _cache;
+// BENCH_TEX_SET=1 keeps them with libmic3d's texture set (#700) instead, with no cap a frame, so that its pictures are
+// the same: bench.py build/sdk --scene texture --define scenes.c:BENCH_TEX_SET=1 is what the set costs over the cache.
+#ifndef BENCH_TEX_SET
+#define BENCH_TEX_SET		0
+#endif
+#if BENCH_TEX_SET
+static texture_set_t _set;
+static texture_set_entry_t _set_entries[BENCH_TEX_PICTURES];
+static texture_source_t _sources[BENCH_TEX_PICTURES];
+static texture_need_t _needs[BENCH_TEX_PICTURES];
+#endif
 
 static vdp1_vram_partitions_t _vram;
 // The demo's clock a frame of the bench, in fields (bench.h's mixed).
@@ -345,11 +357,27 @@ static void
 _texture_start(void)
 {
 	render_flags_set(RENDER_FLAGS_NONE);
-	texture_cache_init(&_cache, _vram.texture_base, _vram.texture_size, _cache_entries, BENCH_TEX_PICTURES,
-	    TEXTURE_CACHE_KEPT_FRAMES_DEFAULT);
 	for (uint32_t p = 0; p < BENCH_TEX_PICTURES; p++) {
 		_textures[p].size = TEXTURE_SIZE(BENCH_TEX_SIDE, BENCH_TEX_SIDE);
 	}
+#if BENCH_TEX_SET
+	for (uint32_t p = 0; p < BENCH_TEX_PICTURES; p++) {
+		_sources[p] = (texture_source_t){ .data = _picture(p), .size = BENCH_TEX_BYTES };
+		mesh_bound_make(&_picture_quads[p]);
+		(void)texture_needs_make(&_picture_quads[p], &_needs[p], 1);
+	}
+	const texture_set_config_t config = {
+		.vram = _vram.texture_base, .vram_size = _vram.texture_size,
+		.textures = _textures, .sources = _sources, .entries = _set_entries, .records = _cache_entries,
+		.count = BENCH_TEX_PICTURES
+	};
+	const int made = texture_set_init(&_set, &config);
+	assert(made == 0);
+	(void)made;
+#else
+	texture_cache_init(&_cache, _vram.texture_base, _vram.texture_size, _cache_entries, BENCH_TEX_PICTURES,
+	    TEXTURE_CACHE_KEPT_FRAMES_DEFAULT);
+#endif
 	tlist_set(_textures, BENCH_TEX_PICTURES);
 }
 
@@ -372,6 +400,38 @@ _texture_place(uint32_t frame)
 	}
 }
 
+#if BENCH_TEX_SET
+static void
+_texture_draw(bench_drawn_t *drawn)
+{
+	uint32_t pictures[BENCH_TEX_SEEN];
+
+	for (uint32_t seen = 0; seen < BENCH_TEX_SEEN; seen++) {
+		pictures[seen] = ((_drum_column + BENCH_TEX_COLUMNS + seen - (BENCH_TEX_SEEN / 2)) % BENCH_TEX_COLUMNS) *
+		    BENCH_TEX_ROWS;
+	}
+
+	texture_set_frame_begin(&_set);
+	for (uint32_t seen = 0; seen < BENCH_TEX_SEEN; seen++) {
+		for (uint32_t p = pictures[seen]; p < (pictures[seen] + BENCH_TEX_ROWS); p++) {
+			(void)texture_set_mesh_need(&_set, &_picture_quads[p], &_needs[p], 1, &_placed[seen]);
+		}
+	}
+	texture_set_frame_load(&_set);
+	drawn->uploaded += texture_set_stats_get(&_set)->loaded_bytes;
+	for (uint32_t seen = 0; seen < BENCH_TEX_SEEN; seen++) {
+		for (uint32_t p = pictures[seen]; p < (pictures[seen] + BENCH_TEX_ROWS); p++) {
+			_mesh_draw(&_picture_quads[p], &_placed[seen], drawn);
+		}
+	}
+}
+
+static uint32_t
+_texture_vram(void)
+{
+	return _set.cache.bytes_used;
+}
+#else
 static void
 _texture_draw(bench_drawn_t *drawn)
 {
@@ -400,6 +460,7 @@ _texture_vram(void)
 {
 	return _cache.bytes_used;
 }
+#endif
 
 const bench_scene_t bench_scenes[] = {
 	[BENCH_SCENE_CPU] = { _cpu_start, _cpu_place, _meshes_draw, _vram_none },

@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.17.1
+ *    Version:      0.18.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -27,6 +27,7 @@
  *                              INTBACK a function leaves no time for goes from the V-blank-out, #486)
  *                  24-12-2026 (0.17.0: the PCM sounds' copy in the frame, #935)
  *                  24-12-2026 (0.17.1: the IST write marked as SGL's exception, #1006)
+ *                  24-12-2026 (0.18.0: the registers go every SynchConst V-blank-ins, slSynch or not, #933)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -272,7 +273,7 @@ _Static_assert(sizeof(_sgl_frame.count) == sizeof(int8_t), "SynchCount is an int
 #define SGL_LATE_FIELDS		2
 #define SGL_INTERLACE_RELOAD	1
 
-/* The copy, Janus's shadow, goes to VDP2 in the transfer after the V-blank-in that follows a slSynch: 144 writes of a
+/* The copy, Janus's shadow, goes to VDP2 in the transfer after a V-blank-in: 144 writes of a
  * word, 0x000 to 0x11E in order, each the value the copy holds, the read-only TVSTAT, HCNT and VCNT among them,
  * starting 152 master cycles after the V-blank-in (system.md, "One frame with nothing drawn"), and SGL's last ends
  * 155 to 176 cycles after it (#551's comment on #582). 144 CPU writes in Janus's handler kept it some 1200 cycles
@@ -331,7 +332,12 @@ _sgl_frame_list(void *work __unused)
  *   (system.md, #257). TV_704x480 with 1 gave 2: the interlaced mode's two fields. //? 0, and the other interlaced
  *   modes, are not measured (#257): one, and two fields for every interlaced mode.
  * - the late rules above;
- * - the registers by the DMA above, and the rotation parameter tables to VDP2 VRAM at every V-blank-in, slSynch or
+ * - the registers by the DMA above, once each SynchConst V-blank-ins, slSynch or not: "once each SynchConst
+ *   V-blank-ins" (system.md, #257), and in the program whose slSynch never returned "SGL's VDP2 transfer ... went on
+ *   too" (slIntFunction). SaturnRingLib's "CD - Folders" turns the display on, prints and calls no slSynch: asked for
+ *   by slSynch, its screen stayed black (#933). //? Which V-blank-in of the SynchConst carries them isn't measured:
+ *   here the last, whose V-blank-out takes the list;
+ * - the rotation parameter tables to VDP2 VRAM at every V-blank-in, slSynch or
  *   not (scroll.md, slRparaInitSet; scroll.c, #521). //? Where in V-blank SGL copies them isn't measured: here after
  *   the registers' transfer starts;
  * - slIntFunction's function at the end of Janus's V-blank-in handler, after the registers: SGL's order is the
@@ -362,6 +368,7 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 	_sgl_frame.regs = SGL_REGS;
 	_sgl_frame.regs_level = SGL_REGS_LEVEL;
 	_sgl_frame.regs_wait = SGL_REGS_WAIT;
+	_sgl_frame.regs_each = true;
 	_sgl_frame.rotation = VDP_FRAME_ROTATION_EACH;
 	_sgl_frame.after_mask = SGL_INTF_MASK;
 	_sgl_frame.after_ist_write = true;
@@ -645,7 +652,7 @@ slSynch(void)
 	/* Janus's frame end with SGL's choices (_sgl_frame_init), against system.md's SynchCount, checked there on 110
 	 * calls: with SynchCount at c (a signed byte) and SynchConst at k, c of 0 or more waits c + 1 V-blank-ins and
 	 * returns after the V-blank-out that follows the last, leaving k - 1; c below 0 returns at once, leaving c + k,
-	 * its list unsent. The copy of the registers goes to VDP2 at the first V-blank-in. Called inside the vertical
+	 * its list unsent. The copy of the registers goes to VDP2 at the last of them. Called inside the vertical
 	 * blank (after a V-blank-in, before its V-blank-out) with c at 0, in the runs where SynchCount stays at 0, it
 	 * returns at that V-blank-out with no V-blank-in (system.md, 9 runs). //? The same call where SynchCount goes below
 	 * 0 or back to 1, and which V-blank-in carries the copy against the slSynch, are not measured (#257): those wait a

@@ -856,6 +856,151 @@ extern void light_color_set(light_id_t id, rgb1555_t color);
  */
 extern void light_toggle(light_id_t id, bool enabled);
 
+/* Point lights (#958): lights with a place and a reach, for the few that move
+ * or change. A light that stands still is satasset's to bake (LAMPS), and one
+ * that only flickers a group of lamps' (lamp_group_set), for less.
+ *
+ * What a corner of a face gets of a light is what satasset's lamps give:
+ *
+ *   w = cos a (1 - (d / reach)^2)^2
+ *
+ * d how far the light is and a the angle between the corner's normal and the
+ * way to it, 0 from a right angle on: the point's normal (mesh_t normals), or
+ * the face's (polygon_normals) in a mesh with none, which every satasset mesh
+ * has. Nothing stands in its way: it casts no shadow. The corner's entry in the
+ * face's Gouraud table is then, a channel,
+ *
+ *   entry = base + colour_1 w_1 + colour_2 w_2 + ...      kept to 31
+ *
+ * and the VDP1 adds the entry less 16 to each dot (VDP1 User's Manual
+ * ST-013-R3, Table 5.3, page 64). So a light adds its own colour, as
+ * light_dir_set's do, whatever the face's is. base is
+ *   the entry the mesh has, for a face with a table: satasset's baked light;
+ *   16, which changes nothing, for one without;
+ *   or what the directional lights give the corner (light_mesh_base_lights_set).
+ * An entry is within one level of that sum in each channel with up to three
+ * lights and three with eight, but for a corner nearer to one than a 128th of a
+ * unit.
+ *
+ * Which faces take it. The VDP1 calculates colour on RGB words alone (page 93):
+ *   RGB characters, characters of 16 colours with satasset's lookup tables,
+ *       and untextured faces with an RGB code are lit;
+ *   a mesh with baked light is lit over it, and one with lamps that change too:
+ *       lamp_group_set writes the lookup tables and a point light the Gouraud
+ *       ones, so each does its own and neither undoes the other;
+ *   a face of 256 colours, or any whose dots are palette numbers, can't be, and
+ *       light_mesh_init stops on an assert;
+ *   RENDER_FLAGS_FLAT_LIGHTING stays: it is the colour the entry is added to;
+ *   RENDER_FLAGS_LIGHTING and RENDER_FLAGS_DEPTH_CUE give each face another
+ *       table in place of this one, so light_mesh_xform stops on an assert with
+ *       either on. For the first there is light_mesh_base_lights_set.
+ *
+ * What is worked out, and when. light_mesh_update works out a light when it, or
+ * the mesh, has moved since the last time; one that only changed its colour
+ * takes the sums alone, and one that did neither nothing. A light whose sphere
+ * doesn't meet the mesh's (mesh_t bound) costs a test. Only the tables of the
+ * faces whose light changed are written. The program says which lights to look
+ * at, so with several moving it can take one a frame in turns. A light whose
+ * sphere meets the mesh's costs something for each point, more for each it
+ * reaches, and more for each table it writes: sdk/README.md has the figures.
+ * Only the master works them out */
+/** Gives a mesh in one place its point lights (#958): its faces get Gouraud
+ * tables of their own, a face's its number from vram_base, and attributes that
+ * name them. No light is on it yet. Everything passed stays the program's and
+ * must stay while light_mesh is used; the mesh is read as it is now, so
+ * tlist_mesh_place comes before. It writes the tables at once, by the CPU
+ *
+ * @param light_mesh What the other calls take.
+ * @param mesh The mesh. It has a bounding sphere, and normals of its points or of its faces.
+ * @param gourauds The tables its attributes name, satasset's `<symbol>_gourauds`, or NULL when it has none.
+ * @param attributes Room for one a face.
+ * @param weights Room for LIGHT_MESH_WEIGHTS(faces, points_count) words.
+ * @param points_count How many lights, 1 to LIGHT_POINTS_MAX.
+ * @param vram_base Where the faces' tables go in VDP1 VRAM, 8 bytes each, on an 8-byte boundary.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t room; // satasset's, of 60 faces
+ * extern const vdp1_gouraud_table_t room_gourauds[57];
+ * static light_mesh_t room_light;
+ * static attribute_t room_light_attributes[60];
+ * static uint32_t room_light_weights[LIGHT_MESH_WEIGHTS(60, 2)];
+ * light_mesh_init(&room_light, &room, room_gourauds, room_light_attributes, room_light_weights, 2, VDP1_VRAM(0x70000));
+ * @endcode
+ */
+extern void light_mesh_init(light_mesh_t *light_mesh, const mesh_t *mesh,
+  const vdp1_gouraud_table_t *gourauds, attribute_t *attributes,
+  uint32_t *weights, uint32_t points_count, vdp1_vram_t vram_base);
+/** Works out the point lights that changed on a mesh (#958) and writes the
+ * tables of the faces whose light did. By the CPU and at once, so when the VDP1
+ * isn't drawing, as lamp_group_set: between vdp1_sync_wait() and the next
+ * vdp1_sync_render(), or in the automatic interval after
+ * vdp1_sync_draw_wait()
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param light_mesh light_mesh_init's.
+ * @param world_matrix The mesh's, a rotation and a translation: a matrix that scales stops on an assert.
+ * @param points The lights, as many as light_mesh_init was told. A reach and twice the mesh's radius are less than
+ *     32768 units together.
+ * @param which A bit a light: the ones to look at. The others stay as they were last worked out, even if the mesh moved.
+ * @return How many tables it wrote.
+ *
+ * ### Example
+ * @code{.c}
+ * extern light_mesh_t room_light;
+ * extern light_point_t lights[2]; // moved by the program
+ * extern fix16_mat43_t room_world;
+ * extern uint32_t frame;
+ * vdp1_sync_wait();
+ * light_mesh_update(&room_light, &room_world, lights, 1 << (frame % 2)); // one a frame, in turns
+ * light_mesh_xform(&room_light, &room_world);
+ * @endcode
+ */
+extern uint32_t light_mesh_update(light_mesh_t *light_mesh,
+  const fix16_mat43_t *world_matrix, const light_point_t *points,
+  uint32_t which);
+/** Gives a light_mesh_t the directional lights on (light_dir_set,
+ * light_toggle) as the light under its point lights, in place of the tables
+ * light_mesh_init was given (#958): each entry is what RENDER_FLAGS_LIGHTING
+ * would give the corner. It is worked out by this call alone, so a mesh and a
+ * sun that stand still pay for it once; call it again when either turns. It
+ * writes every face's table, when light_mesh_update may
+ *
+ * @param light_mesh light_mesh_init's.
+ * @param world_matrix The mesh's.
+ * @param gourauds Room for a table a face, which must stay while light_mesh is used.
+ *
+ * ### Example
+ * @code{.c}
+ * extern light_mesh_t car_light;
+ * extern fix16_mat43_t car_world;
+ * static vdp1_gouraud_table_t car_sun[80];
+ * light_toggle(0, true);
+ * light_mesh_base_lights_set(&car_light, &car_world, car_sun);
+ * @endcode
+ */
+extern void light_mesh_base_lights_set(light_mesh_t *light_mesh,
+  const fix16_mat43_t *world_matrix, vdp1_gouraud_table_t *gourauds);
+/** Transforms and draws a mesh with its point lights (#958): render_mesh_xform
+ * of the program's own mesh while no light is on it, to the same commands, and
+ * of the lit one while one is. gst_set's base stays. A face that is cut, or
+ * turned on the screen's edge, takes a table of light_gst_set's pool, as any
+ * Gouraud face does
+ *
+ * @param light_mesh light_mesh_init's.
+ * @param world_matrix The mesh's.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const light_mesh_t room_light;
+ * extern fix16_mat43_t room_world;
+ * light_mesh_xform(&room_light, &room_world);
+ * @endcode
+ */
+extern void light_mesh_xform(const light_mesh_t *light_mesh,
+  const fix16_mat43_t *world_matrix);
+
 /* Flat lighting (#574), with RENDER_FLAGS_FLAT_LIGHTING: each face of a mesh
  * whose CMDCOLR is its colour, an untextured face with an RGB code (bit 15
  * set), is drawn in one colour, from the lights on (light_dir_set,

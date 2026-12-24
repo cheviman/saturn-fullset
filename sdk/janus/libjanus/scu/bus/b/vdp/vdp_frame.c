@@ -2,12 +2,13 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
  *                  16-12-2026 (0.4.0: the frame's V-blank-out counted from its V-blank-in, not from the wait, #835)
  *                  24-12-2026 (0.5.0: the transfer's tables kept from one V-blank-in to the next, #1001)
+ *                  24-12-2026 (0.6.0: regs_each, the registers of a program that ends no frame, #933)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -84,6 +85,7 @@ vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
         .regs            = VDP_FRAME_REGS_DMA,
         .regs_level      = VDP_FRAME_REGS_LEVEL,
         .regs_wait       = true,
+        .regs_each       = false,
         .rotation        = VDP_FRAME_ROTATION_WITH_REGS,
         .after_mask      = VDP_FRAME_MASK_KEEP,
         .after_ist_write = false,
@@ -405,7 +407,8 @@ static void
 _frame_vblank_in(void *work)
 {
     vdp_frame_t * const frame = work;
-    const bool regs = frame->regs_due;
+    /* The count before its step: at 0 or below, a frame that lasts its fields ends at this V-blank-in */
+    const bool regs = frame->regs_each ? (frame->count <= 0) : frame->regs_due;
     const bool rotation = (frame->rotation == VDP_FRAME_ROTATION_EACH) ||
         ((frame->rotation == VDP_FRAME_ROTATION_WITH_REGS) && regs);
 

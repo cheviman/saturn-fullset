@@ -16596,8 +16596,6 @@ A sound level or band the program draws (SND_GetAnlTlVl) is compared only once i
 - slPCMOn's sound ends with its samples: SGL's minimum of 25 frames is its driver's, not a behavior a program could want.
 - Two voices, slots 0-1 and 2-3, as pcm.txt has them. A movie (CPK) plays on slot 0, SGL's too: it takes the slot from a
   PCM sound, which then says it ended.
-- Undefined on purpose, so a program that calls them doesn't link: SND_StartVlAnl, SND_StopVlAnl, SND_GetAnlTlVl,
-  SND_GetAnlHzVl, SND_ChgEfct, SND_MoveData.
 
 ### #936: movies (24-12-2026)
 - The decoder's bounds are the caller's (`width_max`, `height_max`, `codec_film_output_set`'s lines). CPK_SetDecodeAddr
@@ -16896,14 +16894,14 @@ pictures in every run. //? The console's: not measured.
 - A model of the two rules (600 phases of the V blank against the RTC, 12 s each): the old one waits twice in some second in 2 phases of NTSC's 600 and 506 of PAL's; the new one in none, and gives a second at most 29.2 ms late (NTSC) and 23.2 (PAL), where the old one gave it 15.1 and 16.2.
 - Widening the check to two waits a second was not taken: it would have hidden it.
 
-### Round n24, lane blank2 (24-12-2026)
+### What the close's first run on Linux found (#658, #935, #933, #27, 24-12-2026)
 
 - **A sample's frame counted from power on goes with the emulator of emu's pin** (24-12-2026, #658, #664). EMBER TIDE's
   title moves every field, on a cycle of 1,024, so `check/expected.png` at frame 1380 holds for one boot length. With
   saturn-chevoz fb2acf6d the game starts 7 fields later (the console drive's seek takes the console's time,
   saturn-chevoz#284, 4a3f79ee): the frames are the same ones, each 7 later, and the pin's 1380 is its 1387. Main's build
-  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: when the pin
-  moves past 4a3f79ee, its commit moves the frame's number.
+  (f530e5c21) and round n24's give the same 1,380 hashes on either emulator. The picture isn't renewed: counted
+  from the program's start its frame is the same on both (#1017, below).
 - **A test on the disc drive counts from the drive's state, not from the call** (24-12-2026, #935). `sgl_cdc` read a
   play's address 60 frames after it; with the console's seek times that is 9 to 52 sectors less than the record's, whose
   emulator took one step for any seek.
@@ -16918,3 +16916,125 @@ pictures in every run. //? The console's: not measured.
 - #698 with #870 and #702, the cull stays on by default, and what it costs a scene all in view is inside the benchmark's spread (cpu.draw 27.28 ms where the baseline has 26.94 to 28.28; it was 31.96). Of the +15.9 % found by the round's benchmark, #870 was 15.7 points and #702 4.0, and #890 gave 4.3 back. The test every mesh pays is the frustum's alone, in 32 bits and wrong only towards "seen"; the 64-bit one, the matrices' stretch, the occluders and the portals are asked of a mesh it says is out, or of every mesh while there is an occluder or a portal. The lists' and the cue's numbers are worked out when they change and not for each mesh. Off, the cull saves 0.7 to 0.9 ms of 27 with 120 small meshes all in view, and costs 9.9 of 17.6 in mixed: a program whose meshes are always in view takes it off.
 - #699 with #698, mixed's missing face (1164 to 1163) is a merged pair of ground20's flat quads, not a lost one: with the models built with OPTIMIZE none the 64 pictures are the baseline's. The baseline of 68f54b3cc keeps "other pictures" in mixed until it is taken again.
 - #698, `demo3d_disc` doesn't build demo3d_frames nor demo3d_lists: `demo3d.py --cull` and `--lists` need their own targets built, or they run the discs that were there.
+
+### Point lights with a position and a reach (#958, 24-12-2026)
+
+- **#958, a point light goes in the tables and not in the pipeline.** `light_mesh_t` keeps a Gouraud table a face in VDP1 VRAM and what each light gives each corner, and `light_mesh_xform` draws the mesh with them. So a light that stands still costs nothing to draw, one a frame in turns is a bit of `which`, a cut or turned face takes its table as a baked one does, and render.c, shade.c and light.c aren't touched. Worked out with the points at each drawing it would be paid every frame, and a mesh with no point normals, which every satasset mesh without vn is, couldn't have it.
+- **The light is satasset's lamps',** cos a (1 - (d / reach)^2)^2, so a lamp baked and the same lamp moving look alike, but for the shadow: a point light casts none. It adds its colour to the entry, as the directional lights do, and not the colour by the face's: the entry is what the VDP1 adds, and the product would need the picture's mean at run time.
+- **One square root a point and one dot product a corner.** The weight is h K: K = (1 - s)^2 / d is the point's, and h, the normal by the way to the light, the corner's. 1 / sqrt(s) is a table of 192 numbers, within 0.4 %. The weights are 8 bits: on the test's disc no channel is more than 0.78 of a level off the sum in floating point.
+- **What it costs, on the native (24-12-2026), in FRT counts, 3.58 a microsecond:** a light whose sphere misses the mesh's, 0.1 thousand; one that hasn't moved, as much; one that meets it and reaches no point, 10 to 14 a point more; one that reaches all of a room of 75 points and 59 faces, 7.8 thousand (2.2 ms), about half of it the points and corners and half the 56 tables, 70 to 90 each. So a flicker, the colour alone, costs half. The slave does none of it.
+- **What a point light does on each kind of mesh:** characters of 16 colours, RGB ones and RGB polygons are lit; a baked mesh over its baked light; one with lamps that change too, since `lamp_group_set` writes the lookup tables and this the Gouraud ones. A face of palette numbers stops `light_mesh_init` on an assert (the VDP1 calculates colour on RGB words alone), and `RENDER_FLAGS_LIGHTING` and `RENDER_FLAGS_DEPTH_CUE` stop `light_mesh_xform`: each gives the face another table, and the light would be missing in silence. In place of the first there is `light_mesh_base_lights_set`. The depth cue and a point light on one face can't be: a face has one CMDGRDA.
+
+### A picture that moves is counted from the program's start (#1017) (24-12-2026)
+- The program's start is the first frame the master ends outside the IP.BIN (06002000H to 06003FFFH) and the BIOS's ROM, after some it ended in the IP.BIN: 847 on 29c9953e and 854 on fb2acf6d for EMBER TIDE, the 7 frames its pictures move by. It needs no change in the disc and no size or address of the program.
+- It takes a run of its own, 1,000 frames of `--trace`: the headless has no event for it. Only a check that says `"from": "program"` pays it.
+- With fb2acf6d only EMBER TIDE moved: the other nine samples, bench's five and pong_replay pass with their counts from power on.
+
+### The emulator of the pin is cad81ca2 (#878, 24-12-2026)
+- It has the fonts of the window among the sources CMake names, so the package asks for their licences, and the console drive's seek times (saturn-chevoz#284): programs start 7 frames later than with 29c9953e.
+
+### The CD's level is measured by a DSP program made for the bands asked for (#1005, 24-12-2026)
+
+- No CPU reads the CD's digital input (EXTS, ST-077-R2 p. 107), so the SCSP's DSP measures it and leaves the levels in
+  EFREG, which both CPUs read. The sound driver has nothing of this: #999 changes a slot's pitch.
+- A level is the mean absolute value, not the mean square: in the DSP's 24 bits a square leaves half the decibels. An
+  absolute value has no step of its own: |x| = x - 2 min(x, 0), and min(x, 0) comes out of what TEMP holds, 24 bits, after
+  adding 1.0. That 1.0 is a word a first program reads into MEMS from sound RAM (0x3FE, the 68000's vector 255, borrowed
+  for less than a millisecond and put back), so the meter itself takes no sound RAM and makes no access to it. ST-077-R2
+  p. 107 gives MEMS as written by the CPU too: the native doesn't take that write, and the console hasn't been asked.
+- A band is a state-variable filter whose input is scaled by its damping: a tone at its centre comes out whole. 11 steps with its
+  mean, so 10 bands and the two channels are 125 of the 128. The filters take half the sound: with it whole, a full-scale
+  7300 Hz tone read 12,767 in the 4000 Hz band instead of 14,062, its "high" past what TEMP holds.
+- `fix16_sin()` isn't used for the coefficients: its table gave the 40 Hz band a coefficient of 0, and `fix16_sin_trunc()` brings 32 KB.
+- Ours says the level in the sample's units. SGL's face and its range wait for #1004.
+- `//?` The microprogram's bit fields are the native's (`ScspEngine::_decodeDsp`): ST-077-R2 has no table of them.
+  `tests/cd_level --keep` leaves a disc that shows the levels, for the console.
+
+### Texture sets, and what the load scene costs now (#700, #698, 24-12-2026)
+
+- #700: a texture set chooses among the frame's needs before any mesh is drawn, not as each face is, so the choice sees all of them; that asks the program for a pass over its meshes (`texture_set_mesh_need`). libmic3d's drawing code doesn't know of sets: they write the texture list it reads, so a program without one pays nothing.
+- #700: what doesn't fit is drawn with the texture's own small version (8 dots across, 32 bytes, always in VRAM) and not untextured: an untextured face needs another command and colour, which would be a branch in the drawing of every face, and the small version is right in the three colour modes.
+- #700: a texture takes the places of others the frame needs only in one run of VRAM and only if it covers 1.5 times all of them. By bytes alone, not in one piece, places were freed that added up and still held nothing, and the textures went and came back for ever.
+- #700, open: the gain Doom 32X Resurrection's notes give (17 to 29 % of the render time) isn't one here: a set makes possible what didn't fit, it doesn't draw faster. The benchmark's texture scene costs more with a set than with the bare cache (the figures are in the commit). What the VDP1 gains from fewer texture reads the native doesn't model (#607).
+- #698, open: the benchmark's load scene is slower than at 68f54b3cc in three files, in 8 of 8 orders, so it isn't where the functions fall: PCM16 +0.70 ms (12.32 to 13.02), VOICE +0.99 (26.07 to 27.06), WATER +0.43 (93.81 to 94.24); the other seven don't change, nor do any file's bytes. The unpacking takes the same cycles; the time is in the wait for the CD block's commands, about one more poll a file. Ruled out by discs made for it: the heap's place (0xA0 and 0x170 bytes further) and the files' place on the disc (one to three sectors). Not ruled out: when in the drive's timing each command is asked, which moves with the time everything before it takes. //? One bisection of 68f54b3cc..28b061b1b with `--scene load --orders 4` would name the commit.
+
+### libmic3d's points on the SCU DSP: they lose in the benchmark, so they wait on a branch for the console (#701, 24-12-2026)
+
+The code is whole on the branch `701-points-dsp`, an option of the build that is off, and not in main: on the native it is
+slower in both of the benchmark's scenes, and it is 1,300 lines and a second copy of the projection to keep. The console's
+photo of `mic3d_dsp_points` decides: with a gain in large meshes it comes in, without one the branch goes.
+
+All on the native, which runs a DSP program in no time (#602): every figure here is the most there is to gain, the SH-2's
+side alone. //? The console's: `mic3d_dsp_points` has it on one page.
+
+- **The DSP does the matrix and the sort list, the SH-2 the rest.** The DSP has no division, so the near plane, the
+  projection and the outcodes stay. Its 48-bit sum's upper 32 bits are the ones the SH-2 takes, and the translation goes in
+  as a product by 65536, so nothing is rounded otherwise. 15 points a block: 45 words in, 60 and a mark out, in 64-word RAMs.
+- **It pays by the size of the mesh**: 46 cycles a point less, 320 more a mesh. 30 points 7,040 to 5,908 cycles, 120 18,992 to
+  13,548, 480 66,960 to 44,520; 8 points lose. A console adds the wait for the first block, 1,100 cycles at the least (438
+  commands and 121 words of DMA at one a SCU clock), so nothing is left under some 31 points: the least is 45, three blocks.
+  Then the DSP needs 53 cycles a point and its DMA, and the SH-2 90 to use one: it should keep ahead, by little. //?
+- **It can't pay in the benchmark, even so**: over 6 placements, giving it every mesh takes `cpu` from 32.711 to 34.344 ms (+5.0 %)
+  and `mixed` from 9.108 to 9.152 (+0.5 %); those of 8 points or more, 32.888 and 9.145; of 24 or more, 32.886 and 9.122.
+  The `cpu` scene's meshes have 7 points, half of them the slave's, and `mixed`'s largest 49.
+- **It doesn't pay in a mesh split between both CPUs**: the master waits for the slave's half all the same (480 points 39,990
+  against 39,340 cycles; 90 points 11,700 against 11,898).
+- **Not through the job system** (`cpu_job_dsp_t`): it ends a job whole, and here the SH-2 takes each block as it comes. So
+  while it is on the DSP is libmic3d's, and a program that uses it turns it off first.
+- **Left to the SH-2**: lit meshes (a normal is another product and its colour another table), points or matrices outside high
+  work RAM, whose addresses are the only ones the SCU's DMA is proven with here (#49), and the slave's half.
+
+### #935: a sample's sound is checked here against the file it plays (24-12-2026)
+The comparison with Sega's is the spec side's. What this side can say without it is that the sound is the file's:
+srl_link.py takes pieces of 4,096 samples of the file (ffmpeg's decoding), one every 2 s, the loudest there, and looks for
+them in the run's audio. The first is looked for anywhere; the rest in their place after it, within 2 frames. Each must be
+alike at 0.9 or more of 1 (normalised correlation) and its two sides within 1 dB of each other. So a gap, a repeated block,
+a wrong pitch or a side left out fails, and the control, a piece a semitone up, isn't found. 1 dB and not the verdict's
+0.5: against ffmpeg's resampling the SCSP's own loses highs, 0.5 dB on an 11,025 Hz sound; against SGL's both have it.
+Measured on the native: the CD's 1.000 and 0.0 dB; the PCM's and the movie's 0.98 or more.
+
+### #935: SGL's CD sound comes out in the middle, and ours too (24-12-2026)
+SaturnRingLib sets the CD's level and not its pan. With Sega's driver both channels are then at EFPAN 0 (snd.txt: 00E0 in
+slots 16 and 17), so each side has left plus right and the stereo is lost. It is SGL's result, not an error of ours: libsgl
+keeps it. A Janus program pans with scsp_sound_cdda_level_set().
+
+### #935: SND_MoveData and SND_ChgEfct do nothing, and are defined (24-12-2026; what is lost is #1019)
+They were left undefined so that a program that needs them wouldn't link. SaturnRingLib's start calls
+SND_MoveData in every program with SRL_ENABLE_FREQ_ANALYSIS, four of its samples, and its analysis SND_ChgEfct, both only
+for the bands, which ours measures by itself. What they
+move is for Sega's driver (tones, sequences, DSP programs). A program that would play a tone or a sequence still doesn't
+link, as those functions aren't in libsgl. What is lost without a word is a DSP effect of the program's own on its sounds.
+
+### #935, #1004: libsgl's level is ours until SGL's is measured (24-12-2026)
+SND_GetAnlTlVl gives the samples' mean absolute value over 16 ms, and SND_GetAnlHzVl three bands of each side at 150, 1000
+and 5600 Hz. //? SaturnRingLib's Sound - CDDA says its track's most is "around 14.7k" with SGL's. The track's own mean over
+one field is at most 9,526, and its peak 26,961: SGL's is another measure or another scale, and with it the sample's meters may be
+drawn taller.
+
+### #933: the registers go every SynchConst V-blank-ins, slSynch or not (24-12-2026)
+system.md says it, and "CD - Folders", which never calls slSynch, is black without it. It is vdp_frame's option regs_each
+and not the default: a Janus program that is halfway through its setters when the field ends would show half a state.
+//? Which V-blank-in of the SynchConst carries them with SGL isn't measured: here the last.
+
+### #933: slGouraudTblCopy uses the SCU's DMA, level 0 (24-12-2026)
+Level 0 is the only one whose count takes the table whole and the one Janus's V-blank-in doesn't use. //? A program of its
+own that has level 0 busy at that moment waits for it.
+
+### #1005: one meter (24-12-2026)
+Two lanes wrote it the same night. scsp/cd_level.h stays (bands of the program's choice); scsp_cdda_meter, of three fixed
+bands, went with 8812d868b. Tried there and not needed: the 1.0 the absolute value wants can be had without a word of sound
+RAM, ONE = 2 (ONE + x * x) held at the 24 bits' limit, 24 samples after the first sound.
+
+### #936: SaturnRingLib's movie (24-12-2026)
+320 x 224, 30 pictures a second, 35.7 s. It plays to its end and starts again: on the native its sound is in the audio
+whole (17 of 17 pieces, 1.6 ms late at the end against ffmpeg's), the next time starts 36.0 s after the first, and the
+pictures at 10, 20 and 30 s are ffmpeg's within 1 of 31 in every sample compared.
+
+### #934: SaturnRingLib's samples give the same bytes on the three systems (24-12-2026)
+The 39 linked on Windows (MSYS2's make 4.4), Linux (make 4.3) and macOS on Intel (Apple's make 3.81), with the toolchain
+of each: every 0.bin is the same. The verdicts against Sega's SGL are the spec side's.
+
+### srl_link.py asks for libsgl's step at the V-blank-out, not the VDP2's transfer (#933, 24-12-2026)
+The transfer comes from the V-blank-in, which goes on when a function of slIntFunction's loses the V-blank-out and slSynch
+never returns: the smooth teapot passed that way with only its title on the screen. FBCR is written at every V-blank-out
+libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.

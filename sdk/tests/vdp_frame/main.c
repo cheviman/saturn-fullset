@@ -3,9 +3,9 @@
  *    Description:  Janus's vdp_frame (#582): the count, the wait and the V-blank steps of each option, made in phases
  *                  that sdk/tests/vdp_frame.py runs on the native emulator and judges from what this program prints
  *                  on the SCI and from the bus events of the hand-over phases
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     24-12-2026 (0.2.0: phase 14, the registers with regs_each, #933)
  *    Author:       Sebastian Toyos
  *
  *    The phases, in order (the numbers are what the lines print):
@@ -18,7 +18,8 @@
  *      4-10  the count and the wait (C1 to C7): each late rule over the same script of waits and late frames, the
  *            interlaced rule with double-density interlace in the shadow, and two waits called inside the V blank;
  *      11-13 the rotation tables (R1 to R3): at every V-blank-in, with the registers, never;
- *      14    the registers' DMA with and without its wait, the SCU's DMA status read right after each.
+ *      14    the registers with regs_each and no frame ended (R4), seen by the rotation tables that go with them;
+ *      15    the registers' DMA with and without its wait, the SCU's DMA status read right after each.
  *
  *    The readings are kept in work RAM and printed at the end: printing between frames takes V-blank-ins.
  */
@@ -104,6 +105,7 @@ static const int8_t _script_count[] = {
 static const int8_t _script_blank[] = { TEST_IN_BLANK, TEST_IN_BLANK, TEST_IN_BLANK };
 static const int8_t _script_blank_zero[] = { TEST_IN_BLANK_ZERO, TEST_IN_BLANK_ZERO, TEST_IN_BLANK_ZERO };
 static const int8_t _script_rotation[] = { TEST_WAIT, 1, TEST_WAIT, 2, TEST_WAIT };
+static const int8_t _script_each[] = { 1, 1, 1, 1, TEST_WAIT, TEST_WAIT, 1, 3 };
 
 static void
 _close(void *work __unused)
@@ -267,15 +269,16 @@ _count(uint8_t phase, uint8_t fields, uint8_t late, uint8_t late_interlaced, uin
 }
 
 static void
-_rotation(uint8_t phase, uint8_t rotation)
+_rotation(uint8_t phase, uint8_t fields, uint8_t rotation, bool regs_each, const int8_t *script, uint32_t length)
 {
 	MEMORY_WRITE(32, TEST_ROT_VRAM, TEST_ROT_SENTINEL);
 	_tables[0][0] = 0;
 
-	_init(1);
+	_init(fields);
 	_frame.rotation = rotation;
+	_frame.regs_each = regs_each;
 	_begin(phase);
-	_run(_script_rotation, sizeof(_script_rotation), true);
+	_run(script, length, true);
 	_end();
 }
 
@@ -325,11 +328,14 @@ main(void)
 	_count(10, 1, VDP_FRAME_LATE_MADE_UP, VDP_FRAME_LATE_KEPT, 1, 0, _script_blank_zero, sizeof(_script_blank_zero));
 
 	/* R1 to R3: the rotation tables. */
-	_rotation(11, VDP_FRAME_ROTATION_EACH);
-	_rotation(12, VDP_FRAME_ROTATION_WITH_REGS);
-	_rotation(13, VDP_FRAME_ROTATION_NONE);
+	_rotation(11, 1, VDP_FRAME_ROTATION_EACH, false, _script_rotation, sizeof(_script_rotation));
+	_rotation(12, 1, VDP_FRAME_ROTATION_WITH_REGS, false, _script_rotation, sizeof(_script_rotation));
+	_rotation(13, 1, VDP_FRAME_ROTATION_NONE, false, _script_rotation, sizeof(_script_rotation));
 
-	/* 14: the registers' DMA, waited for and not, the level's status right after. */
+	/* R4: frames of 2 fields, the first and the last of them late, the registers whether a frame ended or not. */
+	_rotation(14, 2, VDP_FRAME_ROTATION_WITH_REGS, true, _script_each, sizeof(_script_each));
+
+	/* 15: the registers' DMA, waited for and not, the level's status right after. */
 	vdp_frame_regs_send(VDP_FRAME_REGS_DMA, TEST_REGS_LEVEL, true);
 	const uint32_t waited = MEMORY_READ(32, SCU(DSTA)) & TEST_DSTA_LEVEL2;
 

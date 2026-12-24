@@ -3,12 +3,13 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      09-12-2026
  *    Modified:     18-12-2026 (0.4.1: an example for every function, #44);
  *                  14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: with the registers by DMA, the rotation tables in the same transfer, #804)
  *                  16-12-2026 (0.4.0: vblank_in_outs; a V-blank-out that runs before the wait resumes counts, #835)
+ *                  24-12-2026 (0.5.0: regs_each, #933)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -25,7 +26,8 @@
  *    The hand-over, in this order, each step an option of vdp_frame_t:
  *
  *    At the V-blank-in, from Janus's handler (vdp_sync_vblank_in_set's place, before Janus's own VDP2 commit):
- *    1. the VDP2 registers' shadow to VDP2 (regs), once after each frame's end: first, so that every register lands
+ *    1. the VDP2 registers' shadow to VDP2 (regs), once after each frame's end, or once each `fields` V-blank-ins whether the
+ *       program ended its frame or not (regs_each): first, so that every register lands
  *       inside the V blank, before the display that reads it;
  *    2. the rotation parameter tables to VRAM (rotation), in the same V blank: with the registers by DMA, in the same
  *       transfer, after them, or in one of their own where no registers are due; otherwise by the CPU,
@@ -153,6 +155,12 @@ typedef struct vdp_frame {
     uint8_t regs_level;
     /// VDP_FRAME_REGS_DMA waits for its transfer's end before the next step.
     bool regs_wait;
+    /// When the registers go. false: once, at the V-blank-in after each frame's end, so that the program's changes of
+    /// a frame are seen together. true: at every V-blank-in that finds the count at 0 or below, the last of a frame's
+    /// `fields` and each one past it, whether the program ended its frame or not: what a program that sets a register
+    /// and then ends no frame wants, and a program in the middle of a late frame has the registers it wrote so far on
+    /// the screen.
+    bool regs_each;
     /// When the rotation tables go (@ref vdp_frame_rotation_t).
     uint8_t rotation;
 
@@ -206,7 +214,7 @@ typedef struct vdp_frame {
 /// @brief Every option of a frame of fields V-blank-ins (1 or more) at its value for a program of Janus's: the count
 /// at fields - 1, so the first wait lasts a whole frame; late frames kept, and in double-density interlace the count
 /// back to fields - 1 at 0; the registers by an SCU DMA on level 2, waited for (Janus's own commit's level,
-/// vdp_sync.c); the rotation tables with the registers; the callback at the handler's mask, no IST written; no
+/// vdp_sync.c), after each frame's end; the rotation tables with the registers; the callback at the handler's mask, no IST written; no
 /// FBCR written (Janus's VDP1 sync writes it, vdp_sync.c); no callbacks.
 /// @param frame The frame to initialize.
 /// @param fields V-blank-ins the frame lasts, 1 or more.

@@ -18,7 +18,7 @@ come on top of this (the SDK milestone's issues).
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -1352,6 +1352,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors_control.cue --control
    ```
 
+   A scene can have more textures than VDP1 VRAM holds (#700, `mic3d/texture_set.h`): they live in work RAM and are
+   loaded while they are drawn, those that cover most of the screen first and up to so many bytes a frame, and what
+   doesn't fit is drawn with a version of itself of 32 bytes. `mic3d_textures` draws a wall of 96 pictures, 768 KB where
+   there are 431, from near one end of it to all of it on the screen, and then its first row forward. After each frame
+   the words of every picture are read back from where its list says, and again once the next frame has loaded;
+   `textures.py` checks that all of them were its own, the cap, that the loads stop, that the row that comes forward
+   ends whole, and that two runs give the same pictures. The control keeps no picture of the last list, and its loads
+   must go over some. On the native (24-12-2026), 60 loads of 480 KB, 53 of the 96 whole at the end, none wrong.
+   Choosing costs the master about 1,000 cycles for a mesh with one texture, the test of whether it is in view included:
+   4.7 ms for the wall's 96 with 43 that don't fit, and 0.9 ms more than the bare `texture_cache` in the benchmark's
+   texture scene, whose pictures are the same (`bench.py build/sdk --scene texture --define scenes.c:BENCH_TEX_SET=1`):
+
+   ```
+   py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures.cue
+   py sdk/tests/mic3d/textures.py build/sdk/tests/mic3d/mic3d_textures_control.cue --control
+   ```
+
    satasset puts a model in fewer VDP1 commands (#699, `saturn_add_asset`'s `OPTIMIZE`): triangles in pairs, flat quads
    of one plane merged. `mic3d_optimize` draws a box from its quads, a command each, over the same box from the
    triangles of a textured glTF, optimized, in four poses; `optimize.py` checks that the second takes fewer commands and
@@ -1406,6 +1423,36 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce.cue --build build/sdk
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
+   ```
+
+   A light can have a place and a reach (#958, `light_mesh_init`), for the few that move: `light_mesh_update` adds up to 8
+   of them to the Gouraud tables of a mesh, over its baked light or the directional lights', and `light_mesh_xform` draws
+   it. It works out again only a light that moved or changed, on the meshes its sphere meets, and the program says which to
+   look at, so several can take turns. `mic3d.h` says the sum, and what a mesh of each kind of colours does with it.
+   `mic3d_point` lights a room, baked, of 16 colours and with lamps that change, and a ball under a sun, turned on the
+   screen's edge: `point.py` works out every table again in floating point, for a light at four places and for three at
+   once, and no channel may be more than a level off (0.78 at worst). With no light on, the command list must be the plain
+   meshes'. The control's light is 4 units off; the refused discs ask for a light on a face of 256 colours, with
+   `RENDER_FLAGS_LIGHTING` on and with the depth cue on, and must stop on the assert. On the native (24-12-2026), the
+   room's 59 faces and the ball's 96, in FRT counts:
+
+   | Lights that move | Master, the frame | Of it, `light_mesh_update` | Split: master | Split: slave |
+   |---|---|---|---|---|
+   | none, with `render_mesh_xform` | 7,769 | | 7,003 | 3,303 |
+   | none, with `light_mesh_xform` | 7,926 | 118 | 7,154 | 3,307 |
+   | 1 | 12,292 | 4,487 | 11,784 | 3,309 |
+   | 3 | 22,936 | 15,110 | 22,251 | 3,301 |
+
+   One light on one mesh, the room of 75 points and the ball of 86: 111 and 108 counts when its sphere misses the mesh's;
+   117 and 146 when it hasn't moved; 885 and 1,286 when it reaches no point; 7,765 and 6,164 when it reaches them all, with
+   56 and 40 tables written; and 4,001 and 3,510 when only its colour changed:
+
+   ```
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point.cue
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_control.cue --control
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_palette.cue --refused
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_lighting.cue --refused
+   py sdk/tests/mic3d/point.py build/sdk/tests/mic3d/mic3d_point_refused_cue.cue --refused
    ```
 
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
@@ -1605,7 +1652,9 @@ come on top of this (the SDK milestone's issues).
    `dual.py --costs` prints the same, by step and as page 1 does. `mic3d_dual_costs_pad`, its control, holds the slave
    20,000 FRT ticks more in each job once the master waits for it: `dual.py --pad` checks against the costs disc
    beside it that the master's wait grew by those four pads, within 1%, and that its own work moved as its work alone
-   did. Given the costs disc itself it must fail:
+   did. Given the costs disc itself it must fail. The master's wait for a mesh's points (#871) counts in it since #1003,
+   77 us a step on the native: `mic3d_dual_costs_points`, whose slave works its points out twice, is its control
+   (`dual.py --points`), the wait 2273 us longer against 2297 more of the slave's and the master's own work the same:
 
    ```
    py sdk/tests/mic3d/split.py build/sdk
@@ -1615,6 +1664,7 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_stale.cue --stale --console
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs.cue --costs
    py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_pad.cue --pad
+   py sdk/tests/mic3d/dual.py build/sdk/tests/mic3d/mic3d_dual_costs_points.cue --points
    ```
 
    The slave leaves three kinds of face to the master (#884): one the near plane or a guard plane cuts and that still
@@ -2064,8 +2114,13 @@ of `held`, in 12 examples, that way, and lists each after its table by file and 
 doesn't rewrite fails the check, since it builds and keeps Janus's level (#438):
 
 ```
-py sdk/tests/examples.py <installed Janus> <libyaul-examples> <work folder> --only cd-block
+py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-examples> --only cd-block
 ```
+
+Without `--only` it builds every one of them, down to its disc, or says why not: an example that fails is an issue's,
+named in the table, or fails the check (#88). `--examples` takes a checkout of
+[libyaul-examples](https://github.com/yaul-org/libyaul-examples), which isn't in this repository: it has no LICENSE file
+yet. Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
 
 The files a ported program puts on its disc keep their names (#495): `rebrand.py` copies the `cd/` folder beside a
 program's Makefile as it is, and leaves "yaul" in the string literals that name its files, since scsp-adpcm's
@@ -2697,6 +2752,43 @@ output; and every run also checks the check, with real runs given the wrong expe
 
 ```
 python3 sdk/tests/cdda.py build/sdk
+```
+
+#### Its level, whole and by bands
+
+No CPU reads the CD's sound, which goes straight to the SCSP; its DSP does, and measures it (#1005,
+[`scsp/cd_level.h`](janus/libjanus/scu/bus/b/scsp/scsp/cd_level.h)): each channel's whole level and up to 10 bands', for
+bars, lights or a game that follows its music.
+
+```c
+static const scsp_cd_level_band_t bands[4] = {
+	{ .centre = 90, .width = 64 }, { .centre = 360, .width = 255 },
+	{ .centre = 1440, .width = 1018 }, { .centre = 5760, .width = 4073 }
+};
+scsp_cd_level_t level;
+
+scsp_cd_level_start(bands, 4, 23);   // after scsp_sound_init(); the mean of the last 23 ms or so
+scsp_cd_level_get(&level);           // whenever it wants: level.left, level.right, level.bands[0..3]
+```
+
+A band is of both channels' mean, or of one with `.side = SCSP_CD_LEVEL_LEFT` or `SCSP_CD_LEVEL_RIGHT` (a DSP step more
+for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, and `tests/sgl_level.py` checks it with sines that
+differ in each channel.
+
+A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
+band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.
+
+What it costs: 15 of the DSP's 128 steps and 11 more a band; no sound RAM; nothing of the 68000's time; and of the SH-2's,
+20,000 cycles to start and 400 a read, with 10 bands (the native's). The DSP runs one program, so there is no other effect while it
+measures: `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
+
+The check, [`tests/cd_level`](tests/cd_level), native only: a disc whose tracks are sines of 1000, 4000, 40 and 7300 Hz and
+a silence, each level against the arithmetic (2 A / pi, times the gain the band's formula has there); each track's levels
+judged as another's, which must fail; and a second disc without the meter, whose sound must be the same sample for sample
+and whose program must have none of it. `--keep <folder>` leaves the discs for a console: the levels are on the screen.
+
+```
+python3 sdk/tests/cd_level.py build/sdk
 ```
 
 ### A SAROO's switch to the console's own drive
@@ -4732,7 +4824,8 @@ The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_fr
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
 at the VBLANK-OUT (FBCR, the program's list), and calls the program's function after Janus's VBLANK-IN handler at
 a mask of its own, each an option. A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
-runs thirteen phases: three of the hand-over (registers by DMA and by the CPU, and none), seven of the count's rule
+runs fourteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
+frame ended, and none), seven of the count's rule
 at 0 (kept, made up, made up with frames too short for it, reloaded, interlace's own rule, and a wait in the V blank
 with a count that stays and one that goes on), three of the rotation tables, and the DMA's end with and without the
 wait. `vdp_frame.py` runs it on the native with `--sci-out` and `--events`, and judges what it prints against the
@@ -4740,7 +4833,7 @@ rule in `vdp_frame.h` (each wait's V-blank-ins and V-blank-outs, the count at ev
 function runs at, the tables' first longword) and the hand-over phases' bus events against the manuals: the 144
 register writes in order inside the V blank (ST-058-R2), the function's mark after them and the SCU's IST write
 after it (SCU User's Manual Table 3.8, p. 59), FBCR within a line of the VBLANK-OUT (ST-013-R3 4.2, p. 38), and the
-list after FBCR at the first VBLANK-OUT after a frame's end. `--controls` builds fourteen discs, each with one
+list after FBCR at the first VBLANK-OUT after a frame's end. `--controls` builds fifteen discs, each with one
 option's step changed in a copy of `vdp_frame.c`, and every one must fail.
 
 ```
@@ -5958,6 +6051,20 @@ forgotten. `LIBLAYER2D` points the test at another copy of the layer:
 cmake -S sdk/tests/texture_cache -B build/texture_cache
 cmake --build build/texture_cache --config Release
 ctest --test-dir build/texture_cache -C Release --output-on-failure
+```
+
+The check of libmic3d's texture sets (`mic3d/texture_set.h`, #700), built on the PC over that cache: the test's memory
+stands for VDP1 VRAM and every load is written at once, the worst the hardware can do to the list being drawn. After each
+frame every texture drawn is read from where the list says and must be its own dots, or its own small version, for that
+frame's list and for the last one's. On top of it, what is evicted and in what order, the cap a frame, a full DMA queue,
+which textures give their places when a frame's don't fit, and that a scene that stays the same stops loading. Its eight
+controls change a line of the set each: a frame less kept, no order, no cap, no place given, no margin, a loading frame
+left in the order it loaded, a texture no longer needed left in the list, and half the room asked for:
+
+```
+cmake -S sdk/tests/texture_set -B build/texture_set
+cmake --build build/texture_set --config Release
+ctest --test-dir build/texture_set -C Release --output-on-failure
 ```
 
 What the texture cache costs: `texture_cache_cost.py` builds a disc that times `texture_cache_add` with 100, 400 and

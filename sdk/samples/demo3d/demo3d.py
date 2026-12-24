@@ -29,6 +29,7 @@ Description:  Measures the 3D tech demo (#666) on an emulator: runs its disc, re
 Version:      0.7.0
 Created:      17-12-2026
 Modified:     24-12-2026 (0.7.0: --against and demo3d_lists_area, #882);
+Modified:     24-12-2026 (0.6.1: a disc older than its libraries is refused, #880);
               24-12-2026 (0.6.0: --function-order, #703);
               24-12-2026 (0.5.0: --layouts, #880);
               24-12-2026 (0.4.2: the cull is libmic3d's, #870);
@@ -164,6 +165,27 @@ def pad(buttons):
 	return {"peripheral1": "pad", "pad1a": PAD_BYTE & ~(buttons >> PAD_BYTE_SHIFT), "pad1b": PAD_BYTE & ~buttons}
 
 
+def disc(folder, name):
+	"""The cue of the demo's disc called name, or None, said, when it isn't there or is older than what it is made of:
+	each disc is a target of its own (<name>_disc), so building demo3d_disc leaves the others as they were."""
+	cue, elf, link_map = (folder / f"{name}{end}" for end in (".cue", ".elf", ".map"))
+	if not cue.is_file():
+		print(f"FAIL: no {cue}: build {name}_disc")
+		return None
+	build = next((p for p in folder.parents if (p / "janus" / "lib").is_dir()), None)
+	if build is None or not elf.is_file() or not link_map.is_file():
+		return cue
+	# The libraries the program is linked with, by the linker's map, and the demo's own sources
+	names = set(re.findall(r"\blib\w+\.a\b", link_map.read_text(encoding="utf-8", errors="replace")))
+	made_of = [p for p in (build / "janus" / "lib").glob("*.a") if p.name in names]
+	made_of += [p for end in ("*.c", "*.h") for p in Path(__file__).resolve().parent.glob(end)]
+	newer = [p.name for p in made_of if p.stat().st_mtime > elf.stat().st_mtime]
+	if newer:
+		print(f"FAIL: {elf.name} is older than {', '.join(sorted(newer))}: build {name}_disc")
+		return None
+	return cue
+
+
 def run_disc(run, cue, frames, out, input_path, H):
 	"""Runs one disc; its record and its last picture's path, or raises ValueError."""
 	out.mkdir(parents=True, exist_ok=True)
@@ -179,9 +201,8 @@ def cull(run, folder, frames, out, H):
 	"""The cull's control: the same frames with the cull and without; 0 when they agree."""
 	results = {}
 	for name in ("demo3d_frames", "demo3d_frames_nocull"):
-		cue = folder / f"{name}.cue"
-		if not cue.is_file():
-			print(f"FAIL: no {cue}")
+		cue = disc(folder, name)
+		if cue is None:
 			return 1
 		try:
 			r, png = run_disc(run, cue, frames, out / name, None, H)
@@ -229,9 +250,8 @@ def lists(run, folder, frames, out, H):
 		"demo3d_lists_area")
 	results = {}
 	for name in names:
-		cue = folder / f"{name}.cue"
-		if not cue.is_file():
-			print(f"FAIL: no {cue}")
+		cue = disc(folder, name)
+		if cue is None:
 			return 1
 		try:
 			r, png = run_disc(run, cue, frames, out / name, None, H)
@@ -307,9 +327,8 @@ def ab(run, folder, frames, out, H):
 	faster = 0
 	rows = []
 	for k, name in enumerate(reps):
-		cue = folder / f"{name}.cue"
-		if not cue.is_file():
-			print(f"FAIL: no {cue}")
+		cue = disc(folder, name)
+		if cue is None:
 			return 1
 		order = ("split", "alone") if k % 2 == 0 else ("alone", "split")
 		got = {}
@@ -464,9 +483,8 @@ def main():
 			return 2
 		return cull(run, Path(args.folder).resolve(), args.frames or CULL_FRAMES, out, H)
 	args.frames = args.frames or DEFAULT_FRAMES
-	cue = Path(args.folder).resolve() / "demo3d.cue"
-	if not cue.is_file():
-		print(f"FAIL: no {cue}")
+	cue = disc(Path(args.folder).resolve(), "demo3d")
+	if cue is None:
 		return 1
 
 	input_path = None

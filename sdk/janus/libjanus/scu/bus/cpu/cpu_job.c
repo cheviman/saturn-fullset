@@ -2,9 +2,10 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.5.1
+ *    Version:      0.6.0
  *    Created:      29-11-2026
- *    Modified:     24-12-2026 (0.5.1: neither CPU waits on the notification's flag alone, #992),
+ *    Modified:     24-12-2026 (0.6.0: cpu_jobs_wait_begin and cpu_jobs_wait_end, #1003),
+ *                  24-12-2026 (0.5.1: neither CPU waits on the notification's flag alone, #992),
  *                  22-12-2026 (0.5.0: what only the slave may run is handed to it at once, in a queue as long as the
  *                  table, #976), 21-12-2026 (0.4.1: the DSP is a job's until its collect is back, #949; 0.4.0: the
  *                  master's bookkeeping in two lines of its cache, no scan for a worker with nothing to take, #931),
@@ -617,6 +618,22 @@ const cpu_perf_t *
 cpu_jobs_cost_get(cpu_jobs_cost_t cost)
 {
 	return &_costs[cost];
+}
+
+void
+cpu_jobs_wait_begin(void)
+{
+	if (_own.perf) {
+		cpu_perf_start(&_costs[CPU_JOBS_COST_MASTER_WAIT]);
+	}
+}
+
+void
+cpu_jobs_wait_end(void)
+{
+	if (_own.perf) {
+		cpu_perf_stop(&_costs[CPU_JOBS_COST_MASTER_WAIT]);
+	}
 }
 
 uint32_t
