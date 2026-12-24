@@ -1899,6 +1899,10 @@ extern void __smpc_peripheral_vblank_in_after(uint32_t field) __weak;
 // SMPC's: a program that reads nothing in the background links none of it.
 extern void __cd_read_vblank_in(uint16_t vblank_in_frc) __weak;
 
+// #914. liblayer2d's loading screen (loading.h), linked only by a program that uses it: no callback of the program's
+// is taken for it.
+extern void __loading_vblank_in(void) __weak;
+
 static void
 _vblank_in_handler(void)
 {
@@ -1961,6 +1965,11 @@ _vblank_in_handler(void)
     _vdp2_sync_commit_wait();
 
     _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
+
+    /* After the commit, which would put the shadow's registers over its own */
+    if (__loading_vblank_in != NULL) {
+        __loading_vblank_in();
+    }
 
     /* Last, after the VDP2 registers' commit (#547): the callback may lower
      * the interrupt mask, and by then this handler's own work is done. */

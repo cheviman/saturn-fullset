@@ -3465,6 +3465,53 @@ Under the meter it gives the step's name and its loops, before the list, after i
   Thousands would be a wait for the wrong line, as when the native's VCNT didn't start at the display's first (#357).
 - **`FRC reads that go back`** has to be 0 (#313).
 
+### A loading screen that moves by itself
+
+A blocking load leaves the screen still for seconds, and liblayer2d's `loading.h` moves it meanwhile, from Janus's
+V-blank-in handler (#914): a plane that scrolls, a range of colours that turns, a screen or all the sprites that blink,
+or words of VRAM (pattern names) that take each frame's values.
+
+```c
+static loading_piece_t pieces[] = {
+	LOADING_SCROLL(VDP2_SCRN_NBG0, 1, FIX16(1.0f), 0),      /* a dot a field */
+	LOADING_BLINK(VDP2_SCRN_SPRITE, 30)                     /* the text, half a second on and off */
+};
+
+loading_start(pieces, 2);
+fs_load("LEVEL1.BIN", level, sizeof(level), NULL);
+loading_stop();                                                 /* the screen as it was */
+```
+
+It writes the VDP2's own registers after the frame's commit, so Janus's shadow stays the program's, and takes none of
+its callbacks; a program that doesn't call it doesn't link it. libgame2d has it as `startLoading` and `stopLoading`,
+with its maps and sprites as the pieces. What the program leaves alone meanwhile, and that the VDP1's picture stays
+still, is in the header. [`tests/loading`](tests/loading) loads 600 KB with `fs_load()` for each kind of piece and reads
+the hash of every frame's picture: another one in each of the load's 136 to 139 frames, and the first one again after
+the stop, with liblayer2d's calls, with libgame2d's in both syncs, and with a program that commits its registers in every
+field too. Its control, the same discs without the start, must be frozen in every frame:
+
+```sh
+py sdk/tests/loading.py build/sdk
+py sdk/tests/loading.py build/sdk --control
+```
+
+The console's sheet (`//?` the console hasn't run it), on a US Model 2:
+
+1. Build the disc (`cmake --build build/sdk --target loading_console_disc`), copy `loading_console.cue` and
+   `loading_console.iso` from `build/sdk/tests/loading` into a folder of their own on the SAROO's card, and burn the same
+   two files on a CD-R.
+2. From the SAROO's menu, start it. The title says `loading 0.1.0 (#914)`, and seven rows load a file each, again and
+   again. While its row says `loading`: the background slides up and to the left (`NBG0 scrolls`), only the white dots
+   slide to the right (`NBG2 scrolls`), the background's colours run (`colours turn`), the background, and then the red
+   box, go and come three times in two seconds (`NBG0 blinks`, `sprites blink`), the seventh row of tiles turns over
+   (`names change`), and the background slides again (`with vdp2_sync`). Nothing jumps or tears at a row's end, and the
+   picture between two rows is always the same.
+3. What each row must read once it has loaded: two equal numbers and `ok`, the fields it moved in and the load's.
+   Photograph the page in its second round.
+4. The same with the CD-R in the console's own drive, started without the SAROO (its loads are longer: 142 fields on
+   the native).
+5. The photos and what was seen go to #914.
+
 ### A frame's task list
 
 libtask (`LIBRARIES task`, `#include <task_list.h>`, #570) keeps a list of tasks that `task_list_run` calls in the

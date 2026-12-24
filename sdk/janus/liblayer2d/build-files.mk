@@ -12,6 +12,7 @@ LIB_SRCS:= \
 	sprite_turn_fine.c \
 	sprite_command.c \
 	fade.c \
+	loading.c \
 	window.c \
 	back_lines.c \
 	gradation.c \
@@ -32,6 +33,7 @@ INSTALL_HEADER_FILES:= \
 	./:sprite_turn_fine.h:./layer2d/ \
 	./:sprite_command.h:./layer2d/ \
 	./:fade.h:./layer2d/ \
+	./:loading.h:./layer2d/ \
 	./:window.h:./layer2d/ \
 	./:back_lines.h:./layer2d/ \
 	./:gradation.h:./layer2d/ \
