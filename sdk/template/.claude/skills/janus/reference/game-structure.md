@@ -140,12 +140,12 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 - **Not `fopen`/`fread` for big data, today**: `read()` sends a Play for each sector (#911), 34.3 s for 512 KB where
   one `cd_block_sectors_read()` takes 1.71-1.84 s (native). `//?` What they cost after #911 is in #911.
 - **One file per load**: a level's or a mode's data in one file is one read, no seek between pieces.
-- **The files in the order the game reads them.** satdisc lays the root's files out first, then each folder's, and
-  inside a folder by ISO 9660 name (`tools/disc/satdisc_iso.c`); `saturn_add_disc` doesn't choose the order, `//?`
-  #912. Until then, put the files a load reads one after another in one folder with names that sort in that order
-  (`DATA/00TITLE.BIN`, `DATA/01MENU.BIN`). **Not in the root with a digit first**: the BIOS reads the root's first
-  file record in ISO 9660 order as the program, `A.BIN` (libyaul's rule and the emulators', satdisc_iso.c's `//?`:
-  the console's isn't measured), and `01TITLE.BIN` sorts before it.
+- **The files in the order the game reads them**: `saturn_add_disc(... DISC_ORDER TITLE.BIN MENU.BIN MAP/LEVEL1.BIN)`
+  puts them one after another right after the program (#912); each is its path on the disc, or the file as `FILES` or
+  `COMPRESSED` names it. The rest follow as without it: the root's, then each folder's, by ISO 9660 name. **No name with
+  a digit first in the root**: the BIOS reads the root's first file record in ISO 9660 order as the program, `A.BIN`
+  (libyaul's rule and the emulators', satdisc_iso.c's `//?`: the console's isn't measured), and `01TITLE.BIN` sorts
+  before it, so satdisc refuses it.
 - The native charges no seek by distance (cheviman/saturn-chevoz#284), so the order's gain shows only on the
   console's own drive.
 

@@ -3846,7 +3846,30 @@ tree full ISO 9660 names instead of 8.3 ones (up to 31 characters with the '.', 
 them, #248): what a program that reads that tree itself (GFS) sees; `fopen` still finds the Joliet names. On the
 console (SAROO) such a disc boots and shows what the native shows; the console's own drive is pending (#324,
 `docs/decisions.md`). The disc folder (`<name>.cd`) doesn't say which names the build chose, so the native emulator
-boots one built with `ISO9660_FULL_NAMES` with `--full-names`. Read only: a mode that writes
+boots one built with `ISO9660_FULL_NAMES` with `--full-names`.
+
+`saturn_add_disc(... DISC_ORDER <file>...)` puts those files' sectors one after another, in the order given, right
+after the program's, and the rest after them (#912): a load that reads its files one after another then finds them
+under the pickup. Without it the root's files go first, by name, and then each folder's. A file is its path on the
+disc or, for one of `FILES` or `COMPRESSED`, the file as it is written there:
+
+```cmake
+saturn_add_disc(mygame
+	SOURCES main.c
+	FILES data/TITLE.BIN data/MENU.BIN
+	FOLDERS MAP
+	DISC_ORDER data/TITLE.BIN data/MENU.BIN MAP/LEVEL1.BIN MAP/LEVEL2.BIN
+)
+```
+
+A name that isn't a file of the disc, or comes twice, stops the build. The directories stay in ISO 9660's order, so the
+program is still the root's first file, the one the BIOS reads; a root file whose name would come before `A.BIN` there
+(`01TITLE.BIN`) is refused, with or without an order. The order is the image's: the disc folder has none, and the
+native emulator charges no seek by distance (cheviman/saturn-chevoz#284), so what an order saves is measured on a
+console's own drive. The check, `tools/tests/satdisc_test.py`, reads the files' sectors out of the image's directories;
+its control is the same disc without the order.
+
+`fopen` only reads: a mode that writes
 (`"w"`, `"a"`, `"r+"`) gives `NULL` with `errno` `EROFS`; a missing file `ENOENT`, a folder `EISDIR`, a file in
 the middle of a path `ENOTDIR`, and a ninth file open at once `EMFILE` (`FILE_OPEN_MAX`, `libc/sys/file.c`). The
 check, [`tests/file`](tests/file): the program opens and reads files of [`tests/file/data`](tests/file/data) (lower

@@ -9,9 +9,9 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.25.0
+# Version:      0.26.0
 # Created:      17-11-2026
-# Modified:     22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -30,6 +30,7 @@
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[ISO9660_FULL_NAMES]              # full ISO 9660 names in the primary volume, not Level 1 (#248)
+#   	[DISC_ORDER <files>...]           # the files the game reads, in the order it reads them (#912)
 #   	[PLAYER_FILES <names>...]         # FILES a player's tool adds, left out of the kit, <name>_kit (#918)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec,
@@ -62,14 +63,22 @@
 # (#494; a WAV of another one stops the build). satdisc track adds the 2-second pregap of silence and pads the last sector,
 # into <name>.audio/NN.bin beside the cue, which names them (#177).
 #
+# DISC_ORDER (#912) puts those files' sectors one after another, after the program's, in the order given, and the rest
+# after them, folder by folder and by name, as all are without it. On a console's drive a seek costs as much as some 15
+# sectors (113 ms against 7.7, #34), so a load that reads its files one after another should find them so. Each is its
+# path on the disc ("TITLE.BIN", "MAP/LEVEL1.BIN", "MUSIC.OVL"), or the file as FILES or COMPRESSED names it, such as
+# saturn_qoa_file's variable. satdisc refuses one that isn't a file of the disc, or comes twice. The directories' records
+# don't change, so the program stays the root's first file, which the BIOS reads. The disc folder has no sectors: a disc
+# booted from it in the emulator doesn't show the order.
+#
 # PLAYER_FILES (#918) are for a game whose disc can't ship whole: a port of an arcade game carries none of the ROM's
 # data, so some of its files are made on the player's computer, from the player's own ROM set, by a tool the game
 # ships (its disc maker). They are FILES, named by their names on the disc; the disc needs them as it needs any file,
 # and the target <name>_kit writes the rest of the image step without them, into <name>.kit beside the disc:
 #   cd/          the disc folder without them, IP.BIN in its root, as the disc folder is (#70)
 #   audio/       the AUDIO_TRACKS as they are, NN.raw in the tracks' order
-#   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the player's files
-#                and the tracks; tools/disc/satdisc_iso.h says its lines (SATDISC_KIT_NAME)
+#   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the files'
+#                order (DISC_ORDER), the player's files and the tracks; tools/disc/satdisc_iso.h says its lines (SATDISC_KIT_NAME)
 # The kit builds with none of the player's files present, and no ROM set is needed to make it (a CI job, a release).
 # The maker puts them in cd/ (or a copy of it) and calls satdisc_kit_image(), from the sources the package installs
 # in share/janus/disc (find_package(Janus COMPONENTS disc) names the folder, SATURN_DISC_SOURCES): the image, its
@@ -1225,7 +1234,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;DISC_ORDER")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -1374,6 +1383,9 @@ function(saturn_add_disc name)
 		endif()
 		list(APPEND _player_files "${_player_file}")
 	endforeach()
+	# DISC_ORDER's files as FILES and COMPRESSED write them, each beside its name in the root (#912).
+	set(_source_files ${_files})
+	set(_source_names ${_names})
 	# The program's sections in low work RAM (#502), the file libjanus's loader reads from the root by this name.
 	if(arg_LOW_WORK_RAM OR arg_LOW_WORK_RAM_SECTIONS)
 		if("LWRAM.BIN" IN_LIST _names)
@@ -1419,6 +1431,8 @@ function(saturn_add_disc name)
 			VERBATIM)
 		list(APPEND _files "${_packed}")
 		list(APPEND _names "${_fname}")
+		list(APPEND _source_files "${_file}")
+		list(APPEND _source_names "${_fname}")
 	endforeach()
 	# The folders (#195): each goes in the root under its own name with everything in it, so a program reads
 	# "<folder>/<path>" as it would on the PC from the folder that holds it. Their files are the copy's
@@ -1508,11 +1522,32 @@ function(saturn_add_disc name)
 	if(arg_ISO9660_FULL_NAMES)
 		set(_iso_names "--full-names")
 	endif()
+	# DISC_ORDER (#912): a file as FILES or COMPRESSED names it is its name in the root; anything else is a path on the
+	# disc, which satdisc looks for.
+	set(_order "")
+	set(_order_file "")
+	set(_order_option "")
+	foreach(_entry IN LISTS arg_DISC_ORDER)
+		cmake_path(ABSOLUTE_PATH _entry BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _file)
+		list(FIND _source_files "${_file}" _at)
+		if(_at EQUAL -1)
+			list(APPEND _order "${_entry}")
+		else()
+			list(GET _source_names ${_at} _fname)
+			list(APPEND _order "${_fname}")
+		endif()
+	endforeach()
+	if(_order)
+		list(JOIN _order "\n" _order_text)
+		set(_order_file "${_out}/${name}.default/order.txt")
+		file(CONFIGURE OUTPUT "${_order_file}" CONTENT "@_order_text@\n" @ONLY NEWLINE_STYLE UNIX)
+		set(_order_option --order "${_order_file}")
+	endif()
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
-		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
+		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} ${_order_option} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
 		${_track_commands}
 		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
-		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources}
+		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources} ${_order_file}
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
@@ -1531,6 +1566,9 @@ function(saturn_add_disc name)
 		else()
 			list(APPEND _kit_lines "names level1")
 		endif()
+		foreach(_entry IN LISTS _order)
+			list(APPEND _kit_lines "order ${_entry}")
+		endforeach()
 		foreach(_player IN LISTS arg_PLAYER_FILES)
 			list(APPEND _kit_lines "player ${_player}")
 		endforeach()
