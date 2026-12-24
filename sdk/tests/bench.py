@@ -375,7 +375,29 @@ def baseline_write(side, path, emulator):
 	# A figure a line
 	text = re.sub(r"\[\s+([^\[\]]+?)\s+\]", lambda m: "[" + re.sub(r"\s*\n\s*", " ", m.group(1)) + "]", text)
 	path.write_text(text + "\n", encoding="utf-8", newline="\n")
-	print(f"\nbaseline written: {path}")
+	path.with_suffix(".md").write_text(baseline_table(out["about"], rows), encoding="utf-8", newline="\n")
+	print(f"\nbaseline written: {path} and its table")
+
+
+def baseline_table(about, rows):
+	"""The same figures to read: a scene a line, each median with its least and most under it."""
+	cell = lambda key: (number(rows[key][0]) + ("" if rows[key][1] == rows[key][2] else
+		f"<br>{number(rows[key][1])} to {number(rows[key][2])}"))
+	names = [f[0] for f in (*FIGURES, *SUMS)]
+	drawn = [s for s in DRAWN if f"{s}.draw" in rows]
+	lines = ["# The benchmark's baseline (#698)", "",
+		"Written by `sdk/tests/bench.py <build> --baseline write`, with `baseline.json`; don't edit it.", "",
+		f"Revision {about['revision']}, {about['type']} {about['flags']}, program {about['program']}, on "
+		f"{about['emulator']}. Each figure is a frame's: the median of {about['orders']} placements by 3 passes, and the "
+		"least and the most of them. Times in ms, sizes in KB.", "",
+		"| Scene | " + " | ".join(names) + " |", "|---" * (len(names) + 1) + "|"]
+	lines += [f"| {s} | " + " | ".join(cell(f"{s}.{n}") for n in names) + " |" for s in drawn]
+	if "load.total" in rows:
+		files = ["total", *LOAD_FILES]
+		lines += ["", "| Load, ms | " + " | ".join(files) + " |", "|---" * (len(files) + 1) + "|",
+			"| | " + " | ".join(cell(f"load.{n}") for n in files) + " |"]
+	lines += ["", "The native's limits, which these figures have:", "", *(f"- {limit}" for limit in LIMITS)]
+	return "\n".join(lines) + "\n"
 
 
 def baseline_check(side, path):
@@ -415,7 +437,8 @@ def main():
 	parser.add_argument("--control", action="store_true", help="B is A's build made slower on purpose: every scene's draw "
 		"and work must be slower and its pictures the same, or the exit code is 1")
 	parser.add_argument("--save", metavar="FOLDER", help="write A's discs there to compare a later build with, and stop")
-	parser.add_argument("--baseline", choices=("write", "check"), help=f"write or check {BASELINE.name}")
+	parser.add_argument("--baseline", choices=("write", "check"), help=f"write or check {BASELINE.name}, with the whole "
+		"benchmark at the default orders")
 	parser.add_argument("--record", metavar="FILE", help="read a record instead of running: a dump of VDP2 VRAM from its "
 		"start, of a console")
 	parser.add_argument("--out", metavar="FOLDER", help="the runs' folder (default: bench-out in the first build)")
@@ -436,6 +459,8 @@ def main():
 			parser.error("a build, a folder of --save's or a .cue")
 		if args.b and args.control:
 			parser.error("--control makes its own B")
+		if args.baseline == "write" and (args.scene or args.orders != ORDERS or args.b or args.define or args.control):
+			parser.error("the baseline is one build's, of every scene and the default orders")
 		if args.save:
 			folder = Path(args.save)
 			folder.mkdir(parents=True, exist_ok=True)
@@ -499,7 +524,8 @@ def main():
 		print("\nCONTROL " + (f"FAILED: not slower: {', '.join(missing)}" if missing else
 			"FAILED: other pictures" if differ else "OK: the slowed build is slower in every scene, and draws the same"))
 	if args.baseline == "write":
-		baseline_write(sides[0], BASELINE, Path(run.path).name)
+		baseline_write(sides[0], BASELINE, f"{Path(run.path).stem} "
+			f"{hashlib.sha256(Path(run.path).read_bytes()).hexdigest()[:12]}")
 	elif args.baseline == "check":
 		code = code or int(baseline_check(sides[0], BASELINE) > 0)
 	return code

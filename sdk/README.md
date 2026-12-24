@@ -3461,6 +3461,14 @@ cmake --build build/sdk --target bench_still_disc
 janus check sdk/tests/bench/check/cpu --disc build/sdk/tests/bench/bench_still.cue --config sdk/tests/emulator.ini
 ```
 
+[`baseline.md`](tests/bench/baseline.md) is the table of the revision it names, and `baseline.json` the figures with
+their spread. The same build again gives them back; a later one says by `--baseline check` what left the spread since:
+
+```
+python3 sdk/tests/bench.py build/sdk --baseline check
+python3 sdk/tests/bench.py build/sdk --baseline write      # when a change moved it for good
+```
+
 On a console the same disc shows its table, four pages of 8 seconds each, with the hash of the program: the times'
 median of three passes, their spread, the work and the memory, and the files. The rows stay at the start of VDP2 VRAM,
 and `bench.py --record <dump>` prints them. The native's own limits are printed with every table: the SCU DSP takes no
