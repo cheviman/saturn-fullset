@@ -130,6 +130,11 @@ RAM). QOA is decoded by libcodec (`LIBRARIES codec`); `RATE` and `CHANNELS` over
   own and takes it out again. A program that sends SNDOFF by itself and calls none of the three has the BIOS's still
   running. How it shows: [debugging.md](debugging.md).
 
+**The CD's sound reaches neither CPU**: an audio track goes from the CD block straight to the SCSP. For its level
+(bars, lights, a game that follows its music) `scsp_cd_level_start` (`scsp/cd_level.h`) has the DSP measure it, each
+channel whole and up to 10 bands, and `scsp_cd_level_get` reads it: no sound RAM and no 68000 time, but the DSP runs no
+other program meanwhile.
+
 A slot plays a sample at any rate from 44100 / 256 Hz to its own 44,100 Hz (OCT and FNS, ST-077-R2 p. 73), so a sample
 needs only the rate its content uses: half the rate is half the sound RAM. `RATE auto` finds it at build time
 ([porting.md](porting.md), Sound; #974). A loop's length is its pitch, and the sample at its end is its first one again

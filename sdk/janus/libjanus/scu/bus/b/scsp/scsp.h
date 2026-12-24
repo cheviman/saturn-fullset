@@ -37,6 +37,8 @@
 #include <scsp/map.h>
 #include <scsp/slot.h>
 #include <scsp/control.h>
+/* The level of the CD's sound, measured by the DSP (#1005) */
+#include <scsp/cd_level.h>
 
 __BEGIN_DECLS
 
