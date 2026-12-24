@@ -98,6 +98,12 @@ cpu_dual_slave_notify(void)
 /// @details This function blocks until a notification from the other CPU is
 /// received.
 ///
+/// The notification is a flag of this CPU's FRT (FTCSR's ICF) and nothing else: a
+/// program that clears FTCSR by itself can lose one, and this function then never
+/// returns (#992). Where that would stop a program, let the other CPU count what it has
+/// done in uncached memory before it notifies, and wait on that count as well, as the
+/// job system does (cpu/job.h).
+///
 /// ### Example
 /// @code{.c}
 /// cpu_dual_slave_notify();

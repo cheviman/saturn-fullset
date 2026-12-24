@@ -129,6 +129,8 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   one priority as they were started. One of a higher priority goes before what is left of a lower one under way, 64
   sectors later at most (0.43 s of a 2x drive), or after the sector being taken with `cut`; the other keeps its bytes
   and goes on later. Every change is a seek there and back, and a low read ends only when the others leave the drive.
+- **A wait for one read is `cd_read_wait()`** (#994), not a loop over its `state`: after it the struct is the program's
+  again, on the stack or not. A read whose struct goes away before it is told is let go with `cd_read_release()`.
 - **Not the slave reading the disc.** The CD block's functions hold no lock between the two CPUs (#682's decision in
   docs/decisions.md): one CPU drives the drive.
 

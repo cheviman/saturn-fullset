@@ -4,11 +4,12 @@
  *                  (#368): its interrupts masked, its own NMI handler, its own failure, the NMI in its own failure's
  *                  entry (#411), its own NMI handler and master entry (#25); and the slave's failure inside an SMPC
  *                  hold (#778)
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (#25: CASE_OWN_ENTRY)
  *                  14-12-2026 (0.4.0, #778: CASE_HOLD)
  *                  23-12-2026 (0.4.1: HOLD_TICKS 80, not 48)
+ *                  24-12-2026 (0.4.2: CASE_HOLD sweeps its compare, #966)
  *    Author:       Sebastian Toyos
  *
  *    Built once for each case (CMakeLists.txt). level.h says what the "frame N" marks are.
@@ -144,12 +145,20 @@ slave_fails(uint32_t value)
 // SF's bit 0: 1 while a command runs (ST-169-R1, section 2.2's flows).
 #define SF_BUSY			0x01
 
-// The slave's compare, this many of its FRT's ticks after it is set: past the hold's take, short of the command's
-// end. Janus runs the slave's FRT at phi/8, 0.28 to 0.30 us a tick (phi 26.8741 or 28.6364 MHz, ST-169-R1, table
-// 1.1, p. 3): 80 ticks are 23.8 us at most, under SNDOFF's 30 us (table 2.1, p. 12), which starts later still. 48 were
-// too few for the slave to reach the command in some layouts of the code, its cache empty: 64 failed and 80 passed in
-// one of them (23-12-2026).
-#define HOLD_TICKS		80
+// The slave's compare, this many of its FRT's ticks after it is set. How long the slave takes from there to the command
+// depends on where the code falls and on what its cache holds, so the compare isn't one but a sweep: from one that comes
+// before the command, a few ticks later each time, each with a command of its own, until one falls inside the hold.
+// Janus runs the slave's FRT at phi/8, 0.28 to 0.30 us a tick (phi 26.8741 or 28.6364 MHz, ST-169-R1, table 1.1, p. 3):
+// SNDOFF's 30 us (table 2.1, p. 12) are 100 ticks, so steps of 8 can't jump over them. One compare of 48 ticks, and then
+// one of 80, passed or failed with the layout (#966).
+#define HOLD_TICKS_FIRST	16
+#define HOLD_TICKS_LAST		512
+#define HOLD_TICKS_STEP		8
+
+// FTCSR's OCFA (SH7604 hardware manual 11.2.5, p. 301): a 0 written once it has been read as 1 clears it.
+#define FTCSR_OCFA		0x08
+
+static volatile uint32_t _hold_ticks;
 
 // Never called: the vector is hold_interrupt's (main sets it), and cpu_frt_oca_set only sets the compare and turns
 // its interrupt on, for which it wants a handler of its own.
@@ -165,21 +174,27 @@ static void __interrupt_handler
 hold_interrupt(void)
 {
 	if ((MEMORY_READ(8, SMPC(SF)) & SF_BUSY) == 0) {
-		// Outside the hold: the crash's title is abort()'s, and crash.py fails the disc.
-		abort();
+		// Outside the hold: slave_entry() tries a later one.
+		MEMORY_WRITE_AND(8, CPU(FTCSR), (uint8_t)~FTCSR_OCFA);
+		return;
 	}
 
 	_zero = slave_fails(_zero + 1) & _zero;				// HOLD: frame 1
 }
 
 // SNDOFF, a 30 us command (table 2.1), as the slave's smpc_race sends it: the compare comes while the hold waits for
-// it to end. Janus's own smpc_smc_call, so that a tree from before #778 builds this disc as it is (crash.py --sdk).
+// it to end. SNDOFF again with the sound CPU off changes nothing. Janus's own smpc_smc_call, so that a tree from before #778 builds this disc as it is (crash.py --sdk).
 static void
 slave_entry(void)
 {
-	cpu_frt_oca_set((uint16_t)(cpu_frt_count_get() + HOLD_TICKS), hold_unused);
+	for (_hold_ticks = HOLD_TICKS_FIRST; _hold_ticks <= HOLD_TICKS_LAST; _hold_ticks += HOLD_TICKS_STEP) {
+		cpu_frt_oca_set((uint16_t)(cpu_frt_count_get() + _hold_ticks), hold_unused);
 
-	(void)smpc_smc_sndoff_call();
+		(void)smpc_smc_sndoff_call();
+	}
+
+	// None fell inside: the crash's title is abort()'s, and crash.py fails the disc.
+	abort();
 }
 #elif SLAVE_CASE == CASE_LATE
 #include "crash-asm.h"

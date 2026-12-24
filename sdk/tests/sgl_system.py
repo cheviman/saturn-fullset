@@ -4,9 +4,10 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.13.1
+Version:      0.13.2
 Created:      28-11-2026
-Modified:     16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.13.2: the V-blank-out's interrupt where the console raises it, #551),
+              16-12-2026 (0.12.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.9.1: the tree's Janus, buildtree.janus_args, #622)
               07-12-2026 (0.8.0: the clock change's order with TV_704x480, and its control, #514)
               08-12-2026 (0.9.0: slIntFunction against records/intf.txt, and its two controls, #547)
@@ -153,6 +154,13 @@ INTF_STEPS = ("quick", "mid", "long", "NULL")
 # Where intf.c leaves the lines it printed: VDP2 VRAM from 0x25E7FE00 (intf.c's TEST_LINES_*), in the dump.
 INTF_LINES_OFFSET = 0x7FE00
 INTF_LINES_BYTES = 256
+# The record's native (1129befd) raised the V-blank-out's interrupt with line 0, 66,612 cycles after the V-blank-in
+# (39 lines). The console raises it in the blank's last line: a handler reads VCNT 511 there (#604), and the native does
+# since cheviman/saturn-chevoz#297: 64,904, a line sooner (1,708 cycles, system clock 26.8741 MHz, 263 lines a field).
+# So a function that ended before the record's V-blank-out by less than a line ends past today's, SGL's own too (64,908
+# in intf_f1_6400), and is another run. Each mid or long function longer than a line lasts a line less here, and ends
+# as far from the V-blank-out as the record's (#551). //? The record taken again on such a native, on the spec side.
+INTF_RECORD_EARLIER = 1708
 # intf_f1_6400's margin (#804): the run whose mid step's function ends nearest the V-blank-out (the record: +297 to
 # its start, +66612 to the V-blank-out).
 INTF_MARGIN_RUN = "intf_f1_6400"
@@ -262,11 +270,11 @@ SMC_INTBACK = 0x10
 SYSTEM_MANAGER_VECTOR = 0x47
 # The frame's INTBACK with slIntFunction's function set (#835): the runs, and the classes of the function's end each
 # must have. In master cycles from the V-blank-in: INTF_HOLD is 300 us (ST-169-R1 p.56) at CLOCK_320_HZ,
-# INTF_VBLANK_OUT the V-blank-out in TV_320x224 (spec/sgl/system.md, slIntFunction), INTF_SEND Janus's time for the
+# INTF_VBLANK_OUT the V-blank-out in TV_320x224 (INTF_RECORD_EARLIER, above), INTF_SEND Janus's time for the
 # send itself (INTBACK_SEND_US, smpc_peripheral.c): a function that ends that near the V-blank-out is "edge".
 INTF_INTBACK_RUNS = {"intf_f1_6400": ("short", "late"), "intf_f1_6800": ("short", "past")}
 INTF_HOLD = 300 * CLOCK_320_HZ // 1000000
-INTF_VBLANK_OUT = 66612
+INTF_VBLANK_OUT = 66612 - INTF_RECORD_EARLIER
 INTF_SEND = 50 * CLOCK_320_HZ // 1000000
 FRAME_INTBACKS = 8
 FRAME_RUN = "224"
@@ -995,10 +1003,15 @@ def intback_verdicts(checked, frames, want):
 	return verdicts
 
 
+def intf_length(cycles):
+	"""A record's function length as this native needs it: INTF_RECORD_EARLIER says why (#551)."""
+	return cycles - INTF_RECORD_EARLIER if cycles > INTF_RECORD_EARLIER else cycles
+
+
 def read_intf(path):
 	"""records/intf.txt's runs: [{name, frames, loops_mid, loops_long, printed, mid, long}], mid and long the lengths
-	in master cycles of the step's function, from its first call's start mark to its end mark; a loop count the
-	record never measured gives 0 (#547)."""
+	in master cycles of the step's function, from its first call's start mark to its end mark, as intf_length() gives
+	it; a loop count the record never measured gives 0 (#547)."""
 	runs, run, step, marks = [], None, 0, []
 	for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
 		m = re.match(INTF_HEAD, line)
@@ -1029,8 +1042,8 @@ def read_intf(path):
 	for r in runs:
 		measured.setdefault(r["loops_mid"], r["lengths"]["mid"])
 	for r in runs:
-		r["mid"] = r["lengths"]["mid"]
-		r["long"] = measured.get(r["loops_long"], 0)
+		r["mid"] = intf_length(r["lengths"]["mid"])
+		r["long"] = intf_length(measured.get(r["loops_long"], 0))
 	return runs
 
 

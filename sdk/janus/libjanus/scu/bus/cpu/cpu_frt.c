@@ -66,6 +66,9 @@ static cpu_frt_ihr_t _slave_ihr_table[] = {
     __BIOS_DEFAULT_HANDLER
 };
 
+/* SR as the master's last compare match interrupt found it */
+static uint32_t _master_oci_sr;
+
 static cpu_frt_ihr_t * const _ihr_tables[] = {
     _master_ihr_table,
     _slave_ihr_table
@@ -273,7 +276,19 @@ cpu_frt_ovi_get(void)
 static void __interrupt_handler
 _master_oci_handler(void)
 {
+    /* What the interrupt pushed: PC, and SR above it (SH7604 hardware manual 4.7, table 4.11, p. 76). The CFA is R15 as it was at
+     * the function's first instruction, whatever its prologue pushes after (#996) */
+    const uint32_t * const pushed = (const uint32_t *)__builtin_dwarf_cfa();
+
+    _master_oci_sr = pushed[1];
+
     _frt_oci_handler(_master_ihr_table);
+}
+
+uint8_t
+__cpu_frt_oci_level_get(void)
+{
+    return (uint8_t)((_master_oci_sr & CPU_SR_I_BITS_MASK) >> 4);
 }
 
 static void __interrupt_handler

@@ -10,9 +10,10 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.4.4
+ *    Version:      0.5.0
  *    Created:      23-11-2026
- *    Modified:     22-12-2026 (0.4.4: the DSP's program cleared by scsp_dsp_stop(), scsp_dsp.c, #973);
+ *    Modified:     24-12-2026 (0.5.0: scsp_sound_pitch_set and scsp_sound_changes_set, #999);
+ *                  22-12-2026 (0.4.4: the DSP's program cleared by scsp_dsp_stop(), scsp_dsp.c, #973);
  *                  02-12-2026 (#388: scsp_sound_loaded)
  *    Author:       Sebastian Toyos
  */
@@ -52,6 +53,11 @@ extern const uint8_t janus_sound_driver_m68k_end[];
 // ST-077-R2 p. 73: OCT is a 4-bit two's complement.
 #define SCSP_SOUND_OCT_MIN (-8)
 #define SCSP_SOUND_OCT_MAX 7
+#define SCSP_SOUND_OCT_MASK 0xF
+#define SCSP_SOUND_OCT_SHIFT 11
+
+// CHANGE's level word: DIPAN over TL (scsp/sound.h).
+#define SCSP_SOUND_C_PAN_SHIFT 8
 
 // The driver's end in the image is a big-endian long, read as two words, high first.
 #define WORD_SHIFT 16
@@ -351,6 +357,87 @@ scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan)
 	}
 
 	return scsp_sound_queue_slot(SCSP_SOUND_OP_LEVEL, slot, level, pan);
+}
+
+// The commands the queue has room for now. The driver only takes them off, so there is never less.
+static uint32_t
+scsp_sound_queue_room(void)
+{
+	volatile uint16_t *mb = (volatile uint16_t *)SOUND_RAM(SCSP_SOUND_MAILBOX);
+	const uint32_t head = mb[SCSP_SOUND_MB_HEAD / 2] % SCSP_SOUND_QUEUE_LENGTH;
+	const uint32_t tail = mb[SCSP_SOUND_MB_TAIL / 2];
+
+	return (tail + SCSP_SOUND_QUEUE_LENGTH - 1 - head) % SCSP_SOUND_QUEUE_LENGTH;
+}
+
+int32_t
+scsp_sound_pitch_set(uint8_t slot, int8_t oct, uint16_t fns)
+{
+	const scsp_sound_change_t change = { .slot = slot, .pitch = true, .oct = oct, .fns = fns };
+
+	return scsp_sound_changes_set(&change, 1);
+}
+
+int32_t
+scsp_sound_changes_set(const scsp_sound_change_t *changes, uint32_t count)
+{
+	if (_next == 0) {
+		return SCSP_SOUND_ERROR_NOT_LOADED;
+	}
+
+	if (changes == NULL || count == 0) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		const scsp_sound_change_t * const change = &changes[i];
+
+		if (change->slot >= SCSP_SLOT_COUNT || (!change->pitch && !change->place)) {
+			return SCSP_SOUND_ERROR_ARGUMENT;
+		}
+
+		if (change->pitch && (change->oct < SCSP_SOUND_OCT_MIN || change->oct > SCSP_SOUND_OCT_MAX ||
+		    change->fns > SCSP_SOUND_FNS_MAX)) {
+			return SCSP_SOUND_ERROR_ARGUMENT;
+		}
+
+		if (change->place && change->pan > SCSP_SOUND_PAN_MAX) {
+			return SCSP_SOUND_ERROR_ARGUMENT;
+		}
+	}
+
+	// All or none: half a chord bent would be heard.
+	if (count > SCSP_SOUND_CHANGES_MAX * scsp_sound_queue_room()) {
+		return SCSP_SOUND_ERROR_QUEUE_FULL;
+	}
+
+	for (uint32_t i = 0; i < count; i += SCSP_SOUND_CHANGES_MAX) {
+		const uint32_t left = count - i;
+		const uint32_t some = (left < SCSP_SOUND_CHANGES_MAX) ? left : SCSP_SOUND_CHANGES_MAX;
+		uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+		e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_CHANGE;
+		e[E(SCSP_SOUND_E_CHANGES)] = (uint16_t)some;
+
+		for (uint32_t j = 0; j < some; j++) {
+			const scsp_sound_change_t * const change = &changes[i + j];
+			uint16_t * const c = &e[E(SCSP_SOUND_E_CHANGES_AT + (j * SCSP_SOUND_CHANGE_SIZE))];
+
+			c[E(SCSP_SOUND_C_SLOT)] = change->slot | (change->pitch ? SCSP_SOUND_CHANGE_PITCH : 0) |
+			    (change->place ? SCSP_SOUND_CHANGE_LEVEL : 0);
+			c[E(SCSP_SOUND_C_PITCH)] =
+			    (uint16_t)((((uint16_t)change->oct & SCSP_SOUND_OCT_MASK) << SCSP_SOUND_OCT_SHIFT) | change->fns);
+			c[E(SCSP_SOUND_C_LEVEL)] = (uint16_t)((change->pan << SCSP_SOUND_C_PAN_SHIFT) | change->level);
+		}
+
+		const int32_t error = scsp_sound_queue_entry(e);
+
+		if (error != SCSP_SOUND_OK) {
+			return error;
+		}
+	}
+
+	return SCSP_SOUND_OK;
 }
 
 int32_t

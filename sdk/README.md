@@ -1919,6 +1919,28 @@ earlier output; and every run also checks the check, with real runs given the wr
 python3 sdk/tests/sound_pcm.py build/sdk
 ```
 
+A slot's pitch changes while it plays with `scsp_sound_pitch_set(slot, oct, fns)` (#999): the sample goes on from where
+it is, faster or slower, and nothing is keyed. A program that moves many voices every frame (its own sequencer, an
+engine that follows the speed) sends them in one call, `scsp_sound_changes_set(changes, count)`, each change a slot's
+pitch, its level and place, or both. Four go in each command, so the 32 slots' take 8 of the 15 the queue holds. The call
+queues them all or none: on `SCSP_SOUND_ERROR_QUEUE_FULL`, send the next frame's values then, not the same again.
+
+```c
+scsp_sound_change_t changes[2] = {
+	{ .slot = 0, .pitch = true, .oct = 0, .fns = 512 },                                /* a fifth up */
+	{ .slot = 1, .pitch = true, .oct = -1, .fns = 0, .place = true, .level = 16, .pan = 0 }
+};
+
+(void)scsp_sound_changes_set(changes, 2);
+```
+
+`tests/sound_pitch.py` reads each step's frequency in the audio, that no change jumps further than the sine's own slope,
+and the 32 slots' registers; in its control the sample is played again at each pitch, and the clicks are heard:
+
+```
+python3 sdk/tests/sound_pitch.py build/sdk
+```
+
 A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
 with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and the DSP (`scsp_dsp_stop()`, below) and masks
 and clears every SCSP interrupt; [`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's
@@ -3305,6 +3327,18 @@ run, is the code of before:
 python3 sdk/tests/jobs_collect.py build/sdk
 ```
 
+A notification between the two SH-2 is a flag of the other CPU's FRT and nothing else, so neither side waits on it alone:
+the master looks now and then at the slave's count of jobs done, and the slave at its queue (#992,
+[`tests/notify_lost`](tests/notify_lost)). The disc clears the flag by hand on each side while the job system waits for
+it, and the job must be done with the wait ending by itself; the control has the waits of before, and the disc has to
+end them. It also puts notifications between a read of FTCSR and the write back, and counts the ones lost: none by the
+SH7604's manual (11.2.5) nor on the native. Its line `again`, a second notification with the flag at 1 and already
+read, is the console's to answer (`--keep <folder>` leaves `notify_lost.cue`; the native loses 1000 of 1000):
+
+```
+python3 sdk/tests/notify_lost.py build/sdk
+```
+
 The driver paths written again for speed (#931: the cache's purges, the SMPC's report, the VDP1's preamble) are run beside
 the code they replaced over every case, against what the manual says each must leave, with the cycles of a call of each
 ([`tests/driver_paths`](tests/driver_paths)); the control's new paths are broken copies, and every one must fail:
@@ -3413,10 +3447,10 @@ the VDP1. It also checks the memory (the heaps against their blocks in the dumps
 and its palette, the program's own ranges and a sound RAM it fills, #388), the text on the screen and the costs, and
 compares dumps before the meter is
 shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tolerances come from the FRT's tick and
-the cost of reading it, and were set before the results were seen. The native reads FRC 256 ticks low now and then
-(#313). The program looks for such reads, and a figure off by exactly that passes only if it finds some. On the
-native a drawing's time doesn't depend on its list (#387), so for the VDP1 the test checks the interval the machine
-gives, and not how long a list takes.
+the cost of reading it, and were set before the results were seen. The program looks for reads of FRC that go back, as
+one torn between its two bytes does (#313, #837), and one is a failure. On the native a drawing's time doesn't
+depend on its list (#387), so for the VDP1 the test checks the interval the machine gives, and not how long a list
+takes.
 
 The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
 the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
@@ -4151,15 +4185,15 @@ once the others leave it the drive; `cd_read_stats_get()` counts the reads that 
 was set aside (`aside`), with the longest wait of each kind (`held`, `behind`). Its `bytes` grows as sectors come and
 its `state` says where it is (queued, reading, done, cancelled or failed); `cd_read_cancel` takes one back. The sectors
 are taken by the master SH-2's free-running timer (its compare B): each tick sends a command or reads an answer and
-returns, never waits, and the V-blank-in interrupt is taken during it, so a tick that runs as the blank comes doesn't
-hold the frame buffer's change back a field (#982). Nor is a sector begun that would still be under way at a V blank:
+returns, never waits, and every interrupt above level 7 (`cd_read_config_t`'s `copy_level`) is taken during it: a tick
+that runs as the blank comes doesn't hold the frame buffer's change back a field (#982), and an H-blank-in handler comes
+31 us late at worst, on the native, and never loses its line (#996). Nor is a sector begun that would still be under way at a V blank:
 the DMAC's copy makes each bus access of the V blank's handler wait. `stats.blank` counts the blanks that found one, 0
 with the DMAC's copy. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
 (#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
 the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
 words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
-the DMAC can't take a sector the CPU copies it, with the mask lowered to 7, so the VDPs' interrupts are taken during
-it; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
+the DMAC can't take a sector the CPU copies it, in the tick; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
 copied, what a sector costs the master (`master`) and how long the DMAC's transfer takes (`transfer`). The CD block's
 own interrupt would be the natural trigger, but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the
 frame's free time (#715): the program calls `cd_read_idle()` once the frame's list is committed (after `vdp1_sync()`,
@@ -4237,6 +4271,27 @@ python3 sdk/tests/cd_read.py build/sdk --build-only --tag <name> --keep <folder>
 fail, their reads standing still after a sector at most, and its second pass. `order`'s is the engine before #943: with
 `cd-block_read.c` as it was in 163e1106 its high reads must wait for the low one's end and the four short ones end as
 they were started.
+
+A program that can't go on without a read's data waits with `cd_read_wait(&read, fields)` (#994): the sectors are taken as
+they come, with no window, the read is told, and its struct is the program's again when the call returns, so it may be on
+the stack. A loop over the read's `state` in its place looks right and isn't: a tick may end the read after the loop's
+last `cd_read_update()`, which leaves a struct of a function that has returned in the list of those to tell.
+`cd_read_release(&read)` takes a read back and out of that list untold, for a struct that goes away.
+[`tests/cd_read_wait`](tests/cd_read_wait) does each with a read on a function's stack, writes over that stack and calls
+`cd_read_update()`; its control waits as programs did, and the dead stack is called:
+
+```
+python3 sdk/tests/cd_read_wait.py build/sdk
+```
+
+`tests/cd_read_hblank.py` (#996) builds [`tests/cd_read_hblank`](tests/cd_read_hblank), whose H-blank-in handler times
+every line of 100 fields with no read, and during a read copied by the DMAC and by the CPU: no line may be lost. In its
+control the ticks run at VBLANK-OUT's level, and lines are lost. The delays of a console are its own, longer than the
+native's, which charges the A-bus nothing: the disc shows the same lines on the screen.
+
+```
+python3 sdk/tests/cd_read_hblank.py build/sdk
+```
 
 The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
 

@@ -295,6 +295,78 @@ int32_t scsp_sound_stop(uint8_t slot);
 /// @endcode
 int32_t scsp_sound_level_set(uint8_t slot, uint8_t level, uint8_t pan);
 
+/* The pitch of a slot while it plays (#999): its OCT and FNS alone change, so the sample goes on from where it is, faster
+ * or slower, and nothing is keyed. The next scsp_sound_play() on the slot sets its own.
+ *
+ * Several changes at once: scsp_sound_changes_set() sends up to SCSP_SOUND_CHANGES_MAX (4) of them in one command, so the
+ * 32 slots' in 8 of the 15 the queue holds, all of them or none. It is what a program that moves many voices every frame
+ * calls, once a frame. The driver takes a command in a few samples' time, so the queue is empty again by the next frame;
+ * if it isn't (a long sample's play copies its ring first), the call returns SCSP_SOUND_ERROR_QUEUE_FULL and queues
+ * nothing: keep going, and send the values of the next frame then, not the old ones. A slide loses a step so, and never
+ * falls behind. Only the last of a slot's changes in a frame is heard: send one a slot.
+ *
+ * The two slots of a stereo sound are changed one right after the other, not in the same sample. Keep them in one call, side
+ * by side: //? how many samples apart the 68000 of the console writes them isn't measured, and what they are apart stays
+ * between the two until they are played again. A long sample's ring (SCSP_SOUND_SAMPLES_MAX) is refilled at the pace the
+ * slot plays it: a higher pitch leaves the 68000 less time, as a play at that pitch does. A song's voices are the song's:
+ * its next event sets the slot again. */
+/// @brief One slot's change for scsp_sound_changes_set().
+typedef struct scsp_sound_change {
+	/// @brief The slot, 0 to 31.
+	uint8_t slot;
+	/// @brief True to change the pitch: oct and fns.
+	bool pitch;
+	/// @brief True to change the level and place: level and pan.
+	bool place;
+	/// @brief The octave, -8 to 7, as scsp_sound_play_t's.
+	int8_t oct;
+	/// @brief The frequency number, 0 to 1023, as scsp_sound_play_t's.
+	uint16_t fns;
+	/// @brief TL: 0 the loudest, each step about 0.4 dB down.
+	uint8_t level;
+	/// @brief DIPAN: 0 the centre, 0x01-0x0F the right, 0x11-0x1F the left.
+	uint8_t pan;
+} scsp_sound_change_t;
+
+/// @brief Queues the pitch of slot, while it plays: the sample goes on from where it is. It returns before the
+/// driver executes it.
+/// @param slot The slot, 0 to 31.
+/// @param oct The octave, -8 to 7.
+/// @param fns The frequency number, 0 to 1023: with oct, the rate is 2^oct * (1024 + fns) / 1024 of the sample's own.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t slot = 0;
+/// uint16_t fns = 512; // a fifth up
+/// int32_t err = scsp_sound_pitch_set(slot, 0, fns);
+/// if (err != SCSP_SOUND_OK) {
+/// 	return;
+/// }
+/// @endcode
+int32_t scsp_sound_pitch_set(uint8_t slot, int8_t oct, uint16_t fns);
+/// @brief Queues the changes of several slots, all of them or none: a frame's slides and levels in one call. It
+/// returns before the driver executes them.
+/// @param changes The changes, each its slot's pitch, its level and place, or both.
+/// @param count How many: SCSP_SOUND_CHANGES_MAX go in each command, and the queue holds 15.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED. But for SCSP_SOUND_OK, nothing was queued.
+/// @details With the queue full, send the next frame's values then, not these again.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_change_t changes[2] = {
+/// 	{ .slot = 0, .pitch = true, .oct = 0, .fns = 100 },
+/// 	{ .slot = 1, .pitch = true, .oct = -1, .fns = 0, .place = true, .level = 16, .pan = 0 }
+/// };
+/// int32_t err = scsp_sound_changes_set(changes, 2);
+/// if (err == SCSP_SOUND_ERROR_QUEUE_FULL) {
+/// 	return; // the next frame's go instead
+/// }
+/// @endcode
+int32_t scsp_sound_changes_set(const scsp_sound_change_t *changes, uint32_t count);
+
 /* The CD's audio (#108): the CD block sends a playing audio track's samples straight to the SCSP's external
  * input, with no CPU and no sound RAM (cd_block_cdda_play()); this sets how loud each of its two channels
  * reaches the DAC and where. channel is SCSP_SOUND_CDDA_LEFT or SCSP_SOUND_CDDA_RIGHT; level is EFSDL, 0

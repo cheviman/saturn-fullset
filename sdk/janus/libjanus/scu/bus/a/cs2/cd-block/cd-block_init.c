@@ -529,17 +529,24 @@ _fields_over(_fields_t *fields)
 }
 
 /* The next sector of the partition, or its first length bytes, into output_buffer: the wait for it and the commands
- * the block answers WAIT are bounded by SECTOR_FIELDS_MAX. */
+ * the block answers WAIT are bounded by SECTOR_FIELDS_MAX. ready is how many sectors the partition is known to hold, 0
+ * at the read's start: it is asked only then (Get Sector Number, a command waited for of some 9,500 cycles on the
+ * native), and each sector taken is one less. Nothing else takes sectors out while a read runs, so what was there
+ * still is (#963, Sebastian Toyos, 24-12-2026). */
 static int
-_sector_take(uint8_t *output_buffer, uint32_t length)
+_sector_take(uint8_t *output_buffer, uint32_t length, uint32_t *ready)
 {
     _fields_t fields;
 
     _fields_start(&fields);
 
     /* Wait until there's data ready */
-    while (cd_block_cmd_sector_number_get(0) == 0) {
-        if (_fields_over(&fields)) {
+    while (*ready == 0) {
+        const int number = cd_block_cmd_sector_number_get(0);
+
+        if (number > 0) {
+            *ready = (uint32_t)number;
+        } else if (_fields_over(&fields)) {
             return CD_BLOCK_ERROR_TIMEOUT;
         }
     }
@@ -553,6 +560,7 @@ _sector_take(uint8_t *output_buffer, uint32_t length)
         const int ret = cd_block_transfer_data(0, 0, output_buffer, length);
 
         if (!_waited(ret)) {
+            (*ready)--;
             return ret;
         }
 
@@ -592,7 +600,9 @@ cd_block_sector_read(fad_t fad, void *output_buffer)
     }
 
     /* The sector, its wait bounded as the reads' of several (#975, Sebastian Toyos, 22-12-2026) */
-    return _sector_take(output_buffer, CDFS_SECTOR_SIZE);
+    uint32_t ready = 0;
+
+    return _sector_take(output_buffer, CDFS_SECTOR_SIZE, &ready);
 }
 
 /* Bytes offset to offset + length of the sectors from fad, offset less than a sector, with one Play for all the
@@ -617,6 +627,7 @@ _range_read(fad_t fad, uint32_t offset, uint8_t *buffer, uint32_t length, uint32
     }
 
     const uint32_t end = offset + length;
+    uint32_t ready = 0;
 
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t from = (i == 0) ? offset : 0;
@@ -624,12 +635,12 @@ _range_read(fad_t fad, uint32_t offset, uint8_t *buffer, uint32_t length, uint32
         const bool through = (sector != NULL) && ((from != 0) || (i == (count - 1)));
 
         if (through) {
-            if ((ret = _sector_take(sector, CDFS_SECTOR_SIZE)) != 0) {
+            if ((ret = _sector_take(sector, CDFS_SECTOR_SIZE, &ready)) != 0) {
                 return ret;
             }
 
             (void)memcpy(buffer, sector + from, to - from);
-        } else if ((ret = _sector_take(buffer, to)) != 0) {
+        } else if ((ret = _sector_take(buffer, to, &ready)) != 0) {
             return ret;
         }
 

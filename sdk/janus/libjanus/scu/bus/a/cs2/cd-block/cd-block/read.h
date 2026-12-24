@@ -2,9 +2,11 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.5.2
+ *    Version:      0.6.1
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
+ *    Modified:     24-12-2026 (0.6.1: a whole tick runs at copy_level, #996);
+ *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), #994);
+ *                  23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
  *                  23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
  *                  21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
  *                  RAM as a read's buffer, #943);
@@ -59,9 +61,13 @@ __BEGIN_DECLS
 // returns. It never waits for the drive, nor for the CD block's answer to a command: those are the waits
 // cd_block_sectors_read() spins in, with every interrupt masked. The CD block's own interrupt would be the natural
 // trigger, but with a SAROO no A-Bus interrupt reaches the SH-2 (#288): the timer is the SH-2's own and works on both.
-// The timer's interrupt is at level 15 (cpu_frt.c). A tick's steps run with the mask at VBLANK-OUT's level, so the
-// V-blank-in interrupt (level 15) is taken during them and its handler writes VBE in time (#977, #982). The other
-// interrupts wait for the tick's end, but for the CPU's copy below.
+// The timer's interrupt is at level 15 (cpu_frt.c), but a tick's steps run with the mask at CD_READ_COPY_LEVEL, as if the
+// read were an interrupt of that level: every interrupt above it is taken during them, the V-blank-in's in time to write
+// VBE (#977, #982), and an H-blank-in's, a timer's or the sound request's within its line (#996). What is left at level
+// 15 is a tick's entry and the setting of the next. An H-blank-in handler came 828 cycles late at worst during a read, 31
+// us, a quarter of a line or more in 7 or 8 of 1,000, and 144 with no read (sdk/tests/cd_read_hblank.py, on the native).
+// //? Not measured on the console. A tick that finds it stopped a handler above that level is put off until the handler
+// ends, half a millisecond at most.
 //
 // The drive reads up to CD_READ_RANGE_SECTORS of the read's sectors into partition CD_READ_PARTITION of the CD block's
 // buffer, and the next range once CD_READ_RANGE_LOW or fewer are left, as codec/stream.h does. A tick takes a sector out
@@ -76,8 +82,7 @@ __BEGIN_DECLS
 // The CPU copies the sector itself, in the tick, where the DMAC can't: a buffer in the cache used as RAM, the channel
 // or the DMAC taken by the program, the sector after one whose transfer was halted (an NMI, an address error); or
 // where the program asks for it (cd_read_config_t's copy). stats.dma and stats.cpu count each. The CPU's copy is the
-// one long piece of a tick: it runs with the interrupt mask lowered to CD_READ_COPY_LEVEL, so the VDPs' interrupts and
-// the others above that level are taken during it, as if the read were an interrupt of that level. With it a sector
+// one long piece of a tick. With it a sector
 // cost the master 1,103 us of a tick's time on the console through a SAROO, about half that on the native, which
 // charges the A-bus's reads nothing (#715, docs/decisions.md). //? With the DMAC's it isn't measured on the console:
 // stats.master is the master's time a sector and stats.transfer the DMAC's.
@@ -132,6 +137,11 @@ __BEGIN_DECLS
 // one that gives the reads all of its idle sets CD_READ_SECTORS_PER_UPDATE_MAX. cd_read_stats_get() gives the ticks,
 // their CPU time and the cost the windows use, and sdk/tests/cd_read measures them.
 //
+// A program that can't go on without a read's data waits with cd_read_wait(), and not with a loop of its own over the
+// read's state (#994): the read ends in a tick, so a loop may see it ended before any cd_read_update() has told it, and a
+// struct that goes away then (one on the function's stack) stays in Janus's list. It has no frame to keep meanwhile, so
+// the sectors are taken as they come, with no window and past sectors_per_update.
+//
 // The drive is one:
 //  - While a sound plays from the disc (codec/stream.h), cd_read_start() refuses (CD_READ_ERROR_STREAM), and while a
 //    read is queued codec_stream_play() refuses (CODEC_STREAM_ERROR_BUSY): neither cuts the other in silence.
@@ -169,7 +179,7 @@ __BEGIN_DECLS
 #define CD_READ_SECTORS_PER_UPDATE_DEFAULT	3
 /// @brief The most sectors_per_update may be: a range's.
 #define CD_READ_SECTORS_PER_UPDATE_MAX		64
-/// @brief The CPU's interrupt mask while a sector is copied, by default: the CD block's own interrupt's level (SCU
+/// @brief The CPU's interrupt mask during a read's ticks, by default: the CD block's own interrupt's level (SCU
 /// external 0 is level 7, SCU User's Manual Table 3.7), so everything the SCU gives a higher level is taken during it.
 #define CD_READ_COPY_LEVEL			7
 /// @brief The channel of the master's DMAC that copies the sectors: Janus's own transfers and clears are on channel 0,
@@ -277,8 +287,8 @@ typedef struct cd_read_config {
 	/// Sectors taken between two calls of cd_read_update() at most, 1 to CD_READ_SECTORS_PER_UPDATE_MAX: a cap on
 	/// the window, which is what keeps the frame.
 	uint8_t sectors_per_update;
-	/// The CPU's interrupt mask while it copies a sector, 0 to 15 (15: nothing is taken during the copy, nor the V blank
-	/// during the rest of a tick).
+	/// The CPU's interrupt mask during a tick's steps and the CPU's copy, 0 to 15 (15: nothing is taken meanwhile, nor
+	/// the V blank): the interrupts above it are taken then.
 	uint8_t copy_level;
 	/// Who copies a sector: CD_READ_COPY_DMA (0) or CD_READ_COPY_CPU.
 	uint8_t copy;
@@ -315,8 +325,8 @@ typedef struct cd_read_stats {
 	uint32_t slice_full;
 	/// The FRT's counts the ticks took, from their first line to their last: the CPU time the reads took from the
 	/// program, at cpu_frt_count_1ms_get() counts a millisecond. Not in it: the interrupt's entry and exit around each
-	/// tick, and what the DMAC's words make the program wait for the bus. In it: the V-blank-in's handler where it comes
-	/// during a tick, and the interrupts above copy_level taken during the CPU's copy.
+	/// tick, and what the DMAC's words make the program wait for the bus. In it: the interrupts above copy_level
+	/// taken during a tick.
 	uint32_t frt;
 	/// Windows opened.
 	uint32_t windows;
@@ -379,7 +389,8 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 ///
 /// @param read The read: its fad, offset, length, buffer, done, work, priority and cut set, the rest Janus's. It stays
 /// the program's to keep, untouched, until it has ended and the next cd_read_update() has told it: until then it is in
-/// Janus's lists by its next, a cancelled one too. One started again before that has its own members set one by one.
+/// Janus's lists by its next, a cancelled one too. cd_read_wait() and cd_read_release() take it out of them at once. One
+/// started again before that has its own members set one by one.
 ///
 /// ### Example
 /// @code{.c}
@@ -415,6 +426,51 @@ int32_t cd_read_start(cd_read_t *read);
 /// (void)cd_read_start(&right_course);
 /// @endcode
 void cd_read_cancel(cd_read_t *read);
+
+/// @brief Waits for a read to end, tells it (its done called, if no cd_read_update() has), and gives its struct back: it
+/// is the program's again once this returns, so it may be on the stack.
+///
+/// @details The other reads go on meanwhile, and those before it in the queue are read first; the ones that end are told
+/// by the next cd_read_update(). The sectors are taken as they come, whatever the window and sectors_per_update say, for
+/// the program has no frame to keep while it waits here. The master's, outside every interrupt handler, with the
+/// interrupts on: the reads go by the timer's. If its done starts it again, that one is waited for as well.
+///
+/// @returns How it ended: CD_READ_STATE_DONE, _CANCELLED or _FAILED (error says why). CD_READ_STATE_IDLE for one never
+/// started, and at once the state of one ended already.
+///
+/// @param read The read, started.
+/// @param fields The fields to wait at most, about 60 or 50 a second: a read that hasn't ended by then is cancelled
+/// (cd_read_cancel()). 0, as long as it takes.
+///
+/// ### Example
+/// @code{.c}
+/// // A file's part this program can't go on without, read behind whatever is queued
+/// static bool part_read(fad_t fad, void *to, uint32_t bytes)
+/// {
+/// 	cd_read_t read = { .fad = fad, .length = bytes, .buffer = to, .priority = CD_READ_PRIORITY_HIGH, .cut = true };
+///
+/// 	if (cd_read_start(&read) != CD_READ_OK) {
+/// 		return false;
+/// 	}
+/// 	return cd_read_wait(&read, 0) == CD_READ_STATE_DONE;	// read is this function's again
+/// }
+/// @endcode
+cd_read_state_t cd_read_wait(cd_read_t *read, uint32_t fields);
+
+/// @brief Takes a read back, if it hasn't ended, and gives its struct back at once: for one that goes away before the
+/// next cd_read_update(). It is told to nobody: its done isn't called.
+///
+/// @param read The read, in any state. One never started is left as it is, and its struct must then have been set to 0
+/// or by an initializer, as cd_read_start()'s.
+///
+/// ### Example
+/// @code{.c}
+/// extern cd_read_t *course; // the program's own, from malloc
+/// // The race is left: the course's read and its struct with it
+/// cd_read_release(course);
+/// free(course);
+/// @endcode
+void cd_read_release(cd_read_t *read);
 
 /// @brief Once each frame, at its start (the top of the game's loop): the window closes, the frame's length is
 /// measured, and each read that has ended since the last call is told, its done called in the order they ended. It
