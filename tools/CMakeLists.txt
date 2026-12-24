@@ -78,10 +78,10 @@ endif()
 # The image's builder is its own file (#70): emu/ compiles it too, to boot a disc folder as the image satdisc writes.
 add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
-# satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85),
-# pcm.c its sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a
-# game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/gltf.c asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c
+# satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85) and colors.c
+# their textures' tables (#704), pcm.c its sounds (#84) and rate.c the rate they are kept at (#974), chars.c the
+# characters file of a font and po.c a game's strings (#38).
+add_executable(satasset asset/satasset.c asset/model.c asset/colors.c asset/gltf.c asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/audio.c asset/rate.c asset/qoa.c asset/symbol.c asset/disc.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"

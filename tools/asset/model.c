@@ -5,15 +5,17 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
+ *    Modified:     24-12-2026 (0.7.0: --colors and --colors-material, characters of 4 and 8 bits a dot, #704)
+ *                  24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
  *                  21-12-2026 (0.5.0: <symbol>_polygon_normals, each face's normal, #618, #869)
  *                  18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
  *    Author:       Sebastian Toyos
  *
  *    Usage: satasset mesh <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]
  *                         [--sort <type>] [--sort-material <material> <type>]...
+ *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -22,6 +24,9 @@
  *           --sort-material gives the faces of one material (an OBJ's usemtl, a glTF material's name) its own
  *           sort type over --sort's; once a material, and the model must have a material of that name, so a
  *           misspelt one fails rather than sorting nothing.
+ *           --colors gives the textured faces' characters their colour mode (#704): rgb, 16 bits a dot, the default;
+ *           16, 4 bits a dot and a lookup table; 256, 8 bits a dot and a colour bank. --colors-material gives one
+ *           material's its own over --colors', as --sort-material does, so a model can mix the three.
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -74,6 +79,23 @@
  *                                               the characters to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of
  *                                               where it put them before tlist_set.
  *
+ *    The characters' colour modes (#704). In the VDP1's two modes with a table a dot is an entry's number, and dot 0 is
+ *    not drawn (SPD 0): it is the transparent code, so entry 0 is no colour of the picture's.
+ *      16   colour mode 1 (ST-013-R3 p. 89): a character of 4 bits a dot, and a lookup table of 16 RGB words in VDP1 VRAM,
+ *           20H bytes on a 20H boundary (5.2, p. 62), whose address over 8 is the face's CMDCOLR. A character with no transparent dot
+ *           is drawn with SPD 1, so its table holds 16 colours and not 15. Characters of one picture share a table when
+ *           their colours fit in it together; one with more colours than its table holds has a table of its own, of the
+ *           colours colors.c finds nearest. The tables follow the characters in <symbol>_characters, and
+ *           <SYMBOL>_LOOKUP_TABLES and <SYMBOL>_LOOKUP_TABLES_OFFSET (bytes) say how many and from where. What comes out
+ *           is an RGB word, as an RGB character's, so these faces are shaded as those are.
+ *      256  colour mode 4: a character of 8 bits a dot, whose entries are colour RAM's from the bank in CMDCOLR: one bank
+ *           for the whole model, <symbol>_palette[<SYMBOL>_PALETTE_COLORS], entry 0 not drawn. What comes out is an entry's
+ *           number, which the VDP2 looks up (vdp1_env_t's color_mode with RGB_PALETTE beside RGB faces), so Gouraud
+ *           shading, whose results the manual doesn't guarantee on anything but RGB words (p. 92), is not for it: these
+ *           faces are not lit.
+ *    A face's CMDCOLR in those modes counts from the start of <symbol>_characters, or from bank 0, so the attributes of a
+ *    model with either are not const: the program gives them, and the textures, their places with tlist_mesh_place.
+ *
  *    A face's normal is (C - A) x (D - B) made one long, from the points as written (fix16): out of the side its
  *    corners go round counterclockwise seen from, as an OBJ's own vn points. For a flat face, a triangle (D is C)
  *    included, that is the plane's normal; for four corners out of one plane, the normal of the area they enclose,
@@ -106,6 +128,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "colors.h"
 #include "gltf.h"
 #include "model.h"
 #include "disc.h"
@@ -199,10 +222,15 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 // (the code is #119's measurement, docs/decisions.md); colour mode bits 5-3 = 101, RGB, 16 bits a dot
 // (Mode 5, p. 91); colour calculation 000, replace.
 #define MESH_PMOD_RGB 0x0028
-#define MESH_PMOD_TEXTURED (MESH_PMOD_ECD | MESH_PMOD_RGB)
 // CMDCOLR of a textured face: the RGB mode reads neither a colour bank nor a lookup table, so 0, as #109's
 // textured quad has it (sdk/tests/mic3d/scene.h).
 #define MESH_COLR_TEXTURED 0x0000
+// The colour modes with a table (#704), CMDPMOD bits 5-3 (ST-013-R3 p. 89): 001 lookup table, 100 colour bank of 256.
+#define MESH_PMOD_LOOKUP 0x0008
+#define MESH_PMOD_BANK 0x0020
+// A lookup table is 16 words, on a 20H boundary as a character is (5.2, p. 62; CMDCOLR, p. 101).
+#define MESH_LOOKUP_COLORS 16
+#define MESH_BANK_COLORS 256
 // CMDSIZE (6.6, p. 104): the width / 8 in bits 13-8, the height in bits 7-0. The width is a multiple of 8
 // dots (p. 124), so at most 63 * 8; the height at most 255.
 #define MESH_CHAR_WIDTH_STEP 8
@@ -213,8 +241,10 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 // each is padded to the next with transparent words, which no face reads.
 #define MESH_SRCA_UNIT 8
 #define MESH_CHAR_ALIGN 0x20
-// A character's word is two bytes: the RGB mode's 16 bits a dot.
+// A character's word is two bytes: a dot in the RGB mode, two in the colour bank's 8 bits a dot, four in the lookup
+// table's 4, the left one in the high bits.
 #define MESH_CHAR_WORD 2
+#define MESH_WORD_BITS 16
 // A texture coordinate within this much of a pixel's edge is on it: the rounding of the six decimals a
 // tool writes (1e-6 of a 4096-pixel picture is 0.004 of a pixel). Farther, it falls inside a pixel, where a
 // character can't start or end. This tool's choice.
@@ -260,11 +290,41 @@ typedef struct {
 } Picture;
 
 // A character: a rectangle of a picture, and where its words start in <symbol>_characters.
+// Its colour mode is an index into mesh_colors; the ones with a table have their dots' entries, and the lookup table's
+// number.
 typedef struct {
 	int picture;
+	int colors;
 	int x, y, w, h;
 	int offset;           // in words
+	uint8_t *dots;
+	int table;
+	int transparent;      // it has a dot of the transparent code
 } Character;
+
+// A lookup table: how many of its entries are taken, and the characters it is for.
+typedef struct {
+	uint16_t words[MESH_LOOKUP_COLORS];
+	int count;
+	int picture;
+	int transparent;      // entry 0 is the transparent code
+	int exact;            // every colour of its characters is in it, so another's may go in what is left
+} LookupTable;
+
+// The colour modes, by their names on the command line and in the order of mesh_colors: bits a dot and CMDPMOD's mode.
+typedef struct {
+	const char *name;
+	int bits;
+	uint16_t pmod;
+} Colors;
+
+#define MESH_COLORS_RGB 0
+#define MESH_COLORS_LOOKUP 1
+#define MESH_COLORS_BANK 2
+static const Colors mesh_colors[] = {
+	{ "rgb", 16, MESH_PMOD_RGB }, { "16", 4, MESH_PMOD_LOOKUP }, { "256", 8, MESH_PMOD_BANK }
+};
+#define MESH_COLORS_MODES ((int)(sizeof(mesh_colors) / sizeof(mesh_colors[0])))
 
 // A point of the mesh: the OBJ vertex and normal it is made of (the normal -1 when the model has none),
 // and the next point made from the same vertex.
@@ -283,12 +343,19 @@ typedef struct {
 	int sort;             // in mesh_sort_types
 } Face;
 
-// A material's sort type, from --sort-material (#894), and whether the model has a material of that name.
+// What an option gives one material, --sort-material a sort type (#894) and --colors-material a colour mode (#704), and
+// whether the model has a material of that name.
 typedef struct {
 	const char *material;
-	int sort;             // in mesh_sort_types
+	int value;            // in mesh_sort_types, or in mesh_colors
 	int found;
-} SortMaterial;
+} MaterialOption;
+
+typedef struct {
+	const char *option;   // its name on the command line
+	MaterialOption *items;
+	int count;
+} MaterialOptions;
 
 typedef struct {
 	Vec3 *v;
@@ -314,8 +381,13 @@ typedef struct {
 	char **deps;          // the files read, the OBJ first
 	int dep_count, dep_cap;
 	int sort;             // the faces' sort type, --sort's or MESH_SORT_DEFAULT
-	SortMaterial *sort_materials;
-	int sort_material_count;
+	MaterialOptions sort_materials;
+	int colors;           // the characters' colour mode, --colors'
+	MaterialOptions colors_materials;
+	LookupTable *tables;
+	int table_count, table_cap;
+	uint16_t palette[MESH_BANK_COLORS];
+	int palette_count;    // entry 0 included; 0 when no character is of 256 colours
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -378,28 +450,48 @@ sort_type_of(const char *name)
 	return -1;
 }
 
-// The model has a material of this name: a --sort-material that names it has found it.
-static void
-sort_material_found(Model *m, const char *name)
+// A colour mode's index in mesh_colors from its name, -1 when it is none of them.
+static int
+colors_of(const char *name)
 {
-	for (int i = 0; i < m->sort_material_count; i++) {
-		if (strcmp(m->sort_materials[i].material, name) == 0) {
-			m->sort_materials[i].found = 1;
+	for (int i = 0; i < MESH_COLORS_MODES; i++) {
+		if (strcmp(mesh_colors[i].name, name) == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// The model has a material of this name: an option that names it has found it.
+static void
+material_found(Model *m, const char *name)
+{
+	MaterialOptions *const all[] = { &m->sort_materials, &m->colors_materials };
+	for (size_t k = 0; k < sizeof(all) / sizeof(all[0]); k++) {
+		for (int i = 0; i < all[k]->count; i++) {
+			if (strcmp(all[k]->items[i].material, name) == 0) {
+				all[k]->items[i].found = 1;
+			}
 		}
 	}
 }
 
-// The sort type of a face of the material named name (NULL when it has none): the material's --sort-material, or
-// the mesh's.
+// What a face of the material named name (NULL when it has none) takes: the material's option, or the mesh's.
+static int
+material_option(const MaterialOptions *options, const char *name, int whole)
+{
+	for (int i = 0; name && i < options->count; i++) {
+		if (strcmp(options->items[i].material, name) == 0) {
+			return options->items[i].value;
+		}
+	}
+	return whole;
+}
+
 static int
 sort_of(const Model *m, const char *name)
 {
-	for (int i = 0; name && i < m->sort_material_count; i++) {
-		if (strcmp(m->sort_materials[i].material, name) == 0) {
-			return m->sort_materials[i].sort;
-		}
-	}
-	return m->sort;
+	return material_option(&m->sort_materials, name, m->sort);
 }
 
 // The whole file, NUL-terminated; NULL when it cannot be read.
@@ -593,25 +685,29 @@ parse_corner(Model *m, const Where *at, char *s, int *point, int *vt)
 	return 0;
 }
 
-// The character of a rectangle of a picture: the one a face already cut from it, or a new one after the last.
+// The character of a rectangle of a picture in a colour mode: the one a face already cut from it, or a new one after the
+// last.
 static int
-character_of(Model *m, int picture, int x, int y, int w, int h)
+character_of(Model *m, int picture, int colors, int x, int y, int w, int h)
 {
 	for (int i = 0; i < m->char_count; i++) {
 		const Character *c = &m->chars[i];
-		if (c->picture == picture && c->x == x && c->y == y && c->w == w && c->h == h) {
+		if (c->picture == picture && c->colors == colors && c->x == x && c->y == y && c->w == w && c->h == h) {
 			return i;
 		}
 	}
 	grow((void **)&m->chars, &m->char_cap, m->char_count, sizeof(Character));
 	Character *c = &m->chars[m->char_count];
+	memset(c, 0, sizeof(*c));
 	c->picture = picture;
+	c->colors = colors;
 	c->x = x;
 	c->y = y;
 	c->w = w;
 	c->h = h;
 	c->offset = m->char_words;
-	int bytes = w * h * MESH_CHAR_WORD;
+	// A width is a multiple of 8 dots, so a row of 4 bits a dot is whole words too.
+	int bytes = w * h * mesh_colors[colors].bits / 8;
 	bytes = (bytes + MESH_CHAR_ALIGN - 1) / MESH_CHAR_ALIGN * MESH_CHAR_ALIGN;
 	m->char_words += bytes / MESH_CHAR_WORD;
 	return m->char_count++;
@@ -620,7 +716,7 @@ character_of(Model *m, int picture, int x, int y, int w, int h)
 // A textured face: its four texture coordinates into the rectangle of whole pixels they are the corners of,
 // the turn of its corners and the flip that draw the rectangle as the coordinates have it, and its character.
 static int
-texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture)
+texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture, int colors)
 {
 	// The corner of the character each vertex shows, A to D, under each flip (CMDCTRL Dir).
 	static const int shows[MESH_FLIPS][MESH_CORNERS] = {
@@ -698,10 +794,10 @@ texture_face(Model *m, const Where *at, Face *face, const int *vts, int picture)
 	}
 	memcpy(face->corners, corners, sizeof(corners));
 	face->ctrl = (uint16_t)(MESH_CTRL_JUMP_ASSIGN | MESH_CTRL_DISTORTED | flips[flip]);
-	face->pmod = MESH_PMOD_TEXTURED;
+	face->pmod = (uint16_t)(MESH_PMOD_ECD | mesh_colors[colors].pmod);
 	face->colr = MESH_COLR_TEXTURED;
 	face->textured = 1;
-	face->slot = character_of(m, picture, x0, y0, w, h);
+	face->slot = character_of(m, picture, colors, x0, y0, w, h);
 	return 0;
 }
 
@@ -742,7 +838,8 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 				return fail(at, "a face of a material with map_Kd names a texture coordinate on every corner");
 			}
 		}
-		if (texture_face(m, at, face, vts, picture)) {
+		int colors = material_option(&m->colors_materials, m->materials[material].name, m->colors);
+		if (texture_face(m, at, face, vts, picture, colors)) {
 			return 1;
 		}
 	}
@@ -876,7 +973,7 @@ read_mtl(Model *m, const char *path)
 			current->name = copy_string(tokens[1]);
 			current->color = MESH_DEFAULT_COLOR;
 			current->picture = -1;
-			sort_material_found(m, current->name);
+			material_found(m, current->name);
 		} else if (strcmp(tokens[0], "Kd") == 0) {
 			if (!current) {
 				failed = fail(&at, "Kd before any newmtl");
@@ -1007,6 +1104,173 @@ read_obj(Model *m, const char *path)
 	return failed;
 }
 
+// A character's dots as RGB words, its rows one after another.
+static uint16_t *
+character_dots(const Model *m, const Character *c)
+{
+	const Picture *pic = &m->pictures[c->picture];
+	uint16_t *dots = (uint16_t *)malloc((size_t)c->w * (size_t)c->h * sizeof(uint16_t));
+	if (!dots) {
+		die_memory();
+	}
+	for (int y = 0; y < c->h; y++) {
+		memcpy(&dots[(size_t)y * (size_t)c->w], &pic->words[(size_t)(c->y + y) * (size_t)pic->w + (size_t)c->x],
+			(size_t)c->w * sizeof(uint16_t));
+	}
+	return dots;
+}
+
+// Each of a character's dots as its entry in a table, whose entry 0 is the transparent code when the table has one.
+static void
+character_entries(Character *c, const uint16_t *dots, const uint16_t *table, int count, int transparent)
+{
+	size_t n = (size_t)c->w * (size_t)c->h;
+	c->dots = (uint8_t *)malloc(n);
+	if (!c->dots) {
+		die_memory();
+	}
+	for (size_t i = 0; i < n; i++) {
+		c->dots[i] = (dots[i] & RGB1555_ALPHA) == 0 ? 0
+			: (uint8_t)(transparent + colors_nearest(&table[transparent], count - transparent, dots[i]));
+	}
+}
+
+// The lookup table of a character, by its colours: one of its picture's that has them or room for them, or a new one.
+static int
+lookup_table_of(Model *m, const Character *c, const uint16_t *dots)
+{
+	size_t n = (size_t)c->w * (size_t)c->h;
+	int most = MESH_LOOKUP_COLORS - c->transparent;
+	uint16_t found[MESH_LOOKUP_COLORS];
+	int count = colors_distinct(dots, n, found, most);
+	int exact = count >= 0;
+	if (!exact) {
+		count = colors_reduce(dots, n, found, most);
+		if (count < 0) {
+			die_memory();
+		}
+	}
+	for (int t = 0; t < m->table_count; t++) {
+		LookupTable *table = &m->tables[t];
+		if (table->picture != c->picture || table->transparent != c->transparent || table->exact != exact) {
+			continue;
+		}
+		if (!exact) {
+			if (table->count == count + c->transparent
+				&& memcmp(&table->words[c->transparent], found, (size_t)count * sizeof(uint16_t)) == 0) {
+				return t;
+			}
+			continue;
+		}
+		uint16_t added[MESH_LOOKUP_COLORS];
+		int more = 0;
+		for (int i = 0; i < count; i++) {
+			int at = table->transparent;
+			while (at < table->count && table->words[at] != found[i]) {
+				at++;
+			}
+			if (at == table->count) {
+				added[more++] = found[i];
+			}
+		}
+		if (table->count + more <= MESH_LOOKUP_COLORS) {
+			memcpy(&table->words[table->count], added, (size_t)more * sizeof(uint16_t));
+			table->count += more;
+			return t;
+		}
+	}
+	grow((void **)&m->tables, &m->table_cap, m->table_count, sizeof(LookupTable));
+	LookupTable *table = &m->tables[m->table_count];
+	memset(table, 0, sizeof(*table));
+	table->picture = c->picture;
+	table->transparent = c->transparent;
+	table->exact = exact;
+	memcpy(&table->words[c->transparent], found, (size_t)count * sizeof(uint16_t));
+	table->count = c->transparent + count;
+	return m->table_count++;
+}
+
+// Every character of 16 and 256 colours into its table's entries, and the faces' CMDCOLR and SPD (#704). Once the faces
+// are all read: a table is its characters', and the bank every one's.
+static void
+characters_colors(Model *m)
+{
+	uint16_t *bank = NULL;
+	size_t bank_count = 0;
+	for (int i = 0; i < m->char_count; i++) {
+		Character *c = &m->chars[i];
+		if (c->colors == MESH_COLORS_RGB) {
+			continue;
+		}
+		size_t n = (size_t)c->w * (size_t)c->h;
+		uint16_t *dots = character_dots(m, c);
+		for (size_t k = 0; k < n; k++) {
+			c->transparent = c->transparent || (dots[k] & RGB1555_ALPHA) == 0;
+		}
+		if (c->colors == MESH_COLORS_LOOKUP) {
+			c->table = lookup_table_of(m, c, dots);
+		} else {
+			uint16_t *more = (uint16_t *)realloc(bank, (bank_count + n) * sizeof(uint16_t));
+			if (!more) {
+				die_memory();
+			}
+			bank = more;
+			memcpy(&bank[bank_count], dots, n * sizeof(uint16_t));
+			bank_count += n;
+		}
+		free(dots);
+	}
+	if (bank_count > 0) {
+		// The VDP2 draws no sprite pixel of entry 0, whatever the VDP1's SPD, so it is no colour's.
+		m->palette[0] = RGB1555_TRANS;
+		int count = colors_reduce(bank, bank_count, &m->palette[1], MESH_BANK_COLORS - 1);
+		if (count < 0) {
+			die_memory();
+		}
+		m->palette_count = 1 + count;
+	}
+	free(bank);
+	for (int i = 0; i < m->char_count; i++) {
+		Character *c = &m->chars[i];
+		if (c->colors == MESH_COLORS_RGB) {
+			continue;
+		}
+		uint16_t *dots = character_dots(m, c);
+		if (c->colors == MESH_COLORS_LOOKUP) {
+			const LookupTable *table = &m->tables[c->table];
+			character_entries(c, dots, table->words, table->count, table->transparent);
+		} else {
+			character_entries(c, dots, m->palette, m->palette_count, 1);
+		}
+		free(dots);
+	}
+	for (int i = 0; i < m->face_count; i++) {
+		Face *face = &m->faces[i];
+		if (!face->textured || m->chars[face->slot].colors != MESH_COLORS_LOOKUP) {
+			continue;
+		}
+		const Character *c = &m->chars[face->slot];
+		face->colr = (uint16_t)((m->char_words + c->table * MESH_LOOKUP_COLORS) * MESH_CHAR_WORD / MESH_SRCA_UNIT);
+		if (!c->transparent) {
+			face->pmod |= MESH_PMOD_SPD;
+		}
+	}
+}
+
+// The words of <symbol>_characters: every character's, and the lookup tables after them.
+static int
+characters_words(const Model *m)
+{
+	return m->char_words + m->table_count * MESH_LOOKUP_COLORS;
+}
+
+// Whether the program gives the attributes their places (tlist_mesh_place).
+static int
+attributes_placed(const Model *m)
+{
+	return m->table_count > 0 || m->palette_count > 0;
+}
+
 // The index of a vector in list (a model's v or vn): the one with the same three doubles, or a new one after the
 // last; count and cap are the list's. A linear search: a model satasset takes has at most 65536 points.
 static int
@@ -1038,7 +1302,7 @@ read_gltf(Model *m, const char *path)
 		add_dep(m, g.deps[i]);
 	}
 	for (int i = 0; i < g.material_count; i++) {
-		sort_material_found(m, g.materials[i].name);
+		material_found(m, g.materials[i].name);
 	}
 	for (int i = 0; !failed && i < g.material_count; i++) {
 		if (g.materials[i].textured) {
@@ -1287,6 +1551,19 @@ print_vectors(FILE *f, const char *symbol, const char *upper, const char *what, 
 	fprintf(f, "\n");
 }
 
+// The lookup tables' count and place, and the colour bank's size, for the header of either output.
+static void
+write_table_counts(const Model *m, FILE *f, const char *upper)
+{
+	if (m->table_count > 0) {
+		fprintf(f, "#define %s_LOOKUP_TABLES %d\n", upper, m->table_count);
+		fprintf(f, "#define %s_LOOKUP_TABLES_OFFSET %d\n", upper, m->char_words * MESH_CHAR_WORD);
+	}
+	if (m->palette_count > 0) {
+		fprintf(f, "#define %s_PALETTE_COLORS %d\n", upper, m->palette_count);
+	}
+}
+
 static int
 write_header(const Model *m, const char *out_h, const char *in_base, const char *symbol, const char *upper)
 {
@@ -1309,36 +1586,64 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 	}
 	fprintf(f, "extern const polygon_t %s_polygons[%s_POLYGONS];\n", symbol, upper);
 	fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_POLYGONS];\n", symbol, upper);
-	fprintf(f, "extern const attribute_t %s_attributes[%s_POLYGONS];\n", symbol, upper);
+	fprintf(f, "extern %sattribute_t %s_attributes[%s_POLYGONS];\n", attributes_placed(m) ? "" : "const ", symbol, upper);
 	fprintf(f, "extern const mesh_t %s;\n", symbol);
 	if (m->char_count > 0) {
 		fprintf(f, "\n");
-		fprintf(f, "/* The characters of the textured faces, and their textures: each vram_index counts from the start of\n");
-		fprintf(f, " * %s_characters, so the program copies them to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of where it\n", symbol);
-		fprintf(f, " * put them before tlist_set. */\n");
+		if (attributes_placed(m)) {
+			fprintf(f, "/* The characters of the textured faces, then the lookup tables of those of 16 colours, and their textures:\n");
+			fprintf(f, " * each vram_index, and the CMDCOLR of a face with a lookup table, counts from the start of %s_characters,\n", symbol);
+			fprintf(f, " * so the program copies them to VDP1 VRAM and gives tlist_mesh_place where it put them before tlist_set. */\n");
+		} else {
+			fprintf(f, "/* The characters of the textured faces, and their textures: each vram_index counts from the start of\n");
+			fprintf(f, " * %s_characters, so the program copies them to VDP1 VRAM and adds TEXTURE_VRAM_INDEX of where it\n", symbol);
+			fprintf(f, " * put them before tlist_set. */\n");
+		}
 		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
-		fprintf(f, "#define %s_CHARACTERS_SIZE %d\n", upper, m->char_words * MESH_CHAR_WORD);
+		fprintf(f, "#define %s_CHARACTERS_SIZE %d\n", upper, characters_words(m) * MESH_CHAR_WORD);
+		write_table_counts(m, f, upper);
 		fprintf(f, "\n");
 		fprintf(f, "extern const uint16_t %s_characters[%s_CHARACTERS_SIZE / 2];\n", symbol, upper);
 		fprintf(f, "extern texture_t %s_textures[%s_TEXTURES];\n", symbol, upper);
+		if (m->palette_count > 0) {
+			fprintf(f, "\n");
+			fprintf(f, "/* The colour bank of the faces of 256 colours, for colour RAM: tlist_mesh_place takes the bank's CMDCOLR. */\n");
+			fprintf(f, "extern const uint16_t %s_palette[%s_PALETTE_COLORS];\n", symbol, upper);
+		}
 	}
 	fprintf(f, "\n");
 	fprintf(f, "#endif\n");
 	return close_or_fail(f, out_h);
 }
 
-// Word k of the characters, one of character i's: its rectangle's rows of picture words, then the transparent code to
-// the next character's MESH_CHAR_ALIGN bytes.
+// Word k of the characters, one of character i's: its rectangle's rows of picture words, or of entries of its table with
+// the left dot in the high bits, then the transparent code to the next character's MESH_CHAR_ALIGN bytes.
 static uint16_t
 character_word(const Model *m, int i, int k)
 {
 	const Character *c = &m->chars[i];
 	const Picture *pic = &m->pictures[c->picture];
-	int dot = k - c->offset;
+	int bits = mesh_colors[c->colors].bits;
+	int in_word = MESH_WORD_BITS / bits;
+	int dot = (k - c->offset) * in_word;
 	if (dot >= c->w * c->h) {
 		return RGB1555_TRANS;
 	}
+	if (c->colors != MESH_COLORS_RGB) {
+		uint16_t word = 0;
+		for (int d = 0; d < in_word; d++) {
+			word = (uint16_t)(word << bits | (dot + d < c->w * c->h ? c->dots[dot + d] : 0));
+		}
+		return word;
+	}
 	return pic->words[(size_t)(c->y + dot / c->w) * (size_t)pic->w + (size_t)(c->x + dot % c->w)];
+}
+
+// Word k of the lookup tables, counted from the first one's.
+static uint16_t
+lookup_word(const Model *m, int k)
+{
+	return m->tables[k / MESH_LOOKUP_COLORS].words[k % MESH_LOOKUP_COLORS];
 }
 
 // Where character i's words end: at the next one's.
@@ -1390,7 +1695,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 		}
 	}
 	disc_vectors("polygon_normals", polygon_normals, m->face_count);
-	disc_array("attributes", "attribute_t", 0);
+	disc_array("attributes", "attribute_t", attributes_placed(m));
 	for (int i = 0; i < m->face_count; i++) {
 		const Face *face = &m->faces[i];
 		disc_value(face->ctrl, 2);
@@ -1408,11 +1713,20 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 			disc_value(index, 2);
 			disc_value(size, 2);
 		}
+		if (m->palette_count > 0) {
+			disc_array("palette", "uint16_t", 0);
+			for (int i = 0; i < m->palette_count; i++) {
+				disc_value(m->palette[i], 2);
+			}
+		}
 		disc_array("characters", "uint16_t", 0);
 		for (int i = 0; i < m->char_count; i++) {
 			for (int k = m->chars[i].offset; k < character_end(m, i); k++) {
 				disc_value(character_word(m, i, k), MESH_CHAR_WORD);
 			}
+		}
+		for (int k = 0; k < m->table_count * MESH_LOOKUP_COLORS; k++) {
+			disc_value(lookup_word(m, k), MESH_CHAR_WORD);
 		}
 	}
 
@@ -1430,6 +1744,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	fprintf(f, "#define %s_POLYGONS %d\n", upper, m->face_count);
 	if (m->char_count > 0) {
 		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
+		write_table_counts(m, f, upper);
 	}
 	fprintf(f, "\n");
 	fprintf(f, "/* More points than libmic3d transforms in a render call (CONFIG_MIC3D_POINTS_COUNT) fail here; so do types\n");
@@ -1466,7 +1781,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	return close_or_fail(f, out_h) || disc_write(out);
 }
 
-// The characters, MESH_VALUES_PER_LINE words a line; then their textures.
+// The characters and the lookup tables after them, MESH_VALUES_PER_LINE words a line; the colour bank; the textures.
 static void
 write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 {
@@ -1479,8 +1794,21 @@ write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 				(unsigned)character_word(m, i, k));
 		}
 	}
+	for (int k = 0; k < m->table_count * MESH_LOOKUP_COLORS; k++, n++) {
+		fprintf(f, "%s0x%04X", n % MESH_VALUES_PER_LINE == 0 ? ",\n\t" : ", ", (unsigned)lookup_word(m, k));
+	}
 	fprintf(f, ",\n");
 	fprintf(f, "};\n");
+	if (m->palette_count > 0) {
+		fprintf(f, "\n");
+		fprintf(f, "const uint16_t %s_palette[%s_PALETTE_COLORS] __attribute__((aligned(4))) = {\n", symbol, upper);
+		for (int i = 0; i < m->palette_count; i++) {
+			fprintf(f, "%s0x%04X", i % MESH_VALUES_PER_LINE == 0 ? (i > 0 ? ",\n\t" : "\t") : ", ",
+				(unsigned)m->palette[i]);
+		}
+		fprintf(f, ",\n");
+		fprintf(f, "};\n");
+	}
 	fprintf(f, "\n");
 	fprintf(f, "texture_t %s_textures[%s_TEXTURES] = {\n", symbol, upper);
 	for (int i = 0; i < m->char_count; i++) {
@@ -1522,7 +1850,8 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
 	print_vectors(f, symbol, upper, "polygon_normals", "POLYGONS", polygon_normals, m->face_count);
-	fprintf(f, "const attribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {\n", symbol, upper);
+	fprintf(f, "%sattribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {\n",
+		attributes_placed(m) ? "" : "const ", symbol, upper);
 	for (int i = 0; i < m->face_count; i++) {
 		const Face *face = &m->faces[i];
 		fprintf(f, "\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = 0 },\n",
@@ -1598,7 +1927,11 @@ model_free(Model *m)
 		free(m->pictures[i].words);
 	}
 	free(m->pictures);
+	for (int i = 0; i < m->char_count; i++) {
+		free(m->chars[i].dots);
+	}
 	free(m->chars);
+	free(m->tables);
 	free(m->first);
 	free(m->points);
 	free(m->faces);
@@ -1610,6 +1943,41 @@ model_free(Model *m)
 		free(m->deps[i]);
 	}
 	free(m->deps);
+}
+
+// Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
+static const char *
+option_material(MaterialOptions *options, const char *material, int value, const char *no_value)
+{
+	for (int k = 0; k < options->count; k++) {
+		if (strcmp(options->items[k].material, material) == 0) {
+			return "names a material twice";
+		}
+	}
+	if (material[0] == '\0') {
+		return "names no material";
+	}
+	if (value < 0) {
+		return no_value;
+	}
+	MaterialOption *item = &options->items[options->count++];
+	item->material = material;
+	item->value = value;
+	return NULL;
+}
+
+// Every material the options name is one of the model's: a misspelt one would do nothing.
+static int
+options_check(const MaterialOptions *options, const char *path)
+{
+	for (int i = 0; i < options->count; i++) {
+		if (!options->items[i].found) {
+			fprintf(stderr, "satasset: %s: %s names '%s', and the model has no material of that name\n", path,
+				options->option, options->items[i].material);
+			return 1;
+		}
+	}
+	return 0;
 }
 
 int
@@ -1624,12 +1992,17 @@ model_main(int argc, char **argv)
 	}
 	const char *depfile = NULL;
 	int sort = -1;
-	// Each --sort-material takes three of argv, so argc entries hold every one.
-	SortMaterial *sort_materials = (SortMaterial *)calloc((size_t)argc, sizeof(SortMaterial));
-	int sort_material_count = 0;
-	if (!sort_materials) {
+	int colors = -1;
+	// Each of these takes three of argv, so argc entries hold every one.
+	MaterialOptions sort_materials = { "--sort-material", NULL, 0 };
+	MaterialOptions colors_materials = { "--colors-material", NULL, 0 };
+	sort_materials.items = (MaterialOption *)calloc((size_t)argc, sizeof(MaterialOption));
+	colors_materials.items = (MaterialOption *)calloc((size_t)argc, sizeof(MaterialOption));
+	if (!sort_materials.items || !colors_materials.items) {
 		die_memory();
 	}
+	static const char *const no_sort = "names a type that is not one of libmic3d's sort types";
+	static const char *const no_colors = "names a colour mode that is not rgb, 16 or 256";
 	for (int i = 6; i < argc; i++) {
 		// The option, for the message: i moves past its arguments.
 		const char *option = argv[i];
@@ -1640,35 +2013,34 @@ model_main(int argc, char **argv)
 			if (sort >= 0) {
 				why = "is given once";
 			} else if ((sort = sort_type_of(argv[++i])) < 0) {
-				why = "names a type that is not one of libmic3d's sort types";
+				why = no_sort;
 			}
-		} else if (strcmp(argv[i], "--sort-material") == 0 && i + 2 < argc) {
-			SortMaterial *s = &sort_materials[sort_material_count];
-			s->material = argv[++i];
-			s->sort = sort_type_of(argv[++i]);
-			s->found = 0;
-			for (int k = 0; k < sort_material_count; k++) {
-				if (strcmp(sort_materials[k].material, s->material) == 0) {
-					why = "names a material twice";
-				}
+		} else if (strcmp(argv[i], "--colors") == 0 && i + 1 < argc) {
+			if (colors >= 0) {
+				why = "is given once";
+			} else if ((colors = colors_of(argv[++i])) < 0) {
+				why = no_colors;
 			}
-			if (s->material[0] == '\0') {
-				why = "names no material";
-			} else if (s->sort < 0) {
-				why = "names a type that is not one of libmic3d's sort types";
-			}
-			sort_material_count++;
+		} else if (strcmp(argv[i], sort_materials.option) == 0 && i + 2 < argc) {
+			why = option_material(&sort_materials, argv[i + 1], sort_type_of(argv[i + 2]), no_sort);
+			i += 2;
+		} else if (strcmp(argv[i], colors_materials.option) == 0 && i + 2 < argc) {
+			why = option_material(&colors_materials, argv[i + 1], colors_of(argv[i + 2]), no_colors);
+			i += 2;
 		} else if (strcmp(argv[i], "--depfile") == 0 || strcmp(argv[i], "--sort") == 0
-			|| strcmp(argv[i], "--sort-material") == 0) {
+			|| strcmp(argv[i], sort_materials.option) == 0 || strcmp(argv[i], "--colors") == 0
+			|| strcmp(argv[i], colors_materials.option) == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]...\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]...\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
-			free(sort_materials);
+			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
+			free(sort_materials.items);
+			free(colors_materials.items);
 			return 2;
 		}
 	}
@@ -1685,14 +2057,12 @@ model_main(int argc, char **argv)
 	m.normals = -1;
 	m.sort = sort >= 0 ? sort : MESH_SORT_DEFAULT;
 	m.sort_materials = sort_materials;
-	m.sort_material_count = sort_material_count;
+	m.colors = colors >= 0 ? colors : MESH_COLORS_RGB;
+	m.colors_materials = colors_materials;
 	int failed = is_gltf(input) ? read_gltf(&m, input) : read_obj(&m, input);
-	for (int i = 0; !failed && i < m.sort_material_count; i++) {
-		if (!m.sort_materials[i].found) {
-			fprintf(stderr, "satasset: %s: --sort-material names '%s', and the model has no material of that name\n",
-				input, m.sort_materials[i].material);
-			failed = 1;
-		}
+	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input);
+	if (!failed) {
+		characters_colors(&m);
 	}
 	int32_t *points = NULL;
 	int32_t *normals = NULL;
@@ -1713,9 +2083,9 @@ model_main(int argc, char **argv)
 		polygon_normals_fix16(&m, points, polygon_normals);
 		bound_fix16(&m, points, bound);
 	}
-	if (!failed && (long)m.char_words * MESH_CHAR_WORD > MESH_VDP1_VRAM_SIZE) {
+	if (!failed && (long)characters_words(&m) * MESH_CHAR_WORD > MESH_VDP1_VRAM_SIZE) {
 		fprintf(stderr, "satasset: %s: the characters take %ld bytes, more than VDP1 VRAM's %d\n", input,
-			(long)m.char_words * MESH_CHAR_WORD, MESH_VDP1_VRAM_SIZE);
+			(long)characters_words(&m) * MESH_CHAR_WORD, MESH_VDP1_VRAM_SIZE);
 		failed = 1;
 	}
 	if (!failed) {
@@ -1730,7 +2100,8 @@ model_main(int argc, char **argv)
 	free(normals);
 	free(polygon_normals);
 	free(upper);
-	free(sort_materials);
+	free(sort_materials.items);
+	free(colors_materials.items);
 	model_free(&m);
 	return failed ? 1 : 0;
 }

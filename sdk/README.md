@@ -1265,6 +1265,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/level.py build/sdk/tests/mic3d/mic3d_level_control.cue --control
    ```
 
+   A textured model can be in 16 or 256 colours instead of RGB (#704, `saturn_add_asset`'s `COLORS` and
+   `COLORS_MATERIAL`; the program gives the lookup tables and the colour bank their places with `tlist_mesh_place`).
+   `mic3d_texture_colors` draws one model four times, in RGB, in 16 colours, in 256 and with a material of each, a whole
+   number of dots apart: `texture_colors.py` reads each face's character from the dump by its CMDPMOD and CMDCOLR, which
+   must be the picture's dots, and the four must be the same in the frame. The control doesn't place the tables. On the
+   native (24-12-2026) the characters take 4,096 bytes in RGB, 1,088 in 16 colours, 2,048 in 256 and 1,568 mixed, and
+   the VDP1 the same time within its own spread; what it takes on a console, the disc's screen shows:
+
+   ```
+   py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors.cue
+   py sdk/tests/mic3d/texture_colors.py build/sdk/tests/mic3d/mic3d_texture_colors_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and

@@ -477,3 +477,20 @@ foreach(_disc IN ITEMS mic3d_level mic3d_level_hires mic3d_level_control)
 endforeach()
 target_compile_definitions(mic3d_level_hires PRIVATE MIC3D_LEVEL_HIRES=1)
 target_compile_definitions(mic3d_level_control PRIVATE MIC3D_LEVEL_CONTROL=1)
+
+# satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
+# writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and
+# texture_colors.py checks the command list, the characters and that the four look the same. The control doesn't give the
+# faces' lookup tables and colour banks their places, and must fail.
+foreach(_disc IN ITEMS mic3d_texture_colors mic3d_texture_colors_control)
+	saturn_add_disc(${_disc}
+		SOURCES texture_colors.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D COLORS"
+	)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh NAME texture_rgb)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 NAME texture_lookup)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 256 NAME texture_bank)
+	saturn_add_asset(${_disc} texture_colors.obj FORMAT mesh COLORS 16 COLORS_MATERIAL window 256 NAME texture_mixed)
+endforeach()
+target_compile_definitions(mic3d_texture_colors_control PRIVATE MIC3D_TEXTURE_COLORS_CONTROL=1)

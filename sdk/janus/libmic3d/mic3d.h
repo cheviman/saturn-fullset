@@ -617,6 +617,33 @@ extern void tlist_set(const texture_t *textures, uint16_t count);
  * @endcode
  */
 extern const texture_t *tlist_get(void);
+/** Gives a mesh of satasset's its places in VDP1 VRAM and colour RAM (#704), when
+ * some of its textures are of 16 or 256 colours: the textures and the CMDCOLR
+ * of the faces with a lookup table, which count from the start of
+ * <symbol>_characters, count from where the program copied it, and the CMDCOLR
+ * of those with a colour bank is the bank's. Once for each copy, as it adds. A
+ * mesh of RGB characters alone needs only its textures' vram_index moved, and
+ * its attributes are const
+ *
+ * @param textures <symbol>_textures.
+ * @param textures_count <SYMBOL>_TEXTURES.
+ * @param attributes <symbol>_attributes; the faces with no texture and those of the RGB mode stay as they are.
+ * @param attributes_count <SYMBOL>_POLYGONS.
+ * @param vram_base Where <symbol>_characters is in VDP1 VRAM; on a 20H-byte boundary.
+ * @param color_bank The CMDCOLR of the colour bank <symbol>_palette is in, for the VDP2's sprite type and place in
+ * colour RAM the program uses: its low 8 bits are 0. 0 when the mesh has no palette.
+ *
+ * ### Example
+ * @code{.c}
+ * extern texture_t house_textures[4]; // satasset's
+ * extern attribute_t house_attributes[24];
+ * tlist_mesh_place(house_textures, 4, house_attributes, 24, VDP1_VRAM(0x40000), 0);
+ * tlist_set(house_textures, 4);
+ * @endcode
+ */
+extern void tlist_mesh_place(texture_t *textures, uint32_t textures_count,
+  attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base,
+  uint16_t color_bank);
 /** The pieces of the texture list's textures, by texture slot (#147): those of
  * a slot past count, or of any with NULL, are none
  *

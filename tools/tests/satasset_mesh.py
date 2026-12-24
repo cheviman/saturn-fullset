@@ -6,9 +6,10 @@
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
                   satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py.
-    Version:      0.6.0
+    Version:      0.7.0
     Created:      21-11-2026
-    Modified:     24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
+    Modified:     24-12-2026 (0.7.0: the colour modes, satasset_mesh_colors.py, #704)
+                  24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
                   21-12-2026 (0.5.0: each face's normal, in whole numbers, and the other winding's control, #618)
                   18-12-2026 (0.4.0: each face's material and expected_files's sorts, for the sort types, #894)
     Author:       Sebastian Toyos
@@ -979,6 +980,7 @@ def check(run, tmp):
 
 	# The textured faces (#140).
 	_textured_cases(run, tmp, fails)
+	fails += satasset_mesh_texture.check(run, tmp)
 
 	# An input that is not there: exit 1, the reference need not be asked.
 	r = run("mesh", "nope.obj", "nope.c", "nope.h", "nope")

@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.3.0
+	Version:      0.4.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.3.0: the cull of a whole mesh, #870),
+	Modified:     24-12-2026 (0.4.0: tlist_mesh_place, #704),
+	              24-12-2026 (0.3.0: the cull of a whole mesh, #870),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->
@@ -61,6 +62,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_subdivide_set(fix16_t distance)` — Sets the distance threshold for subdividing textured faces. `RENDER_SUBDIVIDE_NEVER` (0) disables; `RENDER_SUBDIVIDE_ALWAYS` subdivides all.
 - `tlist_set(const texture_t *textures, uint16_t count)` — Sets the texture list; NULL clears the count.
 - `tlist_get()` — Returns the current texture list pointer.
+- `tlist_mesh_place(texture_t *textures, uint32_t textures_count, attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base, uint16_t color_bank)` — Gives a satasset mesh's textures, lookup tables and colour bank their places in VDP1 VRAM and colour RAM. Call once per place.
 - `tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count)` — Sets texture pieces by slot; NULL clears.
 - `tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture, vdp1_cmdt_cm_t color_mode, uint32_t columns, uint32_t rows, vdp1_vram_t vram_base)` — Cuts a character into pieces. Asserts if columns/rows don't divide into whole dots. Returns bytes used.
 
