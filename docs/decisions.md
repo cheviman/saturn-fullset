@@ -17116,3 +17116,69 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
 - #1021: a portal's faces are left out or clipped when the frame's list is made (occlude.c, `_windows_iterate`), and not as each face is worked out, which cost every frame of every program a little (#1016). 8 orders of the benchmark against the join (fb7f6cf0d): mixed.draw -1.46 % (0 up, 8 down, faster), cpu.draw -3.22 % (3 and 5), fill.draw -4.44 % (1 and 7), texture.draw 0.00 % (4 and 4), the same pictures.
 - #1021: what it costs a frame with a portal: `mic3d_portal`'s wall of 48 faces, 32 of them outside, takes the master 1.57 to 1.65 ms where it took 1.43, since a face outside is worked out and then left out, and takes its place in the frame's commands. The VDP1's time and the dots are the same.
 - #1018: `render_t`'s fields go in the order they are read, by #703's trace of `cpu` and `mixed`: each face's, each mesh's, the depth cue's, the points', 16 bytes a group, and the state aligned to a cache line. 8 orders of the benchmark against #1021 (1233ba575), the same pictures: mixed.draw -0.74 % (0 up, 8 down, faster), cpu.draw -1.11 % (1 and 7), texture.draw -0.84 % (1 and 7), fill.draw -1.47 % (3 and 5). A field added later goes with what is read beside it, or at the end.
+
+### Another read beside a video fits its trips in what the video has ahead (#1022, 24-12-2026)
+
+- **What broke**: with the console's seeks (cheviman/saturn-chevoz#284: 131 ms to go on after a pause, 185 at up to 2,813
+  sectors, 372 at 15,000 and 360 at 50,000, 702 across the disc) `video_play.py`'s disc `other` had 4 underruns and 59,392
+  samples of silence, and its reads of 4 and 128 sectors took 1,117 and 2,879 ms. The trace of the Plays (`--events`) gave
+  two causes:
+  - **The ring starved the sound, not only the drive.** The picture stood still during the read, and the ring keeps what the
+    picture hasn't used. The sound stopped with 168 sectors in the CD block, and the drive then idled 1.1 s. Now `_work()`
+    decodes the pictures in time with the sound and lets them go: the ring moves.
+  - **When the drive went was decided by the CD block's sectors alone** (24, 0.24 s): it waited for a whole range when there
+    was time to go, and went back once for 21 sectors, a trip for those and another Play.
+- **The rule now, in time** (`drive.c`, for a client with `ahead()`; the video has it): a trip is a seek there, 7.7 ms a
+  sector (#34) and a seek back, each seek 70 ms over its median, the spread measured. A read whose trip fits goes at once;
+  one that would fit waits until it does, so it is one trip; one that never fits goes in several, and the drive fills the
+  video between them. Between two measured distances the seek is taken as the longer's.
+- **What is possible**: 170 KB/s with 44.1 kHz stereo plays 102 sectors a second of the drive's 150, so each second away
+  takes some 2 s to gain back. The 128 sectors near the video are a trip of some 1.4 s and the video had 1.15 ahead: it has
+  to read ahead first, or break.
+- **Another read's Play is as long as it can be, not 32 sectors**: between two of 32 the drive paused, 19 steps (127 ms)
+  each time. It never takes the CD block past its 200 sectors with the video's.
+- **200 ms are left for the program** (ours, not a figure of the hardware): it checks what it read before its next update,
+  and 0.2 s of that made an underrun in `trips`.
+- **The next range is asked for with 72 sectors left, not 24**, in `video_play.c` and in `film.c`: a range is then 96
+  sectors, 0.87 s of the drive, and grows by itself up to 168 as less is left.
+  - **A movie alone needs it too.** SaturnRingLib's "VDP1 - Cinepak" takes 119 to 125 sectors a second from second 10 to 21.
+    With 24, the drive idled some 0.2 s after each range and found 11 to 24 sectors at the next Play, whose 131 ms take 16;
+    the ring gave the rest until it had none, and the sound stopped 133 ms at 21.5 s. With 72 it finds 56 to 72 there, and the
+    sound's place is the same from start to end (892 to 894 ms after the old drive's program start; those are the seeks and
+    the filling).
+- **A frame is swapped in by its sound's place in the slot, silences counted**, not by the video's time, which stands still
+  in a silence: with the drive held from fields 80, 90 and 110 the old player showed a frame 2.8 to 3.1 s before its sound.
+  `video_play.py`'s disc `late` held it from 120, which doesn't show it; now from 90.
+- **Measured** (native, chevoz cad81ca2, Windows, BIOS 1.01a (U), console's drive): `other` no underrun, 429 to 547 ms and 3.2
+  to 3.3 s; `trips` (384 sectors, the least ring) 10.4 to 10.6 s with the slave decoding and 12.8 with the master; with the old
+  library its sound had 144,384 samples of silence. One-off discs, `other`'s reads with the file 15,000 sectors away: 620 and
+  4,261 ms; 200,000 away: 3,355 and 2,719 ms; a video without sound: 418 and 1,250 ms. No gap in any. On the ODE's drive the
+  sound that came out is the same, byte for byte, as with the old library.
+- **Left as it was**: more than 4 s after a stall that ran the sound out, 1 to 3 frames may still come 29 to 40 ms late, past
+  the test's 25. With the drive held from nine fields (80 to 160) the new player had them in four (100, 110, 140, 150) and
+  the old in three (140, 150, 160).
+- **Not measured**: the console, a SAROO, Linux and macOS.
+
+### Another read beside a FILM movie follows the video's rule (#1024, 24-12-2026)
+
+- **It did starve.** `video_play.py`'s new disc `film` plays a 20 s movie of 92 sectors a second and reads 4 and 128 sectors
+  of a file next to it and 128 of one 15,000 sectors away. With #1022's library: 3 gaps, 2.9 s of silence, 29 pictures
+  shown past their end; the reads took 891, 1,273 and 2,181 ms. The causes were the video's (#1022): the ring stayed full of
+  pictures nobody showed, and the drive left by the CD block's sectors and not by the time ahead.
+- **`film.c` has `ahead()` now**, over the same rule of `drive.c`. The movie's table says where each piece of sound ends, so
+  it is counted and not estimated: the sound in the feed and of the entries read whole, less the time to read the rest of
+  the next one and the 200 ms of the program (`DRIVE_RESERVE_MS`, `drive.h`'s, with the video). With no sound it is the
+  pictures'. A movie that is paused or starting asks for nothing.
+- **Its pictures are decoded in the read, one over another, in the program's buffer**: the player has no other place for
+  them. `codec_film_picture_due()` is asked again when the read returns, and the picture there is in time. A key picture that
+  a pause waits for isn't passed over.
+- **A read isn't cut for its last 9 sectors** (the seeks' spread, 70 ms, at 7.7 ms each): 128 beside the movie's 73 in the CD
+  block went as 127, up to the 200 it holds, and 1 more in another trip: 4.2 s, and 2.2 without the cut. The first ones have
+  been taken by the time the last come. The streams' Plays are still of 32 at most.
+  Beside a video, `other`'s 128 sectors take 2,474 ms, 3,339 with #1022 and 2,879 before it, when the sound broke.
+- **Measured** (native, chevoz cad81ca2, Windows, BIOS 1.01a (U), console's drive): `film` with no gap, no picture late, 551,
+  2,192 and 4,704 ms. One-off discs, no gap in any: 384 sectors in one read, 9.8 s (3 pictures late, up to 133 ms);
+  SaturnRingLib's movie, 211 KB/s and 250 in its fullest 12 s, 3.5 s near and 10.9 far, its sound at the same place from
+  start to end; the ODE's drive. The movie without sound: 428, 1,399 and 1,585 ms, no picture late.
+- **Not measured**: the console, a SAROO, Linux and macOS; a program that draws from the decoder's buffer itself during a
+  read; a pause asked for before one.

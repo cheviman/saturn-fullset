@@ -296,6 +296,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   (#1021).
 - libmic3d: its render state is laid out in the order it is read, and a frame draws up to 1 % faster on the native
   (#1018).
+- libcodec: another file can be read while a video (`codec/video_play.h`) or a FILM movie (`codec/film.h`, libsgl's
+  CPK) plays, and the sound doesn't stop on a drive with the console's seek times. The drive goes to the other file
+  for as long as what is ahead allows and comes back in the middle of a long read, and the pictures are decoded
+  meanwhile, a movie's into the program's buffer. Beside a video 4 sectors take some 0.5 s and 256 KB 2.5 s, beside a
+  movie 0.55 and 2.2 s, and more from a file far away: both headers have the table (#1022, #1024).
 
 ### Changed
 
