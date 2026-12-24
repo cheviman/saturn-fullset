@@ -30,11 +30,12 @@
 #               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
-#               (#702) put occluders and portals before meshes at random. The last four draw what satasset does to a
-#               model: textures of 16 and 256 colours, fewer commands, its light, and lamps that change.
-# Version:      0.22.0
+#               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
+#               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail.
+# Version:      0.23.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.22.0: the deferred faces' discs, #884),
+# Modified:     24-12-2026 (0.23.0: the levels of detail satasset makes, #1015),
+#               24-12-2026 (0.22.0: the deferred faces' discs, #884),
 #               24-12-2026 (0.21.0: the hide discs, #702),
 #               24-12-2026 (0.20.0: the baked lamps that change, #1010),
 #               24-12-2026 (0.19.1: mic3d_dual_costs_pad's pad starts when the master waits, #600),
@@ -572,3 +573,20 @@ foreach(_disc IN ITEMS mic3d_lamps mic3d_lamps_control)
 	saturn_add_asset(${_disc} lamps_room.obj FORMAT mesh COLORS 16 LAMPS lamps_room.txt)
 endforeach()
 target_compile_definitions(mic3d_lamps_control PRIVATE MIC3D_LAMPS_CONTROL=1)
+
+# The levels of detail satasset makes (#1015): reduce.c draws reduce_cask.obj (reduce.py --make writes it, its lamps and its
+# pictures) at the sizes where each level takes its place, whole above and by its level below, and reduce.py checks that
+# the two show the same within reduce.h's REDUCE_ERROR dots. The control draws the last level at every size, and must fail.
+foreach(_disc IN ITEMS mic3d_reduce mic3d_reduce_control)
+	saturn_add_disc(${_disc}
+		SOURCES reduce.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D REDUCE"
+	)
+	saturn_add_asset(${_disc} reduce_cask.obj FORMAT mesh LAMPS reduce_cask.txt LEVEL_FACES 100 66 28 LEVEL_ERROR 2)
+endforeach()
+target_compile_definitions(mic3d_reduce_control PRIVATE MIC3D_REDUCE_CONTROL=1)
+
+# And a count the model can't get to, which no build asks for but reduce.py --build: it must fail, saying the fewest.
+saturn_asset_file(_unreached reduce_cask.obj NAME REDUCE.MSH FORMAT mesh LEVEL_FACES 100 1 SYMBOL reduce_unreached)
+add_custom_target(mic3d_reduce_unreached DEPENDS "${_unreached}")

@@ -34,6 +34,8 @@ fix16_mat43_mul 6FD6AC84
 fix16_mat43_invert FEFE070A
 fix16_mat43_lookat 08FF9147
 fix16_mat43_stack 3C879663
+fix16_vec4 2C3D33E6
+fix16_mat44_mul 2F1B1E32
 math3d_view_point_project F9BF3CC4
 rgb1555 399B2045
 rgb888 3F916D7A

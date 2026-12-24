@@ -177,6 +177,47 @@ The template's disc on a Model 2 Saturn through a SAROO, 18-12-2026. The frame i
 the photo was taken through the console's composite output and an RCA-to-HDMI converter, which washes the yellow text
 towards white and lightens the dark blue (#658).
 
+## 6. A newer Janus
+
+In packages after 0.1.0, `janus` brings the next ones itself:
+
+```
+janus update --check
+janus update
+```
+
+`--check` says whether there is a newer release and shows what changed in it. `janus update` downloads its package, checks it
+against the release's SHA-256, unpacks it beside the one you have and makes it the current one: the libraries, the
+compilers, the emulator, the tools and the agent skill together. The first time it names a folder, `janus-current/bin`,
+beside the packages: put that one on the PATH in place of the package's own `bin`, and no later update changes the
+PATH again. The version you had stays where it was: an update cut at any point leaves it working, and running
+`janus update` again finishes.
+
+| command | what |
+|---|---|
+| `janus rollback` | back to the version before; again, forward |
+| `janus versions` | the ones installed, and which is the current one |
+| `janus use 0.2.0` | that one, of the installed ones |
+| `janus update --version 0.2.0` | that release, newer or older |
+| `janus update --from <package>` | from a package already downloaded, on a machine with no network: `janus-release.json`, from the same release, beside it, or its sum with `--sha256` |
+
+To take a version out, delete its folder.
+
+A project stays on the version it was made with, which `janus-version.txt` names (keep it in git): its build,
+`janus run` and `janus check` use that one whatever the current one is. To move it:
+
+```
+cd mygame
+janus migrate --dry-run
+janus migrate
+cmake --fresh --preset saturn
+cmake --build --preset saturn
+```
+
+`janus migrate` reads what changed between the two versions, writes the names that only changed name, and lists the rest
+with the lines of your program that use it. `janus pin 0.2.0` goes back to a version without touching the sources, and
+`janus pin` alone sets up a project just cloned for this computer.
+
 ## Where to go next
 
 - [A project of your own](README.md#installing-and-a-project-of-your-own): debugging with gdb, VS Code, more

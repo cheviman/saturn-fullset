@@ -1,0 +1,3 @@
+# reduce.py --make wrote this: the cask's light (#1015)
+ambient 0.55 0.55 0.55
+lamp -30 40 30 0.8 0.8 0.8 120

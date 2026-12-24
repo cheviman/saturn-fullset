@@ -8,8 +8,10 @@
  *               before its parameters, and smpc_rtc_time_bcd_to's year digits in order, #749)
  *               14-12-2026 (Sebastian Toyos: SETTIME holds the lock until OREG31 is read, smpc_smc_hold, #757)
  *               14-12-2026 (Sebastian Toyos: SETTIME's parameters and COMREG written by smpc_smc_hold, #779)
+ *               24-12-2026 (Sebastian Toyos: the times the clock was set are counted for time(), #1012)
  */
 
+#include <cpu/cache.h>
 #include <smpc/rtc.h>
 #include <smpc/smc.h>
 
@@ -30,6 +32,8 @@ static void _bcd_year_convert(uint16_t year, uint8_t *digits);
 #define SETTIME_WEEK_DAY_SHIFT  4
 #define SETTIME_MONTH_MASK      0x0F
 #define SETTIME_WEEK_DAY_MASK   0x0F
+
+volatile uint32_t __smpc_rtc_sets __uncached;
 
 /* Command type: RTC */
 uint8_t
@@ -56,6 +60,8 @@ smpc_rtc_settime_call(const smpc_time_t *time)
         smpc_smc_wait();
 
         const uint8_t result = MEMORY_READ(8, OREG(31));
+
+        __smpc_rtc_sets++;
 
         smpc_smc_release(held);
 

@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c.
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
+ *    Modified:     24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
+ *                  24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
  *                  24-12-2026 (0.9.0: a model's light in its faces' Gouraud tables, a glTF's COLOR_0 and --lamps, #957)
  *                  24-12-2026 (0.8.0: pairs of triangles, merged quads and the faces' order, --optimize; a textured
  *                  glTF, #699)
@@ -21,7 +22,7 @@
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
- *                         [--lamps <file>]
+ *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -39,6 +40,9 @@
  *           by one depth, so a floor that things stand on may want its squares apart. --warp is how many dots of its
  *           picture two textured triangles may move it by in one quad, 0.5 when not given.
  *           --lamps lights the model from a list of lamps, with the shadows of its own faces (#957, lamps.c).
+ *           --level-faces makes the model's levels of detail (#1015), one a count, each of that many faces at most, fewer
+ *           than the one before; --level-error is how many dots a level may be off the model on the screen where it takes
+ *           its place, 1 when not given.
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -146,6 +150,22 @@
  *           and one that another group's lamps light more, as a face has one table. A group that no face follows is
  *           refused.
  *
+ *    The levels of detail (#1015). mesh_levels.c takes faces off the model and says which, and what a level keeps of it and
+ *    gives up. Each level is a mesh of the same axes, and all of them share what they can, so a level costs its polygons,
+ *    normals and attributes, and Gouraud tables of its own where its faces' light came out different:
+ *      the points: a coarser level uses some of the finer one's, so they go in the order the coarsest uses them, then the next,
+ *           and each mesh is of the first ones of <symbol>_points;
+ *      the characters, lookup tables, textures and lamps, which are the model's: a level's face is one of its own;
+ *      the arrays of faces, <symbol>_polygons, _polygon_normals and _attributes, one level after another, the finest first;
+ *      <SYMBOL>_LEVELS                          how many, the model itself the first
+ *      <SYMBOL>_LEVELS_POLYGONS                 the faces of them all, which the three arrays hold: tlist_mesh_place takes
+ *                                               this count, while <SYMBOL>_POLYGONS is the finest's
+ *      const mesh_levels_t <symbol>_levels      what render_levels_xform takes, its margin an eighth. A mesh for the disc
+ *                                               has a function that builds it in the program's memory.
+ *    A level takes its place at the size where what it is off the model, as mesh_levels.c measures it, comes to --level-error
+ *    dots: 2 r error / off, r the radius of the model's sphere, by which render_levels_pick has the size. The last one is drawn
+ *    however far. A count that can't be reached is refused, saying the fewest faces the model can be left with.
+ *
  *    libmic3d gives a Gouraud face it cuts or turns on the screen's edge a table of light_gst_set's pool, so a program
  *    whose view can cut the model sets one.
  *
@@ -185,6 +205,7 @@
 #include "colors.h"
 #include "gltf.h"
 #include "lamps.h"
+#include "mesh_levels.h"
 #include "mesh_opt.h"
 #include "model.h"
 #include "disc.h"
@@ -340,6 +361,14 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 // 31, and a group writes 128 words a picture's table.
 #define MESH_GROUP_LIGHTS 8
 
+// mesh_levels_t's count is 1 to 254 (mic3d/types.h), the model itself the first level, and a size is a uint16_t.
+#define MESH_LEVELS_MAX 254
+#define MESH_LEVEL_DOTS_MAX 65535
+// How far a level may be off the model where it takes its place, in dots (--level-error), and the margin its size has to go
+// over to give it back, in 256ths, an eighth (mesh_levels_t). Both are choices.
+#define MESH_LEVEL_ERROR 1.0
+#define MESH_LEVEL_MARGIN 32
+
 typedef struct {
 	double x, y, z;
 } Vec3;
@@ -438,7 +467,17 @@ typedef struct {
 	uint32_t shade[MESH_CORNERS];  // the light on each corner, 0xBBGGRR; after faces_light a polygon's are colour words
 	int gouraud;          // its table, -1 none
 	int source;           // its line in the OBJ, or its triangle in the glTF's scene
+	int finest;           // a level's: the face of the model it is
 } Face;
+
+// A level of detail: its faces among the model's, how many of the first points they use, and what is written of it.
+typedef struct {
+	int first, count;
+	int points;
+	double off;           // how far it is from the model, in the model's units
+	int dots;
+	int32_t bound[4];
+} Level;
 
 // What an option gives one material, --sort-material a sort type (#894) and --colors-material a colour mode (#704), and
 // whether the model has a material of that name.
@@ -492,6 +531,8 @@ typedef struct {
 	int gouraud_count, gouraud_cap;
 	Group groups[LAMP_GROUPS_MAX];
 	int group_count;
+	Level levels[MESH_LEVELS_MAX];   // the model itself the first, once levels_make has made them
+	int level_count;      // 0 without --level-faces
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -1624,16 +1665,24 @@ unpaired(const Model *m, const char *path, int gltf, const MeshOptFace *face, do
 	return 1;
 }
 
+// The model's own faces, which come before its levels'.
+static int
+finest_count(const Model *m)
+{
+	return m->level_count > 0 ? m->levels[0].count : m->face_count;
+}
+
 // The model's triangles, what a lamp's light is stopped by; free gives them back.
 static LampWall *
 model_walls(const Model *m, int *wall_count)
 {
-	LampWall *walls = (LampWall *)malloc(((size_t)m->face_count * 2 + 1) * sizeof(LampWall));
+	int face_count = finest_count(m);
+	LampWall *walls = (LampWall *)malloc(((size_t)face_count * 2 + 1) * sizeof(LampWall));
 	if (!walls) {
 		die_memory();
 	}
 	*wall_count = 0;
-	for (int f = 0; f < m->face_count; f++) {
+	for (int f = 0; f < face_count; f++) {
 		const Face *face = &m->faces[f];
 		for (int t = 0; t < face->count - 2; t++) {
 			LampWall *wall = &walls[(*wall_count)++];
@@ -1950,14 +1999,19 @@ faces_groups(Model *m, const Lamps *lamps, const char *path)
 	if (!parts || !words) {
 		die_memory();
 	}
-	for (int f = 0; f < m->face_count; f++) {
+	// The levels' faces follow the group the model's own do, by the same light.
+	int finest = finest_count(m);
+	for (int f = 0; f < finest; f++) {
 		face_group(m, lamps, walls, wall_count, f, &parts[f]);
+	}
+	for (int f = finest; f < m->face_count; f++) {
+		parts[f] = parts[m->faces[f].finest];
 	}
 	int failed = 0;
 	for (int g = 0; !failed && g < m->group_count; g++) {
 		Group *group = &m->groups[g];
 		int count = 0;
-		for (int f = 0; f < m->face_count; f++) {
+		for (int f = 0; f < finest; f++) {
 			if (parts[f].group == g) {
 				words[count++] = group_word(&parts[f]);
 			}
@@ -1995,7 +2049,7 @@ faces_groups(Model *m, const Lamps *lamps, const char *path)
 			}
 			int table = group_table_of(m, group, character->table, light);
 			face->colr = (uint16_t)((m->char_words + table * MESH_LOOKUP_COLORS) * MESH_CHAR_WORD / MESH_SRCA_UNIT);
-			group->faces++;
+			group->faces += f < finest;
 		}
 		printf("satasset: %s: lamps '%s': %d words a change, %d lookup tables for %d faces; at level 0 a corner is %.1f of 31 from its light at worst",
 			path, group->name, group->count * MESH_LOOKUP_COLORS, group->count, group->faces, group->off);
@@ -2010,7 +2064,8 @@ faces_groups(Model *m, const Lamps *lamps, const char *path)
 	return failed;
 }
 
-// The points the faces use, numbered in the order they first use them, as the readers number them.
+// The points the faces use, numbered in the order they first use them, as the readers number them; with levels of detail,
+// in the order the coarsest uses them and then the next, so each has its own first.
 static void
 points_renumber(Model *m)
 {
@@ -2023,15 +2078,21 @@ points_renumber(Model *m)
 		number[i] = -1;
 	}
 	int count = 0;
-	for (int f = 0; f < m->face_count; f++) {
-		for (int k = 0; k < MESH_CORNERS; k++) {
-			int p = m->faces[f].corners[k];
-			if (number[p] < 0) {
-				number[p] = count;
-				points[count++] = m->points[p];
+	Level whole = { 0, m->face_count, 0, 0.0, 0, { 0, 0, 0, 0 } };
+	int levels = m->level_count > 0 ? m->level_count : 1;
+	for (int l = levels - 1; l >= 0; l--) {
+		Level *level = m->level_count > 0 ? &m->levels[l] : &whole;
+		for (int f = level->first; f < level->first + level->count; f++) {
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				int p = m->faces[f].corners[k];
+				if (number[p] < 0) {
+					number[p] = count;
+					points[count++] = m->points[p];
+				}
+				m->faces[f].corners[k] = (uint16_t)number[p];
 			}
-			m->faces[f].corners[k] = (uint16_t)number[p];
 		}
+		level->points = count;
 	}
 	free(number);
 	free(m->points);
@@ -2040,28 +2101,41 @@ points_renumber(Model *m)
 	m->point_count = count;
 }
 
+// The points as mesh_opt.c and mesh_levels.c take them, in memory the caller frees; normals NULL when the model has none.
+static MeshOptPoints
+points_doubles(const Model *m, double **positions, double **normals)
+{
+	*positions = (double *)malloc((size_t)m->point_count * 3 * sizeof(double));
+	*normals = m->normals == 1 ? (double *)malloc((size_t)m->point_count * 3 * sizeof(double)) : NULL;
+	if (!*positions || (m->normals == 1 && !*normals)) {
+		die_memory();
+	}
+	for (int i = 0; i < m->point_count; i++) {
+		const Vec3 *v = &m->v[m->points[i].v];
+		(*positions)[i * 3] = v->x;
+		(*positions)[i * 3 + 1] = v->y;
+		(*positions)[i * 3 + 2] = v->z;
+		if (*normals) {
+			const Vec3 *n = &m->vn[m->points[i].vn];
+			(*normals)[i * 3] = n->x;
+			(*normals)[i * 3 + 1] = n->y;
+			(*normals)[i * 3 + 2] = n->z;
+		}
+	}
+	MeshOptPoints points = { *positions, *normals, m->point_count, m->vt_count > 0 ? &m->vt[0].u : NULL };
+	return points;
+}
+
 // The model's faces in fewer commands (#699): mesh_opt.c's pairs, merges and order, and then the points and characters as
 // those faces use them. What it saved goes to stdout.
 static int
 mesh_optimize(Model *m, const char *path, int gltf)
 {
-	double *positions = (double *)malloc((size_t)m->point_count * 3 * sizeof(double));
-	double *normals = m->normals == 1 ? (double *)malloc((size_t)m->point_count * 3 * sizeof(double)) : NULL;
+	double *positions, *normals;
+	MeshOptPoints points = points_doubles(m, &positions, &normals);
 	MeshOptFace *faces = (MeshOptFace *)calloc((size_t)m->face_count, sizeof(MeshOptFace));
-	if (!positions || (m->normals == 1 && !normals) || !faces) {
+	if (!faces) {
 		die_memory();
-	}
-	for (int i = 0; i < m->point_count; i++) {
-		const Vec3 *v = &m->v[m->points[i].v];
-		positions[i * 3] = v->x;
-		positions[i * 3 + 1] = v->y;
-		positions[i * 3 + 2] = v->z;
-		if (normals) {
-			const Vec3 *n = &m->vn[m->points[i].vn];
-			normals[i * 3] = n->x;
-			normals[i * 3 + 1] = n->y;
-			normals[i * 3 + 2] = n->z;
-		}
 	}
 	for (int f = 0; f < m->face_count; f++) {
 		const Face *face = &m->faces[f];
@@ -2081,7 +2155,6 @@ mesh_optimize(Model *m, const char *path, int gltf)
 			faces[f].size[1] = m->pictures[picture].h;
 		}
 	}
-	MeshOptPoints points = { positions, normals, m->point_count, m->vt_count > 0 ? &m->vt[0].u : NULL };
 	int count = m->face_count;
 	int pairs = mesh_opt_pair(&points, faces, &count, m->warp, rectangle_fits, m);
 	if (pairs < 0) {
@@ -2181,6 +2254,135 @@ to_fix16(double v, int32_t *out)
 	return 0;
 }
 
+// Whether every point is where fix16 can have it: points_fix16 says which isn't.
+static int
+points_held(const Model *m)
+{
+	int32_t fix;
+	int held = 1;
+	for (int i = 0; held && i < m->point_count; i++) {
+		const Vec3 *v = &m->v[m->points[i].v];
+		held = !to_fix16(v->x, &fix) && !to_fix16(v->y, &fix) && !to_fix16(v->z, &fix);
+	}
+	return held;
+}
+
+// The levels of detail (#1015), counts' faces at most each: their faces after the model's, as mesh_levels.c leaves them,
+// each with what the face of the model it is has but its corners and their light.
+static int
+levels_make(Model *m, const char *path, const int *counts, int count)
+{
+	int finest = m->face_count;
+	if (count == 0 || !points_held(m)) {
+		return 0;
+	}
+	if (finest > MESH_LEVELS_FACES) {
+		fprintf(stderr, "satasset: %s: --level-faces: the model has %d faces, and levels are made of %d at most\n", path, finest,
+			MESH_LEVELS_FACES);
+		return 1;
+	}
+	double *positions, *normals;
+	MeshOptPoints points = points_doubles(m, &positions, &normals);
+	MeshOptFace *faces = (MeshOptFace *)calloc((size_t)finest + 1, sizeof(MeshOptFace));
+	if (!faces) {
+		die_memory();
+	}
+	for (int f = 0; f < finest; f++) {
+		const Face *face = &m->faces[f];
+		faces[f].count = face->count;
+		faces[f].material = face->material;
+		faces[f].textured = face->textured;
+		faces[f].slot = face->slot;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			faces[f].corners[k] = face->corners[k];
+			faces[f].colors[k] = face->shade[k];
+		}
+	}
+	MeshLevels *run = mesh_levels_new(&points, faces, finest);
+	if (!run) {
+		die_memory();
+	}
+	m->levels[0].count = finest;
+	int failed = 0;
+	int before = finest;
+	for (int l = 0; !failed && l < count; l++) {
+		if (counts[l] >= before) {
+			fprintf(stderr, l == 0 ? "satasset: %s: --level-faces: a level of %d faces of a model that has %d\n"
+				: "satasset: %s: --level-faces: a level of %d faces, and the one before it came out with %d: the faces of a row go together\n",
+				path, counts[l], before);
+			failed = 1;
+			continue;
+		}
+		int left = mesh_levels_reduce(run, counts[l]);
+		if (left < 0) {
+			die_memory();
+		}
+		if (left > counts[l] || left == 0) {
+			fprintf(stderr, "satasset: %s: --level-faces: a level of %d faces can't be reached: %d is the fewest the model can be left with, its pictures whole and its faces the way they look\n",
+				path, counts[l], left);
+			failed = 1;
+			continue;
+		}
+		mesh_levels_faces(run, faces);
+		Level *level = &m->levels[l + 1];
+		level->first = m->face_count;
+		level->count = left;
+		double off = mesh_levels_error(run);
+		level->off = off > m->levels[l].off ? off : m->levels[l].off;
+		for (int i = 0; i < left; i++) {
+			grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
+			Face *face = &m->faces[m->face_count++];
+			*face = m->faces[faces[i].source];
+			face->finest = faces[i].source;
+			face->count = faces[i].count;
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				face->corners[k] = (uint16_t)faces[i].corners[k];
+				face->shade[k] = faces[i].colors[k];
+			}
+		}
+		before = left;
+	}
+	if (!failed) {
+		m->level_count = count + 1;
+		points_renumber(m);
+	}
+	mesh_levels_free(run);
+	free(positions);
+	free(normals);
+	free(faces);
+	return failed;
+}
+
+// The size each level is drawn down to: where the next one's distance from the model is error dots. Says what each is.
+static int
+levels_sizes(Model *m, const char *path, double error)
+{
+	if (m->level_count == 0) {
+		return 0;
+	}
+	double across = 2.0 * m->levels[0].bound[3] / FIX16_ONE;
+	if (!(across > 0.0)) {
+		fprintf(stderr, "satasset: %s: --level-faces: the model is too large for a sphere round it, by which a level is chosen\n", path);
+		return 1;
+	}
+	for (int l = 0; l < m->level_count; l++) {
+		Level *level = &m->levels[l];
+		int after = m->level_count - 1 - l;
+		if (after > 0) {
+			double dots = level[1].off > 0.0 ? floor(across * error / level[1].off) : MESH_LEVEL_DOTS_MAX;
+			// Each less than the one before, with room for the ones to come.
+			int most = l > 0 ? level[-1].dots - 1 : MESH_LEVEL_DOTS_MAX;
+			level->dots = dots < most ? (int)dots : most;
+			level->dots = level->dots > after ? level->dots : after;
+		}
+		if (l > 0) {
+			printf("satasset: %s: level %d: %d faces, %d points, %g off the model, under %d dots across\n", path, l, level->count,
+				level->points, level->off, level[-1].dots);
+		}
+	}
+	return 0;
+}
+
 // Every point's vertex, and normal, in fix16. The normals are normalized: libmic3d's light takes the dot
 // product of a point's normal with each row of the light's intensity matrix as that channel's intensity
 // (light.c), so a normal longer than one would light the point brighter than the light.
@@ -2268,16 +2470,16 @@ sqrt_ceil(uint64_t value)
 	return rest != 0 && root != UINT32_MAX ? (uint32_t)root + 1 : (uint32_t)root;
 }
 
-// The sphere round the points, x, y, z and radius in fix16 (the header says which).
+// The sphere round the first count points, x, y, z and radius in fix16 (the header says which).
 static void
-bound_fix16(const Model *m, const int32_t *points, int32_t *bound)
+bound_fix16(const int32_t *points, int count, int32_t *bound)
 {
 	bound[0] = bound[1] = bound[2] = bound[3] = 0;
 	int32_t center[3];
 	for (int k = 0; k < 3; k++) {
 		int32_t least = points[k];
 		int32_t most = points[k];
-		for (int i = 1; i < m->point_count; i++) {
+		for (int i = 1; i < count; i++) {
 			int32_t v = points[i * 3 + k];
 			least = v < least ? v : least;
 			most = v > most ? v : most;
@@ -2285,7 +2487,7 @@ bound_fix16(const Model *m, const int32_t *points, int32_t *bound)
 		center[k] = (int32_t)(least + ((int64_t)most - least) / 2);
 	}
 	uint64_t farthest = 0;
-	for (int i = 0; i < m->point_count; i++) {
+	for (int i = 0; i < count; i++) {
 		// At most 2^31 each way from the centre: the three squares' sum is under 2^64.
 		uint64_t square = 0;
 		for (int k = 0; k < 3; k++) {
@@ -2380,6 +2582,23 @@ group_upper(const Group *group, char *name)
 	return name;
 }
 
+// The macros of the counts of faces, for the header of either output, and the name of the one the arrays of faces are of.
+static void
+write_polygons_counts(const Model *m, FILE *f, const char *upper)
+{
+	fprintf(f, "#define %s_POLYGONS %d\n", upper, finest_count(m));
+	if (m->level_count > 0) {
+		fprintf(f, "#define %s_LEVELS %d\n", upper, m->level_count);
+		fprintf(f, "#define %s_LEVELS_POLYGONS %d\n", upper, m->face_count);
+	}
+}
+
+static const char *
+polygons_size(const Model *m)
+{
+	return m->level_count > 0 ? "LEVELS_POLYGONS" : "POLYGONS";
+}
+
 // The counts of each group of lamps, for the header of either output.
 static void
 write_groups_counts(const Model *m, FILE *f, const char *upper)
@@ -2407,16 +2626,22 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 	fprintf(f, "#include <mic3d.h>\n");
 	fprintf(f, "\n");
 	fprintf(f, "#define %s_POINTS %d\n", upper, m->point_count);
-	fprintf(f, "#define %s_POLYGONS %d\n", upper, m->face_count);
+	write_polygons_counts(m, f, upper);
 	fprintf(f, "\n");
 	fprintf(f, "extern const fix16_vec3_t %s_points[%s_POINTS];\n", symbol, upper);
 	if (m->normals == 1) {
 		fprintf(f, "extern const fix16_vec3_t %s_normals[%s_POINTS];\n", symbol, upper);
 	}
-	fprintf(f, "extern const polygon_t %s_polygons[%s_POLYGONS];\n", symbol, upper);
-	fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_POLYGONS];\n", symbol, upper);
-	fprintf(f, "extern %sattribute_t %s_attributes[%s_POLYGONS];\n", attributes_placed(m) ? "" : "const ", symbol, upper);
+	fprintf(f, "extern const polygon_t %s_polygons[%s_%s];\n", symbol, upper, polygons_size(m));
+	fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_%s];\n", symbol, upper, polygons_size(m));
+	fprintf(f, "extern %sattribute_t %s_attributes[%s_%s];\n", attributes_placed(m) ? "" : "const ", symbol, upper, polygons_size(m));
 	fprintf(f, "extern const mesh_t %s;\n", symbol);
+	if (m->level_count > 0) {
+		fprintf(f, "\n");
+		fprintf(f, "/* The model's levels of detail, for render_levels_xform. The arrays above hold the faces of them all, the finest\n");
+		fprintf(f, " * first, so tlist_mesh_place takes %s_LEVELS_POLYGONS attributes. */\n", upper);
+		fprintf(f, "extern const mesh_levels_t %s_levels;\n", symbol);
+	}
 	if (m->gouraud_count > 0) {
 		fprintf(f, "\n");
 		fprintf(f, "/* The light the faces carry: the program copies the tables to VDP1 VRAM and gives gst_set where, before it draws\n");
@@ -2525,6 +2750,51 @@ disc_vectors(const char *suffix, const int32_t *values, int count)
 	}
 }
 
+// The levels of a mesh for the disc: the memory their meshes take, and the function that builds them there.
+static void
+declare_levels(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	fprintf(f, "\n");
+	fprintf(f, "/* The model's levels of detail over the file, for render_levels_xform: the meshes and their sizes go in levels,\n");
+	fprintf(f, " * which stays while they are drawn. The arrays of faces hold them all, the finest first, so tlist_mesh_place\n");
+	fprintf(f, " * takes %s_LEVELS_POLYGONS attributes. */\n", upper);
+	fprintf(f, "typedef struct {\n");
+	fprintf(f, "\tmesh_t meshes[%s_LEVELS];\n", upper);
+	fprintf(f, "\tmesh_level_t steps[%s_LEVELS];\n", upper);
+	fprintf(f, "} %s_levels_t;\n", symbol);
+	fprintf(f, "\n");
+	fprintf(f, "static inline mesh_levels_t %s_levels(const void *file, %s_levels_t *levels) {\n", symbol, symbol);
+	fprintf(f, "\tstatic const struct {\n");
+	fprintf(f, "\t\tuint16_t first, polygons, points, dots;\n");
+	fprintf(f, "\t\tmesh_bound_t bound;\n");
+	fprintf(f, "\t} of[%s_LEVELS] = {\n", upper);
+	for (int l = 0; l < m->level_count; l++) {
+		const Level *level = &m->levels[l];
+		fprintf(f, "\t\t{ %d, %d, %d, %d, { .center = { %ld, %ld, %ld }, .radius = %ld } },\n", level->first, level->count,
+			level->points, level->dots, (long)level->bound[0], (long)level->bound[1], (long)level->bound[2],
+			(long)level->bound[3]);
+	}
+	fprintf(f, "\t};\n");
+	fprintf(f, "\tfor (uint32_t i = 0; i < %s_LEVELS; i++) {\n", upper);
+	fprintf(f, "\t\tmesh_t * const mesh = &levels->meshes[i];\n");
+	fprintf(f, "\t\t*mesh = %s(file);\n", symbol);
+	fprintf(f, "\t\tmesh->points_count = of[i].points;\n");
+	fprintf(f, "\t\tmesh->polygons += of[i].first;\n");
+	fprintf(f, "\t\tmesh->polygon_normals += of[i].first;\n");
+	fprintf(f, "\t\tmesh->attributes += of[i].first;\n");
+	fprintf(f, "\t\tmesh->polygons_count = of[i].polygons;\n");
+	fprintf(f, "\t\tmesh->bound = of[i].bound;\n");
+	fprintf(f, "\t\tlevels->steps[i].mesh = mesh;\n");
+	fprintf(f, "\t\tlevels->steps[i].dots = of[i].dots;\n");
+	fprintf(f, "\t}\n");
+	fprintf(f, "\tmesh_levels_t all;\n");
+	fprintf(f, "\tall.levels = levels->steps;\n");
+	fprintf(f, "\tall.count = %s_LEVELS;\n", upper);
+	fprintf(f, "\tall.margin = %d;\n", MESH_LEVEL_MARGIN);
+	fprintf(f, "\treturn all;\n");
+	fprintf(f, "}\n");
+}
+
 // The mesh as a file for the disc (#913): write_source's arrays, the characters last, so a program can read what stays
 // in work RAM and then the characters straight into VDP1 VRAM. The mesh_t is made of pointers, so the header has a
 // function that builds it over the file where the program read it. The bytes are those of libmic3d's types on the SH-2
@@ -2615,7 +2885,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	fprintf(f, "#include <mic3d.h>\n");
 	fprintf(f, "\n");
 	fprintf(f, "#define %s_POINTS %d\n", upper, m->point_count);
-	fprintf(f, "#define %s_POLYGONS %d\n", upper, m->face_count);
+	write_polygons_counts(m, f, upper);
 	if (m->char_count > 0) {
 		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
 		write_table_counts(m, f, upper);
@@ -2655,6 +2925,9 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	fprintf(f, "\tmesh.bound.radius = %ld;\n", (long)bound[3]);
 	fprintf(f, "\treturn mesh;\n");
 	fprintf(f, "}\n");
+	if (m->level_count > 0) {
+		declare_levels(m, f, symbol, upper);
+	}
 	fprintf(f, "\n");
 	fprintf(f, "#endif\n");
 	return close_or_fail(f, out_h) || disc_write(out);
@@ -2698,6 +2971,43 @@ write_characters(const Model *m, FILE *f, const char *symbol, const char *upper)
 	fprintf(f, "};\n");
 }
 
+// The levels' meshes, over the arrays of all of them, and the mesh_levels_t.
+static void
+write_levels(const Model *m, FILE *f, const char *symbol, const char *upper, int normals)
+{
+	fprintf(f, "\n");
+	fprintf(f, "static const mesh_t %s_level_meshes[%s_LEVELS - 1] = {\n", symbol, upper);
+	for (int l = 1; l < m->level_count; l++) {
+		const Level *level = &m->levels[l];
+		fprintf(f, "\t{\n");
+		fprintf(f, "\t\t.points = %s_points,\n", symbol);
+		fprintf(f, "\t\t.points_count = %d,\n", level->points);
+		if (normals) {
+			fprintf(f, "\t\t.normals = %s_normals,\n", symbol);
+		} else {
+			fprintf(f, "\t\t.normals = NULL,\n");
+		}
+		fprintf(f, "\t\t.polygons = &%s_polygons[%d],\n", symbol, level->first);
+		fprintf(f, "\t\t.polygon_normals = &%s_polygon_normals[%d],\n", symbol, level->first);
+		fprintf(f, "\t\t.attributes = &%s_attributes[%d],\n", symbol, level->first);
+		fprintf(f, "\t\t.polygons_count = %d,\n", level->count);
+		fprintf(f, "\t\t.bound = { .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)level->bound[0],
+			(long)level->bound[1], (long)level->bound[2], (long)level->bound[3]);
+		fprintf(f, "\t},\n");
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "\n");
+	fprintf(f, "static const mesh_level_t %s_level_steps[%s_LEVELS] = {\n", symbol, upper);
+	fprintf(f, "\t{ .mesh = &%s, .dots = %d },\n", symbol, m->levels[0].dots);
+	for (int l = 1; l < m->level_count; l++) {
+		fprintf(f, "\t{ .mesh = &%s_level_meshes[%d], .dots = %d },\n", symbol, l - 1, m->levels[l].dots);
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "\n");
+	fprintf(f, "const mesh_levels_t %s_levels = { .levels = %s_level_steps, .count = %s_LEVELS, .margin = %d };\n", symbol,
+		symbol, upper, MESH_LEVEL_MARGIN);
+}
+
 static int
 write_source(const Model *m, const char *out_c, const char *in_base, const char *h_base, const char *symbol,
 	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals,
@@ -2719,7 +3029,7 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	if (normals) {
 		print_vectors(f, symbol, upper, "normals", "POINTS", normals, m->point_count);
 	}
-	fprintf(f, "const polygon_t %s_polygons[%s_POLYGONS] __attribute__((aligned(4))) = {\n", symbol, upper);
+	fprintf(f, "const polygon_t %s_polygons[%s_%s] __attribute__((aligned(4))) = {\n", symbol, upper, polygons_size(m));
 	for (int i = 0; i < m->face_count; i++) {
 		const uint16_t *c = m->faces[i].corners;
 		fprintf(f, "\t{ .flags = { .sort_type = %s, .plane_type = %s, .use_texture = %s }, .indices = { .p = { %u, %u, %u, %u } } },\n",
@@ -2728,9 +3038,9 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
-	print_vectors(f, symbol, upper, "polygon_normals", "POLYGONS", polygon_normals, m->face_count);
-	fprintf(f, "%sattribute_t %s_attributes[%s_POLYGONS] __attribute__((aligned(4))) = {\n",
-		attributes_placed(m) ? "" : "const ", symbol, upper);
+	print_vectors(f, symbol, upper, "polygon_normals", polygons_size(m), polygon_normals, m->face_count);
+	fprintf(f, "%sattribute_t %s_attributes[%s_%s] __attribute__((aligned(4))) = {\n",
+		attributes_placed(m) ? "" : "const ", symbol, upper, polygons_size(m));
 	for (int i = 0; i < m->face_count; i++) {
 		const Face *face = &m->faces[i];
 		fprintf(f, "\t{ .control = { .raw = 0x%04X }, .draw_mode = { .raw = 0x%04X }, .palette_data = { .raw = 0x%04X }, .texture_slot = %d, .shading_slot = %d },\n",
@@ -2754,6 +3064,9 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "\t.bound = { .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)bound[0], (long)bound[1],
 		(long)bound[2], (long)bound[3]);
 	fprintf(f, "};\n");
+	if (m->level_count > 0) {
+		write_levels(m, f, symbol, upper, normals != NULL);
+	}
 	if (m->gouraud_count > 0) {
 		fprintf(f, "\n");
 		fprintf(f, "const vdp1_gouraud_table_t %s_gourauds[%s_GOURAUDS] = {\n", symbol, upper);
@@ -2872,6 +3185,33 @@ option_material(MaterialOptions *options, const char *material, int value, const
 	return NULL;
 }
 
+// Counts of faces with commas between, each 1 or more and less than the one before; NULL, or why they aren't.
+static const char *
+option_counts(const char *s, int *counts, int *count)
+{
+	static const char *const why = "is a list of counts of faces, each 1 or more and less than the one before, with commas between";
+	*count = 0;
+	for (;;) {
+		int value = 0;
+		int digits = 0;
+		for (; *s >= '0' && *s <= '9' && value <= MESH_POINTS_MAX; s++, digits++) {
+			value = value * 10 + (*s - '0');
+		}
+		if (digits == 0 || value < 1 || value > MESH_POINTS_MAX || (*s != ',' && *s != '\0')
+			|| (*count > 0 && value >= counts[*count - 1])) {
+			return why;
+		}
+		// The model is a level too.
+		if (*count == MESH_LEVELS_MAX - 1) {
+			return "is of more levels than libmic3d's mesh_levels_t holds";
+		}
+		counts[(*count)++] = value;
+		if (*s++ == '\0') {
+			return NULL;
+		}
+	}
+}
+
 // Every material the options name is one of the model's: a misspelt one would do nothing.
 static int
 options_check(const MaterialOptions *options, const char *path)
@@ -2902,6 +3242,9 @@ model_main(int argc, char **argv)
 	int colors = -1;
 	int optimize = -1;
 	double warp = -1.0;
+	int level_faces[MESH_LEVELS_MAX];
+	int level_faces_count = 0;
+	double level_error = -1.0;
 	// Each of these takes three of argv, so argc entries hold every one.
 	MaterialOptions sort_materials = { "--sort-material", NULL, 0 };
 	MaterialOptions colors_materials = { "--colors-material", NULL, 0 };
@@ -2948,6 +3291,14 @@ model_main(int argc, char **argv)
 			} else if (parse_number(argv[++i], &warp) || warp < 0.0) {
 				why = "is a number of pixels, 0 or more";
 			}
+		} else if (strcmp(argv[i], "--level-faces") == 0 && i + 1 < argc) {
+			why = level_faces_count > 0 ? "is given once" : option_counts(argv[++i], level_faces, &level_faces_count);
+		} else if (strcmp(argv[i], "--level-error") == 0 && i + 1 < argc) {
+			if (level_error >= 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &level_error) || !(level_error > 0.0)) {
+				why = "is a number of dots, more than 0";
+			}
 		} else if (strcmp(argv[i], optimize_materials.option) == 0 && i + 2 < argc) {
 			why = option_material(&optimize_materials, argv[i + 1], optimize_of(argv[i + 2]), no_optimize);
 			i += 2;
@@ -2961,14 +3312,19 @@ model_main(int argc, char **argv)
 			|| strcmp(argv[i], sort_materials.option) == 0 || strcmp(argv[i], "--colors") == 0
 			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
 			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0
-			|| strcmp(argv[i], "--lamps") == 0) {
+			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--level-faces") == 0
+			|| strcmp(argv[i], "--level-error") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
 		}
+		if (!why && i + 1 >= argc && level_error >= 0.0 && level_faces_count == 0) {
+			option = "--level-error";
+			why = "is for the levels --level-faces makes";
+		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -3016,6 +3372,7 @@ model_main(int argc, char **argv)
 	}
 	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input)
 		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input, gltf))
+		|| levels_make(&m, input, level_faces, level_faces_count)
 		|| faces_shade(&m, input);
 	if (!failed) {
 		characters_colors(&m);
@@ -3039,7 +3396,11 @@ model_main(int argc, char **argv)
 	}
 	if (!failed) {
 		polygon_normals_fix16(&m, points, polygon_normals);
-		bound_fix16(&m, points, bound);
+		bound_fix16(points, m.point_count, bound);
+		for (int l = 0; l < m.level_count; l++) {
+			bound_fix16(points, m.levels[l].points, m.levels[l].bound);
+		}
+		failed = levels_sizes(&m, input, level_error >= 0.0 ? level_error : MESH_LEVEL_ERROR);
 	}
 	long vram = (long)characters_words(&m) * MESH_CHAR_WORD + (long)m.gouraud_count * MESH_GOURAUD_BYTES;
 	if (!failed && vram > MESH_VDP1_VRAM_SIZE) {

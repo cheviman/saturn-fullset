@@ -5,9 +5,10 @@ Description:  The test of the C library's clocks on Janus (#498) on the native e
               its discs with --sci-out and checks time(), gettimeofday, timespec_get, gmtime, clock_getres and the
               monotonic clock against the emulator's RTC and the frame each line left the master's SCI in; clock()
               against the monotonic clock (#564); CLOCK_MONOTONIC from a strict C11 file (#565)
-Version:      0.6.0
+Version:      0.7.0
 Created:      08-12-2026
-Modified:     21-12-2026 (0.6.0: time() with the display off gives the time, found on the V counter, #566),
+Modified:     24-12-2026 (0.7.0: time() in a loop with the display off waits once a second at most, #1012),
+              21-12-2026 (0.6.0: time() with the display off gives the time, found on the V counter, #566),
               16-12-2026 (0.5.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621, after round
               emu-r12's 0.2.0, --span and the RTC's clock, #563)
@@ -24,6 +25,9 @@ its time between two of the RTC's seconds SPAN apart must be SPAN seconds, give 
 seen late by (SPAN_TOLERANCE_FRAMES). Both discs are checked the same way: clocks, whose time() asks the SMPC for its
 status itself, and clocks_pads, whose time() takes the answer of the pads' INTBACK each frame. Before the display is
 on, time() must give the time within a field or two: the window is found on the V counter (#566).
+A loop of time() calls with the display off (#1012) must wait for the SMPC once at most in each of the RTC's seconds,
+CLOCK_MONOTONIC carrying the time between, and see each second in the frames any time() may; and once the program sets
+the clock, on the disc that asks the SMPC itself, time() must give the new one at once, and go on over a year's end.
 clock() (#564) is read between two reads of CLOCK_MONOTONIC at each end of the span: Janus's times counts the same
 clock from the same era, so clock()'s value, in units of CLOCKS_PER_SEC, must lie between the two reads truncated to
 that unit (C17 7.27.2.1: the processor time, divided by CLOCKS_PER_SEC for seconds). CLOCKS_PER_SEC must be picolibc's,
@@ -50,8 +54,9 @@ import framecheck
 import sci_project
 
 
-# SDK discs leave the BIOS near frame 855 (at 600 they are still in it, ODE); the program's span is SPAN seconds after.
-FRAMES = 1980
+# SDK discs leave the BIOS near frame 855 (at 600 they are still in it, ODE); the program's span is SPAN seconds after,
+# and its last line goes out near frame 1620, or 2560 in the control, whose waits for a second all run out.
+FRAMES = 2940
 # The frames a second of span past SPAN_SECONDS adds to FRAMES: a margin over the 59.83 of NTSC.
 FRAMES_PER_SPAN_SECOND = 60
 
@@ -94,6 +99,18 @@ DISPLAY_OFF_BEFORE_SECONDS = 5
 # picolibc's EAGAIN (errno.h)
 EAGAIN = 11
 
+# main.c's LOOP_SECONDS, and how many calls of time() may wait in each (#1012): the one that asks when the second
+# changes. Before, one in every field did.
+LOOP_SECONDS = 3
+LOOP_WAITS = 1
+# The clock main.c sets, 1999-12-31 23:59:58, and the seconds it sees change after it (SET_SECONDS).
+SET_CLOCK = 946684798
+SET_SECONDS = 3
+# OREG31 after a command: its code, SETTIME's 16H (ST-169-R1, p. 46).
+SETTIME_CODE = 0x16
+
+LOOP = re.compile(r'^loop (-?\d+) (\d+) (\d+) (\d+)$')
+SET = re.compile(r'^set (\d+) (-?\d+) (-?\d+)$')
 DISPLAY_OFF = re.compile(r'^display (off|unsynced) (-?\d+) (\d+) (\d+)$')
 TIME = re.compile(r'^time (-?\d+) (\d+)$')
 GETTIMEOFDAY = re.compile(r'^gettimeofday (-?\d+) (-?\d+) (-?\d+)$')
@@ -142,8 +159,8 @@ def find(lines, pattern):
 	return None, None
 
 
-def check(lines, span_seconds):
-	"""The checks: a list of (name, passed, detail)."""
+def check(lines, span_seconds, sets_clock):
+	"""The checks: a list of (name, passed, detail). sets_clock: the disc sets the clock (not clocks_pads)."""
 	results = []
 	_, clock = find(lines, CLOCK)
 	clock_id = int(clock.group(1)) if clock else None
@@ -258,6 +275,21 @@ def check(lines, span_seconds):
 		results.append((name, ok, f"{m.group(0)}; CLOCKS_PER_SEC {per_sec}, want {PICOLIBC_CLOCKS_PER_SEC}; "
 			f"clock() {processor}, the reads {before // unit} and {after // unit} us"))
 
+	loop = [(f, m) for (f, m) in ((f, LOOP.match(line)) for (f, line) in lines) if m]
+	said = "; ".join(f"[{f}] {m.group(0)}" for (f, m) in loop) or "no loop line"
+	results.append((f"time() in a loop with the display off waits {LOOP_WAITS} time a second at most",
+		len(loop) == LOOP_SECONDS and all(int(m.group(3)) <= LOOP_WAITS for (_, m) in loop), said))
+	results.append(("time() in a loop with the display off reads the RTC", len(loop) == LOOP_SECONDS and
+		all(int(b[1].group(1)) == int(a[1].group(1)) + 1 for a, b in zip(loop, loop[1:])) and
+		all(rtc_seconds(f - RTC_LAG_FRAMES, clock_id) <= int(m.group(1)) <= rtc_seconds(f + 1, clock_id)
+			for (f, m) in loop), said))
+	if sets_clock:
+		_, m = find(lines, SET)
+		results.append(("time() gives the clock the program sets, at once and over the year's end", m is not None and
+			int(m.group(1)) == SETTIME_CODE and SET_CLOCK <= int(m.group(2)) <= SET_CLOCK + 1 and
+			int(m.group(3)) == int(m.group(2)) + SET_SECONDS, f"{m.group(0)}, want {SETTIME_CODE} {SET_CLOCK} "
+			f"{SET_CLOCK + SET_SECONDS}" if m else "no set line"))
+
 	_, m = find(lines, MONOTONIC)
 	ok = m is not None and int(m.group(1)) >= span_seconds * MIN_READS_PER_SPAN_SECOND and int(m.group(2)) == 0
 	results.append(("monotonic reads never decrease", ok,
@@ -336,7 +368,7 @@ def main():
 		for frame, line in lines:
 			if line:
 				print(f"  {disc} [{frame}] {line}")
-		results = check(lines, args.span)
+		results = check(lines, args.span, disc != "clocks_pads")
 		for name, passed, detail in results:
 			print(f"{'ok  ' if passed else 'FAIL'} {disc}: {name}" + ("" if passed else f": {detail}"))
 		failed = {name for (name, passed, _) in results if not passed}

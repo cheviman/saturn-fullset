@@ -1390,6 +1390,23 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/lamps.py build/sdk/tests/mic3d/mic3d_lamps_control.cue --control
    ```
 
+   satasset makes a model's levels of detail from the model itself (#1015): `LEVEL_FACES 100 66 28` gives three more
+   meshes of that many faces at most, over the same points, characters and tables, and `<name>_levels`, which
+   `render_levels_xform` takes. A face with a picture is there with its four corners and its whole picture, on corners that
+   moved, or it isn't there, so a wall of bricks has fewer and larger bricks. Each level takes its place at the size where
+   it is `LEVEL_ERROR` dots off the model, 1 when not given; satasset prints the sizes, and a count the model can't get to
+   fails the build, saying the fewest. `tlist_mesh_place` takes `<NAME>_LEVELS_POLYGONS` attributes. `mic3d_reduce` draws a
+   cask at the three sizes where its levels change, whole above and by its level below: `reduce.py` checks that each
+   shows the same materials within 2 dots and the rounding, and that each face is drawn as one of the model's. The control
+   draws the last level at every size. With `--build` it asks the build for one face, which must fail. On the native
+   (24-12-2026) the master's counts for the cask of 360 faces are 14,257, and for its levels of 92, 66 and 24 faces 4,382,
+   3,507 and 1,978:
+
+   ```
+   py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce.cue --build build/sdk
+   py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
+   ```
+
    libmic3d's model (#586), [`tests/mic3d_model`](tests/mic3d_model), on the PC: `model_draw` draws a model given
    as points and faces, read from records where a layout says, each option against what the script works out
    from `mic3d/model_draw.h`'s arithmetic in Python's whole numbers: the points turned and moved by the matrix and
@@ -1757,6 +1774,8 @@ that drives it with its manual's pages, the known traps and the measurement meth
 loads as a commercial one does (`reference/game-structure.md`, #910: the boot, loading screens, the disc's layout and
 the numbers to measure; and the game's `STRUCTURE.md` written first and read before any work, #921), and what to do when something is missing (an issue draft, `propose_issue` or
 `proposals/<name>.md`, never a silent workaround). It names no machine path, so a project keeps it in git.
+`janus-version.txt`, in git too, names the version the project is built with, and `janus migrate` moves it to another (#43,
+[the updater](../tools/README.md#the-updater)).
 `reference/api/` holds a digest of each library's header, one line a call, drafted from the headers. Its check, which
 needs nothing built, and its control (each broken case must fail):
 
@@ -4275,14 +4294,16 @@ asks, from 0 at its first read, in nanoseconds at the CPU clock in force (which 
 as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. `clock()` is that count in microseconds
 (`CLOCKS_PER_SEC` 1,000,000, picolibc's), through Janus's `times()` (#564). A program that reads the pads has the RTC from every
 frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
-(300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
-frame. With the display off TVSTAT shows no V-BLANK-IN, so `time()` finds the window on the V counter, as
+(300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, and carry the answer on by `CLOCK_MONOTONIC`: a
+loop of `time()` calls waits every frame until it has seen one of the RTC's seconds change, and once a second from then
+on (#1012). With the display off TVSTAT shows no V-BLANK-IN, so `time()` finds the window on the V counter, as
 `vdp2_tvmd_vblank_in_next_wait` does; the console's SMPC answers that INTBACK (#566). `CLOCK_MONOTONIC` needs
 no feature macro: Janus's `sys/cdefs.h` defines `_POSIX_MONOTONIC_CLOCK`, which picolibc's `time.h` shows it for
 (#565); a strict C11 program asks for POSIX with `_POSIX_C_SOURCE`, as on any system. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
-display off's time within 40 ms, the monotonic time between two of the RTC's seconds five apart within three
+display off's time within 40 ms, one wait a second at most in a loop of `time()` calls with the display off, the clock
+the program sets with `smpc_rtc_settime_call()` given at once, the monotonic time between two of the RTC's seconds five apart within three
 frames of 5 s (`--span` times another span), `clock()` between two monotonic reads at each end of that span, and
 `CLOCK_MONOTONIC` read from a file built as strict C11 (and compiled alone: without Janus's `sys/cdefs.h` it must not
 build), on a disc that asks the SMPC and one that reads the pads; the control,
@@ -4329,8 +4350,8 @@ must pass; a suite skipped whole fails the check. `GblBitViewTestSuite` used to 
 GblBitView only reads and writes bytes, so the fork runs it on the SH-2 too, with a case across a 32-bit word's end
 that a read by words would get wrong on a big-endian CPU (#503): the Saturn runs all 1126 of the host's cases. The
 host control is the fork's own CMake build with the host's compiler, threads off as well. The discs never turn the
-display on, so picolibc's `time()` and `timespec_get(TIME_UTC)` give `EAGAIN` (#498), and the test times printed
-are meaningless on the Saturn (GblTimer times with `TIME_UTC`, the RTC's whole seconds even with the display on).
+display on: `time()` finds its window on the V counter (#566). The test times printed are whole seconds, as GblTimer
+times with `TIME_UTC`, which is the RTC's.
 The scenario gets argc 0 and an argv holding only NULL from Janus's start (#499). The control is the range that holds
 `GblHashTestSuite` built with `LIBGIMBAL_CONTROL=ON`, which puts back the plain unaligned load; only
 `GblHashTestSuite_murmur_` changes (0x320 to 0x2dc bytes), and the disc must stop with the CPU's address error inside
@@ -4371,7 +4392,7 @@ The linear algebra of sh4zam (MIT) builds on its Saturn target and its own tests
 fork cheviman/sh4zam, branch saturn, given as `--sh4zam DIR`, with the libGimbal fork above as its test framework
 and cglm (MIT, at the commit sh4zam's submodule pins, `--cglm DIR`) as its reference. On `__SH2__` the fork's target
 is `SHZ_SH2`: its float functions are sh4zam's C code, which the SH-2 runs on libgcc's soft float; the Saturn's own
-fixed-point functions, over gamemath and the DIVU, are not written yet. The tests are C++23, which the fork's discs
+fixed-point functions are apart (`shz_fixed.h`, below). The tests are C++23, which the fork's discs
 compile with `-std=gnu++23` after Janus's `-std=c++17`, and a disc per suite, as the eight are 1.8 MB of code at -Os.
 The eight suites run (scalar, trig, vector, quat, matrix, XMTRX, memory, complex) and each gives the host's cases,
 in order and with the same status. The XMTRX suite's disc is larger than high work RAM, by 183,120 bytes at Release:
@@ -4390,6 +4411,16 @@ and `clang++` with libc++, each with a one-line test compile, and fails in one l
 
 ```
 python3 sdk/tests/sh4zam.py build/sdk --sh4zam <fork> --cglm <cglm>
+```
+
+The fork's fixed-point API (`<sh4zam/shz_fixed.h>`, #96) is the same shape on 16.16 numbers, over gamemath and the
+SH-2's divider: `shz_fx_vec3_normalize`, `shz_fx_quat_slerp`, `shz_fx_mat4x4_mult`, 213 calls. Each has its tolerance
+written before it in the header: how many steps of 1/65536 it may be from cglm on float. `sh4zam_fixed.py` checks
+that on the emulator and on the PC, that both give the same numbers, and that a control five steps off fails; then
+prints what each call takes against the float API. It needs GCC or clang for the PC's half, as `host.py` does.
+
+```
+python3 sdk/tests/sh4zam_fixed.py build/sdk --sh4zam <fork> --libgimbal <fork> --cglm <cglm>
 ```
 
 A program reads the disc's files with stdio (#195): `fopen(path, "rb")`, `fread`, `fseek`, `ftell` and `fclose`

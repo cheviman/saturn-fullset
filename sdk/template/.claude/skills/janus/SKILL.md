@@ -51,6 +51,7 @@ fact here comes from Janus's headers and guides, and **what you don't know you d
 | `emulator.ini` | where the BIOS is: `[bios]` `default = <file>` (the user's dump of their own console; Janus has none, and none is ever downloaded) |
 | `STRUCTURE.md` | the game's structure: its scenes, its disc, its memory, where it stands, the order of the work; filled before the code that loads |
 | `check/expected.png` | the frame `janus check` compares with |
+| `janus-version.txt` | the Janus version the project is built with; `janus migrate` moves it to a newer one and lists what to change in the sources |
 | `.mcp.json` | the emulator's MCP server, `janus run --mcp`: the `saturn` tools |
 
 Janus itself is the folder `.mcp.json`'s command is in (`<Janus>/bin/janus`); its headers are in

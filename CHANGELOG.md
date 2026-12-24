@@ -6,6 +6,9 @@ may still change between them, and each change is listed here. A stable interfac
 or changed name is always under Changed or Removed, by its name: `sdk/tests/api_changes.py` compares the public headers
 with the last release's and fails on one that isn't.
 
+A name that only changed name says so in its entry, as "Renamed: `old` to `new`.": `janus migrate` writes those in a
+project by itself, and only lists the other entries of Changed and Removed.
+
 ## Unreleased
 
 ### Added
@@ -225,6 +228,21 @@ with the last release's and fails on one that isn't.
   `tests/bench/baseline.md` is its baseline, and `bench_still` has a frame of each scene for `janus check`.
 - `tests/mult_timing`, a console disc that times `mac.l` and `dmuls.l` with 0 to 3 other instructions after them
   (#954).
+- **`janus update`, `rollback`, `versions`, `use`, `pin` and `migrate`** (#43). `janus update --check` says whether
+  there is a newer release and what it changes; `janus update` downloads its package, checks its SHA-256 and leaves it
+  beside the one you have, which `janus rollback` goes back to. `--from <package>` does it with no network. The SDK,
+  the toolchains, the emulator, the tools and the skill move together. A project stays on the version
+  `janus-version.txt` names (`janus pin`), and `janus migrate` moves it: it writes the names that only changed name
+  and lists the rest with the lines that use it. A release from before this one has no `janus update`: unpack this one
+  by hand, once.
+- **gamemath: a 4-vector and a 4x4 matrix** (`gamemath/fix16/fix16_vec4.h`, `fix16_mat44.h`, #96): `fix16_vec4_add()`,
+  `_sub()`, `_scaled()`, `_dot()`, `_length()`, `_normalized()`; `fix16_mat44_identity()`, `_mat43_from()`,
+  `_transpose()`, `_mul()`, `_vec4_mul()`, `_pos3_mul()`.
+- satasset makes a model's levels of detail from the model: `--level-faces 100,66,28` (`LEVEL_FACES 100 66 28` in
+  `saturn_add_asset` and `saturn_asset_file`) gives a mesh of that many faces at most for each count, on the model's
+  own points, characters and light, and the `mesh_levels_t` that `render_levels_xform` takes, each level from the size
+  at which it is `--level-error` dots (`LEVEL_ERROR`, 1) off the model; a count the model can't get to fails the build
+  and says the fewest (#1015)
 
 ### Changed
 
@@ -445,6 +463,11 @@ with the last release's and fails on one that isn't.
   model came out squashed (#699)
 - satasset's glTF reader: an offset or a length that is negative, a fraction or too large for its buffer is refused by
   name; one that wrapped was read outside the buffer (#957)
+- `time()`, `gettimeofday()`, `timespec_get()` and `clock_gettime(CLOCK_REALTIME)` in a program that doesn't read the
+  pads wait for the SMPC once a second instead of every field: `CLOCK_MONOTONIC` carries the RTC's seconds between.
+  The first second still asks every field (#1012).
+- The same calls give the clock `smpc_rtc_settime_call()` has just set, where they gave the old one for up to 16 ms
+  (#1012).
 
 ## 0.1.0 (20-12-2026)
 

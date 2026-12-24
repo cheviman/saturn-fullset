@@ -16807,3 +16807,61 @@ and sprite-end handlers are SGL's insides: no program sees them. The writes a pr
   game's size go with them (title, water, voice: 26 to 94 ms).
 - **The native's multiplier, by mult_timing (#954)**: 4 cycles a `mac.l` or `dmuls.l` with 0 to 3 instructions after it,
   and 1 more a `mac.l` at 4n + 2, but one the loop's BF/S follows. //? The console's: not measured; the disc is for it.
+
+### janus update: releases side by side, one line says which (#43, 24-12-2026)
+
+- **One package is the unit.** The SDK, the toolchains, the emulator, the tools and the skill are built and tested
+  together, so they are updated together. No piece has a version of its own.
+- **A version's folder is never changed.** `janus-<version>-<platform>/` is unpacked in `janus-current/part/`, checked, and
+  moved to its place; one rename of `janus-current/current.txt` makes it the current one (its second line is the one
+  before: `rollback`). A cut leaves the old line. The test cuts it at each step (`JANUS_UPDATE_CUT`), by ending the process:
+  a power cut isn't measured. `//?`
+- **The launchers in `janus-current/bin` are written once and never replaced:** Windows can't write over a program that runs.
+- **What the SHA-256 protects from, and what it doesn't.** `janus-release.json` holds each package's size and SHA-256, and
+  nothing of a package is opened before they match: a cut or damaged download, a proxy's altered one, a package copied by
+  hand. **Not from whoever holds the GitHub account or the release**: the sums come from the same place as the package.
+  Only a signature would, with a private key kept outside GitHub. **Open, Sebas's:** whether to sign, and who holds the key.
+- **An archive's names are ASCII that Windows can hold**, under the package's one top folder; links only in the tar.xz, to
+  inside. No name twice, letter case apart (a tar's two plain files that differ only in case are allowed: Linux's
+  toolchain may have them). Then the tree is checked against MANIFEST.json: size, SHA-256, nothing over.
+- **Flushed once, not a file at a time:** `FlushFileBuffers` on each of 6,000 files took over 10 minutes; each file is now
+  written out without waiting (`NtFlushBuffersFileEx`, no sync) and the last one flushed: 133 s for the whole update.
+- **A project is pinned** (`janus-version.txt`) by `janus new`, so an update never changes what a project builds with.
+- **`migrate` reads the changelog,** not a list of its own: Changed and Removed, already held by `api_changes.py`. Only an
+  entry that says "Renamed:" is written, outside comments and strings; the rest is listed with the lines that use it.
+
+### sh4zam's fixed-point API (#96, 24-12-2026)
+
+- **`shz_fixed.h`, in the fork, over gamemath:** 213 calls, `shz_fx_`, the float API's shape on 16.16. In C its vectors
+  are gamemath's types; in C++, plain structs of the same layout (gamemath's are classes there). Angles are sh4zam's
+  own `uint16_t`, 65536 a turn. Left out: powers, logarithms, hyperbolics, random numbers, `_fsrra` and XMTRX.
+- **Each call's tolerance is written before it** in steps of 1/65536, and `shz_fixed_test.c` holds it to that against cglm.
+  Where it isn't one rounding, it is the worst of a million rounds on the PC and a quarter more. Inputs within 4.0, vectors
+  of 1.0 and up: outside, the steps are the same and the relative error isn't.
+- **The sines are `fix16_sincos_trunc`:** `fix16_sincos` has 1024 steps a turn and left every turn 375 steps from cglm's.
+- **cglm's slerp isn't the reference near 1.0:** `glm_quat_slerp` gives its first quaternion whole once its float dot
+  reaches 1.0, up to 324 steps from a double's slerp, where ours is within 8. Over a dot of 0.9995 the test takes cglm's
+  lerp, normalised, which is 0.04 steps from the double's.
+- **Measured on the native, 24-12-2026** (microseconds a call, fixed against soft float, by `clock_gettime`; the console's
+  aren't measured `//?`): product 0.38 / 14.0, quotient 0.35 / 75.1, root 3.57 / 67.4, 1.0 over a root 21.7 / 47.0, sine and
+  cosine 1.32 / 1100, unit 3-vector 12.7 / 157, quaternion product 14.7 / 448, slerp 52.0 / 2055, 4x4 product 25.5 / 1775, 4x4 by
+  a 4-vector 6.97 / 445. `shz_fx_inv_sqrt` is the slow one: its root is of 64 bits.
+
+### The variable interval costs the split's hand-off nothing: dual.py --pad counted starts for jobs (#600, #890) (24-12-2026)
+- `--pad` failed (+2.86%) once dual.c called `vdp1_sync_interval_set(-1)`: it multiplied the pad by the slave's starts, and each job has one pad. The slave counts no start for a job it takes by looking before its notification (`_slave_look`, #992) or right after another, and the interval only moves where in the frame the steps fall: 125 starts of 128 jobs. The wait was 22,408 to 22,491 us in every step, with 3 starts or 4, and is 0.40% over its four pads.
+- It counts the slave's jobs now, in the record since then. Fails on the costs disc, on a pad 2% long (+2.45%) and with one pad in 32 missing (-2.75%); passes with the frame's work 300, 900 and 1,500 ticks later.
+
+### time() carries the RTC's second by bounds on its next change (#1012) (24-12-2026)
+- The SMPC gives whole seconds and an ask costs up to a field, so the phase of the second has to be learned: each answer, read between two times of CLOCK_MONOTONIC, bounds the next change, and a call asks only inside the bounds. One wait a second in a loop, 3 to 8 ms, where there were 49 to 54 a second, 142 to 191 ms.
+- Until it has seen one change a program still asks every field, a second at most. The alternative, counting whole seconds from the first answer, is up to a second late for the whole run: not taken.
+- Dropped when the FRT's count starts again, the CPU's clock changes or the RTC is set, and after 2 s. `//?` The bounds widen by 1 in 1,024: the RTC's crystal against the CPU's isn't measured on the console.
+- GimbalTests_49_51: 4,897 frames to 2,955, none waiting now; the rest is libGimbal's logging.
+
+### satasset makes a model's levels of detail (#1015, 24-12-2026)
+
+- **#1015, levels of detail made by satasset: whole quads go, corners never.** The VDP1 draws a picture as a character on four corners, so a textured face can't lose one without its picture being squashed into the other three. The changes are those of Daniels et al. 2008 (a chord of quads taken out, a quad closed along a diagonal), priced by Garland and Heckbert's quadrics (1997) with points going only onto other points; triangles close an edge, and a quad with no picture does too when nothing else can go. Written from what the papers describe; no program's code was read. A textured face left has its whole picture on corners that moved, so a wall of bricks has fewer, larger bricks: that is given up on purpose.
+- **A chord of textured faces ends at the first face with no picture,** which becomes a triangle. Going on through it, the chord of a cask's stave went over both lids, was the dearest change there was, and the last levels lost their staves and kept the lids: the cask's level of 22 faces was a lid alone, 15.4 units off; it is now 24 faces of staves, hoops and lid, 5.8 off.
+- **How far a level is "off" goes by what is drawn, not by where the points went:** the farthest any of the model's points is from the nearest face left with the same material and character. Counting the way a repeated picture slides gave sizes too small to use. So sliding and stretching of a repeated picture, and the light between corners, are not in the number; `mesh_levels.c` says so.
+- **A level's size is 2 r error / off,** r the radius of the model's sphere, by which `render_levels_pick` has its size, rounded down and always under the level before's; the last level is drawn however far. The error is 1 dot by default, a choice, and the margin an eighth, as in #705.
+- **All the levels are in the finest's arrays,** and their points in the order the coarsest uses them, so each mesh is of the first ones of one array: a level costs its polygons, normals and attributes, and a Gouraud table where its light came out new. `tlist_mesh_place` then places them all in one call, with `<SYMBOL>_LEVELS_POLYGONS`.
+- **A count is "at most",** since a row goes together: 100, 66 and 28 give 92, 66 and 24 on the test's cask. A count under the fewest is refused and not rounded up, so nobody believes in a level that isn't there. 4096 faces a model at most: the run looks at every face for each change, and the slowest model tried of that size took 17 s.

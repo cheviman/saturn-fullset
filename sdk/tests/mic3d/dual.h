@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
  *                  measured, and mic3d_dual_costs' hand-off costs (#328). The one source for dual.c and dual.py,
  *                  which reads it.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.1: the deferred faces' scenes, #884);
+ *    Modified:     24-12-2026 (0.3.2: the slave's jobs in the costs, beside its starts, #600);
+ *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.1: the pad from the master's wait on, #600);
  *                  08-12-2026
  *    Author:       Sebastian Toyos
@@ -109,13 +110,16 @@
 //	  DUAL_C_SLAVE_PURGE	the slave purging its jobs' argument blocks (its FRT)
 //	  DUAL_C_START		the slave's starts, from the master's notification (its FRT)
 //	  DUAL_C_STARTS		how many starts
+//	  DUAL_C_JOBS		the jobs the slave did: more than its starts, as a job it takes by looking, before its
+//				notification comes, or right after another has no start (cpu_job.c's _slave_entry, #992)
 #define DUAL_W_COSTS		DUAL_RECORD_WORDS
 #define DUAL_C_WAIT		0
 #define DUAL_C_MASTER_PURGE	1
 #define DUAL_C_SLAVE_PURGE	2
 #define DUAL_C_START		3
 #define DUAL_C_STARTS		4
-#define DUAL_COSTS_WORDS	5
+#define DUAL_C_JOBS		5
+#define DUAL_COSTS_WORDS	6
 // Then one word: the master's ticks for dual.c's DUAL_PURGE_REPS times render.c's purges of a mesh's slave half.
 #define DUAL_W_PURGE		(DUAL_W_COSTS + DUAL_STEPS * DUAL_COSTS_WORDS)
 // mic3d_dual_costs_pad, the control: after each job it runs, the slave waits until the master waits for that job, then

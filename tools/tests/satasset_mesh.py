@@ -6,10 +6,11 @@
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
                   satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py; the light (#957)
-                  through satasset_mesh_light.py.
-    Version:      0.9.0
+                  through satasset_mesh_light.py; the levels of detail (#1015) through satasset_mesh_levels.py.
+    Version:      0.10.0
     Created:      21-11-2026
-    Modified:     24-12-2026 (0.9.0: the light a model carries, satasset_mesh_light.py, #957)
+    Modified:     24-12-2026 (0.10.0: the levels of detail, satasset_mesh_levels.py, #1015)
+                  24-12-2026 (0.9.0: the light a model carries, satasset_mesh_light.py, #957)
                   24-12-2026 (0.8.0: the cases without --optimize, and satasset_mesh_optimize.py's, #699)
                   24-12-2026 (0.7.0: the colour modes, satasset_mesh_colors.py, #704)
                   24-12-2026 (0.6.0: the mesh's bounding sphere, #870)
@@ -862,11 +863,14 @@ def _bound_cases(run, tmp, fails):
 
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
+	import satasset_mesh_levels
 	import satasset_mesh_light
 	import satasset_mesh_optimize
-	# The faces paired and merged (#699), a textured glTF, and a model's light (#957), each against its own reference.
+	# The faces paired and merged (#699), a textured glTF, a model's light (#957) and its
+	# levels of detail (#1015), each against its own reference.
 	fails = satasset_mesh_optimize.check(run, tmp) + satasset_gltf.check_optimized(run, tmp)
 	fails += satasset_mesh_light.check(run, tmp)
+	fails += satasset_mesh_levels.check(run, tmp)
 	# The rest is the mesh with a face for each of the file's, which this module's reference writes byte for byte.
 	satasset = run
 

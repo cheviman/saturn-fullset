@@ -2,9 +2,9 @@
 # Description:  sdk/tests/asset_disc.py's project (#913): the same sources converted twice, linked into the program
 #               (saturn_add_asset) and as files of its disc (saturn_asset_file), in every format a file can have, two of
 #               them packed; and the control, the same program that damages what it reads.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      24-12-2026
-# Modified:     24-12-2026 (0.4.0: a mesh with groups of lamps, #1010); 24-12-2026 (0.3.0: a mesh that carries its light, #957); 24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
+# Modified:     24-12-2026 (0.5.0: a mesh with levels of detail, #1015); 24-12-2026 (0.4.0: a mesh with groups of lamps, #1010); 24-12-2026 (0.3.0: a mesh that carries its light, #957); 24-12-2026 (0.2.0: a mesh with lookup tables and a colour bank, #704)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/overlay is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -35,6 +35,7 @@ set(_assets
 	"colors|COLORS.MSH|tests/mic3d/texture_colors.obj|FORMAT mesh COLORS 16 COLORS_MATERIAL window 256"
 	"lit|LIT.MSH|tests/mic3d/baked_vertex.gltf|FORMAT mesh"
 	"lamps|LAMPS.MSH|tests/mic3d/lamps_room.obj|FORMAT mesh COLORS 16 LAMPS ${SATURN_SDK}/tests/mic3d/lamps_room.txt"
+	"cask|CASK.MSH|tests/mic3d/reduce_cask.obj|FORMAT mesh LAMPS ${SATURN_SDK}/tests/mic3d/reduce_cask.txt LEVEL_FACES 100 66 28 LEVEL_ERROR 2"
 	"tone16|TONE16.PCM|samples/pcm/tone16.wav|FORMAT pcm"
 	"tone8|TONE8.PCM|samples/pcm/tone8.wav|USE effect"
 	"tune|TUNE.SNG|tests/song/song.mid|FORMAT song SOUNDFONT ${SATURN_SDK}/tests/song/song.sf2"

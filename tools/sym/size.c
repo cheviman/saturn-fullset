@@ -784,7 +784,7 @@ static bool asset_add(report_t *r, const char *format, const char *symbol, const
 	for (size_t i = 0; i < sizeof(ASSET_ARRAYS) / sizeof(ASSET_ARRAYS[0]); i++) {
 		const asset_array_t *a = &ASSET_ARRAYS[i];
 		char name[ASSET_NAME_SIZE];
-		uint32_t size;
+		uint32_t size = 0;
 
 		if (strncmp(format, a->format, strlen(a->format)) != 0)
 			continue;
@@ -867,7 +867,7 @@ static bool manifest_read(report_t *r, const char *path) {
 		} else if (count == 4 && strcmp(fields[0], "file") == 0) {
 			ok = asset_add(r, fields[1], fields[2], fields[3]);
 		} else if (count == 3 && strcmp(fields[0], "disc") == 0) {
-			uint32_t size;
+			uint32_t size = 0;
 
 			ok = disc_size(r, fields[2], &size);
 			if (ok) {

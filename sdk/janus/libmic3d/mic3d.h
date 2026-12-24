@@ -517,8 +517,9 @@ extern const mesh_t *render_levels_pick(const mesh_levels_t *levels,
   const fix16_mat43_t *world_matrix, uint8_t *level);
 /** Transforms and draws the level of detail a model takes at its distance
  * (render_levels_pick), or nothing under its last level's dots (#705). The
- * levels are meshes of the program's, such as satasset's of two or three
- * versions of a model, in the same axes
+ * levels are meshes of the program's, in the same axes: satasset's of two or
+ * three versions of a model, or the ones it makes of one (LEVEL_FACES, #1015),
+ * which come in a mesh_levels_t
  *
  * @param levels The model's levels, the finest first; the finest's mesh must have a sphere.
  * @param world_matrix The model's world transformation matrix; must not be NULL.

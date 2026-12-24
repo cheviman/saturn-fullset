@@ -2,9 +2,9 @@
 	Name:         gamemath.md
 	Description:  gamemath's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      17-12-2026
-	Modified:     17-12-2026
+	Modified:     24-12-2026 (0.2.0: the 4-vector and the 4x4 matrix, #96)
 	Author:       Sebastian Toyos
 -->
 
@@ -98,6 +98,16 @@ divider, which an interrupt handler must not).
 - `fix16_vec3_cross_mag(v0, v1)` — |v0 × v1|², no root; saturates at `INT32_MAX`.
 - `fix16_vec3_str(v0, buffer, decimals)` — format "(x,y,z)"; returns length.
 
+## 4D Vector (fix16_vec4_t)
+
+- `FIX16_VEC4(x, y, z, w)` — a vector from four constants (C only).
+- `fix16_vec4_set(x, y, z, w, *result)` — set components.
+- `fix16_vec4_add(v0, v1, *result)` / `fix16_vec4_sub(v1, v0, *result)` — component-wise sum; v1 − v0.
+- `fix16_vec4_scaled(scalar, v, *result)` — scale; result may be v.
+- `fix16_vec4_inline_dot(a, b)` / `fix16_vec4_dot(v0, v1)` — dot product, four `mac.l`, rounded down once; inline, or a call.
+- `fix16_vec4_length(v0)` — length for any fix16 vector; saturates at `INT32_MAX`.
+- `fix16_vec4_normalized(v0, *result)` — unit vector, within one step; result may be v0. **Uses DIVU, not from interrupts.**
+
 ## 3×3 Matrix (fix16_mat33_t)
 
 - `fix16_mat33_zero(m0)` — set all elements to zero.
@@ -146,6 +156,18 @@ divider, which an interrupt handler must not).
 - `fix16_mat43_z_rotation_set(rz, *result)` — standalone Z rotation.
 - `fix16_mat43_rotation_set(rx, ry, rz, *result)` — combined rotation.
 - `fix16_mat43_str(m0, buffer, decimals)` — format rotation + translation; returns length.
+
+## 4x4 Matrix (fix16_mat44_t)
+
+A projection, or any matrix whose last row isn't 0 0 0 1; `fix16_mat43_t` is faster for the rest. Every result may be
+an operand.
+
+- `fix16_mat44_identity(*m0)` — identity.
+- `fix16_mat44_mat43_from(m0, *result)` — a 4x3 matrix with 0 0 0 1 below.
+- `fix16_mat44_transpose(m0, *result)` — transpose.
+- `fix16_mat44_mul(m0, m1, *result)` — m0 × m1, each element rounded down once.
+- `fix16_mat44_vec4_mul(m0, v, *result)` — matrix × 4-vector.
+- `fix16_mat44_pos3_mul(m0, v, *result)` — matrix × point (w = 1.0), into a `fix16_vec4_t` with its w.
 
 ## Matrix Stack & In-Place Transforms (fix16_mat43_stack_t)
 

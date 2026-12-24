@@ -4,9 +4,9 @@ Name:         api_changes.py
 Description:  What a release's programs would no longer find in the public headers of this tree, and whether
               CHANGELOG.md says so (#40): a program written on a release builds with the next one, or its changelog
               names what to change.
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     24-12-2026 (the changelog's renames, which janus migrate writes, #43)
 Author:       Sebastian Toyos
 
     python3 sdk/tests/api_changes.py [--since TAG] [--gcc PATH] [--out DIR] [--added]
@@ -29,8 +29,11 @@ Each break must be named in CHANGELOG.md above the reference's own heading, unde
 enough. From 1.0 on, a break also needs a new major version (the project's VERSION in sdk/CMakeLists.txt), and it
 fails without one.
 
---control: a pair of small headers, one change of each kind between them, must give those breaks and no other; and a
-changelog that names all but one must fail on that one.
+An entry there that says "Renamed: `old` to `new`" is written into a program by janus migrate (#43), so it has to be
+only that: old was in the release and isn't here, new is here, and they take the same arguments and give the same.
+
+--control: a pair of small headers, one change of each kind between them, must give those breaks and no other; a
+changelog that names all but one must fail on that one; and of five renames only the true one passes.
 """
 
 import argparse
@@ -299,6 +302,28 @@ def unnamed_breaks(breaks, changelog):
 		if not re.search(rf"(?<![\w.]){re.escape(b[1].split(' ')[-1])}(?!\w)", spans)]
 
 
+def wrong_renames(old, new, changelog):
+	"""[(old name, new name, what is wrong)] of the changelog's "Renamed: `old` to `new`" (project.c reads them so)."""
+	def find(side, name):
+		for kind in ("function", "macro", "enumerator", "type"):
+			for n in (name, f"struct {name}", f"union {name}", f"enum {name}"):
+				if n in side[kind]:
+					return kind, re.sub(rf"\b{re.escape(name)}\b", "", str(side[kind][n]))
+		return None
+	wrong = []
+	for before, after in re.findall(r"Renamed:\s*`(\w+)`\s*to\s*`(\w+)`", changelog):
+		was, now = find(old, before), find(new, after)
+		if was is None:
+			wrong.append((before, after, "the release has no such name"))
+		elif find(new, before) is not None:
+			wrong.append((before, after, "the old name is still there"))
+		elif now is None:
+			wrong.append((before, after, "there is no such new name"))
+		elif was != now:
+			wrong.append((before, after, "they aren't the same but for the name"))
+	return wrong
+
+
 def newer_part(changelog, version):
 	"""CHANGELOG.md's Changed and Removed sections above the heading of that version."""
 	m = re.search(rf"^## {re.escape(version)}\b", changelog, re.M)
@@ -370,6 +395,7 @@ extern int kept(int number, const box_t *a_box);
 extern int retyped(int a, int b);
 static inline int inlined(int a) { return a + 1; }
 extern int BECOMES_FUNCTION(int a);
+extern void new_function(void);
 """
 CONTROL_BREAKS = {("macro", "ARITY"), ("macro", "GONE_MACRO"), ("enumerator", "GONE_ENUMERATOR"),
 	("field", "box_t.retyped"), ("field", "box_t.gone"), ("field", "box_t.gone_in_union"),
@@ -401,7 +427,13 @@ def control(out, gcc, readelf):
 		("in_passing", "changed", "removed", "old")], newer_part(text, "0.1.0"))]
 	sections_ok = left_sections == ["in_passing", "old"]
 	print(f"{'ok  ' if sections_ok else 'FAIL'} only Changed and Removed since the release count: {left_sections} not named")
-	return 0 if got == CONTROL_BREAKS and left == ["gone_function"] and sections_ok else 1
+	renames = " ".join(f"Renamed: `{a}`\n  to `{b}`." for a, b in (("gone_function", "new_function"),
+		("gone_function", "nowhere"), ("retyped", "new_function"), ("GONE_MACRO", "new_function"), ("never", "new_function")))
+	wrong = [(a, b) for a, b, _ in wrong_renames(*sides, renames)]
+	renames_ok = wrong == [("gone_function", "nowhere"), ("retyped", "new_function"), ("GONE_MACRO", "new_function"),
+		("never", "new_function")]
+	print(f"{'ok  ' if renames_ok else 'FAIL'} of the five renames, wrong: {wrong}")
+	return 0 if got == CONTROL_BREAKS and left == ["gone_function"] and sections_ok and renames_ok else 1
 
 
 def main():
@@ -439,13 +471,16 @@ def main():
 	for b in breaks:
 		print(f"{'FAIL ' if b in missing else 'break'} {b[0]} {b[1]}: {b[2]}"
 			f"{', and CHANGELOG.md does not name it' if b in missing else ''}")
+	wrong = wrong_renames(old, new, newer_part(changelog, was))
+	for before, after, why in wrong:
+		print(f"FAIL  CHANGELOG.md's rename of {before} to {after}: {why}")
 	major = int(was.split(".")[0])
 	needs_major = bool(breaks) and major >= 1 and int(version.split(".")[0]) <= major
 	if needs_major:
 		print(f"FAIL  {len(breaks)} breaks since {tag} and the version is {version}: a break needs a new major version")
 	print(f"api_changes: {len(breaks)} breaks since {tag}, {len(missing)} not in CHANGELOG.md, {len(added)} new names, "
 		f"{time.monotonic() - start:.0f} s")
-	return 1 if missing or needs_major else 0
+	return 1 if missing or wrong or needs_major else 0
 
 
 if __name__ == "__main__":

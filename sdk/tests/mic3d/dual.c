@@ -6,9 +6,10 @@
  *                  for a console. Built as mic3d_dual_costs (#328), it also times the split's hand-off (cpu/job.h's
  *                  costs) and shows them on page 1. Its scene can be one whose faces the slave leaves to the master
  *                  (MIC3D_DUAL_SCENE, #884), and then it counts them.
- *    Version:      0.3.1
+ *    Version:      0.3.2
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.1: the deferred faces' scenes, #884);
+ *    Modified:     24-12-2026 (0.3.2: the record has the slave's jobs, #600);
+ *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.3: the control's pad starts when the master waits, #600);
  *                  24-12-2026 (0.2.2: one drawing a list, vdp1_sync_interval_set(-1), #890);
  *                  22-12-2026 (0.2.1: the workarea has no z_values, #955);
@@ -313,6 +314,7 @@ _frame_draw(uint32_t step, render_cpus_t cpus, uint32_t *master_ticks, uint32_t 
 		_frame_costs[DUAL_C_SLAVE_PURGE] = cpu_perf_ticks_get(cpu_jobs_cost_get(CPU_JOBS_COST_SLAVE_PURGE));
 		_frame_costs[DUAL_C_START] = cpu_jobs_slave_start_get(&starts);
 		_frame_costs[DUAL_C_STARTS] = starts;
+		_frame_costs[DUAL_C_JOBS] = cpu_jobs_count_get(CPU_JOBS_WORKER_SLAVE);
 	}
 #endif
 	// The command tables, then on over the Gouraud tables: one hash of both (dual.h).

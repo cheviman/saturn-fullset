@@ -3,13 +3,14 @@
  *    Description:  The clocks picolibc asks the system for (#498): gettimeofday and CLOCK_REALTIME read the SMPC's
  *                  RTC, CLOCK_MONOTONIC the FRT of the CPU that asks; clock_getres says what each one resolves;
  *                  times, which clock() calls, counts that same FRT
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      08-12-2026
  *    Modified:     08-12-2026
  *                  13-12-2026 (no _GNU_SOURCE: Janus has _POSIX_MONOTONIC_CLOCK, #565)
  *                  13-12-2026 (0.2.0: times, so picolibc's clock() links and has a time, #564)
  *                  13-12-2026 (the console's INTBACK timing in the comments, #744)
  *                  21-12-2026 (0.3.0: with the display off the window is found on VCNT, not EAGAIN, #566)
+ *                  24-12-2026 (0.4.0: CLOCK_MONOTONIC carries the RTC's seconds between two asks, #1012)
  *    Author:       Sebastian Toyos
  *
  *    picolibc's time() calls gettimeofday, its timespec_get() and timespec_getres() call clock_gettime and
@@ -20,11 +21,13 @@
  *    battery (ST-169-R1, 2.5). A program that reads the pads has it with every frame's INTBACK (smpc_peripheral.c),
  *    and these calls take the newest one, at most a frame or two old; one that doesn't has no INTBACK going out, so
  *    these calls ask the SMPC for its status themselves, in the window ST-169-R1 gives an INTBACK, which costs up to
- *    a frame's wait, and give that answer again for the rest of the frame by CLOCK_MONOTONIC (which then takes the
- *    FRT's overflow interrupt, as below). With the display off the window is found on the V counter, which counts on
- *    with DISP 0 (#416, #566: the console answers that INTBACK). It moves a second
- *    at a time: tv_usec and tv_nsec are 0. The RTC has no time zone: its date and time are taken as UTC, as a
- *    system with no TZ takes its clock (picolibc's localtime and gmtime then give back the RTC's own fields).
+ *    a frame's wait, and carry the answer on by CLOCK_MONOTONIC (which then takes the FRT's overflow interrupt, as
+ *    below): the answers bound when the RTC's second changes, and only a call inside those bounds asks again (#1012).
+ *    A program that calls them in a loop asks every frame until it has seen one second change, and about once a
+ *    second from then on. With the display off the window is found on the V counter, which counts on with DISP 0
+ *    (#416, #566: the console answers that INTBACK). It moves a second at a time: tv_usec and tv_nsec are 0. The RTC
+ *    has no time zone: its date and time are taken as UTC, as a system with no TZ takes its clock (picolibc's
+ *    localtime and gmtime then give back the RTC's own fields).
  *
  *    The time between two moments: the FRT of the CPU that asks, which counts the CPU clock divided by 8, 32 or 128
  *    (TCR's CKS1-0, SH7604 hardware manual, 11.2.6, p. 302), extended by cpu_perf's count of its wraps
@@ -124,6 +127,16 @@
 // every line it writes.
 #define RTC_REUSE_NS		16000000ULL
 
+// How long CLOCK_MONOTONIC carries an RTC asked of the SMPC on before it is asked again whatever the bounds say (#1012).
+// A choice: a program that asks once a second or more keeps the bounds, and what the two clocks can come to differ by
+// (FRC written by the program, a second set past smpc_rtc_settime_call) is mended within it.
+#define RTC_CARRY_NS		(2 * NS_PER_SECOND)
+
+// How far the RTC's crystal and the CPU's may drift apart: 1 in 1024 of the time gone by, 2 ms over RTC_CARRY_NS.
+//? A choice, far over a quartz crystal's error: the console's two clocks haven't been measured against each other. More
+//? than this only makes a second change that much early or late until the next ask.
+#define RTC_DRIFT_SHIFT		10
+
 // The days before each month in a year that isn't a leap year.
 static const uint16_t _days_before_month[RTC_MONTH_MAX] = {
 	0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
@@ -141,11 +154,17 @@ typedef struct _monotonic {
 
 static _monotonic_t _monotonic[2];
 
-// The last RTC this CPU asked of the SMPC, and CLOCK_MONOTONIC's time on this CPU when it came (RTC_REUSE_NS).
+// The last RTC this CPU asked of the SMPC, in this CPU's CLOCK_MONOTONIC (#1012).
 typedef struct _rtc_asked {
 	bool valid;
+	// __smpc_rtc_sets when it was asked: a clock set since is another one
+	uint32_t sets;
+	// When it came, and its second
 	uint64_t at_ns;
-	smpc_time_t bcd;
+	time_t seconds;
+	// The RTC goes on to the next second between these two
+	uint64_t next_early_ns;
+	uint64_t next_late_ns;
 } _rtc_asked_t;
 
 static _rtc_asked_t _rtc_asked[2];
@@ -207,8 +226,11 @@ _frt_count(uint32_t *waited, uint16_t *last)
 //? next makes it look as long as the handler: TVSTAT's taken for the display off, and the V counter's for EAGAIN.
 //? A program's own SMPC commands from the other CPU or from an interrupt handler raised past the window's mask meet
 //? this one only through SF, as any two of its commands do.
+//
+// *timed is whether CLOCK_MONOTONIC counts, and then *issued_ns and *ended_ns are its times just before the INTBACK went
+// out and after it ended: the RTC was read between them.
 static int
-_rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
+_rtc_ask(smpc_time_t *bcd, uint16_t count_1ms, bool *timed, uint64_t *issued_ns, uint64_t *ended_ns)
 {
 	volatile uint8_t * const sf = (volatile uint8_t *)SMPC(SF);
 	const uint32_t limit = RTC_WAIT_MS * count_1ms;
@@ -265,6 +287,8 @@ _rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
 			}
 
 			if ((vcount ? __vdp2_tvmd_vcount_blank() : vdp2_tvmd_vblank_in()) && ((*sf & SMPC_SF_BUSY) == 0)) {
+				*timed = _monotonic_ns(issued_ns);
+
 				smpc_smc_intback_call(INTBACK_IREG0_STATUS, INTBACK_IREG1_STATUS);
 
 				uint32_t ran = 0;
@@ -275,6 +299,9 @@ _rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
 				}
 
 				const bool ended = ((*sf & SMPC_SF_BUSY) == 0);
+
+				*timed = *timed && _monotonic_ns(ended_ns);
+
 				const uint8_t oreg0 = MEMORY_READ(8, OREG(0));
 				const uint8_t oreg3 = MEMORY_READ(8, OREG(3));
 
@@ -302,6 +329,114 @@ _rtc_ask(smpc_time_t *bcd, uint16_t count_1ms)
 	return EAGAIN;
 }
 
+// The RTC's fields as seconds since the epoch, or false with errno EIO when they are no date.
+static bool
+_rtc_bcd_seconds(const smpc_time_t *bcd, time_t *seconds)
+{
+	smpc_time_dec_t dec;
+
+	smpc_rtc_time_bcd_from(bcd, &dec);
+
+	if ((dec.month < 1) || (dec.month > RTC_MONTH_MAX) || (dec.day < 1) || (dec.day > RTC_DAY_MAX) ||
+	    (dec.hours > RTC_HOURS_MAX) || (dec.minutes > RTC_MINUTES_MAX) || (dec.seconds > RTC_SECONDS_MAX)) {
+		errno = EIO;
+		return false;
+	}
+
+	int64_t days = _days_to_year(dec.year) + _days_before_month[dec.month - 1] + (dec.day - 1);
+
+	if ((dec.month > 2) && _leap(dec.year)) {
+		days++;
+	}
+
+	*seconds = (time_t)((days * SECONDS_PER_DAY) + (dec.hours * SECONDS_PER_HOUR) +
+	    (dec.minutes * SECONDS_PER_MINUTE) + dec.seconds);
+
+	return true;
+}
+
+// The RTC's second now, from this CPU's last ask and the time gone by, or false when it has to be asked: there is none,
+// it is too old, or the second may be changing now. An answer younger than RTC_REUSE_NS is given again even then.
+static bool
+_rtc_carried(time_t *seconds)
+{
+	const uint8_t level = cpu_intc_mask_get();
+	uint64_t now_ns;
+	bool carried = false;
+
+	// Masked: a handler of this CPU that asks the time changes the bounds.
+	cpu_intc_mask_set(INTC_MASK_ALL);
+
+	const _rtc_asked_t * const asked = &_rtc_asked[cpu_dual_executor_get()];
+
+	// Before asked is read: a count that starts again makes it no longer valid.
+	const bool counts = _monotonic_ns(&now_ns);
+
+	if (counts && asked->valid && (asked->sets == __smpc_rtc_sets) && ((now_ns - asked->at_ns) < RTC_CARRY_NS)) {
+		const uint64_t age_ns = now_ns - asked->at_ns;
+		const uint64_t drift_ns = age_ns >> RTC_DRIFT_SHIFT;
+		uint64_t early_ns = asked->next_early_ns;
+		uint64_t late_ns = asked->next_late_ns;
+		time_t now = asked->seconds;
+
+		// The seconds that have gone by for sure, one a turn and RTC_CARRY_NS at most
+		while (now_ns >= (late_ns + drift_ns)) {
+			now++;
+			early_ns += NS_PER_SECOND;
+			late_ns += NS_PER_SECOND;
+		}
+
+		if (((now_ns + drift_ns) < early_ns) || (age_ns < RTC_REUSE_NS)) {
+			*seconds = now;
+			carried = true;
+		}
+	}
+
+	cpu_intc_mask_set(level);
+
+	return carried;
+}
+
+// Keeps an answer of the SMPC's: seconds, read between issued_ns and ended_ns. The RTC goes on to the next second after
+// the first and at most a second after the second, and what the asks before knew narrows that, unless they disagree: the
+// clock was set, or CLOCK_MONOTONIC lost some time.
+static void
+_rtc_carry_set(time_t seconds, uint32_t sets, uint64_t issued_ns, uint64_t ended_ns)
+{
+	const uint8_t level = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(INTC_MASK_ALL);
+
+	_rtc_asked_t * const asked = &_rtc_asked[cpu_dual_executor_get()];
+	uint64_t early_ns = issued_ns;
+	uint64_t late_ns = ended_ns + NS_PER_SECOND;
+
+	if (asked->valid && (asked->sets == sets) && (seconds >= asked->seconds) && (ended_ns >= asked->at_ns)) {
+		const uint64_t gone_ns = (uint64_t)(seconds - asked->seconds) * NS_PER_SECOND;
+		const uint64_t drift_ns = (ended_ns - asked->at_ns) >> RTC_DRIFT_SHIFT;
+		const uint64_t known_early_ns = asked->next_early_ns + gone_ns;
+		const uint64_t known_late_ns = asked->next_late_ns + gone_ns + drift_ns;
+
+		if ((known_early_ns < (late_ns + drift_ns)) && (early_ns < known_late_ns)) {
+			if (known_early_ns > (early_ns + drift_ns)) {
+				early_ns = known_early_ns - drift_ns;
+			}
+			if (known_late_ns < late_ns) {
+				late_ns = known_late_ns;
+			}
+		}
+	}
+
+	asked->sets = sets;
+	asked->at_ns = ended_ns;
+	asked->seconds = seconds;
+	asked->next_early_ns = early_ns;
+	asked->next_late_ns = late_ns;
+	asked->valid = true;
+
+	cpu_intc_mask_set(level);
+}
+
 // The RTC's date and time as seconds since the epoch, or false with errno: EAGAIN when it couldn't be read within
 // RTC_WAIT_MS, EIO when it holds no date.
 static bool
@@ -315,24 +450,32 @@ _rtc_seconds(time_t *seconds)
 	smpc_rtc_latest_t latest = __smpc_rtc_latest_get(&bcd);
 
 	if (latest == SMPC_RTC_LATEST_NONE) {
-		// Given again while it is younger than RTC_REUSE_NS by this CPU's CLOCK_MONOTONIC; with no monotonic clock
-		// (the FRT on the external clock) every call asks.
-		_rtc_asked_t * const asked = &_rtc_asked[cpu_dual_executor_get()];
-		uint64_t now_ns;
-
-		if (asked->valid && _monotonic_ns(&now_ns) && ((now_ns - asked->at_ns) < RTC_REUSE_NS)) {
-			bcd = asked->bcd;
-		} else {
-			const int error = (count_1ms != 0) ? _rtc_ask(&bcd, count_1ms) : EAGAIN;
-
-			if (error != 0) {
-				errno = error;
-				return false;
-			}
-
-			asked->bcd = bcd;
-			asked->valid = _monotonic_ns(&asked->at_ns);
+		// With no monotonic clock (the FRT on the external clock) nothing is carried and the ask fails: its waits
+		// count the same FRT.
+		if (_rtc_carried(seconds)) {
+			return true;
 		}
+
+		const uint32_t sets = __smpc_rtc_sets;
+		bool timed = false;
+		uint64_t issued_ns = 0;
+		uint64_t ended_ns = 0;
+		const int error = (count_1ms != 0) ? _rtc_ask(&bcd, count_1ms, &timed, &issued_ns, &ended_ns) : EAGAIN;
+
+		if (error != 0) {
+			errno = error;
+			return false;
+		}
+
+		if (!_rtc_bcd_seconds(&bcd, seconds)) {
+			return false;
+		}
+
+		if (timed) {
+			_rtc_carry_set(*seconds, sets, issued_ns, ended_ns);
+		}
+
+		return true;
 	} else {
 		// The collection's first INTBACK: on the master only while the SMPC's interrupt can be taken; the slave
 		// waits for the master's.
@@ -357,26 +500,7 @@ _rtc_seconds(time_t *seconds)
 		}
 	}
 
-	smpc_time_dec_t dec;
-
-	smpc_rtc_time_bcd_from(&bcd, &dec);
-
-	if ((dec.month < 1) || (dec.month > RTC_MONTH_MAX) || (dec.day < 1) || (dec.day > RTC_DAY_MAX) ||
-	    (dec.hours > RTC_HOURS_MAX) || (dec.minutes > RTC_MINUTES_MAX) || (dec.seconds > RTC_SECONDS_MAX)) {
-		errno = EIO;
-		return false;
-	}
-
-	int64_t days = _days_to_year(dec.year) + _days_before_month[dec.month - 1] + (dec.day - 1);
-
-	if ((dec.month > 2) && _leap(dec.year)) {
-		days++;
-	}
-
-	*seconds = (time_t)((days * SECONDS_PER_DAY) + (dec.hours * SECONDS_PER_HOUR) +
-	    (dec.minutes * SECONDS_PER_MINUTE) + dec.seconds);
-
-	return true;
+	return _rtc_bcd_seconds(&bcd, seconds);
 }
 
 // CLOCK_MONOTONIC on this CPU, in nanoseconds; false when its FRT counts the external clock, which has no time.
@@ -404,6 +528,9 @@ _monotonic_ns(uint64_t *ns)
 	//? A program that takes the OVI or resets FRC loses CLOCK_MONOTONIC's time since its last read. cpu_perf has the
 	// same rule (cpu/perf.h), which a program that measures already follows.
 	if (!cpu_perf_counting()) {
+		// The RTC's seconds can't be carried over the time lost (#1012).
+		_rtc_asked[cpu_dual_executor_get()].valid = false;
+
 		cpu_perf_init();
 		m->count = __cpu_perf_count_wide_get();
 		m->hz = __cpu_perf_clock_hz_get();
@@ -414,6 +541,9 @@ _monotonic_ns(uint64_t *ns)
 	const uint32_t hz = __cpu_perf_clock_hz_get();
 
 	if (hz != m->hz) {
+		// The ticks since the last read are counted at the new clock, and some ran at the old one (#1012).
+		_rtc_asked[cpu_dual_executor_get()].valid = false;
+
 		m->hz = hz;
 		m->remainder = 0;
 	}
