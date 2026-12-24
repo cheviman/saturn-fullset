@@ -4103,14 +4103,16 @@ asks, from 0 at its first read, in nanoseconds at the CPU clock in force (which 
 as `cpu_perf` does); `clock_getres` gives 1 s and one FRT tick. `clock()` is that count in microseconds
 (`CLOCKS_PER_SEC` 1,000,000, picolibc's), through Janus's `times()` (#564). A program that reads the pads has the RTC from every
 frame's INTBACK; one that doesn't has `time()` ask the SMPC for its status in the window ST-169-R1 gives an INTBACK
-(300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, whose answer it gives again for the rest of the
-frame. With the display off TVSTAT shows no V-BLANK-IN, so `time()` finds the window on the V counter, as
+(300 us after V-BLANK-IN to V-BLANK-OUT), a wait of up to a frame, and carry the answer on by `CLOCK_MONOTONIC`: a
+loop of `time()` calls waits every frame until it has seen one of the RTC's seconds change, and once a second from then
+on (#1012). With the display off TVSTAT shows no V-BLANK-IN, so `time()` finds the window on the V counter, as
 `vdp2_tvmd_vblank_in_next_wait` does; the console's SMPC answers that INTBACK (#566). `CLOCK_MONOTONIC` needs
 no feature macro: Janus's `sys/cdefs.h` defines `_POSIX_MONOTONIC_CLOCK`, which picolibc's `time.h` shows it for
 (#565); a strict C11 program asks for POSIX with `_POSIX_C_SOURCE`, as on any system. The check,
 [`tests/clocks`](tests/clocks), against the emulator's RTC: the first `time()` within the frames its line left in,
 the other calls against it and `gmtime` against Python's, the resolutions, an unsupported clock's `EINVAL`, the
-display off's time within 40 ms, the monotonic time between two of the RTC's seconds five apart within three
+display off's time within 40 ms, one wait a second at most in a loop of `time()` calls with the display off, the clock
+the program sets with `smpc_rtc_settime_call()` given at once, the monotonic time between two of the RTC's seconds five apart within three
 frames of 5 s (`--span` times another span), `clock()` between two monotonic reads at each end of that span, and
 `CLOCK_MONOTONIC` read from a file built as strict C11 (and compiled alone: without Janus's `sys/cdefs.h` it must not
 build), on a disc that asks the SMPC and one that reads the pads; the control,
@@ -4157,8 +4159,8 @@ must pass; a suite skipped whole fails the check. `GblBitViewTestSuite` used to 
 GblBitView only reads and writes bytes, so the fork runs it on the SH-2 too, with a case across a 32-bit word's end
 that a read by words would get wrong on a big-endian CPU (#503): the Saturn runs all 1126 of the host's cases. The
 host control is the fork's own CMake build with the host's compiler, threads off as well. The discs never turn the
-display on, so picolibc's `time()` and `timespec_get(TIME_UTC)` give `EAGAIN` (#498), and the test times printed
-are meaningless on the Saturn (GblTimer times with `TIME_UTC`, the RTC's whole seconds even with the display on).
+display on: `time()` finds its window on the V counter (#566). The test times printed are whole seconds, as GblTimer
+times with `TIME_UTC`, which is the RTC's.
 The scenario gets argc 0 and an argv holding only NULL from Janus's start (#499). The control is the range that holds
 `GblHashTestSuite` built with `LIBGIMBAL_CONTROL=ON`, which puts back the plain unaligned load; only
 `GblHashTestSuite_murmur_` changes (0x320 to 0x2dc bytes), and the disc must stop with the CPU's address error inside

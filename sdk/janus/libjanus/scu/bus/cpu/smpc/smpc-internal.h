@@ -60,6 +60,10 @@ typedef enum smpc_rtc_latest {
 
 extern smpc_rtc_latest_t __smpc_rtc_latest_get(smpc_time_t *time);
 
+/* How many times smpc_rtc_settime_call has set the clock, uncached for both CPUs: time() carries a second it read on by
+ * CLOCK_MONOTONIC, but not past a clock set since (libc/sys/time.c, #1012). */
+extern volatile uint32_t __smpc_rtc_sets;
+
 /* SMEM1-4 as the last INTBACK status read them (smpc_peripheral.c), and whether one has (#38). */
 extern uint8_t __smpc_smem[SMPC_SMEM_SIZE];
 extern bool __smpc_smem_read;

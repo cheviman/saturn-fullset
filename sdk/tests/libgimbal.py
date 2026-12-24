@@ -5,9 +5,10 @@ Description:  libGimbal's own unit tests (GimbalTests) on the native emulator (#
               tests as the control: the Saturn discs, one per range of suites, must give the host's cases in the
               same order and with the same status, the control disc must stop inside GblHashTestSuite, and the ram
               disc says what libGimbal's type registry takes against the baseline.
-Version:      0.4.0
+Version:      0.4.1
 Created:      05-12-2026
-Modified:     24-12-2026 (0.4.0: the fork is the submodule tests/libgimbal/libgimbal unless --libgimbal, #845),
+Modified:     24-12-2026 (0.4.1: GimbalTests_49_51 has every disc's cap again, #1012),
+              24-12-2026 (0.4.0: the fork is the submodule tests/libgimbal/libgimbal unless --libgimbal, #845),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
@@ -56,12 +57,11 @@ from sci_out import parse_sci_out, read_cache
 # (lehmerDuplicate: 799,933 generations, some 18,400 frames) and then searches 9999 numbers for duplicates
 # (lehmerBenchmark); its last line leaves at frame 19,291 with the ODE, and FRAMES_LONG gives some 2200 more.
 # Why a generation takes that long is not measured. The ram discs are done by frame 691 with the ODE.
-# GblExceptionTestSuite's benchmark (GimbalTests_49_51) throws 4096 exceptions in 3,500 frames, and most of each is
-# time() waiting for a V blank to ask the SMPC in: 354,511 of 449,205 cycles in vdp2_tvmd_vcount_blank (the native's
-# --profile, frame 2500, 24-12-2026). These discs leave the display off, where time() failed at once before #566, and
-# libGimbal's logger asks the time for every line, those its filter drops too. The last line leaves at frame 4897.
+# GblExceptionTestSuite's benchmark (GimbalTests_49_51) throws 4096 exceptions, and libGimbal's logger asks the time for
+# each of its lines, those its filter drops too: 1,609 frames, and the disc's last line at 2955 (24-12-2026). While
+# time() waited for a V blank with the display off (#566 to #1012) they were 3,512 and 4897.
 FRAMES = 4380
-FRAMES_LONG = {"GimbalTests_48_48": 21680, "GimbalTests_49_51": 6120}
+FRAMES_LONG = {"GimbalTests_48_48": 21680}
 FRAMES_RAM = 1680
 # Each disc's last line, the runs stopping at the end of the frame it went out in, the frames above only caps (#621).
 # A range disc and the control end on the scenario's verdict (the fork's gimbal_test_scenario.c, through the logger's
