@@ -1,12 +1,13 @@
 /**
  *    Name:         shade.c
- *    Description:  libmic3d's faces lit flat and depth cued (#574): render_depth_cue_set, what a mesh's faces share
- *                  (__shade_mesh_begin), and each face's colour (__shade_face_color) and Gouraud table
+ *    Description:  libmic3d's faces lit flat and depth cued (#574): render_depth_cue_set, what a cued face's level takes
+ *                  (__shade_cue_update), and each face's colour (__shade_face_color) and Gouraud table
  *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     24-12-2026 (0.3.1: why a flat face's colour is a function apart, #625)
+ *    Modified:     24-12-2026 (0.4.0: the cue's sort lists worked out when they change, not every mesh, #698)
+ *                  24-12-2026 (0.3.1: why a flat face's colour is a function apart, #625)
  *                  21-12-2026 (0.3.0: a face's words given and returned, not in the pipeline, #928)
  *                  08-12-2026 (0.2.0: LIGHT_FLAT_RULE_ONE_LEVEL and render_depth_cue_shift_set, #580)
  *    Author:       Sebastian Toyos
@@ -42,6 +43,8 @@ render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count, fix16_t near, fix16_t
 	render->depth_cue_near = near;
 	render->depth_cue_far = far;
 	render->depth_cue_by_shift = false;
+
+	__shade_cue_update();
 }
 
 // The levels by a shift (#580): mic3d.h's, beside render_depth_cue_shift_set. VDP1 VRAM holds 2^16 tables of 8
@@ -69,25 +72,21 @@ render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near, uint32_t range_lo
 	render->depth_cue_by_shift = true;
 	render->depth_cue_range_log2 = range_log2;
 	render->depth_cue_levels_log2 = levels_log2;
+
+	__shade_cue_update();
 }
 
-// The sort lists of the depth cue's near and far distances, from the sort lists and the near and far planes as
-// they are for this mesh, and the levels a sort list is. Here, before _points_xform, the master's divider is free
-// (fix16_div is a DIVU division, cpu/divu.h).
+// The sort lists of the depth cue's near and far distances and the levels a sort list is, when the cue, the sort lists
+// or the near and far planes change: every mesh's are the same (#698).
 void
-__shade_mesh_begin(void)
+__shade_cue_update(void)
 {
 	render_t * const render = __state.render;
 
-	// The flat lit faces' normals: a mesh drawn lit flat must have them
-	assert(!RENDER_FLAG_TEST(FLAT_LIGHTING) || (render->mesh->polygon_normals != NULL));
-
-	if (!RENDER_FLAG_TEST(DEPTH_CUE)) {
+	// Before render_depth_cue_set or render_sort_depth_set there is nothing to work it out from
+	if ((render->depth_cue_count == 0) || (render->sort_count == 0)) {
 		return;
 	}
-
-	// render_depth_cue_set must come first: with no tables there is no CMDGRDA to give
-	assert(render->depth_cue_count != 0);
 
 	// A distance d in front of the eye is the view space depth -d (_sort_depth_update's -1 / (far - near))
 	const int32_t near_key = __render_depth_normalize(-render->depth_cue_near);

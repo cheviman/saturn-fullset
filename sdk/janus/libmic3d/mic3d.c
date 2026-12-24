@@ -50,4 +50,7 @@ mic3d_init(workarea_mic3d_t *workarea)
     __tlist_init();
     __light_init();
     __gst_init();
+
+    /* The light's pools are known only now */
+    __points_settings_update();
 }

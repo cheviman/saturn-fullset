@@ -15,6 +15,8 @@ camera_type_set(camera_type_t type)
     render_t * const render = __state.render;
 
     render->camera_type = type;
+
+    __points_settings_update();
 }
 
 void
@@ -26,6 +28,8 @@ camera_lookat(const camera_t *camera)
     fix16_mat43_t * const camera_matrix = render->camera_matrix;
 
     fix16_mat43_lookat(&camera->position, &camera->target, &camera->up, camera_matrix);
+
+    __cull_camera_changed(false);
 }
 
 void
@@ -44,12 +48,16 @@ camera_moveto(const camera_t *camera)
     camera_matrix->translation.x = -fix16_vec3_dot(m00, &camera->position);
     camera_matrix->translation.y = -fix16_vec3_dot(m01, &camera->position);
     camera_matrix->translation.z = -fix16_vec3_dot(m02, &camera->position);
+
+    __cull_camera_changed(false);
 }
 
 fix16_mat43_t *
 camera_matrix_get(void)
 {
     render_t * const render = __state.render;
+
+    __cull_camera_changed(true);
 
     return render->camera_matrix;
 }

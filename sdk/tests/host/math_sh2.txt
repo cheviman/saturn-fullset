@@ -29,6 +29,7 @@ fix16_vec3_cross 3201CF13
 fix16_quat 98145BCC
 fix16_mat33_rotation_create 1FB93D0B
 fix16_mat33_mul 49D7AB0E
+fix16_vec3_mat33_mul 49D7AB0E
 fix16_mat33_rotate 0DE4A657
 fix16_mat43_mul 6FD6AC84
 fix16_mat43_invert FEFE070A

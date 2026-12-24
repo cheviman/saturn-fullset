@@ -3,9 +3,10 @@
  *    Description:  libmic3d's cull of a whole mesh (#870, #702): render_mesh_xform asks it, with the mesh's bounding
  *                  sphere and its world matrix, whether anything of the mesh can be drawn, before a point is
  *                  transformed. Each test is a RENDER_CULL_* option (render_cull_set).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: what the occluders and the portals take, #702)
+ *    Modified:     24-12-2026 (0.3.0: what the quick test is told, #698);
+ *                  24-12-2026 (0.2.0: what the occluders and the portals take, #702)
  *    Author:       Sebastian Toyos
  */
 
@@ -32,7 +33,13 @@ void __cull_init(void);
 // near and far planes as the sort lists tell them. margin is the dots past a side its plane is at (OFF_MARGIN).
 void __cull_sides_update(uint32_t margin);
 void __cull_depth_update(void);
-// Whether anything of the mesh can be drawn with this world matrix, by the options on. Counts the mesh either way.
+// What the test every mesh pays takes of the options, the camera's type, the projection and the occluders and portals:
+// after any of them changes.
+void __cull_quick_update(void);
+// The camera's matrix was written, or, shared, the program has it to write at any time (camera_matrix_get).
+void __cull_camera_changed(bool shared);
+// Whether anything of the mesh can be drawn with this world matrix, by the options on. Counts the mesh either way, and
+// asks first whether the display mode changed (__render_display_check).
 bool __cull_mesh_seen(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
 // The frame's end (render_end): the counts since the last one become what render_mesh_stats_get gives.
 void __cull_frame_end(void);

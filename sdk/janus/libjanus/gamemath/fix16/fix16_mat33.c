@@ -232,6 +232,61 @@ fix16_mat33_vec3_mul(const fix16_mat33_t *m0, const fix16_vec3_t *v,
 }
 
 void
+fix16_vec3_mat33_mul(const fix16_vec3_t *v, const fix16_mat33_t *m0,
+  fix16_vec3_t *result)
+{
+#if defined(__sh__)
+    const fix16_t *row = &v->x;
+    const fix16_t *column = &m0->row[0].x;
+
+    __register uint32_t high;
+    __register uint32_t x;
+    __register uint32_t y;
+    __register uint32_t z;
+
+    /* fix16_mat33_mul's row, written once v is read. It starts at an odd half, where the macro's first instruction has
+     * to be. */
+    __declare_asm("\t.align 2\n"
+                  "\tnop\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[x]\n"
+                  "\txtrct %[high], %[x]\n"
+                  "\tnop\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  FIX16_MAT33_ASM_COLUMN_NEXT
+                  FIX16_MAT33_ASM_ROW_AGAIN
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[y]\n"
+                  "\txtrct %[high], %[y]\n"
+                  "\tnop\n"
+                  FIX16_MAT33_ASM_COLUMN_MACS
+                  "\tsts mach, %[high]\n"
+                  "\tsts macl, %[z]\n"
+                  "\txtrct %[high], %[z]\n"
+                  : [row] "+&r" (row),
+                    [column] "+&r" (column),
+                    [high] "=&r" (high),
+                    [x] "=&r" (x),
+                    [y] "=&r" (y),
+                    [z] "=&r" (z)
+                  : "m" (*v), "m" (*m0)
+                  : "mach", "macl");
+
+    result->x = x;
+    result->y = y;
+    result->z = z;
+#else
+    fix16_mat33_t columns;
+
+    fix16_mat33_transpose(m0, &columns);
+    fix16_mat33_vec3_mul(&columns, v, result);
+#endif /* __sh__ */
+}
+
+void
 fix16_mat33_x_rotate(const fix16_mat33_t *m0, angle_t angle,
     fix16_mat33_t *result)
 {
