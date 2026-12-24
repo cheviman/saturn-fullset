@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.5.0
+	Version:      0.6.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.5.0: lamp_group_set, #1010),
+	Modified:     24-12-2026 (0.6.0: the point lights, #958),
+	              24-12-2026 (0.5.0: lamp_group_set, #1010),
 	              24-12-2026 (0.4.0: tlist_mesh_place, #704),
 	              24-12-2026 (0.3.0: the cull of a whole mesh, #870),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
@@ -76,6 +77,10 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `light_dir_set(light_id_t id, const fix16_vec3_t *dir)` — Sets a light's direction vector (not normalized). `id` must be < `LIGHT_COUNT` (3).
 - `light_color_set(light_id_t id, rgb1555_t color)` — Sets a light's RGB color (channels 0–31). `id` must be < `LIGHT_COUNT`.
 - `light_toggle(light_id_t id, bool enabled)` — Turns a light on or off; keeps direction and color.
+- `light_mesh_init(light_mesh_t *light_mesh, const mesh_t *mesh, const vdp1_gouraud_table_t *gourauds, attribute_t *attributes, uint32_t *weights, uint32_t points_count, vdp1_vram_t vram_base)` — Gives a mesh in one place up to 8 point lights (a place, a reach, a colour): a Gouraud table a face, over the baked ones (`gourauds`) or none. After `tlist_mesh_place`. Asserts on a face of palette numbers.
+- `light_mesh_update(light_mesh_t *light_mesh, const fix16_mat43_t *world_matrix, const light_point_t *points, uint32_t which)` — Works out the lights of `which` (a bit each) that moved or changed and writes the tables that did. Call it when the VDP1 isn't drawing, as `lamp_group_set`. Uses DIVU; not from an interrupt handler.
+- `light_mesh_base_lights_set(light_mesh_t *light_mesh, const fix16_mat43_t *world_matrix, vdp1_gouraud_table_t *gourauds)` — Puts the directional lights under the point ones, worked out by this call alone: once for a mesh and a sun that stand still.
+- `light_mesh_xform(const light_mesh_t *light_mesh, const fix16_mat43_t *world_matrix)` — Draws the mesh with its point lights, in place of `render_mesh_xform`. Asserts on `RENDER_FLAGS_LIGHTING` and `RENDER_FLAGS_DEPTH_CUE`.
 - `light_flat_rule_set(light_flat_rule_t rule, light_id_t id)` — Sets the flat lighting rule: `LIGHT_FLAT_RULE_SUM` (default, all lights) or `LIGHT_FLAT_RULE_ONE_LEVEL` (one light only).
 
 ## Depth Cueing
