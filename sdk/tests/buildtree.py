@@ -2,13 +2,16 @@
 # Description:  What the tests that build in a build tree they are given share (#612): one build at a time in that
 #               tree, by a lock file inside it, held until what the build made has been read. build() takes it around
 #               a cmake --build; lock() is for a test that reads what it built, or puts a disc back after a control.
-#               janus_args() gives a test's own project the tree's Janus, built once per tree (#622).
-# Version:      0.2.0
+#               janus_args() gives a test's own project the tree's Janus, built once per tree (#622), and once per
+#               set of Janus options for the tests that ask for others (#675).
+# Version:      0.3.0
 # Created:      09-12-2026
-# Modified:     09-12-2026 (0.2.0: janus_args, #622)
+# Modified:     24-12-2026 (0.3.0: a Janus per set of options, #675),
+#               09-12-2026 (0.2.0: janus_args, #622)
 # Author:       Sebastian Toyos
 
 import contextlib
+import hashlib
 import os
 import re
 import subprocess
@@ -168,24 +171,39 @@ JANUS_ENV = "SATURN_JANUS_TREE"
 JANUS_OFF = "off"
 
 # The cache entries that change what Janus is: libjanus.cmake's options (LIBJANUS_), the configuration, the flags and
-# the compiler. A check whose project is given one of them with a value other than the tree's builds its own Janus,
-# as the tree's was built with the tree's (log.py's LIBJANUS_LOG_LEVEL, a Debug build of a Release tree). The checks
+# the compiler. A check whose project is given one of them with a value other than the tree's can't link the tree's
+# Janus, which was built with the tree's (log.py's LIBJANUS_LOG_LEVEL, a Debug build of a Release tree). The checks
 # pass the tree's own values of CMAKE_BUILD_TYPE and SATURN_TOOLCHAIN, which change nothing.
 JANUS_ENTRIES = re.compile(r"^(LIBJANUS_\w+|CMAKE_BUILD_TYPE|CMAKE_(C|CXX|ASM)_FLAGS\w*|SATURN_TOOLCHAIN|SATURN_JANUS_TREE)$")
+
+# Of those, the ones that say another Janus of the same sources and compiler: the tree builds one for each set of them
+# a check asks for, once, in the folder JANUS_SETS/<set>, a build of the sdk of its own whose janus/ is linked as the
+# tree's is (#675). Another sdk, toolchain or sources' folder (LIBJANUS_DIR) isn't the tree's, and the check builds its
+# own Janus as before.
+JANUS_SET_ENTRIES = re.compile(r"^(LIBJANUS_(?!DIR$)\w+|CMAKE_BUILD_TYPE|CMAKE_(C|CXX|ASM)_FLAGS\w*)$")
+JANUS_SETS = "janus-sets"
+# The configure line a set's build was made with, written after it succeeded: the same line isn't run again, as the
+# build runs CMake by itself when an input changes.
+JANUS_SET_LINE = "janus-set.txt"
+# How many digits of the options' SHA-256 name the folder: enough to tell a tree's few sets apart, short for Windows's
+# paths. A clash would still be told by the configure line above.
+JANUS_SET_DIGITS = 12
 
 
 def _same_path(a, b):
 	return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
-def _changes_janus(options, entries):
-	"""Whether the configure line gives Janus another sdk, toolchain file or JANUS_ENTRIES value than the tree's:
-	crash.py builds against an older sdk, and its Janus is that sdk's."""
+def _janus_set(options, entries):
+	"""What the configure line asks of Janus that the tree's doesn't have: {} when nothing, so the tree's is its; the
+	options and their values when the tree can build that Janus too (JANUS_SET_ENTRIES); None when it is another sdk's,
+	toolchain's or sources': crash.py builds against an older sdk, and its Janus is that sdk's."""
 	options = [str(option) for option in options]
+	changed = {}
 	for i, option in enumerate(options):
 		if option == "--toolchain" and i + 1 < len(options):
 			if not _same_path(options[i + 1], entries.get("CMAKE_TOOLCHAIN_FILE", "")):
-				return True
+				return None
 			continue
 		match = re.match(r"^-D([A-Za-z_]\w*)(:\w+)?=(.*)$", option)
 		if not match:
@@ -193,10 +211,13 @@ def _changes_janus(options, entries):
 		name, value = match.group(1), match.group(3)
 		if name == "SATURN_SDK":
 			if not _same_path(value, entries.get("CMAKE_HOME_DIRECTORY", "")):
-				return True
-		elif JANUS_ENTRIES.match(name) and value != entries.get(name, ""):
-			return True
-	return False
+				return None
+		elif JANUS_ENTRIES.match(name):
+			# The last of two gives the value, as CMake reads them.
+			changed.pop(name, None)
+			if value != entries.get(name, ""):
+				changed[name] = value
+	return changed if all(JANUS_SET_ENTRIES.match(name) for name in changed) else None
 
 
 class JanusError(RuntimeError):
@@ -213,36 +234,64 @@ def _read_cache(tree):
 	return entries
 
 
+def _run(cmd, what):
+	r = subprocess.run(cmd, capture_output=True, text=True)
+	if r.returncode:
+		raise JanusError("%s: %s: exit %d\n%s" % (what, " ".join(cmd), r.returncode, (r.stdout + r.stderr)[-4000:]))
+
+
+def _janus_set_tree(tree, entries, changed, cmake):
+	"""The tree's build of Janus with the options changed (#675), configured if it wasn't with this same line."""
+	key = hashlib.sha256("\n".join("%s=%s" % item for item in sorted(changed.items())).encode()).hexdigest()
+	folder = tree / JANUS_SETS / key[:JANUS_SET_DIGITS]
+	line = [cmake, "-S", entries["CMAKE_HOME_DIRECTORY"], "-B", str(folder), "-G", entries["CMAKE_GENERATOR"],
+		"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], "-DSATURN_BUILD_SAMPLES=OFF", "-DSATURN_BUILD_TESTS=OFF"]
+	# Everything of Janus's the tree has, with the check's values over it, and where the tree takes its tools from.
+	values = {name: value for name, value in entries.items() if JANUS_SET_ENTRIES.match(name) and value}
+	for name in ("CMAKE_MAKE_PROGRAM", "SATURN_HOST_TOOLS", "SATURN_TOOLCHAIN", "SATURN_M68K_TOOLCHAIN", "LIBYAUL_IP_DIR"):
+		if entries.get(name):
+			values[name] = entries[name]
+	values.update(changed)
+	line += ["-D%s=%s" % item for item in sorted(values.items())]
+	made = folder / JANUS_SET_LINE
+	text = "\n".join(line) + "\n"
+	if not made.is_file() or made.read_text(encoding="utf-8") != text:
+		_run(line, "the tree's Janus with %s didn't configure (#675)" % ", ".join(sorted(changed)))
+		made.write_text(text, encoding="utf-8", newline="\n")
+	return folder
+
+
 def janus_args(tree, options=()):
 	"""The configure options that give a check's own project the reference tree's Janus (#622): -DSATURN_JANUS_TREE,
 	after building the tree's janus_stage under its lock, so that a Janus source changed since is compiled again, or
-	the build fails and so does the check (JanusError). [] where the check builds its own: SATURN_JANUS_TREE=off in
-	the environment, a tree of a generator with several configurations, a tree that holds no Janus (an installed
-	one's), or options (the check's own configure line, or its -D options) that give Janus another value than the
-	tree's (JANUS_ENTRIES). The same tree is built once a process: the threads of one test wait for the first build
-	and then link it."""
+	the build fails and so does the check (JanusError). When options (the check's own configure line, or its -D
+	options) give Janus another configuration, flags or LIBJANUS_ value than the tree's, it is the tree's Janus with
+	those (#675), built once per tree and set of them, in the tree's folder and under the same lock. [] where the check
+	builds its own: SATURN_JANUS_TREE=off in the environment, a tree of a generator with several configurations, a tree
+	that holds no Janus (an installed one's), or options with another sdk, toolchain or sources. The same Janus is built
+	once a process: the threads of one test wait for the first build and then link it."""
 	if os.environ.get(JANUS_ENV, "").lower() == JANUS_OFF:
 		return []
 	tree = Path(tree).resolve()
 	entries = _read_cache(tree)
 	if entries.get("CMAKE_CONFIGURATION_TYPES") or "SATURN_JANUS_STAGE" not in entries:
 		return []
-	if _changes_janus(options, entries):
+	changed = _janus_set(options, entries)
+	if changed is None:
 		return []
 	if entries.get("SATURN_JANUS_TREE"):
 		# A tree that links another one's Janus: that one's is the one to build and link.
 		return janus_args(entries["SATURN_JANUS_TREE"], options)
-	key = os.path.normcase(str(tree))
+	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
+	key = (os.path.normcase(str(tree)), tuple(sorted(changed.items())))
 	with lock(tree):
 		if key not in _janus_built:
-			cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
-			cmd = [cmake, "--build", str(tree), "--target", "janus_stage"]
-			r = subprocess.run(cmd, capture_output=True, text=True)
-			if r.returncode:
-				raise JanusError("the tree's Janus didn't build (#622): %s: exit %d\n%s" % (" ".join(cmd), r.returncode,
-					(r.stdout + r.stderr)[-4000:]))
-			_janus_built.add(key)
-	return ["-DSATURN_JANUS_TREE=%s" % tree.as_posix()]
+			built = _janus_set_tree(tree, entries, changed, cmake) if changed else tree
+			_run([cmake, "--build", str(built), "--target", "janus_stage"], "the tree's Janus didn't build (#622)")
+			_janus_built[key] = built
+		built = _janus_built[key]
+	return ["-DSATURN_JANUS_TREE=%s" % built.as_posix()]
 
 
-_janus_built = set()
+# The Janus built in this process: (tree, its options) -> the build it is in.
+_janus_built = {}

@@ -69,7 +69,8 @@ endif()
 # checks that build a program of their own pass their reference tree here (tests/buildtree.py's janus_args), after
 # building its janus_stage under the tree's lock: whether the stage is up to date is the tree's own build's answer, so
 # a Janus source changed since makes that build compile it again, or fail. One configuration only: a tree of a
-# generator with several keeps each one's archives in lib/<config>, which this doesn't pick.
+# generator with several keeps each one's archives in lib/<config>, which this doesn't pick. A check that asks for
+# another Janus is given a build the tree keeps for that set of options (#675), which the check below holds it to.
 set(SATURN_JANUS_TREE "" CACHE PATH "A build tree of this sdk whose built Janus (its janus/ stage) to link, instead of building Janus here")
 if(SATURN_JANUS_TREE)
 	if(CMAKE_CONFIGURATION_TYPES)
