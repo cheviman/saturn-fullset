@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.9.1
+ *    Version:      0.9.2
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -26,6 +26,7 @@
  *                  slPutPolygonX's light, #933)
  *                  24-12-2026 (0.9.1: the lights in memory of their own, which only a program with slInitGouraud
  *                  links, #933)
+ *                  24-12-2026 (0.9.2: slGouraudTblCopy by the SCU's DMA, #933)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -89,6 +90,10 @@
 
 #include <gamemath/fix16/fix16_mat43.h>
 #include <mic3d/model_draw.h>
+#ifndef SGL_HOST_TEST
+#include <scu/dma.h>
+#include <scu/map.h>
+#endif
 
 /* ATTR's sort byte: its SORT_ value (interface.json), the bits under UseTexture. */
 #define SGL_SORT_MASK		(UseTexture - 1)
@@ -169,6 +174,9 @@ static struct {
 /* VDP1 VRAM's address on the bus (Janus's VDP1_VRAM(0), scu/map.h): slSetDepthTbl's tables go there, as the hardware
  * reads a Gouraud table from CMDGRDA times 8 bytes into it (ST-013-R3, 6.8, page 106). */
 #define SGL_VDP1_VRAM		0x25C00000UL
+/* slGouraudTblCopy's SCU DMA level, and an address without the SH-2's three cache bits (SH7604 Hardware Manual 8.1). */
+#define SGL_GOURAUD_DMA_LEVEL	0
+#define SGL_PHYSICAL_MASK	0x1FFFFFFFUL
 
 /* slSetDepthTbl's table number, the one a UseDepth face's level is added to (polygon.md, slSetDepthTbl, #544). */
 static uint16_t _sgl_depth_table = SGL_DEPTH_TABLE_START;
@@ -420,10 +428,14 @@ slSetGouraudColor(uint16_t color)
 }
 
 /* From the table's first entry to the last one the frame's drawing gave colours, to VDP1 VRAM at slInitGouraud's
- * number times 8, before it returns. By the CPU, not by a DMA: the table can be in work RAM-L, which the SCU can't
- * read, and channel 0 is the program's own (slDMACopy). //? How SGL copies isn't in spec/. //? Before slInitGouraud
- * SGL's wrote over the first command table (polygon.md); nothing was drawn with a table then, and here it copies
- * nothing. */
+ * number times 8, before it returns. By the SCU's DMA from work RAM-H, on level 0, the only one whose count takes a
+ * table this long (SCU User's Manual 3.2, p. 42) and the one Janus's V-blank-in doesn't use. SaturnRingLib calls this in
+ * slIntFunction's function, which must end before the V-blank-out (system.c, _sgl_frame_init): with its smooth teapot,
+ * 1,168 tables, the CPU's writes kept the function past it, the V-blank-out was lost and slSynch never returned (#933).
+ * A table in work RAM-L, which the SCU can't read, goes by the CPU. The SCU reads memory, which holds what the CPU
+ * wrote: the SH-2's cache writes through (SH7604 Hardware Manual 8.4.2, p. 219). //? How SGL copies isn't in spec/.
+ * //? Before slInitGouraud SGL's wrote over the first command table (polygon.md); nothing was drawn with a table then,
+ * and here it copies nothing. */
 void
 slGouraudTblCopy(void)
 {
@@ -434,6 +446,14 @@ slGouraudTblCopy(void)
 
 	const uint32_t words = _sgl_gouraud.count * MODEL_DEPTH_CUE_TABLE_WORDS;
 	const uint32_t address = SGL_VDP1_VRAM + ((uint32_t)_sgl_gouraud.first * MODEL_DEPTH_CUE_TABLE_BYTES);
+
+#ifndef SGL_HOST_TEST
+	if ((words != 0) && (((uintptr_t)_sgl_gouraud.tables & SGL_PHYSICAL_MASK) >= HWRAM(0))) {
+		scu_dma_transfer(SGL_GOURAUD_DMA_LEVEL, (void *)address, _sgl_gouraud.tables, words * sizeof(uint16_t));
+		scu_dma_transfer_wait(SGL_GOURAUD_DMA_LEVEL);
+		return;
+	}
+#endif
 
 	for (uint32_t w = 0; w < words; w++) {
 		_sgl_bus_write16(address + (w * (uint32_t)sizeof(uint16_t)), _sgl_gouraud.tables[w]);

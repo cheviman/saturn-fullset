@@ -2770,6 +2770,10 @@ scsp_cd_level_start(bands, 4, 23);   // after scsp_sound_init(); the mean of the
 scsp_cd_level_get(&level);           // whenever it wants: level.left, level.right, level.bands[0..3]
 ```
 
+A band is of both channels' mean, or of one with `.side = SCSP_CD_LEVEL_LEFT` or `SCSP_CD_LEVEL_RIGHT` (a DSP step more
+for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, and `tests/sgl_level.py` checks it with sines that
+differ in each channel.
+
 A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
 band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.
 
@@ -4791,7 +4795,8 @@ The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_fr
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
 at the VBLANK-OUT (FBCR, the program's list), and calls the program's function after Janus's VBLANK-IN handler at
 a mask of its own, each an option. A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
-runs thirteen phases: three of the hand-over (registers by DMA and by the CPU, and none), seven of the count's rule
+runs fourteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
+frame ended, and none), seven of the count's rule
 at 0 (kept, made up, made up with frames too short for it, reloaded, interlace's own rule, and a wait in the V blank
 with a count that stays and one that goes on), three of the rotation tables, and the DMA's end with and without the
 wait. `vdp_frame.py` runs it on the native with `--sci-out` and `--events`, and judges what it prints against the
@@ -4799,7 +4804,7 @@ rule in `vdp_frame.h` (each wait's V-blank-ins and V-blank-outs, the count at ev
 function runs at, the tables' first longword) and the hand-over phases' bus events against the manuals: the 144
 register writes in order inside the V blank (ST-058-R2), the function's mark after them and the SCU's IST write
 after it (SCU User's Manual Table 3.8, p. 59), FBCR within a line of the VBLANK-OUT (ST-013-R3 4.2, p. 38), and the
-list after FBCR at the first VBLANK-OUT after a frame's end. `--controls` builds fourteen discs, each with one
+list after FBCR at the first VBLANK-OUT after a frame's end. `--controls` builds fifteen discs, each with one
 option's step changed in a copy of `vdp_frame.c`, and every one must fail.
 
 ```
