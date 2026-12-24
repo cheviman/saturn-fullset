@@ -2,9 +2,10 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.5.2
+ *    Version:      0.6.0
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
+ *    Modified:     24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), #994);
+ *                  23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
  *                  23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
  *                  21-12-2026 (0.5.0: the reads' priority, and cut; stats.before, .aside, .held and .behind; sound
  *                  RAM as a read's buffer, #943);
@@ -131,6 +132,11 @@ __BEGIN_DECLS
 // keeps a 2x drive's 150 sectors a second (2.5 a frame) at 60 frames a second; a game at 30 sets 6 (cd_read_config_set());
 // one that gives the reads all of its idle sets CD_READ_SECTORS_PER_UPDATE_MAX. cd_read_stats_get() gives the ticks,
 // their CPU time and the cost the windows use, and sdk/tests/cd_read measures them.
+//
+// A program that can't go on without a read's data waits with cd_read_wait(), and not with a loop of its own over the
+// read's state (#994): the read ends in a tick, so a loop may see it ended before any cd_read_update() has told it, and a
+// struct that goes away then (one on the function's stack) stays in Janus's list. It has no frame to keep meanwhile, so
+// the sectors are taken as they come, with no window and past sectors_per_update.
 //
 // The drive is one:
 //  - While a sound plays from the disc (codec/stream.h), cd_read_start() refuses (CD_READ_ERROR_STREAM), and while a
@@ -379,7 +385,8 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 ///
 /// @param read The read: its fad, offset, length, buffer, done, work, priority and cut set, the rest Janus's. It stays
 /// the program's to keep, untouched, until it has ended and the next cd_read_update() has told it: until then it is in
-/// Janus's lists by its next, a cancelled one too. One started again before that has its own members set one by one.
+/// Janus's lists by its next, a cancelled one too. cd_read_wait() and cd_read_release() take it out of them at once. One
+/// started again before that has its own members set one by one.
 ///
 /// ### Example
 /// @code{.c}
@@ -415,6 +422,51 @@ int32_t cd_read_start(cd_read_t *read);
 /// (void)cd_read_start(&right_course);
 /// @endcode
 void cd_read_cancel(cd_read_t *read);
+
+/// @brief Waits for a read to end, tells it (its done called, if no cd_read_update() has), and gives its struct back: it
+/// is the program's again once this returns, so it may be on the stack.
+///
+/// @details The other reads go on meanwhile, and those before it in the queue are read first; the ones that end are told
+/// by the next cd_read_update(). The sectors are taken as they come, whatever the window and sectors_per_update say, for
+/// the program has no frame to keep while it waits here. The master's, outside every interrupt handler, with the
+/// interrupts on: the reads go by the timer's. If its done starts it again, that one is waited for as well.
+///
+/// @returns How it ended: CD_READ_STATE_DONE, _CANCELLED or _FAILED (error says why). CD_READ_STATE_IDLE for one never
+/// started, and at once the state of one ended already.
+///
+/// @param read The read, started.
+/// @param fields The fields to wait at most, about 60 or 50 a second: a read that hasn't ended by then is cancelled
+/// (cd_read_cancel()). 0, as long as it takes.
+///
+/// ### Example
+/// @code{.c}
+/// // A file's part this program can't go on without, read behind whatever is queued
+/// static bool part_read(fad_t fad, void *to, uint32_t bytes)
+/// {
+/// 	cd_read_t read = { .fad = fad, .length = bytes, .buffer = to, .priority = CD_READ_PRIORITY_HIGH, .cut = true };
+///
+/// 	if (cd_read_start(&read) != CD_READ_OK) {
+/// 		return false;
+/// 	}
+/// 	return cd_read_wait(&read, 0) == CD_READ_STATE_DONE;	// read is this function's again
+/// }
+/// @endcode
+cd_read_state_t cd_read_wait(cd_read_t *read, uint32_t fields);
+
+/// @brief Takes a read back, if it hasn't ended, and gives its struct back at once: for one that goes away before the
+/// next cd_read_update(). It is told to nobody: its done isn't called.
+///
+/// @param read The read, in any state. One never started is left as it is, and its struct must then have been set to 0
+/// or by an initializer, as cd_read_start()'s.
+///
+/// ### Example
+/// @code{.c}
+/// extern cd_read_t *course; // the program's own, from malloc
+/// // The race is left: the course's read and its struct with it
+/// cd_read_release(course);
+/// free(course);
+/// @endcode
+void cd_read_release(cd_read_t *read);
 
 /// @brief Once each frame, at its start (the top of the game's loop): the window closes, the frame's length is
 /// measured, and each read that has ended since the last call is told, its done called in the order they ended. It

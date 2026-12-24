@@ -4238,6 +4238,18 @@ fail, their reads standing still after a sector at most, and its second pass. `o
 `cd-block_read.c` as it was in 163e1106 its high reads must wait for the low one's end and the four short ones end as
 they were started.
 
+A program that can't go on without a read's data waits with `cd_read_wait(&read, fields)` (#994): the sectors are taken as
+they come, with no window, the read is told, and its struct is the program's again when the call returns, so it may be on
+the stack. A loop over the read's `state` in its place looks right and isn't: a tick may end the read after the loop's
+last `cd_read_update()`, which leaves a struct of a function that has returned in the list of those to tell.
+`cd_read_release(&read)` takes a read back and out of that list untold, for a struct that goes away.
+[`tests/cd_read_wait`](tests/cd_read_wait) does each with a read on a function's stack, writes over that stack and calls
+`cd_read_update()`; its control waits as programs did, and the dead stack is called:
+
+```
+python3 sdk/tests/cd_read_wait.py build/sdk
+```
+
 The console's run sheet (#925, #940, #943), on a US Model 2 with a SAROO (a 4 MB RAM cartridge by default):
 
 1. Build the discs with `--build-only --tag 943-<commit> --keep <folder>`, and copy `cd_read_bg`, `cd_read_cpu`,
