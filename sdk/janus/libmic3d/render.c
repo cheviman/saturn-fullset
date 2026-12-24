@@ -17,6 +17,7 @@
 #include <gamemath/fix16.h>
 
 #include "internal.h"
+#include "points_dsp.h"
 
 #define NEAR_LEVEL_MIN 1U
 #define NEAR_LEVEL_MAX 8U
@@ -1187,6 +1188,9 @@ _points_xform(const faces_t *faces)
     points_job_t job;
 
     __points_job_fill(&job, 0, master_count);
+#if CONFIG_MIC3D_POINTS_DSP
+    if (!__points_dsp_xform(&job))
+#endif /* CONFIG_MIC3D_POINTS_DSP */
     __points_xform(&job);
 
     if (master_count == count) {
@@ -1910,6 +1914,18 @@ _point_past(const points_job_t *job, const fix16_vec3_t *p, int32_t x,
 
     depth_value->raw = ((uint32_t)list << 16) | outcode;
 }
+
+#if CONFIG_MIC3D_POINTS_DSP
+/* _point_past for points_dsp.c (#701) */
+void
+__point_past(const points_job_t *job, const fix16_vec3_t *p, int32_t x,
+    int32_t y, int32_t list, screen_point_t *screen_point,
+    depth_value_t *depth_value)
+{
+    _point_past(job, p, _screen_coord_clamp(x), _screen_coord_clamp(y), list,
+        screen_point, depth_value);
+}
+#endif /* CONFIG_MIC3D_POINTS_DSP */
 
 /* The sides of the screen, or of a wider one, a screen point is past: a point
  * on the side isn't. Remember, -Y up so this is why the top is the least y */
