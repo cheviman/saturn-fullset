@@ -15,7 +15,8 @@ project(janus_update_test LANGUAGES C CXX)
 # The tools' own build, of which only janus and the launcher are made.
 add_subdirectory(../.. tools EXCLUDE_FROM_ALL)
 add_custom_target(janus_programs ALL DEPENDS janus janus_launcher)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# 3.10: update_test.py and update_check.py use what older ones lack, and macOS has a 3.9 of its own that CMake takes first
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
 enable_testing()
 add_test(NAME janus_update COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/update_test.py"
