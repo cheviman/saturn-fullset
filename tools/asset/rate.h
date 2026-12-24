@@ -2,9 +2,9 @@
  *    Name:         rate.h
  *    Description:  A sample taken to the lowest rate that keeps it (#974): what satasset's pcm and song formats do with
  *                  --rate, --loss and --silence (rate.c).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a loop past the ceiling moved to the nearest rate it is whole at, #986); 22-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -25,8 +25,9 @@
 #define RATE_SILENCE_DEFAULT	(-60.0)
 // A sample with no loop: it plays once.
 #define RATE_NO_LOOP		UINT32_MAX
-// The most rates one sample is tried at: a quarter, a half, and 44,100 Hz for a source past it.
-#define RATE_TRIES_MAX		3
+// The most rates one sample is tried at: a quarter, a half, 44,100 Hz for a source past it, and the nearest under it at
+// which its loop is whole.
+#define RATE_TRIES_MAX		4
 // Room for what rate_describe writes.
 #define RATE_TEXT_MAX		512
 
@@ -89,8 +90,9 @@ int rate_option_take(int argc, char **argv, int *at, RateOptions *options);
 int rate_options_check(const RateOptions *options);
 
 // Lowers sample as the options say, or leaves it at its rate: its silent end cut when it plays once, its loop a whole
-// number of samples when it has one. Returns 0, or 1 with the reason on stderr, path the file it is from: out of memory, a
-// rate past audio.h's AUDIO_RATE_MAX, or a sample past its ceiling whose loop can't be kept under it.
+// number of samples when it has one. A sample past its ceiling whose loop isn't whole at the rate it would take goes to the
+// nearest one under it where one turn is (#986). Returns 0, or 1 with the reason on stderr, path the file it is from: out of
+// memory, a rate past audio.h's AUDIO_RATE_MAX, or a sample past its ceiling whose loop has no whole sample under it.
 int rate_lower(const char *path, const RateOptions *options, const RateSample *sample, RateResult *result);
 
 // One line of what was done, for the author to judge: the rate out and in, what it lost, what a lower one would have, and

@@ -3,9 +3,9 @@
     Description:  The test of satasset's --rate, --loss and --silence (#974), which satasset_test.py runs: the rate a
                   sample is taken to and what it loses, its loop and its pitch, the silent end cut and the bytes
                   printed, in the pcm format and in a song's instruments.
-    Version:      0.1.0
+    Version:      0.1.1
     Created:      22-12-2026
-    Modified:     22-12-2026
+    Modified:     24-12-2026 (a loop past the SCSP's rate, #986); 22-12-2026
     Author:       Sebastian Toyos
 
     The reference is worked out here, never taken from satasset. The sounds are sums of sines, so what they are at any
@@ -271,10 +271,24 @@ def pcm_checks(run, tmp, fails):
 	p = convert("large", to_int(sine(300000, 30)), "--rate", "auto", rate=44100)
 	expect("600000 bytes", p, {"RATE": 11025, "SAMPLES": 75000}, 600000)
 
+	# 7. A loop past the SCSP's rate that isn't whole at 44100 Hz goes to the nearest rate it is whole at, its pitch the one
+	# it had (#986): 101 samples at 48000 Hz are 92.79 at 44100, so 92, at 48000 * 92 / 101 Hz. The sine is whole in the
+	# loop. One of 1 sample has none.
+	turn = 101
+	p = convert("studioloop", to_int(sine(1701, turn / 5)), "--rate", "44100", rate=48000, loop=(1600, 1700))
+	exact = 48000 * 92 / turn
+	if expect("a loop at 48000 Hz that isn't whole at 44100", p, {"RATE": round(exact)}, 2 * 1701):
+		near("a loop at 48000 Hz that isn't whole at 44100", p, lambda i: 12000 * math.sin(2 * math.pi * 5 * i / 92),
+			LOOP_LATER, p.h["SAMPLES"])
+		if p.h["SAMPLES"] - 1 - p.h["LOOP_START"] != 92 or p.samples[p.h["LOOP_START"]] != p.samples[-1]:
+			fails.append(f"rate a loop at 48000 Hz that isn't whole at 44100: {p.h}")
+		if abs(cents(played_rate(p.h["OCT"], p.h["FNS"]), exact)) > 1:
+			fails.append(f"rate a loop at 48000 Hz that isn't whole at 44100: played at another pitch, {p.h}")
+
 	for name, wav, options, code, what in (
 			("largenoise", wav_bytes(44100, (hiss * 14)[:300000]), ("--rate", "auto"), 1, "600000 bytes of noise"),
-			("studioloop", wav_bytes(48000, studio[:3200], loop=(1600, 1700)), ("--rate", "44100"), 1,
-				"a loop at 48000 Hz that isn't whole at 44100"),
+			("studioloop1", wav_bytes(48000, studio[:3200], loop=(1600, 1600)), ("--rate", "44100"), 1,
+				"a loop of one sample at 48000 Hz"),
 			("pong", wav_bytes(RATE, tenth[:1000], loop=(0, 999), loop_type=1), ("--rate", "auto"), 1, "a loop that goes both ways"),
 			("past", wav_bytes(RATE, tenth[:1000], loop=(0, 1000)), ("--rate", "auto"), 1, "a loop past the samples"),
 			("looplast", wav_bytes(RATE, tenth[:1000]), ("--rate", "auto", "--loop", "999"), 1, "--loop at the last sample"),

@@ -1,10 +1,10 @@
 # Name:         CMakeLists.txt
-# Description:  libsgl's options in a model for the judge (#508, #259): one disc per option (light, depth, texture)
-#               and each one's control, the same disc without the option (main.c). The spec side builds main.c with
+# Description:  libsgl's options in a model for the judge (#508, #259): one disc per option (light, depth, texture, and
+#               mixed, other options together in each face) and each one's control, the same disc without them (main.c). The spec side builds main.c with
 #               SGL and compares each disc with its own (spec/README.md, "Asking for a verdict").
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      07-12-2026
-# Modified:     07-12-2026
+# Modified:     24-12-2026
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -15,7 +15,8 @@ if(NOT SATURN_SDK)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
-foreach(_option IN ITEMS "light:SGL_CUBES_LIGHT" "depth:SGL_CUBES_DEPTH" "texture:SGL_CUBES_TEXTURE")
+foreach(_option IN ITEMS "light:SGL_CUBES_LIGHT" "depth:SGL_CUBES_DEPTH" "texture:SGL_CUBES_TEXTURE"
+		"mixed:SGL_CUBES_MIXED")
 	string(REPLACE ":" ";" _pair "${_option}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _define)

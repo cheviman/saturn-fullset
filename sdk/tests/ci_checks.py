@@ -4,9 +4,12 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.8.0
+Version:      0.9.0
 Created:      13-12-2026
-Modified:     23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
+Modified:     24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
+              24-12-2026 (0.8.2: size_report.py, #692)
+              24-12-2026 (0.8.1: tools/tests' ctest projects too, #916; satvideo_jobs.py, #987)
+              23-12-2026 (0.8.0: the PC's ctest projects of sdk/tests, run beside the rest, and their control, --jobs,
               --cmake and --ctest-root, #979)
               22-12-2026 (0.7.1: #964's check, libmic3d's cut of a face with corners far from the eye, and its control)
               21-12-2026 (0.7.0: janus_check.py on an installed Janus, --install, #876; 0.6.0: the Pong sample's tests from a recording and their control, cheviman/saturn-chevoz#261;
@@ -17,10 +20,11 @@ Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
                                    [--install DIR] [--only REGEX] [--timeout SECONDS] [--not-run NAME=REASON]
-                                   [--cmake NAME] [--jobs N] [--ctest-root DIR]
+                                   [--cmake NAME] [--jobs N] [--ctest-root DIR] [--frame-report DIR]
 
     python3 sdk/tests/ci_checks.py --bios-dir ~/bios
     python3 sdk/tests/ci_checks.py --only sgl_system --timeout 600
+    python3 sdk/tests/ci_checks.py --only "^frame " --bios-dir ~/bios
     python3 sdk/tests/ci_checks.py --only "^ctest " --cmake "C:/Program Files/CMake/bin/cmake.exe"
 
 The BIOS checks boot the disc on the native emulator and need the BIOS files, which are never uploaded to GitHub
@@ -33,14 +37,19 @@ examples' check (#41, sdk/tests/doc_examples.py) needs sh2eb-elf-gcc, found unde
 sets it) or ~/.local/x-tools/sh2eb-elf, and no build of the SDK. The log of every check goes to
 build/ci-logs/<slug>.log; the totals go to GITHUB_STEP_SUMMARY when the environment has it.
 
-The PC's ctest projects (#979) are every folder under sdk/tests whose CMakeLists.txt calls enable_testing or
-add_test, found there, so a new one can't be left out in silence: each is configured, built and tested (ctest, with
+A sample's frame (#690) that isn't its expected.json's leaves in --frame-report the expected, obtained and diff
+pictures (framecheck.py --report), and ran.json there names the frame checks that ran and those that failed: .github/workflows/frames.yml puts
+them on the pull request (frame_comment.py).
+
+The PC's ctest projects (#979) are every folder under sdk/tests and tools/tests whose CMakeLists.txt calls
+enable_testing or add_test, found there, so a new one can't be left out in silence: each is configured, built and tested (ctest, with
 the PC's own compiler and no BIOS) as a check of its own. --jobs of them run at once (threads), beside the other
 checks, and their results print at the end in the list's order. --cmake is the CMake to use, ctest being the one
 beside it; on Windows the native one (MSYS2's, which Git Bash finds first, is another toolchain).
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -52,6 +61,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
+EXE = ".exe" if os.name == "nt" else ""
 
 NO_BIOS = ("needs a BIOS to boot the disc on the native emulator; BIOS files are never uploaded to GitHub "
 	"(not in the repository, artifacts or caches): run it where a BIOS is, with --bios-dir (#722)")
@@ -105,11 +115,11 @@ def ctest_projects(root):
 def ctest_checks(args):
 	"""One check a ctest project: configure, build and test it, in <build>/ctest/<its path>. A folder with no test
 	fails (--no-tests=error)."""
-	root = ROOT / args.ctest_root
 	cmake = shutil.which(args.cmake) or args.cmake
 	ctest = shutil.which("ctest", path=str(Path(cmake).parent)) or "ctest"
 	result = []
-	for project in ctest_projects(root):
+	for root, project in [(ROOT / root, project) for root in args.ctest_root.split(",")
+			for project in ctest_projects(ROOT / root)]:
 		name = project.relative_to(root).as_posix()
 		binary = str(ROOT / args.build / "ctest" / name)
 		result.append(Check(f"ctest {name}", None, steps=[
@@ -122,6 +132,38 @@ def ctest_checks(args):
 				"--parallel", "4"]),
 		]))
 	return result
+
+
+# Where the ctest projects are: the SDK's, and the PC tools' (#916). No two may have the same path below their root.
+CTEST_ROOTS = "sdk/tests,tools/tests"
+
+# The samples whose frame has an expected.json (#690): the disc, the file, and framecheck.py's other options.
+FRAMES = [
+	("hello", "hello/expected.json", []),
+	("asset", "asset/expected.json", []),
+	("tiles", "tiles/expected.json", []),
+	("palette", "palette/expected.json", []),
+	("tga", "tga/expected.json", []),
+	("fiber", "fiber/expected.json", []),
+	("fade", "fade/expected.json", []),
+	("menu", "menu/expected.json", ["--input", "sdk/samples/menu/input.json"]),
+	("ember_tide", "ember_tide/check/expected.json", []),
+	("demo3d", "demo3d/check/expected.json", []),
+]
+FRAME_PREFIX = "frame "
+
+
+def frame_checks(args):
+	"""One check a sample's frame, whose report is its folder of --frame-report when it fails."""
+	return [Check(f"{FRAME_PREFIX}{name}", [PY, "sdk/tests/framecheck.py",
+		f"{args.build}/sdk/samples/{name}/{name}.cue", f"sdk/samples/{expected}",
+		str(ROOT / args.build / "ci-logs" / f"frame_{name}.png"), "--config", str(emulator_ini(args)),
+		"--report", str(frame_report(args) / name), "--report-name", name, *more], needs_bios=True)
+		for name, expected, more in FRAMES]
+
+
+def frame_report(args):
+	return ROOT / (args.frame_report or f"{args.build}/frame-report")
 
 
 # The control of the ctest checks: what each of these projects holds, and what must be said of it.
@@ -187,6 +229,10 @@ def checks(args):
 		Check("host (#27)", [PY, "sdk/tests/host.py", "--host-tools", f"{B}/tools", "--cc", CC, "--control"]),
 		Check("host --sdk (#27)", [PY, "sdk/tests/host.py", "--host-tools", f"{B}/tools", "--cc", CC,
 			"--sdk", f"{B}/sdk", "--control"] + emu, needs_bios=True),
+		# #987: satvideo's file is the same with any number of threads; its control: another rate gives another file.
+		Check("satvideo_jobs (#987)", [PY, "tools/tests/satvideo_jobs.py", f"{B}/tools/satvideo{EXE}"]),
+		# #692: a program's size by memory against its link map, and its budgets, each failing one byte under.
+		Check("size_report (#692)", [PY, "sdk/tests/size_report.py", f"{B}/sdk"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),
@@ -237,14 +283,16 @@ def checks(args):
 		Check("replay_check pong --control moved (saturn-chevoz#261)", [PY, "sdk/tests/replay_check.py",
 			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay_moved.jsonl",
 			"sdk/tests/game2d/pong_replay.hashes", "--expect-fail", "frame 1084:"] + emu, needs_bios=True),
+		# #690: what a frame check that fails leaves, on frames made there, and the comment made of it, on a GitHub made there.
+		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],
 			needs_bios=True, needs_install=True),
-		# #979: sdk/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
+		# #979: sdk/tests' and tools/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
 		# must be a FAIL.
 		Check("ctest_control (#979)", [PY, "sdk/tests/ci_checks.py", "--ctest-control", "--build", B, "--cmake",
 			args.cmake]),
-	] + ctest_checks(args)
+	] + frame_checks(args) + ctest_checks(args)
 
 
 def emulator_ini(args):
@@ -316,7 +364,9 @@ def main():
 	parser = argparse.ArgumentParser(description="The SDK's CI checks, each judged the way the round joins judge it.")
 	parser.add_argument("--build", default="build", help="root of the builds (default build)")
 	parser.add_argument("--cc", default="gcc", help="host C compiler for the --cc forms (default gcc)")
-	parser.add_argument("--bios-dir", help="a folder with the BIOS files; only when given, the BIOS checks run")
+	# The variable is for a CI runner that has a BIOS: a workflow file doesn't say where (.github/workflows/frames.yml).
+	parser.add_argument("--bios-dir", default=os.environ.get("JANUS_BIOS_DIR") or None,
+		help="a folder with the BIOS files; only when given, here or in JANUS_BIOS_DIR, the BIOS checks run")
 	parser.add_argument("--emulator", help="the native emulator (default <build>/emu/chevoz_headless)")
 	parser.add_argument("--install", help="an installed Janus of this machine; only when given, janus_check runs (#876)")
 	parser.add_argument("--only", help="run only the checks whose name matches this regex")
@@ -327,7 +377,10 @@ def main():
 	# Half of this machine's cores at most (16 of 32 here), and no more than it has.
 	parser.add_argument("--jobs", type=int, default=min(16, os.cpu_count() or 1),
 		help="ctest projects run at once (default the machine's cores, up to 16)")
-	parser.add_argument("--ctest-root", default="sdk/tests", help="where the ctest projects are (default sdk/tests)")
+	parser.add_argument("--ctest-root", default=CTEST_ROOTS,
+		help=f"where the ctest projects are, separated by commas (default {CTEST_ROOTS})")
+	parser.add_argument("--frame-report", metavar="DIR",
+		help="where a frame check that fails leaves its pictures (default <build>/frame-report)")
 	parser.add_argument("--ctest-control", action="store_true",
 		help="only run the control of the ctest checks, and exit")
 	args = parser.parse_args()
@@ -353,6 +406,9 @@ def main():
 		emulator_ini(args).write_text("[emulator]\nuse = native\nnative = %s\n[bios]\ndefault = us\ndir = %s\n" % (
 			Path(args.emulator).resolve().as_posix(), Path(args.bios_dir).resolve().as_posix()), encoding="utf-8")
 
+	# An earlier run's pictures say nothing of this one.
+	shutil.rmtree(frame_report(args), ignore_errors=True)
+
 	start = time.monotonic()
 	rows = []
 	not_run = []
@@ -375,6 +431,11 @@ def main():
 			report(check, *result)
 			rows.append((check, result[0], result[1]))
 
+	frames = [(check.name[len(FRAME_PREFIX):], ok) for check, ok, _ in rows if check.name.startswith(FRAME_PREFIX)]
+	if frames:
+		frame_report(args).mkdir(parents=True, exist_ok=True)
+		(frame_report(args) / "ran.json").write_text(json.dumps({"checks": [name for name, _ in frames],
+			"failed": [name for name, ok in frames if not ok]}) + "\n", encoding="utf-8")
 	for check in all_checks:
 		if check.not_run(args) is not None:
 			print(f"NOT RUN {check.name}: {check.not_run(args)}", flush=True)
@@ -387,7 +448,7 @@ def main():
 		not_run.append((name, reason))
 
 	# The control's run (--ctest-root) fails on purpose: its table isn't the job's.
-	if args.ctest_root != "sdk/tests":
+	if args.ctest_root != CTEST_ROOTS:
 		os.environ.pop("GITHUB_STEP_SUMMARY", None)
 	summary(rows, not_run, time.monotonic() - start)
 	return 1 if any(not ok for _, ok, _ in rows) else 0

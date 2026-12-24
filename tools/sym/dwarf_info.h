@@ -2,9 +2,10 @@
  *    Name:         dwarf_info.h
  *    Description:  A reader for the functions GCC inlined (#398): every DW_TAG_inlined_subroutine of .debug_info
  *                  (DWARF versions 2 to 5, 32-bit), with its code's ranges, its name and the line of its call.
- *    Version:      0.1.0
+ *                  And the source file of every function and variable that has an address (#692).
+ *    Version:      0.2.0
  *    Created:      02-12-2026
- *    Modified:     02-12-2026
+ *    Modified:     24-12-2026 (0.2.0: the places, #692); 02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -35,12 +36,22 @@ typedef struct dwarf_info_inline {
 	uint32_t range_count;
 } dwarf_info_inline_t;
 
+// A function or a variable with an address of its own: the source file of the compile unit that declares it. After
+// link-time optimisation its code is in a unit named <artificial>, whose DIE points at the one of its own unit.
+typedef struct dwarf_info_place {
+	uint32_t address;		// two overlays' (#905) may be one address
+	const char *name;		// as dwarf_info_inline's; NULL when it has none
+	const char *file;		// the unit's DW_AT_name, as the compiler was given it
+} dwarf_info_place_t;
+
 // Every inlined call of every compile unit, in the order of the section, so a call's parent comes before it.
 typedef struct dwarf_info {
 	dwarf_info_inline_t *inlines;
 	uint32_t inline_count;
 	dwarf_info_range_t *ranges;
 	uint32_t range_count;
+	dwarf_info_place_t *places;	// by address
+	uint32_t place_count;
 } dwarf_info_t;
 
 // The sections it reads; any of them may be NULL with size 0 when the ELF has none.

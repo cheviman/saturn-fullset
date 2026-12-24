@@ -2,9 +2,9 @@
  *    Name:         rate.c
  *    Description:  A sample taken to the lowest rate that keeps it (#974): see rate.h. Sound RAM is 512 KB and a sample is
  *                  often recorded at a rate its content doesn't use.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a loop past the ceiling moved to the nearest rate it is whole at, #986); 22-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The measure. What a rate loses is what doesn't come back: the sample is taken down to it and up again by the
@@ -16,7 +16,9 @@
  *
  *    The loop. Its length is its pitch, so it is kept to the sample: as many turns of it as make a whole number of samples
  *    at the new rate (at a half, two turns of an odd loop), and when that leaves the sample no smaller, the sample stays at
- *    its rate. The resampler is given the loop as it plays, round and round, so its end meets its start.
+ *    its rate. One past its ceiling can't stay: it goes to the nearest rate under it at which one turn is whole, a part
+ *    in the loop's length away at most, and its slot is given that rate, so the pitch is the one it had (#986). The
+ *    resampler is given the loop as it plays, round and round, so its end meets its start.
  */
 
 #include <math.h>
@@ -186,9 +188,9 @@ loss_measure(const RateSample *s, const Audio *lowered, uint64_t before, uint32_
 }
 
 // The sample at up / down of its rate, in result, and what it loses. Returns 0, 1 when its loop, kept whole, leaves it no
-// smaller, or -1 when out of memory, said on stderr.
+// smaller and it needn't go there (must), or -1 when out of memory, said on stderr.
 static int
-lower_to(const RateSample *s, uint32_t up, uint32_t down, RateResult *result, double *loss)
+lower_to(const RateSample *s, uint32_t up, uint32_t down, int must, RateResult *result, double *loss)
 {
 	const int loops = (s->loop != RATE_NO_LOOP);
 	const uint64_t reach = AUDIO_RESAMPLE_REACH;
@@ -205,7 +207,7 @@ lower_to(const RateSample *s, uint32_t up, uint32_t down, RateResult *result, do
 		turn = turns * loop / down * up;
 		start = ((uint64_t)s->loop * up + down - 1) / down;
 		// Before anything is resampled: with rates that have little in common the turns are hundreds.
-		if (start + turn >= s->count) {
+		if (start + turn >= s->count && !must) {
 			return 1;
 		}
 		// A loop that is the whole sample is resampled as if it had always been going round: it still starts at the
@@ -245,7 +247,7 @@ lower_to(const RateSample *s, uint32_t up, uint32_t down, RateResult *result, do
 			while (start > first && fabs((double)y[start - 1] - y[start - 1 + turn]) <= SEAM_MOST) {
 				start--;
 			}
-			if (start + turn >= s->count) {
+			if (start + turn >= s->count && !must) {
 				audio_free(&audio);
 				return 1;
 			}
@@ -292,10 +294,23 @@ rate_lower(const char *path, const RateOptions *options, const RateSample *sampl
 		}
 	}
 	const uint32_t most = (options->lowers && !options->automatic && options->most < s.ceiling) ? options->most : s.ceiling;
+	unsigned must_from = try_count;	// the tries from here on are taken with what they lose, and
+	unsigned must = RATE_TRIES_MAX;	// this one whatever its size
 	if (s.rate > most) {
 		const uint32_t divisor = (uint32_t)gcd64(s.rate, most);
 		tries[try_count][0] = most / divisor;
 		tries[try_count++][1] = s.rate / divisor;
+	}
+	// The nearest rate no higher at which one turn of the loop is whole, for a sample that can't stay at its own.
+	if (past && s.loop != RATE_NO_LOOP) {
+		const uint32_t loop = s.count - s.loop;
+		const uint32_t whole = (uint32_t)((uint64_t)loop * most / s.rate);
+		if (whole != 0) {
+			const uint32_t divisor = (uint32_t)gcd64(loop, whole);
+			must = try_count;
+			tries[try_count][0] = whole / divisor;
+			tries[try_count++][1] = loop / divisor;
+		}
 	}
 
 	for (unsigned i = 0; i < try_count; i++) {
@@ -311,7 +326,7 @@ rate_lower(const char *path, const RateOptions *options, const RateSample *sampl
 			result->refused_count++;
 			continue;
 		}
-		const int failed = lower_to(&s, up, down, result, &loss);
+		const int failed = lower_to(&s, up, down, i == must, result, &loss);
 		if (failed < 0) {
 			return 1;
 		}
@@ -321,7 +336,7 @@ rate_lower(const char *path, const RateOptions *options, const RateSample *sampl
 			continue;
 		}
 		// A half and a quarter are for what they lose; the rate asked for, or the ceiling, is taken with what it loses.
-		if (options->automatic && up == 1 && loss >= options->loss && !(past && i == try_count - 1)) {
+		if (options->automatic && up == 1 && loss >= options->loss && !(past && i >= must_from)) {
 			refused->why = RATE_LOSES;
 			refused->loss = loss;
 			result->refused_count++;
@@ -332,9 +347,8 @@ rate_lower(const char *path, const RateOptions *options, const RateSample *sampl
 		return 0;
 	}
 	if (past) {
-		fprintf(stderr, "satasset: %s: its loop of %lu samples isn't whole at %lu Hz, the most the SCSP plays, and it is at "
-			"%lu Hz: a loop's length is its pitch\n", path, (unsigned long)(s.count - s.loop), (unsigned long)s.ceiling,
-			(unsigned long)s.rate);
+		fprintf(stderr, "satasset: %s: its loop of %lu samples has no whole one at %lu Hz or less, and it is at %lu Hz\n", path,
+			(unsigned long)(s.count - s.loop), (unsigned long)most, (unsigned long)s.rate);
 		return 1;
 	}
 

@@ -1,7 +1,7 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
@@ -14,6 +14,7 @@
  *                  draw_list_work's, #579)
  *                  09-12-2026 (0.6.0: a model keeps the matrix in gamemath's layout, which libmic3d's model_draw
  *                  takes, #586)
+ *                  24-12-2026 (0.8.0: a model of slPutPolygonX's keeps its light, and _sgl_list_frames, #933)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579), in SGL's work area. A sprite's command is built in an entry of
@@ -91,6 +92,8 @@ typedef struct {
 	bool perspective;
 	bool own_attributes;	/* each face's, or the first one for all of them */
 	bool from_end;		/* its faces take their entries from the half's end, as the sprites (slDispPolygon) */
+	bool shaded;		/* slPutPolygonX's: data is an XPDATA, whose normals light works on */
+	FIXED light[SGL_MATRIX_COLS];
 } sgl_model_t;
 
 /* slWindow's (polygon.md): the edges and the center, in dots of the screen. Its fifth argument, the far limit, is
@@ -134,6 +137,10 @@ const sgl_window_t *_sgl_list_window(void);
 /* SGL's generator (list.c): slInitSystem and slSynch step it, a second window's local coordinates table holds it. */
 extern lcg_t _sgl_random;
 const sgl_window_t *_sgl_list_window_at(uint32_t number);
+
+/* How many frames were closed (_sgl_list_close), the one being closed included: polygon.c's number for the frame it
+ * draws and for the last one drawn. */
+uint32_t _sgl_list_frames(void);
 
 /* The screen's distance shifted right by slZdspLevel's argument (sprite.md). */
 FIXED _sgl_list_near_plane(void);

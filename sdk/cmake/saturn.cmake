@@ -8,10 +8,11 @@
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
-#               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918).
-# Version:      0.26.0
+#               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
+#               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
+# Version:      0.29.0
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.26.0: a tracker's module as a song, VOICES, #707); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -30,6 +31,7 @@
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[ISO9660_FULL_NAMES]              # full ISO 9660 names in the primary volume, not Level 1 (#248)
+#   	[DISC_ORDER <files>...]           # the files the game reads, in the order it reads them (#912)
 #   	[PLAYER_FILES <names>...]         # FILES a player's tool adds, left out of the kit, <name>_kit (#918)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec,
@@ -62,14 +64,22 @@
 # (#494; a WAV of another one stops the build). satdisc track adds the 2-second pregap of silence and pads the last sector,
 # into <name>.audio/NN.bin beside the cue, which names them (#177).
 #
+# DISC_ORDER (#912) puts those files' sectors one after another, after the program's, in the order given, and the rest
+# after them, folder by folder and by name, as all are without it. On a console's drive a seek costs as much as some 15
+# sectors (113 ms against 7.7, #34), so a load that reads its files one after another should find them so. Each is its
+# path on the disc ("TITLE.BIN", "MAP/LEVEL1.BIN", "MUSIC.OVL"), or the file as FILES or COMPRESSED names it, such as
+# saturn_qoa_file's variable. satdisc refuses one that isn't a file of the disc, or comes twice. The directories' records
+# don't change, so the program stays the root's first file, which the BIOS reads. The disc folder has no sectors: a disc
+# booted from it in the emulator doesn't show the order.
+#
 # PLAYER_FILES (#918) are for a game whose disc can't ship whole: a port of an arcade game carries none of the ROM's
 # data, so some of its files are made on the player's computer, from the player's own ROM set, by a tool the game
 # ships (its disc maker). They are FILES, named by their names on the disc; the disc needs them as it needs any file,
 # and the target <name>_kit writes the rest of the image step without them, into <name>.kit beside the disc:
 #   cd/          the disc folder without them, IP.BIN in its root, as the disc folder is (#70)
 #   audio/       the AUDIO_TRACKS as they are, NN.raw in the tracks' order
-#   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the player's files
-#                and the tracks; tools/disc/satdisc_iso.h says its lines (SATDISC_KIT_NAME)
+#   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the files'
+#                order (DISC_ORDER), the player's files and the tracks; tools/disc/satdisc_iso.h says its lines (SATDISC_KIT_NAME)
 # The kit builds with none of the player's files present, and no ROM set is needed to make it (a CI job, a release).
 # The maker puts them in cd/ (or a copy of it) and calls satdisc_kit_image(), from the sources the package installs
 # in share/janus/disc (find_package(Janus COMPONENTS disc) names the folder, SATURN_DISC_SOURCES): the image, its
@@ -253,7 +263,8 @@
 #   menu     FORMAT qoa, 44100 Hz stereo: menu music
 #   game     FORMAT qoa, 39600 Hz stereo (256 kbps): music while the game runs
 #   voice    FORMAT qoa, 32000 Hz mono
-#   effect   FORMAT pcm, mono, at the source's own rate, 44100 Hz at most: PCM in sound RAM, played by a slot
+#   effect   FORMAT pcm, mono, at the source's own rate, 44100 Hz at most: PCM in sound RAM, played by a slot. A loop
+#            of the source's (a WAV's smpl chunk) comes through the conversion, with <SYMBOL>_LOOP_START (#986)
 # There is no cutscene: a video's sound is the video codec's.
 # qoa (#50) takes any sound, a WAV or whatever ffmpeg reads (MP3, Ogg, FLAC, the sound of an MP4), and links the QOA
 # file it encodes into the program, between the symbols <symbol> and <symbol>_end, with <SYMBOL>_RATE, _CHANNELS,
@@ -261,6 +272,20 @@
 # resampled down to RATE, 44,100 Hz (the SCSP's own) unless it says less, and mixed down to CHANNELS.
 # The source is a dependency of the conversion, so changing it and building converts it again (#33); a
 # model's material files too, which only satasset knows from the OBJ: it writes them in a depfile (#85).
+#
+#   saturn_asset_file(<variable> <source> # the same conversion as a file for the disc (#913), for what a level or a
+#   	NAME <file>                       # mode loads when it needs it: <variable> gets the file's path, for
+#   	FORMAT <format>                   # saturn_add_disc's FILES or COMPRESSED, whose name on the disc is <file>. From
+#   	[SYMBOL <symbol>]                 # the same folder. FORMAT, or USE effect, and the rest of saturn_add_asset's
+#   	[...])                            # words, but strings and qoa. SYMBOL: the source's name without its extension.
+#
+# The file is the C arrays of saturn_add_asset one after another, each on 4 bytes, in the SH-2's own bytes, so it is read
+# straight to where it goes: the pixels first, then the map and the palette; a mesh's characters last. A program whose
+# disc has it includes "<symbol>.h", which has the same sizes and counts, for each array <SYMBOL>_<ARRAY>_OFFSET and _SIZE
+# (DATA the main one: LOGO_DATA_OFFSET, LOGO_PALETTE_OFFSET), <SYMBOL>_FILE_SIZE, and a function of each array's name
+# that gives it from where the file was read: logo(file), logo_palette(file). A mesh's crate(file) is its mesh_t, over
+# the file. COMPRESSED is for the file whole, with fs_load(). satasset doesn't measure a song against the sound driver
+# here, as saturn_add_asset does: scsp_sound_song_load() refuses one that doesn't fit.
 #
 #   saturn_qoa_file(<variable> <sound>    # a sound to play from the disc (codec/stream.h, #17): <variable> gets
 #   	NAME <file>                       # the QOA file's path, for saturn_add_disc's FILES, whose name on the disc
@@ -270,7 +295,7 @@
 #   	NAME <file>                       # ffmpeg reads, ffmpeg being on PATH: <variable> gets the video file's
 #   	[SIZE <w>x<h>] [FPS <n>[/<d>]]    # path, for saturn_add_disc's FILES, whose name on the disc is <file>.
 #   	[FORMAT p8|rgb555] [RATE <KB>]    # What isn't given is satvideo's default: 320x224, 15 frames a second,
-#   	[SOUND_RATE <hz>] [CHANNELS 1|2]  # 256 colours, 200 KB a second of picture, its sound in QOA at 44,100 Hz in
+#   	[SOUND_RATE <hz>] [CHANNELS 1|2]  # 256 colours, 170 KB a second of picture, its sound in QOA at 44,100 Hz in
 #   	[NO_SOUND] [KEY <frames>]         # stereo. KEY: the most frames from one key frame to the next, 60. FILTER:
 #   	[FILTER <ffmpeg filter>])         # an ffmpeg video filter run before the picture is scaled. From the same
 #                                        # folder.
@@ -281,6 +306,19 @@
 # program includes "<symbol>.h": const uint32_t <symbol>[<SYMBOL>_WORDS], which scu_dsp_program_load takes, and each
 # label's address as <SYMBOL>_<LABEL>, what scu_dsp_program_pc_set and a job's cpu_job_dsp_t.pc are given (#49). An
 # error in the source fails the build, naming the file and the line; changing the source assembles it again.
+#
+#   saturn_budget(<name>                  # a program saturn_add_disc or saturn_add_program made, and the most it may
+#   	<memory> <size>[K|M]...)          # take of each memory: a build over one fails, naming the memory, its budget
+#                                        # and the five biggest things in it (#692). K is 1024 bytes and M 1024 K.
+#
+# The memories: HIGH_WORK_RAM and LOW_WORK_RAM, from the program's first byte there to its last, .bss and the overlays'
+# region too (not the crash screen's symbols, which are after it); VDP1_VRAM, VDP2_VRAM, COLOR_RAM and SOUND_RAM, the
+# arrays of saturn_add_asset's and saturn_asset_file's assets, each in the memory its format is for (tools/sym/size.c's
+# ASSET_ARRAYS: a sprite in the VDP1's, its palette in the colour RAM), and the sound driver; DISC, the files of the
+# disc's data track. What a program makes in those memories as it runs is not counted: only it knows.
+#
+# `cmake --build <build> --target <name>_size` writes the same count whole, with or without budgets: each memory by
+# section, function, variable, asset and source file, and the stacks and heaps left (tools/sym/size.c, satsym size).
 
 include_guard(GLOBAL)
 
@@ -479,6 +517,78 @@ function(_saturn_command_when when out)
 		list(APPEND _command "$<${when}:${_arg}>")
 	endforeach()
 	set(${out} ${_command} PARENT_SCOPE)
+endfunction()
+
+# One line of the list satsym size reads (tools/sym/size.c, #692): a program's assets, disc's files and budgets, its
+# fields separated by a tab. They are the target's property, which file(GENERATE) reads once every call is made.
+function(_saturn_size_line program)
+	list(JOIN ARGN "\t" _line)
+	set_property(TARGET ${program} APPEND PROPERTY SATURN_SIZE_LINES "${_line}")
+endfunction()
+
+# The list, <name>.size.txt, and for a program whose memories have a budget, <command_var>, the COMMAND that checks them,
+# and <depends_var>, what it reads: none in the others, whose build runs what it did. Where satsym isn't built there is
+# no check, and saturn_budget refuses the budget.
+function(_saturn_size_check name command_var depends_var)
+	_saturn_config_folder(_config_out)
+	set(_list "${_config_out}/${name}.size.txt")
+	file(GENERATE OUTPUT "${_list}" CONTENT "$<JOIN:$<TARGET_PROPERTY:${name},SATURN_SIZE_LINES>,\n>\n"
+		NEWLINE_STYLE UNIX)
+	find_program(SATURN_SATSYM satsym HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	set(_command "")
+	set(_depends "")
+	if(SATURN_SATSYM)
+		set(_when "$<BOOL:$<TARGET_PROPERTY:${name},SATURN_BUDGET>>")
+		_saturn_command_when("${_when}" _command "${SATURN_SATSYM}" size "$<TARGET_FILE:${name}>" --assets "${_list}"
+			--quiet)
+		set(_depends "$<${_when}:${_list}>" "$<${_when}:${SATURN_SATSYM}>")
+	endif()
+	set(${command_var} ${_command} PARENT_SCOPE)
+	set(${depends_var} ${_depends} PARENT_SCOPE)
+endfunction()
+
+# <name>_size: the whole report. What the program is made of, ARGN, is a file dependency.
+function(_saturn_size_target name)
+	if(NOT SATURN_SATSYM)
+		return()
+	endif()
+	_saturn_config_folder(_config_out)
+	add_custom_target(${name}_size
+		COMMAND "${SATURN_SATSYM}" size "$<TARGET_FILE:${name}>" --assets "${_config_out}/${name}.size.txt"
+		DEPENDS ${ARGN}
+		COMMENT "Size of ${name}"
+		VERBATIM)
+endfunction()
+
+function(saturn_budget name)
+	if(NOT TARGET ${name})
+		message(FATAL_ERROR "saturn_budget(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
+	endif()
+	if(NOT SATURN_SATSYM)
+		message(FATAL_ERROR "saturn_budget(${name}): satsym not found: build the host tools first (tools/README.md) and "
+			"configure with -DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+	set(_budgets ${ARGN})
+	if(NOT _budgets)
+		message(FATAL_ERROR "saturn_budget(${name}): it takes a memory and its size, HIGH_WORK_RAM 900K")
+	endif()
+	while(_budgets)
+		list(POP_FRONT _budgets _memory _size)
+		# satsym's own names (size.c's ZONES), checked here so that a wrong one stops the configure.
+		if(NOT _memory MATCHES "^(HIGH_WORK_RAM|LOW_WORK_RAM|VDP1_VRAM|VDP2_VRAM|COLOR_RAM|SOUND_RAM|DISC)$")
+			message(FATAL_ERROR "saturn_budget(${name}): '${_memory}' is none of HIGH_WORK_RAM, LOW_WORK_RAM, VDP1_VRAM, "
+				"VDP2_VRAM, COLOR_RAM, SOUND_RAM and DISC")
+		endif()
+		if(NOT "${_size}" MATCHES "^[0-9]+[KM]?$")
+			message(FATAL_ERROR "saturn_budget(${name}): ${_memory}'s size '${_size}' is no number of bytes, K or M")
+		endif()
+		get_target_property(_has ${name} SATURN_BUDGET)
+		if(_has AND _memory IN_LIST _has)
+			message(FATAL_ERROR "saturn_budget(${name}): ${_memory} twice")
+		endif()
+		set_property(TARGET ${name} APPEND PROPERTY SATURN_BUDGET ${_memory})
+		_saturn_size_line(${name} budget "${_memory}=${_size}")
+	endwhile()
 endfunction()
 
 # An overlay of <program>'s (#905): its sources, which the program's link puts in its overlays' region and the build
@@ -709,6 +819,9 @@ function(_saturn_program caller name)
 	if("sgl" IN_LIST arg_LIBRARIES)
 		list(REMOVE_ITEM arg_LIBRARIES mic3d)
 		list(APPEND arg_LIBRARIES mic3d)
+		# And its movies are libcodec's film.h (#936), linked only where a CPK function is called.
+		list(REMOVE_ITEM arg_LIBRARIES codec)
+		list(APPEND arg_LIBRARIES codec)
 	endif()
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
@@ -1185,13 +1298,20 @@ function(_saturn_program caller name)
 		list(APPEND _objcopy_remove -R ".overlay.*")
 		set(_overlay_depends "${SATURN_SATPACK}")
 	endif()
+	# A disc's budgets are checked once its files are made, by saturn_add_disc.
+	set(_size_command "")
+	set(_size_depends "")
+	if(caller STREQUAL "saturn_add_program")
+		_saturn_size_check(${name} _size_command _size_depends)
+	endif()
 	add_custom_command(OUTPUT "${_bin}" ${_lwram_outputs} ${_overlay_outputs}
 		${_symbols_missing}
 		COMMAND "${CMAKE_OBJCOPY}" -O binary ${_objcopy_remove} "$<TARGET_FILE:${name}>" "${_bin}"
 		${_lwram_commands}
 		${_overlay_commands}
 		${_symbols_command}
-		DEPENDS ${name} ${_symbols_depends} ${_overlay_depends}
+		${_size_command}
+		DEPENDS ${name} ${_symbols_depends} ${_overlay_depends} ${_size_depends}
 		COMMENT "Binary ${name}.bin"
 		VERBATIM)
 endfunction()
@@ -1224,12 +1344,13 @@ function(saturn_add_program name)
 	# build.post.bin.mk's last step: the binary, and nothing after it.
 	_saturn_config_folder(_config_out)
 	add_custom_target(${name}_bin ALL DEPENDS "${_config_out}/${name}.bin")
+	_saturn_size_target(${name} "${_config_out}/${name}.bin")
 endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;DISC_ORDER")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -1320,6 +1441,9 @@ function(saturn_add_disc name)
 		"-Wl,--defsym=___master_stack_end=${_MASTER_end}"
 		"-Wl,--defsym=___slave_stack_end=${_SLAVE_end}")
 
+	# The headers of the files saturn_asset_file made (#913).
+	_saturn_asset_headers(${name} ${arg_FILES} ${arg_COMPRESSED})
+
 	# c. The IP.BIN: libjanus's ip.sx filled in as make-ip fills it, assembled and linked with ip.specs
 	# (ip.x makes it a raw binary at 0x06002000). Its .incbin files (blobs/sys_*.bin) are found through
 	# -I in SATURN_IP_DIR: in the repository the libyaul submodule, which Janus doesn't copy
@@ -1378,6 +1502,9 @@ function(saturn_add_disc name)
 		endif()
 		list(APPEND _player_files "${_player_file}")
 	endforeach()
+	# DISC_ORDER's files as FILES and COMPRESSED write them, each beside its name in the root (#912).
+	set(_source_files ${_files})
+	set(_source_names ${_names})
 	# The program's sections in low work RAM (#502), the file libjanus's loader reads from the root by this name.
 	if(arg_LOW_WORK_RAM OR arg_LOW_WORK_RAM_SECTIONS)
 		if("LWRAM.BIN" IN_LIST _names)
@@ -1423,6 +1550,8 @@ function(saturn_add_disc name)
 			VERBATIM)
 		list(APPEND _files "${_packed}")
 		list(APPEND _names "${_fname}")
+		list(APPEND _source_files "${_file}")
+		list(APPEND _source_names "${_fname}")
 	endforeach()
 	# The folders (#195): each goes in the root under its own name with everything in it, so a program reads
 	# "<folder>/<path>" as it would on the PC from the folder that holds it. Their files are the copy's
@@ -1512,14 +1641,53 @@ function(saturn_add_disc name)
 	if(arg_ISO9660_FULL_NAMES)
 		set(_iso_names "--full-names")
 	endif()
+	# DISC_ORDER (#912): a file as FILES or COMPRESSED names it is its name in the root; anything else is a path on the
+	# disc, which satdisc looks for.
+	set(_order "")
+	set(_order_file "")
+	set(_order_option "")
+	foreach(_entry IN LISTS arg_DISC_ORDER)
+		cmake_path(ABSOLUTE_PATH _entry BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _file)
+		list(FIND _source_files "${_file}" _at)
+		if(_at EQUAL -1)
+			list(APPEND _order "${_entry}")
+		else()
+			list(GET _source_names ${_at} _fname)
+			list(APPEND _order "${_fname}")
+		endif()
+	endforeach()
+	if(_order)
+		list(JOIN _order "\n" _order_text)
+		set(_order_file "${_out}/${name}.default/order.txt")
+		file(CONFIGURE OUTPUT "${_order_file}" CONTENT "@_order_text@\n" @ONLY NEWLINE_STYLE UNIX)
+		set(_order_option --order "${_order_file}")
+	endif()
+	# The disc's files for its size (#692), by their names on it, each at its own path.
+	_saturn_size_line(${name} disc A.BIN "${_cd_dir}/A.BIN")
+	foreach(_file IN LISTS _files)
+		get_filename_component(_fname "${_file}" NAME)
+		_saturn_size_line(${name} disc "${_fname}" "${_cd_dir}/${_fname}")
+	endforeach()
+	foreach(_folder IN LISTS arg_FOLDERS)
+		get_filename_component(_folder "${_folder}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+		get_filename_component(_parent "${_folder}" DIRECTORY)
+		file(GLOB_RECURSE _in_folder RELATIVE "${_parent}" CONFIGURE_DEPENDS "${_folder}/*")
+		foreach(_file IN LISTS _in_folder)
+			_saturn_size_line(${name} disc "${_file}" "${_cd_dir}/${_file}")
+		endforeach()
+	endforeach()
+	_saturn_size_check(${name} _size_command _size_depends)
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
-		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
+		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} ${_order_option} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
 		${_track_commands}
 		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
-		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources}
+		${_size_command}
+		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources} ${_order_file}
+			${_size_depends}
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)
 	add_custom_target(${name}_disc ALL DEPENDS "${_iso}" "${_cue}")
+	_saturn_size_target(${name} "${_cd_dir}/A.BIN")
 
 	# f. The kit (#918): step d's folder without the player's files, the tracks' sources, and image.txt, the rest of
 	# step e's arguments, in the lines satdisc_iso.h gives (SATDISC_KIT_NAME): the format's version is its
@@ -1535,6 +1703,9 @@ function(saturn_add_disc name)
 		else()
 			list(APPEND _kit_lines "names level1")
 		endif()
+		foreach(_entry IN LISTS _order)
+			list(APPEND _kit_lines "order ${_entry}")
+		endforeach()
 		foreach(_player IN LISTS arg_PLAYER_FILES)
 			list(APPEND _kit_lines "player ${_player}")
 		endforeach()

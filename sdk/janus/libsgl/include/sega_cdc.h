@@ -130,13 +130,13 @@ typedef struct {
 
 /** Position-type codes for a CdcPos member; libsgl's code doesn't use them. */
 enum CdcPosType {
-	/** The value 0 in CdcPosType; libsgl's code doesn't use it. */
+	/** The value 0 in CdcPosType: the disc's start or end in a play, and a stop of the drive in a seek. */
 	CDC_PTYPE_DFL = 0,
-	/** The value 1 in CdcPosType; libsgl's code doesn't use it. */
+	/** The value 1 in CdcPosType: the position is a frame address, in pbody.fad. */
 	CDC_PTYPE_FAD = 1,
-	/** The value 2 in CdcPosType; libsgl's code doesn't use it. */
+	/** The value 2 in CdcPosType: the position is a track and an index, in pbody.trkidx. */
 	CDC_PTYPE_TNO = 2,
-	/** The value 3 in CdcPosType; libsgl's code doesn't use it. */
+	/** The value 3 in CdcPosType: the play before's start or end, or the pickup's place in a seek. */
 	CDC_PTYPE_NOCHG = 3,
 	/** The value 4 in CdcPosType; libsgl's code doesn't use it. */
 	CDC_PTYPE_END = 4,
@@ -177,10 +177,11 @@ enum CdcStatus {
 };
 
 /**
- * Declared under SGL's name in sega_cdc.h (the cd module), taking an int32_t, an int32_t, an int32_t and an int32_t.
- * libsgl has no body for it yet, so a program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Gives the CD block its settings: the flags, the seconds until the drive stops in pause, and the ECC's and the read's
+ * tries. The block stops what it does and clears its buffer and filters when flag 0 is set, and the call waits for that
+ * to end.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return 0, or -5 when the CD block rejects the command, or -1 with no answer.
  *
  * ### Example
  * @code{.c}
@@ -194,10 +195,11 @@ enum CdcStatus {
  */
 extern int32_t CDC_CdInit(int32_t, int32_t, int32_t, int32_t);
 /**
- * Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPly *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Plays from one position to another: each a frame address, a track and index, the block's own (CDC_PTYPE_DFL) or the
+ * play before's (CDC_PTYPE_NOCHG). pmode is the repeats, 0 to 14 or 15 without end; 80H more keeps the pickup where it
+ * is. It returns when the CD block has the command, with the drive still on its way.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return 0, or -5 when the CD block rejects the command (a play backwards), or -1 with no answer.
  *
  * ### Example
  * @code{.c}
@@ -207,10 +209,10 @@ extern int32_t CDC_CdInit(int32_t, int32_t, int32_t, int32_t);
  */
 extern int32_t CDC_CdPlay(CdcPly *);
 /**
- * Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcPos *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Moves the pickup to a position and leaves the drive in pause there; CDC_PTYPE_DFL stops the drive, and
+ * CDC_PTYPE_NOCHG pauses a play where it is.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return 0, or -5 when the CD block rejects the command, or -1 with no answer.
  *
  * ### Example
  * @code{.c}
@@ -220,10 +222,10 @@ extern int32_t CDC_CdPlay(CdcPly *);
  */
 extern int32_t CDC_CdSeek(CdcPos *);
 /**
- * Declared under SGL's name in sega_cdc.h (the cd module), taking a CdcStat *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Fills the structure with the drive's state and the position its report has: flags and repeats, control and address,
+ * track, index and frame address.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return 0, or -1 with no answer.
  *
  * ### Example
  * @code{.c}
@@ -233,10 +235,10 @@ extern int32_t CDC_CdSeek(CdcPos *);
  */
 extern int32_t CDC_GetCurStat(CdcStat *);
 /**
- * Declared under SGL's name in sega_cdc.h (the cd module), taking an uint32_t *. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Copies the disc's table of contents: 102 longwords, one for each of 99 tracks (FFFFFFFFH when there is none), the
+ * first track, the last one and the lead-out.
  *
- * @return An int32_t; nothing in libsgl gives it a meaning yet.
+ * @return 0, or -1 with no answer.
  *
  * ### Example
  * @code{.c}

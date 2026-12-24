@@ -7,9 +7,10 @@ description: How to make, port and debug a Sega Saturn program with the Janus SD
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      17-12-2026
-	Modified:     21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
+	Modified:     24-12-2026 (0.2.1: <name>_size, #692);
+	              21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
 	              21-12-2026 (0.1.1: game-structure.md, how a game starts and loads, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -67,6 +68,7 @@ janus run --input steps.json                # the same with the pad: [{"frame": 
 cmake --preset saturn && cmake --build --preset saturn
 janus check                                 # build/saturn's disc against check/expected.png: PASS or FAIL
 janus add <library>                         # writes LIBRARIES <library> into saturn_add_disc
+cmake --build --preset saturn --target <name>_size   # what each memory holds: functions, variables, assets, files
 ```
 
 `janus` and the `sh2eb-elf-*` tools are in `<Janus>/bin`. A program leaves the BIOS near **frame 855**: a run or

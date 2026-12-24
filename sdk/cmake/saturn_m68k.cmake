@@ -4,9 +4,9 @@
 #               binary inside an SH-2 program, which copies it into sound RAM; saturn_add_sound_driver():
 #               Janus's 68000 sound driver (sdk/sound) inside an SH-2 program, for libjanus's scsp_sound_*
 #               API (#106). No shell.
-# Version:      0.6.1
+# Version:      0.6.2
 # Created:      21-11-2026
-# Modified:     22-12-2026 (0.6.1: paths keep a Windows short name, #20), 12-12-2026 (0.6.0: the package's m68k-elf, #657), 02-12-2026
+# Modified:     24-12-2026 (0.6.2: the sound driver in the program's size, #692), 22-12-2026 (0.6.1: paths keep a Windows short name, #20), 12-12-2026 (0.6.0: the package's m68k-elf, #657), 02-12-2026
 # Author:       Sebastian Toyos
 
 #   saturn_add_m68k_program(<name>
@@ -235,5 +235,6 @@ function(saturn_add_sound_driver program)
 	get_target_property(_bin ${_driver} SATURN_M68K_BINARY)
 	# The symbols scsp_sound_init() copies from (libjanus's scsp_sound.c): one name for every program.
 	_saturn_builtin_asset(saturn_add_sound_driver ${program} "${_bin}" janus_sound_driver_m68k)
+	_saturn_size_line(${program} asset driver janus_sound_driver_m68k)
 	add_dependencies(${program} ${_driver})
 endfunction()

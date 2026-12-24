@@ -63,7 +63,8 @@ sprites: the V blank's erase reaches only the screen's top rows, and without it 
 sprites on the console while the emulator shows it right ([hardware.md](hardware.md), [traps.md](traps.md)).
 
 **Assets** are converted at build time by `saturn_add_asset(<name> <file> FORMAT <format>)`, which writes a
-`<file>.h` the program includes and converts again when the file changes:
+`<file>.h` the program includes and converts again when the file changes; `saturn_asset_file` (#913) converts the same into
+a file of the disc instead, for what a level loads when it needs it ([game-structure.md](game-structure.md)):
 
 | format | from | gives |
 |---|---|---|
@@ -97,7 +98,8 @@ out, what was lost in dB and its bytes before and after:
 - `SILENCE <dB>` is the level its end is cut under, -60 unless it says.
 - **A looped sound says its loop**: the WAV's own loop (its `smpl` chunk) or `LOOP <first>`. The header then has
   `<SYMBOL>_LOOP_START`, which goes in `scsp_sound_play_t`'s `loop_start`: the loop isn't where it was. Without it the
-  sound counts as one that plays once, and its end is cut.
+  sound counts as one that plays once, and its end is cut. `USE effect` keeps the loop of a WAV it has to convert the
+  same way (stereo, 24 bits, 48 kHz): at a rate its loop is whole at, a little under 44,100 Hz when it isn't there.
 
 ## Checking a port
 

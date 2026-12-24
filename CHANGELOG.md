@@ -125,6 +125,32 @@ with the last release's and fails on one that isn't.
   MAP_OUTSIDE_TRANSPARENT)` shows nothing past a map of 512 x 512 or 2048 x 2048 dots, so a turned picture doesn't show
   its repeats at the screen's corners; without it a map repeats, as before. liblayer2d's `rotation_over_set()` changes
   the same register after `rotation_layer_set`.
+- `cd_read_wait(read, fields)` waits for one background read and tells it, and `cd_read_release(read)` lets go of one
+  untold: after either, its struct may go away (#994).
+- `scsp_sound_pitch_set(slot, oct, fns)` changes a slot's pitch while it plays, and `scsp_sound_changes_set(changes,
+  count)` the pitch, the level and place, or both, of up to 60 slots in one call, all or none (#999).
+- `saturn_add_disc(... DISC_ORDER <file>...)`: the files' sectors one after another after the program, in the order
+  the game reads them; `satdisc iso --order <list>` and `satdisc_iso_write_ordered`/`satdisc_iso_file_ordered` (#912).
+- `saturn_asset_file(<variable> <source> FORMAT <format> NAME <file>)`: a converted asset as a file of the disc, with
+  a header that says where each array is; `satasset --disc` (#913).
+- `satvideo encode --jobs N`: the encoder works on several threads, by default one a core, with the same bytes (#987).
+- `satvideo` warns when a video's rate leaves the 2x drive nothing to spare (#985).
+- `satsym size` and the target `<name>_size`: what each symbol, file, section and asset takes of a program, the
+  difference with another build, and `saturn_budget(<name> <memory> <bytes>)`, which fails the build past it (#692).
+- `janus framecheck --report <folder>`: the expected, obtained and diff pictures of a frame that fails, and what
+  differs; `frames.yml` puts them in a comment on the pull request where a runner has a BIOS (#690).
+- libsgl: the folders and open files of GFS (#933); slPutPolygonX's Gouraud shading, slDec2Hex and slCurColor (#933);
+  the movies, the 19 CPK functions (#936); the CD block's drive, CDC (#935); the sound, slInitSound, slPCMOn/Off/
+  ParmChange/Stat, SND_Init, SND_ChgMap, SND_SetCdDaLev, SND_SetCdDaPan (#935). 0.30.0.
+- libcodec: `codec/cinepak.h`, a Cinepak decoder, and `codec/film.h`, a FILM (.CPK) player with sound; both check a
+  damaged file against the memory they were given (#936).
+- libjanus: `scsp_sound_pcm_*` plays a sound straight from the program's memory (#935).
+- libjanus: `cd_block_cmd_cd_system_init_all`, `cd_block_cmd_disk_range_play`, `cd_block_cmd_disk_position_seek`
+  (#935).
+- libjanus: a whole peripheral collection isn't followed by a BREAK to the SMPC any more; the window for a function
+  after the V blank's callbacks ends 114 us before the V-blank-out (#486).
+- libsgl: slInitSystem's and the frame's SMPC writes are SGL's (#486).
+- SaturnRingLib's folder (`saturnringlib_sgl`) has Janus's sound driver (#935) and libcodec (#936).
 
 ### Changed
 
@@ -249,6 +275,16 @@ with the last release's and fails on one that isn't.
   whole page of 64 x 32 cells. What a program writes itself into dbgio's page in VRAM stays in the rows dbgio hasn't
   written since the last flush; before, the flush put the whole page back. Text printed between the flush and the V
   blank still shows in that V blank.
+- A background read's ticks run at `copy_level` whole (level 7 by default), so an H-blank-in handler, a timer's or the
+  sound request's comes within its line during a read: 828 cycles late at worst on the native, where it was more than
+  a line and lines were lost (#996).
+- A blocking read (`cd_block_sectors_read()`, `fs_load`, `fread`) asks how many sectors are ready only when it knows
+  of none (#963).
+- `satvideo`'s and `saturn_video_file`'s default picture rate is 170 KB a second, from 200 (#985).
+- The video player shortens the wait after a pause of the drive's, and stops the picture and not the sound while
+  another read has the drive (#984).
+- `satdisc` refuses a file in the disc's root whose name comes before `A.BIN`, which the BIOS would read as the
+  program (#912).
 
 ### Fixed
 
@@ -315,6 +351,11 @@ with the last release's and fails on one that isn't.
   of the main CPU: the bytes of a sector only partly the read's went there with `memcpy()`.
 - **libmic3d: a mesh drawn split no longer waits forever when the slave holds two of the program's jobs** (#976). Its
   half stayed in the master's table while the master waited for it without calling the job system.
+- `cpu_jobs` no longer hangs when a program's clear of FTCSR loses the other CPU's notification: both waits look at
+  the shared counts too (#992).
+- A background read taken back no longer leaves its struct in the engine until the next command (#994).
+- `satasset pcm` keeps a WAV's loop when it converts it (stereo, another rate), at a rate the loop is a whole number
+  of samples at (#986).
 
 ## 0.1.0 (20-12-2026)
 

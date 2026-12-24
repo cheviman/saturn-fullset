@@ -6,9 +6,9 @@ Description:  The licence files of the third-party code the emulator's two progr
               third-party folder and of the folders between it and a source apply to that source. A dependency a
               third party vendors under deps/<name> is a third party of its own (#877). package.py refuses a
               package whose tree lacks one of them, naming it.
-Version:      0.2.1
+Version:      0.2.2
 Created:      17-12-2026
-Modified:     18-12-2026 (0.2.1: the emulator is the submodule emu (#656): its sources are taken from the
+Modified:     24-12-2026 (0.2.2: what a program embeds, #878), 18-12-2026 (0.2.1: the emulator is the submodule emu (#656): its sources are taken from the
               superproject's top, so the licence files keep their emu/... paths), 18-12-2026 (0.2.0: deps/<name> folders are third parties of their own; licence files a vendored copy
               lacks, kept in a third_party/licenses folder, #877), 17-12-2026
 Author:       Sebastian Toyos
@@ -28,9 +28,9 @@ file (zstd and miniz in libchdr) has it kept in the third_party/licenses folder 
 below third_party: emu/third_party/licenses/libchdr/deps/zstd-1.5.7/LICENSE is the licence file of
 emu/third_party/libchdr/deps/zstd-1.5.7.
 
-What a program holds without compiling it from the tree is not seen: chevoz's fonts are embedded by a source the
-build generates, so their licences (emu/third_party/fonts) are not asked for here; package.py's LICENSE_ROOTS gathers
-them.
+What a program embeds through a source the build generates is seen when the build names it among the target's sources,
+which it does for the file API alone: nothing compiles a font. chevoz's CMakeLists.txt names its fonts so (#878), and
+their licences (emu/third_party/fonts) are asked for as any other's. An embedded file it doesn't name is not seen.
 """
 
 import argparse
@@ -80,8 +80,8 @@ def _read(path):
 
 
 def linked_sources(build, targets=TARGETS):
-	"""Every source file the targets compile, theirs and their dependencies', as absolute paths; the build's source
-	folder. What the build folder holds is left out: generated sources, and files the configure writes there that the
+	"""Every source file the targets have, theirs and their dependencies', as absolute paths, the files they embed and
+	don't compile among them (#878); the build's source folder. What the build folder holds is left out: generated sources, and files the configure writes there that the
 	file API doesn't mark as generated (SDL3's precompiled header sources and SDL_revision.h, measured 17-12-2026)."""
 	reply = Path(build) / REPLY
 	indexes = sorted(reply.glob("index-*.json"))
