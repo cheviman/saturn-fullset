@@ -36,9 +36,9 @@ PROJECT = "cd_ahead"
 DISCS = ("cd_ahead", "cd_ahead_plain", "cd_ahead_stale")
 # The runs at a time: each is an emulator.
 JOBS = 3
-# SDK discs reach their program around frame 855. cd_ahead_plain takes the longest, most of its cases 10.6 s of the drive
-# and "slow" 13.1: some 155 s. A run ends at the last line.
-FRAMES = 11500
+# SDK discs reach their program around frame 855. cd_ahead_plain takes the longest, its cases 10.6 s of the drive and
+# "slow" 13.1: some 62 s. A run ends at the last line.
+FRAMES = 6000
 LAST_LINE = "done"
 
 # The Plays each case sends. STOPPED, PLAYED, FOPEN, BACKGROUND, INIT and CROSSED end the trip once, so the file takes a
