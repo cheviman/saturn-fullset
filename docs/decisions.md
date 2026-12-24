@@ -17090,7 +17090,7 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
 - `hires_auto` and `hires_low_auto` are the sample as it was, the control. `//?` The console with the new one.
 
 ### A sample goes into sound RAM by pieces (#1020) (24-12-2026)
-- `scsp_sound_sample_take()` takes the room, and the ring of a sample over SCSP_SOUND_SAMPLES_MAX, and `scsp_sound_sample_write()` puts a piece at an offset. `scsp_sound_sample_load()` is the two together: one copy of the code. srush-saturn needed it: 89,088 bytes with no piece of work RAM that size.
+- `scsp_sound_sample_take()` takes the room, and the ring of a sample over SCSP_SOUND_SAMPLES_MAX, and `scsp_sound_sample_write()` puts a piece at an offset. `scsp_sound_sample_load()` is the two together: one copy of the code. A game needed it: 89,088 bytes with no piece of work RAM that size.
 - The main CPU accesses sound RAM only in 16-bit units (ST-077-R2 3.1, caution (1), p. 19). So an 8-bit piece that begins or ends inside a word writes the word whole, with the other byte read back from sound RAM. After a sample's odd last byte goes a 0, as the whole load leaves it.
 - A piece past the sample's end is SCSP_SOUND_ERROR_ARGUMENT and writes nothing. So is a sample whose room isn't in what was taken since the last `scsp_sound_init()`: its address may be the driver's or another sample's. It isn't seen when what was loaded since covers that place.
 - Taking the room doesn't clear it: until a piece is written the sample plays what sound RAM had. The clear would cost every load a second pass over the sample.
@@ -17191,7 +17191,7 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
 - **`vdp_dma_capacity_set()` takes the program's heap**, and `vdp_dma_table_set()` a table of the program's, on
   `dma_queue_table_align()`'s boundary: a program with no heap to spare, or libsgl, whose list has a fixed size.
 - **`MM_STATS_TYPE_JANUS` stays and walks no block**: a program that shows both heaps compiles and shows an empty one.
-- **Measured** on a game of 785 KB always taken (srush-saturn, with the console): .text -1,244 bytes, .rodata -712,
+- **Measured** on a game of 785 KB always taken: .text -1,244 bytes, .rodata -712,
   .bss -35,728; its overlays begin 37,680 bytes lower. `dma_list.py`'s discs `dma_list`, `dma_direct` and `sgl_transfer`
   pass, and `dma_direct_enqueue_old` fails as it must.
 
@@ -17204,7 +17204,7 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
   code that takes it when the pointer is NULL. A strong symbol over a weak one leaves it out.
 - **The window has no size to recommend for every game**: 4 sectors hold a stereo frame (10,328 bytes) but not the next
   one, so the feed's blocks alone cover a late update. `audio_stream.py --sized` plays 4 sectors for both sounds.
-- **Measured**: srush-saturn with music at 8 sectors and a mono voice at 4, 50 updates, and its pads without the multitap:
+- **Measured**: a game with music at 8 sectors and a mono voice at 4, 50 updates, and its pads without the multitap:
   34,304 bytes less. `audio_stream.py --disc two`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)): no underrun, the
   least ahead 13,064 samples of the music and 8,704 of the voice with 4 sectors, 13,904 and 8,704 with the default.
 - **Not measured**: the console and a SAROO.
