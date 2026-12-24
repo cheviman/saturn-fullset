@@ -688,17 +688,17 @@ extern const texture_t *tlist_get(void);
 /** Gives a mesh of satasset's its places in VDP1 VRAM and colour RAM (#704), when
  * some of its textures are of 16 or 256 colours: the textures and the CMDCOLR
  * of the faces with a lookup table, which count from the start of
- * <symbol>_characters, count from where the program copied it, and the CMDCOLR
+ * `<symbol>_characters`, count from where the program copied it, and the CMDCOLR
  * of those with a colour bank is the bank's. Once for each copy, as it adds. A
  * mesh of RGB characters alone needs only its textures' vram_index moved, and
  * its attributes are const
  *
- * @param textures <symbol>_textures.
- * @param textures_count <SYMBOL>_TEXTURES.
- * @param attributes <symbol>_attributes; the faces with no texture and those of the RGB mode stay as they are.
- * @param attributes_count <SYMBOL>_POLYGONS.
- * @param vram_base Where <symbol>_characters is in VDP1 VRAM; on a 20H-byte boundary.
- * @param color_bank The CMDCOLR of the colour bank <symbol>_palette is in, for the VDP2's sprite type and place in
+ * @param textures `<symbol>_textures`.
+ * @param textures_count `<SYMBOL>_TEXTURES`.
+ * @param attributes `<symbol>_attributes`; the faces with no texture and those of the RGB mode stay as they are.
+ * @param attributes_count `<SYMBOL>_POLYGONS`.
+ * @param vram_base Where `<symbol>_characters` is in VDP1 VRAM; on a 20H-byte boundary.
+ * @param color_bank The CMDCOLR of the colour bank `<symbol>_palette` is in, for the VDP2's sprite type and place in
  * colour RAM the program uses: its low 8 bits are 0. 0 when the mesh has no palette.
  *
  * ### Example
@@ -714,7 +714,7 @@ extern void tlist_mesh_place(texture_t *textures, uint32_t textures_count,
   uint16_t color_bank);
 /** Gives a group of a mesh's baked lamps its level (#1010): the light of the
  * lamps that name the group in satasset's --lamps file, on every face that
- * follows it. The words written are <SYMBOL>_LAMPS_<GROUP>_WORDS, 16 a table,
+ * follows it. The words written are `<SYMBOL>_LAMPS_<GROUP>_WORDS`, 16 a table,
  * at every call: a number fixed when the mesh is made, however many the faces.
  *
  * LAMP_LEVEL_MAX is the mesh as it was baked, every lamp lit. The baked light
@@ -736,9 +736,9 @@ extern void tlist_mesh_place(texture_t *textures, uint32_t textures_count,
  * field, so vdp1_sync_draw_wait() goes just before it: it returns when this
  * field's drawing is over
  *
- * @param tables <symbol>_lamps_<group>.
- * @param count <SYMBOL>_LAMPS_<GROUP>_TABLES.
- * @param vram_base Where <symbol>_characters is in VDP1 VRAM, what tlist_mesh_place was given.
+ * @param tables `<symbol>_lamps_<group>`.
+ * @param count `<SYMBOL>_LAMPS_<GROUP>_TABLES`.
+ * @param vram_base Where `<symbol>_characters` is in VDP1 VRAM, what tlist_mesh_place was given.
  * @param level 0, the group's lamps off, to LAMP_LEVEL_MAX, lit as baked.
  *
  * ### Example

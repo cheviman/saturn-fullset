@@ -431,11 +431,11 @@ static_assert(sizeof(texture_t) == 4);
 #define TEXTURE_PIECES_COLUMNS_MAX 8
 
 /** A lookup table of a group of lamps (#1010), as satasset writes them in
- * <symbol>_lamps_<group>: where it is, what the group's light gives the faces
+ * `<symbol>_lamps_<group>`: where it is, what the group's light gives the faces
  * drawn with it, and its colours with the group at its most. lamp_group_set
  * (mic3d.h) writes it for a level */
 typedef struct lamp_table {
-    /** Its place in VDP1 VRAM, in CMDCOLR's 8 bytes, counted from the start of <symbol>_characters. */
+    /** Its place in VDP1 VRAM, in CMDCOLR's 8 bytes, counted from the start of `<symbol>_characters`. */
     uint16_t vram_index;
     /** The part of the colours that is the group's, a channel, 0 to 31. */
     rgb1555_t light;
