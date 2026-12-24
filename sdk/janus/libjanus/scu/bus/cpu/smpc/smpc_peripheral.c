@@ -126,6 +126,19 @@ static volatile uint8_t _oreg_fill = 0;
 static volatile uint8_t _oreg_ready = 0;
 static uint8_t _oreg_read = 0;
 
+//ok, 23-12-2026
+/* The steady way (smpc_peripheral_steady_set, #998): the program gets the collection that was whole at the last
+ * VBLANK-IN, _oreg_whole, wherever in the field it asks. The INTBACK's collection is whole a third of a millisecond
+ * after VBLANK-OUT (318 to 383 us with one pad, on the native), about where a loop that waits for the VDP1 reads, so
+ * the newest one is this field's or the one before's by what the loop did first: measured, the same press showed in
+ * one field or in the next, and 51 of 180 frames had no reading.
+ * Two buffers are enough: the INTBACK of a VBLANK-IN fills the other one than the newest complete, which is the one
+ * that VBLANK-IN takes here. */
+static volatile bool _steady = false;
+static volatile bool _whole_new = false;
+static volatile uint8_t _oreg_whole = 0;
+
+static void _collection_hold(void);
 static void _connectors_empty(uint32_t port_idx, uint32_t first);
 static void _intback_vblank(void);
 static smpc_peripheral_t *_peripheral_at(uint8_t **block);
@@ -289,6 +302,23 @@ smpc_peripheral_intback_enable(bool on)
         _intback_on = on;
 }
 
+void
+smpc_peripheral_steady_set(bool on)
+{
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+        /* Off: one held and not processed is a collection to process still, or the newer one that came after it */
+        if (!on && _whole_new) {
+                _whole_new = false;
+                _collection_complete = true;
+        }
+        _steady = on;
+
+        cpu_intc_mask_set(level);
+}
+
 bool
 smpc_peripheral_intback_enabled(void)
 {
@@ -340,6 +370,9 @@ __smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
         if (++_vblank_ins == 0) {
                 _vblank_ins = 1;
         }
+
+        /* Before the program's callbacks, and whether or not this field has an INTBACK */
+        _collection_hold();
 
         /* The guns first: their latch and buttons belong to the frame that just ended */
         _guns_vblank_in();
@@ -450,6 +483,17 @@ smpc_peripheral_intback_issue(void)
         cpu_intc_mask_set(level);
 }
 
+/* The steady way's collection of the field that starts, at the VBLANK-IN's level (#998) */
+static void
+_collection_hold(void)
+{
+        if (_steady && _collection_complete) {
+                _oreg_whole = _oreg_ready;
+                _collection_complete = false;
+                _whole_new = true;
+        }
+}
+
 /* The INTBACK of a frame: a pending one counted and dropped once its time is over, then the new one issued. From
  * the VBLANK-IN's handler, at its start or its end, or from smpc_peripheral_intback_issue at its level. */
 static void
@@ -509,6 +553,9 @@ _intback_vblank(void)
         MEMORY_WRITE(8, SMPC(COMREG), SMPC_SMC_INTBACK);
 
         _continue_toggle = CONT;
+        // One that got whole since the VBLANK-IN (an INTBACK after the callbacks, or the program's own) is held now: the
+        // buffer filled next is the other one than _oreg_ready, and may not be the one held (#998).
+        _collection_hold();
         // The result goes to the buffer the program isn't reading: a complete one it hasn't processed stays whole.
         //? A program still in smpc_peripheral_process() at the VBLANK-IN after next could have its buffer filled
         // under it, but the SMPC's data comes after VBLANK-OUT, a whole blank later than the process at VBLANK-IN.
@@ -524,15 +571,34 @@ _intback_vblank(void)
 bool
 smpc_peripheral_process(void)
 {
-        if (!_collection_complete) {
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+        if (!(_steady ? _whole_new : _collection_complete)) {
+                cpu_intc_mask_set(level);
                 return false;
         }
 
-        _oreg_read = _oreg_ready;
-        _collection_complete = false;
+        if (_steady) {
+                _oreg_read = _oreg_whole;
+                _whole_new = false;
+        } else {
+                _oreg_read = _oreg_ready;
+                _collection_complete = false;
+        }
+
+        /* Taken here: a VBLANK-IN from now on may issue the INTBACK that fills the buffer held in the steady way */
+        const bool status_read = _oreg_status[_oreg_read];
+        const uint8_t ireg1 = _oreg_ireg1[_oreg_read];
+
+        /* That INTBACK's bytes are copied by the SMPC's handler, held off until these are parsed (#998). The newest
+         * collection's buffer isn't filled before the VBLANK-IN after next. */
+        cpu_intc_mask_set((_steady && (level < CPU_INTC_PRIORITY_SYSTEM_MANAGER)) ? CPU_INTC_PRIORITY_SYSTEM_MANAGER :
+            level);
 
         /* Without the SMPC's status (smpc_peripheral_intback_t's status, #486) the time and SMEM stay as they were */
-        if (_oreg_status[_oreg_read]) {
+        if (status_read) {
                 (void)memcpy(_status_oregs, OREG_OFFSET(0), sizeof(_status_oregs));
                 _status_read = true;
 
@@ -554,7 +620,6 @@ smpc_peripheral_process(void)
         /* Peripheral data starts at offset 32 (OREG0) in the OREG buffer. Walked with a pointer of this function's own:
          * an index in a static, volatile until 21-12-2026, was read back and scaled at every byte. */
         const uint8_t *report = &OREG_GET(SMPC_OREGS);
-        const uint8_t ireg1 = _oreg_ireg1[_oreg_read];
         /* Past it a port reads as nothing connected: only a buffer sized for no multitap (#919) can be too short */
         const uint8_t * const end = &_oreg_buf[_oreg_read][_oreg_size];
 
@@ -633,6 +698,8 @@ smpc_peripheral_process(void)
                 /* A multitap with fewer connectors than the one before (a SEGA Tap after a 6P) */
                 _connectors_empty(port_idx, peripherals);
         }
+
+        cpu_intc_mask_set(level);
 
         return true;
 }

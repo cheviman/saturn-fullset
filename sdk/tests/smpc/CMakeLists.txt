@@ -4,10 +4,12 @@
 #               multitap (#77) against a pad straight on the port, and the device getters on a port with
 #               something on it and on one with nothing (#461), and each pad's held and released behind a
 #               multitap across INTBACKs, from its own connector's previous bytes (#467), and a 3D pad's axes
-#               after it switches from digital mode to analog (#557).
-# Version:      0.4.0
+#               after it switches from digital mode to analog (#557), and the collection each VBLANK-IN leaves
+#               for smpc_peripheral_steady_set (#998).
+# Version:      0.5.0
 # Created:      20-11-2026
 # Modified:     08-12-2026
+#               23-12-2026 (0.5.0: the steady way, #998)
 #               13-12-2026 (0.4.0: the 3D pad's mode switch, #557)
 # Author:       Sebastian Toyos
 

@@ -10,6 +10,10 @@ with the last release's and fails on one that isn't.
 
 ### Added
 
+- **libjanus: `smpc_peripheral_steady_set()`** (`smpc/peripheral.h`, #998). With true, `input_update()` and
+  `smpc_peripheral_process()` give the pads as the last VBLANK-IN had them, wherever in the frame they are called: a
+  60 fps loop that reads after `vdp1_sync_wait()` sees every press with the same delay, where it saw some a frame later
+  than others. The default is as it was. libgame2d asks for it.
 - **libcodec: a video with its sound played from the disc** (`codec/video_play.h`, #400). `codec_video_play_init()`,
   `codec_video_play_file_open()`, `codec_video_play_start()` and one `codec_video_play_update()` a field; the sound is
   the clock, and a frame that comes late isn't shown. The sample is `samples/video`. On a console's own

@@ -16445,3 +16445,20 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   single-density interlace and PAL aren't measured.
 - **The pads:** 600 readings in 600 fields at one field a frame, as on the native.
 - The discs' controls ran on the native only.
+
+### The pads' collection comes in where a 60 fps loop reads them: a steady way, asked for (#998, 23-12-2026)
+
+- **The race** (native, `round-av`'s chevoz_headless, BIOS 1.01a (U); the times with 1.00a): with one pad the collection is whole 318 to
+  383 us after VBLANK-OUT, and a loop that ends its frame with `vdp1_sync_wait()` reads at 7 us. With 0 or 1.5 ms of work
+  before the read, changing by the frame, 15 presses of 36 showed in their field and 21 in the next, and 51 frames of 180
+  had no new reading. `//?` When the collection is whole on the console isn't measured.
+- **The fix is an option**, `smpc_peripheral_steady_set()`: the collection that was whole at the last VBLANK-IN. All 36
+  presses then have one delay, that of the loop that reads at once, and every frame a reading, with frames of two fields too.
+- **Not the default**, because a program that always reads later than the collection has this field's pads now and would
+  have them a field later (measured: 0 fields of delay to 1). The driver can't tell that program from one that races.
+- **Not a wait for the collection** in `input_update()`: a loop that wakes at VBLANK-IN would wait out the whole V blank.
+- **Two buffers are still enough**: the INTBACK of a VBLANK-IN fills the one that VBLANK-IN lets go. A parse a VBLANK-IN cuts
+  in half would have its buffer filled under it, so the steady way holds the SMPC's interrupt (level 8) while it parses;
+  `smpc_test` shows the damage without it.
+- **libgame2d asks for it**: endFrame reads after the change, and after copies whose length is the game's. Pong's frames are
+  the same with and without it.
