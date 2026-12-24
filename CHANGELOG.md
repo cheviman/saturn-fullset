@@ -306,6 +306,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libcodec: `CODEC_STREAM_BUFFERS()`** (`codec/stream.h`, #1026): the work RAM of each streamed sound by what it
   plays. For stereo music and a mono voice, `CODEC_STREAM_BUFFERS(0, 2, 8, 50)` and
   `CODEC_STREAM_BUFFERS(1, 1, 4, 50)`, take 23 KB less than the two at their default size.
+- **libjanus: `save_end()`** (`bup/save.h`, #1027): the 24 KB of `save_init()` are the program's again until it next
+  saves, in the same memory or in another.
 
 ### Changed
 

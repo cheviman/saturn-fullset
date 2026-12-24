@@ -5561,6 +5561,16 @@ held `SAVE_B`'s 3,000 bytes as written (`docs/decisions.md`).
 python3 sdk/tests/save.py build/sdk
 ```
 
+A program that lends the library its 24 KB only while it saves (`save_end`, #1027):
+[`tests/save_rounds`](tests/save_rounds) saves in three rounds, the library in another memory in each and both
+overwritten between them, on the native and a formatted backup memory; `save_image.py` must find the last round's data
+in the image. The control, without `save_end`, must fail from the second round on. The BIOS's own library has not run
+it on a console:
+
+```
+python3 sdk/tests/save_rounds.py build/sdk
+```
+
 ### The stacks and their guard
 
 Each SH-2 has a stack of its own, and `saturn_add_disc` says where each one's top is and how many bytes it has
