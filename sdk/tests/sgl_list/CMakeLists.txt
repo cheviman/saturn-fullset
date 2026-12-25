@@ -2,13 +2,14 @@
 # Description:  libsgl's VDP1 list test (#18, #271): a disc for each program sgl_list.py writes from
 #               spec/sgl/records/list_*.txt (SGL_LIST_CASES, a folder with a cases_<name>.c for each of them, and
 #               programs.cmake, which names them with their work area's sizes).
-# Version:      0.5.1
+# Version:      0.5.2
 # Created:      30-11-2026
 # Modified:     06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
 #               07-12-2026 (0.3.0: the late frame's disc and its two controls, #510)
 #               07-12-2026 (0.4.0: negative.c's discs and three controls, #505)
 #               08-12-2026 (0.5.0: the clearing command's controls break the options list.c passes, #579)
 #               09-12-2026 (0.5.1: the late controls over slSynch's call of Janus's vdp_frame_wait, #582)
+#               25-12-2026 (0.5.2: the cases built for size, #1044)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -35,6 +36,9 @@ foreach(_program IN LISTS SGL_LIST_PROGRAMS)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL LIST"
 	)
+	# The records' calls, one after another, built for size: nothing here goes by their time, and sgl_list_depth's went
+	# past SGL's system area with the 11 KB libsgl grew in #1044.
+	set_source_files_properties("${SGL_LIST_CASES}/cases_${_name}.c" PROPERTIES COMPILE_OPTIONS -Os)
 	target_include_directories(sgl_list_${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${_libsgl}")
 	target_compile_definitions(sgl_list_${_name} PRIVATE
 		WORK_MAX_POLYGONS=${_polygons}
