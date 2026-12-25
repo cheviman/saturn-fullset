@@ -1,8 +1,8 @@
 """
 Name:         sgl_level.py
 Description:  The level of the CD's sound through SGL's functions on libsgl (#935, #1005), on the native emulator: writes
-              an audio track of sines whose peak and frequency are known, different in each channel, with a silence at
-              its end, builds sdk/tests/sgl_level from a reference build of the sdk, runs its two discs with --dump and
+              an audio track of sines whose peak and frequency are known, different in each channel, with a silence
+              before the last, builds sdk/tests/sgl_level from a reference build of the sdk, runs its two discs with --dump and
               --audio, and compares what SND_GetAnlTlVl and SND_GetAnlHzVl gave in each frame with the arithmetic of the
               bands snd.c asks scsp/cd_level.h for.
 Version:      0.2.0
