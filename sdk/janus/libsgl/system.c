@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.18.0
+ *    Version:      0.19.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -28,6 +28,7 @@
  *                  24-12-2026 (0.17.0: the PCM sounds' copy in the frame, #935)
  *                  24-12-2026 (0.17.1: the IST write marked as SGL's exception, #1006)
  *                  24-12-2026 (0.18.0: the registers go every SynchConst V-blank-ins, slSynch or not, #933)
+ *                  25-12-2026 (0.19.0: slDMACopy purges the whole cache and DMA_ScuMemCopy nothing, nor waits, #981)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -243,9 +244,8 @@ static const first_state_bytes_t _sgl_cells[] = {
 /* MsScreenDist's field of view: 90 degrees, tan 45 = 1 (system.md, MsScreenDist: half the width). */
 #define SGL_SCREEN_TAN_HALF	FIX16(1.0)
 
-/* The DMA copies: the SH-2's DMA controller, channel 0. //? Which controller and channel SGL uses is not in
- * spec/ (#255); a DMA, not a CPU copy, is what slDMACopy's records need: its destination read back as it was
- * after the copy, as a cached read gives after a transfer that bypasses the cache. */
+/* The DMA copies: slDMACopy's by the SH-2's DMA controller, channel 0, and DMA_ScuMemCopy's by the SCU's level 0, as
+ * SGL's (system.md, slDMACopy, #981, and DMA_ScuMemCopy, #251). */
 #define SGL_DMA_CHANNEL		0
 #define SGL_SCU_DMA_LEVEL	0
 
@@ -744,38 +744,24 @@ slTVOn(void)
 	vdp2_tvmd_display_set();
 }
 
-/* The SH-2's cache, 4 KB in four ways (SH7604 Hardware Manual 8.1). */
-#define SGL_CACHE_BYTES		(4 * CPU_CACHE_WAY_SIZE)
-
-/* A DMA writes memory and not the cache (SH7604 Hardware Manual 8.5.2, p. 227), so what the cache held of the
- * destination is old. A put to the VDP1, which purged the whole cache until #938, hid it. //? Whether SGL purges here
- * isn't measured: it takes nothing from a program that purges itself. A destination given by its cache-through address
- * is left alone, and one as large as the cache takes the whole purge, which costs less than its lines one by one. */
-static void
-_dma_destination_purge(void *dst, uint32_t size)
-{
-	if (((uintptr_t)dst & CPU_CACHE_THROUGH) != 0) {
-		return;
-	}
-	if (size < SGL_CACHE_BYTES) {
-		cpu_cache_area_purge(dst, size);
-	} else {
-		cpu_cache_purge();
-	}
-}
-
 void
 slDMACopy(void *src, void *dst, uint32_t size)
 {
-	/* The first argument is the source (system.md: slDMAWait's case copies src to dst). //? Sizes 0 and
-	 * 0x80000000 changed nothing the records show (round 2), and what SGL does with them is not measured: no
-	 * transfer for 0, and none for a size past work RAM. */
-	if ((size == 0) || (size > SGL_VDP2_VRAM_BYTES * 2)) {
+	/* The first argument is the source, and the count is exact, a multiple of 4 or not (system.md, slDMACopy, #934:
+	 * Janus's cpu_dmac_transfer, #1042). //? 0x80000000 changed nothing the records show (round 2), and what SGL does
+	 * with it isn't measured: no transfer for a size past work RAM. //? Nor is an address that isn't a multiple of 4:
+	 * the DMAC's longwords stop on it with an address error. */
+	if (size > SGL_VDP2_VRAM_BYTES * 2) {
 		return;
 	}
 	cpu_dmac_transfer(SGL_DMA_CHANNEL, dst, src, size);
-	/* The copy goes on: a program reads the destination after slDMAWait. */
-	_dma_destination_purge(dst, size);
+
+	/* A DMA writes memory and not the cache (SH7604 Hardware Manual 8.5.2, p. 227), so what the cache held of the
+	 * destination is old. SGL purges the whole cache here, after the start, and nothing in slDMAWait (system.md,
+	 * slDMACopy, #981): a program made for it may count on the rest of the cache too. //? On a console a line of the
+	 * destination read before the copy has reached it is cached old, as SGL's would be: the native makes the transfer
+	 * whole at its start. */
+	cpu_cache_purge();
 }
 
 void
@@ -787,13 +773,13 @@ slDMAWait(void)
 void
 DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
 {
-	/* The first argument is the destination (system.md). //? Whether the copy is complete at the return is not
-	 * measured: it waits here. The write step is Janus's, the destination's (scu_dma_transfer, #795): 4 bytes into
-	 * work RAM-H, as SGL's D0AD 0102 there (system.md), and 2 into the B-bus. //? SGL's step into the B-bus is not
-	 * measured (system.md gives work RAM-H only): no SGL exception is kept for a value not known. */
+	/* The first argument is the destination. As SGL's, the call doesn't wait for the transfer's end and purges nothing
+	 * (system.md, DMA_ScuMemCopy, #251 and #981): the program waits for the SCU's level 0 and purges, or reads the
+	 * destination around the cache. The next copy waits for this one (scu_dma_transfer). The write step is Janus's,
+	 * the destination's (#795): 4 bytes into work RAM-H, as SGL's D0AD 0102 there, and 2 into the B-bus. //? SGL's
+	 * step into the B-bus is not measured (system.md gives work RAM-H only): no SGL exception is kept for a value not
+	 * known. */
 	scu_dma_transfer(SGL_SCU_DMA_LEVEL, dst, src, size);
-	scu_dma_transfer_wait(SGL_SCU_DMA_LEVEL);
-	_dma_destination_purge(dst, size);
 }
 
 bool

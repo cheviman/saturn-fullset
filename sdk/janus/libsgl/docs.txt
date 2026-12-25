@@ -3241,7 +3241,7 @@ The size in bytes of one WORK entry, defined by the program and read by libsgl. 
 A pointer libsgl defines, to the Z buffer SGL's draw list uses for depth. list.c writes its address into the draw list's end-of-list entry and workarea.c initialises it from _sgl_zbuffer.
 
 @@ DMA_ScuMemCopy
-Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and waits for the transfer to finish. Goes to Janus's scu_dma_transfer() and scu_dma_transfer_wait().
+Copies a block of memory with the SCU's DMA, level 0. The first argument is the destination, the second the source, and the third the size in bytes. It returns without waiting for the end and purges nothing: a program that reads the destination through the cache waits (scu_dma_transfer_wait()) and purges it. The SCU copies nothing from work RAM-H to itself. Goes to Janus's scu_dma_transfer().
 
 ### Example
 @code{.c}
@@ -3569,7 +3569,7 @@ slCurRpara(0);
 @endcode
 
 @@ slDMACopy
-Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination, and the third the size in bytes. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Sizes 0 and sizes above twice SGL_VDP2_VRAM_BYTES are ignored and return without transferring.
+Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination, and the third the size in bytes. Any count of bytes is copied whole. The whole cache is purged at the call, so what the program reads after slDMAWait() is the copy. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Size 0 and sizes above twice SGL_VDP2_VRAM_BYTES are ignored.
 
 ### Example
 @code{.c}

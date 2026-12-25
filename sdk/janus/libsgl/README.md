@@ -441,8 +441,9 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail) and compares every SMPC write
     of a frame and of slInitSystem's call with system.md's (`--control smpc` must fail). `slSlaveFunc` is a slave job
     of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
-    `slDMACopy` and `DMA_ScuMemCopy` purge the cache of what they wrote (#938), as Janus's calls leave to the program:
-    `sgl_dma.py` reads it through the cache, and its control (`--control nopurge`) must read old values.
+    `slDMACopy` copies the exact count (#1042) and purges the whole cache at the call, and `DMA_ScuMemCopy` neither
+    purges nor waits, as SGL's (#981): `sgl_dma.py` replays both records, and its controls (`--control nopurge`,
+    `rounded` and `scupurge`) must fail.
     `SYS_CheckTrack` and `SYS_Exit` are Janus's `cd_block_cdda_track_cue` and `cd_block_cd_player_exit` (#561):
     `sgl_sys.py` reads their CD block commands on the native (`--control cue` must fail).
     A second window's user clipping and local coordinates commands get the words the VDP1 doesn't read as sprite.md

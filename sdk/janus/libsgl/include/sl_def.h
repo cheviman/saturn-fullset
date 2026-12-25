@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 326 names of it interface.json gives
+ *    Description:  SGL's header of this name, the 327 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -12,7 +12,7 @@
 
 /**
  * @file
- * @brief SGL's header of this name, the 326 names of it interface.json gives.
+ * @brief SGL's header of this name, the 327 names of it interface.json gives.
  */
 
 #ifndef _JANUS_SGL_SL_DEF_H_
@@ -1206,8 +1206,10 @@ extern const uint16_t WorkSize; /* defined by the program */
 extern const void *Zbuffer; /* defined by the program */
 
 /**
- * Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and waits for the transfer to finish.
- * Goes to Janus's scu_dma_transfer() and scu_dma_transfer_wait().
+ * Copies a block of memory with the SCU's DMA, level 0. The first argument is the destination, the second the source,
+ * and the third the size in bytes. It returns without waiting for the end and purges nothing: a program that reads the
+ * destination through the cache waits (scu_dma_transfer_wait()) and purges it. The SCU copies nothing from work RAM-H
+ * to itself. Goes to Janus's scu_dma_transfer().
  *
  * ### Example
  * @code{.c}
@@ -1627,8 +1629,9 @@ extern void slCurColor(uint16_t);
 extern void slCurRpara(uint16_t);
 /**
  * Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination,
- * and the third the size in bytes. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Sizes 0 and sizes above
- * twice SGL_VDP2_VRAM_BYTES are ignored and return without transferring.
+ * and the third the size in bytes. Any count of bytes is copied whole. The whole cache is purged at the call, so what
+ * the program reads after slDMAWait() is the copy. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Size 0 and
+ * sizes above twice SGL_VDP2_VRAM_BYTES are ignored.
  *
  * ### Example
  * @code{.c}
