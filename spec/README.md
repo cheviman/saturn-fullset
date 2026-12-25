@@ -213,9 +213,9 @@ and a measurement taken only on the native says so.
   in VRAM, `slCurColor`, `slTVOn`, `slTVOff`, `slSlaveFunc`, `slIntFunction`, what `slSynch` waits
   for, and `slNearClipFlag`, whose moved corners follow the far points' rule (#386).
 - **When a change is written**: VDP2's registers, in the transfer after V-blank-in (above), but
-  slTVOff writes TVMD in the call too. The rotation tables go to VDP2 VRAM in every V-blank with RBG0 or RBG1 on. The
-  writes of `slBack1ColSet`, `slMakeKtable` and `slPrint` to VDP2 VRAM, and of the port functions to
-  the SMPC, are made in the call. `math.md`'s functions are over when they return: their records
+  slTVOff writes TVMD in the call too. The rotation tables go to VDP2 VRAM in every V-blank with
+  RBG0 or RBG1 on. The writes of `slBack1ColSet`, `slMakeKtable` and `slPrint` to VDP2 VRAM, and of
+  the port functions to the SMPC, are made in the call. `math.md`'s functions are over when they return: their records
   read the matrix, or what they wrote, right after the call.
 - **What #250 left** is each section's `//?`. Some sweeps stop partway (a variant SGL doesn't come
   back from, said in the section), and arguments are changed one at a time.
@@ -319,7 +319,8 @@ and never from what a candidate does. A difference anywhere else, or against its
   Those bytes can outlive the END (#934): when a longer list later puts at that table a command that
   leaves words unwritten, a scaled sprite's +0x14 to +0x1B for one, the old END's stay there and differ
   as they did. A byte from +0x0A to +0x1D of a table that still holds, on each side, what that side's
-  last END there left isn't compared either. Seen in four of SaturnRingLib's samples.
+  last END there left isn't compared either. Seen in SaturnRingLib's CD - File reading, SMPC -
+  Clock, SRL - Event and VDP1 - Clipping.
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
   (ST-058-R2), but the native's dump kept what was last written there, so they weren't compared
   until #363 was done. #363 was closed on 03-12-2026 and they are compared again: on #16's 21 discs

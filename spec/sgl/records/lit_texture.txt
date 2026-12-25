@@ -1,6 +1,6 @@
 # UseLight faces with a texture (#934)
 # Measured on the native emulator, chevoz cad81ca2, BIOS 1.01a (U), with Sega's SGL (its bytes aren't here), TV_320x224.
-# A quad 40 units on a side (corners (-20,-20,0), (20,-20,0), (20,20,0), (-20,20,0)) with SORT_CEN, UseTexture, UseLight and the options named, texno's texture, gstb E00x; depth levels slSetDepthLimit's start ones.
+# slPutPolygon with a model of one Dual_Plane face, a quad 40 units on a side (its vertices, in this order: (-20,-20,0), (20,-20,0), (20,20,0), (-20,20,0)) with SORT_CEN, UseTexture, UseLight and the options named, texno's texture, gstb E00x; depth levels slSetDepthLimit's start ones.
 # options; atrb, color, gstb; slLight's vector; the normal; the matrix's three rows and its translation -> CMDPMOD CMDCOLR CMDGRDA
 UseDepth UseGouraud; 0028 6887 E00F; 0000C65E FFFF7E65 000081D1; 00003A8B FFFFB1B3 FFFFC338; 00002E60 FFFF608C FFFF3D2C 00000000 FFFF39E5 0000A223 FFFF043D FFFFE2A0 FFFFDC1C 001D1180 FFF6A824 03F60000 -> 002C 6887 FFF0
 UseGouraud; 0024 713C E00B; 0000C65E FFFF7E65 000081D1; 00005785 FFFFF6B5 FFFF38EB; FFFF099B FFFFF26C 0000441D 00000000 FFFF04F1 FFFFCDF6 00004575 FFFFCFD6 0000F1A3 FFEA16BC FFF4FAFB 02F40000 -> 0024 713C E00B
