@@ -4,9 +4,10 @@
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
  *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
  *                  placement of the normal scroll screens' reads within them, as an option (#616).
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      08-12-2026
- *    Modified:     22-12-2026 (0.3.0: the color counts a reduction allows and Table 5.2's hidden screens, which the
+ *    Modified:     25-12-2026 (0.3.1: VDP2_ACCESS_FILL_CPU leaves no CPU timing where the other half reads, #1039);
+ *                  22-12-2026 (0.3.0: the color counts a reduction allows and Table 5.2's hidden screens, which the
  *                  placement refuses, #673);
  *                  18-12-2026 (0.2.3: an example for every function, #44);
  *                  08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
@@ -373,7 +374,9 @@ typedef enum vdp2_access_row_in {
 
 /// What a split VRAM's timings without a read get.
 typedef enum vdp2_access_fill {
-	/// The CPU's (E) in both halves: the default.
+	/// The CPU's (E) in both halves, but no access (F) in the other half where the row reads: the default. On the
+	/// console a CPU timing in one half of a split VRAM takes the read the other half has there, and that screen
+	/// isn't displayed (docs/decisions.md, #348, #1039).
 	VDP2_ACCESS_FILL_CPU,
 	/// No access (F) in the row's timing right after its last code that isn't E (none when that is T7), and in
 	/// the other half wherever the row then has a code that isn't E; E elsewhere. SGL's slScrAutoDisp's, a choice
@@ -467,7 +470,8 @@ extern void vdp2_access_vram_rows(vdp2_access_pattern_t *pattern, uint32_t vram,
 extern void vdp2_access_cycp_write(const vdp2_access_pattern_t *pattern);
 
 /// @brief The cycle patterns for the NBGs of @p screens (bit n for NBGn), placed by the steps above with the
-/// manual's table, each row in its VRAM's first half and the free timings the CPU's, and written in Janus's copy.
+/// manual's table, each row in its VRAM's first half and the free timings the CPU's (VDP2_ACCESS_FILL_CPU), and
+/// written in Janus's copy.
 /// @returns false when a VRAM has no pattern, or when the VDP2 wouldn't show the screens asked as they are set: a
 /// color count their reduction doesn't allow (vdp2_access_reduction_allows), or one of them hidden by another's
 /// (vdp2_access_hidden_nbgs). Nothing is written then.

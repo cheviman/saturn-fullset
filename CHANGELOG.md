@@ -561,6 +561,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   and the console doesn't make that read. Those timings have no access now, in `plane_banks_work_out()` and so in
   `plane_layer_set()`, and `plane_banks_check()` refuses a plan that gives them to the CPU. A set where no timing is
   free in both halves is refused with `PLANE_BANKS_LACK_CPU`.
+- **libjanus: the same in `vdp2_access_place()` and in dbgio** (#1039). The placement gave the CPU all of the other half
+  of a divided VRAM, so the console made none of its reads: those timings have no access now, and
+  `VDP2_ACCESS_FILL_CPU` in `vdp2_access_vram_rows()` too. dbgio started after a program's planes put its reads where
+  VRAM-B0 gave the CPU the timing, and its text wasn't displayed: it takes others or stops with the assert it had
+  for no free timings, and `dbgio_flush` moves them if B0 takes them later. libsgl's patterns are the same.
 - A file read in pieces waited 131 ms for the drive at each piece on the console's drive: `read()`, and so `fread`,
   and libsgl's `GFS_Fread` take a file read in order in one trip (#1023). 610 KB in pieces of 10 KB: 10.6 s before,
   2.2 s now, what it takes in one go.

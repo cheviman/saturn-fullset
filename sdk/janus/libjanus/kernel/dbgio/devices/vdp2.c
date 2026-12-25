@@ -137,6 +137,13 @@ static_assert((VDP2_VRAM_ADDR(DEFAULT_NBGX_CPD_BANK + 1, 0) - DEFAULT_NBGX_BLANK
  * VRAM-B1, so this is the bank shut out by dbgio's pattern names in B1 */
 #define DEFAULT_NBGX_PND_RIVAL   VDP2_VRAM_BANK_A1
 
+/* The other half of VRAM-B. A timing it gives the CPU takes B1's read there (_cycp_beside_get) */
+#define DEFAULT_NBGX_BESIDE      VDP2_VRAM_BANK_B0
+/* RAMCTL's VRBMD (p. 45): VRAM-B in two halves, each with its cycle pattern */
+#define RAMCTL_VRBMD             0x0200
+/* No access in the eight timings (p. 39) */
+#define CYCP_NO_ACCESS_ALL       0xFFFFFFFFUL
+
 /* BGON (p. 49) */
 #define BGON_NBG_MASK            0x000F
 #define BGON_N0ON                0x0001
@@ -351,6 +358,37 @@ _cycp_timings(void)
     return (hreso >= TVMD_HRESO_HIRES) ? CYCP_TIMINGS_HIRES : CYCP_TIMINGS_NORMAL;
 }
 
+/* RAMCTL's RDBS while they count: a bank is RBG0's only while RBG0 is displayed (p. 149) */
+static uint16_t
+_rdbs_get(void)
+{
+    const vdp2_ioregs_t * const regs = vdp2_regs_get();
+
+    return ((regs->bgon & BGON_R0ON) != 0) ? regs->ramctl : 0;
+}
+
+/* VRAM-B0's cycle pattern, whose CPU timings dbgio's reads can't share: on the console, a CPU timing in one half of
+ * a divided VRAM takes the other half's read there, and the screen isn't displayed (docs/decisions.md, #348, #1039).
+ * It takes nothing if VRAM-B isn't divided, or if B0 is RBG0's, whose cycle pattern the VDP2 ignores (p. 149) */
+static uint32_t
+_cycp_beside_get(void)
+{
+    if (((vdp2_regs_get()->ramctl & RAMCTL_VRBMD) == 0) ||
+        (((_rdbs_get() >> (DEFAULT_NBGX_BESIDE * RAMCTL_RDBS_BITS)) & RAMCTL_RDBS_MASK) != 0)) {
+        return CYCP_NO_ACCESS_ALL;
+    }
+
+    return vdp2_vram_cycp_bank_get(DEFAULT_NBGX_BESIDE)->raw;
+}
+
+/* Whether a read of dbgio's can go in B1's timing t: nothing has it, and B0 doesn't give it to the CPU */
+static bool
+_cycp_free(uint32_t raw, uint32_t beside, uint32_t t)
+{
+    return (_cycp_cmd_get(raw, t) == VDP2_VRAM_CYCP_NO_ACCESS) &&
+           (_cycp_cmd_get(beside, t) != VDP2_VRAM_CYCP_CPU_RW);
+}
+
 /* What the program's screens leave no place for, with dbgio's own reads left
  * out. The timings are _reads_fit's.
  *
@@ -363,7 +401,7 @@ static reads_fault_t
 _reads_fault_get(void)
 {
     const vdp2_ioregs_t * const regs = vdp2_regs_get();
-    const uint16_t rdbs = ((regs->bgon & BGON_R0ON) != 0) ? regs->ramctl : 0;
+    const uint16_t rdbs = _rdbs_get();
 
     uint16_t used = regs->bgon & BGON_NBG_MASK;
     bool pn_rival = false;
@@ -428,7 +466,8 @@ _reads_fault_get(void)
 }
 
 /* VRAM-B1's cycle pattern with the two reads in timings nothing has, or what
- * keeps them out. A timing given to the CPU is the program's as well */
+ * keeps them out. A timing given to the CPU is the program's as well, in B1 and
+ * in B0 (#1039) */
 static reads_fault_t
 _reads_fit(uint32_t *raw)
 {
@@ -439,6 +478,7 @@ _reads_fit(uint32_t *raw)
     }
 
     const uint32_t timings = _cycp_timings();
+    const uint32_t beside = _cycp_beside_get();
 
     *raw = vdp2_vram_cycp_bank_get(DEFAULT_NBGX_PND_BANK)->raw;
 
@@ -449,17 +489,15 @@ _reads_fit(uint32_t *raw)
     uint32_t pn_t = DEFAULT_NBGX_CYCP_PN_T;
     uint32_t cg_t = DEFAULT_NBGX_CYCP_CG_T;
 
-    if ((pn_t >= timings) ||
-        (_cycp_cmd_get(*raw, pn_t) != VDP2_VRAM_CYCP_NO_ACCESS) ||
-        (_cycp_cmd_get(*raw, cg_t) != VDP2_VRAM_CYCP_NO_ACCESS)) {
+    if ((pn_t >= timings) || !_cycp_free(*raw, beside, pn_t) || !_cycp_free(*raw, beside, cg_t)) {
         for (pn_t = 0; pn_t < timings; pn_t++) {
-            if (_cycp_cmd_get(*raw, pn_t) == VDP2_VRAM_CYCP_NO_ACCESS) {
+            if (_cycp_free(*raw, beside, pn_t)) {
                 break;
             }
         }
 
         for (cg_t = pn_t + 1; cg_t < timings; cg_t++) {
-            if (_cycp_cmd_get(*raw, cg_t) == VDP2_VRAM_CYCP_NO_ACCESS) {
+            if (_cycp_free(*raw, beside, cg_t)) {
                 break;
             }
         }
@@ -487,7 +525,7 @@ _reads_fault_assert(reads_fault_t fault)
     assert((fault != READS_FAULT_BANKS) ||
       !"dbgio: pattern names are read from VRAM-A1, and dbgio's are in VRAM-B1: one of the two (Figure 3.3). Start dbgio before the planes");
     assert((fault != READS_FAULT_TIMINGS) ||
-      !"dbgio: VRAM-B1 has no two timings free for dbgio's reads. Start dbgio before the planes");
+      !"dbgio: VRAM-B1 has no two timings free for dbgio's reads that VRAM-B0 doesn't give the CPU. Start dbgio before the planes");
     assert((fault != READS_FAULT_REMOVED) ||
       !"dbgio: the program's cycle patterns removed dbgio's reads from VRAM-B1");
 
@@ -538,7 +576,8 @@ _reads_release(void)
 /* Run before each flush that writes the page. The program can write the cycle
  * patterns, the screens and the TV mode between two flushes, so this checks that
  * the text can still be displayed. If the TV mode changed to one of four
- * timings, reads past T3 aren't made (p. 31), and they move */
+ * timings, reads past T3 aren't made (p. 31), and they move. They move too from
+ * a timing VRAM-B0 has given to the CPU since (#1039) */
 static void
 _reads_check(void)
 {
@@ -548,10 +587,11 @@ _reads_check(void)
 
     const uint32_t raw = vdp2_vram_cycp_bank_get(DEFAULT_NBGX_PND_BANK)->raw;
     const uint32_t timings = _cycp_timings();
+    const uint32_t beside = _cycp_beside_get();
 
     uint32_t pn_count = 0;
     uint32_t cg_count = 0;
-    bool past = false;
+    bool lost = false;
 
     for (uint32_t t = 0; t < CYCP_TIMINGS_NORMAL; t++) {
         const uint32_t cmd = _cycp_cmd_get(raw, t);
@@ -564,12 +604,12 @@ _reads_check(void)
             continue;
         }
 
-        past = past || (t >= timings);
+        lost = lost || (t >= timings) || (_cycp_cmd_get(beside, t) == VDP2_VRAM_CYCP_CPU_RW);
     }
 
     if ((pn_count != 1) || (cg_count != 1)) {
         _reads_fault_assert(READS_FAULT_REMOVED);
-    } else if (past) {
+    } else if (lost) {
         (void)_reads_set();
     } else {
         _reads_fault_assert(_reads_fault_get());

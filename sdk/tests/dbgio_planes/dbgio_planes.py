@@ -4,9 +4,10 @@
 #               which must be the planes' dots with the text's over them. All of it is worked out from scene.h,
 #               the manual (ST-058-R2) and dbgio's font. The controls must stop on the assert that says why, with
 #               dbgio's reads alone on its screen (#344).
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+# Modified:     25-12-2026 (0.2.0: VRAM-B0 the CPU's, #1039),
+#               16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
 #               30-11-2026
 # Author:       Sebastian Toyos
 
@@ -35,8 +36,10 @@ ASSERTION = "Assertion"
 NORMAL, HIRES, EXCLUSIVE = (320, 224, False), (640, 224, True), (320, 480, True)
 
 # Where the planes' data can go (main.c's DBGIO_PLANES_BANKS): anywhere, anywhere but VRAM-A0, which the program
-# keeps whole, or NBG0's and NBG1's in VRAM-B1.
-ANY, KEEP_A0, IN_B1 = "any", "keep_a0", "in_b1"
+# keeps whole, or NBG0's and NBG1's in VRAM-B1; or anywhere, with VRAM-B0 the CPU's during the display.
+ANY, KEEP_A0, IN_B1, CPU_B0 = "any", "keep_a0", "in_b1", "cpu_b0"
+# VRAM-B0, in plane_banks.py's numbers.
+BANK_B0 = 2
 
 # The discs (CMakeLists.txt). Each has its TV mode and where its planes' data can go. In between, it says
 # whether the planes were planned with dbgio started (planned), before it (apart) or aren't there (none), or
@@ -47,6 +50,7 @@ DISCS = {
 	"first_exclusive": (EXCLUSIVE, "planned", ANY),
 	"first_keep_a0": (NORMAL, "planned", KEEP_A0),
 	"first_in_b1": (NORMAL, "planned", IN_B1),
+	"first_cpu_b0": (NORMAL, "planned", CPU_B0),
 	"after_normal": (NORMAL, "apart", ANY),
 	"after_in_b1": (NORMAL, "apart", IN_B1),
 	"after_hires": (HIRES, "apart", ANY),
@@ -66,6 +70,7 @@ CONTROLS = {
 	"after_nbg3": "dbgio: NBG3 is one of the program's screens",
 	"first_full": "plane_banks: NBG3, dbgio's text, has no timings its reads may take in VRAM-B1",
 	"after_full": "dbgio: VRAM-B1 has no two timings free",
+	"after_cpu_b0": "dbgio: VRAM-B1 has no two timings free",
 	"after_2048": "dbgio: NBG0's or NBG1's colours or reduction take NBG3",
 	"first_rotation": "rotation: VRAM-B1 is RBG0's",
 	"after_rotation": "dbgio: VRAM-B1 is RBG0's or RBG1's",
@@ -152,7 +157,8 @@ def screens(scene, mode, shown, banks):
 	kept = list(KEPT_WIDE if mode[0] > PAGE_DOTS else KEPT)
 	if banks == KEEP_A0:
 		kept[0] = plane_banks.BANK_SIZE
-	return plane_banks.screens(nbg, hires=mode[2], reserved=kept, dbgio=(shown != "apart"))
+	return plane_banks.screens(nbg, hires=mode[2], reserved=kept, dbgio=(shown != "apart"),
+		cpu_banks=(BANK_B0,) if banks == CPU_B0 else ())
 
 
 def cycle_checks(scene, mode, shown, banks, regs):

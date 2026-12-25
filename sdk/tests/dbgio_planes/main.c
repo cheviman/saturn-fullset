@@ -5,9 +5,9 @@
  *                  disc asks. dbgio_planes.py checks the cycle patterns and the frame it leaves. A control asks
  *                  what the manual (ST-058-R2) doesn't allow, or what dbgio and the plan don't agree on, and
  *                  must stop on the assert that says why. CMakeLists.txt gives each disc its defines.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     25-12-2026 (0.2.0: VRAM-B0 the CPU's, #1039); 30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -45,6 +45,9 @@
 // NBG0 and NBG1 are fixed in VRAM-B1. Their five reads (Tables 3.2 and 3.3) take T3, dbgio's timing when it is
 // alone.
 #define BANKS_IN_B1		2
+// The CPU has VRAM-B0 during the display. A plan made without dbgio gives it every timing of B0, and each takes the
+// read VRAM-B1 has there (#1039): dbgio started after must stop, and started before it the plan leaves it two.
+#define BANKS_CPU_B0		3
 #ifndef DBGIO_PLANES_BANKS
 #define DBGIO_PLANES_BANKS	BANKS_ANY
 #endif
@@ -167,6 +170,8 @@ _planes_set(void)
 
 #if DBGIO_PLANES_BANKS == BANKS_KEEP_A0
 	config.reserved[VDP2_VRAM_BANK_A0] = PLANE_BANKS_BANK_SIZE;
+#elif DBGIO_PLANES_BANKS == BANKS_CPU_B0
+	config.cpu_banks = 1U << VDP2_VRAM_BANK_B0;
 #endif
 	plane_layer_set(&_layer, _planes, SCENE_PLANES, &config);
 }

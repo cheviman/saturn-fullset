@@ -555,14 +555,23 @@ come on top of this (the SDK milestone's issues).
    starts it again beside its planes. `closed_normal` closes it, and NBG3 and its reads must be gone. The `alone`
    discs change the TV mode after dbgio starts, so its read in T7 moves.
 
-   The 15 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
+   The 16 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
    have pattern names in A1: fixed there before and after dbgio starts, and put there by a plan made without
    dbgio. The others are NBG3 as a plane, VRAM-B1 with no two timings free, RBG0 in VRAM-B1 and RBG1, each in
-   both orders; NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
-   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 28:
+   both orders; dbgio after a plan that gives the CPU VRAM-B0 (#1039; `first_cpu_b0` is the other order, and
+   works); NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
+   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 30:
 
    ```
    py sdk/tests/dbgio_planes/dbgio_planes.py build/sdk/tests/dbgio_planes
+   ```
+
+   Where dbgio puts its two reads is also checked on the PC, with no disc (#1039):
+   [`tests/dbgio_reads.py`](tests/dbgio_reads.py) runs the device's own functions on every combination of what
+   VRAM-B1 and VRAM-B0 can have in their eight timings, when dbgio starts and at a flush, with five controls:
+
+   ```
+   py sdk/tests/dbgio_reads.py --cc gcc
    ```
 
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
@@ -5224,10 +5233,13 @@ the other's reads:
   can't be read beside B1 (ST-058-R2, Figure 3.3). `dbgio_display_set(false)` hides the text until it is wanted.
 - **The planes first, then dbgio:** dbgio takes two free timings of B1 and moves nothing. The planes must have
   left its bytes free, as `PLANE_LAYER_CONFIG_DEFAULT` does, whose 16 KB the layer takes as 24 on a wide screen.
+  A timing VRAM-B0 gives the CPU isn't free either, as the console doesn't make B1's read there (#1039). A plan with
+  B0 in `cpu_banks` gives the CPU every timing neither B0 nor B1 reads: with one, start dbgio first.
 
 What the VDP2 can't display stops with an assert that says why: pattern names in VRAM-A1, a plane on NBG3, no two
-timings free in B1, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off the display. A program that
-writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they are gone.
+timings free in B1 that B0 doesn't give the CPU, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off
+the display. A program that writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they
+are gone.
 `dbgio/dbgio.h` has the details. An assert or an exception clears every bank's pattern before it shows its text
 (#344). //? What the console shows with dbgio beside planes was not measured.
 

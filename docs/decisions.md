@@ -17301,3 +17301,26 @@ names in B0, and the plane was in no picture.
 - **The search takes longer in some sets with a CPU bank**: 8 ms more at most on the PC, for the test's several plans of
   a set. Not measured on the SH-2; a set whose first timings do, as the issue's, searches nothing more.
 - **Not measured**: the discs, on the native and on the console, Linux and macOS.
+
+### The same rule in `vdp2_access_place()` and in dbgio's reads (#1039, 25-12-2026)
+
+Two more places wrote cycle patterns without the console's rule that a CPU timing in one half of a divided VRAM takes the
+other half's read (#348). Both found reading the code, neither seen on a console.
+
+- **`VDP2_ACCESS_FILL_CPU` leaves no access where the row reads**, in `vdp2_access_vram_rows()`: it is the fill that broke
+  the rule, and a program that calls the steps by itself gets it right too. The rest of the other half is the CPU's, as
+  before. `VDP2_ACCESS_FILL_NO_ACCESS`, libsgl's, already did it, and slScrAutoDisp's patterns don't change.
+- **dbgio's reads don't go where VRAM-B0 gives the CPU the timing**, nor stay there: a flush moves them if B0 takes one
+  later, as it does when the TV mode loses their timings. With no two left it stops with the assert for no free timings.
+- **dbgio after a plan with B0 in `cpu_banks` now stops nearly always**, as the plan gives the CPU every timing neither
+  half reads. The text it printed before was in no picture of the console's. Started first, the plan leaves it two timings.
+- **The rule isn't held where it can't bind:** VRAM-B in one piece, and B0 RBG0's, whose cycle pattern the VDP2 ignores
+  (p. 149).
+  //? With VRAM-B in one piece the VDP2 reads it through B0's pattern (p. 33), and dbgio's reads are in B1's: nothing
+  checks it. Janus divides both VRAMs, and a program has to ask for the other.
+- **Measured** on the PC: `access_place.py`, 1,891 patterns, 0 faults, where the placement before has 5,424, and its eight
+  controls fail as they must; `dbgio_reads.py` (new), the device's own functions on 6,718,464 pairs of patterns of B0 and
+  B1 when dbgio starts and 26,244 at a flush, 0 faults, where the device before has 1,549,125, and its five controls fail;
+  `sgl_registers.py --function slScrAutoDisp`, its 6,707 states as they were. `dbgio_planes` has two discs more,
+  `first_cpu_b0` and `control_after_cpu_b0`, which build.
+- **Not measured**: any disc on the native (`--vdp2-reads` with no `cpu-timing` line), the console, Linux and macOS.
