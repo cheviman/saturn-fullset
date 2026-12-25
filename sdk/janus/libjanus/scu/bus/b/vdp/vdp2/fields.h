@@ -4,9 +4,10 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.6.2
+ *    Version:      0.6.3
  *    Created:      07-12-2026
- *    Modified:     18-12-2026 (0.6.2: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *    Modified:     25-12-2026 (0.6.3: BGON's two rotation screens, #1041);
+ *                  18-12-2026 (0.6.2: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531), 09-12-2026 (0.3.0:
  *                  the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's color RAM mode, RPMD
@@ -602,6 +603,8 @@ vdp2_fields_char_control_get(uint32_t screen, uint16_t chctl)
 /// BGON's display enables, NBG0 to RBG1 in bits 0 to 5 (N0ON to R1ON); bits 7 and 6 are no screen's (ST-058-R2
 /// 4.1, Screen Display Enable Register, p. 48) (#616).
 #define VDP2_FIELDS_BGON_ON		0x3F
+/// @brief BGON's display enables of the two rotation screens, RBG0 (R0ON, bit 4) and RBG1 (R1ON, bit 5).
+#define VDP2_FIELDS_BGON_ROTATION	0x30
 
 /// BGON's transparent display enables, NBG0 to RBG0 in bits 8 to 12 (N0TPON to R0TPON); bits 15 to 13 are no
 /// screen's (ST-058-R2 4.1, Screen Display Enable Register, p. 48).

@@ -57,9 +57,9 @@
  *    colour at its address (vdp2_scrn_back_color_address_set). What this module computes is the arguments: SGL's
  *    mask, byte, value and address. Its reads of the registers go through Janus too (vdp2_regs_word_get).
  *
- *    The rotation parameter tables (#380, #250): SGL keeps both in its own memory and every V-blank-in copies
- *    their 60H bytes each to where RPTA points (scroll.md, slRparaInitSet). slRparaInitSet, slScrMatSet and
- *    slKtableRA/RB change that copy, slMakeKtable writes VDP2 VRAM during the call.
+ *    The rotation parameter tables (#380, #250): SGL keeps both in its own memory and every V-blank-in with
+ *    RBG0 or RBG1 on copies their 60H bytes each to where RPTA points (scroll.md, slRparaInitSet, #934; #1041).
+ *    slRparaInitSet, slScrMatSet and slKtableRA/RB change that copy, slMakeKtable writes VDP2 VRAM during the call.
  *
  *    Round 2 makes its calls in one program, so a line keeps what the lines before it left (as scroll.md says
  *    of #270's). Read that way its sweeps are one simple rule: a field goes to 0 and the argument, shifted to

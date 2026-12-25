@@ -4932,10 +4932,10 @@ The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_fr
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
 at the VBLANK-OUT (FBCR, the program's list), and calls the program's function after Janus's VBLANK-IN handler at
 a mask of its own, each an option. A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
-runs fourteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
+runs sixteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
 frame ended, and none), seven of the count's rule
 at 0 (kept, made up, made up with frames too short for it, reloaded, interlace's own rule, and a wait in the V blank
-with a count that stays and one that goes on), three of the rotation tables, and the DMA's end with and without the
+with a count that stays and one that goes on), five of the rotation tables, and the DMA's end with and without the
 wait. `vdp_frame.py` runs it on the native with `--sci-out` and `--events`, and judges what it prints against the
 rule in `vdp_frame.h` (each wait's V-blank-ins and V-blank-outs, the count at every VBLANK-IN, the mask the
 function runs at, the tables' first longword) and the hand-over phases' bus events against the manuals: the 144

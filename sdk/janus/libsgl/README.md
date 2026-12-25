@@ -4,7 +4,8 @@
 	              how it is checked
 	Version:      0.32.0
 	Created:      28-11-2026
-	Modified:     25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040)
+	Modified:     25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040;
+	              the rotation tables only with a rotation screen on, #1041)
 	              07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
@@ -286,6 +287,7 @@ py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it ne
 py sdk/tests/sgl_cdc.py <reference>             (its controls run with it)
 py sdk/tests/sgl_sound.py <reference>           (its controls run with it)
 py sdk/tests/sgl_level.py <reference>           (its control runs with it)
+py sdk/tests/sgl_rotation_copy.py <reference>   (its control runs with it)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -376,7 +378,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
     SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
     argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
-    by the DMA above; the rotation tables at every V-blank-in; slIntFunction's function at mask 0 and then 0080 to
+    by the DMA above; the rotation tables at each V-blank-in with RBG0 or RBG1 on (#1041); slIntFunction's function at mask 0 and then 0080 to
     the SCU's IST; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
     slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
     checks each option of the frame on the native, and a control for each.

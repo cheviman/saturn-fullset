@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.18.0
+ *    Version:      0.19.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -28,6 +28,8 @@
  *                  24-12-2026 (0.17.0: the PCM sounds' copy in the frame, #935)
  *                  24-12-2026 (0.17.1: the IST write marked as SGL's exception, #1006)
  *                  24-12-2026 (0.18.0: the registers go every SynchConst V-blank-ins, slSynch or not, #933)
+ *                  25-12-2026 (0.19.0: the rotation tables go only with RBG0 or RBG1 on, #1041; the banks of
+ *                              slScrAutoDisp's reads start here, #1040)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -338,7 +340,8 @@ _sgl_frame_list(void *work __unused)
  *   by slSynch, its screen stayed black (#933). //? Which V-blank-in of the SynchConst carries them isn't measured:
  *   here the last, whose V-blank-out takes the list;
  * - the rotation parameter tables to VDP2 VRAM at every V-blank-in, slSynch or
- *   not (scroll.md, slRparaInitSet; scroll.c, #521). //? Where in V-blank SGL copies them isn't measured: here after
+ *   not, in which SGL's copy of BGON has RBG0 or RBG1 on (scroll.md, slRparaInitSet, #934; scroll.c, #521, #1041),
+ *   Janus's VDP_FRAME_ROTATION_SHOWN. //? Where in V-blank SGL copies them isn't measured: here after
  *   the registers' transfer starts;
  * - slIntFunction's function at the end of Janus's V-blank-in handler, after the registers: SGL's order is the
  *   interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547), at interrupt
@@ -369,7 +372,7 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 	_sgl_frame.regs_level = SGL_REGS_LEVEL;
 	_sgl_frame.regs_wait = SGL_REGS_WAIT;
 	_sgl_frame.regs_each = true;
-	_sgl_frame.rotation = VDP_FRAME_ROTATION_EACH;
+	_sgl_frame.rotation = VDP_FRAME_ROTATION_SHOWN;
 	_sgl_frame.after_mask = SGL_INTF_MASK;
 	_sgl_frame.after_ist_write = true;
 	_sgl_frame.after_ist = SGL_INTF_IST;

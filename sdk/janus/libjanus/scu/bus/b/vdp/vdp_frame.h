@@ -3,13 +3,14 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      09-12-2026
  *    Modified:     18-12-2026 (0.4.1: an example for every function, #44);
  *                  14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: with the registers by DMA, the rotation tables in the same transfer, #804)
  *                  16-12-2026 (0.4.0: vblank_in_outs; a V-blank-out that runs before the wait resumes counts, #835)
  *                  24-12-2026 (0.5.0: regs_each, #933)
+ *                  25-12-2026 (0.6.0: VDP_FRAME_ROTATION_SHOWN, #1041)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -123,7 +124,11 @@ typedef enum vdp_frame_rotation {
     /// At every V-blank-in, whether a frame ended or not.
     VDP_FRAME_ROTATION_EACH      = 1,
     /// At the V-blank-in that sends the registers (regs), with them.
-    VDP_FRAME_ROTATION_WITH_REGS = 2
+    VDP_FRAME_ROTATION_WITH_REGS = 2,
+    /// At every V-blank-in in which RBG0 or RBG1 is on in the VDP2 registers' shadow (BGON's R0ON and R1ON, ST-058-R2
+    /// 4.1, p. 48), whether a frame ended or not. No other screen reads the tables (6.3, p. 158-159), so with both off
+    /// the copy's time goes to nothing; and what the program has at their place in VRAM stays its own until then.
+    VDP_FRAME_ROTATION_SHOWN     = 3
 } vdp_frame_rotation_t;
 
 /// @brief The interrupt mask the program's callback runs at when it is the handler's own (@ref vdp_frame_t's

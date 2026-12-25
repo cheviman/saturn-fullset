@@ -81,7 +81,7 @@ extern vdp_frame_t _sgl_frame;
 void _sgl_transfer_init(void);
 #endif
 
-/* SGL's copy of the two rotation parameter tables, which every V-blank-in takes to VDP2 VRAM (scroll.md,
+/* SGL's copy of the two rotation parameter tables, which a V-blank-in with RBG0 or RBG1 on takes to VRAM (scroll.md,
  * slRparaInitSet): scroll.c. slInitSystem starts it from the 0xE0 bytes it left at address, where RPTA points (table
  * A at 0 and B at 80H, big-endian as in VRAM); _sgl_rotation_commit writes both tables where they go. */
 void _sgl_rotation_init(uint32_t address, const uint8_t *tables);

@@ -5,9 +5,10 @@ Description:  Janus's vdp_frame on the native emulator (#582): builds sdk/tests/
               wait, each V-blank step's order and cycle window, and each option, against the rules vdp_frame.h states
               and the manuals they cite; then each control, a copy of vdp_frame.c with one option broken, which must
               fail.
-Version:      0.2.0
+Version:      0.3.0
 Created:      09-12-2026
-Modified:     24-12-2026 (0.2.0: regs_each, phase 14, #933),
+Modified:     25-12-2026 (0.3.0: the rotation tables with a rotation screen on and off, phases 15 and 16, #1041),
+              24-12-2026 (0.2.0: regs_each, phase 14, #933),
               16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026
 Author:       Sebastian Toyos
@@ -57,7 +58,7 @@ EVENTS_FROM = 780
 EVENTS_TO = 1180
 
 DISC = "vdp_frame"
-CONTROLS = ("kept", "made_up", "reload", "interlaced", "wait", "blank", "regs", "regs_cpu", "regs_wait", "regs_each", "rotation",
+CONTROLS = ("kept", "made_up", "reload", "interlaced", "wait", "blank", "regs", "regs_cpu", "regs_wait", "regs_each", "rotation", "shown",
 	"mask", "ist", "fbcr", "list")
 
 # A line in the 320 mode on NTSC, in master cycles (sdk/tests/field_length, #197; vdp_frame.h).
@@ -91,7 +92,7 @@ SCRIPT_BLANK_ZERO = (IN_BLANK_ZERO,) * 3
 SCRIPT_ROTATION = (WAIT, 1, WAIT, 2, WAIT)
 SCRIPT_EACH = (1, 1, 1, 1, WAIT, WAIT, 1, 3)
 # The phases that judge the table's first longword, and the one with regs_each.
-ROTATION_PHASES = (11, 12, 13, 14)
+ROTATION_PHASES = (11, 12, 13, 14, 15, 16)
 EACH_PHASE = 14
 ROT_SENTINEL = 0x5A5A5A5A
 ROT_EACH, ROT_WITH_REGS, ROT_NONE = 1, 2, 0
@@ -113,11 +114,14 @@ PHASES = {
 	12: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_WITH_REGS, HANDLER_MASK),
 	13: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_NONE, HANDLER_MASK),
 	14: (2, KEPT, RELOAD, 1, 1, False, SCRIPT_EACH, ROT_WITH_REGS, HANDLER_MASK),
+	# VDP_FRAME_ROTATION_SHOWN: with RBG0 on it is at each V-blank-in, with no rotation screen on it is none.
+	15: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_EACH, HANDLER_MASK),
+	16: (1, KEPT, RELOAD, 1, 0, False, SCRIPT_ROTATION, ROT_NONE, HANDLER_MASK),
 }
 PHASE_NAMES = {1: "H1", 2: "H2", 3: "H3", 4: "C1 kept", 5: "C2 made up", 6: "C3 made up, short frames",
 	7: "C4 reload", 8: "C5 interlaced", 9: "C6 in the blank, stays", 10: "C7 in the blank, goes on",
 	11: "R1 each", 12: "R2 with the registers", 13: "R3 none",
-	14: "R4 the registers with no frame ended"}
+	14: "R4 the registers with no frame ended", 15: "R5 shown, RBG0 on", 16: "R6 shown, no rotation screen"}
 
 
 def s8(v):
