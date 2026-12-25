@@ -1,9 +1,9 @@
 <!--
 	Name:         polygon.md
 	Description:  The behavior of SGL and SBL functions, module polygon (#22)
-	Version:      0.3.5
+	Version:      0.4.0
 	Created:      28-11-2026
-	Modified:     15-12-2026
+	Modified:     25-12-2026
 	Author:       Sebastian Toyos
 -->
 # 3D: polygons, perspective, lights, Gouraud
@@ -209,9 +209,13 @@ With UseDepth in the quad's sort byte the polygon is drawn in Gouraud mode: CMDP
 
 Measured: round 2, the case in every frame on the round-1 red quad (40 units square, color 801F, at x 10, y 5, z 200 unless said) with an option in its ATTR sort byte, against the same quad with the same option and without the call; VDP1's command table 3 is the quad's.
 
-**The rule (#386).** slSetDepthLimit(near, depth, step) sets the level a UseDepth face gets in CMDGRDA: its key minus near, shifted right by depth - step, and kept from 0 to 2 to the step, minus 1. The level is added to the table number slSetDepthTbl's second argument gives (0 without it: 8000H gave 8006 above), and isn't kept to the table's count: see slSetDepthTbl (#544). near is in whole units, not 16.16: with 100 a face at z 134 got 1 and one at 118 got 0, and 640000H gave 0 everywhere. Before any call the levels are those of slSetDepthLimit(0, 10, 5), z / 32 up to 31, and the 0006 above is the quad at z 200. With depth below step, every z from 86 up gave the top level. (A flat quad with UseDepth and CL32KRGB at 127 depths from 86 to 5132, after each of 14 calls: (0, 10, 5), (0, 12, 5), (0, 11, 4), (0, 13, 8), (0, 16, 8), (0, 9, 3), (100, 10, 5), (640000H, 10, 5), and (0, 4, 5), (0, 5, 5), (0, 1, 5), (0, 1, 8), (0, 2, 8) and (0, 4, 10) with depth below step; the rule gives every CMDGRDA, and CMDPMOD is 002C in all.)
+**The rule (#386).** slSetDepthLimit(near, depth, step) sets the level a UseDepth face gets in CMDGRDA: its key minus near, shifted right by depth - step, and kept from 0 to 2 to the step, minus 1. The level is added to the table number slSetDepthTbl's second argument gives (0 without it: 8000H gave 8006 above), and isn't kept to the table's count: see slSetDepthTbl (#544). near is in whole units, not 16.16: with 100 a face at z 134 got 1 and one at 118 got 0, and 640000H gave 0 everywhere. Before any call the levels are those of slSetDepthLimit(0, 10, 5), z / 32 up to 31, and the 0006 above is the quad at z 200. With depth below step it isn't that rule: see below (#626). (A flat quad with UseDepth and CL32KRGB at 127 depths from 86 to 5132, after each of 14 calls: (0, 10, 5), (0, 12, 5), (0, 11, 4), (0, 13, 8), (0, 16, 8), (0, 9, 3), (100, 10, 5), (640000H, 10, 5), and (0, 4, 5), (0, 5, 5), (0, 1, 5), (0, 1, 8), (0, 2, 8) and (0, 4, 10) with depth below step; the rule gives every CMDGRDA, and CMDPMOD is 002C in all.)
 
-//? Not measured: whether the level takes the face's key or another z (the quads were flat, so their corners and key agree); the shift when depth is below step. Four calls stopped the program: slSetDepthLimit(0, 0, 5) didn't return, and after (0, 8, 12) and (1, 8, 20) the next frame never ended (2, 3, 10 too, in a run where it wasn't told which); why isn't known.
+**Depth below step (#626).** With k the key's whole part less near: from k = 2^depth - 1 up the level is the top one, 2^step - 1 (with step 12 and 20 only the word's low 12 bits were read, all ones); at k = 0 and below it is 0; and in between, k from 1 to 2^depth - 2, the program stops: slPutPolygon returns 1 and the slSynch after it never returns. Nothing in between gave a level. So with depth 1 every key has a level, and with (0, 8, 12) and (1, 8, 20), which stopped a program whose quads started at z 86, the first z was one of those in between. There is no level to give there: SGL hangs. With depth equal to step the rule above holds: k itself, kept to the top.
+
+Measured (#626): native emulator, chevoz cad81ca2, Sega's SGL: [`records/depth_near.txt`](records/depth_near.txt), one quad a frame with z going down one by one, and programs with one z each. The edge is where this says in the 10 settings with depth of 2 or more and below step: 15 gives the top and 14 stops with (0, 4, 5) and (0, 4, 10), 3 and 2 with (0, 2, 8), 95 and 94 with (80, 4, 5), also with 0.5 more in z and with slZdspLevel(1), 83 and 82 with (80, 2, 8), 87 and 86 with (80, 3, 5) and (80, 3, 4), 207 and 206 with (80, 7, 8), 255 and 254 with (0, 8, 12), 256 and 255 with (1, 8, 20); (80, 1, 5) has its top at 81 and 0 at 80, with no stop. Alone in a program, keys 81, 83, 87, 91 and 93 stop with (80, 4, 5), 81 with (80, 2, 8) and 200 with (80, 8, 12), and 80 gives 0 with the three. A shift to the left by step - depth, k << 1 for (0, 4, 5), would give 30 at 15, where the level is 31. The controls: (80, 10, 5) gives 0 from 84 down, and (80, 5, 5) 4, 3, 2, 1 and 0 from 84 to 80.
+
+//? Not measured: whether the level takes the face's key or another z (the quads were flat, so their corners and key agree). slSetDepthLimit(0, 0, 5) didn't return; why isn't known. (2, 3, 10) stopped a run that didn't tell at which z; its depth is below step too. Nothing on the console.
 //? The case changed nothing the dump sees and printed no value: the calls `slSetDepthLimit(toFIXED(1.0), 0x0001, 0x0001)`; `slSetDepthLimit(toFIXED(10.0), 0xFFFF, 0x0002)`; `slSetDepthLimit(toFIXED(100.0), 0x00FF, 0x00FF)`, then the case in every frame, a dump at frame 1200 against the same program with the calls switched off.
 
 ## `slSetDepthTbl`

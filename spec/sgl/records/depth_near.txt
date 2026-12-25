@@ -1,0 +1,35 @@
+# slSetDepthLimit with depth below step, near the near plane (#626)
+# Measured 25-12-2026 on the native emulator, chevoz cad81ca2 (chevoz_headless.exe, SHA-256 66901a4cb9821b89...), with Sega's SGL, TV_320x224, slZdspLevel(7) (the last but one line: 1).
+# A flat quad 1.0 across with UseDepth and CL32KRGB, one slPutPolygon and one slSynch a frame, z the same in its four corners and one
+# less each frame. The line gives near, depth and step, the fraction added to every z, then each z and the command's CMDGRDA, its low
+# 12 bits. "stops": slPutPolygon returned 1 and the slSynch after it never did. The last lines are programs with one z each.
+(0, 4, 5): 18 01F, 17 01F, 16 01F, 15 01F, 14 stops
+(0, 1, 5): 5 01F, 4 01F, 3 01F, 2 01F
+(0, 1, 8): 5 0FF, 4 0FF, 3 0FF, 2 0FF
+(0, 2, 8): 7 0FF, 6 0FF, 5 0FF, 4 0FF, 3 0FF, 2 stops
+(0, 4, 10): 18 3FF, 17 3FF, 16 3FF, 15 3FF, 14 stops
+(80, 4, 5): 98 01F, 97 01F, 96 01F, 95 01F, 94 stops
+(80, 2, 8): 86 0FF, 85 0FF, 84 0FF, 83 0FF, 82 stops
+(80, 4, 5) + 0.5: 97 01F, 96 01F, 95 01F, 94 stops
+(80, 1, 5): 83 01F, 82 01F, 81 01F, 80 000, 79 000, 78 000, 77 000
+(80, 3, 5): 89 01F, 88 01F, 87 01F, 86 stops
+(0, 8, 12): 257 FFF, 256 FFF, 255 FFF, 254 stops
+(1, 8, 20): 258 FFF, 257 FFF, 256 FFF, 255 stops
+(80, 7, 8): 209 0FF, 208 0FF, 207 0FF, 206 stops
+(80, 3, 4): 89 00F, 88 00F, 87 00F, 86 stops
+(80, 4, 5): 96 01F, 95 01F, 94 stops
+(80, 10, 5): 84 000, 83 000, 82 000, 81 000, 80 000, 79 000, 78 000, 77 000
+(80, 5, 5): 84 004, 83 003, 82 002, 81 001, 80 000, 79 000, 78 000, 77 000
+(80, 4, 5) slZdspLevel(1): 98 01F, 97 01F, 96 01F, 95 01F, 94 stops
+(80, 4, 5): 79 000
+(80, 4, 5): 80 000
+(80, 4, 5): 81 stops
+(80, 4, 5): 83 stops
+(80, 4, 5): 87 stops
+(80, 4, 5): 91 stops
+(80, 4, 5): 93 stops
+(80, 2, 8): 79 000
+(80, 2, 8): 80 000
+(80, 2, 8): 81 stops
+(80, 8, 12): 80 000
+(80, 8, 12): 200 stops
