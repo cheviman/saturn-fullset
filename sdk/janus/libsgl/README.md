@@ -2,10 +2,11 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.32.0
+	Version:      0.33.0
 	Created:      28-11-2026
 	Modified:     25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040;
-	              the rotation tables only with a rotation screen on, #1041)
+	              the rotation tables only with a rotation screen on, #1041; 0.33.0: slScrMatSet with a
+	              coefficient table, #947)
 	              07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
@@ -239,7 +240,10 @@ functions' own runs, then, from #614, in the runs of the files of several functi
 | slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | `vdp2_scrn_bitmap_map_offset_set`: the place over 20000H (Bit Map Pattern, p. 95) | the map offset from the whole address's bits 20 to 17, all four bits; RBG0's MPOFR the whole address from bit 17 on | 8, 8, 145; mixed 29, 53, 159 and kept 2, 2, 4 |
 | slScrScaleNbg0, slScrScaleNbg1 | `vdp2_fields_reduction_step`: 2^32 / scale cut toward zero, the nearest that fits past 32 bits (5.2, p. 120-121) | none: SGL's step is the same in every state | 0 |
 | slRparaInitSet | `vdp2_scrn_rotation_table_init` (the plane as it is, centered, KAst to dKAx kept) and `vdp2_scrn_rotation_table_address_set` (RPTA from the place in words, p. 159) | RPTAU and RPTAL the CPU's whole address in words, all 32 bits | 4 |
-| slScrMatSet | `vdp2_scrn_rotation_matrix_center_set` (A to F, Mx and My the translation less the kept center, p. 147, #825); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, in 32 bits, its quotients saturated and by 0 by the dividend's sign (#541) | 1078 |
+| slScrMatSet | `vdp2_scrn_rotation_matrix_center_set` (A to F, Mx and My the translation less the kept center, p. 147, #825); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, in 32 bits, its quotients saturated and by 0 by the dividend's sign (#541) | 1190 |
+| slScrMatSet, a coefficient table without K_FIX (#947) | gamemath's `fix16_screen_plane_depth_calc`, `_scale_start` and `_scale_next`, the plane's scale at 512 depths over the screen, in Janus's `vdp2_fields_coeff_scale` or `_scale_word` (Figure 6.7, p. 165) | the depths' step rounded down; a scale past the coefficient's bits keeps its low ones, where Janus's dot is transparent | 105, 44 |
+| slScrMatSet, a coefficient table with K_FIX (#947) | gamemath's `fix16_screen_plane_shift_calc` (numbers below 4096 and the matrix below 4.0, SGL's sizes) and `_table_ramp_calc`, each number to the nearest | a shift of -1 as 0; the reciprocal rounded down before the products | 20, 921 |
+| slScrMatSet, a coefficient table (#947) | `vdp2_fields_coefficient_number` for KAst's base; the depth with tz at -32768.0 on its own side | the base counted in 2-word coefficients with 1-word ones too; tz at 80000000H as above 0 with its size below 0 | 178, 11 |
 | slScrMatSet | as above | half the width and height at 640 and 704 dots (Sebas's ruling of 09-12-2026; //? whether the VDP2 reads RBG0's dots at half rate there, a console probe proposed) | 55 of 198 in scroll.md's #380 run, no record in spec/ |
 | slScrMatConv | slInversMatrix, then gamemath's `fix16_screen_plane_mirror_z` | none | 0 |
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`: KTCTL's bits 4 to 0 and RxKTAOS for the parameter, KAst (6.4, p. 165-169); `vdp2_scrn_rotation_bank_set` with `VDP2_SCRN_BANK_MOVE` for the mode's bit 5, SGL's choice | KTCTL's byte cleared and the mode ORed over it, bits 7 to 5 and for A all 16 bits | 1885, 1813 |
@@ -458,7 +462,8 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     V-blank's copy: 25570 states in 69 runs (08-12-2026, Windows), #270's 5928 of 5928 among them, with no
     difference. Round 2's lines keep what the ones before them left, which 28-11's drafts of six functions hadn't
     taken into account (`scroll.c`'s header). The rotation parameter functions (#521): slRparaInitSet, slCurRpara,
-    slScrMatSet (records/slScrMatSet.txt's 480 tables; the one past 2^31 without KAst, dKAst and dKAx), slScrMatConv
+    slScrMatSet (records/slScrMatSet.txt's 480 tables and records/slScrMatSet_wrap.txt's; with a coefficient table,
+    records/scroll_ktable.txt's 1060, its coefficients too, #947), slScrMatConv
     (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
     and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
     round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule

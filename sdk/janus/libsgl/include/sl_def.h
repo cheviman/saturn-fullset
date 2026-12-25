@@ -1940,7 +1940,8 @@ extern void slInversMatrix(void);
 /**
  * Sets the k-table address and mode for rotation parameter A. The address argument is the VRAM destination and the mode
  * argument selects the table's operation mode. Goes to the internal helper _sgl_ktable() with the RBG0 PA screen,
- * SGL_RPARA_A, the KTCTL RA field mask and word-granularity addressing.
+ * SGL_RPARA_A, the KTCTL RA field mask and word-granularity addressing. From then on slScrMatSet fills the table for
+ * this parameter, or reads slMakeKtable's with K_FIX, until the call with address 0 and mode 0.
  *
  * ### Example
  * @code{.c}
@@ -1951,7 +1952,9 @@ extern void slKtableRA(void *, uint16_t);
 /**
  * Sets the k-table address and mode for rotation parameter B. The address argument is the VRAM destination and the mode
  * argument selects the table's operation mode. Goes to the internal helper _sgl_ktable() with the RBG0 PB screen,
- * SGL_RPARA_B, the KTCTL RB field shifted by VDP2_FIELDS_KTCTL_RB_SHIFT and byte-granularity addressing.
+ * SGL_RPARA_B, the KTCTL RB field shifted by VDP2_FIELDS_KTCTL_RB_SHIFT and byte-granularity addressing. From then on
+ * slScrMatSet fills the table for this parameter, or reads slMakeKtable's with K_FIX, until the call with address 0 and
+ * mode 0.
  *
  * ### Example
  * @code{.c}
@@ -2602,6 +2605,19 @@ extern void slScrMatConv(void);
  * SGL exception: SGL divides the span first, in 32 bits: q is (|W x| + |H y|) / 511 with each product and the sum kept
  * to 32 bits and read as signed, and KAst, dKAst and dKAx are 64-bit dividends over q, 7FFFFFFF or 80000000 past 32
  * bits and by 0 as the SH-2's division unit gives them (scroll.md, #541).
+ *
+ * Once slKtableRA or slKtableRB has given the parameter a coefficient table, slScrMatSet takes care of the coefficients
+ * too, so the plane shows in perspective (#947). Without K_FIX it writes 512 coefficients at the table's address, in
+ * VDP2 VRAM, inside the call: the scales of the plane's depths over the screen, gamemath's
+ * fix16_screen_plane_scale_next() in Janus's vdp2_fields_coeff_scale(), 800H bytes, or 400H with 1-word ones (bit 1 of
+ * the mode). With K_FIX it writes none and the plane reads slMakeKtable's table: A to F are scaled by a power of two
+ * and KAst, dKAst and dKAx are the place of each dot in that table, gamemath's fix16_screen_plane_table_ramp_calc().
+ * Called with address 0 and mode 0, slKtableRA and slKtableRB give the plane with no coefficients again.
+ *
+ * SGL exception: with a coefficient table SGL's depths go by a step rounded down, a scale of 128.0 or more keeps its
+ * low bits where Janus's dot is transparent, the numbers in slMakeKtable's table come from a reciprocal rounded first,
+ * and KAst counts a table of 1-word coefficients as if they were of 2 words (scroll.c has each one with what a copy
+ * without it misses).
  *
  * ### Example
  * @code{.c}

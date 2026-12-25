@@ -4,9 +4,10 @@
  *                  values beside them, against ST-058-R2's tables, each case naming its section, figure or table
  *                  and page. sdk/tests/vdp2_fields.py builds and runs it, and breaks each function in a copy of the
  *                  header to see this program name it.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      10-12-2026
- *    Modified:     13-12-2026 (0.1.1: Figure 4.10 in figure_4_10.h, shared with vdp2_test, #671)
+ *    Modified:     25-12-2026 (0.2.0: a coefficient from a scale, #947);
+ *                  13-12-2026 (0.1.1: Figure 4.10 in figure_4_10.h, shared with vdp2_test, #671)
  *    Author:       Sebastian Toyos
  *
  *    What each case expects is written here from the manual (htmlsaturn's docs/ST-058-R2-060194.md, its pages as
@@ -58,6 +59,8 @@ enum function {
 	F_REDUCTION_STEP,
 	F_RPT_PAIR,
 	F_COEFF_PERSPECTIVE,
+	F_COEFF_SCALE,
+	F_COEFF_SCALE_WORD,
 	F_FIELDS,
 	F_COUNT
 };
@@ -90,6 +93,8 @@ static const char *const NAMES[F_COUNT] = {
 	"vdp2_fields_reduction_step",
 	"vdp2_fields_rpt_pair",
 	"vdp2_fields_coeff_perspective",
+	"vdp2_fields_coeff_scale",
+	"vdp2_fields_coeff_scale_word",
 	"fields"
 };
 
@@ -788,6 +793,45 @@ check_coeff_perspective(void)
 	}
 }
 
+// A coefficient from a 16.16 scale (6.4, Figure 6.7, p. 165). Two words: the transparency bit 31, the line color in
+// bits 30 to 24, a sign, 7 integer bits and 16 of fraction: up to 127.99998. One word: the transparency bit 15, a sign, 4
+// integer bits and 10 of fraction: up to 15.99902, the scale's bits 19 to 6. Below 0 or past those, transparent.
+static void
+check_coeff_scale(void)
+{
+	static const char *const where = "6.4, Figure 6.7, p. 165; #947";
+	static const struct {
+		int32_t scale;
+		uint32_t longword;
+		uint16_t word;
+	} literals[] = {
+		{ 0, 0x00000000, 0x0000 },
+		{ 0x3F, 0x0000003F, 0x0000 },		// under 1/1024
+		{ 0x40, 0x00000040, 0x0001 },		// 1/1024
+		{ 0x8000, 0x00008000, 0x0200 },		// 0.5
+		{ 0x10000, 0x00010000, 0x0400 },	// 1.0
+		{ 0xFFFFF, 0x000FFFFF, 0x3FFF },	// the largest of one word
+		{ 0x100000, 0x00100000, 0x8000 },	// 16.0
+		{ 0x7FFFFF, 0x007FFFFF, 0x8000 },	// the largest of two words
+		{ 0x800000, 0x80000000, 0x8000 },	// 128.0
+		{ INT32_MAX, 0x80000000, 0x8000 },
+		{ -1, 0x80000000, 0x8000 },
+		{ INT32_MIN, 0x80000000, 0x8000 },
+	};
+
+	for (unsigned i = 0; i < sizeof(literals) / sizeof(literals[0]); i++) {
+		const unsigned long scale = (unsigned long)(uint32_t)literals[i].scale;
+
+		expect(F_COEFF_SCALE, vdp2_fields_coeff_scale(literals[i].scale, 0), literals[i].longword, where,
+		    "scale %08lX", scale);
+		expect(F_COEFF_SCALE, vdp2_fields_coeff_scale(literals[i].scale, 0x55), literals[i].longword | 0x55000000,
+		    where, "scale %08lX, line color 55H", scale);
+		expect(F_COEFF_SCALE_WORD, vdp2_fields_coeff_scale_word(literals[i].scale), literals[i].word, where,
+		    "scale %08lX", scale);
+	}
+	expect(F_COEFF_SCALE, vdp2_fields_coeff_scale(0x10000, 0xFF), 0x7F010000, where, "a line color past its 7 bits");
+}
+
 /* -- The field macros -- */
 
 #define FIELD(name, want, where)	expect(F_FIELDS, (unsigned long)(name), (unsigned long)(want), where, "%s", #name)
@@ -958,6 +1002,7 @@ main(void)
 	check_reduction_step();
 	check_rpt_pair();
 	check_coeff_perspective();
+	check_coeff_scale();
 	check_fields();
 
 	unsigned long cases = 0;

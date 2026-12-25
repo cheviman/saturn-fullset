@@ -5,9 +5,10 @@ Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (
               lines are taken out of a copy of scroll.c, and sgl_registers.py replays the function's states of spec/'s
               records against the copy. What it misses is what the exception makes SGL's, and must be the count
               scroll.c's comment gives it.
-Version:      0.7.0
+Version:      0.8.0
 Created:      09-12-2026
-Modified:     25-12-2026 (0.7.0: slScrAutoDisp's by its placement by bank, over records/slScrAutoDisp_places.txt too;
+Modified:     25-12-2026 (0.8.0: slScrMatSet's with a coefficient table, over records/scroll_ktable.txt, #947)
+              25-12-2026 (0.7.0: slScrAutoDisp's by its placement by bank, over records/slScrAutoDisp_places.txt too;
               VRAM-B's T3 after T0 is the manual's own rule, no exception, #1040)
               09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
               09-12-2026 (0.3.0: the files of several functions counted too, scroll_mixed, scroll_kept and
@@ -197,7 +198,29 @@ EXCEPTIONS = [
 	 {"slRparaInitSet": 4}),
 	("slScrMatSet, the span divided first",
 	 ["\t_sgl_ramp_q(r, m[0][2], m[1][2], m[SGL_MATRIX_ROW_T][2], width - 1, height - 1);\n"],
-	 {"slScrMatSet": 1078}),
+	 {"slScrMatSet": 1190}),
+	# #947: with a coefficient table, over records/scroll_ktable.txt.
+	("slScrMatSet, KAst's base in 2-word coefficients",
+	 ["\tnumber = vdp2_fields_coefficient_number(_sgl_address(address), false);\n"],
+	 {"slScrMatSet": 178}),
+	("slScrMatSet, tz at 80000000H above 0",
+	 ["\t_sgl_depth_edge(&depth, plane.translation.z);\n"],
+	 {"slScrMatSet": 11}),
+	("slScrMatSet, the coefficients' step rounded down",
+	 ["\tspan -= span % SGL_KTABLE_SPAN;\n"],
+	 {"slScrMatSet": 105}),
+	("slScrMatSet, a coefficient past its bits",
+	 ["\tif (_sgl_coeff_past(depth, scale, VDP2_FIELDS_COEFF_SCALE_MAX)) {\n"
+	  "\t\treturn (uint32_t)scale & VDP2_FIELDS_COEFF_SCALE_MAX;\n\t}\n",
+	  "\tif (_sgl_coeff_past(depth, scale, VDP2_FIELDS_COEFF_WORD_SCALE_MAX)) {\n"
+	  "\t\treturn ((uint32_t)scale & VDP2_FIELDS_COEFF_WORD_SCALE_MAX) >> VDP2_FIELDS_COEFF_WORD_SHIFT;\n\t}\n"],
+	 {"slScrMatSet": 44}),
+	("slScrMatSet, a shift of -1 as 0",
+	 ["\tif (shift == -1) {\n\t\tshift = 0;\n\t}\n"],
+	 {"slScrMatSet": 20}),
+	("slScrMatSet, the reciprocal first",
+	 ["\t\t_sgl_ktable_ramp(&ramp, &depth, shift);\n"],
+	 {"slScrMatSet": 921}),
 	# slScrMatSet's half the screen at 640 and 704 dots: scroll.md's #380 run, which spec/ has no record of (55 of 198).
 	("slKtableRA and slKtableRB, KTCTL's byte past the fields",
 	 ["\t_sgl_past_field(KTCTL, (uint16_t)(VDP2_FIELDS_KTCTL_FIELDS << shift), (uint16_t)byte_mask,\n"

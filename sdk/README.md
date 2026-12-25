@@ -6033,7 +6033,7 @@ cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
 py sdk/tests/vdp2/regs_controls.py              (61 controls of the register-level calls and the colour RAM mode, #581, #613 to #615, #760)
-py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
+py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, depth and scales, #615, #947)
 py sdk/tests/fix16_sqrt_all.py --cc gcc         (fix16_sqrt for all 2^32 values, and three broken copies, #927)
 py sdk/tests/uint64_sqrt_all.py --cc gcc        (uint64_sqrt for every 64-bit value, and four broken copies, #927)
 py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)

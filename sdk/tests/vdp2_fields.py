@@ -4,9 +4,9 @@ Name:         vdp2_fields.py
 Description:  Janus's vdp2/fields.h (#542) on the PC: vdp2_fields/host.c includes the header on its own and checks
               every function in it, and its field macros, against ST-058-R2's tables, each case naming its page;
               each control breaks one function's rule in a copy of the header and must make the run fail there.
-Version:      0.1.0
+Version:      0.2.0
 Created:      10-12-2026
-Modified:     10-12-2026
+Modified:     25-12-2026 (0.2.0: a coefficient from a scale, #947)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp2_fields.py [--cc gcc] [--keep DIR]
@@ -99,6 +99,9 @@ CONTROLS = (
 	("vdp2_fields_rpt_pair", "| (low & VDP2_FIELDS_RPT_WORD_MASK);", "| low;"),
 	("vdp2_fields_coeff_perspective", "((VDP2_FIELDS_COEFF_PERSPECTIVE_ONE + n / 2) / n)",
 		"(VDP2_FIELDS_COEFF_PERSPECTIVE_ONE / n)"),
+	("vdp2_fields_coeff_scale", "(scale > VDP2_FIELDS_COEFF_SCALE_MAX)", "(scale > 0xFFFFFF)"),
+	("vdp2_fields_coeff_scale_word", "return (uint16_t)(scale >> VDP2_FIELDS_COEFF_WORD_SHIFT);",
+		"return (uint16_t)(scale >> 5);"),
 	("fields", "#define VDP2_FIELDS_PLSZ_RB_SHIFT\t12", "#define VDP2_FIELDS_PLSZ_RB_SHIFT\t13"),
 )
 
