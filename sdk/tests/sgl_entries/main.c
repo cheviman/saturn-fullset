@@ -3,13 +3,13 @@
  *    Description:  Smpc_Peripheral and Smpc_Status slSynch by slSynch, and slRequestCommand's plans, on libsgl (#948): what
  *                  they hold before each slSynch, kept when it changes and printed at the end in the words of
  *                  spec/sgl/records/smpc_entries.txt and smpc_commands.txt
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      25-12-2026
- *    Modified:     25-12-2026
+ *    Modified:     25-12-2026 (0.2.0: it says the frame its f 0 is in, #948)
  *    Author:       Sebastian Toyos
  *
  *    TEST_PLAN is a file sdk/tests/sgl_entries.py writes: PLAN_START_WAIT, the fields the program waits before
- *    slInitSystem and PLAN_SYNCHS_BEFORE, how many slSynch it makes before its f 0, for f 0 to be in the record's frame;
+ *    slInitSystem, and PLAN_SYNCHS_BEFORE, how many slSynch it makes before its f 0, for f 0 to be in the record's frame;
  *    PLAN_SYNCHS, how many it makes from there; PLAN, its calls, each STEP(f, call) made before slSynch number f; and
  *    PLAN_FRC, what the master's FRC is written with before each slSynch, or -1. The calls and what the variables hold
  *    are kept in memory: printing takes frames.
@@ -141,17 +141,20 @@ main(void)
 		vdp2_tvmd_vblank_out_wait();
 		vdp2_tvmd_vblank_in_wait();
 	}
+	/* From a V-blank-in slInitSystem ended beside another one, before it or after it by the program's size and the start's
+	 * frame, and with an interval of 2 or 3 the first slSynch took a field more or less. From a V-blank-out it ends
+	 * some 40 lines past it. */
+	vdp2_tvmd_vblank_out_wait();
 
 	slInitSystem(TEST_TV_320X224, NULL, TEST_INTERVAL);
-
-	/* The first character sent says the frame the call ends in, for the script to check it. Nothing goes out before the
-	 * call, which starts the chips. */
-	printf("\n");
 
 	for (uint32_t i = 0; i < PLAN_SYNCHS_BEFORE; i++) {
 		slSynch();
 	}
 
+	/* The first character sent says the frame f 0 is in: with an interval above 1 it isn't given by the frame slInitSystem
+	 * ends in, but also by the side of a V-blank-in it ends on. The script moves PLAN_START_WAIT for it. */
+	printf("\n");
 	TEST_MARK();
 	for (_f = 0; _f < PLAN_SYNCHS; _f++) {
 		variables_log();

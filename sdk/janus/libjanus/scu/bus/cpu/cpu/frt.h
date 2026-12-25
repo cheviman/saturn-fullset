@@ -255,6 +255,26 @@ cpu_frt_interrupt_priority_set(uint8_t priority)
     cpu_frt_ovi_set(NULL);                                                     \
 } while (false)
 
+/// @brief The clock this CPU's FRT counts, TCR's CKS1-0 (SH7604 11.2.5, p. 302).
+///
+/// @details A time kept in ticks of phi/8 is `ticks >> (2 * cpu_frt_clock_div_get())` at any of the three divisors of
+/// phi (#1055).
+///
+/// @returns `CPU_FRT_CLOCK_DIV_8`, `_32` or `_128`, or `CPU_FRT_CLOCK_DIV_RISING_EDGE`.
+///
+/// ### Example
+/// @code{.c}
+/// if (cpu_frt_clock_div_get() != CPU_FRT_CLOCK_DIV_8)
+///     cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+/// @endcode
+static inline uint8_t __always_inline
+cpu_frt_clock_div_get(void)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    return cpu_ioregs->tcr & 0x03;
+}
+
 /// @brief Fully initialize the CPU-FRT depending with a specific clock divisor.
 ///
 /// @details This function is heavy handed in that it resets the interrupt

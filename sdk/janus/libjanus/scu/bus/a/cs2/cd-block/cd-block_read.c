@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.6.2
+ *    Version:      0.6.3
  *    Created:      10-12-2026
- *    Modified:     24-12-2026 (0.6.2: cd_read_start() lets go what a blocking read had read ahead, #1023);
+ *    Modified:     25-12-2026 (0.6.3: a compare's least time by the FRT's divisor, #1055);
+ *                  24-12-2026 (0.6.2: cd_read_start() lets go what a blocking read had read ahead, #1023);
  *                  24-12-2026 (0.6.1: a whole tick runs at copy_level, and one that stopped another handler is put off,
  *                  #996);
  *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), and a read taken back is let go at once,
@@ -146,7 +147,8 @@
 //  - FIELD_DEFAULT_US for cd_read_wait()'s fields where a field's length isn't known (an exclusive monitor's modes):
 //    NTSC's.
 #define FIELD_DEFAULT_US	16683
-// The least time a compare is set ahead, in ticks. //? How long the console takes from FRC's read to OCRB's write
+// The least time a compare is set ahead, in ticks at phi/8; at another divisor, the ticks that are never shorter than
+// these 128 cycles (_arm_min_ticks(), #1055). //? How long the console takes from FRC's read to OCRB's write
 // isn't measured, but it is often 16 counts or more: #715's bg disc found 274 compares late in 145 frames on the
 // console (the native 1), each set again by _arm() (stats.late), and read 275 sectors a second, against 90 when
 // they were left to tick a turn later. The native reads 82 a second, as the console did, with this at 2.
@@ -315,6 +317,7 @@ static struct {
 	uint32_t blank_guard_ticks;
 	uint32_t blank_take_ticks;
 	uint32_t held_ticks;
+	uint32_t arm_min_ticks;
 	// The last VBLANK-IN told, in the engine's clock, and whether there was one; a field's ticks, 0 if not known.
 	uint32_t blank_at;
 	bool blank_known;
@@ -380,8 +383,8 @@ _arm(uint32_t ticks)
 {
 	volatile cpu_ioregs_t * const regs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-	if (ticks < ARM_MIN_TICKS) {
-		ticks = ARM_MIN_TICKS;
+	if (ticks < _e.arm_min_ticks) {
+		ticks = _e.arm_min_ticks;
 	}
 
 	for (;;) {
@@ -471,6 +474,16 @@ _field_ticks(void)
 	const uint32_t ticks_1ms = cpu_frt_count_1ms_get();
 
 	return (field_us == 0 || ticks_1ms == 0) ? 0 : _us_ticks(field_us, ticks_1ms);
+}
+
+// ARM_MIN_TICKS at the FRT's divisor: 16, 5 or 2 (phi/8, /32, /128). FRC may be anywhere in its first tick, so past
+// phi/8 it takes one more for the time to be whole.
+static uint32_t
+_arm_min_ticks(void)
+{
+	const uint8_t div = cpu_frt_clock_div_get();
+
+	return (div == CPU_FRT_CLOCK_DIV_8) ? ARM_MIN_TICKS : (ARM_MIN_TICKS >> (2 * div)) + 1;
 }
 
 // ---------- The V blank ----------
@@ -1273,7 +1286,7 @@ _copy_look(void)
 	uint32_t next = _e.answer_ticks;
 
 	if (moved >= SECTOR_WORDS / 2) {
-		next = (left * waited / moved) + ARM_MIN_TICKS;
+		next = (left * waited / moved) + _e.arm_min_ticks;
 	} else {
 		const uint32_t about = (_stats.transfer != 0) ? _stats.transfer - (_stats.transfer / COST_DECAY) :
 		    _e.copy_first_ticks;
@@ -1744,7 +1757,7 @@ _hook(fad_t fad, void *output_buffer, uint32_t length)
 	}
 
 	if (cd_read_busy()) {
-		_arm(ARM_MIN_TICKS);
+		_arm(_e.arm_min_ticks);
 	}
 	return ret;
 }
@@ -1811,6 +1824,7 @@ cd_read_start(cd_read_t *read)
 		_e.blank_guard_ticks = _us_ticks(BLANK_GUARD_US, ticks_1ms);
 		_e.blank_take_ticks = _us_ticks(BLANK_TAKE_US, ticks_1ms);
 		_e.held_ticks = _us_ticks(HELD_US, ticks_1ms);
+		_e.arm_min_ticks = _arm_min_ticks();
 		_e.field_ticks = _field_ticks();
 		_e.budget = _config.sectors_per_update;
 		cd_block_read_hook_set(_hook);
@@ -1846,7 +1860,7 @@ cd_read_start(cd_read_t *read)
 	_enqueue(read, false);
 
 	if (_e.parked) {
-		_arm(ARM_MIN_TICKS);
+		_arm(_e.arm_min_ticks);
 	}
 
 	cpu_intc_mask_set(mask);
@@ -1876,7 +1890,7 @@ cd_read_cancel(cd_read_t *read)
 		if (_e.read == read) {
 			_e.read = &_gone;
 			if (_e.parked) {
-				_arm(ARM_MIN_TICKS);
+				_arm(_e.arm_min_ticks);
 			}
 		}
 	}
@@ -1912,7 +1926,7 @@ _live_wait(const cd_read_t *read, uint32_t fields, uint32_t *left)
 	cpu_intc_mask_set(15);
 	_e.blocked = true;
 	if (_e.parked) {
-		_arm(ARM_MIN_TICKS);
+		_arm(_e.arm_min_ticks);
 	}
 
 	uint32_t from = _clock();
@@ -2013,7 +2027,7 @@ cd_read_update(void)
 			_window_open(0, 0);
 		}
 		if (_e.parked) {
-			_arm(ARM_MIN_TICKS);
+			_arm(_e.arm_min_ticks);
 		}
 	} else {
 		_stop();
@@ -2057,7 +2071,7 @@ cd_read_idle(void)
 	if (cd_read_busy()) {
 		_window_open(field, first);
 		if (_e.window && _e.parked) {
-			_arm(ARM_MIN_TICKS);
+			_arm(_e.arm_min_ticks);
 		}
 	}
 

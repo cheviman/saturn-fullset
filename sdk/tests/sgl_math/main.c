@@ -45,7 +45,7 @@
 
 /* The cost of the transforms a model's points take (#569): passes of TEST_COST_ITERATIONS loops of slRotY,
  * slTranslate and slCalcPoint, each pass from the start state with the same arguments, and passes of the loop
- * with no call (e), the baseline. The FRT counts at phi/8 (cpu_init): a pass must stay under one FRC wrap's 65536
+ * with no call (e), the baseline. The FRT counts at phi/8 (_cost): a pass must stay under one FRC wrap's 65536
  * ticks, which sgl_math.py checks. The last pass's matrix and point are printed whole ("costsum"): a libsgl that
  * gives SGL's products bit for bit leaves them the same. The arguments are volatile, so LTO works none of it out
  * from constants. */
@@ -125,6 +125,8 @@ _cost(void)
 {
 	FIXED m[4][3];
 
+	/* Not libsgl's phi/128 (#1055): the finest tick. */
+	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
 	cpu_perf_init();
 	for (uint32_t p = 0; p < TEST_COST_PASSES; p++) {
 		_cost_pass(p);

@@ -191,9 +191,9 @@ main(void)
 	_table[VDP2_FIELDS_RPT_CX_CY] = TEST_TABLE_CENTER;
 	*(volatile uint32_t *)&_kept_center = TEST_KEPT_CENTER;
 
-	if (!cpu_perf_counting()) {
-		cpu_perf_init();
-	}
+	/* Not libsgl's phi/128 (#1055): the finest tick. */
+	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+	cpu_perf_init();
 
 	cpu_perf_t probe;
 

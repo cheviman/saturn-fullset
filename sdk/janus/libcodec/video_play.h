@@ -85,8 +85,8 @@
  * where they stopped, and while the ring and the sound's feed fill again some frames come late, up to 60 ms, none
  * skipped: the CPU has all three to do at once, and the picture goes first once the sound has half its feed.
  *
- * The CPU's FRT must count with its default prescaler (cpu/perf.h), which codec_video_play_start() sets if nothing
- * else counts with it.
+ * The CPU's FRT must count phi/8, /32 or /128 (cpu/frt.h), and so without a change while it plays:
+ * codec_video_play_start() has its wraps counted (cpu/perf.h) if nothing else has.
  */
 
 #ifndef _JANUS_CODEC_VIDEO_PLAY_H_
