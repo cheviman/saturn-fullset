@@ -3,9 +3,11 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.6.0: codec_stream_change, #1029);
+ *    Modified:     25-12-2026 (0.7.0: codec_stream_play_t's start, codec_stream_position_get, codec_stream_next_get and
+ *                  codec_stream_pause, #1046);
+ *                  24-12-2026 (0.6.0: codec_stream_change, #1029);
  *                  24-12-2026 (0.5.0: CODEC_STREAM_BUFFERS, each sound's buffers by what it plays, #1026);
  *                  22-12-2026 (0.4.0: two sounds at a time, by index, #487; the update sends its CD commands before
  *                  decoding, #951);
@@ -260,11 +262,14 @@ typedef struct codec_stream_play {
 	/// up to 5,119 that aren't heard are decoded to get to it.
 	/// //? A 2x drive also has to seek at each turn, and a seek wasn't measured: a loop of some seconds is safe.
 	uint32_t loop_start;
+	/// The first sample played, any of the file: 0, its first, for who doesn't set it (#1046). With a loop it may be
+	/// before loop_start or after it. As with loop_start, up to 5,119 that aren't heard are decoded to get to it.
+	uint32_t start;
 } codec_stream_play_t;
 
 /**
  * The state of the sound: stopped, starting (reading and decoding what is needed to begin), playing, or failed (the
- * file could not be read or is not the sound it claimed to be).
+ * file could not be read or is not the sound it claimed to be), or paused.
  */
 typedef enum codec_stream_state {
 	/// Nothing plays: not yet, or it ended, or it was stopped.
@@ -274,7 +279,9 @@ typedef enum codec_stream_state {
 	/// Playing: the sound driver took the feed, and the samples go on being decoded into it.
 	CODEC_STREAM_PLAYING,
 	/// The file isn't the sound it said it was, or can't be read: it was tried again, then stopped.
-	CODEC_STREAM_FAILED
+	CODEC_STREAM_FAILED,
+	/// Stopped with its place kept, by codec_stream_pause().
+	CODEC_STREAM_PAUSED
 } codec_stream_state_t;
 
 /// @brief A play's figures, from its start.
@@ -412,7 +419,7 @@ int32_t codec_stream_file_open(const char *path, codec_stream_file_t *file);
 /// read is queued (cd_read_busy()).
 ///
 /// @param file The opened sound to play.
-/// @param play The level, pan, loop and loop_start for the sound.
+/// @param play The level, pan, loop, loop_start and start for the sound.
 ///
 /// ### Example
 /// @code{.c}
@@ -443,7 +450,7 @@ int32_t codec_stream_play(const codec_stream_file_t *file, const codec_stream_pl
 /// old sound plays on.
 ///
 /// @param file The opened sound to go on with.
-/// @param play Its loop and loop_start.
+/// @param play Its loop, loop_start and start.
 ///
 /// ### Example
 /// @code{.c}
@@ -466,6 +473,29 @@ int32_t codec_stream_change(const codec_stream_file_t *file, const codec_stream_
 /// @endcode
 void codec_stream_stop(void);
 
+/// @brief Pauses the sound at index 0, or plays it on (#1046). Pausing is codec_stream_stop() with the place kept
+/// (codec_stream_position_get()); going on is codec_stream_play() from that place, with the level and the pan it was
+/// played with, and so it's heard as late as a play is. The last block heard may be heard again: up to 4,096 samples,
+/// 93 ms at 44.1 kHz, and none is left out. With nothing playing a pause does nothing, and with nothing paused neither
+/// does going on. codec_stream_stop() ends a pause too, and codec_stream_play() plays its own sound in the place of the
+/// paused one. A pause while a changed sound (codec_stream_change()) isn't heard yet goes on with that one, from its
+/// start.
+///
+/// @returns CODEC_STREAM_OK, or codec_stream_play's when it can't go on, such as CODEC_STREAM_ERROR_BUSY: it's still
+/// paused then, to be asked again.
+///
+/// @param pause Whether to pause it or to play it on.
+///
+/// ### Example
+/// @code{.c}
+/// extern bool paused;	// the game's own, changed by START
+///
+/// if (codec_stream_pause(paused) != CODEC_STREAM_OK) {
+/// 	// the drive is another read's: again in the next frame
+/// }
+/// @endcode
+int32_t codec_stream_pause(bool pause);
+
 /// @brief Keeps the sounds going: call it once in each turn of the game's loop, and never from an interrupt handler.
 /// For 44.1 kHz stereo on the native, at 60 calls a second, 5.1 ms a call and 8.2 ms at most with the master decoding;
 /// with the slave, 1.7 and 6.0; with a 32 kHz mono voice over it, the master decoding, 6.9 and 11.2. With nothing
@@ -483,7 +513,8 @@ void codec_stream_update(void);
 /**
  * Returns the current state of the sound.
  *
- * @return The state: CODEC_STREAM_STOPPED, CODEC_STREAM_STARTING, CODEC_STREAM_PLAYING, or CODEC_STREAM_FAILED.
+ * @return The state: CODEC_STREAM_STOPPED, CODEC_STREAM_STARTING, CODEC_STREAM_PLAYING, CODEC_STREAM_FAILED or
+ * CODEC_STREAM_PAUSED.
  *
  * ### Example
  * @code{.c}
@@ -493,6 +524,47 @@ void codec_stream_update(void);
  * @endcode
  */
 codec_stream_state_t codec_stream_state_get(void);
+
+/// @brief The file's sample being heard at index 0 (#1046), for a play's start later: a tune takes the music's place,
+/// and then the music goes on from here.
+///
+/// It is the first of the block of the feed the slots are in, so what is heard is up to a block after it (4,096 samples,
+/// 93 ms at 44.1 kHz) and never before it. While some of an underrun's silence is in the feed it may be that silence
+/// earlier too.
+///
+/// @return The sample; the play's start until it is heard, and after codec_stream_change() the new sound's until that one
+/// is; the place it goes on from while it's paused; and 0 with nothing playing.
+///
+/// ### Example
+/// @code{.c}
+/// extern const codec_stream_file_t scene;
+/// extern const codec_stream_file_t tune;
+/// const uint32_t place = codec_stream_position_get();
+///
+/// (void)codec_stream_play(&tune, &(codec_stream_play_t){ .loop = false });
+/// while (codec_stream_state_get() != CODEC_STREAM_STOPPED) {
+/// 	codec_stream_update();	// and the game's frame
+/// }
+/// (void)codec_stream_play(&scene, &(codec_stream_play_t){ .loop = true, .start = place });
+/// @endcode
+uint32_t codec_stream_position_get(void);
+
+/// @brief The file's sample that comes after the last one the feed has at index 0 (#1046): what codec_stream_change()
+/// called now puts another sound in the place of, exactly. It is for a change that keeps the place, such as to the same
+/// music at another tempo.
+///
+/// @return The sample; the file's samples once all of a sound with no loop is in the feed; the place it goes on from while
+/// it's paused; and 0 with nothing playing.
+///
+/// ### Example
+/// @code{.c}
+/// // The same music 5/4 as fast, in a file of its own that is 4/5 as long
+/// extern const codec_stream_file_t fast;
+/// const codec_stream_play_t play = { .loop = true, .start = codec_stream_next_get() * 4 / 5 };
+///
+/// (void)codec_stream_change(&fast, &play);
+/// @endcode
+uint32_t codec_stream_next_get(void);
 
 /// @brief The play's figures so far; of the last one when none plays. A copy of 136 bytes.
 ///
@@ -587,6 +659,19 @@ int32_t codec_stream_sound_change(uint32_t sound, const codec_stream_file_t *fil
 /// @endcode
 void codec_stream_sound_stop(uint32_t sound);
 
+/// @brief codec_stream_pause() for the sound at index sound.
+///
+/// @returns As codec_stream_pause(), and CODEC_STREAM_ERROR_ARGUMENT for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+/// @param pause Whether to pause it or to play it on.
+///
+/// ### Example
+/// @code{.c}
+/// (void)codec_stream_sound_pause(1, true);	// the voice; the music goes on
+/// @endcode
+int32_t codec_stream_sound_pause(uint32_t sound, bool pause);
+
 /// @brief codec_stream_state_get() for the sound at index sound.
 ///
 /// @return The state, CODEC_STREAM_STOPPED for an index of CODEC_STREAM_SOUNDS or more.
@@ -600,6 +685,33 @@ void codec_stream_sound_stop(uint32_t sound);
 /// }
 /// @endcode
 codec_stream_state_t codec_stream_sound_state_get(uint32_t sound);
+
+/// @brief codec_stream_position_get() for the sound at index sound: 0 for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @return The file's sample being heard, as codec_stream_position_get() says it.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+///
+/// ### Example
+/// @code{.c}
+/// const uint32_t place = codec_stream_sound_position_get(1);
+/// @endcode
+uint32_t codec_stream_sound_position_get(uint32_t sound);
+
+/// @brief codec_stream_next_get() for the sound at index sound: 0 for an index of CODEC_STREAM_SOUNDS or more.
+///
+/// @return The file's sample after the last one in the feed, as codec_stream_next_get() says it.
+///
+/// @param sound The sound's index, below CODEC_STREAM_SOUNDS.
+///
+/// ### Example
+/// @code{.c}
+/// extern const codec_stream_file_t faster;	// the same length, sung faster by its words
+/// const codec_stream_play_t play = { .start = codec_stream_sound_next_get(1) };
+///
+/// (void)codec_stream_sound_change(1, &faster, &play);
+/// @endcode
+uint32_t codec_stream_sound_next_get(uint32_t sound);
 
 /// @brief codec_stream_stats_get() for the sound at index sound: zeros for an index of CODEC_STREAM_SOUNDS or more.
 ///

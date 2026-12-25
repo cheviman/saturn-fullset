@@ -55,7 +55,7 @@ VDP2_VRAM_SIZE = 0x80000
 SOUND_RAM_SIZE = 0x80000
 
 # codec_stream_state_t's names.
-STATES = ("STOPPED", "STARTING", "PLAYING", "FAILED")
+STATES = ("STOPPED", "STARTING", "PLAYING", "FAILED", "PAUSED")
 # codec_stream_stats_t's fields in theirs.
 STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "sectors_ahead", "sectors_ahead_min",
 	"sectors", "loops", "resumed", "read_again")

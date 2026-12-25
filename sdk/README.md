@@ -2786,7 +2786,10 @@ must fail held to TL 0. `wait` puts the console's own drive in, which answers so
 program as they were before #997, and `wait_model` the same drive with today's code, which must pass. `--sized` gives
 each sound the buffers of a program that sizes them (`CODEC_STREAM_BUFFERS`, #1026). The disc `change` goes from one file
 to another three times without a silence (`codec_stream_change`, #1029); its control, `change`, plays each instead, and a
-silence must be found at the first:
+silence must be found at the first. The disc `start` pauses a sound, lets another take its place and go back, and changes
+it for a copy from the same place (`start`, `codec_stream_pause`, `_position_get` and `_next_get`, #1046): each has to be
+heard from the sample it was left at, or up to a block before it; its control, `start`, leaves the field out, and the sound
+must be found at its beginning:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2798,6 +2801,7 @@ python3 sdk/tests/audio_stream.py build/sdk --control wait
 python3 sdk/tests/audio_stream.py build/sdk --control wait_model
 python3 sdk/tests/audio_stream.py build/sdk --sized
 python3 sdk/tests/audio_stream.py build/sdk --control change
+python3 sdk/tests/audio_stream.py build/sdk --control start
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with

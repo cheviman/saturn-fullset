@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.7.0
+Version:      0.8.0
 Created:      30-11-2026
-Modified:     24-12-2026 (0.7.0: the disc change, a sound for another with no silence, #1029; 0.6.0: --sized,
+Modified:     25-12-2026 (0.8.0: the disc start, #1046);
+              24-12-2026 (0.7.0: the disc change, a sound for another with no silence, #1029; 0.6.0: --sized,
               #1026);
               23-12-2026 (0.5.2: the console's own drive's WAIT, as a model, #997);
               23-12-2026 (0.5.1: the disc two's steps, and the least each sound had ahead in them);
@@ -53,6 +54,12 @@ feed, for SECOND.QOA: codec_stream_change(). The disc keeps how many samples wer
 sound must be the files' samples cut there and put one after the other, in sound RAM and in the output, with no silence;
 and how late each change is heard is printed.
 
+The disc start (#1046) begins LONG.QOA at a sample before its loop's and at one after it, pauses the second for two
+seconds, and then changes it for SECOND.QOA from a sample of its own. Each play must be the file's samples from the one it
+began at. What codec_stream_position_get() said is held against the last sample that came out before the stop and the
+pause: at most a block after it (stream.h), and never before; and what came out after the pause must begin at it.
+codec_stream_next_get() is held against the samples the feed had.
+
 With --sized the same discs are built with CODEC_STREAM_BUFFERS (#1026), each sound's buffers the smallest for what the
 disc plays on it, and every check is the same: the samples in sound RAM, the sound and the figures.
 
@@ -69,6 +76,7 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control level    the loop played at TL 0x10, 6 dB down (ST-077-R2 p. 72, Figure 4.50: half the wave), checked as
                        one played at TL 0: the gain must fail, and the same sound held to its own TL must pass.
     --control change   the disc change with a play in the place of each change: there must be a silence at the first.
+    --control start    the disc start with every play from the file's first sample: the first must not be what is due.
     --control onevoice  the disc two with sound 1 never played: it must fail for the voice that isn't heard.
     --control handler  the disc two with a libjanus whose cd_block_cmd_execute() doesn't read a posted command's
                      answer first (cd-block_execute.c, made here), as before #951: it must fail.
@@ -85,7 +93,7 @@ The times, of the program and of the drive, are the native's. Its drive reads 15
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level|change|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
+        [--control loop|late|noclear|lea|lea_ram|level|change|start|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
                    |wait|wait_model]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
@@ -132,6 +140,7 @@ DISCS = {
 	"two": 4200,
 	"cost_two": 1900,
 	"change": 1800,
+	"start": 1800,
 }
 # The control's disc, built and run only for it.
 WRONG_LOOP = ("wrong_loop", 1680)
@@ -149,7 +158,7 @@ VOICE32_RATE = 32000
 SEED = 17
 
 # The emulator's state names in codec_stream_state_t's order, and codec_stream_stats_t's fields in theirs.
-STATES = ("stopped", "starting", "playing", "failed")
+STATES = ("stopped", "starting", "playing", "failed", "paused")
 STATS = ("underruns", "silent_blocks", "samples_ahead", "samples_ahead_min", "sectors_ahead", "sectors_ahead_min",
 	"sectors", "loops", "resumed", "read_again", "again_fewer", "again_more", "again_transfer", "again_frame",
 	"again_count", "bad_header_0", "bad_header_1", "xfer_error", "xfer_hirq", "xfer_cr1", "xfer_cr2", "xfer_cr3",
@@ -195,6 +204,9 @@ CONTROL_LEVEL = 0x10
 # samples of 0 together (sounds_make() makes sure of it).
 SILENCE = 1e-9
 SILENCE_RUN = 8
+# What a place may be late besides its block (#1046): the driver's look at its slots, and the stop after the read, which
+# waits for a job and for the drive. A frame.
+POSITION_SLACK = LONG_RATE // 60
 # The most outputs a key off's release takes to silence, at the driver's rate, the fastest.
 TAIL = 2048
 # Where a disc's own sound is looked for: after the BIOS's, whose last slot ends at output 407,272, and before
@@ -851,6 +863,55 @@ def check_change(disc, h, sounds, _):
 	return fails
 
 
+def check_start(disc, h, sounds, _):
+	"""#1046: plays from a sample, their places, a pause and a change at a place."""
+	fails = disc.check_record("playing") + check_plays(disc)
+	if disc.word("W_RESULTS", h["START_UNDERRUNS"]):
+		fails.append(f"underruns: {disc.word('W_RESULTS', h['START_UNDERRUNS'])} in the plays before the last")
+	at = {k: disc.word("W_RESULTS", h["START_" + k]) for k in ("STOPPED_AT", "PAUSED_AT", "KEPT", "KEPT_END", "WRITTEN", "NEXT")}
+	if not at["PAUSED_AT"] == at["KEPT"] == at["KEPT_END"] < h["LONG_SAMPLES"]:
+		return fails + [f"the place wasn't kept: {at}"]
+	turn = h["LONG_SAMPLES"] - h["LOOP_START"]
+
+	def on(place, count):
+		"""The file's sample count after place."""
+		n = place + count
+		return n if n < h["LONG_SAMPLES"] else h["LOOP_START"] + (n - h["LONG_SAMPLES"]) % turn
+
+	whole = sequence(sounds["LONG"], 2, LONG_RATE * 30, h["LOOP_START"])
+	second = sequence(sounds["SECOND"], 2, LONG_RATE * 30, 0)
+	written = at["WRITTEN"]
+	if at["NEXT"] != on(at["KEPT"], written):
+		fails.append(f"the next sample was {at['NEXT']}, where the feed had {written} from {at['KEPT']} on")
+	last = [side[at["KEPT"]:][:written] + more[h["START_SECOND"]:] for side, more in zip(whole, second)]
+	player = Player(disc)
+	places = []
+	for name, sides, start, place in (("before the loop's", [s[h["START_BEFORE"]:] for s in whole], h["START_BEFORE"], at["STOPPED_AT"]),
+			("after the loop's", [s[h["START_AFTER"]:] for s in whole], h["START_AFTER"], at["PAUSED_AT"]),
+			("paused", last, None, None)):
+		fail = player.begin(sides)
+		if fail:
+			return fails + [f"{name}: {fail}"]
+		done = player.match(sides, 0, len(sides[0]), attack=ATTACK)
+		if place is None:
+			if player.at != len(disc.sides[0]):
+				fails.append(f"{name}: sound: sample {done} is {player.values(player.at)}, not {tuple(s[done] for s in sides)}")
+			elif done <= written:
+				fails.append(f"{name}: sound: {done} samples, and the change came after {written}")
+			places.append(f"from {at['KEPT']}, {done} samples in order, {done - written} of them after the change")
+			continue
+		# The samples from place to the first that didn't come out: none is left out if it's 0 or more.
+		late = next((n for n in range(disc.h["BLOCKS"] * RING_BLOCK) if on(place, n) == on(start, done)), None)
+		if late is None or late > RING_BLOCK + POSITION_SLACK:
+			fails.append(f"{name}: the place was {place}, and the last sample heard {on(start, done - 1)}")
+		places.append(f"from {start}, {done} samples in order, its place {late} before its end")
+		tail = player.sound_skip()
+		if tail > TAIL:
+			return fails + [f"{name}: sound: {tail} outputs more after its end"]
+	print("  " + "; ".join(places))
+	return fails
+
+
 CHECKS = {
 	"loop": check_loop,
 	"slave": check_loop,
@@ -863,6 +924,7 @@ CHECKS = {
 	"two": check_two,
 	"cost_two": check_cost_two,
 	"change": check_change,
+	"start": check_start,
 }
 
 
@@ -971,6 +1033,14 @@ def control_change(disc, h, sounds):
 	return fails
 
 
+def control_start(disc, h, sounds):
+	fails = check_start(disc, h, sounds, None)
+	if not any(f.startswith("before the loop's: sound: nothing like its start") for f in fails):
+		return [f"control: a play from the file's first sample passed for one from {h['START_BEFORE']}: {fails}"]
+	print(f"ok: with the start left out, {fails[-1]}")
+	return []
+
+
 def control_onevoice(disc, h, sounds, files):
 	fails = check_two(disc, h, sounds, files)
 	if not any(f.startswith("sound: the voice heard 0 times") for f in fails) or len(fails) != 1:
@@ -1000,7 +1070,7 @@ def control_before(what):
 
 # Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
 # "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL, "change": each
-# change a play, "onevoice":
+# change a play, "start": every play from the first sample, "onevoice":
 # sound 1 left out, "execute": cd_block_cmd_execute() as before #951, "mslc" and "mslc_model": the sound driver on the
 # model of a late CA, as before #990 and as it is, "unanswered" and "unanswered_model": cd_block_cmd_execute() on the model
 # of a SAROO's missing answers, as before #991 and as it is, "wait" and "wait_model": libcodec's drive.c on the model of
@@ -1013,6 +1083,7 @@ CONTROLS = {
 	"lea_ram": ("loop", DISCS["loop"], "feed", control_lea_ram),
 	"level": ("loop", DISCS["loop"], "level", control_level),
 	"change": ("change", DISCS["change"], "change", control_change),
+	"start": ("start", DISCS["start"], "start", control_start),
 	"onevoice": ("two", DISCS["two"], "onevoice", control_onevoice),
 	"handler": ("two", DISCS["two"], "execute", control_handler),
 	"mslc": ("two", DISCS["two"], "mslc", control_before("CA read right after MSLC, on the console's model")),
@@ -1199,6 +1270,8 @@ def main():
 			configure.append(f"-DAST_LEVEL={CONTROL_LEVEL}")
 		elif replaced == "change":
 			configure.append("-DAST_CHANGE_PLAYED=1")
+		elif replaced == "start":
+			configure.append("-DAST_START_LEFT_OUT=1")
 		elif replaced == "onevoice":
 			configure.append("-DAST_VOICE_LEFT_OUT=1")
 		elif replaced == "execute":
@@ -1220,7 +1293,7 @@ def main():
 		# The reference tree's Janus, built once per tree, unless these options change it (#622); never for the
 		# controls that put their own code in Janus's place, which no option says to janus_args: AST_FEED changes the
 		# janus target's sources and AST_DRIVER's driver waits on janus_stage, targets only a Janus of its own has.
-		if replaced in (None, "level", "change", "onevoice"):
+		if replaced in (None, "level", "change", "start", "onevoice"):
 			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])

@@ -315,6 +315,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   without starting dbgio, with `DBGIO_FONT_DEFAULT_GLYPHS`, `_SIZE` and `_GLYPH_BYTES`. A byte a row, bit 0 the left dot.
 - **libcodec: `codec_stream_change()`** and `codec_stream_sound_change()` (`codec/stream.h`, #1029): the streamed music
   goes on into another file with no silence between them, the new one heard some 0.6 s after the call with 8 blocks.
+- **libcodec: a streamed sound starts anywhere, says where it is and pauses** (`codec/stream.h`, #1046): the field `start` of
+  `codec_stream_play_t`, `codec_stream_position_get()`, `codec_stream_next_get()`, `codec_stream_pause()` with the state
+  `CODEC_STREAM_PAUSED`, and `codec_stream_sound_*()` of each. A tune takes the music's place and the music goes on from
+  where it was, or into the same music at another tempo.
 - libmic3d draws a mesh lit flat by one light's level (`LIGHT_FLAT_RULE_ONE_LEVEL`) with a fifth fewer cycles in its
   faces, the same pictures (#1030).
 - **sdk/cmake: `INTEGER_PRINTF`** in `saturn_add_disc()` and `saturn_add_program()` (#1031): `printf` and `scanf` with no

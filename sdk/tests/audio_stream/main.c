@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.10
+ *    Version:      0.1.11
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.1.10: each sound's buffers sized, #1026; the disc change, #1029);
+ *    Modified:     25-12-2026 (0.1.11: the disc start, #1046);
+ *                  24-12-2026 (0.1.10: each sound's buffers sized, #1026; the disc change, #1029);
  *                  23-12-2026 (0.1.9: the version of the library that asks a WAIT again, #997);
  *                  23-12-2026 (0.1.8: where in the other reads a sound runs out, #487);
  *                  22-12-2026 (0.1.7: two sounds at once and a CD command from a handler, #487, #951);
@@ -42,6 +43,11 @@
 // sdk/tests/audio_stream.py's --control change: each change is a play, which stops the sound first (#1029).
 #ifndef AST_CHANGE_PLAYED
 #define AST_CHANGE_PLAYED 0
+#endif
+
+// sdk/tests/audio_stream.py's --control start: every play is from the file's first sample (#1046).
+#ifndef AST_START_LEFT_OUT
+#define AST_START_LEFT_OUT 0
 #endif
 
 #define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
@@ -399,6 +405,76 @@ _changes(void)
 }
 #endif
 
+#if AST_DISC == AST_START
+static void
+_underruns_add(void)
+{
+	codec_stream_stats_t stats;
+
+	codec_stream_stats_get(&stats);
+	RECORD[AST_W_RESULTS + AST_START_UNDERRUNS] += stats.underruns;
+}
+
+static void
+_starts(void)
+{
+	volatile uint32_t * const results = &RECORD[AST_W_RESULTS];
+	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
+	codec_stream_file_t first;
+	codec_stream_file_t second;
+	codec_stream_play_t play = { .level = AST_LEVEL, .loop = true, .loop_start = AST_LOOP_START };
+
+	CHECK(codec_stream_file_open("LONG.QOA", &first) == CODEC_STREAM_OK);
+	CHECK(codec_stream_file_open("SECOND.QOA", &second) == CODEC_STREAM_OK);
+	// Nothing plays: there is no place, and nothing to pause nor to go on with.
+	CHECK(codec_stream_pause(true) == CODEC_STREAM_OK && codec_stream_pause(false) == CODEC_STREAM_OK);
+	CHECK(codec_stream_state_get() == CODEC_STREAM_STOPPED);
+	CHECK(codec_stream_position_get() == 0 && codec_stream_next_get() == 0);
+
+	play.start = AST_START_LEFT_OUT ? 0 : AST_START_BEFORE;
+	CHECK(codec_stream_play(&first, &play) == CODEC_STREAM_OK);
+	CHECK(codec_stream_position_get() == play.start && codec_stream_next_get() == play.start);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_run(AST_START_FRAMES);
+	results[AST_START_STOPPED_AT] = codec_stream_position_get();
+	_underruns_add();
+	codec_stream_stop();
+	_run(AST_GAP_FRAMES);
+
+	play.start = AST_START_LEFT_OUT ? 0 : AST_START_AFTER;
+	CHECK(codec_stream_play(&first, &play) == CODEC_STREAM_OK);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_run(AST_START_PAUSE);
+	// Past the end is refused, and what plays doesn't notice.
+	play.start = AST_LONG_SAMPLES;
+	CHECK(codec_stream_play(&first, &play) == CODEC_STREAM_ERROR_ARGUMENT);
+	CHECK(codec_stream_change(&first, &play) == CODEC_STREAM_ERROR_ARGUMENT);
+	CHECK(codec_stream_state_get() == CODEC_STREAM_PLAYING);
+
+	results[AST_START_PAUSED_AT] = codec_stream_position_get();
+	_underruns_add();
+	CHECK(codec_stream_pause(true) == CODEC_STREAM_OK);
+	CHECK(codec_stream_state_get() == CODEC_STREAM_PAUSED);
+	results[AST_START_KEPT] = codec_stream_position_get();
+	_run(AST_START_PAUSED);
+	CHECK(codec_stream_state_get() == CODEC_STREAM_PAUSED);
+	CHECK(codec_stream_pause(true) == CODEC_STREAM_OK);
+	results[AST_START_KEPT_END] = codec_stream_position_get();
+	CHECK(codec_stream_pause(false) == CODEC_STREAM_OK);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_run(AST_START_PAUSE);
+
+	results[AST_START_NEXT] = codec_stream_next_get();
+	results[AST_START_WRITTEN] = (uint32_t)feed->block * SCSP_SOUND_RING_BLOCK + feed->offset;
+	play.start = AST_START_SECOND;
+	play.loop_start = 0;
+	CHECK(codec_stream_change(&second, &play) == CODEC_STREAM_OK);
+	// The first sound's end is what is heard yet.
+	CHECK(codec_stream_position_get() == AST_START_SECOND && codec_stream_next_get() == AST_START_SECOND);
+	_run(AST_START_PAUSE);
+}
+#endif
+
 #if AST_TWO_SOUNDS
 static codec_stream_file_t _voice;
 static uint32_t _line __unused;
@@ -749,6 +825,8 @@ main(void)
 	_cost();
 #elif AST_DISC == AST_CHANGE
 	_changes();
+#elif AST_DISC == AST_START
+	_starts();
 #else
 #error "AST_DISC is none of audio_stream_test.h's"
 #endif
