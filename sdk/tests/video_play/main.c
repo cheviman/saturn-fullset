@@ -3,10 +3,11 @@
  *    Description:  The video player test's program (#400): see video_play_test.h. It plays the disc's videos with
  *                  codec/video_play.h as a game would, one update a field, and leaves each play's figures in VDP2
  *                  VRAM. What is on the screen and in the sound is checked from outside, by sdk/tests/video_play.py.
- *                  The console's disc also shows the figures on the screen.
- *    Version:      0.4.0
+ *                  The discs a console runs (console, trips and film) also show the figures on the screen.
+ *    Version:      0.4.1
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.4.0: a FILM movie with other reads, #1024);
+ *    Modified:     25-12-2026 (0.4.1: trips and film show their figures, for a console's run of #1022 and #1024);
+ *                  24-12-2026 (0.4.0: a FILM movie with other reads, #1024);
  *                  24-12-2026 (0.3.0: a read longer than what the video has ahead, #1022);
  *                  24-12-2026 (0.2.0: another read, a refused stream and PAL, #984); 22-12-2026
  *    Author:       Sebastian Toyos
@@ -297,17 +298,30 @@ _film_play(void)
 }
 #endif
 
-#if AVT_DISC == AVT_CONSOLE
-// The figures of both plays, from the record, on one screen that a photo can be read from.
+// The discs a console runs too: what they measured stays on the screen.
+#define FIGURES		(AVT_DISC == AVT_CONSOLE || AVT_DISC == AVT_TRIPS || AVT_DISC == AVT_FILM)
+
+#if FIGURES
+// The figures of the plays and of the reads beside them, from the record, on one screen that a photo can be read from.
 static void
 _figures_show(void)
 {
+#if AVT_DISC == AVT_CONSOLE
 	static const char * const workers[] = { "1 SH-2", "2 SH-2" };
+#elif AVT_DISC == AVT_TRIPS
+	static const char * const workers[] = { "20 s, a read of 384 sectors" };
+#else
+	static const char * const workers[] = { "FILM, reads of 4, 128 and 128" };
+#endif
 
 	dbgio_init();
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
+#if AVT_DISC == AVT_CONSOLE
 	dbgio_printf("\x1b[2J\x1b[1;1Hvideo play (#400) 320x224 15 fps\n20 s, 170 KB/s + 44.1k stereo\n");
+#else
+	dbgio_printf("\x1b[2J\x1b[3;1Hvideo play, a read beside it\n(#1022, #1024)\n");
+#endif
 	for (uint32_t p = 0; p < _plays; p++) {
 		const volatile uint32_t * const words = &RECORD[AVT_W_PLAY + p * AVT_W_PLAY_WORDS];
 		const volatile uint32_t * const stats = &words[AVT_P_STATS];
@@ -325,6 +339,16 @@ _figures_show(void)
 		dbgio_printf(" update %lu us, max %lu\n", (unsigned long)(words[AVT_P_US_SUM] / fields),
 		    (unsigned long)words[AVT_P_US_MAX]);
 	}
+#if AVT_DISC != AVT_CONSOLE
+	dbgio_printf("\n");
+	for (uint32_t n = 0; n < ((AVT_DISC == AVT_TRIPS) ? 1 : 3); n++) {
+		const volatile uint32_t * const words = &RECORD[AVT_W_OTHER + n * AVT_W_OTHER_WORDS];
+
+		// The read's answer, its words that aren't the file's and its time.
+		dbgio_printf("read %lu: %ld wrong %lu %lu ms\n", (unsigned long)n, (long)(int32_t)words[0],
+		    (unsigned long)words[1], (unsigned long)(words[2] / 1000));
+	}
+#endif
 	dbgio_printf("\nfailed %lu   %s\n", (unsigned long)RECORD[AVT_W_FAILED],
 	    (RECORD[AVT_W_FAILED] == 0) ? "complete!" : "");
 	dbgio_flush();
@@ -421,7 +445,7 @@ main(void)
 	_fields(AVT_AFTER);
 	codec_video_play_stop();
 	_fields(AVT_AFTER);
-#if AVT_DISC == AVT_CONSOLE
+#if FIGURES
 	_figures_show();
 #endif
 	RECORD[AVT_W_DONE] = AVT_DONE;
