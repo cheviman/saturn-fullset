@@ -1,0 +1,40 @@
+/*
+ *  Name:         version.rc.in
+ *  Description:  What Windows says of each tool in its file's properties and in its own dialogs: its name, what it
+ *                does, the SDK's version and the author (#1036). tools/CMakeLists.txt fills it for each program.
+ *  Version:      0.1.0
+ *  Created:      25-12-2026
+ *  Author:       Sebastian Toyos
+ */
+
+#include <winver.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     @RC_VERSION@
+PRODUCTVERSION  @RC_VERSION@
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+	BLOCK "StringFileInfo"
+	BEGIN
+		/* US English, Unicode */
+		BLOCK "040904B0"
+		BEGIN
+			VALUE "CompanyName", "Sebastian Toyos"
+			VALUE "FileDescription", "@RC_DESCRIPTION@"
+			VALUE "FileVersion", "@JANUS_SDK_VERSION@"
+			VALUE "InternalName", "@RC_NAME@"
+			VALUE "LegalCopyright", "Copyright (c) 2026 Sebastian Toyos, MIT License"
+			VALUE "OriginalFilename", "@RC_NAME@.exe"
+			VALUE "ProductName", "Janus, an SDK for the Sega Saturn"
+			VALUE "ProductVersion", "@JANUS_SDK_VERSION@"
+		END
+	END
+	BLOCK "VarFileInfo"
+	BEGIN
+		VALUE "Translation", 0x0409, 1200
+	END
+END

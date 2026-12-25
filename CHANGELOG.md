@@ -539,6 +539,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - A file read in pieces waited 131 ms for the drive at each piece on the console's drive: `read()`, and so `fread`,
   and libsgl's `GFS_Fread` take a file read in order in one trip (#1023). 610 KB in pieces of 10 KB: 10.6 s before,
   2.2 s now, what it takes in one go.
+- The tools for Windows carry their name, version and author. An antivirus had taken a build of `janus.exe`, which had
+  none, for a trojan (#1036): GETTING_STARTED says what to do then.
 - A frame drawn over an old one, now and then: the V-blank-in handler asked whether the VDP1's erase was
   still in time and wrote it up to 76 dots later, past the VDP1's look at it. It is written within 44 now (#1035).
 

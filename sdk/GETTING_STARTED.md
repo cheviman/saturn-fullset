@@ -109,6 +109,11 @@ the developer. The line takes the mark off the unpacked folder once; a package d
 The PATH line lasts as long as the terminal: add it to your profile to keep it (`~/.bashrc` on Linux, `~/.zprofile`
 on macOS). `janus --version` answers if it worked.
 
+If the antivirus blocks one of the tools, on Windows (Defender did it to a build of `janus.exe` of ours, by a likeness it
+calls `Bearfoos.A!ml`, #1036): the programs aren't signed. Check first that the package is the release's: its SHA-256
+(`Get-FileHash <package>`, in PowerShell) must be the one the release's page gives for it. If it is, tell us in an issue,
+with the name the antivirus gives and the package's. If it isn't, delete it. Don't turn the antivirus off for it.
+
 ## 3. A project and its disc
 
 ```

@@ -4,9 +4,10 @@
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
 #               host program (#918).
-# Version:      0.8.1
+# Version:      0.8.2
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.8.1: satasset's mesh_levels.c, #1015; 0.8.0: janus's updater, its launcher and its download script, #43; 0.7.2: satasset's mesh_opt.c, #699, and lamps.c, #957; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
+# Modified:     25-12-2026 (0.8.2: each program's name, version and author on Windows, #1036);
+#               24-12-2026 (0.8.1: satasset's mesh_levels.c, #1015; 0.8.0: janus's updater, its launcher and its download script, #43; 0.7.2: satasset's mesh_opt.c, #699, and lamps.c, #957; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
 #               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
 #               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
 #               13-12-2026 (0.5.0: the sources stamp the SDK checks, #736; janus names the SDK's version, #737),
@@ -203,6 +204,27 @@ if(NOT WIN32)
 	set(THREADS_PREFER_PTHREAD_FLAG ON)
 	find_package(Threads REQUIRED)
 	target_link_libraries(satvideo PRIVATE m Threads::Threads)
+endif()
+
+# On Windows each program says what it is (#1036): a small program with no name, no version and no author that downloads
+# another one is what an antivirus takes for a trojan.
+if(WIN32)
+	enable_language(RC)
+	string(REPLACE "." "," RC_VERSION "${JANUS_SDK_VERSION},0")
+	foreach(_tool IN ITEMS
+			"satdisc|Makes a Saturn disc image and its cue"
+			"satasset|Turns pictures, sounds, models and fonts into a Saturn program's data"
+			"satdsp|Assembles the SCU DSP's programs"
+			"satsym|A Saturn program's symbols, sizes and function order"
+			"satpack|Compresses files for a Saturn disc"
+			"satvideo|Encodes a video for Janus's libcodec"
+			"janus|Janus's command line"
+			"janus_launcher|Runs the current version of Janus's command line")
+		string(REGEX MATCH "^[^|]+" RC_NAME "${_tool}")
+		string(REGEX REPLACE "^[^|]+[|]" "" RC_DESCRIPTION "${_tool}")
+		configure_file(version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/rc/${RC_NAME}.rc" @ONLY)
+		target_sources(${RC_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/rc/${RC_NAME}.rc")
+	endforeach()
 endif()
 
 # The sources stamp (#736): host_tools.sources beside the tools, every file they were built from with its SHA-256, and
