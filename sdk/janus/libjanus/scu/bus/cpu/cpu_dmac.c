@@ -224,6 +224,27 @@ cpu_dmac_channel_wait(cpu_dmac_channel_t ch)
     }
 }
 
+/* The bytes a transfer of longwords leaves out, the last 1 to 3 of a count that isn't a multiple of 4 (#1042), by the
+ * CPU: memory to memory, around the cache, as the channel goes. The two first by one 16-bit write, which color RAM
+ * needs (VDP2 User's Manual ST-058-R2, 1.2: it takes no 8-bit access); an odd count's last one can't be one. */
+static void
+_transfer_rest(void *dst, const void *src, size_t size)
+{
+    const size_t done = size & ~(size_t)3;
+    volatile uint8_t *to = (volatile uint8_t *)(CPU_CACHE_THROUGH | ((uintptr_t)dst + done));
+    const volatile uint8_t *from = (const volatile uint8_t *)(CPU_CACHE_THROUGH | ((uintptr_t)src + done));
+
+    if ((size & 2) != 0) {
+        *(volatile uint16_t *)to = *(const volatile uint16_t *)from;
+        to += 2;
+        from += 2;
+    }
+
+    if ((size & 1) != 0) {
+        *to = *from;
+    }
+}
+
 void
 cpu_dmac_transfer(cpu_dmac_channel_t ch, void *dst, const void *src, size_t size)
 {
@@ -242,6 +263,15 @@ cpu_dmac_transfer(cpu_dmac_channel_t ch, void *dst, const void *src, size_t size
     dmac_cfg.len     = size;
 
     cpu_dmac_channel_wait(ch);
+
+    /* Before the start, so that the caller only waits for the channel */
+    _transfer_rest(dst, src, size);
+
+    /* A TCR of 0 is 16777216 units, not none (SH7604 Hardware Manual 9.2.3, p. 236) */
+    if (size < sizeof(uint32_t)) {
+        return;
+    }
+
     cpu_dmac_channel_stop(ch);
     cpu_dmac_channel_config_set(&dmac_cfg);
     cpu_dmac_channel_start(ch);

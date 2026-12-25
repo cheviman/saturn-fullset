@@ -4,9 +4,11 @@
  *                  address becomes the numbers its registers hold (#484, #521): the hardware's rules alone, from
  *                  ST-058-R2, as pure functions of values, so any face of the SDK can compute a register's value
  *                  and keep it where it wants (Janus's shadow, liblayer2d's state, libsgl's copy of SGL's).
- *    Version:      0.6.2
+ *    Version:      0.7.0
  *    Created:      07-12-2026
- *    Modified:     18-12-2026 (0.6.2: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *    Modified:     25-12-2026 (0.7.0: a coefficient from a scale, of two words and of one, #947);
+ *                  25-12-2026 (0.6.3: BGON's two rotation screens, #1041);
+ *                  18-12-2026 (0.6.2: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  08-12-2026 (0.2.0: the color count, bit map, reduction and VRAM mode bits, #531), 09-12-2026 (0.3.0:
  *                  the character control's layout and the fields of BGON, SPCTL, CCCTL, RAMCTL's color RAM mode, RPMD
@@ -602,6 +604,8 @@ vdp2_fields_char_control_get(uint32_t screen, uint16_t chctl)
 /// BGON's display enables, NBG0 to RBG1 in bits 0 to 5 (N0ON to R1ON); bits 7 and 6 are no screen's (ST-058-R2
 /// 4.1, Screen Display Enable Register, p. 48) (#616).
 #define VDP2_FIELDS_BGON_ON		0x3F
+/// @brief BGON's display enables of the two rotation screens, RBG0 (R0ON, bit 4) and RBG1 (R1ON, bit 5).
+#define VDP2_FIELDS_BGON_ROTATION	0x30
 
 /// BGON's transparent display enables, NBG0 to RBG0 in bits 8 to 12 (N0TPON to R0TPON); bits 15 to 13 are no
 /// screen's (ST-058-R2 4.1, Screen Display Enable Register, p. 48).
@@ -982,6 +986,58 @@ vdp2_fields_coeff_perspective(uint32_t number, uint32_t middle)
 
 	return ((uint32_t)line << VDP2_FIELDS_COEFF_LINE_SHIFT) |
 	    ((uint32_t)((VDP2_FIELDS_COEFF_PERSPECTIVE_ONE + n / 2) / n) & VDP2_FIELDS_COEFF_VALUE_MASK);
+}
+
+/// A one-word coefficient's bits: the transparency bit (15), a sign (14), 4 integer bits and 10 of fraction (6.4,
+/// Figure 6.7, p. 165): the two-word one's value without its low 6 bits.
+#define VDP2_FIELDS_COEFF_WORD_TRANSPARENT	0x8000
+/// @brief From a 16.16 scale to a one-word coefficient's 10 bits of fraction.
+#define VDP2_FIELDS_COEFF_WORD_SHIFT		6
+/// @brief The largest positive scale a two-word coefficient holds, 127 and 65535/65536, in 16.16.
+#define VDP2_FIELDS_COEFF_SCALE_MAX		0x007FFFFFL
+/// @brief The largest positive scale a one-word coefficient holds, 15 and 1023/1024, in 16.16 with its low 6 bits.
+#define VDP2_FIELDS_COEFF_WORD_SCALE_MAX	0x000FFFFFL
+
+/// @brief A two-word coefficient for a scale (coefficient data modes 0 to 2): the scale and the line color, or the
+/// transparent dot when there is no plane to draw (a scale below 0) or the scale doesn't fit the coefficient's 7
+/// integer bits (#947).
+/// @param scale The scale, 16.16; below 0 where the plane is behind the eye.
+/// @param line The line color screen data, 0 to 127.
+/// @return The coefficient's longword.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t half = vdp2_fields_coeff_scale(0x8000, 0); // 0.5
+/// @endcode
+static inline uint32_t
+vdp2_fields_coeff_scale(int32_t scale, uint32_t line)
+{
+	const uint32_t color = (line & VDP2_FIELDS_COEFF_LINE_ALL) << VDP2_FIELDS_COEFF_LINE_SHIFT;
+
+	if ((scale < 0) || (scale > VDP2_FIELDS_COEFF_SCALE_MAX)) {
+		return VDP2_FIELDS_COEFF_TRANSPARENT | color;
+	}
+
+	return color | (uint32_t)scale;
+}
+
+/// @brief A one-word coefficient for a scale (coefficient data modes 0 to 2): the scale cut at 1/1024, or the
+/// transparent dot when the scale is below 0 or doesn't fit the coefficient's 4 integer bits (#947).
+/// @param scale The scale, 16.16; below 0 where the plane is behind the eye.
+/// @return The coefficient's word.
+///
+/// ### Example
+/// @code{.c}
+/// uint16_t half = vdp2_fields_coeff_scale_word(0x8000); // 0.5
+/// @endcode
+static inline uint16_t
+vdp2_fields_coeff_scale_word(int32_t scale)
+{
+	if ((scale < 0) || (scale > VDP2_FIELDS_COEFF_WORD_SCALE_MAX)) {
+		return VDP2_FIELDS_COEFF_WORD_TRANSPARENT;
+	}
+
+	return (uint16_t)(scale >> VDP2_FIELDS_COEFF_WORD_SHIFT);
 }
 
 /// @}

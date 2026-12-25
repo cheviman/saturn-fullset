@@ -7,6 +7,7 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <assert.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -291,3 +292,12 @@ const dbgio_font_t __dbgio_default_font = {
     .fg_pal   = 11, /* 11 for yellow */
     .bg_pal   = 0   /* 12 for blue */
 };
+
+const dbgio_font_t *
+dbgio_font_default_get(void)
+{
+    return &__dbgio_default_font;
+}
+
+static_assert(FONT_1BPP_CPD_SIZE == (DBGIO_FONT_DEFAULT_GLYPHS * DBGIO_FONT_DEFAULT_GLYPH_BYTES),
+    "dbgio.h says the font's size");

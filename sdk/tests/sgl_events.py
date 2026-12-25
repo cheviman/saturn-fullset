@@ -4,9 +4,10 @@ Description:  libsgl's events and work memory test (#16) on the native emulator:
               reference build of the sdk, runs each scenario's disc with --sci-out and --dump, makes the control from
               the s2 disc, and compares each scenario's lines with the records spec/sgl/event.md gives; then the
               open disc against spec/sgl/records/event_open.txt (#402), and its control.
-Version:      0.7.0
+Version:      0.7.1
 Created:      29-11-2026
-Modified:     21-12-2026 (0.7.0: no disc's text has an assertion, its screen shows the lines' FNV-1a, and the control
+Modified:     25-12-2026 (0.7.1: s9's sentence as event.md has it now, the write that reaches no memory, #596),
+              21-12-2026 (0.7.0: no disc's text has an assertion, its screen shows the lines' FNV-1a, and the control
               that starts dbgio over the planes, #665),
               16-12-2026 (0.6.3: frames counted from power on with the console drive's boot, #832),
               30-11-2026 (0.2.0: the discs' screen, for the console: its page set aside in the control's VDP2 VRAM,
@@ -49,10 +50,9 @@ What isn't checked: the master cycles of s17's trace (79 and 1256 cycles after t
 after a V-blank-in) are SGL's own code's; here s17 checks that no event runs while the program polls and through
 three slSynch, and that both run inside the one slExecuteEvent. s9's address error is checked only by its effect
 (nothing printed after the close) and by its writes: neither the one that erred nor the second reaches sound RAM
-where event.md's sentences place them (both still 0). event.md says the native put the first there (A5A5A5A5);
-the console doesn't (#364, sdk/tests/sh2_write_error 0.1.0's row 13, con-r5 of 08-12-2026: s9's address is in the
-101 partition, which reaches no memory), and the native follows the console since then, so only event.md's
-addresses are read. The exception itself is not read here (--trace would show it; not done).
+where an older native put the first (both still 0): event.md and the console say it reaches no memory (#596, #364,
+sdk/tests/sh2_write_error 0.1.0's row 13, con-r5 of 08-12-2026: s9's address is in the 101 partition). The exception
+itself is not read here (--trace would show it; not done).
 
 slCloseEvent's guard (#364) is checked by s9_sound (main.c 0.5.0), not one of event.md's scenarios: s9 with the
 entry's links one byte past two longwords of sound RAM, where the console lands such a write at its longword and
@@ -150,12 +150,12 @@ VECTORS_JANUS = (0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x68, 0x6C, 0x6D, 0x6
 SERVICES_CONTROL = "sgl_events_s2_services"
 SERVICES_SCENARIO = "s2"
 
-# s9's link writes in sound RAM (#364): event.md gives where the write that erred landed on the native and where
-# the second write would land. Only the addresses are read: on the console the 101 partition reaches no memory
-# (S9_UNWRITTEN), so both hold 0 in the s9 run's sound-ram.bin.
+# s9's link writes in sound RAM (#364, #596): event.md says the write that erred reached no memory, and gives the range
+# where its address's low bits point, two longwords: the one of the write that erred and the one the second write would
+# reach. Both hold 0 (S9_UNWRITTEN) in the s9 run's sound-ram.bin.
 S9_SCENARIO = "s9"
-S9_ERRED = re.compile(r"so (0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+) hold ([0-9A-Fa-f]{8}) after the error")
-S9_SECOND = re.compile(r"(0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+) hold 0 \(")
+S9_NOTHING = re.compile(r"The write reaches no memory that was read\..*?"
+	r"Nothing was in sound RAM at (0x[0-9A-Fa-f]+)-(0x[0-9A-Fa-f]+), where the address's low bits point")
 S9_LINE_CLOSE = "s9 close"
 S9_UNWRITTEN = 0
 
@@ -414,7 +414,7 @@ def expected_scenarios(event_md):
 	e = scenario("s9", pre,
 		"An entry from `slGetEvent`, never set (its links held the A5 pattern), made the master SH-2 take an "
 		"address error inside slCloseEvent: a longword write at 0xa5a5a5a9",
-		"The program stopped there.")
+		"The program stopped there")
 	e.ret("get", [top])
 	e.add("close")
 	# Nothing after: no "after", no "end" (the address error, checked apart).
@@ -660,24 +660,22 @@ def compare(texts, event_md):
 
 
 
-
 def s9_sound_ram(event_md):
-	"""event.md's s9 in sound RAM: ((first, last, value) of the write that erred, (first, last) of the second write,
-	which holds 0)."""
-	text = event_md.read_text(encoding="utf-8")
-	erred = S9_ERRED.search(text)
-	second = S9_SECOND.search(text)
-	if not erred or not second:
-		raise ValueError("event.md: s9's sound RAM sentences (\"... hold A5A5A5A5 after the error\", \"... hold 0 (\") "
-			"not found")
-	return ((int(erred.group(1), 16), int(erred.group(2), 16), int(erred.group(3), 16)),
-		(int(second.group(1), 16), int(second.group(2), 16)))
+	"""event.md's s9 in sound RAM: ((first, last) of the write that erred, (first, last) of the second write), each a
+	longword that holds 0."""
+	said = S9_NOTHING.search(event_md.read_text(encoding="utf-8"))
+	if not said:
+		raise ValueError("event.md: s9's sound RAM sentence (\"Nothing was in sound RAM at ...\") not found")
+	first, last = (int(said.group(i), 16) for i in (1, 2))
+	if last - first != 7:
+		raise ValueError(f"event.md: s9's sound RAM range 0x{first:X}-0x{last:X} isn't two longwords")
+	return (first, first + 3), (first + 4, last)
 
 
 def check_s9(name, text, dump, said, quiet=False):
 	"""s9's write that erred and the second write in sound RAM, and nothing printed after the close (#364). Returns
 	the differences."""
-	(e_first, e_last, e_value), (s_first, s_last) = said
+	(e_first, e_last), (s_first, s_last) = said
 	diffs = []
 	path = dump / "sound-ram.bin"
 	if not path.is_file():
@@ -687,7 +685,7 @@ def check_s9(name, text, dump, said, quiet=False):
 	second = int.from_bytes(ram[s_first:s_last + 1], "big")
 	if erred != S9_UNWRITTEN:
 		diffs.append(f"{name}: sound RAM 0x{e_first:X}-0x{e_last:X} holds {erred:08X}: the write through the 101 "
-			f"partition reached it, the console {S9_UNWRITTEN:08X} (event.md's native {e_value:08X})")
+			f"partition reached it, event.md {S9_UNWRITTEN:08X}")
 	if second != 0:
 		diffs.append(f"{name}: sound RAM 0x{s_first:X}-0x{s_last:X} holds {second:08X}: the second link write went "
 			f"out, event.md 0")

@@ -132,6 +132,8 @@ CRASH_SYMBOLS_LIMIT?= 0x06100000
 
 ifeq ($(strip $(CRASH_SYMBOLS)),1)
 $(SH_BUILD_PATH)/$(SH_PROGRAM).bin: $(SATSYM)
+# The symbols' reader, which a program without them doesn't carry (jsym.h's JSYM_LINK_SYMBOL, #1033)
+SH_LDFLAGS+= -Wl,--undefined=_jsym_open
 endif
 
 $(SH_BUILD_PATH)/$(SH_PROGRAM).bin: $(SH_BUILD_PATH)/$(SH_PROGRAM).elf

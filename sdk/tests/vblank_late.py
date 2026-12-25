@@ -3,9 +3,9 @@
 Name:         vblank_late.py
 Description:  The test of a V-blank-in callback that lasts past the V-blank-out (#1006): builds sdk/tests/vblank_late
               against a reference build of the SDK, runs it on the native emulator and reads its debug port.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     25-12-2026 (0.2.0: frame_pass, #1045)
 Author:       Sebastian Toyos
 
 A V-blank-out that comes while the V-blank-in's handler masks it is not lost: its bit rises in IST with the source masked
@@ -16,7 +16,8 @@ Table 3.8, p. 59). So:
 - in, after, frame: the callback of vdp_sync_vblank_in_set, vdp_sync_vblank_in_after_set and vdp_frame_after_set held
   until some 8 lines into the display, in 60 fields: as many V-blank-outs as V-blank-ins;
 - frame_keep: the same with vdp_frame's after_ist at the system manager's bit and the V-blank-out's: as many;
-- frame_0080, a control: after_ist 0080, what SGL writes after slIntFunction's function: it must lose V-blank-outs;
+- frame_pass: after_ist 0080, with after_pass letting the V-blank-out through before it (#1045): as many;
+- frame_0080, a control: after_ist 0080 alone: it must lose V-blank-outs;
 - chg: scu_ic_status_chg called all along the held callback, on the system manager's bit: as many;
 - chg_old, a control: the same with the call as it was before #1006, a read, the change and a write: it must lose some,
   the ones that rose between the two;
@@ -48,7 +49,7 @@ PROJECT = HERE / "vblank_late"
 FRAMES = 1680
 # main.c's HELD_FIELDS
 HELD_FIELDS = 60
-EQUAL = ("in", "after", "frame", "frame_keep", "chg")
+EQUAL = ("in", "after", "frame", "frame_keep", "frame_pass", "chg")
 LOSE = ("frame_0080", "chg_old")
 SHOWN = ("field",)
 

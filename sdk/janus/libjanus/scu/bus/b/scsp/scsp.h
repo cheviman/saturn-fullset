@@ -39,6 +39,8 @@
 #include <scsp/control.h>
 /* The level of the CD's sound, measured by the DSP (#1005) */
 #include <scsp/cd_level.h>
+/* A DSP program of the program's own (#1019) */
+#include <scsp/dsp.h>
 
 __BEGIN_DECLS
 
@@ -71,8 +73,8 @@ void scsp_init(void);
 
 /* Stops the SCSP's DSP by clearing its program (MPRO, 128 steps of 4 words, ST-077-R2 p. 32 and 107): no step is left
  * that writes sound memory (#973). scsp_init() and scsp_sound_init() call it after SNDOFF, since the BIOS leaves its
- * effects program running; a program that loads a DSP program of its own (its COEF, MADRS and MPRO, and RBL and RBP by
- * scsp_rbl_rbp_set()) calls it to take that one out again. The ring buffer's memory is left as the DSP wrote it. RBL,
+ * effects program running; a program that loads a DSP program of its own (scsp_dsp_program_load(), scsp/dsp.h) calls it to
+ * take that one out again. The ring buffer's memory is left as the DSP wrote it. RBL,
  * RBP, COEF and MADRS keep their values, and so does EFREG: //? what the slots' EFSDL plays from it after this isn't
  * measured. */
 /// @brief Stops the SCSP's DSP: clears its program, so it no longer writes sound memory.

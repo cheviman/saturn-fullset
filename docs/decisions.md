@@ -16580,7 +16580,7 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   A fork's pull request runs its own copy of the workflow, so what keeps it off those machines is the repository's setting
   "Require approval for all external contributors", not the workflow's condition.
 
-### #935: what the verdict of a program with sound compares (PROPOSED, the default taken here; Sebas may change it) (24-12-2026)
+### #935: what the verdict of a program with sound compares (24-12-2026; read by Sebas on 25-12-2026, in the spec side's report)
 Ours is another sound driver (#13, #106), so sound RAM and the SCSP's slots can't be equal. A program with the sound
 driver is EQUAL when:
 1. VDP1 VRAM, VDP2 VRAM, color RAM and both chips' registers are equal at the frames compared, as for any program;
@@ -16589,6 +16589,8 @@ driver is EQUAL when:
 3. the audio is the same sound: each sound found by its samples and in its order, starting within 15 frames of SGL's (ours
    waits for its ring to be cleared, 7 to 13 frames the first time), at the same level within 0.5 dB on each side, and
    without a gap or repeated block. Not sample against sample from a common start: the two drivers start at other times.
+The 15 frames count from the program's own call, not from the frame's number (spec/README.md): files load at another speed on
+each side, so the two programs reach the call at different times.
 A sound level or band the program draws (SND_GetAnlTlVl) is compared only once it is measured.
 
 ### #935: libsgl's sound (24-12-2026)
@@ -17090,7 +17092,7 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
 - `hires_auto` and `hires_low_auto` are the sample as it was, the control. `//?` The console with the new one.
 
 ### A sample goes into sound RAM by pieces (#1020) (24-12-2026)
-- `scsp_sound_sample_take()` takes the room, and the ring of a sample over SCSP_SOUND_SAMPLES_MAX, and `scsp_sound_sample_write()` puts a piece at an offset. `scsp_sound_sample_load()` is the two together: one copy of the code. srush-saturn needed it: 89,088 bytes with no piece of work RAM that size.
+- `scsp_sound_sample_take()` takes the room, and the ring of a sample over SCSP_SOUND_SAMPLES_MAX, and `scsp_sound_sample_write()` puts a piece at an offset. `scsp_sound_sample_load()` is the two together: one copy of the code. A game needed it: 89,088 bytes with no piece of work RAM that size.
 - The main CPU accesses sound RAM only in 16-bit units (ST-077-R2 3.1, caution (1), p. 19). So an 8-bit piece that begins or ends inside a word writes the word whole, with the other byte read back from sound RAM. After a sample's odd last byte goes a 0, as the whole load leaves it.
 - A piece past the sample's end is SCSP_SOUND_ERROR_ARGUMENT and writes nothing. So is a sample whose room isn't in what was taken since the last `scsp_sound_init()`: its address may be the driver's or another sample's. It isn't seen when what was loaded since covers that place.
 - Taking the room doesn't clear it: until a piece is written the sample plays what sound RAM had. The clear would cost every load a second pass over the sample.
@@ -17241,3 +17243,126 @@ Two of its figures moved without the SDK getting slower:
 - **load's total, 292 to 309 ms:** the scene. Since 26bd2e0d4 each file begins at the same place of the drive's step, and the
   old emulator gives 308.7 too.
 cpu, fill and mixed are within 1 % of the old ones, fill's draw apart: 0.87 ms where it was 0.91.
+
+### Janus has no heap of its own, and a list's table is where the program says (#1025, 24-12-2026)
+
+- **The private pool is gone.** Libyaul's TLSF pool of 40,960 bytes was in every program, for two users: the frame's
+  transfer list, 192 bytes at 16 transfers, and dbgio's VDP2 console, a page of 4 KB and a table of 512 bytes. Both have
+  memory of their own now, which `--gc-sections` drops from a program that doesn't use the console.
+- **`vdp_dma_capacity_set()` takes the program's heap**, and `vdp_dma_table_set()` a table of the program's, on
+  `dma_queue_table_align()`'s boundary: a program with no heap to spare, or libsgl, whose list has a fixed size.
+- **`MM_STATS_TYPE_JANUS` stays and walks no block**: a program that shows both heaps compiles and shows an empty one.
+- **Measured** on a game of 785 KB always taken: .text -1,244 bytes, .rodata -712,
+  .bss -35,728; its overlays begin 37,680 bytes lower. `dma_list.py`'s discs `dma_list`, `dma_direct` and `sgl_transfer`
+  pass, and `dma_direct_enqueue_old` fails as it must.
+
+### A streamed sound's work RAM is the program's choice (#1026, 24-12-2026)
+
+- **Each sound had 32,664 bytes for any configuration**: a window of 8 sectors and a frame of two channels (20,520), and a
+  piece decoded for 20 updates a second (12,112). `CODEC_STREAM_BUFFERS(sound, channels, sectors, updates)`, a line in the
+  program, sizes one; without it the weak ones of before are linked, so nothing changes for a program that says nothing.
+- **A macro and not a pointer in `codec_stream_config_t`**: the default's room would be linked anyway, being named by the
+  code that takes it when the pointer is NULL. A strong symbol over a weak one leaves it out.
+- **The window has no size to recommend for every game**: 4 sectors hold a stereo frame (10,328 bytes) but not the next
+  one, so the feed's blocks alone cover a late update. `audio_stream.py --sized` plays 4 sectors for both sounds.
+- **Measured**: a game with music at 8 sectors and a mono voice at 4, 50 updates, and its pads without the multitap:
+  34,304 bytes less. `audio_stream.py --disc two`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)): no underrun, the
+  least ahead 13,064 samples of the music and 8,704 of the voice with 4 sectors, 13,904 and 8,704 with the default.
+- **Not measured**: the console and a SAROO.
+
+### A streamed music changes for another without a silence (#1029, 24-12-2026)
+
+- **The feed isn't touched**: `codec_stream_change()` stops the drive's reads and the decoder, begins the new file and writes
+  its first sample after the last one the feed has. A play takes the slots again, and there the silence is.
+- **What was decoded and not written is dropped**, so the new file is heard as soon as the feed allows: 0.56 to 0.6 s with
+  8 blocks. That is the time the drive has for the seek and the first frames.
+- **The level and the pan are the old sound's**: they are the slots', which play on. `scsp_sound_changes_set()` moves them.
+- **The files are opened before**: the first version of the test opened the new one inside the change, 0.19 s before the feed's
+  end, and there was a silence of 8,041 outputs.
+- **Measured**: `audio_stream.py --disc change`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)), from one file to another and
+  back, one of them after the first had ended: 644,479 samples in order and no silence, heard 557, 598 and 602 ms later with 371
+  ms left at the least; with `--sized` (4 sectors) 438 to 442 and 253. With a play in the change's place, 14,298 outputs of
+  silence.
+- **Not measured**: the console, a SAROO, and a file at the other end of the disc.
+
+### libmic3d against a program's own loops, and its faces lit flat (#1030, 24-12-2026)
+
+A program with loops of its own for the points and the faces, the first in SH-2 assembly, asked how libmic3d compares. The
+same mesh in both: four of 240 points and 224 faces at the same places, faces of one colour lit flat by one light, the
+master alone; cycles of one frame on the native (chevoz cad81ca2, `--profile`), each with its data cache's misses.
+
+| | The program's | libmic3d before | libmic3d now |
+|---|---|---|---|
+| Points | 134,575 | 129,338 | 129,319 |
+| Faces | 161,458 | 238,682 | 192,999 |
+| The list, in order | 58,000 | in the faces | in the faces |
+| The rest of the frame | 6,000 | 19,000 | 20,021 |
+| In all | 360,000 | 395,000 | 350,361 |
+
+- **The points and the order were already as fast as the assembly**; the light of each face wasn't: 209 cycles a face over
+  the same mesh unlit, of which 133 in a function that looked for the light, the mesh and the normal through the library's
+  state, face by face.
+- **What it reads is given to it now** (`faces_t`'s `normals_offset` and `flat_row`, once a mesh), and the colour's three
+  channels move in one word (`light_level_color()`, the same result for the 65,536 colours by the 32 levels, compared with
+  `light_entry_color()` on the PC): 89 cycles.
+- **A loop of its own for that mode**, as the plain one's: 17 cycles a face less, 850 bytes on each CPU's side. One loop for
+  every mesh lit flat and nothing more, the rule and the byte dots asked in it, took 1,034 bytes and gave 11.
+- **The function stays out of the loop**, as #625 found.
+- **Nothing else changes**: `bench.py`, scenes cpu and mixed, 4 orders by 3 passes: no difference in any time, and every one
+  of the 12 runs of the new build draws the old one's pictures.
+- **Not measured**: the console, and the slave's side of the new loop on its own.
+
+### printf's floating point and the crash symbols' reader, only where they are used (#1031, #1033, 24-12-2026)
+
+- **`INTEGER_PRINTF` is the program's to ask for**: nothing at the link can tell that no `%f` is ever printed, a format being
+  text. It is picolibc's own integer variant under `vfprintf`'s and `vfscanf`'s names (`--defsym`), not a build of our own.
+  On a game that prints whole numbers and uses `sscanf`: 9,216 bytes less; on `tests/stdio`: 7,680.
+- **The symbols' reader (`jsym.c`) goes by itself**: the crash screen refers to it weakly, which takes nothing out of the
+  archive, and the link asks for it (`--undefined=_jsym_open`) when the build puts a table in the program. 3,584 bytes less
+  in `tests/stdio`'s Release build.
+- **The unwinder (`crash_trace.c`, 2.3 KB) stays**: without a table it still finds the access of an address error.
+- **Not done: an option that leaves the crash screen out.** It is some 10 KB with the console's code, but nothing else says
+  what failed on a real console.
+
+### The CPU's timings in `plane_banks` are the ones neither half of the VRAM reads (#1038, 25-12-2026)
+
+The console's rule was known (#348, "Which banks and which timings" above) and the planner didn't have it: it gave a CPU
+bank every timing its own screens leave. A game's fourth screen in VRAM-B1, with the CPU in B0 and B1, took NBG2's pattern
+names in B0, and the plane was in no picture.
+
+- **Where the other half reads, the CPU bank has no access.** The issue's set: B0 `012E EEEE` as before, B1 `37FE EEEE`
+  in the place of `37EE EEEE`; the reads and the banks don't move.
+- **A CPU bank needs a timing free in both halves**, kept while the reads are placed: a set that has one gets it, the
+  data in other banks if it has to be, and one that hasn't is refused with `PLANE_BANKS_LACK_CPU`, as before.
+- **The rule is held both ways, in both VRAMs and for the vertical cell scroll's reads**, though only B0 taking B1's
+  pattern name and character reads is measured //?. At worst the CPU has a timing less.
+- **Measured** (`plane_banks_test`, Windows): 10,742 plans, 32,765 refusals, 200 controls of this rule, 0 wrong; the
+  planner before it fails, 259 of its plans breaking this rule and no other. Of the sets listed, the 31,097 without a CPU
+  bank keep their answer byte for byte. With one, 165 plans lose CPU timings only, 61 move a read or a piece of data and
+  33 are refused; no plan that kept the rule changes.
+- **The search takes longer in some sets with a CPU bank**: 8 ms more at most on the PC, for the test's several plans of
+  a set. Not measured on the SH-2; a set whose first timings do, as the issue's, searches nothing more.
+- **Not measured**: the discs, on the native and on the console, Linux and macOS.
+
+### The same rule in `vdp2_access_place()` and in dbgio's reads (#1039, 25-12-2026)
+
+Two more places wrote cycle patterns without the console's rule that a CPU timing in one half of a divided VRAM takes the
+other half's read (#348). Both found reading the code, neither seen on a console.
+
+- **`VDP2_ACCESS_FILL_CPU` leaves no access where the row reads**, in `vdp2_access_vram_rows()`: it is the fill that broke
+  the rule, and a program that calls the steps by itself gets it right too. The rest of the other half is the CPU's, as
+  before. `VDP2_ACCESS_FILL_NO_ACCESS`, libsgl's, already did it, and slScrAutoDisp's patterns don't change.
+- **dbgio's reads don't go where VRAM-B0 gives the CPU the timing**, nor stay there: a flush moves them if B0 takes one
+  later, as it does when the TV mode loses their timings. With no two left it stops with the assert for no free timings.
+- **dbgio after a plan with B0 in `cpu_banks` now stops nearly always**, as the plan gives the CPU every timing neither
+  half reads. The text it printed before was in no picture of the console's. Started first, the plan leaves it two timings.
+- **The rule isn't held where it can't bind:** VRAM-B in one piece, and B0 RBG0's, whose cycle pattern the VDP2 ignores
+  (p. 149).
+  //? With VRAM-B in one piece the VDP2 reads it through B0's pattern (p. 33), and dbgio's reads are in B1's: nothing
+  checks it. Janus divides both VRAMs, and a program has to ask for the other.
+- **Measured** on the PC: `access_place.py`, 1,891 patterns, 0 faults, where the placement before has 5,424, and its eight
+  controls fail as they must; `dbgio_reads.py` (new), the device's own functions on 6,718,464 pairs of patterns of B0 and
+  B1 when dbgio starts and 26,244 at a flush, 0 faults, where the device before has 1,549,125, and its five controls fail;
+  `sgl_registers.py --function slScrAutoDisp`, its 6,707 states as they were. `dbgio_planes` has two discs more,
+  `first_cpu_b0` and `control_after_cpu_b0`, which build.
+- **Not measured**: any disc on the native (`--vdp2-reads` with no `cpu-timing` line), the console, Linux and macOS.

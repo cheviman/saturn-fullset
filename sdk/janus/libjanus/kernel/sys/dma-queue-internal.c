@@ -13,30 +13,6 @@
 #include "dma-queue-internal.h"
 
 dma_queue_t *
-__dma_queue_alloc(void)
-{
-    return __dma_queue_request_alloc(__malloc, __memalign);
-}
-
-void
-__dma_queue_free(dma_queue_t *queue)
-{
-    __dma_queue_request_free(queue, __free);
-}
-
-void
-__dma_queue_init(dma_queue_t *queue)
-{
-    __dma_queue_request_init(queue, __memalign);
-}
-
-void
-__dma_queue_deinit(dma_queue_t *queue)
-{
-    __dma_queue_request_deinit(queue, __free);
-}
-
-dma_queue_t *
 __dma_queue_request_alloc(malloc_func_t malloc_func, memalign_func_t memalign_func)
 {
     dma_queue_t * const queue = malloc_func(sizeof(dma_queue_t));
@@ -98,6 +74,27 @@ __dma_queue_request_capacity_set(dma_queue_t *queue, uint16_t capacity, memalign
         return false;
     }
 
+    scu_dma_xfer_t * const old_table = queue->xfer_table;
+
+    if (!__dma_queue_table_set(queue, table, capacity)) {
+        free_func(table);
+
+        return false;
+    }
+
+    free_func(old_table);
+
+    return true;
+}
+
+bool
+__dma_queue_table_set(dma_queue_t *queue, scu_dma_xfer_t *table, uint16_t capacity)
+{
+    assert(queue != NULL);
+    assert(table != NULL);
+    assert(capacity > 0);
+    assert(((uintptr_t)table & (dma_queue_table_align(capacity) - 1)) == 0);
+
     /* The V-blank-in may run the queue (vdp_sync.c): it sees either the old table or the new one, with the same
      * transfers */
     const uint32_t sr_mask = cpu_intc_mask_get();
@@ -107,12 +104,10 @@ __dma_queue_request_capacity_set(dma_queue_t *queue, uint16_t capacity, memalign
     if (queue->count > capacity) {
         cpu_intc_mask_set(sr_mask);
 
-        free_func(table);
-
         return false;
     }
 
-    scu_dma_xfer_t * const old_table = queue->xfer_table;
+    const scu_dma_xfer_t * const old_table = queue->xfer_table;
 
     for (uint32_t i = 0; i < queue->count; i++) {
         table[i] = old_table[i];
@@ -123,15 +118,7 @@ __dma_queue_request_capacity_set(dma_queue_t *queue, uint16_t capacity, memalign
 
     cpu_intc_mask_set(sr_mask);
 
-    free_func(old_table);
-
     return true;
-}
-
-bool
-__dma_queue_capacity_set(dma_queue_t *queue, uint16_t capacity)
-{
-    return __dma_queue_request_capacity_set(queue, capacity, __memalign, __free);
 }
 
 /* The write address add value of the queue's transfer i */

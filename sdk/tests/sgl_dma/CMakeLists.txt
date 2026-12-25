@@ -1,10 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  slDMACopy's and DMA_ScuMemCopy's cache test (#938): one disc on libsgl, whose lines
-#               sdk/tests/sgl_dma.py reads over the SCI. SGL_DMA_CONTROL builds it as the control, the same copies
-#               by Janus's calls, which purge nothing.
-# Version:      0.1.0
+#               sdk/tests/sgl_dma.py reads over the SCI. SGL_DMA_CONTROL builds it as one of main.c's controls:
+#               NOPURGE, ROUNDED or SCUPURGE.
+# Version:      0.2.0
 # Created:      22-12-2026
-# Modified:     22-12-2026
+# Modified:     25-12-2026 (0.2.0: three controls, #981 and #1042)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -19,7 +19,7 @@ if(NOT SATURN_SDK)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
-option(SGL_DMA_CONTROL "the control: the copies by calls that purge nothing" OFF)
+set(SGL_DMA_CONTROL "" CACHE STRING "the control: NOPURGE, ROUNDED or SCUPURGE (main.c), or none")
 
 saturn_add_disc(sgl_dma
 	SOURCES main.c
@@ -28,5 +28,5 @@ saturn_add_disc(sgl_dma
 )
 target_compile_options(sgl_dma PRIVATE -Werror)
 if(SGL_DMA_CONTROL)
-	target_compile_definitions(sgl_dma PRIVATE SGL_DMA_CONTROL)
+	target_compile_definitions(sgl_dma PRIVATE SGL_DMA_CONTROL_${SGL_DMA_CONTROL})
 endif()

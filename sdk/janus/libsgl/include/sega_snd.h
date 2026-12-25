@@ -46,11 +46,11 @@ typedef struct {
 
 /** A structure holding three SndCdHzVl members: high, mid and low. */
 typedef struct {
-	/** A member of SndCdHzSrVl of type SndCdHzVl, named high. */
+	/** The band of the low notes, round 150 Hz: SGL's name is the other way round. */
 	SndCdHzVl high;
-	/** A member of SndCdHzSrVl of type SndCdHzVl, named mid. */
+	/** The band of the middle notes, round 1000 Hz. */
 	SndCdHzVl mid;
-	/** A member of SndCdHzSrVl of type SndCdHzVl, named low. */
+	/** The band of the high notes, round 5600 Hz: SGL's name is the other way round. */
 	SndCdHzVl low;
 } SndCdHzSrVl;
 
@@ -85,9 +85,13 @@ typedef int8_t SndPan;
 typedef uint8_t SndRet;
 
 /**
- * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ * Runs in the SCSP's DSP the effect SND_MoveData moved with that number, if the map's area of kind 3 and number 0 has
+ * room for its ring buffer. It is over scsp_dsp_program_load(). It isn't heard by itself: scsp_sound_dsp_send_set() and
+ * scsp_sound_dsp_return_set() (scsp/dsp.h) set how much of each slot goes in and how loud it comes out. While the CD's
+ * sound is analysed (SND_StartVlAnl) the DSP is the analysis's, and the effect runs from SND_StopVlAnl on.
  *
- * @return A SndRet.
+ * @return 0, also with no such effect or no room for it in the map's area, or 1 when there is no sound RAM left for its
+ * ring buffer.
  *
  * ### Example
  * @code{.c}
@@ -110,7 +114,9 @@ extern SndRet SND_ChgEfct(SndEfctBnkNum);
  */
 extern SndRet SND_ChgMap(SndAreaMap);
 /**
- * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ * Gives the level of the CD's sound in three bands of each side, 0 to 32767, as SND_StartVlAnl's analysis has them now,
+ * or as they were when SND_StopVlAnl stopped it; 0 before the first. As in SGL, high has the low notes and low the high
+ * ones.
  *
  * ### Example
  * @code{.c}
@@ -120,7 +126,8 @@ extern SndRet SND_ChgMap(SndAreaMap);
  */
 extern void SND_GetAnlHzVl(SndCdHzSrVl *);
 /**
- * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ * Gives the level of the CD's sound, the left side's and the right one's, 0 to 32767, as SND_StartVlAnl's analysis has
+ * them now, or as they were when SND_StopVlAnl stopped it; 0 before the first.
  *
  * ### Example
  * @code{.c}
@@ -132,9 +139,9 @@ extern void SND_GetAnlHzVl(SndCdHzSrVl *);
  */
 extern void SND_GetAnlTlVl(SndCdVlAnl *, SndCdVlAnl *);
 /**
- * Starts the sound: the 68EC000 is stopped, Janus's driver goes to sound RAM and starts. The driver and the map the
- * structure gives are Sega's data and aren't read. The program embeds the driver, with saturn_add_sound_driver() in
- * CMake.
+ * Starts the sound: the 68EC000 is stopped, Janus's driver goes to sound RAM and starts. The driver the structure gives
+ * is Sega's and isn't read. Of the area map only the DSP effects' numbers and the size of their ring buffer's area are.
+ * The program embeds the driver, with saturn_add_sound_driver() in CMake.
  *
  * ### Example
  * @code{.c}
@@ -144,7 +151,8 @@ extern void SND_GetAnlTlVl(SndCdVlAnl *, SndCdVlAnl *);
  */
 extern void SND_Init(SndIniDt *);
 /**
- * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ * Moves a DSP effect of 540H bytes to sound RAM (SND_KD_DSP_PRG, and a number the area map has), for SND_ChgEfct.
+ * Janus's driver chooses the place, not the map. Data of any other kind is for Sega's driver and isn't copied.
  *
  * ### Example
  * @code{.c}
@@ -188,9 +196,10 @@ extern SndRet SND_SetCdDaLev(SndLev, SndLev);
  */
 extern SndRet SND_SetCdDaPan(SndPan, SndPan);
 /**
- * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ * Starts the analysis of the CD's sound, for SND_GetAnlTlVl and SND_GetAnlHzVl. It is over scsp_cd_level_start(), a DSP
+ * program of Janus's: an effect of SND_ChgEfct's stops until SND_StopVlAnl.
  *
- * @return A SndRet.
+ * @return 0, or 1 when the DSP didn't answer; the same call again may do.
  *
  * ### Example
  * @code{.c}
@@ -199,9 +208,10 @@ extern SndRet SND_SetCdDaPan(SndPan, SndPan);
  */
 extern SndRet SND_StartVlAnl(void);
 /**
- * libsgl has no body for it: what it gives isn't measured (spec/sgl/sound.md), so a program that calls it doesn't link.
+ * Stops the analysis of the CD's sound, and gives the DSP back to SND_ChgEfct's effect, if there is one. The levels
+ * stay as they were.
  *
- * @return A SndRet.
+ * @return 0.
  *
  * ### Example
  * @code{.c}

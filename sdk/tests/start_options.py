@@ -5,9 +5,10 @@ Description:  The test of Janus's start's description (#583) on the native emula
               runs each disc with --sci-out and checks, against the description the disc was built with, R15, SR,
               GBR and VBR at main, main's arguments, the master's exception vectors and user break channel A, its
               on-chip vector numbers and levels, the thread-local block, the heap's end and the chips' memory
-Version:      0.2.1
+Version:      0.2.2
 Created:      09-12-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     25-12-2026 (0.2.2: libsgl leaves the on-chip numbers and levels, #536),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026
               13-12-2026 (0.2.0: the control of main's arguments on the sgl disc, #567)
 Author:       Sebastian Toyos
@@ -110,9 +111,8 @@ GIVEN = {"chips": "left", "exceptions": "bios", "intc": "bios", "stack": 0x060F0
 	"sr": 0x000003F1, "heap_end": 0x060D0000}
 STARTED_BIOS = dict(JANUS, exceptions="bios", intc="bios")
 LEFT_JANUS = dict(JANUS, chips="left")
-# SGL's start (spec/sgl/system.md, above). //? The on-chip numbers and levels SGL leaves are not in spec/ (#536):
-# libsgl's description keeps Janus's.
-SGL = {"chips": "left", "exceptions": "bios", "intc": "janus", "stack": 0x060FFC00, "gbr": 0x060FFC00,
+# SGL's start (spec/sgl/system.md, above, and "The on-chip modules' vectors and levels": none written, #536).
+SGL = {"chips": "left", "exceptions": "bios", "intc": "bios", "stack": 0x060FFC00, "gbr": 0x060FFC00,
 	"sr": 0x000000F0, "heap_end": 0x060FB800}
 OPTIONS = ("chips", "exceptions", "intc", "stack", "gbr", "sr", "heap_end")
 

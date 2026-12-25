@@ -18,8 +18,9 @@
 #
 # DRV/ and DSP/ are the files shared.mk copies to the disc of a program with SRL_USE_SGL_SOUND_DRIVER, and DSP/'s one with
 # SRL_ENABLE_FREQ_ANALYSIS: Sega's driver, its map and a DSP program. SaturnRingLib's srl_sound.hpp starts the sound only
-# if the disc has them, and hands them to slInitSound and SND_MoveData, which use neither: Janus's driver is in the program
-# (sound-driver.a below) and so is its DSP program. So each is here by its name with a line of ours that says so.
+# if the disc has them, and hands them to slInitSound and SND_MoveData. Janus's driver is in the program (sound-driver.a
+# below) and so is the DSP program of its analysis. So each is here by its name with a line of ours that says so, which
+# isn't an area map nor an effect to libsgl. A program with an effect of its own brings its map and its effect instead (#1019).
 
 set(_srl_dir "${LIBJANUS_DIR}/libsgl")
 set(_srl_out "${CMAKE_BINARY_DIR}/saturnringlib/sgl")

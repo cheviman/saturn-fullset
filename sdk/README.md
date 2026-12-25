@@ -555,14 +555,23 @@ come on top of this (the SDK milestone's issues).
    starts it again beside its planes. `closed_normal` closes it, and NBG3 and its reads must be gone. The `alone`
    discs change the TV mode after dbgio starts, so its read in T7 moves.
 
-   The 15 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
+   The 16 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
    have pattern names in A1: fixed there before and after dbgio starts, and put there by a plan made without
    dbgio. The others are NBG3 as a plane, VRAM-B1 with no two timings free, RBG0 in VRAM-B1 and RBG1, each in
-   both orders; NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
-   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 28:
+   both orders; dbgio after a plan that gives the CPU VRAM-B0 (#1039; `first_cpu_b0` is the other order, and
+   works); NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
+   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 30:
 
    ```
    py sdk/tests/dbgio_planes/dbgio_planes.py build/sdk/tests/dbgio_planes
+   ```
+
+   Where dbgio puts its two reads is also checked on the PC, with no disc (#1039):
+   [`tests/dbgio_reads.py`](tests/dbgio_reads.py) runs the device's own functions on every combination of what
+   VRAM-B1 and VRAM-B0 can have in their eight timings, when dbgio starts and at a flush, with five controls:
+
+   ```
+   py sdk/tests/dbgio_reads.py --cc gcc
    ```
 
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
@@ -605,6 +614,15 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/dbgio_rows.py build/sdk
    py sdk/tests/dbgio_rows.py <build of the old libjanus> --control
+   ```
+
+   The default font by its public name (#1028), [`tests/dbgio_font`](tests/dbgio_font): a program that never starts
+   dbgio draws a line of it in a VDP2 bitmap; `dbgio_font.py` compares the picture with two letters drawn in the
+   script and with the bytes of `font/default_font.c`, whose bit 0 is the left dot, as hello's expected frame shows it
+   in dbgio's own text, and the program must hold the font once:
+
+   ```
+   py sdk/tests/dbgio_font.py build/sdk
    ```
 
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
@@ -1950,6 +1968,9 @@ python3 sdk/tests/disc_kit.py --janus <folder> --control missing
 python3 sdk/tests/disc_kit.py --janus <folder> --control changed
 ```
 
+A disc can have hundreds of files in its root: [`tests/disc_many.py`](tests/disc_many.py) builds one of 400, and its kit,
+from a folder with a long path (`python3 sdk/tests/disc_many.py --janus <folder>`).
+
 A 2D game's logic builds with the PC's compiler too and plays there with no window, the buttons from a text file:
 `find_package(Janus COMPONENTS host)` and `saturn_add_host` ([`host/README.md`](host/README.md), #27). It is for
 iterating on the logic, not for judging it. Its check compares gamemath and EMBER TIDE's variables with the Saturn's:
@@ -2369,7 +2390,7 @@ buffer of 64 KB at `0x30000` of sound RAM, whatever the program has put there. T
 that are right in the first 192 KB of sound RAM and turn into noise or silence from `0x30000` to `0x3FFFF`, only once
 sound RAM is full enough to reach there, so it looks like a fault of the disc's reads. `scsp_init()` and
 `scsp_sound_init()` both take that program out with `scsp_dsp_stop()`; a program that sends SNDOFF by itself calls it
-right after, and one that loads a DSP program of its own calls it to take that one out again. A program that calls none
+right after, and one that loads a DSP program of its own ("An effect in the DSP", below) calls it to take that one out again. A program that calls none
 of the three, on libsgl's start too, starts with the BIOS's still running.
 
 The check, [`tests/scsp_dsp`](tests/scsp_dsp): the disc calls `scsp_init()`, fills the 512 KB of sound RAM with a
@@ -2769,7 +2790,10 @@ TL (ST-077-R2 p. 72, within 0.2 dB, #17), and ends with `audio_stream: passed`. 
 the check each is for fails for its own reason: a loop from a wrong sample, a read that comes late, a driver that
 doesn't clear what was played, which must be heard repeating an old lap, and a play 6 dB down (TL 0x10), whose gain
 must fail held to TL 0. `wait` puts the console's own drive in, which answers some transfers WAIT, with the reads for the
-program as they were before #997, and `wait_model` the same drive with today's code, which must pass:
+program as they were before #997, and `wait_model` the same drive with today's code, which must pass. `--sized` gives
+each sound the buffers of a program that sizes them (`CODEC_STREAM_BUFFERS`, #1026). The disc `change` goes from one file
+to another three times without a silence (`codec_stream_change`, #1029); its control, `change`, plays each instead, and a
+silence must be found at the first:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2779,6 +2803,8 @@ python3 sdk/tests/audio_stream.py build/sdk --control noclear
 python3 sdk/tests/audio_stream.py build/sdk --control level
 python3 sdk/tests/audio_stream.py build/sdk --control wait
 python3 sdk/tests/audio_stream.py build/sdk --control wait_model
+python3 sdk/tests/audio_stream.py build/sdk --sized
+python3 sdk/tests/audio_stream.py build/sdk --control change
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
@@ -2855,15 +2881,15 @@ scsp_cd_level_get(&level);           // whenever it wants: level.left, level.rig
 ```
 
 A band is of both channels' mean, or of one with `.side = SCSP_CD_LEVEL_LEFT` or `SCSP_CD_LEVEL_RIGHT` (a DSP step more
-for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, and `tests/sgl_level.py` checks it with sines that
-differ in each channel.
+for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, `high` the low notes' and `low` the high ones' as in
+SGL, and `tests/sgl_level.py` checks it with sines that differ in each channel.
 
 A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
 band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.
 
 What it costs: 15 of the DSP's 128 steps and 11 more a band; no sound RAM; nothing of the 68000's time; and of the SH-2's,
 20,000 cycles to start and 400 a read, with 10 bands (the native's). The DSP runs one program, so there is no other effect while it
-measures: `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
+measures: the one started last has it (next section), and `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
 
 The check, [`tests/cd_level`](tests/cd_level), native only: a disc whose tracks are sines of 1000, 4000, 40 and 7300 Hz and
 a silence, each level against the arithmetic (2 A / pi, times the gain the band's formula has there); each track's levels
@@ -2872,6 +2898,55 @@ and whose program must have none of it. `--keep <folder>` leaves the discs for a
 
 ```
 python3 sdk/tests/cd_level.py build/sdk
+```
+
+### An effect in the DSP
+
+The SCSP's DSP runs a program of up to 128 steps at every sample, on what the slots send it: an echo, a reverberation, a
+filter. A program brings its own, as the words of the DSP's registers, and [`scsp/dsp.h`](janus/libjanus/scu/bus/b/scsp/scsp/dsp.h)
+loads it and connects it (#1019):
+
+```c
+extern const uint16_t echo_coef[2];     // COEF, MADRS and MPRO, from the program's tool or its file
+extern const uint16_t echo_madrs[2];
+extern const uint16_t echo_steps[8 * SCSP_DSP_STEP_WORDS];
+const scsp_dsp_program_t echo = {
+	.coef = echo_coef, .madrs = echo_madrs, .steps = echo_steps,
+	.coef_count = 2, .madrs_count = 2, .step_count = 8, .rbl = 0
+};
+uint32_t ring;
+
+scsp_sound_init();
+if (scsp_sound_dsp_ring_take(&ring, echo.rbl, 0) == SCSP_SOUND_OK &&  // 16 KB, 186 ms, before the samples
+    scsp_dsp_program_load(&echo, ring) == SCSP_SOUND_OK) {
+	scsp_sound_dsp_send_set(0, 0, SCSP_DSP_LEVEL_MAX);               // slot 0's sound into MIXS 0
+	scsp_sound_dsp_return_set(0, SCSP_DSP_LEVEL_MAX - 1, 0);         // EFREG 0 out in the middle, 6 dB down
+}
+```
+
+A send is the slot's and stays whatever plays there, `scsp_sound_play`, a feed or a song's voice; the slot's direct sound is
+heard as before. Nothing holds the sum of what goes in by one MIXS: two slots at full level need a send of 6, four one of 5
+(ST-077-R2 p. 84). To change one effect for another, the returns go to 0 first, since the outputs aren't right while the
+steps are written (p. 81). A program without the driver uses `scsp_dsp_program_load` the same, and writes ISEL, IMXL, EFSDL and
+EFPAN in the slots' words itself (`scsp/slot.h`).
+
+**The DSP runs one program: the one loaded last has it.** Loading an effect takes out the CD's level meter, and
+`scsp_cd_level_start` takes out the effect.
+
+What it costs: the ring's sound RAM, 16 to 128 KB, and up to 8 KB more to reach the boundary it starts at; nothing of the 68000's
+time; and of the SH-2's, the load, which clears the ring.
+
+The calls refuse a part longer than its registers, a ring off its boundary or past sound RAM, and a program that writes sound
+RAM and says it has no ring. They don't follow the addresses a step works out by itself.
+
+The check, [`tests/dsp_effect`](tests/dsp_effect), native only: every refusal; the registers read back; and an echo, whose
+sound on the left must be the right's 1000 samples before by a half, sample by sample, and then another's 12,000 before by a
+quarter, which the shortest ring doesn't hold. With the send at 0, the DSP stopped, or in the control disc, which loads
+nothing, the left is silent. Its [`echo.h`](tests/dsp_effect/echo.h) has the eight steps, to start from. `//?` No console has
+run it, and the manual has no table of a step's bits: they are the native's, which runs the commercial games' programs.
+
+```
+python3 sdk/tests/dsp_effect.py build/sdk
 ```
 
 ### A SAROO's switch to the console's own drive
@@ -4312,6 +4387,10 @@ check, [`tests/stdio`](tests/stdio): the master writes known texts with `%d %s %
 character at least one character time at 9600 bit/s after the one before, the closest exactly one; the control,
 each CPU clearing its SCI's TE first, sends nothing.
 
+A program that prints no number with a point asks for `INTEGER_PRINTF` in `saturn_add_disc` (#1031) and has picolibc's
+integer `printf` and `scanf`, 7 to 9 KB of high work RAM less: `%f`, `%e` and `%g` then print `*float*`. The disc
+`stdio_out_integer` is the same program with it, and the check compares its texts and its size.
+
 ```
 python3 sdk/tests/stdio.py build/sdk
 ```
@@ -4480,8 +4559,8 @@ A V-blank-in callback that lasts past the V-blank-out delays that interrupt and 
 SCU's IMS by the BIOS's trampoline, it waits in IST until the handler ends. [`tests/vblank_late`](tests/vblank_late)
 holds each of Janus's V-blank-in callbacks until some 8 lines into the display, in 60 fields, and counts as many
 V-blank-outs as V-blank-ins. What loses one is a 0 written to its IST bit meanwhile, which its two controls do:
-`vdp_frame`'s `after_ist` at 0080, SGL's own write after `slIntFunction`'s function, and `scu_ic_status_chg` as it was,
-a read of IST and then the write.
+`vdp_frame`'s `after_ist` at 0080 and `scu_ic_status_chg` as it was, a read of IST and then the write. With
+`vdp_frame`'s `after_pass` the V-blank-out is let through at the callback's end (#1045), and the same 0080 loses none.
 
 ```
 python3 sdk/tests/vblank_late.py build/sdk
@@ -4848,11 +4927,21 @@ to 4 wait, and the VBLANK-IN handler sends one a field, 300 us in, and then that
 18). The ports are `smpc/port.h` (#932): a port's seven pins, their directions, who drives it and its latch of the
 VDP2's counters. A port the program took is asked for in 0-byte mode, so the INTBACK leaves it alone. What an INTBACK
 brought is whole when `smpc_peripheral_intback_t`'s `complete` is called, with the SMPC's status too after
-`smpc_peripheral_intback_status_request`. libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are
-these, and [`tests/sgl_smpc`](tests/sgl_smpc) checks them through it, each register access against the record.
+`smpc_peripheral_intback_status_request`.
+
+A program that needs more asks for it (#948): `smpc_smc_queue_config_set` gives the queue memory of the program's and
+sends all of it in one VBLANK-IN; `smpc_peripheral_intback_t`'s `due` is asked at each VBLANK-IN whether its INTBACK goes
+out, so a program of 2 fields a frame can have one a frame, and its `status_ready` gets the status as soon as it
+comes; `smpc_peripheral_intback_status_every_set` asks for the status every time; and with
+`smpc_peripheral_guns_auto_set(false)` the program puts a Virtua Gun's port in direct mode itself.
+
+libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are these.
+[`tests/sgl_smpc`](tests/sgl_smpc) checks each register access of a call against the record, and
+[`tests/sgl_entries`](tests/sgl_entries) the entries and the status at each slSynch and the commands of each frame.
 
 ```
 python3 sdk/tests/sgl_smpc.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/sgl_entries.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0
@@ -4936,10 +5025,10 @@ The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_fr
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
 at the VBLANK-OUT (FBCR, the program's list), and calls the program's function after Janus's VBLANK-IN handler at
 a mask of its own, each an option. A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
-runs fourteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
+runs sixteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
 frame ended, and none), seven of the count's rule
 at 0 (kept, made up, made up with frames too short for it, reloaded, interlace's own rule, and a wait in the V blank
-with a count that stays and one that goes on), three of the rotation tables, and the DMA's end with and without the
+with a count that stays and one that goes on), five of the rotation tables, and the DMA's end with and without the
 wait. `vdp_frame.py` runs it on the native with `--sci-out` and `--events`, and judges what it prints against the
 rule in `vdp_frame.h` (each wait's V-blank-ins and V-blank-outs, the count at every VBLANK-IN, the mask the
 function runs at, the tables' first longword) and the hand-over phases' bus events against the manuals: the 144
@@ -5172,7 +5261,7 @@ needs and never places it by address:
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region, `texture_cache` for textures loaded as they are drawn |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
-| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take` and the streams, after the driver |
+| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take`, `scsp_sound_dsp_ring_take` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
 The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
@@ -5213,10 +5302,13 @@ the other's reads:
   can't be read beside B1 (ST-058-R2, Figure 3.3). `dbgio_display_set(false)` hides the text until it is wanted.
 - **The planes first, then dbgio:** dbgio takes two free timings of B1 and moves nothing. The planes must have
   left its bytes free, as `PLANE_LAYER_CONFIG_DEFAULT` does, whose 16 KB the layer takes as 24 on a wide screen.
+  A timing VRAM-B0 gives the CPU isn't free either, as the console doesn't make B1's read there (#1039). A plan with
+  B0 in `cpu_banks` gives the CPU every timing neither B0 nor B1 reads: with one, start dbgio first.
 
 What the VDP2 can't display stops with an assert that says why: pattern names in VRAM-A1, a plane on NBG3, no two
-timings free in B1, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off the display. A program that
-writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they are gone.
+timings free in B1 that B0 doesn't give the CPU, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off
+the display. A program that writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they
+are gone.
 `dbgio/dbgio.h` has the details. An assert or an exception clears every bank's pattern before it shows its text
 (#344). //? What the console shows with dbgio beside planes was not measured.
 
@@ -5225,10 +5317,11 @@ or `gst_put` loads comes from malloc.
 
 The frame's transfer list (#788, `vdp.h`): what a program queues with `vdp_dma_xfer_enqueue` the SCU copies at the next
 V-blank-in, after the registers, one transfer a call as given, with no split. `vdp_dma_capacity_set` gives the list
-room for as many transfers as the program wants (16 to start with, 12 bytes each on Janus's heap), and
-`vdp_dma_stride_set` how they are written: by default each transfer takes the write step its destination needs to
-arrive whole (2 bytes on the B-bus, 4 elsewhere, `scu_dma_write_stride_get`). libsgl's `slTransferEntry` is a call over
-it, with SGL's 20 transfers and SGL's 2-byte step for every destination, an SGL exception. The check,
+room for as many transfers as the program wants (16 to start with, 12 bytes each from its heap), `vdp_dma_table_set`
+puts the list in memory the program gives, with no heap (#1025), and `vdp_dma_stride_set` how they are written: by
+default each transfer takes the write step its destination needs to arrive whole (2 bytes on the B-bus, 4 elsewhere,
+`scu_dma_write_stride_get`). libsgl's `slTransferEntry` is a call over it, with SGL's 20 transfers and SGL's 2-byte
+step for every destination, an SGL exception. The check,
 [`tests/dma_list`](tests/dma_list): two frames of 20 copies into VDP2 VRAM and into work RAM-H, counts 1 to 8 and 12,
 a count of 0 and a 21st call refused. Its controls give every copy the 4-byte step (the copies of more than 2 bytes
 into VDP2 VRAM must fail, and only those) and the 2-byte step (the copies of more than 4 bytes into work RAM-H don't
@@ -5591,6 +5684,16 @@ held `SAVE_B`'s 3,000 bytes as written (`docs/decisions.md`).
 python3 sdk/tests/save.py build/sdk
 ```
 
+A program that lends the library its 24 KB only while it saves (`save_end`, #1027):
+[`tests/save_rounds`](tests/save_rounds) saves in three rounds, the library in another memory in each and both
+overwritten between them, on the native and a formatted backup memory; `save_image.py` must find the last round's data
+in the image. The control, without `save_end`, must fail from the second round on. The BIOS's own library has not run
+it on a console:
+
+```
+python3 sdk/tests/save_rounds.py build/sdk
+```
+
 ### The stacks and their guard
 
 Each SH-2 has a stack of its own, and `saturn_add_disc` says where each one's top is and how many bytes it has
@@ -5698,7 +5801,8 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   `CRASH_SYMBOLS=1` (`build.post.bin.mk` runs `satsym embed`, from the toolchain's `bin/` or `SATSYM`, and
   `CRASH_SYMBOLS_LIMIT` is the heap's end, 0x060FB800 on the SGL face), off by default (#25). One with `SPECS` or a
   `LINKER_SCRIPT` of its own can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
-  linked with libjanus.
+  linked with libjanus and with `-Wl,--undefined=_jsym_open`, which brings the symbols' reader: a program without
+  symbols doesn't carry it (3.3 KB, #1033), and `satsym embed` refuses one that lacks it.
 - **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
   function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
   its function has no unwind data, as `memcpy`, or it is an interrupt handler, which nothing called. Then
@@ -6037,10 +6141,11 @@ cmake -S sdk/tests/vdp2 -B build/vdp2
 cmake --build build/vdp2 --config Release
 ctest --test-dir build/vdp2 -C Release --output-on-failure
 py sdk/tests/vdp2/regs_controls.py              (61 controls of the register-level calls and the colour RAM mode, #581, #613 to #615, #760)
-py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, #615)
+py sdk/tests/screen_plane.py                    (gamemath's screen plane against the exact ramp, depth and scales, #615, #947)
 py sdk/tests/fix16_sqrt_all.py --cc gcc         (fix16_sqrt for all 2^32 values, and three broken copies, #927)
 py sdk/tests/uint64_sqrt_all.py --cc gcc        (uint64_sqrt for every 64-bit value, and four broken copies, #927)
 py sdk/tests/access_place.py                    (Janus's cycle pattern placement against access.h's limits, #616)
+py sdk/tests/access_banks.py                    (the same with each screen's data in any bank, #1040)
 ```
 
 On Windows, build it with Visual Studio's generator: MinGW-w64's gcc stops at `tests/mm/host/sys/cdefs.h`'s
@@ -6216,7 +6321,10 @@ and the script's search must both give. And for every plan with room for it, one
 to the bank another screen's shut out must be refused by the layer, and by the script for that rule alone, so
 without the rule the test fails. 52 sets with dbgio started (`plane_banks_screens_t.dbgio`, #345) also carry the
 answer read from the manual, and so do 1,079 of the combinations, again, with NBG3 off and dbgio started. For
-each of their plans, the one without dbgio's reads must be refused. For every plan, `plane_banks_set` must stop
+each of their plans, the one without dbgio's reads must be refused. A timing the CPU has in one half of a VRAM takes
+the other half's read, on the console (#1038): 44 sets carry the answer that gives, one combination in 23 is
+listed again with the CPU in each choice of banks in turn, and every plan that leaves a CPU bank without access at a
+read of the other half, with that timing given to the CPU, must be refused by both for that alone. For every plan, `plane_banks_set` must stop
 and write nothing when the set is wrong about whether dbgio is started. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 

@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 326 names of it interface.json gives
+ *    Description:  SGL's header of this name, the 327 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -12,7 +12,7 @@
 
 /**
  * @file
- * @brief SGL's header of this name, the 326 names of it interface.json gives.
+ * @brief SGL's header of this name, the 327 names of it interface.json gives.
  */
 
 #ifndef _JANUS_SGL_SL_DEF_H_
@@ -1155,14 +1155,20 @@ extern EVENT * RemainEvent[]; /* defined by the program */
  */
 extern WORK * RemainWork[]; /* defined by the program */
 /**
- * The peripherals, 30 entries that each frame's INTBACK fills: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral
- * in the port itself is the port's first entry, and a multitap's connector n the nth. An entry with nothing connected
- * has the id PER_ID_NotConnect and every button released.
+ * The peripherals, 30 entries: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral in the port itself is the
+ * port's first entry, and a multitap's connector n the nth. Each slSynch interval has one INTBACK, and the entries
+ * change once in it, so a program that looks at them once for each slSynch sees every push once. data, push and pull
+ * are 0 for "yes": data for a button that is down, push only in the first reading that finds it down and pull in the
+ * first that finds it up. An entry with nothing connected has the id PER_ID_NotConnect and the three released. A
+ * mouse's x and y are sums of its movements, which only the program puts back to 0, and its buttons are at A, B, C and
+ * START's bits. A Virtua Gun's x and y are the HCNT and VCNT it latched, 0 when it saw no light, on a port the program
+ * reads (slSetPortSelect1).
  */
 extern PerDigital *Smpc_Peripheral; /* defined by the library */
 /**
  * The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of
- * battery-backed memory. slInitSystem asks for it once, and slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) again.
+ * battery-backed memory. slInitSystem asks for it once, and after slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) every
+ * INTBACK fills it, until SMPC_GETPER.
  */
 extern SmpcStatus *Smpc_Status; /* defined by the library */
 /**
@@ -1206,8 +1212,10 @@ extern const uint16_t WorkSize; /* defined by the program */
 extern const void *Zbuffer; /* defined by the program */
 
 /**
- * Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and waits for the transfer to finish.
- * Goes to Janus's scu_dma_transfer() and scu_dma_transfer_wait().
+ * Copies a block of memory with the SCU's DMA, level 0. The first argument is the destination, the second the source,
+ * and the third the size in bytes. It returns without waiting for the end and purges nothing: a program that reads the
+ * destination through the cache waits (scu_dma_transfer_wait()) and purges it. The SCU copies nothing from work RAM-H
+ * to itself. Goes to Janus's scu_dma_transfer().
  *
  * ### Example
  * @code{.c}
@@ -1627,8 +1635,9 @@ extern void slCurColor(uint16_t);
 extern void slCurRpara(uint16_t);
 /**
  * Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination,
- * and the third the size in bytes. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Sizes 0 and sizes above
- * twice SGL_VDP2_VRAM_BYTES are ignored and return without transferring.
+ * and the third the size in bytes. Any count of bytes is copied whole. The whole cache is purged at the call, so what
+ * the program reads after slDMAWait() is the copy. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Size 0 and
+ * sizes above twice SGL_VDP2_VRAM_BYTES are ignored.
  *
  * ### Example
  * @code{.c}
@@ -1860,8 +1869,8 @@ extern void slInitEvent(void);
  */
 extern void slInitGouraud(GOURAUDTBL (*), uint32_t, uint32_t, uint8_t *);
 /**
- * Starts the sound, as SND_Init: the driver and the map given aren't read, and may be NULL. The program embeds Janus's
- * driver, with saturn_add_sound_driver() in CMake.
+ * Starts the sound, as SND_Init: the driver given isn't read, and of the area map only what SND_Init reads; both may be
+ * NULL. The program embeds Janus's driver, with saturn_add_sound_driver() in CMake.
  *
  * ### Example
  * @code{.c}
@@ -1909,8 +1918,9 @@ extern void slInitSystem(uint16_t, TEXTURE *, int8_t);
  */
 extern bool slIntBackCancel(void);
 /**
- * Sets the function to call during the interrupt handler. Passing NULL leaves no function. The call is made under the
- * interrupt mask so no V-blank-in calls the handler without its function. Goes to Janus's cpu_intc_mask_get/set() and
+ * Sets the function called at every V-blank-in, whether the program calls slSynch or not, with the CPU's interrupt mask
+ * at 0. Another call replaces it, and NULL leaves none. slInitSystem clears it: call it after. A function may last past
+ * the V-blank-out, whose work is done at its end, but not a whole field. Goes to Janus's cpu_intc_mask_get/set() and
  * vdp_frame_after_set() on libsgl's frame.
  *
  * ### Example
@@ -1940,7 +1950,8 @@ extern void slInversMatrix(void);
 /**
  * Sets the k-table address and mode for rotation parameter A. The address argument is the VRAM destination and the mode
  * argument selects the table's operation mode. Goes to the internal helper _sgl_ktable() with the RBG0 PA screen,
- * SGL_RPARA_A, the KTCTL RA field mask and word-granularity addressing.
+ * SGL_RPARA_A, the KTCTL RA field mask and word-granularity addressing. From then on slScrMatSet fills the table for
+ * this parameter, or reads slMakeKtable's with K_FIX, until the call with address 0 and mode 0.
  *
  * ### Example
  * @code{.c}
@@ -1951,7 +1962,9 @@ extern void slKtableRA(void *, uint16_t);
 /**
  * Sets the k-table address and mode for rotation parameter B. The address argument is the VRAM destination and the mode
  * argument selects the table's operation mode. Goes to the internal helper _sgl_ktable() with the RBG0 PB screen,
- * SGL_RPARA_B, the KTCTL RB field shifted by VDP2_FIELDS_KTCTL_RB_SHIFT and byte-granularity addressing.
+ * SGL_RPARA_B, the KTCTL RB field shifted by VDP2_FIELDS_KTCTL_RB_SHIFT and byte-granularity addressing. From then on
+ * slScrMatSet fills the table for this parameter, or reads slMakeKtable's with K_FIX, until the call with address 0 and
+ * mode 0.
  *
  * ### Example
  * @code{.c}
@@ -2394,10 +2407,25 @@ extern bool slPutPolygonS(PDATA *);
  */
 extern void slPutPolygonX(XPDATA *, FIXED *);
 /**
+ * Gives a pseudorandom number from 0 to 1.0, both ends in, by the generator libsgl's draw list and slSynch step too, so
+ * the row a program gets depends on how many slSynch it makes: libgamemath's lcg_unit_next (the C standard's multiplier
+ * and increment, 32 bits).
+ *
+ * @return The number, a 16.16 fixed-point value from 0 to 00010000H.
+ *
+ * ### Example
+ * @code{.c}
+ * // 0 to 9, and 10 when slRandom gives 1.0
+ * int32_t number = (slRandom() * 10) >> 16;
+ * @endcode
+ */
+extern FIXED slRandom(void);
+/**
  * Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next
- * frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call.
- * SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after
- * slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
+ * frame's INTBACK, after the ones asked for before it, up to 31 at once (Janus's smpc_smc_queue), and SMPC_WAIT is
+ * refused; after slIntBackCancel it is sent during the call. SMPC_GETSTS has every INTBACK from then on bring
+ * Smpc_Status too, SMPC_GETPER the peripherals alone again, and either starts the INTBACK after slIntBackCancel. The
+ * clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
  *
  * @return True when it was refused, and nothing is sent; false when it was taken.
  *
@@ -2548,18 +2576,33 @@ extern void slRparaMode(uint16_t);
  */
 extern void slScale(FIXED, FIXED, FIXED);
 /**
- * Sets the automatic screen display for the given screens bitmask. Arranges VRAM access rows for NBG-A and NBG-B,
- * writes the CYCP pattern, and sets BGON. Returns true when the row placement fails, false on success. Goes to Janus's
- * vdp2_access_setup_get(), vdp2_access_after_get(), vdp2_access_row_place(), vdp2_access_vram_rows(),
- * vdp2_access_cycp_write() and vdp2_regs_field_set().
- * @return true when the row placement fails, false on success.
+ * Chooses the VDP2's cycle patterns for the screens of the argument (NBG0ON to NBG3ON) and turns those screens on. Each
+ * screen's reads go in the banks its data is in, by the addresses the program gave last: slPageNbg0 to 3 the cells,
+ * slMapNbg0 to 3 the map (its first address), slBitMapNbg0 and 1 the bit map. Until they are called, NBG0's and NBG1's
+ * data is in VRAM-B1 and NBG2's and NBG3's in VRAM-A0. Goes to Janus's vdp2_access_setup_get(),
+ * vdp2_access_halves_place(), vdp2_access_halves_fill(), vdp2_access_cycp_write() and vdp2_regs_field_set().
+ * @return false when the screens have a pattern; true when they have none, with nothing written.
+ *
+ * SGL exception: with VRAM-A or VRAM-B not split, the reads of data in its second half go in that half's cycle pattern
+ * register, which the VDP2 doesn't read then, so the screen isn't shown right; vdp2_access_place_data() places them
+ * where the VDP2 reads. A copy without the exception misses 4491 cases.
+ *
+ * SGL exception: a timing where a read was tried and moved on keeps the read's code, which no screen needs; a copy
+ * without it misses 854 cases.
  *
  * SGL exception: BGON's low byte is the argument's whole, so its bits 7 and 6 reach BGON's, which are no screen's;
  * libsgl writes past the field with _sgl_past_field() to match, which a copy without it misses in 408 cases.
  *
  * ### Example
  * @code{.c}
- * slScrAutoDisp(0x0F);
+ * void *cells = (void *)0x25E60000, *map = (void *)0x25E70000; // both in VRAM-B1
+ * void *colors = (void *)0x25F00000;
+ * slCharNbg3(COL_TYPE_16, CHAR_SIZE_1x1);
+ * slPageNbg3(cells, colors, PNB_1WORD);
+ * slMapNbg3(map, map, map, map);
+ * if (slScrAutoDisp(NBG3ON)) {
+ * 	// no cycle pattern shows the screen: nothing changed
+ * }
  * @endcode
  */
 extern bool slScrAutoDisp(uint32_t);
@@ -2587,6 +2630,19 @@ extern void slScrMatConv(void);
  * SGL exception: SGL divides the span first, in 32 bits: q is (|W x| + |H y|) / 511 with each product and the sum kept
  * to 32 bits and read as signed, and KAst, dKAst and dKAx are 64-bit dividends over q, 7FFFFFFF or 80000000 past 32
  * bits and by 0 as the SH-2's division unit gives them (scroll.md, #541).
+ *
+ * Once slKtableRA or slKtableRB has given the parameter a coefficient table, slScrMatSet takes care of the coefficients
+ * too, so the plane shows in perspective (#947). Without K_FIX it writes 512 coefficients at the table's address, in
+ * VDP2 VRAM, inside the call: the scales of the plane's depths over the screen, gamemath's
+ * fix16_screen_plane_scale_next() in Janus's vdp2_fields_coeff_scale(), 800H bytes, or 400H with 1-word ones (bit 1 of
+ * the mode). With K_FIX it writes none and the plane reads slMakeKtable's table: A to F are scaled by a power of two
+ * and KAst, dKAst and dKAx are the place of each dot in that table, gamemath's fix16_screen_plane_table_ramp_calc().
+ * Called with address 0 and mode 0, slKtableRA and slKtableRB give the plane with no coefficients again.
+ *
+ * SGL exception: with a coefficient table SGL's depths go by a step rounded down, a scale of 128.0 or more keeps its
+ * low bits where Janus's dot is transparent, the numbers in slMakeKtable's table come from a reciprocal rounded first,
+ * and KAst counts a table of 1-word coefficients as if they were of 2 words (scroll.c has each one with what a copy
+ * without it misses).
  *
  * ### Example
  * @code{.c}

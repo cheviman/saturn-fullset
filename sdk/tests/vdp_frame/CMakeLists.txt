@@ -2,9 +2,9 @@
 # Description:  Janus's vdp_frame (#582): the disc main.c makes and its controls, each a copy of vdp_frame.c with one
 #               option broken, linked in its place; sdk/tests/vdp_frame.py configures this project, builds the discs and
 #               runs them.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      09-12-2026
-# Modified:     09-12-2026
+# Modified:     25-12-2026 (0.2.0: the control shown, #1041)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -37,12 +37,13 @@ saturn_add_disc(vdp_frame
 # - regs_wait: the DMA not waited for, with regs_wait;
 # - regs_each: the registers after a frame's end only, with regs_each;
 # - rotation: VDP_FRAME_ROTATION_WITH_REGS at every V-blank-in;
+# - shown: VDP_FRAME_ROTATION_SHOWN whatever screens are on;
 # - mask: the callback at the handler's mask, whatever after_mask says;
 # - ist: no IST write after the callback;
 # - fbcr: FBCR written after a loop longer than a line, past the first H-blank-in after the V-blank-out;
 # - list: the list at every V-blank-out.
 set(_frame_source "${SATURN_SDK}/janus/libjanus/scu/bus/b/vdp/vdp_frame.c")
-set(_controls kept made_up reload interlaced wait blank regs regs_cpu regs_wait regs_each rotation mask ist fbcr list)
+set(_controls kept made_up reload interlaced wait blank regs regs_cpu regs_wait regs_each rotation shown mask ist fbcr list)
 set(_kept_from "    case VDP_FRAME_LATE_KEPT:\n    default:\n        break;\n")
 set(_kept_to "    case VDP_FRAME_LATE_KEPT:\n    default:\n        frame->count = (int8_t)(count - 1); /* kept */\n        break;\n")
 set(_made_up_from "if ((frame->fields >= frame->late_fields) && (count > INT8_MIN)) {")
@@ -65,8 +66,10 @@ set(_regs_each_from "frame->regs_each ? (frame->count <= 0) : frame->regs_due;")
 set(_regs_each_to "frame->regs_due; /* regs_each */")
 set(_rotation_from "((frame->rotation == VDP_FRAME_ROTATION_WITH_REGS) && regs)")
 set(_rotation_to "(frame->rotation == VDP_FRAME_ROTATION_WITH_REGS) /* rotation */")
-set(_mask_from "if (frame->after_mask != VDP_FRAME_MASK_KEEP) {")
-set(_mask_to "if (false && (frame->after_mask != VDP_FRAME_MASK_KEEP)) { /* mask */")
+set(_shown_from "((frame->rotation == VDP_FRAME_ROTATION_SHOWN) && _frame_rotation_shown())")
+set(_shown_to "((frame->rotation == VDP_FRAME_ROTATION_SHOWN) && (_frame_rotation_shown() || true)) /* shown */")
+set(_mask_from "(frame->after_mask != VDP_FRAME_MASK_KEEP) ? frame->after_mask : mask;")
+set(_mask_to "(false && (frame->after_mask != VDP_FRAME_MASK_KEEP)) ? frame->after_mask : mask; /* mask */")
 set(_ist_from "if (frame->after_ist_write) {")
 set(_ist_to "if (false && frame->after_ist_write) { /* ist */")
 set(_fbcr_from "    if (frame->fbcr_write) {\n")

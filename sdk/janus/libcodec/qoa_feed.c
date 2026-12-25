@@ -148,7 +148,7 @@ __qoa_feed_decode(qoa_feed_t *decoder, uint32_t slices)
 
 		count = (slices < count) ? slices : count;
 		count = (room < count) ? room : count;
-		count = (count < QOA_FEED_PIECE_SLICES) ? count : QOA_FEED_PIECE_SLICES;
+		count = (count < decoder->slices_max) ? count : decoder->slices_max;
 		slices -= count;
 		piece->slices = count;
 

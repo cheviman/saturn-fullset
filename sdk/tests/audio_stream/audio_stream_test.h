@@ -17,8 +17,9 @@
 
 // The discs (AST_DISC): a sound that loops, decoded by the master, by the slave, and from a wrong loop point (the
 // control); a voice that ends, then a play that is stopped, then the voice again; the other ways to read the disc
-// while a sound plays; delays of the program and of the drive; a file with a broken frame; what it all costs; and two
-// sounds at once, with a CD command from an interrupt handler between the stream's own (#487, #951), and its cost.
+// while a sound plays; delays of the program and of the drive; a file with a broken frame; what it all costs; two
+// sounds at once, with a CD command from an interrupt handler between the stream's own (#487, #951), and its cost; and
+// a sound changed for another with no silence between (#1029).
 #define AST_LOOP		1
 #define AST_SLAVE		2
 #define AST_WRONG_LOOP		3
@@ -30,6 +31,7 @@
 #define AST_COST_SLAVE		9
 #define AST_TWO			10
 #define AST_COST_TWO		11
+#define AST_CHANGE		12
 
 // LONG.QOA, stereo at 44.1 kHz, and where it loops from: not a frame's start, nor a slice's, nor a block's.
 #define AST_LONG_SAMPLES	250007
@@ -38,6 +40,8 @@
 #define AST_VOICE_SAMPLES	30011
 // VOICE32.QOA, mono at 32 kHz, the SDK's setting for speech (docs/decisions.md): sound 1's in AST_TWO and AST_COST_TWO.
 #define AST_VOICE32_SAMPLES	43543
+// SECOND.QOA, stereo at 44.1 kHz as LONG.QOA: what AST_CHANGE changes to.
+#define AST_SECOND_SAMPLES	150013
 // BROKEN.QOA is LONG.QOA with another rate in this frame's header.
 #define AST_BROKEN_FRAME	7
 // DATA.BIN, which the reads take, and PACK.BIN, which fs_load() does, unpacked: their bytes.
@@ -55,6 +59,12 @@
 #define AST_COST_FRAMES		600
 #define AST_STOP_FRAMES		100
 #define AST_GAP_FRAMES		30
+
+// AST_CHANGE: LONG.QOA for this many frames, SECOND.QOA for as many as the next, LONG.QOA again from its first sample,
+// and once it has ended in the feed, and is still heard, SECOND.QOA once more, looping.
+#define AST_CHANGE_FIRST	130
+#define AST_CHANGE_SECOND	70
+#define AST_CHANGES		3
 
 // AST_LATE's stages, one after the other, each followed by AST_LATE_AFTER frames. In the first two the program doesn't
 // call codec_stream_update(); in the other two it does, and the drive is held. For the first of each there is enough
@@ -105,9 +115,9 @@
 #define AST_W_TIME		(AST_W_FEED + 7)
 #define AST_W_LONGEST		(AST_W_FEED + 8)
 #define AST_W_WALL		(AST_W_FEED + 9)
-// AST_LATE's underruns after each stage, and AST_READS's results: a hash of what each way read, or 0.
+// AST_LATE's underruns after each stage, AST_READS's results (a hash of what each way read, or 0) and AST_CHANGE's.
 #define AST_W_RESULTS		(AST_W_FEED + 10)
-#define AST_RESULTS		6
+#define AST_RESULTS		9
 // Each block's hash as it is in sound RAM, the channels in turn.
 #define AST_W_HASHES		(AST_W_RESULTS + AST_RESULTS)
 #define AST_HASHES_MAX		512
@@ -135,6 +145,13 @@
 #define AST_STAGE_EMPTIED	10	/* cd_block_init() and a second and a half */
 #define AST_STAGES		11
 #define AST_RECORD_WORDS	(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
+
+// AST_CHANGE's results for each change: the samples of a channel written to the feed before it, how many of them hadn't
+// been heard yet (samples_ahead), and the least there were ahead since (samples_ahead_min).
+#define AST_CHANGE_WRITTEN	0
+#define AST_CHANGE_AHEAD	1
+#define AST_CHANGE_LEAST	2
+#define AST_CHANGE_WORDS	3
 
 // AST_READS's results, in order.
 #define AST_READ_SECTORS	0

@@ -31,9 +31,10 @@
  * public headers for that window (#806). */
 extern bool smpc_smc_claim(bool spin);
 
-/* Whether smpc_smc_queue() holds a command, and the oldest one sent: from the VBLANK-IN's handler, before the field's
- * INTBACK (smpc_peripheral.c, #932), its interrupts at level 15. The send waits, for SMC_QUEUE_WAIT_US at most, for the
- * command to end, so the INTBACK can go in the same field. With the SMPC taken it stays queued for the next field. */
+/* Whether smpc_smc_queue() holds a command, and the oldest one sent, or all of them (smpc_smc_queue_config_set()): from
+ * the VBLANK-IN's handler, before the field's INTBACK (smpc_peripheral.c, #932), its interrupts at level 15. The send
+ * waits, for SMC_QUEUE_WAIT_US at most, for each command to end, so the INTBACK can go in the same field. With the SMPC
+ * taken it stays queued for the next field. */
 extern bool __smpc_smc_queued(void);
 extern void __smpc_smc_queue_send(void);
 

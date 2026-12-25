@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Name:         stdio.py
-Description:  The stdout test (#48, step 3) on the native emulator: runs the two discs (the test and the control)
-              with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
+Description:  The stdout test (#48, step 3) on the native emulator: runs the discs (the test, the control and the
+              one with INTEGER_PRINTF, #1031) with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
-Version:      0.2.1
+Version:      0.3.0
 Created:      24-11-2026
-Modified:     16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.3.0: the disc with INTEGER_PRINTF, and its size, #1031),
+              16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
 
@@ -53,6 +54,13 @@ SLAVE_TEXT = b"slave 2 0.500000\n"
 # The slave has sent its line long before: main.c notifies it first, and its 17 characters are done while the master
 # still sends its 75 (the comparison with the fixed frames, #621's, checks it).
 LAST_LINE = MASTER_TEXT.rstrip(b"\n").rsplit(b"\n", 1)[-1].decode()
+# With INTEGER_PRINTF (#1031) picolibc prints a number with a point as this text, and all the rest is the same.
+FLOAT_TEXT = b"*float*"
+MASTER_INTEGER = MASTER_TEXT.replace(b"-12.375000", FLOAT_TEXT).replace(b"3.14", FLOAT_TEXT)
+SLAVE_INTEGER = SLAVE_TEXT.replace(b"0.500000", FLOAT_TEXT)
+# What the program is smaller by, at the least: the printf with floating point, its digits' engine and their tables.
+INTEGER_SAVES_MIN = 4096
+DISCS = ("stdio_out.cue", "stdio_out_control.cue", "stdio_out_integer.cue")
 RATE_9600 = (0, 22)	# table 13.3's 28.7 MHz column, p. 348
 CHAR_CYCLES = cycles_per_char(*RATE_9600, BITS_8N1)
 
@@ -106,7 +114,7 @@ def check_cpu(lines, cpu, expected):
 def main():
 	parser = argparse.ArgumentParser(description="The stdout test (#48, step 3) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", metavar="DIR", help="take stdio_out.cue and stdio_out_control.cue from DIR and build nothing")
+	parser.add_argument("--discs", metavar="DIR", help="take the three discs (stdio_out.cue and the rest) and their .bin from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -134,7 +142,7 @@ def main():
 		discs = {}
 		if args.discs:
 			dirs = Path(args.discs).resolve()
-			for name in ("stdio_out.cue", "stdio_out_control.cue"):
+			for name in DISCS:
 				p = dirs / name
 				if not p.is_file():
 					print(f"FAIL: {p} not found")
@@ -174,7 +182,7 @@ def main():
 					print(buildlog.command_failure(cmd, r))
 					return 1
 
-			for name in ("stdio_out.cue", "stdio_out_control.cue"):
+			for name in DISCS:
 				p = base / "build" / name
 				if not p.is_file():
 					print(f"FAIL: {p} was not built")
@@ -211,10 +219,20 @@ def main():
 					print(f"FAIL {name}: {e}")
 					failed = True
 					continue
-				if check_cpu(lines, "master", MASTER_TEXT):
+				integer = name == "stdio_out_integer.cue"
+				if check_cpu(lines, "master", MASTER_INTEGER if integer else MASTER_TEXT):
 					failed = True
-				if check_cpu(lines, "slave", SLAVE_TEXT):
+				if check_cpu(lines, "slave", SLAVE_INTEGER if integer else SLAVE_TEXT):
 					failed = True
+
+		sizes = [discs[name].with_suffix(".bin").stat().st_size for name in ("stdio_out.cue", "stdio_out_integer.cue")]
+		saved = sizes[0] - sizes[1]
+		if saved < INTEGER_SAVES_MIN:
+			print(f"FAIL INTEGER_PRINTF: {sizes[0]} bytes without it and {sizes[1]} with it, "
+				f"{INTEGER_SAVES_MIN} less expected at the least")
+			failed = True
+		else:
+			print(f"ok INTEGER_PRINTF: {sizes[1]} bytes, {saved} less than without it")
 
 		if failed:
 			return 1

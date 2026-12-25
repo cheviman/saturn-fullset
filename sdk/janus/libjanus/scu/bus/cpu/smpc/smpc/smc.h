@@ -116,22 +116,59 @@ typedef enum cpu_smpc_cmd {
 /// @endcode
 extern void smpc_smc_send(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count);
 
-/// The commands smpc_smc_queue() holds at once.
+/// The commands smpc_smc_queue() holds at once, unless smpc_smc_queue_config_set() gives it other room.
 #define SMPC_SMC_QUEUE_COUNT 4
+
+/// @brief One command that waits in the queue.
+typedef struct smpc_smc_queue_entry {
+	/// @brief The command.
+	cpu_smpc_cmd_t command;
+	/// @brief How many of its parameters.
+	uint8_t ireg_count;
+	/// @brief Its parameters, IREG0 first.
+	uint8_t iregs[SMPC_SMC_IREG_COUNT];
+} smpc_smc_queue_entry_t;
+
+/// @brief The queue's room and how it is sent (smpc_smc_queue_config_set()).
+typedef struct smpc_smc_queue_config {
+	/// @brief The program's memory for the commands that wait, kept as long as the queue is used; NULL for Janus's own
+	/// @ref SMPC_SMC_QUEUE_COUNT.
+	smpc_smc_queue_entry_t *entries;
+	/// @brief How many entries has; not read with NULL.
+	uint32_t count;
+	/// @brief Every command that waits goes out at one VBLANK-IN, each once the one before has ended, and not one a
+	/// field. The handler lasts them all: 30 to 70 us each (ST-169-R1, tables 2.1 to 2.3, pp. 11 and 12).
+	bool all;
+} smpc_smc_queue_config_t;
+
+/// @brief The queue's room and how it is sent; Janus's own is @ref SMPC_SMC_QUEUE_COUNT commands, one a field (#948).
+/// @chip none
+///
+/// @param config What it has from now on.
+/// @return true when it was changed; false, with nothing changed, while a command waits.
+///
+/// ### Example
+/// @code{.c}
+/// static smpc_smc_queue_entry_t entries[16];
+/// const smpc_smc_queue_config_t config = { .entries = entries, .count = 16, .all = true };
+/// smpc_smc_queue_config_set(&config); // before the first smpc_smc_queue()
+/// @endcode
+extern bool smpc_smc_queue_config_set(const smpc_smc_queue_config_t *config);
 
 /// @brief Leaves a command for the VBLANK-IN's handler to send, before the field's INTBACK (#932): the call writes no
 /// register and doesn't wait for the SMPC.
 /// @details For a program whose peripherals are read (smpc_peripheral_init()) and that sends a command from the middle
-/// of a frame, where smpc_smc_send() would wait for an INTBACK in progress to end. One command goes out a field, in
-/// the order they were queued, at the end of the VBLANK-IN's handler and 300 us after the VBLANK-IN, which that field's
-/// handler waits for (ST-169-R1, issue timing for other commands, p. 17), with the INTBACK stopped too
-/// (smpc_peripheral_intback_enable()). Without smpc_peripheral_init() nothing sends them.
+/// of a frame, where smpc_smc_send() would wait for an INTBACK in progress to end. One command goes out a field, or all
+/// of them (smpc_smc_queue_config_set()), in the order they were queued, at the end of the VBLANK-IN's handler and 300 us
+/// after the VBLANK-IN, which that field's handler waits for (ST-169-R1, issue timing for other commands, p. 17), with the
+/// INTBACK stopped too (smpc_peripheral_intback_enable()). Without smpc_peripheral_init() nothing sends them.
 /// @chip none in the call; SMPC (SF, IREG, COMREG) at the VBLANK-IN
 ///
 /// @param command The command.
 /// @param iregs Its parameters, IREG0 first, copied in the call, or NULL with @p ireg_count 0.
 /// @param ireg_count How many, at most @ref SMPC_SMC_IREG_COUNT.
-/// @return true when it was queued, false with @ref SMPC_SMC_QUEUE_COUNT waiting already.
+/// @return true when it was queued, false with the queue full: @ref SMPC_SMC_QUEUE_COUNT waiting, or the room
+/// smpc_smc_queue_config_set() gave.
 ///
 /// ### Example
 /// @code{.c}

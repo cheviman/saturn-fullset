@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
 Name:         sgl_gfs.py
-Description:  The GFS functions on libsgl give what spec/sgl/records/gfs.txt and gfs2.txt say, on a disc of the same
-              files (#932, #933)
-Version:      0.2.0
+Description:  The GFS functions on libsgl give what spec/sgl/records/gfs.txt, gfs2.txt and gfs3.txt say, on a disc of
+              the same files (#932, #933, #948)
+Version:      0.3.0
 Created:      21-12-2026
-Modified:     24-12-2026 (0.2.0: the folders, GFS_Fread, GFS_Seek and what they need: the records whole, #933)
+Modified:     25-12-2026 (0.3.0: gfs3.txt, how many files can be open and the drive's door, #948),
+              24-12-2026 (0.2.0: the folders, GFS_Fread, GFS_Seek and what they need: the records whole, #933)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_gfs.py <build> [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -18,7 +19,11 @@ aren't the records': the part "a read going on", whose GFS_Nw functions aren't i
 the record's own program, 0.BIN, and of its empty CPY.TXT, other files here; and the frame addresses, the discs being
 two: what a file's address is worth is told by its bytes, which are read from it.
 
-The other discs are the controls: program 1 without one of the functions each, whose lines must differ.
+gfs3.txt's are program 3 (GFS_Init's number of files) and 4 to 6 (the drive's door open, a disc each: nothing shuts it).
+Its last part isn't here: a read past the end of the disc, from which SGL's GFS_Load didn't return.
+
+The other discs are the controls: program 1 without one of the functions each, and 3 to 6 without one, whose lines must
+differ.
 """
 
 import argparse
@@ -40,9 +45,13 @@ MORE = (("more/ABCDEFGH.BIN", 11, 300),) + tuple((f"more/DIRBIG/F{i:03}.BIN", 20
 
 CONTROLS = ("GFS_Init", "GFS_NameToId", "GFS_Load", "GFS_Open", "GFS_Close", "GFS_GetFileSize", "GFS_GetFileInfo",
 	"GFS_ByteToSct", "GFS_Fread", "GFS_Seek", "GFS_Tell", "GFS_IsEof", "GFS_LoadDir", "GFS_SetDir", "GFS_GetDirInfo")
+CONTROLS_3 = ((3, "GFS_Load"), (4, "GFS_Load"), (5, "GFS_Tell"), (6, "GFS_NameToId"))
+# gfs3.txt's parts, by the start of their titles, and the programs that make their calls.
+PARTS_3 = (("GFS_Init with 1 to 25", 3), ("GFS_Init(4), one call", 3), ("the tray open: GFS_Load", 4),
+	("the tray open: a file", 5), ("the tray open: GFS_Init", 6))
 # E204810.BIN takes the 2x drive under a second, and every program ends well before this.
 FRAMES = 2400
-DISCS_AT_ONCE = 4
+DISCS_AT_ONCE = 2
 # What isn't the record's file here: the program, at the root's place 2 (the one line of a table by number that shows it
 # has no name), and CPY.TXT, empty on the record's disc.
 OTHER_ENTRIES = ("0.BIN", "A.BIN", "CPY.TXT")
@@ -94,7 +103,14 @@ def expected():
 		2: [line for part in two.values() for line in part]}
 	start, end = lines[2].index("start"), lines[2].index("end")
 	lines[2] = lines[2][start + 1:end]
-	return {program: compared(kept) for program, kept in lines.items()}
+	lines = {program: compared(kept) for program, kept in lines.items()}
+	program = None
+	for line in (RECORDS / "gfs3.txt").read_text(encoding="utf-8").splitlines():
+		if line.startswith("## "):
+			program = next((p for title, p in PARTS_3 if line[3:].startswith(title)), None)
+		elif program is not None:
+			lines.setdefault(program, []).append(line)
+	return lines
 
 
 def main():
@@ -109,8 +125,9 @@ def main():
 		print(f"sgl_gfs: {e}")
 		return 2
 
-	discs = {"sgl_gfs_1": (1, "none"), "sgl_gfs_2": (2, "none")}
+	discs = {f"sgl_gfs_{program}": (program, "none") for program in range(1, 7)}
 	discs.update({f"sgl_gfs_no_{name[4:].lower()}": (1, name) for name in CONTROLS})
+	discs.update({f"sgl_gfs_{program}_no_{name[4:].lower()}": (program, name) for program, name in CONTROLS_3})
 	want = expected()
 	base = None
 	try:

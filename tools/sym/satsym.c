@@ -6,13 +6,14 @@
  *                  binary (embed), which is how it gets to the console. And the program's size by memory,
  *                  function and file (size, size.c), and the order of its functions that misses the cache
  *                  least (order, order.c).
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
  *                  21-12-2026 (0.6.0: embed's origin leaves out low work RAM's and the overlays' code, #905)
  *                  24-12-2026 (0.7.0: size, #692)
  *                  24-12-2026 (0.8.0: order, #703)
+ *                  24-12-2026 (0.8.1: embed asks for the symbols' reader in the program, #1033)
  *    Author:       Sebastian Toyos
  */
 
@@ -891,6 +892,11 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 
 	if (!symbol_value(&elf, JSYM_EMBED_SYMBOL, &symbols) || !symbol_value(&elf, JSYM_EMBED_END, &end)) {
 		fail("the program has no " JSYM_EMBED_SYMBOL " or no " JSYM_EMBED_END ": it isn't linked with this Janus");
+		goto cleanup;
+	}
+	if (!symbol_value(&elf, JSYM_LINK_SYMBOL, &image)) {
+		fail("the program has no " JSYM_LINK_SYMBOL ", which reads the table: link it with -Wl,--undefined="
+			JSYM_LINK_SYMBOL);
 		goto cleanup;
 	}
 	if (limit_symbol != NULL && !symbol_value(&elf, limit_symbol, &limit)) {

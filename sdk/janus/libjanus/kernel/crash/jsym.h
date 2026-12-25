@@ -66,6 +66,8 @@
 // the program starts its heap after it. Its size, a multiple of JSYM_EMBED_ALIGN, and its sum go in the program's
 // JSYM_EMBED_SYMBOL: the mark, u32 size, u32 sum. The size is 0 in a program with no table.
 #define JSYM_EMBED_SYMBOL	"___crash_symbols"
+// What the link of a program with a table asks ld for (--undefined), so that this reader is in it (#1033).
+#define JSYM_LINK_SYMBOL	"_jsym_open"
 #define JSYM_EMBED_END		"___end"
 #define JSYM_EMBED_MARK		{ 'J', 'S', 'E', 'M' }
 #define JSYM_EMBED_ALIGN	16u

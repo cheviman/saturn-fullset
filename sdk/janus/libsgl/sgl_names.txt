@@ -202,6 +202,7 @@ symbol slPushUnitMatrix
 symbol slPutPolygon
 symbol slPutPolygonS
 symbol slPutPolygonX
+symbol slRandom
 symbol slRequestCommand
 symbol slReturnEvent
 symbol slReturnWork

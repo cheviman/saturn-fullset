@@ -304,9 +304,29 @@ project by itself, and only lists the other entries of Changed and Removed.
 - `cd_block_ahead_read()` and `cd_block_ahead_end()` (`cd-block.h`): a file read in pieces, in order, in one trip of
   the drive (#1023). The sectors after a piece wait in the CD block for the next one, and any other use of the drive
   or of that partition lets them go first.
+- **libjanus: `vdp_dma_table_set()`** (`scu/bus/b/vdp/vdp.h`, #1025): the frame's transfer list in memory of the
+  program's, for one with no heap to spare.
+- **libcodec: `CODEC_STREAM_BUFFERS()`** (`codec/stream.h`, #1026): the work RAM of each streamed sound by what it
+  plays. For stereo music and a mono voice, `CODEC_STREAM_BUFFERS(0, 2, 8, 50)` and
+  `CODEC_STREAM_BUFFERS(1, 1, 4, 50)`, take 23 KB less than the two at their default size.
+- **libjanus: `save_end()`** (`bup/save.h`, #1027): the 24 KB of `save_init()` are the program's again until it next
+  saves, in the same memory or in another.
+- **libjanus: `dbgio_font_default_get()`** (`dbgio.h`, #1028): Janus's 8x8 font for a program that draws its own text,
+  without starting dbgio, with `DBGIO_FONT_DEFAULT_GLYPHS`, `_SIZE` and `_GLYPH_BYTES`. A byte a row, bit 0 the left dot.
+- **libcodec: `codec_stream_change()`** and `codec_stream_sound_change()` (`codec/stream.h`, #1029): the streamed music
+  goes on into another file with no silence between them, the new one heard some 0.6 s after the call with 8 blocks.
+- libmic3d draws a mesh lit flat by one light's level (`LIGHT_FLAT_RULE_ONE_LEVEL`) with a fifth fewer cycles in its
+  faces, the same pictures (#1030).
+- **sdk/cmake: `INTEGER_PRINTF`** in `saturn_add_disc()` and `saturn_add_program()` (#1031): `printf` and `scanf` with no
+  floating point, 7 to 9 KB of high work RAM less. `%f`, `%e` and `%g` print `*float*`.
+- A program without `CRASH_SYMBOLS` no longer has the code that reads them (#1033): 3.3 KB of high work RAM less.
 
 ### Changed
 
+- **Janus no longer keeps a heap of its own** (#1025): 40,960 bytes of work RAM are the program's, and a program is
+  smaller by 37 KB with nothing changed in it. The frame's transfer list starts in 192 bytes of its own, and
+  `vdp_dma_capacity_set()` takes its room from the program's heap (`malloc`); it returned false when Janus's was full,
+  and does when the program's is. `mm_stats`'s `MM_STATS_TYPE_JANUS` has no blocks any more.
 - **libsgl: `slInitSystem` starts the rotation parameter tables by the display's size** (#677). On a TV mode other than
   `TV_320x224`, `TV_320x240`, `TV_320x256` and `TV_704x480` it wrote 320x224's screen start (Xst and Yst, B0H and C8H);
   now 256 - width / 4 and 256 - height / 4, the rule those four keep. Those modes aren't measured: our choice.
@@ -448,6 +468,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A disc of some 350 files or more in FILES builds on Windows** (`saturn_add_disc`, #1053): the command that copied them went
+  over the length Windows gives one.
 - **libjanus: a background read no longer costs a frame now and then** (`cd-block/read.h`, #982). The reads' timer
   interrupt is at level 15, as the V blank's, so a tick running as the blank came held its handler past the time VBE is
   read (#977), and the frame buffer change waited a field. A tick now lets the V-blank-in interrupt in. And no sector is begun that the DMAC
@@ -536,6 +558,16 @@ project by itself, and only lists the other entries of Changed and Removed.
   CPU's copy ran past the V-blank and slSynch never returned (#933).
 - `samples/hires`: the nearest polygons were missing, since the frame buffers changed before the VDP1 ended the list;
   the sample is in the variable interval. `hires_auto` and `hires_low_auto` keep the old one, as the control (#417).
+- **liblayer2d: a plane could be missing on the console when the CPU has a bank of the same VRAM** (`plane_banks`,
+  #1038). `cpu_banks` gave the CPU timings at which the other half of the VRAM (A0 and A1, B0 and B1) reads a screen,
+  and the console doesn't make that read. Those timings have no access now, in `plane_banks_work_out()` and so in
+  `plane_layer_set()`, and `plane_banks_check()` refuses a plan that gives them to the CPU. A set where no timing is
+  free in both halves is refused with `PLANE_BANKS_LACK_CPU`.
+- **libjanus: the same in `vdp2_access_place()` and in dbgio** (#1039). The placement gave the CPU all of the other half
+  of a divided VRAM, so the console made none of its reads: those timings have no access now, and
+  `VDP2_ACCESS_FILL_CPU` in `vdp2_access_vram_rows()` too. dbgio started after a program's planes put its reads where
+  VRAM-B0 gave the CPU the timing, and its text wasn't displayed: it takes others or stops with the assert it had
+  for no free timings, and `dbgio_flush` moves them if B0 takes them later. libsgl's patterns are the same.
 - A file read in pieces waited 131 ms for the drive at each piece on the console's drive: `read()`, and so `fread`,
   and libsgl's `GFS_Fread` take a file read in order in one trip (#1023). 610 KB in pieces of 10 KB: 10.6 s before,
   2.2 s now, what it takes in one go.

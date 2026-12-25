@@ -5,10 +5,11 @@
  *                  guards around it checked; one transfer of 7104 bytes through the frame's list; a queue's refusals
  *                  past 100000H; the queue's allocators; and vdp_dma_enqueue's answer for a list without room (#809).
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      15-12-2026
  *    Modified:     15-12-2026 (0.2.0: the list full, #809)
  *                  16-12-2026 (0.2.1: the log lines' functions in check.h)
+ *                  24-12-2026 (0.3.0: the list's table in the program's memory, #1025)
  *    Author:       Sebastian Toyos
  *
  *    The direct copies (#795) take the write address add value of their destination: 2 bytes on the B-bus, 4 in work
@@ -504,6 +505,10 @@ _part_big(void)
 	_region_check("direct 7104", true, BIG_V2_DIRECT, BIG_REGION_BYTES, BIG_GUARD, BIG_WRAP, _big_src);
 }
 
+/* #1025: the list's table in the program's memory, on dma_queue_table_align(GIVEN_ROOM)'s boundary */
+#define GIVEN_ROOM	32
+static scu_dma_xfer_t _given_table[GIVEN_ROOM] __aligned(512);
+
 /* #809: the frame's list full, or without room for every transfer of a split copy. vdp_dma_enqueue says whether it
  * queued the copy, and queues the whole of it or nothing. It masks interrupts for good, so the V-blank-in never runs
  * the list again: the copies queued here are never made (they would read past _big_src). Last part of main */
@@ -548,6 +553,25 @@ _part_enqueue_full(void)
 	const uint32_t before_huge = vdp_dma_count_get();
 	queued = _enqueue((void *)BIG_V2_ENQ, _big_src, SIZE_MAX);
 	_check(!queued && vdp_dma_count_get() == before_huge, "huge: refused", "count", vdp_dma_count_get());
+
+	/* #1025: the list in the program's own memory. A table with less room than what the list holds is refused, and one
+	 * with more takes what it holds, in its order, and the next request */
+	const uint32_t held = vdp_dma_count_get();
+	const uint32_t capacity = vdp_dma_capacity_get();
+	bool given = vdp_dma_table_set(_given_table, held - 1);
+	_check(!given && vdp_dma_count_get() == held && vdp_dma_capacity_get() == capacity, "table: refused",
+	    "capacity", vdp_dma_capacity_get());
+
+	given = vdp_dma_table_set(_given_table, GIVEN_ROOM);
+	_check(given && vdp_dma_count_get() == held && vdp_dma_capacity_get() == GIVEN_ROOM &&
+	    _given_table[0].dst == BIG_V2_ENQ && _given_table[0].len == 4, "table: taken", "count", vdp_dma_count_get());
+
+	queued = vdp_dma_xfer_enqueue((void *)BIG_V2_ENQ, _big_src, 8);
+	_check(queued && _given_table[held].len == 8, "table: next", "len", _given_table[held].len);
+
+	/* And back in the heap's, with what the program's memory held */
+	given = vdp_dma_capacity_set(GIVEN_ROOM + 1);
+	_check(given && vdp_dma_count_get() == held + 1, "table: left", "count", vdp_dma_count_get());
 }
 
 int

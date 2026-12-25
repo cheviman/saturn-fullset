@@ -490,10 +490,15 @@ extern void cpu_dmac_channel_wait(cpu_dmac_channel_t ch);
 
 /// @brief Memory copy using CPU-DMAC using @p ref channel.
 ///
+/// @details The channel copies longwords, so both addresses are multiples of 4. The last 1 to 3 bytes of a @p size
+/// that isn't one are the CPU's, written during the call, two of them as one 16-bit write (color RAM takes no 8-bit
+/// one: there @p size is even). A @p size of 0 copies nothing (#1042). The copy goes on after the call: what the cache
+/// holds of the destination is the caller's to purge.
+///
 /// @param     ch   The channel.
 /// @param[in] dst  The destination address to copy to.
 /// @param[in] src  The source address to copy from.
-/// @param     size The amount of bytes to clear.
+/// @param     size The amount of bytes to copy, any count.
 ///
 /// ### Example
 /// @code{.c}

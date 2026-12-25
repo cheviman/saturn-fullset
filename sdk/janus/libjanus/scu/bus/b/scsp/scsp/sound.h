@@ -3,9 +3,9 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
+ *    Modified:     25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -92,12 +92,12 @@
 #define SCSP_SOUND_E_OCT		0x0E	/* PLAY: the octave, -8 to 7, as a 16-bit two's complement */
 /// @brief Byte offset of the frequency number word in a command entry (0 to 1023).
 #define SCSP_SOUND_E_FNS		0x10	/* PLAY: the frequency number, 0 to 1023 */
-/// @brief Entry offset of the level word: TL 0-255 for PLAY/LEVEL, EFSDL 0-7 for EFFECT.
+/// @brief Entry offset of the level word: TL 0-255 for PLAY/LEVEL, EFSDL 0-7 for EFFECT, IMXL 0-7 for SEND.
 #define SCSP_SOUND_E_LEVEL		0x12	/* PLAY, LEVEL: the slot's TL, 0 (loudest) to 255; EFFECT: its
-						 * EFSDL, 0 (nothing) to 7 */
-/// @brief Entry offset of the pan word: DIPAN or EFPAN, 0 to 31.
+						 * EFSDL, 0 (nothing) to 7; SEND: its IMXL, the same */
+/// @brief Entry offset of the pan word: DIPAN or EFPAN, 0 to 31; ISEL, 0 to 15, for SEND.
 #define SCSP_SOUND_E_PAN		0x14	/* PLAY, LEVEL: the slot's DIPAN, 0 to 31; EFFECT: its EFPAN, 0 to
-						 * 31 */
+						 * 31; SEND: its ISEL, 0 to 15 */
 /// @brief Byte offset of the sample length high word (bits 31-16) in a STREAM entry.
 #define SCSP_SOUND_E_LENGTH_HI		0x16	/* STREAM: the sample's length in samples, bits 31-16 */
 /// @brief Byte offset of the sample length low word (bits 15-0) in a STREAM entry.
@@ -184,6 +184,10 @@
 #define SCSP_SOUND_OP_CHANGE		0x000C	/* the pitch, the level and place, or both, of up to
 						 * SCSP_SOUND_CHANGES_MAX slots, while they play or not: nothing is
 						 * keyed (#999) */
+/// @brief Command 0x000D: set a slot's IMXL and ISEL, how much of it goes into the DSP and by which input, #1019.
+#define SCSP_SOUND_OP_SEND		0x000D	/* the slot's IMXL and ISEL: how much of its sound goes into the DSP and
+						 * by which MIXS (ST-077-R2 p. 85). It stays: no play changes it
+						 * (#1019) */
 
 /* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the

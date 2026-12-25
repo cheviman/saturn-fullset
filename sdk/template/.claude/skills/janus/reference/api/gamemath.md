@@ -287,4 +287,6 @@ an operand.
 - `lcg_step(lcg)` — one step: S' = S × multiplier + increment (mod 2^32).
 - `lcg_steps(lcg, count)` — multiple steps.
 - `lcg_high_round(state)` — upper 16 bits rounded: `(S + 0x8000) >> 16`.
+- `lcg_unit_round(state)` — the same with the carry kept: a 16.16 value from 0 to 1.0, both ends in.
+- `lcg_unit_next(lcg)` — `lcg_unit_round` of the state, then one step.
 - `lcg_next(lcg)` — read rounded upper half, then step.

@@ -2,9 +2,9 @@
  *    Name:         crash-internal.h
  *    Description:  What happens when a program fails on either SH-2 (#25, #368): an exception, a failed assert or
  *                  abort(). Its report, the hand-off of the slave's to the master, its text and its screen.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     24-12-2026 (0.2.0: the symbols' reader only in a program with symbols, #1033)
  *    Author:       Sebastian Toyos
  *
  *    The CPU that fails writes its report (the registers and the addresses of its frames) and sends its text
@@ -100,6 +100,15 @@ extern void __crash_init(bool nmi);
 /// Puts the NMI's entry in the master's vector table, ahead of the one it had, which gets the NMIs that aren't a
 /// crash's.
 extern void __crash_nmi_set(void);
+
+/// The symbols' reader (jsym.c) is in a program with symbols and in no other (#1033): a weak reference takes nothing out
+/// of the archive, and the build of a program that will have its table asks for JSYM_LINK_SYMBOL (saturn.cmake,
+/// build.post.bin.mk). __crash_symbols_open says no when it isn't there, and nothing calls it with no table.
+#pragma weak jsym_sum
+#pragma weak jsym_open
+#pragma weak jsym_where
+#pragma weak jsym_inline
+#pragma weak jsym_rule
 
 /// The program's symbol table, or false with why in *reason: the program has none, its size was overwritten (past
 /// the end of high work RAM, or not a multiple of JSYM_EMBED_ALIGN, #410), or the table was.

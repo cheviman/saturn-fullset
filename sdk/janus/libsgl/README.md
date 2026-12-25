@@ -2,9 +2,12 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.31.0
+	Version:      0.33.0
 	Created:      28-11-2026
-	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
+	Modified:     25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040;
+	              the rotation tables only with a rotation screen on, #1041; 0.33.0: slScrMatSet with a
+	              coefficient table, #947)
+	              07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
@@ -177,7 +180,7 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`, `vdp2_scrn_rotation_bank_set` (new, #615, #614) | KTCTL's and KTAOF's bytes as #380's rule gives them; `vdp2_scrn_rotation_coeff_params_set` writes KTCTL from a whole parameter set. Ours writes the parameter's fields and offset from the place in VRAM and gives KAst, the rest an exception (the #615 rows below) |
 | slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | `vdp2_scrn_rotation_table_read`, `vdp2_scrn_rotation_table_init`, `vdp2_scrn_rotation_table_address_set`, `vdp2_scrn_rotation_matrix_center_set` (the translation from the center SGL keeps beside the tables, #825; `vdp2_scrn_rotation_matrix_set` counts from the table's Cx and Cy, #615), gamemath's `fix16_screen_plane.h` | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM. Ours fills the tables, RPTA and the matrix, and gamemath gives the exact ramp; SGL's rounding, whole address and half screen are exceptions |
 | slMakeKtable | `vdp2_fields_coeff_perspective` (new, #615) | the coefficient table written to VDP2 VRAM during the call (#380). Ours gives 128 / n to the nearest; SGL's rounded down is an exception |
-| slScrAutoDisp | `vdp2_access_setup_get`, `vdp2_access_row_place`, `vdp2_access_vram_rows`, `vdp2_access_cycp_write` (new, #616), `vdp2_regs_field_set` | SGL's choice of cycle patterns (scroll.md, #522, #531) within the VDP2's access limits (`vdp2/access.h`) is Janus's placement, `vdp2_access_place` its whole call; SGL's two other choices are its options, SGL's errors the exceptions below |
+| slScrAutoDisp | `vdp2_access_setup_get`, `vdp2_access_bitmap_halves`, `vdp2_access_halves_read`, `vdp2_access_halves_place`, `vdp2_access_halves_fill`, `vdp2_access_cycp_write` (#616, by bank since #1040), `vdp2_regs_field_set` | SGL's choice of cycle patterns (scroll.md, #522, #531, #934) within the VDP2's access limits (`vdp2/access.h`) is Janus's placement by bank, `vdp2_access_place_data` its whole call; where each screen's data is comes from the program's last slMapNbg, slPageNbg and slBitMapNbg, SGL's other choices are options, SGL's errors the exceptions below |
 
 ### Every write through Janus (#581)
 
@@ -239,16 +242,18 @@ functions' own runs, then, from #614, in the runs of the files of several functi
 | slBitMapNbg0, slBitMapNbg1, slBitMapRbg0 | `vdp2_scrn_bitmap_map_offset_set`: the place over 20000H (Bit Map Pattern, p. 95) | the map offset from the whole address's bits 20 to 17, all four bits; RBG0's MPOFR the whole address from bit 17 on | 8, 8, 145; mixed 29, 53, 159 and kept 2, 2, 4 |
 | slScrScaleNbg0, slScrScaleNbg1 | `vdp2_fields_reduction_step`: 2^32 / scale cut toward zero, the nearest that fits past 32 bits (5.2, p. 120-121) | none: SGL's step is the same in every state | 0 |
 | slRparaInitSet | `vdp2_scrn_rotation_table_init` (the plane as it is, centered, KAst to dKAx kept) and `vdp2_scrn_rotation_table_address_set` (RPTA from the place in words, p. 159) | RPTAU and RPTAL the CPU's whole address in words, all 32 bits | 4 |
-| slScrMatSet | `vdp2_scrn_rotation_matrix_center_set` (A to F, Mx and My the translation less the kept center, p. 147, #825); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, in 32 bits, its quotients saturated and by 0 by the dividend's sign (#541) | 1078 |
+| slScrMatSet | `vdp2_scrn_rotation_matrix_center_set` (A to F, Mx and My the translation less the kept center, p. 147, #825); gamemath's `fix16_screen_plane_ramp_calc`, the exact ramp | q = (W \|x\| + H \|y\|) / 511 rounded down first, in 32 bits, its quotients saturated and by 0 by the dividend's sign (#541) | 1190 |
+| slScrMatSet, a coefficient table without K_FIX (#947) | gamemath's `fix16_screen_plane_depth_calc`, `_scale_start` and `_scale_next`, the plane's scale at 512 depths over the screen, in Janus's `vdp2_fields_coeff_scale` or `_scale_word` (Figure 6.7, p. 165) | the depths' step rounded down; a scale past the coefficient's bits keeps its low ones, where Janus's dot is transparent | 105, 44 |
+| slScrMatSet, a coefficient table with K_FIX (#947) | gamemath's `fix16_screen_plane_shift_calc` (numbers below 4096 and the matrix below 4.0, SGL's sizes) and `_table_ramp_calc`, each number to the nearest | a shift of -1 as 0; the reciprocal rounded down before the products | 20, 921 |
+| slScrMatSet, a coefficient table (#947) | `vdp2_fields_coefficient_number` for KAst's base; the depth with tz at -32768.0 on its own side | the base counted in 2-word coefficients with 1-word ones too; tz at 80000000H as above 0 with its size below 0 | 178, 11 |
 | slScrMatSet | as above | half the width and height at 640 and 704 dots (Sebas's ruling of 09-12-2026; //? whether the VDP2 reads RBG0's dots at half rate there, a console probe proposed) | 55 of 198 in scroll.md's #380 run, no record in spec/ |
 | slScrMatConv | slInversMatrix, then gamemath's `fix16_screen_plane_mirror_z` | none | 0 |
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`: KTCTL's bits 4 to 0 and RxKTAOS for the parameter, KAst (6.4, p. 165-169); `vdp2_scrn_rotation_bank_set` with `VDP2_SCRN_BANK_MOVE` for the mode's bit 5, SGL's choice | KTCTL's byte cleared and the mode ORed over it, bits 7 to 5 and for A all 16 bits | 1885, 1813 |
 | slKtableRA, slKtableRB | as above | KTAOF's byte cleared past its 3 bits | 538, 538 |
 | slKtableRA, slKtableRB | as above | RxKTAOS from the CPU's whole address: only an address outside VRAM differs | 17, 0 |
 | slMakeKtable | `vdp2_fields_coeff_perspective`: 128 / n to the nearest, within half a unit of 1/65536, and the line color 127 - (n + 6) / 8 (Figure 6.7) | 800000H / n rounded down: a unit lower in 8146 of the 16382 | 2 (both tables' SHA-256) |
-| slScrAutoDisp | Janus's placement (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); VRAM-A NBG2 and NBG3, VRAM-B NBG0 and NBG1, VRAM-B's row in its second half when it is split and a split bank's free timings F as SGL fills them (SGL's choices, the F a choice by Sebas's ruling of 09-12-2026; `VDP2_ACCESS_ROW_IN_SECOND` and `VDP2_ACCESS_FILL_NO_ACCESS`) | with eight timings, VRAM-B's character read may also take T3 after its pattern name read in T0 | 1004 |
-| slScrAutoDisp | as above | a timing a read leaves keeps its code: reads no screen needs | 800 |
-| slScrAutoDisp | as above | VRAM-B's row in CYCB1 also when the bank isn't split, where the VDP2 reads CYCB0 (p. 33) | 4416 |
+| slScrAutoDisp | Janus's placement by bank (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, in the bank its data is in, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, NBG0 and NBG1 any after one in T0 (p. 33, `vdp2_access_after_t0_free_get`), the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); a split bank's free timings F as SGL fills them (a choice by Sebas's ruling of 09-12-2026, `VDP2_ACCESS_FILL_NO_ACCESS`) | a timing a read leaves keeps its code: reads no screen needs | 854 |
+| slScrAutoDisp | as above | the reads of data in a VRAM's second half in that half's register also when the VRAM isn't split, where the VDP2 reads it whole through the first's (p. 33) | 4491 |
 | slScrAutoDisp | `vdp2_regs_field_set` with BGON's display enables, bits 5 to 0 (p. 48) | BGON's low byte the argument's whole, bits 7 and 6 too | 408 |
 
 The bank a rotation screen's data is in is the caller's to say (`vdp2_scrn_rotation_bank_set`): `VDP2_SCRN_BANK_KEEP`,
@@ -282,6 +287,9 @@ py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Jan
 py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers for; one control)
 py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
+py sdk/tests/sgl_entries.py <reference>         (its controls run with it)
+py sdk/tests/sgl_onchip.py <reference>          (its controls run with it)
+py sdk/tests/sgl_random.py <reference>          (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
 py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
 py sdk/tests/sgl_model.py <reference>           (and --control)
@@ -289,6 +297,8 @@ py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it ne
 py sdk/tests/sgl_cdc.py <reference>             (its controls run with it)
 py sdk/tests/sgl_sound.py <reference>           (its controls run with it)
 py sdk/tests/sgl_level.py <reference>           (its control runs with it)
+py sdk/tests/sgl_rotation_copy.py <reference>   (its control runs with it)
+py sdk/tests/sgl_effect.py <reference>          (its control runs with it)
 py sdk/tests/srl_link.py <reference> --srl <SaturnRingLib checkout> --boot   (and --control files)
 ```
 
@@ -337,13 +347,13 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | system | 15 | 15 | slSynch's own `//?` are #257's; the SMPC's writes of a frame and of slInitSystem's call are SGL's (#486); the level-1 DMA's table isn't in the spec (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
-| scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
-| sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
+| scroll | 62 | 62 | none: slScrAutoDisp by #522's and #934's rule (#531, #1040) |
+| sprite | 4 | 4 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 15 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy, slNearClipFlag) | slSetAmbient and slSetFlatColor; a lit face with a texture in CL64Bnk and CL128Bnk isn't measured (`//?`, #508) |
-| peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
+| peripheral | 11 | 11 | measured (peripheral.md, #250, #948); SMPC_SETMEM and SMPC_SETTIM are refused, a stated difference: they write the console's own settings and clock |
 | cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
-| sound | 15 | 15 | none; SND_MoveData and SND_ChgEfct take data for Sega's driver and leave it (`SGL exception:`); the values of SGL's analysis with sound aren't measured (`//?`, #1004), ours are the samples' mean absolute value |
+| sound | 15 | 15 | none; SND_MoveData moves the DSP's effects, which SND_ChgEfct runs, and leaves the data for Sega's driver (`SGL exception:`); the analysis's levels are the mean of every sample, where SGL's follow one in some 700, and its bands are each side's own (`SGL exception:`, #1052) |
 | cinepak | 19 | 19 | none; the sound at another speed (CPK_SetSpeed's third argument) isn't measured and there is none (`//?`) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
@@ -379,8 +389,8 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
     SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
     argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
-    by the DMA above; the rotation tables at every V-blank-in; slIntFunction's function at mask 0 and then 0080 to
-    the SCU's IST; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
+    by the DMA above; the rotation tables at each V-blank-in with RBG0 or RBG1 on (#1041); slIntFunction's function at mask 0 and then a
+    V-blank-out that waited for it; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
     slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
     checks each option of the frame on the native, and a control for each.
     slInitSystem's state is Janus's `first_state_set` (`kernel/sys/first-state.h`, #584) with SGL's description:
@@ -434,18 +444,21 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
     `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (the frame's step
-    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0, then 0080 to the SCU's
-    IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
+    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0; a V-blank-out
+    that came during it is taken at its end (`after_pass`, #1045), and slInitSystem clears one given before it. SGL's IMS
+    and IST writes aren't made (docs/decisions.md, #1045); `sgl_system.py` replays `records/intf.txt`'s runs, and its controls
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
-    `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
+    `--control intf_early` (the one given before slInitSystem kept) and `--control intf_pass` (the V-blank-out held
+    until the handler's end) must fail.
     The frame's INTBACK (#486) is Janus's `smpc_peripheral` with SGL's IREGs (`smpc_peripheral_intback_set`: 00, 08,
     F0; the first one with the status, as system.md's), after slIntFunction's function, or at the V-blank-out when it
     leaves no time for it (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
     and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail) and compares every SMPC write
     of a frame and of slInitSystem's call with system.md's (`--control smpc` must fail). `slSlaveFunc` is a slave job
     of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
-    `slDMACopy` and `DMA_ScuMemCopy` purge the cache of what they wrote (#938), as Janus's calls leave to the program:
-    `sgl_dma.py` reads it through the cache, and its control (`--control nopurge`) must read old values.
+    `slDMACopy` copies the exact count (#1042) and purges the whole cache at the call, and `DMA_ScuMemCopy` neither
+    purges nor waits, as SGL's (#981): `sgl_dma.py` replays both records, and its controls (`--control nopurge`,
+    `rounded` and `scupurge`) must fail.
     `SYS_CheckTrack` and `SYS_Exit` are Janus's `cd_block_cdda_track_cue` and `cd_block_cd_player_exit` (#561):
     `sgl_sys.py` reads their CD block commands on the native (`--control cue` must fail).
     A second window's user clipping and local coordinates commands get the words the VDP1 doesn't read as sprite.md
@@ -459,15 +472,18 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     V-blank's copy: 25570 states in 69 runs (08-12-2026, Windows), #270's 5928 of 5928 among them, with no
     difference. Round 2's lines keep what the ones before them left, which 28-11's drafts of six functions hadn't
     taken into account (`scroll.c`'s header). The rotation parameter functions (#521): slRparaInitSet, slCurRpara,
-    slScrMatSet (records/slScrMatSet.txt's 480 tables; the one past 2^31 without KAst, dKAst and dKAx), slScrMatConv
+    slScrMatSet (records/slScrMatSet.txt's 480 tables and records/slScrMatSet_wrap.txt's; with a coefficient table,
+    records/scroll_ktable.txt's 1060, its coefficients too, #947), slScrMatConv
     (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
     and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
     round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule
-    broken in each, which must fail. slScrAutoDisp (#531): both of its records, every line from the base state in the
+    broken in each, which must fail. slScrAutoDisp (#531): its two old records, every line from the base state in the
     resolution it names, forward and reversed, its return and all 144 registers; the cycle patterns' rule is SGL's
-    choice within the VDP2's limits, which are Janus's `vdp2/access.h`; `--controls` runs nine broken copies of it,
-    each of which must miss as many lines as scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38): since
-    #616 five of `scroll.c` and four of Janus's `vdp2_access.c`, where the rule is (`--janus`).
+    choice within the VDP2's limits, which are Janus's `vdp2/access.h`; and records/slScrAutoDisp_places.txt (#1040), 754 calls with
+    each screen's data in any bank, in its programs' order. `--controls` runs 14 broken copies of it, of `scroll.c`
+    or of Janus's `vdp2_access.c`, where the rule is (`--janus`): nine must miss as many of the old records' lines as
+    scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38) and four as many of the 619 random layouts (547,
+    501, 576 and 96).
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's
@@ -572,19 +588,24 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   - **peripheral** (`smpc.c`, `peripheral.c`, #932): the ten port functions are Janus's `smpc/port.h`, and
     slRequestCommand its `smpc_smc_queue` (before the next frame's INTBACK) or `smpc_smc_send` (after
     slIntBackCancel). What is SGL's here is when a call is refused: the directions and the selects while the INTBACK
-    goes on, SMPC_WAIT too. `Smpc_Peripheral` and `Smpc_Status` are filled at the end of each INTBACK
-    (`smpc_peripheral_intback_t`'s `complete`), and only a program that reads one links the code. `py
+    goes on, SMPC_WAIT too. `Smpc_Peripheral` is filled in the V-blank-in that sends a slSynch interval's INTBACK, from
+    the one before it (`smpc_peripheral_intback_t`'s `due`), and `Smpc_Status` as soon as an INTBACK has the status
+    (`status_ready`), #948; only a program that reads one links the code. `py sdk/tests/sgl_entries.py <reference>`
+    replays records/smpc_entries.txt's inputs and smpc_commands.txt's plans: the entries slSynch by slSynch, the
+    commands of each frame and what each call returned; its six controls must fail. `py
     sdk/tests/sgl_smpc.py <reference>` makes records/smpc_ports.txt's calls on the native and finds each one's
     register accesses, return and following COMREG writes as the record has them, 330 of 330, then reads two pads, a
     multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
-    must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
+    must fail. Not as SGL does (docs/decisions.md, #948): EXLE is written only with a gun in the port; the guns work with
+    an interval of 1 too; and all the commands that wait go in one V-blank, where SGL sends one or all by the FRC.
   - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
     by its `cd_block_sectors_read`, an open file's by its `cd_block_ahead_read`, so a file read in pieces is one trip of
     the drive (#1023); the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
-    <reference>` prints records/gfs.txt's and gfs2.txt's lines on a disc of the same files, 420 of 420 equal; its fifteen
-    controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
+    <reference>` prints records/gfs.txt's, gfs2.txt's and gfs3.txt's lines on a disc of the same files, 487 of 487
+    equal, with 1 to 25 files in GFS_Init and the drive's door open (#948); its nineteen controls, each without a
+    function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
     aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's
-    exception: a file closed twice counts twice.
+    exceptions: a file closed twice counts twice, and a GFS_Load that gives GFS_ERR_OFS leaves one file less to open.
   - **Gouraud shading** (`polygon.c`, #933): slPutPolygonX's light works out the colors of its faces with UseGouraud, by
     libmic3d's `model_gouraud_t` (`mic3d/model_draw.h`), in the program's table, and slGouraudTblCopy sends it to VDP1
     VRAM. `py sdk/tests/sgl_gouraud.py <reference>` draws records/gouraud.txt's 260 drawings on the native and finds
@@ -604,7 +625,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     sdk/tests/sgl_cdc.py <reference>` makes records/cdc.txt's calls on the native, with its two audio tracks: the words
     written to the CD block, the returns and the drive's state after each, 95 of 95.
   - **sound** (`snd.c`, `pcm.c`, #935): on Janus's driver, which the program embeds with `saturn_add_sound_driver()`: the
-    driver, the map and PCM_Work a program gives are Sega's or for Sega's and aren't read. slPCMOn's sounds are Janus's
+    driver and PCM_Work a program gives are Sega's or for Sega's and aren't read, nor the map's addresses. slPCMOn's sounds are Janus's
     `scsp_sound_pcm_t`, fed in every V-blank. `py sdk/tests/sgl_sound.py <reference>` makes records/pcm.txt's and
     snd.txt's calls on the native, 66 of 66 lines (the returns, the slots' pitch, level and pan, the CD's levels and
     pans), and finds every sample of four sounds in the audio; its controls, one without each function, must fail. Not as
@@ -613,5 +634,18 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     return true, where SGL leaves an address. The rule from level and pan to the registers is the one that gives all of
     the record's values, and which half of a stereo sound is the left one is deduced (`//?`).
     The analysis (SND_StartVlAnl) is Janus's meter in the SCSP's DSP (`scsp/cd_level.h`, #1005), with three bands of each
-    side, 150, 1000 and 5600 Hz, over 16 ms. `py sdk/tests/sgl_level.py <reference>` measures sines of known level and
-    frequency, different in each channel, against the arithmetic; its control never starts the analysis.
+    side, round 150, 1000 and 5600 Hz. As SGL's (snd_analysis.txt): `high` is the band of the low notes and `low` that of
+    the high ones, a level halves every 16 ms in silence, and a stop leaves the levels as they were. Not as SGL's: ours are
+    the mean of every sample and SGL's looks at one in some 700, so with music SGL's jump from update to update and reach
+    higher (11,500 to 16,700 on a track where ours reach 8,200); a meter made for SGL's most comes out lower here.
+    `py sdk/tests/sgl_level.py <reference>` measures sines of known level and frequency, different in each channel, against
+    the arithmetic, and the fall and the stop against SGL's; its control never starts the analysis.
+    A DSP effect of the program's own runs (SND_MoveData, SND_ChgEfct, #1019), over Janus's `scsp/dsp.h`. The program gives
+    its area map, of which libsgl reads the effects' numbers and the size of the ring buffer's area, which says what runs;
+    where they are in sound RAM is Janus's driver's to say, and it takes the ring's area once the first effect runs. How a
+    slot is sent to the DSP and the effect to the output isn't measured with SGL, so they are Janus's calls,
+    `scsp_sound_dsp_send_set` and `scsp_sound_dsp_return_set`, which work on slPCMOn's slots (0 and 1, 2 and 3): without them
+    the effect runs unheard, as with SGL. While the CD's sound is analysed the DSP is the analysis's; the effect chosen
+    before or meanwhile runs from SND_StopVlAnl on. `py sdk/tests/sgl_effect.py <reference>` makes snd_data.txt's 10 moves
+    and 281 effects again, 184 of them loaded and 97 not, as in the record, and hears two echoes on slPCMOn's sounds, sample
+    by sample; its control never calls SND_ChgEfct.

@@ -3,9 +3,10 @@
  *    Description:  Janus's vdp_frame (#582): the count, the wait and the V-blank steps of each option, made in phases
  *                  that sdk/tests/vdp_frame.py runs on the native emulator and judges from what this program prints
  *                  on the SCI and from the bus events of the hand-over phases
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     24-12-2026 (0.2.0: phase 14, the registers with regs_each, #933)
+ *    Modified:     25-12-2026 (0.3.0: phases 15 and 16, the rotation tables with a rotation screen on and off, #1041)
+ *                  24-12-2026 (0.2.0: phase 14, the registers with regs_each, #933)
  *    Author:       Sebastian Toyos
  *
  *    The phases, in order (the numbers are what the lines print):
@@ -19,7 +20,9 @@
  *            interlaced rule with double-density interlace in the shadow, and two waits called inside the V blank;
  *      11-13 the rotation tables (R1 to R3): at every V-blank-in, with the registers, never;
  *      14    the registers with regs_each and no frame ended (R4), seen by the rotation tables that go with them;
- *      15    the registers' DMA with and without its wait, the SCU's DMA status read right after each.
+ *      15-16 the rotation tables by VDP_FRAME_ROTATION_SHOWN (R5 and R6): with RBG0 on in the shadow, and with
+ *            the four normal screens on and no rotation screen;
+ *      17    the registers' DMA with and without its wait, the SCU's DMA status read right after each.
  *
  *    The readings are kept in work RAM and printed at the end: printing between frames takes V-blank-ins.
  */
@@ -60,6 +63,10 @@
 #define TEST_ROT_VRAM		VDP2_VRAM_ADDR(3, 0x1FF00)
 /* What the first longword holds before a phase: no k of the script. */
 #define TEST_ROT_SENTINEL	0x5A5A5A5AUL
+
+/* BGON's display enables of R5 and R6 (ST-058-R2 4.1, p. 48): R0ON, bit 4; N0ON to N3ON, bits 0 to 3. */
+#define TEST_BGON_RBG0		0x10
+#define TEST_BGON_NBGS		0x0F
 
 /* The registers' DMA level, Janus's commit's (vdp_sync.c). */
 #define TEST_REGS_LEVEL		2
@@ -335,7 +342,14 @@ main(void)
 	/* R4: frames of 2 fields, the first and the last of them late, the registers whether a frame ended or not. */
 	_rotation(14, 2, VDP_FRAME_ROTATION_WITH_REGS, true, _script_each, sizeof(_script_each));
 
-	/* 15: the registers' DMA, waited for and not, the level's status right after. */
+	/* R5 and R6: the rotation tables only with a rotation screen on. */
+	vdp2_regs_field_set(BGON, VDP2_FIELDS_BGON_ON, 0, TEST_BGON_RBG0);
+	_rotation(15, 1, VDP_FRAME_ROTATION_SHOWN, false, _script_rotation, sizeof(_script_rotation));
+	vdp2_regs_field_set(BGON, VDP2_FIELDS_BGON_ON, 0, TEST_BGON_NBGS);
+	_rotation(16, 1, VDP_FRAME_ROTATION_SHOWN, false, _script_rotation, sizeof(_script_rotation));
+	vdp2_regs_field_set(BGON, VDP2_FIELDS_BGON_ON, 0, 0);
+
+	/* 17: the registers' DMA, waited for and not, the level's status right after. */
 	vdp_frame_regs_send(VDP_FRAME_REGS_DMA, TEST_REGS_LEVEL, true);
 	const uint32_t waited = MEMORY_READ(32, SCU(DSTA)) & TEST_DSTA_LEVEL2;
 

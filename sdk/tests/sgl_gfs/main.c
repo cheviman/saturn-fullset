@@ -1,11 +1,13 @@
 /**
  *    Name:         main.c
- *    Description:  The GFS functions on libsgl (#932, #933): two programs (SGL_GFS_PROGRAM), which make the calls of
- *                  spec/sgl/records/gfs.txt and of gfs2.txt and print what they gave in those records' words.
- *                  sdk/tests/sgl_gfs.py compares the lines
- *    Version:      0.2.0
+ *    Description:  The GFS functions on libsgl (#932, #933, #948): the programs (SGL_GFS_PROGRAM) that make the calls
+ *                  of spec/sgl/records/gfs.txt (1), of gfs2.txt (2) and of gfs3.txt (3, and 4 to 6 the ones that open
+ *                  the drive's door) and print what they gave in those records' words. sdk/tests/sgl_gfs.py compares
+ *                  the lines
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.2.0: the folders, GFS_Fread, GFS_Seek and what they need, #933)
+ *    Modified:     25-12-2026 (0.3.0: how many files can be open and the drive's door, #948);
+ *                  24-12-2026 (0.2.0: the folders, GFS_Fread, GFS_Seek and what they need, #933)
  *    Author:       Sebastian Toyos
  *
  *    A control (CONTROL_<name>) replaces one function by nothing: its lines must differ then, and only that says they
@@ -72,6 +74,7 @@
 #define GFS_GetDirInfo(i, d)	((void)(i), (void)(d), 0)
 #endif
 
+#if SGL_GFS_PROGRAM <= 2
 /* The records' own: 4 files for GFS_Init, a table of 24 names, and the byte the buffer holds before a read. */
 #define TEST_OPEN_MAX		4
 #define TEST_ENTRIES		24
@@ -718,6 +721,199 @@ calls(void)
 	printf("GFS_GetFileInfo(h, &a, NULL, &c, NULL): a %ld c %ld\n", (long)id, (long)size);
 	GFS_Close(handle);
 }
+#endif
+#else /* SGL_GFS_PROGRAM: gfs3.txt */
+
+/* The records' own: a table of 24 names, the files GFS_Init is asked for, 1 to 25, the 4 of the other parts, and the
+ * bytes the work area and the buffer hold before. */
+#define TEST_ENTRIES		24
+#define TEST_OPEN_LAST		25
+#define TEST_OPEN_ROOM		24
+#define TEST_OPEN_MAX		4
+#define TEST_WORK_FILL		0xA5
+#define TEST_FILL		0x5A
+#define TEST_SECTOR		2048
+#define TEST_WHOLE		5000
+#define TEST_BYTES_SHOWN	8
+/* The drive's state in the status byte, and the fields the door has to open. */
+#define TEST_STATE		0x0F
+#define TEST_DOOR_FIELDS	600
+
+static GfsDirTbl _table;
+static GfsDirName _names[TEST_ENTRIES];
+static uint32_t _work[GFS_WORK_SIZE(TEST_OPEN_ROOM) / sizeof(uint32_t)];
+static uint8_t _buffer[4 * TEST_SECTOR] __aligned(4);
+
+static int32_t
+name_to_id(const char *name)
+{
+	return GFS_NameToId((int8_t *)(uintptr_t)name);
+}
+
+static int32_t
+init_names(int32_t open_max)
+{
+	GFS_DIRTBL_TYPE(&_table) = GFS_DIR_NAME;
+	GFS_DIRTBL_DIRNAME(&_table) = _names;
+	GFS_DIRTBL_NDIR(&_table) = TEST_ENTRIES;
+
+	return GFS_Init(open_max, _work, &_table);
+}
+
+#if SGL_GFS_PROGRAM == 3
+/* How many times a file opens until NULL, all left open. */
+static int32_t
+open_until_null(GfsHn *handles)
+{
+	const int32_t id = name_to_id("A5000.BIN");
+	int32_t opened = 0;
+
+	while ((opened < TEST_OPEN_ROOM) && ((handles[opened] = GFS_Open(id)) != NULL)) {
+		opened++;
+	}
+
+	return opened;
+}
+
+static void
+numbers(void)
+{
+	static GfsHn handles[TEST_OPEN_ROOM];
+
+	for (int32_t n = 1; n <= TEST_OPEN_LAST; n++) {
+		(void)memset(_work, TEST_WORK_FILL, sizeof(_work));
+
+		const int32_t entries = init_names(n);
+
+		if (entries < 0) {
+			printf("GFS_Init(%ld) -> %ld\n", (long)n, (long)entries);
+			continue;
+		}
+
+		const int32_t opened = open_until_null(handles);
+		const int32_t id = name_to_id("A5000.BIN");
+		const int32_t none_free = GFS_Load(id, 0, _buffer, TEST_SECTOR);
+		const int32_t last = GFS_Fread(handles[opened - 1], 1, _buffer, TEST_SECTOR);
+
+		GFS_Close(handles[0]);
+
+		const int32_t one_free = GFS_Load(id, 0, _buffer, TEST_SECTOR);
+		uint32_t written = sizeof(_work);
+
+		while ((written > 0) && (((const uint8_t *)_work)[written - 1] == TEST_WORK_FILL)) {
+			written--;
+		}
+		printf("GFS_Init(%ld) -> %ld, open at once %ld, GFS_Load with them open -> %ld, ", (long)n, (long)entries,
+		    (long)opened, (long)none_free);
+		printf("with one closed -> %ld, GFS_Fread of the last -> %ld, ", (long)one_free, (long)last);
+		printf("work written up to byte %lu of %lu\n", (unsigned long)written, (unsigned long)GFS_WORK_SIZE(n));
+	}
+}
+
+static int32_t
+one_call(uint32_t which)
+{
+	switch (which) {
+	case 1:
+		return GFS_Load(name_to_id("A5000.BIN"), 0, _buffer, TEST_WHOLE);
+	case 2:
+		return GFS_Load(name_to_id("A5000.BIN"), -1, _buffer, TEST_SECTOR);
+	case 3:
+		return GFS_Load(name_to_id("A5000.BIN"), 100, _buffer, TEST_SECTOR);
+	case 4:
+		return GFS_Load(name_to_id("A5000.BIN"), 0, _buffer, 0);
+	case 5:
+		return GFS_Load(-1, 0, _buffer, TEST_SECTOR);
+	case 6:
+		return GFS_Load(99, 0, _buffer, TEST_SECTOR);
+	case 7:
+		return GFS_Load(name_to_id("DIR1"), 0, _buffer, TEST_SECTOR);
+	case 8:
+		return (GFS_Open(-1) != NULL) ? 1 : 0;
+	case 9:
+		return (GFS_Open(99) != NULL) ? 1 : 0;
+	case 10:
+		return GFS_Load(name_to_id("C0.BIN"), 0, _buffer, TEST_SECTOR);
+	default:
+		return 0;
+	}
+}
+
+static void
+calls(void)
+{
+	static const char * const names[] = {
+		"nothing", "GFS_Load, 5000 bytes", "GFS_Load, ofs -1", "GFS_Load past the end", "GFS_Load, size 0",
+		"GFS_Load(-1)", "GFS_Load(99)", "GFS_Load of a folder", "GFS_Open(-1)", "GFS_Open(99)",
+		"GFS_Load of an empty file"
+	};
+	GfsHn handles[TEST_OPEN_ROOM];
+
+	numbers();
+
+	for (uint32_t i = 0; i < (sizeof(names) / sizeof(names[0])); i++) {
+		(void)init_names(TEST_OPEN_MAX);
+
+		const int32_t returned = one_call(i);
+
+		printf("%s -> %ld, then open at once %ld\n", names[i], (long)returned, (long)open_until_null(handles));
+	}
+}
+#else /* the door */
+static uint32_t
+drive_state(void)
+{
+	cd_block_status_t status;
+
+	return (cd_block_cmd_status_get(&status) == 0) ? (status.cd_status & TEST_STATE) : 0xFFFFFFFF;
+}
+
+static void
+load_print(int32_t id)
+{
+	(void)memset(_buffer, TEST_FILL, sizeof(_buffer));
+	printf("A5000.BIN -> %ld\n  first bytes:", (long)GFS_Load(id, 0, _buffer, TEST_SECTOR));
+	for (uint32_t i = 0; i < TEST_BYTES_SHOWN; i++) {
+		printf("%02X", _buffer[i]);
+	}
+	printf("\n");
+}
+
+static void
+calls(void)
+{
+	printf("before drive status=%08lX\n", (unsigned long)drive_state());
+	printf("GFS_Init(4) -> %ld\n", (long)init_names(TEST_OPEN_MAX));
+
+	const int32_t id = name_to_id("A5000.BIN");
+
+	load_print(id);
+
+	const GfsHn handle = GFS_Open(id);
+
+	printf("GFS_Fread before -> %ld\n", (long)GFS_Fread(handle, 1, _buffer, TEST_SECTOR));
+
+	(void)cd_block_cmd_tray_open(0);
+	for (uint32_t i = 0; (i < TEST_DOOR_FIELDS) && (drive_state() != CD_STATUS_OPEN); i++) {
+		slSynch();
+	}
+	printf("tray open drive status=%08lX\n", (unsigned long)drive_state());
+
+#if SGL_GFS_PROGRAM == 4
+	load_print(id);
+	printf("again\n");
+	load_print(id);
+#elif SGL_GFS_PROGRAM == 5
+	printf("GFS_Fread -> %ld\n", (long)GFS_Fread(handle, 1, _buffer, TEST_SECTOR));
+	printf("GFS_Tell -> %ld\n", (long)GFS_Tell(handle));
+	printf("GFS_Open %s\n", (GFS_Open(id) == NULL) ? "NULL" : "a handle");
+#else
+	printf("GFS_Init -> %ld\n", (long)init_names(TEST_OPEN_MAX));
+	printf("GFS_NameToId -> %ld\n", (long)name_to_id("A5000.BIN"));
+#endif
+	printf("after drive status=%08lX\n", (unsigned long)drive_state());
+}
+#endif
 #endif
 
 int

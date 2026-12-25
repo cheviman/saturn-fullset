@@ -5,9 +5,13 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.9.0
+Version:      0.11.0
 Created:      28-11-2026
-Modified:     24-12-2026 (0.9.0: gamemath's own sources over sdk/host, #960),
+Modified:     25-12-2026 (0.11.0: records/scroll_ktable.txt whole, slScrMatSet with a coefficient table, and
+              the broken copies scroll.md counts over it, #947),
+              25-12-2026 (0.10.0: records/slScrAutoDisp_places.txt whole, each screen's data in any bank, and the
+              broken copies scroll.md counts over it, #1040),
+              24-12-2026 (0.9.0: gamemath's own sources over sdk/host, #960),
               15-12-2026 (0.8.1: the controls on slScrMatSet's center by Janus's two calls, #825),
               15-12-2026 (0.8.0: records/slScrMatSet.txt's 480 tables whole, line 385's KAst, dKAst and dKAx among
               them, and records/slScrMatSet_wrap.txt's 639 and its center, written into SGL's copy; the controls on
@@ -46,11 +50,14 @@ ones before it left:
   slRparaInitSet, slCurRpara, slKtableRA/RB, slMapNbg2, slColOffsetAUse/BUse, and the numbers past 11FH of
   slBMPalette, slColRate, slPriority and slZoomMode, which must write nothing outside SGL's copy (guard words
   around it, sgl_internal.h); slMakeKtable's table against the SHA-256 scroll.md gives; and
-  records/slScrMatSet.txt, for slScrMatSet and slScrMatConv, and records/slScrMatSet_wrap.txt for slScrMatSet (#541). The rotation tables are compared in VDP2 VRAM after
+  records/slScrMatSet.txt, for slScrMatSet and slScrMatConv, and records/slScrMatSet_wrap.txt (#541)
+  and records/scroll_ktable.txt (#947) for slScrMatSet. The rotation tables are compared in VDP2 VRAM after
   the V-blank's copy (_sgl_rotation_commit);
 - slScrAutoDisp (#522, #531): records/slScrAutoDisp.txt and slScrAutoDisp_banks.txt, every line from the base state
   (in the resolution it names), forward and reversed, its return as the header's bool and every register; a call
-  that didn't return must fail and write nothing.
+  that didn't return must fail and write nothing. And records/slScrAutoDisp_places.txt (#1040), in the order of its
+  programs: the calls that say where each screen's data is, then slScrAutoDisp, its return, the eight cycle pattern
+  registers and BGON, and that nothing else changes.
 
 Nothing is left out in silence. These fail, with the file and the line: a section or a file of records that is
 missing, a line that can't be read, a call the headers can't make, a run whose number of lines isn't the one spec/
@@ -752,7 +759,130 @@ def matset_runs(spec, name, start, lines, regs, known, secs):
 			f" 2^31, and records/slScrMatSet.txt has {len(cases)} with {', '.join(past) or 'none'} past it")
 	print(f"     slScrMatSet: {past[0]}, past 2^31, checked whole (#541)")
 	return [Run(name, "records/slScrMatSet.txt", steps, count, says, setup=matset_setup(width, height)),
-		matset_wrap_run(spec, name, start, text, int(ruled.group(1)))]
+		matset_wrap_run(spec, name, start, text, int(ruled.group(1)))] + matset_ktable_runs(spec, name, start, text)
+
+
+# slScrMatSet with a coefficient table (#947): a run's head and its lines in records/scroll_ktable.txt.
+KTABLE_HEAD = r"## (TV_\d+x\d+)(?: after slPerspective\(DEGtoANG\((\d+)\.0\)\))?, mode ([0-9A-F]{4})(?: \(1 word\))?"
+KTABLE_FIXED = r"(\d+) ((?:[0-9A-F]{8} ){12})-> ((?:[0-9A-F]{8} ?){9})"
+KTABLE_WRITTEN = (r"(\d+) ((?:[0-9A-F]{8} ){12})-> ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8}); (\d+) longwords, (\d+) at"
+	r" 80000000, first ([0-9A-F]{8}), at (\d+) ([0-9A-F]{8}), last ([0-9A-F]{8}), sum ([0-9A-F]{8})")
+KTABLE_ROOM = 520		# longwords filled at each table's address: the record's 512 and 8 past them
+KTABLE_A_TO_F = range(7, 13)	# A to F, Mx and My, and KAst, dKAst and dKAx in the table (ST-058-R2 Figure 6.3)
+KTABLE_MX = 17
+KTABLE_KAST = 21
+
+
+def matset_ktable_runs(spec, name, start, text):
+	"""records/scroll_ktable.txt (#947): a run for each of its programs, from slRparaInitSet, slKtableRA and slKtableRB
+	with the record's addresses and the program's mode, each matrix in the table its number's parity gives: A to F,
+	KAst, dKAst and dKAx as the record has them, Mx and My the translation less half the screen, the other longwords
+	as slRparaInitSet left them, and the coefficients: none written with K_FIX (40H), and without it the table the
+	line describes, whole where the record has it. Every line is compared, those with tz at 80000000H too, which
+	scroll.md's rule leaves out: they are counted against what it says."""
+	shown = "records/scroll_ktable.txt"
+	where = f"scroll.md:{start}"
+	record = read_text(os.path.join(spec, "sgl", "records", "scroll_ktable.txt"), shown)
+	head = " ".join(line[1:].strip() for line in record.split("\n") if re.match(r"# ", line))
+	at = re.search(r"slKtableRA\((0x[0-9A-F]+), mode\) and slKtableRB\((0x[0-9A-F]+), mode\)", head)
+	fill = re.search(r"512 longwords were filled with ([0-9A-F]{8}) before the call", head)
+	fixed = search(r"With K_FIX, (\d+) matrices .*? the rule gives the nine longwords of the (\d+) whose tz isn't"
+		r" -32768\.0\. Without K_FIX, (\d+) tables .*? the rule gives every coefficient of the (\d+) whose tz", text, where,
+		"how many matrices the coefficient tables' rule gives")
+	distance = search(r"(\d+) in (TV_\d+x\d+) after (\d+)\)", text, where, "the screen's distance after slPerspective")
+	if not at or not fill:
+		raise SpecError(f"{shown}'s head can't be read: the tables' addresses and the filling")
+	tables, filling = [int(v, 16) for v in at.groups()], int(fill.group(1), 16)
+	fill_code = [f"for (uint32_t k = 0; k < {4 * KTABLE_ROOM}; k++) vram[0x{table - VDP2_VRAM_START:X} + k] ="
+		f" (uint8_t)(0x{filling:08X}UL >> (8 * (3 - (k & 3))))" for table in tables]
+	runs, run, counts = [], None, {True: [0, 0], False: [0, 0]}
+	lines = record.split("\n")
+	for number, line in enumerate(lines, 1):
+		at_line = f"{shown}:{number}"
+		if not line or re.match(r"# |  ", line):
+			continue
+		m = re.fullmatch(KTABLE_HEAD, line)
+		if m:
+			width, height = tv_size(m.group(1))
+			mode = int(m.group(3), 16)
+			setup = matset_setup(width, height)
+			if m.group(2):
+				if (m.group(1), m.group(2)) != (distance.group(2), distance.group(3)):
+					raise SpecError(f"{at_line}: scroll.md gives no distance for {line[3:]}")
+				setup.insert(0, f"_sgl_system.screen_dist = {distance.group(1)} << 16;")
+				setup[1:4] = [c for c in setup[1:4] if "screen_dist" not in c]
+			setup += [f"slKtableRA((void *)0x{tables[0]:X}, 0x{mode:X});", f"slKtableRB((void *)0x{tables[1]:X}, 0x{mode:X});",
+				"_sgl_rotation_commit();", f"for (int k = 0; k < {2 * TABLE_LONGS}; k++) saved[k] = long_at(0x{BASE_TABLES:X}"
+				f" + 4 * (k % {TABLE_LONGS}) + 0x{TABLE_B:X} * (k / {TABLE_LONGS}));"]
+			run = Run(name, f"{shown}, {line[3:]}", [], None, setup=setup)
+			runs.append(run)
+			continue
+		k_fix = run is not None and bool(mode & 0x40)
+		m = run and re.fullmatch(KTABLE_FIXED if k_fix else KTABLE_WRITTEN, line.strip())
+		if not m:
+			raise SpecError(f"{at_line}: can't be read: {line[:80]}")
+		which = int(m.group(1)) & 1
+		given = [int(v, 16) for v in m.group(2).split()]
+		ruled = given[11] != 0x80000000
+		counts[k_fix][0] += 1
+		counts[k_fix][1] += ruled
+		want = [0] * TABLE_LONGS
+		if k_fix:
+			nine = [int(v, 16) for v in m.group(3).split()]
+		else:
+			nine = [given[k] for k in (0, 3, 6, 1, 4, 7)] + [int(m.group(k), 16) for k in (3, 4, 5)]
+		written = list(KTABLE_A_TO_F) + [KTABLE_KAST, KTABLE_KAST + 1, KTABLE_KAST + 2]
+		for k, value in zip(written, nine):
+			want[k] = value
+		want[KTABLE_MX] = (given[9] - (width // 2 << 16)) & 0xFFFFFFFF
+		want[KTABLE_MX + 1] = (given[10] - (height // 2 << 16)) & 0xFFFFFFFF
+		kept = [k for k in range(TABLE_LONGS) if k not in written + [KTABLE_MX, KTABLE_MX + 1]]
+		code = [] if k_fix and run.steps else list(fill_code)
+		code += [f"memcpy(matrix, (FIXED[4][3]){fixed_matrix(given)}, sizeof(matrix))", "slLoadMatrix(matrix)",
+			f"slCurRpara({which})", "slScrMatSet()"]
+		check = compare_tables(BASE_TABLES + TABLE_B * which, want, kept, TABLE_LONGS * which)
+		check += ["{", "\tuint32_t changed = 0, transparent = 0, sum = 0;",
+			f"\tfor (uint32_t k = 0; k < {2 * KTABLE_ROOM}; k++) {{",
+			f"\t\tconst uint32_t got = long_at((k < {KTABLE_ROOM} ? 0x{tables[which]:X} : 0x{tables[1 - which]:X})"
+			f" + 4 * (k % {KTABLE_ROOM}));", f"\t\tchanged += got != 0x{filling:08X}UL;",
+			f"\t\tif (k < {KTABLE_ROOM} && got != 0x{filling:08X}UL) {{",
+			"\t\t\ttransparent += got == 0x80000000UL;", "\t\t\tsum += got * (k + 1);", "\t\t}", "\t}"]
+		if k_fix:
+			check += ["\tif (changed != 0) {", "\t\tfails++;",
+				'\t\tprintf("DIFF %s: %u longwords written where the coefficients were, transparent %u, sum %08X\\n", label,'
+				" (unsigned)changed, (unsigned)transparent, (unsigned)sum);", "\t}", "}"]
+			run.steps.append(Step(at_line, "slScrMatSet()", code, None, check=check))
+			continue
+		longs, count80 = int(m.group(6)), int(m.group(7))
+		places = [(0, m.group(8)), (int(m.group(9)), m.group(10)), (longs - 1, m.group(11))]
+		check += [f"\tif (changed != {longs}) {{", "\t\tfails++;", f'\t\tprintf("DIFF %s: %u coefficient longwords written'
+			f' where the record has {longs}\\n", label, (unsigned)changed);', "\t}"]
+		whole = []
+		for row in lines[number:]:
+			if not row.startswith("  "):
+				break
+			whole += row.split()
+		if whole and len(whole) != longs:
+			raise SpecError(f"{at_line}: {len(whole)} coefficients under it, not {longs}")
+		places = [(k, v) for k, v in enumerate(whole)] or places
+		check += [f"\tif (transparent != {count80} || sum != 0x{m.group(12)}UL) {{", "\t\tfails++;",
+			f'\t\tprintf("DIFF %s: the coefficients: %u at 80000000 and the sum %08X where the record has {count80} and'
+			f' {m.group(12)}\\n", label, (unsigned)transparent, (unsigned)sum);', "\t}",
+			"\tstatic const struct { uint32_t k, value; } places[] = { " + ", ".join(f"{{ {k}, 0x{v}UL }}"
+			for k, v in places) + " };",
+			"\tfor (uint32_t k = 0; k < sizeof(places) / sizeof(places[0]); k++) {",
+			f"\t\tconst uint32_t got = long_at(0x{tables[which]:X} + 4 * places[k].k);",
+			"\t\tif (got != places[k].value) {", "\t\t\tfails++;",
+			'\t\t\tprintf("DIFF %s: coefficient longword %u is %08X where the record has %08X\\n", label,'
+			" (unsigned)places[k].k, (unsigned)got, (unsigned)places[k].value);", "\t\t\tbreak;", "\t\t}", "\t}"]
+		check += ["}"]
+		run.steps.append(Step(at_line, "slScrMatSet()", code, None, check=check))
+	got = counts[True] + counts[False]
+	if got != [int(v) for v in fixed.groups()]:
+		raise SpecError(f"{where}: its rule gives {', '.join(fixed.groups())}, and {shown} has {got}")
+	print(f"     slScrMatSet: {shown}, {got[1]} of {got[0]} matrices with K_FIX and {got[3]} of {got[2]} tables without it"
+		" under scroll.md's rule; the rest have tz at 80000000H, and all are compared (#947)")
+	return runs
 
 
 def matset_wrap_run(spec, name, start, text, ruled):
@@ -1173,7 +1303,221 @@ def auto_disp_runs(spec, name, start, lines, regs, known, secs):
 		for label, order in (("forward", steps), ("reversed", steps[::-1])):
 			runs.append(Run(name, f"{file} {label}", list(order), counts[file], f"its section in scroll.md"
 				f" (line {start})"))
+	return runs + places_runs(spec, name, regs, base, where, text)
+
+
+# records/slScrAutoDisp_places.txt (#934, #1040): where the screens' data is, by the calls that give it. The file's
+# parts by the first words of their "##" lines, and the words its lines are made of.
+PLACES_FILE = "slScrAutoDisp_places"
+PLACES_BANKS = {"A0": 0x25E00000, "A1": 0x25E20000, "B0": 0x25E40000, "B1": 0x25E60000}
+PLACES_CELLS_AT = 0x2000	# "a bank's name is its address plus 2000H"
+PLACES_COLORS = {"16": 0, "256": 1, "2048": 2, "32768": 3, "16M": 4, "1M": 4}	# NxCHCN
+PLACES_SIZES = {"512x256": 0, "512x512": 1, "1024x256": 2, "1024x512": 3}	# NxBMSZ
+PLACES_REDUCTIONS = {"1": 0, "1/2": 1, "1/4": 2}	# ZMCTL's bits of a screen
+PLACES_CRAM = 0x25F00000
+PLACES_RESULT = r"([0F]) ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8})"
+
+
+def places_page(nbg, address, data="PNB_1WORD"):
+	return f"slPageNbg{nbg}((void *)0x{address:08X}, (void *)0x{PLACES_CRAM:X}, {data})"
+
+
+def places_map(nbg, addresses):
+	return f"slMapNbg{nbg}({', '.join(f'(void *)0x{a:08X}' for a in addresses)})"
+
+
+def places_colors(nbg, colors):
+	return f"slCharNbg{nbg}(0x{PLACES_COLORS[colors] << 4:X}, CHAR_SIZE_1x1)"
+
+
+def places_bitmap(nbg, colors, size, address):
+	return (f"slBitMapNbg{nbg}(0x{PLACES_COLORS[colors] << 4:X}, 0x{PLACES_SIZES[size] << 2 | 2:X},"
+		f" (void *)0x{address:08X})")
+
+
+def places_bits(regs, name, mask, value):
+	"""Bits of SGL's copy of a register, as a program writes them."""
+	reg = f"*_sgl_vdp2_reg(0x{regs[name]:03X})"
+	return f"{reg} = (uint16_t)(({reg} & ~0x{mask:X}) | 0x{value:X})"
+
+
+def places_split(regs, text):
+	return places_bits(regs, "RAMCTL", 0x300, (0x100 if "A" in text else 0) | (0x200 if "B" in text else 0))
+
+
+def places_address(text):
+	"""An address of the record: a bank's name, a place in VRAM or a whole address."""
+	if text in PLACES_BANKS:
+		return PLACES_BANKS[text]
+	return int(text, 16) + (0 if len(text) == 8 else PLACES_BANKS["A0"])
+
+
+def places_step(text, regs, kept):
+	"""One line of the second or the fourth part: (its C statements, the screens' bits). kept is what the lines before
+	it leave that a line doesn't repeat, the bit map's address."""
+	def bitmap(nbg, colors, size, banks, at):
+		if banks or at:
+			kept["bitmap"] = places_address(at or banks.split()[0])
+		return [places_bitmap(nbg, colors, size, kept["bitmap"])]
+
+	size = r"(\d+x\d+)"
+	banks = r"((?: [AB][01])*)"
+	color = r"(\d+M?)"
+	rules = [
+		(rf"NBG([01]) bit map {size} {color} colors by CHCTLA's copy alone", lambda n, s, c: (
+			[places_bits(regs, "CHCTLA", 0x7E << (8 * int(n)), (PLACES_COLORS[c] << 4 | PLACES_SIZES[s] << 2 | 2)
+				<< (8 * int(n)))], 1 << int(n))),
+		(rf"the same with {size} in CHCTLA's copy", lambda s: (
+			[places_bits(regs, "CHCTLA", 0xC, PLACES_SIZES[s] << 2)], 1)),
+		(rf"the same with {color} colors in CHCTLA's copy", lambda c: (
+			[places_bits(regs, "CHCTLA", 0x70, PLACES_COLORS[c] << 4)], 1)),
+		(r"cells ([AB][01]), map ([AB][01])", lambda c, m: ([places_colors(0, "16"),
+			places_page(0, PLACES_BANKS[c] + PLACES_CELLS_AT), places_map(0, [PLACES_BANKS[m]] * 4)], 1)),
+		(rf"(?:NBG([01]) )?bitmap {size} {color} colors at ([0-9A-F]+)(?: again)?", lambda n, s, c, at: (
+			bitmap(int(n or 0), c, s, "", at), 1 << int(n or 0))),
+		(rf"bitmap {color} {size}{banks}", lambda c, s, b: (bitmap(0, c, s, b, ""), 1)),
+		(rf"slCharNbg0 {color} colors", lambda c: ([places_colors(0, c)], 1)),
+		(r"(1 )?map ([AB][01])(?: with the bit map on)?", lambda n, b: (
+			[places_map(1 if n else 0, [PLACES_BANKS[b]] * 4)], 2 if n else 1)),
+		(r"map ([AB][01]) ([AB][01]) ([AB][01]) ([AB][01])", lambda *b: (
+			[places_map(0, [PLACES_BANKS[x] for x in b])], 1)),
+		(rf"(?:{color} )?page ([AB][01])(?: (CN_12BIT|2WORD)| with the bit map on)?", lambda c, b, w: (
+			([places_colors(0, c)] if c else []) + [places_page(0, PLACES_BANKS[b] + PLACES_CELLS_AT,
+			{None: "PNB_1WORD", "CN_12BIT": "PNB_1WORD | CN_12BIT", "2WORD": "PNB_2WORD"}[w])], 1)),
+		(r"page ([0-9A-F]{5}|[0-9A-F]{8})", lambda a: ([places_page(0, places_address(a))], 1)),
+		(color, lambda c: ([places_colors(0, c)], 1)),
+		(r"1 page ([AB][01]), map default", lambda b: ([places_page(1, PLACES_BANKS[b] + PLACES_CELLS_AT)], 2)),
+		(r"1(?: page ([AB][01]))?, (no bank split|no split|A split|B split|both)", lambda b, s: (
+			([places_page(1, PLACES_BANKS[b] + PLACES_CELLS_AT)] if b else []) +
+			[places_split(regs, "A B" if s == "both" else s.split(" ")[0] if s[1] == " " else "")], 2)),
+	]
+	for pattern, statements_of in rules:
+		m = re.fullmatch(pattern, text)
+		if m:
+			return statements_of(*m.groups())
+	return None
+
+
+def places_layout(text, regs):
+	"""One random layout: (its C statements, the screens' bits)."""
+	code, screens = [], 0
+	parts = text.split("; ")
+	split = parts.pop() if parts[-1].startswith("split") else ""
+	for part in parts:
+		m = re.fullmatch(r"NBG([0-3]) (?:c ([AB][01])/([AB][01])|b ([AB][01]) (\d+x\d+)) (\w+) (1|1/2|1/4)", part)
+		if not m:
+			return None
+		nbg, cells, map_, first, size, colors, reduction = m.groups()
+		if first:
+			code.append(places_bitmap(nbg, colors, size, PLACES_BANKS[first]))
+		else:
+			code += [places_colors(nbg, colors), places_page(nbg, PLACES_BANKS[cells] + PLACES_CELLS_AT),
+				places_map(nbg, [PLACES_BANKS[map_]] * 4)]
+		if int(nbg) < 2:
+			code.append(places_bits(regs, "ZMCTL", 3 << (8 * int(nbg)), PLACES_REDUCTIONS[reduction] << (8 * int(nbg))))
+		elif reduction != "1":
+			return None
+		screens |= 1 << int(nbg)
+	return code + [places_split(regs, split[len("split"):])], screens
+
+
+def places_check(where, text, regs, base, code, screens, result):
+	"""A line's step: its calls, slScrAutoDisp, the return and every register of SGL's copy against what the line
+	gives, BGON's by scroll.md's rule. A call that fails, or that didn't return, must change nothing."""
+	m = re.fullmatch(PLACES_RESULT, result)
+	if not m and result != "no return":
+		raise SpecError(f"{where}: can't be read: {result[:80]}")
+	found = bool(m) and m.group(1) == "0"
+	cyc = regs["CYCA0L"] >> 1
+	bgon = regs["BGON"] >> 1
+	check = [f"static uint16_t now[{REG_COUNT}];", "checked++;",
+		f"for (int k = 0; k < {REG_COUNT}; k++) now[k] = *_sgl_vdp2_reg((uint32_t)k * 2);",
+		f"const bool r = slScrAutoDisp(0x{screens:X});", "bool same = true;"]
+	if found:
+		words = [m.group(g)[at:at + 4] for g in range(2, 6) for at in (0, 4)]
+		check += [f"now[{cyc + k}] = 0x{w};" for k, w in enumerate(words)]
+		check.append(f"now[{bgon}] = (uint16_t)((now[{bgon}] & 0xFF00) | 0x{screens:X});")
+	check += [f"for (int k = 0; k < {REG_COUNT}; k++) same = same && (*_sgl_vdp2_reg((uint32_t)k * 2) == now[k]);",
+		f"if (r != {'false' if found else 'true'} || !same) {{", "\tfails++;",
+		f"\tconst int c = {cyc};",
+		'\tprintf("DIFF %s: returns %d and gives %04X%04X %04X%04X %04X%04X %04X%04X\\n", label, (int)r, '
+		+ ", ".join(f"*_sgl_vdp2_reg((uint32_t)(c + {k}) * 2)" for k in range(8)) + ");", "}"]
+	return Step(where, text, code, None, check=check)
+
+
+def places_runs(spec, name, regs, base, where, text):
+	"""records/slScrAutoDisp_places.txt: its parts in the order the programs made them. Each run starts from
+	slInitSystem's state, as a program of its own; the random layouts' nine end at the calls that didn't return."""
+	m = search(r"each screen with its cells and its maps in each pair of banks \((\d+) cases\).*?not split \((\d+) steps\),"
+		r" and (\d+) random layouts of one to four screens in (\w+) runs", text, where, "the places' record")
+	last = search(r"the (\d+) steps at the record's end", text, where, "the places' last steps")
+	if m.group(4) != "nine":
+		raise SpecError(f"{where}: the random layouts are in {m.group(4)} runs, not nine")
+	shown = f"records/{PLACES_FILE}.txt"
+	parts = []
+	for number, line in enumerate(read_text(os.path.join(spec, "sgl", "records", f"{PLACES_FILE}.txt"), shown)
+			.split("\n"), 1):
+		if line.startswith("## "):
+			parts.append([])
+		elif line and not line.startswith("#"):
+			parts[-1].append((f"{shown}:{number}", line))
+	if len(parts) != 4:
+		raise SpecError(f"{shown}: {len(parts)} parts, not 4")
+	cases = []
+	for part, lines in enumerate(parts):
+		kept = {"bitmap": PLACES_BANKS["A0"]}
+		steps = []
+		for at, line in lines:
+			words, _, result = line.partition(" -> ")
+			if part == 0:
+				one = re.fullmatch(r"NBG([0-3]): cells ([AB][01]), map ([AB][01])", words)
+				read = one and ([places_colors(one.group(1), "16"),
+					places_page(one.group(1), PLACES_BANKS[one.group(2)] + PLACES_CELLS_AT),
+					places_map(one.group(1), [PLACES_BANKS[one.group(3)]] * 4)], 1 << int(one.group(1)))
+			else:
+				read = places_layout(words, regs) if part == 2 else places_step(words, regs, kept)
+			if not read:
+				raise SpecError(f"{at}: can't be read: {words[:80]}")
+			steps.append(places_check(at, line, regs, base, read[0], read[1], result))
+		cases.append(steps)
+	says = f"slScrAutoDisp's section in scroll.md ({where})"
+	runs = [Run(name, "places, one screen", cases[0], int(m.group(1)), says),
+		Run(name, "places, step by step", cases[1], int(m.group(2)), says,
+			# The record says NBG0 began with 16 colors; for NBG1 it says nothing, and its eight lines have one
+			# character read each, 16 colors' (Table 3.3), where slInitSystem's state has 256.
+			setup=[f"{places_colors(0, '16')};", f"{places_page(0, PLACES_BANKS['A0'] + PLACES_CELLS_AT)};",
+				f"{places_colors(1, '16')};"])]
+	nine = [[]]
+	for step in cases[2]:
+		nine[-1].append(step)
+		if step.text.endswith("no return"):
+			nine.append([])
+	if nine.pop() or len(nine) != 9:
+		raise SpecError(f"{shown}: the random layouts don't end each run at a call that didn't return, nine times")
+	returned = sum(len(run) - 1 for run in nine)
+	if returned != int(m.group(3)):
+		raise SpecError(f"{shown}: {returned} random layouts that returned, where scroll.md says {m.group(3)}")
+	runs += [Run(name, f"places, random {k}", run, len(run), says) for k, run in enumerate(nine, 1)]
+	runs.append(Run(name, "places, which call moves which", cases[3], int(last.group(1)), says))
 	return runs
+
+
+# What a control of #947 puts in scroll.c: the largest depth in size among the screen's four corners alone.
+CORNERS_REACH = """static int64_t
+corners_reach(const fix16_screen_depth_t *depth, uint32_t width, uint32_t height)
+{
+	int64_t reach = 0;
+
+	for (uint32_t i = 0; i < 4; i++) {
+		const int64_t at = depth->start + ((i & 1) * (int64_t)(width - 1) * depth->dot) +
+		    ((i >> 1) * (int64_t)(height - 1) * depth->line);
+
+		reach = (((at < 0) ? -at : at) > reach) ? ((at < 0) ? -at : at) : reach;
+	}
+	return reach;
+}
+
+"""
 
 
 # What some functions have besides round 1 and round 2: (label, reader).
@@ -1442,6 +1786,7 @@ def harness(runs, regs):
 			"\tmemset(vram, 0, sizeof(vram));",
 			f"\tmemcpy(&vram[0x{BASE_TABLES - VDP2_VRAM_START:X}], base_tables, sizeof(base_tables));",
 			f"\t_sgl_rotation_init(0x{BASE_TABLES:X}, &vram[0x{BASE_TABLES - VDP2_VRAM_START:X}]);",
+			"\t_sgl_banks_init();",
 			f"\t_sgl_system.width = {BASE_WIDTH};",
 			f"\t_sgl_system.height = {BASE_HEIGHT};",
 			f"\t_sgl_system.screen_dist = {BASE_WIDTH // 2} << 16;"]
@@ -1806,10 +2151,11 @@ def controls(args):
 	def source_control(*a, **kw):
 		later(source_copy_control, *a, **kw)
 
-	def source_copy_control(name, functions, old, new, expect, lines=None, janus=None, misses=None):
+	def source_copy_control(name, functions, old, new, expect, lines=None, janus=None, misses=None, before=None):
 		"""lines: how many distinct lines of slScrAutoDisp's records the broken copy must miss, as scroll.md
 		gives it for that copy. janus: the Janus source the copy breaks instead of scroll.c (#616). misses: (a
-		pattern whose group is a record's line, how many distinct lines spec/ says the copy misses)."""
+		pattern whose group is a record's line, how many distinct lines spec/ says the copy misses). before: (a text of
+		the source, code the copy needs in front of it)."""
 		folder = tempfile.mkdtemp(prefix="sgl-registers-source-")
 		try:
 			path = os.path.join(JANUS_VDP, janus) if janus else os.path.join(LIBSGL, "scroll.c")
@@ -1818,7 +2164,12 @@ def controls(args):
 			if text.count(old) != 1:
 				problems.append(f"{os.path.basename(path)} has {text.count(old)} of the text it changes")
 			source = os.path.join(folder, os.path.basename(path))
-			open(source, "w", encoding="utf-8", newline="\n").write(text.replace(old, new))
+			text = text.replace(old, new)
+			if before is not None:
+				if text.count(before[0]) != 1:
+					problems.append(f"{os.path.basename(path)} has {text.count(before[0])} of the text its code goes before")
+				text = text.replace(before[0], before[1] + before[0])
+			open(source, "w", encoding="utf-8", newline="\n").write(text)
 			command = [sys.executable, os.path.abspath(__file__), "--janus" if janus else "--source", source, "--cc",
 				args.cc]
 			for function in functions:
@@ -1830,7 +2181,7 @@ def controls(args):
 			out = changed.stdout + changed.stderr
 			problems += [f"nothing says {e}" for e in expect if not re.search(e, out, re.M)][:3]
 			if lines is not None:
-				missed = set(re.findall(r"^ +DIFF .*?(records/slScrAutoDisp\w*\.txt:\d+):", out, re.M))
+				missed = set(re.findall(r"^ +DIFF .*?(records/slScrAutoDisp(?:_banks)?\.txt:\d+):", out, re.M))
 				if len(missed) != lines:
 					problems.append(f"it misses {len(missed)} lines of the records, where scroll.md says {lines}")
 			if misses is not None:
@@ -1852,7 +2203,7 @@ def controls(args):
 		"\t}\n\t_sgl_rotation[table]",
 		[r"DIFF slKtableRA .*register 0x00E", r"DIFF slKtableRB .*register 0x00E"])
 	source_control("slKtableRA and RB with the word size turned over", ["slKtableRA", "slKtableRB"],
-		"(mode & VDP2_FIELDS_KTCTL_KDBS) != 0", "(mode & VDP2_FIELDS_KTCTL_KDBS) == 0",
+		"(mode & VDP2_FIELDS_KTCTL_KDBS) != 0)) << shift);", "(mode & VDP2_FIELDS_KTCTL_KDBS) == 0)) << shift);",
 		[r"DIFF slKtableRA .*(register 0x0B6|longword 21 is)", r"DIFF slKtableRB .*(register 0x0B6|longword 45 is)"])
 	source_control("slKtableRB writing the mode in KTCTL's low byte", ["slKtableRB"],
 		"VDP2_FIELDS_KTCTL_RB_SHIFT,\n\t    SGL_BYTE_MASK, address, mode);", "0,\n\t    SGL_BYTE_MASK, address, mode);",
@@ -1884,11 +2235,31 @@ def controls(args):
 	source_control("slScrMatSet with q one more", ["slScrMatSet"],
 		"/ SGL_KTABLE_SPAN;", "/ SGL_KTABLE_SPAN + 1;", [r"DIFF slScrMatSet .*longword 2[123],"])
 	source_control("slScrMatSet without tz's sign", ["slScrMatSet"],
-		"if (tz > 0) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
+		"if ((tz > 0) || (tz == SGL_KTABLE_LOW)) {", "if (0) {", [r"DIFF slScrMatSet .*longword 2[123],"])
 	source_control("slScrMatSet taking the translation's y for Mx", ["slScrMatSet"],
 		"plane.translation.x, plane.translation.y, _sgl_rotation_center);",
 		"plane.translation.y, plane.translation.y, _sgl_rotation_center);",
 		[r"DIFF slScrMatSet .*longword 17,"])
+	# #947: the broken copies scroll.md names, each with how many lines of records/scroll_ktable.txt it says they miss.
+	# scroll.md counts over the lines whose tz isn't at 80000000H, matrix 13 of each program: their lines are left out
+	# by number.
+	coeffs = (r"DIFF slScrMatSet records/scroll_ktable\.txt, TV_\d+x\d+, mode 000[01] (records/scroll_ktable\.txt:"
+		r"(?!969:|1270:|1587:)\d+): slScrMatSet\(\): (?:the coefficients:|coefficient longword)")
+	numbers = r"DIFF slScrMatSet records/scroll_ktable\.txt, .*mode 00[46][0-9A-F] (records/scroll_ktable\.txt:(?!22:|372:|625:)\d+):"
+	source_control("slScrMatSet with a shift of -1 kept (#947)", ["slScrMatSet"],
+		"\tif (shift == -1) {", "\tif (0) {", [numbers], misses=(numbers, 20))
+	source_control("slScrMatSet with the reach from the four corners alone (#947)", ["slScrMatSet"],
+		"\t    fix16_screen_plane_depth_reach(depth, width, height), largest,",
+		"\t    fix16_screen_plane_depth_reach(&(fix16_screen_depth_t){ corners_reach(depth, width, height), 0, 0, 0 }, 2, 2),"
+		" largest,", [numbers], misses=(numbers, 69), before=("static inline int32_t\n_sgl_ktable_shift(", CORNERS_REACH))
+	source_control("slScrMatSet with no base for table B (#947)", ["slScrMatSet"],
+		"_sgl_ktable_base(table, mode, SGL_KTABLE_MIDDLE)", "_sgl_ktable_base(NULL, mode, SGL_KTABLE_MIDDLE)",
+		[numbers], misses=(numbers, 467))
+	source_control("slScrMatSet with the quotient not cut to 23 bits (#947)", ["slScrMatSet"],
+		"\t\treturn (uint32_t)scale & VDP2_FIELDS_COEFF_SCALE_MAX;", "\t\treturn (uint32_t)scale;",
+		[coeffs], misses=(coeffs, 23))
+	source_control("slScrMatSet with the coefficients' step from 512 (#947)", ["slScrMatSet"],
+		"\tspan -= span % SGL_KTABLE_SPAN;", "\tspan = span / 512 * SGL_KTABLE_SPAN;", [coeffs], misses=(coeffs, 60))
 	# #541: the broken copies scroll.md names, each with the lines of records/slScrMatSet_wrap.txt's 639 it says the
 	# copy misses (S divided as unsigned 178, N from the signs of x and y 349, the three 7FFFFFFF whenever q is 0 3);
 	# N read as unsigned in the dividend (47, this side's: scroll.md says "in 32 bits"); no saturation past 32 bits;
@@ -1951,26 +2322,43 @@ def controls(args):
 		return int(m.group(1))
 
 	auto_diff = [r"DIFF slScrAutoDisp .*records/slScrAutoDisp"]
+	places_diff = [r"DIFF slScrAutoDisp places, random"]
+
+	def places_missed(words):
+		"""The random layouts scroll.md says a broken copy misses, in "Measured (#934)", as source_control's misses."""
+		measured = auto[auto.index("Measured (#934):"):]
+		m = re.search(re.escape(words) + r"[ ,]+(\d+)", measured)
+		if not m:
+			raise AssertionError(f"scroll.md's slScrAutoDisp doesn't say \"{words}\" of #934's layouts any more")
+		# Of the layouts that returned, which are the 619 it counts over.
+		return (r"^ +DIFF slScrAutoDisp places, random \d+ (records/\w+\.txt:\d+):(?!.*-> no return)", int(m.group(1)))
 	# Since #616 the rule is Janus's placement (vdp2_access.c) under scroll.c's options and exceptions: a copy
-	# breaks the one that holds the step.
+	# breaks the one that holds the step. Since #1040 the table goes by screen, not by VRAM: with slInitSystem's
+	# places, which the two old records have, VRAM-B's screens are NBG0 and NBG1.
 	source_control("slScrAutoDisp, VRAM-B with the manual's table", ["slScrAutoDisp"],
-		"\t_sgl_auto_t3(after_b, setup.timings);\n", "", auto_diff, auto_misses("VRAM-B with the manual's table"))
+		"after[nbg] = (nbg < SGL_AUTO_T0_FREE_NBGS) ? t0_free : NULL;", "after[nbg] = NULL;",
+		auto_diff, auto_misses("VRAM-B with the manual's table"))
 	source_control("slScrAutoDisp, VRAM-A with VRAM-B's table", ["slScrAutoDisp"],
-		"\t_sgl_auto_t3(after_b, setup.timings);\n",
-		"\t_sgl_auto_t3(after_b, setup.timings);\n\t_sgl_auto_t3(after_a, setup.timings);\n",
+		"after[nbg] = (nbg < SGL_AUTO_T0_FREE_NBGS) ? t0_free : NULL;", "after[nbg] = t0_free;",
 		auto_diff, auto_misses("VRAM-A with VRAM-B's table"))
 	source_control("slScrAutoDisp, a character read against its screen's last pattern name read", ["slScrAutoDisp"],
-		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(pnd - 1)", auto_diff,
+		"(int32_t)(first_pnd + rank)", "(int32_t)(first_pnd + pnd - 1)", auto_diff,
 		auto_misses("or against the last one"), "vdp2_access.c")
 	source_control("slScrAutoDisp, a timing a read leaves set back to E", ["slScrAutoDisp"],
-		"\t_sgl_auto_tried(row_a, tried_a);\n\t_sgl_auto_tried(row_b, tried_b);\n", "",
+		"\t_sgl_auto_tried(&pattern, &tried);\n", "",
 		auto_diff, auto_misses("a timing a read leaves set back to E"))
+	# "no F" counted two ways, by what the rule had when each was measured: #522's rows had no F after the last read
+	# (one bank of a VRAM had all of it, and the other's F were not the row's), #934's no F at all.
+	source_control("slScrAutoDisp without the F after the last read", ["slScrAutoDisp"],
+		"if ((fill == VDP2_ACCESS_FILL_NO_ACCESS) && (after_last < VDP2_ACCESS_TIMINGS)) {",
+		"if ((fill == VDP2_ACCESS_FILL_NO_ACCESS) && (after_last > VDP2_ACCESS_TIMINGS)) {", auto_diff,
+		auto_misses("no F"), "vdp2_access.c")
 	source_control("slScrAutoDisp without F", ["slScrAutoDisp"],
-		"\t\town[last + 1] = VDP2_VRAM_CYCP_NO_ACCESS;\n", "", auto_diff, auto_misses("no F"), "vdp2_access.c")
+		"\tvdp2_access_halves_fill(&pattern, setup.split, VDP2_ACCESS_FILL_NO_ACCESS);\n", "", places_diff,
+		misses=places_missed("no F"))
 	source_control("slScrAutoDisp with VRAM-B's row in CYCB0", ["slScrAutoDisp"],
-		"VDP2_ACCESS_ROW_IN_SECOND, VDP2_ACCESS_FILL_NO_ACCESS);\n"
-		"\t_sgl_auto_b1(&pattern, setup.split[VDP2_ACCESS_VRAM_B]);\n",
-		"VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_NO_ACCESS);\n", auto_diff,
+		"(nbg < SGL_BANKS_FIRST_NBG_A) ? VDP2_ACCESS_HALF_B1 :",
+		"(nbg < SGL_BANKS_FIRST_NBG_A) ? VDP2_ACCESS_HALF_B0 :", auto_diff,
 		auto_misses("VRAM-B's row in CYCB0"))
 	source_control("slScrAutoDisp with 1/2 winning over 1/4", ["slScrAutoDisp"],
 		"screen->reduction = quarter ? VDP2_ACCESS_REDUCTION_QUARTER : (half ? VDP2_ACCESS_REDUCTION_HALF :",
@@ -1981,8 +2369,22 @@ def controls(args):
 		"\tvdp2_access_setup_get(screens, &setup);\n\tsetup.timings = VDP2_ACCESS_TIMINGS;\n",
 		auto_diff, auto_misses("eight timings whatever the width"))
 	source_control("slScrAutoDisp with the blocks interleaved", ["slScrAutoDisp"],
-		"first_pnd + (int32_t)(k / (cpd / pnd))", "first_pnd + (int32_t)(k % pnd)", auto_diff,
+		"(int32_t)(first_pnd + rank)", "(int32_t)(first_pnd + ((k - pnd) % pnd))", auto_diff,
 		auto_misses("the blocks interleaved (character read k to pattern name read k mod n)"), "vdp2_access.c")
+	# #1040: the broken copies of "Measured (#934)", each with the random layouts of slScrAutoDisp_places.txt it
+	# misses.
+	source_control("slScrAutoDisp, the map's reads in the cells' bank", ["slScrAutoDisp"],
+		"data.pnd = (uint8_t)(1U << _sgl_banks[nbg].map);", "data.pnd = (uint8_t)(1U << _sgl_banks[nbg].cells);",
+		places_diff, misses=places_missed("the map's reads in the cells' bank"))
+	source_control("slScrAutoDisp with slInitSystem's places", ["slScrAutoDisp"],
+		"\tvdp2_access_setup_get(screens, &setup);\n", "\t_sgl_banks_init();\n\tvdp2_access_setup_get(screens, &setup);\n",
+		places_diff, misses=places_missed("slInitSystem's places"))
+	source_control("slScrAutoDisp, a bit map in its first bank only", ["slScrAutoDisp"],
+		"vdp2_access_bitmap_halves(_sgl_banks[nbg].map, screen->chcn, screen->size)", "(1U << _sgl_banks[nbg].map)",
+		places_diff, misses=places_missed("a bit map in its first bank only"))
+	source_control("slScrAutoDisp, the table's exception by VRAM-B's cells", ["slScrAutoDisp"],
+		"(nbg < SGL_AUTO_T0_FREE_NBGS) ?", "(_sgl_banks[nbg].cells >= VDP2_ACCESS_HALF_B0) ?", places_diff,
+		misses=places_missed("the table's exception for any character read in VRAM-B instead of for NBG0's and NBG1's"))
 	# The controls' runs take gamemath's objects from here instead of building them each.
 	shared = tempfile.mkdtemp(prefix="gamemath-objects-")
 	try:

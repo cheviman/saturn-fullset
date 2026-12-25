@@ -280,7 +280,7 @@ the verdict and nothing else:
   request: never which scenario or which line differs, nor any of the text. The chips don't show what
   a program only keeps in work RAM (#16's event lists), so for such a program the text is what tests it.
 
-Three places can't be the same bytes in two programs, one linked with SGL and the other with libsgl. A
+Some places can't be the same bytes in two programs, one linked with SGL and the other with libsgl. A
 verdict is a strict EQUAL (Sebas, 30-11-2026, #16), so each has its own rule, taken from what SGL does
 and never from what a candidate does. A difference anywhere else, or against its rule, is a DIFFER:
 
@@ -319,8 +319,16 @@ and never from what a candidate does. A difference anywhere else, or against its
   Those bytes can outlive the END (#934): when a longer list later puts at that table a command that
   leaves words unwritten, a scaled sprite's +0x14 to +0x1B for one, the old END's stay there and differ
   as they did. A byte from +0x0A to +0x1D of a table that still holds, on each side, what that side's
-  last END there left isn't compared either. Seen in SaturnRingLib's CD - File reading, SMPC -
-  Clock, SRL - Event and VDP1 - Clipping.
+  last END there left isn't compared either (read by Sebas, 25-12-2026). Seen in SaturnRingLib's
+  CD - File reading, SMPC - Clock, SRL - Event and VDP1 - Clipping.
+- **A program with the sound driver (#935)**: libsgl's driver is another program, so sound RAM and the
+  SCSP's slots aren't compared, and the audio is, by `docs/decisions.md`'s rule, in full there: the same
+  sounds in the same order, within 0.5 dB on each side, with no gap or repeated block, each starting
+  within 15 frames of SGL's, and what the program reads back equal but for when a sound ends. Those frames count from the
+  program's own call (the drive's play command, or the first turn of the loop that plays), not from
+  the frame's number (read by Sebas, 25-12-2026): files load at another speed on each side, so the two
+  programs reach the call at different times. What that lets through is anything a driver leaves in
+  sound RAM, and a sound up to 15 frames late or early.
 - **TVSTAT's bytes in the register dump (#363)**, 0x004-0x005: the register is read-only status
   (ST-058-R2), but the native's dump kept what was last written there, so they weren't compared
   until #363 was done. #363 was closed on 03-12-2026 and they are compared again: on #16's 21 discs

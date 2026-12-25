@@ -6,9 +6,10 @@
  *                  back (sdk/tests/scu_mask_chg, on the console, #780, #822), so it is late and not lost. What loses it
  *                  is a 0 written to its IST bit meanwhile (SCU User's Manual, Table 3.8, p. 59): the cases that do are
  *                  the controls. sdk/tests/vblank_late.py reads what it writes to its debug port.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: vblank_late_console, its cases on the screen, #1011)
+ *    Modified:     25-12-2026 (0.3.0: the frame_pass case, vdp_sync_frame_t's after_pass, #1045);
+ *                  24-12-2026 (0.2.0: vblank_late_console, its cases on the screen, #1011)
  *    Author:       Sebastian Toyos
  */
 
@@ -56,6 +57,7 @@ typedef struct test_case {
 	place_t place;
 	hold_t hold;
 	uint32_t ist; /* PLACE_FRAME's after_ist, 0 for no write */
+	uint32_t pass; /* PLACE_FRAME's after_pass */
 } test_case_t;
 
 static const test_case_t _cases[] = {
@@ -63,6 +65,10 @@ static const test_case_t _cases[] = {
 	{ "after",      PLACE_AFTER, HOLD_DISPLAY, 0 },
 	{ "frame",      PLACE_FRAME, HOLD_DISPLAY, 0 },
 	{ "frame_keep", PLACE_FRAME, HOLD_DISPLAY, IST_KEEP_OUT },
+#ifndef VBLANK_LATE_CONSOLE
+	/* Not on the console's disc, which was made before it (#1011) */
+	{ "frame_pass", PLACE_FRAME, HOLD_DISPLAY, IST_SGL, SCU_IC_MASK_VBLANK_OUT },
+#endif
 	{ "frame_0080", PLACE_FRAME, HOLD_DISPLAY, IST_SGL },
 	{ "chg",        PLACE_IN,    HOLD_CHG,     0 },
 	{ "chg_old",    PLACE_IN,    HOLD_CHG_OLD, 0 },
@@ -216,6 +222,7 @@ _case_run(const test_case_t *test)
 		vdp_frame_init(&_frame, 1);
 		_frame.after_ist_write = (test->ist != 0);
 		_frame.after_ist = test->ist;
+		_frame.after_pass = test->pass;
 		vdp_frame_after_set(&_frame, _held, NULL);
 		vdp_frame_out_set(&_frame, _out, NULL);
 		vdp_frame_start(&_frame);

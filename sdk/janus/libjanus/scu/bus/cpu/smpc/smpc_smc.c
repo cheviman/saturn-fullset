@@ -326,13 +326,11 @@ smpc_smc_abandon(void)
 
 /* The commands waiting for a VBLANK-IN (smpc_smc_queue, #932). The writer's count and the handler's are each written by
  * one side, the writer's with the handler held off, as two of this CPU's levels may queue. */
-typedef struct {
-	cpu_smpc_cmd_t command;
-	uint8_t ireg_count;
-	uint8_t iregs[SMPC_SMC_IREG_COUNT];
-} smc_queued_t;
-
-static smc_queued_t _queue[SMPC_SMC_QUEUE_COUNT];
+static smpc_smc_queue_entry_t _queue_own[SMPC_SMC_QUEUE_COUNT];
+// Changed only with nothing waiting (smpc_smc_queue_config_set)
+static smpc_smc_queue_entry_t *_queue = _queue_own;
+static uint32_t _queue_room = SMPC_SMC_QUEUE_COUNT;
+static bool _queue_all = false;
 // In one line of the cache, as every VBLANK-IN reads both (#1001): _queue_counts[0] of them queued, [1] sent
 static volatile uint32_t _queue_counts[2] __aligned(8);
 #define _queued		(_queue_counts[0])
@@ -345,6 +343,29 @@ static volatile uint32_t _queue_counts[2] __aligned(8);
 #define US_PER_MS		1000U
 
 bool
+smpc_smc_queue_config_set(const smpc_smc_queue_config_t *config)
+{
+	assert(config != NULL);
+	assert((config->entries == NULL) || (config->count > 0));
+
+	const uint8_t level = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
+
+	const bool empty = (_queued == _queue_sent);
+
+	if (empty) {
+		_queue = (config->entries != NULL) ? config->entries : _queue_own;
+		_queue_room = (config->entries != NULL) ? config->count : SMPC_SMC_QUEUE_COUNT;
+		_queue_all = config->all;
+	}
+
+	cpu_intc_mask_set(level);
+
+	return empty;
+}
+
+bool
 smpc_smc_queue(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count)
 {
 	assert(ireg_count <= SMPC_SMC_IREG_COUNT);
@@ -353,10 +374,10 @@ smpc_smc_queue(cpu_smpc_cmd_t command, const uint8_t *iregs, uint32_t ireg_count
 
 	cpu_intc_mask_set(SMPC_SMC_MASK_ALL);
 
-	const bool room = ((_queued - _queue_sent) < SMPC_SMC_QUEUE_COUNT);
+	const bool room = ((_queued - _queue_sent) < _queue_room);
 
 	if (room) {
-		smc_queued_t * const entry = &_queue[_queued % SMPC_SMC_QUEUE_COUNT];
+		smpc_smc_queue_entry_t * const entry = &_queue[_queued % _queue_room];
 
 		entry->command = command;
 		entry->ireg_count = (uint8_t)ireg_count;
@@ -379,19 +400,16 @@ __smpc_smc_queued(void)
 	return (_queued != _queue_sent);
 }
 
-void
-__smpc_smc_queue_send(void)
+// The oldest command that waits, and whether it went.
+static bool
+_queue_one_send(void)
 {
-	if (_queued == _queue_sent) {
-		return;
-	}
-
 	// One try, as the INTBACK's own: this handler can't wait for the other CPU nor for a command in progress.
 	if (!smpc_smc_claim(false)) {
-		return;
+		return false;
 	}
 
-	const smc_queued_t * const entry = &_queue[_queue_sent % SMPC_SMC_QUEUE_COUNT];
+	const smpc_smc_queue_entry_t * const entry = &_queue[_queue_sent % _queue_room];
 
 	_issue(entry->command, entry->iregs, entry->ireg_count);
 	_queue_sent++;
@@ -402,5 +420,15 @@ __smpc_smc_queue_send(void)
 
 	while (((*(volatile uint8_t *)SMPC(SF) & SMPC_SMC_SF_BUSY) != 0) &&
 	    ((uint16_t)(cpu_frt_count_get() - start) < wait)) {
+	}
+
+	return true;
+}
+
+void
+__smpc_smc_queue_send(void)
+{
+	// With all, one that takes longer than the wait leaves SF at 1, and the next one's try ends this field's.
+	while ((_queued != _queue_sent) && _queue_one_send() && _queue_all) {
 	}
 }

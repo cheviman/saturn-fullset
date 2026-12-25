@@ -55,7 +55,7 @@ static text_color_t _colors[GAME_TEXT_COLORS_MAX];
 void
 __game2d_text_init(void)
 {
-	dbgio_font_t font = __dbgio_default_font;
+	dbgio_font_t font = *dbgio_font_default_get();
 	uint8_t * const glyphs = malloc(BUILTIN_GLYPHS * BUILTIN_GLYPH_SIZE);
 
 	assert((glyphs != NULL) && "initGame: no work RAM for the built-in font");

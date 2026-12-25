@@ -1,9 +1,13 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.13.0
+ *    Version:      0.15.0
  *    Created:      28-11-2026
- *    Modified:     15-12-2026 (0.13.0: slScrMatSet's kept center is Janus's option, the translation from a center
+ *    Modified:     25-12-2026 (0.15.0: slScrMatSet with a coefficient table: the 512 coefficients it writes, or the
+ *                  place in slMakeKtable's table and the matrix's scale, by gamemath's fix16_screen_plane.h, #947),
+ *                  25-12-2026 (0.14.0: slScrAutoDisp puts each screen's reads in the banks its map, page and bit map
+ *                  calls gave, by Janus's placement by bank, #1040),
+ *                  15-12-2026 (0.13.0: slScrMatSet's kept center is Janus's option, the translation from a center
  *                  kept apart from the table, not an SGL exception, #825),
  *                  15-12-2026 (0.12.0: slScrMatSet's KAst, dKAst and dKAx in 32 bits, the division unit's saturation
  *                  and its result by 0, and Mx and My from a center kept beside the tables, #541; slColOffsetOn's
@@ -55,9 +59,9 @@
  *    colour at its address (vdp2_scrn_back_color_address_set). What this module computes is the arguments: SGL's
  *    mask, byte, value and address. Its reads of the registers go through Janus too (vdp2_regs_word_get).
  *
- *    The rotation parameter tables (#380, #250): SGL keeps both in its own memory and every V-blank-in copies
- *    their 60H bytes each to where RPTA points (scroll.md, slRparaInitSet). slRparaInitSet, slScrMatSet and
- *    slKtableRA/RB change that copy, slMakeKtable writes VDP2 VRAM during the call.
+ *    The rotation parameter tables (#380, #250): SGL keeps both in its own memory and every V-blank-in with
+ *    RBG0 or RBG1 on copies their 60H bytes each to where RPTA points (scroll.md, slRparaInitSet, #934; #1041).
+ *    slRparaInitSet, slScrMatSet and slKtableRA/RB change that copy, slMakeKtable writes VDP2 VRAM during the call.
  *
  *    Round 2 makes its calls in one program, so a line keeps what the lines before it left (as scroll.md says
  *    of #270's). Read that way its sweeps are one simple rule: a field goes to 0 and the argument, shifted to
@@ -70,11 +74,14 @@
  *    of the same calls saw no write to VDP2 during any of 1080 and 408, and #270's runs none either. This module
  *    writes only the copy.
  *
- *    slScrAutoDisp's cycle patterns are Janus's placement (vdp2/access.h, vdp2_access.c, #616), which chooses
- *    them as scroll.md's rule does (#522, #531), with SGL's choices as its options and SGL's errors on top.
+ *    slScrAutoDisp's cycle patterns are Janus's placement by bank (vdp2/access.h, vdp2_access.c, #616, #1040), which
+ *    chooses them as scroll.md's rule does (#522, #531, #934), with SGL's choices as its options and SGL's errors on
+ *    top.
  */
 
 #include <stdint.h>
+
+#include <cpu/divu.h>
 
 #include <gamemath/color/rgb1555.h>
 #include <gamemath/fix16/fix16_mat43_affine.h>
@@ -92,6 +99,7 @@
 #define SGL_BYTE_MASK	0x00FF
 #define SGL_WORD_MASK	0xFFFF
 #define SGL_FIXED_BITS	16	/* a FIXED's fraction */
+#define SGL_BANKS_FIRST_NBG_A	2	/* from NBG2 on, slInitSystem's screens have their data in VRAM-A */
 
 /* SGL exception, past a field (#380, round 2; CLAUDE.md, "OUR LIBRARIES REPLACE SEGA'S"), the step every one of
  * this module's exceptions of that kind takes: SGL clears its own bits (sgl) and ORs its value in whole, where ours
@@ -348,6 +356,39 @@ _sgl_map_offset_bit3(uint32_t reg, uint32_t shift)
 	_sgl_past_field(reg, 0, (uint16_t)((VDP2_FIELDS_MAP_OFFSET_FIELD & ~VDP2_FIELDS_MAP_OFFSET_MASK) << shift), 0);
 }
 
+/* The banks slScrAutoDisp puts each normal screen's reads in, two a screen (scroll.md, "Where the reads go", #934,
+ * #1040): the cells', which slPageNbg0 to 3 set, and the map's, plane A's, which slMapNbg0 to 3 and slBitMapNbg0
+ * and 1 set, a bit map's too. SGL's choice: they follow the calls that take the address, not the registers, so a
+ * screen turned from a bit map back to cells keeps the bit map's bank for its map until slMapNbg is called. */
+static struct {
+	uint8_t map;	/* 0 to 3, A0 to B1 (VDP2_ACCESS_HALF_*) */
+	uint8_t cells;
+} _sgl_banks[VDP2_ACCESS_NBG_COUNT];
+
+/* slInitSystem's: NBG0's and NBG1's data in B1, NBG2's and NBG3's in A0. */
+void
+_sgl_banks_init(void)
+{
+	for (uint32_t nbg = 0; nbg < VDP2_ACCESS_NBG_COUNT; nbg++) {
+		const uint8_t bank = (nbg < SGL_BANKS_FIRST_NBG_A) ? VDP2_ACCESS_HALF_B1 : VDP2_ACCESS_HALF_A0;
+
+		_sgl_banks[nbg].map = bank;
+		_sgl_banks[nbg].cells = bank;
+	}
+}
+
+static void
+_sgl_map_bank(uint32_t nbg, const void *map)
+{
+	_sgl_banks[nbg].map = (uint8_t)vdp2_fields_vram_bank(_sgl_address(map));
+}
+
+static void
+_sgl_cells_bank(uint32_t nbg, const void *cells)
+{
+	_sgl_banks[nbg].cells = (uint8_t)vdp2_fields_vram_bank(_sgl_address(cells));
+}
+
 /* The four planes of a normal screen from their addresses, and the map offset from plane A's, Janus's
  * vdp2_scrn_map_planes_set (#614): the page size the registers give when the call is made, as SGL's is. */
 static void
@@ -371,6 +412,7 @@ slMapNbg0(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG0, VDP2_FIELDS_MPOFN_SHIFT(0), MPABN0, PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(0, a);
 }
 
 void
@@ -378,6 +420,7 @@ slMapNbg1(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG1, VDP2_FIELDS_MPOFN_SHIFT(1), MPABN1, PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(1, a);
 }
 
 /* slMapNbg0's rule with NBG2's registers, and it never writes PNCN2 (scroll.md, #380: 339 lines; round 1's PNCN2
@@ -387,6 +430,7 @@ slMapNbg2(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(2), MPABN2, PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(2, a);
 }
 
 void
@@ -394,6 +438,7 @@ slMapNbg3(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG3, VDP2_FIELDS_MPOFN_SHIFT(3), MPABN3, PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(3, a);
 }
 
 /* All 16 planes of a rotation parameter at one address (Janus's vdp2_scrn_map_planes_set), and its bank given the
@@ -506,18 +551,21 @@ void
 slPageNbg0(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG0, PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ, cells, colors, data);
+	_sgl_cells_bank(0, cells);
 }
 
 void
 slPageNbg1(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG1, PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ, cells, colors, data);
+	_sgl_cells_bank(1, cells);
 }
 
 void
 slPageNbg2(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG2, PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ, cells, colors, data);
+	_sgl_cells_bank(2, cells);
 }
 
 /* slPageNbg0's rule with NBG3's registers: the cell size is CHCTLB's bit 4 as slCharNbg3 left it, the color RAM
@@ -526,6 +574,7 @@ void
 slPageNbg3(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG3, PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ, cells, colors, data);
+	_sgl_cells_bank(3, cells);
 }
 
 /* slPageRbg0 also gives the cells' bank the character patterns, one bank to a use (VDP2_SCRN_BANK_MOVE, #614). */
@@ -567,6 +616,7 @@ slBitMapNbg0(uint16_t type, uint16_t size, void *bitmap)
 	/* SGL exception, the whole address (a copy without it misses 8, and 29 of scroll_mixed's and 2 of
 	 * scroll_kept's). */
 	_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(0), bitmap);
+	_sgl_map_bank(0, bitmap);
 }
 
 void
@@ -581,6 +631,7 @@ slBitMapNbg1(uint16_t type, uint16_t size, void *bitmap)
 	/* SGL exception, the whole address (a copy without it misses 8, and 53 of scroll_mixed's and 2 of
 	 * scroll_kept's). */
 	_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(1), bitmap);
+	_sgl_map_bank(1, bitmap);
 }
 
 void
@@ -920,12 +971,21 @@ static uint32_t _sgl_rotation_current = SGL_RPARA_A;
  * slInitSystem's tables hold (256.0 and 256.0) and then what slRparaInitSet puts in them (scroll.md, slScrMatSet,
  * #380, #541). */
 static uint32_t _sgl_rotation_center;
+/* The coefficient table each parameter was last given by slKtableRA or slKtableRB, and its mode: what slScrMatSet
+ * fills or reads. The address 0 is none (scroll.md, slScrMatSet, #947: until it is called again with address 0 and
+ * mode 0). //? The address 0 with a mode isn't measured: none too. */
+static struct {
+	const void *address;
+	uint16_t mode;
+} _sgl_ktables[SGL_RPARA_COUNT];
 
 void
 _sgl_rotation_init(uint32_t address, const uint8_t *tables)
 {
 	for (uint32_t t = 0; t < SGL_RPARA_COUNT; t++) {
 		vdp2_scrn_rotation_table_read(_sgl_rotation[t], &tables[t * VDP2_FIELDS_RPT_B_OFFSET]);
+		_sgl_ktables[t].address = NULL;
+		_sgl_ktables[t].mode = 0;
 	}
 	vdp2_scrn_rotation_tables_set((vdp2_vram_t)address, (const vdp2_scrn_rotation_table_t *)_sgl_rotation);
 	_sgl_rotation_current = SGL_RPARA_A;
@@ -1032,13 +1092,16 @@ _sgl_ramp_div(int64_t dividend, int32_t q)
  * 2^31 that is q rounded down from the exact span, which loses up to a unit of it: on records/slScrMatSet.txt's
  * matrices SGL's KAst, dKAst and dKAx are off the exact ramp by up to 28542, 730.6 and 607.3 units of 1/65536, and
  * the exact ramp is 29 of them (sdk/tests/screen_plane.py). From 2^31 on the products and the sum wrap, and KAst
- * isn't the screen's corners' any more (a copy without it misses 1078 of the two records' 1122 tables).
+ * isn't the screen's corners' any more (a copy without it gives 1190
+ * differences over the two records' 1122 tables and records/scroll_ktable.txt's 119).
+ * A tz of 80000000H counts as above 0 (_sgl_depth_edge; read below 0 it misses 4 of records/scroll_ktable.txt's
+ * tables; //? with no coefficient table it isn't measured).
  * N as the 64-bit dividend is read as signed: scroll.md says "in 32 bits", and N read as unsigned misses 47 of the
  * 639 (records/slScrMatSet_wrap.txt, where N reaches 80000000H and above). */
 static inline void
 _sgl_ramp_q(uint32_t *r, FIXED x, FIXED y, FIXED tz, uint32_t w, uint32_t h)
 {
-	if (tz > 0) {
+	if ((tz > 0) || (tz == SGL_KTABLE_LOW)) {
 		x = (FIXED)((uint32_t)0 - (uint32_t)x);
 		y = (FIXED)((uint32_t)0 - (uint32_t)y);
 	}
@@ -1055,6 +1118,166 @@ _sgl_ramp_q(uint32_t *r, FIXED x, FIXED y, FIXED tz, uint32_t w, uint32_t h)
 	r[VDP2_FIELDS_RPT_DKAX] = _sgl_ramp_div((int64_t)x * SGL_FIXED_ONE_UNIT, q);
 }
 
+/* -- slScrMatSet with a coefficient table (scroll.md, "With a coefficient table (#947)"; records/scroll_ktable.txt) -- */
+
+/* K_FIX in slKtable's mode: the table is slMakeKtable's, and slScrMatSet writes none. */
+#define SGL_KTABLE_FIX		0x0040
+/* The coefficients slScrMatSet writes, and slMakeKtable's: number 16384 + n is 128 / n (2^7 / n). */
+#define SGL_KTABLE_WRITTEN	512
+#define SGL_KTABLE_MIDDLE	16384
+#define SGL_KTABLE_ONE_SHIFT	7
+/* The coefficients go to Janus in blocks computed on the stack, 1 KB each: libsgl's own size, which changes nothing
+ * the VDP2 gets (slMakeKtable's 32768 are a multiple of it), and the writes are Janus's (vdp2_scrn_coeff_table_write,
+ * #581). */
+#define SGL_KTABLE_BLOCK	256
+/* SGL's choice of how much of the table a screen may take and how large the matrix may get, gamemath's options: the
+ * numbers' products below 2^44, so within 4096 of the middle, and the matrix below 4.0. */
+#define SGL_KTABLE_NUMBER_BITS	44
+#define SGL_KTABLE_MATRIX_BITS	18
+/* 128.0 in 16.16 over a 16.16 distance, 2^39, the high word of the dividend. */
+#define SGL_KTABLE_ONE_HIGH	(1UL << SGL_KTABLE_ONE_SHIFT)
+
+/* KAst's place for the parameter's table: its first coefficient's number.
+ * SGL exception, the number of a 1-word coefficient: slScrMatSet counts the address in 2-word coefficients whatever the
+ * mode says, so with 1-word ones KAst points half the way into the bank, where slKtableRA's own KAst has the table's
+ * (a copy without it gives 178 differences). */
+static inline uint32_t
+_sgl_ktable_base(const void *address, uint16_t mode, uint32_t past)
+{
+	uint32_t number = vdp2_fields_coefficient_number(_sgl_address(address), (mode & VDP2_FIELDS_KTCTL_KDBS) != 0);
+
+	number = vdp2_fields_coefficient_number(_sgl_address(address), false);
+	return vdp2_fields_kast(number + past);
+}
+
+/* SGL exception, tz at 80000000H (-32768.0): its negative is itself in 32 bits, so SGL takes it as above 0 with a
+ * size of -2^31, and the scales and numbers come out below 0. gamemath has the plane on tz's side, at the largest
+ * FIXED (a copy without it gives 11 differences, in the 7 lines of records/scroll_ktable.txt with that tz, whose
+ * values scroll.md leaves open and this reading gives whole). */
+static inline void
+_sgl_depth_edge(fix16_screen_depth_t *depth, FIXED tz)
+{
+	if (tz != SGL_KTABLE_LOW) {
+		return;
+	}
+	depth->start = -depth->start;
+	depth->line = -depth->line;
+	depth->dot = -depth->dot;
+	depth->distance = SGL_KTABLE_LOW;
+}
+
+/* The 512 coefficients of the plane's depths over the screen, from the least to the largest, at the parameter's address:
+ * gamemath's scales in Janus's coefficients, 2 words with the line color 0, or 1 word.
+ * SGL exception, the step rounded down: SGL's depths go by S / 511 rounded down, S being W |x| + H |y|, so the last
+ * coefficient falls up to 510 units of 1/65536 short of the largest depth. It is gamemath's step for S less what 511
+ * leaves over (a copy without it gives 105
+ * differences).
+ * SGL exception, past the field: a scale the coefficient has no bits for, 128.0 or more in 2 words and 16.0 or more in
+ * 1, keeps its low 23 bits or 14, where Janus's is the transparent dot (a copy without it gives 44
+ * differences). So does one
+ * below 0 in front of the eye, which only _sgl_depth_edge gives: the depth says which side it is. */
+static inline bool
+_sgl_coeff_past(int64_t depth, fix16_t scale, fix16_t most)
+{
+	return (depth >= 0) && ((scale < 0) || (scale > most));
+}
+
+static inline uint32_t
+_sgl_coeff_scale(fix16_screen_scale_t *next)
+{
+	const int64_t depth = next->depth;
+	const fix16_t scale = fix16_screen_plane_scale_next(next);
+
+	if (_sgl_coeff_past(depth, scale, VDP2_FIELDS_COEFF_SCALE_MAX)) {
+		return (uint32_t)scale & VDP2_FIELDS_COEFF_SCALE_MAX;
+	}
+	return vdp2_fields_coeff_scale(scale, 0);
+}
+
+static inline uint32_t
+_sgl_coeff_scale_word(fix16_screen_scale_t *next)
+{
+	const int64_t depth = next->depth;
+	const fix16_t scale = fix16_screen_plane_scale_next(next);
+
+	if (_sgl_coeff_past(depth, scale, VDP2_FIELDS_COEFF_WORD_SCALE_MAX)) {
+		return ((uint32_t)scale & VDP2_FIELDS_COEFF_WORD_SCALE_MAX) >> VDP2_FIELDS_COEFF_WORD_SHIFT;
+	}
+	return vdp2_fields_coeff_scale_word(scale);
+}
+
+static void
+_sgl_ktable_write(const void *address, bool one_word, const fix16_screen_depth_t *depth, uint32_t width,
+    uint32_t height)
+{
+	uint32_t block[SGL_KTABLE_BLOCK];
+	fix16_screen_scale_t scale;
+	uint32_t at = _sgl_address(address);
+	uint32_t span = ((width - 1) * fix16_screen_plane_abs((fix16_t)depth->dot)) +
+	    ((height - 1) * fix16_screen_plane_abs((fix16_t)depth->line));
+
+	span -= span % SGL_KTABLE_SPAN;
+	fix16_screen_plane_scale_start(&scale, depth->distance, fix16_screen_plane_depth_least(depth, width, height), span,
+	    SGL_KTABLE_SPAN);
+	if (one_word) {
+		for (uint32_t i = 0; i < SGL_KTABLE_WRITTEN / 2; i++) {
+			const uint32_t first = _sgl_coeff_scale_word(&scale);
+
+			block[i] = (first << SGL_FIXED_BITS) | _sgl_coeff_scale_word(&scale);
+		}
+		vdp2_scrn_coeff_table_write((vdp2_vram_t)at, block, SGL_KTABLE_WRITTEN / 2);
+		return;
+	}
+	for (uint32_t done = 0; done < SGL_KTABLE_WRITTEN; done += SGL_KTABLE_BLOCK) {
+		for (uint32_t i = 0; i < SGL_KTABLE_BLOCK; i++) {
+			block[i] = _sgl_coeff_scale(&scale);
+		}
+		vdp2_scrn_coeff_table_write((vdp2_vram_t)at, block, SGL_KTABLE_BLOCK);
+		at += sizeof(block);
+	}
+}
+
+/* The power of two SGL scales the matrix by to read slMakeKtable's table, gamemath's shift with SGL's sizes.
+ * SGL exception, the bound of one bit: a shift of -1 counts as 0, so the matrix may reach 8.0, the last the VDP2's
+ * element holds (ST-058-R2 Figure 6.2), and the numbers 8192 of the 16384 (a copy without it misses 20). */
+static inline int32_t
+_sgl_ktable_shift(const fix16_screen_depth_t *depth, const fix16_mat43_t *plane, uint32_t width, uint32_t height)
+{
+	uint32_t largest = 0;
+
+	for (uint32_t row = 0; row < 2; row++) {
+		const uint32_t sizes[] = { fix16_screen_plane_abs(plane->rotation.row[row].x),
+			fix16_screen_plane_abs(plane->rotation.row[row].y), fix16_screen_plane_abs(plane->rotation.row[row].z) };
+
+		for (uint32_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+			largest = (sizes[i] > largest) ? sizes[i] : largest;
+		}
+	}
+
+	int32_t shift = fix16_screen_plane_shift_calc(depth->distance, SGL_KTABLE_ONE_SHIFT,
+	    fix16_screen_plane_depth_reach(depth, width, height), largest, SGL_KTABLE_NUMBER_BITS,
+	    SGL_KTABLE_MATRIX_BITS);
+
+	if (shift == -1) {
+		shift = 0;
+	}
+	return shift;
+}
+
+/* SGL exception, the reciprocal first: SGL takes u = 2^39 / |tz| rounded down, 7FFFFFFFH past 31 bits, shifts it, and
+ * multiplies: the bits u lost stay lost, up to one part in u, so the numbers are off gamemath's, each to the nearest,
+ * by what the distance leaves of u (a copy without it gives 921 differences). A step below 0 rounds down, not toward 0. */
+static inline void
+_sgl_ktable_ramp(fix16_screen_ramp_t *ramp, const fix16_screen_depth_t *depth, int32_t shift)
+{
+	cpu_divu_64_32_set(SGL_KTABLE_ONE_HIGH, 0, (uint32_t)depth->distance);
+
+	const int32_t t = fix16_screen_plane_scaled((fix16_t)cpu_divu_quotient_get(), shift);
+
+	ramp->start = (fix16_t)((depth->start * t) >> SGL_FIXED_BITS);
+	ramp->line = (fix16_t)((depth->line * t) >> SGL_FIXED_BITS);
+	ramp->dot = (fix16_t)((depth->dot * t) >> SGL_FIXED_BITS);
+}
 
 /* The current matrix, M, in the table slCurRpara chose (scroll.md, #250, #380; records/slScrMatSet.txt): A to F, Mx
  * and My are Janus's vdp2_scrn_rotation_matrix_set from M's first two rows and translation (Mx and My the
@@ -1071,7 +1294,17 @@ _sgl_ramp_q(uint32_t *r, FIXED x, FIXED y, FIXED tz, uint32_t w, uint32_t h)
  * is given (scroll.md, #380's 22 resolutions: the width and height less 1 everywhere misses 55 of the 198 tables;
  * that run has no record in spec/, so sdk/tests/sgl_exceptions.py can't measure it again, and
  * records/slScrMatSet.txt's 320 by 224 doesn't show it). //? Whether the VDP2 reads RBG0's dots at half rate in
- * those modes: ST-058-R2 doesn't say, and nothing in it halves the lines; a console probe is proposed (#615). */
+ * those modes: ST-058-R2 doesn't say, and nothing in it halves the lines; a console probe is proposed (#615).
+ *
+ * With a coefficient table given to the parameter (slKtableRA, slKtableRB; scroll.md, #947):
+ * - Without K_FIX the ramp starts at the table's first coefficient, and the 512 coefficients the plane's depths take
+ *   over the screen are written there, in VDP2 VRAM, inside the call (_sgl_ktable_write).
+ * - With K_FIX the plane reads slMakeKtable's table around its middle: A to F are scaled by a power of two
+ *   (_sgl_ktable_shift), and KAst, dKAst and dKAx are gamemath's numbers of the depths in that table, by the same
+ *   power (fix16_screen_plane_table_ramp_calc). Nothing is written to VRAM.
+ * The depth is gamemath's (fix16_screen_plane_depth_calc), the eye at half the screen, whole, and slPerspective's
+ * distance. //? Depths, or W |x| + H |y|, near or past 2^31 aren't measured, and which of SGL's steps keep 32 bits
+ * there: here the depth keeps 64 and a coefficient's stops at the largest FIXED. */
 void
 slScrMatSet(void)
 {
@@ -1085,21 +1318,49 @@ slScrMatSet(void)
 	slGetMatrix(m);
 	fix16_mat43_words_load(&plane, &m[0][0], FIX16_MAT43_LAYOUT_COLUMNS);
 
-	const fix16_t rows[2][3] = {
-		{ plane.rotation.row[0].x, plane.rotation.row[0].y, plane.rotation.row[0].z },
-		{ plane.rotation.row[1].x, plane.rotation.row[1].y, plane.rotation.row[1].z }
-	};
+	const void * const table = _sgl_ktables[_sgl_rotation_current].address;
+	const uint16_t mode = _sgl_ktables[_sgl_rotation_current].mode;
+	const bool fixed = (table != NULL) && ((mode & SGL_KTABLE_FIX) != 0);
+	fix16_screen_depth_t depth;
+	int32_t shift = 0;
 
-	vdp2_scrn_rotation_matrix_center_set(r, rows, plane.translation.x, plane.translation.y, _sgl_rotation_center);
+	fix16_screen_plane_depth_calc(&depth, &plane, width / 2, height / 2, _sgl_system.screen_dist);
+	_sgl_depth_edge(&depth, plane.translation.z);
 	if ((width == SGL_HIRES_640) || (width == SGL_HIRES_704)) {
 		width /= SGL_HIRES_HALF;
 		height /= SGL_HIRES_HALF;
+	}
+	if (fixed) {
+		shift = _sgl_ktable_shift(&depth, &plane, width, height);
+	}
+
+	const fix16_t rows[2][3] = {
+		{ fix16_screen_plane_scaled(plane.rotation.row[0].x, shift),
+		  fix16_screen_plane_scaled(plane.rotation.row[0].y, shift),
+		  fix16_screen_plane_scaled(plane.rotation.row[0].z, shift) },
+		{ fix16_screen_plane_scaled(plane.rotation.row[1].x, shift),
+		  fix16_screen_plane_scaled(plane.rotation.row[1].y, shift),
+		  fix16_screen_plane_scaled(plane.rotation.row[1].z, shift) }
+	};
+
+	vdp2_scrn_rotation_matrix_center_set(r, rows, plane.translation.x, plane.translation.y, _sgl_rotation_center);
+	if (fixed) {
+		fix16_screen_plane_table_ramp_calc(&ramp, &depth, SGL_KTABLE_ONE_SHIFT, shift);
+		_sgl_ktable_ramp(&ramp, &depth, shift);
+		r[VDP2_FIELDS_RPT_KAST] = _sgl_ktable_base(table, mode, SGL_KTABLE_MIDDLE) + (uint32_t)ramp.start;
+		r[VDP2_FIELDS_RPT_DKAST] = (uint32_t)ramp.line;
+		r[VDP2_FIELDS_RPT_DKAX] = (uint32_t)ramp.dot;
+		return;
 	}
 	fix16_screen_plane_ramp_calc(&ramp, &plane, width, height, SGL_KTABLE_SPAN);
 	r[VDP2_FIELDS_RPT_KAST] = (uint32_t)ramp.start;
 	r[VDP2_FIELDS_RPT_DKAST] = (uint32_t)ramp.line;
 	r[VDP2_FIELDS_RPT_DKAX] = (uint32_t)ramp.dot;
 	_sgl_ramp_q(r, m[0][2], m[1][2], m[SGL_MATRIX_ROW_T][2], width - 1, height - 1);
+	if (table != NULL) {
+		r[VDP2_FIELDS_RPT_KAST] += _sgl_ktable_base(table, mode, 0);
+		_sgl_ktable_write(table, (mode & VDP2_FIELDS_KTCTL_KDBS) != 0, &depth, width, height);
+	}
 }
 
 /* The current matrix becomes its inverse, as slInversMatrix makes it, and then turns to the plane for slScrMatSet:
@@ -1140,7 +1401,8 @@ slScrMatConv(void)
  * VRAM; the same in VRAM, whose base has 0 in those bits, but an address outside it gives its own (round 2's
  * 05100000H gives 4) (a copy without it misses 17 of slKtableRA's; slKtableRB's records
  * have no such address). //? What the VDP2 reads with a table outside its VRAM
- * isn't measured. */
+ * isn't measured.
+ * The address and the mode stay for slScrMatSet, which fills or reads the table from then on (#947). */
 static void
 _sgl_ktable(vdp2_scrn_t screen, uint32_t table, uint32_t byte_mask, uint32_t shift, uint32_t mode_mask,
     const void *address, uint16_t mode)
@@ -1157,6 +1419,8 @@ _sgl_ktable(vdp2_scrn_t screen, uint32_t table, uint32_t byte_mask, uint32_t shi
 		vdp2_scrn_rotation_bank_set((vdp2_vram_t)address, VDP2_VRAM_USAGE_TYPE_COEFF_TBL, VDP2_SCRN_BANK_MOVE);
 	}
 	_sgl_rotation[table][VDP2_FIELDS_RPT_KAST] = kast;
+	_sgl_ktables[table].address = address;
+	_sgl_ktables[table].mode = mode;
 }
 
 void
@@ -1182,10 +1446,6 @@ slKtableRB(void *address, uint16_t mode)
  * 1/65536 lower in 8146 of the 16382 (a copy without it misses 2, both tables' SHA-256).
  * //? An address that isn't a multiple of 4 isn't measured. */
 #define SGL_KTABLE_LONGS	32768
-#define SGL_KTABLE_MIDDLE	16384
-/* The coefficients go to Janus in blocks computed on the stack, 1 KB each: libsgl's own size, which changes nothing
- * the VDP2 gets (32768 is a multiple of it), and the writes are Janus's (vdp2_scrn_coeff_table_write, #581). */
-#define SGL_KTABLE_BLOCK	256
 
 /* SGL's coefficient, rounded down (the exception above). */
 static inline uint32_t
@@ -1224,92 +1484,76 @@ slMakeKtable(void *address)
 	}
 }
 
-/* slScrAutoDisp (scroll.md, "How it chooses the patterns", #522; #531): Janus's placement (vdp2/access.h,
- * vdp2_access.c, #616), which reads the screens' settings and places their reads as SGL's rule does, with SGL's
- * choices as its options (VRAM-B's row in the bank's second half when it is split, and a split bank's free timings
- * filled as SGL fills them, VDP2_ACCESS_FILL_NO_ACCESS, a choice by Sebas's ruling of 09-12-2026) and SGL's errors
- * as the exceptions below. BGON's display enables take the argument's.
+/* slScrAutoDisp (scroll.md, "Where the reads go" and "How it chooses the patterns", #522, #934; #531): Janus's
+ * placement by bank (vdp2/access.h, vdp2_access.c, #616, #1040), given each screen's settings from the registers and
+ * the banks its last map, page and bit map calls gave, with SGL's choices as its options (p. 33's free character
+ * reads for NBG0 and NBG1 after a pattern name read in T0, and a split bank's free timings filled as SGL fills them,
+ * VDP2_ACCESS_FILL_NO_ACCESS, a choice by Sebas's ruling of 09-12-2026) and SGL's errors as the exceptions below.
+ * BGON's display enables take the argument's.
  *
- * It returns FFFFFFFFH when a bank has no pattern, and writes nothing then; 0 otherwise. As the header's bool that is
- * true and false, which is what this returns (R0 1 where SGL's has FFFFFFFF: a program sees bool's value).
+ * It returns FFFFFFFFH when the screens have no pattern, and writes nothing then; 0 otherwise. As the header's bool
+ * that is true and false, which is what this returns (R0 1 where SGL's has FFFFFFFF: a program sees bool's value).
  *
  * //? HRESO 4 to 7 (exclusive monitor) isn't measured: Janus gives them four timings, as the manual's Figure 3.3
  * does, and scroll.md's four timings for HRESO 2 and 3 were measured on 0 to 3 alone. //? How long SGL's search takes
  * isn't modelled: its failures took 24,200 master cycles to over 29 million, and some didn't return within 120
- * frames (scroll.md); Janus's fails at once when a screen has more reads than timings. */
+ * frames (scroll.md); Janus's search goes back only to a read that matters, and stops at once when a bank has more
+ * reads than timings. */
 #define SGL_AUTO_ARG_SCREENS	0x00FF	/* BGON's low byte, which SGL writes whole */
-#define SGL_AUTO_B_EXTRA_PND	0	/* VRAM-B's exception: after a pattern name read in T0... */
-#define SGL_AUTO_B_EXTRA_CPD	3	/* ...a character read may also take T3 */
+#define SGL_AUTO_T0_FREE_NBGS	2	/* NBG0 and NBG1, the screens p. 33's sentence names */
 
-/* SGL exception, against Table 3.4 (ST-058-R2 3.2, p. 34): with eight timings VRAM-B lets a character read take T3
- * after its pattern name read in T0 (two 256-color screens in VRAM-B give CYCB1L 0414; a copy without it misses
- * 1004). */
+/* SGL exception, reads the VDP2 doesn't make: a screen's reads go in the register of its data's bank also when that
+ * VRAM isn't split, when the VDP2 reads it whole through its first half's register and ignores the second's
+ * (ST-058-R2 3.2, p. 33), so a screen with its data in the second half gets none of the reads chosen for it (a copy
+ * without it misses 4491). */
 static inline void
-_sgl_auto_t3(uint8_t *after, uint32_t timings)
+_sgl_auto_unsplit(vdp2_access_data_t *read, const vdp2_access_data_t *data)
 {
-	if (timings == VDP2_ACCESS_TIMINGS) {
-		after[SGL_AUTO_B_EXTRA_PND] |= (uint8_t)(1U << SGL_AUTO_B_EXTRA_CPD);
-	}
+	*read = *data;
 }
 
 /* SGL exception, reads no screen needs: a timing a read leaves keeps the read's code, so a pattern holds the codes
  * of reads that were tried there and moved on (NBG2 and NBG3 at 256 colors give CYCA0U 6373, where the 3s in T5 and
- * T7 are NBG3's pattern name read tried there; a copy without it misses 800). Janus's search gives each timing's
- * last code as its tried row. */
+ * T7 are NBG3's pattern name read tried there; a copy without it misses 854). Janus's search gives each timing's
+ * last code as its tried pattern. //? It looks for them in VDP2_ACCESS_TRIED_STEPS steps, past every call of SGL's
+ * that was measured to return 0; past them the pattern has only the reads the screens need. */
 static inline void
-_sgl_auto_tried(uint8_t *row, const uint8_t *tried)
+_sgl_auto_tried(vdp2_access_pattern_t *pattern, const vdp2_access_pattern_t *tried)
 {
-	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
-		row[t] = tried[t];
-	}
-}
-
-/* SGL exception, reads the VDP2 doesn't make: VRAM-B's row goes to CYCB1 also when the bank isn't split, when the
- * VDP2 reads VRAM-B through CYCB0 and ignores CYCB1 (ST-058-R2 3.2, p. 33), so NBG0 and NBG1 get none of the reads
- * chosen for them (a copy without it misses 4416). */
-static inline void
-_sgl_auto_b1(vdp2_access_pattern_t *pattern, bool split)
-{
-	if (!split) {
-		for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
-			const uint8_t code = pattern->half[VDP2_ACCESS_HALF_B0][t];
-
-			pattern->half[VDP2_ACCESS_HALF_B0][t] = pattern->half[VDP2_ACCESS_HALF_B1][t];
-			pattern->half[VDP2_ACCESS_HALF_B1][t] = code;
-		}
-	}
+	*pattern = *tried;
 }
 
 bool
 slScrAutoDisp(uint32_t screens)
 {
 	vdp2_access_setup_t setup;
+	vdp2_access_data_t data;
+	vdp2_access_data_t read[VDP2_ACCESS_NBG_COUNT];
 	vdp2_access_pattern_t pattern;
-	uint8_t after_a[VDP2_ACCESS_TIMINGS];
-	uint8_t after_b[VDP2_ACCESS_TIMINGS];
-	uint8_t row_a[VDP2_ACCESS_TIMINGS];
-	uint8_t row_b[VDP2_ACCESS_TIMINGS];
-	uint8_t tried_a[VDP2_ACCESS_TIMINGS];
-	uint8_t tried_b[VDP2_ACCESS_TIMINGS];
+	vdp2_access_pattern_t tried;
+	uint8_t t0_free[VDP2_ACCESS_TIMINGS];
+	const uint8_t *after[VDP2_ACCESS_NBG_COUNT];
 
 	vdp2_access_setup_get(screens, &setup);
-	vdp2_access_after_get(setup.timings, after_a);
-	vdp2_access_after_get(setup.timings, after_b);
-	_sgl_auto_t3(after_b, setup.timings);
-	if (!vdp2_access_row_place(&setup.screen[VDP2_ACCESS_FIRST_NBG_A], VDP2_ACCESS_NBG_PER_VRAM, setup.timings,
-	    after_a, row_a, tried_a) ||
-	    !vdp2_access_row_place(&setup.screen[VDP2_ACCESS_FIRST_NBG_B], VDP2_ACCESS_NBG_PER_VRAM, setup.timings,
-	    after_b, row_b, tried_b)) {
+	vdp2_access_after_t0_free_get(setup.timings, t0_free);
+	for (uint32_t nbg = 0; nbg < VDP2_ACCESS_NBG_COUNT; nbg++) {
+		const vdp2_access_screen_t * const screen = &setup.screen[nbg];
+
+		data.pnd = (uint8_t)(1U << _sgl_banks[nbg].map);
+		data.cpd = (uint8_t)(screen->bitmap ?
+		    vdp2_access_bitmap_halves(_sgl_banks[nbg].map, screen->chcn, screen->size) :
+		    (1U << _sgl_banks[nbg].cells));
+		read[nbg].pnd = (uint8_t)vdp2_access_halves_read(data.pnd, setup.split);
+		read[nbg].cpd = (uint8_t)vdp2_access_halves_read(data.cpd, setup.split);
+		_sgl_auto_unsplit(&read[nbg], &data);
+		after[nbg] = (nbg < SGL_AUTO_T0_FREE_NBGS) ? t0_free : NULL;
+	}
+	if (!vdp2_access_halves_place(setup.screen, read, VDP2_ACCESS_NBG_COUNT, setup.timings, after, &pattern,
+	    &tried)) {
 		return true;
 	}
-	_sgl_auto_tried(row_a, tried_a);
-	_sgl_auto_tried(row_b, tried_b);
-
-	vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_A, row_a, setup.split[VDP2_ACCESS_VRAM_A],
-	    VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_NO_ACCESS);
-	vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_B, row_b, setup.split[VDP2_ACCESS_VRAM_B],
-	    VDP2_ACCESS_ROW_IN_SECOND, VDP2_ACCESS_FILL_NO_ACCESS);
-	_sgl_auto_b1(&pattern, setup.split[VDP2_ACCESS_VRAM_B]);
+	_sgl_auto_tried(&pattern, &tried);
+	vdp2_access_halves_fill(&pattern, setup.split, VDP2_ACCESS_FILL_NO_ACCESS);
 	vdp2_access_cycp_write(&pattern);
 
 	vdp2_regs_field_set(BGON, VDP2_FIELDS_BGON_ON, 0, screens);

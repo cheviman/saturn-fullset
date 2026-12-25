@@ -2,9 +2,9 @@
  *    Name:         smpc.c
  *    Description:  SGL's calls to the SMPC (#932): the peripheral ports' registers and slRequestCommand, from
  *                  spec/sgl/peripheral.md
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     25-12-2026 (0.2.0: the queue of 31, and SMPC_GETSTS and SMPC_GETPER for every INTBACK, #948)
  *    Author:       Sebastian Toyos
  *
  *    The registers are Janus's smpc/port.h, and a command is Janus's: in the call (smpc_smc_send) or, with the
@@ -70,9 +70,10 @@ _direction_set(uint8_t port, uint8_t outputs)
 }
 
 /* SMPC_SH2_DIRECT is the program's; any other value is the SMPC's (1, 2 and FF measured).
- * //? With the INTBACK cancelled SGL writes 01 to EXLE at every frame, once for each port the program reads, over what
- * slSetPortExt1 and slSetPortExt2 set (peripheral.md, slSetPortSelect1). What for isn't known, so whether it is a
- * choice of SGL's or an error isn't either: not done here, and EXLE keeps what the program set. */
+ * A direct port whose last status was a Stunner's has its gun read at each V-blank-in (smpc_peripheral_guns_auto_set,
+ * which slInitSystem turns off), as SGL does for Smpc_Peripheral. SGL writes EXLE, the gun's latch, for a direct port
+ * with no gun too (peripheral.md, slSetPortSelect1), over what slSetPortExt1 and slSetPortExt2 set: here only with one,
+ * so EXLE keeps what the program set for anything else. */
 static bool
 _select_set(uint8_t port, uint8_t select)
 {
@@ -140,9 +141,9 @@ typedef struct {
 
 /* By enum SmpcCommand (peripheral.md's table). The clock changes are refused there: ST-169-R1 leaves them to the boot
  * ROM's routine (pp. 30 and 31).
- * //? SMPC_SETMEM and SMPC_SETTIM go out in SGL (17 and 16), but where it takes their parameters from isn't measured,
- * and they write the console's settings and clock: refused here, with nothing sent, rather than sent with values made
- * up. */
+ * SMPC_SETMEM and SMPC_SETTIM go out in SGL (17 and 16) with the parameters Smpc_Status holds. They write the console's
+ * own settings and clock: a stated difference (docs/decisions.md, #948), refused here with nothing sent. A program that
+ * means to has Janus's smpc_smc_send() and smpc_rtc_settime_call(). */
 static const request_t _requests[SMPC_CMDMAX] = {
 	[SMPC_MSHON] = { REQUEST_COMMAND, SMPC_SMC_MSHON },
 	[SMPC_SSHON] = { REQUEST_COMMAND, SMPC_SMC_SSHON },
@@ -163,6 +164,23 @@ static const request_t _requests[SMPC_CMDMAX] = {
 	[SMPC_SETTIM] = { REQUEST_NONE, 0 }
 };
 
+/* Room for SGL's 31 commands (peripheral.md, slRequestCommand). At a V-blank SGL sends the first, and with the master's
+ * FRC at 8000H or more every one that waits, so a program sees about 9 frames of one and 9 of all of them. Here all of
+ * them in each frame: the order is the same, none goes later than SGL's, and none SGL takes is refused. */
+#define SGL_QUEUE_COUNT	31
+
+static void
+_queue_prepare(void)
+{
+	static smpc_smc_queue_entry_t entries[SGL_QUEUE_COUNT];
+	static const smpc_smc_queue_config_t config = { .entries = entries, .count = SGL_QUEUE_COUNT, .all = true };
+	static bool ready = false;
+
+	if (!ready) {
+		ready = smpc_smc_queue_config_set(&config);
+	}
+}
+
 bool
 slRequestCommand(uint8_t command, uint8_t wait)
 {
@@ -171,15 +189,17 @@ slRequestCommand(uint8_t command, uint8_t wait)
 	}
 
 	if (_requests[command].kind == REQUEST_INTBACK) {
-		/* No command of its own: INTBACK's 10 goes on (peripheral.md). SMPC_GETPER starts it again after
-		 * slIntBackCancel. //? What each changes in what the INTBACK asks for isn't measured: by its name,
-		 * SMPC_GETSTS has the next one ask for the SMPC's status, which Smpc_Status then holds; after
-		 * slIntBackCancel the request waits for an INTBACK. */
-		if (command == SMPC_GETSTS) {
-			smpc_peripheral_intback_status_request();
-		} else {
-			smpc_peripheral_intback_enable(true);
+		/* No command of its own, nor a place in the queue: what every INTBACK from the next one on asks for, the
+		 * SMPC's status too, which fills Smpc_Status in each one, or the peripherals alone. Either starts the
+		 * INTBACK again after slIntBackCancel. */
+		if (!slCheckIntBackSet()) {
+			/* What the last INTBACK before slIntBackCancel read is old by now: the entries wait for a new one, as
+			 * SGL's (records/smpc_entries.txt: the guns' at f 12, not f 11). */
+			(void)smpc_peripheral_process();
 		}
+
+		smpc_peripheral_intback_status_every_set(command == SMPC_GETSTS);
+		smpc_peripheral_intback_enable(true);
 
 		return SGL_TAKEN;
 	}
@@ -188,18 +208,19 @@ slRequestCommand(uint8_t command, uint8_t wait)
 
 	if (smpc_peripheral_intback_enabled()) {
 		/* With SMPC_WAIT it is refused (3, 4, 5, 6, 11 and 12 measured; //? the others aren't). Without, the call
-		 * writes nothing and the command goes out before the next INTBACK. //? What SGL does with a second one
-		 * asked for in the same frame isn't measured: Janus sends one a field, in order, and past
-		 * SMPC_SMC_QUEUE_COUNT waiting it is refused. */
+		 * writes nothing and the command goes out before the next INTBACK, after the ones asked for before it; with
+		 * SGL_QUEUE_COUNT waiting it is refused. */
 		if (wait != SMPC_NO_WAIT) {
 			return SGL_REFUSED;
 		}
 
+		_queue_prepare();
+
 		return smpc_smc_queue(smc, NULL, 0) ? SGL_TAKEN : SGL_REFUSED;
 	}
 
-	/* After slIntBackCancel it goes to COMREG in the call (2, 3, 4, 11 and 12 measured; //? the others, and SMPC_WAIT,
-	 * which by its name waits for the command to end, aren't). */
+	/* After slIntBackCancel it goes to COMREG in the call, once SF is 0, and with SMPC_WAIT the call returns when SF is 0
+	 * again (2, 3, 4, 11 and 12 measured; //? the others aren't). */
 	smpc_smc_send(smc, NULL, 0);
 
 	if (wait != SMPC_NO_WAIT) {
