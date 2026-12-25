@@ -16580,7 +16580,7 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   A fork's pull request runs its own copy of the workflow, so what keeps it off those machines is the repository's setting
   "Require approval for all external contributors", not the workflow's condition.
 
-### #935: what the verdict of a program with sound compares (PROPOSED, the default taken here; Sebas may change it) (24-12-2026)
+### #935: what the verdict of a program with sound compares (24-12-2026; read by Sebas on 25-12-2026, in the spec side's report)
 Ours is another sound driver (#13, #106), so sound RAM and the SCSP's slots can't be equal. A program with the sound
 driver is EQUAL when:
 1. VDP1 VRAM, VDP2 VRAM, color RAM and both chips' registers are equal at the frames compared, as for any program;
@@ -16589,6 +16589,8 @@ driver is EQUAL when:
 3. the audio is the same sound: each sound found by its samples and in its order, starting within 15 frames of SGL's (ours
    waits for its ring to be cleared, 7 to 13 frames the first time), at the same level within 0.5 dB on each side, and
    without a gap or repeated block. Not sample against sample from a common start: the two drivers start at other times.
+The 15 frames count from the program's own call, not from the frame's number (spec/README.md): files load at another speed on
+each side, so the two programs reach the call at different times.
 A sound level or band the program draws (SND_GetAnlTlVl) is compared only once it is measured.
 
 ### #935: libsgl's sound (24-12-2026)
