@@ -3,9 +3,9 @@
  *    Description:  A program's own line of text with Janus's 8x8 font by its public name (#1028): dbgio_font_default_get's
  *                  dots expanded to 4 bits a dot in an NBG0 bitmap. dbgio is never started. dbgio_font.py reads the
  *                  line from the frame and compares it with font/default_font.c.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     24-12-2026 (0.1.1: bit 0 is the left dot, and letters whose mirror is no letter)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,7 +16,7 @@
 #include <dbgio.h>
 
 /* Every shape of the font a line of 40 columns has room for; dbgio_font.py has the same text */
-#define TEXT		"SAVING... don't turn off #1028 @~{}\x01\xDB\xFF"
+#define TEXT		"FILING... don't turn off #1028 @~{}\x01\xDB\xFF"
 #define TEXT_X		16
 #define TEXT_Y		24
 
@@ -38,9 +38,9 @@ _text_draw(const char *text)
 
 		for (uint32_t y = 0; y < DBGIO_FONT_DEFAULT_SIZE; y++) {
 			for (uint32_t x = 0; x < (DBGIO_FONT_DEFAULT_SIZE / 2); x++) {
-				const uint8_t dots = glyph[y] >> (6 - (x * 2));
+				const uint8_t dots = glyph[y] >> (x * 2);
 
-				cell[(y * STRIDE) + x] = (uint8_t)((((dots >> 1) & 1) << 4) | (dots & 1));
+				cell[(y * STRIDE) + x] = (uint8_t)(((dots & 1) << 4) | ((dots >> 1) & 1));
 			}
 		}
 	}

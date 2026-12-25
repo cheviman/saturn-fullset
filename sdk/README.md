@@ -608,8 +608,9 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The default font by its public name (#1028), [`tests/dbgio_font`](tests/dbgio_font): a program that never starts
-   dbgio draws a line of it in a VDP2 bitmap; `dbgio_font.py` compares the picture with the bytes of
-   `font/default_font.c`, and the program must hold the font once:
+   dbgio draws a line of it in a VDP2 bitmap; `dbgio_font.py` compares the picture with two letters drawn in the
+   script and with the bytes of `font/default_font.c`, whose bit 0 is the left dot, as hello's expected frame shows it
+   in dbgio's own text, and the program must hold the font once:
 
    ```
    py sdk/tests/dbgio_font.py build/sdk

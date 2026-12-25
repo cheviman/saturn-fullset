@@ -145,14 +145,15 @@ typedef struct dbgio_font {
 #define DBGIO_FONT_DEFAULT_GLYPHS 256
 /// @brief Dots a side of a glyph of the default font.
 #define DBGIO_FONT_DEFAULT_SIZE 8
-/// @brief Bytes of a glyph of the default font: a byte a row from the top, bit 7 the leftmost dot, 1 a dot of ink.
+/// @brief Bytes of a glyph of the default font: a byte a row from the top, bit 0 the leftmost dot, 1 a dot of ink.
 #define DBGIO_FONT_DEFAULT_GLYPH_BYTES 8
 
 /// @brief The font of Janus's console and of its screen for asserts and exceptions, for a program's own text.
 /// @details Needs no dbgio_init and starts nothing: it is constant data, one copy of it whoever uses it (2 KB, which
 /// a program that keeps the crash's screen already has). cg points to DBGIO_FONT_DEFAULT_GLYPHS glyphs one after
 /// another, cg_size bytes of them. The dots are 1 bit each, so the program expands them to its screen's or
-/// sprite's format.
+/// sprite's format. A row's bits go the other way round from the VDPs' dots: bit 0 is the leftmost dot, while in a
+/// pattern the leftmost dot is in the highest bits.
 /// @return The font; never NULL.
 ///
 /// ### Example
@@ -162,8 +163,8 @@ typedef struct dbgio_font {
 /// uint8_t pattern[DBGIO_FONT_DEFAULT_SIZE * DBGIO_FONT_DEFAULT_SIZE / 2];
 ///
 /// for (uint32_t i = 0; i < sizeof(pattern); i++) {
-///     const uint8_t dots = glyph[i / 4] >> (6 - ((i % 4) * 2));
-///     pattern[i] = (((dots >> 1) & 1) << 4) | (dots & 1);
+///     const uint8_t dots = glyph[i / 4] >> ((i % 4) * 2);
+///     pattern[i] = ((dots & 1) << 4) | ((dots >> 1) & 1);
 /// }
 /// @endcode
 extern const dbgio_font_t *dbgio_font_default_get(void);
