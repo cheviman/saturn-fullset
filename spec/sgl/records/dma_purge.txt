@@ -1,0 +1,113 @@
+# Whether slDMACopy, slDMAWait and DMA_ScuMemCopy purge the cache (#981)
+# Measured 25-12-2026 on the native emulator, chevoz cad81ca2 (chevoz_headless.exe, SHA-256 66901a4cb9821b89...), with Sega's SGL, TV_320x224, on the master.
+# Before each call the destination and a separate 512-byte block (the witness) hold old values and are read through the cache: the first
+# and last 512 bytes of the destination (all of it when shorter), the 4 lines after its end, and the witness. Then the witness and those
+# 4 lines are changed in memory alone, by cache-through writes. The numbers count longwords that still read old: in memory (read
+# cache-through), and through the cache in the destination, the witness and the 4 lines after ("after"). "right after" is at the
+# call's return, "at the end" after slDMAWait (slDMACopy) or once DSTA shows level 0 done (DMA_ScuMemCopy). Each size twice, n in bytes.
+## slDMACopy, work RAM-H to work RAM-H
+# The DMAC's registers written in each call, from a trace: SAR0 the source, DAR0 the destination, TCR0 n / 4, CHCR0 00005E01,
+# DMAOR 00000009, then CCR with its CP bit once, 21 to 33 cycles after the start.
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+## slDMACopy again; a second witness is cached and changed in memory after its return, before slDMAWait ("second witness": old through the cache before the change; "after slDMAWait": still old)
+second witness 128 after slDMAWait 128 n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+second witness 128 after slDMAWait 128 n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+## DMA_ScuMemCopy, VDP2 VRAM to work RAM-H
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 5 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 5 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+## DMA_ScuMemCopy, VDP1 VRAM to work RAM-H
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 5 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 5 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 13 cache 248 witness 128 | at the end: memory 0 cache 248 witness 128 after 16
+## DMA_ScuMemCopy, work RAM-H to work RAM-H: nothing is copied
+n 16: cached 4 after 16 witness 128 | right after: memory 4 cache 4 witness 128 | at the end: memory 4 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 16 cache 16 witness 128 | at the end: memory 16 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 128 cache 256 witness 128 | at the end: memory 128 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 256 cache 256 witness 128 | at the end: memory 256 cache 256 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 2048 cache 256 witness 128 | at the end: memory 2048 cache 256 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 8192 cache 256 witness 128 | at the end: memory 8192 cache 256 witness 128 after 16
+n 16: cached 4 after 16 witness 128 | right after: memory 4 cache 4 witness 128 | at the end: memory 4 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 16 cache 16 witness 128 | at the end: memory 16 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 128 cache 256 witness 128 | at the end: memory 128 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 256 cache 256 witness 128 | at the end: memory 256 cache 256 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 2048 cache 256 witness 128 | at the end: memory 2048 cache 256 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 8192 cache 256 witness 128 | at the end: memory 8192 cache 256 witness 128 after 16
+## control: DMA_ScuMemCopy replaced by a loop of cache-through writes from VDP2 VRAM
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 88 witness 44 | at the end: memory 0 cache 88 witness 44 after 0
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 88 witness 44 | at the end: memory 0 cache 80 witness 44 after 0
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 88 witness 44 | at the end: memory 0 cache 88 witness 44 after 0
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 84 witness 44 | at the end: memory 0 cache 76 witness 44 after 0
+## control: slDMACopy replaced by a loop of cache-through writes, no purge (from 8192 bytes on the loop itself takes some lines out)
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 132 witness 48 after 0
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 4 witness 128 | at the end: memory 0 cache 4 witness 128 after 16
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 16 witness 128 | at the end: memory 0 cache 16 witness 128 after 16
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 256 witness 128 after 16
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 256 witness 128 | at the end: memory 0 cache 132 witness 48 after 0
+## control: the same loop, then the whole cache purged with CCR's CP bit
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 16: cached 4 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 64: cached 16 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 512: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 1024: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 8192: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0
+n 32768: cached 256 after 16 witness 128 | right after: memory 0 cache 0 witness 0 | at the end: memory 0 cache 0 witness 0 after 0

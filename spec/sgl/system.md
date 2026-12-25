@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.3.6
+	Version:      0.4.0
 	Created:      28-11-2026
-	Modified:     14-12-2026
+	Modified:     25-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -172,28 +172,30 @@ Measured (#435, 05-12-2026): native emulator of the SDK round 9 (1129befd, with 
 The last 6 frames of m224 before the dump, each from one V-blank-in to the next, write the same registers with the same values, in the same order (HCNT, VCNT and TVSTAT aside). One of them, in order, the cycles counted from its V-blank-in (449204 master cycles to the next):
 
 - at 0: interrupt, V-blank-in
-- at 45: SCU: SCU IMS FFFFF1FF
-- at 152: VDP2, 144 writes, offsets 0x000 to 0x11E, each the value the register already holds (the table above)
-- at 9032: SCU: SCU IMS 00000080, SCU IST 00000080, SCU AIACK 00000001
-- at 9042: interrupt, H-blank-in
-- at 9080: interrupt, sprite draw end
-- at 9124: SCU: SCU IMS FFFFE080, SCU IMS 00000080, SCU IMS FFFFFFFF, SCU IMS 00000080
-- at 10248: interrupt, H-blank-in
-- at 10291: SCU: SCU IMS FFFFFFFF, SCU IMS 00000080
-- at 11557: SMPC: SMPC SF 01, SMPC IREG2 F0, SMPC IREG1 08, SMPC IREG0 00, SMPC COMREG 10
-- at 11647: SCU: SCU IMS FFFFF17C
-- at 13664: interrupt, system manager
-- at 13707: SCU: SCU IMS FFFFF1FC, SCU IMS FFFFF17C
-- at 66612: interrupt, V-blank-out
-- at 66656: SCU: SCU IMS FFFFF1FE
-- at 66745: VDP1: VDP1 FBCR 0000
-- at 66767: SCU: SCU D1EN 00000000, SCU D1W 06058000, SCU D1AD 00000101, SCU D1MD 01000007, SCU D1EN 00000101
-- at 66785: interrupt, level-1 DMA end
-- at 66829: SCU: SCU IMS FFFFFDFF, SCU IMS FFFFF1FE, SCU IMS FFFFF17C
-- at 67125: MINIT: MINIT 6500, MINIT 6504
+- at 40: SCU: SCU IMS FFFFF1FF
+- at 158: VDP2, 144 writes, offsets 0x000 to 0x11E, each the value the register already holds (the table above)
+- at 8933: SCU: SCU IMS 00000080, SCU IST 00000080, SCU AIACK 00000001
+- at 8945: interrupt, H-blank-in
+- at 8983: interrupt, sprite draw end
+- at 9031: SCU: SCU IMS FFFFE080, SCU IMS 00000080, SCU IMS FFFFFFFF, SCU IMS 00000080
+- at 10251: interrupt, H-blank-in
+- at 10292: SCU: SCU IMS FFFFFFFF, SCU IMS 00000080
+- at 11623: SMPC: SMPC SF 01, SMPC IREG2 F0, SMPC IREG1 08, SMPC IREG0 00, SMPC COMREG 10
+- at 11795: SCU: SCU IMS FFFFF17C
+- at 64904: interrupt, V-blank-out
+- at 64944: SCU: SCU IMS FFFFF1FE
+- at 65045: VDP1: VDP1 FBCR 0000
+- at 65070: SCU: SCU D1EN 00000000, SCU D1W 06058000, SCU D1AD 00000101, SCU D1MD 01000007, SCU D1EN 00000101
+- at 65112: interrupt, level-1 DMA end
+- at 65158: SCU: SCU IMS FFFFFDFF, SCU IMS FFFFF1FE, SCU IMS FFFFF17C
+- at 65529: MINIT: MINIT 6500, MINIT 6504
+- at 422330: interrupt, system manager
+- at 422378: SCU: SCU IMS FFFFF1FC, SCU IMS FFFFF17C
 - reads in the frame: SMPC SR 2 times, SMPC SF once, VDP2 HCNT once, SMPC OREG0 to OREG31 once each
 
 The SCU's interrupt mask (IMS, SCU manual 3.5, a 1 masks): the last value slInitSystem writes is FFFFF17C, and in every frame SGL's handlers change it 15 times and leave FFFFF17C. The DMA it starts in each V-blank-out is level 1 (D1W, D1AD, D1MD, D1EN above). Its read address D1R and count D1C are written nowhere in the trace (frame 600 on), only D1W (06058000, in work RAM), which fits the indirect mode, where the write address register holds the address of the table of transfers (SCU manual, the write address register of 3.1). //? D1MD's mode bit was not read against the manual, and the table (work RAM, which the dump does not hold) is not measured.
+
+The writes, their values and their order are SGL's; the cycles are the native's (#1000: taken again on 25-12-2026 with chevoz cad81ca2, chevoz_headless.exe SHA-256 starting 66901a4cb9821b89). The native these lists were first taken on gave the V-blank-out at 66612, one line later than the console (cheviman/saturn-chevoz#297), and the INTBACK's interrupt at 13664; every write was the same, in the same order but for that interrupt's two IMS writes, which follow it.
 
 SMPC commands in that frame: INTBACK (IREG0 00, IREG1 08, IREG2 F0).
 
@@ -461,7 +463,11 @@ It copies with the SCU's level-0 DMA and returns without waiting for it: inside 
 
 Measured (round 9): native emulator, commit 1129befd, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#251), its DMA_ScuMemCopy lines.
 
-//? Not measured: other sizes and alignments.
+It purges nothing (#981): what the cache held of the destination before the call still reads old once the transfer is over, though memory has the new data, and the rest of the cache is as it was (from 1024 bytes up 248 of the 256 longwords looked at, the other 8 pushed out by what the CPU read meanwhile). A program that reads the destination through the cache has to purge it, or read it through the cache-through addresses. With both ends in work RAM-H the SCU refuses the transfer and nothing is copied, at any size, even after waiting (the console's rule, chevoz#286); an older native copied there, which is what the 64 bytes above show.
+
+Measured (#981): native emulator, chevoz cad81ca2, Sega's SGL: [`records/dma_purge.txt`](records/dma_purge.txt), its DMA_ScuMemCopy parts, 16 to 32768 bytes from VDP2 VRAM and from VDP1 VRAM to work RAM-H, twice each. The two controls beside them, the same copy made by cache-through writes with and without a purge after it, give all new and all old (the loop itself pushes lines out at 32768 bytes).
+
+//? Not measured: other sizes and alignments. Nothing on the console.
 
 ## `slCheckIntBackSet`
 
@@ -513,7 +519,11 @@ It doesn't use the SCU's DMA: copying 32768 bytes it wrote none of its registers
 
 Measured (round 9): native emulator, commit 1129befd, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its slDMACopy lines.
 
-//? Not shown: whether the copy is complete at the return on the console. The native makes an SH-2 DMAC transfer whole when it starts (docs/decisions.md), and what does the copy here isn't seen: 32 KB in 242 cycles isn't a copy by the CPU. What src_buf held after the round-1 calls (the case did not print it).
+It copies with channel 0 of the CPU's own DMAC, and purges the whole cache at the call (#981). It writes the source to SAR0, the destination to DAR0 and the count over 4 to TCR0, starts the channel with CHCR0 00005E01 (16 bytes a transfer, which TCR0 counts as four; both addresses going up; its own request, one bus turn at a time) and DMAOR 00000009 (the DMAC on, its two channels in turns), and 21 to 33 cycles after the start writes CCR's CP bit once. At its return nothing the cache held before the call reads old: not the destination, not the 4 lines after it, not a block with nothing to do with the copy. The purge comes after the start, not after the end.
+
+Measured (#981): native emulator, chevoz cad81ca2, Sega's SGL: [`records/dma_purge.txt`](records/dma_purge.txt), its slDMACopy parts, 16 to 32768 bytes twice each, and the registers from a trace of the writes. The two controls: the same copy made by cache-through writes leaves the cache old, and with CCR's CP after it, all new.
+
+//? Not shown: whether the copy is complete at the return on the console. The native makes an SH-2 DMAC transfer whole when it starts (docs/decisions.md); on a console, a line of the destination read while a long copy is still running would be cached with what memory had then, and slDMAWait wouldn't take it out. What src_buf held after the round-1 calls (the case did not print it).
 
 ## `slDMAWait`
 
@@ -527,6 +537,8 @@ Measured: native emulator, dump at frame 1200, against the same program with the
 With 32768 bytes copied by slDMACopy, dst held all of them before slDMAWait on the native, and slDMAWait changed nothing in it.
 
 Measured (round 9): native emulator, commit 1129befd, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its slDMACopy lines.
+
+It purges nothing (#981): a block read through the cache after slDMACopy's return and then changed in memory still reads old after slDMAWait, all 128 of its longwords, in the 12 calls of [`records/dma_purge.txt`](records/dma_purge.txt) that look.
 
 //? Not shown: what the wait waits for on the console, where the copy takes its time (see slDMACopy).
 
@@ -629,24 +641,27 @@ Measured (#250): native emulator, commit 31809f2a, Sega's SGL; the function coun
 - Inside it TVSTAT's V-blank bit is 1 and SR's interrupt mask is 0, so any interrupt can come in. Its marks fall 265 to 378 cycles after the V-blank-in interrupt, in 16 calls.
 - After a second slIntFunction the first function wasn't called again, and the second one was, once for each of 4 slSynch. After slIntFunction(NULL), neither was called again in 4 slSynch.
 
-Its place in SGL's V-blank-in work: the interrupt, SGL's transfer of the VDP2 registers (its 144 writes end 155 to 176 cycles after the interrupt), then the function, then the rest of SGL's work, whose SMPC command (its writes to SF, IREG2 to IREG0 and COMREG) came some 11400 cycles after the interrupt with a short function, and some 3000 cycles after the function's end with a long one. The V-blank-out interrupt came 66612 cycles after the V-blank-in one (TV_320x224), and the SCU's level-1 DMA some 220 cycles after it.
+**A function set before slInitSystem is lost (#562).** With slIntFunction called before slInitSystem, the function wasn't called in slInitSystem, nor in the 8 slSynch after it, nor in 4 more; the same function given again later was called once for each of 4 slSynch.
 
-With slInitSystem's third argument at 2 the function is called in every V-blank-in too: 12 times in 6 slSynch.
+**Its place in SGL's V-blank-in work.** The interrupt, SGL's transfer of the VDP2 registers (its 144 writes end 155 to 184 cycles after the interrupt), then the function, then the rest of SGL's work:
+- SR's interrupt mask, 0 in the function, goes to 15; then come IMS 00000080 and IST 00000080, with the mask still at 15; and only then does the mask go back to 0 (#562: SR read at every write to the SCU's IMS and IST, in 11 fields with a function and without one).
+- These two writes don't depend on the function: they are made in every V-blank-in SGL does its frame's work in, with a function, without one and after slIntFunction(NULL) (#562: one IST 00000080 in each of 49 fields, 45 of them with no function). With slInitSystem's third argument at 2 that is one V-blank-in of every 2; in the other one there is no IST write, no VDP2 transfer and no SMPC command, but the function is called all the same (18 fields of each kind): 12 times in 6 slSynch.
+- They come 331 to 339 cycles after the function's end with the third argument at 1, 277 to 284 with it at 2, or 8813 to 9103 cycles after the interrupt when the function has ended before that. Then the INTBACK (SF, IREG2 to IREG0 and COMREG), 2669 to 2925 cycles after them, or 3323 to 3588 when the V-blank-out interrupt comes in between.
 
-A function may last past the V-blank, but not past the V-blank-out. One that ended 58854 or 64908 cycles after the interrupt went on as a short one: a call for each slSynch, and the V-blank-out interrupt in every frame. One that ended 68944 cycles after it, past the V-blank-out, stopped the program: no V-blank-out interrupt was taken from then on, nor the level-1 DMA SGL starts in it, and slSynch never returned; the function went on being called in every V-blank-in, and SGL's VDP2 transfer and SMPC command went on too. After the function SGL writes 0080 to the SCU's IST. One of some 121000 cycles did the same. With the third argument at 2, the V-blank-out after the first such call was taken, right after the function, and none after the second.
+**A function may last past the V-blank-out, but not a whole field (#1000).** From the V-blank-in interrupt until the IMS write after the function the SCU's IMS is FFFFF1FF (SCU manual 3.5, p. 57: a 1 masks, and bit 1 is the V-blank-out), so a V-blank-out that comes during the function is held. The IMS write lets it through to the CPU, whose mask is at 15; the IST write that follows doesn't take it back; and the interrupt is taken when the mask goes to 0, 9 cycles after the IST write. The program goes on: a call for each slSynch. In TV_320x224, where the V-blank-out interrupt comes 64904 cycles after the V-blank-in one:
+- a function that ended 1328 cycles or less after the interrupt: the INTBACK 52994 to 53395 cycles before V-BLANK-OUT, about where it is without a function (84 of 84 fields);
+- one that ended 58819 to 58852 cycles after it: the INTBACK 2788 to 2897 before V-BLANK-OUT, and the V-blank-out at its time (6 of 6); 62871 to 62888 after it: the V-blank-out at its time, and the INTBACK 1627 to 1815 after it (6 of 6);
+- one that ended 64888 to 64906 cycles after it, just before V-BLANK-OUT or just past it: the V-blank-out interrupt 340 to 348 cycles after the function's end, and the INTBACK 3784 to 3929 after V-BLANK-OUT (6 of 6);
+- one that ended past V-BLANK-OUT, 68909 to 68942 or 121393 to 121410 cycles after the interrupt: the V-blank-out interrupt 286 to 348 cycles after its end, the INTBACK 7726 to 7867 or 60285 to 60348 cycles after V-BLANK-OUT, and the level-1 DMA in every field (18 of 18). With the third argument at 2, in the V-blank-ins without SGL's frame work, the V-blank-out interrupt 306 to 314 cycles after its end (6 of 6);
+- one longer than a field (807,000 cycles) stops the program: the next V-blank-in is taken as soon as the function ends, so main never runs again and slSynch never returns.
 
-Measured (#250, round 9): native emulator, commit 1129befd, Sega's SGL: one program a run, with its function's marks, SGL's V-blank interrupts and its chip writes from --events ([`records/intf.txt`](records/intf.txt)).
+Every field had exactly one INTBACK, with a function or without it, but for that last case and for the fields the third argument at 2 leaves without one.
 
-**Where the INTBACK goes with a function set (#827).** SGL doesn't move it to the V-blank-out: it stays in the V-blank-in work, after the function, wherever the function's end leaves it. From the interrupt until then the SCU's IMS is FFFFF1FF (SCU manual 3.5, p. 57: a 1 masks, and bit 1 is the V-blank-out), so a V-blank-out that comes during the function is held. After the function come IMS 00000080 and IST 00000080, the writes at 9032 in "One frame with nothing drawn" (p. 59, Table 3.8: a 0 written to an IST bit resets that interrupt, so this write resets every pending one but the system manager's), 318 to 339 cycles after the function's end, or 8806 to 9157 cycles after the interrupt when the function has ended before that; then the INTBACK, 2397 to 2740 cycles after them (3324 to 3432 when the V-blank-out interrupt comes in between). Counted from V-BLANK-OUT (the V-blank-in interrupt + 66612, TV_320x224), in every field where the function was called:
-- a function that ended 1335 cycles or less after the interrupt (the quick step in both runs, and the long step, LOOPS_LONG 100, in the LOOPS_MID 6400 run; the LOOPS_MID 6800 run never gets to it): the INTBACK 54954 to 55270 cycles before V-BLANK-OUT, about where it is without a function (18 of 18 fields);
-- one that ended 64896 to 64907 cycles after it, before V-BLANK-OUT (the mid step of the LOOPS_MID 6400 run): the IMS and IST writes before V-BLANK-OUT, the V-blank-out interrupt taken at its time, and the INTBACK after its handler, 1945 to 2066 cycles after V-BLANK-OUT (6 of 6);
-- one that ended past V-BLANK-OUT, 68896 to 68943 cycles after the interrupt (the mid step of the LOOPS_MID 6800 run, where the program stops, so every field from its first call on): no V-blank-out interrupt, the V-blank-out having come while it was masked and the IST write after the function resetting it, and the INTBACK 5001 to 5410 cycles after V-BLANK-OUT (193 of 193).
+Measured (#250, taken again for #1000 and #562): native emulator, chevoz cad81ca2, Sega's SGL, TV_320x224: one program a run, with its function's marks, SGL's V-blank interrupts and its chip writes from --events ([`records/intf.txt`](records/intf.txt)); the V-blank-ins with no function are of two programs of four 4-slSynch steps. Controls: the LOOPS_MID 6400 and 6800 programs with one data byte off, so that they never call slIntFunction, print none of the steps; the program that doesn't call slIntFunction before slInitSystem prints the same as the one that does.
 
-From SGL's first INTBACK on, with the third argument at 1, every field had exactly one, with the function or without it: 210 of 210 fields in each of the four runs below.
+**What the records said before, and why.** Rounds 9 and sdk01-r9 (#250, #827) read on natives of 5 to 16-12-2026 that a function ending past the V-blank-out stopped the program, with no V-blank-out taken any more. Those natives took a request back from the CPU when IST was written with 0 on its bit. The console doesn't: a request the SCU has passed to the CPU is taken after such a write (cheviman/saturn-fullset#780, `sdk/tests/scu_mask_chg`, timer 0, 4 of 4), and the native has followed it since (cheviman/saturn-chevoz#280). SGL's writes are the same in both; that the program goes on is what the console's rule gives.
 
-Measured (#827, 16-12-2026): native emulator, commit cbd0d756 (chevoz_headless.exe, SHA-256 starting 18d2c87969a790e7), BIOS 1.01a (U), Sega's SGL, TV_320x224: the program of [`records/intf.txt`](records/intf.txt) with slInitSystem's third argument 1, LOOPS_LONG 100 and LOOPS_MID 6400 or 6800, its --events traced from frame 600 to 900 (299 fields). Control: the same two binaries with one data byte off, so that the program never calls slIntFunction: the INTBACK 9545 to 11579 cycles after the interrupt and the V-blank-out interrupt taken, in each of the 210 fields. The traces behind records/intf.txt (commit 1129befd) give the same: with LOOPS_MID 6800, 73 of 73 fields past V-BLANK-OUT with an INTBACK and no V-blank-out interrupt.
-
-//? Not measured: on the console. Every cycle count above is the native's timing, and so is which LOOPS_MID ends before or past V-BLANK-OUT (#839 already shows that the native's INTBACK timing is not the console's); what doesn't hang on it is the order seen in every field: the function, the IMS and IST writes, then the INTBACK. Nor is it measured that the console drops a V-blank-out that came during the function, as the native did and p. 59 says it should. On this native: not the other resolutions, where V-BLANK-OUT falls elsewhere, nor slInitSystem's third argument 2, whose round 9 traces have fields without an INTBACK (44 of the 88 after the first, in intf_f2, with short functions).
+//? Not measured: on the console, with SGL. Every cycle count above is the native's timing, and so is which LOOPS_MID ends before or past V-BLANK-OUT (#839 showed that the native's INTBACK timing wasn't the console's); what doesn't hang on it is the order seen in every field: the function, the mask at 15, the IMS and IST writes, the mask at 0, a held V-blank-out, then the INTBACK. On this native: not the other resolutions, where V-BLANK-OUT falls elsewhere.
 
 ## `slSlaveFunc`
 
@@ -682,7 +697,7 @@ Measured (#250): native emulator, commit 31809f2a: the slave's function in slSla
 Adds one copy to the frame's transfer list, which SGL hands to the SCU at the next V-blank-in: the first argument is the source, the second the destination, the third the byte count. It returns true while the frame's list has room for it, 20 copies, and false from the frame's 21st call on, and for a count of 0 (it writes nothing then). The list is the SCU's indirect DMA table at `TransList` ("The system area: the transfer list and the master's stack", above): each call that returns true writes the next 12 bytes there, the count (zero-extended to a longword), the destination and the source, each as it was given, sets bit 31 of its own source and clears it in the transfer before, so the last one always ends the table. The list starts again at `TransList` in the next frame.
 
 - **When and by what it is copied.** By the SCU's level-2 DMA, in indirect mode, which SGL starts from its V-blank-in interrupt, right after its writes of the VDP2 registers: D2EN 0, D2W the address of `TransList` (the table's address, in indirect mode), D2AD 0101 (the read address goes on 4 bytes, the write address 2), D2MD 01000007 (indirect, started by the enable bit), and D2EN 0101 (enable and start). The level-2 end interrupt (vector 49H) follows. A frame with no call writes no level-2 register. So a list made during a frame is copied at the V-blank-in its slSynch waits for. In master cycles from the V-blank-in interrupt: D2EN 0101 at 299 to 322; one copy of 4 bytes to two VDP2 registers the display wasn't using (LCTA) arrived at 315, 2 cycles after D2EN, and the end interrupt came at 305 to 363 with 1, 3 and 20 copies of 4 bytes. The level-1 DMA SGL starts after every V-blank-out, indirect too, is another transfer of its own, with and without a list. On the console a list whose entries read VDP2's counters (EXTEN, which latches them, then VCNT and HCNT) read line 226, two lines past the V-blank-in's first (224 with TV_320x224), where the native read 224; and HCNT 870 and 872, a value whose bit 0 carries no count in this mode (ST-058-R2 p. 23, Table 2.3), where the native read 170 to 192.
-- **slSynch doesn't wait for the copy.** It returns after the V-blank-out, some 67000 cycles after the V-blank-in, and a short list is long in its destinations by then; a long one may not be. One copy of 65532 bytes ended 33107 cycles after the V-blank-in, before the V-blank-out (66612). Four of them ended at 131393, past the V-blank-out and 63918 cycles after slSynch had returned (at 67475): right after slSynch only two of the four destinations held their last longword, and all four did a frame later. The level-1 transfer SGL starts after the V-blank-out waited on the native until the level-2 copy was over (its end interrupt came 54 cycles after level 2's).
+- **slSynch doesn't wait for the copy.** It returns after the V-blank-out, some 67000 cycles after the V-blank-in, and a short list is long in its destinations by then; a long one may not be. One copy of 65532 bytes ended 33107 cycles after the V-blank-in, before the V-blank-out (66612 on that native). Four of them ended at 131393, past the V-blank-out and 63918 cycles after slSynch had returned (at 67475): right after slSynch only two of the four destinations held their last longword, and all four did a frame later. The level-1 transfer SGL starts after the V-blank-out waited on the native until the level-2 copy was over (its end interrupt came 54 cycles after level 2's).
 - **A refused call writes nothing.** With 21, 22 and 25 calls in a frame, each with its own source, destination and count, the list's 240 bytes and the 12 after them held the 20-call list byte for byte before slSynch and after it, the 20 copies arrived, and the refused calls' destinations kept their guard bytes. The copy leaves the list as it was.
 - **Counts and addresses are not checked.** Counts 1 to 8 and 12, and sources and destinations 1, 2 and 3 bytes past a longword, all returned true and were stored as given, and the native copied exactly the bytes asked for, from work RAM-H to VDP2 VRAM and from VDP2 VRAM to work RAM-H, the bytes around the destination untouched. The write address goes on 2 bytes for every entry, work RAM-H included, where the SCU manual asks for 4 (010B) for any destination off the A-bus and the B-bus (Table 3.3 and p. 43). The console agrees for VDP2 VRAM as the destination: every count and offset, the 20 entries of 4 to 10 bytes and the first 16 KB of 65532 bytes from work RAM-H arrived as on the native. Not for work RAM-H: from VDP2 VRAM, 1 to 4 bytes arrived right, and with 5 to 8 the bytes past the fourth landed on the destination's first longword, over the first four, while the longword after it kept its guard (8 bytes left only the source's bytes 4 to 7 there). That is what a destination that goes on 2 bytes a longword, each longword written at its address rounded down to 4, gives: the CRCs of all four counts match it, and none of 255 other ways of copying that were tried. So on the console a copy of more than 4 bytes into work RAM-H doesn't arrive whole.
 - **A count of 0 is refused.** It returns false and writes nothing: the list, filled with a pattern before the call, kept it whole; the next call, with a count of 4, took the first entry; and two 0-byte calls among 21 valid ones left 20 true, so they took no room. Their destinations kept their guard bytes.

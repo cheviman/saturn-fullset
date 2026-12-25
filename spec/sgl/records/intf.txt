@@ -1,206 +1,254 @@
-# slIntFunction (#250, round 9): one program a run, as it printed and as the native's --events traced it
-# Native emulator, commit 1129befd (chevoz_headless.exe, SHA-256 4ea8e15de924fa0e), BIOS 1.01a (U), Sega's SGL, TV_320x224. The program: slIntFunction
-# with a short function for 6 slSynch ("quick"), then one that loops LOOPS_MID turns for 6 ("mid"), LOOPS_LONG turns for 6 ("long"), then NULL
-# for 3; it prints the calls it counted. The function reads 25FE00C8 at its start and at its end (the marks), the program 25FE0080 between
-# steps (STEP). Each event: the master cycle, its distance from the last V-blank-in interrupt, and what it is: the V-blank-in and -out
-# interrupts, a run of VDP2 register writes (SGL's transfer), the SMPC writes, and the SCU DMA starts. A run that printed only "quick"
-# stopped in the mid step: it printed nothing more up to its last frame (780, or 760 for the first).
+# slIntFunction (#250, taken again for #1000): one program a run, as it printed and as the native's --events traced it
+# Native emulator, chevoz cad81ca2 (chevoz_headless.exe, SHA-256 66901a4cb9821b89), BIOS 1.01a (U), Sega's SGL, TV_320x224, 25-12-2026. The
+# program: slIntFunction with a short function for 6 slSynch ("quick"), then one that loops LOOPS_MID turns for 6 ("mid"), LOOPS_LONG
+# turns for 6 ("long"), then NULL for 3; it prints the calls it counted. The function reads 25FE00C8 at its start and at its end (the
+# marks), the program 25FE0080 between steps (STEP). Each event: the master cycle, its distance from the last V-blank-in interrupt, and
+# what it is: the V-blank-in and -out interrupts, a run of VDP2 register writes (SGL's transfer), the SMPC writes, and the SCU DMA
+# starts. Traced from frame 840 to 1000. A run that printed only "quick" and "mid" stopped in the long step: it printed nothing more.
 
 ## intf_f1: slInitSystem's third argument 1, LOOPS_MID 12000, LOOPS_LONG 80000
-printed: start | quick: calls in 6 slSynch=00000006
-  314061215 +67619 STEP
-  314442800 +0 irq 15 (V-blank-in)
-  314442967 +167 vdp2 regs x144 (to +167)
-  314443094 +294 mark
-  314443113 +313 mark
-  314454293 +11493 smpc w 100063
-  314454326 +11526 smpc w 100005
-  314454329 +11529 smpc w 100003
-  314454331 +11531 smpc w 100001
-  314454346 +11546 smpc w 10001F
-  314509412 +66612 irq 14 (V-blank-out)
-  314509629 +66829 scu dma 1
-  314892004 +0 irq 15 (V-blank-in)
-  314892159 +155 vdp2 regs x144 (to +155)
+printed: start | quick: calls in 6 slSynch=00000006 | mid: calls in 6 slSynch=00000006
+  393119425 +65925 STEP
+  393502704 +0 irq 15 (V-blank-in)
+  393502872 +168 vdp2 regs x144 (to +168)
+  393502999 +295 mark
+  393503019 +315 mark
+  393514384 +11680 smpc w 100063
+  393514417 +11713 smpc w 100005
+  393514420 +11716 smpc w 100003
+  393514422 +11718 smpc w 100001
+  393514437 +11733 smpc w 10001F
+  393567608 +64904 irq 14 (V-blank-out)
+  393567825 +65121 scu dma 1
+  393951908 +0 irq 15 (V-blank-in)
+  393952063 +155 vdp2 regs x144 (to +155)
   ...
-  316799857 +111037 STEP
-  317138024 +0 irq 15 (V-blank-in)
-  317138200 +176 vdp2 regs x144 (to +176)
-  317138321 +297 mark
-  317259436 +121412 mark
-  317262371 +124347 smpc w 100063
-  317262404 +124380 smpc w 100005
-  317262407 +124383 smpc w 100003
-  317262409 +124385 smpc w 100001
-  317262424 +124400 smpc w 10001F
-  317587228 +0 irq 15 (V-blank-in)
-  317587392 +164 vdp2 regs x144 (to +164)
-  317587491 +263 mark
-  317708593 +121365 mark
+  395857339 +108615 STEP
+  396197928 +0 irq 15 (V-blank-in)
+  396198103 +175 vdp2 regs x144 (to +175)
+  396198224 +296 mark
+  396319338 +121410 mark
+  396319686 +121758 irq 14 (V-blank-out)
+  396320100 +122172 scu dma 1
+  396323126 +125198 smpc w 100063
+  396323160 +125232 smpc w 100005
+  396323163 +125235 smpc w 100003
+  396323165 +125237 smpc w 100001
+  396323180 +125252 smpc w 10001F
+  396647132 +0 irq 15 (V-blank-in)
+  396647303 +171 vdp2 regs x144 (to +171)
+  ...
+  398609641 +165693 STEP
+  398893152 +0 irq 15 (V-blank-in)
+  398893336 +184 vdp2 regs x144 (to +184)
+  398893449 +297 mark
+  399700671 +807519 mark
+  399701019 +0 irq 15 (V-blank-in)
+  399701057 +38 irq 14 (V-blank-out)
+  399701622 +603 scu dma 1
+  399702106 +1087 mark
+  400555670 +854651 mark
+  400555945 +0 irq 15 (V-blank-in)
+  400555983 +38 irq 14 (V-blank-out)
+  400556548 +603 mark
+  401410125 +854180 mark
   ...
 
 ## intf_f2: slInitSystem's third argument 2, LOOPS_MID 100, LOOPS_LONG 100
 printed: start | quick: calls in 6 slSynch=0000000C | mid: calls in 6 slSynch=0000000C | long: calls in 6 slSynch=0000000C | NULL: calls in 3 slSynch=00000000 | end
-  319451650 +67606 STEP
-  319833248 +0 irq 15 (V-blank-in)
-  319833399 +151 mark
-  319833418 +170 mark
-  319899860 +66612 irq 14 (V-blank-out)
-  320282452 +0 irq 15 (V-blank-in)
-  320282613 +161 vdp2 regs x144 (to +161)
-  320282725 +273 mark
-  320282738 +286 mark
-  320293852 +11400 smpc w 100063
-  320293886 +11434 smpc w 100005
-  320293889 +11437 smpc w 100003
-  320293891 +11439 smpc w 100001
-  320293906 +11454 smpc w 10001F
+  398509860 +65912 STEP
+  398893152 +0 irq 15 (V-blank-in)
+  398893309 +157 mark
+  398893328 +176 mark
+  398958056 +64904 irq 14 (V-blank-out)
+  399342356 +0 irq 15 (V-blank-in)
+  399342518 +162 vdp2 regs x144 (to +162)
+  399342630 +274 mark
+  399342642 +286 mark
+  399353966 +11610 smpc w 100063
+  399354000 +11644 smpc w 100005
+  399354003 +11647 smpc w 100003
+  399354005 +11649 smpc w 100001
+  399354020 +11664 smpc w 10001F
   ...
-  324885529 +111037 STEP
-  325223696 +0 irq 15 (V-blank-in)
-  325223849 +153 mark
-  325224893 +1197 mark
-  325290308 +66612 irq 14 (V-blank-out)
-  325672900 +0 irq 15 (V-blank-in)
-  325673067 +167 vdp2 regs x144 (to +167)
-  325673180 +280 mark
-  325674211 +1311 mark
-  325684534 +11634 smpc w 100063
-  325684568 +11668 smpc w 100005
-  325684571 +11671 smpc w 100003
-  325684573 +11673 smpc w 100001
-  325684588 +11688 smpc w 10001F
+  403942725 +108329 STEP
+  404283600 +0 irq 15 (V-blank-in)
+  404283752 +152 mark
+  404284796 +1196 mark
+  404348504 +64904 irq 14 (V-blank-out)
+  404732804 +0 irq 15 (V-blank-in)
+  404732972 +168 vdp2 regs x144 (to +168)
+  404733085 +281 mark
+  404734116 +1312 mark
+  404744660 +11856 smpc w 100063
+  404744694 +11890 smpc w 100005
+  404744697 +11893 smpc w 100003
+  404744699 +11895 smpc w 100001
+  404744714 +11910 smpc w 10001F
   ...
 
 ## intf_f1_5800: slInitSystem's third argument 1, LOOPS_MID 5800, LOOPS_LONG 100
 printed: start | quick: calls in 6 slSynch=00000006 | mid: calls in 6 slSynch=00000006 | long: calls in 6 slSynch=00000006 | NULL: calls in 3 slSynch=00000000 | end
-  314061215 +67619 STEP
-  314442800 +0 irq 15 (V-blank-in)
-  314442967 +167 vdp2 regs x144 (to +167)
-  314443094 +294 mark
-  314443113 +313 mark
-  314454293 +11493 smpc w 100063
-  314454326 +11526 smpc w 100005
-  314454329 +11529 smpc w 100003
-  314454331 +11531 smpc w 100001
-  314454346 +11546 smpc w 10001F
-  314509412 +66612 irq 14 (V-blank-out)
-  314509629 +66829 scu dma 1
-  314892004 +0 irq 15 (V-blank-in)
-  314892159 +155 vdp2 regs x144 (to +155)
+  393119425 +65925 STEP
+  393502704 +0 irq 15 (V-blank-in)
+  393502872 +168 vdp2 regs x144 (to +168)
+  393502999 +295 mark
+  393503019 +315 mark
+  393514384 +11680 smpc w 100063
+  393514417 +11713 smpc w 100005
+  393514420 +11716 smpc w 100003
+  393514422 +11718 smpc w 100001
+  393514437 +11733 smpc w 10001F
+  393567608 +64904 irq 14 (V-blank-out)
+  393567825 +65121 scu dma 1
+  393951908 +0 irq 15 (V-blank-in)
+  393952063 +155 vdp2 regs x144 (to +155)
   ...
-  316799857 +111037 STEP
-  317138024 +0 irq 15 (V-blank-in)
-  317138200 +176 vdp2 regs x144 (to +176)
-  317138321 +297 mark
-  317196878 +58854 mark
-  317199898 +61874 smpc w 100063
-  317199931 +61907 smpc w 100005
-  317199934 +61910 smpc w 100003
-  317199936 +61912 smpc w 100001
-  317199951 +61927 smpc w 10001F
-  317204636 +66612 irq 14 (V-blank-out)
-  317204853 +66829 scu dma 1
-  317587228 +0 irq 15 (V-blank-in)
-  317587384 +156 vdp2 regs x144 (to +156)
+  395857339 +108615 STEP
+  396197928 +0 irq 15 (V-blank-in)
+  396198103 +175 vdp2 regs x144 (to +175)
+  396198224 +296 mark
+  396256780 +58852 mark
+  396259990 +62062 smpc w 100063
+  396260024 +62096 smpc w 100005
+  396260027 +62099 smpc w 100003
+  396260029 +62101 smpc w 100001
+  396260044 +62116 smpc w 10001F
+  396262832 +64904 irq 14 (V-blank-out)
+  396263051 +65123 scu dma 1
+  396647132 +0 irq 15 (V-blank-in)
+  396647287 +155 vdp2 regs x144 (to +155)
+  ...
+
+## intf_f1_6200: slInitSystem's third argument 1, LOOPS_MID 6200, LOOPS_LONG 100
+printed: start | quick: calls in 6 slSynch=00000006 | mid: calls in 6 slSynch=00000006 | long: calls in 6 slSynch=00000006 | NULL: calls in 3 slSynch=00000000 | end
+  393119425 +65925 STEP
+  393502704 +0 irq 15 (V-blank-in)
+  393502872 +168 vdp2 regs x144 (to +168)
+  393502999 +295 mark
+  393503019 +315 mark
+  393514384 +11680 smpc w 100063
+  393514417 +11713 smpc w 100005
+  393514420 +11716 smpc w 100003
+  393514422 +11718 smpc w 100001
+  393514437 +11733 smpc w 10001F
+  393567608 +64904 irq 14 (V-blank-out)
+  393567825 +65121 scu dma 1
+  393951908 +0 irq 15 (V-blank-in)
+  393952063 +155 vdp2 regs x144 (to +155)
+  ...
+  395857339 +108615 STEP
+  396197928 +0 irq 15 (V-blank-in)
+  396198103 +175 vdp2 regs x144 (to +175)
+  396198224 +296 mark
+  396260816 +62888 mark
+  396262832 +64904 irq 14 (V-blank-out)
+  396263157 +65229 scu dma 1
+  396264502 +66574 smpc w 100063
+  396264536 +66608 smpc w 100005
+  396264539 +66611 smpc w 100003
+  396264632 +66704 smpc w 100001
+  396264647 +66719 smpc w 10001F
+  396647132 +0 irq 15 (V-blank-in)
+  396647303 +171 vdp2 regs x144 (to +171)
   ...
 
 ## intf_f1_6400: slInitSystem's third argument 1, LOOPS_MID 6400, LOOPS_LONG 100
 printed: start | quick: calls in 6 slSynch=00000006 | mid: calls in 6 slSynch=00000006 | long: calls in 6 slSynch=00000006 | NULL: calls in 3 slSynch=00000000 | end
-  314061215 +67619 STEP
-  314442800 +0 irq 15 (V-blank-in)
-  314442967 +167 vdp2 regs x144 (to +167)
-  314443094 +294 mark
-  314443113 +313 mark
-  314454293 +11493 smpc w 100063
-  314454326 +11526 smpc w 100005
-  314454329 +11529 smpc w 100003
-  314454331 +11531 smpc w 100001
-  314454346 +11546 smpc w 10001F
-  314509412 +66612 irq 14 (V-blank-out)
-  314509629 +66829 scu dma 1
-  314892004 +0 irq 15 (V-blank-in)
-  314892159 +155 vdp2 regs x144 (to +155)
+  393119425 +65925 STEP
+  393502704 +0 irq 15 (V-blank-in)
+  393502872 +168 vdp2 regs x144 (to +168)
+  393502999 +295 mark
+  393503019 +315 mark
+  393514384 +11680 smpc w 100063
+  393514417 +11713 smpc w 100005
+  393514420 +11716 smpc w 100003
+  393514422 +11718 smpc w 100001
+  393514437 +11733 smpc w 10001F
+  393567608 +64904 irq 14 (V-blank-out)
+  393567825 +65121 scu dma 1
+  393951908 +0 irq 15 (V-blank-in)
+  393952063 +155 vdp2 regs x144 (to +155)
   ...
-  316799857 +111037 STEP
-  317138024 +0 irq 15 (V-blank-in)
-  317138200 +176 vdp2 regs x144 (to +176)
-  317138321 +297 mark
-  317202932 +64908 mark
-  317204636 +66612 irq 14 (V-blank-out)
-  317204966 +66942 scu dma 1
-  317206520 +68496 smpc w 100063
-  317206553 +68529 smpc w 100005
-  317206556 +68532 smpc w 100003
-  317206558 +68534 smpc w 100001
-  317206573 +68549 smpc w 10001F
-  317587228 +0 irq 15 (V-blank-in)
-  317587398 +170 vdp2 regs x144 (to +170)
+  395857339 +108615 STEP
+  396197928 +0 irq 15 (V-blank-in)
+  396198103 +175 vdp2 regs x144 (to +175)
+  396198224 +296 mark
+  396262834 +64906 mark
+  396263182 +65254 irq 14 (V-blank-out)
+  396263602 +65674 scu dma 1
+  396266708 +68780 smpc w 100063
+  396266741 +68813 smpc w 100005
+  396266744 +68816 smpc w 100003
+  396266746 +68818 smpc w 100001
+  396266761 +68833 smpc w 10001F
+  396647132 +0 irq 15 (V-blank-in)
+  396647302 +170 vdp2 regs x144 (to +170)
   ...
 
 ## intf_f1_6800: slInitSystem's third argument 1, LOOPS_MID 6800, LOOPS_LONG 100
-printed: start | quick: calls in 6 slSynch=00000006
-  314061215 +67619 STEP
-  314442800 +0 irq 15 (V-blank-in)
-  314442967 +167 vdp2 regs x144 (to +167)
-  314443094 +294 mark
-  314443113 +313 mark
-  314454293 +11493 smpc w 100063
-  314454326 +11526 smpc w 100005
-  314454329 +11529 smpc w 100003
-  314454331 +11531 smpc w 100001
-  314454346 +11546 smpc w 10001F
-  314509412 +66612 irq 14 (V-blank-out)
-  314509629 +66829 scu dma 1
-  314892004 +0 irq 15 (V-blank-in)
-  314892159 +155 vdp2 regs x144 (to +155)
+printed: start | quick: calls in 6 slSynch=00000006 | mid: calls in 6 slSynch=00000006 | long: calls in 6 slSynch=00000006 | NULL: calls in 3 slSynch=00000000 | end
+  393119425 +65925 STEP
+  393502704 +0 irq 15 (V-blank-in)
+  393502872 +168 vdp2 regs x144 (to +168)
+  393502999 +295 mark
+  393503019 +315 mark
+  393514384 +11680 smpc w 100063
+  393514417 +11713 smpc w 100005
+  393514420 +11716 smpc w 100003
+  393514422 +11718 smpc w 100001
+  393514437 +11733 smpc w 10001F
+  393567608 +64904 irq 14 (V-blank-out)
+  393567825 +65121 scu dma 1
+  393951908 +0 irq 15 (V-blank-in)
+  393952063 +155 vdp2 regs x144 (to +155)
   ...
-  316799857 +111037 STEP
-  317138024 +0 irq 15 (V-blank-in)
-  317138200 +176 vdp2 regs x144 (to +176)
-  317138321 +297 mark
-  317206968 +68944 mark
-  317209989 +71965 smpc w 100063
-  317210022 +71998 smpc w 100005
-  317210025 +72001 smpc w 100003
-  317210027 +72003 smpc w 100001
-  317210042 +72018 smpc w 10001F
-  317587228 +0 irq 15 (V-blank-in)
-  317587391 +163 vdp2 regs x144 (to +163)
-  317587490 +262 mark
-  317656124 +68896 mark
+  395857339 +108615 STEP
+  396197928 +0 irq 15 (V-blank-in)
+  396198103 +175 vdp2 regs x144 (to +175)
+  396198224 +296 mark
+  396266870 +68942 mark
+  396267218 +69290 irq 14 (V-blank-out)
+  396267638 +69710 scu dma 1
+  396270646 +72718 smpc w 100063
+  396270679 +72751 smpc w 100005
+  396270682 +72754 smpc w 100003
+  396270684 +72756 smpc w 100001
+  396270699 +72771 smpc w 10001F
+  396647132 +0 irq 15 (V-blank-in)
+  396647303 +171 vdp2 regs x144 (to +171)
   ...
 
 ## intf_f2_6800: slInitSystem's third argument 2, LOOPS_MID 6800, LOOPS_LONG 100
-printed: start | quick: calls in 6 slSynch=0000000C
-  319451656 +67612 STEP
-  319833248 +0 irq 15 (V-blank-in)
-  319833398 +150 mark
-  319833418 +170 mark
-  319899860 +66612 irq 14 (V-blank-out)
-  320282452 +0 irq 15 (V-blank-in)
-  320282613 +161 vdp2 regs x144 (to +161)
-  320282726 +274 mark
-  320282738 +286 mark
-  320293855 +11403 smpc w 100063
-  320293888 +11436 smpc w 100005
-  320293891 +11439 smpc w 100003
-  320293893 +11441 smpc w 100001
-  320293908 +11456 smpc w 10001F
+printed: start | quick: calls in 6 slSynch=0000000C | mid: calls in 6 slSynch=0000000C | long: calls in 6 slSynch=0000000C | NULL: calls in 3 slSynch=00000000 | end
+  398509871 +65923 STEP
+  398893152 +0 irq 15 (V-blank-in)
+  398893308 +156 mark
+  398893327 +175 mark
+  398958056 +64904 irq 14 (V-blank-out)
+  399342356 +0 irq 15 (V-blank-in)
+  399342518 +162 vdp2 regs x144 (to +162)
+  399342630 +274 mark
+  399342642 +286 mark
+  399353963 +11607 smpc w 100063
+  399353996 +11640 smpc w 100005
+  399353999 +11643 smpc w 100003
+  399354001 +11645 smpc w 100001
+  399354016 +11660 smpc w 10001F
   ...
-  324885529 +111037 STEP
-  325223696 +0 irq 15 (V-blank-in)
-  325223848 +152 mark
-  325292495 +68799 mark
-  325292809 +69113 irq 14 (V-blank-out)
-  325672900 +0 irq 15 (V-blank-in)
-  325673068 +168 vdp2 regs x144 (to +168)
-  325673181 +281 mark
-  325741815 +68915 mark
-  325744793 +71893 smpc w 100063
-  325744826 +71926 smpc w 100005
-  325744829 +71929 smpc w 100003
-  325744831 +71931 smpc w 100001
-  325744846 +71946 smpc w 10001F
+  403942725 +108329 STEP
+  404283600 +0 irq 15 (V-blank-in)
+  404283754 +154 mark
+  404352400 +68800 mark
+  404352714 +69114 irq 14 (V-blank-out)
+  404732804 +0 irq 15 (V-blank-in)
+  404732971 +167 vdp2 regs x144 (to +167)
+  404733085 +281 mark
+  404801718 +68914 mark
+  404802011 +69207 irq 14 (V-blank-out)
+  404802421 +69617 scu dma 1
+  404805438 +72634 smpc w 100063
+  404805472 +72668 smpc w 100005
+  404805475 +72671 smpc w 100003
   ...
 
