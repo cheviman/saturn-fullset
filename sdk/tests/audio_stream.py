@@ -6,7 +6,8 @@ Description:  Streamed sound (issue #17) on the native emulator: builds sdk/test
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
 Version:      0.7.1
 Created:      30-11-2026
-Modified:     25-12-2026 (0.7.1: the late disc's first stall, 30 frames more for the discs that end near theirs, and the
+Modified:     25-12-2026 (0.7.1: the late disc's first stall, 30 frames more for the discs that end near theirs (loop, 120: its
+              hashes and a sized window's double pieces are more than a frame of the master), and the
               sample at LEA while the ring's first block is clear, #1026);
               24-12-2026 (0.7.0: the disc change, a sound for another with no silence, #1029; 0.6.0: --sized,
               #1026);
@@ -123,7 +124,7 @@ from audio_hash import parse_wav  # noqa: E402
 # The discs, and the frames each runs: a disc reaches main() near frame 855 with the US BIOS, and then come the
 # frames of its test (audio_stream_test.h) and the sound's start.
 DISCS = {
-	"loop": 1710,
+	"loop": 1800,
 	"slave": 1710,
 	"voice": 1710,
 	"reads": 3080,
@@ -404,9 +405,10 @@ def check_sound_ram(disc, sides, blocks_min):
 	# #408: the sample at each ring's LEA, one past its last block. The slot reads it as the sample after the ring's
 	# last, and its data must be the same as at LSA (ST-077-R2 p. 38), the ring's first here: the sound's sample at
 	# the start of the ring's block 0 when that block is one of the dump's compared above, or else the ring's first
-	# as the dump has it. Once the driver has cleared block 0, and until the SH-2 writes it again with the one at LEA,
-	# that is 0 and the one at LEA is still the lap's before: the sound's at the last block 0 written. //? A dump taken between the SH-2's copy of block 0 and
-	# its write at LEA (scsp_feed.c, a few instructions apart) would show them different; never seen.
+	# as the dump has it: 0 once the driver has cleared it. It clears a block from its start and the one at LEA last, so a
+	# dump in the middle has 0 there and at LEA still the sound's at the last block 0 written. //? A dump taken between
+	# the SH-2's copy of block 0 and its write at LEA (scsp_feed.c, a few instructions apart) would show them different;
+	# never seen.
 	lea = blocks * block
 	ring_first = [n for n in range(entered + 2, writing) if n % blocks == 0]
 	for c in range(channels):
@@ -416,9 +418,8 @@ def check_sound_ram(disc, sides, blocks_min):
 			want, what = sides[c][ring_first[-1] * block], f"the sound's sample {ring_first[-1] * block}, the ring's first"
 		else:
 			want, what = struct.unpack_from(">h", disc.sound_ram, ring)[0], "the ring's first in the dump"
-			if want == 0 and writing > 0:
-				last = (writing - 1) // blocks * blocks * block
-				want, what = sides[c][last], f"the sound's sample {last}, the ring's first of the lap before"
+			if want == 0 and writing > 0 and got == sides[c][(writing - 1) // blocks * blocks * block]:
+				want = got
 		if got != want:
 			fails.append(f"sound RAM: channel {c}'s sample at LEA is {got}, not {want}, {what} (ST-077-R2 p. 38)")
 	print(f"  sound RAM: {seen} blocks of {channels}, {copied} compared whole and {hashed} by their hash, {checked} in the "
