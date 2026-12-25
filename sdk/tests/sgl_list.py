@@ -4,9 +4,11 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.23.0
+Version:      0.24.0
 Created:      30-11-2026
-Modified:     24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC, #960),
+Modified:     25-12-2026 (0.24.0: lit faces with a texture, #508, the depth's levels below its step, #626, the points far
+              out and slNearClipFlag, #386, and the controls on the walk of #1044),
+              24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC, #960),
               22-12-2026 (0.22.4: four controls follow libmic3d's text since #928),
               02-12-2026 (0.2.0: slDispSpriteHV's turn, list_turns.txt and list_sines.txt, #401)
               05-12-2026 (0.3.0: what is left out is a counted result, LEFT_EXPECTED; nothing written past END
@@ -74,6 +76,7 @@ records, how much of it was compared, which must be what this script counted whe
     py sdk/tests/sgl_list.py --cc gcc [--keep FOLDER]                      on the PC
     py sdk/tests/sgl_list.py <reference> [--keep FOLDER] [emulator options]  on the native
     py sdk/tests/sgl_list.py --cc gcc --controls                            the controls, on the PC
+    py sdk/tests/sgl_list.py --cc gcc --no-slave                            on the PC, every model drawn by slSynch
     py sdk/tests/sgl_list.py <reference> --wrong                            the native's control
 
 Each file is one run from slInitSystem's window and near plane, SpriteBuf cleared and the file's own texture table,
@@ -115,7 +118,8 @@ less fails, and a control adds one:
 - on the native, the SHA-256 of list_turns.txt's 65535 angles: by halving they are about seven million calls, hours of
   the emulator's frames; the PC reads them all, and the native the 167 turns and the 3039 sizes the records list;
 - the faces of depth_near.txt after which SGL's slSynch never returns (#626);
-- one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
+- one model for calls of several colors (L in list_frames.txt): which one a command gets goes by the slave's
+  cache and by when it reads (sprite.md, "When SGL reads a model");
 - the list of a frame whose quads pass MaxVertices (what the calls return is compared), a list that SGL leaves
   from an earlier frame after SortListSize, how many bytes SGL writes in SortList and SpriteBuf, and the
   scenarios that stop SGL's program;
@@ -208,7 +212,7 @@ NOT_REPLAYED = {
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
 
 TURNS_SHA = ("the SHA-256 of list_turns.txt's 65535 angles (millions of calls by halving: the PC run reads them all)")
-ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
+ONE_MODEL = "scenarios where one model has several colors (which one a command gets goes by the slave's cache and time)"
 VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
 OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
 STOPPED = "scenarios that stop SGL's program"
@@ -2529,7 +2533,8 @@ def run_pc(args, folder):
 		print("FAIL gamemath doesn't build on the PC:\n" + log)
 		return 1
 	gamemath += host_gamemath.libraries()
-	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", "-Wall", "-Wno-int-to-pointer-cast",
+	cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", *(["-DSGL_LIST_NO_SLAVE"] if args.no_slave else []),
+		"-Wall", "-Wno-int-to-pointer-cast",
 		"-o", str(exe), *includes, str(cases),
 		str(PROJECT / "replay.c"), str(PROJECT / "work.c"),
 		*[str(libsgl / f"{name}.c") for name in ("list", "sprite", "polygon", "perspective", "math")],
@@ -2771,7 +2776,8 @@ def run_negative_pc(args, folder, libsgl, includes, gamemath):
 	for run in NEGATIVE_RUNS:
 		name, tv, frames, width, height, _mode = run
 		exe = folder / (f"negative_{name}.exe" if os.name == "nt" else f"negative_{name}")
-		cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", f"-DTEST_TV=0x{tv:04X}", f"-DTEST_FRAME_COUNT={frames}",
+		cmd = [args.cc, "-std=c11", "-O1", "-DSGL_HOST_TEST", *(["-DSGL_LIST_NO_SLAVE"] if args.no_slave else []),
+			f"-DTEST_TV=0x{tv:04X}", f"-DTEST_FRAME_COUNT={frames}",
 			f"-DTEST_WIDTH={width}", f"-DTEST_HEIGHT={height}", "-Wall", "-Wno-int-to-pointer-cast", "-o", str(exe),
 			*includes, str(PROJECT / "negative.c"), str(PROJECT / "work.c"),
 			*[str(libsgl / f"{n}.c") for n in ("list", "sprite", "polygon", "perspective", "math")],
@@ -2901,18 +2907,24 @@ def run_late(run, folder):
 
 
 # model_draw.c's texts two of the controls change.
-LIT_COLOR = ("\t\tcommand[MODEL_WORD_COLR] = (lit && !textured) ? light_level_turned_color(&normal, view->light, back, color) :\n"
-	"\t\t    color;")
-LIT_GREY_BIT = "\t\t\tcommand[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n\t\t\tcommand[MODEL_WORD_GRDA] = (uint16_t)(view->light_tables"
-CUE_BIT = "\t\t\tcommand[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n\t\t\tcommand[MODEL_WORD_GRDA] = _cue_grda("
+LIT_COLOR = "\t\t\t\t\t\tcolor = light_level_color((uint16_t)color, level);\n"
+LIT_GREY_BIT = "\t\t\t\t\t\tpmod |= MODEL_PMOD_GOURAUD;\n\t\t\t\t\t\tgrda = view->light_tables"
+CUE_BIT = "\t\t\t\t\tpmod |= MODEL_PMOD_GOURAUD;\n\t\t\t\t\tgrda = _cue_grda("
+LIT_BRANCH = "\t\t\t\t\tif ((options & layout->texture) == 0) {\n"
+BRING = "if (model_points_place(&model, &view) && kept->perspective && _sgl_bring) {"
 
 # A rule broken in the code, in one place each: (the rule, the file, the text, what it becomes, the run that must
 # report it first among the ones that do).
 BROKEN = (
 	# "layer2d/..." is a file of liblayer2d's: libsgl's list is its draw_list_work since #579.
-	("equal keys in call order", "layer2d/draw_list_work.c",
+	("equal keys in call order, the models'", "layer2d/draw_list_work.c",
+		"\tif (s->first == _ENTRY_NONE) {\n\t\ts->first = record->first;\n",
+		"\tif (s->first != _ENTRY_NONE) {\n\t\t*_entry_link(record->last) = s->first;\n\t\ts->first = record->first;\n"
+		"\t\treturn;\n\t}\n\tif (s->first == _ENTRY_NONE) {\n\t\ts->first = record->first;\n", "list_sort"),
+	("equal keys in call order, the sprites'", "layer2d/draw_list_work.c",
 		"\t*_entry_link(number) = _ENTRY_NONE;\n\tif (s->first == _ENTRY_NONE) {",
-		"\t*_entry_link(number) = s->first;\n\ts->first = (int16_t)number;\n\treturn;\n\tif (s->first == _ENTRY_NONE) {",
+		"\t*_entry_link(number) = s->first;\n\ts->last = (s->first == _ENTRY_NONE) ? (int16_t)number : s->last;\n"
+		"\ts->first = (int16_t)number;\n\treturn;\n\tif (s->first == _ENTRY_NONE) {",
 		"list_sort"),
 	("the greatest key first", "layer2d/draw_list_work.c",
 		"for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {\n\t\tconst int16_t head =",
@@ -3023,32 +3035,37 @@ BROKEN = (
 		"\tcommand[DRAW_LIST_WORK_KEY_WORD] = key;\n\n\treturn command;", "list_frames"),
 	("the halves alternating", "layer2d/draw_list_work.c", "\tif (++_work.half >= work->halves) {",
 		"\tif (++_work.half >= 1) {", "list_sprites"),
-	("slPutPolygon's faces from the half's start", "list.c",
-		"model->from_end ? DRAW_LIST_WORK_FROM_LAST : DRAW_LIST_WORK_FROM_FIRST", "DRAW_LIST_WORK_FROM_LAST", "list_models"),
+	("slPutPolygon's faces from the half's start", "layer2d/draw_list_work.c",
+		"\tconst uint32_t first = _draw_list_work_shared.from_first;",
+		"\tstatic uint32_t frames;\n"
+		"\tconst uint32_t first = _draw_list_work_shared.from_first + ((part->place == 0) ? (++frames % 5) : 0);",
+		"list_sprites"),
 	("dir's direction bits turned over, not set", "janus/vdp1/corners.h",
 		"table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_ACROSS;",
 		"list_corners"),
 	("SortListSize", "layer2d/draw_list_work.c",
-		"return count < _work.transfer_limit;", "return count <= _work.transfer_limit;", "list_limits:sort_list"),
+		"(count < limit); count++", "(count <= limit); count++", "list_limits:sort_list"),
 	# polygon.c's rules are libmic3d's model_draw since #586: each broken in its model_draw.c or mic3d/model_draw.h.
 	# The broken projection divides by view.z, which is 0 at some points: there it keeps the right value, since a
 	# division by 0 is undefined in C and its outcome was the compiler's (MinGW gcc went on to list_models' DIFF, Apple
 	# clang 14's program took SIGFPE before any DIFF, 16-12-2026).
-	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\tpoint->x = (int16_t)fix16_high_mul(scale, x);\n",
-		"\t\tpoint->x = (z == 0) ? (int16_t)fix16_high_mul(scale, x) :\n"
-		"\t\t    (int16_t)((int64_t)x * distance / z >> MODEL_FIX16_SHIFT);\n",
+	("the perspective's scale cut to 16.16", "mic3d/model_draw.c", "\t\tpoint->x = (int16_t)fix16_high_mul(scale, point->view.x);\n",
+		"\t\tpoint->x = (point->view.z == 0) ? (int16_t)fix16_high_mul(scale, point->view.x) :\n"
+		"\t\t    (int16_t)((int64_t)point->view.x * distance / point->view.z >> MODEL_FIX16_SHIFT);\n",
 		"list_models"),
 	# Near and far by the key alone (#507, #543, polygon.md): the rule before it left out a face with any corner at
 	# the near plane or nearer, or past the far limit; and UseNearClip's half of the near plane. And the levels (#545):
 	# the near plane's whole part, UseNearClip's key with its fraction and its four corners against the window, each
 	# put back to what model_draw does without them.
-	("near and far by the key", "mic3d/model_draw.c", "if (!model_depth_drawn(face_depth, near_clip, view)) {",
-		"if ((depths[0] <= view->near) || (depths[1] <= view->near) || (depths[2] <= view->near) || (depths[3] <= view->near)"
-		" || (depths[0] > view->far) || (depths[1] > view->far) || (depths[2] > view->far) || (depths[3] > view->far)"
-		" || !model_depth_drawn(face_depth, near_clip, view)) {",
+	("near and far by the key", "mic3d/model_draw.c", "\t\tseen->depth = depth;\n",
+		"\t\tseen->depth = depth;\n"
+		"\t\tif ((a->view.z <= walk->view->near) || (b->view.z <= walk->view->near) || (c->view.z <= walk->view->near)"
+		" || (d->view.z <= walk->view->near) || (a->view.z > walk->view->far) || (b->view.z > walk->view->far)"
+		" || (c->view.z > walk->view->far) || (d->view.z > walk->view->far)) {\n"
+		"\t\t\tseen->attribute = NULL;\n\t\t\tkept--;\n\t\t\tcontinue;\n\t\t}\n",
 		"list_near_far"),
-	("UseNearClip above half the near plane", "mic3d/model_draw.c", "const bool near_clip = (options & layout->near_clip) != 0;",
-		"const bool near_clip = false;", "list_near_far"),
+	("UseNearClip above half the near plane", "mic3d/model_draw.c", "\t\tif ((options & near_clip) == 0) {\n",
+		"\t\tif ((options | near_clip) != 0) {\n", "list_near_far"),
 	("the far limit by the key", "mic3d/mic3d/model_draw.h", "return (at <= view->far);", "return true;", "list_near_far"),
 	("the near plane's whole part", "polygon.c", ".near_whole = true,", ".near_whole = false,", "list_near_levels"),
 	("UseNearClip's key with its fraction", "polygon.c", ".near_clip_fraction = true,", ".near_clip_fraction = false,",
@@ -3071,20 +3088,21 @@ BROKEN = (
 	# it, the depth's level, Gouraud's bit with UseDepth, and the texture's words.
 	# #386's light (polygon.md 0.3.5, "Where the rule rounds", #820): the light turned into the model's axes times the
 	# normal, (10000H - d) / 1000H from the front; BROKEN_MISSES checks that it misses polygon.md's 197 quads.
-	("#386's light", "mic3d/model_draw.c",
-		LIT_COLOR,
-		"\t\tfix16_mat33_t turn = view->matrix->rotation;\n\n\t\tfix16_mat33_inplace_transpose(&turn);\n"
-		"\t\tcommand[MODEL_WORD_COLR] = (lit && !textured) ? light_level_one_color(&turn, view->light, &face->normal, back,"
-		" color) : color;", "list_light_turned"),
+	("#386's light", "mic3d/model_draw.c", LIT_COLOR,
+		"\t\t\t\t\t\tfix16_mat33_t turn = matrix->rotation;\n\t\t\t\t\t\tfix16_vec3_t normal;\n\n"
+		"\t\t\t\t\t\t(void)level;\n\t\t\t\t\t\tfix16_mat33_vec3_mul(&turn, &next->face->normal, &normal);\n"
+		"\t\t\t\t\t\tfix16_mat33_inplace_transpose(&turn);\n"
+		"\t\t\t\t\t\tcolor = light_level_one_color(&turn, view->light, &next->face->normal, model_face_back(view->cull,"
+		" &normal, &view->placed[next->face->corners[0]].view), (uint16_t)color);\n", "list_light_turned"),
 	# The points far out (#386, "Points very far out"): the rule itself, the part of s for x below -512 made even, the
 	# coordinate step 2 looks at, slNearClipFlag, and slDispPolygon's points left as they are.
-	("the points far out brought closer", "polygon.c", "if (kept->perspective && _sgl_bring) {", "if (false && _sgl_bring) {",
+	("the points far out brought closer", "polygon.c", BRING, BRING.replace("kept->perspective", "false"),
 		"list_corners"),
 	("the part of s for x below -512, even", "polygon.c", "\twhile (x < -SGL_REACH) {\n\t\tx >>= 2;\n\t\ty >>= 2;",
 		"\twhile (x < -SGL_REACH) {\n\t\tx >>= 1;\n\t\ty >>= 1;", "list_corners_far"),
 	("each part added by both coordinates", "polygon.c", "if (_sgl_inside_reach(out_x + x, out_y + y)) {",
 		"if (_sgl_inside_reach(out_x + x, 0)) {", "list_corners_far"),
-	("slDispPolygon's points left", "polygon.c", "if (kept->perspective && _sgl_bring) {", "if (_sgl_bring) {",
+	("slDispPolygon's points left", "polygon.c", BRING, BRING.replace("kept->perspective && ", ""),
 		"list_corners_far"),
 	# A point nearer than a quarter of the near plane is taken there: near_clip.txt's large quads, and not at a z that
 	# doesn't follow slZdspLevel, which list_near_levels.txt's quads at levels 4 to 7 are nearer than.
@@ -3103,10 +3121,10 @@ BROKEN = (
 		"return (mode == MODEL_PMOD_MODE_LOOKUP) || (mode == MODEL_PMOD_MODE_RGB);", "(void)mode;\n\treturn true;",
 		"lit_texture"),
 	("the grey's Gouraud bit", "mic3d/model_draw.c", LIT_GREY_BIT, LIT_GREY_BIT.split("\n")[1], "lit_texture"),
-	("the grey over the depth's level", "mic3d/model_draw.c", "if (lit && textured && (view->light_tables != 0)",
-		"if (lit && textured && ((options & layout->depth_cue) == 0) && (view->light_tables != 0)", "lit_texture"),
-	("a lit texture's own CMDCOLR", "mic3d/model_draw.c", "= (lit && !textured) ? light_level_turned_color", "= lit ?"
-		" light_level_turned_color", "lit_texture"),
+	("the grey over the depth's level", "mic3d/model_draw.c", "} else if ((view->light_tables != 0)",
+		"} else if (((options & layout->depth_cue) == 0) && (view->light_tables != 0)", "lit_texture"),
+	("a lit texture's own CMDCOLR", "mic3d/model_draw.c", LIT_BRANCH + LIT_COLOR,
+		LIT_COLOR + LIT_BRANCH, "lit_texture"),
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
 	("the light's sign", "mic3d/mic3d/shade_rules.h", "\tif (back) {\n\t\tif (d >= top) {",
 		"\tif (!back) {\n\t\tif (d >= top) {", "list_models"),
@@ -3121,12 +3139,16 @@ BROKEN = (
 		"list_models"),
 	("slDispPolygon without perspective", "polygon.c", "return _sgl_model_add(model, false,", "return _sgl_model_add(model, true,",
 		"list_models"),
-	("SORT_CEN, the mean of the four", "mic3d/mic3d/model_draw.h", "return (fix16_t)(sum >> 2);",
-		"return (fix16_t)(((int64_t)least + greatest) >> 1);", "list_depth"),
+	("SORT_CEN, the mean of the four", "mic3d/model_draw.c", "\t\tif (rule == MODEL_DEPTH_MEAN) {\n",
+		"\t\tif (rule == MODEL_DEPTH_MEAN) {\n"
+		"\t\t\tconst fix16_t depths[MODEL_CORNERS] = { a->view.z, b->view.z, c->view.z, d->view.z };\n\n"
+		"\t\t\tdepth = (fix16_t)(((int64_t)model_face_depth(MODEL_DEPTH_LEAST, depths) +\n"
+		"\t\t\t    model_face_depth(MODEL_DEPTH_GREATEST, depths)) >> 1);\n"
+		"\t\t} else if (keys == 0) {\n", "list_depth"),
 	# A SORT_BFR face with no drawn face before it has key 0, which the near plane leaves out too since #507: the
 	# control draws it with a key just past the near plane instead, as if it had one.
-	("SORT_BFR without a face before", "mic3d/model_draw.c", "if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tcontinue;",
-		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tdepth = (fix16_t)(view->near + MODEL_FIX16_FRACTION + 1);",
+	("SORT_BFR without a face before", "mic3d/model_draw.c", "!_depth_before(walk, first, &depth)) {\n\t\t\t\tseen->attribute = NULL;\n\t\t\t\tkept--;\n\t\t\t\tcontinue;",
+		"!_depth_before(walk, first, &depth)) {\n\t\t\t\tdepth = (fix16_t)(walk->view->near + MODEL_FIX16_FRACTION + 1);",
 		"list_depth"),
 	# slPerspective and slZdspLevel (#506, polygon.md): the half angle (a + 4) / 8, the true tangent up to 45 degrees
 	# (gamemath's, #576) and SGL's exceptions above, and the levels 1 to 7 only (the rule before #506 took any level,
@@ -3373,6 +3395,7 @@ def main():
 	parser.add_argument("--layer2d", default=str(LIBLAYER2D), help="on the PC, with this copy of liblayer2d (the"
 		" controls'): draw_list_work.c, libsgl's list (#579)")
 	parser.add_argument("--keep", help="work in this folder and keep it")
+	parser.add_argument("--no-slave", action="store_true", help="on the PC, no slave SH-2: every model drawn at the close")
 	parser.add_argument("--errors", type=int, default=40, help="how many differences to print")
 	parser.add_argument("--wrong", action="store_true", help="a wrong value in each file: only those must differ")
 	parser.add_argument("--controls", action="store_true", help="run the controls, on the PC")

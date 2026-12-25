@@ -7,9 +7,12 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.6.0: a lit face with a texture shaded by a table of one grey, light_tables, #508; a
+ *    Modified:     25-12-2026 (0.7.0: model_points_place says whether a point is far out; a list that gives the faces to
+ *                  draw in parts and their commands in a row, model_list_t's next and row, and whose put is only for a
+ *                  corner A outside its window, #1044);
+ *                  25-12-2026 (0.6.0: a lit face with a texture shaded by a table of one grey, light_tables, #508; a
  *                  depth cue whose range's last key takes the last level, last_key_top, #626; model_faces_draw,
  *                  model_draw's faces from points already placed, and least_z, the nearest z a point is taken at,
  *                  #386);
@@ -105,6 +108,10 @@ extern "C" {
 
 /// A light's levels, 0 to 31, and so its tables of one grey (model_view_t's light_tables).
 #define MODEL_LIGHT_LEVELS		32
+
+/// What model_points_place tells of: a point this many dots from the projection's origin or more, across or down. A power
+/// of 2, for a test of its bits.
+#define MODEL_PLACED_REACH		512
 
 /// A point after the matrix, in 16.16, and where the projection puts it, in whole dots: 16 bytes.
 typedef struct model_point {
@@ -412,12 +419,52 @@ typedef struct model_view {
 } model_view_t;
 
 /// Where the faces' commands go: take gives the words of the next command for a face of that key, in the order the
-/// faces are drawn (draw_list_work_drawn, liblayer2d), never NULL; model_draw writes the words it says and leaves
+/// faces are drawn (draw_list_work_drawn, liblayer2d), never NULL and on a longword's address, as the VDP1's tables are;
+/// model_draw writes the words it says and leaves
 /// the others as take gave them. put, unless NULL, is called once they are written (draw_list_work_corners_start's
 /// corner turned first, say). list is the caller's, given back to both.
 typedef uint16_t *(*model_take_t)(void *list, uint16_t key);
 /** A callback called after a face's command words are written, for example to set the corner that is turned first. */
 typedef void (*model_put_t)(void *list, uint16_t *command);
+
+/// The faces a part has at most.
+#define MODEL_PART_FACES		24
+
+/// A part of a model, one CPU's to draw: a range of its faces, or of its points, whose levels it works out
+/// (model_gouraud_t). With a view that shades and a model with normals, the program gives every point in the parts
+/// before the faces'; without, none.
+typedef struct model_part {
+	/** The number of the part's first point. */
+	uint32_t points_first;
+	/** How many points' levels it works out. */
+	uint32_t points_count;
+	/** The number of the part's first face. */
+	uint32_t faces_first;
+	/** How many faces it draws, MODEL_PART_FACES at most. */
+	uint32_t faces_count;
+} model_part_t;
+
+/**
+ * Gives this CPU's next part, and false when none is left: called before the first part and after each one is drawn.
+ */
+typedef bool (*model_next_t)(void *list, model_part_t *part);
+/// The places of a part's commands, one after another in memory, so that none is asked for by a call: command k's words
+/// start at command plus k times bytes, on a longword's address, and, past the ones model_draw says, its word key_word
+/// gets the face's key and the word after it the low 16 bits of number plus k + 1. key_word is even.
+typedef struct model_row {
+	/** The first command's words. */
+	uint16_t *command;
+	/** The bytes from one command to the next. */
+	uint32_t bytes;
+	/** The word a command's key goes in, and its number in the next one. */
+	uint32_t key_word;
+	/** The first command's number: each gets the one of the command after it, for a list that links them. */
+	uint32_t number;
+} model_row_t;
+
+/// Called in each part between its tests and its commands, with how many there are. It fills row with their places and
+/// returns true, or returns false for them to be asked for one by one (model_take_t).
+typedef bool (*model_row_get_t)(void *list, uint32_t commands, model_row_t *row);
 
 /**
  * Where the faces' commands go: take gives the words for a face's key, put is called after they are written, and list
@@ -436,6 +483,16 @@ typedef struct model_list {
 	model_put_t put;
 	/** The caller's memory, given back to both take and put. */
 	void *list;
+	/// Two CPUs drawing one model: each calls model_faces_draw with the same model and view, and lists whose next gives
+	/// each part to one of them (model_part_t). NULL: every face, by this call.
+	model_next_t next;
+	/// With next, called once in each part, after the levels of its points are written and its faces tested, with how
+	/// many commands are drawn in it, for their places. It returns after the calls of the parts before it: the levels a face
+	/// reads are written by then, and the commands' places can go in the parts' order.
+	model_row_get_t row;
+	/// Unless NULL, put is called only for a face whose corner A is outside this rectangle: a program whose put starts
+	/// the command at its first corner inside a window has nothing to do for the others, most of a model's.
+	const model_window_t *window;
 } model_list_t;
 
 /// A face's depth by its rule (MODEL_DEPTH_LEAST, _GREATEST or _MEAN; any other is taken as _MEAN), 16.16.
@@ -624,6 +681,8 @@ model_shift_coord(fix16_t v)
 ///
 /// @param model The model whose points are to be placed.
 /// @param view The view with its matrix and projection; the placed points are written into view->placed.
+/// @return false: every point is within MODEL_PLACED_REACH dots of the projection's origin, across and down (from
+///   -MODEL_PLACED_REACH to MODEL_PLACED_REACH - 1). true: some may not be, for a program that looks through them.
 ///
 /// ### Example
 /// @code{.c}
@@ -632,9 +691,11 @@ model_shift_coord(fix16_t v)
 /// fix16_mat43_t matrix;
 /// fix16_mat43_identity(&matrix);
 /// const model_view_t view = { .matrix = &matrix, .projection = MODEL_PROJECTION_SHIFT, .placed = placed };
-/// model_points_place(&ship, &view);
+/// if (model_points_place(&ship, &view)) {
+/// 	// some point is far out: the program goes through placed
+/// }
 /// @endcode
-extern void model_points_place(const model_t *model, const model_view_t *view);
+extern bool model_points_place(const model_t *model, const model_view_t *view);
 
 /// The model's faces drawn from the points view's placed holds already, model_draw's second half: a program that places
 /// the points itself, moves some of them after model_points_place, or places them on one CPU and draws the faces on

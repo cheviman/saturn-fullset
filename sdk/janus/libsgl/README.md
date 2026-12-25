@@ -122,12 +122,14 @@ layer's setters, not on them:
   the point limit (Pbuffer's 16 bytes a point); slZdspLevel the shift of slPerspective's screen distance (polygon.md),
   which takes SGL's 1 to 7 only; slInitSystem's window `draw_list_work_window_screen`'s, END's longwords
   `draw_list_words_long_set`'s and the clearing command's place `draw_list_words_screen_cover_set`'s; slWindow's
-  refusal once the second window is set is draw_list_work's `DRAW_LIST_WORK_WINDOW_LATER_REFUSES`. The models wait
-  for slSynch as draw_list_work's records (`draw_list_work_reserve`), not in SpriteBuf, whose words SGL leaves as
+  refusal once the second window is set is draw_list_work's `DRAW_LIST_WORK_WINDOW_LATER_REFUSES`. The models are
+  kept as draw_list_work's records (`draw_list_work_reserve`), not in SpriteBuf, whose words SGL leaves as
   they were: a reserve of 512 (`SGL_MODELS`; the most a frame of sgl_list.py's records needs is 459), which
-  draw_list_work walks at the close in call order, calling polygon.c's draw for each (`draw_list_work_drawn`). Until
+  draw_list_work walks in call order, calling polygon.c's draw for each. Until
   #579 they grew on Janus's heap and no frame was refused for its count of models; now the 513th model of a frame is
-  refused, its call returning 0, and counted (`draw_list_work_refused_get`). The corner a command of four corners
+  refused, its call returning 0, and counted (`draw_list_work_refused_get`). Since #1044 slPutPolygon's models don't
+  wait for slSynch: the slave SH-2 draws them from the call on, in parts, and slSynch draws the ones left beside it
+  (`draw_list_work_record_ready`), with the same commands in the same order whichever drew them. The corner a command of four corners
   starts at is draw_list_work's `DRAW_LIST_WORK_CORNERS_FIRST_INSIDE`, and the clearing command of a negative frame
   count its `DRAW_LIST_WORK_CLEAR_EACH_FRAME`, with SGL's choice of modes that skip it (TV_704x480; whether the
   hardware needs that is #589's console probe to say). On top of the calls libsgl keeps one SGL exception: with all four
@@ -274,7 +276,7 @@ out without Sega's `modules/sgl` is in the script's header.
 ```
 py sdk/tests/sgl_names.py <build>               (no other library uses SGL's names; five controls)
 py sdk/tests/sgl_registers.py --cc gcc          (and --controls)
-py sdk/tests/sgl_list.py --cc gcc               (and --controls)
+py sdk/tests/sgl_list.py --cc gcc               (and --controls, --no-slave)
 py sdk/tests/sgl_list.py <reference>            (and --wrong)
 py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Janus; one control)
 py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers for; one control)
@@ -282,6 +284,7 @@ py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
 py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
+py sdk/tests/sgl_model.py <reference>           (and --control)
 py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
 py sdk/tests/sgl_cdc.py <reference>             (its controls run with it)
 py sdk/tests/sgl_sound.py <reference>           (its controls run with it)
@@ -508,7 +511,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     condition false: it must differ in those. s9's control drops `TASK_LIST_LINK_WRITES_ALONE` and writes
     slCloseEvent's two neighbour links side by side, the schedule a late address error lets the second one out of.
   - **the list, sprite and polygon** (`list.c`, `sprite.c`, `polygon.c`, `list_internal.h`, #271): a call takes its
-    place in the frame, slSynch draws the models, sorts each window's commands and leaves the list ready, and the
+    place in the frame, the slave and slSynch draw the models, slSynch sorts each window's commands and leaves the list ready, and the
     V-blank-out that follows puts it in VDP1 VRAM from table 3 on, then END, with nothing written past it. The keys,
     the near plane, the z and the coordinates that return 0, the corner a command starts at (with the four outside
     too, #386: records/list_corners_out.txt's 8191 calls; slDispSpriteHV with an angle and slPutPolygon's own rule,
@@ -560,6 +563,12 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     one model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
     buffers (21 lines).
+    When a model is read, and by which SH-2 (#1043, #1044): `polygon.c` places the points in the call, so one changed
+    after it isn't seen in the frame (records/model_read.txt), and the faces and their ATTRs are read from then on by the
+    slave and by slSynch: a program that changes them, or its textures' table, does it after slSynch. `py
+    sdk/tests/sgl_model.py <reference>` draws the record's models with their points changed after the call, a frame of 30
+    models with the slave free, taken by the program and in between, whose lists must be the same words, and 400 models
+    with `model_draw.c`'s SH-2 assembly and with its C; `--control` breaks each.
   - **peripheral** (`smpc.c`, `peripheral.c`, #932): the ten port functions are Janus's `smpc/port.h`, and
     slRequestCommand its `smpc_smc_queue` (before the next frame's INTBACK) or `smpc_smc_send` (after
     slIntBackCancel). What is SGL's here is when a call is refused: the directions and the selects while the INTBACK

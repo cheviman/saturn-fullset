@@ -3,7 +3,7 @@
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md), over liblayer2d's
  *                  draw_list in the program's memory (#579)
- *    Version:      0.10.2
+ *    Version:      0.11.0
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -28,6 +28,7 @@
  *                  exception; SGL's generator, whose state one of them holds, #509)
  *                  24-12-2026 (0.10.1: the frames closed counted, _sgl_list_frames, #933)
  *                  24-12-2026 (0.10.2: a model's place among the frame's, _sgl_list_model_index, #933)
+ *                  25-12-2026 (0.11.0: the models may be drawn before slSynch, on the slave SH-2, #1043, #1044)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579, #484): the entries, their halves, the order of each window, the
@@ -42,7 +43,7 @@
  *      builds in half n mod 2. A command is built in an entry of 36 bytes, the VDP1 table in its first 32, and
  *      goes to VDP1 VRAM from there: the words its call doesn't write are what the entry held. The sprites take
  *      entries from the half's last one down when they are called, slPutPolygon's faces from its first one up
- *      when slSynch draws them, in the order they are drawn.
+ *      when they are drawn, from the call on or in slSynch, in the calls' order.
  *    - The models wait for slSynch in a reserve of SGL_MODELS records, draw_list_work's (list_internal.h says why).
  *    - SortList's 12 bytes for each command and its alignment are what the SCU's indirect DMA asks of its table
  *      (Janus's scu/dma.h, scu_dma_xfer_t), so that is how the commands go to VDP1 VRAM, with level 1, the one
@@ -193,7 +194,7 @@ static struct {
 	sgl_window_t first_window;
 	sgl_window_t second_before;	/* the window in force when the second slWindow came */
 	uint32_t second_random;		/* the generator's state then */
-	uint32_t frames;		/* _sgl_list_close calls, this one's included */
+	uint32_t frames;		/* _sgl_list_close calls that ended */
 	sgl_model_draw_t model_draw;
 	volatile bool ready;		/* sent at the next V-blank-out */
 } _sgl_list;
@@ -227,7 +228,7 @@ _sgl_list_end_words(draw_list_words_t *end)
 	draw_list_words_long_set(end, SGL_END_ZBUFFER, (uint32_t)(uintptr_t)&Zbuffer);
 }
 
-/* A model drawn at the close (polygon.c's, _sgl_list_model_draw_set). */
+/* A model drawn (polygon.c's, _sgl_list_model_draw_set). */
 static void
 _sgl_list_record_draw(void *record)
 {
@@ -307,33 +308,16 @@ _sgl_list_sprite_take(FIXED z)
 }
 
 sgl_model_t *
-_sgl_list_model_take(uint32_t faces, uint32_t points, bool from_end)
+_sgl_list_model_take(uint32_t faces, uint32_t points)
 {
-	const uint32_t window = draw_list_work_window_get();
 	/* MaxPolygons, MaxVertices and SGL_MODELS (sprite.md, "The limits"): the call that passes any of them returns 0. */
-	sgl_model_t * const model = draw_list_work_reserve(faces, points);
-
-	if (model == NULL) {
-		return NULL;
-	}
-	model->faces = (uint16_t)faces;
-	model->window = (uint8_t)window;
-	model->from_end = from_end;
-
-	return model;
+	return draw_list_work_reserve(faces, points);
 }
 
 uint32_t
 _sgl_list_model_index(const sgl_model_t *model)
 {
 	return (uint32_t)(model - _sgl_list.models);
-}
-
-uint16_t *
-_sgl_list_face(const sgl_model_t *model, uint16_t key)
-{
-	return draw_list_work_drawn(model->from_end ? DRAW_LIST_WORK_FROM_LAST : DRAW_LIST_WORK_FROM_FIRST, model->window,
-	    key);
 }
 
 const sgl_window_t *
@@ -564,8 +548,6 @@ _sgl_list_second_words(void)
 	local[SGL_CMD_YB] = (uint16_t)_sgl_list.second_random;
 }
 
-/* The frame's models drawn where they were called, each window sorted and SortList's transfers made
- * (draw_list_work_close), and the next frame in the other half. */
 uint32_t
 _sgl_list_frames(void)
 {
@@ -573,15 +555,24 @@ _sgl_list_frames(void)
 }
 
 void
+_sgl_list_finish(void)
+{
+	draw_list_work_records_finish();
+}
+
+/* The frame's models that aren't drawn yet drawn, each window sorted with them where they were called and SortList's
+ * transfers made (draw_list_work_close), and the next frame in the other half. */
+void
 _sgl_list_close(void)
 {
-	_sgl_list.frames++;
 	_sgl_list.first_window = _sgl_list.windows[0];
 	/* Each slSynch moves to the other half, whether it sends its list or not (sprite.md: the frame after the n-th
 	 * slSynch builds in half n mod 2). //? The halves were measured with slSynch calls that waited: that one that
 	 * returns at once moves too is the sentence's reading, not a measurement. */
 	_sgl_list_head();
 	draw_list_work_close(_sgl_list.head, SGL_HEAD_WINDOW);
+	/* After the frame's models are drawn: what they are drawn with goes by the frame's number (polygon.c). */
+	_sgl_list.frames++;
 	_sgl_list_second_words();
 }
 

@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -30,6 +30,7 @@
  *                  25-12-2026 (0.10.0: a lit face with a texture, by slInitSystem's 32 greys, #508)
  *                  25-12-2026 (0.10.1: slSetDepthLimit's last key with depth below step, #626)
  *                  25-12-2026 (0.11.0: the points far out brought closer, and slNearClipFlag, #386)
+ *                  25-12-2026 (0.12.0: the points placed in the call, #1043, and the faces drawn by the two SH-2s, #1044)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -45,10 +46,11 @@
  *    A face's plane is ATTR's flag: Single_Plane 0 and Dual_Plane 1 (interface.json), and only its bit 0 counts
  *    (polygon.md, "The ATTR's flag").
  *
- *    A call keeps the matrix, the near plane and the screen's distance, and SGL reads the model after it returns
- *    (sprite.md, "When SGL reads a model"): here slSynch does, with the points transformed in Pbuffer, 16
- *    bytes each (MaxVertices of them, system.md), model_point_t's size. Each face drawn takes its entry of SpriteBuf
- *    then, slPutPolygon's from the half's start and slDispPolygon's from its end, and CMDLINK, CMDSRCA and CMDSIZE
+ *    A call places the model's points in Pbuffer, 16 bytes each (MaxVertices of them, system.md), model_point_t's size,
+ *    and keeps the matrix's rotation, the near plane, the light and the depth's limits: a point changed after the call
+ *    isn't seen in the frame. The faces and their ATTRs are read after it returns, by the slave SH-2 from then on and by
+ *    slSynch if some are left (sprite.md, "When SGL reads a model", #1043, #1044). Each face drawn takes its entry of
+ *    SpriteBuf then, slPutPolygon's from the half's start and slDispPolygon's from its end, and CMDLINK, CMDSRCA and CMDSIZE
  *    keep what the entry held (sprite.md, "Where a command is built", #386 item 12). //? slDispPolygon's faces take
  *    their entries after all the frame's sprites here: whether SGL gives them theirs among the sprites in call
  *    order isn't in spec/.
@@ -97,6 +99,17 @@
 #ifndef SGL_HOST_TEST
 #include <scu/dma.h>
 #include <scu/map.h>
+#include <cpu/cache.h>
+/* Written by one SH-2 and read by the other: in the cache-through partition. */
+#include <cpu/dual.h>
+#define SGL_BOTH_CPUS		__uncached
+#define SGL_CPU()		((uint32_t)cpu_dual_executor_get())
+/* An address through the cache-through partition: what the other SH-2 writes is read from memory. */
+#define SGL_UNCACHED(address)	((uint8_t *)((uintptr_t)(address) | CPU_CACHE_THROUGH))
+#else
+#define SGL_BOTH_CPUS
+#define SGL_CPU()		UINT32_C(0)
+#define SGL_UNCACHED(address)	(address)
 #endif
 
 /* ATTR's sort byte: its SORT_ value (interface.json), the bits under UseTexture. */
@@ -188,9 +201,9 @@ _Static_assert((CL16Look == MODEL_PMOD_MODE_LOOKUP) && (CL32KRGB == MODEL_PMOD_M
 #define SGL_DEPTH_START_STEP	5
 
 /* The light slLight leaves, in the program's axes, and slSetDepthLimit's three values, as SGL gives them. Both are
- * read when slSynch draws the model, as SGL reads the model itself after the call (sprite.md, "When SGL reads a
- * model"). //? Whether SGL takes them in the call, as it takes the near plane, isn't measured: the light and the
- * limits were set in every frame before the drawing (polygon.md). */
+ * taken in the model's call, as the near plane and the matrix are: the faces are drawn by the slave from then on, so
+ * the values a later call leaves can't be theirs. //? Whether SGL takes them in the call isn't measured: the light and
+ * the limits were set in every frame before the drawing (polygon.md). */
 static FIXED _sgl_light[SGL_MATRIX_COLS] = { 0, 0, SGL_LIGHT_START_Z };
 
 static struct {
@@ -256,29 +269,120 @@ _Static_assert(sizeof(GOURAUDTBL) == (MODEL_DEPTH_CUE_TABLE_WORDS * sizeof(uint1
  * slInitGouraud. */
 static uint16_t _sgl_gouraud_made[SGL_GOURAUD_COLORS];
 static model_gouraud_t _sgl_gouraud = { .colors = _sgl_gouraud_made };
-/* The light of each of the frame's models, by its place in the frame. Reached only through _sgl_lights, which
- * slInitGouraud alone sets, so the linker leaves these 6 KB out of a program that shades nothing: in sgl_model_t every
- * program had them in its .bss, and one of sgl_list.py's no longer ended below SGL's system area. */
-static FIXED _sgl_lights_kept[SGL_MODELS][SGL_MATRIX_COLS];
-static FIXED (*_sgl_lights)[SGL_MATRIX_COLS];
-/* The frame (list.c's count of closes) _sgl_gouraud's count of tables is of. */
-static uint32_t _sgl_gouraud_frame;
+/* The light and the colours of each of the frame's models, by its place in the frame. Reached only through _sgl_lights,
+ * which slInitGouraud alone sets, so the linker leaves these 8 KB out of a program that shades nothing: in sgl_model_t
+ * every program had them in its .bss, and one of sgl_list.py's no longer ended below SGL's system area. */
+typedef struct {
+	FIXED light[SGL_MATRIX_COLS];
+	const uint16_t *colors;
+} sgl_shade_t;
+static sgl_shade_t _sgl_lights_kept[SGL_MODELS];
+static sgl_shade_t *_sgl_lights;
+
+/* The count of the program's tables a frame's drawing gave colours to, and the frame's number (list.c's count of
+ * closes), by each SH-2: the last one drawn and the one being drawn. */
+#define SGL_SHADED_FRAMES	2
+#define SGL_CPUS		2
+typedef struct {
+	uint32_t frame;
+	uint32_t count;
+} sgl_shaded_t;
+static volatile sgl_shaded_t _sgl_shaded[SGL_SHADED_FRAMES][SGL_CPUS] SGL_BOTH_CPUS;
+
+/* The points whose levels a part of a shaded model works out: some 60 cycles each, about a part of faces' work. */
+#define SGL_PART_POINTS		48
 
 /* SGL's layouts as gamemath's: a FIXED[3] vector is a fix16_vec3_t, three 32-bit words in the same order. */
 #define SGL_AS_VEC3(v)		((const fix16_vec3_t *)(const void *)(v))
 
-/* What model_draw's list is here: the model's faces go to its entries (list.c), in its window. */
+/* What model_draw's list is here: the model's faces go to its entries (draw_list_work.h), in its window. */
 typedef struct {
-	const sgl_model_t *model;
 	const sgl_window_t *window;
+	uint32_t slot;
+	/* The parts, with perspective the ones the two SH-2s share: the points' of a shaded model first, then the faces'. */
+	sgl_model_t *kept;
+	draw_list_work_part_t part;
+	uint32_t parts;
+	uint32_t points;		/* the points the parts work out */
+	uint32_t points_parts;
+	const model_gouraud_t *gouraud;
+	volatile sgl_shaded_t *shaded;
+	uint32_t frame;
+	uint32_t counted;		/* the count shaded has */
 } sgl_faces_t;
 
-static uint16_t *
-_sgl_face_take(void *list, uint16_t key)
+/* This SH-2's next part, the one before drawn. */
+static bool
+_sgl_part_next(void *list, model_part_t *part)
+{
+	sgl_faces_t * const faces = list;
+
+	/* slDispPolygon's, whose faces slSynch draws alone, in parts of its own count. */
+	if (!faces->kept->perspective) {
+		const uint32_t first = ++faces->part.number * MODEL_PART_FACES;
+
+		if (first >= faces->kept->record.commands) {
+			return false;
+		}
+
+		const uint32_t left = faces->kept->record.commands - first;
+
+		*part = (model_part_t){ .faces_first = first, .faces_count = (left < MODEL_PART_FACES) ? left : MODEL_PART_FACES };
+
+		return true;
+	}
+
+	/* The tables counted before the part is done: the frame can close once the last one is. */
+	if ((faces->shaded != NULL) && (faces->gouraud->count != faces->counted)) {
+		faces->counted = faces->gouraud->count;
+		faces->shaded->count = faces->counted;
+		faces->shaded->frame = faces->frame;
+	}
+	if (!draw_list_work_part_next(faces->kept, faces->parts, &faces->part)) {
+		return false;
+	}
+	if (faces->part.number < faces->points_parts) {
+		const uint32_t first = faces->part.number * SGL_PART_POINTS;
+		const uint32_t left = faces->points - first;
+
+		*part = (model_part_t){ .points_first = first, .points_count = (left < SGL_PART_POINTS) ? left : SGL_PART_POINTS };
+	} else {
+		const uint32_t first = (faces->part.number - faces->points_parts) * MODEL_PART_FACES;
+		const uint32_t left = faces->kept->record.commands - first;
+
+		*part = (model_part_t){ .faces_first = first, .faces_count = (left < MODEL_PART_FACES) ? left : MODEL_PART_FACES };
+	}
+
+	return true;
+}
+
+/* The part's row of entries from the half's first one up, after the parts' before it. */
+static bool
+_sgl_part_row(void *list, uint32_t commands, model_row_t *row)
 {
 	const sgl_faces_t * const faces = list;
 
-	return _sgl_list_face(faces->model, key);
+	if (!faces->kept->perspective) {
+		return false;
+	}
+
+	const int32_t number = draw_list_work_part_row(faces->kept, &faces->part, commands);
+
+	*row = (model_row_t){
+		.command = draw_list_work_entry(number),
+		.bytes = SGL_ENTRY_BYTES,
+		.key_word = DRAW_LIST_WORK_KEY_WORD,
+		.number = (uint32_t)number
+	};
+
+	return true;
+}
+
+/* slDispPolygon's next entry, from the half's end: the words as it held them. */
+static uint16_t *
+_sgl_face_take_last(void *list, uint16_t key)
+{
+	return draw_list_work_drawn(DRAW_LIST_WORK_FROM_LAST, ((const sgl_faces_t *)list)->slot, key);
 }
 
 /* The corner a polygon's command starts at, with SGL's exception for all four outside (list.c). */
@@ -288,19 +392,6 @@ _sgl_face_put(void *list, uint16_t *command)
 	const sgl_faces_t * const faces = list;
 
 	_sgl_list_corners_turn(command, faces->window, true);
-}
-
-/* The tables counted are the frame's being drawn: slGouraudTblCopy takes the ones "the drawing gave colors to", and
- * nothing after a frame with no such face (polygon.md, slGouraudTblCopy). */
-static void
-_sgl_gouraud_frame_start(void)
-{
-	const uint32_t frame = _sgl_list_frames();
-
-	if (_sgl_gouraud_frame != frame) {
-		_sgl_gouraud_frame = frame;
-		_sgl_gouraud.count = 0;
-	}
 }
 
 /* SGL exception: slPutPolygon brings a point more than SGL_REACH dots from the center, across or down, closer to it
@@ -366,19 +457,75 @@ _sgl_point_bring(model_point_t *point)
 	point->y = (int16_t)out_y;
 }
 
+/* The model's place in Pbuffer, 16 bytes a point: after the frame's points before it. */
+static model_point_t *
+_sgl_model_placed(const sgl_model_t *kept)
+{
+	return &((model_point_t *)(uintptr_t)Pbuffer)[kept->record.points];
+}
+
+/* The points one SH-2 places at a time: some 6000 cycles, so that a model of several hundred is shared with the slave
+ * while it has nothing to draw (#1044) and one of a few dozen isn't worth asking it. */
+#define SGL_PLACE_POINTS	64
+
+/* The model's points through the matrix and onto the screen, in the frame's part of Pbuffer the model has: SGL's
+ * master reads them in the call or right after it, and a point changed after the call was never seen in the frame
+ * (sprite.md, "When SGL reads a model", #386, #1043), so here they are placed when the call returns. */
+static void
+_sgl_points_place(void *arg, uint32_t part)
+{
+	const sgl_model_t * const kept = arg;
+	const PDATA * const data = kept->data;
+	const uint32_t first = part * SGL_PLACE_POINTS;
+	const uint32_t left = data->nbPoint - first;
+	model_point_t * const placed = &_sgl_model_placed(kept)[first];
+	const model_t model = {
+		.points = &SGL_AS_VEC3(data->pntbl)[first],
+		.points_count = (left < SGL_PLACE_POINTS) ? left : SGL_PLACE_POINTS
+	};
+	const model_view_t view = {
+		.matrix = _sgl_matrix_current(),
+		.projection = kept->perspective ? MODEL_PROJECTION_PERSPECTIVE : MODEL_PROJECTION_SHIFT,
+		.distance = _sgl_system.screen_dist,
+		.distance_whole = true,
+		.placed = placed,
+		.least_z = kept->near >> SGL_LEAST_Z_SHIFT
+	};
+
+	_Static_assert(SGL_REACH >= MODEL_PLACED_REACH, "a point past SGL_REACH that model_points_place doesn't tell");
+	/* Only a model with a point out there is looked through. */
+	if (model_points_place(&model, &view) && kept->perspective && _sgl_bring) {
+		for (uint32_t k = 0; k < model.points_count; k++) {
+			_sgl_point_bring(&placed[k]);
+		}
+	}
+}
+
+static void
+_sgl_model_place(sgl_model_t *kept)
+{
+	const uint32_t points = ((const PDATA *)kept->data)->nbPoint;
+
+	draw_list_work_parts_run(_sgl_points_place, kept, (points + SGL_PLACE_POINTS - 1) / SGL_PLACE_POINTS);
+}
+
+/* The model's faces: on the slave, or in slSynch. It reads what the call kept and nothing the program's next calls
+ * change. */
 static void
 _sgl_model_draw(sgl_model_t *kept)
 {
 	const PDATA * const data = kept->data;
-	const sgl_faces_t faces = {
-		.model = kept,
-		.window = _sgl_list_window_at(kept->window)
+	sgl_faces_t faces = {
+		.window = _sgl_list_window_at(kept->record.slot),
+		.slot = kept->record.slot,
+		.kept = kept,
+		.part = { .number = DRAW_LIST_WORK_PART_NONE }
 	};
 	const model_t model = {
 		.points = SGL_AS_VEC3(data->pntbl),
 		.points_count = data->nbPoint,
 		.faces = data->pltbl,
-		.faces_count = kept->faces,
+		.faces_count = kept->record.commands,
 		.face_bytes = sizeof(POLYGON),
 		.attributes = data->attbl,
 		.attribute_bytes = kept->own_attributes ? sizeof(ATTR) : 0,
@@ -389,10 +536,10 @@ _sgl_model_draw(sgl_model_t *kept)
 		.normals = kept->shaded ? SGL_AS_VEC3(((const XPDATA *)kept->data)->vntbl) : NULL
 	};
 	const model_depth_cue_t depth_cue = {
-		.near = _sgl_depth_limit.near,
-		.range_log2 = _sgl_depth_limit.depth,
-		.levels_log2 = _sgl_depth_limit.step,
-		.table = _sgl_depth_table,
+		.near = kept->depth_near,
+		.range_log2 = kept->depth_range,
+		.levels_log2 = kept->depth_step,
+		.table = kept->depth_table,
 		.last_key_top = true
 	};
 	/* The window as the corners see it: its clip about its center, edges in (sprite.md, "Inside and outside"). */
@@ -402,11 +549,11 @@ _sgl_model_draw(sgl_model_t *kept)
 		.right = (int16_t)(faces.window->right - faces.window->center_x),
 		.bottom = (int16_t)(faces.window->bottom - faces.window->center_y)
 	};
+	/* The faces need the matrix's rotation alone: the points are placed. */
+	const fix16_mat43_t matrix = { .rotation = kept->rotation };
+	model_gouraud_t gouraud;
 	const model_view_t view = {
-		.matrix = &kept->matrix,
-		.projection = kept->perspective ? MODEL_PROJECTION_PERSPECTIVE : MODEL_PROJECTION_SHIFT,
-		.distance = kept->screen_dist,
-		.distance_whole = true,
+		.matrix = &matrix,
 		.cull = kept->perspective ? MODEL_CULL_NORMAL_POINT : MODEL_CULL_NORMAL_Z,
 		.near = kept->near,
 		.near_clip_shift = SGL_NEAR_CLIP_SHIFT,
@@ -414,31 +561,42 @@ _sgl_model_draw(sgl_model_t *kept)
 		.near_clip_fraction = true,
 		.far = _sgl_list_far_plane(faces.window, kept->near),
 		.near_clip_window = &window,
-		.light = SGL_AS_VEC3(_sgl_light),
+		.light = SGL_AS_VEC3(kept->light),
 		.light_tables = SGL_LIGHT_TABLES,
 		.depth_cue = &depth_cue,
-		.gouraud = kept->shaded ? &_sgl_gouraud : NULL,
-		.placed = (model_point_t *)(uintptr_t)Pbuffer,
-		.least_z = kept->near >> SGL_LEAST_Z_SHIFT
+		.gouraud = kept->shaded ? &gouraud : NULL,
+		.placed = _sgl_model_placed(kept)
 	};
 	const model_list_t list = {
-		.take = _sgl_face_take,
+		.take = _sgl_face_take_last,
 		.put = _sgl_face_put,
-		.list = (void *)(uintptr_t)&faces
+		.next = _sgl_part_next,
+		.row = _sgl_part_row,
+		.list = &faces,
+		/* With corner A inside the command starts at it, as it is. */
+		.window = &window
 	};
+	/* The frame being drawn, and where its tables are counted. */
+	const uint32_t frame = _sgl_list_frames() + 1;
+	volatile sgl_shaded_t * const shaded = &_sgl_shaded[frame % SGL_SHADED_FRAMES][SGL_CPU()];
 
 	if (kept->shaded) {
-		_sgl_gouraud_frame_start();
-		_sgl_gouraud.light = SGL_AS_VEC3(_sgl_lights[_sgl_list_model_index(kept)]);
-	}
+		const sgl_shade_t * const shade = &_sgl_lights[_sgl_list_model_index(kept)];
 
-	model_points_place(&model, &view);
-	/* //? The flag is read here, when the model is drawn: it was the same from the call on in every case measured. */
-	if (kept->perspective && _sgl_bring) {
-		for (uint32_t k = 0; k < model.points_count; k++) {
-			_sgl_point_bring(&view.placed[k]);
-		}
+		gouraud = _sgl_gouraud;
+		gouraud.light = SGL_AS_VEC3(shade->light);
+		gouraud.colors = shade->colors;
+		gouraud.count = (shaded->frame == frame) ? shaded->count : 0;
+		/* The two SH-2s work the levels out, and each reads the other's. */
+		gouraud.levels = SGL_UNCACHED(_sgl_gouraud.levels);
+		faces.gouraud = &gouraud;
+		faces.shaded = shaded;
+		faces.frame = frame;
+		faces.counted = gouraud.count;
+		faces.points = data->nbPoint;
+		faces.points_parts = (data->nbPoint + SGL_PART_POINTS - 1) / SGL_PART_POINTS;
 	}
+	faces.parts = faces.points_parts + ((kept->record.commands + MODEL_PART_FACES - 1U) / MODEL_PART_FACES);
 	model_faces_draw(&model, &view, &list);
 }
 
@@ -504,16 +662,23 @@ void
 slInitGouraud(GOURAUDTBL *table, uint32_t polygons, uint32_t number, uint8_t *work)
 {
 	(void)polygons;
+	/* The slave draws no model with the table before while it changes. */
+	_sgl_list_finish();
 	_sgl_lights = _sgl_lights_kept;
 	_sgl_gouraud.tables = table[0];
 	_sgl_gouraud.first = (uint16_t)number;
 	_sgl_gouraud.levels = work;
-	_sgl_gouraud.count = 0;
+	/* No frame's tables to copy until one is drawn with these. */
+	for (uint32_t k = 0; k < SGL_SHADED_FRAMES; k++) {
+		for (uint32_t c = 0; c < SGL_CPUS; c++) {
+			_sgl_shaded[k][c].count = 0;
+		}
+	}
 	slSetGouraudColor(SGL_GOURAUD_START);
 }
 
-/* The program's 32 colours, read when a model is drawn. //? Whether SGL copies them in the call isn't measured: the
- * table was the same from the call to the drawing. */
+/* The program's 32 colours: which table, taken in a model's call, and its colours, read when the model is drawn. //?
+ * Whether SGL copies them in the call isn't measured: the table was the same from the call to the drawing. */
 void
 slSetGouraudTbl(uint16_t *colors)
 {
@@ -525,6 +690,8 @@ slSetGouraudTbl(uint16_t *colors)
 void
 slSetGouraudColor(uint16_t color)
 {
+	/* The models called before keep the colours they were called with. */
+	_sgl_list_finish();
 	for (int32_t i = 0; i < SGL_GOURAUD_COLORS; i++) {
 		uint16_t made = 0;
 
@@ -551,12 +718,22 @@ slSetGouraudColor(uint16_t color)
 void
 slGouraudTblCopy(void)
 {
-	/* The frame slSynch drew last had no shaded model when its number isn't the one kept. */
-	if ((_sgl_gouraud.tables == NULL) || (_sgl_gouraud_frame != _sgl_list_frames())) {
+	const uint32_t frame = _sgl_list_frames();
+	uint32_t count = 0;
+
+	/* The frame slSynch closed last had no shaded model, or this SH-2 none, when its number isn't the one kept. */
+	for (uint32_t c = 0; c < SGL_CPUS; c++) {
+		const volatile sgl_shaded_t * const shaded = &_sgl_shaded[frame % SGL_SHADED_FRAMES][c];
+
+		if ((shaded->frame == frame) && (shaded->count > count)) {
+			count = shaded->count;
+		}
+	}
+	if ((_sgl_gouraud.tables == NULL) || (count == 0)) {
 		return;
 	}
 
-	const uint32_t words = _sgl_gouraud.count * MODEL_DEPTH_CUE_TABLE_WORDS;
+	const uint32_t words = count * MODEL_DEPTH_CUE_TABLE_WORDS;
 	const uint32_t address = SGL_VDP1_VRAM + ((uint32_t)_sgl_gouraud.first * MODEL_DEPTH_CUE_TABLE_BYTES);
 
 #ifndef SGL_HOST_TEST
@@ -578,8 +755,7 @@ static bool
 _sgl_model_add(const void *model, bool perspective, bool own_attributes, const FIXED *light)
 {
 	const PDATA * const data = model;
-	/* slDispPolygon, the one without perspective, takes its faces' entries from the half's end (#509). */
-	sgl_model_t * const kept = _sgl_list_model_take(data->nbPolygon, data->nbPoint, !perspective);
+	sgl_model_t * const kept = _sgl_list_model_take(data->nbPolygon, data->nbPoint);
 
 	if (kept == NULL) {
 		return false;
@@ -591,10 +767,16 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes, const F
 	_sgl_list_model_draw_set(_sgl_model_draw);
 	/* The current matrix as libsgl holds it, gamemath's rows (math_internal.h): copied with no turn to SGL's
 	 * layout and back (slGetMatrix turns it), so no transpose at all (#670). */
-	kept->matrix = *_sgl_matrix_current();
+	kept->rotation = _sgl_matrix_current()->rotation;
 	kept->data = data;
-	kept->screen_dist = _sgl_system.screen_dist;
 	kept->near = _sgl_list_near_plane();
+	for (uint32_t k = 0; k < SGL_MATRIX_COLS; k++) {
+		kept->light[k] = _sgl_light[k];
+	}
+	kept->depth_near = _sgl_depth_limit.near;
+	kept->depth_range = _sgl_depth_limit.depth;
+	kept->depth_step = _sgl_depth_limit.step;
+	kept->depth_table = _sgl_depth_table;
 	kept->perspective = perspective;
 	kept->own_attributes = own_attributes;
 	/* A model whose faces are to be shaded, slPutPolygonX's, once slInitGouraud has said where. Its light is kept as
@@ -602,11 +784,21 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes, const F
 	 * the same at both. */
 	kept->shaded = (light != NULL) && (_sgl_gouraud.tables != NULL);
 	if (kept->shaded) {
-		FIXED * const kept_light = _sgl_lights[_sgl_list_model_index(kept)];
+		sgl_shade_t * const shade = &_sgl_lights[_sgl_list_model_index(kept)];
 
 		for (uint32_t k = 0; k < SGL_MATRIX_COLS; k++) {
-			kept_light[k] = light[k];
+			shade->light[k] = light[k];
 		}
+		shade->colors = _sgl_gouraud.colors;
+		/* The program's memory for the levels holds one model's. */
+		kept->record.alone = true;
+	}
+	_sgl_model_place(kept);
+	/* The slave draws its faces from here on, as SGL's reads them (sprite.md, "When SGL reads a model", #1043, #1044).
+	 * slDispPolygon's, the call without perspective, take their entries from the half's end (#509), after the frame's
+	 * last sprite's: slSynch draws them. */
+	if (perspective) {
+		draw_list_work_record_ready(kept);
 	}
 
 	return true;

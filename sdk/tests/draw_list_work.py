@@ -7,9 +7,10 @@ Description:  liblayer2d's draw_list_work (#579), each of its options on the PC:
               the caller gives written word by word, a near limit as a shift of a distance the caller keeps, a
               command limit and a window's far limit. Each run's output is compared with what this script works
               out from the options, line by line.
-Version:      0.1.2
+Version:      0.2.0
 Created:      08-12-2026
-Modified:     21-12-2026 (0.1.2: keys of more than 8 bits; the transfers' controls follow their two rules'
+Modified:     25-12-2026 (0.2.0: records drawn before the close, run ready and its controls, #1043, #1044),
+              21-12-2026 (0.1.2: keys of more than 8 bits; the transfers' controls follow their two rules'
               functions, #929),
               10-12-2026 (0.1.1: the head words control follows the loop that shifts the mask, #624)
 Author:       Sebastian Toyos
@@ -57,6 +58,8 @@ END_MASK = 0x7FFF
 DMA_LEVEL = 1
 # host.c's records: drawn by the run (RECORD_NONE), and the words a record's commands are given.
 RECORD_NONE = 2
+# host.c's records drawn with draw_list_work_record_ready, whose k-th command has the key K + k.
+RECORD_READY = 3
 # host.c's command over the screen: words 0E00H + w, the first 15.
 CLEAR_BASE = 0x0E00
 CLEAR_MASK = 0x7FFF
@@ -264,6 +267,44 @@ RUNS = {
 		"close 2 32767 32767",
 		"send",
 	],
+	# Records drawn before the close, in parts of 3 commands (draw_list_work_record_ready): by the slave in the call, or
+	# with no slave at a finish or at the close; mixed with takes, a record drawn at the close and another window.
+	"ready": [
+		"init 2880 2 36 15 480 40 100 2 0 31 8 0 0 0 320 224 0 -1",
+		"near 0 0",
+		("take", 0x30000, FULL),
+		"ready 7 8 3 32767 0",	# its first key the take's: after it
+		("take", 0x50000, FULL),	# key 5 as one of the record's: after it
+		f"reserve 2 0 {FROM_LAST} 4 15",	# at the close: after the ready ones' entries, in its place in the order
+		"ready 0 4 1 32767 0",	# none of its own
+		"win 0 0 100 100 50 50 2147483647",
+		"ready 3 0 2 240 1",
+		("take", 0x20000, FULL),
+		"slave 0",
+		"ready 4 0 2 32767 0",	# waits
+		"run 3",
+		"finish",	# drawn here
+		"ready 2 0 9 32767 1",	# waits for the close
+		"slave 1",
+		"ready 1 0 8 32767 0",	# with the one that waits
+		"close 2 32767 32767",
+		"send",
+		"slave 0",
+		"ready 4 100 2 15 0",	# half 1, every one at the close
+		f"reserve 2 0 {FROM_FIRST} 4 15",	# after the ready one's entries, though drawn between them in the calls
+		"ready 5 0 3 32767 0",
+		"ready 1 1 3 32767 0",	# past the points: none
+		"close 2 32767 32767",
+		"send",
+		"slave 1",
+		"close 2 32767 32767",	# a frame with no call
+		"send",
+		"run 1",
+		"ready 2 0 3 1 0",	# half 0 again: the words not given are the first frame's
+		"run 4",
+		"close 1 32767",
+		"send",
+	],
 }
 
 # Each option broken in a copy of draw_list_work.c (or the file named): the text, what it becomes. The run must then
@@ -276,7 +317,7 @@ CONTROLS = [
 	("half size", "_work.half_bytes = work->entries_bytes / work->halves;", "_work.half_bytes = work->entries_bytes / 2;"),
 	("the 16th word", "return _work.work->sent_words * (uint32_t)sizeof(uint16_t);",
 		"return DRAW_LIST_WORK_TABLE_WORDS * (uint32_t)sizeof(uint16_t);"),
-	("the SCU's table length", "return count < _work.transfer_limit;", "return count <= _work.transfer_limit;"),
+	("the SCU's table length", "(count < limit); count++", "(count <= limit); count++"),
 	("a transfer's 12 bytes", "\tuint32_t source;\n} draw_list_transfer_t;", "\tuintptr_t source;\n} draw_list_transfer_t;",
 		"draw_list_work.h"),
 	("head words given", "if ((mask & 1U) != 0) {", "if (mask != 0) {"),
@@ -321,8 +362,20 @@ CONTROLS = [
 		"if (false) {"),
 	("records in call order", "\t\t\tdraw_list_work_place(record->taken);\n", "\t\t\tdraw_list_work_place(_work.taken);\n"),
 	("the record limit", "!(_work.records < records)", "!(_work.records <= records)"),
-	("a record's commands", "\trecord->commands = commands;\n", "\trecord->commands = 1;\n"),
+	("a record's commands", "\trecord->commands = (uint16_t)commands;\n", "\trecord->commands = 1;\n"),
 	("the records a frame", "\t_work.records = 0;\n", "\n"),
+	("a ready record in its place", "\t\t\tif (record->first != _ENTRY_NONE) {\n\t\t\t\t_order_append(record);",
+		"\t\t\tif (record->first != _ENTRY_NONE) {\n\t\t\t\trecord->slot = 0;\n\t\t\t\t_order_append(record);"),
+	("a ready record's last link", "\t*_entry_link(record->last) = _ENTRY_NONE;\n", ""),
+	("a ready record's first entry", "\tif (part->number == 0) {\n", "\tif (true) {\n"),
+	("the parts' entries in a row", "_draw_list_work_shared.from_first = end;", "_draw_list_work_shared.from_first = end + 1;"),
+	("every part of a record", "const bool last = ((number + 1) == parts);", "const bool last = ((number + 2) >= parts);"),
+	("the slave asked", "\t_draw_list_work_shared.ready = _work.records;\n", "\t_draw_list_work_shared.ready = _work.records - 1;\n"),
+	("the records left at the close", "\t\tdraw_list_work_records_finish();\n\t\t_records_restart();", "\t\t_records_restart();"),
+	("the next frame's records from the first", "\t\t_records_restart();\n", ""),
+	("the finish", "draw_list_work_records_finish(void)\n{\n\t_records_draw(false);\n", "draw_list_work_records_finish(void)\n{\n"),
+	("every part run", "const bool some = (part < _draw_list_work_shared.run_parts);",
+		"const bool some = ((part + 1) < _draw_list_work_shared.run_parts);"),
 	("refusals counted", "\tif (!_room(1)) {\n\t\t_work.refused++;\n", "\tif (!_room(1)) {\n"),
 ]
 
@@ -387,6 +440,30 @@ def expected(lines):
 
 	windows = [(0, 0, 0, 0, 0, 0, FAR_NONE)]
 	keys = {}
+	slave = True
+
+	def draw_record(i, record):
+		"""A record's commands, at the call, at a finish or at the close: their numbers, which go in the order at the close."""
+		nonlocal record_drawn
+		numbers = []
+		for c in range(record["commands"]):
+			if record["end"] == FROM_LAST:
+				number = last() - frame["from_last"]
+				frame["from_last"] += 1
+			else:
+				number = frame["from_first"]
+				frame["from_first"] += 1
+			keys[number] = record["key"] + (c if record["end"] == RECORD_READY else 0)
+			numbers.append(number)
+			out.append(f"record {i} m {entry_word(number)}")
+			write(number, record["mask"], [(RECORD_BASE + RECORD_STEP * record_drawn + w) & 0xFFFF for w in range(TABLE_WORDS)])
+			record_drawn += 1
+		record["numbers"] = numbers
+
+	def draw_ready():
+		for i, record in enumerate(frame["records"] if frame is not None else []):
+			if record["end"] == RECORD_READY and "numbers" not in record:
+				draw_record(i, record)
 
 	def write(number, mask, words):
 		base = entry_word(number)
@@ -462,7 +539,15 @@ def expected(lines):
 				out.append(f"take m {entry_word(number)}")
 				write(number, a[1], a[2:])
 			k += 1
-		elif op == "reserve":
+		elif op == "slave":
+			slave = a[0] != 0
+		elif op == "finish":
+			draw_ready()
+		elif op == "run":
+			out.extend(f"part {p}" for p in range(a[0]))
+		elif op in ("reserve", "ready"):
+			if op == "ready":
+				a = [a[0], a[1], RECORD_READY, a[2], a[3]]
 			fr = open_frame()
 			slot = len(fr["slots"]) - 1
 			if (a[0] <= o["limit"] - fr["commands"]) and (a[1] <= o["points"] - fr["points"]) and \
@@ -473,6 +558,8 @@ def expected(lines):
 				fr["records"].append({"taken": len(fr["taken"]), "commands": a[0], "end": a[2], "key": a[3],
 					"mask": a[4], "slot": slot})
 				out.append(f"reserve {len(fr['records']) - 1} {len(fr['taken'])}")
+				if op == "ready" and slave:
+					draw_ready()
 			else:
 				fr["refused"] += 1
 				out.append("reserve none")
@@ -527,25 +614,17 @@ def expected(lines):
 		elif op == "far":
 			out.append(f"far {far_of(a[0], a[1])}")
 		elif op == "close":
-			# The records first, in the order they were reserved, after the commands taken before each.
+			# The records asked for before the close first; then each in the order they were reserved, after the commands
+			# taken before it.
 			if frame is not None:
+				draw_ready()
 				for i, record in enumerate(frame["records"]):
 					place(record["taken"])
 					if record["commands"] == 0 or record["end"] == RECORD_NONE:
 						continue
-					for _ in range(record["commands"]):
-						if record["end"] == FROM_LAST:
-							number = last() - frame["from_last"]
-							frame["from_last"] += 1
-						else:
-							number = frame["from_first"]
-							frame["from_first"] += 1
-						keys[number] = record["key"]
-						frame["slots"][record["slot"]]["order"].append(number)
-						out.append(f"record {i} m {entry_word(number)}")
-						write(number, record["mask"], [(RECORD_BASE + RECORD_STEP * record_drawn + w) & 0xFFFF
-							for w in range(TABLE_WORDS)])
-						record_drawn += 1
+					if record["end"] != RECORD_READY:
+						draw_record(i, record)
+					frame["slots"][record["slot"]]["order"].extend(record["numbers"])
 			out.append(f"wait {DMA_LEVEL}")
 			heads = [((h + 1, [((h + 1) * HEAD_STEP + w) & 0xFFFF for w in range(TABLE_WORDS)], a[1 + h]))
 				for h in range(a[0])]

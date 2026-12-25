@@ -8,9 +8,10 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.6.0
+Version:      0.7.0
 Created:      09-12-2026
-Modified:     25-12-2026 (0.6.0: a lit face with a texture, runs lit_texture and lit_texture_dark, #508, and a depth
+Modified:     25-12-2026 (0.7.0: each model drawn again in parts and rows, model_points_place's return, #1044)
+              25-12-2026 (0.6.0: a lit face with a texture, runs lit_texture and lit_texture_dark, #508, and a depth
               cue's last key, run last_key, #626, a point's least z, run least_z, #386, and their controls)
               24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, runs gouraud and
               gouraud_transposed and their controls, #933; over sdk/host and gamemath's own sources, #960)
@@ -57,6 +58,10 @@ exact integers, not from a run:
   corners' colours in the table its CMDGRDA numbers from the first one, and none below it; the count the last one
   written, plus 1.
 
+Each model is drawn twice: with take, and in parts of 5 faces and 7 points with a row of places for each (model_list_t's
+next and row), which must give the same words, keys and tables. F is model_points_place's return, whether a point is
+MODEL_PLACED_REACH dots out.
+
 The models are random, from a fixed seed, with runs that put keys on the limits. Each run prints how many faces
 took each path, so a path no model takes shows.
 
@@ -94,6 +99,8 @@ DEPTH_MEAN = 3
 FIX16_SHIFT = 16
 FIX16_ONE = 1 << FIX16_SHIFT
 FRACTION = 0xFFFF
+# mic3d/model_draw.h's MODEL_PLACED_REACH.
+PLACED_REACH = 512
 WORD_CTRL = 0
 WORD_PMOD = 2
 WORD_COLR = 3
@@ -137,37 +144,41 @@ SEED = 586
 
 # A rule broken in a copy: (what it is, the file in libmic3d's folder, the text, what it becomes).
 CONTROLS = [
-	("the translation", "model_draw.c", "_row_place(&matrix->rotation.row[0], matrix->translation.x, from)",
-		"_row_place(&matrix->rotation.row[0], 0, from)"),
+	("the translation", "model_draw.c", "_row_place((const fix16_vec3_t *)(const void *)&rows[4], rows[7], from)",
+		"_row_place((const fix16_vec3_t *)(const void *)&rows[4], 0, from)"),
 	("the translation with the shift", "model_draw.c", "fix16_mat43_pos3_mul(matrix, from, &point->view);",
 		"fix16_mat43_vec3_mul(matrix, from, &point->view);"),
-	("the perspective's scale cut to 16.16", "model_draw.c", "point->x = (int16_t)fix16_high_mul(scale, x);",
-		"point->x = (int16_t)((int64_t)x * distance / z >> MODEL_FIX16_SHIFT);"),
-	("the distance's fraction cleared", "model_draw.c", "view->distance_whole ? (fix16_t)", "false ? (fix16_t)"),
+	("the perspective's scale cut to 16.16", "model_draw.c", "point->x = (int16_t)fix16_high_mul(scale, point->view.x);",
+		"point->x = (int16_t)((int64_t)point->view.x * distance / z >> MODEL_FIX16_SHIFT);"),
+	("the distance's fraction cleared", "model_draw.c", "view->distance_whole ?\n\t\t    (fix16_t)", "false ?\n\t\t    (fix16_t)"),
 	("a point's least z", "model_draw.c", "\t\t\tz = least_z;\n", "\t\t\tz = z;\n"),
 	("the shift rounded down", "mic3d/model_draw.h", "return (int16_t)(v >> MODEL_FIX16_SHIFT);",
 		"return (int16_t)((v + 0x8000) >> MODEL_FIX16_SHIFT);"),
 	("the normal against corner A", "mic3d/model_draw.h", "return (dot >= 0);", "(void)dot;\n\treturn (normal->z >= 0);"),
 	("the normal's z", "mic3d/model_draw.h", "if (cull == MODEL_CULL_NORMAL_Z) {", "if (false) {"),
 	("the normal turned by the rotation", "model_draw.c",
-		"fix16_mat33_vec3_mul(&matrix->rotation, &face->normal, &normal);", "normal = face->normal;"),
+		"fix16_mat33_vec3_mul(rotation, normal, turned);", "(void)rotation;\n\t*turned = *normal;"),
+	("the light's normal of a face drawn from both sides", "model_draw.c",
+		"fix16_mat33_vec3_mul(rotation, &face->normal, &normal);", "(void)rotation;\n\tnormal = face->normal;"),
 	("the rotation given transposed", "model_draw.c", "if (!view->rotation_transposed) {", "if (true) {"),
 	("the normal turned by the rotation turned back", "model_draw.c",
-		"fix16_mat33_vec3_mul(&matrix->rotation, &face->normal, &normal);",
-		"fix16_mat33_vec3_mul(&view->matrix->rotation, &face->normal, &normal);"),
-	("corner A", "model_draw.c", "back = model_face_back(view->cull, &normal, &corners[0]->view);",
-		"back = model_face_back(view->cull, &normal, &corners[1]->view);"),
+		".rotation = &matrix->rotation,\n\t\t.points", ".rotation = &view->matrix->rotation,\n\t\t.points"),
+	("corner A", "model_draw.c", "&points[face->corners[0] & corner_mask].view",
+		"&points[face->corners[1] & corner_mask].view"),
 	("the least", "mic3d/model_draw.h", "\t\treturn least;", "\t\treturn depths[0];"),
 	("the greatest", "mic3d/model_draw.h", "\t\treturn greatest;", "\t\treturn depths[0];"),
-	("the mean of the four", "mic3d/model_draw.h", "return (fix16_t)(sum >> 2);",
-		"(void)sum;\n\t\treturn (fix16_t)(((int64_t)depths[0] + depths[2]) >> 1);"),
+	("the mean of the four", "model_draw.c", "return (fix16_t)((uint32_t)(a + b + c + d) >> 2);",
+		"return (fix16_t)((uint32_t)(a + c) >> 1);"),
+	("the mean past 32 bits", "model_draw.c", "return (fix16_t)(((int64_t)a + b + c + d) >> 2);",
+		"return (fix16_t)((int32_t)((uint32_t)a + (uint32_t)b + (uint32_t)c + (uint32_t)d) >> 2);"),
 	("the key rounded down", "mic3d/model_draw.h", "return (uint16_t)(depth >> MODEL_FIX16_SHIFT);",
 		"return (uint16_t)((depth + 0x8000) >> MODEL_FIX16_SHIFT);"),
-	("the key before", "model_draw.c", "(rule == MODEL_DEPTH_PREVIOUS) ? depth :",
-		"(rule == MODEL_DEPTH_PREVIOUS) ? (fix16_t)(depth + MODEL_FIX16_FRACTION + 1) :"),
-	("no key before, not drawn", "model_draw.c", "if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tcontinue;",
-		"if ((rule == MODEL_DEPTH_PREVIOUS) && !drawn) {\n\t\t\tdepth = (fix16_t)(view->near + MODEL_FIX16_FRACTION + 1);"),
-	("at least the near limit", "mic3d/model_draw.h", "} else if (at < near) {", "} else if (at <= near) {"),
+	("the key before", "model_draw.c", "depth = before[-1].depth;", "depth = (fix16_t)(before[-1].depth + MODEL_FIX16_FRACTION + 1);"),
+	("the key before, of a part before", "model_draw.c", "\t\t\t*depth = own;\n", "\t\t\t*depth = own + MODEL_FIX16_FRACTION + 1;\n"),
+	("the key before, of a face left out by its limits", "model_draw.c", "(before[-1].attribute == NULL)", "false"),
+	("no key before, not drawn", "model_draw.c", "\t}\n\n\treturn false;\n}\n\n// The mean", "\t}\n\t*depth = (fix16_t)(walk->view->near + MODEL_FIX16_FRACTION + 1);\n\n\treturn true;\n}\n\n// The mean"),
+	("at least the near limit", "model_draw.c", "(near + MODEL_FIX16_FRACTION)", "(near + MODEL_FIX16_FRACTION + 1)"),
+	("the far limit's key kept", "model_draw.c", "((uint32_t)(to - from) + 1)", "((uint32_t)(to - from))"),
 	("the near limit shifted for a near-clip face", "mic3d/model_draw.h", "return near_clip ? (near >> view->near_clip_shift) : near;",
 		"return near;"),
 	("the far limit kept", "mic3d/model_draw.h", "return (at <= view->far);", "return (at < view->far);"),
@@ -177,22 +188,21 @@ CONTROLS = [
 		"return near_clip ? (((near >> MODEL_FIX16_SHIFT) >> view->near_clip_shift) << MODEL_FIX16_SHIFT) : near;"),
 	("a near-clip face's fraction", "mic3d/model_draw.h",
 		"(near_clip && view->near_clip_fraction) ?", "false ?"),
-	("a near-clip face's corners", "model_draw.c", "if (near_clip && (view->near_clip_window != NULL)", "if (false"),
+	("a near-clip face's corners", "model_draw.c", "(view->near_clip_window == NULL) ||", "true ||"),
 	("the window's edges inside", "mic3d/model_draw.h", "(corners[c]->x <= window->right)", "(corners[c]->x < window->right)"),
-	("the near-clip bit", "model_draw.c", "(options & layout->near_clip) != 0", "false"),
-	("the face's record size", "model_draw.c", "_record(model->faces, k,\n\t\t    model->face_bytes)",
-		"_record(model->faces, k,\n\t\t    sizeof(model_face_t))"),
-	("each face's own attribute", "model_draw.c", "_record(model->attributes, k, model->attribute_bytes)",
-		"_record(model->attributes, 0, model->attribute_bytes)"),
-	("the plane's bits", "model_draw.c", "(attribute[layout->plane_at] & layout->plane_double) != 0",
-		"(attribute[layout->plane_at] & 1) != 0"),
+	("the near-clip bit", "model_draw.c", "near_clip = layout->near_clip;", "near_clip = 0;"),
+	("the face's record size", "model_draw.c", "face_bytes = model->face_bytes;", "face_bytes = sizeof(model_face_t);"),
+	("each face's own attribute", "model_draw.c", "attribute_bytes = model->attribute_bytes;", "attribute_bytes = 0;"),
+	("the plane's bits", "model_draw.c", "plane_double = model->layout->plane_double;", "plane_double = 1;"),
 	("the attribute's CMDCTRL", "model_draw.c", "command[MODEL_WORD_CTRL] = _word(attribute, layout->ctrl_at);",
 		"command[MODEL_WORD_CTRL] = _word(attribute, layout->pmod_at);"),
 	("the texture's CMDSRCA", "model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", ""),
 	("the texture's CMDSIZE after CMDSRCA", "model_draw.c", "model->texture_words_at + sizeof(uint16_t));",
 		"model->texture_words_at);"),
-	("the light from the back", "model_draw.c", "light_level_turned_color(&normal, view->light, back, color)",
-		"light_level_turned_color(&normal, view->light, false, color)"),
+	("the light from the back", "model_draw.c", "return light_level_turned(&normal, view->light, model_face_back(view->cull, &normal,\n\t    &view->placed[face->corners[0]].view));",
+		"return light_level_turned(&normal, view->light, false);"),
+	("the light not negated, from the front", "model_draw.c", "fix16_vec3_inline_dot(&next->normal, &toward), true)",
+		"fix16_vec3_inline_dot(&next->normal, &toward), false)"),
 	# #386's light (the light turned into the model's axes times the normal) parts from this one only where a product
 	# has a fraction on the edge of a level, which these random models don't reach: sgl_list.py's control on
 	# records/list_light_turned.txt, quads chosen there, is the one that tells them apart (197 of 960, #820).
@@ -200,16 +210,14 @@ CONTROLS = [
 		"\tconst fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),\n"
 		"\t\t(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };",
 		"\tconst fix16_vec3_t toward = *dir;"),
-	("the depth cue's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n"
-		"\t\t\tcommand[MODEL_WORD_GRDA] = _cue_grda(", "command[MODEL_WORD_GRDA] = _cue_grda("),
+	("the depth cue's Gouraud bit", "model_draw.c", "pmod |= MODEL_PMOD_GOURAUD;\n\t\t\t\t\tgrda = _cue_grda(", "grda = _cue_grda("),
 	("the depth cue's level from the key", "model_draw.c", "render_depth_shift_grda(key, cue->near,",
 		"render_depth_shift_grda((uint16_t)(key + 1), cue->near,"),
 	("the range's last key", "model_draw.c", "((INT64_C(1) << cue->range_log2) - 1)", "(INT64_C(1) << cue->range_log2)"),
 	("the last level only with last_key_top", "model_draw.c", "if (cue->last_key_top && ", "if ("),
-	("a lit texture's CMDCOLR", "model_draw.c", "(lit && !textured) ?", "lit ?"),
-	("a lit texture's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n"
-		"\t\t\tcommand[MODEL_WORD_GRDA] = (uint16_t)(view->light_tables", "command[MODEL_WORD_GRDA] ="
-		" (uint16_t)(view->light_tables"),
+	("a lit texture's CMDCOLR", "model_draw.c", "if ((options & layout->texture) == 0) {\n\t\t\t\t\t\tcolor =",
+		"color = light_level_color((uint16_t)color, level);\n\t\t\t\t\tif ((options & layout->texture) == 0) {\n\t\t\t\t\t\tcolor ="),
+	("a lit texture's Gouraud bit", "model_draw.c", "pmod |= MODEL_PMOD_GOURAUD;\n\t\t\t\t\t\tgrda = view", "grda = view"),
 	("a lit texture's RGB dots alone", "model_draw.c", "(mode == MODEL_PMOD_MODE_LOOKUP) || (mode == MODEL_PMOD_MODE_RGB)",
 		"(mode == MODEL_PMOD_MODE_RGB)"),
 	("the points' light not turned back", "model_draw.c",
@@ -218,15 +226,22 @@ CONTROLS = [
 		"fix16_mat33_transpose(&matrix->rotation, &back);", "back = matrix->rotation;"),
 	("a transposed view's light", "model_draw.c",
 		"const fix16_mat33_t *turn = &view->matrix->rotation;", "const fix16_mat33_t *turn = &matrix->rotation;"),
-	("a level's side", "model_draw.c", "&model->normals[k]), false);", "&model->normals[k]), true);"),
-	("the gouraud bit", "model_draw.c", "(shaded && ((options & layout->gouraud) != 0))", "(shaded)"),
-	("a corner's own colour", "model_draw.c", "gouraud->levels[face->corners[c]]", "gouraud->levels[face->corners[0]]"),
+	("a level's side", "model_draw.c", "normal++), false);", "normal++), true);"),
+	("the gouraud bit", "model_draw.c", "if ((options & shaded) != 0) {", "if (shaded != 0) {"),
+	("a corner's own colour", "model_draw.c", "colors[levels[face->corners[1]]]", "colors[levels[face->corners[0]]]"),
 	("the first table's number", "model_draw.c", "if (table < gouraud->first) {",
 		"if (table <= gouraud->first) {"),
 	("the tables counted", "model_draw.c", "if (place >= gouraud->count) {", "if (true) {"),
-	("put after the words", "model_draw.c", "\t\tif (list->put != NULL) {\n\t\t\tlist->put(list->list, command);\n\t\t}\n", ""),
-	("only the words it says", "model_draw.c", "\t\tconst uint16_t color = _word(attribute, layout->colr_at);\n",
-		"\t\tconst uint16_t color = _word(attribute, layout->colr_at);\n\n\t\tcommand[1] = 0;\n"),
+	("put after the words", "model_draw.c", "\t\t\t\tlist->put(list->list, command);\n", ""),
+	("put only with corner A outside", "model_draw.c", "(x > window->right)", "false"),
+	("the parts' points", "model_draw.c", "_points_light(model, view, matrix, part.points_first, part.points_count);",
+		"_points_light(model, view, matrix, 0, part.points_count);"),
+	("a row's key", "model_draw.c", "command[row->key_word] = key;", "command[row->key_word] = (uint16_t)(key + 1);"),
+	("a row's numbers", "model_draw.c", "(uint16_t)++row->number", "(uint16_t)row->number++"),
+	("the commands a row has", "model_draw.c", "\t\tseen->attribute = NULL;\n\t\tkept--;\n\t}", "\t\tseen->attribute = NULL;\n\t}"),
+	("the points' reach", "model_draw.c", "return (far & _FAR_MASK) != 0;", "(void)far;\n\treturn false;"),
+	("only the words it says", "model_draw.c", "\t\t\tuint32_t color = _word(attribute, layout->colr_at);\n",
+		"\t\t\tuint32_t color = _word(attribute, layout->colr_at);\n\n\t\t\tcommand[1] = 0;\n"),
 ]
 
 
@@ -416,6 +431,8 @@ def expected(model, counts):
 		commands += 1
 	if shade is not None:
 		out.append(f"G {tables_count} " + " ".join(f"{w:04X}" for w in tables))
+	out.append(f"F {int(any(not -PLACED_REACH <= c < PLACED_REACH for p in placed for c in (s16(p[1]), s16(p[2]))))}")
+	out.append("S 0")
 	out.append("end")
 	return out
 
@@ -617,6 +634,8 @@ RUNS = {
 	"lit_texture_dark": ({"kind": "random", "lit_texture": True, "dark": True}, 10),
 	"last_key": ({"kind": "limits", "last_key": True}, 120),
 	"least_z": ({"kind": "random", "least_z": True}, 80),
+	"deep": ({"kind": "random", "deep": True}, 40),
+	"both_sides": ({"kind": "random", "cull": CULL_NORMAL_Z, "both_sides": True}, 20),
 }
 
 
@@ -641,6 +660,16 @@ def runs():
 			least = random.Random(SEED + 4)
 			for model in models:
 				least_z_random(least, model)
+		if run.get("deep"):
+			# so far that a face's four depths don't add up in 32 bits
+			for model in models:
+				model["translation"][2] += rng.randint(8000, 31000) << FIX16_SHIFT
+				model["far"] = 0x7FFF << FIX16_SHIFT
+		if run.get("both_sides"):
+			for model in models:
+				for attribute in model["attributes"]:
+					attribute["options"] = (attribute["options"] | BIT_LIGHT) & ~BIT_TEXTURE
+					attribute["plane"] |= BIT_DOUBLE
 		out[name] = models
 	return out
 

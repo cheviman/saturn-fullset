@@ -3,10 +3,12 @@
  *    Description:  liblayer2d's draw_list_work on the PC (#579): reads draw_list_work.py's operations from its
  *                  input, one a line, calls draw_list_work.h for each, and prints what each gave, every word written
  *                  to VDP1 VRAM and every transfer of the SCU's table with its words. It is also the bus
- *                  (draw_list_work_bus.h), in draw_list_work_bus.c's place.
- *    Version:      0.1.0
+ *                  (draw_list_work_bus.h), in draw_list_work_bus.c's place, and the slave SH-2 (draw_list_work_slave.h): its
+ *                  job runs in the call that posts it, or none is taken.
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     25-12-2026 (0.2.0: records drawn before the close, in parts, and the slave's job, #1043, #1044)
+ *                  08-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The work area is MEMORY_WORDS words filled with a pattern draw_list_work.py knows (MEMORY_PATTERN), its
@@ -24,6 +26,11 @@
  *        reserve N P E K M	draw_list_work_reserve(N, P), its record: at the close, its N commands drawn from end E
  *				(2: none, the run draws them) in the window open now, key K, mask M of words
  *				0D000H + 10H n + w, n counting the run's commands drawn so
+ *        ready N P K M A	draw_list_work_reserve(N, P) and draw_list_work_record_ready, alone A: its N commands
+ *				drawn in parts of PART_COMMANDS, the k-th's key K + k, with reserve's words
+ *        slave S		S 1: the slave takes the jobs from now on; 0: it takes none
+ *        finish		draw_list_work_records_finish
+ *        run N			draw_list_work_parts_run with N parts
  *        refused		draw_list_work_refused_get
  *        start S		draw_list_work_corners_start of the last command taken, in window S
  *        place N		draw_list_work_place(N)
@@ -45,6 +52,7 @@
 
 #include "draw_list_work.h"
 #include "draw_list_work_bus.h"
+#include "draw_list_work_slave.h"
 
 #define MEMORY_WORDS	8192
 #define MEMORY_LEAD	4096
@@ -65,6 +73,8 @@ static draw_list_work_slot_t _slots[SLOTS_MAX];
 
 #define RECORDS_MAX	8
 #define RECORD_NONE	2
+#define RECORD_READY	3
+#define PART_COMMANDS	3
 #define RECORD_BASE	0xD000U
 #define RECORD_STEP	0x10U
 
@@ -135,11 +145,99 @@ _where(const void *pointer)
 
 static void _where(const void *pointer);
 
+volatile _draw_list_work_shared_t _draw_list_work_shared;
+static bool _slave = true;
+static bool _locked;
+static uint32_t _purges;
+
+bool
+_draw_list_work_slave_run(void (*run)(void *))
+{
+	if (!_slave) {
+		return false;
+	}
+	run(NULL);
+
+	return true;
+}
+
+void
+_draw_list_work_slave_lock(void)
+{
+	if (_locked) {
+		printf("FAIL the lock taken twice\n");
+		exit(1);
+	}
+	_locked = true;
+}
+
+void
+_draw_list_work_slave_unlock(void)
+{
+	_locked = false;
+}
+
+// Nothing is waited for with one CPU.
+void
+_draw_list_work_slave_wait(void)
+{
+	printf("FAIL a wait\n");
+	exit(1);
+}
+
+void
+_draw_list_work_slave_cache_purge(void)
+{
+	_purges++;
+}
+
+static void
+_part_run(void *arg, uint32_t part)
+{
+	(void)arg;
+	printf("part %lu\n", (unsigned long)part);
+}
+
 // A record's commands drawn at the close, each one's words written by its mask.
+static void
+_record_draw_ready(host_record_t *r)
+{
+	const uint32_t parts = (r->record.commands + PART_COMMANDS - 1) / PART_COMMANDS;
+	draw_list_work_part_t part = { .number = DRAW_LIST_WORK_PART_NONE };
+
+	while (draw_list_work_part_next(r, parts, &part)) {
+		const uint32_t from = part.number * PART_COMMANDS;
+		const uint32_t left = r->record.commands - from;
+		const uint32_t commands = (left < PART_COMMANDS) ? left : PART_COMMANDS;
+		int32_t number = draw_list_work_part_row(r, &part, commands);
+
+		for (uint32_t k = 0; k < commands; k++, number++) {
+			uint16_t * const entry = draw_list_work_entry(number);
+
+			printf("record %ld ", (long)(r - _records));
+			_where(entry);
+			printf("\n");
+			for (uint32_t w = 0; w < DRAW_LIST_WORK_TABLE_WORDS; w++) {
+				if ((r->mask & (1U << w)) != 0) {
+					entry[w] = (uint16_t)(RECORD_BASE + RECORD_STEP * _record_drawn + w);
+				}
+			}
+			entry[DRAW_LIST_WORK_KEY_WORD] = (uint16_t)(r->key + from + k);
+			entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)(number + 1);
+			_record_drawn++;
+		}
+	}
+}
+
 static void
 _record_draw(void *record)
 {
 	const host_record_t * const r = record;
+
+	if (r->end == RECORD_READY) {
+		_record_draw_ready(record);
+		return;
+	}
 
 	if (r->end == RECORD_NONE) {
 		return;
@@ -324,6 +422,25 @@ main(void)
 				r->mask = (uint16_t)a[4];
 				printf("reserve %ld %lu\n", (long)(r - _records), (unsigned long)r->record.taken);
 			}
+		} else if (strcmp(op, "ready") == 0) {
+			host_record_t * const r = draw_list_work_reserve((uint32_t)a[0], (uint32_t)a[1]);
+
+			if (r == NULL) {
+				printf("reserve none\n");
+			} else {
+				r->end = RECORD_READY;
+				r->key = (uint16_t)a[2];
+				r->mask = (uint16_t)a[3];
+				r->record.alone = (uint8_t)a[4];
+				printf("reserve %ld %lu\n", (long)(r - _records), (unsigned long)r->record.taken);
+				draw_list_work_record_ready(r);
+			}
+		} else if (strcmp(op, "slave") == 0) {
+			_slave = (a[0] != 0);
+		} else if (strcmp(op, "finish") == 0) {
+			draw_list_work_records_finish();
+		} else if (strcmp(op, "run") == 0) {
+			draw_list_work_parts_run(_part_run, NULL, (uint32_t)a[0]);
 		} else if (strcmp(op, "start") == 0) {
 			printf("start %d\n", (int)draw_list_work_corners_start(_last_taken, (uint32_t)a[0]));
 		} else if (strcmp(op, "refused") == 0) {

@@ -674,11 +674,12 @@ come on top of this (the SDK milestone's issues).
    the PC: each option (the entry size and the halves, the SCU's table and its length, the words sent, the head
    tables written word by word, the near limit as a shift of the program's distance and the shifts taken, the
    command and point limits, a window's far limit and its tables, a later window refused, the records drawn at the
-   close in call order and the refusals counted, the corner a command starts at, the command over the screen at
+   close in call order, or before it by the slave or at a finish, in parts, and in the same place in the order (#1043,
+   #1044), a work run in parts, the refusals counted, the corner a command starts at, the command over the screen at
    each frame's start and the modes that skip it, a longword's words, the screen's window and a command over the
    screen) against what the script works out from the options, every word written to VDP1 VRAM
    and every transfer with its words. `--controls` breaks each option in a copy of `draw_list_work.c` (or its
-   header): each of the 39 runs must differ, and its object must not be the original's. libsgl's list runs over it
+   header): each of the 51 must differ, and its object must not be the original's. libsgl's list runs over it
    (`sgl_list.py`):
 
    ```
@@ -1478,9 +1479,12 @@ come on top of this (the SDK milestone's issues).
    normal times corner A, a face's depth the least, the greatest or the mean of its corners or the key before
    it, the near and far limits on its key with the near shifted for a near-clip face, and its command's words
    (the attribute's, the texture's, one light's level, the depth cue's shift), and the Gouraud tables a light and the
-   points' normals give (#933): every point placed and every word of every command and table. Fourteen runs of 585
-   random models from a fixed seed, three of them with keys put on the limits.
-   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 46 must differ, and its
+   points' normals give (#933): every point placed and every word of every command and table. Twenty runs of 915
+   random models from a fixed seed, four of them with keys put on the limits, and one so far that a face's depths don't
+   add up in 32 bits; each model is drawn again with its faces in parts and its commands in a row (#1044), which must
+   give the same words. The SH-2's assembly of the points and the normals is checked against the C on the native, by
+   `sgl_model.py`.
+   `--controls` breaks each rule in a copy of `model_draw.c` or `mic3d/model_draw.h`: each of the 64 must differ, and its
    object must not be the original's. libsgl's models run over it (`sgl_list.py`), and `render_mesh_xform` doesn't
    use it, so the discs above are what they were:
 

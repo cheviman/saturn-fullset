@@ -4,15 +4,17 @@
  *                  area the program gives, in two halves that alternate each frame, each command with only the words
  *                  the program writes in it; each window sorted by a 16-bit key; the list sent by the SCU's indirect
  *                  DMA from a table in the program's memory, every table with only the words it is given.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     18-12-2026 (0.3.1: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *    Modified:     25-12-2026 (0.4.0: records drawn before the close, in parts, by the two SH-2s at once, and a work in
+ *                  parts in the call, #1043, #1044);
+ *                  18-12-2026 (0.3.1: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  14-12-2026 (0.3.0: a later window's two tables open to the program between the close and the send,
  *                  for the words the VDP1 doesn't read, #509);
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
- *                  10-12-2026 (0.2.1: draw_list_work_send's cost, #624; 0.2.0: the sizes as the program has them, the halves, the points, the shift's range,
- *                  the words of a longword, the screen's window and a command over the screen, the records drawn at
+ *                  10-12-2026 (0.2.1: draw_list_work_send's cost, #624; 0.2.0: the sizes as the program has them, the
+ *                  halves, the points, the shift's range, the words of a longword, the screen's window and a command over the screen, the records drawn at
  *                  the close, a later window refused, the refusals counted, the corner a command starts at, the
  *                  screen cleared at each frame's start, #579)
  *    Author:       Sebastian Toyos
@@ -33,6 +35,10 @@
  *    - The far and near limits by a 16.16 z: a command is kept when z is past the near limit, the distance the
  *      program keeps shifted right, and not past its window's far limit, in whole units over the near one; its key
  *      is z less the near limit, in whole units.
+ *
+ *    - The records drawn before the close, if the program says one is ready (draw_list_work_record_ready): the slave
+ *      SH-2 draws them while the master goes on with the frame, and the master helps at the close with the ones left.
+ *      The list is the same whichever drew them.
  *
  *    A frame:
  *
@@ -134,12 +140,26 @@ typedef enum draw_list_work_clear {
 /// program's after it, record_bytes in all.
 typedef struct draw_list_work_record {
 	/// The commands draw_list_work_take had given when it was reserved, and its commands.
-	uint32_t taken;
+	uint16_t taken;
 	/** The number of commands the record was reserved for. */
-	uint32_t commands;
+	uint16_t commands;
+	/// The points the frame's records before it reserved: where its own start in a buffer the whole frame shares.
+	uint16_t points;
+	/// Its commands in a row (draw_list_work_part_row): the first and the last entry's number in the half.
+	int16_t first;
+	/** The number in the half of the last entry of its commands in a row. */
+	int16_t last;
+	/** The window it was reserved in, by its slot. */
+	uint8_t slot;
+	/** Whether draw_list_work_record_ready was called for it. */
+	uint8_t ready;
+	/// Set by the program before draw_list_work_record_ready: its parts start once every part of the records before it is
+	/// drawn, for a record that writes what another one of the frame reads or writes. False from draw_list_work_reserve.
+	uint8_t alone;
 } draw_list_work_record_t;
 
-/// Draws a record's commands at the close (draw_list_work_drawn).
+/// Draws a record's commands: at the close, with draw_list_work_drawn, or, for one draw_list_work_record_ready was called
+/// for, in parts (draw_list_work_part_next), called by each SH-2 that is free, the two at once.
 typedef void (*draw_list_work_record_draw_t)(void *record);
 
 /// Where a command drawn at the frame's close takes its entry.
@@ -486,6 +506,138 @@ void draw_list_work_place(uint32_t taken);
 /// }
 /// @endcode
 uint16_t *draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t key);
+
+/// No part left (draw_list_work_part_next).
+#define DRAW_LIST_WORK_PART_NONE	UINT32_MAX
+
+/// The record draw_list_work_reserve gave last is whole in memory, and what it is drawn from stays as it is until the
+/// close: it may be drawn from now on, before the close and on the slave SH-2, which is asked to (Janus's cpu/job.h, a
+/// job after the ones it has). The records asked for are drawn in the order they were reserved, by record_draw, in
+/// parts: at the close the master draws the ones left, its parts beside the slave's, so record_draw runs on both CPUs at
+/// once and what it writes outside its commands is its own to keep apart. The slave's cache is purged before each
+/// record it hadn't seen. The commands and their order are the same whichever CPU draws a part. From the master.
+///
+/// @param record The record, the last one draw_list_work_reserve gave.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_work_record_t *record = draw_list_work_reserve(4, 8);
+/// if (record != NULL) {
+/// 	// the program writes its own part after the record, and then
+/// 	draw_list_work_record_ready(record);
+/// }
+/// @endcode
+void draw_list_work_record_ready(void *record);
+
+/// Until every record draw_list_work_record_ready was called for is drawn, by the slave or here: before the program
+/// changes what they are drawn from. The frame goes on.
+///
+/// ### Example
+/// @code{.c}
+/// extern uint16_t colors[32]; // the records read them
+/// draw_list_work_records_finish();
+/// colors[0] = 0x7FFF;
+/// @endcode
+void draw_list_work_records_finish(void);
+
+/// A part of a record, as draw_list_work_part_next gives it.
+typedef struct draw_list_work_part {
+	/** Its number in the record, from 0. DRAW_LIST_WORK_PART_NONE before the first one is asked for. */
+	uint32_t number;
+	/** Its place among the frame's parts: draw_list_work's own. */
+	uint32_t place;
+	/** Whether it is the record's last one. */
+	bool last;
+} draw_list_work_part_t;
+
+/// In record_draw, the next part of the record this CPU draws: the program divides a record into parts, the same number
+/// each time, and draws each one it is given, in three steps: what doesn't need the commands' places, such as which of
+/// its commands are drawn; draw_list_work_part_row; and the commands. The commands go into the record's window's order
+/// at the close, in the record's place among the frame's calls. The other CPU can be at another part of the record, or
+/// of one before it or after it.
+///
+/// @param record The record being drawn.
+/// @param parts Its parts, 1 or more.
+/// @param part The part this CPU had, every word of it written, or number DRAW_LIST_WORK_PART_NONE in the first call; then
+///   the next one, each given once.
+/// @return false: every part is given, and part stays as it was.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint16_t tables[8][DRAW_LIST_WORK_READ_WORDS]; // the program's commands, two a part
+/// void record_draw(void *record)
+/// {
+/// 	draw_list_work_part_t part = { .number = DRAW_LIST_WORK_PART_NONE };
+/// 	while (draw_list_work_part_next(record, 4, &part)) {
+/// 		int32_t number = draw_list_work_part_row(record, &part, 2);
+/// 		for (uint32_t k = 0; k < 2; k++, number++) {
+/// 			uint16_t *entry = draw_list_work_entry(number);
+/// 			memcpy(entry, tables[part.number * 2 + k], sizeof tables[0]);
+/// 			entry[DRAW_LIST_WORK_KEY_WORD] = 100;
+/// 			entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)(number + 1);
+/// 		}
+/// 	}
+/// }
+/// @endcode
+bool draw_list_work_part_next(const void *record, uint32_t parts, draw_list_work_part_t *part);
+
+/// The places of a part's commands: entries in a row, after the parts' before it. Called once for each part, it waits
+/// until the ones before have theirs: what they did ahead of this call is done. The program writes each entry's table,
+/// its key in word DRAW_LIST_WORK_KEY_WORD and, in word DRAW_LIST_WORK_LINK_WORD, the number of the entry after it, its
+/// own plus 1: the record's last one is corrected at the close.
+///
+/// @param record The record being drawn.
+/// @param part The part draw_list_work_part_next gave.
+/// @param commands How many commands it draws, which may be 0.
+/// @return The number of the first one's entry (draw_list_work_entry).
+///
+/// ### Example
+/// @code{.c}
+/// extern void *record; // record_draw's
+/// extern draw_list_work_part_t part; // draw_list_work_part_next's
+/// const int32_t number = draw_list_work_part_row(record, &part, 1);
+/// uint16_t *entry = draw_list_work_entry(number);
+/// entry[0] = 0x0004; // CMDCTRL, a polygon, and the table's other words
+/// entry[DRAW_LIST_WORK_KEY_WORD] = 100;
+/// entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)(number + 1);
+/// @endcode
+int32_t draw_list_work_part_row(void *record, const draw_list_work_part_t *part, uint32_t commands);
+
+/// An entry of the half the frame builds in: entry_bytes after the one of the number before.
+///
+/// @param number The entry's number (draw_list_work_part_row).
+/// @return Its words, as it held them.
+///
+/// ### Example
+/// @code{.c}
+/// extern int32_t number; // draw_list_work_part_row's
+/// uint16_t *entry = draw_list_work_entry(number);
+/// @endcode
+uint16_t *draw_list_work_entry(int32_t number);
+
+/// Runs a function for each part of a work before it returns: on this CPU, and on the slave too when it isn't drawing
+/// records, for what has to be done in the program's call, such as reading a model's points. The slave's cache is
+/// purged before, and this CPU's after when the slave ran some. From the master.
+///
+/// @param run The function: arg, and the part's number, each given once, in any order and two at a time.
+/// @param arg Its argument.
+/// @param parts How many parts.
+///
+/// ### Example
+/// @code{.c}
+/// static uint32_t squares[256];
+/// static void squares_make(void *arg, uint32_t part)
+/// {
+/// 	for (uint32_t k = part * 64; k < (part + 1) * 64; k++) {
+/// 		((uint32_t *)arg)[k] = k * k;
+/// 	}
+/// }
+/// void squares_all(void)
+/// {
+/// 	draw_list_work_parts_run(squares_make, squares, 4);
+/// }
+/// @endcode
+void draw_list_work_parts_run(void (*run)(void *arg, uint32_t part), void *arg, uint32_t parts);
 
 /// Ends the frame: the records drawn (draw_list_work_reserve), the commands taken and not placed into their orders,
 /// with DRAW_LIST_WORK_CLEAR_EACH_FRAME the command over the screen in the table after the head, each window sorted

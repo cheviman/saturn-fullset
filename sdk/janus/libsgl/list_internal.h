@@ -1,7 +1,7 @@
 /**
  *    Name:         list_internal.h
  *    Description:  What libsgl's drawing modules share (#18): the frame's VDP1 list, from spec/sgl/sprite.md
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.1.1: _sgl_words_swap, #401)
  *                  07-12-2026 (0.2.0: the commands in SpriteBuf's entries and halves, the models kept apart, #509)
@@ -16,13 +16,15 @@
  *                  takes, #586)
  *                  24-12-2026 (0.8.0: a model of slPutPolygonX's keeps its light, and _sgl_list_frames, #933)
  *                  24-12-2026 (0.8.1: that light in polygon.c, which only a program with slInitGouraud links, #933)
+ *                  25-12-2026 (0.9.0: a model keeps the matrix's rotation, the light and the depth's limits, its points
+ *                  placed in the call, and may be drawn before slSynch, #1043, #1044)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579), in SGL's work area. A sprite's command is built in an entry of
- *    SpriteBuf when it is called; a model is kept as the call left it,
- *    and slSynch draws it: each face drawn takes its entry then (sprite.md, "Where a command is built", #386
- *    item 12). slSynch also sorts each window's commands, and the list goes to VDP1 VRAM in the V-blank-out
- *    that follows a slSynch that waits for one (list.c, system.md's slSynch).
+ *    SpriteBuf when it is called; a model's points are placed in the call, and its faces are drawn by the slave from
+ *    then on, or by slSynch, each one drawn taking its entry then (sprite.md, "Where a command is built", #386
+ *    item 12; "When SGL reads a model", #1043). slSynch also sorts each window's commands, and the list goes to VDP1
+ *    VRAM in the V-blank-out that follows a slSynch that waits for one (list.c, system.md's slSynch).
  */
 
 #ifndef _JANUS_SGL_LIST_INTERNAL_H_
@@ -85,21 +87,26 @@ _Static_assert(sizeof(sgl_entry_t) == SGL_ENTRY_BYTES, "an entry is not the 36 b
  * refuses, its call returning 0, and counted (draw_list_work_refused_get). */
 #define SGL_MODELS		512
 
-/* A model waiting for slSynch: SGL reads it after the call returns (sprite.md, "When SGL reads a model"), so
- * what the call fixes is kept with it. A record of draw_list_work's (draw_list_work_reserve), in list.c's reserve
+/* A model waiting to be drawn: SGL reads its faces and its ATTRs after the call returns, on the slave (sprite.md,
+ * "When SGL reads a model"), so what the call fixes is kept with it. Its points are in Pbuffer when the call returns,
+ * from the frame's points before it on. A record of draw_list_work's (draw_list_work_reserve), in list.c's reserve
  * and not in the work area: an entry's words that the face's command doesn't write are what it held before (#509),
  * so the model can't wait in its faces' entries, as a 72-byte slot of SpriteBuf did before. */
 typedef struct {
-	draw_list_work_record_t record;	/* draw_list_work's part: where it goes in the call order */
-	fix16_mat43_t matrix;	/* the current matrix, in gamemath's layout: libmic3d's model reads it (#586) */
+	/* draw_list_work's part: its faces, its window, its points' place and where it goes in the call order. */
+	draw_list_work_record_t record;
+	/* The current matrix's, in gamemath's layout (#586): what the faces' normals need of it. */
+	fix16_mat33_t rotation;
 	const void *data;	/* a PDATA, or an XPDATA, which starts the same way */
-	FIXED screen_dist;
 	FIXED near;
-	uint16_t faces;
-	uint8_t window;
+	FIXED light[SGL_MATRIX_COLS];	/* slLight's */
+	uint32_t depth_near;	/* slSetDepthLimit's three */
+	uint16_t depth_range;
+	uint16_t depth_step;
+	uint16_t depth_table;	/* slSetDepthTbl's */
+	/* slPutPolygon's; without, slDispPolygon's, whose faces take their entries from the half's end, as the sprites. */
 	bool perspective;
 	bool own_attributes;	/* each face's, or the first one for all of them */
-	bool from_end;		/* its faces take their entries from the half's end, as the sprites (slDispPolygon) */
 	bool shaded;		/* slPutPolygonX's: data is an XPDATA, whose normals its light (polygon.c) works on */
 } sgl_model_t;
 
@@ -130,14 +137,9 @@ void _sgl_list_work_read(void);
  * MaxPolygons. */
 uint16_t *_sgl_list_sprite_take(FIXED z);
 
-/* A model of faces faces and points points in this frame's list, in call order: its record, with faces, the window
- * and its place in the order set, or NULL past MaxPolygons or MaxVertices, with nothing taken. The faces take their
- * entries when slSynch draws them, from the half's end if from_end. A model of no faces only counts its points. */
-sgl_model_t *_sgl_list_model_take(uint32_t faces, uint32_t points, bool from_end);
-
-/* What the model's draw calls for each face it draws, in the order they are drawn: the face's command in the next
- * entry with this key, the words as the entry held them. */
-uint16_t *_sgl_list_face(const sgl_model_t *model, uint16_t key);
+/* A model of faces faces and points points in this frame's list, in call order: its record, with draw_list_work's part
+ * set, or NULL past MaxPolygons or MaxVertices, with nothing taken. A model of no faces only counts its points. */
+sgl_model_t *_sgl_list_model_take(uint32_t faces, uint32_t points);
 
 /* A model's place among the frame's, below SGL_MODELS. */
 uint32_t _sgl_list_model_index(const sgl_model_t *model);
@@ -148,8 +150,8 @@ const sgl_window_t *_sgl_list_window(void);
 extern lcg_t _sgl_random;
 const sgl_window_t *_sgl_list_window_at(uint32_t number);
 
-/* How many frames were closed (_sgl_list_close), the one being closed included: polygon.c's number for the frame it
- * draws and for the last one drawn. */
+/* How many frames were closed (_sgl_list_close), the one being closed not included: the last one's number, and one less
+ * than the number of the frame the calls are in. */
 uint32_t _sgl_list_frames(void);
 
 /* The screen's distance shifted right by slZdspLevel's argument (sprite.md). */
@@ -163,14 +165,17 @@ int64_t _sgl_list_far_plane(const sgl_window_t *window, FIXED near);
  * window, the sprites' rule or the polygons' (#513). */
 void _sgl_list_corners_turn(uint16_t *command, const sgl_window_t *window, bool polygon);
 
-/* What slSynch calls for each model of the frame, in call order: draws its faces through _sgl_list_face.
- * polygon.c sets it, so a program that draws no models doesn't link it. */
+/* What draws each model of the frame, in call order: the slave from the call on (draw_list_work_record_ready), or
+ * slSynch. polygon.c sets it, so a program that draws no models doesn't link it. */
 typedef void (*sgl_model_draw_t)(sgl_model_t *model);
 
 void _sgl_list_model_draw_set(sgl_model_draw_t draw);
 
-/* slSynch's: ends the frame's calls, draws the models and sorts the list in this frame's half, and moves to the
- * other half for the next frame. The list isn't sent yet. */
+/* slInitSystem's first step: every model the slave may draw is drawn when it returns, so the slave can be stopped. */
+void _sgl_list_finish(void);
+
+/* slSynch's: ends the frame's calls, draws the models that aren't yet and sorts the list in this frame's half, and moves
+ * to the other half for the next frame. The list isn't sent yet. */
 void _sgl_list_close(void);
 
 /* A slSynch that waits for a V-blank's: the list _sgl_list_close left goes to VDP1 VRAM in the next V-blank-out.

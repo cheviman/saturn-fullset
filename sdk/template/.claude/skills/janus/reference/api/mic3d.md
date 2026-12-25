@@ -2,11 +2,11 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.8.0
+	Version:      0.9.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016),
-	              24-12-2026 (0.7.0: the cull of a whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010;
-	              the point lights, #958; texture sets, #700),
+	Modified:     25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
+	              24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016; 0.7.0: the cull of a
+	              whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010; point lights, #958; texture sets, #700),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->
@@ -127,13 +127,15 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `model_depth_t` — `MODEL_DEPTH_PREVIOUS`, `MODEL_DEPTH_LEAST`, `MODEL_DEPTH_GREATEST`, `MODEL_DEPTH_MEAN`.
 - `model_attribute_layout_t` — Describes where attribute fields are in bytes and which bits control what.
 - `model_t` — A model: `points`, `points_count`, `faces`, `faces_count`, `face_bytes`, `attributes`, `attribute_bytes`, `layout`, `textures`, `texture_bytes`, `texture_words_at`.
-- `model_depth_cue_t` — Depth cue config: `near`, `range_log2`, `levels_log2`, `table`.
+- `model_depth_cue_t` — Depth cue config: `near`, `range_log2`, `levels_log2`, `table`, `last_key_top` (the range's last key takes the last level).
 - `model_window_t` — A rectangle: `left`, `top`, `right`, `bottom` (int16_t).
-- `model_view_t` — How a model is drawn: `matrix`, `projection`, `distance`, `distance_whole`, `cull`, `near`, `near_clip_shift`, `near_whole`, `near_clip_fraction`, `far`, `near_clip_window`, `light`, `depth_cue`, `placed`, `rotation_transposed` (the matrix's rotation given
+- `model_view_t` — How a model is drawn: `matrix`, `projection`, `distance`, `distance_whole`, `cull`, `near`, `near_clip_shift`, `near_whole`, `near_clip_fraction`, `far`, `near_clip_window`, `light`, `light_tables` (a lit face with a texture gets a grey Gouraud table), `depth_cue`, `gouraud`, `least_z` (a nearer point is taken at that z), `placed`, `rotation_transposed` (the matrix's rotation given
   transposed, as a program that keeps row vectors holds it).
 - `model_take_t` — Callback: `uint16_t *(*)(void *list, uint16_t key)`.
 - `model_put_t` — Callback: `void (*)(void *list, uint16_t *command)`.
-- `model_list_t` — Command list: `take`, `put`, `list`.
+- `model_list_t` — Command list: `take`, `put`, `list`; and, 0 without them: `next` (the faces to draw, a part at a time), `row` (a part's commands in a row, no `take` for each) and `window` (`put` only for a command whose corner A is outside it).
+- `model_part_t` — What `next` gives: `points_first`, `points_count`, `faces_first`, `faces_count`; `MODEL_PART_FACES` faces at most.
+- `model_row_t` — What `row` gives: `command`, `bytes`, `key_word`, `number`.
 
 ## Model Draw Inline Functions
 
@@ -148,7 +150,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Model Draw Functions
 
-- `model_points_place(const model_t *model, const model_view_t *view)` — Places the model's points through the matrix and projection into `view->placed`. Uses DIVU with perspective; not from an interrupt handler.
+- `model_points_place(const model_t *model, const model_view_t *view)` — Places the model's points through the matrix and projection into `view->placed`. Returns true if one may be `MODEL_PLACED_REACH` dots or more from the center. Uses DIVU with perspective; not from an interrupt handler.
+- `model_faces_draw(const model_t *model, const model_view_t *view, const model_list_t *list)` — `model_draw` without its first step: the faces, from points `model_points_place` placed.
 - `model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)` — Draws the model: places points, culls faces by depth and side, writes commands via `list->take`/`put`. Uses DIVU with perspective; not from an interrupt handler.
 
 ## Core Types (mic3d/types.h)

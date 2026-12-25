@@ -4,9 +4,10 @@
  *                  options from stdin, draws each into a list of its own, and prints the points placed and every
  *                  command written, word by word, for the script to compare with what mic3d/model_draw.h's arithmetic
  *                  gives
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.5.0: a lit texture's Gouraud tables, #508, a depth cue's last key, #626,
+ *    Modified:     25-12-2026 (0.6.0: each model drawn again in parts and rows, and whether its points are far out, #1044)
+ *                  25-12-2026 (0.5.0: a lit texture's Gouraud tables, #508, a depth cue's last key, #626,
  *                  and a point's least z, #386)
  *                  24-12-2026 (0.4.0: the points' normals and the faces' Gouraud tables, #933)
  *                  22-12-2026 (0.3.0: the matrix's rotation given transposed, #670)
@@ -39,10 +40,15 @@
  *        P k vx vy vz x y    each point placed (vx, vy, vz 8 hex digits, x and y 4)
  *        C key w0 ... w15 puts   each command taken, in order, and how many times put was called on it
  *        G count w0 ...      with gouraud given: the tables model_draw counts and the words of all GOURAUD_TABLES
+ *        F f                 model_points_place's return: some point may be MODEL_PLACED_REACH out or more
+ *        S n                 the model drawn again in parts of PART_FACES faces and PART_POINTS points, with a row of
+ *                            places for each (model_list_t's next and row): the words, keys and puts that differ, and
+ *                            the numbers written that aren't the row's
  *        end
  */
 
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -119,6 +125,110 @@ static struct {
 	uint32_t puts[COMMANDS_MAX];
 	uint32_t count;
 } _list;
+
+/* The second drawing, in parts: smaller than MODEL_PART_FACES, so that a face that takes the depth before it starts one. */
+#define PART_FACES		5
+#define PART_POINTS		7
+/* Its commands, ROW_BYTES apart, their key and number past the table; the first one's number. */
+#define ROW_KEY			18
+#define ROW_WORDS		22
+#define ROW_BYTES		(ROW_WORDS * 2)
+#define ROW_NUMBER		65500
+
+typedef struct {
+	uint16_t words[COMMANDS_MAX][ROW_WORDS] __attribute__((aligned(4)));
+	uint32_t puts[COMMANDS_MAX];
+	uint32_t count;
+	uint32_t points;
+	uint32_t faces;
+	uint32_t next;
+	uint32_t wrong;		/* calls out of their order */
+	bool in_part;
+} parts_t;
+
+static parts_t _parts;
+
+static bool
+_part_next(void *list, model_part_t *part)
+{
+	parts_t * const p = list;
+	const uint32_t points_parts = (p->points + PART_POINTS - 1) / PART_POINTS;
+
+	p->wrong += p->in_part ? 1 : 0;	/* the part before had no row */
+	*part = (model_part_t){ 0 };
+	if (p->next < points_parts) {
+		part->points_first = p->next * PART_POINTS;
+		part->points_count = p->points - part->points_first;
+		part->points_count = (part->points_count < PART_POINTS) ? part->points_count : PART_POINTS;
+	} else {
+		part->faces_first = (p->next - points_parts) * PART_FACES;
+		if (part->faces_first >= p->faces) {
+			return false;
+		}
+		part->faces_count = p->faces - part->faces_first;
+		part->faces_count = (part->faces_count < PART_FACES) ? part->faces_count : PART_FACES;
+	}
+	p->next++;
+	p->in_part = true;
+
+	return true;
+}
+
+static bool
+_part_row(void *list, uint32_t commands, model_row_t *row)
+{
+	parts_t * const p = list;
+
+	p->wrong += p->in_part ? 0 : 1;
+	p->in_part = false;
+	*row = (model_row_t){ .command = p->words[p->count], .bytes = ROW_BYTES, .key_word = ROW_KEY,
+		.number = ROW_NUMBER + p->count };
+	p->count += commands;
+
+	return true;
+}
+
+static void
+_part_put(void *list, uint16_t *command)
+{
+	parts_t * const p = list;
+
+	p->puts[(command - p->words[0]) / ROW_WORDS]++;
+}
+
+/* The model drawn again in parts, and what of it isn't as _list has it. */
+static uint32_t
+_parts_differ(const model_t *model, const model_view_t *view, const model_window_t *window)
+{
+	const model_list_t list = { .take = NULL, .put = _part_put, .list = &_parts, .next = _part_next, .row = _part_row,
+		.window = window };
+	uint32_t differ = 0;
+
+	memset(&_parts, 0, sizeof(_parts));
+	_parts.points = (view->gouraud != NULL) ? model->points_count : 0;
+	_parts.faces = model->faces_count;
+	for (uint32_t n = 0; n < COMMANDS_MAX; n++) {
+		for (uint32_t w = 0; w < COMMAND_WORDS; w++) {
+			_parts.words[n][w] = (uint16_t)(COMMAND_BASE + (COMMAND_STEP * n) + w);
+		}
+	}
+	model_faces_draw(model, view, &list);
+
+	differ += _parts.wrong + ((_parts.count != _list.count) ? 1 : 0);
+	for (uint32_t n = 0; n < _list.count; n++) {
+		const int16_t x = (int16_t)_list.words[n][MODEL_WORD_XA];
+		const int16_t y = (int16_t)_list.words[n][MODEL_WORD_XA + 1];
+		const bool out = (window == NULL) || (x < window->left) || (x > window->right) || (y < window->top) ||
+		    (y > window->bottom);
+
+		differ += (memcmp(_parts.words[n], _list.words[n], sizeof(_list.words[n])) != 0) ? 1 : 0;
+		differ += (_parts.words[n][ROW_KEY] != _list.keys[n]) ? 1 : 0;
+		differ += (_parts.words[n][ROW_KEY + 1] != (uint16_t)(ROW_NUMBER + n + 1)) ? 1 : 0;
+		differ += (_parts.puts[n] != (out ? 1U : 0U)) ? 1 : 0;
+	}
+
+	return differ;
+}
 
 static void
 _word_set(uint8_t *record, uint32_t at, uint16_t value)
@@ -399,6 +509,18 @@ main(void)
 			}
 			printf("\n");
 		}
+		/* The levels and the tables made again, the same: the parts work the points' out before any face. */
+		uint16_t tables[GOURAUD_TABLES * MODEL_DEPTH_CUE_TABLE_WORDS];
+
+		memcpy(tables, _tables, sizeof(tables));
+		memset(_tables, PAD_BYTE, sizeof(_tables));
+		memset(_levels, PAD_BYTE, sizeof(_levels));
+		printf("F %d\n", model_points_place(&model, &view) ? 1 : 0);
+
+		uint32_t differ = _parts_differ(&model, &view, window_given ? &window : NULL);
+
+		differ += (memcmp(tables, _tables, sizeof(tables)) != 0) ? 1 : 0;
+		printf("S %" PRIu32 "\n", differ);
 		printf("end\n");
 	}
 

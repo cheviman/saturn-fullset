@@ -3,9 +3,9 @@
  *    Description:  liblayer2d's draw_list_work_bus.h on the PC (#579): sgl_list.py builds draw_list_work.c with this
  *                  bus in draw_list_work_bus.c's place. A word goes to the test's VDP1 VRAM (_sgl_host_write16,
  *                  replay.c), and the SCU's indirect DMA is its table done at once, each transfer word by word.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     25-12-2026 (0.2.0: the slave SH-2, whose jobs run in the call that posts them, #1043, #1044)
  *    Author:       Sebastian Toyos
  *
  *    Nothing runs on its own on the PC: the transfer has ended when _draw_list_work_bus_send returns, so the wait
@@ -13,9 +13,12 @@
  *    pointer, whose bit 31 is not the SCU's.
  */
 
+#include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "draw_list_work_bus.h"
+#include "draw_list_work_slave.h"
 
 void _sgl_host_write16(uint32_t address, uint16_t value);
 
@@ -61,4 +64,48 @@ void
 _draw_list_work_bus_wait(uint8_t level)
 {
 	(void)level;
+}
+
+// draw_list_work_slave.h: the slave's job runs in the call that asks for it, so the records are drawn as soon as they
+// may be; with SGL_LIST_NO_SLAVE none is taken, and the close draws them. The lists have to be the same.
+volatile _draw_list_work_shared_t _draw_list_work_shared;
+static bool _host_locked;
+
+bool
+_draw_list_work_slave_run(void (*run)(void *))
+{
+#ifdef SGL_LIST_NO_SLAVE
+	(void)run;
+	return false;
+#else
+	run(NULL);
+	return true;
+#endif
+}
+
+// One CPU: the lock is free and nothing is waited for, or the code before it is wrong.
+void
+_draw_list_work_slave_lock(void)
+{
+	if (_host_locked) {
+		abort();
+	}
+	_host_locked = true;
+}
+
+void
+_draw_list_work_slave_wait(void)
+{
+	abort();
+}
+
+void
+_draw_list_work_slave_unlock(void)
+{
+	_host_locked = false;
+}
+
+void
+_draw_list_work_slave_cache_purge(void)
+{
 }

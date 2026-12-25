@@ -1,9 +1,11 @@
 /**
  *    Name:         draw_list_work.c
  *    Description:  draw_list in the program's memory (#579): the implementation of draw_list_work.h
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.3.1: the sort without a shift by a count, and only the passes the keys need; the near
+ *    Modified:     25-12-2026 (0.4.0: records drawn before the close, on the slave, and a record's commands in a row,
+ *                  #1043, #1044);
+ *                  21-12-2026 (0.3.1: the sort without a shift by a count, and only the passes the keys need; the near
  *                  limit worked out when the distance changes, #929);
  *                  14-12-2026 (0.3.0: draw_list_work_window_tables_get, #509);
  *                  10-12-2026 (0.2.1: a table's words without a shift by a count, in one copy of the loop, #624;
@@ -28,6 +30,14 @@
 
 #include "draw_list_work.h"
 #include "draw_list_work_bus.h"
+#include "draw_list_work_slave.h"
+
+// GCC may move an ordinary write past a volatile one (#391): not past this.
+#if defined(__GNUC__)
+#define _WRITTEN()	__asm__ volatile ("" : : : "memory")
+#else
+#define _WRITTEN()
+#endif
 
 // A 16.16 z's whole units.
 #define _FIXED_SHIFT	16
@@ -90,8 +100,7 @@ static struct {
 	uint32_t taken;			// draw_list_work_take's
 	uint32_t placed;		// of those, the ones in their orders
 	uint32_t place_slot;		// the window the next one placed is in
-	uint32_t from_last;		// entries given from the half's last one down
-	uint32_t from_first;		// and from its first one up
+	uint32_t from_last;		// entries given from the half's last one down (from its first up: the shared part)
 	uint32_t slot;			// the window open now
 	uint32_t slots_open;		// the frame's windows
 	// What the last close made, for draw_list_work_send.
@@ -109,7 +118,7 @@ static union {
 	int16_t numbers[_SORT_BUCKETS];
 	uint32_t pairs[_SORT_BUCKETS / 2];
 } _sort_heads;
-static int16_t _sort_tails[_SORT_BUCKETS];
+static int16_t *_sort_tails[_SORT_BUCKETS];
 
 static const int32_t _distance_none = 0;
 
@@ -173,6 +182,22 @@ _order_add(uint32_t slot, int32_t number)
 	s->last = (int16_t)number;
 }
 
+// A record's commands in a row at the end of its window's order: linked one to the next, the last one to none.
+static void
+_order_append(const draw_list_work_record_t *record)
+{
+	draw_list_work_slot_t * const s = &_work.work->slots[record->slot];
+
+	if (s->first == _ENTRY_NONE) {
+		s->first = record->first;
+	} else {
+		*_entry_link(s->last) = record->first;
+	}
+	// Its CPU numbered it as one with another after it.
+	*_entry_link(record->last) = _ENTRY_NONE;
+	s->last = record->last;
+}
+
 static void
 _slot_clear(draw_list_work_slot_t *slot, uint32_t taken)
 {
@@ -199,10 +224,22 @@ _open(void)
 	_work.placed = 0;
 	_work.place_slot = 0;
 	_work.from_last = 0;
-	_work.from_first = 0;
+	_draw_list_work_shared.from_first = 0;
 	_work.slot = 0;
 	_work.slots_open = 1;
 	_slot_clear(&_work.work->slots[0], 0);
+}
+
+// No record of the frame ready yet.
+static void
+_records_restart(void)
+{
+	_draw_list_work_shared.ready = 0;
+	_draw_list_work_shared.next = 0;
+	_draw_list_work_shared.part = 0;
+	_draw_list_work_shared.given = 0;
+	_draw_list_work_shared.drawn = 0;
+	_draw_list_work_shared.turn = 0;
 }
 
 void
@@ -220,6 +257,15 @@ draw_list_work_init(const draw_list_work_t *work)
 	_work.head = NULL;
 	_work.head_count = 0;
 	_work.clears = false;
+	_records_restart();
+	_draw_list_work_shared.stamp = 0;
+	_draw_list_work_shared.from_first = 0;
+	_draw_list_work_shared.asked = false;
+	_draw_list_work_shared.slave_in = false;
+	_draw_list_work_shared.slave_drew = false;
+	_draw_list_work_shared.run_part = 0;
+	_draw_list_work_shared.run_parts = 0;
+	_draw_list_work_shared.run_asked = false;
 	work->slots[0].window.far = DRAW_LIST_WORK_FAR_NONE;
 	_slot_clear(&work->slots[0], 0);
 }
@@ -348,16 +394,245 @@ draw_list_work_reserve(uint32_t commands, uint32_t points)
 		_work.refused++;
 		return NULL;
 	}
+
+	draw_list_work_record_t * const record = _record(_work.records++);
+
+	record->taken = (uint16_t)_work.taken;
+	record->commands = (uint16_t)commands;
+	record->points = (uint16_t)_work.points;
+	record->first = _ENTRY_NONE;
+	record->last = _ENTRY_NONE;
+	record->slot = (uint8_t)_work.slot;
+	record->ready = false;
+	record->alone = false;
 	_work.commands += commands;
 	_work.points += points;
 	work->slots[_work.slot].commands += commands;
 
-	draw_list_work_record_t * const record = _record(_work.records++);
-
-	record->taken = _work.taken;
-	record->commands = commands;
-
 	return record;
+}
+
+// The records that may be drawn and aren't, by this CPU and, when it is here too, the other one: the records' parts are
+// given to the two in order (draw_list_work_part_next), so a CPU goes on to the next record while the other one is still
+// in the one before.
+static void
+_records_draw(bool slave)
+{
+	uint32_t seen = _draw_list_work_shared.stamp - 1;
+
+	while (true) {
+		const uint32_t stamp = _draw_list_work_shared.stamp;
+
+		// Every record before ready, and what the program draws it from, was in memory before stamp was written.
+		if (slave && (stamp != seen)) {
+			_draw_list_work_slave_cache_purge();
+			seen = stamp;
+		}
+
+		const uint32_t number = _draw_list_work_shared.next;
+
+		if (number >= _draw_list_work_shared.ready) {
+			break;
+		}
+
+		draw_list_work_record_t * const record = _record(number);
+
+		if (!record->ready || (record->commands == 0)) {
+			_draw_list_work_slave_lock();
+			if (_draw_list_work_shared.next == number) {
+				_draw_list_work_shared.next = number + 1;
+			}
+			_draw_list_work_slave_unlock();
+			continue;
+		}
+		if (slave) {
+			_draw_list_work_shared.slave_drew = true;
+		}
+		// Until the parts before are drawn, or the other CPU has begun it, having seen that they are.
+		while (record->alone && (_draw_list_work_shared.drawn != _draw_list_work_shared.given) &&
+		    (_draw_list_work_shared.next == number) && (_draw_list_work_shared.part == 0)) {
+			_draw_list_work_slave_wait();
+		}
+		_work.work->record_draw(record);
+	}
+}
+
+// The slave's job. A job can start after the close of the frame that asked for it, with nothing to draw.
+static void
+_records_slave(void *arg)
+{
+	(void)arg;
+	_draw_list_work_shared.slave_in = true;
+	_draw_list_work_shared.asked = false;
+	_records_draw(true);
+	_draw_list_work_shared.slave_in = false;
+}
+
+void
+draw_list_work_records_finish(void)
+{
+	_records_draw(false);
+	// Out of _records_draw, so that the next frame's records don't start under a slave that still counts this one's.
+	while (_draw_list_work_shared.slave_in) {
+		_draw_list_work_slave_wait();
+	}
+}
+
+void
+draw_list_work_record_ready(void *record)
+{
+	((draw_list_work_record_t *)record)->ready = true;
+	_WRITTEN();
+	_draw_list_work_shared.stamp++;
+	_draw_list_work_shared.ready = _work.records;
+	// One job waiting is enough: it sees every record that is ready when it starts.
+	if (!_draw_list_work_shared.asked) {
+		_draw_list_work_shared.asked = true;
+		if (!_draw_list_work_slave_run(_records_slave)) {
+			_draw_list_work_shared.asked = false;
+		}
+	}
+}
+
+bool
+draw_list_work_part_next(const void *record, uint32_t parts, draw_list_work_part_t *part)
+{
+	const bool drew = (part->number != DRAW_LIST_WORK_PART_NONE);
+	bool some;
+
+	// What the part before wrote is in memory before it is drawn.
+	_WRITTEN();
+	_draw_list_work_slave_lock();
+	if (drew) {
+		_draw_list_work_shared.drawn++;
+	}
+
+	const uint32_t next = _draw_list_work_shared.next;
+
+	some = (_record(next) == record);
+	if (some) {
+		const uint32_t number = _draw_list_work_shared.part;
+		const uint32_t place = _draw_list_work_shared.given;
+		const bool last = ((number + 1) == parts);
+
+		*part = (draw_list_work_part_t){ .number = number, .place = place, .last = last };
+		_draw_list_work_shared.given = place + 1;
+		_draw_list_work_shared.part = last ? 0 : (number + 1);
+		if (last) {
+			_draw_list_work_shared.next = next + 1;
+		}
+	}
+	_draw_list_work_slave_unlock();
+
+	return some;
+}
+
+int32_t
+draw_list_work_part_row(void *record, const draw_list_work_part_t *part, uint32_t commands)
+{
+	while (_draw_list_work_shared.turn != part->place) {
+		_draw_list_work_slave_wait();
+	}
+
+	const uint32_t first = _draw_list_work_shared.from_first;
+	const uint32_t end = first + commands;
+
+	if (part->number == 0) {
+		_draw_list_work_shared.record_first = first;
+	}
+	if (part->last) {
+		const uint32_t record_first = _draw_list_work_shared.record_first;
+
+		if (record_first != end) {
+			((draw_list_work_record_t *)record)->first = (int16_t)record_first;
+			((draw_list_work_record_t *)record)->last = (int16_t)(end - 1);
+		}
+	}
+	_draw_list_work_shared.from_first = end;
+	_WRITTEN();
+	_draw_list_work_shared.turn = part->place + 1;
+
+	return (int32_t)first;
+}
+
+uint16_t *
+draw_list_work_entry(int32_t number)
+{
+	return _entry(number);
+}
+
+// This CPU's share of the parts draw_list_work_parts_run is running: how many it ran.
+static uint32_t
+_parts_share(void)
+{
+	uint32_t ran = 0;
+
+	while (true) {
+		_draw_list_work_slave_lock();
+
+		const uint32_t part = _draw_list_work_shared.run_part;
+		const bool some = (part < _draw_list_work_shared.run_parts);
+
+		if (some) {
+			_draw_list_work_shared.run_part = part + 1;
+		}
+		_draw_list_work_slave_unlock();
+		if (!some) {
+			return ran;
+		}
+
+		_draw_list_work_shared.run(_draw_list_work_shared.run_arg, part);
+		ran++;
+		_WRITTEN();
+		_draw_list_work_slave_lock();
+		_draw_list_work_shared.run_done++;
+		_draw_list_work_slave_unlock();
+	}
+}
+
+// The slave's job for them. It can start after they are all run, with nothing to do.
+static void
+_parts_slave(void *arg)
+{
+	(void)arg;
+	_draw_list_work_shared.run_asked = false;
+	_draw_list_work_slave_cache_purge();
+	(void)_parts_share();
+}
+
+void
+draw_list_work_parts_run(void (*run)(void *arg, uint32_t part), void *arg, uint32_t parts)
+{
+	// With one part, or with the slave drawing records already, this CPU alone is as fast.
+	if ((parts < 2) || _draw_list_work_shared.slave_in || _draw_list_work_shared.asked) {
+		for (uint32_t part = 0; part < parts; part++) {
+			run(arg, part);
+		}
+		return;
+	}
+
+	_draw_list_work_shared.run = run;
+	_draw_list_work_shared.run_arg = arg;
+	_draw_list_work_shared.run_done = 0;
+	_draw_list_work_shared.run_part = 0;
+	_WRITTEN();
+	_draw_list_work_shared.run_parts = parts;
+	if (!_draw_list_work_shared.run_asked) {
+		_draw_list_work_shared.run_asked = true;
+		if (!_draw_list_work_slave_run(_parts_slave)) {
+			_draw_list_work_shared.run_asked = false;
+		}
+	}
+
+	const uint32_t ran = _parts_share();
+
+	while (_draw_list_work_shared.run_done != parts) {
+		_draw_list_work_slave_wait();
+	}
+	_draw_list_work_shared.run_parts = 0;
+	if (ran != parts) {
+		_draw_list_work_slave_cache_purge();
+	}
 }
 
 uint32_t
@@ -389,8 +664,15 @@ draw_list_work_place(uint32_t taken)
 uint16_t *
 draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t key)
 {
-	const int32_t number = (end == DRAW_LIST_WORK_FROM_LAST) ? (_entry_last() - (int32_t)_work.from_last++) :
-	    (int32_t)_work.from_first++;
+	int32_t number;
+
+	if (end == DRAW_LIST_WORK_FROM_LAST) {
+		number = _entry_last() - (int32_t)_work.from_last++;
+	} else {
+		number = (int32_t)_draw_list_work_shared.from_first;
+		_draw_list_work_shared.from_first = (uint32_t)number + 1;
+	}
+
 	uint16_t * const command = _entry_take(number, key);
 
 	_order_add(slot, number);
@@ -407,48 +689,46 @@ draw_list_work_drawn(draw_list_work_end_t end, uint32_t slot, uint16_t key)
 static inline int16_t __attribute__((always_inline))
 _sort_pass(int16_t first, uint32_t pass, uint32_t *differ)
 {
+	const uintptr_t base = _work.half_base;
+	const int32_t entry_bytes = (int32_t)_work.work->entry_bytes;
 	uint32_t some = 0;
 	uint32_t all = UINT32_MAX;
 
 	for (uint32_t k = 0; k < (_SORT_BUCKETS / 2); k++) {
 		_sort_heads.pairs[k] = _PAIR_NONE;
 	}
-	for (int16_t number = first; number != _ENTRY_NONE;) {
-		uint16_t * const entry = _entry(number);
-		const int16_t next = (int16_t)entry[DRAW_LIST_WORK_LINK_WORD];
-		const uint32_t key = entry[DRAW_LIST_WORK_KEY_WORD];
+	for (int32_t number = first; number != _ENTRY_NONE;) {
+		int16_t * const words = (int16_t *)(base + (uintptr_t)(number * entry_bytes) + (DRAW_LIST_WORK_KEY_WORD * sizeof(*words)));
+		int16_t * const link = &words[DRAW_LIST_WORK_LINK_WORD - DRAW_LIST_WORK_KEY_WORD];
+		const uint32_t key = (uint16_t)*words;
+		const int32_t next = *link;
 		const uint32_t bucket = (pass == 0) ? (key & (_SORT_BUCKETS - 1)) : (key >> _SORT_BITS);
 
 		if (pass == 0) {
 			some |= key;
 			all &= key;
 		}
-		entry[DRAW_LIST_WORK_LINK_WORD] = (uint16_t)_ENTRY_NONE;
+		// Its own link is written when another one follows it: each write is one on the bus.
 		if (_sort_heads.numbers[bucket] == _ENTRY_NONE) {
-			_sort_heads.numbers[bucket] = number;
+			_sort_heads.numbers[bucket] = (int16_t)number;
 		} else {
-			*_entry_link(_sort_tails[bucket]) = number;
+			*_sort_tails[bucket] = (int16_t)number;
 		}
-		_sort_tails[bucket] = number;
+		_sort_tails[bucket] = link;
 		number = next;
 	}
 
-	first = _ENTRY_NONE;
-	int16_t last = _ENTRY_NONE;
+	int16_t *last = &first;
 
 	for (uint32_t k = _SORT_BUCKETS; k > 0; k--) {
 		const int16_t head = _sort_heads.numbers[k - 1];
 
-		if (head == _ENTRY_NONE) {
-			continue;
+		if (head != _ENTRY_NONE) {
+			*last = head;
+			last = _sort_tails[k - 1];
 		}
-		if (first == _ENTRY_NONE) {
-			first = head;
-		} else {
-			*_entry_link(last) = head;
-		}
-		last = _sort_tails[k - 1];
 	}
+	*last = _ENTRY_NONE;
 	*differ = some ^ all;
 
 	return first;
@@ -516,12 +796,13 @@ _transfers_add(int16_t number)
 	const uint32_t bytes = _transfer_bytes();
 	const uintptr_t base = _work.half_base;
 	const int32_t entry_bytes = (int32_t)work->entry_bytes;
+	const uint32_t limit = _work.transfer_limit;
 	uint32_t count = _work.transfers;
 	uint32_t destination = DRAW_LIST_WORK_VDP1_VRAM + (_work.first_table + count) * DRAW_LIST_WORK_TABLE_BYTES;
+	draw_list_transfer_t *transfer = &work->transfers[count];
 
-	for (; (number != _ENTRY_NONE) && _transfer_room(count); count++) {
+	for (; (number != _ENTRY_NONE) && (count < limit); count++, transfer++) {
 		const uint16_t * const table = (const uint16_t *)(base + (uintptr_t)((intptr_t)number * entry_bytes));
-		draw_list_transfer_t * const transfer = &work->transfers[count];
 
 		transfer->bytes = bytes;
 		transfer->destination = destination;
@@ -582,12 +863,23 @@ draw_list_work_close(const draw_list_words_t *head, uint16_t head_count)
 	// The records, in the order they were reserved, after the commands taken before each; while the list before may
 	// still be going out (they write this frame's half).
 	if (_work.open) {
+		// The ones the slave draws first: the rest take their entries after them. What it wrote isn't in this CPU's
+		// cache, which may hold those lines from before: its entries, in the half of two frames ago, and its records.
+		draw_list_work_records_finish();
+		_records_restart();
+		if (_draw_list_work_shared.slave_drew) {
+			_draw_list_work_shared.slave_drew = false;
+			_draw_list_work_slave_cache_purge();
+		}
 		for (uint32_t k = 0; k < _work.records; k++) {
 			draw_list_work_record_t * const record = _record(k);
 
 			draw_list_work_place(record->taken);
-			if (record->commands > 0) {
+			if (!record->ready && (record->commands > 0)) {
 				work->record_draw(record);
+			}
+			if (record->first != _ENTRY_NONE) {
+				_order_append(record);
 			}
 		}
 	}

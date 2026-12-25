@@ -8,6 +8,7 @@ LIB_SRCS:= \
 	draw_list.c \
 	draw_list_work.c \
 	draw_list_work_bus.c \
+	draw_list_work_slave.c \
 	sprite_turn.c \
 	sprite_turn_fine.c \
 	sprite_command.c \

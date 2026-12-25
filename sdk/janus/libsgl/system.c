@@ -572,6 +572,8 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	 * NTSC's, and the sound CPU ran that much more in each (#269). Until #514 libsgl sent its RESENAB first, and the
 	 * verdict had its CKCHG352 35,889 master cycles before SGL's. //? Only TV_704x480 is measured (system.md): the
 	 * other modes of the 352 family, and a second slInitSystem, change the clock here too. */
+	/* Before it, no model of an earlier call left to the slave, which the routine stops (#1043). */
+	_sgl_list_finish();
 	_sgl_first_clock(tv);
 
 	_sgl_system.tv = tv;
