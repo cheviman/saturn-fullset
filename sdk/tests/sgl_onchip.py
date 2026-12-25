@@ -2,10 +2,11 @@
 """
 Name:         sgl_onchip.py
 Description:  libsgl leaves the master's on-chip vector numbers and levels as the BIOS or the program left them, as
-              spec/sgl/records/onchip.txt says of SGL (#536)
-Version:      0.1.0
+              spec/sgl/records/onchip.txt says of SGL (#536), and the master's FRT counting the clock / 128, as
+              spec/sgl/peripheral.md does (#1055)
+Version:      0.2.0
 Created:      25-12-2026
-Modified:     25-12-2026
+Modified:     25-12-2026 (0.2.0: the FRT's clock, #1055)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_onchip.py <build> [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -20,9 +21,14 @@ DMAC's channels, which slInitSystem and slDMACopy arm). TIER is a stated differe
 the BIOS's, and Janus's start puts the FRT's interrupts off. Of the slave the record says its registers are the same in both
 programs, and so they must be here.
 
-The controls are the same two discs with Janus's numbers and levels in libsgl's start's description, as before #536:
-every one of the ten must differ in a line of program 2, and in program 1 the three whose BIOS's and Janus's values aren't
-the same (docs/decisions.md, #583).
+The FRT's clock (#1055) is TCR's CKS1-0 at every point from slInitSystem on, 2 being the clock / 128 (SH7604 hardware
+manual 11.2.5, p. 302), and 60 slSynch timed by cpu_perf and by clock_gettime, which count on it: 60 fields of a picture that
+isn't interlaced, 263 lines each, within TIME_OFF.
+
+The controls are the same two discs with Janus's numbers, levels and clock in libsgl's start's description, as before
+#536 and #1055: the clock must differ and the two times must not (they are right with either), every one of the ten
+registers must differ in a line of program 2, and in program 1 the three whose BIOS's and Janus's values aren't the same
+(docs/decisions.md, #583).
 """
 
 import argparse
@@ -34,12 +40,17 @@ import framecheck
 import sci_project
 
 RECORD = Path(__file__).resolve().parents[2] / "spec" / "sgl" / "records" / "onchip.txt"
-# The program starts near frame 855, makes some 75 slSynch and prints for a second.
-FRAMES = 1500
+# The program starts near frame 855, makes some 135 slSynch and prints for a second.
+FRAMES = 1700
 LEFT_OUT = ("SCR", "CHCR0", "CHCR1", "TIER")
 NUMBERS = ("VCRA", "VCRB", "VCRC", "VCRD", "VCRWDT", "VCRDIV", "VCRDMA0", "VCRDMA1", "IPRA", "IPRB")
 # Those the BIOS leaves with values that aren't Janus's.
 BIOS_OWN = ("VCRDMA0", "VCRDMA1", "IPRA")
+# TCR's CKS1-0 for the clock / 128, what SGL leaves (spec/sgl/peripheral.md, "Several commands in a frame").
+CLOCK_128 = 2
+# A field of 263 lines of 1820 dots at 28.63636 MHz (NTSC, eight times the color subcarrier).
+FIELD_US = 263 * 1820 / 28.63636
+TIME_OFF = 0.0005
 SLAVE = "the slave, in a slSlaveFunc function"
 
 
@@ -119,6 +130,20 @@ def main():
 			print(f"{'FAIL' if wrong else 'ok  '} program {own + 1}: {count - len(wrong)} of {count}")
 			for _name, line in wrong[:12]:
 				print(f"     {line}")
+	for (own, control), lines in printed.items():
+		what = f"{'control, ' if control else ''}program {own + 1}"
+		clocks = next(([int(n) for n in line.split()[1:]] for line in lines if line.startswith("clock:")), [])
+		# The first point, and the second of the program with values of its own, come before slInitSystem.
+		after = clocks[1 + own:]
+		ours = len(after) == 5 and all(c == (0 if control else CLOCK_128) for c in after)
+		failed += not ours
+		print(f"{'ok  ' if ours else 'FAIL'} {what}: the FRT's clock {clocks}" + (", not SGL's" if control and ours else ""))
+		line = next((line for line in lines if line.startswith("time:")), "no time line")
+		times = [int(n) for n in re.findall(r"(\d+)(?= us| by clock)", line)]
+		frames = re.search(r"(\d+) slSynch", line)
+		right = len(times) == 2 and all(abs(t / (int(frames.group(1)) * FIELD_US) - 1) < TIME_OFF for t in times)
+		failed += not right
+		print(f"{'ok  ' if right else 'FAIL'} {what}: {line}")
 	same = slaves[0, ""] is not None and slaves[0, ""] == slaves[1, ""]
 	failed += not same
 	print(f"{'ok  ' if same else 'FAIL'} the slave's, the same in both: {slaves[0, '']}")

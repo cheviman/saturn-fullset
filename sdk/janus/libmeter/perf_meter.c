@@ -1,9 +1,10 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.2.1: a memory row walks its own heap alone, #605);
+ *    Modified:     25-12-2026 (0.2.2: LATE_TICKS by the FRT's divisor, #1055);
+ *                  24-12-2026 (0.2.1: a memory row walks its own heap alone, #605);
  *                  24-12-2026 (0.2.0: vdp1_sync_draw_wait is a wait, #890);
  *                  03-12-2026 (#29: a frame of more than 999 fields shows ">999")
  *    Author:       Sebastian Toyos
@@ -72,7 +73,8 @@ extern __typeof__(sprite_vram_free_get) sprite_vram_free_get __weak;
 
 // A sprite draw end interrupt taken less than this after one of Janus's handlers returned was waiting for it. The
 // return goes through the BIOS's exit of one interrupt and its entry to the other, some tens of instructions. These
-// are 512 cycles at phi/8. A drawing that really ends in them is also marked '<', with its time right.
+// are 512 cycles, in ticks at phi/8: another divisor makes them fewer (#1055). A drawing that really ends in them is
+// also marked '<', with its time right.
 #define LATE_TICKS		64
 
 // The SCU DMA level dbgio_flush copies its page with (kernel/dbgio/devices/vdp2.inc). Janus's commit of the VDP2's
@@ -369,7 +371,8 @@ _sprite_end(void)
 	const uint8_t sr_mask = _mask_all();
 
 	if (_vdp1.drawing) {
-		const bool late = ((now - _handler_exit) < LATE_TICKS) && ((int32_t)(_handler_exit - _vdp1.start) > 0);
+		const uint32_t late_ticks = LATE_TICKS >> (2 * _meter.clock_div);
+		const bool late = ((now - _handler_exit) < late_ticks) && ((int32_t)(_handler_exit - _vdp1.start) > 0);
 
 		_drawing_end(now, late ? PERF_METER_AT_MOST : PERF_METER_EXACT);
 	}

@@ -2,9 +2,10 @@
  *    Name:         start.c
  *    Description:  SGL's start (#269, #583): the description Janus's start runs a program on the SGL face with, in
  *                  place of Janus's own, from spec/sgl/system.md (#260, #364)
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.4.0: intc is the BIOS's, #536)
+ *    Modified:     25-12-2026 (0.5.0: frt_clock_div is SGL's, #1055)
+ *                  25-12-2026 (0.4.0: intc is the BIOS's, #536)
  *                  09-12-2026
  *                  13-12-2026 (stack_end left unknown, #663)
  *                  14-12-2026 (0.2.0: stack_end above the transfer list, from TransList and MasterStack, #746)
@@ -45,6 +46,11 @@
  *      the program before slInitSystem, left there stays (system.md, "The on-chip modules' vectors and levels", #536).
  *      A program that asks Janus for a service's interrupt gets Janus's number in that service's register, and gives it
  *      its level. The slave's are Janus's (SGL's are the BIOS's): its functions run as Janus's jobs, on the FRT's ICI.
+ *    - frt_clock_div: CPU_FRT_CLOCK_DIV_128. SGL leaves the master's FRC counting the clock / 128 (peripheral.md,
+ *      "Several commands in a frame", #948; #1055), and a program may read FRC as SGL's do. Janus's services read the
+ *      divisor and stay right, in ticks of 4.8 us in place of 0.3; a program that wants them finer calls
+ *      cpu_frt_init(CPU_FRT_CLOCK_DIV_8) after slInitSystem. The slave's stays Janus's. //? The slave's under SGL isn't
+ *      measured, nor whether SGL writes the master's or leaves what it finds: slInitSystem writes it here.
  *
  *    The rest is Janus's start, unmeasured on SGL's side or Janus's choice where SGL's differs:
  *
@@ -59,6 +65,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <cpu/frt.h>
 #include <cpu/ubc.h>
 
 #include <sys/init.h>
@@ -87,7 +94,8 @@ const sys_start_t sys_start = {
 	.stack_end = &_sgl_master_stack_end,
 	.gbr = &MasterStack,
 	.sr = SGL_START_SR,
-	.heap_end = __janus_sgl_heap_end
+	.heap_end = __janus_sgl_heap_end,
+	.frt_clock_div = CPU_FRT_CLOCK_DIV_128
 };
 
 #pragma GCC diagnostic push

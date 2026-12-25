@@ -6,6 +6,7 @@
  *
  * Modified:     09-12-2026 (Sebastian Toyos: the start's description, sys_start, and sys_crash_screen_set, #583)
  *               13-12-2026 (Sebastian Toyos: stack_end, main's stack's end for the stack guard, #663)
+ *               25-12-2026 (Sebastian Toyos: frt_clock_div, the master's FRT's clock, #1055)
  */
 
 #ifndef _JANUS_KERNEL_SYS_INIT_H_
@@ -129,6 +130,11 @@ typedef struct sys_start {
     uint32_t sr;
     /// The heap's end: NULL for the end of high work RAM (__mm_init, kernel/mm/internal.c), else that address.
     void *heap_end;
+    /// The clock the master's FRT counts once the chips start (TCR's CKS1-0, 11.2.5, p. 302): CPU_FRT_CLOCK_DIV_8, _32 or
+    /// _128 (cpu/frt.h). 0 is CPU_FRT_CLOCK_DIV_8, Janus's own start: a tick of 0.3 us and a turn of FRC in 19.5 ms at
+    /// 26.8741 MHz; at _128, 4.8 us and 312 ms. Janus's services that count by FRC read the divisor (#1055), so they
+    /// are right with any of the three, as fine as its tick. The slave's is always CPU_FRT_CLOCK_DIV_8 (cpu_dual.c).
+    uint8_t frt_clock_div;
 } sys_start_t;
 
 /// The program's description of its start, or libjanus.a's, Janus's own (kernel/sys/start.c), when it defines none.

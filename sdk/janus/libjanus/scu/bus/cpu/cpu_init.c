@@ -86,7 +86,8 @@ __cpu_init(void)
     }
 
     __cpu_divu_init();
-    cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+    /* The start's description's clock (#1055) */
+    cpu_frt_init(sys_start.frt_clock_div);
     cpu_wdt_init(CPU_WDT_CLOCK_DIV_2);
     __cpu_sci_init();
     __cpu_sci_stdio_init();

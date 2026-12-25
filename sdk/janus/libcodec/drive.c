@@ -3,9 +3,10 @@
  *    Description:  A file's sectors read ahead from the disc for what plays from it (drive.h): the drive's ranges, the
  *                  update's posted commands to the CD block, the other reads while it plays, and the sound driver's
  *                  init hook. It was stream.c's (#17, #487, #951), and video_play.c (#400) reads the disc with it too.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      22-12-2026 (taken out of stream.c)
- *    Modified:     24-12-2026 (0.2.1: a read isn't cut some sectors before its end, #1024);
+ *    Modified:     25-12-2026 (0.2.2: the waits' ticks by the FRT's divisor, #1055);
+ *                  24-12-2026 (0.2.1: a read isn't cut some sectors before its end, #1024);
  *                  24-12-2026 (0.2.0: another read goes to the drive when its trip fits in what the client has ahead,
  *                  and a range cut short goes on to a whole one, #1022);
  *                  24-12-2026 (0.1.3: a third player's hook on the sound driver's init, film.c's, #936);
@@ -44,10 +45,11 @@
 // The updates between two looks at a partition, while what it's known to hold is enough: a look is a command (0.38 ms
 // on the native).
 #define POLL_UPDATES		4
-// How long nothing has come before the drive is asked whether it has stopped, in FRT ticks: 100 ms or more, as Janus
-// starts the FRT (phi/8, 3.36 ticks a us at 26.8 MHz). FRC's 16 bits count less than the time between two looks when
-// that is over 19.5 ms, so it's never less than that, and some updates more. A drive that is seeking or reading is
-// left alone however long it takes: to ask it again would have it begin again.
+// How long nothing has come before the drive is asked whether it has stopped, in FRT ticks: 100 ms or more, at the
+// phi/8 Janus starts the FRT with (3.36 ticks a us at 26.8 MHz); _ticks() makes them fewer at another divisor, as
+// libsgl's phi/128 (#1055). FRC's 16 bits count less than the time between two looks when that is over 19.5 ms (312 at
+// phi/128), so it's never less than that, and some updates more. A drive that is seeking or reading is left alone however
+// long it takes: to ask it again would have it begin again.
 #define QUIET_TICKS		336000
 // The status's code, under its flags (cd-block_cmds.c).
 #define STATUS_CODE_MASK	0x0F
@@ -293,6 +295,13 @@ _counted(drive_client_t *c, uint32_t count)
 	return true;
 }
 
+// Ticks at phi/8 in the FRT's own (cpu/frt.h).
+static uint32_t
+_ticks(uint32_t at_div_8)
+{
+	return at_div_8 >> (2 * cpu_frt_clock_div_get());
+}
+
 // Looks at how many sectors a client's partition has, and waits for the answer. False when something else emptied it.
 static bool
 _poll(drive_client_t *c)
@@ -332,7 +341,7 @@ _follow(drive_client_t *c)
 			_drive.owner = NULL;
 		}
 		c->reads.filled = c->reads.filled || c->reads.requested != 0;
-	} else if (_drive.owner == c && _drive.quiet >= QUIET_TICKS && _drive_stopped()) {
+	} else if (_drive.owner == c && _drive.quiet >= _ticks(QUIET_TICKS) && _drive_stopped()) {
 		c->stats.resumed++;
 		_range_play(c);
 	}
@@ -801,7 +810,7 @@ _sectors_read(fad_t fad, uint8_t *out, uint32_t length, uint32_t sectors)
 
 			waited += (uint16_t)(now - looked);
 			looked = now;
-			if (waited >= SECTOR_TICKS_MAX) {
+			if (waited >= _ticks(SECTOR_TICKS_MAX)) {
 				return CD_BLOCK_ERROR_TIMEOUT;
 			}
 		}

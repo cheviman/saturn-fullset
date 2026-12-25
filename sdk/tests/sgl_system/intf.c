@@ -50,8 +50,8 @@
 #define TEST_MARK()		((void)MEMORY_READ(32, SCU(VER)))
 #define TEST_STEP()		((void)MEMORY_READ(32, SCU(PPAF)))
 
-/* The FRT counts phi / 8 as Janus's start leaves it (cpu_init.c, CPU_FRT_CLOCK_DIV_8; SH7604 hardware manual, the
- * FRT's TCR, CKS1-0 00: internal clock phi/8), phi being the master's clock, whose cycles the record counts. */
+/* The FRT counts phi / 8, which main asks for: libsgl leaves SGL's phi / 128 (#1055), 16 times coarser (SH7604 hardware
+ * manual, the FRT's TCR, CKS1-0 00: internal clock phi/8), phi being the master's clock, whose cycles the record counts. */
 #define TEST_FRT_DIVISOR	8
 
 /* Where the lines go: VDP2 VRAM's 0x25E7FE00 on, which slInitSystem leaves zero and no frame changes (system.md,
@@ -162,6 +162,7 @@ main(void)
 
 	slIntFunction(_early);
 	slInitSystem(TEST_TV_320X224, NULL, run->frames);
+	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
 	for (uint32_t k = 0; k < TEST_EARLY_SYNCHS; k++) {
 		slSynch();
 	}
