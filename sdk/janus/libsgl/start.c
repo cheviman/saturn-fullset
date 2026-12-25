@@ -2,9 +2,10 @@
  *    Name:         start.c
  *    Description:  SGL's start (#269, #583): the description Janus's start runs a program on the SGL face with, in
  *                  place of Janus's own, from spec/sgl/system.md (#260, #364)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      09-12-2026
- *    Modified:     09-12-2026
+ *    Modified:     25-12-2026 (0.4.0: intc is the BIOS's, #536)
+ *                  09-12-2026
  *                  13-12-2026 (stack_end left unknown, #663)
  *                  14-12-2026 (0.2.0: stack_end above the transfer list, from TransList and MasterStack, #746)
  *                  21-12-2026 (0.3.0: heap_end is the link's symbol, #932)
@@ -40,10 +41,13 @@
  *      (system.md, "The memory map"), in sgl-layout.sx's, and lower in SaturnRingLib's link, whose own heap takes the rest
  *      (srl/sgl.linker, #932).
  *
+ *    - intc: SYS_START_INTC_BIOS. SGL writes none of the master's vector number and level registers: what the BIOS, or
+ *      the program before slInitSystem, left there stays (system.md, "The on-chip modules' vectors and levels", #536).
+ *      A program that asks Janus for a service's interrupt gets Janus's number in that service's register, and gives it
+ *      its level. The slave's are Janus's (SGL's are the BIOS's): its functions run as Janus's jobs, on the FRT's ICI.
+ *
  *    The rest is Janus's start, unmeasured on SGL's side or Janus's choice where SGL's differs:
  *
- *    - intc: SYS_START_INTC_JANUS. //? What SGL leaves in the master's VCRs and IPRs once slInitSystem has run is not
- *      in spec/ (#536): Janus's numbers and levels, as before #583.
  *    - The start runs on Janus's IP stack (___master_stack) with every interrupt masked, from janus-crt0 to main.
  *      SaturnRingLib's start file, which isn't SGL's, ran on the BIOS's (R15 06001FE4, SR 00000001, system.md):
  *      what a constructor sees of R15 and SR is Janus's.
@@ -78,7 +82,7 @@ extern uint8_t __janus_sgl_heap_end[];
 const sys_start_t sys_start = {
 	.chips = SYS_START_CHIPS_LEFT,
 	.exceptions = SYS_START_EXCEPTIONS_BIOS,
-	.intc = SYS_START_INTC_JANUS,
+	.intc = SYS_START_INTC_BIOS,
 	.stack = &MasterStack,
 	.stack_end = &_sgl_master_stack_end,
 	.gbr = &MasterStack,
