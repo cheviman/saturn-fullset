@@ -454,7 +454,7 @@ slPerspective's rule, from the angle to this value, is in polygon.md (#386): 277
 
 `void DMA_ScuMemCopy(void *, void *, uint32_t)`
 
-Copies its third argument's count of bytes from its second argument to its first: the first is the destination. DMA_ScuMemCopy(dst_buf, src_buf, 64) left dst_buf holding src_buf's 64 bytes (the words A5A5A5A5 to A5A5A5B4).
+Copies its third argument's count of bytes from its second argument to its first: the first is the destination. The two can't both be in work RAM-H (see below); on the native of round 1, which allowed it, DMA_ScuMemCopy(dst_buf, src_buf, 64) left dst_buf holding src_buf's 64 bytes (the words A5A5A5A5 to A5A5A5B4).
 
 Measured: native emulator, dump at frame 1200, against the same program with the call switched off; the calls: `DMA_ScuMemCopy(dst_buf, src_buf, 64)`.
 - wrote through its pointer (out1): A5A5A5A5A5A5A5A6A5A5A5A7A5A5A5A8A5A5A5A9A5A5A5AAA5A5A5ABA5A5A5ACA5A5A5ADA5A5A5AEA5A5A5AFA5A5A5B0...
@@ -463,9 +463,9 @@ It copies with the SCU's level-0 DMA and returns without waiting for it: inside 
 
 Measured (round 9): native emulator, commit 1129befd, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#251), its DMA_ScuMemCopy lines.
 
-It purges nothing (#981): what the cache held of the destination before the call still reads old once the transfer is over, though memory has the new data, and the rest of the cache is as it was (from 1024 bytes up 248 of the 256 longwords looked at, the other 8 pushed out by what the CPU read meanwhile). A program that reads the destination through the cache has to purge it, or read it through the cache-through addresses. With both ends in work RAM-H the SCU refuses the transfer and nothing is copied, at any size, even after waiting (the console's rule, chevoz#286); an older native copied there, which is what the 64 bytes above show.
+It purges nothing (#981): what the cache held of the destination before the call still reads old once the transfer is over, though memory has the new data, and the rest of the cache is as it was (from 1024 bytes up 248 of the 256 longwords looked at, the other 8 pushed out by what the CPU read meanwhile). A program that reads the destination through the cache has to purge it, or read it through the cache-through addresses. With both ends in work RAM-H the SCU refuses the transfer and nothing is copied, at any size, even after waiting (the console's rule, chevoz#286); an older native copied there, which is what the 64 bytes and the 32768 bytes above show.
 
-Measured (#981): native emulator, chevoz cad81ca2, Sega's SGL: [`records/dma_purge.txt`](records/dma_purge.txt), its DMA_ScuMemCopy parts, 16 to 32768 bytes from VDP2 VRAM and from VDP1 VRAM to work RAM-H, twice each. The two controls beside them, the same copy made by cache-through writes with and without a purge after it, give all new and all old (the loop itself pushes lines out at 32768 bytes).
+Measured (#981): native emulator, chevoz cad81ca2, Sega's SGL: [`records/dma_purge.txt`](records/dma_purge.txt), its DMA_ScuMemCopy parts, 16 to 32768 bytes from VDP2 VRAM and from VDP1 VRAM to work RAM-H, twice each. The control beside them, the same copy made by cache-through writes, leaves the cache old, and with a purge after it (slDMACopy's second control) all new (the loop itself pushes lines out from 8192 bytes up).
 
 //? Not measured: other sizes and alignments. Nothing on the console.
 
@@ -519,9 +519,9 @@ It doesn't use the SCU's DMA: copying 32768 bytes it wrote none of its registers
 
 Measured (round 9): native emulator, commit 1129befd, Sega's SGL: [`records/misc9.txt`](records/misc9.txt) (#250), its slDMACopy lines.
 
-It copies with channel 0 of the CPU's own DMAC, and purges the whole cache at the call (#981). It writes the source to SAR0, the destination to DAR0 and the count over 4 to TCR0, starts the channel with CHCR0 00005E01 (16 bytes a transfer, which TCR0 counts as four; both addresses going up; its own request, one bus turn at a time) and DMAOR 00000009 (the DMAC on, its two channels in turns), and 21 to 33 cycles after the start writes CCR's CP bit once. At its return nothing the cache held before the call reads old: not the destination, not the 4 lines after it, not a block with nothing to do with the copy. The purge comes after the start, not after the end.
+It copies with channel 0 of the CPU's own DMAC, and purges the whole cache at the call (#981). It writes the source to SAR0, the destination to DAR0 and the count over 4 to TCR0, starts the channel with CHCR0 00005E01 (16 bytes a transfer, which TCR0 counts as four; both addresses going up; its own request, one bus turn at a time) and DMAOR 00000009 (the DMAC on, its two channels in turns), and 21 to 33 cycles after the start writes CCR's CP bit once. At its return nothing the cache held before the call reads old: not the destination, not a block with nothing to do with the copy; nor, read after slDMAWait, the 4 lines after the destination. The purge comes after the start, not after the end.
 
-Measured (#981): native emulator, chevoz cad81ca2, Sega's SGL: [`records/dma_purge.txt`](records/dma_purge.txt), its slDMACopy parts, 16 to 32768 bytes twice each, and the registers from a trace of the writes. The two controls: the same copy made by cache-through writes leaves the cache old, and with CCR's CP after it, all new.
+Measured (#981): native emulator, chevoz cad81ca2, Sega's SGL: [`records/dma_purge.txt`](records/dma_purge.txt), its slDMACopy parts, 16 to 32768 bytes twice each, and the registers from a trace of the writes. The two controls: the same copy made by cache-through writes leaves the cache old (at 32768 bytes the loop itself pushes some lines out), and with CCR's CP after it, all new.
 
 //? Not shown: whether the copy is complete at the return on the console. The native makes an SH-2 DMAC transfer whole when it starts (docs/decisions.md); on a console, a line of the destination read while a long copy is still running would be cached with what memory had then, and slDMAWait wouldn't take it out. What src_buf held after the round-1 calls (the case did not print it).
 
@@ -638,7 +638,7 @@ Sets the function SGL calls in every V-blank-in, from its V-blank-in interrupt, 
 
 Measured (#250): native emulator, commit 31809f2a, Sega's SGL; the function counts its calls, reads TVSTAT and SR, and reads the SCU's version register as a mark in the native's --events:
 - None when slIntFunction returned, and one more after each of the 5 slSynch that followed (with slInitSystem's third argument at 1). In a loop of 400,000 turns without slSynch it was called 7 more times.
-- Inside it TVSTAT's V-blank bit is 1 and SR's interrupt mask is 0, so any interrupt can come in. Its marks fall 265 to 378 cycles after the V-blank-in interrupt, in 16 calls.
+- Inside it TVSTAT's V-blank bit is 1 and SR's interrupt mask is 0, so the CPU takes any interrupt that reaches it, but the SCU lets through only its three DMA ends meanwhile (IMS is FFFFF1FF, see below). Its marks fall 265 to 378 cycles after the V-blank-in interrupt, in 16 calls.
 - After a second slIntFunction the first function wasn't called again, and the second one was, once for each of 4 slSynch. After slIntFunction(NULL), neither was called again in 4 slSynch.
 
 **A function set before slInitSystem is lost (#562).** With slIntFunction called before slInitSystem, the function wasn't called in slInitSystem, nor in the 8 slSynch after it, nor in 4 more; the same function given again later was called once for each of 4 slSynch.

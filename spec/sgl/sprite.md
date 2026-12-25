@@ -103,9 +103,9 @@ Measured (#361): native emulator, commit 31809f2a (SHA-256 68fe5cf8d5da0db5), th
 
 `FIXED slRandom(void)`
 
-Returns the next pseudo-random number: from 0 to 1.0, both ends included, in 16.16. The rule is the generator's above: with S the state, the value is (S + 8000H) >> 16, computed without losing the carry, so 0 when S is below 8000H and 1.0 (00010000H) when it is FFFF8000H or more; then S goes one step on. slInitSystem and each slSynch step the same state. It has no seed: a program that starts the same way gets the same numbers.
+Returns the next pseudo-random number: from 0 to 1.0, both ends included, in 16.16. The rule is the generator's above: with S the state, the value is (S + 8000H) >> 16, computed without losing the carry, so 0 when S is below 8000H and 1.0 (00010000H) when it is FFFF8000H or more; then S goes one step on. slInitSystem and each slSynch step the same state. It has no seed: a program that starts the same way, with SGL's work area holding the same (above), gets the same numbers.
 
-Measured (#774): native emulator, chevoz cad81ca2, Sega's SGL: 400000 calls in a row in each of four programs (TV_320x224 with slInitSystem's third argument 1, 2 and -1, and TV_704x480), after slInitSystem and 8 slSynch, against the rule from the state 13 steps after 0. All 1600000 values are the rule's, among them 4 a program whose state is FFFF8000H or more (FFFFBA6DH, FFFFC28BH, FFFF8129H and FFFFA30DH), all 00010000H. The first six: 0000961C, 0000261F, 0000525F, 00006513, 00007E71, 0000E679. The control, the rule one step off, misses 399996 of the 400000.
+Measured (#774): native emulator, chevoz cad81ca2, Sega's SGL: 400000 calls in a row in each of four programs (TV_320x224 with slInitSystem's third argument 1, 2 and -1, and TV_704x480), after slInitSystem and 8 slSynch, against the rule from the state 13 steps after 0 (the probes leave the work area at 0 before slInitSystem). All 1600000 values are the rule's, among them 4 a program whose state is FFFF8000H or more (FFFFBA6DH, FFFFC28BH, FFFF8129H and FFFFA30DH), all 00010000H. The first six: 0000961C, 0000261F, 0000525F, 00006513, 00007E71, 0000E679. The control, the rule one step off, misses 399996 of the 400000.
 
 //? Nothing on the console.
 

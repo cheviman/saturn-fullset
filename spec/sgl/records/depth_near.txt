@@ -1,5 +1,5 @@
 # slSetDepthLimit with depth below step, near the near plane (#626)
-# Measured 25-12-2026 on the native emulator, chevoz cad81ca2 (chevoz_headless.exe, SHA-256 66901a4cb9821b89...), with Sega's SGL, TV_320x224, slZdspLevel(7) (the last but one line: 1).
+# Measured 25-12-2026 on the native emulator, chevoz cad81ca2 (chevoz_headless.exe, SHA-256 66901a4cb9821b89...), with Sega's SGL, TV_320x224, slZdspLevel(7), or 1 in the line that says so.
 # A flat quad 1.0 across with UseDepth and CL32KRGB, one slPutPolygon and one slSynch a frame, z the same in its four corners and one
 # less each frame. The line gives near, depth and step, the fraction added to every z, then each z and the command's CMDGRDA, its low
 # 12 bits. "stops": slPutPolygon returned 1 and the slSynch after it never did. The last lines are programs with one z each.
