@@ -333,7 +333,7 @@ static void _vdp1_mode_fixed_vblank_out(void);
  *    the blank's end (#604): a VBE written after that look changes the frame buffers without the erase, and every
  *    sprite leaves a trail. So step 4's writes are the V-blank-in handler's first work, before the SMPC's step and
  *    the callbacks: each mode's vblank_in does them and returns whether the render callback is due, which the handler
- *    calls after the SMPC's step. A handler that starts too late even so (_vdp1_erase_in_time) leaves the change
+ *    calls after the SMPC's step. A handler that starts too late even so (_vdp1_vbe_blank_write) leaves the change
  *    owed, and the VBLANK-OUT handler asks for it in the display (_vdp1_change_display_ask), for the next V blank.
  *
  * #906. With the change held for the commit (vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)), step 4 also waits for a
@@ -352,8 +352,7 @@ static bool _vdp1_mode_variable_vblank_in(void);
 static void _vdp1_mode_variable_vblank_out(void);
 
 static void _vdp1_mode_variable_vbe_write(void);
-static void _vdp1_mode_variable_change_write(void);
-static inline __always_inline bool _vdp1_erase_in_time(void);
+static inline __always_inline bool _vdp1_vbe_blank_write(void);
 static bool _vdp1_change_ask(bool commit_now);
 static void _vdp1_change_vblank_ask(bool commit_now);
 static bool _vdp1_change_pending(void);
@@ -1514,30 +1513,17 @@ _vdp1_mode_variable_vbe_write(void)
     vdp1_ioregs->tvmr = tvmr;
 }
 
-/* The variable mode's change: VBE for the erase, and FCM|FCT, which the console takes at this blank's VBLANK-OUT when
- * written anywhere in the V blank, and at the next one's when written in the display (#604). VBE goes first: it is the
- * one with a place to be in time for (#977) */
-static void
-_vdp1_mode_variable_change_write(void)
-{
-    volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
-
-    _vdp1_mode_variable_vbe_write();
-
-    vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
-
-    _vdp1_change_requested();
-}
-
 /* #977. Until where in the V blank's first line VBE may still be written, in dots from the V counter's step to that
  * line: 270 of a 320 line's 427, or of a 352 one's 455.
  *
  * The manual has a change of VBE take effect after the display of one line past the V-blank-in interrupt (VDP1 User's
  * Manual ST-013-R3, p. 35), and the console looks at it sooner: of two builds of OutRunners that wrote it at a median
  * of 0.67 and 0.81 lines after V-BLANK-IN, 13 and 94 % of the writes past 0.75, the first left no trail and the second
- * erased nothing (US Model 2, 22-12-2026, #977). That fits the first H-blank-in, 0.75 of a line in. A write made on
- * this answer lands some 30 dots after the counters' latch, HCNT's and VCNT's reads taking about 40 cycles each: at
- * 0.70 of a line at the latest.
+ * erased nothing (US Model 2, 22-12-2026, #977). That fits the first H-blank-in, 0.75 of a line in: 320 and 341 dots.
+ *
+ * A write made on this answer lands 40 to 44 dots after the counters' latch, three reads of the VDP2 and what is worked
+ * out of them (#1035: 12,500 writes of the samples' programs on the native): at 314 at the latest. They were counted as
+ * 30 and were 60 to 76, with the write a call away, and now and then one came after the console's look.
  *
  * The answer to #906's question, whether a VBE written after the V blank's callbacks still erases: it doesn't. */
 //? #977: the exact dot is the console's to say, with sdk/tests/vdp1_vbe_sweep. A bound past it brings the trails back
@@ -1559,29 +1545,42 @@ _vdp1_mode_variable_change_write(void)
 #define VDP2_TVMD_LINES_MASK   (0x0030)
 #define VDP2_TVMD_EXCLUSIVE    (0x0004)
 
-/* #977. Whether VBE written now is in time for the erase it is for: in the display, for the V blank at its end, or in
- * the blank's first line up to VDP1_VBE_DOTS. True when the change needs no VBE, because it erases nothing or because
- * FCM alone erased a field before; waiting there would do harm, FCM left alone in FBCR a field more, the erased
- * buffer on the screen. True too when the counters can't say: with a Stunner (EXTEN's EXLTEN) they hold its shot, which
- * a latch here would drop, and the exclusive monitor modes have other lines.
+/* #977. Writes VBE, if it is still in time for the erase it is for: in the display, for the V blank at its end, or in
+ * the blank's first line up to VDP1_VBE_DOTS. Returns whether the change can be asked for: false, with nothing written,
+ * when it is too late. The write isn't held back when the change needs no VBE, because it erases nothing or because FCM
+ * alone erased a field before; waiting there would do harm, FCM left alone in FBCR a field more, the erased buffer on
+ * the screen. Nor when the counters can't say: with a Stunner (EXTEN's EXLTEN) they hold its shot, which a latch here
+ * would drop, and the exclusive monitor modes have other lines.
  *
- * Every access here is one before the write it asks about, some 40 cycles of the line's 1708: TVMD from its shadow,
- * which differs from the register only while a new screen mode waits for its commit, and TVSTAT, which a latch from
- * EXTEN leaves EXLTFG in, read after the write (_vdp1_change_vblank_ask). */
+ * The answer is good for the write that comes right after it (#1035): what the write needs is made before the latch,
+ * and between the two there is no call, whose code would come from memory, and no access but the counters'. TVMD comes
+ * from its shadow, which differs from the register only while a new screen mode waits for its commit, and TVSTAT, which
+ * a latch from EXTEN leaves EXLTFG in, is read after the write (_vdp1_change_vblank_ask). */
 static inline bool __always_inline
-_vdp1_erase_in_time(void)
+_vdp1_vbe_blank_write(void)
 {
+    volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
-
-    if ((_state.vdp1.fb_mode != VDP1_FB_MODE_ERASE_CHANGE) || (_state.vdp1.erase_asked != 0)) {
-        return true;
-    }
 
     const uint16_t tvmd = _state_vdp2()->shadow_regs.tvmd;
 
-    if (((__vdp2_exten & VDP2_EXTEN_EXLTEN) != 0) || ((tvmd & VDP2_TVMD_EXCLUSIVE) != 0)) {
+    if ((_state.vdp1.fb_mode != VDP1_FB_MODE_ERASE_CHANGE) || (_state.vdp1.erase_asked != 0) ||
+        ((__vdp2_exten & VDP2_EXTEN_EXLTEN) != 0) || ((tvmd & VDP2_TVMD_EXCLUSIVE) != 0)) {
+        _vdp1_mode_variable_vbe_write();
+
         return true;
     }
+
+    /* In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait) */
+    uint16_t blank_line = VDP2_TVMD_LINES_MIN + (tvmd & VDP2_TVMD_LINES_MASK);
+    uint16_t line_mask = UINT16_MAX;
+
+    if (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) {
+        blank_line += blank_line;
+        line_mask = (uint16_t)~1;
+    }
+
+    const uint16_t tvmr = _state_vdp1()->shadow_ioregs.tvmr | VDP1_TVMR_VBE;
 
     /* With EXLTEN at 0, EXTEN's read latches both counters (ST-058-R2, EXTEN) */
     (void)vdp2_ioregs->exten;
@@ -1590,26 +1589,32 @@ _vdp1_erase_in_time(void)
      * line in both */
     const uint16_t dot = ((vdp2_tvmd_hcount_get() >> 1) + VDP2_HCNT_STEP_DOTS) & VDP2_HCNT_DOTS_MASK;
 
-    uint16_t line;
-    line = vdp2_tvmd_vcount_get();
+    const uint16_t line = vdp2_tvmd_vcount_get() & line_mask;
 
-    /* In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait) */
-    if (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) {
-        line >>= 1;
+    if ((line > blank_line) || ((line == blank_line) && (dot >= VDP1_VBE_DOTS))) {
+        return false;
     }
 
-    const uint16_t blank_line = VDP2_TVMD_LINES_MIN + (tvmd & VDP2_TVMD_LINES_MASK);
+    vdp1_ioregs->tvmr = tvmr;
 
-    return ((line < blank_line) || ((line == blank_line) && (dot < VDP1_VBE_DOTS)));
+    _state_vdp1()->shadow_ioregs.tvmr = tvmr;
+
+    return true;
 }
 
-/* Asks for the variable mode's change, with the list ended. Returns whether it is a late one, and counts it: owed since
- * a blank where VBE was too late, or since a commit applied while the list drew, unless another commit comes with it
- * (#906). The writes go first (#977) */
+/* Asks for the variable mode's change, with the list ended and VBE written, which goes first: it is the one with a
+ * place to be in time for (#977). FCM|FCT the console takes at this blank's VBLANK-OUT when written anywhere in the
+ * V blank, and at the next one's when written in the display (#604). Returns whether it is a late one, and counts it:
+ * owed since a blank where VBE was too late, or since a commit applied while the list drew, unless another commit comes
+ * with it (#906) */
 static bool
 _vdp1_change_ask(bool commit_now)
 {
-    _vdp1_mode_variable_change_write();
+    volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
+
+    vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
+
+    _vdp1_change_requested();
 
     const uint8_t change_owed = _state.vdp1.change_owed;
 
@@ -1640,7 +1645,15 @@ _vdp1_change_ask(bool commit_now)
 static void
 _vdp1_change_vblank_ask(bool commit_now)
 {
-    if ((_state.vdp1.change_owed != VDP1_CHANGE_OWED_ERASE) && !_vdp1_erase_in_time()) {
+    bool ask = true;
+
+    if (_state.vdp1.change_owed != VDP1_CHANGE_OWED_ERASE) {
+        ask = _vdp1_vbe_blank_write();
+    } else {
+        _vdp1_mode_variable_vbe_write();
+    }
+
+    if (!ask) {
         _state.vdp1.change_owed = VDP1_CHANGE_OWED_ERASE;
     } else if (!_vdp1_change_ask(commit_now) && (_state.vdp1.change_late != 0)) {
         /* A handler so late that it wrote in the display: the change comes at that field's end (#437) */
@@ -1707,6 +1720,8 @@ _vdp1_change_display_ask(void)
     cpu_intc_mask_set(15);
 
     if (_vdp1_change_pending() && vdp2_tvmd_vblank_out()) {
+        _vdp1_mode_variable_vbe_write();
+
         (void)_vdp1_change_ask((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
     }
 

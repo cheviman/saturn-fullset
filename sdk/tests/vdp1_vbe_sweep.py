@@ -12,9 +12,9 @@ Description:  The script of the disc that finds where in the V blank the VDP1 lo
                 would come too late.
               --look 0.75 also asks for that place, in lines from the V blank's start: saturn-chevoz takes VBE there
               since its #329, and at the change before it, where no write in the blank is late.
-Version:      0.1.0
+Version:      0.1.1
 Created:      22-12-2026
-Modified:     22-12-2026
+Modified:     25-12-2026 (0.1.1: JANUS_WRITE_DOTS as #1035 measured it)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_vbe_sweep.py build/sdk/tests/vdp1_vbe_sweep [--look 0.75] [emulator options]
@@ -36,7 +36,7 @@ VDP_SYNC = "janus/libjanus/scu/bus/b/vdp/vdp_sync.c"
 # the accesses around the write, after.
 PLACE_BEFORE, PLACE_AFTER = 30, 60
 # From Janus's latch of the counters to its write of TVMR, in dots (VDP1_VBE_DOTS's comment).
-JANUS_WRITE_DOTS = 30
+JANUS_WRITE_DOTS = 44
 # How near --look's place must be to the two writes it falls between, in lines.
 LOOK_TOLERANCE = 0.03
 

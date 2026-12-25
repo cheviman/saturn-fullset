@@ -6,9 +6,9 @@
  *                  drawn on: still there, the change came without its erase, and a game's sprites leave a trail.
  *                  sdk/tests/vdp1_vbe.py reads the native emulator's events, where each write of TVMR and FBCR has its
  *                  cycle, and what the disc writes to its debug port. On a console the screen says it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     25-12-2026 (0.2.0: the EDGE phase, #1035)
  *    Author:       Sebastian Toyos
  */
 
@@ -20,7 +20,7 @@
 
 #include "vdp1_vbe_test.h"
 
-#define VERSION			"vdp1_vbe 0.1.0 (#977)"
+#define VERSION			"vdp1_vbe 0.2.0 (#977)"
 
 // The screen, and the preamble's commands: system clip, user clip, local coordinates (vdp1_env_preamble_populate).
 #define SCREEN_WIDTH		320
@@ -52,6 +52,12 @@
 #define FIELD_LINES		263
 #define BLANK_LINES		(FIELD_LINES - SCREEN_HEIGHT)
 #define FRC_TWO_LINES		427
+// The same in dots: a line's, and an FRC count's, 4 cycles each.
+#define LINE_DOTS		427
+#define FRC_DOTS		2
+// HCNT's count a bit up, and the dots from the V counter's step to its 0 (vdp_sync.c's VDP2_HCNT_STEP_DOTS).
+#define HCNT_STEP_DOTS		0x50
+#define HCNT_MASK		0x1FF
 
 // The byte port the native's --mednafen-debug writes to a file.
 #define MEDNAFEN_DEBUG_PORT	0x22100001UL
@@ -155,6 +161,29 @@ _vblank_ins_hold(uint32_t count)
 	}
 }
 
+// The next V-blank-in, held until `dots` dots into its blank and let go with nothing in the cache: its handler starts
+// there and fetches its code, the slowest it can be.
+static void
+_vblank_in_edge(uint32_t dots)
+{
+	_line_wait(VB_HOLD_LINE);
+
+	const uint32_t sr_mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(15);
+	vdp2_tvmd_extern_latch();
+
+	const uint16_t start = cpu_frt_count_get();
+	const uint32_t dot = ((vdp2_tvmd_hcount_get() >> 1) + HCNT_STEP_DOTS) & HCNT_MASK;
+	const uint32_t left = ((SCREEN_HEIGHT - vdp2_tvmd_vcount_get()) * LINE_DOTS) - dot;
+	const uint16_t counts = (uint16_t)((left + dots) / FRC_DOTS);
+
+	cpu_cache_purge();
+	while ((uint16_t)(cpu_frt_count_get() - start) < counts) {
+	}
+	cpu_intc_mask_set(sr_mask);
+}
+
 // ---------- The lists ----------
 
 static void
@@ -254,7 +283,11 @@ _frame(const vb_phase_t *phase, uint32_t frame)
 		vdp2_sync();
 	}
 
-	_vblank_ins_hold(phase->held);
+	if (phase->held == VB_HELD_EDGE) {
+		_vblank_in_edge(frame * VB_EDGE_DOTS);
+	} else {
+		_vblank_ins_hold(phase->held);
+	}
 
 	while (vdp1_sync_busy()) {
 		if ((_fields - start) >= STUCK_FIELDS) {
@@ -265,6 +298,12 @@ _frame(const vb_phase_t *phase, uint32_t frame)
 	(void)smpc_peripheral_process();
 
 	return true;
+}
+
+static uint32_t
+_phase_frames(const vb_phase_t *phase)
+{
+	return (phase->held == VB_HELD_EDGE) ? VB_EDGE_FRAMES : VB_FRAMES;
 }
 
 static bool
@@ -283,7 +322,7 @@ _phase_run(uint32_t p)
 
 	const uint32_t start = _fields;
 
-	for (uint32_t frame = 0; frame < VB_FRAMES; frame++) {
+	for (uint32_t frame = 0; frame < _phase_frames(phase); frame++) {
 		if (!_frame(phase, frame)) {
 			return false;
 		}
@@ -341,8 +380,11 @@ _page(uint32_t phases)
 	for (uint32_t p = 0; p < phases; p++) {
 		const vb_phase_t * const phase = &_phases[p];
 		const vb_result_t * const result = &_results[p];
-		const bool ok = (result->fields == (uint32_t)(phase->fields * VB_FRAMES)) &&
-		    (result->late == (uint32_t)(phase->late * VB_FRAMES)) && (result->kept == 0);
+		const uint32_t frames = _phase_frames(phase);
+		const bool counted = (phase->held == VB_HELD_EDGE) ?
+		    ((result->fields == (frames + result->late)) && (result->late != 0) && (result->late < frames)) :
+		    ((result->fields == (phase->fields * frames)) && (result->late == (phase->late * frames)));
+		const bool ok = counted && (result->kept == 0);
 
 		right = right && ok;
 

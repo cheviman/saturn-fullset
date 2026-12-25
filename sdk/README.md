@@ -3589,9 +3589,10 @@ into the V blank, and a change whose VBE comes later brings back a buffer with a
 trail. So Janus writes the variable mode's change before anything else the V-blank-in handler does, the pads' read
 included, and one held for the commit in the display, before the blank starts. When the handler itself starts too late,
 as with interrupts masked over the V-blank-in, the change waits for the next blank and `vdp1_sync_change_late_get()`
-counts it. [`tests/vdp1_vbe`](tests/vdp1_vbe) runs ten phases of twelve frames, each a small polygon that moves, with the
+counts it. [`tests/vdp1_vbe`](tests/vdp1_vbe) runs eleven phases, each a small polygon that moves, with the
 pads read each field: both changes, with the V-blank-in on time and held, a late list, a commit asked for in the
-V-blank-in callback, a cap of two fields and the fixed mode. `tests/vdp1_vbe.py` builds it against a reference build,
+V-blank-in callback, a cap of two fields, the fixed mode, and the V-blank-in let go at 64 places of the blank's first
+line, around the last one Janus still writes VBE at (#1035). `tests/vdp1_vbe.py` builds it against a reference build,
 reads each write of TVMR and FBCR from the native's events with its cycle, and checks that every blank with a change has
 its erase where the console looks, that no other blank has one, and each phase's fields and late count; it prints where
 each phase's VBE goes to 1, in lines from V-blank-in. `--control` runs it on a tree from before #977, whose held phases
@@ -3628,7 +3629,7 @@ port 1:
 	between the last write that erased and the first that didn't. CLEAR is the other way round and should turn at the
 	same place. FBCR isn't known: `#` to the end if only VBE has a place to be in time for.
 4. Start the disc again and photograph it again: the same place, to a few hundredths.
-5. Start the `vdp1_vbe` folder. After about five seconds the page lists ten phases with their fields, late changes and
+5. Start the `vdp1_vbe` folder. After about five seconds the page lists eleven phases with their fields, late changes and
 	frames that kept the one before, each `ok`, and `ALL OK`. Photograph it.
 6. The photos go to #977. The place goes to `VDP1_VBE_DOTS` and to chevoz's `VDP1_VBE_TAKEN_AT`.
 

@@ -14104,7 +14104,7 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     asked for after the handler's look is the next blank's, and FBCR written there would change a field before it.
   - **A VBE that would be late waits for the next blank, once,** and `vdp1_sync_change_late_get()` counts it, in either
     option. The handler latches the counters before the write and takes the place as late from dot 270 of the blank's
-    first line (`VDP1_VBE_DOTS`): the write lands some 30 dots later, at 0.70 of a line. The VBLANK-OUT handler asks for
+    first line (`VDP1_VBE_DOTS`): the write lands up to 44 dots later (#1035), at 0.74 of a line. The VBLANK-OUT handler asks for
     the change in the display that follows. The other choice, the change without its erase and only a count, leaves the
     old frame's sprites under the new ones until an erase gets them; the wait costs one field.
   - **Commits asked for in a callback wait a field after the pads' read.** `_vdp1_change_commit_check()` looks after the
@@ -17201,3 +17201,19 @@ the caller announces and takes the next piece from partition 0. What was chosen:
   don't depend on it, only the time.
 - Not done, by reading and not measured: Plays while playing, each to its piece's end, sent before the last one ends. It needs the next piece known
   before it is asked for, which is what `ahead` says, and drops sectors when it comes late.
+
+### #1034, #1035: VBE is written right after the counters say it is in time (25-12-2026)
+- **What failed:** `bench.py --control` drew another picture 57 in one of its runs: 1,208 dots of the frame before the last,
+  the one that was in that frame buffer. The V-blank-in handler latched the counters 267 dots into the blank's first line,
+  under the bound of 270 (#977), and wrote VBE 75 dots later, one dot past the native's look (0.75 of a line).
+- **Why:** the answer was a function's and the write another's, whose code came from memory. Counted as 30 dots, the way
+  between them was 60 to 76 in 12,505 writes of the samples' 61 discs: every handler that latched from dot 245 on at 320
+  dots a line, and from 266 at 352, changed the frame buffers without the erase.
+- **Decided:** what the write needs is made before the latch, and `_vdp1_vbe_blank_write()` latches, compares and writes
+  with no call between: 40 to 44 dots in the same discs (12,511 writes). The bound stays at 270, so the last write is at
+  314, before the look at 320 dots a line (320) and at 352 (341).
+- **Not chosen:** a lower bound with the old code. It had to be 244, and a handler with nothing in the cache latches at 210
+  to 250: programs on time today would wait a field in some frames.
+- **The test:** `vdp1_vbe.py`'s EDGE lets the handler go at 64 places 2 dots apart with the caches purged. On 15773f7e9, 5
+  changes of 64 come without their erase; now none, and it measures the way from the latch to the write each run.
+- `//?` The look's own place is still the console's to say (`vdp1_vbe_sweep`, #977).

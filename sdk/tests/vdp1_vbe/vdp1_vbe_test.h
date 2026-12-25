@@ -5,9 +5,9 @@
  *                  the V-blank-in interrupt held by the program, with a list that ends after its commit, and with the
  *                  commit asked for in the V-blank-in callback. Shared by main.c and sdk/tests/vdp1_vbe.py, which
  *                  parses this file.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026
- *    Modified:     22-12-2026
+ *    Modified:     25-12-2026 (0.2.0: EDGE, #1035)
  *    Author:       Sebastian Toyos
  */
 
@@ -23,7 +23,8 @@
 //			drawing; VB_ASK_ENDED: VB_ENDED_LINES lines after it, with the list ended; VB_ASK_CALLBACK: in the
 //			V-blank-in callback, which runs after the pads' read
 //	held		how many of a frame's V-blank-ins the program holds, from its first: it masks every interrupt from
-//			line VB_HOLD_LINE for VB_HOLD_LINES lines, over each
+//			line VB_HOLD_LINE for VB_HOLD_LINES lines, over each. VB_HELD_EDGE: its first, let go a step later each
+//			frame of VB_EDGE_FRAMES, from the blank's start on, with the caches purged
 //	fields		the fields a frame takes
 //	late		the changes a frame that Janus counts as late (vdp1_sync_change_late_get())
 //
@@ -32,6 +33,10 @@
 // the V-blank-in handler's own write, in time with the pads read each field. DRAWNHELD: the handler finds VBE too late
 // and leaves the change for the next blank. CAP2, CAP2HELD: with a cap, FCM alone erases a field before, and a late VBE
 // needs no wait. FIXED: no VBE at all. CALLBACK: the commit comes after the pads' read, too late for its own blank.
+// EDGE: the handler starts at every place of the blank's first line around the bound Janus still writes VBE at
+// (VDP1_VBE_DOTS), its code in no cache: a change is in time with its erase, or it waits a field and is counted late
+// (#1035). How many wait is what the handler takes to get there, so its fields and its late aren't fixed: they are the
+// frames and the late ones, and there are some of each kind.
 #define VB_LIST_SHORT		0
 #define VB_LIST_LATE		1
 #define VB_ASK_NONE		0
@@ -49,10 +54,16 @@
 	PHASE(DRAWNHELD, -1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     1, 2, 1)	\
 	PHASE(CAP2,      -2, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     0, 2, 0)	\
 	PHASE(CAP2HELD,  -2, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     2, 2, 0)	\
-	PHASE(FIXED,      1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     0, 2, 0)
+	PHASE(FIXED,      1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,     0, 2, 0)	\
+	PHASE(EDGE,      -1, VDP1_SYNC_CHANGE_DRAWN,  VB_LIST_SHORT, VB_ASK_NONE,   255, 1, 0)
 
-#define VB_PHASE_COUNT		10
+#define VB_PHASE_COUNT		11
 #define VB_FRAMES		12
+#define VB_HELD_EDGE		255
+// EDGE's frames, and how much later each lets the V-blank-in go, in dots: over 128 dots, from the blank's start. Its
+// handler takes some 220 dots to its look at the counters on the native, and the bound is at 270.
+#define VB_EDGE_FRAMES		64
+#define VB_EDGE_DOTS		2
 
 // The held V-blank-in: from two lines before the display's end (224 lines) to well past the blank's first line.
 #define VB_HOLD_LINE		222

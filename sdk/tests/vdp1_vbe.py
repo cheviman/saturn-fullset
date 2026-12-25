@@ -4,9 +4,9 @@ Name:         vdp1_vbe.py
 Description:  The test of the place Janus writes the V blank's erase at (TVMR's VBE, vdp_sync.c, #977): builds
               sdk/tests/vdp1_vbe against a reference build of the SDK, runs it on the native emulator and reads its
               events, where each write of TVMR and FBCR has its cycle, and what it writes to its debug port.
-Version:      0.1.0
+Version:      0.2.0
 Created:      22-12-2026
-Modified:     22-12-2026
+Modified:     25-12-2026 (0.2.0: EDGE, and the time from the counters' latch to VBE's write, #1035)
 Author:       Sebastian Toyos
 
 The console looks at VBE once in a V blank, about 0.75 of a line in (#977), and takes FBCR's FCM and FCT at its end
@@ -23,6 +23,11 @@ events are the test.
 
 The place of a write is counted from the V-blank-in interrupt, whose own place is the earliest the interrupts of the
 window have in the field: the held phases take theirs late, and a field is 263 lines of 1708 cycles (NTSC, 320 dots).
+
+EDGE's V-blank-in handler starts at each place of the blank's first line around the bound Janus writes VBE at, its code
+in no cache (#1035): the changes in time and the late ones, both kinds there, and none without its erase. The script
+takes from it the longest time from the latch of the counters to the write their answer lets through, and asks for the
+bound (vdp_sync.c's VDP1_VBE_DOTS) and that time to end before the console's look, at 320 and at 352 dots a line.
 
 It prints where each phase's VBE goes to 1, in lines from V-blank-in: negative, in the display before it.
 
@@ -53,17 +58,22 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "vdp1_vbe"
 HEADER = PROJECT / "vdp1_vbe_test.h"
 
-# The SDK's discs reach main near frame 855 on the console's drive (#832); the ten phases and their mode changes take
-# some 250 fields.
-FRAMES = 1240
+# The SDK's discs reach main near frame 855 on the console's drive (#832); the first ten phases and their mode changes take
+# some 250 fields, and EDGE 100 more.
+FRAMES = 1360
 WINDOW = (840, FRAMES)
 
 # VDP1's registers as the events print them (25D00000H's 27 bits): TVMR and FBCR (ST-013-R3 Table 4.1), and their bits.
 TVMR, FBCR = 0x05D00000, 0x05D00002
+# VDP2's EXTEN, whose read latches the counters.
+EXTEN = 0x05F80002
 VBE = 0x0008
 FCM_FCT, FCM = 0x0003, 0x0002
 
 LINE = 1708
+DOT = 4
+# A line's dots, 320 and 352 of them on the screen.
+LINES_DOTS = (427, 455)
 FIELD_LINES = 263
 FIELD = FIELD_LINES * LINE
 BLANK_LINES = 39
@@ -72,6 +82,8 @@ LOOK = 0.75
 # How near the earliest place a quarter of the window's interrupts must be, in lines, or the clock isn't what this
 # counts with.
 JITTER = 0.1
+VDP_SYNC = "janus/libjanus/scu/bus/b/vdp/vdp_sync.c"
+HELD_EDGE = 255
 
 PHASE = re.compile(r"^\tPHASE\((\w+),\s*(-?\d+),\s*(\w+),\s*(\w+),\s*(\w+),\s*(\d+),\s*(\d+),\s*(\d+)\)", re.M)
 RESULT = re.compile(r"^phase (\w+) fields (\d+) late (\d+) kept (\d+)$")
@@ -86,16 +98,19 @@ def read_header():
 	text = HEADER.read_text(encoding="utf-8")
 	frames = int(re.search(r"^#define VB_FRAMES\s+(\d+)", text, re.M).group(1))
 	count = int(re.search(r"^#define VB_PHASE_COUNT\s+(\d+)", text, re.M).group(1))
-	phases = [dict(name=m[0], interval=int(m[1]), change=m[2], held=int(m[5]), fields=int(m[6]), late=int(m[7]))
+	edge = int(re.search(r"^#define VB_EDGE_FRAMES\s+(\d+)", text, re.M).group(1))
+	phases = [dict(name=m[0], interval=int(m[1]), change=m[2], held=int(m[5]), fields=int(m[6]), late=int(m[7]),
+		frames=edge if int(m[5]) == HELD_EDGE else frames, edge=int(m[5]) == HELD_EDGE)
 		for m in PHASE.findall(text)]
 	if len(phases) != count:
 		raise ValueError(f"{HEADER.name}: {len(phases)} phases read, VB_PHASE_COUNT {count}")
-	return phases, frames
+	return phases
 
 
 def read_events(lines):
-	"""The V-blank-in interrupts' cycles, the marks' and the writes of TVMR and FBCR as (cycle, value)."""
-	irqs, marks, tvmr, fbcr = [], [], [], []
+	"""The V-blank-in interrupts' cycles, the marks' and the writes of TVMR and FBCR as (cycle, value),
+	and the latches of the VDP2's counters'."""
+	irqs, marks, tvmr, fbcr, latches = [], [], [], [], []
 	for line in lines:
 		m = EVENT.match(line)
 		if not m:
@@ -108,11 +123,13 @@ def read_events(lines):
 			address = int(address, 16) & ADDRESS_BITS
 			if kind.startswith("r") and address == SCU_VER:
 				marks.append(mc)
+			elif kind.startswith("r") and address == EXTEN:
+				latches.append(mc)
 			elif kind.startswith("w") and address == TVMR:
 				tvmr.append((mc, int(value, 16) & 0xFFFF))
 			elif kind.startswith("w") and address == FBCR:
 				fbcr.append((mc, int(value, 16) & 0xFFFF))
-	return irqs, marks, tvmr, fbcr
+	return irqs, marks, tvmr, fbcr, latches
 
 
 class Clock:
@@ -151,12 +168,14 @@ def level_at(writes, mc):
 	return value
 
 
-def check_phase(phase, frames, clock, begin, end, tvmr, fbcr):
-	"""Returns (problems, the places VBE went to 1 at)."""
+def check_phase(phase, clock, begin, end, tvmr, fbcr, late):
+	"""Returns (problems, the places VBE went to 1 at). late: the disc's count, EDGE's fields over a frame's one."""
 	problems = []
+	frames = phase["frames"]
+	fields = frames + late if phase["edge"] else frames * phase["fields"]
 	first, last = clock.blank(begin)[0] + 1, clock.blank(end)[0]
-	if last - first + 1 != frames * phase["fields"]:
-		problems.append(f"{last - first + 1} fields for {frames} frames, not {frames * phase['fields']}")
+	if last - first + 1 != fields:
+		problems.append(f"{last - first + 1} fields for {frames} frames, not {fields}")
 	inside = [(mc, v) for mc, v in fbcr if begin < mc < end]
 	changes = {clock.taken(mc) for mc, v in inside if v & FCM_FCT == FCM_FCT}
 	alone = {clock.taken(mc) for mc, v in inside if v & FCM_FCT == FCM}
@@ -196,6 +215,25 @@ def check_phase(phase, frames, clock, begin, end, tvmr, fbcr):
 	return problems, places
 
 
+def latch_to_write(begin, end, irqs, tvmr, latches):
+	"""The longest time, in dots, from the V-blank-in handler's latch of the counters to the write of VBE its answer let
+	through."""
+	times = []
+	for mc, v in tvmr:
+		if not (begin < mc < end and v & VBE):
+			continue
+		irq = max((at for at in irqs if at < mc), default=mc)
+		before = [at for at in latches if irq < at < mc]
+		if before and mc - irq < 2 * LINE:
+			times.append((mc - before[-1]) / DOT)
+	return max(times, default=None)
+
+
+def read_bound(sdk):
+	m = re.search(r"^#define VDP1_VBE_DOTS\s+(\d+)", (Path(sdk) / VDP_SYNC).read_text(encoding="utf-8"), re.M)
+	return int(m.group(1)) if m else None
+
+
 def read_log(path):
 	text = path.read_bytes().decode("ascii", errors="replace").splitlines()
 	results = {}
@@ -209,12 +247,16 @@ def read_log(path):
 	return results
 
 
-def build_disc(args, base):
+def read_reference(args):
+	"""The reference build's cache, and the sdk/ the disc links."""
 	cache = Path(args.reference).resolve() / "CMakeCache.txt"
 	if not cache.is_file():
 		raise ValueError(f"{cache} not found")
 	entries = read_cache(cache)
-	sdk = Path(args.sdk or entries["CMAKE_HOME_DIRECTORY"]).resolve()
+	return entries, Path(args.sdk or entries["CMAKE_HOME_DIRECTORY"]).resolve()
+
+
+def build_disc(entries, sdk, base):
 	cmake = os.environ.get("CMAKE") or entries.get("CMAKE_COMMAND") or "cmake"
 	configure = [cmake, "-S", PROJECT, "-B", base / "build", "-G", entries["CMAKE_GENERATOR"],
 		"--toolchain", entries["CMAKE_TOOLCHAIN_FILE"], f"-DSATURN_SDK={sdk.as_posix()}",
@@ -247,7 +289,8 @@ def main():
 
 	try:
 		run = framecheck.resolve_run(args)
-		phases, frames = read_header()
+		phases = read_header()
+		entries, sdk = read_reference(args)
 	except ValueError as e:
 		print(f"vdp1_vbe: {e}")
 		return 2
@@ -261,7 +304,7 @@ def main():
 	base.mkdir(parents=True, exist_ok=True)
 
 	try:
-		cue = build_disc(args, base)
+		cue = build_disc(entries, sdk, base)
 		log = base / "debug.log"
 		log.unlink(missing_ok=True)
 		code, lines, stderr = framecheck.run_emulator(run, cue, FRAMES, base / "frame.png",
@@ -271,7 +314,7 @@ def main():
 		if not log.is_file():
 			raise RuntimeError("the disc wrote nothing to its debug port")
 		results = read_log(log)
-		irqs, marks, tvmr, fbcr = read_events(lines)
+		irqs, marks, tvmr, fbcr, latches = read_events(lines)
 		if len(marks) != 2 * len(phases):
 			raise RuntimeError(f"{len(marks)} marks in frames {WINDOW[0]} to {WINDOW[1]}, not {2 * len(phases)}: the "
 				"disc runs outside them")
@@ -286,17 +329,30 @@ def main():
 	failures = 0
 	for k, phase in enumerate(phases):
 		name = phase["name"]
-		problems, places = check_phase(phase, frames, clock, marks[2 * k], marks[2 * k + 1], tvmr, fbcr)
+		frames = phase["frames"]
+		begin, end = marks[2 * k], marks[2 * k + 1]
+		problems, places = check_phase(phase, clock, begin, end, tvmr, fbcr, results.get(name, (0, 0, 0))[1])
 		if name not in results:
 			problems.append("no line in the disc's log")
 		else:
 			fields, late, kept = results[name]
-			if late != frames * phase["late"]:
+			if phase["edge"]:
+				if not 0 < late < frames:
+					problems.append(f"{late} late changes of {frames}: the bound isn't among the places")
+				longest, bound = latch_to_write(begin, end, irqs, tvmr, latches), read_bound(sdk)
+				if longest is None or bound is None:
+					problems.append("no write of VBE after a latch of the counters, or no VDP1_VBE_DOTS")
+				else:
+					print(f"      from the counters' latch to VBE's write: {longest:.0f} dots at the most; the bound is {bound}")
+					problems += [f"{bound} and {longest:.0f} dots are past the look, {LOOK * dots:.0f} of a line of {dots}"
+						for dots in LINES_DOTS if bound + longest >= LOOK * dots]
+			elif late != frames * phase["late"]:
 				problems.append(f"Janus counts {late} late changes, not {frames * phase['late']}")
 			if kept:
 				problems.append(f"{kept} frames left the frame before in the buffer")
-			if fields != frames * phase["fields"]:
-				problems.append(f"the disc counts {fields} fields, not {frames * phase['fields']}")
+			expected = frames + late if phase["edge"] else frames * phase["fields"]
+			if fields != expected:
+				problems.append(f"the disc counts {fields} fields, not {expected}")
 		where = (f"VBE at {min(places):+.2f} to {max(places):+.2f} lines, median {statistics.median(places):+.2f}"
 			if places else "no VBE")
 		said = f"{name}: {where}" + ("; " + "; ".join(problems) if problems else "")
