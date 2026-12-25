@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
+ *    Modified:     25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -377,7 +377,7 @@ slot_prepare(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_
 	SCSP_SLOT_REG(slot, SCSP_SLOT_LEVEL) = tl & SCSP_TL_MASK;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_MOD) = 0;
 	SCSP_SLOT_REG(slot, SCSP_SLOT_LFO) = 0;
-	SCSP_SLOT_REG(slot, SCSP_SLOT_DSP_SEND) = 0;
+	/* Not SCSP_SLOT_DSP_SEND: it is SEND's, and stays whatever plays (#1019). start() clears it. */
 	SCSP_SLOT_REG(slot, SCSP_SLOT_PITCH) = pitch;
 	direct_set(slot, SCSP_DIRECT_SLOT_MASK, (SCSP_DISDL_FULL << SCSP_DISDL_SHIFT)
 		| ((dipan & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
@@ -949,6 +949,12 @@ execute(const volatile uint16_t *entry)
 		 * (ST-077-R2 p. 86-87, Tables 4.29 and 4.30); the slot's own DISDL and DIPAN as they were (#108). */
 		direct_set(slot, SCSP_DIRECT_EFFECT_MASK, ((entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_EFSDL_MASK) << SCSP_EFSDL_SHIFT)
 			| (entry[SCSP_SOUND_E_PAN / 2] & SCSP_EFPAN_MASK));
+		return true;
+
+	case SCSP_SOUND_OP_SEND:
+		/* How much of the slot goes into the DSP, and by which MIXS (ST-077-R2 p. 85), from now on (#1019). */
+		SCSP_SLOT_REG(slot, SCSP_SLOT_DSP_SEND) = ((entry[SCSP_SOUND_E_PAN / 2] & SCSP_ISEL_MASK) << SCSP_ISEL_SHIFT)
+			| (entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_IMXL_MASK);
 		return true;
 
 	case SCSP_SOUND_OP_STREAM: {

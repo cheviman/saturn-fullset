@@ -1860,8 +1860,8 @@ extern void slInitEvent(void);
  */
 extern void slInitGouraud(GOURAUDTBL (*), uint32_t, uint32_t, uint8_t *);
 /**
- * Starts the sound, as SND_Init: the driver and the map given aren't read, and may be NULL. The program embeds Janus's
- * driver, with saturn_add_sound_driver() in CMake.
+ * Starts the sound, as SND_Init: the driver given isn't read, and of the area map only what SND_Init reads; both may be
+ * NULL. The program embeds Janus's driver, with saturn_add_sound_driver() in CMake.
  *
  * ### Example
  * @code{.c}

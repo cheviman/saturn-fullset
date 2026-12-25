@@ -1,21 +1,22 @@
 """
 Name:         sgl_level.py
 Description:  The level of the CD's sound through SGL's functions on libsgl (#935, #1005), on the native emulator: writes
-              an audio track of sines whose peak and frequency are known, different in each channel, with a silence at
-              its end, builds sdk/tests/sgl_level from a reference build of the sdk, runs its two discs with --dump and
+              an audio track of sines whose peak and frequency are known, different in each channel, with a silence
+              before the last, builds sdk/tests/sgl_level from a reference build of the sdk, runs its two discs with --dump and
               --audio, and compares what SND_GetAnlTlVl and SND_GetAnlHzVl gave in each frame with the arithmetic of the
               bands snd.c asks scsp/cd_level.h for.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     25-12-2026 (0.2.0: the names, the fall and the stop as SGL's are measured, #1052)
 Author:       Sebastian Toyos
 
-What SGL's own give with a sound isn't measured (#1004), so this doesn't say that ours are equal: it says that each value
-is what snd.c's comment says it is, of its side and of its band, 0 with nothing playing as SGL's (sound.md). A sine of
-peak P has a mean distance from 0 of 2 P / pi, and a band multiplies it by its filter's gain at the sine's frequency
-(cd_level.py's gain()). The controls: the silence, where every level is 0; each part of the track against the others'
-values, which must not pass; and the disc that never starts the analysis, whose levels are all 0. The CD's level is never
-set, so the run's sound must be silence.
+What is SGL's here is spec/sgl/sound.md's, from records/snd_analysis.txt: high has the low notes and low the high ones,
+a level halves in each of the 62.6 updates a second when the sound stops, it is 0 with nothing playing, and
+SND_StopVlAnl leaves the values as they were. What is ours is each value with a sound, the mean of every sample where
+SGL's looks at one in some 700 (docs/decisions.md, #1052). A sine of peak P has a mean distance from 0 of 2 P / pi, and
+a band multiplies it by its filter's gain at the sine's frequency (cd_level.py's gain()). The controls: the silence,
+where every level is 0; each part of the track against the others' values, which must not pass; and the disc that never
+starts the analysis, whose levels are all 0. The CD's level is never set, so the run's sound must be silence.
 
     py sdk/tests/sgl_level.py reference [--keep FOLDER] [emulator options]
 """
@@ -37,29 +38,38 @@ from audio_hash import parse_wav  # noqa: E402
 PROJECT = "sgl_level"
 DISC = "sgl_level"
 CONTROL = "sgl_level_off"
-# The program starts near frame 860 with the US BIOS and keeps 520 frames.
-FRAMES = 1700
+# The program starts near frame 860 with the US BIOS and keeps 560 frames.
+FRAMES = 1800
 LAST_LINE = "done 0"
 
 RATE = 44100
 SECTOR = 2352
-# The track's parts: (left's frequency, its peak, the right's, its peak), PART_SECONDS each.
+# The track's parts: (left's frequency, its peak, the right's, its peak), PART_SECONDS each and the last one longer, so
+# that it is playing when the analysis stops.
 PARTS = ((100, 16000, 1000, 8000), (1000, 16000, 6000, 16000), (8000, 16000, 100, 4000), (1000, 1000, 0, 0),
-	(0, 0, 0, 0))
-PART_SECONDS = 1.5
+	(0, 0, 0, 0), (100, 8000, 8000, 12000))
+SILENT = 4
+PART_SECONDS, LAST_SECONDS = 1.5, 4
 # An NTSC field at 320 dots: 263 lines of 1,708 cycles of 26,874,100 Hz (ST-169-R1, table 1.1).
 FIELD_SECONDS = 263 * 1708 / 26874100
 # The part of each part that is read: 0.5 s in, thirty times the mean's 16 ms, to 0.1 s before its end.
 SETTLE_SECONDS, END_SECONDS = 0.5, 0.1
 
 # main.c's.
-FIELDS = 520
+FIELDS = 560
+# After those: the levels as soon as the analysis stops, and once it has been stopped for 30 frames.
+STOPPED = 2
 FIELD_WORDS = 8
 RESULTS_OFFSET = 0x40000
 # snd.c's: each band's centre, its width a hertz less, and the mean's time.
 CENTRES = (150, 1000, 5600)
-LEVEL_TIME = 16
-LEVELS = ("whole", "low", "mid", "high")
+LEVEL_TIME = 23
+# The names in SGL's order in SndCdHzSrVl, which are the bands' from the lowest up.
+LEVELS = ("whole", "high", "mid", "low")
+# SGL's updates a second, each half of the one before in silence, and how far a frame's part of that may be from it. The
+# levels read are those far from what the DSP's products drop.
+UPDATES, FALL_ERROR = 62.6, 0.04
+FALL_LEAST, FALL_MOST = 300, 2000
 # How far a level may be from its value: 2% and what the DSP's products drop, a third of a unit a millisecond
 # (scsp/cd_level.h); and what a mean this short shakes with a 100 Hz sine, which the mean of the frames read takes out.
 ERROR, ERROR_LOW = 0.02, 1 + LEVEL_TIME / 3
@@ -75,9 +85,9 @@ def expected(frequency, peak):
 
 def track():
 	samples = bytearray()
-	per_part = int(PART_SECONDS * RATE)
-	for left, left_peak, right, right_peak in PARTS:
-		for n in range(per_part):
+	for part, (left, left_peak, right, right_peak) in enumerate(PARTS):
+		seconds = LAST_SECONDS if part == len(PARTS) - 1 else PART_SECONDS
+		for n in range(int(seconds * RATE)):
 			samples += struct.pack("<hh", round(left_peak * math.sin(2 * math.pi * left * n / RATE)),
 				round(right_peak * math.sin(2 * math.pi * right * n / RATE)))
 	return bytes(samples + bytes(-len(samples) % SECTOR))
@@ -89,7 +99,7 @@ def near(got, want):
 
 def read_fields(dump):
 	vram = (dump / "vdp2-vram.bin").read_bytes()
-	words = struct.unpack_from(f">{(FIELDS + 1) * FIELD_WORDS}H", vram, RESULTS_OFFSET)
+	words = struct.unpack_from(f">{(FIELDS + STOPPED) * FIELD_WORDS}H", vram, RESULTS_OFFSET)
 	return [words[i:i + FIELD_WORDS] for i in range(0, len(words), FIELD_WORDS)]
 
 
@@ -99,6 +109,13 @@ def means(fields, start, part):
 	last = start + int(((part + 1) * PART_SECONDS - END_SECONDS) / FIELD_SECONDS)
 	window = fields[first:min(last, FIELDS)]
 	return [sum(field[i] for field in window) / len(window) for i in range(FIELD_WORDS)]
+
+
+def fall(fields, start):
+	"""What of the right side's level is left a frame later, in the silence of part SILENT - 1's right side."""
+	first = start + int((SILENT - 1) * PART_SECONDS / FIELD_SECONDS)
+	levels = [field[FIELD_WORDS // 2] for field in fields[first:first + 20]]
+	return [b / a for a, b in zip(levels, levels[1:]) if a <= FALL_MOST and b >= FALL_LEAST]
 
 
 def check(fields):
@@ -118,7 +135,14 @@ def check(fields):
 		others = [n for n, other in enumerate(wants) if n != part and all(near(g, w) for g, w in zip(got, other))]
 		results.append((f"  and not the {len(wants) - 1} other parts' values", f"passes as part {others}" if others
 			else None))
-	results.append(("the levels are 0 after the stop", str(fields[FIELDS]) if any(fields[FIELDS]) else None))
+	halves = 0.5 ** (UPDATES * FIELD_SECONDS)
+	falls = fall(fields, start)
+	results.append((f"in silence a frame leaves {' '.join(f'{f:.3f}' for f in falls)} of the level, SGL's {halves:.3f}",
+		None if falls and all(abs(f - halves) <= FALL_ERROR for f in falls) else "not SGL's fall"))
+	last, stopped, later = fields[FIELDS - 1:FIELDS + STOPPED]
+	results.append((f"the stop leaves the levels as they were: {stopped}, and {last} a frame before", None if any(stopped)
+		and all(near(s, n) for s, n in zip(stopped, last)) else "it doesn't"))
+	results.append(("and 30 frames later they are the same", str(later) if later != stopped else None))
 	return results
 
 

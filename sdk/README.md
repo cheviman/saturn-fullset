@@ -2386,7 +2386,7 @@ buffer of 64 KB at `0x30000` of sound RAM, whatever the program has put there. T
 that are right in the first 192 KB of sound RAM and turn into noise or silence from `0x30000` to `0x3FFFF`, only once
 sound RAM is full enough to reach there, so it looks like a fault of the disc's reads. `scsp_init()` and
 `scsp_sound_init()` both take that program out with `scsp_dsp_stop()`; a program that sends SNDOFF by itself calls it
-right after, and one that loads a DSP program of its own calls it to take that one out again. A program that calls none
+right after, and one that loads a DSP program of its own ("An effect in the DSP", below) calls it to take that one out again. A program that calls none
 of the three, on libsgl's start too, starts with the BIOS's still running.
 
 The check, [`tests/scsp_dsp`](tests/scsp_dsp): the disc calls `scsp_init()`, fills the 512 KB of sound RAM with a
@@ -2877,15 +2877,15 @@ scsp_cd_level_get(&level);           // whenever it wants: level.left, level.rig
 ```
 
 A band is of both channels' mean, or of one with `.side = SCSP_CD_LEVEL_LEFT` or `SCSP_CD_LEVEL_RIGHT` (a DSP step more
-for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, and `tests/sgl_level.py` checks it with sines that
-differ in each channel.
+for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, `high` the low notes' and `low` the high ones' as in
+SGL, and `tests/sgl_level.py` checks it with sines that differ in each channel.
 
 A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
 band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.
 
 What it costs: 15 of the DSP's 128 steps and 11 more a band; no sound RAM; nothing of the 68000's time; and of the SH-2's,
 20,000 cycles to start and 400 a read, with 10 bands (the native's). The DSP runs one program, so there is no other effect while it
-measures: `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
+measures: the one started last has it (next section), and `scsp_dsp_stop()` takes it out. A program that doesn't call it links none of it.
 
 The check, [`tests/cd_level`](tests/cd_level), native only: a disc whose tracks are sines of 1000, 4000, 40 and 7300 Hz and
 a silence, each level against the arithmetic (2 A / pi, times the gain the band's formula has there); each track's levels
@@ -2894,6 +2894,55 @@ and whose program must have none of it. `--keep <folder>` leaves the discs for a
 
 ```
 python3 sdk/tests/cd_level.py build/sdk
+```
+
+### An effect in the DSP
+
+The SCSP's DSP runs a program of up to 128 steps at every sample, on what the slots send it: an echo, a reverberation, a
+filter. A program brings its own, as the words of the DSP's registers, and [`scsp/dsp.h`](janus/libjanus/scu/bus/b/scsp/scsp/dsp.h)
+loads it and connects it (#1019):
+
+```c
+extern const uint16_t echo_coef[2];     // COEF, MADRS and MPRO, from the program's tool or its file
+extern const uint16_t echo_madrs[2];
+extern const uint16_t echo_steps[8 * SCSP_DSP_STEP_WORDS];
+const scsp_dsp_program_t echo = {
+	.coef = echo_coef, .madrs = echo_madrs, .steps = echo_steps,
+	.coef_count = 2, .madrs_count = 2, .step_count = 8, .rbl = 0
+};
+uint32_t ring;
+
+scsp_sound_init();
+if (scsp_sound_dsp_ring_take(&ring, echo.rbl, 0) == SCSP_SOUND_OK &&  // 16 KB, 186 ms, before the samples
+    scsp_dsp_program_load(&echo, ring) == SCSP_SOUND_OK) {
+	scsp_sound_dsp_send_set(0, 0, SCSP_DSP_LEVEL_MAX);               // slot 0's sound into MIXS 0
+	scsp_sound_dsp_return_set(0, SCSP_DSP_LEVEL_MAX - 1, 0);         // EFREG 0 out in the middle, 6 dB down
+}
+```
+
+A send is the slot's and stays whatever plays there, `scsp_sound_play`, a feed or a song's voice; the slot's direct sound is
+heard as before. Nothing holds the sum of what goes in by one MIXS: two slots at full level need a send of 6, four one of 5
+(ST-077-R2 p. 84). To change one effect for another, the returns go to 0 first, since the outputs aren't right while the
+steps are written (p. 81). A program without the driver uses `scsp_dsp_program_load` the same, and writes ISEL, IMXL, EFSDL and
+EFPAN in the slots' words itself (`scsp/slot.h`).
+
+**The DSP runs one program: the one loaded last has it.** Loading an effect takes out the CD's level meter, and
+`scsp_cd_level_start` takes out the effect.
+
+What it costs: the ring's sound RAM, 16 to 128 KB, and up to 8 KB more to reach the boundary it starts at; nothing of the 68000's
+time; and of the SH-2's, the load, which clears the ring.
+
+The calls refuse a part longer than its registers, a ring off its boundary or past sound RAM, and a program that writes sound
+RAM and says it has no ring. They don't follow the addresses a step works out by itself.
+
+The check, [`tests/dsp_effect`](tests/dsp_effect), native only: every refusal; the registers read back; and an echo, whose
+sound on the left must be the right's 1000 samples before by a half, sample by sample, and then another's 12,000 before by a
+quarter, which the shortest ring doesn't hold. With the send at 0, the DSP stopped, or in the control disc, which loads
+nothing, the left is silent. Its [`echo.h`](tests/dsp_effect/echo.h) has the eight steps, to start from. `//?` No console has
+run it, and the manual has no table of a step's bits: they are the native's, which runs the commercial games' programs.
+
+```
+python3 sdk/tests/dsp_effect.py build/sdk
 ```
 
 ### A SAROO's switch to the console's own drive
@@ -5198,7 +5247,7 @@ needs and never places it by address:
 | VDP1 VRAM | 512 KB | the command tables, from `vdp1_vram_partitions_set` | `sprite_vram` (liblayer2d), `vram_pool` over any region, `texture_cache` for textures loaded as they are drawn |
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
-| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take` and the streams, after the driver |
+| Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take`, `scsp_sound_dsp_ring_take` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
 The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
