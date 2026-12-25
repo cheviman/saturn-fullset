@@ -4,9 +4,9 @@
  *                  the CD-DA commands (level, play, pause, stop, a data read) at given frames, and records
  *                  what they returned and the CD block's status and FAD after each and on every frame, in
  *                  VDP2 VRAM, for sdk/tests/cdda.py.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     27-11-2026
+ *    Modified:     24-12-2026 (0.3.0: the field each loop frame starts in, #1032); 27-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Built seven times (CMakeLists.txt), CDDA_TEST 1 to 7: 1 plays the audio track once; 2 plays it with
@@ -52,12 +52,16 @@
 #define RES_SENT 11
 #define RES_FAILED 12
 #define RES_FLAGS_BEFORE_RESET 13	// the CD block's report's low byte (flags and repeat count) just before the reset
+#define RES_FIELD_NOW 14	// the field the loop frame RES_FRAME_NOW started in, from loop frame 0's
 #define RES_EVENT_BASE 16
 #define RES_EVENT_COUNT 8
 #define RES_EVENT_WORDS 4
 #define RES_FRAMES_BASE 48
 #define FRAMES_MAX 640
-#define RESULTS_SIZE (RES_FRAMES_BASE + FRAMES_MAX)
+// The field each loop frame started in, from loop frame 0's: a command that blocks past a field makes a loop frame last
+// several. cd_block_sector_read() from a play waits for its sector, 10 fields with the console's seek (#1032).
+#define RES_FIELDS_BASE (RES_FRAMES_BASE + FRAMES_MAX)
+#define RESULTS_SIZE (RES_FIELDS_BASE + FRAMES_MAX)
 #define RESULTS ((volatile uint32_t *)RESULTS_ADDR)
 
 // The results' values.
@@ -186,9 +190,19 @@ static const struct command _commands[] = {
 // The data read's buffer, a sector, aligned to 4 for the sector read.
 static uint8_t _read_buffer[SECTOR_SIZE] __attribute__((aligned(4)));
 
+// The V-blank-ins so far.
+static volatile uint32_t _fields;
+
+static void
+_vblank_in(void *work __unused)
+{
+	_fields++;
+}
+
 void
 user_init(void)
 {
+	vdp_sync_vblank_in_set(_vblank_in, NULL);
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
 	    VDP2_TVMD_VERT_224);
 	vdp2_scrn_back_color_set(BACK_SCREEN_ADDR, BACK_COLOR);
@@ -284,6 +298,7 @@ main(void)
 	}
 	for (uint32_t i = 0; i < FRAMES_MAX; i++) {
 		results[RES_FRAMES_BASE + i] = FRAME_NONE;
+		results[RES_FIELDS_BASE + i] = FRAME_NONE;
 	}
 	results[RES_MAGIC] = MAGIC;
 	results[RES_TEST] = CDDA_TEST;
@@ -292,10 +307,21 @@ main(void)
 	results[RES_INIT] = (uint32_t)init;
 
 	uint32_t next = 0;
+	uint32_t field_first = 0;
 
 	for (uint32_t frame = 0; ; frame++) {
 		vdp2_sync();
 		vdp2_sync_wait();
+
+		if (frame == 0) {
+			field_first = _fields;
+		}
+
+		const uint32_t field = _fields - field_first;
+
+		if (frame < FRAMES_MAX) {
+			results[RES_FIELDS_BASE + frame] = field;
+		}
 
 		while ((next < COMMAND_COUNT) && (_commands[next].frame == frame)) {
 			// What the reset's reply will carry below its status: the report's low byte as it stands (#236).
@@ -342,5 +368,6 @@ main(void)
 			results[RES_PHASE] = PHASE_DONE;
 		}
 		results[RES_FRAME_NOW] = frame;
+		results[RES_FIELD_NOW] = field;
 	}
 }

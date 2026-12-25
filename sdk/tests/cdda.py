@@ -8,9 +8,11 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               pause, a stop and a data read, and the controls are silent; and a command whose reply goes through the
               status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236).
               The discs run in threads, each in its own folder, and print in their order (#612).
-Version:      0.3.1
+Version:      0.4.0
 Created:      23-11-2026
-Modified:     16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
+Modified:     24-12-2026 (0.4.0: the audio placed by the fields the program counts, for a read blocks its loop; each
+              control fails for its own reason, #1032),
+              16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612; the tree's Janus,
               #622)
 Author:       Sebastian Toyos
@@ -89,11 +91,15 @@ RES_READ_RET, RES_READ_FNV, RES_READ_HEAD0, RES_READ_HEAD1 = 6, 7, 8, 9
 RES_EVENTS, RES_SENT, RES_FAILED = 10, 11, 12
 # The CD block's report's low byte just before test 7's Reset Selector (main.c's RES_FLAGS_BEFORE_RESET, #236).
 RES_FLAGS_BEFORE_RESET = 13
+# The field loop frame FRAME_NOW started in, from loop frame 0's (#1032).
+RES_FIELD_NOW = 14
 RES_EVENT_BASE = 16
 EVENT_WORDS = 4
 RES_FRAMES_BASE = 48
 FRAMES_MAX = 640
-RESULTS_COUNT = RES_FRAMES_BASE + FRAMES_MAX
+# The field each loop frame started in: not the loop frame's own number after a command that blocked.
+RES_FIELDS_BASE = RES_FRAMES_BASE + FRAMES_MAX
+RESULTS_COUNT = RES_FIELDS_BASE + FRAMES_MAX
 MAGIC = 0x43444131
 PHASE_DONE = 0x00D0D0D0
 NONE = 0xFFFFFFFF
@@ -172,10 +178,13 @@ GAIN_SPREAD = 1e-3
 LEVEL_STEP_RATIO = 10 ** (-6 / 20)
 LEVEL_STEP_TOLERANCE = 0.01
 RESIDUAL_MAX = 1e-3
-# Where the loop's frame 0 falls in the audio is worked out from the run's last frame and FRAME_NOW, so a frame
-# the loop loses (the read test's cd_block_sector_read() blocks through one) puts the anchor up to a frame late,
-# and a command seems to act up to that much early.
-ANCHOR_SLACK = 1.5
+# Where the loop's frame 0 falls in the audio is worked out from the run's last frame and the field the program counts
+# there, whole fields, so a command may seem to act up to one early. The fields and not the loop's frames (#1032): the read
+# test's cd_block_sector_read() waits for its sector with the loop stopped, 4,551,614 cycles of the master from its Play on
+# cad81ca2, 10.1 fields, whose drive seeks as long as the console's; 349,828 on 29c9953e, 0.8.
+ANCHOR_SLACK = 1
+# The fields the control of that count leaves out: more than STOP_MAX and the slack.
+CONTROL_FIELDS = 5
 
 
 def track_samples():
@@ -225,6 +234,7 @@ def check(test, left, right, results, ctx):
 		fail(f"TEST is {results[RES_TEST]}, not {test}")
 	if results[RES_PHASE] != PHASE_DONE:
 		fail(f"PHASE is {results[RES_PHASE]:#x}: not done by the run's last frame (loop frame {results[RES_FRAME_NOW]})")
+		return failures, info
 	if results[RES_INIT] != 0:
 		fail(f"cd_block_init() returned {results[RES_INIT]:#x}")
 	if (results[RES_EVENTS], results[RES_SENT], results[RES_FAILED]) != (spec["events"], spec["events"], 0):
@@ -233,13 +243,18 @@ def check(test, left, right, results, ctx):
 	if results[RES_DONE_AT_END] != spec["levels"]:
 		fail(f"the driver executed {results[RES_DONE_AT_END]} commands, not the {spec['levels']} level commands sent")
 
-	# Where the program's loop starts in the audio: the run's last frame is loop frame FRAME_NOW.
+	# Where the program's loop starts in the audio: the run's last frame is the field FIELD_NOW of the loop.
 	spf = ctx["samples_per_frame"]
-	loop0 = (ctx["frames"] - 1 - results[RES_FRAME_NOW]) * spf
+	fields = results[RES_FIELDS_BASE:RES_FIELDS_BASE + FRAMES_MAX]
+	reached = [f for f in fields if f != NONE]
+	if fields[:len(reached)] != reached or reached[:1] != [0] or any(b <= a for a, b in zip(reached, reached[1:])):
+		fail("the loop frames' fields aren't counted from 0, each after the one before")
+		return failures, info
+	loop0 = (ctx["frames"] - 1 - results[RES_FIELD_NOW]) * spf
 	info["loop0"] = loop0
 
 	def at(frame):
-		return round(loop0 + frame * spf)
+		return round(loop0 + fields[frame] * spf)
 
 	frames = status_frames(results)
 	plays = frames_with(frames, CD_STATUS_PLAY)
@@ -402,6 +417,7 @@ def check(test, left, right, results, ctx):
 		after = [f for f in frames[FRAME_READ + 1:] if f]
 		info["status_after_read"] = sorted({f[0] for f in after})
 		# The frames still in PLAY at the read's end, up to READ_END_PLAY_MAX: the one-sector range ending.
+		info["read_fields"] = fields[FRAME_READ + 1] - fields[FRAME_READ]
 		ending = 0
 		while ending < min(READ_END_PLAY_MAX, len(after)) and after[ending] == (CD_STATUS_PLAY, READ_END_FAD):
 			ending += 1
@@ -415,52 +431,64 @@ def check(test, left, right, results, ctx):
 
 
 def checker_controls(runs, ctx):
-	"""(name, failures) for each control of the check: a real run checked as what it is not."""
+	"""(name, its reason, failures) for each control of the check: a real run checked as what it is not. The reason is
+	what the FAIL that proves it says; another one alone doesn't (#1032)."""
 	controls = []
 	if 1 in runs:
 		left, right, results = runs[1]
-		controls.append(("test 1's audio with its channels swapped", check(1, right, left, results, ctx)[0]))
+		controls.append(("test 1's audio with its channels swapped", "outside the track's stretches", check(1, right, left, results, ctx)[0]))
 		shifted = dict(ctx, track_left=ctx["track_left"][1:] + [0], track_right=ctx["track_right"][1:] + [0])
-		controls.append(("test 1 against the track one sample on", check(1, left, right, results, shifted)[0]))
+		controls.append(("test 1 against the track one sample on", "1 samples sound", check(1, left, right, results, shifted)[0]))
 		if 5 in runs:
-			controls.append(("test 1's audio where the silent control should be", check(5, left, right, runs[5][2], ctx)[0]))
-			controls.append(("the silent control's audio where test 1 should sound", check(1, runs[5][0], runs[5][1], results, ctx)[0]))
+			controls.append(("test 1's audio where the silent control should be", "a control sounds",
+				check(5, left, right, runs[5][2], ctx)[0]))
+			controls.append(("the silent control's audio where test 1 should sound", "0 stretches of the track",
+				check(1, runs[5][0], runs[5][1], results, ctx)[0]))
 		if 2 in runs:
-			controls.append(("test 1's audio as the repeat", check(2, left, right, runs[2][2], ctx)[0]))
+			controls.append(("test 1's audio as the repeat", "1 stretches of the track", check(2, left, right, runs[2][2], ctx)[0]))
 	if 2 in runs and 1 in runs:
-		controls.append(("the repeat's audio as test 1", check(1, runs[2][0], runs[2][1], runs[1][2], ctx)[0]))
+		controls.append(("the repeat's audio as test 1", "2 stretches of the track", check(1, runs[2][0], runs[2][1], runs[1][2], ctx)[0]))
 	if 4 in runs and 1 in runs:
-		controls.append(("the read's audio as test 1", check(1, runs[4][0], runs[4][1], runs[1][2], ctx)[0]))
+		controls.append(("the read's audio as test 1", "the play: the track's samples 0 to", check(1, runs[4][0], runs[4][1], runs[1][2], ctx)[0]))
 	if 1 in runs and 4 in runs:
-		controls.append(("test 1's audio as the read (the track goes on)", check(4, runs[1][0], runs[1][1], runs[4][2], ctx)[0]))
+		controls.append(("test 1's audio as the read (the track goes on)", "before the read: the audio ends",
+			check(4, runs[1][0], runs[1][1], runs[4][2], ctx)[0]))
 	if 3 in runs:
 		left, right, results = runs[3]
 		r = list(results)
 		r[RES_FRAMES_BASE + FRAME_STOP + STOP_MAX + 5] = (CD_STATUS_PAUSE << STATUS_SHIFT)
-		controls.append(("the pause test with a frame after the stop in PAUSE", check(3, left, right, r, ctx)[0]))
+		controls.append(("the pause test with a frame after the stop in PAUSE", "isn't in STANDBY after the stop",
+			check(3, left, right, r, ctx)[0]))
 	if READ_TEST in runs:
 		left, right, results = runs[READ_TEST]
 		r = list(results)
 		r[RES_FRAMES_BASE + FRAME_READ + 1] = (CD_STATUS_PLAY << STATUS_SHIFT) | ctx["track_fad"]
-		controls.append(("the read test with the track playing the frame after the read", check(READ_TEST, left, right, r, ctx)[0]))
+		controls.append(("the read test with the track playing the frame after the read",
+			"the track comes back after the read", check(READ_TEST, left, right, r, ctx)[0]))
 		r = list(results)
 		for frame in range(FRAME_READ + 1, FRAME_READ + 2 + READ_END_PLAY_MAX):
 			r[RES_FRAMES_BASE + frame] = (CD_STATUS_PLAY << STATUS_SHIFT) | READ_END_FAD
 		controls.append(("the read test in PLAY at the read's end a frame past the bound",
+			"the status isn't PAUSE throughout",
+			check(READ_TEST, left, right, r, ctx)[0]))
+		r = list(results)
+		r[RES_FIELD_NOW] -= CONTROL_FIELDS
+		controls.append((f"the read test with {CONTROL_FIELDS} of its fields not counted", "before the read: the audio ends",
 			check(READ_TEST, left, right, r, ctx)[0]))
 	if STATUS_TEST in runs:
 		left, right, results = runs[STATUS_TEST]
 		r = list(results)
 		r[RES_FLAGS_BEFORE_RESET] = 0
 		controls.append(("the status test with no repeat count in the report before the reset",
+			"not the repeat count",
 			check(STATUS_TEST, left, right, r, ctx)[0]))
 		r = list(results)
 		r[RES_FAILED], r[RES_SENT] = 1, results[RES_SENT] - 1
-		controls.append(("the status test with the reset failing, as the old check made it",
+		controls.append(("the status test with the reset failing, as the old check made it", "commands, all returning 0",
 			check(STATUS_TEST, left, right, r, ctx)[0]))
 	if READ_TEST in runs and ctx.get("other_sector") is not None:
 		left, right, results = runs[READ_TEST]
-		controls.append(("the read against another image's sector 16 (the silent disc's)",
+		controls.append(("the read against another image's sector 16 (the silent disc's)", "isn't the ISO's sector",
 			check(READ_TEST, left, right, results, dict(ctx, read_sector=ctx["other_sector"]))[0]))
 	return controls
 
@@ -597,11 +625,13 @@ def main():
 				ctx["samples_per_frame"] = per_frame
 
 		if len(runs) == len(TESTS):
-			for name, failures in checker_controls(runs, ctx):
-				if failures:
-					print(f"control: {name}: fails as it must: {failures[0]}")
+			for name, reason, failures in checker_controls(runs, ctx):
+				proof = next((failure for failure in failures if f" {reason}" in f" {failure}"), None)
+				if proof:
+					print(f"control: {name}: fails as it must: {proof}")
 				else:
-					print(f"FAIL: control: {name}: the check passed it")
+					print(f"FAIL: control: {name}: " + (f"it fails for another reason: {failures[0]}" if failures else
+						"the check passed it"))
 					failed = True
 		else:
 			print("FAIL: the check's controls need every test's run")

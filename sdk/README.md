@@ -2825,7 +2825,9 @@ with its level halved, paused and stopped, a data read while it plays, two contr
 track repeated twice with a Reset Selector in its third pass, when the CD block's reports carry the repeat
 count in CR1's low byte: its reply must read as success, #236).
 The output is compared against the track's own bytes in the image, sample by sample, never against an earlier
-output; and every run also checks the check, with real runs given the wrong expectations:
+output; and every run also checks the check, with real runs given the wrong expectations, each of which must fail for its
+own reason. The commands' places in the audio are counted in fields, which the program records for each of its frames: the
+read blocks its loop about ten with the console's seek (#1032):
 
 ```
 python3 sdk/tests/cdda.py build/sdk
