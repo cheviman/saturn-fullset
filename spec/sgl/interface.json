@@ -36,7 +36,7 @@
 			"provides": 47
 		},
 		"sl_def.h": {
-			"provides": 326
+			"provides": 327
 		}
 	},
 	"functions": {
@@ -1399,6 +1399,13 @@
 				"FIXED *"
 			],
 			"srl": 1
+		},
+		"slRandom": {
+			"header": "sl_def.h",
+			"module": "sprite",
+			"returns": "FIXED",
+			"params": [],
+			"srl": 0
 		},
 		"slRequestCommand": {
 			"header": "sl_def.h",
