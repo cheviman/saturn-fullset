@@ -5,9 +5,10 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.3.1: the depth level in 32 bits, #928);
+ *    Modified:     25-12-2026 (0.4.0: light_level_turned, light_level_turned_color's level alone, #508);
+ *                  21-12-2026 (0.3.1: the depth level in 32 bits, #928);
  *                  21-12-2026 (0.3.0: light_entry_color, a colour moved by an entry of three channels, which
  *                  light_level_color and the faces lit flat go through; the light level in 32 bits, #928);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
@@ -205,6 +206,30 @@ light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const 
 	return light_level_color(color, light_level_one(fix16_vec3_dot(&light, normal), back));
 }
 
+/// The light level of light_level_turned_color, below, which states its rule.
+///
+/// @param turned The face's normal turned into the light's axes.
+/// @param dir The light's direction in the same axes.
+/// @param back true for a face seen from its back, false for one seen from its front.
+/// @return The light level kept from 0 to 31.
+///
+/// ### Example
+/// @code{.c}
+/// const fix16_vec3_t turned = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0); // the normal in the light's axes
+/// const fix16_vec3_t dir = FIX16_VEC3_INITIALIZER(0.0, -1.0, 0.0);
+/// uint32_t level = light_level_turned(&turned, &dir, false); // 31
+/// @endcode
+static inline uint32_t
+light_level_turned(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bool back)
+{
+	const fix16_vec3_t normal = back ? (fix16_vec3_t){ (fix16_t)((uint32_t)0 - (uint32_t)turned->x),
+		(fix16_t)((uint32_t)0 - (uint32_t)turned->y), (fix16_t)((uint32_t)0 - (uint32_t)turned->z) } : *turned;
+	const fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),
+		(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };
+
+	return light_level_one(fix16_vec3_dot(&normal, &toward), true);
+}
+
 /// A face's colour lit by one light, for a face whose normal is already turned into the light's axes as the front
 /// test turns it (model_draw: component k the normal's three components times the rotation's row k, added and
 /// floored by 2^16): that turned normal, each component negated in 32 bits for a face seen from its back, d it
@@ -233,12 +258,7 @@ light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const 
 static inline uint16_t
 light_level_turned_color(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bool back, uint16_t color)
 {
-	const fix16_vec3_t normal = back ? (fix16_vec3_t){ (fix16_t)((uint32_t)0 - (uint32_t)turned->x),
-		(fix16_t)((uint32_t)0 - (uint32_t)turned->y), (fix16_t)((uint32_t)0 - (uint32_t)turned->z) } : *turned;
-	const fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),
-		(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };
-
-	return light_level_color(color, light_level_one(fix16_vec3_dot(&normal, &toward), true));
+	return light_level_color(color, light_level_turned(turned, dir, back));
 }
 
 /// A depth level by a shift (render_depth_cue_shift_set): 2^levels_log2 levels over 2^range_log2 keys from near,

@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.9.2
+ *    Version:      0.10.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -27,6 +27,7 @@
  *                  24-12-2026 (0.9.1: the lights in memory of their own, which only a program with slInitGouraud
  *                  links, #933)
  *                  24-12-2026 (0.9.2: slGouraudTblCopy by the SCU's DMA, #933)
+ *                  25-12-2026 (0.10.0: a lit face with a texture, by slInitSystem's 32 greys, #508)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -70,9 +71,10 @@
  *      UseNearClip change no word (UseNearClip changes the near plane, above). UseLight changes CMDCOLR by the
  *      light, and UseDepth puts Gouraud's bit in CMDPMOD and the depth's level in CMDGRDA: model_draw's light and
  *      depth cue, libmic3d's rules (mic3d/shade_rules.h, #580), with SGL's light, its limits and its table number.
- *      //? Lit and UseDepth faces were measured one quad at a time: in a model of several faces, and with a
- *      texture or Gouraud, they aren't (polygon.md). //? Only atrb with the colour calculation bits at 0
- *      (CL_Replace) was measured with UseDepth: the quad's CMDPMOD 0028 became 002C, and model_draw ORs the bit in.
+ *      A lit face with a texture keeps its CMDCOLR and takes one of slInitSystem's 32 greys (SGL_LIGHT_TABLES, #508).
+ *      UseDepth's level wins over the gstb of a face with UseGouraud, and UseGouraud alone puts no bit in CMDPMOD
+ *      (polygon.md, "The other mixes", #934). //? Lit and UseDepth faces were measured one quad at a time: in a model
+ *      of several faces they aren't (polygon.md).
  *    - slPutPolygonX's faces with UseGouraud get their colours in the program's table: model_draw's model_gouraud_t
  *      (slInitGouraud, below).
  *    - slDispPolygon's second argument 0 gives every face the first ATTR: model_t's attribute_bytes 0.
@@ -146,6 +148,16 @@ _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gou
  * slLight", #546): 783 UseLight faces drawn with no slLight call follow the rule with it, and it is the only light
  * with x and y from -1 to 1 and z within 256 of 10000H that gives all their CMDCOLR (records/list_light_start.txt). */
 #define SGL_LIGHT_START_Z	SGL_FIXED_ONE
+
+/* A lit face with a texture (polygon.md, slLight, "A lit face with a texture", #934; the 288 faces of
+ * records/lit_texture.txt): CMDCOLR as the ATTR has it, and in CL16Look and CL32KRGB the light's level in CMDGRDA, from
+ * the first of the 32 greys slInitSystem writes at 0x25C7FF00 (system.md, "Beyond the tables"; Janus's
+ * first_state_base_vdp1_greys), with Gouraud's bit in CMDPMOD, over UseDepth's level and UseGouraud's gstb; in CL16Bnk
+ * and CL256Bnk nothing. It is model_draw's light_tables, whose two colour modes are those two. //? CL64Bnk and
+ * CL128Bnk aren't measured: palette codes, so no light, as in the other two banks. */
+#define SGL_LIGHT_TABLES	0xFFE0
+_Static_assert((CL16Look == MODEL_PMOD_MODE_LOOKUP) && (CL32KRGB == MODEL_PMOD_MODE_RGB),
+    "CL16Look and CL32KRGB aren't CMDPMOD's colour modes 1 and 5");
 
 /* slSetDepthLimit's rule (polygon.md, slSetDepthLimit, #386) is libmic3d's depth level by a shift
  * (render_depth_shift_grda), model_draw's depth cue: 2^step levels over 2^depth keys from near, so the key minus
@@ -319,6 +331,7 @@ _sgl_model_draw(sgl_model_t *kept)
 		.far = _sgl_list_far_plane(faces.window, kept->near),
 		.near_clip_window = &window,
 		.light = SGL_AS_VEC3(_sgl_light),
+		.light_tables = SGL_LIGHT_TABLES,
 		.depth_cue = &depth_cue,
 		.gouraud = kept->shaded ? &_sgl_gouraud : NULL,
 		.placed = (model_point_t *)(uintptr_t)Pbuffer

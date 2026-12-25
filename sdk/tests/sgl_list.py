@@ -61,6 +61,8 @@ Modified:     24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC
               clang's program took SIGFPE before its first DIFF, #509)
               16-12-2026 (0.22.2: frames counted from power on with the console drive's boot, #832),
               21-12-2026 (0.22.3: the controls on the sort and on SortListSize follow draw_list_work.c, #929)
+              25-12-2026 (0.23.0: lit_texture.txt replayed, each face with its ATTR's atrb and gstb, and its five
+              broken copies with the faces polygon.md says each misses, #508)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -191,11 +193,14 @@ SWEEP_FRAME = 500	# replay.c's
 # of its own.
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
 	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
-	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits")
+	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits",
+	"lit_texture")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
 NOT_REPLAYED = {
+	"list_corners_far": "the points far out, #386",
+	"list_limits_modes": "the sprites' limits and first corners in TV_320x240 to TV_704x480 (#849): its own issue",
 	"list_near_state": "the program's time decides which faces nearer than the near plane an earlier frame changes,"
 		" measured on the console: the same calls give different frames, so there is no list to replay (polygon.md,"
 		" slNearClipFlag; records/near_state_console.txt; #818)",
@@ -354,7 +359,7 @@ def fixed(text):
 TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
 	"list_corners_quads": "list_sort", "list_projection": "list_sort", "list_near_far": "list_sort",
 	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort",
-	"list_light_turned": "list_sort"}
+	"list_light_turned": "list_sort", "lit_texture": "list_sort"}
 TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
@@ -1733,7 +1738,7 @@ def limit_parts(spec):
 # option, and its command or none, found in the frame by its CMDCOLR (the face's tag), or for list_light_start by the
 # order the faces were drawn. replay.c's replay_faces draws FACES_FRAME of them a frame.
 FACE_FILES = ("list_projection", "list_near_far", "list_near_levels", "list_light_start", "list_depth_tbl",
-	"list_light_turned")
+	"list_light_turned", "lit_texture")
 FACES_FRAME = 32	# replay.c's FACES_MAX
 # The native's discs: a file's frames split into discs of at most this many faces, so each disc's tables fit in work
 # RAM beside libsgl (list_near_levels has 8338 faces, about 100 bytes each).
@@ -1991,6 +1996,44 @@ def face_groups_light_turned(spec, name):
 	return groups
 
 
+# lit_texture.txt's texture: the record compares no word the texture gives, so any one of the table.
+LIT_TEXTURE = 0
+WORD_PMOD = 2
+WORD_GRDA = 14
+
+
+def face_groups_lit_texture(spec, name):
+	"""lit_texture.txt (polygon.md, "A lit face with a texture", #934, #508): each face a frame, its slLight before it,
+	its CMDPMOD, CMDCOLR and CMDGRDA compared."""
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	need(re.search(r"\(-20,-20,0\), \(20,-20,0\), \(20,20,0\), \(-20,20,0\)\) with SORT_CEN, UseTexture, UseLight and the"
+		r" options named", head), where, "the quad and its options")
+	need(re.search(r"depth levels slSetDepthLimit's start ones", head), where, "the depth levels")
+	points = [(x * 0x10000, y * 0x10000, z) for x, y, z in square(QUAD_HALF, 0)]
+	groups = []
+	for k, line in enumerate(lines):
+		if line.startswith("#") or not line.strip():
+			continue
+		at = f"records/{name}.txt:{k + 1}"
+		longs = r"((?:[0-9A-F]{8} ?)+)"
+		m = need(re.fullmatch(rf"([\w ]+); ([0-9A-F]{{4}}) ([0-9A-F]{{4}}) ([0-9A-F]{{4}}); {longs}; {longs}; {longs} ->"
+			r" ([0-9A-F]{4}) ([0-9A-F]{4}) ([0-9A-F]{4})", line), at, line)
+		options = [] if m.group(1) == "none" else m.group(1).split()
+		light, normal, matrix = ([s32(v) for v in m.group(g).split()] for g in (5, 6, 7))
+		if any(o not in ("UseDepth", "UseGouraud") for o in options) or (len(light), len(normal), len(matrix)) != (3, 3, 12):
+			raise SpecError(f"{at}: can't be read: {line[:100]}")
+		words = [0] * (WORDS + 1)
+		words[WORD_PMOD], words[WORD_COLOR], words[WORD_GRDA] = (int(m.group(g), 16) for g in (8, 9, 10))
+		groups.append({"label": f"line {k + 1}", "before": [f"slLight((FIXED[3]){{ {', '.join(str(v) for v in light)} }});"],
+			"faces": [{"points": points, "normal": tuple(normal), "sort": "|".join(["SORT_CEN", "UseTexture", "UseLight"] + options),
+				"color": int(m.group(3), 16), "matrix": matrix, "mask": 1 << WORD_PMOD | 1 << WORD_COLOR | 1 << WORD_GRDA,
+				"words": words, "own": (int(m.group(2), 16), int(m.group(4), 16), LIT_TEXTURE, 0xFFFF, False)}],
+			"order": True, "one": True, "after": [], "words": 0})
+	return groups
+
+
 def face_groups_depth_tbl(spec, name):
 	lines = read_lines(spec, name)
 	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
@@ -2074,6 +2117,8 @@ def face_groups(spec, name):
 		return face_groups_light_start(spec, name)
 	if name == "list_light_turned":
 		return face_groups_light_turned(spec, name), 0
+	if name == "lit_texture":
+		return face_groups_lit_texture(spec, name), 0
 	return face_groups_depth_tbl(spec, name), 0
 
 
@@ -2106,9 +2151,15 @@ def write_faces(writer, name, only_part=None):
 			if face["matrix"] is not None:
 				matrix = f"matrix_{writer.number}_{k}"
 				writer.top.append(f"static const FIXED {matrix}[12] = {{ " + ", ".join(str(v) for v in face["matrix"]) + " };")
+			own = "NULL"
+			if face.get("own"):
+				own = f"&own_{writer.number}_{k}"
+				atrb, gstb, texno, grda_mask, flat = face["own"]
+				writer.top.append(f"static const replay_face_own_t {own[1:]} = {{ 0x{atrb:04X}, 0x{gstb:04X}, {texno},"
+					f" 0x{grda_mask:04X}, {'true' if flat else 'false'} }};")
 			rows.append("\t{ { " + ", ".join("{ " + ", ".join(str(v) for v in p) + " }" for p in face["points"]) + " }, { "
 				+ ", ".join(str(v) for v in face["normal"]) + f" }}, {face['sort']}, 0x{face['color']:04X}, {matrix}, "
-				+ f"{{ 0x{face['mask']:04X}, {{ " + ", ".join(f"0x{w:04X}" for w in words) + " } } },")
+				+ f"{{ 0x{face['mask']:04X}, {{ " + ", ".join(f"0x{w:04X}" for w in words) + f" }} }}, {own} }},")
 		writer.top += group.get("top", [])
 		writer.top += [f"static const replay_face_t faces_{writer.number}[] = {{"] + rows + ["};", ""]
 		if group["one"]:
@@ -2223,9 +2274,10 @@ def program(writer):
 
 def check_files(spec):
 	"""Every list_*.txt of the records is replayed or in NOT_REPLAYED."""
-	names = sorted(p.stem for p in (Path(spec) / "sgl" / "records").glob("list_*.txt"))
+	records = Path(spec) / "sgl" / "records"
+	names = sorted(p.stem for p in records.glob("list_*.txt"))
 	for name in FILES + tuple(NOT_REPLAYED):
-		if name not in names:
+		if not (records / f"{name}.txt").exists():
 			raise SpecError(f"records/{name}.txt is missing")
 	for name in names:
 		if name not in FILES and name not in NOT_REPLAYED:
@@ -2394,12 +2446,12 @@ def run_native(args, folder):
 	cases = folder / "cases"
 	cases.mkdir(exist_ok=True)
 	# A disc for each file, since all their cases together don't fit in work RAM, and for each part of the limits.
-	programs = [(name[len("list_"):], USUAL, [(name, None)]) for name in FILES
+	programs = [(name.removeprefix("list_"), USUAL, [(name, None)]) for name in FILES
 		if name != "list_limits" and name not in FACE_FILES]
 	# FACE_FILES on discs of FACES_DISC faces each, their tables being too big for one.
 	for name in FACE_FILES:
 		parts = max(face_chunks(face_groups(args.spec, name)[0])) + 1
-		programs += [(f"{name[len('list_'):]}_{k}", USUAL, [(name, k)]) for k in range(parts)]
+		programs += [(f"{name.removeprefix('list_')}_{k}", USUAL, [(name, k)]) for k in range(parts)]
 	programs += [(f"limits_{part}", sizes, [("list_limits", part)]) for part, sizes, _f in limit_parts(args.spec)]
 	writers = {}
 	for name, _sizes, runs in programs:
@@ -2715,6 +2767,12 @@ def run_late(run, folder):
 	return bad
 
 
+# model_draw.c's texts two of the controls change.
+LIT_COLOR = ("\t\tcommand[MODEL_WORD_COLR] = (lit && !textured) ? light_level_turned_color(&normal, view->light, back, color) :\n"
+	"\t\t    color;")
+LIT_GREY_BIT = "\t\t\tcommand[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n\t\t\tcommand[MODEL_WORD_GRDA] = (uint16_t)(view->light_tables"
+CUE_BIT = "\t\t\tcommand[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n\t\t\tcommand[MODEL_WORD_GRDA] = _cue_grda("
+
 # A rule broken in the code, in one place each: (the rule, the file, the text, what it becomes, the run that must
 # report it first among the ones that do).
 BROKEN = (
@@ -2881,10 +2939,20 @@ BROKEN = (
 	# #386's light (polygon.md 0.3.5, "Where the rule rounds", #820): the light turned into the model's axes times the
 	# normal, (10000H - d) / 1000H from the front; BROKEN_MISSES checks that it misses polygon.md's 197 quads.
 	("#386's light", "mic3d/model_draw.c",
-		"\t\tcommand[MODEL_WORD_COLR] = lit ? light_level_turned_color(&normal, view->light, back, color) : color;",
+		LIT_COLOR,
 		"\t\tfix16_mat33_t turn = view->matrix->rotation;\n\n\t\tfix16_mat33_inplace_transpose(&turn);\n"
-		"\t\tcommand[MODEL_WORD_COLR] = lit ? light_level_one_color(&turn, view->light, &face->normal, back, color)"
-		" : color;", "list_light_turned"),
+		"\t\tcommand[MODEL_WORD_COLR] = (lit && !textured) ? light_level_one_color(&turn, view->light, &face->normal, back,"
+		" color) : color;", "list_light_turned"),
+	# A lit face with a texture (#508): polygon.md's five broken copies, each with the faces it misses (BROKEN_MISSES).
+	("no grey for a lit texture", "polygon.c", "\t\t.light_tables = SGL_LIGHT_TABLES,\n", "", "lit_texture"),
+	("the grey in two colour modes", "mic3d/model_draw.c",
+		"return (mode == MODEL_PMOD_MODE_LOOKUP) || (mode == MODEL_PMOD_MODE_RGB);", "(void)mode;\n\treturn true;",
+		"lit_texture"),
+	("the grey's Gouraud bit", "mic3d/model_draw.c", LIT_GREY_BIT, LIT_GREY_BIT.split("\n")[1], "lit_texture"),
+	("the grey over the depth's level", "mic3d/model_draw.c", "if (lit && textured && (view->light_tables != 0)",
+		"if (lit && textured && ((options & layout->depth_cue) == 0) && (view->light_tables != 0)", "lit_texture"),
+	("a lit texture's own CMDCOLR", "mic3d/model_draw.c", "= (lit && !textured) ? light_level_turned_color", "= lit ?"
+		" light_level_turned_color", "lit_texture"),
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
 	("the light's sign", "mic3d/mic3d/shade_rules.h", "\tif (back) {\n\t\tif (d >= top) {",
 		"\tif (!back) {\n\t\tif (d >= top) {", "list_models"),
@@ -2892,7 +2960,7 @@ BROKEN = (
 		"light_entry_color(color, level + SHADE_RULES_ENTRY_NEUTRAL, level + SHADE_RULES_ENTRY_NEUTRAL,\n"
 		"\t    level + SHADE_RULES_ENTRY_NEUTRAL);", "list_models"),
 	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(keys >> shift)", "keys", "list_models"),
-	("Gouraud's bit with UseDepth", "mic3d/model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", "", "list_models"),
+	("Gouraud's bit with UseDepth", "mic3d/model_draw.c", CUE_BIT, CUE_BIT.split("\n")[1], "list_models"),
 	("the texture's words", "mic3d/model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", "",
 		"list_models"),
 	("the normal against the first point", "mic3d/mic3d/model_draw.h", "return (dot >= 0);", "return (normal->z >= 0);",
@@ -2944,7 +3012,14 @@ BROKEN = (
 # is a call's return: the frame's END that moves with it is a DIFF of its own, not counted.
 TURNED_LIMITS_PASSES = 2
 TURNED_LIMITS_MISSES = r"^DIFF list_turned_limits \[[^\]]+\], frame \d+: call \d+ returned "
+# A face's last DIFF: one for each face, whatever words it misses.
+LIT_MISSES = r"^DIFF lit_texture (\[[^\]]+\]).*$(?!\nDIFF lit_texture \1)"
 BROKEN_MISSES = {
+	"no grey for a lit texture": (LIT_MISSES, 139),
+	"the grey in two colour modes": (LIT_MISSES, 149),
+	"the grey's Gouraud bit": (LIT_MISSES, 25),
+	"the grey over the depth's level": (LIT_MISSES, 74),
+	"a lit texture's own CMDCOLR": (LIT_MISSES, 282),
 	"#386's light": (r"^DIFF list_light_turned ", 197),
 	"a turned corner by its whole part": (TURNED_LIMITS_MISSES, 154 * TURNED_LIMITS_PASSES),
 	"the left limit's end in": (TURNED_LIMITS_MISSES, 2 * TURNED_LIMITS_PASSES),

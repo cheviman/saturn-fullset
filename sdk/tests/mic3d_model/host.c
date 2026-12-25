@@ -4,9 +4,10 @@
  *                  options from stdin, draws each into a list of its own, and prints the points placed and every
  *                  command written, word by word, for the script to compare with what mic3d/model_draw.h's arithmetic
  *                  gives
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      09-12-2026
- *    Modified:     24-12-2026 (0.4.0: the points' normals and the faces' Gouraud tables, #933)
+ *    Modified:     25-12-2026 (0.5.0: a lit texture's Gouraud tables, #508, and a depth cue's last key, #626)
+ *                  24-12-2026 (0.4.0: the points' normals and the faces' Gouraud tables, #933)
  *                  22-12-2026 (0.3.0: the matrix's rotation given transposed, #670)
  *                  15-12-2026 (0.2.0: the limits' options, near_whole, near_clip_fraction and near_clip_window,
  *                  #543, #545)
@@ -24,8 +25,8 @@
  *        transposed t        (model_view_t's rotation_transposed: r is then the rotation's columns)
  *        view projection distance whole cull near near_clip_shift far
  *        limits near_whole near_clip_fraction window_given left top right bottom
- *        light given x y z
- *        cue given near range_log2 levels_log2 table
+ *        light given x y z tables    (tables: model_view_t's light_tables)
+ *        cue given near range_log2 levels_log2 table last_key_top
  *        gouraud given x y z first       (the colour of level i is GOURAUD_COLOR + i)
  *        stride own          (own 0: every face takes the first attribute record)
  *        points n            then n lines: x y z, and with gouraud given its normal's nx ny nz
@@ -184,8 +185,8 @@ main(void)
 		int64_t m[12];
 		int64_t projection, distance, whole, cull, near, near_clip_shift, far;
 		int64_t near_whole, near_clip_fraction, window_given, left, top, right, bottom;
-		int64_t light_given, lx, ly, lz;
-		int64_t cue_given, cue_near, cue_range, cue_levels, cue_table;
+		int64_t light_given, lx, ly, lz, light_tables;
+		int64_t cue_given, cue_near, cue_range, cue_levels, cue_table, cue_last;
 		int64_t gouraud_given, gx, gy, gz, gouraud_first;
 		int64_t own, transposed;
 		uint32_t points, faces, attributes, textures;
@@ -210,11 +211,12 @@ main(void)
 		    &near_whole, &near_clip_fraction, &window_given, &left, &top, &right, &bottom) != 7)) {
 			return 1;
 		}
-		if (!_read("light") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &light_given, &lx, &ly, &lz) != 4)) {
+		if (!_read("light") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &light_given, &lx, &ly, &lz,
+		    &light_tables) != 5)) {
 			return 1;
 		}
-		if (!_read("cue") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &cue_given, &cue_near,
-		    &cue_range, &cue_levels, &cue_table) != 5)) {
+		if (!_read("cue") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &cue_given,
+		    &cue_near, &cue_range, &cue_levels, &cue_table, &cue_last) != 6)) {
 			return 1;
 		}
 		if (!_read("gouraud") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64, &gouraud_given, &gx,
@@ -313,7 +315,8 @@ main(void)
 			.near = cue_near,
 			.range_log2 = (uint32_t)cue_range,
 			.levels_log2 = (uint32_t)cue_levels,
-			.table = (uint16_t)cue_table
+			.table = (uint16_t)cue_table,
+			.last_key_top = (cue_last != 0)
 		};
 		const model_t model = {
 			.points = _points,
@@ -353,6 +356,7 @@ main(void)
 			.far = far,
 			.near_clip_window = window_given ? &window : NULL,
 			.light = light_given ? &light : NULL,
+			.light_tables = (uint16_t)light_tables,
 			.depth_cue = cue_given ? &cue : NULL,
 			.gouraud = gouraud_given ? &gouraud : NULL,
 			.placed = _placed

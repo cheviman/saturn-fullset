@@ -13,6 +13,7 @@
  *                  07-12-2026 (0.4.0: replay_vram_last, the 16th word VDP1 VRAM holds, #509)
  *                  15-12-2026 (0.5.0: replay_faces, each face its own model, and VDP1 VRAM's words about
  *                  slSetDepthTbl's tables, #543, #544, #545, #546)
+ *                  25-12-2026 (0.6.0: replay_faces' faces with an ATTR of their own, replay_face_own_t, #508)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -40,6 +41,7 @@
 #define TABLE_FIRST		3
 #define CTRL_END		0x8000
 #define WORD_COLOR		3
+#define WORD_GRDA		14
 
 #define RETURNS_MAX		512
 /* How many values a sweep tries before a frame: fewer than MaxPolygons and MaxVertices allow. */
@@ -455,6 +457,18 @@ static POLYGON _face_polygons[FACES_MAX];
 static ATTR _face_attributes[FACES_MAX];
 static PDATA _face_models[FACES_MAX];
 
+/* A face's command compared, with the bits of its CMDGRDA the record doesn't give taken from the table itself. */
+static void
+_face_command(uint32_t table, const replay_face_t *face)
+{
+	replay_command_t expected = face->expected;
+
+	if ((face->own != NULL) && ((expected.mask >> WORD_GRDA) & 1)) {
+		expected.words[WORD_GRDA] |= (uint16_t)(_word(table, WORD_GRDA) & ~face->own->grda_mask);
+	}
+	replay_command(table, &expected);
+}
+
 void
 replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one)
 {
@@ -470,6 +484,11 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 		}
 		_face_polygons[k] = (POLYGON){ { face->normal[X], face->normal[Y], face->normal[Z] }, { 0, 1, 2, 3 } };
 		_face_attributes[k] = (ATTR){ Dual_Plane, (uint8_t)face->sort, 0, FACE_ATRB, face->color, 0, FACE_DIR };
+		if (face->own != NULL) {
+			_face_attributes[k].texno = face->own->texno;
+			_face_attributes[k].atrb = face->own->atrb;
+			_face_attributes[k].gstb = face->own->gstb;
+		}
 		_face_models[k] = (PDATA){ _face_points[k], FACE_CORNERS, &_face_polygons[k], 1, &_face_attributes[k] };
 		slPushMatrix();
 		if (face->matrix != NULL) {
@@ -477,7 +496,8 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 		} else {
 			slUnitMatrix(CURRENT);
 		}
-		replay_returned(slPutPolygon(&_face_models[k]));
+		replay_returned(((face->own != NULL) && face->own->flat) ? slDispPolygon(&_face_models[k], 1) :
+		    slPutPolygon(&_face_models[k]));
 		slPopMatrix();
 		drawn += (face->expected.mask != 0);
 	}
@@ -522,7 +542,7 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 				printf("face %u (%04X) has no command where the record has one\n", (unsigned)k, face->color);
 			}
 		} else {
-			replay_command(table, &face->expected);
+			_face_command(table, face);
 		}
 	}
 	replay_end(TABLE_FIRST + drawn);

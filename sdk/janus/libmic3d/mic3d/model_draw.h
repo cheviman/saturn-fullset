@@ -7,9 +7,11 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      09-12-2026
- *    Modified:     24-12-2026 (0.5.0: a face shaded by its corners' normals into Gouraud tables of the caller's,
+ *    Modified:     25-12-2026 (0.6.0: a lit face with a texture shaded by a table of one grey, light_tables, #508; a
+ *                  depth cue whose range's last key takes the last level, last_key_top, #626);
+ *                  24-12-2026 (0.5.0: a face shaded by its corners' normals into Gouraud tables of the caller's,
  *                  model_gouraud_t, #933);
  *                  22-12-2026 (0.4.0: the matrix's rotation given transposed, rotation_transposed, #670);
  *                  21-12-2026 (0.3.2: model_face_depth goes through the corners once, for its rule alone, #928);
@@ -91,6 +93,16 @@ extern "C" {
 /// CMDPMOD's colour calculation bits at 100B, Gouraud shading (ST-013-R3, 6.3, CMDPMOD, bits 2-0): bit 2, which the
 /// depth cue ORs in.
 #define MODEL_PMOD_GOURAUD		0x0004
+
+/// CMDPMOD's colour mode, bits 5-3 (ST-013-R3, 6.3, CMDPMOD, "Color Mode Bits").
+#define MODEL_PMOD_MODE_MASK		0x0038
+/** CMDPMOD's colour mode 1, a 16-colour lookup table, whose entries can be RGB codes. */
+#define MODEL_PMOD_MODE_LOOKUP		0x0008
+/** CMDPMOD's colour mode 5, 32,768 colours, each dot an RGB code. */
+#define MODEL_PMOD_MODE_RGB		0x0028
+
+/// A light's levels, 0 to 31, and so its tables of one grey (model_view_t's light_tables).
+#define MODEL_LIGHT_LEVELS		32
 
 /// A point after the matrix, in 16.16, and where the projection puts it, in whole dots: 16 bytes.
 typedef struct model_point {
@@ -257,6 +269,13 @@ typedef struct model_depth_cue {
 	uint32_t levels_log2;
 	/** The base CMDGRDA value the depth cue's level is added to. */
 	uint16_t table;
+	/**
+	 * When true, a key of near + 2^range_log2 - 1, the range's last one, or more takes the last level, 2^levels_log2
+	 * - 1. With range_log2 at levels_log2 or more it does so anyway, and this changes nothing; with fewer keys than
+	 * levels the shift alone gives that key 2^levels_log2 - 2^(levels_log2 - range_log2), and the next key the last
+	 * level.
+	 */
+	bool last_key_top;
 } model_depth_cue_t;
 
 /// A Gouraud table's colours: the VDP1 reads four from CMDGRDA * 8, one for each corner A to D (VDP1 User's Manual
@@ -365,6 +384,15 @@ typedef struct model_view {
 	/// face coloured by its normal turned by the rotation as the front test turns it, negated for a face whose back
 	/// is seen, times the light negated (light_level_turned_color, mic3d/shade_rules.h). NULL: no face is lit.
 	const fix16_vec3_t *light;
+	/// The light of a face with the texture bit and the light bit. Its CMDCOLR isn't a colour but where the texture's
+	/// colours are (a lookup table's or a colour bank's, ST-013-R3, 6.3, CMDCOLR), so it is never lit. With
+	/// light_tables other than 0, the first of MODEL_LIGHT_LEVELS Gouraud tables in a row in VDP1 VRAM, an address
+	/// divided by 8 as CMDGRDA holds it, table i the grey i at its four corners (i in the three channels, 10H changing
+	/// nothing), a face whose dots are RGB codes, by CMDPMOD's colour mode MODEL_PMOD_MODE_LOOKUP or
+	/// MODEL_PMOD_MODE_RGB, gets light_tables plus its light's level in CMDGRDA and MODEL_PMOD_GOURAUD ORed into
+	/// CMDPMOD, over its depth cue's. In the other modes the VDP1 adds a table's colour to the bits of a palette code,
+	/// which is no light (ST-013-R3, 6.4), so those faces aren't lit, and with 0 no textured face is.
+	uint16_t light_tables;
 	/// NULL: no face takes a depth cue.
 	const model_depth_cue_t *depth_cue;
 	/// NULL: no face's Gouraud table is worked out, and its command's words are the attribute's either way.

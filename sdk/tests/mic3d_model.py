@@ -8,9 +8,11 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
               its command's words (the attribute's, the texture's, the light's colour, the depth cue's), read from
               records where their layout says. Each run's output is compared with what this script works out from
               mic3d/model_draw.h's arithmetic, line by line.
-Version:      0.5.0
+Version:      0.6.0
 Created:      09-12-2026
-Modified:     24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, runs gouraud and
+Modified:     25-12-2026 (0.6.0: a lit face with a texture, runs lit_texture and lit_texture_dark, #508, and a depth
+              cue's last key, run last_key, #626, and their controls)
+              24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, runs gouraud and
               gouraud_transposed and their controls, #933; over sdk/host and gamemath's own sources, #960)
               22-12-2026 (0.4.0: the rotation given transposed, runs transposed and transposed_shift and their
               controls, #670)
@@ -46,6 +48,9 @@ exact integers, not from a run:
   its back is seen, times the light negated; a cued face's Gouraud bit and level by the shift; corners A to D; put once after; the other words as
   the list gave them.
 
+- a lit face with a texture keeps its CMDCOLR; with light_tables, in CMDPMOD's colour modes 1 and 5, it gets
+  light_tables plus the light's level in CMDGRDA and the Gouraud bit, over the depth cue's;
+- a depth cue with last_key_top: with fewer keys than levels, the last level from the range's last key on;
 - with a model_gouraud_t, a point's level: the light turned by the rotation's transpose, times the point's normal,
   each floored by 2^16, and (10000H less that) / 1000H, floored, kept from 0 to 31; a drawn face with the bit has its
   corners' colours in the table its CMDGRDA numbers from the first one, and none below it; the count the last one
@@ -96,6 +101,10 @@ WORD_SIZE = 5
 WORD_XA = 6
 WORD_GRDA = 14
 PMOD_GOURAUD = 0x0004
+PMOD_MODE_SHIFT = 3
+PMOD_MODE_MASK = 0x7
+# The colour modes whose dots are RGB codes (ST-013-R3, 6.3): a 16-colour lookup table and 32,768 colours.
+PMOD_MODES_RGB = (1, 5)
 # mic3d/shade_rules.h's.
 LEVEL_SHIFT = 12
 CHANNEL_BITS = 5
@@ -189,9 +198,18 @@ CONTROLS = [
 		"\tconst fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),\n"
 		"\t\t(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };",
 		"\tconst fix16_vec3_t toward = *dir;"),
-	("the depth cue's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;", ""),
+	("the depth cue's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n"
+		"\t\t\tcommand[MODEL_WORD_GRDA] = _cue_grda(", "command[MODEL_WORD_GRDA] = _cue_grda("),
 	("the depth cue's level from the key", "model_draw.c", "render_depth_shift_grda(key, cue->near,",
 		"render_depth_shift_grda((uint16_t)(key + 1), cue->near,"),
+	("the range's last key", "model_draw.c", "((INT64_C(1) << cue->range_log2) - 1)", "(INT64_C(1) << cue->range_log2)"),
+	("the last level only with last_key_top", "model_draw.c", "if (cue->last_key_top && ", "if ("),
+	("a lit texture's CMDCOLR", "model_draw.c", "(lit && !textured) ?", "lit ?"),
+	("a lit texture's Gouraud bit", "model_draw.c", "command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;\n"
+		"\t\t\tcommand[MODEL_WORD_GRDA] = (uint16_t)(view->light_tables", "command[MODEL_WORD_GRDA] ="
+		" (uint16_t)(view->light_tables"),
+	("a lit texture's RGB dots alone", "model_draw.c", "(mode == MODEL_PMOD_MODE_LOOKUP) || (mode == MODEL_PMOD_MODE_RGB)",
+		"(mode == MODEL_PMOD_MODE_RGB)"),
 	("the points' light not turned back", "model_draw.c",
 		"fix16_mat33_vec3_mul(turn, gouraud->light, &light);", "(void)turn;\n\tlight = *gouraud->light;"),
 	("the points' light turned as the points", "model_draw.c",
@@ -230,13 +248,18 @@ def toward_zero(a, b):
 	return q if (a < 0) == (b < 0) else -q
 
 
-def light_color(turned, light, back, color):
-	"""mic3d/shade_rules.h's light_level_turned_color (polygon.md 0.3.5, "The rule", #546): the normal turned as the
+def light_level(turned, light, back):
+	"""mic3d/shade_rules.h's light_level_turned (polygon.md 0.3.5, "The rule", #546): the normal turned as the
 	side test turns it, each component negated in 32 bits from the back, times the light negated, floored."""
 	normal = [s32(-v) for v in turned] if back else turned
 	d = dot_floor(normal, [s32(-v) for v in light])
 	level = (FIX16_ONE + d) >> LEVEL_SHIFT
-	level = min(max(level, 0), CHANNEL_MAX)
+	return min(max(level, 0), CHANNEL_MAX)
+
+
+def light_color(turned, light, back, color):
+	"""light_level_turned_color: the colour moved by light_level_turned's level."""
+	level = light_level(turned, light, back)
 	out = RGB_CODE
 	for c in range(3):
 		shift = c * CHANNEL_BITS
@@ -245,12 +268,14 @@ def light_color(turned, light, back, color):
 	return out
 
 
-def depth_grda(key, near, range_log2, levels_log2, table):
-	"""mic3d/shade_rules.h's render_depth_shift_grda."""
+def depth_grda(key, near, range_log2, levels_log2, table, last_key_top):
+	"""mic3d/shade_rules.h's render_depth_shift_grda, and model_depth_cue_t's last_key_top."""
 	top = (1 << levels_log2) - 1 if levels_log2 < 32 else 0xFFFFFFFF
 	shift = range_log2 - levels_log2
 	over = key - near
-	if over <= 0:
+	if last_key_top and range_log2 < levels_log2 and over >= (1 << range_log2) - 1:
+		level = top
+	elif over <= 0:
 		level = 0
 	elif shift >= 0:
 		level = 0 if shift > 63 else over >> shift
@@ -347,11 +372,12 @@ def expected(model, counts):
 		words[WORD_CTRL] = attribute["ctrl"]
 		words[WORD_PMOD] = attribute["pmod"]
 		words[WORD_COLR] = attribute["colr"]
-		if lit:
+		textured = (options & BIT_TEXTURE) != 0
+		if lit and not textured:
 			words[WORD_COLR] = light_color(normal, model["light"], back, attribute["colr"])
 			counts["lit from the back" if back else "lit from the front"] += 1
 		words[WORD_GRDA] = attribute["grda"]
-		if options & BIT_TEXTURE:
+		if textured:
 			words[WORD_SRCA], words[WORD_SIZE] = model["textures"][attribute["texture"]]
 			counts["textured"] += 1
 		if (options & BIT_GOURAUD) and shade is not None:
@@ -365,8 +391,18 @@ def expected(model, counts):
 		if (options & BIT_CUE) and model["cue"] is not None:
 			cue = model["cue"]
 			words[WORD_PMOD] |= PMOD_GOURAUD
-			words[WORD_GRDA] = depth_grda(key, cue["near"], cue["range"], cue["levels"], cue["table"])
+			words[WORD_GRDA] = depth_grda(key, cue["near"], cue["range"], cue["levels"], cue["table"],
+				cue.get("last", False))
 			counts["depth cue"] += 1
+			if cue.get("last") and cue["range"] < cue["levels"] and key - cue["near"] == (1 << cue["range"]) - 1:
+				counts["the range's last key"] += 1
+		if lit and textured and model["light_tables"]:
+			if attribute["pmod"] >> PMOD_MODE_SHIFT & PMOD_MODE_MASK in PMOD_MODES_RGB:
+				words[WORD_PMOD] |= PMOD_GOURAUD
+				words[WORD_GRDA] = (model["light_tables"] + light_level(normal, model["light"], back)) & 0xFFFF
+				counts["a lit texture's grey"] += 1
+			else:
+				counts["a lit texture's palette code"] += 1
 		for c, corner in enumerate(face["corners"]):
 			words[WORD_XA + 2 * c] = placed[corner][1] & 0xFFFF
 			words[WORD_XA + 2 * c + 1] = placed[corner][2] & 0xFFFF
@@ -465,7 +501,7 @@ def model_random(rng, run):
 		"near": near, "near_clip_shift": run.get("near_clip_shift", 1), "far": far,
 		"near_whole": run.get("near_whole", False), "near_clip_fraction": run.get("near_clip_fraction", False),
 		"window": None,
-		"light": None if run.get("dark") else unit(rng),
+		"light": None if run.get("dark") else unit(rng), "light_tables": 0,
 		"cue": None if run.get("dark") else {"near": rng.randint(0, 120), "range": rng.randint(levels - 2, levels + 6),
 			"levels": levels, "table": rng.randrange(0x2000)},
 		"gouraud": None,
@@ -503,6 +539,24 @@ def gouraud_random(rng, model):
 	return {"light": unit(rng), "first": first, "normals": [unit(rng) for _ in model["points"]]}
 
 
+def lit_texture_random(rng, model):
+	"""Most faces with a texture and light, in every colour mode, and the greys' first table."""
+	model["light_tables"] = rng.choice((0xFFE0, rng.randrange(1, 0x10000)))
+	for attribute in model["attributes"]:
+		if rng.random() < 0.8:
+			attribute["options"] |= BIT_TEXTURE | BIT_LIGHT
+
+
+def last_key_random(rng, model):
+	"""A cue with fewer keys than levels, its range ending about the key of one of the model's points."""
+	bits = rng.randint(0, 4)
+	view_z = [s32(dot_floor(model["rotation"][2], p) + model["translation"][2]) for p in model["points"]]
+	model["cue"] = {"near": max((rng.choice(view_z) >> FIX16_SHIFT) - (1 << bits) + 1 + rng.randint(-1, 1), 0), "range": bits,
+		"levels": bits + rng.randint(0, 5), "table": rng.randrange(0x2000), "last": rng.random() < 0.8}
+	for attribute in model["attributes"]:
+		attribute["options"] |= BIT_CUE
+
+
 def model_lines(m):
 	# The rotation as the view is given it: with rotation_transposed, its columns as the matrix's rows.
 	r = [list(c) for c in zip(*m["rotation"])] if m["transposed"] else m["rotation"]
@@ -511,9 +565,9 @@ def model_lines(m):
 		f"view {m['projection']} {m['distance']} {int(m['whole'])} {m['cull']} {m['near']} {m['near_clip_shift']} {m['far']}",
 		f"limits {int(m['near_whole'])} {int(m['near_clip_fraction'])} "
 		+ ("0 0 0 0 0" if m["window"] is None else "1 " + " ".join(str(v) for v in m["window"])),
-		"light " + ("0 0 0 0" if m["light"] is None else "1 " + " ".join(str(v) for v in m["light"])),
-		"cue " + ("0 0 0 0 0" if m["cue"] is None else
-			f"1 {m['cue']['near']} {m['cue']['range']} {m['cue']['levels']} {m['cue']['table']}"),
+		"light " + ("0 0 0 0" if m["light"] is None else "1 " + " ".join(str(v) for v in m["light"])) + f" {m['light_tables']}",
+		"cue " + ("0 0 0 0 0 0" if m["cue"] is None else
+			f"1 {m['cue']['near']} {m['cue']['range']} {m['cue']['levels']} {m['cue']['table']} {int(m['cue'].get('last', False))}"),
 		"gouraud " + ("0 0 0 0 0" if m["gouraud"] is None else
 			"1 " + " ".join(str(v) for v in (*m["gouraud"]["light"], m["gouraud"]["first"]))),
 		f"stride {int(m['own'])}",
@@ -546,6 +600,9 @@ RUNS = {
 		"cull": CULL_NORMAL_Z}, 20),
 	"gouraud": ({"kind": "random", "gouraud": True}, 60),
 	"gouraud_transposed": ({"kind": "random", "gouraud": True, "transposed": True}, 30),
+	"lit_texture": ({"kind": "random", "lit_texture": True}, 60),
+	"lit_texture_dark": ({"kind": "random", "lit_texture": True, "dark": True}, 10),
+	"last_key": ({"kind": "limits", "last_key": True}, 120),
 }
 
 
@@ -558,6 +615,14 @@ def runs():
 			shades = random.Random(SEED + 1)
 			for model in models:
 				model["gouraud"] = gouraud_random(shades, model)
+		if run.get("lit_texture"):
+			lit = random.Random(SEED + 2)
+			for model in models:
+				lit_texture_random(lit, model)
+		if run.get("last_key"):
+			cues = random.Random(SEED + 3)
+			for model in models:
+				last_key_random(cues, model)
 		out[name] = models
 	return out
 
@@ -583,7 +648,8 @@ def check(exe, models_by_run, errors=20, quiet=False):
 		counts = {k: 0 for k in ("drawn", "back, left out", "near, left out", "near clip, left out", "far, left out",
 			"key at the near limit, kept", "key at the far limit, kept", "previous", "previous, none before",
 			"lit from the front", "lit from the back", "textured", "depth cue", "four corners outside, left out",
-			"near clip with a fraction, kept", "shaded", "shaded below the first table")}
+			"near clip with a fraction, kept", "shaded", "shaded below the first table", "a lit texture's grey",
+			"a lit texture's palette code", "the range's last key")}
 		lines = [line for m in models for line in model_lines(m)]
 		want = [line for m in models for line in expected(m, counts)]
 		r = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True)

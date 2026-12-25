@@ -2,9 +2,10 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      09-12-2026
- *    Modified:     24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, model_gouraud_t, #933)
+ *    Modified:     25-12-2026 (0.6.0: a lit face with a texture, #508, and a depth cue's last key, #626)
+ *                  24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, model_gouraud_t, #933)
  *                  22-12-2026 (0.4.0: the rotation given transposed, turned back once a model, #670)
  *                  21-12-2026 (0.3.1: the divider works while the points' x and y are turned, #928)
  *                  15-12-2026 (0.3.0: a lit face by its normal turned as the front test turns it, times the light
@@ -153,6 +154,32 @@ _face_shade(const model_face_t *face, uint16_t table, model_gouraud_t *gouraud)
 	}
 }
 
+// Whether a textured face's dots are RGB codes, which a Gouraud table of one grey lights (model_view_t's light_tables).
+static inline bool
+_dots_rgb(uint16_t pmod)
+{
+	const uint32_t mode = pmod & MODEL_PMOD_MODE_MASK;
+
+	return (mode == MODEL_PMOD_MODE_LOOKUP) || (mode == MODEL_PMOD_MODE_RGB);
+}
+
+// The CMDGRDA of a face's depth cue.
+static uint16_t
+_cue_grda(uint16_t key, const model_depth_cue_t *cue)
+{
+	// Only with fewer keys than levels, so fewer than 32: the shift is defined, and the last key's level isn't the
+	// shift's (model_depth_cue_t's last_key_top).
+	if (cue->last_key_top && (cue->range_log2 < cue->levels_log2) && (cue->range_log2 < SHADE_RULES_LEVELS_LOG2_MAX) &&
+	    (((int64_t)key - cue->near) >= ((INT64_C(1) << cue->range_log2) - 1))) {
+		const uint32_t top = (cue->levels_log2 < SHADE_RULES_LEVELS_LOG2_MAX) ? ((UINT32_C(1) << cue->levels_log2) - 1) :
+		    UINT32_MAX;
+
+		return (uint16_t)(cue->table + top);
+	}
+
+	return render_depth_shift_grda(key, cue->near, cue->range_log2, cue->levels_log2, cue->table);
+}
+
 void
 model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)
 {
@@ -221,12 +248,14 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 
 		uint16_t * const command = list->take(list->list, key);
 		const uint16_t color = _word(attribute, layout->colr_at);
+		const bool textured = (options & layout->texture) != 0;
 
 		command[MODEL_WORD_CTRL] = _word(attribute, layout->ctrl_at);
 		command[MODEL_WORD_PMOD] = _word(attribute, layout->pmod_at);
-		command[MODEL_WORD_COLR] = lit ? light_level_turned_color(&normal, view->light, back, color) : color;
+		command[MODEL_WORD_COLR] = (lit && !textured) ? light_level_turned_color(&normal, view->light, back, color) :
+		    color;
 		command[MODEL_WORD_GRDA] = _word(attribute, layout->grda_at);
-		if ((options & layout->texture) != 0) {
+		if (textured) {
 			const uint8_t * const texture = _record(model->textures, _word(attribute, layout->texture_at),
 			    model->texture_bytes);
 
@@ -244,8 +273,12 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 			const model_depth_cue_t * const cue = view->depth_cue;
 
 			command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;
-			command[MODEL_WORD_GRDA] = render_depth_shift_grda(key, cue->near, cue->range_log2, cue->levels_log2,
-			    cue->table);
+			command[MODEL_WORD_GRDA] = _cue_grda(key, cue);
+		}
+		// Over the depth cue's, by the option's rule.
+		if (lit && textured && (view->light_tables != 0) && _dots_rgb(command[MODEL_WORD_PMOD])) {
+			command[MODEL_WORD_PMOD] |= MODEL_PMOD_GOURAUD;
+			command[MODEL_WORD_GRDA] = (uint16_t)(view->light_tables + light_level_turned(&normal, view->light, back));
 		}
 		for (uint32_t c = 0; c < MODEL_CORNERS; c++) {
 			command[MODEL_WORD_XA + (c * MODEL_CORNER_WORDS)] = (uint16_t)corners[c]->x;

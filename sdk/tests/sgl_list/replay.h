@@ -89,6 +89,15 @@ void replay_turn_sizes(uint16_t angle, FIXED cosine, FIXED sine);
 /* Prints "TURN aaaa cosine sine" for every angle from 0001 to FFFF, as replay_turn reads them. */
 void replay_turns_all(void);
 
+/* What a face's ATTR has when it isn't replay_faces' usual one, and how it is drawn. */
+typedef struct {
+	uint16_t atrb;
+	uint16_t gstb;
+	uint16_t texno;
+	uint16_t grda_mask;	/* the bits of CMDGRDA the record gives: the others aren't compared */
+	bool flat;		/* slDispPolygon and not slPutPolygon */
+} replay_face_own_t;
+
 /* A face of the records that draw each face as its own model (list_projection, list_near_far, list_near_levels,
  * list_light_start, list_depth_tbl): a quad of four points, its normal and vertices 0 1 2 3, its ATTR's sort byte
  * and color with Dual_Plane, CL32KRGB and sprPolygon, drawn with slPushMatrix, slLoadMatrix(matrix) or the unit
@@ -100,6 +109,7 @@ typedef struct {
 	uint16_t color;
 	const FIXED *matrix;	/* slLoadMatrix's 12 longwords, or NULL for the unit matrix */
 	replay_command_t expected;
+	const replay_face_own_t *own;	/* or NULL */
 } replay_face_t;
 
 /* One frame of count faces: each drawn, the frame, and then each face's command compared. With by_order false a
