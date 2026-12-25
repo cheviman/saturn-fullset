@@ -523,10 +523,14 @@ extern void cpu_dmac_transfer_wait(cpu_dmac_channel_t ch);
 
 /// @brief Memory clear using CPU-DMAC using @p ref channel.
 ///
+/// @details The channel writes longwords, so @p dst is a multiple of 4. The last 1 to 3 bytes of a @p size that isn't one
+/// are the CPU's, with @p value's first ones, two of them as one 16-bit write (color RAM takes no 8-bit one: there @p size
+/// is even). A @p size of 0 writes nothing (#1054). What the cache holds of the destination is the caller's to purge.
+///
 /// @param     ch    The channel.
 /// @param[in] dst   The destination address to clear.
-/// @param     value The value to write.
-/// @param     size  The amount of bytes to clear.
+/// @param     value The value to write, over and over from @p dst on.
+/// @param     size  The amount of bytes to clear, any count.
 ///
 /// ### Example
 /// @code{.c}
