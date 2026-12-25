@@ -285,6 +285,9 @@ py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Jan
 py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers for; one control)
 py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
+py sdk/tests/sgl_entries.py <reference>         (its controls run with it)
+py sdk/tests/sgl_onchip.py <reference>          (its controls run with it)
+py sdk/tests/sgl_random.py <reference>          (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
 py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
 py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
@@ -342,9 +345,9 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's and #934's rule (#531, #1040) |
-| sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
+| sprite | 4 | 4 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
-| peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
+| peripheral | 11 | 11 | measured (peripheral.md, #250, #948); SMPC_SETMEM and SMPC_SETTIM are refused, a stated difference: they write the console's own settings and clock |
 | cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
 | sound | 15 | 15 | none; SND_MoveData moves the DSP's effects, which SND_ChgEfct runs, and leaves the data for Sega's driver (`SGL exception:`); the analysis's levels are the mean of every sample, where SGL's follow one in some 700, and its bands are each side's own (`SGL exception:`, #1052) |
@@ -383,8 +386,8 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
     SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
     argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
-    by the DMA above; the rotation tables at each V-blank-in with RBG0 or RBG1 on (#1041); slIntFunction's function at mask 0 and then 0080 to
-    the SCU's IST; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
+    by the DMA above; the rotation tables at each V-blank-in with RBG0 or RBG1 on (#1041); slIntFunction's function at mask 0 and then a
+    V-blank-out that waited for it; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
     slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
     checks each option of the frame on the native, and a control for each.
     slInitSystem's state is Janus's `first_state_set` (`kernel/sys/first-state.h`, #584) with SGL's description:
@@ -438,18 +441,21 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
     `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (the frame's step
-    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0, then 0080 to the SCU's
-    IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
+    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0; a V-blank-out
+    that came during it is taken at its end (`after_pass`, #1045), and slInitSystem clears one given before it. SGL's IMS
+    and IST writes aren't made (docs/decisions.md, #1045); `sgl_system.py` replays `records/intf.txt`'s runs, and its controls
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
-    `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
+    `--control intf_early` (the one given before slInitSystem kept) and `--control intf_pass` (the V-blank-out held
+    until the handler's end) must fail.
     The frame's INTBACK (#486) is Janus's `smpc_peripheral` with SGL's IREGs (`smpc_peripheral_intback_set`: 00, 08,
     F0; the first one with the status, as system.md's), after slIntFunction's function, or at the V-blank-out when it
     leaves no time for it (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
     and `sgl_system.py`'s INTBACK part counts one a frame (`--control intback` must fail) and compares every SMPC write
     of a frame and of slInitSystem's call with system.md's (`--control smpc` must fail). `slSlaveFunc` is a slave job
     of Janus's `cpu/job.h`, which slSynch waits for (`sgl_slave.py`, `--control master` must fail).
-    `slDMACopy` and `DMA_ScuMemCopy` purge the cache of what they wrote (#938), as Janus's calls leave to the program:
-    `sgl_dma.py` reads it through the cache, and its control (`--control nopurge`) must read old values.
+    `slDMACopy` copies the exact count (#1042) and purges the whole cache at the call, and `DMA_ScuMemCopy` neither
+    purges nor waits, as SGL's (#981): `sgl_dma.py` replays both records, and its controls (`--control nopurge`,
+    `rounded` and `scupurge`) must fail.
     `SYS_CheckTrack` and `SYS_Exit` are Janus's `cd_block_cdda_track_cue` and `cd_block_cd_player_exit` (#561):
     `sgl_sys.py` reads their CD block commands on the native (`--control cue` must fail).
     A second window's user clipping and local coordinates commands get the words the VDP1 doesn't read as sprite.md
@@ -572,19 +578,24 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   - **peripheral** (`smpc.c`, `peripheral.c`, #932): the ten port functions are Janus's `smpc/port.h`, and
     slRequestCommand its `smpc_smc_queue` (before the next frame's INTBACK) or `smpc_smc_send` (after
     slIntBackCancel). What is SGL's here is when a call is refused: the directions and the selects while the INTBACK
-    goes on, SMPC_WAIT too. `Smpc_Peripheral` and `Smpc_Status` are filled at the end of each INTBACK
-    (`smpc_peripheral_intback_t`'s `complete`), and only a program that reads one links the code. `py
+    goes on, SMPC_WAIT too. `Smpc_Peripheral` is filled in the V-blank-in that sends a slSynch interval's INTBACK, from
+    the one before it (`smpc_peripheral_intback_t`'s `due`), and `Smpc_Status` as soon as an INTBACK has the status
+    (`status_ready`), #948; only a program that reads one links the code. `py sdk/tests/sgl_entries.py <reference>`
+    replays records/smpc_entries.txt's inputs and smpc_commands.txt's plans: the entries slSynch by slSynch, the
+    commands of each frame and what each call returned; its six controls must fail. `py
     sdk/tests/sgl_smpc.py <reference>` makes records/smpc_ports.txt's calls on the native and finds each one's
     register accesses, return and following COMREG writes as the record has them, 330 of 330, then reads two pads, a
     multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
-    must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
+    must fail. Not as SGL does (docs/decisions.md, #948): EXLE is written only with a gun in the port; the guns work with
+    an interval of 1 too; and all the commands that wait go in one V-blank, where SGL sends one or all by the FRC.
   - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
     by its `cd_block_sectors_read`, an open file's by its `cd_block_ahead_read`, so a file read in pieces is one trip of
     the drive (#1023); the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
-    <reference>` prints records/gfs.txt's and gfs2.txt's lines on a disc of the same files, 420 of 420 equal; its fifteen
-    controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
+    <reference>` prints records/gfs.txt's, gfs2.txt's and gfs3.txt's lines on a disc of the same files, 487 of 487
+    equal, with 1 to 25 files in GFS_Init and the drive's door open (#948); its nineteen controls, each without a
+    function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
     aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's
-    exception: a file closed twice counts twice.
+    exceptions: a file closed twice counts twice, and a GFS_Load that gives GFS_ERR_OFS leaves one file less to open.
   - **Gouraud shading** (`polygon.c`, #933): slPutPolygonX's light works out the colors of its faces with UseGouraud, by
     libmic3d's `model_gouraud_t` (`mic3d/model_draw.h`), in the program's table, and slGouraudTblCopy sends it to VDP1
     VRAM. `py sdk/tests/sgl_gouraud.py <reference>` draws records/gouraud.txt's 260 drawings on the native and finds

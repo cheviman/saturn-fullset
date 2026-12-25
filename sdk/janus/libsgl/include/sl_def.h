@@ -1,6 +1,6 @@
 /**
  *    Name:         sl_def.h
- *    Description:  SGL's header of this name, the 326 names of it interface.json gives
+ *    Description:  SGL's header of this name, the 327 names of it interface.json gives
  *    Version:      0.1.0
  *    Created:      28-11-2026
  *    Modified:     28-11-2026
@@ -12,7 +12,7 @@
 
 /**
  * @file
- * @brief SGL's header of this name, the 326 names of it interface.json gives.
+ * @brief SGL's header of this name, the 327 names of it interface.json gives.
  */
 
 #ifndef _JANUS_SGL_SL_DEF_H_
@@ -1155,14 +1155,20 @@ extern EVENT * RemainEvent[]; /* defined by the program */
  */
 extern WORK * RemainWork[]; /* defined by the program */
 /**
- * The peripherals, 30 entries that each frame's INTBACK fills: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral
- * in the port itself is the port's first entry, and a multitap's connector n the nth. An entry with nothing connected
- * has the id PER_ID_NotConnect and every button released.
+ * The peripherals, 30 entries: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral in the port itself is the
+ * port's first entry, and a multitap's connector n the nth. Each slSynch interval has one INTBACK, and the entries
+ * change once in it, so a program that looks at them once for each slSynch sees every push once. data, push and pull
+ * are 0 for "yes": data for a button that is down, push only in the first reading that finds it down and pull in the
+ * first that finds it up. An entry with nothing connected has the id PER_ID_NotConnect and the three released. A
+ * mouse's x and y are sums of its movements, which only the program puts back to 0, and its buttons are at A, B, C and
+ * START's bits. A Virtua Gun's x and y are the HCNT and VCNT it latched, 0 when it saw no light, on a port the program
+ * reads (slSetPortSelect1).
  */
 extern PerDigital *Smpc_Peripheral; /* defined by the library */
 /**
  * The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of
- * battery-backed memory. slInitSystem asks for it once, and slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) again.
+ * battery-backed memory. slInitSystem asks for it once, and after slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) every
+ * INTBACK fills it, until SMPC_GETPER.
  */
 extern SmpcStatus *Smpc_Status; /* defined by the library */
 /**
@@ -1206,8 +1212,10 @@ extern const uint16_t WorkSize; /* defined by the program */
 extern const void *Zbuffer; /* defined by the program */
 
 /**
- * Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and waits for the transfer to finish.
- * Goes to Janus's scu_dma_transfer() and scu_dma_transfer_wait().
+ * Copies a block of memory with the SCU's DMA, level 0. The first argument is the destination, the second the source,
+ * and the third the size in bytes. It returns without waiting for the end and purges nothing: a program that reads the
+ * destination through the cache waits (scu_dma_transfer_wait()) and purges it. The SCU copies nothing from work RAM-H
+ * to itself. Goes to Janus's scu_dma_transfer().
  *
  * ### Example
  * @code{.c}
@@ -1627,8 +1635,9 @@ extern void slCurColor(uint16_t);
 extern void slCurRpara(uint16_t);
 /**
  * Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination,
- * and the third the size in bytes. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Sizes 0 and sizes above
- * twice SGL_VDP2_VRAM_BYTES are ignored and return without transferring.
+ * and the third the size in bytes. Any count of bytes is copied whole. The whole cache is purged at the call, so what
+ * the program reads after slDMAWait() is the copy. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Size 0 and
+ * sizes above twice SGL_VDP2_VRAM_BYTES are ignored.
  *
  * ### Example
  * @code{.c}
@@ -1909,8 +1918,9 @@ extern void slInitSystem(uint16_t, TEXTURE *, int8_t);
  */
 extern bool slIntBackCancel(void);
 /**
- * Sets the function to call during the interrupt handler. Passing NULL leaves no function. The call is made under the
- * interrupt mask so no V-blank-in calls the handler without its function. Goes to Janus's cpu_intc_mask_get/set() and
+ * Sets the function called at every V-blank-in, whether the program calls slSynch or not, with the CPU's interrupt mask
+ * at 0. Another call replaces it, and NULL leaves none. slInitSystem clears it: call it after. A function may last past
+ * the V-blank-out, whose work is done at its end, but not a whole field. Goes to Janus's cpu_intc_mask_get/set() and
  * vdp_frame_after_set() on libsgl's frame.
  *
  * ### Example
@@ -2397,10 +2407,25 @@ extern bool slPutPolygonS(PDATA *);
  */
 extern void slPutPolygonX(XPDATA *, FIXED *);
 /**
+ * Gives a pseudorandom number from 0 to 1.0, both ends in, by the generator libsgl's draw list and slSynch step too, so
+ * the row a program gets depends on how many slSynch it makes: libgamemath's lcg_unit_next (the C standard's multiplier
+ * and increment, 32 bits).
+ *
+ * @return The number, a 16.16 fixed-point value from 0 to 00010000H.
+ *
+ * ### Example
+ * @code{.c}
+ * // 0 to 9, and 10 when slRandom gives 1.0
+ * int32_t number = (slRandom() * 10) >> 16;
+ * @endcode
+ */
+extern FIXED slRandom(void);
+/**
  * Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next
- * frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call.
- * SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after
- * slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
+ * frame's INTBACK, after the ones asked for before it, up to 31 at once (Janus's smpc_smc_queue), and SMPC_WAIT is
+ * refused; after slIntBackCancel it is sent during the call. SMPC_GETSTS has every INTBACK from then on bring
+ * Smpc_Status too, SMPC_GETPER the peripherals alone again, and either starts the INTBACK after slIntBackCancel. The
+ * clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
  *
  * @return True when it was refused, and nothing is sent; false when it was taken.
  *

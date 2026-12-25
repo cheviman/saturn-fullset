@@ -160,14 +160,20 @@
 
 /* SGL's generator (sprite.md, "The generator", #509): S' = S x 1103515245 + 12345 modulo 2^32, gamemath's lcg.h with
  * the C standard's pair. slInitSystem steps it five times and doesn't set it, each slSynch once (system.c), slWindow
- * not at all. It starts at 0, as SGL's in a work area zeroed before slInitSystem (the probes'). //? slRandom, which
- * steps it too and returns its rounded upper half, isn't in spec/sgl/interface.json (#774): libsgl can't have it
- * under SGL's name. //? S when SGL's work area isn't zeroed first isn't measured. */
+ * not at all. It starts at 0, as SGL's in a work area zeroed before slInitSystem (the probes'). slRandom steps it
+ * too (#774). //? S when SGL's work area isn't zeroed first isn't measured. */
 lcg_t _sgl_random = {
 	.state = 0,
 	.multiplier = LCG_ISO_C_MULTIPLIER,
 	.increment = LCG_ISO_C_INCREMENT
 };
+
+FIXED
+slRandom(void)
+{
+	/* From 0 to 1.0, both ends in (sprite.md, slRandom). */
+	return (FIXED)lcg_unit_next(&_sgl_random);
+}
 
 /* The frame's second window: draw_list_work's slot 1 (slWindow's refusal leaves no third). */
 #define SGL_SECOND_SLOT		1

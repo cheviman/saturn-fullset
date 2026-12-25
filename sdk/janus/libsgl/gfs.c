@@ -2,9 +2,10 @@
  *    Name:         gfs.c
  *    Description:  SGL's files of the disc by their place in a folder (#932, #933): GFS_Init, GFS_NameToId, GFS_Load,
  *                  the folders, and the open files, from spec/sgl/cd.md
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     24-12-2026 (0.2.1: GFS_Fread leaves the drive reading on for the next one, #1023);
+ *    Modified:     25-12-2026 (0.3.0: as many files open as GFS_Init's number, and the drive's door, #948);
+ *                  24-12-2026 (0.2.1: GFS_Fread leaves the drive reading on for the next one, #1023);
  *                  24-12-2026 (0.2.0: GFS_LoadDir, GFS_SetDir, GFS_GetDirInfo, GFS_Fread, GFS_Seek, GFS_Tell, GFS_IsEof,
  *                  GFS_ByteToSct and GFS_GetFileInfo, #933)
  *    Author:       Sebastian Toyos
@@ -42,6 +43,55 @@
 
 /* The work area GFS_Init was given last. */
 static GfsMng *_gfs = NULL;
+
+/* A call found the drive's door open: from then on the ones that read nothing of the disc give GFS_ERR_CDOPEN too, as
+ * SGL's (cd.md, GFS_Load), and ask the drive again each time. Until then they don't ask. */
+static bool _door_open = false;
+
+/* The drive's state in the status byte (cd-block/cmd.h), without its PERI, TRANS and WAIT flags. */
+#define DRIVE_STATE_MASK	0x0F
+
+static bool
+_door_check(void)
+{
+	cd_block_status_t status;
+
+	_door_open = (cd_block_cmd_status_get(&status) == 0) &&
+	    ((status.cd_status & DRIVE_STATE_MASK) == CD_STATUS_OPEN);
+
+	return _door_open;
+}
+
+/* Whether a call that needs no read must give GFS_ERR_CDOPEN. */
+static inline bool
+_door_still_open(void)
+{
+	return _door_open && _door_check();
+}
+
+/* What a read that failed returns. //? The error of a sector that can't be read isn't measured. */
+static int32_t
+_read_error(void)
+{
+	return _door_check() ? GFS_ERR_CDOPEN : GFS_ERR_CDRD;
+}
+
+/* A place for one more open file, as many as GFS_Init's number (cd.md, GFS_Init), or NULL. */
+static GfsFile *
+_place_free(void)
+{
+	if (_gfs->svr.nfile >= _gfs->openmax) {
+		return NULL;
+	}
+
+	for (int32_t i = 0; i < _gfs->openmax; i++) {
+		if (!_gfs->file[i].used) {
+			return &_gfs->file[i];
+		}
+	}
+
+	return NULL;
+}
 
 static CdcFile *
 _record(const GfsDirTbl *table, int32_t place)
@@ -132,7 +182,11 @@ GFS_Init(int32_t openmax, void *work, GfsDirTbl *table)
 	/* Only if nothing has, as open() does it (libc/sys/file.c, #394): it empties the CD block's partitions.
 	 * //? The error of a drive that doesn't answer, or has no disc, isn't measured. */
 	if (!cd_block_initialized() && (cd_block_init() != 0)) {
-		return GFS_ERR_CDRD;
+		return _read_error();
+	}
+
+	if (_door_check()) {
+		return GFS_ERR_CDOPEN;
 	}
 
 	GfsMng * const gfs = work;
@@ -151,6 +205,10 @@ GFS_Init(int32_t openmax, void *work, GfsDirTbl *table)
 int32_t
 GFS_NameToId(int8_t *name)
 {
+	if (_door_still_open()) {
+		return GFS_ERR_CDOPEN;
+	}
+
 	/* //? Before GFS_Init isn't measured: no folder, so no such name. */
 	if (_gfs == NULL) {
 		return GFS_ERR_NEXIST;
@@ -258,7 +316,20 @@ GFS_Load(int32_t id, int32_t offset, void *buffer, int32_t size)
 		return GFS_ERR_FID;
 	}
 
+	if (_door_still_open()) {
+		return GFS_ERR_CDOPEN;
+	}
+
+	/* It takes a file's place while it works (cd.md, GFS_Init). */
+	if (_place_free() == NULL) {
+		return GFS_ERR_NOHNDL;
+	}
+
 	if ((offset < 0) || (offset > _sectors(file))) {
+		/* SGL exception: this error, alone, leaves one more file counted as open until GFS_Init is called again
+		 * (cd.md, GFS_Init: 3 at once after it with 4 in GFS_Init, #948). */
+		_gfs->svr.nfile++;
+
 		return GFS_ERR_OFS;
 	}
 
@@ -272,21 +343,12 @@ GFS_Load(int32_t id, int32_t offset, void *buffer, int32_t size)
 	}
 
 	/* A buffer at an address that isn't a multiple of 4 is an address error inside SGL's (cd.md): Janus's read takes
-	 * any. //? The error of a read that fails isn't measured. */
+	 * any. */
 	if (cd_block_sectors_read((fad_t)(file->fad + offset), buffer, (uint32_t)length) != 0) {
-		return GFS_ERR_CDRD;
+		return _read_error();
 	}
 
 	return length;
-}
-
-/* How many files are open at once: one fewer than GFS_Init's number, 3 of 4 (cd.md).
- * //? 4 is the only number measured, and why one fewer isn't known. SaturnRingLib asks for 1 and opens a file, so 1 is
- * 1 here. */
-static int32_t
-_open_limit(void)
-{
-	return (_gfs->openmax > 1) ? (_gfs->openmax - 1) : 1;
 }
 
 GfsHn
@@ -294,35 +356,31 @@ GFS_Open(int32_t id)
 {
 	const CdcFile * const file = _file(id);
 
-	if ((file == NULL) || (_gfs->svr.nfile >= _open_limit())) {
+	if ((file == NULL) || _door_still_open()) {
 		return NULL;
 	}
 
-	for (int32_t i = 0; i < _gfs->openmax; i++) {
-		GfsFile * const open = &_gfs->file[i];
+	GfsFile * const open = _place_free();
 
-		if (open->used) {
-			continue;
-		}
-
-		(void)memset(open, 0, sizeof(*open));
-		open->used = true;
-		open->flow.finfo.fid = id;
-		open->flow.finfo.finfo = *file;
-		open->flow.finfo.sctsz = CDFS_SECTOR_SIZE;
-		open->flow.finfo.nsct = _sectors(file);
-
-		/* The last sector's bytes: a whole sector for a whole number of them, an empty file's too (cd.md,
-		 * GFS_GetFileSize). */
-		const int32_t rest = file->size % (int32_t)CDFS_SECTOR_SIZE;
-
-		open->flow.finfo.lstrm = (rest != 0) ? rest : (int32_t)CDFS_SECTOR_SIZE;
-		_gfs->svr.nfile++;
-
-		return open;
+	if (open == NULL) {
+		return NULL;
 	}
 
-	return NULL;
+	(void)memset(open, 0, sizeof(*open));
+	open->used = true;
+	open->flow.finfo.fid = id;
+	open->flow.finfo.finfo = *file;
+	open->flow.finfo.sctsz = CDFS_SECTOR_SIZE;
+	open->flow.finfo.nsct = _sectors(file);
+
+	/* The last sector's bytes: a whole sector for a whole number of them, an empty file's too (cd.md,
+	 * GFS_GetFileSize). */
+	const int32_t rest = file->size % (int32_t)CDFS_SECTOR_SIZE;
+
+	open->flow.finfo.lstrm = (rest != 0) ? rest : (int32_t)CDFS_SECTOR_SIZE;
+	_gfs->svr.nfile++;
+
+	return open;
 }
 
 void
@@ -400,6 +458,10 @@ GFS_ByteToSct(GfsHn handle, int32_t bytes)
 int32_t
 GFS_Tell(GfsHn handle)
 {
+	if (_door_still_open()) {
+		return GFS_ERR_CDOPEN;
+	}
+
 	return handle->flow.sct;
 }
 
@@ -459,12 +521,12 @@ GFS_Fread(GfsHn handle, int32_t sectors, void *buffer, int32_t size)
 	const int32_t length = (size < held) ? size : held;
 
 	/* A buffer at an address that isn't a multiple of 4 is an address error inside SGL's (cd.md): Janus's read takes
-	 * any. //? The error of a read that fails isn't measured: the place stays. //? A size of 0 or below isn't either:
+	 * any. //? After a read that fails the place stays. //? A size of 0 or below isn't either:
 	 * nothing is written, and the place moves on by the sectors, as it does for any size. */
 	if ((length > 0) &&
 	    (cd_block_ahead_read((fad_t)(flow->finfo.finfo.fad + flow->sct), 0, buffer, (uint32_t)length, NULL,
 	    (uint32_t)(sectors_left - taken)) != 0)) {
-		return GFS_ERR_CDRD;
+		return _read_error();
 	}
 
 	/* On by the sectors, however many bytes were asked for (cd.md: 2 sectors with a size of 3000 moved on 2). */

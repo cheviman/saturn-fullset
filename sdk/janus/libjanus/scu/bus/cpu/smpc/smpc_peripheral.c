@@ -114,12 +114,15 @@ static volatile uint8_t _continue_toggle = 0;
  * that handler's cost is the lines it fetches, 8 to 16 cycles each on the native, and these were in six (#1001).
  * - initialized: smpc_peripheral_init has started the collection;
  * - steady: below, "The steady way";
- * - guns_found: ports whose status said Stunner, which the next VBLANK-IN switches to SH-2 direct mode;
+ * - guns_found: ports whose status said Stunner, which the next VBLANK-IN switches to SH-2 direct mode, or, where the
+ *   program does it (smpc_peripheral_guns_auto_set, #948), looks at;
  * - iosel: the ports in direct mode with a gun; IOSEL is write-only (ST-169 p.7), so its bits are kept;
  * - intback_on, intback_deferred, intback_after: the INTBACK's stop and its place (smpc_peripheral_intback_enable and
  *   _set, #486, #835);
  * - vblank_in_frc and vblank_ins: the VBLANK-INs seen, and FRC at the last one that left its INTBACK to the
- *   callbacks' end (#835). */
+ *   callbacks' end (#835);
+ * - due: the program's due callback, NULL for none (smpc_peripheral_intback_t, #948);
+ * - intback_here: this VBLANK-IN has its INTBACK, by the due callback's answer (#948). */
 #define VBLANK_IN_LINE_BYTES 16
 
 typedef struct smpc_blank {
@@ -130,11 +133,14 @@ typedef struct smpc_blank {
         volatile bool intback_on;
         volatile bool intback_deferred;
         volatile bool intback_after;
+        volatile bool intback_here;
         uint16_t vblank_in_frc;
-        volatile uint32_t vblank_ins;
+        volatile uint16_t vblank_ins;
+        bool (*volatile due)(void);
 } __aligned(VBLANK_IN_LINE_BYTES) smpc_blank_t;
 
-static smpc_blank_t _blank = { .intback_on = true };
+static smpc_blank_t _blank = { .intback_on = true, .intback_here = true };
+_Static_assert(sizeof(smpc_blank_t) == VBLANK_IN_LINE_BYTES, "what every VBLANK-IN reads is in one line");
 
 /* The OREG buffers: an INTBACK's status (time, cartridge code, area code, etc.) and then the peripheral data.
  *
@@ -205,6 +211,11 @@ static uint8_t _ireg1_base = IREG1_PEN | IREG1_OPE_OFF;
 static bool _ports_15byte = false;
 static void (*_intback_missed)(void) = NULL;
 static void (*_intback_complete)(void) = NULL;
+static void (*_intback_status_ready)(const uint8_t *oregs) = NULL;
+/* Every INTBACK asks for the status (smpc_peripheral_intback_status_every_set(), #948) */
+static volatile bool _status_every = false;
+/* Whether a port that shows a Stunner is switched here, or by the program (smpc_peripheral_guns_auto_set(), #948) */
+static volatile bool _guns_auto = true;
 /* The next INTBACK asks for the status whatever _ireg0 says (smpc_peripheral_intback_status_request(), #932) */
 static volatile bool _status_wanted = false;
 /* OREG0 to OREG15 of the last processed INTBACK with the status (smpc_peripheral_status_get(), #932) */
@@ -220,6 +231,7 @@ static volatile bool _oreg_status[2] = { true, true };
 static volatile uint8_t _oreg_ireg1[2] = { 0, 0 };
 
 static void _guns_vblank_in(void);
+static void _gun_leave(uint32_t port_idx);
 
 /* The driver's storage for the most the two ports can take: a multitap of MAX_PERIPHERALS on each, with
  * peripherals of 255 bytes, and each port's own entry, 14 peripherals in all. SMPC_PERIPHERAL_NO_MULTITAP()
@@ -309,6 +321,9 @@ smpc_peripheral_intback_set(const smpc_peripheral_intback_t *intback)
         _blank.intback_after = intback->after_callbacks;
         _intback_missed = intback->missed;
         _intback_complete = intback->complete;
+        _blank.due = intback->due;
+        _intback_status_ready = intback->status_ready;
+        _blank.intback_here = true;
 
         cpu_intc_mask_set(level);
 }
@@ -348,6 +363,29 @@ smpc_peripheral_intback_status_request(void)
         _status_wanted = true;
 }
 
+void
+smpc_peripheral_intback_status_every_set(bool every)
+{
+        _status_every = every;
+}
+
+void
+smpc_peripheral_guns_auto_set(bool janus)
+{
+        const uint8_t level = cpu_intc_mask_get();
+
+        cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+        /* A gun Janus had switched goes back to the SMPC: the next collection shows it to the program */
+        for (uint32_t port_idx = 0; !janus && (port_idx < MAX_PORTS); port_idx++) {
+                if ((_blank.iosel & (1 << port_idx)) != 0) {
+                        _gun_leave(port_idx);
+                }
+        }
+        _blank.guns_found = 0;
+        _guns_auto = janus;
+        cpu_intc_mask_set(level);
+}
+
 bool
 smpc_peripheral_status_get(smpc_peripheral_status_t *status)
 {
@@ -377,17 +415,22 @@ _vblank_in_whole(uint16_t vblank_in_frc)
         /* Before the program's callbacks, and whether or not this field has an INTBACK */
         _collection_hold();
 
-        /* The guns first: their latch and buttons belong to the frame that just ended */
-        _guns_vblank_in();
-
         /* Stopped (smpc_peripheral_intback_enable): no INTBACK, and a pending one is left to its own end, or to
          * _intback_vblank's drop once the INTBACK is on again. Deferred: the program issues it
-         * (smpc_peripheral_intback_issue). */
+         * (smpc_peripheral_intback_issue). Not due: the program's frame goes on (smpc_peripheral_intback_t's due). */
+        const bool goes = _blank.intback_on && !_blank.intback_deferred;
+
+        _blank.intback_here = !goes || (_blank.due == NULL) || _blank.due();
+
+        /* The guns: their latch and buttons belong to the frame that just ended. After the due callback, which sees the
+         * guns as the VBLANK-IN before left them, as it does the INTBACK's peripherals */
+        _guns_vblank_in();
+
         if (queued) {
                 return _blank.vblank_ins;
         }
 
-        if (!_blank.intback_on || _blank.intback_deferred) {
+        if (!goes || !_blank.intback_here) {
                 return 0;
         }
 
@@ -425,6 +468,16 @@ __smpc_peripheral_vblank_in(uint16_t vblank_in_frc)
         if (__smpc_smc_queued() || _blank.steady || ((_blank.guns_found | _blank.iosel) != 0) ||
             !_blank.intback_on || _blank.intback_deferred) {
                 return _vblank_in_whole(vblank_in_frc);
+        }
+
+        /* Not due: see _vblank_in_whole */
+        if (_blank.due != NULL) {
+                const bool here = _blank.due();
+
+                _blank.intback_here = here;
+                if (!here) {
+                        return 0;
+                }
         }
 
         if (_blank.intback_after) {
@@ -473,7 +526,7 @@ __smpc_peripheral_vblank_in_after(uint32_t field)
                 cpu_intc_mask_set(queue_level);
         }
 
-        if (!_blank.intback_on || _blank.intback_deferred) {
+        if (!_blank.intback_on || _blank.intback_deferred || !_blank.intback_here) {
                 return;
         }
 
@@ -583,7 +636,7 @@ _intback_vblank(void)
         }
 
         // SF (taken above), then the parameters, then the command (ST-169 section 2.2, as smpc_smc_send does).
-        const uint8_t ireg0 = _ireg0 | (_status_wanted ? IREG0_STATUS : 0);
+        const uint8_t ireg0 = _ireg0 | ((_status_wanted || _status_every) ? IREG0_STATUS : 0);
 
         _status_wanted = false;
         MEMORY_WRITE(8, IREG(0), ireg0);
@@ -958,6 +1011,7 @@ _system_manager_handler(void)
 
         /* A complete result the program hasn't processed is in the other buffer (#423) */
         uint8_t * const to = &_oreg_buf[_oreg_fill][offset];
+        const bool status = (offset == 0) && _oreg_status[_oreg_fill];
         const uint8_t sr = MEMORY_READ(8, SMPC(SR));
         const bool last = ((sr & SR_PERIPHERAL_DATA) != 0) && ((sr & NPE) == 0);
 
@@ -967,7 +1021,7 @@ _system_manager_handler(void)
         /* A batch past the buffer's end is left unread: only with a buffer sized for no multitap, and more on the ports
          * than it takes (#919) */
         if ((offset + SMPC_OREGS) <= _oreg_size) {
-                if ((offset == 0) && _oreg_status[_oreg_fill]) {
+                if (status) {
                         _oregs_status_read(to);
                 } else if (last && (offset == SMPC_OREGS)) {
                         _oregs_peripherals_read(to, _oreg_ireg1[_oreg_fill]);
@@ -1011,6 +1065,10 @@ _system_manager_handler(void)
         }
 
         cpu_intc_mask_set(level);
+
+        if (status && (_intback_status_ready != NULL)) {
+                _intback_status_ready(to);
+        }
 
         if (complete && (_intback_complete != NULL)) {
                 _intback_complete();
@@ -1087,12 +1145,101 @@ _gun_leave(uint32_t port_idx)
         }
 }
 
+/* A port's gun as this V-blank finds it: the buttons, and the shot of the frame that ended if it was its turn */
+static void
+_gun_read(uint32_t port_idx, bool turn, bool latched, uint16_t hcnt, uint16_t vcnt)
+{
+        smpc_peripheral_gun_t * const gun = &_guns[port_idx];
+        const uint8_t pdr = MEMORY_READ(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2));
+
+        //? Neither button's level is stated in the bulletin: 0 when pressed, as every pad on this port.
+        gun->trigger = (pdr & GUN_LINE_TRIGGER) == 0;
+        gun->start = (pdr & GUN_LINE_START) == 0;
+        gun->latched = latched && turn;
+
+        if (turn) {
+                gun->seen = latched;
+        }
+        if (gun->latched) {
+                gun->hcnt = hcnt;
+                gun->vcnt = vcnt;
+        }
+}
+
+/* EXLE for the next frame: the one gun's port, or one at a time when both have one ("2 Player Mode": odd and even
+ * frames) */
+static void
+_guns_arm(uint8_t ports)
+{
+        if (ports == GUN_PORTS_BOTH) {
+                _gun_turn ^= 1;
+        } else {
+                _gun_turn = ((ports & 1) != 0) ? 0 : 1;
+        }
+
+        _exle = 1 << _gun_turn;
+        __smpc_port_guns_exle(_exle);
+}
+
+/* The guns of the ports the program made direct (smpc_peripheral_guns_auto_set(false), #948): their pins are only read,
+ * and only with the INTBACK on. A direct port isn't in the INTBACK, so its status is still the one from before. */
+static void
+_guns_program_vblank_in(void)
+{
+        const uint8_t direct = __smpc_port_direct();
+        uint8_t ports = 0;
+        uint8_t found = 0;
+
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                const bool stunner = (__smpc_peripheral_ports[port_idx].status == PORT_STATUS_STUNNER);
+                const bool gun = stunner && _blank.intback_on && ((direct & (1 << port_idx)) != 0);
+
+                if (gun && !_guns[port_idx].connected) {
+                        memset(&_guns[port_idx], 0, sizeof(_guns[port_idx]));
+                }
+                _guns[port_idx].connected = gun;
+                ports |= gun ? (1 << port_idx) : 0;
+                found |= stunner ? (1 << port_idx) : 0;
+        }
+
+        /* Looked at every VBLANK-IN until a collection shows something else, or nothing, in the port */
+        _blank.guns_found = found;
+
+        const uint8_t exle_was = _exle;
+
+        if (exle_was != 0) {
+                _exle = 0;
+                __smpc_port_guns_exle(_exle);
+        }
+
+        if (ports == 0) {
+                return;
+        }
+
+        uint16_t hcnt = 0;
+        uint16_t vcnt = 0;
+        const bool latched = vdp2_tvmd_external_latch_get(&hcnt, &vcnt);
+
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                if ((ports & (1 << port_idx)) != 0) {
+                        _gun_read(port_idx, (exle_was & (1 << port_idx)) != 0, latched, hcnt, vcnt);
+                }
+        }
+
+        _guns_arm(ports);
+}
+
 /* Each V-blank: the shot of the frame that ended (one latch for both ports, so it is the port whose EXLE was on),
  * the buttons, and the ID check, which the bulletin asks for in the V-blank; then EXLE for the next frame, one
  * port at a time when both have a gun ("2 Player Mode": odd and even frames). */
 static void
 _guns_vblank_in(void)
 {
+        if (!_guns_auto) {
+                _guns_program_vblank_in();
+                return;
+        }
+
         const uint8_t found = _blank.guns_found;
         _blank.guns_found = 0;
 
@@ -1106,8 +1253,8 @@ _guns_vblank_in(void)
                 return;
         }
 
-        uint16_t hcnt;
-        uint16_t vcnt;
+        uint16_t hcnt = 0;
+        uint16_t vcnt = 0;
         const bool latched = vdp2_tvmd_external_latch_get(&hcnt, &vcnt);
         const uint8_t exle_was = _exle;
 
@@ -1120,18 +1267,7 @@ _guns_vblank_in(void)
                         continue;
                 }
 
-                smpc_peripheral_gun_t * const gun = &_guns[port_idx];
-                const uint8_t pdr = MEMORY_READ(8, (port_idx == 0) ? SMPC(PDR1) : SMPC(PDR2));
-
-                //? Neither button's level is stated in the bulletin: 0 when pressed, as every pad on this port.
-                gun->trigger = (pdr & GUN_LINE_TRIGGER) == 0;
-                gun->start = (pdr & GUN_LINE_START) == 0;
-                gun->latched = latched && ((exle_was & (1 << port_idx)) != 0);
-
-                if (gun->latched) {
-                        gun->hcnt = hcnt;
-                        gun->vcnt = vcnt;
-                }
+                _gun_read(port_idx, (exle_was & (1 << port_idx)) != 0, latched, hcnt, vcnt);
 
                 if (_gun_id(port_idx) != MD_ID_STUNNER) {
                         _gun_leave(port_idx);
@@ -1142,14 +1278,7 @@ _guns_vblank_in(void)
                 return;
         }
 
-        if (_blank.iosel == GUN_PORTS_BOTH) {
-                _gun_turn ^= 1;
-        } else {
-                _gun_turn = ((_blank.iosel & 1) != 0) ? 0 : 1;
-        }
-
-        _exle = 1 << _gun_turn;
-        __smpc_port_guns_exle(_exle);
+        _guns_arm(_blank.iosel);
 }
 
 /* The SMPC's clock as the newest complete INTBACK gave it (OREG1-7, ST-169-R1 p.39), whether or not the program has

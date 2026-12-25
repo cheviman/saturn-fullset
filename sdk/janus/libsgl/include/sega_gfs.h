@@ -732,11 +732,12 @@ extern void GFS_GetFileSize(GfsHn, int32_t *, int32_t *, int32_t *);
 /**
  * Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at
  * 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is
- * how many files the program may open, 1 to 24; of 4, 3 are open at once. The folder is read by Janus's
+ * how many files can be open at once, 1 to 24; GFS_Load needs one of them while it works. The folder is read by Janus's
  * cdfs_filelist_walk_all.
  *
  * @return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24,
- * GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDRD when the disc can't be read.
+ * GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDOPEN with the drive's door open, GFS_ERR_CDRD when the
+ * disc can't be read.
  *
  * ### Example
  * @code{.c}
@@ -765,8 +766,10 @@ extern bool GFS_IsEof(GfsHn);
  * file's place, the sector of 2048 bytes to start from, where the bytes go and how many at most. Nothing past the
  * file's end is written. The bytes come through Janus's cd_block_sectors_read.
  *
- * @return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_OFS
- * for a sector outside the file, GFS_ERR_CDRD when the disc can't be read.
+ * @return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place,
+ * GFS_ERR_NOHNDL with as many files open as GFS_Init's number, GFS_ERR_OFS for a sector outside the file (after it one
+ * file less can be open, as SGL's), GFS_ERR_CDOPEN with the drive's door open, GFS_ERR_CDRD when the disc can't be
+ * read.
  *
  * ### Example
  * @code{.c}

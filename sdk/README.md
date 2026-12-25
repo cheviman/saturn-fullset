@@ -4555,8 +4555,8 @@ A V-blank-in callback that lasts past the V-blank-out delays that interrupt and 
 SCU's IMS by the BIOS's trampoline, it waits in IST until the handler ends. [`tests/vblank_late`](tests/vblank_late)
 holds each of Janus's V-blank-in callbacks until some 8 lines into the display, in 60 fields, and counts as many
 V-blank-outs as V-blank-ins. What loses one is a 0 written to its IST bit meanwhile, which its two controls do:
-`vdp_frame`'s `after_ist` at 0080, SGL's own write after `slIntFunction`'s function, and `scu_ic_status_chg` as it was,
-a read of IST and then the write.
+`vdp_frame`'s `after_ist` at 0080 and `scu_ic_status_chg` as it was, a read of IST and then the write. With
+`vdp_frame`'s `after_pass` the V-blank-out is let through at the callback's end (#1045), and the same 0080 loses none.
 
 ```
 python3 sdk/tests/vblank_late.py build/sdk
@@ -4923,11 +4923,21 @@ to 4 wait, and the VBLANK-IN handler sends one a field, 300 us in, and then that
 18). The ports are `smpc/port.h` (#932): a port's seven pins, their directions, who drives it and its latch of the
 VDP2's counters. A port the program took is asked for in 0-byte mode, so the INTBACK leaves it alone. What an INTBACK
 brought is whole when `smpc_peripheral_intback_t`'s `complete` is called, with the SMPC's status too after
-`smpc_peripheral_intback_status_request`. libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are
-these, and [`tests/sgl_smpc`](tests/sgl_smpc) checks them through it, each register access against the record.
+`smpc_peripheral_intback_status_request`.
+
+A program that needs more asks for it (#948): `smpc_smc_queue_config_set` gives the queue memory of the program's and
+sends all of it in one VBLANK-IN; `smpc_peripheral_intback_t`'s `due` is asked at each VBLANK-IN whether its INTBACK goes
+out, so a program of 2 fields a frame can have one a frame, and its `status_ready` gets the status as soon as it
+comes; `smpc_peripheral_intback_status_every_set` asks for the status every time; and with
+`smpc_peripheral_guns_auto_set(false)` the program puts a Virtua Gun's port in direct mode itself.
+
+libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are these.
+[`tests/sgl_smpc`](tests/sgl_smpc) checks each register access of a call against the record, and
+[`tests/sgl_entries`](tests/sgl_entries) the entries and the status at each slSynch and the commands of each frame.
 
 ```
 python3 sdk/tests/sgl_smpc.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
+python3 sdk/tests/sgl_entries.py build/sdk --emulator <chevoz_headless> --bios us --bios-dir <folder>
 ```
 
 A program's SMPC command and the INTBACK Janus sends at VBLANK-IN don't meet (#556): `smpc_smc_*_call` reads SF at 0

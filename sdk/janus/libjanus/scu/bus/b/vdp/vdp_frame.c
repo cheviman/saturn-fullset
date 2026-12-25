@@ -2,7 +2,7 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
@@ -10,6 +10,7 @@
  *                  24-12-2026 (0.5.0: the transfer's tables kept from one V-blank-in to the next, #1001)
  *                  24-12-2026 (0.6.0: regs_each, the registers of a program that ends no frame, #933)
  *                  25-12-2026 (0.7.0: the rotation tables only with a rotation screen on, #1041)
+ *                  25-12-2026 (0.8.0: after_pass, and the callback's IST written at the handler's mask, #1045)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -89,6 +90,7 @@ vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
         .regs_each       = false,
         .rotation        = VDP_FRAME_ROTATION_WITH_REGS,
         .after_mask      = VDP_FRAME_MASK_KEEP,
+        .after_pass      = SCU_IC_MASK_NONE,
         .after_ist_write = false,
         .after_ist       = 0,
         .fbcr_write      = false,
@@ -455,18 +457,29 @@ _frame_vblank_in_after(void *work)
     }
 
     const uint8_t mask = cpu_intc_mask_get();
+    const uint8_t after_mask = (frame->after_mask != VDP_FRAME_MASK_KEEP) ? frame->after_mask : mask;
 
-    if (frame->after_mask != VDP_FRAME_MASK_KEEP) {
-        cpu_intc_mask_set(frame->after_mask);
-    }
+    cpu_intc_mask_set(after_mask);
 
     handler(frame->after_work);
+
+    /* IMS before IST: the SCU passes a request that waited to the CPU at the IMS write that unmasks it, and one the CPU
+     * has is not taken back by the IST write (#780, #1006). Both at the handler's mask, so nothing comes between them */
+    cpu_intc_mask_set(mask);
+
+    if (frame->after_pass != SCU_IC_MASK_NONE) {
+        scu_ic_mask_chg(SCU_IC_MASK_ALL & ~(scu_ic_mask_t)frame->after_pass, SCU_IC_MASK_NONE);
+    }
 
     if (frame->after_ist_write) {
         scu_ic_status_set(frame->after_ist);
     }
 
-    cpu_intc_mask_set(mask);
+    if (frame->after_pass != SCU_IC_MASK_NONE) {
+        /* Taken here, before the rest of the handler */
+        cpu_intc_mask_set(after_mask);
+        cpu_intc_mask_set(mask);
+    }
 }
 
 static void

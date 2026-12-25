@@ -6,9 +6,10 @@
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
 #               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
 #               the clock change's order (#514).
-# Version:      0.10.0
+# Version:      0.11.0
 # Created:      28-11-2026
-# Modified:     24-12-2026 (0.10.0: the smpc control, #486),
+# Modified:     25-12-2026 (0.11.0: the intf_early and intf_pass controls, intf_ist gone, #1045),
+#               24-12-2026 (0.10.0: the smpc control, #486),
 #               16-12-2026 (0.9.1: frames counted from power on with the console drive's boot, #832),
 #               07-12-2026 (0.7.0: the order control, #514)
 #               08-12-2026 (0.8.0: slIntFunction's discs from records/intf.txt and their two controls, #547)
@@ -37,7 +38,7 @@ add_subdirectory("${SATURN_SDK}" sdk)
 # word libsgl leaves (SGL_SYSTEM_CONTROL_WHOLE, main.c), word one word more than system.md's (SGL_SYSTEM_CONTROL_WORD,
 # #350). Empty, the default, is the test itself.
 set(SGL_SYSTEM_CONTROL "" CACHE STRING
-	"a control: twice, empty (#362), whole, word (#319), order (#514), tvmd (#568), intback, smpc (#486), intf_once, intf_null, intf_ist (#547), or nothing")
+	"a control: twice, empty (#362), whole, word (#319), order (#514), tvmd (#568), intback, smpc (#486), intf_once, intf_null (#547), intf_early, intf_pass (#1045), or nothing")
 if(SGL_SYSTEM_CONTROL MATCHES "^intf_")
 	# slIntFunction's controls change only the intf discs, below.
 	set(_control "")
@@ -60,7 +61,7 @@ elseif(SGL_SYSTEM_CONTROL STREQUAL "smpc")
 elseif(SGL_SYSTEM_CONTROL STREQUAL "")
 	set(_control "")
 else()
-	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order, tvmd, intback, smpc, intf_once, intf_null, intf_ist or nothing, not "
+	message(FATAL_ERROR "SGL_SYSTEM_CONTROL: twice, empty, whole, word, order, tvmd, intback, smpc, intf_once, intf_null, intf_early, intf_pass or nothing, not "
 		"'${SGL_SYSTEM_CONTROL}'")
 endif()
 
@@ -68,8 +69,9 @@ endif()
 # sgl_system.py gives the folder of the header it writes from the record (SGL_SYSTEM_INTF_DIR) and how many runs it
 # has (SGL_SYSTEM_INTF_RUNS). Its controls link a copy of libsgl's system.c changed at configure time, as
 # sgl_list_late's are (a system.c without the text stops the configure): intf_once calls the function once less (not
-# the first time), intf_null still calls the last one after slIntFunction(NULL), intf_ist doesn't write the SCU's IST
-# after the function (system.md's 0080). All three must fail.
+# the first time), intf_null still calls the last one after slIntFunction(NULL), intf_early doesn't clear the one given
+# before slInitSystem, intf_pass doesn't let a V-blank-out that came during the function through at its end (#1045).
+# All four must fail.
 set(SGL_SYSTEM_INTF_DIR "" CACHE PATH "the folder of sgl_system.py's intf_runs.h, or nothing")
 set(SGL_SYSTEM_INTF_RUNS "0" CACHE STRING "how many runs intf_runs.h has")
 if(SGL_SYSTEM_INTF_DIR)
@@ -83,15 +85,25 @@ if(SGL_SYSTEM_INTF_DIR)
 			"\t_sgl_int_function = function;\n\tvdp_frame_after_set(&_sgl_frame, (function != NULL) ? _sgl_int_function_call : NULL, NULL);\n")
 		set(_intf_null_to
 			"\tif (function != NULL) { /* intf_null */\n\t\t_sgl_int_function = function;\n\t\tvdp_frame_after_set(&_sgl_frame, _sgl_int_function_call, NULL);\n\t}\n")
-		set(_intf_ist_from "\t_sgl_frame.after_ist_write = true;\n")
-		set(_intf_ist_to "\t_sgl_frame.after_ist_write = false; /* intf_ist */\n")
-		file(READ "${_libsgl}/system.c" _system)
-		string(FIND "${_system}" "${_${SGL_SYSTEM_CONTROL}_from}" _at)
-		if(_at EQUAL -1)
-			message(FATAL_ERROR "${SGL_SYSTEM_CONTROL}: ${_libsgl}/system.c has no text to change")
-		endif()
+		# The frame's options are set again by slInitSystem, so the function has to be given back after them.
+		set(_intf_early_from "\tslIntFunction(NULL);\n\n")
+		set(_intf_early_to "\tvoid (* const early)(void) = _sgl_int_function; /* intf_early */\n\n")
+		set(_intf_early_then_from "\tsmpc_peripheral_intback_set(&_sgl_intback);\n")
+		set(_intf_early_then_to "\tslIntFunction(early);\n")
+		set(_intf_pass_from "\t_sgl_frame.after_pass = SGL_INTF_PASS;\n")
+		set(_intf_pass_to "\t_sgl_frame.after_pass = SCU_IC_MASK_NONE; /* intf_pass */\n")
+		file(READ "${_libsgl}/system.c" _changed)
+		foreach(_part IN ITEMS "${SGL_SYSTEM_CONTROL}" "${SGL_SYSTEM_CONTROL}_then")
+			if(NOT DEFINED _${_part}_from)
+				continue()
+			endif()
+			string(FIND "${_changed}" "${_${_part}_from}" _at)
+			if(_at EQUAL -1)
+				message(FATAL_ERROR "${_part}: ${_libsgl}/system.c has no text to change")
+			endif()
+			string(REPLACE "${_${_part}_from}" "${_${_part}_to}" _changed "${_changed}")
+		endforeach()
 		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_libsgl}/system.c")
-		string(REPLACE "${_${SGL_SYSTEM_CONTROL}_from}" "${_${SGL_SYSTEM_CONTROL}_to}" _changed "${_system}")
 		# file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
 		set(_intf_system "${CMAKE_CURRENT_BINARY_DIR}/system_${SGL_SYSTEM_CONTROL}.c")
 		file(CONFIGURE OUTPUT "${_intf_system}" CONTENT "${_changed}" @ONLY NEWLINE_STYLE UNIX)

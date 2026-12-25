@@ -883,6 +883,16 @@ typedef struct smpc_peripheral_intback {
         /// is doing: smpc_peripheral_process() from it, and only from it (#932). Not with
         /// smpc_peripheral_steady_set(): the collection it gives is then the field before's.
         void (*complete)(void);
+        /// @brief Asked at each VBLANK-IN whether its INTBACK goes out, from the handler, before the callbacks; NULL for
+        /// one at every VBLANK-IN. For a program whose frame lasts several fields and that wants one reading a frame,
+        /// so that a button pressed since the last one is new in one frame and not lost between two (#948). The
+        /// collection of the INTBACK before is whole by then: smpc_peripheral_process() may take it here, and the guns are
+        /// as the VBLANK-IN before left them. Not asked with the INTBACK off or deferred.
+        bool (*due)(void);
+        /// @brief Called as soon as the SMPC's status arrives, in an INTBACK that asked for it, from the SMPC's interrupt
+        /// handler (level 8, some 300 us after the INTBACK, still in the V blank with the default window); NULL for none.
+        /// smpc_peripheral_process() gives the same bytes once the whole collection is in, in the display (#948).
+        void (*status_ready)(const uint8_t *oregs);
 } smpc_peripheral_intback_t;
 
 /// @brief The bytes of the SMPC's status an INTBACK returns: OREG0 to OREG15 (ST-169-R1 p.38 to 41).
@@ -976,6 +986,17 @@ extern void smpc_peripheral_steady_set(bool on);
 /// smpc_peripheral_intback_status_request(); // the clock with the next V-blank-in's INTBACK
 /// @endcode
 extern void smpc_peripheral_intback_status_request(void);
+
+/// @brief Every INTBACK from the next one on asks for the SMPC's status too (true), or only those
+/// smpc_peripheral_intback_t's status or smpc_peripheral_intback_status_request() ask for (false, Janus's own). It lasts
+/// across smpc_peripheral_intback_set() (#948).
+/// @param every true for the status in every one.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_peripheral_intback_status_every_set(true); // a clock on the screen
+/// @endcode
+extern void smpc_peripheral_intback_status_every_set(bool every);
 
 /// @brief The SMPC's status as the last processed INTBACK that asked for it returned it (smpc_peripheral_process()).
 /// @param[out] status Its bytes; left as they were when there is none.
@@ -1176,7 +1197,28 @@ typedef struct smpc_peripheral_gun {
         uint16_t hcnt;  /* HCNT and VCNT of the last shot, 10 bits each (ST-058-R2): in normal */
         /// @brief Vertical counter (VCNT) latched by VDP2 when the gun saw the beam, 10 bits.
         uint16_t vcnt;  /* resolution the dot is hcnt >> 1. Each game calibrates them (bulletin) */
+        /// @brief True when the gun saw the beam in the last frame whose shot was this port's, whichever VBLANK-IN closed
+        /// it: with a gun on each port that is every other one, where latched is false for the port whose turn it wasn't.
+        bool seen;
 } smpc_peripheral_gun_t;
+
+/// @brief Who puts a port with a Virtua Gun in SH-2 direct mode: Janus, as soon as a collection shows one (true, its own),
+/// or the program (false), with smpc_port_direct_set() and vdp2_tvmd_external_latch_set() (#948).
+/// @details With false a port whose last status was the Stunner's reads as nothing connected until the program makes it
+/// direct; from then on, with the INTBACK on (smpc_peripheral_intback_enable()), each VBLANK-IN reads its gun for
+/// smpc_peripheral_gun_get(), and EXLE goes to one port a frame, as with true. The port's pins (PDR and DDR) are the
+/// program's: Janus only reads them, does no ID check, and leaves the port direct until the program puts it back. For a
+/// program that does the bulletin's steps itself.
+/// @param janus true for Janus.
+///
+/// ### Example
+/// @code{.c}
+/// smpc_peripheral_guns_auto_set(false);
+/// // when smpc_peripheral_raw_port(1)->status == PORT_STATUS_STUNNER
+/// vdp2_tvmd_external_latch_set(true);
+/// smpc_port_direct_set(1, true);
+/// @endcode
+extern void smpc_peripheral_guns_auto_set(bool janus);
 
 // The gun on port 1 or 2 as the last VBLANK-IN read it, or NULL when the port has none. VBLANK-IN's handler
 // rewrites it: copy it with that interrupt masked, as input_update() does, to have one frame's fields.

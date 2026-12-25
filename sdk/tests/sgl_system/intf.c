@@ -2,15 +2,19 @@
  *    Name:         intf.c
  *    Description:  libsgl's slIntFunction against spec/sgl/records/intf.txt (#547): the record's program, one run a
  *                  disc, which sgl_system.py runs on the native and judges by what it prints
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     25-12-2026 (0.2.0: a function given before slInitSystem, and a step longer than the FRT's 16 bits,
+ *                              #1045)
  *    Author:       Sebastian Toyos
  *
  *    As the record's program: slInitSystem with the run's third argument, then slIntFunction with a short function
  *    for 6 slSynch ("quick"), a longer one for 6 ("mid"), another for 6 ("long"), then NULL for 3, printing after
  *    each step the calls its function counted. The function reads the SCU's version register at its start and at
  *    its end, and the program the SCU's PPAF between steps, the record's marks, so the native's --events shows them.
+ *
+ *    Before slInitSystem it gives slIntFunction another function, which SGL loses (system.md, slIntFunction, #562):
+ *    "start" is printed only if it was never called, in slInitSystem or in the 8 slSynch after it.
  *
  *    The record's functions loop LOOPS_MID and LOOPS_LONG turns of Sega's compiled code; a turn of ours isn't one of
  *    theirs, so here a function lasts what the record measured from its start mark to its end mark (INTF_MID_CYCLES
@@ -38,6 +42,8 @@
 /* The steps' slSynch (records/intf.txt's head). */
 #define TEST_STEP_SYNCHS	6
 #define TEST_NULL_SYNCHS	3
+/* The slSynch after slInitSystem in which the function given before it isn't called (system.md). */
+#define TEST_EARLY_SYNCHS	8
 
 /* The marks (records/intf.txt's head): the SCU's version register, VER at 25FE00C8H, in the function, and PPAF at
  * 25FE0080H between steps (SCU User's Manual, the register map; Janus's scu/map.h). */
@@ -56,7 +62,11 @@
 #define TEST_LINES_BYTES	256
 #define TEST_LINE_BYTES		48
 
+/* The most the FRT's 16 bits are waited for at once: half of them. */
+#define TEST_TICKS_MAX		0x8000
+
 static volatile uint32_t _calls;
+static volatile uint32_t _early_calls;
 static char _lines[TEST_LINES_BYTES] __aligned(2);
 static uint32_t _lines_used;
 
@@ -76,12 +86,24 @@ _print(const char *line)
 	}
 }
 
-/* Until the FRT has counted ticks from start (its 16 bits wrap: the record's longest, 121115 cycles, is 15140). */
+/* Until the FRT has counted ticks from start: its 16 bits wrap, and the record's longest, 807222 cycles, is 100902. */
 static void
 _wait_from(uint16_t start, uint32_t ticks)
 {
+	while (ticks > TEST_TICKS_MAX) {
+		while ((uint16_t)(cpu_frt_count_get() - start) < TEST_TICKS_MAX) {
+		}
+		start = (uint16_t)(start + TEST_TICKS_MAX);
+		ticks -= TEST_TICKS_MAX;
+	}
 	while ((uint16_t)(cpu_frt_count_get() - start) < ticks) {
 	}
+}
+
+static void
+_early(void)
+{
+	_early_calls++;
 }
 
 static void
@@ -138,8 +160,12 @@ main(void)
 {
 	const intf_run_t * const run = &intf_runs[INTF_RUN];
 
+	slIntFunction(_early);
 	slInitSystem(TEST_TV_320X224, NULL, run->frames);
-	_print("start");
+	for (uint32_t k = 0; k < TEST_EARLY_SYNCHS; k++) {
+		slSynch();
+	}
+	_print((_early_calls == 0) ? "start" : "the function given before slInitSystem was called");
 	_step("quick", _quick, TEST_STEP_SYNCHS);
 	_step("mid", _mid, TEST_STEP_SYNCHS);
 	_step("long", _long, TEST_STEP_SYNCHS);

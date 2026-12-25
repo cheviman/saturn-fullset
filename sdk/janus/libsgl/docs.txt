@@ -979,9 +979,9 @@ GFS_GetFileSize(file, arg1, arg2, arg3);
 @endcode
 
 @@ GFS_Init
-Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is how many files the program may open, 1 to 24; of 4, 3 are open at once. The folder is read by Janus's cdfs_filelist_walk_all.
+Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is how many files can be open at once, 1 to 24; GFS_Load needs one of them while it works. The folder is read by Janus's cdfs_filelist_walk_all.
 
-@return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24, GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDRD when the disc can't be read.
+@return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24, GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDOPEN with the drive's door open, GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
@@ -1006,7 +1006,7 @@ bool result = GFS_IsEof(file);
 @@ GFS_Load
 Reads a file of the folder in use into memory, whole sectors in one Play, waiting for them: the arguments are the file's place, the sector of 2048 bytes to start from, where the bytes go and how many at most. Nothing past the file's end is written. The bytes come through Janus's cd_block_sectors_read.
 
-@return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_OFS for a sector outside the file, GFS_ERR_CDRD when the disc can't be read.
+@return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_NOHNDL with as many files open as GFS_Init's number, GFS_ERR_OFS for a sector outside the file (after it one file less can be open, as SGL's), GFS_ERR_CDOPEN with the drive's door open, GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
@@ -3119,10 +3119,10 @@ An EVENT *[] defined by the program; event.c passes it to libtask as the event e
 A WORK *[] defined by the program; event.c passes it to libtask as the work block stack, with WorkCount tracking how many are free and MaxWorks the total capacity.
 
 @@ Smpc_Peripheral
-The peripherals, 30 entries that each frame's INTBACK fills: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral in the port itself is the port's first entry, and a multitap's connector n the nth. An entry with nothing connected has the id PER_ID_NotConnect and every button released.
+The peripherals, 30 entries: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral in the port itself is the port's first entry, and a multitap's connector n the nth. Each slSynch interval has one INTBACK, and the entries change once in it, so a program that looks at them once for each slSynch sees every push once. data, push and pull are 0 for "yes": data for a button that is down, push only in the first reading that finds it down and pull in the first that finds it up. An entry with nothing connected has the id PER_ID_NotConnect and the three released. A mouse's x and y are sums of its movements, which only the program puts back to 0, and its buttons are at A, B, C and START's bits. A Virtua Gun's x and y are the HCNT and VCNT it latched, 0 when it saw no light, on a port the program reads (slSetPortSelect1).
 
 @@ Smpc_Status
-The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of battery-backed memory. slInitSystem asks for it once, and slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) again.
+The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of battery-backed memory. slInitSystem asks for it once, and after slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) every INTBACK fills it, until SMPC_GETPER.
 
 @@ SortList
 A pointer the program defines and libsgl reads, to the sort list SGL's draw list sends to the SCU. list.c writes its address into the draw list's end-of-list entry and uses it as the transfer table for the SCU's indirect DMA.
@@ -3245,7 +3245,7 @@ The size in bytes of one WORK entry, defined by the program and read by libsgl. 
 A pointer libsgl defines, to the Z buffer SGL's draw list uses for depth. list.c writes its address into the draw list's end-of-list entry and workarea.c initialises it from _sgl_zbuffer.
 
 @@ DMA_ScuMemCopy
-Copies size bytes from src to dst through the SCU's DMA at SGL_SCU_DMA_LEVEL and waits for the transfer to finish. Goes to Janus's scu_dma_transfer() and scu_dma_transfer_wait().
+Copies a block of memory with the SCU's DMA, level 0. The first argument is the destination, the second the source, and the third the size in bytes. It returns without waiting for the end and purges nothing: a program that reads the destination through the cache waits (scu_dma_transfer_wait()) and purges it. The SCU copies nothing from work RAM-H to itself. Goes to Janus's scu_dma_transfer().
 
 ### Example
 @code{.c}
@@ -3573,7 +3573,7 @@ slCurRpara(0);
 @endcode
 
 @@ slDMACopy
-Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination, and the third the size in bytes. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Sizes 0 and sizes above twice SGL_VDP2_VRAM_BYTES are ignored and return without transferring.
+Copies a block of memory with a DMA channel. The first argument is the source address, the second the destination, and the third the size in bytes. Any count of bytes is copied whole. The whole cache is purged at the call, so what the program reads after slDMAWait() is the copy. Goes to Janus's cpu_dmac_transfer() on SGL's DMA channel. Size 0 and sizes above twice SGL_VDP2_VRAM_BYTES are ignored.
 
 ### Example
 @code{.c}
@@ -3792,7 +3792,7 @@ slIntBackCancel();
 @endcode
 
 @@ slIntFunction
-Sets the function to call during the interrupt handler. Passing NULL leaves no function. The call is made under the interrupt mask so no V-blank-in calls the handler without its function. Goes to Janus's cpu_intc_mask_get/set() and vdp_frame_after_set() on libsgl's frame.
+Sets the function called at every V-blank-in, whether the program calls slSynch or not, with the CPU's interrupt mask at 0. Another call replaces it, and NULL leaves none. slInitSystem clears it: call it after. A function may last past the V-blank-out, whose work is done at its end, but not a whole field. Goes to Janus's cpu_intc_mask_get/set() and vdp_frame_after_set() on libsgl's frame.
 
 ### Example
 @code{.c}
@@ -4167,8 +4167,19 @@ FIXED light[3] = { 0, -0x10000, 0 };
 slPutPolygonX(&xmodel, light);
 @endcode
 
+@@ slRandom
+Gives a pseudorandom number from 0 to 1.0, both ends in, by the generator libsgl's draw list and slSynch step too, so the row a program gets depends on how many slSynch it makes: libgamemath's lcg_unit_next (the C standard's multiplier and increment, 32 bits).
+
+@return The number, a 16.16 fixed-point value from 0 to 00010000H.
+
+### Example
+@code{.c}
+// 0 to 9, and 10 when slRandom gives 1.0
+int32_t number = (slRandom() * 10) >> 16;
+@endcode
+
 @@ slRequestCommand
-Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call. SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
+Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next frame's INTBACK, after the ones asked for before it, up to 31 at once (Janus's smpc_smc_queue), and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call. SMPC_GETSTS has every INTBACK from then on bring Smpc_Status too, SMPC_GETPER the peripherals alone again, and either starts the INTBACK after slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
 
 @return True when it was refused, and nothing is sent; false when it was taken.
 

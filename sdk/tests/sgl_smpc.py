@@ -3,9 +3,9 @@
 Name:         sgl_smpc.py
 Description:  The port functions and slRequestCommand on libsgl write the SMPC's registers and return what
               spec/sgl/records/smpc_ports.txt says, and Smpc_Peripheral and Smpc_Status hold what is connected (#932)
-Version:      0.1.0
+Version:      0.2.0
 Created:      21-12-2026
-Modified:     21-12-2026
+Modified:     25-12-2026 (0.2.0: the mouse's entry as SGL's, #948)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_smpc.py <build> [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -19,12 +19,14 @@ each: the register accesses during the call, what it returned, and COMREG in the
 INTBACK goes on and when a command queued for the next V-blank is sent. slRequestCommand's lines are one program, but
 those whose command stops the machine or a CPU, one each.
 
-Left out by name, both //? in libsgl's smpc.c: SGL's EXLE 01 in every frame with a port in direct mode, whose purpose
-isn't known, and commands 15 and 16, whose parameters the record doesn't give.
+Left out by name, both stated differences (docs/decisions.md, #948): SGL's EXLE 01 in every frame with a port in direct
+mode, a gun's latch, which here is written only with a gun there; and commands 15 and 16, SMPC_SETMEM and SMPC_SETTIM,
+which are refused.
 
-The peripherals' part has no record: the pads, the mouse and the analog pad are put in the native's ports by --input, and
-the data is the peripheral's own bytes (Sega's SMPC manual ST-169-R1, 3.4's formats); the mouse's buttons are where
-SaturnRingLib reads them. The status's date must be one whose week day is right, and SMEM what --smem gave.
+The peripherals' part is what a program sees with several at once (records/smpc_entries.txt's rules, which
+sgl_entries.py checks slSynch by slSynch): the pads, the mouse and the analog pad are put in the native's ports by
+--input, and the data is the peripheral's own bytes (Sega's SMPC manual ST-169-R1, 3.4's formats). The status's date
+must be one whose week day is right, and SMEM what --smem gave.
 
 Thirteen more discs are the controls, each without one of the functions or variables: its lines must fail.
 """
@@ -62,8 +64,13 @@ VOID = ("slSetPortData1", "slSetPortData2")
 
 # slRequestCommand's commands that stop the machine or a CPU: SSHON, SSHOFF, SYSRES and NMIREQ.
 STOPS = (1, 2, 7, 10)
-# SETSMEM and SETTIME, whose parameters the record doesn't give (smpc.c).
+# SETSMEM and SETTIME, which libsgl refuses (smpc.c).
 UNKNOWN = (15, 16)
+
+# What each reading of the mouse adds to its entry's x and y: x + 20 - 256 and y - 7 (peripheral.md: the native sends -20
+# as sign and size, and SGL reads two's complement). The first the program says may already hold a few.
+MOUSE_LINE = re.compile(r"entry 15 id E3 data A3FF bytes (\w\w) (\w\w) (\w\w) (\w\w)")
+MOUSE_X, MOUSE_Y = 20 - 256, -7
 
 SMEM = "12345678"
 # What is plugged in and pressed, by frame.
@@ -74,14 +81,14 @@ INPUT = (
 		"peripheral1_3": "pad", "pad1_3a": 0xFF, "pad1_3b": 0xBF,
 		"peripheral2": "pad3d", "pad2a": 0xFF, "pad2b": 0xF7, "an2x": 0x20, "an2y": 0xC0, "an2r": 0xFF, "an2l": 0x10}},
 )
-# What the entries must say, each line at least once. The mouse's START and left button are bits 11 and 10, where
-# SaturnRingLib reads them (srl_input.hpp), and its movement is as the mouse gives it, -20 and 7.
+# What the entries must say, each line at least once. The mouse's START and left button are bits 11 and 10, its direction
+# 14 (x below 0) and 12 (y above 0).
 ENTRIES = (
 	"entry 0 id 02 data FFFF",
 	"entry 0 id 02 data F77F",
 	"entry 0 id 02 data FBFF",
 	"entry 2 id 02 data FFBF",
-	"entry 15 id E3 data F3FF bytes FF EC 00 07",
+	"entry 15 id E3 data A3FF",
 	"entry 15 id 16 data FFF7 bytes 20 C0 FF 10",
 )
 
@@ -202,7 +209,13 @@ def check_peripherals(lines):
 			wrong.append(f"SMEM {m.group(5)}, not {SMEM}")
 	except (AttributeError, ValueError):
 		wrong.append(f"no date: {status!r}")
-	return len(ENTRIES) + 2, wrong
+	points = [[int(a + b, 16) - ((int(a, 16) >> 7) << 16) for a, b in ((m.group(1), m.group(2)), (m.group(3), m.group(4)))]
+		for m in map(MOUSE_LINE.match, lines) if m]
+	readings = [x // MOUSE_X for x, _y in points]
+	if not points or readings[0] < 1 or readings != sorted(set(readings)) or \
+			any((x, y) != (n * MOUSE_X, n * MOUSE_Y) for (x, y), n in zip(points, readings)):
+		wrong.append(f"the mouse's x and y aren't {MOUSE_X} and {MOUSE_Y} a reading: {points}")
+	return len(ENTRIES) + 3, wrong
 
 
 def main():
