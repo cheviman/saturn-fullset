@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The GFS functions on libsgl (#932): the discs sdk/tests/sgl_gfs.py runs, listed by it in SGL_GFS_DISCS as
-#               <disc>=<program>=<control>: the program main.c is, 1 or 2, and the function it leaves out, or "none"
-# Version:      0.1.0
+#               <disc>=<program>=<control>: the program main.c is, 1 to 6, and the function it leaves out, or "none"
+# Version:      0.2.0
 # Created:      21-12-2026
-# Modified:     21-12-2026
+# Modified:     25-12-2026 (0.2.0: programs 3 to 6, gfs3.txt's, #948)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory. SGL_GFS_FILES

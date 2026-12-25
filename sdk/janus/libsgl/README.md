@@ -574,10 +574,11 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
     by its `cd_block_sectors_read`, an open file's by its `cd_block_ahead_read`, so a file read in pieces is one trip of
     the drive (#1023); the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
-    <reference>` prints records/gfs.txt's and gfs2.txt's lines on a disc of the same files, 420 of 420 equal; its fifteen
-    controls, one without each function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
+    <reference>` prints records/gfs.txt's, gfs2.txt's and gfs3.txt's lines on a disc of the same files, 487 of 487
+    equal, with 1 to 25 files in GFS_Init and the drive's door open (#948); its nineteen controls, each without a
+    function, must fail. Left out of the records: "a read going on" (the GFS_Nw functions
     aren't in the interface) and what the two discs have of their own, their program and their frame addresses. SGL's
-    exception: a file closed twice counts twice.
+    exceptions: a file closed twice counts twice, and a GFS_Load that gives GFS_ERR_OFS leaves one file less to open.
   - **Gouraud shading** (`polygon.c`, #933): slPutPolygonX's light works out the colors of its faces with UseGouraud, by
     libmic3d's `model_gouraud_t` (`mic3d/model_draw.h`), in the program's table, and slGouraudTblCopy sends it to VDP1
     VRAM. `py sdk/tests/sgl_gouraud.py <reference>` draws records/gouraud.txt's 260 drawings on the native and finds

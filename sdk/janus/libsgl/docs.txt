@@ -975,9 +975,9 @@ GFS_GetFileSize(file, arg1, arg2, arg3);
 @endcode
 
 @@ GFS_Init
-Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is how many files the program may open, 1 to 24; of 4, 3 are open at once. The folder is read by Janus's cdfs_filelist_walk_all.
+Starts the disc's files: reads the root folder into the program's table, up to the table's ndir entries, with "." at 0 and ".." at 1, and takes the program's work area, GFS_WORK_SIZE(n) bytes at a multiple of 4. The first argument is how many files can be open at once, 1 to 24; GFS_Load needs one of them while it works. The folder is read by Janus's cdfs_filelist_walk_all.
 
-@return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24, GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDRD when the disc can't be read.
+@return How many entries the table got, or a negative number: GFS_ERR_OPENMAX for a count outside 1 to 24, GFS_ERR_ALIGN for a work area off a multiple of 4, GFS_ERR_CDOPEN with the drive's door open, GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
@@ -1002,7 +1002,7 @@ bool result = GFS_IsEof(file);
 @@ GFS_Load
 Reads a file of the folder in use into memory, whole sectors in one Play, waiting for them: the arguments are the file's place, the sector of 2048 bytes to start from, where the bytes go and how many at most. Nothing past the file's end is written. The bytes come through Janus's cd_block_sectors_read.
 
-@return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_OFS for a sector outside the file, GFS_ERR_CDRD when the disc can't be read.
+@return The bytes read, 0 from the file's own end, or a negative number: GFS_ERR_FID for no such place, GFS_ERR_NOHNDL with as many files open as GFS_Init's number, GFS_ERR_OFS for a sector outside the file (after it one file less can be open, as SGL's), GFS_ERR_CDOPEN with the drive's door open, GFS_ERR_CDRD when the disc can't be read.
 
 ### Example
 @code{.c}
