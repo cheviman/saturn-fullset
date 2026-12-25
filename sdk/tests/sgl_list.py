@@ -62,7 +62,7 @@ Modified:     24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC
               16-12-2026 (0.22.2: frames counted from power on with the console drive's boot, #832),
               21-12-2026 (0.22.3: the controls on the sort and on SortListSize follow draw_list_work.c, #929)
               25-12-2026 (0.23.0: lit_texture.txt replayed, each face with its ATTR's atrb and gstb, and its five
-              broken copies with the faces polygon.md says each misses, #508)
+              broken copies with the faces polygon.md says each misses, #508; depth_near.txt, #626)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -194,7 +194,7 @@ SWEEP_FRAME = 500	# replay.c's
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
 	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
 	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits",
-	"lit_texture")
+	"lit_texture", "depth_near")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
@@ -215,12 +215,14 @@ ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn
 VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
 OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
 STOPPED = "scenarios that stop SGL's program"
+STOPPED_FACES = "faces whose slSynch never returns with SGL's (no level to compare)"
 BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's use of them is its own)"
 
 # What each run must leave out, by file and reason (#18): counted from spec/'s records at 1129befd by this script's
 # own rules, not by a run. A run that leaves out more or less fails, so a record that changes, or a rule that starts
 # leaving out more, shows until this follows it. The native leaves out list_turns.txt's SHA-256 too (TURNS_SHA).
 LEFT_EXPECTED = {
+	("depth_near", STOPPED_FACES): 20,
 	("list_corners", FAR): 33,
 	("list_frames", ONE_MODEL): 2,
 	("list_limits", OLD_LIST): 2,
@@ -359,7 +361,7 @@ def fixed(text):
 TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
 	"list_corners_quads": "list_sort", "list_projection": "list_sort", "list_near_far": "list_sort",
 	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort",
-	"list_light_turned": "list_sort", "lit_texture": "list_sort"}
+	"list_light_turned": "list_sort", "lit_texture": "list_sort", "depth_near": "list_sort"}
 TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
@@ -1738,7 +1740,7 @@ def limit_parts(spec):
 # option, and its command or none, found in the frame by its CMDCOLR (the face's tag), or for list_light_start by the
 # order the faces were drawn. replay.c's replay_faces draws FACES_FRAME of them a frame.
 FACE_FILES = ("list_projection", "list_near_far", "list_near_levels", "list_light_start", "list_depth_tbl",
-	"list_light_turned", "lit_texture")
+	"list_light_turned", "lit_texture", "depth_near")
 FACES_FRAME = 32	# replay.c's FACES_MAX
 # The native's discs: a file's frames split into discs of at most this many faces, so each disc's tables fit in work
 # RAM beside libsgl (list_near_levels has 8338 faces, about 100 bytes each).
@@ -2034,6 +2036,51 @@ def face_groups_lit_texture(spec, name):
 	return groups
 
 
+# depth_near.txt's lines: its head gives CMDGRDA's low 12 bits.
+DEPTH_NEAR_BITS = 0x0FFF
+# polygon.md's list_depth_tbl words, and lit_texture's gstb: CMDPMOD of the usual face with CL32KRGB.
+DEPTH_NEAR_ATRB = 0x00E8
+
+
+def face_groups_depth_near(spec, name):
+	"""depth_near.txt (polygon.md, "Depth below step", #626): (groups, the faces that stop SGL's program). A line is a
+	frame: its slZdspLevel and slSetDepthLimit, and a face for each z, told by its colour."""
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	level = need(re.search(r"slZdspLevel\((\d+)\), or 1 in the line that says so", head), where, "slZdspLevel").group(1)
+	need(re.search(r"A flat quad 1\.0 across with UseDepth and CL32KRGB", head), where, "the quad")
+	need(re.search(r"the command's CMDGRDA, its low 12 bits", head), where, "the bits given")
+	groups, stops = [], 0
+	for k, line in enumerate(lines):
+		if line.startswith("#") or not line.strip():
+			continue
+		at = f"records/{name}.txt:{k + 1}"
+		m = need(re.fullmatch(r"\((\d+), (\d+), (\d+)\)(?: \+ (0\.5))?(?: slZdspLevel\((\d+)\))?: (.*)", line), at, line)
+		fraction = int(float(m.group(4) or 0) * 0x10000)
+		faces = []
+		for item in m.group(6).split(", "):
+			mi = need(re.fullmatch(r"(\d+) (stops|[0-9A-F]{3})", item), at, item)
+			if mi.group(2) == "stops":
+				stops += 1
+				continue
+			words = [0] * (WORDS + 1)
+			words[WORD_GRDA] = int(mi.group(2), 16)
+			z = int(mi.group(1)) * 0x10000 + fraction
+			faces.append({"points": [(x // 2, y // 2, z) for x, y, _z in square(0x10000, 0)], "normal": NORMAL_TOWARD_EYE,
+				"sort": "SORT_CEN|UseDepth", "color": 0x8001 + len(faces), "matrix": None, "mask": 1 << WORD_GRDA, "words": words,
+				"own": (DEPTH_NEAR_ATRB, 0, 0, DEPTH_NEAR_BITS, False)})
+		if faces:
+			groups.append({"label": f"line {k + 1}", "before": [f"slZdspLevel({m.group(5) or level});",
+				f"slSetDepthLimit({m.group(1)}, {m.group(2)}, {m.group(3)});"], "faces": faces, "order": False, "one": True,
+				"after": [], "words": 0})
+	if not groups:
+		raise SpecError(f"records/{name}.txt has no case")
+	# slInitSystem's levels and near plane back, for the files after this one in the same program.
+	groups[-1]["after"] += ["slSetDepthLimit(0, 10, 5);", "slZdspLevel(1);"]
+	return groups, stops
+
+
 def face_groups_depth_tbl(spec, name):
 	lines = read_lines(spec, name)
 	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
@@ -2119,6 +2166,8 @@ def face_groups(spec, name):
 		return face_groups_light_turned(spec, name), 0
 	if name == "lit_texture":
 		return face_groups_lit_texture(spec, name), 0
+	if name == "depth_near":
+		return face_groups_depth_near(spec, name)
 	return face_groups_depth_tbl(spec, name), 0
 
 
@@ -2132,7 +2181,8 @@ def face_chunks(groups):
 
 
 def write_faces(writer, name, only_part=None):
-	groups, _left = face_groups(writer.spec, name)
+	groups, left = face_groups(writer.spec, name)
+	writer.skip(STOPPED_FACES, left)
 	chunks = face_chunks(groups)
 	for group, chunk in zip(groups, chunks):
 		if only_part is not None and chunk != only_part:
@@ -2943,6 +2993,11 @@ BROKEN = (
 		"\t\tfix16_mat33_t turn = view->matrix->rotation;\n\n\t\tfix16_mat33_inplace_transpose(&turn);\n"
 		"\t\tcommand[MODEL_WORD_COLR] = (lit && !textured) ? light_level_one_color(&turn, view->light, &face->normal, back,"
 		" color) : color;", "list_light_turned"),
+	# Depth below step (#626): the level of the range's last key, the top one, and of the keys up to near, 0.
+	("the top level at the range's last key", "polygon.c", "\t\t.last_key_top = true\n", "\t\t.last_key_top = false\n",
+		"depth_near"),
+	("the last key itself", "mic3d/model_draw.c", "((INT64_C(1) << cue->range_log2) - 1)", "(INT64_C(1) << cue->range_log2)",
+		"depth_near"),
 	# A lit face with a texture (#508): polygon.md's five broken copies, each with the faces it misses (BROKEN_MISSES).
 	("no grey for a lit texture", "polygon.c", "\t\t.light_tables = SGL_LIGHT_TABLES,\n", "", "lit_texture"),
 	("the grey in two colour modes", "mic3d/model_draw.c",

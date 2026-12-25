@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.10.0
+ *    Version:      0.10.1
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -28,6 +28,7 @@
  *                  links, #933)
  *                  24-12-2026 (0.9.2: slGouraudTblCopy by the SCU's DMA, #933)
  *                  25-12-2026 (0.10.0: a lit face with a texture, by slInitSystem's 32 greys, #508)
+ *                  25-12-2026 (0.10.1: slSetDepthLimit's last key with depth below step, #626)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -162,7 +163,13 @@ _Static_assert((CL16Look == MODEL_PMOD_MODE_LOOKUP) && (CL32KRGB == MODEL_PMOD_M
 /* slSetDepthLimit's rule (polygon.md, slSetDepthLimit, #386) is libmic3d's depth level by a shift
  * (render_depth_shift_grda), model_draw's depth cue: 2^step levels over 2^depth keys from near, so the key minus
  * near shifted right by depth - step, kept from 0 to 2 to the step minus 1, and added to the table number; before
- * any call the levels are (0, 10, 5)'s, z / 32 up to 31 (127 depths after each of 14 calls). */
+ * any call the levels are (0, 10, 5)'s, z / 32 up to 31 (127 depths after each of 14 calls).
+ *
+ * With depth below step (polygon.md, "Depth below step", #626) SGL has two answers: 0 up to near, and the top level from
+ * the range's last key, near + 2^depth - 1, on, which is model_draw's last_key_top. In between SGL has none: the
+ * slSynch after the face never returns. Here the shift goes on there, to the left, so the program doesn't stop: the
+ * levels between 0 and the top one, evenly spread (records/depth_near.txt: the 81 levels it has; the 20 faces that stop
+ * aren't compared). */
 #define SGL_DEPTH_START_NEAR	0
 #define SGL_DEPTH_START_DEPTH	10
 #define SGL_DEPTH_START_STEP	5
@@ -309,7 +316,8 @@ _sgl_model_draw(sgl_model_t *kept)
 		.near = _sgl_depth_limit.near,
 		.range_log2 = _sgl_depth_limit.depth,
 		.levels_log2 = _sgl_depth_limit.step,
-		.table = _sgl_depth_table
+		.table = _sgl_depth_table,
+		.last_key_top = true
 	};
 	/* The window as the corners see it: its clip about its center, edges in (sprite.md, "Inside and outside"). */
 	const model_window_t window = {
@@ -363,10 +371,8 @@ slLight(FIXED *direction)
 }
 
 /* The levels UseDepth faces get (polygon.md, slSetDepthLimit): libmic3d's levels by a shift, 2^step of them over
- * 2^depth keys from near. //? With depth below step the rule takes the key past near times 2^(step - depth): every z
- * measured, from 86 up, gave the top level, and so does that product, kept below 2^step, in all those calls
- * (0, 4, 5), (0, 1, 5), (0, 1, 8), (0, 2, 8) and (0, 4, 10); a key less than 2^depth past near isn't measured. //? Four calls stopped SGL's program (slSetDepthLimit(0, 0, 5), and
- * the frame after (0, 8, 12) and (1, 8, 20)): why isn't known, and here they don't. */
+ * 2^depth keys from near, with the last key at the top (SGL_DEPTH_START_NEAR's comment). //? slSetDepthLimit(0, 0, 5)
+ * stopped SGL's program inside the call: why isn't known, and here it doesn't, and gives the top from near on. */
 void
 slSetDepthLimit(uint32_t near, uint16_t depth, uint16_t step)
 {
