@@ -30,7 +30,7 @@
  *                  24-12-2026 (0.18.0: the registers go every SynchConst V-blank-ins, slSynch or not, #933)
  *                  25-12-2026 (0.19.0: slDMACopy purges the whole cache and DMA_ScuMemCopy nothing, nor waits, #981)
  *                  25-12-2026 (0.20.0: slIntFunction's function may last past the V-blank-out, and slInitSystem clears
- *                              it, #1045)
+ *                              it, #1045; one INTBACK a slSynch interval, and the entries filled at it, #948)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -156,7 +156,13 @@ _Static_assert(FIRST_STATE_CELLS_BYTES == SGL_CELLS_REGION_BYTES, "the cell set 
 
 /* Smpc_Peripheral and Smpc_Status filled from each INTBACK (peripheral.c, #932): named weakly, so a program that reads
  * neither links nothing of it and its INTBACKs stay as they were. */
-extern void _sgl_peripheral_complete(void) __weak;
+extern void _sgl_peripheral_frame(void) __weak;
+extern void _sgl_peripheral_status(const uint8_t *oregs) __weak;
+
+/* Whether this V-blank-in has the INTBACK: one for each slSynch interval, in the V-blank-in that sends its registers
+ * (peripheral.md, "When they change"; system.md, slIntFunction), which is the one that finds SynchCount at 0 or below.
+ * Smpc_Peripheral gets what the INTBACK before it read. */
+static bool _sgl_intback_due(void);
 
 /* SGL's INTBACK at every frame (system.md, "One frame with nothing drawn": IREG0 00, IREG1 08, IREG2 F0, #486): no
  * SMPC status (IREG0's bit 0 at 0), and IREG1 08, PEN with OPE 0, the acquisition time optimized, and both ports in
@@ -166,7 +172,8 @@ static const smpc_peripheral_intback_t _sgl_intback = {
 	.optimized = true,
 	.ports_15byte = true,
 	.deferred = false,
-	.complete = _sgl_peripheral_complete
+	.due = _sgl_intback_due,
+	.status_ready = _sgl_peripheral_status
 };
 
 /* With slIntFunction's function, SGL's INTBACK goes after it, from its V-blank-in work (#835): Janus's
@@ -224,7 +231,8 @@ static const smpc_peripheral_intback_t _sgl_intback_after_function = {
 	.deferred = false,
 	.after_callbacks = true,
 	.missed = _sgl_intback_missed,
-	.complete = _sgl_peripheral_complete
+	.due = _sgl_intback_due,
+	.status_ready = _sgl_peripheral_status
 };
 
 static const first_state_bytes_t _sgl_cells[] = {
@@ -266,6 +274,22 @@ _Static_assert(offsetof(vdp_frame_t, fields) == SGL_SYNCH_CONST_OFFSET, "SynchCo
 _Static_assert(offsetof(vdp_frame_t, count) == SGL_SYNCH_COUNT_OFFSET, "SynchCount is the frame's count");
 _Static_assert(sizeof(_sgl_frame.fields) == sizeof(uint8_t), "SynchConst is a uint8_t");
 _Static_assert(sizeof(_sgl_frame.count) == sizeof(int8_t), "SynchCount is an int8_t");
+
+/* Aligned to the cache's line: it runs before slIntFunction's function at every V-blank-in, from a cold cache (#1001). */
+static bool __aligned(16)
+_sgl_intback_due(void)
+{
+	/* Before the frame's own step, which counts down */
+	if (_sgl_frame.count > 0) {
+		return false;
+	}
+
+	if (_sgl_peripheral_frame != NULL) {
+		_sgl_peripheral_frame();
+	}
+
+	return true;
+}
 
 /* SynchCount at a V-blank-in (system.md, SynchCount): it goes down by one while above 0; at 0 it stays
  * (VDP_FRAME_LATE_KEPT), or goes on below 0 as a signed byte where slInitSystem's third argument was positive and
@@ -630,6 +654,10 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	 * F0 (_sgl_intback). After the first state, so that TVMD stays the call's first VDP2 write before its next
 	 * V-blank-in in m704 too (#568). */
 	smpc_peripheral_init();
+	/* The guns of the ports are the program's, which slSetPortSelect1 makes direct (peripheral.md, "The Stunner"), and
+	 * no INTBACK but the first asks for the status until SMPC_GETSTS. */
+	smpc_peripheral_guns_auto_set(false);
+	smpc_peripheral_intback_status_every_set(false);
 	smpc_peripheral_intback_set(&_sgl_intback);
 
 	/* The first one with the status, IREG0 01 and then the continue, 80, as SGL's first is (system.md, "What

@@ -1155,14 +1155,20 @@ extern EVENT * RemainEvent[]; /* defined by the program */
  */
 extern WORK * RemainWork[]; /* defined by the program */
 /**
- * The peripherals, 30 entries that each frame's INTBACK fills: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral
- * in the port itself is the port's first entry, and a multitap's connector n the nth. An entry with nothing connected
- * has the id PER_ID_NotConnect and every button released.
+ * The peripherals, 30 entries: 0 to 14 are port 1's and 15 to 29 port 2's. A peripheral in the port itself is the
+ * port's first entry, and a multitap's connector n the nth. Each slSynch interval has one INTBACK, and the entries
+ * change once in it, so a program that looks at them once for each slSynch sees every push once. data, push and pull
+ * are 0 for "yes": data for a button that is down, push only in the first reading that finds it down and pull in the
+ * first that finds it up. An entry with nothing connected has the id PER_ID_NotConnect and the three released. A
+ * mouse's x and y are sums of its movements, which only the program puts back to 0, and its buttons are at A, B, C and
+ * START's bits. A Virtua Gun's x and y are the HCNT and VCNT it latched, 0 when it saw no light, on a port the program
+ * reads (slSetPortSelect1).
  */
 extern PerDigital *Smpc_Peripheral; /* defined by the library */
 /**
  * The SMPC's status as an INTBACK gives it: the clock, the cartridge and area codes and the four bytes of
- * battery-backed memory. slInitSystem asks for it once, and slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) again.
+ * battery-backed memory. slInitSystem asks for it once, and after slRequestCommand(SMPC_GETSTS, SMPC_NO_WAIT) every
+ * INTBACK fills it, until SMPC_GETPER.
  */
 extern SmpcStatus *Smpc_Status; /* defined by the library */
 /**
@@ -2413,9 +2419,10 @@ extern void slPutPolygonX(XPDATA *, FIXED *);
 extern FIXED slRandom(void);
 /**
  * Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next
- * frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call.
- * SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after
- * slIntBackCancel. The clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
+ * frame's INTBACK, after the ones asked for before it, up to 31 at once (Janus's smpc_smc_queue), and SMPC_WAIT is
+ * refused; after slIntBackCancel it is sent during the call. SMPC_GETSTS has every INTBACK from then on bring
+ * Smpc_Status too, SMPC_GETPER the peripherals alone again, and either starts the INTBACK after slIntBackCancel. The
+ * clock changes (SMPC_CKC352 and SMPC_CKC320), SMPC_SETMEM and SMPC_SETTIM are refused.
  *
  * @return True when it was refused, and nothing is sent; false when it was taken.
  *

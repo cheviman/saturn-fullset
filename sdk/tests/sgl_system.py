@@ -171,9 +171,11 @@ INTF_START_RUN = "intf_f1_6400"
 INTF_EVENT_FRAMES = (780, 1120)
 # The most the median start may be, in master cycles (#1001). On intf_f1_6400 the handler that set the registers'
 # transfer up whole every field gave 1,566 to 1,876, its median 1,637; one that keeps the transfer's tables and doesn't
-# fetch the steps a field doesn't have, 845 to 1,285, its median 949. The record's SGL is 297: docs/decisions.md says
-# what the rest is.
-INTF_START_MAX = 1100
+# fetch the steps a field doesn't have, 845 to 1,285, its median 949. With the held V-blank-out let through (#1045) the
+# median is 1,074, and with the question whether the INTBACK goes in this field, which libsgl answers with SynchCount
+# before the function (#948), 1,137: 1,053 to 1,340. The bound was 1,100 until then. The record's SGL is 297:
+# docs/decisions.md says what the rest is.
+INTF_START_MAX = 1200
 # chevoz_headless --events lines: an interrupt (l= level, v= vector) or a register access (a= address, v= value),
 # m= the PC, mc= the master's cycle.
 EVENT_LINE = re.compile(r"^ev (\S+) (?:l=(\d+) v=(\w+)|a=(\w+) v=(\w+)) m=(\w+) mc=(\d+)")

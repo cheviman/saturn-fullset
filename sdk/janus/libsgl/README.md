@@ -280,6 +280,9 @@ py sdk/tests/sgl_janus_candidates.py            (which scroll functions call Jan
 py sdk/tests/sgl_exceptions.py --cc gcc         (what each SGL exception answers for; one control)
 py sdk/tests/sgl_handover.py <reference>        (and --control lost|quiet|clear)
 py sdk/tests/sgl_smpc.py <reference>            (its controls run with it)
+py sdk/tests/sgl_entries.py <reference>         (its controls run with it)
+py sdk/tests/sgl_onchip.py <reference>          (its controls run with it)
+py sdk/tests/sgl_random.py <reference>          (its controls run with it)
 py sdk/tests/sgl_gfs.py <reference>             (its controls run with it)
 py sdk/tests/sgl_gouraud.py <reference>         (its controls run with it)
 py sdk/tests/sgl_cpk.py <reference>             (its controls run with it; it needs ffmpeg and a C compiler for the PC)
@@ -337,7 +340,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 4 | 4 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
-| peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
+| peripheral | 11 | 11 | measured (peripheral.md, #250, #948); SMPC_SETMEM and SMPC_SETTIM are refused, a stated difference: they write the console's own settings and clock |
 | cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
 | sound | 15 | 15 | none; SND_MoveData and SND_ChgEfct take data for Sega's driver and leave it (`SGL exception:`); the values of SGL's analysis with sound aren't measured (`//?`, #1004), ours are the samples' mean absolute value |
@@ -565,12 +568,16 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   - **peripheral** (`smpc.c`, `peripheral.c`, #932): the ten port functions are Janus's `smpc/port.h`, and
     slRequestCommand its `smpc_smc_queue` (before the next frame's INTBACK) or `smpc_smc_send` (after
     slIntBackCancel). What is SGL's here is when a call is refused: the directions and the selects while the INTBACK
-    goes on, SMPC_WAIT too. `Smpc_Peripheral` and `Smpc_Status` are filled at the end of each INTBACK
-    (`smpc_peripheral_intback_t`'s `complete`), and only a program that reads one links the code. `py
+    goes on, SMPC_WAIT too. `Smpc_Peripheral` is filled in the V-blank-in that sends a slSynch interval's INTBACK, from
+    the one before it (`smpc_peripheral_intback_t`'s `due`), and `Smpc_Status` as soon as an INTBACK has the status
+    (`status_ready`), #948; only a program that reads one links the code. `py sdk/tests/sgl_entries.py <reference>`
+    replays records/smpc_entries.txt's inputs and smpc_commands.txt's plans: the entries slSynch by slSynch, the
+    commands of each frame and what each call returned; its six controls must fail. `py
     sdk/tests/sgl_smpc.py <reference>` makes records/smpc_ports.txt's calls on the native and finds each one's
     register accesses, return and following COMREG writes as the record has them, 330 of 330, then reads two pads, a
     multitap, a mouse, an analog pad and the clock; its thirteen controls, one without each function or variable,
-    must fail. Not as SGL does: its EXLE 01 in every frame with a port in direct mode (`//?`, its purpose isn't known).
+    must fail. Not as SGL does (docs/decisions.md, #948): EXLE is written only with a gun in the port; the guns work with
+    an interval of 1 too; and all the commands that wait go in one V-blank, where SGL sends one or all by the FRC.
   - **cd** (`gfs.c`, #932, #933): a folder's table is filled by Janus's `cdfs_filelist_walk_all` and a file's bytes come
     by its `cd_block_sectors_read`, an open file's by its `cd_block_ahead_read`, so a file read in pieces is one trip of
     the drive (#1023); the table, the numbers and the returns are SGL's. `py sdk/tests/sgl_gfs.py
