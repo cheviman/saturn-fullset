@@ -5,9 +5,10 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.5.2
+ *    Version:      0.5.3
  *    Created:      23-11-2026
- *    Modified:     18-12-2026 (0.5.2: an example for every function, #44);
+ *    Modified:     25-12-2026 (0.5.3: which timings a CPU bank gets, #1038);
+ *                  18-12-2026 (0.5.2: an example for every function, #44);
  *                  13-12-2026 (0.5.1: a doc comment for every public name, #44);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
@@ -122,7 +123,9 @@ typedef struct plane_banks_screens {
 	 */
 	uint8_t vcs_bank;
 	/// Bit n: the CPU reads or writes bank n (vdp2_vram_bank_t) during the display, so it needs timings
-	/// there (p. 35). Every timing of such a bank that no screen reads goes to the CPU.
+	/// there (p. 35). Every timing no screen reads, in that bank or in the other half of its VRAM (A0 and A1, B0
+	/// and B1), goes to the CPU. At one the other half reads, the bank has no access: on the console a CPU timing
+	/// takes the other half's read, and its screen isn't displayed (#1038).
 	uint8_t cpu_banks;
 	/// Bytes at the end of each bank (vdp2_vram_bank_t) the program keeps for itself, which the plan gives
 	/// no screen's data (#179): the bank holds the 20000H less these. Janus's dbgio keeps VRAM-B1's last
@@ -172,7 +175,8 @@ typedef enum plane_banks_lack {
 	/// 3.4, Figures 3.3 and 3.5). Pattern names in a third bank are this one (#341), not LACK_SPACE: the bank
 	/// holds them, but Figure 3.3 gives their reads none of its timings, free or not.
 	PLANE_BANKS_LACK_READS,
-	/// The screens are fed, but this CPU bank has no timing left for the CPU.
+	/// The screens are fed, but this CPU bank has no timing left for the CPU, one that no screen reads in either
+	/// half of its VRAM (#1038).
 	PLANE_BANKS_LACK_CPU,
 	/// The set and dbgio don't agree on NBG3 (#345): it is asked for and it is dbgio's (looked at before all the
 	/// rest), or, from plane_banks_set only, the set's dbgio isn't whether dbgio is started.

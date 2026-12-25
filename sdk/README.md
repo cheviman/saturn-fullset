@@ -6239,7 +6239,10 @@ and the script's search must both give. And for every plan with room for it, one
 to the bank another screen's shut out must be refused by the layer, and by the script for that rule alone, so
 without the rule the test fails. 52 sets with dbgio started (`plane_banks_screens_t.dbgio`, #345) also carry the
 answer read from the manual, and so do 1,079 of the combinations, again, with NBG3 off and dbgio started. For
-each of their plans, the one without dbgio's reads must be refused. For every plan, `plane_banks_set` must stop
+each of their plans, the one without dbgio's reads must be refused. A timing the CPU has in one half of a VRAM takes
+the other half's read, on the console (#1038): 44 sets carry the answer that gives, one combination in 23 is
+listed again with the CPU in each choice of banks in turn, and every plan that leaves a CPU bank without access at a
+read of the other half, with that timing given to the CPU, must be refused by both for that alone. For every plan, `plane_banks_set` must stop
 and write nothing when the set is wrong about whether dbgio is started. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 

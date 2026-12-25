@@ -556,6 +556,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   CPU's copy ran past the V-blank and slSynch never returned (#933).
 - `samples/hires`: the nearest polygons were missing, since the frame buffers changed before the VDP1 ended the list;
   the sample is in the variable interval. `hires_auto` and `hires_low_auto` keep the old one, as the control (#417).
+- **liblayer2d: a plane could be missing on the console when the CPU has a bank of the same VRAM** (`plane_banks`,
+  #1038). `cpu_banks` gave the CPU timings at which the other half of the VRAM (A0 and A1, B0 and B1) reads a screen,
+  and the console doesn't make that read. Those timings have no access now, in `plane_banks_work_out()` and so in
+  `plane_layer_set()`, and `plane_banks_check()` refuses a plan that gives them to the CPU. A set where no timing is
+  free in both halves is refused with `PLANE_BANKS_LACK_CPU`.
 - A file read in pieces waited 131 ms for the drive at each piece on the console's drive: `read()`, and so `fread`,
   and libsgl's `GFS_Fread` take a file read in order in one trip (#1023). 610 KB in pieces of 10 KB: 10.6 s before,
   2.2 s now, what it takes in one go.

@@ -17281,3 +17281,23 @@ master alone; cycles of one frame on the native (chevoz cad81ca2, `--profile`), 
 - **The unwinder (`crash_trace.c`, 2.3 KB) stays**: without a table it still finds the access of an address error.
 - **Not done: an option that leaves the crash screen out.** It is some 10 KB with the console's code, but nothing else says
   what failed on a real console.
+
+### The CPU's timings in `plane_banks` are the ones neither half of the VRAM reads (#1038, 25-12-2026)
+
+The console's rule was known (#348, "Which banks and which timings" above) and the planner didn't have it: it gave a CPU
+bank every timing its own screens leave. A game's fourth screen in VRAM-B1, with the CPU in B0 and B1, took NBG2's pattern
+names in B0, and the plane was in no picture.
+
+- **Where the other half reads, the CPU bank has no access.** The issue's set: B0 `012E EEEE` as before, B1 `37FE EEEE`
+  in the place of `37EE EEEE`; the reads and the banks don't move.
+- **A CPU bank needs a timing free in both halves**, kept while the reads are placed: a set that has one gets it, the
+  data in other banks if it has to be, and one that hasn't is refused with `PLANE_BANKS_LACK_CPU`, as before.
+- **The rule is held both ways, in both VRAMs and for the vertical cell scroll's reads**, though only B0 taking B1's
+  pattern name and character reads is measured //?. At worst the CPU has a timing less.
+- **Measured** (`plane_banks_test`, Windows): 10,742 plans, 32,765 refusals, 200 controls of this rule, 0 wrong; the
+  planner before it fails, 259 of its plans breaking this rule and no other. Of the sets listed, the 31,097 without a CPU
+  bank keep their answer byte for byte. With one, 165 plans lose CPU timings only, 61 move a read or a piece of data and
+  33 are refused; no plan that kept the rule changes.
+- **The search takes longer in some sets with a CPU bank**: 8 ms more at most on the PC, for the test's several plans of
+  a set. Not measured on the SH-2; a set whose first timings do, as the issue's, searches nothing more.
+- **Not measured**: the discs, on the native and on the console, Linux and macOS.
