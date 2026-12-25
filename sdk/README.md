@@ -4476,8 +4476,8 @@ A V-blank-in callback that lasts past the V-blank-out delays that interrupt and 
 SCU's IMS by the BIOS's trampoline, it waits in IST until the handler ends. [`tests/vblank_late`](tests/vblank_late)
 holds each of Janus's V-blank-in callbacks until some 8 lines into the display, in 60 fields, and counts as many
 V-blank-outs as V-blank-ins. What loses one is a 0 written to its IST bit meanwhile, which its two controls do:
-`vdp_frame`'s `after_ist` at 0080, SGL's own write after `slIntFunction`'s function, and `scu_ic_status_chg` as it was,
-a read of IST and then the write.
+`vdp_frame`'s `after_ist` at 0080 and `scu_ic_status_chg` as it was, a read of IST and then the write. With
+`vdp_frame`'s `after_pass` the V-blank-out is let through at the callback's end (#1045), and the same 0080 loses none.
 
 ```
 python3 sdk/tests/vblank_late.py build/sdk

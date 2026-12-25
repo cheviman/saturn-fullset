@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.19.0
+ *    Version:      0.20.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -29,6 +29,8 @@
  *                  24-12-2026 (0.17.1: the IST write marked as SGL's exception, #1006)
  *                  24-12-2026 (0.18.0: the registers go every SynchConst V-blank-ins, slSynch or not, #933)
  *                  25-12-2026 (0.19.0: slDMACopy purges the whole cache and DMA_ScuMemCopy nothing, nor waits, #981)
+ *                  25-12-2026 (0.20.0: slIntFunction's function may last past the V-blank-out, and slInitSystem clears
+ *                              it, #1045)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -170,12 +172,12 @@ static const smpc_peripheral_intback_t _sgl_intback = {
 /* With slIntFunction's function, SGL's INTBACK goes after it, from its V-blank-in work (#835): Janus's
  * after_callbacks, which keeps it in ST-169-R1's window (p.17; p.56) and sends none where the function runs past
  * V-BLANK-OUT, or ends in its last 50 us.
- * SGL exception: there SGL sends it anyway, past V-BLANK-OUT: in 193 of 193 fields on intf_f1_6800, 5001 to 5410
- * master cycles after it (#835); missed sends ours there too.
- * Where it ends in the last 50 us before V-BLANK-OUT (intf_f1_6400, 6 fields) ours goes past it too, as SGL's
- * does there: from the V-BLANK-OUT's own work (_sgl_intback_owed). Sent at once it kept the V-blank-in's handler some
- * 330 cycles more, past the V-BLANK-OUT's interrupt, which the handler has masked: it never came, and the program
- * stopped (#486). */
+ * SGL exception: there SGL sends it anyway, past V-BLANK-OUT: in every field of intf_f1_6800, 7726 to 7867 master
+ * cycles after it (system.md, slIntFunction, #1000); missed sends ours there too, after the V-BLANK-OUT's interrupt,
+ * which after_pass (_sgl_frame_init) lets through at the function's end.
+ * Where it ends in the last 50 us before V-BLANK-OUT ours goes past it too, as SGL's does (intf_f1_6200): from the
+ * V-BLANK-OUT's own work (_sgl_intback_owed). Sent at once it would keep the V-blank-in's handler past the
+ * V-BLANK-OUT's interrupt (#486). */
 static bool _sgl_intback_owed;
 
 /* VCNT in the blank's last line, where the V-BLANK-OUT's interrupt comes (#899; #604's 3-604 fieldsctl, on the
@@ -286,9 +288,9 @@ _Static_assert(sizeof(_sgl_frame.count) == sizeof(int8_t), "SynchCount is an int
 #define SGL_REGS_LEVEL		2
 #define SGL_REGS_WAIT		false
 
-/* What SGL writes to the SCU's IST after slIntFunction's function: 0080 (system.md, slIntFunction, #250), the SMPC's
- * System Manager bit alone (SCU User's Manual, 3.5 Interrupt Status Register, Figure 3.22, p.58: IST7). */
-#define SGL_INTF_IST		SCU_IC_IST_SYSTEM_MANAGER
+/* What slIntFunction's function lets through at its end: a V-blank-out that came during it (system.md, slIntFunction,
+ * #1000), which the BIOS keeps masked in IMS while the V-blank-in's handler runs. */
+#define SGL_INTF_PASS		SCU_IC_MASK_VBLANK_OUT
 /* The interrupt mask the function runs at: 0, "so any interrupt can come in" (system.md). */
 #define SGL_INTF_MASK		0
 /* Every interrupt but the NMI held (SR's I3-I0, SH7604 Hardware Manual 2.1.2, p. 16): slIntFunction's change. */
@@ -342,14 +344,15 @@ _sgl_frame_list(void *work __unused)
  *   the registers' transfer starts;
  * - slIntFunction's function at the end of Janus's V-blank-in handler, after the registers: SGL's order is the
  *   interrupt, its transfer of the VDP2 registers, then the function (system.md, slIntFunction, #547), at interrupt
- *   mask 0, then 0080 written to the SCU's IST, then the mask put back. //? Whether SGL writes the IST with no function
- *   set, and whether its mask goes back before or after that write, aren't measured: here only after a function, and
- *   the mask back after the write.
- *   SGL exception: 0080 has the V-blank-out's bit at 0, so a function that ends past the V-blank-out loses that
- *   interrupt, held in IST until then, and slSynch never returns (system.md, 193 of 193 fields; #1006). Janus writes
- *   no IST after a callback, and one as long only delays the V-blank-out;
+ *   mask 0; then the mask goes to 15, 0080 is written to the SCU's IMS and IST, and at mask 0 again a V-blank-out that
+ *   came during the function is taken, before the INTBACK (#562, #1000). Here the same order with after_pass, which lets
+ *   that one through.
+ *   Not written: SGL's IST 0080, nor IMS 0080, with a function or without one (docs/decisions.md, #1045). Its IMS
+ *   write opens every source but the SMPC's, whose interrupt Janus's INTBACK needs, so its IST write finds waiting only
+ *   what hadn't gone to the CPU. The BIOS keeps the program's other sources masked until this handler ends, so an IST
+ *   write here would drop their requests: a timer's, a sprite end's;
  * - every V-blank-out writes FBCR 0000 (system.md, "One frame", at 66745), and then the list.
- * slIntFunction's function lasts across slInitSystem. */
+ * No slIntFunction function: slInitSystem clears it (below). */
 static void
 _sgl_frame_init(uint16_t tv, int8_t frames)
 {
@@ -371,13 +374,11 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 	_sgl_frame.regs_each = true;
 	_sgl_frame.rotation = VDP_FRAME_ROTATION_EACH;
 	_sgl_frame.after_mask = SGL_INTF_MASK;
-	_sgl_frame.after_ist_write = true;
-	_sgl_frame.after_ist = SGL_INTF_IST;
+	_sgl_frame.after_pass = SGL_INTF_PASS;
 	_sgl_frame.fbcr_write = true;
 	_sgl_frame.fbcr = SGL_VDP1_FBCR;
 
 	vdp_frame_close_set(&_sgl_frame, _sgl_frame_close, NULL);
-	vdp_frame_after_set(&_sgl_frame, (_sgl_int_function != NULL) ? _sgl_int_function_call : NULL, NULL);
 	vdp_frame_list_set(&_sgl_frame, _sgl_frame_list, NULL);
 	vdp_frame_out_set(&_sgl_frame, _sgl_frame_out, NULL);
 }
@@ -578,6 +579,10 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	_sgl_system.textures = textures;
 	_sgl_system.frames = frames;
 
+	/* A function given to slIntFunction before slInitSystem is lost: neither the call nor the frames after it call it
+	 * (system.md, slIntFunction, #562). */
+	slIntFunction(NULL);
+
 	/* SynchConst and SynchCount, and the frame's other options: SGL's (_sgl_frame_init). */
 	_sgl_frame_init(tv, frames);
 
@@ -625,7 +630,7 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	 * F0 (_sgl_intback). After the first state, so that TVMD stays the call's first VDP2 write before its next
 	 * V-blank-in in m704 too (#568). */
 	smpc_peripheral_init();
-	smpc_peripheral_intback_set((_sgl_int_function != NULL) ? &_sgl_intback_after_function : &_sgl_intback);
+	smpc_peripheral_intback_set(&_sgl_intback);
 
 	/* The first one with the status, IREG0 01 and then the continue, 80, as SGL's first is (system.md, "What
 	 * slInitSystem writes to the chips' registers", #486): Smpc_Status's (#932), and Janus's clock and SMEM. */

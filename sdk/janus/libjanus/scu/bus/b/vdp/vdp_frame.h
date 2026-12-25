@@ -3,13 +3,14 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      09-12-2026
  *    Modified:     18-12-2026 (0.4.1: an example for every function, #44);
  *                  14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: with the registers by DMA, the rotation tables in the same transfer, #804)
  *                  16-12-2026 (0.4.0: vblank_in_outs; a V-blank-out that runs before the wait resumes counts, #835)
  *                  24-12-2026 (0.5.0: regs_each, #933)
+ *                  25-12-2026 (0.6.0: after_pass, #1045)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -35,8 +36,8 @@
  *    3. the count's step;
  *    4. vblank_ins counted.
  *    At the end of Janus's V-blank-in handler (vdp_sync_vblank_in_after_set's place), after its own work:
- *    5. the program's callback (vdp_frame_after_set), at its interrupt mask (after_mask), then the SCU's IST written
- *       (after_ist), then the mask put back.
+ *    5. the program's callback (vdp_frame_after_set), at its interrupt mask (after_mask), then the mask put back, the
+ *       interrupts that waited for it let through (after_pass) and the SCU's IST written (after_ist).
  *    At the V-blank-out (vdp_sync_vblank_out_set's place):
  *    6. FBCR written (fbcr): the manual (ST-013-R3 4.2, p. 38) says FCM and FCT must be set right after the
  *       V-blank OUT interrupt; this happens first, before the first H-blank-in after it, from which FBCR's access
@@ -166,14 +167,20 @@ typedef struct vdp_frame {
 
     /// The interrupt mask (0 to 15) the program's callback runs at, or VDP_FRAME_MASK_KEEP.
     uint8_t after_mask;
-    /// Whether after_ist is written to the SCU's IST after the callback.
+    /// The SCU's interrupts (@ref scu_ic_mask_t's bits, SCU_IC_MASK_NONE for none) that are let through as soon as the
+    /// callback ends, at after_mask, and not at the end of the V-blank-in's handler, until which the BIOS keeps them masked
+    /// in the SCU's IMS (@ref scu_ic_ihr_set). With SCU_IC_MASK_VBLANK_OUT a callback that lasts past the V-blank-out
+    /// has it right after its end, before what the handler still does (an INTBACK sent after the callbacks), and
+    /// after_ist can't drop it. Give only sources the program keeps unmasked: one it has masked would come too.
+    uint32_t after_pass;
+    /// Whether after_ist is written to the SCU's IST after the callback and after after_pass.
     bool after_ist_write;
     /// What is written: a bit at 0 resets that interrupt's status, at 1 keeps it (SCU User's Manual 3.5, Table 3.8,
     /// p. 59). So 0080 drops every interrupt that came during the callback and is still waiting, but the system
     /// manager's (IST7, Figure 3.22, p. 58): the V-blank-out too, when the callback lasts past it. Then the frame has no
     /// V-blank-out, no list and no vblank_outs, and vdp_frame_wait never returns if every callback is as long (#1006,
     /// sdk/tests/vblank_late). A program that wants the others dropped and the V-blank-out kept, late, adds its bit:
-    /// SCU_IC_IST_SYSTEM_MANAGER | SCU_IC_IST_VBLANK_OUT.
+    /// SCU_IC_IST_SYSTEM_MANAGER | SCU_IC_IST_VBLANK_OUT, or gives after_pass the V-blank-out.
     uint32_t after_ist;
 
     /// Whether fbcr is written to VDP1's FBCR at every V-blank-out.
@@ -214,7 +221,7 @@ typedef struct vdp_frame {
 /// @brief Every option of a frame of fields V-blank-ins (1 or more) at its value for a program of Janus's: the count
 /// at fields - 1, so the first wait lasts a whole frame; late frames kept, and in double-density interlace the count
 /// back to fields - 1 at 0; the registers by an SCU DMA on level 2, waited for (Janus's own commit's level,
-/// vdp_sync.c), after each frame's end; the rotation tables with the registers; the callback at the handler's mask, no IST written; no
+/// vdp_sync.c), after each frame's end; the rotation tables with the registers; the callback at the handler's mask, nothing let through after it, no IST written; no
 /// FBCR written (Janus's VDP1 sync writes it, vdp_sync.c); no callbacks.
 /// @param frame The frame to initialize.
 /// @param fields V-blank-ins the frame lasts, 1 or more.
@@ -294,7 +301,7 @@ extern void vdp_frame_close_set(vdp_frame_t *frame, callback_handler_t handler, 
 
 /// @brief The program's callback at the end of each V-blank-in (step 5), from the interrupt, at after_mask. Set with
 /// interrupts masked, so a V-blank-in never calls a handler with another one's work. NULL for none: then neither
-/// the mask nor the IST is touched.
+/// the masks nor the IST are touched.
 /// @param frame The frame whose after callback is set.
 /// @param handler The callback called at each V-blank-in, or NULL.
 /// @param work The pointer passed to handler, or NULL.

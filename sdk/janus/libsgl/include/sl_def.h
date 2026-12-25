@@ -1912,8 +1912,9 @@ extern void slInitSystem(uint16_t, TEXTURE *, int8_t);
  */
 extern bool slIntBackCancel(void);
 /**
- * Sets the function to call during the interrupt handler. Passing NULL leaves no function. The call is made under the
- * interrupt mask so no V-blank-in calls the handler without its function. Goes to Janus's cpu_intc_mask_get/set() and
+ * Sets the function called at every V-blank-in, whether the program calls slSynch or not, with the CPU's interrupt mask
+ * at 0. Another call replaces it, and NULL leaves none. slInitSystem clears it: call it after. A function may last past
+ * the V-blank-out, whose work is done at its end, but not a whole field. Goes to Janus's cpu_intc_mask_get/set() and
  * vdp_frame_after_set() on libsgl's frame.
  *
  * ### Example

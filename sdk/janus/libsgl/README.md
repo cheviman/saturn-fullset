@@ -376,8 +376,8 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     `vdp_frame` (`vdp_frame.h`, #582) and `system.c` gives it SGL's choices, each one of its options: SynchConst and
     SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
     argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
-    by the DMA above; the rotation tables at every V-blank-in; slIntFunction's function at mask 0 and then 0080 to
-    the SCU's IST; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
+    by the DMA above; the rotation tables at every V-blank-in; slIntFunction's function at mask 0 and then a
+    V-blank-out that waited for it; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
     slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
     checks each option of the frame on the native, and a control for each.
     slInitSystem's state is Janus's `first_state_set` (`kernel/sys/first-state.h`, #584) with SGL's description:
@@ -431,10 +431,12 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     py sdk/tests/sgl_system.py --discs <the control's discs>
     ```
     `slIntFunction` (#547): the program's function from the end of Janus's V-blank-in handler (the frame's step
-    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0, then 0080 to the SCU's
-    IST, as system.md gives it; `sgl_system.py` replays `records/intf.txt`'s six runs, and its controls
+    after the handler, `vdp_frame_after_set`, #582), after the VDP2 registers' transfer starts, at interrupt mask 0; a V-blank-out
+    that came during it is taken at its end (`after_pass`, #1045), and slInitSystem clears one given before it. SGL's IMS
+    and IST writes aren't made (docs/decisions.md, #1045); `sgl_system.py` replays `records/intf.txt`'s runs, and its controls
     `--control intf_once` (the function called once less), `--control intf_null` (still called after NULL) and
-    `--control intf_ist` (no IST write: the three runs that stop in the record go on) must fail.
+    `--control intf_early` (the one given before slInitSystem kept) and `--control intf_pass` (the V-blank-out held
+    until the handler's end) must fail.
     The frame's INTBACK (#486) is Janus's `smpc_peripheral` with SGL's IREGs (`smpc_peripheral_intback_set`: 00, 08,
     F0; the first one with the status, as system.md's), after slIntFunction's function, or at the V-blank-out when it
     leaves no time for it (`vdp_frame_out_set`); `slCheckIntBackSet` and `slIntBackCancel` read and stop it,
