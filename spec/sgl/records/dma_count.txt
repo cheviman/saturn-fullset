@@ -1,0 +1,7 @@
+# How many bytes slDMACopy writes (#934)
+# Measured on the native emulator, chevoz cad81ca2, BIOS 1.01a (U), with Sega's SGL (its bytes aren't here), TV_320x224.
+# The destination filled with 5AH, the source 00H, 01H, 02H and so on; slDMACopy, slDMAWait, then the destination read around the cache.
+# destination: the counts -> how many bytes from its start on no longer are 5AH; the ones after are.
+work RAM on a 32-byte boundary, the source too: every count from 0 to 100 -> the count itself, but 91 -> 90 (the last byte copied is 5AH)
+work RAM 4 bytes after one, the source 8 bytes after one: every count from 0 to 100 -> the count itself, but 83 -> 82 (the last byte copied is 5AH)
+color RAM at 0x25F00800, the source on a 32-byte boundary: every even count from 0 to 100 -> the count itself
