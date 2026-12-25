@@ -7,7 +7,7 @@
 #	Created:      13-12-2026
 #	Modified:     25-12-2026 (0.1.8: slScrMatSet with a coefficient table, #947);
 #	              25-12-2026 (0.1.7: slScrAutoDisp by the banks the data is in, #1040);
-#	Modified:     25-12-2026 (0.1.10: the analysis's bands and what a stop leaves, #1052);
+#	              25-12-2026 (0.1.10: the analysis's bands and what a stop leaves, #1052);
 #	              25-12-2026 (0.1.9: the effects' and the analysis's functions, which libsgl has, #1019);
 #	              24-12-2026 (0.1.6: CPK's @return lines, and SND_MoveData without one, as it is void, #44);
 #	              22-12-2026 (0.1.5: the examples declare what they use, as the headers' do since #41);

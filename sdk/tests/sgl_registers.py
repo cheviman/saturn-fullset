@@ -2382,11 +2382,9 @@ def controls(args):
 	source_control("slScrAutoDisp, a bit map in its first bank only", ["slScrAutoDisp"],
 		"vdp2_access_bitmap_halves(_sgl_banks[nbg].map, screen->chcn, screen->size)", "(1U << _sgl_banks[nbg].map)",
 		places_diff, misses=places_missed("a bit map in its first bank only"))
-	#? scroll.md counts 116 for "the table's exception for any character read in VRAM-B instead of for NBG0's and
-	#? NBG1's"; this copy, that reading of it, misses 115 and none of seven others 116 (25-12-2026). The other four
-	#? give scroll.md's counts, so the count isn't asked for here until the spec side says what its copy did.
 	source_control("slScrAutoDisp, the table's exception by VRAM-B's cells", ["slScrAutoDisp"],
-		"(nbg < SGL_AUTO_T0_FREE_NBGS) ?", "(_sgl_banks[nbg].cells >= VDP2_ACCESS_HALF_B0) ?", places_diff)
+		"(nbg < SGL_AUTO_T0_FREE_NBGS) ?", "(_sgl_banks[nbg].cells >= VDP2_ACCESS_HALF_B0) ?", places_diff,
+		misses=places_missed("the table's exception for any character read in VRAM-B instead of for NBG0's and NBG1's"))
 	# The controls' runs take gamemath's objects from here instead of building them each.
 	shared = tempfile.mkdtemp(prefix="gamemath-objects-")
 	try:
