@@ -1,9 +1,9 @@
 <!--
 	Name:         sound.md
 	Description:  The behavior of SGL and SBL functions, module sound (#22)
-	Version:      0.2.1
+	Version:      0.3.0
 	Created:      28-11-2026
-	Modified:     21-12-2026
+	Modified:     25-12-2026
 	Author:       Sebastian Toyos
 -->
 # Sound
@@ -38,7 +38,7 @@ Measured (#251): native emulator, commit 31809f2a, Sega's SGL and its driver: th
 
 Starts a sound: `data`, `size` bytes of it, on the PCM's channel, with its mode (_Mono or _Stereo, and _PCM16Bit or _PCM8Bit), level, pan and pitch. It returns 0 for the first sound and 1 for the second one, which SGL plays from the two halves of PCM_Work. With no room left, or with a sound already on its channel, it returns -2. Two mono sounds fill PCM_Work when PCM_WkSize is 8000H. slPCMStat gives 1 at once.
 
-With Sega's driver, a mono sound on channel 0 plays on SCSP slot 0 and one on channel 1 on slot 2. A stereo one on channel 0 plays on slots 0 (left) and 1 (right), panned to the sides (EF00 and FF00 at 16H). The word at 10H is the pitch as it was given, and the word at 0 is 0827H for 16 bits and 0837H for 8 bits. The sound lasts at least 25 frames at 11025 Hz: sizes from 0 to 4096 bytes all ended at frame 25, and 8192 bytes of 16 bit samples at frame 47 or 48.
+With Sega's driver, a mono sound on channel 0 plays on SCSP slot 0 and one on channel 1 on slot 2. A stereo one on channel 0 plays on slots 0 and 1, panned to the sides (EF00 and FF00 at 16H): the first half of the data on slot 0, whose DIPAN 0FH is the right side alone by ST-077-R2's Table 4.28 (the left one attenuated to nothing), and the second half on slot 1, whose 1FH is the left side alone. So the data has the right side first and then the left, half of `size` each (#1004): with a tone of 5512 Hz in the first half and one of 2756 Hz in the second, the native's sound had the first on the right and the second on the left ([`records/snd_data.txt`](records/snd_data.txt)). The word at 10H is the pitch as it was given, and the word at 0 is 0827H for 16 bits and 0837H for 8 bits. The sound lasts at least 25 frames at 11025 Hz: sizes from 0 to 4096 bytes all ended at frame 25, and 8192 bytes of 16 bit samples at frame 47 or 48.
 
 Measured (#251): native emulator, commit 31809f2a, Sega's SGL and its driver, started in SaturnRingLib's order: [`records/pcm.txt`](records/pcm.txt) has the calls, what they returned, the frame slPCMStat gave 0 and the SCSP slots that changed. Without a driver, round 1 and round 2's sweep had returned FFFFFFFE (-2) for every size.
 
@@ -52,7 +52,7 @@ The native of 1129befd stopped 12 of those 35: every one with a last piece of 1 
 
 Measured (#399): native emulator, commit 1129befd, Sega's SGL and its driver: one program a sound, with its level-2 DMA registers after each frame and the chip events of the frames where the sound ends ([`records/pcm_end.txt`](records/pcm_end.txt)), and SaturnRingLib's sample, which played its three sounds whole, again and again, in 3600 frames. Measured again (#399), 21-12-2026: commit 19f84898, the same discs and one more for each size that had none, 1500 frames each, with two controls: the same 35 discs on 1129befd, and 12 of them on today's native without that time (the end of [`records/pcm_end.txt`](records/pcm_end.txt)). Measured on the console (#399), 06-12-2026: a Saturn with a SAROO, one disc that counts the master's instructions from D2EN to the end interrupt before SGL starts, with two controls (the end masked, and no start), then plays 16390 and 16384 bytes with SGL. The same disc ran on the native as its control ([`records/pcm_console.txt`](records/pcm_console.txt)).
 
-//? Not measured: the sound that comes out, the slots and the pitch at other rates, what the level and pan of slPCMOn itself change (level 127 and pan 0 here), and the effect fields. Nothing else on the console: the sizes besides 16384 and 16390, and the other modes and rates.
+//? Not measured: the sound that comes out but for the stereo one's sides, and those on the console (the native follows Table 4.28), the slots and the pitch at other rates, what the level and pan of slPCMOn itself change (level 127 and pan 0 here), and the effect fields. Nothing else on the console: the sizes besides 16384 and 16390, and the other modes and rates.
 
 ## `slPCMParmChange`
 
@@ -78,11 +78,26 @@ Measured (#251): native emulator, commit 31809f2a, Sega's SGL and its driver: th
 
 `SndRet SND_ChgEfct(SndEfctBnkNum)`
 
-Changes the DSP effect: command 83H with the bank as it is (`SND_SetCdDaLev` has the commands). It returns 0, or 1 when there is no room.
+Changes the DSP's effect to the one with that number, which SND_MoveData put in sound RAM: command 83H with the number as it is (`SND_SetCdDaLev` has the commands). It returns 0, or 1 when there is no room, whether the effect is there or not.
 
-Measured (#251): the commands for 1 and 5 in [`records/snd.txt`](records/snd.txt), in SND_SetCdDaLev's record.
+The driver loads it 8 to 13 frames later (#1004). An effect is 540H bytes:
 
-//? Not measured: what the driver does with it (the map used here has no effect program of our own). Nothing on the console.
+| bytes | what |
+|---|---|
+| 0 to 1FH | its name; any value does |
+| 20H | RBL, the DSP ring buffer's length, in the low 2 bits: 4000H bytes shifted left by it |
+| 21H | how many blocks of 0A00H bytes the effect wants after its ring buffer |
+| 22H to 3FH | nothing seen: any value does |
+| 40H to BFH | COEF, the SCSP's registers 700H to 77FH |
+| C0H to FFH | MADRS, 780H to 7BFH |
+| 100H to 13FH | 7C0H to 7FFH, which the SCSP doesn't have |
+| 140H to 53FH | MPRO, 800H to BFFH |
+
+COEF, MADRS and MPRO are written as they are. The ring buffer goes in the area map's area of kind 3, number 0, and that area has to have room for the buffer, the blocks byte 21H asks for and 40H more: (4000H << RBL) + 0A00H x blocks + 40H bytes. With RBL 0 and 0, 1 or 2 blocks one 2 bytes smaller doesn't do. If it isn't large enough, or if nothing was moved to that number, no register changes. The send levels of slots 0 to 15 (16H, EFSDL and EFPAN) and the CD's don't change, so the effect alone puts nothing in the output.
+
+Measured (#1004): native emulator, chevoz cad81ca2, Sega's SND and driver, with an area map and effects of our own: [`records/snd_data.txt`](records/snd_data.txt): COEF's 64 words and MADRS's 32 read back right after a first effect and a second one, with the same number and with another, and with Sega's own effect the three equal the file's bytes; each of the header's 64 bytes at 1 alone, and at FFH but for 20H; up to 11 values of the byte at 20H with 13 sizes of the area (79 cases), and up to 20 of the one at 21H with 8 sizes: the rule for the size gives all of them. Measured (#251): the commands for 1 and 5 in [`records/snd.txt`](records/snd.txt).
+
+//? Not measured: the size's exact edge with RBL 1 (it is between 8000H and 10000H) and 2 (between 10000H and 20000H), RBL 3, which never loaded with the largest area tried, 20000H, and RBL above 0 with blocks; RBL and RBP themselves (402H can't be read: RBL is what the area's size gives), what the driver puts in the blocks and in the 40H bytes, a number that isn't in the map, and how the driver is told to send an effect to the output. Nothing on the console.
 
 ## `SND_ChgMap`
 
@@ -98,21 +113,23 @@ Measured (#251): native emulator, commit 31809f2a, Sega's SND and its driver: SN
 
 `void SND_GetAnlHzVl(SndCdHzSrVl *)`
 
-Writes the volume by bands: the structure's 12 bytes (high, mid and low).
+Writes the volume by bands: the structure's 12 bytes, high, mid and low, left and right of each. Left and right were the same in every run: one register feeds both. high is EFREG 9's, mid EFREG 10's and low EFREG 11's, by `SND_StartVlAnl`'s rule; what each one hears is the effect's doing.
 
-Measured (#251): native emulator, commit 31809f2a, Sega's SND and its driver: in SND_GetAnlTlVl's run, the 12 bytes, 5A before the call, were 00.
+With the effect SaturnRingLib loads (3BANDANA.EXB, Sega's), high has the low notes and low the high ones: sines of 40 to 250 Hz reach their largest value in high, 400 to 4000 Hz in mid (about as much in low at 4000), and 6300 to 18000 Hz in low. So the names look reversed. The largest value of a sine at 16000 in its own band is 10650 to 25011, a frame at a time, since each frame shows one sample.
 
-//? Not measured: the values with sound (they also need the driver's DSP program, which SaturnRingLib loads with SND_MoveData) and where they are read from. Nothing on the console.
+Measured (#1004): in SND_StartVlAnl's record: 14 sines through the effect, with left and right the same in the 599 values, and the bands with fixed values in the three registers. With nothing playing the 12 bytes, 5A before the call, were 00 (#251).
+
+//? Not measured: the effect's filters as such (their curve would be Sega's program). Nothing on the console.
 
 ## `SND_GetAnlTlVl`
 
 `void SND_GetAnlTlVl(SndCdVlAnl *, SndCdVlAnl *)`
 
-Writes the total volume of the CD's sound, left and then right (16 bits each), through its two pointers.
+Writes the total volume of the CD's sound, left and then right (16 bits each, 0 to 7FFFH), through its two pointers: the running average of the samples' size that `SND_StartVlAnl` gives. It reads the driver's last values and doesn't wait.
 
-Measured (#251): native emulator, commit 31809f2a, Sega's SND and its driver: after SND_Init, SND_ChgMap(0), SND_StartVlAnl and 20 frames with nothing playing, both words, 5A5A before the call, were 0000.
+Measured (#1004): in SND_StartVlAnl's record, on its private copy of the native: a constant 5000 on the left and -3000 on the right go to 1387H and 0BB7H, 32767 to 7FFEH and -32768 to 7FFFH; and with nothing playing both words, 5A5A before the call, were 0000 (#251).
 
-//? Not measured: the values with sound and where the function reads them from: nothing was playing in the probe, and sound RAM's results weren't found by changing them. Nothing on the console.
+//? As SND_StartVlAnl: on the native of cad81ca2 it is always 0, for the SCSP's register it can't read. Nothing on the console.
 
 ## `SND_Init`
 
@@ -128,11 +145,22 @@ Measured (#251): native emulator, commit 31809f2a, Sega's SND and its driver (26
 
 `void SND_MoveData(uint16_t *, uint32_t, uint16_t, uint16_t)`
 
-Copies data from work RAM to the area of sound RAM that the area map has for that kind and number. 128 bytes of the probe's own, given as kind SND_KD_DSP_PRG and number 1, were at 0x25A16800 once the call had returned, with the 68000 running and map 0 in use.
+Copies `size` bytes from work RAM to the area of sound RAM that the area map in use has for that kind and number (the third argument and the fourth), and returns with them there. It copies all of them, also when they are more than the area's size (700H bytes in one of 600H), and nothing for a size of 0. A kind and number that aren't in the map copy nothing, and it returns. It doesn't change the map.
 
-Measured (#251): native emulator, commit 31809f2a, Sega's SND, its driver and its map, after SND_Init, SND_ChgMap(0) and the analysis's start and stop: the whole block was looked for in all of sound RAM and found there.
+**The area map** (#1004), the file SND_Init takes, is 8 bytes for each area and FFFFH at the end:
 
-//? Not measured: what the place comes from (the map is Sega's, so it isn't given here), whether the map says the data has been loaded afterwards, a kind or number that isn't in the map, and data larger than its area. Nothing on the console.
+| byte | what |
+|---|---|
+| 0 | the kind in the upper 4 bits and the number in the lower 4 |
+| 1 to 3 | the area's address in sound RAM |
+| 4 | 0 here |
+| 5 to 7 | its size in bytes |
+
+Kind 2 is the DSP programs (SND_KD_DSP_PRG) and 3 the DSP's ring buffer (`SND_ChgEfct`). 0 and 1 are only numbers here.
+
+Measured (#1004): native emulator, chevoz cad81ca2, Sega's SND and driver, with a map of our own of five areas, one or two of each kind: [`records/snd_data.txt`](records/snd_data.txt): 256 random bytes to each, looked for in all of sound RAM and found at the map's address, and the other cases in a program each. With Sega's map (#251) 128 bytes of the probe's own for kind SND_KD_DSP_PRG and number 1 were at 0x25A16800, that map's address for it.
+
+//? Not measured: what kinds 0 and 1 hold (only the place was measured), byte 4 at anything but 0, and a file with several maps, which SND_ChgMap's number suggests. Nothing on the console.
 
 ## `SND_SetCdDaLev`
 
@@ -172,16 +200,26 @@ Measured (#251): three commands and four register values in [`records/snd.txt`](
 
 Starts the driver's analysis of the CD's sound: command 0AH without parameters (`SND_SetCdDaLev` has the commands). It returns 0, or 1 when there is no room.
 
-Measured (#251): its command in [`records/snd.txt`](records/snd.txt), in SND_SetCdDaLev's record. It also returned 0 with the 68000 running.
+From then on the driver updates five values, the total's left and right and one for each band (#1004), about 62.6 times a second: one update in each frame, and two in one frame of every 21 or so. Each update reads one sample and gives
 
-//? Not measured: what the driver does with it: with nothing playing the results were 0 (`SND_GetAnlTlVl`), and the analysis by band needs a DSP program. Nothing on the console.
+    value = (value + |sample|) >> 1
+
+in 16 bits, |sample| being 0 to 8000H, and the values start at 0. So a constant level is reached from below, half of what is left at each update, up to 7FFFH, 12 updates later it is within 8 of it, and in silence the value halves each time and gets to 0 in 15 at most. A sound that isn't constant gives a value that jumps from one frame to the next, since only one sample in some 700 is looked at.
+
+- The total (`SND_GetAnlTlVl`): the samples are the CD's own, as they come in, left and right. The level and pan of SND_SetCdDaLev and SND_SetCdDaPan don't change it: at level 0 it gives the same.
+- The bands (`SND_GetAnlHzVl`): the samples are three outputs of the DSP, EFREG 9, 10 and 11 (0ED2H, 0ED4H and 0ED6H), so they are 0 without an effect that writes them (`SND_ChgEfct`).
+
+SaturnRingLib calls SND_ChgEfct(1) before it only for the bands.
+
+Measured (#1004): native emulator, chevoz cad81ca2, Sega's SGL, SND and driver, with CD tracks of our own: [`records/snd_analysis.txt`](records/snd_analysis.txt). The rule gives the 162 changes of the total over eight constant levels, 156 with one update since the frame before and 6 with two, 21 or 22 frames apart; as max(|sample|, value / 2) it misses 80, and as |sample| + value / 2, 81. The driver reads the CD's samples from the SCSP's EXTS words (0EE0H and 0EE2H), which ST-077-R2 (5.2) says can't be accessed: the native gives 0 there, so on it the total is always 0, and the total was measured on a private copy of the native where those words read the CD's sample of the moment. The bands were measured on both: with fixed values read in the three EFREG words each goes to its band by the same rule. Its command is in [`records/snd.txt`](records/snd.txt), in SND_SetCdDaLev's record.
+
+//? Not measured: whether EXTS reads the sample on the console, which is what the total depends on (if it reads 0 there as well, the total is always 0), and the update's exact period. Nothing on the console.
 
 ## `SND_StopVlAnl`
 
 `SndRet SND_StopVlAnl(void)`
 
-Stops the analysis: command 0BH without parameters (`SND_SetCdDaLev` has the commands). It returns 0, or 1 when there is no room.
+Stops the analysis: command 0BH without parameters (`SND_SetCdDaLev` has the commands). It returns 0, or 1 when there is no room. The values stay as the last update left them: with the total at 00FE and 00FF it read the same for the 219 frames after it, with other levels playing (#1004).
 
-Measured (#251): its command in [`records/snd.txt`](records/snd.txt), in SND_SetCdDaLev's record. It also returned 0 with the 68000 running.
+Measured (#251): its command in [`records/snd.txt`](records/snd.txt), in SND_SetCdDaLev's record. It also returned 0 with the 68000 running. Measured (#1004): in [`records/snd_analysis.txt`](records/snd_analysis.txt), on SND_StartVlAnl's private copy of the native.
 
-//? Not measured: what the driver does with it. Nothing on the console.
