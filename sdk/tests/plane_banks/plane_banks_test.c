@@ -6,16 +6,17 @@
  *                  plane_banks.py --check to judge by the VDP2 manual's rules. For each plan it also makes the
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
  *                  refuse (and the script too), two bit maps moved into one bank (Table 4.11, #214), one
- *                  screen's pattern names moved beside another's as Figure 3.3 forbids (#341), and the bytes a
+ *                  screen's pattern names moved beside another's as Figure 3.3 forbids (#341), a timing more for
+ *                  the CPU at a read of the other half of its VRAM (#1038), and the bytes a
  *                  program keeps at a bank's end (#179) set right up to the plan's data, which it must pass,
  *                  and one byte into it, which it must refuse. Exits 1 when the layer's check fails its own plan or lets a
  *                  control through, or when plane_banks_set writes other words than the plan's or takes a
  *                  refused set without the assert that names it. An assert of the layer the test doesn't
  *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
  *                  fire, for plane_banks.py --run to see the test fail by it.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     25-12-2026 (0.7.0: the CPU's timing at a read of the other half, #1038); 30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -37,6 +38,7 @@
 // Table 3.5 (p. 40): the access commands the controls move.
 #define CMD_CG		0x4
 #define CMD_VCS		0xC
+#define CMD_CPU		0xE
 #define CMD_NA		0xF
 #define TIMINGS_NORMAL	8
 #define TIMINGS_HIRES	4
@@ -51,6 +53,8 @@ static const uint8_t _cg_x1[PLANE_BANKS_COLOURS_COUNT] = { 1, 2, 4, 4, 8 };
 // Figure 3.3 (p. 33): of A0 and B0, and of A1 and B1, only one can be selected for pattern name reads. The
 // other bank of each bank's list, written here apart from plane_banks.c.
 static const uint8_t _pn_other[PLANE_BANKS_BANKS] = { 2, 3, 0, 1 };
+// The other half of each bank's VRAM (Figure 3.1, p. 27), where a timing of the CPU's takes the read (#1038).
+static const uint8_t _other_half[PLANE_BANKS_BANKS] = { 1, 0, 3, 2 };
 
 static const char * const _lack_name[] = { "fed", "setting", "display", "space", "reads", "cpu", "dbgio" };
 
@@ -446,7 +450,8 @@ _plan_used(const plane_banks_screens_t *screens, const plane_banks_plan_t *plan,
 }
 
 // Figure 3.3's control (p. 33, #341): one screen's pattern names, with their reads at the same timings, moved
-// to the bank that can't be selected beside another screen's. That bank has the room and those timings free,
+// to the bank that can't be selected beside another screen's. That bank has the room and those timings free, and
+// the other half of its VRAM doesn't give them to the CPU,
 // so every other rule still passes, which plane_banks.py checks ("names"), and the layer's check must refuse
 // the plan for this rule alone.
 static int
@@ -478,7 +483,7 @@ _control_figure_3_3(const char *echo, const plane_banks_screens_t *screens, cons
 				if (_slot(plan, from, t) != m) {
 					continue;
 				}
-				moved = moved && (_slot(plan, to, t) == CMD_NA);
+				moved = moved && (_slot(plan, to, t) == CMD_NA) && (_slot(plan, _other_half[to], t) != CMD_CPU);
 				_slot_set(&control, from, t, CMD_NA);
 				_slot_set(&control, to, t, (uint8_t)m);
 			}
@@ -491,6 +496,36 @@ _control_figure_3_3(const char *echo, const plane_banks_screens_t *screens, cons
 				return 1;
 			}
 			_plan_print(echo, "names", &control);
+			return 0;
+		}
+	}
+	return 0;
+}
+
+// The control of the CPU's timings (#1038): one more in a CPU bank, at a timing the plan leaves with no access there
+// because the other half of the VRAM has a read at it. Every other rule still passes, which plane_banks.py checks
+// ("taken"), and the layer's check must refuse the plan for this rule alone.
+static int
+_control_cpu_timing(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	const int timings = screens->hires ? TIMINGS_HIRES : TIMINGS_NORMAL;
+
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		for (int t = 0; ((screens->cpu_banks >> b) & 1) && (t < timings); t++) {
+			const uint8_t other = _slot(plan, _other_half[b], t);
+
+			if ((_slot(plan, b, t) != CMD_NA) || (other == CMD_NA) || (other == CMD_CPU)) {
+				continue;
+			}
+			plane_banks_plan_t control = *plan;
+
+			_slot_set(&control, b, t, CMD_CPU);
+			if (plane_banks_check(screens, &control)) {
+				printf("FAIL %s: the layer's check lets through a timing of the CPU's at a read of the other half\n",
+				    echo);
+				return 1;
+			}
+			_plan_print(echo, "taken", &control);
 			return 0;
 		}
 	}
@@ -660,6 +695,7 @@ main(int argc, char **argv)
 		faults += _control_figure_3_5(echo, &screens, &plan);
 		faults += _control_table_4_11(echo, &screens, &plan);
 		faults += _control_figure_3_3(echo, &screens, &plan);
+		faults += _control_cpu_timing(echo, &screens, &plan);
 		faults += _control_kept(echo, &screens, &plan);
 		faults += _control_dbgio(echo, &screens, &plan);
 	}

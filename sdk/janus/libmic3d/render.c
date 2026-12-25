@@ -697,6 +697,10 @@ _mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     faces->attributes = mesh->attributes;
     faces->textures = tlist_get();
     faces->gst_slot_base = __state.gst->slot_base;
+    faces->normals_offset =
+        (uintptr_t)mesh->polygon_normals - (uintptr_t)mesh->polygons;
+    faces->flat_row =
+        &__state.light->world_light_matrix->row[__state.light->flat_id];
 
     /* The slave's part of the faces, if any, is the mesh's last faces: the
      * master works out the first ones meanwhile and then joins the slave's
@@ -1572,9 +1576,14 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
 
         if (((modes & FACES_FLAT) != 0) && !polygon->flags.use_texture &&
             __shade_color_lit(color_slot >> 16)) {
+            const fix16_vec3_t * const normal =
+                (const void *)((uintptr_t)polygon + faces->normals_offset);
+
             /* A face with no texture has no slot of one to keep */
-            color_slot = __shade_face_color(color_slot >> 16,
-                polygon - faces->polygons, back_seen) << 16;
+            color_slot = (((modes & FACES_SIDED) != 0)
+                ? __shade_face_level(color_slot >> 16, normal, faces->flat_row,
+                    back_seen)
+                : __shade_face_color(color_slot >> 16, normal)) << 16;
         }
 
         if ((modes & FACES_CUED) != 0) {
@@ -1715,6 +1724,12 @@ _face_split(pipeline_t *pipeline, const faces_t *faces,
     return pipeline->record;
 }
 
+/* A mesh lit flat by one light's level and nothing more. It has a loop of its
+ * own, as a plain one has: 17 cycles a face less, for 850 bytes of code on
+ * each CPU's side (#1030). The rule of all the lights has the long way
+ * anyway, and goes with the rest of the modes */
+#define FACES_FLAT_LOOP (FACES_FLAT | FACES_SIDED)
+
 /* Faces first to end - 1 of the mesh, on the master. What a face reads of
  * libmic3d's state is in faces, once a mesh: a loop that read it face by face
  * cost the master alone 3% more a frame on the native (#871) */
@@ -1734,6 +1749,11 @@ _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
     if ((modes & ~FACES_BYTE_DOTS) == 0) {
         for (; polygon != polygons_end; polygon++, attribute++) {
             (void)_face_run(pipeline, faces, modes & FACES_BYTE_DOTS, polygon,
+                attribute, NULL);
+        }
+    } else if (modes == FACES_FLAT_LOOP) {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            (void)_face_run(pipeline, faces, FACES_FLAT_LOOP, polygon,
                 attribute, NULL);
         }
     } else {
@@ -1770,6 +1790,11 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
         for (; polygon != polygons_end; polygon++, attribute++) {
             record = _face_run(pipeline, faces, modes & FACES_BYTE_DOTS,
                 polygon, attribute, record);
+        }
+    } else if (modes == FACES_FLAT_LOOP) {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            record = _face_run(pipeline, faces, FACES_FLAT_LOOP, polygon,
+                attribute, record);
         }
     } else {
         for (; polygon != polygons_end; polygon++, attribute++) {
@@ -3158,7 +3183,14 @@ _clip_piece_emit(pipeline_t *pipeline,
     const bool textured = pipeline->polygon.flags.use_texture;
 
     if (__light_flat_enabled() && !textured && __shade_color_lit(color)) {
-        color = __shade_face_color(color, polygon_index, pipeline->back_seen);
+        const faces_t * const faces = pipeline->faces;
+        const fix16_vec3_t * const normal =
+            &__state.render->mesh->polygon_normals[polygon_index];
+
+        color = ((faces->modes & FACES_SIDED) != 0)
+            ? __shade_face_level(color, normal, faces->flat_row,
+                pipeline->back_seen)
+            : __shade_face_color(color, normal);
     }
 
     if (RENDER_FLAG_TEST(DEPTH_CUE)) {

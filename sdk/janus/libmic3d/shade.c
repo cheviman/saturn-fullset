@@ -4,9 +4,10 @@
  *                  (__shade_cue_update), and each face's colour (__shade_face_color) and Gouraud table
  *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      08-12-2026
- *    Modified:     24-12-2026 (0.4.0: the cue's sort lists worked out when they change, not every mesh, #698)
+ *    Modified:     24-12-2026 (0.5.0: one light's level apart, with what it reads given, #1030)
+ *                  24-12-2026 (0.4.0: the cue's sort lists worked out when they change, not every mesh, #698)
  *                  24-12-2026 (0.3.1: why a flat face's colour is a function apart, #625)
  *                  21-12-2026 (0.3.0: a face's words given and returned, not in the pipeline, #928)
  *                  08-12-2026 (0.2.0: LIGHT_FLAT_RULE_ONE_LEVEL and render_depth_cue_shift_set, #580)
@@ -111,33 +112,29 @@ __shade_cue_update(void)
 // returned the one it goes out with. Only an untextured face with an RGB code has its colour in CMDCOLR
 // (__shade_color_lit): any other face is left as the mesh has it, and doesn't come here. Called while
 // __light_flat_enabled.
+//
+// Both rules' functions stay out of the faces' loop, which calls them for a face lit flat alone: with one light's level
+// inlined in it the frame ticks went up 0.8 % with the rule off, by the code's size in the cache's lines and nothing
+// else, since it didn't run (#625, 40 figures, from -0.5 % to 2.1 %).
 uint32_t
-__shade_face_color(uint32_t color, uint32_t polygon_index, bool back_seen)
+__shade_face_color(uint32_t color, const fix16_vec3_t *normal)
 {
-	const render_t * const render = __state.render;
-	const light_t * const light = __state.light;
-
-	// This function stays out of the faces' loop, which calls it for a face lit flat alone: with one light's level
-	// inlined in it the frame ticks went up 0.8 % with the rule off, by the code's size in the cache's lines and
-	// nothing else, since it didn't run (#625, 40 figures, from -0.5 % to 2.1 %).
-	//
-	// One light's level (#580): the light's row of the lights in the mesh's axes dotted with the normal, the side
-	// seen told by render.c from the corners as the face has them
-	if (light->flat_rule == LIGHT_FLAT_RULE_ONE_LEVEL) {
-		const fix16_t d = fix16_vec3_dot(&light->world_light_matrix->row[light->flat_id],
-		    &render->mesh->polygon_normals[polygon_index]);
-		const uint32_t level = light_level_one(d, back_seen);
-
-		return light_level_color(color, level);
-	}
-
 	fix16_t channels[COLOR_CHANNELS];
 
 	// The lights turned into the mesh's axes (__light_transform), so the normal is never turned
-	__light_channels(light->world_light_matrix, &render->mesh->polygon_normals[polygon_index], channels);
+	__light_channels(__state.light->world_light_matrix, normal, channels);
 
 	return light_entry_color(color, fix16_int32_to(channels[0]), fix16_int32_to(channels[1]),
 	    fix16_int32_to(channels[2]));
+}
+
+// One light's level (#580): row is the light's of the lights in the mesh's axes, dotted with the normal, and the side
+// seen is told by render.c from the corners as the face has them. It reads nothing else, and the loop has it all at
+// hand: looked for through libmic3d's state, face by face, a face took 133 cycles here and now 89 (#1030).
+uint32_t
+__shade_face_level(uint32_t color, const fix16_vec3_t *normal, const fix16_vec3_t *row, bool back_seen)
+{
+	return light_level_color(color, light_level_one(fix16_vec3_dot(row, normal), back_seen));
 }
 
 // mic3d.h's depth cue, the CMDGRDA of a face sorted at depth: the level of its sort list, from the near distance's

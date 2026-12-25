@@ -16,19 +16,16 @@
 
 #include <crash/crash-internal.h>
 
-#define TLSF_HANDLE_PRIVATE       (0)
-#define TLSF_HANDLE_USER          (1)
-#define TLSF_HANDLE_COUNT         (2)
-
-#define TLSF_POOL_PRIVATE_START ((uint32_t)&_private_pool[0])
-#define TLSF_POOL_PRIVATE_SIZE  (0xA000)
+/* The program's heap is the only one here. Until #1025 libyaul's private heap was beside it, 40,960 bytes of every
+ * program's BSS: what Janus kept in it has known sizes, and is now static data of the file that uses it, which the
+ * linker drops with that file's code */
+#define TLSF_HANDLE_USER          (0)
+#define TLSF_HANDLE_COUNT         (1)
 
 /* Past the program, and past the symbol table its binary may carry after it (#25): __crash_symbols_size_get is 0
  * with none */
 #define TLSF_POOL_USER_START    ((uint32_t)&__end + __crash_symbols_size_get())
 #define TLSF_POOL_USER_END      (HWRAM(HWRAM_SIZE))
-
-static uint8_t _private_pool[TLSF_POOL_PRIVATE_SIZE];
 
 /* The user pool's end, for __mm_stats_walk: the end of high work RAM unless __mm_init_heap_end said another (#269) */
 static uint32_t _user_pool_end = TLSF_POOL_USER_END;
@@ -72,9 +69,6 @@ __mm_init(void)
 {
     master_state()->tlsf_handles = &_tlsf_handles[0];
 
-    master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE] =
-      tlsf_pool_create((void *)TLSF_POOL_PRIVATE_START, TLSF_POOL_PRIVATE_SIZE);
-
 #if defined(MALLOC_IMPL_TLSF)
     master_state()->tlsf_handles[TLSF_HANDLE_USER] =
       _user_pool_create((uint32_t)&__end, __crash_symbols_size_get(), TLSF_POOL_USER_END);
@@ -95,9 +89,6 @@ __mm_init_heap_end(void *end __unused)
 {
     master_state()->tlsf_handles = &_tlsf_handles[0];
 
-    master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE] =
-      tlsf_pool_create((void *)TLSF_POOL_PRIVATE_START, TLSF_POOL_PRIVATE_SIZE);
-
 #if defined(MALLOC_IMPL_TLSF)
     uint32_t program_end = (uint32_t)&__end;
 
@@ -110,38 +101,6 @@ __mm_init_heap_end(void *end __unused)
 #else
     master_state()->tlsf_handles[TLSF_HANDLE_USER] = NULL;
 #endif /* MALLOC_IMPL_TLSF */
-}
-
-void *
-__malloc(size_t n)
-{
-    tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE];
-
-    return tlsf_malloc(handle, n);
-}
-
-void *
-__realloc(void *old, size_t new_len)
-{
-    tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE];
-
-    return tlsf_realloc(handle, old, new_len);
-}
-
-void *
-__memalign(size_t align, size_t n)
-{
-    tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE];
-
-    return tlsf_memalign(handle, align, n);
-}
-
-void
-__free(void *addr)
-{
-    tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE];
-
-    tlsf_free(handle, addr);
 }
 
 void * __used /* malloc.c says why */
@@ -218,18 +177,6 @@ __mm_stats_walk(mm_stats_walker_t walker __unused, void *work __unused) /* Keep 
 
     _stats_walker(handle, walker, work);
 #endif /* MALLOC_IMPL_TLSF */
-}
-
-void
-__mm_stats_private_walk(mm_stats_walker_t walker, void *work)
-{
-    tlsf_t const handle = master_state()->tlsf_handles[TLSF_HANDLE_PRIVATE];
-
-    _current_entry.pool_type = MM_STATS_TYPE_JANUS;
-    _current_entry.pool_address = TLSF_POOL_PRIVATE_START;
-    _current_entry.pool_size = TLSF_POOL_PRIVATE_SIZE;
-
-    _stats_walker(handle, walker, work);
 }
 
 static void

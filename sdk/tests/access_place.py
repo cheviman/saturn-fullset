@@ -3,9 +3,11 @@
 Name:         access_place.py
 Description:  Janus's placement of the cycle patterns (vdp2/access.h, vdp2_access.c, #484, #616) on every case of
               slScrAutoDisp's records, each pattern checked against access.h's limits, with controls that break one
-Version:      0.2.1
+Version:      0.4.0
 Created:      09-12-2026
-Modified:     25-12-2026 (0.2.1: Table 3.4's control by the search's new text, #1040)
+Modified:     25-12-2026 (0.4.0: #1040 and #1039 joined)
+              25-12-2026 (0.2.1: Table 3.4's control by the search's new text, #1040)
+              25-12-2026 (0.3.0: no CPU timing where the other half of a split VRAM reads, #1039)
               22-12-2026 (0.2.0: reductions the VDP2 wouldn't show have no pattern, #673)
               09-12-2026 (0.1.1: the base state is Janus's first-state-base.inc, #584's, at the join)
               13-12-2026 (0.1.2: the comment on -mno-ms-bitfields, #742)
@@ -20,15 +22,17 @@ reduction and color count the VDP2 doesn't show (p. 129; Table 5.2, p. 130), and
 access_place_driver.c) sets TVMD, RAMCTL, CHCTLA, CHCTLB and ZMCTL in Janus's copy of the registers, calls
 vdp2_access_place and checks the pattern it writes against access.h's limits: the reads each screen needs (Tables
 3.2 and 3.3), the timings a character read may take after its pattern name read (Table 3.4), the timings the
-resolution has (Figure 3.3) and the registers the VDP2 reads (p. 33); a case the VDP2 wouldn't show as set must
-have no pattern. What each case says of its screens is read here
+resolution has (Figure 3.3) and the registers the VDP2 reads (p. 33), and the console's rule that a CPU timing in
+one half of a split VRAM takes the other half's read (docs/decisions.md, #348); a case the VDP2 wouldn't show as set
+must have no pattern. What each case says of its screens is read here
 from the registers by ST-058-R2's bits (4.5, Character Control Register; 5, Reduction Enable Register, p. 129; 3.1,
 RAM Control Register; 2.4, TV Screen Mode Register), not by Janus's code, which is what is checked. The include
 path is sdk/tests/vdp2's host stubs and sdk/tests/mm's sys/cdefs.h, then Janus's VDP folder, as vdp2_test builds.
 
 The controls: copies of vdp2_access.c with Table 3.4 left out, with eight timings at every resolution, with the
 reduction bit for 1/2 winning over the one for 1/4, with CYCB0L and CYCB1L swapped, with Table 5.2 left out (a
-hidden screen is placed) and with p. 129's color counts left out must each break a limit;
+hidden screen is placed), with p. 129's color counts left out, with the CPU given the other half's timings where the
+row reads (Janus before #1039) and with no access in the whole other half must each break a limit;
 the copy itself, run as a control would be, must pass. The exit code is 0 when everything passes.
 """
 
@@ -83,6 +87,12 @@ CONTROLS = [
 	("p. 129's color counts left out",
 	 "if (!vdp2_access_reduction_allows(screen->chcn, screen->reduction)) {",
 	 "if (!vdp2_access_reduction_allows(VDP2_ACCESS_CHCN_16, screen->reduction)) {"),
+	("the CPU given the other half's timings where the row reads",
+	 "other[t] = (split && _reads(row[t])) ? VDP2_VRAM_CYCP_NO_ACCESS : VDP2_VRAM_CYCP_CPU_RW;",
+	 "other[t] = (split && _reads(row[t]) && false) ? VDP2_VRAM_CYCP_NO_ACCESS : VDP2_VRAM_CYCP_CPU_RW;"),
+	("no access in the whole other half",
+	 "other[t] = (split && _reads(row[t])) ? VDP2_VRAM_CYCP_NO_ACCESS : VDP2_VRAM_CYCP_CPU_RW;",
+	 "other[t] = (split || _reads(row[t])) ? VDP2_VRAM_CYCP_NO_ACCESS : VDP2_VRAM_CYCP_CPU_RW;"),
 ]
 
 # MANUAL's cases, NBG0's and NBG1's settings and the screens asked, at 320 dots with no split VRAM: (what, CHCTLA,

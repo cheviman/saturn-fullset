@@ -2,9 +2,10 @@
  *    Name:         transfer.c
  *    Description:  SGL's transfer list (#788): slTransferEntry over Janus's frame list (vdp.h's vdp_dma_*), from
  *                  spec/sgl/system.md, "slTransferEntry"
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      14-12-2026
- *    Modified:     14-12-2026 (0.1.2: the room is sgl_layout.h's SGL_TRANS_LIST_ENTRIES, one definition with #746)
+ *    Modified:     24-12-2026 (0.1.3: the list's table is libsgl's own data, not Janus's heap, #1025);
+ *                  14-12-2026 (0.1.2: the room is sgl_layout.h's SGL_TRANS_LIST_ENTRIES, one definition with #746)
  *    Author:       Sebastian Toyos
  *
  *    SGL's list is a frame's copies that the SCU makes at the next V-blank-in, right after the VDP2 registers. Janus's
@@ -15,7 +16,7 @@
  *    (Janus's list refuses a count of 0, which an SCU table takes as its largest).
  *
  *    What differs from SGL's: Janus's list runs on SCU DMA level 1, SGL's on level 2;
- *    its table is on Janus's heap, not at TransList, whose 240 bytes stay the program's; and Janus waits in the
+ *    its table is libsgl's own data, not at TransList, whose 240 bytes stay the program's; and Janus waits in the
  *    V-blank-in for the copy's end, where SGL's slSynch doesn't wait for it (system.md, "slSynch doesn't wait for the
  *    copy"). //? A program can't see the level or the table's place; the wait it can, by the time its V-blank-in
  *    work takes: not measured against SGL's.
@@ -24,6 +25,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <scu/dma.h>
 #include <vdp.h>
 
 #include "include/sl_def.h"
@@ -34,12 +36,20 @@
  * transfer list takes at most 240 bytes at TransList"), whatever the program sets: MaxPolygons, the TV mode, the
  * copies' size and TransList's place didn't move it. */
 
+
+/* The boundary dma_queue_table_align() gives the 240 bytes: a power of two that holds them */
+#define TRANSFER_TABLE_ALIGN		256
+
+static scu_dma_xfer_t _transfer_table[SGL_TRANS_LIST_ENTRIES] __aligned(TRANSFER_TABLE_ALIGN);
+
+_Static_assert(sizeof(_transfer_table) <= TRANSFER_TABLE_ALIGN, "the table fits its boundary");
+
 void
 _sgl_transfer_init(void)
 {
-	/* Janus's list starts with room for 16 (DMA_QUEUE_REQUESTS_MAX_COUNT) on its heap. //? A heap with no room for
-	 * the 20 keeps Janus's 16: SGL's has its room at TransList, so a program can't run out of it there. */
-	(void)vdp_dma_capacity_set(SGL_TRANS_LIST_ENTRIES);
+	/* Janus's list starts with room for 16 (DMA_QUEUE_REQUESTS_MAX_COUNT). The 20 are in no heap, so a program with
+	 * no heap left has them too, as SGL's has its room at TransList (#1025) */
+	(void)vdp_dma_table_set(_transfer_table, SGL_TRANS_LIST_ENTRIES);
 
 	/* SGL exception: the write address goes on 2 bytes for every copy, as SGL's table does (D2AD 0101, system.md,
 	 * slTransferEntry), where Janus's list gives each copy its destination's value (scu_dma_write_stride_get: 2

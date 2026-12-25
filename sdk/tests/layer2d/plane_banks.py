@@ -5,9 +5,9 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.6.0
+# Version:      0.7.0
 # Created:      23-11-2026
-# Modified:     30-11-2026
+# Modified:     25-12-2026 (0.7.0: a CPU timing takes the other half's, #1038); 30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -84,6 +84,17 @@ CG_LIMITED_FROM = 2
 # Figure 3.5 (p. 35): the timings a vertical cell scroll table read may take, NBG0 T0-T1 and NBG1 T0-T2; both
 # in the same bank, NBG0's first. One read a screen ("for one surface during 1 cycle").
 VCS_RANGE = ({0, 1}, {0, 1, 2})
+
+# The two halves of each VRAM (Figure 3.1, p. 27), and the rule between them, which is the console's, not the
+# manual's (docs/decisions.md, "The other half of the same VRAM"; US Model 2, videos of 30-11 and 01-12-2026): in a
+# VRAM divided in two, a "CPU read/write" command in one half at timing T takes that timing from the other half, a
+# screen's read set there at T is not made, and that screen isn't displayed. No access, another read, or the CPU's
+# timing in the other VRAM take nothing. It is Figure 3.7 (p. 37) read as the chip does: the CPU's timing is drawn in
+# the same T of both halves.
+#? Measured with VRAM-B0 taking pattern name and character reads from B1. B1 taking from B0, VRAM-A's halves and the
+#? vertical cell scroll's reads are not; the rule is held for all of them (#1038).
+VRAMS = ((0, 1), (2, 3))
+OTHER_HALF = {b: half for pair in VRAMS for b, half in (pair, pair[::-1])}
 
 
 def timings(hires):
@@ -237,6 +248,19 @@ def pattern_name_bank_faults(sc, plan):
 	return out
 
 
+def cpu_timing_faults(sc, plan):
+	"""The reads the CPU's timings take from the other half of a divided VRAM (the console's rule, #1038), as
+	text."""
+	out = []
+	slots = plan["slots"]
+	for b in range(BANKS):
+		for t in range(timings(sc["hires"])):
+			if slots[b][t] == CMD_CPU and slots[OTHER_HALF[b]][t] not in (CMD_CPU, CMD_NA):
+				out.append("%s T%d is the CPU's, which takes %s's read there (%X): it is not made"
+					% (BANK_NAMES[b], t, BANK_NAMES[OTHER_HALF[b]], slots[OTHER_HALF[b]][t]))
+	return out
+
+
 def check(sc, plan):
 	"""Every rule the plan breaks, as text; an empty list is a plan the VDP2 can display."""
 	sc = displayed(sc)
@@ -347,7 +371,7 @@ def check(sc, plan):
 			% BANK_NAMES[b])
 	for b in sorted(cpu - sc["cpu_banks"]):
 		out.append("%s: CPU read/write timings nobody asked for" % BANK_NAMES[b])
-	return out
+	return out + cpu_timing_faults(sc, plan)
 
 
 def _placements(sc, homes=frozenset(range(BANKS))):
@@ -357,7 +381,9 @@ def _placements(sc, homes=frozenset(range(BANKS))):
 	items = _items(sc)
 	# Data spanning banks first: it breaks the banks' symmetry; then the rest in the screens' order.
 	items.sort(key=lambda it: -it[2])
-	marked = {it[3] for it in items if it[3] is not None} | set(sc["cpu_banks"])
+	marked = {it[3] for it in items if it[3] is not None}
+	# Both halves of a VRAM the CPU accesses: a timing of its must be free in the two (#1038).
+	marked |= {b for pair in VRAMS if sc["cpu_banks"].intersection(pair) for b in pair}
 	# A bank with bytes kept holds less than the others, so it is told apart as well.
 	marked |= {b for b in range(BANKS) if sc["reserved"][b]}
 	used = [0] * BANKS
@@ -412,34 +438,55 @@ def _placements(sc, homes=frozenset(range(BANKS))):
 
 
 def _fill(sc, place):
-	"""The cycle patterns for one placement, or None: pattern name timings first, then the vertical cell
-	scroll reads, then each bank's character reads against Table 3.4."""
+	"""The cycle patterns for one placement, or None. A CPU bank needs a timing that no screen reads in either half
+	of its VRAM (#1038): one is set aside in each VRAM the CPU accesses, every choice of them, before the reads."""
+	if _overloaded(sc, place):
+		return None
+	accessed = [pair for pair in VRAMS if sc["cpu_banks"].intersection(pair)]
+	for aside in itertools.product(range(timings(sc["hires"])), repeat=len(accessed)):
+		slots = _fill_reads(sc, place, {b: t for pair, t in zip(accessed, aside) for b in pair})
+		if slots is not None:
+			return slots
+	return None
+
+
+def _overloaded(sc, place):
+	"""Whether a bank has more reads than timings, counting the one set aside in both halves of a VRAM the CPU
+	accesses: then no choice of timings can work."""
+	load = [1 if sc["cpu_banks"].intersection((b, OTHER_HALF[b])) else 0 for b in range(BANKS)]
+	for n, s in enumerate(sc["nbg"]):
+		if not s["on"]:
+			continue
+		pn, cg, _, _ = needs(s)
+		for reads, key, size in ((pn, "pn", s["pn_size"]), (cg, "cg", s["cg_size"])):
+			if reads:
+				for b in range(place[(key, n)], place[(key, n)] + span(size)):
+					load[b] += reads
+		if s["vcs"]:
+			load[place[("vcs", None)]] += 1
+	return any(x > timings(sc["hires"]) for x in load)
+
+
+def _fill_reads(sc, place, aside):
+	"""The cycle patterns for one placement with the timing of aside, by bank, left with no read, or None: pattern
+	name timings first, then the vertical cell scroll reads, then each bank's character reads against Table 3.4."""
 	hires = sc["hires"]
 	nt = timings(hires)
 	nbg = sc["nbg"]
 	slots = [[CMD_NA] * TIMINGS_NORMAL for _ in range(BANKS)]
-	free = [set(range(nt)) for _ in range(BANKS)]
-	# How many reads each bank must hold, and one slot more for a CPU bank.
-	load = [1 if b in sc["cpu_banks"] else 0 for b in range(BANKS)]
+	free = [set(range(nt)) - {aside.get(b)} for b in range(BANKS)]
 	cg_banks = {}
 	# Each cell screen with each bank its pattern name tables go through: check() asks the reads in all of them.
 	names_in = []
 	for n, s in enumerate(nbg):
 		if not s["on"]:
 			continue
-		pn, cg, _, _ = needs(s)
+		pn, _, _, _ = needs(s)
 		if pn:
 			for b in range(place[("pn", n)], place[("pn", n)] + span(s["pn_size"])):
 				names_in.append((n, b))
-				load[b] += pn
 		first = place[("cg", n)]
 		cg_banks[n] = list(range(first, first + span(s["cg_size"])))
-		for b in cg_banks[n]:
-			load[b] += cg
-		if s["vcs"]:
-			load[place[("vcs", None)]] += 1
-	if any(x > nt for x in load):
-		return None
 	pn_at = {n: frozenset() for n, _ in names_in}
 
 	def cg_fill(banks_left):
@@ -509,7 +556,7 @@ def _fill(sc, place):
 	if not pn_fill(0):
 		return None
 	for b in sc["cpu_banks"]:
-		for t in free[b]:
+		for t in (free[b] & free[OTHER_HALF[b]]) | {aside[b]}:
 			slots[b][t] = CMD_CPU
 	return slots
 
@@ -841,6 +888,66 @@ def dbgio_cases():
 	yield with_dbgio([screen(pn_size=PN_SIZE, cg_size=left + 1, cg_bank=DBGIO_BANK), OFF, OFF, OFF]), (0, "space")
 
 
+# The CPU's timings and the other half of its VRAM (#1038), each set with what must be named, read from the console's
+# rule (VRAMS above) and the tables, not from any search: None for a set that can be fed.
+def cpu_cases():
+	page = lambda **kw: screen(pn_size=PN_SIZE, cg_size=CELLS * CELL_BYTES[kw.get("colours", 16)], **kw)
+	# The set of #1038: two screens of 256 colours in A0, one of 16 in A1, the three pages in B0 and a fourth screen
+	# whole in B1, with the CPU in both halves of VRAM-B. Then with the CPU in each of the halves alone.
+	act = [page(colours=256, pn_bank=2, cg_bank=0), page(pn_bank=2, cg_bank=1), page(colours=256, pn_bank=2, cg_bank=0),
+		page(pn_bank=3, cg_bank=3)]
+	yield screens(act, cpu_banks=(2, 3)), None
+	yield screens(act, cpu_banks=(2,)), None
+	yield screens(act, cpu_banks=(3,)), None
+	# The CPU in all four banks: A0 and A1 have four free timings and more in common.
+	yield screens(act, cpu_banks=range(BANKS)), None
+	# The same with dbgio's text in the fourth screen's place, and the CPU in the pages' bank.
+	yield screens(act[:3] + [OFF], cpu_banks=(2,), dbgio=True), None
+	for first, second in VRAMS:
+		away = (first + 2) % BANKS
+		for full, cpu in ((first, second), (second, first)):
+			# Two screens of 2048 colours fill a bank's eight timings, four each (Table 3.3): the CPU has none in the
+			# other half, which holds nothing. It has them in the other VRAM, beside the pattern names.
+			full_of = [page(colours=2048, pn_bank=away, cg_bank=full), page(colours=2048, pn_bank=away, cg_bank=full),
+				OFF, OFF]
+			yield screens(full_of), None
+			yield screens(full_of, cpu_banks=(cpu,)), (cpu, "cpu")
+			yield screens(full_of, cpu_banks=(away, OTHER_HALF[away])), None
+			# In hi-res two of 256 colours fill the four, two each.
+			in_hires = [page(colours=256, pn_bank=away, cg_bank=full), page(colours=256, pn_bank=away, cg_bank=full),
+				OFF, OFF]
+			yield screens(in_hires, hires=True), None
+			yield screens(in_hires, hires=True, cpu_banks=(cpu,)), (cpu, "cpu")
+			yield screens(in_hires, hires=True, cpu_banks=(away,)), None
+			# Seven timings in one half and one read in the other, which has to be at one of the seven. The seventh is
+			# a pattern name's, so the other screens' are in the bank Figure 3.3 leaves beside it.
+			beside = OTHER_HALF[(full + 2) % BANKS]
+			seven = [page(colours=2048, pn_bank=beside, cg_bank=full), page(colours=256, pn_bank=beside, cg_bank=full),
+				OFF, page(pn_bank=full, cg_bank=cpu)]
+			yield screens(seven, cpu_banks=(cpu,)), None
+			yield screens(seven, cpu_banks=(first, second)), None
+			# The vertical cell scroll's read (Figure 3.5: NBG0's at T0 or T1) in the other half.
+			yield screens([page(vcs=True, pn_bank=away, cg_bank=away), OFF, OFF, OFF], vcs_size=VCS_SIZE, vcs_bank=full,
+				cpu_banks=(cpu,)), None
+	# In hi-res dbgio's two reads and a screen's two fill B1: the CPU has no timing in B0 either. With the screen's
+	# data the plan's to place, it goes elsewhere.
+	in_b1 = page(pn_bank=DBGIO_BANK, cg_bank=DBGIO_BANK)
+	yield screens([in_b1, OFF, OFF, OFF], hires=True, dbgio=True), None
+	yield screens([in_b1, OFF, OFF, OFF], hires=True, dbgio=True, cpu_banks=(2,)), (2, "cpu")
+	yield screens([page(), OFF, OFF, OFF], hires=True, dbgio=True, cpu_banks=(2,)), None
+
+
+# One combination in CPU_STEP with the CPU in the banks of each mask in turn, the fifteen of them (#1038). Counted with
+# this step (1,548 sets), every option of every screen in both modes is there, each with five masks at least.
+CPU_STEP = 23
+
+
+def cpu_combinations():
+	masks = itertools.cycle(range(1, 1 << BANKS))
+	for sc, mask in zip(itertools.islice(combinations(), 0, None, CPU_STEP), masks):
+		yield dict(sc, cpu_banks={b for b in range(BANKS) if mask & (1 << b)})
+
+
 # One combination in DBGIO_STEP of the ones with NBG3 off, with dbgio started: with NBG3 on, they are all one
 # refusal, which dbgio_cases has. Counted with this step (1,079 sets), the sample holds every option of the
 # other three screens in both modes (41 or 36, 36 and 3), and 280 sets have no fault of a setting or the display.
@@ -866,7 +973,8 @@ def kept_cases():
 
 def all_cases():
 	return itertools.chain(combinations(), extra_cases(), (sc for sc, _ in figure_3_3_cases()),
-		(sc for sc, _ in dbgio_cases()), dbgio_combinations(), kept_cases())
+		(sc for sc, _ in dbgio_cases()), dbgio_combinations(), kept_cases(), (sc for sc, _ in cpu_cases()),
+		cpu_combinations())
 
 
 # One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
@@ -879,6 +987,8 @@ def all_cases():
 #   the layer's own check refused and the rules must refuse too.
 #   names <the same as a plan>: a plan of the layer's with one screen's pattern names moved where only Figure
 #   3.3 forbids them (#341): the layer's check refused it, and the rules must refuse it for that alone.
+#   taken <the same as a plan>: a plan of the layer's with a timing more given to the CPU, one the other half of its
+#   VRAM has a read at (#1038): the layer's check refused it, and the rules must refuse it for that alone.
 #   full <the same as a plan>: a plan of the layer's, its set's line with every byte past the data of one
 #   bank kept: the layer's check passed it and the rules must too.
 #   kept <the same as a plan>: the same with one byte more kept, the data's last: the layer's check refused
@@ -954,15 +1064,15 @@ def main():
 
 
 def read_cases(answers):
-	"""plane_banks_test's answers to Figure 3.3's sets (#341) and to dbgio's (#345), and this script's own,
-	against what the pages say of each: the two searches agreeing would not show a rule both lack. 0, or 1 with
+	"""plane_banks_test's answers to Figure 3.3's sets (#341), to dbgio's (#345) and to the CPU's timings' (#1038),
+	and this script's own, against what the pages, or the console, say of each: the two searches agreeing would not show a rule both lack. 0, or 1 with
 	a FAIL line each."""
 	given = {}
 	for line in answers:
 		fields = line.split()
 		if len(fields) > FIELDS and fields[FIELDS] in ("plan", "refused"):
 			given[" ".join(fields[:FIELDS])] = fields[FIELDS:]
-	lists = (("Figure 3.3", figure_3_3_cases), ("dbgio", dbgio_cases))
+	lists = (("Figure 3.3", figure_3_3_cases), ("dbgio", dbgio_cases), ("the CPU's timings", cpu_cases))
 	return max([_read_cases(given, name, cases) for name, cases in lists])
 
 
@@ -978,7 +1088,7 @@ def _read_cases(given, name, cases):
 				bad += 1
 				print("FAIL %s: %s say %s, the set read from the manual %s" % (encode(sc), who, says or "a plan",
 					want or "a plan"))
-	print("%s's sets: %d with a plan, %d refused, %d wrong" % (name, fed, named, bad))
+	print("%s: %d sets with a plan, %d refused, %d wrong" % (name, fed, named, bad))
 	return 1 if bad or not fed or not named else 0
 
 
@@ -1015,11 +1125,11 @@ def check_file(path):
 def check_lines(lines):
 	"""Each line: a set of screens and the layer's answer. A plan must pass check(); a refusal must be one
 	plan_for() can't beat, naming what refusal() names; a control must fail check(), and one of Figure
-	3.3 (names) for that figure alone. A plan with the bytes past its data kept (full) must pass check();
+	3.3 (names) or of the CPU's timings (taken) for that rule alone. A plan with the bytes past its data kept (full) must pass check();
 	with one byte more kept (kept) it must fail check() and pass it with nothing kept. The test's own FAIL
 	lines count as faults."""
 	bad = 0
-	count = {"plan": 0, "refused": 0, "control": 0, "names": 0, "full": 0, "kept": 0}
+	count = {"plan": 0, "refused": 0, "control": 0, "names": 0, "taken": 0, "full": 0, "kept": 0}
 	for line in lines:
 		fields = line.split()
 		if not fields:
@@ -1031,7 +1141,7 @@ def check_lines(lines):
 		sc, answer = decode(fields)
 		kind = answer[0]
 		count[kind] += 1
-		if kind in ("plan", "control", "names", "full", "kept"):
+		if kind in ("plan", "control", "names", "taken", "full", "kept"):
 			faults = check(sc, _plan_of(answer[1:]))
 			if kind in ("plan", "full") and faults:
 				bad += 1
@@ -1042,6 +1152,10 @@ def check_lines(lines):
 			elif kind == "names" and (not faults or faults != pattern_name_bank_faults(sc, _plan_of(answer[1:]))):
 				bad += 1
 				print("FAIL %s: a control of Figure 3.3 alone, and the rules say: %s"
+					% (line.strip(), "; ".join(faults) or "nothing"))
+			elif kind == "taken" and (not faults or faults != cpu_timing_faults(sc, _plan_of(answer[1:]))):
+				bad += 1
+				print("FAIL %s: a control of the CPU's timings alone, and the rules say: %s"
 					% (line.strip(), "; ".join(faults) or "nothing"))
 			elif kind == "kept":
 				other = check(dict(sc, reserved=(0,) * BANKS), _plan_of(answer[1:]))
@@ -1059,8 +1173,8 @@ def check_lines(lines):
 			elif got != want:
 				bad += 1
 				print("FAIL %s: names %s %s, the rules name %s %s" % (line.strip(), got[0], got[1], want[0], want[1]))
-	print("%d plans, %d refused, %d controls, %d names, %d full, %d kept, %d wrong" % (count["plan"],
-		count["refused"], count["control"], count["names"], count["full"], count["kept"], bad))
+	print("%d plans, %d refused, %d controls, %d names, %d taken, %d full, %d kept, %d wrong" % (count["plan"],
+		count["refused"], count["control"], count["names"], count["taken"], count["full"], count["kept"], bad))
 	return 1 if bad or not all(count.values()) else 0
 
 

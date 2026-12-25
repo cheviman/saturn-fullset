@@ -10,9 +10,9 @@
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.33.1
+# Version:      0.34.0
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -45,6 +45,7 @@
 #   	[CRASH_SYMBOLS ON|OFF]            # a crash shows functions and lines (#25); default: ON in Debug, else OFF
 #   	[FUNCTION_ORDER <file>]           # the functions in the order satsym order wrote (#703)
 #   	[PROFILE]                         # the profiling zones are in the program (<sys/profile.h>, #693)
+#   	[INTEGER_PRINTF]                  # printf and scanf with no floating point, 7 to 9 KB less (#1031)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
@@ -99,7 +100,7 @@
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
 #   	[OVERLAY_REGION HIGH|LOW <size>] [LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE]
-#   	[FUNCTION_ORDER <file>])
+#   	[FUNCTION_ORDER <file>] [INTEGER_PRINTF])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
 # current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
@@ -167,6 +168,11 @@
 # start and end, a longword store each, which chevoz_headless --zones writes as a Perfetto trace. Without it the macros
 # are nothing, and the program is byte for byte the one without them (sdk/tests/profile_zones.py). Only the program's
 # own sources: a library's zones would need the library built with it.
+#
+# INTEGER_PRINTF (#1031) links picolibc's integer printf and scanf, the whole family (snprintf, dbgio_printf, the log's
+# lines), in the place of the ones with floating point: 7 to 9 KB less of high work RAM in a program that prints. %f, %e and
+# %g then print *float*, and scanf reads none. libjanus prints whole numbers and texts alone, so its console, its perf
+# meter and its crash screen show the same.
 #
 # FUNCTION_ORDER (#703) is a file of satsym order's: the functions a frame runs, in the order that misses the SH-2's
 # cache least, which sdk/tests/function_order.py makes from traces of the program built without it. ld puts them after
@@ -785,7 +791,7 @@ endfunction()
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
@@ -945,6 +951,11 @@ function(_saturn_program caller name)
 	# compile line is the one it had before the option existed.
 	if(arg_PROFILE)
 		target_compile_definitions(${name} PRIVATE JANUS_PROFILE=1)
+	endif()
+	# picolibc's integer printf and scanf (#1031): its libc.a has every variant under a name of its own, and vfprintf and
+	# vfscanf, which the rest of the family calls, are names for the one its build chose, the one with floating point.
+	if(arg_INTEGER_PRINTF)
+		target_link_options(${name} PRIVATE "-Wl,--defsym=_vfprintf=___i_vfprintf" "-Wl,--defsym=_vfscanf=___i_vfscanf")
 	endif()
 
 	# The specs the compile reads, which gcc finds as it finds the link's, so CMake sees neither (#192):
@@ -1298,6 +1309,10 @@ function(_saturn_program caller name)
 	elseif(arg_CRASH_SYMBOLS)
 		set(_symbols_when 1)
 	endif()
+	# The symbols' reader, which a program without them doesn't carry (jsym.h's JSYM_LINK_SYMBOL, #1033)
+	if(NOT _symbols_when STREQUAL "")
+		target_link_options(${name} PRIVATE "$<${_symbols_when}:-Wl,--undefined=_jsym_open>")
+	endif()
 	set(_symbols_command)
 	set(_symbols_depends)
 	set(_symbols_missing)
@@ -1380,7 +1395,7 @@ function(_saturn_program caller name)
 endfunction()
 
 function(saturn_add_program name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -1392,6 +1407,9 @@ function(saturn_add_program name)
 	endif()
 	if(arg_PROFILE)
 		list(APPEND _args PROFILE)
+	endif()
+	if(arg_INTEGER_PRINTF)
+		list(APPEND _args INTEGER_PRINTF)
 	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)
@@ -1414,7 +1432,7 @@ function(saturn_add_program name)
 endfunction()
 
 function(saturn_add_disc name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;DISC_ORDER")
 	if(arg_UNPARSED_ARGUMENTS)
@@ -1469,6 +1487,9 @@ function(saturn_add_disc name)
 	endif()
 	if(arg_PROFILE)
 		list(APPEND _args PROFILE)
+	endif()
+	if(arg_INTEGER_PRINTF)
+		list(APPEND _args INTEGER_PRINTF)
 	endif()
 	# A one-value keyword with nothing after it is a warning (CMP0174), so LINKER_SCRIPT goes only when given.
 	if(arg_LINKER_SCRIPT)

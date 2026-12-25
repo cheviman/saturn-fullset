@@ -43,13 +43,15 @@ __BEGIN_DECLS
 //   screens that can't be fed beside dbgio, or that wants NBG3, stops plane_banks_set. rotation_layer_set stops
 //   with RBG1, or with RBG0's data in B1.
 // - Started after the planes, dbgio moves nothing. It takes two of B1's timings that are free, not the ones
-//   given to the CPU. It stops in these cases:
+//   given to the CPU, in B1 or in B0: on the console a CPU timing in one half of a divided VRAM takes the other
+//   half's read there, and the text isn't displayed (#1039). It stops in these cases:
 //   - NBG3 is the program's.
 //   - B1 is RBG0's or RBG1's (pp. 31, 49 and 149).
 //   - Another screen's colours or reduction take NBG3 off the display (p. 61; Table 5.2, p. 130).
 //   - Pattern names are read from VRAM-A1. Figure 3.3 (p. 33) allows them in one of A1 and B1.
-//   - B1 has no two timings free.
-//   Pattern names in A1 and B1's timings are the plan's choice, unless the program fixed its banks. Starting
+//   - B1 has no two timings free that B0 doesn't give the CPU.
+//   Pattern names in A1 and B1's timings are the plan's choice, unless the program fixed its banks. A plan with B0
+//   among its CPU banks gives the CPU every timing neither B0 nor B1 reads. Starting
 //   dbgio first, hidden with dbgio_display_set(false) if need be, lets the plan choose others. Its data isn't
 //   moved either, so the planes must leave dbgio's bytes free (plane_layer_config_t.reserved, as the default
 //   config does).
@@ -57,7 +59,8 @@ __BEGIN_DECLS
 //   that is done with its planes calls vdp2_vram_cycp_clear before it starts dbgio.
 // - A program that writes the cycle patterns itself after dbgio starts must keep NBG3's two reads in B1. Each
 //   dbgio_flush that has something to write makes the checks above again. It also stops if the reads are gone,
-//   and moves them if the TV mode changed to one without their timings. Nothing checks between flushes.
+//   and moves them if the TV mode changed to one without their timings, or if B0 gives the CPU one of them now.
+//   Nothing checks between flushes.
 // Without asserts (a Janus built with LIBJANUS_DEBUG_RELEASE=0), a dbgio that can't start writes nothing to the
 // VDP2 and shows nothing. A flush's check changes nothing then, but still moves the reads when it can.
 //? What the console shows with dbgio beside planes. It wasn't measured. The native emulator doesn't have p.
@@ -140,6 +143,34 @@ typedef struct dbgio_font {
     /// @brief Colour RAM entry index for the background palette.
     uint8_t bg_pal;
 } dbgio_font_t;
+
+/// @brief The default font's glyphs: code page 437's 256 codes, ASCII's at their own numbers.
+#define DBGIO_FONT_DEFAULT_GLYPHS 256
+/// @brief Dots a side of a glyph of the default font.
+#define DBGIO_FONT_DEFAULT_SIZE 8
+/// @brief Bytes of a glyph of the default font: a byte a row from the top, bit 0 the leftmost dot, 1 a dot of ink.
+#define DBGIO_FONT_DEFAULT_GLYPH_BYTES 8
+
+/// @brief The font of Janus's console and of its screen for asserts and exceptions, for a program's own text.
+/// @details Needs no dbgio_init and starts nothing: it is constant data, one copy of it whoever uses it (2 KB, which
+/// a program that keeps the crash's screen already has). cg points to DBGIO_FONT_DEFAULT_GLYPHS glyphs one after
+/// another, cg_size bytes of them. The dots are 1 bit each, so the program expands them to its screen's or
+/// sprite's format. A row's bits go the other way round from the VDPs' dots: bit 0 is the leftmost dot, while in a
+/// pattern the leftmost dot is in the highest bits.
+/// @return The font; never NULL.
+///
+/// ### Example
+/// @code{.c}
+/// // The letter A as a 4 bits a dot character pattern, its ink in colour 1
+/// const uint8_t *glyph = &dbgio_font_default_get()->cg['A' * DBGIO_FONT_DEFAULT_GLYPH_BYTES];
+/// uint8_t pattern[DBGIO_FONT_DEFAULT_SIZE * DBGIO_FONT_DEFAULT_SIZE / 2];
+///
+/// for (uint32_t i = 0; i < sizeof(pattern); i++) {
+///     const uint8_t dots = glyph[i / 4] >> ((i % 4) * 2);
+///     pattern[i] = ((dots & 1) << 4) | ((dots >> 1) & 1);
+/// }
+/// @endcode
+extern const dbgio_font_t *dbgio_font_default_get(void);
 
 /// @brief Maps a glyph to a pattern name in VRAM for VDP2 dbgio.
 typedef struct dbgio_vdp2_charmap {

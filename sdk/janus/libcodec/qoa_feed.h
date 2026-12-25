@@ -3,9 +3,9 @@
  *    Description:  libcodec's own, not installed: QOA frames decoded into a feed of the sound driver, a piece at a time,
  *                  by the program's call or by a job (cpu/job.h). Where the frames come from is the client's: stream.c's
  *                  window of a QOA file, video_play.c's ring of a video's chunks.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
- *    Modified:     22-12-2026
+ *    Modified:     24-12-2026 (0.2.0: a piece has the room its client gives it, #1026)
  *    Author:       Sebastian Toyos
  */
 
@@ -13,6 +13,7 @@
 #define _JANUS_CODEC_QOA_FEED_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <cpu/job.h>
@@ -20,7 +21,8 @@
 
 #include "qoa.h"
 
-// The most slices of each channel decoded in one piece: 3,000 samples, less than a block of the feed.
+// The most slices of each channel decoded in one piece: 3,000 samples, less than a block of the feed. A client may give
+// its pieces less room (qoa_feed_t's slices_max).
 #define QOA_FEED_PIECE_SLICES	150
 
 // The SH-2's cache line (SH7604 hardware manual 8.2, p. 212).
@@ -33,8 +35,13 @@ typedef struct qoa_feed_piece {
 	uint32_t channels;
 	uint32_t slices;
 	uint32_t count;
-	int16_t samples[SCSP_SOUND_FEED_CHANNELS_MAX * QOA_FEED_PIECE_SLICES * CODEC_QOA_SLICE_SAMPLES];
+	int16_t samples[];
 } __aligned(QOA_FEED_CACHE_LINE) qoa_feed_piece_t;
+
+// The bytes of a piece with room for so many channels and slices of each, to the end of its last cache line.
+#define QOA_FEED_PIECE_SIZE(channels, slices) \
+	((offsetof(qoa_feed_piece_t, samples) + (channels) * (slices) * CODEC_QOA_SLICE_SAMPLES * sizeof(int16_t) + \
+	QOA_FEED_CACHE_LINE - 1) & ~(size_t)(QOA_FEED_CACHE_LINE - 1))
 
 // Where the frames come from.
 typedef struct qoa_feed_source {
@@ -49,6 +56,8 @@ typedef struct qoa_feed_source {
 typedef struct qoa_feed {
 	scsp_sound_feed_t *feed;
 	qoa_feed_piece_t *piece;
+	// The slices of each channel piece has room for, QOA_FEED_PIECE_SLICES at most.
+	uint32_t slices_max;
 	// CPU_JOB_MASTER decodes in the call; CPU_JOB_SLAVE or CPU_JOB_CPUS by jobs.
 	uint8_t workers;
 	const qoa_feed_source_t *source;

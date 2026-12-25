@@ -3,14 +3,16 @@
  *    Description:  The save API (#35): a program's saved games by name in the console's backup memory and in a
  *                  backup cartridge, through the BIOS's own backup library (bup.h), so what it writes is what the
  *                  BIOS's memory manager lists, copies and deletes.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *    Modified:     24-12-2026 (0.2.0: save_end, #1027);
+ *                  18-12-2026 (0.1.1: an example for every function, #44);
  *                  29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    What it adds over bup.h, whose calls stay as they are under it:
- *    - it is started once, and every call before that says so instead of jumping through a null table;
+ *    - it is started once, and every call before that says so instead of jumping through a null table; save_end gives
+ *      its 24 KB back to the program until the next save_init, wherever that one puts it (#1027);
  *    - it chooses no device: save_connected says which are there and the program picks;
  *    - it never formats on its own: an unformatted device is SAVE_UNFORMATTED, and save_format is a call the
  *      program makes after asking the player, as the BIOS does in its own menu;
@@ -42,9 +44,10 @@ __BEGIN_DECLS
 /// @{
 
 /// @brief The work memory the BIOS's backup library takes: bup_t, 16 KB for the library and 8 KB of work
-/// area (bup.h). It is the program's and stays the library's from save_init on, so it lives as long as the
-/// program saves: a static, or lwram_malloc(sizeof(save_work_t)) to keep it out of high work RAM (low work RAM
-/// is the CPU's, and the BIOS's library is run by the CPU, so nothing stops it being there).
+/// area (bup.h). It is the program's and stays the library's from save_init to save_end, so it lives as long as
+/// the program saves: a static, lwram_malloc(sizeof(save_work_t)) to keep it out of high work RAM (low work RAM
+/// is the CPU's, and the BIOS's library is run by the CPU, so nothing stops it being there), or a block of the
+/// heap taken between two scenes and freed after save_end.
 typedef bup_t save_work_t;
 
 /// @brief A device, numbered as the BIOS's backup library numbers them (bup_device_t).
@@ -81,7 +84,7 @@ typedef enum save_status {
 	SAVE_NO_MATCH        = BUP_NO_MATCH,
 	/// @brief The device's file system is damaged.
 	SAVE_BROKEN          = BUP_BROKEN,
-	/// @brief save_init was never called.
+	/// @brief save_init was never called, or save_end was after it.
 	SAVE_NOT_STARTED     = 16,
 	/// @brief The name is empty or too long (save_name_check).
 	SAVE_BAD_NAME,
@@ -127,8 +130,9 @@ typedef bup_date_t save_date_t;
 typedef bup_directory_t save_file_t;
 
 /// @brief Starts the BIOS's backup library once, in the work memory given, and reads which devices are
-/// connected. A second call does nothing and returns SAVE_OK.
-/// @param work Pointer to the work memory the BIOS library uses; stays the library's from this call on.
+/// connected. A second call does nothing and returns SAVE_OK; after save_end it starts the library anew, in the
+/// memory of this call, and reads the devices again.
+/// @param work Pointer to the work memory the BIOS library uses; stays the library's until save_end.
 /// @return SAVE_OK, on every call; a second call does nothing.
 ///
 /// ### Example
@@ -137,6 +141,24 @@ typedef bup_directory_t save_file_t;
 /// save_init(&save_work);
 /// @endcode
 save_status_t save_init(save_work_t *work);
+
+/// @brief Gives save_init's work memory back to the program: from here on it is free to be used for anything, and
+/// every call but save_init says SAVE_NOT_STARTED (save_connected false, save_partitions 0) until the next
+/// save_init, with the same memory or another. Before save_init it does nothing. bup.h's own calls go through that
+/// memory too: none may be made after this one.
+///
+/// ### Example
+/// @code{.c}
+/// // Between two scenes: the 24 KB are the heap's again once the game is saved
+/// extern uint32_t progress;
+/// save_work_t * const work = malloc(sizeof(save_work_t));
+///
+/// save_init(work);
+/// save_write(SAVE_DEVICE_INTERNAL, "MYGAME", NULL, BUP_LANG_ENGLISH, &progress, sizeof(progress), true);
+/// save_end();
+/// free(work);
+/// @endcode
+void save_end(void);
 
 /// @brief Is the device there? false before save_init.
 /// @param device The device to check.
@@ -319,7 +341,7 @@ save_status_t save_delete(save_device_t device, const char *name);
 /// @endcode
 save_status_t save_format(save_device_t device);
 
-/// @brief A directory entry's date, expanded.
+/// @brief A directory entry's date, expanded by the library: all zeros while it is not started.
 /// @param file The directory entry whose date to expand.
 /// @param date On return, set to the expanded date.
 ///

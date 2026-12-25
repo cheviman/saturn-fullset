@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.9
+ *    Version:      0.1.10
  *    Created:      30-11-2026
- *    Modified:     23-12-2026 (0.1.9: the version of the library that asks a WAIT again, #997);
+ *    Modified:     24-12-2026 (0.1.10: each sound's buffers sized, #1026; the disc change, #1029);
+ *                  23-12-2026 (0.1.9: the version of the library that asks a WAIT again, #997);
  *                  23-12-2026 (0.1.8: where in the other reads a sound runs out, #487);
  *                  22-12-2026 (0.1.7: two sounds at once and a CD command from a handler, #487, #951);
  *                  16-12-2026 (0.1.6: the flags found before each sector's transfer, #821);
@@ -38,7 +39,23 @@
 #define AST_VOICE_LEFT_OUT 0
 #endif
 
+// sdk/tests/audio_stream.py's --control change: each change is a play, which stops the sound first (#1029).
+#ifndef AST_CHANGE_PLAYED
+#define AST_CHANGE_PLAYED 0
+#endif
+
 #define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
+
+// audio_stream.py's --sized: each sound's buffers are the smallest for what the disc plays on it (#1026).
+#ifndef AST_SIZED
+#define AST_SIZED 0
+#endif
+#if AST_SIZED
+CODEC_STREAM_BUFFERS(0, 2, 4, 50);
+#if AST_TWO_SOUNDS
+CODEC_STREAM_BUFFERS(1, 1, 4, 50);
+#endif
+#endif
 
 #if AST_DISC == AST_READS || AST_DISC == AST_TWO
 #include <fs_load.h>
@@ -321,6 +338,67 @@ _play(const char *path, bool loop, uint32_t loop_start)
 	_seen_place = 0;
 }
 
+#if AST_DISC == AST_CHANGE
+_Static_assert(AST_CHANGES * AST_CHANGE_WORDS <= AST_RESULTS, "every change has its results");
+
+// Changes to a file and keeps where in the feed the new one begins; then runs until the feed has had time to come to
+// its least.
+static void
+_change(uint32_t change, const codec_stream_file_t *file, bool loop)
+{
+	volatile uint32_t * const words = &RECORD[AST_W_RESULTS + change * AST_CHANGE_WORDS];
+	const codec_stream_play_t play = { .level = AST_LEVEL, .pan = 0, .loop = loop, .loop_start = 0 };
+	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
+	codec_stream_stats_t stats;
+
+	CHECK(codec_stream_state_get() == CODEC_STREAM_PLAYING);
+	if (AST_CHANGE_PLAYED) {
+		CHECK(codec_stream_play(file, &play) == CODEC_STREAM_OK);
+		_run(AST_CHANGE_SECOND);
+		return;
+	}
+	CHECK(codec_stream_change(file, &play) == CODEC_STREAM_OK);
+	CHECK(codec_stream_state_get() == CODEC_STREAM_PLAYING);
+	codec_stream_stats_get(&stats);
+	words[AST_CHANGE_WRITTEN] = (uint32_t)feed->block * SCSP_SOUND_RING_BLOCK + feed->offset;
+	words[AST_CHANGE_AHEAD] = stats.samples_ahead;
+	_run(AST_CHANGE_SECOND);
+	codec_stream_stats_get(&stats);
+	words[AST_CHANGE_LEAST] = stats.samples_ahead_min;
+}
+
+static void
+_changes(void)
+{
+	codec_stream_file_t voice;
+	codec_stream_file_t first;
+	codec_stream_file_t second;
+	const codec_stream_play_t play = { .level = AST_LEVEL };
+
+	// Opened before any plays, as a game does: an open waits for the drive, and a change has no time for it.
+	CHECK(codec_stream_file_open("VOICE.QOA", &voice) == CODEC_STREAM_OK);
+	CHECK(codec_stream_file_open("LONG.QOA", &first) == CODEC_STREAM_OK);
+	CHECK(codec_stream_file_open("SECOND.QOA", &second) == CODEC_STREAM_OK);
+	_look = true;
+	_play("LONG.QOA", true, AST_LOOP_START);
+	_state_wait(CODEC_STREAM_PLAYING, 120);
+	_run(AST_CHANGE_FIRST);
+	// Another rate and other channels are refused, and the sound that plays doesn't notice.
+	CHECK(codec_stream_change(&voice, &play) == CODEC_STREAM_ERROR_ARGUMENT);
+	_change(0, &second, true);
+	_change(1, &first, false);
+
+	// All of it is in the feed once its last sample is: SECOND.QOA goes on from there while the end is heard.
+	const uint32_t end = RECORD[AST_W_RESULTS + AST_CHANGE_WORDS + AST_CHANGE_WRITTEN] + AST_LONG_SAMPLES;
+	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
+
+	for (uint32_t i = 0; (uint32_t)feed->block * SCSP_SOUND_RING_BLOCK + feed->offset < end && i < 60 * 8; i++) {
+		_frame(true);
+	}
+	_change(2, &second, true);
+}
+#endif
+
 #if AST_TWO_SOUNDS
 static codec_stream_file_t _voice;
 static uint32_t _line __unused;
@@ -371,6 +449,11 @@ _voice_init(void)
 	config.slot = AST_TWO_SLOT;
 	config.channels = 1;
 	config.blocks = AST_TWO_BLOCKS;
+	if (AST_SIZED) {
+		config.channels = 2;
+		CHECK(codec_stream_sound_init(1, &config) == CODEC_STREAM_ERROR_ARGUMENT);
+		config.channels = 1;
+	}
 	CHECK(codec_stream_sound_init(1, &config) == CODEC_STREAM_OK);
 	CHECK(codec_stream_file_open("VOICE32.QOA", &_voice) == CODEC_STREAM_OK);
 }
@@ -591,6 +674,10 @@ main(void)
 	if (AST_DISC == AST_SLAVE || AST_DISC == AST_COST_SLAVE) {
 		config.workers = CPU_JOB_SLAVE;
 	}
+	// Fewer updates than the buffers have room for are refused; libcodec's own have room for them (#1026).
+	config.updates = CODEC_STREAM_UPDATES_MIN;
+	CHECK(codec_stream_init(&config) == (AST_SIZED ? CODEC_STREAM_ERROR_ARGUMENT : CODEC_STREAM_OK));
+	config.updates = 50;
 	CHECK(codec_stream_init(&config) == CODEC_STREAM_OK);
 
 #if AST_DISC == AST_LOOP || AST_DISC == AST_SLAVE
@@ -660,6 +747,8 @@ main(void)
 	_state_wait(CODEC_STREAM_PLAYING, 120);
 	_run(60);
 	_cost();
+#elif AST_DISC == AST_CHANGE
+	_changes();
 #else
 #error "AST_DISC is none of audio_stream_test.h's"
 #endif

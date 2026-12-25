@@ -3,10 +3,12 @@
  *    Description:  A placement of the normal scroll screens' VRAM reads in the cycle pattern registers, within the
  *                  VDP2's access rules (vdp2/access.h, ST-058-R2 3.2), as an option beside the patterns a program
  *                  writes by hand (#484, #616)
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.4.0: each screen's reads in the banks its data is in, one search over the four halves,
+ *    Modified:     25-12-2026 (0.5.0: #1040 and #1039 joined);
+ *                  25-12-2026 (0.4.0: each screen's reads in the banks its data is in, one search over the four halves,
  *                  #1040);
+ *                  25-12-2026 (0.3.0: a split VRAM's other half has no CPU timing where the row reads, #1039);
  *                  22-12-2026 (0.2.0: vdp2_access_place refuses a color count a reduction doesn't allow and a screen
  *                  a reduction hides, #673);
  *                  09-12-2026
@@ -29,7 +31,10 @@
  *      for the first read, there is no pattern;
  *    - a VRAM's row in its first half's register, or in its second's when the VRAM is split and the caller says
  *      so; a VRAM that isn't split is read through its first half's register (p. 33), so its row goes there
- *      whatever the caller says, and the other half's timings are the CPU's or as vdp2_access_fill_t says.
+ *      whatever the caller says. The other half's timings are the CPU's or as vdp2_access_fill_t says, but where
+ *      the row reads they have no access: on the console a CPU timing in one half of a split VRAM takes the other
+ *      half's read, and that screen isn't displayed (docs/decisions.md, #348, #1039).
+ *      //? Measured with B0's CPU timings taking B1's reads. The other way round and VRAM-A are held to the same.
  *
  *    A placement by bank (vdp2_access_halves_place, vdp2_access_place_data, #1040) has a row for each half: a screen's
  *    reads go in the row of the bank its data is in, NBG0's first and NBG3's last, all of them in one search, since a
@@ -400,6 +405,13 @@ vdp2_access_halves_fill(vdp2_access_pattern_t *pattern, const bool *split, vdp2_
 	}
 }
 
+/* Whether a code reads the VRAM for a screen: every access command but the CPU's and no access (Table 3.5, p. 40). */
+static bool
+_reads(uint8_t code)
+{
+	return (code != VDP2_VRAM_CYCP_CPU_RW) && (code != VDP2_VRAM_CYCP_NO_ACCESS);
+}
+
 void
 vdp2_access_vram_rows(vdp2_access_pattern_t *pattern, uint32_t vram, const uint8_t *row, bool split,
     vdp2_access_row_in_t row_in, vdp2_access_fill_t fill)
@@ -417,7 +429,8 @@ vdp2_access_vram_rows(vdp2_access_pattern_t *pattern, uint32_t vram, const uint8
 
 	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
 		own[t] = row[t];
-		other[t] = VDP2_VRAM_CYCP_CPU_RW;
+		/* The console's rule: a CPU timing here would take the row's read (#1039). */
+		other[t] = (split && _reads(row[t])) ? VDP2_VRAM_CYCP_NO_ACCESS : VDP2_VRAM_CYCP_CPU_RW;
 		if (row[t] != VDP2_VRAM_CYCP_CPU_RW) {
 			last = (int32_t)t;
 		}
