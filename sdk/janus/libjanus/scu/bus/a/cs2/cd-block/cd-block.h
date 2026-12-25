@@ -69,8 +69,8 @@ extern bool cd_block_initialized(void);
  * Janus uses them for a SAROO's switch to the console's own drive and back (saroo.h).
  */
 /// @brief Returned by cd_block_on() when the block shows no signature, raises no CMOK, its drive doesn't settle or
-/// Auth Device doesn't end, in its bound; and by cd_block_sector_read(), cd_block_sectors_read() and
-/// cd_block_bytes_read() when a sector doesn't come in its bound (#911, #975).
+/// Auth Device doesn't end, in its bound; and by cd_block_sector_read(), cd_block_sectors_read(),
+/// cd_block_bytes_read() and cd_block_ahead_read() when a sector doesn't come in its bound (#911, #975).
 #define CD_BLOCK_ERROR_TIMEOUT		(-0x110)
 
 /// @brief Returned by a command that moves data or takes sectors while a posted sector's transfer is open
@@ -324,6 +324,63 @@ extern int cd_block_sectors_read(fad_t fad, void *output_buffer, uint32_t length
 /// 	return;
 /// @endcode
 extern int cd_block_bytes_read(fad_t fad, uint32_t offset, void *buffer, uint32_t length, void *sector);
+
+/**
+ * A piece of a file that is read in pieces, in order, with the drive left reading on for the next ones (#1023, Sebastian
+ * Toyos, 24-12-2026). The reads above end their Play with the piece, and the drive pauses: on the console's drive the
+ * next piece then waits some 131 ms for it to read again, as long as 19 sectors take, so a file of 304 sectors read 5 at
+ * a time took 11 s where in one go it takes 2. This one's Play goes on for ahead sectors more, which wait in the CD block,
+ * and the next call that begins where this one ended takes them from there: the file is read in one trip.
+ *
+ * What was read ahead is the reader's alone. Whatever else uses the CD block ends the trip first, by itself: another
+ * read, the file system's and fopen()'s, a read in the background (cd-block/read.h), a sound or a movie from the disc
+ * (libcodec's), and any command of the program's but the ones that only ask (a status, the TOC, a filter's settings) and
+ * the ones on a partition other than 0. The drive is stopped and the sectors are freed, so the other finds the CD block as
+ * the reads above leave it, and the next piece starts a trip again. A disc that was changed gives nothing of the one
+ * before (HIRQ's DCHG). A program that writes the CD block's registers itself calls cd_block_ahead_end() first.
+ *
+ * It holds the CD block's partition 0, as those reads, and as many of its 200 sectors as have come and weren't asked for
+ * yet: a file longer than that is read on as they are taken. read() and fread() read a file so by themselves
+ * (libc/sys/file.c). With a read hook set (cd_block_read_hook_set()) nothing is read ahead: the hook reads the piece.
+ *
+ * @param fad    FAD of the file's first sector, or of any sector before the bytes.
+ * @param offset Where the bytes start, in bytes from fad's sector's start: may be past it.
+ * @param buffer Where the bytes go, length of them.
+ * @param length How many bytes, more than 0. The next piece begins at the sector after the last one these touch.
+ * @param sector A sector's room as cd_block_bytes_read()'s, for bytes that start or end inside a sector, or NULL: then
+ *               offset is whole sectors, and of the last sector only its first bytes are written.
+ * @param ahead  How many sectors after this piece's last one will be read next: the rest of the file's. 0 for none.
+ */
+/// @return 0 on success; CD_BLOCK_ERROR_TIMEOUT when a sector didn't come in its bound; else a CD block status, or
+///  the hook's error. After an error what buffer and sector hold is undefined.
+/// @chip CD block (cd_block_bytes_read()'s commands, Seek Disc and Get Status), VDP2 (TVSTAT, the fields counted)
+///
+/// ### Example
+/// @code{.c}
+/// extern fad_t fad;        // the program's own, the file's first sector
+/// extern uint32_t sectors; // and how many it has
+/// extern void work(const uint8_t *piece);
+/// static uint8_t piece[4 * CDFS_SECTOR_SIZE];
+/// for (uint32_t at = 0; at + 4 <= sectors; at += 4) {
+/// 	if (cd_block_ahead_read(fad + at, 0, piece, sizeof(piece), NULL, sectors - (at + 4)) != 0)
+/// 		return;
+/// 	work(piece); // the drive reads on meanwhile
+/// }
+/// @endcode
+extern int cd_block_ahead_read(fad_t fad, uint32_t offset, void *buffer, uint32_t length, void *sector, uint32_t ahead);
+
+/// @brief Ends what cd_block_ahead_read() left the drive reading, if anything: the drive is stopped and partition 0
+/// emptied (#1023).
+/// @details Every function of the library does it when it must; a program calls it before it writes the CD block's
+/// registers itself.
+/// @chip CD block (Get Sector Number, Seek Disc, Get Status, Reset Selector)
+///
+/// ### Example
+/// @code{.c}
+/// cd_block_ahead_end();
+/// // ... the drive is the program's
+/// @endcode
+extern void cd_block_ahead_end(void);
 
 /**
  * What reads the disc all the time, such as a sound that plays from it (codec/stream.h), shares the drive's one

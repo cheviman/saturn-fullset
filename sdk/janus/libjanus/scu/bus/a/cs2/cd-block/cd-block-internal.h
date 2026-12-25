@@ -12,6 +12,10 @@
 
 #include <scu-internal.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <cd-block/cmd.h>
 
 #define CMOK (0x0001) /* Command dispatch possible */
 #define DRDY (0x0002) /* Data transfer preparations complete */
@@ -63,6 +67,55 @@ static inline void __always_inline
 cd_block_hirq_clear(uint16_t flags)
 {
     MEMORY_WRITE(16, CD_BLOCK(HIRQ), (uint16_t)~flags);
+}
+
+/* The status byte's code, under its flags (cd-block/cmd.h). */
+#define CD_BLOCK_STATUS_CODE_MASK (0x0F)
+
+/* Whether a drive with this status byte has stopped: it reads no more by itself. */
+static inline bool __always_inline
+__cd_block_status_stopped(uint8_t status)
+{
+    switch (status & CD_BLOCK_STATUS_CODE_MASK) {
+    case CD_STATUS_BUSY:
+    case CD_STATUS_PLAY:
+    case CD_STATUS_SEEK:
+    case CD_STATUS_SCAN:
+    case CD_STATUS_RETRY:
+        return false;
+    default:
+        return true;
+    }
+}
+
+/* The looks at the drive while it stops (codec/stream.c's HALT_TRIES, about 80 ms on the native). //? How long the
+ * console's drive takes to stop isn't measured. */
+#define CD_BLOCK_HALT_TRIES (200)
+
+/* Pauses the drive and looks at it until it says it stopped, a bounded number of times, so that no sector still on its
+ * way comes after (cd-block_cdda.c). */
+extern void __cd_block_drive_halt(void);
+
+/* Returned by __cd_block_sectors_take() with goes_on: the drive stopped before the sectors came. */
+#define CD_BLOCK_ERROR_STOPPED (-0x1FF)
+
+/* The sectors of a Play under way, count of them from partition 0, into buffer as cd_block_bytes_read() gives them
+ * (cd-block_init.c). ready is how many the partition is known to hold, kept from a call to the next. goes_on: the Play is
+ * of a call before, so a stopped drive with none to give is told with CD_BLOCK_ERROR_STOPPED. */
+extern int __cd_block_sectors_take(uint32_t offset, uint8_t *buffer, uint32_t length, uint32_t count, uint8_t *sector,
+  uint32_t *ready, bool goes_on);
+
+/* What sees each command before it goes, while a read has the drive ahead of the program (cd-block_ahead.c, #1023), or
+ * NULL: called with the command, which may be another's and find that read's sectors; or with NULL, to end it. A pointer,
+ * so a program that never reads ahead has none of that code. */
+extern void (*__cd_block_ahead_watch)(const struct cd_block_regs *);
+
+static inline void __always_inline
+__cd_block_ahead_end(void)
+{
+    if (__cd_block_ahead_watch != NULL) {
+        __cd_block_ahead_watch(NULL);
+    }
 }
 
 /* What marks the disc in the drive, for a caller that keeps something it read from it (cdfs_path.c, #942): the same

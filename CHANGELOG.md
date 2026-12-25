@@ -301,6 +301,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   for as long as what is ahead allows and comes back in the middle of a long read, and the pictures are decoded
   meanwhile, a movie's into the program's buffer. Beside a video 4 sectors take some 0.5 s and 256 KB 2.5 s, beside a
   movie 0.55 and 2.2 s, and more from a file far away: both headers have the table (#1022, #1024).
+- `cd_block_ahead_read()` and `cd_block_ahead_end()` (`cd-block.h`): a file read in pieces, in order, in one trip of
+  the drive (#1023). The sectors after a piece wait in the CD block for the next one, and any other use of the drive
+  or of that partition lets them go first.
 - **libjanus: `vdp_dma_table_set()`** (`scu/bus/b/vdp/vdp.h`, #1025): the frame's transfer list in memory of the
   program's, for one with no heap to spare.
 - **libcodec: `CODEC_STREAM_BUFFERS()`** (`codec/stream.h`, #1026): the work RAM of each streamed sound by what it
@@ -553,6 +556,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   CPU's copy ran past the V-blank and slSynch never returned (#933).
 - `samples/hires`: the nearest polygons were missing, since the frame buffers changed before the VDP1 ended the list;
   the sample is in the variable interval. `hires_auto` and `hires_low_auto` keep the old one, as the control (#417).
+- A file read in pieces waited 131 ms for the drive at each piece on the console's drive: `read()`, and so `fread`,
+  and libsgl's `GFS_Fread` take a file read in order in one trip (#1023). 610 KB in pieces of 10 KB: 10.6 s before,
+  2.2 s now, what it takes in one go.
 
 ## 0.1.0 (20-12-2026)
 

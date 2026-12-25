@@ -49,6 +49,9 @@ static struct {
     cd_block_regs_t status;
 } _posted;
 
+/* cd-block-internal.h (#1023) */
+void (*__cd_block_ahead_watch)(const cd_block_regs_t *) = NULL;
+
 bool
 cd_block_busy(void) {
     /* Is the CD-block busy? */
@@ -164,6 +167,11 @@ cd_block_cmd_execute(struct cd_block_regs *regs, struct cd_block_regs *status)
 {
     int error;
 
+    /* What was read ahead is let go before a command that would meet it (#1023) */
+    if (__cd_block_ahead_watch != NULL) {
+        __cd_block_ahead_watch(regs);
+    }
+
     /* Disable interrupts */
     const uint8_t sr_mask = cpu_intc_mask_get();
 
@@ -213,6 +221,11 @@ busy:
 int
 cd_block_cmd_post(struct cd_block_regs *regs)
 {
+    /* As cd_block_cmd_execute() (#1023) */
+    if (__cd_block_ahead_watch != NULL) {
+        __cd_block_ahead_watch(regs);
+    }
+
     const uint8_t sr_mask = cpu_intc_mask_get();
     int error = -1;
 

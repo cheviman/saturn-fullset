@@ -17183,6 +17183,25 @@ libsgl handles: 16 of 16 frames in a program that runs, 0 in that one.
 - **Not measured**: the console, a SAROO, Linux and macOS; a program that draws from the decoder's buffer itself during a
   read; a pause asked for before one.
 
+### #1023: what is read ahead belongs to the read that asked for it (24-12-2026)
+A Play that ends with its piece leaves the drive paused, and the next Play waits 131 ms on the console's drive with the
+pickup where it was left (CD_SEEK_CONSOLE_US at 0 sectors, cd_play 0.1.2). cd_block_ahead_read() plays on to the sectors
+the caller announces and takes the next piece from partition 0. What was chosen:
+- **The caller says how far.** The CD block doesn't know where a file ends. GFS_Fread says the rest of the file; read()
+  says it only for a read in order (from the file's start or from the sector after the last one), so reads at random
+  places are the Plays they were: 201.6 ms the median place, 198.9 before.
+- **Any other command ends it, before it goes**: cd_block_cmd_execute() and cd_block_cmd_post() look at a pointer that is
+  NULL when nothing is ahead, so nobody who uses the block has to know. Commands that only ask leave it, and so do Get
+  Sector Number and the data commands on another partition. A hook, CDOFF and cd_read_start() end it too, and a disc that
+  may have changed is never read from what was kept.
+- **Ending it costs a pause and the look until the drive has stopped**, in the call that ends it.
+- Registers written by the program itself aren't seen: cd_block_ahead_end() is for that.
+- //? With the CD block's 200 sectors full the drive pauses and goes on when there is room: on the native; on the console
+  neither the pause nor how it goes on is measured. A drive found stopped is asked again with another Play, so the bytes
+  don't depend on it, only the time.
+- Not done, by reading and not measured: Plays while playing, each to its piece's end, sent before the last one ends. It needs the next piece known
+  before it is asked for, which is what `ahead` says, and drops sectors when it comes late.
+
 ### Janus has no heap of its own, and a list's table is where the program says (#1025, 24-12-2026)
 
 - **The private pool is gone.** Libyaul's TLSF pool of 40,960 bytes was in every program, for two users: the frame's
