@@ -17217,3 +17217,18 @@ the caller announces and takes the next piece from partition 0. What was chosen:
 - **The test:** `vdp1_vbe.py`'s EDGE lets the handler go at 64 places 2 dots apart with the caches purged. On 15773f7e9, 5
   changes of 64 come without their erase; now none, and it measures the way from the latch to the write each run.
 - `//?` The look's own place is still the console's to say (`vdp1_vbe_sweep`, #977).
+
+### #1037: the sound's reserve is made up in the calls with no picture to decode (25-12-2026)
+- **What failed:** `video_play.py`'s disc `late`: picture 121, 6.5 s after a held drive's silence, a field late, +30 ms where
+  the check takes 25. The disc's functions linked in 8 orders, the same code at other addresses: 6 of 8.
+- **Why:** each field the player loses leaves the feed 735 samples shorter. With two blocks of it empty, the sound decodes
+  twice as fast, and that call can be one that decodes a picture's half too: 38,000 FRT ticks of sound, 22,000 of picture,
+  61,000 in all, and a field is 55,900. The call ended a field later, and the picture ready to swap in the next one waited.
+- **Decided:** a call that decodes a picture's half leaves the double sound for one that doesn't, while the feed has 4 blocks
+  ahead and isn't 3 blocks empty. Two calls of four have no picture at 15 pictures a second. A video that has a half in
+  every call fills the feed at 3 blocks empty, as it did at 2.
+- **Measured** (native, chevoz cad81ca2, Windows, BIOS 1.01a (U)): 8 of 8 orders pass. Over the eight, the pictures' mean from
+  their sound is 9.2 ms, and was 10.0; late ones 91 of 1,200, and were 89; the latest by the player's count 35.5 ms, in one
+  order, and was 28.1. In `trips`, where another read holds the pictures, 24 late and 166 skipped, and were 19 and 164. The other
+  discs of `video_play.py` and its six controls pass, with the sound as far ahead as before.
+- **Not measured:** the console.

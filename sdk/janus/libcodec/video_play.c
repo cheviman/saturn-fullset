@@ -3,9 +3,10 @@
  *    Description:  The video player (#400): see video_play.h. A video's sectors read ahead into a ring in work RAM, its
  *                  sound decoded into a feed of the sound driver, its frames decoded into two work frames and copied to
  *                  two bitmaps that swap at a vertical blank, each at its time in the sound, from one call a field.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      22-12-2026
- *    Modified:     24-12-2026 (0.2.0: another read's trips fit in what is ahead, and the pictures are decoded
+ *    Modified:     25-12-2026 (0.2.1: the sound's reserve is made up in the fields with no picture to decode, #1037);
+ *                  24-12-2026 (0.2.0: another read's trips fit in what is ahead, and the pictures are decoded
  *                  meanwhile, #1022);
  *                  24-12-2026 (0.1.1: after a pause of the drive the picture catches up first, #984); 22-12-2026
  *    Author:       Sebastian Toyos
@@ -64,6 +65,10 @@
 // The blocks the feed must have for the sound's decoding to go no faster than it plays while the picture is behind:
 // 0.37 s at 44.1 kHz, half of the feed.
 #define BEHIND_BLOCKS		4
+// The feed's blocks empty at which its decoding goes twice as fast as it plays, and in a call that decodes a picture's
+// half too: both together take longer than a field.
+#define MORE_BLOCKS		2
+#define MORE_BLOCKS_PICTURE	3
 // The frames skipped in a row at most: a picture that moves, however late the decoding is.
 #define SKIPS_IN_A_ROW		3
 // How long nothing may happen, of the calls' time, before the video fails.
@@ -554,9 +559,18 @@ _sound_decode(void)
 	// sound's reserve and the ring's fill more slowly until the picture has: with the drive held 4 s, 19 frames of a
 	// video that takes all of its rate came late, 45 ms at most, where 27 had, 56 ms (video_play.py's late disc). With
 	// 3 blocks and not 4 they were 10 and 27 ms, but another read then left the sound 0.2 s ahead, and not 0.28.
+	//
+	// Nor does the reserve fill in a call that decodes a picture's half, while it is short of less than a block: twice
+	// the sound is 11.4 ms and the half 6.6 ms, 18.2 ms with the rest, so the call ended a field later than it should
+	// and the picture ready to be swapped in it was shown a field late (#1037). The calls after a picture's halves,
+	// two of each four at 15 pictures a second, have room for it.
+	const bool picture = _video.config.workers != CPU_JOB_SLAVE && _video.released == _video.decoded &&
+	    _video.decoded < _video.file.info.frames;
+	const uint32_t room = scsp_sound_feed_room_get(&_video.feed);
+	const bool wait = _voice_ahead() >= BEHIND_BLOCKS * BLOCK_SAMPLES &&
+	    (_video.behind || (picture && room < MORE_BLOCKS_PICTURE * BLOCK_SAMPLES));
 	const bool more = _video.state == CODEC_VIDEO_PLAY_STARTING || _video.qoa.workers != CPU_JOB_MASTER ||
-	    (scsp_sound_feed_room_get(&_video.feed) >= 2 * BLOCK_SAMPLES &&
-	    !(_video.behind && _voice_ahead() >= BEHIND_BLOCKS * BLOCK_SAMPLES));
+	    (room >= MORE_BLOCKS * BLOCK_SAMPLES && !wait);
 	// The calls a second: a field's.
 	const uint32_t updates = (vdp2_tvmd_tv_standard_get() == VDP2_TVMD_TV_STANDARD_PAL) ? 50 : 60;
 
