@@ -17232,3 +17232,12 @@ the caller announces and takes the next piece from partition 0. What was chosen:
   order, and was 28.1. In `trips`, where another read holds the pictures, 24 late and 166 skipped, and were 19 and 164. The other
   discs of `video_play.py` and its six controls pass, with the sound as far ahead as before.
 - **Not measured:** the console.
+
+### #698: the benchmark's baseline, written again at the round's end (25-12-2026)
+Two of its figures moved without the SDK getting slower:
+- **texture's `draw`, 4.80 to 7.93 ms:** the emulator. The pictures go from low work RAM to VDP1 VRAM by `memcpy`, and the
+  native charges the line fills outside high work RAM what the console does since saturn-chevoz's 35f69522 (#189). The same
+  discs on the native of the old baseline (730f07e8e763) give 4.82.
+- **load's total, 292 to 309 ms:** the scene. Since 26bd2e0d4 each file begins at the same place of the drive's step, and the
+  old emulator gives 308.7 too.
+cpu, fill and mixed are within 1 % of the old ones, fill's draw apart: 0.87 ms where it was 0.91.
