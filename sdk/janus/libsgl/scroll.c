@@ -1,9 +1,11 @@
 /**
  *    Name:         scroll.c
  *    Description:  SGL's scroll module (#18): the scroll screens' registers, from spec/sgl/scroll.md
- *    Version:      0.13.0
+ *    Version:      0.14.0
  *    Created:      28-11-2026
- *    Modified:     15-12-2026 (0.13.0: slScrMatSet's kept center is Janus's option, the translation from a center
+ *    Modified:     25-12-2026 (0.14.0: slScrAutoDisp puts each screen's reads in the banks its map, page and bit map
+ *                  calls gave, by Janus's placement by bank, #1040),
+ *                  15-12-2026 (0.13.0: slScrMatSet's kept center is Janus's option, the translation from a center
  *                  kept apart from the table, not an SGL exception, #825),
  *                  15-12-2026 (0.12.0: slScrMatSet's KAst, dKAst and dKAx in 32 bits, the division unit's saturation
  *                  and its result by 0, and Mx and My from a center kept beside the tables, #541; slColOffsetOn's
@@ -70,8 +72,9 @@
  *    of the same calls saw no write to VDP2 during any of 1080 and 408, and #270's runs none either. This module
  *    writes only the copy.
  *
- *    slScrAutoDisp's cycle patterns are Janus's placement (vdp2/access.h, vdp2_access.c, #616), which chooses
- *    them as scroll.md's rule does (#522, #531), with SGL's choices as its options and SGL's errors on top.
+ *    slScrAutoDisp's cycle patterns are Janus's placement by bank (vdp2/access.h, vdp2_access.c, #616, #1040), which
+ *    chooses them as scroll.md's rule does (#522, #531, #934), with SGL's choices as its options and SGL's errors on
+ *    top.
  */
 
 #include <stdint.h>
@@ -92,6 +95,7 @@
 #define SGL_BYTE_MASK	0x00FF
 #define SGL_WORD_MASK	0xFFFF
 #define SGL_FIXED_BITS	16	/* a FIXED's fraction */
+#define SGL_BANKS_FIRST_NBG_A	2	/* from NBG2 on, slInitSystem's screens have their data in VRAM-A */
 
 /* SGL exception, past a field (#380, round 2; CLAUDE.md, "OUR LIBRARIES REPLACE SEGA'S"), the step every one of
  * this module's exceptions of that kind takes: SGL clears its own bits (sgl) and ORs its value in whole, where ours
@@ -348,6 +352,39 @@ _sgl_map_offset_bit3(uint32_t reg, uint32_t shift)
 	_sgl_past_field(reg, 0, (uint16_t)((VDP2_FIELDS_MAP_OFFSET_FIELD & ~VDP2_FIELDS_MAP_OFFSET_MASK) << shift), 0);
 }
 
+/* The banks slScrAutoDisp puts each normal screen's reads in, two a screen (scroll.md, "Where the reads go", #934,
+ * #1040): the cells', which slPageNbg0 to 3 set, and the map's, plane A's, which slMapNbg0 to 3 and slBitMapNbg0
+ * and 1 set, a bit map's too. SGL's choice: they follow the calls that take the address, not the registers, so a
+ * screen turned from a bit map back to cells keeps the bit map's bank for its map until slMapNbg is called. */
+static struct {
+	uint8_t map;	/* 0 to 3, A0 to B1 (VDP2_ACCESS_HALF_*) */
+	uint8_t cells;
+} _sgl_banks[VDP2_ACCESS_NBG_COUNT];
+
+/* slInitSystem's: NBG0's and NBG1's data in B1, NBG2's and NBG3's in A0. */
+void
+_sgl_banks_init(void)
+{
+	for (uint32_t nbg = 0; nbg < VDP2_ACCESS_NBG_COUNT; nbg++) {
+		const uint8_t bank = (nbg < SGL_BANKS_FIRST_NBG_A) ? VDP2_ACCESS_HALF_B1 : VDP2_ACCESS_HALF_A0;
+
+		_sgl_banks[nbg].map = bank;
+		_sgl_banks[nbg].cells = bank;
+	}
+}
+
+static void
+_sgl_map_bank(uint32_t nbg, const void *map)
+{
+	_sgl_banks[nbg].map = (uint8_t)vdp2_fields_vram_bank(_sgl_address(map));
+}
+
+static void
+_sgl_cells_bank(uint32_t nbg, const void *cells)
+{
+	_sgl_banks[nbg].cells = (uint8_t)vdp2_fields_vram_bank(_sgl_address(cells));
+}
+
 /* The four planes of a normal screen from their addresses, and the map offset from plane A's, Janus's
  * vdp2_scrn_map_planes_set (#614): the page size the registers give when the call is made, as SGL's is. */
 static void
@@ -371,6 +408,7 @@ slMapNbg0(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG0, VDP2_FIELDS_MPOFN_SHIFT(0), MPABN0, PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(0, a);
 }
 
 void
@@ -378,6 +416,7 @@ slMapNbg1(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG1, VDP2_FIELDS_MPOFN_SHIFT(1), MPABN1, PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(1, a);
 }
 
 /* slMapNbg0's rule with NBG2's registers, and it never writes PNCN2 (scroll.md, #380: 339 lines; round 1's PNCN2
@@ -387,6 +426,7 @@ slMapNbg2(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG2, VDP2_FIELDS_MPOFN_SHIFT(2), MPABN2, PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(2, a);
 }
 
 void
@@ -394,6 +434,7 @@ slMapNbg3(void *a, void *b, void *c, void *d)
 {
 	_sgl_map_nbg(VDP2_SCRN_NBG3, VDP2_FIELDS_MPOFN_SHIFT(3), MPABN3, PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ,
 	    a, b, c, d);
+	_sgl_map_bank(3, a);
 }
 
 /* All 16 planes of a rotation parameter at one address (Janus's vdp2_scrn_map_planes_set), and its bank given the
@@ -506,18 +547,21 @@ void
 slPageNbg0(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG0, PNCN0, CHCTLA, VDP2_FIELDS_CHCTLA_N0CHSZ, cells, colors, data);
+	_sgl_cells_bank(0, cells);
 }
 
 void
 slPageNbg1(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG1, PNCN1, CHCTLA, VDP2_FIELDS_CHCTLA_N1CHSZ, cells, colors, data);
+	_sgl_cells_bank(1, cells);
 }
 
 void
 slPageNbg2(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG2, PNCN2, CHCTLB, VDP2_FIELDS_CHCTLB_N2CHSZ, cells, colors, data);
+	_sgl_cells_bank(2, cells);
 }
 
 /* slPageNbg0's rule with NBG3's registers: the cell size is CHCTLB's bit 4 as slCharNbg3 left it, the color RAM
@@ -526,6 +570,7 @@ void
 slPageNbg3(void *cells, void *colors, uint16_t data)
 {
 	_sgl_page(VDP2_SCRN_NBG3, PNCN3, CHCTLB, VDP2_FIELDS_CHCTLB_N3CHSZ, cells, colors, data);
+	_sgl_cells_bank(3, cells);
 }
 
 /* slPageRbg0 also gives the cells' bank the character patterns, one bank to a use (VDP2_SCRN_BANK_MOVE, #614). */
@@ -567,6 +612,7 @@ slBitMapNbg0(uint16_t type, uint16_t size, void *bitmap)
 	/* SGL exception, the whole address (a copy without it misses 8, and 29 of scroll_mixed's and 2 of
 	 * scroll_kept's). */
 	_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(0), bitmap);
+	_sgl_map_bank(0, bitmap);
 }
 
 void
@@ -581,6 +627,7 @@ slBitMapNbg1(uint16_t type, uint16_t size, void *bitmap)
 	/* SGL exception, the whole address (a copy without it misses 8, and 53 of scroll_mixed's and 2 of
 	 * scroll_kept's). */
 	_sgl_bitmap_offset(VDP2_FIELDS_MPOFN_SHIFT(1), bitmap);
+	_sgl_map_bank(1, bitmap);
 }
 
 void
@@ -1224,92 +1271,76 @@ slMakeKtable(void *address)
 	}
 }
 
-/* slScrAutoDisp (scroll.md, "How it chooses the patterns", #522; #531): Janus's placement (vdp2/access.h,
- * vdp2_access.c, #616), which reads the screens' settings and places their reads as SGL's rule does, with SGL's
- * choices as its options (VRAM-B's row in the bank's second half when it is split, and a split bank's free timings
- * filled as SGL fills them, VDP2_ACCESS_FILL_NO_ACCESS, a choice by Sebas's ruling of 09-12-2026) and SGL's errors
- * as the exceptions below. BGON's display enables take the argument's.
+/* slScrAutoDisp (scroll.md, "Where the reads go" and "How it chooses the patterns", #522, #934; #531): Janus's
+ * placement by bank (vdp2/access.h, vdp2_access.c, #616, #1040), given each screen's settings from the registers and
+ * the banks its last map, page and bit map calls gave, with SGL's choices as its options (p. 33's free character
+ * reads for NBG0 and NBG1 after a pattern name read in T0, and a split bank's free timings filled as SGL fills them,
+ * VDP2_ACCESS_FILL_NO_ACCESS, a choice by Sebas's ruling of 09-12-2026) and SGL's errors as the exceptions below.
+ * BGON's display enables take the argument's.
  *
- * It returns FFFFFFFFH when a bank has no pattern, and writes nothing then; 0 otherwise. As the header's bool that is
- * true and false, which is what this returns (R0 1 where SGL's has FFFFFFFF: a program sees bool's value).
+ * It returns FFFFFFFFH when the screens have no pattern, and writes nothing then; 0 otherwise. As the header's bool
+ * that is true and false, which is what this returns (R0 1 where SGL's has FFFFFFFF: a program sees bool's value).
  *
  * //? HRESO 4 to 7 (exclusive monitor) isn't measured: Janus gives them four timings, as the manual's Figure 3.3
  * does, and scroll.md's four timings for HRESO 2 and 3 were measured on 0 to 3 alone. //? How long SGL's search takes
  * isn't modelled: its failures took 24,200 master cycles to over 29 million, and some didn't return within 120
- * frames (scroll.md); Janus's fails at once when a screen has more reads than timings. */
+ * frames (scroll.md); Janus's search goes back only to a read that matters, and stops at once when a bank has more
+ * reads than timings. */
 #define SGL_AUTO_ARG_SCREENS	0x00FF	/* BGON's low byte, which SGL writes whole */
-#define SGL_AUTO_B_EXTRA_PND	0	/* VRAM-B's exception: after a pattern name read in T0... */
-#define SGL_AUTO_B_EXTRA_CPD	3	/* ...a character read may also take T3 */
+#define SGL_AUTO_T0_FREE_NBGS	2	/* NBG0 and NBG1, the screens p. 33's sentence names */
 
-/* SGL exception, against Table 3.4 (ST-058-R2 3.2, p. 34): with eight timings VRAM-B lets a character read take T3
- * after its pattern name read in T0 (two 256-color screens in VRAM-B give CYCB1L 0414; a copy without it misses
- * 1004). */
+/* SGL exception, reads the VDP2 doesn't make: a screen's reads go in the register of its data's bank also when that
+ * VRAM isn't split, when the VDP2 reads it whole through its first half's register and ignores the second's
+ * (ST-058-R2 3.2, p. 33), so a screen with its data in the second half gets none of the reads chosen for it (a copy
+ * without it misses 4491). */
 static inline void
-_sgl_auto_t3(uint8_t *after, uint32_t timings)
+_sgl_auto_unsplit(vdp2_access_data_t *read, const vdp2_access_data_t *data)
 {
-	if (timings == VDP2_ACCESS_TIMINGS) {
-		after[SGL_AUTO_B_EXTRA_PND] |= (uint8_t)(1U << SGL_AUTO_B_EXTRA_CPD);
-	}
+	*read = *data;
 }
 
 /* SGL exception, reads no screen needs: a timing a read leaves keeps the read's code, so a pattern holds the codes
  * of reads that were tried there and moved on (NBG2 and NBG3 at 256 colors give CYCA0U 6373, where the 3s in T5 and
- * T7 are NBG3's pattern name read tried there; a copy without it misses 800). Janus's search gives each timing's
- * last code as its tried row. */
+ * T7 are NBG3's pattern name read tried there; a copy without it misses 854). Janus's search gives each timing's
+ * last code as its tried pattern. //? It looks for them in VDP2_ACCESS_TRIED_STEPS steps, past every call of SGL's
+ * that was measured to return 0; past them the pattern has only the reads the screens need. */
 static inline void
-_sgl_auto_tried(uint8_t *row, const uint8_t *tried)
+_sgl_auto_tried(vdp2_access_pattern_t *pattern, const vdp2_access_pattern_t *tried)
 {
-	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
-		row[t] = tried[t];
-	}
-}
-
-/* SGL exception, reads the VDP2 doesn't make: VRAM-B's row goes to CYCB1 also when the bank isn't split, when the
- * VDP2 reads VRAM-B through CYCB0 and ignores CYCB1 (ST-058-R2 3.2, p. 33), so NBG0 and NBG1 get none of the reads
- * chosen for them (a copy without it misses 4416). */
-static inline void
-_sgl_auto_b1(vdp2_access_pattern_t *pattern, bool split)
-{
-	if (!split) {
-		for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
-			const uint8_t code = pattern->half[VDP2_ACCESS_HALF_B0][t];
-
-			pattern->half[VDP2_ACCESS_HALF_B0][t] = pattern->half[VDP2_ACCESS_HALF_B1][t];
-			pattern->half[VDP2_ACCESS_HALF_B1][t] = code;
-		}
-	}
+	*pattern = *tried;
 }
 
 bool
 slScrAutoDisp(uint32_t screens)
 {
 	vdp2_access_setup_t setup;
+	vdp2_access_data_t data;
+	vdp2_access_data_t read[VDP2_ACCESS_NBG_COUNT];
 	vdp2_access_pattern_t pattern;
-	uint8_t after_a[VDP2_ACCESS_TIMINGS];
-	uint8_t after_b[VDP2_ACCESS_TIMINGS];
-	uint8_t row_a[VDP2_ACCESS_TIMINGS];
-	uint8_t row_b[VDP2_ACCESS_TIMINGS];
-	uint8_t tried_a[VDP2_ACCESS_TIMINGS];
-	uint8_t tried_b[VDP2_ACCESS_TIMINGS];
+	vdp2_access_pattern_t tried;
+	uint8_t t0_free[VDP2_ACCESS_TIMINGS];
+	const uint8_t *after[VDP2_ACCESS_NBG_COUNT];
 
 	vdp2_access_setup_get(screens, &setup);
-	vdp2_access_after_get(setup.timings, after_a);
-	vdp2_access_after_get(setup.timings, after_b);
-	_sgl_auto_t3(after_b, setup.timings);
-	if (!vdp2_access_row_place(&setup.screen[VDP2_ACCESS_FIRST_NBG_A], VDP2_ACCESS_NBG_PER_VRAM, setup.timings,
-	    after_a, row_a, tried_a) ||
-	    !vdp2_access_row_place(&setup.screen[VDP2_ACCESS_FIRST_NBG_B], VDP2_ACCESS_NBG_PER_VRAM, setup.timings,
-	    after_b, row_b, tried_b)) {
+	vdp2_access_after_t0_free_get(setup.timings, t0_free);
+	for (uint32_t nbg = 0; nbg < VDP2_ACCESS_NBG_COUNT; nbg++) {
+		const vdp2_access_screen_t * const screen = &setup.screen[nbg];
+
+		data.pnd = (uint8_t)(1U << _sgl_banks[nbg].map);
+		data.cpd = (uint8_t)(screen->bitmap ?
+		    vdp2_access_bitmap_halves(_sgl_banks[nbg].map, screen->chcn, screen->size) :
+		    (1U << _sgl_banks[nbg].cells));
+		read[nbg].pnd = (uint8_t)vdp2_access_halves_read(data.pnd, setup.split);
+		read[nbg].cpd = (uint8_t)vdp2_access_halves_read(data.cpd, setup.split);
+		_sgl_auto_unsplit(&read[nbg], &data);
+		after[nbg] = (nbg < SGL_AUTO_T0_FREE_NBGS) ? t0_free : NULL;
+	}
+	if (!vdp2_access_halves_place(setup.screen, read, VDP2_ACCESS_NBG_COUNT, setup.timings, after, &pattern,
+	    &tried)) {
 		return true;
 	}
-	_sgl_auto_tried(row_a, tried_a);
-	_sgl_auto_tried(row_b, tried_b);
-
-	vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_A, row_a, setup.split[VDP2_ACCESS_VRAM_A],
-	    VDP2_ACCESS_ROW_IN_FIRST, VDP2_ACCESS_FILL_NO_ACCESS);
-	vdp2_access_vram_rows(&pattern, VDP2_ACCESS_VRAM_B, row_b, setup.split[VDP2_ACCESS_VRAM_B],
-	    VDP2_ACCESS_ROW_IN_SECOND, VDP2_ACCESS_FILL_NO_ACCESS);
-	_sgl_auto_b1(&pattern, setup.split[VDP2_ACCESS_VRAM_B]);
+	_sgl_auto_tried(&pattern, &tried);
+	vdp2_access_halves_fill(&pattern, setup.split, VDP2_ACCESS_FILL_NO_ACCESS);
 	vdp2_access_cycp_write(&pattern);
 
 	vdp2_regs_field_set(BGON, VDP2_FIELDS_BGON_ON, 0, screens);

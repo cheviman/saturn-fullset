@@ -3,9 +3,10 @@
 Name:         access_place.py
 Description:  Janus's placement of the cycle patterns (vdp2/access.h, vdp2_access.c, #484, #616) on every case of
               slScrAutoDisp's records, each pattern checked against access.h's limits, with controls that break one
-Version:      0.2.0
+Version:      0.2.1
 Created:      09-12-2026
-Modified:     22-12-2026 (0.2.0: reductions the VDP2 wouldn't show have no pattern, #673)
+Modified:     25-12-2026 (0.2.1: Table 3.4's control by the search's new text, #1040)
+              22-12-2026 (0.2.0: reductions the VDP2 wouldn't show have no pattern, #673)
               09-12-2026 (0.1.1: the base state is Janus's first-state-base.inc, #584's, at the join)
               13-12-2026 (0.1.2: the comment on -mno-ms-bitfields, #742)
 Author:       Sebastian Toyos
@@ -69,7 +70,8 @@ SCREEN_BITS = 0xF		# NBG0 to NBG3 in the argument's bits 3 to 0
 
 # (name, text in vdp2_access.c, broken text): each must make the check find a limit broken.
 CONTROLS = [
-	("Table 3.4 left out", "allowed &= after[at[answers[i]]];", "allowed &= after[at[answers[i]]] | 0xFFU;"),
+	("Table 3.4 left out", "allowed &= read->after[at[read->answers]];",
+	 "allowed &= read->after[at[read->answers]] | 0xFFU;"),
 	("eight timings at every resolution", "setup->timings = vdp2_access_timings(vdp2_regs_word_get(TVMD));",
 	 "setup->timings = VDP2_ACCESS_TIMINGS;"),
 	("the reduction bit for 1/2 winning over the one for 1/4",

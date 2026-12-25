@@ -4,9 +4,11 @@
  *                  how many reads each scroll screen needs in a cycle, and which timings a character pattern read
  *                  may take after its pattern name read, from ST-058-R2 3.2, as pure functions of values; and a
  *                  placement of the normal scroll screens' reads within them, as an option (#616).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     22-12-2026 (0.3.0: the color counts a reduction allows and Table 5.2's hidden screens, which the
+ *    Modified:     25-12-2026 (0.4.0: a placement with each screen's reads in the banks its data is in, a bit map's size,
+ *                  and p. 33's free character reads after a pattern name read in T0, #1040);
+ *                  22-12-2026 (0.3.0: the color counts a reduction allows and Table 5.2's hidden screens, which the
  *                  placement refuses, #673);
  *                  18-12-2026 (0.2.3: an example for every function, #44);
  *                  08-12-2026, 09-12-2026 (0.2.0: the timings at a resolution, the manual's table whole, and the
@@ -296,6 +298,28 @@ vdp2_access_after_get(uint32_t timings, uint8_t *after)
 	}
 }
 
+/// The same table with what p. 33 adds for NBG0 and NBG1, and only for them: after a pattern name read of theirs in
+/// T0, a character read of the screen may take any timing, in any bank, so T3 too, which Table 3.4 leaves out.
+//? The sentence names no resolution. It is taken for eight timings, where SGL's slScrAutoDisp follows it
+//? (spec/sgl/scroll.md, #934); with four, Table 3.4's hi-res row stays. Not measured on the console: a program that
+//? wants what both descriptions allow keeps vdp2_access_after_get's table, as vdp2_access_place_data does.
+/// @param timings VDP2_ACCESS_TIMINGS (8) or VDP2_ACCESS_TIMINGS_HIRES (4).
+/// @param after A caller-allocated array of at least VDP2_ACCESS_TIMINGS bytes, filled on return.
+///
+/// ### Example
+/// @code{.c}
+/// uint8_t after[VDP2_ACCESS_TIMINGS];
+/// vdp2_access_after_t0_free_get(VDP2_ACCESS_TIMINGS, after); // NBG0's or NBG1's: after[0] is 0xFF
+/// @endcode
+static inline void
+vdp2_access_after_t0_free_get(uint32_t timings, uint8_t *after)
+{
+	vdp2_access_after_get(timings, after);
+	if (timings == VDP2_ACCESS_TIMINGS) {
+		after[0] = (uint8_t)((1U << VDP2_ACCESS_TIMINGS) - 1);
+	}
+}
+
 /* -- A placement of the normal scroll screens' reads, an option (#616) -- */
 
 /// The NBGs, and the VRAM a placement gives each: VRAM-A NBG2's and NBG3's reads, VRAM-B NBG0's and NBG1's. Which
@@ -344,6 +368,9 @@ typedef struct vdp2_access_screen {
 	/// @brief The reduction setting as VDP2_ACCESS_REDUCTION_*, which multiplies the reads the screen
 	/// needs.
 	uint8_t reduction;	/* VDP2_ACCESS_REDUCTION_* */
+	/// @brief A bit map's size as NxBMSZ codes it (vdp2_access_bitmap_halves); nothing looks at a cell
+	/// screen's.
+	uint8_t size;		/* NxBMSZ, CHCTLA bits 3 and 2 or 11 and 10 */
 } vdp2_access_screen_t;
 
 /// What a placement reads of the VDP2's settings (vdp2_access_setup_get).
@@ -355,6 +382,16 @@ typedef struct vdp2_access_setup {
 	/// @brief The four normal scroll screens as a placement takes them, indexed by NBG.
 	vdp2_access_screen_t screen[VDP2_ACCESS_NBG_COUNT];
 } vdp2_access_setup_t;
+
+/// Where a screen's data is, for a placement by bank (#1040): each a bit for each half, bit VDP2_ACCESS_HALF_A0 to
+/// VDP2_ACCESS_HALF_B1. An address's half is its bank, vdp2_fields_vram_bank's. Data in more than one half is read at
+/// the same timing in each.
+typedef struct vdp2_access_data {
+	/// @brief The halves the screen's pattern name tables are in; nothing looks at a bit map's.
+	uint8_t pnd;
+	/// @brief The halves its character patterns are in, or its bit map (vdp2_access_bitmap_halves).
+	uint8_t cpd;
+} vdp2_access_data_t;
 
 /// The codes of the four cycle pattern registers, eight timings each, T0 first.
 typedef struct vdp2_access_pattern {
@@ -380,6 +417,62 @@ typedef enum vdp2_access_fill {
 	/// (Sebas's ruling of 09-12-2026, #616).
 	VDP2_ACCESS_FILL_NO_ACCESS
 } vdp2_access_fill_t;
+
+/// The bits NxBMSZ has: 0 is 512 by 256 dots, 1 512 by 512, 2 1024 by 256 and 3 1024 by 512 (ST-058-R2 4.5,
+/// Character Control Register).
+#define VDP2_ACCESS_BITMAP_SIZE_MASK	0x3
+/// @brief Bit 0 of NxBMSZ: 512 lines, not 256.
+#define VDP2_ACCESS_BITMAP_SIZE_512V	0x1
+/// @brief Bit 1 of NxBMSZ: 1024 dots a line, not 512.
+#define VDP2_ACCESS_BITMAP_SIZE_1024H	0x2
+
+/// @brief The halves a bit map takes from half @p first on, as vdp2_access_data_t has them, up to VRAM-B1. It starts
+/// where a half does (the boundary is 20000H, p. 95), and 512 by 256 dots of 256 colors fill one, 128 KB.
+/// @param first The half of the bit map's address, 0 to 3 (vdp2_fields_vram_bank).
+/// @param chcn The color count as VDP2_ACCESS_CHCN_*.
+/// @param size The size as NxBMSZ codes it, 0 to 3.
+/// @return A bit for each half.
+///
+/// ### Example
+/// @code{.c}
+/// uint32_t halves = vdp2_access_bitmap_halves(VDP2_ACCESS_HALF_B0, VDP2_ACCESS_CHCN_32768, 0); // B0 and B1
+/// @endcode
+static inline uint32_t
+vdp2_access_bitmap_halves(uint32_t first, uint32_t chcn, uint32_t size)
+{
+	/* In 64 KB, half a half: 512 by 256 dots of 4, 8, 16, 16 and 32 bits (Table 4.11, p. 95). */
+	static const uint8_t at_512x256[VDP2_ACCESS_CHCN_COUNT] = { 1, 2, 4, 4, 8 };
+	const uint32_t shift = (((size & VDP2_ACCESS_BITMAP_SIZE_512V) != 0) ? 1U : 0U) +
+	    (((size & VDP2_ACCESS_BITMAP_SIZE_1024H) != 0) ? 1U : 0U);
+	const uint32_t count = (((uint32_t)at_512x256[chcn % VDP2_ACCESS_CHCN_COUNT] << shift) + 1) / 2;
+
+	return (((1UL << count) - 1) << first) & ((1UL << VDP2_ACCESS_HALVES) - 1);
+}
+
+/// @brief The halves whose registers the VDP2 reads @p halves through: a VRAM that isn't split is read whole through
+/// its first half's (ST-058-R2 3.2, p. 33).
+/// @param halves A bit for each half, as vdp2_access_data_t has them.
+/// @param split RAMCTL's VRAMD and VRBMD, one bool for each VRAM (vdp2_access_setup_t's split).
+/// @return A bit for each half.
+///
+/// ### Example
+/// @code{.c}
+/// const bool split[VDP2_ACCESS_VRAM_COUNT] = { true, false };
+/// uint32_t read = vdp2_access_halves_read(1U << VDP2_ACCESS_HALF_B1, split); // B0's register
+/// @endcode
+static inline uint32_t
+vdp2_access_halves_read(uint32_t halves, const bool *split)
+{
+	uint32_t read = 0;
+
+	for (uint32_t h = 0; h < VDP2_ACCESS_HALVES; h++) {
+		if ((halves & (1UL << h)) != 0) {
+			read |= 1UL << (split[h / VDP2_ACCESS_HALVES_PER_VRAM] ? h : (h & ~1UL));
+		}
+	}
+
+	return read;
+}
 
 /// @brief The placement's settings from Janus's copy of TVMD, RAMCTL, CHCTLA, CHCTLB and ZMCTL, with the NBGs of
 /// @p screens (bit n for NBGn) on.
@@ -422,6 +515,72 @@ extern void vdp2_access_setup_get(uint32_t screens, vdp2_access_setup_t *setup);
 /// @endcode
 extern bool vdp2_access_row_place(const vdp2_access_screen_t *screens, uint32_t count, uint32_t timings,
     const uint8_t *after, uint8_t *row, uint8_t *tried);
+
+/// @brief The reads of @p count screens in order, each in the halves its data is in (@p data), placed in @p timings
+/// timings (4 or 8) (#1040). The screens are placed as one: each read takes the earliest timing that is free in all
+/// its halves and, for a cell screen's character read, that @p after allows after its pattern name read in whichever
+/// half. When a read has none, the reads before it move on to their next ones.
+/// @param screens The screens whose reads are placed, @p count of them in order.
+/// @param data Where each screen's data is, as the registers are read (vdp2_access_halves_read).
+/// @param count The number of screens, VDP2_ACCESS_NBG_COUNT at most.
+/// @param timings VDP2_ACCESS_TIMINGS (8) or VDP2_ACCESS_TIMINGS_HIRES (4).
+/// @param after NULL, or for each screen the timings a character read may take after its pattern name read in each
+/// timing, as vdp2_access_row_place takes them; NULL for a screen is the manual's (vdp2_access_after_get).
+/// @param pattern Each half's codes: the reads placed there, E where there is none.
+/// @param tried NULL, or each timing's last code when every timing is tried one by one from the last read back: the
+/// reads placed, and the reads tried in a timing none has in the end. Those are looked for in
+/// VDP2_ACCESS_TRIED_STEPS steps at most; past them @p tried is @p pattern.
+/// @returns false when there is no placement: a reserved color count, data in no half, more reads in a half than
+/// timings, or no timings @p after allows; @p pattern and @p tried are all E then.
+///
+/// ### Example
+/// @code{.c}
+/// // NBG0's pattern names in A0 and its characters in B1, NBG3 whole in B1, in eight timings
+/// static const vdp2_access_screen_t screens[2] = {
+/// 	{ 0, true, false, VDP2_ACCESS_CHCN_256, VDP2_ACCESS_REDUCTION_NONE, 0 },
+/// 	{ 3, true, false, VDP2_ACCESS_CHCN_16, VDP2_ACCESS_REDUCTION_NONE, 0 }
+/// };
+/// static const vdp2_access_data_t data[2] = {
+/// 	{ 1U << VDP2_ACCESS_HALF_A0, 1U << VDP2_ACCESS_HALF_B1 },
+/// 	{ 1U << VDP2_ACCESS_HALF_B1, 1U << VDP2_ACCESS_HALF_B1 }
+/// };
+/// static const bool split[VDP2_ACCESS_VRAM_COUNT] = { true, true };
+/// vdp2_access_pattern_t pattern;
+/// if (vdp2_access_halves_place(screens, data, 2, VDP2_ACCESS_TIMINGS, NULL, &pattern, NULL)) {
+/// 	vdp2_access_halves_fill(&pattern, split, VDP2_ACCESS_FILL_CPU);
+/// 	vdp2_access_cycp_write(&pattern);
+/// }
+/// @endcode
+extern bool vdp2_access_halves_place(const vdp2_access_screen_t *screens, const vdp2_access_data_t *data,
+    uint32_t count, uint32_t timings, const uint8_t *const *after, vdp2_access_pattern_t *pattern,
+    vdp2_access_pattern_t *tried);
+
+/// The steps vdp2_access_halves_place looks for the tried codes in. No call of SGL's slScrAutoDisp that found a
+/// pattern took more than 65,339 (spec/sgl/scroll.md, #934).
+#define VDP2_ACCESS_TRIED_STEPS		100000
+
+/// @brief The timings without a read in the halves of each VRAM that is split, once both have theirs (#1040).
+/// VDP2_ACCESS_FILL_CPU leaves them the CPU's, but no access where the other half reads: on the console a CPU timing
+/// in one half of a split VRAM takes the read the other half has there (docs/decisions.md, #348).
+/// VDP2_ACCESS_FILL_NO_ACCESS does the same, and gives neither half access in the timing right after the last read
+/// of both (T0 when there is none, no timing when that is T7). A VRAM that isn't split stays as it is.
+/// @param pattern The four halves' codes, E where there is no read (vdp2_access_halves_place).
+/// @param split RAMCTL's VRAMD and VRBMD, one bool for each VRAM (vdp2_access_setup_t's split).
+/// @param fill VDP2_ACCESS_FILL_CPU or VDP2_ACCESS_FILL_NO_ACCESS.
+///
+/// ### Example
+/// @code{.c}
+/// static const bool split[VDP2_ACCESS_VRAM_COUNT] = { true, true };
+/// vdp2_access_pattern_t pattern;
+/// for (uint32_t h = 0; h < VDP2_ACCESS_HALVES; h++) {
+/// 	for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
+/// 		pattern.half[h][t] = VDP2_VRAM_CYCP_CPU_RW;
+/// 	}
+/// }
+/// pattern.half[VDP2_ACCESS_HALF_B1][0] = VDP2_VRAM_CYCP_PNDR_NBG3;
+/// vdp2_access_halves_fill(&pattern, split, VDP2_ACCESS_FILL_CPU); // B0's T0 is no access now
+/// @endcode
+extern void vdp2_access_halves_fill(vdp2_access_pattern_t *pattern, const bool *split, vdp2_access_fill_t fill);
 
 /// @brief A VRAM's two registers in @p pattern from its row: the row in the register @p row_in names when @p split,
 /// in the first otherwise, and the other half's timings as @p fill says.
@@ -482,6 +641,29 @@ extern void vdp2_access_cycp_write(const vdp2_access_pattern_t *pattern);
 /// }
 /// @endcode
 extern bool vdp2_access_place(uint32_t screens);
+
+/// @brief The cycle patterns for the NBGs of @p screens (bit n for NBGn) with each one's reads in the banks its data
+/// is in, wherever the program put it (#1040): the VDP2 displays a screen only from the banks its reads are in. By the
+/// steps above with the manual's table and VDP2_ACCESS_FILL_CPU, written in Janus's copy.
+/// @returns false, with nothing written, when there is no placement, when the VDP2 wouldn't show the screens as they
+/// are set (vdp2_access_place), or when their pattern names are in two halves a cycle can't read them from both: A0
+/// and B0, or A1 and B1 (ST-058-R2 p. 33, Figure 3.3).
+//? A bank RAMCTL gives RBG0 while it is displayed isn't looked at: its cycle pattern isn't read (p. 149), so a normal
+//? screen's data there has no reads whatever is placed. Keeping them out of RBG0's banks is the program's.
+/// @param screens Bit n set for each NBGn whose reads are placed.
+/// @param data Where the data of NBG0 to NBG3 is; one that isn't placed isn't looked at.
+///
+/// ### Example
+/// @code{.c}
+/// static const vdp2_access_data_t data[VDP2_ACCESS_NBG_COUNT] = {
+/// 	[0] = { 1U << VDP2_ACCESS_HALF_A0, 1U << VDP2_ACCESS_HALF_A1 },
+/// 	[3] = { 1U << VDP2_ACCESS_HALF_B1, 1U << VDP2_ACCESS_HALF_B1 }
+/// };
+/// if (!vdp2_access_place_data(0x09, data)) { // NBG0 and NBG3
+/// 	// no pattern reads both: nothing was written
+/// }
+/// @endcode
+extern bool vdp2_access_place_data(uint32_t screens, const vdp2_access_data_t *data);
 
 /// @}
 

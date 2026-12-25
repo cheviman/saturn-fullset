@@ -2,9 +2,10 @@
 	Name:         README.md
 	Description:  libsgl, the SGL face (#18): what it is, what it sits on (#15), where its parts come from,
 	              how it is checked
-	Version:      0.31.0
+	Version:      0.32.0
 	Created:      28-11-2026
-	Modified:     07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
+	Modified:     25-12-2026 (0.32.0: slScrAutoDisp by the banks the data is in, #1040)
+	              07-12-2026 (0.6.3: SpriteBuf's entries and halves, sgl_list.py's counts, #509, #511; 0.7.0:
 	              slPerspective, the projection, the options of a face, #506, #507, #508; 0.7.1: both joined; 0.7.2:
 	              a table's 16th word never written, #509, #511; 0.8.0: a negative frame count's clearing command,
 	              #505)
@@ -175,7 +176,7 @@ reading: a setter that misses one state stays out, with the state it misses.
 | slKtableRA, slKtableRB | `vdp2_scrn_rotation_coeff_set`, `vdp2_scrn_rotation_bank_set` (new, #615, #614) | KTCTL's and KTAOF's bytes as #380's rule gives them; `vdp2_scrn_rotation_coeff_params_set` writes KTCTL from a whole parameter set. Ours writes the parameter's fields and offset from the place in VRAM and gives KAst, the rest an exception (the #615 rows below) |
 | slRparaInitSet, slCurRpara, slScrMatSet, slScrMatConv | `vdp2_scrn_rotation_table_read`, `vdp2_scrn_rotation_table_init`, `vdp2_scrn_rotation_table_address_set`, `vdp2_scrn_rotation_matrix_center_set` (the translation from the center SGL keeps beside the tables, #825; `vdp2_scrn_rotation_matrix_set` counts from the table's Cx and Cy, #615), gamemath's `fix16_screen_plane.h` | the rotation parameter tables' own copy in libsgl's memory, which every V-blank-in copies to where RPTA points (scroll.md, #250); Janus's `vdp2_scrn_rotation_rp_table_set` sets RPTA for one table in VRAM. Ours fills the tables, RPTA and the matrix, and gamemath gives the exact ramp; SGL's rounding, whole address and half screen are exceptions |
 | slMakeKtable | `vdp2_fields_coeff_perspective` (new, #615) | the coefficient table written to VDP2 VRAM during the call (#380). Ours gives 128 / n to the nearest; SGL's rounded down is an exception |
-| slScrAutoDisp | `vdp2_access_setup_get`, `vdp2_access_row_place`, `vdp2_access_vram_rows`, `vdp2_access_cycp_write` (new, #616), `vdp2_regs_field_set` | SGL's choice of cycle patterns (scroll.md, #522, #531) within the VDP2's access limits (`vdp2/access.h`) is Janus's placement, `vdp2_access_place` its whole call; SGL's two other choices are its options, SGL's errors the exceptions below |
+| slScrAutoDisp | `vdp2_access_setup_get`, `vdp2_access_bitmap_halves`, `vdp2_access_halves_read`, `vdp2_access_halves_place`, `vdp2_access_halves_fill`, `vdp2_access_cycp_write` (#616, by bank since #1040), `vdp2_regs_field_set` | SGL's choice of cycle patterns (scroll.md, #522, #531, #934) within the VDP2's access limits (`vdp2/access.h`) is Janus's placement by bank, `vdp2_access_place_data` its whole call; where each screen's data is comes from the program's last slMapNbg, slPageNbg and slBitMapNbg, SGL's other choices are options, SGL's errors the exceptions below |
 
 ### Every write through Janus (#581)
 
@@ -244,9 +245,8 @@ functions' own runs, then, from #614, in the runs of the files of several functi
 | slKtableRA, slKtableRB | as above | KTAOF's byte cleared past its 3 bits | 538, 538 |
 | slKtableRA, slKtableRB | as above | RxKTAOS from the CPU's whole address: only an address outside VRAM differs | 17, 0 |
 | slMakeKtable | `vdp2_fields_coeff_perspective`: 128 / n to the nearest, within half a unit of 1/65536, and the line color 127 - (n + 6) / 8 (Figure 6.7) | 800000H / n rounded down: a unit lower in 8146 of the 16382 | 2 (both tables' SHA-256) |
-| slScrAutoDisp | Janus's placement (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); VRAM-A NBG2 and NBG3, VRAM-B NBG0 and NBG1, VRAM-B's row in its second half when it is split and a split bank's free timings F as SGL fills them (SGL's choices, the F a choice by Sebas's ruling of 09-12-2026; `VDP2_ACCESS_ROW_IN_SECOND` and `VDP2_ACCESS_FILL_NO_ACCESS`) | with eight timings, VRAM-B's character read may also take T3 after its pattern name read in T0 | 1004 |
-| slScrAutoDisp | as above | a timing a read leaves keeps its code: reads no screen needs | 800 |
-| slScrAutoDisp | as above | VRAM-B's row in CYCB1 also when the bank isn't split, where the VDP2 reads CYCB0 (p. 33) | 4416 |
+| slScrAutoDisp | Janus's placement by bank (`vdp2_access.c`): each screen's reads by Tables 3.2 and 3.3, in the bank its data is in, each in the earliest free timing it may take, a character read one Table 3.4 allows after its pattern name read, NBG0 and NBG1 any after one in T0 (p. 33, `vdp2_access_after_t0_free_get`), the search backing up; four timings at HRESO 2 to 7 (Figure 3.3); a split bank's free timings F as SGL fills them (a choice by Sebas's ruling of 09-12-2026, `VDP2_ACCESS_FILL_NO_ACCESS`) | a timing a read leaves keeps its code: reads no screen needs | 854 |
+| slScrAutoDisp | as above | the reads of data in a VRAM's second half in that half's register also when the VRAM isn't split, where the VDP2 reads it whole through the first's (p. 33) | 4491 |
 | slScrAutoDisp | `vdp2_regs_field_set` with BGON's display enables, bits 5 to 0 (p. 48) | BGON's low byte the argument's whole, bits 7 and 6 too | 408 |
 
 The bank a rotation screen's data is in is the caller's to say (`vdp2_scrn_rotation_bank_set`): `VDP2_SCRN_BANK_KEEP`,
@@ -334,7 +334,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | system | 15 | 15 | slSynch's own `//?` are #257's; the SMPC's writes of a frame and of slInitSystem's call are SGL's (#486); the level-1 DMA's table isn't in the spec (#486) |
 | event | 9 | 9 | #16 waits for its verdict; #331's answers are in (#402), but a MaxEvents above 256 and a take above 7FFF other than FFFF, which event.md didn't run |
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
-| scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
+| scroll | 62 | 62 | none: slScrAutoDisp by #522's and #934's rule (#531, #1040) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
 | polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
@@ -460,11 +460,13 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     (3 of the 240 cases checked, the others need slInversMatrix's #256), slKtableRA/RB, slMakeKtable (its SHA-256)
     and slMapNbg2. A number past 11FH writes nothing (docs/decisions.md). slColOffsetBUse follows #380, which its
     round 2 contradicts (set aside, with the reason). `--controls` also runs 16 copies of `scroll.c` with one rule
-    broken in each, which must fail. slScrAutoDisp (#531): both of its records, every line from the base state in the
+    broken in each, which must fail. slScrAutoDisp (#531): its two old records, every line from the base state in the
     resolution it names, forward and reversed, its return and all 144 registers; the cycle patterns' rule is SGL's
-    choice within the VDP2's limits, which are Janus's `vdp2/access.h`; `--controls` runs nine broken copies of it,
-    each of which must miss as many lines as scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38): since
-    #616 five of `scroll.c` and four of Janus's `vdp2_access.c`, where the rule is (`--janus`).
+    choice within the VDP2's limits, which are Janus's `vdp2/access.h`; and records/slScrAutoDisp_places.txt (#1040), 754 calls with
+    each screen's data in any bank, in its programs' order. `--controls` runs 14 broken copies of it, of `scroll.c`
+    or of Janus's `vdp2_access.c`, where the rule is (`--janus`): nine must miss as many of the old records' lines as
+    scroll.md says (249, 8, 94, 239, 2010, 1594, 250, 632 and 38) and four as many of the 619 random layouts (547,
+    501, 576 and 96).
   - **event** (`event.c`, #16): all nine of event.md's functions (slInitEvent, slSetEvent, slSetEventNext,
     slCloseEvent, slExecuteEvent, slGetEvent, slReturnEvent, slGetWork, slReturnWork) and the list's five
     variables (EventTop, EventLast, EventNow, EventCount, WorkCount), in libsgl's own memory, not at SGL's

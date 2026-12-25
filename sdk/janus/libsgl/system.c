@@ -405,6 +405,8 @@ _sgl_first_rotation(void *work __unused)
 	const uint32_t address = first_state_base_vdp2_vram[SGL_ROTATION_BLOCK].address;
 
 	_sgl_rotation_init(address, (const uint8_t *)address);
+	/* The scroll module's other state, where slScrAutoDisp puts the reads (#1040). */
+	_sgl_banks_init();
 }
 
 /* Table 3, END: its 15 words list.c's, which the frames write the same way (#319). */

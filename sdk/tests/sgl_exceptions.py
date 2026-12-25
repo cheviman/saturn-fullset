@@ -5,9 +5,11 @@ Description:  How much each of libsgl's SGL exceptions in scroll.c answers for (
               lines are taken out of a copy of scroll.c, and sgl_registers.py replays the function's states of spec/'s
               records against the copy. What it misses is what the exception makes SGL's, and must be the count
               scroll.c's comment gives it.
-Version:      0.6.1
+Version:      0.7.0
 Created:      09-12-2026
-Modified:     09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
+Modified:     25-12-2026 (0.7.0: slScrAutoDisp's by its placement by bank, over records/slScrAutoDisp_places.txt too;
+              VRAM-B's T3 after T0 is the manual's own rule, no exception, #1040)
+              09-12-2026 (0.2.0: #614's exceptions; a line found by the text after it, #614)
               09-12-2026 (0.3.0: the files of several functions counted too, scroll_mixed, scroll_kept and
               scroll_color_mode, #614)
               09-12-2026 (0.4.0: the rotation parameter tables', coefficient table's and perspective table's
@@ -212,15 +214,12 @@ EXCEPTIONS = [
 	("slMakeKtable, the coefficient rounded down",
 	 ["\t\tvalue = _sgl_ktable_floor(value, i);\n"],
 	 {"slMakeKtable": 2}),
-	("slScrAutoDisp, VRAM-B's T3 after T0",
-	 ["\t_sgl_auto_t3(after_b, setup.timings);\n"],
-	 {"slScrAutoDisp": 1004}),
 	("slScrAutoDisp, the codes of the reads tried",
-	 ["\t_sgl_auto_tried(row_a, tried_a);\n", "\t_sgl_auto_tried(row_b, tried_b);\n"],
-	 {"slScrAutoDisp": 800}),
-	("slScrAutoDisp, VRAM-B's row in CYCB1 when it isn't split",
-	 ["\t_sgl_auto_b1(&pattern, setup.split[VDP2_ACCESS_VRAM_B]);\n"],
-	 {"slScrAutoDisp": 4416}),
+	 ["\t_sgl_auto_tried(&pattern, &tried);\n"],
+	 {"slScrAutoDisp": 854}),
+	("slScrAutoDisp, the second half's register when a VRAM isn't split",
+	 ["\t\t_sgl_auto_unsplit(&read[nbg], &data);\n"],
+	 {"slScrAutoDisp": 4491}),
 	("slScrAutoDisp, BGON's low byte whole",
 	 ["\t_sgl_past_field(BGON, VDP2_FIELDS_BGON_ON, SGL_AUTO_ARG_SCREENS, screens & SGL_AUTO_ARG_SCREENS);\n"],
 	 {"slScrAutoDisp": 408}),

@@ -2548,18 +2548,33 @@ extern void slRparaMode(uint16_t);
  */
 extern void slScale(FIXED, FIXED, FIXED);
 /**
- * Sets the automatic screen display for the given screens bitmask. Arranges VRAM access rows for NBG-A and NBG-B,
- * writes the CYCP pattern, and sets BGON. Returns true when the row placement fails, false on success. Goes to Janus's
- * vdp2_access_setup_get(), vdp2_access_after_get(), vdp2_access_row_place(), vdp2_access_vram_rows(),
- * vdp2_access_cycp_write() and vdp2_regs_field_set().
- * @return true when the row placement fails, false on success.
+ * Chooses the VDP2's cycle patterns for the screens of the argument (NBG0ON to NBG3ON) and turns those screens on. Each
+ * screen's reads go in the banks its data is in, by the addresses the program gave last: slPageNbg0 to 3 the cells,
+ * slMapNbg0 to 3 the map (its first address), slBitMapNbg0 and 1 the bit map. Until they are called, NBG0's and NBG1's
+ * data is in VRAM-B1 and NBG2's and NBG3's in VRAM-A0. Goes to Janus's vdp2_access_setup_get(),
+ * vdp2_access_halves_place(), vdp2_access_halves_fill(), vdp2_access_cycp_write() and vdp2_regs_field_set().
+ * @return false when the screens have a pattern; true when they have none, with nothing written.
+ *
+ * SGL exception: with VRAM-A or VRAM-B not split, the reads of data in its second half go in that half's cycle pattern
+ * register, which the VDP2 doesn't read then, so the screen isn't shown right; vdp2_access_place_data() places them
+ * where the VDP2 reads. A copy without the exception misses 4491 cases.
+ *
+ * SGL exception: a timing where a read was tried and moved on keeps the read's code, which no screen needs; a copy
+ * without it misses 854 cases.
  *
  * SGL exception: BGON's low byte is the argument's whole, so its bits 7 and 6 reach BGON's, which are no screen's;
  * libsgl writes past the field with _sgl_past_field() to match, which a copy without it misses in 408 cases.
  *
  * ### Example
  * @code{.c}
- * slScrAutoDisp(0x0F);
+ * void *cells = (void *)0x25E60000, *map = (void *)0x25E70000; // both in VRAM-B1
+ * void *colors = (void *)0x25F00000;
+ * slCharNbg3(COL_TYPE_16, CHAR_SIZE_1x1);
+ * slPageNbg3(cells, colors, PNB_1WORD);
+ * slMapNbg3(map, map, map, map);
+ * if (slScrAutoDisp(NBG3ON)) {
+ * 	// no cycle pattern shows the screen: nothing changed
+ * }
  * @endcode
  */
 extern bool slScrAutoDisp(uint32_t);

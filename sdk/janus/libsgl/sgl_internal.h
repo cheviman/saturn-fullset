@@ -2,7 +2,7 @@
  *    Name:         sgl_internal.h
  *    Description:  What libsgl's modules share (#18): the system state slInitSystem sets and SGL's copy of VDP2's
  *                  registers, from spec/sgl/system.md
- *    Version:      0.7.1
+ *    Version:      0.7.2
  *    Created:      28-11-2026
  *    Modified:     07-12-2026 (0.4.0: the copy between guard words on the PC, the rotation tables' copy, #521)
  *                  07-12-2026 (0.4.1: the tv modes, from system.c, which list.c reads too, #505)
@@ -11,6 +11,7 @@
  *                  09-12-2026 (0.6.0: the frame's count, wait and V-blank steps are Janus's vdp_frame, #582)
  *                  15-12-2026 (0.7.0: _sgl_rotation_table, a table of the rotation tables' copy, #541)
  *                  19-12-2026 (0.7.1: on the PC a word past the guard after the copy lands on its last word, #19)
+ *                  25-12-2026 (0.7.2: _sgl_banks_init, the banks slScrAutoDisp places the reads in, #1040)
  *    Author:       Sebastian Toyos
  *
  *    SGL keeps a copy of VDP2's registers 0x000 to 0x11E and writes it to VDP2 in the transfer after
@@ -88,6 +89,9 @@ void _sgl_rotation_commit(void);
 /* Table which (0 A, 1 B) of that copy, SGL's work area: a program may write it, as scroll.md's slScrMatSet (#541)
  * wrote Cx and Cy there, and VDP2 gets what it holds at the next V-blank; sgl_registers.py writes it the same way. */
 uint32_t *_sgl_rotation_table(uint32_t which);
+/* The banks slScrAutoDisp puts the normal screens' reads in, as slInitSystem leaves them (scroll.md, "Where the reads
+ * go", #1040): scroll.c. */
+void _sgl_banks_init(void);
 
 #ifdef SGL_HOST_TEST
 #include "sgl_host_map.h"	/* the register offsets of Janus's vdp2/map.h, written by the test */
