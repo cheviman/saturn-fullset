@@ -320,6 +320,38 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **sdk/cmake: `INTEGER_PRINTF`** in `saturn_add_disc()` and `saturn_add_program()` (#1031): `printf` and `scanf` with no
   floating point, 7 to 9 KB of high work RAM less. `%f`, `%e` and `%g` print `*float*`.
 - A program without `CRASH_SYMBOLS` no longer has the code that reads them (#1033): 3.3 KB of high work RAM less.
+- `mic3d/model_draw.h`: a lit face with a texture gets one of 32 grey Gouraud tables of the program's (`light_tables`); a
+  depth cue whose range's last key takes the last level (`last_key_top`); a point nearer than `least_z` taken at that z;
+  `model_faces_draw`, a model's faces from points placed before; a list can give the faces in parts and take their
+  commands in a row (`next`, `row`). `model_points_place` returns whether a point is far out (#508, #626, #386, #1044).
+- `draw_list_work.h`: a record drawn before the frame's close, in parts, by the two SH-2s at once
+  (`draw_list_work_record_ready`, `_part_next`, `_part_row`), and a work in parts in the call (`_parts_run`) (#1043, #1044).
+- libsgl: lit faces with a texture (#508); slSetDepthLimit with depth below step (#626); slNearClipFlag, and the points more
+  than 512 dots from the center where SGL puts them (#386); a model is drawn with the points it had at the call (#1043);
+  the slave SH-2 draws the models with slSynch: SaturnRingLib's teapots run at one list a field, from one every three
+  (#1044).
+- libjanus: `vdp2_access_place_data` places the VDP2's reads by the bank each screen's data is in, two banks for a
+  bit map, with `vdp2_access_halves_place`, `_fill` and `_read`; libsgl's slScrAutoDisp puts each read where the map,
+  page and bit map calls left the data (#1040).
+- libjanus: `VDP_FRAME_ROTATION_SHOWN`, the rotation parameter tables copied to VRAM only while RBG0 or RBG1 is on;
+  libsgl uses it, as SGL does (#1041).
+- gamemath: `fix16_screen_plane.h` gives a plane's depth over the screen, the scales of a coefficient table made for the
+  view and the place in a table of reciprocals; libjanus: `vdp2_fields_coeff_scale` and `_scale_word`. libsgl's
+  slScrMatSet writes the coefficients slKtableRA/RB asked for, or reads slMakeKtable's with K_FIX: planes in perspective
+  show (#947).
+- Janus: a DSP program of the program's own, an echo or any other effect (`scsp/dsp.h`): `scsp_dsp_program_load()` loads it
+  with its bounds checked, `scsp_sound_dsp_ring_take()` gives its ring buffer sound RAM, and `scsp_sound_dsp_send_set()` and
+  `scsp_sound_dsp_return_set()` say how much of each slot goes in and how loud it comes out. The sound driver has a command
+  more, SEND, and a slot's send stays whatever plays on it (#1019).
+- libsgl: `SND_MoveData` and `SND_ChgEfct` run a DSP effect of the program's own, by its area map (#1019).
+- libgamemath's `lcg.h`: `lcg_unit_round` and `lcg_unit_next`, a value from 0 to 1.0; libsgl has `slRandom` (#774).
+- Janus's SMPC (#948): the command queue in the program's memory and all of it in one V-blank
+  (`smpc_smc_queue_config_set`), an INTBACK asked for each V-blank (`smpc_peripheral_intback_t`'s `due`), the status as
+  soon as it comes (`status_ready`) or in every INTBACK (`smpc_peripheral_intback_status_every_set`), and guns on ports
+  the program drives (`smpc_peripheral_guns_auto_set`).
+- libsgl: `Smpc_Peripheral` and `Smpc_Status` change when SGL's do, with its pushes, mouse sums, wheel, keyboard and guns;
+  slRequestCommand takes 31 commands; SMPC_GETSTS and SMPC_GETPER last (#948).
+- libsgl's GFS opens as many files at once as GFS_Init says, and gives GFS_ERR_CDOPEN with the drive's door open (#948).
 
 ### Changed
 
@@ -575,6 +607,14 @@ project by itself, and only lists the other entries of Changed and Removed.
   none, for a trojan (#1036): GETTING_STARTED says what to do then.
 - A frame drawn over an old one, now and then: the V-blank-in handler asked whether the VDP1's erase was
   still in time and wrote it up to 76 dots later, past the VDP1's look at it. It is written within 44 now (#1035).
+- libsgl: `SND_GetAnlHzVl` gives the low notes in `high` and the high ones in `low`, as SGL's; the levels fall in silence as fast as
+  SGL's, and stay as they were after `SND_StopVlAnl` (#1052).
+- `cpu_dmac_transfer` copies every byte of a count that isn't a multiple of 4, and nothing for 0 (#1042).
+- libsgl's slDMACopy purges the whole cache at the call and DMA_ScuMemCopy nothing, as SGL's (#981).
+- libsgl: a V-blank-out that comes during slIntFunction's function runs right after it, and slInitSystem clears the
+  function; Janus's `vdp_sync_frame_t` gains `after_pass` for it (#1045, #1000).
+- libsgl leaves the master's on-chip vector numbers and levels as the BIOS or the program put them; a program that asks
+  Janus for a DMAC interrupt on the master gives it its level itself (#536).
 
 ## 0.1.0 (20-12-2026)
 

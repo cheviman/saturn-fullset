@@ -16999,19 +16999,6 @@ SaturnRingLib sets the CD's level and not its pan. With Sega's driver both chann
 slots 16 and 17), so each side has left plus right and the stereo is lost. It is SGL's result, not an error of ours: libsgl
 keeps it. A Janus program pans with scsp_sound_cdda_level_set().
 
-### #935: SND_MoveData and SND_ChgEfct do nothing, and are defined (24-12-2026; what is lost is #1019)
-They were left undefined so that a program that needs them wouldn't link. SaturnRingLib's start calls
-SND_MoveData in every program with SRL_ENABLE_FREQ_ANALYSIS, four of its samples, and its analysis SND_ChgEfct, both only
-for the bands, which ours measures by itself. What they
-move is for Sega's driver (tones, sequences, DSP programs). A program that would play a tone or a sequence still doesn't
-link, as those functions aren't in libsgl. What is lost without a word is a DSP effect of the program's own on its sounds.
-
-### #935, #1004: libsgl's level is ours until SGL's is measured (24-12-2026)
-SND_GetAnlTlVl gives the samples' mean absolute value over 16 ms, and SND_GetAnlHzVl three bands of each side at 150, 1000
-and 5600 Hz. //? SaturnRingLib's Sound - CDDA says its track's most is "around 14.7k" with SGL's. The track's own mean over
-one field is at most 9,526, and its peak 26,961: SGL's is another measure or another scale, and with it the sample's meters may be
-drawn taller.
-
 ### #933: the registers go every SynchConst V-blank-ins, slSynch or not (24-12-2026)
 system.md says it, and "CD - Folders", which never calls slSynch, is black without it. It is vdp_frame's option regs_each
 and not the default: a Janus program that is halfway through its setters when the field ends would show half a state.
@@ -17366,3 +17353,112 @@ other half's read (#348). Both found reading the code, neither seen on a console
   `sgl_registers.py --function slScrAutoDisp`, its 6,707 states as they were. `dbgio_planes` has two discs more,
   `first_cpu_b0` and `control_after_cpu_b0`, which build.
 - **Not measured**: any disc on the native (`--vdp2-reads` with no `cpu-timing` line), the console, Linux and macOS.
+
+### A model's points are placed in its call, and its faces drawn by the two SH-2s (#1043, #1044, 25-12-2026)
+
+- slPutPolygon places the points before it returns; the faces and their ATTRs are read from then on, by the slave and by
+  slSynch. sprite.md: SGL never showed points changed after the call, and an ATTR changed after it, sometimes. So a program
+  changes its points as soon as the call returns, and its faces, ATTRs and texture table after slSynch, as SGL asks.
+- The faces go in parts of 24 that either SH-2 takes. Each part's commands take entries in a row, in the parts' order, so
+  the list is the same whichever CPU drew what: the same words with the slave free, busy, and busy for a part
+  (`sgl_model.py`), and with no slave (`sgl_list.py --no-slave`). A part that can go on does, also into the next model; only
+  a model shaded by slPutPolygonX waits for the ones before, as the program's memory for the levels holds one model's.
+- What was measured to cost, and what was cut, on the native (cycles of one SH-2, the smooth teapot): the faces turned away
+  first, with only corner A read; a command's words written once, never read back (an entry is out of the cache); the
+  points in assembly, 112 to 90 cycles each. Tried and dropped: the side test with no stores to the stack, 192k a loop to
+  208k. The limits kept in the call are the light's, the depth's and the matrix's rotation.
+- The commands a call costs move: slPutPolygon of a cube 556 to 2366 cycles, the close with 32 sprites and a cube 20789 to
+  14341, with 256 sprites 68797 to 52245 (`sgl_list_cost.py`).
+- //? The native's bus between the two SH-2s isn't measured against the console: the loops there can be fewer.
+
+### What of SGL's models is an option and what an exception (#508, #626, #386, 25-12-2026)
+
+- Options of libmic3d's: the grey table of a lit textured face (`light_tables`), the last key at the top level
+  (`last_key_top`: a program that wants the range's far end at full fog asks for it), the least z (`least_z`: ours without it
+  mirrors a point behind the eye, which the hardware's divider gives).
+- `SGL exception:` the points past 512 dots brought closer, 4267 of the 4400 of list_corners_far.txt: the result isn't where
+  the projection puts them, and the VDP1 clips the part itself. slNearClipFlag(0) turns it off.
+- //? That the least z is a quarter of the near plane is read from near_clip.txt's quads and polygon.md marks it open: for
+  the spec side to confirm.
+
+### libsgl's scroll screens: the reads' banks, the rotation tables and the coefficients (#1040, #1041, #947, 25-12-2026)
+
+- **#1040.** The search of a read's place is Janus's, by the banks the data is in; the order in which SGL tries, its limit
+  of tries and what it does with a bank that isn't split are options or `SGL exception:` steps of libsgl.
+- **#1041.** The rotation tables' copy while a rotation screen is on is a fourth value of vdp_frame's `rotation`, not
+  the default: the programs that chose another keep theirs.
+- **#947.** A plane's depth, its scales and its place in a table of reciprocals are gamemath's, exact or to the nearest;
+  SGL's rounded step, rounded reciprocal, coefficients past their bits, shift of -1 taken as 0 and base counted in 2-word
+  coefficients are errors, kept in libsgl as exceptions and counted. How much of the table a screen may take (2^12
+  numbers) and how large the matrix may get (4.0) are a choice, gamemath's arguments.
+- **#947, tz at 80000000H** counts as above 0 with its size at -2^31: scroll.md says it since e5dffaf18.
+
+### #1019: a DSP effect of the program's own (25-12-2026; takes the place of "#935: SND_MoveData and SND_ChgEfct do nothing, and are defined")
+- **One DSP, one program: in Janus the last one loaded has it.** scsp_dsp_program_load() takes out the CD's meter and
+  scsp_cd_level_start() the effect; neither is merged into the other, whose steps, COEF, TEMP and EFREG would have to be
+  shared out. In libsgl the analysis has the DSP while it is on, whatever the order of the calls, and SND_StopVlAnl gives it
+  back to the effect: SaturnRingLib calls SND_ChgEfct and then SND_StartVlAnl, and its bands are ours.
+- **The map says what runs, not where.** libsgl reads which effects have a place and the size of the ring's area, since they
+  decide which effects SGL loads (snd_data.txt, 281 cases of 281). The addresses are Sega's driver's sound RAM: an effect goes
+  in 540H bytes of ours, and the ring's area is taken whole when the first effect runs, not at the start, so that a program
+  with Sega's map and no effect loses no sound RAM.
+- **The send is a command of the driver's (SEND) and not a write of the SH-2's**: the driver put 0 in the slot's word at each key
+  on, and a write after the play would lose the sound's start. Now no key on writes it. Every program with the driver has another image
+  for it (its driver is longer by one command, and a key on shorter by a write).
+- **How SGL connects an effect isn't invented**: spec/ doesn't say it, so in libsgl it is done with Janus's two calls.
+- //? The step's bits are the native's (the manual has no table), so that a program has no ring is checked by them. No console
+  has run an effect of ours.
+
+### #1052: libsgl's level is SGL's mean, and not its one sample in 700 (25-12-2026; takes the place of "#935, #1004: libsgl's level is ours until SGL's is measured")
+- **SGL's `high` holds the low notes and `low` the high ones** (snd_analysis.txt): the names are SGL's, so libsgl turns them round and
+  `cd_level` gives its bands in the order asked for.
+- **The time is 23 ms.** SGL's `(value + |sample|) >> 1`, 62.6 times a second, is a mean that halves every 16 ms, and 16 / ln 2 is 23:
+  `cd_level`'s argument already says it. On the native a frame leaves 0.486 of a level, SGL's rule 0.484.
+- **SGL's one sample in some 700 isn't followed.** Worked out over SaturnRingLib's sample01.mp3: SGL's rule has the same mean (2,213
+  to 2,264; ours 2,238), but its value moves by some 750 from an update to the next (ours 160), and two runs of it half an update
+  apart have a correlation of 0.58 with each other, and ours 0.77 with it. What it adds is chance: a program can't depend on
+  a value that changes with the moment the analysis started. Range, fall and steady level, which it can depend on, are SGL's.
+- **What is lost: SGL's most is higher**, 11,519 to 16,662 over that track against 8,163, which explains the sample's "around 14.7k". A
+  meter drawn against that number reaches a little over half. Raising ours to it would put a steady level wrong, which today is right.
+- **The bands stay each side's own**, where SGL's two sides are always the same.
+- **The levels stay after SND_StopVlAnl**, as SGL's: libsgl keeps them, since the effect that comes back writes over EFREG.
+- //? SGL's total was measured with a copy of the native that gives EXTS to the 68000; the manual says no CPU reads it (ST-077-R2, p. 107).
+
+### libsgl's system, peripherals and files against today's spec/ (#1045, #948, #536, 25-12-2026)
+
+- **slIntFunction's own IMS and IST writes aren't made (#1045, 25-12-2026).** SGL writes 0080 to both at every
+  V-blank-in, with a function or without one (`spec/sgl/system.md`, `records/intf.txt`): its IMS write opens every source
+  but the SMPC's, so a V-blank-out held during the function reaches the CPU there and its IST write drops nothing. Here
+  the SMPC's interrupt serves Janus's INTBACK and the BIOS keeps the program's other sources masked (a timer, the
+  sprite end), so the same IST write would drop their waiting requests. `vdp_sync_frame_t`'s `after_pass`, an option of
+  ours, lets the held V-blank-out through when the callback ends, and only that source. What a program sees is SGL's: the
+  held V-blank-out right after the function (137 to 246 cycles), then the INTBACK.
+- **The peripherals' entries and slRequestCommand, what isn't as SGL does (#948, 25-12-2026).** Everything else is
+  `records/smpc_entries.txt`'s and `smpc_commands.txt`'s, line by line (`sdk/tests/sgl_entries.py`).
+  - With a port in direct mode SGL sends the INTBACK in one of every two slSynch intervals, so a push lasts two
+    slSynch and a short press can be lost. Here it goes in every one: each push is seen once.
+  - SGL's gun doesn't work with a slSynch interval of 1 (its latch is armed and read in the same V-blank). Here it does.
+  - SGL writes EXLE, the gun's latch, in every frame for a direct port with anything in it. Here only with a gun there,
+    so EXLE keeps what slSetPortExt1 and slSetPortExt2 set for another device.
+  - Of the commands waiting, SGL sends one a V-blank, or all of them when the master's free-running counter is at 8000H
+    or more: by the counter's phase, about half of the frames each. Here all go in the next V-blank, in order, up to
+    SGL's 31. None goes later than SGL's.
+  - SMPC_SETMEM and SMPC_SETTIM are refused: they write the console's own settings and clock. Janus has its own calls.
+  - An entry whose mouse moves far below 0 with its over bit shows no direction, as the one case measured.
+- **GFS (#948).** GFS_Init's number is how many files are open at once, 1 to 24. That a GFS_Load with GFS_ERR_OFS
+  leaves one place less until GFS_Init is SGL's error and is kept as an exception in libsgl.
+- **The on-chip numbers and levels under libsgl (#536, 25-12-2026).** libsgl's start leaves the master's VCRs and IPRs
+  (`SYS_START_INTC_BIOS`), as SGL does (`records/onchip.txt`): what the BIOS or the program put there stays, across
+  slInitSystem too. What differs from SGL, and why:
+  - TIER: SGL leaves the BIOS's; here slInitSystem puts the FRT's interrupts off (cpu_frt_init), so that none comes that no
+    service asked for. A program that enables one turns it on after slInitSystem.
+  - The slave's numbers and levels are Janus's; under SGL they are the BIOS's. slSlaveFunc's functions run as Janus's
+    jobs, which the FRT's input capture wakes.
+  - The BIOS leaves the FRT's level at 15 (IPRB 0F00), so Janus's services that run by it (the background CD reads,
+    `cpu_perf_init`) go on as before. The DMAC's is 0: a program that asks Janus for a DMAC, DIVU or WDT interrupt on the
+    master gives it its level itself (`cpu_dmac_interrupt_priority_set`), as sys/init.h says.
+
+### A disc's files are copied by a list (#1053, 25-12-2026)
+
+- `cmake -P saturn_copy.cmake` with a file of one path a line: batches of names in several commands would still depend on the
+  path's length and on the system's limit. The disc's bytes are the same.
