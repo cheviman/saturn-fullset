@@ -2203,7 +2203,7 @@ def controls(args):
 		"\t}\n\t_sgl_rotation[table]",
 		[r"DIFF slKtableRA .*register 0x00E", r"DIFF slKtableRB .*register 0x00E"])
 	source_control("slKtableRA and RB with the word size turned over", ["slKtableRA", "slKtableRB"],
-		"(mode & VDP2_FIELDS_KTCTL_KDBS) != 0", "(mode & VDP2_FIELDS_KTCTL_KDBS) == 0",
+		"(mode & VDP2_FIELDS_KTCTL_KDBS) != 0)) << shift);", "(mode & VDP2_FIELDS_KTCTL_KDBS) == 0)) << shift);",
 		[r"DIFF slKtableRA .*(register 0x0B6|longword 21 is)", r"DIFF slKtableRB .*(register 0x0B6|longword 45 is)"])
 	source_control("slKtableRB writing the mode in KTCTL's low byte", ["slKtableRB"],
 		"VDP2_FIELDS_KTCTL_RB_SHIFT,\n\t    SGL_BYTE_MASK, address, mode);", "0,\n\t    SGL_BYTE_MASK, address, mode);",
