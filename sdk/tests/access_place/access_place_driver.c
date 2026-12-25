@@ -3,9 +3,10 @@
  *    Description:  Janus's placement of the cycle patterns (vdp2_access_place, #616) on every case of slScrAutoDisp's
  *                  records, each pattern checked against vdp2/access.h's limits; built and run by
  *                  sdk/tests/access_place.py, which writes the cases (access_place_cases.h)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      09-12-2026
- *    Modified:     22-12-2026 (0.2.0: no pattern for a color count a reduction doesn't allow or a hidden screen, #673);
+ *    Modified:     25-12-2026 (0.3.0: no CPU timing where the other half of a split VRAM reads, #1039);
+ *                  22-12-2026 (0.2.0: no pattern for a color count a reduction doesn't allow or a hidden screen, #673);
  *                  09-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -20,7 +21,10 @@
  *    - only the reads of the screens that are on, and no vertical cell scroll read;
  *    - each screen that is on exactly its pattern name reads (Table 3.2, none for a bit map) and character reads
  *      (Table 3.3), counted over the registers the VDP2 reads;
- *    - each character read of a cell screen in a timing Table 3.4 allows after one of its screen's pattern name reads.
+ *    - each character read of a cell screen in a timing Table 3.4 allows after one of its screen's pattern name reads;
+ *    - in a split VRAM, no CPU timing (E) in one half where the other half reads: on the console the CPU takes that
+ *      read and the screen isn't displayed (docs/decisions.md, #348). There the timing has no access (F), and every
+ *      other timing without a read is the CPU's, vdp2_access_place's fill.
  *
  *    A case whose screens the VDP2 wouldn't show as set, a color count their reduction doesn't allow (p. 129) or a
  *    screen another's reduction hides (Table 5.2, p. 130), read here apart from access.h's functions, must have no
@@ -110,6 +114,28 @@ static bool
 read_code(uint8_t code)
 {
 	return code <= READ_LAST;
+}
+
+/* The timings without a read: F in a split VRAM's half where the other half reads, E everywhere else. */
+static void
+check_fill(const access_case_t *c, uint8_t codes[VDP2_ACCESS_HALVES][VDP2_ACCESS_TIMINGS])
+{
+	for (uint32_t h = 0; h < VDP2_ACCESS_HALVES; h++) {
+		/* The halves of a VRAM are A0 and A1, B0 and B1: the other one's number has the lowest bit changed. */
+		const uint32_t other = h ^ 1;
+		const bool split = c->split[h / VDP2_ACCESS_HALVES_PER_VRAM];
+
+		for (uint32_t t = 0; t < VDP2_ACCESS_TIMINGS; t++) {
+			const bool other_reads = split && read_code(codes[other][t]);
+
+			if ((codes[h][t] == VDP2_VRAM_CYCP_CPU_RW) && other_reads) {
+				report(c, "a CPU timing where the VRAM's other half reads", h, t);
+			}
+			if ((codes[h][t] == VDP2_VRAM_CYCP_NO_ACCESS) && !other_reads) {
+				report(c, "a timing no read keeps from the CPU without access", h, t);
+			}
+		}
+	}
 }
 
 static void
@@ -301,6 +327,7 @@ main(void)
 			}
 		}
 		check(c, codes);
+		check_fill(c, codes);
 	}
 
 	printf("CASES %lu PLACED %lu NONE %lu %lu %lu BAD %lu\n", (unsigned long)count, (unsigned long)placed,

@@ -245,7 +245,8 @@ static struct {
 } _video;
 
 static codec_video_decoder_t _decoder;
-static qoa_feed_piece_t _piece;
+static uint8_t _piece[QOA_FEED_PIECE_SIZE(SCSP_SOUND_FEED_CHANNELS_MAX, QOA_FEED_PIECE_SLICES)]
+    __aligned(QOA_FEED_CACHE_LINE);
 static uint16_t _palettes[2][BANK_COLOURS] __aligned(QOA_FEED_CACHE_LINE);
 static scu_dma_xfer_t _table[BITMAP_HEIGHT] __aligned(TABLE_ALIGN);
 static half_job_t _halves[CODEC_VIDEO_HALVES];
@@ -1402,7 +1403,8 @@ codec_video_play_start(const codec_video_play_file_t *file, void *memory, uint32
 
 	_video.qoa = (qoa_feed_t) {
 		.feed = &_video.feed,
-		.piece = &_piece,
+		.piece = (qoa_feed_piece_t *)(void *)_piece,
+		.slices_max = QOA_FEED_PIECE_SLICES,
 		.workers = (_video.config.workers == CPU_JOB_SLAVE) ? CPU_JOB_SLAVE : CPU_JOB_MASTER,
 		.source = &_source
 	};

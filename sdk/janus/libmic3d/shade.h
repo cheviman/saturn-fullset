@@ -2,9 +2,10 @@
  *    Name:         shade.h
  *    Description:  libmic3d's faces lit flat and depth cued (#574): what render.c calls for a mesh and for each
  *                  face it sends; the arithmetic is in mic3d.h, beside render_depth_cue_set.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     24-12-2026 (0.3.0: __shade_cue_update, #698)
+ *    Modified:     24-12-2026 (0.4.0: __shade_face_level, and a face's normal given, #1030)
+ *                  24-12-2026 (0.3.0: __shade_cue_update, #698)
  *                  21-12-2026 (0.2.0: a face's colour and its table's slot returned, #928)
  *    Author:       Sebastian Toyos
  */
@@ -46,7 +47,8 @@ __shade_color_lit(uint32_t color)
 }
 
 void __shade_cue_update(void);
-uint32_t __shade_face_color(uint32_t color, uint32_t polygon_index, bool back_seen);
+uint32_t __shade_face_color(uint32_t color, const fix16_vec3_t *normal);
+uint32_t __shade_face_level(uint32_t color, const fix16_vec3_t *normal, const fix16_vec3_t *row, bool back_seen);
 uint32_t __shade_face_slot(int32_t depth);
 
 #endif /* _MIC3D_SHADE_H_ */

@@ -135,7 +135,7 @@ extern bool vdp_dma_enqueue(void *dst, const void *src, size_t len);
 /// bool queued = vdp_dma_xfer_enqueue((void *)VDP2_VRAM_ADDR(3, 0x01F000), line, sizeof(line));
 /// @endcode
 extern bool vdp_dma_xfer_enqueue(void *dst, const void *src, size_t len);
-/// @brief Gives the frame's list room for capacity transfers, on Janus's heap; the transfers it holds stay queued.
+/// @brief Gives the frame's list room for capacity transfers, from the program's heap; the transfers it holds stay queued.
 /// @details Janus's list starts with DMA_QUEUE_REQUESTS_MAX_COUNT (16). The room is a program's choice, which only
 /// its memory bounds: 12 bytes a transfer, on the boundary dma_queue_table_align gives.
 /// @param capacity The number of transfers, 1 or more.
@@ -147,6 +147,18 @@ extern bool vdp_dma_xfer_enqueue(void *dst, const void *src, size_t len);
 /// bool ok = vdp_dma_capacity_set(20);
 /// @endcode
 extern bool vdp_dma_capacity_set(uint16_t capacity);
+/// @brief Puts the frame's list in memory of the program's, with no heap; the transfers it holds stay queued.
+/// @details The list stays there until another table or vdp_dma_capacity_set(). 12 bytes a transfer.
+/// @param table capacity entries (scu_dma_xfer_t), on the boundary dma_queue_table_align(capacity) gives.
+/// @param capacity The number of transfers, 1 or more.
+/// @return true when the list is in the table; false when it holds more than capacity, and then it is as it was.
+///
+/// ### Example
+/// @code{.c}
+/// static scu_dma_xfer_t table[20] __aligned(256);
+/// bool ok = vdp_dma_table_set(table, 20);
+/// @endcode
+extern bool vdp_dma_table_set(void *table, uint16_t capacity);
 /// @brief Returns how many transfers the frame's list holds.
 /// @return The list's capacity.
 ///

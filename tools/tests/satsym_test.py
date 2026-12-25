@@ -4,9 +4,10 @@ Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines and, with -f -i,
               for the functions inlined at each address and the lines of their calls (#398), readelf for the
               functions and the unwind rules, at every address of every function.
-Version:      0.6.1
+Version:      0.6.2
 Created:      18-11-2026
-Modified:     24-12-2026 (0.6.1: addr2line is asked again for the addresses that differ, #398)
+Modified:     24-12-2026 (0.6.2: embed refuses a program without the table's reader, #1033)
+              24-12-2026 (0.6.1: addr2line is asked again for the addresses that differ, #398)
               02-12-2026 (#398: the inlined functions)
               14-12-2026 (0.5.0: embed's --limit by a symbol's name, #552)
               21-12-2026 (0.6.0: the overlays' functions left out, and embed past low work RAM's code, #905)
@@ -549,6 +550,10 @@ EMBED_PROGRAM = r"""
 _start:
 	bra	_start
 	nop
+.global _jsym_open
+_jsym_open:
+	rts
+	nop
 .align 2
 .global ___crash_symbols
 ___crash_symbols:
@@ -588,6 +593,8 @@ SECTIONS
 	___end = .;
 }
 """
+# jsym.h's JSYM_LINK_SYMBOL: the reader of the table, which the program has to have (#1033).
+EMBED_READER = "_jsym_open"
 EMBED_ORIGIN = 0x06004000
 EMBED_ALIGN = 16
 # What saturn.cmake's objcopy leaves out of a program's binary: low work RAM's sections and the overlays' (#905).
@@ -638,6 +645,19 @@ def embedding(satsym, prefix, work):
 	r = run([satsym, "embed", elf, wrong])
 	if r.returncode != 1 or open(wrong, "rb").read() != bytes(other):
 		fail(f"embed: another program's binary gave exit {r.returncode}, expected 1 and the binary as it was")
+	# #1033: a program without the table's reader is refused, and its binary is as it was.
+	bare_src, bare_elf, bare = (os.path.join(work, "embed-bare" + e) for e in (".s", ".elf", ".bin"))
+	open(bare_src, "w", newline="\n").write(EMBED_PROGRAM.replace(EMBED_READER, "_not_the_reader"))
+	r = run([prefix + "gcc", "-m2", "-mb", "-nostdlib", "-Wl,-e,_start", "-Wl,-T," + script, bare_src, "-o", bare_elf],
+		cwd=work)
+	if r.returncode != 0:
+		fail(f"building embed's program without the reader: {r.stderr.strip()}")
+	run([prefix + "objcopy", "-O", "binary"] + EMBED_LEFT_OUT + [bare_elf, bare])
+	bare_before = open(bare, "rb").read()
+	r = run([satsym, "embed", bare_elf, bare])
+	if r.returncode != 1 or open(bare, "rb").read() != bare_before or f"no {EMBED_READER}" not in r.stderr:
+		fail(f"embed in a program without {EMBED_READER}: exit {r.returncode}, expected 1 with the binary as it was and "
+			f"its name in: {r.stderr.strip()}")
 	# #410: with --limit, the heap's end, a program and table that pass it by a byte are refused with both sizes and
 	# the binary as it was; one that ends right at it is embedded.
 	fits = symbols["___end"] + len(want)

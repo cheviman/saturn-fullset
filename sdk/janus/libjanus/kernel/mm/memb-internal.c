@@ -62,33 +62,3 @@ __memb_memb_request_alloc(memb_t *memb, const memb_request_t *request)
 
     return 0;
 }
-
-int
-__memb_memb_init(memb_t *memb, void *pool, uint32_t block_count,
-    uint32_t block_size)
-{
-    const memb_request_t request = {
-        .malloc_func = __malloc,
-        .free_func   = __free,
-        .block_count = block_count,
-        .block_size  = block_size
-    };
-
-    return __memb_memb_request_init(memb, pool, &request);
-}
-
-int
-__memb_memb_alloc(memb_t *memb, uint32_t block_count, uint32_t block_size,
-    uint32_t align)
-{
-    const memb_request_t request = {
-        .malloc_func   = __malloc,
-        .memalign_func = __memalign,
-        .free_func     = __free,
-        .block_count   = block_count,
-        .block_size    = block_size,
-        .align         = align
-    };
-
-    return __memb_memb_request_alloc(memb, &request);
-}

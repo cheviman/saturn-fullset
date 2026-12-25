@@ -4,9 +4,9 @@
 #               disc's name says which of the two starts first and the TV mode. Each control
 #               (dbgio_planes_control_<name>) must stop on the assert that says what can't be done;
 #               dbgio_planes.py has the text.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      30-11-2026
-# Modified:     30-11-2026
+# Modified:     25-12-2026 (0.2.0: VRAM-B0 the CPU's, #1039), 30-11-2026
 # Author:       Sebastian Toyos
 
 # A disc a line: its name, then main.c's DBGIO_PLANES_ORDER, _MODE, _BANKS and _CONTROL.
@@ -16,6 +16,7 @@ foreach(_disc IN ITEMS
 		"first_exclusive 0 2 0 0"
 		"first_keep_a0 0 0 1 0"
 		"first_in_b1 0 0 2 0"
+		"first_cpu_b0 0 0 3 0"
 		"after_normal 1 0 0 0"
 		"after_in_b1 1 0 2 0"
 		"after_hires 1 1 0 0"
@@ -31,6 +32,7 @@ foreach(_disc IN ITEMS
 		"control_after_nbg3 1 0 0 2"
 		"control_first_full 0 1 0 3"
 		"control_after_full 1 1 0 3"
+		"control_after_cpu_b0 1 0 3 0"
 		"control_after_2048 1 0 0 4"
 		"control_first_rotation 0 0 0 5"
 		"control_after_rotation 1 0 0 5"

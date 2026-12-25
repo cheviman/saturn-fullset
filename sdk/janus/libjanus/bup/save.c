@@ -1,9 +1,10 @@
 /**
  *    Name:         save.c
  *    Description:  The save API: the BIOS's backup library behind a checked, started-once, device-choosing front.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     24-12-2026 (0.2.0: save_end, #1027);
+ *                  29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -59,6 +60,13 @@ save_status_t save_init(save_work_t *work)
 	bup_init(work, &_devices);
 	_started = true;
 	return SAVE_OK;
+}
+
+// The BIOS's vector (bup.c, BUP_VECTOR_ADDRESS) still names the memory given back: nothing here goes through it until
+// save_init has the BIOS write it again, since every call but save_name_check and the like asks for _started first.
+void save_end(void)
+{
+	_started = false;
 }
 
 bool save_connected(save_device_t device)
@@ -253,6 +261,10 @@ save_status_t save_format(save_device_t device)
 
 void save_file_date(const save_file_t *file, save_date_t *date)
 {
+	if (!_started) {
+		memset(date, 0, sizeof(*date));
+		return;
+	}
 	bup_date_get(file->date, date);
 }
 

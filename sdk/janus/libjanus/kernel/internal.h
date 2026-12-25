@@ -50,9 +50,4 @@ void __mm_init(void);
  * libsgl's start's, #269): __mm_init itself keeps its constant end, so Janus's own programs keep their code */
 void __mm_init_heap_end(void *end);
 
-void *__malloc(size_t n);
-void *__realloc(void *p, size_t n);
-void *__memalign(size_t align, size_t n);
-void __free(void *p);
-
 #endif /* !_KERNEL_INTERNAL_H_ */

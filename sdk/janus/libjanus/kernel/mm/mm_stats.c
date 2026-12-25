@@ -8,7 +8,6 @@ void
 mm_stats_type_walk(mm_stats_type_t type, mm_stats_walker_t walker, void *work)
 {
     extern void __mm_stats_walk(mm_stats_walker_t walker, void *work);
-    extern void __mm_stats_private_walk(mm_stats_walker_t walker, void *work);
     extern void __mm_stats_lwram_walk(mm_stats_walker_t walker, void *work);
     extern void __mm_stats_dram_cart_walk(mm_stats_walker_t walker, void *work);
 
@@ -17,7 +16,7 @@ mm_stats_type_walk(mm_stats_type_t type, mm_stats_walker_t walker, void *work)
         __mm_stats_walk(walker, work);
         break;
     case MM_STATS_TYPE_JANUS:
-        __mm_stats_private_walk(walker, work);
+        /* No blocks: Janus has no heap of its own since #1025 */
         break;
     case MM_STATS_TYPE_LWRAM:
         __mm_stats_lwram_walk(walker, work);

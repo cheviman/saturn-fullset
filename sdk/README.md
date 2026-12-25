@@ -555,14 +555,23 @@ come on top of this (the SDK milestone's issues).
    starts it again beside its planes. `closed_normal` closes it, and NBG3 and its reads must be gone. The `alone`
    discs change the TV mode after dbgio starts, so its read in T7 moves.
 
-   The 15 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
+   The 16 controls must stop on the assert that says why, with dbgio's reads alone on its screen (#344). Three
    have pattern names in A1: fixed there before and after dbgio starts, and put there by a plan made without
    dbgio. The others are NBG3 as a plane, VRAM-B1 with no two timings free, RBG0 in VRAM-B1 and RBG1, each in
-   both orders; NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
-   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 28:
+   both orders; dbgio after a plan that gives the CPU VRAM-B0 (#1039; `first_cpu_b0` is the other order, and
+   works); NBG1 at 2048 colours; cycle patterns cleared under dbgio; and the two sets whose
+   `plane_banks_screens_t.dbgio` is wrong. With no `--disc` or `--control`, it runs all 30:
 
    ```
    py sdk/tests/dbgio_planes/dbgio_planes.py build/sdk/tests/dbgio_planes
+   ```
+
+   Where dbgio puts its two reads is also checked on the PC, with no disc (#1039):
+   [`tests/dbgio_reads.py`](tests/dbgio_reads.py) runs the device's own functions on every combination of what
+   VRAM-B1 and VRAM-B0 can have in their eight timings, when dbgio starts and at a flush, with five controls:
+
+   ```
+   py sdk/tests/dbgio_reads.py --cc gcc
    ```
 
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
@@ -605,6 +614,15 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/dbgio_rows.py build/sdk
    py sdk/tests/dbgio_rows.py <build of the old libjanus> --control
+   ```
+
+   The default font by its public name (#1028), [`tests/dbgio_font`](tests/dbgio_font): a program that never starts
+   dbgio draws a line of it in a VDP2 bitmap; `dbgio_font.py` compares the picture with two letters drawn in the
+   script and with the bytes of `font/default_font.c`, whose bit 0 is the left dot, as hello's expected frame shows it
+   in dbgio's own text, and the program must hold the font once:
+
+   ```
+   py sdk/tests/dbgio_font.py build/sdk
    ```
 
    dbgio's colours (#355), [`tests/dbgio_colours`](tests/dbgio_colours): in colour RAM modes 0, 1 and 2, with
@@ -2765,7 +2783,10 @@ TL (ST-077-R2 p. 72, within 0.2 dB, #17), and ends with `audio_stream: passed`. 
 the check each is for fails for its own reason: a loop from a wrong sample, a read that comes late, a driver that
 doesn't clear what was played, which must be heard repeating an old lap, and a play 6 dB down (TL 0x10), whose gain
 must fail held to TL 0. `wait` puts the console's own drive in, which answers some transfers WAIT, with the reads for the
-program as they were before #997, and `wait_model` the same drive with today's code, which must pass:
+program as they were before #997, and `wait_model` the same drive with today's code, which must pass. `--sized` gives
+each sound the buffers of a program that sizes them (`CODEC_STREAM_BUFFERS`, #1026). The disc `change` goes from one file
+to another three times without a silence (`codec_stream_change`, #1029); its control, `change`, plays each instead, and a
+silence must be found at the first:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2775,6 +2796,8 @@ python3 sdk/tests/audio_stream.py build/sdk --control noclear
 python3 sdk/tests/audio_stream.py build/sdk --control level
 python3 sdk/tests/audio_stream.py build/sdk --control wait
 python3 sdk/tests/audio_stream.py build/sdk --control wait_model
+python3 sdk/tests/audio_stream.py build/sdk --sized
+python3 sdk/tests/audio_stream.py build/sdk --control change
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
@@ -4308,6 +4331,10 @@ check, [`tests/stdio`](tests/stdio): the master writes known texts with `%d %s %
 character at least one character time at 9600 bit/s after the one before, the closest exactly one; the control,
 each CPU clearing its SCI's TE first, sends nothing.
 
+A program that prints no number with a point asks for `INTEGER_PRINTF` in `saturn_add_disc` (#1031) and has picolibc's
+integer `printf` and `scanf`, 7 to 9 KB of high work RAM less: `%f`, `%e` and `%g` then print `*float*`. The disc
+`stdio_out_integer` is the same program with it, and the check compares its texts and its size.
+
 ```
 python3 sdk/tests/stdio.py build/sdk
 ```
@@ -5209,10 +5236,13 @@ the other's reads:
   can't be read beside B1 (ST-058-R2, Figure 3.3). `dbgio_display_set(false)` hides the text until it is wanted.
 - **The planes first, then dbgio:** dbgio takes two free timings of B1 and moves nothing. The planes must have
   left its bytes free, as `PLANE_LAYER_CONFIG_DEFAULT` does, whose 16 KB the layer takes as 24 on a wide screen.
+  A timing VRAM-B0 gives the CPU isn't free either, as the console doesn't make B1's read there (#1039). A plan with
+  B0 in `cpu_banks` gives the CPU every timing neither B0 nor B1 reads: with one, start dbgio first.
 
 What the VDP2 can't display stops with an assert that says why: pattern names in VRAM-A1, a plane on NBG3, no two
-timings free in B1, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off the display. A program that
-writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they are gone.
+timings free in B1 that B0 doesn't give the CPU, RBG0 in B1 or RBG1, or colours or a reduction that take NBG3 off
+the display. A program that writes the cycle patterns itself keeps dbgio's two reads, and `dbgio_flush` stops if they
+are gone.
 `dbgio/dbgio.h` has the details. An assert or an exception clears every bank's pattern before it shows its text
 (#344). //? What the console shows with dbgio beside planes was not measured.
 
@@ -5221,10 +5251,11 @@ or `gst_put` loads comes from malloc.
 
 The frame's transfer list (#788, `vdp.h`): what a program queues with `vdp_dma_xfer_enqueue` the SCU copies at the next
 V-blank-in, after the registers, one transfer a call as given, with no split. `vdp_dma_capacity_set` gives the list
-room for as many transfers as the program wants (16 to start with, 12 bytes each on Janus's heap), and
-`vdp_dma_stride_set` how they are written: by default each transfer takes the write step its destination needs to
-arrive whole (2 bytes on the B-bus, 4 elsewhere, `scu_dma_write_stride_get`). libsgl's `slTransferEntry` is a call over
-it, with SGL's 20 transfers and SGL's 2-byte step for every destination, an SGL exception. The check,
+room for as many transfers as the program wants (16 to start with, 12 bytes each from its heap), `vdp_dma_table_set`
+puts the list in memory the program gives, with no heap (#1025), and `vdp_dma_stride_set` how they are written: by
+default each transfer takes the write step its destination needs to arrive whole (2 bytes on the B-bus, 4 elsewhere,
+`scu_dma_write_stride_get`). libsgl's `slTransferEntry` is a call over it, with SGL's 20 transfers and SGL's 2-byte
+step for every destination, an SGL exception. The check,
 [`tests/dma_list`](tests/dma_list): two frames of 20 copies into VDP2 VRAM and into work RAM-H, counts 1 to 8 and 12,
 a count of 0 and a 21st call refused. Its controls give every copy the 4-byte step (the copies of more than 2 bytes
 into VDP2 VRAM must fail, and only those) and the 2-byte step (the copies of more than 4 bytes into work RAM-H don't
@@ -5587,6 +5618,16 @@ held `SAVE_B`'s 3,000 bytes as written (`docs/decisions.md`).
 python3 sdk/tests/save.py build/sdk
 ```
 
+A program that lends the library its 24 KB only while it saves (`save_end`, #1027):
+[`tests/save_rounds`](tests/save_rounds) saves in three rounds, the library in another memory in each and both
+overwritten between them, on the native and a formatted backup memory; `save_image.py` must find the last round's data
+in the image. The control, without `save_end`, must fail from the second round on. The BIOS's own library has not run
+it on a console:
+
+```
+python3 sdk/tests/save_rounds.py build/sdk
+```
+
 ### The stacks and their guard
 
 Each SH-2 has a stack of its own, and `saturn_add_disc` says where each one's top is and how many bytes it has
@@ -5694,7 +5735,8 @@ two with the log's FIFO full. Text that doesn't fit on the screen is on the SCI,
   `CRASH_SYMBOLS=1` (`build.post.bin.mk` runs `satsym embed`, from the toolchain's `bin/` or `SATSYM`, and
   `CRASH_SYMBOLS_LIMIT` is the heap's end, 0x060FB800 on the SGL face), off by default (#25). One with `SPECS` or a
   `LINKER_SCRIPT` of its own can run `satsym embed <program>.elf <program>.bin` before it makes its disc, if it is
-  linked with libjanus.
+  linked with libjanus and with `-Wl,--undefined=_jsym_open`, which brings the symbols' reader: a program without
+  symbols doesn't carry it (3.3 KB, #1033), and `satsym embed` refuses one that lacks it.
 - **What isn't known is a `?`.** In a function's place, the address is in none of the program's. In a line's, the
   function has none (assembly without debug information). As the last line, the last frame's caller isn't known:
   its function has no unwind data, as `memcpy`, or it is an interrupt handler, which nothing called. Then
@@ -6212,7 +6254,10 @@ and the script's search must both give. And for every plan with room for it, one
 to the bank another screen's shut out must be refused by the layer, and by the script for that rule alone, so
 without the rule the test fails. 52 sets with dbgio started (`plane_banks_screens_t.dbgio`, #345) also carry the
 answer read from the manual, and so do 1,079 of the combinations, again, with NBG3 off and dbgio started. For
-each of their plans, the one without dbgio's reads must be refused. For every plan, `plane_banks_set` must stop
+each of their plans, the one without dbgio's reads must be refused. A timing the CPU has in one half of a VRAM takes
+the other half's read, on the console (#1038): 44 sets carry the answer that gives, one combination in 23 is
+listed again with the CPU in each choice of banks in turn, and every plan that leaves a CPU bank without access at a
+read of the other half, with that timing given to the CPU, must be refused by both for that alone. For every plan, `plane_banks_set` must stop
 and write nothing when the set is wrong about whether dbgio is started. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 

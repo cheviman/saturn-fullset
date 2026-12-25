@@ -4,9 +4,10 @@
  *                  NBG0 to NBG3, the check of a plan against them, and the search that places each screen's
  *                  data in a bank and its reads in the cycle patterns. The same rules and the same search as
  *                  sdk/tests/layer2d/plane_banks.py, which judges this file's plans in plane_banks_test.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      23-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     25-12-2026 (0.6.0: a timing is the CPU's only where neither half of its VRAM is read, #1038);
+ *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -73,6 +74,14 @@ static const uint8_t _screen_colours[PLANE_BANKS_SCREENS] = {
 //? Which ones it loses in general, by bank or by screen, is #342's.
 #define _PN_RIVAL		2
 
+// The other half of a bank's VRAM (Figure 3.1, p. 27; the same order), as an exclusive or. On the console a "CPU
+// read/write" command in one half at timing T takes that timing from the other half: a screen's read set there at T
+// is not made, and the screen isn't displayed (US Model 2, videos of 30-11 and 01-12-2026, docs/decisions.md). So a
+// timing is the CPU's only where neither half is read, and stays at no access where the other half is (#1038).
+//? Measured with B0 taking pattern name and character reads from B1. B1 taking from B0, VRAM-A's halves and the
+//? vertical cell scroll's reads are not; the rule is held for all of them: at worst the CPU has a timing less or a set is refused, never a screen lost.
+#define _OTHER_HALF		1
+
 // Table 3.2 (p. 33): pattern name data reads a cycle, by reduction.
 static const uint8_t _pn_reads[_STEPS] = { 1, 2, 4 };
 // Table 3.3 (p. 34): character (or bit map) pattern data reads a cycle, by colours and reduction; 0 where the
@@ -134,11 +143,12 @@ typedef struct _search {
 	uint8_t first[_ITEMS_MAX];
 	uint32_t used[PLANE_BANKS_BANKS];
 	uint8_t held[PLANE_BANKS_BANKS];
-	uint8_t marked;			// banks a piece is fixed in, the CPU banks, and the ones with bytes kept
+	uint8_t marked;			// banks a piece is fixed in, the CPU banks' VRAMs, and the ones with bytes kept
 	uint8_t bitmap_banks;		// banks a bit map is in, one bit a bank (#214)
 	uint8_t pn_held;		// banks pattern names are in, one bit a bank (#341)
 	bool fits;			// some placement of the data fits
 	uint8_t timings;
+	uint8_t cpu_vrams;		// banks whose VRAM the CPU accesses, one bit a bank (#1038)
 	uint8_t pn_bank[PLANE_BANKS_SCREENS];
 	uint8_t pn_banks[PLANE_BANKS_SCREENS];	// one bit a bank
 	uint8_t cg_banks[PLANE_BANKS_SCREENS];	// one bit a bank
@@ -434,6 +444,28 @@ _slots_set(_search_t *search, int b, unsigned int mask, uint8_t cmd)
 	search->free[b] = (uint8_t)((cmd == _CMD_NA) ? (search->free[b] | mask) : (search->free[b] & ~mask));
 }
 
+// The banks whose VRAM the CPU accesses, both halves of it, one bit a bank.
+static uint8_t
+_cpu_vrams(uint8_t cpu_banks)
+{
+	uint8_t banks = 0;
+
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		if ((cpu_banks & (_BIT(b) | _BIT(b ^ _OTHER_HALF))) != 0) {
+			banks |= (uint8_t)_BIT(b);
+		}
+	}
+	return banks;
+}
+
+// Whether the CPU keeps a timing in bank b's VRAM, free in both halves (_OTHER_HALF), once pick is read in b.
+static bool
+_cpu_left(const _search_t *search, int b, unsigned int pick)
+{
+	return ((search->cpu_vrams & _BIT(b)) == 0) ||
+	    ((search->free[b] & search->free[b ^ _OTHER_HALF] & ~pick) != 0);
+}
+
 // Each bank on its own: its screens' character reads into its free timings, against Table 3.4 for the
 // timings of each screen's pattern name reads.
 static bool
@@ -454,7 +486,8 @@ _fill_cg(_search_t *search, int b, int n)
 
 	_needs(s, &pn, &cg, &cg1, &limited);
 	for (unsigned int pick = 0; pick < _BIT(search->timings); pick++) {
-		if (((pick & ~(unsigned int)search->free[b]) != 0) || (_bits(pick) != cg)) {
+		if (((pick & ~(unsigned int)search->free[b]) != 0) || (_bits(pick) != cg) ||
+		    !_cpu_left(search, b, pick)) {
 			continue;
 		}
 		bool ok = true;
@@ -494,6 +527,12 @@ _fill_vcs(_search_t *search)
 		}
 		for (int t1 = 0; t1 < search->timings; t1++) {
 			if (use1 && (((_vcs_range[1] & search->free[b] & _BIT(t1)) == 0) || (use0 && (t1 <= t0)))) {
+				continue;
+			}
+			if (!_cpu_left(search, b, (use0 ? _BIT(t0) : 0) | (use1 ? _BIT(t1) : 0))) {
+				if (!use1) {
+					break;
+				}
 				continue;
 			}
 			if (use0) {
@@ -542,7 +581,8 @@ _fill_pn(_search_t *search, int n, int b)
 
 	_needs(&search->screens->nbg[n], &pn, &cg, &cg1, &limited);
 	for (unsigned int pick = 0; pick < _BIT(search->timings); pick++) {
-		if (((pick & ~(unsigned int)search->free[b]) != 0) || (_bits(pick) != pn)) {
+		if (((pick & ~(unsigned int)search->free[b]) != 0) || (_bits(pick) != pn) ||
+		    !_cpu_left(search, b, pick)) {
 			continue;
 		}
 		_slots_set(search, b, pick, (uint8_t)(_CMD_PN + n));
@@ -564,6 +604,7 @@ _fill(_search_t *search)
 	int load[PLANE_BANKS_BANKS];
 
 	search->timings = screens->hires ? _TIMINGS_HIRES : _TIMINGS_NORMAL;
+	search->cpu_vrams = _cpu_vrams(screens->cpu_banks);
 	memset(search->slots, _CMD_NA, sizeof(search->slots));
 	memset(search->pn_at, 0, sizeof(search->pn_at));
 	memset(search->pn_banks, 0, sizeof(search->pn_banks));
@@ -572,7 +613,7 @@ _fill(_search_t *search)
 	search->vcs_bank = PLANE_BANKS_NONE;
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
 		search->free[b] = (uint8_t)(_BIT(search->timings) - 1);
-		load[b] = ((screens->cpu_banks & _BIT(b)) != 0) ? 1 : 0;
+		load[b] = ((search->cpu_vrams & _BIT(b)) != 0) ? 1 : 0;
 	}
 	for (int i = 0; i < search->count; i++) {
 		const _item_t *item = &search->items[i];
@@ -592,7 +633,8 @@ _fill(_search_t *search)
 	if (!_pn_allowed(search->pn_held)) {
 		return false;
 	}
-	// How many reads each bank must hold, one more in a CPU bank: past its timings, no fill can work.
+	// How many reads each bank must hold, one more in both halves of a VRAM the CPU accesses: past its timings,
+	// no fill can work.
 	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
 		const plane_banks_screen_t *s = &screens->nbg[n];
 		uint8_t pn, cg, cg1;
@@ -618,9 +660,14 @@ _fill(_search_t *search)
 	if (!_fill_pn(search, 0, 0)) {
 		return false;
 	}
+	// The timings neither half reads (_OTHER_HALF), both looked at before either is given.
+	uint8_t unread[PLANE_BANKS_BANKS];
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		unread[b] = search->free[b] & search->free[b ^ _OTHER_HALF];
+	}
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
 		if ((screens->cpu_banks & _BIT(b)) != 0) {
-			_slots_set(search, b, search->free[b], _CMD_CPU);
+			_slots_set(search, b, unread[b], _CMD_CPU);
 		}
 	}
 	return true;
@@ -692,7 +739,8 @@ _plan_for(const plane_banks_screens_t *screens, plane_banks_plan_t *plan, bool *
 	memset(&search, 0, sizeof(search));
 	search.screens = screens;
 	_items(&search);
-	search.marked = screens->cpu_banks;
+	// The half the CPU doesn't access is told apart too: the other's timing has to be free in it (#1038).
+	search.marked = _cpu_vrams(screens->cpu_banks);
 	for (int i = 0; i < search.count; i++) {
 		if (search.items[i].fixed < PLANE_BANKS_BANKS) {
 			search.marked |= (uint8_t)_BIT(search.items[i].fixed);
@@ -858,6 +906,8 @@ plane_banks_check(const plane_banks_screens_t *asked_for, const plane_banks_plan
 	uint8_t cg_at[PLANE_BANKS_SCREENS][PLANE_BANKS_BANKS] = { { 0 } };
 	uint8_t vcs_at[_SCREENS_ZOOM][PLANE_BANKS_BANKS] = { { 0 } };
 	uint8_t cpu = 0;
+	uint8_t cpu_at[PLANE_BANKS_BANKS] = { 0 };
+	uint8_t read_at[PLANE_BANKS_BANKS] = { 0 };
 	uint8_t pn_read = 0;
 	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
 		for (int t = 0; t < _TIMINGS_NORMAL; t++) {
@@ -876,7 +926,17 @@ plane_banks_check(const plane_banks_screens_t *asked_for, const plane_banks_plan
 				vcs_at[cmd - _CMD_VCS][b] |= (uint8_t)_BIT(t);
 			} else if (cmd == _CMD_CPU) {
 				cpu |= (uint8_t)_BIT(b);
+				cpu_at[b] |= (uint8_t)_BIT(t);
 			}
+			if (cmd < _CMD_CPU) {
+				read_at[b] |= (uint8_t)_BIT(t);
+			}
+		}
+	}
+	// No read at a timing the other half gives the CPU (_OTHER_HALF, #1038).
+	for (int b = 0; b < PLANE_BANKS_BANKS; b++) {
+		if ((cpu_at[b] & read_at[b ^ _OTHER_HALF]) != 0) {
+			return false;
 		}
 	}
 	// Figure 3.3 (p. 33): the banks those pattern name reads are in.
@@ -988,10 +1048,10 @@ plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
 	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 1) || !"plane_banks: NBG1 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
 	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 2) || !"plane_banks: NBG2 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
 	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 3) || !"plane_banks: NBG3 has no timings its reads may take (Tables 3.2-3.4, Figures 3.3 and 3.5)");
-	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 0) || !"plane_banks: VRAM-A0 has no timing left for the CPU");
-	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 1) || !"plane_banks: VRAM-A1 has no timing left for the CPU");
-	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 2) || !"plane_banks: VRAM-B0 has no timing left for the CPU");
-	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 3) || !"plane_banks: VRAM-B1 has no timing left for the CPU");
+	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 0) || !"plane_banks: VRAM-A0 has no timing left for the CPU, free in both halves of its VRAM");
+	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 1) || !"plane_banks: VRAM-A1 has no timing left for the CPU, free in both halves of its VRAM");
+	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 2) || !"plane_banks: VRAM-B0 has no timing left for the CPU, free in both halves of its VRAM");
+	assert((fail.lack != PLANE_BANKS_LACK_CPU) || (fail.which != 3) || !"plane_banks: VRAM-B1 has no timing left for the CPU, free in both halves of its VRAM");
 	return fail;
 }
 

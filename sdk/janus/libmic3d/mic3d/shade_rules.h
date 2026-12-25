@@ -5,9 +5,10 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      08-12-2026
- *    Modified:     21-12-2026 (0.3.1: the depth level in 32 bits, #928);
+ *    Modified:     24-12-2026 (0.4.0: light_level_color moves its three channels at once, #1030);
+ *                  21-12-2026 (0.3.1: the depth level in 32 bits, #928);
  *                  21-12-2026 (0.3.0: light_entry_color, a colour moved by an entry of three channels, which
  *                  light_level_color and the faces lit flat go through; the light level in 32 bits, #928);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
@@ -53,6 +54,10 @@
  * Calculation, page 93).
  */
 #define SHADE_RULES_RGB_CODE		0x8000
+
+/// The same bits over each of a colour's channels, in a word with red at bit 0, blue at bit 10 and green at bit 21, so
+/// that each has bits free over it: a colour and itself in the upper half, masked.
+#define SHADE_RULES_SPREAD(bits)	((uint32_t)(bits) * 0x00200401UL)
 
 /// The light level's arithmetic: 1.0 in fix16, and 1000H, a sixteenth of it, one level.
 #define SHADE_RULES_FIX16_ONE		0x10000
@@ -160,7 +165,7 @@ light_entry_color(uint16_t color, uint32_t red, uint32_t green, uint32_t blue)
 /// whatever color's is, so the result is an RGB code.
 ///
 /// @param color The colour to move, its 5-bit channels.
-/// @param level The light level, 16 neutral, added to each channel.
+/// @param level The light level, 0 to 31, 16 neutral, added to each channel.
 /// @return The colour with each channel moved by level - 16, kept from 0 to 31, and bit 15 set.
 ///
 /// ### Example
@@ -170,7 +175,23 @@ light_entry_color(uint16_t color, uint32_t red, uint32_t green, uint32_t blue)
 static inline uint16_t
 light_level_color(uint16_t color, uint32_t level)
 {
-	return light_entry_color(color, level, level, level);
+	// The three channels in one word, green in the upper half, with room over each: c + level + 16 has 7 bits, its bit 6
+	// says that the channel goes past 31, bit 5 that it is in range, and neither that it is under 0 (#1030)
+	const uint32_t spread = ((((uint32_t)color << 16) | color) & SHADE_RULES_SPREAD(SHADE_RULES_CHANNEL_MAX)) +
+	    ((level + SHADE_RULES_ENTRY_NEUTRAL) * SHADE_RULES_SPREAD(1));
+	const uint32_t bits = spread & SHADE_RULES_SPREAD(0x60);
+
+	uint32_t moved = spread & SHADE_RULES_SPREAD(SHADE_RULES_CHANNEL_MAX);
+
+	if (bits != SHADE_RULES_SPREAD(0x20)) {
+		// Each bit over a channel into the five below it
+		const uint32_t past = (bits >> 1) & SHADE_RULES_SPREAD(0x20);
+		const uint32_t kept = past | (bits & SHADE_RULES_SPREAD(0x20));
+
+		moved = (moved | (past - (past >> SHADE_RULES_CHANNEL_BITS))) & (kept - (kept >> SHADE_RULES_CHANNEL_BITS));
+	}
+
+	return (uint16_t)(SHADE_RULES_RGB_CODE | (moved >> 16) | moved);
 }
 
 /// A face's colour lit by one light's level, for a caller that has a face's normal and the light in its own axes
