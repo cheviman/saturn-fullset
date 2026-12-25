@@ -11,7 +11,7 @@ Description:  libmic3d's model_draw (#586), each of its options on the PC: the p
 Version:      0.6.0
 Created:      09-12-2026
 Modified:     25-12-2026 (0.6.0: a lit face with a texture, runs lit_texture and lit_texture_dark, #508, and a depth
-              cue's last key, run last_key, #626, and their controls)
+              cue's last key, run last_key, #626, a point's least z, run least_z, #386, and their controls)
               24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, runs gouraud and
               gouraud_transposed and their controls, #933; over sdk/host and gamemath's own sources, #960)
               22-12-2026 (0.4.0: the rotation given transposed, runs transposed and transposed_shift and their
@@ -34,6 +34,7 @@ exact integers, not from a run:
 - a point after the matrix: each component a row of the rotation dotted with the point, the 64-bit sum rounded
   down by 2^16 and kept to 32 bits, plus the translation's; given transposed (rotation_transposed), the rows are
   the given matrix's columns;
+- with least_z, a point's z after the matrix at least that, with perspective;
 - with perspective: the scale the distance (its low 16 bits cleared if whole) times 2^16 over z, cut towards zero,
   and x and y times it, rounded down by 2^32, their low 16 bits; with the shift: x and y rounded down by 2^16;
 - a face's back: its normal turned as a point is, without the translation, then its z at 0 or more, or its 64-bit
@@ -143,6 +144,7 @@ CONTROLS = [
 	("the perspective's scale cut to 16.16", "model_draw.c", "point->x = (int16_t)fix16_high_mul(scale, x);",
 		"point->x = (int16_t)((int64_t)x * distance / z >> MODEL_FIX16_SHIFT);"),
 	("the distance's fraction cleared", "model_draw.c", "view->distance_whole ? (fix16_t)", "false ? (fix16_t)"),
+	("a point's least z", "model_draw.c", "\t\t\tz = least_z;\n", "\t\t\tz = z;\n"),
 	("the shift rounded down", "mic3d/model_draw.h", "return (int16_t)(v >> MODEL_FIX16_SHIFT);",
 		"return (int16_t)((v + 0x8000) >> MODEL_FIX16_SHIFT);"),
 	("the normal against corner A", "mic3d/model_draw.h", "return (dot >= 0);", "(void)dot;\n\treturn (normal->z >= 0);"),
@@ -292,6 +294,9 @@ def expected(model, counts):
 	for k, p in enumerate(model["points"]):
 		view = [s32(dot_floor(rotation[j], p) + translation[j]) for j in range(3)]
 		if model["projection"] == PROJECTION_PERSPECTIVE:
+			if model["least_z"] and view[2] < model["least_z"]:
+				view[2] = model["least_z"]
+				counts["points at the least z"] += 1
 			d = s32(model["distance"] & ~FRACTION) if model["whole"] else model["distance"]
 			scale = toward_zero(d * FIX16_ONE, view[2])
 			assert -(1 << 31) <= scale < (1 << 31), "a scale past the divider's 32 bits: no rule (#519)"
@@ -470,7 +475,7 @@ def model_random(rng, run):
 		else:
 			p = [rng.randint(-40 * FIX16_ONE, 40 * FIX16_ONE) for _ in range(3)]
 		view_z = dot_floor(rotation[2], p) + translation[2]
-		if projection == PROJECTION_PERSPECTIVE and abs(view_z) < FIX16_ONE:
+		if projection == PROJECTION_PERSPECTIVE and abs(view_z) < FIX16_ONE and not run.get("least_z"):
 			continue
 		points.append(p)
 	faces = []
@@ -496,7 +501,7 @@ def model_random(rng, run):
 		"rotation": rotation, "translation": translation, "transposed": run.get("transposed", False),
 		"projection": projection,
 		"distance": rng.randint(100 * FIX16_ONE, 300 * FIX16_ONE),
-		"whole": run.get("whole", True),
+		"whole": run.get("whole", True), "least_z": 0,
 		"cull": run.get("cull", CULL_NORMAL_POINT),
 		"near": near, "near_clip_shift": run.get("near_clip_shift", 1), "far": far,
 		"near_whole": run.get("near_whole", False), "near_clip_fraction": run.get("near_clip_fraction", False),
@@ -557,12 +562,20 @@ def last_key_random(rng, model):
 		attribute["options"] |= BIT_CUE
 
 
+def least_z_random(rng, model):
+	"""A least z past some of the model's points, one of them exactly at it."""
+	view_z = sorted(s32(dot_floor(model["rotation"][2], p) + model["translation"][2]) for p in model["points"])
+	model["least_z"] = max(view_z[rng.randrange(len(view_z))] + rng.choice((-1, 0, 1)), 0x4000)
+	model["near"] = min(model["near"], model["least_z"])
+
+
 def model_lines(m):
 	# The rotation as the view is given it: with rotation_transposed, its columns as the matrix's rows.
 	r = [list(c) for c in zip(*m["rotation"])] if m["transposed"] else m["rotation"]
 	lines = ["matrix " + " ".join(str(v) for v in (*r[0], *r[1], *r[2], *m["translation"])),
 		f"transposed {int(m['transposed'])}",
-		f"view {m['projection']} {m['distance']} {int(m['whole'])} {m['cull']} {m['near']} {m['near_clip_shift']} {m['far']}",
+		f"view {m['projection']} {m['distance']} {int(m['whole'])} {m['cull']} {m['near']} {m['near_clip_shift']} {m['far']}"
+		f" {m['least_z']}",
 		f"limits {int(m['near_whole'])} {int(m['near_clip_fraction'])} "
 		+ ("0 0 0 0 0" if m["window"] is None else "1 " + " ".join(str(v) for v in m["window"])),
 		"light " + ("0 0 0 0" if m["light"] is None else "1 " + " ".join(str(v) for v in m["light"])) + f" {m['light_tables']}",
@@ -603,6 +616,7 @@ RUNS = {
 	"lit_texture": ({"kind": "random", "lit_texture": True}, 60),
 	"lit_texture_dark": ({"kind": "random", "lit_texture": True, "dark": True}, 10),
 	"last_key": ({"kind": "limits", "last_key": True}, 120),
+	"least_z": ({"kind": "random", "least_z": True}, 80),
 }
 
 
@@ -623,6 +637,10 @@ def runs():
 			cues = random.Random(SEED + 3)
 			for model in models:
 				last_key_random(cues, model)
+		if run.get("least_z"):
+			least = random.Random(SEED + 4)
+			for model in models:
+				least_z_random(least, model)
 		out[name] = models
 	return out
 
@@ -649,7 +667,8 @@ def check(exe, models_by_run, errors=20, quiet=False):
 			"key at the near limit, kept", "key at the far limit, kept", "previous", "previous, none before",
 			"lit from the front", "lit from the back", "textured", "depth cue", "four corners outside, left out",
 			"near clip with a fraction, kept", "shaded", "shaded below the first table", "a lit texture's grey",
-			"a lit texture's palette code", "the range's last key")}
+			"a lit texture's palette code", "the range's last key",
+			"points at the least z")}
 		lines = [line for m in models for line in model_lines(m)]
 		want = [line for m in models for line in expected(m, counts)]
 		r = subprocess.run([exe], input="\n".join(lines) + "\n", capture_output=True, text=True)

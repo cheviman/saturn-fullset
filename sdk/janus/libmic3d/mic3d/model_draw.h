@@ -10,7 +10,9 @@
  *    Version:      0.6.0
  *    Created:      09-12-2026
  *    Modified:     25-12-2026 (0.6.0: a lit face with a texture shaded by a table of one grey, light_tables, #508; a
- *                  depth cue whose range's last key takes the last level, last_key_top, #626);
+ *                  depth cue whose range's last key takes the last level, last_key_top, #626; model_faces_draw,
+ *                  model_draw's faces from points already placed, and least_z, the nearest z a point is taken at,
+ *                  #386);
  *                  24-12-2026 (0.5.0: a face shaded by its corners' normals into Gouraud tables of the caller's,
  *                  model_gouraud_t, #933);
  *                  22-12-2026 (0.4.0: the matrix's rotation given transposed, rotation_transposed, #670);
@@ -399,6 +401,10 @@ typedef struct model_view {
 	model_gouraud_t *gouraud;
 	/// The caller's memory for the model's points after the matrix, points_count of them.
 	model_point_t *placed;
+	/// MODEL_PROJECTION_PERSPECTIVE's least z, 16.16: a point nearer than it after the matrix, or behind the eye, is
+	/// taken at it, for the projection, the face's depth and its side, so a face that reaches past the eye keeps its
+	/// other corners and no point is divided by a z of 0 or less. 0: every point at the z the matrix gives.
+	fix16_t least_z;
 	/// The matrix's rotation is given transposed, as a program that keeps row vectors holds it: a point's component
 	/// k is column k of the given rotation dotted with the point, plus the translation's component k, and a face's
 	/// normal turns the same way. It is turned back once a model, into a copy of the model's own.
@@ -629,6 +635,26 @@ model_shift_coord(fix16_t v)
 /// model_points_place(&ship, &view);
 /// @endcode
 extern void model_points_place(const model_t *model, const model_view_t *view);
+
+/// The model's faces drawn from the points view's placed holds already, model_draw's second half: a program that places
+/// the points itself, moves some of them after model_points_place, or places them on one CPU and draws the faces on
+/// the other, calls the two halves.
+///
+/// @param model The model to draw.
+/// @param view The view with its matrix, its placed points, depth limits, cull rule, light and depth cue.
+/// @param list The command list: take allocates each face's commands, put receives them when written.
+///
+/// ### Example
+/// @code{.c}
+/// extern const model_t ship; // the program's model
+/// extern const model_view_t ship_view; // its matrix, projection, limits and placed points
+/// extern uint16_t *commands_take(void *list, uint16_t key); // the program's command list
+/// const model_list_t commands = { .take = commands_take };
+/// model_points_place(&ship, &ship_view);
+/// ship_view.placed[0].x += 8; // the program's own change to a corner on the screen
+/// model_faces_draw(&ship, &ship_view, &commands);
+/// @endcode
+extern void model_faces_draw(const model_t *model, const model_view_t *view, const model_list_t *list);
 
 /// The model drawn: its points placed (model_points_place), then each face in order, kept or left out by its depth,
 /// its limits (model_depth_drawn), with the near clip bit its corners (near_clip_window) and its side, and each face

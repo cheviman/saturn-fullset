@@ -6,7 +6,8 @@
  *                  gives
  *    Version:      0.5.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.5.0: a lit texture's Gouraud tables, #508, and a depth cue's last key, #626)
+ *    Modified:     25-12-2026 (0.5.0: a lit texture's Gouraud tables, #508, a depth cue's last key, #626,
+ *                  and a point's least z, #386)
  *                  24-12-2026 (0.4.0: the points' normals and the faces' Gouraud tables, #933)
  *                  22-12-2026 (0.3.0: the matrix's rotation given transposed, #670)
  *                  15-12-2026 (0.2.0: the limits' options, near_whole, near_clip_fraction and near_clip_window,
@@ -23,7 +24,7 @@
  *    stdin, one model after another (numbers in decimal):
  *        matrix r00 r01 r02 r10 r11 r12 r20 r21 r22 tx ty tz
  *        transposed t        (model_view_t's rotation_transposed: r is then the rotation's columns)
- *        view projection distance whole cull near near_clip_shift far
+ *        view projection distance whole cull near near_clip_shift far least_z
  *        limits near_whole near_clip_fraction window_given left top right bottom
  *        light given x y z tables    (tables: model_view_t's light_tables)
  *        cue given near range_log2 levels_log2 table last_key_top
@@ -183,7 +184,7 @@ main(void)
 
 	while (scanf("%31s", first) == 1) {
 		int64_t m[12];
-		int64_t projection, distance, whole, cull, near, near_clip_shift, far;
+		int64_t projection, distance, whole, cull, near, near_clip_shift, far, least_z;
 		int64_t near_whole, near_clip_fraction, window_given, left, top, right, bottom;
 		int64_t light_given, lx, ly, lz, light_tables;
 		int64_t cue_given, cue_near, cue_range, cue_levels, cue_table, cue_last;
@@ -203,8 +204,8 @@ main(void)
 		if (!_read("transposed") || (scanf("%" SCNd64, &transposed) != 1)) {
 			return 1;
 		}
-		if (!_read("view") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64,
-		    &projection, &distance, &whole, &cull, &near, &near_clip_shift, &far) != 7)) {
+		if (!_read("view") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64
+		    " %" SCNd64, &projection, &distance, &whole, &cull, &near, &near_clip_shift, &far, &least_z) != 8)) {
 			return 1;
 		}
 		if (!_read("limits") || (scanf("%" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64 " %" SCNd64,
@@ -359,6 +360,7 @@ main(void)
 			.light_tables = (uint16_t)light_tables,
 			.depth_cue = cue_given ? &cue : NULL,
 			.gouraud = gouraud_given ? &gouraud : NULL,
+			.least_z = (fix16_t)least_z,
 			.placed = _placed
 		};
 		const model_list_t list = { .take = _take, .put = _put, .list = NULL };

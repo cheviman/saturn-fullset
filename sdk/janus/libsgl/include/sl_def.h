@@ -2066,13 +2066,13 @@ extern void slMapNbg3(void *, void *, void *, void *);
  */
 extern void slMultiMatrix(FIXED (*)[3]);
 /**
- * Declared under SGL's name in sl_def.h (the polygon module), taking an uint32_t. libsgl has no body for it yet, so a
- * program that calls it doesn't link (libsgl's README, "Where it stands").
+ * Whether slPutPolygon brings a point more than 512 dots from the center, across or down, closer to it: 1, as
+ * slInitSystem leaves it, does, and 0 leaves every point where the projection puts it. slDispPolygon's points are never
+ * moved. Goes to no library call: it is libsgl's own, an SGL exception over libmic3d's model_points_place.
  *
  * ### Example
  * @code{.c}
- * extern uint32_t arg1; // the program's own
- * slNearClipFlag(arg1);
+ * slNearClipFlag(0); // every corner where the projection puts it
  * @endcode
  */
 extern void slNearClipFlag(uint32_t);

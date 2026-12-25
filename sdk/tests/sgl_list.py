@@ -62,7 +62,8 @@ Modified:     24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC
               16-12-2026 (0.22.2: frames counted from power on with the console drive's boot, #832),
               21-12-2026 (0.22.3: the controls on the sort and on SortListSize follow draw_list_work.c, #929)
               25-12-2026 (0.23.0: lit_texture.txt replayed, each face with its ATTR's atrb and gstb, and its five
-              broken copies with the faces polygon.md says each misses, #508; depth_near.txt, #626)
+              broken copies with the faces polygon.md says each misses, #508; depth_near.txt, #626;
+              list_corners_far.txt and near_clip.txt, and the 36 lines and scenarios with a point far out, #386)
 Author:       Sebastian Toyos
 
 The calls, their arguments, the models, the texture table and the expected values are read from spec/ at run time and
@@ -113,7 +114,7 @@ LEFT_EXPECTED, which counts it from the records by this script's rules (0.3.0, #
 less fails, and a control adds one:
 - on the native, the SHA-256 of list_turns.txt's 65535 angles: by halving they are about seven million calls, hours of
   the emulator's frames; the PC reads them all, and the native the 167 turns and the 3039 sizes the records list;
-- polygons with a point more than 512 dots from the center: SGL brings them closer by a rule spec/ doesn't have;
+- the faces of depth_near.txt after which SGL's slSynch never returns (#626);
 - one model for calls of several colors (L in list_frames.txt): when SGL reads it isn't in spec/;
 - the list of a frame whose quads pass MaxVertices (what the calls return is compared), a list that SGL leaves
   from an earlier frame after SortListSize, how many bytes SGL writes in SortList and SpriteBuf, and the
@@ -164,8 +165,6 @@ PROJECT = HERE / "sgl_list"
 # controls') gcc finds it through this folder on the path.
 SPRITE_TURN_SOURCE = str(LIBLAYER2D / "sprite_turn_fine.c")
 
-# A model's point more than this from the center, in dots, has no rule (polygon.md, "Points very far out").
-FAR_DOTS = 512
 # slInitSystem's screen distance with 320 dots across (system.md, MsScreenDist), in units.
 SCREEN_DIST = 160
 
@@ -194,12 +193,11 @@ SWEEP_FRAME = 500	# replay.c's
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
 	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
 	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits",
-	"lit_texture", "depth_near")
+	"lit_texture", "depth_near", "list_corners_far", "near_clip")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
 NOT_REPLAYED = {
-	"list_corners_far": "the points far out, #386",
 	"list_limits_modes": "the sprites' limits and first corners in TV_320x240 to TV_704x480 (#849): its own issue",
 	"list_near_state": "the program's time decides which faces nearer than the near plane an earlier frame changes,"
 		" measured on the console: the same calls give different frames, so there is no list to replay (polygon.md,"
@@ -210,7 +208,6 @@ NOT_REPLAYED = {
 RETURNING = r"(?:slSetSprite|slDispSpriteHV|slDispSprite4P|slPutPolygon|slPutPolygonS|slDispPolygon|S|H|D|P|L)"
 
 TURNS_SHA = ("the SHA-256 of list_turns.txt's 65535 angles (millions of calls by halving: the PC run reads them all)")
-FAR = f"polygons with a point more than {FAR_DOTS} dots out, whose rule isn't in spec/"
 ONE_MODEL = "scenarios where one model has several colors (when SGL reads it isn't in spec/)"
 VERTICES = "scenarios' lists where quads pass MaxVertices (no rule in spec/; the returns are compared)"
 OLD_LIST = "frames' lists where SGL still shows an earlier frame's after SortListSize (not explained in spec/)"
@@ -223,13 +220,11 @@ BYTES = "lines with how many bytes of SortList or SpriteBuf SGL wrote (libsgl's 
 # leaving out more, shows until this follows it. The native leaves out list_turns.txt's SHA-256 too (TURNS_SHA).
 LEFT_EXPECTED = {
 	("depth_near", STOPPED_FACES): 20,
-	("list_corners", FAR): 33,
 	("list_frames", ONE_MODEL): 2,
 	("list_limits", OLD_LIST): 2,
 	("list_limits", BYTES): 21,
 	("list_limits", STOPPED): 5,
 	("list_limits", VERTICES): 6,
-	("list_models", FAR): 3,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
 
@@ -361,7 +356,8 @@ def fixed(text):
 TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
 	"list_corners_quads": "list_sort", "list_projection": "list_sort", "list_near_far": "list_sort",
 	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort",
-	"list_light_turned": "list_sort", "lit_texture": "list_sort", "depth_near": "list_sort"}
+	"list_light_turned": "list_sort", "lit_texture": "list_sort", "depth_near": "list_sort",
+	"list_corners_far": "list_sort", "near_clip": "list_sort"}
 TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
@@ -543,30 +539,6 @@ def split_calls(text, where, frames):
 	return out
 
 
-def far_model(calls, models):
-	"""Whether a point of a drawn model is more than FAR_DOTS out (moved and not turned, as the records' are)."""
-	x = y = z = 0
-	turned = False
-	for call in calls:
-		name, args = re.match(r"(\w+)\((.*)\)", call).groups()
-		if name == "slPushMatrix":
-			x = y = z = 0
-			turned = False
-		elif name == "slTranslate":
-			x, y, z = [(int(v, 0) ^ 0x80000000) - 0x80000000 for v in args.split(", ")]
-		elif name.startswith("slRot"):
-			turned = True
-		for model in re.findall(r"&(m\d+)\b", args):
-			for point in models[model][0]:
-				px, py, pz = (c + p / 1.0 for c, p in zip((x / 65536, y / 65536, z / 65536), point))
-				if turned:
-					continue
-				scale = SCREEN_DIST / pz if pz > 0 and name != "slDispPolygon" else 1
-				if max(abs(px), abs(py)) * scale > FAR_DOTS:
-					return True
-	return False
-
-
 def scenarios(lines, name):
 	"""[(first line's number, its lines)] of a file's scenarios, and the comments between them: (number, None)."""
 	out = []
@@ -629,8 +601,7 @@ def write_scenario(writer, name, number, lines, state, history=False):
 		raise SpecError(f"{where}: the lists aren't one for each frame")
 
 	flat = [c for frame in calls for c in frame]
-	if history and (far_model(flat, models) or
-			any(c.startswith(("slPerspective", "slZdspLevel", "slWindow", "L(")) for c in flat)):
+	if history and any(c.startswith(("slPerspective", "slZdspLevel", "slWindow", "L(")) for c in flat):
 		# slPerspective, slZdspLevel and slWindow hold into the scenarios after them: another file's history with
 		# them would change the run's own state.
 		raise SpecError(f"{where}: a scenario this script doesn't replay whole can't be another file's history")
@@ -641,9 +612,6 @@ def write_scenario(writer, name, number, lines, state, history=False):
 		for model in re.findall(r"&(m\d+)\b", call):
 			if model not in models:
 				raise SpecError(f"{where}: {call[:60]} uses {model}, which isn't given")
-	if far_model(flat, models):
-		writer.skip(FAR)
-		return
 
 	writer.number += 1
 	names = {}
@@ -1460,9 +1428,6 @@ def write_call_line(writer, name, number, line, quad=None, case=None):
 		points = [tuple(int(v) for v in p.split(",")) + (0,) for p in re.findall(r"\(([^)]*)\)", m.group(2))]
 		if len(points) != 4 or any(len(p) != 3 for p in points) or not quad:
 			raise SpecError(f"{where}: can't be read: {text[:100]}")
-		if any(abs(v) > FAR_DOTS for p in points for v in p):
-			writer.skip(FAR)
-			return
 		normal, vertices, plane, sort, color, z = quad.groups()
 		writer.number += 1
 		models["m1"] = f"m1_{writer.number}"
@@ -1740,7 +1705,7 @@ def limit_parts(spec):
 # option, and its command or none, found in the frame by its CMDCOLR (the face's tag), or for list_light_start by the
 # order the faces were drawn. replay.c's replay_faces draws FACES_FRAME of them a frame.
 FACE_FILES = ("list_projection", "list_near_far", "list_near_levels", "list_light_start", "list_depth_tbl",
-	"list_light_turned", "lit_texture", "depth_near")
+	"list_light_turned", "lit_texture", "depth_near", "list_corners_far", "near_clip")
 FACES_FRAME = 32	# replay.c's FACES_MAX
 # The native's discs: a file's frames split into discs of at most this many faces, so each disc's tables fit in work
 # RAM beside libsgl (list_near_levels has 8338 faces, about 100 bytes each).
@@ -2036,6 +2001,118 @@ def face_groups_lit_texture(spec, name):
 	return groups
 
 
+# list_corners_far.txt's faces: z at the screen's distance, where a unit is a dot, and the three points after the first,
+# inside the window and 9 dots or less from the center, as its head says. The order their corners go in the command when
+# the first one is outside the window, B first (sprite.md, "The corner a command starts at"): list_corners_quads.txt's
+# head gives CMDCTRL 0014 for it.
+FAR_Z = 160
+FAR_OTHERS = ((9, -9), (9, 9), (-9, 9))
+FAR_ORDER = (1, 0, 3, 2)
+FAR_CTRL = 0x0014
+CTRL_AS_GIVEN = 0x0004
+WORD_CTRL = 0
+WORD_XA = 6
+CORNER_WORDS = tuple(range(WORD_XA, WORD_XA + 8))
+CORNERS_MASK = 1 << WORD_CTRL | sum(1 << w for w in CORNER_WORDS)
+# slInitSystem's window about its center (sprite.md, "Inside and outside").
+WINDOW_INSIDE = (-160, 159, -112, 111)
+
+
+def face_groups_corners_far(spec, name):
+	"""list_corners_far.txt (polygon.md, "Points very far out", #386): a quad for each point, its first corner the
+	point, 32 a frame in the order of their commands; the last part's with slDispPolygon."""
+	lines = read_lines(spec, name)
+	need(re.search(r"the other three are 9 dots or less from the centre", lines[2]), f"records/{name}.txt's head", "the quad")
+	left, right, top, bottom = WINDOW_INSIDE
+	groups, flat, expected_count, part, across_both = [], False, 0, 0, []
+	for k, line in enumerate(lines):
+		at = f"records/{name}.txt:{k + 1}"
+		items = line.split()
+		if line.startswith("##"):
+			if expected_count != part:
+				raise SpecError(f"{at}: the part before has {part} points and says {expected_count}")
+			head, part, faces, items = line, 0, None, []
+			expected_count = int(need(re.search(r": (\d+) points", line), at, "how many points").group(1))
+			if "slDispPolygon" in line:
+				# The record gives the rule and not its points, "the corner is the point itself in 1000": the points of
+				# the part with x and y at random stand for them, with their own places as the corners.
+				need(re.search(r"the corner is the point itself in 1000$", line), at, "slDispPolygon's corners")
+				flat, items = True, [f"{p}>{p}" for p in across_both]
+		elif line.startswith("#") or not items:
+			continue
+		elif head.startswith("## x and y at random"):
+			across_both += [item.split(">")[0] for item in items]
+		for item in items:
+			m = need(re.fullmatch(r"(-?\d+),(-?\d+)>(-?\d+),(-?\d+)", item), at, item)
+			x, y, out_x, out_y = (int(v) for v in m.groups())
+			corners = [(out_x, out_y)] + list(FAR_OTHERS)
+			inside = left <= out_x <= right and top <= out_y <= bottom
+			words = [0] * (WORDS + 1)
+			words[WORD_CTRL] = CTRL_AS_GIVEN if inside else FAR_CTRL
+			for w, c in enumerate(range(4) if inside else FAR_ORDER):
+				words[WORD_XA + 2 * w], words[WORD_XA + 2 * w + 1] = (v & 0xFFFF for v in corners[c])
+			if faces is None or len(faces) == FACES_FRAME:
+				faces = []
+				groups.append({"label": f"line {k + 1}, {item}", "before": [], "faces": faces, "order": True, "one": True,
+					"after": [], "words": 0})
+			faces.append({"points": [(px * 0x10000, py * 0x10000, FAR_Z * 0x10000) for px, py in ((x, y),) + FAR_OTHERS],
+				"normal": NORMAL_TOWARD_EYE, "sort": "SORT_CEN", "color": 0x8001 + len(faces), "matrix": None,
+				"mask": CORNERS_MASK, "words": words, "own": (DEPTH_NEAR_ATRB, 0, 0, 0xFFFF, True) if flat else None})
+			part += 1
+	if expected_count != part or not groups:
+		raise SpecError(f"records/{name}.txt: the last part has {part} points and says {expected_count}")
+	return groups
+
+
+def face_groups_near_clip(spec, name):
+	"""near_clip.txt (polygon.md, slNearClipFlag, #250, #386): each line a frame, the parts in the order they ran, with
+	slZdspLevel and slNearClipFlag as the part says, "flag n, 40" as another program."""
+	lines = read_lines(spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	need(re.search(r"a red quad 40 units square \(Dual_Plane, SORT_CEN, no light\)", head), where, "the quad")
+	need(re.search(r"after slTranslate\(5\.0, 3\.0, z\) and slRotX\(angle\)", head), where, "the matrix")
+	need(re.search(r"at level 1 and with the quad 120 units wide and 240 high", head), where, "the large quad")
+	groups, before = [], None
+	for k, line in enumerate(lines):
+		if line.startswith("#") or not line.strip():
+			continue
+		at = f"records/{name}.txt:{k + 1}"
+		m = need(re.fullmatch(r"(start|level (\d+)|flag (-1|0|1)(, 40)?); (plain|near) z (\d+) angle ([0-9A-F]{4}) -> (.*)", line),
+			at, line)
+		calls = []
+		if m.group(1) != before:
+			before = m.group(1)
+			if m.group(1) == "start" or m.group(3) == "-1":
+				calls += ["replay_reset();", "slNearClipFlag(1);"]
+			elif m.group(2):
+				calls.append(f"slZdspLevel({m.group(2)});")
+			else:
+				calls.append(f"slNearClipFlag({m.group(3)});")
+		half_x, half_y = (60, 120) if m.group(3) and not m.group(4) else (QUAD_HALF, QUAD_HALF)
+		words, mask = [0] * (WORDS + 1), 0
+		if m.group(8) != "END":
+			mm = need(re.fullmatch(r"([0-9A-F]{4})((?: -?\d+){8})", m.group(8)), at, line)
+			mask = CORNERS_MASK
+			words[WORD_CTRL] = int(mm.group(1), 16)
+			for w, v in zip(CORNER_WORDS, mm.group(2).split()):
+				words[w] = int(v) & 0xFFFF
+		calls.append(f"replay_matrix_turned(near_clip_matrix, toFIXED(5.0), toFIXED(3.0), toFIXED({m.group(6)}.0),"
+			f" 0x{m.group(7)});")
+		groups.append({"label": f"line {k + 1}", "before": calls,
+			"faces": [{"points": [(x * 0x10000, y * 0x10000, 0) for x, y in ((-half_x, -half_y), (half_x, -half_y),
+				(half_x, half_y), (-half_x, half_y))], "normal": NORMAL_TOWARD_EYE,
+				"sort": "SORT_CEN" + ("|UseNearClip" if m.group(5) == "near" else ""), "color": 0x801F,
+				"matrix": "near_clip_matrix", "mask": mask, "words": words}],
+			"order": False, "one": True, "after": [], "words": 0,
+			"top": [] if groups else ["static FIXED near_clip_matrix[12];"]})
+	if not groups:
+		raise SpecError(f"records/{name}.txt has no case")
+	# slInitSystem's flag back, for the files after this one in the same program.
+	groups[-1]["after"].append("slNearClipFlag(1);")
+	return groups
+
+
 # depth_near.txt's lines: its head gives CMDGRDA's low 12 bits.
 DEPTH_NEAR_BITS = 0x0FFF
 # polygon.md's list_depth_tbl words, and lit_texture's gstb: CMDPMOD of the usual face with CL32KRGB.
@@ -2168,6 +2245,10 @@ def face_groups(spec, name):
 		return face_groups_lit_texture(spec, name), 0
 	if name == "depth_near":
 		return face_groups_depth_near(spec, name)
+	if name == "list_corners_far":
+		return face_groups_corners_far(spec, name), 0
+	if name == "near_clip":
+		return face_groups_near_clip(spec, name), 0
 	return face_groups_depth_tbl(spec, name), 0
 
 
@@ -2198,7 +2279,9 @@ def write_faces(writer, name, only_part=None):
 				writer.count.words += bin(face["mask"]).count("1")
 			writer.count.commands += 1
 			matrix = "NULL"
-			if face["matrix"] is not None:
+			if isinstance(face["matrix"], str):
+				matrix = face["matrix"]
+			elif face["matrix"] is not None:
 				matrix = f"matrix_{writer.number}_{k}"
 				writer.top.append(f"static const FIXED {matrix}[12] = {{ " + ", ".join(str(v) for v in face["matrix"]) + " };")
 			own = "NULL"
@@ -2993,6 +3076,22 @@ BROKEN = (
 		"\t\tfix16_mat33_t turn = view->matrix->rotation;\n\n\t\tfix16_mat33_inplace_transpose(&turn);\n"
 		"\t\tcommand[MODEL_WORD_COLR] = (lit && !textured) ? light_level_one_color(&turn, view->light, &face->normal, back,"
 		" color) : color;", "list_light_turned"),
+	# The points far out (#386, "Points very far out"): the rule itself, the part of s for x below -512 made even, the
+	# coordinate step 2 looks at, slNearClipFlag, and slDispPolygon's points left as they are.
+	("the points far out brought closer", "polygon.c", "if (kept->perspective && _sgl_bring) {", "if (false && _sgl_bring) {",
+		"list_corners"),
+	("the part of s for x below -512, even", "polygon.c", "\twhile (x < -SGL_REACH) {\n\t\tx >>= 2;\n\t\ty >>= 2;",
+		"\twhile (x < -SGL_REACH) {\n\t\tx >>= 1;\n\t\ty >>= 1;", "list_corners_far"),
+	("each part added by both coordinates", "polygon.c", "if (_sgl_inside_reach(out_x + x, out_y + y)) {",
+		"if (_sgl_inside_reach(out_x + x, 0)) {", "list_corners_far"),
+	("slDispPolygon's points left", "polygon.c", "if (kept->perspective && _sgl_bring) {", "if (_sgl_bring) {",
+		"list_corners_far"),
+	# A point nearer than a quarter of the near plane is taken there: near_clip.txt's large quads, and not at a z that
+	# doesn't follow slZdspLevel, which list_near_levels.txt's quads at levels 4 to 7 are nearer than.
+	("a point's least z", "polygon.c", ".least_z = kept->near >> SGL_LEAST_Z_SHIFT", ".least_z = 0", "near_clip"),
+	("the least z by the near plane", "polygon.c", ".least_z = kept->near >> SGL_LEAST_Z_SHIFT",
+		".least_z = 20 * SGL_FIXED_ONE", "list_near_levels"),
+	("slNearClipFlag's 0", "polygon.c", "\t_sgl_bring = (flag != 0);", "\t(void)flag;", "near_clip"),
 	# Depth below step (#626): the level of the range's last key, the top one, and of the keys up to near, 0.
 	("the top level at the range's last key", "polygon.c", "\t\t.last_key_top = true\n", "\t\t.last_key_top = false\n",
 		"depth_near"),

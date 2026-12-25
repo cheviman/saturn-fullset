@@ -549,6 +549,17 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 }
 
 void
+replay_matrix_turned(FIXED *matrix, FIXED x, FIXED y, FIXED z, ANGLE angle)
+{
+	slPushMatrix();
+	slUnitMatrix(CURRENT);
+	slTranslate(x, y, z);
+	slRotX(angle);
+	slGetMatrix((FIXED (*)[XYZ])matrix);
+	slPopMatrix();
+}
+
+void
 replay_vram_fill(uint32_t first, uint32_t last, uint16_t value)
 {
 	for (uint32_t offset = first; offset < last; offset += sizeof(uint16_t)) {

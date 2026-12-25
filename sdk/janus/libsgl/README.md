@@ -327,7 +327,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
   which is the middle for both with SGL too (`records/snd.txt`).
 - The image step (xorrisofs) is SaturnRingLib's own and isn't checked; the test makes its discs with `satdisc`.
 
-## Where it stands (24-12-2026)
+## Where it stands (25-12-2026)
 
 | module | functions | done | missing, and what each one waits for |
 |---|---|---|---|
@@ -336,7 +336,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | math | 25 | 23 | slCheckOnScreen and slConvert3Dto2DFX: no rule (#256); slInversMatrix and slLookAt aren't exact in every case (#256) |
 | scroll | 62 | 62 | none: slScrAutoDisp by #522's rule (#531) |
 | sprite | 3 | 3 | none: slDispSpriteHV turns by #361's sine (#401) |
-| polygon | 17 | 14 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy) | slNearClipFlag, slSetAmbient and slSetFlatColor; lit and depth faces in a model of several faces wait for the judge (#508) |
+| polygon | 17 | 15 (slWindow, slZdspLevel, slPerspective, slLight, slSetDepthLimit, slSetDepthTbl, slPutPolygon, slPutPolygonS, slPutPolygonX, slDispPolygon, slInitGouraud, slSetGouraudTbl, slSetGouraudColor, slGouraudTblCopy, slNearClipFlag) | slSetAmbient and slSetFlatColor; a lit face with a texture in CL64Bnk and CL128Bnk isn't measured (`//?`, #508) |
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
 | cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
@@ -553,10 +553,11 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     cases as it counts them (with polygon.md's own quads, #507 and #508), 260,625 words of 20,812 commands (each
     line's command in 4 frames, the words it keeps from SpriteBuf included, #511), 25,581 colors in their order,
     50,731 values returned and 7,519 ENDs (native, 08-12-2026, #526); on the PC also the SHA-256 of `list_turns.txt`'s 65535 angles (#401),
-    which the native leaves out for its time (millions of calls by halving). Its controls include slDispSpriteHV passing liblayer2d's
+    which the native leaves out for its time (millions of calls by halving). Since 25-12-2026 it also replays the lit
+    faces with a texture (#508), the depth's levels below its step (#626), the points far out and slNearClipFlag
+    (#386), 7246 cases and 42,532 commands on the PC. Its controls include slDispSpriteHV passing liblayer2d's
     default corners, and slDispSpriteHV without its exception on the size (#577), each failing in `list_turns.txt`. Left out, each counted by its reason when it runs:
-    36 polygons with a point more than 512 dots out, one
-    model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
+    one model with several colors (2 scenarios), the lists when quads pass MaxVertices (6 scenarios) and after a
     SortListSize overflow (2 frames), the 5 scenarios that stop SGL's program, how many bytes SGL writes in its own
     buffers (21 lines).
   - **peripheral** (`smpc.c`, `peripheral.c`, #932): the ten port functions are Janus's `smpc/port.h`, and

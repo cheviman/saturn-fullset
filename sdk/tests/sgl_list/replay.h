@@ -124,6 +124,9 @@ void replay_vram_fill(uint32_t first, uint32_t last, uint16_t value);
  * other one value. */
 void replay_vram_words(uint32_t first, uint32_t last, uint16_t value, uint32_t count, const uint32_t (*listed)[2]);
 
+/* A model's matrix, slTranslate(x, y, z) and slRotX(angle) after the unit one, as slGetMatrix gives it. */
+void replay_matrix_turned(FIXED *matrix, FIXED x, FIXED y, FIXED z, ANGLE angle);
+
 /* The quad of P and L, with this color: its own model (P), or the same one for every color (L). */
 PDATA *replay_quad(uint32_t color);
 

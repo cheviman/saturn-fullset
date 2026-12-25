@@ -4,7 +4,8 @@
  *                  mic3d/model_draw.h states, walked face by face
  *    Version:      0.6.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.6.0: a lit face with a texture, #508, and a depth cue's last key, #626)
+ *    Modified:     25-12-2026 (0.6.0: a lit face with a texture, #508, a depth cue's last key, #626, and the faces from
+ *                  points already placed, model_faces_draw, and a point's least z, #386)
  *                  24-12-2026 (0.5.0: the points' levels and the faces' Gouraud tables, model_gouraud_t, #933)
  *                  22-12-2026 (0.4.0: the rotation given transposed, turned back once a model, #670)
  *                  21-12-2026 (0.3.1: the divider works while the points' x and y are turned, #928)
@@ -87,8 +88,15 @@ _points_place(const model_t *model, const model_view_t *view, const fix16_mat43_
 
 	// math3d_view_point_project's division and products, z first: the divider works the scale out, 39 cycles (SH7604
 	// hardware manual, section 10.3, p. 293), while the CPU turns x and y (#928).
+	// No least z is the least number, which no z is under.
+	const fix16_t least_z = (view->least_z != 0) ? view->least_z : INT32_MIN;
+
 	for (; point != end; point++, from++) {
-		const fix16_t z = _row_place(&matrix->rotation.row[2], matrix->translation.z, from);
+		fix16_t z = _row_place(&matrix->rotation.row[2], matrix->translation.z, from);
+
+		if (z < least_z) {
+			z = least_z;
+		}
 
 		cpu_divu_fix16_set(distance, z);
 
@@ -180,8 +188,9 @@ _cue_grda(uint16_t key, const model_depth_cue_t *cue)
 	return render_depth_shift_grda(key, cue->near, cue->range_log2, cue->levels_log2, cue->table);
 }
 
-void
-model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)
+// model_faces_draw through _rows_matrix's matrix.
+static void
+_faces_draw(const model_t *model, const model_view_t *view, const model_list_t *list, const fix16_mat43_t *matrix)
 {
 	const model_attribute_layout_t * const layout = model->layout;
 	const model_point_t * const placed = view->placed;
@@ -190,10 +199,6 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 	bool drawn = false;
 	uint16_t key = 0;
 	fix16_t depth = 0;
-	fix16_mat43_t turned;
-	const fix16_mat43_t * const matrix = _rows_matrix(view, &turned);
-
-	_points_place(model, view, matrix);
 
 	for (uint32_t k = 0; k < model->faces_count; k++) {
 		const model_face_t * const face = (const model_face_t *)(const void *)_record(model->faces, k,
@@ -288,4 +293,22 @@ model_draw(const model_t *model, const model_view_t *view, const model_list_t *l
 			list->put(list->list, command);
 		}
 	}
+}
+
+void
+model_faces_draw(const model_t *model, const model_view_t *view, const model_list_t *list)
+{
+	fix16_mat43_t turned;
+
+	_faces_draw(model, view, list, _rows_matrix(view, &turned));
+}
+
+void
+model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)
+{
+	fix16_mat43_t turned;
+	const fix16_mat43_t * const matrix = _rows_matrix(view, &turned);
+
+	_points_place(model, view, matrix);
+	_faces_draw(model, view, list, matrix);
 }

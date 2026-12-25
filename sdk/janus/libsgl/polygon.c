@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.10.1
+ *    Version:      0.11.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -29,6 +29,7 @@
  *                  24-12-2026 (0.9.2: slGouraudTblCopy by the SCU's DMA, #933)
  *                  25-12-2026 (0.10.0: a lit face with a texture, by slInitSystem's 32 greys, #508)
  *                  25-12-2026 (0.10.1: slSetDepthLimit's last key with depth below step, #626)
+ *                  25-12-2026 (0.11.0: the points far out brought closer, and slNearClipFlag, #386)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -36,9 +37,10 @@
  *    and their layouts handed to model_draw as they are (a POLYGON is a model_face_t, an ATTR's fields where
  *    _sgl_attribute_layout says, a TEXTURE's CGadr and HVsize), its work area (Pbuffer for the points, SpriteBuf's
  *    entries through list.c), and its choices among model_draw's options, each with the measurement that chose it.
- *    No difference against spec/ is left to mark as an SGL exception: every rule polygon.md states is one of
- *    model_draw's options. The one SGL exception of a face's command, the corner put first with all four outside the
- *    window, is list.c's (_sgl_list_corners_turn), called for each face as model_draw's put.
+ *    Every rule polygon.md states of a face is one of model_draw's options but two, which are SGL exceptions: the
+ *    points far out, moved between placing the points and drawing the faces (_sgl_point_bring), and the corner put
+ *    first with all four outside the window, list.c's (_sgl_list_corners_turn), called for each face as model_draw's
+ *    put.
  *
  *    A face's plane is ATTR's flag: Single_Plane 0 and Dual_Plane 1 (interface.json), and only its bit 0 counts
  *    (polygon.md, "The ATTR's flag").
@@ -79,9 +81,8 @@
  *    - slPutPolygonX's faces with UseGouraud get their colours in the program's table: model_draw's model_gouraud_t
  *      (slInitGouraud, below).
  *    - slDispPolygon's second argument 0 gives every face the first ATTR: model_t's attribute_bytes 0.
- *    //? A point further than 512 dots from the center isn't brought closer, as SGL does by a rule spec/ doesn't
- *    have. //? A point at z 0 or behind the eye in a face that is drawn isn't measured: it is divided like the
- *    others.
+ *    - A point nearer than a quarter of the near plane, or behind the eye, is taken at that z (SGL_LEAST_Z_SHIFT):
+ *      model_draw's least_z.
  */
 
 #include <stddef.h>
@@ -135,6 +136,18 @@ _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gou
  * //? What an earlier frame changes in what is drawn nearer than the near plane isn't known (polygon.md,
  * slNearClipFlag, #818): here a face is drawn or not by the frame it is drawn in alone. */
 #define SGL_NEAR_CLIP_SHIFT	1
+
+/* The least z a point is taken at, the near plane shifted right by this: 20.0 after slInitSystem. Read from
+ * records/near_clip.txt (#250): the 150 quads 120 units wide and 240 high, turned so that one edge passes the near plane
+ * and, in most, the eye, have that edge's corners where a z of 20.0 puts them whatever theirs is (z 60, 80 and 100 give
+ * (-440, -586) and (520, -586)), and their keys take it as 20.0 too: the quad at z 60 turned 2400H is drawn, its mean
+ * past 80 with the two near corners at 20.0 and not with their own. The points far out are brought closer after it.
+ * polygon.md doesn't state it (its "What a vertex behind the viewer gives" is a //?), so this is this file's reading of
+ * its record. //? Whether 20.0 is a quarter of the near plane or an eighth of the screen's distance at level 1 is read
+ * from records/list_near_levels.txt, whose quads nearer than 20.0 at levels 3 to 7 keep their own z; a level
+ * other than 1 with a point nearer than the least z in a face that is drawn isn't measured, nor a near plane with a
+ * fraction, nor slDispPolygon's, whose points have no projection to limit. */
+#define SGL_LEAST_Z_SHIFT	2
 
 /* slLight's rule (polygon.md 0.3.5, slLight, "The rule", #386, #546) is libmic3d's model_draw light
  * (light_level_turned_color, light_level_color): the face's normal turned by the matrix as the front test turns it,
@@ -290,6 +303,69 @@ _sgl_gouraud_frame_start(void)
 	}
 }
 
+/* SGL exception: slPutPolygon brings a point more than SGL_REACH dots from the center, across or down, closer to it
+ * (polygon.md, "Points very far out", #386), each point by itself; ours leaves it where the projection puts it. The
+ * result is near the edge of the SGL_REACH dots and its direction from the center changes a little, which no fact of the
+ * hardware's asks for: the VDP1 clips the part itself. In records/list_corners_far.txt it changes 4267 of the 4400
+ * points. slNearClipFlag(0) turns it off, and slDispPolygon doesn't do it.
+ *
+ * P is the point divided by 2 to the s, rounded down, s made in four parts, each the least that will do after the ones
+ * before it: x at SGL_REACH or less, y the same, x at -SGL_REACH or more (this part even), y the same. The point
+ * becomes 2P if it is inside, P if not, and then P/2, P/4 and P/8, rounded down, are added in that order, each one only
+ * if the sum stays inside. //? Points past about 10000 dots across or 2600 down aren't measured: the same rule. */
+#define SGL_REACH		512
+#define SGL_BRING_PARTS		3	/* P/2, P/4 and P/8 */
+
+static bool _sgl_bring = true;	/* slNearClipFlag's, 1 at the start (polygon.md) */
+
+static bool
+_sgl_inside_reach(int32_t x, int32_t y)
+{
+	return (x >= -SGL_REACH) && (x <= SGL_REACH) && (y >= -SGL_REACH) && (y <= SGL_REACH);
+}
+
+static void
+_sgl_point_bring(model_point_t *point)
+{
+	int32_t x = point->x;
+	int32_t y = point->y;
+
+	if (_sgl_inside_reach(x, y)) {
+		return;
+	}
+	while (x > SGL_REACH) {
+		x >>= 1;
+		y >>= 1;
+	}
+	while (y > SGL_REACH) {
+		x >>= 1;
+		y >>= 1;
+	}
+	while (x < -SGL_REACH) {
+		x >>= 2;
+		y >>= 2;
+	}
+	while (y < -SGL_REACH) {
+		x >>= 1;
+		y >>= 1;
+	}
+
+	const bool twice = _sgl_inside_reach(2 * x, 2 * y);
+	int32_t out_x = twice ? (2 * x) : x;
+	int32_t out_y = twice ? (2 * y) : y;
+
+	for (uint32_t k = 0; k < SGL_BRING_PARTS; k++) {
+		x >>= 1;
+		y >>= 1;
+		if (_sgl_inside_reach(out_x + x, out_y + y)) {
+			out_x += x;
+			out_y += y;
+		}
+	}
+	point->x = (int16_t)out_x;
+	point->y = (int16_t)out_y;
+}
+
 static void
 _sgl_model_draw(sgl_model_t *kept)
 {
@@ -342,7 +418,8 @@ _sgl_model_draw(sgl_model_t *kept)
 		.light_tables = SGL_LIGHT_TABLES,
 		.depth_cue = &depth_cue,
 		.gouraud = kept->shaded ? &_sgl_gouraud : NULL,
-		.placed = (model_point_t *)(uintptr_t)Pbuffer
+		.placed = (model_point_t *)(uintptr_t)Pbuffer,
+		.least_z = kept->near >> SGL_LEAST_Z_SHIFT
 	};
 	const model_list_t list = {
 		.take = _sgl_face_take,
@@ -355,7 +432,23 @@ _sgl_model_draw(sgl_model_t *kept)
 		_sgl_gouraud.light = SGL_AS_VEC3(_sgl_lights[_sgl_list_model_index(kept)]);
 	}
 
-	model_draw(&model, &view, &list);
+	model_points_place(&model, &view);
+	/* //? The flag is read here, when the model is drawn: it was the same from the call on in every case measured. */
+	if (kept->perspective && _sgl_bring) {
+		for (uint32_t k = 0; k < model.points_count; k++) {
+			_sgl_point_bring(&view.placed[k]);
+		}
+	}
+	model_faces_draw(&model, &view, &list);
+}
+
+/* Whether slPutPolygon's points far out are brought closer (_sgl_point_bring): 1, as SGL starts, or 0 (polygon.md,
+ * slNearClipFlag, #386, #250). It changes nothing of which faces are drawn (records/near_clip.txt, 626 quads).
+ * //? Other values than 0 and 1 aren't measured: as 1. */
+void
+slNearClipFlag(uint32_t flag)
+{
+	_sgl_bring = (flag != 0);
 }
 
 /* The light's direction for UseLight faces, in the program's axes, kept as it is given: SGL keeps it negated, the
