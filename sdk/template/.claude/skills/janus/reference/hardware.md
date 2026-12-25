@@ -127,13 +127,18 @@ RAM). QOA is decoded by libcodec (`LIBRARIES codec`); `RATE` and `CHANNELS` over
   there. `scsp_sound_init` stops it, and so does `scsp_init`, the start for a program with a 68000 program of its own
   (`saturn_add_m68k_program`) or that writes the SCSP's registers itself (`scsp/slot.h`, `scsp/control.h`): call one of
   them before anything goes into sound RAM. `scsp_dsp_stop` does only that, for a program that loads a DSP program of its
-  own and takes it out again. A program that sends SNDOFF by itself and calls none of the three has the BIOS's still
+  own (`scsp_dsp_program_load`, below) and takes it out again. A program that sends SNDOFF by itself and calls none of the three has the BIOS's still
   running. How it shows: [debugging.md](debugging.md).
 
 **The CD's sound reaches neither CPU**: an audio track goes from the CD block straight to the SCSP. For its level
 (bars, lights, a game that follows its music) `scsp_cd_level_start` (`scsp/cd_level.h`) has the DSP measure it, each
 channel whole and up to 10 bands, and `scsp_cd_level_get` reads it: no sound RAM and no 68000 time, but the DSP runs no
 other program meanwhile.
+
+**An effect on the slots' sound** (an echo, a reverberation) is a DSP program of the program's own (`scsp/dsp.h`):
+`scsp_sound_dsp_ring_take` gives its ring buffer sound RAM (before the samples), `scsp_dsp_program_load` loads its words, and
+`scsp_sound_dsp_send_set` and `scsp_sound_dsp_return_set` say how much of each slot goes in and how loud it comes out: without
+both nothing is heard. The DSP runs one program, and the last one started has it: the CD's level or the effect.
 
 A slot plays a sample at any rate from 44100 / 256 Hz to its own 44,100 Hz (OCT and FNS, ST-077-R2 p. 73), so a sample
 needs only the rate its content uses: half the rate is half the sound RAM. `RATE auto` finds it at build time

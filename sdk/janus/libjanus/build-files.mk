@@ -208,10 +208,12 @@ LIB_SRCS+= \
 	\
 	scu/bus/b/scsp/scsp_cd_level.c \
 	scu/bus/b/scsp/scsp_dsp.c \
+	scu/bus/b/scsp/scsp_dsp_program.c \
 	scu/bus/b/scsp/scsp_feed.c \
 	scu/bus/b/scsp/scsp_pcm.c \
 	scu/bus/b/scsp/scsp_init.c \
 	scu/bus/b/scsp/scsp_sound.c \
+	scu/bus/b/scsp/scsp_sound_dsp.c \
 	\
 	scu/bus/b/vdp/vdp-internal.c \
 	scu/bus/b/vdp/vdp1_cmdt.c \
@@ -433,7 +435,8 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/b/scsp/scsp/:map.h:janus/scsp/ \
 	./scu/bus/b/scsp/scsp/:slot.h:janus/scsp/ \
 	./scu/bus/b/scsp/scsp/:cd_level.h:janus/scsp/ \
-	./scu/bus/b/scsp/scsp/:control.h:janus/scsp/
+	./scu/bus/b/scsp/scsp/:control.h:janus/scsp/ \
+	./scu/bus/b/scsp/scsp/:dsp.h:janus/scsp/
 
 INSTALL_HEADER_FILES+= \
 	./scu/bus/b/vdp/:vdp.h:janus/ \

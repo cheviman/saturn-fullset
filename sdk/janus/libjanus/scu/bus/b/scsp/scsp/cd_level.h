@@ -1,9 +1,9 @@
 /**
  *    Name:         cd_level.h
  *    Description:  The level of the CD's sound, whole and by bands, measured by the SCSP's DSP (#1005)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: a band of one side's sound, #935)
+ *    Modified:     25-12-2026 (0.2.1: beside scsp/dsp.h, #1019); 24-12-2026 (0.2.0: a band of one side's sound, #935)
  *    Author:       Sebastian Toyos
  *
  *    The CD block sends a playing audio track straight to the SCSP, and only the SCSP's DSP can read it: its external
@@ -13,11 +13,12 @@
  *    What it costs:
  *      - The DSP: SCSP_CD_LEVEL_STEPS(bands) of its 128 steps, 15 for the whole level and 11 a band,
  *        and one more for each side a band takes alone. It runs one program,
- *        so while this one runs there is no other: no effect on the slots' sound.
+ *        so while this one runs there is no other: no effect on the slots' sound. The one started last has it: this
+ *        takes an effect of the program's out (scsp/dsp.h), and loading one takes this out, whose outputs aren't levels.
  *      - Sound RAM: none, and no access to it once started. The 68000: nothing, driver or not.
  *      - The SH-2: scsp_cd_level_start() once, and a read of a word a level in scsp_cd_level_get().
  *      - EFREG 0 to 1 + bands. The DAC plays an EFREG at the EFSDL of the slot of its number (p. 86-87), which is 0
- *        with Janus's driver: a program that writes EFSDL itself (scsp/slot.h) leaves those slots' at 0.
+ *        with Janus's driver: a program that sets it (scsp_sound_dsp_return_set(), or scsp/slot.h) puts those back at 0.
  *    A program that doesn't call it links none of it.
  */
 
