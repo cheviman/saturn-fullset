@@ -2398,6 +2398,20 @@ extern bool slPutPolygonS(PDATA *);
  */
 extern void slPutPolygonX(XPDATA *, FIXED *);
 /**
+ * Gives a pseudorandom number from 0 to 1.0, both ends in, by the generator libsgl's draw list and slSynch step too, so
+ * the row a program gets depends on how many slSynch it makes: libgamemath's lcg_unit_next (the C standard's multiplier
+ * and increment, 32 bits).
+ *
+ * @return The number, a 16.16 fixed-point value from 0 to 00010000H.
+ *
+ * ### Example
+ * @code{.c}
+ * // 0 to 9, and 10 when slRandom gives 1.0
+ * int32_t number = (slRandom() * 10) >> 16;
+ * @endcode
+ */
+extern FIXED slRandom(void);
+/**
  * Asks for an SMPC command, by enum SmpcCommand. With the INTBACK going on, SMPC_NO_WAIT sends it before the next
  * frame's INTBACK (Janus's smpc_smc_queue) and SMPC_WAIT is refused; after slIntBackCancel it is sent during the call.
  * SMPC_GETSTS has the next INTBACK bring Smpc_Status too, and SMPC_GETPER starts the INTBACK again after

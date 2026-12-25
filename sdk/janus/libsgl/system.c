@@ -620,8 +620,8 @@ slInitSystem(uint16_t tv, TEXTURE *textures, int8_t frames)
 	first_state_step_t steps[SGL_FIRST_STEPS_MAX];
 
 	first_state_set(steps, _sgl_first_state(tv, steps));
-	/* Five steps of SGL's generator, which slInitSystem doesn't set (sprite.md, "The generator", #509). //? Measured
-	 * with TV_320x224 and a frame count of 1 only; where in the call isn't measured. */
+	/* Five steps of SGL's generator, which slInitSystem doesn't set (sprite.md, "The generator", #509, #774:
+	 * the same five in TV_704x480 and with frame counts of 2 and -1). //? Where in the call isn't measured. */
 	lcg_steps(&_sgl_random, SGL_RANDOM_INIT_STEPS);
 	vdp2_tvmd_display_res_get(&_sgl_system.width, &_sgl_system.height);
 

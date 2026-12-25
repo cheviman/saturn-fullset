@@ -1,9 +1,10 @@
 /**
  *    Name:         lcg.h
  *    Description:  A linear congruential generator modulo 2^32 and the rounded upper half of its state (#509, #484)
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      14-12-2026
- *    Modified:     18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867; an
+ *    Modified:     25-12-2026 (0.2.0: lcg_unit_round and lcg_unit_next, a 16.16 value from 0 to 1.0, #774);
+ *                  18-12-2026 (0.1.1: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  14-12-2026
  *    Author:       Sebastian Toyos
@@ -120,6 +121,48 @@ static inline uint16_t
 lcg_next(lcg_t *lcg)
 {
     const uint16_t value = lcg_high_round(lcg->state);
+
+    lcg_step(lcg);
+
+    return value;
+}
+
+/// @brief A state's upper 16 bits rounded to the nearest with the carry kept: a 16.16 fixed-point value (fix16_t's
+/// format) from 0 to 1.0, both ends included. lcg_high_round() gives 0 where this one gives 1.0 (00010000H), from
+/// S = FFFF8000H on.
+///
+/// @param state The state.
+///
+/// @return The value, 0 to 00010000H.
+///
+/// ### Example
+/// @code{.c}
+/// lcg_t lcg = { .state = 0, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
+/// lcg_steps(&lcg, 100);
+/// uint32_t value = lcg_unit_round(lcg.state);
+/// @endcode
+static inline uint32_t
+lcg_unit_round(uint32_t state)
+{
+    /* The sum of the 32 bits and 8000H carries where the lower half's top bit is 1 */
+    return (state >> 16) + ((state >> 15) & 1);
+}
+
+/// @brief The value of the state the generator has, from 0 to 1.0 (lcg_unit_round), then one step.
+///
+/// @param lcg The generator.
+///
+/// @return The 16.16 value of the state before the step.
+///
+/// ### Example
+/// @code{.c}
+/// lcg_t lcg = { .state = 1, .multiplier = LCG_ISO_C_MULTIPLIER, .increment = LCG_ISO_C_INCREMENT };
+/// uint32_t value = lcg_unit_next(&lcg); // times a fix16_t range, a number in it
+/// @endcode
+static inline uint32_t
+lcg_unit_next(lcg_t *lcg)
+{
+    const uint32_t value = lcg_unit_round(lcg->state);
 
     lcg_step(lcg);
 
