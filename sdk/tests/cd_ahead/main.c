@@ -4,9 +4,9 @@
  *                  in pieces with cd_block_ahead_read() and fread(), timed, and then with everything else that uses the
  *                  CD block in the middle: another read, the program's own Play, its own partition, a pause, a file
  *                  opened, a background read, cd_block_init(). Every byte is checked against the file's pattern.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     25-12-2026 (0.1.1: the screen on, for a console's run)
  *    Author:       Sebastian Toyos
  *
  *    The controls: CD_AHEAD_PLAIN reads the pieces with cd_block_sectors_read(), a Play each, as before #1023;
@@ -26,7 +26,7 @@
 
 #include "cd_ahead_test.h"
 
-#define VERSION			"cd_ahead 0.1.0 (#1023)"
+#define VERSION			"cd_ahead 0.1.1 (#1023)"
 
 #define PIECE_BYTES		(CA_PIECE * CA_SECTOR_BYTES)
 
@@ -305,6 +305,15 @@ _pieces(uint32_t number)
 		ok = _between(number, piece) && ok;
 	}
 	_case_end(number, ok, &perf);
+}
+
+// The screen on, for a console's photo of the lines: the emulator's are read from the SCI.
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x1FFFE), RGB1555(1, 0, 0, 8));
+	vdp2_tvmd_display_set();
 }
 
 void
