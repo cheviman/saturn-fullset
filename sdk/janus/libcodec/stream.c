@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.8.0: a sound changed for another with no silence, codec_stream_change, #1029;
+ *    Modified:     25-12-2026 (0.8.1: stereo in a window of 4 sectors makes up each frame's wait, #1026);
+ *                  24-12-2026 (0.8.0: a sound changed for another with no silence, codec_stream_change, #1029;
  *                  0.7.0: each sound's buffers are the program's choice, CODEC_STREAM_BUFFERS, #1026);
  *                  22-12-2026 (0.6.0: the decoding into a feed moved to qoa_feed.c, the same behaviour, #400);
  *                  22-12-2026 (0.5.0: the drive's side moved to drive.c, the same behaviour; a play is refused while a
@@ -58,8 +59,12 @@
 // The file's sector in a window slot's record, and a frame's number in bad_where: 16 bits each.
 #define COUNT_MASK		0xFFFFUL
 
-// The feed has had a delay when it has this much room: the next pieces are twice as large.
+// The feed has had a delay when it has this much room: the next pieces are twice as large. A window with no room for a
+// second frame beside the one being decoded (stereo in 4 sectors, CODEC_STREAM_BUFFERS()) leaves an update or two of each
+// frame with nothing to decode, and pieces of what plays between two updates never make that up: the feed went on a block
+// short, and a stall it has the time for ran it out (#1026). There one block of room is a delay already.
 #define BEHIND_SAMPLES		(2 * BLOCK_SAMPLES)
+#define BEHIND_SAMPLES_SMALL	BLOCK_SAMPLES
 // What is decoded before the sound starts: half the feed, and at least the two blocks its slots need clear of the
 // writer (scsp/sound.h) and one more to write in.
 #define START_BLOCKS_MIN	3
@@ -359,8 +364,9 @@ _frame_close(void *owner)
 static uint32_t
 _slices_wanted(sound_t *s)
 {
+	const bool small = 2 * _frame_size(&s->file.info, 0) > s->window_size - SECTOR_SIZE;
 	const bool more = s->state == CODEC_STREAM_STARTING || s->config.workers != CPU_JOB_MASTER ||
-	    scsp_sound_feed_room_get(&s->feed) >= BEHIND_SAMPLES;
+	    scsp_sound_feed_room_get(&s->feed) >= (small ? BEHIND_SAMPLES_SMALL : BEHIND_SAMPLES);
 
 	return __qoa_feed_slices(s->file.info.rate, s->config.updates, more);
 }

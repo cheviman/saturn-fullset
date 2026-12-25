@@ -609,6 +609,12 @@ project by itself, and only lists the other entries of Changed and Removed.
   still in time and wrote it up to 76 dots later, past the VDP1's look at it. It is written within 44 now (#1035).
 - libsgl: `SND_GetAnlHzVl` gives the low notes in `high` and the high ones in `low`, as SGL's; the levels fall in silence as fast as
   SGL's, and stay as they were after `SND_StopVlAnl` (#1052).
+- libcodec: a streamed stereo sound with a window of 4 sectors (`CODEC_STREAM_BUFFERS`) keeps the feed as full as with 8: it
+  went on a block (93 ms) short, and a program late by 0.4 s could hear a silence (#1026).
+- `cpu_dmac_memset` writes every byte of a count that isn't a multiple of 4, and nothing for 0 (#1054).
+- libsgl leaves the master's FRT counting the clock / 128, as SGL does: a program that times itself by FRC reads what it
+  read with SGL. Janus's start takes it as an option (`sys_start_t`'s `frt_clock_div`), and `cpu_frt_clock_div_get` reads
+  it (#1055).
 - `cpu_dmac_transfer` copies every byte of a count that isn't a multiple of 4, and nothing for 0 (#1042).
 - libsgl's slDMACopy purges the whole cache at the call and DMA_ScuMemCopy nothing, as SGL's (#981).
 - libsgl: a V-blank-out that comes during slIntFunction's function runs right after it, and slInitSystem clears the

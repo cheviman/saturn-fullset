@@ -2,9 +2,10 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.5
+ *    Version:      0.1.6
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.1.5: two sounds at once, #487);
+ *    Modified:     25-12-2026 (0.1.6: the late disc's first stall within the feed's time wherever it falls, #1026);
+ *                  22-12-2026 (0.1.5: two sounds at once, #487);
  *                  16-12-2026 (0.1.4: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.1.3: where the first bad header was; 0.1.2: the transfers answered WAIT;
  *                  0.1.1: read_again by its reason, #821);
@@ -68,11 +69,13 @@
 
 // AST_LATE's stages, one after the other, each followed by AST_LATE_AFTER frames. In the first two the program doesn't
 // call codec_stream_update(); in the other two it does, and the drive is held. For the first of each there is enough
-// ahead (stream.h: 464 ms of the feed, 1.8 s of the CD block), and for the second there isn't.
+// ahead (stream.h: some 410 ms of the feed at the least, 1.8 s of the CD block), and for the second there isn't. N
+// frames without an update are N + 1 from one to the next: 23 are 400 ms. 26, 450 ms, ran out or not by where in a block
+// the slot was when they began (#1026).
 #define AST_LATE_STAGES		4
 #define AST_LATE_BEFORE		200
 #define AST_LATE_AFTER		260
-#define AST_LATE_STALL_SHORT	26
+#define AST_LATE_STALL_SHORT	23
 #define AST_LATE_STALL_LONG	90
 #define AST_LATE_HOLD_SHORT	100
 #define AST_LATE_HOLD_LONG	420

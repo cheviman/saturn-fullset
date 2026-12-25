@@ -71,7 +71,8 @@ extern "C" {
 // seek before its first sector comes.
 //
 // The time each buffer gives, for 44.1 kHz stereo (285 kbps, 17.4 sectors a second; a 2x drive reads 150):
-//  - the program may go without calling codec_stream_update() for blocks - 3 blocks of the feed, 464 ms with 8;
+//  - the program may go without calling codec_stream_update() for blocks - 3 blocks of the feed, 464 ms with 8, less
+//    the updates that fill the block the slot has just left, three of a 60th of a second: count on some 410 ms;
 //  - the drive may go without reading for the file, seeks included, as long as the sectors in the CD block last: when
 //    it's asked to read there are about CODEC_STREAM_SECTORS_LOW, 1.8 s, and after it has, about twice that, 3.6 s.
 // From the rates alone, then, and not from what an emulator or a SAROO does: a 2x drive reads the next 32 sectors in

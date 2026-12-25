@@ -17457,6 +17457,14 @@ other half's read (#348). Both found reading the code, neither seen on a console
   - The BIOS leaves the FRT's level at 15 (IPRB 0F00), so Janus's services that run by it (the background CD reads,
     `cpu_perf_init`) go on as before. The DMAC's is 0: a program that asks Janus for a DMAC, DIVU or WDT interrupt on the
     master gives it its level itself (`cpu_dmac_interrupt_priority_set`), as sys/init.h says.
+- **The master's FRT counts the clock / 128 under libsgl, as SGL leaves it, and / 8 in Janus's own start (#1055,
+  25-12-2026).** The start's description has it (`sys_start_t`'s `frt_clock_div`, 0 = / 8), so nothing changes for a
+  program without libsgl. Janus's services that count by FRC take the divisor from TCR, and stay right with it.
+  - What it costs a program on libsgl is the tick: 4.8 us in place of 0.3 for `cpu_perf`, `clock_gettime`, the meter and
+    the CD reads' waits, which round up. One that wants the finer tick calls `cpu_frt_init(CPU_FRT_CLOCK_DIV_8)` after
+    slInitSystem. FRC's turn is 312 ms in place of 19.5.
+  - The slave's stays / 8. //? What SGL leaves in the slave's isn't measured, nor whether SGL writes the master's or
+    leaves what it finds: here slInitSystem writes it, over what the program put before.
 
 ### A disc's files are copied by a list (#1053, 25-12-2026)
 
