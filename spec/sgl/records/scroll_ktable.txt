@@ -951,7 +951,7 @@
 339 FFFF5642 FFFF9494 FFFF614F FFFF5642 0000B6AC 000039E7 000058F0 00008F9D FFFF3FA6 FED612D4 FFF0D289 FF88999A -> FFFD5908 FFFD5908 000163C0 FFFE5250 0002DAB0 00023E74 4D3AADAF 0000F84A FFFD5784
 # Without K_FIX: the matrix, "->", KAst, dKAst and dKAx (A to F are the matrix's), then the coefficient table at the address slKtable gave, read after
 # the call and again two slSynch later; its 512 longwords were filled with 5A5A5A5A before the call (with 1-word coefficients 256 change). The sum is of each longword times its place
-# from 1, kept to 32 bits. The first eight of each run that start after matrix 13 with a random matrix are whole under their line.
+# from 1, kept to 32 bits. Matrices 14 to 21 of the two mode 0001 runs are whole under their line; the other two runs have none.
 ## TV_320x224, mode 0001
 0 00010000 00000000 00000000 00000000 FFFF7CFF FFFF2410 00000000 0000DBF0 FFFF7CFF 0065D696 FF8CE1C3 00000000 -> 01FF001D FFFDB562 00000000; 512 longwords, 36 at 80000000, first 80000000, at 256 00000000, last 00000000, sum 00000000
 1 00001E8C FFFF03AC FFFFE174 FFFF4AFC 00000000 FFFF4AFC 0000B26C 00002B33 FFFF4D94 FFDEE99B FF74F1C8 00000001 -> 08000000 0001D88E 00004FBE; 512 longwords, 512 at 80000000, first 80000000, at 256 80000000, last 80000000, sum 00000000
