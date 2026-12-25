@@ -341,7 +341,7 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
 | peripheral | 11 | 11 | measured (peripheral.md, #250); what push, pull, ext, a mouse's and a gun's x and y hold, SMPC_SETMEM and SMPC_SETTIM are `//?` |
 | cd | 20 | 20 | none; what the five CDC_* return when the CD block doesn't answer isn't measured (`//?`) |
 | print | 2 | 2 | none; slPrint isn't in the interface, so nothing reads slCurColor's palette |
-| sound | 15 | 15 | none; SND_MoveData moves the DSP's effects, which SND_ChgEfct runs, and leaves the data for Sega's driver (`SGL exception:`); the values of SGL's analysis with sound aren't measured (`//?`, #1004), ours are the samples' mean absolute value |
+| sound | 15 | 15 | none; SND_MoveData moves the DSP's effects, which SND_ChgEfct runs, and leaves the data for Sega's driver (`SGL exception:`); the analysis's levels are the mean of every sample, where SGL's follow one in some 700, and its bands are each side's own (`SGL exception:`, #1052) |
 | cinepak | 19 | 19 | none; the sound at another speed (CPK_SetSpeed's third argument) isn't measured and there is none (`//?`) |
 
 - The interface: 198 functions, 97 types, 148 constants, 44 macros, 34 variables, as `interface.json` has
@@ -604,8 +604,12 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     return true, where SGL leaves an address. The rule from level and pan to the registers is the one that gives all of
     the record's values, and which half of a stereo sound is the left one is deduced (`//?`).
     The analysis (SND_StartVlAnl) is Janus's meter in the SCSP's DSP (`scsp/cd_level.h`, #1005), with three bands of each
-    side, 150, 1000 and 5600 Hz, over 16 ms. `py sdk/tests/sgl_level.py <reference>` measures sines of known level and
-    frequency, different in each channel, against the arithmetic; its control never starts the analysis.
+    side, round 150, 1000 and 5600 Hz. As SGL's (snd_analysis.txt): `high` is the band of the low notes and `low` that of
+    the high ones, a level halves every 16 ms in silence, and a stop leaves the levels as they were. Not as SGL's: ours are
+    the mean of every sample and SGL's looks at one in some 700, so with music SGL's jump from update to update and reach
+    higher (11,500 to 16,700 on a track where ours reach 8,200); a meter made for SGL's most comes out lower here.
+    `py sdk/tests/sgl_level.py <reference>` measures sines of known level and frequency, different in each channel, against
+    the arithmetic, and the fall and the stop against SGL's; its control never starts the analysis.
     A DSP effect of the program's own runs (SND_MoveData, SND_ChgEfct, #1019), over Janus's `scsp/dsp.h`. The program gives
     its area map, of which libsgl reads the effects' numbers and the size of the ring buffer's area, which says what runs;
     where they are in sound RAM is Janus's driver's to say, and it takes the ring's area once the first effect runs. How a

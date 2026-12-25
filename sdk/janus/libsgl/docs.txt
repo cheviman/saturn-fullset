@@ -3,9 +3,10 @@
 #	              from libsgl's own code and README: what each is, which of our calls it goes to, its SGL
 #	              exceptions. Nothing here comes from Sega's material (docs/cleanroom.md); a name libsgl has no
 #	              body for says only what its prototype shows.
-#	Version:      0.1.7
+#	Version:      0.1.8
 #	Created:      13-12-2026
-#	Modified:     25-12-2026 (0.1.7: the effects' and the analysis's functions, which libsgl has, #1019);
+#	Modified:     25-12-2026 (0.1.8: the analysis's bands and what a stop leaves, #1052);
+#	              25-12-2026 (0.1.7: the effects' and the analysis's functions, which libsgl has, #1019);
 #	              24-12-2026 (0.1.6: CPK's @return lines, and SND_MoveData without one, as it is void, #44);
 #	              22-12-2026 (0.1.5: the examples declare what they use, as the headers' do since #41);
 #	              21-12-2026 (0.1.4: the ports, slRequestCommand, Smpc_Peripheral, Smpc_Status and six GFS
@@ -1102,13 +1103,13 @@ A type alias for uint8_t, naming a sound area map index.
 A structure holding three SndCdHzVl members: high, mid and low.
 
 @@ SndCdHzSrVl.high
-A member of SndCdHzSrVl of type SndCdHzVl, named high.
+The band of the low notes, round 150 Hz: SGL's name is the other way round.
 
 @@ SndCdHzSrVl.mid
-A member of SndCdHzSrVl of type SndCdHzVl, named mid.
+The band of the middle notes, round 1000 Hz.
 
 @@ SndCdHzSrVl.low
-A member of SndCdHzSrVl of type SndCdHzVl, named low.
+The band of the high notes, round 5600 Hz: SGL's name is the other way round.
 
 @@ SndCdHzVl
 A structure holding two SndCdVlAnl members, left and right.
@@ -1172,7 +1173,7 @@ SndRet result = SND_ChgMap(arg1);
 @endcode
 
 @@ SND_GetAnlHzVl
-Gives the level of the CD's sound in three bands of each side, 0 to 32767, as SND_StartVlAnl's analysis has them now; 0 without it.
+Gives the level of the CD's sound in three bands of each side, 0 to 32767, as SND_StartVlAnl's analysis has them now, or as they were when SND_StopVlAnl stopped it; 0 before the first. As in SGL, high has the low notes and low the high ones.
 
 ### Example
 @code{.c}
@@ -1181,7 +1182,7 @@ SND_GetAnlHzVl(arg1);
 @endcode
 
 @@ SND_GetAnlTlVl
-Gives the level of the CD's sound, the left side's and the right one's, 0 to 32767, as SND_StartVlAnl's analysis has them now; 0 without it.
+Gives the level of the CD's sound, the left side's and the right one's, 0 to 32767, as SND_StartVlAnl's analysis has them now, or as they were when SND_StopVlAnl stopped it; 0 before the first.
 
 ### Example
 @code{.c}
@@ -1250,7 +1251,7 @@ SndRet result = SND_StartVlAnl();
 @endcode
 
 @@ SND_StopVlAnl
-Stops the analysis of the CD's sound, and gives the DSP back to SND_ChgEfct's effect, if there is one.
+Stops the analysis of the CD's sound, and gives the DSP back to SND_ChgEfct's effect, if there is one. The levels stay as they were.
 
 @return 0.
 

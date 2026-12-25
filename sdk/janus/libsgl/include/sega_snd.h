@@ -46,11 +46,11 @@ typedef struct {
 
 /** A structure holding three SndCdHzVl members: high, mid and low. */
 typedef struct {
-	/** A member of SndCdHzSrVl of type SndCdHzVl, named high. */
+	/** The band of the low notes, round 150 Hz: SGL's name is the other way round. */
 	SndCdHzVl high;
-	/** A member of SndCdHzSrVl of type SndCdHzVl, named mid. */
+	/** The band of the middle notes, round 1000 Hz. */
 	SndCdHzVl mid;
-	/** A member of SndCdHzSrVl of type SndCdHzVl, named low. */
+	/** The band of the high notes, round 5600 Hz: SGL's name is the other way round. */
 	SndCdHzVl low;
 } SndCdHzSrVl;
 
@@ -114,8 +114,9 @@ extern SndRet SND_ChgEfct(SndEfctBnkNum);
  */
 extern SndRet SND_ChgMap(SndAreaMap);
 /**
- * Gives the level of the CD's sound in three bands of each side, 0 to 32767, as SND_StartVlAnl's analysis has them now;
- * 0 without it.
+ * Gives the level of the CD's sound in three bands of each side, 0 to 32767, as SND_StartVlAnl's analysis has them now,
+ * or as they were when SND_StopVlAnl stopped it; 0 before the first. As in SGL, high has the low notes and low the high
+ * ones.
  *
  * ### Example
  * @code{.c}
@@ -126,7 +127,7 @@ extern SndRet SND_ChgMap(SndAreaMap);
 extern void SND_GetAnlHzVl(SndCdHzSrVl *);
 /**
  * Gives the level of the CD's sound, the left side's and the right one's, 0 to 32767, as SND_StartVlAnl's analysis has
- * them now; 0 without it.
+ * them now, or as they were when SND_StopVlAnl stopped it; 0 before the first.
  *
  * ### Example
  * @code{.c}
@@ -207,7 +208,8 @@ extern SndRet SND_SetCdDaPan(SndPan, SndPan);
  */
 extern SndRet SND_StartVlAnl(void);
 /**
- * Stops the analysis of the CD's sound, and gives the DSP back to SND_ChgEfct's effect, if there is one.
+ * Stops the analysis of the CD's sound, and gives the DSP back to SND_ChgEfct's effect, if there is one. The levels
+ * stay as they were.
  *
  * @return 0.
  *

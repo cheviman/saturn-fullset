@@ -2874,8 +2874,8 @@ scsp_cd_level_get(&level);           // whenever it wants: level.left, level.rig
 ```
 
 A band is of both channels' mean, or of one with `.side = SCSP_CD_LEVEL_LEFT` or `SCSP_CD_LEVEL_RIGHT` (a DSP step more
-for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, and `tests/sgl_level.py` checks it with sines that
-differ in each channel.
+for each side used); SGL's `SND_GetAnlHzVl` on libsgl is six of them, `high` the low notes' and `low` the high ones' as in
+SGL, and `tests/sgl_level.py` checks it with sines that differ in each channel.
 
 A level is the mean of the samples' absolute values, 0 to 32767: a sine of amplitude A gives 0.637 A whole, the same in a
 band at its frequency, and 0.71 of that or near at the band's edges. It is the track's own, before `scsp_sound_cdda_level_set`.

@@ -1,9 +1,10 @@
 /**
  *    Name:         snd.c
  *    Description:  SGL's sound start and the CD's sound (#935): slInitSound and SND's functions, from spec/sgl/sound.md
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     25-12-2026 (0.3.0: the DSP effects of the program's own, over scsp/dsp.h, #1019);
+ *    Modified:     25-12-2026 (0.4.0: high holds the low notes, and a stop keeps the levels, as SGL's do, #1052);
+ *                  25-12-2026 (0.3.0: the DSP effects of the program's own, over scsp/dsp.h, #1019);
  *                  24-12-2026 (0.2.0: the CD's level, over Janus's scsp/cd_level.h, #1005)
  *    Author:       Sebastian Toyos
  *
@@ -14,9 +15,9 @@
  *
  *    The analysis of the CD's sound is Janus's, whole and by bands, with a DSP program of Janus's own
  *    (scsp/cd_level.h): it needs neither SND_MoveData's data nor SND_ChgEfct's bank. The DSP runs one program, so while
- *    the analysis is on it is the analysis's, and SND_StopVlAnl gives it back to the effect. //? The values SGL's gives with
- *    sound aren't measured (sound.md, #1004): these are Janus's, 0 to 32767, and a program that takes its levels against
- *    a fixed number may draw them longer or shorter than with SGL's.
+ *    the analysis is on it is the analysis's, and SND_StopVlAnl gives it back to the effect. The names,
+ *    the range, the fall in silence and what a stop leaves are SGL's as measured (sound.md, snd_analysis.txt); what stays
+ *    ours, and why, is at LEVEL_TIME and at the bands.
  */
 
 #include <stdbool.h>
@@ -82,9 +83,11 @@ static uint32_t _effect;
 static uint8_t _levels[CHANNELS];
 static uint8_t _pans[CHANNELS];
 
-/* Whether the CD's level is being measured: scsp_cd_level_get() keeps the last ones once it stops, and what SGL's gives
- * then isn't measured (//?, #1004). */
+/* Whether the CD's level is being measured. */
 static bool _level_on;
+/* The levels once the analysis is stopped: SND_StopVlAnl leaves them as they were (sound.md), and the DSP's outputs may be
+ * an effect's from then on. 0 until the first. */
+static scsp_cd_level_t _level_kept;
 
 static uint32_t
 _map_long(const uint8_t *bytes)
@@ -138,6 +141,7 @@ _start(const void *map, uint32_t map_size)
 	/* Which stops the DSP. */
 	scsp_sound_init();
 	_level_on = false;
+	_level_kept = (scsp_cd_level_t){ 0 };
 }
 
 static SndRet
@@ -272,10 +276,22 @@ SND_ChgEfct(SndEfctBnkNum bank)
 	return SND_RETURN_OK;
 }
 
-/* The three bands of each side: low, mid and high. //? SGL's come from a DSP program of Sega's and aren't measured
- * (#1004): these are an octave and a half each round 150, 1000 and 5600 Hz, ours. The time is short to follow the beat:
- * SaturnRingLib says SGL's levels change every 16 ms (srl_sound.hpp). */
-#define LEVEL_TIME		16
+/* The levels' time. SGL's rule is value = (value + |sample|) / 2, some 62.6 times a second (sound.md): a mean of the
+ * samples' absolute values that halves every 16 ms in silence. A mean that halves in 16 ms has a time of 16 / ln 2, 23 ms.
+ *
+ * SGL exception: SGL's looks at one sample in some 700 and ours at every one. The mean is the same, and so is a level that
+ * doesn't change. SGL's jumps from an update to the next with the sample it finds: worked out over SaturnRingLib's
+ * sample01.mp3, its rule reaches 11,500 to 16,700, by which samples those are, and ours 8,200. So a meter drawn against
+ * SGL's most, which that library's sample puts at 14.7k, comes out lower here, and steady. The jumps aren't made
+ * (docs/decisions.md, #1052). */
+#define LEVEL_TIME		23
+
+/* The bands of each side, by their pitch from the lowest up: an octave and a half each, round 150, 1000 and 5600 Hz.
+ *
+ * SGL exception: SGL's are outputs 9 to 11 of the effect the program runs (at SND_StartVlAnl), and both sides are the same:
+ * here they are of a program of Janus's, of each side's own sound. Measured with the effect SaturnRingLib loads, SGL's three
+ * are of low, middle and high notes too: a sine of 40 to 250 Hz is the most in the first, one of 400 to 4000 in the second
+ * and one of 6300 and over in the third. */
 #define LEVEL_BANDS		3
 #define LEVEL_BAND(hertz, of)	{ .centre = (hertz), .width = (hertz) - 1, .side = (of) }
 
@@ -304,6 +320,7 @@ SND_StopVlAnl(void)
 {
 	/* Without an analysis the DSP is the effect's, or a Janus program's. */
 	if (_level_on) {
+		scsp_cd_level_get(&_level_kept);
 		scsp_dsp_stop();
 		_level_on = false;
 		_effect_run();
@@ -314,9 +331,10 @@ SND_StopVlAnl(void)
 static void
 _levels_get(scsp_cd_level_t *level)
 {
-	*level = (scsp_cd_level_t){ 0 };
 	if (_level_on) {
 		scsp_cd_level_get(level);
+	} else {
+		*level = _level_kept;
 	}
 }
 
@@ -336,11 +354,13 @@ SND_GetAnlHzVl(SndCdHzSrVl *levels)
 {
 	scsp_cd_level_t level;
 
+	/* SGL's names are the other way round from the notes': high is the band of the low ones and low that of the high ones
+	 * (sound.md, SND_GetAnlHzVl). */
 	_levels_get(&level);
-	levels->low.left = level.bands[0];
+	levels->high.left = level.bands[0];
 	levels->mid.left = level.bands[1];
-	levels->high.left = level.bands[2];
-	levels->low.right = level.bands[LEVEL_BANDS];
+	levels->low.left = level.bands[2];
+	levels->high.right = level.bands[LEVEL_BANDS];
 	levels->mid.right = level.bands[LEVEL_BANDS + 1];
-	levels->high.right = level.bands[LEVEL_BANDS + 2];
+	levels->low.right = level.bands[LEVEL_BANDS + 2];
 }
