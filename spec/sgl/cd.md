@@ -157,13 +157,15 @@ Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`record
 
 `int32_t GFS_Init(int32_t, void *, GfsDirTbl *)`
 
-Starts GFS and reads the disc's root folder into the table, which becomes the folder in use. `work` is GFS_WORK_SIZE(n) bytes, where n, the first argument, is the number of files it can have open. With n at 4, three could be open at once. It returns how many entries of the folder are in the table: 14 for the root with its "." and "..", and 3 when the table had room for only 3 (the names past the third aren't found). It doesn't change the table's ndir. It can be called again, with the same result. SaturnRingLib takes a result of at most 2 as success.
+Starts GFS and reads the disc's root folder into the table, which becomes the folder in use. `work` is GFS_WORK_SIZE(n) bytes, where n, the first argument, is the number of files it can have open: n open at once, with every n from 1 to 24, and the next GFS_Open gives NULL (#948). GFS_Load needs one of them while it works, so with n open it returns GFS_ERR_NOHNDL (-19), and with 1 in GFS_Init it works while no file is open. A GFS_Load that ends in GFS_ERR_OFS (-15), for a negative `ofs` or one past the end, keeps the one it took, and there is one fewer until GFS_Init is called again. GFS_Init writes the whole GFS_WORK_SIZE(n) bytes. It returns how many entries of the folder are in the table: 14 for the root with its "." and "..", and 3 when the table had room for only 3 (the names past the third aren't found). It doesn't change the table's ndir. It can be called again, with the same result. SaturnRingLib takes a result of at most 2 as success.
 
-Errors: GFS_ERR_OPENMAX (-5) for 0 and for 25 files, and GFS_ERR_ALIGN (-21) for a work address that isn't a multiple of 4.
+Errors: GFS_ERR_OPENMAX (-5) for 0 and for 25 files, GFS_ERR_ALIGN (-21) for a work address that isn't a multiple of 4, and GFS_ERR_CDOPEN (-23) with the drive open.
 
 Measured (#251): native emulator, commit 31809f2a, Sega's GFS (LIBCD.A) linked: [`records/gfs.txt`](records/gfs.txt), one program on a disc of the probe's own files, with every call it made, what it returned and what it wrote; the control is the same binary with the calls off. The rules of the 15 GFS functions, written again from this text, give the record's 17 ids, 16 loads, 18 reads, 16 seeks, 9 byte counts, the 37 positions and end checks after them, the 7 file sizes, the 7 file infos, and the bytes read in the 34 checks of the buffer. They miss when the end comes one sector later, when a read isn't cut at the file's end, when a seek can't go to the end, when a whole number of sectors counts one more, when a name's case doesn't matter, or when a load past the end is an error.
 
-//? Not measured: values from 5 to 24, why one fewer file than n opens, the last n that works (24 or less), the disc missing or another disc in it, and times. Nothing on the console.
+Measured (#948): native emulator, chevoz cad81ca2, Sega's GFS: [`records/gfs3.txt`](records/gfs3.txt): GFS_Init with 1 to 25 in one program, opening the same file until it gives NULL; and one call between GFS_Init(4) and the opens, ten kinds: only the two that return GFS_ERR_OFS leave 3. That is why gfs.txt, which had loaded from -1 before, opened three with 4. The tray was opened with the CD block's command 05H.
+
+//? Not measured: the disc missing or another disc in it, and times. The native's open tray is its own model of the command. Nothing on the console.
 
 ## `GFS_IsEof`
 
@@ -185,7 +187,9 @@ Measured (#251): 16 loads of files in [`records/gfs.txt`](records/gfs.txt) (GFS_
 
 Measured (#251, round 9): native emulator, commit 1129befd, Sega's GFS: [`records/gfs2.txt`](records/gfs2.txt), the part "load", and the program with GFS_Load at 2 mod 4 at its end.
 
-//? Not measured: the time it takes (on the native it is its CD block's, not a drive's).
+With the drive open it returns -23 (GFS_ERR_CDOPEN) and writes nothing, each time it is called; right after such a call so do GFS_NameToId, GFS_Fread and GFS_Tell of a file that was already open, and GFS_Open gives NULL (#948, [`records/gfs3.txt`](records/gfs3.txt)).
+
+//? Not measured: the time it takes (on the native it is its CD block's, not a drive's), and what it returns for a sector that can't be read: the native can't give one. A file whose record points past the end of the disc didn't end the call in about 3080 frames there.
 
 ## `GFS_LoadDir`
 

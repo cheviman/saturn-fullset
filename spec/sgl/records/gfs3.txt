@@ -1,0 +1,81 @@
+# GFS_Init's number of files, and GFS with the drive open (#948)
+# Measured on the native emulator, chevoz cad81ca2 (chevoz_headless.exe, SHA-256 66901a4cb9821b89), BIOS 1.01a (U), with Sega's GFS, TV_320x224.
+# The disc is gfs.txt's. The tray was opened with the CD block's command 05H, sent by the program itself.
+## GFS_Init with 1 to 25: GFS_Open of A5000.BIN until it gives NULL (the work area filled with A5 before each)
+GFS_Init(1) -> 14, open at once 1, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 3336 of 3336
+GFS_Init(2) -> 14, open at once 2, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 3504 of 3504
+GFS_Init(3) -> 14, open at once 3, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 3672 of 3672
+GFS_Init(4) -> 14, open at once 4, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 3840 of 3840
+GFS_Init(5) -> 14, open at once 5, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 4008 of 4008
+GFS_Init(6) -> 14, open at once 6, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 4176 of 4176
+GFS_Init(7) -> 14, open at once 7, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 4344 of 4344
+GFS_Init(8) -> 14, open at once 8, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 4512 of 4512
+GFS_Init(9) -> 14, open at once 9, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 4680 of 4680
+GFS_Init(10) -> 14, open at once 10, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 4848 of 4848
+GFS_Init(11) -> 14, open at once 11, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 5016 of 5016
+GFS_Init(12) -> 14, open at once 12, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 5184 of 5184
+GFS_Init(13) -> 14, open at once 13, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 5352 of 5352
+GFS_Init(14) -> 14, open at once 14, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 5520 of 5520
+GFS_Init(15) -> 14, open at once 15, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 5688 of 5688
+GFS_Init(16) -> 14, open at once 16, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 5856 of 5856
+GFS_Init(17) -> 14, open at once 17, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 6024 of 6024
+GFS_Init(18) -> 14, open at once 18, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 6192 of 6192
+GFS_Init(19) -> 14, open at once 19, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 6360 of 6360
+GFS_Init(20) -> 14, open at once 20, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 6528 of 6528
+GFS_Init(21) -> 14, open at once 21, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 6696 of 6696
+GFS_Init(22) -> 14, open at once 22, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 6864 of 6864
+GFS_Init(23) -> 14, open at once 23, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 7032 of 7032
+GFS_Init(24) -> 14, open at once 24, GFS_Load with them open -> -19, with one closed -> 2048, GFS_Fread of the last -> 2048, work written up to byte 7200 of 7200
+GFS_Init(25) -> -5
+## GFS_Init(4), one call, then GFS_Open until it gives NULL
+nothing -> 0, then open at once 4
+GFS_Load, 5000 bytes -> 5000, then open at once 4
+GFS_Load, ofs -1 -> -15, then open at once 3
+GFS_Load past the end -> -15, then open at once 3
+GFS_Load, size 0 -> 0, then open at once 4
+GFS_Load(-1) -> -10, then open at once 4
+GFS_Load(99) -> -10, then open at once 4
+GFS_Load of a folder -> 2048, then open at once 4
+GFS_Open(-1) -> 0, then open at once 4
+GFS_Open(99) -> 0, then open at once 4
+GFS_Load of an empty file -> 0, then open at once 4
+## the tray open: GFS_Load
+before drive status=00000001
+GFS_Init(4) -> 14
+A5000.BIN -> 2048
+  first bytes:01080F161D242B32
+GFS_Fread before -> 2048
+tray open drive status=00000006
+A5000.BIN -> -23
+  first bytes:5A5A5A5A5A5A5A5A
+again
+A5000.BIN -> -23
+  first bytes:5A5A5A5A5A5A5A5A
+after drive status=00000006
+## the tray open: a file that was open
+before drive status=00000001
+GFS_Init(4) -> 14
+A5000.BIN -> 2048
+  first bytes:01080F161D242B32
+GFS_Fread before -> 2048
+tray open drive status=00000006
+GFS_Fread -> -23
+GFS_Tell -> -23
+GFS_Open NULL
+after drive status=00000006
+## the tray open: GFS_Init
+before drive status=00000001
+GFS_Init(4) -> 14
+A5000.BIN -> 2048
+  first bytes:01080F161D242B32
+GFS_Fread before -> 2048
+tray open drive status=00000006
+GFS_Init -> -23
+GFS_NameToId -> -23
+after drive status=00000006
+## F2049.BIN's record moved to LBA 300000, past the end of a disc of 176 sectors: GFS_Load of it hadn't returned about 3080 frames later
+before drive status=00000001
+GFS_Init(4) -> 14
+A5000.BIN -> 2048
+  first bytes:01080F161D242B32
+GFS_Fread before -> 2048
