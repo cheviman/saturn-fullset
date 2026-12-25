@@ -1964,6 +1964,9 @@ python3 sdk/tests/disc_kit.py --janus <folder> --control missing
 python3 sdk/tests/disc_kit.py --janus <folder> --control changed
 ```
 
+A disc can have hundreds of files in its root: [`tests/disc_many.py`](tests/disc_many.py) builds one of 400, and its kit,
+from a folder with a long path (`python3 sdk/tests/disc_many.py --janus <folder>`).
+
 A 2D game's logic builds with the PC's compiler too and plays there with no window, the buttons from a text file:
 `find_package(Janus COMPONENTS host)` and `saturn_add_host` ([`host/README.md`](host/README.md), #27). It is for
 iterating on the logic, not for judging it. Its check compares gamemath and EMBER TIDE's variables with the Saturn's:

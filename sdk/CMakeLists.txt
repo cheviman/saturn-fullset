@@ -293,6 +293,7 @@ install(FILES
 	cmake/sh2eb-elf.cmake
 	cmake/saturn.cmake
 	cmake/saturn_asset.cmake
+	cmake/saturn_copy.cmake
 	cmake/saturn_text.cmake
 	cmake/saturn_host.cmake
 	cmake/saturn_make_ip.cmake

@@ -468,6 +468,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A disc of some 350 files or more in FILES builds on Windows** (`saturn_add_disc`, #1053): the command that copied them went
+  over the length Windows gives one.
 - **libjanus: a background read no longer costs a frame now and then** (`cd-block/read.h`, #982). The reads' timer
   interrupt is at level 15, as the V blank's, so a tick running as the blank came held its handler past the time VBE is
   read (#977), and the frame buffer change waited a field. A tick now lets the V-blank-in interrupt in. And no sector is begun that the DMAC

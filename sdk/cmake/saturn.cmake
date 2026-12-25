@@ -10,9 +10,9 @@
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.34.0
+# Version:      0.34.1
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -1681,14 +1681,20 @@ function(saturn_add_disc name)
 			list(APPEND _files "${_default}")
 		endif()
 	endforeach()
+	# The root's files are copied by a list, not in the command (#1053): 349 of them in a long path went over the 32,767
+	# characters Windows gives a command line. The list is of this configuration, as the paths in it are.
+	set(_copy "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_copy.cmake")
+	set(_files_list "${_config_out}/${name}.files.txt")
+	list(JOIN _files "\n" _files_text)
+	file(GENERATE OUTPUT "${_files_list}" CONTENT "${_files_text}\n" NEWLINE_STYLE UNIX)
 	add_custom_command(OUTPUT "${_cd_dir}/A.BIN"
 		COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_cd_dir}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_cd_dir}"
 		COMMAND "${CMAKE_COMMAND}" -E copy "${_bin}" "${_cd_dir}/A.BIN"
-		COMMAND "${CMAKE_COMMAND}" -E copy ${_files} "${_cd_dir}"
+		COMMAND "${CMAKE_COMMAND}" "-DLIST=${_files_list}" "-DTO=${_cd_dir}" -P "${_copy}"
 		COMMAND "${CMAKE_COMMAND}" -E copy "${_ip_dir}/IP.BIN" "${_cd_dir}/IP.BIN"
 		${_folder_commands}
-		DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" ${_files} ${_folder_files}
+		DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" "${_files_list}" "${_copy}" ${_files} ${_folder_files}
 		COMMENT "Disc folder of ${name}"
 		VERBATIM)
 
@@ -1809,7 +1815,10 @@ function(saturn_add_disc name)
 		list(REMOVE_ITEM _kit_files ${_player_files})
 		set(_kit_copy "")
 		if(_kit_files)
-			set(_kit_copy COMMAND "${CMAKE_COMMAND}" -E copy ${_kit_files} "${_kit_dir}/cd")
+			set(_kit_list "${_config_out}/${name}.kit_files.txt")
+			list(JOIN _kit_files "\n" _kit_files_text)
+			file(GENERATE OUTPUT "${_kit_list}" CONTENT "${_kit_files_text}\n" NEWLINE_STYLE UNIX)
+			set(_kit_copy COMMAND "${CMAKE_COMMAND}" "-DLIST=${_kit_list}" "-DTO=${_kit_dir}/cd" -P "${_copy}")
 		endif()
 		add_custom_command(OUTPUT "${_kit_dir}/image.txt"
 			COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_kit_dir}"
