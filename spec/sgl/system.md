@@ -159,7 +159,7 @@ The call lasts 6,213,083 master cycles, with 8 V-blank-ins inside it (m224 on th
 
 - **The slave.** ST-169-R1 (CKCHG352, p.30) says the clock change leaves the slave SH-2 off. The SSHOFF and SSHON SGL sends after it are the ones it sends in m224, so it starts the slave again as it does in the 320 modes.
 - **The NMI vector.** The master SH-2's vector table (VBR 06000000, its 128 longwords) read before slInitSystem, right after it and after the 8 frames does not change in m704, the NMI's vector (11) included: the same as in m224 ("The exception vectors" below). //? What the routine does with the NMI during the change is not measured: ST-169-R1 has the master wait for the command's end (p.13 and p.30), and the trace holds chip registers and the SCU's interrupts, not work RAM or the NMI.
-- **The field and the sound.** From the change on, a field lasts 478,660 master cycles (449,204 before it, and in m224). The native's audio, a WAV at 44,100 Hz, holds 221,140 samples over the 300 fields from frame 1200 to 1500 in m704 and 221,141 in m224: 737.13 samples a field in both. At frame 1200, m704's audio holds 792 samples fewer than m224's.
+- **The field and the sound.** From the change on, a field lasts 478,660 master cycles (449,204 before it, and in m224). The native's audio, a WAV at 44,100 Hz, holds 221,140 samples over the 300 fields from frame 1200 to 1500 in m704 and 221,141 in m224: 737.13 samples a field in both. On the console a field of m704 has 735.72 (220,715 samples in 300 fields, and 221,135 in m224; US Model 2, `sdk/tests/sgl_field`, 23-12-2026, #269): the interlaced field is 262.5 lines there, and the native gives it 263 (cheviman/saturn-chevoz#334). At frame 1200, m704's audio holds 792 samples fewer than m224's.
 - **The first VDP2 write (#514's verdict, 08-12-2026).** SGL's first write to a VDP2 register in the call is TVMD with the call's mode and DISP (bit 15) at 0: 01D3 in m704, 18,818 master cycles after MSHON, before the call's next V-blank-in; 0100 in m224, 4,416 after the call's start, before its first V-blank-in. DISP comes on after a V-blank-in (81D3, 8100), and later fields write the same value again. On the native the first field after the change already lasts 478,660 master cycles. (m704 and m224 linked with SGL, native at 165f7f9b, --events from frame 600 to 800; m224 twice, the same cycles; m704 again with the call 53,863 master cycles later: 01D3 at 19,475 after MSHON, the first field 478,659.)
 - **What the change leaves.** At frame 1200 m704's dumps differ from m224's (same native) in 9 bytes of VDP1 VRAM (the table words under "VDP1 VRAM"), 4 of VDP2 VRAM (under "VDP2 VRAM"), and TVMD and SPCTL; color RAM and sound RAM are equal. The SCSP's registers differ in 196 bytes (m704 leaves 4 non-zero), and the SCU DSP's program RAM is zero in m704 where m224 keeps 256 non-zero bytes the BIOS left: the native sets the chips to their power-on values at the clock change (#279). m704's VDP1 VRAM, VDP2 VRAM and color RAM are byte for byte the ones measured on 28-11-2026, before #279: the native's reset clears no memory, so outside its tables m704 keeps the BIOS's bytes there as m224 does. //? ST-169-R1 (CKCHG352, p.30) says VRAM is not retained after the change: what the console leaves in VDP1 VRAM, VDP2 VRAM and color RAM after it is not measured (#439), so a program can't count on the BIOS's bytes there with TV_704x480.
 
@@ -314,6 +314,14 @@ srl_probe has a global constructor, which SaturnRingLib's start file runs after 
 
 //? Not measured: how SGL's start reaches main (a jump or a call), and what happens if main returns.
 
+### The on-chip modules' vectors and levels (#536)
+
+SGL writes none of the master's vector number and level registers: VCRA, VCRB, VCRC, VCRD, VCRWDT, VCRDIV, VCRDMA0, VCRDMA1, IPRA and IPRB keep what the program finds, which is what the BIOS left, and what the program itself writes before slInitSystem. The slave's, read in its own function, are the BIOS's too. A program that needs a vector number or a level reads it or sets it itself.
+
+Measured (#536): native emulator, chevoz cad81ca2, Sega's SGL, BIOS 1.01a (U), TV_320x224: [`records/onchip.txt`](records/onchip.txt): the ten read before slInitSystem, right after it, after 8 frames, after slDMACopy, slDMAWait and slSlaveFunc, and 60 frames later; the slave's inside its function. The control: ten other values written right before slInitSystem, read back then and still there at each of those points.
+
+//? Not measured: the calls that weren't made (the SBL libraries' among them), other resolutions, and what the console's BIOS leaves.
+
 ### The exception vectors (#364)
 
 slInitSystem and the 8 frames after it change none of the 128 longwords of the master SH-2's vector table (VBR 06000000, 06000000 to 060001FF). The CPU's exceptions, vectors 4 to 12 (the address error is 9), stay as the BIOS left them, and so do the interrupts' there.
@@ -428,7 +436,7 @@ Writing it sets the length of the next slSynch by that rule: SynchCount = 4 righ
 
 SGL's copy of VDP2's EXTEN register (offset 0x002, ST-058-R2 16.1): after slInitSystem it held 0000 in every run, and VDP2's EXTEN held the same in the dump. Writing it changes VDP2's register at the next V-blank-in: in v_exten, VDP2_EXTEN = 0x0200 (SaturnRingLib's ExternalSignalEnable), the first write to VDP2's EXTEN after it came 153 master cycles after the first V-blank-in that followed, with 0200, and so did the next 2 (152, 152 cycles after theirs); the dump at frame 1200 holds 0200.
 
-//? Not measured: what EXTEN 0200 (its bit 9) does on the native or the console; the trace shows only the register written.
+0200 is EXLTEN, which lets an outside signal latch the counters: the Stunner's position needs it (peripheral.md, "The entries", #948). //? Nothing on the console.
 
 ## `VDP2_RAMCTL`
 
@@ -624,11 +632,11 @@ The state slInitSystem and the frames leave, for TV_320x224, TV_320x240, TV_320x
 
 `bool slIntBackCancel(void)`
 
-Stops SGL's INTBACK of every frame, and returns 0. From the next frame on SGL writes none of its registers (IREG0 to IREG2 and COMREG), so the peripherals aren't read, slCheckIntBackSet gives 0, the port functions change the ports and slRequestCommand sends its command in the call. It writes no SMPC register itself. Calling it again changes nothing and returns 0 too. slRequestCommand(SMPC_GETPER, SMPC_NO_WAIT) starts INTBACK again: from the next frame on COMREG gets 10, and slCheckIntBackSet gives FFFFFFFF.
+Stops SGL's INTBACK of every frame, and returns 0. From the next frame on SGL writes none of its registers (IREG0 to IREG2 and COMREG), so the peripherals aren't read, slCheckIntBackSet gives 0, the port functions change the ports and slRequestCommand sends its command in the call. It writes no SMPC register itself. Calling it again changes nothing and returns 0 too. slRequestCommand(SMPC_GETPER, SMPC_NO_WAIT), or SMPC_GETSTS (#948), starts INTBACK again: from the next frame on COMREG gets 10, and slCheckIntBackSet gives FFFFFFFF.
 
 Measured (#250): native emulator, commit 31809f2a, Sega's SGL: 4 calls in [`records/smpc_ports.txt`](records/smpc_ports.txt): after each one, the INTBACK of the 3 frames after it, which the same steps without the calls have, doesn't come, nor in any step after it.
 
-//? Not measured: the call with an INTBACK that has already started, and SMPC_GETSTS after it. Nothing on the console.
+//? Not measured: the call with an INTBACK that has already started. Nothing on the console.
 
 ## `slIntFunction`
 

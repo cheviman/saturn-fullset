@@ -1,0 +1,14 @@
+# Who reads a polygon's model, and until when it has to stay (#386)
+# Measured on the native emulator, chevoz cad81ca2, BIOS 1.01a (U), with Sega's SGL (its bytes aren't here), TV_320x224.
+## The reads of one quad's model, slPutPolygon once a frame, by a watchpoint on each processor, one frame
+master: the PDATA's 20 bytes, inside the call, and none of the points, the face or the ATTR. slave: the points, the face and the ATTR
+## With 20 quads called in a row, the same model: its first point's x was read by the master for 10 of them and by the slave for 10, and the ATTR by the slave 20 times, by the master none
+## The model changed after the call: its color and its points' x are 1, 3, 5 ... before the call and 2, 4, 6 ... after it, d turns of a loop later; what the command had (color/x)
+# NB quads of another model are called before it in the frame; the frame ends with slSynch.
+0 before: 0: 2/1, 10: 4/3, 20: 6/5, 40: 8/7, 60: 10/9, 80: 12/11, 100: 14/13, 130: 16/15, 160: 18/17, 200: 20/19, 250: 21/21, 300: 23/23, 400: 25/25, 600: 27/27, 1000: 29/29, 2000: 31/31, 4000: 33/33, 8000: 35/35
+5 before: 0: 1/1, 10: 3/3, 20: 5/5, 40: 7/7, 60: 9/9, 80: 11/11, 100: 13/13, 130: 15/15, 160: 17/17, 200: 19/19, 250: 21/21, 300: 23/23, 400: 25/25, 600: 27/27, 1000: 29/29, 2000: 31/31, 4000: 33/33, 8000: 35/35
+20 before: 0: 2/1, 10: 4/3, 20: 6/5, 40: 8/7, 60: 10/9, 80: 12/11, 100: 14/13, 130: 16/15, 160: 18/17, 200: 20/19, 250: 22/21, 300: 24/23, 400: 26/25, 600: 28/27, 1000: 30/29, 2000: 31/31, 4000: 33/33, 8000: 35/35
+100 before: 0: 2/1, 10: 4/3, 20: 6/5, 40: 8/7, 60: 10/9, 80: 12/11, 100: 14/13, 130: 16/15, 160: 18/17, 200: 20/19, 250: 22/21, 300: 24/23, 400: 26/25, 600: 28/27, 1000: 30/29, 2000: 32/31, 4000: 34/33, 8000: 36/35
+# The same with the two models' ATTRs next to each other (12 bytes each), so in one 16-byte line of the cache; above they are 48 bytes apart
+20 before: 0: 1/1, 10: 3/3, 20: 5/5, 40: 7/7, 60: 9/9, 80: 11/11, 100: 13/13, 130: 15/15, 160: 17/17, 200: 19/19, 250: 21/21, 300: 23/23, 400: 25/25, 600: 27/27, 1000: 29/29, 2000: 31/31, 4000: 33/33, 8000: 35/35
+100 before: 0: 1/1, 10: 3/3, 20: 5/5, 40: 7/7, 60: 9/9, 80: 11/11, 100: 13/13, 130: 15/15, 160: 17/17, 200: 19/19, 250: 21/21, 300: 23/23, 400: 25/25, 600: 27/27, 1000: 29/29, 2000: 31/31, 4000: 33/33, 8000: 35/35

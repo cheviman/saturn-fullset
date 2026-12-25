@@ -108,6 +108,10 @@ Sega's original headers was not checked: the original headers were not read.
     each call writes). #251's are `gfs.txt`, `cdc.txt` (with the CD block's commands), `snd.txt`,
     `pcm.txt` and `cpk.txt` (the movies' SHA-256, how they were made and each picture's CRC-32).
     Each one opens with how its lines are written.
+  - Those of 25-12-2026, on the native of commit cad81ca2: `list_limits_modes.txt` (#849),
+    `depth_near.txt` (#626), `dma_purge.txt` (#981), `scroll_ktable.txt` (#947), `smpc_entries.txt`,
+    `smpc_commands.txt` and `gfs3.txt` (#948), `snd_analysis.txt` and `snd_data.txt` (#1004),
+    `list_corners_far.txt` and `model_read.txt` (#386) and `onchip.txt` (#536).
 
 ## How it is made
 
@@ -178,7 +182,7 @@ and a measurement taken only on the native says so.
   The text alone gives the 544 sprite calls and the 114 orders of `list_sort.txt`; with one bit
   turned over in each line, all 608 lines that hold a command or an order are reported (the other
   50 say "no command"). The native is the one of commit 4eac812. What isn't a rule is `//?`:
-  a polygon's points far off the screen, the list when quads pass `MaxVertices`, and why
+  the list when quads pass `MaxVertices`, and why
   `SpriteBufSize` too small stops the program.
 - **`slDispSpriteHV`'s sine, cosine and rounding (#361)** are exact rules now: the two values in
   all 65535 angles that turn a sprite, and how its corners are rounded, read to 1/65536 (1080
@@ -206,24 +210,21 @@ and a measurement taken only on the native says so.
 
   The other ones have their text and record: `slRparaInitSet`, `slCurRpara`, `slBack1ColSet`'s color
   in VRAM, `slCurColor`, `slTVOn`, `slTVOff`, `slSlaveFunc`, `slIntFunction`, what `slSynch` waits
-  for, and `slNearClipFlag`, whose moved corners aren't a rule yet.
+  for, and `slNearClipFlag`, whose moved corners follow the far points' rule (#386).
 - **When a change is written**: VDP2's registers, in the transfer after V-blank-in (above), but
   slTVOff writes TVMD in the call too. The rotation tables go to VDP2 VRAM in every V-blank. The
   writes of `slBack1ColSet`, `slMakeKtable` and `slPrint` to VDP2 VRAM, and of the port functions to
   the SMPC, are made in the call. `math.md`'s functions are over when they return: their records
   read the matrix, or what they wrote, right after the call.
-- **What #250 still asks for**: a record per argument of the functions whose section has only
-  round 1's calls (`//?` in each one: `slMapNbg2`, `slLight`, `slSetAmbient`, `slSetDepthLimit`,
-  `slSetDepthTbl`, `slSetFlatColor`, `slZdspLevel`, `slPerspective` and some of `math.md`'s). Some
-  sweeps stop partway (a variant SGL doesn't come back from, said in the section), and arguments are
-  changed one at a time.
+- **What #250 left** is each section's `//?`. Some sweeps stop partway (a variant SGL doesn't come
+  back from, said in the section), and arguments are changed one at a time.
 - **The SBL functions and SGL's PCM (#251)**, on the native of commit 31809f2a, with files, CD-DA
   tracks and movies of the probe's own. The sound driver and its area map are Sega's, and only
   where they go is given. Each of the 51 functions has its record:
   - GFS's 15 functions: a model written from the text alone gives the record;
   - CDC's five: the CD block command of each call, in 27 calls;
   - SND's commands, which entry they take, and the CD's level and pan in the SCSP: 27 lines. What the
-    analysis gives with sound isn't measured;
+    analysis gives with sound, SND_MoveData's map and an effect's file came with #1004;
   - CPK's 19: a decoder written from Cinepak's public description and the colors in `cinepak.md`
     gives the 90 pictures of the one-strip and two-strip movies, byte by byte. Pictures of three
     strips come out wrong, and chunks with an odd size stop the program;

@@ -1,0 +1,19 @@
+# The on-chip modules' vector numbers and levels under SGL (#536)
+# Measured on the native emulator, chevoz cad81ca2, BIOS 1.01a (U), with Sega's SGL (its bytes aren't here), TV_320x224.
+# Read by the program (VCRDIV, VCRDMA0, VCRDMA1 and the DMAC's in 32 bits; IPRB's word at FFFFFE60). "=" is the value read before slInitSystem in that program, which the BIOS leaves and
+# isn't given here; anything else is given as read. TIER, SCR and CHCR go with them (SCR's 20 after the frames is the probe's own serial output).
+## the program writes nothing
+right after slInitSystem: VCRA =, VCRB =, VCRC =, VCRD =, VCRWDT =, VCRDIV =, VCRDMA0 =, VCRDMA1 =, IPRA =, IPRB =, TIER =, SCR =, CHCR0 00005A03, CHCR1 00005603, VBR =
+after the 8 frames: VCRA =, VCRB =, VCRC =, VCRD =, VCRWDT =, VCRDIV =, VCRDMA0 =, VCRDMA1 =, IPRA =, IPRB =, TIER =, SCR 20, CHCR0 00005A03, CHCR1 00005603, VBR =
+after slDMACopy, slDMAWait and slSynch: VCRA =, VCRB =, VCRC =, VCRD =, VCRWDT =, VCRDIV =, VCRDMA0 =, VCRDMA1 =, IPRA =, IPRB =, TIER =, SCR 20, CHCR0 00005E03, CHCR1 00005603, VBR =
+the master after slSlaveFunc: VCRA =, VCRB =, VCRC =, VCRD =, VCRWDT =, VCRDIV =, VCRDMA0 =, VCRDMA1 =, IPRA =, IPRB =, TIER =, SCR 20, CHCR0 00005E03, CHCR1 00005603, VBR =
+the slave, in a slSlaveFunc function: the same in both programs, for all of them
+the master 60 frames later: VCRA =, VCRB =, VCRC =, VCRD =, VCRWDT =, VCRDIV =, VCRDMA0 =, VCRDMA1 =, IPRA =, IPRB =, TIER =, SCR 20, CHCR0 00005E03, CHCR1 00005603, VBR =
+## the program writes its own values right before slInitSystem
+the program's own values, read back: VCRA 4142, VCRB 4344, VCRC 4546, VCRD 4700, VCRWDT 4849, VCRDIV 4A, VCRDMA0 4B, VCRDMA1 4C, IPRA 1230, IPRB 0400, TIER =, SCR =, CHCR0 =, CHCR1 =, VBR =
+right after slInitSystem: VCRA 4142, VCRB 4344, VCRC 4546, VCRD 4700, VCRWDT 4849, VCRDIV 4A, VCRDMA0 4B, VCRDMA1 4C, IPRA 1230, IPRB 0400, TIER =, SCR =, CHCR0 00005A03, CHCR1 00005603, VBR =
+after the 8 frames: VCRA 4142, VCRB 4344, VCRC 4546, VCRD 4700, VCRWDT 4849, VCRDIV 4A, VCRDMA0 4B, VCRDMA1 4C, IPRA 1230, IPRB 0400, TIER =, SCR 20, CHCR0 00005A03, CHCR1 00005603, VBR =
+after slDMACopy, slDMAWait and slSynch: VCRA 4142, VCRB 4344, VCRC 4546, VCRD 4700, VCRWDT 4849, VCRDIV 4A, VCRDMA0 4B, VCRDMA1 4C, IPRA 1230, IPRB 0400, TIER =, SCR 20, CHCR0 00005E03, CHCR1 00005603, VBR =
+the master after slSlaveFunc: VCRA 4142, VCRB 4344, VCRC 4546, VCRD 4700, VCRWDT 4849, VCRDIV 4A, VCRDMA0 4B, VCRDMA1 4C, IPRA 1230, IPRB 0400, TIER =, SCR 20, CHCR0 00005E03, CHCR1 00005603, VBR =
+the slave, in a slSlaveFunc function: the same in both programs, for all of them
+the master 60 frames later: VCRA 4142, VCRB 4344, VCRC 4546, VCRD 4700, VCRWDT 4849, VCRDIV 4A, VCRDMA0 4B, VCRDMA1 4C, IPRA 1230, IPRB 0400, TIER =, SCR 20, CHCR0 00005E03, CHCR1 00005603, VBR =
