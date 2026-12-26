@@ -574,6 +574,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_reads.py --cc gcc
    ```
 
+   The test of two planes that read the same characters (#1057), [`tests/planes_shared`](tests/planes_shared): NBG0 and
+   NBG1 over one set of 1,024 tiles of 16x16 dots and 256 colours, two whole VRAM banks of it, each plane with its own
+   map. `planes_shared.py` checks both planes' reads by the manual's rules and every dot of the frame, worked out from
+   `scene.h`. One control has the same sizes with nothing shared, and must stop on the assert that says NBG1's data fits
+   in no bank; the other leaves NBG1's character reads out, and its frame must fail:
+
+   ```
+   py sdk/tests/planes_shared/planes_shared.py build/sdk/tests/planes_shared
+   ```
+
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
    a line, puts the cursor in a column and sends `ESC [ Ps K`, with Ps 0, 1, 2 or none, from column 0 and from
    others. `dbgio_erase.py` reads the cells back and works out the ones left from ECMA-48's EL (8.3.41): 0 erases
@@ -6324,7 +6334,11 @@ answer read from the manual, and so do 1,079 of the combinations, again, with NB
 each of their plans, the one without dbgio's reads must be refused. A timing the CPU has in one half of a VRAM takes
 the other half's read, on the console (#1038): 44 sets carry the answer that gives, one combination in 23 is
 listed again with the CPU in each choice of banks in turn, and every plan that leaves a CPU bank without access at a
-read of the other half, with that timing given to the CPU, must be refused by both for that alone. For every plan, `plane_banks_set` must stop
+read of the other half, with that timing given to the CPU, must be refused by both for that alone. Sets whose screens
+read the same characters (`plane_banks_screen_t.cg_shared`, #1057) are listed too: the shared bytes are counted once, and
+each screen's reads are asked for in every bank they go through, so a plan with one of them taken out of the last bank,
+or moved to another, must be refused. The same sizes with nothing shared carry the refusal they always had.
+For every plan, `plane_banks_set` must stop
 and write nothing when the set is wrong about whether dbgio is started. It needs
 Python 3; `LIBLAYER2D` points it at another copy of the layer:
 

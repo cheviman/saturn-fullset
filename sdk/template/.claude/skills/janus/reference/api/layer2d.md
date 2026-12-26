@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.7
+	Version:      0.1.8
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -92,7 +92,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `PLANE_BANKS_ANY` (0xFF) / `PLANE_BANKS_NONE` (0xFE) — sentinel bank values.
 - `PLANE_BANKS_DBGIO_SCREEN` — 3: NBG3 is dbgio's.
 - `plane_banks_colours_t` — 16, 256, 2048, 32768, 16770000 colours.
-- `plane_banks_screen_t` — on, bitmap, colours, reduction, vcs, sizes, fixed banks.
+- `plane_banks_screen_t` — on, bitmap, colours, reduction, vcs, sizes, fixed banks, `cg_shared`.
+- `PLANE_BANKS_CG_SHARED(n)` — `cg_shared`'s value for a screen that reads NBGn's characters: their bytes count once (0: its own).
 - `plane_banks_screens_t` — four screens, hires, vcs_size/bank, cpu_banks, reserved, dbgio flag.
 - `plane_banks_plan_t` — pn_bank/cg_bank per screen, vcs_bank, cycle patterns.
 - `plane_banks_lack_t` — FED, LACK_SETTING, LACK_DISPLAY, LACK_SPACE, LACK_READS, LACK_CPU, LACK_DBGIO.
