@@ -301,6 +301,8 @@ _timed(uint8_t kernel, volatile void *addr, uint32_t iterations, uint32_t value)
 	return cpu_perf_ticks_get(&perf);
 }
 
+#define BT_STARTS		8
+
 // N and 2N iterations; the difference cancels the call and the counter's own cycles (bus_timing_test.h).
 static void
 _measure_pair(uint8_t kernel, uint8_t area, volatile uint32_t ticks[2])
@@ -310,8 +312,37 @@ _measure_pair(uint8_t kernel, uint8_t area, volatile uint32_t ticks[2])
 		(void)*(volatile uint32_t *)_buffer;
 	}
 
-	ticks[0] = _timed(kernel, _area_addr(area), BT_ITERATIONS, _area_value(area));
-	ticks[1] = _timed(kernel, _area_addr(area), 2 * BT_ITERATIONS, _area_value(area));
+	// One access a round leaves 256 accesses over the difference, and where the run starts against the DRAM's
+	// refresh moves that difference by up to 16 ticks, half a cycle an access, in one build (measured on the native
+	// at 16 starts; the 8-access kernels, 0.2). Those kernels are run at BT_STARTS starts and the median kept.
+	const bool spaced = (kernel == BT_K_WRITE_L_SPACED) || (kernel == BT_K_WRITE_L_S48) ||
+	    (kernel == BT_K_REG_WW_S15) || (kernel == BT_K_REG_WL_S15) ||
+	    (kernel == BT_K_REG_WW_S48) || (kernel == BT_K_REG_WL_S48);
+	const uint32_t starts = spaced ? BT_STARTS : 1;
+	uint32_t n[BT_STARTS];
+	uint32_t n2[BT_STARTS];
+
+	for (uint32_t s = 0; s < starts; s++) {
+		for (volatile uint32_t i = 0; i < s * 7; i++) {
+		}
+
+		const uint32_t first = _timed(kernel, _area_addr(area), BT_ITERATIONS, _area_value(area));
+		const uint32_t second = _timed(kernel, _area_addr(area), 2 * BT_ITERATIONS, _area_value(area));
+
+		// Kept in the order of their difference.
+		uint32_t at = s;
+
+		while ((at > 0) && ((n2[at - 1] - n[at - 1]) > (second - first))) {
+			n[at] = n[at - 1];
+			n2[at] = n2[at - 1];
+			at--;
+		}
+		n[at] = first;
+		n2[at] = second;
+	}
+
+	ticks[0] = n[starts / 2];
+	ticks[1] = n2[starts / 2];
 }
 
 // ---------- The slave ----------
@@ -1130,7 +1161,7 @@ _page_devices(void)
 	}
 
 	// The controls: what the console gave before (cheviman/saturn-chevoz#117's run).
-	dbgio_printf(AT(19, 1) "control HW_WL48: about 2.00");
+	dbgio_printf(AT(19, 1) "HW_WL48 about 2.00; 1 a round: median");
 }
 
 static void
