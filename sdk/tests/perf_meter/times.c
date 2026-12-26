@@ -4,9 +4,10 @@
  *                  load on each SH-2 and for the VDP1. It leaves what the meter said of every frame in VDP2 VRAM,
  *                  and marks that the emulator prints with its own cycles, which sdk/tests/perf_meter.py compares.
  *                  Built with TEST_CONSOLE, the same steps go round with the meter shown, for a console.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.2.2: a mark on each side of every wait, not of each pair, #555);
+ *    Modified:     26-12-2026 (0.2.3: the VDP1's change held for the commit, #1068);
+ *                  24-12-2026 (0.2.2: a mark on each side of every wait, not of each pair, #555);
  *                  08-12-2026 (#29: TEST_CART_WAIT_OFF, the console control with CS0's external wait off)
  *    Author:       Sebastian Toyos
  */
@@ -34,6 +35,10 @@
 // #29's console control: the cartridge read with CS0's external wait off, as 904837ad's dram_cart_init left it.
 #ifndef TEST_CART_WAIT_OFF
 #define TEST_CART_WAIT_OFF	0
+#endif
+// #1068: the change held for the VDP2's commit, with Janus's handler in the sprite draw end's place, over the meter's.
+#ifndef TEST_CHANGE_COMMIT
+#define TEST_CHANGE_COMMIT	0
 #endif
 
 // Each step's frames on a console, about 10 seconds at two fields a frame.
@@ -639,6 +644,9 @@ main(void)
 	_mark(TEST_MARK_COST, TEST_COST_INIT);
 	perf_meter_init(&config);
 	_mark(TEST_MARK_COST, TEST_COST_INIT + TEST_COST_END);
+#if TEST_CHANGE_COMMIT
+	vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT);
+#endif
 
 	_slave_done = 0;
 	cpu_dual_slave_set(_slave_sci_entry);

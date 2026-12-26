@@ -3,7 +3,7 @@
  *    Description:  What perf_meter.c calls of libmeter's copy of vdp_sync.c (#29, janus_vdp_sync.c). Not installed.
  *    Version:      0.1.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     26-12-2026 (__janus_vdp1_sprite_end_calls, #1068)
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,7 @@
 
 #include <sys/cdefs.h>
 
+#include <scu/ic.h>
 #include <vdp1/cmdt.h>
 
 __BEGIN_DECLS
@@ -38,6 +39,10 @@ bool __janus_vdp1_list_ready(void);
 
 // Whether a list was started and the frame buffers haven't changed since.
 bool __janus_vdp1_list_started(void);
+
+// Whether the sprite draw end's vector has Janus's own handler, which vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)
+// puts over the one that was there, and handler is the one it calls.
+bool __janus_vdp1_sprite_end_calls(scu_ic_ihr_t handler);
 
 __END_DECLS
 

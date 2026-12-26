@@ -3,9 +3,10 @@
 #               (times.c) and that show and hide it over a program's own plane, sprites and colours (screen.c).
 #               sdk/tests/perf_meter.py configures it, runs the discs and compares them with the emulator's cycles
 #               and dumps.
-# Version:      0.1.4
+# Version:      0.1.5
 # Created:      30-11-2026
-# Modified:     24-12-2026 (0.1.4: the walks of a page and their control, #605),
+# Modified:     26-12-2026 (0.1.5: the change held for the commit, #1068),
+#               24-12-2026 (0.1.4: the walks of a page and their control, #605),
 #               08-12-2026 (#29: the console disc carries its crash symbols; its wait-off control)
 # Author:       Sebastian Toyos
 
@@ -47,6 +48,8 @@ endfunction()
 # console: the steps go round with the meter shown, and START hides it.
 set(_times times.c "${SATURN_SDK}/tests/frt_perf/loops.sx")
 _disc(perf_meter_times SOUND SOURCES ${_times})
+# The same with the VDP1's change held for the VDP2's commit, for the VDP1's time (#1068).
+_disc(perf_meter_times_commit SOUND SOURCES ${_times} DEFINES TEST_CHANGE_COMMIT=1)
 _disc(perf_meter_times_console SOUND SYMBOLS SOURCES ${_times} DEFINES TEST_CONSOLE=1)
 # And with each memory row walking every heap, as before #605: the meter's self time beside perf_meter_times_console's.
 _disc(perf_meter_times_console_walks SOUND SYMBOLS SOURCES ${_times} meter_walks_all.c DEFINES TEST_CONSOLE=1)
