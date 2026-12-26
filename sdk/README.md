@@ -2390,6 +2390,7 @@ to 14 slots a call, queued whole or not at all, and a long sample may be one of 
 keyed off first, and nothing else starts any of them before the rest.
 
 ```c
+extern scsp_sound_sample_t melody, noise; // loaded
 scsp_sound_part_t parts[2] = {
 	{ .slot = 0, .sample = &melody },
 	{ .slot = 1, .sample = &noise, .play = { .level = 16 } }
@@ -3127,6 +3128,10 @@ and gives them, with what `dram_cart_init()` finds left as it was:
   without it.
 
 ```c
+#include <mm/dram_cart_heap.h>
+
+extern void *level;
+
 dram_cart_init();
 if (dram_cart_heap_saroo_add()) {
 	// 12 MB: every level's music and pictures at once
