@@ -3,9 +3,10 @@
  *    Description:  The performance meter's test (#29): the steps of its program, the marks it leaves for the
  *                  emulator and where it leaves what the meter said. The one source for times.c, screen.c and
  *                  sdk/tests/perf_meter.py, which reads it.
- *    Version:      0.1.2
+ *    Version:      0.1.3
  *    Created:      30-11-2026
- *    Modified:     08-12-2026 (#29: the console control's ASR0)
+ *    Modified:     26-12-2026 (0.1.3: the draw end's mark, #1069);
+ *                  08-12-2026 (#29: the console control's ASR0)
  *    Author:       Sebastian Toyos
  */
 
@@ -23,6 +24,11 @@
 #define TEST_MARK_IRQ_OUT	6
 #define TEST_MARK_COST		7	// a call's cost: the number is which, with TEST_COST_END added at its end
 #define TEST_COST_END		64
+// The sprite draw end, in the program's handler, which the meter's calls once it has read the count (#1069): from the
+// interrupt to it is the most the meter's edge can be late. The kinds above take the three bits, so this one is kind 0
+// with a number, which a 0 written to T0C isn't.
+#define TEST_MARK_DRAW_END	0
+#define TEST_DRAW_END_NUMBER	1
 
 // The slave can't leave one: --events prints the master's cycles for a slave's access. It sends a character on its
 // own SCI before its load and another after it, and --sci-out prints each with the slave's cycles.
@@ -119,6 +125,9 @@
 // no TEMP (as the native once was, #313) a carry between the two reads gives a value 256 ticks low. There can't be
 // one (#853). The reads take less than one turn of FRC.
 #define TEST_TORN_READS		20000
+
+// #1069's control: what the program adds to each of the VDP1's times, 4,000 cycles in ticks of 8.
+#define TEST_VDP1_OFF_TICKS	500
 
 // THE COSTS, each the number of its TEST_MARK_COST. EMPTY is the two marks alone, to take off the others, and LOOP
 // is the control: the NOPS loop, whose cycles are known. They run with the interrupts masked.

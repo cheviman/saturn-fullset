@@ -5,9 +5,10 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.7.0
+Version:      0.7.1
 Created:      30-11-2026
-Modified:     26-12-2026 (0.7.0: the VDP1's time with the change held for the commit, #1068),
+Modified:     26-12-2026 (0.7.1: the sprite draw end's latency from its own handler, #1069),
+              26-12-2026 (0.7.0: the VDP1's time with the change held for the commit, #1068),
               24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
               24-12-2026 (0.5.0: each wait has its own marks, and an interrupt at a wait's edge is measured, #555),
               16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
@@ -49,15 +50,17 @@ same run, from its own pair of marks. So:
 - the frame: 16 + 2 x 2C, as it has two edges;
 - the slave: the same;
 - the VDP1: 16 + 2 x 2C, plus the interrupt's own latency where an interrupt gives the edge (from the instant in
-  the reference to the first mark in its handler).
+  the reference to the first mark in its own handler). The sprite draw end's mark is in the program's handler, which
+  the meter's calls once it has read the count, so the latency holds the meter's read. Until #1069 it was the next V
+  blank's mark, up to a field away, and a wrong time of a short list passed.
 A read of FRC across a carry of its lower byte is 256 ticks low where the FRT has no TEMP register, or where an
 interrupt reads FRC between the two bytes (#313, #837): the program looks for such reads (TEST_TORN_READS), and one
 is a failure (#853).
 The microseconds on the screen are exact: they are the recorded ticks', by the SMPC manual's clock (ST-169-R1 p. 3).
 
 THE COMMIT (#1068). perf_meter_times_commit is the figures disc with VDP1_SYNC_CHANGE_COMMIT, which puts Janus's
-handler in the sprite draw end's vector, over the meter's. Only the VDP1's times are compared: that handler writes no
-mark, so the parts of the master have no reference there. Before the fix every frame with a drawing was unknown.
+handler in the sprite draw end's vector, over the meter's. Only the VDP1's times are compared: that handler's own work
+has no mark, so the parts of the master have no reference there. Before the fix every frame with a drawing was unknown.
 
 THE WALKS (#605). perf_meter_walks counts, in a copy of Janus's tlsf.c, how often one page of the meter walks each heap:
 the three the page shows once each, and Janus's own never. It needs the cartridge, so it takes ram-1m if --cart is none.
@@ -69,6 +72,7 @@ THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names
   whole number of them short;
 - colours: hiding the text doesn't give the program its 16 colours back;
 - shown: the last dump is taken with the text still shown, as A isn't pressed again;
+- vdp1_off: the program adds 4,000 cycles to each of the VDP1's times (#1069);
 - walks: each memory row walks every heap, as before #605.
 
     py sdk/tests/perf_meter.py <repository's build of the sdk> [--control NAME] [--keep FOLDER] [--build-only]
@@ -222,6 +226,11 @@ CONTROLS = {
 		r"FAIL memory COLOUR: the meter's free is \d+, dbgio's, the palette and the program's own \d+$",
 		r"FAIL memory SOUND: the meter's free is \d+ \(not known\), the driver and the samples 0$",
 		r"FAIL memory CART: the meter shows none, and the slot has a cartridge of \d+ bytes$"]),
+	# Each list that ends, the two short ones among them, and by its time: a field's 448,000 cycles in the tolerance would
+	# have six digits.
+	"vdp1_off": ("perf_meter_times_vdp1_off", [
+		r"FAIL vdp1 " + step + r": frame \d+: meter \d+, emulator \d+, tolerance \d{1,4};" for step in
+		("light", "many", "end_only", "automatic")]),
 	"wrong_counter": ("perf_meter_times_wrong_counter", [
 		r"FAIL counter: (\d+) of \1 frames over 65536 ticks are short by whole wraps of FRC$"]),
 	"colours": ("perf_meter_screen_colours", [
@@ -381,14 +390,17 @@ class Reference:
 		self.n = names
 		self.kinds = {names["TEST_MARK_" + k]: k for k in
 			("WAIT_IN", "WAIT_OUT", "UPDATE_IN", "UPDATE_OUT", "IRQ_IN", "IRQ_OUT", "COST")}
+		self.draw_end = (names["TEST_MARK_DRAW_END"] << names["TEST_MARK_SHIFT"]) | names["TEST_DRAW_END_NUMBER"]
 		self.costs = self._costs(events)
 		self.edges = self._edges(events)
-		# Only _edges reads the SCU's mask: the rest looks at what follows an interrupt or a mark.
+		# Only _edges reads the SCU's mask, and only _drawings the draw end's mark, which is on no change of part: the
+		# rest looks at what follows an interrupt or a mark.
 		events = [e for e in events if e[1] != "ims"]
+		self.drawings = self._drawings(events)
+		events = [e for e in events if e[1:] != ("mark", self.draw_end)]
 		first = next(i for i, e in enumerate(events) if e[1] == "mark" and self.kind(e) == "UPDATE_IN")
 		self.all = events
 		self.frames = self._frames(events[first:])
-		self.drawings = self._drawings(events)
 		self.entry_without = self._entry(events[:first])
 		self.entry_with = self._entry(events[first:])
 
@@ -490,11 +502,15 @@ class Reference:
 		automatic, start, start_latency = False, None, 0
 		irq_in = None
 
-		def latency(i, mc):
+		# To the first mark in the interrupt's own handler: each has its own (#1069).
+		def latency(i, mc, own):
 			for e in events[i:i + 400]:
-				if e[1] == "mark" and self.kind(e) == "IRQ_IN":
+				if e[1] == "mark" and own(e):
 					return e[0] - mc
 			return 0
+
+		blank = lambda e: self.kind(e) == "IRQ_IN"
+		draw_end = lambda e: e[2] == self.draw_end
 
 		for i, (mc, kind, value) in enumerate(events):
 			if kind == "ptmr":
@@ -509,13 +525,13 @@ class Reference:
 							"latency": irq_in[1]})
 					automatic, start = False, None
 			elif kind == "irq" and value == VBLANK_IN:
-				irq_in = (mc, latency(i, mc))
+				irq_in = (mc, latency(i, mc, blank))
 			elif kind == "irq" and value == VBLANK_OUT and automatic:
-				start, start_latency = mc, latency(i, mc)
+				start, start_latency = mc, latency(i, mc, blank)
 			elif kind == "irq" and value == SPRITE_END and start is not None:
 				# The native draws on its clock since #387: the drawing ends at its sprite draw end interrupt.
 				drawings.append({"start": start, "end": mc, "seen": mc, "how": "drawn",
-					"latency": start_latency + latency(i, mc)})
+					"latency": start_latency + latency(i, mc, draw_end)})
 				start = None
 		return drawings
 

@@ -4,9 +4,11 @@
  *                  load on each SH-2 and for the VDP1. It leaves what the meter said of every frame in VDP2 VRAM,
  *                  and marks that the emulator prints with its own cycles, which sdk/tests/perf_meter.py compares.
  *                  Built with TEST_CONSOLE, the same steps go round with the meter shown, for a console.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.2.3: the VDP1's change held for the commit, #1068);
+ *    Modified:     26-12-2026 (0.2.4: a mark in the sprite draw end's handler, and the control of the VDP1's time,
+ *                  #1069);
+ *                  26-12-2026 (0.2.3: the VDP1's change held for the commit, #1068);
  *                  24-12-2026 (0.2.2: a mark on each side of every wait, not of each pair, #555);
  *                  08-12-2026 (#29: TEST_CART_WAIT_OFF, the console control with CS0's external wait off)
  *    Author:       Sebastian Toyos
@@ -39,6 +41,11 @@
 // #1068: the change held for the VDP2's commit, with Janus's handler in the sprite draw end's place, over the meter's.
 #ifndef TEST_CHANGE_COMMIT
 #define TEST_CHANGE_COMMIT	0
+#endif
+
+// #1069's control: the VDP1's times TEST_VDP1_OFF_TICKS over what the meter says.
+#ifndef TEST_CONTROL_VDP1
+#define TEST_CONTROL_VDP1	0
 #endif
 
 // Each step's frames on a console, about 10 seconds at two fields a frame.
@@ -166,6 +173,13 @@ _vblank_out(void)
 	_mark(TEST_MARK_IRQ_IN, 0);
 	_janus_vblank_out();
 	_mark(TEST_MARK_IRQ_OUT, 0);
+}
+
+// The program's own, which the meter's calls after it has read the count (#1069).
+static void
+_draw_end(void)
+{
+	_mark(TEST_MARK_DRAW_END, TEST_DRAW_END_NUMBER);
 }
 
 static void
@@ -381,6 +395,9 @@ _step_frame(const step_t *step)
 	perf_meter_frame_get(&_frames[_frame]);
 	if (TEST_CONTROL_STALE) {
 		_frames[_frame] = _frames[0];
+	}
+	if (TEST_CONTROL_VDP1) {
+		_frames[_frame].vdp1.ticks += TEST_VDP1_OFF_TICKS;
 	}
 	_frame++;
 #endif
@@ -632,6 +649,7 @@ main(void)
 	_janus_vblank_out = scu_ic_ihr_get(SCU_IC_INTERRUPT_VBLANK_OUT);
 	scu_ic_ihr_set(SCU_IC_INTERRUPT_VBLANK_IN, _vblank_in);
 	scu_ic_ihr_set(SCU_IC_INTERRUPT_VBLANK_OUT, _vblank_out);
+	scu_ic_ihr_set(SCU_IC_INTERRUPT_SPRITE_END, _draw_end);
 
 	_torn = _torn_count();
 

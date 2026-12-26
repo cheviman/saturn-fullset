@@ -4329,7 +4329,8 @@ shown, while it is, and after it is hidden, in colour RAM modes 1 and 0. Its tol
 the cost of reading it, and were set before the results were seen. The program looks for reads of FRC that go back, as
 one torn between its two bytes does (#313, #837), and one is a failure. For the VDP1 the test checks the interval the
 machine gives, and not how long a list takes: the native's times for a list aren't the console's yet
-(cheviman/saturn-chevoz#226).
+(cheviman/saturn-chevoz#226). An interval that ends at the sprite draw end interrupt has the interrupt's latency in its
+tolerance, up to a mark in that interrupt's own handler, some hundred cycles (#1069).
 
 The figures disc runs with a 1 MB RAM cartridge in the slot (`--cart ram-1m`, the default; `ram-4m` and `none` are
 the others): the cartridge's heap is walked in its DRAM, which the native's `--dump` writes as `cart-dram.bin`, and its
@@ -4343,13 +4344,14 @@ three heaps on the page once each and Janus's own never.
 
 Each control has to fail for its own reason: `stale` keeps the first frame's figures and reads the memory before the
 program takes any (the sound RAM before its driver, the cartridge before `dram_cart_init`), `wrong_counter` reads FRC
-without its wraps, `colours` doesn't give the colours back, `shown` leaves the meter on, and `walks` walks every heap
-for each memory row:
+without its wraps, `vdp1_off` adds 4,000 cycles to the VDP1's times, `colours` doesn't give the colours back, `shown`
+leaves the meter on, and `walks` walks every heap for each memory row:
 
 ```
 python3 sdk/tests/perf_meter.py build/sdk
 python3 sdk/tests/perf_meter.py build/sdk --control stale
 python3 sdk/tests/perf_meter.py build/sdk --control wrong_counter
+python3 sdk/tests/perf_meter.py build/sdk --control vdp1_off
 python3 sdk/tests/perf_meter.py build/sdk --control colours
 python3 sdk/tests/perf_meter.py build/sdk --control shown
 python3 sdk/tests/perf_meter.py build/sdk --control walks

@@ -3,9 +3,10 @@
 #               (times.c) and that show and hide it over a program's own plane, sprites and colours (screen.c).
 #               sdk/tests/perf_meter.py configures it, runs the discs and compares them with the emulator's cycles
 #               and dumps.
-# Version:      0.1.5
+# Version:      0.1.6
 # Created:      30-11-2026
-# Modified:     26-12-2026 (0.1.5: the change held for the commit, #1068),
+# Modified:     26-12-2026 (0.1.6: the control of the VDP1's time, #1069),
+#               26-12-2026 (0.1.5: the change held for the commit, #1068),
 #               24-12-2026 (0.1.4: the walks of a page and their control, #605),
 #               08-12-2026 (#29: the console disc carries its crash symbols; its wait-off control)
 # Author:       Sebastian Toyos
@@ -56,9 +57,10 @@ _disc(perf_meter_times_console_walks SOUND SYMBOLS SOURCES ${_times} meter_walks
 # Its control on a console with a SAROO (#29): the same disc with CS0's external wait off, as before #29.
 _disc(perf_meter_times_console_wait_off SOUND SYMBOLS SOURCES ${_times} DEFINES TEST_CONSOLE=1 TEST_CART_WAIT_OFF=1)
 
-# Their controls: the program doesn't take the new figures, and the library (its source built in, so ld takes none
-# of libmeter's) counts with FRC alone.
+# Their controls: the program doesn't take the new figures, it adds some thousand cycles to the VDP1's time (#1069), and
+# the library (its source built in, so ld takes none of libmeter's) counts with FRC alone.
 _disc(perf_meter_times_stale SOUND SOURCES ${_times} DEFINES TEST_CONTROL_STALE=1)
+_disc(perf_meter_times_vdp1_off SOUND SOURCES ${_times} DEFINES TEST_CONTROL_VDP1=1)
 _disc(perf_meter_times_wrong_counter SOUND SOURCES ${_times} meter_wrong_count.c)
 
 # The heaps one page of the meter walks (#605), counted in a copy of tlsf.c; the control's library walks every heap for
