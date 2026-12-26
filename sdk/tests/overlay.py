@@ -6,9 +6,9 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               RAM. A region too small and an overlay that calls another must not link, and a disc with each overlay's
               file damaged in its own way must have each load refused with the loader's own error. And the same program
               loading them in the background while it counts its frames (#908).
-Version:      0.2.0
+Version:      0.3.0
 Created:      21-12-2026
-Modified:     21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -19,9 +19,11 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   table, data and zeroed data. nm must find the region its size and in low work RAM, each overlay's function in it,
   and each ___janus_overlay_<NAME>_size the size of the <NAME>.OVL the build wrote, whose header must be right and
   which the disc must hold byte for byte; the program's binary must hold none of the overlays. On the native, the
-  program's fifteen checks must pass: the three load in turn and their functions give what the program computes from
+  program's eighteen checks must pass: the three load in turn and their functions give what the program computes from
   the tables in overlay_test.h; ALPHA loaded again is read again (its data is the file's), and loaded while it is in
-  it is not (its data is what the call before left); the heap of the RAM the region is in starts after it.
+  it is not (its data is what the call before left); after overlay_unload() no overlay is in, a load that reads another
+  overlay's file in ALPHA's place fails and leaves none, and the next reads ALPHA again (#1059); the heap of the RAM
+  the region is in starts after it.
 - overlay_high: the same program with the region in high work RAM: the same checks.
 - overlay_big_fits links a 4 KB overlay in a region of 8 KB; overlay_too_big, the same overlay in 1 KB, must not link,
   ld giving saturn.cmake's message; overlay_cross, an overlay calling another's function, must not link, ld naming the
@@ -33,7 +35,8 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   overlay_load_poll(), a frame of the program's each time: the same loads and checks, and no field lost in any. Then
   DELTA, 64 KB: its load must take 11 frames at least, each in its field, with no overlay loaded in any of them. Its
   control is the same load by overlay_load(), which must lose fields. A load in the background dropped by a blocking
-  one must write nothing more, and a blocking one in the middle of a read of the program's own must leave it right.
+  one must write nothing more, one dropped by overlay_unload() must leave none in and its poll never give 0, and a
+  blocking one in the middle of a read of the program's own must leave it right.
 - overlay_background_damaged: overlay_damaged's three changes on overlay_background's disc, with the same errors.
 
     py sdk/tests/overlay.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
@@ -83,15 +86,16 @@ ERROR_CRC = -0x304
 SECTOR = 2048
 # The program's checks, "overlay: <check> PASS|FAIL <value>", and its loads, "overlay: load <NAME> <result>".
 CHECKS = ("none_first", "unknown", "addr_alpha", "addr_beta", "addr_gamma", "loaded_alpha", "alpha_1", "alpha_2",
-	"loaded_beta", "beta_1", "loaded_gamma", "gamma_1", "alpha_again", "alpha_kept", "heap_after_region")
-LOADS = [("ALPHA", 0), ("BETA", 0), ("GAMMA", 0), ("ALPHA", 0), ("ALPHA", 0)]
+	"loaded_beta", "beta_1", "loaded_gamma", "gamma_1", "alpha_again", "alpha_kept", "unloaded", "reread_failed",
+	"reread", "heap_after_region")
+LOADS = [("ALPHA", 0), ("BETA", 0), ("GAMMA", 0), ("ALPHA", 0), ("ALPHA", 0), ("ALPHA", 0)]
 # The damaged disc: ALPHA's second load fails as its first did, so the third isn't made.
 DAMAGED_CHECKS = ("none_first", "unknown", "addr_alpha", "addr_beta", "addr_gamma", "failed_alpha_none",
 	"failed_beta_none", "failed_gamma_none", "heap_after_region")
 DAMAGED_LOADS = [("ALPHA", ERROR_HEADER), ("BETA", ERROR_CRC), ("GAMMA", ERROR_BUILD), ("ALPHA", ERROR_HEADER)]
 # overlay_background's: overlay's, and DELTA's load; its damaged disc stops before DELTA.
 BACKGROUND_CHECKS = ("files_found",) + CHECKS + ("loaded_delta", "delta_1", "delta_frames", "delta_none",
-	"block_fields", "dropped", "own_read")
+	"block_fields", "dropped", "unload_drops", "own_read")
 BACKGROUND_LOADS = LOADS + [("DELTA", 0)]
 BACKGROUND_DAMAGED_CHECKS = ("files_found",) + DAMAGED_CHECKS
 # The two that must not link, and what ld must say.

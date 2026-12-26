@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
  *                  one region of memory, each a file of the disc that overlay_load() reads into the region, or
  *                  overlay_load_start() while the program goes on (#908).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -42,6 +42,10 @@ __BEGIN_DECLS
 // starts as the file has it at every load (its .bss as zeros), so nothing an overlay writes in its own data outlives
 // the next load of another one; what has to, lives in the resident part.
 //
+// A load of the overlay that is in the region reads nothing, so its data stays as the program left it. To have it as
+// the file has it (a level started over), overlay_unload() first: the region then holds no overlay, and the next load,
+// by either call, reads the file whatever overlay it is of (#1059).
+//
 // The program may go on while an overlay is read (#908): overlay_load_start("<NAME>", priority) queues its read with
 // cd_read (cd-block/read.h), and overlay_load_poll(), called once a frame beside the program's cd_read_update() and
 // cd_read_idle(), says whether it has ended, and how. The region is the overlays' one region, so from the start on it
@@ -63,7 +67,8 @@ __BEGIN_DECLS
 //
 // The load purges the calling CPU's cache, since its lines may hold the region's previous overlay (SH7604 hardware
 // manual, section 8: the cache doesn't see a write that didn't go through it). The other CPU's cache is its own: a
-// program whose slave runs an overlay's code purges the slave's cache (cpu_cache_purge on the slave) after a load.
+// program whose slave runs an overlay's code purges the slave's cache (cpu_cache_purge on the slave) after a load, that
+// of the same overlay after overlay_unload() too: its data is the file's again, and the slave's lines may hold the old.
 
 /// @brief overlay_load()'s name is no overlay of this program's.
 #define OVERLAY_ERROR_UNKNOWN		(-0x300)
@@ -79,6 +84,8 @@ __BEGIN_DECLS
 #define OVERLAY_ERROR_STREAM		(-0x305)
 /// @brief overlay_load_start()'s: the FRT, which the background reads go by, doesn't count the CPU's clock.
 #define OVERLAY_ERROR_STATE		(-0x306)
+/// @brief overlay_load_poll()'s: overlay_unload() came after the last load, and dropped it or the overlay it put in.
+#define OVERLAY_ERROR_UNLOADED		(-0x307)
 
 /// @brief The load in the background is under way: what overlay_load_start() gives for one it has begun, and
 /// overlay_load_poll() until it ends. The one value above 0.
@@ -101,7 +108,8 @@ typedef struct overlay_entry {
 /// size isn't the overlay's, reads it whole into the region, then checks its header (magic, version, index, size), the
 /// link's build id against the program's own and the CRC-8 of the rest, and purges the calling CPU's cache. A load in
 /// the background (overlay_load_start()) is dropped for it, one of the same overlay too. An overlay already in the
-/// region is not read again: its data keeps what the program wrote in it. Any error but OVERLAY_ERROR_UNKNOWN, which
+/// region is not read again: its data keeps what the program wrote in it, and overlay_unload() before the load has it
+/// read. Any error but OVERLAY_ERROR_UNKNOWN, which
 /// changes nothing, leaves the region holding no overlay (overlay_loaded() gives NULL), whatever was read into it.
 /// Starts the CD block when nothing has (as open() does).
 /// @param name The overlay's name, as saturn_add_overlay gave it ("TITLE"), not its file's.
@@ -146,7 +154,8 @@ extern int overlay_files_find(void);
 /// for this one. The master's, as cd_read's calls.
 /// @param name The overlay's name, as saturn_add_overlay gave it.
 /// @param priority The read's place among the program's others: CD_READ_PRIORITY_NORMAL, or another (cd_read_t).
-/// @return OVERLAY_BUSY when the load is under way; 0 when the overlay is in the region already, which is then not read;
+/// @return OVERLAY_BUSY when the load is under way; 0 when the overlay is in the region already, which is then not read
+///  (overlay_unload());
 ///  or an error: OVERLAY_ERROR_UNKNOWN, which changes nothing, OVERLAY_ERROR_STREAM, OVERLAY_ERROR_STATE, or one of
 ///  overlay_files_find()'s if the file hadn't been found before.
 ///
@@ -178,7 +187,8 @@ extern int overlay_load_start(const char *name, int8_t priority);
 /// is what an error leaves: no overlay in the region.
 /// @return OVERLAY_BUSY while the load is under way; 0 once the overlay is in the region; OVERLAY_ERROR_HEADER,
 ///  OVERLAY_ERROR_BUILD or OVERLAY_ERROR_CRC; or a negative CD block status, CD_BLOCK_ERROR_TIMEOUT among them. With no
-///  load under way, how the last one ended, overlay_load()'s too, and 0 before the first.
+///  load under way, how the last one ended, overlay_load()'s too, and 0 before the first; OVERLAY_ERROR_UNLOADED if
+///  overlay_unload() came after it.
 ///
 /// ### Example
 /// @code{.c}
@@ -190,9 +200,29 @@ extern int overlay_load_start(const char *name, int8_t priority);
 /// @endcode
 extern int overlay_load_poll(void);
 
+/// @brief Takes the overlay out of the region, so the next load reads its file, whatever overlay it is of.
+/// @chip none: nothing is read or written in the region; a load in the background is taken back (cd_read_cancel()).
+/// @details For a program that starts a level over and needs its overlay's data as the disc has it: a load of the
+/// overlay that is in the region reads nothing. From here until a load gives 0 the region holds no overlay,
+/// overlay_loaded() gives NULL and no overlay's code may be called or be running, on either CPU; a load that fails
+/// leaves it so. The file's place on the disc is kept, so the load doesn't look for it. A load in the background is
+/// dropped, and overlay_load_poll() gives OVERLAY_ERROR_UNLOADED until the next one. The master's, as the loads.
+///
+/// ### Example
+/// @code{.c}
+/// extern void zone_run(void); // the overlay's
+///
+/// // The zone over again: its overlay's variables as the disc has them.
+/// overlay_unload();
+/// if (overlay_load("ZONE") == 0) {
+/// 	zone_run();
+/// }
+/// @endcode
+extern void overlay_unload(void);
+
 /// @brief The overlay in the region.
 /// @return The name of the overlay the last load put in the region, or NULL when there is none: before the first load,
-///  while one is under way in the background, and after one that failed.
+///  while one is under way in the background, after one that failed and after overlay_unload().
 ///
 /// ### Example
 /// @code{.c}

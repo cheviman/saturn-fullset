@@ -5496,9 +5496,14 @@ them all, and no load looks for one afterwards.
 
 Loading the overlay that is already in the region reads nothing, so its data keeps what the calls before left; loading
 it again after another one reads it from the disc again, so its data and zeroed data are the file's again, as at its
-first load. An overlay has no constructors. `overlay_load()` purges the cache of the CPU that calls it; a slave that
-runs an overlay's code purges its own (`cpu_cache_purge()`). The crash screen (`CRASH_SYMBOLS`) names no function in
-the region: which overlay was in it is the running program's to know, not the table's.
+first load. A program that starts a level over and wants that of the overlay that is in calls `overlay_unload()` before
+the load (#1059): the region then holds no overlay, whatever happens to the load, and the load, by either call, reads
+the file. A load under way in the background is dropped by it, and `overlay_load_poll()` gives `OVERLAY_ERROR_UNLOADED`
+until the next one.
+
+An overlay has no constructors. `overlay_load()` purges the cache of the CPU that calls it; a slave that runs an
+overlay's code purges its own (`cpu_cache_purge()`). The crash screen (`CRASH_SYMBOLS`) names no function in the
+region: which overlay was in it is the running program's to know, not the table's.
 
 ```cmake
 saturn_add_overlay(game ALPHA SOURCES alpha.c)
@@ -5544,10 +5549,11 @@ if (alpha == 0) {
 The check, [`tests/overlay`](tests/overlay), driven by `overlay.py`: three overlays loaded in turn, each calling back
 into the resident code, on a disc with the region in low work RAM and the same program with it in high work RAM; each
 function's result is what the program computes from the overlays' tables, ALPHA loaded again gives its first result
-again, and ALPHA loaded while it is in keeps its data. nm finds the region, the overlays' functions in it and each
-`.OVL` the size the link gave it, and the program's binary holds none of them. A region too small and a cross reference
-must not link, and a disc with each `.OVL` damaged in its own way (ALPHA's index, a byte of BETA's code, GAMMA's build
-id) must have each load refused with its own error. On the native (saturn-chevoz 9c0e5bd, US BIOS 1.01a, 21-12-2026)
+again, ALPHA loaded while it is in keeps its data, and ALPHA loaded after `overlay_unload()` gives its first result
+again, after a load made to read BETA's file in its place, which must fail and leave no overlay in (#1059). nm finds
+the region, the overlays' functions in it and each `.OVL` the size the link gave it, and the program's binary holds
+none of them. A region too small and a cross reference must not link, and a disc with each `.OVL` damaged in its own
+way (ALPHA's index, a byte of BETA's code, GAMMA's build id) must have each load refused with its own error. On the native (saturn-chevoz 9c0e5bd, US BIOS 1.01a, 21-12-2026)
 all of it holds, in Release and in Debug with `CRASH_SYMBOLS`; the damaged disc is the intact one's control: its four
 loads give -770, -772, -771 and -770 (`OVERLAY_ERROR_HEADER`, `_CRC`, `_BUILD`, `_HEADER`).
 
@@ -5555,9 +5561,10 @@ overlay_background (#908) is the same program with each load made by `overlay_lo
 until `overlay_load_poll()` ends it: the same loads and checks, and no field lost in any. Then DELTA, 64 KB: its load
 takes 11 frames at least, each in its field, with `overlay_loaded()` NULL in all of them. The control is the same load
 by `overlay_load()`, which must lose fields. A load in the background dropped by a blocking one must write nothing
-more, and a blocking one in the middle of a read of the program's own must leave that read right. Its disc damaged as
-overlay's must have the same loads refused with the same errors. `//?` Written and compiled on 21-12-2026, not run
-yet, on the native or on the console.
+more, one dropped by `overlay_unload()` must leave no overlay in and its poll never give 0 (#1059), and a blocking one
+in the middle of a read of the program's own must leave that read right. Its disc damaged as
+overlay's must have the same loads refused with the same errors. On the native (US BIOS 1.01a, 26-12-2026) all of it
+holds. `//?` Not run on the console yet.
 
 ```
 python3 sdk/tests/overlay.py build/sdk
@@ -5577,9 +5584,9 @@ The console's run sheet (#905):
 	writes its line.
 4. When the back screen turns green every load gave 0 and every check passed; red, something didn't. Photograph the
 	whole page either way.
-5. What the page should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0` and `load ALPHA 0` twice; fifteen lines
-	ending in `PASS`, the values `alpha_1 41FB3C5C`, `alpha_2 40F95D59`, `beta_1 552D4E70`, `gamma_1 5F5A5D7A`,
-	`alpha_again 41FB3C5C` and `alpha_kept 41F85C59`, which the native gave; then `overlay: end`.
+5. What the page should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0` and `load ALPHA 0` three times; eighteen
+	lines ending in `PASS`, the values `alpha_1 41FB3C5C`, `alpha_2 40F95D59`, `beta_1 552D4E70`, `gamma_1 5F5A5D7A`,
+	`alpha_again 41FB3C5C`, `alpha_kept 41F85C59` and `reread 41FB3C5C`, which the native gave; then `overlay: end`.
 6. The same with overlay_high: the same lines but the addresses (`addr_*`, `heap_after_region`), which are in high
 	work RAM.
 7. The photos go to #905.
@@ -5588,11 +5595,11 @@ The console's run sheet (#908), after the same build:
 
 1. Copy `overlay_background.cue` and `overlay_background.iso` from `<folder>/build` into a folder of their own on the
 	SAROO's SD card, and start it from the menu, on a US Model 2.
-2. The back screen is blue while it runs. The first sixteen checks show only if one fails, so the page starts with the
+2. The back screen is blue while it runs. The first nineteen checks show only if one fails, so the page starts with the
 	loads. Photograph it when the back screen is green or red.
-3. What it should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0`, `load ALPHA 0` twice and `load DELTA 0`; then
-	`loaded_delta`, `delta_1 PASS AF83B9BE`, a `time DELTA` line, `delta_frames`, `delta_none`, `block_fields`,
-	`dropped PASS 41FB3C5C`, `own_read` and `overlay: end`, every check `PASS`.
+3. What it should read: `load ALPHA 0`, `load BETA 0`, `load GAMMA 0`, `load ALPHA 0` three times and `load DELTA 0`;
+	then `loaded_delta`, `delta_1 PASS AF83B9BE`, a `time DELTA` line, `delta_frames`, `delta_none`, `block_fields`,
+	`dropped PASS 41FB3C5C`, `unload_drops`, `own_read` and `overlay: end`, every check `PASS`.
 4. `time DELTA` has the frames the load took, the fields that went by meanwhile, which must be as many, and the longest
 	a frame's `cd_read_update()` and poll took, in microseconds: the CRC's cost on the console, which nobody has
 	measured. `block_fields`' value is the fields the same load takes with the program stopped.

@@ -84,8 +84,9 @@ console's logo hides is #915's run.
   SOURCES ...)` before the program and `OVERLAY_REGION HIGH|LOW <size>` on `saturn_add_disc`; `overlay_load("<NAME>")`
   from `<mm/overlay.h>` reads `<NAME>.OVL` into the region, blocking. `overlay_load_start("<NAME>", priority)` and
   `overlay_load_poll()` once a frame read it while the program draws (#908), after `overlay_files_find()` at its start;
-  no overlay's code may run meanwhile. An overlay is read when it is loaded, not at boot. The resident core is what the
-  first screen and every mode share.
+  no overlay's code may run meanwhile. A load of the overlay that is in reads nothing and keeps its data;
+  `overlay_unload()` before it has the file read again, for a level started over (#1059). An overlay is read when it is
+  loaded, not at boot. The resident core is what the first screen and every mode share.
 - **Low work RAM's sections are read before `main()`**: a program with `LOW_WORK_RAM` sections has `LWRAM.BIN`, which
   libjanus reads with one `cd_block_sectors_read()` before the constructors (`kernel/mm/lwram_image.c`, #502). What
   goes there delays the first screen by its read; put there what the game needs, not what a later mode does.

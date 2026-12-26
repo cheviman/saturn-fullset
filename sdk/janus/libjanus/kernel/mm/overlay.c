@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): overlay_load() reads one of the program's overlays, <NAME>.OVL in the disc's
  *                  root, into the overlays' region and checks it against the program's own link before it can run;
  *                  overlay_load_start() and overlay_load_poll() do it in the background, with cd_read (#908).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -55,7 +55,8 @@ static struct {
 	.index = OVERLAY_NONE
 };
 
-// What overlay_load_poll() gives with no load under way: how the last one ended.
+// What overlay_load_poll() gives with no load under way: how the last one ended, or that overlay_unload() came
+// after it.
 static int _result = 0;
 
 // The table's index of the overlay of that name, or OVERLAY_NONE.
@@ -332,6 +333,14 @@ overlay_load_poll(void)
 	_result = _region_check(index, _load.crc);
 
 	return _result;
+}
+
+void
+overlay_unload(void)
+{
+	_region_empty();
+	// Never the 0 the last load may have left: the poll's 0 is a program's leave to call into the overlay.
+	_result = OVERLAY_ERROR_UNLOADED;
 }
 
 const char *

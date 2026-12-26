@@ -2,15 +2,16 @@
  *    Name:         main.c
  *    Description:  sdk/tests/overlay's resident program (#905): loads its three overlays in turn with overlay_load(),
  *                  calls each one's entry, which calls back into this code, and checks what it gives against the
- *                  constants of overlay_test.h; then ALPHA again, read again, and ALPHA while it is in, not read. Each
+ *                  constants of overlay_test.h; then ALPHA again, read again, ALPHA while it is in, not read, and
+ *                  ALPHA after overlay_unload(), read, with one such load made to fail before it (#1059). Each
  *                  load's result and each check's go out through printf over the master's SCI, and on the screen for
  *                  the console's run sheet (sdk/README.md): the back screen blue while it runs, then green when every
  *                  load gave 0 and every check passed, red otherwise. With OVERLAY_TEST_BACKGROUND (#908) every load is
  *                  overlay_load_start()'s, the program counting its frames until overlay_load_poll() ends it, and
  *                  then it loads DELTA, a big one, and what a load does to another and to the program's own reads.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026 (0.2.0: OVERLAY_TEST_BACKGROUND, #908); 21-12-2026
+ *    Modified:     26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: OVERLAY_TEST_BACKGROUND, #908); 21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -35,6 +36,10 @@
 extern uint8_t __janus_overlay_region_start[];
 extern uint8_t __janus_overlay_region_end[];
 extern uint8_t __lwram_end[];
+// Where overlay.c keeps each overlay's file's first sector (saturn.cmake writes it): ALPHA's is changed for one load.
+extern fad_t __janus_overlay_fads[];
+#define OVERLAY_TEST_ALPHA_INDEX	0
+#define OVERLAY_TEST_BETA_INDEX		1
 // janus.x's ___end, by its assembler name: libjanus's own headers declare __end their way (kernel/mm/internal.h).
 extern uint8_t _program_end[] __asm__ ("___end");
 
@@ -236,6 +241,32 @@ _loaded(const char *name)
 	return (in != NULL) && (strcmp(in, name) == 0);
 }
 
+// ALPHA is in and its data is changed: overlay_unload() must have it read again, as the disc has it (#1059).
+static void
+_reread(void)
+{
+	overlay_unload();
+
+	const int polled = overlay_load_poll();
+
+	_check("unloaded", _loaded(NULL) && (polled == OVERLAY_ERROR_UNLOADED), (uint32_t)polled);
+
+	// A reread that fails, BETA's file read in ALPHA's place, leaves no overlay in, though ALPHA was.
+	const fad_t fad = __janus_overlay_fads[OVERLAY_TEST_ALPHA_INDEX];
+
+	__janus_overlay_fads[OVERLAY_TEST_ALPHA_INDEX] = __janus_overlay_fads[OVERLAY_TEST_BETA_INDEX];
+	const int wrong = LOAD("ALPHA");
+
+	__janus_overlay_fads[OVERLAY_TEST_ALPHA_INDEX] = fad;
+	_check("reread_failed", _loaded(NULL) && (wrong == OVERLAY_ERROR_HEADER), (uint32_t)wrong);
+
+	if (_load("ALPHA") == 0) {
+		const uint32_t got = alpha_run(1);
+
+		_check("reread", _loaded("ALPHA") && (got == _expected(_alpha, OVERLAY_TEST_ALPHA_COUNT, 1, 1, 1)), got);
+	}
+}
+
 #ifdef OVERLAY_TEST_BACKGROUND
 
 // What the background disc does after overlay's checks, all of them passed.
@@ -286,6 +317,18 @@ _background(void)
 	}
 	got = _loaded("ALPHA") ? alpha_run(1) : 0;
 	_check("dropped", ok && got == _expected(_alpha, OVERLAY_TEST_ALPHA_COUNT, 1, 1, 1), got);
+
+	// One dropped by overlay_unload(): the poll never says 0 again, and nothing is in the region (#1059).
+	overlay_unload();
+	ok = overlay_load_start("DELTA", CD_READ_PRIORITY_NORMAL) == OVERLAY_BUSY;
+	for (uint32_t i = 0; i < DROP_AFTER_FRAMES; i++) {
+		ok = _frame() == OVERLAY_BUSY && ok;
+	}
+	overlay_unload();
+	for (uint32_t i = 0; i < DROPPED_FRAMES; i++) {
+		ok = _frame() == OVERLAY_ERROR_UNLOADED && _loaded(NULL) && !cd_read_busy() && ok;
+	}
+	_check("unload_drops", ok, (uint32_t)overlay_load_poll());
 
 	// A blocking load in the middle of a read of the program's own, DELTA's file into the heap: the read stops for it
 	// and goes on, and holds what the region does once DELTA is loaded and nothing of it has run.
@@ -382,6 +425,7 @@ main(void)
 		if (_load("ALPHA") == 0) {
 			got = alpha_run(1);
 			_check("alpha_kept", got == _expected(_alpha, OVERLAY_TEST_ALPHA_COUNT, 2, 1, 2), got);
+			_reread();
 		}
 	}
 
