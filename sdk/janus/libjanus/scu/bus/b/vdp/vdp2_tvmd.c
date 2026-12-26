@@ -257,7 +257,8 @@ vdp2_tvmd_external_latch_set(bool enable)
 {
     volatile vdp2_ioregs_t * const vdp2_ioregs = (volatile vdp2_ioregs_t *)VDP2_IOREG_BASE;
 
-    __vdp2_exten = enable ? VDP2_EXTEN_EXLTEN : 0x0000;
+    /* The external screen's bits are its own call's (vdp2_scrn_external_set(), #1061) */
+    __vdp2_exten = (__vdp2_exten & ~VDP2_EXTEN_EXLTEN) | (enable ? VDP2_EXTEN_EXLTEN : 0x0000);
 
     /* vdp2_sync()'s commit copies every register from the shadow, EXTEN included */
     _state_vdp2()->shadow_regs.exten = __vdp2_exten;

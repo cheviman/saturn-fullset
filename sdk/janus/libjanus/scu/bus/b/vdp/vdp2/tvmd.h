@@ -110,9 +110,16 @@ typedef enum vdp2_tvmd_horz {
 /// @brief EXTEN bit 9 (EXLTEN): at 1 the H/V counters latch on the external signal, at 0 on a read of
 /// EXTEN.
 #define VDP2_EXTEN_EXLTEN  0x0200
+/// @brief EXTEN bit 1 (DASEL): the external screen's area, with EXBGEN at 1 (ST-058-R2, EXTEN, p. 19-20 and the bit
+/// map of 15.3). vdp2_scrn_external_set() writes it.
+#define VDP2_EXTEN_DASEL   0x0002
+/// @brief EXTEN bit 0 (EXBGEN): at 1 the VDP2 takes the external screen in NBG1's place (ST-058-R2, EXTEN, p. 19-21).
+/// vdp2_scrn_external_set() writes it.
+#define VDP2_EXTEN_EXBGEN  0x0001
 
 extern volatile uint16_t __vdp2_tvstat_latched;
-// The EXTEN Janus keeps during the display: EXLTEN while a Stunner is read (vdp2_tvmd_external_latch_set()).
+// The EXTEN Janus keeps during the display: EXLTEN while a Stunner is read (vdp2_tvmd_external_latch_set()), and the
+// external screen's bits (vdp2_scrn_external_set(), #1061).
 extern volatile uint16_t __vdp2_exten;
 
 /// @brief Reads TVSTAT and latches the EXLTFG and EXSYFG flags until a waiter takes them.

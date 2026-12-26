@@ -3865,6 +3865,17 @@ agrees: its V counter reads 0 to 511 with the display off and six fields take 10
 python3 sdk/tests/field_wait.py build/sdk
 ```
 
+The external screen (#1061): `vdp2_scrn_external_set` has the VDP2 take the 24 bits of colour a card in the cartridge
+slot drives (EXBG0-23) in NBG1's place. No emulator has one and no console has run it yet. The disc,
+[`tests/external_screen`](tests/external_screen), has the five steps for a board that ties those lines high or low, a
+sprite in front and a plane behind: A goes to the next step and B back, and the page says what to look for. The check
+presses A and reads each step's registers from the dump, and asks for the same picture after turning the external
+screen off as before any call; its control, step 2's picture, is another.
+
+```
+python3 sdk/tests/external_screen.py build/sdk/tests/external_screen
+```
+
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,
 D2R and RR value on slot 0 with the 68000 stopped, and the master times every change of the slot's envelope in the
 monitor word's low bits ($408 bits 6-0: the segment and the level's top 5 bits, as the console showed), with the
