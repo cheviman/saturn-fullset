@@ -14,6 +14,7 @@
 
 #include <sys/cdefs.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <gamemath/color.h>
@@ -164,6 +165,51 @@ extern vdp2_scrn_disp_t vdp2_scrn_display_get(void);
 /// vdp2_scrn_display_set(VDP2_SCRN_DISP_NONE);
 /// @endcode
 extern void vdp2_scrn_display_set(vdp2_scrn_disp_t disp_mask);
+
+/// @brief The external screen's area (EXTEN's DASEL): where the VDP2 shows the data that comes in.
+typedef enum vdp2_scrn_external_area {
+    /// @brief The display area the screen mode sets (vdp2_tvmd_display_res_set()).
+    VDP2_SCRN_EXTERNAL_AREA_DISPLAY  = 0,
+    /// @brief The standard display area: the one the screen mode sets and its border (ST-058-R2, Figure 2.2).
+    //? Read from the manual's two lines for DASEL (15.3's bit map, EXTEN) and Figure 2.2; not measured.
+    VDP2_SCRN_EXTERNAL_AREA_STANDARD = 1
+} vdp2_scrn_external_area_t;
+
+/* #1061. The external screen (EXBG): 24 bits of colour a dot that a card in the cartridge slot, or the Video CD card,
+ * drives into the VDP2, which shows them in NBG1's place (ST-058-R2, 2.5, EXTEN, p. 19-21). NBG1's registers set it
+ * (Table 2.2, p. 21), so the calls that take VDP2_SCRN_NBG1 do: priority, windows, colour calculation, colour offset,
+ * shadow and the line colour screen. NBG1's special priority mode has to be 0 (11.2's note, p. 229), and with equal
+ * priorities the external screen goes where NBG1 does (Table 11.1). NBG1's own cells or bit map aren't shown meanwhile.
+ * N1CHCN at 10B or 11B takes NBG3 off the display for NBG1 (p. 61): dbgio's text is NBG3, and dbgio stops the program
+ * when its text can't show. docs/research.md has the connector's lines. */
+//? Not known, none of it measured on a console (#1061): whether it works at all; what the VDP2 shows with EXBGEN at 1
+//? and nothing in the slot; EXON's polarity (the line that says the data is valid); whether EXBG0-7 is red, 8-15 green and
+//? 16-23 blue; whether NBG3 goes off with the external screen's 24 bits as with NBG1's colours; whether NBG1's BGON
+//? display bit is needed (Table 2.2 has its N1TPON and not N1ON: Janus's VDP2_SCRN_DISP_NBG1 sets both), and whether its
+//? VRAM reads, which nothing should use, may be left out of the cycle patterns.
+/// @brief Shows the external screen in NBG1's place, or gives the place back to NBG1.
+/// @chip VDP2, writes shadow_regs.exten (EXBGEN, DASEL) and shadow_regs.chctla (N1CHCN, N1BMEN)
+/// @details The registers are the next vdp2_sync()'s, except that a latch of the counters before it (the waits of
+/// vdp2/tvmd.h) may write EXTEN sooner. Display and priority are NBG1's: vdp2_scrn_display_set() with
+/// VDP2_SCRN_DISP_NBG1 and vdp2_scrn_priority_set(). With enable at false only EXBGEN and DASEL are cleared: NBG1's
+/// format is set again with vdp2_scrn_cell_format_set() or vdp2_scrn_bitmap_format_set(). No emulator shows an external
+/// screen.
+/// @param enable true to take the external screen, false to leave it.
+/// @param ccc The colours of the data: VDP2_SCRN_CCC_RGB_16770000, the 24 bits, which NBG1 doesn't have and the external
+/// screen does (N1CHCN at 11B, ST-058-R2, 4.5, p. 61, its note), or a palette format; VDP2_SCRN_CCC_RGB_32768 isn't one of
+/// them, its code being the 24 bits'. Not used with enable at false.
+/// @param area Where it is shown. Not used with enable at false.
+///
+/// ### Example
+/// @code{.c}
+/// // The cartridge's picture over the other screens and behind the sprites
+/// vdp2_scrn_external_set(true, VDP2_SCRN_CCC_RGB_16770000, VDP2_SCRN_EXTERNAL_AREA_DISPLAY);
+/// vdp2_scrn_priority_set(VDP2_SCRN_NBG1, 5);
+/// vdp2_sprite_priority_set(0, 6);
+/// vdp2_scrn_display_set(VDP2_SCRN_DISP_NBG1);
+/// vdp2_sync();
+/// @endcode
+extern void vdp2_scrn_external_set(bool enable, vdp2_scrn_ccc_t ccc, vdp2_scrn_external_area_t area);
 
 /// @brief Sets the priority of a scroll screen by writing the matching field in PRINA,
 /// PRINB, or PRIR.

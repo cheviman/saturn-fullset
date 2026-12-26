@@ -3622,6 +3622,16 @@ their lists may end (the console ends some of one of them):
 python3 sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list
 ```
 
+What `vdp1_sync_interval_set()` leaves the VDP1 doing (#1060, #1063): [`tests/vdp1_interval`](tests/vdp1_interval) has
+three discs. `vdp1_interval_double` sets each mode over the automatic one in double-density interlace and draws 60 lists
+that take most of a field; `vdp1_interval_erase` fills both frame buffers, sets the variable mode again and looks for the
+fill in the first list's buffer; `vdp1_interval_busy` sets each mode over each other with a list still drawing. The first
+two have their control in the disc, which must fail:
+
+```
+python3 sdk/tests/vdp1_interval.py build/sdk/tests/vdp1_interval
+```
+
 A VDP1 list shown with its frame's VDP2 commit (#906): in the variable mode (`vdp1_sync_interval_set(-1)`) the frame
 buffers change at the first V-blank-in that finds the synced list ended. A program whose frames take a field or more,
 and whose VDP2 registers belong to the same frame as its list, shows the list a frame ahead of the layers when it
@@ -3875,6 +3885,17 @@ agrees: its V counter reads 0 to 511 with the display off and six fields take 10
 
 ```
 python3 sdk/tests/field_wait.py build/sdk
+```
+
+The external screen (#1061): `vdp2_scrn_external_set` has the VDP2 take the 24 bits of colour a card in the cartridge
+slot drives (EXBG0-23) in NBG1's place. No emulator has one and no console has run it yet. The disc,
+[`tests/external_screen`](tests/external_screen), has the five steps for a board that ties those lines high or low, a
+sprite in front and a plane behind: A goes to the next step and B back, and the page says what to look for. The check
+presses A and reads each step's registers from the dump, and asks for the same picture after turning the external
+screen off as before any call; its control, step 2's picture, is another.
+
+```
+python3 sdk/tests/external_screen.py build/sdk/tests/external_screen
 ```
 
 The SCSP's envelope rates, for the console (#202): [`tests/scsp_envelope`](tests/scsp_envelope) plays every AR, D1R,

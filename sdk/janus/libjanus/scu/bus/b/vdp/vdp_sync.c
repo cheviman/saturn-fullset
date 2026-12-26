@@ -219,6 +219,21 @@ _fbcr_field(void)
     return _fbcr_bits[vdp2_tvmd_field_scan_get() & 0x1];
 }
 
+/* #1060. The field's bits for a change asked for at any line, from vdp1_sync_interval_set(): _fbcr_field() reads the
+ * field in the V blank the change comes in, and the display before that blank is of the other parity (#977,
+ * _vdp1_change_pending) */
+static uint16_t
+_fbcr_change_field(void)
+{
+    const uint16_t field = _fbcr_field();
+
+    if ((field == VDP1_FBCR_NONE) || vdp2_tvmd_vblank_get()) {
+        return field;
+    }
+
+    return (field ^ VDP1_FBCR_DIL);
+}
+
 /* #437. The render callback runs in the VBLANK-IN handler, at level F, above
  * VBLANK-OUT's E and the SMPC's 8 (SCU User's Manual Table 2.1, p.27): one that
  * takes longer than the V blank holds the VBLANK-OUT handler past the field's
@@ -271,7 +286,7 @@ _vdp1_change_wait(void)
 
 /* #983, #989. What vdp1_sync_interval_set() waits for after its write of FCM|FCT: a list started before the change is
  * cut by it, no draw end, CEF never set, and a program that waits for the draw end itself waits for ever. Written in the
- * V blank, the change is this blank's VBLANK-OUT's; written in the display, the next one's, a field later (#604). */
+ * V blank, the change is this blank's VBLANK-OUT's; written in the display, the next one's, at that field's end (#604). */
 static void
 _vdp1_change_written_wait(void)
 {
@@ -598,24 +613,78 @@ vdp1_sync_wait(void)
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
 }
 
+/* The state of the mode an interval asks for. Called with interrupts masked, before FBCR is written for it and under the
+ * same mask (#1060): the VBLANK handlers go by it, and one that came between the two wrote FBCR for the mode being left.
+ * In double-density interlace that was the automatic mode's write of every VBLANK-OUT (#128), FCM at 0 over the change
+ * just asked for, and nothing wrote FBCR again until a list ended: with the buffers changing every field, one that took
+ * longer than its field never did. */
+static void
+_vdp1_interval_state_set(uint8_t mode, uint8_t frame_rate)
+{
+    _state.vdp1.interval_mode = mode;
+    _state.vdp1.current_mode = &_vdp1_mode_table[mode];
+    _state.vdp1.auto_draws = 0;
+    _state.vdp1.change_late = 0;
+    _state.vdp1.change_owed = VDP1_CHANGE_OWED_NONE;
+    _state.vdp1.erase_asked = 0;
+
+    if (mode == VDP1_INTERVAL_MODE_AUTO) {
+        return;
+    }
+
+    _state.vdp1.frame_rate = frame_rate;
+    _state.vdp1.frame_count = 0;
+
+    /* A list synced and not shown yet (libgame2d's setFrameSync() may leave one): the change the setter asks for is its
+     * change too, and the VBLANK-OUT after it ends its sync. The mode being left did it while the setter waited; left
+     * for the new one to do, it would wait for the end of a list this change may have cut */
+    if (((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) &&
+        ((_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST)) {
+        _state.vdp1.flags |= VDP1_FLAG_REQUEST_CHANGE;
+
+        _vdp1_change_requested();
+    }
+}
+
 void
 vdp1_sync_interval_set(int8_t interval)
 {
     volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
 
+    const uint32_t sr_mask = cpu_intc_mask_get();
+
+    if (interval < 0) {
+        /* #1063. In the display, where VBE is there before the blank starts, whatever holds the V-blank-in handler: the
+         * change then erases as the mode's later ones do (_vdp1_change_display_ask), and the first list isn't drawn over
+         * what the buffer held. In a V blank it waits for the display after it. The look that counts is the one with
+         * interrupts masked: a blank that starts between it and the writes finds them in its first dots, in time
+         * (VDP1_VBE_DOTS). The call returns at the same change as when it wrote FBCR in the V blank. */
+        do {
+            cpu_intc_mask_set(sr_mask);
+
+            while (vdp2_tvmd_vblank_get()) {
+            }
+
+            cpu_intc_mask_set(15);
+        } while (vdp2_tvmd_vblank_get());
+    } else {
+        cpu_intc_mask_set(15);
+    }
+
     _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
-    vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
-
-    uint8_t mode;
-
     if (interval == 0) {
-        mode = VDP1_INTERVAL_MODE_AUTO;
+        _vdp1_interval_state_set(VDP1_INTERVAL_MODE_AUTO, 0);
 
+        vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
         vdp1_ioregs->fbcr = VDP1_FBCR_NONE;
-    } else if (interval < 0) {
-        mode = VDP1_INTERVAL_MODE_VARIABLE;
 
+        cpu_intc_mask_set(sr_mask);
+
+        return;
+    }
+
+    if (interval < 0) {
         /* Normalize the frame rate:
          *  0: no frame rate cap
          *  n: at most one frame every n + 1 fields (_vdp1_mode_variable_vblank_in
@@ -623,35 +692,39 @@ vdp1_sync_interval_set(int8_t interval)
          *     NTSC and 25 Hz on PAL, 2 at 20 and 16.7 Hz, 5 at 10 and 8.3 Hz. The cap
          *     counts fields, never 60 Hz: vdp2_tvmd_refresh_rate_get() gives the
          *     rate (#37). */
-        _state.vdp1.frame_rate = -interval - 1;
-        _state.vdp1.frame_count = 0;
+        _vdp1_interval_state_set(VDP1_INTERVAL_MODE_VARIABLE, -interval - 1);
 
-        vdp2_tvmd_vblank_in_next_wait(1);
+        /* VBE, or not, by vdp1_sync_mode_set() (#1063) */
+        //? The manual has EWDR, EWLR and EWRR switch with the frame buffers (ST-013-R3, System Register Settings Switch
+        //? Timing, p. 35). A vdp1_env_set() in the same field as this call, over the values of another program, may have
+        //? this erase go by the old ones: not measured on the console. The native takes the registers' at VBLANK-OUT.
+        _vdp1_mode_variable_vbe_write();
+
+        /* No drawing starts by itself at the change, as the automatic mode's does */
         vdp1_ioregs->ptmr = VDP1_PTMR_IDLE;
-        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
-
-        /* #983. Returns once the change has come, not at line 0. Written in the display only when an interrupt held it
-         * past the V blank */
-        _vdp1_change_written_wait();
     } else {
-        mode = VDP1_INTERVAL_MODE_FIXED;
+        _vdp1_interval_state_set(VDP1_INTERVAL_MODE_FIXED, interval);
 
-        _state.vdp1.frame_rate = interval;
-        _state.vdp1.frame_count = 0;
-
-        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT;
-
-        /* #989. As the variable mode's (#983): written at whatever line of the field the call came at */
-        _vdp1_change_written_wait();
+        vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
     }
 
-    _state.vdp1.interval_mode = mode;
-    _state.vdp1.auto_draws = 0;
-    _state.vdp1.change_late = 0;
-    _state.vdp1.change_owed = VDP1_CHANGE_OWED_NONE;
-    _state.vdp1.erase_asked = 0;
+    vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_change_field();
 
-    _state.vdp1.current_mode = &_vdp1_mode_table[mode];
+    cpu_intc_mask_set(sr_mask);
+
+    /* #983, #989. Returns once the change has come, not at line 0 */
+    _vdp1_change_written_wait();
+
+    if (interval < 0) {
+        /* #593. VBE goes with its change: a blank with it and no change erases the frame buffer on the screen */
+        cpu_intc_mask_set(15);
+
+        _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
+
+        vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
+
+        cpu_intc_mask_set(sr_mask);
+    }
 }
 
 vdp_sync_mode_t
@@ -1342,11 +1415,13 @@ _vdp1_mode_fixed_vblank_in(void)
     }
 
     /* A change asked for in the display comes in this V blank, and the
-     * VBLANK-OUT after it ends the sync: nothing to count or write (#437) */
+     * VBLANK-OUT after it ends the sync: nothing to count or write (#437). The
+     * render callback has run, but for a list that vdp1_sync_interval_set()
+     * found synced (#1060, _vdp1_interval_state_set) */
     if ((state_vdp1_flags & VDP1_FLAG_REQUEST_CHANGE) == VDP1_FLAG_REQUEST_CHANGE) {
         _state.vdp1.change_late = 0;
 
-        return false;
+        return ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) != VDP1_FLAG_LIST_COMMITTED);
     }
 
     const vdp1_transfer_status_t transfer_status =

@@ -170,13 +170,17 @@ extern void vdp1_sync_wait(void);
 /// 0: automatic mode, FBCR written with neither FCM nor FCT.
 /// Negative: variable mode, at most one frame every -interval fields: -1 is no cap, -2 is 30 Hz on NTSC
 /// and
-/// 25 Hz on PAL. It waits for the next VBLANK-IN, stops plotting (PTMR), writes FCM and FCT to FBCR and
-/// returns once that change has come, past line 1 of the display (#983), so a list may start at once: one
-/// drawing at the change would be cut by it. The variable mode changes the frame buffers when the list has ended, or with the
-/// program's VDP2 commit: vdp1_sync_change_set().
+/// 25 Hz on PAL. In the display (from a V blank it waits for it) it stops plotting (PTMR), asks for a change with FCM
+/// and FCT in FBCR and returns once that change has come, past line 1 of the next field's display (#983), so a list may
+/// start at once: one drawing at the change would be cut by it. The change has the V blank's erase, as every one after
+/// it (#1063), so the first list doesn't show what the buffer held, another program's drawing included: of the rows
+/// that erase reaches, as below. With VDP1_SYNC_MODE_CHANGE_ONLY set before the call, nothing is erased. The variable
+/// mode changes the frame buffers when the list has ended, or with the program's VDP2 commit: vdp1_sync_change_set().
 /// Positive: fixed mode with this interval. It writes FCM and FCT to FBCR at once and returns once that change has
 /// come (#989): called in the display, up to a field later; in the V blank, when that blank ends, about two lines into
-/// the display.
+/// the display. This change erases nothing: the first list's buffer holds what was drawn there before.
+/// Call it between syncs, before the first list or after vdp1_sync_wait(). A list still synced when it is called with
+/// an interval other than 0 loses the rest of its drawing: its sync ends with the change, its render callback called.
 /// Both waits, the variable mode's and this one's, poll the V counter and last up to a field or so: call this from
 /// the program, not from an interrupt or one of its callbacks.
 /// The variable mode erases the buffer it changes to in the V blank (VBE), and the blank has time for only the top
