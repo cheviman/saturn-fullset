@@ -4,9 +4,9 @@
 #               shows where each landed and how many instructions ran after it, for a photo of the console's screen
 #               to be read against the native emulator's frame. The control builds the same disc expecting TRAPA's
 #               vector one off: its screen must come out red, and framecheck.py must fail it.
-# Version:      0.1.0
+# Version:      0.4.0
 # Created:      05-12-2026
-# Modified:     05-12-2026
+# Modified:     26-12-2026
 # Author:       Sebastian Toyos
 
 foreach(_control IN ITEMS 0 1)
