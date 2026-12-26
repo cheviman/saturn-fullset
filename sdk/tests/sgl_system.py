@@ -4,9 +4,10 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.16.0
+Version:      0.16.1
 Created:      28-11-2026
-Modified:     25-12-2026 (0.16.0: slIntFunction's fields against the whole of records/intf.txt, #1045, #1000),
+Modified:     26-12-2026 (0.16.1: the function's start has room for where the code lands in the cache, #1060),
+              25-12-2026 (0.16.0: slIntFunction's fields against the whole of records/intf.txt, #1045, #1000),
               24-12-2026 (0.15.0: how long after the V-blank-in slIntFunction's function starts, #1001),
               24-12-2026 (0.14.0: every SMPC write of a frame and of slInitSystem's call, and their control, #486),
               24-12-2026 (0.13.2: the V-blank-out's interrupt where the console raises it, #551),
@@ -173,9 +174,11 @@ INTF_EVENT_FRAMES = (780, 1120)
 # transfer up whole every field gave 1,566 to 1,876, its median 1,637; one that keeps the transfer's tables and doesn't
 # fetch the steps a field doesn't have, 845 to 1,285, its median 949. With the held V-blank-out let through (#1045) the
 # median is 1,074, and with the question whether the INTBACK goes in this field, which libsgl answers with SynchCount
-# before the function (#948), 1,137: 1,053 to 1,340. The bound was 1,100 until then. The record's SGL is 297:
-# docs/decisions.md says what the rest is.
-INTF_START_MAX = 1200
+# before the function (#948), 1,137: 1,053 to 1,340. The record's SGL is 297: docs/decisions.md says what the
+# rest is. The median also moves with the addresses the code is linked at: with round n26's vdp_sync.c (#1060) it went
+# from 1,185 to 1,214, and --profile gives every function of the V-blank-in's path the same instructions, with other
+# misses of the instruction cache. The bound, 1,200 until then, has room for that and is far from the slow handler's.
+INTF_START_MAX = 1300
 # chevoz_headless --events lines: an interrupt (l= level, v= vector) or a register access (a= address, v= value),
 # m= the PC, mc= the master's cycle.
 EVENT_LINE = re.compile(r"^ev (\S+) (?:l=(\d+) v=(\w+)|a=(\w+) v=(\w+)) m=(\w+) mc=(\d+)")
