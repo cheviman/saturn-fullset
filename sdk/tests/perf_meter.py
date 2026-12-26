@@ -5,9 +5,10 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.7.1
+Version:      0.7.2
 Created:      30-11-2026
-Modified:     26-12-2026 (0.7.1: the sprite draw end's latency from its own handler, #1069),
+Modified:     26-12-2026 (0.7.2: the walks control without Janus's own heap, which #1025 took out),
+              26-12-2026 (0.7.1: the sprite draw end's latency from its own handler, #1069),
               26-12-2026 (0.7.0: the VDP1's time with the change held for the commit, #1068),
               24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
               24-12-2026 (0.5.0: each wait has its own marks, and an interrupt at a wait's edge is measured, #555),
@@ -73,7 +74,7 @@ THE CONTROLS. Each has to fail, and for its own reason, the lines CONTROLS names
 - colours: hiding the text doesn't give the program its 16 colours back;
 - shown: the last dump is taken with the text still shown, as A isn't pressed again;
 - vdp1_off: the program adds 4,000 cycles to each of the VDP1's times (#1069);
-- walks: each memory row walks every heap, as before #605.
+- walks: each memory row walks every heap, as before #605. Janus has none of its own to walk since #1025.
 
     py sdk/tests/perf_meter.py <repository's build of the sdk> [--control NAME] [--keep FOLDER] [--build-only]
         [--cart ram-1m|ram-4m|none] [--jobs N] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
@@ -239,8 +240,8 @@ CONTROLS = {
 	"shown": ("perf_meter_screen", [
 		r"FAIL screen: hidden again, the VDP2's registers: \d+ bytes differ, from 21H to 21H$",
 		r"FAIL screen: hidden again, colour RAM: \d+ bytes differ, from FE0H to FFFH$"]),
+	# Janus's own heap isn't among them: there is none since #1025, so a walk of every heap finds nothing there.
 	"walks": ("perf_meter_walks_all", [
-		r"FAIL walks: a page walks Janus's own heap 3 times, not 0$",
 		r"FAIL walks: a page walks the program's heap 3 times, not 1$",
 		r"FAIL walks: a page walks low work RAM's heap 3 times, not 1$",
 		r"FAIL walks: a page walks the cartridge's heap 3 times, not 1$"]),
