@@ -16,6 +16,7 @@
 #include <cstdio>
 
 #include <janus.h>
+#include <mm/overlay.h>
 #include <mm/overlay_file.h>
 
 #include "cxx_test.h"
