@@ -16405,7 +16405,9 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
 - **On the console** with it (23-12-2026, the same disc): no underrun of either sound in any step, the four hashes right. The
   1 MB takes 1,371 ms and the hash after it 1,237 (1,493 before); sound 1's least is 14,831 samples ahead (4,590 before) and
   the music's 21,370 (8,410).
-- No test of the repository fails without it until saturn-chevoz#333.
+- `audio_stream.py --disc two --drive saroo` fails without it since cheviman/saturn-chevoz#333 (26-12-2026, the native's
+  `--drive saroo`): built before #995 it counts underruns in both 1 MB reads, before #991 it stops at main.c's check of
+  a CD command, and with both it passes.
 
 ### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
 
