@@ -2,9 +2,9 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.5
+	Version:      0.1.6
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.1.5: a sample's rate, #974; 0.1.4: the DSP program the BIOS leaves running, #973); 21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
+	Modified:     26-12-2026 (0.1.6: the SAROO's 8 MB, #1062); 22-12-2026 (0.1.5: a sample's rate, #974; 0.1.4: the DSP program the BIOS leaves running, #973); 21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
 	              texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -164,6 +164,7 @@ program can hand the CD block to the console's own drive and back (`saroo.h`: `s
 | colour RAM, 4 KB | colours | the planes and sprite formats |
 | sound RAM, 512 KB | the driver, then samples | `scsp_sound_sample_load`; by pieces, `scsp_sound_sample_take` and `_write` |
 | a RAM cartridge, 1 or 4 MB | after `dram_cart_init` | `dram_cart_malloc` |
+| a SAROO's 8 MB more | `0x22800000`, after `saroo_ram_init` (`saroo.h`) finds the SAROO | `saroo_ram_area_get`, or in the cartridge's heap with `dram_cart_heap_saroo_add` (`mm/dram_cart_heap.h`) before its first call |
 
 A program asks for memory in the zone it needs; it never places things by address.
 

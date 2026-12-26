@@ -220,6 +220,8 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/scu_dma_off)
 	# The probes that wait for a console (console_probes.py runs them on the native).
 	add_subdirectory(tests/console_probes)
+	# The SAROO's 8 MB of RAM (#1062): the console's disc and the two a PC can run whole.
+	add_subdirectory(tests/saroo_ram)
 	# libgame2d's (#46) play sounds, so they need the 68k toolchain, as its samples.
 	saturn_m68k_found(_saturn_m68k_found)
 	if(_saturn_m68k_found)

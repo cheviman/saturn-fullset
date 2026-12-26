@@ -2,9 +2,10 @@
  *    Name:         dram_cart_heap.h
  *    Description:  The RAM cartridge's allocator (#388): malloc's four calls for the cartridge dram_cart_init found,
  *                  a heap of its own as low work RAM's is (mm/lwram.h).
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      02-12-2026
- *    Modified:     18-12-2026 (0.1.1: an example for every function, #44);
+ *    Modified:     26-12-2026 (0.2.0: dram_cart_heap_saroo_add, #1062);
+ *                  18-12-2026 (0.1.1: an example for every function, #44);
  *                  02-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -30,7 +31,8 @@ __BEGIN_DECLS
 // MB), made on the first call once dram_cart_init found a cartridge. Before that, or with none, every call gives
 // NULL and dram_cart_heap_present gives false. So a program that calls them gives the cartridge to the heap and
 // places nothing there by address; one that never calls them finds it as dram_cart_init left it. Its blocks are in
-// mm_stats_walk, as MM_STATS_TYPE_DRAM_CART.
+// mm_stats_walk, as MM_STATS_TYPE_DRAM_CART. dram_cart_heap_saroo_add, called before any of them, makes it larger on a
+// SAROO (#1062).
 //
 // The addresses are dram_cart_area_get's, in the cache-through partition: the cartridge is on the A-bus, and
 // whether its reads may be cached isn't something this heap decides. Like malloc's, the heap has no lock: one CPU
@@ -109,6 +111,25 @@ extern void dram_cart_free(void *addr);
 /// }
 /// @endcode
 extern bool dram_cart_heap_present(void);
+
+/// @brief Makes the heap with the SAROO's 8 MB in it (#1062): 12 MB in one range beside its 4 MB cartridge, so a block
+/// may be larger than 4 MB. Beside a 1 MB cartridge, or none, the heap is the 8 MB alone.
+/// @details It is the program's choice, and never the heap's: one whose data only fits with it runs on a SAROO alone.
+/// Called once, after dram_cart_init and before the heap's first call; a heap already made stays as it is, and a debug
+/// build stops on an assert. When it gives false nothing has changed, and the next call makes the heap over the
+/// cartridge as always.
+/// @return true when the heap has the SAROO's RAM; false with no SAROO, or when saroo_ram_init doesn't find it there.
+/// @chip SAROO (ID register, SDRAM), SCU (ASR0, AREF)
+///
+/// ### Example
+/// @code{.c}
+/// dram_cart_init();
+/// const size_t tracks = dram_cart_heap_saroo_add() ? 24 : 8; // 12 MB, or the cartridge's
+/// if (dram_cart_heap_present()) {
+/// 	void *music = dram_cart_malloc(tracks * 0x40000);
+/// }
+/// @endcode
+extern bool dram_cart_heap_saroo_add(void);
 
 /// @}
 

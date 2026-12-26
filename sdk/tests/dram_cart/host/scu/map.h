@@ -4,9 +4,9 @@
  *                  PC (dram_cart_test, #29): MEMORY_READ and MEMORY_WRITE go to the A-bus and SCU registers that
  *                  dram_cart_test.c models, so Janus's own dram-cart/map.h (the cartridge's ID and DRAM banks) is
  *                  used as it is.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      08-12-2026
- *    Modified:     08-12-2026
+ *    Modified:     26-12-2026 (0.2.0: CS2, for the SAROO's ID, #1062); 08-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -22,6 +22,7 @@
 // The areas and the two SCU registers dram-cart.c names, at their addresses in Janus's scu/map.h and scu/scu/map.h.
 #define CS0(x)			(0x22000000UL + (x))
 #define CS1(x)			(0x24000000UL + (x))
+#define CS2(x)			(0x25800000UL + (x))
 #define DUMMY(x)		(0x25000000UL + (x))
 #define SCU(x)			(0x25FE0000UL + (x))
 

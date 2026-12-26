@@ -3089,6 +3089,72 @@ The console's run sheet (#902):
 	In every one `T`, `P` and `S` stay FFFFFFFF where `C` failed, and `B`, `F1`, `B2` and `F2` still run.
 7. The photos go to #903.
 
+### A SAROO's 8 MB of RAM
+
+A SAROO has 8 MB of RAM more, right after the 4 MB cartridge's last byte (#1062): `CS0(0x00800000)`, 0x22800000
+uncached. Its FPGA's source calls them free space (tpunix/SAROO, `FPGA/SSMaster.v` at the tag v0.9). `saroo.h` finds them
+and gives them, with what `dram_cart_init()` finds left as it was:
+
+- `bool saroo_ram_init(void)`: looks for the SAROO's ID first, and without it writes nothing. With it, writes and reads
+  back a word for each address line and the last one, and leaves every word as it was.
+- `void *saroo_ram_area_get(void)` and `size_t saroo_ram_size_get(void)`: the area and its bytes; NULL and 0 when it isn't
+  there.
+- `bool dram_cart_heap_saroo_add(void)` (`<mm/dram_cart_heap.h>`): the RAM cartridge's heap with these 8 MB. Called once,
+  after `dram_cart_init()` and before the heap's first call. With the 4 MB cartridge the heap is one range of 12 MB, so
+  a block may be larger than 8. It is never done by itself: only a SAROO has this memory, and a program must run
+  without it.
+
+```c
+dram_cart_init();
+if (dram_cart_heap_saroo_add()) {
+	// 12 MB: every level's music and pictures at once
+	level = dram_cart_malloc(6 * 1024 * 1024);
+} else {
+	// 4 MB or less: a level at a time, from the disc
+}
+```
+
+It is storage: the A-bus reads some 4 MB a second, too slow for code or for data in a loop. `//?` The area has not been
+used on a console yet: that the released firmware 0.9 is that source, and that it leaves these 8 MB alone while a program
+runs, is what the disc below asks.
+
+`tests/dram_cart` checks the detection and the heap on the PC (built as said further down, with the RAM cartridge
+detection's): other IDs, address and data lines missing, writes lost and an open bus are not found, and nothing is
+written without the ID. The disc is [`tests/saroo_ram`](tests/saroo_ram). On the native, which has no SAROO, `saroo_ram.py` checks that it says
+`NOT THERE` with a 4 MB cartridge, a 1 MB one and none; that `saroo_ram_known`, all its steps with the 4 MB cartridge's
+upper half in the place of the 8 MB, ends in `PASS`; and that `saroo_ram_known_plant`, the same with a wrong word put in
+what it tests, ends in `FAIL` with that word's address and the address it belongs to:
+
+```
+py sdk/tests/saroo_ram.py build/sdk/tests/saroo_ram
+```
+
+The console's run sheet (#1062), on a US Model 2 with a SAROO on its stock firmware 0.9:
+
+1. Write down the SAROO's board version and its firmware's. Copy `saroo_ram.cue` and `saroo_ram.iso` from
+	`build/sdk/tests/saroo_ram` into a folder of their own on the SAROO's SD card, its first character used by no other
+	folder there. The SAROO's cartridge must be its 4 MB RAM one, the default.
+2. Start it from the SAROO's menu: `saroo_ram 0.1.0 (#1062)`. The back screen is blue while it runs, some five minutes,
+	three of them at `held 180 s, the CD reading...`. Touch nothing.
+3. When the back screen is green, red or grey, photograph the whole page. If it stays blue on one line for more than
+	five minutes, photograph that: the page shows every step before it.
+4. What the page should read:
+	- `SAROO ID 5253 yes, control B000`; `RAM cartridge: 4096 KB at 22400000`; `saroo_ram: there, 8192 KB at 22800000`.
+	- The controls: `control, known 4096 KB: wrong 0` and `a wrong word put at 22600000: found`. Without both, no other
+	  line counts.
+	- `8M idle: wrong 0 inverse 0`, and under it the 4 MB and the SAROO's own area (a sample, only read) as they
+	  were: `wrong 0` and `own: changed 0 ours 0`. `moving` counts the sample's words that changed by themselves before
+	  the test.
+	- `write a long` and `read  a long`: CPU cycles a longword in the 4 MB and in the 8, which should be equal. They are
+	  not part of the verdict.
+	- `8M, the CD reading: wrong 0`, with the slave reading the disc and the 4 MB without stopping; ` wrong 0` after
+	  the three minutes; `slave: ... 4M wrong 0`; ` CD: other data 0, error 0`. `changed` may be other than 0 here, the
+	  firmware's own work; `ours` may not.
+	- `heap: SAROO's in, 6 MB block yes: ok`, and `PASS` on green.
+	- `FAIL`, on red, comes with the first wrong word: `1st:`, the step and the address; what it had to hold and what was
+	  read; what a second read gave; and the address the value belongs to (0 when it is none's), which tells a mirror.
+5. A second run after a power cycle, photographed too.
+
 ### The CD block's registers, asked of the console
 
 [`tests/cr_latches`](tests/cr_latches) asks the console's own CD block how its CR1-CR4 and its address decode behave
@@ -5272,7 +5338,7 @@ needs and never places it by address:
 | VDP2 VRAM | 512 KB in four banks | dbgio's top 16 KB of bank B1, 24 KB at 640 and 704 dots | liblayer2d's planes with `plane_banks`, which plans around the bytes a program keeps at a bank's end; `vram_pool` over a bank |
 | Colour RAM | 4 KB, 2 KB in mode 0 | dbgio's last 16 colours | liblayer2d's planes, rotation screens and sprite formats from the entries the program gives them |
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take`, `scsp_sound_dsp_ring_take` and the streams, after the driver |
-| RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
+| RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it; on a SAROO 8 MB more, if the program asks ("A SAROO's 8 MB of RAM") | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
 The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
 bytes. A program that needs one controller a port and no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();` once, at
@@ -6096,7 +6162,11 @@ The check of libjanus's RAM cartridge detection, built the same way over a model
 an ID that is neither touches no DRAM and puts the SCU's A-bus settings back, and the settings written for a cartridge
 have CS0's external wait on, so a cartridge that holds a read with WAIT, as the SAROO does while its SDRAM is late,
 gives its data and not the previous read's (#29; [`tests/dram_cart/dram_cart_test.c`](tests/dram_cart/dram_cart_test.c)).
-`DRAM_CART_DIR` points it at another copy of `dram-cart.c`: the control is 904837ad's, which fails the external wait:
+`DRAM_CART_DIR` points it at another copy of `dram-cart.c`: the control is 904837ad's, which fails the external wait.
+The same build has the SAROO's 8 MB (#1062): `saroo_ram_test` finds them over a modelled SAROO and not over any other
+cartridge, where nothing may be written, nor over memory that repeats or loses a word (`SAROO_RAM_SOURCE` points it at
+another copy, and one without the ID's check or without the read back must fail), and `dram_cart_heap_test` has them in
+the cartridge's heap:
 
 ```
 cmake -S sdk/tests/dram_cart -B build/dram_cart
