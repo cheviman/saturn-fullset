@@ -19,8 +19,9 @@
 // The discs (AST_DISC): a sound that loops, decoded by the master, by the slave, and from a wrong loop point (the
 // control); a voice that ends, then a play that is stopped, then the voice again; the other ways to read the disc
 // while a sound plays; delays of the program and of the drive; a file with a broken frame; what it all costs; two
-// sounds at once, with a CD command from an interrupt handler between the stream's own (#487, #951), and its cost; and
-// a sound changed for another with no silence between (#1029).
+// sounds at once, with a CD command from an interrupt handler between the stream's own (#487, #951), and its cost;
+// a sound changed for another with no silence between (#1029); and sounds begun at a sample of the middle, paused, and
+// changed at the place they were at (#1046).
 #define AST_LOOP		1
 #define AST_SLAVE		2
 #define AST_WRONG_LOOP		3
@@ -33,6 +34,7 @@
 #define AST_TWO			10
 #define AST_COST_TWO		11
 #define AST_CHANGE		12
+#define AST_START		13
 
 // LONG.QOA, stereo at 44.1 kHz, and where it loops from: not a frame's start, nor a slice's, nor a block's.
 #define AST_LONG_SAMPLES	250007
@@ -66,6 +68,16 @@
 #define AST_CHANGE_FIRST	130
 #define AST_CHANGE_SECOND	70
 #define AST_CHANGES		3
+
+// AST_START: LONG.QOA from a sample before AST_LOOP_START for AST_START_FRAMES frames, and stopped; from one after it, past
+// its end and into the loop, paused after AST_START_PAUSE frames for AST_START_PAUSED; and after as many again, changed for
+// SECOND.QOA from a sample of its own. None of the three is a frame's first (5,120) nor a slice's (20).
+#define AST_START_BEFORE	23457
+#define AST_START_AFTER		187654
+#define AST_START_SECOND	70001
+#define AST_START_FRAMES	70
+#define AST_START_PAUSE		130
+#define AST_START_PAUSED	120
 
 // AST_LATE's stages, one after the other, each followed by AST_LATE_AFTER frames. In the first two the program doesn't
 // call codec_stream_update(); in the other two it does, and the drive is held. For the first of each there is enough
@@ -155,6 +167,17 @@
 #define AST_CHANGE_AHEAD	1
 #define AST_CHANGE_LEAST	2
 #define AST_CHANGE_WORDS	3
+
+// AST_START's results: codec_stream_position_get() right before the stop and right before the pause, right after the pause
+// and at the end of it; what the feed had of the play that went on when it was changed, and codec_stream_next_get() then;
+// and the underruns of the plays before the last.
+#define AST_START_STOPPED_AT	0
+#define AST_START_PAUSED_AT	1
+#define AST_START_KEPT		2
+#define AST_START_KEPT_END	3
+#define AST_START_WRITTEN	4
+#define AST_START_NEXT		5
+#define AST_START_UNDERRUNS	6
 
 // AST_READS's results, in order.
 #define AST_READ_SECTORS	0

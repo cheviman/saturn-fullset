@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      30-11-2026
- *    Modified:     25-12-2026 (0.8.1: stereo in a window of 4 sectors makes up each frame's wait, #1026);
+ *    Modified:     26-12-2026 (0.9.0: a sound begins at any sample, says where it is and pauses, #1046);
+ *                  25-12-2026 (0.8.1: stereo in a window of 4 sectors makes up each frame's wait, #1026);
  *                  24-12-2026 (0.8.0: a sound changed for another with no silence, codec_stream_change, #1029;
  *                  0.7.0: each sound's buffers are the program's choice, CODEC_STREAM_BUFFERS, #1026);
  *                  22-12-2026 (0.6.0: the decoding into a feed moved to qoa_feed.c, the same behaviour, #400);
@@ -84,6 +85,8 @@ typedef struct sound {
 	codec_stream_config_t config;
 	scsp_sound_feed_t feed;
 	codec_stream_state_t state;
+	// While it's paused, the sample it goes on from.
+	uint32_t place;
 	// The stream's figures; the drive's are in drive.stats (codec_stream_sound_stats_get()).
 	codec_stream_stats_t stats;
 	uint8_t partition;
@@ -92,6 +95,7 @@ typedef struct sound {
 	// What plays: the file's shape, and how it plays.
 	codec_stream_file_t file;
 	scsp_sound_play_t play;
+	uint32_t start;
 	bool loop;
 	uint32_t frames;
 	uint32_t sectors;
@@ -378,6 +382,40 @@ _all_written(const sound_t *s)
 	return s->decoder.ended && __qoa_feed_idle(&s->qoa);
 }
 
+// The file's sample that is this many after start in what plays.
+static uint32_t
+_sample_at(const sound_t *s, uint32_t count)
+{
+	const uint32_t samples = s->file.info.samples;
+	const uint32_t left = samples - s->start;
+
+	if (count < left) {
+		return s->start + count;
+	}
+	if (!s->loop) {
+		return samples;
+	}
+
+	const uint32_t loop_start = s->loop_frame * CODEC_QOA_FRAME_SAMPLES + s->loop_skip;
+
+	return loop_start + (count - left) % (samples - loop_start);
+}
+
+// The sample at the start of the block the slots are in: the driver says no more than the block.
+static uint32_t
+_heard(const sound_t *s)
+{
+	if (s->state != CODEC_STREAM_PLAYING) {
+		return s->start;
+	}
+
+	const int16_t blocks = (int16_t)(s->feed.block - scsp_sound_feed_entered_get(&s->feed));
+	const uint32_t ahead = (blocks >= 0) ? (uint32_t)blocks * BLOCK_SAMPLES + s->feed.offset : 0;
+
+	// After a change, what is ahead begins with the old sound's.
+	return _sample_at(s, (s->qoa.written > ahead) ? s->qoa.written - ahead : 0);
+}
+
 // Keeps the least there was ahead, looked at before more is put there.
 static void
 _least(sound_t *s)
@@ -548,7 +586,7 @@ _playable(const sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	}
 	if (file == NULL || play == NULL || file->info.samples == 0 || file->info.channels < 1 ||
 	    file->info.channels > s->config.channels || file->info.rate < RATE_MIN || file->info.rate > SCSP_RATE ||
-	    play->pan > PAN_MAX) {
+	    play->pan > PAN_MAX || play->start >= file->info.samples) {
 		return CODEC_STREAM_ERROR_ARGUMENT;
 	}
 	if (play->loop && (play->loop_start >= file->info.samples ||
@@ -563,12 +601,13 @@ _playable(const sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	return CODEC_STREAM_OK;
 }
 
-// The file's sequence from its first sample: its shape, the figures, the decoding and the drive's side from their
+// The file's sequence from play's start: its shape, the figures, the decoding and the drive's side from their
 // start. What the feed has isn't touched.
 static void
 _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_play_t *play)
 {
 	s->file = *file;
+	s->start = play->start;
 	s->loop = play->loop;
 	s->frames = _frames(&file->info);
 	s->sectors = (_file_size(&file->info) + SECTOR_MASK) / SECTOR_SIZE;
@@ -581,8 +620,11 @@ _sequence_begin(sound_t *s, const codec_stream_file_t *file, const codec_stream_
 	s->stats.sectors_ahead_min = UINT32_MAX;
 	(void)memset(&s->decoder, 0, sizeof(s->decoder));
 	__qoa_feed_reset(&s->qoa);
+	// As at a loop: the frame with start's sample is decoded from its first one, and what is before start isn't heard.
+	s->decoder.frame = play->start / CODEC_QOA_FRAME_SAMPLES;
+	s->qoa.skip = play->start % CODEC_QOA_FRAME_SAMPLES;
 
-	const uint32_t offset = _frame_offset(&file->info, 0);
+	const uint32_t offset = _frame_offset(&file->info, s->decoder.frame);
 
 	_window_begin(s, offset);
 	(void)__drive_client_set(&_stream, (uint32_t)(s - _sounds), &s->drive);
@@ -682,11 +724,19 @@ codec_stream_stop(void)
 void
 codec_stream_sound_stop(uint32_t sound)
 {
-	if (sound >= CODEC_STREAM_SOUNDS || !_active(&_sounds[sound])) {
+	if (sound >= CODEC_STREAM_SOUNDS) {
 		return;
 	}
 
 	sound_t * const s = &_sounds[sound];
+
+	if (!_active(s)) {
+		// A paused one has nothing of the drive's nor of the driver's: only its place, which it loses.
+		if (s->state == CODEC_STREAM_PAUSED) {
+			s->state = CODEC_STREAM_STOPPED;
+		}
+		return;
+	}
 
 	// A sector on its way ends first, and nothing more is asked for this sound.
 	__drive_client_hold(&s->drive);
@@ -697,6 +747,57 @@ codec_stream_sound_stop(uint32_t sound)
 	}
 	__drive_client_stop(&s->drive);
 	s->state = CODEC_STREAM_STOPPED;
+}
+
+int32_t
+codec_stream_pause(bool pause)
+{
+	return codec_stream_sound_pause(0, pause);
+}
+
+// The driver has no way to key a slot on in the middle of its ring, so the sound is stopped and played again from its
+// place (#1046).
+int32_t
+codec_stream_sound_pause(uint32_t sound, bool pause)
+{
+	if (sound >= CODEC_STREAM_SOUNDS) {
+		return CODEC_STREAM_ERROR_ARGUMENT;
+	}
+
+	sound_t * const s = &_sounds[sound];
+
+	if (pause) {
+		if (_active(s)) {
+			const uint32_t place = _heard(s);
+
+			codec_stream_sound_stop(sound);
+			// All of a sound with no loop was heard, but for its stop: there is nothing to go on with.
+			if (place < s->file.info.samples) {
+				s->place = place;
+				s->state = CODEC_STREAM_PAUSED;
+			}
+		}
+		return CODEC_STREAM_OK;
+	}
+	if (s->state != CODEC_STREAM_PAUSED) {
+		return CODEC_STREAM_OK;
+	}
+
+	const codec_stream_file_t file = s->file;
+	const codec_stream_play_t play = {
+		.level = s->play.level,
+		.pan = s->play.pan,
+		.loop = s->loop,
+		.loop_start = s->loop ? s->loop_frame * CODEC_QOA_FRAME_SAMPLES + s->loop_skip : 0,
+		.start = s->place
+	};
+	const int32_t result = codec_stream_sound_play(sound, &file, &play);
+
+	// Refused, or no room for the driver's commands: it's still paused, for another try.
+	if (result != CODEC_STREAM_OK) {
+		s->state = CODEC_STREAM_PAUSED;
+	}
+	return result;
 }
 
 void
@@ -744,6 +845,48 @@ codec_stream_state_t
 codec_stream_sound_state_get(uint32_t sound)
 {
 	return (sound < CODEC_STREAM_SOUNDS) ? _sounds[sound].state : CODEC_STREAM_STOPPED;
+}
+
+uint32_t
+codec_stream_position_get(void)
+{
+	return codec_stream_sound_position_get(0);
+}
+
+uint32_t
+codec_stream_sound_position_get(uint32_t sound)
+{
+	if (sound >= CODEC_STREAM_SOUNDS) {
+		return 0;
+	}
+
+	const sound_t * const s = &_sounds[sound];
+
+	if (s->state == CODEC_STREAM_PAUSED) {
+		return s->place;
+	}
+	return _active(s) ? _heard(s) : 0;
+}
+
+uint32_t
+codec_stream_next_get(void)
+{
+	return codec_stream_sound_next_get(0);
+}
+
+uint32_t
+codec_stream_sound_next_get(uint32_t sound)
+{
+	if (sound >= CODEC_STREAM_SOUNDS) {
+		return 0;
+	}
+
+	const sound_t * const s = &_sounds[sound];
+
+	if (s->state == CODEC_STREAM_PAUSED) {
+		return s->place;
+	}
+	return _active(s) ? _sample_at(s, s->qoa.written) : 0;
 }
 
 void

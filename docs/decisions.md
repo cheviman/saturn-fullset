@@ -17352,6 +17352,23 @@ cpu, fill and mixed are within 1 % of the old ones, fill's draw apart: 0.87 ms w
   silence.
 - **Not measured**: the console, a SAROO, and a file at the other end of the disc.
 
+### A streamed sound starts anywhere, says where it is and pauses (#1046, 25-12-2026)
+
+- **`start` is a sample, not a frame**: up to 5,119 samples of its frame are decoded and not heard, as `loop_start`'s are. It may
+  be before the loop's beginning or after it.
+- **Two places, because they are for two things.** `codec_stream_position_get()` is what is heard, for a play later: the first
+  sample of the feed's block the slots are in, so up to 4,096 early (128 ms at 32 kHz) and never late, which would leave
+  something out. `codec_stream_next_get()` is the sample after the last one in the feed, exact, for `codec_stream_change()`: the
+  new sound comes in there, and so a song goes on at the same note in a recording of it at another tempo.
+- **A pause is a stop with the place kept**, and going on is a play from it: nothing new is asked of the sound driver. So it
+  is heard as late as a play is, and repeats up to a block.
+- **Refused, it stays paused** (`CODEC_STREAM_ERROR_BUSY`: the drive is another read's), and the program asks again.
+- **Measured**: `audio_stream.py --disc start`, native (chevoz cad81ca2, Windows, BIOS 1.01a (U)): stopped and played from its
+  place, from sample 23,457 and from 187,654, on both sides of the loop's beginning, and paused and gone on with, 0 samples left
+  out; the places 2,682 and 2,588 samples before the last one heard; then a change for a copy from `codec_stream_next_get()`,
+  369,541 samples in order across it. With `start` left out of the play (`--control start`), nothing like it is heard.
+- **Not measured**: the console and a SAROO, and how long a play from far into a file takes on a drive.
+
 ### libmic3d against a program's own loops, and its faces lit flat (#1030, 24-12-2026)
 
 A program with loops of its own for the points and the faces, the first in SH-2 assembly, asked how libmic3d compares. The

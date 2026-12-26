@@ -2,9 +2,10 @@
 # Description:  The streamed sound test's discs (#17): one program built once for each thing it does (AST_DISC,
 #               audio_stream_test.h). sdk/tests/audio_stream.py writes the files they play and read, configures this
 #               project, runs the discs and checks the record, sound RAM and the sound.
-# Version:      0.1.6
+# Version:      0.1.7
 # Created:      30-11-2026
-# Modified:     24-12-2026 (0.1.5: AST_SIZED, #1026; 0.1.6: the disc change, #1029)
+# Modified:     25-12-2026 (0.1.7: the disc start, #1046)
+#               24-12-2026 (0.1.5: AST_SIZED, #1026; 0.1.6: the disc change, #1029)
 #               23-12-2026 (0.1.4: AST_DRIVE, #997)
 #               22-12-2026 (0.1.3: two sounds, and its controls, #487)
 #               05-12-2026
@@ -20,6 +21,7 @@
 #   	[-DAST_LEVEL=<the play's TL: a control's, #17>]
 #   	[-DAST_VOICE_LEFT_OUT=1: a control's, #487, the second sound never played]
 #   	[-DAST_CHANGE_PLAYED=1: a control's, #1029, each change a play]
+#   	[-DAST_START_LEFT_OUT=1: a control's, #1046, every play from the file's first sample]
 #   	[-DAST_EXECUTE=<a cd-block_execute.c in the place of libjanus's: a control's, #951>]
 #   	[-DAST_DRIVE=<a drive.c in the place of libcodec's: a control's, #997>]
 #   	[-DAST_SIZED=1: each sound's buffers sized for what it plays, #1026]
@@ -88,7 +90,7 @@ foreach(_disc IN LISTS AST_DISCS)
 	if(_disc STREQUAL "two" OR _disc STREQUAL "cost_two")
 		list(APPEND _files "${AST_FILES}/VOICE32.QOA")
 	endif()
-	if(_disc STREQUAL "change")
+	if(_disc STREQUAL "change" OR _disc STREQUAL "start")
 		list(APPEND _files "${AST_FILES}/SECOND.QOA")
 	endif()
 	if(_disc STREQUAL "reads" OR _disc STREQUAL "two")
@@ -112,6 +114,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	endif()
 	if(DEFINED AST_CHANGE_PLAYED)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_CHANGE_PLAYED=${AST_CHANGE_PLAYED})
+	endif()
+	if(DEFINED AST_START_LEFT_OUT)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_START_LEFT_OUT=${AST_START_LEFT_OUT})
 	endif()
 	if(DEFINED AST_VOICE_LEFT_OUT)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_VOICE_LEFT_OUT=${AST_VOICE_LEFT_OUT})
