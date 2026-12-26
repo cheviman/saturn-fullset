@@ -16533,10 +16533,9 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   cycles a field and 221,135 samples in 300 fields, the 263 lines `field_length` had measured. `TV_704x480`: 477,750
   cycles, 262.5 x 1820, and 220,715 samples, 221,135 x 262.5 / 263. So slInitSystem leaves the 352 family on its own
   clock there: on the 320 family's the samples would be about 235,600.
-- **The native gives 263 lines interlaced too** (478,660 and 221,140): cheviman/saturn-chevoz#334. `sgl_field.py` wants the
-  console's figures and names that fault. `sgl_system.py` still expects m704's samples to equal m224's, which is the
-  native's fault and not the console's answer: it changes with that issue. `//?` Which field is the short one,
-  single-density interlace and PAL aren't measured.
+- **The native gives the console's** since cheviman/saturn-chevoz#334 (it gave 263 lines interlaced, 478,660 and 221,140):
+  `sgl_field.py` has no known fault left, and `sgl_system.py` expects m704's samples to be m224's less half a line a
+  field. `//?` Which field is the short one, single-density interlace and PAL aren't measured.
 - **The pads:** 600 readings in 600 fields at one field a frame, as on the native.
 - The discs' controls ran on the native only.
 
