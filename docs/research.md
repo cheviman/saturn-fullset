@@ -233,6 +233,55 @@ console: what they show is measured against the hardware before it is believed.
   (without the scarce modem), and the link cable over the network.
 - The Saturn is a 5 V system and the ESP32 is not 5 V tolerant: level shifters.
 
+### The cartridge connector (added 25-12-2026, #1061)
+
+Read from other people's schematics, none of it measured on a console. 67 rows, A towards the console's rear (so says
+ConsoleMods' pinout, https://consolemods.org/wiki/Saturn:Connector_Pinouts, seen only through a search engine's summary):
+
+| Row | A (rear) | B (front) | Row | A | B | Row | A | B |
+|---|---|---|---|---|---|---|---|---|
+| 1 | VCC | VCC | 24 | EXON | MPEGON | 47 | ACS0 | ARD |
+| 2 | VCC | VCC | 25 | EXLAT | EXSL | 48 | ACS2 | ACS1 |
+| 3 | SYSRES | SSEL | 26 | HSYNC | VSYNC | 49 | AWR0 | AWR1 |
+| 4 | ISD | DSD | 27 | VCC | VCC | 50 | AFC0 | AFC1 |
+| 5 | IBCK | DBCK | 28 | DOTCLK | EXSYNC | 51 | ATIM0 | ATIM1 |
+| 6 | ILRCK | DLRCLK | 29 | GND | GND | 52 | ATIM2 | AWAIT |
+| 7 | SCSPCLK | GND | 30 | CRTG0 | CRTG1 | 53 | AAS | AIRQ |
+| 8 | GND | GND | 31 | AA25 | AA24 | 54 | GND | GND |
+| 9 | EXBG0 | EXBG1 | 32 | AA23 | AA22 | 55 | AD0 | AD7 |
+| 10 | EXBG2 | EXBG3 | 33 | AA21 | AA20 | 56 | AD1 | AD6 |
+| 11 | EXBG4 | EXBG5 | 34 | AA19 | AA18 | 57 | AD2 | AD5 |
+| 12 | EXBG6 | EXBG7 | 35 | AA17 | AA16 | 58 | AD3 | AD4 |
+| 13 | GND | GND | 36 | GND | GND | 59 | GND | GND |
+| 14 | EXBG8 | EXBG9 | 37 | AA15 | AA14 | 60 | AD8 | AD15 |
+| 15 | EXBG10 | EXBG11 | 38 | AA12 | AA7 | 61 | AD9 | AD14 |
+| 16 | EXBG12 | EXBG13 | 39 | AA13 | AA6 | 62 | AD10 | AD13 |
+| 17 | EXBG14 | EXBG15 | 40 | AA8 | AA5 | 63 | AD11 | AD12 |
+| 18 | GND | GND | 41 | GND | GND | 64 | GND | GND |
+| 19 | EXBG16 | EXBG17 | 42 | AA9 | AA4 | 65 | GND | GND |
+| 20 | EXBG18 | EXBG19 | 43 | AA11 | AA3 | 66 | COPRES | MCLK |
+| 21 | EXBG20 | EXBG21 | 44 | AA10 | AA2 | 67 | VCC | VCC |
+| 22 | EXBG22 | EXBG23 | 45 | AA1 | AA0 |  |  |  |
+| 23 | GND | GND | 46 | GND | GND |  |  |  |
+
+- **Sources:** the connector of two open cartridges, wasca (`board/wasca.lib`) and Antime's USB cart
+  (`usbcart-kicad/usbcart-cache.lib`), and of RGBeter's reproduction of the VA0.5 main board. The three agree on every
+  pin but the address lines, where the USB cart counts one less (its AA0 is the others' AA1); the table takes the
+  other two's. The two cartridges' names are the same down to the odd ones, so one may come from the other. The
+  reproduction was traced from a real board, but its inner layers were deduced and its author hasn't built it.
+- **rockin-b's pinout counts the other way** (its pin is 67 minus the row) and leaves rows 7 to 28 almost unnamed.
+- **The external screen (EXBG):** on the VA0.5, EXBG0-23 go from the slot to the VDP2's pins 48-73 and to the CD
+  board's connector, where the Video CD card's red, green and blue are bits 0-7, 8-15 and 16-23: both can't drive them
+  at once. The VDP2 takes them in NBG1's place with EXTEN's EXBGEN (ST-058-R2 pp. 19-21, Table 2.2).
+- **Directions, at the VDP2** (the PAL service manual's pin list): in, EXBG0-23 (outputs in its test mode), EXON (the
+  external data's display timing), EXLAT (the HV counter's latch) and EXSYNC; out, DOTCLK (through a buffer on the
+  VA0.5), HSYNC, VSYNC and EXSL (external video select). So a cartridge gets the clock and the syncs it needs to follow
+  the picture. `//?` EXON's polarity: the VA0.5's drawing has it active low at the slot and active high at the VDP2.
+- **Audio:** ISD, IBCK and ILRCK go in; SSEL low puts them in the place of the CD's digital audio (a 74HC157 on the
+  VA0.5). DSD, DBCK and DLRCLK are the SCSP's output on its way to the DAC.
+- **What no source shows:** a way for the cartridge to take the bus. The SAROO's FPGA takes the address as an input only.
+- The SAROO's FPGA has no video line (`FPGA/SSMaster.v`): it can't try the external screen.
+
 ## libyaul inside
 
 | layer | what's there | lines of C |
@@ -307,7 +356,10 @@ console: what they show is measured against the hardware before it is believed.
 - ODE comparisons: https://retrorgb.com/sega-saturn-ode-comparison.html and https://www.segasaturnshiro.com/2025/06/17/sega-saturn-ode-comparison-chart
 - Fenrir over Wi-Fi: https://www.segasaturnshiro.com/2025/03/13/fenrir-game-streaming-via-wifi-smb-beta-fw/
 - wasca: https://github.com/hitomi2500/wasca/
-- Antime's USB cart: https://antime.kapsi.fi/sega/usbcart/usbcart.html
+- Antime's USB cart: https://antime.kapsi.fi/sega/usbcart/usbcart.html — its schematics: https://github.com/andersm/usbcart
+- The cartridge connector (#1061): VA0.5 main board reproduction https://github.com/RGBeter/Sega_Saturn_VA0.5_Reproduction —
+  PAL service manual https://archive.org/details/Sega_Saturn_PAL_Service_Manual_13-1_1995_e — rockin-b's pinout
+  http://www.rockin-b.de/saturn/cartridgeport/SATURN-CartridgePort.htm
 - Pseudo Saturn Kai: https://ppcenter.webou.net/pskai/howto
 - NetLink tunnel: https://www.segasaturnshiro.com/2022/05/26/saturn-netlink-tunnels-its-way-online/ and https://segasaturnshiro.com/saturn-community-projects/online-play
 - Taisen Cable: https://chromagi.com/sega/ss/hss-0107/ — Saturn System Link: https://chromagi.com/sega/ss/satlink01/
