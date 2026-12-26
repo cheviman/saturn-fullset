@@ -3600,11 +3600,12 @@ their lists may end (the console ends some of one of them):
 python3 sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list
 ```
 
-What `vdp1_sync_interval_set()` leaves the VDP1 doing (#1060, #1063): [`tests/vdp1_interval`](tests/vdp1_interval) has
-three discs. `vdp1_interval_double` sets each mode over the automatic one in double-density interlace and draws 60 lists
-that take most of a field; `vdp1_interval_erase` fills both frame buffers, sets the variable mode again and looks for the
-fill in the first list's buffer; `vdp1_interval_busy` sets each mode over each other with a list still drawing. The first
-two have their control in the disc, which must fail:
+What `vdp1_sync_interval_set()` leaves the VDP1 doing (#1060, #1063, #1066):
+[`tests/vdp1_interval`](tests/vdp1_interval) has three discs. `vdp1_interval_double` sets each mode over the automatic one
+in double-density interlace and draws 60 lists that take most of a field; `vdp1_interval_erase` fills both frame buffers,
+sets the variable mode again, then the fixed one, and looks for the fill in the first list's buffer (the fixed mode set in
+the V blank erases nothing, and must find it); `vdp1_interval_busy` sets each mode over each other with a list still
+drawing. The first two have their control in the disc, which must fail:
 
 ```
 python3 sdk/tests/vdp1_interval.py build/sdk/tests/vdp1_interval

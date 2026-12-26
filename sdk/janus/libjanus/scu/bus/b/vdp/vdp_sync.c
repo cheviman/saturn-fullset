@@ -705,7 +705,15 @@ vdp1_sync_interval_set(int8_t interval)
     } else {
         _vdp1_interval_state_set(VDP1_INTERVAL_MODE_FIXED, interval);
 
-        vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
+        /* #1066. In the display the change has the V blank's erase, as the variable mode's: this change erases nothing
+         * else, the mode's own erase being a field of display before its change. In a V blank the console has already
+         * looked at VBE (VDP1_VBE_DOTS), and an erase would be the next blank's, a field later: the change stays this
+         * blank's, with none */
+        if (vdp2_tvmd_vblank_get()) {
+            vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
+        } else {
+            _vdp1_mode_variable_vbe_write();
+        }
     }
 
     vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_change_field();
@@ -715,16 +723,14 @@ vdp1_sync_interval_set(int8_t interval)
     /* #983, #989. Returns once the change has come, not at line 0 */
     _vdp1_change_written_wait();
 
-    if (interval < 0) {
-        /* #593. VBE goes with its change: a blank with it and no change erases the frame buffer on the screen */
-        cpu_intc_mask_set(15);
+    /* #593. VBE goes with its change: a blank with it and no change erases the frame buffer on the screen */
+    cpu_intc_mask_set(15);
 
-        _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
+    _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
 
-        vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
+    vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
 
-        cpu_intc_mask_set(sr_mask);
-    }
+    cpu_intc_mask_set(sr_mask);
 }
 
 vdp_sync_mode_t

@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
-# Description:  The interval discs (#1060, #1063): what the VDP1 is left doing by vdp1_sync_interval_set(), called from
+# Description:  The interval discs (#1060, #1063, #1066): what the VDP1 is left doing by vdp1_sync_interval_set(), called from
 #               each mode. Three discs, each its VI_DISC (vdp1_interval_test.h): long lists in double-density interlace,
 #               what the first list's frame buffer holds, and a list still synced when the mode is set. Shown on the
 #               screen for a console and left in VDP2 VRAM for sdk/tests/vdp1_interval.py.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      26-12-2026
 # Modified:     26-12-2026
 # Author:       Sebastian Toyos
