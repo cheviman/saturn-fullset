@@ -2,9 +2,9 @@
  *    Name:         dram_cart_heap.c
  *    Description:  The RAM cartridge's allocator (#388): a TLSF pool over the cartridge dram_cart_init found, made
  *                  on the first call; see mm/dram_cart_heap.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      02-12-2026
- *    Modified:     02-12-2026
+ *    Modified:     26-12-2026 (0.2.0: made over a wider area when dram_cart_heap_saroo.c gives one, #1062); 02-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -20,6 +20,8 @@
 #include <mm/mm_stats.h>
 #include <mm/tlsf.h>
 
+#include "dram_cart_heap-internal.h"
+
 // The pool is made on the first call after dram_cart_init found a cartridge, as lwram.c's is: a program that never
 // calls dram_cart_malloc and the rest doesn't link this file, and its binary stays as it was (#388's Done when).
 // Before a cartridge is found the calls give NULL and the pool stays unmade, so a dram_cart_init after them still
@@ -28,12 +30,27 @@ static bool _made = false;
 static tlsf_t _tlsf;
 // The pool's first byte and its size: dram_cart_area_get's and dram_cart_size_get's when it was made. A 1 MB
 // cartridge's area is the last of DRAM #0's mirrors, right before DRAM #1 (dram-cart.h's map), so both are one
-// range of the size.
+// range of the size. With the SAROO's 8 MB asked for (#1062), dram_cart_heap_saroo.c's.
 static uintptr_t _base;
 static size_t _size;
 
 static mm_stats_walker_t _walker;
 static mm_stats_walk_entry_t _entry;
+
+bool
+__dram_cart_heap_made(void)
+{
+	return _made;
+}
+
+void
+__dram_cart_heap_make(void *area, size_t size)
+{
+	_base = (uintptr_t)area;
+	_size = size;
+	_tlsf = tlsf_pool_create(area, _size);
+	_made = true;
+}
 
 static tlsf_t
 _heap(void)
@@ -45,12 +62,7 @@ _heap(void)
 			return NULL;
 		}
 
-		void * const area = dram_cart_area_get();
-
-		_base = (uintptr_t)area;
-		_size = size;
-		_tlsf = tlsf_pool_create(area, _size);
-		_made = true;
+		__dram_cart_heap_make(dram_cart_area_get(), size);
 	}
 
 	return _tlsf;

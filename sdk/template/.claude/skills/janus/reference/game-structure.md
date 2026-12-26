@@ -4,9 +4,10 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.4
+	Version:      0.2.5
 	Created:      21-12-2026
-	Modified:     24-12-2026 (0.2.4: a budget for each zone the build checks, #692)
+	Modified:     26-12-2026 (0.2.5: the SAROO's 8 MB, #1062); 24-12-2026 (0.2.4: a budget for each zone the build
+	              checks, #692)
 	Author:       Sebastian Toyos
 -->
 
@@ -196,7 +197,9 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   high work RAM), VDP1 VRAM 512 KB, VDP2 VRAM 512 KB, colour RAM 4 KB, sound RAM 512 KB. Every mode fits there.
 - **A RAM cartridge (1 or 4 MB) only caches**, unless the game is made to require one:
   `dram_cart_init()`, then `dram_cart_heap_present()` and `dram_cart_malloc()` (`<mm/dram_cart_heap.h>`). With it,
-  keep what was read so the next mode reads less; without it, the game runs the same, slower to load.
+  keep what was read so the next mode reads less; without it, the game runs the same, slower to load. On a SAROO,
+  `dram_cart_heap_saroo_add()` right after `dram_cart_init()` makes that heap 12 MB; it answers false on any other
+  console, so the game must fit without it (#1062, not run on a console yet).
 - Plan each mode's budget per zone; the heaps' use walks with `mm_stats_type_walk`, VDP1 VRAM's with
   `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get` (sdk/README.md, "Memory zones").
 

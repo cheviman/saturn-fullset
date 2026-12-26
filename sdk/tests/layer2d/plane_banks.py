@@ -5,9 +5,9 @@
 #               words) against those rules. The reference liblayer2d's plane_banks.c is judged by: written
 #               from ST-058-R2 alone, never from the layer's code. Run as a script it checks the layer's
 #               plans (plane_banks_test's output) or prints a plan for one set of screens.
-# Version:      0.7.0
+# Version:      0.8.0
 # Created:      23-11-2026
-# Modified:     25-12-2026 (0.7.0: a CPU timing takes the other half's, #1038); 30-11-2026
+# Modified:     26-12-2026 (0.8.0: screens that read the same characters, #1057); 25-12-2026 (0.7.0: a CPU timing takes the other half's, #1038); 30-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -106,10 +106,11 @@ def cg_range(hires, t):
 
 
 def screen(on=True, bitmap=False, colours=16, reduction=1, vcs=False, pn_size=0, cg_size=0,
-		pn_bank=None, cg_bank=None):
-	"""One normal scroll screen as the plan takes it; a bank of None is the plan's to choose."""
+		pn_bank=None, cg_bank=None, cg_shared=None):
+	"""One normal scroll screen as the plan takes it; a bank of None is the plan's to choose. cg_shared is the screen
+	whose characters this one reads, from the same first byte (#1057), None for its own."""
 	return {"on": on, "bitmap": bitmap, "colours": colours, "reduction": reduction, "vcs": vcs,
-		"pn_size": pn_size, "cg_size": cg_size, "pn_bank": pn_bank, "cg_bank": cg_bank}
+		"pn_size": pn_size, "cg_size": cg_size, "pn_bank": pn_bank, "cg_bank": cg_bank, "cg_shared": cg_shared}
 
 
 OFF = screen(on=False)
@@ -169,6 +170,17 @@ def span(size):
 	return max(1, -(-size // BANK_SIZE))
 
 
+def cg_owner(sc, n):
+	"""The screen whose characters screen n reads: its own unless it shares another's (#1057)."""
+	shared = sc["nbg"][n]["cg_shared"]
+	return n if shared is None else shared
+
+
+def cg_readers(sc, n):
+	"""The displayed screens that read screen n's characters, itself first."""
+	return [m for m, s in enumerate(sc["nbg"]) if s["on"] and cg_owner(sc, m) == n]
+
+
 def screen_faults(sc):
 	"""What the screens ask that no plan can give: (screen, kind, what) for each fault, kind "setting" (the
 	screen's registers can't name it) or "display" (another screen's colours or reduction take it off). The
@@ -194,6 +206,11 @@ def screen_faults(sc):
 				% (name, s["colours"], s["reduction"])))
 		if s["vcs"] and (not SCREEN_VCS[n] or s["bitmap"]):
 			out.append((n, "setting", "%s has no vertical cell scroll (p. 35)" % name))
+		# Not the manual's: which screen's characters a set may say these are (plane_banks.h's cg_shared, #1057).
+		k = s["cg_shared"]
+		if k is not None and not (0 <= k < n and nbg[k]["on"] and nbg[k]["cg_shared"] is None
+				and nbg[k]["bitmap"] == s["bitmap"]):
+			out.append((n, "setting", "%s shares the characters of a screen that has none to share" % name))
 	if out:
 		return out
 	# p. 61: NBG0 at 2048 or 32,768 colours takes NBG2 off, at 16,770,000 NBG1 to NBG3, NBG1 at 2048 or
@@ -218,14 +235,17 @@ def screen_faults(sc):
 
 
 def _items(sc):
-	"""The pieces of data a plan places: (key, size, banks it spans, fixed first bank or None)."""
+	"""The pieces of data a plan places: (key, size, banks it spans, fixed first bank or None). Characters several
+	screens read are one piece, their owner's, of the most bytes any of them reads (#1057)."""
 	out = []
 	for n, s in enumerate(sc["nbg"]):
 		if not s["on"]:
 			continue
 		if not s["bitmap"]:
 			out.append((("pn", n), s["pn_size"], span(s["pn_size"]), s["pn_bank"]))
-		out.append((("cg", n), s["cg_size"], span(s["cg_size"]), s["cg_bank"]))
+		if cg_owner(sc, n) == n:
+			size = max(sc["nbg"][m]["cg_size"] for m in cg_readers(sc, n))
+			out.append((("cg", n), size, span(size), s["cg_bank"]))
 	if any(s["on"] and s["vcs"] for s in sc["nbg"]):
 		out.append((("vcs", None), sc["vcs_size"], span(sc["vcs_size"]), sc["vcs_bank"]))
 	return out
@@ -299,6 +319,15 @@ def check(sc, plan):
 		for b in range(first, first + k):
 			used[b] += min(left, BANK_SIZE)
 			left -= BANK_SIZE
+	# A screen that shares characters says their bank, and reads them in the banks its own bytes go through (#1057).
+	for n, s in enumerate(sc["nbg"]):
+		first = plan["bank"].get(("cg", cg_owner(sc, n)))
+		if not s["on"] or ("cg", cg_owner(sc, n)) not in where:
+			continue
+		if plan["bank"].get(("cg", n)) != first:
+			out.append("cg %s: not in %s, where %s's characters are" % (SCREEN_NAMES[n], BANK_NAMES[first],
+				SCREEN_NAMES[cg_owner(sc, n)]))
+		where[("cg", n)] = set(range(first, first + span(s["cg_size"])))
 	for b in range(BANKS):
 		if used[b] > BANK_SIZE:
 			out.append("%s holds 0x%X bytes, more than its 0x%X" % (BANK_NAMES[b], used[b], BANK_SIZE))
@@ -458,9 +487,9 @@ def _overloaded(sc, place):
 		if not s["on"]:
 			continue
 		pn, cg, _, _ = needs(s)
-		for reads, key, size in ((pn, "pn", s["pn_size"]), (cg, "cg", s["cg_size"])):
+		for reads, key, size in ((pn, ("pn", n), s["pn_size"]), (cg, ("cg", cg_owner(sc, n)), s["cg_size"])):
 			if reads:
-				for b in range(place[(key, n)], place[(key, n)] + span(size)):
+				for b in range(place[key], place[key] + span(size)):
 					load[b] += reads
 		if s["vcs"]:
 			load[place[("vcs", None)]] += 1
@@ -485,7 +514,7 @@ def _fill_reads(sc, place, aside):
 		if pn:
 			for b in range(place[("pn", n)], place[("pn", n)] + span(s["pn_size"])):
 				names_in.append((n, b))
-		first = place[("cg", n)]
+		first = place[("cg", cg_owner(sc, n))]
 		cg_banks[n] = list(range(first, first + span(s["cg_size"])))
 	pn_at = {n: frozenset() for n, _ in names_in}
 
@@ -579,6 +608,11 @@ def plan_for(sc):
 			if slots is not None:
 				best = {"bank": place, "slots": slots}
 				break
+	if best is not None:
+		# The plan names the bank of every screen's characters, shared or not (#1057).
+		for n, s in enumerate(sc["nbg"]):
+			if s["on"] and cg_owner(sc, n) != n:
+				best["bank"][("cg", n)] = best["bank"][("cg", cg_owner(sc, n))]
 	return best
 
 
@@ -937,6 +971,88 @@ def cpu_cases():
 	yield screens([page(), OFF, OFF, OFF], hires=True, dbgio=True, cpu_banks=(2,)), None
 
 
+# Screens that read the same characters (#1057), each set with what must be named, read from the tables and the
+# banks' sizes, not from any search: None for a set that can be fed. A pair of sets differs only in the sharing.
+def shared_cases():
+	page = lambda **kw: screen(pn_size=PN_SIZE, cg_size=CELLS * CELL_BYTES[kw.get("colours", 16)], **kw)
+	# #1057's: 1,024 tiles of 16x16 dots and 256 colours, 40000H bytes, two banks, read by NBG0 and NBG1. Nothing
+	# shared, their characters take all four banks and the pattern names have none. Shared, two banks are left.
+	tiles = 1024 * 4 * CELL_BYTES[256]
+	both = lambda shared, **kw: [screen(colours=256, pn_size=PN_SIZE, cg_size=tiles, **kw),
+		screen(colours=256, pn_size=PN_SIZE, cg_size=tiles, cg_shared=shared, **kw), OFF, OFF]
+	for hires in (False, True):
+		yield screens(both(0), hires=hires), None
+		yield screens(both(None), hires=hires), (1, "space")
+		# Where the port has them: the characters from A0, the pattern names in B0.
+		yield screens(both(0, pn_bank=2, cg_bank=0), hires=hires), None
+		# dbgio's text beside them, then with B0 kept whole, which leaves the two pages B1: its four timings in hi-res
+		# are the two pages' reads and dbgio's two.
+		yield screens(both(0), hires=hires, dbgio=True), None
+		yield screens(both(0), hires=hires, dbgio=True, reserved=(0, 0, BANK_SIZE, 0)), None
+	yield screens(both(0), cpu_banks=(0, 1, 2, 3)), None
+	# In hi-res the two take a bank's four timings (Table 3.3: two each), so its CPU has none.
+	yield screens(both(0, pn_bank=2, cg_bank=0), hires=True, cpu_banks=(0,)), (0, "cpu")
+	# The bank the sharer says isn't looked at: the characters' is their owner's.
+	apart = both(0, cg_bank=0)
+	yield screens([apart[0], dict(apart[1], cg_bank=2), OFF, OFF]), None
+	# Four screens over one bank's bytes, with one bank to hold them; the same with nothing shared; and a byte more.
+	whole = lambda size, **kw: [screen(pn_size=PN_SIZE, cg_size=size), screen(pn_size=PN_SIZE, cg_size=size,
+		cg_shared=0), screen(pn_size=PN_SIZE, cg_size=size, cg_shared=0), screen(pn_size=PN_SIZE, cg_size=size,
+		cg_shared=0)]
+	kept = (BANK_SIZE, BANK_SIZE - 4 * PN_SIZE, 0, BANK_SIZE)
+	yield screens(whole(BANK_SIZE), reserved=kept), None
+	yield screens([dict(s, cg_shared=None) for s in whole(BANK_SIZE)], reserved=kept), (1, "space")
+	yield screens(whole(BANK_SIZE + 1), reserved=kept), (0, "space")
+	# The reads aren't shared. Two of 2048 colours fill a bank's eight timings (Table 3.3: four each). Four of 16, 16,
+	# 256 and 256 colours read six, which a bank has in the normal modes and not in hi-res, where the fourth is named;
+	# with characters of its own that one reads another bank.
+	yield screens([page(colours=2048), page(colours=2048, cg_shared=0), OFF, OFF]), None
+	four = lambda last: [page(), page(cg_shared=0), page(colours=256, cg_shared=0), page(colours=256, cg_shared=last)]
+	yield screens(four(0)), None
+	yield screens(four(0), hires=True), (3, "reads")
+	yield screens(four(None), hires=True), None
+	# One that reads the first bank of characters that go on into the next, and one that reads more than their owner:
+	# the bytes are the most either reads, and the reads are in each one's own banks.
+	some = lambda a, b: [screen(colours=256, pn_size=PN_SIZE, cg_size=a), screen(colours=256, pn_size=PN_SIZE,
+		cg_size=b, cg_shared=0), OFF, OFF]
+	for a, b in ((tiles, BANK_SIZE), (BANK_SIZE, tiles), (tiles, PN_SIZE), (3 * BANK_SIZE, tiles), (tiles, 3 * BANK_SIZE)):
+		yield screens(some(a, b)), None
+	yield screens(some(tiles, 4 * BANK_SIZE)), (1, "space")
+	# The same bit map of two banks on both, with cells in the other two; then at 256 colours and at 16, half the bytes.
+	picture = lambda shared: [screen(bitmap=True, colours=256, cg_size=2 * BANK_SIZE), screen(bitmap=True, colours=256,
+		cg_size=2 * BANK_SIZE, cg_shared=shared), screen(pn_size=PN_SIZE, cg_size=BANK_SIZE), OFF]
+	yield screens(picture(0)), None
+	yield screens(picture(None)), (2, "space")
+	yield screens([screen(bitmap=True, colours=256, cg_size=BANK_SIZE), screen(bitmap=True, colours=16,
+		cg_size=BANK_SIZE // 2, cg_shared=0), OFF, OFF]), None
+	# NBG1's alone, NBG2 and NBG3 over them.
+	yield screens([OFF, page(), page(cg_shared=1), page(cg_shared=1)]), None
+	# What can't be shared: its own, a later screen's, one that is off, one that shares, another format's.
+	yield screens([page(cg_shared=0), OFF, OFF, OFF]), (0, "setting")
+	yield screens([page(cg_shared=1), page(), OFF, OFF]), (0, "setting")
+	yield screens([OFF, page(cg_shared=0), OFF, OFF]), (1, "setting")
+	yield screens([page(), page(cg_shared=0), page(cg_shared=1), OFF]), (2, "setting")
+	yield screens([screen(bitmap=True, cg_size=BANK_SIZE), page(cg_shared=0), OFF, OFF]), (1, "setting")
+	yield screens([page(), screen(bitmap=True, cg_size=BANK_SIZE, cg_shared=0), OFF, OFF]), (1, "setting")
+	# A screen that is off shares nothing, whatever it says.
+	yield screens([page(), dict(OFF, cg_shared=3), OFF, OFF]), None
+
+
+# One combination in SHARED_STEP with every screen that can sharing the first displayed one's characters (#1057).
+SHARED_STEP = 19
+
+
+def shared_combinations():
+	for sc in itertools.islice(combinations(), 0, None, SHARED_STEP):
+		nbg = list(sc["nbg"])
+		first = next((n for n, s in enumerate(nbg) if s["on"]), None)
+		for n in range(SCREENS):
+			if first is not None and n > first and nbg[n]["on"] and nbg[n]["bitmap"] == nbg[first]["bitmap"]:
+				nbg[n] = dict(nbg[n], cg_shared=first)
+		if any(s["cg_shared"] is not None for s in nbg):
+			yield dict(sc, nbg=nbg)
+
+
 # One combination in CPU_STEP with the CPU in the banks of each mask in turn, the fifteen of them (#1038). Counted with
 # this step (1,548 sets), every option of every screen in both modes is there, each with five masks at least.
 CPU_STEP = 23
@@ -974,12 +1090,12 @@ def kept_cases():
 def all_cases():
 	return itertools.chain(combinations(), extra_cases(), (sc for sc, _ in figure_3_3_cases()),
 		(sc for sc, _ in dbgio_cases()), dbgio_combinations(), kept_cases(), (sc for sc, _ in cpu_cases()),
-		cpu_combinations())
+		cpu_combinations(), (sc for sc, _ in shared_cases()), shared_combinations())
 
 
 # One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
-# <reduction> <vcs> <pn_size> <cg_size> <pn_bank> <cg_bank> (sizes in hex, a bank 0-3 or "-" for the plan's
-# choice), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex> <dbgio> and the bytes kept at the end of A0,
+# <reduction> <vcs> <pn_size> <cg_size> <pn_bank> <cg_bank> <cg_shared> (sizes in hex, a bank 0-3 or "-" for the
+# plan's choice, the screen whose characters these are or "-" for its own, #1057), then <vcs_size> <vcs_bank> <cpu banks, a mask in hex> <dbgio> and the bytes kept at the end of A0,
 # A1, B0 and B1 (hex). The test writes the line back with its answer after it:
 #   plan <pn bank> <cg bank> (x4, "-" for none) <vcs bank|-> <A0> <A1> <B0> <B1>   (the words in hex, T0 first)
 #   refused <screen or bank> <setting|display|space|reads|cpu|dbgio>
@@ -993,7 +1109,7 @@ def all_cases():
 #   bank kept: the layer's check passed it and the rules must too.
 #   kept <the same as a plan>: the same with one byte more kept, the data's last: the layer's check refused
 #   it, and the rules must refuse it and pass the plan with nothing kept (#179).
-FIELDS_SCREEN = 9
+FIELDS_SCREEN = 10
 FIELDS_TAIL = 4
 FIELDS = 1 + SCREENS * FIELDS_SCREEN + FIELDS_TAIL + BANKS
 
@@ -1012,7 +1128,7 @@ def encode(sc):
 	for s in sc["nbg"]:
 		fields += [str(int(s["on"])), str(int(s["bitmap"])), str(s["colours"]), str(s["reduction"]),
 			str(int(s["vcs"])), "%X" % s["pn_size"], "%X" % s["cg_size"], _bank_field(s["pn_bank"]),
-			_bank_field(s["cg_bank"])]
+			_bank_field(s["cg_bank"]), _bank_field(s["cg_shared"])]
 	fields += ["%X" % sc["vcs_size"], _bank_field(sc["vcs_bank"]), "%X" % sum(1 << b for b in sc["cpu_banks"]),
 		str(int(sc["dbgio"]))]
 	fields += ["%X" % kept for kept in sc["reserved"]]
@@ -1026,7 +1142,7 @@ def decode(fields):
 		f = fields[1 + FIELDS_SCREEN * n:1 + FIELDS_SCREEN * (n + 1)]
 		nbg.append(screen(on=f[0] == "1", bitmap=f[1] == "1", colours=int(f[2]), reduction=int(f[3]),
 			vcs=f[4] == "1", pn_size=int(f[5], 16), cg_size=int(f[6], 16), pn_bank=bank(f[7]),
-			cg_bank=bank(f[8])))
+			cg_bank=bank(f[8]), cg_shared=bank(f[9])))
 	tail = fields[FIELDS - BANKS - FIELDS_TAIL:FIELDS]
 	mask = int(tail[2], 16)
 	sc = screens(nbg, hires=fields[0] == "1", vcs_size=int(tail[0], 16), vcs_bank=bank(tail[1]),
@@ -1064,15 +1180,16 @@ def main():
 
 
 def read_cases(answers):
-	"""plane_banks_test's answers to Figure 3.3's sets (#341), to dbgio's (#345) and to the CPU's timings' (#1038),
-	and this script's own, against what the pages, or the console, say of each: the two searches agreeing would not show a rule both lack. 0, or 1 with
+	"""plane_banks_test's answers to Figure 3.3's sets (#341), to dbgio's (#345), to the CPU's timings' (#1038) and to
+	the shared characters' (#1057), and this script's own, against what the pages, or the console, say of each: the two searches agreeing would not show a rule both lack. 0, or 1 with
 	a FAIL line each."""
 	given = {}
 	for line in answers:
 		fields = line.split()
 		if len(fields) > FIELDS and fields[FIELDS] in ("plan", "refused"):
 			given[" ".join(fields[:FIELDS])] = fields[FIELDS:]
-	lists = (("Figure 3.3", figure_3_3_cases), ("dbgio", dbgio_cases), ("the CPU's timings", cpu_cases))
+	lists = (("Figure 3.3", figure_3_3_cases), ("dbgio", dbgio_cases), ("the CPU's timings", cpu_cases),
+		("shared characters", shared_cases))
 	return max([_read_cases(given, name, cases) for name, cases in lists])
 
 

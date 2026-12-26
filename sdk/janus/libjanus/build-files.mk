@@ -100,7 +100,8 @@ LIB_SRCS+= \
 	kernel/mm/lwram.c \
 	kernel/mm/lwram_image.c \
 	kernel/mm/overlay.c \
-	kernel/mm/dram_cart_heap.c
+	kernel/mm/dram_cart_heap.c \
+	kernel/mm/dram_cart_heap_saroo.c
 
 LIB_SRCS+= \
 	libc/prng/prng_xorshift32.c \
@@ -205,6 +206,7 @@ LIB_SRCS+= \
 	scu/bus/a/cs2/cd-block/cd-block_power.c \
 	scu/bus/a/cs2/cd-block/cd-block_read.c \
 	scu/bus/a/cs2/saroo/saroo.c \
+	scu/bus/a/cs2/saroo/saroo_ram.c \
 	\
 	scu/bus/b/scsp/scsp_cd_level.c \
 	scu/bus/b/scsp/scsp_dsp.c \

@@ -7,16 +7,17 @@
  *                  controls: one read moved to a timing the manual forbids, which the layer's own check must
  *                  refuse (and the script too), two bit maps moved into one bank (Table 4.11, #214), one
  *                  screen's pattern names moved beside another's as Figure 3.3 forbids (#341), a timing more for
- *                  the CPU at a read of the other half of its VRAM (#1038), and the bytes a
+ *                  the CPU at a read of the other half of its VRAM (#1038), a screen that shares characters read
+ *                  from another bank than they are in, or short of one of their banks (#1057), and the bytes a
  *                  program keeps at a bank's end (#179) set right up to the plan's data, which it must pass,
  *                  and one byte into it, which it must refuse. Exits 1 when the layer's check fails its own plan or lets a
  *                  control through, or when plane_banks_set writes other words than the plan's or takes a
  *                  refused set without the assert that names it. An assert of the layer the test doesn't
  *                  expect ends it with EXIT_ASSERT (#190); "plane_banks_test --assert-control" makes one
  *                  fire, for plane_banks.py --run to see the test fail by it.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      23-11-2026
- *    Modified:     25-12-2026 (0.7.0: the CPU's timing at a read of the other half, #1038); 30-11-2026
+ *    Modified:     26-12-2026 (0.8.0: screens that read the same characters, #1057); 25-12-2026 (0.7.0: the CPU's timing at a read of the other half, #1038); 30-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -27,10 +28,10 @@
 
 #include "plane_banks.h"
 
-// A line's fields (plane_banks.py's FIELDS): the mode, nine a screen, then the vertical cell scroll
+// A line's fields (plane_banks.py's FIELDS): the mode, ten a screen, then the vertical cell scroll
 // table's size and bank, the CPU banks, whether dbgio is started (#345) and the bytes kept at each bank's end
 // (#179).
-#define FIELDS_SCREEN	9
+#define FIELDS_SCREEN	10
 #define FIELDS_TAIL	4
 #define FIELDS		(1 + (PLANE_BANKS_SCREENS * FIELDS_SCREEN) + FIELDS_TAIL + PLANE_BANKS_BANKS)
 #define LINE_MAX	1024
@@ -193,6 +194,7 @@ _parse(char *line, plane_banks_screens_t *screens)
 		s->cg_size = (uint32_t)strtoul(f[6], NULL, 16);
 		s->pn_bank = _bank_field(f[7]);
 		s->cg_bank = _bank_field(f[8]);
+		s->cg_shared = (strcmp(f[9], "-") == 0) ? 0 : PLANE_BANKS_CG_SHARED(strtoul(f[9], NULL, 10));
 	}
 	char **tail = &field[FIELDS - PLANE_BANKS_BANKS - FIELDS_TAIL];
 
@@ -351,6 +353,18 @@ _control_figure_3_5(const char *echo, const plane_banks_screens_t *screens, cons
 	return 0;
 }
 
+// Whether another screen says it reads screen n's characters (#1057).
+static bool
+_cg_read_by_others(const plane_banks_screens_t *screens, int n)
+{
+	for (int m = 0; m < PLANE_BANKS_SCREENS; m++) {
+		if (screens->nbg[m].on && (screens->nbg[m].cg_shared == PLANE_BANKS_CG_SHARED(n))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // Table 4.11's control (p. 97; #214): two bit maps of one bank each, in two banks, whose bytes would fit in the
 // first one's bank. The second is moved there, its character reads to free timings of that bank, so the plan
 // breaks the rule that a bit map starts at its bank's start, and both checks must
@@ -365,6 +379,10 @@ _control_table_4_11(const char *echo, const plane_banks_screens_t *screens, cons
 			const uint8_t to = plan->cg_bank[n];
 			const uint8_t from = plan->cg_bank[m];
 
+			// Bit maps that others read stay where those reads are (#1057).
+			if ((a->cg_shared != 0) || (c->cg_shared != 0) || _cg_read_by_others(screens, m)) {
+				continue;
+			}
 			if (!a->on || !a->bitmap || !c->on || !c->bitmap || (c->cg_bank != PLANE_BANKS_ANY) ||
 			    (to == from) || (a->cg_size > PLANE_BANKS_BANK_SIZE) || (c->cg_size > PLANE_BANKS_BANK_SIZE) ||
 			    ((a->cg_size + c->cg_size) > (PLANE_BANKS_BANK_SIZE - screens->reserved[to]))) {
@@ -441,7 +459,19 @@ _plan_used(const plane_banks_screens_t *screens, const plane_banks_plan_t *plan,
 		if (!s->bitmap) {
 			_piece(used, s->pn_size, plan->pn_bank[n]);
 		}
-		_piece(used, s->cg_size, plan->cg_bank[n]);
+		// Bytes several screens read are there once, the most any of them reads (#1057).
+		if (s->cg_shared == 0) {
+			uint32_t size = s->cg_size;
+
+			for (int m = 0; m < PLANE_BANKS_SCREENS; m++) {
+				const plane_banks_screen_t * const reader = &screens->nbg[m];
+
+				if (reader->on && (reader->cg_shared == PLANE_BANKS_CG_SHARED(n)) && (reader->cg_size > size)) {
+					size = reader->cg_size;
+				}
+			}
+			_piece(used, size, plan->cg_bank[n]);
+		}
 		vcs = vcs || s->vcs;
 	}
 	if (vcs) {
@@ -530,6 +560,64 @@ _control_cpu_timing(const char *echo, const plane_banks_screens_t *screens, cons
 		}
 	}
 	return 0;
+}
+
+// #1057's controls, for the first screen that shares characters. Its reads and its bank moved to one that has those
+// timings free, where the characters aren't: every other rule passes when the bank also has the room. And its reads
+// in the characters' last bank removed, as if the shared bytes were read once. The layer's check must refuse both,
+// and so must the script's. Returns the faults.
+static int
+_control_shared(const char *echo, const plane_banks_screens_t *screens, const plane_banks_plan_t *plan)
+{
+	int faults = 0;
+
+	for (int n = 0; n < PLANE_BANKS_SCREENS; n++) {
+		const plane_banks_screen_t * const s = &screens->nbg[n];
+		const uint8_t cmd = (uint8_t)(CMD_CG + n);
+		const uint8_t from = plan->cg_bank[n];
+
+		if (!s->on || (s->cg_shared == 0)) {
+			continue;
+		}
+		if (plan->cg_bank[s->cg_shared - 1] != from) {
+			printf("FAIL %s: NBG%d's characters aren't in the bank of the ones it shares\n", echo, n);
+			faults++;
+		}
+		int last = from;
+
+		for (int b = from; b < PLANE_BANKS_BANKS; b++) {
+			for (int t = 0; t < TIMINGS_NORMAL; t++) {
+				last = (_slot(plan, b, t) == cmd) ? b : last;
+			}
+		}
+		plane_banks_plan_t control = *plan;
+
+		for (int t = 0; t < TIMINGS_NORMAL; t++) {
+			if (_slot(plan, last, t) == cmd) {
+				_slot_set(&control, last, t, CMD_NA);
+			}
+		}
+		faults += _control(echo, screens, &control, "shared characters a screen doesn't read in each bank");
+		for (int to = 0; (last == from) && (to < PLANE_BANKS_BANKS); to++) {
+			bool moved = (to != from);
+
+			control = *plan;
+			control.cg_bank[n] = (uint8_t)to;
+			for (int t = 0; moved && (t < TIMINGS_NORMAL); t++) {
+				if (_slot(plan, from, t) == cmd) {
+					moved = (_slot(plan, to, t) == CMD_NA) && (_slot(plan, _other_half[to], t) != CMD_CPU);
+					_slot_set(&control, from, t, CMD_NA);
+					_slot_set(&control, to, t, cmd);
+				}
+			}
+			if (moved) {
+				faults += _control(echo, screens, &control, "shared characters read from another bank");
+				break;
+			}
+		}
+		break;
+	}
+	return faults;
 }
 
 // #179's controls, on the bank that holds the most: the plan with every byte past that bank's data kept,
@@ -696,6 +784,7 @@ main(int argc, char **argv)
 		faults += _control_table_4_11(echo, &screens, &plan);
 		faults += _control_figure_3_3(echo, &screens, &plan);
 		faults += _control_cpu_timing(echo, &screens, &plan);
+		faults += _control_shared(echo, &screens, &plan);
 		faults += _control_kept(echo, &screens, &plan);
 		faults += _control_dbgio(echo, &screens, &plan);
 	}

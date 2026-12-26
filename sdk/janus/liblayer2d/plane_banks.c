@@ -4,9 +4,10 @@
  *                  NBG0 to NBG3, the check of a plan against them, and the search that places each screen's
  *                  data in a bank and its reads in the cycle patterns. The same rules and the same search as
  *                  sdk/tests/layer2d/plane_banks.py, which judges this file's plans in plane_banks_test.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      23-11-2026
- *    Modified:     25-12-2026 (0.6.0: a timing is the CPU's only where neither half of its VRAM is read, #1038);
+ *    Modified:     26-12-2026 (0.7.0: a screen that reads another's characters, #1057);
+ *                  25-12-2026 (0.6.0: a timing is the CPU's only where neither half of its VRAM is read, #1038);
  *                  30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -198,6 +199,44 @@ _span(uint32_t size)
 	    (uint8_t)((size + PLANE_BANKS_BANK_SIZE - 1) / PLANE_BANKS_BANK_SIZE);
 }
 
+// The screen whose characters screen n reads (#1057): n itself unless it says another's, which _fault() has passed.
+static int
+_cg_owner(const plane_banks_screens_t *screens, int n)
+{
+	const uint8_t shared = screens->nbg[n].cg_shared;
+
+	return (shared == 0) ? n : (shared - 1);
+}
+
+// Whether screen n may read the characters it says (plane_banks.h): an earlier screen's, displayed, with characters of
+// its own, in the same format. A bit map starts at a bank's start (Table 4.11, p. 97) and characters may not, so the
+// two formats aren't one piece of data.
+static bool
+_cg_shareable(const plane_banks_screens_t *screens, int n)
+{
+	const int owner = _cg_owner(screens, n);
+
+	return (owner == n) ? (screens->nbg[n].cg_shared == 0) :
+	    ((owner < n) && screens->nbg[owner].on && (screens->nbg[owner].cg_shared == 0) &&
+	    (screens->nbg[owner].bitmap == screens->nbg[n].bitmap));
+}
+
+// The bytes screen n's characters take: the most that it, or a screen that reads them too, reads from their start.
+static uint32_t
+_cg_bytes(const plane_banks_screens_t *screens, int n)
+{
+	uint32_t size = screens->nbg[n].cg_size;
+
+	for (int m = n + 1; m < PLANE_BANKS_SCREENS; m++) {
+		const plane_banks_screen_t *s = &screens->nbg[m];
+
+		if (s->on && (_cg_owner(screens, m) == n) && (s->cg_size > size)) {
+			size = s->cg_size;
+		}
+	}
+	return size;
+}
+
 // Pattern name reads, character reads, the x1 character reads and whether Table 3.4 binds, for a screen
 // _fault() has passed.
 static void
@@ -299,6 +338,9 @@ _fault(const plane_banks_screens_t *screens, plane_banks_fail_t *fail)
 		if (s->vcs && ((n >= _SCREENS_ZOOM) || s->bitmap)) {
 			return true;
 		}
+		if (!_cg_shareable(screens, n)) {
+			return true;
+		}
 	}
 	// p. 61: NBG0 at 2048 or 32,768 colours takes NBG2 off, at 16,770,000 NBG1 to NBG3, NBG1 at 2048 or
 	// 32,768 NBG3. Table 5.2 (p. 130): NBG0 reduced up to 1/4 at 16 colours or up to 1/2 at 256 takes NBG2
@@ -323,7 +365,8 @@ _fault(const plane_banks_screens_t *screens, plane_banks_fail_t *fail)
 }
 
 // The pieces the plan places, data spanning banks first (it breaks the banks' symmetry), then in the
-// screens' order: each screen's pattern names, its characters, then the vertical cell scroll tables.
+// screens' order: each screen's pattern names, its characters unless they are another's (#1057), then the vertical
+// cell scroll tables.
 static void
 _items(_search_t *search)
 {
@@ -341,8 +384,11 @@ _items(_search_t *search)
 			search->items[search->count++] = (_item_t){ _ITEM_PN, (uint8_t)n, s->pn_size,
 			    _span(s->pn_size), s->pn_bank };
 		}
-		search->items[search->count++] = (_item_t){ _ITEM_CG, (uint8_t)n, s->cg_size, _span(s->cg_size),
-		    s->cg_bank };
+		if (_cg_owner(screens, n) == n) {
+			const uint32_t size = _cg_bytes(screens, n);
+
+			search->items[search->count++] = (_item_t){ _ITEM_CG, (uint8_t)n, size, _span(size), s->cg_bank };
+		}
 		vcs = vcs || s->vcs;
 	}
 	if (vcs) {
@@ -622,8 +668,11 @@ _fill(_search_t *search)
 			search->pn_bank[item->screen] = search->first[i];
 			search->pn_banks[item->screen] = _banks_mask(search->first[i], item->span);
 		} else if (item->kind == _ITEM_CG) {
-			for (int b = search->first[i]; b < search->first[i] + item->span; b++) {
-				search->cg_banks[item->screen] |= (uint8_t)_BIT(b);
+			// Each screen that reads them, in the banks its own bytes go through (#1057).
+			for (int n = item->screen; n < PLANE_BANKS_SCREENS; n++) {
+				if (screens->nbg[n].on && (_cg_owner(screens, n) == item->screen)) {
+					search->cg_banks[n] = _banks_mask(search->first[i], _span(screens->nbg[n].cg_size));
+				}
 			}
 		} else {
 			search->vcs_bank = search->first[i];
@@ -891,7 +940,17 @@ plane_banks_check(const plane_banks_screens_t *asked_for, const plane_banks_plan
 		if (item->kind == _ITEM_PN) {
 			pn_banks[item->screen] = banks;
 		} else if (item->kind == _ITEM_CG) {
-			cg_banks[item->screen] = banks;
+			// The screens that read these characters say this bank too, and read the banks their own bytes go
+			// through (#1057).
+			for (int n = item->screen; n < PLANE_BANKS_SCREENS; n++) {
+				if (!screens->nbg[n].on || (_cg_owner(screens, n) != item->screen)) {
+					continue;
+				}
+				if (plan->cg_bank[n] != first) {
+					return false;
+				}
+				cg_banks[n] = _banks_mask(first, _span(screens->nbg[n].cg_size));
+			}
 		} else {
 			vcs_banks = banks;
 		}
@@ -1033,10 +1092,10 @@ plane_banks_set(const plane_banks_screens_t *screens, plane_banks_plan_t *plan)
 	assert((fail.lack != PLANE_BANKS_LACK_DBGIO) || !"plane_banks: NBG3 is asked for, and it is dbgio's while dbgio is started");
 	assert((fail.lack != PLANE_BANKS_LACK_DISPLAY) || (fail.which != 3) || !screens->dbgio || !"plane_banks: NBG3, dbgio's text, is taken off the display by NBG0 or NBG1");
 	assert((fail.lack != PLANE_BANKS_LACK_READS) || (fail.which != 3) || !screens->dbgio || !"plane_banks: NBG3, dbgio's text, has no timings its reads may take in VRAM-B1 (pattern names in VRAM-A1, Figure 3.3, or no two timings free)");
-	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 0) || !"plane_banks: NBG0 asks a setting its registers can't name");
-	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 1) || !"plane_banks: NBG1 asks a setting its registers can't name");
-	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 2) || !"plane_banks: NBG2 asks a setting its registers can't name");
-	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 3) || !"plane_banks: NBG3 asks a setting its registers can't name");
+	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 0) || !"plane_banks: NBG0 asks a setting its registers can't name, or shares characters it can't (cg_shared)");
+	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 1) || !"plane_banks: NBG1 asks a setting its registers can't name, or shares characters it can't (cg_shared)");
+	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 2) || !"plane_banks: NBG2 asks a setting its registers can't name, or shares characters it can't (cg_shared)");
+	assert((fail.lack != PLANE_BANKS_LACK_SETTING) || (fail.which != 3) || !"plane_banks: NBG3 asks a setting its registers can't name, or shares characters it can't (cg_shared)");
 	assert((fail.lack != PLANE_BANKS_LACK_DISPLAY) || (fail.which != 1) || !"plane_banks: NBG1 is taken off the display by NBG0");
 	assert((fail.lack != PLANE_BANKS_LACK_DISPLAY) || (fail.which != 2) || !"plane_banks: NBG2 is taken off the display by NBG0");
 	assert((fail.lack != PLANE_BANKS_LACK_DISPLAY) || (fail.which != 3) || !"plane_banks: NBG3 is taken off the display by NBG0 or NBG1");

@@ -5,9 +5,10 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.5.3
+ *    Version:      0.6.0
  *    Created:      23-11-2026
- *    Modified:     25-12-2026 (0.5.3: which timings a CPU bank gets, #1038);
+ *    Modified:     26-12-2026 (0.6.0: cg_shared, a screen that reads another's characters, #1057);
+ *                  25-12-2026 (0.5.3: which timings a CPU bank gets, #1038);
  *                  18-12-2026 (0.5.2: an example for every function, #44);
  *                  13-12-2026 (0.5.1: a doc comment for every public name, #44);
  *                  30-11-2026
@@ -54,6 +55,9 @@ __BEGIN_DECLS
 
 /// NBG3 is dbgio's screen while dbgio is started with its default parameters (dbgio/dbgio.h, #345).
 #define PLANE_BANKS_DBGIO_SCREEN	3
+
+/// plane_banks_screen_t's cg_shared: this screen reads NBGn's characters (#1057).
+#define PLANE_BANKS_CG_SHARED(n)	((uint8_t)((n) + 1))
 
 /// The character (or bit map) colour counts (CHCTLA/CHCTLB, pp. 59-61).
 typedef enum plane_banks_colours {
@@ -104,6 +108,14 @@ typedef struct plane_banks_screen {
 	 * PLANE_BANKS_ANY to let the plan choose.
 	 */
 	uint8_t cg_bank;
+	/// The characters (or bit map) are the ones an earlier screen reads: PLANE_BANKS_CG_SHARED(n) for NBGn's, 0
+	/// for the screen's own (#1057). Both screens' data starts at one address, so their bytes are counted once, the
+	/// most any screen of the group reads (each says its own in cg_size), while each screen's reads are planned in
+	/// every bank its own bytes go through: two screens cost the bank's timings twice and its room once. NBGn must be
+	/// displayed, come before this screen, share no other's, and be a bit map if this one is and cells if it isn't
+	/// (PLANE_BANKS_LACK_SETTING); the two may differ in colours. The bank is NBGn's: this screen's cg_bank isn't
+	/// looked at, and the plan's gives NBGn's.
+	uint8_t cg_shared;
 } plane_banks_screen_t;
 
 /**
@@ -165,7 +177,8 @@ typedef enum plane_banks_lack {
 	/// Nothing: the plan is made.
 	PLANE_BANKS_FED,
 	/// The screen asks what its registers can't name: its colours, a bit map, a reduction, the vertical
-	/// cell scroll (CHCTLA/CHCTLB pp. 59-61, ZMCTL p. 129, Table 3.3 p. 34, p. 35).
+	/// cell scroll (CHCTLA/CHCTLB pp. 59-61, ZMCTL p. 129, Table 3.3 p. 34, p. 35). Or it shares the characters of a
+	/// screen that has none to share (cg_shared, #1057).
 	PLANE_BANKS_LACK_SETTING,
 	/// Another screen's colours (p. 61) or reduction (Table 5.2, p. 130) take this one off the display.
 	PLANE_BANKS_LACK_DISPLAY,
@@ -213,6 +226,10 @@ typedef struct plane_banks_fail {
 /// if (fail.lack != PLANE_BANKS_FED) {
 /// 	// fail says what is short
 /// }
+/// // NBG1 over the same characters: their bytes are counted once
+/// screens.nbg[1] = screens.nbg[0];
+/// screens.nbg[1].cg_shared = PLANE_BANKS_CG_SHARED(0);
+/// fail = plane_banks_work_out(&screens, &plan);
 /// @endcode
 extern plane_banks_fail_t plane_banks_work_out(const plane_banks_screens_t *screens,
     plane_banks_plan_t *plan);

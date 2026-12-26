@@ -1,10 +1,11 @@
 /**
  *    Name:         saroo.h
  *    Description:  The SAROO in the cartridge slot (#902): finding it, and handing the CD block on the A-bus to the
- *                  console's own drive and back, with CS0 left as the cartridge the program found.
- *    Version:      0.1.4
+ *                  console's own drive and back, with CS0 left as the cartridge the program found. And its 8 MB of
+ *                  RAM beside the cartridge's 4 (#1062).
+ *    Version:      0.2.0
  *    Created:      20-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     26-12-2026 (0.2.0: saroo_ram_init and the area, #1062); 21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -12,11 +13,13 @@
 #define _JANUS_SAROO_H_
 
 /// @file
-/// @brief The SAROO: its ID, and its switch between its own CD block and the console's own drive.
+/// @brief The SAROO: its ID, its switch between its own CD block and the console's own drive, and its 8 MB of RAM
+/// beside the cartridge's.
 
 #include <sys/cdefs.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <scu/map.h>
@@ -128,6 +131,61 @@ extern int saroo_cd_block_console(void);
 /// }
 /// @endcode
 extern int saroo_cd_block_saroo(void);
+
+/// @brief The SAROO's 8 MB of RAM beside the RAM cartridge's 4 (#1062): CS0's 0x00800000, 0x22800000 uncached, right
+/// after the cartridge's last byte. The FPGA decodes it whatever CS0 is set to be, and calls it free space
+/// (`FPGA/SSMaster.v` at the tag v0.9); the 4 MB at CS0's start are the SAROO's own, its firmware and what it shares
+/// with its microcontroller, and are nobody else's.
+/// @details //? Read in that source, not yet run on a console: that the released 0.9 is that source, and that the
+/// SAROO's firmware leaves these 8 MB alone while a program runs. `sdk/tests/saroo_ram` is the disc that asks both.
+#define SAROO_RAM_ADDR			CS0(0x00800000UL)
+/// @brief The bytes at SAROO_RAM_ADDR: 8 MB.
+#define SAROO_RAM_SIZE			0x00800000UL
+
+/**
+ * Looks for the SAROO's 8 MB of RAM: first its ID (saroo_detect()), and with no SAROO nothing is written, there or to
+ * the SCU. With one, the SCU gets the RAM cartridge's A-bus settings, the ones dram_cart_init() writes, which hold a
+ * read while the SAROO's SDRAM is late (#29). Then a word for each address line and the area's last are written and read
+ * back, and the cartridge's word a lost A23 would write instead must keep its value. Every word is put back, so a
+ * program may call it again with its data there; nothing else (the slave, a DMA, an interrupt) may touch the cartridge
+ * meanwhile.
+ *
+ * It is storage, for tracks, pictures, sounds or animations: the A-bus reads some 4 MB/s, too slow for code or for
+ * data in a loop. A program must run without it: only a SAROO has it. dram_cart_init() and its 4 MB are as they were,
+ * found or not, before this call or after it.
+ */
+/// @return true when the 8 MB are there; false with no SAROO in the slot, or when they don't hold what is written.
+/// @chip SAROO (ID register, SDRAM), SCU (ASR0, AREF)
+///
+/// ### Example
+/// @code{.c}
+/// dram_cart_init();
+/// if (saroo_ram_init()) {
+/// 	uint8_t *more = saroo_ram_area_get(); // 8 MB, besides dram_cart_area_get()'s 4
+/// }
+/// @endcode
+extern bool saroo_ram_init(void);
+
+/// @brief The SAROO's 8 MB of RAM.
+/// @return SAROO_RAM_ADDR once saroo_ram_init() found them, or NULL.
+///
+/// ### Example
+/// @code{.c}
+/// if (saroo_ram_init()) {
+/// 	uint8_t *tracks = saroo_ram_area_get();
+/// }
+/// @endcode
+extern void *saroo_ram_area_get(void);
+
+/// @brief The bytes of the SAROO's RAM a program has.
+/// @return SAROO_RAM_SIZE once saroo_ram_init() found them, or 0.
+///
+/// ### Example
+/// @code{.c}
+/// saroo_ram_init();
+/// size_t room = dram_cart_size_get() + saroo_ram_size_get();
+/// @endcode
+extern size_t saroo_ram_size_get(void);
 
 __END_DECLS
 
