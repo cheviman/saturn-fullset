@@ -3,9 +3,9 @@
  *    Description:  The mailbox between the SH-2's sound API (scsp_sound_*, scsp.h) and Janus's 68000 sound
  *                  driver (sdk/sound): where it is in sound RAM, its words, and the commands it carries.
  *                  Read by both compilers, so it holds only numbers: no types, no libc.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      23-11-2026
- *    Modified:     25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
+ *    Modified:     26-12-2026 (0.8.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.7.0: SEND, #1019); 24-12-2026 (0.6.0: CHANGE, #999); 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Every offset is in bytes and every field is a 16-bit word (a long where it says so), big endian as both
@@ -67,8 +67,8 @@
 
 /// @brief Sound driver protocol version (currently 4) agreed by the SH-2 and 68000.
 #define SCSP_SOUND_VERSION		0x0004	/* 2: EFFECT (#108); 3: STREAM (#175); 4: the SONG_* commands (#107). The
-						 * FEED_* ones (#17) and CHANGE (#999) are still 4: satasset makes songs only for its
-						 * own number, and they change nothing that a song uses */
+						 * FEED_* ones (#17), CHANGE (#999) and HOLD (#1064) are still 4: satasset makes songs
+						 * only for its own number, and they change nothing that a song uses */
 /// @brief The value 0x5244 ("RD") the 68000 driver writes to the ready word when start-up is done.
 #define SCSP_SOUND_READY		0x5244	/* "RD" */
 
@@ -188,6 +188,18 @@
 #define SCSP_SOUND_OP_SEND		0x000D	/* the slot's IMXL and ISEL: how much of its sound goes into the DSP and
 						 * by which MIXS (ST-077-R2 p. 85). It stays: no play changes it
 						 * (#1019) */
+/* Several slots keyed on at the same sample (#1064): a HOLD or HOLD_STREAM for each, then one START. KYONEX keys on every
+ * slot whose KYONB is 1 (ST-077-R2 p. 35), and each slot keyed off writes it too, so a held slot's KYONB stays 0 until the
+ * START. The SH-2 writes the whole group and only then moves HEAD on, once, past all of it: the driver takes every
+ * command up to HEAD before it looks at its streams, its feeds or its song, so nothing comes between the first HOLD and the
+ * START, and no slot is left held. */
+/// @brief Command 0x000E: PLAY's, but the slot waits for the START to be keyed on, #1064.
+#define SCSP_SOUND_OP_HOLD		0x000E	/* PLAY's entry: the slot keyed off if it plays and given its registers, and
+						 * not keyed on: the START that follows does (#1064) */
+/// @brief Command 0x000F: STREAM's, but the slot waits for the START to be keyed on, #1064.
+#define SCSP_SOUND_OP_HOLD_STREAM	0x000F	/* STREAM's entry, held as HOLD's: its ring's first block is filled now */
+/// @brief Command 0x0010: key on every held slot, all at the same sample, #1064.
+#define SCSP_SOUND_OP_START		0x0010	/* key on every slot held, all with one KYONEX. Its E_SLOT is 0 */
 
 /* The ring a long sample plays through (#175). LSA and LEA are 16-bit counts of samples from SA (ST-077-R2 p. 37),
  * so a slot reaches 65,536 samples of a sample. Moving SA on while the slot plays can't be done at a sample: the

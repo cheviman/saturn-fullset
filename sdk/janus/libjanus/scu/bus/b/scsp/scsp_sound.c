@@ -10,9 +10,10 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.6.0: scsp_sound_sample_take and scsp_sound_sample_write, #1020);
+ *    Modified:     26-12-2026 (0.7.0: scsp_sound_play_together, #1064);
+ *                  24-12-2026 (0.6.0: scsp_sound_sample_take and scsp_sound_sample_write, #1020);
  *                  24-12-2026 (0.5.0: scsp_sound_pitch_set and scsp_sound_changes_set, #999);
  *                  22-12-2026 (0.4.4: the DSP's program cleared by scsp_dsp_stop(), scsp_dsp.c, #973);
  *                  02-12-2026 (#388: scsp_sound_loaded)
@@ -103,6 +104,19 @@ scsp_sound_queueing(void)
 	return _queueing;
 }
 
+// Copies an entry's 16 words into its place in the queue, without moving HEAD.
+static inline void __always_inline
+_entry_copy(uint16_t index, const uint16_t *words)
+{
+	volatile uint16_t *entry = (volatile uint16_t *)SOUND_RAM(SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_QUEUE +
+	    index * SCSP_SOUND_ENTRY_SIZE);
+
+	// All 16 words: the driver reads only the ones its command names, and a stale word stays out of the entry.
+	for (uint16_t i = 0; i < SCSP_SOUND_ENTRY_WORDS; i++) {
+		entry[i] = words[i];
+	}
+}
+
 // Writes one entry and moves HEAD on.
 static int32_t
 _entry_write(const uint16_t *words)
@@ -122,13 +136,7 @@ _entry_write(const uint16_t *words)
 		return SCSP_SOUND_ERROR_QUEUE_FULL;
 	}
 
-	volatile uint16_t *entry = (volatile uint16_t *)SOUND_RAM(SCSP_SOUND_MAILBOX + SCSP_SOUND_MB_QUEUE +
-	    head * SCSP_SOUND_ENTRY_SIZE);
-
-	// All 16 words: the driver reads only the ones its command names, and a stale word stays out of the entry.
-	for (uint16_t i = 0; i < SCSP_SOUND_ENTRY_WORDS; i++) {
-		entry[i] = words[i];
-	}
+	_entry_copy(head, words);
 
 	// Only then move HEAD on.
 	mb[SCSP_SOUND_MB_HEAD / 2] = (head + 1) % SCSP_SOUND_QUEUE_LENGTH;
@@ -361,8 +369,10 @@ scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t l
 	return (result == SCSP_SOUND_OK) ? scsp_sound_sample_write(sample, 0, data, length) : result;
 }
 
-int32_t
-scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play)
+// The entry of sample's play on slot, PLAY or STREAM by the sample's length: its 16 words into e, or the error of an
+// argument, and then e isn't written.
+static int32_t
+_play_entry(uint16_t *e, uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play)
 {
 	if (slot >= SCSP_SLOT_COUNT || sample == NULL || play == NULL) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
@@ -409,7 +419,10 @@ scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_soun
 	}
 
 	const uint32_t loop_start = play->loop ? play->loop_start : 0;
-	uint16_t e[SCSP_SOUND_ENTRY_WORDS] = { 0 };
+
+	for (uint32_t i = 0; i < SCSP_SOUND_ENTRY_WORDS; i++) {
+		e[i] = 0;
+	}
 
 	e[E(SCSP_SOUND_E_OP)] = stream ? SCSP_SOUND_OP_STREAM : SCSP_SOUND_OP_PLAY;
 	e[E(SCSP_SOUND_E_SLOT)] = slot;
@@ -432,7 +445,16 @@ scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_soun
 		e[E(SCSP_SOUND_E_LEA)] = (uint16_t)(sample->length - 1);
 	}
 
-	return scsp_sound_queue_entry(e);
+	return SCSP_SOUND_OK;
+}
+
+int32_t
+scsp_sound_play(uint8_t slot, const scsp_sound_sample_t *sample, const scsp_sound_play_t *play)
+{
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS];
+	const int32_t result = _play_entry(e, slot, sample, play);
+
+	return (result == SCSP_SOUND_OK) ? scsp_sound_queue_entry(e) : result;
 }
 
 // Queues a command of an opcode, a slot, a level and a pan: STOP, LEVEL and EFFECT.
@@ -478,6 +500,84 @@ scsp_sound_queue_room(void)
 	const uint32_t tail = mb[SCSP_SOUND_MB_TAIL / 2];
 
 	return (tail + SCSP_SOUND_QUEUE_LENGTH - 1 - head) % SCSP_SOUND_QUEUE_LENGTH;
+}
+
+// Whether part i of a group can go with the ones before it: a slot plays one sample, and a long sample, whose ring the
+// driver fills for one slot, plays on one.
+static bool
+_part_right(const scsp_sound_part_t *parts, uint32_t i)
+{
+	const scsp_sound_sample_t * const sample = parts[i].sample;
+
+	for (uint32_t j = 0; j < i; j++) {
+		if (parts[j].slot == parts[i].slot) {
+			return false;
+		}
+		if (sample->length > SCSP_SOUND_SAMPLES_MAX && parts[j].sample->length > SCSP_SOUND_SAMPLES_MAX &&
+		    parts[j].sample->ring == sample->ring) {
+			return false;
+		}
+	}
+	return true;
+}
+
+int32_t
+scsp_sound_play_together(const scsp_sound_part_t *parts, uint32_t count)
+{
+	uint16_t e[SCSP_SOUND_ENTRY_WORDS];
+
+	if (_next == 0) {
+		return SCSP_SOUND_ERROR_NOT_LOADED;
+	}
+
+	if (parts == NULL || count == 0 || count > SCSP_SOUND_TOGETHER_MAX) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		const int32_t error = _play_entry(e, parts[i].slot, parts[i].sample, &parts[i].play);
+
+		if (error != SCSP_SOUND_OK) {
+			return error;
+		}
+		if (!_part_right(parts, i)) {
+			return SCSP_SOUND_ERROR_ARGUMENT;
+		}
+	}
+
+	const bool held = _queueing;
+
+	_queueing = true;
+
+	// A HOLD for each part, and the START.
+	if (count + 1 > scsp_sound_queue_room()) {
+		_queueing = held;
+		return SCSP_SOUND_ERROR_QUEUE_FULL;
+	}
+
+	volatile uint16_t *mb = (volatile uint16_t *)SOUND_RAM(SCSP_SOUND_MAILBOX);
+	uint32_t head = mb[SCSP_SOUND_MB_HEAD / 2] % SCSP_SOUND_QUEUE_LENGTH;
+
+	for (uint32_t i = 0; i < count; i++) {
+		(void)_play_entry(e, parts[i].slot, parts[i].sample, &parts[i].play);
+		e[E(SCSP_SOUND_E_OP)] = (e[E(SCSP_SOUND_E_OP)] == SCSP_SOUND_OP_STREAM) ? SCSP_SOUND_OP_HOLD_STREAM :
+		    SCSP_SOUND_OP_HOLD;
+		_entry_copy((uint16_t)head, e);
+		head = (head + 1) % SCSP_SOUND_QUEUE_LENGTH;
+		_takes[parts[i].slot]++;
+	}
+
+	for (uint32_t i = 0; i < SCSP_SOUND_ENTRY_WORDS; i++) {
+		e[i] = 0;
+	}
+	e[E(SCSP_SOUND_E_OP)] = SCSP_SOUND_OP_START;
+	_entry_copy((uint16_t)head, e);
+
+	// HEAD once, past the whole group: the driver takes it in one go, with nothing of its own between (scsp/sound.h).
+	mb[SCSP_SOUND_MB_HEAD / 2] = (uint16_t)((head + 1) % SCSP_SOUND_QUEUE_LENGTH);
+
+	_queueing = held;
+	return SCSP_SOUND_OK;
 }
 
 int32_t

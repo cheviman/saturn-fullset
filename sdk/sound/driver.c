@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      23-11-2026
- *    Modified:     25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
+ *    Modified:     26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -91,6 +91,10 @@ typedef struct feed {
 } feed_t;
 
 static feed_t feeds[SCSP_SLOT_COUNT];
+
+/* The slots a HOLD or a HOLD_STREAM prepared, a bit each: the START that follows keys them on (#1064). Always 0 outside a
+ * group, which nothing gets into (scsp/sound.h). */
+static uint32_t held_mask;
 
 /* A refill goes in steps of STREAM_STEP samples, with the mailbox read between two steps: a command waits for at
  * most one step of each stream, not for a whole block (SCSP_SOUND_RING_BLOCK samples take the 68000 milliseconds).
@@ -357,12 +361,12 @@ stream_fill_finish(stream_t *s)
 		stream_fill_step(s);
 }
 
-/* Give the slot its registers and KYONB, its control word last, without keying it on: the next KYONEX, on any slot,
- * starts it from what they hold then (ST-077-R2 p. 35; p. 25, Figure 4.2, for the words). control holds LPCTL and
- * PCM8B; SA's high bits and KYONB are added here. */
+/* Give the slot its registers, its control word last, without keying it on. With SCSP_KYONB as kyonb the next KYONEX, on
+ * any slot, starts it from what they hold then (ST-077-R2 p. 35; p. 25, Figure 4.2, for the words); with 0 none does until
+ * KYONB is written (slot_hold()). control holds LPCTL and PCM8B; SA's high bits and kyonb are added here. */
 static inline __attribute__((always_inline)) void
-slot_prepare(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t lea, uint16_t eg_attack,
-	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
+slot_prepare(uint16_t slot, uint16_t kyonb, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t lea,
+	uint16_t eg_attack, uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
 	/* Key the slot off first if it plays (ST-077-R2 p. 35: a key on while the slot is already on is
 	 * ignored). */
@@ -383,7 +387,7 @@ slot_prepare(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_
 		| ((dipan & SCSP_DIPAN_MASK) << SCSP_DIPAN_SHIFT));
 
 	/* The control word: KYONB, LPCTL, PCM8B, and the sample's high bits (ST-077-R2 p. 35-38). */
-	shadow[slot] = SCSP_KYONB | control | ((sa >> SA_HI_SHIFT) & SCSP_SA_HI_MASK);
+	shadow[slot] = kyonb | control | ((sa >> SA_HI_SHIFT) & SCSP_SA_HI_MASK);
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot];
 }
 
@@ -392,7 +396,7 @@ static __attribute__((noinline)) void
 slot_key_on(uint16_t slot, uint32_t sa, uint16_t control, uint16_t lsa, uint16_t lea, uint16_t eg_attack,
 	uint16_t eg_release, uint16_t tl, uint16_t pitch, uint16_t dipan)
 {
-	slot_prepare(slot, sa, control, lsa, lea, eg_attack, eg_release, tl, pitch, dipan);
+	slot_prepare(slot, SCSP_KYONB, sa, control, lsa, lea, eg_attack, eg_release, tl, pitch, dipan);
 	ca_forget(slot);
 	SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot] | SCSP_KYONEX;
 }
@@ -408,6 +412,47 @@ slot_start(uint16_t slot, const volatile uint16_t *entry, uint32_t sa, uint16_t 
 		SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
 		((entry[SCSP_SOUND_E_OCT / 2] & SCSP_OCT_MASK) << SCSP_OCT_SHIFT) | (entry[SCSP_SOUND_E_FNS / 2] & SCSP_FNS_MASK),
 		entry[SCSP_SOUND_E_PAN / 2]);
+}
+
+/* Give the slot what slot_start() gives it and leave it for START to key on (#1064). Its KYONB is 0 until then: the next
+ * slot of the group may have to be keyed off, and that KYONEX would start this one before the rest. */
+static __attribute__((noinline)) void
+slot_hold(uint16_t slot, const volatile uint16_t *entry, uint32_t sa, uint16_t lsa, uint16_t lea, uint16_t lpctl)
+{
+	const uint16_t flags = entry[SCSP_SOUND_E_FLAGS / 2];
+
+	slot_prepare(slot, 0, sa, (lpctl << SCSP_LPCTL_SHIFT) | ((flags & SCSP_SOUND_F_PCM8B) ? SCSP_PCM8B : 0), lsa, lea,
+		SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
+		((entry[SCSP_SOUND_E_OCT / 2] & SCSP_OCT_MASK) << SCSP_OCT_SHIFT) | (entry[SCSP_SOUND_E_FNS / 2] & SCSP_FNS_MASK),
+		entry[SCSP_SOUND_E_PAN / 2]);
+	held_mask |= (uint32_t)1 << slot;
+}
+
+/* Key on every slot held, at the same sample: KYONB in each, then one KYONEX, which starts every slot that has it (ST-077-R2
+ * p. 35), as a stereo feed's two are (feed_start()). A slot that plays already is not touched by it: a key on while the slot
+ * is on is ignored (p. 35). A long sample's refills begin here. False with none held. */
+static __attribute__((noinline)) bool
+held_start(void)
+{
+	uint16_t last = SCSP_SLOT_COUNT;
+
+	for (uint16_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
+		const uint32_t bit = (uint32_t)1 << slot;
+
+		if (!(held_mask & bit))
+			continue;
+		shadow[slot] |= SCSP_KYONB;
+		SCSP_SLOT_REG(slot, SCSP_SLOT_CONTROL) = shadow[slot];
+		ca_forget(slot);
+		if (streams[slot].active)
+			active_mask |= bit;
+		last = slot;
+	}
+	held_mask = 0;
+	if (last == SCSP_SLOT_COUNT)
+		return false;
+	SCSP_SLOT_REG(last, SCSP_SLOT_CONTROL) = shadow[last] | SCSP_KYONEX;
+	return true;
 }
 
 /* The slot's stream, or its part of a feed, ends: the driver stops filling or clearing its ring. The slot itself is
@@ -593,7 +638,7 @@ feed_start(uint16_t first, const volatile uint16_t *entry)
 	for (uint16_t slot = first; slot < first + slots; slot++) {
 		feed_t *f = &feeds[slot];
 
-		slot_prepare(slot, f->ring, SCSP_LPCTL_NORMAL << SCSP_LPCTL_SHIFT, 0, SCSP_SOUND_FEED_LEA(f->blocks),
+		slot_prepare(slot, SCSP_KYONB, f->ring, SCSP_LPCTL_NORMAL << SCSP_LPCTL_SHIFT, 0, SCSP_SOUND_FEED_LEA(f->blocks),
 			SCSP_EG_FASTEST & SCSP_AR_MASK, SCSP_EG_FASTEST & SCSP_RR_MASK, entry[SCSP_SOUND_E_LEVEL / 2],
 			pitch, entry[((slot == first) ? SCSP_SOUND_E_PAN : SCSP_SOUND_E_FEED_PAN_2) / 2]);
 		f->started = 1;
@@ -909,6 +954,75 @@ change(const volatile uint16_t *entry)
 	return true;
 }
 
+/* A long sample on the slot (STREAM and HOLD_STREAM): its stream set up and the ring's first block filled, all but the key
+ * on, which starts the slot on the ring from 0 to SCSP_SOUND_RING_LEA. False, nothing written, for an entry it refuses. */
+static __attribute__((noinline)) bool
+stream_prepare(uint16_t slot, const volatile uint16_t *entry)
+{
+	const uint16_t flags = entry[SCSP_SOUND_E_FLAGS / 2];
+	uint32_t source = ((uint32_t)entry[SCSP_SOUND_E_SA_HI / 2] << SA_HI_SHIFT)
+		| entry[SCSP_SOUND_E_SA_LO / 2];
+	uint32_t length = ((uint32_t)entry[SCSP_SOUND_E_LENGTH_HI / 2] << SA_HI_SHIFT)
+		| entry[SCSP_SOUND_E_LENGTH_LO / 2];
+	uint32_t loop_start = ((uint32_t)entry[SCSP_SOUND_E_LOOP_HI / 2] << SA_HI_SHIFT)
+		| entry[SCSP_SOUND_E_LSA / 2];
+	uint32_t ring = ((uint32_t)entry[SCSP_SOUND_E_RING_HI / 2] << SA_HI_SHIFT)
+		| entry[SCSP_SOUND_E_RING_LO / 2];
+	uint16_t loop = flags & SCSP_SOUND_F_LOOP;
+	uint16_t pcm8b = flags & SCSP_SOUND_F_PCM8B;
+
+	/* Refused, nothing written: a sample the API wouldn't stream (scsp.h). A loop from the last sample is a
+	 * loop of no length: the last sample is the loop's first again, so nothing is left between them. */
+	if (length < 2 || ring == 0 || (loop && loop_start >= length - 1))
+		return false;
+
+	/* A long sample plays on one slot at a time (scsp.h): another slot streaming the same ring stops. */
+	for (uint16_t it = 0; it < SCSP_SLOT_COUNT; it++) {
+		if (it != slot && (active_mask & ((uint32_t)1 << it)) && streams[it].ring == ring) {
+			stream_stop(it);
+			key_off(it);
+		}
+	}
+
+	/* This slot stops playing before its ring is filled: its old sound is not to play what the copy writes. */
+	stream_stop(slot);
+	if (shadow[slot] & SCSP_KYONB)
+		key_off(slot);
+
+	stream_t *s = &streams[slot];
+	s->source = source;
+	s->length = length;
+	s->loop_start = loop_start;
+	s->next = 0;
+	s->ring = ring;
+	s->pcm8b = pcm8b;
+	s->loop = loop;
+	s->block = 0;
+	s->zeros = 0;
+	s->ca_new = 0;
+	s->active = 0;
+
+	/* The first block whole before the key on, so the slot starts on written samples; the second in steps
+	 * while the slot plays the first, as every refill after it (stream_service()). The slot loops over the
+	 * ring with SA, LSA and LEA fixed while it plays. */
+	stream_fill_start(s, 0);
+	stream_fill_finish(s);
+	stream_fill_start(s, 1);
+	return true;
+}
+
+/* HOLD_STREAM (#1064): the long sample waits for START, which puts the slot in active_mask when it keys it on: there is no
+ * slot to follow before. */
+static __attribute__((noinline)) bool
+stream_hold(uint16_t slot, const volatile uint16_t *entry)
+{
+	if (!stream_prepare(slot, entry))
+		return false;
+	slot_hold(slot, entry, streams[slot].ring, 0, SCSP_SOUND_RING_LEA, SCSP_LPCTL_NORMAL);
+	streams[slot].active = 1;
+	return true;
+}
+
 /* Execute one entry of the queue (scsp/sound.h): true if it was executed, false if it was refused. */
 static bool
 execute(const volatile uint16_t *entry)
@@ -957,62 +1071,26 @@ execute(const volatile uint16_t *entry)
 			| (entry[SCSP_SOUND_E_LEVEL / 2] & SCSP_IMXL_MASK);
 		return true;
 
-	case SCSP_SOUND_OP_STREAM: {
-		const uint16_t flags = entry[SCSP_SOUND_E_FLAGS / 2];
-		uint32_t source = ((uint32_t)entry[SCSP_SOUND_E_SA_HI / 2] << SA_HI_SHIFT)
-			| entry[SCSP_SOUND_E_SA_LO / 2];
-		uint32_t length = ((uint32_t)entry[SCSP_SOUND_E_LENGTH_HI / 2] << SA_HI_SHIFT)
-			| entry[SCSP_SOUND_E_LENGTH_LO / 2];
-		uint32_t loop_start = ((uint32_t)entry[SCSP_SOUND_E_LOOP_HI / 2] << SA_HI_SHIFT)
-			| entry[SCSP_SOUND_E_LSA / 2];
-		uint32_t ring = ((uint32_t)entry[SCSP_SOUND_E_RING_HI / 2] << SA_HI_SHIFT)
-			| entry[SCSP_SOUND_E_RING_LO / 2];
-		uint16_t loop = flags & SCSP_SOUND_F_LOOP;
-		uint16_t pcm8b = flags & SCSP_SOUND_F_PCM8B;
-
-		/* Refused, nothing written: a sample the API wouldn't stream (scsp.h). A loop from the last sample is a
-		 * loop of no length: the last sample is the loop's first again, so nothing is left between them. */
-		if (length < 2 || ring == 0 || (loop && loop_start >= length - 1))
+	case SCSP_SOUND_OP_STREAM:
+		if (!stream_prepare(slot, entry))
 			return false;
-
-		/* A long sample plays on one slot at a time (scsp.h): another slot streaming the same ring stops. */
-		for (uint16_t it = 0; it < SCSP_SLOT_COUNT; it++) {
-			if (it != slot && (active_mask & ((uint32_t)1 << it)) && streams[it].ring == ring) {
-				stream_stop(it);
-				key_off(it);
-			}
-		}
-
-		/* This slot stops playing before its ring is filled: its old sound is not to play what the copy writes. */
-		stream_stop(slot);
-		if (shadow[slot] & SCSP_KYONB)
-			key_off(slot);
-
-		stream_t *s = &streams[slot];
-		s->source = source;
-		s->length = length;
-		s->loop_start = loop_start;
-		s->next = 0;
-		s->ring = ring;
-		s->pcm8b = pcm8b;
-		s->loop = loop;
-		s->block = 0;
-		s->zeros = 0;
-		s->ca_new = 0;
-		s->active = 0;
-
-		/* The first block whole before the key on, so the slot starts on written samples; the second in steps
-		 * while the slot plays the first, as every refill after it (stream_service()). The slot loops over the
-		 * ring with SA, LSA and LEA fixed while it plays. */
-		stream_fill_start(s, 0);
-		stream_fill_finish(s);
-		stream_fill_start(s, 1);
-
-		slot_start(slot, entry, ring, 0, SCSP_SOUND_RING_LEA, SCSP_LPCTL_NORMAL);
-		s->active = 1;
+		slot_start(slot, entry, streams[slot].ring, 0, SCSP_SOUND_RING_LEA, SCSP_LPCTL_NORMAL);
+		streams[slot].active = 1;
 		active_mask |= (uint32_t)1 << slot;
 		return true;
-	}
+
+	case SCSP_SOUND_OP_HOLD:
+		stream_stop(slot);
+		slot_hold(slot, entry, ((uint32_t)entry[SCSP_SOUND_E_SA_HI / 2] << SA_HI_SHIFT) | entry[SCSP_SOUND_E_SA_LO / 2],
+			entry[SCSP_SOUND_E_LSA / 2], entry[SCSP_SOUND_E_LEA / 2],
+			(entry[SCSP_SOUND_E_FLAGS / 2] & SCSP_SOUND_F_LOOP) ? SCSP_LPCTL_NORMAL : SCSP_LPCTL_OFF);
+		return true;
+
+	case SCSP_SOUND_OP_HOLD_STREAM:
+		return stream_hold(slot, entry);
+
+	case SCSP_SOUND_OP_START:
+		return held_start();
 
 	case SCSP_SOUND_OP_SONG_PLAY:
 	case SCSP_SOUND_OP_SONG_STOP:

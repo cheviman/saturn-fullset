@@ -2373,6 +2373,28 @@ and the 32 slots' registers; in its control the sample is played again at each p
 python3 sdk/tests/sound_pitch.py build/sdk
 ```
 
+Two slots played with a `scsp_sound_play()` each start some samples apart: 8 or 9 at 44.1 kHz on the emulator, one command's time
+of the driver. For the parts of one sound, each on its own slot, `scsp_sound_play_together(parts, count)` (#1064) starts
+them all at the same sample: the driver gives each slot its registers and then one KYONEX starts them (ST-077-R2 p. 35). Up
+to 14 slots a call, queued whole or not at all, and a long sample may be one of them. A slot of the group that plays is
+keyed off first, and nothing else starts any of them before the rest.
+
+```c
+scsp_sound_part_t parts[2] = {
+	{ .slot = 0, .sample = &melody },
+	{ .slot = 1, .sample = &noise, .play = { .level = 16 } }
+};
+
+(void)scsp_sound_play_together(parts, 2);
+```
+
+`tests/sound_together.py` splits a known wave in two halves and finds in the audio that they start at the same sample and
+add up to the wave; in its control, with a `scsp_sound_play()` each, they are apart:
+
+```
+python3 sdk/tests/sound_together.py build/sdk
+```
+
 A program that writes the SCSP's registers itself, as libyaul's programs since its 7895ade4 do, has the same API
 with the same names (#496): `scsp_init()` stops the 68000 (SNDOFF) and the DSP (`scsp_dsp_stop()`, below) and masks
 and clears every SCSP interrupt; [`scsp/slot.h`](janus/libjanus/scu/bus/b/scsp/scsp/slot.h) reads and writes a slot's
