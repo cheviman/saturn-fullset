@@ -3600,6 +3600,16 @@ their lists may end (the console ends some of one of them):
 python3 sdk/tests/vdp1_first_list.py build/sdk/tests/vdp1_first_list
 ```
 
+What `vdp1_sync_interval_set()` leaves the VDP1 doing (#1060, #1063): [`tests/vdp1_interval`](tests/vdp1_interval) has
+three discs. `vdp1_interval_double` sets each mode over the automatic one in double-density interlace and draws 60 lists
+that take most of a field; `vdp1_interval_erase` fills both frame buffers, sets the variable mode again and looks for the
+fill in the first list's buffer; `vdp1_interval_busy` sets each mode over each other with a list still drawing. The first
+two have their control in the disc, which must fail:
+
+```
+python3 sdk/tests/vdp1_interval.py build/sdk/tests/vdp1_interval
+```
+
 A VDP1 list shown with its frame's VDP2 commit (#906): in the variable mode (`vdp1_sync_interval_set(-1)`) the frame
 buffers change at the first V-blank-in that finds the synced list ended. A program whose frames take a field or more,
 and whose VDP2 registers belong to the same frame as its list, shows the list a frame ahead of the layers when it

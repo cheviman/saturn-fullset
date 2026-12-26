@@ -70,7 +70,8 @@ corners, A to D (7.6, p. 124). liblayer2d's `draw_list.h` builds the list; libmi
   for `vdp1_sync` opens it, after its system clip and local coordinates and before anything drawn, with
   `vdp1_sync_erase_cover_set(&cmdt, origin)` (`vdp1.h`): a polygon in the erase's colour over the rows
   `vdp1_sync_erase_rows_get()` says the erase doesn't reach, written again if the display mode changes. libgame2d
-  and libmic3d already do it. The automatic and fixed modes erase in the display and need none (#924).
+  and libmic3d already do it. The automatic and fixed modes erase in the display and need none (#924). The change
+  `vdp1_sync_interval_set(-1)` makes itself has this erase too, so the first list needs nothing more (#1063).
 
 ## The VDP2: planes, colours and the picture (`vdp2.h`, `vdp2/*.h`)
 
