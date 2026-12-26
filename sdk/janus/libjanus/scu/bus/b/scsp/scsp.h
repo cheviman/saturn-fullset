@@ -426,6 +426,65 @@ int32_t scsp_sound_pitch_set(uint8_t slot, int8_t oct, uint16_t fns);
 /// @endcode
 int32_t scsp_sound_changes_set(const scsp_sound_change_t *changes, uint32_t count);
 
+/* Several slots started at the same sample (#1064): the parts of one sound, each on its own slot, so that each can be
+ * stopped or changed by itself. Played with a scsp_sound_play() each, they start some samples apart, the time the driver
+ * takes with each command (6 or 7 samples at 32 kHz between one and the next in the native emulator), and related waves then
+ * don't add up to the sound they were made from. Here the driver gives every slot its registers first and starts them all with
+ * one KYONEX (ST-077-R2 p. 35), as it does a stereo feed's two.
+ *
+ * What to expect:
+ * - All of the group is queued, or none of it. It takes count + 1 of the queue's 15 commands, so SCSP_SOUND_TOGETHER_MAX (14)
+ *   slots at most.
+ * - A slot of the group that plays is keyed off first, as scsp_sound_play() does, and is silent until the group starts: the
+ *   driver's time with the slots after it.
+ * - Nothing else starts, stops or restarts a slot of the group before the group does, nor the group another slot: neither a
+ *   song, nor a feed, nor a command queued before or after it.
+ * - The parts may have different pitches, levels, places and loops. They start together: with different pitches they
+ *   part from there.
+ * - A sample longer than SCSP_SOUND_SAMPLES_MAX may be a part. The driver fills the first block of its ring before the
+ *   group starts, so the whole group starts that much later. Two parts can't be the same long sample, whose ring is one.
+ * - The same sample, if it isn't long, may be several parts, on a slot each. */
+/// @brief The slots one scsp_sound_play_together() starts at most: 14, the queue's 15 commands less its own.
+#define SCSP_SOUND_TOGETHER_MAX		(SCSP_SOUND_QUEUE_LENGTH - 2)
+
+/// @brief One slot's part of a sound for scsp_sound_play_together().
+typedef struct scsp_sound_part {
+	/// @brief The slot, 0 to 31.
+	uint8_t slot;
+	/// @brief The sample it plays, as scsp_sound_play()'s.
+	const scsp_sound_sample_t *sample;
+	/// @brief How it plays it, as scsp_sound_play()'s.
+	scsp_sound_play_t play;
+} scsp_sound_part_t;
+
+/// @brief Queues the play of several slots that start at the same sample, all of them or none. It returns before the
+/// driver executes it.
+/// @param parts The slots, each with its sample and how it plays it. No slot twice, nor a sample longer than
+/// SCSP_SOUND_SAMPLES_MAX twice.
+/// @param count How many, 1 to SCSP_SOUND_TOGETHER_MAX.
+/// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
+/// SCSP_SOUND_ERROR_NOT_LOADED. But for SCSP_SOUND_OK, nothing was queued.
+/// @details It takes count + 1 of the 15 commands the queue holds. A slot that plays is keyed off first, as with
+/// scsp_sound_play(), and is silent until the group starts.
+///
+/// ### Example
+/// @code{.c}
+/// int16_t low[2] = { 0, 1000 };
+/// int16_t high[2] = { 0, -1000 };
+/// scsp_sound_sample_t samples[2] = { 0 };
+/// scsp_sound_sample_load(&samples[0], low, 2, false);
+/// scsp_sound_sample_load(&samples[1], high, 2, false);
+/// scsp_sound_part_t parts[2] = {
+/// 	{ .slot = 0, .sample = &samples[0] },
+/// 	{ .slot = 1, .sample = &samples[1], .play = { .level = 16 } }
+/// };
+/// int32_t err = scsp_sound_play_together(parts, 2);
+/// if (err != SCSP_SOUND_OK) {
+/// 	return;
+/// }
+/// @endcode
+int32_t scsp_sound_play_together(const scsp_sound_part_t *parts, uint32_t count);
+
 /* The queue has one writer (#935, 24-12-2026): an interrupt handler that queued a command in the middle of the
  * program's would take the same entry. So a handler asks this first, and with true leaves its command for the next
  * interrupt; with false the program isn't in one, and doesn't go on until the handler ends. */

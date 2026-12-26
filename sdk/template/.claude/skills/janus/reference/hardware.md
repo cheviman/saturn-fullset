@@ -116,6 +116,8 @@ the dot clock change (352/320, ST-169-R1 pp. 30-31) and NMIREQ (table 2.5, p. 20
 SH-2 loads (`saturn_add_sound_driver(<name>)` in `CMakeLists.txt`, then `scsp_sound_init`) and commands through a
 mailbox; the SH-2 writes no slot register. Samples are 8- or 16-bit PCM (`saturn_add_asset(... FORMAT pcm)`), up to
 65,536 samples a play; longer ones stream through a ring. libgame2d's `loadSound`/`playSound` sit on it.
+Each `scsp_sound_play` starts some samples after the one before: the parts of one sound, a slot each, go in one
+`scsp_sound_play_together`, which starts up to 14 slots at the same sample.
 
 Say what a sound is for and the build picks its format: `saturn_add_asset(<name> <file> USE menu|game|voice|effect)`,
 from a WAV or, with ffmpeg, an MP3, Ogg, FLAC or MP4. `menu` is QOA 44.1 kHz stereo (20.9% of an SH-2), `game` QOA
