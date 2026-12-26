@@ -1,11 +1,11 @@
 /**
  *    Name:         main.c
- *    Description:  The interval discs (#1060, #1063): sets the VDP1's interval over each mode and says whether the lists
+ *    Description:  The interval discs (#1060, #1063, #1066): sets the VDP1's interval over each mode and says whether the lists
  *                  after it end, and what the first one's frame buffer held, as vdp1_interval_test.h has them. Shown on
  *                  the screen for a console and left in VDP2 VRAM for sdk/tests/vdp1_interval.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     26-12-2026 (0.2.0: the fixed mode's first list, #1066)
  *    Author:       Sebastian Toyos
  */
 
@@ -16,7 +16,7 @@
 
 #include "vdp1_interval_test.h"
 
-#define VERSION "vdp1_interval 0.1.0 (#1060, #1063)"
+#define VERSION "vdp1_interval 0.2.0 (#1060, #1063, #1066)"
 
 // The preamble's commands: system clip, user clip, local coordinates (vdp1_env.c)
 #define PREAMBLE_COUNT	3
@@ -206,12 +206,10 @@ _run(void)
 {
 	const uint32_t rows = vdp1_sync_erase_rows_get();
 
-	vdp1_sync_interval_set(-1);
-
-	// The control first: it leaves both buffers filled, and the last picture is the erase's
-	for (uint32_t k = 0; k < VI_ERASE_STEPS; k++) {
-		const uint32_t step = (k == 0) ? VI_ERASE_CONTROL : 0;
+	for (uint32_t step = 0; step < VI_ERASE_STEPS; step++) {
 		uint32_t * const result = _step(step);
+
+		vdp1_sync_interval_set(-1);
 
 		// Both buffers filled, and nothing of the sync's erases them: another program's pictures
 		vdp1_sync_mode_set(VDP1_SYNC_MODE_CHANGE_ONLY);
@@ -224,7 +222,16 @@ _run(void)
 			vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
 		}
 
-		vdp1_sync_interval_set(-1);
+		if (step == VI_ERASE_FIXED_VBLANK) {
+			vdp2_tvmd_vblank_in_next_wait(1);
+		} else {
+			vdp2_tvmd_vcount_wait(VI_ERASE_CALL_LINE);
+		}
+
+		const uint32_t before = _fields;
+
+		vdp1_sync_interval_set((step < VI_ERASE_FIXED) ? -1 : 1);
+		result[3] = _fields - before;
 
 		_list_set(0);
 		vdp1_sync_cmdt_list_put(_list, 0);
@@ -317,7 +324,8 @@ main(void)
 	for (uint32_t step = 0; step < VI_STEPS_MAX; step++) {
 		const uint32_t * const result = _step(step);
 
-		dbgio_printf("\nstep %lu: %ld %ld %ld", (unsigned long)step, (long)result[0], (long)result[1], (long)result[2]);
+		dbgio_printf("\nstep %lu: %ld %ld %ld %ld", (unsigned long)step, (long)result[0], (long)result[1],
+		    (long)result[2], (long)result[3]);
 	}
 
 	dbgio_flush();

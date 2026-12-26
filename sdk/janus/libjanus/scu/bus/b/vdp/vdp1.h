@@ -178,7 +178,11 @@ extern void vdp1_sync_wait(void);
 /// mode changes the frame buffers when the list has ended, or with the program's VDP2 commit: vdp1_sync_change_set().
 /// Positive: fixed mode with this interval. It writes FCM and FCT to FBCR at once and returns once that change has
 /// come (#989): called in the display, up to a field later; in the V blank, when that blank ends, about two lines into
-/// the display. This change erases nothing: the first list's buffer holds what was drawn there before.
+/// the display. Called in the display, that change has the V blank's erase too (#1066), of the rows
+/// vdp1_sync_erase_rows_get() gives, though the fixed mode's later ones erase the whole screen: a program that may find
+/// something drawn under those rows puts vdp1_sync_erase_cover_set() in its first list. Called in the V blank it erases
+/// nothing, as the erase would take a field more: the first list's buffer holds what was drawn there before, unless the
+/// automatic mode, whose display erases it, was set.
 /// Call it between syncs, before the first list or after vdp1_sync_wait(). A list still synced when it is called with
 /// an interval other than 0 loses the rest of its drawing: its sync ends with the change, its render callback called.
 /// Both waits, the variable mode's and this one's, poll the V counter and last up to a field or so: call this from

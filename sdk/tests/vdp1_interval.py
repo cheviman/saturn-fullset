@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """
 Name:         vdp1_interval.py
-Description:  The interval discs' script (#1060, #1063): runs sdk/tests/vdp1_interval's three discs on an emulator and
+Description:  The interval discs' script (#1060, #1063, #1066): runs sdk/tests/vdp1_interval's three discs on an emulator and
               reads their records from the VDP2 VRAM dump. It checks, after vdp1_sync_interval_set():
               - double: in double-density interlace, 60 lists of most of a field begun in its middle all end, with the
                 variable mode and with the fixed one, which takes its interval and a field more; the control, FBCR
                 written after the call as the VBLANK-OUT handler did before #1060, ends none;
               - erase: the first list of the variable mode is drawn in a buffer with none of the dots both buffers were
-                filled with; the control, set with VDP1_SYNC_MODE_CHANGE_ONLY, finds every one the list doesn't cover;
+                filled with; the control, set with VDP1_SYNC_MODE_CHANGE_ONLY, finds every one the list doesn't cover.
+                So is the fixed mode's, set in the display; set in the V blank it finds them all, as its header says,
+                and the call returns with that blank and not a field later;
               - busy: a mode set with a list synced and still drawing ends its sync, with one render callback, and the
                 lists after it end, from and to each mode.
               Before #1060 and #1063: double's variable mode ends no list, erase finds every dot, and busy stops at its
-              third step, the variable mode set over itself.
-Version:      0.1.0
+              third step, the variable mode set over itself. Before #1066, erase's fixed mode finds every dot.
+Version:      0.2.0
 Created:      26-12-2026
-Modified:     26-12-2026
+Modified:     26-12-2026 (0.2.0: the fixed mode's first list, #1066)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_interval.py build/sdk/tests/vdp1_interval [--disc double|erase|busy] [--out FOLDER]
@@ -58,7 +60,7 @@ def check(name, words, d):
 	steps = [words[d["VI_W_STEPS"] + d["VI_STEP_WORDS"] * k:][:d["VI_STEP_WORDS"]] for k in range(d["VI_STEPS_MAX"])]
 	if name == "double":
 		lists = d["VI_LISTS"]
-		for (what, fields), (ended, least, most) in zip((("variable", None), ("fixed 1", 2), ("fixed 3", 4)), steps):
+		for (what, fields), (ended, least, most, _) in zip((("variable", None), ("fixed 1", 2), ("fixed 3", 4)), steps):
 			ok = ended == lists and (fields is None or least == most == fields)
 			yield ok, "%s: %d of %d lists ended, %d to %d fields each%s" % (what, ended, lists, least, most,
 				"" if fields is None else ", and %d is its interval" % fields)
@@ -67,14 +69,19 @@ def check(name, words, d):
 	elif name == "erase":
 		width, rows = d["VI_SCREEN_WIDTH"], words[d["VI_W_ROWS"]]
 		whole = width * d["VI_SCREEN_HEIGHT"]
-		top, bottom, filled = steps[0]
-		yield (top, bottom, filled) == (0, 0, whole), "of %d dots filled, the first list's buffer holds %d in rows 0-%d " \
-			"and %d under them" % (filled, top, rows - 1, bottom)
-		top, bottom, filled = steps[d["VI_ERASE_CONTROL"]]
+		for what, step in (("variable", 0), ("fixed 1", d["VI_ERASE_FIXED"])):
+			top, bottom, filled, fields = steps[step]
+			yield (top, bottom, filled, fields) == (0, 0, whole, 1), "%s: of %d dots filled, the first list's buffer holds " \
+				"%d in rows 0-%d and %d under them; the call saw %d V blanks begin" % (what, filled, top, rows - 1, bottom,
+				fields)
+		top, bottom, filled, fields = steps[d["VI_ERASE_CONTROL"]]
 		yield (top, bottom, filled) == (width * rows, 0, whole), "the control, with no erase: %d, and %d must be there" % (
 			top, width * rows)
+		top, bottom, filled, fields = steps[d["VI_ERASE_FIXED_VBLANK"]]
+		yield (top, bottom, filled, fields) == (width * rows, 0, whole, 0), "fixed 1 set in the V blank, with no erase: " \
+			"%d, and %d must be there; the call saw %d V blanks begin" % (top, width * rows, fields)
 	else:
-		for (before, after), (ended, callbacks, lists) in zip(d["VI_BUSY_PAIRS"], steps):
+		for (before, after), (ended, callbacks, lists, _) in zip(d["VI_BUSY_PAIRS"], steps):
 			ok = (ended, callbacks, lists) == (1, 1, d["VI_BUSY_LISTS"])
 			yield ok, "%d over %d: the sync %s, %d callbacks, %d of %d lists after it" % (after, before,
 				"ended" if ended else "never ended", callbacks, lists, d["VI_BUSY_LISTS"])
