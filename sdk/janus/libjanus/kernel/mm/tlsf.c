@@ -155,6 +155,12 @@ typedef struct control_t {
     block_header_t *blocks[FL_INDEX_COUNT * SL_INDEX_COUNT];
 } control_t;
 
+/* The layout a reader outside the program assumes (mm_layout.h), where it is the console's */
+#if defined (__sh__)
+#include "mm_layout.h"
+_Static_assert(sizeof(control_t) == MM_LAYOUT_TLSF_CONTROL_SIZE, "mm_layout.h: TLSF's control structure");
+#endif
+
 /* A type used for casting when doing pointer arithmetic. */
 typedef ptrdiff_t tlsfptr_t;
 
