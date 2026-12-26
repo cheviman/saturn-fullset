@@ -5456,9 +5456,25 @@ work RAM with its data (#905: the OutRunners port's).
 A program declares its overlays before it, with `saturn_add_overlay(<program> <NAME> SOURCES <files>...)`, and their
 region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`, which `saturn_add_program` takes too. NAME
 is 1 to 8 of A-Z, 0-9 and _, the disc's file names at ISO 9660 level 1, and a program has 255 overlays at most. The
-sources are C or assembly, and compile with the program's options, definitions and include folders; C++ is refused,
-since its inline functions and templates are COMDAT groups, of which ld keeps one copy, and the overlay's could be the
-one the resident code's calls go to.
+sources are C, C++ or assembly, and compile with the program's options, definitions and include folders.
+
+In C++ (#1058) ld keeps one copy in the whole program of each inline function, template, inline variable and virtual
+table that several files use (COMDAT groups), and an overlay's could be the one the resident code's calls go to. So the
+build makes each overlay's its own ([`cmake/saturn_overlay_cxx.cmake`](cmake/saturn_overlay_cxx.cmake)): the overlay's
+files share one copy, in the overlay, the resident code has another, and the build stops if a group or a weak name is
+left. What that asks of the program:
+
+- The functions of the overlay's that the resident code calls are plain ones: an inline one, a template's or a weak one
+  is the overlay's alone, and undefined for the resident code.
+- An inline variable, or a static one in an inline function or a template, is one for each side. A variable the whole
+  program shares is an `extern` one, defined in a source of the program's.
+- No static object with a constructor to run or a destructor, and no function's static variable whose type has a
+  destructor: the build stops. An object made at compile time (`constexpr`, `constinit`) is data like any other, and a
+  function's static variable with no destructor is made at its first use after each load.
+- No exceptions: an overlay is compiled with `-fno-exceptions`, whatever the program has. A `try` or a `throw` in it
+  doesn't compile, and one thrown by the resident code can't go through an overlay's function.
+- An object with virtual functions, a function pointer or a lambda made in an overlay is good while that overlay is in
+  the region: its virtual table and its code are there.
 
 `OVERLAY_REGION HIGH` puts the region in high work RAM right after the program, past its `.bss` and its cache-through
 partition, and the heap (`malloc`) starts after the region (after the crash screen's symbols, with `CRASH_SYMBOLS`);
@@ -5556,6 +5572,15 @@ none of them. A region too small and a cross reference must not link, and a disc
 way (ALPHA's index, a byte of BETA's code, GAMMA's build id) must have each load refused with its own error. On the native (saturn-chevoz 9c0e5bd, US BIOS 1.01a, 21-12-2026)
 all of it holds, in Release and in Debug with `CRASH_SYMBOLS`; the damaged disc is the intact one's control: its four
 loads give -770, -772, -771 and -770 (`OVERLAY_ERROR_HEADER`, `_CRC`, `_BUILD`, `_HEADER`).
+
+overlay_cxx (#1058) is a program in C++ whose resident code and two overlays use the same inline function, template,
+inline variable, template's static member and virtual table. The resident code's addresses must be out of the region and
+each overlay's in it, the same in CXXA's two files, and the static variables of each side must count its calls alone. nm
+must find each of the names once for each side, all of them local in the overlays' objects. A program in C with an
+overlay in C++ must link, and three like it must not build: a static object with a constructor, one with a destructor,
+and a function's static object with one. The controls of the check for what is left: CXXA's objects put together with
+plain `ld -r`, which it must refuse for their weak names, and a COMDAT group with none, for the group. On the native (US
+BIOS 1.01a, 26-12-2026) all of it holds, in Release and in Debug. `//?` Not run on the console.
 
 overlay_background (#908) is the same program with each load made by `overlay_load_start()` and its frames counted
 until `overlay_load_poll()` ends it: the same loads and checks, and no field lost in any. Then DELTA, 64 KB: its load

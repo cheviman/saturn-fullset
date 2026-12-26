@@ -5,10 +5,11 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               region saturn_add_disc's OVERLAY_REGION placed: in low work RAM, and the same program with it in high work
               RAM. A region too small and an overlay that calls another must not link, and a disc with each overlay's
               file damaged in its own way must have each load refused with the loader's own error. And the same program
-              loading them in the background while it counts its frames (#908).
-Version:      0.3.0
+              loading them in the background while it counts its frames (#908), and a program and its overlays in C++,
+              each with its own copy of what C++ shares (#1058).
+Version:      0.4.0
 Created:      21-12-2026
-Modified:     26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -38,6 +39,14 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   one must write nothing more, one dropped by overlay_unload() must leave none in and its poll never give 0, and a
   blocking one in the middle of a read of the program's own must leave it right.
 - overlay_background_damaged: overlay_damaged's three changes on overlay_background's disc, with the same errors.
+- overlay_cxx (#1058): the resident code and the overlays CXXA and CXXB, all in C++, use the same inline function,
+  template, inline variable, template's member and virtual table. nm must find each of them three times, once out of
+  the region and twice in it, and no weak name in an overlay's object; on the native, the addresses each side sees must
+  be its own, CXXA's two files must see the same, and each side's static variables must count its calls alone.
+- overlay_cxx_in_c (#1058): a program in C with an overlay in C++ links; overlay_cxx_constructor and
+  overlay_cxx_destructor, the same with a static object that has one, and overlay_cxx_atexit, with a function's static
+  object that has a destructor, must not build. And saturn_overlay_cxx.cmake's controls: it must refuse CXXA's objects
+  as ld -r alone puts them together, for their weak names, and a COMDAT group whose name isn't weak, for the group.
 
     py sdk/tests/overlay.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
         [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -98,9 +107,22 @@ BACKGROUND_CHECKS = ("files_found",) + CHECKS + ("loaded_delta", "delta_1", "del
 	"block_fields", "dropped", "unload_drops", "own_read")
 BACKGROUND_LOADS = LOADS + [("DELTA", 0)]
 BACKGROUND_DAMAGED_CHECKS = ("files_found",) + DAMAGED_CHECKS
-# The two that must not link, and what ld must say.
+# overlay_cxx's: a check for each address of the resident code's and of CXXA's, CXXB's in one.
+CXX_COPIES = ("function", "template", "variable", "member", "vtable", "where")
+CXX_CHECKS = tuple(f"main_{c}" for c in CXX_COPIES) + ("main_counts",) + tuple(f"a_{c}" for c in CXX_COPIES) + (
+	"a_one_copy", "a_counts", "a_object", "b_copies", "b_counts", "main_kept")
+CXX_LOADS = [("CXXA", 0), ("CXXB", 0)]
+# The same copies' names for the linker, what follows them left out (a type the compiler spells its own way).
+CXX_NAMES = ("__Z15cxx_test_inline", "__Z17cxx_test_template", "_cxx_test_variable", "__ZN15cxx_test_member",
+	"__ZTV15cxx_test_objectILm1E", "__Z14cxx_test_where")
+# A COMDAT group whose name isn't weak, for saturn_overlay_cxx.cmake's control.
+COMDAT_ASM = '\t.section .text.f,"axG",@progbits,_f,comdat\n\t.global _f\n_f:\n\trts\n\tnop\n'
+# Those that must not build, and what the build must say.
+CXX_STATIC = "saturn.cmake: an overlay holds sections it can't: constructors or destructors"
 NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its program's OVERLAY_REGION"),
-	("overlay_cross_bin", "prohibited cross reference from .overlay.CROSSA to `_cross_b_run' in .overlay.CROSSB"))
+	("overlay_cross_bin", "prohibited cross reference from .overlay.CROSSA to `_cross_b_run' in .overlay.CROSSB"),
+	("overlay_cxx_constructor_bin", CXX_STATIC), ("overlay_cxx_destructor_bin", CXX_STATIC),
+	("overlay_cxx_atexit_bin", "the overlay calls atexit()"))
 # SDK discs reach the program near frame 855 (#832); the runs stop at the end of the frame the program's last line went
 # out in (#621), FRAMES is only the cap.
 FRAMES = 1680
@@ -195,6 +217,58 @@ def check_link(out, n, nm):
 			return False
 	print(f"PASS {n}: the region 0x{start:08X}..0x{end:08X} in {ram}, the {len(overlays)} overlays' functions in it, their "
 		f"files and the disc's copies, and {n}.bin ({len(binary)} bytes) without them")
+	return True
+
+
+def weak_names(nm, path):
+	"""The weak names an object defines."""
+	r = subprocess.run([nm, "-P", "-g", "--defined-only", str(path)], capture_output=True, text=True, check=True)
+	return [f[0] for f in map(str.split, r.stdout.splitlines()) if len(f) > 1 and f[1] in "WVu"]
+
+
+def check_cxx(out, base, sdk, cmake, nm):
+	"""overlay_cxx's names and objects, and the control of saturn_overlay_cxx.cmake; returns whether they are right."""
+	n = "overlay_cxx"
+	r = subprocess.run([nm, str(out / f"{n}.elf")], capture_output=True, text=True, check=True)
+	symbols = [(f[2], int(f[0], 16)) for f in map(str.split, r.stdout.splitlines()) if len(f) == 3]
+	where = dict(symbols)
+	start, end = where["___janus_overlay_region_start"], where["___janus_overlay_region_end"]
+	for name in CXX_NAMES:
+		inside = [start <= a < end for s, a in symbols if s.startswith(name)]
+		if sorted(inside) != [False, True, True]:
+			print(f"FAIL {n}: {name} {inside.count(False)} times out of the region and {inside.count(True)} in it, not "
+				f"once and twice")
+			return False
+	for name in ("CXXA", "CXXB"):
+		weak = weak_names(nm, out / f"{n}.overlays" / f"{name}.o")
+		if weak:
+			print(f"FAIL {n}: weak names in {name}.o: {' '.join(weak)}")
+			return False
+	print(f"PASS {n}: each of the {len(CXX_NAMES)} shared names once in the resident code and once in each overlay, and "
+		f"no weak name in the overlays' objects")
+
+	# The control: the same objects without what the build does to them, which have weak names, and a COMDAT group with a
+	# name that isn't weak, which nothing would make the overlay's own.
+	objects = sorted(p for p in out.rglob("cxx_a*.o*") if p.suffix in (".o", ".obj") and "_CXXA.dir" in str(p.parent))
+	if len(objects) != 2:
+		print(f"FAIL {n}: CXXA's objects are {len(objects)}, not 2")
+		return False
+	tool = {t: Path(nm).with_name(Path(nm).name.replace("-nm", "-" + t)).as_posix()
+		for t in ("nm", "objdump", "objcopy", "ld", "as")}
+	weak, group = base / "control-weak.o", base / "control-group.o"
+	subprocess.run([tool["ld"], "-r", "-o", str(weak), *map(str, objects)], check=True)
+	subprocess.run([tool["as"], "-o", str(group), "-"], check=True, text=True, input=COMDAT_ASM)
+	for path, message in ((weak, "weak names left in the overlay"), (group, "COMDAT groups left in the overlay")):
+		r = subprocess.run([cmake, f"-DOBJECT={path.as_posix()}", f"-DPROGRAM={n}", "-DOVERLAY=CXXA", "-DCHECK_ONLY=ON",
+			f"-DNM={tool['nm']}", f"-DOBJDUMP={tool['objdump']}", f"-DOBJCOPY={tool['objcopy']}",
+			"-P", str(sdk / "cmake" / "saturn_overlay_cxx.cmake")], capture_output=True, text=True)
+		# CMake breaks its messages' lines.
+		text = " ".join((r.stdout + r.stderr).split())
+		if r.returncode == 0 or message not in text:
+			print(f"FAIL {n}: the control {path.name}: exit {r.returncode}, without {message!r} in:\n{text[-2000:]}")
+			return False
+	print(f"PASS {n}: the controls are refused: CXXA's objects as ld -r leaves them, for their weak names, and a COMDAT "
+		f"group with none, for the group")
 	return True
 
 
@@ -301,20 +375,21 @@ def main():
 		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		# 1. What must build, in one build.
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
-				"overlay_background_disc", "overlay_big_fits_bin"]):
+				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
 				return 1
 		print("PASS overlay_big_fits: a 4 KB overlay links in a region of 8 KB")
+		print("PASS overlay_cxx_in_c: an overlay in C++ links in a program in C")
 
 		ok = True
-		# 2. The two that must not link, each target alone, so that nothing else fails in its build.
+		# 2. Those that must not link, each target alone, so that nothing else fails in its build.
 		for name, message in NO_LINK:
 			r = subprocess.run([cmake, "--build", str(out), "--target", name], capture_output=True, text=True)
 			text = (r.stdout or "") + (r.stderr or "")
 			if r.returncode != 0 and message in text:
-				print(f"PASS {name}: the link stops: {message}")
+				print(f"PASS {name}: the build stops: {message}")
 			else:
 				ok = False
 				print(f"FAIL {name}: exit {r.returncode}, without {message!r} in:\n{text[-2000:]}")
@@ -322,11 +397,13 @@ def main():
 		# 3. What linked, read back.
 		for n in DISCS:
 			ok = check_link(out, n, nm) and ok
+		ok = check_cxx(out, base, sdk, cmake, nm) and ok
 
-		# 4. The five discs on the native.
+		# 4. The six discs on the native.
 		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS, FRAMES),
 			("overlay_high", out / "overlay_high.cue", LOADS, CHECKS, FRAMES),
-			("overlay_background", out / "overlay_background.cue", BACKGROUND_LOADS, BACKGROUND_CHECKS, BACKGROUND_FRAMES)]
+			("overlay_background", out / "overlay_background.cue", BACKGROUND_LOADS, BACKGROUND_CHECKS, BACKGROUND_FRAMES),
+			("overlay_cxx", out / "overlay_cxx.cue", CXX_LOADS, CXX_CHECKS, FRAMES)]
 		for n, want_checks, frames in (("overlay", DAMAGED_CHECKS, FRAMES),
 				("overlay_background", BACKGROUND_DAMAGED_CHECKS, BACKGROUND_FRAMES)):
 			if damage(out, base, n):
@@ -340,7 +417,7 @@ def main():
 			return 1
 		print("overlay: the resident code loads its three overlays in turn into the region, in low work RAM and in high "
 			"work RAM, and in the background with no frame lost; a region too small and a cross reference don't link; each "
-			"damaged file is refused with its error")
+			"damaged file is refused with its error; in C++ each side has its own copy of what it shares")
 		return 0
 	finally:
 		if not keep:

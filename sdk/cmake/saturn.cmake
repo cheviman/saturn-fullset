@@ -10,9 +10,9 @@
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.34.1
+# Version:      0.35.0
 # Created:      17-11-2026
-# Modified:     25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -144,7 +144,7 @@
 # so it doesn't go with LINKER_SCRIPT or SPECS: such a program names those sections in its own script, as janus.x does.
 #
 #   saturn_add_overlay(<program> <NAME>
-#   	SOURCES <files>...)               # C or assembly; before saturn_add_disc or saturn_add_program (#905)
+#   	SOURCES <files>...)               # C, C++ or assembly; before saturn_add_disc or saturn_add_program (#905)
 #
 # An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay of
 # the program shares: <mm/overlay.h>'s overlay_load("NAME") reads it, or overlay_load_start() while the program goes on
@@ -156,8 +156,9 @@
 # reads its data as any code does, and the link stops when one is bigger than the region or refers to another overlay
 # (NOCROSSREFS). The program's binary leaves them out, and each one is written as <NAME>.OVL, its header with the
 # program's build id and a CRC-8 of the rest (kernel/mm/overlay_file.h), which saturn_add_disc puts in the disc's root
-# (saturn_add_program leaves them in <name>.overlays/). C++ is refused: its inline functions and templates are COMDAT
-# groups, of which ld keeps one copy, and the overlay's could be the one the resident code's calls go to.
+# (saturn_add_program leaves them in <name>.overlays/). In C++ (#1058) an overlay has its own copy of every inline
+# function, template and virtual table it uses, and the resident code its own: saturn_overlay_cxx.cmake, which says why
+# and stops the build if anything is left to share. <mm/overlay.h> says what an overlay in C++ can't have.
 # OVERLAY_REGION links the program with its own copy of janus.x, so it doesn't go with LINKER_SCRIPT or SPECS.
 #
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
@@ -681,12 +682,6 @@ function(saturn_add_overlay program overlay)
 	endif()
 	set(_sources "")
 	foreach(_src IN LISTS arg_SOURCES)
-		# C++'s inline functions and templates are COMDAT groups: ld keeps one copy of each group by its symbol, and the
-		# overlay's could be the one the resident code's calls go to, which nothing in the link checks (overlay.h).
-		if(_src MATCHES "\\.(cxx|cpp|cc|C)$")
-			message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): ${_src}: an overlay's sources are C or "
-				"assembly; C++'s COMDAT groups could take the resident code's calls into the overlay")
-		endif()
 		cmake_path(ABSOLUTE_PATH _src BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 		list(APPEND _sources "${_src}")
 	endforeach()
@@ -713,6 +708,7 @@ function(_saturn_overlay_script caller name ram size overlays script_var)
 	set(_phdrs "")
 	set(_sections "")
 	set(_checks "")
+	set(_rest "")
 	set(_index 0)
 	foreach(_ovl IN LISTS overlays)
 		string(APPEND _phdrs "overlay_${_ovl} PT_LOAD;\n  ")
@@ -735,6 +731,12 @@ function(_saturn_overlay_script caller name ram size overlays script_var)
 			"  ___janus_overlay_${_ovl}_size = SIZEOF (.overlay.${_ovl});\n"
 			"  ASSERT (SIZEOF (.overlay.${_ovl}) <= ${size},\n"
 			"    \"saturn.cmake: overlay ${_ovl} is bigger than its program's OVERLAY_REGION (#905)\")\n")
+		# Nothing refers to a constructor or to the unwinder's tables, so --gc-sections would drop them, and the link
+		# that must stop would leave an object never made (#1058). KEEP by its name here, and not .overlay.*, which
+		# would keep the overlay's unused functions too.
+		foreach(_kept IN ITEMS .ctors .dtors .init_array .fini_array .eh_frame .gcc_except_table)
+			string(APPEND _rest "     KEEP (*(.overlay.${_ovl}${_kept} .overlay.${_ovl}${_kept}.*))\n")
+		endforeach()
 		math(EXPR _index "${_index} + 1")
 	endforeach()
 
@@ -762,11 +764,12 @@ function(_saturn_overlay_script caller name ram size overlays script_var)
 		"  .overlay.rest 0 (NOLOAD) :\n"
 		"  {\n"
 		"     ___janus_overlay_rest_start = .;\n"
+		"${_rest}"
 		"     *(.overlay.*)\n"
 		"     ___janus_overlay_rest_end = .;\n"
 		"  } :NONE\n"
 		"  ASSERT (___janus_overlay_rest_end == ___janus_overlay_rest_start,\n"
-		"    \"saturn.cmake: an overlay holds sections it can't: constructors, thread-local variables, "
+		"    \"saturn.cmake: an overlay holds sections it can't: constructors or destructors, thread-local variables, "
 		"cache-through data or the unwinder's tables (#905)\")\n")
 
 	_saturn_overlay_replace("/* OVERLAY_PHDRS */" "${_phdrs}")
@@ -1135,7 +1138,13 @@ function(_saturn_program caller name)
 	endif()
 	# build.post.bin.mk's SH_SRCS_CXX: .cxx, .cpp, .cc and .C, which CMake compiles as C++ too. MATCHES is
 	# case-sensitive, so .c stays C.
-	foreach(_src IN LISTS arg_SOURCES)
+	# An overlay's sources count too (#1058): what it calls of the C++ runtime is the program's.
+	set(_overlay_sources "")
+	foreach(_ovl IN LISTS _overlays)
+		get_property(_sources GLOBAL PROPERTY SATURN_OVERLAY_${name}_${_ovl}_SOURCES)
+		list(APPEND _overlay_sources ${_sources})
+	endforeach()
+	foreach(_src IN LISTS arg_SOURCES _overlay_sources)
 		if(_src MATCHES "\\.(cxx|cpp|cc|C)$")
 			list(APPEND _specs -specs=janus-main-c++.specs)
 			break()
@@ -1237,6 +1246,8 @@ function(_saturn_program caller name)
 	# names, as libyaul's overlay example does, holds whatever CMake names the objects. janus.specs compiles with -flto
 	# -ffat-lto-objects, and its -flto comes after a -fno-lto of the program's: the objects carry the machine code too,
 	# and their LTO sections go, so the program's link takes them as compiled and LTO moves nothing in or out of them.
+	# With C++ sources (#1058) ld -r also opens the COMDAT groups, and saturn_overlay_cxx.cmake, which says why, makes
+	# their weak names the overlay's own. One without is made as it always was.
 	set(_overlay_outputs "")
 	set(_overlay_commands "")
 	if(_overlays)
@@ -1271,12 +1282,26 @@ function(_saturn_program caller name)
 			target_include_directories(${_target} PRIVATE "$<TARGET_PROPERTY:${name},INCLUDE_DIRECTORIES>")
 			set_property(SOURCE ${_sources} APPEND PROPERTY OBJECT_DEPENDS ${_compile_specs} ${_spec_files})
 			set(_object "${_overlay_dir}/${_ovl}.o")
+			set(_groups "")
+			set(_own "")
+			set(_own_script "")
+			if(_sources MATCHES "\\.(cxx|cpp|cc|C)(;|$)")
+				# No exceptions (#1058): the unwinder reads its tables where the program's link put them, and an overlay
+				# has none. After the program's options, so its -fexceptions doesn't count here, and with SHELL:, or
+				# CMake would drop it as a repeat of the one among Janus's own options.
+				target_compile_options(${_target} PRIVATE "SHELL:$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>")
+				set(_groups --force-group-allocation)
+				set(_own_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_overlay_cxx.cmake")
+				set(_own COMMAND "${CMAKE_COMMAND}" "-DOBJECT=${_object}" "-DPROGRAM=${name}" "-DOVERLAY=${_ovl}"
+					"-DNM=${CMAKE_NM}" "-DOBJDUMP=${CMAKE_OBJDUMP}" "-DOBJCOPY=${CMAKE_OBJCOPY}" -P "${_own_script}")
+			endif()
 			add_custom_command(OUTPUT "${_object}"
 				COMMAND "${CMAKE_COMMAND}" -E make_directory "${_overlay_dir}"
-				COMMAND "${SATURN_LD}" -r -o "${_object}" "$<TARGET_OBJECTS:${_target}>"
+				COMMAND "${SATURN_LD}" -r ${_groups} -o "${_object}" "$<TARGET_OBJECTS:${_target}>"
 				COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*" "--remove-section=.gnu.debuglto_*"
 					"--prefix-alloc-sections=.overlay.${_ovl}" "${_object}"
-				DEPENDS ${_target} "$<TARGET_OBJECTS:${_target}>"
+				${_own}
+				DEPENDS ${_target} "$<TARGET_OBJECTS:${_target}>" ${_own_script}
 				COMMAND_EXPAND_LISTS
 				COMMENT "Overlay ${_ovl} of ${name}"
 				VERBATIM)

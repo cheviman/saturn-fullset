@@ -3,17 +3,19 @@
 #               region in low work RAM, the same disc with the region in high work RAM, the same program loading them
 #               in the background while it counts its frames, with a big one too (#908), and two programs that must not
 #               link: an overlay bigger than its region (and the same overlay in a region it fits, its control) and an
-#               overlay that calls another.
-# Version:      0.2.0
+#               overlay that calls another. And in C++ (#1058): a disc whose resident code and two overlays share what
+#               C++ shares, an overlay in C++ of a program in C, and three like it whose static objects must stop the
+#               build.
+# Version:      0.3.0
 # Created:      21-12-2026
-# Modified:     21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
 #   cmake -S sdk/tests/overlay -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
-# overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc and overlay_big_fits_bin, then each of the
-# two that must not link alone.
+# overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_big_fits_bin
+# and overlay_cxx_in_c_bin, then each of those that must not build alone.
 
 cmake_minimum_required(VERSION 3.21)
 project(overlay LANGUAGES C CXX ASM)
@@ -67,8 +69,30 @@ saturn_add_program(overlay_cross
 	SOURCES cross.c
 	OVERLAY_REGION HIGH 0x1000)
 
+# C++ (#1058): the resident code and both overlays use cxx_test.h's inline function, template and class. CXXA has two
+# files.
+saturn_add_overlay(overlay_cxx CXXA SOURCES cxx_a.cpp cxx_a_second.cpp)
+saturn_add_overlay(overlay_cxx CXXB SOURCES cxx_b.cpp)
+saturn_add_disc(overlay_cxx
+	SOURCES cxx_main.cpp
+	OVERLAY_REGION LOW 0x8000
+	IP_TITLE "SATURN-FULLSET OVERLAY CXX")
+
+# An overlay in C++ of a program in C, which links the C++ runtime for it; and the same one with a static object that has
+# a constructor, with one that has a destructor, and with a function's that has one, which must not build.
+set(_cxx_big "")
+foreach(_static IN ITEMS in_c constructor destructor atexit)
+	saturn_add_overlay(overlay_cxx_${_static} BIG SOURCES cxx_big.cpp)
+	saturn_add_program(overlay_cxx_${_static}
+		SOURCES failing.c
+		OVERLAY_REGION LOW 0x2000)
+	string(TOUPPER "${_static}" _define)
+	target_compile_definitions(overlay_cxx_${_static} PRIVATE CXX_BIG_${_define})
+	list(APPEND _cxx_big overlay_cxx_${_static})
+endforeach()
+
 # A program alone has no IP.BIN to give its stacks (saturn.cmake): saturn_add_disc's defaults.
-foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross)
+foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross ${_cxx_big})
 	target_link_options(${_program} PRIVATE
 		"-Wl,--defsym=___master_stack=0x06004000" "-Wl,--defsym=___master_stack_end=0x06001E00"
 		"-Wl,--defsym=___slave_stack=0x06001E00" "-Wl,--defsym=___slave_stack_end=0x06000E00")

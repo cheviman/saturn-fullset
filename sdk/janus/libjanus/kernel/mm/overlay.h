@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
  *                  one region of memory, each a file of the disc that overlay_load() reads into the region, or
  *                  overlay_load_start() while the program goes on (#908).
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      21-12-2026
- *    Modified:     26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -62,8 +62,27 @@ __BEGIN_DECLS
 //
 // An overlay has no constructors (C++'s static objects, __attribute__((constructor))): nothing would run them at the
 // load, and the build stops a link that has them, as it stops thread-local variables and cache-through data in an
-// overlay. Its sources are C or assembly: C++'s inline functions and templates are COMDAT groups, which ld may keep
-// from the overlay's copy for the resident code's calls too, and nothing in the link would see it.
+// overlay.
+//
+// An overlay's sources are C, C++ or assembly. In C++ (#1058) the resident code and each overlay have their own copy of
+// every inline function, template, inline variable and virtual table they use, where a program without overlays has
+// one: the build makes an overlay's local to it (saturn_overlay_cxx.cmake), so no call goes to a copy in an overlay
+// that isn't in. An overlay's files share one copy. What an overlay in C++ can't have, or has its own way:
+//
+// - A static object with a constructor to run or with a destructor: the link stops. One made at compile time
+//   (constexpr, constinit) is data like any other. A static variable inside a function is made at its first use after
+//   each load; if its type has a destructor the build stops, since atexit() would call it in the region when the
+//   program ends.
+// - Exceptions: an overlay is compiled with -fno-exceptions, whatever the program has, as the unwinder reads its tables
+//   where the program's link put them. A try or a throw in one doesn't compile, and one thrown by the resident code
+//   can't go through an overlay's function: it ends in std::terminate().
+// - An entry that is inline or a template: the resident code calls an overlay's plain functions, extern in a header,
+//   and any other is undefined at the link. The same goes for one with __attribute__((weak)).
+// - A variable that is one for the whole program: an inline one, or a static one in an inline function or a template,
+//   is one for each side. One the whole program shares is an extern one, defined in a file of the resident code's.
+// - Objects that outlive it: the virtual table of a class that only has inline functions is in the overlay that made
+//   the object, as the code of a function pointer or a lambda taken there is. The resident code uses them only while
+//   that overlay is in the region.
 //
 // The load purges the calling CPU's cache, since its lines may hold the region's previous overlay (SH7604 hardware
 // manual, section 8: the cache doesn't see a write that didn't go through it). The other CPU's cache is its own: a
