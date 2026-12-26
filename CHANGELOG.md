@@ -655,7 +655,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **`vdp1_sync_interval_set()` in double-density interlace** (#1060): called with the automatic mode set, it left the
   VDP1 changing its frame buffers every field, and a first list longer than its field hung the program.
 - **`vdp1_sync_interval_set()` with a negative interval erases the first list's buffer** (#1063), which held whatever was
-  drawn there before. Nothing is erased with `VDP1_SYNC_MODE_CHANGE_ONLY` set before the call.
+  drawn there before. Nothing is erased with `VDP1_SYNC_MODE_CHANGE_ONLY` set before the call. A positive one, the fixed
+  mode, erases it too when it is called in the display (#1066); in the V blank it can't without a field more.
 - **`vdp1_sync_interval_set()` with a list still synced** no longer leaves `vdp1_sync_wait()` waiting for ever when the mode
   before was the variable or the fixed one: the sync ends with the change the call makes.
 - **`<janus.h>` compiles as C++ again** (#1065): since #947 `gamemath/fix16/fix16_screen_plane.h` took a `fix16_t`, a class

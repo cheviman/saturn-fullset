@@ -142,7 +142,9 @@ _sprites_draw(void)
 		INT16_VEC2_INITIALIZER(SPRITE_X + SPRITE_SIZE - 1, SPRITE_Y + SPRITE_SIZE - 1),
 		INT16_VEC2_INITIALIZER(SPRITE_X, SPRITE_Y + SPRITE_SIZE - 1)
 	};
-	static const int16_vec2_t panel_point = INT16_VEC2_INITIALIZER(PANEL_X, PANEL_Y);
+	/* vdp1_cmdt_vtx_set reads four; a normal sprite is placed by the first */
+	static const int16_vec2_t panel_points[4] = { INT16_VEC2_INITIALIZER(PANEL_X, PANEL_Y) };
+	const volatile uint16_t * const panel = _panel_get();
 	// The preamble's three commands (vdp1_env.c), the square, the panel and the end
 	vdp1_cmdt_list_t * const list = vdp1_cmdt_list_alloc(6);
 	const vdp1_cmdt_draw_mode_t draw_mode = { .raw = 0x0000 };
@@ -158,10 +160,10 @@ _sprites_draw(void)
 
 	vdp1_cmdt_normal_sprite_set(&list->cmdts[4]);
 	vdp1_cmdt_draw_mode_set(&list->cmdts[4], panel_mode);
-	vdp1_cmdt_char_base_set(&list->cmdts[4], (vdp1_vram_t)_panel_get());
+	vdp1_cmdt_char_base_set(&list->cmdts[4], (vdp1_vram_t)panel);
 	vdp1_cmdt_char_size_set(&list->cmdts[4], PANEL_WIDTH, PANEL_HEIGHT);
 	vdp1_cmdt_link_type_set(&list->cmdts[4], VDP1_CMDT_LINK_TYPE_JUMP_NEXT);
-	vdp1_cmdt_vtx_set(&list->cmdts[4], &panel_point);
+	vdp1_cmdt_vtx_set(&list->cmdts[4], panel_points);
 
 	vdp1_cmdt_end_set(&list->cmdts[5]);
 	list->count = 6;

@@ -180,6 +180,8 @@ ca_read(uint16_t slot)
 		ca_model_stale[slot]--;
 		return ca_model_old[slot];
 	}
+#else
+	(void)slot;
 #endif
 	return ca;
 }

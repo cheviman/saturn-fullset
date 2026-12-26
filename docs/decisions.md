@@ -14249,7 +14249,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **`vdp1_sync_interval_set()`'s first change (#1060, #1063).** The mode's state goes before FBCR, both with interrupts
   masked. The variable mode asks for its change in the display with VBE, as `_vdp1_change_display_ask` does (#977), so the
   first list's buffer is erased by the V blank down to `vdp1_sync_erase_rows_get()`'s rows, and costs no field. The fixed
-  mode's first list still has no erase: its erase is the display's, a field more than the call waits, and its header says so.
+  mode does the same when it is set in the display (#1066). Set in a V blank it erases nothing: that blank's look at VBE is
+  over, and the next one's would cost the mode a field. Its header says so.
 - **The external screen (#1061)** is NBG1's: one call for EXTEN and N1CHCN, and the rest (priority, colour calculation,
   windows) through the calls that take `VDP2_SCRN_NBG1`. Nothing of it is measured; the unknowns are the header's `//?`.
 

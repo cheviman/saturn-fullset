@@ -121,6 +121,7 @@ _sync_end(void)
 	return true;
 }
 
+#if VI_DISC != VI_DISC_DOUBLE
 static bool
 _list_sync(void)
 {
@@ -130,6 +131,7 @@ _list_sync(void)
 
 	return _sync_end();
 }
+#endif
 
 #if VI_DISC == VI_DISC_DOUBLE
 static void
