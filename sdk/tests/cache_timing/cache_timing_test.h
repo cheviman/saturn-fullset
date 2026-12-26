@@ -22,9 +22,10 @@
  *    	cycles per access = ((ticks(2N) - ticks(N)) * 8 / N - CT_FRAME_STATES - 8 * gap) / 8
  *    An access with no contention costs its 1 state (table 2.12), so 1.00 is an access that met no fetch.
  *
- *    0.3.0 (cheviman/saturn-chevoz#163, #75, #148): each case is timed four ways: N as before (cold: the kernel's
- *    first run of the case, which may pay its misses), then, after a short run of the kernel that leaves its lines in
- *    the cache, N, 2N and N again. The page's figure is 2N less the first warm N. CACHED_S2 and S3 also at N = 1024.
+ *    0.3.0 (cheviman/saturn-chevoz#163, #75, #148): each case is timed four ways: N and 2N as before, with nothing
+ *    between (N cold: the kernel's first run of the case, which may pay its misses), for every case; then, for every
+ *    case again, after a short run of the kernel that leaves its lines in the cache, N and N again (warm). The page's figure is that first pair, the one the
+ *    console has answered. CACHED_S2 and S3 also at N = 1024.
  *    And the 6-instruction loop of cheviman/saturn-fullset#399's probe (MOV.L of a cached flag, TST, BF, ADD, CMP/HS,
  *    BF) with its top at 0, 4, 8 and 12 bytes into a cache line (cheviman/saturn-chevoz#75's comment of 08-12-2026).
  */
@@ -112,7 +113,7 @@ enum { CT_CASES(CT_ENUM) CT_CASE_COUNT };
 // ---------- The record ----------
 // In VDP2 VRAM's bank B0 at CT_RECORD_OFFSET (from the start of VDP2 VRAM, as the emulator's dump is); 32-bit words,
 // big-endian:
-//	CT_W_TICKS + 4k + run		case k's ticks, run in CT_RUN_* order (N, N, 2N, N)
+//	CT_W_TICKS + 4k + run		case k's ticks by CT_RUN_* (N cold, N warm, 2N, N warm); every case's N and 2N run first
 //	CT_W_LONG + 2j, + 2j + 1	CACHED_S2 and S3 at N = 1024 and 2N
 //	CT_W_LOOP + 2o, + 2o + 1	the flag loop at offset 4o, N = CT_ROUNDS and 2N
 //	CT_W_CCR			the master's CCR while it measured

@@ -137,17 +137,24 @@ _timed(void (*kernel)(uint32_t, volatile void *), volatile void *addr, uint32_t 
 	return cpu_perf_ticks_get(&perf);
 }
 
-// One case, four ways (the header). The cached line is read before each, so the kernel's accesses are hits.
+// One case's pair as 0.2.0 ran it, the cold N and then 2N with nothing between. Every case's runs before any warm
+// run: the console's figures are of that sequence, and runs of other cases' warm kernels between moved CACHED_S3's
+// cold N on the native by 9 ticks (#163). The cached line is read before, so the kernel's accesses are hits.
 static void
 _measure(uint8_t kernel, uint8_t area, volatile uint32_t ticks[CT_RUNS])
 {
 	(void)*(volatile uint32_t *)_buffer;
 	ticks[CT_RUN_COLD] = _timed(_kernels[kernel], _area_addr(area), CT_ITERATIONS);
+	ticks[CT_RUN_DOUBLE] = _timed(_kernels[kernel], _area_addr(area), 2 * CT_ITERATIONS);
+}
 
+// The same case after a short run of its kernel has left its lines in the cache: N and N again.
+static void
+_measure_warm(uint8_t kernel, uint8_t area, volatile uint32_t ticks[CT_RUNS])
+{
 	_kernels[kernel](CT_WARM_ITERATIONS, _area_addr(area));
 	(void)*(volatile uint32_t *)_buffer;
 	ticks[CT_RUN_WARM] = _timed(_kernels[kernel], _area_addr(area), CT_ITERATIONS);
-	ticks[CT_RUN_DOUBLE] = _timed(_kernels[kernel], _area_addr(area), 2 * CT_ITERATIONS);
 	ticks[CT_RUN_AGAIN] = _timed(_kernels[kernel], _area_addr(area), CT_ITERATIONS);
 }
 
@@ -223,7 +230,7 @@ _screen_show(void)
 	vdp2_sync_wait();
 }
 
-// One page: each case's cycles an access from the warm runs, and its four tick counts.
+// One page: each case's cycles an access from its first N and its 2N, and its four tick counts.
 static void
 _page(void)
 {
@@ -234,7 +241,7 @@ _page(void)
 		const uint32_t * const t = _ticks[k];
 
 		dbgio_printf(ROW_AT "%-9s", (unsigned long)(FIRST_ROW + k), _cases[k].name);
-		_print_x100(_per_access_x100(_cases[k].kernel, t[CT_RUN_WARM], t[CT_RUN_DOUBLE]));
+		_print_x100(_per_access_x100(_cases[k].kernel, t[CT_RUN_COLD], t[CT_RUN_DOUBLE]));
 		dbgio_printf("%5lu%5lu%5lu%5lu", (unsigned long)t[CT_RUN_COLD], (unsigned long)t[CT_RUN_WARM],
 		    (unsigned long)t[CT_RUN_DOUBLE], (unsigned long)t[CT_RUN_AGAIN]);
 	}
@@ -280,6 +287,9 @@ main(void)
 	_ccr = *(volatile uint8_t *)CT_CCR;
 	for (uint32_t k = 0; k < CT_CASE_COUNT; k++) {
 		_measure(_cases[k].kernel, _cases[k].area, _ticks[k]);
+	}
+	for (uint32_t k = 0; k < CT_CASE_COUNT; k++) {
+		_measure_warm(_cases[k].kernel, _cases[k].area, _ticks[k]);
 	}
 	_measure_long();
 	_record();
