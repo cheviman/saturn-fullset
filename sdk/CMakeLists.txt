@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.6
+# Version:      0.2.7
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
+# Modified:     26-12-2026 (0.2.7: the headers compiled as C++, #1065),
+#               21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
 #               21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
 #               17-12-2026 (0.2.4: the 3D tech demo, #666, and EMBER TIDE, #664),
 #               16-12-2026 (0.2.3: an install of a configuration that wasn't built fails, #829),
@@ -157,6 +158,7 @@ endif()
 # The tests that build a disc; the frame check of each is run with node and Python (sdk/README.md).
 option(SATURN_BUILD_TESTS "Build the test discs" ON)
 if(SATURN_BUILD_TESTS)
+	add_subdirectory(tests/headers_cxx)
 	add_subdirectory(tests/layer2d)
 	add_subdirectory(tests/fx)
 	add_subdirectory(tests/loading)

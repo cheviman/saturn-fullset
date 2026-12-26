@@ -3,9 +3,10 @@
  *    Description:  A plane drawn on the screen through a view matrix: the matrix turned toward the plane (its z
  *                  column's sign changed), the plane's depth ramp over the screen's dots and lines, exact
  *                  (#484, #615), and its depth itself, with the scale each depth is drawn at (#947)
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.3.0: the plane's depth, the scales along it and its place in a table of
+ *    Modified:     26-12-2026 (0.3.1: it compiles as C++ again, #1065);
+ *                  25-12-2026 (0.3.0: the plane's depth, the scales along it and its place in a table of
  *                  reciprocals, #947);
  *                  21-12-2026 (0.2.0: the quotients by products, the same ones; it compiles as C++ and gamemath.h
  *                  includes it, #927);
@@ -290,10 +291,10 @@ static inline void
 fix16_screen_plane_depth_calc(fix16_screen_depth_t *depth, const fix16_mat43_t *plane, uint32_t center_x,
     uint32_t center_y, fix16_t view_distance)
 {
-	const int64_t x = plane->rotation.row[2].x;
-	const int64_t y = plane->rotation.row[2].y;
+	const int64_t x = (int32_t)plane->rotation.row[2].x;
+	const int64_t y = (int32_t)plane->rotation.row[2].y;
 	const int64_t start = ((int64_t)center_x * x) + ((int64_t)center_y * y) +
-	    (((int64_t)view_distance * plane->rotation.row[2].z) >> FIX16_SCREEN_PLANE_ONE_SHIFT);
+	    (((int64_t)(int32_t)view_distance * (int32_t)plane->rotation.row[2].z) >> FIX16_SCREEN_PLANE_ONE_SHIFT);
 	const uint32_t distance = fix16_screen_plane_abs(plane->translation.z);
 
 	if (plane->translation.z > 0) {
@@ -305,7 +306,7 @@ fix16_screen_plane_depth_calc(fix16_screen_depth_t *depth, const fix16_mat43_t *
 		depth->line = y;
 		depth->dot = x;
 	}
-	depth->distance = (distance > INT32_MAX) ? INT32_MAX : (fix16_t)distance;
+	depth->distance = (fix16_t)((distance > INT32_MAX) ? (uint32_t)INT32_MAX : distance);
 }
 
 /// The least of the depths over a screen of @p width dots and @p height lines, which is at one of its corners.
@@ -438,7 +439,7 @@ fix16_screen_plane_scale_next(fix16_screen_scale_t *scale)
 		return (fix16_t)FIX16_SCREEN_PLANE_BEHIND;
 	}
 
-	cpu_divu_fix16_set(scale->distance, (depth > INT32_MAX) ? INT32_MAX : (fix16_t)depth);
+	cpu_divu_fix16_set(scale->distance, (fix16_t)((depth > INT32_MAX) ? INT32_MAX : (int32_t)depth));
 
 	return (fix16_t)cpu_divu_quotient_get();
 }

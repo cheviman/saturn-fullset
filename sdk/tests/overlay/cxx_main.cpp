@@ -15,12 +15,8 @@
 #include <cstdint>
 #include <cstdio>
 
-//? The headers it uses, and not <janus.h>, which hasn't compiled as C++ since #947: fix16_screen_plane.h takes a fix16_t,
-//? a class there, for a number.
-#include <dbgio.h>
-#include <mm/overlay.h>
+#include <janus.h>
 #include <mm/overlay_file.h>
-#include <vdp.h>
 
 #include "cxx_test.h"
 
