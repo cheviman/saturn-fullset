@@ -352,6 +352,31 @@ project by itself, and only lists the other entries of Changed and Removed.
 - libsgl: `Smpc_Peripheral` and `Smpc_Status` change when SGL's do, with its pushes, mouse sums, wheel, keyboard and guns;
   slRequestCommand takes 31 commands; SMPC_GETSTS and SMPC_GETPER last (#948).
 - libsgl's GFS opens as many files at once as GFS_Init says, and gives GFS_ERR_CDOPEN with the drive's door open (#948).
+- **liblayer2d: two screens that read the same characters** (`plane_banks.h`, #1057). `plane_banks_screen_t` has a new
+  last field, `cg_shared`: `PLANE_BANKS_CG_SHARED(n)` says that the screen reads NBGn's characters. The plan counts their
+  bytes once and gives each screen its own reads in every bank they go through, so NBG0 and NBG1 can share 256 KB of
+  tiles of 256 colours. 0, what a cleared struct has, is a screen with its own characters: no existing plan changes.
+- **libjanus: a SAROO's 8 MB of RAM beside the cartridge's 4** (`saroo.h`, #1062): `saroo_ram_init()`,
+  `saroo_ram_area_get()` and `saroo_ram_size_get()` (`SAROO_RAM_ADDR`, `SAROO_RAM_SIZE`). Nothing is written without the
+  SAROO's ID, and what `dram_cart_init()` finds is as before. `dram_cart_heap_saroo_add()` (`mm/dram_cart_heap.h`) puts
+  them in the cartridge's heap, 12 MB in one piece with the 4 MB cartridge, for the program that asks. Not run on a
+  console yet: `tests/saroo_ram` is the disc that asks it.
+- **libjanus: `overlay_unload()`** (`mm/overlay.h`, #1059). It takes the overlay out of the region, so the next
+  `overlay_load()` or `overlay_load_start()` reads its file again: a level started over has its overlay's data as the
+  disc has it. A load of the overlay that is in still reads nothing. A load in the background is dropped, and
+  `overlay_load_poll()` gives the new `OVERLAY_ERROR_UNLOADED` until the next one.
+- **`saturn_add_overlay()` takes C++ sources** (#1058). The resident code and each overlay have their own copy of every
+  inline function, template, inline variable and virtual table they use, and the build stops if anything is left that ld
+  could share. A static object with a constructor or a destructor stops the build, as does a function's static variable
+  whose type has a destructor; `mm/overlay.h` has what else an overlay in C++ can't have.
+- **libjanus: `scsp_sound_play_together(parts, count)`** (`scsp.h`, with `scsp_sound_part_t` and `SCSP_SOUND_TOGETHER_MAX`) starts up to 14
+  slots at the same sample: the parts of one sound, a slot each, that a `scsp_sound_play()` each starts some samples apart
+  (#1064). It queues all of them or none, and a long sample may be one of them. The sound driver takes three commands
+  more (`HOLD`, `HOLD_STREAM`, `START`), so sound RAM has a little less free: a sample's address is the program's to read
+  from `scsp_sound_sample_t`, as before.
+- **libjanus: `vdp2_scrn_external_set()`** (`vdp2/scrn_shared.h`, #1061), with `vdp2_scrn_external_area_t`: the VDP2 takes
+  the external screen (EXBG), a cartridge's or the Video CD card's 24 bits of colour, in NBG1's place. Not measured on
+  a console yet; `sdk/tests/external_screen` is the disc for it.
 
 ### Changed
 
@@ -625,6 +650,16 @@ project by itself, and only lists the other entries of Changed and Removed.
   function; Janus's `vdp_sync_frame_t` gains `after_pass` for it (#1045, #1000).
 - libsgl leaves the master's on-chip vector numbers and levels as the BIOS or the program put them; a program that asks
   Janus for a DMAC interrupt on the master gives it its level itself (#536).
+- **An overlay's constructors stop the link** (#1058), in C too (`__attribute__((constructor))`): `--gc-sections` dropped
+  them before the check, so the program linked and they never ran.
+- **`vdp1_sync_interval_set()` in double-density interlace** (#1060): called with the automatic mode set, it left the
+  VDP1 changing its frame buffers every field, and a first list longer than its field hung the program.
+- **`vdp1_sync_interval_set()` with a negative interval erases the first list's buffer** (#1063), which held whatever was
+  drawn there before. Nothing is erased with `VDP1_SYNC_MODE_CHANGE_ONLY` set before the call.
+- **`vdp1_sync_interval_set()` with a list still synced** no longer leaves `vdp1_sync_wait()` waiting for ever when the mode
+  before was the variable or the fixed one: the sync ends with the change the call makes.
+- **`<janus.h>` compiles as C++ again** (#1065): since #947 `gamemath/fix16/fix16_screen_plane.h` took a `fix16_t`, a class
+  in C++, for a number. The SDK's build compiles the headers as C++17 and C++20 now (`tests/headers_cxx`).
 
 ## 0.1.0 (20-12-2026)
 

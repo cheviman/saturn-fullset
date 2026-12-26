@@ -13562,8 +13562,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
     one loaded after another is read again, so its data and zeroed data are the file's (the zeroed data is in the file,
     as zeros). It purges the calling CPU's cache. No constructors, thread-local data, cache-through data or unwinder
     tables in an overlay: a catch-all section and its `ASSERT` stop the link.
-  - **C and assembly only.** C++'s inline functions and templates are COMDAT groups, of which ld keeps one copy, and
-    the overlay's could be the one the resident code's calls go to: nothing in the link would say so.
+  - **C++ since #1058** ("Overlays in C++", below): its inline functions and templates are COMDAT groups, of which ld
+    keeps one copy, so each overlay's own are made local before the link.
   - **The crash screen names no function in the region** (satsym 0.6.0): every overlay's code is at the same
     addresses, and which one was loaded at the crash is the program's to know; a table that named one would guess.
     satsym's embed starts the binary at the program's code, past low work RAM's and the overlays' sections, which the
@@ -14173,6 +14173,85 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   CD block; the fetches with the cache off outside high work RAM; the 1 MB cartridge, the Action Replay's and Sega's
   4 MB; a cartridge read that jumps; a fill from VDP2 VRAM with the display on (it waits for no timing of the bank's);
   the other SH-2 against a fill.
+
+### Two screens over the same characters (#1057, 26-12-2026)
+
+- `cg_shared` names an earlier screen that is displayed and shares with nobody itself, cells with cells or a bit map with
+  a bit map; anything else is `PLANE_BANKS_LACK_SETTING`. The group's bytes are the most any of its screens reads, at
+  the place the first one's plan has; the sharer's own `cg_bank` isn't looked at.
+- Only the bytes are shared, not the reads: the cycle pattern has each screen's own commands, so every screen needs its
+  reads in every bank the characters go through (ST-058-R2, Tables 3.2 to 3.4).
+- 0 is "its own characters", so a struct cleared as before means what it meant. `scroll_plane.c` clears its own and
+  shares nothing: the layer has no way yet to say that two `plane_t` read one tile set.
+- The native counts a screen's character reads over every bank and not bank by bank (saturn-chevoz's `vdp2.cpp`,
+  `_checkCycles`), so a frame can't show that one bank's reads are missing. `plane_banks.py` and the layer's check do.
+
+### A SAROO's 8 MB of RAM (#1062, 26-12-2026)
+
+- An area of its own (`saroo.h`), not a larger `dram_cart_size_get()`: a program that reads "4 MB" today reads the same.
+- The ID is read first, and with no SAROO nothing is written, to CS0 nor to the SCU. With it, a word for each address
+  line A2 to A22 and the last one are written and read back; the RAM cartridge's last word, where a lost A23 would write,
+  must not move. Every word is put back.
+- The heap takes it only when asked, before its first call, joined to the 4 MB as one TLSF pool of 12 MB; a 1 MB
+  cartridge's area doesn't touch the 8 MB, so the heap is then the 8 MB alone. A late call is an assert.
+- The map is tpunix/SAROO's source at the tag v0.9: its microcontroller's own places are at 22000000H to 220C7000H on the
+  console's side (`Firm_MCU/Saturn/cdc.h`, `Firm_Saturn/main.h`). The same project's notes (`doc/`, what
+  `tests/cart_reads`' header cites) put an exchange area at 22800000H, this one's first byte: another layout. //? That the
+  released 0.9 is that source: the console's run of `tests/saroo_ram` (its CD part) says it.
+
+### Overlays in C++: their weak names made local after ld -r (#1058, 26-12-2026)
+
+- **The question:** C++'s inline functions, templates, inline variables and virtual tables are COMDAT groups under weak
+  names, of which ld keeps one copy in the whole link. Measured with nothing done about it (overlay_cxx, Release, LTO):
+  every one of the overlays' copies went and their calls and data went to the resident code's; in a link where the
+  overlay's object came first it would be the other way round.
+- **Decided:** `ld -r --force-group-allocation` puts an overlay's objects together, which keeps one copy for its files and
+  opens the groups, and objcopy makes the weak names it defines local (`saturn_overlay_cxx.cmake`, a `cmake -P` script, so
+  no shell). It then checks that no weak name and no LINK_ONCE section is left. An overlay with no C++ source is made as
+  before, and is the same byte for byte.
+- **Not `-fno-weak`** (what the port that asked for this used): it is a compile option, so the program's own could undo
+  it; each file of an overlay has its own copy, and so its own static variables; and inline variables and templates'
+  static members become strong names, defined twice as soon as two files use them.
+- **No exceptions in one:** `-fno-exceptions` after the program's options (with SHELL:, or CMake drops it as a repeat). The
+  unwinder's tables of an overlay would have to be where the program's link put them.
+- **`atexit()` in a C++ overlay stops the build:** a function's static variable with a destructor registers it there
+  (`-fno-use-cxa-atexit`), and exit would call into the region.
+- **The constructors' check didn't work before:** `.overlay.<NAME>.ctors` is referred to by nothing, so `--gc-sections`
+  dropped it ahead of the ASSERT that must stop the link, and the program linked with an object never made. They are KEPT by
+  name now, with `.dtors`, the init arrays and the unwinder's tables. Not `KEEP (*(.overlay.*))`: a KEEP holds for every
+  section its pattern matches, an overlay's unused functions too.
+- **overlay_unload() and not a reload call** (#1059): dropping what is in serves both ways of loading, and a load that fails
+  after it leaves no overlay in, as any other. `overlay_load_poll()` never gives 0 after it: that is a program's leave to
+  call into the overlay.
+
+### Several slots started at the same sample (#1064) (26-12-2026)
+
+- **Decided:** one call for the group, `scsp_sound_play_together()`, and not a play that waits for the next: with that, a
+  play of someone else's (a handler, libgame2d, a stop) could start the group early, or a slot could stay prepared and
+  never start. The call queues all of its commands or none.
+- **In the driver:** HOLD (or HOLD_STREAM, a long sample) for each slot and one START. The SH-2 writes them all and
+  moves HEAD once, and the driver takes every command up to HEAD before it looks at its streams, feeds and song, so
+  nothing of its own comes between. A held slot's KYONB stays 0 until START: a later slot of the group that plays has to
+  be keyed off first, and that KYONEX would start the ones held. START writes the KYONBs and one KYONEX (ST-077-R2 p. 35), as
+  FEED_START does. PLAY's and STREAM's commands are as they were, and the driver's version stays 4.
+- **Measured** (`sound_together.py`, native): a noise's even and odd samples on two slots start at the same sample, over
+  idle slots, over slots that play, and with one of them a long sample; at the centre they add up to the wave, and so do
+  14 slots of it. The control, a `scsp_sound_play()` each: 8 or 9 samples apart at 44.1 kHz, 93 with the long one. With
+  HOLD writing KYONB at once, the halves over slots that play start 21 samples apart.
+- //? The console.
+- **The driver is 740 bytes longer** (9,816), so sound RAM has 740 bytes less free, and every program that embeds it changes. The
+  plays there were keep their timing: `samples/stream`'s and `game2d_sounds`' audio is bit for bit that of the old driver
+  padded to the same size; unpadded, the stream starts 17 samples later (the copy of the longer driver) and is the same from
+  there on. A song's notes move by a sample with the start's phase, the old driver's too.
+
+### The VDP1's interval and the external screen (#1060, #1061, #1063, 26-12-2026)
+
+- **`vdp1_sync_interval_set()`'s first change (#1060, #1063).** The mode's state goes before FBCR, both with interrupts
+  masked. The variable mode asks for its change in the display with VBE, as `_vdp1_change_display_ask` does (#977), so the
+  first list's buffer is erased by the V blank down to `vdp1_sync_erase_rows_get()`'s rows, and costs no field. The fixed
+  mode's first list still has no erase: its erase is the display's, a field more than the call waits, and its header says so.
+- **The external screen (#1061)** is NBG1's: one call for EXTEN and N1CHCN, and the rest (priority, colour calculation,
+  windows) through the calls that take `VDP2_SCRN_NBG1`. Nothing of it is measured; the unknowns are the header's `//?`.
 
 ## Hardware on the bench
 
