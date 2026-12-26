@@ -3,9 +3,9 @@
  *    Description:  What the planes_shared discs draw (#1057): NBG0 and NBG1 over the same 1,024 tiles of 16x16 dots and
  *                  256 colours, all of it by formulas. main.c builds it from here and planes_shared.py works the frame
  *                  out from here alone (chipcheck.py's read_scene reads the defines).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     26-12-2026 (0.1.1: the set that ends in the middle of a bank, #1067)
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +29,11 @@
 #define SCENE_NBG1_X 53
 #define SCENE_NBG1_Y 211
 #define SCENE_NBG1_FIRST 511
+
+// layer.c's set that ends in the middle of a bank (#1067), with its tiles by the same formulas and these in SCENE_TILES'
+// place: 28800H bytes, whose last bank's are on no page's boundary, and NBG1 over its first 1F400H, in the first bank.
+#define SCENE_TAIL_TILES 648
+#define SCENE_TAIL_TILES_NBG1 500
 
 // Colour RAM's entry c, of 5 bits a channel: red c mod 32, green c * 5 / 8 mod 32 and blue 31 - c / 8.
 #define SCENE_GREEN_NUM 5

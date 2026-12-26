@@ -70,7 +70,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `plane_cell_t` — uint32_t map entry: tile (15-0), palette (23-16), flags (31-24).
 - `PLANE_FLIP_H` / `PLANE_FLIP_V` / `PLANE_SPECIAL_PRIORITY` / `PLANE_SPECIAL_COLOR` — cell flag bits.
 - `PLANE_CELL(tile, palette, flags)` / `PLANE_CELL_TILE` / `PLANE_CELL_PALETTE` / `PLANE_CELL_FLAGS` — cell field accessors.
-- `plane_t` — screen, colours, bitmap, tiles, map, picture, palettes, priority, opaque, bank choices, reduction, line/column scroll.
+- `plane_t` — screen, colours, bitmap, tiles, map, picture, palettes, priority, opaque, bank choices, reduction, line/column scroll, and `cg_shared`: `PLANE_BANKS_CG_SHARED(n)` when its tiles are NBGn's plane's, loaded once.
 - `plane_layer_config_t` — cram_first/count, reserved bytes per bank, cpu_banks, lines_bank.
 - `PLANE_LAYER_CONFIG_DEFAULT` — colour RAM from 0, mode 1, dbgio's 16 KB kept.
 - `plane_state_t` — per-plane VRAM addresses, pattern name info, map window, scroll, zoom.

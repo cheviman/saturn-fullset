@@ -14181,10 +14181,18 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   the place the first one's plan has; the sharer's own `cg_bank` isn't looked at.
 - Only the bytes are shared, not the reads: the cycle pattern has each screen's own commands, so every screen needs its
   reads in every bank the characters go through (ST-058-R2, Tables 3.2 to 3.4).
-- 0 is "its own characters", so a struct cleared as before means what it meant. `scroll_plane.c` clears its own and
-  shares nothing: the layer has no way yet to say that two `plane_t` read one tile set.
+- 0 is "its own characters", so a struct cleared as before means what it meant.
 - The native counts a screen's character reads over every bank and not bank by bank (saturn-chevoz's `vdp2.cpp`,
   `_checkCycles`), so a frame can't show that one bank's reads are missing. `plane_banks.py` and the layer's check do.
+
+### Two planes of the 2D layer over one tile set (#1067, 26-12-2026)
+
+- `plane_t.cg_shared` says it, by the same rule and value as `plane_banks_screen_t`'s, and not two equal `tiles` pointers:
+  a program that has them today is planned as today. The set is written with its own plane, the earlier screen's.
+- A tile set may be larger than a bank, as the one #1057 came from is (256 KB). It is placed as a bit map is, from its
+  bank's start, and counted up to 4000H, so the pages after it start on their boundary (ST-058-R2, Table 4.8).
+- `plane_banks` plans no bit map in the last bank of data that goes on into it: both would be there from the bank's start
+  (Table 4.11). It let that through before, for characters or names larger than a bank beside a bit map.
 
 ### A SAROO's 8 MB of RAM (#1062, 26-12-2026)
 

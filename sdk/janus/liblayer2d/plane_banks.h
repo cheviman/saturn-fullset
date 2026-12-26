@@ -5,9 +5,10 @@
  *                  vertical cell scroll tables, and which timing of each bank reads what, every rule from the
  *                  VDP2 manual (ST-058-R2), cited in plane_banks.c. sdk/tests/layer2d/plane_banks.py is the
  *                  same rules written apart, and judges this file's plans.
- *    Version:      0.6.0
+ *    Version:      0.6.1
  *    Created:      23-11-2026
- *    Modified:     26-12-2026 (0.6.0: cg_shared, a screen that reads another's characters, #1057);
+ *    Modified:     26-12-2026 (0.6.1: no bit map in the last bank of data that spans banks, #1067);
+ *                  26-12-2026 (0.6.0: cg_shared, a screen that reads another's characters, #1057);
  *                  25-12-2026 (0.5.3: which timings a CPU bank gets, #1038);
  *                  18-12-2026 (0.5.2: an example for every function, #44);
  *                  13-12-2026 (0.5.1: a doc comment for every public name, #44);
@@ -90,7 +91,8 @@ typedef struct plane_banks_screen {
 	/// Bytes of the pattern name tables (cell format) and of the characters or the bit map, each placed from
 	/// the start of its first bank; data larger than a bank takes the banks after it. A bit map's own bytes:
 	/// it starts at its bank's start (Table 4.11, p. 97), so the plan puts one a bank and other data after it
-	/// (#214).
+	/// (#214). Data that goes on into the next bank takes that one from its start, so no bit map goes there and
+	/// other data goes after it (#1067).
 	uint32_t pn_size;
 	/**
 	 * Bytes of characters or bit map, placed from the start of its first bank; data larger than a bank takes the

@@ -5,9 +5,10 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.2.0: plane_map_update, and a tile set left empty for the program to write, #1008)
+ *    Modified:     26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067)
+ *                  24-12-2026 (0.2.0: plane_map_update, and a tile set left empty for the program to write, #1008)
  *                  22-12-2026 (0.1.8: the streaming's pattern names from what the plane fixes, #944)
  *                  21-12-2026 (0.1.7: a jump of whole periods of the map in its page writes nothing, #861)
  *                  21-12-2026 (0.1.6: the tiles that enter and the lines' table without a division or a test each,
@@ -39,6 +40,8 @@
 // A character number counts in 20H bytes (Table 4.2, p. 53), 15 bits of it (Figure 4.9, p. 69).
 #define _CHAR_UNIT		PATTERN_NAME_CHAR_UNIT
 #define _CHAR_MASK		PATTERN_NAME_CHAR_MASK
+// The largest page, 64 x 64 names of two words, and its boundary (Table 4.8, p. 84).
+#define _PAGE_BYTES_MAX		0x4000UL
 // At 16 colours, the palette number bits the one-word names' supplement holds: 6-4 (Figure 4.10, pp. 71-73).
 #define _SUPPLEMENT_PALETTE	0x70U
 // Bits a dot by colour count (Table 4.1, p. 53): 16, 256, 2048, 32,768, 16,770,000.
@@ -178,6 +181,22 @@ _tile_bytes(const plane_t *plane)
 	const uint32_t cells = plane->big ? 4 : 1;
 
 	return cells * PLANE_CELL_DOTS * PLANE_CELL_DOTS * _BITS[plane->colours] / 8;
+}
+
+static uint32_t
+_tiles_bytes(const plane_t *plane)
+{
+	return (uint32_t)plane->tile_count * _tile_bytes(plane);
+}
+
+// #1067. The bytes the plan counts for a tile set. One larger than a bank ends in its last bank with the pages after
+// it, which start aligned: up to the largest page's boundary. A smaller one goes after the pages.
+static uint32_t
+_tiles_room(const plane_t *plane)
+{
+	const uint32_t bytes = _tiles_bytes(plane);
+
+	return (bytes <= PLANE_BANKS_BANK_SIZE) ? bytes : ((bytes + _PAGE_BYTES_MAX - 1) & ~(_PAGE_BYTES_MAX - 1));
 }
 
 static uint32_t
@@ -401,8 +420,8 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 		return;
 	}
 	assert((plane->tile_count > 0) || !"plane: cells and no tiles");
-	assert(((uint32_t)plane->tile_count * _tile_bytes(plane) <= PLANE_BANKS_BANK_SIZE) ||
-	    !"plane: a tile set larger than a bank");
+	assert((_tiles_bytes(plane) <= (PLANE_BANKS_BANKS * PLANE_BANKS_BANK_SIZE)) ||
+	    !"plane: a tile set larger than the VDP2's VRAM");
 	assert(((plane->map != NULL) && (plane->map_width > 0) && (plane->map_height > 0)) ||
 	    !"plane: cells and no map");
 	// #125: a plane whose rows or columns leave its scroll's window has its whole map in its page.
@@ -421,6 +440,27 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 		assert((PLANE_CELL_TILE(plane->map[i]) < plane->tile_count) || !"plane: a map entry past the tile set");
 		assert((_PALETTE_SIZE[plane->colours] == 0) || (PLANE_CELL_PALETTE(plane->map[i]) < plane->palette_count) ||
 		    !"plane: a map entry past the palettes");
+	}
+}
+
+// #1067. The planes that say another's tile set, once all are in the layer.
+static void
+_shared_check(const plane_layer_t *layer)
+{
+	for (int k = 0; k < PLANE_SCREENS; k++) {
+		const plane_t * const plane = layer->nbg[k].plane;
+
+		if ((plane == NULL) || (plane->cg_shared == 0)) {
+			continue;
+		}
+		const int from = plane->cg_shared - 1;
+		const plane_t * const owner = (from < k) ? layer->nbg[from].plane : NULL;
+
+		(void)owner;	// only the asserts read it
+		assert(!plane->bitmap || !"plane: a bit map shares no tile set (plane_t.cg_shared)");
+		assert(((owner != NULL) && !owner->bitmap && (owner->cg_shared == 0)) ||
+		    !"plane: a tile set shared with no earlier plane that has one of its own (plane_t.cg_shared)");
+		assert((_tiles_bytes(plane) <= _tiles_bytes(owner)) || !"plane: more bytes of tiles than the set it shares has");
 	}
 }
 
@@ -482,6 +522,7 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 		s->vcs = plane->column_scroll;
 		s->pn_bank = plane->pn_bank;
 		s->cg_bank = plane->cg_bank;
+		s->cg_shared = plane->cg_shared;
 		if (plane->bitmap) {
 			// Its own bytes: plane_banks starts a bit map at its bank's start, one a bank (Table 4.11, p. 97's
 			// 20000H boundary), and plans other data, or the bytes a program keeps, after it in its last bank
@@ -489,7 +530,7 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 			s->cg_size = _bitmap_bytes(plane);
 		} else {
 			s->pn_size = _page_bytes(plane, state->two_words);
-			s->cg_size = (uint32_t)plane->tile_count * _tile_bytes(plane);
+			s->cg_size = _tiles_room(plane);
 		}
 	}
 	// Four timings a cycle in high resolution and on the exclusive monitor, HRESO 010B to 111B (p. 31: "the
@@ -517,20 +558,28 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 	}
 }
 
+// #1067. Whether the plane has a tile set of its own larger than a bank.
+static bool
+_starts_bank(const plane_t *plane)
+{
+	return (plane->cg_shared == 0) && (_tiles_bytes(plane) > PLANE_BANKS_BANK_SIZE);
+}
+
 // Places the data in its banks (scroll_plane.h): returns the bytes each bank holds.
 static void
 _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 {
 	memset(used, 0, sizeof(uint32_t) * PLANE_BANKS_BANKS);
-	// Bit maps first, each from its bank's start (Table 4.11, p. 97); the rest of its last bank follows it.
+	// Bit maps first (Table 4.11, p. 97) and the tile sets larger than a bank (#1067), each from its bank's start; the
+	// rest of its last bank follows it.
 	for (int k = 0; k < PLANE_SCREENS; k++) {
 		plane_state_t * const state = &layer->nbg[k];
 
-		if ((state->plane == NULL) || !state->plane->bitmap) {
+		if ((state->plane == NULL) || (!state->plane->bitmap && !_starts_bank(state->plane))) {
 			continue;
 		}
 		const uint8_t b = layer->plan.cg_bank[k];
-		uint32_t left = _bitmap_bytes(state->plane);
+		uint32_t left = state->plane->bitmap ? _bitmap_bytes(state->plane) : _tiles_room(state->plane);
 
 		state->cg_vram = (uint32_t)b * PLANE_BANKS_BANK_SIZE;
 		for (uint8_t i = b; left > 0; i++) {
@@ -578,10 +627,15 @@ _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 		if ((state->plane == NULL) || state->plane->bitmap) {
 			continue;
 		}
-		const uint8_t b = layer->plan.cg_bank[k];
+		if (state->plane->cg_shared != 0) {
+			// An earlier screen's, placed by now.
+			state->cg_vram = layer->nbg[state->plane->cg_shared - 1].cg_vram;
+		} else if (!_starts_bank(state->plane)) {
+			const uint8_t b = layer->plan.cg_bank[k];
 
-		state->cg_vram = (uint32_t)b * PLANE_BANKS_BANK_SIZE + used[b];
-		used[b] += (uint32_t)state->plane->tile_count * _tile_bytes(state->plane);
+			state->cg_vram = (uint32_t)b * PLANE_BANKS_BANK_SIZE + used[b];
+			used[b] += _tiles_bytes(state->plane);
+		}
 		state->tile_chars = (uint16_t)(_tile_bytes(state->plane) / _CHAR_UNIT);
 		state->first_char = (uint16_t)((state->cg_vram / _CHAR_UNIT) & _CHAR_MASK);
 	}
@@ -641,6 +695,7 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 		_check(&planes[i], layer->width, layer->height);
 		layer->nbg[k].plane = &planes[i];
 	}
+	_shared_check(layer);
 	for (int k = 0; k < PLANE_SCREENS; k++) {
 		plane_state_t * const state = &layer->nbg[k];
 
@@ -758,12 +813,12 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 
 			vdp2_scrn_bitmap_format_set(&format);
 		} else {
-			const uint32_t tile_bytes = (uint32_t)plane->tile_count * _tile_bytes(plane);
-
-			if (plane->tiles != NULL) {
-				_copy16(state->cg_vram, plane->tiles, tile_bytes);
+			if (plane->cg_shared != 0) {
+				// Written with its own plane, an earlier screen's (#1067).
+			} else if (plane->tiles != NULL) {
+				_copy16(state->cg_vram, plane->tiles, _tiles_bytes(plane));
 			} else {
-				_zero(state->cg_vram, tile_bytes);
+				_zero(state->cg_vram, _tiles_bytes(plane));
 			}
 			// The supplement's palette bits 6-4 (16 colours) come, in Janus, from the palette base's palette
 			// number: the map's shared bits, as a colour RAM address of that palette number (in the mode's layout:
@@ -1087,8 +1142,9 @@ plane_layer_usage_add(const plane_layer_t *layer)
 		} else {
 			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->pn_vram, _page_bytes(plane, state->two_words)) &&
 			    kept;
-			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram,
-			    (uint32_t)plane->tile_count * _tile_bytes(plane)) && kept;
+			if (plane->cg_shared == 0) {
+				kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram, _tiles_bytes(plane)) && kept;
+			}
 		}
 		if ((k < 2) && plane->line_scroll) {
 			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->lines_vram, _lines_room(layer)) && kept;

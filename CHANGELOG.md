@@ -360,6 +360,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   last field, `cg_shared`: `PLANE_BANKS_CG_SHARED(n)` says that the screen reads NBGn's characters. The plan counts their
   bytes once and gives each screen its own reads in every bank they go through, so NBG0 and NBG1 can share 256 KB of
   tiles of 256 colours. 0, what a cleared struct has, is a screen with its own characters: no existing plan changes.
+- **liblayer2d: two planes over one tile set** (`scroll_plane.h`, #1067). `plane_t` has a new last field, `cg_shared`:
+  `PLANE_BANKS_CG_SHARED(n)` says that the plane's tiles are the ones of NBGn's plane, written and counted once. A tile
+  set may be larger than a bank (128 KB). 0 is a plane with tiles of its own: no existing plan changes. `plane_banks`
+  no longer plans a bit map in the last bank of characters or names that span banks, where both would need the bank's
+  start.
 - **libjanus: a SAROO's 8 MB of RAM beside the cartridge's 4** (`saroo.h`, #1062): `saroo_ram_init()`,
   `saroo_ram_area_get()` and `saroo_ram_size_get()` (`SAROO_RAM_ADDR`, `SAROO_RAM_SIZE`). Nothing is written without the
   SAROO's ID, and what `dram_cart_init()` finds is as before. `dram_cart_heap_saroo_add()` (`mm/dram_cart_heap.h`) puts

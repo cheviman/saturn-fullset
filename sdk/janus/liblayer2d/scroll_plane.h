@@ -5,9 +5,10 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.2.0: plane_map_update, and a tile set the program writes, #1008);
+ *    Modified:     26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067);
+ *                  24-12-2026 (0.2.0: plane_map_update, and a tile set the program writes, #1008);
  *                  18-12-2026 (0.1.6: an example for every function, #44);
  *                  13-12-2026 (0.1.5: a doc comment for every public name, #44);
  *                  02-12-2026 (#388: plane_layer_usage_add)
@@ -37,9 +38,12 @@
  *    tell:
  *    - Banks: plane_banks_set's plan (#123), from each plane's bytes below and the banks a program fixes.
  *    - In a bank: first a bit map, from the bank's start (its boundary is 20000H, Table 4.11, p. 97: one a
- *      bank, which plane_banks plans, #214), or the rest of one that began in the bank before; then the
+ *      bank, which plane_banks plans, #214), or the rest of one that began in the bank before. A tile set larger
+ *      than a bank is there as a bit map is, from its bank's start, its bytes rounded up to 4000H, the largest page
+ *      (Table 4.8), so that what follows it starts aligned (#1067). Then the
  *      pattern name tables of the planes that have their names there, by page size, larger first, then by
- *      screen, then the tile sets of the planes that have their characters there, by screen. A bit map's
+ *      screen, then the tile sets of the planes that have their characters there, by screen. A tile set two planes
+ *      share (plane_t.cg_shared) is there once, by the first one's screen. A bit map's
  *      bytes are a multiple of 10000H (Table 4.9's sizes at 4 bits a dot and more), so what follows one starts
  *      aligned. Each size is a multiple of
  *      the alignment it needs (a page, Table 4.8, p. 84; 20H a character, Table 4.2, p. 53) and the
@@ -159,10 +163,11 @@ typedef struct plane {
 
 	/// Cells. The tiles as the VDP2 reads them: each cell's dots row by row, 4, 8, 16 or 32 bits a dot
 	/// (Table 4.1, p. 53; Figure 4.5, p. 55), a 16x16 tile's four cells in Figure 4.7's order (top left, top
-	/// right, bottom left, bottom right). At most a bank of bytes (PLANE_BANKS_BANK_SIZE). NULL: the tile set of
-	/// tile_count tiles is left at 0, for the program to write (plane_vram_get), as text_plane.h does.
+	/// right, bottom left, bottom right). One larger than a bank (PLANE_BANKS_BANK_SIZE) takes the banks after it.
+	/// NULL: the tile set of tile_count tiles is left at 0, for the program to write (plane_vram_get), as
+	/// text_plane.h does.
 	const void *tiles;
-	/** How many tiles the tile set holds, at most a bank of bytes (PLANE_BANKS_BANK_SIZE). */
+	/** How many tiles the tile set holds. */
 	uint16_t tile_count;
 	/// 16x16-dot tiles (CHCTL NxCHSZ 1, p. 63), else 8x8.
 	bool big;
@@ -224,6 +229,13 @@ typedef struct plane {
 	bool line_scroll;
 	/** Whether the plane uses the vertical cell scroll (NBG0 and NBG1 only, #125). */
 	bool column_scroll;
+
+	/// Cells only (#1067). The tile set is the one of an earlier screen's plane: PLANE_BANKS_CG_SHARED(n) for NBGn's,
+	/// 0 for the plane's own. It is written and has room once, NBGn's: this plane's tiles and cg_bank aren't looked
+	/// at. The map, the palettes and tile_count are this plane's, and its tiles may be of another size or colours,
+	/// read from the set's start and no more bytes than it has. The reads aren't shared (plane_banks_screen_t's
+	/// cg_shared). NBGn must have a plane of cells with a tile set of its own.
+	uint8_t cg_shared;
 } plane_t;
 
 /** The layer's settings: colour RAM range, reserved bytes per bank, CPU banks and the line scroll table bank. */

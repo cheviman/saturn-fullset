@@ -251,6 +251,11 @@ def _items(sc):
 	return out
 
 
+def from_start(sc, key, banks):
+	"""Whether a piece takes its banks from their start: a bit map (Table 4.11, p. 97), or what spans several."""
+	return banks > 1 or (key[0] == "cg" and sc["nbg"][key[1]]["bitmap"])
+
+
 def pattern_name_bank_faults(sc, plan):
 	"""Figure 3.3's fault in the cycle patterns, as text: the pattern name reads that two banks of a list it
 	brackets have, when only one of them can be selected (p. 33, #341)."""
@@ -298,8 +303,9 @@ def check(sc, plan):
 	used = [0] * BANKS
 	where = {}
 	# Table 4.11 (p. 97): a bit map's lead address is its map offset times 20000H, so it starts at a bank's start
-	# and takes each bank it goes on into from its start: two bit maps in one bank can't both be there (#214).
-	bitmap_in = {}
+	# and takes each bank it goes on into from its start: two bit maps in one bank can't both be there (#214). Nor
+	# can a bit map and other data that goes on into its bank, whose addresses follow one another (#1067).
+	start_in = {}
 	for key, size, k, fixed in _items(sc):
 		first = plan["bank"].get(key)
 		label = "%s %s" % (key[0], SCREEN_NAMES[key[1]] if key[1] is not None else "NBG0/NBG1")
@@ -309,12 +315,12 @@ def check(sc, plan):
 		if fixed is not None and first != fixed:
 			out.append("%s: in %s, asked for %s" % (label, BANK_NAMES[first], BANK_NAMES[fixed]))
 		where[key] = set(range(first, first + k))
-		if key[0] == "cg" and sc["nbg"][key[1]]["bitmap"]:
+		if from_start(sc, key, k):
 			for b in range(first, first + k):
-				if b in bitmap_in:
-					out.append("%s: in %s with %s's bit map, and a bit map starts at its bank's start "
-						"(Table 4.11, p. 97)" % (label, BANK_NAMES[b], SCREEN_NAMES[bitmap_in[b]]))
-				bitmap_in[b] = key[1]
+				if b in start_in:
+					out.append("%s: in %s with %s, and both are there from the bank's start "
+						"(Table 4.11, p. 97)" % (label, BANK_NAMES[b], start_in[b]))
+				start_in[b] = label
 		left = size
 		for b in range(first, first + k):
 			used[b] += min(left, BANK_SIZE)
@@ -418,8 +424,8 @@ def _placements(sc, homes=frozenset(range(BANKS))):
 	used = [0] * BANKS
 	# Pieces in each bank: a bank that holds none is told apart from another such only by being marked.
 	held = [0] * BANKS
-	# Bit maps in each bank: one at most, as check() says (#214).
-	bitmaps = [0] * BANKS
+	# The pieces each bank holds from its start: one at most, as check() says (#214, #1067).
+	starts = [0] * BANKS
 
 	def walk(i, placed):
 		if i == len(items):
@@ -437,8 +443,8 @@ def _placements(sc, homes=frozenset(range(BANKS))):
 				tried_empty.add(first in homes)
 			if key[0] == "pn" and not homes.issuperset(banks):
 				continue
-			bitmap = key[0] == "cg" and sc["nbg"][key[1]]["bitmap"]
-			if bitmap and any(bitmaps[b] for b in banks):
+			start = from_start(sc, key, k)
+			if start and any(starts[b] for b in banks):
 				continue
 			left, fits = size, True
 			for b in banks:
@@ -451,7 +457,7 @@ def _placements(sc, homes=frozenset(range(BANKS))):
 			for b in banks:
 				used[b] += min(left, BANK_SIZE)
 				held[b] += 1
-				bitmaps[b] += bitmap
+				starts[b] += start
 				left -= BANK_SIZE
 			placed[key] = first
 			yield from walk(i + 1, placed)
@@ -460,7 +466,7 @@ def _placements(sc, homes=frozenset(range(BANKS))):
 			for b in banks:
 				used[b] -= min(left, BANK_SIZE)
 				held[b] -= 1
-				bitmaps[b] -= bitmap
+				starts[b] -= start
 				left -= BANK_SIZE
 
 	yield from walk(0, {})
@@ -1038,6 +1044,24 @@ def shared_cases():
 	yield screens([page(), dict(OFF, cg_shared=3), OFF, OFF]), None
 
 
+# Data that goes on into the next bank, and a bit map (#1067), each set with what must be named: both take a bank from
+# its start (Table 4.11, p. 97), so the bit map can't be in that data's last bank, whatever its bytes leave free there.
+def start_cases():
+	tail = BANK_SIZE + BANK_SIZE // 4
+	picture = screen(bitmap=True, cg_size=BANK_SIZE // 2)
+	cells = screen(pn_size=PN_SIZE, cg_size=BANK_SIZE // 2)
+	long = screen(colours=256, pn_size=PN_SIZE, cg_size=tail)
+	two = (0, 0, BANK_SIZE, BANK_SIZE)
+	# Two banks: the bytes of all three pieces are under them, and the bit map has no bank of its own. A third gives it
+	# one. Cells of as many bytes go in the two, which they fill with the two pages.
+	yield screens([picture, long, OFF, OFF], reserved=two), (1, "space")
+	yield screens([picture, long, OFF, OFF], reserved=(0, 0, 0, BANK_SIZE)), None
+	yield screens([cells, long, OFF, OFF], reserved=two), None
+	# The same asked for by the bank: the bit map in the last bank of the data, and in another one.
+	yield screens([dict(picture, cg_bank=1), dict(long, cg_bank=0), OFF, OFF]), (1, "space")
+	yield screens([dict(picture, cg_bank=2), dict(long, cg_bank=0), OFF, OFF]), None
+
+
 # One combination in SHARED_STEP with every screen that can sharing the first displayed one's characters (#1057).
 SHARED_STEP = 19
 
@@ -1090,7 +1114,8 @@ def kept_cases():
 def all_cases():
 	return itertools.chain(combinations(), extra_cases(), (sc for sc, _ in figure_3_3_cases()),
 		(sc for sc, _ in dbgio_cases()), dbgio_combinations(), kept_cases(), (sc for sc, _ in cpu_cases()),
-		cpu_combinations(), (sc for sc, _ in shared_cases()), shared_combinations())
+		cpu_combinations(), (sc for sc, _ in shared_cases()), shared_combinations(),
+		(sc for sc, _ in start_cases()))
 
 
 # One line a set of screens, as plane_banks_test reads it: <hires>, then per screen <on> <bitmap> <colours>
@@ -1189,7 +1214,7 @@ def read_cases(answers):
 		if len(fields) > FIELDS and fields[FIELDS] in ("plan", "refused"):
 			given[" ".join(fields[:FIELDS])] = fields[FIELDS:]
 	lists = (("Figure 3.3", figure_3_3_cases), ("dbgio", dbgio_cases), ("the CPU's timings", cpu_cases),
-		("shared characters", shared_cases))
+		("shared characters", shared_cases), ("data over two banks", start_cases))
 	return max([_read_cases(given, name, cases) for name, cases in lists])
 
 
