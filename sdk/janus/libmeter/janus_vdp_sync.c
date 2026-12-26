@@ -2,9 +2,9 @@
  *    Name:         janus_vdp_sync.c
  *    Description:  Janus's vdp_sync.c as it is, with the calls the performance meter times renamed (#29): perf_meter.c
  *                  defines them under their own names around these. What the meter reads of its state is at the end.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     26-12-2026 (0.1.1: whose the sprite draw end is, #1068)
  *    Author:       Sebastian Toyos
  *
  *    A program with libmeter takes this copy and not libjanus's, as -lmeter comes before -ljanus: every symbol
@@ -48,4 +48,11 @@ bool
 __janus_vdp1_list_started(void)
 {
 	return (_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST;
+}
+
+bool
+__janus_vdp1_sprite_end_calls(scu_ic_ihr_t handler)
+{
+	return _vdp1_sprite_end_claimed && (_vdp1_sprite_end_previous == handler) &&
+	    (scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END) == _vdp1_sprite_end_handler);
 }

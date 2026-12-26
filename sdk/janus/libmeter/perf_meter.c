@@ -1,9 +1,10 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      30-11-2026
- *    Modified:     25-12-2026 (0.2.2: LATE_TICKS by the FRT's divisor, #1055);
+ *    Modified:     26-12-2026 (0.2.3: the VDP1's time with the change held for the commit, #1068);
+ *                  25-12-2026 (0.2.2: LATE_TICKS by the FRT's divisor, #1055);
  *                  24-12-2026 (0.2.1: a memory row walks its own heap alone, #605);
  *                  24-12-2026 (0.2.0: vdp1_sync_draw_wait is a wait, #890);
  *                  03-12-2026 (#29: a frame of more than 999 fields shows ">999")
@@ -712,7 +713,8 @@ _vdp1_time_get(perf_meter_time_t *time, uint32_t now, uint8_t clock_div)
 	const uint8_t sr_mask = _mask_all();
 
 	time->clock_div = clock_div;
-	if (scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END) != _sprite_end) {
+	// Janus's handler over it, for the change held for the commit, calls it (#1068): the program's own doesn't.
+	if ((scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END) != _sprite_end) && !__janus_vdp1_sprite_end_calls(_sprite_end)) {
 		time->mark = PERF_METER_UNKNOWN;
 	} else if (_vdp1.fresh) {
 		time->ticks = _vdp1.ticks;

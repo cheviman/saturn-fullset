@@ -5,9 +5,10 @@ Description:  The performance meter's test (issue #29): builds sdk/tests/perf_me
               emulator and compares what the meter says with what the emulator measured, and checks that showing
               and hiding it leaves the program's planes, sprites and colours as they were. The discs run in
               threads, each in its own folder with its own report, and print in their order (#612).
-Version:      0.6.0
+Version:      0.7.0
 Created:      30-11-2026
-Modified:     24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
+Modified:     26-12-2026 (0.7.0: the VDP1's time with the change held for the commit, #1068),
+              24-12-2026 (0.6.0: the walks of the heaps one page makes, #605),
               24-12-2026 (0.5.0: each wait has its own marks, and an interrupt at a wait's edge is measured, #555),
               16-12-2026 (0.4.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: the discs in threads, --jobs, the run's standard per thread, #612; the tree's Janus, #622)
@@ -53,6 +54,10 @@ A read of FRC across a carry of its lower byte is 256 ticks low where the FRT ha
 interrupt reads FRC between the two bytes (#313, #837): the program looks for such reads (TEST_TORN_READS), and one
 is a failure (#853).
 The microseconds on the screen are exact: they are the recorded ticks', by the SMPC manual's clock (ST-169-R1 p. 3).
+
+THE COMMIT (#1068). perf_meter_times_commit is the figures disc with VDP1_SYNC_CHANGE_COMMIT, which puts Janus's
+handler in the sprite draw end's vector, over the meter's. Only the VDP1's times are compared: that handler writes no
+mark, so the parts of the master have no reference there. Before the fix every frame with a drawing was unknown.
 
 THE WALKS (#605). perf_meter_walks counts, in a copy of Janus's tlsf.c, how often one page of the meter walks each heap:
 the three the page shows once each, and Janus's own never. It needs the cartridge, so it takes ram-1m if --cart is none.
@@ -202,6 +207,9 @@ PAGE_BYTES = range(0x7E000, 0x7F000)
 COLOUR_BYTES = range(0xFE0, 0x1000)
 BGON = 0x20
 BGON_N3ON = 0x0008
+
+# The figures disc with the change held for the commit: only its VDP1's times are compared.
+COMMIT_DISC = "perf_meter_times_commit"
 
 # Each control: its disc, and what its FAIL lines have to say, every one of them.
 CONTROLS = {
@@ -933,6 +941,10 @@ def times(report, names, steps, run, disc, out, build_dir, entries, cart):
 	print(f"the count's read is {read} cycles; the events' frames {reference.frames[0]['start']} to "
 		f"{reference.frames[want - 1]['end']}")
 
+	if disc == COMMIT_DISC:
+		check_vdp1(report, names, steps, reference, frames, read)
+		return
+
 	check_counter(report, reference, frames)
 	check_parts(report, names, steps, reference, frames, read)
 	loads, slave_cost = slave_loads(out / "sci.txt")
@@ -1098,7 +1110,7 @@ def main():
 			return 0
 
 		discs = [CONTROLS[args.control][0]] if args.control else [
-			"perf_meter_times", "perf_meter_walks", "perf_meter_screen", "perf_meter_screen_mode0"]
+			"perf_meter_times", COMMIT_DISC, "perf_meter_walks", "perf_meter_screen", "perf_meter_screen_mode0"]
 
 		# A disc is a piece (#612): its own folder (run-<disc>) and its own report, the reports' FAIL lines added up
 		# in the discs' order. A disc that can't be read ends the test, as the loop's return did.

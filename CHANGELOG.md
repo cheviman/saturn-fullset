@@ -644,6 +644,7 @@ project by itself, and only lists the other entries of Changed and Removed.
 - libsgl leaves the master's FRT counting the clock / 128, as SGL does: a program that times itself by FRC reads what it
   read with SGL. Janus's start takes it as an option (`sys_start_t`'s `frt_clock_div`), and `cpu_frt_clock_div_get` reads
   it (#1055).
+- `perf_meter`'s VDP1 time is there with `vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT)` too, where it wasn't known (#1068).
 - `cpu_dmac_transfer` copies every byte of a count that isn't a multiple of 4, and nothing for 0 (#1042).
 - libsgl's slDMACopy purges the whole cache at the call and DMA_ScuMemCopy nothing, as SGL's (#981).
 - libsgl: a V-blank-out that comes during slIntFunction's function runs right after it, and slInitSystem clears the
