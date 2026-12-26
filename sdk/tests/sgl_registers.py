@@ -5,9 +5,10 @@ Description:  libsgl's register functions against spec/'s records (#18, #270): f
               makes its calls in order from slInitSystem's base state (spec/sgl/system.md, m224) and compares
               SGL's copy of the registers after each with what the record says differs from the base, every one
               of the 144 words. Built and run on the PC.
-Version:      0.11.0
+Version:      0.11.1
 Created:      28-11-2026
-Modified:     25-12-2026 (0.11.0: records/scroll_ktable.txt whole, slScrMatSet with a coefficient table, and
+Modified:     25-12-2026 (0.11.1: scroll.md's rule covers tz at 80000000H too, and says how many, #947),
+              25-12-2026 (0.11.0: records/scroll_ktable.txt whole, slScrMatSet with a coefficient table, and
               the broken copies scroll.md counts over it, #947),
               25-12-2026 (0.10.0: records/slScrAutoDisp_places.txt whole, each screen's data in any bank, and the
               broken copies scroll.md counts over it, #1040),
@@ -778,16 +779,17 @@ def matset_ktable_runs(spec, name, start, text):
 	with the record's addresses and the program's mode, each matrix in the table its number's parity gives: A to F,
 	KAst, dKAst and dKAx as the record has them, Mx and My the translation less half the screen, the other longwords
 	as slRparaInitSet left them, and the coefficients: none written with K_FIX (40H), and without it the table the
-	line describes, whole where the record has it. Every line is compared, those with tz at 80000000H too, which
-	scroll.md's rule leaves out: they are counted against what it says."""
+	line describes, whole where the record has it. Every line is compared, and the ones with tz at 80000000H
+	are counted apart, both against scroll.md's numbers."""
 	shown = "records/scroll_ktable.txt"
 	where = f"scroll.md:{start}"
 	record = read_text(os.path.join(spec, "sgl", "records", "scroll_ktable.txt"), shown)
 	head = " ".join(line[1:].strip() for line in record.split("\n") if re.match(r"# ", line))
 	at = re.search(r"slKtableRA\((0x[0-9A-F]+), mode\) and slKtableRB\((0x[0-9A-F]+), mode\)", head)
 	fill = re.search(r"512 longwords were filled with ([0-9A-F]{8}) before the call", head)
-	fixed = search(r"With K_FIX, (\d+) matrices .*? the rule gives the nine longwords of the (\d+) whose tz isn't"
-		r" -32768\.0\. Without K_FIX, (\d+) tables .*? the rule gives every coefficient of the (\d+) whose tz", text, where,
+	fixed = search(r"With K_FIX, (\d+) matrices .*? the rule gives the nine longwords of all of them, the (\w+) with tz"
+		r" at 80000000H included\. Without K_FIX, (\d+) tables .*? and every coefficient of all of them, the (\w+) with tz"
+		r" at 80000000H", text, where,
 		"how many matrices the coefficient tables' rule gives")
 	distance = search(r"(\d+) in (TV_\d+x\d+) after (\d+)\)", text, where, "the screen's distance after slPerspective")
 	if not at or not fill:
@@ -823,9 +825,8 @@ def matset_ktable_runs(spec, name, start, text):
 			raise SpecError(f"{at_line}: can't be read: {line[:80]}")
 		which = int(m.group(1)) & 1
 		given = [int(v, 16) for v in m.group(2).split()]
-		ruled = given[11] != 0x80000000
 		counts[k_fix][0] += 1
-		counts[k_fix][1] += ruled
+		counts[k_fix][1] += given[11] == 0x80000000
 		want = [0] * TABLE_LONGS
 		if k_fix:
 			nine = [int(v, 16) for v in m.group(3).split()]
@@ -878,10 +879,10 @@ def matset_ktable_runs(spec, name, start, text):
 		check += ["}"]
 		run.steps.append(Step(at_line, "slScrMatSet()", code, None, check=check))
 	got = counts[True] + counts[False]
-	if got != [int(v) for v in fixed.groups()]:
+	if got != [NUMBER_WORDS.get(v) or int(v) for v in fixed.groups()]:
 		raise SpecError(f"{where}: its rule gives {', '.join(fixed.groups())}, and {shown} has {got}")
-	print(f"     slScrMatSet: {shown}, {got[1]} of {got[0]} matrices with K_FIX and {got[3]} of {got[2]} tables without it"
-		" under scroll.md's rule; the rest have tz at 80000000H, and all are compared (#947)")
+	print(f"     slScrMatSet: {shown}, {got[0]} matrices with K_FIX and {got[2]} tables without it, {got[1]} and {got[3]}"
+		" of them with tz at 80000000H, all compared (#947)")
 	return runs
 
 
@@ -2241,7 +2242,7 @@ def controls(args):
 		"plane.translation.y, plane.translation.y, _sgl_rotation_center);",
 		[r"DIFF slScrMatSet .*longword 17,"])
 	# #947: the broken copies scroll.md names, each with how many lines of records/scroll_ktable.txt it says they miss.
-	# scroll.md counts over the lines whose tz isn't at 80000000H, matrix 13 of each program: their lines are left out
+	# scroll.md counts them leaving out the lines with tz at 80000000H, matrix 13 of each program: they are left out
 	# by number.
 	coeffs = (r"DIFF slScrMatSet records/scroll_ktable\.txt, TV_\d+x\d+, mode 000[01] (records/scroll_ktable\.txt:"
 		r"(?!969:|1270:|1587:)\d+): slScrMatSet\(\): (?:the coefficients:|coefficient longword)")

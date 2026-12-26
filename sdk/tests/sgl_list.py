@@ -4,9 +4,11 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.24.0
+Version:      0.24.1
 Created:      30-11-2026
-Modified:     25-12-2026 (0.24.0: lit faces with a texture, #508, the depth's levels below its step, #626, the points far
+Modified:     25-12-2026 (0.24.1: the control on a channel moved by the light follows light_level_color's text
+              since #1030),
+              25-12-2026 (0.24.0: lit faces with a texture, #508, the depth's levels below its step, #626, the points far
               out and slNearClipFlag, #386, and the controls on the walk of #1044),
               24-12-2026 (0.23.0: gamemath's own sources over sdk/host on the PC, #960),
               22-12-2026 (0.22.4: four controls follow libmic3d's text since #928),
@@ -3128,9 +3130,9 @@ BROKEN = (
 	# slLight's and slSetDepthLimit's rules are libmic3d's (#580): broken in its mic3d/shade_rules.h.
 	("the light's sign", "mic3d/mic3d/shade_rules.h", "\tif (back) {\n\t\tif (d >= top) {",
 		"\tif (!back) {\n\t\tif (d >= top) {", "list_models"),
-	("each channel moved by the light", "mic3d/mic3d/shade_rules.h", "light_entry_color(color, level, level, level);",
-		"light_entry_color(color, level + SHADE_RULES_ENTRY_NEUTRAL, level + SHADE_RULES_ENTRY_NEUTRAL,\n"
-		"\t    level + SHADE_RULES_ENTRY_NEUTRAL);", "list_models"),
+	("each channel moved by the light", "mic3d/mic3d/shade_rules.h",
+		"((level + SHADE_RULES_ENTRY_NEUTRAL) * SHADE_RULES_SPREAD(1));",
+		"((level + 2 * SHADE_RULES_ENTRY_NEUTRAL) * SHADE_RULES_SPREAD(1));", "list_models"),
 	("the depth's level by the shift", "mic3d/mic3d/shade_rules.h", "(keys >> shift)", "keys", "list_models"),
 	("Gouraud's bit with UseDepth", "mic3d/model_draw.c", CUE_BIT, CUE_BIT.split("\n")[1], "list_models"),
 	("the texture's words", "mic3d/model_draw.c", "command[MODEL_WORD_SRCA] = _word(texture, model->texture_words_at);", "",

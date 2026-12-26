@@ -367,6 +367,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   `workarea_mic3d_t.z_values` go `struct workarea_mic3d_z_values` and its `workarea_mic3d_z_values_t`,
   `POOL_MIC3D_Z_VALUES_COUNT`, `WORKAREA_MIC3D_Z_VALUES_BYTE_SIZE`, `WORKAREA_MIC3D_Z_VALUES_ALIGNMENT` and
   `STRUCT_MIC3D_Z_VALUES_BYTE_SIZE`.
+- **libmic3d: `model_points_place()` returns a `bool`** (`mic3d/model_draw.h`, #386): true when a point may be far out. A
+  call that ignores it builds as before; a pointer to the function needs the new type.
+- **liblayer2d: `draw_list_work_record_t.taken` and `draw_list_work_record_t.commands` are `uint16_t`** (#1044): VDP1
+  VRAM holds 16384 commands. With its parts' fields the record takes 14 bytes where it took 8.
 - **The disc's `COMPRESSED` files are LZ4, no longer LZSA2** (#34), because the console's own drive loads a program
   file fastest with it (110,644 bytes in 340 ms, against 378 as LZSA2 and 524 as the file is). A project's next build
   packs its files again; a file packed by 0.1 and kept is refused by `fs_load()` and `fs_unpack()`
