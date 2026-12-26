@@ -4,9 +4,10 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.2.6
+Version:      0.3.0
 Created:      27-11-2026
-Modified:     21-12-2026 (0.2.6: the two VDP2 cycle-pattern cases get the console's own figures, #228),
+Modified:     26-12-2026 (0.3.0: the disc's 0.3.0 cases, no console figure yet: printed, not checked),
+              21-12-2026 (0.2.6: the two VDP2 cycle-pattern cases get the console's own figures, #228),
               16-12-2026 (0.2.5: frames counted from power on with the console drive's boot; the flat control
               asks the check's own slack of the cases it must catch, #832),
               09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
@@ -56,7 +57,7 @@ import frt_perf
 VDP2_VRAM_SIZE = 0x80000
 
 # The program has run by then: SDK discs reach main() around frame 855, and the disc measures for about a second.
-FRAMES = 1680
+FRAMES = 2400
 
 # The tolerance for the figures: 1% (issue #117), and for both SH-2 at once 5%, the one #117 asks to be written
 # beside the test: the native's model of the shared bus spreads the other CPU's bus time over a segment where the
@@ -240,8 +241,11 @@ def kernel_frame(h, kernel):
 	"""(overhead, accesses) for a kernel number, from the header."""
 	overhead = h["BT_FRAME_STATES"]
 	accesses = h["BT_K_ACCESSES"]
-	if kernel == h["BT_K_WRITE_L_SPACED"]:
+	if kernel in (h["BT_K_WRITE_L_SPACED"], h["BT_K_REG_WW_S15"], h["BT_K_REG_WL_S15"]):
 		overhead += h["BT_K_SPACED_NOPS"]
+		accesses = h["BT_K_SPACED_ACCESSES"]
+	elif kernel in (h["BT_K_REG_WW_S48"], h["BT_K_REG_WL_S48"], h["BT_K_WRITE_L_S48"]):
+		overhead += h["BT_K_SPACED48_NOPS"]
 		accesses = h["BT_K_SPACED_ACCESSES"]
 	elif kernel == h["BT_K_READ_L_STRIDE"]:
 		overhead += h["BT_K_ACCESSES"] * h["BT_K_STRIDE_ADD_STATES"]
@@ -350,6 +354,8 @@ def main():
 		w_done = h["BT_W_DONE"]
 		bsc_regs = h["BT_BSC_REGS"]
 
+		# 0.3.0's DMA cases take the disc past frt_perf's frames.
+		frt_perf.FRAMES = FRAMES
 		code, lines, stderr, record = frt_perf.run_case(run, cue, base, "main", [], offset, record_words)
 		if code not in (0, 1):
 			print(f"FAIL: {run.kind} on {cue.name}, {FRAMES} frames (exit {code})\n" + "\n".join(lines)

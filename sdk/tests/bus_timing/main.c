@@ -5,10 +5,13 @@
  *                  to VDP2 VRAM for sdk/tests/bus_timing.py, shows the figures on the screen, and prints them
  *                  through stdout. Since 0.2.0 (#228) it also measures VDP2 VRAM with the display on and a cycle
  *                  pattern that gives the CPU every timing of the bank, and (#323) the kernels fetching from the
- *                  cache-through partition and the associative purge's write; 0.2.1 joins the two 0.2.0s.
- *    Version:      0.2.1
+ *                  cache-through partition and the associative purge's write; 0.2.1 joins the two 0.2.0s. 0.3.0
+ *                  (cheviman/saturn-chevoz#78, #186-#190, #192, #193, #210) adds the CD block's, the SCSP's and the
+ *                  other registers, backup RAM (read only), low work RAM with the cache off, the writes spaced 48
+ *                  NOPs, more pairs of both SH-2 and the SCU DMA.
+ *    Version:      0.3.0
  *    Created:      27-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -27,11 +30,11 @@
 // AT() takes numbers only, as it stringifies them: a computed row goes through the escape's own format, the row
 // its first argument.
 #define ROW_AT			"\x1b[%lu;1H"
-#define VERSION			"bus_timing 0.2.1 (#117 #228 #323)"
+#define VERSION			"bus_timing 0.3.0"
 
 // 480 fields is 8 s at 60 Hz, long enough to read a page.
 #define PAGE_FIELDS		480
-#define PAGES			3
+#define PAGES			9
 
 // The FRT at phi/8: one tick per 8 CPU cycles (bus_timing_test.h's formula).
 #define FRT_CYCLES_PER_TICK	8
@@ -51,19 +54,30 @@
 
 // ---------- The kernels ----------
 
-void bt_kernel_nops(uint32_t iterations, volatile void *addr);
-void bt_kernel_read_b(uint32_t iterations, volatile void *addr);
-void bt_kernel_read_w(uint32_t iterations, volatile void *addr);
-void bt_kernel_read_l(uint32_t iterations, volatile void *addr);
-void bt_kernel_write_b(uint32_t iterations, volatile void *addr);
-void bt_kernel_write_w(uint32_t iterations, volatile void *addr);
-void bt_kernel_write_l(uint32_t iterations, volatile void *addr);
-void bt_kernel_write_l_spaced(uint32_t iterations, volatile void *addr);
-void bt_kernel_read_l_stride(uint32_t iterations, volatile void *addr);
-void bt_kernel_nops_ct(uint32_t iterations, volatile void *addr);
-void bt_kernel_write_l_ct(uint32_t iterations, volatile void *addr);
+void bt_kernel_nops(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_read_b(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_read_w(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_read_l(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_write_b(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_write_w(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_write_l(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_write_l_spaced(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_read_l_stride(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_nops_ct(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_write_l_ct(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_reg_ww(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_reg_wl(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_reg_ww_s15(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_reg_ww_s48(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_reg_wl_s15(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_reg_wl_s48(uint32_t iterations, volatile void *addr, uint32_t value);
+void bt_kernel_write_l_s48(uint32_t iterations, volatile void *addr, uint32_t value);
+uint32_t bt_dma_run(volatile uint32_t *flag, volatile uint32_t *den, uint32_t value, uint32_t limit);
 
-static void (* const _kernels[BT_KERNELS])(uint32_t, volatile void *) = {
+typedef void (*kernel_t)(uint32_t, volatile void *, uint32_t);
+
+// BT_K_NOPS_COPY is filled in by _run: the NOPs' copy in low work RAM.
+static kernel_t _kernels[BT_KERNELS] = {
 	[BT_K_NOPS] = bt_kernel_nops,
 	[BT_K_READ_B] = bt_kernel_read_b,
 	[BT_K_READ_W] = bt_kernel_read_w,
@@ -75,6 +89,13 @@ static void (* const _kernels[BT_KERNELS])(uint32_t, volatile void *) = {
 	[BT_K_READ_L_STRIDE] = bt_kernel_read_l_stride,
 	[BT_K_NOPS_CT] = bt_kernel_nops_ct,
 	[BT_K_WRITE_L_CT] = bt_kernel_write_l_ct,
+	[BT_K_REG_WW] = bt_kernel_reg_ww,
+	[BT_K_REG_WL] = bt_kernel_reg_wl,
+	[BT_K_REG_WW_S15] = bt_kernel_reg_ww_s15,
+	[BT_K_REG_WW_S48] = bt_kernel_reg_ww_s48,
+	[BT_K_REG_WL_S15] = bt_kernel_reg_wl_s15,
+	[BT_K_REG_WL_S48] = bt_kernel_reg_wl_s48,
+	[BT_K_WRITE_L_S48] = bt_kernel_write_l_s48,
 };
 
 // The states of a kernel's iteration that are not its accesses: the frame, plus the extra NOPs or ADDs.
@@ -83,8 +104,10 @@ _kernel_overhead(uint8_t kernel)
 {
 	int32_t s = BT_FRAME_STATES;
 
-	if (kernel == BT_K_WRITE_L_SPACED) {
+	if (kernel == BT_K_WRITE_L_SPACED || kernel == BT_K_REG_WW_S15 || kernel == BT_K_REG_WL_S15) {
 		s += BT_K_SPACED_NOPS;
+	} else if (kernel == BT_K_REG_WW_S48 || kernel == BT_K_REG_WL_S48 || kernel == BT_K_WRITE_L_S48) {
+		s += BT_K_SPACED48_NOPS;
 	} else if (kernel == BT_K_READ_L_STRIDE) {
 		s += BT_K_ACCESSES * BT_K_STRIDE_ADD_STATES;
 	}
@@ -95,7 +118,7 @@ _kernel_overhead(uint8_t kernel)
 static int32_t
 _kernel_accesses(uint8_t kernel)
 {
-	if (kernel == BT_K_WRITE_L_SPACED) {
+	if (kernel == BT_K_WRITE_L_SPACED || (kernel >= BT_K_REG_WW_S15 && kernel <= BT_K_WRITE_L_S48)) {
 		return BT_K_SPACED_ACCESSES;
 	}
 
@@ -202,17 +225,52 @@ _area_addr(uint8_t area)
 		// The buffer's line in the associative purge partition, as cpu_cache_area_purge writes it (cpu_cache.c's
 		// CALCULATE_PURGE_ADDRESS; the buffer is aligned to a line and at its cacheable address).
 		return (volatile void *)(CPU_CACHE_PURGE | (uintptr_t)_buffer);
+	case BT_AREA_CD_HIRQ:
+		return (volatile void *)BT_ADDR_CD_HIRQ;
+	case BT_AREA_CD_DATA:
+		return (volatile void *)BT_ADDR_CD_DATA;
+	case BT_AREA_SCSP_REG:
+		return (volatile void *)BT_ADDR_SCSP_LEA31;
+	case BT_AREA_VDP1_EWDR:
+		return (volatile void *)BT_ADDR_VDP1_EWDR;
+	case BT_AREA_VDP2_COBB:
+		return (volatile void *)BT_ADDR_VDP2_COBB;
+	case BT_AREA_SCU_T0C:
+		return (volatile void *)BT_ADDR_SCU_T0C;
+	case BT_AREA_BACKUP:
+		return (volatile void *)BT_ADDR_BACKUP_B;
+	case BT_AREA_BACKUP_WORD:
+		return (volatile void *)BT_ADDR_BACKUP_W;
+	case BT_AREA_LWRAM_SWEEP:
+		return (volatile void *)BT_LWRAM_SWEEP_BASE;
 	default:
 		return (volatile void *)(CPU_CACHE_THROUGH | (uintptr_t)_buffer);
 	}
 }
+
+// What the register writes write (bus_timing_test.h): HIRQ keeps its bits with 1s, T0C is a timer that is off.
+static uint32_t
+_area_value(uint8_t area)
+{
+	switch (area) {
+	case BT_AREA_CD_HIRQ:
+		return 0xFFFF;
+	case BT_AREA_SCU_T0C:
+		return 0x3FF;
+	default:
+		return 0;
+	}
+}
+
+// The backup RAM cases never write: a write there is in the user's saves.
+static_assert(BT_AREA_BACKUP != BT_AREA_CD_HIRQ);
 
 // ---------- Timing ----------
 
 // One timed run: the FRT at phi/8 counts wraps, the CPU mask keeps only the FRT's overflow (14), and on the
 // master the SCU's mask blocks its V-BLANK-IN (level 15) that would otherwise fire (frt_perf's reason).
 static uint32_t
-_timed(uint8_t kernel, volatile void *addr, uint32_t iterations)
+_timed(uint8_t kernel, volatile void *addr, uint32_t iterations, uint32_t value)
 {
 	uint8_t cpu_mask = cpu_intc_mask_get();
 	uint8_t scu_mask = 0;
@@ -232,7 +290,7 @@ _timed(uint8_t kernel, volatile void *addr, uint32_t iterations)
 	cpu_perf_t perf;
 	cpu_perf_clear(&perf);
 	cpu_perf_start(&perf);
-	_kernels[kernel](iterations, addr);
+	_kernels[kernel](iterations, addr, value);
 	cpu_perf_stop(&perf);
 
 	cpu_intc_mask_set(cpu_mask);
@@ -252,8 +310,8 @@ _measure_pair(uint8_t kernel, uint8_t area, volatile uint32_t ticks[2])
 		(void)*(volatile uint32_t *)_buffer;
 	}
 
-	ticks[0] = _timed(kernel, _area_addr(area), BT_ITERATIONS);
-	ticks[1] = _timed(kernel, _area_addr(area), 2 * BT_ITERATIONS);
+	ticks[0] = _timed(kernel, _area_addr(area), BT_ITERATIONS, _area_value(area));
+	ticks[1] = _timed(kernel, _area_addr(area), 2 * BT_ITERATIONS, _area_value(area));
 }
 
 // ---------- The slave ----------
@@ -289,12 +347,13 @@ _slave_entry(void)
 		while (!_master_running) {
 		}
 		// The master sets the flag before its _timed has masked and started: wait until its kernel is running.
-		bt_kernel_nops(BT_DUAL_SETTLE_ITERATIONS, NULL);
+		bt_kernel_nops(BT_DUAL_SETTLE_ITERATIONS, NULL, 0);
 		_measure_pair(_mail.kernel, _mail.area, _mail.ticks);
 		break;
 	case BT_COMMAND_AGGRESSOR:
 		_mail.started = true;
-		_mail.span = _timed(_mail.kernel, _area_addr(_mail.area), _mail.iterations);
+		_mail.span = _timed(_mail.kernel, _area_addr(_mail.area), _mail.iterations,
+		    _area_value(_mail.area));
 		break;
 	}
 
@@ -329,7 +388,7 @@ _run_dual(uint32_t d)
 		while (!_mail.started) {
 		}
 		// The slave sets the flag before its _timed has masked and started: wait until its kernel is running.
-		bt_kernel_nops(BT_DUAL_SETTLE_ITERATIONS, NULL);
+		bt_kernel_nops(BT_DUAL_SETTLE_ITERATIONS, NULL, 0);
 		_measure_pair(p->vkernel, p->varea, _dual_ticks[d]);
 		while (!_mail.done) {
 		}
@@ -341,7 +400,8 @@ _run_dual(uint32_t d)
 		_mail.area = p->varea;
 		_slave_run(BT_COMMAND_VICTIM);
 		_master_running = true;
-		_dual_span[d] = _timed(p->akernel, _area_addr(p->aarea), BT_DUAL_AGGRESSOR_ITERATIONS);
+		_dual_span[d] = _timed(p->akernel, _area_addr(p->aarea), BT_DUAL_AGGRESSOR_ITERATIONS,
+		    _area_value(p->aarea));
 		while (!_mail.done) {
 		}
 		_dual_ticks[d][0] = _mail.ticks[0];
@@ -386,6 +446,216 @@ _cycp_b0_wait(uint32_t raw)
 	vdp2_sync_wait();
 }
 
+// ---------- The NOPs in low work RAM ----------
+
+static void _screen_show(void);
+
+static void
+_copy_nops(void)
+{
+	// The kernel is position independent (DT, NOPs, BF/S, RTS): copied whole, its branch stays its own.
+	const volatile uint16_t *source = (const volatile uint16_t *)bt_kernel_nops;
+	volatile uint16_t *dest = (volatile uint16_t *)BT_ADDR_LWRAM_CODE;
+
+	for (uint32_t i = 0; i < BT_LWRAM_CODE_BYTES / 2; i++) {
+		dest[i] = source[i];
+	}
+
+	_kernels[BT_K_NOPS_COPY] = (kernel_t)BT_ADDR_LWRAM_CODE;
+}
+
+// ---------- SCU DMA ----------
+
+#define BTD_BYTES_MAX		1024
+#define X(l, src, dst)		{ l, src, dst },
+static const struct { uint8_t level, source, dest; } _dma_cases[BTD_ROWS] = {
+	BTD_CASES(X)
+};
+#undef X
+
+static const uint32_t _dma_sizes[BTD_SIZES] = { 4, 16, 64, 1024 };
+static const char * const _dma_names[] = { "HW", "A", "SN", "V1", "V2" };
+
+static uint32_t _dma_source[BTD_BYTES_MAX / 4] __aligned(16);
+static uint32_t _dma_target[BTD_BYTES_MAX / 4] __aligned(16);
+static uint32_t _dma_table[BTD_ENTRIES * 3] __aligned(256);
+static volatile uint32_t _dma_flag __aligned(16);
+
+struct bt_dma_figure {
+	uint16_t ticks_min, ticks_max;	// the loop on its cache
+	uint16_t bus_ticks;		// the loop reading through the cache-through partition
+	uint32_t bus_rounds;
+};
+static struct bt_dma_figure _dma[BTD_ALL_ROWS][BTD_SIZES];
+static uint32_t _dma_free_ticks[2];	// BTD_FREE_ROUNDS with no DMA: cached, cache-through
+static uint32_t _dma_free_rounds[2];
+static uint32_t _dma_bad;		// cases that gave up or left the wrong bytes
+
+// Our own handler on the three end vectors, in place of libjanus's, which calls back only for a transfer it started.
+static void
+_dma_end(void)
+{
+	_dma_flag = 1;
+}
+
+static uint32_t
+_dma_dest_address(uint8_t dest)
+{
+	switch (dest) {
+	case BTD_SND:
+		return BT_ADDR_SOUND_RAM;
+	case BTD_V1:
+		return BT_ADDR_VDP1_VRAM;
+	case BTD_V2:
+		return BT_ADDR_VDP2_VRAM;
+	default:
+		return CPU_CACHE_THROUGH | (uintptr_t)_dma_target;
+	}
+}
+
+// One start, timed: the rounds and, through ticks, the FRT's ticks from before the D_EN write to the loop's end.
+static uint32_t
+_dma_timed(uint8_t level, bool through, uint32_t den, uint32_t limit, uint32_t *ticks)
+{
+	volatile uint32_t * const regs = (volatile uint32_t *)(0x25FE0000UL + 0x20UL * level);
+	volatile uint32_t *flag = &_dma_flag;
+	cpu_perf_t perf;
+
+	if (through) {
+		flag = (volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)flag);
+	}
+
+	const uint8_t cpu_mask = cpu_intc_mask_get();
+	const uint32_t scu_mask = scu_ic_mask_get();
+	const uint32_t end_bit = (level == 0) ? SCU_IC_MASK_LEVEL_0_DMA_END :
+	    (level == 1) ? SCU_IC_MASK_LEVEL_1_DMA_END : SCU_IC_MASK_LEVEL_2_DMA_END;
+
+	_dma_flag = 0;
+	// The flag's line in the cache before the start, so the cached loop's first read takes no bus.
+	(void)_dma_flag;
+	scu_ic_mask_set(SCU_IC_MASK_ALL & ~end_bit);
+	cpu_intc_mask_set(4);
+	cpu_frt_count_set(0);
+
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+	const uint32_t rounds = bt_dma_run(flag, &regs[4], den, limit);
+	cpu_perf_stop(&perf);
+
+	regs[4] = 0;
+	cpu_intc_mask_set(cpu_mask);
+	scu_ic_mask_set(scu_mask);
+	*ticks = cpu_perf_ticks_get(&perf);
+
+	return rounds;
+}
+
+// Sets the level's registers for a row and a size (SCU User's Manual 3.2: read, write, count or table, add, mode).
+static void
+_dma_setup(uint8_t level, uint8_t source, uint8_t dest, uint32_t bytes, bool indirect)
+{
+	volatile uint32_t * const regs = (volatile uint32_t *)(0x25FE0000UL + 0x20UL * level);
+	const uint32_t from = ((source == BTD_A) ? BTD_A_SOURCE : (uint32_t)_dma_source) & 0x07FFFFFFUL;
+	const uint32_t to = _dma_dest_address(dest) & 0x07FFFFFFUL;
+
+	regs[4] = 0;
+	// Read add 4; write add 2 to the B-bus and 4 to work RAM-H.
+	regs[3] = (dest == BTD_HW) ? 0x102 : 0x101;
+
+	if (indirect) {
+		const uint32_t part = bytes / BTD_ENTRIES;
+		volatile uint32_t * const table = (volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)_dma_table);
+
+		for (uint32_t e = 0; e < BTD_ENTRIES; e++) {
+			table[3 * e] = part;
+			table[3 * e + 1] = to + e * part;
+			table[3 * e + 2] = (from + e * part) | ((e == BTD_ENTRIES - 1) ? 0x80000000UL : 0);
+		}
+		regs[1] = (uint32_t)_dma_table & 0x07FFFFFFUL;
+		regs[5] = 0x01000007;
+	} else {
+		regs[0] = from;
+		regs[1] = to;
+		regs[2] = bytes;
+		regs[5] = 0x00000007;
+	}
+}
+
+static void
+_dma_case(uint32_t row, uint8_t level, uint8_t source, uint8_t dest, bool indirect)
+{
+	for (uint32_t s = 0; s < BTD_SIZES; s++) {
+		struct bt_dma_figure * const f = &_dma[row][s];
+		const uint32_t bytes = _dma_sizes[s];
+		uint32_t ticks;
+
+		f->ticks_min = 0xFFFF;
+		f->ticks_max = 0;
+
+		for (uint32_t run = 0; run < BTD_RUNS; run++) {
+			volatile uint32_t * const out = (volatile uint32_t *)(uintptr_t)_dma_dest_address(dest);
+
+			out[bytes / 4 - 1] = 0;
+			_dma_setup(level, source, dest, bytes, indirect);
+			const uint32_t rounds = _dma_timed(level, false, 0x101, BTD_LIMIT, &ticks);
+
+			// The control that it moved: a work RAM-H source is known, so the last long word must be there.
+			if (rounds >= BTD_LIMIT || (source == BTD_HW && out[bytes / 4 - 1] != _dma_source[bytes / 4 - 1])) {
+				_dma_bad++;
+			}
+			if (ticks < f->ticks_min) {
+				f->ticks_min = ticks;
+			}
+			if (ticks > f->ticks_max) {
+				f->ticks_max = ticks;
+			}
+		}
+
+		_dma_setup(level, source, dest, bytes, indirect);
+		f->bus_rounds = _dma_timed(level, true, 0x101, BTD_LIMIT, &ticks);
+		f->bus_ticks = ticks;
+	}
+}
+
+static void
+_dma_run_all(void)
+{
+	volatile uint32_t * const source = (volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)_dma_source);
+
+	for (uint32_t i = 0; i < BTD_BYTES_MAX / 4; i++) {
+		source[i] = 0x5A000000UL | i;
+	}
+
+	static const scu_ic_interrupt_t vectors[3] = {
+		SCU_IC_INTERRUPT_LEVEL_0_DMA_END, SCU_IC_INTERRUPT_LEVEL_1_DMA_END, SCU_IC_INTERRUPT_LEVEL_2_DMA_END
+	};
+	scu_ic_ihr_t kept[3];
+
+	for (uint32_t level = 0; level < 3; level++) {
+		scu_dma_level_wait(level);
+		kept[level] = scu_ic_ihr_get(vectors[level]);
+		scu_ic_ihr_set(vectors[level], _dma_end);
+	}
+
+	// The free rate, and the control of no start: D_EN written 0 must end at the limit.
+	for (uint32_t through = 0; through < 2; through++) {
+		_dma_setup(0, BTD_HW, BTD_V2, 4, false);
+		_dma_free_rounds[through] = _dma_timed(0, through != 0, 0, BTD_FREE_ROUNDS, &_dma_free_ticks[through]);
+	}
+
+	for (uint32_t row = 0; row < BTD_ROWS; row++) {
+		_dma_case(row, _dma_cases[row].level, _dma_cases[row].source, _dma_cases[row].dest, false);
+	}
+	// The indirect rows: level 0, the first BTD_INDIRECT_ROWS pairs.
+	for (uint32_t row = 0; row < BTD_INDIRECT_ROWS; row++) {
+		_dma_case(BTD_ROWS + row, 0, _dma_cases[row].source, _dma_cases[row].dest, true);
+	}
+
+	for (uint32_t level = 0; level < 3; level++) {
+		scu_ic_ihr_set(vectors[level], kept[level]);
+	}
+}
+
 // ---------- The run ----------
 
 static void
@@ -408,7 +678,7 @@ _run(void)
 
 	// Display off: the cases that do not need the screen's reads.
 	_display_wait(false);
-	for (uint32_t k = 0; k < BT_CASE_COUNT; k++) {
+	for (uint32_t k = 0; k < BT_CASE_PURGE_WL_CT + 1; k++) {
 		if (_cases[k].area == BT_AREA_CACHE_OFF) {
 			// The kernel's fetches go to the bus. The cache doesn't see what was written while it was off, so
 			// it is purged when it comes back on (SH7604 manual 8.2.1: CE only stops its use).
@@ -443,6 +713,32 @@ _run(void)
 		}
 	}
 	_cycp_b0_wait(b0);
+
+	// 0.3.0's cases, display off again and after the older ones, so those run as they did on the console before.
+	// The CD block's are last (the data port is read with no transfer set up), with a message in case it stops there.
+	_display_wait(false);
+	_copy_nops();
+	for (uint32_t k = BT_CASE_PURGE_WL_CT + 1; k < BT_CASE_CDHIRQ_RW; k++) {
+		if (_cases[k].area == BT_AREA_LWRAM_CACHE_OFF) {
+			cpu_cache_disable();
+			_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
+			cpu_cache_enable();
+			cpu_cache_purge();
+		} else {
+			_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
+		}
+	}
+
+	_dma_run_all();
+
+	_display_wait(true);
+	dbgio_printf(AT(5, 1) "CD block registers and data port...");
+	_screen_show();
+	_display_wait(false);
+	for (uint32_t k = BT_CASE_CDHIRQ_RW; k < BT_CASE_COUNT; k++) {
+		_measure_pair(_cases[k].kernel, _cases[k].area, _ticks[k]);
+	}
+	_display_wait(true);
 }
 
 // ---------- Figures ----------
@@ -521,6 +817,23 @@ _print_stdout(void)
 		    (long)_per_access_x100(_duals[d].vkernel, _dual_ticks[d][0], _dual_ticks[d][1]),
 		    (unsigned long)_dual_span[d]);
 	}
+
+	for (uint32_t row = 0; row < BTD_ALL_ROWS; row++) {
+		const uint32_t of = (row < BTD_ROWS) ? row : row - BTD_ROWS;
+
+		for (uint32_t s = 0; s < BTD_SIZES; s++) {
+			const struct bt_dma_figure * const f = &_dma[row][s];
+
+			printf("bus_timing: dma %s L%u %s>%s %lu ticks %u %u bus %u rounds %lu\n",
+			    (row < BTD_ROWS) ? "direct" : "indirect", (row < BTD_ROWS) ? _dma_cases[of].level : 0,
+			    _dma_names[_dma_cases[of].source], _dma_names[_dma_cases[of].dest],
+			    (unsigned long)_dma_sizes[s], f->ticks_min, f->ticks_max, f->bus_ticks,
+			    (unsigned long)f->bus_rounds);
+		}
+	}
+	printf("bus_timing: dma free %lu %lu rounds %lu %lu bad %lu\n", (unsigned long)_dma_free_ticks[0],
+	    (unsigned long)_dma_free_ticks[1], (unsigned long)_dma_free_rounds[0],
+	    (unsigned long)_dma_free_rounds[1], (unsigned long)_dma_bad);
 
 	const char *names[2] = { "master", "slave" };
 	for (uint32_t c = 0; c < 2; c++) {
@@ -760,7 +1073,7 @@ _page_dual(void)
 	dbgio_printf(AT(2, 1) "both SH-2: the victim's cycles an access");
 
 	int32_t row = 4;
-	for (uint32_t d = 0; d < BT_DUAL_COUNT; d++) {
+	for (uint32_t d = 0; d < BT_DUAL_FIRST; d++) {
 		dbgio_printf(ROW_AT "%-26s", (unsigned long)row, _duals[d].name);
 		_print_x100(_per_access_x100(_duals[d].vkernel, _dual_ticks[d][0], _dual_ticks[d][1]));
 		row++;
@@ -801,6 +1114,100 @@ _page_dual(void)
 	}
 }
 
+// 0.3.0's cases, two to a line.
+static void
+_page_devices(void)
+{
+	dbgio_printf(CLEAR AT(1, 1) VERSION);
+	dbgio_printf(AT(2, 1) "cycles an access  (48 NOPs: _WL48)");
+
+	for (uint32_t k = BT_CASE_PURGE_WL_CT + 1; k < BT_CASE_COUNT; k++) {
+		const uint32_t i = k - (BT_CASE_PURGE_WL_CT + 1);
+
+		dbgio_printf("\x1b[%lu;%luH%-12.12s", (unsigned long)(4 + i / 2), (unsigned long)(1 + 20 * (i % 2)),
+		    _cases[k].name);
+		_print_fig((int32_t)k);
+	}
+
+	// The controls: what the console gave before (cheviman/saturn-chevoz#117's run).
+	dbgio_printf(AT(19, 1) "control HW_WL48: about 2.00");
+}
+
+static void
+_page_pairs(void)
+{
+	dbgio_printf(CLEAR AT(1, 1) VERSION);
+	dbgio_printf(AT(2, 1) "more pairs: the victim's cycles");
+
+	int32_t row = 4;
+	bool span_ok = true;
+	for (uint32_t d = BT_DUAL_FIRST; d < BT_DUAL_COUNT; d++) {
+		dbgio_printf(ROW_AT "%-26s", (unsigned long)row, _duals[d].name);
+		_print_x100(_per_access_x100(_duals[d].vkernel, _dual_ticks[d][0], _dual_ticks[d][1]));
+		row++;
+		span_ok = span_ok && (_dual_span[d] >= _dual_ticks[d][0] + _dual_ticks[d][1]);
+	}
+	dbgio_printf(ROW_AT "%s", (unsigned long)(row + 1), span_ok ? "spans ok" : "span SHORT");
+}
+
+// DMA times: FRT ticks (8 cycles) from the start to the end interrupt, the fastest of three runs.
+static void
+_page_dma_time(uint32_t first, uint32_t count, const char *title)
+{
+	dbgio_printf(CLEAR AT(1, 1) VERSION);
+	dbgio_printf(AT(2, 1) "%s", title);
+	dbgio_printf(AT(3, 1) "L src>dst      4B    16B    64B  1024B");
+
+	uint32_t spread = 0;
+	for (uint32_t row = 0; row < BTD_ALL_ROWS; row++) {
+		for (uint32_t s = 0; s < BTD_SIZES; s++) {
+			const uint32_t d = _dma[row][s].ticks_max - _dma[row][s].ticks_min;
+
+			spread = (d > spread) ? d : spread;
+		}
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		const uint32_t row = first + i;
+		const uint32_t of = (row < BTD_ROWS) ? row : row - BTD_ROWS;
+
+		dbgio_printf(ROW_AT "%u %2s>%-2s ", (unsigned long)(4 + i), (row < BTD_ROWS) ? _dma_cases[of].level : 0,
+		    _dma_names[_dma_cases[of].source], _dma_names[_dma_cases[of].dest]);
+		for (uint32_t s = 0; s < BTD_SIZES; s++) {
+			dbgio_printf(" %6u", _dma[row][s].ticks_min);
+		}
+	}
+
+	dbgio_printf(ROW_AT "3 runs: widest spread %lu ticks", (unsigned long)(5 + count), (unsigned long)spread);
+	dbgio_printf(ROW_AT "bad (gave up or not copied): %lu", (unsigned long)(6 + count), (unsigned long)_dma_bad);
+	dbgio_printf(ROW_AT "no start: %lu rounds (must be %u)", (unsigned long)(7 + count),
+	    (unsigned long)_dma_free_rounds[0], BTD_FREE_ROUNDS);
+}
+
+// The loop that reads through the cache-through partition while the DMA runs: ticks and rounds. With no DMA it does
+// BTD_FREE_ROUNDS in the free ticks, so a case's rounds say how much of its time the master was held.
+static void
+_page_dma_bus(uint32_t first, uint32_t count)
+{
+	dbgio_printf(CLEAR AT(1, 1) VERSION);
+	dbgio_printf(AT(2, 1) "master reading WRAM-H: ticks rounds");
+	dbgio_printf(AT(3, 1) "L src>dst  64B t/rnd     1024B t/rnd");
+
+	for (uint32_t i = 0; i < count; i++) {
+		const uint32_t row = first + i;
+		const uint32_t of = (row < BTD_ROWS) ? row : row - BTD_ROWS;
+
+		dbgio_printf(ROW_AT "%u %2s>%-2s ", (unsigned long)(4 + i), (row < BTD_ROWS) ? _dma_cases[of].level : 0,
+		    _dma_names[_dma_cases[of].source], _dma_names[_dma_cases[of].dest]);
+		for (uint32_t s = 2; s < BTD_SIZES; s++) {
+			dbgio_printf(" %5u/%-6lu", _dma[row][s].bus_ticks, (unsigned long)_dma[row][s].bus_rounds);
+		}
+	}
+
+	dbgio_printf(ROW_AT "no DMA: %lu ticks %lu rounds", (unsigned long)(5 + count),
+	    (unsigned long)_dma_free_ticks[1], (unsigned long)_dma_free_rounds[1]);
+}
+
 // ---------- Entry ----------
 
 void
@@ -832,6 +1239,24 @@ main(void)
 			break;
 		case 2:
 			_page_dual();
+			break;
+		case 3:
+			_page_devices();
+			break;
+		case 4:
+			_page_pairs();
+			break;
+		case 5:
+			_page_dma_time(0, 14, "DMA ticks, levels 0 and 1");
+			break;
+		case 6:
+			_page_dma_time(14, 14, "DMA ticks, level 2 / 0 indirect x4");
+			break;
+		case 7:
+			_page_dma_bus(0, 14);
+			break;
+		case 8:
+			_page_dma_bus(14, 14);
 			break;
 		}
 		dbgio_printf(AT(27, 1) "complete! page %lu of %lu", (unsigned long)(page + 1), (unsigned long)PAGES);
