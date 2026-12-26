@@ -122,7 +122,7 @@ static volatile uint8_t _continue_toggle = 0;
  * - vblank_in_frc and vblank_ins: the VBLANK-INs seen, and FRC at the last one that left its INTBACK to the
  *   callbacks' end (#835);
  * - due: the program's due callback, NULL for none (smpc_peripheral_intback_t, #948);
- * - intback_here: this VBLANK-IN has its INTBACK, by the due callback's answer (#948). */
+ * - intback_here: this VBLANK-IN has its INTBACK, by the due callback's answer (#948). A PC's pointer is wider. */
 #define VBLANK_IN_LINE_BYTES 16
 
 typedef struct smpc_blank {
@@ -140,7 +140,7 @@ typedef struct smpc_blank {
 } __aligned(VBLANK_IN_LINE_BYTES) smpc_blank_t;
 
 static smpc_blank_t _blank = { .intback_on = true, .intback_here = true };
-_Static_assert(sizeof(smpc_blank_t) == VBLANK_IN_LINE_BYTES, "what every VBLANK-IN reads is in one line");
+_Static_assert((sizeof(void *) != 4) || (sizeof(smpc_blank_t) == VBLANK_IN_LINE_BYTES), "what every VBLANK-IN reads is in one line");
 
 /* The OREG buffers: an INTBACK's status (time, cartridge code, area code, etc.) and then the peripheral data.
  *
