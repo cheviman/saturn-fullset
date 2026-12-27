@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
 Name:         cdda.py
-Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples, runs the seven discs it
+Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples, runs the ten discs it
               makes in the native emulator, and checks the audio it writes against the track's own bytes in
               the disc image, and the CD block's status the program recorded every frame: the track plays
               whole and in order, twice with its repeat, at half the amplitude a level step down, stops at a
               pause, a stop and a data read, and the controls are silent; and a command whose reply goes through the
-              status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236).
+              status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236);
+              and the track goes on after a data read from where it was, then repeats whole (#1092).
               The discs run in threads, each in its own folder, and print in their order (#612).
-Version:      0.4.0
+Version:      0.5.0
 Created:      23-11-2026
-Modified:     24-12-2026 (0.4.0: the audio placed by the fields the program counts, for a read blocks its loop; each
+Modified:     27-12-2026 (0.5.0: the track taken up where a read left it, #1092),
+              24-12-2026 (0.4.0: the audio placed by the fields the program counts, for a read blocks its loop; each
               control fails for its own reason, #1032),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.3.0: the discs in threads, --jobs, the images dated DISC_DATE, #612; the tree's Janus,
@@ -93,6 +95,8 @@ RES_EVENTS, RES_SENT, RES_FAILED = 10, 11, 12
 RES_FLAGS_BEFORE_RESET = 13
 # The field loop frame FRAME_NOW started in, from loop frame 0's (#1032).
 RES_FIELD_NOW = 14
+# The loop frame cd_block_cdda_place_repeat() was done in (#1092).
+RES_REPEAT_FRAME = 15
 RES_EVENT_BASE = 16
 EVENT_WORDS = 4
 RES_FRAMES_BASE = 48
@@ -131,6 +135,13 @@ REPEAT_COUNT_MASK = 0x0F
 OLD_FATAL_BITS = 0x0A
 # The reset is test 7's fourth command (main.c: the two levels, the play, the reset, the pause).
 STATUS_RESET_EVENT = 3
+# The track taken up where a read left it (#1092): the test, its control, which plays the track again with
+# cd_block_cdda_play(), and the test whose repeat is asked for after the track's rest has ended (main.c's
+# FRAME_REPEAT_LATE).
+PLACE_TEST = 8
+RESTART_TEST = 9
+PLACE_LATE_TEST = 10
+FRAME_REPEAT_LATE = 300
 # The test whose disc reads a data sector (main.c's READ_FAD): its reference is its own image's sector (#186).
 READ_TEST = 4
 # The read's Play Disc is one sector, so its range ends at the FAD after the sector's, and the drive reports PLAY
@@ -156,6 +167,9 @@ TESTS = {
 	5: {"disc": "cdda_silent", "events": 1, "levels": 0},
 	6: {"disc": "cdda_idle", "events": 2, "levels": 2},
 	7: {"disc": "cdda_status", "events": 5, "levels": 2},
+	8: {"disc": "cdda_place", "events": 6, "levels": 2},
+	9: {"disc": "cdda_restart", "events": 6, "levels": 2},
+	10: {"disc": "cdda_place_late", "events": 6, "levels": 2},
 }
 
 # A CD plays 75 sectors a second (the Red Book's rate: 44,100 stereo samples a second, 588 a sector); an NTSC
@@ -171,6 +185,8 @@ START_MAX = 30
 STOP_MAX = 3
 LEVEL_MAX = 3
 REPEAT_GAP_MAX = 30
+# How far from where the read stopped it the track may go on (#1092's own bound): a tenth of a second of samples.
+PLACE_MAX = 4410
 # A segment's gain may vary this much between blocks (the samples are integers: the fit is exact but for the
 # mix's rounding).
 GAIN_SPREAD = 1e-3
@@ -398,6 +414,41 @@ def check(test, left, right, results, ctx):
 		if not paused or any(f[0] != CD_STATUS_PAUSE for f in paused):
 			fail("the drive isn't in PAUSE after the pause")
 
+	if test in (PLACE_TEST, RESTART_TEST, PLACE_LATE_TEST):
+		repeat_frame = results[RES_REPEAT_FRAME]
+		if test != RESTART_TEST:
+			info["repeat_frame"] = repeat_frame
+			if repeat_frame == NONE or (test == PLACE_LATE_TEST) != (repeat_frame >= FRAME_REPEAT_LATE):
+				fail(f"cd_block_cdda_place_repeat() was done in loop frame {repeat_frame:#x}")
+		if len(segs) != 3:
+			fail(f"{len(segs)} stretches of the track, not 3 (before the read, after it, and the repeat)")
+		else:
+			for s, name in ((segs[0], "before the read"), (segs[1], "after the read"), (segs[2], "the repeat")):
+				steady(s, name)
+			starts_after(segs[0], FRAME_PLAY, "before the read")
+			ends_at(segs[0], FRAME_READ, "before the read")
+			stopped = segs[0]["track_start"] + segs[0]["length"]
+			moved = segs[1]["track_start"] - stopped
+			info["goes_on"] = moved
+			if test == RESTART_TEST:
+				whole(segs[1], "after the read")
+			else:
+				if abs(moved) > PLACE_MAX:
+					fail(f"after the read the track goes on {moved} samples from where it stopped, not within {PLACE_MAX}")
+				if segs[1]["track_start"] + segs[1]["length"] != TRACK_SAMPLES:
+					fail(f"after the read the track plays to its sample {segs[1]['track_start'] + segs[1]['length']}, "
+						f"not to its end, {TRACK_SAMPLES}")
+			whole(segs[2], "the repeat")
+			gap = (segs[2]["start"] - segs[1]["start"] - segs[1]["length"]) / spf
+			info["repeat_gap"] = round(gap, 2)
+			if not 0 <= gap <= REPEAT_GAP_MAX + (FRAME_REPEAT_LATE - FRAME_READ if test == PLACE_LATE_TEST else 0):
+				fail(f"the repeat starts {gap:.1f} frames after the track's end")
+		if results[RES_READ_RET] != 0:
+			fail(f"cd_block_sector_read() returned {results[RES_READ_RET]:#x}")
+		last = [f for f in frames if f][-1:]
+		if not last or last[0][0] != CD_STATUS_PAUSE:
+			fail(f"the drive isn't in PAUSE after the repeat: {last}")
+
 	if test == 4:
 		if len(segs) != 1:
 			fail(f"{len(segs)} stretches of the track, not 1 (before the read; it doesn't come back)")
@@ -486,6 +537,11 @@ def checker_controls(runs, ctx):
 		r[RES_FAILED], r[RES_SENT] = 1, results[RES_SENT] - 1
 		controls.append(("the status test with the reset failing, as the old check made it", "commands, all returning 0",
 			check(STATUS_TEST, left, right, r, ctx)[0]))
+	if PLACE_TEST in runs and RESTART_TEST in runs:
+		controls.append(("the track started over after the read as the one that goes on", "after the read the track goes on",
+			check(PLACE_TEST, runs[RESTART_TEST][0], runs[RESTART_TEST][1], runs[PLACE_TEST][2], ctx)[0]))
+		controls.append(("the track that goes on as the one started over", "after the read: the track's samples",
+			check(RESTART_TEST, runs[PLACE_TEST][0], runs[PLACE_TEST][1], runs[RESTART_TEST][2], ctx)[0]))
 	if READ_TEST in runs and ctx.get("other_sector") is not None:
 		left, right, results = runs[READ_TEST]
 		controls.append(("the read against another image's sector 16 (the silent disc's)", "isn't the ISO's sector",

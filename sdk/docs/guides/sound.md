@@ -113,7 +113,33 @@ title_music(void)
 ```
 
 The two level calls are needed once. Without them the track plays and nothing is heard. The drive has one pickup: a
-file read stops the track, and the program has to play it again.
+file read stops the track, and the program has to play it again. `cd_block_cdda_play` starts it over; to go on from
+where it was, take the place before the read:
+
+```c
+static cd_block_cdda_place_t _place;
+static bool _going_on;
+
+void
+music_around_read(fad_t fad, void *buffer)
+{
+	const bool music = (cd_block_cdda_place_get(&_place) == 0);
+
+	(void)cd_block_sector_read(fad, buffer);
+	_going_on = music && (cd_block_cdda_place_play(&_place) == 0);
+}
+
+void
+music_frame(void)
+{
+	if (_going_on && (cd_block_cdda_place_repeat(&_place, CD_BLOCK_CDDA_REPEAT_FOREVER) != CD_BLOCK_CDDA_WAIT)) {
+		_going_on = false;
+	}
+}
+```
+
+`cd_block_cdda_place_play` plays the rest of the track. `cd_block_cdda_place_repeat`, called every frame until it returns
+something else than `CD_BLOCK_CDDA_WAIT`, has the whole track repeat after it.
 
 ## Music streamed from the disc
 

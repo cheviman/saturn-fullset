@@ -3,12 +3,13 @@
  *    Description:  The CD's audio (#108): the CD block plays a range of the disc's audio tracks, and their
  *                  samples go straight to the SCSP's external input; the SH-2 starts, pauses and stops it.
  *                  How loud it sounds is the SCSP's (scsp_sound_cdda_level_set()).
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *                  14-12-2026 (0.2.0: the TOC, a track's cue and the CD player's exit, #561)
  *                  20-12-2026 (0.3.0: an audio CD's track 1, checked against the TOC, #902)
  *                  24-12-2026 (0.3.1: __cd_block_drive_halt(), from cd-block_read.c, #1023)
+ *                  27-12-2026 (0.4.0: a play from a place inside a track, #1092)
  *    Author:       Sebastian Toyos
  */
 
@@ -30,6 +31,8 @@
 /* A position in Play Disc and Seek Disc is 24 bits: CR1's or CR3's low byte and CR2 or CR4. With bit 23 clear it
  * is a track and an index (track in bits 15-8, index in 7-0); with it set, a FAD. */
 #define POSITION_TRACK_SHIFT	8
+/* Its high byte, in CR1's or CR3's low one. */
+#define POSITION_HIGH_SHIFT	16
 /* The index a range starts on: 1, the track's first sample (index 0 is its pregap). */
 #define INDEX_FIRST		1
 /* The index a range ends after: the last one a track can have, so the range ends where the track does. */
@@ -44,6 +47,18 @@
 /* Play Disc's mode, CR3's high byte: the repeat count in its low nibble, read when bits 6-4 are clear
  * (the emulator's Play Disc). */
 #define PLAY_MODE_REPEAT_MASK	0x0F
+/* Its bit 7: the pickup doesn't move. While the drive plays, the play's range and repeat count change and the audio
+ * goes on where it is; otherwise the drive seeks to the start as with any play. The emulator's Play Disc, after
+ * Mednafen's cdb.c (StartSeek's no_pickup_change). //? Not measured on the console: one that ignored it would take the
+ * track from its start. */
+#define PLAY_MODE_PICKUP_KEEP	0x80
+
+/* A TOC longword's low 24 bits, the start's FAD, and where the lead-out's is: after the 99 tracks and the first and
+ * last track's (cd-block.h, CD_BLOCK_TOC_ENTRIES). */
+#define TOC_FAD_MASK		0x00FFFFFFUL
+#define TOC_LEAD_OUT		(CD_BLOCK_TOC_ENTRIES - 1)
+/* The status report's CONTROL and ADR as a TOC longword's high byte has them, so CD_BLOCK_TOC_DATA tells data. */
+#define CONTROL_ADR_SHIFT	24
 
 /* The response's status, CR1's high byte: 0xFF when the CD block refused the command. */
 #define STATUS_SHIFT		8
@@ -138,6 +153,110 @@ cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat)
 	    (uint16_t)((first << POSITION_TRACK_SHIFT) | INDEX_FIRST),
 	    (uint16_t)((repeat & PLAY_MODE_REPEAT_MASK) << CMD_SHIFT),
 	    (uint16_t)((last << POSITION_TRACK_SHIFT) | INDEX_LAST));
+}
+
+int
+cd_block_cdda_place_get(cd_block_cdda_place_t *place)
+{
+	assert(place != NULL);
+
+	cd_block_status_t status;
+	const int ret = cd_block_cmd_status_get(&status);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* A stopped drive reports FFH in every field, and the lead-out is no track. */
+	if ((status.track_number < CD_BLOCK_TOC_TRACK_FIRST) || (status.track_number > CD_BLOCK_TOC_TRACK_LAST) ||
+	    ((((uint32_t)status.ctrl_addr << CONTROL_ADR_SHIFT) & CD_BLOCK_TOC_DATA) != 0)) {
+		return CD_BLOCK_CDDA_ERROR_ABSENT;
+	}
+
+	place->fad = status.fad;
+	place->track = status.track_number;
+
+	return 0;
+}
+
+int
+cd_block_cdda_place_play(const cd_block_cdda_place_t *place)
+{
+	assert(place != NULL);
+
+	if ((place->track < CD_BLOCK_TOC_TRACK_FIRST) || (place->track > CD_BLOCK_TOC_TRACK_LAST)) {
+		return CD_BLOCK_CDDA_ERROR_ARGUMENT;
+	}
+
+	cd_block_toc_t toc;
+	const int ret = cd_block_toc_get(&toc);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	const uint32_t entry = toc.entries[place->track - CD_BLOCK_TOC_TRACK_FIRST];
+
+	if ((entry == CD_BLOCK_TOC_ABSENT) || ((entry & CD_BLOCK_TOC_DATA) != 0)) {
+		return CD_BLOCK_CDDA_ERROR_ABSENT;
+	}
+
+	/* A start by FAD takes an end by FAD, given as the number of sectors: the CD block rejects one by track
+	 * (spec/sgl/cd.md, CDC_CdPlay). The track ends where the next one starts, or the lead-out: that is the next one's
+	 * index 1, so its pregap is in the range until cd_block_cdda_place_repeat() gives the end by track. */
+	const uint32_t next = (place->track < CD_BLOCK_TOC_TRACK_LAST) ? toc.entries[place->track] : CD_BLOCK_TOC_ABSENT;
+	const uint32_t end = ((next != CD_BLOCK_TOC_ABSENT) ? next : toc.entries[TOC_LEAD_OUT]) & TOC_FAD_MASK;
+
+	if (place->fad >= end) {
+		return CD_BLOCK_CDDA_ERROR_ARGUMENT;
+	}
+
+	const uint32_t start = CD_BLOCK_POSITION_FAD | place->fad;
+	const uint32_t count = CD_BLOCK_POSITION_FAD | (end - place->fad);
+
+	cd_block_hirq_clear(PEND);
+
+	return _command((uint16_t)((CMD_PLAY_DISC << CMD_SHIFT) | (start >> POSITION_HIGH_SHIFT)), (uint16_t)start,
+	    (uint16_t)(count >> POSITION_HIGH_SHIFT), (uint16_t)count);
+}
+
+int
+cd_block_cdda_place_repeat(const cd_block_cdda_place_t *place, uint8_t repeat)
+{
+	assert(place != NULL);
+
+	if (repeat > CD_BLOCK_CDDA_REPEAT_FOREVER) {
+		return CD_BLOCK_CDDA_ERROR_ARGUMENT;
+	}
+
+	/* The rest of the track ended before this call saw it play: the whole track's passes are what is left. */
+	if ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & PEND) != 0) {
+		if (repeat == 0) {
+			return 0;
+		}
+
+		return cd_block_cdda_play(place->track, place->track,
+		    (repeat == CD_BLOCK_CDDA_REPEAT_FOREVER) ? repeat : (uint8_t)(repeat - 1));
+	}
+
+	cd_block_status_t status;
+	const int ret = cd_block_cmd_status_get(&status);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Sent while the drive still seeks, the play below would move the pickup to the track's start. */
+	if ((status.cd_status & CD_BLOCK_STATUS_CODE_MASK) != CD_STATUS_PLAY) {
+		return CD_BLOCK_CDDA_WAIT;
+	}
+
+	/* One play can't do both: a range is repeated from its own start (the emulator's CD block, after Mednafen's), so
+	 * the first play's would come back to the place. */
+	return _command((CMD_PLAY_DISC << CMD_SHIFT),
+	    (uint16_t)((place->track << POSITION_TRACK_SHIFT) | INDEX_FIRST),
+	    (uint16_t)((PLAY_MODE_PICKUP_KEEP | (repeat & PLAY_MODE_REPEAT_MASK)) << CMD_SHIFT),
+	    (uint16_t)((place->track << POSITION_TRACK_SHIFT) | INDEX_LAST));
 }
 
 int

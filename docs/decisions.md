@@ -17802,3 +17802,27 @@ Kept, each with its reason:
   mapping" button.
 - The In game frame: the window adds a gear (and, in developer builds, the video viewers) to the bar, and draws the
   picture edge to edge with the bar over it (#349).
+
+### CD audio goes on from inside a track, with two plays (#1092, 27-12-2026)
+
+- `cd_block_cdda_place_get()` takes the track and FAD of the CD block's status report; `cd_block_cdda_place_play()` plays
+  from there to the track's end; `cd_block_cdda_place_repeat()` has the whole track repeat after it.
+- One Play Disc can't do both. A range repeats from its own start, so one from the place would come back to the place, and
+  a start by FAD with an end by track is rejected (`spec/sgl/cd.md`). The second play is by track, with bit 7 of the mode,
+  which leaves the pickup where it is and changes only the range and the repeat count.
+- That holds only while the drive plays: during the seek, the second play would send the pickup to the track's start. So
+  the program calls `cd_block_cdda_place_repeat()` each frame until it isn't `CD_BLOCK_CDDA_WAIT`; the library doesn't block
+  for the seek.
+- //? Bit 7 is the emulator's and Mednafen's, not measured on the console. A CD block that ignored it would play the track
+  from its start, which is what a program got before.
+
+### What is left of the mixed lists in double-density interlace is lists of over a field (#890, 27-12-2026)
+
+- `mic3d_mode2` and `mic3d_mode2_split` show different dots while the camera moves (32 to 120 a field, fields 860 to 872),
+  with the same VDP1 VRAM at every field's end. In those fields the VDP1 never fetches the draw end: `vdp1_sync_draw_wait()`
+  reads CEF and BEF at 0, takes the list for one of over a field and doesn't wait, as it was made to, so the list goes in
+  while the VDP1 draws.
+- With the near floor out of both discs the list takes 73,634 to 83,809 cycles of a field's 449,202, and the two are the
+  same picture in the seven fields compared (859 to 871, one in two).
+- The discs keep their floor. Their check looks at the settled frame, whose list ends in its field (373,791 cycles), and
+  without it no disc would test a face cut by the near plane in that interlace.
