@@ -5,15 +5,16 @@
  *                  V-BLANK-OUT, so of probe.h's three points only +600 us is inside that window: V-BLANK-IN is the
  *                  question, +600 us the reference. The control is -300 us: the console's #426 run
  *                  (tests/intback_display) answered an optimized INTBACK about 1 ms before the next V-BLANK-IN, and
- *                  one sent later than that point (line 222, 127 us before V-BLANK-IN) 453 us after the command,
- *                  past V-BLANK-IN, p. 50's time over. So the answers at -300 us must be counted LATE: if they are
+ *                  one sent later than that point (line 222, 218 to 220 us before V-BLANK-IN) 453 us after the
+ *                  command, past V-BLANK-IN, p. 50's time over. So the answers at -300 us must be counted LATE: if they are
  *                  not, the late column proves nothing.
  *                  The console's run (16-12-2026) gave no answer there at all, so its late column never counted: what
  *                  it did give and what was decided are in docs/decisions.md (#826). The text below the table is the
  *                  prediction, as the disc that ran it showed it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     27-12-2026 (0.1.1: line 222 is 218 to 220 us before V-BLANK-IN, not 127,
+ *                  cheviman/saturn-chevoz#287), 16-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A shot. Every interrupt of the CPU masked for the whole run, the SMPC's unmasked in the SCU (IMS), so its
