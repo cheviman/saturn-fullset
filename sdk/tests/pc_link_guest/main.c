@@ -187,12 +187,13 @@ main(void)
 			pc_link_gdb_break();
 		}
 
-		// What pc_link_poll() leaves in them depends on a PC being on the line, and a gdb shows them at gdb_outer()'s entry.
-		__asm__ volatile ("mov #0, r1\n\tmov #0, r2\n\tmov #0, r3\n\tmov #0, r5\n\tmov #0, r6\n\tmov #0, r7"
-		    ::: "r1", "r2", "r3", "r5", "r6", "r7");
-		(void)gdb_outer(BLOCK_SIZE);
-
+		// Not when it polls: at 209,953 a character is 1280 cycles, and what runs between two polls has to fit in that.
 		if ((_flags & FLAG_POLL) == 0) {
+			// What pc_link_poll() leaves in them depends on a PC being on the line, and a gdb shows them at gdb_outer()'s entry.
+			__asm__ volatile ("mov #0, r1\n\tmov #0, r2\n\tmov #0, r3\n\tmov #0, r5\n\tmov #0, r6\n\tmov #0, r7"
+			    ::: "r1", "r2", "r3", "r5", "r6", "r7");
+			(void)gdb_outer(BLOCK_SIZE);
+
 			if ((_flags & FLAG_LOG) != 0) {
 				// An error: every build keeps it
 				log_error("a line of the log %lu", frame);
