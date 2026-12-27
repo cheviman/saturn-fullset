@@ -69,6 +69,11 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/editors/village_decor.png` | made for this repository by `make_assets.py`: the village's decor layer (#691) | CC0-1.0 |
 | `sdk/samples/editors/village_ground.png` | made for this repository by `make_assets.py`: the village's ground layer (#691) | CC0-1.0 |
 | `sdk/samples/editors/village_tiles.png` | made for this repository by `make_assets.py`: the village's tile set (#691) | CC0-1.0 |
+| `sdk/samples/effects/blast.wav` | made for this repository by `make_effects.py` (#1096) | CC0-1.0 |
+| `sdk/samples/effects/coin.wav` | made for this repository by `make_effects.py` (#1096) | CC0-1.0 |
+| `sdk/samples/effects/engine.wav` | made for this repository by `make_effects.py` (#1096) | CC0-1.0 |
+| `sdk/samples/effects/hit.wav` | made for this repository by `make_effects.py` (#1096) | CC0-1.0 |
+| `sdk/samples/effects/shot.wav` | made for this repository by `make_effects.py` (#1096) | CC0-1.0 |
 | `sdk/samples/ember_tide/boom.wav` | made for this repository by `make_audio.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/boss.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |
 | `sdk/samples/ember_tide/boss_arm.png` | made for this repository by `make_art.py` (#664) | CC0-1.0 |

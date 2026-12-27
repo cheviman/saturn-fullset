@@ -148,10 +148,12 @@ if(SATURN_BUILD_SAMPLES)
 		add_subdirectory(samples/stream)
 		# The music sample (#17) plays from the disc through the same driver.
 		add_subdirectory(samples/music)
+		# The effects sample (#1096) plays sounds kept in memory as QOA over that music.
+		add_subdirectory(samples/effects)
 		# The video sample (#400) plays a video and its sound from the disc.
 		add_subdirectory(samples/video)
 	else()
-		message(STATUS "samples/stream, samples/music and samples/video not built: no m68k-elf toolchain (SATURN_M68K_TOOLCHAIN, sdk/toolchain/README.md)")
+		message(STATUS "samples/stream, samples/music, samples/effects and samples/video not built: no m68k-elf toolchain (SATURN_M68K_TOOLCHAIN, sdk/toolchain/README.md)")
 	endif()
 	# libgame2d's samples (#46) play sounds, so they need the same toolchain.
 	if(_saturn_m68k_found)

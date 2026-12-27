@@ -44,7 +44,7 @@ module in `sdk/tests`. Each header has its functions in the site's reference, wi
 | libmic3d, 3D models | [guide](guides/mic3d.md) | `mic3d.h` | `viewer`, `demo3d` | `mic3d_model.py`, `mic3d_clip.py` |
 | libnet, sockets, the link cable, the modem and rollback | [guide](../janus/libnet/README.md) | `net.h`, `net/rollback.h` | `net_echo`, `net_pong` | `net_disc.py`, `netlink.py`, `tests/net`, `tests/rollback` |
 | libtask, a frame's list of tasks | [guide](guides/task.md) | `task_list.h` | | `task_list.py` |
-| libcodec, sound and video from the disc | [guide](../README.md#sound-and-video-codecs) | `codec/stream.h`, `codec/video_play.h` | `music`, `video` | `audio_stream.py`, `video_play.py` |
+| libcodec, sound and video from the disc | [guide](../README.md#sound-and-video-codecs) | `codec/stream.h`, `codec/qoa_pool.h`, `codec/video_play.h` | `music`, `effects`, `video` | `audio_stream.py`, `qoa_pool.py`, `video_play.py` |
 | libmenu, a text menu | [guide](../janus/libmenu/README.md) | `menu.h`, `scroll_menu.h` | `menu`, `files` | `framecheck.py` |
 | libmeter, a frame's time on the screen | [guide](../README.md#the-performance-meter) | `perf_meter.h`, `loading.h` | `demo3d` | `perf_meter.py`, `loading.py` |
 | libfiber, threads that take turns | [guide](../janus/libfiber/README.md) | `fiber.h` | `fiber` | `fiber_sr.py` |
@@ -104,6 +104,7 @@ whether a console has shown it.
 | [`pcm`](../samples/pcm/README.md) | a sound on the chip, with no driver |
 | [`stream`](../samples/stream/README.md) | a sound longer than a slot |
 | [`music`](../samples/music/README.md) | music from the disc while the game runs |
+| [`effects`](../samples/effects/README.md) | sound effects kept as QOA, over music |
 | [`video`](../samples/video/README.md) | a cutscene with its sound |
 | [`files`](../samples/files/README.md) | the files of the disc, in a menu |
 | [`player_disc`](../samples/player_disc/README.md) | a game made of a ROM: the player makes the disc with their own |

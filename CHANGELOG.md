@@ -17,6 +17,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   native emulator to show a program's heaps at no cost to the program: where each heap's handle is, how its blocks lie,
   and which functions allocate. `sdk/tests/mm_layout` checks it against `tlsf.c`; `sdk/tests/heaps_probe` is the disc
   the emulator's figures are checked on.
+- **libcodec: sound effects kept as QOA** (`codec/qoa_pool.h`, #1096). Effects stay in work RAM or in a cartridge, a fifth of
+  their samples, and `codec_qoa_pool_play()` decodes them into a pool of sound RAM as they play; one that is still there
+  plays again with nothing to decode. Several start at the same sample, a slot that gets ahead finds silence and never an
+  old sound, and the slave can decode. The sound guide says when to use it and when PCM, and `samples/effects` shows it.
 - **The disc maker: a game made of a ROM is given without the ROM** (#1099). `disc_maker_add`, in
   `find_package(Janus COMPONENTS disc)`, builds the program a player runs on Windows, macOS or Linux: its window looks for
   their ROM, says what is missing or wrong, writes the disc's files from it several at a time and makes the image, the one

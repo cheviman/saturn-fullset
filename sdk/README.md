@@ -329,6 +329,14 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/music_sample.py build/sdk/samples/music/music_mac_control.cue --mac-control
    ```
 
+   The effects sample (#1096) plays sounds kept as QOA, in work RAM and in a RAM cartridge, over the music sample's
+   song. `effects_sample.py` takes the music out of the sound and holds what is left against the effects' files; it has
+   its own control, a file with one sample changed:
+
+   ```
+   py sdk/tests/effects_sample.py build/sdk/samples/effects/effects.cue
+   ```
+
    The video sample (#400) plays `INTRO.SVD` from the disc: 8 s of a zoom into the Mandelbrot set, which ffmpeg
    draws, with the music sample's sound, encoded by the build (`saturn_video_file`). B or START stops it, A plays it
    again, and when it ends the figures of the play are on the screen: frames shown, late, not shown, underruns and the
@@ -2864,6 +2872,22 @@ A frame's size that isn't a multiple of 4 is `CODEC_QOA_ERROR` (#369): what come
 ```
 python3 sdk/tests/qoa_frames.py build/sdk
 python3 sdk/tests/qoa_frames.py build/sdk --control unchecked
+```
+
+### Sound effects kept as QOA
+
+`codec/qoa_pool.h` (#1096) plays QOA files that are whole in memory, work RAM or a cartridge's, from a pool of sound RAM:
+decoded as they play, and with nothing to decode while they stay there. The sound guide says
+[when to use it and when PCM](docs/guides/sound.md#many-effects-kept-as-qoa), with its times.
+
+[`qoa_pool.py`](tests/qoa_pool.py) (native only) holds every sample that comes out against the decoded files, with the
+master decoding and with the slave: one sound alone, four together, one that comes again from the pool, a loop, two
+channels from the cartridge, 60,000 samples, one whose room was given out and one whose pitch changes. A frame of ten
+fields in the middle of a sound leaves silence and then the sound at its place; the control disc clears nothing, and the
+old sound has to be found there. It prints the times too:
+
+```
+python3 sdk/tests/qoa_pool.py build/sdk
 ```
 
 ### Sound from the disc
