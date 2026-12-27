@@ -2,9 +2,9 @@
  *    Name:         dae.c
  *    Description:  satasset's COLLADA reader (#1047, dae.h): the triangles of a .dae's scene, each corner's position, normal,
  *                  texture coordinate and colour, and each triangle's material, as gltf.c gives a glTF's.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     26-12-2026 (0.1.1: vcount is a polylist's alone, and the nodes gone through are counted, #1047)
  *    Author:       Sebastian Toyos
  *
  *    What it reads: the visual scene <scene> names, each node's matrix, translate, rotate and scale in the order they are
@@ -32,6 +32,9 @@
 
 // Nodes inside one another, instance_node's counted: more is a loop.
 #define DEPTH_MAX 64
+// Nodes gone through, a node counted each time it is drawn: the depth alone lets a file of 64 nodes, each with the next one
+// twice, ask for 2 to the 64. libmic3d numbers a mesh's points in 16 bits, so a model of more nodes doesn't convert.
+#define NODES_MAX 65536
 // The offsets an <input> may have: this reader's bound.
 #define OFFSET_MAX 63
 // The most triangles, whose array doubles inside an int, as gltf.c's.
@@ -51,6 +54,7 @@ typedef struct {
 	int id_count, id_cap;
 	const XmlElement **materials;  // the <material> of each of out's
 	int triangle_cap;
+	int nodes;                     // gone through, the same one again too
 	int based;                     // the vertices counted before the geometry being read
 } Dae;
 
@@ -397,13 +401,15 @@ material_picture(const Dae *d, const XmlElement *profile, const XmlElement *text
 	}
 	char *base = editor_strdup(d->path);
 	base[folder] = '\0';
-	material->picture = gltf_uri_path(folder ? base : ".", file);
+	const char *why;
+	material->picture = gltf_uri_path(folder ? base : ".", file, &why);
 	free(base);
-	free(uri);
 	if (!material->picture) {
-		fprintf(stderr, "satasset: out of memory\n");
-		return 1;
+		int failed = fail(d, ref ? ref : from, why, uri);
+		free(uri);
+		return failed;
 	}
+	free(uri);
 	material->textured = 1;
 	return 0;
 }
@@ -765,20 +771,22 @@ primitive_read(Dae *d, const XmlElement *instance, const XmlElement *e, const Ma
 		*vertices = inputs.source[GIVES_POSITION].count;
 	}
 	int counted = 0;
-	const XmlElement *vcount = child_of(e, "vcount");
+	// Only a polylist has one: another's is refused below, as any element it doesn't take.
+	int polylist = strcmp(e->name, "polylist") == 0;
+	const XmlElement *vcount = polylist ? child_of(e, "vcount") : NULL;
 	double *counts = !failed && vcount ? numbers_of(d, vcount, &counted) : NULL;
 	failed = failed || (vcount && !counts);
-	if (!failed && strcmp(e->name, "polylist") == 0 && counted != count) {
+	if (!failed && polylist && counted != count) {
 		failed = fail(d, vcount ? vcount : e, "it hasn't a count of corners a face", "");
 	}
 	int paragraphs = 0;
 	for (int i = 0; !failed && i < e->child_count; i++) {
-		static const char *const known[] = { "input", "vcount", "extra", NULL };
+		static const char *const known[] = { "input", "extra", NULL };
 		const XmlElement *p = e->children[i];
 		if (strcmp(p->name, "p") == 0) {
 			paragraphs++;
 			failed = faces_read(d, p, &inputs, counts, polygons ? -1 : count, world, normals, material);
-		} else if (!one_of(p->name, known)) {
+		} else if (!one_of(p->name, known) && !(polylist && strcmp(p->name, "vcount") == 0)) {
 			failed = fail(d, p, "not an element this converter reads in <", e->name);
 		}
 	}
@@ -819,6 +827,9 @@ geometry_read(Dae *d, const XmlElement *instance, const Matrix *world)
 			}
 		}
 	}
+	if (vertices > TRIANGLES_MAX - d->based) {
+		return fail(d, instance, "more vertices than this converter counts", "");
+	}
 	d->based += vertices;
 	d->out->vertex_count = d->based;
 	return 0;
@@ -830,6 +841,9 @@ node_read(Dae *d, const XmlElement *node, const Matrix *parent, int depth)
 	static const char *const transforms[] = { "matrix", "translate", "rotate", "scale", NULL };
 	static const char *const passed[] = { "asset", "instance_camera", "instance_light", "extra", NULL };
 	Matrix world = *parent;
+	if (++d->nodes > NODES_MAX) {
+		return fail(d, node, "more nodes than this converter goes through, each time one is drawn counted", "");
+	}
 	// The transforms come first in a node, whatever order a tool writes the rest in.
 	for (int i = 0; i < node->child_count; i++) {
 		if (one_of(node->children[i]->name, transforms) && matrix_apply(d, node->children[i], &world)) {

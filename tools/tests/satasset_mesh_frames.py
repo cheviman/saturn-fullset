@@ -5,9 +5,9 @@ Description:  The test of satasset's models animated by their points and of its 
               sample's eight files as one model against each file converted by itself; a glTF's animation of a node, of
               a morph target and of a sparse one against their points worked out here; the frames, the options and the
               numbers refused.
-Version:      0.1.0
+Version:      0.1.1
 Created:      26-12-2026
-Modified:     26-12-2026
+Modified:     26-12-2026 (0.1.1: what a review of the readers found, each with a broken file)
 Author:       Sebastian Toyos
 
 The reference of a frame is the still model of the same file, which satasset_mesh.py checks byte for byte. By itself:
@@ -145,6 +145,8 @@ DAE_TWINS = {
 		"vt 1 1\nvt 0 1\nusemtl m-tex\nf 1/1 2/2 3/3 4/4\n"),
 }
 
+NETWORK = ("//127.0.0.1/none/a.png", "\\\\127.0.0.1\\none\\a.png", "/\\127.0.0.1/none/a.png", "%2F%2f127.0.0.1/none/a.png",
+	"%5C%5C127.0.0.1%5Cnone%5Ca.png", "\\\\.\\none", "\\??\\none", "file:////127.0.0.1/none/a.png", "file:///%2F127.0.0.1/none/a.png")
 ENTITY = '\n<!DOCTYPE COLLADA [<!ENTITY secret SYSTEM "file:///etc/passwd">]>'
 DAE_REFUSED = {
 	"strips": (dae(PLAIN.replace("triangles", "tristrips")), "<tristrips>"),
@@ -175,6 +177,17 @@ DAE_REFUSED = {
 	"axis": (dae(PLAIN, "W_UP"), "<up_axis>"),
 	"effect": (dae(PLAIN).replace('url="#e-red"', 'url="#e-blue"'), "#e-blue"),
 	"unclosed": (dae(PLAIN).replace("</COLLADA>", ""), "line"),
+	# A <vcount> is a polylist's: shorter than the faces, it was read past its end (#1047's review).
+	"count of a triangles": (dae(PLAIN.replace("<p>0 0 1", "<vcount>3</vcount><p>0 0 1")), "<vcount>"),
+	"count of a polygons": (dae(POINTS + VERTICES + '<polygons count="2"><input semantic="VERTEX" source="#v" offset="0"/><vcount>3</vcount>'
+		"<p>0 1 2</p><p>2 1 0</p></polygons>"), "<vcount>"),
+	"count of a polylist": (dae(POINTS + VERTICES + '<polylist count="2"><input semantic="VERTEX" source="#v" offset="0"/><vcount>3</vcount>'
+		"<p>0 1 2 2 1 0</p></polylist>"), "<vcount>"),
+	# Forty nodes, each drawing the next twice: no loop, and 2 to the 40 to go through.
+	"tree": (dae(PLAIN, node="".join(f'<node id="t{i}">' + f'<instance_node url="#t{i + 1}"/>' * 2 + "</node>" for i in range(40))
+		+ f'<node id="t40"><instance_geometry url="#g">{BIND}</instance_geometry></node>'), "more nodes"),
+	# A network share's path and a device's, plain, after file:// and with their separators in %XX.
+	**{f"path {i}": (dae(PLAIN + COORDS + TEXTURED).replace("dae%2Dskin.png", path), "<init_from>") for i, path in enumerate(NETWORK)},
 	# An entity isn't replaced, and what it names isn't read.
 	"document type": (dae(PLAIN, head=ENTITY), "line 2"),
 	"entity": (dae(PLAIN).replace("a &amp; b", "&secret;"), "line 3"),
@@ -356,6 +369,22 @@ def _refused_checks(run, tmp, fails):
 		r = run("mesh", "f0.obj", "f.c", "f.h", "f", "--frame", "f1.obj", "--frame", "f2.obj", "--frame", "f2.obj")
 		if r.returncode != 1 or "f2.obj: " not in r.stderr or "f0.obj" not in r.stderr:
 			fails.append(f"a frame with {what}: exit {r.returncode}, {r.stderr.strip()!r}, 1 and f2.obj's name expected")
+	# Materials of one name, with a picture in one file and none in the other, whose faces have no coordinates.
+	import satasset_test
+	satasset_test.write_png(os.path.join(tmp, "one.png"), [[(200, 90, 60, 255)] * 8 for _ in range(8)])
+	_put(tmp, "with.mtl", "newmtl a\nmap_Kd one.png\n")
+	with_uv = good.replace("f.mtl", "with.mtl").replace("f 1 2 3\nf 1 3 4",
+		"vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3\nf 1/1 3/3 4/4")
+	_put(tmp, "uv0.obj", with_uv)
+	_put(tmp, "uv1.obj", with_uv.replace("v 1 1 0", "v 1 1 1").replace("v 0 1 0", "v 0 1 1"))
+	r = run("mesh", "uv0.obj", "f.c", "f.h", "f", "--frame", "uv1.obj")
+	if r.returncode:
+		fails.append(f"two OBJ frames with a picture: exit {r.returncode}: {r.stderr.strip()}")
+	for first, other in (("uv0.obj", "f1.obj"), ("f0.obj", "uv1.obj")):
+		r = run("mesh", first, "f.c", "f.h", "f", "--frame", other)
+		if r.returncode != 1 or f"{other}: face 1 " not in r.stderr or "picture" not in r.stderr:
+			fails.append(f"{first} and a frame {other}, one with a picture: exit {r.returncode}, {r.stderr.strip()!r}, 1, the frame and "
+				"its face expected")
 	_put(tmp, "lamps.txt", "ambient 0.5 0.5 0.5\n")
 	frame = ("--frame", "f1.obj")
 	for args, says in ((("--frame-bits", "8"), "--frame-bits"), (("--frame-normals", "none"), "--frame-normals"),
@@ -469,6 +498,29 @@ def _animation_checks(run, tmp, fails):
 			fails.append(f"the glTF animation {name}: {wrong(0)}")
 		if len(times) > 1 and not wrong(1):
 			fails.append(f"the glTF animation {name}: the control, each frame at the next one's time, wasn't seen")
+	# An accessor with no bufferView of as many elements as an int counts, and a buffer and a picture on a network share.
+	_put(tmp, "zeros.gltf", morph[0])
+	many = json.loads(sparse[0])
+	for accessor in many["accessors"]:
+		if "sparse" in accessor:
+			accessor["count"] = 1 << 30
+	_put(tmp, "many.gltf", json.dumps(many))
+	refused = [("many.gltf", "accessor 1: 1073741824 elements")]
+	for i, path in enumerate(NETWORK[:7]):
+		share = json.loads(morph[0])
+		share["buffers"][0]["uri"] = path
+		_put(tmp, f"share{i}.gltf", json.dumps(share))
+		refused.append((f"share{i}.gltf", "buffer 0: it names a network share"))
+		picture = json.loads(morph[0])
+		picture |= {"images": [{"uri": path}], "textures": [{"source": 0}],
+			"materials": [{"name": "skin", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]}
+		picture["meshes"][0]["primitives"][0]["material"] = 0
+		_put(tmp, f"picture{i}.gltf", json.dumps(picture))
+		refused.append((f"picture{i}.gltf", "network share"))
+	for name, says in refused:
+		r = run("mesh", name, "x.c", "x.h", "x")
+		if name not in r.stderr + r.stdout or says not in r.stderr + r.stdout:
+			fails.append(f"{name}: exit {r.returncode}, {r.stderr.strip()!r}, {says!r} expected")
 	for name, says in (("run", "run"), ("still", "still")):
 		r = run("mesh", "node.gltf", "x.c", "x.h", "x", "--animation", name)
 		if r.returncode != 1 or "node.gltf" not in r.stderr or says not in r.stderr:

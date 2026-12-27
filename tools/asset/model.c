@@ -2622,11 +2622,17 @@ frames_same(const Model *m, const char *first, const Model *n, const char *path)
 		const char *name_b = b->material >= 0 ? n->materials[b->material].name : "";
 		const char *what = a->count != b->count ? "number of corners" : strcmp(name_a, name_b) != 0 ? "material" : NULL;
 		int textured = a->material >= 0 && m->materials[a->material].picture >= 0;
+		// Two files can give one name to a material with a picture and to one without, whose faces' coordinates may be none.
+		if (!what && textured != (b->material >= 0 && n->materials[b->material].picture >= 0)) {
+			what = "picture or none";
+		}
 		for (int k = 0; !what && k < a->count; k++) {
 			if (numbered && a->vertices[k] != b->vertices[k]) {
 				what = "corners";
 			} else if (a->shade[k] != b->shade[k]) {
 				what = "light on its corners";
+			} else if (textured && (a->vts[k] < 0 || b->vts[k] < 0)) {
+				what = "set of texture coordinates";
 			} else if (textured) {
 				const Vec2 *s = &m->vt[a->vts[k]];
 				const Vec2 *t = &n->vt[b->vts[k]];

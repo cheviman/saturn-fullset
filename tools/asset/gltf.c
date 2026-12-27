@@ -3,9 +3,11 @@
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      29-11-2026
- *    Modified:     26-12-2026 (0.4.0: morph targets and animations, by their name and a moment; sparse accessors, #1047)
+ *    Modified:     26-12-2026 (0.4.1: no network share or device is opened, and no memory taken for more elements than the
+ *                  file can mean, #1047)
+ *                  26-12-2026 (0.4.0: morph targets and animations, by their name and a moment; sparse accessors, #1047)
  *                  24-12-2026 (0.3.0: COLOR_0, #957)
  *                  24-12-2026 (0.2.1: every size, offset, count and index is a whole number in range, and a view and an
  *                  accessor are checked against what they are in without a sum that can wrap, #957)
@@ -48,6 +50,9 @@
 #define GLTF_SIZE_MAX 2147483647.0
 // The most triangles, whose array doubles inside an int. This reader's own bound.
 #define GLTF_TRIANGLES_MAX (1 << 30)
+// The most elements of an accessor with no bufferView, whose memory the converter takes on the file's word alone: 16 times the
+// points libmic3d can number in a mesh.
+#define GLTF_ZEROS_MAX (1 << 20)
 
 // The base64 alphabet value of a character, -1 when not in the alphabet.
 static int
@@ -227,31 +232,41 @@ decode_percent(char *s)
 	return j;
 }
 
-// Joins base_dir and uri into a file path (both '/' and '\\' are separators); the result is malloc'd.
+// Joins base_dir and uri into a file path (both '/' and '\\' are separators); the result is malloc'd. NULL, and why, for one
+// that isn't to be opened: a path that begins with two separators, or with \??\, is a network share's or a device's on
+// Windows, and opening it alone gives the user's name to the server it names.
 char *
-gltf_uri_path(const char *base_dir, const char *uri)
+gltf_uri_path(const char *base_dir, const char *uri, const char **why)
 {
-	if (uri[0] == '/' || uri[0] == '\\' || (uri[0] && uri[1] == ':')) {
-		char *p = (char *)malloc(strlen(uri) + 1);
-		if (!p) {
-			return NULL;
-		}
-		strcpy(p, uri);
-		decode_percent(p);
-		return p;
-	}
 	size_t bl = strlen(base_dir);
 	size_t ul = strlen(uri);
 	char *p = (char *)malloc(bl + ul + 2);
-	if (!p) {
+	char *file = (char *)malloc(ul + 1);
+	*why = "out of memory: ";
+	if (!p || !file) {
+		free(p);
+		free(file);
 		return NULL;
+	}
+	memcpy(file, uri, ul + 1);
+	decode_percent(file);
+	int rooted = file[0] == '/' || file[0] == '\\';
+	if (rooted && (file[1] == '/' || file[1] == '\\' || (file[1] == '?' && file[2] == '?'))) {
+		*why = "it names a network share or a device, not a file: ";
+		free(p);
+		free(file);
+		return NULL;
+	}
+	if (rooted || (file[0] && file[1] == ':')) {
+		free(p);
+		return file;
 	}
 	memcpy(p, base_dir, bl);
 	if (bl > 0 && p[bl - 1] != '/' && p[bl - 1] != '\\') {
 		p[bl++] = '/';
 	}
-	memcpy(p + bl, uri, ul + 1);
-	decode_percent(p);
+	strcpy(p + bl, file);
+	free(file);
 	return p;
 }
 
@@ -512,9 +527,10 @@ load_buffer(GltfState *s, int index, const cJSON *buf)
 			}
 			size = (size_t)decoded;
 		} else {
-			char *fpath = gltf_uri_path(s->base_dir, uri);
+			const char *why;
+			char *fpath = gltf_uri_path(s->base_dir, uri, &why);
 			if (!fpath) {
-				return fail(s->path, "buffer %d: cannot resolve URI", index);
+				return fail(s->path, "buffer %d: %s%s", index, why, uri);
 			}
 			if (read_file(fpath, &data, &size) != 0) {
 				free(fpath);
@@ -622,7 +638,7 @@ static void
 morph_add(const Morph *morph, int what, int vertex, double *to)
 {
 	for (int k = 0; morph->add[what] && k < 3; k++) {
-		to[k] += morph->add[what][vertex * 3 + k];
+		to[k] += morph->add[what][(size_t)vertex * 3 + (size_t)k];
 	}
 }
 
@@ -664,7 +680,7 @@ morph_read(const GltfState *s, const cJSON *prim, int p, const Node *node, int c
 					return fail(s->path, "primitive %d: morph target %d: cannot read %s", p, t, names[w]);
 				}
 				for (int k = 0; k < 3; k++) {
-					morph->add[w][i * 3 + k] += weight * v[k];
+					morph->add[w][(size_t)i * 3 + (size_t)k] += weight * v[k];
 				}
 			}
 		}
@@ -758,6 +774,11 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 							}
 						}
 
+						// Before anything is made for them
+						int first_vertex = s->out->vertex_count;
+						if (pos_acc->count > GLTF_TRIANGLES_MAX - first_vertex) {
+							return fail(s->path, "primitive %d: more than %d vertices", p, GLTF_TRIANGLES_MAX);
+						}
 						Morph morph;
 						if (morph_read(s, prim_json, p, node, pos_acc->count, &morph)) {
 							return 1;
@@ -879,11 +900,6 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						}
 						s->out->triangles = nt;
 
-						int first_vertex = s->out->vertex_count;
-						if (pos_acc->count > GLTF_TRIANGLES_MAX - first_vertex) {
-							morph_free(&morph);
-							return fail(s->path, "primitive %d: more than %d vertices", p, GLTF_TRIANGLES_MAX);
-						}
 						s->out->vertex_count += pos_acc->count;
 
 						// Each triangle.
@@ -1005,8 +1021,10 @@ material_texture(const GltfState *s, GltfMaterial *material, const cJSON *info)
 	if (cJSON_IsString(uri)) {
 		const char *text = uri->valuestring;
 		if (strncmp(text, "data:", 5) != 0) {
-			material->picture = gltf_uri_path(s->base_dir, text);
-			material->refused = material->picture ? NULL : "out of memory";
+			const char *why;
+			material->picture = gltf_uri_path(s->base_dir, text, &why);
+			material->refused = material->picture ? NULL
+				: "its baseColorTexture's image can't be opened: no memory, or it names a network share or a device";
 			return;
 		}
 		const char *payload = strstr(text, ";base64,");
@@ -1160,7 +1178,12 @@ read_accessor(GltfState *s, int i, const cJSON *json)
 	}
 	size_t element = acc->component * (size_t)acc->components;
 	if (view_index < 0) {
-		// With none, its elements are zeros but the sparse ones (glTF 2.0 specification, Sparse Accessors).
+		// With none, its elements are zeros but the sparse ones (glTF 2.0 specification, Sparse Accessors): nothing of the
+		// file's bounds how many.
+		if (count > GLTF_ZEROS_MAX) {
+			return fail(s->path, "accessor %d: %lu elements in no bufferView, more than this converter's %d", i,
+				(unsigned long)count, GLTF_ZEROS_MAX);
+		}
 		acc->count = (int)count;
 		acc->stride = element;
 		return accessor_sparse(s, i, sparse, 1);
@@ -1171,6 +1194,9 @@ read_accessor(GltfState *s, int i, const cJSON *json)
 	uint64_t used = count > 0 ? (uint64_t)acc->stride * (count - 1) + element : 0;
 	if (used > view->length || offset > view->length - used) {
 		return fail(s->path, "accessor %d: its elements go past its bufferView's %lu bytes", i, (unsigned long)view->length);
+	}
+	if (count > GLTF_TRIANGLES_MAX) {
+		return fail(s->path, "accessor %d: more than %d elements", i, GLTF_TRIANGLES_MAX);
 	}
 	acc->buffer = view->buffer;
 	acc->offset = view->offset + offset;
