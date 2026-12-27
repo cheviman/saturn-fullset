@@ -18,12 +18,13 @@ namespace satmodel
 {
 	const char* const USAGE =
 		"usage: satmodel [options] <model.obj|model.gltf|model.glb|model.dae> [satasset mesh's options]\n"
-		"       With none of the first seven options, the window.\n"
+		"       With none of the first eight options, the window.\n"
 		"  --draw <out.png>        the converted model, as the VDP1 draws it\n"
 		"  --original <out.png>    the model as its file has it\n"
 		"  --shot <out.png>        the editor's window, drawn with no display\n"
 		"  --list                  the faces, and what is wrong with each\n"
 		"  --export <c> <h> <symbol>  what satasset mesh writes\n"
+		"  --costs <out.json>      what satasset estimates it costs, as satasset mesh --costs writes it\n"
 		"  --parts                 the model's own faces and points, once its decisions are applied\n"
 		"  --do <action>           changes the model, before the rest; as many as there are, in their order\n"
 		"  --frames <n>[,<n>]...   the frames of the pictures, from 0; more than one add their number to the name\n"
@@ -97,6 +98,7 @@ namespace satmodel
 			if(option == "--draw" && right) out.draw = a[0];
 			else if(option == "--original" && right) out.original = a[0];
 			else if(option == "--shot" && right) out.shot = a[0];
+			else if(option == "--costs" && right) out.costs = a[0];
 			else if(option == "--list") { out.list = true; takes = 0; right = true; }
 			else if(option == "--parts") { out.parts = true; takes = 0; right = true; }
 			else if(option == "--do" && right) out.actions.push_back(a[0]);
@@ -274,6 +276,13 @@ namespace satmodel
 		{
 			std::string messages;
 			const bool written = document.exportTo(arguments.exported[0], arguments.exported[1], arguments.exported[2], messages);
+			std::fputs(messages.c_str(), written ? stdout : stderr);
+			code = written ? code : 1;
+		}
+		if(!arguments.costs.empty())
+		{
+			std::string messages;
+			const bool written = document.costsTo(arguments.costs, messages);
 			std::fputs(messages.c_str(), written ? stdout : stderr);
 			code = written ? code : 1;
 		}

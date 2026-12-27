@@ -67,9 +67,13 @@ namespace satmodel
 		const ModelRun& run() const { return this->_run; }
 		const std::string& messages() const { return this->_messages; }
 		const std::vector<FaceKind>& kinds() const { return this->_kinds; }
+		// What satasset estimates the model costs, as it is here (#1050); nullptr when it isn't converted.
+		const MeshCost* cost() const { return this->_cost.frames ? &this->_cost : nullptr; }
 
 		// satasset's own files, by the function its command line runs with the same arguments: messages says what it said.
 		bool exportTo(const std::string& c, const std::string& h, const std::string& symbol, std::string& messages) const;
+		// The file satasset mesh's --costs writes, of the model with its decisions as they are here.
+		bool costsTo(const std::string& path, std::string& messages) const;
 		// A symbol from the model's file name, as saturn_add_asset gives one.
 		std::string symbol() const;
 
@@ -90,6 +94,7 @@ namespace satmodel
 		std::vector<int> _placeOf;
 		std::vector<std::string> _options;
 		ModelRun _run{};
+		MeshCost _cost{};
 		std::string _messages, _errors;
 		std::vector<FaceKind> _kinds;
 	};

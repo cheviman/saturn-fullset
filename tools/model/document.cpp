@@ -69,7 +69,11 @@ namespace satmodel
 		}
 	}
 
-	Document::~Document() { model_run_free(&this->_run); }
+	Document::~Document()
+	{
+		model_run_free(&this->_run);
+		mesh_cost_free(&this->_cost);
+	}
 
 	bool Document::open(const std::string& model, const std::vector<std::string>& options)
 	{
@@ -104,9 +108,10 @@ namespace satmodel
 	bool Document::convert()
 	{
 		model_run_free(&this->_run);
+		mesh_cost_free(&this->_cost);
 		std::vector<std::string> arguments = { "satasset", MODEL_FORMAT, this->_path, "-", "-", "model" };
 		arguments.insert(arguments.end(), this->_options.begin(), this->_options.end());
-		const ModelRunAsk ask = { 1, this->asked(), &this->_run };
+		const ModelRunAsk ask = { 1, this->asked(), &this->_run, &this->_cost };
 		runWith(arguments, &ask, this->_messages, &this->_errors);
 		this->classify();
 		this->places();
@@ -255,8 +260,20 @@ namespace satmodel
 	{
 		std::vector<std::string> arguments = { "satasset", MODEL_FORMAT, this->_path, c, h, symbol };
 		arguments.insert(arguments.end(), this->_options.begin(), this->_options.end());
-		const ModelRunAsk ask = { 0, this->asked(), nullptr };
+		const ModelRunAsk ask = { 0, this->asked(), nullptr, nullptr };
 		return runWith(arguments, &ask, messages) == 0;
+	}
+
+	bool Document::costsTo(const std::string& path, std::string& messages) const
+	{
+		std::vector<std::string> arguments = { "satasset", MODEL_FORMAT, this->_path, "-", "-", "model" };
+		arguments.insert(arguments.end(), this->_options.begin(), this->_options.end());
+		MeshCost cost{};
+		const ModelRunAsk ask = { 0, this->asked(), nullptr, &cost };
+		const bool done = runWith(arguments, &ask, messages) == 0
+			&& mesh_cost_write(&cost, path.c_str(), this->_path.substr(this->_path.find_last_of("/\\") + 1).c_str()) == 0;
+		mesh_cost_free(&cost);
+		return done;
 	}
 
 	std::string Document::symbol() const

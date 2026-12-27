@@ -1169,8 +1169,7 @@ namespace satmodel
 				this->heading("What it takes");
 				if(ImGui::BeginTable("costs", 2, ImGuiTableFlags_SizingStretchProp))
 				{
-					this->fact("VDP1 commands, all its faces", "%d", r.face_count);
-					this->fact("in this frame", "%d", this->_drawn ? static_cast<int>(list.commands.size()) : 0);
+					this->fact("VDP1 commands: all, this frame", "%d, %d", r.face_count, this->_drawn ? static_cast<int>(list.commands.size()) : 0);
 					this->fact("Points", "%d", r.point_count);
 					// The tools need the room, and change these the most.
 					if(!this->_editing)
@@ -1180,6 +1179,7 @@ namespace satmodel
 						if(r.palette_count) this->fact("Colours in colour RAM", "%d", r.palette_count);
 						if(r.gouraud_count) this->fact("Gouraud tables", "%d", r.gouraud_count);
 					}
+					if(this->_document.cost()) this->estimates(*this->_document.cost());
 					ImGui::EndTable();
 				}
 				if(this->_drawn && !list.cut.empty())
@@ -1188,6 +1188,26 @@ namespace satmodel
 					ImGui::TextWrapped("%d faces reach past the near plane: libmic3d cuts them, and they aren't drawn here.", static_cast<int>(list.cut.size()));
 					ImGui::PopStyleColor();
 				}
+			}
+
+			// satasset's estimate (#1050): a figure nobody measured says so.
+			void estimates(const MeshCost& cost)
+			{
+				const MeshCostWay* way = cost.viewed && this->_frame < cost.frame_count ? mesh_cost_way(&cost, this->_frame) : nullptr;
+				if(way) this->fact("Estimated: VDP1, master SH-2", "%.2f, %.2f ms", way->vdp1_ms, way->master_ms);
+				else this->fact("Estimated: VDP1, master SH-2", "not known");
+				ImGui::SetItemTooltip("This frame's, from the place of --view's file where it takes the VDP1 longest, the master SH-2 working alone.\n"
+					"With no --view in the options below there is no place to say it from");
+				if(this->_editing) return;
+				if(way && way->split_ms != MESH_COST_UNKNOWN) this->fact("Estimated: with both SH-2", "%.2f ms", way->split_ms);
+				else this->fact("Estimated: with both SH-2", "not known");
+				if(way && cost.frame_count > 1)
+				{
+					this->fact("The longest frame of each", "%d, %d", cost.worst_vdp1, cost.worst_master);
+					ImGui::SetItemTooltip("Frame %d: %.2f ms of the VDP1. Frame %d: %.2f ms of the master SH-2", cost.worst_vdp1,
+						mesh_cost_way(&cost, cost.worst_vdp1)->vdp1_ms, cost.worst_master, mesh_cost_way(&cost, cost.worst_master)->master_ms);
+				}
+				this->fact("Estimated: work RAM", "%ld bytes", cost.data_bytes + cost.vectors_bytes);
 			}
 
 			bool passes(int f) const
@@ -1220,7 +1240,7 @@ namespace satmodel
 				for(int f = 0; f < this->run().face_count; f++)
 					if(this->passes(f)) rows.push_back(f);
 				const float under = this->undersideHeight();
-				const float height = std::max(ImGui::GetTextLineHeightWithSpacing() * 6.0f, ImGui::GetContentRegionAvail().y - under);
+				const float height = std::max(ImGui::GetTextLineHeightWithSpacing() * 4.0f, ImGui::GetContentRegionAvail().y - under);
 				if(!ImGui::BeginTable("faces", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersOuter, ImVec2(0.0f, height))) return;
 				ImGui::TableSetupScrollFreeze(0, 1);
 				ImGui::TableSetupColumn("Face", ImGuiTableColumnFlags_WidthFixed, 40.0f * this->_scale);

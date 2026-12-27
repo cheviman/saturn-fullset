@@ -26,6 +26,7 @@ namespace satmodel
 		std::vector<std::string> inputs;         // --input's, for --shot
 		std::vector<std::string> actions;        // --do's, in their order
 		std::vector<std::string> exported;       // --export's three
+		std::string costs;
 		bool viewed = false;                     // the view was given: in place of the one that shows the whole model
 		View view;
 		Back back;
@@ -35,7 +36,7 @@ namespace satmodel
 		// Whether the window is what was asked for: nothing else was.
 		bool window() const
 		{
-			return this->draw.empty() && this->original.empty() && this->shot.empty() && !this->list && !this->parts && this->exported.empty()
+			return this->draw.empty() && this->original.empty() && this->shot.empty() && !this->list && !this->parts && this->exported.empty() && this->costs.empty()
 				&& this->actions.empty();
 		}
 	};

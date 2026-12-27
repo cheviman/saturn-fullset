@@ -46,6 +46,9 @@ this folder are MIT, as the rest of `tools/`. SDL is zlib, Dear ImGui MIT, and t
   adds lines to. With points selected, dragging one moves them on the picture's plane, and typing a coordinate moves
   them all by as much. Undo and Redo go a step at a time, and Save writes the file; closing with changes asks. A
   decision's right button forgets it, and those the model has no place for any more are in red with why.
+- **What it takes** is the panel's first table. The lines that say *Estimated* are `satasset mesh`'s (`asset/mesh_cost.c`),
+  worked out again at each change, saved or not. The times are from where a `--view` file in the options puts the camera, not
+  from where the window's is; without one, and wherever nobody has measured, they are *not known*.
 - **satasset's options** are a line of the panel, as on its command line; Enter converts the model again.
 - **Export** writes the C file and the header `satasset mesh` writes with the same model and options.
 
@@ -104,7 +107,7 @@ applies the rest; the conversion goes on. A line that isn't written as above is 
 
 ## Without a window
 
-`satmodel --draw`, `--original`, `--list` and `--export` need no display, and `--shot` draws the window itself to a file.
+`satmodel --draw`, `--original`, `--list`, `--export` and `--costs` need no display, and `--shot` draws the window itself to a file.
 `satmodel` with a wrong option prints them all. `--camera`, `--scale`, `--fov`, `--near`, `--far` and `--lists` are the
 numbers a program gives libmic3d, so a scene of a game gives here the picture it gives there.
 

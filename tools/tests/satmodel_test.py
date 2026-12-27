@@ -140,6 +140,32 @@ f 24 25 26 27
 KINDS_MARKS = {0: "", 1: "concave", 2: "twisted", 3: "a triangle alone", 10: "never seen"}
 
 
+def costs(satmodel, satasset, tmp):
+	"""--costs says what satasset does of the same model, with the decisions there are and before they are in a file."""
+	folder = tmp / "costs"
+	folder.mkdir()
+	path, view = folder / "grid.obj", folder / "grid.view"
+	path.write_text(GRID)
+	(folder / "grid.mtl").write_text("newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+	view.write_text("distance 60\nheight 0\nturn 0\nfov 90 352\n")
+	ours, theirs = folder / "ours.json", folder / "theirs.json"
+	seen = {}
+	for name, options, actions in (("no view", [], []), ("a view", ["--view", view], []), ("a view and fixed", ["--view", view, "--fixed"], []),
+		("a face less", ["--view", view], ["delete 0"])):
+		code, said = run(satmodel, "--costs", ours, *do(actions), path, *options)
+		check(f"costs: {name}", code == 0, said)
+		saved = []
+		if actions:
+			decisions = folder / "saved.txt"
+			decisions.write_text(FIRST + lines((0, 1, 4), "delete 1 2 3"))
+			saved = ["--decisions", decisions]
+		code, said = run(satasset, "mesh", path, folder / "m.c", folder / "m.h", "m", *options, *saved, "--costs", theirs)
+		check(f"costs: {name}: satasset", code == 0, said)
+		seen[name] = ours.read_bytes()
+		check(f"costs: {name}: satasset's bytes", seen[name] == theirs.read_bytes(), seen[name].decode() + theirs.read_text())
+	check("costs control: each of the four is another", len(set(seen.values())) == 4)
+
+
 def kinds(satmodel, tmp):
 	path = tmp / "kinds.obj"
 	path.write_text(KINDS)
@@ -510,6 +536,7 @@ def main():
 	with tempfile.TemporaryDirectory() as folder:
 		tmp = pathlib.Path(folder)
 		exports(satmodel, satasset, tmp)
+		costs(satmodel, satasset, tmp)
 		kinds(satmodel, tmp)
 		pictures(satmodel, tmp)
 		window(satmodel, tmp)
