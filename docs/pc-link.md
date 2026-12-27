@@ -3,17 +3,17 @@
 - **Name:** pc-link.md
 - **Description:** what a PC sends to a program on the Saturn that runs Janus's server, what the server answers, and
   what each does when something is lost (#1076, #28).
-- **Version:** 0.1.0
+- **Version:** 0.2.0
 - **Created:** 27-12-2026. **Modified:** 27-12-2026
 - **Author:** Sebastian Toyos
 
 The server is Janus's `pc_link.h`; a program links it and calls it from its loop. The PC's side is anything that speaks
 this: ssshell and every other program over libssusb with its `serial` driver, and `janus reload` for a running
-program's assets. Where one of them and this document disagree, this document is right.
+program's assets and its log. Where one of them and this document disagree, this document is right.
 
 Commands 01H, 02H and 06H are those of antime's USB cartridge as libssusb (MIT) sends them: its `drivers/cart_commands.c`
 is where the order of the bytes and the check were read. That file is Israel Jacquez's and, in part,
-Anders Montonen's (antime), BSD 2-clause. No code of theirs is here. 40H to 42H are ours.
+Anders Montonen's (antime), BSD 2-clause. No code of theirs is here. 40H to 43H are ours.
 
 **Nothing here has run on a console**: the emulator's serial port has no noise, and its rate is exactly the SCI's. Which
 SH-2's SCI reaches the console's rear connector, and the cable, are #1's and #92's.
@@ -59,6 +59,11 @@ polling the server masks every interrupt from a command's first character to its
 V blanks too, for as long as the transfer lasts, which is right for a program that only waits for the PC. `//?` The
 console's rates are its own to say: a real access costs what the emulator says only as far as it was measured.
 
+Even at 52,488 a program can lose one: `tests/pc_link_guest` with a `log_error()` and a `printf()` each frame and its slave
+writing to work RAM without a pause loses a character about once in 40 KB, with V-blank-in's handler out of the cache, and
+none in 320 KB without the two lines. So what the PC sends is sent again when the status is 1 or 2, as `janus reload` does,
+up to four times, and a command that has no status (01H, 40H, 41H, 43H) is asked for again when no answer comes. Reception by the CPU's DMAC would wait for no handler, and isn't done.
+
 ## 2. A command
 
 One byte of command, an address and a size, each 4 bytes with the high one first, and for 06H and 42H a word more, also
@@ -75,6 +80,7 @@ The check is a CRC-8: polynomial 07H, the high bit first, from 0, nothing done t
 | 40H info | 0, 0 | a status, 8, a version (1 byte, 1), how many assets (3 bytes), the staging's room (4 bytes), the check of those 8 |
 | 41H asset info | which one, 0 | a status, how many bytes, the layout (4), the size (4), the name's length (1), the name, their check |
 | 42H asset | which one, size, layout, bytes, a check of the command and the bytes | a status |
+| 43H log | how far the PC has read, how many bytes at most | a status, the first byte's position (4), how many (4), the bytes, the check of all but the status |
 
 A status is 0, or why not. libssusb says "corrupted data" for any that isn't 0.
 
@@ -103,7 +109,27 @@ byte that moved, so it gets the answer.
 A command refused for its address or its size is still in step: its data is counted and thrown away, and the answer comes
 as soon as the last byte does. Bytes that come while the console answers cut the answer: the PC isn't reading it.
 
-## 4. What may be written
+## 4. The program's log
+
+With the server open, the master's log lines and stdout's text wait in memory: 1 KB, or `pc_link_config_t`'s `log`. The PC
+asks for them with 43H, between other commands, and nothing of them goes out by itself, so what comes after a command is
+always its answer.
+
+- **The position** is a count of the log's bytes that only goes up. The PC sends the one after the last byte it has, 0 when it
+  has none, and that is what frees the ones before it: an answer that came damaged is asked for again with the same position.
+- The answer starts at that position, or at the oldest byte there is when the console doesn't have it (a PC that has just
+  come, or another program that counts from 0). The PC goes on from the position the answer says. `//?` A program that starts
+  again and has already logged more than the PC had read looks like the same one: what it logged up to there isn't seen.
+- **A line that finds no room is lost whole**, and the next one that goes in has `error: log overflow, lines lost: N` ahead of
+  it. A line of stdout is cut where the room ended, and counts as one. While a transfer goes by nothing is asked for, so the
+  buffer needs what the program logs meanwhile: 10 bits a byte, 64 KB take 12.5 seconds at 52,488 bits a second.
+- **A crash and the program's end** send what is left as text, a kilobyte at most, and a crash its own after it: no server
+  answers any more. So does `pc_link_close()`, at the log's own rate.
+- The slave's lines go out through its own SCI, as with no server.
+
+`janus reload` prints the log while it watches, and `janus log` does nothing else.
+
+## 5. What may be written
 
 Work RAM, sound memory and both VDPs' VRAM, at their cached or their cache-through address. Never under 06004000H (the
 vectors, the BIOS's work area, the stacks), never over the program that runs the server, which is all of high work RAM
@@ -112,7 +138,7 @@ own memory with `areas`. No register, and not color RAM, which takes no byte wri
 
 An upload is written as it comes: one that comes damaged has written what came. The PC knows, by the status.
 
-## 5. A program that is run
+## 6. A program that is run
 
 What lands on the program that runs waits in the staging buffer, and nothing of the running one is touched until all of
 it is there and its check is right. After the status has left the pin, the server calls the program's `replaced`, masks
@@ -124,7 +150,7 @@ The new program finds the VDPs' registers and memories, sound memory and low wor
 Janus sets the chips and clears the VDPs' memories at its start, as from the disc. One with sections in low work RAM
 (`LOW_WORK_RAM`) reads them from its disc, so it runs only with its disc in the drive.
 
-## 6. An asset sent again
+## 7. An asset sent again
 
 A program registers the assets it can take again (`pc_link_assets_set()`), each with a **layout**: a CRC-32 of the header
 the program was compiled with for that asset, which has its sizes, its counts and where each part is

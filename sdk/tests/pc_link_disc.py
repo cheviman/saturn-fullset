@@ -2,8 +2,8 @@
 """
 Name:         pc_link_disc.py
 Description:  The PC link (#1076) on the native emulator: this program is the PC. It writes memory, runs a program and reads
-              back what that one wrote, damages what goes by, and says which rates each way of receiving keeps up with
-Version:      0.1.0
+              back what that one wrote and logged (#1080), damages what goes by, and says which rates each way of receiving keeps up with
+Version:      0.2.0
 Created:      27-12-2026
 Modified:     27-12-2026
 Author:       Sebastian Toyos
@@ -28,13 +28,14 @@ import time
 
 import framecheck
 
-DOWNLOAD, UPLOAD, EXECUTE, INFO = 1, 2, 6, 0x40
+DOWNLOAD, UPLOAD, EXECUTE, INFO, LOG_READ = 1, 2, 6, 0x40, 0x43
 OK, CHECK, LINE, ADDRESS = 0, 1, 2, 3
 PROGRAM = 0x06004000
 VRAM = 0x25E40000
 # tests/pc_link_guest/main.c's
 REQUEST, REQUEST_MAGIC = 0x00200000, 0x50434C4B
 COUNTER, BLOCK, BLOCK_SIZE = 0x00200100, 0x00200200, 0x2000
+LOG_SIZE = 0x1000
 POLL, WIDE, LOG, RETURN = 1, 2, 4, 8
 FRAMES = 10000000
 # The server gives a command up 2 seconds after the last byte; the PC waits for more than that of the emulator's time
@@ -42,6 +43,9 @@ WAIT = 120.0
 
 CLOCK, CLOCK_WIDE = 26874100, 28636400
 failures = []
+
+
+TRIES = 8	# tools/janus/link.c's 4 for each of two transfers
 
 
 def check(ok, name, why=""):
@@ -169,6 +173,18 @@ class Server:
 			raise Silence("a download's check")
 		return reply[:-1]
 
+	def log(self, position, room=2048):
+		"""The log's next bytes, and the position after them."""
+		self.send(struct.pack(">BII", LOG_READ, position, room))
+		head = self.take(9)
+		first, count = struct.unpack(">II", head[1:])
+		if head[0] != OK or count > room:
+			raise Silence("not a LOG: " + head.hex())
+		reply = self.take(count + 1)
+		if crc(head[1:] + reply[:-1]) != reply[-1]:
+			raise Silence("a LOG's check")
+		return reply[:-1], first + count
+
 
 def rate_near(clock, divisor):
 	return clock // (128 * divisor)
@@ -189,6 +205,92 @@ def counts(server):
 	"""How far the slave of tests/pc_link_guest counts between two reads."""
 	first = server.download(COUNTER, 4)
 	return struct.unpack(">I", server.download(COUNTER, 4))[0] - struct.unpack(">I", first)[0]
+
+
+def log_lines(text):
+	"""The numbers of tests/pc_link_guest's two lines a frame, in their order, and what is neither."""
+	numbers, others = {"error: a line of the log ": [], "a line of stdout ": []}, []
+	for line in text.decode("latin-1").split("\n")[:-1]:
+		name = next((n for n in numbers if line.startswith(n) and line[len(n):].isdigit()), None)
+		if name:
+			numbers[name].append(int(line[len(name):]))
+		else:
+			others.append(line)
+	return list(numbers.values()), others
+
+
+def whole(numbers):
+	"""Every frame's from the first to the last, none twice."""
+	return bool(numbers) and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+
+
+def log(server):
+	"""tests/pc_link_guest is logging: its lines beside transfers, and what is said when they are more than its buffer."""
+	data = noise(2048, 5)
+
+	def rest(at):
+		text = b""
+		while True:
+			piece, at = server.log(at)
+			text += piece
+			if len(piece) < 1024:
+				return text, at
+
+	def asked(ask):
+		"""What needs no line of the log: asked for again when the command lost a character."""
+		for _ in range(TRIES - 1):
+			try:
+				return ask()
+			except Silence:
+				server.drain(2.5)
+		return ask()
+
+	# What it logged until now, while nobody asked, is more than the buffer.
+	at = asked(lambda: rest(0))[1]
+	text, clean, lost = b"", 0, 0
+	while clean < 8 and lost < TRIES:
+		# 2 KB are 0.4 s of line, and two lines a frame 1.2 KB of log: asked for between a transfer and the next. The
+		# buffer has room for three times that, as this PC's own delays are time of the emulator's too.
+		try:
+			status = server.upload(VRAM, data)
+			piece, at = rest(at)
+			text += piece
+			down = server.download(VRAM, len(data))
+			piece, at = rest(at)
+			text += piece
+		except Silence:
+			# A command that lost a character: no answer (docs/pc-link.md, section 3).
+			status = LINE
+			server.drain(2.5)
+		if status == LINE:
+			# This program's V-blank-in and its slave take over a character's time now and then: said, and sent again, as
+			# tools/janus/link.c does. 2 seconds of quiet went by, more than the log's bytes hold.
+			lost += 1
+			text, clean, at = b"", 0, asked(lambda: rest(at))[1]
+			continue
+		if status != OK or down != data:
+			break
+		clean += 1
+	# From its first whole line: stdout's goes in a character at a time, and may have been asked for in the middle.
+	(lines, printed), others = log_lines(text[text.find(b"\n") + 1:])
+	check(clean == 8, "transfers beside two lines a frame come right, or it is said: %d sent again" % lost, status)
+	check(whole(lines) and whole(printed) and len(lines) > 60 and not others,
+		"and no line is lost: %d of the log, %d of stdout" % (len(lines), len(printed)), others[:3])
+
+	# An answer that came damaged is asked for again.
+	again = asked(lambda: server.log(at))[0]
+	check(len(again) > 0 and asked(lambda: server.log(at))[0].startswith(again), "the same lines come again until the PC has them")
+
+	# Control: more than the buffer holds while the line is busy with something else.
+	asked(lambda: server.download(VRAM, 0x8000))
+	text = b""
+	for _ in range(8):
+		piece, at = asked(lambda: server.log(at))
+		text += piece
+	(lines, printed), others = log_lines(text)
+	gaps = sum(b - a - 1 for part in (lines, printed) for a, b in zip(part, part[1:]))
+	said = sum(int(o.rsplit(" ", 1)[1]) for o in others if o.startswith("error: log overflow, lines lost: "))
+	check(not whole(lines) and gaps > 0 and gaps <= said, "control: 32 KB in one go lose lines, and the log says how many", (gaps, said, others[:4]))
 
 
 def protocol(server, program, sample):
@@ -233,9 +335,15 @@ def protocol(server, program, sample):
 
 	rate = program_start(server, program, seed + 2, 52488, LOG)
 	check(rate != 0 and server.download(BLOCK, BLOCK_SIZE) == noise(BLOCK_SIZE, seed + 2), "it runs again, over itself")
-	check(server.drain(1.0) == b"", "its log and stdout don't go out on the line")
+	check(server.drain(1.0) == b"", "its log and stdout don't go out by themselves")
+	log(server)
 
-	check(server.upload(PROGRAM, sample, EXECUTE) == OK, "the sample runs again")
+	# The program there still logs: one that comes damaged is sent again, as in log().
+	status = LINE
+	for _ in range(TRIES):
+		if status == LINE:
+			status = server.upload(PROGRAM, sample, EXECUTE)
+	check(status == OK, "the sample runs again", status)
 	server.ready()
 	check(counts(server) == 0, "and the slave of the one before is stopped", counts(server))
 

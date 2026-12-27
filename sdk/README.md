@@ -3349,7 +3349,9 @@ python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
 `pc_link.h` (#1076) is a server for a PC on the other end of the master's SCI: the PC reads and writes memory and runs a
 program, with ssshell or anything else over libssusb. `samples/pc_link` is a disc that only waits for it.
 [`../docs/pc-link.md`](../docs/pc-link.md) is the protocol, the rates with their error, and what may be written. The log
-and stdout aren't sent while the server is open.
+and stdout don't go out by themselves while the server is open: they wait in memory and the PC asks for them (#1080),
+which `janus reload` does as it watches and `janus log --port COM5 --speed 52488` does alone. A program that logs much gives
+them a buffer, `pc_link_config_t`'s `log`.
 
 With it, an asset changes on a program that is running (#28): `saturn_add_asset(... RELOAD)` makes its data writable,
 `pc_link_assets_set()` registers it, and `pc_link_asset_changed()` tells the program to put it in VRAM again

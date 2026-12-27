@@ -78,4 +78,7 @@ add_source_control(size_unread "asset refused" "core->size != asset->size" "fals
 add_source_control(cancel_ignored "asset cancelled" "core->reason = status;
 		core->state = PC_LINK_STATE_DISCARD;" "")
 add_source_control(parts_packed asset "from += whole;" "from += size;")
+add_source_control(log_stays log "core->place++;
+		core->check = __pc_link_check(core->check, *byte);" "core->place++;")
+add_source_control(log_position log "start(core->entry, core->size, &first)" "start(first, core->size, &first)")
 add_source_control(rate_far divisor "RATE_ERROR_MAX		282UL" "RATE_ERROR_MAX		1000UL")

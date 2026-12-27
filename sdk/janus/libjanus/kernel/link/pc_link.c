@@ -82,6 +82,8 @@ static uint8_t _level_before;
 static cpu_intc_ihr_t _eri_before;
 static cpu_intc_ihr_t _rxi_before;
 
+static const pc_link_text_t _text = { __cpu_sci_tx_taken_start, __cpu_sci_tx_taken_byte };
+
 // Since when no character has come: the count of them, and cpu_perf's.
 static uint32_t _quiet_received;
 static uint32_t _quiet_start;
@@ -229,7 +231,7 @@ _kept_heap_update(void)
 }
 
 static void
-_kept_set(void)
+_kept_set(const pc_link_area_t *log)
 {
 	_kept_heap_update();
 	_core.kept_count = KEPT_LWRAM_HEAP + 1;
@@ -244,12 +246,24 @@ _kept_set(void)
 		    _address_of(*sys_start.stack));
 	}
 
+	_kept_add(_address_of(log->address), _address_of(log->address) + log->size);
+
 	// Past high work RAM's program start too: an EXECUTE may not land on what it is staged in.
 	if (_core.staging_size != 0) {
 		_core.kept[_core.kept_count].start = _core.staging;
 		_core.kept[_core.kept_count].end = _core.staging + _core.staging_size + PC_LINK_STAGING_RUN_SIZE;
 		_core.kept_count++;
 	}
+}
+
+static bool
+_in_work_ram(const pc_link_area_t *area)
+{
+	const uint32_t start = _address_of(area->address);
+	const bool high = (start >= PROGRAM_START) && (start < HWRAM_END) && (area->size <= (HWRAM_END - start));
+	const bool low = (start >= LWRAM_START) && (start < LWRAM_END) && (area->size <= (LWRAM_END - start));
+
+	return (high || low);
 }
 
 static bool
@@ -263,10 +277,8 @@ _staging_set(const pc_link_area_t *staging)
 	}
 
 	const uint32_t start = _address_of(staging->address);
-	const bool high = (start >= PROGRAM_START) && (start < HWRAM_END) && (staging->size <= (HWRAM_END - start));
-	const bool low = (start >= LWRAM_START) && (start < LWRAM_END) && (staging->size <= (LWRAM_END - start));
 
-	if (((start & 3) != 0) || (!high && !low) || (staging->size <= PC_LINK_STAGING_RUN_SIZE)) {
+	if (((start & 3) != 0) || !_in_work_ram(staging) || (staging->size <= PC_LINK_STAGING_RUN_SIZE)) {
 		return false;
 	}
 
@@ -334,13 +346,18 @@ pc_link_open(const pc_link_config_t *config)
 		return PC_LINK_ERROR_STAGING;
 	}
 
+	if ((config->log.size != 0) && !_in_work_ram(&config->log)) {
+		return PC_LINK_ERROR_LOG;
+	}
+
 	_core.own.start = PROGRAM_START;
 	_core.own.end = HWRAM_END;
 	_core.areas = config->areas;
 	_core.areas_count = (config->areas == NULL) ? 0 : config->areas_count;
 	_core.assets = _assets;
 	_core.assets_count = _assets_count;
-	_kept_set();
+	_core.text = &_text;
+	_kept_set(&config->log);
 	__pc_link_core_init(&_core);
 
 	_receive = config->receive;
@@ -351,8 +368,8 @@ pc_link_open(const pc_link_config_t *config)
 	}
 	_quiet_restart();
 
-	// The log's last lines at their rate, and no more of them.
-	__cpu_sci_tx_take();
+	// The log's last lines at their rate, and the next ones when the PC asks for them.
+	__cpu_sci_tx_take((char *)config->log.address, config->log.size);
 
 	const uint8_t mask = cpu_intc_mask_get();
 

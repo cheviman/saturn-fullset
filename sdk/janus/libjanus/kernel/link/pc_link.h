@@ -12,9 +12,11 @@
  *    the protocol: the commands, what each answers and how the line gets back in step.
  *
  *    The SCI is one line, and what the PC reads after a command is the command's answer: a character of a log in the
- *    middle would be taken for it. So while the server is open the log's lines (sys/log.h) and stdout's text aren't
- *    sent. log_output_set()'s function still gets the lines, for the screen. A crash's text does go out, at the
- *    server's rate: nothing else runs after a crash.
+ *    middle would be taken for it. So while the server is open the master's log lines (sys/log.h) and stdout's text wait
+ *    in memory, and the PC asks for them (#1080): `janus reload` does, and prints them. A line that finds no room is
+ *    lost, and the log says how many were. What the PC never asked for goes out as text when the server is closed, and so
+ *    does a crash's text, at the server's rate, after the log's last kilobyte: nothing else runs after a crash. The
+ *    slave's lines are on its own SCI, as with no server.
  *
  *    What it writes. The PC says the addresses and the sizes, so each is checked before a byte is written. A block
  *    goes to work RAM, to either VDP's VRAM or to sound memory, never over the running program, its heap, its stacks or
@@ -103,6 +105,10 @@ typedef struct pc_link_config {
 	const pc_link_area_t *areas;
 	/// How many.
 	uint32_t areas_count;
+	/// Where the log's lines and stdout's text wait for the PC to ask: work RAM, nothing else's while the server is open.
+	/// Its bytes rounded down to a power of two are used. None, or fewer than 1024: 1024 of Janus's own, 1 second of a line
+	/// a frame of 17 characters. While an asset goes by none is asked for: 64 KB take 12.5 seconds at 52488 bit/s.
+	pc_link_area_t log;
 	/// Called by pc_link_poll() before this program is replaced by the one the PC sent, for what only the program knows
 	/// how to stop; NULL for nothing. What Janus started it stops itself.
 	void (*replaced)(uint32_t address);
@@ -117,7 +123,9 @@ typedef enum pc_link_result {
 	/// The staging buffer isn't 4 bytes aligned, isn't whole in work RAM, or is too small to be of use.
 	PC_LINK_ERROR_STAGING = 2,
 	/// Called on the slave.
-	PC_LINK_ERROR_CPU     = 3
+	PC_LINK_ERROR_CPU     = 3,
+	/// The log's buffer isn't whole in work RAM.
+	PC_LINK_ERROR_LOG     = 4
 } pc_link_result_t;
 
 /// @brief What has happened on the line since pc_link_open().
@@ -157,7 +165,8 @@ typedef struct pc_link_asset {
 ///
 /// @details After the resolution is set: the rate comes from the CPU's clock, which the 320 and the 352 modes change. A
 /// program that goes from one to the other closes the server first and opens it again after: a character's interrupt
-/// while the boot ROM changes the clock may leave the CPU in the ROM.
+/// while the boot ROM changes the clock may leave the CPU in the ROM. The boot ROM uses the SCI in bup_init() too, so
+/// that goes before.
 /// It takes the FRT's overflow interrupt for cpu_perf (cpu/perf.h) when nothing has it, to know how long the line has
 /// been quiet.
 ///

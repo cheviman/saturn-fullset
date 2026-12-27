@@ -11,5 +11,6 @@
 #define JANUS_RELOAD_H
 
 int cmd_reload(const char *root, int argc, char **argv);
+int cmd_log(const char *root, int argc, char **argv);
 
 #endif

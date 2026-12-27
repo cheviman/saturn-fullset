@@ -38,6 +38,7 @@ extern uint8_t *pc_link_host_at(uint32_t address);
 #define PC_LINK_COMMAND_INFO		0x40
 #define PC_LINK_COMMAND_ASSET_INFO	0x41
 #define PC_LINK_COMMAND_ASSET		0x42
+#define PC_LINK_COMMAND_LOG		0x43
 
 // A command's bytes, then an address and a size, high byte first, and for EXECUTE and ASSET a word more.
 #define PC_LINK_HEADER_SHORT		9
@@ -62,13 +63,21 @@ extern uint8_t *pc_link_host_at(uint32_t address);
 #define PC_LINK_REPLY_MAX		(2 + 8 + 1 + PC_LINK_NAME_MAX + 1)
 
 // Areas nothing the PC sends may land on, as addresses with the partition's bits off, beside the running program's high
-// work RAM: in low work RAM its heap, its sections, both CPUs' stacks and main's; and the staging buffer.
-#define PC_LINK_KEPT_MAX		6
+// work RAM: in low work RAM its heap, its sections, both CPUs' stacks and main's, and the log's bytes; and the staging
+// buffer.
+#define PC_LINK_KEPT_MAX		7
 
 typedef struct pc_link_range {
 	uint32_t start;
 	uint32_t end;
 } pc_link_range_t;
+
+// Where LOG's bytes are, by position: a count of them that only goes up. cpu_sci_tx.c's, or a test's own.
+typedef struct pc_link_text {
+	// The PC has what is before position. How many bytes the answer has, room at most, and the first one's position.
+	uint32_t (*start)(uint32_t position, uint32_t room, uint32_t *first);
+	uint8_t (*byte)(uint32_t position);
+} pc_link_text_t;
 
 typedef enum pc_link_state {
 	PC_LINK_STATE_IDLE,	// the next byte is a command
@@ -93,6 +102,7 @@ typedef struct pc_link_core {
 	uint32_t areas_count;
 	const pc_link_asset_t * const *assets;
 	uint32_t assets_count;
+	const pc_link_text_t *text;
 
 	pc_link_state_t state;
 	uint8_t command;
@@ -106,7 +116,7 @@ typedef struct pc_link_core {
 	uint32_t left;		// of the data, or of what is thrown away
 	uint8_t *place;		// where the next byte goes, or comes from
 	uint32_t piece;		// until the place changes
-	uint32_t next;		// the address of the piece after this one
+	uint32_t next;		// the address of the piece after this one, or LOG's next position
 
 	// What is staged of an EXECUTE; 0 bytes for none.
 	uint32_t staged_address;
@@ -116,6 +126,7 @@ typedef struct pc_link_core {
 	uint8_t reply[PC_LINK_REPLY_MAX];
 	uint8_t reply_count;
 	uint8_t reply_at;
+	bool check_follows;	// after the reply and left bytes of data, their check
 
 	uint32_t received;	// every character, so that the loop sees when the line is quiet
 	pc_link_counts_t counts;
