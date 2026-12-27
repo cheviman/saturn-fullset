@@ -79,9 +79,9 @@ typedef struct {
 // one of its animations the scene is read at; NULL reads it as it stands, its morph targets at the weights the file gives.
 int gltf_read(const char *path, GltfPose *pose, Gltf *out);
 
-// The path of a file a URI names, relative to the folder base_dir, its %XX resolved, in memory the caller frees; NULL
-// with no memory.
-char *gltf_uri_path(const char *base_dir, const char *uri);
+// The path of a file a URI names, relative to the folder base_dir, its %XX resolved, in memory the caller frees; NULL with
+// why, to go before the URI, with no memory and for a network share's or a device's path.
+char *gltf_uri_path(const char *base_dir, const char *uri, const char **why);
 
 // Frees what gltf_read allocated, also after a failure.
 void gltf_free(Gltf *g);

@@ -1,0 +1,6 @@
+# The viewer sample's camera (sdk/samples/viewer/view.h) and a quarter of a turn of the model in front of it.
+distance 208
+height 0
+turn 0 90
+target 0 0 0
+fov 90 352

@@ -7,7 +7,7 @@
 # Version:      0.9.0
 # Created:      17-11-2026
 # Modified:     27-12-2026 (0.9.0: satmodel, off by default, #1049);
-#               26-12-2026 (0.8.3: satasset's mesh_frames.c, dae.c and xml.c, #1047);
+#               26-12-2026 (0.8.4: mesh_view.c and vdp1_quad.c, #1048; 0.8.3: satasset's mesh_frames.c, dae.c and xml.c, #1047);
 #               25-12-2026 (0.8.2: each program's name, version and author on Windows, #1036);
 #               24-12-2026 (0.8.1: satasset's mesh_levels.c, #1015; 0.8.0: janus's updater, its launcher and its download script, #43; 0.7.2: satasset's mesh_opt.c, #699, and lamps.c, #957; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
 #               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
@@ -88,7 +88,7 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # The models' files are apart, with the text and memory functions they share with the others: the model editor converts with
 # them too (#1049).
 set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
-	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
+	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/mesh_view.c asset/vdp1_quad.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
 	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
 list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}

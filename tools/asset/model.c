@@ -5,10 +5,11 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.14.0
+ *    Version:      0.15.0
  *    Created:      21-11-2026
- *    Modified:     27-12-2026 (0.14.0: the decisions beside the model, --decisions and --no-decisions, #1049)
- *                  27-12-2026 (0.13.0: the conversion as a function that gives the mesh it made, model_run, #1049)
+ *    Modified:     27-12-2026 (0.15.0: the decisions beside the model, --decisions and --no-decisions, #1049)
+ *                  27-12-2026 (0.14.0: the conversion as a function that gives the mesh it made, model_run, #1049)
+ *                  26-12-2026 (0.13.0: a model seen from a fixed side, --view and --fixed, #1048)
  *                  26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
  *                  24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
  *                  24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
@@ -27,7 +28,8 @@
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
  *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
- *                         [--frame-normals all|points|faces|none] [--decisions <file> | --no-decisions]
+ *                         [--frame-normals all|points|faces|none] [--view <file>] [--fixed]
+ *                         [--decisions <file> | --no-decisions]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -180,6 +182,11 @@
  *    dots: 2 r error / off, r the radius of the model's sphere, by which render_levels_pick has the size. The last one is drawn
  *    however far. A count that can't be reached is refused, saying the fewest faces the model can be left with.
  *
+ *           --view says where the model is seen from, in a file mesh_view.c describes. --fixed writes, for each frame, the faces
+ *           that are seen from there, in the order they are drawn in and lit (#1048):
+ *      const mesh_fixed_t <symbol>_fixed        what render_fixed_xform and render_frame_fixed_xform take
+ *    The mesh is written whole all the same: the lists name its faces, and render_mesh_xform draws it from anywhere else.
+ *    satasset prints each frame's faces, and the dots its list has other than the exact picture's.
  *    A model animated by its points (#1047). Every frame is a model with the same triangles: as many faces, of the same
  *    vertices of the file and materials, with the same texture coordinates and carried light. The first file that differs is
  *    refused, naming the face. What the model is made of but its points is the first frame's: the colours, the pictures, the
@@ -239,6 +246,8 @@
 #include "lamps.h"
 #include "mesh_doc.h"
 #include "mesh_frames.h"
+#include "mesh_view.h"
+#include "vdp1_quad.h"
 #include "mesh_levels.h"
 #include "mesh_opt.h"
 #include "model.h"
@@ -295,6 +304,9 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_ATTRIBUTE_BYTES 12
 #define MESH_TEXTURE_BYTES 4
 #define MESH_LAMP_TABLE_BYTES 36
+// mesh_fixed_face_t's and mesh_fixed_list_t's bytes.
+#define MESH_FIXED_FACE_BYTES 4
+#define MESH_FIXED_LIST_BYTES 8
 
 // CMDCTRL (ST-013-R3, appendix CMDCTRL p. 143, and Table 6.1 p. 71): JP bits 14-12 = 001 jump assign, the
 // link libmic3d's sort writes into CMDLINK; Comm bits 3-0 = 0100 the polygon draw command.
@@ -410,6 +422,14 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_FRAME_NORMALS_POINTS 1
 #define MESH_FRAME_NORMALS_FACES 2
 #define MESH_FRAME_NORMALS_ALL 3
+// The width of the disc that measures the model, whose field of view keeps --view's screen as far; and libmic3d's last far
+// level.
+#define MESH_VIEW_WIDTH 352.0
+#define MESH_VIEW_FAR_LEVEL_MAX 3
+// How much wider than --view's the range a mesh_fixed_t tells is, for the console's arithmetic: of the distance and the
+// height, a part of the farthest, and of the turn in degrees.
+#define MESH_FIXED_SLACK (1.0 / 256.0)
+#define MESH_FIXED_SLACK_TURN 0.35
 // The most frames: mesh_frames_t's count is a uint16_t.
 #define MESH_FRAMES_MAX 65535
 // How far one frame's texture coordinate may be from another's and be the same: a tool's sixth decimal.
@@ -557,6 +577,12 @@ typedef struct {
 	int32_t off;          // how far a coordinate comes back from the file's, at most
 } Frames;
 
+// A frame's list (#1048): its faces, and what each has in CMDCOLR.
+typedef struct {
+	MeshViewList list;
+	uint16_t *colors;
+} FixedList;
+
 typedef struct {
 	Vec3 *v;
 	int v_count, v_cap;
@@ -610,6 +636,14 @@ typedef struct {
 	int preview;          // model_run.h's: a face the VDP1 can't draw is marked and the conversion goes on
 	int *ring;            // the faces each one is made of, as mesh_opt.h says, for a caller that asks; or NULL
 	int ring_count;
+	FixedList *fixed;     // --fixed's lists, one a frame, or NULL
+	int fixed_count;
+	double fixed_range[2][2];    // of the distance and the height, with their slack
+	double fixed_turn[2];        // degrees, with its
+	MeshViewCost *views;         // --view's: what each frame costs the VDP1 from the place where it is most, or NULL
+	MeshViewCost *views_fixed;   // and its list there
+	MeshView view;
+	int32_t view_bound[4];       // a still model's sphere
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -2693,11 +2727,17 @@ frames_same(const Model *m, const char *first, const Model *n, const char *path)
 		const char *name_b = b->material >= 0 ? n->materials[b->material].name : "";
 		const char *what = a->count != b->count ? "number of corners" : strcmp(name_a, name_b) != 0 ? "material" : NULL;
 		int textured = a->material >= 0 && m->materials[a->material].picture >= 0;
+		// Two files can give one name to a material with a picture and to one without, whose faces' coordinates may be none.
+		if (!what && textured != (b->material >= 0 && n->materials[b->material].picture >= 0)) {
+			what = "picture or none";
+		}
 		for (int k = 0; !what && k < a->count; k++) {
 			if (numbered && a->vertices[k] != b->vertices[k]) {
 				what = "corners";
 			} else if (a->shade[k] != b->shade[k]) {
 				what = "light on its corners";
+			} else if (textured && (a->vts[k] < 0 || b->vts[k] < 0)) {
+				what = "set of texture coordinates";
 			} else if (textured) {
 				const Vec2 *s = &m->vt[a->vts[k]];
 				const Vec2 *t = &n->vt[b->vts[k]];
@@ -2917,6 +2957,162 @@ frame_vectors(const Model *m)
 	return m->point_count * (m->normals == 1 ? 2 : 1) + (m->frames.faces ? m->face_count : 0);
 }
 
+// A frame of the model as mesh_view.c takes it: what each face is drawn with, once for all of them, and the frame's points.
+static MeshViewFrame
+view_frame_new(const Model *m)
+{
+	uint16_t (*corners)[MESH_VIEW_CORNERS] = malloc((size_t)m->face_count * sizeof(*corners));
+	int *widths = (int *)malloc((size_t)m->face_count * sizeof(int));
+	uint8_t *lookups = (uint8_t *)malloc((size_t)m->face_count);
+	uint8_t *gourauds = (uint8_t *)malloc((size_t)m->face_count);
+	if (!corners || !widths || !lookups || !gourauds) {
+		die_memory();
+	}
+	for (int f = 0; f < m->face_count; f++) {
+		const Face *face = &m->faces[f];
+		memcpy(corners[f], face->corners, sizeof(corners[f]));
+		widths[f] = face->textured ? m->chars[face->slot].w : 0;
+		lookups[f] = face->textured && m->chars[face->slot].colors == MESH_COLORS_LOOKUP;
+		gourauds[f] = face->gouraud >= 0;
+	}
+	MeshViewFrame frame = { NULL, m->point_count, (const uint16_t (*)[MESH_VIEW_CORNERS])corners, widths, lookups, gourauds,
+		m->face_count };
+	return frame;
+}
+
+static void
+view_frame_free(MeshViewFrame *frame)
+{
+	free((void *)frame->corners);
+	free((void *)frame->widths);
+	free((void *)frame->lookups);
+	free((void *)frame->gourauds);
+}
+
+// Frame f's points in fix16, as the console works them out: into own, of m's points.
+static void
+frame_points(const Model *m, int f, int32_t *own)
+{
+	const int16_t *numbers = m->frames.points + (size_t)f * (size_t)m->point_count * 3;
+	for (int i = 0; i < m->point_count * 3; i++) {
+		own[i] = mesh_frames_unpack(&m->frames.scale, i % 3, numbers[i]);
+	}
+}
+
+// The model as it is seen from the view (#1048): a list a frame, and the range it is for. points are a still model's, or
+// NULL when it is animated.
+static int
+fixed_make(Model *m, const char *path, const MeshView *view, const char *view_path, const int32_t *points)
+{
+	int frames = points ? 1 : m->frame_count;
+	size_t all = (size_t)m->point_count * 3;
+	int32_t *own = (int32_t *)malloc(all * sizeof(int32_t));
+	int32_t *normals = (int32_t *)malloc((size_t)m->face_count * 3 * sizeof(int32_t));
+	m->fixed = (FixedList *)calloc((size_t)frames, sizeof(FixedList));
+	if (!own || !normals || !m->fixed) {
+		die_memory();
+	}
+	MeshViewFrame frame = view_frame_new(m);
+	frame.points = own;
+	int failed = 0;
+	long wrong = 0, picture = 0;
+	for (int f = 0; !failed && f < frames; f++) {
+		FixedList *fixed = &m->fixed[f];
+		if (points) {
+			memcpy(own, points, all * sizeof(int32_t));
+		} else {
+			frame_points(m, f, own);
+		}
+		m->fixed_count = f + 1;
+		failed = mesh_view_list(view, view_path, &frame, &fixed->list);
+		if (failed) {
+			break;
+		}
+		if (fixed->list.count == 0) {
+			fprintf(stderr, "satasset: %s: frame %d shows no face from %s's side\n", path, f, view_path);
+			failed = 1;
+			break;
+		}
+		Model of = m->frame_count > 0 ? frame_view(m, f) : *m;
+		polygon_normals_fix16(&of, own, normals);
+		fixed->colors = (uint16_t *)malloc((size_t)fixed->list.count * sizeof(uint16_t));
+		if (!fixed->colors) {
+			die_memory();
+		}
+		for (int i = 0; i < fixed->list.count; i++) {
+			int face = fixed->list.faces[i];
+			fixed->colors[i] = m->faces[face].textured ? m->faces[face].colr
+				: mesh_view_shade(view, normals + (size_t)face * 3, m->faces[face].colr);
+		}
+		const MeshViewList *list = &fixed->list;
+		printf("satasset: %s: frame %d from its side: %d faces of %d", path, f, list->count, m->face_count);
+		if (list->rings > 0) {
+			printf(", %d of them in rings, which no order draws right", list->rings);
+		}
+		printf(": %ld dots of %ld aren't the exact picture's, over %d places", list->wrong, list->picture, list->places);
+		if (list->wrong > 0) {
+			printf(", %ld at most, from distance %g, height %g and turn %g", list->worst.wrong, list->worst.distance,
+				list->worst.height, list->worst.turn);
+		}
+		printf("\n");
+		wrong += list->wrong;
+		picture += list->picture;
+	}
+	if (!failed) {
+		int faces = 0;
+		for (int f = 0; f < frames; f++) {
+			faces += m->fixed[f].list.count;
+		}
+		printf("satasset: %s: %d lists of %g faces, %d bytes: %.3f %% of the dots aren't the exact picture's\n", path, frames,
+			(double)faces / frames, faces * MESH_FIXED_FACE_BYTES + frames * MESH_FIXED_LIST_BYTES,
+			picture > 0 ? 100.0 * (double)wrong / (double)picture : 0.0);
+		double most = view->distance[1] > fabs(view->height[1]) ? view->distance[1] : fabs(view->height[1]);
+		double slack = most * MESH_FIXED_SLACK;
+		for (int k = 0; k < 2; k++) {
+			double way = k ? slack : -slack;
+			m->fixed_range[0][k] = view->distance[k] + way;
+			m->fixed_range[1][k] = view->height[k] + way;
+			m->fixed_turn[k] = view->turn[k] + (k ? MESH_FIXED_SLACK_TURN : -MESH_FIXED_SLACK_TURN);
+		}
+		if (m->fixed_range[0][0] < 0.0) {
+			m->fixed_range[0][0] = 0.0;
+		}
+		if (m->fixed_turn[1] - m->fixed_turn[0] > 360.0) {
+			m->fixed_turn[1] = m->fixed_turn[0] + 360.0;
+		}
+	}
+	view_frame_free(&frame);
+	free(own);
+	free(normals);
+	return failed;
+}
+
+// What each frame costs to draw from the view: from the place where it takes the VDP1 longest.
+static int
+views_make(Model *m, const MeshView *view, const char *view_path, const int32_t *points)
+{
+	int frames = points ? 1 : m->frame_count;
+	m->view = *view;
+	m->views = (MeshViewCost *)calloc((size_t)frames, sizeof(MeshViewCost));
+	m->views_fixed = (MeshViewCost *)calloc((size_t)frames, sizeof(MeshViewCost));
+	int32_t *own = (int32_t *)malloc((size_t)m->point_count * 3 * sizeof(int32_t));
+	if (!m->views || !m->views_fixed || !own) {
+		die_memory();
+	}
+	MeshViewFrame frame = view_frame_new(m);
+	frame.points = points ? points : own;
+	int failed = 0;
+	for (int f = 0; !failed && f < frames; f++) {
+		if (!points) {
+			frame_points(m, f, own);
+		}
+		failed = mesh_view_cost(view, view_path, &frame, &m->views[f], m->fixed ? &m->fixed[f].list : NULL, &m->views_fixed[f]);
+	}
+	view_frame_free(&frame);
+	free(own);
+	return failed;
+}
+
 // Says what the frames take.
 static void
 frames_report(const Model *m, const char *path)
@@ -3031,6 +3227,170 @@ write_frames_counts(const Model *m, FILE *f, const char *upper)
 	}
 }
 
+// The lists' fields but the lists themselves, as either output's initializer has them.
+static void
+print_fixed_range(const Model *m, FILE *f, const char *tab)
+{
+	static const char *const names[2] = { "distance", "height" };
+	fprintf(f, "%s.count = %d,\n", tab, m->fixed_count);
+	for (int k = 0; k < 2; k++) {
+		fprintf(f, "%s.%s = { %ld, %ld },\n", tab, names[k], (long)floor(m->fixed_range[k][0] * FIX16_ONE),
+			(long)ceil(m->fixed_range[k][1] * FIX16_ONE));
+	}
+	fprintf(f, "%s.turn = {", tab);
+	for (int k = 0; k < 2; k++) {
+		double turn = m->fixed_turn[k] / 180.0 * 3.14159265358979323846;
+		fprintf(f, "%s { %ld, %ld }", k ? "," : "", (long)floor(sin(turn) * FIX16_ONE + 0.5), (long)floor(cos(turn) * FIX16_ONE + 0.5));
+	}
+	fprintf(f, " },\n");
+	fprintf(f, "%s.wide = %s\n", tab, m->fixed_turn[1] - m->fixed_turn[0] >= 180.0 ? "true" : "false");
+}
+
+// The lists of a model seen from one side, in the C file.
+static void
+write_fixed(const Model *m, FILE *f, const char *symbol)
+{
+	if (!m->fixed) {
+		return;
+	}
+	for (int i = 0; i < m->fixed_count; i++) {
+		const FixedList *fixed = &m->fixed[i];
+		fprintf(f, "\n");
+		fprintf(f, "static const mesh_fixed_face_t %s_fixed_%d[%d] = {", symbol, i, fixed->list.count);
+		for (int k = 0; k < fixed->list.count; k++) {
+			fprintf(f, "%s{ %d, 0x%04X },", k % MESH_VALUES_PER_LINE == 0 ? "\n\t" : " ", fixed->list.faces[k],
+				(unsigned)fixed->colors[k]);
+		}
+		fprintf(f, "\n};\n");
+	}
+	fprintf(f, "\n");
+	fprintf(f, "static const mesh_fixed_list_t %s_fixed_lists[%d] = {\n", symbol, m->fixed_count);
+	for (int i = 0; i < m->fixed_count; i++) {
+		fprintf(f, "\t{ .faces = %s_fixed_%d, .count = %d },\n", symbol, i, m->fixed[i].list.count);
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "\n");
+	fprintf(f, "const mesh_fixed_t %s_fixed = {\n", symbol);
+	fprintf(f, "\t.lists = %s_fixed_lists,\n", symbol);
+	print_fixed_range(m, f, "\t");
+	fprintf(f, "};\n");
+}
+
+// And over a file of the disc: the faces of all the lists are one array of it, and the lists the program's, as they are
+// made of pointers.
+static void
+disc_fixed(const Model *m)
+{
+	if (!m->fixed) {
+		return;
+	}
+	disc_array("fixed_faces", "mesh_fixed_face_t", 0);
+	for (int i = 0; i < m->fixed_count; i++) {
+		for (int k = 0; k < m->fixed[i].list.count; k++) {
+			disc_value((uint32_t)m->fixed[i].list.faces[k], 2);
+			disc_value(m->fixed[i].colors[k], 2);
+		}
+	}
+}
+
+static void
+declare_fixed(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	if (!m->fixed) {
+		return;
+	}
+	fprintf(f, "\n");
+	fprintf(f, "/* The model's lists for the side it is seen from, over the file, for render_fixed_xform and\n");
+	fprintf(f, " * render_frame_fixed_xform: they go in lists, which stays while the model is drawn. */\n");
+	fprintf(f, "#define %s_FIXED_LISTS %d\n", upper, m->fixed_count);
+	fprintf(f, "static_assert(sizeof(mesh_fixed_face_t) == %d);\n", MESH_FIXED_FACE_BYTES);
+	fprintf(f, "static inline mesh_fixed_t %s_fixed(const void *file, mesh_fixed_list_t *lists) {\n", symbol);
+	fprintf(f, "\tstatic const uint16_t counts[%s_FIXED_LISTS] = {", upper);
+	for (int i = 0; i < m->fixed_count; i++) {
+		fprintf(f, "%s%d,", i % MESH_VALUES_PER_LINE == 0 ? "\n\t\t" : " ", m->fixed[i].list.count);
+	}
+	fprintf(f, "\n\t};\n");
+	fprintf(f, "\tconst mesh_fixed_face_t *faces = %s_fixed_faces(file);\n", symbol);
+	fprintf(f, "\tfor (uint32_t i = 0; i < %s_FIXED_LISTS; i++) {\n", upper);
+	fprintf(f, "\t\tlists[i].faces = faces;\n");
+	fprintf(f, "\t\tlists[i].count = counts[i];\n");
+	fprintf(f, "\t\tfaces += counts[i];\n");
+	fprintf(f, "\t}\n");
+	fprintf(f, "\tconst mesh_fixed_t fixed = {\n");
+	fprintf(f, "\t\t.lists = lists,\n");
+	print_fixed_range(m, f, "\t\t");
+	fprintf(f, "\t};\n");
+	fprintf(f, "\treturn fixed;\n");
+	fprintf(f, "}\n");
+}
+
+// What sdk/cost/model_cost.c, the disc that measures the model, takes of the view: only for a program that defines
+// SATASSET_VIEW, so no other holds a byte of it.
+static void
+write_view(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	if (!m->views) {
+		return;
+	}
+	int frames = m->frame_count > 0 ? m->frame_count : 1;
+	// libmic3d's far plane: the screen's distance times 2 to the level, 0 to 3 (render.c, _far_update)
+	double far = 0.0;
+	for (int i = 0; i < frames; i++) {
+		const MeshViewCost *cost = &m->views[i];
+		const int32_t *bound = m->frame_count > 0 ? m->frames.bounds[i] : m->view_bound;
+		double away = 0.0;
+		for (int k = 0; k < 3; k++) {
+			double d = bound[k] / FIX16_ONE - cost->eye[k];
+			away += d * d;
+		}
+		away = sqrt(away) + bound[3] / FIX16_ONE;
+		far = away > far ? away : far;
+	}
+	int level = 0;
+	while (level < MESH_VIEW_FAR_LEVEL_MAX && m->view.screen * (1 << level) < far) {
+		level++;
+	}
+	fprintf(f, "\n");
+	fprintf(f, "#ifdef SATASSET_VIEW\n");
+	fprintf(f, "/* The view, for the disc that measures the model: each frame's eye and the point it looks at, in fix16, where\n");
+	fprintf(f, " * it takes the VDP1 longest; and the commands, the dots walked and the cycles there, drawn the usual way and\n");
+	fprintf(f, " * from its list (0 without one). */\n");
+	fprintf(f, "#define %s_VIEW_FRAMES %d\n", upper, frames);
+	fprintf(f, "#define %s_VIEW_FIXED %d\n", upper, m->fixed ? 1 : 0);
+	fprintf(f, "#define %s_VIEW_ANGLE %d\n", upper,
+		(int)floor(atan(MESH_VIEW_WIDTH / 2.0 / m->view.screen) / 3.14159265358979323846 * 65536.0 + 0.5));
+	fprintf(f, "#define %s_VIEW_FAR_LEVEL %d\n", upper, level);
+	fprintf(f, "#define %s_VIEW_LIGHTS %d\n", upper, m->view.light_count);
+	fprintf(f, "static const int32_t %s_view_lights[%s_VIEW_LIGHTS + 1][6] = {\n", symbol, upper);
+	for (int i = 0; i < m->view.light_count; i++) {
+		const MeshViewLight *light = &m->view.lights[i];
+		fprintf(f, "\t{ %ld, %ld, %ld, %d, %d, %d },\n", (long)light->dir[0], (long)light->dir[1], (long)light->dir[2],
+			light->color[0], light->color[1], light->color[2]);
+	}
+	fprintf(f, "\t{ 0 }\n};\n");
+	fprintf(f, "static const int32_t %s_view_places[%s_VIEW_FRAMES][6] = {\n", symbol, upper);
+	for (int i = 0; i < frames; i++) {
+		fprintf(f, "\t{");
+		for (int k = 0; k < 6; k++) {
+			double value = k < 3 ? m->views[i].eye[k] : m->views[i].target[k - 3];
+			fprintf(f, "%s %ld", k ? "," : "", (long)floor(value * FIX16_ONE + 0.5));
+		}
+		fprintf(f, " },\n");
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "static const uint32_t %s_view_costs[%s_VIEW_FRAMES][2][3] = {\n", symbol, upper);
+	for (int i = 0; i < frames; i++) {
+		fprintf(f, "\t{");
+		for (int k = 0; k < 2; k++) {
+			const MeshViewCost *cost = k ? &m->views_fixed[i] : &m->views[i];
+			fprintf(f, "%s { %d, %ld, %ld }", k ? "," : "", cost->faces, cost->dots, (long)(cost->time / VDP1_QUAD_CYCLE));
+		}
+		fprintf(f, " },\n");
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "#endif\n");
+}
+
 static const char *
 polygons_size(const Model *m)
 {
@@ -3090,6 +3450,14 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 		fprintf(f, " * first, so tlist_mesh_place takes %s_LEVELS_POLYGONS attributes. */\n", upper);
 		fprintf(f, "extern const mesh_levels_t %s_levels;\n", symbol);
 	}
+	if (m->fixed) {
+		fprintf(f, "\n");
+		fprintf(f, "/* The faces that are seen from the side the model is seen from, back to front and lit, a list a frame: for\n");
+		fprintf(f, " * %s. mesh_fixed_camera_test says whether the camera is there. */\n",
+			m->frame_count > 0 ? "render_frame_fixed_xform" : "render_fixed_xform");
+		fprintf(f, "extern const mesh_fixed_t %s_fixed;\n", symbol);
+	}
+	write_view(m, f, symbol, upper);
 	if (m->gouraud_count > 0) {
 		fprintf(f, "\n");
 		fprintf(f, "/* The light the faces carry: the program copies the tables to VDP1 VRAM and gives gst_set where, before it draws\n");
@@ -3387,6 +3755,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 			disc_value(lookup_word(m, k), MESH_CHAR_WORD);
 		}
 	}
+	disc_fixed(m);
 
 	FILE *f = open_or_fail(out_h);
 	if (!f) {
@@ -3447,6 +3816,8 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	if (m->level_count > 0) {
 		declare_levels(m, f, symbol, upper);
 	}
+	declare_fixed(m, f, symbol, upper);
+	write_view(m, f, symbol, upper);
 	fprintf(f, "\n");
 	fprintf(f, "#endif\n");
 	return close_or_fail(f, out_h) || disc_write(out);
@@ -3663,6 +4034,7 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	if (m->level_count > 0) {
 		write_levels(m, f, symbol, upper, normals != NULL);
 	}
+	write_fixed(m, f, symbol);
 	if (m->gouraud_count > 0) {
 		fprintf(f, "\n");
 		fprintf(f, "const vdp1_gouraud_table_t %s_gourauds[%s_GOURAUDS] = {\n", symbol, upper);
@@ -3767,6 +4139,13 @@ model_free(Model *m)
 	free(m->frames.bounds);
 	free(m->ring);
 	free(m->doc_v);
+	for (int i = 0; i < m->fixed_count; i++) {
+		free(m->fixed[i].list.faces);
+		free(m->fixed[i].colors);
+	}
+	free(m->fixed);
+	free(m->views);
+	free(m->views_fixed);
 }
 
 // Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
@@ -4251,6 +4630,8 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	int animation_frames = 0;
 	int frame_bits = 0;
 	int frame_normals = -1;
+	const char *view_path = NULL;
+	int fixed = 0;
 	for (int i = 6; i < argc; i++) {
 		// The option, for the message: i moves past its arguments.
 		const char *option = argv[i];
@@ -4326,6 +4707,12 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			} else if ((frame_normals = frame_normals_of(argv[++i])) < 0) {
 				why = "is all, points, faces or none";
 			}
+		} else if (strcmp(argv[i], "--view") == 0 && i + 1 < argc) {
+			why = view_path ? "is given once" : NULL;
+			view_path = argv[++i];
+		} else if (strcmp(argv[i], "--fixed") == 0) {
+			why = fixed ? "is given once" : NULL;
+			fixed = 1;
 		} else if (strcmp(argv[i], optimize_materials.option) == 0 && i + 2 < argc) {
 			why = option_material(&optimize_materials, argv[i + 1], optimize_of(argv[i + 2]), no_optimize);
 			i += 2;
@@ -4343,7 +4730,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
 			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0
-			|| strcmp(argv[i], "--decisions") == 0) {
+			|| strcmp(argv[i], "--decisions") == 0 || strcmp(argv[i], "--view") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
@@ -4352,6 +4739,10 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			option = "--level-error";
 			why = "is for the levels --level-faces makes";
 		}
+		if (!why && i + 1 >= argc && fixed && (!view_path || level_faces_count > 0)) {
+			option = "--fixed";
+			why = !view_path ? "is for the side --view says" : "is of the whole model: its levels have faces of their own";
+		}
 		if (!why && i + 1 >= argc) {
 			why = frame_options_check(&option, input, frame_files > 1, animation, animation_frames > 0,
 				frame_bits > 0 ? "--frame-bits" : frame_normals >= 0 ? "--frame-normals" : NULL,
@@ -4359,7 +4750,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--decisions <file> | --no-decisions]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -4508,6 +4899,13 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			bound_fix16(points, m.levels[l].points, m.levels[l].bound);
 		}
 		failed = levels_sizes(&m, input, level_error >= 0.0 ? level_error : MESH_LEVEL_ERROR);
+	}
+	if (!failed && view_path) {
+		MeshView view;
+		add_dep(&m, view_path);
+		memcpy(m.view_bound, bound, sizeof(m.view_bound));
+		failed = mesh_view_read(view_path, &view) || (fixed && fixed_make(&m, input, &view, view_path, points))
+			|| views_make(&m, &view, view_path, points);
 	}
 	long vram = (long)characters_words(&m) * MESH_CHAR_WORD + (long)m.gouraud_count * MESH_GOURAUD_BYTES;
 	if (!failed && vram > MESH_VDP1_VRAM_SIZE) {

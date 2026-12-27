@@ -1,0 +1,8 @@
+# The side the walker sample sees the robot from when it draws it from its list (#1048): view.h's camera, over the part of its
+# way round the robot from the front to 60 degrees, and main.c's light. tools/asset/mesh_view.c says the lines.
+distance 120
+height 40 72
+turn 0 60
+target 0 30 0
+fov 90 352
+light 0.48 -0.6 -0.64 24 23 20

@@ -15,6 +15,7 @@
 
 #include "internal.h"
 #include "cull.h"
+#include "frames.h"
 #include "render.h"
 
 // What a normal's number is worth, in fix16: 64 or 16384 to one (satasset's mesh_frames.c).
@@ -83,6 +84,12 @@ render_between_xform(const mesh_frames_t *frames, uint32_t from, uint32_t to, fi
 
 	_frame_make(frames, from, to, part, _normals_read(), vectors, &mesh);
 	__render_mesh_draw(&mesh, world_matrix);
+}
+
+void
+__frame_points_make(const mesh_frames_t *frames, uint32_t frame, fix16_vec3_t *vectors, mesh_t *mesh)
+{
+	_frame_make(frames, frame, frame, 0, 0, vectors, mesh);
 }
 
 // All of mesh but its sphere.

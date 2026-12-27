@@ -198,10 +198,12 @@ come on top of this (the SDK milestone's issues).
 
    The walker (#1047) is a model animated by its points: a robot's walk that `make_model.py` writes as eight COLLADA files,
    a frame each, and `saturn_add_asset(... FORMAT mesh FRAMES ...)` makes one model of. The pad's Left and Right take the
-   camera round it, Up and Down raise and lower it, B draws the eight frames alone, with none between them, and START stops
+   camera round it, Up and Down raise and lower it, B draws the eight frames alone, with none between them, A draws them from
+   the lists satasset made for the side of `walk.view` (#1048) while the camera is there, and START stops
    and starts the walk. `walker.py` checks that the files are the script's and that each command of the list is a face of
-   the robot, from the points the script gives, stopped at the first file and at a moment between two; its control asks for
-   another file's:
+   the robot, from the points the script gives, stopped at the first file and at a moment between two; that the robot from
+   its list is the same picture but for a dot in 20, and with the camera out of that side the usual commands. Its control
+   asks for another file's:
 
    ```
    py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue
@@ -1483,6 +1485,25 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce.cue --build build/sdk
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
+   ```
+
+   A model that is always seen from the same side (#1048) can have its faces, their order and their light worked out by the
+   converter: `VIEW` names a file with the camera's distance, height and turn round the model's Y axis, each a value or a
+   range, its field of view and up to three lights (`samples/walker/walk.view`; `tools/asset/mesh_view.c` says the lines), and
+   `FIXED` writes for each frame the faces that show from anywhere in it, back to front and lit, in `<symbol>_fixed`.
+   `render_fixed_xform` draws a still model from it and `render_frame_fixed_xform` an animated one: the points go to the
+   screen and nothing is culled, sorted or lit. `mesh_fixed_camera_test` says whether the camera is in the range, and a
+   debug Janus stops on its assert when it isn't. satasset says for each frame how many dots of the pictures from the
+   range aren't the nearest face's: where faces cover each other in a ring no order is right. A wide range costs commands,
+   because a face that shows from one end is drawn from the other too: what the lists save is the SH-2s' time, and the VDP1's
+   only in a narrow one ("What a model costs", below). `mic3d_fixed` asks about 6,480 cameras, in the range and out of it,
+   with the model moved and turned in the world, and `fixed.py` works the answers out again from `walk.view`; its control
+   asks for a range 10 degrees on. The refused disc draws from 4 degrees past the end and must stop on the assert:
+
+   ```
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed.cue
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed.cue --control
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed_refused.cue --refused
    ```
 
    A model can be animated by its points (#1047): the same faces, and each frame's points and normals, from a file a frame
@@ -4124,6 +4145,40 @@ median of three passes, their spread, the work and the memory, and the files. Th
 and `bench.py --record <dump>` prints them. The native's own limits are printed with every table: the SCU DSP takes no
 time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misses at once aren't charged
 (cheviman/saturn-chevoz#227).
+
+### What a model costs
+
+A game's own model is measured with a disc of its own (#1048, #1050), which `saturn_add_model_cost()` makes from the model's
+file, the words `saturn_add_asset` takes for a mesh, and a view that says where it is seen from:
+
+```cmake
+saturn_add_model_cost(cost_runner runner.gltf ANIMATION run FRAME_NORMALS faces VIEW runner.view FIXED)
+```
+
+[`cost/model_cost.c`](cost/model_cost.c) draws each frame from the place of the view where satasset says it takes the VDP1
+longest, and times the master SH-2, the slave and the VDP1's drawing, the median of three: libmic3d's usual way on the master
+alone and on both SH-2s, and from the model's lists with `FIXED`. It takes off what a list with no model costs, and compares
+the pictures dot by dot. The disc shows its tables, the worst frame of each column marked, so on a console a photo has them;
+`tests/model_cost.py` reads them on the native beside satasset's estimate, whose commands must be the disc's, frame by frame:
+
+```
+cmake --build build/sdk --target cost_walker_disc cost_viewer_disc
+py sdk/tests/model_cost.py build/sdk/tests/model_cost/cost_walker.cue
+py sdk/tests/model_cost.py build/sdk/tests/model_cost/cost_walker.cue --control
+```
+
+The walker sample's robot, 72 faces and 8 frames, from 0 to 60 degrees and 32 units of height (27-12-2026); each figure is
+its worst frame's:
+
+| Drawn | Commands | Master | Slave | VDP1, native | VDP1, console | Dots not the usual way's |
+|---|---:|---:|---:|---:|---:|---:|
+| the usual way, the master alone | 38 | 1.609 ms | | 0.672 ms | not measured | |
+| the usual way, both SH-2s | 38 | 1.356 ms | 0.648 ms | 0.672 ms | not measured | 0 |
+| from its lists, the master alone | 51 | 1.144 ms | | 0.974 ms | not measured | 37 to 206 a frame, 1.2 to 6.9 % |
+
+The lists take the master 29 % less and the VDP1 45 % more: they have 40 to 51 faces where the camera sees 35 to 38. The dots
+that differ are mostly the usual way's own, which sorts a face by its middle: against the nearest face of each dot, satasset
+counts 0.37 % of the lists' wrong, 37 dots in the worst picture.
 
 ### The order of the functions
 
