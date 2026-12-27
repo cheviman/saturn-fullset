@@ -3,9 +3,10 @@
  *    Description:  The SH-2 write error probe's cases (#364): the harness that runs each case with its own VBR and SR,
  *                  the handlers that record what the CPU stacked and read the target's memory back, and the writes:
  *                  a longword write alone, in a delay slot, and each followed by a second write four bytes on.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      05-12-2026
- *    Modified:     08-12-2026 (0.3.0: a label at each case's first access, _at, for main.c's rule; no code changed)
+ *    Modified:     26-12-2026 (0.4.0: the cases of cheviman/saturn-chevoz#221-#223, the record keeps R3, and
+ *                  wr_reads and wr_writes for the FRT), 08-12-2026 (0.3.0: a label at each case's first access, _at, for main.c's rule; no code changed)
  *    Author:       Sebastian Toyos
  *
  *    The harness is sh2_exceptions' (#161, cases.sx 0.4.0: _exc_run, _exc_resume, the handlers, _exc_common,
@@ -43,6 +44,7 @@ _wr_rec:
 	.long	0			/* mem[0]: the readback address's first longword */
 	.long	0			/* mem[1] */
 	.long	0			/* mem[2] */
+	.long	0			/* R3, what a read loaded (0.4.0) */
 
 /* _wr_args: set by main.c before each row. */
 	.align	2
@@ -207,6 +209,7 @@ _wr_common:
 	sub	r15,r0
 	mov.l	r0,@(12,r1)
 	mov.l	r6,@(16,r1)
+	mov.l	r3,@(32,r1)
 	mov.l	3f,r2
 	jmp	@r2
 	nop
@@ -222,6 +225,7 @@ _wr_none:
 	mov.l	1f,r1
 	READBACK
 	mov.l	r6,@(16,r1)
+	mov.l	r3,@(32,r1)
 	mov.l	2f,r0
 	mov.l	r0,@r1
 	mov	#0,r0
@@ -362,3 +366,156 @@ _case_lw_then_aligned_at:
 	mov.l	r2,@r1
 	mov.l	r3,@r4
 	NONE
+
+/* 0.4.0. The accesses alone, for cheviman/saturn-chevoz#221 and #222: a word write, and reads into R3 (R3 holds the
+ * second value before them, so a read that loads nothing shows it). */
+	.global	_case_ww
+_case_ww:
+	.global	_case_ww_at
+_case_ww_at:
+	mov.w	r2,@r1
+	NONE
+
+	.global	_case_rl
+_case_rl:
+	mov.l	@r1,r3
+	NONE
+
+	.global	_case_rw
+_case_rw:
+	mov.w	@r1,r3
+	NONE
+
+	.global	_case_rb
+_case_rb:
+	mov.b	@r1,r3
+	NONE
+
+/* cheviman/saturn-chevoz#223: the late address error's unmeasured cases, each with the faulting access first in its
+ * fetch longword (h0, A1 clear) and second (h1). R1 = the misaligned address, R2 and R3 the values, R7 is made the
+ * aligned longword after R1's, which the access that follows uses. Four instructions come before the access after
+ * .align 2 (4 bytes), five for h1. */
+	.macro	LATE name, odd
+	.align	2
+	.global	_\name
+_\name:
+	mov	r1,r7
+	mov	#-4,r0
+	and	r0,r7
+	add	#SECOND_OFFSET,r7
+	.if	\odd
+	nop
+	.endif
+	.global	_\name\()_at
+_\name\()_at:
+	.endm
+
+/* The next instruction reads. */
+	.macro	LATE_RD name, odd
+	LATE	\name, \odd
+	mov.l	r2,@r1
+	mov.l	@r7,r3
+	NONE
+	.endm
+/* The next instruction is a PC-relative read. */
+	.macro	LATE_PC name, odd
+	LATE	\name, \odd
+	mov.l	r2,@r1
+	mov.l	.Lpc_\name,r3
+	NONE
+	.align	2
+.Lpc_\name:
+	.long	0x12345678
+	.endm
+/* The next is a branch whose delay slot makes the access. */
+	.macro	LATE_BR name, odd
+	LATE	\name, \odd
+	mov.l	r2,@r1
+	bra	.Lbr_\name
+	mov.l	r3,@r7
+	nop
+.Lbr_\name:
+	NONE
+	.endm
+/* A word write, then an access. */
+	.macro	LATE_WW name, odd
+	LATE	\name, \odd
+	mov.w	r2,@r1
+	mov.l	r3,@r7
+	NONE
+	.endm
+/* A module write (R1 = a byte of a word or longword register), then an access to work RAM. */
+	.macro	LATE_MW name, odd
+	.align	2
+	.global	_\name
+_\name:
+	mov.l	.Lmw_\name,r7
+	mov.l	@r7,r7
+	nop
+	nop
+	.if	\odd
+	nop
+	.endif
+	.global	_\name\()_at
+_\name\()_at:
+	mov.b	r2,@r1
+	mov.l	r3,@r7
+	NONE
+	.align	2
+.Lmw_\name:
+	.long	_wr_after
+	.endm
+/* The access in a BRA's delay slot, the branch's target the instruction right after the slot, which makes none:
+ * with the slot at A1 clear (h0) the target is in the slot's own longword. */
+	.macro	LATE_SL name, odd
+	.align	2
+	.global	_\name
+_\name:
+	.if	\odd == 0
+	nop
+	.endif
+	bra	.Lsl_\name
+	.global	_\name\()_at
+_\name\()_at:
+	mov.l	r2,@r1
+.Lsl_\name:
+	NONE
+	.endm
+
+	LATE_RD	case_rd0, 0
+	LATE_RD	case_rd1, 1
+	LATE_PC	case_pc0, 0
+	LATE_PC	case_pc1, 1
+	LATE_BR	case_br0, 0
+	LATE_BR	case_br1, 1
+	LATE_WW	case_wn0, 0
+	LATE_WW	case_wn1, 1
+	LATE_MW	case_mw0, 0
+	LATE_MW	case_mw1, 1
+	LATE_SL	case_sl0, 0
+	LATE_SL	case_sl1, 1
+
+/* cheviman/saturn-chevoz#222's bus time: void wr_reads(uint32_t rounds, const void *a) and wr_writes, 16 accesses a
+ * round. */
+	.align	4
+	.global	_wr_reads
+_wr_reads:
+1:	.rept	16
+	mov.l	@r5,r0
+	.endr
+	dt	r4
+	bf	1b
+	rts
+	nop
+
+	.align	4
+	.global	_wr_writes
+_wr_writes:
+1:	.rept	16
+	mov.l	r6,@r5
+	.endr
+	dt	r4
+	bf	1b
+	rts
+	nop
+

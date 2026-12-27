@@ -3,9 +3,9 @@
 Name:         mult_timing.py
 Description:  Runs the multiplier's timing disc (sdk/tests/mult_timing, #954) on the native and checks each figure
               against what the native charges; or prints a console's record.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     26-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/mult_timing.py build/sdk [--control]       # with the target mult_timing_disc built
@@ -38,16 +38,39 @@ DISC = "tests/mult_timing/mult_timing.cue"
 FRAMES = 1500
 DONE_LINE = "mult_timing: done"
 CYCLES_PER_TICK = 8
-# A figure is of whole ticks: one each way of its two runs, 8 cycles over 16,000 multiplications, and its control's.
-TOLERANCE = 0.005
+# A figure is of two runs and its control's: a refresh or a tick's phase can fall in one and not the other (0.2.0's
+# 56 loops on the native: the widest was 0.006 of a cycle).
+TOLERANCE = 0.01
 
-ROWS = ("mac.l", "mac.l at 4n+2", "mac.l, sts", "dmuls.l", "dmuls.l, sts")
-STS = (0, 0, 1, 0, 1)
+ROWS = ("mac.l", "mac.l at 4n+2", "mac.l, sts", "dmuls.l", "dmuls.l, sts", "muls.w", "muls.w, sts", "mulu.w, sts",
+	"mul.l", "mul.l, sts", "mac.w", "mac.w, sts", "mac.l, sts mach", "dmuls.l, sts mach")
+STS = (0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1)
+# The rows 0.1.0 had: what the native charges them is checked. The others are printed, their controls checked.
+JUDGED = 5
 MULT = 4.0
 # The share of each row's MAC.L at 4n + 2, by gap. With none after it the last of the eight is there and the BF/S
 # follows it, which the native doesn't charge: 3 of 8.
 MISPLACED = ((3 / 8, 0, 1 / 2, 0), (1 / 2, 1, 1 / 2, 1), (0, 1 / 2, 0, 1 / 2), (0, 0, 0, 0), (0, 0, 0, 0))
 CONTROL_MULT = 2.0
+
+
+def print_extra(h, word):
+	"""The load-use and division figures (0.2.0): cycles a unit."""
+	for kind, name in enumerate(("load, use", "load, x, use", "load, no use")):
+		figures = []
+		for align in range(h["LU_ALIGNS"]):
+			at = h["W_LU"] + (kind * h["LU_ALIGNS"] + align) * 2
+			cycles = (word(at + 1) - word(at)) * CYCLES_PER_TICK - (7 + align) * word(h["W_ITERATIONS"])
+			figures.append(cycles / (word(h["W_ITERATIONS"]) * h["UNITS"]))
+		print(f"{name:14}" + "".join(f"{c:8.3f}" for c in figures) + "   (+0, +2)")
+	for kind, name in enumerate(("32/32", "64/32", "overflow")):
+		for which, label in ((h["T_KERNEL"], name), (h["T_CONTROL"], "  control")):
+			figures = []
+			for gap in range(h["DIV_GAPS"]):
+				at = h["W_DIV"] + (kind * h["DIV_GAPS"] + gap) * h["TICKS_WORDS"] + which
+				cycles = (word(at + 1) - word(at)) * CYCLES_PER_TICK - 4 * h["DIV_ITERATIONS"]
+				figures.append(cycles / (h["DIV_ITERATIONS"] * h["DIV_UNITS"]))
+			print(f"{label:14}" + "".join(f"{c:8.3f}" for c in figures) + "   (0, 8, 20, 48 NOPs)")
 
 
 def main():
@@ -93,11 +116,14 @@ def main():
 			costs.append(1 + (ticks("T_KERNEL") - ticks("T_CONTROL")) / units)
 			controls.append((ticks("T_CONTROL") - frame) / units)
 			bad_controls += abs(controls[-1] - (1 + gap + STS[row])) > TOLERANCE
-			expected = CONTROL_MULT if args.control else MULT + MISPLACED[row][gap]
-			bad += abs(costs[-1] - expected) > TOLERANCE
+			if row < JUDGED:
+				expected = CONTROL_MULT if args.control else MULT + MISPLACED[row][gap]
+				bad += abs(costs[-1] - expected) > TOLERANCE
 		print(f"{name:14}" + "".join(f"{c:8.3f}" for c in costs) + "   " + "".join(f"{c:8.3f}" for c in controls))
 
 	figures = len(ROWS) * h["GAPS"]
+	judged = JUDGED * h["GAPS"]
+	print_extra(h, word)
 	if bad_controls:
 		print(f"FAIL: {bad_controls} of {figures} control rows don't take their instructions' states")
 		return 1
@@ -105,9 +131,9 @@ def main():
 	if args.record:
 		return 0
 	if args.control:
-		print(f"CONTROL {'OK' if bad == figures else 'FAILED'}: {bad} of {figures} figures fail against 2 cycles")
-		return 0 if bad == figures else 1
-	print(f"{'FAIL' if bad else 'PASS'}: {figures - bad} of {figures} are what the native charges")
+		print(f"CONTROL {'OK' if bad == judged else 'FAILED'}: {bad} of {judged} figures fail against 2 cycles")
+		return 0 if bad == judged else 1
+	print(f"{'FAIL' if bad else 'PASS'}: {judged - bad} of {judged} are what the native charges")
 	return 1 if bad else 0
 
 

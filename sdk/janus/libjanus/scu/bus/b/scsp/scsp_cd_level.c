@@ -24,8 +24,9 @@
  *
  *    The 1.0 the absolute value needs has to come from somewhere, and COEF only multiplies: it is a word the DSP reads
  *    from sound memory into MEMS once, with a first program of its own, and keeps. The manual gives MEMS as written by the
- *    CPU too (p. 107), which would do without that program. //? The native emulator doesn't take that write, and the
- *    console hasn't been asked.
+ *    CPU too (p. 107), which would do without that program. The native takes that write since cheviman/saturn-chevoz#337
+ *    (MEMS 64 words from E00H: the lower address of a MEMS's two holds its bits 7-0, the higher bits 23-8). //? The
+ *    console hasn't been asked, so the program stays.
  */
 
 #include <stdbool.h>

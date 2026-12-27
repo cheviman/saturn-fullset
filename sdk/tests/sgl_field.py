@@ -3,14 +3,14 @@
 Name:         sgl_field.py
 Description:  A field's length in the modes slInitSystem leaves (#269), on the native emulator: builds
               sdk/tests/sgl_field, runs its three discs and checks the samples and the cycles each one counts
-Version:      0.2.0
+Version:      0.3.0
 Created:      23-12-2026
-Modified:     23-12-2026 (0.2.0: the console's figures, 262.5 lines a field in TV_704x480)
+Modified:     26-12-2026 (0.3.0: the native gives 262.5 lines too, no known fault left, cheviman/saturn-chevoz#334),
+              23-12-2026 (0.2.0: the console's figures, 262.5 lines a field in TV_704x480)
 Author:       Sebastian Toyos
 
 What is checked is the console's answer (a US Model 2 with the SAROO, 23-12-2026, a photo of each disc), within WINDOW:
-263 lines a field in TV_320x224 and 262.5 in TV_704x480, which is interlaced. The native gives 263 there too: a known
-fault, cheviman/saturn-chevoz#334, told apart from any other answer. The control, 352 dots on the 320 family's clock,
+263 lines a field in TV_320x224 and 262.5 in TV_704x480, which is interlaced. The control, 352 dots on the 320 family's clock,
 must read 1820 / 1708 of the samples; it ran on the native only.
 
     py sdk/tests/sgl_field.py <repository's build of the sdk> [--keep <folder>] [the emulator's options]
@@ -46,7 +46,7 @@ DISCS = {
 	"control": (SAMPLES * CYCLES_352 / CYCLES_320, CYCLES_352),
 }
 # Disc: what a known fault of the native reads instead, and its issue
-KNOWN = {"704": ((SAMPLES, CYCLES_352), "cheviman/saturn-chevoz#334")}
+KNOWN = {}
 
 
 def near(values, wanted):

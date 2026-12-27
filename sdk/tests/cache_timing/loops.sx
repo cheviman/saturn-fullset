@@ -3,9 +3,9 @@
  *    Description:  The cache timing disc's kernels (#227): DT, 8 loads or stores each followed by 0 to 3 NOPs, BF/S
  *                  and its slot, whose states with no contention come from the SH7604 manual, so what an access adds
  *                  is what is left.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -88,3 +88,28 @@ _\name:
 	KERNEL_BEGIN ct_kernel_store_g3
 	STORES	3
 	KERNEL_END
+
+	/* 0.3.0: cheviman/saturn-fullset#399's flag loop, its top 16 + off bytes past a line's start. R4 = rounds,
+	 * R5 = the flag, which holds 0, so the first BF is never taken. */
+	.macro	FLAG_LOOP name, off
+	.align	4
+	.global	_\name
+_\name:
+	mov	#0,r1
+	.rept	7 + \off / 2
+	nop
+	.endr
+1:	mov.l	@r5,r0
+	tst	r0,r0
+	bf	2f
+	add	#1,r1
+	cmp/hs	r4,r1
+	bf	1b
+2:	rts
+	nop
+	.endm
+
+	FLAG_LOOP	ct_flag_loop_0, 0
+	FLAG_LOOP	ct_flag_loop_4, 4
+	FLAG_LOOP	ct_flag_loop_8, 8
+	FLAG_LOOP	ct_flag_loop_12, 12

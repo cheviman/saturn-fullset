@@ -2,9 +2,9 @@
  *    Name:         loops.sx
  *    Description:  The multiplier's timing disc's kernels (#954): eight MAC.L or DMULS.L a loop with 0 to 3 other
  *                  instructions after each, and the same loops with a NOP in their place.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -16,21 +16,21 @@
 
 	.text
 
-	.macro	KERNEL name, gap, sts, odd, op:vararg
+	.macro	KERNEL name, gap, sts, odd, rewind, op:vararg
 	.align	4
 	.global	_\name
 _\name:
 	mov.l	@r5,r1
 	mov.l	@r6,r2
-	add	#MT_REWIND,r5
-	add	#MT_REWIND,r6
+	add	#\rewind,r5
+	add	#\rewind,r6
 	clrmac
 	mov	#0,r3
 	nop
 	nop
 1:	dt	r4
-	add	#-MT_REWIND,r5
-	add	#-MT_REWIND,r6
+	add	#-\rewind,r5
+	add	#-\rewind,r6
 	nop
 	.if	\odd
 	nop
@@ -40,8 +40,11 @@ _\name:
 	.rept	\gap
 	add	#1,r3
 	.endr
-	.if	\sts
+	.if	\sts == 1
 	sts	macl,r0
+	.endif
+	.if	\sts == 2
+	sts	mach,r0
 	.endif
 	.endr
 	bf/s	1b
@@ -50,19 +53,126 @@ _\name:
 	nop
 	.endm
 
-	.macro	ROW name, sts, odd, op:vararg
-	KERNEL	\name\()_0, 0, \sts, \odd, \op
-	KERNEL	\name\()_1, 1, \sts, \odd, \op
-	KERNEL	\name\()_2, 2, \sts, \odd, \op
-	KERNEL	\name\()_3, 3, \sts, \odd, \op
-	KERNEL	\name\()_nop_0, 0, \sts, \odd, nop
-	KERNEL	\name\()_nop_1, 1, \sts, \odd, nop
-	KERNEL	\name\()_nop_2, 2, \sts, \odd, nop
-	KERNEL	\name\()_nop_3, 3, \sts, \odd, nop
+	.macro	ROW name, sts, odd, rewind, op:vararg
+	KERNEL	\name\()_0, 0, \sts, \odd, \rewind, \op
+	KERNEL	\name\()_1, 1, \sts, \odd, \rewind, \op
+	KERNEL	\name\()_2, 2, \sts, \odd, \rewind, \op
+	KERNEL	\name\()_3, 3, \sts, \odd, \rewind, \op
+	KERNEL	\name\()_nop_0, 0, \sts, \odd, \rewind, nop
+	KERNEL	\name\()_nop_1, 1, \sts, \odd, \rewind, nop
+	KERNEL	\name\()_nop_2, 2, \sts, \odd, \rewind, nop
+	KERNEL	\name\()_nop_3, 3, \sts, \odd, \rewind, nop
 	.endm
 
-	ROW	mt_mac, 0, 0, mac.l @r5+,@r6+
-	ROW	mt_mac_odd, 0, 1, mac.l @r5+,@r6+
-	ROW	mt_mac_sts, 1, 0, mac.l @r5+,@r6+
-	ROW	mt_dmuls, 0, 0, dmuls.l r1,r2
-	ROW	mt_dmuls_sts, 1, 0, dmuls.l r1,r2
+	ROW	mt_mac, 0, 0, MT_REWIND, mac.l @r5+,@r6+
+	ROW	mt_mac_odd, 0, 1, MT_REWIND, mac.l @r5+,@r6+
+	ROW	mt_mac_sts, 1, 0, MT_REWIND, mac.l @r5+,@r6+
+	ROW	mt_dmuls, 0, 0, MT_REWIND, dmuls.l r1,r2
+	ROW	mt_dmuls_sts, 1, 0, MT_REWIND, dmuls.l r1,r2
+	ROW	mt_muls, 0, 0, MT_REWIND, muls.w r1,r2
+	ROW	mt_muls_sts, 1, 0, MT_REWIND, muls.w r1,r2
+	ROW	mt_mulu_sts, 1, 0, MT_REWIND, mulu.w r1,r2
+	ROW	mt_mull, 0, 0, MT_REWIND, mul.l r1,r2
+	ROW	mt_mull_sts, 1, 0, MT_REWIND, mul.l r1,r2
+	ROW	mt_macw, 0, 0, MT_REWIND_W, mac.w @r5+,@r6+
+	ROW	mt_macw_sts, 1, 0, MT_REWIND_W, mac.w @r5+,@r6+
+	ROW	mt_mac_sth, 2, 0, MT_REWIND, mac.l @r5+,@r6+
+	ROW	mt_dmuls_sth, 2, 0, MT_REWIND, dmuls.l r1,r2
+
+	/* The load-use kernels: void f(uint32_t iterations, const int32_t *a). */
+	.macro	LOAD_USE name, kind, odd
+	.align	4
+	.global	_\name
+_\name:
+	mov	#0,r3
+	nop
+	nop
+	nop
+1:	dt	r4
+	nop
+	nop
+	nop
+	.if	\odd
+	nop
+	.endif
+	.rept	MT_UNITS
+	mov.l	@r5,r1
+	/* ADD and not TST: the user must leave T, which the loop's DT set for BF/S. */
+	.if	\kind == MT_LU_USE
+	add	r1,r3
+	.endif
+	.if	\kind == MT_LU_GAP
+	add	#1,r2
+	add	r1,r3
+	.endif
+	.if	\kind == MT_LU_NONE
+	add	r2,r3
+	.endif
+	.endr
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+	LOAD_USE	mt_lu_use_0, MT_LU_USE, 0
+	LOAD_USE	mt_lu_use_2, MT_LU_USE, 1
+	LOAD_USE	mt_lu_gap_0, MT_LU_GAP, 0
+	LOAD_USE	mt_lu_gap_2, MT_LU_GAP, 1
+	LOAD_USE	mt_lu_none_0, MT_LU_NONE, 0
+	LOAD_USE	mt_lu_none_2, MT_LU_NONE, 1
+
+	/* The division kernels: void f(uint32_t iterations, uint32_t divisor, uint32_t dividend). R7 is the division
+	 * unit's base (H'FFFFFF00: DVSR +0, DVDNT +4, DVDNTH +10H, DVDNTL +14H; SH7604 manual 10.2). */
+	.macro	DIV name, kind, gap, control
+	.align	4
+	.global	_\name
+_\name:
+	mov	#-1,r7
+	shll8	r7
+	mov.l	r5,@r7
+	mov	#0,r2
+1:	dt	r4
+	.rept	MT_DIV_UNITS
+	.if	\control
+	.if	\kind == MT_DIV64
+	mov.l	r5,@r7
+	.endif
+	mov.l	r5,@r7
+	.else
+	.if	\kind == MT_DIV64
+	mov.l	r2,@(16,r7)
+	mov.l	r6,@(20,r7)
+	.else
+	mov.l	r6,@(4,r7)
+	.endif
+	.endif
+	.rept	\gap
+	nop
+	.endr
+	.if	\control
+	mov.l	@r7,r0
+	.else
+	mov.l	@(20,r7),r0
+	.endif
+	.endr
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+	.macro	DIVS name, kind
+	DIV	\name\()_0, \kind, MT_DIV_GAP0, 0
+	DIV	\name\()_1, \kind, MT_DIV_GAP1, 0
+	DIV	\name\()_2, \kind, MT_DIV_GAP2, 0
+	DIV	\name\()_3, \kind, MT_DIV_GAP3, 0
+	DIV	\name\()_ctl_0, \kind, MT_DIV_GAP0, 1
+	DIV	\name\()_ctl_1, \kind, MT_DIV_GAP1, 1
+	DIV	\name\()_ctl_2, \kind, MT_DIV_GAP2, 1
+	DIV	\name\()_ctl_3, \kind, MT_DIV_GAP3, 1
+	.endm
+
+	DIVS	mt_div32, MT_DIV32
+	DIVS	mt_div64, MT_DIV64
+	DIVS	mt_divovf, MT_DIVOVF

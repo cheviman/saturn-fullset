@@ -4,9 +4,10 @@ Name:         sound_ca.py
 Description:  Builds sdk/tests/sound_ca, the CA probe (#403), runs its two discs in the native emulator and reads
               what the 68000 read: how many reads of CA, right after a slot that played is keyed on again, still give
               the last play's value, beside a slot that never played. --build-only leaves the disc for the console.
-Version:      0.3.0
+Version:      0.3.1
 Created:      05-12-2026
-Modified:     23-12-2026 (0.3.0: CA after a write to MSLC, #990),
+Modified:     26-12-2026 (0.3.1: the native's first read after MSLC changes is the old slot's,
+              cheviman/saturn-chevoz#332), 23-12-2026 (0.3.0: CA after a write to MSLC, #990),
               16-12-2026 (0.2.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.1: the tree's Janus, buildtree.janus_args, #622), 08-12-2026 (0.2.0)
 Author:       Sebastian Toyos
@@ -41,7 +42,7 @@ stale CA when there is one.
 0.3.0 (#990): the disc also writes MSLC with another playing slot, 48 times, and reads $408 at once: the read from which
 CA is the new slot's. The console's sound driver lost the music's slots when a third was fed, as if it weren't at once;
 the console's answer (23-12-2026): the first read gives the old slot's in the 48, and the second, 0.29 samples later,
-the new one's. The native's is the new slot's from read 0, and the model's disc
+the new one's. The native's is the same (cheviman/saturn-chevoz#332), and the model's disc
 gives the old one for its first 4 reads, which the check must find.
 
     py sdk/tests/sound_ca.py <repository's build of the sdk> [--build-only] [--keep <folder>] [--frames N]
@@ -77,8 +78,9 @@ MODEL_STALE = 4
 # (#403), and the CA of the slot replayed after its release, read before its key on with its release over (#517).
 CONSOLE_STALE = 0
 CONSOLE_CA_RELEASED = 0
-# The read from which CA is the new slot's after a write to MSLC, on the native. The console's is 1 (#990).
-NATIVE_MSLC_READS = 0
+# The read from which CA is the new slot's after a write to MSLC, on the native, as the console's (#990,
+# cheviman/saturn-chevoz#332).
+NATIVE_MSLC_READS = 1
 
 
 class Record:

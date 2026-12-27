@@ -1,0 +1,52 @@
+/*
+ *    Name:         loops.sx
+ *    Description:  The backup RAM timing disc's kernels (cheviman/saturn-chevoz#188)
+ *    Version:      0.1.0
+ *    Created:      26-12-2026
+ *    Modified:     26-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void kernel(uint32_t iterations, volatile void *addr, uint32_t value): R4 iterations (at least 1), R5 the
+ *    address, R6 the byte to write. An iteration is the body, DT and BF/S with its NOP.
+ */
+
+.text
+
+.macro KERNEL name
+.align 4
+.global \name
+.type \name, @function
+\name:
+1:
+.endm
+
+.macro END name
+	dt r4
+	bf/s 1b
+	nop
+	rts
+	nop
+.size \name, .-\name
+.endm
+
+/* 8 reads. */
+KERNEL _bt_read
+.rept 8
+	mov.b @r5, r0
+.endr
+END _bt_read
+
+/* 8 writes back to back. */
+KERNEL _bt_write
+.rept 8
+	mov.b r6, @r5
+.endr
+END _bt_write
+
+/* 1 write and 48 NOPs: a write with the bus free. */
+KERNEL _bt_write_spaced
+	mov.b r6, @r5
+.rept 48
+	nop
+.endr
+END _bt_write_spaced
