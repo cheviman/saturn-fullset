@@ -140,6 +140,43 @@ fade_out(void)
 It uses the VDP2's colour offset, so it costs a few register writes a frame, whatever is on the screen. `fade_stop`
 takes the offset off again.
 
+## A screen split at a line
+
+Water, a status bar, a screen in two halves: from a line down, the VDP2's registers have other values.
+
+```c
+#include <vdp2/split.h>
+
+void
+frame_show(uint16_t water_line, fix16_t back_x)
+{
+	// The whole picture
+	vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG1, back_x);
+
+	// The water: NBG0's palettes 512 colours further on, and NBG1 a little to a side
+	vdp2_split_begin(water_line);
+	vdp2_cram_offset_set(VDP2_SCRN_NBG0, VDP2_CRAM_ADDR(512));
+	vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG1, back_x + FIX16(5));
+	vdp2_split_end();
+
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+```
+
+The split goes with the frame's registers: it shows with its picture, stays while the picture stays, and a frame that asks
+for none has none. A frame has up to four, from the top down, each on top of the one before.
+
+- **Set the whole picture first and its splits after.** A split keeps the registers its calls changed.
+- **It changes registers, not memory.** The water's palettes are in colour RAM from the start, beside the others. Under the
+  line, scroll with `vdp2_scrn_scroll_x_set`: `plane_scroll_set` also writes map cells, which are the whole picture's.
+- **Few registers.** They are written in the blank before the line, 428 cycles at 320 dots. On the native the first goes
+  165 cycles after the interrupt, eight end at 247 and sixteen at 336; past 22 the last ones are late.
+- **Timer 0 is the split's** from the first one on: a program with splits doesn't use `scu_timer_t0_set`.
+- **In libgame2d** draw the maps, then give the split, then `endFrame`; both frame syncs take it.
+
+Which registers a console takes at once, and which at the next line, isn't measured yet.
+
 ## The screens every game needs
 
 ```c

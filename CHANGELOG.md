@@ -13,6 +13,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A screen split at a line** (`vdp2/split.h`, #1097). The VDP2 calls between `vdp2_split_begin(line)` and
+  `vdp2_split_end()` are for that line and the ones under it: other palettes, scroll, colour offset or screens shown, for
+  water or a status bar. The split is part of the frame: it shows with its picture, stays in every field of it, and is gone
+  in a frame that asks for none. Up to four in a frame. `samples/split` shows it, and the 2D layer's guide has its limits.
 - **libcodec: sound effects kept as QOA** (`codec/qoa_pool.h`, #1096). Effects stay in work RAM or in a cartridge, a fifth of
   their samples, and `codec_qoa_pool_play()` decodes them into a pool of sound RAM as they play; one that is still there
   plays again with nothing to decode. Several start at the same sample, a slot that gets ahead finds silence and never an

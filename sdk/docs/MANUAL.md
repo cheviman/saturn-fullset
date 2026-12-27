@@ -93,6 +93,7 @@ whether a console has shown it.
 | [`palette`](../samples/palette/README.md) | pictures of 16 and of 256 colours |
 | [`tga`](../samples/tga/README.md) | a TGA file read by the program |
 | [`fade`](../samples/fade/README.md) | a sprite that fades into the background |
+| [`split`](../samples/split/README.md) | water and a status bar: other colours and scroll from a line down |
 | [`notices`](../samples/notices/README.md) | the screens for a missing cartridge, a disc that can't be read, a full memory |
 | [`blend`](../samples/blend/README.md) | blending by the CPU in the frame buffer |
 | **3D** | |

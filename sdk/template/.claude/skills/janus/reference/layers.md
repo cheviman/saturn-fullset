@@ -44,6 +44,36 @@ being the folder `.mcp.json`'s command is in.
   (`cpu/job.h`), memory zones, timing (`cpu/perf.h`).
 - **Missing in a layer?** That is an issue even when the layer below has it ([issues.md](issues.md)).
 
+## Water and a status bar
+
+`<vdp2/split.h>`: the VDP2 calls between `vdp2_split_begin(line)` and `vdp2_split_end()` are for that line and the ones
+under it. Give them after the whole picture's registers and before `vdp2_sync()` (or libgame2d's `endFrame()`), in every
+frame that has them:
+
+```c
+// Water from water_line down: the palettes loaded 512 colours further on, and the back moved to a side
+vdp2_split_begin(water_line);
+vdp2_cram_offset_set(VDP2_SCRN_NBG0, VDP2_CRAM_ADDR(512));
+vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG1, back_x + FIX16(5));
+vdp2_split_end();
+
+// A status bar from line 200 down: one plane, still, at the map's row that holds it
+vdp2_split_begin(200);
+vdp2_cram_offset_set(VDP2_SCRN_NBG0, VDP2_CRAM_ADDR(0));
+vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0);
+vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG0, FIX16(0));
+vdp2_scrn_scroll_y_set(VDP2_SCRN_NBG0, FIX16(BAR_ROW * 8 - 200));
+vdp2_split_end();
+```
+
+- From the top down, four at most, each on top of the one before: the bar takes the water off. When the water is at the
+  bar's line or under it, don't give the water.
+- With no second set of palettes, a colour offset does it: `vdp2_scrn_coff_set(screen, VDP2_SCRN_COFF_B)` under the line,
+  with offset A at 0 for the whole picture. That is the way in libgame2d, which places the palettes itself.
+- Registers only, and few (16 fit in the blank with room to spare). `plane_scroll_set()` writes map cells, so not inside.
+- Sprites aren't split: the VDP1 draws them for the whole picture. Their palette and offset are (VDP2_SCRN_SPRITE).
+- Timer 0 is the split's: no `scu_timer_t0_set()` beside it. The sample is `samples/split`.
+
 ## C and C++
 
 The C library is picolibc (`<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>`...); libjanus adds `malloc` and its

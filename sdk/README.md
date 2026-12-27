@@ -168,6 +168,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/tiles/tiles.cue sdk/samples/tiles/expected.json
    ```
 
+   The split sample (#1097) moves a water line over two planes and holds a status bar under them. `split.py` works out the
+   picture of every field, line by line, and compares each one the emulator shows; its control, whose water starts at line 0,
+   must not pass. `vdp2_split.py` has the corners: several splits in a frame, up to 31 registers in one, interrupts held over
+   the line, and libgame2d's two frame syncs. Both need an emulator with cheviman/saturn-chevoz#339:
+
+   ```
+   py sdk/tests/split.py build/sdk/samples/split
+   py sdk/tests/vdp2_split.py build/sdk/tests/vdp2_split
+   ```
+
    The examples of three of the optional libraries' guides (#738) are samples with a frame check each. tga decodes a
    TGA held in the program with libtga and shows it as a bitmap. fiber has the program and two fibers take turns
    painting the back screen's bands, and its control disc never yields to them. menu is a libmenu menu of three

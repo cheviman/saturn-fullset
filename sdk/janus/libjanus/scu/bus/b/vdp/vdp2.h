@@ -13,6 +13,7 @@
 
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
+#include <vdp2/split.h>
 #include <vdp2/sprite.h>
 #include <vdp2/tvmd.h>
 #include <vdp2/usage.h>

@@ -30,6 +30,10 @@ __vdp2_commit(scu_dma_level_t level)
     scu_dma_level_end_set(level, NULL, NULL);
 
     scu_dma_transfer(level, (void *)VDP2(0x0000), vdp2_regs->buffer, sizeof(vdp2_ioregs_t));
+
+    if (__vdp2_split_commit != NULL) {
+        __vdp2_split_commit();
+    }
 }
 
 void

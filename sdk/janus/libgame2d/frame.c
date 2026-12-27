@@ -4,7 +4,8 @@
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
  *    Version:      0.8.6
  *    Created:      30-11-2026
- *    Modified:     27-12-2026 (0.8.6: three tables for the back's colour, #1104);
+ *    Modified:     27-12-2026 (0.8.6: the split screens go with FRAME_SYNC_FIELD's registers, #1097; three tables for the
+ *                  back's colour, #1104);
  *                  23-12-2026 (0.8.5: the pads of the last VBLANK-IN, #998);
  *                  22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
@@ -303,6 +304,10 @@ _field_end(void)
 	vdp2_ioregs_t regs_now;
 
 	memcpy(&regs_now, &vdp2_regs_shadow, sizeof(regs_now));
+	// The frame's split screens wait a frame as its registers do (vdp2/split.h, #1097).
+	if (__vdp2_split_hold != NULL) {
+		__vdp2_split_hold(_regs_fresh);
+	}
 	if (_regs_fresh) {
 		_regs_fresh = false;
 	} else {

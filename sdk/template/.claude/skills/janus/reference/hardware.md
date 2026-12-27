@@ -88,6 +88,8 @@ banks (A0, A1, B0, B1), colour RAM 4 KB.
   holds and their width; liblayer2d's sprite formats and planes follow the mode in force.
 - **The shadow**: Janus keeps a copy of the VDP2's registers and writes it at V-blank (`vdp2_sync`,
   `vdp2_sync_wait`); a register set now shows at the next sync, not at once.
+- **Other values from a line down** (water, a status bar): `vdp2_split_begin(line)` and `vdp2_split_end()`, below in
+  [layers.md](layers.md#water-and-a-status-bar). Not by hand with timer 0: the next picture's line would cut the one before.
 - `dbgio`, the debug text, lives in VDP2: the top 16 KB of bank B1 and the last 16 colours.
 - **The external screen** (EXTEN's EXBGEN, ST-058-R2 2.5, pp. 19-21): 24 bits of colour a card in the cartridge slot
   drives, shown in NBG1's place. `vdp2_scrn_external_set` (`vdp2/scrn_shared.h`); not tried on a console yet (#1061).

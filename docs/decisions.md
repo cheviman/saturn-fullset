@@ -17838,3 +17838,25 @@ other half's read (#348). Both found reading the code, neither seen on a console
   0.4 ms. An update takes 0.07 ms with nothing to decode; with 80 slices, 4.7 ms for one sound and 6.3 for four on the master,
   and 1.1 and 2.3 with the slave decoding. Every sample that came out was the file's. //? None of it was run on the
   console: its sound RAM is slower to write than the native's (#117).
+
+### A screen split at a line is a list of registers that goes with the frame's commit (#1097, 27-12-2026)
+
+- The interface is the calls there are: between `vdp2_split_begin()` and `vdp2_split_end()` they change the shadow, and what
+  changed is the split. A struct with the registers a split may need would leave some out, and would say each twice.
+- The list is taken by the commit, `__vdp2_commit`, and not by `vdp2_sync()`: libgame2d commits by itself when the VDP1 ends.
+  So the line and its picture change in the same blank. In `FRAME_SYNC_FIELD` the list waits a frame, as the registers do.
+- Every V-blank-in puts back the values of over the line, or the next field would start with the ones of under it. They are the
+  committed ones, not the shadow's, which may be the next frame's already.
+- The interrupt's mask is set once, at the first split, and the timer waits for a line that never comes when there is none. In
+  a handler the BIOS puts the SCU's mask back at its end, so one set there would be lost.
+- An interrupt held past the V blank would write under-the-line values in the next picture: the handler looks at TVSTAT's
+  VBLANK after its writes and puts them back. IST isn't written to drop it: that loses rises on the console (#284).
+- **Measured** on the native with cheviman/saturn-chevoz#339 (`sdk/tests/split.py`, `vdp2_split.py`): 438 of 438 fields
+  equal the picture worked out line by line, with the line from 0 to 223, frames of one field and of three, and the split taken
+  off; libgame2d, 154 frames in a row in each frame sync. From the interrupt's acceptance the first register is written at 165
+  cycles, 8 end at 247, 16 at 336 and 31 at 516; the blank is 428 at 320 dots (107 of 427).
+  Controls: without the look at VBLANK the field after a held interrupt is wrong; without the values put back, the first
+  frame of three fields is; with the water always at line 0, the second picture.
+- //? The native takes a register at the next line wherever in the line it was written, so it doesn't show what is late for
+  the blank. Which ones the console takes at once isn't measured, nor the look of the line. Double-density interlace isn't
+  drawn by the native (cheviman/saturn-chevoz#360); there the registers were seen written at the field's line 50 for 101.

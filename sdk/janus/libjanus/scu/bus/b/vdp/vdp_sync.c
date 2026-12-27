@@ -2219,6 +2219,11 @@ _vblank_in_handler(void)
 
     _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
 
+    /* #1097. After the commit too: the split screens' registers for this field, under the loading screen's */
+    if (__vdp2_split_vblank_in != NULL) {
+        __vdp2_split_vblank_in();
+    }
+
     /* After the commit, which would put the shadow's registers over its own */
     if (__loading_vblank_in != NULL) {
         __loading_vblank_in();
