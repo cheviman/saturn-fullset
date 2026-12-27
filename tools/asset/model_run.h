@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 
+#include "mesh_cost.h"
 #include "mesh_decide.h"
 #include "mesh_doc.h"
 
@@ -85,6 +86,7 @@ typedef struct {
 	int preview;          // write no file, and give a mesh with its problems marked in place of stopping at one
 	const char *decisions;      // the model's decisions as text, in place of the file's; NULL for the file's
 	ModelRun *run;        // filled, NULL for none; the caller frees it with model_run_free
+	MeshCost *cost;       // filled with what the model costs, writing no file; NULL for none, and mesh_cost_free frees it
 } ModelRunAsk;
 
 // The conversion of "satasset mesh", with the same arguments and the same messages; ask NULL for the command line's own.

@@ -3,8 +3,9 @@
  *    Description:  Where a model is seen from (#1048): the file satasset mesh's --view takes, the pictures the VDP1 makes of
  *                  the model from there, and the faces those need in the order that draws them right. mesh_view.c says the
  *                  file's format and how each is worked out.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
+ *    Modified:     27-12-2026 (0.1.1: the faces from the place that has the most, and the polygons, #1050)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,6 +52,8 @@ typedef struct {
 // that aren't the exact picture's. The place is the range's values, the eye they make and the point it looks at.
 typedef struct {
 	int faces;
+	int faces_most;       // and from the place that has the most
+	int polygons;         // of faces, the ones with no character, which are the ones a light changes
 	long dots;
 	int64_t time;
 	long wrong;

@@ -178,6 +178,15 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/mic3d/texture_colors.mtl` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
 | `sdk/tests/mic3d/texture_colors.obj` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
 | `sdk/tests/mic3d/texture_colors.png` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
+| `sdk/tests/model_cost/fit.mtl` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_0.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_1.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_2.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_3.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_0.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_1.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_2.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_3.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
 | `sdk/tests/model/house.mtl` | made for this repository (e09c177, #141) | CC0-1.0 |
 | `sdk/tests/model/house.obj` | made for this repository (e09c177, #141) | CC0-1.0 |
 | `sdk/tests/model/house_textured.mtl` | made for this repository (a388192, #140) | CC0-1.0 |

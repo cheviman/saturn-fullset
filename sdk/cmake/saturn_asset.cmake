@@ -3,9 +3,10 @@
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
 #               saturn_add_model_cost(): a disc that measures a model (#1048)
-# Version:      0.12.0
+# Version:      0.13.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     27-12-2026 (0.12.0: a mesh converted again when its decisions appear, #1049);
+# Modified:     27-12-2026 (0.13.0: a mesh converted again when its decisions appear, #1049);
+#               27-12-2026 (0.12.0: a mesh's costs in <symbol>.costs.json and its budget, MAX_FACES and MAX_MS, #1050);
 #               26-12-2026 (0.11.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048);
 #               26-12-2026 (0.10.0: a mesh animated by its points, FRAMES, ANIMATION, ANIMATION_FRAMES, FRAME_BITS and FRAME_NORMALS, #1047);
 #               24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
@@ -172,7 +173,7 @@ macro(_saturn_asset_options who)
 		list(APPEND _mesh_files ${_decisions})
 	endif()
 	# DEFINED: an animation can be called "0" or "off".
-	foreach(_option IN ITEMS ANIMATION ANIMATION_FRAMES FRAME_BITS FRAME_NORMALS)
+	foreach(_option IN ITEMS ANIMATION ANIMATION_FRAMES FRAME_BITS FRAME_NORMALS MAX_FACES MAX_MS)
 		if(DEFINED arg_${_option})
 			string(TOLOWER ${_option} _flag)
 			string(REPLACE "_" "-" _flag ${_flag})
@@ -204,7 +205,7 @@ endmacro()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS"
 		"LANGUAGES;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -320,6 +321,10 @@ function(saturn_add_asset name source)
 		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
 		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
 	endif()
+	# What the model costs (#1050), written before a budget stops the build.
+	if(arg_FORMAT STREQUAL "mesh")
+		list(APPEND _options --costs "${_dir}/${arg_NAME}.costs.json")
+	endif()
 	# satasset's command: font has the characters file after the sheet; strings has it first and the PO files
 	# after the symbol, the source among them first.
 	if(arg_FORMAT STREQUAL "font")
@@ -350,7 +355,7 @@ endfunction()
 function(saturn_asset_file variable source)
 	set(_who "saturn_asset_file(${source})")
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;SYMBOL"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SYMBOL"
 		"SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES")
 	_saturn_asset_use("${_who}")
 	if(NOT arg_NAME OR NOT arg_FORMAT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
@@ -419,6 +424,9 @@ function(saturn_asset_file variable source)
 	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)$" AND NOT arg_FORMAT MATCHES "^(font|pcm|song)$"))
 		list(APPEND _options --depfile "${_out}.d")
 		set(_depfile DEPFILE "${_out}.d")
+	endif()
+	if(arg_FORMAT STREQUAL "mesh")
+		list(APPEND _options --costs "${_dir}/${arg_SYMBOL}.costs.json")
 	endif()
 	add_custom_command(OUTPUT "${_out}" "${_header}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"

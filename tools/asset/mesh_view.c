@@ -2,8 +2,9 @@
  *    Name:         mesh_view.c
  *    Description:  A model seen from a fixed side (#1048): the view's file, the exact picture from each place of it and the
  *                  order of the faces that draws it (mesh_view.h).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
+ *    Modified:     27-12-2026 (0.1.1: the faces from the place that has the most, and the polygons, #1050)
  *    Author:       Sebastian Toyos
  *
  *    The file is lines of a name and its numbers; # starts a comment. The camera's place is told in the model's own axes, as
@@ -537,7 +538,7 @@ picture_exact(const MeshViewFrame *frame, Walk *walk)
 static MeshViewCost
 cost_new(const Place *place, const double *target, int faces, const Vdp1QuadWalk *walk)
 {
-	MeshViewCost cost = { faces, walk->dots, walk->time, 0, place->distance, place->height, place->turn,
+	MeshViewCost cost = { faces, faces, 0, walk->dots, walk->time, 0, place->distance, place->height, place->turn,
 		{ place->eye[0], place->eye[1], place->eye[2] }, { target[0], target[1], target[2] } };
 	return cost;
 }
@@ -580,6 +581,7 @@ mesh_view_cost(const MeshView *view, const char *path, const MeshViewFrame *fram
 	shapes_new(&shapes, frame);
 	memset(most, 0, sizeof(*most));
 	most->time = -1;
+	int faces_most = 0;
 	int failed = 0;
 	Place best;
 	memset(&best, 0, sizeof(best));
@@ -588,7 +590,7 @@ mesh_view_cost(const MeshView *view, const char *path, const MeshViewFrame *fram
 		place_make(view, target, i, &place);
 		failed = shapes_make(view, path, frame, &place, &shapes, &picture);
 		Vdp1QuadWalk cost = { 0, 0, 0 };
-		int faces = 0;
+		int faces = 0, polygons = 0;
 		for (int f = 0; !failed && f < frame->face_count; f++) {
 			if (shapes.fronts[f]) {
 				int corners[MESH_VIEW_CORNERS][2];
@@ -596,13 +598,17 @@ mesh_view_cost(const MeshView *view, const char *path, const MeshViewFrame *fram
 				face_corners(frame, &shapes, f, corners, depths);
 				vdp1_quad_walk((const int (*)[2])corners, NULL, frame->widths[f], frame->lookups[f], frame->gourauds[f], NULL, NULL, &cost);
 				faces++;
+				polygons += frame->widths[f] == 0;
 			}
 		}
+		faces_most = faces > faces_most ? faces : faces_most;
 		if (!failed && cost.time > most->time) {
 			*most = cost_new(&place, target, faces, &cost);
+			most->polygons = polygons;
 			best = place;
 		}
 	}
+	most->faces_most = faces_most;
 	if (!failed && list) {
 		Walk walk = { &picture, &shapes, NULL };
 		Vdp1QuadWalk cost = { 0, 0, 0 };
@@ -612,6 +618,9 @@ mesh_view_cost(const MeshView *view, const char *path, const MeshViewFrame *fram
 			faces_draw(frame, &walk, list->faces, list->count, &cost);
 			*listed = cost_new(&best, target, list->count, &cost);
 			listed->wrong = dots_wrong(&picture, NULL);
+			for (int i = 0; i < list->count; i++) {
+				listed->polygons += frame->widths[list->faces[i]] == 0;
+			}
 		}
 	}
 	shapes_free(&shapes);
