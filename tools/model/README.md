@@ -41,6 +41,11 @@ this folder are MIT, as the rest of `tools/`. SDL is zlib, Dear ImGui MIT, and t
   with no dot in this frame's picture (U). The list of faces shows the ones no frame shows from any side: every frame is
   drawn from 112 directions. That is a sample, and from inside or up close the model may still show one.
 - **A click** selects a face, with Ctrl or Shift one more; Escape none.
+- **The Edit tab** (E) changes the model. The picture on the left is then of the model with its decisions, whose faces and
+  points the tools take: what each does is in its tooltip, and in the table of the decisions below, which each action
+  adds lines to. With points selected, dragging one moves them on the picture's plane, and typing a coordinate moves
+  them all by as much. Undo and Redo go a step at a time, and Save writes the file; closing with changes asks. A
+  decision's right button forgets it, and those the model has no place for any more are in red with why.
 - **satasset's options** are a line of the panel, as on its command line; Enter converts the model again.
 - **Export** writes the C file and the header `satasset mesh` writes with the same model and options.
 
@@ -109,13 +114,27 @@ satmodel --list model.obj --colors 16
 satmodel --shot window.png --frames 0,3 --show triangles,quads model.glb
 ```
 
+`--do` changes the model with the same actions the window has, in words. Faces and points go by the numbers `--parts`
+lists, which are of the model after the actions before; `save` writes the decisions.
+
+```
+satmodel --parts model.obj
+satmodel --do "join 3 4" --do "extrude 0 out 2.5" --do "move 7 8 by 0 1 0" --do save model.obj
+satmodel --do "delete 5" --export model.c model.h model model.obj
+```
+
+A new model is made over the smallest one: a file with one face, and `add`, `face`, `extrude` and `mirror` for the rest.
+
 ## How it is made
 
 `satmodel_core` is a library with no SDL and no window: `document` converts (`model_run`, the function behind `satasset
 mesh`), `view` gives libmic3d's command list, in its integers, `draw` gives that list to chevoz's VDP1 and draws the
-file's model, and `commands` is the command line. `window` is the only file that knows of a window.
+file's model, `edit` has the actions, each a function that writes lines of the decisions, and `commands` is the command
+line. The decisions are read and applied by satasset (`asset/mesh_decide.c`), so what the editor shows is what the build
+makes. `window` is the only file that knows of a window; `--input` gives `--shot` a mouse and keys, for its test.
 
 ```
+python3 tools/tests/mesh_decisions_test.py <satasset>
 python3 tools/tests/satmodel_test.py <satmodel> <satasset>
 python3 sdk/tests/model_editor/model_editor.py --build build/sdk --satmodel <satmodel> [--control]
 ```

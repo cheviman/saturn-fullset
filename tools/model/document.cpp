@@ -74,18 +74,31 @@ namespace satmodel
 	bool Document::open(const std::string& model, const std::vector<std::string>& options)
 	{
 		this->_path = model;
+		this->optionsRead(options);
+		this->_saved = this->_left ? "" : fileText(this->_decisionsPath);
+		this->_history.assign(1, this->_saved);
+		this->_at = 0;
+		return this->convert();
+	}
+
+	bool Document::optionsSet(const std::vector<std::string>& options)
+	{
+		const std::string path = this->_decisionsPath;
+		const bool left = this->_left;
+		this->optionsRead(options);
+		return path == this->_decisionsPath && left == this->_left ? this->convert() : this->open(this->_path, options);
+	}
+
+	void Document::optionsRead(const std::vector<std::string>& options)
+	{
 		this->_options = options;
-		this->_decisionsPath = model + MESH_DECISIONS_EXTENSION;
+		this->_decisionsPath = this->_path + MESH_DECISIONS_EXTENSION;
 		this->_left = false;
 		for(size_t i = 0; i < options.size(); i++)
 		{
 			if(options[i] == "--decisions" && i + 1 < options.size()) this->_decisionsPath = options[i + 1];
 			this->_left = this->_left || options[i] == "--no-decisions";
 		}
-		this->_saved = this->_left ? "" : fileText(this->_decisionsPath);
-		this->_history.assign(1, this->_saved);
-		this->_at = 0;
-		return this->convert();
 	}
 
 	bool Document::convert()

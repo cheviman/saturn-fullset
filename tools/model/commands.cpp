@@ -27,8 +27,11 @@ namespace satmodel
 		"  --parts                 the model's own faces and points, once its decisions are applied\n"
 		"  --do <action>           changes the model, before the rest; as many as there are, in their order\n"
 		"  --frames <n>[,<n>]...   the frames of the pictures, from 0; more than one add their number to the name\n"
-		"  --show <mark>[,<mark>]...  over the window's pictures: wireframe, triangles, quads, unseen\n"
+		"  --show <mark>[,<mark>]...  over the window's pictures: wireframe, triangles, quads, unseen; edit, its tools\n"
 		"  --select <face>[,<face>]...  the converted faces the window has selected\n"
+		"  --points <p>[,<p>]...   and the points, in the order they were\n"
+		"  --input <what>          what the mouse or a key does in --shot's window, before it is drawn, as many as there are:\n"
+		"                          click <x> <y>, ctrl+click <x> <y>, drag <x> <y> <x> <y>, or a key: J, Delete, Ctrl+S\n"
 		"  --enlarge <times>       each dot of --draw as a square, and --original that much finer\n"
 		"  --camera <yaw> <pitch> <x> <y> <z>  the model's turn, 65536 a turn, and the camera in units, as the viewer sample's\n"
 		"  --scale <n>             the model's size, times 2 to the n (with --camera; 0)\n"
@@ -96,14 +99,16 @@ namespace satmodel
 			else if(option == "--list") { out.list = true; takes = 0; right = true; }
 			else if(option == "--parts") { out.parts = true; takes = 0; right = true; }
 			else if(option == "--do" && right) out.actions.push_back(a[0]);
+			else if(option == "--input" && right) out.inputs.push_back(a[0]);
 			else if(option == "--export") { takes = 3; right = left >= 3; if(right) out.exported.assign(a, a + 3); }
 			else if(option == "--frames" && right) right = numbers(a[0], 65535, out.frames);
 			else if(option == "--select" && right) right = numbers(a[0], 0x7FFFFFFF, out.picked);
+			else if(option == "--points" && right) right = numbers(a[0], 0x7FFFFFFF, out.points);
 			else if(option == "--show" && right)
 			{
 				for(const std::string& mark : split(a[0]))
 				{
-					right = right && (mark == "wireframe" || mark == "triangles" || mark == "quads" || mark == "unseen");
+					right = right && (mark == "wireframe" || mark == "triangles" || mark == "quads" || mark == "unseen" || mark == "edit");
 					out.shown.push_back(mark);
 				}
 			}

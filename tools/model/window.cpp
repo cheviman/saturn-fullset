@@ -22,11 +22,13 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <mutex>
 #include <set>
 
 #include "app/icons.h"
 #include "app/ui_theme.h"
+#include "edit.h"
 #include "window.h"
 
 namespace satmodel
@@ -40,6 +42,8 @@ namespace satmodel
 		constexpr float SIDE = 392.0f;
 		// A press that moves less than this is a click.
 		constexpr float CLICK = 4.0f;
+		// How near a click takes a point.
+		constexpr float REACH = 9.0f;
 		constexpr int TICKS_A_SECOND = 60;
 
 		// The marks over the pictures, apart from any colour of the interface's.
@@ -51,6 +55,7 @@ namespace satmodel
 		ImU32 faint(ImU32 colour, int alpha) { return (colour & ~IM_COL32_A_MASK) | static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT; }
 
 		enum class Layout { Both, Original, Saturn };
+		enum class After { Nothing, Quit, Open };
 		enum class Filter { All, Alone, Quads, Unseen, Problems, Picked };
 
 		struct Texture
@@ -79,7 +84,15 @@ namespace satmodel
 				this->_alone = arguments.shows("triangles");
 				this->_quads = arguments.shows("quads");
 				this->_unseen = arguments.shows("unseen");
-				this->_picked.insert(arguments.picked.begin(), arguments.picked.end());
+				this->_editing = this->_editingShown = arguments.shows("edit");
+				if(this->_document.converted())
+				{
+					for(int f : arguments.picked)
+						if(f < this->run().face_count) this->pickParts(f);
+					for(int v : arguments.points)
+						if(v < this->run().decided.v_count) this->_points.push_back(this->_document.placeOf(v));
+				}
+				this->_onPoints = !this->_points.empty();
 				this->modelNew();
 			}
 			~Window()
@@ -98,14 +111,13 @@ namespace satmodel
 				this->_frame = frame;
 				this->_dirty = true;
 			}
+			// The model at a path, once what isn't saved of this one is.
 			void open(const std::string& path)
 			{
-				this->_document.open(path, this->_document.options());
-				this->_frame = 0;
-				this->_picked.clear();
-				this->_viewKept = false;
-				this->modelNew();
+				this->_next = path;
+				this->leave(After::Open);
 			}
+			void close() { this->leave(After::Quit); }
 			bool playing() const { return this->_playing; }
 
 			// The interface, between ImGui's NewFrame and Render.
@@ -147,11 +159,35 @@ namespace satmodel
 				this->bottomBar();
 				ImGui::End();
 				this->messagesPopup();
+				this->savePopup();
 			}
 
 		private:
+			void leave(After what)
+			{
+				if(this->_document.changed()) this->_after = what;
+				else this->left(what);
+			}
+			void left(After what)
+			{
+				this->_after = After::Nothing;
+				if(what == After::Quit) this->quit = true;
+				if(what != After::Open) return;
+				this->_document.open(this->_next, this->_document.options());
+				this->_frame = 0;
+				this->_picked.clear();
+				this->_points.clear();
+				this->_viewKept = false;
+				this->noteSet("", false);
+				this->modelNew();
+			}
+			void noteSet(const std::string& text, bool bad)
+			{
+				this->_note = text;
+				this->_noteBad = bad;
+			}
 			static std::string quoted(const std::string& word) { return word.find(' ') == std::string::npos ? word : "\"" + word + "\""; }
-			static std::vector<std::string> words(const std::string& line)
+			static std::vector<std::string> split(const std::string& line)
 			{
 				std::vector<std::string> out;
 				std::string word;
@@ -190,16 +226,40 @@ namespace satmodel
 					}
 					this->_viewKept = true;
 				}
-				this->_convertedOf.assign(this->_document.isOpen() ? static_cast<size_t>(this->run().read.face_count) : 0, -1);
-				if(this->_document.converted())
+				const MeshDoc& doc = this->run().decided;
+				const bool converted = this->_document.converted();
+				this->_partsOf.assign(this->_document.isOpen() ? static_cast<size_t>(this->run().read.face_count) : 0, std::vector<int>());
+				this->_convertedOf.assign(converted ? static_cast<size_t>(doc.face_count) : 0, -1);
+				this->_shown.assign(converted ? static_cast<size_t>(doc.v_count) : 0, false);
+				if(converted)
+				{
 					for(int f = 0; f < this->run().face_count; f++)
 						for(int p = 0; p < this->run().faces[f].part_count; p++)
-						{
-							const int origin = this->run().decided.faces[this->run().parts[this->run().faces[f].first_part + p]].origin;
-							if(origin >= 0) this->_convertedOf[static_cast<size_t>(origin)] = f;
-						}
+							this->_convertedOf[static_cast<size_t>(this->run().parts[this->run().faces[f].first_part + p])] = f;
+					for(int f = 0; f < doc.face_count; f++)
+					{
+						const MeshDocFace& face = doc.faces[f];
+						for(int origin : { face.origin, face.other })
+							if(origin >= 0) this->_partsOf[static_cast<size_t>(origin)].push_back(f);
+						for(int k = 0; k < face.count; k++) this->_shown[static_cast<size_t>(this->_document.placeOf(face.corners[k]))] = true;
+					}
+					// A point of no face yet is there to make one.
+					for(int i = 0; i < this->run().decisions.point_count; i++)
+					{
+						const int v = this->run().decisions.points[i].vertex;
+						if(v >= 0) this->_shown[static_cast<size_t>(this->_document.placeOf(v))] = true;
+					}
+				}
 				for(auto i = this->_picked.begin(); i != this->_picked.end();)
-					i = *i < 0 || *i >= this->run().face_count ? this->_picked.erase(i) : std::next(i);
+					i = *i < 0 || static_cast<size_t>(*i) >= this->_convertedOf.size() ? this->_picked.erase(i) : std::next(i);
+				std::vector<int> points;
+				for(int v : this->_points)
+				{
+					if(static_cast<size_t>(v) >= this->_shown.size()) continue;
+					v = this->_document.placeOf(v);
+					if(this->_shown[static_cast<size_t>(v)] && std::find(points.begin(), points.end(), v) == points.end()) points.push_back(v);
+				}
+				this->_points = points;
 				this->_everywhere.clear();
 				this->_dirty = true;
 				if(this->sdl)
@@ -225,12 +285,33 @@ namespace satmodel
 				SDL_UpdateTexture(t.texture, nullptr, rgba, width * 4);
 			}
 
+			// What is selected is faces of the model as decided; a converted one is when any of those it is made of is.
+			void pickParts(int converted, bool on = true)
+			{
+				const ModelRunFace& face = this->run().faces[converted];
+				for(int p = 0; p < face.part_count; p++)
+				{
+					const int part = this->run().parts[face.first_part + p];
+					if(on) this->_picked.insert(part);
+					else this->_picked.erase(part);
+				}
+			}
+			bool isPicked(int converted) const
+			{
+				const ModelRunFace& face = this->run().faces[converted];
+				for(int p = 0; p < face.part_count; p++)
+					if(this->_picked.count(this->run().parts[face.first_part + p])) return true;
+				return false;
+			}
+			// The model on the left: the file's, or, with the tools, the one with its decisions, whose faces they take.
+			const MeshDoc& leftDoc() const { return this->_editing ? this->run().decided : this->run().read; }
+			std::vector<int> leftParts(int face) const { return this->_editing ? std::vector<int>{ face } : this->_partsOf[static_cast<size_t>(face)]; }
+
 			// The mark a converted face has, 0 for none: the first that stands for something worse.
 			ImU32 markOf(int face) const
 			{
 				if(face < 0 || face >= this->run().face_count) return 0;
 				const FaceKind& kind = this->_document.kinds()[static_cast<size_t>(face)];
-				if(this->_picked.count(face)) return MARK_PICKED;
 				if(kind.problem) return MARK_PROBLEM;
 				if(this->_quads && (kind.concave || kind.twisted)) return MARK_QUAD;
 				if(this->_alone && kind.alone) return MARK_ALONE;
@@ -239,12 +320,18 @@ namespace satmodel
 			void marks(Texture& t, const Picture& picture, bool original)
 			{
 				std::vector<uint32_t> dots(picture.face.size(), 0u);
+				std::vector<ImU32> left(original ? static_cast<size_t>(this->leftDoc().face_count) : 0, 0u);
+				for(size_t f = 0; f < left.size(); f++)
+					for(int part : this->leftParts(static_cast<int>(f)))
+					{
+						const ImU32 mark = this->_picked.count(part) ? MARK_PICKED : this->markOf(this->_convertedOf[static_cast<size_t>(part)]);
+						if(mark && left[f] != MARK_PICKED) left[f] = mark;
+					}
 				for(size_t i = 0; i < dots.size(); i++)
 				{
-					int face = picture.face[i];
+					const int face = picture.face[i];
 					if(face < 0) continue;
-					if(original) face = this->_convertedOf[static_cast<size_t>(face)];
-					const ImU32 mark = this->markOf(face);
+					const ImU32 mark = original ? left[static_cast<size_t>(face)] : this->isPicked(face) ? MARK_PICKED : this->markOf(face);
 					if(mark) dots[i] = faint(mark, MARK_ALPHA);
 				}
 				this->textureSet(t, reinterpret_cast<const uint8_t*>(dots.data()), picture.width, picture.height, SDL_SCALEMODE_NEAREST);
@@ -273,10 +360,10 @@ namespace satmodel
 				}
 				if(this->_document.converted())
 				{
-					drawOriginal(this->run(), this->run().read, this->_frame, this->_view, this->_arguments.back, finer, this->_original);
+					drawOriginal(this->run(), this->leftDoc(), this->_frame, this->_view, this->_arguments.back, finer, this->_original);
 					this->textureSet(this->_originalTexture, this->_original.rgba.data(), this->_original.width, this->_original.height, SDL_SCALEMODE_LINEAR);
 					this->marks(this->_originalMarks, this->_original, true);
-					this->_originalPlaces = placesOf(this->run().read, this->_frame, this->_view);
+					this->_originalPlaces = placesOf(this->leftDoc(), this->_frame, this->_view);
 				}
 			}
 
@@ -371,7 +458,7 @@ namespace satmodel
 				if(this->_layout != Layout::Saturn)
 				{
 					ImGui::SetCursorPos(ImVec2(start.x + (cell.x - size.x) / 2.0f, start.y));
-					this->view("The file's", this->_originalTexture, this->_originalMarks, size, scale, true);
+					this->view(this->_editing ? "With its decisions" : "The file's", this->_originalTexture, this->_originalMarks, size, scale, true);
 				}
 				if(this->_layout != Layout::Original)
 				{
@@ -394,7 +481,7 @@ namespace satmodel
 				ImGui::PopFont();
 				ImGui::SameLine();
 				ImGui::PushStyleColor(ImGuiCol_Text, theme::DIM);
-				if(original) ImGui::Text("%d faces, a depth buffer", this->run().read.face_count);
+				if(original) ImGui::Text("%d faces, a depth buffer", this->_document.isOpen() ? this->leftDoc().face_count : 0);
 				else ImGui::Text("%dx%d, by the VDP1 in the list's order, %.4gx", this->_view.width, this->_view.height, static_cast<double>(scale));
 				ImGui::PopStyleColor();
 				const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -409,6 +496,7 @@ namespace satmodel
 					list->AddImage(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(texture.texture)), at, end);
 					if(marks.texture) list->AddImage(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(marks.texture)), at, end);
 					this->lines(list, at, scale, original);
+					if(this->_editing && this->_onPoints) this->points(list, at, scale);
 				}
 				else
 				{
@@ -429,12 +517,12 @@ namespace satmodel
 				ImVec2 p[MESH_DOC_CORNERS];
 				if(original)
 				{
-					const MeshDoc& doc = this->run().read;
+					const MeshDoc& doc = this->leftDoc();
 					for(int f = 0; f < doc.face_count; f++)
 					{
 						const MeshDocFace& face = doc.faces[f];
-						const int converted = this->_convertedOf[static_cast<size_t>(f)];
-						const bool picked = converted >= 0 && this->_picked.count(converted) != 0;
+						bool picked = false;
+						for(int part : this->leftParts(f)) picked = picked || this->_picked.count(part) != 0;
 						if(!this->_wire && !picked) continue;
 						bool seen = true;
 						for(int k = 0; k < face.count; k++)
@@ -450,7 +538,7 @@ namespace satmodel
 				}
 				for(const Command& command : this->_vdp1.list().commands)
 				{
-					const bool picked = this->_picked.count(command.face) != 0;
+					const bool picked = this->isPicked(command.face);
 					const bool unseen = this->_unseen && this->_here[static_cast<size_t>(command.face)];
 					if(!this->_wire && !picked && !unseen) continue;
 					for(int k = 0; k < MESH_DOC_CORNERS; k++)
@@ -470,6 +558,14 @@ namespace satmodel
 					this->_dirty = true;
 				}
 				if(!ImGui::IsItemActive() && !ImGui::IsItemDeactivated()) return;
+				if(this->_editing && this->_onPoints && ImGui::IsItemActivated() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+				{
+					// A press on a point is of the point: it moves with the mouse, and the model doesn't turn.
+					const int near = this->pointAt(at, scale);
+					this->_held = near >= 0;
+					if(near >= 0 && std::find(this->_points.begin(), this->_points.end(), near) == this->_points.end()) this->pickPoint(near);
+					else this->_heldWas = near;
+				}
 				const bool left = ImGui::IsMouseDown(ImGuiMouseButton_Left), click = ImGui::IsItemDeactivated();
 				const ImVec2 moved = ImGui::GetMouseDragDelta(left || (click && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
 					? ImGuiMouseButton_Left : ImGui::IsMouseDown(ImGuiMouseButton_Right) ? ImGuiMouseButton_Right : ImGuiMouseButton_Middle, 0.0f);
@@ -477,6 +573,12 @@ namespace satmodel
 				if(this->_dragging && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) && ImGui::IsItemActive())
 				{
 					this->_free = false;
+					if(this->_held)
+					{
+						this->_heldBy.x += io.MouseDelta.x;
+						this->_heldBy.y += io.MouseDelta.y;
+						return;
+					}
 					if(left)
 					{
 						// The picture's width is half a turn.
@@ -492,6 +594,15 @@ namespace satmodel
 					}
 					this->_dirty = true;
 				}
+				if(click && this->_held)
+				{
+					if(this->_dragging) this->heldMove(scale);
+					else if(this->_heldWas >= 0) this->pickPoint(this->_heldWas);
+					this->_held = this->_dragging = false;
+					this->_heldWas = -1;
+					this->_heldBy = ImVec2(0.0f, 0.0f);
+					return;
+				}
 				if(click)
 				{
 					if(!this->_dragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) this->pick(at, scale, original);
@@ -499,25 +610,165 @@ namespace satmodel
 				}
 			}
 
+			// The points the model shows, over the picture, and where the held ones go.
+			void points(ImDrawList* list, const ImVec2& at, float scale)
+			{
+				const auto place = [&](int v)
+				{
+					const Place& p = this->_places[static_cast<size_t>(v)];
+					return ImVec2(at.x + static_cast<float>(p.x) * scale, at.y + static_cast<float>(p.y) * scale);
+				};
+				const auto held = [&](int v) { return std::find(this->_points.begin(), this->_points.end(), v) != this->_points.end(); };
+				if(this->_held && this->_dragging)
+				{
+					const MeshDoc& doc = this->run().decided;
+					for(int f = 0; f < doc.face_count; f++)
+					{
+						ImVec2 p[MESH_DOC_CORNERS];
+						bool any = false, seen = true;
+						for(int k = 0; k < doc.faces[f].count; k++)
+						{
+							const int v = this->_document.placeOf(doc.faces[f].corners[k]);
+							p[k] = place(v);
+							seen = seen && this->_places[static_cast<size_t>(v)].seen;
+							if(!held(v)) continue;
+							any = true;
+							p[k] = ImVec2(p[k].x + this->_heldBy.x, p[k].y + this->_heldBy.y);
+						}
+						if(any && seen) this->outline(list, p, doc.faces[f].count, MARK_PICKED, 1.5f);
+					}
+				}
+				const float half = 2.0f * this->_scale;
+				for(size_t v = 0; v < this->_shown.size(); v++)
+				{
+					if(!this->_shown[v] || !this->_places[v].seen) continue;
+					const ImVec2 p = place(static_cast<int>(v));
+					list->AddRectFilled(ImVec2(p.x - half - 1.0f, p.y - half - 1.0f), ImVec2(p.x + half + 1.0f, p.y + half + 1.0f), IM_COL32(0, 0, 0, 0xB0));
+					list->AddRectFilled(ImVec2(p.x - half, p.y - half), ImVec2(p.x + half, p.y + half), IM_COL32(0xFF, 0xFF, 0xFF, 0xFF));
+				}
+				// The selected with their order, which is a new face's.
+				ImGui::PushFont(this->_fonts.mono, 0.0f);
+				for(size_t i = 0; i < this->_points.size(); i++)
+				{
+					const int v = this->_points[i];
+					if(!this->_places[static_cast<size_t>(v)].seen) continue;
+					ImVec2 p = place(v);
+					if(this->_held && this->_dragging) p = ImVec2(p.x + this->_heldBy.x, p.y + this->_heldBy.y);
+					const float large = 5.0f * this->_scale;
+					list->AddRectFilled(ImVec2(p.x - large, p.y - large), ImVec2(p.x + large, p.y + large), MARK_PICKED);
+					list->AddRect(ImVec2(p.x - large, p.y - large), ImVec2(p.x + large, p.y + large), IM_COL32(0xFF, 0xFF, 0xFF, 0xFF));
+					if(this->_points.size() < 2) continue;
+					const std::string order = std::to_string(i + 1);
+					const ImVec2 text = ImGui::CalcTextSize(order.c_str()), corner(p.x + large + 1.0f, p.y - large - text.y * 0.5f);
+					list->AddRectFilled(corner, ImVec2(corner.x + text.x + 6.0f, corner.y + text.y), MARK_PICKED);
+					list->AddText(ImVec2(corner.x + 3.0f, corner.y), IM_COL32(0xFF, 0xFF, 0xFF, 0xFF), order.c_str());
+				}
+				ImGui::PopFont();
+			}
+			// The point nearest to the mouse, the one in front of those as near; -1 when none is in reach.
+			int pointAt(const ImVec2& at, float scale) const
+			{
+				const ImVec2 mouse = ImGui::GetIO().MousePos;
+				int best = -1;
+				double least = REACH * this->_scale, away = 0.0;
+				for(size_t v = 0; v < this->_shown.size(); v++)
+				{
+					const Place& p = this->_places[v];
+					if(!this->_shown[v] || !p.seen) continue;
+					const double d = std::hypot(at.x + p.x * scale - mouse.x, at.y + p.y * scale - mouse.y);
+					if(d > least + 0.5 || (best >= 0 && d > least - 0.5 && p.away >= away)) continue;
+					best = static_cast<int>(v);
+					least = d;
+					away = p.away;
+				}
+				return best;
+			}
+			void pickPoint(int v)
+			{
+				const auto was = std::find(this->_points.begin(), this->_points.end(), v);
+				const bool had = was != this->_points.end(), more = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
+				if(more && had) this->_points.erase(was);
+				if(!more) this->_points.clear();
+				if(v >= 0 && !(more && had)) this->_points.push_back(v);
+			}
+			void heldMove(float scale)
+			{
+				if(this->_points.empty()) return;
+				double right[3], down[3], by[3];
+				dragOf(this->_view, this->_places[static_cast<size_t>(this->_points.back())].away, right, down);
+				for(int k = 0; k < 3; k++) by[k] = right[k] * static_cast<double>(this->_heldBy.x / scale) + down[k] * static_cast<double>(this->_heldBy.y / scale);
+				std::string error;
+				(void)this->picked();
+				this->acted(pointsMove(this->_document, this->_points, by, error), error);
+			}
+
+			// After an action: the model anew, or why it wasn't done. What was selected stays when it is still there.
+			void acted(bool done, const std::string& error)
+			{
+				this->noteSet(done ? "" : error, !done);
+				std::set<int> kept;
+				const MeshDoc& doc = this->run().decided;
+				for(int f = 0; done && f < (this->_document.converted() ? doc.face_count : 0); f++)
+				{
+					std::vector<int> places;
+					for(int k = 0; k < doc.faces[f].count; k++) places.push_back(doc.faces[f].corners[k]);
+					std::sort(places.begin(), places.end());
+					if(this->_pickedCorners.count(places)) kept.insert(f);
+				}
+				if(done) this->_picked = kept;
+				this->modelNew();
+			}
+			// Before one: the corners of the selected faces, by which they are found again.
+			std::vector<int> picked()
+			{
+				this->_pickedCorners.clear();
+				const MeshDoc& doc = this->run().decided;
+				for(int f : this->_picked)
+				{
+					std::vector<int> places;
+					for(int k = 0; k < doc.faces[f].count; k++) places.push_back(doc.faces[f].corners[k]);
+					std::sort(places.begin(), places.end());
+					this->_pickedCorners.insert(places);
+				}
+				return std::vector<int>(this->_picked.begin(), this->_picked.end());
+			}
+
 			void pick(const ImVec2& at, float scale, bool original)
 			{
+				if(this->_editing && this->_onPoints)
+				{
+					if(!ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift) this->_points.clear();
+					return;
+				}
 				const Picture& picture = original ? this->_original : this->_saturn;
 				const float dots = original ? static_cast<float>(this->_finer) : 1.0f;
 				const ImVec2 mouse = ImGui::GetIO().MousePos;
 				const int x = static_cast<int>((mouse.x - at.x) / scale * dots), y = static_cast<int>((mouse.y - at.y) / scale * dots);
 				if(x < 0 || y < 0 || x >= picture.width || y >= picture.height) return;
 				int face = picture.face[static_cast<size_t>(y) * static_cast<size_t>(picture.width) + static_cast<size_t>(x)];
-				if(original && face >= 0) face = this->_convertedOf[static_cast<size_t>(face)];
-				this->pickFace(face);
+				if(!original || face < 0) return this->pickFace(face);
+				const std::vector<int> parts = this->leftParts(face);
+				this->pickOf(parts, parts.empty() ? -1 : this->_convertedOf[static_cast<size_t>(parts[0])]);
 			}
+			// A converted face, with all it is made of; -1 none.
 			void pickFace(int face)
 			{
+				std::vector<int> parts;
+				for(int p = 0; face >= 0 && p < this->run().faces[face].part_count; p++) parts.push_back(this->run().parts[this->run().faces[face].first_part + p]);
+				this->pickOf(parts, face);
+			}
+			void pickOf(const std::vector<int>& parts, int converted)
+			{
 				const bool more = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
-				const bool was = this->_picked.count(face) != 0;
+				bool was = !parts.empty();
+				for(int part : parts) was = was && this->_picked.count(part) != 0;
 				if(!more) this->_picked.clear();
-				if(face >= 0 && more && was) this->_picked.erase(face);
-				else if(face >= 0) this->_picked.insert(face);
-				this->_scrollTo = face;
+				for(int part : parts)
+				{
+					if(more && was) this->_picked.erase(part);
+					else this->_picked.insert(part);
+				}
+				this->_scrollTo = converted;
 				this->_dirty = true;
 			}
 
@@ -563,9 +814,289 @@ namespace satmodel
 				if(this->_document.converted())
 				{
 					this->costs();
-					this->faces();
+					bool tools = false;
+					if(ImGui::BeginTabBar("tabs"))
+					{
+						if(ImGui::BeginTabItem("Faces"))
+						{
+							this->faces();
+							ImGui::EndTabItem();
+						}
+						if(ImGui::BeginTabItem("Edit", nullptr, this->_editingShown ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None))
+						{
+							tools = true;
+							this->tools();
+							ImGui::EndTabItem();
+						}
+						ImGui::EndTabBar();
+					}
+					this->_editingShown = false;
+					if(tools != this->_editing) this->_dirty = true;
+					this->_editing = tools;
 				}
 				this->optionsLine();
+			}
+
+			// A row of buttons, the next one below when it has no room.
+			bool action(const char* label, bool can, const char* help, bool first = false)
+			{
+				const float width = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+				if(!first)
+				{
+					ImGui::SameLine();
+					if(ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+				}
+				ImGui::BeginDisabled(!can);
+				const bool pressed = ImGui::Button(label);
+				ImGui::EndDisabled();
+				ImGui::SetItemTooltip("%s", help);
+				return pressed;
+			}
+			// A number's field with its button at the right.
+			void field(const char* id, double* value, const char* format, float width)
+			{
+				ImGui::SetNextItemWidth(width * this->_scale);
+				ImGui::InputDouble(id, value, 0.0, 0.0, format);
+			}
+			void words(const char* text)
+			{
+				ImGui::AlignTextToFramePadding();
+				ImGui::PushStyleColor(ImGuiCol_Text, theme::MUTED);
+				ImGui::TextUnformatted(text);
+				ImGui::PopStyleColor();
+			}
+			void rgbOf(const float* colour, int* rgb) const { for(int k = 0; k < 3; k++) rgb[k] = static_cast<int>(std::lround(std::clamp(colour[k], 0.0f, 1.0f) * 255.0f)); }
+			void colourField(const char* id, float* colour)
+			{
+				ImGui::ColorEdit3(id, colour, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+				ImGui::SetItemTooltip("The Saturn keeps five bits of each channel");
+			}
+
+			void undoStep(bool back)
+			{
+				(void)this->picked();
+				this->acted(back ? this->_document.undo() : this->_document.redo(), back ? "Nothing to undo" : "Nothing to redo");
+			}
+			void saveDecisions()
+			{
+				std::string error;
+				const bool nothing = !this->_document.changed(), saved = this->_document.save(error);
+				this->noteSet(!saved ? error : nothing ? "Nothing to save" : "Saved: " + this->_document.decisionsPath(), !saved);
+			}
+
+			void tools()
+			{
+				if(this->action(ICON_ARROW_ROTATE_LEFT "  Undo", this->_document.canUndo(), "Ctrl+Z", true)) this->undoStep(true);
+				if(this->action("Redo", this->_document.canRedo(), "Ctrl+Y")) this->undoStep(false);
+				if(this->action(ICON_FLOPPY_DISK "  Save", this->_document.changed(), "The decisions, into the file satasset reads beside the model (Ctrl+S)")) this->saveDecisions();
+				this->words("Select");
+				ImGui::SameLine();
+				if(this->choice("Faces##on", !this->_onPoints)) this->_onPoints = false;
+				ImGui::SetItemTooltip("Clicks select faces: on the left a face of the model, on the right all that go in one command (P changes)");
+				ImGui::SameLine();
+				if(this->choice("Points##on", this->_onPoints)) this->_onPoints = true;
+				ImGui::SetItemTooltip("Clicks select points, and dragging one moves those selected (P changes)");
+				if(!this->_document.converted()) return;
+				ImGui::SameLine();
+				if(this->_onPoints) this->pointTools();
+				else this->faceTools();
+				if(this->_document.converted()) this->modelTools();
+				if(this->_document.converted()) this->decisionList();
+			}
+
+			void faceTools()
+			{
+				const MeshDoc& doc = this->run().decided;
+				int triangles = 0, quads = 0;
+				for(int f : this->_picked) (doc.faces[f].count == 3 ? triangles : quads)++;
+				const auto some = [](int n, const char* what) { return n == 0 ? std::string() : std::to_string(n) + " " + what + (n > 1 ? "s" : ""); };
+				const std::string both = some(triangles, "triangle") + (triangles && quads ? " and " : "") + some(quads, "quad");
+				this->words(both.empty() ? "click one, Ctrl for more" : (both + " selected").c_str());
+				const bool any = triangles + quads > 0, two = triangles == 2 && quads == 0;
+				std::string error;
+				if(this->action("Join", two, "Two triangles with a side between them into a quad, one VDP1 command (J)", true)) this->acted(facesJoin(this->_document, this->picked(), error), error);
+				else if(this->action("Turn diagonal", two, "The two triangles cut by the other diagonal")) this->acted(facesFlip(this->_document, this->picked(), error), error);
+				else if(this->action("Split", any, "Quads into two triangles, and triangles the converter paired apart")) this->acted(facesApart(this->_document, this->picked(), error), error);
+				else if(this->action("Keep", any, "As they are: not paired nor merged by the converter")) this->acted(facesKeep(this->_document, this->picked(), error), error);
+				else if(this->action("Next corner", quads > 0 && triangles == 0, "Quads drawn from their next corner: other dots, in one that isn't flat")) this->acted(facesTurn(this->_document, this->picked(), error), error);
+				else if(this->action("Delete", any, "Take them out (Del)")) this->acted(facesDelete(this->_document, this->picked(), error), error);
+				int rgb[3];
+				this->rgbOf(this->_colour, rgb);
+				this->colourField("##facecolour", this->_colour);
+				if(this->action("Colour", any, "The faces in this colour, without their picture")) return this->acted(facesColor(this->_document, this->picked(), rgb, error), error);
+				ImGui::SameLine(0.0f, 18.0f * this->_scale);
+				this->words("Out by");
+				ImGui::SameLine();
+				this->field("##out", &this->_out, "%.4g", 60.0f);
+				if(this->action("Extrude", any, "Moves the faces out, each joined by quads to where it was"))
+				{
+					// Several go the way they look together.
+					const std::vector<int> faces = this->picked();
+					double by[3] = { 0.0, 0.0, 0.0 }, one[3];
+					for(int f : faces)
+					{
+						outward(this->_document, f, 1.0, one);
+						for(int k = 0; k < 3; k++) by[k] += one[k];
+					}
+					const double length = std::sqrt(by[0] * by[0] + by[1] * by[1] + by[2] * by[2]);
+					for(double& v : by) v = length > 1e-6 ? v / length * this->_out : 0.0;
+					this->acted(facesExtrude(this->_document, faces, by, error), error);
+				}
+			}
+
+			const char* materialName(int m) const { return m >= 0 && m < this->run().read.material_count ? this->run().read.materials[m].name : "No material"; }
+			void materialField(const char* id, int& material, bool none, float width)
+			{
+				material = std::min(material, this->run().read.material_count - 1);
+				if(!none) material = std::max(material, 0);
+				ImGui::SetNextItemWidth(width * this->_scale);
+				if(!ImGui::BeginCombo(id, this->materialName(material))) return;
+				for(int m = none ? -1 : 0; m < this->run().read.material_count; m++)
+				{
+					ImGui::PushID(m);
+					if(ImGui::Selectable(this->materialName(m), m == material)) material = m;
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+
+			void pointTools()
+			{
+				const size_t count = this->_points.size();
+				std::string error;
+				this->words(count == 0 ? "click one, Ctrl for more" : (std::to_string(count) + (count > 1 ? " points" : " point") + " selected; drag to move").c_str());
+				if(count > 0)
+				{
+					// The first one's place, to read or to type another: the rest move with it.
+					const double* now = mesh_doc_v(&this->run().decided, this->_points[0], 0);
+					if(!this->_typing) std::copy(now, now + 3, this->_at);
+				}
+				bool entered = false;
+				this->_typing = false;
+				for(int k = 0; k < 3; k++)
+				{
+					ImGui::PushID(k);
+					if(k > 0) ImGui::SameLine();
+					this->field("##at", &this->_at[k], "%.6g", 84.0f);
+					this->_typing = this->_typing || ImGui::IsItemActive();
+					entered = entered || (count > 0 && ImGui::IsItemDeactivatedAfterEdit());
+					ImGui::PopID();
+				}
+				ImGui::SetItemTooltip("The first point's x, y and z in the first frame: a new one moves all that are selected");
+				if(entered)
+				{
+					const double* now = mesh_doc_v(&this->run().decided, this->_points[0], 0);
+					const double by[3] = { this->_at[0] - now[0], this->_at[1] - now[1], this->_at[2] - now[2] };
+					(void)this->picked();
+					return this->acted(pointsMove(this->_document, this->_points, by, error), error);
+				}
+				if(this->action("Add", true, "A new point at these three numbers"))
+				{
+					(void)this->picked();
+					const bool done = pointAdd(this->_document, this->_at, error);
+					this->acted(done, error);
+					if(done) this->_points.assign(1, this->run().decisions.points[this->run().decisions.point_count - 1].vertex);
+					return;
+				}
+				if(this->action("Weld", count >= 2, "All of them to where the first is", true))
+				{
+					(void)this->picked();
+					return this->acted(pointsWeld(this->_document, this->_points, error), error);
+				}
+				ImGui::SameLine(0.0f, 18.0f * this->_scale);
+				this->materialField("##material", this->_material, true, 130.0f);
+				if(this->action("Face", count == 3 || count == 4, "A new face of the three or four points, in the order of their numbers: it is seen from where they go counterclockwise"))
+				{
+					const std::string name = this->materialName(this->_material);
+					(void)this->picked();
+					this->acted(pointsFace(this->_document, this->_points, this->_material >= 0 ? &name : nullptr, nullptr, error), error);
+				}
+			}
+
+			void modelTools()
+			{
+				if(!ImGui::CollapsingHeader("The whole model")) return;
+				std::string error;
+				const auto done = [&](bool ok) { this->acted(ok, error); };
+				this->words("Points within");
+				ImGui::SameLine();
+				this->field("##near", &this->_near, "%.4g", 60.0f);
+				if(this->action("Weld them", true, "Every point to the first that is within this distance in every frame")) { (void)this->picked(); return done(weldNear(this->_document, this->_near, error)); }
+				this->words("Mirror at");
+				ImGui::SameLine();
+				static const char* const axes[] = { "x", "y", "z" };
+				ImGui::SetNextItemWidth(50.0f * this->_scale);
+				ImGui::Combo("##axis", &this->_axis, axes, 3);
+				ImGui::SameLine();
+				this->field("##plane", &this->_plane, "%.4g", 60.0f);
+				if(this->action("Mirror", true, "Adds the model's other half across this plane")) { (void)this->picked(); return done(mirror(this->_document, this->_axis, this->_plane, error)); }
+				this->words("Pictures may move");
+				ImGui::SameLine();
+				this->field("##warp", &this->_warp, "%.4g", 60.0f);
+				if(this->action("All", true, "How many dots a picture may move by when its two triangles are paired, in all the model")) { (void)this->picked(); return done(warp(this->_document, this->_warp, error)); }
+				bool triangles = !this->_picked.empty();
+				for(int f : this->_picked) triangles = triangles && this->run().decided.faces[f].count == 3;
+				if(this->action("Selected", triangles && !this->_onPoints, "The same for the selected triangles")) return done(facesWarp(this->_document, this->picked(), this->_warp, error));
+				if(this->run().read.material_count == 0) return;
+				this->materialField("##whole", this->_whole, false, 130.0f);
+				ImGui::SameLine();
+				this->colourField("##wholecolour", this->_wholeColour);
+				if(this->action("Colour the material", this->run().read.materials[this->_whole].picture < 0, "All the faces of the material: one with no picture"))
+				{
+					int rgb[3];
+					this->rgbOf(this->_wholeColour, rgb);
+					const std::string name = this->materialName(this->_whole);
+					(void)this->picked();
+					done(materialColor(this->_document, name, rgb, error));
+				}
+			}
+
+			// What the file says, each line with whether the model has a place for it.
+			void decisionList()
+			{
+				const MeshDecisions& decided = this->run().decisions;
+				char text[96];
+				std::snprintf(text, sizeof(text), decided.unfit > 0 ? "%d decisions, %d no longer fit the model" : "%d decisions", decided.count, decided.unfit);
+				if(decided.unfit > 0) ImGui::PushStyleColor(ImGuiCol_Text, theme::BAD);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextUnformatted(text);
+				if(decided.unfit > 0) ImGui::PopStyleColor();
+				std::string error;
+				if(decided.unfit > 0 && this->action("Forget those", true, "Take the lines the model has no place for out of the file")) { (void)this->picked(); return this->acted(forgetUnfit(this->_document, error), error); }
+				const float height = std::max(ImGui::GetTextLineHeightWithSpacing() * 3.0f, ImGui::GetContentRegionAvail().y - this->undersideHeight());
+				int forget = -1;
+				if(ImGui::BeginChild("decisions", ImVec2(0.0f, height), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
+				{
+					ImGui::PushFont(this->_fonts.mono, 0.0f);
+					ImGuiListClipper clipper;
+					clipper.Begin(decided.count);
+					while(clipper.Step())
+						for(int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+						{
+							const MeshDecision& item = decided.items[i];
+							ImGui::PushID(i);
+							ImGui::PushStyleColor(ImGuiCol_Text, item.fits ? theme::TEXT : theme::BAD);
+							ImGui::Selectable(item.text);
+							ImGui::PopStyleColor();
+							if(!item.fits) ImGui::SetItemTooltip("%s", item.why);
+							if(ImGui::BeginPopupContextItem("line"))
+							{
+								if(ImGui::Selectable("Forget this line")) forget = item.line;
+								ImGui::EndPopup();
+							}
+							ImGui::PopID();
+						}
+					ImGui::PopFont();
+					// What was decided last is what is looked at.
+					if(this->_decided != decided.count) ImGui::SetScrollHereY(1.0f);
+					this->_decided = decided.count;
+				}
+				ImGui::EndChild();
+				if(forget >= 0)
+				{
+					(void)this->picked();
+					this->acted(this->_document.forget({ forget }, error), error);
+				}
 			}
 
 			void costs()
@@ -578,10 +1109,14 @@ namespace satmodel
 					this->fact("VDP1 commands, all its faces", "%d", r.face_count);
 					this->fact("in this frame", "%d", static_cast<int>(list.commands.size()));
 					this->fact("Points", "%d", r.point_count);
-					this->fact("Dots the VDP1 writes in this frame", "%ld", this->_vdp1.dots());
-					this->fact("Characters in VDP1 VRAM", "%d bytes", r.character_words * 2);
-					if(r.palette_count) this->fact("Colours in colour RAM", "%d", r.palette_count);
-					if(r.gouraud_count) this->fact("Gouraud tables", "%d", r.gouraud_count);
+					// The tools need the room, and change these the most.
+					if(!this->_editing)
+					{
+						this->fact("Dots the VDP1 writes in this frame", "%ld", this->_vdp1.dots());
+						this->fact("Characters in VDP1 VRAM", "%d bytes", r.character_words * 2);
+						if(r.palette_count) this->fact("Colours in colour RAM", "%d", r.palette_count);
+						if(r.gouraud_count) this->fact("Gouraud tables", "%d", r.gouraud_count);
+					}
 					ImGui::EndTable();
 				}
 				if(!list.cut.empty())
@@ -601,7 +1136,7 @@ namespace satmodel
 				case Filter::Quads: return kind.concave || kind.twisted;
 				case Filter::Unseen: return !this->_everywhere.empty() && this->_everywhere[static_cast<size_t>(f)];
 				case Filter::Problems: return kind.problem;
-				case Filter::Picked: return this->_picked.count(f) != 0;
+				case Filter::Picked: return this->isPicked(f);
 				default: return true;
 				}
 			}
@@ -656,7 +1191,7 @@ namespace satmodel
 				ImGui::PushFont(this->_fonts.mono, 0.0f);
 				char label[16];
 				std::snprintf(label, sizeof(label), "%d", f);
-				if(ImGui::Selectable(label, this->_picked.count(f) != 0, ImGuiSelectableFlags_SpanAllColumns))
+				if(ImGui::Selectable(label, this->isPicked(f), ImGuiSelectableFlags_SpanAllColumns))
 				{
 					this->pickFace(f);
 					this->_scrollTo = -1;
@@ -694,8 +1229,9 @@ namespace satmodel
 				this->_optionsText = text;
 				if(entered)
 				{
-					this->_document.open(this->_document.path(), words(this->_optionsText));
-					this->modelNew();
+					(void)this->picked();
+					this->_document.optionsSet(split(this->_optionsText));
+					this->acted(true, "");
 				}
 			}
 
@@ -726,7 +1262,9 @@ namespace satmodel
 				if(!this->_note.empty())
 				{
 					ImGui::AlignTextToFramePadding();
-					ImGui::TextUnformatted(this->_note.c_str());
+					if(this->_noteBad) ImGui::PushStyleColor(ImGuiCol_Text, theme::BAD);
+					ImGui::Text("%s%s", this->_noteBad ? ICON_TRIANGLE_EXCLAMATION "  " : "", this->_note.c_str());
+					if(this->_noteBad) ImGui::PopStyleColor();
 					return;
 				}
 				// The first line of what satasset said, and the rest on a click.
@@ -767,10 +1305,52 @@ namespace satmodel
 				ImGui::EndPopup();
 			}
 
+			// What isn't saved, before another model or the end takes its place.
+			void savePopup()
+			{
+				if(this->_after != After::Nothing) ImGui::OpenPopup("Save the decisions?");
+				if(!ImGui::BeginPopupModal("Save the decisions?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+				ImGui::Text("The model has changes that aren't in %s.", this->_document.decisionsPath().c_str());
+				const After after = this->_after;
+				if(ImGui::Button("Save"))
+				{
+					std::string error;
+					if(this->_document.save(error)) this->left(after);
+					else
+					{
+						this->noteSet(error, true);
+						this->_after = After::Nothing;
+					}
+				}
+				ImGui::SameLine();
+				if(ImGui::Button("Don't save")) this->left(after);
+				ImGui::SameLine();
+				if(ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) this->_after = After::Nothing;
+				if(this->_after == After::Nothing) ImGui::CloseCurrentPopup();
+				ImGui::EndPopup();
+			}
+
+			void editKeys()
+			{
+				if(ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z) && this->_document.canUndo()) this->undoStep(true);
+				if((ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) || ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z))
+					&& this->_document.canRedo()) this->undoStep(false);
+				if(ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)) this->saveDecisions();
+				const ImGuiIO& io = ImGui::GetIO();
+				if(!this->_editing || io.KeyCtrl || io.KeyAlt || io.KeySuper || !this->_document.converted()) return;
+				if(ImGui::IsKeyPressed(ImGuiKey_P, false)) this->_onPoints = !this->_onPoints;
+				if(this->_onPoints || this->_picked.empty()) return;
+				std::string error;
+				if(ImGui::IsKeyPressed(ImGuiKey_J, false)) this->acted(facesJoin(this->_document, this->picked(), error), error);
+				else if(ImGui::IsKeyPressed(ImGuiKey_Delete, false)) this->acted(facesDelete(this->_document, this->picked(), error), error);
+			}
+
 			void keys()
 			{
 				const ImGuiIO& io = ImGui::GetIO();
-				if(io.WantTextInput) return;
+				if(io.WantTextInput || this->_after != After::Nothing) return;
+				this->editKeys();
+				if(ImGui::IsKeyPressed(ImGuiKey_E, false) && !io.KeyCtrl && !io.KeyAlt && !io.KeySuper) this->_editingShown = true;
 				if(ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O)) this->dialogOpen();
 				if(ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_E) && this->_document.converted()) this->dialogExport();
 				if(io.KeyCtrl || io.KeyAlt || io.KeySuper) return;
@@ -781,7 +1361,11 @@ namespace satmodel
 				flip(ImGuiKey_U, this->_unseen);
 				if(ImGui::IsKeyPressed(ImGuiKey_Space, false)) this->_playing = !this->_playing;
 				if(ImGui::IsKeyPressed(ImGuiKey_Home)) this->viewReset();
-				if(ImGui::IsKeyPressed(ImGuiKey_Escape)) this->pickFace(-1);
+				if(ImGui::IsKeyPressed(ImGuiKey_Escape))
+				{
+					this->pickFace(-1);
+					this->_points.clear();
+				}
 			}
 
 			// The system's dialogs answer from a thread of their own on some of them: what was chosen waits for the next frame.
@@ -831,8 +1415,8 @@ namespace satmodel
 					const std::string stem = dot != std::string::npos && dot > exported.find_last_of("/\\") + 1 ? exported.substr(0, dot) : exported;
 					std::string messages;
 					if(this->_document.exportTo(stem + ".c", stem + ".h", this->_document.symbol(), messages))
-						this->_note = "Written: " + stem + ".c and .h, " + this->_document.symbol();
-					else this->_note = messages.substr(0, messages.find('\n'));
+						this->noteSet("Written: " + stem + ".c and .h, " + this->_document.symbol(), false);
+					else this->noteSet(messages.substr(0, messages.find('\n')), true);
 				}
 			}
 
@@ -855,7 +1439,9 @@ namespace satmodel
 			Picture _saturn, _original;
 			Texture _saturnTexture, _originalTexture, _smallTexture, _saturnMarks, _originalMarks;
 			std::vector<Place> _places, _originalPlaces;
-			std::vector<int> _convertedOf;       // the converted face each of the file's went into
+			std::vector<std::vector<int>> _partsOf;    // the decided model's faces each of the file's is in
+			std::vector<int> _convertedOf;       // the converted face each of the decided model's went into
+			std::vector<bool> _shown;            // its points that are of a face, or that a decision names
 			std::vector<bool> _here, _everywhere;   // the faces with no dot in this picture, and in none
 			bool _dirty = true, _drawn = false, _dragging = false;
 			int _finer = 0;
@@ -864,10 +1450,22 @@ namespace satmodel
 			Layout _layout = Layout::Both;
 			bool _wire = false, _alone = false, _quads = false, _unseen = false;
 			Filter _filter = Filter::All;
-			std::set<int> _picked;
+			std::set<int> _picked;               // of the decided model's faces
+			std::set<std::vector<int>> _pickedCorners;
+			std::vector<int> _points;            // its points, in the order they were selected
+			bool _editing = false, _editingShown = false, _onPoints = false;
+			bool _held = false;                  // the mouse has the selected points
+			int _heldWas = -1;
+			ImVec2 _heldBy = ImVec2(0.0f, 0.0f);
+			bool _typing = false;
+			double _at[3] = { 0.0, 0.0, 0.0 }, _out = 1.0, _near = 0.01, _plane = 0.0, _warp = 1.0;
+			int _axis = 0, _material = -1, _whole = 0, _decided = 0;
+			float _colour[3] = { 0.8f, 0.8f, 0.8f }, _wholeColour[3] = { 0.8f, 0.8f, 0.8f };
+			After _after = After::Nothing;
+			std::string _next;
 			int _scrollTo = -1;
 			std::string _optionsText, _note;
-			bool _messagesOpen = false;
+			bool _messagesOpen = false, _noteBad = false;
 		};
 	}
 
@@ -903,7 +1501,7 @@ namespace satmodel
 				for(; any; any = SDL_PollEvent(&event))
 				{
 					ImGui_ImplSDL3_ProcessEvent(&event);
-					if(event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) ui.quit = true;
+					if(event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) ui.close();
 					if(event.type == SDL_EVENT_DROP_FILE && event.drop.data) ui.open(event.drop.data);
 				}
 				ImGui_ImplSDLRenderer3_NewFrame();
@@ -924,6 +1522,49 @@ namespace satmodel
 		return 0;
 	}
 
+	namespace
+	{
+		// One of --input's, as events of ImGui, each followed by a frame. False when it isn't one.
+		bool inputDo(const std::string& input, const std::function<void()>& pass)
+		{
+			ImGuiIO& io = ImGui::GetIO();
+			std::string what = input;
+			const bool ctrl = what.compare(0, 5, "ctrl+") == 0 || what.compare(0, 5, "Ctrl+") == 0;
+			if(ctrl) what = what.substr(5);
+			float x = 0.0f, y = 0.0f, x2 = 0.0f, y2 = 0.0f;
+			const bool click = std::sscanf(what.c_str(), "click %f %f", &x, &y) == 2;
+			const bool drag = !click && std::sscanf(what.c_str(), "drag %f %f %f %f", &x, &y, &x2, &y2) == 4;
+			ImGuiKey key = ImGuiKey_None;
+			if(what.size() == 1 && what[0] >= 'A' && what[0] <= 'Z') key = static_cast<ImGuiKey>(ImGuiKey_A + (what[0] - 'A'));
+			if(what == "Delete") key = ImGuiKey_Delete;
+			if(!click && !drag && key == ImGuiKey_None) return false;
+			io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+			if(key != ImGuiKey_None)
+			{
+				io.AddKeyEvent(key, true);
+				pass();
+				io.AddKeyEvent(key, false);
+			}
+			else
+			{
+				io.AddMousePosEvent(x, y);
+				pass();
+				io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+				pass();
+				// In two steps, as a hand moves it.
+				if(drag) io.AddMousePosEvent((x + x2) / 2.0f, (y + y2) / 2.0f);
+				pass();
+				if(drag) io.AddMousePosEvent(x2, y2);
+				pass();
+				io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+			}
+			pass();
+			io.AddKeyEvent(ImGuiMod_Ctrl, false);
+			pass();
+			return true;
+		}
+	}
+
 	int windowShot(const Arguments& arguments, Document& document)
 	{
 		SDL_SetMainReady();
@@ -939,23 +1580,33 @@ namespace satmodel
 		{
 			Window ui(arguments, document, renderer, 1.0f);
 			const std::vector<int> frames = arguments.frames.empty() ? std::vector<int>{ 0 } : arguments.frames;
+			const auto pass = [&]
+			{
+				ImGuiIO& io = ImGui::GetIO();
+				io.DisplaySize = ImVec2(static_cast<float>(WINDOW_WIDTH), static_cast<float>(WINDOW_HEIGHT));
+				io.DeltaTime = 1.0f / TICKS_A_SECOND;
+				ImGui_ImplSDLRenderer3_NewFrame();
+				ImGui::NewFrame();
+				ui.draw();
+				ImGui::Render();
+				SDL_SetRenderDrawColor(renderer, 0xD9, 0xD7, 0xD2, 0xFF);
+				SDL_RenderClear(renderer);
+				ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+			};
+			// The first pass gives the tables and the groups their sizes, and the second draws with them.
+			constexpr int SETTLED = 3;
+			ui.frameSet(frames[0]);
+			for(int i = 0; i < SETTLED; i++) pass();
+			for(const std::string& input : arguments.inputs)
+				if(!inputDo(input, pass))
+				{
+					std::fprintf(stderr, "satmodel: --input %s: not a click, a drag or a key\n", input.c_str());
+					code = 1;
+				}
 			for(int frame : frames)
 			{
 				ui.frameSet(frame);
-				// The first pass gives the tables and the groups their sizes, and the second draws with them.
-				for(int pass = 0; pass < 3; pass++)
-				{
-					ImGuiIO& io = ImGui::GetIO();
-					io.DisplaySize = ImVec2(static_cast<float>(WINDOW_WIDTH), static_cast<float>(WINDOW_HEIGHT));
-					io.DeltaTime = 1.0f / TICKS_A_SECOND;
-					ImGui_ImplSDLRenderer3_NewFrame();
-					ImGui::NewFrame();
-					ui.draw();
-					ImGui::Render();
-					SDL_SetRenderDrawColor(renderer, 0xD9, 0xD7, 0xD2, 0xFF);
-					SDL_RenderClear(renderer);
-					ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
-				}
+				for(int i = 0; i < SETTLED; i++) pass();
 				SDL_RenderPresent(renderer);
 				Picture picture;
 				picture.width = surface->w;

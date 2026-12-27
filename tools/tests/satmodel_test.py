@@ -352,6 +352,52 @@ def edits(satmodel, satasset, tmp):
 	check("animated: control", files != [(folder / f).read_bytes() for f in ("m.c", "m.h")])
 
 
+GRID_VIEW = ["--camera", 0, 0, 10, 10, 60]
+
+
+def hand(satmodel, tmp):
+	"""The window with a mouse and keys: what they change is what its file then has."""
+	folder = tmp / "hand"
+	folder.mkdir()
+	path, decisions, shot = folder / "grid.obj", folder / "grid.obj.decisions", folder / "shot.png"
+	path.write_text(GRID)
+	(folder / "grid.mtl").write_text("newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+
+	def window(*inputs, more=()):
+		decisions.unlink(missing_ok=True)
+		code, said = run(satmodel, *GRID_VIEW, "--shot", shot, "--show", "edit", *more, *[a for i in inputs for a in ("--input", i)], path)
+		check(f"window: {inputs}", code == 0, said)
+		return decisions.read_text() if decisions.exists() else None
+
+	window()
+	w, h, rows = png(shot)
+	# The panel at the right has a small picture of its own.
+	rows = [row[:(w - 420) * 4] for row in rows]
+	# Where the left picture is, by its back's colour, and what a point of the model is in it: FOV 90 draws 176 dots for the
+	# distance's 60 units, the picture's middle the camera's.
+	back = bytes(BACK) + b"\xff"
+	inside = [y for y in range(h // 2) if back * 100 in rows[y]]
+	first, last = inside[0], next(y for y in inside if y + 1 not in inside)
+	left = rows[first].index(back * 100) // 4
+	times = (last - first + 1) / 224
+
+	def at(x, y, z=0):
+		return f"{left + (176 + (x - 10) * 176 / (60 - z)) * times:.1f} {first + (112 - (y - 10) * 176 / (60 - z)) * times:.1f}"
+
+	check("window: join by clicks", window("click " + at(7, 3), "ctrl+click " + at(3, 7), "J", "Ctrl+S") == FIRST + lines((0, 1, 4, 3), "join 1 2 3 4"),
+		str(decisions.exists() and decisions.read_text()))
+	check("window: undone", window("click " + at(7, 3), "Delete", "Ctrl+Z", "Ctrl+S") is None)
+	check("window: a click on nothing", window("click " + at(7, 3), "click " + at(-5, -5), "Delete", "Ctrl+S") is None)
+	# Ten dots of the picture to the right and five down.
+	x, y = (float(v) for v in at(20, 0).split())
+	text = window(f"drag {x} {y} {x + 10 * times:.1f} {y + 5 * times:.1f}", "Ctrl+S", more=("--points", "0"))
+	found = re.fullmatch(re.escape(FIRST) + r"point 1 20 0 0\nmove 1 to (\S+) (\S+) (\S+)\n", text or "")
+	ok = found and all(abs(float(a) - b) < 0.05 for a, b in zip(found.groups(), (20 + 10 * 60 / 176, -5 * 60 / 176, 0)))
+	check("window: a point dragged", bool(ok), str(text))
+	text = window(f"drag {x + 60} {y + 60} {x + 90} {y + 60}", "Ctrl+S", more=("--points", "0"))
+	check("window control: a drag from no point turns the model", text is None, str(text))
+
+
 def refusals(satmodel, tmp):
 	path = str(SAMPLES / "viewer" / "model.obj")
 	for what, command, code, words in (
@@ -380,6 +426,7 @@ def main():
 		pictures(satmodel, tmp)
 		window(satmodel, tmp)
 		edits(satmodel, satasset, tmp)
+		hand(satmodel, tmp)
 		refusals(satmodel, tmp)
 	print("satmodel_test: " + ("all checks pass" if failures == 0 else f"{failures} checks fail"))
 	return 1 if failures else 0

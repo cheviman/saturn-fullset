@@ -37,6 +37,8 @@ namespace satmodel
 		// Reads and converts a model with options as satasset mesh takes them after the symbol. False when it can't be read;
 		// messages() says why. A model that is read and can't be converted is open all the same, with its faces marked.
 		bool open(const std::string& model, const std::vector<std::string>& options);
+		// The same model with other options: what was decided and isn't saved stays, unless they name another decisions file.
+		bool optionsSet(const std::vector<std::string>& options);
 		// Converts it again, from its files and the decisions as they are here.
 		bool convert();
 
@@ -79,6 +81,7 @@ namespace satmodel
 		void classify();
 		void places();
 		const char* asked() const;
+		void optionsRead(const std::vector<std::string>& options);
 		bool take(const std::string& text, int from, std::string& error);
 		std::string _path, _decisionsPath, _saved, _none;
 		std::vector<std::string> _history;       // the decisions' text after each step; _at is the one there is

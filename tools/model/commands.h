@@ -23,13 +23,14 @@ namespace satmodel
 		std::vector<int> frames;                 // of which frames; the first alone when none is named
 		int times = 1;                           // --enlarge
 		bool list = false, parts = false;
+		std::vector<std::string> inputs;         // --input's, for --shot
 		std::vector<std::string> actions;        // --do's, in their order
 		std::vector<std::string> exported;       // --export's three
 		bool viewed = false;                     // the view was given: in place of the one that shows the whole model
 		View view;
 		Back back;
 		std::vector<std::string> shown;          // --show's marks and --select's faces, of the window
-		std::vector<int> picked;
+		std::vector<int> picked, points;         // --points: of the decided model
 		bool shows(const std::string& mark) const { return std::find(this->shown.begin(), this->shown.end(), mark) != this->shown.end(); }
 		// Whether the window is what was asked for: nothing else was.
 		bool window() const
