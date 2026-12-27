@@ -1,7 +1,7 @@
 <!--
 	Name:         net.md
 	Description:  libnet's calls, one line each, to find the one a task needs (#47)
-	Version:      0.1.0
+	Version:      0.2.0
 	Created:      27-12-2026
 	Modified:     27-12-2026
 	Author:       Sebastian Toyos
@@ -20,7 +20,10 @@ the reference** for using it. The library's `README.md` has its memory, its cost
 - `net_sci_close()`, `net_sci_rate_get()`, `net_sci_counts_get(counts)` — gives it back; its real rate; the characters it lost.
 - `net_link_open(config)` — two machines over a line of bytes, an IP address each; it comes up later, in `net_poll()`.
 - `net_link_up()`, `net_link_end_get()`, `net_link_close()`, `net_link_counts_get(counts)` — whether the other end answers; which end this is; frames sent, received and damaged.
-- `net_ppp_open(config)`, `net_ppp_close()`, `net_ppp_state_get()` — PPP over a line whose modem has already called. The password goes with CHAP; a provider that only has PAP is refused unless `config.allow_pap`, which sends it in clear. Janus has no modem driver yet, and it has run on a PC only.
+- `net_ppp_open(config)`, `net_ppp_close()`, `net_ppp_state_get()` — PPP over a line whose modem has already called. The password goes with CHAP; a provider that only has PAP is refused unless `config.allow_pap`, which sends it in clear. The line is `net_modem_open()`'s, once connected.
+- `net_modem_open(config)`, `net_modem_close()` — the NetLink modem in the cartridge slot, `NULL` for the defaults; `NULL` back with no modem. Not run on a console.
+- `net_modem_dial(number)`, `net_modem_answer()`, `net_modem_hangup()` — the call, finished in later `net_poll()`s.
+- `net_modem_state_get()`, `net_modem_result_get()`, `net_modem_rate_get()`, `net_modem_counts_get(counts)` — what it is doing; how the last thing ended; the line's rate from CONNECT; bytes lost.
 - `NET_LINK_ADDRESS_FIRST`, `NET_LINK_ADDRESS_SECOND`, `NET_ADDRESS(a, b, c, d)` — 10.0.0.1, 10.0.0.2, and any other, in the machine's order (`htonl`).
 
 ## POSIX

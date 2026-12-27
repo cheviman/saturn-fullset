@@ -66,8 +66,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libnet: rollback** (`net/rollback.h`, #47): each console plays every frame at once with the other player's buttons
   guessed, and plays it again when the guess was wrong. The sample is `samples/net_pong`.
 - **libnet: PPP** (`net_ppp_open()`, #47) over a line whose modem has already called. The password goes with CHAP;
-  PAP, which sends it in clear, only with `allow_pap`. Run on the PC only: Janus has no driver for
-  the NetLink's modem yet.
+  PAP, which sends it in clear, only with `allow_pap`. Not run on a console yet.
+- **libnet: the NetLink's modem** (`net_modem_open()`, `net_modem_dial()`, `net_modem_answer()`, `net_modem_hangup()`,
+  cheviman/saturn-chevoz#355): the line of `net_ppp_open()`, from public third-party sources. A `net_serial_t` can say its
+  other end has gone (`gone`), and PPP then ends at once. Run on the native emulator only, no console.
 - **satasset: several pictures into one tile set** (#1077): `satasset tile4|tile8 ... --map <name> <picture>`, and `MAPS <name> <picture>...`
   (with `MAP_LAYERS` and `MAP_LEVELS` for an editor's file) in `saturn_add_asset` and `saturn_asset_file`. Each picture gets its map,
   `<symbol>_<name>_map`, and the tiles they have in common are kept once. libgame2d takes them with `TILE_MAP_ASSET_NAMED`.

@@ -1,8 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  net_test (#47): libnet and lwIP built for the PC, two machines of them joined by a line that loses, changes,
 #               repeats and swaps bytes; and the controls, libnet with one rule broken, each of which must fail in the case
-#               that is about it.
-# Version:      0.1.0
+#               that is about it. And isp_server, the provider that tests/netlink.py's Saturn calls.
+# Version:      0.2.0
 # Created:      27-12-2026
 # Modified:     27-12-2026
 # Author:       Sebastian Toyos
@@ -26,7 +26,7 @@ find_package(Threads REQUIRED)
 file(READ "${NET_DIR}/build-files.mk" _list)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NET_DIR}/build-files.mk")
 string(REGEX MATCHALL "[A-Za-z0-9_/-]+\\.c" NET_SOURCES "${_list}")
-list(REMOVE_ITEM NET_SOURCES clock.c sci.c)
+list(REMOVE_ITEM NET_SOURCES clock.c modem.c sci.c)
 set(OWN_SOURCES ${NET_SOURCES})
 list(FILTER OWN_SOURCES EXCLUDE REGEX "^lwip/")
 list(FILTER NET_SOURCES INCLUDE REGEX "^lwip/")
@@ -75,6 +75,16 @@ function(add_machines name)
 	endforeach()
 endfunction()
 
+# The provider a Saturn on the emulator calls (tests/netlink.py): isp.c's, its line a TCP connection. isp_line.c is built
+# without libnet's names, as it is the PC's sockets.
+add_library(isp_line STATIC isp_line.c)
+if(WIN32)
+	target_link_libraries(isp_line PUBLIC ws2_32)
+	target_compile_definitions(isp_line PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+	target_compile_definitions(isp_line PRIVATE _DEFAULT_SOURCE)
+endif()
+
 add_executable(net_test net_test.c)
 target_include_directories(net_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(net_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -91,6 +101,9 @@ endif()
 list(APPEND OWN_SOURCES ${PATCHED_SOURCES})
 list(TRANSFORM PATCHED_SOURCES PREPEND "${NET_DIR}/" OUTPUT_VARIABLE _patched)
 add_machines(net ${_own} ${_patched})
+add_executable(isp_server isp_server.c isp.c ${_own} ${_patched} $<TARGET_OBJECTS:lwip>)
+net_flags(isp_server)
+target_link_libraries(isp_server PRIVATE isp_line)
 add_test(NAME net_test COMMAND net_test $<TARGET_FILE:net_a> $<TARGET_FILE:net_b>)
 
 # libnet with one rule broken: name, file, the case that must fail, text, what takes its place. It passes when the run says

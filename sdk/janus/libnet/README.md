@@ -77,6 +77,7 @@ All of it static, nothing is malloc'd. A program has what it uses: the link's an
 | names (`getaddrinfo`, DNS) | 1,370 |
 | the link | 4,799 |
 | the SCI's buffers | 1,582 |
+| the modem's buffers, over the rest | 3,200 of memory |
 | PPP, over the rest | 4,800, and 32 KB of code |
 | `rollback_t` | 688, and the state's size by the guessed frames plus one |
 
@@ -143,8 +144,42 @@ the other end that asks for one or the other: whoever answers the call could hav
 and a provider that has nothing else ends the call (`NET_PPP_LOST`), unless the program sets `allow_pap` in
 `net_ppp_config_t`.
 
-**It has only run on a PC**, against lwIP's own server in `sdk/tests/net`: Janus has no driver for the NetLink's modem, and the
-emulator has no modem to write one against.
+**No console has run it.** It runs on a PC against lwIP's own server (`sdk/tests/net`), and on the native emulator, whose
+NetLink calls the same server over TCP (`sdk/tests/netlink.py`).
+
+## The NetLink modem
+
+```c
+#include <net.h>
+
+const net_serial_t * const modem = net_modem_open(NULL);	// NULL: no modem in the slot
+
+while (net_modem_state_get() == NET_MODEM_STARTING) {
+	net_poll();
+}
+net_modem_dial("5551234");
+while (net_modem_state_get() == NET_MODEM_CALLING) {
+	net_poll();
+}
+if (net_modem_state_get() == NET_MODEM_CONNECTED) {
+	const net_ppp_config_t config = {.serial = modem, .user = "player", .password = "saturn"};
+
+	net_ppp_open(&config);	// from here as above
+}
+```
+
+`net_modem_open()` powers the modem in the cartridge slot (SMPC commands 0AH and 0BH), sets its 16550 UART (at
+`0x25895001`, 57,600 bit/s by default) and takes its interrupt, the SCU's external 12. It unmasks the A-Bus's interrupts
+(IMS bit 15) until `net_modem_close()`. `net_modem_dial()` and `net_modem_answer()` make the call with `ATDT` and `ATA`, and
+`net_modem_hangup()` ends it by DTR, or with `+++` and `ATH0` if that doesn't. When the carrier is lost the state goes back to
+`NET_MODEM_READY` with `NET_MODEM_NO_CARRIER`, and PPP over the line ends with `NET_PPP_LOST` without waiting for the other
+end's silence. RTS is lowered while the driver's buffer is nearly full, so a program late with `net_poll()` loses nothing.
+
+**Where the hardware's facts are from, and what isn't known.** Sega publishes no manual of the modem: the facts are Yabause's,
+joengine's and saturn-libs's (each named in `modem.c`), and the native's modem is made from the same ones, so the two
+agreeing says nothing about a console. `//?` What a console's modem takes to answer after its power is on, whether its
+interrupt behaves as the native's, and the SCU's A-Bus acknowledge (AIACK), which the CD block's interrupts share, are all to
+be measured. An incoming call (`RING`) isn't told to the program.
 
 ## lwIP
 

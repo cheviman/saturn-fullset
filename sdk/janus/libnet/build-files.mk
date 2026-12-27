@@ -3,6 +3,7 @@
 LIB_SRCS:= \
 	clock.c \
 	link.c \
+	modem.c \
 	net.c \
 	netdb.c \
 	ppp.c \

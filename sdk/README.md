@@ -4743,6 +4743,20 @@ server that a PC builds as they are, and [`samples/net_pong`](samples/net_pong) 
 goes back when it guessed the other player's buttons wrong ([`net/rollback.h`](janus/libnet/rollback.h)). The library's guide, with what it
 costs and what isn't POSIX, is [`janus/libnet/README.md`](janus/libnet/README.md). **It has not run on a console yet.**
 
+It also drives the NetLink's modem (`net_modem_open()`, `net_modem_dial()`, cheviman/saturn-chevoz#355) as the line of
+`net_ppp_open()`, from public third-party sources and no console yet.
+[`tests/netlink.py`](tests/netlink.py) has a disc call a provider on the PC through the native emulator's modem, bring PPP up
+and exchange bytes over TCP at 28,800 bit/s, with no lag and with 100 ms, and the cases of no modem, nobody listening and the
+provider hanging up:
+
+```
+cmake -S sdk/tests/net -B build/net
+cmake --build build/net --config Release --target isp_server
+cmake --build build/sdk --target netlink_guest_disc
+python3 sdk/tests/netlink.py build/sdk build/net/isp_server
+python3 sdk/tests/netlink.py build/sdk build/net/isp_server --wrong    # the control: it must fail
+```
+
 [`tests/net`](tests/net) and [`tests/rollback`](tests/rollback) are built and run by the PC's own compiler, each with its controls.
 [`tests/net_disc.py`](tests/net_disc.py) runs the discs on the native emulator, two of them joined by their SCIs, and needs its
 `--sci-link` (cheviman/saturn-chevoz#348):

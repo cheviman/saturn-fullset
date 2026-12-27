@@ -2,13 +2,13 @@
  *    Name:         net.h
  *    Description:  libnet (#47): what POSIX's sockets don't say, the network's turn, what a blocking call does while it waits
  *                  and the transports
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
  *    Modified:     27-12-2026
  *    Author:       Sebastian Toyos
  *
  *    A program links it with LIBRARIES net and uses <sys/socket.h>, <netinet/in.h>, <arpa/inet.h>, <netdb.h>, <poll.h>,
- *    <sys/select.h>, <fcntl.h> and <errno.h> as on any POSIX system. This header adds four things:
+ *    <sys/select.h>, <fcntl.h> and <errno.h> as on any POSIX system. This header adds five things:
  *
  *    - net_poll(), the network's turn: nothing else moves it, no interrupt and no thread. A game calls it once a
  *      frame; the calls that wait make it themselves.
@@ -17,6 +17,7 @@
  *      either, so the V-blank's own work goes on.
  *    - the link: two machines joined by a serial line (net_link_open()).
  *    - net_sci_open(), the console's link port as that line.
+ *    - net_modem_open(), the NetLink modem as a line for PPP (net_ppp_open()).
  *
  *    sdk/janus/libnet/README.md has the memory it takes, what isn't POSIX and the link's frames.
  *
@@ -105,8 +106,10 @@ typedef struct net_serial {
 	uint32_t (*read)(void *work, uint8_t *bytes, uint32_t size);
 	/// Bytes to send. Returns how many it took, 0 when it is full.
 	uint32_t (*write)(void *work, const uint8_t *bytes, uint32_t size);
-	/// The pointer both are given.
+	/// The pointer they are given.
 	void *work;
+	/// Whether the other end has gone for good, its last bytes read: PPP ends then. NULL for a line that can't tell.
+	bool (*gone)(void *work);
 } net_serial_t;
 
 /// @brief Which address an end of the link takes.
@@ -301,7 +304,7 @@ typedef struct net_ppp_config {
 /// @brief Opens PPP over a line of bytes, for a modem. It agrees with the other end in later net_poll()s, takes the
 /// address it is given and gives getaddrinfo() a server of names. Not with the link open.
 ///
-/// It has run between two ends on a PC only: Janus has no driver for a modem yet.
+/// The line is net_modem_open()'s once it is NET_MODEM_CONNECTED. **It has not run on a console.**
 ///
 /// @param config The line, the user and the password.
 /// @return False when it was open, or still closing, or the user or the password is too long.
@@ -346,6 +349,165 @@ void net_ppp_close(void);
 /// }
 /// @endcode
 net_ppp_state_t net_ppp_state_get(void);
+
+/// @brief What the NetLink modem is doing.
+typedef enum net_modem_state {
+	/// @brief Not open, or it never answered (NET_MODEM_SILENT).
+	NET_MODEM_CLOSED = 0,
+	/// @brief Being reset and set up.
+	NET_MODEM_STARTING,
+	/// @brief Waiting for a call to be made.
+	NET_MODEM_READY,
+	/// @brief Dialling or answering.
+	NET_MODEM_CALLING,
+	/// @brief The call is up: the line's bytes are the other end's.
+	NET_MODEM_CONNECTED,
+	/// @brief Ending the call.
+	NET_MODEM_HANGING_UP
+} net_modem_state_t;
+
+/// @brief How the last thing the modem did ended.
+typedef enum net_modem_result {
+	/// @brief Well, or nothing yet.
+	NET_MODEM_OK = 0,
+	/// @brief No modem in the slot.
+	NET_MODEM_NONE,
+	/// @brief The modem doesn't answer its commands.
+	NET_MODEM_SILENT,
+	/// @brief No carrier: nobody answered, or the call was lost.
+	NET_MODEM_NO_CARRIER,
+	/// @brief The line called is busy.
+	NET_MODEM_BUSY,
+	/// @brief No phone line in the modem's socket.
+	NET_MODEM_NO_DIALTONE,
+	/// @brief Nothing answered in time.
+	NET_MODEM_NO_ANSWER,
+	/// @brief The modem refused a command.
+	NET_MODEM_ERROR
+} net_modem_result_t;
+
+/// @brief How the modem is opened.
+typedef struct net_modem_config {
+	/// Bits per second between the console and the modem, not the phone line's: 115200 divided by a whole number.
+	/// NET_MODEM_RATE_DEFAULT with 0.
+	uint32_t rate;
+} net_modem_config_t;
+
+/// @brief The rate with none asked: twice the line's most, so the line is never waiting for it.
+#define NET_MODEM_RATE_DEFAULT	57600
+
+/// @brief Bytes the modem's driver lost.
+typedef struct net_modem_counts {
+	/// Times the UART's FIFO was full when another byte came: an interrupt was held too long.
+	uint32_t overruns;
+	/// Bytes that came with the buffer full: RTS/CTS wasn't obeyed.
+	uint32_t full;
+} net_modem_counts_t;
+
+/// @brief Powers the NetLink modem in the cartridge slot, takes its interrupt (the SCU's external 12) and sets it up.
+///
+/// @details The setting up goes on in later net_poll()s: the state is NET_MODEM_READY when it is done. It unmasks the
+/// A-Bus's interrupts (IMS bit 15), which net_modem_close() puts back. It may take up to a second to see that there is no
+/// modem. From the master CPU. **It has not run on a console.**
+/// @param config The rate, NULL for the defaults.
+/// @return The line for net_ppp_open(), to be used once the call is up; NULL with no modem in the slot
+/// (net_modem_result_get() says NET_MODEM_NONE), a rate the UART can't give or from the slave.
+///
+/// ### Example
+/// @code{.c}
+/// const net_serial_t * const modem = net_modem_open(NULL);
+///
+/// if (modem == NULL) {
+/// 	dbgio_puts("No modem in the cartridge slot\n");
+/// }
+/// @endcode
+const net_serial_t *net_modem_open(const net_modem_config_t *config);
+
+/// @brief Drops the call, powers the modem off and gives its interrupt back.
+///
+/// ### Example
+/// @code{.c}
+/// net_ppp_close();
+/// net_modem_close();
+/// @endcode
+void net_modem_close(void);
+
+/// @brief Calls a number (ATDT). The state is NET_MODEM_CALLING until the carrier or a failure.
+/// @param number The number as a dial string, 40 characters at most.
+/// @return False when the modem isn't NET_MODEM_READY or the string isn't a number.
+///
+/// ### Example
+/// @code{.c}
+/// net_modem_dial("5551234");
+/// while (net_modem_state_get() == NET_MODEM_CALLING) {
+/// 	net_poll();
+/// }
+/// if (net_modem_state_get() != NET_MODEM_CONNECTED) {
+/// 	dbgio_puts("No answer\n");
+/// }
+/// @endcode
+bool net_modem_dial(const char *number);
+
+/// @brief Answers a call that is ringing (ATA). Nothing says that it rings: the program calls it when its player says.
+/// @return False when the modem isn't NET_MODEM_READY.
+///
+/// ### Example
+/// @code{.c}
+/// net_modem_answer();
+/// @endcode
+bool net_modem_answer(void);
+
+/// @brief Ends the call, or the dialling, in later net_poll()s: the state is NET_MODEM_READY when it is done.
+///
+/// ### Example
+/// @code{.c}
+/// net_modem_hangup();
+/// while (net_modem_state_get() == NET_MODEM_HANGING_UP) {
+/// 	net_poll();
+/// }
+/// @endcode
+void net_modem_hangup(void);
+
+/// @brief What it is doing.
+/// @return The state.
+///
+/// ### Example
+/// @code{.c}
+/// if (net_modem_state_get() == NET_MODEM_READY) {
+/// 	net_modem_dial("5551234");
+/// }
+/// @endcode
+net_modem_state_t net_modem_state_get(void);
+
+/// @brief How the last thing it did ended.
+/// @return The result.
+///
+/// ### Example
+/// @code{.c}
+/// if (net_modem_result_get() == NET_MODEM_NO_CARRIER) {
+/// 	dbgio_puts("The call ended\n");
+/// }
+/// @endcode
+net_modem_result_t net_modem_result_get(void);
+
+/// @brief The rate the modem said with its CONNECT: the phone line's.
+/// @return Bits per second, 0 with no call or when it didn't say.
+///
+/// ### Example
+/// @code{.c}
+/// const uint32_t bits = net_modem_rate_get();
+/// @endcode
+uint32_t net_modem_rate_get(void);
+
+/// @brief The bytes its driver lost.
+/// @param counts Where they go.
+///
+/// ### Example
+/// @code{.c}
+/// net_modem_counts_t counts;
+/// net_modem_counts_get(&counts);
+/// @endcode
+void net_modem_counts_get(net_modem_counts_t *counts);
 
 /// @}
 
