@@ -236,5 +236,12 @@ The emulator's other tools answer an error that says why a console has none (`ru
 anything goes on the line, and the answer names what is there: the SCI, whose RDR is this very line; the CD block, whose
 data port gives its next word to whoever reads it; the SMPC, the SCSP, the VDPs, the SCU and the on-chip registers.
 
+**A path comes from the same agent**, which may have read hostile text, and `load` sends a file's bytes out over the line. So
+the files of `load`, `elf` and `screenshot` are inside the project's folder (the one `janus run` is given, or was started in,
+with a `CMakeLists.txt`) or the one `--files` names; a relative path is relative to it. Refused: a path outside, one with
+`..`, a link on the way, network and device paths, and the names Windows reads as something else. `load` takes an SH-2's
+`.elf` or a bare `.bin`; `screenshot` writes a new `.bin` and never over a file. `tools/tests/console_files_test.py` is
+its test.
+
 `sdk/tests/console_mcp.py` asks both servers the same of the same disc, with the emulator's serial port in the console's
 place.

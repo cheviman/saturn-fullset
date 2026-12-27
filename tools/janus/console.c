@@ -3,9 +3,9 @@
  *    Description:  janus run --mcp --port (#900): the emulator's MCP tools, by their names and shapes, answered by a real
  *                  Saturn over the PC link (docs/pc-link.md), and by gdb's stub on the same line for what needs the program
  *                  stopped
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     27-12-2026 (0.1.1: the caller's files inside one folder)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here knows more of the machine than the line says. A value the console can't give (the frame's number, the
@@ -13,6 +13,10 @@
  *
  *    An address comes from an agent and goes to a real machine, where reading a register may change it, so only the
  *    memories of REGIONS are read. DEVICES names the rest, to say what a read there does.
+ *
+ *    A path comes from the same agent, which may have read hostile text, and load sends what it reads out over the line: so
+ *    every file is inside one folder, the project's or --files', by path_within, and is of a kind this server has to do with.
+ *    What is written is a new file, and its extension one that nothing runs.
  */
 
 #include <ctype.h>
@@ -137,6 +141,7 @@ typedef struct {
 
 typedef struct {
 	const char *port;
+	const char *files;	/* the folder its files are in, or NULL: it takes none */
 	link_line line;
 	int open;
 	int listening;		/* the server answered the last time */
@@ -504,10 +509,43 @@ static const uint8_t *elf_table(const elf_file *f, uint32_t offset_at, uint32_t 
 	return &f->bytes[offset];
 }
 
+static int suffix_is(const char *path, const char *suffix)
+{
+	size_t n = strlen(path), k = strlen(suffix);
+	if (n < k) return 0;
+	for (size_t i = 0; i < k; i++)
+		if (tolower((unsigned char)path[n - k + i]) != suffix[i]) return 0;
+	return 1;
+}
+
+/* A file the caller names: its path inside the folder, malloc'd, or NULL with the reason said. */
+static char *file_get(console *c, const char *path)
+{
+	const char *why;
+	if (!c->files) {
+		refuse(c, "no files: janus wasn't started in a project's folder, and --files <folder> wasn't given");
+		return NULL;
+	}
+	char *out = path_within(c->files, path, &why);
+	if (!out) refuse(c, "%s isn't taken: %s. A file has to be inside %s", path, why, c->files);
+	return out;
+}
+
+/* One to read: what is inside the folder and is a file (a pipe or a device would never end). */
+static uint8_t *file_read(console *c, const char *path, size_t *size)
+{
+	char *in = file_get(c, path);
+	uint8_t *data = in && path_type(in) == 'f' ? read_file(in, size) : NULL;
+	if (in && !data) refuse(c, "can't read %s", in);
+	free(in);
+	return data;
+}
+
 static int elf_read(console *c, const char *path, elf_file *f)
 {
-	f->bytes = read_file(path, &f->size);
-	if (!f->bytes) return refuse(c, "can't read %s", path);
+	if (!suffix_is(path, ".elf")) return refuse(c, "%s isn't an .elf", path);
+	f->bytes = file_read(c, path, &f->size);
+	if (!f->bytes) return 0;
 	/* 32 bits, high byte first, an SH's. */
 	if (f->size < ELF_HEADER || memcmp(f->bytes, "\177ELF\1\2", 6) != 0 || half(&f->bytes[18]) != 42) {
 		free(f->bytes);
@@ -783,8 +821,11 @@ static cJSON *tool_load(console *c, const cJSON *args)
 		return NULL;
 	}
 	if (at && !address_get(c, at, &address)) return NULL;
-	const char *dot = strrchr(disc->valuestring, '.');
-	int is_disc = dot && (strcmp(dot, ".cue") == 0 || strcmp(dot, ".iso") == 0), is_elf = dot && strcmp(dot, ".elf") == 0;
+	int is_disc = suffix_is(disc->valuestring, ".cue") || suffix_is(disc->valuestring, ".iso"), is_elf = suffix_is(disc->valuestring, ".elf");
+	if (!is_disc && !is_elf && !suffix_is(disc->valuestring, ".bin")) {
+		refuse(c, "%s: the program is an .elf, a .cue or .iso with its .elf beside it, or a bare .bin", disc->valuestring);
+		return NULL;
+	}
 	if (is_disc || is_elf) {
 		elf_file f;
 		elf = is_disc ? beside(disc->valuestring, ".elf") : str_dup(disc->valuestring);
@@ -794,8 +835,9 @@ static cJSON *tool_load(console *c, const cJSON *args)
 		if (!program) { refuse(c, "%s puts nothing in memory, or its headers are wrong", elf); goto fail; }
 	} else {
 		size_t bytes = 0;
-		program = read_file(disc->valuestring, &bytes);
-		if (!program || bytes == 0 || bytes > 0x00100000) { refuse(c, "can't read %s, or it is no program", disc->valuestring); goto fail; }
+		program = file_read(c, disc->valuestring, &bytes);
+		if (!program) goto fail;
+		if (bytes == 0 || bytes > 0x00100000) { refuse(c, "%s is no program: it has %lu bytes", disc->valuestring, (unsigned long)bytes); goto fail; }
 		size = (uint32_t)bytes;
 	}
 	if (!console_look(c)) goto fail;
@@ -1125,13 +1167,20 @@ static cJSON *tool_screenshot(console *c, const cJSON *args)
 	uint32_t size = r->size, hash = 2166136261u;
 	if (length && !count_get(c, length, "length", 1, r->size, &size)) return NULL;
 	if (file && !cJSON_IsString(file)) { refuse(c, "file must be a path"); return NULL; }
-	if (file && path_exists(file->valuestring)) { refuse(c, "%s is there already", file->valuestring); return NULL; }
-	if (!console_look(c)) return NULL;
+	char *out = NULL;
+	if (file) {
+		if (!suffix_is(file->valuestring, ".bin")) { refuse(c, "file must end in .bin: %s", file->valuestring); return NULL; }
+		if (!(out = file_get(c, file->valuestring))) return NULL;
+		if (path_type(out) != 0) { refuse(c, "%s is there already", out); free(out); return NULL; }
+	}
+	if (!console_look(c)) { free(out); return NULL; }
 	uint8_t *data = (uint8_t *)malloc(size);
 	cJSON *o = NULL;
 	if (data && memory_read(c, r->start, data, size)) {
-		if (file && write_file_whole(file->valuestring, data, size) != 0) {
-			refuse(c, "can't write %s", file->valuestring);
+		/* The bytes took their time on the line: what is there now is asked again by the write itself. */
+		int written = out ? write_new_file(out, data, size) : 0;
+		if (written != 0) {
+			refuse(c, written > 0 ? "%s is there already" : "can't write %s", out);
 		} else {
 			/* FNV-1a, 32 bits: what the emulator's frame hashes are, of other bytes. */
 			for (uint32_t i = 0; i < size; i++) hash = (hash ^ data[i]) * 16777619u;
@@ -1140,12 +1189,13 @@ static cJSON *tool_screenshot(console *c, const cJSON *args)
 			add_hex(o, "address", r->start);
 			cJSON_AddNumberToObject(o, "length", size);
 			add_hex(o, "fnv1a", hash);
-			if (file) cJSON_AddStringToObject(o, "file", file->valuestring);
+			if (out) cJSON_AddStringToObject(o, "file", out);
 			cJSON_AddStringToObject(o, "note", "the VDP1's frame buffer the CPU can see, the one being drawn, as bytes: not the picture on the "
 				"screen, which the VDP2 puts together from it, its own screens and registers that can't be read back");
 		}
 	}
 	free(data);
+	free(out);
 	return o;
 }
 
@@ -1158,13 +1208,13 @@ typedef struct {
 } tool;
 
 static const tool TOOLS[] = {
-	{ "load", tool_load, "Send a program to the console over the link and run it in place of the one there, which has to have the PC link's server open with a staging buffer. disc: an ELF, a bare binary, or a disc's .cue with its ELF beside it: only the program goes, and it reads its files from the disc in the drive. address: hex, where a bare binary goes and starts (06004000).", "disc:string! address:string" },
+	{ "load", tool_load, "Send a program to the console over the link and run it in place of the one there, which has to have the PC link's server open with a staging buffer. disc: an .elf, a bare .bin, or a disc's .cue with its .elf beside it, inside the project's folder: only the program goes, and it reads its files from the disc in the drive. address: hex, where a bare binary goes and starts (06004000).", "disc:string! address:string" },
 	{ "status", tool_status, "Whether the program on the console answers, whether it is stopped and where, the title in the disc's header, and what the link has: its port and speed, and gdb_stub, without which nothing can stop the program or read its registers. frame is null: a console doesn't count them.", "" },
 	{ "memory_map", tool_memory_map, "The memories read_memory serves on the console. Registers are not among them: a read may change them.", "" },
 	{ "read_memory", tool_read_memory, "Read bytes of the console's memory while the program runs. address: hex, cached or cache-through. Or symbol: a name of the program's ELF, whose size is the length when none is given; elf: the ELF's path when load didn't send it, refused when its code isn't the console's. length: 1 to 65536 (at 52488 bits a second, 5 KB a second). What a CPU has in its cache alone can't be there: the SH-2's writes go to memory too. Status registers, the CD block, the serial port and the rest of the registers are refused, with why.", "address:string symbol:string elf:string length:integer cpu:string" },
 	{ "write_memory", tool_write_memory, "Write bytes (hex) into the console's memory. The running program's own memory only with it stopped by pause.", "address:string! hex:string!" },
 	{ "log", tool_log, "What the program logged and printed (log.h and stdout), oldest first, the last 2000 lines. after: only the lines past that number. While the link is open those lines come here and not out of the serial port by themselves.", "after:integer source:string" },
-	{ "screenshot", tool_screenshot, "The VDP1's frame buffer being drawn, as bytes: their hash, and in file (which must not exist yet) the bytes themselves. Not the composed picture: for that look at the television, or at the emulator's screenshot of the same disc. length: its first bytes only (all of it is 50 seconds at 52488 bits a second).", "file:string length:integer" },
+	{ "screenshot", tool_screenshot, "The VDP1's frame buffer being drawn, as bytes: their hash, and in file (a new .bin inside the project's folder) the bytes themselves. Not the composed picture: for that look at the television, or at the emulator's screenshot of the same disc. length: its first bytes only (all of it is 50 seconds at 52488 bits a second).", "file:string length:integer" },
 	{ "pause", tool_pause, "Stop the program's master SH-2 where it is, with its interrupts. The slave, the sound and the VDPs go on. Needs gdb's stub started by the program.", "" },
 	{ "resume", tool_resume, "Let the program go on, until pause or a breakpoint.", "" },
 	{ "step", tool_step, "With the program stopped, run one instruction of the master SH-2. what: master.", "what:string!" },
@@ -1313,12 +1363,13 @@ static char *line_read(FILE *in)
 	return line;
 }
 
-int console_mcp(const char *port, unsigned long speed, unsigned long wait_s)
+int console_mcp(const char *port, unsigned long speed, unsigned long wait_s, const char *files)
 {
 	console *c = (console *)calloc(1, sizeof(*c));
 	char *line;
 	if (!c) return 2;
 	c->port = port;
+	c->files = files;
 	c->line.speed = speed;
 	c->line.wait_ms = (unsigned)(wait_s * 1000);
 	/* The port opens at the first tool: an agent that starts with the console off is told so when it asks for it. */
