@@ -36,7 +36,7 @@ typedef enum lwram_state {
 } lwram_state_t;
 
 static lwram_state_t _state = LWRAM_STATE_UNMADE;
-static tlsf_t _tlsf;
+static tlsf_t _mm_lwram_tlsf;
 // The pool's start: LWRAM(0), or the end of the program's sections in low work RAM (#502).
 static uintptr_t _start;
 // The pool's bytes, from _start: up to the MB's end, or up to the lowest end of a stack in low work RAM (#218).
@@ -98,14 +98,14 @@ _heap(void)
 
 		if ((end > _start) && ((end - _start) >= least)) {
 			_size = end - _start;
-			_tlsf = tlsf_pool_create((void *)_start, _size);
+			_mm_lwram_tlsf = tlsf_pool_create((void *)_start, _size);
 			_state = LWRAM_STATE_PRESENT;
 		} else {
 			_state = LWRAM_STATE_ABSENT;
 		}
 	}
 
-	return (_state == LWRAM_STATE_PRESENT) ? _tlsf : NULL;
+	return (_state == LWRAM_STATE_PRESENT) ? _mm_lwram_tlsf : NULL;
 }
 
 void *
@@ -173,5 +173,5 @@ __mm_stats_lwram_walk(mm_stats_walker_t walker, void *work)
 	_entry.pool_size = _size;
 	_entry.work = work;
 
-	tlsf_pool_walk(tlsf_pool_get(_tlsf), _tlsf_walker, NULL);
+	tlsf_pool_walk(tlsf_pool_get(_mm_lwram_tlsf), _tlsf_walker, NULL);
 }

@@ -13,6 +13,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libjanus: `mm/mm_layout.h`, the heaps' layout as a versioned contract** (cheviman/saturn-chevoz#263), for the
+  native emulator to show a program's heaps at no cost to the program: where each heap's handle is, how its blocks lie,
+  and which functions allocate. `sdk/tests/mm_layout` checks it against `tlsf.c`; `sdk/tests/heaps_probe` is the disc
+  the emulator's figures are checked on.
 - **libjanus: `smpc_peripheral_steady_set()`** (`smpc/peripheral.h`, #998). With true, `input_update()` and
   `smpc_peripheral_process()` give the pads as the last VBLANK-IN had them, wherever in the frame they are called: a
   60 fps loop that reads after `vdp1_sync_wait()` sees every press with the same delay, where it saw some a frame later

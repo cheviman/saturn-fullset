@@ -9,6 +9,7 @@
 
 #include <mm/tlsf.h>
 #include <mm/mm_stats.h>
+#include <mm/mm_layout.h>
 
 #include <scu/map.h>
 
@@ -30,7 +31,13 @@
 /* The user pool's end, for __mm_stats_walk: the end of high work RAM unless __mm_init_heap_end said another (#269) */
 static uint32_t _user_pool_end = TLSF_POOL_USER_END;
 
-static tlsf_t _tlsf_handles[TLSF_HANDLE_COUNT];
+/* Named for mm_layout.h: a reader outside the program finds the heap by it */
+static tlsf_t _mm_user_tlsf[TLSF_HANDLE_COUNT];
+
+/* The layout's version as an absolute symbol of the ELF, no byte of the program (mm_layout.h) */
+#define MM_LAYOUT_STRING_(x)      #x
+#define MM_LAYOUT_STRING(x)       MM_LAYOUT_STRING_(x)
+__asm__ (".global ___mm_layout_version\n.set ___mm_layout_version, " MM_LAYOUT_STRING(MM_LAYOUT_VERSION));
 
 static mm_stats_walker_t _current_stats_walker;
 static mm_stats_walk_entry_t _current_entry;
@@ -67,7 +74,7 @@ _user_pool_create(uint32_t program_end, uint32_t symbols_size, uint32_t end)
 void
 __mm_init(void)
 {
-    master_state()->tlsf_handles = &_tlsf_handles[0];
+    master_state()->tlsf_handles = &_mm_user_tlsf[0];
 
 #if defined(MALLOC_IMPL_TLSF)
     master_state()->tlsf_handles[TLSF_HANDLE_USER] =
@@ -87,7 +94,7 @@ __mm_init(void)
 void
 __mm_init_heap_end(void *end __unused)
 {
-    master_state()->tlsf_handles = &_tlsf_handles[0];
+    master_state()->tlsf_handles = &_mm_user_tlsf[0];
 
 #if defined(MALLOC_IMPL_TLSF)
     uint32_t program_end = (uint32_t)&__end;
