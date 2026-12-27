@@ -27,7 +27,8 @@ SCSP's keys (--scsp-keys): one key on for each bounce and each point, when its f
 With --replay the buttons come from a chevoz input recording (chevoz #261) instead of the script: the emulator
 plays the recording's input (chevoz_headless --replay), and the match by the rules is played with the buttons the
 recording gives pad 1, so a recorded match is judged by the same rules as the scripted one. pong_replay.jsonl is the
-script's match recorded (chevoz_headless --record with the script's --input, 21-12-2026).
+script's match recorded (chevoz_headless --record with the script's --input, 21-12-2026): scripted input, not a match a
+person played (cheviman/saturn-chevoz#261 asks for one, and none is here yet).
 
     py sdk/tests/game2d/pong.py <build of the sdk>/samples/pong/pong.cue [--replay RECORDING] [--expect-fail TEXT]...
         [--out DIR] [the emulator's options, framecheck.py's]
