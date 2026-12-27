@@ -5,6 +5,7 @@ LIB_SRCS:= \
 	link.c \
 	net.c \
 	netdb.c \
+	sci.c \
 	socket.c
 
 # lwIP 2.2.1's own files, unchanged (README.md)

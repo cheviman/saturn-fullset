@@ -55,11 +55,16 @@ extern "C" {
 ///
 /// ### Example
 /// @code{.c}
-/// for (;;) {
+/// #include <sys/socket.h>
+///
+/// void
+/// game_frame(int fd)
+/// {
+/// 	uint8_t bytes[64];
+///
 /// 	net_poll();
-/// 	const ssize_t size = recv(fd, bytes, sizeof(bytes), MSG_DONTWAIT);
-/// 	if (size > 0) {
-/// 		packet_take(bytes, size);
+/// 	while (recv(fd, bytes, sizeof(bytes), MSG_DONTWAIT) > 0) {
+/// 		// what the other console sent
 /// 	}
 /// 	vdp2_sync();
 /// 	vdp2_sync_wait();
@@ -79,14 +84,18 @@ typedef void (*net_wait_t)(void *work);
 /// ### Example
 /// @code{.c}
 /// static void
-/// _wait(void *work)
+/// _frame(void *work)
 /// {
-/// 	draw_waiting_screen();
+/// 	// the waiting screen's own drawing goes here
 /// 	vdp2_sync();
 /// 	vdp2_sync_wait();
 /// }
 ///
-/// net_wait_set(_wait, NULL);
+/// void
+/// waits_set(void)
+/// {
+/// 	net_wait_set(_frame, NULL);
+/// }
 /// @endcode
 void net_wait_set(net_wait_t wait, void *work);
 
