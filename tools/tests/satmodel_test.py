@@ -166,7 +166,7 @@ v -20 20 0
 usemtl red
 f 1 2 3 4
 """
-SQUARE_VIEW = ["--view", 0, 0, 0, 0, 88]
+SQUARE_VIEW = ["--camera", 0, 0, 0, 0, 88]
 BACK, RED = (40, 56, 88), (248, 0, 0)
 
 
@@ -189,7 +189,7 @@ def pictures(satmodel, tmp):
 	large = png(tmp / "s3.png")
 	check("picture: enlarged", large[:2] == (1056, 672) and all(dot(large, x * 3 + 1, 112 * 3 + 2) == dot(saturn, x, 112) for x in range(352)))
 	# From behind there is nothing: the VDP1's list leaves out a face turned away.
-	run(satmodel, "--draw", tmp / "b.png", "--view", 0x8000, 0, 0, 0, 88, path)
+	run(satmodel, "--draw", tmp / "b.png", "--camera", 0x8000, 0, 0, 0, 88, path)
 	behind = png(tmp / "b.png")
 	check("picture control: nothing from behind", all(dot(behind, x, 112) == BACK for x in range(352)))
 	code, said = run(satmodel, "--draw", tmp / "w.png", "--frames", "0,5", *WALK)
@@ -221,7 +221,7 @@ def refusals(satmodel, tmp):
 		("a frame there isn't", ["--draw", str(tmp / "x.png"), "--frames", "1", path], 1, "no frame 1"),
 		("a wrong option", ["--sideways", path], 2, "'--sideways'"),
 		("a wrong option of satasset", ["--list", path, "--sideways"], 1, "'--sideways'"),
-		("a view of four numbers", ["--draw", "x.png", "--view", "0", "0", "0", "0", path], 2, "--view"),
+		("a view of four numbers", ["--draw", "x.png", "--camera", "0", "0", "0", "0", path], 2, "--camera"),
 		("lists that aren't a power of two", ["--draw", "x.png", "--lists", "100", path], 2, "--lists"),
 		("no model", ["--list"], 2, "no model"),
 		("a mark there isn't", ["--shot", "x.png", "--show", "bones", path], 2, "--show"),

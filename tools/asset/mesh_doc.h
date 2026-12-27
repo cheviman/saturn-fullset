@@ -30,6 +30,7 @@ typedef struct {
 	uint32_t light[MESH_DOC_CORNERS];
 	int source;                       // its line in an OBJ, or its triangle of the scene
 	int origin;                       // the file's face it is, or was cut from; -1 for one that a decision made
+	int other;                        // the other one, of a quad joined from two; -1 none
 	int line;                         // of the decision that made it or fixed it, 0 none
 	int fixed;                        // it is as it is meant to be: not paired, nor merged
 	double warp;                      // --warp for this face alone, less than 0 for the model's

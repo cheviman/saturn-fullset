@@ -556,12 +556,16 @@ mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, doubl
 		if (a->count != 3 || a->level < MESH_OPT_PAIR) {
 			continue;
 		}
+		if (a->fixed) {
+			a->reason = MESH_OPT_FIXED;
+			continue;
+		}
 		for (int k = 0; k < 3; k++) {
 			int p = a->corners[k], q = a->corners[(k + 1) % 3];
 			for (int i = around.starts[p]; !failed && i < around.starts[p + 1]; i++) {
 				int g = around.faces[i];
 				const MeshOptFace *b = &faces[g];
-				int j = g != f && b->count == 3 && b->material == a->material ? edge_of(b, q, p) : -1;
+				int j = g != f && b->count == 3 && b->material == a->material && !b->fixed ? edge_of(b, q, p) : -1;
 				if (j < 0) {
 					continue;
 				}
@@ -569,7 +573,9 @@ mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, doubl
 				MeshOptReason why;
 				double moved = 0.0;
 				int shape;
-				if (pair_frames(points, a, k, b, j, warp, rectangle, context, &quad, &shape, &why, &moved)) {
+				// The one of the two that lets it move more decides.
+				double own_a = a->limit < 0.0 ? warp : a->limit, own_b = b->limit < 0.0 ? warp : b->limit;
+				if (pair_frames(points, a, k, b, j, own_a > own_b ? own_a : own_b, rectangle, context, &quad, &shape, &why, &moved)) {
 					if (why > a->reason || (why == MESH_OPT_WARPED && why == a->reason && moved < a->warp)) {
 						a->reason = why;
 						a->warp = moved;
@@ -661,7 +667,7 @@ mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count)
 		face->merged = 1;
 		cone_start(face->plane, area_of(points, face->corners, face->count));
 		// A face that isn't convex, or has no area, or whose own corners are lit apart, stays as it is.
-		face->level = face->level == MESH_OPT_MERGE && !face->textured && convex(points, face->corners, face->count)
+		face->level = face->level == MESH_OPT_MERGE && !face->textured && !face->fixed && convex(points, face->corners, face->count)
 			? MESH_OPT_MERGE : face->level < MESH_OPT_PAIR ? face->level : MESH_OPT_PAIR;
 		for (int k = 1; k < face->count; k++) {
 			if (face->level == MESH_OPT_MERGE && face->colors[k] != face->colors[0]) {

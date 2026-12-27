@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 
+#include "mesh_decide.h"
 #include "mesh_doc.h"
 
 #ifdef __cplusplus
@@ -75,12 +76,14 @@ typedef struct {
 	int palette_count;
 	uint16_t (*gourauds)[MESH_DOC_CORNERS];
 	int gouraud_count;
-	double warp;          // --warp's, or its default
+	double warp;          // --warp's, the decisions' or the default
+	MeshDecisions decisions;    // what came of each, and the points they name in decided
 } ModelRun;
 
 // What to do besides converting.
 typedef struct {
 	int preview;          // write no file, and give a mesh with its problems marked in place of stopping at one
+	const char *decisions;      // the model's decisions as text, in place of the file's; NULL for the file's
 	ModelRun *run;        // filled, NULL for none; the caller frees it with model_run_free
 } ModelRunAsk;
 

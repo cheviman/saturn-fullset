@@ -27,8 +27,8 @@ namespace satmodel
 		"  --show <mark>[,<mark>]...  over the window's pictures: wireframe, triangles, quads, unseen\n"
 		"  --select <face>[,<face>]...  the converted faces the window has selected\n"
 		"  --enlarge <times>       each dot of --draw as a square, and --original that much finer\n"
-		"  --view <yaw> <pitch> <x> <y> <z>  the model's turn, 65536 a turn, and the camera in units, as the viewer sample's\n"
-		"  --scale <n>             the model's size, times 2 to the n (with --view; 0)\n"
+		"  --camera <yaw> <pitch> <x> <y> <z>  the model's turn, 65536 a turn, and the camera in units, as the viewer sample's\n"
+		"  --scale <n>             the model's size, times 2 to the n (with --camera; 0)\n"
 		"  --fov <angle> --near <level> --far <level> --lists <count>  libmic3d's; 16384, 7, 1 and 256\n"
 		"  --screen <w>x<h>        352x224\n"
 		"  --back <r> <g> <b>      the back screen, 0 to 31\n";
@@ -103,7 +103,7 @@ namespace satmodel
 				}
 			}
 			else if(option == "--enlarge" && right) right = numberIn(a[0], 1, 16, out.times);
-			else if(option == "--view")
+			else if(option == "--camera")
 			{
 				takes = 5;
 				right = left >= 5 && numberIn(a[0], -65536, 65536, out.view.yaw) && numberIn(a[1], -65536, 65536, out.view.pitch)

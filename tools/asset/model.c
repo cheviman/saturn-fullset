@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.13.0
+ *    Version:      0.14.0
  *    Created:      21-11-2026
- *    Modified:     27-12-2026 (0.13.0: the conversion as a function that gives the mesh it made, model_run, #1049)
+ *    Modified:     27-12-2026 (0.14.0: the decisions beside the model, --decisions and --no-decisions, #1049)
+ *                  27-12-2026 (0.13.0: the conversion as a function that gives the mesh it made, model_run, #1049)
  *                  26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
  *                  24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
  *                  24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
@@ -26,7 +27,7 @@
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
  *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
- *                         [--frame-normals all|points|faces|none]
+ *                         [--frame-normals all|points|faces|none] [--decisions <file> | --no-decisions]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -53,6 +54,9 @@
  *           the rest evenly between. --frame-bits is how wide the numbers of a frame's points and normals are, 16 when not
  *           given, and --frame-normals which normals a frame has: the points', for RENDER_FLAGS_LIGHTING; the faces', for
  *           RENDER_FLAGS_FLAT_LIGHTING; both, when not given; or none, for a model that isn't lit while it runs.
+ *           --decisions names the file of what a person decided of the model (#1049, mesh_decide.h), which is applied once
+ *           the model is read, before its light, its pairs and its order; without it it is <input>.decisions, when there is
+ *           one, and --no-decisions leaves that one out.
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -222,6 +226,7 @@
  */
 
 #include <math.h>
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -229,6 +234,7 @@
 
 #include "colors.h"
 #include "dae.h"
+#include "editor.h"
 #include "gltf.h"
 #include "lamps.h"
 #include "mesh_doc.h"
@@ -511,6 +517,8 @@ typedef struct {
 	int source;           // its line in the OBJ, or its triangle in the glTF's scene
 	int finest;           // a level's: the face of the model it is
 	int part;             // its place in the model's ring of parts, when there is one
+	int fixed;            // MeshOptFace's fixed and limit, by the decisions
+	double limit;
 	int problem;          // a preview's: ModelRunFace's
 	int why;
 } Face;
@@ -597,6 +605,8 @@ typedef struct {
 	int frame_bytes;      // of a number, --frame-bits'
 	int frame_unjoined;   // the first frame's points before those that are one in every frame were joined
 	Frames frames;
+	int decided;          // decisions change it once it is read (#1049)
+	int *doc_v;           // then the decided model's vertex each of v is, NULL when they are the same
 	int preview;          // model_run.h's: a face the VDP1 can't draw is marked and the conversion goes on
 	int *ring;            // the faces each one is made of, as mesh_opt.h says, for a caller that asks; or NULL
 	int ring_count;
@@ -1066,7 +1076,7 @@ optimize_level(const Model *m, int material)
 static int
 textures_later(const Model *m)
 {
-	return m->preview;
+	return m->preview || m->decided;
 }
 
 // Whether any face is: then the points and characters are numbered at the end, once the faces are what they will be.
@@ -1792,6 +1802,9 @@ unpaired(const Model *m, const char *path, int scene, const MeshOptFace *face, d
 	case MESH_OPT_TAKEN:
 		fprintf(stderr, "is left alone, its neighbours in quads of their own");
 		break;
+	case MESH_OPT_FIXED:
+		fprintf(stderr, "is kept as it is by the model's decisions");
+		break;
 	}
 	fprintf(stderr, ": the VDP1 draws a character on a quad, and squashes it onto a triangle\n");
 	return 1;
@@ -2306,6 +2319,8 @@ mesh_optimize(Model *m, const char *path)
 			faces[f].level = MESH_OPT_PAIR;
 		}
 		faces[f].source = face->source;
+		faces[f].fixed = face->fixed;
+		faces[f].limit = m->decided ? face->limit : -1.0;
 		for (int k = 0; k < face->count; k++) {
 			faces[f].corners[k] = face->corners[k];
 			faces[f].coords[k] = face->vts[k];
@@ -2746,6 +2761,7 @@ frames_read(Model *m, const char *const *paths, int frames, GltfPose *pose)
 			other.optimize = m->optimize;
 			other.optimize_materials = m->optimize_materials;
 			other.preview = m->preview;
+			other.decided = m->decided;
 			n = &other;
 			if (pose) {
 				pose->frame = f;
@@ -3750,6 +3766,7 @@ model_free(Model *m)
 	free(m->frames.faces);
 	free(m->frames.bounds);
 	free(m->ring);
+	free(m->doc_v);
 }
 
 // Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
@@ -3905,6 +3922,143 @@ model_doc(const Model *m, MeshDoc *doc)
 	}
 }
 
+// The decided model back into the reader's, before its light is worked out: the same faces in the same order, their points
+// numbered again.
+static int
+model_decide(Model *m, const MeshDoc *doc, const char *path)
+{
+	int frames = doc->frames;
+	if (doc->face_count == 0) {
+		fprintf(stderr, "satasset: %s: its decisions leave no face\n", path);
+		return 1;
+	}
+	for (int i = 0; i < doc->material_count; i++) {
+		const MeshDocMaterial *from = &doc->materials[i];
+		int added = i >= m->material_count;
+		if (added) {
+			grow((void **)&m->materials, &m->material_cap, m->material_count, sizeof(Material));
+			m->materials[m->material_count++].name = copy_string(from->name);
+		}
+		// The word of a colour nobody changed is the reader's: an OBJ's material with no Kd has one of its own.
+		if (added || memcmp(m->materials[i].rgb, from->rgb, sizeof(from->rgb)) != 0) {
+			m->materials[i].color = color_word(from->rgb);
+		}
+		memcpy(m->materials[i].rgb, from->rgb, sizeof(from->rgb));
+		m->materials[i].picture = from->picture;
+	}
+	// A point is a vertex with a normal, numbered as the faces come to it, as the OBJ's reader does. An animated model has a
+	// vertex of its own for each, as frames_read leaves them: made below, once the points are known.
+	free(m->v);
+	free(m->vn);
+	free(m->first);
+	free(m->points);
+	free(m->faces);
+	free(m->frame_v);
+	free(m->frame_vn);
+	m->frame_v = m->frame_vn = NULL;
+	m->points = NULL;
+	m->faces = NULL;
+	m->point_count = m->point_cap = m->face_count = m->face_cap = 0;
+	m->v = (Vec3 *)malloc(((size_t)doc->v_count + 1) * sizeof(Vec3));
+	m->vn = (Vec3 *)malloc(((size_t)doc->vn_count + 1) * sizeof(Vec3));
+	m->first = (int *)malloc(((size_t)doc->v_count + 1) * sizeof(int));
+	if (!m->v || !m->vn || !m->first) {
+		die_memory();
+	}
+	m->v_count = doc->v_count;
+	m->vn_count = doc->vn_count;
+	m->v_cap = m->first_cap = doc->v_count + 1;
+	m->vn_cap = doc->vn_count + 1;
+	for (int i = 0; i < doc->v_count; i++) {
+		memcpy(&m->v[i], mesh_doc_v(doc, i, 0), sizeof(Vec3));
+		m->first[i] = -1;
+	}
+	for (int i = 0; i < doc->vn_count; i++) {
+		memcpy(&m->vn[i], mesh_doc_vn(doc, i, 0), sizeof(Vec3));
+	}
+	for (int f = 0; f < doc->face_count; f++) {
+		const MeshDocFace *from = &doc->faces[f];
+		grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
+		Face *face = &m->faces[m->face_count++];
+		memset(face, 0, sizeof(*face));
+		face->count = from->count;
+		face->material = from->material;
+		face->source = from->source;
+		face->gouraud = -1;
+		face->fixed = from->fixed;
+		face->limit = from->warp;
+		int textured = from->material >= 0 && doc->materials[from->material].picture >= 0;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			int c = k < from->count ? k : from->count - 1;
+			int p = point_of(m, from->corners[c], from->normals[c]);
+			if (p >= MESH_POINTS_MAX) {
+				fprintf(stderr, "satasset: %s: more points than polygon_t's 16-bit indices reach\n", path);
+				return 1;
+			}
+			face->corners[k] = (uint16_t)p;
+			face->shade[k] = from->light[c];
+			face->vts[k] = -1;
+			if (textured && k < from->count) {
+				grow((void **)&m->vt, &m->vt_cap, m->vt_count, sizeof(Vec2));
+				m->vt[m->vt_count].u = from->uv[k][0];
+				m->vt[m->vt_count].v = from->uv[k][1];
+				face->vts[k] = m->vt_count++;
+			}
+		}
+		(void)face_fields(m, NULL, face);
+	}
+	if (m->frame_count == 0) {
+		return 0;
+	}
+	size_t points = (size_t)m->point_count;
+	m->frame_v = (Vec3 *)malloc((size_t)frames * points * sizeof(Vec3));
+	m->frame_vn = doc->has_normals ? (Vec3 *)malloc((size_t)frames * points * sizeof(Vec3)) : NULL;
+	m->doc_v = (int *)malloc(points * sizeof(int));
+	free(m->v);
+	free(m->vn);
+	m->v = (Vec3 *)malloc(points * sizeof(Vec3));
+	m->vn = doc->has_normals ? (Vec3 *)malloc(points * sizeof(Vec3)) : NULL;
+	if (!m->frame_v || !m->doc_v || !m->v || (doc->has_normals && (!m->frame_vn || !m->vn))) {
+		die_memory();
+	}
+	for (size_t p = 0; p < points; p++) {
+		Point *point = &m->points[p];
+		for (int f = 0; f < frames; f++) {
+			memcpy(&m->frame_v[(size_t)f * points + p], mesh_doc_v(doc, point->v, f), sizeof(Vec3));
+			if (doc->has_normals) {
+				memcpy(&m->frame_vn[(size_t)f * points + p], mesh_doc_vn(doc, point->vn, f), sizeof(Vec3));
+			}
+		}
+		m->doc_v[p] = point->v;
+		point->v = (int)p;
+		point->vn = doc->has_normals ? (int)p : -1;
+		point->next = -1;
+	}
+	memcpy(m->v, m->frame_v, points * sizeof(Vec3));
+	if (doc->has_normals) {
+		memcpy(m->vn, m->frame_vn, points * sizeof(Vec3));
+	}
+	m->v_cap = m->v_count = m->point_count;
+	m->vn_cap = m->vn_count = doc->has_normals ? m->point_count : 0;
+	return 0;
+}
+
+// Applies the decisions to the model, and says which of them the model no longer has a place for.
+static int
+decisions_take(Model *m, MeshDecisions *decisions, const char *path, const char *input, MeshDoc *doc)
+{
+	mesh_decisions_apply(decisions, doc);
+	for (int i = 0; i < decisions->count; i++) {
+		const MeshDecision *item = &decisions->items[i];
+		if (!item->fits) {
+			fprintf(stderr, "satasset: %s:%d: '%s' no longer fits the model, and isn't applied: %s\n", path, item->line, item->text,
+				item->why);
+		}
+	}
+	printf("satasset: %s: %d decisions, %d applied\n", path, decisions->count, decisions->count - decisions->unfit);
+	return model_decide(m, doc, input);
+}
+
 // Memory of the size for a run's numbers, which are one at least.
 static void *
 run_new(size_t count, size_t size)
@@ -3930,7 +4084,7 @@ run_fill(const Model *m, const int32_t *points, ModelRun *run)
 	}
 	run->vertices = (int *)run_new((size_t)m->point_count, sizeof(int));
 	for (int i = 0; i < m->point_count; i++) {
-		run->vertices[i] = m->points[i].v;
+		run->vertices[i] = m->doc_v ? m->doc_v[m->points[i].v] : m->points[i].v;
 	}
 	run->face_count = finest_count(m);
 	run->faces = (ModelRunFace *)run_new((size_t)run->face_count, sizeof(ModelRunFace));
@@ -4021,17 +4175,35 @@ model_run_free(ModelRun *run)
 	free(run->textures);
 	free(run->palette);
 	free(run->gourauds);
+	mesh_decisions_free(&run->decisions);
 	memset(run, 0, sizeof(*run));
 }
+
+static int convert(int argc, char **argv, const ModelRunAsk *ask);
 
 int
 model_main(int argc, char **argv)
 {
-	return model_run(argc, argv, NULL);
+	return convert(argc, argv, NULL);
 }
 
 int
 model_run(int argc, char **argv, const ModelRunAsk *ask)
+{
+	// xml.c's readers end the program at a broken file: a caller that goes on gets the failure, and what the run had taken
+	// of memory by then is lost.
+	jmp_buf escape;
+	volatile int code = 1;
+	editor_escape = &escape;
+	if (setjmp(escape) == 0) {
+		code = convert(argc, argv, ask);
+	}
+	editor_escape = NULL;
+	return code;
+}
+
+static int
+convert(int argc, char **argv, const ModelRunAsk *ask)
 {
 	ModelRun *run = ask ? ask->run : NULL;
 	if (run) {
@@ -4046,6 +4218,8 @@ model_run(int argc, char **argv, const ModelRunAsk *ask)
 	}
 	const char *depfile = NULL;
 	const char *lamps_path = NULL;
+	const char *decisions_path = NULL;
+	int no_decisions = 0;
 	int sort = -1;
 	int colors = -1;
 	int optimize = -1;
@@ -4086,6 +4260,12 @@ model_run(int argc, char **argv, const ModelRunAsk *ask)
 		} else if (strcmp(argv[i], "--lamps") == 0 && i + 1 < argc) {
 			why = lamps_path ? "is given once" : NULL;
 			lamps_path = argv[++i];
+		} else if (strcmp(argv[i], "--decisions") == 0 && i + 1 < argc) {
+			why = decisions_path || no_decisions ? "is given once, or --no-decisions" : NULL;
+			decisions_path = argv[++i];
+		} else if (strcmp(argv[i], "--no-decisions") == 0) {
+			why = decisions_path || no_decisions ? "is given once, or --decisions" : NULL;
+			no_decisions = 1;
 		} else if (strcmp(argv[i], "--sort") == 0 && i + 1 < argc) {
 			if (sort >= 0) {
 				why = "is given once";
@@ -4162,7 +4342,8 @@ model_run(int argc, char **argv, const ModelRunAsk *ask)
 			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--level-faces") == 0
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
-			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0) {
+			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0
+			|| strcmp(argv[i], "--decisions") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
@@ -4178,7 +4359,7 @@ model_run(int argc, char **argv, const ModelRunAsk *ask)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--decisions <file> | --no-decisions]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -4210,8 +4391,30 @@ model_run(int argc, char **argv, const ModelRunAsk *ask)
 	m.frame_bytes = frame_bits == 8 ? 1 : 2;
 	m.frame_normals = frame_normals >= 0 ? frame_normals : MESH_FRAME_NORMALS_ALL;
 	m.preview = ask && ask->preview;
+	MeshDecisions decisions;
+	memset(&decisions, 0, sizeof(decisions));
+	char *beside = (char *)malloc(strlen(input) + sizeof(MESH_DECISIONS_EXTENSION));
+	if (!beside) {
+		die_memory();
+	}
+	sprintf(beside, "%s" MESH_DECISIONS_EXTENSION, input);
+	int decisions_failed = 0;
+	if (ask && ask->decisions) {
+		decisions_failed = mesh_decisions_parse(decisions_path ? decisions_path : beside, ask->decisions, strlen(ask->decisions), &decisions);
+	} else if (!no_decisions) {
+		// The file beside the model is read when it is there; one that is asked for has to be.
+		int came = mesh_decisions_read(decisions_path ? decisions_path : beside, &decisions);
+		if (came < 0 && decisions_path) {
+			fprintf(stderr, "satasset: %s: can't be opened\n", decisions_path);
+		}
+		decisions_failed = came > 0 || (came < 0 && decisions_path);
+		if (came == 0) {
+			add_dep(&m, decisions_path ? decisions_path : beside);
+		}
+	}
+	m.decided = decisions.count > 0;
 	GltfPose pose = { animation, 0, animation_frames, animation_frames == 0 };
-	int failed = model_read(&m, input, animation ? &pose : NULL);
+	int failed = decisions_failed || model_read(&m, input, animation ? &pose : NULL);
 	int frames = animation ? pose.frames : frame_files;
 	if (!failed && frames > MESH_FRAMES_MAX) {
 		fprintf(stderr, "satasset: %s: %d frames, and libmic3d's mesh_frames_t holds %d\n", input, frames, MESH_FRAMES_MAX);
@@ -4222,8 +4425,29 @@ model_run(int argc, char **argv, const ModelRunAsk *ask)
 	}
 	if (!failed && run) {
 		model_doc(&m, &run->read);
-		model_doc(&m, &run->decided);
-		run->read_done = run->decided_done = 1;
+		run->read_done = 1;
+	}
+	if (!failed && (run || m.decided)) {
+		MeshDoc doc;
+		model_doc(&m, &doc);
+		if (m.decided) {
+			failed = decisions_take(&m, &decisions, decisions_path ? decisions_path : beside, input, &doc);
+			m.warp = warp < 0.0 && decisions.warp >= 0.0 ? decisions.warp : m.warp;
+		}
+		if (run) {
+			run->decided = doc;
+			run->decided_done = 1;
+		} else {
+			mesh_doc_free(&doc);
+		}
+	}
+	if (run) {
+		run->decisions = decisions;
+	} else {
+		mesh_decisions_free(&decisions);
+	}
+	free(beside);
+	if (!failed && run) {
 		run->warp = m.warp;
 		run_pictures(&m, run);
 		m.ring_count = m.face_count;

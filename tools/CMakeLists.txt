@@ -88,7 +88,7 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # The models' files are apart, with the text and memory functions they share with the others: the model editor converts with
 # them too (#1049).
 set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
-	asset/dae.c asset/mesh_doc.c asset/mesh_frames.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
+	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
 	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
 list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}

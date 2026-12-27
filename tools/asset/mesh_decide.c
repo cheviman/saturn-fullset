@@ -441,36 +441,38 @@ material_plain(MeshDoc *doc, const char *name, const double *rgb)
 	return mesh_doc_material_add(doc, name, rgb, -1);
 }
 
-// Takes out of a face the corners that are at one place with the one before, and out of the model the faces left with
-// under three. How many went.
 static int
+one_place(const State *s, int a, int b)
+{
+	return a == b || (s->set[a] >= 0 && s->set[a] == s->set[b]);
+}
+
+// After points became one: takes out of each face the corners that are at the place of the one before, and out of the
+// model the faces with under three left, and the quads folded on their own diagonal.
+static void
 faces_flat_drop(State *s)
 {
 	MeshDoc *doc = s->doc;
-	int dropped = 0;
 	for (int f = doc->face_count - 1; f >= 0; f--) {
 		MeshDocFace *face = &doc->faces[f];
 		MeshDocFace kept = *face;
 		kept.count = 0;
-		int twice = 0;
 		for (int k = 0; k < face->count; k++) {
-			int before = face->corners[(k + face->count - 1) % face->count], v = face->corners[k];
-			int one = before == v || (s->set[v] >= 0 && s->set[v] == s->set[before]);
-			if (!one) {
+			if (kept.count == 0 || !one_place(s, face->corners[k], kept.corners[kept.count - 1])) {
 				corner_copy(&kept, kept.count++, face, k);
 			}
-			int across = face->corners[(k + 2) % face->count];
-			twice = twice || (face->count == CORNERS && (across == v || (s->set[v] >= 0 && s->set[v] == s->set[across])));
 		}
-		if (kept.count < TRIANGLE || twice) {
+		if (kept.count > 1 && one_place(s, kept.corners[0], kept.corners[kept.count - 1])) {
+			kept.count--;
+		}
+		if (kept.count < TRIANGLE || one_place(s, kept.corners[0], kept.corners[2])
+			|| (kept.count == CORNERS && one_place(s, kept.corners[1], kept.corners[3]))) {
 			face_drop(doc, f);
-			dropped++;
 		} else if (kept.count < face->count) {
 			triangle_close(&kept);
 			*face = kept;
 		}
 	}
-	return dropped;
 }
 
 // Puts vertex v where vertex to is, in every frame.
@@ -637,7 +639,14 @@ decide_weld(State *s, Line *line)
 			}
 		}
 	}
-	(void)faces_flat_drop(s);
+	// One vertex of the model from here on, so its normals and coordinates are what still make several points of it.
+	for (int f = 0; f < s->doc->face_count; f++) {
+		for (int k = 0; k < CORNERS; k++) {
+			int *corner = &s->doc->faces[f].corners[k];
+			*corner = s->set[*corner] == places[0] ? to : *corner;
+		}
+	}
+	faces_flat_drop(s);
 	return 0;
 }
 
@@ -694,9 +703,14 @@ decide_weld_near(State *s, Line *line)
 	}
 	int welded = 0;
 	for (int v = 0; v < doc->v_count; v++) {
-		if (to[v] != v && !together(doc, v, to[v], 0.0)) {
+		if (to[v] != v) {
 			vertex_put(doc, v, to[v]);
 			welded++;
+		}
+	}
+	for (int f = 0; f < doc->face_count; f++) {
+		for (int k = 0; k < CORNERS; k++) {
+			doc->faces[f].corners[k] = to[doc->faces[f].corners[k]];
 		}
 	}
 	// The places of numbered points go together where their vertices did, and what was welded is one place to the faces.
@@ -722,7 +736,7 @@ decide_weld_near(State *s, Line *line)
 	if (welded == 0) {
 		return unfit(s, "no two points are that near");
 	}
-	(void)faces_flat_drop(s);
+	faces_flat_drop(s);
 	return 0;
 }
 
@@ -1331,8 +1345,8 @@ line_apply(State *s, Line *line, const char *text, int number, char *why, const 
 	s->line = number;
 	s->why = why;
 	int came = *kind ? (*kind)->decide(s, line) : -1;
-	// What follows a decision that is whole is a mistake, and one that didn't fit isn't read past where it stopped.
-	return came == 0 && line->next < line->count ? -1 : came;
+	// Each reads all it takes before anything can't fit, so words left over are a mistake whatever the model is.
+	return line->next < line->count ? -1 : came;
 }
 
 int

@@ -27,6 +27,8 @@ static int dep_count;
 static EditorImage **images;
 static int image_count;
 
+jmp_buf *editor_escape;
+
 void
 editor_fail(const char *path, const char *format, ...)
 {
@@ -37,6 +39,9 @@ editor_fail(const char *path, const char *format, ...)
 	vfprintf(stderr, format, args);
 	va_end(args);
 	fprintf(stderr, "\n");
+	if (editor_escape) {
+		longjmp(*editor_escape, 1);
+	}
 	exit(1);
 }
 

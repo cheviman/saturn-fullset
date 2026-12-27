@@ -47,10 +47,60 @@ this folder are MIT, as the rest of `tools/`. SDL is zlib, Dear ImGui MIT, and t
 A face that crosses the near plane is cut in the console by libmic3d. The editor says how many there are and leaves them
 out of the picture.
 
+## The decisions file
+
+What is changed in the editor isn't written into the model, which its modelling tool would write over: it goes into a
+text file beside it, `<model file>.decisions` (`model.obj.decisions`), that can also be written by hand. `satasset mesh`
+reads it by itself and applies it once it has read the model, before it works out the light, pairs the triangles and
+orders the faces, so the build needs nothing else. `--decisions <file>` names another file and `--no-decisions` leaves it
+out. With no file, or one that decides nothing, the conversion's bytes are the same as before.
+
+```
+janus-model-decisions 1
+# The floor in one quad, and the lid gone.
+point 1 -8 0 -8
+point 2 8 0 -8
+point 3 8 0 8
+point 4 -8 0 8
+join 1 2 3 4
+```
+
+The first line is always that one. Then a decision a line, applied in their order, each over what the ones before left;
+`#` starts a comment. Numbers are decimal, a colour's 0 to 255, and names go in double quotes, with `\"` and `\\` for those
+two characters.
+
+A point is a place, named by a number of the file's own, 1 to 1000000: every vertex the model has there. The model's
+own numbers aren't used, since they change each time it is exported. A face is its three or four points, in the order the
+file has them, from any of them.
+
+| Decision | What it does |
+| --- | --- |
+| `point <n> <x> <y> <z> [<which>]` | Names a point by its place in the model's file, in its first frame, to a hundred-thousandth of the model's size. Where several points are together in that frame and part in another, `<which>` says which of them, from 1. |
+| `add <n> <x> <y> <z>` | A new point, in the same place in every frame. |
+| `move <n> to <x> <y> <z>` | Moves a point. In an animated model the place is the first frame's, and it moves as much in the others. |
+| `weld <n> <m>...` | The points after the first go to where it is, and are one with it. Faces left with no area go. |
+| `weld-near <distance>` | Welds all the points that are within that distance in every frame. |
+| `join <a> <b> <c> <d>` | The two triangles between the four points in one quad, whichever diagonal they are cut by. It is kept as it is: not merged with others. |
+| `flip <a> <b> <c> <d>` | The two triangles cut by the other diagonal. |
+| `split <a> <b> <c> <d>` | A quad in two triangles, `a b c` and `a c d`, that stay apart. Not one with a picture, which the VDP1 would squash onto each. |
+| `keep <a> <b> <c> [<d>]` | The face stays as it is: a triangle that isn't paired, a quad that isn't merged. |
+| `turn <a> <b> <c> <d>` | The quad is drawn from the corner `a`: the VDP1 fills a quad line by line between its sides A-D and B-C, so the corner changes the dots of one that isn't flat or square. Not one with a picture. |
+| `delete <a> <b> <c> [<d>]` | Takes a face out. |
+| `face <a> <b> <c> [<d>] [material "<name>" \| color <r> <g> <b>]` | A new face, that stays as it is. With a material that has a picture it takes only its colour. |
+| `color <a> <b> <c> [<d>] to <r> <g> <b>` | A face in one colour, its picture left out. |
+| `material "<name>" to <r> <g> <b>` | The colour of a material with no picture. |
+| `material "<name>" as "<other>"` | The faces of a material get another's. |
+| `extrude <a> <b> <c> [<d>] by <x> <y> <z> as <n>...` | Moves a face by that much and joins each of its edges to where it was with a quad. The new points take the numbers after `as`, one for each corner. |
+| `mirror x\|y\|z at <v>` | Adds the model's other half, across the plane where that coordinate is `<v>`. The points on the plane are shared. |
+| `warp <dots> [for <a> <b> <c>]` | `--warp`, for the whole model or for one triangle's pair. The command line's goes over the model's. |
+
+When the model is exported again and a decision has no place in it any more, `satasset` names it with its line and why, and
+applies the rest; the conversion goes on. A line that isn't written as above is an error, and nothing is written.
+
 ## Without a window
 
 `satmodel --draw`, `--original`, `--list` and `--export` need no display, and `--shot` draws the window itself to a file.
-`satmodel` with a wrong option prints them all. `--view`, `--scale`, `--fov`, `--near`, `--far` and `--lists` are the
+`satmodel` with a wrong option prints them all. `--camera`, `--scale`, `--fov`, `--near`, `--far` and `--lists` are the
 numbers a program gives libmic3d, so a scene of a game gives here the picture it gives there.
 
 ```

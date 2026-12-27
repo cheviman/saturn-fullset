@@ -33,7 +33,8 @@ typedef enum {
 	MESH_OPT_LIT,            // the two have other colours on the edge they share
 	MESH_OPT_NO_RECTANGLE,   // their texture coordinates are no rectangle's
 	MESH_OPT_WARPED,         // the picture would move more than the limit
-	MESH_OPT_TAKEN           // the partner it had went with another
+	MESH_OPT_TAKEN,          // the partner it had went with another
+	MESH_OPT_FIXED           // it is to stay as it is
 } MeshOptReason;
 
 // The points: position and, when normals isn't NULL, normal, three doubles each; and the texture coordinates, two each,
@@ -60,6 +61,8 @@ typedef struct {
 	int size[2];             // and its picture's dots, across and down
 	int slot;                // a textured face's character, once it has one: for mesh_opt_order
 	int source;              // the model's face, for the caller's messages
+	int fixed;               // it is as a person decided: not paired nor merged, but put in the order (#1049)
+	double limit;            // how far its picture may move in a pair, in place of the model's warp; less than 0 for that
 	int part;                // its place in ring, which goes round the faces one was made of: ring[part] is the next one's,
 	int *ring;               // the caller's, each its own to begin with. NULL when nobody asks
 	int problem;             // the caller's

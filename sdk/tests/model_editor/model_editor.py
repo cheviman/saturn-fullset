@@ -129,7 +129,7 @@ def main():
 		model, frame, yaw, pitch, x, y, z, scale = rows[n * row:(n + 1) * row]
 		ours = out / ("scene_%d.png" % n)
 		ours.unlink(missing_ok=True)
-		command = [satmodel, "--draw", ours, "--frames", frame, "--view", yaw + (CONTROL_TURN if args.control else 0), pitch,
+		command = [satmodel, "--draw", ours, "--frames", frame, "--camera", yaw + (CONTROL_TURN if args.control else 0), pitch,
 			x, y, z, "--scale", scale, "--fov", scene["FOV_ANGLE"], "--near", scene["NEAR_LEVEL"], "--far", scene["FAR_LEVEL"],
 			"--lists", scene["SORT_LIST_COUNT"], "--back", scene["BACK_R"], scene["BACK_G"], scene["BACK_B"]] + MODELS[model]
 		done = subprocess.run([str(a) for a in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

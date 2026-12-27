@@ -93,6 +93,7 @@ mesh_doc_face_add(MeshDoc *doc)
 	}
 	face->material = -1;
 	face->origin = -1;
+	face->other = -1;
 	face->warp = -1.0;
 	return face;
 }
