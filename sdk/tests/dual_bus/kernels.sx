@@ -1,0 +1,77 @@
+/**
+ *    Name:         kernels.sx
+ *    Description:  The dual bus disc's own kernels (dual_bus_test.h): the spaced reads, the cache-through NOP loops
+ *                  and the sweep that wraps. The frame is bus_timing's (loops.sx): DT at the top, BF/S and a NOP at
+ *                  the bottom; void f(uint32_t iterations, volatile void *addr, uint32_t value).
+ *    Version:      0.1.0
+ *    Created:      27-12-2026
+ *    Modified:     27-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "dual_bus_test.h"
+
+	.text
+
+	/* 8 reads, \k NOPs after each. */
+	.macro	SPACED_READS k
+	.align	4
+	.global	_db_kernel_read_s\k
+_db_kernel_read_s\k:
+1:	dt	r4
+	.irp	reg, r0, r1, r2, r3, r0, r1, r2, r3
+	mov.l	@r5,\reg
+	.rept	\k
+	nop
+	.endr
+	.endr
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+	SPACED_READS	1
+	SPACED_READS	2
+	SPACED_READS	4
+	SPACED_READS	8
+
+	/* A longword a line, over R6 bytes from R5 (R6 a power of two), round and round. */
+	.align	4
+	.global	_db_kernel_fill
+_db_kernel_fill:
+	mov	#0,r0
+	add	#-1,r6
+1:	dt	r4
+	.rept	BT_K_ACCESSES
+	mov.l	@(r0,r5),r2
+	add	#BT_K_STRIDE,r0
+	.endr
+	and	r6,r0
+	bf/s	1b
+	nop
+	rts
+	nop
+
+	/* The NOP loops, at their cache-through address (.uncached.function, as bus_timing's _CT kernels): the loop's
+	 * first byte \off past a line's start. The bytes before it are never run. */
+	.section .uncached.function, "ax"
+
+	.macro	LOOP name, n, off
+	.align	4
+	.space	\off
+	.global	_db_loop_\name
+_db_loop_\name:
+1:	dt	r4
+	.rept	\n
+	nop
+	.endr
+	bf/s	1b
+	nop
+	rts
+	nop
+	.endm
+
+#define X(name, n, off)		LOOP name, n, off ;
+	DB_LOOPS(X)
+#undef X
