@@ -2197,8 +2197,8 @@ py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-exa
 
 Without `--only` it builds every one of them, down to its disc, or says why not: an example that fails is an issue's,
 named in the table, or fails the check (#88). `--examples` takes a checkout of
-[libyaul-examples](https://github.com/yaul-org/libyaul-examples), which isn't in this repository: it has no LICENSE file
-yet. Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
+[libyaul-examples](https://github.com/yaul-org/libyaul-examples), its branch `develop`, which isn't in this repository.
+Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
 
 The files a ported program puts on its disc keep their names (#495): `rebrand.py` copies the `cd/` folder beside a
 program's Makefile as it is, and leaves "yaul" in the string literals that name its files, since scsp-adpcm's
