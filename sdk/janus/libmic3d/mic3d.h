@@ -264,11 +264,11 @@ extern void render_flags_set(render_flags_t flags);
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
- * @param fov_angle The angle in the SDK's angle type.
+ * @param fov_angle The angle the screen's width takes, an angle_t (65,536 a turn) under a half turn.
  *
  * ### Example
  * @code{.c}
- * render_perspective_set(60);
+ * render_perspective_set(DEG2ANGLE(90.0));
  * @endcode
  */
 extern void render_perspective_set(angle_t fov_angle);
@@ -286,30 +286,31 @@ extern void render_perspective_set(angle_t fov_angle);
  */
 extern void render_orthographic_set(fix16_t scale);
 /**
- * Sets the near plane's sort list level.
+ * Sets the near plane: the view distance (half the screen's width over the tangent of half the angle) halved level + 1
+ * times. Call it after render_perspective_set.
  *
  * After a change of display mode it works the projection out again, with the DIVU:
  * not from an interrupt handler (cpu/divu.h).
  *
- * @param level The sort list level for the near plane.
+ * @param level 0 to 7: 7 at 90 degrees on 320 dots is 160 / 256, 0.625 units. A larger one is taken as 7.
  *
  * ### Example
  * @code{.c}
- * render_near_level_set(0);
+ * render_near_level_set(7);
  * @endcode
  */
 extern void render_near_level_set(uint32_t level);
 /**
- * Sets the far plane's sort list level.
+ * Sets the far plane: the view distance doubled level times. Call it after render_perspective_set.
  *
  * After a change of display mode it works the projection out again, with the DIVU:
  * not from an interrupt handler (cpu/divu.h).
  *
- * @param level The sort list level for the far plane.
+ * @param level 0 to 3: 1 at 90 degrees on 320 dots is 160 * 2, 320 units. A larger one is taken as 3.
  *
  * ### Example
  * @code{.c}
- * render_far_level_set(255);
+ * render_far_level_set(1);
  * @endcode
  */
 extern void render_far_level_set(uint32_t level);

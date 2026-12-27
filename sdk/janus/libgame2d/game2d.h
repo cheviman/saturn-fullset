@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.13.0
+ *    Version:      0.14.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.13.0: loadFontCache, a font too large for VDP1 VRAM, #1009);
+ *    Modified:     26-12-2026 (0.14.0: tile maps over one tile set, its tiles in VRAM once, #1074);
+ *                  24-12-2026 (0.13.0: loadFontCache, a font too large for VDP1 VRAM, #1009);
  *                  24-12-2026 (0.12.0: startLoading, a loading screen that moves by itself, #914);
  *                  24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
  *                  22-12-2026 (0.10.0: setRotationMapOutside, #857);
@@ -1590,8 +1591,14 @@ typedef struct TileMap {
  * once drawTileMap draws it. The maps take the VDP2's scroll planes NBG0 to NBG3 in order (liblayer2d's
  * scroll_plane.h, which works out the banks and the cycle patterns): their tiles go to VDP2 VRAM, all but the top
  * 16 KB of bank B1, their pattern names to B1, and their palettes to colour RAM's entries 0 to 1023. The map is also
- * copied to work RAM, 4 bytes a tile. A map's tiles take up to a bank, 128 KB. An assert stops what doesn't fit:
- * liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the colours.
+ * copied to work RAM, 4 bytes a tile. A map's tiles may take more than a bank, 128 KB: the banks after it too. An
+ * assert stops what doesn't fit: liblayer2d's "plane_banks: ..." for the tiles and the names, and "plane: ..." for the
+ * colours.
+ *
+ * Maps whose assets name the same tiles array have the tiles in VRAM once (#1074), each with its own map and palettes:
+ * the array's address is what tells, so two arrays with the same bytes are two sets. The one with the most
+ * tiles is loaded first: a map with more tiles than the ones before it has a set of its own. satasset makes a tile set for each picture, so maps that
+ * share one come from one picture: the example's has two maps of 32 x 32 tiles, one above the other.
  *
  * It can be called anywhere in a frame, a scene's enter too: the maps the frame drew before it stay on, where they
  * were drawn, as the frame's calls say (#374). The screen goes off with the load and comes back with the frame's
@@ -1607,6 +1614,21 @@ typedef struct TileMap {
  * static const TileMapAsset level_asset = TILE_MAP_ASSET(level, LEVEL);
  * static TileMap level_layer;
  * void startLevel(void) { level_layer = loadTileMap(&level_asset); }
+ * @endcode
+ *
+ * ### Example
+ * @code{.c}
+ * #include "world.h" // a picture of 32 x 64 tiles: the hills, and the trees below them
+ * static TileMapAsset hills_asset = TILE_MAP_ASSET(world, WORLD);
+ * static TileMapAsset trees_asset = TILE_MAP_ASSET(world, WORLD);
+ * static TileMap hills, trees;
+ * void startWorld(void)
+ * {
+ *     hills_asset.mapHeight = trees_asset.mapHeight = 32;
+ *     trees_asset.map = &world_map[32 * WORLD_MAP_WIDTH];
+ *     hills = loadTileMap(&hills_asset);
+ *     trees = loadTileMap(&trees_asset); // over the hills, with the hills' tiles
+ * }
  * @endcode
  *
  * @param asset The tile map to load; its tiles, palettes and map stay where they are while it is loaded.

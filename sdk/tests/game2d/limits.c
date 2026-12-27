@@ -3,9 +3,10 @@
  *    Description:  libgame2d's limits (#46): with LIMIT_PAST the program goes one past LIMIT, and the library's
  *                  assert must stop it; without, it stays at the limit and must run on, with a green screen.
  *                  limits.py reads the screen and the assert's message.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.4.0: the characters of a font drawn from a cache, #1009; 02-12: #352, a sheet's
+ *    Modified:     26-12-2026 (0.4.1: the maps that fill the banks have tiles of their own, #1074);
+ *                  24-12-2026 (0.4.0: the characters of a font drawn from a cache, #1009; 02-12: #352, a sheet's
  *                  frames off 20H bytes)
  *    Author:       Sebastian Toyos
  */
@@ -78,9 +79,12 @@ static TileMap _map;
 static TileMap _old;
 static TileMap _map;
 #elif LIMIT == LIMIT_MAP_VRAM
-static uint32_t _bank_tiles[BANK_SIZE / sizeof(uint32_t)];
+// Each map's tiles start one after the last map's: two maps over the same array would have them once (#1074).
+static uint8_t _bank_tiles[BANK_SIZE + (MAPS_BANK * BANK_TILE_SIZE)] __aligned(4);
 static const uint32_t _bank_map[BANK_MAP_SIDE * BANK_MAP_SIDE];
 static const uint16_t _bank_palette[16];
+
+static TileMapAsset _bank_assets[MAPS_BANK + 1];
 
 static const TileMapAsset _bank_asset = {
 	.tiles = _bank_tiles,
@@ -215,7 +219,9 @@ _load(void)
 	_map = loadTileMap(&_plane_asset);
 #elif LIMIT == LIMIT_MAP_VRAM
 	for (int i = 0; i < MAPS_BANK + LIMIT_PAST; i++) {
-		(void)loadTileMap(&_bank_asset);
+		_bank_assets[i] = _bank_asset;
+		_bank_assets[i].tiles = &_bank_tiles[i * BANK_TILE_SIZE];
+		(void)loadTileMap(&_bank_assets[i]);
 	}
 #endif
 }

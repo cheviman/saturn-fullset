@@ -140,7 +140,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Streamed Sound — Types
 
-- `codec_stream_config_t` — slot, channels, blocks, updates, workers.
+- `codec_stream_config_t` — slot, channels, blocks, updates, workers, dma (the samples to sound RAM by the SCU's DMA, level 0; off by default).
 - `codec_stream_file_t` — FAD and QOA info of an opened sound.
 - `codec_stream_play_t` — level, pan, loop, loop_start, start (the first sample played; 0, the file's first).
 - `codec_stream_state_t` — `CODEC_STREAM_STOPPED`, `CODEC_STREAM_STARTING`, `CODEC_STREAM_PLAYING`, `CODEC_STREAM_FAILED`, `CODEC_STREAM_PAUSED`.

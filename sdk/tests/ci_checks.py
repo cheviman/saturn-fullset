@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.2
+Version:      0.9.3
 Created:      13-12-2026
-Modified:     24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
+Modified:     26-12-2026 (0.9.3: release.py, #440);
+              24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
               24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
               24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
               24-12-2026 (0.8.2: size_report.py, #692)
@@ -300,6 +301,9 @@ def checks(args):
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],
+			needs_bios=True, needs_install=True),
+		# #440: a project from janus new becomes a release; a changed frame and a program that doesn't build are none.
+		Check("release (#440)", [PY, "sdk/tests/release.py", str(args.install), str(emulator_ini(args))],
 			needs_bios=True, needs_install=True),
 		# #979: sdk/tests' and tools/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
 		# must be a FAIL.

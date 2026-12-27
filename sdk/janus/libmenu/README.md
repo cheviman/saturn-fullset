@@ -14,11 +14,25 @@ A program takes it with `LIBRARIES menu` in `saturn_add_disc`, or `janus add men
 A paints the back screen the colour of the entry under the cursor.
 
 ```c
-static menu_entry_t _entries[] = {
+#include <menu.h>
+
+#define ENTRY_COUNT 3
+#define BACK_VRAM VDP2_VRAM_ADDR(3, 0x1FFFE)
+
+static void _colour_choose(void *work, menu_entry_t *entry);
+
+static menu_entry_t _entries[ENTRY_COUNT] = {
 	MENU_ACTION_ENTRY("Red", _colour_choose),
 	MENU_ACTION_ENTRY("Green", _colour_choose),
 	MENU_ACTION_ENTRY("Blue", _colour_choose)
 };
+
+static const rgb1555_t _colours[ENTRY_COUNT] = {
+	RGB1555(1, 31, 0, 0), RGB1555(1, 0, 31, 0), RGB1555(1, 0, 0, 31)
+};
+
+static rgb1555_t _background = RGB1555(1, 0, 0, 0);
+static smpc_peripheral_digital_t _digital;
 
 // work is the menu that called it, entry the entry chosen.
 static void
@@ -27,14 +41,23 @@ _colour_choose(void *work __unused, menu_entry_t *entry)
 	_background = _colours[entry - _entries];
 }
 
-// Called by menu_update once a frame: a press is a button down now and not the frame before.
+// A press is a button down now and not the frame before.
+static bool
+_pressed(bool now, bool before)
+{
+	return now && !before;
+}
+
+// Called by menu_update once a frame.
 static void
 _menu_input(menu_t *menu)
 {
 	if (_pressed(_digital.pressed.button.down, _digital.previous.pressed.button.down)) {
 		menu_cursor_down_move(menu);
 	}
-	...
+	if (_pressed(_digital.pressed.button.up, _digital.previous.pressed.button.up)) {
+		menu_cursor_up_move(menu);
+	}
 	if (_pressed(_digital.pressed.button.a, _digital.previous.pressed.button.a)) {
 		menu_action_call(menu);
 	}
