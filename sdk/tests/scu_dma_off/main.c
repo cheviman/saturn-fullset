@@ -10,15 +10,23 @@
  *                  before the asked address, and more than one long word from such a destination; two cases repeat a
  *                  control and #830's row in direct mode. Each row says whether the bytes are the native emulator's.
  *                  Shown on the screen for a console photo.
- *    Version:      0.1.0
+ *                  0.2.0 (cheviman/saturn-chevoz#278, #288): page 1 is 0.1.0's, run as it was. Pages 2 on ask what
+ *                  #281's rule leaves as //?: the other levels and modes, 12 and 16 bytes, a destination 1 and 3 past
+ *                  a long word with bytes past it, other sources (VDP1 VRAM, sound RAM, a RAM cartridge on the
+ *                  A-bus), DxWA 000B and 011B, the write address the update bit leaves, and DxWA 010B's exact copy as
+ *                  the control. Their rows are the destination's 32 bytes from its long word, the guard A5H, with no
+ *                  native prediction on the disc; each goes over the SCI too. The pages turn every 8 s.
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 
-#define VERSION			"scu_dma_off 0.1.0 (#830)"
+#include <stdio.h>
+
+#define VERSION			"scu_dma_off 0.2.0 (#830, #278)"
 
 // ---------- The screen (intback_display's escapes, #426) ----------
 #define STRINGIFY_(x)		#x
@@ -94,6 +102,8 @@
 #define AFTER_TICKS		4000
 // Each case runs REPEATS times, interleaved; the row shows the first and flags a repeat that differs.
 #define REPEATS			2
+// Fields a page stays on the screen
+#define PAGE_FIELDS		480
 
 // A row's flags, shown as letters
 #define FLAG_TIMEOUT		0x01	// 'T': the end interrupt never came
@@ -402,6 +412,10 @@ _row(uint32_t row, uint32_t k)
 
 	_flags_text(flags, ft);
 
+	(void)printf("dma_off %s %08lx %08lx %08lx %c%s\n", c->name,
+		(unsigned long)_window_long(_runs[k][0].window, 0),
+		(unsigned long)_window_long(_runs[k][0].window, 1),
+		(unsigned long)_window_long(_runs[k][0].window, 2), nf, ft);
 	dbgio_printf(ROW_AT "%-4s %u%u%u %08lx %08lx %08lx %c%s",
 		(unsigned long)row, c->name,
 		(unsigned int)c->src_off, (unsigned int)c->dst_off, (unsigned int)c->count,
@@ -477,6 +491,337 @@ _page(void)
 	dbgio_printf(ROW_AT CLEAR_LINE "complete!", (unsigned long)STATUS_ROW);
 }
 
+// ---------- 0.2.0: what #281's rule leaves open (cheviman/saturn-chevoz#278) ----------
+
+#define MORE_SLOT_BYTES		64
+#define MORE_SLOT_DST		16
+#define MORE_WINDOW		32
+#define MORE_SRC_BYTES		64
+// Each source holds the bytes of page 1's pattern: byte i reads SRC_FIRST + i.
+#define V2_MORE_SRC		(V2_SRC + 0x100)
+#define VDP1_SRC		0x25C60000UL
+#define SOUND_SRC		0x25A70000UL	// sound RAM's last 64 KB, with no program of ours in it
+#define CART_SRC		0x22400000UL
+#define CART_ID_AT		0x24FFFFFFUL
+// DxWA, bits 2-0: 000B no add, 001B 2 bytes, 010B 4 bytes, 011B 8 bytes (Table 3.3, p. 43)
+#define WA_0			0
+#define WA_2			1
+#define WA_4			2
+#define WA_8			3
+#define DXMD_WUP		0x00000100UL	// the write address update bit, DxWUP (p. 46)
+// The second transfer of an update case: no new DxW, from the source 8 bytes on.
+#define SECOND_COUNT		4
+#define SECOND_FROM		8
+
+enum { SRC_V2, SRC_V1, SRC_SND, SRC_CART };
+
+typedef struct more_case {
+	const char *name;
+	uint8_t level;
+	bool indirect;
+	uint8_t src;
+	uint8_t src_off;
+	uint8_t dst_off;
+	uint8_t count;
+	uint8_t wa;
+	bool update;		// direct mode: DxW read after, and a second transfer that writes no DxW
+} more_case_t;
+
+static const more_case_t _more[] = {
+	// The controls first: DxWA 010B writes exactly what was asked.
+	{ "c08", 2, false, SRC_V2, 0, 0,  8, WA_4, false },
+	{ "c16", 2, false, SRC_V2, 0, 0, 16, WA_4, false },
+	// The other levels and modes
+	{ "l0d", 0, false, SRC_V2, 0, 0,  8, WA_2, false },
+	{ "l1d", 1, false, SRC_V2, 0, 0,  8, WA_2, false },
+	{ "l0i", 0, true,  SRC_V2, 0, 0,  8, WA_2, false },
+	{ "l1i", 1, true,  SRC_V2, 0, 0,  8, WA_2, false },
+	{ "l0o", 0, false, SRC_V2, 2, 2,  8, WA_2, false },
+	{ "l1o", 1, false, SRC_V2, 0, 1,  2, WA_2, false },
+	// 12 and 16 bytes, on a long word and 2 past one
+	{ "d12", 2, false, SRC_V2, 0, 0, 12, WA_2, false },
+	{ "d16", 2, false, SRC_V2, 0, 0, 16, WA_2, false },
+	{ "i12", 2, true,  SRC_V2, 0, 0, 12, WA_2, false },
+	{ "i16", 2, true,  SRC_V2, 0, 0, 16, WA_2, false },
+	{ "e12", 2, true,  SRC_V2, 0, 2, 12, WA_2, false },
+	{ "e16", 2, true,  SRC_V2, 0, 2, 16, WA_2, false },
+	// 1 and 3 past a long word, with bytes past that long word
+	{ "p16", 2, true,  SRC_V2, 0, 1,  6, WA_2, false },
+	{ "p36", 2, true,  SRC_V2, 0, 3,  6, WA_2, false },
+	{ "p18", 2, true,  SRC_V2, 0, 1,  8, WA_2, false },
+	{ "p38", 2, true,  SRC_V2, 0, 3,  8, WA_2, false },
+	// Other sources
+	{ "v18", 2, false, SRC_V1, 0, 0,  8, WA_2, false },
+	{ "v1o", 2, false, SRC_V1, 2, 2,  8, WA_2, false },
+	{ "snd", 2, false, SRC_SND, 0, 0, 8, WA_2, false },
+	{ "cs0", 2, false, SRC_CART, 0, 0, 8, WA_2, false },
+	{ "cso", 2, false, SRC_CART, 0, 2, 8, WA_2, false },
+	// Other adds into work RAM-H
+	{ "w00", 2, false, SRC_V2, 0, 0,  8, WA_0, false },
+	{ "w18", 2, false, SRC_V2, 0, 0, 16, WA_8, false },
+	{ "w1o", 2, false, SRC_V2, 0, 2, 16, WA_8, false },
+	// The write address the update bit leaves
+	{ "u8",  2, false, SRC_V2, 0, 0,  8, WA_2, true  },
+	{ "u6",  2, false, SRC_V2, 0, 0,  6, WA_2, true  },
+	{ "u8o", 2, false, SRC_V2, 0, 2,  8, WA_2, true  },
+	{ "u8c", 2, false, SRC_V2, 0, 0,  8, WA_4, true  },
+};
+
+#define MORE_COUNT		(sizeof(_more) / sizeof(_more[0]))
+
+typedef struct more_run {
+	uint8_t window[MORE_WINDOW];
+	uint32_t dxw[2];	// DxW read after the first and the second transfer (update cases)
+	uint8_t flags;
+	bool none;		// no source: no RAM cartridge
+} more_run_t;
+
+static more_run_t _more_runs[MORE_COUNT];
+static uint8_t _more_slots[MORE_COUNT][MORE_SLOT_BYTES] __aligned(16);
+static bool _cart;
+
+static const struct {
+	scu_ic_interrupt_t vector;
+	uint32_t ims;
+	uint32_t ist;
+} _ends_of[3] = {
+	{ SCU_IC_INTERRUPT_LEVEL_0_DMA_END, SCU_IC_MASK_LEVEL_0_DMA_END, SCU_IC_IST_LEVEL_0_DMA_END },
+	{ SCU_IC_INTERRUPT_LEVEL_1_DMA_END, SCU_IC_MASK_LEVEL_1_DMA_END, SCU_IC_IST_LEVEL_1_DMA_END },
+	{ SCU_IC_INTERRUPT_LEVEL_2_DMA_END, SCU_IC_MASK_LEVEL_2_DMA_END, SCU_IC_IST_LEVEL_2_DMA_END },
+};
+
+static uint32_t
+_more_src(uint8_t src)
+{
+	switch (src) {
+	case SRC_V1:
+		return VDP1_SRC;
+	case SRC_SND:
+		return SOUND_SRC;
+	case SRC_CART:
+		return CART_SRC;
+	default:
+		return V2_MORE_SRC;
+	}
+}
+
+static void
+_more_sources_fill(void)
+{
+	const uint8_t id = MEMORY_READ(8, CART_ID_AT);
+
+	_cart = (id == 0x5A) || (id == 0x5C);
+	if (_cart) {
+		// The A-bus timing Sega's bulletin gives a RAM cartridge (ASR0, AREF)
+		MEMORY_WRITE(32, SCU(ASR0), 0x23301FF0UL);
+		MEMORY_WRITE(32, SCU(AREF), 0x00000013UL);
+	}
+	for (uint32_t s = SRC_V2; s <= SRC_CART; s++) {
+		if ((s == SRC_CART) && !_cart) {
+			continue;
+		}
+		const uint32_t at = _more_src(s);
+		volatile uint32_t * const p = (volatile uint32_t *)at;
+
+		for (uint32_t i = 0; i < (MORE_SRC_BYTES / LONG_BYTES); i++) {
+			const uint32_t b = SRC_FIRST + (i * LONG_BYTES);
+
+			p[i] = (b << 24) | ((b + 1) << 16) | ((b + 2) << 8) | (b + 3);
+		}
+	}
+}
+
+// Starts the level and waits for its end; false if it never came.
+static bool
+_more_go(uint8_t level)
+{
+	_ends = 0;
+	cpu_frt_count_set(0);
+	MEMORY_WRITE(32, SCU_LEVEL_REG(level, D0EN), DXEN_GO);
+	return _wait();
+}
+
+static void
+_more_run(uint32_t k, more_run_t *run)
+{
+	const more_case_t * const c = &_more[k];
+	volatile uint8_t * const slot = (volatile uint8_t *)THRU((uint32_t)_more_slots[k]);
+
+	run->flags = 0;
+	run->none = (c->src == SRC_CART) && !_cart;
+	if (run->none) {
+		return;
+	}
+	for (uint32_t i = 0; i < MORE_SLOT_BYTES; i++) {
+		slot[i] = GUARD;
+	}
+
+	const uint32_t src = _more_src(c->src) + c->src_off;
+	const uint32_t dst = (uint32_t)_more_slots[k] + MORE_SLOT_DST + c->dst_off;
+	const uint32_t l = c->level;
+
+	const uint8_t cpu_mask = cpu_intc_mask_get();
+	const uint32_t scu_mask = scu_ic_mask_get();
+	const scu_ic_ihr_t saved_end = scu_ic_ihr_get(_ends_of[l].vector);
+
+	scu_ic_ihr_set(_ends_of[l].vector, _end_handler);
+	scu_ic_status_chg(~_ends_of[l].ist, 0);
+	scu_ic_mask_set(SCU_IC_MASK_ALL & ~_ends_of[l].ims);
+	cpu_intc_mask_set(MASK_NONE);
+
+	MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0EN), DXEN_OFF);
+	if (c->indirect) {
+		volatile uint32_t * const t = (volatile uint32_t *)THRU((uint32_t)_table);
+
+		t[0] = c->count;
+		t[1] = PHYS(dst);
+		t[2] = PHYS(src) | IND_END;
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0R), 0);
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0W), PHYS(_table));
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0C), 0);
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0MD), DXMD_INDIRECT | DXMD_FT_GO);
+	} else {
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0R), PHYS(src));
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0W), PHYS(dst));
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0C), c->count);
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0MD), DXMD_FT_GO | (c->update ? DXMD_WUP : 0));
+	}
+	MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0AD), DXAD_RA_4 | c->wa);
+
+	bool came = _more_go(l);
+
+	run->dxw[0] = 0;
+	run->dxw[1] = 0;
+	if (c->update) {
+		//? Table 3.1 gives the level's registers for writing; what a read answers is the console's to say.
+		run->dxw[0] = MEMORY_READ(32, SCU_LEVEL_REG(l, D0W));
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0EN), DXEN_OFF);
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0R), PHYS(src + SECOND_FROM));
+		MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0C), SECOND_COUNT);
+		came = _more_go(l) && came;
+		run->dxw[1] = MEMORY_READ(32, SCU_LEVEL_REG(l, D0W));
+	}
+
+	scu_ic_mask_set(scu_mask);
+	cpu_intc_mask_set(cpu_mask);
+	scu_ic_ihr_set(_ends_of[l].vector, saved_end);
+	MEMORY_WRITE(32, SCU_LEVEL_REG(l, D0EN), DXEN_OFF);
+
+	if (!came) {
+		run->flags |= FLAG_TIMEOUT;
+	}
+	for (uint32_t i = 0; i < MORE_WINDOW; i++) {
+		run->window[i] = slot[MORE_SLOT_DST + i];
+	}
+	for (uint32_t i = 0; i < MORE_SLOT_BYTES; i++) {
+		if (((i < MORE_SLOT_DST) || (i >= (MORE_SLOT_DST + MORE_WINDOW))) && (slot[i] != GUARD)) {
+			run->flags |= FLAG_GUARD;
+		}
+	}
+}
+
+// DxWA 010B's controls: the source's bytes exactly, the guard after them.
+static bool
+_more_exact(uint32_t k)
+{
+	for (uint32_t i = 0; i < MORE_WINDOW; i++) {
+		const uint8_t want = (i < _more[k].count) ? (uint8_t)(SRC_FIRST + i) : GUARD;
+
+		if (_more_runs[k].window[i] != want) {
+			return false;
+		}
+	}
+	return _more_runs[k].flags == 0;
+}
+
+#define MORE_FIRST_ROW		3
+#define MORE_LAST_ROW		27
+
+static uint32_t
+_more_lines(uint32_t k)
+{
+	return _more[k].update ? 3 : 2;
+}
+
+// The page (1 on) and row of case k.
+static uint32_t
+_more_place(uint32_t k, uint32_t *row)
+{
+	uint32_t page = 1;
+	uint32_t r = MORE_FIRST_ROW;
+
+	for (uint32_t i = 0; i <= k; i++) {
+		if ((r + _more_lines(i)) > (MORE_LAST_ROW + 1)) {
+			page++;
+			r = MORE_FIRST_ROW;
+		}
+		*row = r;
+		r += _more_lines(i);
+	}
+	return page;
+}
+
+static uint32_t
+_more_pages(void)
+{
+	uint32_t row;
+
+	return _more_place(MORE_COUNT - 1, &row);
+}
+
+static void
+_more_page(uint32_t page)
+{
+	dbgio_printf(CLEAR AT(1, 1) VERSION " %lu/%lu", (unsigned long)(page + 1), (unsigned long)(_more_pages() + 1));
+	dbgio_printf(AT(2, 1) "name D+00..0F / flags D+10..1F");
+	for (uint32_t k = 0; k < MORE_COUNT; k++) {
+		const more_run_t * const run = &_more_runs[k];
+		uint32_t row;
+		char ft[8];
+
+		if (_more_place(k, &row) != page) {
+			continue;
+		}
+		if (run->none) {
+			dbgio_printf(ROW_AT "%-4sno RAM cartridge", (unsigned long)row, _more[k].name);
+			continue;
+		}
+		_flags_text(run->flags, ft);
+		dbgio_printf(ROW_AT "%-4s%08lx%08lx%08lx%08lx", (unsigned long)row, _more[k].name,
+		    (unsigned long)_window_long(run->window, 0), (unsigned long)_window_long(run->window, 1),
+		    (unsigned long)_window_long(run->window, 2), (unsigned long)_window_long(run->window, 3));
+		dbgio_printf(ROW_AT "%-4s%08lx%08lx%08lx%08lx", (unsigned long)(row + 1), ft,
+		    (unsigned long)_window_long(run->window, 4), (unsigned long)_window_long(run->window, 5),
+		    (unsigned long)_window_long(run->window, 6), (unsigned long)_window_long(run->window, 7));
+		if (_more[k].update) {
+			dbgio_printf(ROW_AT "    DxW read %08lx then %08lx", (unsigned long)(row + 2),
+			    (unsigned long)run->dxw[0], (unsigned long)run->dxw[1]);
+		}
+	}
+	dbgio_printf(ROW_AT "control c08 c16 exact: %s", (unsigned long)(MORE_LAST_ROW + 1),
+	    (_more_exact(0) && _more_exact(1)) ? "OK" : "FAIL");
+}
+
+static void
+_more_report(void)
+{
+	for (uint32_t k = 0; k < MORE_COUNT; k++) {
+		const more_run_t * const run = &_more_runs[k];
+
+		if (run->none) {
+			(void)printf("dma_off %s none\n", _more[k].name);
+			continue;
+		}
+		(void)printf("dma_off %s", _more[k].name);
+		for (uint32_t i = 0; i < (MORE_WINDOW / LONG_BYTES); i++) {
+			(void)printf(" %08lx", (unsigned long)_window_long(run->window, i));
+		}
+		(void)printf(" flags %u dxw %08lx %08lx\n", run->flags, (unsigned long)run->dxw[0],
+		    (unsigned long)run->dxw[1]);
+	}
+	(void)printf("dma_off done control %s\n", (_more_exact(0) && _more_exact(1)) ? "OK" : "FAIL");
+}
+
 // ---------- Entry ----------
 
 void
@@ -490,13 +835,28 @@ main(void)
 
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
 	_measure();
+	_more_sources_fill();
+	for (uint32_t k = 0; k < MORE_COUNT; k++) {
+		_status(_more[k].name, 0);
+		_more_run(k, &_more_runs[k]);
+	}
 
+	// Page 1 first, so its rows go out over the SCI before the last line.
 	_page();
 	_screen_show();
+	_more_report();
+
+	const uint32_t pages = _more_pages();
 
 	for (;;) {
-		vdp2_sync();
-		vdp2_sync_wait();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		for (uint32_t page = 1; page <= pages; page++) {
+			_more_page(page);
+			_screen_show();
+			vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		}
+		_page();
+		_screen_show();
 	}
 }
 

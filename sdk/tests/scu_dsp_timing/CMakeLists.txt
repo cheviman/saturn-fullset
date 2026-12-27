@@ -1,7 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  The SCU DSP probe disc: how long its commands and its DMA take (cheviman/saturn-chevoz#224), what its
 #               DMA moves at each address add (#214, #239), its DMA against a level's (#255, #277) and PPAF's PC (#225).
-# Version:      0.1.0
+#               0.2.0 (cheviman/saturn-chevoz#277): page 6, DSTA with two users at once.
+# Version:      0.2.0
 # Created:      26-12-2026
 # Modified:     26-12-2026
 # Author:       Sebastian Toyos

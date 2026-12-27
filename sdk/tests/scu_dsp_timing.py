@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
-"""Name:         scu_dsp_timing.py
-Description:  The expected screen of sdk/tests/scu_dsp_timing's DMA pages (cheviman/saturn-chevoz#214, pages 2 and 3,
-              and #239, page 4), and its check: the lines the disc prints beside its pages, against the native's of
-              26-12-2026. No console has run the disc, so a line that differs is a finding about the native; only the two
-              controls, work RAM-H at add 2 with an immediate count out and in (measured by
-              cheviman/saturn-fullset#49), fail the run.
-Usage:        scu_dsp_timing.py --emulator <chevoz_headless> --bios <file> <disc.cue>
-              scu_dsp_timing.py --log <the disc's SCI output as text>
-Version:      0.1.0
+"""
+Name:         scu_dsp_timing.py
+Description:  The SCU DSP disc (cheviman/saturn-chevoz#214, #224, #225, #239, #277) on the native emulator. Checks the
+              controls: the SH-2 loop of 4,000 cycles reads about 500 counts, and the DSP DMA at add 2 into and out of
+              work RAM-H leaves what the console's did (cheviman/saturn-fullset#49). The other DMA lines (pages 2 to 4)
+              are compared with the native's of 26-12-2026 and a difference is only printed: no console has run them.
+              PPAF after END, ENDI, a PC load and a step, and DSTA beside the levels and the DSP, are printed as the
+              native gives them, to set beside the console's photo: not expected values.
+Version:      0.2.0
 Created:      26-12-2026
 Modified:     26-12-2026
 Author:       Sebastian Toyos
 
-The expected screen. A long word of the patterns is A0iiB0ii, ii its index; FFFFFFFF is one nothing wrote.
+The expected lines. A long word of the patterns is A0iiB0ii, ii its index; FFFFFFFF is one nothing wrote.
 - "dsp out <case> second N": the 16 long words at the destination after a DMA of 4 long words and one more of 1 at add 2
   with no new address; N is the half word where that fifth word landed, which is where WA0 was left.
 - "dsp in <n>": the 8 words of data RAM after the same two DMAs inwards; the fifth shows where RA0 was left. n is
-  target * 6 + case: targets work RAM-H, VDP1 VRAM, the RAM cartridge; cases add 0, 1, 2, 4, add 2 with the count in
-  data RAM, add 2 held. Run it with a RAM cartridge, or 12 to 17 are empty.
+  target * 6 + case: targets work RAM-H, VDP1 VRAM, the RAM cartridge (the run puts one in unless --cart says
+  otherwise); cases add 0, 1, 2, 4, add 2 with the count in data RAM, add 2 held.
 The CS2 rows of page 4 (the CD block's registers, whatever they hold) are on the screen only.
-"""
-import argparse
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
 
-FRAMES = 2400
+    py sdk/tests/scu_dsp_timing.py <scu_dsp_timing.cue> --emulator <chevoz_headless> --bios <file>
+"""
+
+import sys
+
+import probe_run
+
 CONTROLS = ("dsp out HW 2 control", "dsp in 2:")
 EXPECTED = [
 	"dsp out HW 1 second 8: A000B000 A001B001 A002B002 A003B003 A004B004 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF",
@@ -64,38 +64,26 @@ def key(line):
 	return line.split(" second ")[0] if line.startswith("dsp out") else line.split(":")[0] + ":"
 
 
-def run(args):
-	with tempfile.TemporaryDirectory() as folder:
-		sci = Path(folder) / "sci.txt"
-		subprocess.run([args.emulator, args.disc, str(FRAMES), args.bios, "--drive", "ode", "--cart", "ram-4m",
-			"--sci-out", str(sci), "--sci-until", "dsp done"], check=True, stdout=subprocess.DEVNULL)
-		# A line of --sci-out is "frame cpu cycle byte", the byte in hex.
-		data = bytes(int(line.split()[3], 16) for line in sci.read_text().splitlines() if len(line.split()) > 3)
-		return data.decode("latin-1")
-
-
 def main():
-	parser = argparse.ArgumentParser(description="scu_dsp_timing's DMA pages against the expected screen")
-	parser.add_argument("disc", nargs="?")
-	parser.add_argument("--emulator")
-	parser.add_argument("--bios")
-	parser.add_argument("--log")
-	args = parser.parse_args()
-	if not args.log and not (args.disc and args.emulator and args.bios):
-		parser.error("give --log, or a disc with --emulator and --bios")
-	text = Path(args.log).read_text(encoding="latin-1") if args.log else run(args)
-	got = {key(line.rstrip()): line.rstrip() for line in text.splitlines() if line.startswith(("dsp out", "dsp in"))}
-	failed, differ = 0, 0
+	argv = sys.argv[1:]
+	if "--cart" not in argv:
+		argv += ["--cart", "ram-4m"]
+	lines = probe_run.run(__doc__, 9000, "dsp done", argv)
+	for line in lines:
+		if line.startswith(("dsp ppaf ", "dsp dsta ", "dsp wait ", "dsp time ")):
+			print("native " + line[4:])
+	got = {key(l): l.rstrip() for l in lines if l.startswith(("dsp out ", "dsp in "))}
+	checks = []
 	for line in EXPECTED:
 		seen = got.get(key(line))
-		if seen != line:
-			control = key(line) in CONTROLS
-			failed += control or seen is None
-			differ += 1
-			print(f"{'FAIL' if control or seen is None else 'differs'}: expected {line}\n\tgot {seen}")
-	print(f"scu_dsp_timing: {len(EXPECTED) - differ} of {len(EXPECTED)} lines as expected, {failed} failed")
-	return 1 if failed else 0
+		if key(line) in CONTROLS or seen is None:
+			checks.append((seen == line, f"{key(line)} {'as expected' if seen == line else f'got {seen}'}"))
+		elif seen != line:
+			print(f"differs: expected {line}\n\tgot {seen}")
+	control = next((l for l in lines if l.startswith("dsp time SH2 4000 cyc ")), "")
+	ticks = int(control.split()[-1]) if control else 0
+	probe_run.report(checks + [(495 <= ticks <= 515, f"the SH-2 loop of 4000 cycles: {ticks} counts of phi/8")])
 
 
 if __name__ == "__main__":
-	sys.exit(main())
+	main()
