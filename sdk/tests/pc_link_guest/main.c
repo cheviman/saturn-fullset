@@ -25,6 +25,8 @@
 #define STAGING_SIZE		(LWRAM_SIZE - 0x3F00 - 0x2000)
 #define STUB_MAGIC		0x47444253UL
 
+#define PATTERN_SIZE		0x1000
+
 #define FLAG_POLL		0x01	// received by pc_link_poll() alone
 #define FLAG_WIDE		0x02	// 352 dots, the faster clock
 #define FLAG_LOG		0x04	// a line of the log and one of stdout every frame, numbered
@@ -132,6 +134,18 @@ main(void)
 	cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_ICI);
 	cpu_dual_slave_set(_slave_entry);
 	cpu_dual_slave_notify();
+
+	// What tests/console_mcp.py reads by words: color RAM, and the frame buffer, which stays the one it is (manual change,
+	// and none asked for: FCM 1, FCT 0, ST-013-R3's FBCR).
+	MEMORY_WRITE(16, VDP1(FBCR), 0x0002);
+	vdp2_sync();
+	vdp2_sync_wait();
+	vdp2_sync();
+	vdp2_sync_wait();
+	for (uint32_t i = 0; i < (PATTERN_SIZE / 2); i++) {
+		MEMORY_WRITE(16, VDP1_FB(i * 2), (uint16_t)((i * 0x3B1) + 0x1234));
+		MEMORY_WRITE(16, VDP2_CRAM(i * 2), (uint16_t)((i * 0x2F3) + 0x0421));
+	}
 
 	pc_link_config_t config = {
 		.rate = request->rate,

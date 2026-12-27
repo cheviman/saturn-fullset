@@ -22,6 +22,7 @@
 #define LINK_ASSET_INFO 0x41
 #define LINK_ASSET 0x42
 #define LINK_LOG 0x43
+#define LINK_DEBUG 0x44
 #define LINK_VERSION 1
 #define LINK_ANSWER_MAX 255
 
@@ -35,6 +36,9 @@
 /* The console's, for a command that came damaged. */
 #define LINK_STATUS_CHECK 1
 #define LINK_STATUS_LINE 2
+/* And for one that isn't done. */
+#define LINK_STATUS_ADDRESS 3
+#define LINK_STATUS_ROOM 4
 
 typedef struct {
 	unsigned long speed;

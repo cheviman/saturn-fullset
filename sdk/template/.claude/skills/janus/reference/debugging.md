@@ -3,9 +3,10 @@
 	Description:  Debugging a Janus program: the emulator's MCP tools, finding addresses with the toolchain, a worked
 	              session with a watchpoint and a breakpoint, sound RAM that changes by itself, gdb, the crash screen
 	              and the log (#52)
-	Version:      0.1.1
+	Version:      0.1.2
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.1.1: sound RAM written by the DSP, #973); 17-12-2026
+	Modified:     27-12-2026 (0.1.2: when to ask the console, #900); 22-12-2026 (0.1.1: sound RAM written by the DSP, #973);
+	              17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -39,6 +40,29 @@ The server starts with the BIOS of `emulator.ini` and an empty machine. Addresse
 
 A write (`write_memory`, `write_register`, `input` now) changes the run: a reproduction is done without them, or
 says it used them.
+
+## When to ask the console
+
+The emulator answers first: it repeats a run, goes back, stops anything and reads every register. A real console, over
+its serial port, is for what only it can say:
+
+- something looks, sounds or times differently there, or the program doesn't run there at all;
+- a load time or a frame time that will be quoted;
+- an emulator issue, which needs the console's own answer.
+
+It needs a program with the PC link open (`pc_link_open()`, `<kernel/link/pc_link.h>`), a cable and its port, so ask the
+user before the first time: it is their machine, and a write or a stop shows on its screen. The server goes in
+`.mcp.json` beside `saturn`, with the same command:
+
+```
+"saturn-console": { "command": "<Janus>/bin/janus", "args": ["run", "--mcp", "--port", "COM3", "--speed", "52488"] }
+```
+
+The tools have the same names and answers, so the same question goes to both and the difference is the finding. What a
+console can't do answers an error that says why. Stopping the program (`pause`, `add_breakpoint`, `registers`, `step`)
+needs gdb's stub started by it (`pc_link_gdb_start()`). Registers of the chips aren't read: a read changes some, and the
+answer names which. `screenshot` gives the VDP1's frame buffer as bytes and not the picture: ask the user what the
+television shows. `read_memory` goes at 5 KB a second.
 
 ## Addresses come from the toolchain
 

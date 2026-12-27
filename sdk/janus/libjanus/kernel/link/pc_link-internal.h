@@ -24,9 +24,14 @@
 // memory.
 #ifdef PC_LINK_HOST
 extern uint8_t *pc_link_host_at(uint32_t address);
+extern uint8_t pc_link_host_word_byte(const uint8_t *place);
 #define PC_LINK_AT(address)	pc_link_host_at(address)
+#define PC_LINK_WORD_BYTE(place)	pc_link_host_word_byte(place)
 #else
 #define PC_LINK_AT(address)	((uint8_t *)(0x20000000UL | (address)))
+// A byte of a memory read by words: the word it is in, the high byte at the even address.
+#define PC_LINK_WORD_BYTE(place) \
+	((uint8_t)(*(const volatile uint16_t *)((uintptr_t)(place) & ~(uintptr_t)1) >> ((((uintptr_t)(place) & 1) != 0) ? 0 : 8)))
 #endif
 
 // The commands. 1 to 6 are the USB cartridge's, as libssusb's drivers/cart_commands.c names them. It sends 1, 2 and 6;
@@ -150,6 +155,7 @@ typedef struct pc_link_core {
 	uint8_t reply[PC_LINK_REPLY_MAX];
 	uint8_t reply_count;
 	uint8_t reply_at;
+	bool words;		// the download's memory is read by words
 	bool check_follows;	// after the reply and left bytes of data, their check
 
 	uint32_t received;	// every character, so that the loop sees when the line is quiet
