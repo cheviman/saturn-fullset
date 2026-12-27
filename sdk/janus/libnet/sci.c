@@ -65,11 +65,6 @@
 #define SEND_SIZE		512
 #define SEND_MASK		(SEND_SIZE - 1)
 
-// cpu_sci_tx.c's (#1076): the log's lines and stdout's text aren't sent between the two. Weak, so that this
-// file links with a libjanus that doesn't have them: there the text lands among the frames, whose CRC throws them away.
-extern void __cpu_sci_tx_take(void) __attribute__((weak));
-extern void __cpu_sci_tx_give(void) __attribute__((weak));
-
 static bool _open;
 static uint32_t _rate;
 static uint32_t _bit_cycles;
@@ -250,12 +245,9 @@ net_sci_open(const net_sci_config_t *config)
 	_send_tail = 0;
 	(void)memset(&_counts, 0, sizeof(_counts));
 
-	// What the log had still goes out, at its own rate.
-	if (__cpu_sci_tx_take != NULL) {
-		__cpu_sci_tx_take();
-	} else {
-		__cpu_sci_tx_flush();
-	}
+	// What the log had still goes out, at its own rate. From here to __cpu_sci_tx_give() the log's lines and stdout's text wait
+	// in the log's own memory, so none falls among the frames (#1076, #1080).
+	__cpu_sci_tx_take(NULL, 0);
 
 	volatile cpu_ioregs_t * const cpu_ioregs = _ioregs();
 	const uint8_t mask = cpu_intc_mask_get();
@@ -314,9 +306,7 @@ net_sci_close(void)
 	cpu_intc_mask_set(mask);
 
 	__cpu_sci_stdio_init();
-	if (__cpu_sci_tx_give != NULL) {
-		__cpu_sci_tx_give();
-	}
+	__cpu_sci_tx_give();
 }
 
 uint32_t

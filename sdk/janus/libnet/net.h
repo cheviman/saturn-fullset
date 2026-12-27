@@ -227,7 +227,7 @@ typedef struct net_sci_counts {
 
 /// @brief Takes the master SH-2's SCI, the rear port's lines 5 and 6, for the link.
 ///
-/// @details While it is open the log's lines and stdout's text aren't sent: they would land inside a frame. The two
+/// @details While it is open the log's lines and stdout's text wait for its close: they would land inside a frame. The two
 /// machines must have the same clock (both 320 or 352 pixels wide, #47): a bit is a whole number of 128 cycles at both ends.
 /// @param config The rate and the level, NULL for the defaults.
 /// @return The line for net_link_open(), NULL with a rate the clock can't give or from the slave.

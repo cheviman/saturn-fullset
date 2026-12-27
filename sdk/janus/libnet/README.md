@@ -126,7 +126,8 @@ loses nothing. `net_sci_config_t.rate` changes it, up to 223,721.
 
 - **The two consoles must have the same screen width.** 320 and 352 pixels are two clocks, 6.6 % apart, and a character
   goes wrong past 5 %. NTSC and PAL of one width are 0.7 % apart, and that is fine.
-- While the link is open, the log and stdout, which use the same line, are silent.
+- While the link is open, the log's lines and stdout's text, which use the same line, wait in the log's memory and go out when
+  it closes; the oldest are lost when they don't fit.
 
 `//?` The clocked mode would be 8 times faster. Which of the two consoles would give the clock, and whether the cable
 carries it, isn't known here.
