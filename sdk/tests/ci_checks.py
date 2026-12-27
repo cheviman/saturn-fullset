@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.3
+Version:      0.9.4
 Created:      13-12-2026
-Modified:     26-12-2026 (0.9.3: release.py, #440);
+Modified:     27-12-2026 (0.9.4: host_cmake.py, #1098);
+              26-12-2026 (0.9.3: release.py, #440);
               24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
               24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
               24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
@@ -228,6 +229,9 @@ def checks(args):
 		# #40: what a program of the last release would no longer find is named in CHANGELOG.md; its control: one change
 		# of each kind. It reads the release's tag (sdk.yml fetches the tags).
 		Check("assets_cc0", [PY, "sdk/tests/assets_cc0.py"]),
+		# #1098: an MSYS or Cygwin CMake is refused by the toolchain file, by its name; skipped, and said, where there is none.
+		Check("host_cmake (#1098)", [PY, "sdk/tests/host_cmake.py"]),
+		Check("host_cmake --control (#1098)", [PY, "sdk/tests/host_cmake.py", "--control"]),
 		Check("api_changes (#40)", [PY, "sdk/tests/api_changes.py", "--out", f"{B}/api"]),
 		Check("api_changes --control (#40)", [PY, "sdk/tests/api_changes.py", "--control", "--out", f"{B}/api"]),
 		# #41: every C example of the public headers and the pages compiled with sh2eb-elf-gcc; its control: a function

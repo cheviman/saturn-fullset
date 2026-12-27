@@ -1,9 +1,9 @@
 # Name:         sh2eb-elf.cmake
 # Description:  CMake toolchain file for the Saturn's SH-2: the sh2eb-elf GCC built from
 #               janus-build-scripts' crosstool-ng configuration (sdk/toolchain/README.md).
-# Version:      0.1.1
+# Version:      0.1.2
 # Created:      17-11-2026
-# Modified:     21-12-2026 (0.1.1: the Ninja of the package, #20), 18-11-2026
+# Modified:     27-12-2026 (0.1.2: a CMake made for MSYS or Cygwin is refused, #1098), 21-12-2026 (0.1.1: the Ninja of the package, #20), 18-11-2026
 # Author:       Sebastian Toyos
 
 # Usage: cmake -B build -G Ninja --toolchain sdk/cmake/sh2eb-elf.cmake
@@ -11,6 +11,16 @@
 # installed Janus, then in the folder Janus is installed in, as libyaul installs itself into the
 # toolchain's; and by default where janus-build-scripts' crosstool-ng configuration installs it
 # (CT_PREFIX_DIR): ~/.local/x-tools/sh2eb-elf.
+
+# A CMake made for MSYS or Cygwin (devkitPro's is the first in Git Bash) takes the ':' of D:/ for a list's separator and
+# looks for programs without .exe, so what it says of the toolchain below is wrong (#1098). Before anything goes in the cache;
+# CMake still writes its own paths there as it stops, over a folder that worked too: hence the message's last sentence.
+if(CMAKE_HOST_SYSTEM_NAME MATCHES "^(MSYS|CYGWIN)")
+	message(FATAL_ERROR "This CMake is made for ${CMAKE_HOST_SYSTEM_NAME} and can't build for the Saturn: ${CMAKE_COMMAND}\n"
+		"Use the native CMake for Windows, by its full path or first on PATH: https://cmake.org/download, or the one in "
+		"Janus's package (bin/cmake.exe). Then delete CMakeCache.txt in the build folder, or use a new one: this run has "
+		"left its own paths there.")
+endif()
 
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR sh2)

@@ -29,6 +29,9 @@ sound: without it the window runs with no sound.
 The package's CMake is the one a terminal finds once its `bin` is on the PATH (step 2). If other projects of yours need
 another version, put that line only in the terminals where you work with Janus.
 
+On Windows it has to be the native CMake. Git Bash finds devkitPro's or MSYS2's own before it, and Janus refuses that one by its
+name: put the `bin` folder first on the PATH there too, or work from PowerShell.
+
 ### With the 0.1.0 package: CMake and Ninja
 
 Windows (PowerShell):

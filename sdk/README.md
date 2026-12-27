@@ -34,7 +34,8 @@ come on top of this (the SDK milestone's issues).
    cmake --build build/sdk
    ```
 
-   The disc is `build/sdk/samples/hello/hello.cue`.
+   The disc is `build/sdk/samples/hello/hello.cue`. On Windows `cmake` is the native one: in Git Bash with devkitPro or
+   MSYS2 installed, `which cmake` may give theirs, which the toolchain file refuses.
 
 4. The check, on the native emulator (`emu/`, the submodule saturn-chevoz: `git submodule update --init --recursive emu`,
    then built as its README says) or on
@@ -6446,6 +6447,14 @@ repository's build was:
 
 ```
 python3 sdk/tests/subdir_project.py build/sdk
+```
+
+That the toolchain file refuses a CMake made for MSYS or Cygwin, which Git Bash may find before the native one, with a
+message that names it (#1098); where there is none, that part is said to be skipped:
+
+```
+python3 sdk/tests/host_cmake.py
+python3 sdk/tests/host_cmake.py --control
 ```
 
 And that a program's own `-O` is the one in effect, with nothing of libjanus's after it on its compile

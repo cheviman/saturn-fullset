@@ -617,6 +617,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **`sh2eb-elf.cmake` refuses a CMake made for MSYS or Cygwin** (#1098), which Git Bash may find before the native one. It said that
+  the toolchain wasn't there; now it names the CMake that is running and the one that is needed, and how the build folder is
+  used again.
 - **libmic3d: what `render_near_level_set()` and `render_perspective_set()` say of themselves** (`mic3d.h`, #23): the near plane is the view
   distance halved one time more than the level, and the perspective takes an angle. The code didn't change.
 - **The log's serial rate at 320 dots** (#1079): it was 4.9% under 9600 bit/s, past what a receiver can be asked for. The
