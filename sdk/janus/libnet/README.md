@@ -167,9 +167,11 @@ Our changes to its files, each marked `Janus (#47)` where it is. Master is `af67
 | `lcp.c`, `lcp_reqci()` and `CILEN_MAXNAK` | The Nak of a Configure-Request stops where its buffer of 512 bytes ends. A request of 1,500 bytes, each option of 4 Nak'd with 4, wrote 984 bytes past it | yes, taken from it |
 | `lcp.c`, `nakroom` in the same | It stops too where the request's own buffer ends, since the Nak is copied over it. An authentication asked for in 4 bytes is Nak'd in 5, so 102 of them wrote 102 bytes past it | no |
 | `chap-new.c`, `chap_respond()` | The answer's buffer is taken after looking at the challenge: a short one, or one that comes when it isn't expected, kept its 332 bytes of the heap of 8 KB for ever | no |
+| `utils.c`, `ppp_vslprintf()` | A text with its length isn't read past it. The other end's name in a challenge has no 0 after it, and was read up to the first one in memory | no |
 
 To update it: the same files of a later tag, these changes again where the tag lacks them (`grep -r "Janus (#47)"` finds
-them), and `ctest` of [`sdk/tests/net`](../../tests/net), whose controls undo each one.
+them), and `ctest` of [`sdk/tests/net`](../../tests/net), whose controls undo each one but the last, which only a build
+with ASan sees (`-fsanitize=address -DMEM_LIBC_MALLOC=1 -DMEMP_MEM_MALLOC=1`, the case `ppp`).
 
 ## Checks
 

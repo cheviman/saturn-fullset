@@ -289,9 +289,10 @@ int ppp_vslprintf(char *buf, int buflen, const char *fmt, va_list args) {
 	    if (fillch == '0' && prec >= 0) {
 		n = prec;
 	    } else {
-		n = strlen((const char *)p);
-		if (prec >= 0 && n > prec)
-		    n = prec;
+		/* Janus (#47), not in lwIP's master: strlen() went past a name of
+		 * the other end's packet, which has no 0 at its end */
+		for (n = 0; (prec < 0 || n < prec) && p[n] != 0; n++)
+		    ;
 	    }
 	    while (n > 0 && buflen > 0) {
 		c = *p++;
@@ -378,9 +379,9 @@ int ppp_vslprintf(char *buf, int buflen, const char *fmt, va_list args) {
 	    }
 	    len = num + sizeof(num) - 1 - str;
 	} else {
-	    len = strlen(str);
-	    if (prec >= 0 && len > prec)
-		len = prec;
+	    /* Janus (#47): as the 'v' above */
+	    for (len = 0; (prec < 0 || len < prec) && str[len] != 0; len++)
+		;
 	}
 	if (width > 0) {
 	    if (width > buflen)
