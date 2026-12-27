@@ -2006,7 +2006,7 @@ python3 sdk/tests/host.py --host-tools build/tools --sdk build/sdk --control
 ```
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
-layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
+layer, libcodec, the sound decoder, libmeter, the performance meter, libtask, a frame's task list, and libnet, sockets and the link cable, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders
 ([`janus/libtga`](janus/libtga/README.md), [`janus/libfiber`](janus/libfiber/README.md),
 [`janus/libmenu`](janus/libmenu/README.md)), each with its sample:
@@ -4481,6 +4481,29 @@ run stops at a task that closed itself:
 python3 sdk/tests/task_list.py build/sdk
 ```
 
+### Sockets, the link cable and rollback
+
+libnet (`LIBRARIES net`, #47) is POSIX's sockets on the Saturn: `<sys/socket.h>`, `<netdb.h>`, `poll` and the rest, over lwIP,
+between two consoles joined by the link cable or inside one. [`samples/net_echo`](samples/net_echo)'s `echo.c` is a client and a
+server that a PC builds as they are, and [`samples/net_pong`](samples/net_pong) a Pong of two consoles that plays each frame at once and
+goes back when it guessed the other player's buttons wrong ([`net/rollback.h`](janus/libnet/rollback.h)). The library's guide, with what it
+costs and what isn't POSIX, is [`janus/libnet/README.md`](janus/libnet/README.md). **It has not run on a console yet.**
+
+[`tests/net`](tests/net) and [`tests/rollback`](tests/rollback) are built and run by the PC's own compiler, each with its controls.
+[`tests/net_disc.py`](tests/net_disc.py) runs the discs on the native emulator, two of them joined by their SCIs, and needs its
+`--sci-link` (cheviman/saturn-chevoz#348):
+
+```
+cmake -S sdk/tests/net -B build/net
+cmake --build build/net --config Release
+ctest --test-dir build/net -C Release --output-on-failure
+python3 sdk/tests/net_disc.py build/sdk --alone
+python3 sdk/tests/net_disc.py build/sdk
+python3 sdk/tests/net_disc.py build/sdk --rate-apart
+```
+
+`--rate-apart` is the control: the two machines at two rates, whose link must not come up.
+
 ### The C library, and each SH-2's thread-local storage
 
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
@@ -6600,6 +6623,9 @@ python3 sdk/tests/assets_cc0.py --control
 Janus starts from [libyaul](https://github.com/yaul-org/libyaul), by Israel Jacquez and its
 contributors, under the MIT license, and its toolchain from
 [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts).
+
+libnet carries [lwIP](https://savannah.nongnu.org/projects/lwip/), by Adam Dunkels, the Swedish Institute of Computer Science and
+its contributors, under the 3-clause BSD licence ([`janus/libnet/lwip/COPYING`](janus/libnet/lwip/COPYING)).
 
 [sh4zam](https://github.com/gyrovorbis/sh4zam), Falco Girgis's math and memory library for the Dreamcast's SH-4 (MIT
 license), is where the search for cycles that began with Janus's `memcpy` (#926) comes from: its benchmarks

@@ -87,6 +87,7 @@ LIBRARIES = {
 	"libgame2d": "the high-level 2D game library: sprites, tile maps, text, sound, input, scenes",
 	"libmeter": "the performance meter",
 	"libtask": "a frame's task list",
+	"libnet": "POSIX sockets, the link cable and rollback",
 	"libsgl": "the transition: SGL's names over our libraries, with SGL's exceptions on top",
 }
 

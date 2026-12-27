@@ -214,6 +214,13 @@
 			"about": "a frame's list of tasks, each with memory of its own"
 		},
 		{
+			"label": "guide_libnet",
+			"title": "libnet",
+			"library": "libnet",
+			"readme": "sdk/janus/libnet/README.md",
+			"about": "POSIX sockets, two consoles joined by the link cable, and rollback"
+		},
+		{
 			"label": "lib_libsgl",
 			"title": "libsgl: the SGL face",
 			"library": "libsgl",
@@ -371,6 +378,10 @@
 		{
 			"at": "### A frame's task list",
 			"page": "guide_libtask"
+		},
+		{
+			"at": "### Sockets, the link cable and rollback",
+			"page": "guide_libnet"
 		},
 		{
 			"at": "### The C library, and each SH-2's threa",
