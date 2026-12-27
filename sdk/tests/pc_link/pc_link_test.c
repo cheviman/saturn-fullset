@@ -3,7 +3,7 @@
  *    Description:  pc_link_test (#1076, #28): the PC link's protocol (pc_link_core.c) against a client that sends what
  *                  libssusb sends, over a line that changes, loses or cuts what goes by. Each case says its name when
  *                  it fails, which is how CMakeLists.txt's controls know they broke what they meant to
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
  *    Modified:     27-12-2026
  *    Author:       Sebastian Toyos
@@ -70,6 +70,29 @@ static const pc_link_asset_t _big = { "big", 1, STAGING_SIZE + 4, &_big_part, 1 
 static const pc_link_asset_t * const _assets[] = { &_logo, &_big };
 
 static const pc_link_area_t _areas[] = { { (void *)(uintptr_t)AREA_BASE, AREA_SIZE } };
+
+// The program's log: LOG_LENGTH bytes in all, of which the PC has those before _log_tail.
+#define LOG_LENGTH	500U
+static uint32_t _log_tail;
+
+static uint8_t
+_log_byte(uint32_t position)
+{
+	return (uint8_t)((position * 7) + (position >> 8));
+}
+
+static uint32_t
+_log_start(uint32_t position, uint32_t room, uint32_t *first)
+{
+	if ((position >= _log_tail) && (position <= LOG_LENGTH)) {
+		_log_tail = position;
+	}
+	*first = _log_tail;
+
+	return ((LOG_LENGTH - _log_tail) < room) ? (LOG_LENGTH - _log_tail) : room;
+}
+
+static const pc_link_text_t _text = { _log_start, _log_byte };
 
 static pc_link_core_t _core;
 static uint32_t _ran;		// the entry of the program that was run, 0 for none
@@ -138,6 +161,8 @@ _start(const char *name)
 	_core.areas_count = 1;
 	_core.assets = _assets;
 	_core.assets_count = 2;
+	_core.text = &_text;
+	_log_tail = 0;
 	__pc_link_core_init(&_core);
 }
 
@@ -477,7 +502,7 @@ _case_unknown(void)
 {
 	// Everything but what it knows.
 	for (int command = 0; command < 256; command++) {
-		if ((command == 1) || (command == 2) || (command == 6) || ((command >= 0x40) && (command <= 0x42))) {
+		if ((command == 1) || (command == 2) || (command == 6) || ((command >= 0x40) && (command <= 0x44))) {
 			continue;
 		}
 		_start("unknown command");
@@ -490,6 +515,62 @@ _case_unknown(void)
 		_check(_status() == NOTHING, "an answer once quiet");
 		_check(_core.counts.refused == 1, "the count");
 	}
+	_works();
+}
+
+// gdb's stub on the line (#91): what starts none of the server's commands is the guest's, or noise.
+static uint8_t _guest_bytes[8];
+static uint32_t _guest_count;
+static uint32_t _guest_value;
+
+static bool
+_guest_byte(uint8_t byte)
+{
+	if ((byte != '$') && (byte != 0x03)) {
+		return false;
+	}
+	_guest_bytes[_guest_count++ % sizeof(_guest_bytes)] = byte;
+
+	return true;
+}
+
+static uint16_t
+_guest_debug(uint32_t value)
+{
+	_guest_value = value;
+
+	return (PC_LINK_DEBUG_STOPPED << 8) | 5;
+}
+
+static void
+_case_debug(void)
+{
+	static const pc_link_guest_t guest = { .byte = _guest_byte, .debug = _guest_debug };
+	static const uint8_t none[] = { 0, 2, PC_LINK_DEBUG_NONE, 0 };
+	static const uint8_t stopped[] = { 0, 2, PC_LINK_DEBUG_STOPPED, 5 };
+	uint8_t bytes[16];
+	uint8_t header[9];
+
+	_start("debug");
+	_send(header, _header(header, PC_LINK_COMMAND_DEBUG, 1, 0));
+	_check((_answer(bytes, sizeof(bytes)) == 5) && (memcmp(bytes, none, 4) == 0), "with no stub");
+	_check(bytes[4] == _crc(0, &bytes[2], 2), "its check");
+
+	_core.guest = &guest;
+	_guest_count = 0;
+	_guest_value = 0;
+	_send(header, _header(header, PC_LINK_COMMAND_DEBUG, 1, 0));
+	_check((_answer(bytes, sizeof(bytes)) == 5) && (memcmp(bytes, stopped, 4) == 0) && (_guest_value == 1), "with one");
+
+	_send((const uint8_t *)"\x03$", 2);
+	_check((_guest_count == 2) && (_guest_bytes[0] == 0x03) && (_guest_bytes[1] == '$'), "its bytes");
+	_works();
+	_check((_core.counts.refused == 0) && (_guest_count == 2), "a command's bytes aren't its");
+
+	_send((const uint8_t *)"$", 1);
+	_send((const uint8_t *)"\x07", 1);
+	__pc_link_core_quiet(&_core);
+	_check(_core.counts.refused == 1, "another byte is noise");
 	_works();
 }
 
@@ -614,6 +695,67 @@ _case_assets(void)
 	_works();
 }
 
+// The bytes of a LOG's answer, whose head and check are right, or -1.
+static int
+_log(uint32_t position, uint32_t room, uint32_t first)
+{
+	static uint8_t answer[LOG_LENGTH + 10];
+	uint8_t header[9];
+
+	_send(header, _header(header, PC_LINK_COMMAND_LOG, position, room));
+
+	const uint32_t size = _answer(answer, sizeof(answer));
+
+	if ((size < 10) || (size > sizeof(answer))) {
+		return -1;
+	}
+
+	const uint32_t count = size - 10;
+	uint8_t head[9];
+
+	(void)_header(head, 0, first, count);
+	if ((memcmp(answer, head, sizeof(head)) != 0) || (answer[size - 1] != _crc(0, &answer[1], size - 2))) {
+		return -1;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		if (answer[9 + i] != _log_byte(first + i)) {
+			return -1;
+		}
+	}
+
+	return (int)count;
+}
+
+static void
+_case_log(void)
+{
+	uint8_t header[9];
+	uint8_t byte;
+
+	_start("log");
+	_check(_log(0, 200, 0) == 200, "as many bytes as the PC has room for");
+	_check(_log(0, 200, 0) == 200, "asked again, the same");
+	_check(_log(200, 1000, 200) == 300, "the rest");
+	_check(_log(500, 1000, 500) == 0, "nothing more");
+	_check(_log(0, 100, 500) == 0, "a PC that starts over");
+	_works();
+
+	// What isn't read is sent whole the next time.
+	_start("log cut");
+	_send(header, _header(header, PC_LINK_COMMAND_LOG, 0, 100));
+	for (int i = 0; i < 50; i++) {
+		_check(__pc_link_core_send(&_core, &byte), "an answer");
+	}
+	_send(header, 1);
+	__pc_link_core_quiet(&_core);
+	_check(_log(0, 100, 0) == 100, "the same bytes");
+
+	_start("log absent");
+	_core.text = NULL;
+	_check(_log(0, 100, 0) == 0, "an answer with none");
+	_works();
+}
+
 static void
 _case_divisor(void)
 {
@@ -655,8 +797,10 @@ main(int argc, char *argv[])
 	_case_lost();
 	_case_cut();
 	_case_unknown();
+	_case_debug();
 	_case_addresses();
 	_case_assets();
+	_case_log();
 	_case_divisor();
 
 	printf("pc_link: %s\n", (_failed == 0) ? "ok" : "failed");

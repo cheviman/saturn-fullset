@@ -10,6 +10,9 @@
  *    The commands of antime's USB cartridge, as libssusb sends them (drivers/cart_commands.c and crc.c: the order of
  *    the bytes and the check, a CRC-8 with 07H). docs/pc-link.md is the whole of it.
  *
+ *    The program's log (#1080) goes to the PC as an answer too, and never by itself: a line the PC didn't ask for would
+ *    be taken by libssusb for the answer it is reading.
+ *
  *    Getting back in step. Nothing marks where a command starts, and the PC sends a command and its data in one go,
  *    without waiting. So after a character is lost, or a command that isn't one, nothing that follows can be trusted
  *    to be a command: everything is thrown away until the line has been quiet for PC_LINK_QUIET_MS. A command refused
@@ -117,6 +120,7 @@ __pc_link_core_init(pc_link_core_t *core)
 	core->staged_size = 0;
 	core->reply_count = 0;
 	core->reply_at = 0;
+	core->check_follows = false;
 	core->received = 0;
 	(void)memset(&core->counts, 0, sizeof(core->counts));
 }
@@ -214,6 +218,7 @@ _reply_start(pc_link_core_t *core, uint32_t count)
 	core->reply_count = (uint8_t)count;
 	core->reply_at = 0;
 	core->left = 0;
+	core->check_follows = false;
 	core->state = PC_LINK_STATE_SEND;
 }
 
@@ -288,9 +293,30 @@ _download_start(pc_link_core_t *core)
 	core->check = 0;
 	core->place = PC_LINK_AT(core->address);
 	_reply_start(core, 0);
-	// The memory's bytes go before the reply's, which is here their check.
 	core->left = core->size;
-	core->reply_count = 1;
+	core->check_follows = true;
+}
+
+// A status, the position of the first byte, how many, the bytes, and the check of all but the status.
+static void
+_log_start(pc_link_core_t *core)
+{
+	uint32_t first = 0;
+
+	const uint32_t count = (core->text == NULL) ? 0 : core->text->start(core->entry, core->size, &first);
+	const uint8_t * const end = _long_put(_long_put(&core->reply[1], first), count);
+
+	core->reply[0] = PC_LINK_STATUS_OK;
+	core->check = 0;
+
+	for (const uint8_t *byte = &core->reply[1]; byte < end; byte++) {
+		core->check = __pc_link_check(core->check, *byte);
+	}
+
+	_reply_start(core, (uint32_t)(end - core->reply));
+	core->next = first;
+	core->left = count;
+	core->check_follows = true;
 }
 
 static void
@@ -466,6 +492,18 @@ _command_start(pc_link_core_t *core)
 	case PC_LINK_COMMAND_ASSET_INFO:
 		_asset_info_start(core);
 		break;
+	case PC_LINK_COMMAND_LOG:
+		_log_start(core);
+		break;
+	case PC_LINK_COMMAND_DEBUG: {
+		const uint16_t debug = (core->guest != NULL) ? core->guest->debug(core->entry) : (PC_LINK_DEBUG_NONE << 8);
+
+		core->reply[2] = (uint8_t)(debug >> 8);
+		core->reply[3] = (uint8_t)debug;
+
+		_info_send(core, &core->reply[4]);
+		break;
+	}
 	default:
 		_asset_start(core);
 		break;
@@ -481,6 +519,8 @@ _header_size(uint8_t command)
 	case PC_LINK_COMMAND_UPLOAD:
 	case PC_LINK_COMMAND_INFO:
 	case PC_LINK_COMMAND_ASSET_INFO:
+	case PC_LINK_COMMAND_LOG:
+	case PC_LINK_COMMAND_DEBUG:
 		return PC_LINK_HEADER_SHORT;
 	case PC_LINK_COMMAND_EXECUTE:
 	case PC_LINK_COMMAND_ASSET:
@@ -488,6 +528,12 @@ _header_size(uint8_t command)
 	default:
 		return 0;
 	}
+}
+
+bool
+__pc_link_core_command(uint8_t byte)
+{
+	return (_header_size(byte) != 0);
 }
 
 void
@@ -498,6 +544,9 @@ __pc_link_core_receive(pc_link_core_t *core, uint8_t byte)
 	switch (core->state) {
 	case PC_LINK_STATE_IDLE:
 		if (_header_size(byte) == 0) {
+			if ((core->guest != NULL) && core->guest->byte(byte)) {
+				break;
+			}
 			core->counts.refused++;
 			_noise(core, PC_LINK_STATUS_OK);
 			break;
@@ -641,23 +690,19 @@ __pc_link_core_send(pc_link_core_t *core, uint8_t *byte)
 		return false;
 	}
 
-	// A download's memory, whose check is the one byte of the reply.
-	if (core->left != 0) {
-		*byte = *core->place++;
+	if (core->reply_at < core->reply_count) {
+		*byte = core->reply[core->reply_at++];
+	} else if (core->left != 0) {
+		*byte = (core->command == PC_LINK_COMMAND_LOG) ? core->text->byte(core->next++) : *core->place++;
 		core->check = __pc_link_check(core->check, *byte);
 		core->left--;
-
-		return true;
-	}
-
-	if ((core->command == PC_LINK_COMMAND_DOWNLOAD) && (core->reply_at == 0)) {
-		core->reply[0] = core->check;
+	} else {
+		*byte = core->check;
+		core->check_follows = false;
 		core->counts.done++;
 	}
 
-	*byte = core->reply[core->reply_at++];
-
-	if (core->reply_at == core->reply_count) {
+	if ((core->reply_at == core->reply_count) && !core->check_follows) {
 		const bool run = (core->command == PC_LINK_COMMAND_EXECUTE) && (core->reply[0] == PC_LINK_STATUS_OK);
 
 		core->state = run ? PC_LINK_STATE_RUN : PC_LINK_STATE_IDLE;

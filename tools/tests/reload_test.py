@@ -3,7 +3,7 @@
 Name:         reload_test.py
 Description:  Tests `janus reload` (#28) with satasset against a console written here, on 127.0.0.1: what it converts and
               sends, byte by byte, and why it doesn't send what doesn't fit
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
 Modified:     27-12-2026
 Author:       Sebastian Toyos
@@ -26,7 +26,7 @@ import time
 import zlib
 from pathlib import Path
 
-INFO, ASSET_INFO, ASSET = 0x40, 0x41, 0x42
+INFO, ASSET_INFO, ASSET, LOG = 0x40, 0x41, 0x42, 0x43
 WAIT = 30
 failures = []
 
@@ -57,9 +57,10 @@ def write_png(path, width, height, blue):
 class Console:
 	"""A program with a list of assets, (name, layout, size); got is what was sent to it."""
 
-	def __init__(self, assets, version=1, room=1 << 16, status=0, silent=False, damage=False):
+	def __init__(self, assets, version=1, room=1 << 16, status=0, silent=False, damage=False, log=b""):
 		self.assets, self.version, self.room, self.status = assets, version, room, status
 		self.silent, self.damage = silent, damage
+		self.log, self.log_damage, self.log_asked = log, 0, []
 		self.got = []
 		self.listener = socket.create_server(("127.0.0.1", 0))
 		self.port = self.listener.getsockname()[1]
@@ -103,7 +104,15 @@ class Console:
 				data = take(size)
 				good = take(1)[0] == crc(head + layout + data)
 				self.got.append((index, struct.unpack(">I", layout)[0], data, good))
-				link.sendall(bytes([self.status]))
+				link.sendall(bytes([self.status.pop(0) if isinstance(self.status, list) else self.status]))
+			elif command == LOG:
+				# A program that has just started counts from 0, wherever the PC was.
+				self.log_asked.append(index)
+				first = index if index <= len(self.log) else 0
+				text = self.log[first:first + size]
+				body = struct.pack(">II", first, len(text)) + text
+				link.sendall(b"\0" + body + bytes([crc(body) ^ (self.log_damage > 0)]))
+				self.log_damage -= 1
 			else:
 				raise EOFError
 
@@ -164,6 +173,17 @@ def main():
 			check(code == 1 and word in said and len(console.got) == sent, f"{what}: exit {code}, {len(console.got)} sent, {said}")
 			console.close()
 
+		# A program busy in its handlers lost a character of it twice: it goes again, and the third is right.
+		console = Console([("logo", layout, len(data))], status=[2, 1, 0])
+		code, said = reload(console, "--once")
+		check(code == 0 and len(console.got) == 3 and all(got[2:] == (data, True) for got in console.got)
+			and said.count("sent again") == 2, f"lost twice: exit {code}, {len(console.got)} sent, {said}")
+		console.close()
+		console = Console([("logo", layout, len(data))], status=2)
+		code, said = reload(console, "--once")
+		check(code == 1 and len(console.got) == 4 and "a part of it was lost" in said, f"lost every time: exit {code}, {len(console.got)} sent, {said}")
+		console.close()
+
 		# 3. Two programs with an asset of one name: which one runs has to be said.
 		console = Console([("logo", layout, len(data))])
 		manifest("tool", "logo")
@@ -202,7 +222,33 @@ def main():
 			said = process.communicate()[0].decode("utf-8", "replace")
 		check("not converted" in said, f"a file that isn't a picture isn't said: {said}")
 
-		# 5. The command line.
+		# 5. The program's log (#1080): whole, once, whatever its length, and again after a damaged answer.
+		text = b"".join(b"info: line %d\n" % i for i in range(400))
+		console = Console([("logo", layout, len(data))], log=text)
+		code, said = reload(console, "--once")
+		check(code == 0 and text.decode() in said.replace("\r\n", "\n"), f"reload --once prints the log: exit {code}, {said[:300]}")
+		console.close()
+
+		console = Console([], log=text)
+		console.log_damage = 1
+		# Into files: a pipe nobody reads stops janus once it is full.
+		with open(build / "log.txt", "wb") as out, open(build / "said.txt", "wb") as err:
+			process = subprocess.Popen([janus, "log", "--port", f"tcp:{console.port}", "--wait", "2"], stdout=out, stderr=err)
+			time.sleep(2)
+			console.log += b"info: later\n"
+			time.sleep(1)
+			console.log = b"info: another program\n"
+			time.sleep(1)
+			process.kill()
+			process.wait()
+		out, err = (build / "log.txt").read_bytes(), (build / "said.txt").read_bytes()
+		check(out.replace(b"\r\n", b"\n") == text + b"info: later\ninfo: another program\n" and b"damaged" in err,
+			f"janus log: {out[-200:]!r}, {err!r}")
+		check(console.log_asked[:2] == [0, 0], f"the damaged answer isn't asked for again: {console.log_asked[:4]}")
+		console.close()
+
+		# 6. The command line.
+		console = Console([("logo", layout, len(data))])
 		for more, word in (([], "--port"), (["--port", "tcp:1"], "no emulator listens"), (["--port", "tcp:1", "--speed", "x"], "--speed"),
 				(["--port", "x", "--frob"], "unknown option")):
 			r = subprocess.run([janus, "reload", "--build", str(build), *more], capture_output=True, timeout=WAIT)

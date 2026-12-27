@@ -4,9 +4,10 @@ Name:         stdio.py
 Description:  The stdout test (#48, step 3) on the native emulator: runs the discs (the test, the control and the
               one with INTEGER_PRINTF, #1031) with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
-Version:      0.3.0
+Version:      0.3.1
 Created:      24-11-2026
-Modified:     24-12-2026 (0.3.0: the disc with INTEGER_PRINTF, and its size, #1031),
+Modified:     27-12-2026 (0.3.1: a character at 320 dots' divisor, #1079),
+              24-12-2026 (0.3.0: the disc with INTEGER_PRINTF, and its size, #1031),
               16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
 Author:       Sebastian Toyos
@@ -61,10 +62,10 @@ SLAVE_INTEGER = SLAVE_TEXT.replace(b"0.500000", FLOAT_TEXT)
 # What the program is smaller by, at the least: the printf with floating point, its digits' engine and their tables.
 INTEGER_SAVES_MIN = 4096
 DISCS = ("stdio_out.cue", "stdio_out_control.cue", "stdio_out_integer.cue")
-RATE_9600 = (0, 22)	# table 13.3's 28.7 MHz column, p. 348
+RATE_9600 = (0, 21)	# at 320 dots, the discs' width (cpu_sci.c, #1079)
 CHAR_CYCLES = cycles_per_char(*RATE_9600, BITS_8N1)
 
-assert CHAR_CYCLES == 29440
+assert CHAR_CYCLES == 28160
 
 
 def check_cpu(lines, cpu, expected):

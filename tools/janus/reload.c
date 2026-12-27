@@ -8,7 +8,7 @@
  *    Modified:     27-12-2026
  *    Author:       Sebastian Toyos
  *
- *    docs/pc-link.md is the protocol, and its commands 40H to 42H are the ones used here. The build says what each asset
+ *    docs/pc-link.md is the protocol, which link.c speaks. The program's log lines come too (#1080), between two assets. The build says what each asset
  *    is made with, in <build>/janus_reload/<program>.<asset>.json (sdk/cmake/saturn_asset.cmake). The program says which
  *    assets it takes, and with which layout and size: one it doesn't, or whose layout changed, isn't sent, and why is
  *    said here; the program refuses it too.
@@ -22,6 +22,7 @@
 
 #include "cJSON.h"
 #include "host.h"
+#include "link.h"
 #include "port.h"
 #include "reload.h"
 
@@ -31,19 +32,10 @@
 #define OUT_DIR "out"
 #define OUT_TOKEN "@OUT@"
 #define ASSET_FILE_OWNER "files"	/* saturn_asset_file's, which are of no program */
-#define SPEED_DEFAULT 9600ul	/* PC_LINK_RATE_DEFAULT, and libssusb's */
-#define WAIT_DEFAULT 10ul
 #define WATCH_MS 200u
 #define JSON_LIMIT (1u << 20)
 
-/* libjanus's kernel/link/pc_link-internal.h has the same. */
-#define COMMAND_INFO 0x40
-#define COMMAND_ASSET_INFO 0x41
-#define COMMAND_ASSET 0x42
-#define PROTOCOL_VERSION 1
 #define NAME_MAX_BYTES 47
-#define HEAD_BYTES 9
-#define HEAD_LONG_BYTES 13
 #define ASSETS_MAX 256u
 
 typedef struct {
@@ -78,55 +70,11 @@ typedef struct {
 	console_asset *on_console;
 	uint32_t on_console_count;
 	uint32_t room;		/* the server's staging buffer */
-	unsigned long speed;
-	unsigned wait_ms;
+	link_line line;
+	int silent;		/* the console stopped answering, and it was said */
 } session;
 
 /* ---- the line ---- */
-
-static uint8_t check_of(uint8_t check, const uint8_t *data, size_t size)
-{
-	for (size_t i = 0; i < size; i++) {
-		check ^= data[i];
-		for (int bit = 0; bit < 8; bit++) check = (uint8_t)((check & 0x80) ? (check << 1) ^ 0x07 : check << 1);
-	}
-	return check;
-}
-
-static void put_long(uint8_t *at, uint32_t value)
-{
-	for (int i = 0; i < 4; i++) at[i] = (uint8_t)(value >> (24 - 8 * i));
-}
-
-static uint32_t get_long(const uint8_t *at)
-{
-	return ((uint32_t)at[0] << 24) | ((uint32_t)at[1] << 16) | ((uint32_t)at[2] << 8) | at[3];
-}
-
-static const char *status_text(int status)
-{
-	static const char *const TEXTS[] = {
-		"done", "it came damaged (the check)", "a part of it was lost on the line", "the address isn't the PC's to write",
-		"it doesn't fit in the server's staging buffer", "the program registers no such asset",
-		"it has another size in the program", "the program was built with another version of it",
-		"a value of the command is wrong"
-	};
-	return (status >= 0 && (size_t)status < sizeof(TEXTS) / sizeof(TEXTS[0])) ? TEXTS[status] : "an answer with no meaning";
-}
-
-/* COMMAND_INFO's or COMMAND_ASSET_INFO's answer: how many bytes it has, 0 to 255, or -1. */
-static int ask(const session *s, uint8_t command, uint32_t value, uint8_t *answer)
-{
-	uint8_t head[HEAD_BYTES] = { command };
-	uint8_t start[2];
-	uint8_t check;
-	put_long(&head[1], value);
-	if (port_write(head, sizeof(head)) != 0) return -1;
-	if (port_read(start, 1, s->wait_ms) != 1 || start[0] != 0) return -1;
-	if (port_read(&start[1], 1, s->wait_ms) != 1) return -1;
-	if (port_read(answer, start[1], s->wait_ms) != start[1] || port_read(&check, 1, s->wait_ms) != 1) return -1;
-	return check_of(0, answer, start[1]) == check ? start[1] : -1;
-}
 
 /* What the program on the console takes. Asked before each asset is sent: another program may have been run since. */
 static int console_read(session *s)
@@ -134,32 +82,32 @@ static int console_read(session *s)
 	uint8_t answer[256];
 	s->on_console_count = 0;
 	port_drain();
-	int size = ask(s, COMMAND_INFO, 0, answer);
+	int size = link_ask(&s->line, LINK_INFO, 0, answer);
 	if (size < 8) {
 		fprintf(stderr, "janus: no answer from the console: is the program there, with pc_link_open() at %lu bits a second?\n",
-			s->speed);
+			s->line.speed);
 		return -1;
 	}
-	if (answer[0] != PROTOCOL_VERSION) {
+	if (answer[0] != LINK_VERSION) {
 		fprintf(stderr, "janus: the program's server speaks version %d of the protocol, this janus %d\n", answer[0],
-			PROTOCOL_VERSION);
+			LINK_VERSION);
 		return -1;
 	}
-	uint32_t count = get_long(answer) & 0xFFFFFFu;
-	s->room = get_long(&answer[4]);
+	uint32_t count = link_long(answer) & 0xFFFFFFu;
+	s->room = link_long(&answer[4]);
 	if (count > ASSETS_MAX) return -1;
 	free(s->on_console);
 	s->on_console = (console_asset *)calloc(count ? count : 1, sizeof(console_asset));
 	if (!s->on_console) return -1;
 	for (uint32_t i = 0; i < count; i++) {
 		console_asset *c = &s->on_console[i];
-		size = ask(s, COMMAND_ASSET_INFO, i, answer);
+		size = link_ask(&s->line, LINK_ASSET_INFO, i, answer);
 		if (size < 9 || answer[8] > NAME_MAX_BYTES || size < 9 + answer[8]) {
 			fprintf(stderr, "janus: the console's answer about its asset %lu didn't come whole\n", (unsigned long)i);
 			return -1;
 		}
-		c->layout = get_long(answer);
-		c->size = get_long(&answer[4]);
+		c->layout = link_long(answer);
+		c->size = link_long(&answer[4]);
 		memcpy(c->name, &answer[9], answer[8]);
 	}
 	s->on_console_count = count;
@@ -377,21 +325,13 @@ static int asset_convert(asset *a, uint8_t **data, size_t *size, uint32_t *layou
 static int asset_send(const session *s, const char *name, uint32_t index, const uint8_t *data, uint32_t size,
 	uint32_t layout)
 {
-	uint8_t head[HEAD_LONG_BYTES] = { COMMAND_ASSET };
-	uint8_t status;
-	put_long(&head[1], index);
-	put_long(&head[5], size);
-	put_long(&head[9], layout);
-	uint8_t check = check_of(check_of(0, head, sizeof(head)), data, size);
-	/* 10 bits a character; what a port's own buffers hold is still on its way when the last write comes back. */
-	unsigned long line_ms = (unsigned long)((size + 14ull) * 10000ull / s->speed);
-	if (port_write(head, sizeof(head)) != 0 || port_write(data, size) != 0 || port_write(&check, 1) != 0
-		|| port_read(&status, 1, (unsigned)(s->wait_ms + line_ms * 2)) != 1) {
+	int status = link_send(&s->line, LINK_ASSET, index, data, size, layout);
+	if (status == LINK_SILENT) {
 		fprintf(stderr, "janus: %s: sent, and the console didn't answer\n", name);
 		return -1;
 	}
-	if (status != 0) {
-		fprintf(stderr, "janus: %s: the console refused it: %s\n", name, status_text(status));
+	if (status != LINK_OK) {
+		fprintf(stderr, "janus: %s: the console refused it: %s\n", name, link_status_text(status));
 		return -1;
 	}
 	printf("janus: %s: %lu bytes, on the console\n", name, (unsigned long)size);
@@ -449,12 +389,15 @@ static int asset_changed(asset *a)
 
 /* ---- the command ---- */
 
-static int number_read(const char *text, unsigned long *value)
+/* The program's log lines (#1080), between two commands: the line is one, and only an answer comes back on it. */
+static void log_show(session *s)
 {
-	char *end;
-	if (!isdigit((unsigned char)text[0])) return -1;
-	*value = strtoul(text, &end, 10);
-	return (*end == '\0' && *value > 0 && *value <= 10000000ul) ? 0 : -1;
+	int rc = link_log_print(&s->line);
+	if (rc != LINK_OK) {
+		port_drain();
+		if (!s->silent) fprintf(stderr, "janus: the log: %s\n", link_status_text(rc));
+	}
+	s->silent = rc != LINK_OK;
 }
 
 /* janus reload [<project folder>] [--preset <name> | --build <folder>] [--program <name>] [--port <port>]
@@ -465,7 +408,7 @@ int cmd_reload(const char *root, int argc, char **argv)
 	const char *project = ".", *preset = PRESET_DEFAULT, *build = NULL;
 	/* libssusb's variables: one setting for ssshell and for this. */
 	const char *port = getenv("SSUSB_SERIAL_PORT"), *speed_text = getenv("SSUSB_SERIAL_SPEED");
-	unsigned long wait = WAIT_DEFAULT;
+	unsigned long wait = LINK_WAIT_DEFAULT;
 	int once = 0, have_project = 0, rc = 2;
 	session s;
 	char *base = NULL, *build_dir = NULL, *folder = NULL, *out = NULL;
@@ -484,7 +427,7 @@ int cmd_reload(const char *root, int argc, char **argv)
 			else if (strcmp(a, "--program") == 0) s.program = v;
 			else if (strcmp(a, "--port") == 0) port = v;
 			else if (strcmp(a, "--speed") == 0) speed_text = v;
-			else if (number_read(v, &wait) != 0 || wait > 3600) {
+			else if (link_number(v, &wait) != 0 || wait > 3600) {
 				fprintf(stderr, "janus: --wait %s: not a number of seconds\n", v);
 				return 2;
 			}
@@ -503,12 +446,12 @@ int cmd_reload(const char *root, int argc, char **argv)
 		fprintf(stderr, "janus: reload needs --port: a serial port, or tcp:<port> for the emulator's\n");
 		return 2;
 	}
-	s.speed = SPEED_DEFAULT;
-	if (speed_text && number_read(speed_text, &s.speed) != 0) {
+	s.line.speed = LINK_SPEED_DEFAULT;
+	if (speed_text && link_number(speed_text, &s.line.speed) != 0) {
 		fprintf(stderr, "janus: --speed %s: not a number of bits a second\n", speed_text);
 		return 2;
 	}
-	s.wait_ms = (unsigned)(wait * 1000);
+	s.line.wait_ms = (unsigned)(wait * 1000);
 
 	base = str_join(project, BUILD_DIR);
 	build_dir = build ? str_dup(build) : (base ? str_join(base, preset) : NULL);
@@ -521,7 +464,7 @@ int cmd_reload(const char *root, int argc, char **argv)
 		fprintf(stderr, "janus: cannot create %s\n", out);
 		goto done;
 	}
-	if (port_open(port, s.speed) != 0) goto done;
+	if (port_open(port, s.line.speed) != 0) goto done;
 	rc = 1;
 	if (console_read(&s) != 0) goto done;
 
@@ -536,11 +479,13 @@ int cmd_reload(const char *root, int argc, char **argv)
 		fprintf(stderr, "janus: the program on the console takes none of this build's assets\n");
 		goto done;
 	}
+	log_show(&s);
 	if (once) {
 		rc = 0;
 		for (size_t i = 0; i < s.count; i++) {
 			if (console_find(&s, s.assets[i].name) >= 0 && asset_again(&s, &s.assets[i]) != 0) rc = 1;
 		}
+		log_show(&s);
 		goto done;
 	}
 
@@ -557,6 +502,7 @@ int cmd_reload(const char *root, int argc, char **argv)
 		for (size_t i = 0; i < s.count; i++) {
 			if (asset_changed(&s.assets[i])) asset_again(&s, &s.assets[i]);
 		}
+		log_show(&s);
 	}
 done:
 	port_close();
@@ -564,4 +510,53 @@ done:
 	free(s.assets); free(s.on_console);
 	free(base); free(build_dir); free(folder); free(out);
 	return rc;
+}
+
+/* janus log --port <port> [--speed <bits/s>] [--wait <seconds>] [--once]: the log of a program with nothing to reload. */
+int cmd_log(const char *root, int argc, char **argv)
+{
+	(void)root;
+	const char *port = getenv("SSUSB_SERIAL_PORT"), *speed_text = getenv("SSUSB_SERIAL_SPEED");
+	unsigned long wait = LINK_WAIT_DEFAULT;
+	int once = 0;
+	session s;
+	memset(&s, 0, sizeof(s));
+
+	for (int i = 2; i < argc; i++) {
+		const char *a = argv[i];
+		if (strcmp(a, "--once") == 0) {
+			once = 1;
+		} else if (strcmp(a, "--port") == 0 || strcmp(a, "--speed") == 0 || strcmp(a, "--wait") == 0) {
+			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a value\n", a); return 2; }
+			const char *v = argv[++i];
+			if (strcmp(a, "--port") == 0) port = v;
+			else if (strcmp(a, "--speed") == 0) speed_text = v;
+			else if (link_number(v, &wait) != 0 || wait > 3600) {
+				fprintf(stderr, "janus: --wait %s: not a number of seconds\n", v);
+				return 2;
+			}
+		} else {
+			fprintf(stderr, "janus: unknown option %s\n", a);
+			return 2;
+		}
+	}
+	if (!port || !*port) {
+		fprintf(stderr, "janus: log needs --port: a serial port, or tcp:<port> for the emulator's\n");
+		return 2;
+	}
+	s.line.speed = LINK_SPEED_DEFAULT;
+	if (speed_text && link_number(speed_text, &s.line.speed) != 0) {
+		fprintf(stderr, "janus: --speed %s: not a number of bits a second\n", speed_text);
+		return 2;
+	}
+	s.line.wait_ms = (unsigned)(wait * 1000);
+	if (port_open(port, s.line.speed) != 0) return 2;
+	port_drain();
+	log_show(&s);
+	while (!once) {
+		sleep_ms(WATCH_MS);
+		log_show(&s);
+	}
+	port_close();
+	return s.silent;
 }

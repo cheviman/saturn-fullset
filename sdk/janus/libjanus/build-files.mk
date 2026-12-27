@@ -78,6 +78,8 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	kernel/link/pc_link.c \
 	kernel/link/pc_link_core.c \
+	kernel/link/pc_link_gdb.c \
+	kernel/link/pc_link_gdb_entry.sx \
 	kernel/link/pc_link_jump.sx \
 	kernel/link/pc_link_run.c
 

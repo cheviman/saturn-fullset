@@ -1607,6 +1607,7 @@ static void print_usage(FILE *f)
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
 	fprintf(f, "       janus reload [<project folder>] [--preset <name> | --build <folder>] [--program <name>]\n");
 	fprintf(f, "                    --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");
+	fprintf(f, "       janus log --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");
 	fprintf(f, "       janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]\n");
 	fprintf(f, "       janus rollback | janus use <x.y.z> | janus versions\n");
 	fprintf(f, "       janus migrate [<project folder>] [--from <x.y.z>] [--dry-run]\n");
@@ -1898,7 +1899,7 @@ int main(int c_argc, char **c_argv)
 	static const struct { const char *name; int (*run)(const char *root, int argc, char **argv); } commands[] = {
 		{ "check", cmd_check }, { "run", cmd_run }, { "release", cmd_release },
 		{ "update", cmd_update }, { "rollback", cmd_rollback }, { "use", cmd_use }, { "versions", cmd_versions },
-		{ "pin", cmd_pin }, { "migrate", cmd_migrate }, { "reload", cmd_reload },
+		{ "pin", cmd_pin }, { "migrate", cmd_migrate }, { "reload", cmd_reload }, { "log", cmd_log },
 	};
 	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
 		if (strcmp(cmd, commands[i].name) != 0) continue;

@@ -3412,7 +3412,9 @@ python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
 `pc_link.h` (#1076) is a server for a PC on the other end of the master's SCI: the PC reads and writes memory and runs a
 program, with ssshell or anything else over libssusb. `samples/pc_link` is a disc that only waits for it.
 [`../docs/pc-link.md`](../docs/pc-link.md) is the protocol, the rates with their error, and what may be written. The log
-and stdout aren't sent while the server is open.
+and stdout don't go out by themselves while the server is open: they wait in memory and the PC asks for them (#1080),
+which `janus reload` does as it watches and `janus log --port COM5 --speed 52488` does alone. A program that logs much gives
+them a buffer, `pc_link_config_t`'s `log`.
 
 With it, an asset changes on a program that is running (#28): `saturn_add_asset(... RELOAD)` makes its data writable,
 `pc_link_assets_set()` registers it, and `pc_link_asset_changed()` tells the program to put it in VRAM again
@@ -3446,8 +3448,10 @@ stop bit ended on that CPU's counter (#149). A program's serial output, the SDK'
 is checked against that file. The check of the emulator itself, [`tests/sci`](tests/sci): the master sends
 a known text at 9600 bit/s and then at 600, the slave another at 9600, and the file holds both texts once,
 each character exactly one character time after the one before, the time the SH7604 manual's bit-rate
-formula gives; the control, the same disc with the transmitter never enabled (TE), sends nothing. The
-native emulator only: htmlsaturn stays as it is.
+formula gives; the control, the same disc with the transmitter never enabled (TE), sends nothing. A third disc is
+the SDK's log (#1079): at 320 dots and at 352, on both CPUs, its rate must be within 1.5% of 9600 bit/s of that
+clock, and a line still going out when the program changes the width must come whole. The native emulator only:
+htmlsaturn stays as it is.
 
 ```
 python3 sdk/tests/sci_out.py build/sdk --emulator native
@@ -4756,7 +4760,8 @@ python3 sdk/tests/string_functions.py build/sdk
 ```
 
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
-writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit: each CPU sets
+writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit (the divisor of the
+CPU's clock, which `vdp2_tvmd_display_res_set()` sets again when 320 and 352 dots change it, #1079): each CPU sets
 its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it; a program
 that logs has its lines sent first (below). stdout and
 stderr are the same line, unbuffered, with no newline translation; stdin reads nothing yet. `%f` takes a

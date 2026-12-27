@@ -18,12 +18,16 @@
 #define COUNTER			LWRAM(0x00000100)
 #define BLOCK			LWRAM(0x00000200)
 #define BLOCK_SIZE		0x2000
+#define LOG			LWRAM(0x00002400)
+#define LOG_SIZE		0x1000
 #define STAGING			LWRAM(0x00003F00)
-#define STAGING_SIZE		(LWRAM_SIZE - 0x3F00)
+// Less what gdb's stub takes, at the end.
+#define STAGING_SIZE		(LWRAM_SIZE - 0x3F00 - 0x2000)
+#define STUB_MAGIC		0x47444253UL
 
 #define FLAG_POLL		0x01	// received by pc_link_poll() alone
 #define FLAG_WIDE		0x02	// 352 dots, the faster clock
-#define FLAG_LOG		0x04	// a log line and a character of stdout every frame
+#define FLAG_LOG		0x04	// a line of the log and one of stdout every frame, numbered
 #define FLAG_RETURN		0x08	// the PC writes it while the program runs: back to RATE_SAFE, by interrupts
 
 #define RETURN_FRAMES		10
@@ -36,6 +40,12 @@ typedef struct request {
 	uint32_t flags;
 	uint32_t result;	// pc_link_open()'s, and the rate it has: this program's to write
 	uint32_t rate_real;
+	// tests/pc_link_gdb.py's (#91): gdb's stub is in BLOCK, how long it is, what pc_link_gdb_start() said plus 100H, and
+	// 1 to stop once.
+	uint32_t stub_magic;
+	uint32_t stub_size;
+	uint32_t stub_result;
+	uint32_t stop;
 } request_t;
 
 static uint32_t _flags;
@@ -50,6 +60,61 @@ _slave_entry(void)
 	}
 }
 
+// What tests/pc_link_gdb.py stops in: a frame for each, and in the last a jump table, calls and a loop, for the steps.
+#define KEPT_WHOLE	__attribute__((noipa, used))
+
+static KEPT_WHOLE uint32_t
+gdb_leaf(uint32_t value)
+{
+	return (value * 3) ^ 0x5A;
+}
+
+static KEPT_WHOLE uint32_t
+gdb_place(uint32_t turns, uint32_t value)
+{
+	uint32_t sum = value;
+
+	for (uint32_t i = 0; i < turns; i++) {
+		switch (sum % 7) {
+		case 0:
+			sum += gdb_leaf(i);
+			break;
+		case 1:
+			sum ^= i << 5;
+			break;
+		case 2:
+			sum = (sum >> 3) + i;
+			break;
+		case 3:
+			sum -= gdb_leaf(sum);
+			break;
+		case 4:
+			sum += 0x1234;
+			break;
+		case 5:
+			sum = ~sum;
+			break;
+		default:
+			sum += 11;
+			break;
+		}
+	}
+
+	return sum;
+}
+
+static KEPT_WHOLE uint32_t
+gdb_middle(uint32_t value)
+{
+	return gdb_place(6, value + 1) + 1;
+}
+
+static KEPT_WHOLE uint32_t
+gdb_outer(uint32_t value)
+{
+	return gdb_middle(value + 0x100) + 1;
+}
+
 void
 main(void)
 {
@@ -57,6 +122,7 @@ main(void)
 	uint8_t * const block = (uint8_t *)BLOCK;
 
 	uint32_t value = request->seed;
+	uint32_t frame = 0;
 
 	for (uint32_t i = 0; i < BLOCK_SIZE; i++) {
 		value = (value * 1664525UL) + 1013904223UL;
@@ -70,7 +136,8 @@ main(void)
 	pc_link_config_t config = {
 		.rate = request->rate,
 		.receive = ((_flags & FLAG_POLL) != 0) ? PC_LINK_RECEIVE_POLL : PC_LINK_RECEIVE_INTERRUPT,
-		.staging = { (void *)STAGING, STAGING_SIZE }
+		.staging = { (void *)STAGING, STAGING_SIZE },
+		.log = { (void *)LOG, LOG_SIZE }
 	};
 
 	request->result = (uint32_t)pc_link_open(&config);
@@ -94,10 +161,29 @@ main(void)
 			request->rate_real = pc_link_rate_get();
 		}
 
+		if (request->stub_magic == STUB_MAGIC) {
+			request->stub_magic = 0;
+			// Past the cache, as the link wrote it.
+			request->stub_result = 0x100 | (uint32_t)pc_link_gdb_start((const void *)(CPU_CACHE_THROUGH | BLOCK),
+			    request->stub_size);
+		}
+
+		if (request->stop == 1) {
+			request->stop = 0;
+			pc_link_gdb_break();
+		}
+
+		// What pc_link_poll() leaves in them depends on a PC being on the line, and a gdb shows them at gdb_outer()'s entry.
+		__asm__ volatile ("mov #0, r1\n\tmov #0, r2\n\tmov #0, r3\n\tmov #0, r5\n\tmov #0, r6\n\tmov #0, r7"
+		    ::: "r1", "r2", "r3", "r5", "r6", "r7");
+		(void)gdb_outer(BLOCK_SIZE);
+
 		if ((_flags & FLAG_POLL) == 0) {
 			if ((_flags & FLAG_LOG) != 0) {
-				log_info("a line of the log");
-				(void)putchar('*');
+				// An error: every build keeps it
+				log_error("a line of the log %lu", frame);
+				(void)printf("a line of stdout %lu\n", frame);
+				frame++;
 			}
 			vdp2_sync();
 			vdp2_sync_wait();
