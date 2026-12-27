@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.11
+ *    Version:      0.1.12
  *    Created:      30-11-2026
- *    Modified:     25-12-2026 (0.1.11: the disc start, #1046);
+ *    Modified:     26-12-2026 (0.1.12: the samples by the SCU's DMA, and how many, #1070);
+ *                  25-12-2026 (0.1.11: the disc start, #1046);
  *                  24-12-2026 (0.1.10: each sound's buffers sized, #1026; the disc change, #1029);
  *                  23-12-2026 (0.1.9: the version of the library that asks a WAIT again, #997);
  *                  23-12-2026 (0.1.8: where in the other reads a sound runs out, #487);
@@ -48,6 +49,11 @@
 // sdk/tests/audio_stream.py's --control start: every play is from the file's first sample (#1046).
 #ifndef AST_START_LEFT_OUT
 #define AST_START_LEFT_OUT 0
+#endif
+
+// audio_stream.py's --dma: the SCU's DMA writes the samples to sound RAM (#1070).
+#ifndef AST_DMA
+#define AST_DMA 0
 #endif
 
 #define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
@@ -125,6 +131,8 @@ _blocks_look(void)
 {
 	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
 
+	// The last write's samples are in sound RAM.
+	scsp_sound_feed_dma_wait();
 	while (_look && (int16_t)(feed->block - (uint16_t)_seen) > 0) {
 		const uint32_t ring = _seen_place * BLOCK_WORDS * sizeof(uint32_t);
 
@@ -174,6 +182,7 @@ _record(void)
 	RECORD[AST_W_FEED] = feed->address;
 	RECORD[AST_W_BLOCK] = feed->block;
 	RECORD[AST_W_OFFSET] = feed->offset;
+	RECORD[AST_W_DMA] = feed->dma_samples;
 	RECORD[AST_W_ENTERED] = *(volatile uint16_t *)SOUND_RAM(feed->address + SCSP_SOUND_FEED_S_ENTERED);
 #if AST_TWO_SOUNDS
 	codec_stream_sound_stats_get(1, &stats);
@@ -523,6 +532,7 @@ _voice_init(void)
 	codec_stream_config_t config = CODEC_STREAM_CONFIG_DEFAULT;
 
 	config.slot = AST_TWO_SLOT;
+	config.dma = AST_DMA;
 	config.channels = 1;
 	config.blocks = AST_TWO_BLOCKS;
 	if (AST_SIZED) {
@@ -746,6 +756,7 @@ main(void)
 	CHECK(cd_block_init() == 0);
 
 	config.slot = SLOT;
+	config.dma = AST_DMA;
 	config.blocks = (AST_DISC == AST_VOICE) ? AST_VOICE_BLOCKS : AST_BLOCKS;
 	if (AST_DISC == AST_SLAVE || AST_DISC == AST_COST_SLAVE) {
 		config.workers = CPU_JOB_SLAVE;

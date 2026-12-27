@@ -11,8 +11,9 @@
  *    sends it commands through the mailbox in sound RAM (scsp/sound.h). The SH-2 writes no slot register:
  *    the driver does. A sample longer than a slot reaches plays through a ring (#175, 23-11-2026). A song, a .mid and
  *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026). A feed plays what
- *    the program writes while it plays (#17, 30-11-2026). The DSP is stopped by both starts, scsp_sound_init() and
- *    scsp_init(), and by scsp_dsp_stop() (#973, 22-12-2026).
+ *    the program writes while it plays (#17, 30-11-2026), by the CPU or by the SCU's DMA (#1070,
+ *    26-12-2026). The DSP is stopped by both starts, scsp_sound_init() and scsp_init(), and by scsp_dsp_stop() (#973,
+ *    22-12-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -681,6 +682,10 @@ typedef struct scsp_sound_feed {
 	uint32_t underruns;
 	/// @brief How many blocks had some silence in them, or were all silence, from underruns.
 	uint32_t silent_blocks;
+	/// @brief Whether the SCU's DMA writes the samples where it can: scsp_sound_feed_dma_set().
+	bool dma;
+	/// @brief How many of the play's samples the DMA wrote, of the first channel; the CPU wrote its others.
+	uint32_t dma_samples;
 } scsp_sound_feed_t;
 
 /* Takes a feed's sound RAM, after what was loaded before: channels is the most its sounds have, 1 or 2, and blocks
@@ -751,9 +756,67 @@ uint32_t scsp_sound_feed_room_get(scsp_sound_feed_t *feed);
 /// @endcode
 uint32_t scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count);
 
+/* The samples by the SCU's DMA (#1070): with it on, scsp_sound_feed_write() starts a transfer from the program's memory
+ * and returns, and the SH-2 goes on. Off, as a feed begins, the CPU copies them. It stays as it is set from play to play.
+ *
+ * What the program does for it:
+ * - it leaves the samples as they are until scsp_sound_feed_dma_busy_get() says false. A program that writes once a frame
+ *   from one buffer asks scsp_sound_feed_dma_wait() before it fills it again;
+ * - it writes the feed before it sends the field's VDP1 list (vdp1_sync_cmdt_put()): both use SCU DMA level 0, and the
+ *   list waits for the samples, while samples that find the list there are copied by the CPU. Its own transfers on level 0
+ *   wait too. Levels 1 and 2, which the V-blank-in uses, aren't touched.
+ *
+ * A write goes by the CPU as before, whole or in part, where the DMA can't do it or would be waited for: level 0 in use, a
+ * transfer of a feed still running, a call with interrupts masked (an interrupt handler's) or from the slave, samples out
+ * of work RAM-H (work RAM-L, a cartridge), samples on an odd word when their place in the ring is on an even one or the
+ * other way round, and fewer than 64. dma_samples counts what the DMA wrote. A sound written in pieces of an even number of
+ * samples from a 4-aligned buffer always fits; after an odd piece, 4-aligned ones don't.
+ *
+ * Measured on the native with a field's uploads, 8 KB to each VDP (sdk/tests/feed_dma.py), 736 samples a field: the master
+ * gives it 14,900 cycles of the field's 449,000 in mono and 28,800 in stereo with the CPU, 2,600 and 3,700 with the DMA. In
+ * stereo after the VDP1's list, 25,100: nearly all by the CPU.
+ *? On the console neither the time of the transfer (the native gives level 0 one cycle a write, and a level 2 one took
+ *? 13.47, #520) nor what the SH-2 waits for the bus meanwhile is measured, so it is off unless a program asks for it. */
+/// @brief Sets whether the SCU's DMA, on level 0, writes a feed's samples instead of the CPU.
+/// @param feed An allocated feed.
+/// @param dma Whether to use the DMA where it can.
+///
+/// ### Example
+/// @code{.c}
+/// scsp_sound_feed_t feed;
+/// scsp_sound_feed_alloc(&feed, 2, 8);
+/// scsp_sound_feed_dma_set(&feed, true);
+/// @endcode
+void scsp_sound_feed_dma_set(scsp_sound_feed_t *feed, bool dma);
+
+/// @brief Whether a feed's transfer is still running: until it ends, the samples given have to stay as they are.
+/// @details One is running at a time, of all the feeds. It also says true while another transfer has level 0 after it.
+/// @return true while the samples of the last scsp_sound_feed_write() may still be read.
+///
+/// ### Example
+/// @code{.c}
+/// bool mine = !scsp_sound_feed_dma_busy_get(); // the buffer given to the feed can be filled again
+/// @endcode
+bool scsp_sound_feed_dma_busy_get(void);
+
+/// @brief Waits until no feed's transfer is running.
+///
+/// ### Example
+/// @code{.c}
+/// extern scsp_sound_feed_t feed; // from scsp_sound_feed_open, with its DMA on
+/// extern void samples_make(int16_t *samples, uint32_t count); // the program's own
+/// static int16_t left[736];
+/// const int16_t * const chans[1] = { left };
+/// scsp_sound_feed_dma_wait(); // the last frame's samples have gone
+/// samples_make(left, 736);
+/// scsp_sound_feed_write(&feed, chans, 736);
+/// @endcode
+void scsp_sound_feed_dma_wait(void);
+
 /* Queues the key on of the feed's slots, all at the same sample, with the pitch and the level of play, and its pan
- * when the sound is mono; its loop fields aren't read. SCSP_SOUND_ERROR_NOT_READY while the ring isn't clear: call it
- * again later. With less than two blocks written, what is written after this begins two blocks past the start. */
+ * when the sound is mono; its loop fields aren't read. SCSP_SOUND_ERROR_NOT_READY while the ring isn't clear, or the DMA
+ * is still writing (scsp_sound_feed_dma_set()): call it again later. With less than two blocks written, what is written
+ * after this begins two blocks past the start. */
 /// @brief Queues the key on of the feed's slots with the pitch and level of play.
 /// @param feed An open feed with enough written.
 /// @param play Pitch, level and pan for the play.

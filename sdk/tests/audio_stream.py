@@ -4,9 +4,9 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.8.0
+Version:      0.9.0
 Created:      30-11-2026
-Modified:     26-12-2026 (0.8.0: the disc start, #1046);
+Modified:     26-12-2026 (0.9.0: --dma, the samples by the SCU's DMA, #1070; 0.8.0: the disc start, #1046);
               25-12-2026 (0.7.1: the late disc's first stall, 30 frames more for the discs that end near theirs (loop, 120: its
               hashes and a sized window's double pieces are more than a frame of the master), and the
               sample at LEA while the ring's first block is clear, #1026);
@@ -66,6 +66,9 @@ codec_stream_next_get() is held against the samples the feed had.
 With --sized the same discs are built with CODEC_STREAM_BUFFERS (#1026), each sound's buffers the smallest for what the
 disc plays on it, and every check is the same: the samples in sound RAM, the sound and the figures.
 
+With --dma the same discs have the SCU's DMA write the samples to sound RAM (codec_stream_config_t's dma, #1070), and
+every check is the same; a disc whose play had none written that way fails.
+
 The controls, each of which passes only when the check it's for fails for its own reason:
     --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
                        the sample where the second pass begins, and the sound exactly at that sample.
@@ -78,6 +81,8 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control lea_ram  the loop with that libjanus: the dump's sample at LEA must fail.
     --control level    the loop played at TL 0x10, 6 dB down (ST-077-R2 p. 72, Figure 4.50: half the wave), checked as
                        one played at TL 0: the gain must fail, and the same sound held to its own TL must pass.
+    --control dma      the loop with a libjanus whose feed gives the DMA four bytes less than it should (scsp_feed.c, made
+                       here): sound RAM must fail.
     --control change   the disc change with a play in the place of each change: there must be a silence at the first.
     --control start    the disc start with every play from the file's first sample: the first must not be what is due.
     --control onevoice  the disc two with sound 1 never played: it must fail for the voice that isn't heard.
@@ -96,7 +101,7 @@ The times, of the program and of the drive, are the native's. Its drive reads 15
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level|change|start|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
+        [--control loop|late|noclear|lea|lea_ram|level|dma|change|start|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
                    |wait|wait_model]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
@@ -1007,6 +1012,19 @@ def control_lea_ram(disc, h, sounds):
 	return fails
 
 
+def control_dma(disc, h, sounds):
+	"""#1070: each of the DMA's transfers ends a longword early, and sound RAM shows it."""
+	fails = disc.check_record("playing")
+	ram = [f for f in check_sound_ram(disc, long_sequence(h, sounds), 1) if "sample at LEA" not in f]
+	if not disc.word("W_DMA"):
+		fails.append("control: no sample went by the DMA")
+	if not ram:
+		fails.append("control: a transfer four bytes short isn't seen in sound RAM")
+	if not fails:
+		print(f"ok: with each transfer four bytes short, {ram[0]}")
+	return fails
+
+
 def control_level(disc, h, sounds):
 	"""#17: the loop played at CONTROL_LEVEL, held to LEVEL_TL, must fail at its gain; held to its own, it must pass."""
 	sides = long_sequence(h, sounds)
@@ -1076,7 +1094,7 @@ def control_before(what):
 
 
 # Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
-# "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL, "change": each
+# "feed": the SH-2's feed that writes a wrong sample at LEA, "dma": the one whose DMA ends early, "level": the play's TL set to CONTROL_LEVEL, "change": each
 # change a play, "start": every play from the first sample, "onevoice":
 # sound 1 left out, "execute": cd_block_cmd_execute() as before #951, "mslc" and "mslc_model": the sound driver on the
 # model of a late CA, as before #990 and as it is, "unanswered" and "unanswered_model": cd_block_cmd_execute() on the model
@@ -1089,6 +1107,7 @@ CONTROLS = {
 	"lea": ("voice", DISCS["voice"], "feed", control_lea),
 	"lea_ram": ("loop", DISCS["loop"], "feed", control_lea_ram),
 	"level": ("loop", DISCS["loop"], "level", control_level),
+	"dma": ("loop", DISCS["loop"], "dma", control_dma),
 	"change": ("change", DISCS["change"], "change", control_change),
 	"start": ("start", DISCS["start"], "start", control_start),
 	"onevoice": ("two", DISCS["two"], "onevoice", control_onevoice),
@@ -1109,13 +1128,26 @@ FEED_LEA = re.compile(r"(SCSP_SOUND_FEED_LEA\(\(uint32_t\)feed->blocks\) \* WORD
 FEED_INCLUDE = '#include "scsp-internal.h"'
 
 
+# scsp_feed.c's length of a transfer, and the one of --control dma (#1070).
+FEED_DMA = re.compile(r"(\.len = body \* WORD_SIZE)(,)")
+
+
 def feed_wrong_lea(sdk, folder):
 	"""libjanus's scsp_feed.c with WRONG_LEA added to the sample it writes at LEA, and nothing else (#408)."""
+	return feed_changed(sdk, folder, FEED_LEA, lambda m: f"{m.group(1)}(int16_t)(samples[part][done] + {WRONG_LEA:#x});")
+
+
+def feed_short_dma(sdk, folder):
+	"""libjanus's scsp_feed.c with a longword less in each of the DMA's transfers, and nothing else (#1070)."""
+	return feed_changed(sdk, folder, FEED_DMA, r"\1 - 4\2")
+
+
+def feed_changed(sdk, folder, what, change):
 	source = sdk / "janus" / "libjanus" / "scu" / "bus" / "b" / "scsp" / "scsp_feed.c"
 	text = source.read_text(encoding="utf-8")
-	text, writes = FEED_LEA.subn(lambda m: f"{m.group(1)}(int16_t)(samples[part][done] + {WRONG_LEA:#x});", text)
+	text, writes = what.subn(change, text)
 	if writes != 1 or text.count(FEED_INCLUDE) != 1:
-		raise RuntimeError("scsp_feed.c's write at LEA, or its include, isn't there once to change")
+		raise RuntimeError("scsp_feed.c's line to change, or its include, isn't there once")
 	text = text.replace(FEED_INCLUDE, f'#include "{(source.parent / "scsp-internal.h").as_posix()}"')
 	folder.mkdir(parents=True, exist_ok=True)
 	(folder / "scsp_feed.c").write_text(text, encoding="utf-8", newline="\n")
@@ -1220,6 +1252,7 @@ def main():
 	parser.add_argument("--disc", action="append", choices=DISCS, help="only this disc (may be repeated)")
 	parser.add_argument("--control", choices=CONTROLS, help="a control, which passes when its check fails as it must")
 	parser.add_argument("--sized", action="store_true", help="the discs with each sound's buffers sized for it (#1026)")
+	parser.add_argument("--dma", action="store_true", help="the samples to sound RAM by the SCU's DMA (#1070)")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -1269,10 +1302,14 @@ def main():
 		if args.sized:
 			configure.append("-DAST_SIZED=1")
 		replaced = CONTROLS[args.control][2] if args.control else None
+		if args.dma or replaced == "dma":
+			configure.append("-DAST_DMA=1")
 		if replaced == "driver":
 			configure.append(f"-DAST_DRIVER={driver_without_clear(sdk, base / 'driver').as_posix()}")
 		elif replaced == "feed":
 			configure.append(f"-DAST_FEED={feed_wrong_lea(sdk, base / 'feed').as_posix()}")
+		elif replaced == "dma":
+			configure.append(f"-DAST_FEED={feed_short_dma(sdk, base / 'feed').as_posix()}")
 		elif replaced == "level":
 			configure.append(f"-DAST_LEVEL={CONTROL_LEVEL}")
 		elif replaced == "change":
@@ -1322,6 +1359,10 @@ def main():
 					fails = CONTROLS[args.control][3](disc, h, sounds, *extra)
 				else:
 					fails = CHECKS[name](disc, h, sounds, files)
+					if args.dma:
+						print(f"  {disc.word('W_DMA')} samples of the last play by the DMA")
+						if not disc.word("W_DMA"):
+							fails.append("no sample of the last play went by the DMA")
 				failures += [f"{name}: {f}" for f in fails]
 	except (RuntimeError, OSError, ValueError) as e:
 		print(f"FAIL: {e}")

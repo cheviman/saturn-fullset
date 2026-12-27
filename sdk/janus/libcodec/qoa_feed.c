@@ -1,9 +1,9 @@
 /**
  *    Name:         qoa_feed.c
  *    Description:  QOA frames decoded into a feed of the sound driver: see qoa_feed.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
- *    Modified:     22-12-2026
+ *    Modified:     26-12-2026 (0.2.0: a feed whose samples go by the SCU's DMA, #1070)
  *    Author:       Sebastian Toyos
  */
 
@@ -151,6 +151,10 @@ __qoa_feed_decode(qoa_feed_t *decoder, uint32_t slices)
 		count = (count < decoder->slices_max) ? count : decoder->slices_max;
 		slices -= count;
 		piece->slices = count;
+		if (decoder->feed->dma) {
+			// The piece before goes from here to sound RAM: over by now, but for an update that decodes two.
+			scsp_sound_feed_dma_wait();
+		}
 
 		if (decoder->workers == CPU_JOB_MASTER) {
 			_piece_decode(piece, true);

@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      30-11-2026
- *    Modified:     25-12-2026 (0.7.0: codec_stream_play_t's start, codec_stream_position_get, codec_stream_next_get and
+ *    Modified:     26-12-2026 (0.8.0: codec_stream_config_t's dma, #1070);
+ *                  25-12-2026 (0.7.0: codec_stream_play_t's start, codec_stream_position_get, codec_stream_next_get and
  *                  codec_stream_pause, #1046);
  *                  24-12-2026 (0.6.0: codec_stream_change, #1029);
  *                  24-12-2026 (0.5.0: CODEC_STREAM_BUFFERS, each sound's buffers by what it plays, #1026);
@@ -132,10 +133,11 @@ extern "C" {
 #define CODEC_STREAM_UPDATES_MAX	60
 /**
  * A brace-enclosed initializer for codec_stream_config_t with the default settings: slot 30, 2 channels, 8 blocks, 50
- * updates per second, master decoding.
+ * updates per second, master decoding, the CPU's copy to sound RAM.
  */
 #define CODEC_STREAM_CONFIG_DEFAULT { \
-	.slot = 30, .channels = 2, .blocks = 8, .updates = 50, .workers = CPU_JOB_MASTER \
+	.slot = 30, .channels = 2, .blocks = 8, .updates = 50, .workers = CPU_JOB_MASTER, \
+	.dma = false \
 }
 
 /** The return value of a call that succeeded. */
@@ -167,6 +169,11 @@ typedef struct codec_stream_config {
 	/// Who decodes: CPU_JOB_MASTER, in codec_stream_update(); or CPU_JOB_SLAVE, or CPU_JOB_CPUS for either, as a job
 	/// (cpu/job.h). The stream then starts the job system if the program hasn't.
 	uint8_t workers;
+	/// Whether the SCU's DMA, on level 0, writes the decoded samples to sound RAM, and not the CPU, where it can
+	/// (scsp_sound_feed_dma_set(), whose text says what shares the level and what isn't measured on the console). The
+	/// stream waits for the DMA before it decodes over the samples. After a loop or a change of file at an odd sample the CPU
+	/// copies them, until another puts them even again. The update goes before the field's vdp1_sync_cmdt_put().
+	bool dma;
 } codec_stream_config_t;
 
 /* What a sound's buffers are (#1026): libcodec's own, weak, take any configuration, and CODEC_STREAM_BUFFERS() gives a

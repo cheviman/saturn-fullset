@@ -2,9 +2,10 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.6
+ *    Version:      0.1.7
  *    Created:      30-11-2026
- *    Modified:     25-12-2026 (0.1.6: the late disc's first stall within the feed's time wherever it falls, #1026);
+ *    Modified:     26-12-2026 (0.1.7: the samples by the SCU's DMA, #1070);
+ *                  25-12-2026 (0.1.6: the late disc's first stall within the feed's time wherever it falls, #1026);
  *                  22-12-2026 (0.1.5: two sounds at once, #487);
  *                  16-12-2026 (0.1.4: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.1.3: where the first bad header was; 0.1.2: the transfers answered WAIT;
@@ -159,7 +160,9 @@
 #define AST_STAGE_LOAD_AFTER	9	/* its hash and a second */
 #define AST_STAGE_EMPTIED	10	/* cd_block_init() and a second and a half */
 #define AST_STAGES		11
-#define AST_RECORD_WORDS	(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
+// How many of the play's samples of a channel the SCU's DMA wrote (#1070).
+#define AST_W_DMA		(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
+#define AST_RECORD_WORDS	(AST_W_DMA + 1)
 
 // AST_CHANGE's results for each change: the samples of a channel written to the feed before it, how many of them hadn't
 // been heard yet (samples_ahead), and the least there were ahead since (samples_ahead_min).
