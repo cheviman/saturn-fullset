@@ -1,20 +1,26 @@
 # Name:         frames.yml
 # Description:  A pull request whose frames changed gets a comment with the expected, obtained and diff pictures (#690):
-#               ci_checks.py's frame checks on each platform that has a BIOS, then sdk/tests/frame_comment.py. And on
-#               GitHub's own runners, on the three systems, what those two make of frames of their own, with no BIOS.
-# Version:      0.1.0
+#               ci_checks.py's frame checks on GitHub's own runners, on chevoz's boot ROM for the checks
+#               (cheviman/saturn-chevoz#335), and on each self-hosted platform that has a BIOS, then
+#               sdk/tests/frame_comment.py. And on GitHub's runners, on the three systems, what those two make of frames
+#               of their own.
+# Version:      0.2.0
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     26-12-2026 (0.2.0: the frames on GitHub's runners, on chevoz's boot ROM, cheviman/saturn-chevoz#335),
+#               24-12-2026
 # Author:       Sebastian Toyos
 #
-# Where the frames run: a disc boots through the console's BIOS, which is never uploaded to GitHub in any form
-# (sdk.yml), so not on GitHub's runners. They run on self-hosted ones, each with the BIOS in a folder of its own, which
-# the repository's variable JANUS_FRAME_RUNNERS lists (Settings > Secrets and variables > Actions > Variables), one
-# object a platform:
+# Where the frames run. A console's BIOS is never uploaded to GitHub in any form (sdk.yml), so on GitHub's runners
+# (the job `frames`, Linux x64 and macOS arm64) the discs boot on chevoz's own boot ROM, which the emulator's build
+# makes from its sources: it is for these checks alone, and the console's BIOS stays the judge of the start. No Windows
+# there: the Windows-hosted toolchain isn't made on a Windows runner (sdk.yml). The job `frames-bios` runs the same
+# checks on the console's BIOS, on self-hosted runners, each with the BIOS in a folder of its own, which the
+# repository's variable JANUS_FRAME_RUNNERS lists (Settings > Secrets and variables > Actions > Variables), one object
+# a platform:
 #   [{"platform": "windows-x64", "runs-on": ["self-hosted", "Windows", "janus-bios"]},
 #    {"platform": "linux-x64", "runs-on": ["self-hosted", "Linux", "janus-bios"]},
 #    {"platform": "macos-x64", "runs-on": ["self-hosted", "macOS", "janus-bios"]}]
-# With no variable the frames and the comment are skipped. Each runner has CMake, Ninja, a C and C++ compiler that
+# With no variable `frames-bios` is skipped. Each runner has CMake, Ninja, a C and C++ compiler that
 # CMake finds with Ninja, Python 3 (as python) and git, and in its .env file, beside its run script:
 #   JANUS_BIOS_DIR     the folder with the BIOS files, as ci_checks.py's --bios-dir takes it
 #   SATURN_TOOLCHAIN, SATURN_M68K_TOOLCHAIN   the sh2eb-elf and m68k-elf toolchains' folders (sdk/toolchain/README.md)
@@ -67,6 +73,129 @@ jobs:
         run: python sdk/tests/ci_checks.py --only "^frame_comment_test"
 
   frames:
+    name: frames (${{ matrix.platform }}, boot ROM)
+    runs-on: ${{ matrix.runs-on }}
+    # A toolchain not in the cache is built here: up to two hours each.
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64-bootrom
+            name: linux-x64
+            runs-on: ubuntu-24.04
+            host: linux
+            config: sh2eb-elf/native-linux
+          - platform: macos-arm64-bootrom
+            name: macos-arm64
+            runs-on: macos-15
+            host: macos
+            config: sh2eb-elf/native-macos
+    env:
+      # Under build/ (ignored by git), with no '..': actions/cache refuses relative parts in a path.
+      SATURN_TOOLCHAIN: ${{ github.workspace }}/build/x-tools/sh2eb-elf
+      SATURN_M68K_TOOLCHAIN: ${{ github.workspace }}/build/x-tools/m68k-elf
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - name: Submodules
+        run: |
+          git submodule update --init --depth 1 sdk/libyaul emu
+          git -C emu submodule update --init --depth 1 third_party/libchdr
+      - name: Toolchain key
+        id: key
+        run: echo "ctng=$(git rev-parse HEAD:sdk/toolchain/janus-build-scripts/crosstool-ng)" >> "$GITHUB_OUTPUT"
+      # sdk.yml's key for the SH-2's, so what either built serves both.
+      - name: Restore the SH-2 toolchain
+        id: sh2
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.SATURN_TOOLCHAIN }}
+          key: toolchain-${{ matrix.name }}-${{ steps.key.outputs.ctng }}-${{ hashFiles(format('sdk/toolchain/janus-build-scripts/configs/{0}.config', matrix.config), 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py', 'sdk/toolchain/nosys/**') }}
+      # The samples pong and ember_tide have a 68000 sound driver.
+      - name: Restore the 68000 toolchain
+        id: m68k
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.SATURN_M68K_TOOLCHAIN }}
+          key: toolchain-m68k-${{ matrix.name }}-${{ steps.key.outputs.ctng }}-${{ hashFiles('sdk/toolchain/janus-build-scripts/configs/m68k-elf/**', 'sdk/toolchain/janus-build-scripts/patches/**', 'sdk/toolchain/build.py') }}
+      - name: Packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          if [ "${{ steps.sh2.outputs.cache-hit }}-${{ steps.m68k.outputs.cache-hit }}" != "true-true" ]; then
+            # sdk/toolchain/README.md's list for Ubuntu 24.04, as sdk.yml's.
+            sudo apt-get install -y autoconf automake bison flex gawk gperf help2man libtool-bin lzip meson \
+              ncurses-dev python3-dev texinfo unzip xz-utils wget
+          fi
+      - name: Packages (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ninja
+          if [ "${{ steps.sh2.outputs.cache-hit }}-${{ steps.m68k.outputs.cache-hit }}" != "true-true" ]; then
+            # build.py's BREW list.
+            brew install autoconf automake bash binutils bison coreutils findutils flex gawk gettext gnu-sed gnu-tar \
+              grep help2man libtool lzip m4 make meson ncurses ninja texinfo wget xz zstd
+          fi
+      - name: Build the toolchains
+        if: steps.sh2.outputs.cache-hit != 'true' || steps.m68k.outputs.cache-hit != 'true'
+        run: |
+          git submodule update --init --depth 1 sdk/toolchain/janus-build-scripts/crosstool-ng
+          if [ "${{ steps.sh2.outputs.cache-hit }}" != "true" ]; then
+            python3 -u sdk/toolchain/build.py --target sh2eb-elf --host ${{ matrix.host }} --prefix "$GITHUB_WORKSPACE/build/x-tools"
+          fi
+          if [ "${{ steps.m68k.outputs.cache-hit }}" != "true" ]; then
+            python3 -u sdk/toolchain/build.py --target m68k-elf --host ${{ matrix.host }} --prefix "$GITHUB_WORKSPACE/build/x-tools"
+          fi
+      - name: Save the SH-2 toolchain
+        if: steps.sh2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.SATURN_TOOLCHAIN }}
+          key: ${{ steps.sh2.outputs.cache-primary-key }}
+      - name: Save the 68000 toolchain
+        if: steps.m68k.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.SATURN_M68K_TOOLCHAIN }}
+          key: ${{ steps.m68k.outputs.cache-primary-key }}
+      - name: Host tools
+        run: |
+          cmake -S tools -B build/tools -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/tools
+      # The boot ROM is built beside the headless, with the SH-2 toolchain's gcc.
+      - name: Emulator (headless) and boot ROM
+        run: |
+          cmake -S emu -B build/emu -G Ninja -DCMAKE_BUILD_TYPE=Release -DCHEVOZ_WINDOW=OFF
+          cmake --build build/emu --target chevoz_headless bootrom
+      # The discs of ci_checks.py's FRAMES, and pong's.
+      - name: SDK
+        run: |
+          cmake -S sdk -B build/sdk -G Ninja --toolchain "$PWD/sdk/cmake/sh2eb-elf.cmake" -DCMAKE_BUILD_TYPE=Release \
+            "-DSATURN_HOST_TOOLS=$PWD/build/tools" "-DLIBYAUL_IP_DIR=$PWD/sdk/libyaul/libyaul/ip"
+          cmake --build build/sdk --target hello_disc asset_disc tiles_disc palette_disc tga_disc fiber_disc \
+            fade_disc menu_disc ember_tide_disc demo3d_disc pong_disc
+      # Fails when a frame isn't the expected one, so the pull request's check is red until it is accepted.
+      - name: Frames
+        run: >-
+          python3 sdk/tests/ci_checks.py --boot-rom build/emu/chevoz-bootrom.bin
+          --only "^frame |control moved"
+      - name: The report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frame-report-${{ matrix.platform }}
+          path: build/frame-report
+          if-no-files-found: error
+
+  frames-bios:
     name: frames (${{ matrix.platform }})
     if: >-
       vars.JANUS_FRAME_RUNNERS != '' && github.event_name == 'pull_request' &&
@@ -116,8 +245,11 @@ jobs:
 
   comment:
     name: comment
-    needs: frames
-    if: always() && needs.frames.result != 'skipped' && needs.frames.result != 'cancelled'
+    needs: [frames, frames-bios]
+    # A fork's token can't write the comment.
+    if: >-
+      always() && needs.frames.result != 'cancelled' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -144,4 +276,4 @@ jobs:
           python3 sdk/tests/frame_comment.py reports --post --repo "$GITHUB_REPOSITORY" \
             --pr "${{ github.event.pull_request.number }}" --sha "${{ github.event.pull_request.head.sha }}" \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --platforms "$(jq -r 'map(.platform) | join(",")' <<< "$RUNNERS")"
+            --platforms "linux-x64-bootrom,macos-arm64-bootrom$(jq -r 'map("," + .platform) | join("")' <<< "${RUNNERS:-[]}")"

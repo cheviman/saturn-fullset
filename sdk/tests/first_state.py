@@ -7,9 +7,11 @@ Description:  Janus's first state (#584): the base state's and the cell set's ge
               VDP1's registers and the system clock must be what the disc's description says. The control disc
               changes one thing of each part after the init and asks for the 320 family's clock: every part of it
               must fail.
-Version:      0.1.1
+Version:      0.2.0
 Created:      09-12-2026
-Modified:     16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
+Modified:     26-12-2026 (0.2.0: --events' window is where the program starts, not where the console's BIOS starts it,
+              so it runs on chevoz's boot ROM too, cheviman/saturn-chevoz#335),
+              16-12-2026 (0.1.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026
 Author:       Sebastian Toyos
 
@@ -24,7 +26,8 @@ Where each part is read:
 - VDP2 VRAM, VDP2's registers, VDP1 VRAM and color RAM: the native's --dump at frame 1380, all of VDP2 VRAM, the 144
   register words but TVSTAT, HCNT and VCNT (read-only, ST-058-R2 16.1), VDP1's four command tables and its 32 grey
   tables, and the color RAM words the base state writes.
-- VDP1's registers, which can't be read back: the native's --events over frames 780 to 940, the VDP1 register writes
+- VDP1's registers, which can't be read back: the native's --events over the 160 frames from 75 before the program's
+  start (framecheck.py's program_start; 780 to 940 with the console's BIOS), the VDP1 register writes
   between the disc's two marks (reads of the SCU's VER around the init, interrupts masked between them), which must
   be the base state's six in order.
 - The clock: the samples of the native's --audio from frame 1380 to frame 1680, 300 fields of 352 by 240 after the
@@ -35,6 +38,9 @@ Where each part is read:
 The control changes the binary: its main is longer (nm -S), which is checked before any run is read.
 
     py sdk/tests/first_state.py <the SDK's build> [--keep <folder>] [--emulator ...] [--bios ...]
+
+--bios may be chevoz's own boot ROM for the checks (chevoz-bootrom.bin): the parts that fail then say what it leaves
+differently from the console's BIOS. The program's start needs janus (framecheck.py's find_janus).
 
 The build is the one the libraries were built in (its CMakeCache.txt gives the toolchain, the generator and the
 settings); the discs are built in a project of their own, in --keep's folder or a temporary one.
@@ -65,12 +71,13 @@ VDP1_MAP_H = SDK / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp" / "vdp1" /
 VDP2_MAP_H = SDK / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp" / "vdp2" / "map.h"
 DISCS = ("first_state", "first_state_control")
 
-# The runs: the dump's frame, after the program's start (near frame 855 for an SDK disc, sdk-discs-boot-frames) and
-# the init; the audio's second frame, 300 fields later; the --events window, which holds main's start.
+# The runs: the dump's frame, after the program's start (near frame 855 for an SDK disc on the console's BIOS,
+# sdk-discs-boot-frames; far sooner on chevoz's boot ROM) and the init; the audio's second frame, 300 fields later.
 FRAMES = 1380
 AUDIO_LATE_FRAMES = 1680
-EVENTS_FROM = 780
-EVENTS_TO = 940
+# The --events window, which holds main's start, in frames around the program's: who starts the program says when.
+EVENTS_BEFORE = 75
+EVENTS_AFTER = 85
 
 # The 352 family's field on its own clock, in --audio's samples (737.1).
 FIELD_SAMPLES_352 = AUDIO_HZ * FIELD_CYCLES_352 / CLOCK_352_HZ
@@ -233,7 +240,7 @@ def compare(dump, events, samples, expected, vdp2_names):
 	results.append(("color RAM", not diffs, "; ".join(diffs) or f"{len(data) // 2} words"))
 
 	if events is None:
-		results.append(("VDP1 registers", False, f"the marks aren't both in --events {EVENTS_FROM}-{EVENTS_TO}"))
+		results.append(("VDP1 registers", False, "the marks aren't both in --events' window"))
 	else:
 		ok = events == expected["vdp1_regs"]
 		shown = ", ".join(f"{o:02X}H {v:04X}" for o, v in events)
@@ -254,10 +261,16 @@ def run_disc(run, cue, out):
 	as (offset, value), None when a mark isn't in the window), and to AUDIO_LATE_FRAMES with the audio. Returns
 	(events, samples between the two)."""
 	out.mkdir(parents=True, exist_ok=True)
+	try:
+		start = framecheck.program_start(run, cue, out / "trace.txt")
+	except ValueError as e:
+		raise RuntimeError(str(e)) from e
+	events_from = max(0, start - EVENTS_BEFORE)
+	print(f"the program starts in frame {start}")
 	dump = out / "dump"
 	framecheck.outputs_clear(out / "frame.png", dump)
 	cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--png", str(out / "frame.png"), "--dump", str(dump),
-		"--audio", str(out / "early.wav"), f"--events={EVENTS_FROM}-{EVENTS_TO}"]
+		"--audio", str(out / "early.wav"), f"--events={events_from}-{start + EVENTS_AFTER}"]
 	access = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) m=([0-9a-f]+) mc=(\d+)")
 	marks, writes = 0, []
 	with open(out / "stderr.txt", "w", encoding="utf-8") as err:

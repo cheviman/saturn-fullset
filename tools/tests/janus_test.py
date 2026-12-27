@@ -357,6 +357,24 @@ def main():
 		check(r.returncode != 0 and b"no chevoz at" in r.stderr,
 			f"run --window with no chevoz: exit {r.returncode}: {r.stderr!r}")
 
+		# 11b. Where a program starts in a headless's --trace (#1017): after the IP.BIN's wait under the console's BIOS,
+		# and, under a boot ROM that runs no IP.BIN (cheviman/saturn-chevoz#335), in the first frame outside the ROM.
+		# The controls: a trace that stays in the ROM, and one that begins outside it, have no start.
+		for name, pcs, start in (
+				("after the IP.BIN", (0x00000200, 0x00000300, 0x06002004, 0x00000400, 0x06004010), 4),
+				("the IP.BIN after RAM code", (0x00000200, 0x06000900, 0x26002004, 0x06004010), 3),
+				("no IP.BIN, out of the ROM", (0x00000200, 0x00000300, 0x26004010, 0x06004020), 2),
+				("no IP.BIN, to low work RAM", (0x00000200, 0x00200000), 1),
+				("RAM code and no IP.BIN", (0x00000200, 0x06000900, 0x00000300, 0x06004010), None),
+				("ROM alone", (0x00000200, 0x00000300), None),
+				("no frame in the ROM", (0x06004010, 0x06004020), None)):
+			trace = work / "trace.txt"
+			trace.write_bytes("".join(f"f={f} m=0x{pc:08X} s=0x0\n" for f, pc in enumerate(pcs)).encode())
+			r = run(janus, "framecheck", "--program-start", str(trace))
+			want = (0, f"program {start}".encode()) if start is not None else (1, b"")
+			check((r.returncode, r.stdout.strip()) == want,
+				f"program-start, {name}: exit {r.returncode} {r.stdout!r} {r.stderr!r}")
+
 		# 12. The command line itself.
 		# --version: the tool's version and the SDK's (#737), as `janus 0.4.0, Janus SDK 0.1.0`.
 		tool, sdk = versions()
