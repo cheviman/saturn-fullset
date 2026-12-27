@@ -150,6 +150,7 @@ FRAMES = [
 	("fiber", "fiber/expected.json", []),
 	("fade", "fade/expected.json", []),
 	("menu", "menu/expected.json", ["--input", "sdk/samples/menu/input.json"]),
+	("wheel_force", "wheel_force/expected.json", ["--input", "sdk/samples/wheel_force/input.json"]),
 	("ember_tide", "ember_tide/check/expected.json", []),
 	("demo3d", "demo3d/check/expected.json", []),
 ]

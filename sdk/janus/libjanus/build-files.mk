@@ -273,6 +273,7 @@ LIB_SRCS+= \
 	scu/bus/cpu/smpc/smpc_rtc.c \
 	scu/bus/cpu/smpc/smpc_smc.c \
 	scu/bus/cpu/smpc/smpc_smem.c \
+	scu/bus/cpu/smpc/smpc_wheel_force.c \
 	\
 	scu/scu-internal.c \
 	scu/scu_init.c \
@@ -495,4 +496,5 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/cpu/smpc/smpc/:port.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:rtc.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:smem.h:janus/smpc/ \
+	./scu/bus/cpu/smpc/smpc/:wheel_force.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:smc.h:janus/smpc/
