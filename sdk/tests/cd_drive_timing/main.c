@@ -7,9 +7,12 @@
  *                     plays: the least, median and most of 64, in microseconds.
  *                  2. The time from a Play of one sector to CSCT, the same Play after pauses of 0.1 to 3 s, after Auth
  *                     Device, and from a pause at the data track's end back 1147 and 4139 sectors, in milliseconds.
+ *                  3. The times between SCDQ's sets (cheviman/saturn-chevoz#331): over 500 ms paused, 500 ms playing,
+ *                     and from a pause through a Play 2813 sectors ahead until it ends: how many, and the least and the
+ *                     most between two, in microseconds.
  *                  The disc holds a filler file so the data track is long enough. Interrupts are masked while a time is
  *                  taken.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
  *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
@@ -21,7 +24,7 @@
 
 #include <janus.h>
 
-#define VERSION			"cd_drive_timing 0.1.0"
+#define VERSION			"cd_drive_timing 0.2.0"
 
 // The host registers (spec/cdblock/interface.md 1).
 #define REG16(a)		(*(volatile uint16_t *)(a))
@@ -35,6 +38,7 @@
 #define HIRQ_ESEL		0x0040
 #define HIRQ_EHST		0x0080
 #define HIRQ_EFLS		0x0200
+#define HIRQ_SCDQ		0x0400
 
 // The FRT at phi/32, 26.874 MHz (NTSC, 320 modes): 26874100 / 32 ticks a second.
 #define TICKS_PER_S		839816UL
@@ -56,6 +60,14 @@ typedef struct spread {
 	uint32_t most;
 } spread_t;
 
+// SCDQ's sets: how many, and the least and most ticks between two.
+typedef struct scdq {
+	uint32_t count;
+	uint32_t least;
+	uint32_t most;
+} scdq_t;
+
+static scdq_t _scdq[3];
 static spread_t _latency[2][COMMANDS];
 static uint32_t _after_pause[PAUSES];
 static uint32_t _after_auth;
@@ -220,6 +232,40 @@ _latencies(uint32_t playing)
 	}
 }
 
+// SCDQ watched until `ms` pass, or until `bits` are set when they are not 0.
+static void
+_scdq_watch(scdq_t *out, uint32_t ms, uint16_t bits)
+{
+	const uint32_t from = _now();
+	const uint32_t limit = ms * TICKS_PER_MS;
+	uint32_t last = 0;
+
+	out->count = 0;
+	out->least = 0xFFFFFFFFUL;
+	out->most = 0;
+	_clear(HIRQ_SCDQ);
+	while ((_now() - from) < limit) {
+		if ((HIRQ & HIRQ_SCDQ) != 0) {
+			const uint32_t at = _now();
+
+			_clear(HIRQ_SCDQ);
+			if (out->count > 0) {
+				const uint32_t gap = at - last;
+
+				out->least = (gap < out->least) ? gap : out->least;
+				out->most = (gap > out->most) ? gap : out->most;
+			}
+			last = at;
+			out->count++;
+		}
+		if ((bits != 0) && ((HIRQ & bits) == bits)) {
+			break;
+		}
+	}
+	out->least = (out->count > 1) ? (uint32_t)(((uint64_t)out->least * 1000000) / TICKS_PER_S) : 0;
+	out->most = (uint32_t)(((uint64_t)out->most * 1000000) / TICKS_PER_S);
+}
+
 // The lead-out's FAD from the TOC (entry 101, its low 24 bits).
 static uint32_t
 _lead_out(void)
@@ -305,6 +351,20 @@ main(void)
 		}
 	}
 
+	_play_to_pause(PLAY_FAD, 1);
+	_pause(100);
+	_scdq_watch(&_scdq[0], 500, 0);
+	_buffer_empty();
+	_play(PLAY_FAD, PLAY_LONG);
+	_pause(200);
+	_scdq_watch(&_scdq[1], 500, 0);
+	_play_to_pause(PLAY_FAD, 1);
+	_pause(100);
+	_buffer_empty();
+	_clear(HIRQ_PEND);
+	_play(PLAY_FAD + 2813, 1);
+	_scdq_watch(&_scdq[2], 5000, HIRQ_PEND);
+
 	cpu_intc_mask_set(cpu_mask);
 	scu_ic_mask_set(scu_mask);
 
@@ -333,6 +393,14 @@ main(void)
 	_ms_row("end-1147 long", _from_end[0][1]);
 	_ms_row("end-4139 short", _from_end[1][0]);
 	_ms_row("end-4139 long", _from_end[1][1]);
+	for (uint32_t i = 0; i < 3; i++) {
+		static const char * const names[3] = { "SCDQ pause", "SCDQ play", "SCDQ seek" };
+
+		dbgio_printf("%-10s %3lu %6lu %6lu\n", names[i], (unsigned long)_scdq[i].count,
+		    (unsigned long)_scdq[i].least, (unsigned long)_scdq[i].most);
+		printf("cd_drive_timing: %s %lu %lu %lu\n", names[i], (unsigned long)_scdq[i].count,
+		    (unsigned long)_scdq[i].least, (unsigned long)_scdq[i].most);
+	}
 	printf("cd_drive_timing: done\n");
 	_screen_show();
 
