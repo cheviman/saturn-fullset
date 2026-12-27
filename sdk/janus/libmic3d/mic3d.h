@@ -89,7 +89,9 @@ __BEGIN_DECLS
  * field before it sends the list (vdp1_sync_draw_wait, #890), so a field is of
  * one list. A list the VDP1 can't draw in a field, with the time to send the
  * next one, still comes out mixed, and cut short besides: a program there keeps
- * its lists under a field
+ * its lists under a field. Measured on the native (tests/mic3d's mode 2, 320x448):
+ * with a list of over a field, 32 to 120 dots of each field on screen change with
+ * the moment the list is sent; with one of 84,000 cycles, none
  *
  * In that automatic interval the VDP1 draws the list in its VRAM again at
  * every change of frame buffers (PTMR 10B, ST-013-R3 4.3, p. 44), fetching it

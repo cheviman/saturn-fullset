@@ -17773,3 +17773,14 @@ other half's read (#348). Both found reading the code, neither seen on a console
   for the seek.
 - //? Bit 7 is the emulator's and Mednafen's, not measured on the console. A CD block that ignored it would play the track
   from its start, which is what a program got before.
+
+### What is left of the mixed lists in double-density interlace is lists of over a field (#890, 27-12-2026)
+
+- `mic3d_mode2` and `mic3d_mode2_split` show different dots while the camera moves (32 to 120 a field, fields 860 to 872),
+  with the same VDP1 VRAM at every field's end. In those fields the VDP1 never fetches the draw end: `vdp1_sync_draw_wait()`
+  reads CEF and BEF at 0, takes the list for one of over a field and doesn't wait, as it was made to, so the list goes in
+  while the VDP1 draws.
+- With the near floor out of both discs the list takes 73,634 to 83,809 cycles of a field's 449,202, and the two are the
+  same picture in the seven fields compared (859 to 871, one in two).
+- The discs keep their floor. Their check looks at the settled frame, whose list ends in its field (373,791 cycles), and
+  without it no disc would test a face cut by the near plane in that interlace.
