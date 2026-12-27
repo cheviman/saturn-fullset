@@ -6,9 +6,9 @@
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739). janus release is release.c's (#440), janus reload is reload.c's (#28), janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
  *                  and what it asks of the system host.c's (#43).
- *    Version:      0.11.0
+ *    Version:      0.11.1
  *    Created:      18-11-2026
- *    Modified:     27-12-2026 (0.11.0: run --mcp --port, console.c's, #900; log, #1080; 0.10.0: reload, #28), 26-12-2026 (0.9.0: release, release.c's, #440), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     27-12-2026 (0.11.1: run --mcp passes --files <project> to the headless, cheviman/saturn-chevoz#357), 27-12-2026 (0.11.0: run --mcp --port, console.c's, #900; log, #1080; 0.10.0: reload, #28), 26-12-2026 (0.9.0: release, release.c's, #440), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -1539,6 +1539,15 @@ static int cmd_run(const char *root, int argc, char **argv)
 		args[na++] = "--mcp";
 		args[na++] = "--bios";
 		args[na++] = emu.bios;
+		/* The files the tools' caller names are inside the project's folder. Without --files the headless takes its own
+		   current folder, which a client started elsewhere doesn't share (cheviman/saturn-chevoz#357). A folder that
+		   nobody named and that holds no project isn't the caller's to read. */
+		char *lists = str_join(project, "CMakeLists.txt");
+		if (have_project || (lists && path_exists(lists))) {
+			args[na++] = "--files";
+			args[na++] = (char *)project;
+		}
+		free(lists);
 	} else {
 		if (disc) {
 			cue = str_dup(disc);

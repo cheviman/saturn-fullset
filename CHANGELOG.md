@@ -642,6 +642,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **`janus run --mcp [<project>]` names the project's folder to the emulator** (cheviman/saturn-chevoz#357). A server
+  started outside that folder took no file of it.
 - **`sh2eb-elf.cmake` refuses a CMake made for MSYS or Cygwin** (#1098), which Git Bash may find before the native one. It said that
   the toolchain wasn't there; now it names the CMake that is running and the one that is needed, and how the build folder is
   used again.
