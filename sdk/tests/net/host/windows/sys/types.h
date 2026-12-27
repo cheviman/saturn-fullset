@@ -9,8 +9,14 @@
 
 #pragma once
 
+#ifdef __MINGW32__
+// MinGW has both, SSIZE_MAX in <limits.h>
+#include_next <sys/types.h>
+#include <limits.h>
+#else
 #include <stddef.h>
 #include <stdint.h>
 
 typedef intptr_t ssize_t;
 #define SSIZE_MAX INTPTR_MAX
+#endif
