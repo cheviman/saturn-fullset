@@ -599,6 +599,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes_shared/planes_shared.py build/sdk/tests/planes_shared
    ```
 
+   The test of two pictures converted into one tile set (`MAPS`, #1077), [`tests/map_pictures`](tests/map_pictures): two
+   of libgame2d's maps, a screen of hills and trees drawn apart, over one set. `map_pictures.py` checks every dot of the
+   frame against the PNGs (`make_pictures.py` draws them), the set's tiles against the different ones the pictures have,
+   and that VDP2 VRAM has those and no other. The control, an asset for each picture, must show the same frame with more
+   tiles in VRAM:
+
+   ```
+   py sdk/tests/map_pictures/map_pictures.py build/sdk/tests/map_pictures
+   ```
+
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
    a line, puts the cursor in a column and sends `ESC [ Ps K`, with Ps 0, 1, 2 or none, from column 0 and from
    others. `dbgio_erase.py` reads the cells back and works out the ones left from ECMA-48's EL (8.3.41): 0 erases
@@ -2067,7 +2077,8 @@ PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank inste
 and the palette words to copy into colour RAM, index 0 the transparent code (the palette sample shows both
 as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of 8x8 tiles (or 16x16 with
 `CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
-pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
+pattern names; `MAPS trees trees.png` adds another picture's map over the same set, a tile that both have kept once (#1077,
+libgame2d's `TILE_MAP_ASSET_NAMED`); `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
 each padded to the 8-dot width step and to 20H bytes, where a VDP1 character starts, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program

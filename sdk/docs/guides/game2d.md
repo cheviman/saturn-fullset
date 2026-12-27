@@ -123,6 +123,10 @@ levelDraw(int hero_x)
 }
 ```
 
+A second map drawn as a picture of its own can use the first one's tiles: `saturn_add_asset(mygame level.png FORMAT tile4
+MAPS trees trees.png)` makes one set for both, a tile that is in both pictures kept once, and
+`TILE_MAP_ASSET_NAMED(level, LEVEL, trees, TREES)` is the second map. `loadTileMap` then writes the tiles once.
+
 ## A sound
 
 The program has to carry the sound driver: `saturn_add_sound_driver(mygame)`, and then the WAV with `FORMAT pcm`.

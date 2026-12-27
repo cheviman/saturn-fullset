@@ -214,6 +214,10 @@
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
 #   	[PLANE 1x1|2x1|2x2]               # tile4, tile8: the map must fit in a plane of that many pages of 512x512 dots
 #   	                                  # (default: any size; libgame2d streams a map larger than its plane)
+#   	[MAPS <name> <picture>...]        # tile4, tile8: more pictures over the same tile set (#1077), each a map
+#   	                                  # <symbol>_<name>_map, for TILE_MAP_ASSET_NAMED
+#   	[MAP_LAYERS <name> <layer>...]    # LAYER and LEVEL of a map of MAPS
+#   	[MAP_LEVELS <name> <level>...]
 #   	[LAYER <name>]                    # a .tmj, .tmx or .ldtk (#691): that layer, visible or not (default: the visible
 #   	                                  # ones, as the editor draws them; objects: every object layer)
 #   	[LEVEL <name>]                    # a .ldtk with several levels: which one
@@ -263,6 +267,8 @@
 # the bank's colours in const uint16_t <symbol>_palette[]. tile4 and tile8 (#129) give the tiles in
 # const uint8_t <symbol>[<SYMBOL>_TILES * <SYMBOL>_TILE_SIZE], the map's two-word pattern names in
 # const uint32_t <symbol>_map[] and every bank in <symbol>_palette[<SYMBOL>_PALETTES * <SYMBOL>_COLORS];
+# with MAPS, a tile that is in several of the pictures is in the set once, and each other picture's pattern names are
+# <symbol>_<name>_map[], with <SYMBOL>_<NAME>_WIDTH, _HEIGHT, _MAP_WIDTH and _MAP_HEIGHT;
 # sprite4, sprite8 and sprite16 the frames, <SYMBOL>_FRAME_SIZE bytes each, and the bank (docs/decisions.md).
 # A map or a sprite can be the editor's own file (#691): a Tiled map (.tmj, .tmx), an LDtk project (.ldtk) or an Aseprite
 # sprite (.ase, .aseprite) is a picture to every format above, the tiles' flips in the pattern names, the sprite's frames

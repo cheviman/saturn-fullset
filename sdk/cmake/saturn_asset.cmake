@@ -2,9 +2,10 @@
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913)
-# Version:      0.9.0
+# Version:      0.10.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
+# Modified:     27-12-2026 (0.10.0: several pictures into one tile set, MAPS, #1077);
+#               24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
 #               24-12-2026 (0.8.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704);
 #               24-12-2026 (0.7.0: Tiled's, LDtk's and Aseprite's files, LAYER, LEVEL, HZ and PLANE, #691; ONLY, CACHE and ENCODING, #696);
 #               24-12-2026 (0.6.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.5.0: each asset in the list of the program's size, #692); 24-12-2026 (0.4.0: saturn_asset_file, a converted asset as a file for the disc, #913);
@@ -56,7 +57,7 @@ macro(_saturn_asset_use who)
 	endif()
 endmacro()
 
-# _options, satasset's
+# _options, satasset's, and _maps, the pictures MAPS names
 macro(_saturn_asset_options who)
 	# satasset's options; it refuses one its format doesn't take, so a wrong pairing fails the build.
 	set(_options "")
@@ -82,6 +83,36 @@ macro(_saturn_asset_options who)
 	if(arg_HZ)
 		list(APPEND _options --hz ${arg_HZ})
 	endif()
+	# The other pictures of a tile set (#1077), each with its own layer and level after it.
+	set(_maps "")
+	set(_map_names "")
+	foreach(_pairs IN ITEMS MAPS MAP_LAYERS MAP_LEVELS)
+		set(_left "${arg_${_pairs}}")
+		while(NOT _left STREQUAL "")
+			list(LENGTH _left _count)
+			if(_count LESS 2)
+				message(FATAL_ERROR "${who}: ${_pairs} takes pairs, a map's name and its picture, layer or level")
+			endif()
+			list(POP_FRONT _left _map _value)
+			if(_pairs STREQUAL "MAPS")
+				list(APPEND _map_names "${_map}")
+			elseif(NOT _map IN_LIST _map_names)
+				message(FATAL_ERROR "${who}: ${_pairs} names ${_map}, which isn't a map of MAPS")
+			endif()
+			set(_${_pairs}_${_map} "${_value}")
+		endwhile()
+	endforeach()
+	foreach(_map IN LISTS _map_names)
+		cmake_path(ABSOLUTE_PATH _MAPS_${_map} BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _picture)
+		list(APPEND _maps "${_picture}")
+		list(APPEND _options --map "${_map}" "${_picture}")
+		if(DEFINED _MAP_LAYERS_${_map})
+			list(APPEND _options --layer "${_MAP_LAYERS_${_map}}")
+		endif()
+		if(DEFINED _MAP_LEVELS_${_map})
+			list(APPEND _options --level "${_MAP_LEVELS_${_map}}")
+		endif()
+	endforeach()
 	if(arg_GLYPH)
 		list(APPEND _options --glyph ${arg_GLYPH})
 	endif()
@@ -171,7 +202,7 @@ endmacro()
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
 		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR"
-		"LANGUAGES;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
+		"LANGUAGES;MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -280,8 +311,8 @@ function(saturn_add_asset name source)
 	# converts the model again, as changing the OBJ does. A map's tile sets and their pictures, and an LDtk project's
 	# levels, are the same (#691).
 	set(_depfile "")
-	string(TOLOWER "${_src}" _lower)
-	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)$"
+	string(TOLOWER "${_src};${_maps}" _lower)
+	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)(;|$)"
 			AND NOT arg_FORMAT MATCHES "^(font|strings|pcm|qoa|song)$"))
 		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
 		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
@@ -301,7 +332,7 @@ function(saturn_add_asset name source)
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND ${_command}
-		DEPENDS "${_src}" ${_chars} ${_only} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
+		DEPENDS "${_src}" ${_maps} ${_chars} ${_only} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
 		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)
@@ -317,7 +348,7 @@ function(saturn_asset_file variable source)
 	set(_who "saturn_asset_file(${source})")
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
 		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;SYMBOL"
-		"SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
+		"MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
 	_saturn_asset_use("${_who}")
 	if(NOT arg_NAME OR NOT arg_FORMAT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
 		message(FATAL_ERROR "${_who}: it takes NAME <file>, FORMAT <format> (or USE) and saturn_add_asset's words for it, "
@@ -345,7 +376,7 @@ function(saturn_asset_file variable source)
 	endif()
 
 	_saturn_asset_options("${_who}")
-	set(_inputs "${_src}" ${_only})
+	set(_inputs "${_src}" ${_maps} ${_only})
 	foreach(_file IN ITEMS CHARS SOUNDFONT)
 		if(arg_${_file})
 			cmake_path(ABSOLUTE_PATH arg_${_file} BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
@@ -381,8 +412,8 @@ function(saturn_asset_file variable source)
 	set(_header "${_dir}/${arg_SYMBOL}.h")
 	set(_depfile "")
 	# As saturn_add_asset's: the files a model, a map or a project names.
-	string(TOLOWER "${_src}" _lower)
-	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)$" AND NOT arg_FORMAT MATCHES "^(font|pcm|song)$"))
+	string(TOLOWER "${_src};${_maps}" _lower)
+	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)(;|$)" AND NOT arg_FORMAT MATCHES "^(font|pcm|song)$"))
 		list(APPEND _options --depfile "${_out}.d")
 		set(_depfile DEPFILE "${_out}.d")
 	endif()

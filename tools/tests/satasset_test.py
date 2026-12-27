@@ -13,10 +13,11 @@ Description:  Test satasset against pixels this script writes: the C and header 
               any audio file into a QOA file, resampled and lowered (#50), in satasset_qoa.py; and a sound or a
               song's instruments at the lowest rate that keeps them (#974), in satasset_rate.py; the same data as
               a file for the disc (--disc, #913), in satasset_disc.py; and a tracker's
-              module into a song that sounds as libopenmpt plays it (#707), in satasset_module.py.
-Version:      0.9.0
+              module into a song that sounds as libopenmpt plays it (#707), in satasset_module.py. Several pictures into
+              one tile set (--map, #1077) are here, with the tile sets.
+Version:      0.10.0
 Created:      18-11-2026
-Modified:     24-12-2026 (#691: satasset_editors.py; #696: satasset_japanese.py; #707: satasset_module.py; #913: satasset_disc.py); 22-12-2026 (#974: satasset_rate.py); 02-12-2026 (#352: frames on 20H bytes)
+Modified:     27-12-2026 (#1077: --map); 24-12-2026 (#691: satasset_editors.py; #696: satasset_japanese.py; #707: satasset_module.py; #913: satasset_disc.py); 22-12-2026 (#974: satasset_rate.py); 02-12-2026 (#352: frames on 20H bytes)
 Author:       Sebastian Toyos
 
 Why the reference is this script's own pixels: the PNGs are written here, so the words and indices they must
@@ -190,9 +191,17 @@ def pack(values, bpp):
 
 
 def tile_set(rows, bpp, side, flip):
+	"""The tile set of one picture: (tiles as index grids, map of pattern names, palette words), or None when it cannot be
+	written."""
+	model = tile_sets([rows], bpp, side, flip)
+	return model and (model[0], model[1][0], model[2])
+
+
+def tile_sets(pictures, bpp, side, flip):
 	"""
-	The tile set the spec (docs/decisions.md, #129) gives for a picture, worked out here from its pixels:
-	(tiles as index grids, map of pattern names, palette words), or None when it cannot be written.
+	The tile set the spec (docs/decisions.md, #129) gives for some pictures, one after another (#1077), worked out here
+	from their pixels: (tiles as index grids, each picture's map of pattern names, palette words), or None when it cannot
+	be written.
 
 	Tiles are visited left to right, top to bottom, and each one's pixels row by row. A tile takes the first
 	bank its opaque colours fit in with the bank's (colours - 1 at most, index 0 the transparent code), else a
@@ -204,11 +213,13 @@ def tile_set(rows, bpp, side, flip):
 	units = colors // PND_PALETTE_COLORS
 	most_banks = (PND_PALETTE_MAX + 1) // units
 	chars = side * side * bpp // 8 // PND_CHAR_BYTES
-	if len(rows) % side or len(rows[0]) % side:
+	if any(len(rows) % side or len(rows[0]) % side for rows in pictures):
 		return None
-	banks, tiles, pnds = [], [], []
-	for ty in range(0, len(rows), side):
-		for tx in range(0, len(rows[0]), side):
+	banks, tiles, maps = [], [], []
+	for rows in pictures:
+		pnds = []
+		maps.append(pnds)
+		for ty, tx in ((ty, tx) for ty in range(0, len(rows), side) for tx in range(0, len(rows[0]), side)):
 			words = [word(*rows[ty + y][tx + x]) for y in range(side) for x in range(side)]
 			seen = []
 			for w in words:
@@ -243,7 +254,7 @@ def tile_set(rows, bpp, side, flip):
 	palette = []
 	for bank in banks:
 		palette += [0x0000] + bank + [0x0000] * (colors - 1 - len(bank))
-	return tiles, pnds, palette
+	return tiles, maps, palette
 
 
 def tile_bytes(grid, side, bpp):
@@ -256,27 +267,36 @@ def tile_bytes(grid, side, bpp):
 	return out
 
 
-def expected_tiles(fmt, name, symbol, rows, side=CELL_SIDE, flip=True):
+def expected_tiles(fmt, name, symbol, rows, side=CELL_SIDE, flip=True, others=()):
+	"""others: (name, file, rows) of each --map (#1077)."""
 	upper = symbol.upper()
 	bpp = TILE_BPP[fmt]
 	colors = 1 << bpp
-	tiles, pnds, palette = tile_set(rows, bpp, side, flip)
+	tiles, maps, palette = tile_sets([rows] + [o[2] for o in others], bpp, side, flip)
+	pnds = maps[0]
 	data = [v for grid in tiles for v in tile_bytes(grid, side, bpp)]
-	gen = GENERATED.format(name=name, fmt=fmt)
+	gen = GENERATED.format(name=" and ".join([name] + [o[1] for o in others]), fmt=fmt)
+	more = [(f"{symbol}_{o[0]}_map", f"{upper}_{o[0].upper()}", o[2]) for o in others]
+	lengths = [f"{u}_MAP_WIDTH * {u}_MAP_HEIGHT" for _, u, _ in more]
 	h = (gen + f"#ifndef SATASSET_{upper}_H\n#define SATASSET_{upper}_H\n\n#include <stdint.h>\n\n"
 		f"#define {upper}_WIDTH {len(rows[0])}\n#define {upper}_HEIGHT {len(rows)}\n"
 		f"#define {upper}_BPP {bpp}\n#define {upper}_COLORS {colors}\n"
 		f"#define {upper}_TILE_SIDE {side}\n#define {upper}_TILE_SIZE {side * side * bpp // 8}\n"
 		f"#define {upper}_TILES {len(tiles)}\n#define {upper}_PALETTES {len(palette) // colors}\n"
-		f"#define {upper}_MAP_WIDTH {len(rows[0]) // side}\n#define {upper}_MAP_HEIGHT {len(rows) // side}\n\n"
-		f"extern const uint8_t {symbol}[{upper}_TILES * {upper}_TILE_SIZE];\n"
+		f"#define {upper}_MAP_WIDTH {len(rows[0]) // side}\n#define {upper}_MAP_HEIGHT {len(rows) // side}\n"
+		+ "".join(f"#define {u}_WIDTH {len(r[0])}\n#define {u}_HEIGHT {len(r)}\n#define {u}_MAP_WIDTH {len(r[0]) // side}\n"
+			f"#define {u}_MAP_HEIGHT {len(r) // side}\n" for _, u, r in more)
+		+ f"\nextern const uint8_t {symbol}[{upper}_TILES * {upper}_TILE_SIZE];\n"
 		f"extern const uint32_t {symbol}_map[{upper}_MAP_WIDTH * {upper}_MAP_HEIGHT];\n"
-		f"extern const uint16_t {symbol}_palette[{upper}_PALETTES * {upper}_COLORS];\n\n#endif\n")
+		f"extern const uint16_t {symbol}_palette[{upper}_PALETTES * {upper}_COLORS];\n"
+		+ "".join(f"extern const uint32_t {m[0]}[{length}];\n" for m, length in zip(more, lengths)) + "\n#endif\n")
 	c = (gen + f"#include \"{symbol}.h\"\n\n"
 		+ array("uint8_t", symbol, f"{upper}_TILES * {upper}_TILE_SIZE", ["0x%02X" % v for v in data]) + "\n"
 		+ array("uint32_t", symbol + "_map", f"{upper}_MAP_WIDTH * {upper}_MAP_HEIGHT", ["0x%08X" % v for v in pnds])
 		+ "\n" + array("uint16_t", symbol + "_palette", f"{upper}_PALETTES * {upper}_COLORS",
-			["0x%04X" % v for v in palette]))
+			["0x%04X" % v for v in palette])
+		+ "".join("\n" + array("uint32_t", m[0], length, ["0x%08X" % v for v in names])
+			for m, length, names in zip(more, lengths, maps[1:])))
 	return c, h
 
 
@@ -607,14 +627,17 @@ def main():
 			if r.returncode != code:
 				fails.append(f"{what}: exit {r.returncode}, expected {code}")
 
-		def tiles(fmt, symbol, rows, side=CELL_SIDE, flip=True):
+		def tiles(fmt, symbol, rows, side=CELL_SIDE, flip=True, others=()):
 			options = (["--cell", str(side)] if side != CELL_SIDE else []) + ([] if flip else ["--no-flip"])
 			write_png(os.path.join(tmp, symbol + ".png"), rows)
+			for name, file, other in others:
+				write_png(os.path.join(tmp, file), other)
+				options += ["--map", name, file]
 			r = run(fmt, symbol + ".png", symbol + ".c", symbol + ".h", symbol, *options)
 			if r.returncode:
 				fails.append(f"{symbol} ({fmt}): exit {r.returncode}: {r.stderr.strip()}")
 				return
-			want = expected_tiles(fmt, symbol + ".png", symbol, rows, side, flip)
+			want = expected_tiles(fmt, symbol + ".png", symbol, rows, side, flip, others)
 			for ext, text in zip((".c", ".h"), want):
 				with open(os.path.join(tmp, symbol + ext), "rb") as f:
 					got = f.read().decode()
@@ -656,6 +679,43 @@ def main():
 			fails.append("this test's own 16x16 tile set is wrong: " + repr(model and model[1]))
 		tiles("tile4", "big4", known16, side=16)
 		tiles("tile8", "big8", known16, side=16)
+		# Several pictures into one set (#1077). A second one of B flipped, C and a tile D of its own: B's and C's are the
+		# first one's, so the set is the first's with D after it, and the first's map is what it is alone.
+		CD = [[W if x > y else K for x in range(8)] for y in range(8)]
+		near = picture([[hflip(CB), CC], [CD, CA], [CD, vflip(CD)]], 8)
+		alone = tile_set(known, 4, 8, True)
+		model = tile_sets([known, near], 4, 8, True)
+		if (model is None or model[0][:3] != alone[0] or len(model[0]) != 4 or model[1][0] != alone[1]
+				or model[1][1] != [PND_HFLIP | 1, 2, 3, 0, 3, PND_VFLIP | 3]):
+			fails.append("this test's own set of two pictures is wrong: " + repr(model and (len(model[0]), model[1])))
+		tiles("tile4", "pair4", known, others=[("near", "near4.png", near)])
+		tiles("tile8", "pair8", known, others=[("near", "near8.png", near), ("Far_2", "far8.png", changed)])
+		tiles("tile4", "pairplain", known, flip=False, others=[("near", "nearplain.png", near)])
+		tiles("tile4", "pairbig", known16, side=16, others=[("near", "nearbig.png", picture([[big]], 16))])
+		# The names it makes are its own, and every picture is held to the limits, the second named in the message.
+		for what, name in (("a map called map", "Map"), ("a map with a '-'", "a-b"), ("a map with no name", "")):
+			refused("tile4", known, "--map: " + what, "--map", name, "near4.png", code=2)
+		refused("tile4", known, "two maps with one name", "--map", "near", "near4.png", "--map", "NEAR", "near4.png", code=2)
+		refused("pal4", known, "--map on pal4", "--map", "near", "near4.png", code=2)
+		refused("tile4", known, "--map with no picture", "--map", "near", code=2)
+		write_png(os.path.join(tmp, "over4.png"), cell(opaque(0, 16)))
+		write_png(os.path.join(tmp, "wide.png"), [[R] * 520] * 8)
+		for file, options in (("over4.png", ()), ("wide.png", ("--plane", "1x1"))):
+			r = run("tile4", "known4.png", "x.c", "x.h", "x", "--map", "near", file, *options)
+			if r.returncode != 1 or file not in r.stderr:
+				fails.append(f"--map {file}: exit {r.returncode}, {r.stderr.strip()}")
+		# --disc puts the other map after the rest: the same bytes as the C's.
+		r = run("--disc", "tile4", "known4.png", "pair.bin", "pair.h", "pair", "--map", "near", "near4.png")
+		data, words = model[0], [v for m in (model[1][0], model[2], model[1][1]) for v in m]
+		sizes = (len(model[1][0]), len(model[2]))
+		want = (bytes(v for grid in data for v in tile_bytes(grid, 8, 4)) + struct.pack(f">{sizes[0]}I", *words[:sizes[0]])
+			+ struct.pack(f">{sizes[1]}H", *words[sizes[0]:sum(sizes)]) + struct.pack(">6I", *words[sum(sizes):]))
+		with open(os.path.join(tmp, "pair.bin"), "rb") as f:
+			if r.returncode or f.read() != want:
+				fails.append(f"--disc with --map: exit {r.returncode}, or not the arrays' bytes")
+		with open(os.path.join(tmp, "pair.h"), encoding="utf-8") as f:
+			if f"#define PAIR_NEAR_MAP_OFFSET {len(want) - 24}\n" not in f.read():
+				fails.append("--disc with --map: the header doesn't say where the other map is")
 		# Banks: two cells of 15 colours each, none shared, take two 16-colour banks; the second draws the first
 		# one's pattern in its own colours, so it is the first tile with palette 1.
 		first = cell(opaque(0, 15))
