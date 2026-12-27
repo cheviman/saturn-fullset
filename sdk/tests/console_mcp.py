@@ -255,7 +255,8 @@ def console(args, run, cue):
 	finally:
 		# janus is the one on the line from here on.
 		server.link.close()
-	return server, Client([str(args.janus), "run", "--mcp", "--port", "tcp:%d" % server.port, "--speed", str(BOOT_SPEED)])
+	return server, Client([str(args.janus), "run", "--mcp", "--port", "tcp:%d" % server.port, "--speed", str(BOOT_SPEED),
+		"--files", str(args.build.resolve())])
 
 
 def only_said(client, tools, stub):

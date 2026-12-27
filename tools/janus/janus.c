@@ -1441,14 +1441,14 @@ out:
    --gdb: the disc held before its first frame for gdb on 127.0.0.1:<port> (0: the system picks one; the headless says
    which on stderr, "GDB: listening on 127.0.0.1:<port>"). --mcp: the headless's MCP server on stdin and stdout, the
    machine loaded by its tools. --window: the disc in chevoz's window, with the same BIOS, until the window is closed
-   (#739). --mcp --port <port> [--speed <bits/s>] [--wait <seconds>]: the MCP server of a console on the PC link
-   (console.c, #900), with no emulator. */
+   (#739). --mcp --port <port> [--speed <bits/s>] [--wait <seconds>] [--files <folder>]: the MCP server of a console on the PC
+   link (console.c, #900), with no emulator; the files its caller names are inside --files, or the project's folder. */
 static int cmd_run(const char *root, int argc, char **argv)
 {
 	const char *project = ".", *config = NULL, *disc = NULL, *frames = RUN_FRAMES_DEFAULT, *png = NULL, *gdb = NULL;
 	const char *input = NULL;
 	const char *preset = RUN_PRESET_DEFAULT;
-	const char *port = NULL;
+	const char *port = NULL, *files = NULL;
 	unsigned long speed = LINK_SPEED_DEFAULT, wait_s = LINK_WAIT_DEFAULT;
 	int mcp = 0, window = 0, have_project = 0, frames_given = 0, line_given = 0;
 	for (int i = 2; i < argc; i++) {
@@ -1459,10 +1459,12 @@ static int cmd_run(const char *root, int argc, char **argv)
 			window = 1;
 		} else if (strcmp(a, "--config") == 0 || strcmp(a, "--disc") == 0 || strcmp(a, "--frames") == 0
 			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0
-			|| strcmp(a, "--input") == 0 || strcmp(a, "--port") == 0 || strcmp(a, "--speed") == 0 || strcmp(a, "--wait") == 0) {
+			|| strcmp(a, "--input") == 0 || strcmp(a, "--port") == 0 || strcmp(a, "--speed") == 0 || strcmp(a, "--wait") == 0
+			|| strcmp(a, "--files") == 0) {
 			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a value\n", a); return 2; }
 			const char *v = argv[++i];
 			if (strcmp(a, "--config") == 0) config = v;
+			else if (strcmp(a, "--files") == 0) files = v;
 			else if (strcmp(a, "--disc") == 0) disc = v;
 			else if (strcmp(a, "--frames") == 0) { frames = v; frames_given = 1; }
 			else if (strcmp(a, "--png") == 0) png = v;
@@ -1489,8 +1491,8 @@ static int cmd_run(const char *root, int argc, char **argv)
 		fprintf(stderr, "janus: run takes one of --gdb, --mcp and --window\n");
 		return 2;
 	}
-	if ((port && !mcp) || (line_given && !port)) {
-		fprintf(stderr, "janus: --port is --mcp's, and --speed and --wait are --port's\n");
+	if ((port && !mcp) || ((line_given || files) && !port)) {
+		fprintf(stderr, "janus: --port is --mcp's, and --speed, --wait and --files are --port's\n");
 		return 2;
 	}
 	if (port) {
@@ -1499,7 +1501,13 @@ static int cmd_run(const char *root, int argc, char **argv)
 			return 2;
 		}
 		int pinned = 2;
-		return run_pinned(root, project, argc, argv, &pinned) ? pinned : console_mcp(port, speed, wait_s);
+		if (run_pinned(root, project, argc, argv, &pinned)) return pinned;
+		if (files && !path_is_dir(files)) { fprintf(stderr, "janus: --files %s: no such folder\n", files); return 2; }
+		/* Started anywhere else (a home folder), the current folder isn't the caller's to read. */
+		char *lists = str_join(project, "CMakeLists.txt");
+		if (!files && lists && path_exists(lists)) files = project;
+		free(lists);
+		return console_mcp(port, speed, wait_s, files);
 	}
 	/* The window runs until it is closed and shows every frame: a count of frames and a png are the plain run's. */
 	if (window && (frames_given || png)) {
@@ -1627,7 +1635,7 @@ static void print_usage(FILE *f)
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]] | --program-start <trace>\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
-	fprintf(f, "       janus run --mcp --port <port> [--speed <bits/s>] [--wait <seconds>]\n");
+	fprintf(f, "       janus run --mcp --port <port> [--speed <bits/s>] [--wait <seconds>] [--files <folder>]\n");
 	fprintf(f, "       janus reload [<project folder>] [--preset <name> | --build <folder>] [--program <name>]\n");
 	fprintf(f, "                    --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");
 	fprintf(f, "       janus log --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");

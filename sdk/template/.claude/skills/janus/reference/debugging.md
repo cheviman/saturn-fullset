@@ -61,7 +61,8 @@ user before the first time: it is their machine, and a write or a stop shows on 
 The tools have the same names and answers, so the same question goes to both and the difference is the finding. What a
 console can't do answers an error that says why. Stopping the program (`pause`, `add_breakpoint`, `registers`, `step`)
 needs gdb's stub started by it (`pc_link_gdb_start()`). Registers of the chips aren't read: a read changes some, and the
-answer names which. `screenshot` gives the VDP1's frame buffer as bytes and not the picture: ask the user what the
+answer names which. The files you name (`load`, `elf`, `screenshot`'s `file`, a new `.bin`) have to be inside the project's
+folder. `screenshot` gives the VDP1's frame buffer as bytes and not the picture: ask the user what the
 television shows. `read_memory` goes at 5 KB a second.
 
 ## Addresses come from the toolchain

@@ -3,9 +3,9 @@
  *    Description:  What the SDK's command line asks of the operating system: files and folders by UTF-8 paths, the
  *                  folder Janus is installed in, and a program run as a child (#43). Used by janus.c, update.c,
  *                  project.c and launcher.c.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     27-12-2026 (0.2.0: write_new_file, path_within, #900), 24-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -50,6 +50,14 @@ int make_executable(const char *path);
 /* Writes a small file so that a reader finds the old text or the new, never a part: a file beside it, then renamed
    over it. 0, or -1 with the old file as it was. */
 int write_file_whole(const char *path, const void *data, size_t size);
+/* A new file, never one that is there nor through a link: 0, 1 when something has that name, -1 when it can't be
+   written, and then nothing is left. */
+int write_new_file(const char *path, const void *data, size_t size);
+/* The path of a file inside folder, for a path given by somebody who isn't trusted (an agent, #900): relative to folder,
+   or absolute and under it. malloc'd; NULL with the reason in why, for one that leaves the folder, one with "..", a link on
+   the way or at its end, a network or device path, and a name Windows reads as something else (a device's, a file's stream,
+   one that ends in a dot or a space), the same on every platform. The file itself may not be there; its folder must be. */
+char *path_within(const char *folder, const char *path, const char **why);
 /* Renames <from> over <to>, a file: at every moment <to> is one of the two. */
 int replace_file(const char *from, const char *to);
 /* Renames a folder; <to> must not be there. Windows refuses while another program (an antivirus) holds a file of it
