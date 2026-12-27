@@ -6,6 +6,7 @@
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *                  09-12-2026 (#583: the master's VCRB by its claim, as the start's description leaves it)
+ *                  27-12-2026 (#1076: the master's SCI taken by the PC link)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU has its own SCI and its own FIFO here, and only that CPU touches them, so the two need no lock
@@ -94,10 +95,20 @@ typedef struct fifo {
 // By cpu_which_t.
 static fifo_t _fifos[2];
 
+// The master's SCI is the PC link's (kernel/link/pc_link.c, #1076): a line or a character of stdout would land in the
+// middle of an answer. They are discarded and not counted, as with TE at 0. Only the master reads and writes it.
+static bool _taken;
+
 static fifo_t *
 _fifo_get(void)
 {
 	return &_fifos[cpu_dual_executor_get()];
+}
+
+static bool
+_taken_get(void)
+{
+	return (_taken && (cpu_dual_executor_get() == CPU_MASTER));
 }
 
 static bool
@@ -301,7 +312,7 @@ __cpu_sci_tx_line_put(const char *line, uint32_t length)
 
 	// With TE at 0, the program silenced its SCI, as stdout's characters are: there is no line to fill the FIFO
 	// for, and no transfer to TSR to ask for TXI.
-	if ((cpu_ioregs->scr & SCR_TE) != 0) {
+	if (((cpu_ioregs->scr & SCR_TE) != 0) && !_taken_get()) {
 		fifo_t * const fifo = _fifo_get();
 
 		char overflow[OVERFLOW_SIZE];
@@ -333,6 +344,10 @@ void __used
 __cpu_sci_tx_char_put(char ch)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	if (_taken_get()) {
+		return;
+	}
 
 	while (true) {
 		// TDRE is waited for at the caller's level (a character is about a millisecond) and read again at level
@@ -386,6 +401,19 @@ __cpu_sci_tx_flush(void)
 	}
 
 	(void)_ssr_wait(SSR_TEND);
+}
+
+void
+__cpu_sci_tx_take(void)
+{
+	__cpu_sci_tx_flush();
+	_taken = true;
+}
+
+void
+__cpu_sci_tx_give(void)
+{
+	_taken = false;
 }
 
 void

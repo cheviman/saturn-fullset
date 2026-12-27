@@ -160,6 +160,10 @@ extern void __cpu_sci_tx_flush(void);
  * the last character has left. It may be called again for more text, and it gives up on an SCI whose clock doesn't
  * run, so the caller always goes on to the screen */
 extern void __cpu_sci_tx_crash_puts(const char *text);
+/* The master's SCI for the PC link alone (kernel/link/pc_link.c, #1076), after what the FIFO holds has left: from take to
+ * give the master's lines and characters are discarded. A crash's text still goes out. From the master only */
+extern void __cpu_sci_tx_take(void);
+extern void __cpu_sci_tx_give(void);
 
 /* The user break controller of the CPU that calls it: its stack guard on channel A (cpu_ubc.c, #194) */
 extern void __cpu_ubc_init(void);

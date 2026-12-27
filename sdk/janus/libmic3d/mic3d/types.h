@@ -438,7 +438,7 @@ typedef struct mesh_fixed {
 } mesh_fixed_t;
 
 /** The vectors a program gives the calls that work out a frame of a model of
- * its own making: satasset writes the number as <SYMBOL>_VECTORS. */
+ * its own making: satasset writes the number as `<SYMBOL>_VECTORS`. */
 #define MESH_FRAMES_VECTORS(points, polygons) (((points) * 2) + (polygons))
 
 /** The unit of a model's margin between two levels (mesh_levels_t): 256ths of a
