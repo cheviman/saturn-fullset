@@ -8,8 +8,10 @@
  *                  cache-through partition and the associative purge's write; 0.2.1 joins the two 0.2.0s. 0.3.0
  *                  (cheviman/saturn-chevoz#78, #186-#190, #192, #193, #210) adds the CD block's, the SCSP's and the
  *                  other registers, backup RAM (read only), low work RAM with the cache off, the writes spaced 48
- *                  NOPs, more pairs of both SH-2 and the SCU DMA.
- *    Version:      0.3.0
+ *                  NOPs, more pairs of both SH-2 and the SCU DMA. 0.3.1 (cheviman/saturn-chevoz#192, #193) adds the
+ *                  start spread's page: the rows that move with where a run starts, from a fixed beam point, their
+ *                  least, median and most beside the figure measured as 0.2.1 did.
+ *    Version:      0.3.1
  *    Created:      27-11-2026
  *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
@@ -30,11 +32,11 @@
 // AT() takes numbers only, as it stringifies them: a computed row goes through the escape's own format, the row
 // its first argument.
 #define ROW_AT			"\x1b[%lu;1H"
-#define VERSION			"bus_timing 0.3.0"
+#define VERSION			"bus_timing 0.3.1"
 
 // 480 fields is 8 s at 60 Hz, long enough to read a page.
 #define PAGE_FIELDS		480
-#define PAGES			9
+#define PAGES			10
 
 // The FRT at phi/8: one tick per 8 CPU cycles (bus_timing_test.h's formula).
 #define FRT_CYCLES_PER_TICK	8
@@ -161,6 +163,19 @@ static const struct bt_dual _duals[BT_DUAL_COUNT] = {
 static uint32_t _buffer[BT_K_ACCESSES * 4] __aligned(16);
 
 static uint32_t _ticks[BT_CASE_COUNT][2];
+// The first start's ticks of each case, no delay before it: what 0.2.1 measured.
+static uint32_t _first_start[BT_CASE_COUNT][2];
+
+// The rows the start spread's page repeats: those whose figure moves with where the run starts (on chevoz, with the
+// build and the boot), and the other two display-on rows.
+#define SPREAD_ROWS		7
+
+static const uint8_t _spread_cases[SPREAD_ROWS] = {
+	BT_CASE_HWRAM_WLS, BT_CASE_LWRAM_WLS, BT_CASE_SOUND_RAM_WLS, BT_CASE_VDP2_VRAM_ON_WL,
+	BT_CASE_VDP2_VRAM_B1_RL, BT_CASE_VDP2_VRAM_ON_RL, BT_CASE_VDP2_VRAM_B1_WL
+};
+// Least, median and most of the starts' 2N - N.
+static uint32_t _spread[SPREAD_ROWS][3][2];
 
 // The mailbox is __uncached (cache-through partition) so both CPUs see each other's writes without invalidation.
 static volatile struct {
@@ -303,6 +318,33 @@ _timed(uint8_t kernel, volatile void *addr, uint32_t iterations, uint32_t value)
 
 #define BT_STARTS		8
 
+static uint32_t
+_case_of(uint8_t kernel, uint8_t area)
+{
+	for (uint32_t k = 0; k < BT_CASE_COUNT; k++) {
+		if ((_cases[k].kernel == kernel) && (_cases[k].area == area)) {
+			return k;
+		}
+	}
+
+	return 0;
+}
+
+// The pairs of ticks kept in the order of their difference.
+static void
+_sorted_add(uint32_t *n, uint32_t *n2, uint32_t count, uint32_t first, uint32_t second)
+{
+	uint32_t at = count;
+
+	while ((at > 0) && ((n2[at - 1] - n[at - 1]) > (second - first))) {
+		n[at] = n[at - 1];
+		n2[at] = n2[at - 1];
+		at--;
+	}
+	n[at] = first;
+	n2[at] = second;
+}
+
 // N and 2N iterations; the difference cancels the call and the counter's own cycles (bus_timing_test.h).
 static void
 _measure_pair(uint8_t kernel, uint8_t area, volatile uint32_t ticks[2])
@@ -329,20 +371,50 @@ _measure_pair(uint8_t kernel, uint8_t area, volatile uint32_t ticks[2])
 		const uint32_t first = _timed(kernel, _area_addr(area), BT_ITERATIONS, _area_value(area));
 		const uint32_t second = _timed(kernel, _area_addr(area), 2 * BT_ITERATIONS, _area_value(area));
 
-		// Kept in the order of their difference.
-		uint32_t at = s;
+		if (s == 0) {
+			volatile uint32_t * const kept = _first_start[_case_of(kernel, area)];
 
-		while ((at > 0) && ((n2[at - 1] - n[at - 1]) > (second - first))) {
-			n[at] = n[at - 1];
-			n2[at] = n2[at - 1];
-			at--;
+			kept[0] = first;
+			kept[1] = second;
 		}
-		n[at] = first;
-		n2[at] = second;
+		_sorted_add(n, n2, s, first, second);
 	}
 
 	ticks[0] = n[starts / 2];
 	ticks[1] = n2[starts / 2];
+}
+
+// Each row again, every run of it started the same way after V-Blank-OUT (the display on), BT_STARTS starts with the
+// same delays as the spaced rows' median.
+static void
+_spread_run(void)
+{
+	for (uint32_t r = 0; r < SPREAD_ROWS; r++) {
+		const uint8_t kernel = _cases[_spread_cases[r]].kernel;
+		const uint8_t area = _cases[_spread_cases[r]].area;
+		uint32_t n[BT_STARTS];
+		uint32_t n2[BT_STARTS];
+
+		for (uint32_t s = 0; s < BT_STARTS; s++) {
+			uint32_t ticks[2];
+
+			for (uint32_t i = 0; i < 2; i++) {
+				vdp2_tvmd_vblank_in_next_wait(1);
+				vdp2_tvmd_vblank_out_wait();
+				for (volatile uint32_t d = 0; d < s * 7; d++) {
+				}
+				ticks[i] = _timed(kernel, _area_addr(area), (i + 1) * BT_ITERATIONS, _area_value(area));
+			}
+			_sorted_add(n, n2, s, ticks[0], ticks[1]);
+		}
+
+		const uint32_t at[3] = { 0, BT_STARTS / 2, BT_STARTS - 1 };
+
+		for (uint32_t i = 0; i < 3; i++) {
+			_spread[r][i][0] = n[at[i]];
+			_spread[r][i][1] = n2[at[i]];
+		}
+	}
 }
 
 // ---------- The slave ----------
@@ -763,6 +835,7 @@ _run(void)
 	_dma_run_all();
 
 	_display_wait(true);
+	_spread_run();
 	dbgio_printf(AT(5, 1) "CD block registers and data port...");
 	_screen_show();
 	_display_wait(false);
@@ -1239,6 +1312,47 @@ _page_dma_bus(uint32_t first, uint32_t count)
 	    (unsigned long)_dma_free_ticks[1], (unsigned long)_dma_free_rounds[1]);
 }
 
+static void
+_page_spread(void)
+{
+	static const char * const names[SPREAD_ROWS] = {
+		"HW_WLS", "LW_WLS", "SND_WLS", "ON_WL", "B1_RL", "ON_RL", "B1_WL"
+	};
+
+	dbgio_printf(CLEAR AT(1, 1) VERSION);
+	dbgio_printf(AT(2, 1) "start spread, cycles an access");
+	dbgio_printf(AT(4, 1) "row        0.2.1  least median   most");
+
+	for (uint32_t r = 0; r < SPREAD_ROWS; r++) {
+		const uint32_t k = _spread_cases[r];
+		const uint8_t kernel = _cases[k].kernel;
+
+		dbgio_printf(ROW_AT "%-8s", (unsigned long)(5 + r), names[r]);
+		_print_x100(_per_access_x100(kernel, _first_start[k][0], _first_start[k][1]));
+		for (uint32_t i = 0; i < 3; i++) {
+			_print_x100(_per_access_x100(kernel, _spread[r][i][0], _spread[r][i][1]));
+		}
+	}
+
+	dbgio_printf(AT(14, 1) "0.2.1: one start, in the disc's order");
+	dbgio_printf(AT(15, 1) "others: %u starts after V-Blank-OUT", BT_STARTS);
+}
+
+static void
+_print_spread(void)
+{
+	for (uint32_t r = 0; r < SPREAD_ROWS; r++) {
+		const uint32_t k = _spread_cases[r];
+		const uint8_t kernel = _cases[k].kernel;
+
+		printf("bus_timing: spread %s %ld %ld %ld %ld\n", _cases[k].name,
+		    (long)_per_access_x100(kernel, _first_start[k][0], _first_start[k][1]),
+		    (long)_per_access_x100(kernel, _spread[r][0][0], _spread[r][0][1]),
+		    (long)_per_access_x100(kernel, _spread[r][1][0], _spread[r][1][1]),
+		    (long)_per_access_x100(kernel, _spread[r][2][0], _spread[r][2][1]));
+	}
+}
+
 // ---------- Entry ----------
 
 void
@@ -1257,6 +1371,7 @@ main(void)
 
 	_run();
 	_record();
+	_print_spread();
 	_print_stdout();
 
 	// Show the pages forever, 8 s each.
@@ -1288,6 +1403,9 @@ main(void)
 			break;
 		case 8:
 			_page_dma_bus(14, 14);
+			break;
+		case 9:
+			_page_spread();
 			break;
 		}
 		dbgio_printf(AT(27, 1) "complete! page %lu of %lu", (unsigned long)(page + 1), (unsigned long)PAGES);
