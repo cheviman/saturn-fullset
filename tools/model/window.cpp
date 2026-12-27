@@ -1617,6 +1617,9 @@ namespace satmodel
 			std::string what = input;
 			const bool ctrl = what.compare(0, 5, "ctrl+") == 0 || what.compare(0, 5, "Ctrl+") == 0;
 			if(ctrl) what = what.substr(5);
+			// ImGui trades Ctrl and Cmd as they come in on macOS, where Cmd is the shortcuts' key: with Ctrl sent there nothing is saved, and
+			// a click with it is the right button's.
+			const ImGuiKey modifier = io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl;
 			if(what.compare(0, 5, "open ") == 0)
 			{
 				ui.open(what.substr(5));
@@ -1641,7 +1644,7 @@ namespace satmodel
 			if(what.size() == 1 && what[0] >= 'A' && what[0] <= 'Z') key = static_cast<ImGuiKey>(ImGuiKey_A + (what[0] - 'A'));
 			if(what == "Delete") key = ImGuiKey_Delete;
 			if(!click && !drag && key == ImGuiKey_None) return false;
-			io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+			io.AddKeyEvent(modifier, ctrl);
 			if(key != ImGuiKey_None)
 			{
 				io.AddKeyEvent(key, true);
@@ -1662,7 +1665,7 @@ namespace satmodel
 				io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
 			}
 			pass();
-			io.AddKeyEvent(ImGuiMod_Ctrl, false);
+			io.AddKeyEvent(modifier, false);
 			pass();
 			return true;
 		}
