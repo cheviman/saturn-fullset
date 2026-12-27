@@ -1,7 +1,8 @@
 # Hello, world
 
-The first program: text on a coloured screen. It uses dbgio, the text screen Janus has for a program's messages, and
-libjanus alone.
+The first program: text on a coloured screen. It uses dbgio, the text screen Janus has for a program's messages. Before
+that it reads its saved game, as every game does, and tells the player if the backup memory isn't formatted or fails
+(liblayer2d's `notice.h`). `janus new` starts a project from this same `main.c`.
 
 ## On the screen
 

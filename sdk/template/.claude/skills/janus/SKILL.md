@@ -7,9 +7,9 @@ description: How to make, port and debug a Sega Saturn program with the Janus SD
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.3.1
+	Version:      0.3.2
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.3.1: the console's MCP server, #900);
+	Modified:     27-12-2026 (0.3.2: notice.h, #1095; 0.3.1: the console's MCP server, #900);
 	              27-12-2026 (0.3.0: models, reference/models.md, #1051);
 	              24-12-2026 (0.2.1: <name>_size, #692);
 	              21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);

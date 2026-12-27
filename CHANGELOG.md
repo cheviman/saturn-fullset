@@ -462,6 +462,13 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libjanus: `vdp2_scrn_external_set()`** (`vdp2/scrn_shared.h`, #1061), with `vdp2_scrn_external_area_t`: the VDP2 takes
   the external screen (EXBG), a cartridge's or the Video CD card's 24 bits of colour, in NBG1's place. Not measured on
   a console yet; `sdk/tests/external_screen` is the disc for it.
+- **liblayer2d: the screens every game needs** (`notice.h`, #1095). `notice_cartridge_need()`, `notice_save_ask()`,
+  `notice_ask()` and `notice_stop()` tell the player that the RAM cartridge isn't there, the disc can't be read, the backup
+  memory is full, unformatted or failing, or the game stopped by an error. The texts, the letters and the background are
+  Janus's, or the game's with `notice_text_set()` and `notice_style_set()`. The programs of `janus new` and `janus new --2d`
+  call it for their saved game; the first links liblayer2d now, and takes 55 KB more: 18 of code and data and 37 of zeroed
+  memory, 24 of them the work area `save.h` needs. `samples/notices` shows them all. Not run on a console
+  yet.
 
 ### Changed
 

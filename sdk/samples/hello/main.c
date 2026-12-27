@@ -1,14 +1,17 @@
 /**
  *    Name:         main.c
  *    Description:  The SDK's first sample: a hello world that prints two lines of text with libjanus's
- *                  debug console. Taken from libyaul's example cpu-divu.c (libyaul-examples).
- *    Version:      0.1.0
+ *                  debug console. Taken from libyaul's example cpu-divu.c (libyaul-examples). It is janus new's
+ *                  program too, so it starts as a game does: it reads its saved game, and says so if it can't.
+ *    Version:      0.2.0
  *    Created:      17-11-2026
- *    Modified:     18-11-2026
+ *    Modified:     27-12-2026 (0.2.0: the saved game and the screens every game needs, #1095), 18-11-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+#include <notice.h>
+#include <save.h>
 
 // What expected.json checks: change one, change the other. The text is in the default font's colour,
 // palette entry 11 of default_font.c, 0x83FF: yellow; the glyphs' background is transparent, so the
@@ -28,9 +31,22 @@
 #define STRINGIFY(x)		STRINGIFY_(x)
 #define AT(row, col)		"\x1b[" STRINGIFY(row) ";" STRINGIFY(col) "H"
 
+// The saved game: its file's name in the backup memory, up to 11 letters, and what it keeps.
+#define SAVE_NAME		"MYGAME"
+
+static save_work_t save_work;
+static uint32_t progress;
+
 void
 main(void)
 {
+	// What every game looks at before it starts. A backup memory that isn't formatted or that fails is told to the player,
+	// who presses A and plays all the same; with no saved game yet, or with one, nothing shows. save_write's status goes
+	// through notice_save_ask too: that is how a full memory is told. A file that can't be read ends in
+	// notice_stop(notice_text_get(NOTICE_DISC)), and a game that needs a RAM cartridge calls notice_cartridge_need first.
+	save_init(&save_work);
+	notice_save_ask(save_read(SAVE_DEVICE_INTERNAL, SAVE_NAME, &progress, sizeof(progress), NULL));
+
 	dbgio_init();
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();

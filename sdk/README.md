@@ -4673,6 +4673,45 @@ The console's sheet (`//?` the console hasn't run it), on a US Model 2:
    the native).
 5. The photos and what was seen go to #914.
 
+### The screens every game needs
+
+liblayer2d's `notice.h` (#1095) tells the player what is wrong: the RAM cartridge isn't there, the disc can't be read, the
+backup memory is full, unformatted or failing, the game stopped by an error of its own. The backup memory's wait for A and
+give the program's screen back; the rest never return. Janus brings the texts, in English, the letters and a background
+that moves, all in the program, and a game puts its own in their place with `notice_text_set` and `notice_style_set`:
+
+```c
+#include <dram-cart.h>
+#include <fs_load.h>
+#include <notice.h>
+#include <save.h>
+
+static save_work_t save_work;
+static uint8_t level[0xA0000];
+static uint32_t progress;
+
+dram_cart_init();
+notice_cartridge_need(0x400000);                                /* goes on only with 4 MB */
+if (fs_load("LEVEL1.BIN", level, sizeof(level), NULL) != FS_LOAD_OK) {
+	notice_stop(notice_text_get(NOTICE_DISC));
+}
+save_init(&save_work);
+notice_save_ask(save_read(SAVE_DEVICE_INTERNAL, "MYGAME", &progress, sizeof(progress), NULL));
+```
+
+The programs `janus new` starts with call `notice_save_ask` already. [`samples/notices`](samples/notices/README.md) is a
+game's start whole, with Janus's look and with a game's. Its test makes each thing go wrong for real: no cartridge, a file
+of the disc with another name, data that make no sense, and a backup memory full, unformatted and with a file of another
+size. It compares every screen, checks that an A held since before doesn't skip one, and that the screen, VRAM and colour
+RAM come back as they were. Its control takes the damage out, and every case has to fail:
+
+```sh
+py sdk/tests/notices.py build/sdk
+py sdk/tests/notices.py build/sdk --control
+```
+
+`//?` No console has run it.
+
 ### A frame's task list
 
 libtask (`LIBRARIES task`, `#include <task_list.h>`, #570) keeps a list of tasks that `task_list_run` calls in the

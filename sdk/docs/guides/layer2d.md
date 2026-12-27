@@ -140,6 +140,38 @@ fade_out(void)
 It uses the VDP2's colour offset, so it costs a few register writes a frame, whatever is on the screen. `fade_stop`
 takes the offset off again.
 
+## The screens every game needs
+
+```c
+#include <dram-cart.h>
+#include <fs_load.h>
+#include <notice.h>
+#include <save.h>
+
+#define SAVE_NAME	"MYGAME"
+
+static save_work_t save_work;
+static uint8_t level[0x10000];
+static uint32_t progress;
+
+void
+game_open(void)
+{
+	dram_cart_init();
+	notice_cartridge_need(0x400000);
+	if (fs_load("LEVEL1.BIN", level, sizeof(level), NULL) != FS_LOAD_OK) {
+		notice_stop(notice_text_get(NOTICE_DISC));
+	}
+	save_init(&save_work);
+	notice_save_ask(save_read(SAVE_DEVICE_INTERNAL, SAVE_NAME, &progress, sizeof(progress), NULL));
+}
+```
+
+No cartridge, a disc that can't be read, and a backup memory that is full, unformatted or failing each have their text,
+and `NOTICE_ERROR` is for the game's own. `notice_stop` never returns. `notice_ask`, which `notice_save_ask` calls, waits
+for A and gives the screen back as it was. The letters and the background are in the program, so nothing is read from a
+disc that may be the problem. `notice_style_set` and `notice_text_set` put the game's own in their place.
+
 ## Limits and costs
 
 - A list takes three command tables to open, one to close, and two for each window after the first.

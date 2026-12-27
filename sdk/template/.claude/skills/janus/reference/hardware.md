@@ -2,9 +2,9 @@
 	Name:         hardware.md
 	Description:  Each piece of the Saturn's hardware: its manual, the libjanus header that drives it and the facts a
 	              program trips on, each with its manual and page as Janus's headers cite them (#52)
-	Version:      0.1.6
+	Version:      0.1.7
 	Created:      17-12-2026
-	Modified:     26-12-2026 (0.1.6: the SAROO's 8 MB, #1062); 22-12-2026 (0.1.5: a sample's rate, #974; 0.1.4: the DSP program the BIOS leaves running, #973); 21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
+	Modified:     27-12-2026 (0.1.7: notice_save_ask, #1095); 26-12-2026 (0.1.6: the SAROO's 8 MB, #1062); 22-12-2026 (0.1.5: a sample's rate, #974; 0.1.4: the DSP program the BIOS leaves running, #973); 21-12-2026 (0.1.3: the variable mode's erase and the covering polygon, #924); 21-12-2026 (0.1.2: fs_load reads packed files only, game-structure.md, #910; 0.1.1:
 	              texture_cache in VDP1 VRAM's row, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -177,4 +177,5 @@ A program asks for memory in the zone it needs; it never places things by addres
 
 Over the BIOS's backup library: `save_init` (its 24 KB work area), `save_connected`, `save_space`, `save_write`,
 `save_read`, `save_delete`. It never formats on its own: `SAVE_UNFORMATTED`, and `save_format` after asking the
-player.
+player. The status of each `save_read` and `save_write` goes through `notice_save_ask` (liblayer2d's `notice.h`), which
+tells the player what is wrong and says nothing when nothing is.

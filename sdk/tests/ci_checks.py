@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.4
+Version:      0.9.5
 Created:      13-12-2026
-Modified:     27-12-2026 (0.9.4: host_cmake.py, #1098);
+Modified:     27-12-2026 (0.9.5: notices.py, #1095);
+              27-12-2026 (0.9.4: host_cmake.py, #1098);
               26-12-2026 (0.9.3: release.py, #440);
               24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
               24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
@@ -302,6 +303,8 @@ def checks(args):
 			"sdk/tests/game2d/pong_replay.hashes", "--control-dot", "1200,123,45",
 			"--out", f"{B}/ci-logs/pong_control"] + emu, needs_bios=True),
 		# #690: what a frame check that fails leaves, on frames made there, and the comment made of it, on a GitHub made there.
+		Check("notices (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("notices --control (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],

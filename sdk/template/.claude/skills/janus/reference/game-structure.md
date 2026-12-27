@@ -4,10 +4,10 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.5
+	Version:      0.2.6
 	Created:      21-12-2026
-	Modified:     26-12-2026 (0.2.5: the SAROO's 8 MB, #1062); 24-12-2026 (0.2.4: a budget for each zone the build
-	              checks, #692)
+	Modified:     27-12-2026 (0.2.6: what is wrong is told to the player, #1095); 26-12-2026 (0.2.5: the SAROO's 8 MB,
+	              #1062); 24-12-2026 (0.2.4: a budget for each zone the build checks, #692)
 	Author:       Sebastian Toyos
 -->
 
@@ -200,6 +200,8 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   keep what was read so the next mode reads less; without it, the game runs the same, slower to load. On a SAROO,
   `dram_cart_heap_saroo_add()` right after `dram_cart_init()` makes that heap 12 MB; it answers false on any other
   console, so the game must fit without it (#1062, not run on a console yet).
+- **A game that does require one says so**: `notice_cartridge_need(0x400000)` right after `dram_cart_init()` (liblayer2d's
+  `notice.h`, #1095), before anything is put in the cartridge.
 - Plan each mode's budget per zone; the heaps' use walks with `mm_stats_type_walk`, VDP1 VRAM's with
   `sprite_vram_free_get`, sound RAM's with `scsp_sound_free_get` (sdk/README.md, "Memory zones").
 
@@ -225,6 +227,9 @@ There is no published commercial norm Janus has a source for; these are the meas
 - [ ] The program (`A.BIN`) holds the resident core and the first screen's data; its size is known and under ~630 KB
   (the native's figure; the console's is #915).
 - [ ] `main()` shows a screen before the first file read; no black screen at any load.
+- [ ] What goes wrong is told to the player, never a black screen or a hang (`notice.h`): `notice_cartridge_need` if it
+  needs one, `notice_stop(notice_text_get(NOTICE_DISC))` where a file can't be read, `notice_save_ask` with the status of
+  each `save_read` and `save_write`. Try them: the emulator's empty slot, and an unformatted and a full backup memory.
 - [ ] Every wait over a second moves: V-blank-in callback, or `cd_read` in the idle.
 - [ ] A VDP1 list of the game's own in the variable mode opens with `vdp1_sync_erase_cover_set()`'s polygon; the
   console shows no trail in the screen's bottom rows.

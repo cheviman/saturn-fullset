@@ -39,7 +39,7 @@ module in `sdk/tests`. Each header has its functions in the site's reference, wi
 | module | guide | header | sample | test |
 | --- | --- | --- | --- | --- |
 | libgame2d, a 2D game in plain calls | [guide](guides/game2d.md) | `game2d.h` | `pong`, `primitives`, `ember_tide`, `editors` | `game2d/features.py`, `game2d/primitives.py` |
-| liblayer2d, sprites, planes, text and fades | [guide](guides/layer2d.md) | `draw_list.h`, `scroll_plane.h`, `sprite_vram.h`, `fade.h` | `fade`, `tiles`, `hires`, `japanese` | `draw_list_work.py`, `plane_jump.py` |
+| liblayer2d, sprites, planes, text and fades | [guide](guides/layer2d.md) | `draw_list.h`, `scroll_plane.h`, `sprite_vram.h`, `fade.h`, `notice.h` | `fade`, `tiles`, `hires`, `japanese`, `notices` | `draw_list_work.py`, `plane_jump.py`, `notices.py` |
 | libmic3d, 3D models | [guide](guides/mic3d.md) | `mic3d.h` | `viewer`, `demo3d` | `mic3d_model.py`, `mic3d_clip.py` |
 | libnet, sockets, the link cable and rollback | [guide](../janus/libnet/README.md) | `net.h`, `net/rollback.h` | `net_echo`, `net_pong` | `net_disc.py`, `tests/net`, `tests/rollback` |
 | libtask, a frame's list of tasks | [guide](guides/task.md) | `task_list.h` | | `task_list.py` |
@@ -76,7 +76,7 @@ whether a console has shown it.
 | sample | shows |
 | --- | --- |
 | **Start here** | |
-| [`hello`](../samples/hello/README.md) | text on the screen, with libjanus alone |
+| [`hello`](../samples/hello/README.md) | text on the screen, and the saved game looked at first |
 | [`menu`](../samples/menu/README.md) | a menu of three entries, and what each does |
 | [`asset`](../samples/asset/README.md) | a picture of yours, from a PNG |
 | [`input`](../samples/input/README.md) | every pad, mouse, gun and keyboard, on both ports and a multitap |
@@ -92,6 +92,7 @@ whether a console has shown it.
 | [`palette`](../samples/palette/README.md) | pictures of 16 and of 256 colours |
 | [`tga`](../samples/tga/README.md) | a TGA file read by the program |
 | [`fade`](../samples/fade/README.md) | a sprite that fades into the background |
+| [`notices`](../samples/notices/README.md) | the screens for a missing cartridge, a disc that can't be read, a full memory |
 | [`blend`](../samples/blend/README.md) | blending by the CPU in the frame buffer |
 | **3D** | |
 | [`viewer`](../samples/viewer/README.md) | your OBJ model, turned with the pad |

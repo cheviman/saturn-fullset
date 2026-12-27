@@ -17784,3 +17784,19 @@ other half's read (#348). Both found reading the code, neither seen on a console
   same picture in the seven fields compared (859 to 871, one in two).
 - The discs keep their floor. Their check looks at the settled frame, whose list ends in its field (373,791 cycles), and
   without it no disc would test a face cut by the near plane in that interlace.
+
+### The screens every game needs write the VDP2 themselves (#1095, 27-12-2026)
+
+- liblayer2d's `notice.h` shows a text for what the player can solve, or has to know: the cartridge, the disc, the backup
+  memory, an error of the game's. The crash's screen stays apart: it is the programmer's, with the registers.
+- It writes the VDP2's registers each field and leaves Janus's shadow alone, so the program's screen comes back by
+  committing the shadow again, whatever the program had set, and a handler of the program that writes the shadow
+  meanwhile loses nothing. It keeps what it covers (the end of VRAM-B1, the first palettes) in malloc's heap. When the
+  heap hasn't the room the text is shown all the same, and `notice_ask` says that the program has to load those again.
+- Everything it draws is in the program, because the disc or the cartridge may be what is missing.
+- Only a full memory (SAVE_NO_SPACE) asks to erase a file: on one that fails or has no format, erasing solves nothing.
+  A memory with no saved game yet (SAVE_NOT_FOUND) shows nothing.
+- A counts once it has been let go, pressed and let go again: an A held since the BIOS would skip the screen unread, and
+  one still held on return would be the game's first press.
+- Janus's texts are English alone. Another language is the game's, by `notice_text_set`: a table of languages in the
+  library would be in every program that shows one screen.

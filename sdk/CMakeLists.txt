@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.8
+# Version:      0.2.9
 # Created:      17-11-2026
-# Modified:     26-12-2026 (0.2.8: janus_docs, the documentation site, #440),
+# Modified:     27-12-2026 (0.2.9: samples/notices, #1095),
+#               26-12-2026 (0.2.8: janus_docs, the documentation site, #440),
 #               26-12-2026 (0.2.7: the headers compiled as C++, #1065),
 #               21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
 #               21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
@@ -133,6 +134,7 @@ if(SATURN_BUILD_SAMPLES)
 	# A model animated by its points (#1047): a robot's walk from eight COLLADA files.
 	add_subdirectory(samples/walker)
 	add_subdirectory(samples/fade)
+	add_subdirectory(samples/notices)
 	# The high-resolution sample (#417): libmic3d at 704 x 224 under translucent boxes.
 	add_subdirectory(samples/hires)
 	add_subdirectory(samples/files)
