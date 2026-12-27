@@ -5,9 +5,10 @@ Description:  Every C example of the documentation compiled with the SDK's compi
               public headers and each ```c block of the pages, as a reader would paste it, so an example that names
               something a library no longer has, or reads a variable it never set, fails here and not in a program.
               Nothing is linked and nothing runs.
-Version:      0.3.0
+Version:      0.3.1
 Created:      21-12-2026
-Modified:     26-12-2026 (0.3.0: every page of the site, and the SGL examples of one, #440);
+Modified:     27-12-2026 (0.3.1: the samples' pages too, #1075);
+              26-12-2026 (0.3.0: every page of the site, and the SGL examples of one, #440);
               24-12-2026 (0.2.1: a header that asks for another library, #700);
               24-12-2026 (0.2.0: an example's own #include lines go to the top of the file, as in a program, and
               "// LIBRARIES <names>" in it gives it those libraries);
@@ -37,7 +38,6 @@ file-scope declaration, a function, an #include above statements and that librar
 
 import argparse
 import concurrent.futures
-import json
 import os
 import re
 import shutil
@@ -55,10 +55,11 @@ import build as docs  # noqa: E402  (sdk/docs/build.py: the public headers, as t
 
 def pages():
 	"""The pages whose ```c blocks are read: the repository's own, the skill's that has examples, and every file the site's
-	guides are made from (sdk/docs/guides.json, #440), so a guide is checked from the moment it is a page."""
+	guides are made from (sdk/docs/guides.json, #440, and the samples' pages, #1075), so one is checked from the moment it
+	is a page."""
 	found = ["README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md",
 		"sdk/template/.claude/skills/janus/reference/models.md"]
-	for page in json.loads((docs.DOCS / "guides.json").read_text(encoding="utf-8"))["pages"]:
+	for page in docs.load_guides()["pages"]:
 		found += [page[key] for key in docs.PAGE_FILES if key in page and page[key] not in found]
 	return found
 

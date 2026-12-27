@@ -16,7 +16,7 @@ come on top of this (the SDK milestone's issues).
 | `libyaul/` | libyaul, a submodule pinned to one commit, kept for the IP.BIN's codes and as the tests' reference |
 | `toolchain/` | how the sh2eb-elf GCC is built, with `janus-build-scripts` (libyaul-build-scripts renamed) |
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
-| `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
+| `samples/` | the samples, each one with its page (its `README.md`; [the list](docs/MANUAL.md#the-samples)) and the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
 | `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
@@ -261,8 +261,7 @@ come on top of this (the SDK milestone's issues).
    `hires_opaque` draws them opaque and fails the blend. `hires_auto` and `hires_low_auto` are the two
    scenes in Janus's automatic interval, whose frame buffers change before the VDP1 ends the list (28.1 ms at 704 dots
    and 21.6 at 352, on the native): the nearest polygons are missing there, and flickered on the console. At 352 the VDP1 replaces where no polygon is behind
-   a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
-   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also
+   a box (the back screen shows there, p. 94), and the check expects that there. It also
    prints the load: the polygons in the VDP1's list and the frames a second the program holds on the
    emulator, counted over 1200 fields. For the console, where no dump is read, every disc shows its load on
    its top line, about once a second: the commands libmic3d gave the VDP1 in the last frame
