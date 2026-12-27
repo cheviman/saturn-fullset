@@ -13,6 +13,7 @@ reference of every function. To build the site for reading without a network: `p
 | bring a game you have | [Porting a game to Janus](../template/.claude/skills/janus/reference/porting.md), and [from SGL, step by step](guides/porting.md) |
 | find why it fails | [Debugging with the emulator and its MCP](../template/.claude/skills/janus/reference/debugging.md) |
 | give it to someone | [Making a release disc](guides/release.md) |
+| give a game made of a ROM, without the ROM | [A disc the player finishes](../../tools/maker/README.md) |
 | know what a word means | [Glossary](guides/glossary.md) |
 
 ## Making a game
@@ -105,6 +106,7 @@ whether a console has shown it.
 | [`music`](../samples/music/README.md) | music from the disc while the game runs |
 | [`video`](../samples/video/README.md) | a cutscene with its sound |
 | [`files`](../samples/files/README.md) | the files of the disc, in a menu |
+| [`player_disc`](../samples/player_disc/README.md) | a game made of a ROM: the player makes the disc with their own |
 | **Two consoles, and a PC** | |
 | [`net_echo`](../samples/net_echo/README.md) | sockets between two consoles, over the link cable |
 | [`net_pong`](../samples/net_pong/README.md) | Pong for two consoles, with rollback |

@@ -2033,7 +2033,14 @@ saturn_add_disc(mygame
 cmake --build --preset saturn --target mygame_kit
 ```
 
-The maker compiles the image step in. The install's `share/janus/disc` holds `satdisc_iso.c` and `satdisc_iso.h`
+**The maker is in Janus** ([`../tools/maker`](../tools/maker/README.md), installed in `share/janus/maker`, #1099): the
+window, the ROM looked for and checked, in a .zip or not, the files written several at a time, the image, and the disc put
+in its folder only when it is whole. A game gives a declaration and the function that turns the ROM into the disc's
+files, and `disc_maker_add` builds the program; `saturn_player_files` writes the same files in the Saturn's build.
+[`samples/player_disc`](samples/player_disc/README.md) is a whole one, and `tests/player_disc.py --janus <folder>` checks
+that its maker's disc is the build's, byte for byte.
+
+A maker of your own compiles the image step in. The install's `share/janus/disc` holds `satdisc_iso.c` and `satdisc_iso.h`
 (MIT, [`../tools/disc`](../tools/disc) in this repository), and `find_package(Janus COMPONENTS disc)`, in a project
 built with the PC's own compiler (MSVC, GCC or Clang; no Saturn toolchain), names that folder `SATURN_DISC_SOURCES`:
 

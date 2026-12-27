@@ -65,6 +65,13 @@
 			"about": "janus release: the build, the list of what the console asks of a disc, and the folder that comes out"
 		},
 		{
+			"label": "guide_disc_maker",
+			"title": "A disc the player finishes",
+			"library": "general",
+			"guide": "tools/maker/README.md",
+			"about": "a game made of a ROM: the program the player runs to make the disc with a ROM of their own"
+		},
+		{
 			"label": "guide_glossary",
 			"title": "Glossary",
 			"library": "general",

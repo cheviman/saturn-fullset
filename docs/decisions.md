@@ -17800,3 +17800,25 @@ other half's read (#348). Both found reading the code, neither seen on a console
   one still held on return would be the game's first press.
 - Janus's texts are English alone. Another language is the game's, by `notice_text_set`: a table of languages in the
   library would be in every program that shows one screen.
+
+### The disc maker is sources a game compiles, and one list of files serves it and the Saturn's build (#1099, 27-12-2026)
+
+- It comes from OutRunners Saturn's, whose only author gives it under this repository's MIT licence. Janus has what any
+  game made of a ROM needs: the window, the files looked for and checked, the .zip, the disc's making. A game has what is
+  its own: `disc_maker_game` and the function that writes its files.
+- Sources, not a library, for #918's reason: the program is one executable on each system, built with that system's compiler.
+- `player_files.txt` is read by both builds. Two lists would differ one day, and the player's disc would be one nobody
+  tried. The maker also compares the kit's `player` lines with its own list, so a kit of another version is said before any
+  work.
+- Each file is written by the program started again. A converter with its state in globals works as it is, several run at
+  once, and one that crashes is a message with the file's name. Closed in the middle, the runs end with it: by a job on
+  Windows, by the parent's death signal on Linux, by a kqueue on macOS.
+- The disc is made whole beside its place and then moved, the cue last. A run that fails or is cut leaves the old disc.
+- A ROM is known by size and CRC-32, whatever its name in the .zip. An optional input that isn't there takes its lines out
+  of the disc (`satdisc_kit_image_without`), and the window says what the disc goes without.
+- The window is SDL 3's, built into the program from its source, by its SHA-256. With no SDL it is a console program.
+- **Measured.** The sample's disc made by the maker, from a .zip of the ROM, is the build's byte for byte, and with a letter
+  of the level changed in the maker alone it isn't. OutRunners Saturn's own maker and one built on this, at the same commit
+  and with the same kit, make the same image (88.8 MB). Its kit was of an earlier build: its list of files was set to the
+  commit's for both. With a kit of another version, this one says so in 0.2 s and the other after 163 s of work.
+  Six files of 2 s each are written in under 3 s.

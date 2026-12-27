@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""
+Name:         disc_maker_test.py
+Description:  The disc maker's own test (#1099), with no Saturn: a made-up game (tools/tests/disc_maker) with every kind of
+              input and of line, whose kit is written here. The disc is read back with satdisc_test.py's reader of
+              ISO 9660, and each file compared with the bytes worked out here.
+Version:      0.1.0
+Created:      27-12-2026
+Author:       Sebastian Toyos
+
+    py tools/tests/disc_maker_test.py [--cmake PATH] [--generator NAME] [--sdl FOLDER] [--maker FOLDER] [--work FOLDER]
+
+--sdl is SDL 3's source (emu/third_party/SDL has it): with it the maker has its window, and the window's states are drawn
+to pictures in <work>/states with no display. --maker is the maker's sources, the repository's by default (an installed
+Janus has them in share/janus/maker). --work is a folder of its own, kept.
+
+What it checks: the disc from the files as they are and from .zip files under other names is the same image; without the
+optional input the disc goes without its file; a wrong ROM, a set that lacks a file, a kit that lacks one or is of another
+version, a run that fails and one cut in the middle each leave the disc of before as it was, say what is wrong by its
+name, and leave nothing behind; the runs go at the same time; pack_disc_maker.py's package has the maker and the kit, and
+stops at a file of the player's.
+"""
+
+import argparse
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "tests"))
+import satdisc_test  # noqa: E402
+
+MAKER = Path(__file__).resolve().parents[1] / "maker"
+
+EPOCH = "1766300000"
+KEY = 90                                     # the test game's first_options
+SLOW = 3                                     # seconds each `xor` file takes in the cases that need it slow
+SECTOR = 2352
+PLAYERS = ("GAME.ROM", "UPPER.BIN", "SET.BIN", "READY.BIN", "LEVEL.BIN", "S1.BIN", "S2.BIN", "S3.BIN", "S4.BIN", "MUSIC.BIN")
+
+# The groups of cases run at the same time, each in a folder of its own; what each says is printed when it ends.
+said = threading.local()
+
+
+def check(good, what, detail=""):
+	said.lines.append(f"{'ok  ' if good else 'FAIL'} {what}")
+	if not good:
+		said.failed += 1
+		if detail:
+			said.lines.append(detail)
+	return good
+
+
+def group(cases, *args):
+	said.lines, said.failed = [], 0
+	try:
+		cases(*args)
+	except Exception as e:  # noqa: BLE001 (the other groups go on, and this one counts as failed)
+		check(False, f"{cases.__name__}: {type(e).__name__}: {e}")
+	return said.lines, said.failed
+
+
+def xor(data, value):
+	return bytes(b ^ value for b in data)
+
+
+class Game:
+	"""The player's files, the kit, and the disc they must give."""
+
+	def __init__(self):
+		rnd = random.Random(1099)
+		self.rom = rnd.randbytes(5000)
+		self.set = {"a.ic1": rnd.randbytes(700), "b.ic2": b"janus " * 3000, "c.ic3": rnd.randbytes(33)}
+		self.music = rnd.randbytes(2048)
+		self.track = rnd.randbytes(SECTOR * 5)
+		self.kit = {"IP.BIN": rnd.randbytes(6000), "A.BIN": rnd.randbytes(9000), "DATA/WORLD.DAT": rnd.randbytes(100),
+			"ABS.TXT": b"abstract", "BIB.TXT": b"bibliography", "CPY.TXT": b"copyright"}
+
+	def disc(self, music=True):
+		level = (ROOT / "tools/tests/disc_maker/levels/first.txt").read_bytes()
+		files = {name: data for name, data in self.kit.items() if name != "IP.BIN"}
+		files |= {"GAME.ROM": self.rom, "UPPER.BIN": xor(self.rom, KEY ^ 1), "SET.BIN": b"".join(self.set.values()), "READY.BIN": b"ready 700",
+			"LEVEL.BIN": level}
+		for n in range(1, 5):
+			files[f"S{n}.BIN"] = xor(self.rom, KEY ^ (10 + n))
+		if music:
+			files["MUSIC.BIN"] = xor(self.music, KEY ^ 3)
+		return files
+
+	def write_header(self, folder):
+		folder.mkdir(parents=True, exist_ok=True)
+		lines = []
+		for name, data in (("ROM", self.rom), *((n[0].upper(), d) for n, d in self.set.items())):
+			lines += [f"#define {name}_SIZE {len(data)}", f"#define {name}_CRC {zlib.crc32(data):#x}u"]
+		(folder / "inputs.h").write_text("\n".join(lines) + "\n")
+
+	def write_kit(self, folder):
+		for name, data in self.kit.items():
+			(folder / "cd" / name).parent.mkdir(parents=True, exist_ok=True)
+			(folder / "cd" / name).write_bytes(data)
+		(folder / "audio").mkdir()
+		(folder / "audio" / "one.raw").write_bytes(self.track)
+		lines = ["satdisc-kit 1", "names level1", "order LEVEL.BIN", "order MUSIC.BIN", *(f"player {n}" for n in PLAYERS),
+			"track one.raw"]
+		(folder / "image.txt").write_text("\n".join(lines) + "\n", newline="\n")
+
+
+class Place:
+	"""A folder as the player unzips it: the maker, its kit and what they put beside it."""
+
+	def __init__(self, folder, maker, game, plain=False, music=True):
+		self.folder, self.game = folder, game
+		if folder.exists():
+			shutil.rmtree(folder)
+		folder.mkdir(parents=True)
+		self.maker = folder / maker.name
+		shutil.copy2(maker, self.maker)
+		game.write_kit(folder / "saturn")
+		if plain:
+			(folder / "game.rom").write_bytes(game.rom)
+			(folder / "set").mkdir()
+			for name, data in game.set.items():
+				(folder / "set" / name).write_bytes(data)
+		else:
+			self.zip("game.zip", {"roms/Game (World).bin": game.rom, "readme.txt": b"a scan"})
+			self.zip("set.zip", {f"other{i}": d for i, d in enumerate(game.set.values())})
+		if music:
+			(folder / "music.bin").write_bytes(game.music)
+
+	def zip(self, name, files):
+		with zipfile.ZipFile(self.folder / name, "w", zipfile.ZIP_DEFLATED) as f:
+			for path, data in files.items():
+				f.writestr(path, data)
+
+	def env(self, **more):
+		return {**os.environ, "SOURCE_DATE_EPOCH": EPOCH, **{f"DISC_MAKER_TEST_{k}": str(v) for k, v in more.items()}}
+
+	def run(self, *options, **more):
+		"""With an option it is a console program that doesn't wait; its own output folder is the default one."""
+		return subprocess.run([str(self.maker), "--out", str(self.folder), *map(str, options)], env=self.env(**more),
+			cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+			errors="replace", timeout=120)
+
+	def made(self):
+		"""Every file of the disc's folder, or {}"""
+		disc = self.folder / "TestGame"
+		return {p.relative_to(disc).as_posix(): p.read_bytes() for p in sorted(disc.rglob("*")) if p.is_file()}
+
+	def left(self):
+		"""What a run left beside the disc"""
+		return (self.folder / "TestGame.making").exists()
+
+
+def build(args, work, game):
+	game.write_header(work / "data")
+	command = [args.cmake, "-S", str(ROOT / "tools/tests/disc_maker"), "-B", str(work / "build"), "-DCMAKE_BUILD_TYPE=Release",
+		f"-DMAKER_TEST_DATA={(work / 'data').as_posix()}"]
+	if args.generator:
+		command += ["-G", args.generator]
+	if args.sdl:
+		command.append(f"-DDISC_MAKER_SDL_SOURCE={Path(args.sdl).resolve().as_posix()}")
+	if args.maker:
+		command.append(f"-DMAKER_DIR={Path(args.maker).resolve().as_posix()}")
+	for step in (command, [args.cmake, "--build", str(work / "build"), "--config", "Release", "--parallel", "8"]):
+		r = subprocess.run(step, capture_output=True, text=True, encoding="utf-8", errors="replace")
+		if r.returncode:
+			print((r.stdout + r.stderr)[-6000:])
+			sys.exit("the maker doesn't build")
+	exe = ".exe" if os.name == "nt" else ""
+	found = {n: next(iter((work / "build").rglob(n + exe)), None) for n in ("Test Saturn", "states")}
+	return found["Test Saturn"], found["states"]
+
+
+def same_disc(what, place, want):
+	made = place.made()
+	if not check(set(made) == {"TestGame.iso", "TestGame.cue", "TestGame.audio/01.bin"},
+			f"{what}: the image, its track and the cue", repr(sorted(made))):
+		return None
+	files = satdisc_test.read_tree(made["TestGame.iso"], False)[0]
+	files = {name.split(";")[0]: data for name, data in files.items()}
+	wrong = [n for n in sorted(set(files) | set(want)) if files.get(n) != want.get(n)]
+	check(not wrong, f"{what}: the disc's {len(want)} files", f"differ or missing: {wrong}")
+	audio = next(d for n, d in made.items() if n.endswith(".bin"))
+	check(audio.endswith(place.game.track), f"{what}: the audio track")
+	return made
+
+
+def refused(place, what, words, before, **more):
+	"""A run that must fail saying each of the words, with the disc of before as it was and nothing left"""
+	r = place.run(**more)
+	check(r.returncode == 1 and all(w in r.stderr for w in words), f"{what}: refused, naming it", (r.stdout + r.stderr)[-1500:])
+	check(place.made() == before and not place.left(), f"{what}: the disc of before is as it was, nothing left")
+
+
+def cut(place, before, mark):
+	"""The maker stopped in the middle of its runs, as by its window's X in the task manager"""
+	out = place.folder / "TestGame.making" / "out"
+	process = subprocess.Popen([str(place.maker), "--out", str(place.folder)], env=place.env(SLOW=SLOW, MARK=mark),
+		stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+	limit = time.time() + 30
+	while time.time() < limit and not (out / "S1.BIN").exists():
+		time.sleep(0.02)
+	started = (out / "S1.BIN").exists()
+	process.kill()
+	process.wait()
+	check(started and place.made() == before and place.left(), "cut in the middle: the disc of before is as it was")
+	time.sleep(SLOW + 1)
+	check(not mark.exists(), "cut in the middle: its runs ended with it", mark.read_text() if mark.exists() else "")
+	r = place.run()
+	check(r.returncode == 0 and not place.left(), "the next run cleans what was left", r.stdout + r.stderr)
+
+
+def pictures(states, place, out):
+	"""{state: the picture's (width, height, how many red dots, how many yellow)}"""
+	out.mkdir(parents=True, exist_ok=True)
+	r = subprocess.run([str(states), str(place.folder) + os.sep, str(out)], env=place.env(), stdin=subprocess.DEVNULL,
+		capture_output=True, text=True, errors="replace", timeout=120)
+	got = {}
+	for path in sorted(out.glob("*.bmp")):
+		data = path.read_bytes()
+		start, width, height, bits = (int.from_bytes(data[a:b], "little", signed=True) for a, b in ((10, 14), (18, 22), (22, 26), (28, 30)))
+		step = bits // 8
+		row = (width * step + 3) & ~3
+		dots = {}
+		for y in range(abs(height)):
+			line = data[start + y * row:start + y * row + width * step]
+			for x in range(0, len(line), step):
+				dot = line[x:x + 3]
+				dots[dot] = dots.get(dot, 0) + 1
+		got[path.stem] = (width, abs(height), dots.get(bytes((90, 110, 255)), 0), dots.get(bytes((64, 220, 255)), 0))
+	return r, got
+
+
+def window(name, states, game, work):
+	"""The window in a folder that is ready, that lacks the ROM, or whose ROM is another"""
+	# (the program that draws has the test's maker inside, and starts itself again for the disc's files)
+	place = Place(work / "window" / name, states, game, music=name != "ready")
+	if name == "missing":
+		(place.folder / "game.zip").unlink()
+	elif name == "wrong":
+		place.zip("game.zip", {"game.rom": xor(game.rom, 1)})
+	r, got = pictures(states, place, work / "states" / name)
+	if not check(r.returncode == 0 and set(got) == {"idle", "working", "end"}, f"window, {name}: its states are drawn",
+			f"{r.returncode} {r.stderr} {sorted(got)}"):
+		return
+	red = {state: dots[2] > 0 for state, dots in got.items()}
+	good = name == "ready"
+	check(red["idle"] == red["end"] == (not good) and got["idle"][3] > 0, f"window, {name}: red only when something is wrong",
+		repr(got))
+	check(bool(place.made()) == good, f"window, {name}: {'the disc is made' if good else 'no disc'}")
+
+
+def plain_files(maker, game, work):
+	plain = Place(work / "plain", maker, game, plain=True)
+	start = time.time()
+	r = plain.run(SLOW=2)
+	took = time.time() - start
+	check(r.returncode == 0, "from the files as they are: made", r.stdout + r.stderr)
+	same_disc("from the files as they are", plain, game.disc())
+	if (os.cpu_count() or 1) >= 4:
+		check(took < 10, f"its six files of 2 s each at the same time: {took:.1f} s")
+
+
+def no_music(maker, game, work):
+	quiet = Place(work / "quiet", maker, game, music=False)
+	r = quiet.run()
+	check(r.returncode == 0 and "without the music" in r.stdout, "without the music: made, and said", r.stdout + r.stderr)
+	same_disc("without the music", quiet, game.disc(music=False))
+
+
+def zip_files(maker, game, work):
+	"""The disc from .zip files, and then every refusal: each starts from that disc and must leave it"""
+	# (a folder with a space and a letter past ASCII in its name, as a player's)
+	zips = Place(work / "Juego se\u00f1al", maker, game)
+	r = zips.run()
+	check(r.returncode == 0, "from .zip files: made", r.stdout + r.stderr)
+	first = same_disc("from .zip files", zips, game.disc())
+	check(not zips.left(), "from .zip files: nothing left")
+	if not first:
+		return
+	other = Place(work / "other", maker, game, plain=True)
+	other.run()
+	check(other.made() == first, "from the files as they are: the same disc, byte for byte")
+
+	zips.zip("game.zip", {"game.rom": game.rom[:-1] + bytes([game.rom[-1] ^ 1])})
+	refused(zips, "a ROM with a byte changed", ["Game ROM", "game.rom"], first)
+	(zips.folder / "game.zip").unlink()
+	refused(zips, "no ROM", ["Game ROM", "not found", "Put game.rom beside"], first)
+	zips.zip("game.zip", {"game.rom": game.rom})
+	zips.zip("set.zip", {n: d for n, d in game.set.items() if n != "b.ic2"})
+	refused(zips, "a set without a file", ["Sound ROMs", "b.ic2"], first)
+	zips.zip("set.zip", game.set)
+	kit = zips.folder / "saturn"
+	for name in ("A.BIN", "IP.BIN", "CPY.TXT"):
+		(kit / "cd" / name).rename(kit / name)
+		refused(zips, f"a kit without {name}", [name], first)
+		(kit / name).rename(kit / "cd" / name)
+	text = (kit / "image.txt").read_text()
+	(kit / "image.txt").write_text(text.replace("player S4.BIN\n", ""), newline="\n")
+	refused(zips, "a kit of another version", ["another version"], first)
+	(kit / "image.txt").write_text(text, newline="\n")
+	refused(zips, "a file whose run fails", ["S2.BIN", "the test asked it to fail"], first, FAIL=12)
+	cut(zips, first, work / "mark.txt")
+	check(zips.made() == first, "and makes the same disc")
+	if os.name == "nt":
+		# (what another program has open Windows doesn't move: the new disc has other bytes, and none may be left there)
+		(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+		with open(zips.folder / "TestGame" / "TestGame.audio" / "01.bin", "rb"):
+			refused(zips, "an audio track another program has open", ["TestGame.audio"], first)
+		(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+	r = zips.run("--rom", "x" * 1200)
+	check(r.returncode == 2 and "too long" in r.stderr, "a path longer than it can hold: said")
+	r = zips.run("--help")
+	check(r.returncode == 0 and "--rom" in r.stdout, "--help: its options")
+	r = zips.run("--nothing")
+	check(r.returncode == 2 and "--rom" in r.stderr and "--saturn" in r.stderr, "an option it hasn't: its options are said")
+
+
+def package(maker, game, work):
+	"""The .zip that is given: the maker and the kit, and never a file of the player's, however its line names it"""
+	place = Place(work / "package", maker, game)
+	kit, out = place.folder / "saturn", work / "package" / "dist" / "test-1.0.zip"
+	(work / "package" / "README.txt").write_text("the test's\n")
+
+	def pack():
+		out.unlink(missing_ok=True)
+		return subprocess.run([sys.executable, str(MAKER / "pack_disc_maker.py"), "--title", "Test Saturn", "--kit", str(kit),
+			"--readme", str(work / "package" / "README.txt"), "--linux", str(maker), "--out", str(out)], capture_output=True, text=True,
+			errors="replace")
+
+	r = pack()
+	if check(r.returncode == 0 and out.exists(), "the package: made", r.stdout + r.stderr):
+		with zipfile.ZipFile(out) as f:
+			names = {n.removeprefix("test-1.0/") for n in f.namelist()}
+		want = {"README.txt", "Test Saturn (Linux)"} | {"saturn/" + p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
+		check(names == want, "the package: the maker, the kit and nothing else", repr(names ^ want))
+	text = (kit / "image.txt").read_bytes()
+	for line, name in ((b"player MY MAP.BIN\n", "MY MAP.BIN"), (b"player map.bin\r\n", "MAP.BIN"), (b"\nplayer LAST.BIN", "LAST.BIN")):
+		(kit / "image.txt").write_bytes(text + line)
+		(kit / "cd" / name).write_bytes(b"rom")
+		r = pack()
+		check(r.returncode != 0 and name in r.stderr and not out.exists(), f"the package: {name}, the player's, stops it", r.stderr)
+		(kit / "cd" / name).unlink()
+	(kit / "image.txt").write_bytes(text + b"players MAP.BIN\n")
+	r = pack()
+	check(r.returncode != 0 and "players MAP.BIN" in r.stderr and not out.exists(), "the package: a line it doesn't know stops it", r.stderr)
+
+
+def main():
+	parser = argparse.ArgumentParser(description="The disc maker's own test (#1099)")
+	parser.add_argument("--cmake", default=os.environ.get("CMAKE", "cmake"))
+	parser.add_argument("--generator", default=None)
+	parser.add_argument("--sdl", default=None, help="SDL 3's source: the maker has its window")
+	parser.add_argument("--maker", default=None, help="the maker's sources")
+	parser.add_argument("--work", default=None, help="a folder of the test's own, kept")
+	args = parser.parse_args()
+	failed = 0
+	work = Path(args.work).resolve() if args.work else Path(tempfile.mkdtemp(prefix="disc_maker_"))
+	work.mkdir(parents=True, exist_ok=True)
+	game = Game()
+	try:
+		maker, states = build(args, work, game)
+		groups = [(zip_files, maker, game, work), (plain_files, maker, game, work), (no_music, maker, game, work),
+			(package, maker, game, work)]
+		if states:
+			groups += [(window, name, states, game, work) for name in ("ready", "missing", "wrong")]
+		else:
+			print("skip the window: no --sdl", flush=True)
+		with ThreadPoolExecutor(3) as pool:
+			for lines, wrong in pool.map(lambda each: group(*each), groups):
+				print("\n".join(lines), flush=True)
+				failed += wrong
+	finally:
+		if not args.work:
+			shutil.rmtree(work, ignore_errors=True)
+	print(f"{failed} failed" if failed else "all right")
+	return 1 if failed else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

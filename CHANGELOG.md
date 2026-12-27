@@ -13,6 +13,14 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **The disc maker: a game made of a ROM is given without the ROM** (#1099). `disc_maker_add`, in
+  `find_package(Janus COMPONENTS disc)`, builds the program a player runs on Windows, macOS or Linux: its window looks for
+  their ROM, says what is missing or wrong, writes the disc's files from it several at a time and makes the image, the one
+  the Saturn's build makes. A game gives a declaration (`disc_maker.h`) and the function that writes its files.
+  `saturn_player_files` reads the same list of files in the Saturn's build, and `pack_disc_maker.py` makes the .zip to give.
+  `samples/player_disc` is a whole one. Its page is `tools/maker/README.md`.
+- `satdisc_kit_image_without()`: a kit's image without some of the player's files, for one a game does without (#1099).
+- `share/janus/disc/check_disc.py` reads a disc back and compares its files with the folder it was made from (#1099).
 - **`janus release`: a project's release disc in one command** (#440). It builds the project, checks the disc against what a console
   asks of one (`--list` has the ten requirements and where each comes from), runs it to the project's expected frame, and writes
   the image, the folder for a SAROO's card and each file's sum. `--disc <cue>` checks any disc and writes nothing. Its page is

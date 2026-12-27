@@ -2,11 +2,13 @@
 # Description:  The host tools the SDK's build runs on the PC: satdisc (the disc image and its cue),
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line),
-#               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
-#               host program (#918). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.9.2
+#               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
+#               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
+#               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
+# Version:      0.10.0
 # Created:      17-11-2026
-# Modified:     27-12-2026 (0.9.2: janus's release.c, #440);
+# Modified:     27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
+#               27-12-2026 (0.9.2: janus's release.c, #440);
 #               27-12-2026 (0.9.1: mesh_sheet.c, #1051);
 #               27-12-2026 (0.9.0: satmodel, off by default, #1049);
 #               27-12-2026 (0.8.5: mesh_cost.c, #1050);
@@ -263,4 +265,12 @@ install(FILES janus/janus_download.cmake DESTINATION share/janus/cmake)
 # The disc image's builder as sources, for a host program that makes a game's image on the player's computer (a disc
 # maker, #918): the program is one executable on each system, which can't link satdisc (MSVC doesn't take MinGW's
 # objects), so it compiles them in. find_package(Janus COMPONENTS disc) names the folder (SATURN_DISC_SOURCES).
-install(FILES disc/satdisc_iso.c disc/satdisc_iso.h DESTINATION share/janus/disc)
+install(FILES disc/satdisc_iso.c disc/satdisc_iso.h disc/check_disc.py DESTINATION share/janus/disc)
+# The disc maker itself, sources for a game's own one (#1099): disc_maker_add, which find_package(Janus COMPONENTS disc)
+# gives, and saturn_player_files, which a Saturn build takes too.
+install(FILES
+	maker/disc_maker.cmake maker/player_files.cmake maker/disc_maker.h maker/maker.h maker/main.c maker/make_disc.c
+	maker/input.c maker/files.c maker/run.c maker/zip.c maker/inflate.c maker/inflate.h maker/window.c maker/letters.c
+	maker/letters.h maker/folder_dialog.c maker/folder_dialog.h maker/font.bmp maker/version.rc.in
+	maker/pack_disc_maker.py maker/README.md maker/README.player.txt
+	DESTINATION share/janus/maker)

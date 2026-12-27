@@ -1,0 +1,96 @@
+/**
+ *    Name:         main.c
+ *    Description:  The player_disc sample's program (#1099): it shows a level with the pictures of the player's ROM, which
+ *                  the disc maker put on the disc. The colours are the original's when the player had them, and the
+ *                  game's own when not.
+ *    Version:      0.1.0
+ *    Created:      27-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <janus.h>
+#include <notice.h>
+#include <scroll_plane.h>
+
+#define BACK_VRAM	VDP2_VRAM_ADDR(3, 0x01FFFE)
+#define PALETTE_COLOURS	16
+#define TILE_BYTES	32
+#define TILES_MAX	16
+#define LEVEL_WIDTH	40
+#define LEVEL_HEIGHT	28
+
+static uint32_t _tiles[CDFS_SECTOR_SIZE / sizeof(uint32_t)];
+static plane_cell_t _map[(3 * CDFS_SECTOR_SIZE) / sizeof(plane_cell_t)];
+static uint16_t _palette[CDFS_SECTOR_SIZE / sizeof(uint16_t)];
+
+// The game's own colours, for a disc made without tower.pal.
+static const rgb1555_t _own_palette[] = {
+	RGB1555_INITIALIZER(1, 0, 0, 0),
+	RGB1555_INITIALIZER(1, 6, 10, 8),
+	RGB1555_INITIALIZER(1, 12, 20, 14),
+	RGB1555_INITIALIZER(1, 24, 31, 24)
+};
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(BACK_VRAM, RGB1555(1, 2, 2, 5));
+	vdp2_tvmd_display_set();
+}
+
+// The bytes of one of the disc's files, 0 when it isn't there. What it goes in holds whole sectors.
+static uint32_t
+_file_read(const char *name, void *buffer, uint32_t capacity)
+{
+	cdfs_path_entry_t entry;
+
+	if ((cdfs_path_find(name, &entry) != 0) || (entry.size > capacity)) {
+		return 0;
+	}
+
+	return (cd_block_sectors_read(entry.starting_fad, buffer, entry.size) == 0) ? entry.size : 0;
+}
+
+int
+main(void)
+{
+	static plane_layer_t _layer;
+
+	const bool drive = (cd_block_init() == 0);
+	const uint32_t tiles_bytes = drive ? _file_read("TILES.BIN", _tiles, sizeof(_tiles)) : 0;
+	const uint32_t map_bytes = drive ? _file_read("MAP.BIN", _map, sizeof(_map)) : 0;
+
+	if ((tiles_bytes == 0) || (tiles_bytes > (TILES_MAX * TILE_BYTES)) ||
+	    (map_bytes != (LEVEL_WIDTH * LEVEL_HEIGHT * sizeof(plane_cell_t)))) {
+		notice_stop(notice_text_get(NOTICE_DISC));
+	}
+	// An optional one: the disc maker leaves it out when the player doesn't have it.
+	if (_file_read("COLOURS.BIN", _palette, sizeof(_palette)) == 0) {
+		for (uint32_t i = 0; i < (sizeof(_own_palette) / sizeof(_own_palette[0])); i++) {
+			_palette[i] = _own_palette[i].raw;
+		}
+	}
+
+	const plane_t plane = {
+		.screen = VDP2_SCRN_NBG0,
+		.colours = PLANE_BANKS_COLOURS_16,
+		.tiles = _tiles,
+		.tile_count = tiles_bytes / TILE_BYTES,
+		.map = _map,
+		.map_width = LEVEL_WIDTH,
+		.map_height = LEVEL_HEIGHT,
+		.palettes = _palette,
+		.palette_count = 1,
+		.priority = 1,
+		.pn_bank = PLANE_BANKS_ANY,
+		.cg_bank = PLANE_BANKS_ANY
+	};
+
+	plane_layer_set(&_layer, &plane, 1, &PLANE_LAYER_CONFIG_DEFAULT);
+
+	for (;;) {
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+}
