@@ -48,6 +48,7 @@ project by itself, and only lists the other entries of Changed and Removed.
   PC link: status, load, memory, the log, the frame buffer, and breakpoints, steps and registers with gdb's stub. Registers and
   other addresses a read would disturb are refused by name.
 - The PC link reads the frame buffer and color RAM (#900), by words.
+- The files that server is asked to read or write are inside the project's folder, or the one `--files` names (#900).
 - **libnet: POSIX sockets** (`LIBRARIES net`, #47): `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, `poll`,
   `select`, `getaddrinfo` and the rest, with their headers and `errno`, over lwIP 2.2.1. A small program for Linux
   builds here unchanged: `samples/net_echo`'s `echo.c`. `net_poll()` once a frame is the network's turn. What it costs and

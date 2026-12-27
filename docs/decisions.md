@@ -14444,6 +14444,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   uses, not libssusb: one definition of the protocol on the PC, one owner of the line. It keeps the emulator's names and shapes, so
   an agent asks both the same; what the line can't say is null or an error, never a guess. Reads outside the link's memories are
   refused on the PC, before the line: an agent's address may be a register that a read changes.
+- **An MCP server's paths aren't trusted** (27-12-2026, #900): the caller is an agent that may have read hostile text. The console's server
+  reads and writes only inside the project's folder or `--files`, only the kinds of file it has to do with, and never over a file.
 
 ## Hardware on the bench
 
