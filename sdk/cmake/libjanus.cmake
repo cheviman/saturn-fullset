@@ -1,8 +1,9 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.3.3
+# Version:      0.3.4
 # Created:      17-11-2026
-# Modified:     24-12-2026 (0.3.3: libmic3d compiles with liblayer2d's headers, #700),
+# Modified:     27-12-2026 (0.3.4: libnet's own include folders, #47),
+#               24-12-2026 (0.3.3: libmic3d compiles with liblayer2d's headers, #700),
 #               15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
 #               15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
 #               08-12-2026 (0.3.0: no library but libsgl includes the SGL face's headers or uses its names, #484)
@@ -313,6 +314,12 @@ function(_janus_optional_library project)
 	# libmic3d's texture sets place their textures with liblayer2d's <texture_cache.h> (#700).
 	if(_name STREQUAL "mic3d")
 		target_include_directories(janus_mic3d PRIVATE "${LIBJANUS_DIR}/liblayer2d")
+	endif()
+	# libnet's POSIX headers, one of them picolibc's name too, and lwIP's (#47): its base.mk's SHARED_INCLUDE_DIRS.
+	if(_name STREQUAL "net")
+		target_include_directories(janus_net BEFORE PRIVATE "${_dir}/posix" "${_dir}/port" "${_dir}/lwip/include")
+		# lwIP's files are its own, unchanged.
+		target_compile_options(janus_net PRIVATE -Wno-duplicated-branches)
 	endif()
 	_libjanus_stage_headers("${_dir}" "${LIBJANUS_INSTALL_HEADER_FILES}")
 	add_dependencies(janus_stage janus_${_name})
