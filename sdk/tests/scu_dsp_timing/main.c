@@ -11,9 +11,11 @@
  *                     block's registers (CS2, read only) as sources at add 0, 1, 2 and 4 (#239).
  *                  5. A level's DMA and the DSP's together: whether the DSP's read sees the level's data (#255), and
  *                     DSTA read meanwhile (#277).
+ *                  6. DSTA while two levels are at work, one started right after the other (the standby and interrupt
+ *                     flags), and level 1 beside the DSP's DMA (#277).
  *                  A long word of the patterns is A0ii B0ii, its index ii in both halves: a half is shown as a or b
  *                  and the index, ".." one that nothing wrote, "??" anything else.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
  *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
@@ -24,7 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define VERSION			"SCU DSP 0.1.0"
+#define VERSION			"SCU DSP 0.2.0"
 
 #define REG32(a)		(*(volatile uint32_t *)(a))
 #define R_PPAF			REG32(0x25FE0080UL)
@@ -77,7 +79,7 @@
 #define LINE			16
 #define BACK_COLOR_ADDR		VDP2_VRAM_ADDR(3, 0x01FFFE)
 #define PAGE_FIELDS		480
-#define PAGES			5
+#define PAGES			6
 
 #define PATTERN(i)		(0xA000B000UL | ((uint32_t)(i) << 16) | (uint32_t)(i))
 
@@ -548,6 +550,94 @@ _wait_run(const wait_case_t *c, wait_seen_t *seen)
 	seen->level_ticks = level_ticks;
 }
 
+// ---------- Page 6: DSTA with two users at once (#277) ----------
+
+typedef struct {
+	const char *label;
+	int8_t first;		// -1: the DSP's DMA
+	int8_t second;		// -1: the DSP's DMA
+} pair_case_t;
+
+static const pair_case_t _pairs[] = {
+	{"L0 then L1", 0, 1}, {"L1 then L0", 1, 0}, {"L0 then L2", 0, 2}, {"L2 then L0", 2, 0},
+	{"L1 then L2", 1, 2}, {"L2 then L1", 2, 1}, {"L1 then DSP", 1, -1}, {"DSP then L1", -1, 1}
+};
+
+#define PAIRS			8
+#define PAIR_SEEN		4
+
+typedef struct {
+	uint32_t first[PAIR_SEEN];	// the first four DSTA reads after both are started
+	uint32_t seen_or;
+	uint32_t after;			// once no level bit is left
+} pair_seen_t;
+
+static pair_seen_t _pair_seen[PAIRS];
+
+static void
+_pair_setup(int8_t level, uint32_t to)
+{
+	if (level < 0) {
+		return;
+	}
+	D_R(level) = (uint32_t)_level_source & 0x07FFFFFFUL;
+	D_W(level) = to & 0x07FFFFFFUL;
+	D_C(level) = 0x0FF0UL;
+	D_AD(level) = 0x101;
+	D_MD(level) = 7;
+}
+
+static inline void
+_pair_start(int8_t level)
+{
+	if (level < 0) {
+		R_PPAF = PPAF_EX;
+	} else {
+		D_EN(level) = 0x101;
+	}
+}
+
+static void
+_pair_run(const pair_case_t *c, pair_seen_t *seen)
+{
+	// The DSP, when it takes part, reads 256 long words of VDP1 VRAM.
+	const uint32_t p[] = {
+		W_D1(DEST_CT0, 0),
+		W_MVI(DEST_RA0, D0(VDP1_READ_AT)),
+		W_DMA(ADD_2, 0, 0, 256),
+		W_JMP_T0(3),
+		W_NOP,
+		W_END
+	};
+	uint32_t seen_or = 0;
+
+	if ((c->first < 0) || (c->second < 0)) {
+		_load(0, p, 6);
+		R_PPAF = PPAF_LE;
+	}
+	_pair_setup(c->first, VDP1_LEVEL_AT);
+	_pair_setup(c->second, VDP1_LEVEL_AT + 0x2000UL);
+	_pair_start(c->first);
+	_pair_start(c->second);
+	for (uint32_t i = 0; i < PAIR_SEEN; i++) {
+		seen->first[i] = R_DSTA;
+		seen_or |= seen->first[i];
+	}
+	for (uint32_t turns = 0; turns < 100000; turns++) {
+		const uint32_t now = R_DSTA;
+
+		seen_or |= now;
+		if (((now & DSTA_LEVELS) == 0) && (turns > 100)) {
+			break;
+		}
+	}
+	for (volatile uint32_t i = 0; i < 100000; i++) {
+	}
+	R_PPAF = 0;
+	seen->seen_or = seen_or;
+	seen->after = R_DSTA;
+}
+
 // ---------- The pages ----------
 
 static uint32_t _row;
@@ -638,6 +728,17 @@ _page(uint32_t page)
 			    (unsigned long)_cs2_in[i][1], (unsigned long)_cs2_in[i][2], (unsigned long)_cs2_in[i][3]);
 		}
 		break;
+	case 5:
+		LINE_AT("DSTA, two at once: 4 reads, or, after");
+		for (uint32_t i = 0; i < PAIRS; i++) {
+			const pair_seen_t * const s = &_pair_seen[i];
+
+			LINE_AT("%-12s or %06lX after %06lX", _pairs[i].label, (unsigned long)s->seen_or,
+			    (unsigned long)s->after);
+			LINE_AT(" %06lX %06lX %06lX %06lX", (unsigned long)s->first[0], (unsigned long)s->first[1],
+			    (unsigned long)s->first[2], (unsigned long)s->first[3]);
+		}
+		break;
 	default:
 		LINE_AT("DSP reads VDP1: 0DD old, 0EE level's");
 		for (uint32_t i = 0; i < WAITS; i++) {
@@ -687,6 +788,18 @@ _report(void)
 		}
 		(void)printf("\n");
 	}
+	for (uint32_t i = 0; i < PAIRS; i++) {
+		const pair_seen_t * const s = &_pair_seen[i];
+
+		(void)printf("dsp dsta %s or %06lX after %06lX first %06lX %06lX %06lX %06lX\n", _pairs[i].label,
+		    (unsigned long)s->seen_or, (unsigned long)s->after, (unsigned long)s->first[0],
+		    (unsigned long)s->first[1], (unsigned long)s->first[2], (unsigned long)s->first[3]);
+	}
+	for (uint32_t i = 0; i < WAITS; i++) {
+		(void)printf("dsp wait %s ppaf %08lX dsta %06lX or %06lX\n", _waits[i].label,
+		    (unsigned long)_wait_seen[i].ppaf, (unsigned long)_wait_seen[i].dsta,
+		    (unsigned long)_wait_seen[i].dsta_or);
+	}
 	(void)printf("dsp done\n");
 }
 
@@ -720,6 +833,9 @@ main(void)
 	_dma_runs();
 	for (uint32_t i = 0; i < WAITS; i++) {
 		_wait_run(&_waits[i], &_wait_seen[i]);
+	}
+	for (uint32_t i = 0; i < PAIRS; i++) {
+		_pair_run(&_pairs[i], &_pair_seen[i]);
 	}
 	R_PPAF = 0;
 	scu_ic_mask_set(mask);
