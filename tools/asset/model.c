@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.14.0
+ *    Version:      0.15.0
  *    Created:      21-11-2026
- *    Modified:     27-12-2026 (0.14.0: what a model costs, --costs, --max-faces and --max-ms, #1050)
+ *    Modified:     27-12-2026 (0.15.0: a sheet of pictures, --sheet, #1051)
+ *                  27-12-2026 (0.14.0: what a model costs, --costs, --max-faces and --max-ms, #1050)
  *                  26-12-2026 (0.13.0: a model seen from a fixed side, --view and --fixed, #1048)
  *                  26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
  *                  24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
@@ -28,7 +29,7 @@
  *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
  *                         [--frame-normals all|points|faces|none] [--view <file>] [--fixed]
- *                         [--costs <file>] [--max-faces <count>] [--max-ms <ms>]
+ *                         [--costs <file>] [--max-faces <count>] [--max-ms <ms>] [--sheet <file>]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -187,7 +188,10 @@
  *           What the model is estimated to cost is always printed (#1050; mesh_cost.c says from what): its memory and, with
  *           --view, each frame's commands, dots and times, from the place where the VDP1 takes longest. --costs writes the
  *           same as JSON. --max-faces, the commands of a frame, and --max-ms, the time of either chip in one, are a budget:
- *           over it nothing is written but the costs, and satasset names the frame and its figures.
+ *           over it nothing is written but the costs and the sheet, and satasset names the frame and its figures.
+ *           --sheet, with --view, writes a PNG of pictures to compare (#1051; mesh_sheet.c): a row a frame, four at most, the one
+ *           the VDP1 takes longest with among them, and a column for the model as its file has it, for it converted and drawn
+ *           libmic3d's usual way and, with --fixed, for it drawn from its list.
  *    A model animated by its points (#1047). Every frame is a model with the same triangles: as many faces, of the same
  *    vertices of the file and materials, with the same texture coordinates and carried light. The first file that differs is
  *    refused, naming the face. What the model is made of but its points is the first frame's: the colours, the pictures, the
@@ -248,6 +252,7 @@
 #include "vdp1_quad.h"
 #include "mesh_levels.h"
 #include "mesh_opt.h"
+#include "mesh_sheet.h"
 #include "model.h"
 #include "disc.h"
 #include "pixel.h"
@@ -286,6 +291,13 @@
 // render.c sorts a face by the centre of corners A and C (CENTER, and BFR, which falls to it), the nearest of its
 // corners (MIN) or the farthest (MAX). A face's sort is an index into this table.
 // The names in sort_type_t's order, whose values a mesh for the disc carries (write_disc).
+// --sheet's: its rows at most, the dots left round the model, and the most of the screen a picture shows.
+#define SHEET_ROWS 4
+#define SHEET_ROOM 6
+#define SHEET_MOST_X (MESH_VIEW_WIDTH / 2)
+#define SHEET_MOST_Y 120
+// The sort lists sdk/cost/model_cost.c draws with
+#define SHEET_SORT_LISTS 256
 static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN", "SORT_TYPE_MAX", "SORT_TYPE_CENTER" };
 #define MESH_SORT_TYPES ((int)(sizeof(mesh_sort_types) / sizeof(mesh_sort_types[0])))
 // The sort type of a face that neither --sort nor --sort-material names: the format's before #894.
@@ -634,6 +646,8 @@ typedef struct {
 	MeshView view;
 	int32_t view_bound[4];       // a still model's sphere
 	MeshCost cost;               // what all of it costs (#1050)
+	Face *read;                  // with --sheet, the faces as the file has them, vertices their places in v
+	int read_count;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -3263,16 +3277,12 @@ declare_fixed(const Model *m, FILE *f, const char *symbol, const char *upper)
 	fprintf(f, "}\n");
 }
 
-// What sdk/cost/model_cost.c, the disc that measures the model, takes of the view: only for a program that defines
-// SATASSET_VIEW, so no other holds a byte of it.
-static void
-write_view(const Model *m, FILE *f, const char *symbol, const char *upper)
+// libmic3d's far plane for the view: the screen's distance times 2 to the level, 0 to 3 (render.c, _far_update), the least that
+// holds every frame.
+static int
+far_level(const Model *m)
 {
-	if (!m->views) {
-		return;
-	}
 	int frames = m->frame_count > 0 ? m->frame_count : 1;
-	// libmic3d's far plane: the screen's distance times 2 to the level, 0 to 3 (render.c, _far_update)
 	double far = 0.0;
 	for (int i = 0; i < frames; i++) {
 		const MeshViewCost *cost = &m->views[i];
@@ -3289,6 +3299,18 @@ write_view(const Model *m, FILE *f, const char *symbol, const char *upper)
 	while (level < MESH_VIEW_FAR_LEVEL_MAX && m->view.screen * (1 << level) < far) {
 		level++;
 	}
+	return level;
+}
+
+// With --view, what the disc that measures the model takes from here (sdk/cost/model_cost.c).
+static void
+write_view(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	if (!m->views) {
+		return;
+	}
+	int frames = m->frame_count > 0 ? m->frame_count : 1;
+	int level = far_level(m);
 	fprintf(f, "\n");
 	fprintf(f, "#ifdef SATASSET_VIEW\n");
 	fprintf(f, "/* The view, for the disc that measures the model: each frame's eye and the point it looks at, in fix16, where\n");
@@ -4090,6 +4112,7 @@ model_free(Model *m)
 	free(m->views);
 	free(m->views_fixed);
 	mesh_cost_free(&m->cost);
+	free(m->read);
 }
 
 // Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
@@ -4230,6 +4253,298 @@ cost_make(Model *m, const int32_t *points, const int32_t *normals, const int32_t
 	}
 }
 
+// ---------- The sheet of pictures (#1051) ----------
+
+// The faces as they are read, before they are paired, merged and shaded, each vertex by its place in the frames' v.
+static void
+faces_keep(Model *m)
+{
+	m->read = (Face *)malloc((size_t)m->face_count * sizeof(Face));
+	if (!m->read) {
+		die_memory();
+	}
+	memcpy(m->read, m->faces, (size_t)m->face_count * sizeof(Face));
+	m->read_count = m->face_count;
+	for (int f = 0; f < m->read_count; f++) {
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			m->read[f].vertices[k] = m->points[m->read[f].corners[k]].v;
+		}
+	}
+}
+
+// A polygon's light, from its corners' places: AC over BD, as polygon_normals_fix16.
+static uint16_t
+face_lit(const Model *m, const double (*at)[3], uint16_t color)
+{
+	double n[3], length = 0.0;
+	int32_t normal[3];
+	for (int k = 0; k < 3; k++) {
+		int i = (k + 1) % 3, j = (k + 2) % 3;
+		n[k] = (at[2][i] - at[0][i]) * (at[3][j] - at[1][j]) - (at[2][j] - at[0][j]) * (at[3][i] - at[1][i]);
+		length += n[k] * n[k];
+	}
+	length = sqrt(length);
+	for (int k = 0; k < 3; k++) {
+		normal[k] = length > 0.0 ? (int32_t)floor(n[k] / length * FIX16_ONE + 0.5) : 0;
+	}
+	return mesh_view_shade(&m->view, normal, color);
+}
+
+// The model as its file has it, in frame f.
+static MeshSheetFace *
+sheet_read(const Model *m, int f)
+{
+	MeshSheetFace *faces = (MeshSheetFace *)calloc((size_t)m->read_count, sizeof(MeshSheetFace));
+	if (!faces) {
+		die_memory();
+	}
+	const Vec3 *v = m->frame_count > 0 ? m->frame_v + (size_t)f * (size_t)m->v_count : m->v;
+	for (int i = 0; i < m->read_count; i++) {
+		const Face *face = &m->read[i];
+		MeshSheetFace *to = &faces[i];
+		const Material *material = face->material >= 0 ? &m->materials[face->material] : NULL;
+		double at[MESH_CORNERS][3];
+		to->count = face->count;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			const Vec3 *p = &v[face->vertices[k]];
+			at[k][0] = p->x;
+			at[k][1] = p->y;
+			at[k][2] = p->z;
+			mesh_view_project(&m->view, &m->views[f], at[k], to->corners[k]);
+		}
+		if (material && material->picture >= 0) {
+			const Picture *picture = &m->pictures[material->picture];
+			to->words = picture->words;
+			to->w = picture->w;
+			to->h = picture->h;
+			to->lit = 1;
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				const Vec2 *t = &m->vt[face->vts[k]];
+				double light[3];
+				for (int c = 0; c < 3; c++) {
+					light[c] = light_channel(face->shade[k], c);
+				}
+				to->coords[k][0] = t->u * picture->w;
+				to->coords[k][1] = (1.0 - t->v) * picture->h;
+				to->colors[k] = color_word(light);
+			}
+		} else {
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				to->colors[k] = face_lit(m, (const double (*)[3])at, (uint16_t)face->shade[k]);
+			}
+		}
+	}
+	return faces;
+}
+
+// Character i's dots as colours, 0 one that isn't drawn.
+static uint16_t *
+character_colors(const Model *m, int i)
+{
+	const Character *c = &m->chars[i];
+	const Picture *picture = &m->pictures[c->picture];
+	uint16_t *words = (uint16_t *)malloc((size_t)c->w * (size_t)c->h * sizeof(uint16_t));
+	if (!words) {
+		die_memory();
+	}
+	for (int d = 0; d < c->w * c->h; d++) {
+		if (c->colors == MESH_COLORS_RGB) {
+			words[d] = picture->words[(size_t)(c->y + d / c->w) * (size_t)picture->w + (size_t)(c->x + d % c->w)];
+		} else {
+			const uint16_t *table = c->colors == MESH_COLORS_LOOKUP ? m->tables[c->table].words : m->palette;
+			int none = c->dots[d] == 0 && (c->colors != MESH_COLORS_LOOKUP || c->transparent);
+			words[d] = none ? 0 : table[c->dots[d]] | RGB1555_ALPHA;
+		}
+	}
+	return words;
+}
+
+// The converted model in frame f, of points, a face as its command table has it: characters are every one's colours.
+static MeshSheetFace *
+sheet_converted(const Model *m, int f, const int32_t *points, uint16_t *const *characters)
+{
+	int count = finest_count(m);
+	MeshSheetFace *faces = (MeshSheetFace *)calloc((size_t)count, sizeof(MeshSheetFace));
+	if (!faces) {
+		die_memory();
+	}
+	for (int i = 0; i < count; i++) {
+		const Face *face = &m->faces[i];
+		MeshSheetFace *to = &faces[i];
+		double at[MESH_CORNERS][3];
+		to->count = MESH_CORNERS;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			for (int c = 0; c < 3; c++) {
+				at[k][c] = points[face->corners[k] * 3 + c] / FIX16_ONE;
+			}
+			mesh_view_project(&m->view, &m->views[f], at[k], to->corners[k]);
+		}
+		if (face->textured) {
+			const Character *c = &m->chars[face->slot];
+			to->words = characters[face->slot];
+			to->w = c->w;
+			to->h = c->h;
+			for (int k = 0; k < MESH_CORNERS; k++) {
+				int right = (k == 1 || k == 2) != ((face->ctrl & MESH_CTRL_FLIP_H) != 0);
+				int low = (k >= 2) != ((face->ctrl & MESH_CTRL_FLIP_V) != 0);
+				to->coords[k][0] = right ? c->w : 0;
+				to->coords[k][1] = low ? c->h : 0;
+			}
+		} else {
+			to->colors[0] = face_lit(m, (const double (*)[3])at, face->colr);
+		}
+		if (face->gouraud >= 0) {
+			to->gouraud = 1;
+			memcpy(to->entries, m->gourauds[face->gouraud], sizeof(to->entries));
+		}
+	}
+	return faces;
+}
+
+typedef struct {
+	int depth, face;
+} SheetSort;
+
+// The far ones first, and of a sort list the last put in it (sdk/janus/libmic3d/sort.h).
+static int
+sheet_sort_compare(const void *a, const void *b)
+{
+	const SheetSort *left = (const SheetSort *)a, *right = (const SheetSort *)b;
+	return left->depth != right->depth ? (left->depth < right->depth ? 1 : -1) : (left->face < right->face ? 1 : -1);
+}
+
+// The faces libmic3d draws, in its order (_face_backface_cull_test, _face_depth_calculate). Returns how many.
+static int
+sheet_order(const Model *m, const MeshSheetFace *faces, int *order)
+{
+	int count = finest_count(m), drawn = 0;
+	double far = m->view.screen * (1 << far_level(m));
+	SheetSort *sort = (SheetSort *)malloc((size_t)count * sizeof(SheetSort));
+	if (!sort) {
+		die_memory();
+	}
+	for (int f = 0; f < count; f++) {
+		int c[MESH_CORNERS][2], list[MESH_CORNERS];
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			c[k][0] = (int)floor(faces[f].corners[k][0]);
+			c[k][1] = (int)floor(faces[f].corners[k][1]);
+			list[k] = (int)(faces[f].corners[k][2] * (SHEET_SORT_LISTS - 1) / far);
+		}
+		if ((c[2][0] - c[0][0]) * (c[3][1] - c[1][1]) >= (c[2][1] - c[0][1]) * (c[3][0] - c[1][0])) {
+			continue;
+		}
+		int least = list[0], most = list[0];
+		for (int k = 1; k < MESH_CORNERS; k++) {
+			least = list[k] < least ? list[k] : least;
+			most = list[k] > most ? list[k] : most;
+		}
+		const char *type = mesh_sort_types[m->faces[f].sort];
+		sort[drawn].depth = strcmp(type, "SORT_TYPE_MIN") == 0 ? least : strcmp(type, "SORT_TYPE_MAX") == 0 ? most
+			: (list[0] + list[2]) / 2;
+		sort[drawn++].face = f;
+	}
+	qsort(sort, (size_t)drawn, sizeof(SheetSort), sheet_sort_compare);
+	for (int i = 0; i < drawn; i++) {
+		order[i] = sort[i].face;
+	}
+	free(sort);
+	return drawn;
+}
+
+// The frames shown: evenly from the first, and the one that takes the VDP1 longest among them. Returns how many.
+static int
+sheet_frames(const Model *m, int *frames)
+{
+	int count = m->cost.frame_count, rows = count < SHEET_ROWS ? count : SHEET_ROWS, near = 0;
+	for (int i = 0; i < rows; i++) {
+		frames[i] = i * count / rows;
+		near = frames[i] <= m->cost.worst_vdp1 ? i : near;
+	}
+	frames[near] = m->cost.worst_vdp1;
+	return rows;
+}
+
+// The model as its file has it, drawn libmic3d's usual way, and from its list: a column each, a row a frame.
+static int
+sheet_make(const Model *m, const char *path, const char *input, const int32_t *points)
+{
+	int frames[SHEET_ROWS];
+	int rows = sheet_frames(m, frames), count = finest_count(m), columns = m->fixed ? 3 : 2;
+	MeshSheetFace *read[SHEET_ROWS], *made[SHEET_ROWS];
+	uint16_t **characters = (uint16_t **)calloc((size_t)m->char_count + 1, sizeof(uint16_t *));
+	int32_t *own = (int32_t *)malloc((size_t)m->point_count * 3 * sizeof(int32_t));
+	int *order = (int *)malloc((size_t)count * sizeof(int));
+	if (!characters || !own || !order) {
+		die_memory();
+	}
+	for (int i = 0; i < m->char_count; i++) {
+		characters[i] = character_colors(m, i);
+	}
+	double least[2] = { 1e9, 1e9 }, most[2] = { -1e9, -1e9 };
+	for (int r = 0; r < rows; r++) {
+		if (!points) {
+			frame_points(m, frames[r], own);
+		}
+		read[r] = sheet_read(m, frames[r]);
+		made[r] = sheet_converted(m, frames[r], points ? points : own, characters);
+		for (int f = 0; f < m->read_count * MESH_CORNERS; f++) {
+			for (int k = 0; k < 2; k++) {
+				double at = read[r][f / MESH_CORNERS].corners[f % MESH_CORNERS][k];
+				least[k] = at < least[k] ? at : least[k];
+				most[k] = at > most[k] ? at : most[k];
+			}
+		}
+	}
+	int from[2], size[2];
+	for (int k = 0; k < 2; k++) {
+		double edge = k ? SHEET_MOST_Y : SHEET_MOST_X;
+		int first = (int)floor(fmax(least[k], -edge)) - SHEET_ROOM;
+		int last = (int)ceil(fmin(most[k], edge)) + SHEET_ROOM;
+		from[k] = first;
+		size[k] = last - first > SHEET_ROOM ? last - first : SHEET_ROOM;
+	}
+	MeshSheet sheet;
+	mesh_sheet_new(&sheet, columns, rows, from[0], from[1], size[0], size[1]);
+	for (int r = 0; r < rows; r++) {
+		mesh_sheet_exact(&sheet, 0, r, read[r], m->read_count);
+		int drawn = sheet_order(m, made[r], order);
+		mesh_sheet_drawn(&sheet, 1, r, made[r], order, drawn);
+		if (m->fixed) {
+			const FixedList *fixed = &m->fixed[frames[r]];
+			for (int i = 0; i < fixed->list.count; i++) {
+				if (!m->faces[fixed->list.faces[i]].textured) {
+					made[r][fixed->list.faces[i]].colors[0] = fixed->colors[i];
+				}
+			}
+			mesh_sheet_drawn(&sheet, 2, r, made[r], fixed->list.faces, fixed->list.count);
+		}
+	}
+	int failed = mesh_sheet_write(&sheet, path);
+	if (!failed) {
+		printf("satasset: %s: %s: the model as its file has it, drawn libmic3d's usual way%s, a row for each of its frames", input, path,
+			m->fixed ? ", and from its list" : "");
+		for (int r = 0; r < rows; r++) {
+			printf(" %d", frames[r]);
+			if (m->fixed) {
+				printf(" (%ld dots of the list's not the usual way's)", mesh_sheet_apart(&sheet, r, 1, 2));
+			}
+		}
+		printf("\n");
+	}
+	mesh_sheet_free(&sheet);
+	for (int r = 0; r < rows; r++) {
+		free(read[r]);
+		free(made[r]);
+	}
+	for (int i = 0; i < m->char_count; i++) {
+		free(characters[i]);
+	}
+	free(characters);
+	free(own);
+	free(order);
+	return failed;
+}
+
 // The command line's conversion; asked is model_cost's, which wants the cost and no file.
 static int
 model_convert(int argc, char **argv, MeshCost *asked)
@@ -4277,6 +4592,7 @@ model_convert(int argc, char **argv, MeshCost *asked)
 	const char *view_path = NULL;
 	int fixed = 0;
 	const char *costs_path = NULL;
+	const char *sheet_path = NULL;
 	MeshBudget budget = { 0, 0.0 };
 	for (int i = 6; i < argc; i++) {
 		// The option, for the message: i moves past its arguments.
@@ -4356,6 +4672,9 @@ model_convert(int argc, char **argv, MeshCost *asked)
 		} else if (strcmp(argv[i], "--costs") == 0 && i + 1 < argc) {
 			why = costs_path ? "is given once" : NULL;
 			costs_path = argv[++i];
+		} else if (strcmp(argv[i], "--sheet") == 0 && i + 1 < argc) {
+			why = sheet_path ? "is given once" : NULL;
+			sheet_path = argv[++i];
 		} else if (strcmp(argv[i], "--max-faces") == 0 && i + 1 < argc) {
 			double count;
 			if (budget.faces > 0) {
@@ -4388,7 +4707,7 @@ model_convert(int argc, char **argv, MeshCost *asked)
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
 			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0
-			|| strcmp(argv[i], "--view") == 0 || strcmp(argv[i], "--costs") == 0 || strcmp(argv[i], "--max-faces") == 0
+			|| strcmp(argv[i], "--view") == 0 || strcmp(argv[i], "--costs") == 0 || strcmp(argv[i], "--sheet") == 0 || strcmp(argv[i], "--max-faces") == 0
 			|| strcmp(argv[i], "--max-ms") == 0) {
 			why = "lacks its arguments";
 		} else {
@@ -4406,6 +4725,10 @@ model_convert(int argc, char **argv, MeshCost *asked)
 			option = "--max-ms";
 			why = "is of the side --view says: what a frame takes depends on where it is seen from";
 		}
+		if (!why && i + 1 >= argc && sheet_path && !view_path) {
+			option = "--sheet";
+			why = "is of the side --view says";
+		}
 		if (!why && i + 1 >= argc) {
 			why = frame_options_check(&option, input, frame_files > 1, animation, animation_frames > 0,
 				frame_bits > 0 ? "--frame-bits" : frame_normals >= 0 ? "--frame-normals" : NULL,
@@ -4413,7 +4736,7 @@ model_convert(int argc, char **argv, MeshCost *asked)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--costs <file.json>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -4469,6 +4792,9 @@ model_convert(int argc, char **argv, MeshCost *asked)
 	}
 	if (!failed) {
 		faces_light(&m);
+		if (sheet_path) {
+			faces_keep(&m);
+		}
 	}
 	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input)
 		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input))
@@ -4531,8 +4857,9 @@ model_convert(int argc, char **argv, MeshCost *asked)
 		memset(&m.cost, 0, sizeof(m.cost));
 	} else if (!failed) {
 		mesh_cost_print(&m.cost, input);
-		// The costs first: they say what is over the budget
-		failed = (costs_path && mesh_cost_write(&m.cost, costs_path, base_name(input))) || mesh_cost_over(&m.cost, &budget, input);
+		// The costs and the pictures first: they say what is over the budget
+		failed = (costs_path && mesh_cost_write(&m.cost, costs_path, base_name(input)))
+			|| (sheet_path && sheet_make(&m, sheet_path, input, points)) || mesh_cost_over(&m.cost, &budget, input);
 	}
 	if (!failed && !asked) {
 		failed = (disc_asked ? write_disc(&m, out_c, out_h, base_name(input), symbol, upper, points, normals,

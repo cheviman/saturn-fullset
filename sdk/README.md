@@ -1966,7 +1966,9 @@ py sdk/tests/skill_check.py --control
 
 `new_project.py` and `janus_check.py` (and so the package's `clean_check.py`, with or without a BIOS) compare the new
 project's `.claude/` with this repository's `template/.claude/`, and its `STRUCTURE.md` with `template/STRUCTURE.md.in`
-(the title aside), so an install or a package that leaves either out fails.
+(the title aside), so an install or a package that leaves either out fails. What `reference/models.md` says of models is
+held against the tools too (#1051): each option of `satasset mesh`, word and function of the build, key of the costs' file and name
+of the program that it names, so one that is renamed fails until the page says the new one.
 The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
 task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
 server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):
@@ -4198,6 +4200,15 @@ The lists take the master 29 % less and the VDP1 45 % more: they have 40 to 51 f
 that differ are mostly the usual way's own, which sorts a face by its middle: against the nearest face of each dot, satasset
 counts 0.37 % of the lists' wrong, 37 dots in the worst picture.
 
+Before choosing how a model is converted, look at it: `--sheet`, with `--view`, writes a PNG with a row a frame, four at most and
+the one that takes the VDP1 longest among them, and the model as its file has it beside the same converted, drawn libmic3d's usual
+way, and with `--fixed` from its list (#1051). The `janus` skill of a project's template has the steps, from the file to the screen
+([`models.md`](template/.claude/skills/janus/reference/models.md)):
+
+```
+satasset mesh runner.obj look.c look.h model --view runner.view --costs look.json --sheet look.png
+```
+
 #### Estimated and measured
 
 The estimate of the discs in `tests/model_cost` against what they measure on the native (27-12-2026): the worst
@@ -6240,6 +6251,15 @@ byte for byte (#52, below):
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
+
+The check that the agent skill's steps for a model (#1051, `reference/models.md`) give a disc that draws it: on two projects of
+that Janus, each with a model of the samples copied in and nothing else from outside, it makes the sheet, adds the page's line and
+its program, builds, and holds the disc's frame against the sheet's picture. The control holds each against the other's:
+
+```
+python3 sdk/tests/skill_model.py <folder> --config <emulator.ini>
+python3 sdk/tests/skill_model.py <folder> --config <emulator.ini> --control
 ```
 
 That a `janus new` project passes `janus check`, and that the same project with its first line of text changed

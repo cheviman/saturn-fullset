@@ -1,15 +1,16 @@
 ---
 name: janus
-description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, finding a bug with breakpoints and watchpoints, making or porting a game (its STRUCTURE.md, written first and read before any work; how it starts and loads: the boot, loading screens, the disc's layout), or when a function, library or tool the work needs seems missing.
+description: How to make, port and debug a Sega Saturn program with the Janus SDK in this project, and how to drive the emulator through its MCP server (the saturn tools). Use for any work in this project — building or running the disc, writing code against libjanus, liblayer2d, libgame2d, libmic3d, gamemath or the others, bringing in a 3D model and what it costs, finding a bug with breakpoints and watchpoints, making or porting a game (its STRUCTURE.md, written first and read before any work; how it starts and loads: the boot, loading screens, the disc's layout), or when a function, library or tool the work needs seems missing.
 ---
 
 <!--
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.2.1
+	Version:      0.3.0
 	Created:      17-12-2026
-	Modified:     24-12-2026 (0.2.1: <name>_size, #692);
+	Modified:     27-12-2026 (0.3.0: models, reference/models.md, #1051);
+	              24-12-2026 (0.2.1: <name>_size, #692);
 	              21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
 	              21-12-2026 (0.1.1: game-structure.md, how a game starts and loads, #910); 17-12-2026
 	Author:       Sebastian Toyos
@@ -108,6 +109,21 @@ The short version; [reference/debugging.md](reference/debugging.md) has every to
 
 When to go down a layer, and every library's headers: [reference/layers.md](reference/layers.md). How each
 chip is driven: [reference/hardware.md](reference/hardware.md). Porting: [reference/porting.md](reference/porting.md).
+
+## Bringing in a 3D model
+
+When the person gives you a model file, or asks for one in the game, read [reference/models.md](reference/models.md)
+first: the formats, the steps from the file to the screen, a whole program that draws it, and its costs. In short:
+
+- `satasset mesh` converts it, by hand to look at it and in every build through `saturn_add_asset(... FORMAT mesh VIEW ...)`.
+  Never write a converter of your own.
+- `--sheet` writes its pictures, as the file has it beside converted, and `--costs` its costs as JSON. Look at the sheet
+  yourself, then **show the person the choices with their pictures and their costs, and let them pick**: how many faces,
+  which colours, how many frames and which ones look right are theirs.
+- The costs are estimates, and one that nothing measured is `null`: say it isn't known. `saturn_add_model_cost()` makes the
+  disc that measures them.
+- A model seen from one side can be drawn from a list worked out by the build (`FIXED`): less of the SH-2's time, and more of
+  the VDP1's when the camera moves much.
 
 ## Making a game, or porting one
 
