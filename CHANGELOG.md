@@ -651,8 +651,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - libgame2d, `FRAME_SYNC_FIELD`: a background colour that changes each frame goes with its frame. It was written over the
   colour on the screen, two frames early (#1104).
 - **libjanus: the CD block's settings wait for their own flag, and a WAIT is asked again** (cheviman/saturn-fullset#1107).
-  A setting sent before the one before was carried out came back as an error, and with the console's drive the first file
-  didn't open. The same for the reads of the table of contents and of the subcode, and for a copy or a move of sectors.
+  On an emulator that answers WAIT to a setting sent before the one before was carried out, it came back as an error and
+  the first file didn't open; no console has been seen to answer so. The same for the reads of the table of contents and of the subcode, and for a copy or a move of sectors.
 - **`janus run --mcp [<project>]` names the project's folder to the emulator** (cheviman/saturn-chevoz#357). A server
   started outside that folder took no file of it.
 - **`sh2eb-elf.cmake` refuses a CMake made for MSYS or Cygwin** (#1098), which Git Bash may find before the native one. It said that

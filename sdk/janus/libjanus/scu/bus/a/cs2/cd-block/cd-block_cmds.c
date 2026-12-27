@@ -72,10 +72,11 @@ _hirq_flag_within(uint16_t flag, uint32_t reads)
     return false;
 }
 
-/* One of the commands that set the selectors (0x30, 0x40 to 0x48, 0x60). The block answers WAIT to one that comes while
- * the one before is still being carried out, and does nothing: it goes again. A Reset Selector that didn't wait for
- * cd_block_init()'s own was answered so, and the first file opened failed (cheviman/saturn-fullset#1107,
- * sdk/tests/audio_stream.py --drive console). With `done_wait`, ESEL is waited for too; past its bound the command
+/* One of the commands that set the selectors (0x30, 0x40 to 0x48, 0x60). One answered WAIT wasn't carried out: it goes
+ * again. The specification has that answer for one that comes while the one before is being carried out, and an emulator
+ * that followed it failed the first file (cheviman/saturn-fullset#1107). //? Nobody has seen it on a console: a US Model
+ * 2's own drive read its files after the same order, which a WAIT there would have stopped (#821, #997;
+ * cheviman/saturn-chevoz#365). To ask again does no harm where it isn't given. With `done_wait`, ESEL is waited for too; past its bound the command
  * returns as if it had come, so that a block that never raises it doesn't hang the program. */
 static int
 _setting_run(cd_block_regs_t *regs, bool done_wait)
