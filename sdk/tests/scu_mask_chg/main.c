@@ -15,15 +15,21 @@
  *                  case, timer 0 taken as it rises) as that column's control. 0.1.0's five cases run as they did, so
  *                  their rows are compared with #780's, printed under them.
  *                  Shown on the screen for a console photo.
- *    Version:      0.2.0
+ *                  0.3.0 (cheviman/saturn-chevoz#288): page 1 is 0.2.0's, with "ack"'s control expecting the console's
+ *                  answer (held: no entry, the bit left at 1). Page 2 asks whether the hold ends at an IMS write that
+ *                  changes nothing, whether it holds other sources, what the bit of a rise passed under SR 15 reads,
+ *                  and what masking a waiting request does. Its rows and page 1's go over the SCI. Pages turn every 8 s.
+ *    Version:      0.3.0
  *    Created:      14-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 
-#define VERSION			"scu_mask_chg 0.2.0 (#822)"
+#include <stdio.h>
+
+#define VERSION			"scu_mask_chg 0.3.0 (#822)"
 
 // ---------- The screen (intback_display's escapes, #426) ----------
 #define STRINGIFY_(x)		#x
@@ -69,6 +75,8 @@
 // that the program goes on, and the run is flagged.
 #define STORM_LIMIT		64
 #define REPEATS			4
+// Fields a page stays on the screen
+#define PAGE_FIELDS		480
 
 // SR's interrupt mask at 15 holds off every SCU interrupt (the SH7604 hardware manual, the status register's I3-I0,
 // 2.1.2, p.16), so nothing can take timer 0 during the call.
@@ -460,16 +468,17 @@ _page(void)
 				ctl_n += 3;
 			}
 
-			// "ack", scu_ist's console answer (#284): one entry, bit 3 at 0 at the handler's first read and after
+			// "ack", the console's answer (16-12-2026, #822): timer 0 was taken before the rise and is held: no
+			// entry, the bit left at 1
 			if (_chg_cases[k].how == CHG_NONE) {
-				ctl_bad += (run->count != 1) ? 1 : 0;
-				ctl_bad += ((run->entry & IST_TIMER_0) != 0) ? 1 : 0;
-				ctl_bad += ((run->after & IST_TIMER_0) != 0) ? 1 : 0;
-				ctl_n += 3;
+				ctl_bad += (run->count != 0) ? 1 : 0;
+				ctl_bad += ((run->after & IST_TIMER_0) == 0) ? 1 : 0;
+				ctl_n += 2;
 			}
 		}
 	}
 
+	(void)printf("mask_chg page1 control %lu of %lu off\n", (unsigned long)ctl_bad, (unsigned long)ctl_n);
 	dbgio_printf(ROW_AT "control %s: %lu of %lu off", (unsigned long)CONTROL_ROW, (ctl_bad == 0) ? "OK" : "FAIL",
 	    (unsigned long)ctl_bad, (unsigned long)ctl_n);
 
@@ -498,6 +507,9 @@ _page(void)
 
 		const uint32_t stride = sizeof(chg_run_t) / sizeof(uint32_t);
 
+		(void)printf("mask_chg chg %s %lu %lu %u %u %u %lu %s\n", _chg_cases[k].name,
+		    (unsigned long)_ones(&runs[0].call, stride, IST_TIMER_0), (unsigned long)entries_call, (unsigned int)sr,
+		    (unsigned int)least, (unsigned int)most, (unsigned long)_ones(&runs[0].after, stride, IST_TIMER_0), text);
 		dbgio_printf(ROW_AT "%-6s %lu/%lu %2lu %2u %u-%u %lu/%lu %08lx %s", (unsigned long)(CHG_FIRST_ROW + k),
 		    _chg_cases[k].name,
 		    (unsigned long)_ones(&runs[0].call, stride, IST_TIMER_0), (unsigned long)REPEATS,
@@ -556,6 +568,288 @@ _page(void)
 	dbgio_printf(ROW_AT CLEAR_LINE "complete!", (unsigned long)STATUS_ROW);
 }
 
+// ---------- 0.3.0: the hold after a source is taken (cheviman/saturn-chevoz#288) ----------
+// Timer 1 (Table 2.1, p.27: vector 44H at level B), IST bit 4 (Figure 3.22, p.58). T1S counts down from the H-Blank-IN
+// and T1MD's bit 8 lets it fire only on timer 0's line (p.55; Figure 1.16, p.11).
+#define IST_TIMER_1		SCU_IC_IST_TIMER_1
+#define IMS_TIMER_1		SCU_IC_MASK_TIMER_1
+#define VECTOR_TIMER_1		((cpu_intc_interrupt_t)SCU_IC_INTERRUPT_TIMER_1)
+// Late enough on the line that timer 0's request has been taken: 256 of its counts.
+//? What a count lasts doesn't matter here beyond being after timer 0's rise, which "b1" needs.
+#define T1S_COUNT		0x100
+#define T1MD_ON_T0_LINE		0x00000101UL
+
+#define HOLD_A0			0	// taken, then 0 and a rise, no IMS write: the console's "ack", the control
+#define HOLD_A1			1	// the same with IMS written unchanged before the 0
+#define HOLD_A2			2	// the same with IMS written changed (DSP end unmasked too): scu_ist's answer
+#define HOLD_B0			3	// timer 1 alone on its line: the control, timer 1 is taken
+#define HOLD_B1			4	// timer 0 and timer 1 unmasked: does timer 1 pass after timer 0 was taken?
+#define HOLD_C0			5	// masked, SR 15: the bit polled over a field: the control, it reads 1
+#define HOLD_C1			6	// unmasked, SR 15: does the bit of a passed rise read 1?
+#define HOLD_D0			7	// waiting under SR 15, no IMS write: the control, taken once
+#define HOLD_D1			8	// waiting, masked, unmasked, then SR open
+#define HOLD_D2			9	// waiting, masked, then SR open: withdrawn?
+#define HOLD_CASES		10
+
+static const char * const _hold_names[HOLD_CASES] = {"a0", "a1", "a2", "b0", "b1", "c0", "c1", "d0", "d1", "d2"};
+
+typedef struct hold_run {
+	uint8_t t0;		// timer 0's handler entries
+	uint8_t t1;		// timer 1's
+	uint8_t read[3];	// the source's IST bit (timer 1's in b0, b1) at each read the case makes
+	uint8_t edge;		// a V-blank edge never came
+	uint16_t line;		// VCNT at timer 1's first entry (b0, b1)
+} hold_run_t;
+
+static hold_run_t _hold_runs[HOLD_CASES][REPEATS];
+static volatile uint16_t _h1_count;
+static volatile uint8_t _h1_after;	// timer 0 had been taken when timer 1 first was
+static volatile uint16_t _h1_line;	// VCNT at timer 1's first entry
+
+static void __interrupt_handler
+_timer1_handler(void)
+{
+	if (_h1_count == 0) {
+		_h1_after = (_h_count != 0) ? 1 : 0;
+		vdp2_tvmd_extern_latch();
+		_h1_line = vdp2_tvmd_vcount_get();
+	}
+	_h1_count++;
+
+	if (_h1_count >= STORM_LIMIT) {
+		_ims_write(IMS_ALL);
+		(void)_ist();
+	}
+}
+
+static inline uint8_t
+_bit(uint32_t bit)
+{
+	return ((_ist() & bit) != 0) ? 1 : 0;
+}
+
+static void
+_hold_run(uint32_t how, hold_run_t *run)
+{
+	uint32_t ims = IMS_TIMER_0_ONLY;
+
+	run->edge = 0;
+	run->line = 0;
+	run->read[0] = 0;
+	run->read[1] = 0;
+	run->read[2] = 0;
+	if (how == HOLD_B0) {
+		ims = IMS_ALL & ~IMS_TIMER_1;
+	} else if (how == HOLD_B1) {
+		ims = IMS_ALL & ~(IMS_TIMER_0 | IMS_TIMER_1);
+	} else if (how == HOLD_C0) {
+		ims = IMS_ALL;
+	}
+
+	cpu_intc_mask_set(SR_MASKED);
+	if (!_vblank_in_wait()) {
+		run->edge = 1;
+	}
+	// The bits reset while both are masked: an unmasking write would pass a bit left from before (#280). IMS goes
+	// from ALL to the case's, so every case starts after a write that changes it.
+	_ims_write(IMS_ALL);
+	_ist_write(~(uint32_t)(IST_TIMER_0 | IST_TIMER_1));
+	_ims_write(ims);
+	_h_count = 0;
+	_h1_count = 0;
+	_h1_after = 0;
+	_h1_line = 0;
+
+	switch (how) {
+	case HOLD_A0:
+	case HOLD_A1:
+	case HOLD_A2:
+		cpu_intc_mask_set(MASK_OPEN);
+		// The first take, on this field's line T0C_LINE
+		if (!_vblank_in_wait()) {
+			run->edge = 1;
+		}
+		run->read[0] = (uint8_t)_h_count;
+		if (how == HOLD_A1) {
+			_ims_write(ims);
+		} else if (how == HOLD_A2) {
+			_ims_write(ims & ~IMS_DSP_END);
+		}
+		_ist_write(~(uint32_t)IST_TIMER_0);
+		if (!_vblank_in_wait()) {
+			run->edge = 1;
+		}
+		run->read[1] = _bit(IST_TIMER_0);
+		break;
+	case HOLD_B0:
+	case HOLD_B1:
+		cpu_intc_mask_set(MASK_OPEN);
+		if (!_vblank_in_wait()) {
+			run->edge = 1;
+		}
+		run->read[0] = _bit(IST_TIMER_1);
+		run->read[1] = _h1_after;
+		run->line = _h1_line;
+		break;
+	case HOLD_C0:
+	case HOLD_C1: {
+		// Polled from V-blank out to the next V-blank in: line T0C_LINE is in between.
+		uint8_t seen = 0;
+
+		if (!_vblank_level_wait(false)) {
+			run->edge = 1;
+		}
+		cpu_frt_count_set(0);
+		while (!vdp2_tvmd_vblank_in()) {
+			seen |= _bit(IST_TIMER_0);
+			if (cpu_frt_count_get() >= TIMEOUT_TICKS) {
+				run->edge = 1;
+				break;
+			}
+		}
+		run->read[0] = seen;
+		run->read[1] = _bit(IST_TIMER_0);
+		cpu_intc_mask_set(MASK_OPEN);
+		(void)_handler_wait((uint16_t)(UNMASK_WAIT_LINES * _line_ticks));
+		run->read[2] = _bit(IST_TIMER_0);
+		break;
+	}
+	default:
+		// d0-d2: the rise comes under SR 15 and waits
+		if (!_vblank_in_wait()) {
+			run->edge = 1;
+		}
+		run->read[0] = _bit(IST_TIMER_0);
+		if (how != HOLD_D0) {
+			_ims_write(IMS_ALL);
+		}
+		run->read[1] = _bit(IST_TIMER_0);
+		if (how == HOLD_D1) {
+			_ims_write(ims);
+		}
+		run->read[2] = _bit(IST_TIMER_0);
+		cpu_intc_mask_set(MASK_OPEN);
+		cpu_frt_count_set(0);
+		while (cpu_frt_count_get() < (uint16_t)(UNMASK_WAIT_LINES * _line_ticks)) {
+		}
+		break;
+	}
+
+	_ims_write(IMS_ALL);
+	run->t0 = (uint8_t)_h_count;
+	run->t1 = (uint8_t)_h1_count;
+}
+
+static void
+_hold_measure(void)
+{
+	const uint8_t cpu_mask = cpu_intc_mask_get();
+	const uint32_t scu_mask = scu_ic_mask_get();
+
+	cpu_intc_ihr_set(VECTOR_TIMER_0, _timer0_handler);
+	cpu_intc_ihr_set(VECTOR_TIMER_1, _timer1_handler);
+	scu_timer_t0_value_set(T0C_LINE);
+	MEMORY_WRITE(32, SCU(T1S), T1S_COUNT);
+	MEMORY_WRITE(32, SCU(T1MD), T1MD_ON_T0_LINE);
+
+	for (uint32_t r = 0; r < REPEATS; r++) {
+		for (uint32_t k = 0; k < HOLD_CASES; k++) {
+			_status(_hold_names[k], r, "hold");
+			cpu_intc_mask_set(MASK_OPEN);
+			_hold_run(k, &_hold_runs[k][r]);
+			scu_ic_mask_set(scu_mask);
+			cpu_intc_mask_set(cpu_mask);
+		}
+	}
+
+	MEMORY_WRITE(32, SCU(T1MD), 0);
+}
+
+// A case's four runs as digits, one a run.
+static void
+_digits(const uint8_t *first, char *text)
+{
+	for (uint32_t r = 0; r < REPEATS; r++) {
+		const uint8_t v = first[r * sizeof(hold_run_t)];
+
+		text[r] = (char)((v > 9) ? '+' : ('0' + v));
+	}
+	text[REPEATS] = '\0';
+}
+
+// The controls' answers, all four runs: a0 one take (the console's "ack"), a2 two (scu_ist's sequence), b0 timer 1
+// taken once, c0 the bit seen, d0 one take.
+static uint32_t
+_hold_bad(void)
+{
+	uint32_t bad = 0;
+
+	for (uint32_t r = 0; r < REPEATS; r++) {
+		bad += (_hold_runs[HOLD_A0][r].t0 != 1) ? 1 : 0;
+		bad += (_hold_runs[HOLD_A2][r].t0 != 2) ? 1 : 0;
+		bad += (_hold_runs[HOLD_B0][r].t1 != 1) ? 1 : 0;
+		bad += (_hold_runs[HOLD_C0][r].read[0] != 1) ? 1 : 0;
+		bad += (_hold_runs[HOLD_D0][r].t0 != 1) ? 1 : 0;
+	}
+	return bad;
+}
+
+static void
+_hold_page(void)
+{
+	dbgio_printf(CLEAR AT(1, 1) "scu_mask_chg 0.3.0 (#288) 2/2");
+	dbgio_printf(AT(2, 1) "4 runs, one digit each");
+	dbgio_printf(AT(3, 1) "case t0   t1   r1   r2   r3   edge");
+
+	for (uint32_t k = 0; k < HOLD_CASES; k++) {
+		const hold_run_t * const run = _hold_runs[k];
+		char t0[5];
+		char t1[5];
+		char r1[5];
+		char r2[5];
+		char r3[5];
+		char edge[5];
+
+		_digits(&run[0].t0, t0);
+		_digits(&run[0].t1, t1);
+		_digits(&run[0].read[0], r1);
+		_digits(&run[0].read[1], r2);
+		_digits(&run[0].read[2], r3);
+		_digits(&run[0].edge, edge);
+		dbgio_printf(ROW_AT "%-4s %s %s %s %s %s %s", (unsigned long)(4 + k), _hold_names[k], t0, t1, r1, r2, r3,
+		    edge);
+	}
+
+	dbgio_printf(AT(15, 1) "a: taken, [a1 IMS same, a2 IMS new],");
+	dbgio_printf(AT(16, 1) "   IST 0, a second rise. r1 takes, r2 bit");
+	dbgio_printf(AT(17, 1) "b0 T1 alone, b1 both. r1 bit, r2 after t0");
+	dbgio_printf(AT(22, 1) "   T1 first taken at VCNT %u and %u", _hold_runs[HOLD_B0][0].line,
+	    _hold_runs[HOLD_B1][0].line);
+	dbgio_printf(AT(18, 1) "c: SR 15. c0 masked, c1 unmasked.");
+	dbgio_printf(AT(19, 1) "   r1 bit seen, r2 after, r3 opened");
+	dbgio_printf(AT(20, 1) "d: waits at SR 15; bit, [mask], bit,");
+	dbgio_printf(AT(21, 1) "   [d1 unmask], bit; then SR open");
+	dbgio_printf(AT(23, 1) "controls a0=1 a2=2 b0=0/1 c0 r1=1 d0=1");
+
+	const uint32_t bad = _hold_bad();
+
+	dbgio_printf(AT(24, 1) "control %s (%lu off)", (bad == 0) ? "OK" : "FAIL", (unsigned long)bad);
+}
+
+static void
+_hold_report(void)
+{
+	for (uint32_t k = 0; k < HOLD_CASES; k++) {
+		(void)printf("mask_chg %s", _hold_names[k]);
+		for (uint32_t r = 0; r < REPEATS; r++) {
+			const hold_run_t * const run = &_hold_runs[k][r];
+
+			(void)printf(" %u,%u,%u,%u,%u,%u", run->t0, run->t1, run->read[0], run->read[1], run->read[2], run->edge);
+		}
+		(void)printf(" line %u\n", _hold_runs[k][0].line);
+	}
+}
+
 // ---------- Entry ----------
 
 void
@@ -572,12 +866,20 @@ main(void)
 	_field_measure();
 
 	_measure();
+	_hold_measure();
 
 	_page();
 	_screen_show();
+	_hold_report();
+	(void)printf("mask_chg done hold control %lu off\n", (unsigned long)_hold_bad());
 
 	for (;;) {
-		(void)_vblank_in_wait();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		_hold_page();
+		_screen_show();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		_page();
+		_screen_show();
 	}
 }
 
