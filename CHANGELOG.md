@@ -13,6 +13,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **`janus run --backup-keep`** (cheviman/saturn-chevoz#358): the emulator's backup memory images are loaded and never
+  written, so the next run starts from the same memories.
 - **libjanus: `mm/mm_layout.h`, the heaps' layout as a versioned contract** (cheviman/saturn-chevoz#263), for the
   native emulator to show a program's heaps at no cost to the program: where each heap's handle is, how its blocks lie,
   and which functions allocate. `sdk/tests/mm_layout` checks it against `tlsf.c`; `sdk/tests/heaps_probe` is the disc

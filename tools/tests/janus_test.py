@@ -2,9 +2,9 @@
 """
 Name:         janus_test.py
 Description:  Tests `janus new` against a template written here, in a fake installed Janus.
-Version:      0.2.0
+Version:      0.3.0
 Created:      18-11-2026
-Modified:     21-12-2026 (0.2.0: new --2d, run --input and @JANUS_CMAKE@, #20), 13-12-2026 (0.1.1: --version names the SDK's version, read from sdk/CMakeLists.txt, #737), 26-11-2026
+Modified:     27-12-2026 (0.3.0: run --mcp names the project folder and --backup-keep, cheviman/saturn-chevoz#357 and #358), 21-12-2026 (0.2.0: new --2d, run --input and @JANUS_CMAKE@, #20), 13-12-2026 (0.1.1: --version names the SDK's version, read from sdk/CMakeLists.txt, #737), 26-11-2026
 Author:       Sebastian Toyos
 
 Why a template of its own and not the SDK's: what is checked is the copy, not one template's contents.
@@ -346,6 +346,14 @@ def main():
 		shutil.copy2(sys.argv[1], fake)
 		ini.write_bytes(f"[emulator]\nnative = {missing}\nwindow = {fake}\n[bios]\ndefault = bios.bin\n".encode("utf-8"))
 		args = ("run", str(emu), "--config", str(ini), "--disc", str(emu / "game.cue"))
+		# --backup-keep is the plain run's (cheviman/saturn-chevoz#358): the other runs refuse it, and the help lists it.
+		for other in (("--window",), ("--gdb", "0"), ("--mcp",)):
+			r = run(janus, *args, *other, "--backup-keep")
+			check(r.returncode == 2 and b"--backup-keep is the plain run's" in r.stderr,
+				f"run {other[0]} --backup-keep: exit {r.returncode}: {r.stderr!r}")
+		r = run(janus, "--help")
+		check(r.returncode == 0 and b"--backup-keep: the backup memory images are loaded and never written" in r.stdout,
+			f"--help without --backup-keep: exit {r.returncode}: {r.stdout!r}")
 		r = run(janus, *args, "--window")
 		check(r.returncode == 2 and b"unknown command --bios" in r.stderr and b"in chevoz's window" in r.stdout,
 			f"run --window with no headless: exit {r.returncode}: {r.stdout!r} {r.stderr!r}")

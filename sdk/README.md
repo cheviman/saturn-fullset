@@ -1963,7 +1963,7 @@ cd mygame
 
 `janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
 `build/run/frame.png`, with `--input <file.json>` pressing the pad's buttons at given frames (the headless's own file:
-`[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300); `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
+`[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300), and `--backup-keep`, the backup memory images loaded and never written; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
 serves the headless's MCP tools (#447) on stdin and stdout, and with `--port` a console's (#900, "A PC on the serial line"); `--window` opens the disc in `chevoz`, the emulator with a
 window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
