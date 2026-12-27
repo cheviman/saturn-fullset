@@ -15,6 +15,14 @@ band of the back screen in its own colour when its turn comes, so the frame show
 green, red, blue, green.
 
 ```c
+#include <fiber.h>
+
+#define COLOUR_RED RGB1555(1, 31, 0, 0)
+#define COLOUR_GREEN RGB1555(1, 0, 31, 0)
+#define COLOUR_BLUE RGB1555(1, 0, 0, 31)
+
+extern void _band_paint(rgb1555_t colour); // the sample's: the next band of the back screen
+
 static fiber_t _fiber_red;
 static fiber_t _fiber_blue;
 
@@ -47,7 +55,8 @@ main(void)
 		fiber_yield(&_fiber_red);
 		_band_paint(COLOUR_GREEN);
 	}
-	...
+	while (true) {
+	}
 }
 ```
 

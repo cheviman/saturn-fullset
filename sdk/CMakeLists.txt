@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.7
+# Version:      0.2.8
 # Created:      17-11-2026
-# Modified:     26-12-2026 (0.2.7: the headers compiled as C++, #1065),
+# Modified:     26-12-2026 (0.2.8: janus_docs, the documentation site, #440),
+#               26-12-2026 (0.2.7: the headers compiled as C++, #1065),
 #               21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
 #               21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
 #               17-12-2026 (0.2.4: the 3D tech demo, #666, and EMBER TIDE, #664),
@@ -354,3 +355,15 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/janus.vsix"
 add_custom_target(janus_vsix ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/janus.vsix")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/janus.vsix" DESTINATION share/janus/vscode)
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/vsix/extension/" DESTINATION share/janus/vscode/extension)
+
+# The documentation site and #44's check, by the build itself (#440): cmake --build build/sdk --target janus_docs, then
+# open <build folder>/docs/html/index.html, which needs no network. Not part of the default build: it is the only target
+# that needs Python and Doxygen, and with no Python there is no such target; build.py says what to do with no Doxygen.
+find_package(Python3 3.8 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+	add_custom_target(janus_docs
+		COMMAND "${Python3_EXECUTABLE}" -u "${CMAKE_CURRENT_SOURCE_DIR}/docs/build.py" --check
+			--out "${CMAKE_CURRENT_BINARY_DIR}/docs"
+		USES_TERMINAL VERBATIM
+		COMMENT "The documentation site")
+endif()

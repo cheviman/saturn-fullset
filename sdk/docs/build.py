@@ -5,9 +5,10 @@ Description:  The SDK's documentation site (#662) and the check that every publi
               one command on Windows, Linux and macOS: the public headers as a program includes them, the pages
               (getting started first, the guides cut out of sdk/README.md per library, each library's reference and
               libsgl's SGL exceptions), and Doxygen over them with sdk/docs/Doxyfile.
-Version:      0.2.1
+Version:      0.3.0
 Created:      13-12-2026
-Modified:     18-12-2026 (0.2.1: a page's pictures, from sdk/docs/img, reach the site, #740), 18-12-2026 (0.2.0: a
+Modified:     26-12-2026 (0.3.0: a library's hand-written guide first in its page, llms.txt, the index of the whole site,
+              and the manual's contents checked against the pages, #440, #23), 18-12-2026 (0.2.1: a page's pictures, from sdk/docs/img, reach the site, #740), 18-12-2026 (0.2.0: a
               public function with no example under ### Example fails the check, with its control cases, #44),
               13-12-2026
 Author:       Sebastian Toyos
@@ -49,6 +50,12 @@ DOCS = ROOT / "sdk" / "docs"
 IMAGES = DOCS / "img"
 # The libraries whose headers are documented: this checkout's, or another's with --headers-from.
 JANUS = ROOT / "sdk" / "janus"
+
+# What a page of guides.json may be made of, before its slices of sdk/README.md: a guide written for the site
+# (sdk/docs/guides, #23), or another file of the repository, as a library's README or the agent skill's references.
+PAGE_FILES = ("guide", "readme")
+# Between a page's guide and what sdk/README.md says of the same library: its checks and its measurements.
+CHECKS_TITLE = "How it is checked, and what was measured"
 
 # Where a link to a repository file that isn't a page of the site goes: its file on GitHub, at main.
 REPOSITORY = os.environ.get("GITHUB_REPOSITORY", "cheviman/saturn-fullset")
@@ -229,6 +236,8 @@ class Site:
 		self.file_pages = {}
 		# (repository path, GitHub slug) -> label of the heading in its page.
 		self.anchors = {}
+		# (repository path, GitHub slug) -> label of the page that has it.
+		self.heading_pages = {}
 
 	def write(self, label, text):
 		self.pages.mkdir(parents=True, exist_ok=True)
@@ -256,6 +265,7 @@ class Site:
 					.replace("\\\\", "\\"))
 				label = label_of(f"{page}_{slug}")
 				self.anchors[(source, slug)] = label
+				self.heading_pages[(source, slug)] = page
 				line = f"{m.group(1)}{m.group(2)} {m.group(3)} {{#{label}}}"
 			result.append(line)
 		return result
@@ -352,25 +362,29 @@ def readme_slices(site, guides):
 	return slices
 
 
+def page_lines(source):
+	"""A page's file without its title, which guides.json gives, and without the header comment a file of the agent
+	skill starts with (its name, version and dates)."""
+	text = (ROOT / source).read_text(encoding="utf-8").replace("\r", "")
+	text = re.sub(r"\A\s*<!--.*?-->\s*", "", text, flags=re.S)
+	lines = text.split("\n")
+	return lines[1:] if lines[0].startswith("# ") else lines
+
+
 def guide_pages(site, guides):
-	"""The guides: each page its library's own README first (if it has one), then its slices of sdk/README.md in order.
-	Returns [(library, label, title)]."""
+	"""The guides: each page its guide and its library's own README first (those it has), then its slices of
+	sdk/README.md in order. Returns [(library, label, title, about)]."""
 	slices = readme_slices(site, guides)
 	readme = "sdk/README.md"
 	# The headings first, all of them, so a link from any page to any heading finds it.
 	body = {p["label"]: [] for p in guides["pages"]}
 	for page, lines in slices:
 		body[page].append(site.heading_labels(readme, page, prose(page_text(lines).split("\n"))))
-	library_readmes = {}
+	files = {}
 	for p in guides["pages"]:
-		own = p.get("readme")
-		if own:
-			text = (ROOT / own).read_text(encoding="utf-8").replace("\r", "")
-			lines = text.split("\n")
-			# The README's first heading is the page's title: dropped, the page has its own.
-			if lines and lines[0].startswith("# "):
-				lines = lines[1:]
-			library_readmes[p["label"]] = site.heading_labels(own, p["label"], prose(lines))
+		files[p["label"]] = []
+		for own in (p[key] for key in PAGE_FILES if key in p):
+			files[p["label"]].append((own, site.heading_labels(own, p["label"], prose(page_lines(own)))))
 			site.file_pages[own] = p["label"]
 	site.file_pages[readme] = "guides"
 	# Then the links, each part from its own file (a library's README links from its folder, the slices from sdk/).
@@ -378,19 +392,20 @@ def guide_pages(site, guides):
 	for p in guides["pages"]:
 		label = p["label"]
 		parts = [f"# {p['title']} {{#{label}}}", ""]
-		if p.get("intro"):
-			parts += [p["intro"], ""]
-		if label in library_readmes:
-			parts += [site.links(p["readme"], "\n".join(library_readmes[label]), label), ""]
+		for own, lines in files[label]:
+			parts += [site.links(own, "\n".join(lines), label), ""]
+		if "guide" in p and body[label]:
+			parts += [f"## {CHECKS_TITLE} {{#{label}_checks}}", ""]
 		for lines in body[label]:
 			parts += [site.links(readme, "\n".join(lines), label), ""]
 		site.write(label, "\n".join(parts))
-		result.append((p["library"], label, p["title"]))
+		result.append((p["library"], label, p["title"], p["about"]))
 	index = ["# Guides {#guides}", "",
-		"What `sdk/README.md` holds, cut per library: how each part is used, and the measurements and checks that back "
-		"it. Each library's reference is in [the reference](@ref reference).", ""]
+		"How each part of the SDK is used, and the measurements and checks that back it. [The manual's "
+		"contents](@ref guide_manual) says which one to read for what you want to do; each library's functions are in "
+		"[the reference](@ref reference).", ""]
 	for library in ["general"] + list(LIBRARIES):
-		mine = [(label, title) for lib, label, title in result if lib == library]
+		mine = [(label, title) for lib, label, title, _ in result if lib == library]
 		if not mine:
 			continue
 		index.append(f"- **{library}**" if library != "general" else "- **The SDK as a whole**")
@@ -472,10 +487,88 @@ def main_page(site):
 	site.file_pages[source] = "index"
 	lines = [lines[0]] + site.heading_labels(source, "start", prose(lines[1:]))
 	lines += ["", "## The rest of the site", "",
+		"- [The manual's contents](@ref guide_manual) \u2014 which page to read for what you want to do.",
 		"- @subpage guides \u2014 how each part of the SDK is used, per library.",
 		"- @subpage reference \u2014 every public header, function, structure and constant.",
 		"- @subpage sgl_exceptions \u2014 what libsgl, the transition from SGL, keeps of SGL's errors.", ""]
 	return "\n".join(lines)
+
+
+def manual_check(site, guides, headers, problems):
+	"""#23's rule: the manual's contents name every page of the guides and every library, so a new one can't be left out of
+	it in silence. A page with a file of its own is named by a link to it; one made of sdk/README.md alone, by a link to
+	one of its headings there or, when it has none, by its title."""
+	source, readme = "sdk/docs/MANUAL.md", "sdk/README.md"
+	text = (ROOT / source).read_text(encoding="utf-8").replace("\r", "")
+	targets, pages = set(), set()
+	for m in re.finditer(r"\]\(([^)#\s]*)(?:#([^)\s]*))?\)", text):
+		target = ((ROOT / source).parent / m.group(1)).resolve()
+		targets.add(target)
+		if target == (ROOT / readme).resolve() and m.group(2):
+			pages.add(site.heading_pages.get((readme, m.group(2))))
+	for p in guides["pages"]:
+		mine = [p[key] for key in PAGE_FILES if key in p]
+		if source in mine:
+			continue
+		if not (any((ROOT / own).resolve() in targets for own in mine) if mine else p["label"] in pages or p["title"] in text):
+			problems.add("manual", f"{source}:1", f"the page {p['label']} ({', '.join(mine) or readme}) is not in the manual's contents")
+	for library in sorted({lib for lib, _, _ in headers}):
+		if not re.search(rf"\b{library}\b", text):
+			problems.add("manual", f"{source}:1", f"{library} is not in the manual's contents")
+
+
+def llms_index(out, guides, headers, problems):
+	"""llms.txt at the site's root: one line a page, its title, its address in the site and what it holds, as
+	https://llmstxt.org writes them, for a program that reads the site (docs.xbox.com has one, docs/research.md, #440).
+	Doxygen names a page's file, so it is read from its index.xml; a page with no file is a problem."""
+	files = {}
+	include = (out / "include").resolve()
+	for compound in ElementTree.parse(out / "xml" / "index.xml").iter("compound"):
+		kind, name, page = compound.get("kind"), compound.findtext("name"), compound.get("refid")
+		if kind == "file":
+			# Two headers may have one name (vdp1/map.h and vdp2/map.h): a file is known by its place.
+			where = ElementTree.parse(out / "xml" / f"{page}.xml").find("compounddef/location").get("file")
+			where = Path(where) if Path(where).is_absolute() else include / where
+			name = os.path.relpath(where.resolve(), include).replace("\\", "/")
+		if kind in ("page", "file"):
+			files[(kind, name)] = page + ".html"
+	# What a comment's line starts with, in the two styles of the headers.
+	lead = r"(?:///|//!|\*(?!/))?[ \t]*"
+	briefs = {}
+	for library, source, installed in headers:
+		text = source.read_text(encoding="utf-8", errors="replace")
+		m = re.search(rf"[@\\]brief\s+(.*?)(?=\n\s*{lead}(?:\n|[@\\]\w)|\n\s*[^\s/*]|\*/)", text[text.find("@file"):],
+			re.S) if "@file" in text else None
+		words = re.sub(rf"\s*\n\s*{lead}", " ", m.group(1)).strip() if m else ""
+		briefs[installed] = re.split(r"(?<=\.)\s", words, maxsplit=1)[0]
+	count = 0
+
+	def line(kind, name, title, about):
+		nonlocal count
+		address = "index.html" if (kind, name) == ("page", "index") else files.get((kind, name))
+		if address is None or not (out / "html" / address).is_file():
+			problems.add("llms.txt", f"{name}:1", "no page of the site for it")
+			return []
+		count += 1
+		return [f"- [{title}]({address})" + (f": {about}" if about else "")]
+
+	lines = ["# Janus", "",
+		"> The Sega Saturn SDK of saturn-fullset: C and C++ libraries for the console's two SH-2s, its video, sound and CD "
+		"chips, the build that makes a disc, and an emulator that checks it.", "",
+		"Every page of the documentation. The addresses are relative to this file: they work from the disk as on the "
+		"site.", "", "## Start", ""]
+	lines += line("page", "index", "Getting started", "from nothing to a disc of your own in the emulator and on a console")
+	lines += ["", "## Guides", ""]
+	for p in guides["pages"]:
+		lines += line("page", p["label"], p["title"], p["about"])
+	lines += line("page", "sgl_exceptions", "libsgl's SGL exceptions", "what libsgl, the transition from SGL, keeps of SGL's errors")
+	for library, what in LIBRARIES.items():
+		lines += ["", f"## Reference: {library}, {what}", ""]
+		for lib, _, installed in headers:
+			if lib == library:
+				lines += line("file", installed, installed, briefs[installed])
+	(out / "html" / "llms.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+	return count
 
 
 # -- Doxygen -------------------------------------------------------------------------------------------------------------
@@ -694,12 +787,14 @@ def build(doxygen, out, headers, as_if=False):
 	guides = json.loads((DOCS / "guides.json").read_text(encoding="utf-8"))
 	main = main_page(site)
 	guide_pages(site, guides)
+	manual_check(site, guides, headers, problems)
 	reference_pages(site, headers)
 	n_sgl = sgl_exceptions_page(site)
 	site.write("index", site.links("sdk/GETTING_STARTED.md", main, "index"))
 	run_doxygen(doxygen, out, [out / "include", site.pages], site.pages / "index.md", problems, copies)
 	n_functions = examples(out, copies, problems)
-	return problems, n_sgl, n_functions
+	n_index = llms_index(out, guides, headers, problems)
+	return problems, n_sgl, n_functions, n_index
 
 
 def report(problems, limit):
@@ -716,7 +811,7 @@ def report(problems, limit):
 
 
 def control(args, doxygen):
-	"""#44's and #662's control: the same Doxyfile and rules over seven headers made here, each alone. The undocumented
+	"""#44's, #662's and #23's control: the same Doxyfile and rules over seven headers made here, each alone. The undocumented
 	function, the broken reference, the header with no @file, the function with no example, the one whose example
 	is under @par and the one whose example heading is joined to its @return must fail; the documented twin must
 	pass, or the check fails everything."""
@@ -753,6 +848,23 @@ def control(args, doxygen):
 			1, "joins the title"),
 	}
 	ok = True
+	# The manual's rule (#23), with no Doxygen: the contents as they are pass, and a page and a library nobody put in
+	# them fail.
+	guides = json.loads((DOCS / "guides.json").read_text(encoding="utf-8"))
+	headers = public_headers()
+	for name, extra, more, expected in (("the manual as it is", [], [], 0),
+			("a page the manual doesn't name", [{"label": "docs_control", "title": "The control's page", "library": "general",
+				"guide": "sdk/docs/README.md.control"}], [], 1),
+			("a library the manual doesn't name", [], [("libcontrol", None, None)], 1)):
+		problems = Problems()
+		site = Site(base / "manual", problems)
+		site.pages.mkdir(parents=True, exist_ok=True)
+		guide_pages(site, guides)
+		problems.items.clear()
+		manual_check(site, {**guides, "pages": guides["pages"] + extra}, headers + more, problems)
+		behaves = problems.count() == expected
+		ok = ok and behaves
+		print(f"{'ok' if behaves else 'FAIL':4} control '{name}': {problems.count()} warnings (it must give {expected})")
 	for name, (text, expected, needle) in cases.items():
 		folder = base / re.sub(r"[^a-z]+", "_", name)
 		src = folder / "src"
@@ -815,7 +927,7 @@ def main():
 		print(f"headers from {JANUS.as_posix()}", flush=True)
 	headers = public_headers()
 	print(f"{len(headers)} public headers in {len(set(h[0] for h in headers))} libraries", flush=True)
-	problems, n_sgl, n_functions = build(doxygen, args.out, headers, args.as_if_files)
+	problems, n_sgl, n_functions, n_index = build(doxygen, args.out, headers, args.as_if_files)
 	# Doxygen's order of warnings differs between runs and platforms: by file, line and text, so two runs compare.
 	problems.items.sort(key=lambda item: (re.sub(r":\d+.*$", "", item[1]),
 		int(m.group(1)) if (m := re.search(r":(\d+)", item[1])) else 0, item[0], item[2]))
@@ -825,6 +937,7 @@ def main():
 	seconds = time.monotonic() - start
 	print(f"site: {(args.out / 'html' / 'index.html').as_posix()}; {n_sgl} SGL exceptions listed; "
 		f"{n_functions} documented functions, {problems.count('no example')} with no example; "
+		f"{n_index} pages in llms.txt; "
 		f"{problems.count()} warnings (all in {(args.out / 'warnings.txt').as_posix()}); {seconds:.0f} s")
 	if args.check:
 		print(f"check: {'PASS' if not problems.count() else 'FAIL'}")
