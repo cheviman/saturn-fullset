@@ -7,16 +7,18 @@
  *                  dots back: a word still the fill was not drawn. The controls are the cases the manual answers
  *                  (a colour with its low bits set, the MSB-on rule of p. 97, RGB 0000H, a case nothing draws).
  *                  It draws and prints; it checks nothing: the console is the reference.
- *    Version:      0.1.0
+ *                  A second RGB sprite (cheviman/saturn-chevoz#177) has the words with bit 13 and not bit 14, and
+ *                  their neighbours: 2000H, 3000H, 3FFFH against 4000H, 5FFFH, 6000H, and 0FFFH, 1FFFH below.
+ *    Version:      0.2.0
  *    Created:      04-12-2026
- *    Modified:     04-12-2026
+ *    Modified:     26-12-2026 (0.2.0: the second sprite, #177), 04-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
 #include <string.h>
 
-#define VERSION			"vdp1_transp 0.1.0 (#282)"
+#define VERSION			"vdp1_transp 0.2.0 (#282, #177)"
 
 // ---------- The screen (vdp1_timing's escapes) ----------
 #define STRINGIFY_(x)		#x
@@ -95,6 +97,7 @@
 enum {
 	KIND_POLYGON,
 	KIND_SPRITE,
+	KIND_SPRITE_BIT13,
 	KIND_NONE
 };
 
@@ -126,6 +129,8 @@ static const case_desc_t _cases[] = {
 	{ KIND_POLYGON, 0, 1, 1, RGB_RED, (uint16_t)(FILL_WORD | FB_MSB) },
 	{ KIND_SPRITE, 0, 0, 0, 0, 0 },
 	{ KIND_SPRITE, 1, 0, 0, 0, 0 },
+	{ KIND_SPRITE_BIT13, 0, 0, 0, 0, 0 },
+	{ KIND_SPRITE_BIT13, 1, 0, 0, 0, 0 },
 	// Nothing draws here: the read back sees the fill.
 	{ KIND_NONE, 0, 0, 1, 0, FILL_WORD }
 };
@@ -140,6 +145,15 @@ static const uint16_t _rgb_words[CASE_W] = {
 };
 
 // The list: system clip, local coordinates, one command a drawn case, the draw end.
+// The second sprite's words (cheviman/saturn-chevoz#177): is a word with bit 13 and not bit 14 transparent with
+// SPD 0? 0FFFH and 1FFFH are below bit 13 and 4000H and over have bit 14: the neighbours on both sides.
+static const uint16_t _bit13_words[CASE_W] = {
+	0x0FFF, 0x1FFF, 0x2000, 0x3000, 0x3FFF, 0x4000, 0x5FFF, 0x6000
+};
+
+// The second character, on the next 20H boundary after the first's 32 bytes.
+#define CHAR2_OFFSET		(CHAR_OFFSET + 0x40)
+
 #define PREAMBLE_TABLES		2
 #define MAX_TABLES		(PREAMBLE_TABLES + CASE_COUNT + 1)
 #define SCREEN_LAST_X		319
@@ -205,7 +219,8 @@ _sprite_make(vdp1_cmdt_t *cmdt, const case_desc_t *c, int16_t y)
 	vdp1_cmdt_normal_sprite_set(cmdt);
 	vdp1_cmdt_draw_mode_set(cmdt, _draw_mode(c, VDP1_CMDT_CM_RGB_32768));
 	cmdt->cmd_colr = 0;
-	vdp1_cmdt_char_base_set(cmdt, VDP1_VRAM(CHAR_OFFSET));
+	vdp1_cmdt_char_base_set(cmdt,
+	    VDP1_VRAM((c->kind == KIND_SPRITE_BIT13) ? CHAR2_OFFSET : CHAR_OFFSET));
 	vdp1_cmdt_char_size_set(cmdt, CASE_W, CASE_H);
 	cmdt->cmd_xa = CASE_X;
 	cmdt->cmd_ya = y;
@@ -233,7 +248,7 @@ _list_make(void)
 
 		if (c->kind == KIND_POLYGON) {
 			_polygon_make(&_cmdts[n++], c, _case_y(k));
-		} else if (c->kind == KIND_SPRITE) {
+		} else if ((c->kind == KIND_SPRITE) || (c->kind == KIND_SPRITE_BIT13)) {
 			_sprite_make(&_cmdts[n++], c, _case_y(k));
 		}
 	}
@@ -260,6 +275,7 @@ _vram_write(uint32_t tables)
 	for (uint32_t line = 0; line < CASE_H; line++) {
 		for (uint32_t x = 0; x < CASE_W; x++) {
 			chr[(line * CASE_W) + x] = _rgb_words[x];
+			chr[((CHAR2_OFFSET - CHAR_OFFSET) / 2) + (line * CASE_W) + x] = _bit13_words[x];
 		}
 	}
 }
@@ -411,14 +427,13 @@ _page(uint32_t frame)
 	uint32_t row = 3;
 
 	dbgio_printf(CLEAR AT(1, 1) VERSION);
-	dbgio_printf(AT(2, 1) "fill %04x, read back after the draw", FILL_WORD);
 
 	dbgio_printf(ROW_AT "polygon cm0: colr spd msb -> fb", (unsigned long)row++);
 
 	for (uint32_t k = 0; k < CASE_COUNT; k++) {
 		const case_desc_t * const c = &_cases[k];
 
-		if (c->kind == KIND_SPRITE) {
+		if ((c->kind == KIND_SPRITE) || (c->kind == KIND_SPRITE_BIT13)) {
 			continue;
 		}
 
@@ -436,7 +451,6 @@ _page(uint32_t frame)
 		}
 	}
 
-	row++;
 	dbgio_printf(ROW_AT "RGB sprite (mode 5) words:", (unsigned long)row++);
 	dbgio_printf(ROW_AT, (unsigned long)row++);
 	for (uint32_t x = 0; x < CASE_W; x++) {
@@ -458,18 +472,34 @@ _page(uint32_t frame)
 		}
 	}
 
-	row++;
+	dbgio_printf(ROW_AT "bit 13 words (#177):", (unsigned long)row++);
+	dbgio_printf(ROW_AT, (unsigned long)row++);
+	for (uint32_t x = 0; x < CASE_W; x++) {
+		dbgio_printf("%04x ", (unsigned int)_bit13_words[x]);
+	}
+
+	for (uint32_t k = 0; k < CASE_COUNT; k++) {
+		if (_cases[k].kind != KIND_SPRITE_BIT13) {
+			continue;
+		}
+
+		dbgio_printf(ROW_AT "spd %u (lines %c)", (unsigned long)row++, (unsigned int)_cases[k].spd,
+		    _lines_same(k));
+		dbgio_printf(ROW_AT, (unsigned long)row++);
+		for (uint32_t x = 0; x < CASE_W; x++) {
+			dbgio_printf("%04x ", (unsigned int)_read[k][0][x]);
+		}
+	}
+
 	dbgio_printf(ROW_AT "ctl: 0000 spd0 %04x, spd1 0000", (unsigned long)row++, FILL_WORD);
 
-	row++;
+	// The draw's status on the second line: the 28 lines have no room for it below (#177's rows).
 	if (_timed_out) {
-		dbgio_printf(ROW_AT "TIMEOUT: draw (CEF) EDSR %04x", (unsigned long)row++, (unsigned int)_last_edsr);
+		dbgio_printf(AT(2, 1) "TIMEOUT: draw (CEF) EDSR %04x      ", (unsigned int)_last_edsr);
 	} else {
-		dbgio_printf(ROW_AT "complete! CEF at %lu ticks, %lu reads", (unsigned long)row++,
-		    (unsigned long)_draw_ticks, (unsigned long)_edsr_reads);
+		dbgio_printf(AT(2, 1) "fill %04x CEF %lutk EDSR1 %04x f%lu", FILL_WORD, (unsigned long)_draw_ticks,
+		    (unsigned int)_first_edsr, (unsigned long)frame);
 	}
-	dbgio_printf(ROW_AT "first EDSR %04x, frame %lu", (unsigned long)row++, (unsigned int)_first_edsr,
-	    (unsigned long)frame);
 }
 
 // ---------- Entry ----------
