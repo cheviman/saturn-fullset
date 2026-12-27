@@ -98,6 +98,10 @@ bool __smpc_smem_read = false;
 
 smpc_peripheral_port_t __smpc_peripheral_ports[2];
 
+/* The forces' turn on the ports, and the collections the program has taken (smpc-internal.h, #1071) */
+void (*volatile __smpc_port_turn)(void) = NULL;
+volatile uint8_t __smpc_peripheral_takes = 0;
+
 static volatile bool _collection_complete = false;
 static volatile bool _intback_pending = false;
 /* VBLANK-INs since the pending INTBACK was issued (INTBACK_TIME_OVER_FIELDS) */
@@ -679,6 +683,7 @@ smpc_peripheral_process(void)
                 _oreg_read = _oreg_ready;
                 _collection_complete = false;
         }
+        __smpc_peripheral_takes++;
 
         /* Taken here: a VBLANK-IN from now on may issue the INTBACK that fills the buffer held in the steady way */
         const bool status_read = _oreg_status[_oreg_read];
@@ -1072,6 +1077,55 @@ _system_manager_handler(void)
 
         if (complete && (_intback_complete != NULL)) {
                 _intback_complete();
+        }
+
+        /* Read once: the program's first force can set it meanwhile */
+        void (* const turn)(void) = __smpc_port_turn;
+
+        if (complete && (turn != NULL)) {
+                turn();
+        }
+}
+
+void
+__smpc_peripheral_direct_ids(uint8_t ids[MAX_PORTS])
+{
+        const uint8_t ready = _oreg_ready;
+        const uint8_t ireg1 = _oreg_ireg1[ready];
+        const uint8_t *report = &_oreg_buf[ready][SMPC_OREGS];
+        const uint8_t * const end = &_oreg_buf[ready][_oreg_size];
+
+        /* Walked as smpc_peripheral_process() does, for the place of port 2's */
+        for (uint32_t port_idx = 0; port_idx < MAX_PORTS; port_idx++) {
+                ids[port_idx] = ID_UNCONNECTED;
+
+                if (_port_0byte(ireg1, port_idx) || (report >= end)) {
+                        continue;
+                }
+
+                const uint8_t status = *report++;
+
+                for (uint32_t left = _port_peripherals(status); (left != 0) && (report < end); left--) {
+                        const uint8_t id = *report++;
+
+                        if (!_id_has_data(id)) {
+                                continue;
+                        }
+
+                        uint32_t size = PC_GET_SIZE(id);
+
+                        if (size == 0) {
+                                size = (report < end) ? *report++ : 0;
+                        }
+                        if (size > (uint32_t)(end - report)) {
+                                return;
+                        }
+                        report += size;
+
+                        if (status == PORT_STATUS_DIRECT) {
+                                ids[port_idx] = id;
+                        }
+                }
         }
 }
 

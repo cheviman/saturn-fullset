@@ -8,9 +8,9 @@
  *                  held and released of each pad behind a multitap across INTBACKs, from its own connector's
  *                  previous bytes (#467); and a 3D pad switching between digital and analog mode, whose axes have no
  *                  previous bytes after a digital reading (#557).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      20-11-2026
- *    Modified:     08-12-2026
+ *    Modified:     26-12-2026 (0.6.0: the IDs of what each port has directly on it, #1071)
  *                  23-12-2026 (0.5.0: smpc_peripheral_steady_set's collections, #998)
  *                  22-12-2026 (0.4.5: previous_data is a pointer, #919; the port lines and the queued command stood
  *                  in for, without which it had not linked since #932)
@@ -40,6 +40,10 @@
 
 #include "memb.h"
 #include "memb-internal.h"
+
+#if TEST_GETTERS
+#include "smpc-internal.h"
+#endif
 
 // The parser defines the two-port array; the test reads it directly.
 extern smpc_peripheral_port_t __smpc_peripheral_ports[];
@@ -310,7 +314,7 @@ static void deliver_frame(const uint8_t *bytes, size_t count) {
 #define MAX_CONNECTORS		6
 #define CASE_COUNT			10
 #if TEST_GETTERS
-#define GETTER_CASE_COUNT	16
+#define GETTER_CASE_COUNT	17
 #else
 #define GETTER_CASE_COUNT	0
 #endif
@@ -1263,6 +1267,62 @@ static void steady_parse_held(void) {
 		ok(name);
 	}
 }
+
+// What each port has directly on it, from the newest collection before the program takes it (__smpc_peripheral_direct_ids,
+// #1071), and the turn the forces get at a collection's end.
+static uint8_t g_turn_ids[MAX_PORTS];
+static unsigned g_turns;
+
+static void turn(void) {
+	g_turns++;
+	__smpc_peripheral_direct_ids(g_turn_ids);
+}
+
+static void direct_ids(void) {
+	static const struct {
+		const char *what;
+		uint8_t bytes[16];
+		uint8_t count;
+		uint8_t ids[MAX_PORTS];
+	} frames[] = {
+		{ "a wheel on each port", { 0xF1, 0x13, 0xFF, 0xFF, 0x7F, 0xF1, 0x13, 0xFF, 0xFF, 0x7F }, 10, { ID_RACING, ID_RACING } },
+		{ "a pad and a wheel", { 0xF1, 0x02, 0xFF, 0xFF, 0xF1, 0x13, 0xFF, 0xFF, 0x7F }, 9, { ID_DIGITAL, ID_RACING } },
+		{ "nothing and a wheel", { 0xF0, 0xF1, 0x13, 0xFF, 0xFF, 0x7F }, 6, { ID_UNCONNECTED, ID_RACING } },
+		{ "a Stunner and a wheel", { 0xA0, 0xF1, 0x13, 0xFF, 0xFF, 0x7F }, 6, { ID_UNCONNECTED, ID_RACING } },
+		// A SEGA Tap with a wheel's ID behind it: not on the port, whatever it is
+		{ "a wheel behind a multitap, and one", { 0x04, 0xFF, 0x13, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xF1, 0x13, 0xFF, 0xFF, 0x7F }, 13,
+			{ ID_UNCONNECTED, ID_RACING } }
+	};
+	const char *name = "direct_ids";
+	bool all = true;
+
+	__smpc_port_turn = turn;
+	for (size_t i = 0; i < (sizeof frames / sizeof frames[0]); i++) {
+		const unsigned turns = g_turns;
+
+		collect_frame(frames[i].bytes, frames[i].count);
+		if (g_turns != turns + 1) {
+			failf(name, "%s: %u turns in an INTBACK of two batches, not 1", frames[i].what, g_turns - turns);
+			all = false;
+		}
+		if (memcmp(g_turn_ids, frames[i].ids, sizeof g_turn_ids) != 0) {
+			failf(name, "%s: IDs %02X %02X, not %02X %02X", frames[i].what, g_turn_ids[0], g_turn_ids[1], frames[i].ids[0],
+				frames[i].ids[1]);
+			all = false;
+		}
+	}
+	__smpc_port_turn = NULL;
+
+	const uint8_t takes = __smpc_peripheral_takes;
+
+	if (!smpc_peripheral_process() || smpc_peripheral_process() || (__smpc_peripheral_takes != (uint8_t)(takes + 1))) {
+		failf(name, "the count of the collections taken went from %u to %u in one", takes, __smpc_peripheral_takes);
+		all = false;
+	}
+	if (all) {
+		ok(name);
+	}
+}
 #endif
 
 // --- main ---
@@ -1294,6 +1354,7 @@ int main(void) {
 	getters_devices();
 	steady_collections();
 	steady_parse_held();
+	direct_ids();
 #else
 	printf("skip getters: TEST_GETTERS is off\n");
 #endif

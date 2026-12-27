@@ -18,7 +18,7 @@ come on top of this (the SDK milestone's issues).
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -131,6 +131,15 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/framecheck.py build/sdk/samples/input/input.cue sdk/samples/input/expected-tap2.json --input sdk/samples/input/input-tap2.json
+   ```
+
+   The wheel force sample plays a spring, a constant force and a shake on a wheel whose adapter makes them (#1071). The
+   emulator has no such adapter yet, so its check is a wheel that has none, on port 1, and a pad; the control is the
+   same disc with no input:
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/wheel_force/wheel_force.cue sdk/samples/wheel_force/expected.json --input sdk/samples/wheel_force/input.json
+   py sdk/tests/framecheck.py build/sdk/samples/wheel_force/wheel_force.cue sdk/samples/wheel_force/expected.json
    ```
 
    The asset sample shows `picture.png`, converted by the build. Its `expected.json` is written from the
@@ -5069,6 +5078,28 @@ out, so a program of 2 fields a frame can have one a frame, and its `status_read
 comes; `smpc_peripheral_intback_status_every_set` asks for the status every time; and with
 `smpc_peripheral_guns_auto_set(false)` the program puts a Virtua Gun's port in direct mode itself.
 
+A wheel can push back (#1071): `smpc/wheel_force.h` plays a spring, a constant force and a shake on the wheels whose
+adapter makes them. The adapter is ours, an Arcade Racer to the SMPC, and
+[`../docs/wheel-force.md`](../docs/wheel-force.md) is its protocol: lines, bits, times, checksum, limits and versions,
+all an adapter needs to be built from. The program says a force once and Janus sends it after a field's INTBACK, again
+every 4 fields while it lasts, for as long as the program reads its peripherals. Only a port with a wheel directly on it
+is asked, so the other devices never have a line driven. A message takes the master 9,800 cycles (0.37 ms) and what the
+adapter takes to answer, 0.1 ms at 2 us an answer and 0.48 at the 10 it may take (native emulator; //? the console's
+time for an access to the SMPC isn't measured).
+
+[`tests/wheel_force`](tests/wheel_force) builds the sender on the PC against a model of the adapter written from the
+document: every bit and time of a message, a fault at each of its 48 edges, a late adapter, a program that hangs, other
+devices. Its controls spoil a bit, a time and the timeout, and break the library one rule at a time.
+[`tests/wheel_force_disc.py`](tests/wheel_force_disc.py) runs the input sample's 14 cases asking for forces on both
+ports, which must give the same frames, and times the message:
+
+```
+cmake -S sdk/tests/wheel_force -B build/wheel_force
+cmake --build build/wheel_force --config Release
+ctest --test-dir build/wheel_force -C Release --output-on-failure
+py sdk/tests/wheel_force_disc.py build/sdk
+```
+
 libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are these.
 [`tests/sgl_smpc`](tests/sgl_smpc) checks each register access of a call against the record, and
 [`tests/sgl_entries`](tests/sgl_entries) the entries and the status at each slSynch and the commands of each frame.
@@ -6237,7 +6268,8 @@ or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors in
 ([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). Then the device getters: a pad with A held
 must read A pressed and held, and a port with nothing in it (never plugged, or unplugged while A
 was held), a multitap's own entry and an unplugged keyboard, mouse or wheel must read no button
-and the stick and wheel at their centre, where libyaul read every button held (#461). `SMPC_DIR`
+and the stick and wheel at their centre, where libyaul read every button held (#461). `direct_ids` is what each port
+has directly on it, which decides who is asked for force (#1071). `SMPC_DIR`
 points it at another parser, such as libyaul's, without touching the tree (with
 `-DTEST_GETTERS=OFF`, as libyaul's getters read the bytes another way):
 
