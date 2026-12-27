@@ -3,9 +3,9 @@
  *    Description:  Where a model is seen from (#1048): the file satasset mesh's --view takes, the pictures the VDP1 makes of
  *                  the model from there, and the faces those need in the order that draws them right. mesh_view.c says the
  *                  file's format and how each is worked out.
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      26-12-2026
- *    Modified:     27-12-2026 (0.1.1: the faces from the place that has the most, and the polygons, #1050)
+ *    Modified:     27-12-2026 (0.2.0: mesh_view_project, #1051); 27-12-2026 (0.1.1: the faces from the place that has the most, and the polygons, #1050)
  *    Author:       Sebastian Toyos
  */
 
@@ -81,6 +81,10 @@ int mesh_view_read(const char *path, MeshView *view);
 // the reason on stderr.
 int mesh_view_cost(const MeshView *view, const char *path, const MeshViewFrame *frame, MeshViewCost *most,
 	const MeshViewList *list, MeshViewCost *listed);
+
+// Where a point of the model, in its units, is seen from the place a cost has: the dots right and down of the screen's middle,
+// whole ones where the VDP1 has a corner, and the distance ahead of the eye.
+void mesh_view_project(const MeshView *view, const MeshViewCost *from, const double *point, double *seen);
 
 // The faces that have a dot in the exact picture from any of the places, in the order that leaves the fewest dots wrong.
 // 0, or 1 with the reason on stderr.

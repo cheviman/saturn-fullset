@@ -4,9 +4,10 @@
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
 #               host program (#918). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.9.0
+# Version:      0.9.1
 # Created:      17-11-2026
-# Modified:     27-12-2026 (0.9.0: satmodel, off by default, #1049);
+# Modified:     27-12-2026 (0.9.1: mesh_sheet.c, #1051);
+#               27-12-2026 (0.9.0: satmodel, off by default, #1049);
 #               27-12-2026 (0.8.5: mesh_cost.c, #1050);
 #               26-12-2026 (0.8.4: mesh_view.c and vdp1_quad.c, #1048; 0.8.3: satasset's mesh_frames.c, dae.c and xml.c, #1047);
 #               25-12-2026 (0.8.2: each program's name, version and author on Windows, #1036);
@@ -89,7 +90,7 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # The models' files are apart, with the text and memory functions they share with the others: the model editor converts with
 # them too (#1049).
 set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
-	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/mesh_view.c asset/vdp1_quad.c asset/mesh_cost.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
+	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/mesh_view.c asset/vdp1_quad.c asset/mesh_cost.c asset/mesh_sheet.c frame/framecheck.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
 	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
 list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}

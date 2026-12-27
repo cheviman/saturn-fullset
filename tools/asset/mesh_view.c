@@ -2,9 +2,9 @@
  *    Name:         mesh_view.c
  *    Description:  A model seen from a fixed side (#1048): the view's file, the exact picture from each place of it and the
  *                  order of the faces that draws it (mesh_view.h).
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      26-12-2026
- *    Modified:     27-12-2026 (0.1.1: the faces from the place that has the most, and the polygons, #1050)
+ *    Modified:     27-12-2026 (0.2.0: mesh_view_project, #1051); 27-12-2026 (0.1.1: the faces from the place that has the most, and the polygons, #1050)
  *    Author:       Sebastian Toyos
  *
  *    The file is lines of a name and its numbers; # starts a comment. The camera's place is told in the model's own axes, as
@@ -287,19 +287,11 @@ dot3(const double *a, const double *b)
 	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-// The camera at a place of the range, looking at the target.
+// The eye's axes from the point it looks at.
 static void
-place_make(const MeshView *view, const double *target, int i, Place *place)
+axes_make(Place *place, const double *target)
 {
-	int distances = range_places(view, view->distance), heights = range_places(view, view->height);
-	int turns = range_places(view, view->turn);
-	place->distance = range_at(view->distance, i % distances, distances);
-	place->height = range_at(view->height, i / distances % heights, heights);
-	place->turn = range_at(view->turn, i / distances / heights, turns);
 	double turn = place->turn / 180.0 * PI;
-	place->eye[0] = sin(turn) * place->distance;
-	place->eye[1] = place->height;
-	place->eye[2] = cos(turn) * place->distance;
 	double *right = place->axes[0], *up = place->axes[1], *ahead = place->axes[2];
 	for (int k = 0; k < 3; k++) {
 		ahead[k] = target[k] - place->eye[k];
@@ -316,6 +308,38 @@ place_make(const MeshView *view, const double *target, int i, Place *place)
 	up[0] = right[1] * ahead[2] - right[2] * ahead[1];
 	up[1] = right[2] * ahead[0] - right[0] * ahead[2];
 	up[2] = right[0] * ahead[1] - right[1] * ahead[0];
+}
+
+// The camera at a place of the range, looking at the target.
+static void
+place_make(const MeshView *view, const double *target, int i, Place *place)
+{
+	int distances = range_places(view, view->distance), heights = range_places(view, view->height);
+	int turns = range_places(view, view->turn);
+	place->distance = range_at(view->distance, i % distances, distances);
+	place->height = range_at(view->height, i / distances % heights, heights);
+	place->turn = range_at(view->turn, i / distances / heights, turns);
+	double turn = place->turn / 180.0 * PI;
+	place->eye[0] = sin(turn) * place->distance;
+	place->eye[1] = place->height;
+	place->eye[2] = cos(turn) * place->distance;
+	axes_make(place, target);
+}
+
+void
+mesh_view_project(const MeshView *view, const MeshViewCost *from, const double *point, double *seen)
+{
+	Place place;
+	place.turn = from->turn;
+	memcpy(place.eye, from->eye, sizeof(place.eye));
+	axes_make(&place, from->target);
+	double ahead[3];
+	for (int k = 0; k < 3; k++) {
+		ahead[k] = point[k] - place.eye[k];
+	}
+	seen[2] = dot3(ahead, place.axes[2]);
+	seen[0] = dot3(ahead, place.axes[0]) * view->screen / seen[2];
+	seen[1] = -dot3(ahead, place.axes[1]) * view->screen / seen[2];
 }
 
 static void

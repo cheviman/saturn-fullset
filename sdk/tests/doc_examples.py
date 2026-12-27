@@ -50,7 +50,8 @@ sys.path.insert(0, str(ROOT / "sdk" / "docs"))
 import build as docs  # noqa: E402  (sdk/docs/build.py: the public headers, as the install lays them out)
 
 # The pages whose ```c blocks are read.
-PAGES = ("README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md")
+PAGES = ("README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md",
+	"sdk/template/.claude/skills/janus/reference/models.md")
 
 # Stand-ins for the headers satasset writes for the examples' assets (car.h, stage1.h...): the names it gives them.
 ASSETS = ROOT / "sdk" / "tests" / "doc_examples"
