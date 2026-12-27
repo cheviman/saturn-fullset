@@ -17822,3 +17822,19 @@ other half's read (#348). Both found reading the code, neither seen on a console
   and with the same kit, make the same image (88.8 MB). Its kit was of an earlier build: its list of files was set to the
   commit's for both. With a kit of another version, this one says so in 0.2 s and the other after 163 s of work.
   Six files of 2 s each are written in under 3 s.
+
+### Sound effects kept as QOA play from a pool of sound RAM, in one piece (#1096, 27-12-2026)
+
+- The slots play from sound RAM only, so a file in work RAM or in a cartridge is decoded there. Each sound has its room
+  whole, not a ring as a stream's: it loops with the slot's own loop, plays again with nothing decoded, and needs no
+  clearing by the driver. Its limit is a slot's, 65,536 samples.
+- Room is given out in a circle over what doesn't play. What plays is never cut: the play is refused, and says so.
+- Where a slot is, the pool works out from the time and the pitch. The SCSP tells it for one slot at a time and to 4,096
+  samples (ST-077-R2 p. 89), and the driver has that for its streams. So the pitch goes by the pool's call.
+- The slot starts with 160 samples written. Then the same call decodes to 50 ms and clears to 200 ms: a frame held that
+  long is a gap, never the sound that was there. The two are the program's to lower.
+- **Measured** on the native (`sdk/tests/qoa_pool.py`), at 22,050 Hz: from the call to the key on, 0.96 ms, and 0.22 ms as
+  PCM. The call takes 6.1 ms the first time, of which some 2 are the silence, and 0.18 ms again; four together, 23.6 and
+  0.4 ms. An update takes 0.07 ms with nothing to decode; with 80 slices, 4.7 ms for one sound and 6.3 for four on the master,
+  and 1.1 and 2.3 with the slave decoding. Every sample that came out was the file's. //? None of it was run on the
+  console: its sound RAM is slower to write than the native's (#117).

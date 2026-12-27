@@ -1,0 +1,341 @@
+"""
+Name:         qoa_pool.py
+Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
+              emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
+              three discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
+Version:      0.1.0
+Created:      27-12-2026
+Modified:     27-12-2026
+Author:       Sebastian Toyos
+
+The reference is each QOA file of the build decoded by tools/tests/qoa_ref.py, written from the format's specification,
+never an earlier output. A slot at TL 0 on its own side gives its samples times one gain, fitted to the first sound and
+held to the level math of ST-077-R2 (audio_stream.py's), so an output is a sample, or two added, within their rounding; at
+half the rate every second output is one. Only the first outputs of a key on, its attack, aren't
+compared (docs/decisions.md, #202).
+
+In the step of the held frame an output may also be 0, and nothing else: what was in sound RAM before is loud and
+nowhere like the sound. The control disc clears nothing ahead of the slot and has to be caught there.
+
+    py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
+"""
+
+import argparse
+import math
+import struct
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import framecheck
+import sci_project
+from audio_codecs import wav_write
+from audio_stream import Lcg, triangle
+import qoa_ref
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "emu" / "tests" / "compare"))
+from audio_hash import parse_wav  # noqa: E402
+
+PROJECT = "qoa_pool"
+DISC, SLAVE, CONTROL = "qoa_pool", "qoa_pool_slave", "qoa_pool_nohold"
+FRAMES = 4000
+LAST_LINE = "done"
+# The control runs up to the line after the held frame.
+CONTROL_LAST = "back "
+SEED = 1096
+# The BIOS's own sound is over by then, and main() starts near field 855 (735 outputs a field).
+PROGRAM = 850 * 735
+ATTACK = 24
+FULL = 32768
+# How far an output may be from its samples times the gain: a slot's rounding, twice, and the output's.
+NEAR = 2.5
+# The gain fitted, over so many samples, may be this far from full level.
+FIT = 4096
+GAIN_TOLERANCE_DB = 0.2
+# The outputs of silence that tell a step from the next, fewer than main.c's GAP_FRAMES give.
+GAP = 9000
+LOOP_COMPARED = 26000
+# The sounds: rate, channels and samples of a channel. Two together stay in 16 bits.
+SOUNDS = {
+	"a": (44100, 1, 22000), "b": (44100, 1, 17003), "c": (44100, 1, 12345), "d": (44100, 1, 9876),
+	"loop": (44100, 1, 3001), "sides": (22050, 2, 15000), "fill": (44100, 1, 60000), "long": (44100, 1, 52920)
+}
+
+
+def sounds_make(folder):
+	"""The sounds' WAVs: two notes that change every 1/20 s over a little noise, so nothing in them repeats and a piece
+	in the wrong place can't pass for the right one."""
+	rng = Lcg(SEED)
+	folder.mkdir(parents=True, exist_ok=True)
+	for name, (rate, channels, count) in SOUNDS.items():
+		values = []
+		for n in range(count):
+			if n % (rate // 20) == 0:
+				notes = [(40 + rng.next(300), 30 + rng.next(90)) for _ in range(channels)]
+			for low, high in notes:
+				values.append(triangle(n, low, 4500) + triangle(n, high, 2500) + rng.next(401) - 200 + 300)
+		wav_write(folder / f"{name}.wav", rate, channels, values)
+
+
+def decoded(base):
+	"""{name: its channels, each a list of samples} of the files the build linked."""
+	out = {}
+	for name, (rate, channels, count) in SOUNDS.items():
+		data = (base / "build" / f"{DISC}.assets" / f"snd_{name}.qoa").read_bytes()
+		got_rate, got_channels, samples = qoa_ref.decode(data)
+		if (got_rate, got_channels, len(samples)) != (rate, channels, count * channels):
+			raise sci_project.ProjectError(f"FAIL: snd_{name}.qoa: {got_rate} Hz, {got_channels} channels, "
+				f"{len(samples)} samples")
+		out[name] = [samples[c::channels] for c in range(channels)]
+	return out
+
+
+def added(first, second):
+	size = max(len(first), len(second))
+	return [(first[n] if n < len(first) else 0) + (second[n] if n < len(second) else 0) for n in range(size)]
+
+
+def steps_of(sounds):
+	"""main.c's steps in order: (name, the left's samples, the right's, outputs a sample, kind)."""
+	s = {name: channels[0] for name, channels in sounds.items()}
+	none = []
+	# A slot's loop takes its last sample as the first again (scsp.h).
+	lap = s["loop"][:-1]
+	loop = [lap[n % len(lap)] for n in range(LOOP_COMPARED)]
+	return [
+		("one alone", s["a"], none, 1, "all"),
+		("four together", added(s["a"], s["b"]), added(s["c"], s["d"]), 1, "all"),
+		("one again from the pool", none, s["b"], 1, "all"),
+		("a loop", loop, none, 1, "start"),
+		("two channels from the cartridge", sounds["sides"][0], sounds["sides"][1], 2, "all"),
+		("60,000 samples", s["fill"], none, 1, "all"),
+		("a frame of ten fields", none, s["long"], 1, "held"),
+		("one whose room was given out", s["a"], none, 1, "all"),
+		("an octave up", none, s["b"], 1, "pitch"),
+	]
+
+
+def outputs_read(path):
+	"""The two sides from the program's start on, in 16-bit steps."""
+	data = parse_wav(path)
+	values = struct.unpack(f"<{len(data) // 4}f", data)
+	return [[v * FULL for v in values[c::2][PROGRAM:]] for c in range(2)]
+
+
+def gain_fit(sides, left):
+	"""The outputs over the slot's gain, and that gain in dB, by least squares over the first sound."""
+	heard = next(n for n, v in enumerate(sides[0]) if abs(v) > 1)
+	best = None
+	for at in range(heard - 64, heard + 4):
+		pairs = [(sides[0][at + n], left[n]) for n in range(ATTACK, ATTACK + FIT)]
+		gain = sum(o * v for o, v in pairs) / sum(v * v for _, v in pairs)
+		off = sum((o - gain * v) ** 2 for o, v in pairs)
+		if best is None or off < best[0]:
+			best = off, gain
+	gain = best[1]
+	if gain <= 0:
+		return sides, -math.inf
+	return [[v / gain for v in side] for side in sides], 20 * math.log10(gain)
+
+
+def pieces(sides):
+	"""Where each sound starts and ends: runs of outputs with no more than GAP of silence in them."""
+	out = []
+	start = last = None
+	for n, (left, right) in enumerate(zip(*sides)):
+		if abs(left) > NEAR or abs(right) > NEAR:
+			if start is None:
+				start = n
+			elif n - last > GAP:
+				out.append((start, last))
+				start = n
+			last = n
+	if start is not None:
+		out.append((start, last))
+	return out
+
+
+def differ(sides, want, at, step, first, count):
+	"""The first of count samples from first on that isn't its output, or None."""
+	for n in range(first, count):
+		for c in range(2):
+			value = want[c][n] if n < len(want[c]) else 0
+			if at + n * step >= len(sides[c]) or abs(sides[c][at + n * step] - value) > NEAR:
+				return n
+	return None
+
+
+def place(sides, want, heard, step):
+	"""The output its first sample came out at: the attack hides it, so the samples after it say which."""
+	for at in range(max(0, heard - 64), heard + 4):
+		if differ(sides, want, at, step, ATTACK, ATTACK + 200) is None:
+			return at
+	return None
+
+
+def step_check(sides, step_of, piece):
+	"""(what was found, problem or None)."""
+	name, left, right, step, kind = step_of
+	want = (left, right)
+	count = max(len(left), len(right))
+	at = place(sides, want, piece[0], step)
+	if at is None:
+		return name, f"nothing like its start at output {piece[0]}"
+	if kind in ("all", "start"):
+		bad = differ(sides, want, at, step, ATTACK, count)
+		if bad is not None:
+			return name, f"sample {bad} of {count} isn't the file's"
+		if kind == "all" and piece[1] > at + count * step + 64:
+			return name, f"something is heard {piece[1] - at - count * step} outputs after its end"
+		return f"{name}: {count - ATTACK} samples", None
+	if kind == "held":
+		silent = 0
+		for n in range(ATTACK, count):
+			got = sides[1][at + n]
+			if abs(got - right[n]) > NEAR:
+				if abs(got) > 1:
+					return name, f"sample {n} of {count} is neither the file's nor silence: {got:.0f}, not {right[n]}"
+				silent += 1
+			if abs(sides[0][at + n]) > 1:
+				return name, f"something on the left at sample {n}"
+		if not 2000 < silent < count // 2:
+			return name, f"{silent} samples of silence: the frame didn't catch it half decoded"
+		return f"{name}: {count - ATTACK} samples, {silent} of them silence and the rest the file's", None
+	# The pitch: one by one up to some sample, and then by twos.
+	turn = differ(sides, want, at, 1, ATTACK, count)
+	if turn is None:
+		return name, "its pitch didn't change"
+	for first in range(turn - 3, turn + 4):
+		rest = [right[first::2]]
+		if differ([sides[1], sides[1]], [rest[0], rest[0]], at + turn, 1, 2, len(rest[0]) - 1) is None:
+			return f"{name}: {turn} samples one by one and {len(rest[0])} by twos", None
+	return name, f"after sample {turn} it isn't the file's by twos"
+
+
+# What the program must say: (line, its two numbers, None for one that isn't fixed).
+def said_right(disc):
+	return [
+		("before", -4, 0), ("init", 0, 0), ("cartridge", 1, 0), ("arguments", 8, 0), ("again", 1, 0), ("playing", 1, 0),
+		("stopped", 0, 0), ("late", 0, 0), ("back", SOUNDS["a"][2], 0), ("pitch", 0, 0), ("steps", 0, 0),
+		("room", 0, -3), ("room_stopped", 0, -3), ("room_later", 0, 0), ("forget", 0, 0)
+	]
+
+
+def said_of(lines):
+	return {line.split()[0]: [int(n) for n in line.split()[1:]] for line in lines if len(line.split()) == 3}
+
+
+def check(disc, lines, sides, sounds):
+	results = []
+	sides, db = gain_fit(sides, sounds["a"][0])
+	results.append((f"{disc}: a slot at full level, {db:+.3f} dB", None if abs(db) < GAIN_TOLERANCE_DB else "not full"))
+	said = said_of(lines)
+	wrong = [f"{name} {said.get(name)}, not {[a, b]}" for name, a, b in said_right(disc) if said.get(name) != [a, b]]
+	results.append((f"{disc}: {len(said_right(disc))} lines of what the calls return", "; ".join(wrong) or None))
+	if said.get("held", [0, 0])[0] == 0:
+		results.append((f"{disc}: the held frame counted as late", "it wasn't"))
+	found = pieces(sides)
+	steps = steps_of(sounds)
+	if len(found) < len(steps):
+		return results + [(f"{disc}: the steps' sounds", f"{len(found)} heard, not {len(steps)}")]
+	for step_of, piece in zip(steps, found):
+		what, problem = step_check(sides, step_of, piece)
+		results.append((f"{disc}, {what}", problem))
+	return results
+
+
+def check_controls(sides, held, sounds):
+	"""What has to be found wrong: the disc that clears nothing, and a sound beside another's file."""
+	steps = steps_of(sounds)
+	at = [s[4] for s in steps].index("held")
+	results = []
+	sides, held = (gain_fit(s, sounds["a"][0])[0] for s in (sides, held))
+	problem = step_check(held, steps[at], pieces(held)[at])[1]
+	results.append((f"control, with nothing cleared: {problem}", None if problem and "neither" in problem
+		else "the old sound wasn't found"))
+	changed = list(sounds["a"][0])
+	changed[len(changed) - 7] += 4
+	problem = step_check(sides, ("one alone", changed, [], 1, "all"), pieces(sides)[0])[1]
+	results.append((f"control, a file with a sample changed by 4: {problem}", None if problem
+		and str(len(changed) - 7) in problem else "it passed"))
+	return results
+
+
+COSTS = [
+	("call_one", "a play of a sound at 22,050 Hz, the first time and again, us"),
+	("call_four", "a play of four together, the first time and again, us"),
+	("call_short", "the first time with start_ms 34 and hold_ms 100, one and four together, us"),
+	("cost_idle", "an update with nothing to decode, mean and longest, us"),
+	("cost_one", "an update while one is decoded, mean and longest, us"),
+	("cost_four", "an update while four are decoded, mean and longest, us"),
+	("latency_qoa", "from the call to the key on, decoded, mean and longest, us"),
+	("latency_pcm", "from the call to the key on, PCM, mean and longest, us"),
+]
+
+
+def main():
+	parser = argparse.ArgumentParser(description="Sound effects kept as QOA, from a pool of sound RAM (#1096).")
+	parser.add_argument("reference", help="the reference build of the sdk (its CMakeCache.txt)")
+	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+
+	try:
+		run = framecheck.resolve_run(args)
+	except ValueError as e:
+		print(f"qoa_pool.py: {e}")
+		return 2
+	print(f"emulator: {run}")
+	if run.kind != "native":
+		print("qoa_pool.py: --audio is the native emulator's (chevoz_headless, #105)", file=sys.stderr)
+		return 2
+
+	base = sci_project.folder(args.keep, "janus-qoa_pool-")
+	try:
+		_sdk, entries = sci_project.sdk_folder(args.reference)
+		sounds_make(base / "sounds")
+		sci_project.build(entries, Path(__file__).resolve().parent / PROJECT, base,
+			[f"-DQOA_POOL_SOUNDS={(base / 'sounds').as_posix()}"])
+		sounds = decoded(base)
+
+		def disc_run(disc):
+			wav = base / f"{disc}.wav"
+			lines = sci_project.run_disc(run, base, disc, FRAMES, ["--audio", str(wav), "--cart", "ram-1m"],
+				until=sci_project.Prefix(CONTROL_LAST) if disc == CONTROL else LAST_LINE)
+			return lines, outputs_read(wav)
+
+		discs = (DISC, SLAVE, CONTROL)
+		with ThreadPoolExecutor(2) as pool:
+			ran = dict(zip(discs, pool.map(disc_run, discs)))
+
+		results = []
+		for disc in (DISC, SLAVE):
+			if LAST_LINE not in ran[disc][0]:
+				results.append((disc, "it did not reach its end\n" + "\n".join(ran[disc][0][-10:])))
+		for disc in (DISC, SLAVE):
+			results += check(disc, *ran[disc], sounds)
+		results += check_controls(ran[DISC][1], ran[CONTROL][1], sounds)
+
+		failed = 0
+		for what, problem in results:
+			failed += problem is not None
+			print(f"FAIL {what}: {problem}" if problem else f"ok   {what}")
+		for disc in (DISC, SLAVE):
+			said = said_of(ran[disc][0])
+			for name, what in COSTS:
+				print(f"     {disc}: {what}: {said.get(name)}")
+		if failed:
+			print(f"FAIL {failed} checks")
+			return 1
+		print("ok")
+		return 0
+	except sci_project.ProjectError as e:
+		print(e)
+		return 1
+	finally:
+		sci_project.remove(args.keep, base)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

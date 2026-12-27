@@ -1,0 +1,35 @@
+# Name:         CMakeLists.txt
+# Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096): qoa_pool decodes on the master and
+#               qoa_pool_slave by jobs of the slave. qoa_pool_nohold is the control: it clears nothing ahead of a slot, so a
+#               held frame lets it reach an old sound. sdk/tests/qoa_pool.py makes the sounds in QOA_POOL_SOUNDS, builds the
+#               three and runs them.
+# Version:      0.1.0
+# Created:      27-12-2026
+# Modified:     27-12-2026
+# Author:       Sebastian Toyos
+
+cmake_minimum_required(VERSION 3.21)
+project(qoa_pool LANGUAGES C CXX ASM)
+
+if(NOT SATURN_SDK)
+	message(FATAL_ERROR "SATURN_SDK is not set: the repository's sdk/ folder")
+endif()
+if(NOT QOA_POOL_SOUNDS)
+	message(FATAL_ERROR "QOA_POOL_SOUNDS is not set: the folder with qoa_pool.py's sounds")
+endif()
+add_subdirectory("${SATURN_SDK}" sdk)
+
+foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold)
+	saturn_add_disc(${_disc}
+		SOURCES main.c
+		LIBRARIES codec
+		IP_TITLE "SATURN-FULLSET QOA POOL"
+	)
+	saturn_add_sound_driver(${_disc})
+	foreach(_sound a b c d loop sides fill long)
+		saturn_add_asset(${_disc} "${QOA_POOL_SOUNDS}/${_sound}.wav" FORMAT qoa NAME snd_${_sound})
+	endforeach()
+	target_compile_options(${_disc} PRIVATE -Werror)
+endforeach()
+target_compile_definitions(qoa_pool_slave PRIVATE QOA_POOL_CPUS=CPU_JOB_SLAVE)
+target_compile_definitions(qoa_pool_nohold PRIVATE QOA_POOL_HOLD_MS=0)

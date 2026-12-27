@@ -66,6 +66,78 @@ jump_play(uint8_t level, uint8_t pan)
 `0x01` to `0x0F` towards the right and `0x11` to `0x1F` towards the left. `scsp_sound_level_set` changes both while
 the sound plays, and `scsp_sound_stop` ends it.
 
+## Many effects, kept as QOA
+
+A game with more effects than sound RAM holds can keep them as QOA, a fifth of their samples, in work RAM or in a RAM
+cartridge. libcodec's pool (`codec/qoa_pool.h`) decodes each into sound RAM as it plays. The first 160 samples are
+decoded and the slot starts. The call goes on to the first 50 ms, and an update once a frame decodes the rest. A sound that is
+still in the pool plays again with nothing to decode.
+
+```
+saturn_add_disc(mygame SOURCES main.c LIBRARIES codec)
+saturn_add_sound_driver(mygame)
+saturn_add_asset(mygame sound/blast.wav FORMAT qoa CHANNELS 1 RATE 22050)
+```
+
+```c
+#include <janus.h>
+#include <codec/qoa_pool.h>
+
+extern const uint32_t blast[]; // blast.h has them
+extern const uint32_t blast_size;
+
+// 128 KB of sound RAM for up to 16 sounds; the slave decodes up to 80 slices of 20 samples a frame.
+CODEC_QOA_POOL_DEFINE(effects, 64 * 1024, 16, 80, CPU_JOB_SLAVE);
+
+void
+effects_start(void)
+{
+	(void)codec_qoa_pool_init(&effects); // after scsp_sound_init()
+}
+
+void
+blast_play(void)
+{
+	scsp_sound_play_t play = { .level = 8 };
+
+	codec_qoa_pool_pitch_get(22050, &play);
+	(void)codec_qoa_pool_play(&effects, 17, blast, blast_size, &play);
+}
+
+void
+frame_sound(void)
+{
+	codec_qoa_pool_update(&effects); // once a frame
+}
+```
+
+`codec_qoa_pool_play_together` starts several at the same sample, and `codec_qoa_pool_pitch_set` changes a pitch: the pool has
+to know it, to know where the slot is. Each sound has up to 65,536 samples a channel, 3 s at 22,050 Hz. When what plays
+fills the pool, a new sound is refused and none is cut.
+
+**Which to use.** PCM (`scsp_sound_sample_load`) for what plays all the time or has to be heard at once, and for all of them
+while they fit in sound RAM. The pool for the rest: voices, blasts, the sounds of one level. Measured on the emulator, for
+sounds at 22,050 Hz:
+
+| | PCM | from the pool |
+| --- | --- | --- |
+| kept in | sound RAM, 16 bits a sample | any memory, 3.2 bits a sample, and the pool |
+| from the call to the first sample | 0.22 ms | 0.96 ms the first time |
+| the call | under 0.2 ms | 6.1 ms the first time, 0.18 ms while it's in the pool |
+| the call for four together | under 0.4 ms | 23.6 ms the first time, 0.4 ms while they are in the pool |
+| each frame, with nothing to decode | nothing | 0.07 ms |
+| each frame, while one is decoded | nothing | 4.7 ms of the master, or 1.1 ms with the slave's jobs |
+| each frame, while four are decoded | nothing | 6.3 ms of the master, or 2.3 ms with the slave's jobs |
+
+The first call decodes `start_ms` of the sound, 50 by default, and writes silence up to `hold_ms`, 200 by default. That
+silence is what is heard if a frame takes too long, and not what was there before. A game of 60 frames a second can set
+`effects.config.start_ms` to 34 and `hold_ms` to 100: 3.9 ms for one and 14.6 ms for four. The most a frame decodes is the
+macro's fourth number, and what plays has to fit in it: 80 slices are 1,600 samples, and a sound at 22,050 Hz plays 368 a
+frame. `effects.stats.late` counts the frames in which a slot found nothing decoded. None of these times is from a
+console yet.
+
+The sample is [`effects`](../../samples/effects/README.md).
+
 ## A song
 
 A song comes from a MIDI file with its sound font, or from a tracker's module, and has its samples inside.

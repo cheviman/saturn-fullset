@@ -10,7 +10,7 @@
 
 # libtask, libmeter and libcodec: the calls
 
-From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/stream.h`, `codec/video.h`, `codec/video_play.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `task/task_list.h`, `meter/perf_meter.h`, `codec/qoa.h`, `codec/qoa_pool.h`, `codec/stream.h`, `codec/video.h`, `codec/video_play.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Task List — Storage & Setup
@@ -123,6 +123,37 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `codec_qoa_info_get(file, size, info)` — reads file header and first frame; returns offset to first frame or `CODEC_QOA_ERROR`.
 - `codec_qoa_frame_begin(qoa, frame, size, channel)` — starts decoding a channel of a frame; returns frame bytes or `CODEC_QOA_ERROR`.
 - `codec_qoa_slices_decode(qoa, out, slices)` — decodes up to `slices` slices of 20 samples each; returns samples written (0 when frame is done).
+
+## Sound Effects Kept as QOA
+
+Effects in work RAM or a cartridge, a fifth of their samples, decoded into a pool of sound RAM as they play. For what
+doesn't fit in sound RAM as PCM: a play of a new sound takes some 6 ms of the call, and one still in the pool 0.2 ms.
+
+- `CODEC_QOA_POOL_DEFINE(name, pool_samples, sounds, update_slices, cpus)` — at file scope: a static pool with its memory. `cpus` is `CPU_JOB_MASTER` or `CPU_JOB_SLAVE`; `update_slices` × 20 samples is the most a frame decodes.
+- `CODEC_QOA_POOL_OK` (0), `CODEC_QOA_POOL_ERROR_ARGUMENT` (-1), `CODEC_QOA_POOL_ERROR_FORMAT` (-2), `CODEC_QOA_POOL_ERROR_NO_ROOM` (-3), `CODEC_QOA_POOL_ERROR_SOUND` (-4).
+- `CODEC_QOA_POOL_START_MS` (50), `CODEC_QOA_POOL_HOLD_MS` (200) — the defaults of `pool.config.start_ms` (decoded by the play) and `hold_ms` (silence kept ahead of the slot). At 60 frames a second 34 and 100 do.
+- `CODEC_QOA_POOL_PARTS` — 8: the sounds one update decodes at most.
+- `codec_qoa_pool_t` — `config` (`codec_qoa_pool_config_t`) is the program's; `stats` (`codec_qoa_pool_stats_t`) has plays, again, decoded, cleared, late, no_room. The rest (`codec_qoa_pool_sound_t`, `codec_qoa_pool_voice_t`, `codec_qoa_pool_part_t`, `codec_qoa_pool_work_t`) is the pool's own.
+- `codec_qoa_pool_play_t` — slot, file, size, play (`scsp_sound_play_t`): one sound of a group.
+- `codec_qoa_pool_init(pool)` — takes its sound RAM; after each `scsp_sound_init()`.
+- `codec_qoa_pool_pitch_get(rate, play)` — the `oct` and `fns` of a rate in Hz.
+- `codec_qoa_pool_play(pool, slot, file, size, play)` — plays a file from memory, 4-byte aligned; two channels take the next slot too.
+- `codec_qoa_pool_play_together(pool, plays, count)` — several at the same sample, all or none.
+- `codec_qoa_pool_update(pool)` — once a frame: decodes the rest of what plays.
+- `codec_qoa_pool_stop(pool, slot)`, `codec_qoa_pool_playing(pool, slot)`.
+- `codec_qoa_pool_pitch_set(pool, slot, oct, fns)` — not `scsp_sound_pitch_set()`: the pool works out where the slot is from its pitch.
+- `codec_qoa_pool_forget(pool, file)` — before a file's memory is used for something else; NULL forgets all.
+
+```c
+CODEC_QOA_POOL_DEFINE(effects, 64 * 1024, 16, 80, CPU_JOB_SLAVE);
+extern const uint32_t blast[]; // saturn_add_asset(mygame blast.wav FORMAT qoa CHANNELS 1 RATE 22050)
+
+scsp_sound_play_t play = { .level = 8 };
+codec_qoa_pool_init(&effects); // after scsp_sound_init()
+codec_qoa_pool_pitch_get(22050, &play);
+codec_qoa_pool_play(&effects, 17, blast, BLAST_SIZE, &play);
+codec_qoa_pool_update(&effects); // once a frame
+```
 
 ## Streamed Sound — Constants
 
