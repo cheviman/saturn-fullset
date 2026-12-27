@@ -13142,7 +13142,8 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   V-BLANK-OUT: p.55-56's collection without optimization, the first one and the one after a time-over. The
   native has both since cheviman/saturn-chevoz#287 (af14951f): no interrupt for an optimized INTBACK sent 300
   us before V-BLANK-IN, and the next one collected 535.6 us after V-BLANK-OUT (the run's minimum). `//?` where
-  between 127 and 300 us the console stops answering is not measured: 213.5 us is taken.
+  between 220 and 300 us the console stops answering is not measured: 260 us is taken. #426's line 222, which is
+  answered, goes out 218-220 us before V-BLANK-IN, not 127: the disc cuts its line to 53 ticks, and it is 53.4.
 - `//?`: which shots were the early ones (each row keeps its least and most only); libsgl's handler itself (the disc
   sends the same bytes from a polling loop with the CPU's interrupts masked); two pads and other peripherals; PAL.
 
