@@ -26,6 +26,8 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 | `satdsp asm <in.dsp> <out.c> <out.h> <symbol>` | an SCU DSP program, in the SCU User's Manual's mnemonics (one command a line, an operation command's ALU operation and bus transfers together; labels, names, expressions, `ORG`, `DW`), as the 32-bit words `scu_dsp_program_load` takes: `<symbol>[<SYMBOL>_WORDS]`, and each label's address as `<SYMBOL>_<LABEL>`, what the DSP's program counter is set to (labels that would give the same macro, or the header's own, are refused, #370); `saturn_add_dsp_program` runs it. `satdsp bin <in.dsp> <out.bin>` writes the words alone, `satdsp list <in.dsp>` each command's address and word beside its line, and `satdsp dis <in.bin>` disassembles a program's words into text that assembles back into them (#49, `dsp/dsp_asm.c`, whose header has the language; `dsp/dsp_dis.c`, which `emu/` compiles too; `dsp/dsp_isa.h`, every field and code with its page) | Sega's DSP assembler (not used, not read): our own, written from the SCU User's Manual's command pages (ST-97-R5-072694, chapter 4) |
 | `janus new <folder> [--title <text>]` | a project from the installed template, with the presets that point at this Janus | |
 | `janus --version` | the tool's version and the SDK's it came with, `janus 0.4.1, Janus SDK 0.1.0`: the SDK's is `sdk/CMakeLists.txt`'s `project(janus VERSION ...)`, the version the package is named by (#737) | |
+| `janus release [<project folder>] [--config <emulator.ini>] [--out <folder>] [--saroo <name>] [--no-build]` | a project's release disc: built, checked against what the console asks of a disc, run to the project's expected frame, and written with the folder for a SAROO (#440, [its page](../sdk/docs/guides/release.md)) | |
+| `janus release --disc <cue>`, `janus release --list` | the same requirements on any disc, writing nothing; the list, with the source of each | |
 | `janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]` | a newer release beside this one, made the current one (#43, below) | |
 | `janus rollback`, `janus use <x.y.z>`, `janus versions` | the version before, an installed one, the list | |
 | `janus migrate [<project folder>] [--from <x.y.z>] [--dry-run]` | a project onto this version: what changed between the two, from `share/janus/CHANGELOG.md`, against its sources | |
@@ -130,6 +132,7 @@ python3 tools/tests/satasset_test.py <satasset>
 python3 tools/tests/satdsp_test.py <satdsp>
 python3 tools/tests/satvideo_jobs.py <satvideo> [--against <another satvideo>]
 python3 tools/tests/janus_test.py <janus>
+python3 tools/tests/release_test.py <janus>
 python3 tools/tests/sources_stamp_test.py [<tools build folder>]
 python3 tools/tests/satsym_order.py <satsym>
 python3 tools/tests/satsym_test.py <satsym> <toolchain prefix, e.g. .../bin/sh2eb-elf-> [<elf>...]
@@ -145,6 +148,11 @@ On a program of the SDK (an LTO link) the Windows build of binutils 2.44's `addr
 hello it gives other frames than its Linux build at 66 of 23,084 addresses, and another set again when the same
 addresses are asked in another order; its Linux build and `llvm-symbolizer` agree with satsym at all of them,
 and on Linux `satsym_test.py` passes on hello.
+
+`release_test.py` gives `janus release --disc` discs it writes field by field: some that keep every requirement, and for
+each requirement the ones that break it alone, which have to fail on its line and on no other (#440). It also compares the
+table of [the release's page](../sdk/docs/guides/release.md) with `janus release --list`. It needs no BIOS: what the console's
+own does with such discs is `sdk/tests/release.py --boot`.
 
 `satvideo_jobs.py` encodes clips it makes with 1 to 61 threads and compares the files byte for byte (#987). The sample's
 8 s of video took 31.1 s with one thread, 10.3 with 4, 6.3 with 8 and 5.9 with 32 (a PC of 32 logical cores, 24-12-2026).

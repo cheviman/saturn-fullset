@@ -4,11 +4,11 @@
  *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
- *                  chevoz's window (#739). janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
+ *                  chevoz's window (#739). janus release is release.c's (#440), janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
  *                  and what it asks of the system host.c's (#43).
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     26-12-2026 (0.9.0: release, release.c's, #440), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -25,6 +25,7 @@
 
 #include "host.h"
 #include "project.h"
+#include "release.h"
 #include "update.h"
 #include "framecheck.h"
 #include "cJSON.h"
@@ -33,7 +34,7 @@
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.7.0"
+#define JANUS_TOOL_VERSION "0.9.0"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
@@ -1156,7 +1157,7 @@ out:
 }
 
 /* The disc: the one .cue in the project's disc_dir, or NULL with the reason on stderr. */
-static char *find_disc(const char *project, const char *disc_dir_rel, const char *build_hint)
+char *find_disc(const char *project, const char *disc_dir_rel, const char *build_hint)
 {
 	char *cue = NULL;
 	char *disc_dir = str_join(project, disc_dir_rel);
@@ -1230,7 +1231,7 @@ static int find_program_start(const emu_paths *emu, const char *cue, const char 
    headless for expected.json's count of frames and checks the last frame. 0 PASS, 1 FAIL, 2 the check cannot run.
    With --accept, the frame the last check wrote (build/check/frame.png, which the user has looked at) becomes the
    project's expected frame. */
-static int cmd_check(const char *root, int argc, char **argv)
+int cmd_check(const char *root, int argc, char **argv)
 {
 	const char *project = ".", *config = NULL, *disc = NULL;
 	int accept = 0, have_project = 0;
@@ -1598,6 +1599,8 @@ static void print_usage(FILE *f)
 	fprintf(f, "usage: janus new <folder> [--2d] [--title <text>]\n");
 	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
+	fprintf(f, "       janus release [<project folder>] [--config <emulator.ini>] [--out <folder>] [--saroo <folder name>] [--no-build]\n");
+	fprintf(f, "                 | --disc <cue> | --list\n");
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]] | --program-start <trace>\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
@@ -1890,7 +1893,7 @@ int main(int c_argc, char **c_argv)
 
 	/* The commands that take the install they are of. */
 	static const struct { const char *name; int (*run)(const char *root, int argc, char **argv); } commands[] = {
-		{ "check", cmd_check }, { "run", cmd_run },
+		{ "check", cmd_check }, { "run", cmd_run }, { "release", cmd_release },
 		{ "update", cmd_update }, { "rollback", cmd_rollback }, { "use", cmd_use }, { "versions", cmd_versions },
 		{ "pin", cmd_pin }, { "migrate", cmd_migrate },
 	};
