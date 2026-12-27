@@ -4,9 +4,10 @@
  *                  a thing, in immediate mode: each draw call adds commands to the frame's VDP1 list, and endFrame
  *                  closes the list, changes the frame buffers and reads the pads. It stands on liblayer2d and
  *                  libjanus, and a game can call those too (below).
- *    Version:      0.14.0
+ *    Version:      0.15.0
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.14.0: tile maps over one tile set, its tiles in VRAM once, #1074);
+ *    Modified:     27-12-2026 (0.15.0: TILE_MAP_ASSET_NAMED, a map drawn apart over another's tiles, #1077);
+ *                  26-12-2026 (0.14.0: tile maps over one tile set, its tiles in VRAM once, #1074);
  *                  24-12-2026 (0.13.0: loadFontCache, a font too large for VDP1 VRAM, #1009);
  *                  24-12-2026 (0.12.0: startLoading, a loading screen that moves by itself, #914);
  *                  24-12-2026 (0.11.0: an animation's frames each with its own length, AnimationStep, #691);
@@ -1565,6 +1566,32 @@ typedef struct TileMapAsset {
 	  .mapWidth = SYMBOL##_MAP_WIDTH, .mapHeight = SYMBOL##_MAP_HEIGHT,                                \
 	  .tileSide = SYMBOL##_TILE_SIDE, .paletteCount = SYMBOL##_PALETTES, .bpp = SYMBOL##_BPP }
 
+/**
+ * Initializes a TileMapAsset from a map drawn as a picture of its own over another's tiles (#1077): one of MAPS in
+ * saturn_add_asset(mygame ground.png FORMAT tile4 MAPS trees trees.png).
+ *
+ * Both assets name one tile set, so loadTileMap writes the tiles once. Each map still takes all of the set's palettes in
+ * colour RAM, in whole blocks of 256 colours, so pictures with few colours in common may fit only as sets of their own.
+ *
+ * ### Example
+ * @code{.c}
+ * #include "ground.h"
+ * static const TileMapAsset ground_asset = TILE_MAP_ASSET(ground, GROUND);
+ * static const TileMapAsset trees_asset = TILE_MAP_ASSET_NAMED(ground, GROUND, trees, TREES);
+ * static TileMap ground_layer, trees_layer;
+ * void startLevel(void)
+ * {
+ *     ground_layer = loadTileMap(&ground_asset);
+ *     trees_layer = loadTileMap(&trees_asset); // over the ground, with the same tiles
+ * }
+ * @endcode
+ */
+#define TILE_MAP_ASSET_NAMED(symbol, SYMBOL, name, NAME)                                                   \
+	{ .tiles = (symbol), .map = symbol##_##name##_map, .palettes = symbol##_palette,                   \
+	  .tileCount = SYMBOL##_TILES, .tileSize = SYMBOL##_TILE_SIZE,                                     \
+	  .mapWidth = SYMBOL##_##NAME##_MAP_WIDTH, .mapHeight = SYMBOL##_##NAME##_MAP_HEIGHT,              \
+	  .tileSide = SYMBOL##_TILE_SIDE, .paletteCount = SYMBOL##_PALETTES, .bpp = SYMBOL##_BPP }
+
 /// A loaded tile map. width and height are its dots, the game's to read (a camera's limits); index and unloads are the
 /// layer's: the unloadTileMaps calls before it was loaded, so one from before the last stops on an assert.
 typedef struct TileMap {
@@ -1597,8 +1624,9 @@ typedef struct TileMap {
  *
  * Maps whose assets name the same tiles array have the tiles in VRAM once (#1074), each with its own map and palettes:
  * the array's address is what tells, so two arrays with the same bytes are two sets. The one with the most
- * tiles is loaded first: a map with more tiles than the ones before it has a set of its own. satasset makes a tile set for each picture, so maps that
- * share one come from one picture: the example's has two maps of 32 x 32 tiles, one above the other.
+ * tiles is loaded first: a map with more tiles than the ones before it has a set of its own. Maps drawn as pictures of
+ * their own share one through TILE_MAP_ASSET_NAMED (#1077), and so do the parts of one picture: the second example's
+ * has two maps of 32 x 32 tiles, one above the other.
  *
  * It can be called anywhere in a frame, a scene's enter too: the maps the frame drew before it stay on, where they
  * were drawn, as the frame's calls say (#374). The screen goes off with the load and comes back with the frame's

@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_feed.c
  *    Description:  QOA frames decoded into a feed of the sound driver: see qoa_feed.h.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
- *    Modified:     26-12-2026 (0.2.0: a feed whose samples go by the SCU's DMA, #1070)
+ *    Modified:     27-12-2026 (0.3.0: a piece decoded on the ring's phase for the DMA, #1078);
+ *                  26-12-2026 (0.2.0: a feed whose samples go by the SCU's DMA, #1070)
  *    Author:       Sebastian Toyos
  */
 
@@ -50,7 +51,7 @@ _piece_decode(qoa_feed_piece_t *piece, bool answers)
 		}
 		for (uint32_t c = 0; c < piece->channels; c++) {
 			counts[c] += codec_qoa_slices_decode(&piece->qoa[c],
-			    &piece->samples[(c * piece->slices + at) * CODEC_QOA_SLICE_SAMPLES], slices);
+			    &piece->samples[piece->first + (c * piece->slices + at) * CODEC_QOA_SLICE_SAMPLES], slices);
 		}
 	}
 	piece->count = counts[0];
@@ -78,9 +79,10 @@ _piece_write(qoa_feed_t *decoder)
 		return true;
 	}
 
+	const uint32_t from = piece->first + decoder->done;
 	const int16_t * const samples[CHANNELS_MAX] = {
-		&piece->samples[decoder->done],
-		&piece->samples[piece->slices * CODEC_QOA_SLICE_SAMPLES + decoder->done]
+		&piece->samples[from],
+		&piece->samples[piece->slices * CODEC_QOA_SLICE_SAMPLES + from]
 	};
 
 	const uint32_t written = scsp_sound_feed_write(decoder->feed, samples, left);
@@ -151,9 +153,15 @@ __qoa_feed_decode(qoa_feed_t *decoder, uint32_t slices)
 		count = (count < decoder->slices_max) ? count : decoder->slices_max;
 		slices -= count;
 		piece->slices = count;
+		piece->first = 0;
 		if (decoder->feed->dma) {
 			// The piece before goes from here to sound RAM: over by now, but for an update that decodes two.
 			scsp_sound_feed_dma_wait();
+			// The DMA takes only samples on the same word of a longword here and in the ring (scsp_sound_feed_dma_set()).
+			// Everything before is in the ring, so the first of these that is heard goes to offset, and a sample
+			// left clear before them puts it on that word (#1078). A silence put in before it's written begins a
+			// block, which is even: then this piece may go by the CPU, and the next one is right again.
+			piece->first = (uint16_t)((decoder->feed->offset + decoder->skip) & 1);
 		}
 
 		if (decoder->workers == CPU_JOB_MASTER) {
@@ -168,7 +176,8 @@ __qoa_feed_decode(qoa_feed_t *decoder, uint32_t slices)
 			.arg = piece,
 			.arg_size = fields,
 			.out = piece,
-			.out_size = fields + piece->channels * count * CODEC_QOA_SLICE_SAMPLES * sizeof(int16_t),
+			.out_size = fields +
+			    (piece->first + piece->channels * count * CODEC_QOA_SLICE_SAMPLES) * sizeof(int16_t),
 			.where = decoder->workers
 		};
 

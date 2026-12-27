@@ -41,6 +41,7 @@ Every warning goes to `build/docs/warnings.txt`, one a line: kind, file and line
 | getting started, the first page | [`sdk/GETTING_STARTED.md`](../GETTING_STARTED.md) |
 | the manual's contents | [`MANUAL.md`](MANUAL.md) |
 | the guides, one page per library or part | [`guides/`](guides), written to be read first; then the library's own README; then [`sdk/README.md`](../README.md)'s part of it, cut at [`guides.json`](guides.json)'s cuts: how it is checked, and the measurements |
+| the samples, one page each | each `README.md` in [`sdk/samples`](../samples), found by the folder |
 | layers, a game's structure, the hardware, traps, debugging, porting | the agent skill's [`reference/`](../template/.claude/skills/janus/reference), the same files |
 | the reference, one page per library | the headers each library installs (`INSTALL_HEADER_FILES` in its `build-files.mk`), as a program includes them |
 | libsgl's SGL exceptions | every comment that starts with `SGL exception` in libsgl's code, where it is and its first sentence |
@@ -48,6 +49,11 @@ Every warning goes to `build/docs/warnings.txt`, one a line: kind, file and line
 
 A new guide is a file in `guides/`, a page of `guides.json` that names it (`guide`, with `about`, its line in `llms.txt`)
 and a link in `MANUAL.md`: a page or a library the manual doesn't name is a warning, so the check fails.
+
+A new sample is a folder of `sdk/samples` with a `CMakeLists.txt`, and its page is the folder's `README.md`: a title, a
+paragraph whose first sentence says what it shows (its line in `llms.txt`), and the four sections the check asks for,
+*On the screen*, *Building and running*, *What to read* and *On the console* (#1075). It goes in no list but
+`MANUAL.md`'s table. The page says what was run and what wasn't: a console nobody ran it on is named so.
 
 Every line of `sdk/README.md` goes to one page: a cut starts a slice at the line that starts with its text, and the
 slice runs to the next cut. When the README changes so a cut's text is on no line, or on two, the build stops and says
@@ -69,6 +75,9 @@ warning of any kind fails `--check`:
   (measured with 1.18.0: a header with a documented and an undocumented function and no @file gives no warning), so
   without this rule a header with no comments at all would pass;
 - **manual**: a page of the guides or a library that [`MANUAL.md`](MANUAL.md) doesn't name;
+- **sample**: a folder of `sdk/samples` with no page, a page without one of its four sections or with an empty one, a
+  command of it that names a file of `sdk/` that doesn't exist, or a call in *What to read* that the sample's own code
+  doesn't make;
 - **llms.txt**: a page with no file in the site;
 - **doxygen**: any other warning (a comment Doxygen can't parse, an unknown command).
 
@@ -78,7 +87,9 @@ cost" a paragraph each: `@chip` and `@cost`.
 
 The control (`--control`) runs the same Doxyfile and rules over four headers it writes, each alone: an undocumented
 function, a reference to a name nobody declares and a header with no @file block must each fail, naming what failed;
-their twin with everything documented must pass with no warning, or the configuration itself warns.
+their twin with everything documented must pass with no warning, or the configuration itself warns. Then the samples'
+rule over five folders it writes: a whole page must pass, and no page, a missing section, a command on a file that isn't
+there and a call the code doesn't make must each fail.
 
 ## The examples (#41)
 

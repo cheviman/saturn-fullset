@@ -31,7 +31,7 @@ reference of every function. To build the site for reading without a network: `p
 
 ## The modules
 
-The guide is the page to read first. The sample is a whole program in `sdk/samples`, and the test is what proves the
+The guide is the page to read first. The sample is a whole program ([their pages](#the-samples)), and the test is what proves the
 module in `sdk/tests`. Each header has its functions in the site's reference, with an example each.
 
 ### For the game
@@ -67,6 +67,50 @@ module in `sdk/tests`. Each header has its functions in the site's reference, wi
 | --- | --- | --- |
 | libsgl, SGL's names over Janus | [the port, step by step](guides/porting.md), [what is there](../janus/libsgl/README.md) | `sgl_list.py`, `srl_link.py` |
 | other libraries | [Libraries from outside: cJSON, libGimbal, sh4zam](../README.md) | `cjson.py`, `libgimbal.py`, `sh4zam.py` |
+
+## The samples
+
+Whole programs, in `sdk/samples`. Each page says what is on the screen, how to build and run it, which calls to read, and
+whether a console has shown it.
+
+| sample | shows |
+| --- | --- |
+| **Start here** | |
+| [`hello`](../samples/hello/README.md) | text on the screen, with libjanus alone |
+| [`menu`](../samples/menu/README.md) | a menu of three entries, and what each does |
+| [`asset`](../samples/asset/README.md) | a picture of yours, from a PNG |
+| [`input`](../samples/input/README.md) | every pad, mouse, gun and keyboard, on both ports and a multitap |
+| [`timing`](../samples/timing/README.md) | whether the console is a 50 or a 60 Hz one, asked and measured |
+| [`fiber`](../samples/fiber/README.md) | functions that stop in the middle and go on later |
+| **2D** | |
+| [`primitives`](../samples/primitives/README.md) | everything libgame2d draws, on one screen |
+| [`pong`](../samples/pong/README.md) | a small whole game: title, match and end, for one or two |
+| [`ember_tide`](../samples/ember_tide/README.md) | a horizontal shooter with its boss, its music and its effects |
+| [`editors`](../samples/editors/README.md) | maps and sprites straight from Tiled, LDtk and Aseprite |
+| [`japanese`](../samples/japanese/README.md) | Japanese text, from a cache of glyphs |
+| [`tiles`](../samples/tiles/README.md) | tile maps and a sheet of sprites, on the registers |
+| [`palette`](../samples/palette/README.md) | pictures of 16 and of 256 colours |
+| [`tga`](../samples/tga/README.md) | a TGA file read by the program |
+| [`fade`](../samples/fade/README.md) | a sprite that fades into the background |
+| [`blend`](../samples/blend/README.md) | blending by the CPU in the frame buffer |
+| **3D** | |
+| [`viewer`](../samples/viewer/README.md) | your OBJ model, turned with the pad |
+| [`walker`](../samples/walker/README.md) | a model that walks, between its frames |
+| [`hires`](../samples/hires/README.md) | 704 dots across, with translucent boxes |
+| [`demo3d`](../samples/demo3d/README.md) | a flight over a valley, on both SH-2s |
+| **Sound, video and the disc** | |
+| [`pcm`](../samples/pcm/README.md) | a sound on the chip, with no driver |
+| [`stream`](../samples/stream/README.md) | a sound longer than a slot |
+| [`music`](../samples/music/README.md) | music from the disc while the game runs |
+| [`video`](../samples/video/README.md) | a cutscene with its sound |
+| [`files`](../samples/files/README.md) | the files of the disc, in a menu |
+| **Two consoles, and a PC** | |
+| [`net_echo`](../samples/net_echo/README.md) | sockets between two consoles, over the link cable |
+| [`net_pong`](../samples/net_pong/README.md) | Pong for two consoles, with rollback |
+| [`pc_link`](../samples/pc_link/README.md) | a PC that reads the memory and runs programs, over the serial line |
+| [`reload`](../samples/reload/README.md) | a picture that changes on the screen when its PNG is saved |
+| **Devices** | |
+| [`wheel_force`](../samples/wheel_force/README.md) | a wheel that pushes back |
 
 ## Finding what is wrong
 

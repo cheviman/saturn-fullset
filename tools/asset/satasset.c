@@ -14,6 +14,7 @@
  *                  picture format, and has its objects, its collision and its tags besides (editor.h, #691).
  *    Version:      0.12.0
  *    Created:      18-11-2026
+ *    Modified:     27-12-2026 (#1077: --map, several pictures into one tile set);
  *    Modified:     27-12-2026 (#28: --reload, and the layout in the headers of --disc and --reload);
  *                  24-12-2026 (#691: Tiled, LDtk and Aseprite files; --plane; an error names its tile or frame);
  *                  24-12-2026 (#696: Japanese text: Shift-JIS files, a font of only the characters the strings use);
@@ -44,6 +45,9 @@
  *                          --no-flip     equal tiles only, never equal under a flip
  *                          --plane WxH   the map must fit in a plane of 1x1, 2x1 or 2x2 pages of 512 dots
  *                                        (without it a map may be larger: a game streams it)
+ *                          --map N PIC   one more picture over the same tile set, any number of them (#1077): its
+ *                                        map is <symbol>_N_map, its sizes <SYMBOL>_N_..., and a tile equal to one
+ *                                        of a picture before it is that one. --layer and --level after it are its
  *           sprite*:       --frame WxH   the sheet's frames, left to right, top to bottom (default: the
  *                                        whole sheet is one frame; an Aseprite sprite's, its canvas)
  *           a .tmj, .tmx, .ldtk, .ase or .aseprite input:
@@ -115,6 +119,8 @@
 #define BYTE_BITS 8
 // The largest symbol_upper this tool accepts.
 #define SYMBOL_MAX 256
+// The same for the name of a map over another picture's tiles (--map).
+#define MAP_NAME_MAX 64
 // Room for what an editor calls a tile, in a message.
 #define WHERE_MAX 256
 // The ways a generated array prints a value.
@@ -212,14 +218,27 @@ static const Format FORMATS[] = {
 	{ "sprite16", KIND_SPRITE, RGB_BPP, 0 },
 };
 
-// A tile set and its map (tile4, tile8).
+// A picture cut into tiles, and its map (tile4, tile8): the asset's own, and one for each --map (#1077).
+typedef struct {
+	const char *name;    // --map's; NULL for the asset's own
+	const char *input;
+	const char *layer;
+	const char *level;
+	char upper[MAP_NAME_MAX];
+	uint16_t *rgb;       // w * h RGB1555 words, rows top to bottom
+	int w;
+	int h;
+	EditorPicture editor; // what an editor's file says of it beyond its dots (#691); zeros for a PNG
+	int map_w;           // cells across: w / side
+	int map_h;           // cells down: h / side
+	uint32_t *map;       // map_w * map_h pattern names, rows top to bottom
+} TilePicture;
+
+// The tile set of one picture or of several (tile4, tile8).
 typedef struct {
 	int tiles;           // distinct tiles kept
 	int tile_size;       // bytes a tile: side * side * bpp / 8
 	uint16_t *data;      // tiles * tile_size bytes, one byte a value, the tiles in the order they were kept
-	int map_w;           // cells across: picture width / side
-	int map_h;           // cells down: picture height / side
-	uint32_t *map;       // map_w * map_h pattern names, rows top to bottom
 	int palettes;        // banks used
 	uint16_t *palette;   // palettes * colors words, every bank whole
 } TileSet;
@@ -238,7 +257,7 @@ typedef struct {
 static void
 die_usage(void)
 {
-	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--plane 1x1|2x1|2x2] [--frame WxH]\n");
+	fprintf(stderr, "usage: satasset <format> <input.png> <output.c> <output.h> <symbol> [--cell 8|16] [--no-flip] [--plane 1x1|2x1|2x2] [--map <name> <picture>]... [--frame WxH]\n");
 	fprintf(stderr, "       satasset <format> <map.tmj|map.tmx|levels.ldtk|sprite.aseprite> ... [--layer <name>] [--level <name>] [--depfile <path>]\n");
 	fprintf(stderr, "       satasset objects|grid <map.tmj|map.tmx|levels.ldtk> <output.c> <output.h> <symbol> [--layer <name>] [--level <name>]\n");
 	fprintf(stderr, "       satasset animation <sprite.aseprite> <output.c> <output.h> <symbol> [--hz 50|60]\n");
@@ -445,25 +464,33 @@ bank_fits(const uint16_t *bank, int count, const uint16_t *seen, int seen_count,
 	return need <= colors - 1;
 }
 
-// What an editor's file says of the picture beyond its dots (#691); zeros for a PNG.
+// What an editor's file says of the asset's picture beyond its dots (#691); zeros for a PNG.
 static EditorPicture editor;
 
-// Cuts the picture (w x h RGB1555 words, rows top to bottom) into side x side tiles (side is CELL_SIDE or
-// TILE_SIDE_2X2), fills ts and returns 0; prints why to stderr and returns 1 when it cannot.
+// Cuts the pictures into side x side tiles (side is CELL_SIDE or TILE_SIDE_2X2), all into one set, fills ts and each
+// picture's map and returns 0; prints why to stderr and returns 1 when it cannot. The pictures go in their order, so the
+// set begins with the tiles the first alone gives, and that one's map is the one it has alone.
 static int
-tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, int h, int side, int flip,
-    const char *input)
+tile_set_build(TileSet *ts, const Format *format, TilePicture *pictures, int count, int side, int flip)
 {
-	// An editor's tile that isn't whole cells would be cut into tiles it doesn't have.
-	if (editor.cell_w % side != 0 || editor.cell_h % side != 0) {
-		fprintf(stderr, "satasset: %s: its tiles are %dx%d dots, not a whole number of %d-dot cells\n", input,
-			editor.cell_w, editor.cell_h, side);
-		return 1;
-	}
-	// A tile straddling the picture's edge would need dots the picture does not have.
-	if (w % side != 0 || h % side != 0) {
-		fprintf(stderr, "satasset: %s: %dx%d is not a whole number of %d-dot tiles\n", input, w, h, side);
-		return 1;
+	int max_tiles = 0;   // each cell adds at most one tile and one bank
+	for (int i = 0; i < count; i++) {
+		TilePicture *p = &pictures[i];
+		// An editor's tile that isn't whole cells would be cut into tiles it doesn't have.
+		if (p->editor.cell_w % side != 0 || p->editor.cell_h % side != 0) {
+			fprintf(stderr, "satasset: %s: its tiles are %dx%d dots, not a whole number of %d-dot cells\n", p->input,
+				p->editor.cell_w, p->editor.cell_h, side);
+			return 1;
+		}
+		// A tile straddling the picture's edge would need dots the picture does not have.
+		if (p->w % side != 0 || p->h % side != 0) {
+			fprintf(stderr, "satasset: %s: %dx%d is not a whole number of %d-dot tiles\n", p->input, p->w, p->h, side);
+			return 1;
+		}
+		p->map_w = p->w / side;
+		p->map_h = p->h / side;
+		p->map = (uint32_t *)alloc_or_die((size_t)p->map_w * p->map_h, sizeof(uint32_t));
+		max_tiles += p->map_w * p->map_h;
 	}
 
 	int colors = format->colors;
@@ -475,15 +502,11 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 	int most_banks = (PND_PALETTE_MAX + 1) / units;
 	// The character number counts 32 bytes of VRAM, so a tile takes this many of them.
 	int chars = side * side * bpp / BYTE_BITS / PND_CHAR_BYTES;
-	int map_w = w / side;
-	int map_h = h / side;
 	int dots = side * side;
-	int max_tiles = map_w * map_h;   // each cell adds at most one tile and one bank
 
 	uint16_t *tiles = (uint16_t *)alloc_or_die((size_t)max_tiles * dots, sizeof(uint16_t));
 	uint16_t *bank_words = (uint16_t *)alloc_or_die((size_t)max_tiles * (colors - 1), sizeof(uint16_t));
 	int *bank_counts = (int *)alloc_or_die((size_t)max_tiles, sizeof(int));
-	uint32_t *map = (uint32_t *)alloc_or_die((size_t)max_tiles, sizeof(uint32_t));
 	// A tile is at most the 16x16 one, so its words, its indices and its colours are local.
 	uint16_t words[TILE_SIDE_2X2 * TILE_SIDE_2X2];
 	uint16_t grid[TILE_SIDE_2X2 * TILE_SIDE_2X2];
@@ -493,108 +516,114 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 	int failed = 0;
 	char where[WHERE_MAX];
 
-	for (int ty = 0; ty < h && !failed; ty += side) {
-		for (int tx = 0; tx < w; tx += side) {
-			editor_where(&editor, tx, ty, where, sizeof(where));
-			// The tile's words, row by row.
-			for (int y = 0; y < side; y++) {
-				for (int x = 0; x < side; x++) {
-					words[y * side + x] = rgb[(ty + y) * w + tx + x];
+	for (int at = 0; at < count && !failed; at++) {
+		const TilePicture *p = &pictures[at];
+		const uint16_t *rgb = p->rgb;
+		const char *input = p->input;
+		int w = p->w;
+		for (int ty = 0; ty < p->h && !failed; ty += side) {
+			for (int tx = 0; tx < w; tx += side) {
+				editor_where(&p->editor, tx, ty, where, sizeof(where));
+				// The tile's words, row by row.
+				for (int y = 0; y < side; y++) {
+					for (int x = 0; x < side; x++) {
+						words[y * side + x] = rgb[(ty + y) * w + tx + x];
+					}
 				}
-			}
-			// Its colours: the words other than the transparent code, once each, in the order they first
-			// appear in the tile.
-			int seen_count = 0;
-			for (int i = 0; i < dots; i++) {
-				uint16_t word = words[i];
-				if (word == RGB1555_TRANS) {
-					continue;
+				// Its colours: the words other than the transparent code, once each, in the order they first
+				// appear in the tile.
+				int seen_count = 0;
+				for (int i = 0; i < dots; i++) {
+					uint16_t word = words[i];
+					if (word == RGB1555_TRANS) {
+						continue;
+					}
+					int dup = 0;
+					for (int j = 0; j < seen_count; j++) {
+						if (seen[j] == word) {
+							dup = 1;
+							break;
+						}
+					}
+					if (!dup) {
+						if (seen_count >= colors - 1) {
+							fprintf(stderr, "satasset: %s: a tile with more than %d colours at column %d, row %d%s (index 0 is "
+								"the transparent code)\n", input, colors - 1, tx / side, ty / side, where);
+							failed = 1;
+							break;
+						}
+						seen[seen_count++] = word;
+					}
 				}
-				int dup = 0;
-				for (int j = 0; j < seen_count; j++) {
-					if (seen[j] == word) {
-						dup = 1;
+				if (failed) {
+					break;
+				}
+				// The first bank already made whose colours and the tile's fit in a bank, else a new one.
+				int b = -1;
+				for (int i = 0; i < banks; i++) {
+					if (bank_fits(bank_words + (size_t)i * (colors - 1), bank_counts[i], seen, seen_count, colors)) {
+						b = i;
 						break;
 					}
 				}
-				if (!dup) {
-					if (seen_count >= colors - 1) {
-						fprintf(stderr, "satasset: %s: a tile with more than %d colours at column %d, row %d%s (index 0 is "
-							"the transparent code)\n", input, colors - 1, tx / side, ty / side, where);
+				if (b < 0) {
+					if (banks >= most_banks) {
+						fprintf(stderr, "satasset: %s: more than %d palettes: the tile at column %d, row %d%s has colours of "
+							"none of them\n", input, most_banks, tx / side, ty / side, where);
 						failed = 1;
 						break;
 					}
-					seen[seen_count++] = word;
+					b = banks++;
+					bank_counts[b] = 0;
 				}
-			}
-			if (failed) {
-				break;
-			}
-			// The first bank already made whose colours and the tile's fit in a bank, else a new one.
-			int b = -1;
-			for (int i = 0; i < banks; i++) {
-				if (bank_fits(bank_words + (size_t)i * (colors - 1), bank_counts[i], seen, seen_count, colors)) {
-					b = i;
-					break;
+				uint16_t *bank = bank_words + (size_t)b * (colors - 1);
+				// The colours the bank lacks join it in the order they appear in the tile.
+				for (int i = 0; i < seen_count; i++) {
+					if (bank_index(bank, bank_counts[b], seen[i]) < 0) {
+						bank[bank_counts[b]++] = seen[i];
+					}
 				}
-			}
-			if (b < 0) {
-				if (banks >= most_banks) {
-					fprintf(stderr, "satasset: %s: more than %d palettes: the tile at column %d, row %d%s has colours of "
-						"none of them\n", input, most_banks, tx / side, ty / side, where);
+				// The tile's indices: the transparent code, or 1 + the colour's place in its bank.
+				for (int i = 0; i < dots; i++) {
+					grid[i] = (words[i] == RGB1555_TRANS) ? TRANSPARENT_INDEX
+						: (uint16_t)(bank_index(bank, bank_counts[b], words[i]) + 1);
+				}
+				// Equal to a tile kept already, as it is or, with flip on, once flipped horizontally, then
+				// vertically, then both: that tile with those flip bits. The first match wins.
+				int t = tile_find(tiles, tiles_kept, dots, grid, side, 0, 0);
+				uint32_t flags = 0;
+				if (t < 0 && flip) {
+					t = tile_find(tiles, tiles_kept, dots, grid, side, 1, 0);
+					if (t >= 0) {
+						flags = PND_HFLIP;
+					}
+				}
+				if (t < 0 && flip) {
+					t = tile_find(tiles, tiles_kept, dots, grid, side, 0, 1);
+					if (t >= 0) {
+						flags = PND_VFLIP;
+					}
+				}
+				if (t < 0 && flip) {
+					t = tile_find(tiles, tiles_kept, dots, grid, side, 1, 1);
+					if (t >= 0) {
+						flags = PND_HFLIP | PND_VFLIP;
+					}
+				}
+				if (t < 0) {
+					// A new tile is kept as it is drawn, so its own flip bits are clear (flags is 0 here).
+					memcpy(tiles + (size_t)tiles_kept * dots, grid, (size_t)dots * sizeof(uint16_t));
+					t = tiles_kept++;
+				}
+				p->map[(ty / side) * p->map_w + (tx / side)] = flags |
+					((uint32_t)(b * units) << PND_PALETTE_SHIFT) | (uint32_t)(t * chars);
+				// A pattern name holds PND_CHAR_MAX + 1 character numbers, so a tile past them has none.
+				if (tiles_kept * chars - 1 > PND_CHAR_MAX) {
+					fprintf(stderr, "satasset: %s: %d tiles take more character numbers than the %d a pattern name holds\n",
+						input, tiles_kept, PND_CHAR_MAX + 1);
 					failed = 1;
 					break;
 				}
-				b = banks++;
-				bank_counts[b] = 0;
-			}
-			uint16_t *bank = bank_words + (size_t)b * (colors - 1);
-			// The colours the bank lacks join it in the order they appear in the tile.
-			for (int i = 0; i < seen_count; i++) {
-				if (bank_index(bank, bank_counts[b], seen[i]) < 0) {
-					bank[bank_counts[b]++] = seen[i];
-				}
-			}
-			// The tile's indices: the transparent code, or 1 + the colour's place in its bank.
-			for (int i = 0; i < dots; i++) {
-				grid[i] = (words[i] == RGB1555_TRANS) ? TRANSPARENT_INDEX
-					: (uint16_t)(bank_index(bank, bank_counts[b], words[i]) + 1);
-			}
-			// Equal to a tile kept already, as it is or, with flip on, once flipped horizontally, then
-			// vertically, then both: that tile with those flip bits. The first match wins.
-			int t = tile_find(tiles, tiles_kept, dots, grid, side, 0, 0);
-			uint32_t flags = 0;
-			if (t < 0 && flip) {
-				t = tile_find(tiles, tiles_kept, dots, grid, side, 1, 0);
-				if (t >= 0) {
-					flags = PND_HFLIP;
-				}
-			}
-			if (t < 0 && flip) {
-				t = tile_find(tiles, tiles_kept, dots, grid, side, 0, 1);
-				if (t >= 0) {
-					flags = PND_VFLIP;
-				}
-			}
-			if (t < 0 && flip) {
-				t = tile_find(tiles, tiles_kept, dots, grid, side, 1, 1);
-				if (t >= 0) {
-					flags = PND_HFLIP | PND_VFLIP;
-				}
-			}
-			if (t < 0) {
-				// A new tile is kept as it is drawn, so its own flip bits are clear (flags is 0 here).
-				memcpy(tiles + (size_t)tiles_kept * dots, grid, (size_t)dots * sizeof(uint16_t));
-				t = tiles_kept++;
-			}
-			map[(ty / side) * map_w + (tx / side)] = flags |
-				((uint32_t)(b * units) << PND_PALETTE_SHIFT) | (uint32_t)(t * chars);
-			// A pattern name holds PND_CHAR_MAX + 1 character numbers, so a tile past them has none.
-			if (tiles_kept * chars - 1 > PND_CHAR_MAX) {
-				fprintf(stderr, "satasset: %s: %d tiles take more character numbers than the %d a pattern name holds\n",
-					input, tiles_kept, PND_CHAR_MAX + 1);
-				failed = 1;
-				break;
 			}
 		}
 	}
@@ -602,7 +631,6 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 		free(tiles);
 		free(bank_words);
 		free(bank_counts);
-		free(map);
 		return 1;
 	}
 
@@ -626,9 +654,6 @@ tile_set_build(TileSet *ts, const Format *format, const uint16_t *rgb, int w, in
 			}
 		}
 	}
-	ts->map_w = map_w;
-	ts->map_h = map_h;
-	ts->map = map;
 	ts->palettes = banks;
 	ts->palette = (uint16_t *)alloc_or_die((size_t)banks * colors, sizeof(uint16_t));
 	for (int i = 0; i < banks; i++) {
@@ -856,17 +881,18 @@ print_longs(FILE *f, const uint32_t *values, int count)
 	fprintf(f, "};\n");
 }
 
-// The picture as RGB1555 words, rows top to bottom; prints why and exits 1 when it can't be read.
+// The picture as RGB1555 words, rows top to bottom, and what an editor's file says of it besides in from; prints why
+// and exits 1 when it can't be read.
 static uint16_t *
-rgb_load(const char *input, const char *layer, const char *level, int *w, int *h)
+rgb_load(const char *input, const char *layer, const char *level, EditorPicture *from, int *w, int *h)
 {
 	int ch = 0;
 	unsigned char *pixels;
 	if (editor_is(input)) {
-		editor_picture_load(&editor, input, layer, level);
-		pixels = editor.rgba;
-		*w = editor.w;
-		*h = editor.h;
+		editor_picture_load(from, input, layer, level);
+		pixels = from->rgba;
+		*w = from->w;
+		*h = from->h;
 	} else {
 		pixels = stbi_load(input, w, h, &ch, RGBA_CHANNELS);
 	}
@@ -875,7 +901,7 @@ rgb_load(const char *input, const char *layer, const char *level, int *w, int *h
 		exit(1);
 	}
 	// An editor's frames are one under another, as many as the sprite has.
-	if (*w > MAX_SIDE || (*h > MAX_SIDE && editor.frames == 0)) {
+	if (*w > MAX_SIDE || (*h > MAX_SIDE && from->frames == 0)) {
 		fprintf(stderr, "satasset: %s: %dx%d is larger than %dx%d\n", input, *w, *h, MAX_SIDE, MAX_SIDE);
 		exit(1);
 	}
@@ -964,6 +990,10 @@ array_length(const Names *n, const Array *a, char *out, size_t size)
 	out[at] = '\0';
 	return out;
 }
+
+// The arrays of a tile set with one map, and the room for the name and the length of one more map's array (--map).
+#define TILE_ARRAYS 3
+#define TILE_MAP_TEXT (3 * MAP_NAME_MAX + 64)
 
 // What every picture's and font's header and C file end with once the header's macros are written: the arrays, declared
 // and defined, or, with --disc, the disc's file and where each array is in it.
@@ -1078,38 +1108,55 @@ write_pal(const Names *n, const Format *format, const uint16_t *rgb, int w, int 
 	return 0;
 }
 
-// tile4/tile8: the tiles, the map of pattern names and every bank the map's palette numbers count.
+// tile4/tile8: the tiles, the map of pattern names and every bank the maps' palette numbers count; then each --map's.
 static int
-write_tiles(const Names *n, const Format *format, const uint16_t *rgb, int w, int h, int side, int flip,
-    const char *input)
+write_tiles(const Names *n, const Format *format, TilePicture *pictures, int count, int side, int flip)
 {
+	const TilePicture *own = &pictures[0];
 	TileSet ts;
 	memset(&ts, 0, sizeof(ts));
-	if (tile_set_build(&ts, format, rgb, w, h, side, flip, input)) {
+	if (tile_set_build(&ts, format, pictures, count, side, flip)) {
 		return 1;
 	}
 
 	FILE *fh = open_or_die(n->out_h);
 	print_header_start(fh, n->in_base, n->fmt, n->upper);
-	fprintf(fh, "#define %s_WIDTH %d\n", n->upper, w);
-	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, h);
+	fprintf(fh, "#define %s_WIDTH %d\n", n->upper, own->w);
+	fprintf(fh, "#define %s_HEIGHT %d\n", n->upper, own->h);
 	fprintf(fh, "#define %s_BPP %d\n", n->upper, format->bpp);
 	fprintf(fh, "#define %s_COLORS %d\n", n->upper, format->colors);
 	fprintf(fh, "#define %s_TILE_SIDE %d\n", n->upper, side);
 	fprintf(fh, "#define %s_TILE_SIZE %d\n", n->upper, ts.tile_size);
 	fprintf(fh, "#define %s_TILES %d\n", n->upper, ts.tiles);
 	fprintf(fh, "#define %s_PALETTES %d\n", n->upper, ts.palettes);
-	fprintf(fh, "#define %s_MAP_WIDTH %d\n", n->upper, ts.map_w);
-	fprintf(fh, "#define %s_MAP_HEIGHT %d\n", n->upper, ts.map_h);
-	const Array arrays[] = {
-		{ NULL, "uint8_t", 1, "$_TILES * $_TILE_SIZE", ts.data, NULL, ts.tiles * ts.tile_size },
-		{ "map", "uint32_t", 4, "$_MAP_WIDTH * $_MAP_HEIGHT", NULL, ts.map, ts.map_w * ts.map_h },
-		{ "palette", "uint16_t", 2, "$_PALETTES * $_COLORS", ts.palette, NULL, ts.palettes * format->colors },
-	};
-	arrays_write(n, fh, arrays, 3);
+	fprintf(fh, "#define %s_MAP_WIDTH %d\n", n->upper, own->map_w);
+	fprintf(fh, "#define %s_MAP_HEIGHT %d\n", n->upper, own->map_h);
+	// The set, its map and its palettes, then a map for each other picture. An array's name and length outlive the loop,
+	// until arrays_write: both in text.
+	Array *arrays = (Array *)alloc_or_die((size_t)TILE_ARRAYS + count - 1, sizeof(Array));
+	char *text = (char *)alloc_or_die((size_t)count * TILE_MAP_TEXT, 1);
+	arrays[0] = (Array){ NULL, "uint8_t", 1, "$_TILES * $_TILE_SIZE", ts.data, NULL, ts.tiles * ts.tile_size };
+	arrays[1] = (Array){ "map", "uint32_t", 4, "$_MAP_WIDTH * $_MAP_HEIGHT", NULL, own->map, own->map_w * own->map_h };
+	arrays[2] = (Array){ "palette", "uint16_t", 2, "$_PALETTES * $_COLORS", ts.palette, NULL,
+		ts.palettes * format->colors };
+	for (int i = 1; i < count; i++) {
+		const TilePicture *p = &pictures[i];
+		char *suffix = text + (size_t)i * TILE_MAP_TEXT;
+		char *length = suffix + MAP_NAME_MAX + sizeof("_map");
+		fprintf(fh, "#define %s_%s_WIDTH %d\n", n->upper, p->upper, p->w);
+		fprintf(fh, "#define %s_%s_HEIGHT %d\n", n->upper, p->upper, p->h);
+		fprintf(fh, "#define %s_%s_MAP_WIDTH %d\n", n->upper, p->upper, p->map_w);
+		fprintf(fh, "#define %s_%s_MAP_HEIGHT %d\n", n->upper, p->upper, p->map_h);
+		snprintf(suffix, MAP_NAME_MAX + sizeof("_map"), "%s_map", p->name);
+		snprintf(length, TILE_MAP_TEXT - MAP_NAME_MAX - sizeof("_map"), "$_%s_MAP_WIDTH * $_%s_MAP_HEIGHT", p->upper,
+			p->upper);
+		arrays[TILE_ARRAYS + i - 1] = (Array){ suffix, "uint32_t", 4, length, NULL, p->map, p->map_w * p->map_h };
+	}
+	arrays_write(n, fh, arrays, TILE_ARRAYS + count - 1);
 
+	free(arrays);
+	free(text);
 	free(ts.data);
-	free(ts.map);
 	free(ts.palette);
 	return 0;
 }
@@ -1547,7 +1594,7 @@ font_main(int argc, char **argv)
 	} else {
 		int w = 0;
 		int h = 0;
-		uint16_t *rgb = rgb_load(input, NULL, NULL, &w, &h);
+		uint16_t *rgb = rgb_load(input, NULL, NULL, &editor, &w, &h);
 		failed = write_font(&names, chars_path, &chars, only_path, rgb, w, h, glyph_w ? glyph_w : FONT_GLYPH_WIDTH_DEFAULT,
 			glyph_h ? glyph_h : FONT_GLYPH_HEIGHT_DEFAULT, widths, input);
 		free(rgb);
@@ -1555,6 +1602,34 @@ font_main(int argc, char **argv)
 	free(from);
 	chars_free(&chars);
 	return failed;
+}
+
+// What goes between two pictures' names in the generated files.
+#define FROM_AND " and "
+
+// A --map's name, which goes in the middle of the header's: letters, digits and '_', not the one that makes the
+// asset's own names, nor another map's, in capitals. Fills its capitals; anything else is a usage error.
+static void
+map_name_check(const TilePicture *pictures, TilePicture *p)
+{
+	int bad = (strlen(p->name) >= MAP_NAME_MAX) || (p->name[0] == '\0');
+	for (const char *c = p->name; *c && !bad; c++) {
+		bad = !((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_');
+	}
+	if (bad) {
+		fprintf(stderr, "satasset: --map %s: a map's name is letters, digits and '_', %d at most\n", p->name,
+			MAP_NAME_MAX - 1);
+		exit(2);
+	}
+	symbol_upper_of(p->name, p->upper, sizeof(p->upper));
+	bad = strcmp(p->upper, "MAP") == 0;
+	for (const TilePicture *other = pictures + 1; other < p; other++) {
+		bad |= strcmp(p->upper, other->upper) == 0;
+	}
+	if (bad) {
+		fprintf(stderr, "satasset: --map %s: the header has that name already\n", p->name);
+		exit(2);
+	}
 }
 
 // The formats arrays_write() writes.
@@ -1649,9 +1724,12 @@ convert(int argc, char **argv)
 	int frame_h = 0;
 	int pages_w = 0;
 	int pages_h = 0;
-	const char *layer = NULL;
-	const char *level = NULL;
 	const char *depfile = NULL;
+	// The asset's own picture and one for each --map (#1077).
+	TilePicture *pictures = (TilePicture *)alloc_or_die((size_t)argc, sizeof(TilePicture));
+	TilePicture *last = pictures;
+	int editors = editor_is(input);
+	last->input = input;
 	for (int i = 6; i < argc; i++) {
 		if (strcmp(argv[i], "--cell") == 0 && format->kind == KIND_TILE && i + 1 < argc) {
 			side = parse_count(argv[++i]);
@@ -1672,11 +1750,18 @@ convert(int argc, char **argv)
 				fprintf(stderr, "satasset: --plane is 1x1, 2x1 or 2x2\n");
 				exit(2);
 			}
-		} else if (strcmp(argv[i], "--layer") == 0 && editor_is(input) && i + 1 < argc) {
-			layer = argv[++i];
-		} else if (strcmp(argv[i], "--level") == 0 && editor_is(input) && i + 1 < argc) {
-			level = argv[++i];
-		} else if (strcmp(argv[i], "--depfile") == 0 && editor_is(input) && i + 1 < argc) {
+		} else if (strcmp(argv[i], "--map") == 0 && format->kind == KIND_TILE && i + 2 < argc) {
+			last++;
+			last->name = argv[i + 1];
+			last->input = argv[i + 2];
+			editors |= editor_is(last->input);
+			i += 2;
+			map_name_check(pictures, last);
+		} else if (strcmp(argv[i], "--layer") == 0 && editor_is(last->input) && i + 1 < argc) {
+			last->layer = argv[++i];
+		} else if (strcmp(argv[i], "--level") == 0 && editor_is(last->input) && i + 1 < argc) {
+			last->level = argv[++i];
+		} else if (strcmp(argv[i], "--depfile") == 0 && editors && i + 1 < argc) {
 			depfile = argv[++i];
 		} else {
 			fprintf(stderr, "satasset: '%s' is not an option of %s\n", argv[i], fmt);
@@ -1686,7 +1771,14 @@ convert(int argc, char **argv)
 
 	int w = 0;
 	int h = 0;
-	uint16_t *rgb = rgb_load(input, layer, level, &w, &h);
+	uint16_t *rgb = rgb_load(input, pictures->layer, pictures->level, &editor, &w, &h);
+	pictures->rgb = rgb;
+	pictures->w = w;
+	pictures->h = h;
+	pictures->editor = editor;
+	for (TilePicture *p = pictures + 1; p <= last; p++) {
+		p->rgb = rgb_load(p->input, p->layer, p->level, &p->editor, &p->w, &p->h);
+	}
 	if (depfile) {
 		editor_deps_write(depfile, argv[3]);
 	}
@@ -1695,18 +1787,30 @@ convert(int argc, char **argv)
 		frame_h = editor.frame_h;
 	}
 	// A page is 512 dots a side with either tile: 64x64 cells of 8 or 32x32 of 16.
-	if (pages_w > 0 && (w > pages_w * PAGE_DOTS || h > pages_h * PAGE_DOTS)) {
-		fprintf(stderr, "satasset: %s: a %dx%d-dot map is larger than a plane of %dx%d pages, %dx%d dots: the tiles from "
-			"column %d, row %d on are outside it\n", input, w, h, pages_w, pages_h, pages_w * PAGE_DOTS,
-			pages_h * PAGE_DOTS, (w > pages_w * PAGE_DOTS) ? pages_w * PAGE_DOTS / side : 0,
-			(h > pages_h * PAGE_DOTS) ? pages_h * PAGE_DOTS / side : 0);
-		exit(1);
+	for (const TilePicture *p = pictures; p <= last; p++) {
+		if (pages_w > 0 && (p->w > pages_w * PAGE_DOTS || p->h > pages_h * PAGE_DOTS)) {
+			fprintf(stderr, "satasset: %s: a %dx%d-dot map is larger than a plane of %dx%d pages, %dx%d dots: the tiles "
+				"from column %d, row %d on are outside it\n", p->input, p->w, p->h, pages_w, pages_h,
+				pages_w * PAGE_DOTS, pages_h * PAGE_DOTS, (p->w > pages_w * PAGE_DOTS) ? pages_w * PAGE_DOTS / side : 0,
+				(p->h > pages_h * PAGE_DOTS) ? pages_h * PAGE_DOTS / side : 0);
+			exit(1);
+		}
 	}
 
 	char symbol_upper[SYMBOL_MAX];
 	symbol_upper_of(symbol, symbol_upper, sizeof(symbol_upper));
 
-	Names names = { argv[3], argv[4], basename_of(input), basename_of(argv[4]), fmt, symbol, symbol_upper };
+	// The generated files name every picture.
+	size_t from_len = 1;
+	for (const TilePicture *p = pictures; p <= last; p++) {
+		from_len += strlen(basename_of(p->input)) + strlen(FROM_AND);
+	}
+	char *from = (char *)alloc_or_die(from_len, 1);
+	for (const TilePicture *p = pictures; p <= last; p++) {
+		strcat(from, (p > pictures) ? FROM_AND : "");
+		strcat(from, basename_of(p->input));
+	}
+	Names names = { argv[3], argv[4], from, basename_of(argv[4]), fmt, symbol, symbol_upper };
 	int failed = 0;
 	switch (format->kind) {
 	case KIND_RGB:
@@ -1716,7 +1820,7 @@ convert(int argc, char **argv)
 		failed = write_pal(&names, format, rgb, w, h, input);
 		break;
 	case KIND_TILE:
-		failed = write_tiles(&names, format, rgb, w, h, side, flip, input);
+		failed = write_tiles(&names, format, pictures, (int)(last - pictures) + 1, side, flip);
 		break;
 	case KIND_SPRITE:
 		// With no --frame the whole sheet is one frame.
@@ -1724,7 +1828,12 @@ convert(int argc, char **argv)
 		break;
 	}
 
-	free(rgb);
+	for (TilePicture *p = pictures; p <= last; p++) {
+		free(p->rgb);
+		free(p->map);
+	}
+	free(pictures);
+	free(from);
 	return failed;
 }
 

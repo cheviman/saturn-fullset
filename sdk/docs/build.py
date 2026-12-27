@@ -5,9 +5,9 @@ Description:  The SDK's documentation site (#662) and the check that every publi
               one command on Windows, Linux and macOS: the public headers as a program includes them, the pages
               (getting started first, the guides cut out of sdk/README.md per library, each library's reference and
               libsgl's SGL exceptions), and Doxygen over them with sdk/docs/Doxyfile.
-Version:      0.3.0
+Version:      0.4.0
 Created:      13-12-2026
-Modified:     26-12-2026 (0.3.0: a library's hand-written guide first in its page, llms.txt, the index of the whole site,
+Modified:     27-12-2026 (0.4.0: a page for each sample, which the check asks for, #1075), 26-12-2026 (0.3.0: a library's hand-written guide first in its page, llms.txt, the index of the whole site,
               and the manual's contents checked against the pages, #440, #23), 18-12-2026 (0.2.1: a page's pictures, from sdk/docs/img, reach the site, #740), 18-12-2026 (0.2.0: a
               public function with no example under ### Example fails the check, with its control cases, #44),
               13-12-2026
@@ -18,7 +18,8 @@ Author:       Sebastian Toyos
     python3 sdk/docs/build.py                  the site in build/docs/html (open index.html)
     python3 sdk/docs/build.py --check          the same, and exit 1 on any warning: an undocumented public symbol,
                                                a public header with no @file block, a broken link, a public
-                                               function with no example under ### Example (#44, #662)
+                                               function with no example under ### Example (#44, #662), a sample
+                                               with no page (#1075)
     python3 sdk/docs/build.py --control        #44's control: a header with an undocumented function must fail the
                                                check, its documented twin must pass, a header with no @file must fail,
                                                and so must a function with no example, one under @par Example and one
@@ -54,6 +55,12 @@ JANUS = ROOT / "sdk" / "janus"
 # What a page of guides.json may be made of, before its slices of sdk/README.md: a guide written for the site
 # (sdk/docs/guides, #23), or another file of the repository, as a library's README or the agent skill's references.
 PAGE_FILES = ("guide", "readme")
+# The samples (#1075): each folder with a CMakeLists.txt here is one, and its README.md is its page of the site. The page
+# says these things under these titles, in any order and with others between them.
+SAMPLES = ROOT / "sdk" / "samples"
+SAMPLE_PAGE = "README.md"
+SAMPLE_SECTIONS = ("On the screen", "Building and running", "What to read", "On the console")
+SAMPLES_LIBRARY = "samples"
 # Between a page's guide and what sdk/README.md says of the same library: its checks and its measurements.
 CHECKS_TITLE = "How it is checked, and what was measured"
 
@@ -338,6 +345,54 @@ def page_text(lines):
 	return text.strip("\n")
 
 
+def sample_folders(samples=None):
+	"""The samples' folders, by name."""
+	return sorted(p.parent for p in (samples or SAMPLES).glob("*/CMakeLists.txt"))
+
+
+def load_guides(samples=None):
+	"""guides.json with a page more for each sample that has one: its title is the page's, and its line in llms.txt is the
+	page's first sentence."""
+	guides = json.loads((DOCS / "guides.json").read_text(encoding="utf-8"))
+	for folder in sample_folders(samples):
+		page = folder / SAMPLE_PAGE
+		if not page.is_file():
+			continue
+		title, _, text = page.read_text(encoding="utf-8").replace("\r", "").strip().partition("\n")
+		first = re.split(r"(?<=[.!?])\s", " ".join(text.strip().split("\n\n")[0].split()), maxsplit=1)[0]
+		guides["pages"].append({"label": f"sample_{label_of(folder.name)}", "title": f"{folder.name}: {title.lstrip('# ')}",
+			"library": SAMPLES_LIBRARY, "guide": page.relative_to(ROOT).as_posix(), "about": first.rstrip(".")})
+	return guides
+
+
+def sample_check(problems, samples=None):
+	"""#1075's rule: every sample has its page, which has the sections of all of them; the repository's files it names in
+	a command are there; and the calls it sends the reader to are in the sample's source, so a page that the source left
+	behind fails."""
+	for folder in sample_folders(samples):
+		where = f"sdk/samples/{folder.name}/{SAMPLE_PAGE}:1"
+		if not (folder / SAMPLE_PAGE).is_file():
+			problems.add("sample", where, f"the sample {folder.name} has no page")
+			continue
+		text = (folder / SAMPLE_PAGE).read_text(encoding="utf-8").replace("\r", "")
+		if not text.startswith("# "):
+			problems.add("sample", where, "the page doesn't start with its title")
+		sections = dict(re.findall(r"^## (.+?)\s*\n(.*?)(?=^## |\Z)", text, re.S | re.M))
+		for name in SAMPLE_SECTIONS:
+			if not sections.get(name, "").strip():
+				problems.add("sample", where, f"nothing under '## {name}'")
+		for command in re.findall(r"^[ \t]*```[^\n]*\n(.*?)^[ \t]*```", text, re.S | re.M):
+			for path in re.findall(r"(?<![\w/.])sdk/[\w./-]+", command):
+				if not (ROOT / path).exists():
+					problems.add("sample", where, f"a command names {path}, which isn't there")
+		# Without its comments: a call that is only told of isn't one to read.
+		source = "\n".join(re.sub(r"/\*.*?\*/|//[^\n]*", "", f.read_text(encoding="utf-8"), flags=re.S)
+			for f in sorted(folder.iterdir()) if f.suffix in (".c", ".cpp", ".h"))
+		for name in re.findall(r"`(\w+)\(\)`", sections.get("What to read", "")):
+			if not re.search(rf"\b{name}\b", source):
+				problems.add("sample", where, f"{name}() is not in the sample's source")
+
+
 def readme_slices(site, guides):
 	"""sdk/README.md cut at guides.json's cuts, each slice to its page: [(page label, [lines])] in the README's order.
 	Every line goes to some page: a slice runs from its cut to the next."""
@@ -405,11 +460,11 @@ def guide_pages(site, guides):
 		"How each part of the SDK is used, and the measurements and checks that back it. [The manual's "
 		"contents](@ref guide_manual) says which one to read for what you want to do; each library's functions are in "
 		"[the reference](@ref reference).", ""]
-	for library in ["general"] + list(LIBRARIES):
+	for library in ["general", *LIBRARIES, SAMPLES_LIBRARY]:
 		mine = [(label, title) for lib, label, title, _ in result if lib == library]
 		if not mine:
 			continue
-		index.append(f"- **{library}**" if library != "general" else "- **The SDK as a whole**")
+		index.append({"general": "- **The SDK as a whole**", SAMPLES_LIBRARY: "- **The samples**"}.get(library, f"- **{library}**"))
 		for label, title in mine:
 			index.append(f"  - @subpage {label}")
 	site.write("guides", "\n".join(index) + "\n")
@@ -559,10 +614,15 @@ def llms_index(out, guides, headers, problems):
 		"Every page of the documentation. The addresses are relative to this file: they work from the disk as on the "
 		"site.", "", "## Start", ""]
 	lines += line("page", "index", "Getting started", "from nothing to a disc of your own in the emulator and on a console")
+	samples = [p for p in guides["pages"] if p["library"] == SAMPLES_LIBRARY]
 	lines += ["", "## Guides", ""]
 	for p in guides["pages"]:
-		lines += line("page", p["label"], p["title"], p["about"])
+		if p not in samples:
+			lines += line("page", p["label"], p["title"], p["about"])
 	lines += line("page", "sgl_exceptions", "libsgl's SGL exceptions", "what libsgl, the transition from SGL, keeps of SGL's errors")
+	lines += ["", "## Samples: whole programs, in sdk/samples", ""]
+	for p in samples:
+		lines += line("page", p["label"], p["title"], p["about"])
 	for library, what in LIBRARIES.items():
 		lines += ["", f"## Reference: {library}, {what}", ""]
 		for lib, _, installed in headers:
@@ -785,10 +845,11 @@ def build(doxygen, out, headers, as_if=False):
 	if site.pages.exists():
 		shutil.rmtree(site.pages)
 	site.pages.mkdir(parents=True)
-	guides = json.loads((DOCS / "guides.json").read_text(encoding="utf-8"))
+	guides = load_guides()
 	main = main_page(site)
 	guide_pages(site, guides)
 	manual_check(site, guides, headers, problems)
+	sample_check(problems)
 	reference_pages(site, headers)
 	n_sgl = sgl_exceptions_page(site)
 	site.write("index", site.links("sdk/GETTING_STARTED.md", main, "index"))
@@ -851,7 +912,7 @@ def control(args, doxygen):
 	ok = True
 	# The manual's rule (#23), with no Doxygen: the contents as they are pass, and a page and a library nobody put in
 	# them fail.
-	guides = json.loads((DOCS / "guides.json").read_text(encoding="utf-8"))
+	guides = load_guides()
 	headers = public_headers()
 	for name, extra, more, expected in (("the manual as it is", [], [], 0),
 			("a page the manual doesn't name", [{"label": "docs_control", "title": "The control's page", "library": "general",
@@ -864,6 +925,25 @@ def control(args, doxygen):
 		problems.items.clear()
 		manual_check(site, {**guides, "pages": guides["pages"] + extra}, headers + more, problems)
 		behaves = problems.count() == expected
+		ok = ok and behaves
+		print(f"{'ok' if behaves else 'FAIL':4} control '{name}': {problems.count()} warnings (it must give {expected})")
+	# The samples' rule (#1075): a sample with its page passes, and each thing a page may lack fails, alone.
+	page = ("# A control\n\nIt shows nothing.\n\n## On the screen\n\nNothing.\n\n## Building and running\n\n```\n"
+		"py sdk/docs/build.py\n```\n\n## What to read\n\n`docs_control()`.\n\n## On the console\n\nNot seen yet.\n")
+	for name, text, needle in (("a sample with its page", page, None), ("a sample with no page", None, "has no page"),
+			("a page with no screen", page.replace("Nothing.\n", "\n"), "On the screen"),
+			("a page whose command names no file", page.replace("docs/build.py", "docs/built.py"), "sdk/docs/built.py"),
+			("a page with a call the sample doesn't make", page.replace("docs_control()", "docs_told()"), "docs_told")):
+		folder = base / "samples" / label_of(name) / "control"
+		folder.mkdir(parents=True)
+		(folder / "CMakeLists.txt").write_text("", encoding="utf-8")
+		(folder / "main.c").write_text("// docs_told()\nint main(void) { return docs_control(); }\n", encoding="utf-8")
+		if text is not None:
+			(folder / SAMPLE_PAGE).write_text(text, encoding="utf-8")
+		problems = Problems()
+		sample_check(problems, folder.parent)
+		expected = 0 if needle is None else 1
+		behaves = problems.count() == expected and (needle is None or needle in problems.items[0][2])
 		ok = ok and behaves
 		print(f"{'ok' if behaves else 'FAIL':4} control '{name}': {problems.count()} warnings (it must give {expected})")
 	for name, (text, expected, needle) in cases.items():

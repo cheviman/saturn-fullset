@@ -16,7 +16,7 @@ come on top of this (the SDK milestone's issues).
 | `libyaul/` | libyaul, a submodule pinned to one commit, kept for the IP.BIN's codes and as the tests' reference |
 | `toolchain/` | how the sh2eb-elf GCC is built, with `janus-build-scripts` (libyaul-build-scripts renamed) |
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
-| `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
+| `samples/` | the samples, each one with its page (its `README.md`; [the list](docs/MANUAL.md#the-samples)) and the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
 | `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `pc_link/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
@@ -268,8 +268,7 @@ come on top of this (the SDK milestone's issues).
    `hires_opaque` draws them opaque and fails the blend. `hires_auto` and `hires_low_auto` are the two
    scenes in Janus's automatic interval, whose frame buffers change before the VDP1 ends the list (28.1 ms at 704 dots
    and 21.6 at 352, on the native): the nearest polygons are missing there, and flickered on the console. At 352 the VDP1 replaces where no polygon is behind
-   a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
-   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also
+   a box (the back screen shows there, p. 94), and the check expects that there. It also
    prints the load: the polygons in the VDP1's list and the frames a second the program holds on the
    emulator, counted over 1200 fields. For the console, where no dump is read, every disc shows its load on
    its top line, about once a second: the commands libmic3d gave the VDP1 in the last frame
@@ -618,6 +617,16 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/planes_shared/planes_shared.py build/sdk/tests/planes_shared
+   ```
+
+   The test of two pictures converted into one tile set (`MAPS`, #1077), [`tests/map_pictures`](tests/map_pictures): two
+   of libgame2d's maps, a screen of hills and trees drawn apart, over one set. `map_pictures.py` checks every dot of the
+   frame against the PNGs (`make_pictures.py` draws them), the set's tiles against the different ones the pictures have,
+   and that VDP2 VRAM has those and no other. The control, an asset for each picture, must show the same frame with more
+   tiles in VRAM:
+
+   ```
+   py sdk/tests/map_pictures/map_pictures.py build/sdk/tests/map_pictures
    ```
 
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
@@ -2125,7 +2134,8 @@ PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank inste
 and the palette words to copy into colour RAM, index 0 the transparent code (the palette sample shows both
 as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of 8x8 tiles (or 16x16 with
 `CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
-pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
+pattern names; `MAPS trees trees.png` adds another picture's map over the same set, a tile that both have kept once (#1077,
+libgame2d's `TILE_MAP_ASSET_NAMED`); `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
 each padded to the 8-dot width step and to 20H bytes, where a VDP1 character starts, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
@@ -2917,7 +2927,8 @@ silence must be found at the first. The disc `start` pauses a sound, lets anothe
 it for a copy from the same place (`start`, `codec_stream_pause`, `_position_get` and `_next_get`, #1046): each has to be
 heard from the sample it was left at, or up to a block before it; its control, `start`, leaves the field out, and the sound
 must be found at its beginning. `--dma` plays the same discs with the samples by the SCU's DMA (#1070), and its control,
-`dma`, ends each transfer a longword early:
+`dma`, ends each transfer a longword early. The disc `start`'s plays, which begin at odd samples, must have nearly every
+sample written that way (#1078); the control `phase` decodes each piece to the start of its buffer, and that must fail:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2932,6 +2943,7 @@ python3 sdk/tests/audio_stream.py build/sdk --control change
 python3 sdk/tests/audio_stream.py build/sdk --control start
 python3 sdk/tests/audio_stream.py build/sdk --dma
 python3 sdk/tests/audio_stream.py build/sdk --control dma
+python3 sdk/tests/audio_stream.py build/sdk --control phase
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with

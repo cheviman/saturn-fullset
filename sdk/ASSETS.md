@@ -130,6 +130,8 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/bench/check/texture/check/expected.png` | made for this repository: `bench_still`'s frame 1960 on the native, `janus check --accept` (#698) | CC0-1.0 |
 | `sdk/tests/file/data/UPPER.TXT` | made for this repository (030759b, #195) | CC0-1.0 |
 | `sdk/tests/file/data/hello.txt` | made for this repository (030759b, #195) | CC0-1.0 |
+| `sdk/tests/map_pictures/hills.png` | made for this repository by `make_pictures.py`: the ground and the sky (#1077) | CC0-1.0 |
+| `sdk/tests/map_pictures/trees.png` | made for this repository by `make_pictures.py`: the trees over them (#1077) | CC0-1.0 |
 | `sdk/tests/font_file/bitmap/chars.txt` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |
 | `sdk/tests/font_file/bitmap/en.po` | made for this repository (7c4f3fb5, #695) | CC0-1.0 |
 | `sdk/tests/font_file/fonts/PixelOperator-24.bdf` | made from `PixelOperator.ttf` at 24 dots to the em by `make_bdf.py` (#751) | CC0-1.0 |

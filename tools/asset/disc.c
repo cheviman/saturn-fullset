@@ -3,9 +3,10 @@
  *    Description:  A converted asset as a file for the disc (#913): the arrays the C file would hold, one after another
  *                  in the bytes the SH-2 has them in, and in the header, in place of the arrays, where each one is; and
  *                  the asset a PC sends again to a running program (#28)
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      24-12-2026
- *    Modified:     27-12-2026 (0.3.0: --reload and the layout, #28; 0.2.0: disc_size and disc_drop, #1050); 24-12-2026 (0.1.1: room for the arrays of a mesh with groups of lamps, #1010)
+ *    Modified:     27-12-2026 (0.3.1: an array's name of any length satasset takes, #1077);
+ *                  27-12-2026 (0.3.0: --reload and the layout, #28; 0.2.0: disc_size and disc_drop, #1050); 24-12-2026 (0.1.1: room for the arrays of a mesh with groups of lamps, #1010)
  *    Author:       Sebastian Toyos
  */
 #include "disc.h"
@@ -20,6 +21,8 @@
 #define DISC_FIRST_CAPACITY 4096
 // The name in the macros of the array with no suffix.
 #define DISC_MAIN_NAME "DATA"
+// The most characters an array's suffix has: a map's name and "_map" (satasset.c's MAP_NAME_MAX).
+#define DISC_NAME_MAX 80
 // The longest name the server's answer has room for (PC_LINK_NAME_MAX, libjanus's pc_link-internal.h).
 #define RELOAD_NAME_MAX 47
 #define RELOAD_PATH_MAX 4096
@@ -105,7 +108,7 @@ disc_declare(FILE *header, const char *symbol, const char *upper)
 	fprintf(header, " * from where the program read the file, on %d bytes. */\n", DISC_ALIGN);
 	for (int i = 0; i < array_count; i++) {
 		const DiscArray *a = &arrays[i];
-		char name[32];
+		char name[DISC_NAME_MAX];
 		snprintf(name, sizeof(name), "%s", a->suffix ? a->suffix : DISC_MAIN_NAME);
 		for (char *p = name; *p; p++) {
 			if (*p >= 'a' && *p <= 'z') {

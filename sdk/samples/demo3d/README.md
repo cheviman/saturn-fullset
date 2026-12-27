@@ -37,20 +37,44 @@ mesh by mesh, #871).
 - **Y** shows and hides libmeter's rows (`perf_meter.h`): where each frame's time goes on both SH-2s and the VDP1,
   and the memory.
 
-## Building it
+## Building and running
 
-The build makes more discs, all described below: `demo3d_frames` and `demo3d_frames_nocull` (the cull's control);
+```
+cmake --build build/sdk --target demo3d_disc
+py sdk/samples/demo3d/demo3d.py build/sdk/samples/demo3d
+```
+
+The second line runs it and prints the frames a second and the polygons. The build makes more discs, all described below: `demo3d_frames` and `demo3d_frames_nocull` (the cull's control);
 in the SDK's tree only, since they need libmic3d's sources, `demo3d_lists`, `demo3d_lists_master`,
 `demo3d_lists_control` and `demo3d_lists_stale` (the split's lists check) and `demo3d_pad1` to `demo3d_pad5` (the
 A/B's placements).
 
-In the SDK's tree it is one of the samples: `cmake --build build/sdk --target samples/demo3d/demo3d_disc`, and the
+In the SDK's tree it is one of the samples: `cmake --build build/sdk --target demo3d_disc`, and the
 disc is `build/sdk/samples/demo3d/demo3d.cue`. On its own, against an installed Janus: copy this folder, give it the
 template's `CMakePresets.json` and a `CMakeUserPresets.json` naming your Janus (`janus new` writes both), then
 `cmake --preset saturn` and `cmake --build --preset saturn`.
 
 `make_models.py` writes `models/` again (`py make_models.py models`); the files it writes are byte for byte the ones
 in the repository.
+
+## What to read
+
+| call | what it does here |
+|---|---|
+| `render_cpus_set()` | whether the slave takes half of a mesh, mesh by mesh |
+| `render_mesh_xform()` | transforms a model and lists its faces |
+| `render_end()` | sorts them and gives the list to the VDP1 |
+| `render_cull_set()` | what leaves out a model outside the view |
+| `vdp1_sync_interval_set()` | one drawing for each list |
+| `light_dir_set()` | the moon and the blue fill light |
+
+Start at `demo3d.h`, which has every value and where it comes from, and then at `main()`.
+
+## On the console
+
+Seen on a US Model 2 with a SAROO, several times: the last rates read there are 30.0 frames a second both split and on the
+master alone (#891; 20.0 on the disc before it). The sections below say what each run changed. Not run there yet:
+`demo3d_area`, and the sort and the rings' height of #893.
 
 ## Its check
 

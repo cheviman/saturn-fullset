@@ -70,7 +70,7 @@ a file of the disc instead, for what a level loads when it needs it ([game-struc
 |---|---|---|
 | `rgb555` | PNG | 15-bit pixels |
 | `pal4`, `pal8` | PNG | 16- or 256-colour indices and the palette for colour RAM, index 0 transparent |
-| `tile4`, `tile8` (`CELL 16`, `NO_FLIP`) | PNG | a tile set and its map as pattern names |
+| `tile4`, `tile8` (`CELL 16`, `NO_FLIP`) | PNG | a tile set and its map as pattern names; `MAPS trees trees.png` adds a map of another picture over the same set |
 | `sprite4`, `sprite8`, `sprite16` (`FRAME <w>x<h>`) | a sprite sheet | VDP1 characters, padded as the VDP1 needs |
 | any of the above (`LAYER`, `LEVEL`) | a Tiled map (`.tmj`, `.tmx`), an LDtk file (`.ldtk`), an Aseprite sprite (`.ase`, `.aseprite`) | the same, from the editor's own file: don't export PNGs by hand |
 | `objects` | a Tiled map, an LDtk file | the objects or entities as a table: place, size, type, shape, `prop_<name>` fields |
