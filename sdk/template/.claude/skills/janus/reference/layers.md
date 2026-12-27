@@ -51,6 +51,10 @@ under it. Give them after the whole picture's registers and before `vdp2_sync()`
 frame that has them:
 
 ```c
+#define BAR_ROW 32                  // the row of NBG0's map that holds the bar
+const uint16_t water_line = 140;    // the program's: where the water starts in this frame
+const fix16_t back_x = FIX16(24);   // and the back's own scroll
+
 // Water from water_line down: the palettes loaded 512 colours further on, and the back moved to a side
 vdp2_split_begin(water_line);
 vdp2_cram_offset_set(VDP2_SCRN_NBG0, VDP2_CRAM_ADDR(512));
