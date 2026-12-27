@@ -10066,6 +10066,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (9%) or the start, so #328 stays open with this as its cause to find. Not run: the costs discs at 2050c89's
     code (#328's Done when asks for both sides of #244), and the 98fc7ba control.
 
+- **mic3d_dual's split, what the native misses (cheviman/saturn-chevoz#127).** On the console
+  (mic3d_dual_costs, c935c246, 08-12-2026) the master waits 983 us a step for the slave and the native 267;
+  the master's own work is 17,160 against 16,573 us, the slave 4,587 against 4,175 (9 % short), a start 50.59
+  FRT ticks against 33.42. About 600 us of the gap is the master finishing its half of the points earlier
+  relative to the slave: by an estimate the console's slave is about 27 % slower than its master on the same
+  code, the native's about 7 %. `//?` Why is not measured; the candidate is the slave's lower bus priority
+  while both CPUs run. The native is not changed until a probe of the same loop on both CPUs at once gives the
+  rule.
+
 ### The console runs libgame2d's Pong at 30 frames a second; a probe disc for why (#46, 08-12-2026)
 
 - **The console run** (08-12-2026, SAROO, discs from 904837ad, SD folders `O-46 primitives 904837a` and
@@ -13130,8 +13139,10 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   answers' times, all at least 986 us before the next V-BLANK-IN, and the -300 us point shows that the disc tells a
   missing answer apart.
 - **Measured on the way:** some answers came about 13.7 ms before the next V-BLANK-IN, some 0.5 ms after
-  V-BLANK-OUT: p.55-56's collection without optimization, the first one and the one after a time-over. The native
-  has neither that nor the silence at -300 us: #839.
+  V-BLANK-OUT: p.55-56's collection without optimization, the first one and the one after a time-over. The
+  native has both since cheviman/saturn-chevoz#287 (af14951f): no interrupt for an optimized INTBACK sent 300
+  us before V-BLANK-IN, and the next one collected 535.6 us after V-BLANK-OUT (the run's minimum). `//?` where
+  between 127 and 300 us the console stops answering is not measured: 213.5 us is taken.
 - `//?`: which shots were the early ones (each row keeps its least and most only); libsgl's handler itself (the disc
   sends the same bytes from a polling loop with the CPU's interrupts masked); two pads and other peripherals; PAL.
 
