@@ -63,11 +63,18 @@ come on top of this (the SDK milestone's issues).
 
    On GitHub that is [`frames.yml`](../.github/workflows/frames.yml): one comment on the pull request, kept up to date,
    with each check whose frame changed, the three pictures, the count and the place, and the file to change when the new
-   frame is right; none when no frame changed. **A disc boots through the console's BIOS, which is never uploaded to
-   GitHub**, so the frames run only on self-hosted runners that have one, which the repository's variable
-   `JANUS_FRAME_RUNNERS` lists: the workflow's header has its form and what a runner needs. With no variable only
-   the last command above runs there, on the three systems. A pull request from a fork is never run on those machines by
-   itself: read it, then run its frames here with the first two commands.
+   frame is right; none when no frame changed. **The console's BIOS is never uploaded to GitHub**, so on GitHub's own
+   runners (Linux and macOS) the discs boot on chevoz's boot ROM for the checks (cheviman/saturn-chevoz#335), which the
+   emulator's build makes beside its headless (`chevoz-bootrom.bin`), pong's test from a recording among them:
+
+   ```
+   py sdk/tests/ci_checks.py --only "^frame |control moved" --boot-rom build/emu/chevoz-bootrom.bin
+   ```
+
+   It is for these checks alone: the console's BIOS stays the judge of the start. The same frames run on it too on
+   self-hosted runners that have one, which the repository's variable `JANUS_FRAME_RUNNERS` lists: the workflow's header
+   has its form and what a runner needs. A pull request from a fork is never run on those machines by itself: read it,
+   then run its frames here with the commands above.
 
    The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
    `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
