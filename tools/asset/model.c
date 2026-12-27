@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.13.0
+ *    Version:      0.14.0
  *    Created:      21-11-2026
- *    Modified:     26-12-2026 (0.13.0: a model seen from a fixed side, --view and --fixed, #1048)
+ *    Modified:     27-12-2026 (0.14.0: what a model costs, --costs, --max-faces and --max-ms, #1050)
+ *                  26-12-2026 (0.13.0: a model seen from a fixed side, --view and --fixed, #1048)
  *                  26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
  *                  24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
  *                  24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
@@ -27,6 +28,7 @@
  *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
  *                         [--frame-normals all|points|faces|none] [--view <file>] [--fixed]
+ *                         [--costs <file>] [--max-faces <count>] [--max-ms <ms>]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -181,6 +183,11 @@
  *      const mesh_fixed_t <symbol>_fixed        what render_fixed_xform and render_frame_fixed_xform take
  *    The mesh is written whole all the same: the lists name its faces, and render_mesh_xform draws it from anywhere else.
  *    satasset prints each frame's faces, and the dots its list has other than the exact picture's.
+ *
+ *           What the model is estimated to cost is always printed (#1050; mesh_cost.c says from what): its memory and, with
+ *           --view, each frame's commands, dots and times, from the place where the VDP1 takes longest. --costs writes the
+ *           same as JSON. --max-faces, the commands of a frame, and --max-ms, the time of either chip in one, are a budget:
+ *           over it nothing is written but the costs, and satasset names the frame and its figures.
  *    A model animated by its points (#1047). Every frame is a model with the same triangles: as many faces, of the same
  *    vertices of the file and materials, with the same texture coordinates and carried light. The first file that differs is
  *    refused, naming the face. What the model is made of but its points is the first frame's: the colours, the pictures, the
@@ -349,6 +356,9 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_PMOD_GOURAUD 0x0004
 #define MESH_GOURAUD_NONE 16
 #define MESH_GOURAUD_BYTES 8
+// A command table (VDP1 User's Manual ST-013-R3 5.1, p. 47), and fix16_vec3_t.
+#define MESH_COMMAND_BYTES 32
+#define MESH_VECTOR_BYTES 12
 #define MESH_CHANNEL_MOST 31
 // A lookup table is 16 words, on a 20H boundary as a character is (5.2, p. 62; CMDCOLR, p. 101).
 #define MESH_LOOKUP_COLORS 16
@@ -623,6 +633,7 @@ typedef struct {
 	MeshViewCost *views_fixed;   // and its list there
 	MeshView view;
 	int32_t view_bound[4];       // a still model's sphere
+	MeshCost cost;               // what all of it costs (#1050)
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -2887,14 +2898,16 @@ frame_vectors(const Model *m)
 static MeshViewFrame
 view_frame_new(const Model *m)
 {
-	uint16_t (*corners)[MESH_VIEW_CORNERS] = malloc((size_t)m->face_count * sizeof(*corners));
-	int *widths = (int *)malloc((size_t)m->face_count * sizeof(int));
-	uint8_t *lookups = (uint8_t *)malloc((size_t)m->face_count);
-	uint8_t *gourauds = (uint8_t *)malloc((size_t)m->face_count);
+	// With levels, the finest: the first of the faces
+	int faces = finest_count(m);
+	uint16_t (*corners)[MESH_VIEW_CORNERS] = malloc((size_t)faces * sizeof(*corners));
+	int *widths = (int *)malloc((size_t)faces * sizeof(int));
+	uint8_t *lookups = (uint8_t *)malloc((size_t)faces);
+	uint8_t *gourauds = (uint8_t *)malloc((size_t)faces);
 	if (!corners || !widths || !lookups || !gourauds) {
 		die_memory();
 	}
-	for (int f = 0; f < m->face_count; f++) {
+	for (int f = 0; f < faces; f++) {
 		const Face *face = &m->faces[f];
 		memcpy(corners[f], face->corners, sizeof(corners[f]));
 		widths[f] = face->textured ? m->chars[face->slot].w : 0;
@@ -2902,7 +2915,7 @@ view_frame_new(const Model *m)
 		gourauds[f] = face->gouraud >= 0;
 	}
 	MeshViewFrame frame = { NULL, m->point_count, (const uint16_t (*)[MESH_VIEW_CORNERS])corners, widths, lookups, gourauds,
-		m->face_count };
+		faces };
 	return frame;
 }
 
@@ -3601,10 +3614,9 @@ declare_frames(const Model *m, FILE *f, const char *symbol, const char *upper)
 // in work RAM and then the characters straight into VDP1 VRAM. The mesh_t is made of pointers, so the header has a
 // function that builds it over the file where the program read it. The bytes are those of libmic3d's types on the SH-2
 // (mic3d/types.h, whose sizes the header checks; sdk/tests/asset_disc compares them with the C file's compiled).
-static int
-write_disc(const Model *m, const char *out, const char *out_h, const char *in_base, const char *symbol,
-	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals,
-	const int32_t *bound)
+static void
+disc_arrays(const Model *m, char (*lamps_names)[sizeof("lamps_") + LAMP_GROUP_NAME], const int32_t *points, const int32_t *normals,
+	const int32_t *polygon_normals)
 {
 	if (m->frame_count > 0) {
 		disc_frames(m);
@@ -3643,8 +3655,6 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 			disc_value(m->gourauds[i / MESH_CORNERS][i % MESH_CORNERS], 2);
 		}
 	}
-	// disc.c keeps the names until it writes the header.
-	char lamps_names[LAMP_GROUPS_MAX][sizeof("lamps_") + LAMP_GROUP_NAME];
 	for (int g = 0; g < m->group_count; g++) {
 		const Group *group = &m->groups[g];
 		snprintf(lamps_names[g], sizeof(lamps_names[g]), "lamps_%s", group->name);
@@ -3682,6 +3692,16 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 		}
 	}
 	disc_fixed(m);
+}
+
+static int
+write_disc(const Model *m, const char *out, const char *out_h, const char *in_base, const char *symbol,
+	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals,
+	const int32_t *bound)
+{
+	// disc.c keeps the names until it writes the header.
+	char lamps_names[LAMP_GROUPS_MAX][sizeof("lamps_") + LAMP_GROUP_NAME];
+	disc_arrays(m, lamps_names, points, normals, polygon_normals);
 
 	FILE *f = open_or_fail(out_h);
 	if (!f) {
@@ -4069,6 +4089,7 @@ model_free(Model *m)
 	free(m->fixed);
 	free(m->views);
 	free(m->views_fixed);
+	mesh_cost_free(&m->cost);
 }
 
 // Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
@@ -4175,8 +4196,43 @@ frame_options_check(const char **option, const char *input, int files, const cha
 	return NULL;
 }
 
-int
-model_main(int argc, char **argv)
+// What the model costs (#1050): its memory, and with --view each frame's drawing.
+static void
+cost_make(Model *m, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals)
+{
+	MeshCost *cost = &m->cost;
+	cost->points = m->level_count > 0 ? m->levels[0].points : m->point_count;
+	cost->faces = finest_count(m);
+	cost->frame_count = m->frame_count > 0 ? m->frame_count : 1;
+	cost->viewed = m->views != NULL;
+	cost->fixed = m->fixed != NULL;
+	cost->lights = m->view.light_count;
+	// The arrays are the C file's too, so the file for the disc is measured whether it is written or not
+	char lamps_names[LAMP_GROUPS_MAX][sizeof("lamps_") + LAMP_GROUP_NAME];
+	disc_arrays(m, lamps_names, points, normals, polygon_normals);
+	cost->data_bytes = (long)disc_size() + (m->fixed ? m->fixed_count * MESH_FIXED_LIST_BYTES : 0);
+	disc_drop();
+	cost->vectors_bytes = m->frame_count > 0 ? (long)frame_vectors(m) * MESH_VECTOR_BYTES : 0;
+	cost->vram_bytes = (long)characters_words(m) * MESH_CHAR_WORD + (long)m->gouraud_count * MESH_GOURAUD_BYTES;
+	cost->cram_bytes = (long)m->palette_count * MESH_CHAR_WORD;
+	cost->frames = (MeshCostFrame *)calloc((size_t)cost->frame_count, sizeof(MeshCostFrame));
+	if (!cost->frames) {
+		die_memory();
+	}
+	for (int f = 0; cost->viewed && f < cost->frame_count; f++) {
+		int worked = m->frame_count > 0;
+		mesh_cost_frame(cost, f, &m->views[f], m->fixed ? &m->views_fixed[f] : NULL, worked ? cost->points : 0,
+			worked && m->frames.faces && cost->lights > 0 ? cost->faces : 0);
+	}
+	mesh_cost_worst(cost);
+	if (cost->viewed) {
+		cost->commands_bytes = (long)mesh_cost_way(cost, cost->worst_commands)->commands_most * MESH_COMMAND_BYTES;
+	}
+}
+
+// The command line's conversion; asked is model_cost's, which wants the cost and no file.
+static int
+model_convert(int argc, char **argv, MeshCost *asked)
 {
 	const char *input = argv[2];
 	const char *out_c = argv[3];
@@ -4220,6 +4276,8 @@ model_main(int argc, char **argv)
 	int frame_normals = -1;
 	const char *view_path = NULL;
 	int fixed = 0;
+	const char *costs_path = NULL;
+	MeshBudget budget = { 0, 0.0 };
 	for (int i = 6; i < argc; i++) {
 		// The option, for the message: i moves past its arguments.
 		const char *option = argv[i];
@@ -4295,6 +4353,24 @@ model_main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--fixed") == 0) {
 			why = fixed ? "is given once" : NULL;
 			fixed = 1;
+		} else if (strcmp(argv[i], "--costs") == 0 && i + 1 < argc) {
+			why = costs_path ? "is given once" : NULL;
+			costs_path = argv[++i];
+		} else if (strcmp(argv[i], "--max-faces") == 0 && i + 1 < argc) {
+			double count;
+			if (budget.faces > 0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &count) || !(count >= 1.0 && count <= MESH_FRAMES_MAX) || floor(count) != count) {
+				why = "is a number of faces, 1 to 65535";
+			} else {
+				budget.faces = (int)count;
+			}
+		} else if (strcmp(argv[i], "--max-ms") == 0 && i + 1 < argc) {
+			if (budget.ms > 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &budget.ms) || !(budget.ms > 0.0)) {
+				why = "is a number of milliseconds, more than 0";
+			}
 		} else if (strcmp(argv[i], optimize_materials.option) == 0 && i + 2 < argc) {
 			why = option_material(&optimize_materials, argv[i + 1], optimize_of(argv[i + 2]), no_optimize);
 			i += 2;
@@ -4312,7 +4388,8 @@ model_main(int argc, char **argv)
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
 			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0
-			|| strcmp(argv[i], "--view") == 0) {
+			|| strcmp(argv[i], "--view") == 0 || strcmp(argv[i], "--costs") == 0 || strcmp(argv[i], "--max-faces") == 0
+			|| strcmp(argv[i], "--max-ms") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
@@ -4325,6 +4402,10 @@ model_main(int argc, char **argv)
 			option = "--fixed";
 			why = !view_path ? "is for the side --view says" : "is of the whole model: its levels have faces of their own";
 		}
+		if (!why && i + 1 >= argc && budget.ms > 0.0 && !view_path) {
+			option = "--max-ms";
+			why = "is of the side --view says: what a frame takes depends on where it is seen from";
+		}
 		if (!why && i + 1 >= argc) {
 			why = frame_options_check(&option, input, frame_files > 1, animation, animation_frames > 0,
 				frame_bits > 0 ? "--frame-bits" : frame_normals >= 0 ? "--frame-normals" : NULL,
@@ -4332,7 +4413,7 @@ model_main(int argc, char **argv)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--costs <file.json>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -4443,6 +4524,17 @@ model_main(int argc, char **argv)
 		failed = 1;
 	}
 	if (!failed) {
+		cost_make(&m, points, normals, polygon_normals);
+	}
+	if (!failed && asked) {
+		*asked = m.cost;
+		memset(&m.cost, 0, sizeof(m.cost));
+	} else if (!failed) {
+		mesh_cost_print(&m.cost, input);
+		// The costs first: they say what is over the budget
+		failed = (costs_path && mesh_cost_write(&m.cost, costs_path, base_name(input))) || mesh_cost_over(&m.cost, &budget, input);
+	}
+	if (!failed && !asked) {
 		failed = (disc_asked ? write_disc(&m, out_c, out_h, base_name(input), symbol, upper, points, normals,
 				polygon_normals, bound)
 			: write_header(&m, out_h, base_name(input), symbol, upper)
@@ -4460,4 +4552,17 @@ model_main(int argc, char **argv)
 	free(frame_paths);
 	model_free(&m);
 	return failed ? 1 : 0;
+}
+
+int
+model_main(int argc, char **argv)
+{
+	return model_convert(argc, argv, NULL);
+}
+
+int
+model_cost(int argc, char **argv, MeshCost *cost)
+{
+	memset(cost, 0, sizeof(*cost));
+	return model_convert(argc, argv, cost);
 }

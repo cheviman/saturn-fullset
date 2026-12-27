@@ -3,17 +3,19 @@
 Name:         model_cost.py
 Description:  What a model costs, measured on the native emulator and beside satasset's own estimate (#1048, #1050): runs a disc
               of saturn_add_model_cost() and reads the record it leaves (sdk/cost/model_cost.h).
-Version:      0.1.0
+Version:      0.2.0
 Created:      26-12-2026
+Modified:     27-12-2026 (0.2.0: the master's estimate and --fit, #1050)
 Author:       Sebastian Toyos
 
 A row is a frame of the model, from the place of its view where it takes the VDP1 longest, drawn by libmic3d with the master
-SH-2 alone, split between the two, and from its list when it was converted with FIXED. The estimate is the converter's: it is in
-the header the disc was built with, <name>.assets/model.h, so the two are always of the same files. Its commands must be the
-disc's, frame by frame; the times are told with their difference, since the native's VDP1 isn't timed as a console's (#607)
-and the estimate's figures are the console's. The worst frame of each column has a star.
+SH-2 alone, split between the two, and from its list when it was converted with FIXED. The estimate is the converter's: it is
+beside the header the disc was built with, <name>.assets/model.costs.json, so the two are always of the same files. Its
+commands must be the disc's, frame by frame; the times are told with their difference. The VDP1's figures are a console's and the master's the
+native's: tools/asset/mesh_cost.c has them, and --fit, with the discs of sdk/tests/model_cost named cost_fit_, works the
+master's out again. The worst frame of each column has a star.
 
-    py sdk/tests/model_cost.py <cost disc's .cue> [--json FILE] [--png FILE] [--control] [emulator options]
+    py sdk/tests/model_cost.py <cost disc's .cue>... [--fit] [--json FILE] [--png FILE] [--control] [emulator options]
 
 The control asks for the commands of another way of drawing: it must fail.
 """
@@ -50,17 +52,14 @@ def record_words(path):
 	return words
 
 
-def estimate(header):
-	"""What satasset wrote of each frame: (commands, dots, microseconds) drawn the usual way, and from its list or None."""
-	text = header.read_text(encoding="utf-8")
-	table = re.search(r"_view_costs\[\w+\]\[2\]\[3\] = \{(.*?)\n\};", text, re.S)
-	if not table:
-		raise ValueError(f"{header}: no costs in it: the disc is a saturn_add_model_cost()'s")
-	rows = []
-	for line in table.group(1).strip().splitlines():
-		n = [int(x) for x in re.findall(r"\d+", line)]
-		rows.append((tuple(n[:3]), tuple(n[3:]) if n[3] else None))
-	return rows
+def estimate(path):
+	"""satasset's costs of the model, and of each frame (commands, VDP1 us, master us) the usual way, and from its list or
+	None."""
+	costs = json.loads(path.read_text(encoding="utf-8"))
+
+	def way(told):
+		return (told["commands"], told["vdp1_ms"] * 1000, told["master_ms"] * 1000) if told else None
+	return costs, [(way(f["usual"]), way(f["list"])) for f in costs["frames"]]
 
 
 class Record:
@@ -94,27 +93,32 @@ def run_disc(run, cue, folder, h, png):
 	return Record((folder / "dump" / "vdp2-vram.bin").read_bytes(), h)
 
 
-def table_print(record, costs, way):
-	"""One way's frames, and what the estimate has of each. Returns the frames whose commands aren't the estimate's."""
-	rows = [record.rows[f, way] for f in range(record.frames)]
-	told = [costs[f][1 if WAYS[way] == "list" else 0] for f in range(record.frames)]
-	most = {key: max(r[key] for r in rows) for key in ("master_us", "slave_us", "vdp1_us")}
-	most["told"] = max(t[2] for t in told) if all(told) else 0
+def off(told, measured):
+	return (told - measured) / measured * 100 if measured else 0.0
 
-	def ms(value, key):
-		return f"{value / 1000:8.3f}{'*' if value and value == most[key] else ' '}"
+
+def table_print(record, told, way):
+	"""One way's frames beside what the estimate has of each. Returns the frames whose commands aren't the estimate's."""
+	rows = [record.rows[f, way] for f in range(record.frames)]
+	told = [frame[1 if WAYS[way] == "list" else 0] for frame in told]
+	most = {key: max(r[key] for r in rows) for key in ("master_us", "slave_us", "vdp1_us")}
+
+	def ms(value, most):
+		return f"{value / 1000:8.3f}{'*' if value and value == most else ' '}"
+
+	def pair(value, key, n):
+		if WAYS[way] == "split" and key == "master_us":
+			return f"{ms(value, most[key])} | not known | "
+		return f"{ms(value, most[key])} | {ms(told[f][n], max(t[n] for t in told))} | {off(told[f][n], value):+5.1f} %"
 	print(f"\n{WAY_NAMES[way]}")
-	print("| frame | commands | estimated | master ms | slave ms | VDP1 ms | estimated | off | dots not the first way's |")
-	print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+	print("| frame | commands | estimated | master ms | estimated | off | slave ms | VDP1 ms | estimated | off | dots not the first way's |")
+	print("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 	wrong = []
-	for f, (row, t) in enumerate(zip(rows, told)):
-		us = t[2] / record.hz * US
-		off = (us - row["vdp1_us"]) / row["vdp1_us"] * 100 if row["vdp1_us"] else 0.0
-		star = "*" if t[2] == most["told"] else " "
+	for f, row in enumerate(rows):
 		share = f"{row['other']} ({row['other'] / max(1, record.rows[f, 0]['dots']) * 100:.2f} %)"
-		print(f"| {f} | {row['commands']} | {t[0]} | {ms(row['master_us'], 'master_us')} | {ms(row['slave_us'], 'slave_us')} |"
-			f" {ms(row['vdp1_us'], 'vdp1_us')} | {us / 1000:8.3f}{star} | {off:+5.1f} % | {share} |")
-		if row["commands"] != t[0]:
+		print(f"| {f} | {row['commands']} | {told[f][0]} | {pair(row['master_us'], 'master_us', 2)} | {ms(row['slave_us'], most['slave_us'])} |"
+			f" {pair(row['vdp1_us'], 'vdp1_us', 1)} | {share} |")
+		if row["commands"] != told[f][0]:
 			wrong.append(f)
 	unsure = sum(r["unsure"] for r in rows)
 	if unsure:
@@ -122,42 +126,115 @@ def table_print(record, costs, way):
 	return wrong
 
 
-def main():
-	parser = argparse.ArgumentParser(description="What a model costs, measured on the native and estimated by satasset.")
-	parser.add_argument("cue", help="the .cue of a disc of saturn_add_model_cost()")
-	parser.add_argument("--json", metavar="FILE", help="write the figures there")
-	parser.add_argument("--png", metavar="FILE", help="write the screen there")
-	parser.add_argument("--control", action="store_true", help="ask for another way's commands: the check must fail")
-	framecheck.add_emulator_args(parser)
-	args = parser.parse_args()
-	cue = Path(args.cue).resolve()
-	if not cue.is_file():
-		parser.error(f"no such file: {cue}")
-	try:
-		run = framecheck.resolve_run(args)
-		h = record_words(HERE.parent / "cost" / "model_cost.h")
-		costs = estimate(cue.parent / f"{cue.stem}.assets" / "model.h")
-		print(f"emulator: {run}")
-		with tempfile.TemporaryDirectory(prefix="janus-cost-") as tmp:
-			record = run_disc(run, cue, Path(tmp), h, Path(args.png).resolve() if args.png else None)
-	except (OSError, ValueError) as e:
-		print(f"model_cost: {e}")
-		return 2
-	print(f"{cue.stem}: {record.points} points, {record.faces} faces, {record.frames} frames; off every row, a list with no "
+# mesh_cost.c's figures, and what a frame has of each: (points, faces, commands, the ones of those lit, the ones
+# with a character, animated).
+USUAL = {"USUAL_MODEL": lambda p, f, c, l, t, a: 1, "USUAL_POINT": lambda p, f, c, l, t, a: p,
+	"USUAL_FACE": lambda p, f, c, l, t, a: f, "USUAL_COMMAND": lambda p, f, c, l, t, a: c,
+	"USUAL_LIT": lambda p, f, c, l, t, a: l, "USUAL_CHARACTER": lambda p, f, c, l, t, a: t,
+	"FRAME_VECTOR": lambda p, f, c, l, t, a: (p + f) * a}
+LISTED = {"LISTED_MODEL": lambda p, f, c, l, t, a: 1, "LISTED_POINT": lambda p, f, c, l, t, a: p,
+	"LISTED_COMMAND": lambda p, f, c, l, t, a: c}
+
+
+def least_squares(rows, values):
+	"""The figures whose sum over each row is nearest to its value, as a share of it: the normal equations, by elimination."""
+	n = len(rows[0])
+	rows, values = [[x / v for x in r] for r, v in zip(rows, values)], [1.0] * len(rows)
+	m = [[sum(r[i] * r[j] for r in rows) for j in range(n)] + [sum(r[i] * v for r, v in zip(rows, values))] for i in range(n)]
+	for i in range(n):
+		pivot = max(range(i, n), key=lambda k: abs(m[k][i]))
+		m[i], m[pivot] = m[pivot], m[i]
+		if abs(m[i][i]) < 1e-9:
+			raise ValueError("the discs don't tell the figures apart: give every fit_ one")
+		for k in range(n):
+			if k != i:
+				by = m[k][i] / m[i][i]
+				m[k] = [a - by * b for a, b in zip(m[k], m[i])]
+	return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def fit(measured):
+	"""mesh_cost.c's figures, from the discs' records and their costs."""
+	rows = {"master": [], "list": []}
+	for record, costs in measured:
+		animated = int(costs["bytes"]["vectors"] > 0)
+		for (f, way), row in record.rows.items():
+			if WAYS[way] in rows:
+				usual = costs["frames"][f]["usual"]
+				lit, characters = usual["polygons"] if costs["lights"] else 0, usual["commands"] - usual["polygons"]
+				rows[WAYS[way]].append(((record.points, record.faces, row["commands"], lit, characters, animated),
+					row["master_us"] * record.hz / US))
+	usual = least_squares([[g(*r) for g in USUAL.values()] for r, _ in rows["master"]], [v for _, v in rows["master"]])
+	figures = dict(zip(USUAL, usual))
+	# A frame's points take the same whichever way it is drawn: the list's figures are over what they leave
+	left = [v - figures["FRAME_VECTOR"] * r[0] * r[5] for r, v in rows["list"]]
+	figures.update(zip(LISTED, least_squares([[g(*r) for g in LISTED.values()] for r, _ in rows["list"]], left)))
+	for name, value in figures.items():
+		print(f"#define {name} {value:.1f}")
+
+
+def disc_check(run, cue, h, args):
+	"""One disc's tables. Returns its record, its costs and how many frames have other commands than told."""
+	costs, told = estimate(cue.parent / f"{cue.stem}.assets" / "model.costs.json")
+	with tempfile.TemporaryDirectory(prefix="janus-cost-") as tmp:
+		record = run_disc(run, cue, Path(tmp), h, Path(args.png).resolve() if args.png else None)
+	print(f"\n{cue.stem}: {record.points} points, {record.faces} faces, {record.frames} frames; off every row, a list with no "
 		f"model: the master's {record.empty[0] / 1000:.3f} ms and the VDP1's {record.empty[1] / 1000:.3f}")
+	if (costs["points"], costs["faces"], len(told)) != (record.points, record.faces, record.frames):
+		raise ValueError(f"satasset counted {costs['points']} points, {costs['faces']} faces and {len(told)} frames")
 	if args.control:
-		costs = [((cost[0] + 1, *cost[1:]), listed and (listed[0] + 1, *listed[1:])) for cost, listed in costs]
-	wrong = [(way, f) for way in record.ways for f in table_print(record, costs, way)]
+		told = [((usual[0] + 1, *usual[1:]), listed and (listed[0] + 1, *listed[1:])) for usual, listed in told]
+	wrong = [(way, f) for way in record.ways for f in table_print(record, told, way)]
 	if args.json:
 		out = {"disc": cue.stem, "points": record.points, "faces": record.faces, "clock_hz": record.hz,
 			"ways": {WAYS[w]: [record.rows[f, w] for f in range(record.frames)] for w in record.ways}}
 		Path(args.json).write_text(json.dumps(out, indent="\t") + "\n", encoding="utf-8")
 	print()
 	for way, f in wrong[:6]:
-		row = record.rows[f, way]
-		print(f"FAIL {WAY_NAMES[way]}, frame {f}: {row['commands']} commands, {costs[f][1 if WAYS[way] == 'list' else 0][0]} estimated")
+		print(f"FAIL {WAY_NAMES[way]}, frame {f}: {record.rows[f, way]['commands']} commands, "
+			f"{told[f][1 if WAYS[way] == 'list' else 0][0]} estimated")
 	if not wrong:
-		print("ok   every frame's commands are the estimate's")
+		print(f"ok   {cue.stem}: every frame's commands are the estimate's")
+	return record, costs, len(wrong)
+
+
+def models_check():
+	"""The fit's models are make_models.py's."""
+	sys.path.insert(0, str(HERE / "model_cost"))
+	import make_models
+	for name, body in make_models.files().items():
+		if (HERE / "model_cost" / name).read_text(encoding="ascii") != body:
+			raise ValueError(f"{name} isn't what make_models.py makes")
+
+
+def main():
+	parser = argparse.ArgumentParser(description="What a model costs, measured on the native and estimated by satasset.")
+	parser.add_argument("cue", nargs="+", help="the .cue of a disc of saturn_add_model_cost()")
+	parser.add_argument("--json", metavar="FILE", help="write the figures there (one disc)")
+	parser.add_argument("--png", metavar="FILE", help="write the screen there (one disc)")
+	parser.add_argument("--fit", action="store_true", help="work mesh_cost.c's figures out from these discs")
+	parser.add_argument("--control", action="store_true", help="ask for another way's commands: the check must fail")
+	framecheck.add_emulator_args(parser)
+	args = parser.parse_args()
+	cues = [Path(c).resolve() for c in args.cue]
+	for cue in cues:
+		if not cue.is_file():
+			parser.error(f"no such file: {cue}")
+	if len(cues) > 1 and (args.json or args.png):
+		parser.error("--json and --png are of one disc")
+	try:
+		models_check()
+		run = framecheck.resolve_run(args)
+		h = record_words(HERE.parent / "cost" / "model_cost.h")
+		print(f"emulator: {run}")
+		measured = [disc_check(run, cue, h, args) for cue in cues]
+		if args.fit:
+			print()
+			fit([(record, costs) for record, costs, _ in measured])
+	except (OSError, KeyError, ValueError) as e:
+		print(f"model_cost: {e}")
+		return 2
+	wrong = sum(n for _, _, n in measured)
 	if args.control:
 		print("ok   the control failed, as it must" if wrong else "FAIL the control passed")
 		return 0 if wrong else 1

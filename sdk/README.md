@@ -4148,7 +4148,25 @@ time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misse
 
 ### What a model costs
 
-A game's own model is measured with a disc of its own (#1048, #1050), which `saturn_add_model_cost()` makes from the model's
+Every build says what a model is **estimated** to cost (#1050), and writes it in `<symbol>.costs.json` beside the header: the
+bytes it takes of work RAM, VDP1 VRAM and colour RAM, and with `VIEW`, for each frame, the VDP1's commands, the dots it writes (one
+covered twice counts twice) and the milliseconds of the VDP1 and of the master SH-2, from the place of the view where they are
+most. A budget stops the build when the model goes over it, and says the frame and its figures; each chip has all of `MAX_MS`,
+since they work at the same time. `MAX_FACES` is a frame's faces:
+
+```cmake
+saturn_add_asset(walker walk_0.dae FORMAT mesh FRAMES ${_frames} FRAME_NORMALS faces NAME walk VIEW walk.view FIXED MAX_MS 0.9)
+```
+
+```
+satasset: walk_0.dae: over its budget: frame 3 takes the VDP1 0.976 ms, estimated, with 51 commands and 8522 dots, more than --max-ms 0.9
+```
+
+Every figure is from a measurement, and [`mesh_cost.c`](../tools/asset/mesh_cost.c) says which: the VDP1's from a console, the master
+SH-2's from the native emulator, for a model wholly on the screen, unlit or lit a colour a face, the program in high work RAM.
+How much the slave SH-2 takes off the master has no figure yet, and is told as not known (`null` in the file).
+
+The model is **measured** with a disc of its own (#1048, #1050), which `saturn_add_model_cost()` makes from the model's
 file, the words `saturn_add_asset` takes for a mesh, and a view that says where it is seen from:
 
 ```cmake
@@ -4179,6 +4197,37 @@ its worst frame's:
 The lists take the master 29 % less and the VDP1 45 % more: they have 40 to 51 faces where the camera sees 35 to 38. The dots
 that differ are mostly the usual way's own, which sorts a face by its middle: against the nearest face of each dot, satasset
 counts 0.37 % of the lists' wrong, 37 dots in the worst picture.
+
+#### Estimated and measured
+
+The estimate of the discs in `tests/model_cost` against what they measure on the native (27-12-2026): the worst
+frame of each, in milliseconds, and how far off the frame furthest off is. The commands are equal in every frame of all of them.
+The master's figures are taken from the discs marked *fit* (`model_cost.py --fit` works them out again); the others say how far
+they are from a model that isn't in them.
+
+| Model | Points, faces | Drawn | Commands | Master, est. | Master, native | Off | VDP1, est. | VDP1, native | Off | Console |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| the walker sample | 96, 72 | usual | 38 | 1.551 | 1.609 | -3.6 % | 0.674 | 0.672 | +0.3 % | not measured |
+| the walker sample | 96, 72 | list | 51 | 1.092 | 1.144 | -5.6 % | 0.976 | 0.974 | +0.3 % | not measured |
+| the viewer sample's | 24, 6 | usual | 2 | 0.357 | 0.335 | +6.6 % | 0.614 | 0.614 | +0.0 % | not measured |
+| a ball | 86, 96 | usual | 28 | 1.020 | 1.042 | -2.1 % | 0.623 | 0.621 | +0.3 % | not measured |
+| a room | 75, 59 | usual | 55 | 1.113 | 1.054 | +5.6 % | 1.536 | 1.528 | +0.5 % | not measured |
+| a room | 75, 59 | list | 49 | 0.840 | 0.854 | -1.6 % | 1.431 | 1.422 | +0.6 % | not measured |
+| a cask, *fit* | 362, 360 | usual | 132 | 3.917 | 3.917 | +0.0 % | 0.995 | 0.994 | +0.1 % | not measured |
+| a cask, *fit* | 362, 360 | list | 130 | 2.738 | 2.788 | -1.8 % | 0.982 | 0.981 | +0.1 % | not measured |
+| loose faces, 4 frames, *fit* | 160, 40 | usual | 40 | 1.843 | 1.843 | -1.8 % | 0.688 | 0.688 | +0.0 % | not measured |
+| loose faces, 4 frames, *fit* | 160, 40 | list | 40 | 1.435 | 1.449 | -1.5 % | 0.688 | 0.688 | +0.0 % | not measured |
+| the loose faces, half turned, *fit* | 160, 40 | usual | 20 | 1.187 | 1.180 | +0.6 % | 0.344 | 0.343 | +0.3 % | not measured |
+| the loose faces, still, *fit* | 160, 40 | usual | 40 | 1.264 | 1.259 | +0.4 % | 0.688 | 0.687 | +0.1 % | not measured |
+| a sheet, 4 frames, *fit* | 117, 96 | usual | 96 | 2.445 | 2.460 | +1.3 % | 1.633 | 1.632 | +0.2 % | not measured |
+| a sheet, 4 frames, *fit* | 117, 96 | list | 96 | 1.489 | 1.495 | +2.2 % | 1.633 | 1.631 | +0.1 % | not measured |
+| the sheet, half turned, *fit* | 117, 96 | usual | 48 | 1.249 | 1.266 | -1.3 % | 0.818 | 0.815 | +0.4 % | not measured |
+| the sheet, still, *fit* | 117, 96 | usual | 96 | 1.432 | 1.426 | +0.4 % | 1.633 | 1.632 | +0.1 % | not measured |
+| the sheet, merged, *fit* | 26, 12 | usual | 12 | 0.506 | 0.506 | +0.0 % | 1.324 | 1.323 | +0.1 % | not measured |
+| the sheet, merged, *fit* | 26, 12 | list | 12 | 0.380 | 0.384 | -1.0 % | 1.324 | 1.323 | +0.1 % | not measured |
+
+The VDP1's estimate is a console's, so its difference is the emulator's as much as its own. The console's column waits for the
+discs to run there: they show these same tables on the screen.
 
 ### The order of the functions
 

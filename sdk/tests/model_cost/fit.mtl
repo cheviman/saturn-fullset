@@ -1,0 +1,5 @@
+# Made by make_models.py
+newmtl one
+Kd 0.85 0.45 0.1
+newmtl two
+Kd 0.3 0.55 0.8
