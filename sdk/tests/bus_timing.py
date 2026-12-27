@@ -4,9 +4,11 @@ Name:         bus_timing.py
 Description:  Builds sdk/tests/bus_timing and runs its disc on the native emulator (issue #117): the disc measures
               what each access to each area costs, and this script checks every case's cycles an access against the
               console's figures.
-Version:      0.3.0
+Version:      0.3.1
 Created:      27-11-2026
-Modified:     26-12-2026 (0.3.0: the disc's 0.3.0 cases, no console figure yet: printed, not checked),
+Modified:     27-12-2026 (0.3.1: the two dual pairs the native passes since the access by access bus, #307, are
+              checked; the rows that depend on the start are named),
+              26-12-2026 (0.3.0: the disc's 0.3.0 cases, no console figure yet: printed, not checked),
               21-12-2026 (0.2.6: the two VDP2 cycle-pattern cases get the console's own figures, #228),
               16-12-2026 (0.2.5: frames counted from power on with the console drive's boot; the flat control
               asks the check's own slack of the cases it must catch, #832),
@@ -93,6 +95,11 @@ CONSOLE_ROUNDING = Fraction(1, 200)
 # The console's cycles an access times 100 by case name, and "dual " + pair name for the pairs: sdk/tests/bus_timing
 # 0.1.0's pages on a US Model 2 with SAROO 0.9, 27-11-2026 (docs/decisions.md). The longword column of page 1, under
 # a reflection in the photo, was read again on the console's screen.
+# HWRAM_WLS, LWRAM_WLS, SOUND_RAM_WLS, VDP2_VRAM_ON_WL and VDP2_VRAM_B1_RL move on the native with where the case
+# starts (the disc's build and the run's start), where the console repeated them within 0.02 from 0.1.0 to 0.2.1:
+# they can fail here for that alone (cheviman/saturn-chevoz#349). Their figures and tolerances stay; the disc's 0.3.1
+# page gives their spread from a fixed beam point.
+# VDP2_VRAM_B1_WL does the same from the 0.3.0 disc on: 7.74 where the 0.2.1 disc gives 5.60 on the same emulator.
 CONSOLE = {
 	"NOPS": 98, "NOPS_CACHE_OFF": 639, "HWRAM_CACHED_RL": 148,
 	"HWRAM_RB": 829, "HWRAM_RW": 833, "HWRAM_RL": 830, "HWRAM_WB": 360, "HWRAM_WW": 361, "HWRAM_WL": 360,
@@ -125,11 +132,8 @@ CONSOLE = {
 # What the native doesn't model yet, each with why and where it is pending: printed as "known" with its error, not
 # failed, and left out of the flat control.
 KNOWN = {
-	"dual M_HWRAM_WL_S_HWRAM_WL": "both writing: the write buffers' interplay is not in the shared-bus model (#230)",
 	"dual M_HWRAM_RL_S_VDP2_RL": "against a B-bus access the model holds the SH-2 bus for all of it, the console "
 		"less (#230)",
-	"dual M_HWRAM_RL_S_NOPS_CT": "against the slave's fetches from the cache-through partition the master loses "
-		"more than the model's share of their bus time, 6% (#230); mic3d_dual's split master doesn't move with it (#323)",
 }
 
 # The console's BSC (the same pages), and what the native shows otherwise: KNOWN_BSC.
