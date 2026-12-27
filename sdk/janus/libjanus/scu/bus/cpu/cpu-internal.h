@@ -136,6 +136,10 @@ __cpu_dual_slave_stopped(void)
 extern void __cpu_dmac_init(void);
 extern void __cpu_sci_init(void);
 extern void __cpu_sci_stdio_init(void);
+/* Around the boot ROM's clock change (__vdp2_tvmd_clock_set, #1079): stdout's line goes on at the new clock's divisor.
+ * The first gives what the second takes. The slave sets its own at its next start */
+extern uint8_t __cpu_sci_stdio_clock_before(void);
+extern void __cpu_sci_stdio_clock_after(uint8_t scr);
 /* The master's TXI vector to cpu_sci.c's handler, which the FIFO below sends with (__cpu_intc_master_claim, #504) */
 extern void __cpu_sci_txi_claim(void);
 

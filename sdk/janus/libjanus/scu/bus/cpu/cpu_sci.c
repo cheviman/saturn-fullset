@@ -28,22 +28,34 @@ static void _tei_ihr_handler(void);
 #define IHR_INDEX_TXI 2
 #define IHR_INDEX_TEI 3
 
-/* stdout's line (#48) and the log's (#26): 9600 bit/s, 8 data bits, no parity, one stop bit. n = 0 and N = 22
- * are table 13.3's pair for a 28.7 MHz operating frequency, error 1.55% (SH7604 manual, p. 348), the rate the emulator's SCI
- * test measured (#149). The column's faster rates, 19200 and 38400, are 2.68% off, which leaves a receiver
- * little room for its own error */
+/* stdout's line (#48) and the log's (#26): 9600 bit/s, 8 data bits, no parity, one stop bit. n = 0, and N by the
+ * CPU's clock, B = clock / (128 x 4^n x (N + 1)) (SH7604 manual, 13.2.8, p. 349), which each horizontal resolution's
+ * family sets (#1079):
+ *
+ *             NTSC                          PAL
+ *   320 dots  26.8741 MHz  9,543  -0.59%    26.6874 MHz  9,477  -1.28%   N = 21
+ *   352 dots  28.6364 MHz  9,727  +1.32%    28.4375 MHz  9,660  +0.62%   N = 22
+ *
+ * One N for both would be up to 4.9% off, past the 2.82% that leaves the 20% margin the manual asks for (p. 382).
+ * The faster rates, 19200 and 38400, are 2.7% off at 320 dots, which leaves a receiver little room for its own error */
 #define STDIO_SCI_CLOCK_DIV     CPU_SCI_CLOCK_DIV_4
-#define STDIO_SCI_BRR           22
+#define STDIO_SCI_BRR_320       21
+#define STDIO_SCI_BRR_352       22
 
-/* A bit is 128 x 4^n x (N + 1) cycles: 2,944 at 9600 bit/s (sdk/tests/sci). The manual's initialization
+/* A bit is 128 x 4^n x (N + 1) cycles (13.2.8, p. 349): 2,944 at most here. The manual's initialization
  * waits at least one bit time between setting BRR and setting TE (13.3.2, figure 13.4, step 4); a pass of the
  * wait's loop is a few instructions, at least two cycles */
-#define STDIO_SCI_BIT_CYCLES    (128 * (STDIO_SCI_BRR + 1))
+#define STDIO_SCI_BIT_CYCLES    (128 * (STDIO_SCI_BRR_352 + 1))
 #define STDIO_SCI_WAIT_PASSES   (STDIO_SCI_BIT_CYCLES / 2)
+
+/* The character in TSR and the one in TDR, 10 bits each */
+#define STDIO_SCI_SENT_PASSES   (2 * 10 * STDIO_SCI_BIT_CYCLES)
 
 /* SCR's TIE and TE (13.2.6, pp. 339-340) */
 #define SCR_TIE                 0x80
 #define SCR_TE                  0x20
+/* SSR's TEND (13.2.7, p. 344): the transmission ended */
+#define SSR_TEND                0x04
 
 /* Weak: only a program that sends something links cpu_sci_tx.c */
 extern bool __cpu_sci_tx_interrupt(void) __weak;
@@ -59,6 +71,12 @@ static callback_t * const _ihr_callbacks[] = {
 static callback_t *_ihr_callbacks_get(void);
 
 static void _master_claim(void);
+
+static uint8_t
+_stdio_brr_get(void)
+{
+    return (bios_clock_speed_get() == CPU_CLOCK_SPEED_28MHZ) ? STDIO_SCI_BRR_352 : STDIO_SCI_BRR_320;
+}
 
 void
 __cpu_sci_init(void)
@@ -116,7 +134,7 @@ __cpu_sci_stdio_init(void)
         .mp          = CPU_SCI_MP_OFF,
         .clock_div   = STDIO_SCI_CLOCK_DIV,
         .sck_config  = CPU_SCI_SCK_DONTCARE,
-        .baudrate    = STDIO_SCI_BRR
+        .baudrate    = _stdio_brr_get()
     };
 
     /* TE and RE off first, then steps 1 and 2: SMR and BRR */
@@ -132,6 +150,65 @@ __cpu_sci_stdio_init(void)
     }
 
     cpu_ioregs->scr = SCR_TE;
+}
+
+/* The two characters in the SCI leave at the rate they started at: a clock change in the middle of one spoils it. What
+ * is still in the FIFO (cpu_sci_tx.c) waits, with TIE off, for __cpu_sci_stdio_clock_after. With TIE on
+ * and lines left in the FIFO the master never came back from the boot ROM's routine (saturn-chevoz with BIOS 1.01a,
+ * 27-12-2026). //? The TXI that comes meanwhile is the likely cause: it wasn't followed into the ROM
+ *
+ * Only for stdout's line as __cpu_sci_stdio_init set it: an SCI the program or the PC link set up is theirs, and its
+ * rate too, so this returns 0 and nothing is touched. With TE off by the program (a silenced stdout) as well */
+uint8_t
+__cpu_sci_stdio_clock_before(void)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    const uint8_t mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(15);
+
+    const uint8_t scr = cpu_ioregs->scr;
+    const bool stdio = ((scr & ~SCR_TIE) == SCR_TE) && (cpu_ioregs->smr == STDIO_SCI_CLOCK_DIV) &&
+      (cpu_ioregs->brr == _stdio_brr_get());
+
+    if (stdio) {
+        cpu_ioregs->scr = SCR_TE;
+
+        /* A pass is more than a cycle, so the wait is never cut short */
+        for (uint32_t i = STDIO_SCI_SENT_PASSES; (i > 0) && ((cpu_ioregs->ssr & SSR_TEND) == 0); i--) {
+        }
+    }
+
+    cpu_intc_mask_set(mask);
+
+    return stdio ? scr : 0;
+}
+
+/* After the change, with what the one before gave. A handler that logged meanwhile has put TIE on again: its lines are in
+ * the FIFO and a character of theirs may have gone out while the clock changed.
+ *
+ * //? What the line does while the boot ROM changes the clock isn't known: a receiver may see noise there */
+void
+__cpu_sci_stdio_clock_after(uint8_t scr)
+{
+    volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+    if (scr == 0) {
+        return;
+    }
+
+    const uint8_t mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(15);
+
+    const uint8_t tie = (scr | cpu_ioregs->scr) & SCR_TIE;
+
+    __cpu_sci_stdio_init();
+    /* TDRE is 1 with TE just on, so TXI goes on with the FIFO */
+    cpu_ioregs->scr = cpu_ioregs->scr | tie;
+
+    cpu_intc_mask_set(mask);
 }
 
 void

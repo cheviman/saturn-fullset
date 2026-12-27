@@ -39,8 +39,8 @@ A receiver of 16 clocks a bit reads a character of 10 bits right while the two s
 `pc_link_open()` refuses a rate further than that from one it has. 115,200 is 8.9% off at 320 dots and 2.9% at 352, and
 57,600 the same, so neither is taken; 9,600 is, at 0.6% and 1.3%. A USB adapter divides a clock of its own, and opens a
 port at any of the table's rates: `pc_link_rate_get()` says which one the console has, and the PC opens at that
-(`SSUSB_SERIAL_SPEED=52488`). In PAL and in each width the clock is another: a program that changes the resolution opens
-the server again.
+(`SSUSB_SERIAL_SPEED=52488`). In PAL and in each width the clock is another: a program that changes the resolution
+closes the server before and opens it again after.
 
 What the program's side keeps up with, on the native emulator (saturn-chevoz 1f2684f5, `sdk/tests/pc_link_disc.py
 --rates`: 16 KB up and 16 KB down, once at each rate; `ok` is both right):

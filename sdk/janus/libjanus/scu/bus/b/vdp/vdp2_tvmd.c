@@ -94,7 +94,11 @@ __vdp2_tvmd_clock_set(vdp2_tvmd_horz_t horizontal, bool slave_restart)
         return;
     }
 
+    const uint8_t sci = __cpu_sci_stdio_clock_before();
+
     bios_clock_speed_chg((uint8_t)clock);
+
+    __cpu_sci_stdio_clock_after(sci);
 
     /* The routine stops the slave wherever it was: the locks it may have held are given back (#793) */
     __cpu_dual_slave_stopped();

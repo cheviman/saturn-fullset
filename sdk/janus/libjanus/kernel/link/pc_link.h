@@ -155,7 +155,9 @@ typedef struct pc_link_asset {
 
 /// @brief Open the server: it takes the master's SCI until pc_link_close().
 ///
-/// @details After the resolution is set: the rate comes from the CPU's clock, which the 320 and the 352 modes change.
+/// @details After the resolution is set: the rate comes from the CPU's clock, which the 320 and the 352 modes change. A
+/// program that goes from one to the other closes the server first and opens it again after: a character's interrupt
+/// while the boot ROM changes the clock may leave the CPU in the ROM.
 /// It takes the FRT's overflow interrupt for cpu_perf (cpu/perf.h) when nothing has it, to know how long the line has
 /// been quiet.
 ///
