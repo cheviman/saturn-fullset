@@ -4,12 +4,12 @@ Name:         scu_dsp_timing.py
 Description:  The SCU DSP disc (cheviman/saturn-chevoz#214, #224, #225, #239, #277) on the native emulator. Checks the
               controls: the SH-2 loop of 4,000 cycles reads about 500 counts, and the DSP DMA at add 2 into and out of
               work RAM-H leaves what the console's did (cheviman/saturn-fullset#49). The other DMA lines (pages 2 to 4)
-              are compared with the native's of 26-12-2026 and a difference is only printed: no console has run them.
+              are compared with the native's of 27-12-2026 and a difference is only printed: no console has run them.
               PPAF after END, ENDI, a PC load and a step, and DSTA beside the levels and the DSP, are printed as the
               native gives them, to set beside the console's photo: not expected values.
-Version:      0.2.0
+Version:      0.2.1
 Created:      26-12-2026
-Modified:     26-12-2026
+Modified:     27-12-2026 (dsp in 3: work RAM-H read a long word at a time at add 4, cheviman/saturn-chevoz#353)
 Author:       Sebastian Toyos
 
 The expected lines. A long word of the patterns is A0iiB0ii, ii its index; FFFFFFFF is one nothing wrote.
@@ -42,7 +42,7 @@ EXPECTED = [
 	"dsp in 0: A000B000 A000B000 A000B000 A000B000 A000B000 FFFFFFFF FFFFFFFF FFFFFFFF",
 	"dsp in 1: A000B000 A001B001 A002B002 A003B003 A004B004 FFFFFFFF FFFFFFFF FFFFFFFF",
 	"dsp in 2: A000B000 A001B001 A002B002 A003B003 A004B004 FFFFFFFF FFFFFFFF FFFFFFFF",
-	"dsp in 3: A000B000 A002B002 A004B004 A006B006 A008B008 FFFFFFFF FFFFFFFF FFFFFFFF",
+	"dsp in 3: A000B000 A001B001 A002B002 A003B003 A004B004 FFFFFFFF FFFFFFFF FFFFFFFF",
 	"dsp in 4: A000B000 A001B001 A002B002 A003B003 A004B004 FFFFFFFF FFFFFFFF FFFFFFFF",
 	"dsp in 5: A000B000 A001B001 A002B002 A003B003 A000B000 FFFFFFFF FFFFFFFF FFFFFFFF",
 	"dsp in 6: A000B000 A000B000 A000B000 A000B000 A000B000 FFFFFFFF FFFFFFFF FFFFFFFF",
