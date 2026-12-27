@@ -10,6 +10,15 @@
 #ifndef _LIBNET_NETINET_TCP_H_
 #define _LIBNET_NETINET_TCP_H_
 
+/// @file
+/// @brief POSIX's options of TCP.
+
+/// @addtogroup NET
+/// @{
+
+/// @brief Not 0: what is sent leaves at once, however small. A game that sends its buttons each frame wants it.
 #define TCP_NODELAY	1
+
+/// @}
 
 #endif /* !_LIBNET_NETINET_TCP_H_ */
