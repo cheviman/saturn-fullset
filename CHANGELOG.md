@@ -17,6 +17,12 @@ project by itself, and only lists the other entries of Changed and Removed.
   `vdp2_split_end()` are for that line and the ones under it: other palettes, scroll, colour offset or screens shown, for
   water or a status bar. The split is part of the frame: it shows with its picture, stays in every field of it, and is gone
   in a frame that asks for none. Up to four in a frame. `samples/split` shows it, and the 2D layer's guide has its limits.
+- **`janus run --backup-keep`** (cheviman/saturn-chevoz#358): the emulator's backup memory images are loaded and never
+  written, so the next run starts from the same memories.
+- **libjanus: `mm/mm_layout.h`, the heaps' layout as a versioned contract** (cheviman/saturn-chevoz#263), for the
+  native emulator to show a program's heaps at no cost to the program: where each heap's handle is, how its blocks lie,
+  and which functions allocate. `sdk/tests/mm_layout` checks it against `tlsf.c`; `sdk/tests/heaps_probe` is the disc
+  the emulator's figures are checked on.
 - **libcodec: sound effects kept as QOA** (`codec/qoa_pool.h`, #1096). Effects stay in work RAM or in a cartridge, a fifth of
   their samples, and `codec_qoa_pool_play()` decodes them into a pool of sound RAM as they play; one that is still there
   plays again with nothing to decode. Several start at the same sample, a slot that gets ahead finds silence and never an
@@ -74,8 +80,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libnet: rollback** (`net/rollback.h`, #47): each console plays every frame at once with the other player's buttons
   guessed, and plays it again when the guess was wrong. The sample is `samples/net_pong`.
 - **libnet: PPP** (`net_ppp_open()`, #47) over a line whose modem has already called. The password goes with CHAP;
-  PAP, which sends it in clear, only with `allow_pap`. Run on the PC only: Janus has no driver for
-  the NetLink's modem yet.
+  PAP, which sends it in clear, only with `allow_pap`. Not run on a console yet.
+- **libnet: the NetLink's modem** (`net_modem_open()`, `net_modem_dial()`, `net_modem_answer()`, `net_modem_hangup()`,
+  cheviman/saturn-chevoz#355): the line of `net_ppp_open()`, from public third-party sources. A `net_serial_t` can say its
+  other end has gone (`gone`), and PPP then ends at once. Run on the native emulator only, no console.
 - **satasset: several pictures into one tile set** (#1077): `satasset tile4|tile8 ... --map <name> <picture>`, and `MAPS <name> <picture>...`
   (with `MAP_LAYERS` and `MAP_LEVELS` for an editor's file) in `saturn_add_asset` and `saturn_asset_file`. Each picture gets its map,
   `<symbol>_<name>_map`, and the tiles they have in common are kept once. libgame2d takes them with `TILE_MAP_ASSET_NAMED`.
@@ -642,6 +650,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 - libgame2d, `FRAME_SYNC_FIELD`: a background colour that changes each frame goes with its frame. It was written over the
   colour on the screen, two frames early (#1104).
+- **libjanus: the CD block's settings wait for their own flag, and a WAIT is asked again** (cheviman/saturn-fullset#1107).
+  A setting sent before the one before was carried out came back as an error, and with the console's drive the first file
+  didn't open. The same for the reads of the table of contents and of the subcode, and for a copy or a move of sectors.
+- **`janus run --mcp [<project>]` names the project's folder to the emulator** (cheviman/saturn-chevoz#357). A server
+  started outside that folder took no file of it.
 - **`sh2eb-elf.cmake` refuses a CMake made for MSYS or Cygwin** (#1098), which Git Bash may find before the native one. It said that
   the toolchain wasn't there; now it names the CMake that is running and the one that is needed, and how the build folder is
   used again.

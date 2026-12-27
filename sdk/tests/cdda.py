@@ -9,9 +9,11 @@ Description:  Builds sdk/tests/cdda with a 4-second audio track of known samples
               status check returns 0 when the CD block's reports carry the repeat count in CR1's low byte (#236);
               and the track goes on after a data read from where it was, then repeats whole (#1092).
               The discs run in threads, each in its own folder, and print in their order (#612).
-Version:      0.5.0
+Version:      0.6.0
 Created:      23-11-2026
-Modified:     27-12-2026 (0.5.0: the track taken up where a read left it, #1092),
+Modified:     27-12-2026 (0.6.0: after a play's end or a read the drive is in PAUSE and then, once the standby time the
+              program asked for has passed, in STANDBY, cheviman/saturn-chevoz#208; 0.5.0: the track taken up where a
+              read left it, #1092),
               24-12-2026 (0.4.0: the audio placed by the fields the program counts, for a read blocks its loop; each
               control fails for its own reason, #1032),
               16-12-2026 (0.3.1: frames counted from power on with the console drive's boot, #832),
@@ -109,11 +111,25 @@ PHASE_DONE = 0x00D0D0D0
 NONE = 0xFFFFFFFF
 
 # The CD block's status codes (cd-block/cmd.h).
+CD_STATUS_BUSY = 0x00
 CD_STATUS_PAUSE = 0x01
 CD_STATUS_STANDBY = 0x02
 CD_STATUS_PLAY = 0x03
+CD_STATUS_SEEK = 0x04
 STATUS_SHIFT = 24
 FAD_MASK = 0xFFFFFF
+
+# The standby time the program asks for: cd_block_init() sends Initialize CD System with 2 in CR2, seconds (#208). A
+# drive that has been in PAUSE that long stops, STANDBY, after one report with status 0 (spec/cdblock/interface.md,
+# 0x04: 2.007 s after the command with 2). That figure is the bench's, the CD block's firmware on a model of its board;
+# //? the console's (cheviman/saturn-chevoz#208). The status is read once a frame, so STANDBY may show a frame under
+# the time, and has to show by two frames over it.
+STANDBY_SECONDS = 2
+STANDBY_EARLIEST_FRAMES = 1
+STANDBY_LATEST_FRAMES = 2
+# Where a play or a read ends, the drive gives one or two reports with status 0 and then PAUSE (spec/cdblock/play.md,
+# 0x10, "End of the play"; the bench's too, //? the console's).
+END_REPORTS_MAX = 2
 
 # main.c's frames (loop frames), the commands each test sends and the level commands it queues.
 FRAME_PLAY = 10
@@ -237,6 +253,51 @@ def frames_with(frames, status):
 	return [i for i, f in enumerate(frames) if f and f[0] == status]
 
 
+def pause_start(frames, first):
+	"""The loop frame of the PAUSE that a play or a read ended at loop frame `first` comes to, or None: at most
+	END_REPORTS_MAX frames with status 0 before it, and nothing else."""
+	for i in range(first, min(first + END_REPORTS_MAX + 1, FRAMES_MAX)):
+		if not frames[i] or frames[i][0] not in (CD_STATUS_BUSY, CD_STATUS_PAUSE):
+			return None
+		if frames[i][0] == CD_STATUS_PAUSE:
+			return i
+	return None
+
+
+def pause_after_plays(frames):
+	"""pause_start() from the frame after the last PLAY."""
+	plays = frames_with(frames, CD_STATUS_PLAY)
+	return pause_start(frames, plays[-1] + 1) if plays else None
+
+
+def rest_fault(frames, fields, first):
+	"""What is wrong with the statuses from loop frame `first`, a PAUSE nothing interrupts, or None: PAUSE until
+	STANDBY_SECONDS have passed, then STANDBY for good, which a run that goes on long enough has to show."""
+	reached = [i for i in range(first, FRAMES_MAX) if fields[i] != NONE]
+	earliest = STANDBY_SECONDS * FRAMES_PER_SECOND - STANDBY_EARLIEST_FRAMES
+	latest = STANDBY_SECONDS * FRAMES_PER_SECOND + STANDBY_LATEST_FRAMES
+	standby = False
+	for k, i in enumerate(reached):
+		if not frames[i]:
+			return f"no status in loop frame {i}"
+		status, waited = frames[i][0], fields[i] - fields[first]
+		if status == CD_STATUS_STANDBY:
+			if waited < earliest:
+				return (f"STANDBY {waited / FRAMES_PER_SECOND:.2f} s after the pause began, before its "
+					f"{STANDBY_SECONDS} s")
+			standby = True
+		elif standby:
+			return f"status {status:#x} in loop frame {i}, after STANDBY"
+		elif (status == CD_STATUS_BUSY and waited >= earliest and k + 1 < len(reached) and frames[reached[k + 1]]
+				and frames[reached[k + 1]][0] == CD_STATUS_STANDBY):
+			continue	# the one report with status 0 on the way there
+		elif status != CD_STATUS_PAUSE:
+			return f"status {status:#x} in loop frame {i}, neither PAUSE nor STANDBY"
+		elif waited >= latest:
+			return f"still PAUSE {waited / FRAMES_PER_SECOND:.2f} s after the pause began, not STANDBY"
+	return None
+
+
 def check(test, left, right, results, ctx):
 	"""(failures, info) for one disc's run: its results and its audio against the track and the image."""
 	failures = []
@@ -333,9 +394,11 @@ def check(test, left, right, results, ctx):
 		if abs(len(plays) - track_fads) > 2:
 			fail(f"PLAY on {len(plays)} frames, not the track's {track_fads:.1f}")
 		if plays:
-			after = frames[plays[-1] + 1:]
-			if not after or any(f is None or f[0] != CD_STATUS_PAUSE for f in after[2:]):
+			paused = pause_after_plays(frames)
+			if paused is None:
 				fail("the drive doesn't pause after the track")
+			elif fault := rest_fault(frames, fields, paused):
+				fail(f"after the track: {fault}")
 			start_fad, end_fad = ctx["track_fad"], ctx["track_fad"] + TRACK_SECTORS
 			first, last = frames[plays[0]][1], frames[plays[-1]][1]
 			info["fads"] = (first, last, start_fad, end_fad)
@@ -372,6 +435,11 @@ def check(test, left, right, results, ctx):
 					fail(f"the {side[6:]} gain varies in the repeat")
 		if abs(len(plays) - 2 * track_fads) > 2 + REPEAT_GAP_MAX:
 			fail(f"PLAY on {len(plays)} frames, not about the two passes' {2 * track_fads:.1f}")
+		paused = pause_after_plays(frames)
+		if paused is None:
+			fail("the drive doesn't pause after the repeat")
+		elif fault := rest_fault(frames, fields, paused):
+			fail(f"after the repeat: {fault}")
 
 	if test == 3:
 		if len(segs) != 2:
@@ -410,9 +478,12 @@ def check(test, left, right, results, ctx):
 			if segs[2]["track_start"] != 0:
 				fail(f"the third pass starts at the track's sample {segs[2]['track_start']}, not 0")
 			ends_at(segs[2], FRAME_PAUSE_THIRD, "the third pass")
-		paused = [f for f in frames[FRAME_PAUSE_THIRD + STOP_MAX:] if f]
-		if not paused or any(f[0] != CD_STATUS_PAUSE for f in paused):
+		paused = next((i for i in range(FRAME_PAUSE_THIRD, FRAME_PAUSE_THIRD + STOP_MAX + 1)
+			if frames[i] and frames[i][0] == CD_STATUS_PAUSE), None)
+		if paused is None:
 			fail("the drive isn't in PAUSE after the pause")
+		elif fault := rest_fault(frames, fields, paused):
+			fail(f"after the pause: {fault}")
 
 	if test in (PLACE_TEST, RESTART_TEST, PLACE_LATE_TEST):
 		repeat_frame = results[RES_REPEAT_FRAME]
@@ -445,9 +516,11 @@ def check(test, left, right, results, ctx):
 				fail(f"the repeat starts {gap:.1f} frames after the track's end")
 		if results[RES_READ_RET] != 0:
 			fail(f"cd_block_sector_read() returned {results[RES_READ_RET]:#x}")
-		last = [f for f in frames if f][-1:]
-		if not last or last[0][0] != CD_STATUS_PAUSE:
-			fail(f"the drive isn't in PAUSE after the repeat: {last}")
+		paused = pause_after_plays(frames)
+		if paused is None:
+			fail("the drive isn't in PAUSE after the repeat")
+		elif fault := rest_fault(frames, fields, paused):
+			fail(f"after the repeat: {fault}")
 
 	if test == 4:
 		if len(segs) != 1:
@@ -473,8 +546,11 @@ def check(test, left, right, results, ctx):
 		while ending < min(READ_END_PLAY_MAX, len(after)) and after[ending] == (CD_STATUS_PLAY, READ_END_FAD):
 			ending += 1
 		info["play_at_read_end"] = ending
-		if not after or any(f[0] != CD_STATUS_PAUSE for f in after[ending:]):
+		rest = pause_start(frames, FRAME_READ + 1 + ending)
+		if rest is None:
 			fail(f"after the read the status isn't PAUSE throughout: {info['status_after_read']}")
+		elif fault := rest_fault(frames, fields, rest):
+			fail(f"after the read the status isn't PAUSE throughout: {fault}")
 		if any(f[0] == CD_STATUS_PLAY and f[1] >= ctx["track_fad"] for f in after):
 			fail("the track comes back after the read")
 
@@ -497,6 +573,32 @@ def checker_controls(runs, ctx):
 				check(1, runs[5][0], runs[5][1], results, ctx)[0]))
 		if 2 in runs:
 			controls.append(("test 1's audio as the repeat", "1 stretches of the track", check(2, left, right, runs[2][2], ctx)[0]))
+	if 1 in runs:
+		left, right, results = runs[1]
+		fields = results[RES_FIELDS_BASE:RES_FIELDS_BASE + FRAMES_MAX]
+		paused = pause_after_plays(status_frames(results))
+		if paused is None:
+			controls.append(("the standby controls: test 1's run has a PAUSE after the track", "PAUSE", []))
+		else:
+			def altered(status_of):
+				r = list(results)
+				for i in range(paused + 1, FRAMES_MAX):
+					if fields[i] != NONE:
+						status = status_of(i, fields[i] - fields[paused])
+						if status is not None:
+							r[RES_FRAMES_BASE + i] = status << STATUS_SHIFT
+				return check(1, left, right, r, ctx)[0]
+			early = (STANDBY_SECONDS - 1) * FRAMES_PER_SECOND
+			controls.append(("test 1 with STANDBY a second before its time", f"before its {STANDBY_SECONDS} s",
+				altered(lambda i, waited: CD_STATUS_STANDBY if waited >= early else None)))
+			controls.append(("test 1 with a SEEK while the drive rests", "neither PAUSE nor STANDBY",
+				altered(lambda i, waited: CD_STATUS_SEEK if i == paused + 30 else None)))
+			end = frames_with(status_frames(results), CD_STATUS_PLAY)[-1] + 1
+			r = list(results)
+			r[RES_FRAMES_BASE + end] = CD_STATUS_SEEK << STATUS_SHIFT
+			controls.append(("test 1 with a SEEK where the track ends", "doesn't pause after the track",
+				check(1, left, right, r, ctx)[0]))
+			controls.append(("test 1 with no STANDBY", "not STANDBY", altered(lambda i, waited: CD_STATUS_PAUSE)))
 	if 2 in runs and 1 in runs:
 		controls.append(("the repeat's audio as test 1", "2 stretches of the track", check(1, runs[2][0], runs[2][1], runs[1][2], ctx)[0]))
 	if 4 in runs and 1 in runs:

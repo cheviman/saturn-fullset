@@ -4,9 +4,12 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.5
+Version:      0.10.1
 Created:      13-12-2026
-Modified:     27-12-2026 (0.9.5: notices.py, #1095);
+Modified:     27-12-2026 (0.10.1: cd_settings.py, cheviman/saturn-fullset#1107);
+              27-12-2026 (0.10.0: --boot-rom, the frame checks, pong's recording among them, and its moved control on
+              chevoz's own boot ROM, with no console BIOS, cheviman/saturn-chevoz#335 and #261);
+              27-12-2026 (0.9.5: notices.py, #1095);
               27-12-2026 (0.9.4: host_cmake.py, #1098);
               26-12-2026 (0.9.3: release.py, #440);
               24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
@@ -25,16 +28,21 @@ Author:       Sebastian Toyos
 
     python3 sdk/tests/ci_checks.py [--build DIR] [--cc NAME] [--bios-dir DIR] [--emulator PATH]
                                    [--install DIR] [--only REGEX] [--timeout SECONDS] [--not-run NAME=REASON]
-                                   [--cmake NAME] [--jobs N] [--ctest-root DIR] [--frame-report DIR]
+                                   [--cmake NAME] [--jobs N] [--ctest-root DIR] [--frame-report DIR] [--boot-rom FILE]
 
     python3 sdk/tests/ci_checks.py --bios-dir ~/bios
     python3 sdk/tests/ci_checks.py --only sgl_system --timeout 600
     python3 sdk/tests/ci_checks.py --only "^frame " --bios-dir ~/bios
+    python3 sdk/tests/ci_checks.py --only "^frame |control moved" --boot-rom build/emu/chevoz-bootrom.bin
     python3 sdk/tests/ci_checks.py --only "^ctest " --cmake "C:/Program Files/CMake/bin/cmake.exe"
 
 The BIOS checks boot the disc on the native emulator and need the BIOS files, which are never uploaded to GitHub
 (not in the repository, artifacts or caches): without --bios-dir they are listed as NOT RUN with the reason
-NO_BIOS. janus check on a new project (#658) also needs a Janus installed for this machine, --install's; CI's
+NO_BIOS. --boot-rom is chevoz's own boot ROM for the checks (chevoz-bootrom.bin, built beside its headless): the
+frame checks and the moved control of pong's recording, and they alone, run on it, so they need no BIOS (GitHub's
+runners, frames.yml); the console's BIOS stays the judge of everything else. A recording counts frames from power on:
+pong's match starts with a press at frame 1080, long after either has started the program, so one recording and its
+hashes serve both. janus check on a new project (#658) also needs a Janus installed for this machine, --install's; CI's
 packages are checked without a BIOS (package.yml), so this is the one run on each of the three systems by hand or by
 the join (#876). --not-run names the extra checks the workflow passes with its own reason. The documentation's check (#44,
 sdk/docs/build.py) needs Doxygen: $JANUS_DOXYGEN or doxygen on PATH (the workflow installs 1.18.0). The
@@ -85,7 +93,7 @@ SGL_MATH_KNOWN = {"slInversMatrix", "slLookAt#3", "slLookAt#4", "slInversMatrix#
 class Check:
 	"""One check of the list: what to run, and how its exit code and output are judged."""
 
-	def __init__(self, name, argv, judge=None, needs_bios=False, needs_install=False, steps=None):
+	def __init__(self, name, argv, judge=None, needs_bios=False, needs_install=False, steps=None, boot_rom=False):
 		self.name = name
 		# What runs, in order, each a (step's name, argv) until one fails: most checks are one.
 		self.steps = steps if steps is not None else [(None, argv)]
@@ -94,10 +102,12 @@ class Check:
 		self.judge = judge if judge is not None else (lambda code, out: code == 0)
 		self.needs_bios = needs_bios
 		self.needs_install = needs_install
+		# A check that --boot-rom serves in the place of a BIOS.
+		self.boot_rom = boot_rom
 
 	def not_run(self, args):
 		"""Why this check can't run with those options, or None."""
-		if self.needs_bios and args.bios_dir is None:
+		if self.needs_bios and args.bios_dir is None and not (self.boot_rom and args.boot_rom):
 			return NO_BIOS
 		if self.needs_install and args.install is None:
 			return NO_INSTALL
@@ -162,17 +172,19 @@ FRAME_PREFIX = "frame "
 
 def frame_checks(args):
 	"""One check a sample's frame, whose report is its folder of --frame-report when it fails."""
+	ini = str(frames_ini(args))
 	return [Check(f"{FRAME_PREFIX}{name}", [PY, "sdk/tests/framecheck.py",
 		f"{args.build}/sdk/samples/{name}/{name}.cue", f"sdk/samples/{expected}",
-		str(ROOT / args.build / "ci-logs" / f"frame_{name}.png"), "--config", str(emulator_ini(args)),
-		"--report", str(frame_report(args) / name), "--report-name", name, *more], needs_bios=True)
+		str(ROOT / args.build / "ci-logs" / f"frame_{name}.png"), "--config", ini,
+		"--report", str(frame_report(args) / name), "--report-name", name, *more], needs_bios=True, boot_rom=True)
 		for name, expected, more in FRAMES] + [
 		# cheviman/saturn-chevoz#261's test of a recording, with a sample's report when a frame of it changes (#1002).
 		Check(f"{FRAME_PREFIX}pong_replay", [PY, "sdk/tests/replay_check.py",
 			f"{args.build}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
-			"sdk/tests/game2d/pong_replay.hashes", "--config", str(emulator_ini(args)),
+			"sdk/tests/game2d/pong_replay.hashes", "--config", ini,
 			"--out", str(ROOT / args.build / "ci-logs" / "pong_replay"),
-			"--report", str(frame_report(args) / "pong_replay"), "--report-name", "pong_replay"], needs_bios=True)]
+			"--report", str(frame_report(args) / "pong_replay"), "--report-name", "pong_replay"], needs_bios=True,
+			boot_rom=True)]
 
 
 def frame_report(args):
@@ -283,6 +295,7 @@ def checks(args):
 			[PY, "sdk/tests/sgl_system.py", f"{B}/sdk", "--control", "word"] + emu,
 			judge=lambda code, out: code == 1 and "FAIL 1 parts" in out and "CMDXA" in out,
 			needs_bios=True),
+		Check("cd_settings (#1107)", [PY, "sdk/tests/cd_settings.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("sgl_events (#16)", [PY, "sdk/tests/sgl_events.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("sgl_math (#256)", [PY, "sdk/tests/sgl_math.py", f"{B}/sdk"] + emu,
 			judge=lambda code, out: code == 1 and "FAIL 7 of 30" in out and
@@ -296,7 +309,9 @@ def checks(args):
 			"--replay", "sdk/tests/game2d/pong_replay.jsonl"] + emu, needs_bios=True),
 		Check("replay_check pong --control moved (saturn-chevoz#261)", [PY, "sdk/tests/replay_check.py",
 			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay_moved.jsonl",
-			"sdk/tests/game2d/pong_replay.hashes", "--expect-fail", "frame 1084:"] + emu, needs_bios=True),
+			"sdk/tests/game2d/pong_replay.hashes", "--expect-fail", "frame 1084:"]
+			+ (["--config", str(frames_ini(args)), "--out", str(ROOT / B / "ci-logs" / "pong_moved")] if args.boot_rom
+				else emu), needs_bios=True, boot_rom=True),
 		# #1002: one dot of one frame's expected picture moved: the report is of that dot.
 		Check("replay_check pong --control-dot (#1002)", [PY, "sdk/tests/replay_check.py",
 			f"{B}/sdk/samples/pong/pong.cue", "sdk/tests/game2d/pong_replay.jsonl",
@@ -317,6 +332,11 @@ def checks(args):
 		Check("ctest_control (#979)", [PY, "sdk/tests/ci_checks.py", "--ctest-control", "--build", B, "--cmake",
 			args.cmake]),
 	] + frame_checks(args) + ctest_checks(args)
+
+
+def frames_ini(args):
+	"""The emulator.ini of the frame checks: emulator_ini's, or, with --boot-rom, one whose BIOS is that file."""
+	return ROOT / args.build / "ci-logs" / "boot-rom.ini" if args.boot_rom else emulator_ini(args)
 
 
 def emulator_ini(args):
@@ -392,6 +412,8 @@ def main():
 	parser.add_argument("--bios-dir", default=os.environ.get("JANUS_BIOS_DIR") or None,
 		help="a folder with the BIOS files; only when given, here or in JANUS_BIOS_DIR, the BIOS checks run")
 	parser.add_argument("--emulator", help="the native emulator (default <build>/emu/chevoz_headless)")
+	parser.add_argument("--boot-rom", metavar="FILE", help="chevoz's own boot ROM for the checks: the frame checks boot "
+		"on it, with no console BIOS")
 	parser.add_argument("--install", help="an installed Janus of this machine; only when given, janus_check runs (#876)")
 	parser.add_argument("--only", help="run only the checks whose name matches this regex")
 	parser.add_argument("--timeout", type=int, default=7200, help="seconds per check (default 7200)")
@@ -429,6 +451,12 @@ def main():
 	if args.bios_dir is not None:
 		emulator_ini(args).write_text("[emulator]\nuse = native\nnative = %s\n[bios]\ndefault = us\ndir = %s\n" % (
 			Path(args.emulator).resolve().as_posix(), Path(args.bios_dir).resolve().as_posix()), encoding="utf-8")
+	if args.boot_rom:
+		if not Path(args.boot_rom).is_file():
+			print(f"ci_checks: --boot-rom {args.boot_rom}: no such file")
+			return 2
+		frames_ini(args).write_text("[emulator]\nuse = native\nnative = %s\n[bios]\ndefault = %s\n" % (
+			Path(args.emulator).resolve().as_posix(), Path(args.boot_rom).resolve().as_posix()), encoding="utf-8")
 
 	# An earlier run's pictures say nothing of this one.
 	shutil.rmtree(frame_report(args), ignore_errors=True)

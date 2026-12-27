@@ -3,9 +3,9 @@
  *    Description:  The bus timing disc (#117): what it measures, the kernels' states by the SH7604 manual, the areas,
  *                  the cases and where it leaves the ticks. The one source for main.c, loops.sx and
  *                  sdk/tests/bus_timing.py, which reads it.
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      27-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The question (#117): what an SH-2's access to each area costs, which the manuals don't give whole. The SH7604
@@ -49,12 +49,26 @@
 // native with them (#323).
 #define BT_K_NOPS_CT		9	// BT_K_NOPS from the cache-through partition
 #define BT_K_WRITE_L_CT		10	// BT_K_WRITE_L from the cache-through partition
-#define BT_KERNELS		11
+// 0.3.0. Writes that take their value from R6 (the third argument), for registers that must not get a leftover of R0:
+// back to back, and one write and then 15 or 48 NOPs (cheviman/saturn-chevoz#186, #187, #192).
+#define BT_K_REG_WW		11	// 8 MOV.W R6,@R5
+#define BT_K_REG_WL		12	// 8 MOV.L R6,@R5
+#define BT_K_REG_WW_S15		13
+#define BT_K_REG_WW_S48		14
+#define BT_K_REG_WL_S15		15
+#define BT_K_REG_WL_S48		16
+// A longword write and then 48 NOPs: past the longest hold the native has (34.30, sound RAM), so the bus is free
+// again at the next write and the figure carries none of the hold (cheviman/saturn-chevoz#193).
+#define BT_K_WRITE_L_S48	17
+// BT_K_NOPS again, copied to low work RAM and run there with the cache off (cheviman/saturn-chevoz#189).
+#define BT_K_NOPS_COPY		18
+#define BT_KERNELS		19
 
 #define BT_FRAME_STATES		4	// DT 1 + BF/S 2 + NOP 1
 #define BT_K_ACCESSES		8	// the accesses of every kernel but the spaced write
 #define BT_K_SPACED_ACCESSES	1
 #define BT_K_SPACED_NOPS	15
+#define BT_K_SPACED48_NOPS	48
 #define BT_K_STRIDE		16	// SH7604 manual 8.1: a cache line is 16 bytes
 #define BT_K_STRIDE_ADD_STATES	1	// ADD #imm,Rn, table 2.13
 
@@ -91,7 +105,33 @@
 // invalidates the buffer's line in this CPU's cache and is what cpu_cache_area_purge does a line (#323). Its cases
 // and NOPS_CT run after #228's (the display doesn't touch them: high work RAM, and the purge reaches no bus).
 #define BT_AREA_PURGE		18
-#define BT_AREAS		19
+// 0.3.0 (cheviman/saturn-chevoz#186, #187, #188, #189, #192, #193). Registers that a write leaves as they were or
+// that nothing uses while the disc runs: the CD block's HIRQ written 0xFFFF (a 0 bit clears, a 1 leaves it); the SCSP's
+// slot 31 LEA, the slot never keyed on and the 68000 off; VDP1's EWDR; VDP2's colour offset B blue, no screen using
+// offset B; the SCU's T0C, its timer off.
+#define BT_AREA_CD_HIRQ		19	// 0x25890008
+#define BT_AREA_CD_DATA		20	// 0x25818000, the data port, read with no transfer set up
+#define BT_AREA_SCSP_REG	21	// 0x25B003E6
+#define BT_AREA_VDP1_EWDR	22	// 0x25D00006
+#define BT_AREA_VDP2_COBB	23	// 0x25F8011E
+#define BT_AREA_SCU_T0C		24	// 0x25FE0090
+#define BT_AREA_BACKUP		25	// 0x20180001: backup RAM's odd bytes hold the data. READ ONLY: the user's saves.
+#define BT_AREA_BACKUP_WORD	26	// 0x20180000, read only
+#define BT_AREA_LWRAM_SWEEP	27	// BT_LWRAM_SWEEP_BASE through the cache, a line each read
+#define BT_AREA_LWRAM_CACHE_OFF	28	// the NOPs run from BT_ADDR_LWRAM_CODE with the cache off
+#define BT_AREAS		29
+
+#define BT_ADDR_CD_HIRQ		0x25890008UL
+#define BT_ADDR_CD_DATA		0x25818000UL
+#define BT_ADDR_SCSP_LEA31	0x25B003E6UL
+#define BT_ADDR_VDP1_EWDR	0x25D00006UL
+#define BT_ADDR_VDP2_COBB	0x25F8011EUL
+#define BT_ADDR_SCU_T0C		0x25FE0090UL
+#define BT_ADDR_BACKUP_B	0x20180001UL
+#define BT_ADDR_BACKUP_W	0x20180000UL
+#define BT_LWRAM_SWEEP_BASE	0x00280000UL
+#define BT_ADDR_LWRAM_CODE	0x202E0000UL
+#define BT_LWRAM_CODE_BYTES	64
 
 #define BT_ADDR_LWRAM		0x202F0000UL
 #define BT_ADDR_VDP1_VRAM	0x25C7F000UL
@@ -177,7 +217,33 @@
 	X(VDP2_VRAM_CPU_WL,	BT_AREA_VDP2_VRAM_CPU,	BT_K_WRITE_L) \
 	X(NOPS_CT,		BT_AREA_HWRAM,		BT_K_NOPS_CT) \
 	X(PURGE_WL,		BT_AREA_PURGE,		BT_K_WRITE_L) \
-	X(PURGE_WL_CT,		BT_AREA_PURGE,		BT_K_WRITE_L_CT)
+	X(PURGE_WL_CT,		BT_AREA_PURGE,		BT_K_WRITE_L_CT) \
+	X(HW_WL48,	BT_AREA_HWRAM,		BT_K_WRITE_L_S48) \
+	X(V1VRAM_WL48,		BT_AREA_VDP1_VRAM,	BT_K_WRITE_L_S48) \
+	X(V2VRAM_WL48,		BT_AREA_VDP2_VRAM,	BT_K_WRITE_L_S48) \
+	X(SNDRAM_WL48,		BT_AREA_SOUND_RAM,	BT_K_WRITE_L_S48) \
+	X(V1REG_WW,		BT_AREA_VDP1_EWDR,	BT_K_REG_WW) \
+	X(V1REG_WW15,		BT_AREA_VDP1_EWDR,	BT_K_REG_WW_S15) \
+	X(V1REG_WW48,		BT_AREA_VDP1_EWDR,	BT_K_REG_WW_S48) \
+	X(V2REG_WW,		BT_AREA_VDP2_COBB,	BT_K_REG_WW) \
+	X(V2REG_WW15,		BT_AREA_VDP2_COBB,	BT_K_REG_WW_S15) \
+	X(V2REG_WW48,		BT_AREA_VDP2_COBB,	BT_K_REG_WW_S48) \
+	X(SCUREG_WL,		BT_AREA_SCU_T0C,	BT_K_REG_WL) \
+	X(SCUREG_WL15,		BT_AREA_SCU_T0C,	BT_K_REG_WL_S15) \
+	X(SCUREG_WL48,		BT_AREA_SCU_T0C,	BT_K_REG_WL_S48) \
+	X(SCSP_RW,		BT_AREA_SCSP_REG,	BT_K_READ_W) \
+	X(SCSP_WW,		BT_AREA_SCSP_REG,	BT_K_REG_WW) \
+	X(SCSP_WW15,		BT_AREA_SCSP_REG,	BT_K_REG_WW_S15) \
+	X(SCSP_WW48,		BT_AREA_SCSP_REG,	BT_K_REG_WW_S48) \
+	X(BACKUP_RB,		BT_AREA_BACKUP,		BT_K_READ_B) \
+	X(BACKUP_RW,		BT_AREA_BACKUP_WORD,	BT_K_READ_W) \
+	X(LWRAM_SWEEP,		BT_AREA_LWRAM_SWEEP,	BT_K_READ_L_STRIDE) \
+	X(LW_NOPS_COFF,		BT_AREA_LWRAM_CACHE_OFF, BT_K_NOPS_COPY) \
+	X(CDHIRQ_RW,		BT_AREA_CD_HIRQ,	BT_K_READ_W) \
+	X(CDHIRQ_WW,		BT_AREA_CD_HIRQ,	BT_K_REG_WW) \
+	X(CDHIRQ_WW15,		BT_AREA_CD_HIRQ,	BT_K_REG_WW_S15) \
+	X(CDHIRQ_WW48,		BT_AREA_CD_HIRQ,	BT_K_REG_WW_S48) \
+	X(CDDATA_RL,		BT_AREA_CD_DATA,	BT_K_READ_L)
 
 #ifndef __ASSEMBLER__
 #define BT_ENUM(name, area, kernel)	BT_CASE_##name,
@@ -187,6 +253,33 @@ enum { BT_CASES(BT_ENUM) BT_CASE_COUNT };
 
 // N: the sweep's 2N must stay inside its 64 KB, and the slowest case's 2N under the FRT's wraps cpu_perf counts.
 #define BT_ITERATIONS		256
+
+// ---------- SCU DMA (cheviman/saturn-chevoz#190, #210) ----------
+// The master starts a level (software start) and runs a loop from its cache, a flag read and an add a round, until
+// the level's end interrupt sets the flag; the FRT times the D_EN write to the loop's end (bt_dma_run). The flag
+// through the cache: the loop uses no bus, so the time is the transfer's own, and the start, the interrupt's way in
+// and the handler, which every case pays alike. The flag through the cache-through partition: each round goes to the
+// C-bus, so the rounds done in the time say how long the master was held off it. Each case runs three times.
+// X(name, level, source, destination): BTD_HW is work RAM-H, BTD_A the A-bus (CS0, read only), the rest B-bus.
+#define BTD_HW			0
+#define BTD_A			1
+#define BTD_SND			2
+#define BTD_V1			3
+#define BTD_V2			4
+#define BTD_DIRECT(X, l) \
+	X(l, BTD_HW, BTD_SND) X(l, BTD_HW, BTD_V1) X(l, BTD_HW, BTD_V2) \
+	X(l, BTD_A, BTD_SND) X(l, BTD_A, BTD_V1) X(l, BTD_A, BTD_V2) X(l, BTD_A, BTD_HW)
+#define BTD_CASES(X)		BTD_DIRECT(X, 0) BTD_DIRECT(X, 1) BTD_DIRECT(X, 2)
+#define BTD_ROWS		21
+// After them, level 0 indirect: the same source and destination pairs, a table of 4 entries of a quarter each.
+#define BTD_INDIRECT_ROWS	7
+#define BTD_ALL_ROWS		(BTD_ROWS + BTD_INDIRECT_ROWS)
+#define BTD_SIZES		4	// 4, 16, 64 and 1024 bytes
+#define BTD_RUNS		3
+#define BTD_ENTRIES		4
+#define BTD_A_SOURCE		0x22400000UL	/* CS0; only read */
+#define BTD_FREE_ROUNDS		2000		// the loop with no DMA: the free rate, and the no-start control
+#define BTD_LIMIT		0x8000		// rounds before a case is given up
 
 // ---------- Both SH-2 at once ----------
 // A pair runs a victim's kernel N and 2N times, as above, while the other CPU runs the aggressor's kernel on its own
@@ -205,7 +298,24 @@ enum { BT_CASES(BT_ENUM) BT_CASE_COUNT };
 	X(M_HWRAM_RL_S_NOPS,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS) \
 	X(S_NOPS_CT,		BT_SLAVE,	BT_AREA_HWRAM,	BT_K_NOPS_CT,	BT_AREA_HWRAM,	BT_K_NOPS) \
 	X(M_HWRAM_RL_S_NOPS_CT,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_NOPS_CT) \
-	X(S_NOPS_CT_M_HWRAM_RL,	BT_SLAVE,	BT_AREA_HWRAM,	BT_K_NOPS_CT,	BT_AREA_HWRAM,	BT_K_READ_L)
+	X(S_NOPS_CT_M_HWRAM_RL,	BT_SLAVE,	BT_AREA_HWRAM,	BT_K_NOPS_CT,	BT_AREA_HWRAM,	BT_K_READ_L) \
+	X(M_HWRAM_RL_S_HWRAM_WL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_WRITE_L) \
+	X(M_HWRAM_WL_S_HWRAM_RL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_HWRAM,	BT_K_READ_L) \
+	X(M_HWRAM_WW_S_HWRAM_WW, BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_W,	BT_AREA_HWRAM,	BT_K_WRITE_W) \
+	X(M_HWRAM_WL_S_HWRAM_WB, BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_HWRAM,	BT_K_WRITE_B) \
+	X(M_HWRAM_WL_S_LWRAM_WL, BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_LWRAM,	BT_K_WRITE_L) \
+	X(M_HWRAM_WL_S_VDP2_WL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_VDP2_VRAM, BT_K_WRITE_L) \
+	X(M_HWRAM_WL_S_VDP2_RL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_WRITE_L,	BT_AREA_VDP2_VRAM, BT_K_READ_L) \
+	X(M_HWRAM_RL_S_VDP2_WL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_VDP2_VRAM, BT_K_WRITE_L) \
+	X(M_HWRAM_RL_S_VDP1_RL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_VDP1_VRAM, BT_K_READ_L) \
+	X(M_HWRAM_RL_S_VDP1_WL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_VDP1_VRAM, BT_K_WRITE_L) \
+	X(M_HWRAM_RL_S_SND_RL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_SOUND_RAM, BT_K_READ_L) \
+	X(M_HWRAM_RL_S_SND_WL,	BT_MASTER,	BT_AREA_HWRAM,	BT_K_READ_L,	BT_AREA_SOUND_RAM, BT_K_WRITE_L) \
+	X(M_VDP2_RL_S_HWRAM_RL,	BT_MASTER,	BT_AREA_VDP2_VRAM, BT_K_READ_L,	BT_AREA_HWRAM,	BT_K_READ_L) \
+	X(M_VDP2_WL_S_VDP2_WL,	BT_MASTER,	BT_AREA_VDP2_VRAM, BT_K_WRITE_L, BT_AREA_VDP2_VRAM, BT_K_WRITE_L) \
+	X(M_VDP2_RL_S_VDP1_RL,	BT_MASTER,	BT_AREA_VDP2_VRAM, BT_K_READ_L,	BT_AREA_VDP1_VRAM, BT_K_READ_L)
+// The pairs the console has figures for: page 3 shows them, the rest have their own page.
+#define BT_DUAL_FIRST		10
 
 #ifndef __ASSEMBLER__
 #define BT_DUAL_ENUM(name, victim, varea, vkernel, aarea, akernel)	BT_DUAL_##name,
@@ -247,6 +357,7 @@ enum { BT_DUAL(BT_DUAL_ENUM) BT_DUAL_COUNT };
 //	BT_W_BSC + 6c + r		CPU c's (master 0, slave 1) BSC register r, in BT_BSC_* order
 //	BT_W_CCR + c			CPU c's CCR
 //	BT_W_DONE			BT_DONE, written last
+// The DMA cases are on the screen and on stdout only.
 #define BT_RECORD_OFFSET	0x5C000
 #define BT_W_TICKS		0
 #define BT_W_DUAL		(BT_W_TICKS + 2 * BT_CASE_COUNT)

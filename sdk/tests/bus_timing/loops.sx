@@ -2,9 +2,9 @@
  *    Name:         loops.sx
  *    Description:  The bus timing disc's kernels (#117): a fixed frame around 8 accesses (or one, or NOPs), whose
  *                  states with no wait come from the SH7604 manual, so what an area adds is what is left.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -89,6 +89,50 @@ _\name:
 	add	#BT_K_STRIDE,r5
 	.endr
 	KERNEL_END
+
+	/* 0.3.0: the register writes, the value in R6 (main.c gives it per area), and the writes spaced 48 NOPs. */
+	.macro	SPACED name, op, reg, nops
+	KERNEL_BEGIN \name
+	\op	\reg,@r5
+	.rept	\nops
+	nop
+	.endr
+	KERNEL_END
+	.endm
+
+	KERNEL_BEGIN bt_kernel_reg_ww
+	.rept	BT_K_ACCESSES
+	mov.w	r6,@r5
+	.endr
+	KERNEL_END
+
+	KERNEL_BEGIN bt_kernel_reg_wl
+	.rept	BT_K_ACCESSES
+	mov.l	r6,@r5
+	.endr
+	KERNEL_END
+
+	SPACED	bt_kernel_reg_ww_s15, mov.w, r6, BT_K_SPACED_NOPS
+	SPACED	bt_kernel_reg_ww_s48, mov.w, r6, BT_K_SPACED48_NOPS
+	SPACED	bt_kernel_reg_wl_s15, mov.l, r6, BT_K_SPACED_NOPS
+	SPACED	bt_kernel_reg_wl_s48, mov.l, r6, BT_K_SPACED48_NOPS
+	SPACED	bt_kernel_write_l_s48, mov.l, r0, BT_K_SPACED48_NOPS
+
+	/* uint32_t bt_dma_run(volatile uint32_t *flag (R4), volatile uint32_t *den (R5), uint32_t value (R6),
+	 * uint32_t limit (R7)): writes value to D_EN and counts the rounds until the flag is not 0, or limit. */
+	.align	4
+	.global	_bt_dma_run
+_bt_dma_run:
+	mov	#0,r0
+	mov.l	r6,@r5
+1:	mov.l	@r4,r1
+	tst	r1,r1
+	add	#1,r0
+	bf	2f
+	cmp/hs	r7,r0
+	bf	1b
+2:	rts
+	nop
 
 	/* The NOPs and the longword writes again in .uncached.function, which janus.x places at the cache-through
 	 * address (A31-A29 = 001, SH7604 manual table 8.2, p.216), as __uncached_function's code is (#244): called there,

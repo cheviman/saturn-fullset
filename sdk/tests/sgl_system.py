@@ -4,9 +4,10 @@ Description:  libsgl's base state test on the native emulator (#18, #255): build
               build of the sdk, runs each disc with --dump, and compares the chips' state with the records
               spec/sgl/system.md gives for that mode, and with what the BIOS left (#269); of VDP1's command
               tables, the words slInitSystem writes and the ones it leaves (#319).
-Version:      0.16.1
+Version:      0.16.2
 Created:      28-11-2026
-Modified:     26-12-2026 (0.16.1: the function's start has room for where the code lands in the cache, #1060),
+Modified:     26-12-2026 (0.16.2: m704's interlaced field is 262.5 lines, cheviman/saturn-chevoz#334),
+              26-12-2026 (0.16.1: the function's start has room for where the code lands in the cache, #1060),
               25-12-2026 (0.16.0: slIntFunction's fields against the whole of records/intf.txt, #1045, #1000),
               24-12-2026 (0.15.0: how long after the V-blank-in slIntFunction's function starts, #1001),
               24-12-2026 (0.14.0: every SMPC write of a frame and of slInitSystem's call, and their control, #486),
@@ -90,11 +91,12 @@ control, --control smpc, writes DDR1 01 after the first mark and the BREAK (IREG
 the frames' line and the ports'.
 
 The field's length in the 352 family (#269): m224 and m704 also run with --audio to frame 1380 and to frame 1680, and
-the samples between the two, 300 fields after slInitSystem, must be as many in m704 as in m224, within a tenth of a
-field's. NTSC's field is the same time in both families when each runs on its own clock (the 320 mode's 26.8741 MHz
-and the 352 mode's 28.6364 MHz, ST-169-R1 Table 1.1; 449,204 and 478,660 cycles a field, measured on the console,
-sdk/tests/field_length, #197): 16.7151 ms both, half a sample apart over 300 fields. On the 320 mode's clock, which
-libsgl left before #269, each field of m704 lasted 6.6% longer, about 14,500 samples more over the 300. The totals
+the samples between the two, 300 fields after slInitSystem, must be in m704 as many as in m224 less half a line a
+field, within a tenth of a field's. A line is the same time in both families when each runs on its own clock (the 320
+mode's 26.8741 MHz and the 352 mode's 28.6364 MHz, ST-169-R1 Table 1.1), and TV_704x480 is interlaced: 262.5 lines,
+477,750 cycles, a field against m224's 263, 449,204 (measured on the console, sdk/tests/sgl_field, #269). On the 320
+mode's clock, which libsgl left before #269, each field of m704 lasted 6.6% longer, about 14,500 samples more over the
+300. The totals
 are not compared: right after the clock change VDP2 is at its power-on values (ST-169-R1, CKCHG352 p.30), so its
 fields are the 320 family's on the 352 clock until slInitSystem writes TVMD. Its control is a build of the commit
 before #269's, given with --discs: its m704 must fail this part.
@@ -200,6 +202,9 @@ AUDIO_FRAME_BYTES = 8
 # One field's samples at NTSC's field rate, in each family on its own clock (737.1 both).
 FIELD_SAMPLES = AUDIO_HZ * FIELD_CYCLES_320 / CLOCK_320_HZ
 FIELD_SAMPLES_352 = AUDIO_HZ * FIELD_CYCLES_352 / CLOCK_352_HZ
+# TV_704x480 is interlaced: 262.5 lines a field (sdk/tests/sgl_field, #269).
+FIELD_CYCLES_704_INTERLACED = 477750
+FIELD_SAMPLES_INTERLACED = AUDIO_HZ * FIELD_CYCLES_704_INTERLACED / CLOCK_352_HZ
 # The second run's frame: the fields from FRAMES to it are compared, all of them well after slInitSystem.
 AUDIO_LATE_FRAMES = 1680
 # A tenth of a field over the 300: the two families' fields differ by half a sample there, the field's boundaries
@@ -1561,9 +1566,10 @@ def main():
 			counts[suffix] = second - first
 		if len(counts) == len(AUDIO_RUNS):
 			fields = AUDIO_LATE_FRAMES - FRAMES
-			extra = counts["704"] - counts["224"]
-			line = (f"m224 {counts['224']} samples, m704 {counts['704']} in {fields} fields: {extra:+d}, "
-				f"{extra / fields:+.2f} a field (NTSC's field: {FIELD_SAMPLES:.2f} and {FIELD_SAMPLES_352:.2f})")
+			# What m704 counts over what its interlaced fields should: they are half a line shorter than m224's.
+			extra = counts["704"] - counts["224"] - round(fields * (FIELD_SAMPLES_INTERLACED - FIELD_SAMPLES))
+			line = (f"m224 {counts['224']} samples, m704 {counts['704']} in {fields} fields: {extra:+d} over the interlaced "
+				f"field's, {extra / fields:+.2f} a field (a field: {FIELD_SAMPLES:.2f} and {FIELD_SAMPLES_INTERLACED:.2f})")
 			if abs(extra) > FIELD_TOLERANCE:
 				failed += 1
 				print(f"DIFF {line}: m704's fields are not NTSC's (the 352 family on the 320 mode's clock?)")

@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The INTBACK's batches raw (#752): SR and OREGs of every batch, both ports 255-byte and 15-byte.
 #               Refreshed every pass, for a console run through SAROO; its SCI lines let the native run it once.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      13-12-2026
-# Modified:     13-12-2026
+# Modified:     26-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.

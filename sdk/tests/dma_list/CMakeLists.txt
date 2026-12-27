@@ -166,6 +166,15 @@ saturn_add_disc(dma_race_old
 )
 target_compile_definitions(dma_race_old PRIVATE DMA_RACE_OLD)
 
+# dma_race_free (race.c): dma_race_old's library with the race held (the control) and free, on the screen, for a
+# console (cheviman/saturn-chevoz#290)
+saturn_add_disc(dma_race_free
+	SOURCES race.c old_scu_dma_race.c old_draw_list_work_bus.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET DMA LIST"
+)
+target_compile_definitions(dma_race_free PRIVATE DMA_RACE_OLD DMA_RACE_FREE DMA_LIST_SCREEN)
+
 # dma_stale (stale.c): on each level, a short copy's end request left standing behind SR's mask while a 2 KB copy
 # starts on the same level, then let in: the wait for the level returns at the long copy's end and its callback runs
 # once, after it (#851). dma_stale_old, the control: the level handlers as they were at da3bd122
@@ -193,7 +202,7 @@ target_compile_definitions(dma_stale_old_screen PRIVATE DMA_STALE_OLD DMA_LIST_S
 
 # The old_*.c files and gst_held.c include the library's sources, which include its internal headers (cmake/libjanus.cmake's folders)
 set(_janus "${SATURN_SDK}/janus")
-foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked dma_race dma_race_old
+foreach(_target dma_callers_old dma_text_old dma_level_old dma_level_held dma_level_unmasked dma_race dma_race_old dma_race_free
 		dma_stale_old dma_stale_old_screen)
 	target_include_directories(${_target} PRIVATE "${_janus}" "${_janus}/libjanus" "${_janus}/libjanus/kernel"
 		"${_janus}/libjanus/kernel/dbgio" "${_janus}/libjanus/scu" "${_janus}/libjanus/scu/bus/b/vdp"

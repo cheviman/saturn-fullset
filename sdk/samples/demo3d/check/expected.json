@@ -1,4 +1,5 @@
 {
-	"frames": 1200,
+	"frames": 349,
+	"from": "program",
 	"png": "expected.png"
 }

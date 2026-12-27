@@ -10068,6 +10068,15 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     (9%) or the start, so #328 stays open with this as its cause to find. Not run: the costs discs at 2050c89's
     code (#328's Done when asks for both sides of #244), and the 98fc7ba control.
 
+- **mic3d_dual's split, what the native misses (cheviman/saturn-chevoz#127).** On the console
+  (mic3d_dual_costs, c935c246, 08-12-2026) the master waits 983 us a step for the slave and the native 267;
+  the master's own work is 17,160 against 16,573 us, the slave 4,587 against 4,175 (9 % short), a start 50.59
+  FRT ticks against 33.42. About 600 us of the gap is the master finishing its half of the points earlier
+  relative to the slave: by an estimate the console's slave is about 27 % slower than its master on the same
+  code, the native's about 7 %. `//?` Why is not measured; the candidate is the slave's lower bus priority
+  while both CPUs run. The native is not changed until a probe of the same loop on both CPUs at once gives the
+  rule.
+
 ### The console runs libgame2d's Pong at 30 frames a second; a probe disc for why (#46, 08-12-2026)
 
 - **The console run** (08-12-2026, SAROO, discs from 904837ad, SD folders `O-46 primitives 904837a` and
@@ -13132,8 +13141,11 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   answers' times, all at least 986 us before the next V-BLANK-IN, and the -300 us point shows that the disc tells a
   missing answer apart.
 - **Measured on the way:** some answers came about 13.7 ms before the next V-BLANK-IN, some 0.5 ms after
-  V-BLANK-OUT: p.55-56's collection without optimization, the first one and the one after a time-over. The native
-  has neither that nor the silence at -300 us: #839.
+  V-BLANK-OUT: p.55-56's collection without optimization, the first one and the one after a time-over. The
+  native has both since cheviman/saturn-chevoz#287 (af14951f): no interrupt for an optimized INTBACK sent 300
+  us before V-BLANK-IN, and the next one collected 535.6 us after V-BLANK-OUT (the run's minimum). `//?` where
+  between 220 and 300 us the console stops answering is not measured: 260 us is taken. #426's line 222, which is
+  answered, goes out 218-220 us before V-BLANK-IN, not 127: the disc cuts its line to 53 ticks, and it is 53.4.
 - `//?`: which shots were the early ones (each row keeps its least and most only); libsgl's handler itself (the disc
   sends the same bytes from a polling loop with the CPU's interrupts masked); two pads and other peripherals; PAL.
 
@@ -16598,7 +16610,9 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
 - **On the console** with it (23-12-2026, the same disc): no underrun of either sound in any step, the four hashes right. The
   1 MB takes 1,371 ms and the hash after it 1,237 (1,493 before); sound 1's least is 14,831 samples ahead (4,590 before) and
   the music's 21,370 (8,410).
-- No test of the repository fails without it until saturn-chevoz#333.
+- `audio_stream.py --disc two --drive saroo` fails without it since cheviman/saturn-chevoz#333 (26-12-2026, the native's
+  `--drive saroo`): built before #995 it counts underruns in both 1 MB reads, before #991 it stops at main.c's check of
+  a CD command, and with both it passes.
 
 ### The variable mode's setter returns after the change it asks for (#983, 23-12-2026)
 
@@ -16724,10 +16738,9 @@ A US Model 2 with a SAROO; main f4c4f5975, the last disc 0b0406c05. So the figur
   cycles a field and 221,135 samples in 300 fields, the 263 lines `field_length` had measured. `TV_704x480`: 477,750
   cycles, 262.5 x 1820, and 220,715 samples, 221,135 x 262.5 / 263. So slInitSystem leaves the 352 family on its own
   clock there: on the 320 family's the samples would be about 235,600.
-- **The native gives 263 lines interlaced too** (478,660 and 221,140): cheviman/saturn-chevoz#334. `sgl_field.py` wants the
-  console's figures and names that fault. `sgl_system.py` still expects m704's samples to equal m224's, which is the
-  native's fault and not the console's answer: it changes with that issue. `//?` Which field is the short one,
-  single-density interlace and PAL aren't measured.
+- **The native gives the console's** since cheviman/saturn-chevoz#334 (it gave 263 lines interlaced, 478,660 and 221,140):
+  `sgl_field.py` has no known fault left, and `sgl_system.py` expects m704's samples to be m224's less half a line a
+  field. `//?` Which field is the short one, single-density interlace and PAL aren't measured.
 - **The pads:** 600 readings in 600 fields at one field a frame, as on the native.
 - The discs' controls ran on the native only.
 
@@ -17760,6 +17773,35 @@ other half's read (#348). Both found reading the code, neither seen on a console
 
 - `cmake -P saturn_copy.cmake` with a file of one path a line: batches of names in several commands would still depend on the
   path's length and on the system's limit. The disc's bytes are the same.
+
+### chevoz's window against the pen's In-game menu, Settings and In game frames (cheviman/saturn-chevoz#137, 26-12-2026)
+
+Compared on chevoz ea6a88d0 from pictures of the Settings page and the pause guide drawn without a window (ImGui's null
+backend, rasterized on the CPU); the Controllers mapping columns and the In game bar from the code. The look in the
+real window is nobody's yet, and the pen has no frame for the first-run screen.
+
+Fixed in ea6a88d0:
+- Settings' side bar: names 56 points apart instead of the pen's 44, so ten ran past a 720 window and "B or Esc closes"
+  was cut.
+- Settings, Controllers: "Connected · plugged into port 1 as a ...", as the pen.
+- The pause guide's head: "Paused · frame 41,288 · 14 h 05 played" (the time played was missing).
+- The pause guide's States: "Today 21:40" / "Yesterday 22:15", "Load Quick" and "Save over Quick", X saves, with its
+  hint.
+
+Kept, each with its reason:
+- The In-game menu frame (a 340-point left column): the window has the full-screen pause guide instead, after the
+  decisions of 30-11 and 14-12. Every item of the frame is reachable from it.
+- Its F5/F7 hints are not shown and its L+R+Z quick save on the pad is not built: the chord reaches the game. Sebas's
+  call.
+- Its 3x2 slot grid and the guide's "New" card: the window has 8 fixed slots in a row, and an empty one is the new one.
+- Settings has an "Expansion" section the pen lacks (the cartridge, chevoz#91), GPU backend "Auto" and a "GPU adapter"
+  row (#293), help lines under some rows, and a window size that says "As you left it" by default.
+- The pen's Full screen help says "Alt+Enter, or Start+Select on the pad": no pad chord is built, so it says
+  "Alt+Enter".
+- Controllers' kind is three buttons side by side, not a picker; there is no "hold Back to clear"; there is a "Default
+  mapping" button.
+- The In game frame: the window adds a gear (and, in developer builds, the video viewers) to the bar, and draws the
+  picture edge to edge with the bar over it (#349).
 
 ### CD audio goes on from inside a track, with two plays (#1092, 27-12-2026)
 

@@ -60,8 +60,9 @@ void fc_free_expected(fc_expected *e);
 
 /* The frame a program starts in, from the headless's --trace, a line "f=<frame> m=0x<the master SH-2's PC> ..." at the
    end of each frame: the first one that ends in the program after some that ended in the IP.BIN, whose code waits at
-   06002000H for the BIOS to read the program. -1 when the trace has none (it ends before, or the disc has no IP.BIN's
-   wait to see). The run that shows the program's frame n lasts this plus n frames: every frame before the program is
+   06002000H for the BIOS to read the program; or, when none did, the first one that ends outside the ROM after only
+   frames in it, as under a boot ROM that runs no IP.BIN (chevoz's own for the checks, cheviman/saturn-chevoz#335). -1
+   when the trace has neither (it ends before, or the disc has no IP.BIN's wait to see). The run that shows the program's frame n lasts this plus n frames: every frame before the program is
    the BIOS's, the drive's and the program's size, which an emulator's or a console's timing moves (#1017). */
 long fc_program_start(const char *trace);
 

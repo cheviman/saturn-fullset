@@ -3,9 +3,9 @@
  *    Description:  The cache timing disc (#227): what a load or a store that hits the SH-2's cache costs at
  *                  different spacings, the kernels' states by the SH7604 manual, the cases and where it leaves the
  *                  ticks. The one source for main.c, loops.sx and sdk/tests/cache_timing.py, which reads it.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     26-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The question (#227): the SH7604 manual's tables give an access's states with no contention, and say they grow
@@ -21,6 +21,13 @@
  *    cycles. A kernel's iteration is DT, 8 accesses each followed by its gap of NOPs, BF/S and its slot's NOP, so
  *    	cycles per access = ((ticks(2N) - ticks(N)) * 8 / N - CT_FRAME_STATES - 8 * gap) / 8
  *    An access with no contention costs its 1 state (table 2.12), so 1.00 is an access that met no fetch.
+ *
+ *    0.3.0 (cheviman/saturn-chevoz#163, #75, #148): each case is timed four ways: N and 2N as before, with nothing
+ *    between (N cold: the kernel's first run of the case, which may pay its misses), for every case; then, for every
+ *    case again, after a short run of the kernel that leaves its lines in the cache, N and N again (warm). The page's figure is that first pair, the one the
+ *    console has answered. CACHED_S2 and S3 also at N = 1024.
+ *    And the 6-instruction loop of cheviman/saturn-fullset#399's probe (MOV.L of a cached flag, TST, BF, ADD, CMP/HS,
+ *    BF) with its top at 0, 4, 8 and 12 bytes into a cache line (cheviman/saturn-chevoz#75's comment of 08-12-2026).
  */
 
 #ifndef CACHE_TIMING_TEST_H
@@ -88,15 +95,34 @@ enum { CT_CASES(CT_ENUM) CT_CASE_COUNT };
 // N, bus_timing's: the slowest case's 2N (the stores, about 3.6 cycles each past their gap) stays under one FRT wrap.
 #define CT_ITERATIONS		256
 
+// ---------- 0.3.0 ----------
+#define CT_RUN_COLD		0
+#define CT_RUN_WARM		1
+#define CT_RUN_DOUBLE		2
+#define CT_RUN_AGAIN		3
+#define CT_RUNS			4
+#define CT_WARM_ITERATIONS	4
+// The longer runs, CACHED_S2's and S3's: 2N of S3 is 2048 x (4 + 8 x (3.1 + 3)) cycles, about 13,000 ticks.
+#define CT_LONG_ITERATIONS	1024
+#define CT_LONG_CASES		2
+#define CT_LONG_FIRST		CT_CASE_CACHED_S2
+// The flag loop's rounds, and its four places in a line.
+#define CT_ROUNDS		2048
+#define CT_LOOPS		4
+
 // ---------- The record ----------
 // In VDP2 VRAM's bank B0 at CT_RECORD_OFFSET (from the start of VDP2 VRAM, as the emulator's dump is); 32-bit words,
 // big-endian:
-//	CT_W_TICKS + 2k, + 2k + 1	case k's ticks for N and for 2N
+//	CT_W_TICKS + 4k + run		case k's ticks by CT_RUN_* (N cold, N warm, 2N, N warm); every case's N and 2N run first
+//	CT_W_LONG + 2j, + 2j + 1	CACHED_S2 and S3 at N = 1024 and 2N
+//	CT_W_LOOP + 2o, + 2o + 1	the flag loop at offset 4o, N = CT_ROUNDS and 2N
 //	CT_W_CCR			the master's CCR while it measured
 //	CT_W_DONE			CT_DONE, written last
 #define CT_RECORD_OFFSET	0x5C000
 #define CT_W_TICKS		0
-#define CT_W_CCR		(CT_W_TICKS + 2 * CT_CASE_COUNT)
+#define CT_W_LONG		(CT_W_TICKS + CT_RUNS * CT_CASE_COUNT)
+#define CT_W_LOOP		(CT_W_LONG + 2 * CT_LONG_CASES)
+#define CT_W_CCR		(CT_W_LOOP + 2 * CT_LOOPS)
 #define CT_W_DONE		(CT_W_CCR + 1)
 #define CT_RECORD_WORDS		(CT_W_DONE + 1)
 #define CT_DONE			0x43544D47UL	/* "CTMG" */

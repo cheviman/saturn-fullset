@@ -1,7 +1,7 @@
 /**
  *    Name:         net.c
  *    Description:  libnet's start, its turn and its random numbers (#47)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
  *    Modified:     27-12-2026
  *    Author:       Sebastian Toyos
@@ -22,6 +22,7 @@
 #include "net-internal.h"
 
 void (*__net_link_turn)(void);
+void (*__net_modem_turn)(void);
 void (*__net_ppp_turn)(void);
 uint32_t (*__net_link_peer_get)(void);
 
@@ -89,6 +90,9 @@ net_poll(void)
 
 	if (__net_link_turn != NULL) {
 		__net_link_turn();
+	}
+	if (__net_modem_turn != NULL) {
+		__net_modem_turn();
 	}
 	if (__net_ppp_turn != NULL) {
 		__net_ppp_turn();

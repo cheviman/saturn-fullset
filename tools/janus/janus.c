@@ -6,9 +6,9 @@
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
  *                  chevoz's window (#739). janus release is release.c's (#440), janus reload is reload.c's (#28), janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
  *                  and what it asks of the system host.c's (#43).
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      18-11-2026
- *    Modified:     27-12-2026 (0.11.0: run --mcp --port, console.c's, #900; log, #1080; 0.10.0: reload, #28), 26-12-2026 (0.9.0: release, release.c's, #440), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     27-12-2026 (0.12.0: run --backup-keep, cheviman/saturn-chevoz#358), 27-12-2026 (0.11.1: run --mcp passes --files <project> to the headless, cheviman/saturn-chevoz#357), 27-12-2026 (0.11.0: run --mcp --port, console.c's, #900; log, #1080; 0.10.0: reload, #28), 26-12-2026 (0.9.0: release, release.c's, #440), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -1434,10 +1434,11 @@ out:
 #define RUN_PRESET_DEFAULT "saturn"
 
 /* janus run [<project folder>] [--config <ini>] [--preset <name>] [--disc <disc>] [--frames <n>] [--png <file>]
-   [--input <file.json>] |
+   [--input <file.json>] [--backup-keep] |
    [--gdb <port>] | [--mcp]: the headless with the emulator.ini's BIOS. The disc: --disc, or the one .cue in the
    preset's build folder (saturn by default; VS Code's launch.json asks for saturn-debug). Plain: the disc for n frames, its last frame written to the png;
    --input: the pad's buttons by frame, the headless's own file, [{"frame": n, "set": {"peripheral1": "pad", "pad1a": v}}].
+   --backup-keep: the headless's, the backup memory images are loaded and never written.
    --gdb: the disc held before its first frame for gdb on 127.0.0.1:<port> (0: the system picks one; the headless says
    which on stderr, "GDB: listening on 127.0.0.1:<port>"). --mcp: the headless's MCP server on stdin and stdout, the
    machine loaded by its tools. --window: the disc in chevoz's window, with the same BIOS, until the window is closed
@@ -1450,13 +1451,15 @@ static int cmd_run(const char *root, int argc, char **argv)
 	const char *preset = RUN_PRESET_DEFAULT;
 	const char *port = NULL, *files = NULL;
 	unsigned long speed = LINK_SPEED_DEFAULT, wait_s = LINK_WAIT_DEFAULT;
-	int mcp = 0, window = 0, have_project = 0, frames_given = 0, line_given = 0;
+	int mcp = 0, window = 0, have_project = 0, frames_given = 0, line_given = 0, backup_keep = 0;
 	for (int i = 2; i < argc; i++) {
 		const char *a = argv[i];
 		if (strcmp(a, "--mcp") == 0) {
 			mcp = 1;
 		} else if (strcmp(a, "--window") == 0) {
 			window = 1;
+		} else if (strcmp(a, "--backup-keep") == 0) {
+			backup_keep = 1;
 		} else if (strcmp(a, "--config") == 0 || strcmp(a, "--disc") == 0 || strcmp(a, "--frames") == 0
 			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0
 			|| strcmp(a, "--input") == 0 || strcmp(a, "--port") == 0 || strcmp(a, "--speed") == 0 || strcmp(a, "--wait") == 0
@@ -1496,7 +1499,7 @@ static int cmd_run(const char *root, int argc, char **argv)
 		return 2;
 	}
 	if (port) {
-		if (config || disc || frames_given || png || input) {
+		if (config || disc || frames_given || png || input || backup_keep) {
 			fprintf(stderr, "janus: --port is a console's: it takes no disc, no frames and no emulator.ini\n");
 			return 2;
 		}
@@ -1514,8 +1517,8 @@ static int cmd_run(const char *root, int argc, char **argv)
 		fprintf(stderr, "janus: --window takes no --frames or --png\n");
 		return 2;
 	}
-	if (input && (window || gdb || mcp)) {
-		fprintf(stderr, "janus: --input is the plain run's: not with --gdb, --mcp or --window\n");
+	if ((input || backup_keep) && (window || gdb || mcp)) {
+		fprintf(stderr, "janus: %s is the plain run's: not with --gdb, --mcp or --window\n", input ? "--input" : "--backup-keep");
 		return 2;
 	}
 	for (const char *c = gdb ? gdb : "0"; *c; c++) {
@@ -1532,13 +1535,22 @@ static int cmd_run(const char *root, int argc, char **argv)
 	char *cue = NULL, *frame = NULL, *out_dir = NULL, *build_dir = NULL, *disc_dir = NULL, *hint = NULL;
 	if (resolve_emulator(root, project, config, window, &emu) != 0) goto out;
 
-	char *args[12];
+	char *args[16];
 	int na = 0;
 	args[na++] = emu.headless;
 	if (mcp) {
 		args[na++] = "--mcp";
 		args[na++] = "--bios";
 		args[na++] = emu.bios;
+		/* The files the tools' caller names are inside the project's folder. Without --files the headless takes its own
+		   current folder, which a client started elsewhere doesn't share (cheviman/saturn-chevoz#357). A folder that
+		   nobody named and that holds no project isn't the caller's to read. */
+		char *lists = str_join(project, "CMakeLists.txt");
+		if (have_project || (lists && path_exists(lists))) {
+			args[na++] = "--files";
+			args[na++] = (char *)project;
+		}
+		free(lists);
 	} else {
 		if (disc) {
 			cue = str_dup(disc);
@@ -1598,6 +1610,7 @@ static int cmd_run(const char *root, int argc, char **argv)
 			args[na++] = "--png";
 			args[na++] = frame;
 			if (input) { args[na++] = "--input"; args[na++] = (char *)input; }
+			if (backup_keep) args[na++] = "--backup-keep";
 			if (emu.firmware) { args[na++] = "--cdblock-firmware"; args[na++] = emu.firmware; }
 		}
 	}
@@ -1634,7 +1647,8 @@ static void print_usage(FILE *f)
 	fprintf(f, "                 | --disc <cue> | --list\n");
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]] | --program-start <trace>\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
-	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
+	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] [--backup-keep] | [--gdb <port>] | [--mcp] | [--window]\n");
+	fprintf(f, "                 --backup-keep: the backup memory images are loaded and never written\n");
 	fprintf(f, "       janus run --mcp --port <port> [--speed <bits/s>] [--wait <seconds>] [--files <folder>]\n");
 	fprintf(f, "       janus reload [<project folder>] [--preset <name> | --build <folder>] [--program <name>]\n");
 	fprintf(f, "                    --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");

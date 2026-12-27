@@ -2,9 +2,9 @@
 # Description:  The bus timing disc (#117): an SH-2's access to each area timed by the FRT counters (#114), on the
 #               master alone and with the slave at once, shown on the screen for a console and left in VDP2 VRAM for
 #               sdk/tests/bus_timing.py, which runs it on the native emulator.
-# Version:      0.1.1
+# Version:      0.3.0
 # Created:      27-11-2026
-# Modified:     30-11-2026
+# Modified:     26-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.

@@ -5,9 +5,9 @@
  *                  slot, and whether a second write right after it goes out, as slCloseEvent's two link writes in
  *                  spec/sgl/event.md's s9. One row per case on the screen, for a photo of the console against the
  *                  native emulator's frame, and the same over the SCI.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      05-12-2026
- *    Modified:     08-12-2026 (0.2.0 after 0.1.0's photo; 0.3.0 after 0.2.0's: every row judged)
+ *    Modified:     26-12-2026 (0.4.0: pages 2 to 5, cheviman/saturn-chevoz#221-#223), 08-12-2026 (0.2.0 after 0.1.0's photo; 0.3.0 after 0.2.0's: every row judged)
  *    Author:       Sebastian Toyos
  *
  *    Why: event.md's s9 has SGL take an address error on a longword write at 0xa5a5a5a9, which on the native lands in
@@ -64,11 +64,18 @@
  *    access first in it (A1 clear), one more completes when it is a delay slot or the next instruction makes an
  *    access of its own (rows 09-10, 19, 21; #162's row 17), and none more with A1 set (rows 07-08, 11-13, 18, 20).
  *    The cases are 0.2.0's, the same code: each case's first access has a label (cases.sx 0.3.0) for that rule.
+ *
+ *    0.4.0: page 1 is 0.3.0's, the control of the run. Then, all shown and none judged, the pages taking turns every
+ *    8 s: page 2 the late address error's cases that could still move its rule (cheviman/saturn-chevoz#223); pages 3
+ *    and 4 misaligned writes and reads in VDP1 VRAM, VDP2 VRAM and sound RAM (#221), R3 what a read loaded; page 5
+ *    reads and writes through the reserved partitions 100 and 101 beside the cache-through one, and their time (#222).
+ *    The A-bus is left out: SAROO answers there. Every longword the rows write is put back.
  */
 
 #include <janus.h>
 
 #include <stdio.h>
+#include <string.h>
 
 // The CPU state cases.sx gives every case: SR_CASE (M, Q, I3-I0, S and T all 1, SR layout 2.1.3).
 #define SR_CASE			0x000003F3UL
@@ -158,10 +165,10 @@
 #endif
 #if SH2_WR_CONTROL
 #define VEC_TRAPA_EXPECTED	(VEC_TRAPA + 1)
-#define TITLE			"SH7604 WRITE ERROR #364 V3.0 CONTROL"
+#define TITLE			"SH7604 WRITE ERROR V4.0 CONTROL   1/5"
 #else
 #define VEC_TRAPA_EXPECTED	VEC_TRAPA
-#define TITLE			"SH7604 WRITE ERROR #364 V3.0"
+#define TITLE			"SH7604 WRITE ERROR V4.0           1/5"
 #endif
 
 // The checksum's rotation, sh2_exceptions': each word is XORed into the sum rotated left by 5.
@@ -174,7 +181,8 @@
 #define REC_SP_DROP		3
 #define REC_COUNT		4
 #define REC_MEM			5
-#define REC_WORDS		(REC_MEM + WR_LONGS)
+#define REC_R3			(REC_MEM + WR_LONGS)
+#define REC_WORDS		(REC_R3 + 1)
 #define ARG_ADDRESS		0
 #define ARG_VALUE		1
 #define ARG_SECOND		2
@@ -206,6 +214,26 @@ extern void case_lw_second_h1_at(void);
 extern void case_lw_slot_second_h0_at(void);
 extern void case_lr_slot_at(void);
 extern void case_lw_then_aligned_at(void);
+
+// 0.4.0.
+extern void case_ww(void);
+extern void case_ww_at(void);
+extern void case_rl(void);
+extern void case_rw(void);
+extern void case_rb(void);
+#define LATE_DECLARE(n)		extern void n(void); extern void n##_at(void)
+LATE_DECLARE(case_rd0); LATE_DECLARE(case_rd1); LATE_DECLARE(case_pc0); LATE_DECLARE(case_pc1);
+LATE_DECLARE(case_br0); LATE_DECLARE(case_br1); LATE_DECLARE(case_wn0); LATE_DECLARE(case_wn1);
+LATE_DECLARE(case_mw0); LATE_DECLARE(case_mw1); LATE_DECLARE(case_sl0); LATE_DECLARE(case_sl1);
+extern void wr_reads(uint32_t rounds, const volatile void *a);
+extern void wr_writes(uint32_t rounds, volatile void *a, uint32_t value);
+
+// The longword the module-write cases' following access writes (cases.sx, LATE_MW): its address.
+uint32_t wr_after __used;
+static uint32_t _after_long;
+
+// A byte of DMAC channel 0's SAR0, a longword register from H'FFFFFF80: sh2_exceptions' row 46 writes it (#43).
+#define WR_ONCHIP_SAR0		0xFFFFFF80UL
 
 uint32_t wr_vbr_table[VBR_VECTORS] __aligned(1024) __used;
 
@@ -539,6 +567,380 @@ _judge(const wr_case_t *c, const wr_result_t *r)
 	return ok ? ' ' : '*';
 }
 
+// ---------- 0.4.0 ----------
+
+// The places 0.4.0 adds. Offsets and addresses are through the cache-through partition unless said.
+#define WR_VDP1_AT		0x25C7FF00UL	// the end of VDP1 VRAM; VDP1 draws nothing here
+#define WR_VDP2_AT		0x25E5FF00UL	// the end of bank B0, which no screen reads
+#define WR_LWRAM_AT		0x202D0000UL	// low work RAM, which the program doesn't use
+#define WR_PART_CACHED		0x00000000UL
+#define WR_PART_100		0x80000000UL
+#define WR_PART_CT		0x20000000UL
+#define PAGE_FIELDS		480
+#define PAGES			5
+
+typedef struct {
+	const char *label;
+	void (*entry)(void);
+	void (*at)(void);
+	uint32_t readback;		// the three longwords' address; 0 the program's own line
+	uint32_t offset;		// from the middle longword
+	bool cached;			// the access through the cacheable partition
+	bool module;			// the first access a byte of WR_ONCHIP_SAR0
+} wr_extra_t;
+
+typedef struct {
+	uint32_t vector;
+	uint32_t pc;
+	uint32_t count;
+	uint32_t r3;
+	uint32_t mem[WR_LONGS];
+} wr_seen_t;
+
+#define LATE_ROW(label, n, module)	{label, n, n##_at, 0, 1, false, module}
+static const wr_extra_t _late[] = {
+	LATE_ROW("RD h0", case_rd0, false), LATE_ROW("RD h1", case_rd1, false),
+	LATE_ROW("PC h0", case_pc0, false), LATE_ROW("PC h1", case_pc1, false),
+	LATE_ROW("BRA h0", case_br0, false), LATE_ROW("BRA h1", case_br1, false),
+	LATE_ROW("WW h0", case_wn0, false), LATE_ROW("WW h1", case_wn1, false),
+	LATE_ROW("MOD h0", case_mw0, true), LATE_ROW("MOD h1", case_mw1, true),
+	LATE_ROW("SLT h0", case_sl0, false), LATE_ROW("SLT h1", case_sl1, false),
+};
+
+#define WRITE_ROWS(name, at, cached) \
+	{name " L+1", case_lw, NULL, at, 1, cached, false}, {name " L+2", case_lw, NULL, at, 2, cached, false}, \
+	{name " L+3", case_lw, NULL, at, 3, cached, false}, {name " W+1", case_ww, NULL, at, 1, cached, false}
+static const wr_extra_t _writes[] = {
+	WRITE_ROWS("V1", WR_VDP1_AT, false),
+	WRITE_ROWS("V2", WR_VDP2_AT, false),
+	WRITE_ROWS("SNc", WR_SOUND - WR_LONG_BYTES, true),
+};
+
+#define READ_ROWS(name, at) \
+	{name " L+1", case_rl, NULL, at, 1, false, false}, {name " L+2", case_rl, NULL, at, 2, false, false}, \
+	{name " L+3", case_rl, NULL, at, 3, false, false}, {name " W+1", case_rw, NULL, at, 1, false, false}
+static const wr_extra_t _misreads[] = {
+	READ_ROWS("SND", WR_SOUND - WR_LONG_BYTES),
+	READ_ROWS("VD1", WR_VDP1_AT),
+	READ_ROWS("VD2", WR_VDP2_AT),
+};
+
+#define COUNT_OF(a)		(sizeof(a) / sizeof((a)[0]))
+
+static wr_seen_t _late_seen[COUNT_OF(_late)];
+static wr_seen_t _write_seen[COUNT_OF(_writes)];
+static wr_seen_t _misread_seen[COUNT_OF(_misreads)];
+
+// Fills the three longwords, makes the case's accesses from address, keeps what the handler recorded and puts the
+// longwords back.
+static void
+_probe(void (*entry)(void), uint32_t address, uint32_t readback, wr_seen_t *seen)
+{
+	volatile uint32_t * const mem = (volatile uint32_t *)readback;
+	const uint32_t pattern[WR_LONGS] = {WR_PATTERN_0, WR_PATTERN_1, WR_PATTERN_2};
+	uint32_t kept[WR_LONGS];
+
+	for (uint32_t w = 0; w < WR_LONGS; w++) {
+		kept[w] = mem[w];
+		mem[w] = pattern[w];
+	}
+	for (uint32_t w = 0; w < REC_WORDS; w++) {
+		wr_rec[w] = 0;
+	}
+
+	wr_args[ARG_ADDRESS] = address;
+	wr_args[ARG_VALUE] = WR_VALUE;
+	wr_args[ARG_SECOND] = WR_SECOND;
+	wr_args[ARG_READBACK] = readback;
+	cpu_cache_purge();
+
+	wr_run(entry);
+
+	seen->vector = wr_rec[REC_VECTOR];
+	seen->pc = wr_rec[REC_PC];
+	seen->count = wr_rec[REC_COUNT];
+	seen->r3 = wr_rec[REC_R3];
+	for (uint32_t w = 0; w < WR_LONGS; w++) {
+		seen->mem[w] = wr_rec[REC_MEM + w];
+		mem[w] = kept[w];
+	}
+	cpu_cache_purge();
+}
+
+static void
+_run_extra(const wr_extra_t *rows, uint32_t count, wr_seen_t *seen)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		const wr_extra_t * const c = &rows[i];
+		const uint32_t readback = (c->readback != 0) ? c->readback : ((uint32_t)_wram_line | CPU_CACHE_THROUGH);
+		uint32_t address = readback + WR_LONG_BYTES + c->offset;
+
+		if (c->cached) {
+			address &= WR_PART_MASK;
+		}
+		if (c->module) {
+			address = WR_ONCHIP_SAR0;
+		}
+		_probe(c->entry, address, readback, &seen[i]);
+		(void)printf("wr4 %s vec=%08lX pc=%08lX r6=%lu r3=%08lX mem=%08lX,%08lX,%08lX\n", c->label,
+		    (unsigned long)seen[i].vector, (unsigned long)seen[i].pc, (unsigned long)seen[i].count,
+		    (unsigned long)seen[i].r3, (unsigned long)seen[i].mem[0], (unsigned long)seen[i].mem[1],
+		    (unsigned long)seen[i].mem[2]);
+	}
+}
+
+// ---------- The reserved partitions (cheviman/saturn-chevoz#222) ----------
+
+#define TARGETS			3
+#define SIZES			3
+#define PARTS			3	// 100, 101, and the cache-through control
+#define TIME_ROUNDS		64	// 16 accesses a round
+#define WR_100_VALUE		0x5C3A96E1UL
+// The longword writes: through 100 at each target, then one through the cache-through partition at the first. The
+// program keeps copies of the value of its own (the registers it saves), so the last row is what "new" reads with a
+// write that goes where it should.
+#define PART_WRITES		(TARGETS + 1)
+
+static const uint32_t _parts[PARTS] = {WR_PART_100, WR_PART_101, WR_PART_CT};
+static const char * const _target_names[TARGETS] = {"HW ", "LW ", "SND"};
+static const char * const _size_names[SIZES] = {"L", "W", "B"};
+static void (* const _size_cases[SIZES])(void) = {case_rl, case_rw, case_rb};
+
+static wr_seen_t _part_reads[TARGETS][SIZES][PARTS];
+static wr_seen_t _part_writes[PART_WRITES];
+static uint32_t _part_hits[PART_WRITES];
+static uint32_t _part_hit_at[PART_WRITES];
+static uint32_t _part_ticks[2][PARTS];	// reads and writes
+
+static uint32_t
+_target_readback(uint32_t t)
+{
+	switch (t) {
+	case 0:
+		return (uint32_t)_wram_line | CPU_CACHE_THROUGH;
+	case 1:
+		return WR_LWRAM_AT;
+	default:
+		return WR_SOUND - WR_LONG_BYTES;
+	}
+}
+
+static uint32_t
+_part_address(uint32_t readback, uint32_t part)
+{
+	return ((readback + WR_LONG_BYTES) & WR_PART_MASK) | part;
+}
+
+static uint32_t
+_ticks_of(bool write, uint32_t address)
+{
+	const uint32_t scu_mask = scu_ic_mask_get();
+	cpu_perf_t perf;
+
+	scu_ic_mask_set(SCU_IC_MASK_ALL);
+	cpu_frt_count_set(0);
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+	if (write) {
+		wr_writes(TIME_ROUNDS, (volatile void *)address, WR_PATTERN_1);
+	} else {
+		wr_reads(TIME_ROUNDS, (const volatile void *)address);
+	}
+	cpu_perf_stop(&perf);
+	scu_ic_mask_set(scu_mask);
+
+	return cpu_perf_ticks_get(&perf);
+}
+
+// How many longwords of high work RAM, from the program's load address on (the stack below it holds registers),
+// have the value.
+static uint32_t
+_count_copies(uint32_t value, uint32_t *first)
+{
+	uint32_t hits = 0;
+
+	for (uint32_t a = (HWRAM(0x4000) | CPU_CACHE_THROUGH); a < ((HWRAM(0) | CPU_CACHE_THROUGH) + HWRAM_SIZE);
+	     a += WR_LONG_BYTES) {
+		if (*(volatile uint32_t *)a == value) {
+			if (hits == 0) {
+				*first = a;
+			}
+			hits++;
+		}
+	}
+
+	return hits;
+}
+
+static void
+_run_parts(void)
+{
+	bool clean = true;
+
+	for (uint32_t t = 0; t < TARGETS; t++) {
+		for (uint32_t z = 0; z < SIZES; z++) {
+			for (uint32_t p = 0; p < PARTS; p++) {
+				const uint32_t readback = _target_readback(t);
+				wr_seen_t * const seen = &_part_reads[t][z][p];
+
+				_probe(_size_cases[z], _part_address(readback, _parts[p]), readback, seen);
+				clean = clean && (seen->vector == VEC_NONE);
+				(void)printf("wr4 part read %s %s %08lX vec=%08lX r3=%08lX\n", _target_names[t], _size_names[z],
+				    (unsigned long)_parts[p], (unsigned long)seen->vector, (unsigned long)seen->r3);
+			}
+		}
+	}
+
+	// A longword write through 100, then where its value is now: the readback, and all of high work RAM outside the
+	// words that hold the value as the row's argument and record.
+	for (uint32_t t = 0; t < PART_WRITES; t++) {
+		const uint32_t readback = _target_readback(t % TARGETS);
+		volatile uint32_t * const mem = (volatile uint32_t *)readback;
+		const uint32_t kept = mem[1];
+		wr_seen_t * const seen = &_part_writes[t];
+
+		mem[1] = WR_PATTERN_1;
+		for (uint32_t w = 0; w < REC_WORDS; w++) {
+			wr_rec[w] = 0;
+		}
+		wr_args[ARG_ADDRESS] = _part_address(readback, (t < TARGETS) ? WR_PART_100 : WR_PART_CT);
+		wr_args[ARG_VALUE] = WR_100_VALUE;
+		wr_args[ARG_SECOND] = WR_SECOND;
+		wr_args[ARG_READBACK] = readback;
+		cpu_cache_purge();
+		uint32_t first = 0;
+		const uint32_t before = _count_copies(WR_100_VALUE, &first);
+
+		wr_run(case_lw);
+		cpu_cache_purge();
+
+		seen->vector = wr_rec[REC_VECTOR];
+		seen->mem[1] = mem[1];
+		_part_hit_at[t] = 0;
+		_part_hits[t] = _count_copies(WR_100_VALUE, &_part_hit_at[t]) - before;
+		mem[1] = kept;
+		(void)printf("wr4 part write %lu vec=%08lX mem=%08lX hits=%lu at=%08lX\n", (unsigned long)t,
+		    (unsigned long)seen->vector, (unsigned long)seen->mem[1], (unsigned long)_part_hits[t],
+		    (unsigned long)_part_hit_at[t]);
+	}
+
+	// The time, only when no access took an exception: these run without the harness.
+	if (clean && (_part_writes[0].vector == VEC_NONE)) {
+		const uint32_t line = (uint32_t)_wram_line | CPU_CACHE_THROUGH;
+
+		for (uint32_t p = 0; p < PARTS; p++) {
+			_part_ticks[0][p] = _ticks_of(false, _part_address(line, _parts[p]));
+			_part_ticks[1][p] = _ticks_of(true, _part_address(line, _parts[p]));
+			(void)printf("wr4 part ticks %08lX reads %lu writes %lu\n", (unsigned long)_parts[p],
+			    (unsigned long)_part_ticks[0][p], (unsigned long)_part_ticks[1][p]);
+		}
+	}
+}
+
+static void
+_page_head(uint32_t page, const char *title, const char *columns)
+{
+	dbgio_puts("\x1b[2J");
+	dbgio_printf("\x1b[%u;%uHWRITE ERROR V4.0 %lu/%u %s", TITLE_ROW, LEFT_COL, (unsigned long)page, PAGES, title);
+	dbgio_printf("\x1b[%u;%uH%s", HEADER_ROW, LEFT_COL, columns);
+}
+
+static void
+_vector_print(uint32_t vector)
+{
+	if (vector == VEC_NONE) {
+		dbgio_puts("--");
+	} else {
+		dbgio_printf("%02lX", (unsigned long)(vector & 0xFFUL));
+	}
+}
+
+// PC: what was stacked, from the faulting access.
+static void
+_page_late(void)
+{
+	_page_head(2, "LATE ERROR", "ROW     VV R6 PC-AT  MEM+0");
+	for (uint32_t i = 0; i < COUNT_OF(_late); i++) {
+		const wr_seen_t * const s = &_late_seen[i];
+		const long past = (s->vector == VEC_NONE) ? 0 : (long)(s->pc - (uint32_t)_late[i].at);
+
+		dbgio_printf("\x1b[%u;%uH%-7s ", (unsigned int)(FIRST_ROW + i), LEFT_COL, _late[i].label);
+		_vector_print(s->vector);
+		dbgio_printf(" %02lX %4ld   %08lX", (unsigned long)s->count, past, (unsigned long)s->mem[1]);
+		// The label's half of the fetch longword, checked against where the linker put the access.
+		if ((((uint32_t)_late[i].at >> 1) & 1UL) != (uint32_t)(_late[i].label[strlen(_late[i].label) - 1] - '0')) {
+			dbgio_puts(" LAYOUT!");
+		}
+	}
+}
+
+static void
+_page_writes(void)
+{
+	_page_head(3, "MISALIGNED WRITES", "ROW     VV R6 -4       +0       +4");
+	for (uint32_t i = 0; i < COUNT_OF(_writes); i++) {
+		const wr_seen_t * const s = &_write_seen[i];
+
+		dbgio_printf("\x1b[%u;%uH%-7s ", (unsigned int)(FIRST_ROW + i), LEFT_COL, _writes[i].label);
+		_vector_print(s->vector);
+		dbgio_printf(" %02lX %08lX %08lX %08lX", (unsigned long)s->count, (unsigned long)s->mem[0],
+		    (unsigned long)s->mem[1], (unsigned long)s->mem[2]);
+	}
+	dbgio_printf("\x1b[%u;%uHbefore: 80818283 84858687 88898A8B", (unsigned int)(FIRST_ROW + 13), LEFT_COL);
+	dbgio_printf("\x1b[%u;%uHlong C1C2C3C4, word C3C4", (unsigned int)(FIRST_ROW + 14), LEFT_COL);
+}
+
+static void
+_page_misreads(void)
+{
+	_page_head(4, "MISALIGNED READS", "ROW     VV R6 R3");
+	for (uint32_t i = 0; i < COUNT_OF(_misreads); i++) {
+		const wr_seen_t * const s = &_misread_seen[i];
+
+		dbgio_printf("\x1b[%u;%uH%-7s ", (unsigned int)(FIRST_ROW + i), LEFT_COL, _misreads[i].label);
+		_vector_print(s->vector);
+		dbgio_printf(" %02lX %08lX", (unsigned long)s->count, (unsigned long)s->r3);
+	}
+	dbgio_printf("\x1b[%u;%uHmemory: 80818283 84858687 88898A8B", (unsigned int)(FIRST_ROW + 13), LEFT_COL);
+	dbgio_printf("\x1b[%u;%uHread at +0: 84858687. D1D2D3D4: not loaded", (unsigned int)(FIRST_ROW + 14), LEFT_COL);
+}
+
+static void
+_page_parts(void)
+{
+	_page_head(5, "PARTITIONS", "READ     100      101      20 (ctl)");
+	uint32_t row = FIRST_ROW;
+
+	for (uint32_t t = 0; t < TARGETS; t++) {
+		for (uint32_t z = 0; z < SIZES; z++) {
+			dbgio_printf("\x1b[%u;%uH%s %s ", (unsigned int)row++, LEFT_COL, _target_names[t], _size_names[z]);
+			for (uint32_t p = 0; p < PARTS; p++) {
+				const wr_seen_t * const s = &_part_reads[t][z][p];
+
+				if (s->vector == VEC_NONE) {
+					dbgio_printf(" %08lX", (unsigned long)s->r3);
+				} else {
+					dbgio_printf(" VEC %02lX  ", (unsigned long)(s->vector & 0xFFUL));
+				}
+			}
+		}
+	}
+
+	dbgio_printf("\x1b[%u;%uHWRITE 100 vec  at tgt   new in HWRAM", (unsigned int)row++, LEFT_COL);
+	for (uint32_t t = 0; t < PART_WRITES; t++) {
+		dbgio_printf("\x1b[%u;%uH%s       ", (unsigned int)row++, LEFT_COL, (t < TARGETS) ? _target_names[t] : "20c");
+		_vector_print(_part_writes[t].vector);
+		dbgio_printf("  %08lX %lu %08lX", (unsigned long)_part_writes[t].mem[1], (unsigned long)_part_hits[t],
+		    (unsigned long)(_part_hits[t] ? _part_hit_at[t] : 0));
+	}
+	dbgio_printf("\x1b[%u;%uHwrote 5C3A96E1 over 84858687", (unsigned int)row++, LEFT_COL);
+	dbgio_printf("\x1b[%u;%uHFRT, 1024 of   100    101     20", (unsigned int)row++, LEFT_COL);
+	for (uint32_t w = 0; w < 2; w++) {
+		dbgio_printf("\x1b[%u;%uH%-13s %5lu  %5lu  %5lu", (unsigned int)row++, LEFT_COL, w ? "writes" : "reads",
+		    (unsigned long)_part_ticks[w][0], (unsigned long)_part_ticks[w][1], (unsigned long)_part_ticks[w][2]);
+	}
+}
+
 static void
 _row_print(uint32_t i)
 {
@@ -628,6 +1030,9 @@ main(void)
 	_screen_flush();
 
 	_vbr_table_build();
+	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+	cpu_perf_init();
+	wr_after = (uint32_t)&_after_long | CPU_CACHE_THROUGH;
 
 	// Before any row writes: what the scan finds that no row put there.
 	scan_before = _scan(true, &scan_first);
@@ -676,8 +1081,40 @@ main(void)
 	vdp2_scrn_back_color_set(BACK_COLOR_ADDR, (bad == 0) ? COLOR_PASS : COLOR_FAIL);
 	_screen_flush();
 
+	// 0.4.0's rows run after page 1 is up, so a console that hangs in one still shows it.
+	_run_extra(_late, COUNT_OF(_late), _late_seen);
+	_run_extra(_writes, COUNT_OF(_writes), _write_seen);
+	_run_extra(_misreads, COUNT_OF(_misreads), _misread_seen);
+	_run_parts();
+	(void)printf("wr4 done\n");
+
 	for (;;) {
-		vdp2_tvmd_vblank_in_next_wait(1);
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		_page_late();
+		_screen_flush();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		_page_writes();
+		_screen_flush();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		_page_misreads();
+		_screen_flush();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+		_page_parts();
+		_screen_flush();
+		vdp2_tvmd_vblank_in_next_wait(PAGE_FIELDS);
+
+		// Page 1 again.
+		dbgio_puts("\x1b[2J");
+		dbgio_printf("\x1b[%u;%uH" TITLE, TITLE_ROW, LEFT_COL);
+		dbgio_printf("\x1b[%u;%uHNN VV R6 ROW     -4       +0       +4", HEADER_ROW, LEFT_COL);
+		for (uint32_t i = 0; i < CASE_COUNT; i++) {
+			_row_print(i);
+		}
+		dbgio_printf("\x1b[%u;%uHEXPECTED OK %02lu BAD %02lu OPEN %02lu  DONE", SUMMARY_ROW, LEFT_COL,
+		    (unsigned long)ok, (unsigned long)bad, (unsigned long)open);
+		dbgio_printf("\x1b[%u;%uHSUM %08lX SCAN %02lX %02lX %08lX", SUM_ROW, LEFT_COL, (unsigned long)sum,
+		    (unsigned long)(scan_before & 0xFFUL), (unsigned long)(scan_after & 0xFFUL), (unsigned long)scan_first);
+		_screen_flush();
 	}
 }
 

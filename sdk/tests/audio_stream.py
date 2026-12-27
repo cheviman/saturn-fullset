@@ -4,9 +4,11 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.10.0
+Version:      0.10.1
 Created:      30-11-2026
-Modified:     27-12-2026 (0.10.0: sound RAM in the disc start, its plays by the DMA, and the control phase, #1078);
+Modified:     27-12-2026 (0.10.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
+              looked for too late, cheviman/saturn-chevoz#333);
+              27-12-2026 (0.10.0: sound RAM in the disc start, its plays by the DMA, and the control phase, #1078);
               26-12-2026 (0.9.0: --dma, the samples by the SCU's DMA, #1070; 0.8.0: the disc start, #1046);
               25-12-2026 (0.7.1: the late disc's first stall, 30 frames more for the discs that end near theirs (loop, 120: its
               hashes and a sized window's double pieces are more than a frame of the master), and the
@@ -64,6 +66,11 @@ began at. What codec_stream_position_get() said is held against the last sample 
 pause: at most a block after it (stream.h), and never before; and what came out after the pause must begin at it.
 codec_stream_next_get() is held against the samples the feed had. The last play's blocks are compared in sound RAM too, as
 1 says: the first file's samples, and from the change on the second's.
+
+On the native's --drive saroo (cheviman/saturn-chevoz#333) the disc two is the console's runs with a SAROO: built
+before #991's fix it stops at main.c's check of a CD command, before #995's it counts underruns in the big reads, and
+with both it passes:
+    py sdk/tests/audio_stream.py <build> --disc two --drive saroo
 
 With --sized the same discs are built with CODEC_STREAM_BUFFERS (#1026), each sound's buffers the smallest for what the
 disc plays on it, and every check is the same: the samples in sound RAM, the sound and the figures.
@@ -226,9 +233,9 @@ DMA_LEAST = 0.99
 # The most outputs a key off's release takes to silence, at the driver's rate, the fastest.
 TAIL = 2048
 # Where a disc's own sound is looked for: after the BIOS's, whose last slot ends at output 407,272, and before
-# main(), near frame 855 (735 outputs a frame). The BIOS's DSP program still gives a steady -1 of 32768 there, until
+# main(), near frame 855 with the console's drive and near frame 700 with --drive saroo (735 outputs a frame). The BIOS's DSP program still gives a steady -1 of 32768 there, until
 # scsp_sound_init() clears it, so the first silence after this place is the disc's.
-BIOS_END = 780 * 735
+BIOS_END = 640 * 735
 
 # What --control noclear takes out of the driver: the store that clears, so the blocks are still counted.
 CLEAR = "\tfor (uint16_t i = count / 2; i != 0; i--)\n\t\t*d++ = 0;\n\tf->clear_done += count;\n"

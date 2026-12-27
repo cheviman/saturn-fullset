@@ -1,0 +1,47 @@
+/*
+ *    Name:         kernels.sx
+ *    Description:  The 68000 timing probe's kernels (cheviman/saturn-chevoz#219): void kernel(volatile uint16_t *at),
+ *                  the address in A0, 16 of one instruction and RTS. All have the same frame, so the empty one's
+ *                  time is what the loop around a kernel costs.
+ *    Version:      0.1.0
+ *    Created:      26-12-2026
+ *    Modified:     26-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+	.text
+
+	.global	k_empty
+k_empty:
+	move.l	4(%sp), %a0
+	moveq	#0, %d1
+	rts
+
+/* 4 cycles each: an instruction fetch and nothing else. */
+	.global	k_register
+k_register:
+	move.l	4(%sp), %a0
+	moveq	#0, %d1
+	.rept	16
+	move.w	%d1, %d0
+	.endr
+	rts
+
+/* 8 cycles each: the fetch and a read, or a write. */
+	.global	k_read
+k_read:
+	move.l	4(%sp), %a0
+	moveq	#0, %d1
+	.rept	16
+	move.w	(%a0), %d0
+	.endr
+	rts
+
+	.global	k_write
+k_write:
+	move.l	4(%sp), %a0
+	moveq	#0, %d1
+	.rept	16
+	move.w	%d1, (%a0)
+	.endr
+	rts

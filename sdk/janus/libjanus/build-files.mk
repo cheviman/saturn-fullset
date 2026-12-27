@@ -385,6 +385,7 @@ INSTALL_HEADER_FILES+= \
 	./kernel/mm/:arena.h:janus/mm/ \
 	./kernel/mm/:memb.h:janus/mm/ \
 	./kernel/mm/:mm_stats.h:janus/mm/ \
+	./kernel/mm/:mm_layout.h:janus/mm/ \
 	./kernel/mm/:lwram.h:janus/mm/ \
 	./kernel/mm/:overlay.h:janus/mm/ \
 	./kernel/mm/:overlay_file.h:janus/mm/ \

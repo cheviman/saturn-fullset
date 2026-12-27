@@ -8,9 +8,9 @@
  *                  release at RR 08H for KRS 0, 1, 2, 4, 8, EH and FH at every OCT, FNS's top bit 0 and 1.
  *                  Built with SCSP_ENVELOPE_TIMER (the scsp_envelope_timer disc) it only times timer A, every slot
  *                  keyed off: the SH-2's side of the cycles a sample, with no envelope running (#221).
- *    Version:      0.4.2
+ *    Version:      0.4.3
  *    Created:      26-11-2026
- *    Modified:     02-12-2026
+ *    Modified:     26-12-2026 (0.4.3: MIXS 0's bits 19-4 are at $E82, cheviman/saturn-chevoz#337), 02-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The SCSP User's Manual (ST-077-R2 p. 40-43) says only that rate 00H changes the level by nothing and 1FH by the
@@ -23,8 +23,8 @@
  *      7FH at rest, and they moved in all 128 tests (release 10H: 40H at full level in decay 2, 60H at the key off,
  *      61H 1005 samples later, 62H at 2030). So the rates are timed there, a step of the level at a time.
  *    - MIXS 0, where slot 0 sends its output at IMXL 7H (0 dB, p. 84 Table 4.25), read 0 through the whole 0.5 s
- *      reference with the DSP's program cleared: the CPU doesn't see the slot's output there. The reference is still
- *      read, and shown, so a later program can tell.
+ *      reference with the DSP's program cleared. That disc read $E80, which holds only bits 3-0 (Figure 4.7): the
+ *      word with bits 19-4, $E82, is read since 0.4.3 and hasn't been read on a console.
  *
  *    Time is the SCSP's: timer A counts every sample and requests each 256 (p. 92-94, Tables 4.33 and 4.36), and the
  *    master polls its request in MCIPD and clears it in MCIRE (p. 96-97), so the schedule is in 256-sample ticks
@@ -122,10 +122,11 @@
 #define INT_TIMER_A			(1 << 6)	// Table 4.38: bit 6, timer A
 
 // The DSP's microprogram, 128 steps of 64 bits at $800 (p. 32), cleared as scsp_sound_init does: the BIOS leaves a
-// program running that writes sound RAM. MIXS 0's first word, bits 19-4, at $E80 (p. 33, Figure 4.7).
+// program running that writes sound RAM. MIXS 0, two words from $E80 (p. 33, Figure 4.7): the lower address holds
+// bits 3-0 and the higher, $E82, bits 19-4, which is what is read.
 #define SCSP_DSP_MPRO			0x800
 #define SCSP_DSP_MPRO_WORDS		(128 * 4)
-#define SCSP_MIXS			0xE80
+#define SCSP_MIXS			0xE82
 
 // --- The sound: a square wave of 64 16-bit samples at a quarter of full scale, looped. At OCT 0, FNS 0 a slot
 // reads a sample a sample (p. 73), so the test's tone is 44,100 / 64 = 689 Hz; the burst is two octaves up.

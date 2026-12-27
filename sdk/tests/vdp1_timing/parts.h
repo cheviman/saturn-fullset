@@ -19,13 +19,19 @@
 // dot, 0x800 bytes each.
 #define CHAR_CLEAR_OFFSET	0x49000
 #define CHAR_END_OFFSET		0x4A000
+// The shapes' count: the third disc (saturn-chevoz#296) has more.
+#ifdef VT_SHAPE_SHRINK_COUNT
+#define PARTS_SHAPES		VT_SHAPE_SHRINK_COUNT
+#else
+#define PARTS_SHAPES		VT_SHAPE_COUNT
+#endif
 
 typedef struct vt_case {
 	const char *name;
 	uint8_t kind;
 	uint16_t count;
 	uint8_t character;
-	uint8_t char_side;
+	uint16_t char_side;	// 16 bits for the third disc's 256 dot character
 	uint8_t shape;
 	uint8_t color_mode;
 	uint16_t pmod;
@@ -42,8 +48,8 @@ void parts_textures_make(void);
 /// The user clipping command of a case: 1 if it has one (put in *cmdt), 0 if not.
 uint32_t parts_window_make(vdp1_cmdt_t *cmdt, const vt_case_t *c);
 
-/// One drawing command of a case.
-void parts_command_make(vdp1_cmdt_t *cmdt, const vt_case_t *c, rgb1555_t color);
+/// Drawing command i of a case.
+void parts_command_make(vdp1_cmdt_t *cmdt, const vt_case_t *c, uint32_t i, rgb1555_t color);
 
 /// TVMR's and FBCR's bits (without FCM and FCT) for a case's frame buffer.
 uint16_t parts_tvmr_get(uint8_t buffer);

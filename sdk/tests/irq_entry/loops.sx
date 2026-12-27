@@ -1,0 +1,67 @@
+/*
+ *    Name:         loops.sx
+ *    Description:  The interrupt entry disc's loops and handler (cheviman/saturn-chevoz#310)
+ *    Version:      0.1.0
+ *    Created:      26-12-2026
+ *    Modified:     26-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+.text
+
+/* The handler of both the WDT's interrupt and TRAPA: counts, reads WTCSR (a set OVF clears on a write of 0 after a
+ * read, SH7604 hardware manual 12.2.2) and writes the word _ie_wtcsr holds, so the two run the same instructions. */
+.align 4
+.global _ie_handler
+_ie_handler:
+	mov.l r0, @-r15
+	mov.l r1, @-r15
+	mov.l .Lcount, r1
+	mov.l @r1, r0
+	add #1, r0
+	mov.l r0, @r1
+	mov.l .Lwtcsr, r1
+	mov.b @r1, r0
+	mov.l .Lvalue, r0
+	mov.w @r0, r0
+	mov.w r0, @r1
+	mov.l @r15+, r1
+	mov.l @r15+, r0
+	rte
+	nop
+.align 2
+.Lcount:	.long _ie_count
+.Lwtcsr:	.long 0xFFFFFE80
+.Lvalue:	.long _ie_wtcsr
+
+/* void ie_plain(uint32_t iterations): DT and BF. */
+.align 4
+.global _ie_plain
+_ie_plain:
+1:
+	dt r4
+	bf 1b
+	rts
+	nop
+
+/* void ie_nop(uint32_t iterations): NOP, DT and BF. */
+.align 4
+.global _ie_nop
+_ie_nop:
+1:
+	nop
+	dt r4
+	bf 1b
+	rts
+	nop
+
+/* void ie_trapa(uint32_t iterations): the same with TRAPA #H'3E in the NOP's place. */
+.align 4
+.global _ie_trapa
+_ie_trapa:
+1:
+	trapa #0x3E
+	dt r4
+	bf 1b
+	rts
+	nop

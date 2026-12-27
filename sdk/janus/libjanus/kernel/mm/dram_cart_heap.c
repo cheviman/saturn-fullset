@@ -27,7 +27,7 @@
 // Before a cartridge is found the calls give NULL and the pool stays unmade, so a dram_cart_init after them still
 // gets its heap.
 static bool _made = false;
-static tlsf_t _tlsf;
+static tlsf_t _mm_dram_cart_tlsf;
 // The pool's first byte and its size: dram_cart_area_get's and dram_cart_size_get's when it was made. A 1 MB
 // cartridge's area is the last of DRAM #0's mirrors, right before DRAM #1 (dram-cart.h's map), so both are one
 // range of the size. With the SAROO's 8 MB asked for (#1062), dram_cart_heap_saroo.c's.
@@ -48,7 +48,7 @@ __dram_cart_heap_make(void *area, size_t size)
 {
 	_base = (uintptr_t)area;
 	_size = size;
-	_tlsf = tlsf_pool_create(area, _size);
+	_mm_dram_cart_tlsf = tlsf_pool_create(area, _size);
 	_made = true;
 }
 
@@ -65,7 +65,7 @@ _heap(void)
 		__dram_cart_heap_make(dram_cart_area_get(), size);
 	}
 
-	return _tlsf;
+	return _mm_dram_cart_tlsf;
 }
 
 void *
@@ -133,5 +133,5 @@ __mm_stats_dram_cart_walk(mm_stats_walker_t walker, void *work)
 	_entry.pool_size = _size;
 	_entry.work = work;
 
-	tlsf_pool_walk(tlsf_pool_get(_tlsf), _tlsf_walker, NULL);
+	tlsf_pool_walk(tlsf_pool_get(_mm_dram_cart_tlsf), _tlsf_walker, NULL);
 }

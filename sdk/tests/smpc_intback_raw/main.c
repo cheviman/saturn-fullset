@@ -7,9 +7,9 @@
  *                  Two port modes, one under the other: both ports 255-byte (Janus's IREG1) and both 15-byte.
  *                  On the screen for a console run through SAROO, refreshed every pass so a pad plugged in or a
  *                  mode switch flipped shows; on the SCI once for the native.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      13-12-2026
- *    Modified:     13-12-2026
+ *    Modified:     26-12-2026 (0.2.0: the ports in 0-byte mode and the 32 OREGs, cheviman/saturn-chevoz#276)
  *    Author:       Sebastian Toyos
  *
  *    A shot, as smpc_intback_when's: every interrupt of the CPU masked, the SMPC's unmasked in the SCU (IMS), so
@@ -30,7 +30,7 @@
 
 #include <janus.h>
 
-#define VERSION			"smpc_intback_raw 0.1.0 (#752)"
+#define VERSION			"smpc_intback_raw 0.2.0 (#752)"
 
 // ---------- The SMPC (ST-169-R1) ----------
 #define IREG0_STATUS		0x01
@@ -61,8 +61,13 @@
 #define BATCHES_MAX		3
 // The OREGs of a peripheral batch shown: two rows of eight cover a 3D pad's 8 bytes and a pad's 4 after them.
 #define OREGS_SHOWN		16
+// Every OREG kept: past a shorter result, what they hold is one of cheviman/saturn-chevoz#276's questions.
+#define OREGS_ALL		32
 #define OREGS_ROW		8
-#define VARIANTS		2
+#define VARIANTS		5
+// The first two are 0.1.0's, page 1; page 2 has the ports in 0-byte mode.
+#define VARIANTS_PAGE_1		2
+#define PAGE_PASSES		64
 #define MASK_ALL		15
 // The passes before the SCI lines go out once, for the native: a second's worth.
 #define SCI_PASS		30
@@ -82,13 +87,17 @@ typedef struct {
 	uint32_t batches;	// peripheral batches that came, kept or not
 	bool more;		// the last batch kept still had NPE set
 	uint8_t sr[BATCHES_MAX];
-	uint8_t oreg[BATCHES_MAX][OREGS_SHOWN];
+	uint8_t oreg[BATCHES_MAX][OREGS_ALL];
 	bool stuck;		// SF still 1 after the break
 } variant_t;
 
 static variant_t _variants[VARIANTS] = {
 	{ .ireg1 = IREG1_255, .name = "255-byte (janus)" },
-	{ .ireg1 = IREG1_15, .name = "15-byte" }
+	{ .ireg1 = IREG1_15, .name = "15-byte" },
+	// IREG1's P2MD (bits 7-6) and P1MD (bits 5-4) at 11B, 0-byte mode (ST-169-R1, INTBACK's IREG1).
+	{ .ireg1 = IREG1_15 | 0xC0, .name = "p2 0-byte" },
+	{ .ireg1 = IREG1_15 | 0x30, .name = "p1 0-byte" },
+	{ .ireg1 = IREG1_15 | 0xF0, .name = "both 0-byte" }
 };
 
 // The FRT's 16-bit count, followed past its wrap.
@@ -205,7 +214,7 @@ _shot(variant_t *v)
 
 			if (v->batches < BATCHES_MAX) {
 				v->sr[v->batches] = sr;
-				for (uint32_t i = 0; i < OREGS_SHOWN; i++) {
+				for (uint32_t i = 0; i < OREGS_ALL; i++) {
 					v->oreg[v->batches][i] = MEMORY_READ(8, OREG(i));
 				}
 			}
@@ -238,15 +247,47 @@ _row(char *line, size_t size, const uint8_t *oreg, uint32_t first)
 	    o[7]);
 }
 
+// Page 2: a variant in six rows, its first batch's 32 OREGs eight a row, with the SR's low nibble the port modes.
+static void
+_show_zero(bool sci)
+{
+	char line[LINE_SIZE];
+
+	dbgio_printf(CLEAR AT(1, 1) VERSION "  2/2\n");
+	dbgio_printf("0-byte ports: SR and OREG0-31\n");
+
+	for (uint32_t k = VARIANTS_PAGE_1; k < VARIANTS; k++) {
+		const variant_t * const v = &_variants[k];
+
+		snprintf(line, sizeof(line), "%s %02x st %s %02x b %lu sr %02x%s", v->name, v->ireg1, v->status ? "ok" : "NO",
+		    v->status_sr, (unsigned long)v->batches, (v->batches > 0) ? v->sr[0] : 0, v->stuck ? " STUCK" : "");
+		dbgio_printf("\n%s\n", line);
+		if (sci) {
+			printf("intback_raw: %s\n", line);
+		}
+		for (uint32_t first = 0; (v->batches > 0) && (first < OREGS_ALL); first += OREGS_ROW) {
+			_row(line, sizeof(line), v->oreg[0], first);
+			dbgio_printf("%s\n", line);
+			if (sci) {
+				printf("intback_raw: %s\n", line);
+			}
+		}
+	}
+
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
 static void
 _show(bool sci)
 {
 	char line[LINE_SIZE];
 
-	dbgio_printf(CLEAR AT(1, 1) VERSION "\n");
+	dbgio_printf(CLEAR AT(1, 1) VERSION "  1/2\n");
 	dbgio_printf("p1 3D pad + p2 pad: where is p2?\n");
 
-	for (uint32_t k = 0; k < VARIANTS; k++) {
+	for (uint32_t k = 0; k < VARIANTS_PAGE_1; k++) {
 		const variant_t * const v = &_variants[k];
 		const uint32_t kept = (v->batches < BATCHES_MAX) ? v->batches : BATCHES_MAX;
 
@@ -324,7 +365,14 @@ main(void)
 
 		const bool sci = (pass == SCI_PASS);
 
-		_show(sci);
+		if (sci) {
+			_show(true);
+			_show_zero(true);
+		} else if (((pass / PAGE_PASSES) & 1) == 0) {
+			_show(false);
+		} else {
+			_show_zero(false);
+		}
 		if (sci) {
 			printf("intback_raw: done\n");
 		}

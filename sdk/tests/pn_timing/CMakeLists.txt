@@ -15,3 +15,11 @@ saturn_add_disc(pn_timing
 )
 # The text test's font (sdk/tests/text): 8x16 glyphs with their widths.
 saturn_add_asset(pn_timing ../text/font.png FORMAT font CHARS ../text/font.txt GLYPH 8x16 WIDTHS NAME font)
+
+# cheviman/saturn-chevoz#259: screens that differ, every cell of a tag page saying what it is (cells.c).
+saturn_add_disc(pn_timing_cells
+	SOURCES cells.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET PN CELLS"
+)
+saturn_add_asset(pn_timing_cells ../text/font.png FORMAT font CHARS ../text/font.txt GLYPH 8x16 WIDTHS NAME font)

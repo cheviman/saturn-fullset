@@ -1,0 +1,70 @@
+/*
+ *    Name:         loops.sx
+ *    Description:  The copy timing disc's kernels (cheviman/saturn-chevoz#218): a write, 0 to 4 NOPs and a read of the
+ *                  same longword, and the read alone
+ *    Version:      0.1.0
+ *    Created:      26-12-2026
+ *    Modified:     26-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void kernel(uint32_t iterations, volatile void *addr, uint32_t value): R4 iterations (at least 1), R5 the
+ *    address, R6 the value. An iteration is the access or accesses, TAIL NOPs so the bus is free when the next one
+ *    starts (the longest write is VDP1 VRAM's, under 16 cycles; a read is waited for), DT and BF/S with its NOP.
+ */
+
+.text
+
+.macro TAIL_NOPS
+.rept 32
+	nop
+.endr
+.endm
+
+.macro KERNEL name, write, gap
+.align 4
+.global \name
+.type \name, @function
+\name:
+1:
+.if \write
+	mov.l r6, @r5
+.else
+	nop
+.endif
+.rept \gap
+	nop
+.endr
+	mov.l @r5, r0
+	TAIL_NOPS
+	dt r4
+	bf/s 1b
+	nop
+	rts
+	nop
+.size \name, .-\name
+.endm
+
+/* 8 NOPs, DT and BF/S with its NOP, run from where main.c copies it (cheviman/saturn-chevoz#189): position
+ * independent. void cp_nops(uint32_t iterations). */
+.align 4
+.global _cp_nops
+.global _cp_nops_end
+.type _cp_nops, @function
+_cp_nops:
+1:
+.rept 8
+	nop
+.endr
+	dt r4
+	bf/s 1b
+	nop
+	rts
+	nop
+_cp_nops_end:
+.size _cp_nops, .-_cp_nops
+
+KERNEL _cp_read, 0, 0
+KERNEL _cp_write_read_0, 1, 0
+KERNEL _cp_write_read_1, 1, 1
+KERNEL _cp_write_read_2, 1, 2
+KERNEL _cp_write_read_4, 1, 4

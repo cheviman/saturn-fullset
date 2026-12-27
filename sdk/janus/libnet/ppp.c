@@ -1,7 +1,7 @@
 /**
  *    Name:         ppp.c
  *    Description:  PPP over a line of bytes (#47): lwIP's, with its bytes to and from a net_serial_t
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
  *    Modified:     27-12-2026
  *    Author:       Sebastian Toyos
@@ -104,6 +104,11 @@ _turn(void)
 
 	while (!_over && ((size = _serial.read(_serial.work, bytes, sizeof(bytes))) > 0)) {
 		pppos_input(_ppp, bytes, (int)size);
+	}
+
+	// The line says the call is over: the session ends now, not when the other end has been silent for long enough.
+	if (!_over && !_closing && (_serial.gone != NULL) && _serial.gone(_serial.work)) {
+		(void)ppp_close(_ppp, 1);
 	}
 
 	while (_send_head != _send_tail) {

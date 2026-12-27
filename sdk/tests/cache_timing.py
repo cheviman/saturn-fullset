@@ -4,9 +4,10 @@ Name:         cache_timing.py
 Description:  Builds sdk/tests/cache_timing and runs its disc on the emulator (#227): loads and stores that hit the
               SH-2's cache at 0 to 3 NOPs apart, and loads from the data array, each case's cycles an access checked
               against the console's figure.
-Version:      0.4.1
+Version:      0.5.0
 Created:      29-11-2026
-Modified:     09-12-2026 (0.4.1: the tree's Janus, buildtree.janus_args, #622), 08-12-2026 (0.4.0)
+Modified:     26-12-2026 (0.5.0: the disc's 0.3.0 record: the check stays on the cold N, as the console's runs were
+              taken, and the warm runs, N = 1024 and the flag loop are printed), 09-12-2026 (0.4.1: the tree's Janus, buildtree.janus_args, #622), 08-12-2026 (0.4.0)
 Author:       Sebastian Toyos
 
 Why it is built this way (#227): the reference is the console, as bus_timing's (#117). The SH7604 manual says an
@@ -129,6 +130,7 @@ def read_header(header):
 			raw[match.group(1)] = match.group(2).strip()
 
 	entries = {"CT_CASE_COUNT": len(cases)}
+	entries.update({f"CT_CASE_{case[0]}": k for k, case in enumerate(cases)})
 
 	def resolve(name, depth=0):
 		if depth > 32:
@@ -263,8 +265,10 @@ def main():
 		judged = []
 		pending = []
 		for k, (name, area, kernel) in enumerate(cases):
-			n = record[h["CT_W_TICKS"] + 2 * k]
-			n2 = record[h["CT_W_TICKS"] + 2 * k + 1]
+			at = h["CT_W_TICKS"] + h["CT_RUNS"] * k
+			n, warm, n2, again = record[at:at + h["CT_RUNS"]]
+			w = per_access(h, h[kernel], warm, n2)
+			print(f"info: {name}: warm {float(w):.3f} (cold {n} N {warm} 2N {n2} again {again})")
 			v = per_access(h, h[kernel], n, n2)
 			if args.control == "flat":
 				v = Fraction(FLAT_X100, 100)
@@ -286,6 +290,10 @@ def main():
 				f"(2N - N {', '.join(str(b - a) for a, b in runs)}) outside {float(outside(v, lo, hi)) * 100:.2f}%")
 			if not ok:
 				failed.append(name)
+		for o in range(h["CT_LOOPS"]):
+			n, n2 = record[h["CT_W_LOOP"] + 2 * o:h["CT_W_LOOP"] + 2 * o + 2]
+			print(f"info: flag loop at +{4 * o}: {(n2 - n) * FRT_CYCLES_PER_TICK / h['CT_ROUNDS']:.2f} cycles a round"
+				f" (ticks {n} {n2})")
 		print(f"info: CCR {record[h['CT_W_CCR']]:02x}")
 
 		if args.control == "flat":

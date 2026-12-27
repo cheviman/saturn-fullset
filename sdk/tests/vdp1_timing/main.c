@@ -27,7 +27,9 @@
 #define VT_CONTROL_NO_END	0
 #endif
 
-#if VT_PARTS
+#if VT_PARTS == 2
+#define VERSION			"vdp1_timing_shrink 0.1.0"
+#elif VT_PARTS
 #define VERSION			"vdp1_timing_parts 0.1.0 (#524)"
 #else
 #define VERSION			"vdp1_timing 0.1.1 (#428)"
@@ -259,6 +261,16 @@ _list_make(const vt_case_t *c)
 	const int16_vec2_t clip = INT16_VEC2_INITIALIZER(SCREEN_LAST_X, SCREEN_LAST_Y);
 	const int16_vec2_t local = INT16_VEC2_INITIALIZER(0, 0);
 
+#if VT_PARTS == 2
+	// perf_meter's end_only list is the draw end alone; the list before left the clipping as it is.
+	if (c->kind == VT_KIND_BARE) {
+#if !VT_CONTROL_NO_END
+		vdp1_cmdt_end_set(&_cmdts[n]);
+#endif
+		return 1;
+	}
+#endif
+
 	vdp1_cmdt_system_clip_coord_set(&_cmdts[n]);
 	vdp1_cmdt_vtx_system_clip_coord_set(&_cmdts[n], clip);
 	n++;
@@ -282,7 +294,7 @@ _list_make(const vt_case_t *c)
 			break;
 #if VT_PARTS
 		default:
-			parts_command_make(&_cmdts[n], c, POLYGON_COLOR);
+			parts_command_make(&_cmdts[n], c, i, POLYGON_COLOR);
 			break;
 #else
 		case VT_KIND_POLYGON:

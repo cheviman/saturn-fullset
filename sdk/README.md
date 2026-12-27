@@ -65,11 +65,18 @@ come on top of this (the SDK milestone's issues).
 
    On GitHub that is [`frames.yml`](../.github/workflows/frames.yml): one comment on the pull request, kept up to date,
    with each check whose frame changed, the three pictures, the count and the place, and the file to change when the new
-   frame is right; none when no frame changed. **A disc boots through the console's BIOS, which is never uploaded to
-   GitHub**, so the frames run only on self-hosted runners that have one, which the repository's variable
-   `JANUS_FRAME_RUNNERS` lists: the workflow's header has its form and what a runner needs. With no variable only
-   the last command above runs there, on the three systems. A pull request from a fork is never run on those machines by
-   itself: read it, then run its frames here with the first two commands.
+   frame is right; none when no frame changed. **The console's BIOS is never uploaded to GitHub**, so on GitHub's own
+   runners (Linux and macOS) the discs boot on chevoz's boot ROM for the checks (cheviman/saturn-chevoz#335), which the
+   emulator's build makes beside its headless (`chevoz-bootrom.bin`), pong's test from a recording among them:
+
+   ```
+   py sdk/tests/ci_checks.py --only "^frame |control moved" --boot-rom build/emu/chevoz-bootrom.bin
+   ```
+
+   It is for these checks alone: the console's BIOS stays the judge of the start. The same frames run on it too on
+   self-hosted runners that have one, which the repository's variable `JANUS_FRAME_RUNNERS` lists: the workflow's header
+   has its form and what a runner needs. A pull request from a fork is never run on those machines by itself: read it,
+   then run its frames here with the commands above.
 
    The slow checks run their discs, scenarios and controls in threads (#612, [`tests/pieces.py`](tests/pieces.py)):
    `--jobs N`, half the logical cores by default and never more than 16, and `--jobs 1` runs them one after
@@ -1966,7 +1973,7 @@ cd mygame
 
 `janus run` runs the disc with the same `emulator.ini` (#45): plain, for 1200 frames, its last frame in
 `build/run/frame.png`, with `--input <file.json>` pressing the pad's buttons at given frames (the headless's own file:
-`[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300); `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
+`[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300), and `--backup-keep`, the backup memory images loaded and never written; `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
 serves the headless's MCP tools (#447) on stdin and stdout, and with `--port` a console's (#900, "A PC on the serial line"); `--window` opens the disc in `chevoz`, the emulator with a
 window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
@@ -4776,6 +4783,20 @@ between two consoles joined by the link cable or inside one. [`samples/net_echo`
 server that a PC builds as they are, and [`samples/net_pong`](samples/net_pong) a Pong of two consoles that plays each frame at once and
 goes back when it guessed the other player's buttons wrong ([`net/rollback.h`](janus/libnet/rollback.h)). The library's guide, with what it
 costs and what isn't POSIX, is [`janus/libnet/README.md`](janus/libnet/README.md). **It has not run on a console yet.**
+
+It also drives the NetLink's modem (`net_modem_open()`, `net_modem_dial()`, cheviman/saturn-chevoz#355) as the line of
+`net_ppp_open()`, from public third-party sources and no console yet.
+[`tests/netlink.py`](tests/netlink.py) has a disc call a provider on the PC through the native emulator's modem, bring PPP up
+and exchange bytes over TCP at 28,800 bit/s, with no lag and with 100 ms, and the cases of no modem, nobody listening and the
+provider hanging up:
+
+```
+cmake -S sdk/tests/net -B build/net
+cmake --build build/net --config Release --target isp_server
+cmake --build build/sdk --target netlink_guest_disc
+python3 sdk/tests/netlink.py build/sdk build/net/isp_server
+python3 sdk/tests/netlink.py build/sdk build/net/isp_server --wrong    # the control: it must fail
+```
 
 [`tests/net`](tests/net) and [`tests/rollback`](tests/rollback) are built and run by the PC's own compiler, each with its controls.
 [`tests/net_disc.py`](tests/net_disc.py) runs the discs on the native emulator, two of them joined by their SCIs, and needs its
