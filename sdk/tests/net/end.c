@@ -652,7 +652,7 @@ _never(void)
 
 // Names are asked of the server the provider gave, and its address is this machine's own by then.
 static int
-_dials(const char *password, bool taken)
+_dials(const char *password, bool allow_pap, net_ppp_state_t end)
 {
 	static net_serial_t serial;
 	const uint32_t start = __net_ms_get();
@@ -661,7 +661,8 @@ _dials(const char *password, bool taken)
 	serial.write = _host->write;
 	serial.work = _host->work;
 
-	const net_ppp_config_t config = {.serial = &serial, .user = ISP_USER, .password = password, .seed = _host->seed};
+	const net_ppp_config_t config = {.serial = &serial, .user = ISP_USER, .password = password, .allow_pap = allow_pap,
+	    .seed = _host->seed};
 
 	CHECK(net_ppp_open(&config));
 	CHECK(!net_ppp_open(&config));
@@ -669,11 +670,10 @@ _dials(const char *password, bool taken)
 		CHECK((__net_ms_get() - start) < 60000);
 		_pass(1);
 	}
-	if (!taken) {
-		CHECK(net_ppp_state_get() == NET_PPP_REFUSED);
+	CHECK(net_ppp_state_get() == end);
+	if (end != NET_PPP_UP) {
 		return 0;
 	}
-	CHECK(net_ppp_state_get() == NET_PPP_UP);
 
 	char *arguments[] = {"echo", "client", "echo.test", "7", "5000", NULL};
 	struct addrinfo hints;
@@ -709,12 +709,12 @@ _dials(const char *password, bool taken)
 
 // The provider: names and an echo, until the caller goes. With `connects` false nobody gets that far.
 static int
-_provides(bool connects)
+_provides(isp_ask_t ask, bool connects)
 {
 	uint8_t bytes[512];
 	uint32_t start = __net_ms_get();
 
-	CHECK(isp_open(_host));
+	CHECK(isp_open(_host, ask));
 
 	const int names = socket(AF_INET, SOCK_DGRAM, 0);
 	const struct sockaddr_in in = _at(INADDR_ANY, 53);
@@ -761,6 +761,155 @@ _provides(bool connects)
 	return 0;
 }
 
+static int
+_line_open(const char *user)
+{
+	static net_serial_t serial;
+
+	serial.read = _host->read;
+	serial.write = _host->write;
+	serial.work = _host->work;
+
+	const net_ppp_config_t config = {.serial = &serial, .user = user, .password = ISP_PASSWORD, .seed = _host->seed};
+
+	CHECK(net_ppp_open(&config));
+
+	return 0;
+}
+
+static int
+_line_close(void)
+{
+	const uint32_t start = __net_ms_get();
+
+	net_ppp_close();
+	while (net_ppp_state_get() == NET_PPP_CONNECTING) {
+		CHECK((__net_ms_get() - start) < 60000);
+		_pass(1);
+	}
+	CHECK(net_ppp_state_get() == NET_PPP_CLOSED);
+
+	return 0;
+}
+
+// Requests that make the longest answers. The guards around lwIP's buffers (MEM_OVERFLOW_CHECK) say when one is passed.
+static int
+_flooded(void)
+{
+	char name[257];
+
+	memset(name, 'n', sizeof(name));
+	name[256] = '\0';
+
+	const net_ppp_config_t config = {.serial = &(const net_serial_t){.work = _host->work}, .user = name, .password = ""};
+
+	CHECK(!net_ppp_open(&config));
+	if (_line_open(ISP_USER) != 0) {
+		return 1;
+	}
+	_pass(5000);
+	CHECK(net_ppp_state_get() == NET_PPP_CONNECTING);
+
+	return _line_close();
+}
+
+// Each option as many times as `size` has room for.
+static void
+_request_send(uint8_t id, const uint8_t *option, uint32_t size)
+{
+	static uint8_t bytes[ISP_FRAME_MAX];
+	const uint32_t whole = 4 + (((size - 4) / option[1]) * option[1]);
+
+	bytes[0] = 1;
+	bytes[1] = id;
+	bytes[2] = (uint8_t)(whole >> 8);
+	bytes[3] = (uint8_t)whole;
+	for (uint32_t i = 4; i < whole; i++) {
+		bytes[i] = option[(i - 4) % option[1]];
+	}
+	isp_frame_send(ISP_PROTOCOL_LCP, bytes, whole);
+}
+
+static int
+_floods(const uint8_t *option, uint32_t size)
+{
+	const uint32_t start = __net_ms_get();
+	uint8_t id = 0;
+
+	isp_raw_open(_host);
+	while ((__net_ms_get() - start) < 5000) {
+		// After five Naks lwIP rejects instead.
+		if ((((__net_ms_get() - start) % 1000) == 500) && (id < 4)) {
+			_request_send(++id, option, size);
+		}
+		isp_raw_turn();
+		_pass(1);
+	}
+
+	return 0;
+}
+
+#define CHALLENGES		64
+
+// Challenges it can't answer, and its heap after them.
+static int
+_challenged(const char *user)
+{
+	const uint32_t start = __net_ms_get();
+
+	if (_line_open(user) != 0) {
+		return 1;
+	}
+	while (net_ppp_state_get() == NET_PPP_CONNECTING) {
+		CHECK((__net_ms_get() - start) < 60000);
+		_pass(1);
+	}
+	CHECK(net_ppp_state_get() == NET_PPP_UP);
+	_pass(500);
+
+	const uint32_t left = isp_heap_left();
+
+	CHECK(left > 0);
+	_pass(5000);
+	CHECK(isp_heap_left() == left);
+	CHECK(net_ppp_state_get() == NET_PPP_UP);
+
+	return _line_close();
+}
+
+static int
+_challenges(isp_ask_t ask)
+{
+	// A challenge of no bytes, and one that says it has 200 and has 2.
+	static const uint8_t challenges[2][7] = {{1, 1, 0, 4}, {1, 2, 0, 7, 200, 1, 2}};
+	const uint32_t start = __net_ms_get();
+
+	CHECK(isp_open(_host, ask));
+	while (!isp_up()) {
+		CHECK((__net_ms_get() - start) < 60000);
+		_pass(1);
+	}
+	_pass(2000);
+	for (int i = 0; i < CHALLENGES; i++) {
+		isp_frame_send(ISP_PROTOCOL_CHAP, challenges[i & 1], challenges[i & 1][3]);
+		_pass(20);
+	}
+	while (isp_up()) {
+		CHECK((__net_ms_get() - start) < 60000);
+		_pass(1);
+	}
+	while (!isp_close()) {
+		CHECK((__net_ms_get() - start) < 80000);
+		_pass(1);
+	}
+
+	return 0;
+}
+
+// RFC 1661's options: a unit of 1 byte, below what lwIP takes, and an authentication nobody has.
+static const uint8_t _option_unit[4] = {1, 4, 0, 1};
+static const uint8_t _option_login[4] = {3, 4, 0xC1, 0x23};
+
 END_EXPORT int
 end_run(const end_host_t *host, const char *part, end_counts_t *counts)
 {
@@ -792,13 +941,39 @@ end_run(const end_host_t *host, const char *part, end_counts_t *counts)
 	} else if (strncmp(part, "client ", 7) == 0) {
 		result = _echo(false, &part[7]);
 	} else if (strcmp(part, "dials") == 0) {
-		result = _dials(ISP_PASSWORD, true);
+		result = _dials(ISP_PASSWORD, false, NET_PPP_UP);
+	} else if (strcmp(part, "dials pap") == 0) {
+		result = _dials(ISP_PASSWORD, true, NET_PPP_UP);
+	} else if (strcmp(part, "dials chap only") == 0) {
+		result = _dials(ISP_PASSWORD, false, NET_PPP_LOST);
 	} else if (strcmp(part, "dials wrong") == 0) {
-		result = _dials("another", false);
+		result = _dials("another", false, NET_PPP_REFUSED);
 	} else if (strcmp(part, "provides") == 0) {
-		result = _provides(true);
+		result = _provides(ISP_ASKS_CHAP, true);
+	} else if (strcmp(part, "provides pap") == 0) {
+		result = _provides(ISP_ASKS_PAP, true);
+	} else if (strcmp(part, "refuses pap") == 0) {
+		result = _provides(ISP_ASKS_PAP, false);
 	} else if (strcmp(part, "refuses") == 0) {
-		result = _provides(false);
+		result = _provides(ISP_ASKS_CHAP, false);
+	} else if (strcmp(part, "flooded") == 0) {
+		result = _flooded();
+	} else if (strcmp(part, "floods units") == 0) {
+		result = _floods(_option_unit, ISP_FRAME_MAX);
+	} else if (strcmp(part, "floods logins") == 0) {
+		// 102 of them, whose Nak is of 510 bytes: within lwIP's buffer for it, and past the request's.
+		result = _floods(_option_login, 4 + (102 * sizeof(_option_login)));
+	} else if (strcmp(part, "floods short logins") == 0) {
+		// The most that a pool buffer holds with the protocol before it.
+		result = _floods(_option_login, 126);
+	} else if (strcmp(part, "challenged") == 0) {
+		result = _challenged(ISP_USER);
+	} else if (strcmp(part, "challenged unready") == 0) {
+		result = _challenged(NULL);
+	} else if (strcmp(part, "challenges") == 0) {
+		result = _challenges(ISP_ASKS_CHAP);
+	} else if (strcmp(part, "challenges unready") == 0) {
+		result = _challenges(ISP_ASKS_NOTHING);
 	}
 
 	net_link_counts_t link;

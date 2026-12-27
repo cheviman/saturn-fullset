@@ -316,6 +316,13 @@ const struct protent lcp_protent = {
 #endif /* LQR_SUPPORT */
 #define CILEN_CBCP	3
 
+/* Janus (#47): from lwIP's master, af676ca4. Longest Nak'd CI lcp_reqci() may add to its Nak buffer */
+#if LQR_SUPPORT
+#define CILEN_MAXNAK	CILEN_LQR
+#else /* LQR_SUPPORT */
+#define CILEN_MAXNAK	CILEN_LONG
+#endif /* LQR_SUPPORT */
+
 #define CODENAME(x)	((x) == CONFACK ? "ACK" : \
 			 (x) == CONFNAK ? "NAK" : "REJ")
 
@@ -1837,6 +1844,7 @@ static int lcp_reqci(fsm *f, u_char *inp, int *lenp, int reject_if_disagree) {
     struct pbuf *nakp;          /* Nak buffer */
     u_char *nakoutp;		/* Pointer to next char in Nak frame */
     int l = *lenp;		/* Length left */
+    int nakroom;		/* Janus (#47): what the Nak may take */
 
     /*
      * Reset all his options.
@@ -1857,9 +1865,34 @@ static int lcp_reqci(fsm *f, u_char *inp, int *lenp, int reject_if_disagree) {
 
     nakoutp = (u_char*)nakp->payload;
     rejp = inp;
+
+    /*
+     * Janus (#47), not in lwIP's master: the Nak is copied over the request at
+     * the end, and it can be longer, as an authentication protocol asked for in
+     * 4 bytes is Nak'd with CHAP in 5. The request is in a pool pbuf whole, with
+     * its protocol and header before it, or in one of its own exact size when it
+     * is longer than that (pppos_input(), ppp_input()).
+     */
+    nakroom = LWIP_MIN((int)nakp->len,
+		       LWIP_MAX(*lenp, PBUF_POOL_BUFSIZE - (int)sizeof(u16_t) - HEADERLEN));
+
     while (l) {
 	orc = CONFACK;			/* Assume success */
 	cip = p = next;			/* Remember beginning of CI */
+
+	/*
+	 * Janus (#47): from lwIP's master, af676ca4, with nakroom for nakp->len.
+	 *
+	 * The Nak buffer has a fixed size.  Stop processing CIs if it
+	 * could not hold the longest Nak we may add.  We only get here
+	 * after having Nak'd or rejected earlier CIs, so we never Ack a
+	 * request whose remaining CIs were not checked.
+	 */
+	if (nakoutp - (u_char*)nakp->payload + CILEN_MAXNAK > nakroom) {
+	    LCPDEBUG(("lcp_reqci: Nak buffer full!"));
+	    break;
+	}
+
 	if (l < 2 ||			/* Not enough data for CI header or */
 	    p[1] < 2 ||			/*  CI length too small or */
 	    p[1] > l) {			/*  CI length too big? */

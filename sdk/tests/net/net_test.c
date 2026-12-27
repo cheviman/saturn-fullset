@@ -35,6 +35,7 @@
 #endif
 
 #include "end.h"
+#include "isp.h"
 
 #define MACHINES	2
 #define LINE_SIZE	8192
@@ -66,6 +67,9 @@ typedef struct line {
 	uint32_t frame_size;
 	uint16_t frame_crc;
 	bool frame_escaped;
+	// How much of PPP's password has gone by in clear, and whether all of it has.
+	uint32_t clear_size;
+	bool clear;
 } line_t;
 
 typedef struct machine {
@@ -173,6 +177,13 @@ _line_check(line_t *line, uint8_t byte)
 	if (line->frame_escaped) {
 		line->frame_escaped = false;
 		byte ^= 0x20;
+	}
+
+	line->clear_size = (byte == (uint8_t)ISP_PASSWORD[line->clear_size]) ? (line->clear_size + 1) :
+	    ((byte == (uint8_t)ISP_PASSWORD[0]) ? 1 : 0);
+	if (line->clear_size == (sizeof(ISP_PASSWORD) - 1)) {
+		line->clear = true;
+		line->clear_size = 0;
 	}
 
 	line->frame_size++;
@@ -369,6 +380,8 @@ typedef struct play {
 	bool looped;
 	// PPP's frames thrown away aren't counted: the faults are.
 	bool ppp;
+	// The password goes in clear.
+	bool clear;
 } play_t;
 
 static const play_t _plays[] = {
@@ -401,7 +414,16 @@ static const play_t _plays[] = {
 	{.name = "ppp", .parts = {"dials", "provides"}, .seeds = {17, 18}, .latency_ms = 90, .ppp = true},
 	{.name = "ppp refused", .parts = {"dials wrong", "refuses"}, .seeds = {19, 20}, .latency_ms = 90, .ppp = true},
 	{.name = "ppp all", .parts = {"dials", "provides"}, .seeds = {21, 22}, .latency_ms = 90, .ppp = true,
-	    .faults = {.lost = 10, .changed = 10, .repeated = 10, .swapped = 10}}
+	    .faults = {.lost = 10, .changed = 10, .repeated = 10, .swapped = 10}},
+	// One that asks for the password in clear: it gets it only when the program says so.
+	{.name = "ppp pap", .parts = {"dials pap", "provides pap"}, .seeds = {23, 24}, .latency_ms = 90, .ppp = true, .clear = true},
+	{.name = "ppp pap refused", .parts = {"dials chap only", "refuses pap"}, .seeds = {25, 26}, .latency_ms = 90, .ppp = true},
+	// One that means harm.
+	{.name = "ppp flood units", .parts = {"flooded", "floods units"}, .seeds = {27, 28}, .ppp = true},
+	{.name = "ppp flood logins", .parts = {"flooded", "floods logins"}, .seeds = {29, 30}, .ppp = true},
+	{.name = "ppp flood short", .parts = {"flooded", "floods short logins"}, .seeds = {31, 32}, .ppp = true},
+	{.name = "ppp challenges", .parts = {"challenged", "challenges"}, .seeds = {33, 34}, .ppp = true},
+	{.name = "ppp challenges unready", .parts = {"challenged unready", "challenges unready"}, .seeds = {35, 36}, .ppp = true}
 };
 
 static bool
@@ -448,6 +470,11 @@ _play(const play_t *play)
 			printf("FAIL %s: machine %d, %s\n", play->name, i, play->parts[i]);
 			good = false;
 		}
+	}
+
+	if (play->ppp && ((_lines[0].clear || _lines[1].clear) != play->clear)) {
+		printf("FAIL %s: the password %s in clear\n", play->name, play->clear ? "didn't go" : "went");
+		good = false;
 	}
 
 	const uint32_t damaged = _machines[0].counts.damaged + (alone ? 0 : _machines[1].counts.damaged);

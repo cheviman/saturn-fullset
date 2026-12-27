@@ -18,6 +18,7 @@
 
 #include "lwip/ip4_addr.h"
 #include "lwip/netif.h"
+#include "lwip/pbuf.h"
 #include "netif/ppp/ppp_impl.h"
 #include "netif/ppp/pppos.h"
 
@@ -74,7 +75,7 @@ _turn(void)
 }
 
 bool
-isp_open(const end_host_t *host)
+isp_open(const end_host_t *host, isp_ask_t ask)
 {
 	ip4_addr_t address;
 
@@ -92,8 +93,10 @@ isp_open(const end_host_t *host)
 	ppp_set_ipcp_dnsaddr(_ppp, 0, &address);
 	ip4_addr_set_u32(&address, htonl(ISP_CALLER_ADDRESS));
 	ppp_set_ipcp_hisaddr(_ppp, &address);
-	ppp_set_auth(_ppp, PPPAUTHTYPE_CHAP, ISP_USER, ISP_PASSWORD);
-	ppp_set_auth_required(_ppp, 1);
+	if (ask != ISP_ASKS_NOTHING) {
+		ppp_set_auth(_ppp, (ask == ISP_ASKS_PAP) ? PPPAUTHTYPE_PAP : PPPAUTHTYPE_CHAP, ISP_USER, ISP_PASSWORD);
+		ppp_set_auth_required(_ppp, 1);
+	}
 	ppp_set_silent(_ppp, 1);
 	__net_ppp_turn = _turn;
 	// As ppp.c does, and for the same.
@@ -122,6 +125,84 @@ isp_close(void)
 	_up = false;
 
 	return true;
+}
+
+void
+isp_raw_open(const end_host_t *host)
+{
+	_host = host;
+	_send_head = 0;
+	_send_tail = 0;
+}
+
+void
+isp_raw_turn(void)
+{
+	uint8_t bytes[64];
+
+	while (_host->read(_host->work, bytes, sizeof(bytes)) > 0) {
+	}
+	while ((_send_head != _send_tail) && (_host->write(_host->work, &_send[_send_tail % sizeof(_send)], 1) == 1)) {
+		_send_tail++;
+	}
+}
+
+static uint16_t
+_byte_send(uint16_t crc, uint8_t byte)
+{
+	crc ^= byte;
+	for (int i = 0; i < 8; i++) {
+		crc = (uint16_t)((crc >> 1) ^ (((crc & 1) != 0) ? 0x8408 : 0));
+	}
+	if ((byte < 0x20) || (byte == 0x7D) || (byte == 0x7E)) {
+		_send[(_send_head++) % sizeof(_send)] = 0x7D;
+		byte ^= 0x20;
+	}
+	_send[(_send_head++) % sizeof(_send)] = byte;
+
+	return crc;
+}
+
+// RFC 1662's frame. It is queued whole behind what is waiting, so it never cuts one of lwIP's.
+void
+isp_frame_send(uint16_t protocol, const uint8_t *bytes, uint32_t size)
+{
+	const uint8_t head[4] = {0xFF, 0x03, (uint8_t)(protocol >> 8), (uint8_t)protocol};
+	uint16_t crc = 0xFFFF;
+
+	_send[(_send_head++) % sizeof(_send)] = 0x7E;
+	for (uint32_t i = 0; i < sizeof(head); i++) {
+		crc = _byte_send(crc, head[i]);
+	}
+	for (uint32_t i = 0; i < size; i++) {
+		crc = _byte_send(crc, bytes[i]);
+	}
+	crc ^= 0xFFFF;
+	(void)_byte_send(0, (uint8_t)crc);
+	(void)_byte_send(0, (uint8_t)(crc >> 8));
+	_send[(_send_head++) % sizeof(_send)] = 0x7E;
+}
+
+uint32_t
+isp_heap_left(void)
+{
+	struct pbuf *taken = NULL;
+	struct pbuf *p;
+	uint32_t count = 0;
+
+	while ((p = pbuf_alloc(PBUF_RAW, 64, PBUF_RAM)) != NULL) {
+		p->next = taken;
+		taken = p;
+		count++;
+	}
+	while (taken != NULL) {
+		p = taken;
+		taken = p->next;
+		p->next = NULL;
+		(void)pbuf_free(p);
+	}
+
+	return count;
 }
 
 // One name, whatever is asked: RFC 1035's answer is the question with a count changed and the address after it.

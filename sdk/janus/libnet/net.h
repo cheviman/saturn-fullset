@@ -277,7 +277,8 @@ typedef enum net_ppp_state {
 	NET_PPP_UP,
 	/// @brief The other end didn't take the user and the password.
 	NET_PPP_REFUSED,
-	/// @brief The other end closed it, or stopped answering.
+	/// @brief The other end closed it, or stopped answering. A provider that takes the password with PAP only ends here too,
+	/// unless net_ppp_config_t's allow_pap is on.
 	NET_PPP_LOST
 } net_ppp_state_t;
 
@@ -285,10 +286,14 @@ typedef enum net_ppp_state {
 typedef struct net_ppp_config {
 	/// The line, with the other end already there: a modem that has called.
 	const net_serial_t *serial;
-	/// The user, or NULL for a provider that asks for none. It and the password must stay while it is open.
+	/// The user, 255 characters at most, or NULL for a provider that asks for none. It and the password must stay while it is
+	/// open.
 	const char *user;
-	/// The password.
+	/// The password, 255 characters at most. It is given with CHAP, which sends a digest of it and never the password.
 	const char *password;
+	/// Gives the password with PAP too when the other end asks for that: in clear, to whoever is there. False is right unless
+	/// the provider has nothing else.
+	bool allow_pap;
 	/// Mixed into the numbers it draws, as net_link_config_t's.
 	uint32_t seed;
 } net_ppp_config_t;
@@ -299,7 +304,7 @@ typedef struct net_ppp_config {
 /// It has run between two ends on a PC only: Janus has no driver for a modem yet.
 ///
 /// @param config The line, the user and the password.
-/// @return False when it was open, or still closing.
+/// @return False when it was open, or still closing, or the user or the password is too long.
 ///
 /// ### Example
 /// @code{.c}

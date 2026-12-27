@@ -30,6 +30,9 @@ list(REMOVE_ITEM NET_SOURCES clock.c sci.c)
 set(OWN_SOURCES ${NET_SOURCES})
 list(FILTER OWN_SOURCES EXCLUDE REGEX "^lwip/")
 list(FILTER NET_SOURCES INCLUDE REGEX "^lwip/")
+# lwIP's files with changes of ours (libnet's README) are built with the library's, so that a control can undo them.
+set(PATCHED_SOURCES lwip/netif/ppp/lcp.c lwip/netif/ppp/chap-new.c)
+list(REMOVE_ITEM NET_SOURCES ${PATCHED_SOURCES})
 list(TRANSFORM NET_SOURCES PREPEND "${NET_DIR}/")
 
 function(net_flags target)
@@ -37,7 +40,8 @@ function(net_flags target)
 		"${CMAKE_CURRENT_SOURCE_DIR}" "${NET_DIR}" "${NET_DIR}/posix" "${NET_DIR}/port" "${NET_DIR}/lwip/include"
 		"${CMAKE_CURRENT_SOURCE_DIR}/host/include")
 	# lwIP's PPP server is the check's provider's (isp.c), not the library's.
-	target_compile_definitions(${target} PRIVATE NET_HOST PPP_SERVER=1)
+	# lwIP's guards around each buffer of its heap and its pools, looked at when it is given back.
+	target_compile_definitions(${target} PRIVATE NET_HOST PPP_SERVER=1 MEM_OVERFLOW_CHECK=1 MEMP_OVERFLOW_CHECK=1)
 	set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 	if(WIN32)
 		target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host/windows")
@@ -63,13 +67,6 @@ set_source_files_properties("${ECHO}" PROPERTIES COMPILE_DEFINITIONS main=echo_m
 function(add_machines name)
 	add_library(${name}_own OBJECT ${ARGN})
 	net_flags(${name}_own)
-	# A control's code may leave a parameter unused.
-	if(NOT name STREQUAL "net")
-	elseif(MSVC)
-		target_compile_options(${name}_own PRIVATE /W4 /WX)
-	else()
-		target_compile_options(${name}_own PRIVATE -Wall -Wextra -Werror)
-	endif()
 	foreach(_end IN ITEMS a b)
 		add_library(${name}_${_end} MODULE $<TARGET_OBJECTS:${name}_own> $<TARGET_OBJECTS:lwip> $<TARGET_OBJECTS:net_program>)
 	endforeach()
@@ -82,7 +79,15 @@ target_link_libraries(net_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 enable_testing()
 
 list(TRANSFORM OWN_SOURCES PREPEND "${NET_DIR}/" OUTPUT_VARIABLE _own)
-add_machines(net ${_own})
+# Not a control's copy: its code may leave a parameter unused.
+if(MSVC)
+	set_source_files_properties(${_own} PROPERTIES COMPILE_OPTIONS "/W4;/WX")
+else()
+	set_source_files_properties(${_own} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+endif()
+list(APPEND OWN_SOURCES ${PATCHED_SOURCES})
+list(TRANSFORM PATCHED_SOURCES PREPEND "${NET_DIR}/" OUTPUT_VARIABLE _patched)
+add_machines(net ${_own} ${_patched})
 add_test(NAME net_test COMMAND net_test $<TARGET_FILE:net_a> $<TARGET_FILE:net_b>)
 
 # libnet with one rule broken: name, file, the case that must fail, text, what takes its place. It passes when the run says
@@ -140,3 +145,26 @@ add_source_control(wait_still net.c datagram "	net_poll();
 add_source_control(flag_missing ppp.c "ppp refused" "_send[0] = FRAME_FLAG;" "_send[0] = 0;")
 add_source_control(names_unasked ppp.c ppp "ppp_set_usepeerdns(_ppp, 1);" "ppp_set_usepeerdns(_ppp, 0);")
 add_source_control(refused_lost ppp.c "ppp refused" "_state = NET_PPP_REFUSED;" "_state = NET_PPP_LOST;")
+add_source_control(pap_given ppp.c "ppp pap refused" "config->allow_pap ?" "true ?")
+# Our changes to lwIP undone.
+add_source_control(nak_unbound lwip/netif/ppp/lcp.c "ppp flood units" "+ CILEN_MAXNAK > nakroom" "+ CILEN_MAXNAK > 65535")
+add_source_control(nak_past_request lwip/netif/ppp/lcp.c "ppp flood logins" "+ CILEN_MAXNAK > nakroom" "+ CILEN_MAXNAK > nakp->len")
+add_source_control(nak_past_pool lwip/netif/ppp/lcp.c "ppp flood short" "+ CILEN_MAXNAK > nakroom" "+ CILEN_MAXNAK > nakp->len")
+set(_checks "	if ((pcb->chap_client.flags & (LOWERUP | AUTH_STARTED)) != (LOWERUP | AUTH_STARTED))
+		return;		/* not ready */
+	if (len < 2 || len < pkt[0] + 1)
+		return;		/* too short */
+
+")
+set(_taking "	p = pbuf_alloc(PBUF_RAW, (u16_t)(RESP_MAX_PKTLEN), PBUF_RAM);
+	if(NULL == p)
+		return;
+	if(p->tot_len != p->len) {
+		pbuf_free(p);
+		return;
+	}
+
+")
+add_source_control(challenge_kept lwip/netif/ppp/chap-new.c "ppp challenges" "${_checks}${_taking}" "${_taking}${_checks}")
+add_source_control(challenge_kept_unready lwip/netif/ppp/chap-new.c "ppp challenges unready" "${_checks}${_taking}"
+	"${_taking}${_checks}")

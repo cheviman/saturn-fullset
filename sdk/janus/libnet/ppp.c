@@ -28,6 +28,9 @@
 
 #define READ_SIZE		64
 
+// PAP's lengths are a byte each (RFC 1334), and lwIP's CHAP answer has room for a name of 256.
+#define TEXT_SIZE_MAX		255
+
 // RFC 1662's flag, between two frames.
 #define FRAME_FLAG		0x7E
 
@@ -129,6 +132,10 @@ net_ppp_open(const net_ppp_config_t *config)
 	if ((config == NULL) || (config->serial == NULL) || (_ppp != NULL)) {
 		return false;
 	}
+	if ((config->user != NULL) && ((strlen(config->user) > TEXT_SIZE_MAX) ||
+	    ((config->password != NULL) && (strlen(config->password) > TEXT_SIZE_MAX)))) {
+		return false;
+	}
 
 	__net_start();
 	__net_random_mix(config->seed);
@@ -153,7 +160,10 @@ net_ppp_open(const net_ppp_config_t *config)
 	}
 
 	if (config->user != NULL) {
-		ppp_set_auth(_ppp, PPPAUTHTYPE_ANY, config->user, (config->password == NULL) ? "" : config->password);
+		// With PAP allowed the other end has the password for the asking, in clear: CHAP never sends it.
+		const u8_t ways = config->allow_pap ? (PPPAUTHTYPE_CHAP | PPPAUTHTYPE_PAP) : PPPAUTHTYPE_CHAP;
+
+		ppp_set_auth(_ppp, ways, config->user, (config->password == NULL) ? "" : config->password);
 	}
 	ppp_set_usepeerdns(_ppp, 1);
 	ppp_set_default(_ppp);

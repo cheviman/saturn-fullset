@@ -133,9 +133,14 @@ carries it, isn't known here.
 
 ## PPP
 
-`net_ppp_open()` takes a line whose other end has already answered, agrees with the provider, gives it the user and the password
-(PAP or CHAP), and takes the address and the names' server it gets. From there the sockets are the same. A program that
+`net_ppp_open()` takes a line whose other end has already answered, agrees with the provider, gives it the user and the
+password, and takes the address and the names' server it gets. From there the sockets are the same. A program that
 doesn't call it carries none of its 32 KB.
+
+The password is given with CHAP (RFC 1994), which sends a digest of it. With PAP (RFC 1334) it goes in clear, and it is
+the other end that asks for one or the other: whoever answers the call could have it for the asking. So PAP is refused,
+and a provider that has nothing else ends the call (`NET_PPP_LOST`), unless the program sets `allow_pap` in
+`net_ppp_config_t`.
 
 **It has only run on a PC**, against lwIP's own server in `sdk/tests/net`: Janus has no driver for the NetLink's modem, and the
 emulator has no modem to write one against.
@@ -143,24 +148,36 @@ emulator has no modem to write one against.
 ## lwIP
 
 TCP, UDP and DNS are [lwIP](https://savannah.nongnu.org/projects/lwip/) 2.2.1 (tag `STABLE-2_2_1_RELEASE`, commit
-`77dcd25a72509eb83f72b033d219b1d40cd8eb95`), by Adam Dunkels, the Swedish Institute of Computer Science and its contributors,
-under the 3-clause BSD licence in [`lwip/COPYING`](lwip/COPYING): a program that carries it gives that notice with its
-binary. Its PPP comes from pppd and has notices of its own at the head of each file of [`lwip/netif/ppp`](lwip/netif/ppp), Carnegie
-Mellon University's among them: a program with `net_ppp_open()` gives those too. [`lwip/`](lwip) has the files it needs, unchanged but for their line ends (LF). Its options are
-[`port/lwipopts.h`](port/lwipopts.h)'s. Its own sockets aren't used: they need threads. `socket.c` is over its callbacks, and
-`net.c` starts its parts one by one, as `lwip_init()` would bring PPP into every program.
+`77dcd25a72509eb83f72b033d219b1d40cd8eb95`), by Adam Dunkels, the Swedish Institute of Computer Science and its
+contributors, under the 3-clause BSD licence in [`lwip/COPYING`](lwip/COPYING): a program that carries it gives that
+notice with its binary. Its PPP comes from pppd and has notices of its own at the head of each file of
+[`lwip/netif/ppp`](lwip/netif/ppp), Carnegie Mellon University's among them: a program with `net_ppp_open()` gives those
+too. [`lwip/`](lwip) has the files it needs, with LF line ends and the changes below. Its options are
+[`port/lwipopts.h`](port/lwipopts.h)'s. Its own sockets aren't used: they need threads. `socket.c` is over its
+callbacks, and `net.c` starts its parts one by one, as `lwip_init()` would bring PPP into every program.
 
 Why TCP for two consoles, when a small protocol would do: it costs 34 KB of code against some 5, but `connect`, `accept`, a
 half-closed stream and a full window are TCP's own rules, which that protocol would have to write again, and the modem
 needs it whatever the cable does.
 
-To update it: the same files of a later tag, and `ctest` of [`sdk/tests/net`](../../tests/net).
+Our changes to its files, each marked `Janus (#47)` where it is. Master is `af676ca4`, of 04-12-2026:
+
+| File in `lwip/netif/ppp` | What it does | In master |
+|---|---|---|
+| `lcp.c`, `lcp_reqci()` and `CILEN_MAXNAK` | The Nak of a Configure-Request stops where its buffer of 512 bytes ends. A request of 1,500 bytes, each option of 4 Nak'd with 4, wrote 984 bytes past it | yes, taken from it |
+| `lcp.c`, `nakroom` in the same | It stops too where the request's own buffer ends, since the Nak is copied over it. An authentication asked for in 4 bytes is Nak'd in 5, so 102 of them wrote 102 bytes past it | no |
+| `chap-new.c`, `chap_respond()` | The answer's buffer is taken after looking at the challenge: a short one, or one that comes when it isn't expected, kept its 332 bytes of the heap of 8 KB for ever | no |
+
+To update it: the same files of a later tag, these changes again where the tag lacks them (`grep -r "Janus (#47)"` finds
+them), and `ctest` of [`sdk/tests/net`](../../tests/net), whose controls undo each one.
 
 ## Checks
 
-- [`sdk/tests/net`](../../tests/net), on the PC with its own compiler: two machines, each its own copy of the library, joined by a line
-  that loses, changes, repeats and swaps bytes; every call's answers; the echo's client and server as they are; PPP with a
-  provider; and 22 controls, the library with a rule broken.
+- [`sdk/tests/net`](../../tests/net), on the PC with its own compiler: two machines, each its own copy of the library,
+  joined by a line that loses, changes, repeats and swaps bytes; every call's answers; the echo's client and server as
+  they are; PPP with a provider, with one that only takes PAP and with one that means harm (requests with the longest
+  Naks, challenges that can't be answered), lwIP's guards around every buffer on; and 28 controls, the library or our
+  changes to lwIP with a rule broken.
 - [`sdk/tests/rollback`](../../tests/rollback), on the PC: a match of the two-console Pong through a network whose lag changes, each
   frame against the same buttons played with no network, and 9 controls, among them a piece of the state left out.
 - [`sdk/tests/net_disc.py`](../../tests/net_disc.py), on the native emulator: the calls and their costs, and two emulators joined by

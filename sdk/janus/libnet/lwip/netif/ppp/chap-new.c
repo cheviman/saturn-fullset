@@ -441,6 +441,12 @@ static void chap_respond(ppp_pcb *pcb, int id,
 	char rname[MAXNAMELEN+1];
 	char secret[MAXSECRETLEN+1];
 
+	/* Janus (#47), not in lwIP's master: before pbuf_alloc(), as these two returned without freeing it. */
+	if ((pcb->chap_client.flags & (LOWERUP | AUTH_STARTED)) != (LOWERUP | AUTH_STARTED))
+		return;		/* not ready */
+	if (len < 2 || len < pkt[0] + 1)
+		return;		/* too short */
+
 	p = pbuf_alloc(PBUF_RAW, (u16_t)(RESP_MAX_PKTLEN), PBUF_RAM);
 	if(NULL == p)
 		return;
@@ -449,10 +455,6 @@ static void chap_respond(ppp_pcb *pcb, int id,
 		return;
 	}
 
-	if ((pcb->chap_client.flags & (LOWERUP | AUTH_STARTED)) != (LOWERUP | AUTH_STARTED))
-		return;		/* not ready */
-	if (len < 2 || len < pkt[0] + 1)
-		return;		/* too short */
 	clen = pkt[0];
 	nlen = len - (clen + 1);
 
