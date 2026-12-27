@@ -1,0 +1,58 @@
+/**
+ *    Name:         pc_link_jump.sx
+ *    Description:  The last instructions of a program the PC replaces (#1076): the staged bytes to their place, the
+ *                  cache emptied, and the jump
+ *    Version:      0.1.0
+ *    Created:      27-12-2026
+ *    Modified:     27-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    pc_link_run.c copies it to the end of the staging buffer and enters it at its cache-through address, so it reads
+ *    no line of the cache it empties and none of the program it writes over. It is position independent (its literals
+ *    are PC-relative) and uses no stack.
+ *
+ *    r4: where to, r5: where from, both cache-through; r6: how many 16-bit words, 0 for none; r7: the entry.
+ */
+
+.text
+
+.align 4
+.global ___pc_link_jump
+.global ___pc_link_jump_end
+.type ___pc_link_jump, @function
+
+___pc_link_jump:
+	tst	r6, r6
+	bt	2f
+1:
+	mov.w	@r5+, r0
+	mov.w	r0, @r4
+	dt	r6
+	bf/s	1b
+	add	#2, r4
+2:
+	/* CCR (SH7604 hardware manual, 8.2, pp. 213-215): the cache off, then CP, which clears every line, then CE. Read
+	 * back after each write, which 7.11.2 (pp. 210-211) asks for before the change counts. */
+	mov.l	.Lccr, r1
+	mov	#0x00, r0
+	mov.b	r0, @r1
+	mov.b	@r1, r0
+	mov	#0x10, r0
+	mov.b	r0, @r1
+	mov.b	@r1, r0
+	mov	#0x01, r0
+	mov.b	r0, @r1
+	mov.b	@r1, r0
+	/* A program's stack before it sets its own: the IP.BIN's, as the BIOS's loader leaves it. */
+	mov.l	.Lstack, r15
+	mov.l	.Lsr, r0
+	ldc	r0, sr
+	jmp	@r7
+	nop
+
+.align 2
+.Lccr:		.long	0xFFFFFE92
+.Lsr:		.long	0x000000F0
+.Lstack:	.long	___master_stack
+
+___pc_link_jump_end:

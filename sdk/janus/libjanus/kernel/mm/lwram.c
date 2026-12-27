@@ -108,6 +108,16 @@ _heap(void)
 	return (_state == LWRAM_STATE_PRESENT) ? _tlsf : NULL;
 }
 
+// __used: the PC link names it as weak (lwram-internal.h), which LTO doesn't count as a use.
+void __used
+__lwram_heap_range_get(uint32_t *start, uint32_t *end)
+{
+	const bool present = (_state == LWRAM_STATE_PRESENT);
+
+	*start = present ? (uint32_t)_start : 0;
+	*end = present ? (uint32_t)(_start + _size) : 0;
+}
+
 void *
 lwram_malloc(size_t n)
 {

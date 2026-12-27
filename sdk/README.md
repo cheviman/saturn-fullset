@@ -18,7 +18,7 @@ come on top of this (the SDK milestone's issues).
 | `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `pc_link/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -3315,6 +3315,24 @@ relative to itself, which SAROO's cue reader takes).
 
 ```
 python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
+```
+
+### A PC on the serial line
+
+`pc_link.h` (#1076) is a server for a PC on the other end of the master's SCI: the PC reads and writes memory and runs a
+program, with ssshell or anything else over libssusb. `samples/pc_link` is a disc that only waits for it.
+[`../docs/pc-link.md`](../docs/pc-link.md) is the protocol, the rates with their error, and what may be written. The log
+and stdout aren't sent while the server is open.
+
+[`tests/pc_link`](tests/pc_link) runs the server on the PC, with every fault of the line, and breaks it one rule at a time.
+`pc_link_disc.py` is the PC's side against the emulator (saturn-chevoz#348's `--sci-port`). **No run on a console yet** (#92 is the cable):
+
+```
+cmake -S sdk/tests/pc_link -B build/pc_link
+cmake --build build/pc_link --config Release
+ctest --test-dir build/pc_link -C Release --output-on-failure
+py sdk/tests/pc_link_disc.py build/sdk
+py sdk/tests/pc_link_disc.py build/sdk --rates
 ```
 
 ### What the SCI sends
