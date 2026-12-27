@@ -2814,6 +2814,20 @@ doesn't: there is one pickup.
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.
 
+The CPU copies a feed's samples to sound RAM. `scsp_sound_feed_dma_set()`, or `.dma = true` in the stream's
+configuration, has the SCU's DMA do it on level 0 while the program goes on (#1070), and the CPU copies what the DMA
+can't: `scsp.h` says when that is, and what the program has to leave alone meanwhile. It is off by default, since what
+the SH-2 waits while such a transfer runs isn't measured on the console; on the native the stream above goes from 30% of
+the master to 24%. [`feed_dma.py`](tests/feed_dma.py) checks the
+ring's bytes with both, in each case the DMA is or isn't for, and measures what the master has left of a field; its
+controls are a DMA that ends early and one used where it can't be:
+
+```
+python3 sdk/tests/feed_dma.py build/sdk
+python3 sdk/tests/feed_dma.py build/sdk --control short
+python3 sdk/tests/feed_dma.py build/sdk --control always
+```
+
 `scsp_sound_pcm_*` (#935) is that feed for a sound that is in the program's memory as it is: any length, 8 or 16 bits,
 at any address. `scsp_sound_pcm_play()` gives the samples, the slot and what to play them with;
 `scsp_sound_pcm_update()`, once a frame, copies the next ones and starts and ends it; `_playing`, `_change` (pitch, level
@@ -2834,7 +2848,8 @@ to another three times without a silence (`codec_stream_change`, #1029); its con
 silence must be found at the first. The disc `start` pauses a sound, lets another take its place and go back, and changes
 it for a copy from the same place (`start`, `codec_stream_pause`, `_position_get` and `_next_get`, #1046): each has to be
 heard from the sample it was left at, or up to a block before it; its control, `start`, leaves the field out, and the sound
-must be found at its beginning:
+must be found at its beginning. `--dma` plays the same discs with the samples by the SCU's DMA (#1070), and its control,
+`dma`, ends each transfer a longword early:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2847,6 +2862,8 @@ python3 sdk/tests/audio_stream.py build/sdk --control wait_model
 python3 sdk/tests/audio_stream.py build/sdk --sized
 python3 sdk/tests/audio_stream.py build/sdk --control change
 python3 sdk/tests/audio_stream.py build/sdk --control start
+python3 sdk/tests/audio_stream.py build/sdk --dma
+python3 sdk/tests/audio_stream.py build/sdk --control dma
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
