@@ -1,0 +1,250 @@
+"""
+Name:         satmodel_test.py
+Description:  The model editor's test (#1049), with no window and no display: what it exports against satasset's own files,
+              byte for byte; the marks it puts on faces whose shape is known; its pictures and its window's, drawn to files;
+              and what it refuses. The pictures against the emulator's are sdk/tests/model_editor/model_editor.py's.
+Version:      0.1.0
+Created:      27-12-2026
+Author:       Sebastian Toyos
+
+    py tools/tests/satmodel_test.py <satmodel> <satasset>
+"""
+
+import os
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+SAMPLES = REPO / "sdk" / "samples"
+MIC3D = REPO / "sdk" / "tests" / "mic3d"
+WALK = [str(SAMPLES / "walker" / "walk_0.dae")] + [a for n in range(1, 8)
+	for a in ("--frame", str(SAMPLES / "walker" / f"walk_{n}.dae"))]
+# Models of each kind satasset reads, with the options that change the most of what it writes.
+MODELS = [
+	[str(SAMPLES / "viewer" / "model.obj")],
+	[str(MIC3D / "texture_colors.obj"), "--colors", "16", "--colors-material", "window", "256"],
+	[str(MIC3D / "baked_lamps.obj"), "--lamps", str(MIC3D / "baked_lamps.txt")],
+	[str(MIC3D / "baked_vertex.gltf")],
+	[str(MIC3D / "optimize_triangles.gltf"), "--optimize", "merge"],
+	[str(REPO / "sdk" / "tests" / "model" / "house_tri.glb"), "--sort", "SORT_TYPE_MAX"],
+	WALK,
+	WALK + ["--frame-bits", "8", "--frame-normals", "faces"],
+	[str(MIC3D / "reduce_cask.obj"), "--lamps", str(MIC3D / "reduce_cask.txt"), "--level-faces", "100,66,28", "--level-error", "2"],
+]
+
+failures = 0
+
+
+def check(what, ok, more=""):
+	global failures
+	if not ok:
+		failures += 1
+		print(f"FAIL {what}{': ' + more if more else ''}")
+	return ok
+
+
+def run(*command):
+	done = subprocess.run([str(a) for a in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+	return done.returncode, done.stdout
+
+
+def png(path):
+	"""A PNG's size and its pixels as RGBA rows: the uncompressed kind satmodel writes, filter 0, 8 bits RGBA."""
+	data = pathlib.Path(path).read_bytes()
+	assert data[:8] == b"\x89PNG\r\n\x1a\n"
+	at, body, size = 8, b"", None
+	while at < len(data):
+		length, kind = struct.unpack(">I4s", data[at:at + 8])
+		if kind == b"IHDR":
+			size = struct.unpack(">IIBBBBB", data[at + 8:at + 21])
+		if kind == b"IDAT":
+			body += data[at + 8:at + 8 + length]
+		at += 12 + length
+	assert size[2:4] == (8, 6), size
+	w, h = size[:2]
+	raw = zlib.decompress(body)
+	rows = [raw[y * (w * 4 + 1) + 1:(y + 1) * (w * 4 + 1)] for y in range(h)]
+	assert all(raw[y * (w * 4 + 1)] == 0 for y in range(h))
+	return w, h, rows
+
+
+def dot(picture, x, y):
+	return tuple(picture[2][y][x * 4:x * 4 + 3])
+
+
+def exports(satmodel, satasset, tmp):
+	"""The window's Export and --export are one function: its files are the command line's."""
+	for n, model in enumerate(MODELS):
+		files = []
+		for name, command in (("a", [satasset, "mesh", model[0], "{}/m.c", "{}/m.h", "m"] + model[1:]),
+			("b", [satmodel, "--export", "{}/m.c", "{}/m.h", "m"] + model)):
+			folder = tmp / f"{n}{name}"
+			folder.mkdir()
+			code, said = run(*[a.replace("{}", str(folder)) for a in command])
+			check(f"export {pathlib.Path(model[0]).name}: {name} converts", code == 0, said)
+			files.append([(folder / f).read_bytes() if (folder / f).is_file() else None for f in ("m.c", "m.h")])
+		check(f"export {pathlib.Path(model[0]).name} {' '.join(model[1:3])}: satasset's bytes", files[0] == files[1] and None not in files[0])
+	# The control: with another option the files aren't the same, so the comparison sees a difference.
+	folder = tmp / "control"
+	folder.mkdir()
+	run(satmodel, "--export", folder / "m.c", folder / "m.h", "m", *MODELS[1][:1], "--colors", "256")
+	check("control: another option gives other bytes", (folder / "m.c").read_bytes() != (tmp / "1a" / "m.c").read_bytes())
+
+
+# A face of each kind, apart from each other, facing the camera, and a small one inside a closed box.
+KINDS = """v -40 0 0
+v -20 0 0
+v -20 20 0
+v -40 20 0
+v -10 0 0
+v 10 0 0
+v 0 5 0
+v 0 20 0
+v 20 0 0
+v 40 0 0
+v 40 20 12
+v 20 20 0
+v -10 -30 0
+v 10 -30 0
+v 0 -10 0
+v -30 -30 -30
+v -18 -30 -30
+v -18 -18 -30
+v -30 -18 -30
+v -30 -30 -18
+v -18 -30 -18
+v -18 -18 -18
+v -30 -18 -18
+v -26 -26 -24
+v -22 -26 -24
+v -22 -22 -24
+v -26 -22 -24
+f 1 2 3 4
+f 5 6 7 8
+f 9 10 11 12
+f 13 14 15
+f 20 21 22 23
+f 17 16 19 18
+f 16 20 23 19
+f 21 17 18 22
+f 23 22 18 19
+f 16 17 21 20
+f 24 25 26 27
+"""
+KINDS_MARKS = {0: "", 1: "concave", 2: "twisted", 3: "a triangle alone", 10: "never seen"}
+
+
+def kinds(satmodel, tmp):
+	path = tmp / "kinds.obj"
+	path.write_text(KINDS)
+	code, said = run(satmodel, "--list", path, "--optimize", "none")
+	check("kinds: listed", code == 0, said)
+	faces = {int(n): text for n, text in re.findall(r"^face (\d+): (.*)$", said, re.M)}
+	check("kinds: every face", sorted(faces) == list(range(11)), said)
+	for face, mark in KINDS_MARKS.items():
+		text = faces.get(face, "")
+		others = [m for m in ("concave", "twisted", "alone", "never seen") if m in text and m not in mark]
+		check(f"kinds: face {face} is {mark or 'plain'}", mark in text and not others, text)
+	# The control: with the box's front gone the face inside is seen.
+	open_box = tmp / "open.obj"
+	open_box.write_text(KINDS.replace("f 20 21 22 23\n", ""))
+	said = run(satmodel, "--list", open_box, "--optimize", "none")[1]
+	check("kinds control: seen with the box open", "never seen" not in said, said)
+
+
+# A square of 40 units 88 in front of the eye, which FOV 90 draws two dots a unit: 80 dots, its middle the screen's.
+SQUARE = """mtllib square.mtl
+v -20 -20 0
+v 20 -20 0
+v 20 20 0
+v -20 20 0
+usemtl red
+f 1 2 3 4
+"""
+SQUARE_VIEW = ["--view", 0, 0, 0, 0, 88]
+BACK, RED = (40, 56, 88), (248, 0, 0)
+
+
+def pictures(satmodel, tmp):
+	path = tmp / "square.obj"
+	path.write_text(SQUARE)
+	(tmp / "square.mtl").write_text("newmtl red\nKd 1 0 0\n")
+	code, said = run(satmodel, "--draw", tmp / "s.png", "--original", tmp / "o.png", *SQUARE_VIEW, path)
+	if not check("picture: drawn", code == 0, said):
+		return
+	saturn, original = png(tmp / "s.png"), png(tmp / "o.png")
+	check("picture: the Saturn's size", saturn[:2] == (352, 224) and original[:2] == (352, 224), f"{saturn[:2]} {original[:2]}")
+	# The VDP1 draws a quad's last dots too: from 176-40 to 176+40, 81 of them.
+	for name, picture, right in (("Saturn's", saturn, 216), ("original", original, 215)):
+		red = [x for x in range(352) if dot(picture, x, 112) != BACK]
+		check(f"picture: the {name} row", red == list(range(136, right + 1)), f"{red[:1]} to {red[-1:]}")
+	check("picture: the Saturn's red", dot(saturn, 176, 112) == RED, str(dot(saturn, 176, 112)))
+	check("picture: the file's red", dot(original, 176, 112) == (255, 0, 0), str(dot(original, 176, 112)))
+	run(satmodel, "--draw", tmp / "s3.png", "--enlarge", 3, *SQUARE_VIEW, path)
+	large = png(tmp / "s3.png")
+	check("picture: enlarged", large[:2] == (1056, 672) and all(dot(large, x * 3 + 1, 112 * 3 + 2) == dot(saturn, x, 112) for x in range(352)))
+	# From behind there is nothing: the VDP1's list leaves out a face turned away.
+	run(satmodel, "--draw", tmp / "b.png", "--view", 0x8000, 0, 0, 0, 88, path)
+	behind = png(tmp / "b.png")
+	check("picture control: nothing from behind", all(dot(behind, x, 112) == BACK for x in range(352)))
+	code, said = run(satmodel, "--draw", tmp / "w.png", "--frames", "0,5", *WALK)
+	check("picture: a file for each frame", code == 0 and (tmp / "w_0.png").read_bytes() != (tmp / "w_5.png").read_bytes(), said)
+
+
+def window(satmodel, tmp):
+	"""The window drawn to a file on a machine with no display: the pictures are in it."""
+	env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+	shot = tmp / "shot.png"
+	done = subprocess.run([satmodel, "--shot", str(shot), "--frames", "3", "--show", "wireframe,triangles,quads,unseen"] + WALK,
+		stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+	if not check("window: drawn", done.returncode == 0 and shot.is_file(), done.stdout):
+		return
+	picture = png(shot)
+	run(satmodel, "--draw", tmp / "small.png", "--frames", "3", *WALK)
+	small = png(tmp / "small.png")
+	# The side panel has the Saturn's picture dot for dot: its rows are the window's, somewhere.
+	first = bytes(small[2][100])
+	places = [(x // 4, y) for y in range(picture[1]) for x in [picture[2][y].find(first)] if x >= 0 and x % 4 == 0]
+	ok = any(all(picture[2][y - 100 + r][x * 4:(x + 352) * 4] == small[2][r] for r in range(224)) for x, y in places if y >= 100)
+	check("window: the picture at the Saturn's size is in it", ok, str(places[:3]))
+
+
+def refusals(satmodel, tmp):
+	path = str(SAMPLES / "viewer" / "model.obj")
+	for what, command, code, words in (
+		("no such model", ["--list", str(tmp / "none.obj")], 1, "none.obj"),
+		("a frame there isn't", ["--draw", str(tmp / "x.png"), "--frames", "1", path], 1, "no frame 1"),
+		("a wrong option", ["--sideways", path], 2, "'--sideways'"),
+		("a wrong option of satasset", ["--list", path, "--sideways"], 1, "'--sideways'"),
+		("a view of four numbers", ["--draw", "x.png", "--view", "0", "0", "0", "0", path], 2, "--view"),
+		("lists that aren't a power of two", ["--draw", "x.png", "--lists", "100", path], 2, "--lists"),
+		("no model", ["--list"], 2, "no model"),
+		("a mark there isn't", ["--shot", "x.png", "--show", "bones", path], 2, "--show"),
+		("a folder that isn't there", ["--draw", str(tmp / "no" / "x.png"), path], 1, "cannot write")):
+		got, said = run(satmodel, *command)
+		check(f"refused: {what}", got == code and words in said, f"{got}: {said}")
+
+
+def main():
+	if len(sys.argv) != 3:
+		print(__doc__)
+		return 2
+	satmodel, satasset = (str(pathlib.Path(a).resolve()) for a in sys.argv[1:])
+	with tempfile.TemporaryDirectory() as folder:
+		tmp = pathlib.Path(folder)
+		exports(satmodel, satasset, tmp)
+		kinds(satmodel, tmp)
+		pictures(satmodel, tmp)
+		window(satmodel, tmp)
+		refusals(satmodel, tmp)
+	print("satmodel_test: " + ("all checks pass" if failures == 0 else f"{failures} checks fail"))
+	return 1 if failures else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

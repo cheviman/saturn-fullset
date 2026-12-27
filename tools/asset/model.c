@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      21-11-2026
- *    Modified:     26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
+ *    Modified:     27-12-2026 (0.13.0: the conversion as a function that gives the mesh it made, model_run, #1049)
+ *                  26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
  *                  24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
  *                  24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
  *                  24-12-2026 (0.9.0: a model's light in its faces' Gouraud tables, a glTF's COLOR_0 and --lamps, #957)
@@ -230,10 +231,12 @@
 #include "dae.h"
 #include "gltf.h"
 #include "lamps.h"
+#include "mesh_doc.h"
 #include "mesh_frames.h"
 #include "mesh_levels.h"
 #include "mesh_opt.h"
 #include "model.h"
+#include "model_run.h"
 #include "disc.h"
 #include "pixel.h"
 #include "symbol.h"
@@ -426,6 +429,7 @@ typedef struct {
 	char *path;
 	int w, h;
 	uint16_t *words;
+	unsigned char *rgba;  // as it was read, for a caller that shows it (model_run.h), NULL otherwise
 } Picture;
 
 // A character: a rectangle of a picture, and where its words start in <symbol>_characters.
@@ -506,6 +510,9 @@ typedef struct {
 	int gouraud;          // its table, -1 none
 	int source;           // its line in the OBJ, or its triangle in the glTF's scene
 	int finest;           // a level's: the face of the model it is
+	int part;             // its place in the model's ring of parts, when there is one
+	int problem;          // a preview's: ModelRunFace's
+	int why;
 } Face;
 
 // A level of detail: its faces among the model's, how many of the first points they use, and what is written of it.
@@ -590,6 +597,9 @@ typedef struct {
 	int frame_bytes;      // of a number, --frame-bits'
 	int frame_unjoined;   // the first frame's points before those that are one in every frame were joined
 	Frames frames;
+	int preview;          // model_run.h's: a face the VDP1 can't draw is marked and the conversion goes on
+	int *ring;            // the faces each one is made of, as mesh_opt.h says, for a caller that asks; or NULL
+	int ring_count;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -1052,11 +1062,18 @@ optimize_level(const Model *m, int material)
 	return material_option(&m->optimize_materials, material >= 0 ? m->materials[material].name : NULL, m->optimize);
 }
 
+// Whether a textured face the VDP1 can't draw is told once the faces are what they will be, and not as it is read.
+static int
+textures_later(const Model *m)
+{
+	return m->preview;
+}
+
 // Whether any face is: then the points and characters are numbered at the end, once the faces are what they will be.
 static int
 optimizes(const Model *m)
 {
-	int any = m->optimize > MESH_OPT_NONE;
+	int any = m->optimize > MESH_OPT_NONE || textures_later(m);
 	for (int i = 0; i < m->optimize_materials.count; i++) {
 		any = any || m->optimize_materials.items[i].value > MESH_OPT_NONE;
 	}
@@ -1082,12 +1099,15 @@ face_fields(Model *m, const Where *at, Face *face)
 		return 0;
 	}
 	if (face->count == MESH_TRIANGLE) {
-		if (optimize_level(m, face->material) == MESH_OPT_NONE) {
+		if (optimize_level(m, face->material) == MESH_OPT_NONE && !textures_later(m)) {
 			return fail(at, "a textured face has four corners: the VDP1 draws a triangle as a quad with C and D at one point, which squashes the character's bottom edge into it");
 		}
 		return 0;
 	}
 	Rectangle r;
+	if (textures_later(m)) {
+		return 0;
+	}
 	if (texture_rectangle(m, at, face->vts, material->picture, &r)) {
 		return 1;
 	}
@@ -1123,7 +1143,7 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 		coordinates = coordinates && face->vts[i] >= 0;
 	}
 	// A triangle's own refusal goes first when nothing pairs it.
-	int pairs = corners == MESH_TRIANGLE && optimize_level(m, material) != MESH_OPT_NONE;
+	int pairs = corners == MESH_TRIANGLE && (optimize_level(m, material) != MESH_OPT_NONE || textures_later(m));
 	if (material >= 0 && m->materials[material].picture >= 0 && !coordinates && (corners == MESH_CORNERS || pairs)) {
 		return fail(at, "a face of a material with map_Kd names a texture coordinate on every corner");
 	}
@@ -1211,6 +1231,15 @@ read_picture(Model *m, const Where *at, const char *path, const unsigned char *d
 	for (size_t i = 0; i < (size_t)w * (size_t)h; i++) {
 		pic->words[i] = rgb1555_word(pixels[i * RGBA_CHANNELS + 0], pixels[i * RGBA_CHANNELS + 1],
 			pixels[i * RGBA_CHANNELS + 2], pixels[i * RGBA_CHANNELS + 3]);
+	}
+	pic->rgba = NULL;
+	if (m->preview) {
+		size_t bytes = (size_t)w * (size_t)h * RGBA_CHANNELS;
+		pic->rgba = (unsigned char *)malloc(bytes);
+		if (!pic->rgba) {
+			die_memory();
+		}
+		memcpy(pic->rgba, pixels, bytes);
 	}
 	stbi_image_free(pixels);
 	*picture = m->picture_count++;
@@ -1625,7 +1654,7 @@ read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 	}
 	for (int i = 0; !failed && i < g.material_count; i++) {
 		const GltfMaterial *material = &g.materials[i];
-		if (material->textured && optimize_level(m, i) != MESH_OPT_NONE) {
+		if (material->textured && (optimize_level(m, i) != MESH_OPT_NONE || textures_later(m))) {
 			char name[64];
 			snprintf(name, sizeof(name), "image %d", material->image);
 			if (material->refused) {
@@ -2235,6 +2264,26 @@ points_doubles(const Model *m, double **positions, double **normals)
 	return points;
 }
 
+// Whether a textured face can't be drawn, once the triangles are paired: one of them left alone, or a quad whose texture
+// coordinates are no character's. Says so, and 1; a preview marks the face instead.
+static int
+texture_problem(Model *m, const char *path, MeshOptFace *face)
+{
+	int alone = face->count == MESH_TRIANGLE;
+	int picture = m->materials[face->material].picture;
+	Rectangle r;
+	if (!alone && texture_rectangle(m, NULL, face->coords, picture, &r) == 0) {
+		return 0;
+	}
+	if (m->preview) {
+		face->problem = 1;
+		return 0;
+	}
+	Where at = { path, face->source };
+	return alone ? unpaired(m, path, kind_of(path) != KIND_OBJ, face, m->warp)
+		: texture_rectangle(m, &at, face->coords, picture, &r);
+}
+
 // The model's faces in fewer commands (#699): mesh_opt.c's pairs, merges and order, and then the points and characters as
 // those faces use them. What it saved goes to stdout.
 static int
@@ -2269,15 +2318,18 @@ mesh_optimize(Model *m, const char *path)
 		}
 	}
 	int count = m->face_count;
+	for (int f = 0; m->ring && f < count; f++) {
+		m->ring[f] = f;
+		faces[f].part = f;
+		faces[f].ring = m->ring;
+	}
 	int pairs = mesh_opt_pair(&points, faces, &count, m->warp, rectangle_fits, m);
 	if (pairs < 0) {
 		die_memory();
 	}
 	int failed = 0;
 	for (int f = 0; !failed && f < count; f++) {
-		if (faces[f].textured && faces[f].count == MESH_TRIANGLE) {
-			failed = unpaired(m, path, kind_of(path) != KIND_OBJ, &faces[f], m->warp);
-		}
+		failed = faces[f].textured && texture_problem(m, path, &faces[f]);
 	}
 	int merged = failed ? 0 : mesh_opt_merge(&points, faces, &count);
 	if (merged < 0) {
@@ -2298,8 +2350,12 @@ mesh_optimize(Model *m, const char *path)
 			}
 			memcpy(face->shade, faces[f].colors, sizeof(face->shade));
 			face->gouraud = -1;
+			face->part = faces[f].part;
+			face->problem = faces[f].problem;
+			face->why = faces[f].count == MESH_TRIANGLE ? (int)faces[f].reason : MODEL_RUN_NO_RECTANGLE;
 			(void)face_fields(m, NULL, face);
-			if (!faces[f].textured) {
+			// A preview's face with a problem is a polygon of its material's colour: there is no character for it.
+			if (!faces[f].textured || faces[f].problem) {
 				continue;
 			}
 			const Material *material = &m->materials[face->material];
@@ -2689,6 +2745,7 @@ frames_read(Model *m, const char *const *paths, int frames, GltfPose *pose)
 			other.colors_materials = m->colors_materials;
 			other.optimize = m->optimize;
 			other.optimize_materials = m->optimize_materials;
+			other.preview = m->preview;
 			n = &other;
 			if (pose) {
 				pose->frame = f;
@@ -3666,6 +3723,7 @@ model_free(Model *m)
 	for (int i = 0; i < m->picture_count; i++) {
 		free(m->pictures[i].path);
 		free(m->pictures[i].words);
+		free(m->pictures[i].rgba);
 	}
 	free(m->pictures);
 	for (int i = 0; i < m->char_count; i++) {
@@ -3691,6 +3749,7 @@ model_free(Model *m)
 	free(m->frames.normals);
 	free(m->frames.faces);
 	free(m->frames.bounds);
+	free(m->ring);
 }
 
 // Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
@@ -3797,9 +3856,187 @@ frame_options_check(const char **option, const char *input, int files, const cha
 	return NULL;
 }
 
+// The model as it is now, before its light is worked out, for what changes it or shows it.
+static void
+model_doc(const Model *m, MeshDoc *doc)
+{
+	int frames = m->frame_count > 0 ? m->frame_count : 1;
+	mesh_doc_init(doc, frames, m->normals == 1);
+	for (int i = 0; i < m->v_count; i++) {
+		(void)mesh_doc_vertex_add(doc);
+		for (int f = 0; f < frames; f++) {
+			const Vec3 *v = f > 0 ? &m->frame_v[(size_t)f * (size_t)m->v_count + (size_t)i] : &m->v[i];
+			double *to = mesh_doc_v(doc, i, f);
+			to[0] = v->x;
+			to[1] = v->y;
+			to[2] = v->z;
+		}
+	}
+	for (int i = 0; i < m->vn_count; i++) {
+		(void)mesh_doc_normal_add(doc);
+		for (int f = 0; f < frames; f++) {
+			const Vec3 *n = f > 0 ? &m->frame_vn[(size_t)f * (size_t)m->vn_count + (size_t)i] : &m->vn[i];
+			double *to = mesh_doc_vn(doc, i, f);
+			to[0] = n->x;
+			to[1] = n->y;
+			to[2] = n->z;
+		}
+	}
+	for (int i = 0; i < m->material_count; i++) {
+		(void)mesh_doc_material_add(doc, m->materials[i].name, m->materials[i].rgb, m->materials[i].picture);
+	}
+	for (int f = 0; f < m->face_count; f++) {
+		const Face *face = &m->faces[f];
+		MeshDocFace *to = mesh_doc_face_add(doc);
+		int textured = face->material >= 0 && m->materials[face->material].picture >= 0;
+		to->count = face->count;
+		to->material = face->material;
+		to->source = face->source;
+		to->origin = f;
+		for (int k = 0; k < MESH_CORNERS; k++) {
+			const Point *point = &m->points[face->corners[k]];
+			to->corners[k] = point->v;
+			to->normals[k] = point->vn;
+			to->light[k] = face->shade[k];
+			const Vec2 *t = textured && k < face->count ? &m->vt[face->vts[k]] : NULL;
+			to->uv[k][0] = t ? t->u : 0.0;
+			to->uv[k][1] = t ? t->v : 0.0;
+		}
+	}
+}
+
+// Memory of the size for a run's numbers, which are one at least.
+static void *
+run_new(size_t count, size_t size)
+{
+	void *p = calloc(count + 1, size);
+	if (!p) {
+		die_memory();
+	}
+	return p;
+}
+
+// The mesh into what a caller has of it: points a still model's, NULL for one animated by its points.
+static void
+run_fill(const Model *m, const int32_t *points, ModelRun *run)
+{
+	int animated = m->frame_count > 0;
+	run->frames = animated ? m->frame_count : 1;
+	run->point_count = m->point_count;
+	size_t numbers = (size_t)run->frames * (size_t)m->point_count * 3;
+	run->points = (int32_t *)run_new(numbers, sizeof(int32_t));
+	for (size_t i = 0; i < numbers; i++) {
+		run->points[i] = animated ? mesh_frames_unpack(&m->frames.scale, (int)(i % 3), m->frames.points[i]) : points[i];
+	}
+	run->vertices = (int *)run_new((size_t)m->point_count, sizeof(int));
+	for (int i = 0; i < m->point_count; i++) {
+		run->vertices[i] = m->points[i].v;
+	}
+	run->face_count = finest_count(m);
+	run->faces = (ModelRunFace *)run_new((size_t)run->face_count, sizeof(ModelRunFace));
+	run->parts = (int *)run_new((size_t)(m->ring_count > run->face_count ? m->ring_count : run->face_count), sizeof(int));
+	for (int f = 0; f < run->face_count; f++) {
+		const Face *face = &m->faces[f];
+		ModelRunFace *to = &run->faces[f];
+		memcpy(to->corners, face->corners, sizeof(to->corners));
+		to->ctrl = face->ctrl;
+		to->pmod = face->pmod;
+		to->colr = face->colr;
+		to->slot = face->textured ? face->slot : -1;
+		to->sort = face->sort;
+		to->gouraud = face->gouraud;
+		to->count = face->count;
+		to->material = face->material;
+		to->problem = face->problem;
+		to->why = face->why;
+		to->first_part = run->part_count;
+		// Without mesh_opt.c the faces are the model's own, one each.
+		int ringed = m->ring && optimizes(m);
+		int first = ringed ? face->part : f;
+		int part = first;
+		do {
+			run->parts[run->part_count++] = part;
+			part = ringed ? m->ring[part] : f;
+		} while (part != first);
+		to->part_count = run->part_count - to->first_part;
+	}
+	run->character_words = characters_words(m);
+	run->lookup_words = m->table_count * MESH_LOOKUP_COLORS;
+	run->characters = (uint16_t *)run_new((size_t)run->character_words, sizeof(uint16_t));
+	run->textures = (ModelRunTexture *)run_new((size_t)m->char_count, sizeof(ModelRunTexture));
+	run->texture_count = m->char_count;
+	for (int i = 0; i < m->char_count; i++) {
+		unsigned index, size;
+		character_texture(m, i, &index, &size);
+		run->textures[i].index = (uint16_t)index;
+		run->textures[i].size = (uint16_t)size;
+		for (int k = m->chars[i].offset; k < character_end(m, i); k++) {
+			run->characters[k] = character_word(m, i, k);
+		}
+	}
+	for (int k = 0; k < run->lookup_words; k++) {
+		run->characters[m->char_words + k] = lookup_word(m, k);
+	}
+	run->palette_count = m->palette_count;
+	run->palette = (uint16_t *)run_new(MESH_BANK_COLORS, sizeof(uint16_t));
+	memcpy(run->palette, m->palette, sizeof(m->palette));
+	run->gouraud_count = m->gouraud_count;
+	run->gourauds = (uint16_t (*)[MESH_CORNERS])run_new((size_t)m->gouraud_count, sizeof(m->gourauds[0]));
+	if (m->gouraud_count > 0) {
+		memcpy(run->gourauds, m->gourauds, (size_t)m->gouraud_count * sizeof(m->gourauds[0]));
+	}
+	run->done = 1;
+}
+
+// The pictures, which the caller keeps.
+static void
+run_pictures(Model *m, ModelRun *run)
+{
+	run->picture_count = m->picture_count;
+	run->pictures = (ModelRunPicture *)run_new((size_t)m->picture_count, sizeof(ModelRunPicture));
+	for (int i = 0; i < m->picture_count; i++) {
+		run->pictures[i].path = copy_string(m->pictures[i].path);
+		run->pictures[i].w = m->pictures[i].w;
+		run->pictures[i].h = m->pictures[i].h;
+		run->pictures[i].rgba = m->pictures[i].rgba;
+		m->pictures[i].rgba = NULL;
+	}
+}
+
+void
+model_run_free(ModelRun *run)
+{
+	mesh_doc_free(&run->read);
+	mesh_doc_free(&run->decided);
+	for (int i = 0; i < run->picture_count; i++) {
+		free(run->pictures[i].path);
+		free(run->pictures[i].rgba);
+	}
+	free(run->pictures);
+	free(run->points);
+	free(run->vertices);
+	free(run->faces);
+	free(run->parts);
+	free(run->characters);
+	free(run->textures);
+	free(run->palette);
+	free(run->gourauds);
+	memset(run, 0, sizeof(*run));
+}
+
 int
 model_main(int argc, char **argv)
 {
+	return model_run(argc, argv, NULL);
+}
+
+int
+model_run(int argc, char **argv, const ModelRunAsk *ask)
+{
+	ModelRun *run = ask ? ask->run : NULL;
+	if (run) {
+		memset(run, 0, sizeof(*run));
+	}
 	const char *input = argv[2];
 	const char *out_c = argv[3];
 	const char *out_h = argv[4];
@@ -3972,6 +4209,7 @@ model_main(int argc, char **argv)
 	m.warp = warp >= 0.0 ? warp : MESH_OPT_WARP;
 	m.frame_bytes = frame_bits == 8 ? 1 : 2;
 	m.frame_normals = frame_normals >= 0 ? frame_normals : MESH_FRAME_NORMALS_ALL;
+	m.preview = ask && ask->preview;
 	GltfPose pose = { animation, 0, animation_frames, animation_frames == 0 };
 	int failed = model_read(&m, input, animation ? &pose : NULL);
 	int frames = animation ? pose.frames : frame_files;
@@ -3981,6 +4219,15 @@ model_main(int argc, char **argv)
 	}
 	if (!failed && (animation || frame_files > 1)) {
 		failed = frames_read(&m, frame_paths, frames, animation ? &pose : NULL);
+	}
+	if (!failed && run) {
+		model_doc(&m, &run->read);
+		model_doc(&m, &run->decided);
+		run->read_done = run->decided_done = 1;
+		run->warp = m.warp;
+		run_pictures(&m, run);
+		m.ring_count = m.face_count;
+		m.ring = (int *)run_new((size_t)m.face_count, sizeof(int));
 	}
 	Lamps lamps;
 	memset(&lamps, 0, sizeof(lamps));
@@ -4044,7 +4291,10 @@ model_main(int argc, char **argv)
 			m.gouraud_count > 0 ? " and Gouraud tables" : "", vram, MESH_VDP1_VRAM_SIZE);
 		failed = 1;
 	}
-	if (!failed) {
+	if (!failed && run) {
+		run_fill(&m, points, run);
+	}
+	if (!failed && !(ask && ask->preview)) {
 		failed = (disc_asked ? write_disc(&m, out_c, out_h, base_name(input), symbol, upper, points, normals,
 				polygon_normals, bound)
 			: write_header(&m, out_h, base_name(input), symbol, upper)

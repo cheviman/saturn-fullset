@@ -3,10 +3,11 @@
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
-#               host program (#918).
-# Version:      0.8.3
+#               host program (#918). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
+# Version:      0.9.0
 # Created:      17-11-2026
-# Modified:     26-12-2026 (0.8.3: satasset's mesh_frames.c, dae.c and xml.c, #1047);
+# Modified:     27-12-2026 (0.9.0: satmodel, off by default, #1049);
+#               26-12-2026 (0.8.3: satasset's mesh_frames.c, dae.c and xml.c, #1047);
 #               25-12-2026 (0.8.2: each program's name, version and author on Windows, #1036);
 #               24-12-2026 (0.8.1: satasset's mesh_levels.c, #1015; 0.8.0: janus's updater, its launcher and its download script, #43; 0.7.2: satasset's mesh_opt.c, #699, and lamps.c, #957; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
 #               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
@@ -84,13 +85,18 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 # their textures' tables (#704), mesh_opt.c their triangles into quads (#699), mesh_levels.c their levels of detail (#1015)
 # and lamps.c their light (#957), dae.c the COLLADA ones and mesh_frames.c the frames of the animated ones (#1047), pcm.c its
 # sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
-	asset/dae.c asset/mesh_frames.c asset/xml.c
-	asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c asset/sjis.c
+# The models' files are apart, with the text and memory functions they share with the others: the model editor converts with
+# them too (#1049).
+set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
+	asset/dae.c asset/mesh_doc.c asset/mesh_frames.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
+	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
+list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}
+	asset/pcm.c asset/fontfile.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/module.c
-	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c asset/symbol.c asset/disc.c
-	# The files of Tiled, LDtk and Aseprite (#691).
-	asset/editor.c asset/editor_out.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c
+	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c
+	# What the files of Tiled, LDtk and Aseprite become (#691); their readers are in the list above.
+	asset/editor_out.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
 	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:stb_truetype> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
@@ -206,6 +212,12 @@ if(NOT WIN32)
 	set(THREADS_PREFER_PTHREAD_FLAG ON)
 	find_package(Threads REQUIRED)
 	target_link_libraries(satvideo PRIVATE m Threads::Threads)
+endif()
+
+# The model editor (#1049): off by default, for what model/CMakeLists.txt says it takes to build.
+option(SATURN_MODEL_EDITOR "Build satmodel, the model editor" OFF)
+if(SATURN_MODEL_EDITOR)
+	add_subdirectory(model)
 endif()
 
 # On Windows each program says what it is (#1036): a small program with no name, no version and no author that downloads

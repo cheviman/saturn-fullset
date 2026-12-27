@@ -3,9 +3,10 @@
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters. For model.c,
  *                  which reads the model and writes the mesh (mesh_opt.c says the rules and their limits).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: the corners' colours, #957)
+ *    Modified:     26-12-2026 (0.3.0: which faces a face was made of, for the model editor, #1049)
+ *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  */
 
@@ -59,6 +60,9 @@ typedef struct {
 	int size[2];             // and its picture's dots, across and down
 	int slot;                // a textured face's character, once it has one: for mesh_opt_order
 	int source;              // the model's face, for the caller's messages
+	int part;                // its place in ring, which goes round the faces one was made of: ring[part] is the next one's,
+	int *ring;               // the caller's, each its own to begin with. NULL when nobody asks
+	int problem;             // the caller's
 
 	int merged;              // the paired faces it is made of
 	int removed;

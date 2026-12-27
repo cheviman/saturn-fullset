@@ -2,9 +2,10 @@
  *    Name:         mesh_opt.c
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     26-12-2026 (0.3.0: a pair in every frame of an animated model, #1047)
+ *    Modified:     27-12-2026 (0.4.0: which faces a face was made of, #1049)
+ *                  26-12-2026 (0.3.0: a pair in every frame of an animated model, #1047)
  *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  *
@@ -438,6 +439,17 @@ typedef struct {
 	int queued;
 } Choices;
 
+// Face b is part of a from here on: their two rings into one.
+static void
+parts_join(const MeshOptFace *a, const MeshOptFace *b)
+{
+	if (a->ring) {
+		int next = a->ring[a->part];
+		a->ring[a->part] = b->ring[b->part];
+		b->ring[b->part] = next;
+	}
+}
+
 static int
 candidate_open(const MeshOptFace *faces, const Candidate *c)
 {
@@ -470,6 +482,7 @@ pair_take(MeshOptFace *faces, Candidates *list, int *partners, Choices *choices,
 			}
 		}
 	}
+	parts_join(&faces[c->a], &faces[c->b]);
 	faces[c->a] = c->face;
 	faces[c->b].removed = 1;
 	return 1;
@@ -704,6 +717,7 @@ mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count)
 					continue;
 				}
 				used[c->a] = used[c->b] = 1;
+				parts_join(&faces[c->a], &faces[c->b]);
 				faces[c->a] = c->face;
 				faces[c->b].removed = 1;
 				again = 1;
