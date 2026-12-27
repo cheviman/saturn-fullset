@@ -54,9 +54,10 @@ import build as docs  # noqa: E402  (sdk/docs/build.py: the public headers, as t
 
 
 def pages():
-	"""The pages whose ```c blocks are read: the repository's own and every file the site's guides are made from
-	(sdk/docs/guides.json, #440), so a guide is checked from the moment it is a page."""
-	found = ["README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md"]
+	"""The pages whose ```c blocks are read: the repository's own, the skill's that has examples, and every file the site's
+	guides are made from (sdk/docs/guides.json, #440), so a guide is checked from the moment it is a page."""
+	found = ["README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md",
+		"sdk/template/.claude/skills/janus/reference/models.md"]
 	for page in json.loads((docs.DOCS / "guides.json").read_text(encoding="utf-8"))["pages"]:
 		found += [page[key] for key in docs.PAGE_FILES if key in page and page[key] not in found]
 	return found

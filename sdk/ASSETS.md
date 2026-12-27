@@ -114,6 +114,15 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/viewer/model.mtl` | made for this repository (fa2d886, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.obj` | made for this repository (fa2d886, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.png` | made for this repository (fa2d886, #86) | CC0-1.0 |
+| `sdk/samples/walker/visor.png` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_0.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_1.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_2.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_3.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_4.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_5.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_6.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_7.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
 | `sdk/tests/bench/check/cpu/check/expected.png` | made for this repository: `bench_still`'s frame 1050 on the native, `janus check --accept` (#698) | CC0-1.0 |
 | `sdk/tests/bench/check/fill/check/expected.png` | made for this repository: `bench_still`'s frame 1355 on the native, `janus check --accept` (#698) | CC0-1.0 |
 | `sdk/tests/bench/check/load/check/expected.png` | made for this repository: `bench_still`'s frame 2300 on the native, `janus check --accept` (#698) | CC0-1.0 |
@@ -169,6 +178,15 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/tests/mic3d/texture_colors.mtl` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
 | `sdk/tests/mic3d/texture_colors.obj` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
 | `sdk/tests/mic3d/texture_colors.png` | made for this repository by `texture_colors.py --make` (#704) | CC0-1.0 |
+| `sdk/tests/model_cost/fit.mtl` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_0.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_1.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_2.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/loose_3.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_0.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_1.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_2.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
+| `sdk/tests/model_cost/sheet_3.obj` | made for this repository by `make_models.py` (#1050) | CC0-1.0 |
 | `sdk/tests/model/house.mtl` | made for this repository (e09c177, #141) | CC0-1.0 |
 | `sdk/tests/model/house.obj` | made for this repository (e09c177, #141) | CC0-1.0 |
 | `sdk/tests/model/house_textured.mtl` | made for this repository (a388192, #140) | CC0-1.0 |

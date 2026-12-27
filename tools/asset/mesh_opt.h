@@ -3,9 +3,10 @@
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters. For model.c,
  *                  which reads the model and writes the mesh (mesh_opt.c says the rules and their limits).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: the corners' colours, #957)
+ *    Modified:     26-12-2026 (0.3.0: which faces a face was made of, for the model editor, #1049)
+ *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  */
 
@@ -32,7 +33,8 @@ typedef enum {
 	MESH_OPT_LIT,            // the two have other colours on the edge they share
 	MESH_OPT_NO_RECTANGLE,   // their texture coordinates are no rectangle's
 	MESH_OPT_WARPED,         // the picture would move more than the limit
-	MESH_OPT_TAKEN           // the partner it had went with another
+	MESH_OPT_TAKEN,          // the partner it had went with another
+	MESH_OPT_FIXED           // it is to stay as it is
 } MeshOptReason;
 
 // The points: position and, when normals isn't NULL, normal, three doubles each; and the texture coordinates, two each,
@@ -42,6 +44,8 @@ typedef struct {
 	const double *normals;
 	int count;
 	const double *coords;
+	const double *frames;    // of a model animated by its points (#1047), the positions of its frames after the first, a
+	int frame_count;         // frame after another: a pair must be one in every frame. NULL and 0 for a still one
 } MeshOptPoints;
 
 // A face of three or four corners, counterclockwise from its front. material tells which may go together. The rest is
@@ -57,6 +61,11 @@ typedef struct {
 	int size[2];             // and its picture's dots, across and down
 	int slot;                // a textured face's character, once it has one: for mesh_opt_order
 	int source;              // the model's face, for the caller's messages
+	int fixed;               // it is as a person decided: not paired nor merged, but put in the order (#1049)
+	double limit;            // how far its picture may move in a pair, in place of the model's warp; less than 0 for that
+	int part;                // its place in ring, which goes round the faces one was made of: ring[part] is the next one's,
+	int *ring;               // the caller's, each its own to begin with. NULL when nobody asks
+	int problem;             // the caller's
 
 	int merged;              // the paired faces it is made of
 	int removed;

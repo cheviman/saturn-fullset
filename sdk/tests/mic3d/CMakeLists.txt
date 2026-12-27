@@ -31,11 +31,13 @@
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
-#               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, and its levels of detail; and
+#               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, its levels of detail and
+#               its frames (#1047); and
 #               the point discs (#958) light meshes with libmic3d's point lights.
-# Version:      0.28.0
+# Version:      0.29.0
 # Created:      21-11-2026
-# Modified:     24-12-2026 (0.28.0: the point lights, #958),
+# Modified:     26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
+#               24-12-2026 (0.28.0: the point lights, #958),
 #               24-12-2026 (0.27.0: a portal's faces, mic3d_portal, #1016),
 #               24-12-2026 (0.26.0: the pieces libmic3d picks, mic3d_subdivide_auto and mic3d_room, #959),
 #               24-12-2026 (0.25.1: mic3d_dual_cut and _pieces are shared, #1014),
@@ -613,6 +615,28 @@ foreach(_disc IN ITEMS mic3d_optimize mic3d_optimize_control)
 endforeach()
 target_compile_definitions(mic3d_optimize_control PRIVATE MIC3D_OPTIMIZE_CONTROL=1)
 
+# A model animated by its points (#1047): frames.c draws each frame of the walker sample's model, from its eight COLLADA
+# files as one model in 16 bits a number and in 8, and from each file as a still model of its own, and compares the
+# command lists. The control compares each frame with the next one's still model, and must fail.
+set(_walk "${CMAKE_CURRENT_SOURCE_DIR}/../../samples/walker")
+set(_walk_frames "")
+foreach(_frame RANGE 1 7)
+	list(APPEND _walk_frames "${_walk}/walk_${_frame}.dae")
+endforeach()
+foreach(_disc IN ITEMS mic3d_frames mic3d_frames_control)
+	saturn_add_disc(${_disc}
+		SOURCES frames.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D FRAMES"
+	)
+	saturn_add_asset(${_disc} "${_walk}/walk_0.dae" FORMAT mesh FRAMES ${_walk_frames} NAME walk)
+	saturn_add_asset(${_disc} "${_walk}/walk_0.dae" FORMAT mesh FRAMES ${_walk_frames} FRAME_BITS 8 NAME walk_bytes)
+	foreach(_frame RANGE 0 7)
+		saturn_add_asset(${_disc} "${_walk}/walk_${_frame}.dae" FORMAT mesh NAME still_${_frame})
+	endforeach()
+endforeach()
+target_compile_definitions(mic3d_frames_control PRIVATE MIC3D_FRAMES_CONTROL=1)
+
 # A model that carries its light (#957): baked.c draws one room twice, baked_vertex.gltf with its light in COLOR_0, which
 # baked.py --make worked out, and baked_lamps.obj with satasset's from baked_lamps.txt's lamps, and baked.py checks each
 # face's Gouraud table against the lamps. The control changes the tables' colours, and must fail.
@@ -682,3 +706,21 @@ saturn_add_disc(mic3d_room
 	LIBRARIES mic3d layer2d meter
 	IP_TITLE "SATURN-FULLSET MIC3D ROOM"
 )
+
+# A model drawn from the lists of the side it is seen from (#1048): fixed.c asks where the camera may be for the walker's, and
+# fixed.py works the answers out again. The refused one draws from out of the range, and must stop on the assert.
+set(_walker "${CMAKE_CURRENT_SOURCE_DIR}/../../samples/walker")
+set(_walk_frames "")
+foreach(_frame RANGE 1 7)
+	list(APPEND _walk_frames "${_walker}/walk_${_frame}.dae")
+endforeach()
+foreach(_disc IN ITEMS mic3d_fixed mic3d_fixed_refused)
+	saturn_add_disc(${_disc}
+		SOURCES fixed.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D FIXED"
+	)
+	saturn_add_asset(${_disc} "${_walker}/walk_0.dae" FORMAT mesh FRAMES ${_walk_frames} FRAME_NORMALS none NAME walk
+		VIEW "${_walker}/walk.view" FIXED)
+endforeach()
+target_compile_definitions(mic3d_fixed_refused PRIVATE MIC3D_FIXED_REFUSED=1)

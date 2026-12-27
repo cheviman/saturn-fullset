@@ -563,6 +563,183 @@ extern const mesh_t *render_levels_pick(const mesh_levels_t *levels,
  */
 extern void render_levels_xform(const mesh_levels_t *levels,
   const fix16_mat43_t *world_matrix, uint8_t *level);
+/** Works out a frame of a model animated by its points (#1047) as a mesh of the
+ * program's: its points, and the normals the model has, in vectors, and mesh
+ * over them, with the frame's sphere. For a program that draws the same frame
+ * more than once, or does more with it: render_frame_xform works one out and
+ * draws it.
+ *
+ * @param frames The model; must not be NULL.
+ * @param frame Which frame, under its count.
+ * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
+ * @param mesh What render_mesh_xform takes; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_frames_t walker; // satasset's
+ * extern fix16_mat43_t left_matrix, right_matrix; // the program's own
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 120)]; // or WALKER_VECTORS
+ * mesh_t mesh;
+ * mesh_frame_make(&walker, 3, vectors, &mesh);
+ * render_mesh_xform(&mesh, &left_matrix);
+ * render_mesh_xform(&mesh, &right_matrix);
+ * @endcode
+ */
+extern void mesh_frame_make(const mesh_frames_t *frames, uint32_t frame,
+  fix16_vec3_t *vectors, mesh_t *mesh);
+/** Works out a model between two of its frames (#1047), as mesh_frame_make does
+ * a frame: each point part of the way along the line from where the first has it
+ * to where the second does, and each normal the same way, so a normal between
+ * two that are an angle apart is shorter than one and its light is less, by the
+ * cosine of half the angle in the middle: 0.4 % at 10 degrees, 13 % at 60.
+ *
+ * @param frames The model; must not be NULL.
+ * @param from The first frame, under its count.
+ * @param to The second, under its count: from + 1, or 0 after the last one of a loop.
+ * @param part How far from from to to, FIX16_ZERO to FIX16_ONE.
+ * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
+ * @param mesh What render_mesh_xform takes; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_frames_t walker; // satasset's
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 120)]; // or WALKER_VECTORS
+ * mesh_t mesh;
+ * // A quarter of the way from the fourth frame to the fifth
+ * mesh_between_make(&walker, 3, 4, FIX16(0.25), vectors, &mesh);
+ * @endcode
+ */
+extern void mesh_between_make(const mesh_frames_t *frames, uint32_t from,
+  uint32_t to, fix16_t part, fix16_vec3_t *vectors, mesh_t *mesh);
+/** Transforms and draws a frame of a model animated by its points (#1047), as
+ * render_mesh_xform does a mesh: the same faces, light and commands as the
+ * frame's own model converted by itself. A frame whose sphere is out of view is
+ * left out before its points are worked out, and of the normals only the ones
+ * the render flags on read are.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param frames The model; must not be NULL.
+ * @param frame Which frame, under its count.
+ * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns, so
+ * every animated model of a scene can use the same.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_frames_t walker; // satasset's
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 120)]; // or WALKER_VECTORS
+ * static uint32_t frame;
+ * render_frame_xform(&walker, frame, vectors, &world_matrix);
+ * frame = ((frame + 1) == walker.count) ? 0 : (frame + 1);
+ * @endcode
+ */
+extern void render_frame_xform(const mesh_frames_t *frames, uint32_t frame,
+  fix16_vec3_t *vectors, const fix16_mat43_t *world_matrix);
+/** Whether the camera is where a model's lists were made for (#1048): its place
+ * in the model's own axes, by the world matrix, within mesh_fixed_t's range.
+ * render_fixed_xform and render_frame_fixed_xform assert it, in a Janus built
+ * to debug. The world matrix turns and moves the model and doesn't scale it.
+ *
+ * @param fixed The lists; must not be NULL.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ * @return True when the lists are right from there.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t runner; // satasset's
+ * extern const mesh_fixed_t runner_fixed;
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * if (mesh_fixed_camera_test(&runner_fixed, &world_matrix)) {
+ *     render_fixed_xform(&runner, &runner_fixed, 0, &world_matrix);
+ * } else {
+ *     render_mesh_xform(&runner, &world_matrix);
+ * }
+ * @endcode
+ */
+extern bool mesh_fixed_camera_test(const mesh_fixed_t *fixed,
+  const fix16_mat43_t *world_matrix);
+/** Draws a model from its lists (#1048): its points go to the screen, and the
+ * faces of the list to the VDP1 as it has them, with no test of which way they
+ * look, no sort and no light. All of them take the place in the frame's order
+ * of the model's middle, its sphere's centre, so another mesh is wholly before
+ * them or wholly behind. The model is whole in front of the near plane: a face
+ * with a corner before it isn't drawn. The render flags are not read.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param mesh The model, whole or a frame of mesh_frame_make's; must not be NULL.
+ * @param fixed Its lists; must not be NULL.
+ * @param frame Which list, under their count: 0 for a still model.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t cockpit; // satasset's, with VIEW and FIXED
+ * extern const mesh_fixed_t cockpit_fixed;
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * render_fixed_xform(&cockpit, &cockpit_fixed, 0, &world_matrix);
+ * @endcode
+ */
+extern void render_fixed_xform(const mesh_t *mesh, const mesh_fixed_t *fixed,
+  uint32_t frame, const fix16_mat43_t *world_matrix);
+/** Works out the points of a frame of a model animated by its points, and draws
+ * it from its list (#1048), as render_fixed_xform does. A frame whose sphere is
+ * out of view is left out before its points are worked out. The normals aren't
+ * read: a model only drawn this way needs none (FRAME_NORMALS none).
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param frames The model; must not be NULL.
+ * @param fixed Its lists, one a frame; must not be NULL.
+ * @param frame Which frame, under its count.
+ * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_frames_t runner; // satasset's, with VIEW and FIXED
+ * extern const mesh_fixed_t runner_fixed;
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 0)]; // or RUNNER_VECTORS
+ * static uint32_t frame;
+ * render_frame_fixed_xform(&runner, &runner_fixed, frame, vectors, &world_matrix);
+ * frame = ((frame + 1) == runner.count) ? 0 : (frame + 1);
+ * @endcode
+ */
+extern void render_frame_fixed_xform(const mesh_frames_t *frames,
+  const mesh_fixed_t *fixed, uint32_t frame, fix16_vec3_t *vectors,
+  const fix16_mat43_t *world_matrix);
+/** Transforms and draws a model between two of its frames (#1047): each point
+ * part of the way from one to the other (mesh_between_make), so an animation of
+ * few frames moves on every picture. With part 0 it is render_frame_xform's
+ * frame.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param frames The model; must not be NULL.
+ * @param from The first frame, under its count.
+ * @param to The second, under its count: from + 1, or 0 after the last one of a loop.
+ * @param part How far from from to to, FIX16_ZERO to FIX16_ONE.
+ * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_frames_t walker; // satasset's
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 120)]; // or WALKER_VECTORS
+ * static uint32_t ticks; // of a sixtieth: six a frame of the animation
+ * const uint32_t from = (ticks / 6) % walker.count;
+ * const uint32_t to = ((from + 1) == walker.count) ? 0 : (from + 1);
+ * render_between_xform(&walker, from, to, (fix16_t)(((ticks % 6) << 16) / 6), vectors, &world_matrix);
+ * ticks++;
+ * @endcode
+ */
+extern void render_between_xform(const mesh_frames_t *frames, uint32_t from,
+  uint32_t to, fix16_t part, fix16_vec3_t *vectors,
+  const fix16_mat43_t *world_matrix);
 /** A copy of cmdt goes in the sort at depth_z, a view-space z (negative in
  * front), unless all it draws is past one side of the screen: worked out from
  * the words its command reads, its four vertices, a normal sprite's A and

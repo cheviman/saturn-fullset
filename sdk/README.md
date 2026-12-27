@@ -206,6 +206,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/samples/viewer/rebuild.py build/sdk --control stale
    ```
 
+   The walker (#1047) is a model animated by its points: a robot's walk that `make_model.py` writes as eight COLLADA files,
+   a frame each, and `saturn_add_asset(... FORMAT mesh FRAMES ...)` makes one model of. The pad's Left and Right take the
+   camera round it, Up and Down raise and lower it, B draws the eight frames alone, with none between them, A draws them from
+   the lists satasset made for the side of `walk.view` (#1048) while the camera is there, and START stops
+   and starts the walk. `walker.py` checks that the files are the script's and that each command of the list is a face of
+   the robot, from the points the script gives, stopped at the first file and at a moment between two; that the robot from
+   its list is the same picture but for a dot in 20, and with the camera out of that side the usual commands. Its control
+   asks for another file's:
+
+   ```
+   py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue
+   py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue --control
+   ```
+
    The pcm sample (#84) converts two WAVs with satasset, 16 bits at 22050 Hz and 8 bits at 11025 Hz
    (`make_tones.py` writes them), copies them into sound RAM and plays them on SCSP slots 0 and 1, from
    the SH-2 alone. `pcm_sample.py` reads the WAVs with Python's `wave` module and checks that sound RAM
@@ -1485,6 +1499,41 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
    ```
 
+   A model that is always seen from the same side (#1048) can have its faces, their order and their light worked out by the
+   converter: `VIEW` names a file with the camera's distance, height and turn round the model's Y axis, each a value or a
+   range, its field of view and up to three lights (`samples/walker/walk.view`; `tools/asset/mesh_view.c` says the lines), and
+   `FIXED` writes for each frame the faces that show from anywhere in it, back to front and lit, in `<symbol>_fixed`.
+   `render_fixed_xform` draws a still model from it and `render_frame_fixed_xform` an animated one: the points go to the
+   screen and nothing is culled, sorted or lit. `mesh_fixed_camera_test` says whether the camera is in the range, and a
+   debug Janus stops on its assert when it isn't. satasset says for each frame how many dots of the pictures from the
+   range aren't the nearest face's: where faces cover each other in a ring no order is right. A wide range costs commands,
+   because a face that shows from one end is drawn from the other too: what the lists save is the SH-2s' time, and the VDP1's
+   only in a narrow one ("What a model costs", below). `mic3d_fixed` asks about 6,480 cameras, in the range and out of it,
+   with the model moved and turned in the world, and `fixed.py` works the answers out again from `walk.view`; its control
+   asks for a range 10 degrees on. The refused disc draws from 4 degrees past the end and must stop on the assert:
+
+   ```
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed.cue
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed.cue --control
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed_refused.cue --refused
+   ```
+
+   A model can be animated by its points (#1047): the same faces, and each frame's points and normals, from a file a frame
+   (`FRAMES`) or a glTF's animation of nodes, morph targets or bones (#1084; `ANIMATION`), in 16 bits a number or 8 (`FRAME_BITS`), with the
+   normals the program reads (`FRAME_NORMALS`). `render_frame_xform` draws a frame and `render_between_xform` part of the way
+   from one to another, in vectors of the program's that are free again when it returns. `mic3d_frames` draws the walker
+   sample's eight files as one model and each as a still one: `frames.py` checks that in 16 bits every command is the still
+   model's, word by word, but for a light one level of 32 away, and in 8 within a dot; and that half way between two frames
+   each point is the middle of the two. The control compares each frame with the next file. On the native (26-12-2026), a
+   frame of 288 points and as many normals takes the master 2,995 counts to work out from 16 bits and 2,814 from 8, on top
+   of the 6,599 of drawing it, which a still model has too. A frame is 3,904 bytes with every normal, and 1,024 with the
+   faces' alone:
+
+   ```
+   py sdk/tests/mic3d/frames.py build/sdk/tests/mic3d/mic3d_frames.cue
+   py sdk/tests/mic3d/frames.py build/sdk/tests/mic3d/mic3d_frames_control.cue --control
+   ```
+
    A light can have a place and a reach (#958, `light_mesh_init`), for the few that move: `light_mesh_update` adds up to 8
    of them to the Gouraud tables of a mesh, over its baked light or the directional lights', and `light_mesh_xform` draws
    it. It works out again only a light that moved or changed, on the meshes its sphere meets, and the program says which to
@@ -1929,7 +1978,9 @@ py sdk/tests/skill_check.py --control
 
 `new_project.py` and `janus_check.py` (and so the package's `clean_check.py`, with or without a BIOS) compare the new
 project's `.claude/` with this repository's `template/.claude/`, and its `STRUCTURE.md` with `template/STRUCTURE.md.in`
-(the title aside), so an install or a package that leaves either out fails.
+(the title aside), so an install or a package that leaves either out fails. What `reference/models.md` says of models is
+held against the tools too (#1051): each option of `satasset mesh`, word and function of the build, key of the costs' file and name
+of the program that it names, so one that is renamed fails until the page says the new one.
 The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
 task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
 server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):
@@ -4126,6 +4177,98 @@ and `bench.py --record <dump>` prints them. The native's own limits are printed 
 time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misses at once aren't charged
 (cheviman/saturn-chevoz#227).
 
+### What a model costs
+
+Every build says what a model is **estimated** to cost (#1050), and writes it in `<symbol>.costs.json` beside the header: the
+bytes it takes of work RAM, VDP1 VRAM and colour RAM, and with `VIEW`, for each frame, the VDP1's commands, the dots it writes (one
+covered twice counts twice) and the milliseconds of the VDP1 and of the master SH-2, from the place of the view where they are
+most. A budget stops the build when the model goes over it, and says the frame and its figures; each chip has all of `MAX_MS`,
+since they work at the same time. `MAX_FACES` is a frame's faces:
+
+```cmake
+saturn_add_asset(walker walk_0.dae FORMAT mesh FRAMES ${_frames} FRAME_NORMALS faces NAME walk VIEW walk.view FIXED MAX_MS 0.9)
+```
+
+```
+satasset: walk_0.dae: over its budget: frame 3 takes the VDP1 0.976 ms, estimated, with 51 commands and 8522 dots, more than --max-ms 0.9
+```
+
+Every figure is from a measurement, and [`mesh_cost.c`](../tools/asset/mesh_cost.c) says which: the VDP1's from a console, the master
+SH-2's from the native emulator, for a model wholly on the screen, unlit or lit a colour a face, the program in high work RAM.
+How much the slave SH-2 takes off the master has no figure yet, and is told as not known (`null` in the file).
+
+The model is **measured** with a disc of its own (#1048, #1050), which `saturn_add_model_cost()` makes from the model's
+file, the words `saturn_add_asset` takes for a mesh, and a view that says where it is seen from:
+
+```cmake
+saturn_add_model_cost(cost_runner runner.gltf ANIMATION run FRAME_NORMALS faces VIEW runner.view FIXED)
+```
+
+[`cost/model_cost.c`](cost/model_cost.c) draws each frame from the place of the view where satasset says it takes the VDP1
+longest, and times the master SH-2, the slave and the VDP1's drawing, the median of three: libmic3d's usual way on the master
+alone and on both SH-2s, and from the model's lists with `FIXED`. It takes off what a list with no model costs, and compares
+the pictures dot by dot. The disc shows its tables, the worst frame of each column marked, so on a console a photo has them;
+`tests/model_cost.py` reads them on the native beside satasset's estimate, whose commands must be the disc's, frame by frame:
+
+```
+cmake --build build/sdk --target cost_walker_disc cost_viewer_disc
+py sdk/tests/model_cost.py build/sdk/tests/model_cost/cost_walker.cue
+py sdk/tests/model_cost.py build/sdk/tests/model_cost/cost_walker.cue --control
+```
+
+The walker sample's robot, 72 faces and 8 frames, from 0 to 60 degrees and 32 units of height (27-12-2026); each figure is
+its worst frame's:
+
+| Drawn | Commands | Master | Slave | VDP1, native | VDP1, console | Dots not the usual way's |
+|---|---:|---:|---:|---:|---:|---:|
+| the usual way, the master alone | 38 | 1.609 ms | | 0.672 ms | not measured | |
+| the usual way, both SH-2s | 38 | 1.356 ms | 0.648 ms | 0.672 ms | not measured | 0 |
+| from its lists, the master alone | 51 | 1.144 ms | | 0.974 ms | not measured | 37 to 206 a frame, 1.2 to 6.9 % |
+
+The lists take the master 29 % less and the VDP1 45 % more: they have 40 to 51 faces where the camera sees 35 to 38. The dots
+that differ are mostly the usual way's own, which sorts a face by its middle: against the nearest face of each dot, satasset
+counts 0.37 % of the lists' wrong, 37 dots in the worst picture.
+
+Before choosing how a model is converted, look at it: `--sheet`, with `--view`, writes a PNG with a row a frame, four at most and
+the one that takes the VDP1 longest among them, and the model as its file has it beside the same converted, drawn libmic3d's usual
+way, and with `--fixed` from its list (#1051). The `janus` skill of a project's template has the steps, from the file to the screen
+([`models.md`](template/.claude/skills/janus/reference/models.md)):
+
+```
+satasset mesh runner.obj look.c look.h model --view runner.view --costs look.json --sheet look.png
+```
+
+#### Estimated and measured
+
+The estimate of the discs in `tests/model_cost` against what they measure on the native (27-12-2026): the worst
+frame of each, in milliseconds, and how far off the frame furthest off is. The commands are equal in every frame of all of them.
+The master's figures are taken from the discs marked *fit* (`model_cost.py --fit` works them out again); the others say how far
+they are from a model that isn't in them.
+
+| Model | Points, faces | Drawn | Commands | Master, est. | Master, native | Off | VDP1, est. | VDP1, native | Off | Console |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| the walker sample | 96, 72 | usual | 38 | 1.551 | 1.609 | -3.6 % | 0.674 | 0.672 | +0.3 % | not measured |
+| the walker sample | 96, 72 | list | 51 | 1.092 | 1.144 | -5.6 % | 0.976 | 0.974 | +0.3 % | not measured |
+| the viewer sample's | 24, 6 | usual | 2 | 0.357 | 0.335 | +6.6 % | 0.614 | 0.614 | +0.0 % | not measured |
+| a ball | 86, 96 | usual | 28 | 1.020 | 1.042 | -2.1 % | 0.623 | 0.621 | +0.3 % | not measured |
+| a room | 75, 59 | usual | 55 | 1.113 | 1.054 | +5.6 % | 1.536 | 1.528 | +0.5 % | not measured |
+| a room | 75, 59 | list | 49 | 0.840 | 0.854 | -1.6 % | 1.431 | 1.422 | +0.6 % | not measured |
+| a cask, *fit* | 362, 360 | usual | 132 | 3.917 | 3.917 | +0.0 % | 0.995 | 0.994 | +0.1 % | not measured |
+| a cask, *fit* | 362, 360 | list | 130 | 2.738 | 2.788 | -1.8 % | 0.982 | 0.981 | +0.1 % | not measured |
+| loose faces, 4 frames, *fit* | 160, 40 | usual | 40 | 1.843 | 1.843 | -1.8 % | 0.688 | 0.688 | +0.0 % | not measured |
+| loose faces, 4 frames, *fit* | 160, 40 | list | 40 | 1.435 | 1.449 | -1.5 % | 0.688 | 0.688 | +0.0 % | not measured |
+| the loose faces, half turned, *fit* | 160, 40 | usual | 20 | 1.187 | 1.180 | +0.6 % | 0.344 | 0.343 | +0.3 % | not measured |
+| the loose faces, still, *fit* | 160, 40 | usual | 40 | 1.264 | 1.259 | +0.4 % | 0.688 | 0.687 | +0.1 % | not measured |
+| a sheet, 4 frames, *fit* | 117, 96 | usual | 96 | 2.445 | 2.460 | +1.3 % | 1.633 | 1.632 | +0.2 % | not measured |
+| a sheet, 4 frames, *fit* | 117, 96 | list | 96 | 1.489 | 1.495 | +2.2 % | 1.633 | 1.631 | +0.1 % | not measured |
+| the sheet, half turned, *fit* | 117, 96 | usual | 48 | 1.249 | 1.266 | -1.3 % | 0.818 | 0.815 | +0.4 % | not measured |
+| the sheet, still, *fit* | 117, 96 | usual | 96 | 1.432 | 1.426 | +0.4 % | 1.633 | 1.632 | +0.1 % | not measured |
+| the sheet, merged, *fit* | 26, 12 | usual | 12 | 0.506 | 0.506 | +0.0 % | 1.324 | 1.323 | +0.1 % | not measured |
+| the sheet, merged, *fit* | 26, 12 | list | 12 | 0.380 | 0.384 | -1.0 % | 1.324 | 1.323 | +0.1 % | not measured |
+
+The VDP1's estimate is a console's, so its difference is the emulator's as much as its own. The console's column waits for the
+discs to run there: they show these same tables on the screen.
+
 ### The order of the functions
 
 Where the linker puts the functions that run in a frame decides which take each other's lines out of the SH-2's cache:
@@ -6159,6 +6302,15 @@ byte for byte (#52, below):
 
 ```
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
+```
+
+The check that the agent skill's steps for a model (#1051, `reference/models.md`) give a disc that draws it: on three projects of
+that Janus, each with a model of the samples copied in and nothing else from outside, one with a decisions file beside it (#1049), it makes the sheet, adds the page's line and
+its program, builds, and holds the disc's frame against the sheet's picture. The control holds each against another's:
+
+```
+python3 sdk/tests/skill_model.py <folder> --config <emulator.ini>
+python3 sdk/tests/skill_model.py <folder> --config <emulator.ini> --control
 ```
 
 That a `janus new` project passes `janus check`, and that the same project with its first line of text changed

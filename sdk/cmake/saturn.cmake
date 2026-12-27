@@ -9,10 +9,11 @@
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
+#               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.35.0
+# Version:      0.38.0
 # Created:      17-11-2026
-# Modified:     26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -255,8 +256,27 @@
 #   	                                  # that name a group change while the program runs (#1010, lamp_group_set)
 #   	[LEVEL_FACES <count>...]          # mesh: its levels of detail (#1015), each of that many faces at most, fewer than
 #   	                                  # the one before; a count the model can't get to fails, saying the fewest it can
-#   	[LEVEL_ERROR <dots>])             # mesh: how far a level may be off the model, in dots of the screen, at the size
+#   	[LEVEL_ERROR <dots>]              # mesh: how far a level may be off the model, in dots of the screen, at the size
 #   	                                  # it takes its place, 1; more changes them nearer
+#   	[FRAMES <file>...]                # mesh: a model animated by its points (#1047): <file> is its first frame and
+#   	                                  # each of these the next, with the same triangles; one that hasn't them fails
+#   	[ANIMATION <name>]                # mesh: the frames from the animation of that name of a glTF, a frame a key
+#   	[ANIMATION_FRAMES <count>]        # mesh: that many of them, evenly from its first key to its last
+#   	[FRAME_BITS 8|16]                 # mesh: the numbers of a frame, 16; 8 is half the bytes, with the points moved by
+#   	                                  # half a 255th of the model's size at most, which the build's output says
+#   	[FRAME_NORMALS all|points|faces|none] # mesh: which normals a frame has, all: the points' are for
+#   	                                  # RENDER_FLAGS_LIGHTING, the faces' for RENDER_FLAGS_FLAT_LIGHTING
+#   	[VIEW <file>]                     # mesh: where the model is seen from (#1048): distance, height, turn, field of
+#   	                                  # view and lights, a line each (tools/asset/mesh_view.c)
+#   	[FIXED]                           # mesh, with VIEW: from that side alone, the faces that show, in their order and
+#   	                                  # lit, in const mesh_fixed_t <symbol>_fixed
+#   	[MAX_FACES <count>]               # mesh: the most faces a frame may draw (#1050), or the model may have without
+#   	                                  # VIEW: with more the build fails, and says which frame
+#   	[MAX_MS <ms>])                    # mesh, with VIEW: the most the VDP1, or the master SH-2, may take with a frame,
+#   	                                  # by satasset's estimate
+#
+# A mesh whose source has a <file>.decisions beside it is converted with what that says of its faces and points (#1049;
+# tools/model/README.md has the format).
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
@@ -274,11 +294,15 @@
 # animation gives an Aseprite sprite's tags as libgame2d's const Animation <symbol>[<SYMBOL>_COUNT], each tag's place in
 # <SYMBOL>_<TAG>, their steps the file's milliseconds in frames (LIBRARIES game2d). The tile sets, pictures and level
 # files they name are dependencies too.
-# mesh (#85) takes a Wavefront OBJ model and gives libmic3d's mesh: const mesh_t <symbol>, which
+# mesh (#85) takes a Wavefront OBJ model, a glTF 2.0 (#141) or a COLLADA one (.dae, #1047) and gives libmic3d's mesh: const mesh_t <symbol>, which
 # render_mesh_xform draws, and its <symbol>_points, _normals (when the model has them), _polygons,
 # _polygon_normals (each face's, for RENDER_FLAGS_FLAT_LIGHTING, #618) and _attributes, <SYMBOL>_POINTS and
 # <SYMBOL>_POLYGONS (tools/asset/model.c); the program links mic3d. With LEVEL_FACES it gives const mesh_levels_t
 # <symbol>_levels too, for render_levels_xform, and tlist_mesh_place takes <SYMBOL>_LEVELS_POLYGONS attributes.
+# With FRAMES or ANIMATION <symbol> is a const mesh_frames_t, of <SYMBOL>_FRAMES frames, which render_frame_xform and
+# render_between_xform draw, each worked out in <SYMBOL>_VECTORS fix16_vec3_t of the program's memory.
+# The build says what the model is estimated to cost, and writes it in <symbol>.costs.json beside the header (sdk/README.md).
+# With FIXED it gives const mesh_fixed_t <symbol>_fixed too, for render_fixed_xform and render_frame_fixed_xform.
 # pcm (#84) takes a mono 8- or 16-bit WAV, or with CHANNELS 1 any sound (converted to 16 bits, 44100 Hz at most),
 # and gives the samples as the SCSP reads them from sound RAM, in
 # const uint8_t or uint16_t <symbol>[<SYMBOL>_SAMPLES], with <SYMBOL>_RATE, _BITS, and the _OCT and _FNS that
@@ -311,6 +335,13 @@
 # samples and no SOUNDFONT, and gives the same image, played and stopped the same way; its tracks are the module's
 # channels. An effect the song format doesn't carry, a channel with no slot left in VOICES and a sample a slot can't play
 # stop the build, each naming its pattern, row and channel, or its sample (sdk/README.md lists the effects).
+#
+#   saturn_add_model_cost(<name> <model> VIEW <file> [<saturn_add_asset's words for a mesh>...])
+#
+# A disc that measures the model (#1048, #1050; sdk/cost/model_cost.c): each frame from the place of the view where it takes
+# the VDP1 longest, drawn by the master SH-2 alone, by both, and from its list with FIXED. It shows the milliseconds of
+# each chip, a page after another, and sdk/tests/model_cost.py reads them on the emulator beside satasset's own estimate.
+#
 # USE (#50) picks a sound's setting from what it is for (docs/decisions.md has the measurements):
 #   menu     FORMAT qoa, 44100 Hz stereo: menu music
 #   game     FORMAT qoa, 39600 Hz stereo (256 kbps): music while the game runs

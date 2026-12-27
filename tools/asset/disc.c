@@ -2,9 +2,9 @@
  *    Name:         disc.c
  *    Description:  A converted asset as a file for the disc (#913): the arrays the C file would hold, one after another
  *                  in the bytes the SH-2 has them in, and in the header, in place of the arrays, where each one is
- *    Version:      0.1.1
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.1.1: room for the arrays of a mesh with groups of lamps, #1010)
+ *    Modified:     27-12-2026 (0.2.0: disc_size and disc_drop, #1050); 24-12-2026 (0.1.1: room for the arrays of a mesh with groups of lamps, #1010)
  *    Author:       Sebastian Toyos
  */
 #include "disc.h"
@@ -72,6 +72,22 @@ disc_value(uint32_t value, int count)
 		byte_put((uint8_t)(value >> shift));
 	}
 	arrays[array_count - 1].size = size - arrays[array_count - 1].offset;
+}
+
+size_t
+disc_size(void)
+{
+	return size;
+}
+
+void
+disc_drop(void)
+{
+	free(bytes);
+	bytes = NULL;
+	size = 0;
+	capacity = 0;
+	array_count = 0;
 }
 
 void
