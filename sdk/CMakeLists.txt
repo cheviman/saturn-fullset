@@ -151,6 +151,7 @@ if(SATURN_BUILD_SAMPLES)
 	if(_saturn_m68k_found)
 		add_subdirectory(samples/primitives)
 		add_subdirectory(samples/pong)
+		add_subdirectory(samples/net_pong)
 		# EMBER TIDE (#664), the SDK 0.1's 2D game.
 		add_subdirectory(samples/ember_tide)
 	else()

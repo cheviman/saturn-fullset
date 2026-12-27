@@ -5,6 +5,7 @@ LIB_SRCS:= \
 	link.c \
 	net.c \
 	netdb.c \
+	rollback.c \
 	sci.c \
 	socket.c
 
@@ -30,6 +31,7 @@ LIB_SRCS+= \
 
 INSTALL_HEADER_FILES:= \
 	./:net.h:./net/ \
+	./:rollback.h:./net/net/ \
 	./posix/:arpa/inet.h:./net/ \
 	./posix/:netdb.h:./net/ \
 	./posix/:netinet/in.h:./net/ \
