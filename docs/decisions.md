@@ -625,8 +625,9 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   handler that prints between the wait and the write doesn't have its character overwritten; the wait
   itself runs with interrupts on (a character is about a millisecond). Each CPU sets its SCI up at its start
   (`__cpu_sci_stdio_init`, from `__cpu_init` and `_slave_init`), the manual's initialization (13.3.2):
-  asynchronous, 8 data bits, no parity, one stop bit, 9600 bit/s (n = 0, N = 22, table 13.3's 28.7 MHz
-  column, 1.55% off), the internal clock with SCK unused (SCR written whole: `cpu_sci_config_set` clears
+  asynchronous, 8 data bits, no parity, one stop bit, 9600 bit/s (n = 0, N = 21 at 320 dots and
+  22 at 352, by the clock the boot ROM says it has: -0.59% and +1.32% in NTSC, by the formula -1.28% and +0.62% in PAL; one N for
+  both was 4.9% off, #1079, 27-12-2026), the internal clock with SCK unused (SCR written whole: `cpu_sci_config_set` clears
   only TE and RE, and would leave whatever else the BIOS set), one bit time, then TE alone (stdin has no
   source: the receiver stays off). 9600 and
   not the column's 19200 or 38400: those are 2.68% off, which leaves a receiver little room for its own
@@ -637,7 +638,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   brought in by LTO's output (`printf` is a builtin), asked for `stdout` (`undefined reference to
   _stdout`). Measured with `sdk/tests/stdio` on the native emulator: the master's 75 characters
   (`printf` with `%d %s %f %.2f %5d %-5s %c`, `fprintf` to `stderr` with `%u %x`, `puts`) and the slave's 17
-  (`printf` with `%d %f`) in `--sci-out`, byte for byte, every character 29,440 cycles after the one before;
+  (`printf` with `%d %f`) in `--sci-out`, byte for byte, every character 29,440 cycles after the one before (28,160
+  at 320 dots since #1079);
   the control, each CPU clearing TE first, sends nothing. //? Which SH-2's TxD reaches a connector on the
   Saturn's board isn't known here: the emulator shows both. Since #26 the loop is `cpu_sci_tx.c`'s (next).
 - **The log, stdout, dbgio's SCI device and a crash's text have one way to the SCI, and the log's FIFO goes first**
@@ -14261,6 +14263,187 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   over, and the next one's would cost the mode a field. Its header says so.
 - **The external screen (#1061)** is NBG1's: one call for EXTEN and N1CHCN, and the rest (priority, colour calculation,
   windows) through the calls that take `VDP2_SCRN_NBG1`. Nothing of it is measured; the unknowns are the header's `//?`.
+
+### Two of libgame2d's tile maps over one tile set (#1074, 26-12-2026)
+
+- **`loadTileMap` sees it by the address of `tiles`; the game says nothing.** Every load writes every map's tiles again, so two maps over
+  one array always have the same bytes: the address can't lie, and an argument could. Two arrays with the same bytes are two sets.
+- A map shares with an earlier one that has as many bytes or more (`plane_t.cg_shared`'s rule). `unloadTileMaps` takes all the maps at
+  once, so an owner never goes before its sharer.
+- **One exception: a rotation map and four maps of 256 colours, where the fourth has its own tiles.** Over 12,456 sets of maps
+  (`plane_banks.py`'s rules) sharing gives a plan to 1,372 that had none, and took it from 10, all of that kind: one bank free of names
+  has 8 timings, four maps of 256 colours take them all, and none is left for the CPU. With the exception no set loses its plan.
+
+### A feed's samples by the SCU's DMA (#1070, 26-12-2026)
+
+- **It is an option, off by default** (`scsp_sound_feed_dma_set`, `codec_stream_config_t.dma`). On the native the master's time goes down
+  sevenfold (below), but the native charges the master nothing for the bus while the SCU's DMA runs, and gives level 0 a cycle a
+  write: it can't say that the console gains. //? To measure on the console: what the master waits meanwhile, how long level 0 with an
+  indirect table takes to sound RAM (a direct level 2 took 13.47 cycles a 16-bit write, #520), and what it does to the VDP1's list and
+  the V-blank-in's transfers of the same field.
+- **Level 0.** Levels 1 and 2 are the V-blank-in's, whose handler waits for its level with the interrupts masked; they interrupt
+  level 0. The feed takes level 0 only when it is unused and never waits for it: otherwise the CPU copies. So a feed written right
+  after `vdp1_sync_put()` goes mostly by the CPU, and one written before it makes the list wait.
+- **Nothing is announced to the driver at the DMA's end**: it reads no count of the SH-2's. It clears a block once the slot has left it,
+  and the writer stays two blocks ahead, 93 ms at least. The key on does wait (SCSP_SOUND_ERROR_NOT_READY), and so do a stop and an open.
+- **The CPU copies** what comes from an interrupt handler or the slave, from work RAM-L (the SCU can't read it) or the A-bus, with the
+  memory and the ring on different halves of a longword, in runs under 64 samples, and past 8 transfers a write.
+
+### What the console's BIOS asks of a disc (#440, 26-12-2026)
+
+- **`janus release` checks a disc against ten requirements, each with its source** (`tools/janus/release.c`, `janus release --list`,
+  `sdk/docs/guides/release.md`). A field nobody measured nor any manual we use names isn't one.
+- **Measured**: hello's disc with one thing changed at a time, on the native emulator with the US BIOS 1.01a (the console's own
+  code), 1,200 frames. "Boots" is hello's frame, dot for dot.
+  - **It refuses**: the hardware ID's first or last character changed; one bit of the security code at 100H, 800H or DFFH; no area,
+    `J` alone, the areas in lower case, `U` with its code third (as #39); one bit of U's area code, first or last byte; an IP.BIN
+    size of 8001H or 10000H; no `CD001` in sector 16; the second file's place in the root's first entry.
+  - **It starts the disc and the program doesn't run**: a load address of 0, 00200000H, 06003000H or 06010000H, for a program linked at
+    06004000H; one bit of E's area code on the US console.
+  - **It boots with**: an IP.BIN size of 0, FFFH, 1000H and 8000H; either stack at 0, the master's at 05F00000H or odd; a size to
+    read of 800H, half the program, a sector less, exact or more; the first file with another name, or marked as a folder with the
+    program's place kept; the volume's size at 1; the path tables' places at 0; the maker, product, version, date, device,
+    peripherals and title blank or wrong.
+- **So three things written first as requirements are not**: the stacks, the size to read and the least size of the IP.BIN. The program's
+  stack is set by crt0, not by the disc.
+- //? One BIOS, in an emulator. The Japanese and European ones and a console haven't been asked, but for the areas (#39).
+
+### A wheel that pushes back, and the PC side of the link (#1071, #92, 26-12-2026)
+
+- **A wheel's force goes over the controller port in the SMPC's direct mode, by a protocol of ours**
+  (`docs/wheel-force.md`, #1071; 26-12-2026). The adapter is an Arcade Racer (ID 13H) to the INTBACK, so every game reads it. The
+  message goes out at the end of a field's INTBACK collection, where the SMPC is done with the port until the next
+  VBLANK-IN, and only to a port whose own ID was 13H in that INTBACK: behind a multitap, or with any other device, no line is
+  driven. The greeting pulses TR with TH at 1, where the 3-line handshake selects a peripheral with TH at 0.
+  //? What an original Arcade Racer does with that pulse is to be tried on the console.
+  - **Each clock change waits for its answer**, not a fixed rate: an interrupt on either side only makes a message longer.
+    A message is 9795 cycles of the master with answers at once (native), 365 us; 845 us at 10 us an answer.
+  - **The adapter lets go by itself** 275 ms after the last order, and the console stops sending 15 fields after the
+    program's last reading: a program that hangs leaves the wheel loose in under 0.6 s.
+  - **Left for Sebas:** the spring's scale (full strength at 64 steps of travel) and the default limit (half the motor's
+    most), both to try with the first wheel in hand.
+- **libssusb reaches a serial cable with no FTDI chip through its driver interface as it is** (#92). Only `init()` takes
+  no arguments, so the port and speed come from `SSUSB_SERIAL_PORT` and `SSUSB_SERIAL_SPEED`. The serial driver speaks
+  the USB cart's commands; the Saturn's side of them over the SCI is #1076's, below.
+
+### The PC link's server and janus reload (#1076, #28, 27-12-2026)
+
+- **The PC link speaks the USB cartridge's commands over the SCI** (`docs/pc-link.md`, #1076; 27-12-2026): download, upload and
+  execute as libssusb sends them, so its programs work as they are. Info and the assets' two commands (40H to 42H) are ours.
+  - **By interrupt at 52,488 bit/s (320 dots) or 55,930 (352); by polling at any rate the SCI has.** On the native emulator
+    (saturn-chevoz 1f2684f5) interrupts hold 104,976 in a program that draws nothing and lose characters in one that writes its
+    screen each frame: V-blank's handlers mask more than the 95 us a character lasts. Polling masks every interrupt for
+    the command's length and holds 209,953 and 223,721.
+  - **57,600 and 115,200 are refused**: 8.9% off at 320 dots and 2.9% at 352, against the 2.82% that leaves the SH7604
+    manual's 20% margin (p. 382).
+  - **The log and stdout give the SCI up while the server is open**: a log's character inside an answer would pass for data.
+  - **Two seconds of silence put the line in step again.** libssusb waits 5 s, so the PC still hears what was lost.
+- **An asset sent again must have the layout the program was compiled with** (#28; 27-12-2026): a CRC-32 of its generated
+  header, which has its sizes, counts and offsets. The program's constants came from that header, so another layout can't be read
+  right: it is refused, and the program built again. `RELOAD` is for pictures and fonts; a mesh or a sound is taken again as
+  a disc file (`saturn_asset_file`).
+- **`janus reload` speaks the protocol itself** (#28): no libssusb in `tools/`, so no library to build or ship for three platforms.
+
+### The model editor and what is decided of a model (#1049, 27-12-2026)
+
+- **The model editor draws the Saturn's picture with chevoz's own VDP1** (#1049), from the command list libmic3d would write, worked
+  out in its integers: a rasterizer of our own would have to be held to the emulator's dot by dot for ever, and this one is it.
+  `sdk/tests/model_editor` checks the list against the native. The price: satmodel links GPL code, so the program is GPL v2 or later
+  (its files are MIT), and it is neither installed nor packaged.
+- **What is changed of a model is a file of decisions beside it, never the model written over** (#1049): the modelling tool goes on
+  owning its file. satasset applies the decisions, and the editor shows what satasset makes of them, so there is no second
+  conversion to keep equal.
+- **A decision names points by where they are, not by their number** (#1049): the numbers change each time the model is exported. One
+  that finds nothing there is said with its line and left out, and the conversion goes on: a build doesn't stop because a face
+  was removed in the modelling tool, and nobody loses the other decisions.
+- **A quad with a picture isn't split nor turned, and a new face has no picture** (#1049): the VDP1 squashes a whole character onto a
+  triangle, and texture coordinates aren't edited here.
+
+### Animated models, models seen from a fixed side and what a model costs (#1047, #1048, #1050, #1051, #1084, 27-12-2026)
+
+- **An animated model's normals are kept as directions over 16384 (16 bits) or 64 (8 bits)**, and libmic3d scales them back with
+  shifts: the lights take the difference to under a level (#1047).
+- **A model seen from a fixed side is a list a frame, worked out by satasset from the pictures** (#1048): the faces that show from any
+  place of the view, each after the ones it covers by the count of the dots that ask for it, not by a depth. No order is right for
+  faces that cover each other in a ring: the tool says how many there are and how many dots come out wrong. A list is of a
+  file's frame, so there is none between two (`render_between_xform` has no fixed form).
+- **The lists take less of the SH-2 and more of the VDP1** (native, 27-12-2026, the walker sample over 60 degrees: master -29 %,
+  VDP1 +45 %), because every face that shows from any place of the range is drawn from all of them. They are an option for a
+  camera that hardly turns, never the default.
+- **A model is measured by a disc of its own** (`saturn_add_model_cost`), not by one more row of `sdk/samples/bench`: the bench's
+  scenes are the libraries', and a row there of a game's model would change its program's bytes for every reading.
+- **The estimate has only measured figures** (#1050): the VDP1's time from the console's (#157, #207, #296), the master SH-2's from
+  the native, by least squares over `sdk/tests/model_cost`'s discs. What nothing measured is `MESH_COST_UNKNOWN`, `null` in the
+  JSON and "not known" in the text: how much the slave takes off the master.
+- **`satasset mesh` always says what a model costs, and the build keeps it** in `<symbol>.costs.json`; the budget (`MAX_FACES`,
+  `MAX_MS`) is each chip's alone, since the VDP1 and the SH-2s work at the same time.
+- **The sheet's converted pictures are worked out by satasset, not by the emulator** (#1051): the dots are the VDP1's own walk
+  (`vdp1_quad.c`), a character's place on each is worked out along the lines, so a dot can be its neighbour's. The walker's usual
+  picture against its list's: 188 dots by the sheet and 188 on the native in its worst frame, 68 and 57 in another.
+
+### Network: sockets, the link cable, rollback and PPP (#47, 27-12-2026)
+
+- **lwIP, and not a protocol of ours, for the cable too.** 34 KB of code against some 5. What a small one would have to
+  write again is `connect`, `accept`, the half-closed stream and the windows, which is what POSIX programs lean on, and the
+  modem needs lwIP anyway: a second stack is code to maintain for one transport. UDP over it costs a frame 28 bytes.
+- **Its callbacks, not its sockets**: those need a thread. A call that waits goes round `net_poll()`.
+- **Vendored, not a submodule**: a library of `sdk/janus` is built whenever the SDK is configured, and a missing submodule would
+  break the build of who doesn't use it. The files are 2.2.1's with LF line ends and
+  three files changed by us, listed in libnet's README beside the version and marked `Janus (#47)`: the changes go again on an update.
+- **`lwip_init()` isn't called**: with PPP on, it links 32 KB of PPP into every program with a socket. `net.c` starts the other
+  parts and `ppp.c` starts PPP.
+- **PPP gives the password with CHAP alone.** It is the other end that chooses, so with PAP allowed whoever answers the call has the
+  password for the asking. A provider with nothing but PAP needs the program to say so (`allow_pap`).
+- **The link doesn't resend by itself.** TCP does, and a datagram that comes late is worth nothing to a game. Rollback
+  sends in each packet every input the other end hasn't acknowledged.
+- **The SCI's rate is half of Jo Engine's.** At 223,721 bit/s a character is 1,280 cycles and any interrupt held longer
+  loses one.
+- **The two consoles need the same screen width**: 320's clock and 352's are 6.6 % apart, and an asynchronous character goes wrong
+  past 5 %. Not a choice of ours.
+- **Rollback averages the lead over about 16 frames before it waits.** Taken from each packet, with lag that varies both ends
+  waited for each other: 185 waits in 3,600 frames, and none after.
+- **Rollback is a method known from GGPO; no code of it is here.**
+- `//?` The cable's clocked mode, 8 times faster: which console would give the clock isn't known.
+
+### A stream from an odd sample, several maps over one tile set, and a page for each sample (#1078, #1077, #1075, 27-12-2026)
+
+- **A stream's piece is moved by a sample to be on the ring's word** (#1078, 27-12-2026). The SCU's DMA takes a run only when the samples and
+  their place are on the same word of a longword, so a play begun at an odd sample was the CPU's to its end. `qoa_feed.c` leaves the first sample of the
+  piece's buffer clear when that puts it on the ring's word, only with the DMA's feed; the buffers keep their sizes (the cache line's slack had the
+  room). Measured on the native (`audio_stream.py --disc start --dma`): 79,470 of 79,623 samples by the DMA before the loop, 122,649 of 122,876
+  after it; sound RAM and the sound are the file's. The control (`--control phase`): 0 of 78,723. Not measured: the console, and the cost of an odd start.
+- **Several maps over one tile set are one asset** (#1077, 27-12-2026). satasset takes the pictures in one run and joins their tiles, not a tool that
+  joins arrays afterwards, so libgame2d sees one address of `tiles` (#1074) and nothing has to be told. The first picture's tiles and map are what they
+  are alone. Each map takes all the set's palettes in colour RAM: a map with its own would need its cells' palette numbers moved for each map. The editors
+  sample doesn't gain: its layers have 4 and 11 tiles and none in common.
+- **A sample's page is its folder's `README.md`** (#1075, 27-12-2026), found by the folder and not from a list, so a sample added by another branch is
+  asked for its page without touching a file of the site. The check holds what can go stale: the four sections, the files a command names, and that each call
+  under *What to read* is in the sample's code. What the screen shows is the samples' own frame checks'.
+
+### The log's line, and the log, gdb and an agent's tools over the PC link (#1079, #1080, #91, #900, 27-12-2026)
+
+- **The log's line stops while the boot ROM changes the clock** (27-12-2026, #1079): `__vdp2_tvmd_clock_set` turns TIE off and
+  waits for TEND before `bios_clock_speed_chg()`, and sets the divisor and TIE after it. With lines still in the FIFO and TIE
+  on, the master stayed in the boot ROM for good (saturn-chevoz, BIOS 1.01a, `sdk/tests/sci/rate.c` with the old code).
+  //? The TXI that comes meanwhile is the likely cause; it wasn't followed into the ROM.
+- **The log's lines go as an answer the PC asks for, never by themselves** (27-12-2026, #1080): the server only answers, so
+  what comes after a command is always its answer, and a frame of lines needs no mark in the middle of a download. The PC says
+  how far it has read, which is what frees the buffer, so a damaged answer is asked for again. A line that doesn't fit is lost
+  whole and counted, as in the FIFO.
+- **A program that logs every frame loses a character of the PC's about once in 27 KB at 52,488 bits a second** (27-12-2026,
+  native emulator, `tests/pc_link_guest` with a log line, a `printf()` and its slave writing: 6 of 40 uploads of 4 KB; 0 of 80
+  without the lines). An overrun: one register, 190 us, and handlers at level 15 longer than that. The PC sends again. Dead
+  hypothesis: V-blank-in's handler at level 14, which `callback_masked_call` refuses with an assertion. What would end it is
+  reception by the CPU's DMAC (#1081).
+- **gdb's stub and the PC link share the line by the first byte** (27-12-2026, #91): `$`, `+`, `-` and 03H are none of the link's
+  commands, so there is no mode to switch and no second line. The stub stays a program of its own (MIT, libyaul-gdbstub, at the end
+  of low work RAM), which Janus loads and doesn't carry; the program's receive interrupt jumps into it when 03H comes, with the
+  stack as the CPU left it, so a stop shows the program and not a handler. A command of the link's own (44H) says whether the
+  program is stopped, for a PC that speaks both.
+- **The console's MCP server is janus's own, over the PC link** (27-12-2026, #900): `tools/janus/console.c` on the link.c `janus reload`
+  uses, not libssusb: one definition of the protocol on the PC, one owner of the line. It keeps the emulator's names and shapes, so
+  an agent asks both the same; what the line can't say is null or an error, never a guess. Reads outside the link's memories are
+  refused on the PC, before the line: an agent's address may be a register that a read changes.
 
 ## Hardware on the bench
 
