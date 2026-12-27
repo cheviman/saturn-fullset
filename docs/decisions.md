@@ -17880,3 +17880,39 @@ Kept, each with its reason:
   0.4 ms. An update takes 0.07 ms with nothing to decode; with 80 slices, 4.7 ms for one sound and 6.3 for four on the master,
   and 1.1 and 2.3 with the slave decoding. Every sample that came out was the file's. //? None of it was run on the
   console: its sound RAM is slower to write than the native's (#117).
+
+### Daytona USA below real time in the window (cheviman/saturn-chevoz#143), 27-12-2026
+
+Cause: the core does not reach the console's rate on the 3D scenes. It is not the audio-led pacing: in the window,
+past the logo, every frame finds the sound queue empty (1.00 dry per frame), so the core never waits on it; where it
+keeps up (logo, 57-60 fps) the queue holds up to 29 ms and nothing runs dry. The broken audio is that same shortfall.
+
+Core, headless, unpaced, BIOS 1.00a (U), saturn-fullset's daytona-race.json with C held from frame 9000 (the race,
+9000-10500, ending on its results), Ryzen 9 5900XT shared with other work, budget 16.7 ms a frame, before the fix:
+
+| run | load | frames | mean | median | p95 | p99 | worst | over budget |
+|---|---|---|---|---|---|---|---|---|
+| one process | 51-99 % | 9000-10500 | 40.1 | 41.7 | 57.9 | 63.1 | 68.2 ms | 93 % |
+| one process | 51-99 % | 9600-10500 | 37.8 | 41.5 | 51.9 | 56.8 | 65.6 ms | 88 % |
+| side by side with the fix | 99-100 % | 9000-10500 | 66.2 | 58.4 | 131 | 228 | 684 ms | 99.5 % |
+
+Paced window (--rate-log, --replay of the same input, volume 0), before the fix, load 97-100 %: race median 14.0 fps,
+0.99 dry frames per frame.
+
+Where the core thread's time goes in the race (sampled, a PDB build): SH-2s about 60 %, VDP1 18 %, SCSP 6 %.
+
+Fix: the SH-2's _frtRun, _wdtRun and _rtcRun inline (MSVC /O2 kept them out of line, two calls each an instruction),
+and _takeAddressErrors called only with an error pending. Processor time, before over after, side by side, 1800
+frames: 1.144, 1.119, 1.133, 1.126 (load 68-100 %). Hashes identical: the race (10,500 frames), Sonic R and Virtua
+Fighter 2 (3600). Window, before/after/after/before on the attract (frames 1750-3000): 17.8, 32.3, 35.8, 18.7 fps;
+the load differed between those runs (before at 77-100 %, after at 52-99 %), so only the direction counts and the
+size is the processor time's. Link-time optimisation alone: 1.021, not taken.
+
+The race stays below the console's rate. Not measured: the PC idle.
+
+After it, on the race (frames 9000-10400 from a state, side by side, hashes identical): PGO with MSVC takes 1.18-1.23
+times less processor time; the VDP1's per-dot calls inline, 1.01-1.03; the SH-2's fetch and execute inline made it 3 %
+worse and was taken back. The mean of a frame went from 35.2 ms to 32.6, and 28.2 with PGO, against 16.7.
+
+**Left for later** (Sebas, 27-12-2026): the VDP1 on a thread of its own (at most its 22 % of the core thread) and
+translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open.
