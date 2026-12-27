@@ -12,9 +12,10 @@
  *                  any audio file into a QOA
  *                  file, in qoa.c (#50). A Tiled map, an LDtk level or an Aseprite sprite is a picture to every
  *                  picture format, and has its objects, its collision and its tags besides (editor.h, #691).
- *    Version:      0.11.0
+ *    Version:      0.12.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (#691: Tiled, LDtk and Aseprite files; --plane; an error names its tile or frame);
+ *    Modified:     27-12-2026 (#28: --reload, and the layout in the headers of --disc and --reload);
+ *                  24-12-2026 (#691: Tiled, LDtk and Aseprite files; --plane; an error names its tile or frame);
  *                  24-12-2026 (#696: Japanese text: Shift-JIS files, a font of only the characters the strings use);
  *                  24-12-2026 (#913: --disc, the converted data as a file for the disc; #707: song takes a MOD, XM, S3M or IT);
  *                  22-12-2026 (#974: pcm and song take a sample to the lowest rate that keeps it, rate.c);
@@ -63,6 +64,10 @@
  *                          --threshold T TTF/OTF at --levels 2: a dot is on from coverage T of 255 (default 128)
  *           satasset --disc <any of the above but strings and qoa>: <output.c> is a file for the disc, the C file's
  *           arrays one after another in the SH-2's bytes, and the header says where each one is (disc.c, #913)
+ *           satasset --reload <a picture's format or font>: the C and the header of the format, with arrays the program
+ *           can write again and <symbol>_reload, which says so to the PC link's server, and beside the C file, with
+ *           .bin for its .c, the bytes janus reload sends (disc.c, #28)
+ *           --disc's and --reload's headers have <SYMBOL>_LAYOUT, a CRC-32 of the rest of the header
  *    Exit: 0 written, 1 the input could not be converted, 2 a usage error.
  *
  *    Written from the hardware's formats, not from libyaul's satconv (GPLv3), whose code was not read
@@ -797,6 +802,9 @@ print_header_start(FILE *f, const char *in_base, const char *fmt, const char *sy
 	fprintf(f, "#define SATASSET_%s_H\n", symbol_upper);
 	fprintf(f, "\n");
 	fprintf(f, "#include <stdint.h>\n");
+	if (reload_asked) {
+		fprintf(f, "#include <pc_link.h>\n");
+	}
 	fprintf(f, "\n");
 }
 
@@ -963,8 +971,9 @@ static void
 arrays_write(const Names *n, FILE *fh, const Array *arrays, int count)
 {
 	char length[LENGTH_MAX];
+	const char *constness = reload_asked ? "" : "const ";
 	fprintf(fh, "\n");
-	if (disc_asked) {
+	if (disc_asked || reload_asked) {
 		for (int i = 0; i < count; i++) {
 			const Array *a = &arrays[i];
 			disc_array(a->suffix, a->ctype, 0);
@@ -972,13 +981,18 @@ arrays_write(const Names *n, FILE *fh, const Array *arrays, int count)
 				disc_value(a->longs ? a->longs[k] : a->values[k], a->bytes);
 			}
 		}
+	}
+	if (disc_asked) {
 		disc_declare(fh, n->symbol, n->upper);
 	} else {
 		for (int i = 0; i < count; i++) {
 			const Array *a = &arrays[i];
-			fprintf(fh, "extern const %s %s%s%s[%s];\n", a->ctype, n->symbol, a->suffix ? "_" : "",
+			fprintf(fh, "extern %s%s %s%s%s[%s];\n", constness, a->ctype, n->symbol, a->suffix ? "_" : "",
 				a->suffix ? a->suffix : "", array_length(n, a, length, sizeof(length)));
 		}
+	}
+	if (reload_asked) {
+		reload_declare(fh, n->symbol);
 	}
 	fprintf(fh, "\n");
 	fprintf(fh, "#endif\n");
@@ -994,7 +1008,7 @@ arrays_write(const Names *n, FILE *fh, const Array *arrays, int count)
 	print_source_start(fc, n->in_base, n->fmt, n->h_base);
 	for (int i = 0; i < count; i++) {
 		const Array *a = &arrays[i];
-		fprintf(fc, "%sconst %s %s%s%s[%s] __attribute__((aligned(4))) = {\n", i > 0 ? "\n" : "", a->ctype, n->symbol,
+		fprintf(fc, "%s%s%s %s%s%s[%s] __attribute__((aligned(4))) = {\n", i > 0 ? "\n" : "", constness, a->ctype, n->symbol,
 			a->suffix ? "_" : "", a->suffix ? a->suffix : "", array_length(n, a, length, sizeof(length)));
 		if (a->longs) {
 			print_longs(fc, a->longs, a->count);
@@ -1002,7 +1016,13 @@ arrays_write(const Names *n, FILE *fh, const Array *arrays, int count)
 			print_values(fc, a->bytes == 1 ? FMT_BYTE : FMT_WORD, a->values, a->count);
 		}
 	}
+	if (reload_asked) {
+		reload_define(fc, n->symbol, n->upper);
+	}
 	close_or_die(fc, n->out_c);
+	if (reload_asked && reload_write(n->out_c)) {
+		exit(1);
+	}
 }
 
 // rgb555: the words are the picture, written as the VDP reads them.
@@ -1537,19 +1557,21 @@ font_main(int argc, char **argv)
 	return failed;
 }
 
-int
-main(int argc, char **argv)
+// The formats arrays_write() writes.
+static int
+reload_takes(const char *fmt)
 {
-	// The characters a game's strings use, as a characters file (#696): no symbol, so it is before the count below.
-	if (argc > 1 && strcmp(argv[1], CHARACTERS_COMMAND) == 0) {
-		return characters_main(argc, argv);
+	for (size_t i = 0; i < sizeof(FORMATS) / sizeof(FORMATS[0]); i++) {
+		if (strcmp(fmt, FORMATS[i].name) == 0) {
+			return 1;
+		}
 	}
-	// --disc before the format (#913): the rest of the line is the format's own, as without it.
-	if (argc > 1 && strcmp(argv[1], "--disc") == 0) {
-		disc_asked = 1;
-		argc--;
-		argv++;
-	}
+	return strcmp(fmt, FONT_FORMAT) == 0;
+}
+
+static int
+convert(int argc, char **argv)
+{
 	if (argc < 6) {
 		die_usage();
 	}
@@ -1560,6 +1582,12 @@ main(int argc, char **argv)
 	if (disc_asked && (strcmp(fmt, PO_FORMAT) == 0 || strcmp(fmt, QOA_FORMAT) == 0 || strcmp(fmt, EDITOR_OBJECTS) == 0
 			|| strcmp(fmt, EDITOR_GRID) == 0 || strcmp(fmt, EDITOR_ANIMATION) == 0)) {
 		fprintf(stderr, "satasset: --disc doesn't take %s\n", fmt);
+		exit(2);
+	}
+	// Pictures and fonts: their arrays are all the asset. A mesh's bounds and a sound's rate are constants of the program
+	// besides, and the program's own copies of a sound are in sound RAM: those go as a file for the disc.
+	if (reload_asked && !reload_takes(fmt)) {
+		fprintf(stderr, "satasset: --reload is for pictures and fonts, not %s\n", fmt);
 		exit(2);
 	}
 	const char *input = argv[2];
@@ -1698,4 +1726,29 @@ main(int argc, char **argv)
 
 	free(rgb);
 	return failed;
+}
+
+int
+main(int argc, char **argv)
+{
+	// The characters a game's strings use, as a characters file (#696): no symbol, so it is before the count below.
+	if (argc > 1 && strcmp(argv[1], CHARACTERS_COMMAND) == 0) {
+		return characters_main(argc, argv);
+	}
+	// --disc (#913) or --reload (#28) before the format: the rest of the line is the format's own, as without it.
+	if (argc > 1 && (strcmp(argv[1], "--disc") == 0 || strcmp(argv[1], "--reload") == 0)) {
+		disc_asked = strcmp(argv[1], "--disc") == 0;
+		reload_asked = !disc_asked;
+		argc--;
+		argv++;
+	}
+	int failed = convert(argc, argv);
+	if (failed || !(disc_asked || reload_asked)) {
+		return failed;
+	}
+	// A font has one argument more, its characters file.
+	int font = strcmp(argv[1], FONT_FORMAT) == 0;
+	char upper[SYMBOL_MAX];
+	symbol_upper_of(argv[font ? 6 : 5], upper, sizeof(upper));
+	return layout_write(argv[font ? 5 : 4], upper);
 }

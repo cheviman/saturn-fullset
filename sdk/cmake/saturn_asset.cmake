@@ -2,9 +2,10 @@
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913)
-# Version:      0.9.0
+# Version:      0.10.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
+# Modified:     27-12-2026 (0.10.0: RELOAD, and what janus reload reads of each asset, #28);
+#               24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
 #               24-12-2026 (0.8.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704);
 #               24-12-2026 (0.7.0: Tiled's, LDtk's and Aseprite's files, LAYER, LEVEL, HZ and PLANE, #691; ONLY, CACHE and ENCODING, #696);
 #               24-12-2026 (0.6.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.5.0: each asset in the list of the program's size, #692); 24-12-2026 (0.4.0: saturn_asset_file, a converted asset as a file for the disc, #913);
@@ -168,8 +169,39 @@ macro(_saturn_asset_options who)
 	endforeach()
 endmacro()
 
+# What janus reload (tools/janus/reload.c, #28) reads to convert an asset again: a JSON file in the build's janus_reload
+# folder, with its name, satasset's command line, the files it reads and the file with the converted bytes. @OUT@ stands
+# for where the build writes, before the extension, which janus reload replaces with a folder of its own: the build's
+# files stay the build's. The folder is made again at each configure, so an asset that is gone leaves nothing.
+function(_saturn_reload_file owner symbol out data)
+	cmake_parse_arguments(PARSE_ARGV 4 arg "" "" "COMMAND;INPUTS")
+	set(_folder "${CMAKE_BINARY_DIR}/janus_reload")
+	get_property(_begun GLOBAL PROPERTY SATURN_RELOAD_BEGUN)
+	if(NOT _begun)
+		file(REMOVE_RECURSE "${_folder}")
+		set_property(GLOBAL PROPERTY SATURN_RELOAD_BEGUN ON)
+	endif()
+	set(_json "{}")
+	string(JSON _json SET "${_json}" name "\"${symbol}\"")
+	string(JSON _json SET "${_json}" program "\"${owner}\"")
+	string(JSON _json SET "${_json}" data "\"@OUT@${data}\"")
+	foreach(_list IN ITEMS COMMAND INPUTS)
+		string(TOLOWER ${_list} _key)
+		string(JSON _json SET "${_json}" ${_key} "[]")
+		set(_i 0)
+		foreach(_word IN LISTS arg_${_list})
+			string(REPLACE "${out}" "@OUT@" _word "${_word}")
+			string(REPLACE "\\" "\\\\" _word "${_word}")
+			string(REPLACE "\"" "\\\"" _word "${_word}")
+			string(JSON _json SET "${_json}" ${_key} ${_i} "\"${_word}\"")
+			math(EXPR _i "${_i} + 1")
+		endforeach()
+	endforeach()
+	file(WRITE "${_folder}/${owner}.${symbol}.json" "${_json}\n")
+endfunction()
+
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;RELOAD"
 		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR"
 		"LANGUAGES;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
 	if(NOT TARGET ${name})
@@ -192,6 +224,13 @@ function(saturn_add_asset name source)
 
 	# A program of the PC (saturn_host.cmake): the same C arrays, compiled by the PC's compiler.
 	get_target_property(_host ${name} SATURN_HOST_PROGRAM)
+	if(arg_RELOAD AND _host)
+		message(FATAL_ERROR "saturn_add_asset(${name}): RELOAD is for a Saturn's program: one of the PC has no pc_link.h")
+	endif()
+	if(arg_RELOAD AND NOT arg_FORMAT MATCHES "^(rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|font)$")
+		message(FATAL_ERROR "saturn_add_asset(${name}): RELOAD is for pictures and fonts, not ${arg_FORMAT}; "
+			"saturn_asset_file's files are taken again without it, when the program registers them (docs/pc-link.md)")
+	endif()
 
 	find_program(SATURN_SATASSET satasset HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
 	if(NOT SATURN_SATASSET)
@@ -298,7 +337,13 @@ function(saturn_add_asset name source)
 		set(_command "${SATURN_SATASSET}" ${arg_FORMAT} "${_src}" "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 			${arg_NAME} ${_options})
 	endif()
-	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
+	set(_bin "")
+	if(arg_RELOAD)
+		list(INSERT _command 1 --reload)
+		set(_bin "${_dir}/${arg_NAME}.bin")
+		_saturn_reload_file(${name} ${arg_NAME} "${_dir}/${arg_NAME}" .bin COMMAND ${_command} INPUTS "${_src}" ${_chars} ${_only})
+	endif()
+	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h" ${_bin}
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND ${_command}
 		DEPENDS "${_src}" ${_chars} ${_only} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
@@ -386,6 +431,14 @@ function(saturn_asset_file variable source)
 		list(APPEND _options --depfile "${_out}.d")
 		set(_depfile DEPFILE "${_out}.d")
 	endif()
+	# Its two outputs have other names than the "@OUT@ and an extension" of _saturn_reload_file, and the header's name is
+	# not in the bytes: the command is written with them.
+	set(_again ${_options})
+	if(_depfile)
+		list(TRANSFORM _again REPLACE "^.*\\.d$" "@OUT@.d" AT -1)
+	endif()
+	_saturn_reload_file(files ${arg_SYMBOL} "@OUT@" .bin COMMAND "${SATURN_SATASSET}" --disc ${arg_FORMAT} "${_src}" ${_chars}
+		"@OUT@.bin" "@OUT@.h" ${arg_SYMBOL} ${_again} INPUTS ${_inputs})
 	add_custom_command(OUTPUT "${_out}" "${_header}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND "${SATURN_SATASSET}" --disc ${arg_FORMAT} "${_src}" ${_chars} "${_out}" "${_header}" ${arg_SYMBOL}

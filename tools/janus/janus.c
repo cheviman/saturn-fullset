@@ -4,11 +4,11 @@
  *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
- *                  chevoz's window (#739). janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
+ *                  chevoz's window (#739). janus reload is reload.c's (#28). janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
  *                  and what it asks of the system host.c's (#43).
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     27-12-2026 (0.9.0: reload, #28), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -25,6 +25,7 @@
 
 #include "host.h"
 #include "project.h"
+#include "reload.h"
 #include "update.h"
 #include "framecheck.h"
 #include "cJSON.h"
@@ -33,7 +34,7 @@
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.7.0"
+#define JANUS_TOOL_VERSION "0.9.0"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
@@ -1601,6 +1602,8 @@ static void print_usage(FILE *f)
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]] | --program-start <trace>\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
+	fprintf(f, "       janus reload [<project folder>] [--preset <name> | --build <folder>] [--program <name>]\n");
+	fprintf(f, "                    --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");
 	fprintf(f, "       janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]\n");
 	fprintf(f, "       janus rollback | janus use <x.y.z> | janus versions\n");
 	fprintf(f, "       janus migrate [<project folder>] [--from <x.y.z>] [--dry-run]\n");
@@ -1892,7 +1895,7 @@ int main(int c_argc, char **c_argv)
 	static const struct { const char *name; int (*run)(const char *root, int argc, char **argv); } commands[] = {
 		{ "check", cmd_check }, { "run", cmd_run },
 		{ "update", cmd_update }, { "rollback", cmd_rollback }, { "use", cmd_use }, { "versions", cmd_versions },
-		{ "pin", cmd_pin }, { "migrate", cmd_migrate },
+		{ "pin", cmd_pin }, { "migrate", cmd_migrate }, { "reload", cmd_reload },
 	};
 	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
 		if (strcmp(cmd, commands[i].name) != 0) continue;

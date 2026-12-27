@@ -135,3 +135,17 @@ wrong.
 The data waits in the staging buffer. `pc_link_poll()` puts it in its place, between two of the program's frames, only
 when no DMA of the SCU or of this CPU is running and none is queued for the next V blank; then
 `pc_link_asset_changed()` says it once, and the program uploads it as it did at its start. The status comes after that.
+
+`janus reload` is the PC's side. `saturn_add_asset(... RELOAD)` and `saturn_asset_file()` leave in the build's
+`janus_reload` folder, for each asset, the command that converts it and the files it reads. `janus reload` looks at those
+files five times a second, runs the command of what changed into a folder of its own, asks the console what it takes, and
+sends it or says why not. It speaks this protocol itself: it has no code of libssusb's.
+
+- `RELOAD` is for pictures and fonts. Their arrays stop being const, so they are in work RAM as any other data, and the
+  asset's header has `<name>_reload` for `pc_link_assets_set()`.
+- A file `saturn_asset_file()` made (a mesh or a sound too) is registered by the program, which knows where it read it:
+  one part, the buffer, with the header's `<NAME>_FILE_SIZE` and `<NAME>_LAYOUT`. A mesh whose bounds move has another
+  layout, since the bounds are in its header.
+- A tile set with another number of different tiles has another layout too.
+- The slave SH-2 has a cache of its own: a program whose slave reads the asset purges it there after
+  `pc_link_asset_changed()`.

@@ -151,6 +151,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/asset_rebuild.py <installed Janus>
    ```
 
+   The reload sample (#28) shows the same picture, which `janus reload` changes while it runs: its frame is the asset
+   sample's.
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/reload/reload.cue sdk/samples/asset/expected.json
+   ```
+
    The tiles sample (#129) shows two pictures cut into tile sets and their maps, one of 8x8 16-colour
    tiles and one of 16x16 256-colour tiles, both with repeated and flipped cells, and a sprite sheet cut
    into three VDP1 characters. Its `expected.json` is written from the three PNGs by `make_expected.py`:
@@ -3324,8 +3331,20 @@ program, with ssshell or anything else over libssusb. `samples/pc_link` is a dis
 [`../docs/pc-link.md`](../docs/pc-link.md) is the protocol, the rates with their error, and what may be written. The log
 and stdout aren't sent while the server is open.
 
+With it, an asset changes on a program that is running (#28): `saturn_add_asset(... RELOAD)` makes its data writable,
+`pc_link_assets_set()` registers it, and `pc_link_asset_changed()` tells the program to put it in VRAM again
+(`samples/reload`). On the PC, in the project's folder:
+
+```
+janus reload --port COM5 --speed 52488
+```
+
+It watches the assets' files, and sends each one that changes. An asset whose size or layout is another, or that the
+program doesn't register, isn't sent, and it says why. For the emulator, `--port tcp:<port>`, the one `--sci-port` says.
+
 [`tests/pc_link`](tests/pc_link) runs the server on the PC, with every fault of the line, and breaks it one rule at a time.
-`pc_link_disc.py` is the PC's side against the emulator (saturn-chevoz#348's `--sci-port`). **No run on a console yet** (#92 is the cable):
+The other two are the PC's side against the emulator (saturn-chevoz#348's `--sci-port`), and
+`tools/tests/reload_test.py` is `janus reload` with no emulator. **No run on a console yet** (#92 is the cable):
 
 ```
 cmake -S sdk/tests/pc_link -B build/pc_link
@@ -3333,6 +3352,7 @@ cmake --build build/pc_link --config Release
 ctest --test-dir build/pc_link -C Release --output-on-failure
 py sdk/tests/pc_link_disc.py build/sdk
 py sdk/tests/pc_link_disc.py build/sdk --rates
+py sdk/tests/reload_disc.py build/sdk --janus build/tools/janus
 ```
 
 ### What the SCI sends
