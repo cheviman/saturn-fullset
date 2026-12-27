@@ -4,9 +4,10 @@
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from (gltf.c). COLLADA's reader
  *                  (dae.h) gives the same.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      29-11-2026
- *    Modified:     26-12-2026 (0.4.0: an animation's poses, morph targets, and each corner's vertex, #1047)
+ *    Modified:     27-12-2026 (0.4.1: a skin's joints, #1084)
+ *                  26-12-2026 (0.4.0: an animation's poses, morph targets, and each corner's vertex, #1047)
  *                  24-12-2026 (0.3.0: COLOR_0, #957)
  *                  24-12-2026 (0.2.0: baseColorTexture, #699)
  *    Author:       Sebastian Toyos
@@ -18,7 +19,7 @@
 #include <stddef.h>
 
 // A corner of a triangle: its POSITION and its NORMAL (zeros when the model has no normals) turned by the
-// node's world matrix, the normal by the inverse transpose of its 3x3 part and not normalized; and the TEXCOORD its
+// node's world matrix, or, of a node with a skin, by its joints' (#1084), the normal by the inverse transpose of its 3x3 part and not normalized; and the TEXCOORD its
 // material's baseColorTexture names (zeros when it has none), v down from the picture's top row; and its COLOR_0's
 // red, green and blue, 0 to 1 (ones when the primitive has none), which multiply its material's colour.
 typedef struct {

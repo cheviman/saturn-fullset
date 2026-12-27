@@ -3,9 +3,10 @@
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from.
- *    Version:      0.4.2
+ *    Version:      0.5.0
  *    Created:      29-11-2026
- *    Modified:     27-12-2026 (0.4.2: a turned node's normals turn with it, and a mirrored node's faces look out, #141)
+ *    Modified:     27-12-2026 (0.5.0: skins, #1084)
+ *                  27-12-2026 (0.4.2: a turned node's normals turn with it, and a mirrored node's faces look out, #141)
  *                  26-12-2026 (0.4.1: no network share or device is opened, and no memory taken for more elements than the
  *                  file can mean, #1047)
  *                  26-12-2026 (0.4.0: morph targets and animations, by their name and a moment; sparse accessors, #1047)
@@ -54,6 +55,13 @@
 // The most elements of an accessor with no bufferView, whose memory the converter takes on the file's word alone: 16 times the
 // points libmic3d can number in a mesh.
 #define GLTF_ZEROS_MAX (1 << 20)
+// The most nodes from a scene's down to its last child's. This reader's own bound, which a cycle passes.
+#define GLTF_DEPTH_MAX 1024
+// The sets of four joints a vertex may have, JOINTS_0 to JOINTS_3. This reader's own bound: a tool writes one or two.
+#define GLTF_SKIN_SETS 4
+// How far from 1 the weights of a set may add up to: four numbers, each rounded to a 255th, half of one off at most. Within it
+// they are divided by their sum, so that no point moves for it.
+#define GLTF_SKIN_OFF (4 * 0.5 / 255.0)
 
 // The base64 alphabet value of a character, -1 when not in the alphabet.
 static int
@@ -408,7 +416,17 @@ typedef struct {
 	int *children;
 	int child_count;
 	int visited;
+	int parent;           // one more than its parent's number, 0 for none; nodes_parents
+	int placed;           // global has its matrix in the scene; node_global
+	Mat4 global;
 } Node;
+
+// The joints of a primitive's vertices and what each weighs (glTF 2.0 specification, Skins), four a set.
+typedef struct {
+	int count;
+	const Accessor *joints[GLTF_SKIN_SETS];
+	const Accessor *weights[GLTF_SKIN_SETS];
+} SkinSets;
 
 // The state of a gltf_read call.
 typedef struct {
@@ -423,6 +441,9 @@ typedef struct {
 	int accessor_count;
 	Node *nodes;
 	int node_count;
+	int parented;         // the nodes have their parents
+	Mat4 *joints;         // the skin's of the node being read: from the mesh as it was bound to where each joint is now
+	int joint_count;      // 0 for a node with no skin
 	GltfMaterial *materials;
 	int material_count;
 	Gltf *out;
@@ -442,6 +463,7 @@ gltf_state_free(GltfState *s)
 		free(s->nodes[i].weights);
 	}
 	free(s->nodes);
+	free(s->joints);
 	for (int i = 0; i < s->material_count; i++) {
 		free(s->materials[i].name);
 		free(s->materials[i].picture);
@@ -698,11 +720,195 @@ morph_read(const GltfState *s, const cJSON *prim, int p, const Node *node, int c
 	return 0;
 }
 
+// The parent of each node (#1084), for the joints, whose matrices are wanted before the walk is at them, or out of its scene.
+static int
+nodes_parents(GltfState *s)
+{
+	if (s->parented) {
+		return 0;
+	}
+	for (int n = 0; n < s->node_count; n++) {
+		for (int i = 0; i < s->nodes[n].child_count; i++) {
+			int child = s->nodes[n].children[i];
+			if (child < 0) {
+				return fail(s->path, "node %d: a child isn't one of the model's nodes", n);
+			}
+			if (s->nodes[child].parent) {
+				return fail(s->path, "node %d is a child twice", child);
+			}
+			s->nodes[child].parent = n + 1;
+		}
+	}
+	s->parented = 1;
+	return 0;
+}
+
+// Leaves in node n's global its matrix in the scene.
+static int
+node_global(GltfState *s, int n, int depth)
+{
+	Node *node = &s->nodes[n];
+	if (node->placed) {
+		return 0;
+	}
+	if (depth > GLTF_DEPTH_MAX) {
+		return fail(s->path, "node graph too deep (cycle)");
+	}
+	node->global = node->world;
+	if (node->parent) {
+		if (node_global(s, node->parent - 1, depth + 1)) {
+			return 1;
+		}
+		node->global = mat4_multiply(&s->nodes[node->parent - 1].global, &node->world);
+	}
+	node->placed = 1;
+	return 0;
+}
+
+// The matrices of the joints of the skin of node n, whose JSON it is, into the state: none when it has no skin (glTF 2.0
+// specification, Skins).
+static int
+skin_read(GltfState *s, int n, const cJSON *json)
+{
+	s->joint_count = 0;
+	const cJSON *item = cJSON_GetObjectItemCaseSensitive(json, "skin");
+	if (!item) {
+		return 0;
+	}
+	const cJSON *skins = cJSON_GetObjectItemCaseSensitive(s->root, "skins");
+	int k = index_of(item, cJSON_IsArray(skins) ? cJSON_GetArraySize(skins) : 0);
+	if (k < 0) {
+		return fail(s->path, "node %d: its skin isn't one of the model's", n);
+	}
+	const cJSON *skin = cJSON_GetArrayItem(skins, k);
+	const cJSON *joints = cJSON_GetObjectItemCaseSensitive(skin, "joints");
+	int count = cJSON_IsArray(joints) ? cJSON_GetArraySize(joints) : 0;
+	if (count == 0) {
+		return fail(s->path, "skin %d: no joints", k);
+	}
+	// With none the joints were where the scene starts when the mesh was bound
+	const cJSON *bind_item = cJSON_GetObjectItemCaseSensitive(skin, "inverseBindMatrices");
+	const Accessor *bind = NULL;
+	if (bind_item) {
+		int index = index_of(bind_item, s->accessor_count);
+		bind = index >= 0 ? &s->accessors[index] : NULL;
+		if (!bind || bind->components != 16 || bind->componentType != GLTF_COMPONENT_FLOAT) {
+			return fail(s->path, "skin %d: inverseBindMatrices is no MAT4 accessor of floats", k);
+		}
+		if (bind->count < count) {
+			return fail(s->path, "skin %d: %d inverseBindMatrices for its %d joints", k, bind->count, count);
+		}
+	}
+	if (nodes_parents(s)) {
+		return 1;
+	}
+	free(s->joints);
+	s->joints = (Mat4 *)calloc((size_t)count, sizeof(Mat4));
+	if (!s->joints) {
+		return fail(s->path, "out of memory");
+	}
+	int j = 0;
+	const cJSON *joint;
+	cJSON_ArrayForEach(joint, joints) {
+		int at = index_of(joint, s->node_count);
+		if (at < 0) {
+			return fail(s->path, "skin %d: joint %d isn't one of the model's nodes", k, j);
+		}
+		if (node_global(s, at, 0)) {
+			return 1;
+		}
+		s->joints[j] = s->nodes[at].global;
+		if (bind) {
+			Mat4 from;
+			if (read_vector(s, bind, j, from.m)) {
+				return fail(s->path, "skin %d: cannot read joint %d's inverseBindMatrix", k, j);
+			}
+			s->joints[j] = mat4_multiply(&s->nodes[at].global, &from);
+		}
+		j++;
+	}
+	s->joint_count = count;
+	return 0;
+}
+
+// The sets of joints of primitive p, of count vertices, whose node has a skin.
+static int
+skin_sets(const GltfState *s, const cJSON *attrs, int p, int count, SkinSets *sets)
+{
+	memset(sets, 0, sizeof(*sets));
+	for (int n = 0; ; n++) {
+		char joints[32], weights[32];
+		snprintf(joints, sizeof(joints), "JOINTS_%d", n);
+		snprintf(weights, sizeof(weights), "WEIGHTS_%d", n);
+		const cJSON *joint_item = cJSON_GetObjectItemCaseSensitive(attrs, joints);
+		const cJSON *weight_item = cJSON_GetObjectItemCaseSensitive(attrs, weights);
+		if (!joint_item && !weight_item && n > 0) {
+			return 0;
+		}
+		if (!joint_item || !weight_item) {
+			return fail(s->path, "primitive %d: no %s, which its node's skin takes", p, joint_item ? weights : joints);
+		}
+		if (n == GLTF_SKIN_SETS) {
+			return fail(s->path, "primitive %d: more than %d joints a vertex", p, GLTF_SKIN_SETS * 4);
+		}
+		int joint_index = index_of(joint_item, s->accessor_count), weight_index = index_of(weight_item, s->accessor_count);
+		const Accessor *j = joint_index >= 0 ? &s->accessors[joint_index] : NULL;
+		const Accessor *w = weight_index >= 0 ? &s->accessors[weight_index] : NULL;
+		if (!j || j->components != 4 || j->count != count
+			|| (j->componentType != GLTF_COMPONENT_UINT8 && j->componentType != GLTF_COMPONENT_UINT16)) {
+			return fail(s->path, "primitive %d: %s is a VEC4 of uint8 or uint16, one a vertex", p, joints);
+		}
+		if (!w || w->components != 4 || w->count != count || w->componentType == GLTF_COMPONENT_UINT32) {
+			return fail(s->path, "primitive %d: %s is a VEC4 of floats, uint8 or uint16, one a vertex", p, weights);
+		}
+		sets->joints[n] = j;
+		sets->weights[n] = w;
+		sets->count = n + 1;
+	}
+}
+
+// The matrix of a vertex of primitive p, inside the accessors of its sets: its joints', each as much as it weighs.
+static int
+skin_matrix(const GltfState *s, const SkinSets *sets, int p, int vertex, Mat4 *out)
+{
+	double sum = 0.0;
+	memset(out, 0, sizeof(*out));
+	for (int n = 0; n < sets->count; n++) {
+		const Accessor *joints = sets->joints[n];
+		const uint8_t *element = s->buffers[joints->buffer].data + joints->offset + (size_t)vertex * joints->stride;
+		double weights[4];
+		if (read_vector(s, sets->weights[n], vertex, weights)) {
+			return fail(s->path, "primitive %d: cannot read vertex %d's weights", p, vertex);
+		}
+		for (int k = 0; k < 4; k++) {
+			int joint = joints->component == 2 ? element[k * 2] | element[k * 2 + 1] << 8 : element[k];
+			// One that weighs nothing too: the file is broken all the same
+			if (joint >= s->joint_count) {
+				return fail(s->path, "primitive %d: vertex %d names joint %d, and its skin has %d", p, vertex, joint, s->joint_count);
+			}
+			if (weights[k] < 0.0) {
+				return fail(s->path, "primitive %d: vertex %d: a weight of %g", p, vertex, weights[k]);
+			}
+			sum += weights[k];
+			for (int c = 0; c < 16; c++) {
+				out->m[c] += weights[k] * s->joints[joint].m[c];
+			}
+		}
+	}
+	if (fabs(sum - 1.0) > GLTF_SKIN_OFF * sets->count) {
+		return fail(s->path, "primitive %d: vertex %d's weights add up to %g, and not to 1", p, vertex, sum);
+	}
+	for (int c = 0; c < 16; c++) {
+		out->m[c] /= sum;
+	}
+	return 0;
+}
+
 // Walks node_index depth first, appending triangles to s->out.
 static int
 walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 {
-	if (depth > 1024) {
+	if (depth > GLTF_DEPTH_MAX) {
 		return fail(s->path, "node graph too deep (cycle)");
 	}
 	if (node_index < 0 || node_index >= s->node_count) {
@@ -730,6 +936,9 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 				}
 				cJSON *mesh_json = cJSON_GetArrayItem(meshes_arr, mesh_index);
 				const cJSON *prims = cJSON_GetObjectItemCaseSensitive(mesh_json, "primitives");
+				if (skin_read(s, node_index, node_json)) {
+					return 1;
+				}
 				if (prims && cJSON_IsArray(prims)) {
 					int prim_count = cJSON_GetArraySize(prims);
 					for (int p = 0; p < prim_count; p++) {
@@ -788,6 +997,10 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						int first_vertex = s->out->vertex_count;
 						if (pos_acc->count > GLTF_TRIANGLES_MAX - first_vertex) {
 							return fail(s->path, "primitive %d: more than %d vertices", p, GLTF_TRIANGLES_MAX);
+						}
+						SkinSets sets = { 0 };
+						if (s->joint_count > 0 && skin_sets(s, attrs, p, pos_acc->count, &sets)) {
+							return 1;
 						}
 						Morph morph;
 						if (morph_read(s, prim_json, p, node, pos_acc->count, &morph)) {
@@ -873,15 +1086,15 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 								return fail(s->path, "primitive %d: invalid COLOR_0 accessor", p);
 							}
 							color_acc = &s->accessors[color_index];
-							if (color_acc->components < 3 || color_acc->componentType == GLTF_COMPONENT_UINT32) {
+							if (color_acc->components < 3 || color_acc->components > 4 || color_acc->componentType == GLTF_COMPONENT_UINT32) {
 								morph_free(&morph);
 								return fail(s->path, "primitive %d: COLOR_0 is a VEC3 or VEC4 of floats, uint8 or uint16", p);
 							}
 						}
 
-						// The inverse transpose of the world's 3x3, for normals.
+						// The inverse transpose of the world's 3x3, for normals; with a skin, each vertex's own.
 						double nmat[3][3] = {{0.0}};
-						if (has_normal && mat3_inverse_transpose(&world, nmat)) {
+						if (has_normal && s->joint_count == 0 && mat3_inverse_transpose(&world, nmat)) {
 							morph_free(&morph);
 							return fail(s->path, "primitive %d: world matrix 3x3 has zero determinant", p);
 						}
@@ -909,7 +1122,10 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						for (int t = 0; t < tri_count; t++) {
 							GltfTriangle *tri = &s->out->triangles[s->out->triangle_count + t];
 							tri->material = mat_index;
-							int mirrored = mat3_determinant(&world) < 0.0;
+							// The node's place, or, with a skin, each vertex's own by its joints: the node's is not in it then (glTF 2.0
+							// specification, Skins). They mirror the triangle when they do its first vertex.
+							Mat4 place = world;
+							int mirrored = mat3_determinant(&place) < 0.0;
 							for (int c = 0; c < 3; c++) {
 								int idx;
 								if (idx_acc_idx >= 0) {
@@ -930,10 +1146,21 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 									return fail(s->path, "primitive %d: cannot read position", p);
 								}
 								tri->corners[c].vertex = first_vertex + idx;
+								if (s->joint_count > 0) {
+									if (skin_matrix(s, &sets, p, idx, &place)) {
+										morph_free(&morph);
+										return 1;
+									}
+									if (has_normal && mat3_inverse_transpose(&place, nmat)) {
+										morph_free(&morph);
+										return fail(s->path, "primitive %d: vertex %d: its joints flatten it, and leave its normal nowhere to point", p, idx);
+									}
+									mirrored = c == 0 ? mat3_determinant(&place) < 0.0 : mirrored;
+								}
 								morph_add(&morph, 0, idx, pos);
-								tri->corners[c].pos[0] = world.m[0] * pos[0] + world.m[4] * pos[1] + world.m[8] * pos[2] + world.m[12];
-								tri->corners[c].pos[1] = world.m[1] * pos[0] + world.m[5] * pos[1] + world.m[9] * pos[2] + world.m[13];
-								tri->corners[c].pos[2] = world.m[2] * pos[0] + world.m[6] * pos[1] + world.m[10] * pos[2] + world.m[14];
+								tri->corners[c].pos[0] = place.m[0] * pos[0] + place.m[4] * pos[1] + place.m[8] * pos[2] + place.m[12];
+								tri->corners[c].pos[1] = place.m[1] * pos[0] + place.m[5] * pos[1] + place.m[9] * pos[2] + place.m[13];
+								tri->corners[c].pos[2] = place.m[2] * pos[0] + place.m[6] * pos[1] + place.m[10] * pos[2] + place.m[14];
 
 								tri->corners[c].uv[0] = 0.0;
 								tri->corners[c].uv[1] = 0.0;
@@ -1147,7 +1374,7 @@ read_accessor(GltfState *s, int i, const cJSON *json)
 	static const struct {
 		const char *name;
 		int components;
-	} types[] = { { "SCALAR", 1 }, { "VEC2", 2 }, { "VEC3", 3 }, { "VEC4", 4 } };
+	} types[] = { { "SCALAR", 1 }, { "VEC2", 2 }, { "VEC3", 3 }, { "VEC4", 4 }, { "MAT4", 16 } };
 	Accessor *acc = &s->accessors[i];
 	const cJSON *sparse = cJSON_GetObjectItemCaseSensitive(json, "sparse");
 	const cJSON *view_item = cJSON_GetObjectItemCaseSensitive(json, "bufferView");
@@ -1276,7 +1503,7 @@ sampler_value(const GltfState *s, const cJSON *sampler, int c, const Accessor *i
 	int index = index_of(cJSON_GetObjectItemCaseSensitive(sampler, "output"), s->accessor_count);
 	const Accessor *output = index >= 0 ? &s->accessors[index] : NULL;
 	int each = cubic ? 3 : 1;
-	if (!output || output->componentType != GLTF_COMPONENT_FLOAT || size == 0
+	if (!output || output->componentType != GLTF_COMPONENT_FLOAT || output->components > 4 || size == 0
 		|| (double)output->count * output->components != (double)input->count * each * size) {
 		return fail(s->path, "animation channel %d: its values are not floats, %d a key", c, each * size);
 	}

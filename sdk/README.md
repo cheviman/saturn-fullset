@@ -1507,7 +1507,7 @@ come on top of this (the SDK milestone's issues).
    ```
 
    A model can be animated by its points (#1047): the same faces, and each frame's points and normals, from a file a frame
-   (`FRAMES`) or a glTF's animation of nodes or morph targets (`ANIMATION`), in 16 bits a number or 8 (`FRAME_BITS`), with the
+   (`FRAMES`) or a glTF's animation of nodes, morph targets or bones (#1084; `ANIMATION`), in 16 bits a number or 8 (`FRAME_BITS`), with the
    normals the program reads (`FRAME_NORMALS`). `render_frame_xform` draws a frame and `render_between_xform` part of the way
    from one to another, in vectors of the program's that are free again when it returns. `mic3d_frames` draws the walker
    sample's eight files as one model and each as a still one: `frames.py` checks that in 16 bits every command is the still

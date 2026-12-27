@@ -56,7 +56,7 @@
  *           --frame gives the model of one more frame of a model animated by its points (#1047): <input> is the first, and
  *           each --frame's file the next. --animation takes them from one glTF instead, the animation of that name: a frame a
  *           different key of its channels, or --animation-frames of them, the first at its first key, the last at its last and
- *           the rest evenly between. --frame-bits is how wide the numbers of a frame's points and normals are, 16 when not
+ *           the rest evenly between; what moves are the file's nodes, its morph targets and its bones (#1084). --frame-bits is how wide the numbers of a frame's points and normals are, 16 when not
  *           given, and --frame-normals which normals a frame has: the points', for RENDER_FLAGS_LIGHTING; the faces', for
  *           RENDER_FLAGS_FLAT_LIGHTING; both, when not given; or none, for a model that isn't lit while it runs.
  *           --decisions names the file of what a person decided of the model (#1049, mesh_decide.h), which is applied once

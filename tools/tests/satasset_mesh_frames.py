@@ -3,11 +3,12 @@ Name:         satasset_mesh_frames.py
 Description:  The test of satasset's models animated by their points and of its COLLADA input (#1047), which
               satasset_mesh.py runs: a COLLADA model against its OBJ twin and every one the reader refuses; the walker
               sample's eight files as one model against each file converted by itself; a glTF's animation of a node, of
-              a morph target and of a sparse one against their points worked out here; the frames, the options and the
-              numbers refused.
-Version:      0.1.2
+              a morph target and of a sparse one against their points worked out here; an arm animated by its bones (#1084)
+              against itself baked to a file a frame here; the frames, the options and the numbers refused.
+Version:      0.2.0
 Created:      26-12-2026
-Modified:     27-12-2026 (0.1.2: a node that turns, widens or mirrors a model with normals, #141)
+Modified:     27-12-2026 (0.2.0: a glTF animated by its bones, #1084)
+              27-12-2026 (0.1.2: a node that turns, widens or mirrors a model with normals, #141)
               26-12-2026 (0.1.1: what a review of the readers found, each with a broken file)
 Author:       Sebastian Toyos
 
@@ -585,6 +586,225 @@ def _placed_checks(run, tmp, fails):
 			fails.append(f"a {name} node: the control, its normals as they were, wasn't seen")
 
 
+# --- A glTF animated by its bones (#1084)
+
+# An arm of a square section along y, its rings at these heights, on three joints: the shoulder, the elbow and the wrist.
+RINGS = (0, 5, 10, 15, 20, 25)
+JOINTS = (0, 10, 20)
+# What each ring weighs on each joint
+WEIGHTS = ((1, 0, 0), (0.75, 0.25, 0), (0.5, 0.5, 0), (0, 0.8, 0.2), (0, 0.4, 0.6), (0, 0, 1))
+ARM = [(x, y, z) for y in RINGS for x, z in ((3, 3), (3, -2), (-3, -2), (-3, 3))]
+ARM_NORMALS = [(x * 0.6, 0.0, z * 0.8) for _ in RINGS for x, z in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+ARM_TRIANGLES = [t for r in range(len(RINGS) - 1) for k in range(4) for a, b in ((r * 4 + k, r * 4 + (k + 1) % 4),)
+	for t in ((a, b, b + 4), (a, b + 4, a + 4))]
+# The keys: each joint's turn in degrees, about its own axis, at 0, 1 and 2 seconds; the elbow's scale besides
+KEYS = (0.0, 1.0, 2.0)
+TURNS = (((0, 0, 1), (0, 40, -20)), ((1, 0, 0), (0, 70, 110)), ((0, 1, 0), (0, -60, 90)))
+SCALES = ((1, 1, 1), (1, 1.5, 1), (2, 1, 0.5))
+# Where the armature is, over the joints: it is in the arm's places, and the mesh's own node's place is not
+ARMATURE = {"translation": [7, -4, 2], "rotation": [0, math.sin(0.35), 0, math.cos(0.35)], "scale": [1.5, 1.5, 1.5]}
+
+
+def _times(a, b):
+	return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+
+
+def _turn(axis, angle):
+	"""A turn by Rodrigues' formula, and not by the quaternion the reader makes its own from."""
+	c, s = math.cos(angle), math.sin(angle)
+	x, y, z = axis
+	return [[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s, 0],
+		[y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s, 0],
+		[z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c), 0], [0, 0, 0, 1]]
+
+
+def _move(x, y, z):
+	return [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]]
+
+
+def _size(x, y, z):
+	return [[x, 0, 0, 0], [0, y, 0, 0], [0, 0, z, 0], [0, 0, 0, 1]]
+
+
+def _between(values, t):
+	k = min(int(t), len(KEYS) - 2)
+	return tuple(a + (b - a) * (t - k) for a, b in zip(values[k], values[k + 1]))
+
+
+def _arm_at(t, weights=WEIGHTS):
+	"""The arm's points and normals at a time, worked out here."""
+	at = _times(_times(_move(*ARMATURE["translation"]), _turn((0, 1, 0), 0.7)), _size(1.5, 1.5, 1.5))
+	places = []
+	for j, (axis, angles) in enumerate(TURNS):
+		angle = math.radians(_between([(a,) for a in angles], t)[0])
+		at = _times(_times(at, _move(0, JOINTS[j] - (JOINTS[j - 1] if j else 0), 0)), _turn(axis, angle))
+		if j == 1:
+			at = _times(at, _size(*_between(SCALES, t)))
+		places.append(_times(at, _move(0, -JOINTS[j], 0)))
+	points, normals = [], []
+	for i, (p, n) in enumerate(zip(ARM, ARM_NORMALS)):
+		m = [[sum(w * places[j][r][c] for j, w in enumerate(weights[i // 4])) for c in range(4)] for r in range(3)]
+		points.append(tuple(sum(m[r][c] * v for c, v in enumerate((*p, 1))) for r in range(3)))
+		# The inverse transpose by its cofactors, the rows' cross products; its length is satasset's to take out
+		cross = [[m[(r + 1) % 3][(c + 1) % 3] * m[(r + 2) % 3][(c + 2) % 3] - m[(r + 1) % 3][(c + 2) % 3] * m[(r + 2) % 3][(c + 1) % 3]
+			for c in range(3)] for r in range(3)]
+		normals.append(tuple(sum(cross[r][c] * n[c] for c in range(3)) for r in range(3)))
+	return points, normals
+
+
+def _document(b, nodes, primitive, **more):
+	"""A model of one mesh, the scene's nodes the first two."""
+	index = b.view(bytes(i for t in ARM_TRIANGLES for i in t))
+	b.accessors.append({"bufferView": index, "componentType": UNSIGNED_BYTE, "count": len(ARM_TRIANGLES) * 3, "type": "SCALAR"})
+	primitive["indices"] = len(b.accessors) - 1
+	return {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": list(range(min(len(nodes), 2)))}], "nodes": nodes,
+		"meshes": [{"primitives": [primitive]}], "accessors": b.accessors, "bufferViews": b.views, "buffers": [{"byteLength": len(b.data),
+			"uri": "data:application/octet-stream;base64," + base64.b64encode(b.data).decode()}], **more}
+
+
+def _arm_baked(t, weights=WEIGHTS):
+	b = Buffer()
+	points, normals = _arm_at(t, weights)
+	return json.dumps(_document(b, [{"mesh": 0}], {"attributes": {"POSITION": b.add(points, "VEC3"), "NORMAL": b.add(normals, "VEC3")}}))
+
+
+def _arm_skinned(small=False):
+	"""The arm on its joints: joints of 8 bits and weights of floats; or, small, of 16 and 8, each vertex's in two sets."""
+	b = Buffer()
+	attributes = {"POSITION": b.add(ARM, "VEC3"), "NORMAL": b.add(ARM_NORMALS, "VEC3")}
+	ring = [WEIGHTS[i // 4] for i in range(len(ARM))]
+
+	def plain(form, vectors, component, **more):
+		numbers = [x for v in vectors for x in v]
+		b.accessors.append({"bufferView": b.view(struct.pack(f"<{len(numbers)}{form}", *numbers)), "componentType": component,
+			"count": len(vectors), "type": "VEC4", **more})
+		return len(b.accessors) - 1
+	if small:
+		attributes |= {"JOINTS_0": plain("H", [(2, 1, 0, 0)] * len(ARM), 5123), "JOINTS_1": plain("H", [(0, 0, 0, 0)] * len(ARM), 5123),
+			"WEIGHTS_0": plain("B", [(round(w[2] * 255), round(w[1] * 255), 0, 0) for w in ring], UNSIGNED_BYTE, normalized=True),
+			"WEIGHTS_1": plain("B", [(round(w[0] * 255), 0, 0, 0) for w in ring], UNSIGNED_BYTE, normalized=True)}
+	else:
+		attributes |= {"JOINTS_0": plain("B", [(0, 1, 2, 0)] * len(ARM), UNSIGNED_BYTE), "WEIGHTS_0": b.add([(*w, 0) for w in ring], "VEC4")}
+	# A matrix is written a column after another
+	matrices = b.add([(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -y, 0, 1) for y in JOINTS], "MAT4")
+	times = b.add(KEYS, "SCALAR", min=[0], max=[2])
+	channels, samplers = [], []
+
+	def channel(node, path, output):
+		channels.append({"sampler": len(samplers), "target": {"node": node, "path": path}})
+		samplers.append({"input": times, "output": output})
+	for j, (axis, angles) in enumerate(TURNS):
+		halves = [math.radians(a) / 2 for a in angles]
+		channel(2 + j, "rotation", b.add([(*(x * math.sin(h) for x in axis), math.cos(h)) for h in halves], "VEC4"))
+	channel(3, "scale", b.add(SCALES, "VEC3"))
+	nodes = [{"mesh": 0, "skin": 0, "translation": [50, 60, 70], "scale": [0, 0, 0]}, {**ARMATURE, "children": [2]},
+		{"children": [3]}, {"translation": [0, 10, 0], "children": [4]}, {"translation": [0, 10, 0]}]
+	return _document(b, nodes, {"attributes": attributes}, skins=[{"joints": [2, 3, 4], "inverseBindMatrices": matrices}],
+		animations=[{"name": "wave", "channels": channels, "samplers": samplers}])
+
+
+def _units(a, b):
+	"""The most the numbers of two animated models are apart by, and those of their normals, in units of the format."""
+	step, normal = a["step"], NORMAL_STEP[a["model"].bytes]
+	x, y = a["model"], b["model"]
+	points = max(abs(p - q) / step[k] for f, g in zip(x.points, y.points) for v, w in zip(f, g) for k, (p, q) in enumerate(zip(v, w)))
+	return points, max(abs(p - q) / normal for f, g in zip(x.normals, y.normals) for v, w in zip(f, g) for p, q in zip(v, w))
+
+
+def _skin_checks(run, tmp, fails):
+	def convert(name, *args):
+		r = run("mesh", args[0], f"{name}.c", f"{name}.h", "arm", "--optimize", "none", *args[1:])
+		if r.returncode:
+			fails.append(f"the arm {name}: exit {r.returncode}: {r.stderr.strip()}")
+			return None
+		c = _text(tmp, f"{name}.c")
+		step = tuple(max(int(n), 1) for n in re.search(r"\.step = \{ (.*?) \}", c)[1].split(", "))
+		return {"model": Animated(c, _text(tmp, f"{name}.h"), "arm"), "step": step, "faces": _polygons(c, "arm")}
+
+	def baked(name, frames, weights=WEIGHTS):
+		for f, t in enumerate(frames):
+			_put(tmp, f"{name}{f}.gltf", _arm_baked(t, weights))
+		return convert(name, f"{name}0.gltf", *(a for f in range(1, len(frames)) for a in ("--frame", f"{name}{f}.gltf")))
+	_put(tmp, "arm.gltf", json.dumps(_arm_skinned()))
+	_put(tmp, "small.gltf", json.dumps(_arm_skinned(True)))
+	five = (0.0, 0.5, 1.0, 1.5, 2.0)
+	other = [w[1:] + w[:1] for w in WEIGHTS]
+	for name, frames, more in (("keys", KEYS, ()), ("five", five, ("--animation-frames", "5"))):
+		want = baked(f"baked{name}", frames)
+		controls = [baked(f"late{name}", frames[1:] + frames[:1]), baked(f"other{name}", frames, other)]
+		# With weights of 8 bits a vertex's are rounded to a 255th: the arm, 39 long, moves by a hundredth or two
+		for file, most in (("arm", 1.01), ("small", None)):
+			got = convert(f"{file}{name}", f"{file}.gltf", "--animation", "wave", *more)
+			if not got or not want or None in controls:
+				continue
+			points, normals = _units(want, got)
+			if got["model"].count != len(frames) or got["faces"] != want["faces"]:
+				fails.append(f"the {file} {name}: {got['model'].count} frames, or other faces than the baked one's")
+			elif most and (points > most or normals > most):
+				fails.append(f"the {file} {name}: points {points:.2f} and normals {normals:.2f} units from the baked one's, one at most expected")
+			elif not most and points * max(want["step"]) / 65536 > 0.05:
+				fails.append(f"the {file} {name}: points {points * max(want['step']) / 65536:.3f} from the baked one's, 0.05 at most expected")
+			for control in controls:
+				if _units(control, got)[0] * max(control["step"]) / 65536 < 1.0:
+					fails.append(f"the {file} {name}: a control, other frames or other weights, wasn't seen")
+	# What is broken, by its name. A node is its own grandchild; a colour and a turn are matrices, which are longer.
+	vertex = len(ARM) - 1
+
+	def attribute(d, name):
+		return d["meshes"][0]["primitives"][0]["attributes"][name]
+
+	def number(d, name, element, size, value):
+		"""Writes over an element of an accessor of the model."""
+		view = d["bufferViews"][d["accessors"][attribute(d, name)]["bufferView"]]
+		data = bytearray(base64.b64decode(d["buffers"][0]["uri"].split(",")[1]))
+		data[view["byteOffset"] + element * size:view["byteOffset"] + element * size + len(value)] = value
+		d["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(data).decode()
+	matrices = lambda d: d["skins"][0]["inverseBindMatrices"]
+
+	def turned(d):
+		"""A joint's turn from the matrices, 48 numbers as 12 keys of four are."""
+		data = base64.b64decode(d["buffers"][0]["uri"].split(",")[1])
+		data += b"\0" * (-len(data) % 4)
+		d["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": 48})
+		d["accessors"].append({"bufferView": len(d["bufferViews"]) - 1, "componentType": FLOAT, "count": 12, "type": "SCALAR"})
+		data += struct.pack("<12f", *range(12))
+		d["buffers"][0] = {"byteLength": len(data), "uri": "data:application/octet-stream;base64," + base64.b64encode(data).decode()}
+		d["animations"][0]["samplers"][0].update(input=len(d["accessors"]) - 1, output=matrices(d))
+	for name, change, says in (
+			("low", lambda d: number(d, "WEIGHTS_0", vertex, 16, struct.pack("<4f", 0, 0, 0.9, 0)), f"vertex {vertex}'s weights add up to 0.9"),
+			("high", lambda d: number(d, "WEIGHTS_0", vertex, 16, struct.pack("<4f", 1, 0, 1, 0)), f"vertex {vertex}'s weights add up to 2"),
+			("none", lambda d: number(d, "WEIGHTS_0", vertex, 16, bytes(16)), f"vertex {vertex}'s weights add up to 0"),
+			("minus", lambda d: number(d, "WEIGHTS_0", vertex, 16, struct.pack("<4f", -1, 1, 1, 0)), f"vertex {vertex}: a weight of -1"),
+			("joint", lambda d: number(d, "JOINTS_0", vertex, 4, bytes((0, 1, 3, 0))), f"vertex {vertex} names joint 3, and its skin has 3"),
+			("unused", lambda d: number(d, "JOINTS_0", vertex, 4, bytes((0, 1, 2, 255))), f"vertex {vertex} names joint 255"),
+			("skin", lambda d: d["nodes"][0].update(skin=1), "node 0: its skin"),
+			("minusskin", lambda d: d["nodes"][0].update(skin=-1), "node 0: its skin"),
+			("nojoints", lambda d: d["skins"][0].update(joints=[]), "skin 0: no joints"),
+			("node", lambda d: d["skins"][0].update(joints=[2, 3, 5]), "skin 0: joint 2 isn't"),
+			("half", lambda d: d["skins"][0].update(joints=[2, 3, 3.5]), "skin 0: joint 2 isn't"),
+			("few", lambda d: d["accessors"][matrices(d)].update(count=2), "skin 0: 2 inverseBindMatrices for its 3 joints"),
+			("many", lambda d: d["accessors"][matrices(d)].update(count=4), "its elements go past its bufferView"),
+			("vectors", lambda d: d["accessors"][matrices(d)].update(type="VEC4"), "skin 0: inverseBindMatrices is no MAT4"),
+			("noweights", lambda d: d["meshes"][0]["primitives"][0]["attributes"].pop("WEIGHTS_0"), "no WEIGHTS_0"),
+			("noset", lambda d: [d["meshes"][0]["primitives"][0]["attributes"].pop(n) for n in ("JOINTS_0", "WEIGHTS_0")], "no JOINTS_0"),
+			("floats", lambda d: d["meshes"][0]["primitives"][0]["attributes"].update(JOINTS_0=attribute(d, "WEIGHTS_0")), "JOINTS_0 is a VEC4"),
+			("short", lambda d: d["accessors"][attribute(d, "JOINTS_0")].update(count=vertex), "JOINTS_0 is a VEC4"),
+			("shorter", lambda d: d["accessors"][attribute(d, "WEIGHTS_0")].update(count=vertex), "WEIGHTS_0 is a VEC4"),
+			("sets", lambda d: d["meshes"][0]["primitives"][0]["attributes"].update({f"{k}_{n}": attribute(d, f"{k}_0") for n in range(1, 5)
+				for k in ("JOINTS", "WEIGHTS")}), "more than 16 joints a vertex"),
+			("cycle", lambda d: (d["nodes"][4].update(children=[2]), d["nodes"][1].pop("children"), d["scenes"][0].update(nodes=[0])), "cycle"),
+			("twice", lambda d: d["nodes"][0].update(children=[4]), "node 4 is a child twice"),
+			("flat", lambda d: d["nodes"][1].update(scale=[1, 0, 1]), "its joints flatten it"),
+			("color", lambda d: d["meshes"][0]["primitives"][0]["attributes"].update(COLOR_0=matrices(d)), "COLOR_0 is a VEC3 or VEC4"),
+			("turn", turned, "its values are not floats, 4 a key")):
+		d = _arm_skinned()
+		change(d)
+		_put(tmp, f"bad{name}.gltf", json.dumps(d))
+		r = run("mesh", f"bad{name}.gltf", "x.c", "x.h", "x", "--animation", "wave")
+		if r.returncode != 1 or f"bad{name}.gltf" not in r.stderr or says not in r.stderr:
+			fails.append(f"a skin's {name}: exit {r.returncode}, {r.stderr.strip()!r}, 1 and {says!r} expected")
+
+
 def check(run, tmp):
 	"""satasset_mesh.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
 	fails = []
@@ -593,6 +813,7 @@ def check(run, tmp):
 	_refused_checks(run, tmp, fails)
 	_animation_checks(run, tmp, fails)
 	_placed_checks(run, tmp, fails)
+	_skin_checks(run, tmp, fails)
 	return fails
 
 

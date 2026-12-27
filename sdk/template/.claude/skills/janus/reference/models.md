@@ -2,9 +2,9 @@
 	Name:         models.md
 	Description:  How to bring a 3D model into a project: the formats, the steps from a file to a drawn model, its pictures and
 	              its costs, when a fixed side pays, and what is the person's to decide (#1051)
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      27-12-2026
-	Modified:     27-12-2026 (0.2.0: the decisions file and the window, #1049)
+	Modified:     27-12-2026 (0.2.1: bones, #1084; 0.2.0: the decisions file and the window, #1049)
 	Author:       Sebastian Toyos
 -->
 
@@ -19,8 +19,8 @@ they pick.
 | file | notes |
 |---|---|
 | `.obj` with its `.mtl` | triangles and quads; `Kd` colours, `map_Kd` PNG textures |
-| `.gltf`, `.glb` | triangles; base colours and textures; animations of nodes and morph targets, not of bones (a skinned model is refused: bake it to a file a frame) |
-| `.dae` (COLLADA) | triangles, polylists and polygons; materials by effect; the nodes' transforms |
+| `.gltf`, `.glb` | triangles; base colours and textures; animations of nodes, morph targets and bones (a skin) |
+| `.dae` (COLLADA) | triangles, polylists and polygons; materials by effect; the nodes' transforms; no bones (bake a frame a file, or export glTF) |
 
 A texture's part on a face is a rectangle of whole dots, a multiple of 8 wide: the VDP1 draws whole characters. What doesn't
 fit is refused with the file and the line or element: tell the person which face it is, don't bend the file in silence. An
@@ -87,7 +87,7 @@ Convert once for each, with its own `--costs` and `--sheet`, and show them side 
 |---|---|---|
 | fewer commands | `--optimize none`, `pair`, `merge` (the default) | `merge` joins faces in one plane; a big face can sort badly beside small ones |
 | colours of a texture | `--colors rgb`, `16`, `256` | 16 colours take a quarter of VRAM; the sheet shows what it loses |
-| an animation's frames | `--animation walk --animation-frames 8` | memory by the frame: fewer are jumpier |
+| an animation's frames | `--animation walk --animation-frames 8` | memory by the frame: fewer are jumpier. With no number there is one for each key, and an animation of bones often has 30 a second |
 | its numbers | `--frame-bits 8` | half the bytes, and points moved by up to half a 255th of its size |
 | far models | `--level-faces 60,30` | fewer faces far away |
 | one side | `--fixed` | see below |
