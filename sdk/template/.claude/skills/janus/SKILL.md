@@ -7,9 +7,10 @@ description: How to make, port and debug a Sega Saturn program with the Janus SD
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.3.0
+	Version:      0.3.1
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.3.0: models, reference/models.md, #1051);
+	Modified:     27-12-2026 (0.3.1: the console's MCP server, #900);
+	              27-12-2026 (0.3.0: models, reference/models.md, #1051);
 	              24-12-2026 (0.2.1: <name>_size, #692);
 	              21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
 	              21-12-2026 (0.1.1: game-structure.md, how a game starts and loads, #910); 17-12-2026
@@ -93,6 +94,10 @@ The short version; [reference/debugging.md](reference/debugging.md) has every to
 5. `registers`, `read_memory` (the variable's address), `step` (`what: master` for one instruction),
    `screenshot`. A watchpoint stops **after** the store: the store is the instruction before the PC
    (`sh2eb-elf-addr2line -f -e <elf> <PC - 2>` names its line).
+
+When only a real console can answer (it differs from the emulator, or a time that will be quoted), the same tools read
+one over its serial port: `janus run --mcp --port`, in
+[reference/debugging.md](reference/debugging.md#when-to-ask-the-console). Ask the user first.
 
 ## The layers (which library for what)
 

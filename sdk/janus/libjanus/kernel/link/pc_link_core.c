@@ -38,8 +38,8 @@
 #define LWRAM_END		0x00300000UL
 
 // What a block may be. Each takes byte accesses: work RAM; VDP1 VRAM (ST-013-R3, 2.1, "Byte access and word access are
-// both possible from the CPU"); VDP2 VRAM (ST-058-R2, 1.3, byte, word and long word). Color RAM takes no byte, and a
-// register's read or write does something, so neither is here.
+// both possible from the CPU"); VDP2 VRAM (ST-058-R2, 1.3, byte, word and long word). A register's read or write does
+// something, so none is here.
 //? Sound memory by bytes: Janus's memcpy writes it so on the console (the pcm sample), but no manual's line is cited.
 static const struct {
 	uint32_t start;
@@ -54,6 +54,15 @@ static const struct {
 };
 
 #define MEMORIES_COUNT		(sizeof(_memories) / sizeof(_memories[0]))
+
+// Only read, for a PC that looks at the picture (#900), and by words: color RAM takes no byte (ST-058-R2, 1.3).
+//? The VDP1's frame buffer by bytes: ST-013-R3's 2.1 says it of VRAM, so words are what is safe.
+static const pc_link_range_t _word_memories[] = {
+	{ 0x05C80000UL, 0x05CC0000UL },	// the frame buffer being drawn, 256 KB
+	{ 0x05F00000UL, 0x05F01000UL }	// color RAM, 4 KB
+};
+
+#define WORD_MEMORIES_COUNT	(sizeof(_word_memories) / sizeof(_word_memories[0]))
 
 // CRC-8 with the polynomial 07H, high bit first, from 0: libssusb's table (drivers/crc.c), a nibble at a time.
 static const uint8_t _check_table[16] = {
@@ -161,6 +170,18 @@ _readable(uint32_t address, uint32_t size)
 {
 	for (uint32_t i = 0; i < MEMORIES_COUNT; i++) {
 		if (_inside(address, size, _memories[i].start, _memories[i].end)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool
+_readable_by_words(uint32_t address, uint32_t size)
+{
+	for (uint32_t i = 0; i < WORD_MEMORIES_COUNT; i++) {
+		if (_inside(address, size, _word_memories[i].start, _word_memories[i].end)) {
 			return true;
 		}
 	}
@@ -282,7 +303,9 @@ _body_start(pc_link_core_t *core)
 static void
 _download_start(pc_link_core_t *core)
 {
-	if (!_readable(core->address, core->size)) {
+	core->words = _readable_by_words(core->address, core->size);
+
+	if (!core->words && !_readable(core->address, core->size)) {
 		// The PC expects the bytes themselves, so there is nothing to say no with: it gives up by itself, and a
 		// made-up answer could pass for the memory's.
 		core->counts.refused++;
@@ -693,7 +716,12 @@ __pc_link_core_send(pc_link_core_t *core, uint8_t *byte)
 	if (core->reply_at < core->reply_count) {
 		*byte = core->reply[core->reply_at++];
 	} else if (core->left != 0) {
-		*byte = (core->command == PC_LINK_COMMAND_LOG) ? core->text->byte(core->next++) : *core->place++;
+		if (core->command == PC_LINK_COMMAND_LOG) {
+			*byte = core->text->byte(core->next++);
+		} else {
+			*byte = core->words ? PC_LINK_WORD_BYTE(core->place) : *core->place;
+			core->place++;
+		}
 		core->check = __pc_link_check(core->check, *byte);
 		core->left--;
 	} else {

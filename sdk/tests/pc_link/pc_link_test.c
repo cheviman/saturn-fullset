@@ -25,6 +25,10 @@
 #define SOUND_BASE	0x05A00000UL
 #define VDP1_BASE	0x05C00000UL
 #define VDP2_BASE	0x05E00000UL
+#define FRAME_BASE	0x05C80000UL
+#define FRAME_SIZE	0x00040000UL
+#define COLOR_BASE	0x05F00000UL
+#define COLOR_SIZE	0x00001000UL
 #define MB		0x00100000UL
 #define HALF_MB		0x00080000UL
 
@@ -49,7 +53,9 @@ static memory_t _memories[] = {
 	{ LWRAM_BASE, MB, { 0 } },
 	{ SOUND_BASE, HALF_MB, { 0 } },
 	{ VDP1_BASE, HALF_MB, { 0 } },
-	{ VDP2_BASE, HALF_MB, { 0 } }
+	{ VDP2_BASE, HALF_MB, { 0 } },
+	{ FRAME_BASE, FRAME_SIZE, { 0 } },
+	{ COLOR_BASE, COLOR_SIZE, { 0 } }
 };
 
 #define MEMORIES_COUNT	(sizeof(_memories) / sizeof(_memories[0]))
@@ -120,6 +126,16 @@ pc_link_host_at(uint32_t address)
 	// The core asked for an address it had to refuse.
 	printf("FAIL %s: address %08lX\n", _case, (unsigned long)address);
 	exit(1);
+}
+
+static uint32_t _word_bytes;
+
+uint8_t
+pc_link_host_word_byte(const uint8_t *place)
+{
+	_word_bytes++;
+
+	return *place;
 }
 
 static uint8_t
@@ -414,6 +430,27 @@ _case_straddle(void)
 	_check(_same(AREA_BASE - 0x102, _data, 0x2000), "its bytes");
 }
 
+// The memories a byte access isn't safe in: each byte out of its word, and nothing else by words.
+static void
+_case_words(void)
+{
+	static const uint32_t places[] = { COLOR_BASE + 1, FRAME_BASE + FRAME_SIZE - 301 };
+	static uint8_t back[302];
+
+	_start("words");
+	_data_make(3);
+	for (uint32_t i = 0; i < 2; i++) {
+		(void)memcpy(pc_link_host_at(places[i]), _data, 301);
+		_word_bytes = 0;
+		_check((_download(places[i], 301, back, sizeof(back)) == 302) && (memcmp(back, _data, 301) == 0), "the bytes");
+		_check(_word_bytes == 301, "a byte not read by its word");
+	}
+
+	_word_bytes = 0;
+	_check((_download(VDP1_BASE, 16, back, sizeof(back)) == 17) && (_word_bytes == 0), "VRAM by words");
+	_works();
+}
+
 static void
 _case_damaged(void)
 {
@@ -594,7 +631,8 @@ _case_addresses(void)
 		{ KEPT_BASE - 1, 2, "what is kept" },
 		{ STAGING_BASE + STAGING_SIZE, 1, "the run's part of the staging" },
 		{ VDP2_BASE + HALF_MB - 1, 2, "a length past VDP2 VRAM's end" },
-		{ 0x05F00000UL, 2, "color RAM" },
+		{ COLOR_BASE, 2, "color RAM" },
+		{ FRAME_BASE, 2, "the frame buffer" },
 		{ 0x25FE00A0UL, 4, "the SCU's registers" },
 		{ 0xFFFFFE92UL, 1, "the cache's register" },
 		{ 0x46080000UL, 4, "the purge partition" },
@@ -627,7 +665,8 @@ _case_addresses(void)
 
 	_start("length read");
 	_check(_download(VDP2_BASE + HALF_MB - 2, 3, bytes, sizeof(bytes)) == 0, "past VDP2 VRAM's end");
-	_check(_download(0x05F00000UL, 2, bytes, sizeof(bytes)) == 0, "color RAM");
+	_check(_download(COLOR_BASE + COLOR_SIZE - 2, 3, bytes, sizeof(bytes)) == 0, "past color RAM's end");
+	_check(_download(FRAME_BASE - 1, 2, bytes, sizeof(bytes)) == 0, "from VDP1 VRAM into the frame buffer");
 	_check(_download(0xFFFFFE00UL, 1, bytes, sizeof(bytes)) == 0, "a register");
 	_check(_download(0x66000000UL, 1, bytes, sizeof(bytes)) == 0, "the address array");
 	_works();
@@ -793,6 +832,7 @@ main(int argc, char *argv[])
 	_case_transfers();
 	_case_execute();
 	_case_straddle();
+	_case_words();
 	_case_damaged();
 	_case_lost();
 	_case_cut();

@@ -3,7 +3,7 @@
 - **Name:** pc-link.md
 - **Description:** what a PC sends to a program on the Saturn that runs Janus's server, what the server answers, and
   what each does when something is lost (#1076, #28).
-- **Version:** 0.3.0
+- **Version:** 0.4.0
 - **Created:** 27-12-2026. **Modified:** 27-12-2026
 - **Author:** Sebastian Toyos
 
@@ -137,6 +137,9 @@ vectors, the BIOS's work area, the stacks), never over the program that runs the
 past there, its heap in low work RAM, its sections there, its stacks or the staging buffer. A program opens parts of its
 own memory with `areas`. No register, and not color RAM, which takes no byte writes (VDP2 manual, ST-058-R2, 1.3).
 
+What may be read is all of work RAM, sound memory and both VRAMs, and, a word at a time, color RAM and the VDP1's frame
+buffer the CPU sees, which is the one being drawn. No register: some change when read.
+
 An upload is written as it comes: one that comes damaged has written what came. The PC knows, by the status.
 
 ## 6. A program that is run
@@ -209,3 +212,29 @@ sh2eb-elf-gdb game.elf -ex "set serial baud 52488" -ex "target remote COM3"
 
 `sdk/tests/pc_link_gdb.py` asks a gdb on the stub and the same gdb on the emulator's own server the same questions, at the
 same place of the same program. `//?` On a console nothing of this has run.
+
+## 9. An agent's tools on a console
+
+`janus run --mcp --port COM3 --speed 52488` is an MCP server whose tools have the names and the answers of the emulator's
+(`janus run --mcp`), for a real console with a program that has the server open (#900). It speaks this protocol itself,
+in `tools/janus/console.c` over the same `link.c` as `janus reload`, and has no code of libssusb's. The port opens at the
+first tool that needs it.
+
+| Tool | Over the line |
+|---|---|
+| `status` | 40H and 44H, and the disc's header in work RAM. `frame` is null: nothing on the line counts them |
+| `load` | 06H, with an ELF, a bare binary, or a `.cue`'s ELF: the program goes, and the disc in the drive stays |
+| `read_memory`, `memory_map` | 01H, of section 5's memories. `symbol` looks in the ELF, after comparing its code with the console's |
+| `write_memory` | 02H; the program's own memory by gdb's `M`, with it stopped |
+| `log` | 43H |
+| `screenshot` | the bytes of the VDP1's frame buffer and their hash. Not the picture: the VDP2's registers can't be read back |
+| `pause`, `resume`, `step`, `registers`, `write_register`, `add_breakpoint`, `remove_point`, `list_points` | section 8's stub: a program without it can't be stopped, and the tool says so |
+
+The emulator's other tools answer an error that says why a console has none (`run`, `step_back`, `save_state`, `input`...).
+
+**An address comes from an agent and goes to a real machine**, so a read outside section 5's memories is refused before
+anything goes on the line, and the answer names what is there: the SCI, whose RDR is this very line; the CD block, whose
+data port gives its next word to whoever reads it; the SMPC, the SCSP, the VDPs, the SCU and the on-chip registers.
+
+`sdk/tests/console_mcp.py` asks both servers the same of the same disc, with the emulator's serial port in the console's
+place.

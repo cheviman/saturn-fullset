@@ -1949,7 +1949,7 @@ cd mygame
 `build/run/frame.png`, with `--input <file.json>` pressing the pad's buttons at given frames (the headless's own file:
 `[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300); `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
-serves the headless's MCP tools (#447) on stdin and stdout; `--window` opens the disc in `chevoz`, the emulator with a
+serves the headless's MCP tools (#447) on stdin and stdout, and with `--port` a console's (#900, "A PC on the serial line"); `--window` opens the disc in `chevoz`, the emulator with a
 window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
 `[emulator] window` names. `--preset` picks the build folder whose disc it runs (`saturn` by default), `--disc` a disc
 of your own.
@@ -3428,7 +3428,7 @@ It watches the assets' files, and sends each one that changes. An asset whose si
 program doesn't register, isn't sent, and it says why. For the emulator, `--port tcp:<port>`, the one `--sci-port` says.
 
 [`tests/pc_link`](tests/pc_link) runs the server on the PC, with every fault of the line, and breaks it one rule at a time.
-The other two are the PC's side against the emulator (saturn-chevoz#348's `--sci-port`), and
+The others are the PC's side against the emulator (saturn-chevoz#348's `--sci-port`), and
 `tools/tests/reload_test.py` is `janus reload` with no emulator. **No run on a console yet** (#92 is the cable):
 
 ```
@@ -3438,7 +3438,17 @@ ctest --test-dir build/pc_link -C Release --output-on-failure
 py sdk/tests/pc_link_disc.py build/sdk
 py sdk/tests/pc_link_disc.py build/sdk --rates
 py sdk/tests/reload_disc.py build/sdk --janus build/tools/janus
+py sdk/tests/pc_link_gdb.py build/sdk --stub <gdbstub.bin> --gdb <sh2eb-elf-gdb>
+py sdk/tests/console_mcp.py build/sdk --janus build/tools/janus --stub <gdbstub.bin>
 ```
+
+**gdb on that line** (#91): `pc_link_gdb_start()` takes the stub's binary, which the program brings, and gdb attaches to the same
+port ([section 8](../docs/pc-link.md#8-gdb-on-the-same-line)). `tests/pc_link_gdb.py` compares its answers with the ones of
+the emulator's own gdb server, at the same place of the same program.
+
+**An agent's tools on the console** (#900): `janus run --mcp --port COM5 --speed 52488` is an MCP server with the emulator's tool
+names, for the program that runs there ([section 9](../docs/pc-link.md#9-an-agents-tools-on-a-console)).
+`tests/console_mcp.py` asks it and the emulator's own server the same questions.
 
 ### What the SCI sends
 
