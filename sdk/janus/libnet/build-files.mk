@@ -5,6 +5,7 @@ LIB_SRCS:= \
 	link.c \
 	net.c \
 	netdb.c \
+	ppp.c \
 	rollback.c \
 	sci.c \
 	socket.c
@@ -27,7 +28,20 @@ LIB_SRCS+= \
 	lwip/core/tcp_in.c \
 	lwip/core/tcp_out.c \
 	lwip/core/timeouts.c \
-	lwip/core/udp.c
+	lwip/core/udp.c \
+	lwip/netif/ppp/auth.c \
+	lwip/netif/ppp/chap-md5.c \
+	lwip/netif/ppp/chap-new.c \
+	lwip/netif/ppp/fsm.c \
+	lwip/netif/ppp/ipcp.c \
+	lwip/netif/ppp/lcp.c \
+	lwip/netif/ppp/magic.c \
+	lwip/netif/ppp/polarssl/md5.c \
+	lwip/netif/ppp/ppp.c \
+	lwip/netif/ppp/pppcrypt.c \
+	lwip/netif/ppp/pppos.c \
+	lwip/netif/ppp/upap.c \
+	lwip/netif/ppp/utils.c
 
 INSTALL_HEADER_FILES:= \
 	./:net.h:./net/ \

@@ -267,6 +267,81 @@ uint32_t net_sci_rate_get(void);
 /// @endcode
 void net_sci_counts_get(net_sci_counts_t *counts);
 
+/// @brief How PPP goes.
+typedef enum net_ppp_state {
+	/// @brief Not open, or closed by net_ppp_close() to the end.
+	NET_PPP_CLOSED = 0,
+	/// @brief The two ends are agreeing, or saying goodbye.
+	NET_PPP_CONNECTING,
+	/// @brief The network is there: this machine has its address and a server of names.
+	NET_PPP_UP,
+	/// @brief The other end didn't take the user and the password.
+	NET_PPP_REFUSED,
+	/// @brief The other end closed it, or stopped answering.
+	NET_PPP_LOST
+} net_ppp_state_t;
+
+/// @brief How PPP is opened.
+typedef struct net_ppp_config {
+	/// The line, with the other end already there: a modem that has called.
+	const net_serial_t *serial;
+	/// The user, or NULL for a provider that asks for none. It and the password must stay while it is open.
+	const char *user;
+	/// The password.
+	const char *password;
+	/// Mixed into the numbers it draws, as net_link_config_t's.
+	uint32_t seed;
+} net_ppp_config_t;
+
+/// @brief Opens PPP over a line of bytes, for a modem. It agrees with the other end in later net_poll()s, takes the
+/// address it is given and gives getaddrinfo() a server of names. Not with the link open.
+///
+/// It has run between two ends on a PC only: Janus has no driver for a modem yet.
+///
+/// @param config The line, the user and the password.
+/// @return False when it was open, or still closing.
+///
+/// ### Example
+/// @code{.c}
+/// bool
+/// internet_open(const net_serial_t *modem)
+/// {
+/// 	const net_ppp_config_t config = {.serial = modem, .user = "player", .password = "saturn"};
+///
+/// 	if (!net_ppp_open(&config)) {
+/// 		return false;
+/// 	}
+/// 	while (net_ppp_state_get() == NET_PPP_CONNECTING) {
+/// 		net_poll();
+/// 	}
+///
+/// 	return (net_ppp_state_get() == NET_PPP_UP);
+/// }
+/// @endcode
+bool net_ppp_open(const net_ppp_config_t *config);
+
+/// @brief Says goodbye to the other end, in later net_poll()s: the state is NET_PPP_CLOSED when it is done.
+///
+/// ### Example
+/// @code{.c}
+/// net_ppp_close();
+/// while (net_ppp_state_get() == NET_PPP_CONNECTING) {
+/// 	net_poll();
+/// }
+/// @endcode
+void net_ppp_close(void);
+
+/// @brief How it goes.
+/// @return The state.
+///
+/// ### Example
+/// @code{.c}
+/// if (net_ppp_state_get() == NET_PPP_LOST) {
+/// 	dbgio_puts("The call ended\n");
+/// }
+/// @endcode
+net_ppp_state_t net_ppp_state_get(void);
+
 /// @}
 
 #ifdef __cplusplus

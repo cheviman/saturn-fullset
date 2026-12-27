@@ -76,6 +76,18 @@
 #define TCP_TMR_INTERVAL		50
 #define LWIP_TCP_RTO_TIME		1000
 
+// PPP for a modem: a user and a password by either of the two ways a provider asks for them. ppp.c starts it.
+#define PPP_SUPPORT			1
+#define PAP_SUPPORT			1
+#define CHAP_SUPPORT			1
+#define VJ_SUPPORT			0
+#define MEMP_NUM_PPP_PCB		1
+// A packet of 1,500 bytes takes 0.4 s of a 28,800 bit/s modem, and a game's waits behind it.
+#define PPP_MRU				576
+// The other end is asked whether it is there every 10 seconds, and three with no answer end it.
+#define LCP_ECHOINTERVAL		10
+#define LCP_MAXECHOFAILS		3
+
 #define SO_REUSE			1
 #define LWIP_TCP_KEEPALIVE		1
 

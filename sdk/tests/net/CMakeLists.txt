@@ -36,7 +36,8 @@ function(net_flags target)
 	target_include_directories(${target} BEFORE PRIVATE
 		"${CMAKE_CURRENT_SOURCE_DIR}" "${NET_DIR}" "${NET_DIR}/posix" "${NET_DIR}/port" "${NET_DIR}/lwip/include"
 		"${CMAKE_CURRENT_SOURCE_DIR}/host/include")
-	target_compile_definitions(${target} PRIVATE NET_HOST)
+	# lwIP's PPP server is the check's provider's (isp.c), not the library's.
+	target_compile_definitions(${target} PRIVATE NET_HOST PPP_SERVER=1)
 	set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 	if(WIN32)
 		target_include_directories(${target} BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host/windows")
@@ -54,7 +55,7 @@ endfunction()
 add_library(lwip OBJECT ${NET_SOURCES})
 net_flags(lwip)
 
-add_library(net_program OBJECT end.c "${ECHO}")
+add_library(net_program OBJECT end.c isp.c "${ECHO}")
 net_flags(net_program)
 set_source_files_properties("${ECHO}" PROPERTIES COMPILE_DEFINITIONS main=echo_main)
 
@@ -135,3 +136,7 @@ add_source_control(digits_loose netdb.c names "(number > 255)" "(number > 999)")
 add_source_control(wait_still net.c datagram "	net_poll();
 
 	if (_wait != NULL)" "	if (_wait != NULL)")
+# PPP.
+add_source_control(flag_missing ppp.c "ppp refused" "_send[0] = FRAME_FLAG;" "_send[0] = 0;")
+add_source_control(names_unasked ppp.c ppp "ppp_set_usepeerdns(_ppp, 1);" "ppp_set_usepeerdns(_ppp, 0);")
+add_source_control(refused_lost ppp.c "ppp refused" "_state = NET_PPP_REFUSED;" "_state = NET_PPP_LOST;")

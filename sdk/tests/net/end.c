@@ -29,6 +29,7 @@
 #include <net.h>
 
 #include "end.h"
+#include "isp.h"
 
 #define PORT		7000
 #define COUNT_OF(a)	(sizeof(a) / sizeof((a)[0]))
@@ -649,6 +650,117 @@ _never(void)
 	return 0;
 }
 
+// Names are asked of the server the provider gave, and its address is this machine's own by then.
+static int
+_dials(const char *password, bool taken)
+{
+	static net_serial_t serial;
+	const uint32_t start = __net_ms_get();
+
+	serial.read = _host->read;
+	serial.write = _host->write;
+	serial.work = _host->work;
+
+	const net_ppp_config_t config = {.serial = &serial, .user = ISP_USER, .password = password, .seed = _host->seed};
+
+	CHECK(net_ppp_open(&config));
+	CHECK(!net_ppp_open(&config));
+	while (net_ppp_state_get() == NET_PPP_CONNECTING) {
+		CHECK((__net_ms_get() - start) < 60000);
+		_pass(1);
+	}
+	if (!taken) {
+		CHECK(net_ppp_state_get() == NET_PPP_REFUSED);
+		return 0;
+	}
+	CHECK(net_ppp_state_get() == NET_PPP_UP);
+
+	char *arguments[] = {"echo", "client", "echo.test", "7", "5000", NULL};
+	struct addrinfo hints;
+	struct addrinfo *found;
+
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_socktype = SOCK_STREAM;
+	CHECK(getaddrinfo("echo.test", "7", &hints, &found) == 0);
+	CHECK(((struct sockaddr_in *)found->ai_addr)->sin_addr.s_addr == htonl(ISP_ADDRESS));
+
+	const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	struct sockaddr_in own;
+	socklen_t length = sizeof(own);
+
+	CHECK(connect(fd, found->ai_addr, found->ai_addrlen) == 0);
+	CHECK(getsockname(fd, (struct sockaddr *)&own, &length) == 0);
+	CHECK(own.sin_addr.s_addr == htonl(ISP_CALLER_ADDRESS));
+	CHECK(close(fd) == 0);
+	freeaddrinfo(found);
+
+	CHECK(echo_main(5, arguments) == 0);
+	_pass(1000);
+
+	net_ppp_close();
+	while (net_ppp_state_get() == NET_PPP_CONNECTING) {
+		CHECK((__net_ms_get() - start) < 200000);
+		_pass(1);
+	}
+	CHECK(net_ppp_state_get() == NET_PPP_CLOSED);
+
+	return 0;
+}
+
+// The provider: names and an echo, until the caller goes. With `connects` false nobody gets that far.
+static int
+_provides(bool connects)
+{
+	uint8_t bytes[512];
+	uint32_t start = __net_ms_get();
+
+	CHECK(isp_open(_host));
+
+	const int names = socket(AF_INET, SOCK_DGRAM, 0);
+	const struct sockaddr_in in = _at(INADDR_ANY, 53);
+	const int listener = _listener(7, 1);
+	int fd = -1;
+
+	CHECK(bind(names, (const struct sockaddr *)&in, sizeof(in)) == 0);
+	CHECK(fcntl(listener, F_SETFL, O_NONBLOCK) == 0);
+
+	if (!connects) {
+		while ((__net_ms_get() - start) < 5000) {
+			CHECK(!isp_up());
+			_pass(1);
+		}
+	}
+
+	while (connects && !isp_up()) {
+		CHECK((__net_ms_get() - start) < 60000);
+		_pass(1);
+	}
+	while (isp_up()) {
+		ssize_t size;
+
+		CHECK((__net_ms_get() - start) < 200000);
+		isp_names_answer(names);
+		if (fd < 0) {
+			fd = accept(listener, NULL, NULL);
+		} else if ((size = recv(fd, bytes, sizeof(bytes), MSG_DONTWAIT)) > 0) {
+			CHECK(send(fd, bytes, (size_t)size, 0) == size);
+		} else if (size == 0) {
+			(void)shutdown(fd, SHUT_WR);
+		}
+		_pass(1);
+	}
+	CHECK(connects == (fd >= 0));
+	CHECK((fd < 0) || (close(fd) == 0));
+	CHECK((close(names) == 0) && (close(listener) == 0));
+	start = __net_ms_get();
+	while (!isp_close()) {
+		CHECK((__net_ms_get() - start) < 20000);
+		_pass(1);
+	}
+
+	return 0;
+}
+
 END_EXPORT int
 end_run(const end_host_t *host, const char *part, end_counts_t *counts)
 {
@@ -679,6 +791,14 @@ end_run(const end_host_t *host, const char *part, end_counts_t *counts)
 		result = _echo(true, NULL);
 	} else if (strncmp(part, "client ", 7) == 0) {
 		result = _echo(false, &part[7]);
+	} else if (strcmp(part, "dials") == 0) {
+		result = _dials(ISP_PASSWORD, true);
+	} else if (strcmp(part, "dials wrong") == 0) {
+		result = _dials("another", false);
+	} else if (strcmp(part, "provides") == 0) {
+		result = _provides(true);
+	} else if (strcmp(part, "refuses") == 0) {
+		result = _provides(false);
 	}
 
 	net_link_counts_t link;

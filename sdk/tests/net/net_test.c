@@ -44,6 +44,7 @@
 #define STUCK_MS	(5 * 60 * 1000)
 // With one case alone, a control's: none of theirs takes this long when it goes well.
 #define STUCK_ONE_MS	(30 * 1000)
+#define FAILURES_MAX	50
 
 typedef struct faults {
 	// Of each 100,000 bytes.
@@ -78,6 +79,7 @@ typedef struct machine {
 	bool turn;
 	// Something it checked, or lwIP's own checks.
 	bool failed;
+	uint32_t failures;
 #ifdef _WIN32
 	HANDLE thread;
 	CONDITION_VARIABLE condition;
@@ -262,8 +264,16 @@ _host_wait(void *work)
 static void
 _host_failed(void *work, const char *text, const char *file, int line)
 {
-	((machine_t *)work)->failed = true;
-	printf("FAIL %s: machine %d: %s (%s:%d) at %u ms\n", _case, ((const machine_t *)work)->number, text, file, line,
+	machine_t * const m = work;
+
+	// lwIP goes on after an assert, and may come to it again for ever.
+	if (++m->failures > FAILURES_MAX) {
+		printf("FAIL %s: too many\n", _case);
+		(void)fflush(stdout);
+		_Exit(1);
+	}
+	m->failed = true;
+	printf("FAIL %s: machine %d: %s (%s:%d) at %u ms\n", _case, m->number, text, file, line,
 	    (unsigned int)_now_ms);
 	_failed();
 }
@@ -316,6 +326,7 @@ _machine_start(machine_t *m, int number, const char *part, uint32_t seed, int en
 	m->done = false;
 	m->turn = false;
 	m->failed = false;
+	m->failures = 0;
 	m->result = 1;
 	m->host.ms = _host_ms;
 	m->host.read = _host_read;
@@ -356,6 +367,8 @@ typedef struct play {
 	faults_t faults;
 	uint32_t latency_ms;
 	bool looped;
+	// PPP's frames thrown away aren't counted: the faults are.
+	bool ppp;
 } play_t;
 
 static const play_t _plays[] = {
@@ -383,6 +396,11 @@ static const play_t _plays[] = {
 	{.name = "echo repeated", .parts = {"server", "client 30000"}, .seeds = {11, 12}, .faults = {.repeated = 20}},
 	{.name = "echo swapped", .parts = {"server", "client 30000"}, .seeds = {13, 14}, .faults = {.swapped = 20}},
 	{.name = "echo all", .parts = {"client 30000", "server"}, .seeds = {15, 16}, .latency_ms = 20,
+	    .faults = {.lost = 10, .changed = 10, .repeated = 10, .swapped = 10}},
+	// PPP with a provider: the password, the address it gives, a name asked of its server, and the echo.
+	{.name = "ppp", .parts = {"dials", "provides"}, .seeds = {17, 18}, .latency_ms = 90, .ppp = true},
+	{.name = "ppp refused", .parts = {"dials wrong", "refuses"}, .seeds = {19, 20}, .latency_ms = 90, .ppp = true},
+	{.name = "ppp all", .parts = {"dials", "provides"}, .seeds = {21, 22}, .latency_ms = 90, .ppp = true,
 	    .faults = {.lost = 10, .changed = 10, .repeated = 10, .swapped = 10}}
 };
 
@@ -435,7 +453,7 @@ _play(const play_t *play)
 	const uint32_t damaged = _machines[0].counts.damaged + (alone ? 0 : _machines[1].counts.damaged);
 	const bool faulty = (play->faults.lost + play->faults.changed + play->faults.repeated + play->faults.swapped) != 0;
 
-	if (faulty && (damaged == 0)) {
+	if (faulty && ((play->ppp ? (_lines[0].hit + _lines[1].hit) : damaged) == 0)) {
 		printf("FAIL %s: no frame was thrown away\n", play->name);
 		good = false;
 	}

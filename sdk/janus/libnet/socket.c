@@ -1017,7 +1017,16 @@ getsockname(int fd, struct sockaddr *address, socklen_t *length)
 	}
 
 	if (s->kind == KIND_DATAGRAM) {
-		_address_put(address, length, ip4_addr_get_u32(&s->udp->local_ip), s->udp->local_port);
+		uint32_t own = ip4_addr_get_u32(&s->udp->local_ip);
+
+		// Bound to every address and connected, it leaves by one of them. lwIP looks for it with each datagram and doesn't
+		// write it down.
+		if ((own == 0) && s->connected) {
+			const struct netif * const netif = ip4_route(&s->udp->remote_ip);
+
+			own = (netif == NULL) ? 0 : ip4_addr_get_u32(netif_ip4_addr(netif));
+		}
+		_address_put(address, length, own, s->udp->local_port);
 	} else if (s->tcp != NULL) {
 		_address_put(address, length, ip4_addr_get_u32(&s->tcp->local_ip), s->tcp->local_port);
 	} else {

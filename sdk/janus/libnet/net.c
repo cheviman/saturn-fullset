@@ -9,10 +9,15 @@
 
 #include <stddef.h>
 
-#include "lwip/init.h"
+#include "lwip/dns.h"
+#include "lwip/ip.h"
+#include "lwip/mem.h"
+#include "lwip/memp.h"
 #include "lwip/netif.h"
+#include "lwip/priv/tcp_priv.h"
 #include "lwip/sys.h"
 #include "lwip/timeouts.h"
+#include "lwip/udp.h"
 
 #include "net-internal.h"
 
@@ -67,7 +72,14 @@ __net_start(void)
 	}
 
 	_started = true;
-	lwip_init();
+	// lwip_init()'s own calls less ppp_init(), which would bring PPP into every program that opens a socket: ppp.c makes it.
+	mem_init();
+	memp_init();
+	netif_init();
+	udp_init();
+	tcp_init();
+	dns_init();
+	sys_timeouts_init();
 }
 
 void
