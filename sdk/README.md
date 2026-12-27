@@ -2,7 +2,8 @@
 
 To make a game with the SDK, start at [getting started](GETTING_STARTED.md): the package installed, a project of
 your own and its disc in the emulator and on a SAROO. This page builds the SDK itself from the repository, and holds
-the guides and measurements the documentation site cuts per library ([`docs/`](docs/README.md)).
+the guides and measurements the documentation site cuts per library ([`docs/`](docs/README.md)). [The manual](docs/MANUAL.md)
+is the table of contents of all of it.
 
 The SDK. Its codename is Janus; why, in [`../docs/decisions.md`](../docs/decisions.md). For now it
 is the base everything else stands on: libjanus (libyaul renamed) built with CMake, the disc build,

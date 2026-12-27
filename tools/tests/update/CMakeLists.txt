@@ -1,7 +1,9 @@
 # Name:         CMakeLists.txt
-# Description:  janus's tests on this computer: its updater (update_test.py, #43) and its other commands (janus_test.py)
-# Version:      0.1.0
+# Description:  janus's tests on this computer: its updater (update_test.py, #43), its release's requirements
+#               (release_test.py, #440) and its other commands (janus_test.py)
+# Version:      0.2.0
 # Created:      24-12-2026
+# Modified:     26-12-2026 (0.2.0: release_test.py, #440)
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the tools' build; sdk/tests/ci_checks.py finds it:
@@ -22,5 +24,6 @@ enable_testing()
 add_test(NAME janus_update COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/update_test.py"
 	"$<TARGET_FILE:janus>" "$<TARGET_FILE:janus_launcher>" --cmake "${CMAKE_COMMAND}")
 add_test(NAME janus_commands COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/../janus_test.py" "$<TARGET_FILE:janus>")
+add_test(NAME janus_release COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/../release_test.py" "$<TARGET_FILE:janus>")
 # An update cut at each of its steps: about 50 of them, two updates and a rollback each.
 set_tests_properties(janus_update PROPERTIES TIMEOUT 1200)

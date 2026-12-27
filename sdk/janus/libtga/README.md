@@ -15,23 +15,30 @@ A program takes it with `LIBRARIES tga` in `saturn_add_disc`, or `janus add tga`
 RGB555 and shown as a bitmap on NBG0 through liblayer2d, four squares of colour on a grey back screen.
 
 ```c
-// tga_read fills in the rest. Black is the colour read as transparent.
-tga_t tga = {
-	.tga_options = {
-		.transparent_pixel = 0,
-		.msb = false
+#include <janus.h>
+#include <tga.h>
+
+extern const uint8_t tga_image[]; // the file, in the program
+
+static uint16_t __aligned(4) _decoded[32 * 32];
+
+bool
+image_decode(void)
+{
+	// tga_read fills in the rest. Black is the colour read as transparent.
+	tga_t tga = {
+		.tga_options = {
+			.transparent_pixel = 0,
+			.msb = false
+		}
+	};
+
+	if (tga_read(&tga, tga_image) != TGA_FILE_OK) {
+		return false; // not a TGA libtga reads: tga_error_stringify says why
 	}
-};
 
-if (tga_read(&tga, tga_image) != TGA_FILE_OK) {
-	// not a TGA libtga reads: tga_error_stringify says why
-}
-
-static uint16_t __aligned(4) decoded[32 * 32];
-
-// It returns the number of pixels written, or an error (a negative TGA_ code).
-if (tga_image_decode(&tga, decoded) != 32 * 32) {
-	...
+	// It returns the number of pixels written, or an error (a negative TGA_ code).
+	return tga_image_decode(&tga, _decoded) == 32 * 32;
 }
 ```
 
