@@ -638,7 +638,8 @@ _case_addresses(void)
 		{ 0x46080000UL, 4, "the purge partition" },
 		{ 0, 4, "the BIOS" }
 	};
-	static const uint32_t sizes[] = { 0xFFFFFFFFUL, 0x80000000UL, 0UL - AREA_BASE, 0x20000000UL - AREA_BASE };
+	static const uint32_t sizes[] = { 0xFFFFFFFFUL, 0x80000000UL, (uint32_t)(0UL - AREA_BASE),
+			(uint32_t)(0x20000000UL - AREA_BASE) };
 	uint8_t bytes[4];
 	uint8_t header[9];
 
