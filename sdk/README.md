@@ -2859,7 +2859,8 @@ silence must be found at the first. The disc `start` pauses a sound, lets anothe
 it for a copy from the same place (`start`, `codec_stream_pause`, `_position_get` and `_next_get`, #1046): each has to be
 heard from the sample it was left at, or up to a block before it; its control, `start`, leaves the field out, and the sound
 must be found at its beginning. `--dma` plays the same discs with the samples by the SCU's DMA (#1070), and its control,
-`dma`, ends each transfer a longword early:
+`dma`, ends each transfer a longword early. The disc `start`'s plays, which begin at odd samples, must have nearly every
+sample written that way (#1078); the control `phase` decodes each piece to the start of its buffer, and that must fail:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2874,6 +2875,7 @@ python3 sdk/tests/audio_stream.py build/sdk --control change
 python3 sdk/tests/audio_stream.py build/sdk --control start
 python3 sdk/tests/audio_stream.py build/sdk --dma
 python3 sdk/tests/audio_stream.py build/sdk --control dma
+python3 sdk/tests/audio_stream.py build/sdk --control phase
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with

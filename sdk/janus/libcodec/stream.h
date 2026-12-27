@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.8.0: codec_stream_config_t's dma, #1070);
+ *    Modified:     27-12-2026 (0.8.1: a sound at an odd sample goes by the DMA too, #1078);
+ *                  26-12-2026 (0.8.0: codec_stream_config_t's dma, #1070);
  *                  25-12-2026 (0.7.0: codec_stream_play_t's start, codec_stream_position_get, codec_stream_next_get and
  *                  codec_stream_pause, #1046);
  *                  24-12-2026 (0.6.0: codec_stream_change, #1029);
@@ -171,8 +172,8 @@ typedef struct codec_stream_config {
 	uint8_t workers;
 	/// Whether the SCU's DMA, on level 0, writes the decoded samples to sound RAM, and not the CPU, where it can
 	/// (scsp_sound_feed_dma_set(), whose text says what shares the level and what isn't measured on the console). The
-	/// stream waits for the DMA before it decodes over the samples. After a loop or a change of file at an odd sample the CPU
-	/// copies them, until another puts them even again. The update goes before the field's vdp1_sync_cmdt_put().
+	/// stream waits for the DMA before it decodes over the samples. A sound that begins, loops or is changed at an odd
+	/// sample goes by the DMA as any other. The update goes before the field's vdp1_sync_cmdt_put().
 	bool dma;
 } codec_stream_config_t;
 
@@ -200,10 +201,11 @@ extern const struct __codec_stream_buffers __codec_stream_buffers_1;
 #define __CODEC_STREAM_SLICES(updates) \
 	((__CODEC_STREAM_SLICES_TWICE(updates) < __CODEC_STREAM_SLICES_MAX) ? \
 	__CODEC_STREAM_SLICES_TWICE(updates) : __CODEC_STREAM_SLICES_MAX)
-/* A decoded piece: two channels' decoding and three longwords, then the samples, to the end of a cache line */
+/* A decoded piece: two channels' decoding and three longwords, a sample's room before the samples (qoa_feed.h's first),
+ * and them, to the end of a cache line */
 #define __CODEC_STREAM_PIECE_SIZE(channels, slices) \
 	((2 * sizeof(codec_qoa_channel_t) + 3 * sizeof(uint32_t) + \
-	(channels) * (slices) * CODEC_QOA_SLICE_SAMPLES * sizeof(int16_t) + __CODEC_STREAM_LINE - 1) & \
+	(1 + (channels) * (slices) * CODEC_QOA_SLICE_SAMPLES) * sizeof(int16_t) + __CODEC_STREAM_LINE - 1) & \
 	~(size_t)(__CODEC_STREAM_LINE - 1))
 
 #define __CODEC_STREAM_BUFFERS_DEFINE(attributes, sound, channels_max, window_sectors, updates_min) \
