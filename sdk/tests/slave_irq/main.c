@@ -8,9 +8,12 @@
  *
  *                  The control: the slave's FRT compare match A, on vector 50H at level 15, at a quarter of a frame,
  *                  so about 32 in 8 frames. A run without them says nothing about the other rows.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     27-12-2026 (0.1.1: the slave __cpu_init started is used as it is: starting it again and notifying
+ *                  at once loses the notification, and the disc stays on "running", cheviman/saturn-chevoz#191; the
+ *                  second run starts with the control's flag clear, so no match of the first is counted in it),
+ *                  26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -99,6 +102,9 @@ _slave_entry(void)
 
 	_wait_vblank_out();
 	cpu_frt_count_set(0);
+	// A match flag left by the run before: FTCSR's flags clear only when written 0 after being read as 1
+	// (SH7604 manual, 11.2.5).
+	(void)io->ftcsr;
 	io->ftcsr = 0x01;
 	io->tier = 0x09;	// OCIAE
 
@@ -169,7 +175,7 @@ _print(void)
 	static const char * const names[RUNS] = {"SCU mask as Janus leaves it", "every SCU interrupt masked"};
 	uint32_t row = 1;
 
-	dbgio_printf("\x1b[%lu;2HSLAVE IRQ 0.1.0   8 frames", (unsigned long)row++);
+	dbgio_printf("\x1b[%lu;2HSLAVE IRQ 0.1.1   8 frames", (unsigned long)row++);
 	dbgio_printf("\x1b[%lu;2HICR %04X IPRA %04X IPRB %04X", (unsigned long)row++, _slave_icr, _slave_ipra,
 	    _slave_iprb);
 
@@ -217,12 +223,10 @@ main(void)
 	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
 	dbgio_dev_font_load();
 
-	dbgio_printf("\x1b[1;2HSLAVE IRQ 0.1.0   running");
+	dbgio_printf("\x1b[1;2HSLAVE IRQ 0.1.1   running");
 	dbgio_flush();
 	vdp2_sync();
 	vdp2_sync_wait();
-
-	cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_POLLING);
 
 	_run(_results[0]);
 

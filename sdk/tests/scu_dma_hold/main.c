@@ -17,9 +17,11 @@
  *                  screen asks (not at power on, where the boot ROM takes it) the slave makes no SCU or B-bus access
  *                  and only says "hold slave quiet n" on the SCI, so that a slave stopped and a slave whose SCU reads
  *                  wait can be told apart (the console's second run).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     27-12-2026 (0.1.1: two fields after the slave's restart, before its first notification: one sent
+ *                  while it starts is lost, cheviman/saturn-chevoz#191),
+ *                  26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -28,7 +30,7 @@
 
 #include <janus.h>
 
-#define VERSION			"SCU DMA HOLD 0.1.0"
+#define VERSION			"SCU DMA HOLD 0.1.1"
 #define PHYS(a)			((uint32_t)(a) & 0x07FFFFFFUL)
 #define THRU(a)			((uint32_t)(a) | CPU_CACHE_THROUGH)
 #define LEVEL_REG(l, r)		SCU((r) + ((uint32_t)(l) * 0x20))
@@ -312,6 +314,9 @@ main(void)
 	_sci[1] = MEMORY_READ(8, CPU(BRR));
 	_sci[2] = MEMORY_READ(8, CPU(SCR));
 	cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_ICI);
+	// The slave starts again: a notification before its FRT is set up is lost (cpu_frt_init clears FTCSR's ICF).
+	_show();
+	_show();
 	cpu_dual_slave_set(_slave_entry);
 
 	const uint8_t cpu_mask = cpu_intc_mask_get();
