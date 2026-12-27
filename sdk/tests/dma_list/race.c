@@ -14,13 +14,18 @@
  *                  The control, dma_race_old, links scu_dma_transfer (old_scu_dma_race.c) and liblayer2d's send
  *                  (old_draw_list_work_bus.c) as they were at e5ddb5f8, started unmasked. sdk/tests/dma_list.py reads
  *                  what the disc writes to its debug port.
- *    Version:      0.1.0
+ *                  dma_race_free, for a console (cheviman/saturn-chevoz#290): on each level the old library's race,
+ *                  held for 60 fields (the control: the copies are lost) and then not held for 1800 fields (30 s)
+ *                  with copies one after another, the console's rate of lost ones; a table on the screen, no wait part.
+ *    Version:      0.2.0
  *    Created:      16-12-2026
- *    Modified:     16-12-2026
+ *    Modified:     26-12-2026 (0.2.0: dma_race_free, cheviman/saturn-chevoz#290), 16-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <janus.h>
+
+#include <stdio.h>
 
 #include "check.h"
 
@@ -34,6 +39,20 @@
 
 /* The fields each level's race runs for (#828's measurement) */
 #define RACE_FIELDS 600
+#if defined(DMA_RACE_FREE)
+/* The held control's fields and the free run's (#290): 30 s a level at 60 fields a second */
+#define HELD_FIELDS 60
+#define FREE_FIELDS 1800
+static bool _race_free;
+static uint32_t _race_total;
+static uint32_t _race_lost;
+static uint32_t _race_queue_lost;
+#define RACE_LENGTH (_race_free ? FREE_FIELDS : HELD_FIELDS)
+#define RACE_HOLD (!_race_free)
+#else
+#define RACE_LENGTH RACE_FIELDS
+#define RACE_HOLD true
+#endif
 /* #828's copy: 16 longwords */
 #define RACE_LONGS (16)
 /* Each copy's longwords: the copy's number in the upper bits, the longword's index (under 400H) in the lower ones */
@@ -173,7 +192,7 @@ _race(const race_t *race)
 
 	const uint32_t first = _fields;
 
-	while ((_fields - first) < RACE_FIELDS) {
+	while ((_fields - first) < RACE_LENGTH) {
 		total++;
 
 		for (uint32_t i = 0; i < RACE_LONGS; i++) {
@@ -184,7 +203,7 @@ _race(const race_t *race)
 
 		const uint32_t field = _fields;
 
-		race_hold_once = true;
+		race_hold_once = RACE_HOLD;
 		race->send(race->level, (void *)dst);
 
 		for (uint32_t i = 0; i < RACE_LONGS; i++) {
@@ -195,6 +214,26 @@ _race(const race_t *race)
 		}
 
 		/* The hold waits past a V-blank-in, so one came since; with the mask it is taken after the start */
+#if defined(DMA_RACE_FREE)
+		/* Unheld, copies go back to back until the field's V-blank-in has come, so its moment falls anywhere in
+		 * them */
+		while (_race_free && (_fields == field)) {
+			total++;
+
+			for (uint32_t i = 0; i < RACE_LONGS; i++) {
+				_src[i] = (total << RACE_INDEX_BITS) | i;
+			}
+
+			race->send(race->level, (void *)dst);
+
+			for (uint32_t i = 0; i < RACE_LONGS; i++) {
+				if (dst[i] != ((total << RACE_INDEX_BITS) | i)) {
+					lost++;
+					break;
+				}
+			}
+		}
+#endif
 		while (_fields == field) {
 		}
 
@@ -202,6 +241,12 @@ _race(const race_t *race)
 			queue_lost++;
 		}
 	}
+
+#if defined(DMA_RACE_FREE)
+	_race_total = total;
+	_race_lost = lost;
+	_race_queue_lost = queue_lost;
+#endif
 
 	_print("info ");
 	_print(race->name);
@@ -342,6 +387,47 @@ main(void)
 	_print("info main fields ");
 	_print_dec(_fields);
 	_print("\n");
+
+#if defined(DMA_RACE_FREE)
+	static const char * const names[] = { "lvl0", "lvl1", "lvl2", "list1" };
+	static uint32_t results[4][2][3];
+
+	for (uint32_t k = 0; k < (sizeof(_races) / sizeof(_races[0])); k++) {
+		for (uint32_t f = 0; f < 2; f++) {
+			_race_free = (f != 0);
+			_race(&_races[k]);
+			results[k][f][0] = _race_total;
+			results[k][f][1] = _race_lost;
+			results[k][f][2] = _race_queue_lost;
+		}
+	}
+
+	/* dbgio starts only now, so its own copies can't meet the race's */
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	dbgio_printf("\x1b[2J\x1b[1;1Hdma_race_free 0.2.0 (#290)\n");
+	dbgio_printf("level run  copies    lost  list lost\n");
+
+	for (uint32_t k = 0; k < 4; k++) {
+		for (uint32_t f = 0; f < 2; f++) {
+			dbgio_printf("%-5s %s %7lu %7lu %5lu\n", names[k], (f != 0) ? "free" : "held",
+			    (unsigned long)results[k][f][0], (unsigned long)results[k][f][1],
+			    (unsigned long)results[k][f][2]);
+			printf("dma_race_free: %s %s %lu %lu %lu\n", names[k], (f != 0) ? "free" : "held",
+			    (unsigned long)results[k][f][0], (unsigned long)results[k][f][1],
+			    (unsigned long)results[k][f][2]);
+		}
+	}
+
+	dbgio_printf("control: held must lose copies");
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	while (true) {
+	}
+#endif
 
 	_wait(1, "wait level 1 met", "wait level 1", "wait level 1 queue");
 	_wait(2, "wait level 2 met", "wait level 2", "wait level 2 queue");
