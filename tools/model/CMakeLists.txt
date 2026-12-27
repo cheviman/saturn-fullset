@@ -6,6 +6,19 @@
 # Created:      26-12-2026
 # Author:       Sebastian Toyos
 
+# Every read and write of the editor's memory checked while it runs, for its tests: the window's state has to follow the
+# model through each edit and each file (satmodel_test.py's "outlived").
+option(SATURN_MODEL_EDITOR_ASAN "Build satmodel with the compiler's address sanitizer" OFF)
+if(SATURN_MODEL_EDITOR_ASAN)
+	if(MSVC)
+		add_compile_options(/fsanitize=address /Zi)
+		add_link_options(/INCREMENTAL:NO)
+	else()
+		add_compile_options(-fsanitize=address -g)
+		add_link_options(-fsanitize=address)
+	endif()
+endif()
+
 # chevoz's core is C++17, and so is the editor. The conversion is satasset's own C.
 enable_language(CXX)
 set(CMAKE_CXX_STANDARD 17)

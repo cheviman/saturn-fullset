@@ -355,6 +355,23 @@ def edits(satmodel, satasset, tmp):
 GRID_VIEW = ["--camera", 0, 0, 10, 10, 60]
 
 
+def placed(shot, x0, y0, distance, lower=False):
+	"""Where a point of the model is in the upper picture, or the lower one, of a window drawn to a file, as --input takes it, seen from
+	straight in front: FOV 90 draws 176 dots for the distance's units, the picture's middle the camera's."""
+	w, h, rows = png(shot)
+	# The panel at the right has a small picture of its own.
+	rows = [row[:(w - 420) * 4] for row in rows]
+	back = bytes(BACK) + b"\xff"
+	inside = [y for y in range(h // 2) if back * 100 in rows[y]]
+	# The model may fill some rows between, and the other picture is in the window's lower half.
+	first, last = inside[0], inside[-1]
+	left = rows[first].index(back * 100) // 4
+	times = (last - first + 1) / 224
+	if lower: first = next(y for y in range(last + 1, h) if back * 100 in rows[y])
+	return lambda x, y, z=0: (f"{left + (176 + (x - x0) * 176 / (distance - z)) * times:.3f}"
+		f" {first + (112 - (y - y0) * 176 / (distance - z)) * times:.3f}")
+
+
 def hand(satmodel, tmp):
 	"""The window with a mouse and keys: what they change is what its file then has."""
 	folder = tmp / "hand"
@@ -370,32 +387,103 @@ def hand(satmodel, tmp):
 		return decisions.read_text() if decisions.exists() else None
 
 	window()
-	w, h, rows = png(shot)
-	# The panel at the right has a small picture of its own.
-	rows = [row[:(w - 420) * 4] for row in rows]
-	# Where the left picture is, by its back's colour, and what a point of the model is in it: FOV 90 draws 176 dots for the
-	# distance's 60 units, the picture's middle the camera's.
-	back = bytes(BACK) + b"\xff"
-	inside = [y for y in range(h // 2) if back * 100 in rows[y]]
-	first, last = inside[0], next(y for y in inside if y + 1 not in inside)
-	left = rows[first].index(back * 100) // 4
-	times = (last - first + 1) / 224
-
-	def at(x, y, z=0):
-		return f"{left + (176 + (x - 10) * 176 / (60 - z)) * times:.1f} {first + (112 - (y - 10) * 176 / (60 - z)) * times:.1f}"
+	at = placed(shot, 10, 10, 60)
+	x, y = (float(v) for v in at(20, 0).split())
+	times = (float(at(10 + 60 / 176, 10).split()[0]) - float(at(10, 10).split()[0]))
 
 	check("window: join by clicks", window("click " + at(7, 3), "ctrl+click " + at(3, 7), "J", "Ctrl+S") == FIRST + lines((0, 1, 4, 3), "join 1 2 3 4"),
 		str(decisions.exists() and decisions.read_text()))
 	check("window: undone", window("click " + at(7, 3), "Delete", "Ctrl+Z", "Ctrl+S") is None)
 	check("window: a click on nothing", window("click " + at(7, 3), "click " + at(-5, -5), "Delete", "Ctrl+S") is None)
+	away = " ".join((at(20, 20, 5), at(24, 24, 5)))
+	text = window("click " + at(-5, -5), "drag " + away, "Ctrl+S", more=("--points", "0,2"))
+	check("window: a click on nothing leaves no point selected", text is not None and text.count("move") == 1, str(text))
+	text = window("drag " + away, "Ctrl+S", more=("--points", "0,8"))
+	check("window control: a drag moves the points selected", text is not None and text.count("move") == 2, str(text))
 	# Ten dots of the picture to the right and five down.
-	x, y = (float(v) for v in at(20, 0).split())
 	text = window(f"drag {x} {y} {x + 10 * times:.1f} {y + 5 * times:.1f}", "Ctrl+S", more=("--points", "0"))
 	found = re.fullmatch(re.escape(FIRST) + r"point 1 20 0 0\nmove 1 to (\S+) (\S+) (\S+)\n", text or "")
 	ok = found and all(abs(float(a) - b) < 0.05 for a, b in zip(found.groups(), (20 + 10 * 60 / 176, -5 * 60 / 176, 0)))
 	check("window: a point dragged", bool(ok), str(text))
 	text = window(f"drag {x + 60} {y + 60} {x + 90} {y + 60}", "Ctrl+S", more=("--points", "0"))
 	check("window control: a drag from no point turns the model", text is None, str(text))
+
+
+def picture(path, w, h):
+	"""A PNG of one colour a column."""
+	def chunk(kind, data):
+		return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+	row = b"\0" + b"".join(bytes((x % 256, 90, 160)) for x in range(w))
+	path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+		+ chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b""))
+
+
+def outlived(satmodel, tmp):
+	"""What the window keeps while the model changes under it. A read past the end may go unseen: a build with
+	SATURN_MODEL_EDITOR_ASAN stops at it, and is what this is for."""
+	folder = tmp / "outlived"
+	folder.mkdir()
+	(folder / "grid.mtl").write_text("newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+	grid, small, large, folded = (folder / f"{n}.obj" for n in ("grid", "small", "large", "folded"))
+	grid.write_text(GRID)
+	small.write_text("mtllib grid.mtl\nusemtl red\nv 0 0 0\nv 20 0 0\nv 0 20 0\nv 20 20 9\nf 1 2 3\nusemtl blue\nf 2 4 3\n")
+	# Two characters of 504x255 are what VDP1 VRAM has, and with the command list before them more: satasset takes the
+	# model, and there is no picture of it. Its points are far more than the grid's.
+	picture(folder / "large.png", 504, 255)
+	picture(folder / "other.png", 504, 255)
+	(folder / "large.mtl").write_text("newmtl a\nmap_Kd large.png\nnewmtl b\nmap_Kd other.png\nnewmtl c\nKd 1 1 0\n")
+	text = "mtllib large.mtl\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+	for n in range(400):
+		x, y = n % 20, n // 20
+		text += "".join(f"v {x + a} {y + b} {n % 7}\n" for a, b in ((0, 0), (0.9, 0), (0.9, 0.9), (0, 0.9)))
+		corners = [f"{n * 4 + k + 1}/{k + 1}" if n < 2 else str(n * 4 + k + 1) for k in range(4)]
+		text += f"usemtl {'ab'[n] if n < 2 else 'c'}\nf {' '.join(corners)}\n"
+	large.write_text(text)
+	# Squares in a row, seen from their edge, each folded with a corner up: with those corners pulled down the two triangles
+	# of each go in one command, while the list on the screen has the ones before.
+	text = "mtllib grid.mtl\nusemtl red\n"
+	for n in range(6):
+		text += f"v {n * 4} 0 0\nv {n * 4 + 3} 0 0\nv {n * 4 + 3} 0 -3\nv {n * 4} 1.5 -3\n"
+		text += "f {0} {1} {3}\nf {1} {2} {3}\n".format(*(n * 4 + k for k in range(1, 5)))
+	folded.write_text(text)
+	shot = folder / "shot.png"
+
+	def drive(what, path, camera, options, *inputs):
+		code, said = run(satmodel, "--camera", *camera, "--shot", shot, "--show", "edit", *options, *[a for i in inputs for a in ("--input", i)], path)
+		where = [line.strip() for line in said.splitlines() if "ERROR: AddressSanitizer" in line or re.match(r"\s*#[0-3] .*satmodel", line)]
+		check(f"window outlived: {what}", code == 0, " | ".join(where) or said[-600:])
+		return said
+
+	code, said = run(satmodel, "--draw", shot, large)
+	check("window outlived: the large model is converted and not drawn", code == 1 and "VDP1 VRAM" in said and "800 dots" not in said, said[-300:])
+	middle = (0, 0, 10, 10, 60)
+	run(satmodel, "--camera", *middle, "--shot", shot, "--show", "edit", grid)
+	at = placed(shot, 10, 10, 60)
+	drive("a held point, and a smaller model", grid, middle, ("--points", "8"), "press " + at(20, 20, 5), "open " + str(small), "release", "click " + at(0, 0))
+	drive("a dragged point, and a smaller model", grid, middle, ("--points", "8"), "press " + at(20, 20, 5), "move " + at(15, 15), "open " + str(small),
+		"move " + at(12, 12), "release", "click " + at(0, 0))
+	# What the release does to the new model: nothing, in either picture. A press and a release that are the new model's own
+	# are the control.
+	left = folder / "small.obj.decisions"
+	for name, there in (("upper", at), ("lower", placed(shot, 10, 10, 60, lower=True))):
+		press, over = "press " + there(3, 14), there(5, 5)
+		drive(f"a drag of the {name} picture, and another model", grid, middle, (), press, "move " + over, "open " + str(small), "release", "Delete", "Ctrl+S")
+		check(f"window outlived: its release does nothing in the {name} picture", not left.exists())
+		drive(f"the {name} picture's control", grid, middle, (), press, "release", "open " + str(small), "click " + over, "Delete", "Ctrl+S")
+		check(f"window outlived control: a click in the {name} picture does", left.exists())
+		left.unlink(missing_ok=True)
+	drive("a model with no picture after one that has it", grid, middle, ("--points", "4"), "open " + str(large), "click " + at(3, 3), "press " + at(5, 5),
+		"move " + at(9, 9), "release")
+	drive("selected faces, and a model with no picture", grid, middle, ("--select", "0"), "open " + str(large), "click " + at(3, 3), "Delete", "Ctrl+Z")
+	drive("the same faces, and a smaller model", large, middle, ("--select", "399"), "open " + str(small), "click " + at(3, 3), "Delete", "Ctrl+Z")
+	front = (0, 0, 11.5, 0, 16)
+	tops = ",".join(str(n * 4 + 3) for n in range(6))
+	run(satmodel, "--camera", *front, "--shot", shot, "--show", "edit", folded)
+	at = placed(shot, 11.5, 0, 16)
+	said = drive("an edit while its list is on the screen", folded, front, ("--points", tops), "drag " + at(8, 1.5, -3) + " " + at(8, 0, -3), "Ctrl+S")
+	# The control: the drag did take faces away.
+	before, after = (int(re.search(r"(\d+) VDP1 commands", run(satmodel, "--list", folded, *more)[1]).group(1)) for more in (["--no-decisions"], []))
+	check("window outlived: the edit leaves fewer faces", after < before, f"{before} and {after}: {said[-300:]}")
 
 
 def refusals(satmodel, tmp):
@@ -427,6 +515,7 @@ def main():
 		window(satmodel, tmp)
 		edits(satmodel, satasset, tmp)
 		hand(satmodel, tmp)
+		outlived(satmodel, tmp)
 		refusals(satmodel, tmp)
 	print("satmodel_test: " + ("all checks pass" if failures == 0 else f"{failures} checks fail"))
 	return 1 if failures else 0

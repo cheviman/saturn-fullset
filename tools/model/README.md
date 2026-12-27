@@ -138,3 +138,7 @@ python3 tools/tests/mesh_decisions_test.py <satasset>
 python3 tools/tests/satmodel_test.py <satmodel> <satasset>
 python3 sdk/tests/model_editor/model_editor.py --build build/sdk --satmodel <satmodel> [--control]
 ```
+
+`-DSATURN_MODEL_EDITOR_ASAN=ON`, in a build folder of its own, checks every read and write of the memory: that is the
+`satmodel` to give `satmodel_test.py` after a change to the window, whose state has to follow the model through each edit
+and each file. On Windows it needs the compiler's folder in `PATH`, where the sanitizer's DLL is.
