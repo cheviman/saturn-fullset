@@ -2,9 +2,9 @@
 	Name:         porting.md
 	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
 	              assets, the files on the disc and how a port is checked (#52)
-	Version:      0.1.4
+	Version:      0.1.5
 	Created:      17-12-2026
-	Modified:     22-12-2026 (0.1.4: a sound's rate, RATE auto, and the song format, #974); 21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
+	Modified:     27-12-2026 (0.1.5: the disc maker, #1099); 22-12-2026 (0.1.4: a sound's rate, RATE auto, and the song format, #974); 21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
 	              and the loads as a Saturn game's; fs_load reads packed files only, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -29,6 +29,14 @@ libraries' code are not material to read or copy.
    minutes. First its `STRUCTURE.md`: the census of what each scene reads, and the scenes' skeleton loading what the
    game loads today; then, one piece at a time, a small first program, a screen before the first read, long reads
    instead of `fread`, a load per mode, each load timed before and after.
+
+## When the game is made of a ROM
+
+What a port of an arcade or console game gives to players has nothing of the ROM in it: neither the disc nor the
+repository. Use Janus's disc maker (`<Janus>/share/janus/maker/README.md`): `disc_maker_add` builds a program for Windows,
+macOS and Linux that takes the player's own ROM, checks it and makes the disc on their computer; `PLAYER_FILES` in
+`saturn_add_disc` and `saturn_player_files` name the files that come from it. Decide it at the start: the converters that
+turn the ROM into the disc's files are then written in C, once, for the build and for the player, not in Python.
 
 ## From SGL (Sega's library)
 

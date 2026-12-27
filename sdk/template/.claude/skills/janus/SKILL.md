@@ -7,9 +7,9 @@ description: How to make, port and debug a Sega Saturn program with the Janus SD
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.3.1
+	Version:      0.3.3
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.3.1: the console's MCP server, #900);
+	Modified:     27-12-2026 (0.3.3: a game made of a ROM, #1099; 0.3.2: notice.h, #1095; 0.3.1: the console's MCP server, #900);
 	              27-12-2026 (0.3.0: models, reference/models.md, #1051);
 	              24-12-2026 (0.2.1: <name>_size, #692);
 	              21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
@@ -106,7 +106,7 @@ one over its serial port: `janus run --mcp --port`, in
 - **Middle: liblayer2d** (2D: VDP1 lists, sprites, scroll and rotation planes, fades, windows, text),
   **libmic3d** (3D: models, camera, lights, both SH-2s), **gamemath** (fixed point, vectors, matrices, trig, in
   libjanus), **libtask** (a frame's task list), **libcodec** (QOA sound, streams, video), **libmeter** (frame time),
-  **libnet** (POSIX sockets, the link cable between two consoles, rollback).
+  **libnet** (POSIX sockets, the link cable between two consoles, the NetLink's modem, rollback).
 - **Low: libjanus** (`#include <janus.h>`): each chip's registers and the system — VDP1, VDP2, SCU and its DMA
   and DSP, SMPC and the pads, SCSP and the sound driver, the CD block and files, both SH-2s and their jobs,
   memory zones, saving, the log, the crash screen.

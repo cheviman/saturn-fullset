@@ -17,6 +17,14 @@ project by itself, and only lists the other entries of Changed and Removed.
   native emulator to show a program's heaps at no cost to the program: where each heap's handle is, how its blocks lie,
   and which functions allocate. `sdk/tests/mm_layout` checks it against `tlsf.c`; `sdk/tests/heaps_probe` is the disc
   the emulator's figures are checked on.
+- **The disc maker: a game made of a ROM is given without the ROM** (#1099). `disc_maker_add`, in
+  `find_package(Janus COMPONENTS disc)`, builds the program a player runs on Windows, macOS or Linux: its window looks for
+  their ROM, says what is missing or wrong, writes the disc's files from it several at a time and makes the image, the one
+  the Saturn's build makes. A game gives a declaration (`disc_maker.h`) and the function that writes its files.
+  `saturn_player_files` reads the same list of files in the Saturn's build, and `pack_disc_maker.py` makes the .zip to give.
+  `samples/player_disc` is a whole one. Its page is `tools/maker/README.md`.
+- `satdisc_kit_image_without()`: a kit's image without some of the player's files, for one a game does without (#1099).
+- `share/janus/disc/check_disc.py` reads a disc back and compares its files with the folder it was made from (#1099).
 - **`janus release`: a project's release disc in one command** (#440). It builds the project, checks the disc against what a console
   asks of one (`--list` has the ten requirements and where each comes from), runs it to the project's expected frame, and writes
   the image, the folder for a SAROO's card and each file's sum. `--disc <cue>` checks any disc and writes nothing. Its page is
@@ -62,8 +70,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libnet: rollback** (`net/rollback.h`, #47): each console plays every frame at once with the other player's buttons
   guessed, and plays it again when the guess was wrong. The sample is `samples/net_pong`.
 - **libnet: PPP** (`net_ppp_open()`, #47) over a line whose modem has already called. The password goes with CHAP;
-  PAP, which sends it in clear, only with `allow_pap`. Run on the PC only: Janus has no driver for
-  the NetLink's modem yet.
+  PAP, which sends it in clear, only with `allow_pap`. Not run on a console yet.
+- **libnet: the NetLink's modem** (`net_modem_open()`, `net_modem_dial()`, `net_modem_answer()`, `net_modem_hangup()`,
+  cheviman/saturn-chevoz#355): the line of `net_ppp_open()`, from public third-party sources. A `net_serial_t` can say its
+  other end has gone (`gone`), and PPP then ends at once. Run on the native emulator only, no console.
 - **satasset: several pictures into one tile set** (#1077): `satasset tile4|tile8 ... --map <name> <picture>`, and `MAPS <name> <picture>...`
   (with `MAP_LAYERS` and `MAP_LEVELS` for an editor's file) in `saturn_add_asset` and `saturn_asset_file`. Each picture gets its map,
   `<symbol>_<name>_map`, and the tiles they have in common are kept once. libgame2d takes them with `TILE_MAP_ASSET_NAMED`.
@@ -466,6 +476,13 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **libjanus: `vdp2_scrn_external_set()`** (`vdp2/scrn_shared.h`, #1061), with `vdp2_scrn_external_area_t`: the VDP2 takes
   the external screen (EXBG), a cartridge's or the Video CD card's 24 bits of colour, in NBG1's place. Not measured on
   a console yet; `sdk/tests/external_screen` is the disc for it.
+- **liblayer2d: the screens every game needs** (`notice.h`, #1095). `notice_cartridge_need()`, `notice_save_ask()`,
+  `notice_ask()` and `notice_stop()` tell the player that the RAM cartridge isn't there, the disc can't be read, the backup
+  memory is full, unformatted or failing, or the game stopped by an error. The texts, the letters and the background are
+  Janus's, or the game's with `notice_text_set()` and `notice_style_set()`. The programs of `janus new` and `janus new --2d`
+  call it for their saved game; the first links liblayer2d now, and takes 55 KB more: 18 of code and data and 37 of zeroed
+  memory, 24 of them the work area `save.h` needs. `samples/notices` shows them all. Not run on a console
+  yet.
 
 ### Changed
 
@@ -621,6 +638,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **`sh2eb-elf.cmake` refuses a CMake made for MSYS or Cygwin** (#1098), which Git Bash may find before the native one. It said that
+  the toolchain wasn't there; now it names the CMake that is running and the one that is needed, and how the build folder is
+  used again.
 - **libmic3d: what `render_near_level_set()` and `render_perspective_set()` say of themselves** (`mic3d.h`, #23): the near plane is the view
   distance halved one time more than the level, and the perspective takes an angle. The code didn't change.
 - **The log's serial rate at 320 dots** (#1079): it was 4.9% under 9600 bit/s, past what a receiver can be asked for. The

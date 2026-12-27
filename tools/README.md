@@ -71,7 +71,11 @@ the sectors to a file or hands them to a sink, so the emulator (`emu/`) builds t
 folder. It stays MIT; `emu/` compiles it as it is. The audio tracks' files and the cue are functions there too
 (`satdisc_track_file`, `satdisc_cue_file`; `satdisc track` and `satdisc cue` call them), and so is the image of a
 disc's kit (`satdisc_kit_image`, #918): the install puts `satdisc_iso.c` and `satdisc_iso.h` in `share/janus/disc`
-for a game's disc maker, a program of the PC that compiles them in (`sdk/README.md`, `PLAYER_FILES`).
+for a game's disc maker, a program of the PC that compiles them in (`sdk/README.md`, `PLAYER_FILES`). `disc/check_disc.py`
+reads a disc back, cue, tracks and files, and compares it with the folder it was made from.
+
+`maker/` is that disc maker, for any game made of a ROM (#1099): its window, its console, the ROM's check and the disc's
+making, in sources a game compiles with its own declaration ([`maker/README.md`](maker/README.md)).
 
 ## Building
 
@@ -133,6 +137,7 @@ With Python 3 (`py` on Windows, `python3` elsewhere):
 
 ```
 python3 tools/tests/satdisc_test.py <satdisc>
+python3 tools/tests/disc_maker_test.py [--sdl <SDL 3's source>]
 python3 tools/tests/satasset_test.py <satasset>
 python3 tools/tests/satdsp_test.py <satdsp>
 python3 tools/tests/satvideo_jobs.py <satvideo> [--against <another satvideo>]

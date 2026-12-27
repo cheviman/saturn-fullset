@@ -5,9 +5,10 @@ Description:  Every C example of the documentation compiled with the SDK's compi
               public headers and each ```c block of the pages, as a reader would paste it, so an example that names
               something a library no longer has, or reads a variable it never set, fails here and not in a program.
               Nothing is linked and nothing runs.
-Version:      0.3.1
+Version:      0.3.2
 Created:      21-12-2026
-Modified:     27-12-2026 (0.3.1: the samples' pages too, #1075);
+Modified:     27-12-2026 (0.3.2: the disc maker's header, #1099);
+              27-12-2026 (0.3.1: the samples' pages too, #1075);
               26-12-2026 (0.3.0: every page of the site, and the SGL examples of one, #440);
               24-12-2026 (0.2.1: a header that asks for another library, #700);
               24-12-2026 (0.2.0: an example's own #include lines go to the top of the file, as in a program, and
@@ -66,6 +67,8 @@ def pages():
 
 # Stand-ins for the headers satasset writes for the examples' assets (car.h, stage1.h...): the names it gives them.
 ASSETS = ROOT / "sdk" / "tests" / "doc_examples"
+# disc_maker.h, a computer's program's: it takes the standard's headers alone, so this compiler reads its example too.
+MAKER = ROOT / "tools" / "maker"
 
 DEFINES_FUNCTION = re.compile(r"^(?!(?:if|for|while|switch|else|do)\b)\w[^\n;=(]*\([^\n;]*\)[ \t]*\n?\{", re.M)
 
@@ -147,7 +150,7 @@ def folders(example, include):
 	else:
 		own = sorted(p for p in include.iterdir() if p.is_dir() and p.name not in ("janus", "sys")
 			and (p.name == "sgl") == bool(SGL_HEADER.search(example.text)))
-	return [include / "janus", *own, ASSETS]
+	return [include / "janus", *own, ASSETS, MAKER]
 
 
 def compile_example(example, gcc, include, work):

@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus, the SDK: libjanus built with CMake (no make, no bash), the disc build, the samples,
 #               the test discs, and the install that projects outside the repository build against.
-# Version:      0.2.8
+# Version:      0.2.10
 # Created:      17-11-2026
-# Modified:     26-12-2026 (0.2.8: janus_docs, the documentation site, #440),
+# Modified:     27-12-2026 (0.2.10: tests/netlink_guest, cheviman/saturn-chevoz#355), 27-12-2026 (0.2.9: samples/notices, #1095),
+#               26-12-2026 (0.2.8: janus_docs, the documentation site, #440),
 #               26-12-2026 (0.2.7: the headers compiled as C++, #1065),
 #               21-12-2026 (0.2.6: SaturnRingLib's SGL folder, #932),
 #               21-12-2026 (0.2.5: the host component, a game's logic on the PC, #27),
@@ -133,6 +134,7 @@ if(SATURN_BUILD_SAMPLES)
 	# A model animated by its points (#1047): a robot's walk from eight COLLADA files.
 	add_subdirectory(samples/walker)
 	add_subdirectory(samples/fade)
+	add_subdirectory(samples/notices)
 	# The high-resolution sample (#417): libmic3d at 704 x 224 under translucent boxes.
 	add_subdirectory(samples/hires)
 	add_subdirectory(samples/files)
@@ -230,6 +232,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/mult_timing)
 	add_subdirectory(tests/pc_link_guest)
 	add_subdirectory(tests/net_guest)
+	add_subdirectory(tests/netlink_guest)
 	# The benchmark (#698), which every change for speed is measured with (sdk/tests/bench.py).
 	add_subdirectory(tests/bench)
 	# Two samples' models, measured as saturn_add_model_cost measures a game's (#1048, #1050).

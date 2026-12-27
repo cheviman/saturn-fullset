@@ -2,15 +2,15 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.8
+	Version:      0.1.9
 	Created:      17-12-2026
-	Modified:     26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `notice.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -179,6 +179,14 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `loading_start(pieces, count)` — from the next V-blank-in, over the VDP2's own registers: Janus's shadow stays the program's.
 - `loading_stop()` — gives the screen back as it was; returns after the next V-blank-in.
 - `loading_on()`, `loading_fields_get()` — whether it is on, and the fields it has moved in.
+
+## notice.h: the screens every game needs (no cartridge, disc, backup memory, the game's error)
+- `notice_cartridge_need(bytes)` — after `dram_cart_init()`: goes on if the RAM cartridge has them, else says so and never returns.
+- `notice_save_ask(status)` — a `save.h` call's status: full, unformatted or failing is told and waits for A; `SAVE_OK` and `SAVE_NOT_FOUND` show nothing. True when there was nothing to tell.
+- `notice_ask(text)` — any text, waits for A and gives the screen back; false when malloc's heap had no room (some 20 KB) to keep what it covers: the program loads VRAM-B1's end and the first palettes again.
+- `notice_stop(text)` — any text, never returns: `notice_stop(notice_text_get(NOTICE_DISC))`, `NOTICE_ERROR`.
+- `notice_text_set(id, text)`, `notice_text_get(id)` — the texts, UTF-8; Janus's own are English.
+- `notice_style_set(style)`, `NOTICE_BACKGROUND(sym, SYM, back, dx, dy)` — the game's letters (8 dots wide) and a tile4 background that moves; in the program, not in the cartridge.
 
 ## Windows (VDP2 masking)
 

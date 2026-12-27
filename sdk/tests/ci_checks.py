@@ -8,6 +8,8 @@ Version:      0.10.0
 Created:      13-12-2026
 Modified:     27-12-2026 (0.10.0: --boot-rom, the frame checks, pong's recording among them, and its moved control on
               chevoz's own boot ROM, with no console BIOS, cheviman/saturn-chevoz#335 and #261);
+              27-12-2026 (0.9.5: notices.py, #1095);
+              27-12-2026 (0.9.4: host_cmake.py, #1098);
               26-12-2026 (0.9.3: release.py, #440);
               24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
               24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
@@ -239,6 +241,9 @@ def checks(args):
 		# #40: what a program of the last release would no longer find is named in CHANGELOG.md; its control: one change
 		# of each kind. It reads the release's tag (sdk.yml fetches the tags).
 		Check("assets_cc0", [PY, "sdk/tests/assets_cc0.py"]),
+		# #1098: an MSYS or Cygwin CMake is refused by the toolchain file, by its name; skipped, and said, where there is none.
+		Check("host_cmake (#1098)", [PY, "sdk/tests/host_cmake.py"]),
+		Check("host_cmake --control (#1098)", [PY, "sdk/tests/host_cmake.py", "--control"]),
 		Check("api_changes (#40)", [PY, "sdk/tests/api_changes.py", "--out", f"{B}/api"]),
 		Check("api_changes --control (#40)", [PY, "sdk/tests/api_changes.py", "--control", "--out", f"{B}/api"]),
 		# #41: every C example of the public headers and the pages compiled with sh2eb-elf-gcc; its control: a function
@@ -311,6 +316,8 @@ def checks(args):
 			"sdk/tests/game2d/pong_replay.hashes", "--control-dot", "1200,123,45",
 			"--out", f"{B}/ci-logs/pong_control"] + emu, needs_bios=True),
 		# #690: what a frame check that fails leaves, on frames made there, and the comment made of it, on a GitHub made there.
+		Check("notices (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("notices --control (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],

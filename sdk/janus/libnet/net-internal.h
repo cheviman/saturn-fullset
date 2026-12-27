@@ -1,7 +1,7 @@
 /**
  *    Name:         net-internal.h
  *    Description:  What libnet's files share (#47)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
  *    Modified:     27-12-2026
  *    Author:       Sebastian Toyos
@@ -31,6 +31,7 @@ void __net_random_mix(uint32_t value);
 
 // The transports' turns, in net_poll(). NULL while theirs isn't open, so a program links only the ones it opens.
 extern void (*__net_link_turn)(void);
+extern void (*__net_modem_turn)(void);
 extern void (*__net_ppp_turn)(void);
 
 // The other end's address, in network order, 0 while the link isn't up; NULL as above.

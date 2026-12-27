@@ -1,0 +1,11 @@
+# The test's disc: a file as it is, some the maker writes, one with a file of the project, one that needs the music
+GAME.ROM    copy {rom}
+UPPER.BIN   xor 1 {rom}
+SET.BIN     join {set}
+READY.BIN   copy {work}/ready.bin
+LEVEL.BIN   level levels/first.txt {rom}
+S1.BIN      xor 11 {rom}
+S2.BIN      xor 12 {rom}
+S3.BIN      xor 13 {rom}
+S4.BIN      xor 14 {rom}
+MUSIC.BIN   xor 3 {music}

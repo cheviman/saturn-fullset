@@ -1,0 +1,8 @@
+# The disc's files that come from the player's own (player_files.cmake): the name on the disc, and what writes it.
+
+# the ROM's pictures, as the VDP2 reads them
+TILES.BIN     tiles {rom}
+# the level, a file of this project, with the tile each of its letters is in the ROM
+MAP.BIN       map {rom} levels/first.txt
+# the original's colours, which not every player has, as they are
+COLOURS.BIN   copy {colours}

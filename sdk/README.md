@@ -34,7 +34,8 @@ come on top of this (the SDK milestone's issues).
    cmake --build build/sdk
    ```
 
-   The disc is `build/sdk/samples/hello/hello.cue`.
+   The disc is `build/sdk/samples/hello/hello.cue`. On Windows `cmake` is the native one: in Git Bash with devkitPro or
+   MSYS2 installed, `which cmake` may give theirs, which the toolchain file refuses.
 
 4. The check, on the native emulator (`emu/`, the submodule saturn-chevoz: `git submodule update --init --recursive emu`,
    then built as its README says) or on
@@ -2039,7 +2040,14 @@ saturn_add_disc(mygame
 cmake --build --preset saturn --target mygame_kit
 ```
 
-The maker compiles the image step in. The install's `share/janus/disc` holds `satdisc_iso.c` and `satdisc_iso.h`
+**The maker is in Janus** ([`../tools/maker`](../tools/maker/README.md), installed in `share/janus/maker`, #1099): the
+window, the ROM looked for and checked, in a .zip or not, the files written several at a time, the image, and the disc put
+in its folder only when it is whole. A game gives a declaration and the function that turns the ROM into the disc's
+files, and `disc_maker_add` builds the program; `saturn_player_files` writes the same files in the Saturn's build.
+[`samples/player_disc`](samples/player_disc/README.md) is a whole one, and `tests/player_disc.py --janus <folder>` checks
+that its maker's disc is the build's, byte for byte.
+
+A maker of your own compiles the image step in. The install's `share/janus/disc` holds `satdisc_iso.c` and `satdisc_iso.h`
 (MIT, [`../tools/disc`](../tools/disc) in this repository), and `find_package(Janus COMPONENTS disc)`, in a project
 built with the PC's own compiler (MSVC, GCC or Clang; no Saturn toolchain), names that folder `SATURN_DISC_SOURCES`:
 
@@ -4679,6 +4687,45 @@ The console's sheet (`//?` the console hasn't run it), on a US Model 2:
    the native).
 5. The photos and what was seen go to #914.
 
+### The screens every game needs
+
+liblayer2d's `notice.h` (#1095) tells the player what is wrong: the RAM cartridge isn't there, the disc can't be read, the
+backup memory is full, unformatted or failing, the game stopped by an error of its own. The backup memory's wait for A and
+give the program's screen back; the rest never return. Janus brings the texts, in English, the letters and a background
+that moves, all in the program, and a game puts its own in their place with `notice_text_set` and `notice_style_set`:
+
+```c
+#include <dram-cart.h>
+#include <fs_load.h>
+#include <notice.h>
+#include <save.h>
+
+static save_work_t save_work;
+static uint8_t level[0xA0000];
+static uint32_t progress;
+
+dram_cart_init();
+notice_cartridge_need(0x400000);                                /* goes on only with 4 MB */
+if (fs_load("LEVEL1.BIN", level, sizeof(level), NULL) != FS_LOAD_OK) {
+	notice_stop(notice_text_get(NOTICE_DISC));
+}
+save_init(&save_work);
+notice_save_ask(save_read(SAVE_DEVICE_INTERNAL, "MYGAME", &progress, sizeof(progress), NULL));
+```
+
+The programs `janus new` starts with call `notice_save_ask` already. [`samples/notices`](samples/notices/README.md) is a
+game's start whole, with Janus's look and with a game's. Its test makes each thing go wrong for real: no cartridge, a file
+of the disc with another name, data that make no sense, and a backup memory full, unformatted and with a file of another
+size. It compares every screen, checks that an A held since before doesn't skip one, and that the screen, VRAM and colour
+RAM come back as they were. Its control takes the damage out, and every case has to fail:
+
+```sh
+py sdk/tests/notices.py build/sdk
+py sdk/tests/notices.py build/sdk --control
+```
+
+`//?` No console has run it.
+
 ### A frame's task list
 
 libtask (`LIBRARIES task`, `#include <task_list.h>`, #570) keeps a list of tasks that `task_list_run` calls in the
@@ -4702,6 +4749,20 @@ between two consoles joined by the link cable or inside one. [`samples/net_echo`
 server that a PC builds as they are, and [`samples/net_pong`](samples/net_pong) a Pong of two consoles that plays each frame at once and
 goes back when it guessed the other player's buttons wrong ([`net/rollback.h`](janus/libnet/rollback.h)). The library's guide, with what it
 costs and what isn't POSIX, is [`janus/libnet/README.md`](janus/libnet/README.md). **It has not run on a console yet.**
+
+It also drives the NetLink's modem (`net_modem_open()`, `net_modem_dial()`, cheviman/saturn-chevoz#355) as the line of
+`net_ppp_open()`, from public third-party sources and no console yet.
+[`tests/netlink.py`](tests/netlink.py) has a disc call a provider on the PC through the native emulator's modem, bring PPP up
+and exchange bytes over TCP at 28,800 bit/s, with no lag and with 100 ms, and the cases of no modem, nobody listening and the
+provider hanging up:
+
+```
+cmake -S sdk/tests/net -B build/net
+cmake --build build/net --config Release --target isp_server
+cmake --build build/sdk --target netlink_guest_disc
+python3 sdk/tests/netlink.py build/sdk build/net/isp_server
+python3 sdk/tests/netlink.py build/sdk build/net/isp_server --wrong    # the control: it must fail
+```
 
 [`tests/net`](tests/net) and [`tests/rollback`](tests/rollback) are built and run by the PC's own compiler, each with its controls.
 [`tests/net_disc.py`](tests/net_disc.py) runs the discs on the native emulator, two of them joined by their SCIs, and needs its
@@ -6453,6 +6514,14 @@ repository's build was:
 
 ```
 python3 sdk/tests/subdir_project.py build/sdk
+```
+
+That the toolchain file refuses a CMake made for MSYS or Cygwin, which Git Bash may find before the native one, with a
+message that names it (#1098); where there is none, that part is said to be skipped:
+
+```
+python3 sdk/tests/host_cmake.py
+python3 sdk/tests/host_cmake.py --control
 ```
 
 And that a program's own `-O` is the one in effect, with nothing of libjanus's after it on its compile

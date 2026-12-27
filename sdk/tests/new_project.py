@@ -4,9 +4,9 @@ Name:         new_project.py
 Description:  A project made by an installed Janus's janus new, outside the repository, builds with its
               presets alone, and its A.BIN is byte for byte the hello sample's built in the repository;
               then janus add tga, and it still builds. The project holds the template's agent skill (#52).
-Version:      0.2.0
+Version:      0.2.1
 Created:      18-11-2026
-Modified:     17-12-2026 (0.2.0: the project's agent skill, #52), 26-11-2026
+Modified:     27-12-2026 (0.2.1: the template links layer2d, #1095), 17-12-2026 (0.2.0: the project's agent skill, #52), 26-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is the repository's hello: the template's program is hello's main.c, so the two builds
@@ -95,8 +95,8 @@ def main():
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
 				return 1
-		if "LIBRARIES tga" not in (project / "CMakeLists.txt").read_text(encoding="utf-8"):
-			print("FAIL: janus add tga left no LIBRARIES tga in CMakeLists.txt")
+		if "LIBRARIES layer2d tga" not in (project / "CMakeLists.txt").read_text(encoding="utf-8"):
+			print("FAIL: janus add tga left no LIBRARIES layer2d tga in CMakeLists.txt")
 			return 1
 		print("new_project: janus add tga, and the project still builds")
 		if keep:

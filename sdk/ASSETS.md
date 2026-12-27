@@ -103,10 +103,26 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/japanese/sjis/ja.po` | made for this repository by `make_font.py`: `ja.po` in Shift-JIS (#696) | CC0-1.0 |
 | `sdk/samples/music/music.wav` | made for this repository by `make_music.py` (#17) | CC0-1.0 |
 | `sdk/samples/music/voice.wav` | made for this repository by `make_music.py` (#487) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_cartridge.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_disc.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_error.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_full.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_size.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_unformatted.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_styled_cartridge.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_styled_disc.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_styled_error.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_styled_full.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_styled_size.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/expected/notices_styled_unformatted.png` | made for this repository: the screen on the native, `sdk/tests/notices.py --accept` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/font.png` | made from `sdk/tests/font_file/fonts/PixelOperator.ttf` at 16 dots by `make_art.py` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/font.txt` | made for this repository by `make_art.py` (#1095) | CC0-1.0 |
+| `sdk/samples/notices/sky.png` | made for this repository by `make_art.py` (#1095) | CC0-1.0 |
 | `sdk/samples/palette/cells16.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
 | `sdk/samples/palette/cells256.png` | made for this repository (420bf1a, #83) | CC0-1.0 |
 | `sdk/samples/pcm/tone16.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
 | `sdk/samples/pcm/tone8.wav` | made for this repository by `make_tones.py` (20696dc, #84) | CC0-1.0 |
+| `sdk/samples/player_disc/levels/first.txt` | made for this repository (#1099) | CC0-1.0 |
 | `sdk/samples/stream/long8.wav` | made for this repository by `make_long.py` (1974464, #175) | CC0-1.0 |
 | `sdk/samples/tiles/big.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |
 | `sdk/samples/tiles/plane.png` | made for this repository (e1d10b9, #129) | CC0-1.0 |

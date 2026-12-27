@@ -14,6 +14,7 @@ LIB_SRCS:= \
 	sprite_command.c \
 	fade.c \
 	loading.c \
+	notice.c \
 	window.c \
 	back_lines.c \
 	gradation.c \
@@ -38,6 +39,7 @@ INSTALL_HEADER_FILES:= \
 	./:sprite_command.h:./layer2d/ \
 	./:fade.h:./layer2d/ \
 	./:loading.h:./layer2d/ \
+	./:notice.h:./layer2d/ \
 	./:window.h:./layer2d/ \
 	./:back_lines.h:./layer2d/ \
 	./:gradation.h:./layer2d/ \

@@ -3,9 +3,10 @@
 #               found from where this file sits; find_package(Janus COMPONENTS disc) for a host program, the
 #               disc image's sources it compiles in (#918); find_package(Janus COMPONENTS host) for a game's logic
 #               built and run on the PC (#27).
-# Version:      0.3.0
+# Version:      0.4.0
 # Created:      18-11-2026
-# Modified:     21-12-2026 (0.3.0: the host component, #27; 0.2.0: SATURN_DISC_SOURCES and the disc component,
+# Modified:     27-12-2026 (0.4.0: disc_maker_add in the disc component and saturn_player_files, #1099);
+#               21-12-2026 (0.3.0: the host component, #27; 0.2.0: SATURN_DISC_SOURCES and the disc component,
 #               #918); 18-11-2026
 # Author:       Sebastian Toyos
 
@@ -24,6 +25,8 @@
 #   find_package(Janus REQUIRED COMPONENTS disc)
 #   add_executable(maker maker.c "${SATURN_DISC_SOURCES}/satdisc_iso.c")
 #   target_include_directories(maker PRIVATE "${SATURN_DISC_SOURCES}")
+#
+# The same component gives disc_maker_add, the whole disc maker with its window (#1099; share/janus/maker/README.md).
 #
 # A game's logic built and run on the PC (#27) asks for the host component: saturn_add_host, saturn_host.cmake's:
 #
@@ -53,6 +56,7 @@ if(Janus_FIND_COMPONENTS)
 				"this Janus's host tools weren't installed (cmake --install <tools build> --prefix ${_janus_prefix})")
 			return()
 		endif()
+		include("${_janus_prefix}/share/janus/maker/disc_maker.cmake")
 		set(Janus_disc_FOUND TRUE)
 	endif()
 	if("host" IN_LIST Janus_FIND_COMPONENTS)
@@ -89,3 +93,5 @@ if(NOT SATURN_HOST_TOOLS)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/saturn.cmake")
+# saturn_player_files, the disc maker's list for the Saturn's build (#1099); it comes with the host tools' install.
+include("${_janus_prefix}/share/janus/maker/player_files.cmake" OPTIONAL)

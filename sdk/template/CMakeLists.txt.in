@@ -25,5 +25,6 @@ find_package(Janus 0.1 REQUIRED)
 
 saturn_add_disc(@JANUS_PROJECT@
 	SOURCES main.c
+	LIBRARIES layer2d
 	IP_TITLE "@JANUS_TITLE@"
 )
