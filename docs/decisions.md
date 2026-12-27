@@ -17575,3 +17575,32 @@ other half's read (#348). Both found reading the code, neither seen on a console
 
 - `cmake -P saturn_copy.cmake` with a file of one path a line: batches of names in several commands would still depend on the
   path's length and on the system's limit. The disc's bytes are the same.
+
+### chevoz's window against the pen's In-game menu, Settings and In game frames (cheviman/saturn-chevoz#137, 26-12-2026)
+
+Compared on chevoz ea6a88d0 from pictures of the Settings page and the pause guide drawn without a window (ImGui's null
+backend, rasterized on the CPU); the Controllers mapping columns and the In game bar from the code. The look in the
+real window is nobody's yet, and the pen has no frame for the first-run screen.
+
+Fixed in ea6a88d0:
+- Settings' side bar: names 56 points apart instead of the pen's 44, so ten ran past a 720 window and "B or Esc closes"
+  was cut.
+- Settings, Controllers: "Connected · plugged into port 1 as a ...", as the pen.
+- The pause guide's head: "Paused · frame 41,288 · 14 h 05 played" (the time played was missing).
+- The pause guide's States: "Today 21:40" / "Yesterday 22:15", "Load Quick" and "Save over Quick", X saves, with its
+  hint.
+
+Kept, each with its reason:
+- The In-game menu frame (a 340-point left column): the window has the full-screen pause guide instead, after the
+  decisions of 30-11 and 14-12. Every item of the frame is reachable from it.
+- Its F5/F7 hints are not shown and its L+R+Z quick save on the pad is not built: the chord reaches the game. Sebas's
+  call.
+- Its 3x2 slot grid and the guide's "New" card: the window has 8 fixed slots in a row, and an empty one is the new one.
+- Settings has an "Expansion" section the pen lacks (the cartridge, chevoz#91), GPU backend "Auto" and a "GPU adapter"
+  row (#293), help lines under some rows, and a window size that says "As you left it" by default.
+- The pen's Full screen help says "Alt+Enter, or Start+Select on the pad": no pad chord is built, so it says
+  "Alt+Enter".
+- Controllers' kind is three buttons side by side, not a picker; there is no "hold Back to clear"; there is a "Default
+  mapping" button.
+- The In game frame: the window adds a gear (and, in developer builds, the video viewers) to the bar, and draws the
+  picture edge to edge with the bar over it (#349).
