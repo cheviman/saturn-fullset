@@ -5,9 +5,10 @@ Description:  The test of satasset's models animated by their points and of its 
               sample's eight files as one model against each file converted by itself; a glTF's animation of a node, of
               a morph target and of a sparse one against their points worked out here; the frames, the options and the
               numbers refused.
-Version:      0.1.1
+Version:      0.1.2
 Created:      26-12-2026
-Modified:     26-12-2026 (0.1.1: what a review of the readers found, each with a broken file)
+Modified:     27-12-2026 (0.1.2: a node that turns, widens or mirrors a model with normals, #141)
+              26-12-2026 (0.1.1: what a review of the readers found, each with a broken file)
 Author:       Sebastian Toyos
 
 The reference of a frame is the still model of the same file, which satasset_mesh.py checks byte for byte. By itself:
@@ -527,6 +528,63 @@ def _animation_checks(run, tmp, fails):
 			fails.append(f"--animation {name}: exit {r.returncode}, {r.stderr.strip()!r}, 1 and the name expected")
 
 
+# --- A glTF's node that turns, widens and mirrors a model with normals
+
+SLOPE = ((0.6, 0.0, 0.8), (0.0, 0.6, 0.8), (-0.6, 0.0, 0.8), (0.0, -0.8, 0.6))
+
+
+def _placed_model(node, points, normals, mirrored=False):
+	b = Buffer()
+	model = json.loads(_gltf(node, {"primitives": [{"attributes": {"POSITION": b.add(points, "VEC3"), "NORMAL": b.add(normals, "VEC3")}}]},
+		b, [], []))
+	if mirrored:
+		indices = b.view(bytes((0, 2, 1, 0, 3, 2)))
+		model["bufferViews"] = b.views
+		model["accessors"][model["meshes"][0]["primitives"][0]["indices"]]["bufferView"] = indices
+		model["buffers"] = [{"byteLength": len(b.data), "uri": "data:application/octet-stream;base64," + base64.b64encode(b.data).decode()}]
+	return json.dumps(model)
+
+
+def _far(tmp, one, other, symbol):
+	"""The most two converted models have their points, normals and polygon normals apart by, in 65536ths; None when they have
+	other faces."""
+	a, b = _text(tmp, one), _text(tmp, other)
+	if _polygons(a, symbol) != _polygons(b, symbol):
+		return None
+	most = 0
+	for name in ("points", "normals", "polygon_normals"):
+		x, y = (_array(t, f"{symbol}_{name}", 3) for t in (a, b))
+		if len(x) != len(y):
+			return None
+		most = max([most] + [abs(p - q) for v, w in zip(x, y) for p, q in zip(v, w)])
+	return most
+
+
+def _placed_checks(run, tmp, fails):
+	c, s = math.cos(math.radians(50)), math.sin(math.radians(50))
+	half = math.radians(25)
+	quaternion = [0.0, math.sin(half), 0.0, math.cos(half)]
+	turn = lambda v: (v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c)
+	for name, node, point, normal, mirrored in (
+			("turned", {"rotation": quaternion}, turn, turn, False),
+			("wide", {"rotation": quaternion, "scale": [3, 1, 2]}, lambda v: turn((v[0] * 3, v[1], v[2] * 2)),
+				lambda v: turn((v[0] / 3, v[1], v[2] / 2)), False),
+			("mirrored", {"scale": [-1, 1, 1]}, lambda v: (-v[0], v[1], v[2]), lambda v: (-v[0], v[1], v[2]), True)):
+		_put(tmp, "placed.gltf", _placed_model({"mesh": 0, **node}, SQUARE, SLOPE))
+		_put(tmp, "baked.gltf", _placed_model({"mesh": 0}, [point(v) for v in SQUARE], [normal(v) for v in SLOPE], mirrored))
+		# The control's normals stay as they were before the node
+		_put(tmp, "still.gltf", _placed_model({"mesh": 0}, [point(v) for v in SQUARE], SLOPE, mirrored))
+		runs = [run("mesh", f"{f}.gltf", f"{f}.c", f"{f}.h", "m", "--optimize", "none") for f in ("placed", "baked", "still")]
+		if any(r.returncode for r in runs):
+			fails.append(f"a {name} node: {[r.stderr.strip() for r in runs]}")
+			continue
+		far, control = _far(tmp, "placed.c", "baked.c", "m"), _far(tmp, "still.c", "baked.c", "m")
+		if far is None or far > 2:
+			fails.append(f"a {name} node: {far} 65536ths from the same model with its points and normals placed, 2 at most expected")
+		if control is not None and control <= 2:
+			fails.append(f"a {name} node: the control, its normals as they were, wasn't seen")
+
+
 def check(run, tmp):
 	"""satasset_mesh.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
 	fails = []
@@ -534,6 +592,7 @@ def check(run, tmp):
 	_frames_checks(run, tmp, fails)
 	_refused_checks(run, tmp, fails)
 	_animation_checks(run, tmp, fails)
+	_placed_checks(run, tmp, fails)
 	return fails
 
 

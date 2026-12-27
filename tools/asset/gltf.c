@@ -3,9 +3,10 @@
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from.
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      29-11-2026
- *    Modified:     26-12-2026 (0.4.1: no network share or device is opened, and no memory taken for more elements than the
+ *    Modified:     27-12-2026 (0.4.2: a turned node's normals turn with it, and a mirrored node's faces look out, #141)
+ *                  26-12-2026 (0.4.1: no network share or device is opened, and no memory taken for more elements than the
  *                  file can mean, #1047)
  *                  26-12-2026 (0.4.0: morph targets and animations, by their name and a moment; sparse accessors, #1047)
  *                  24-12-2026 (0.3.0: COLOR_0, #957)
@@ -339,16 +340,24 @@ mat4_from_array(const double *a)
 	return m;
 }
 
-// The inverse transpose of the 3x3 part of m, into out[3][3].
-static void
+// The determinant of the 3x3 part of m: negative when it mirrors.
+static double
+mat3_determinant(const Mat4 *m)
+{
+	return m->m[0] * (m->m[5] * m->m[10] - m->m[6] * m->m[9]) - m->m[1] * (m->m[4] * m->m[10] - m->m[6] * m->m[8])
+		+ m->m[2] * (m->m[4] * m->m[9] - m->m[5] * m->m[8]);
+}
+
+// The inverse transpose of the 3x3 part of m, into out[3][3], a row and then a column. Returns 0, or 1 when it has none.
+static int
 mat3_inverse_transpose(const Mat4 *m, double out[3][3])
 {
 	double a00 = m->m[0], a01 = m->m[1], a02 = m->m[2];
 	double a10 = m->m[4], a11 = m->m[5], a12 = m->m[6];
 	double a20 = m->m[8], a21 = m->m[9], a22 = m->m[10];
-	double det = a00 * (a11 * a22 - a12 * a21) - a01 * (a10 * a22 - a12 * a20) + a02 * (a10 * a21 - a11 * a20);
+	double det = mat3_determinant(m);
 	if (det == 0.0) {
-		return;
+		return 1;
 	}
 	det = 1.0 / det;
 	out[0][0] = (a11 * a22 - a12 * a21) * det;
@@ -360,6 +369,7 @@ mat3_inverse_transpose(const Mat4 *m, double out[3][3])
 	out[2][0] = (a10 * a21 - a11 * a20) * det;
 	out[2][1] = (a01 * a20 - a00 * a21) * det;
 	out[2][2] = (a00 * a11 - a01 * a10) * det;
+	return 0;
 }
 
 // A buffer: its data (independently allocated) and total length.
@@ -871,16 +881,9 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 
 						// The inverse transpose of the world's 3x3, for normals.
 						double nmat[3][3] = {{0.0}};
-						if (has_normal) {
-							double a00 = world.m[0], a01 = world.m[1], a02 = world.m[2];
-							double a10 = world.m[4], a11 = world.m[5], a12 = world.m[6];
-							double a20 = world.m[8], a21 = world.m[9], a22 = world.m[10];
-							double det = a00 * (a11 * a22 - a12 * a21) - a01 * (a10 * a22 - a12 * a20) + a02 * (a10 * a21 - a11 * a20);
-							if (det == 0.0) {
-								morph_free(&morph);
-								return fail(s->path, "primitive %d: world matrix 3x3 has zero determinant", p);
-							}
-							mat3_inverse_transpose(&world, nmat);
+						if (has_normal && mat3_inverse_transpose(&world, nmat)) {
+							morph_free(&morph);
+							return fail(s->path, "primitive %d: world matrix 3x3 has zero determinant", p);
 						}
 
 						// Grow the triangle array. Many primitives can name one accessor, so the file's size doesn't bound it.
@@ -906,6 +909,7 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 						for (int t = 0; t < tri_count; t++) {
 							GltfTriangle *tri = &s->out->triangles[s->out->triangle_count + t];
 							tri->material = mat_index;
+							int mirrored = mat3_determinant(&world) < 0.0;
 							for (int c = 0; c < 3; c++) {
 								int idx;
 								if (idx_acc_idx >= 0) {
@@ -955,14 +959,20 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 									return fail(s->path, "primitive %d: cannot read normal", p);
 									}
 									morph_add(&morph, 1, idx, nrm);
-									tri->corners[c].normal[0] = nmat[0][0] * nrm[0] + nmat[1][0] * nrm[1] + nmat[2][0] * nrm[2];
-									tri->corners[c].normal[1] = nmat[0][1] * nrm[0] + nmat[1][1] * nrm[1] + nmat[2][1] * nrm[2];
-									tri->corners[c].normal[2] = nmat[0][2] * nrm[0] + nmat[1][2] * nrm[1] + nmat[2][2] * nrm[2];
+									for (int k = 0; k < 3; k++) {
+										tri->corners[c].normal[k] = nmat[k][0] * nrm[0] + nmat[k][1] * nrm[1] + nmat[k][2] * nrm[2];
+									}
 								} else {
 									tri->corners[c].normal[0] = 0.0;
 									tri->corners[c].normal[1] = 0.0;
 									tri->corners[c].normal[2] = 0.0;
 								}
+							}
+							// A mirrored triangle's front face goes clockwise (glTF 2.0 specification, Meshes).
+							if (mirrored) {
+								GltfCorner second = tri->corners[1];
+								tri->corners[1] = tri->corners[2];
+								tri->corners[2] = second;
 							}
 						}
 						morph_free(&morph);
