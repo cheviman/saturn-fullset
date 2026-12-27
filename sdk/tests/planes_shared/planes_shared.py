@@ -5,10 +5,11 @@
 #               controls: the same set with nothing shared must stop on plane_banks_set's assert, and the frame with
 #               NBG1's character reads left out must fail. Then the 2D layer's planes over one tile set (#1067): the
 #               same scene and one whose set ends in the middle of a bank, by the same checks and with the tiles in
-#               VRAM once; and two that must stop on an assert, a set each and a set shared with a later plane.
-# Version:      0.2.0
+#               VRAM once; and two that must stop on an assert, a set each and a set shared with a later plane. Then the
+#               same scene as two of libgame2d's tile maps (#1074), and two maps with a set each, which must stop.
+# Version:      0.3.0
 # Created:      26-12-2026
-# Modified:     26-12-2026 (0.2.0: the 2D layer's planes, #1067)
+# Modified:     26-12-2026 (0.3.0: libgame2d's maps, #1074; 0.2.0: the 2D layer's planes, #1067)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -37,6 +38,8 @@ LATER_SAYS = "plane: a tile set shared with no earlier plane that has one of its
 # (scroll_plane.h).
 LAYER_KEPT = (0, 0, 0, 0x4000)
 LAYER_ROUND = 0x4000
+# The bank libgame2d has its maps' names in, with timings for the CPU (tile_map.c's NAMES_BANK).
+GAME_NAMES = 3
 
 
 def code(scene, t, x, y):
@@ -55,12 +58,13 @@ def frame(scene, tiles):
 	return [[dot(x, y) for x in range(WIDTH)] for y in range(HEIGHT)]
 
 
-def cycles(sizes, regs, kept=(0, 0, 0, 0)):
+def cycles(sizes, regs, kept=(0, 0, 0, 0), names=None):
 	"""The cycle patterns against plane_banks.py's rules, with the data in the plan's banks: (the faults, the characters'
-	bank). sizes: the bytes of characters NBG0 and NBG1 read."""
-	sc = plane_banks.screens([plane_banks.screen(colours=256, pn_size=PAGE_BYTES, cg_size=sizes[0]),
-		plane_banks.screen(colours=256, pn_size=PAGE_BYTES, cg_size=sizes[1], cg_shared=0), plane_banks.OFF,
-		plane_banks.OFF], reserved=kept)
+	bank). sizes: the bytes of characters NBG0 and NBG1 read. names: the bank of both planes' names, which the CPU
+	writes in the display, or None for the plan's."""
+	sc = plane_banks.screens([plane_banks.screen(colours=256, pn_size=PAGE_BYTES, cg_size=sizes[0], pn_bank=names),
+		plane_banks.screen(colours=256, pn_size=PAGE_BYTES, cg_size=sizes[1], pn_bank=names, cg_shared=0),
+		plane_banks.OFF, plane_banks.OFF], reserved=kept, cpu_banks=() if names is None else (names,))
 	words = [int.from_bytes(regs[CYCP + 4 * b:CYCP + 4 * b + 4], "big") for b in range(plane_banks.BANKS)]
 	plan = plane_banks.plan_for(sc)
 	print("cycle patterns %s, the characters in %s, the names in %s" % (" ".join("%08X" % w for w in words),
@@ -95,12 +99,12 @@ def run(args, scene, name, out, tiles=None):
 	return lines, text, dump["vdp2-regs"], dump["vdp2-vram"]
 
 
-def layer(args, scene, name, out, tiles):
-	"""A disc of layer.c that shows its planes, each over that many tiles. Whether it failed."""
+def layer(args, scene, name, out, tiles, names=None):
+	"""A disc of layer.c or game.c that shows its planes, each over that many tiles. Whether it failed."""
 	lines, _, regs, vram = run(args, scene, name, out / name, tiles)
 	sizes = [n * TILE_BYTES for n in tiles]
 	sizes = [n if n <= plane_banks.BANK_SIZE else -(-n // LAYER_ROUND) * LAYER_ROUND for n in sizes]
-	faults, bank = cycles(sizes, regs, LAYER_KEPT)
+	faults, bank = cycles(sizes, regs, LAYER_KEPT, names)
 	faults = ["the cycle patterns: " + fault for fault in faults] + tiles_once(scene, tiles[0], vram, bank)
 	for fault in faults:
 		print("FAIL %s: %s" % (name, fault))
@@ -151,7 +155,9 @@ def main(argv):
 		lambda: layer(args, scene, "planes_shared_layer", out, (scene["TILES"],) * 2),
 		lambda: layer(args, scene, "planes_shared_layer_tail", out, (scene["TAIL_TILES"], scene["TAIL_TILES_NBG1"])),
 		lambda: stops(args, scene, "planes_shared_layer_apart", out, APART_SAYS),
-		lambda: stops(args, scene, "planes_shared_layer_later", out, LATER_SAYS))
+		lambda: stops(args, scene, "planes_shared_layer_later", out, LATER_SAYS),
+		lambda: layer(args, scene, "planes_shared_game", out, (scene["TILES"],) * 2, GAME_NAMES),
+		lambda: stops(args, scene, "planes_shared_game_apart", out, APART_SAYS))
 	bad = sum(pieces.run("planes_shared discs", discs, lambda disc: disc(), args.jobs))
 
 	print("planes_shared: %s" % ("failed" if bad else "passed"))

@@ -581,7 +581,9 @@ come on top of this (the SDK milestone's issues).
    in no bank; the other leaves NBG1's character reads out, and its frame must fail. Then the same two planes through the
    2D layer (`plane_layer_set`, #1067), NBG1's saying that its tiles are NBG0's: the frame, the reads and the tile set in
    VRAM once, with that set and with one that ends in the middle of a bank, where the planes' names go after it. The same
-   planes with a set each, and a set shared with a later plane, must stop on their asserts:
+   planes with a set each, and a set shared with a later plane, must stop on their asserts. And the scene as two of
+   libgame2d's tile maps whose assets name the same tiles (`loadTileMap`, #1074), by the same checks; with the second
+   map's at another address, the load must stop on the assert:
 
    ```
    py sdk/tests/planes_shared/planes_shared.py build/sdk/tests/planes_shared
