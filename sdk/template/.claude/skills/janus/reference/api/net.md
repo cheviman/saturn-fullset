@@ -20,6 +20,7 @@ the reference** for using it. The library's `README.md` has its memory, its cost
 - `net_sci_close()`, `net_sci_rate_get()`, `net_sci_counts_get(counts)` — gives it back; its real rate; the characters it lost.
 - `net_link_open(config)` — two machines over a line of bytes, an IP address each; it comes up later, in `net_poll()`.
 - `net_link_up()`, `net_link_end_get()`, `net_link_close()`, `net_link_counts_get(counts)` — whether the other end answers; which end this is; frames sent, received and damaged.
+- `net_ppp_open(config)`, `net_ppp_close()`, `net_ppp_state_get()` — PPP over a line whose modem has already called; Janus has no modem driver yet, and it has run on a PC only.
 - `NET_LINK_ADDRESS_FIRST`, `NET_LINK_ADDRESS_SECOND`, `NET_ADDRESS(a, b, c, d)` — 10.0.0.1, 10.0.0.2, and any other, in the machine's order (`htonl`).
 
 ## POSIX

@@ -153,4 +153,5 @@ the old history.
 MIT. See [`LICENSE`](LICENSE). The emulator in the `emu/` submodule is a project of its own,
 [saturn-chevoz](https://github.com/cheviman/saturn-chevoz), under its own licence (GPL v2 or later).
 The SDK's samples' and tests' assets are CC0 ([`LICENSES/CC0-1.0.txt`](LICENSES/CC0-1.0.txt)), each listed with
-where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md).
+where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md). libnet carries lwIP, under the 3-clause BSD licence
+([`sdk/janus/libnet/lwip/COPYING`](sdk/janus/libnet/lwip/COPYING)): a program built with it gives that notice.
