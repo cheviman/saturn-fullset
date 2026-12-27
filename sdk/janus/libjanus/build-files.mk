@@ -75,6 +75,12 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	kernel/input/input.c
 
+LIB_SRCS+= \
+	kernel/link/pc_link.c \
+	kernel/link/pc_link_core.c \
+	kernel/link/pc_link_jump.sx \
+	kernel/link/pc_link_run.c
+
 # start.c: the description of Janus's own start, a member of its own so that a program's or libsgl's description
 # takes its place (#583)
 LIB_SRCS+= \
@@ -368,6 +374,9 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./kernel/input/:input.h:janus/
+
+INSTALL_HEADER_FILES+= \
+	./kernel/link/:pc_link.h:janus/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/mm/:arena.h:janus/mm/ \

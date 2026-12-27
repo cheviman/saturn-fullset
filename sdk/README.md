@@ -19,7 +19,7 @@ come on top of this (the SDK milestone's issues).
 | `samples/` | the samples, each one with its page (its `README.md`; [the list](docs/MANUAL.md#the-samples)) and the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `pc_link/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -150,6 +150,13 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/framecheck.py build/sdk/samples/asset/asset.cue sdk/samples/asset/expected.json
    py sdk/tests/asset_rebuild.py <installed Janus>
+   ```
+
+   The reload sample (#28) shows the same picture, which `janus reload` changes while it runs: its frame is the asset
+   sample's.
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/reload/reload.cue sdk/samples/asset/expected.json
    ```
 
    The tiles sample (#129) shows two pictures cut into tile sets and their maps, one of 8x8 16-colour
@@ -2066,7 +2073,7 @@ python3 sdk/tests/host.py --host-tools build/tools --sdk build/sdk --control
 ```
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
-layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
+layer, libcodec, the sound decoder, libmeter, the performance meter, libtask, a frame's task list, and libnet, sockets and the link cable, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders
 ([`janus/libtga`](janus/libtga/README.md), [`janus/libfiber`](janus/libfiber/README.md),
 [`janus/libmenu`](janus/libmenu/README.md)), each with its sample:
@@ -3400,6 +3407,37 @@ relative to itself, which SAROO's cue reader takes).
 python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
 ```
 
+### A PC on the serial line
+
+`pc_link.h` (#1076) is a server for a PC on the other end of the master's SCI: the PC reads and writes memory and runs a
+program, with ssshell or anything else over libssusb. `samples/pc_link` is a disc that only waits for it.
+[`../docs/pc-link.md`](../docs/pc-link.md) is the protocol, the rates with their error, and what may be written. The log
+and stdout aren't sent while the server is open.
+
+With it, an asset changes on a program that is running (#28): `saturn_add_asset(... RELOAD)` makes its data writable,
+`pc_link_assets_set()` registers it, and `pc_link_asset_changed()` tells the program to put it in VRAM again
+(`samples/reload`). On the PC, in the project's folder:
+
+```
+janus reload --port COM5 --speed 52488
+```
+
+It watches the assets' files, and sends each one that changes. An asset whose size or layout is another, or that the
+program doesn't register, isn't sent, and it says why. For the emulator, `--port tcp:<port>`, the one `--sci-port` says.
+
+[`tests/pc_link`](tests/pc_link) runs the server on the PC, with every fault of the line, and breaks it one rule at a time.
+The other two are the PC's side against the emulator (saturn-chevoz#348's `--sci-port`), and
+`tools/tests/reload_test.py` is `janus reload` with no emulator. **No run on a console yet** (#92 is the cable):
+
+```
+cmake -S sdk/tests/pc_link -B build/pc_link
+cmake --build build/pc_link --config Release
+ctest --test-dir build/pc_link -C Release --output-on-failure
+py sdk/tests/pc_link_disc.py build/sdk
+py sdk/tests/pc_link_disc.py build/sdk --rates
+py sdk/tests/reload_disc.py build/sdk --janus build/tools/janus
+```
+
 ### What the SCI sends
 
 The native emulator writes every character the SH-2s' serial port (SCI) sends: `chevoz_headless
@@ -4635,6 +4673,29 @@ run stops at a task that closed itself:
 ```
 python3 sdk/tests/task_list.py build/sdk
 ```
+
+### Sockets, the link cable and rollback
+
+libnet (`LIBRARIES net`, #47) is POSIX's sockets on the Saturn: `<sys/socket.h>`, `<netdb.h>`, `poll` and the rest, over lwIP,
+between two consoles joined by the link cable or inside one. [`samples/net_echo`](samples/net_echo)'s `echo.c` is a client and a
+server that a PC builds as they are, and [`samples/net_pong`](samples/net_pong) a Pong of two consoles that plays each frame at once and
+goes back when it guessed the other player's buttons wrong ([`net/rollback.h`](janus/libnet/rollback.h)). The library's guide, with what it
+costs and what isn't POSIX, is [`janus/libnet/README.md`](janus/libnet/README.md). **It has not run on a console yet.**
+
+[`tests/net`](tests/net) and [`tests/rollback`](tests/rollback) are built and run by the PC's own compiler, each with its controls.
+[`tests/net_disc.py`](tests/net_disc.py) runs the discs on the native emulator, two of them joined by their SCIs, and needs its
+`--sci-link` (cheviman/saturn-chevoz#348):
+
+```
+cmake -S sdk/tests/net -B build/net
+cmake --build build/net --config Release
+ctest --test-dir build/net -C Release --output-on-failure
+python3 sdk/tests/net_disc.py build/sdk --alone
+python3 sdk/tests/net_disc.py build/sdk
+python3 sdk/tests/net_disc.py build/sdk --rate-apart
+```
+
+`--rate-apart` is the control: the two machines at two rates, whose link must not come up.
 
 ### The C library, and each SH-2's thread-local storage
 
@@ -6764,6 +6825,9 @@ python3 sdk/tests/assets_cc0.py --control
 Janus starts from [libyaul](https://github.com/yaul-org/libyaul), by Israel Jacquez and its
 contributors, under the MIT license, and its toolchain from
 [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts).
+
+libnet carries [lwIP](https://savannah.nongnu.org/projects/lwip/), by Adam Dunkels, the Swedish Institute of Computer Science and
+its contributors, under the 3-clause BSD licence ([`janus/libnet/lwip/COPYING`](janus/libnet/lwip/COPYING)).
 
 [sh4zam](https://github.com/gyrovorbis/sh4zam), Falco Girgis's math and memory library for the Dreamcast's SH-4 (MIT
 license), is where the search for cycles that began with Janus's `memcpy` (#926) comes from: its benchmarks

@@ -3,10 +3,12 @@ Name:         satasset_disc.py
 Description:  satasset_test.py's checks of --disc (#913): a source converted into C and into a file for the disc gives the
               same bytes, each array where the header says it is, and the same sizes and counts in both headers; the
               formats --disc refuses. The C's numbers are read here and put high byte first, as the SH-2 has them. The
-              mesh, whose C names libmic3d's types, is sdk/tests/asset_disc.py's, which has the compiler.
-Version:      0.1.0
+              mesh, whose C names libmic3d's types, is sdk/tests/asset_disc.py's, which has the compiler. And of
+              --reload (#28): the C's arrays without their const, the bytes --disc gives beside them, where each part goes,
+              and a layout that is a CRC-32 of the header, the same for another picture of the same sizes.
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     27-12-2026 (0.2.0: --reload and the layout, #28)
 Author:       Sebastian Toyos
 """
 
@@ -14,8 +16,9 @@ import json
 import os
 import re
 import wave
+import zlib
 
-ARRAY = re.compile(r"^const uint(8|16|32)_t (\w+)\[.*?\] __attribute__\(\(aligned\(4\)\)\) = \{\n(.*?)^\};", re.M | re.S)
+ARRAY = re.compile(r"^(?:const )?uint(8|16|32)_t (\w+)\[.*?\] __attribute__\(\(aligned\(4\)\)\) = \{\n(.*?)^\};", re.M | re.S)
 DEFINE = re.compile(r"^#define (\w+) (\S+)$", re.M)
 SYMBOL = "thing"
 UPPER = "THING"
@@ -27,9 +30,24 @@ def _arrays(text):
 		for bits, name, body in ARRAY.findall(text)}
 
 
+LAYOUT = re.compile(r"^/\* A CRC-32 of the rest of this file: .*\n#define THING_LAYOUT 0x([0-9A-F]{8})u\n\n", re.M)
+
+
+def _layout(header):
+	"""(the header without its layout, the layout, whether it is the CRC-32 of the rest)."""
+	found = LAYOUT.search(header)
+	if not found:
+		return header, None, False
+	rest = header[:found.start()] + header[found.end():]
+	return rest, int(found[1], 16), zlib.crc32(rest.encode()) == int(found[1], 16)
+
+
 def _differences(arrays, linked, header, data):
 	"""What a file for the disc and its header have wrong against the C's arrays and its header."""
 	wrong = []
+	header, _, right = _layout(header)
+	if not right:
+		wrong.append("the layout isn't the header's CRC-32")
 	got = dict(DEFINE.findall(header))
 	end = 0
 	for name, want in arrays.items():
@@ -103,4 +121,51 @@ def check(run, tmp, write_png):
 		r = run("--disc", *args)
 		if r.returncode != 2 or "--disc" not in r.stderr:
 			fails.append(f"--disc {args[0]}: exit {r.returncode}, {r.stderr.strip()!r}, 2 and a word of --disc expected")
+	return fails + _reload(run, path, files, cases, write_png)
+
+
+def _reload(run, path, files, cases, write_png):
+	"""--reload's (#28)."""
+	fails = []
+
+	def text(name):
+		with open(path(name), encoding="utf-8") as f:
+			return f.read()
+
+	def data(name):
+		with open(path(name), "rb") as f:
+			return f.read()
+
+	for what, args in cases:
+		if args[0] == "pcm":
+			if run("--reload", *args).returncode != 2:
+				fails.append(f"--reload takes {what}")
+			continue
+		if run("--disc", *args).returncode:
+			fails.append(f"{what} --disc for --reload")
+			continue
+		want = data(files[0])
+		r = run("--reload", *args)
+		if r.returncode:
+			fails.append(f"{what} --reload: exit {r.returncode}: {r.stderr.strip()}")
+			continue
+		source, header = text(files[0]), text(files[1])
+		arrays = _arrays(source)
+		size = len(want)
+		table = f'const pc_link_asset_t {SYMBOL}_reload = {{ "{SYMBOL}", {UPPER}_LAYOUT, {size}, {SYMBOL}_parts, {len(arrays)} }};'
+		parts = "".join(f"\t{{ {name}, sizeof({name}) }},\n" for name in arrays)
+		if data(SYMBOL + ".bin") != want:
+			fails.append(f"{what} --reload: its bytes aren't --disc's")
+		if not arrays or "const uint" in source + header or table not in source or "{\n" + parts + "};" not in source:
+			fails.append(f"{what} --reload: the C isn't its arrays, not const, and where each part goes")
+		if not _layout(header)[2] or f"extern const pc_link_asset_t {SYMBOL}_reload;" not in header:
+			fails.append(f"{what} --reload: its header's layout or its {SYMBOL}_reload")
+	# Another picture of the same sizes has the layout, and one of other sizes has not.
+	layouts = []
+	for width, blue in ((32, 0), (32, 128), (40, 0)):
+		write_png(path("again.png"), [[(x * 4, y * 8, blue, 255) for x in range(width)] for y in range(24)])
+		run("--reload", "rgb555", "again.png", *files)
+		layouts.append((_layout(text(files[1]))[1], data(SYMBOL + ".bin")))
+	if layouts[0][0] != layouts[1][0] or layouts[0][1] == layouts[1][1] or layouts[0][0] == layouts[2][0]:
+		fails.append(f"the layouts of two pictures of a size and one of another: {[hex(l[0] or 0) for l in layouts]}")
 	return fails

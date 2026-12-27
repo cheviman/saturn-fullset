@@ -144,6 +144,7 @@ CTEST_ROOTS = "sdk/tests,tools/tests"
 FRAMES = [
 	("hello", "hello/expected.json", []),
 	("asset", "asset/expected.json", []),
+	("reload", "asset/expected.json", []),	# the same picture, in the same place
 	("tiles", "tiles/expected.json", []),
 	("palette", "palette/expected.json", []),
 	("tga", "tga/expected.json", []),

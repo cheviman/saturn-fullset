@@ -571,7 +571,7 @@ extern void render_levels_xform(const mesh_levels_t *levels,
  *
  * @param frames The model; must not be NULL.
  * @param frame Which frame, under its count.
- * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
+ * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
  * @param mesh What render_mesh_xform takes; must not be NULL.
  *
  * ### Example
@@ -597,7 +597,7 @@ extern void mesh_frame_make(const mesh_frames_t *frames, uint32_t frame,
  * @param from The first frame, under its count.
  * @param to The second, under its count: from + 1, or 0 after the last one of a loop.
  * @param part How far from from to to, FIX16_ZERO to FIX16_ONE.
- * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
+ * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
  * @param mesh What render_mesh_xform takes; must not be NULL.
  *
  * ### Example
@@ -621,7 +621,7 @@ extern void mesh_between_make(const mesh_frames_t *frames, uint32_t from,
  *
  * @param frames The model; must not be NULL.
  * @param frame Which frame, under its count.
- * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns, so
+ * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): free again when the call returns, so
  * every animated model of a scene can use the same.
  * @param world_matrix The model's world transformation matrix; must not be NULL.
  *
@@ -694,7 +694,7 @@ extern void render_fixed_xform(const mesh_t *mesh, const mesh_fixed_t *fixed,
  * @param frames The model; must not be NULL.
  * @param fixed Its lists, one a frame; must not be NULL.
  * @param frame Which frame, under its count.
- * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns.
+ * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): free again when the call returns.
  * @param world_matrix The model's world transformation matrix; must not be NULL.
  *
  * ### Example
@@ -722,7 +722,7 @@ extern void render_frame_fixed_xform(const mesh_frames_t *frames,
  * @param from The first frame, under its count.
  * @param to The second, under its count: from + 1, or 0 after the last one of a loop.
  * @param part How far from from to to, FIX16_ZERO to FIX16_ONE.
- * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns.
+ * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): free again when the call returns.
  * @param world_matrix The model's world transformation matrix; must not be NULL.
  *
  * ### Example

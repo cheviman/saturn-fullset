@@ -118,7 +118,7 @@ add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 # janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
 # reads the PNGs, cJSON expected.json.
 # Its updater (#43) downloads and unpacks with the package's cmake, and checks with its own SHA-256.
-add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/release.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/reload.c janus/port.c janus/release.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
 # janus --version names the SDK it came with besides its own version (#737): the version in sdk/CMakeLists.txt's
 # project(janus VERSION ...), the line tools/package/package.py names the package by, so the two can't disagree.
@@ -130,7 +130,10 @@ endif()
 set(JANUS_SDK_VERSION "${CMAKE_MATCH_1}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JANUS_SDK_LISTS}")
 target_compile_definitions(janus PRIVATE "JANUS_SDK_VERSION=\"${JANUS_SDK_VERSION}\"")
-if(NOT WIN32)
+if(WIN32)
+	# janus reload's tcp:<port>, the emulator's serial port (#28).
+	target_link_libraries(janus PRIVATE ws2_32)
+else()
 	# stb_image's pow(), as for satasset.
 	target_link_libraries(janus PRIVATE m)
 endif()
