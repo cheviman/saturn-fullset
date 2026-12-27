@@ -3,10 +3,12 @@
  *    Description:  A feed's samples written by the CPU and by the SCU's DMA (#1070). Each case plays the same sound, a
  *                  piece at a time, reads the ring back from sound RAM and leaves its hash, how many samples the DMA wrote
  *                  and, for the timed ones, what the master had left of each field with the field's VDP1 and VDP2 uploads
- *                  going on. sdk/tests/feed_dma.py works out what each must be.
- *    Version:      0.1.0
+ *                  going on. sdk/tests/feed_dma.py works out what each must be. On a console, where nothing reads the
+ *                  record, the page at the end is what there is to see: each case's blocks against the sound's.
+ *    Version:      0.2.0
  *    Created:      26-12-2026
  *    Modified:     26-12-2026
+ *                  27-12-2026 (0.2.0: the page at the end)
  *    Author:       Sebastian Toyos
  */
 
@@ -20,7 +22,7 @@
 // Free VRAM for the program's own transfer on level 0, and for the field's upload.
 #define VRAM_BUSY		VDP2_VRAM_ADDR(0, 0x00000)
 #define VRAM_FIELD		VDP2_VRAM_ADDR(2, 0x00000)
-#define BACK_SCREEN_ADDR	VDP2_VRAM_ADDR(3, 0x01FFFE)
+#define BACK_SCREEN_ADDR	(0x25E00000UL + FD_BACK_SCREEN_OFFSET)
 
 #define SOUND_RAM_BASE		0x25A00000UL
 #define BLOCK			SCSP_SOUND_RING_BLOCK
@@ -377,6 +379,79 @@ _list_make(void)
 	vdp1_cmdt_end_set(&_cmdts[FD_VDP1_TABLES - 1]);
 }
 
+// Whether what the case read back from sound RAM is the sound: its blocks' hash, and the sample at LEA. A stop reads none.
+static bool
+_case_right(const volatile uint32_t *words)
+{
+	const uint32_t how = words[FD_C_HOW];
+	const uint32_t longs = words[FD_C_SEEN] * BLOCK_WORDS;
+
+	if (words[FD_C_FAILED] != 0 || words[FD_C_MISSED] != 0 || words[FD_C_UNDERRUNS] != 0) {
+		return false;
+	}
+	if (how == FD_HOW_NONE || how == FD_HOW_STOP) {
+		return true;
+	}
+	if (longs == 0) {
+		return false;
+	}
+	for (uint32_t c = 0; c < words[FD_C_CHANNELS]; c++) {
+		const uint32_t shift = (how == FD_HOW_ODD || (how == FD_HOW_RIGHT_ODD && c == 1)) ? 1 : 0;
+		uint32_t hash = FD_FNV_OFFSET;
+
+		for (uint32_t i = 0; i < longs; i++) {
+			const uint32_t at = (i * 2) % FD_SOURCE + shift;
+			const uint32_t value = ((uint32_t)(uint16_t)_source[c][at] << 16) | (uint16_t)_source[c][at + 1];
+
+			hash = (hash ^ value) * FD_FNV_PRIME;
+		}
+		if (hash != words[FD_C_HASH + c] || words[FD_C_LEA + c] != (uint16_t)_source[c][shift]) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// After the last case, so that no measurement has the text's writes in it.
+static void
+_page(void)
+{
+	static const char * const hows[] = {
+		"plain", "busy", "handlr", "lwram", "rodd", "odd", "stop", "none", "timed", "after"
+	};
+	uint32_t wrong = 0;
+
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+	_field();
+
+	dbgio_printf("\x1b[2J\x1b[1;1Hfeed_dma 0.2.0 (#1070)  bare field %lu\n\n", (unsigned long)RECORD[FD_W_BARE]);
+	dbgio_printf("ch by  piece how        dma s idle   us\n");
+	for (uint32_t i = 0; i < CASES; i++) {
+		const volatile uint32_t * const words = &RECORD[FD_W_CASE + i * FD_CASE_WORDS];
+		const uint32_t fields = words[FD_C_FIELDS];
+		const bool right = _case_right(words);
+
+		wrong += right ? 0 : 1;
+		dbgio_printf("%lu %s %5lu %-6s %s %6lu", (unsigned long)words[FD_C_CHANNELS], (words[FD_C_DMA] != 0) ? "dma" : "cpu",
+			(unsigned long)words[FD_C_PIECE], hows[words[FD_C_HOW]], right ? "ok" : "NO",
+			(unsigned long)words[FD_C_DMA_SAMPLES]);
+		if (fields != 0) {
+			// The rounds of the idle loop left in a field, and the microseconds of a write.
+			dbgio_printf(" %5lu %4lu", (unsigned long)(words[FD_C_ROUNDS] / fields),
+				(unsigned long)(words[FD_C_WRITE_US] / FD_FIELDS));
+		}
+		if (words[FD_C_FAILED] != 0) {
+			dbgio_printf(" l.%lu", (unsigned long)words[FD_C_FAILED]);
+		}
+		dbgio_printf("\n");
+	}
+	dbgio_printf("\nwrong %lu of %lu  complete!", (unsigned long)wrong, (unsigned long)CASES);
+	dbgio_flush();
+	vdp2_scrn_back_color_set(BACK_SCREEN_ADDR, (rgb1555_t){ .raw = (wrong == 0) ? FD_BACK_RIGHT : FD_BACK_WRONG });
+}
+
 void
 user_init(void)
 {
@@ -411,6 +486,7 @@ main(void)
 		record[FD_W_CASES] = i + 1;
 	}
 	record[FD_W_DONE] = FD_DONE;
+	_page();
 	while (true) {
 		_field();
 	}

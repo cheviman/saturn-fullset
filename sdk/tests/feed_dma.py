@@ -4,9 +4,10 @@ Name:         feed_dma.py
 Description:  Builds sdk/tests/feed_dma, runs its disc in the native emulator and checks a feed's samples written by the
               SCU's DMA against the CPU's (#1070): the same bytes in the ring, the DMA where it can be and the CPU where
               it can't, and what the master has left of a field with each.
-Version:      0.1.0
+Version:      0.1.1
 Created:      26-12-2026
 Modified:     26-12-2026
+              27-12-2026 (0.1.1: the disc's own page, for a console, must agree)
 Author:       Sebastian Toyos
 
 The reference is worked out here: the sound is an LCG's samples, the disc reads the ring's blocks back from sound RAM and
@@ -41,8 +42,8 @@ import buildlog
 import buildtree
 import framecheck
 
-# The disc's program starts by frame 860 and is done by frame 3,400 or so.
-FRAMES = 4200
+# The disc's program starts by frame 860 and is done, its page too, by frame 4,200 or so.
+FRAMES = 5000
 BLOCK = 4096
 TABLE = 8
 RUN_MIN = 64
@@ -272,6 +273,12 @@ def main():
 		if fails:
 			failed.add((words[h["C_HOW"]], words[h["C_PIECE"]]))
 	times_print(h, cases, word(h["W_BARE"]))
+	# The disc's own judgement, which is all a console shows: the back screen's green or red. The control "always" hangs in
+	# the last case and draws none.
+	back = int.from_bytes(vram[h["BACK_SCREEN_OFFSET"]:][:2], "big")
+	if word(h["W_DONE"]) == h["DONE"] and back != h["BACK_WRONG" if bad else "BACK_RIGHT"]:
+		print(f"FAIL the disc's page: its back screen is {back:04X} with {bad} cases wrong here")
+		return 1
 	if args.control:
 		missed = [name for name in CONTROL_FAILS[args.control] if (h[name], h["PIECE"]) not in failed]
 		print(f"feed_dma: the control {args.control} " + (f"passed {', '.join(missed)}: FAIL" if missed else

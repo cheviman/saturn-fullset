@@ -2,9 +2,10 @@
  *    Name:         feed_dma_test.h
  *    Description:  The numbers of the test of a feed's samples by the SCU's DMA (#1070): the cases and the record the disc
  *                  leaves in VDP2 VRAM for sdk/tests/feed_dma.py. Only numbers: the script reads it too.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
  *    Modified:     26-12-2026
+ *                  27-12-2026 (0.2.0: the record out of the bank dbgio writes)
  *    Author:       Sebastian Toyos
  */
 
@@ -46,9 +47,14 @@
 #define FD_VDP1_TABLES		256
 #define FD_VDP2_BYTES		8192
 
-// The record, 32-bit words from here in VDP2 VRAM.
-#define FD_RECORD_OFFSET	0x60000
+// The record, 32-bit words from here in VDP2 VRAM: bank A1, past the field's upload. dbgio's text is in B1
+// (kernel/dbgio/dbgio.h).
+#define FD_RECORD_OFFSET	0x50000
 #define FD_MAGIC		0x46444D41UL
+// The back screen's one colour, in A1's last word: green when every case is right by the disc's own page, red when not.
+#define FD_BACK_SCREEN_OFFSET	0x5FFFE
+#define FD_BACK_RIGHT		0xA100
+#define FD_BACK_WRONG		0x8010
 #define FD_DONE			0x444F4E45UL
 #define FD_W_MAGIC		0
 #define FD_W_DONE		1
