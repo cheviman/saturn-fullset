@@ -330,6 +330,8 @@ def protocol(server, program, sample):
 	server.send(b"\x07" + message[1:100])
 	said = server.drain(6.0)
 	check(said == b"", "a command there isn't has no answer", said.hex())
+	# 6 seconds of a loaded PC may be less than the 2 of its own the server wants before another command.
+	server.ready()
 	check(server.upload(VRAM, data) == OK, "and the next command is done")
 
 	check(server.upload(PROGRAM, data) == ADDRESS, "a block over the running program is refused")
