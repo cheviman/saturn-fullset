@@ -17760,3 +17760,16 @@ other half's read (#348). Both found reading the code, neither seen on a console
 
 - `cmake -P saturn_copy.cmake` with a file of one path a line: batches of names in several commands would still depend on the
   path's length and on the system's limit. The disc's bytes are the same.
+
+### CD audio goes on from inside a track, with two plays (#1092, 27-12-2026)
+
+- `cd_block_cdda_place_get()` takes the track and FAD of the CD block's status report; `cd_block_cdda_place_play()` plays
+  from there to the track's end; `cd_block_cdda_place_repeat()` has the whole track repeat after it.
+- One Play Disc can't do both. A range repeats from its own start, so one from the place would come back to the place, and
+  a start by FAD with an end by track is rejected (`spec/sgl/cd.md`). The second play is by track, with bit 7 of the mode,
+  which leaves the pickup where it is and changes only the range and the repeat count.
+- That holds only while the drive plays: during the seek, the second play would send the pickup to the track's start. So
+  the program calls `cd_block_cdda_place_repeat()` each frame until it isn't `CD_BLOCK_CDDA_WAIT`; the library doesn't block
+  for the seek.
+- //? Bit 7 is the emulator's and Mednafen's, not measured on the console. A CD block that ignored it would play the track
+  from its start, which is what a program got before.

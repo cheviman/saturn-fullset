@@ -4,26 +4,30 @@
  *                  the CD-DA commands (level, play, pause, stop, a data read) at given frames, and records
  *                  what they returned and the CD block's status and FAD after each and on every frame, in
  *                  VDP2 VRAM, for sdk/tests/cdda.py.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     24-12-2026 (0.3.0: the field each loop frame starts in, #1032); 27-11-2026
+ *    Modified:     27-12-2026 (0.4.0: the track taken up where a read left it, #1092);
+ *                  24-12-2026 (0.3.0: the field each loop frame starts in, #1032); 27-11-2026
  *    Author:       Sebastian Toyos
  *
- *    Built seven times (CMakeLists.txt), CDDA_TEST 1 to 7: 1 plays the audio track once; 2 plays it with
+ *    Built ten times (CMakeLists.txt), CDDA_TEST 1 to 10: 1 plays the audio track once; 2 plays it with
  *    one repeat and takes the level a step down during the first pass; 3 plays, pauses, plays again (from
- *    the start: the API has no resume) and stops; 4 plays and reads a data sector while it plays; 5 the
+ *    the start) and stops; 4 plays and reads a data sector while it plays; 5 the
  *    control, the play with no level set (the CD plays, the SCSP lets nothing through); 6 the control, the
  *    levels set and no play; 7 plays it with two repeats and, in the third pass, when the CD block's reports
  *    carry the repeat count 2 in CR1's low byte, resets a selector (a command whose reply goes through
- *    cd-block_cmds.c's status check, which took that byte for FATAL, #236) and pauses.
+ *    cd-block_cmds.c's status check, which took that byte for FATAL, #236) and pauses;
+ *    8 plays it without end, takes its place, reads a sector, goes on from the place and has the whole track
+ *    repeated once; 9 the control, the same with cd_block_cdda_play() after the read, which starts over; 10 is 8
+ *    with the repeat asked for only after the track's rest has ended.
  */
 
 #include <janus.h>
 
 #ifndef CDDA_TEST
-#error "CDDA_TEST must be defined to 1 to 7"
-#elif (CDDA_TEST < 1) || (CDDA_TEST > 7)
-#error "CDDA_TEST must be 1 to 7"
+#error "CDDA_TEST must be defined to 1 to 10"
+#elif (CDDA_TEST < 1) || (CDDA_TEST > 10)
+#error "CDDA_TEST must be 1 to 10"
 #endif
 
 // The back screen, which shows through everything: the frame is this colour, so a frame that is it means
@@ -53,6 +57,7 @@
 #define RES_FAILED 12
 #define RES_FLAGS_BEFORE_RESET 13	// the CD block's report's low byte (flags and repeat count) just before the reset
 #define RES_FIELD_NOW 14	// the field the loop frame RES_FRAME_NOW started in, from loop frame 0's
+#define RES_REPEAT_FRAME 15	// the loop frame cd_block_cdda_place_repeat() was done in
 #define RES_EVENT_BASE 16
 #define RES_EVENT_COUNT 8
 #define RES_EVENT_WORDS 4
@@ -91,6 +96,9 @@
 #define FRAME_READ 100
 // Test 7's reset and pause: in the third pass, the track's 239.76 frames twice after FRAME_PLAY and 100 more.
 #define FRAME_PAUSE_THIRD 590
+// Test 10 asks for the repeat from here on: the track's 239.76 frames after FRAME_PLAY, and 50 more for the read and
+// the drive's two seeks, so the rest has ended.
+#define FRAME_REPEAT_LATE 300
 
 // Test 7's Reset Selector: no flags, so it clears only that partition's buffers (cd-block/cmd.h), which a playing
 // audio track doesn't use.
@@ -101,6 +109,7 @@
 #define REPEAT_NONE 0
 #define REPEAT_ONCE 1
 #define REPEAT_TWICE 2
+#define REPEAT_FOREVER CD_BLOCK_CDDA_REPEAT_FOREVER
 
 // The status words: the CD block's status in the high byte, the FAD (24 bits) below it, as cdda.py reads them.
 #define STATUS_SHIFT 24
@@ -128,6 +137,8 @@
 #define DONE_FRAME 330
 #elif CDDA_TEST == 7
 #define DONE_FRAME 620
+#else
+#define DONE_FRAME 620
 #endif
 
 enum command_op {
@@ -136,7 +147,9 @@ enum command_op {
 	COMMAND_PAUSE,
 	COMMAND_STOP,
 	COMMAND_READ,
-	COMMAND_SELECTOR_RESET
+	COMMAND_SELECTOR_RESET,
+	COMMAND_PLACE_GET,
+	COMMAND_PLACE_PLAY
 };
 
 struct command {
@@ -182,6 +195,20 @@ static const struct command _commands[] = {
 	{ FRAME_PLAY, COMMAND_PLAY, TRACK_AUDIO, TRACK_AUDIO, REPEAT_TWICE },
 	{ FRAME_PAUSE_THIRD, COMMAND_SELECTOR_RESET, 0, 0, 0 },
 	{ FRAME_PAUSE_THIRD, COMMAND_PAUSE, 0, 0, 0 },
+#elif (CDDA_TEST == 8) || (CDDA_TEST == 10)
+	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_LEFT, LEVEL_FULL, PAN_LEFT },
+	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_RIGHT, LEVEL_FULL, PAN_RIGHT },
+	{ FRAME_PLAY, COMMAND_PLAY, TRACK_AUDIO, TRACK_AUDIO, REPEAT_FOREVER },
+	{ FRAME_READ, COMMAND_PLACE_GET, 0, 0, 0 },
+	{ FRAME_READ, COMMAND_READ, 0, 0, 0 },
+	{ FRAME_READ, COMMAND_PLACE_PLAY, 0, 0, 0 },
+#elif CDDA_TEST == 9
+	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_LEFT, LEVEL_FULL, PAN_LEFT },
+	{ FRAME_LEVEL, COMMAND_LEVEL, SCSP_SOUND_CDDA_RIGHT, LEVEL_FULL, PAN_RIGHT },
+	{ FRAME_PLAY, COMMAND_PLAY, TRACK_AUDIO, TRACK_AUDIO, REPEAT_FOREVER },
+	{ FRAME_READ, COMMAND_PLACE_GET, 0, 0, 0 },
+	{ FRAME_READ, COMMAND_READ, 0, 0, 0 },
+	{ FRAME_READ, COMMAND_PLAY, TRACK_AUDIO, TRACK_AUDIO, REPEAT_ONCE },
 #endif
 };
 
@@ -189,6 +216,17 @@ static const struct command _commands[] = {
 
 // The data read's buffer, a sector, aligned to 4 for the sector read.
 static uint8_t _read_buffer[SECTOR_SIZE] __attribute__((aligned(4)));
+
+// Where the track was when the read took the pickup, and whether its repeat is still to be asked for (tests 8 and 10).
+static cd_block_cdda_place_t _place;
+static bool _repeat_wanted;
+
+// The first loop frame that asks for it.
+#if CDDA_TEST == 10
+#define FRAME_REPEAT_FIRST FRAME_REPEAT_LATE
+#else
+#define FRAME_REPEAT_FIRST 0
+#endif
 
 // The V-blank-ins so far.
 static volatile uint32_t _fields;
@@ -225,6 +263,11 @@ _command_send(const struct command *command)
 		return cd_block_sector_read(READ_FAD, _read_buffer);
 	case COMMAND_SELECTOR_RESET:
 		return cd_block_cmd_selector_reset(SELECTOR_RESET_PARTITION_ONLY, SELECTOR_FIRST);
+	case COMMAND_PLACE_GET:
+		return cd_block_cdda_place_get(&_place);
+	case COMMAND_PLACE_PLAY:
+		_repeat_wanted = true;
+		return cd_block_cdda_place_play(&_place);
 	}
 
 	return CD_BLOCK_CDDA_ERROR_ARGUMENT;
@@ -305,6 +348,7 @@ main(void)
 	results[RES_EVENTS] = COMMAND_COUNT;
 	results[RES_READ_RET] = EVENT_NONE;
 	results[RES_INIT] = (uint32_t)init;
+	results[RES_REPEAT_FRAME] = FRAME_NONE;
 
 	uint32_t next = 0;
 	uint32_t field_first = 0;
@@ -355,6 +399,15 @@ main(void)
 			results[RES_EVENT_BASE + next * RES_EVENT_WORDS + 3] = track_index_word;
 
 			next++;
+		}
+
+		if (_repeat_wanted && (frame >= FRAME_REPEAT_FIRST)) {
+			const int ret = cd_block_cdda_place_repeat(&_place, REPEAT_ONCE);
+
+			if (ret != CD_BLOCK_CDDA_WAIT) {
+				_repeat_wanted = false;
+				results[RES_REPEAT_FRAME] = (ret == 0) ? frame : FRAME_NONE;
+			}
 		}
 
 		if (frame < FRAMES_MAX) {

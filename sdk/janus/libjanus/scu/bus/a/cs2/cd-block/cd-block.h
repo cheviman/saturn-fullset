@@ -465,7 +465,7 @@ extern void cd_block_service(void);
  * There is one pickup: while a track plays the drive reads no data. A data read meanwhile
  * (cd_block_sector_read(), cd_block_sectors_read(), the file system) takes the pickup: the track stops, the
  * data is read, and the drive pauses after it; the track does not come back by itself, the program plays it
- * again. Measured in the emulator (sdk/tests/cdda); the console waits on #1-#3.
+ * again, from its start (cd_block_cdda_play()) or from where it was (cd_block_cdda_place_play()). Measured in the emulator (sdk/tests/cdda); the console waits on #1-#3.
  *
  * What these return: 0, a negative CD block status (as cd_block_cmd_*), or one of these.
  */
@@ -489,8 +489,8 @@ extern void cd_block_service(void);
 /// @brief Repeat value that plays the range until the program stops it: 15.
 #define CD_BLOCK_CDDA_REPEAT_FOREVER	15
 
-/// @brief Returned by cd_block_cdda_track_cue(), and by cd_block_cdda_play() for a range from track 1, when the disc
-/// has no audio track of that number.
+/// @brief Returned by cd_block_cdda_track_cue(), by cd_block_cdda_play() for a range from track 1, and by the
+/// cd_block_cdda_place_*() functions, when the disc has no audio track of that number.
 #define CD_BLOCK_CDDA_ERROR_ABSENT	(-0x102)
 
 /// @brief The first track a TOC has, and so the lowest cd_block_cdda_track_cue() may name: 1 (Red Book).
@@ -588,10 +588,81 @@ __noreturn extern void cd_block_cd_player_exit(void);
 /// @endcode
 extern int cd_block_cdda_play(uint8_t first, uint8_t last, uint8_t repeat);
 
+/// @brief Returned by cd_block_cdda_place_repeat() while the drive still goes to the place: call it again later.
+#define CD_BLOCK_CDDA_WAIT	1
+
+/// @brief A place inside an audio track (#1092): where cd_block_cdda_place_get() found the drive.
+typedef struct cd_block_cdda_place {
+	/// @brief The place's frame address, as the CD block's status report gives it.
+	fad_t fad;
+	/// @brief The track it is in, 1 to 99.
+	uint8_t track;
+} cd_block_cdda_place_t;
+
 /**
- * Holds the pickup where it is: the audio stops at once and the drive keeps spinning (status PAUSE). The CD
- * block has no command that our sources describe to go on with a range from where it paused: the next
- * cd_block_cdda_play() starts from its first track's start.
+ * Takes where the drive is in an audio track: Get Status (00H), its report's track and FAD. Called right before a
+ * data read, which takes the pickup from the music, or while it plays or is paused.
+ */
+/// @param place Filled with the place; left as it was when the drive isn't in an audio track.
+/// @return 0, CD_BLOCK_CDDA_ERROR_ABSENT when the drive is in no audio track (stopped, or in data: a read has already
+///  taken it), or a negative CD block status.
+///
+/// ### Example
+/// @code{.c}
+/// cd_block_cdda_place_t place;
+/// if (cd_block_cdda_place_get(&place) == 0) {
+/// 	// the music was at place.fad of track place.track: read the file, then cd_block_cdda_place_play(&place)
+/// }
+/// @endcode
+extern int cd_block_cdda_place_get(cd_block_cdda_place_t *place);
+
+/**
+ * Plays from a place inside an audio track to the track's end, once: Play Disc (10H) from the place's FAD, for the
+ * sectors up to the next track's start or the lead-out's in the disc's TOC (cd_block_toc_get()). It returns once the
+ * command is answered, while the drive seeks. cd_block_cdda_place_repeat() then has the whole track repeated.
+ */
+/// @param place The place, from cd_block_cdda_place_get() or the program's own.
+/// @return 0, a negative CD block status, CD_BLOCK_CDDA_ERROR_ARGUMENT for a track out of 1-99 or a place past its
+///  end, CD_BLOCK_CDDA_ERROR_ABSENT when the disc has no audio track of that number, or CD_BLOCK_CDDA_ERROR_REJECTED.
+///
+/// ### Example
+/// @code{.c}
+/// cd_block_cdda_place_t place;
+/// const bool music = (cd_block_cdda_place_get(&place) == 0);
+/// static uint8_t buffer[CDFS_SECTOR_SIZE] __aligned(4);
+/// cd_block_sector_read(LBA2FAD(16), buffer);
+/// if (music && (cd_block_cdda_place_play(&place) == 0)) {
+/// 	// the track goes on from where it was
+/// }
+/// @endcode
+extern int cd_block_cdda_place_play(const cd_block_cdda_place_t *place);
+
+/**
+ * After cd_block_cdda_place_play(), has the whole track played again when its rest ends, repeat times. It takes a
+ * second Play Disc (10H), by track, that doesn't move the pickup, and the CD block keeps the place only once the drive
+ * plays: until then this returns CD_BLOCK_CDDA_WAIT and sends nothing, so a program calls it every frame until it
+ * returns something else. When the rest has already ended (PEND), it plays the track from its start.
+ */
+/// @param place The place given to cd_block_cdda_place_play().
+/// @param repeat How many times the whole track plays after its rest: 0 to 14, or CD_BLOCK_CDDA_REPEAT_FOREVER.
+/// @return 0 when it is done, CD_BLOCK_CDDA_WAIT (1) to be called again, a negative CD block status,
+///  CD_BLOCK_CDDA_ERROR_ARGUMENT for a repeat over 15, or CD_BLOCK_CDDA_ERROR_REJECTED.
+///
+/// ### Example
+/// @code{.c}
+/// static cd_block_cdda_place_t place; // given to cd_block_cdda_place_play()
+/// static bool going_on;               // true once it returned 0
+/// // every frame:
+/// if (going_on && (cd_block_cdda_place_repeat(&place, CD_BLOCK_CDDA_REPEAT_FOREVER) != CD_BLOCK_CDDA_WAIT)) {
+/// 	going_on = false;
+/// }
+/// @endcode
+extern int cd_block_cdda_place_repeat(const cd_block_cdda_place_t *place, uint8_t repeat);
+
+/**
+ * Holds the pickup where it is: the audio stops at once and the drive keeps spinning (status PAUSE). The next
+ * cd_block_cdda_play() starts from its first track's start; cd_block_cdda_place_get() before or after the pause, and
+ * cd_block_cdda_place_play(), go on from here.
  */
 /// @return 0, a negative CD block status, or CD_BLOCK_CDDA_ERROR_REJECTED.
 ///
