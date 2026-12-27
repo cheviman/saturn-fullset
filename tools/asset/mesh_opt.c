@@ -2,9 +2,10 @@
  *    Name:         mesh_opt.c
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: the corners' colours, #957)
+ *    Modified:     26-12-2026 (0.3.0: a pair in every frame of an animated model, #1047)
+ *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  *
  *    The VDP1 draws a quad per command, and a triangle as a quad with two corners at one point (ST-013-R3 p. 127): two
@@ -350,6 +351,25 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 	return 0;
 }
 
+// The pair in every frame of an animated model: its shape and its picture's move are the worst of them.
+static int
+pair_frames(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOptFace *b, int j, double warp,
+	MeshOptRectangle rectangle, const void *context, MeshOptFace *quad, int *shape, MeshOptReason *why, double *moved)
+{
+	int failed = pair_make(points, a, k, b, j, warp, rectangle, context, quad, shape, why, moved);
+	for (int f = 0; !failed && f < points->frame_count; f++) {
+		MeshOptPoints frame = *points;
+		frame.positions = points->frames + (size_t)f * (size_t)points->count * 3;
+		double frame_moved = 0.0;
+		int frame_shape = 0;
+		MeshOptFace same;
+		failed = pair_make(&frame, a, k, b, j, warp, rectangle, context, &same, &frame_shape, why, &frame_moved);
+		*moved = failed || frame_moved > *moved ? frame_moved : *moved;
+		*shape = frame_shape > *shape ? frame_shape : *shape;
+	}
+	return failed;
+}
+
 typedef struct {
 	int a, b;
 	int shape;
@@ -536,7 +556,7 @@ mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, doubl
 				MeshOptReason why;
 				double moved = 0.0;
 				int shape;
-				if (pair_make(points, a, k, b, j, warp, rectangle, context, &quad, &shape, &why, &moved)) {
+				if (pair_frames(points, a, k, b, j, warp, rectangle, context, &quad, &shape, &why, &moved)) {
 					if (why > a->reason || (why == MESH_OPT_WARPED && why == a->reason && moved < a->warp)) {
 						a->reason = why;
 						a->warp = moved;

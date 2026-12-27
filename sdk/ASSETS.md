@@ -114,6 +114,15 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 | `sdk/samples/viewer/model.mtl` | made for this repository (fa2d886, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.obj` | made for this repository (fa2d886, #86) | CC0-1.0 |
 | `sdk/samples/viewer/model.png` | made for this repository (fa2d886, #86) | CC0-1.0 |
+| `sdk/samples/walker/visor.png` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_0.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_1.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_2.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_3.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_4.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_5.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_6.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
+| `sdk/samples/walker/walk_7.dae` | made for this repository by `make_model.py` (#1047) | CC0-1.0 |
 | `sdk/tests/bench/check/cpu/check/expected.png` | made for this repository: `bench_still`'s frame 1050 on the native, `janus check --accept` (#698) | CC0-1.0 |
 | `sdk/tests/bench/check/fill/check/expected.png` | made for this repository: `bench_still`'s frame 1355 on the native, `janus check --accept` (#698) | CC0-1.0 |
 | `sdk/tests/bench/check/load/check/expected.png` | made for this repository: `bench_still`'s frame 2300 on the native, `janus check --accept` (#698) | CC0-1.0 |

@@ -2,10 +2,12 @@
  *    Name:         gltf.h
  *    Description:  satasset's glTF 2.0 reader (#141): a .gltf with its buffers, or a .glb, into the
  *                  triangles of its default scene, each corner's position and normal in the scene's space
- *                  and each triangle's material, for model.c to make libmic3d's mesh from (gltf.c).
- *    Version:      0.3.0
+ *                  and each triangle's material, for model.c to make libmic3d's mesh from (gltf.c). COLLADA's reader
+ *                  (dae.h) gives the same.
+ *    Version:      0.4.0
  *    Created:      29-11-2026
- *    Modified:     24-12-2026 (0.3.0: COLOR_0, #957)
+ *    Modified:     26-12-2026 (0.4.0: an animation's poses, morph targets, and each corner's vertex, #1047)
+ *                  24-12-2026 (0.3.0: COLOR_0, #957)
  *                  24-12-2026 (0.2.0: baseColorTexture, #699)
  *    Author:       Sebastian Toyos
  */
@@ -24,6 +26,7 @@ typedef struct {
 	double normal[3];
 	double uv[2];
 	double color[3];
+	int vertex;            // its vertex among the file's, those of the primitives before it counted
 } GltfCorner;
 
 // A triangle in the order of its indices (glTF's front faces go counter-clockwise, as OBJ's), and its
@@ -55,14 +58,30 @@ typedef struct {
 	int material_count;
 	// 1 when every primitive has NORMAL, 0 when none does (a model with some is refused).
 	int normals;
+	// The vertices the primitives have, whether a triangle uses them or not.
+	int vertex_count;
 	// The files read: the .gltf or .glb first, then every external buffer, in the order of "buffers".
 	char **deps;
 	int dep_count;
 } Gltf;
 
+// A moment of an animation (#1047): frame of frames, the first at the animation's first key and the last at its last one,
+// evenly apart; or, with keyed set, at its keys' times, a frame a different one, which gltf_read counts into frames.
+typedef struct {
+	const char *animation;    // its name in the file
+	int frame;
+	int frames;
+	int keyed;
+} GltfPose;
+
 // Reads path (.gltf or .glb, told apart by the first four bytes, "glTF" a .glb) into out. Returns 0, or 1
-// after a message on stderr that names the file and what is wrong with it ("satasset: <path>: ...").
-int gltf_read(const char *path, Gltf *out);
+// after a message on stderr that names the file and what is wrong with it ("satasset: <path>: ..."). pose is the moment of
+// one of its animations the scene is read at; NULL reads it as it stands, its morph targets at the weights the file gives.
+int gltf_read(const char *path, GltfPose *pose, Gltf *out);
+
+// The path of a file a URI names, relative to the folder base_dir, its %XX resolved, in memory the caller frees; NULL
+// with no memory.
+char *gltf_uri_path(const char *base_dir, const char *uri);
 
 // Frees what gltf_read allocated, also after a failure.
 void gltf_free(Gltf *g);

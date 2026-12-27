@@ -3777,3 +3777,11 @@ _clip_lerp_wide(fix16_t a, fix16_t b, fix16_t t)
 {
     return (fix16_t)(a + (((int64_t)t * ((int64_t)b - a)) >> 16));
 }
+
+/* For frames.c. At the end of the file and with _mesh_xform as it was, so a
+ * program that draws no model's frames is the same bytes as before it (#1047) */
+void
+__render_mesh_draw(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
+{
+    _mesh_xform(mesh, world_matrix);
+}

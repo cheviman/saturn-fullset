@@ -196,6 +196,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/samples/viewer/rebuild.py build/sdk --control stale
    ```
 
+   The walker (#1047) is a model animated by its points: a robot's walk that `make_model.py` writes as eight COLLADA files,
+   a frame each, and `saturn_add_asset(... FORMAT mesh FRAMES ...)` makes one model of. The pad's Left and Right take the
+   camera round it, Up and Down raise and lower it, B draws the eight frames alone, with none between them, and START stops
+   and starts the walk. `walker.py` checks that the files are the script's and that each command of the list is a face of
+   the robot, from the points the script gives, stopped at the first file and at a moment between two; its control asks for
+   another file's:
+
+   ```
+   py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue
+   py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue --control
+   ```
+
    The pcm sample (#84) converts two WAVs with satasset, 16 bits at 22050 Hz and 8 bits at 11025 Hz
    (`make_tones.py` writes them), copies them into sound RAM and plays them on SCSP slots 0 and 1, from
    the SH-2 alone. `pcm_sample.py` reads the WAVs with Python's `wave` module and checks that sound RAM
@@ -1471,6 +1483,22 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce.cue --build build/sdk
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
+   ```
+
+   A model can be animated by its points (#1047): the same faces, and each frame's points and normals, from a file a frame
+   (`FRAMES`) or a glTF's animation of nodes or morph targets (`ANIMATION`), in 16 bits a number or 8 (`FRAME_BITS`), with the
+   normals the program reads (`FRAME_NORMALS`). `render_frame_xform` draws a frame and `render_between_xform` part of the way
+   from one to another, in vectors of the program's that are free again when it returns. `mic3d_frames` draws the walker
+   sample's eight files as one model and each as a still one: `frames.py` checks that in 16 bits every command is the still
+   model's, word by word, but for a light one level of 32 away, and in 8 within a dot; and that half way between two frames
+   each point is the middle of the two. The control compares each frame with the next file. On the native (26-12-2026), a
+   frame of 288 points and as many normals takes the master 2,995 counts to work out from 16 bits and 2,814 from 8, on top
+   of the 6,599 of drawing it, which a still model has too. A frame is 3,904 bytes with every normal, and 1,024 with the
+   faces' alone:
+
+   ```
+   py sdk/tests/mic3d/frames.py build/sdk/tests/mic3d/mic3d_frames.cue
+   py sdk/tests/mic3d/frames.py build/sdk/tests/mic3d/mic3d_frames_control.cue --control
    ```
 
    A light can have a place and a reach (#958, `light_mesh_init`), for the few that move: `light_mesh_update` adds up to 8

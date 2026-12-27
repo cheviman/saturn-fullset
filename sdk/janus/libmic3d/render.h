@@ -295,6 +295,9 @@ uint32_t __render_cmdts_count_get(void);
 /* The screen point of one in view space (cull.h's __cull_view_place), in front
  * of the eye: the one a mesh's point there gets. With the DIVU */
 int16_vec2_t __render_view_point_project(const fix16_vec3_t *view);
+/* What render_mesh_xform does of a mesh that is seen (cull.h's __cull_mesh_seen):
+ * frames.c asks by itself, before it works out the points (#1047) */
+void __render_mesh_draw(const mesh_t *mesh, const fix16_mat43_t *world_matrix);
 /* The four corners of what a command draws: its own vertices, or box */
 const int16_vec2_t *__render_cmdt_corners_get(const vdp1_cmdt_t *cmdt,
     int16_vec2_t *box);

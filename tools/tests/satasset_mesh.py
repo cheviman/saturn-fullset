@@ -6,10 +6,12 @@
                   byte for byte, every malformed input the format refuses, and the usage errors; the textured
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
                   satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py; the light (#957)
-                  through satasset_mesh_light.py; the levels of detail (#1015) through satasset_mesh_levels.py.
-    Version:      0.10.0
+                  through satasset_mesh_light.py; the levels of detail (#1015) through satasset_mesh_levels.py; the models
+                  animated by their points and COLLADA (#1047) through satasset_mesh_frames.py.
+    Version:      0.11.0
     Created:      21-11-2026
-    Modified:     24-12-2026 (0.10.0: the levels of detail, satasset_mesh_levels.py, #1015)
+    Modified:     26-12-2026 (0.11.0: the animated models and COLLADA, satasset_mesh_frames.py, #1047)
+                  24-12-2026 (0.10.0: the levels of detail, satasset_mesh_levels.py, #1015)
                   24-12-2026 (0.9.0: the light a model carries, satasset_mesh_light.py, #957)
                   24-12-2026 (0.8.0: the cases without --optimize, and satasset_mesh_optimize.py's, #699)
                   24-12-2026 (0.7.0: the colour modes, satasset_mesh_colors.py, #704)
@@ -863,6 +865,7 @@ def _bound_cases(run, tmp, fails):
 
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
+	import satasset_mesh_frames
 	import satasset_mesh_levels
 	import satasset_mesh_light
 	import satasset_mesh_optimize
@@ -871,6 +874,8 @@ def check(run, tmp):
 	fails = satasset_mesh_optimize.check(run, tmp) + satasset_gltf.check_optimized(run, tmp)
 	fails += satasset_mesh_light.check(run, tmp)
 	fails += satasset_mesh_levels.check(run, tmp)
+	# The models animated by their points and the COLLADA ones (#1047).
+	fails += satasset_mesh_frames.check(run, tmp)
 	# The rest is the mesh with a face for each of the file's, which this module's reference writes byte for byte.
 	satasset = run
 
@@ -1004,9 +1009,9 @@ def check(run, tmp):
 	if r.returncode != 1:
 		fails.append(f"mesh a missing input: exit {r.returncode}, expected 1")
 
-	# Usage, exit 2: mesh takes no --frame, and a symbol must be a C identifier.
+	# Usage, exit 2: mesh takes no --cell, and a symbol must be a C identifier.
 	_put(os.path.join(tmp, "use.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
-	for args, what in ((("mesh", "use.obj", "use.c", "use.h", "use", "--frame", "8x8"), "a --frame given to mesh"),
+	for args, what in ((("mesh", "use.obj", "use.c", "use.h", "use", "--cell", "8"), "a --cell given to mesh"),
 			(("mesh", "use.obj", "use.c", "use.h", "1x"), "a symbol that is not a C identifier")):
 		r = run(*args)
 		if r.returncode != 2:

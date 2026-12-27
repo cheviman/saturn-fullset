@@ -4,10 +4,11 @@
  *                  files, into the mesh libmic3d draws: its points, polygons, one attribute and one normal a
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
- *                  goes into the same mesh through gltf.c.
- *    Version:      0.11.0
+ *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
+ *    Version:      0.12.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
+ *    Modified:     26-12-2026 (0.12.0: a model animated by its points, --frame and --animation, and COLLADA, #1047)
+ *                  24-12-2026 (0.11.0: levels of detail, --level-faces and --level-error, #1015)
  *                  24-12-2026 (0.10.0: groups of lamps, whose light changes while the program runs, #1010)
  *                  24-12-2026 (0.9.0: a model's light in its faces' Gouraud tables, a glTF's COLOR_0 and --lamps, #957)
  *                  24-12-2026 (0.8.0: pairs of triangles, merged quads and the faces' order, --optimize; a textured
@@ -18,11 +19,13 @@
  *                  18-12-2026 (0.4.0: --sort and --sort-material, a mesh's and a material's sort type, #894)
  *    Author:       Sebastian Toyos
  *
- *    Usage: satasset mesh <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>]
+ *    Usage: satasset mesh <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>]
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
  *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
+ *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
+ *                         [--frame-normals all|points|faces|none]
  *           --depfile writes the files the conversion read (the OBJ, its MTL files and their pictures) as a
  *           make rule for
  *           <output.c>, so the build converts again when a material changes (saturn_add_asset).
@@ -43,6 +46,12 @@
  *           --level-faces makes the model's levels of detail (#1015), one a count, each of that many faces at most, fewer
  *           than the one before; --level-error is how many dots a level may be off the model on the screen where it takes
  *           its place, 1 when not given.
+ *           --frame gives the model of one more frame of a model animated by its points (#1047): <input> is the first, and
+ *           each --frame's file the next. --animation takes them from one glTF instead, the animation of that name: a frame a
+ *           different key of its channels, or --animation-frames of them, the first at its first key, the last at its last and
+ *           the rest evenly between. --frame-bits is how wide the numbers of a frame's points and normals are, 16 when not
+ *           given, and --frame-normals which normals a frame has: the points', for RENDER_FLAGS_LIGHTING; the faces', for
+ *           RENDER_FLAGS_FLAT_LIGHTING; both, when not given; or none, for a model that isn't lit while it runs.
  *
  *    What it reads (OBJ, one statement a line, "#" to the end of the line a comment):
  *      v x y z          a vertex; exactly three numbers.
@@ -166,6 +175,21 @@
  *    dots: 2 r error / off, r the radius of the model's sphere, by which render_levels_pick has the size. The last one is drawn
  *    however far. A count that can't be reached is refused, saying the fewest faces the model can be left with.
  *
+ *    A model animated by its points (#1047). Every frame is a model with the same triangles: as many faces, of the same
+ *    vertices of the file and materials, with the same texture coordinates and carried light. The first file that differs is
+ *    refused, naming the face. What the model is made of but its points is the first frame's: the colours, the pictures, the
+ *    faces' order.
+ *      A point is one position in every frame, by value, however many vertices the files have for it: a tool gives a vertex
+ *           to each normal and each texture coordinate. When the points' normals are written, two corners at one place with
+ *           other normals in any frame, a hard edge's, are two points as they are in a still model; with --frame-normals faces
+ *           or none they are one, and the light on a hard edge is the faces'.
+ *      Two triangles are paired only when mesh_opt.c would pair them in every frame, and no faces are merged: a merge drops
+ *           points on a line of the first frame that may bend in another.
+ *      mesh_frames.c says how a number is written. What the C file has, in place of a still model's points, normals and mesh:
+ *      <SYMBOL>_FRAMES
+ *      <SYMBOL>_VECTORS                         the fix16_vec3_t of the program's memory a frame is worked out in
+ *      const mesh_frames_t <symbol>             what render_frame_xform and render_between_xform take, with a sphere a frame
+ *
  *    libmic3d gives a Gouraud face it cuts or turns on the screen's edge a table of light_gst_set's pool, so a program
  *    whose view can cut the model sets one.
  *
@@ -203,8 +227,10 @@
 #include <string.h>
 
 #include "colors.h"
+#include "dae.h"
 #include "gltf.h"
 #include "lamps.h"
+#include "mesh_frames.h"
 #include "mesh_levels.h"
 #include "mesh_opt.h"
 #include "model.h"
@@ -369,6 +395,17 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_LEVEL_ERROR 1.0
 #define MESH_LEVEL_MARGIN 32
 
+// Which normals a frame has (--frame-normals): the points', for RENDER_FLAGS_LIGHTING, and the faces', for
+// RENDER_FLAGS_FLAT_LIGHTING.
+#define MESH_FRAME_NORMALS_NONE 0
+#define MESH_FRAME_NORMALS_POINTS 1
+#define MESH_FRAME_NORMALS_FACES 2
+#define MESH_FRAME_NORMALS_ALL 3
+// The most frames: mesh_frames_t's count is a uint16_t.
+#define MESH_FRAMES_MAX 65535
+// How far one frame's texture coordinate may be from another's and be the same: a tool's sixth decimal.
+#define MESH_FRAME_COORD 0.00001
+
 typedef struct {
 	double x, y, z;
 } Vec3;
@@ -464,6 +501,7 @@ typedef struct {
 	int count;            // the corners the model gives it, 3 or 4
 	int material;         // -1 none
 	int vts[MESH_CORNERS];
+	int vertices[MESH_CORNERS];    // of the file, as it is read: what tells one frame's triangles from another's
 	uint32_t shade[MESH_CORNERS];  // the light on each corner, 0xBBGGRR; after faces_light a polygon's are colour words
 	int gouraud;          // its table, -1 none
 	int source;           // its line in the OBJ, or its triangle in the glTF's scene
@@ -492,6 +530,17 @@ typedef struct {
 	MaterialOption *items;
 	int count;
 } MaterialOptions;
+
+// The numbers of a model animated by its points (#1047), a frame after another: its points, their normals and the faces'
+// (NULL when --frame-normals leaves them out), three each, and the sphere round each frame.
+typedef struct {
+	MeshFramesScale scale;
+	int16_t *points;
+	int16_t *normals;
+	int16_t *faces;
+	int32_t (*bounds)[4];
+	int32_t off;          // how far a coordinate comes back from the file's, at most
+} Frames;
 
 typedef struct {
 	Vec3 *v;
@@ -533,6 +582,14 @@ typedef struct {
 	int group_count;
 	Level levels[MESH_LEVELS_MAX];   // the model itself the first, once levels_make has made them
 	int level_count;      // 0 without --level-faces
+	int vertex_count;     // the file's, whether a face uses them or not
+	int frame_count;      // of a model animated by its points (#1047), 0 for a still one
+	Vec3 *frame_v;        // then each frame's v and vn, the first's too, a frame after another
+	Vec3 *frame_vn;
+	int frame_normals;    // MESH_FRAME_NORMALS_*, --frame-normals'
+	int frame_bytes;      // of a number, --frame-bits'
+	int frame_unjoined;   // the first frame's points before those that are one in every frame were joined
+	Frames frames;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -972,11 +1029,14 @@ texture_face(Model *m, Face *face, int picture, int colors, const Rectangle *r)
 	// Turning the corners keeps the face's winding, so the back face cull still takes it as it did.
 	uint16_t corners[MESH_CORNERS];
 	uint32_t shade[MESH_CORNERS];
+	int vertices[MESH_CORNERS];
 	for (int i = 0; i < MESH_CORNERS; i++) {
 		corners[i] = face->corners[(i + r->turn) % MESH_CORNERS];
+		vertices[i] = face->vertices[(i + r->turn) % MESH_CORNERS];
 		shade[i] = face->shade[(i + r->turn) % MESH_CORNERS];
 	}
 	memcpy(face->corners, corners, sizeof(corners));
+	memcpy(face->vertices, vertices, sizeof(vertices));
 	memcpy(face->shade, shade, sizeof(shade));
 	face->ctrl = (uint16_t)(MESH_CTRL_JUMP_ASSIGN | MESH_CTRL_DISTORTED | flips[r->flip]);
 	face->pmod = (uint16_t)(MESH_PMOD_ECD | mesh_colors[colors].pmod);
@@ -1059,6 +1119,7 @@ parse_face(Model *m, const Where *at, char **tokens, int count, int material)
 			return 1;
 		}
 		face->corners[i] = (uint16_t)p;
+		face->vertices[i] = m->points[p].v;
 		coordinates = coordinates && face->vts[i] >= 0;
 	}
 	// A triangle's own refusal goes first when nothing pairs it.
@@ -1170,6 +1231,7 @@ mtl_ignored(const char *s)
 }
 
 static int mtl_path(const char *obj, const char *name, char *out);
+static void model_free(Model *m);
 
 static int
 read_mtl(Model *m, const char *path)
@@ -1331,6 +1393,7 @@ read_obj(Model *m, const char *path)
 		fprintf(stderr, "satasset: %s: no faces\n", path);
 		failed = 1;
 	}
+	m->vertex_count = m->v_count;
 	return failed;
 }
 
@@ -1538,14 +1601,15 @@ light_channel(uint32_t light, int k)
 	return (double)(light >> (k * MESH_LIGHT_BITS) & 0xFF) / MESH_CHANNEL_MAX;
 }
 
-// A glTF model (#141): gltf.c's triangles into the points and faces an OBJ's give. Each corner's position is a
+// A glTF model (#141), or a COLLADA one (#1047), which dae.c gives as gltf.c does: the triangles into the points and faces
+// an OBJ's give, those of a moment of an animation when there is a pose. Each corner's position is a
 // v and its normal a vn, each by value, so a point is a distinct (position, normal) as an OBJ export's (v, vn)
 // is; corner D repeats C, as parse_face does for an OBJ triangle.
 static int
-read_gltf(Model *m, const char *path)
+read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 {
 	Gltf g;
-	int failed = gltf_read(path, &g);
+	int failed = dae ? dae_read(path, &g) : gltf_read(path, pose, &g);
 	for (int i = 0; i < g.dep_count; i++) {
 		add_dep(m, g.deps[i]);
 	}
@@ -1572,12 +1636,13 @@ read_gltf(Model *m, const char *path)
 					material->picture ? NULL : material->data, material->size, &m->materials[i].picture);
 			}
 		} else if (material->textured) {
-			fprintf(stderr, "satasset: %s: material %d (%s) has a baseColorTexture: glTF holds triangles, and the VDP1 draws a character on a quad, which squashes it onto a triangle\n",
-				path, i, g.materials[i].name);
+			fprintf(stderr, "satasset: %s: material %d (%s) has a %s: the scene is read as triangles, and the VDP1 draws a character on a quad, which squashes it onto a triangle\n",
+				path, i, g.materials[i].name, dae ? "texture" : "baseColorTexture");
 			failed = 1;
 		}
 	}
 	m->normals = g.normals;
+	m->vertex_count = g.vertex_count;
 	for (int t = 0; !failed && t < g.triangle_count; t++) {
 		const GltfTriangle *tri = &g.triangles[t];
 		grow((void **)&m->faces, &m->face_cap, m->face_count, sizeof(Face));
@@ -1603,6 +1668,7 @@ read_gltf(Model *m, const char *path)
 				failed = fail(&at, "more points than polygon_t's 16-bit indices reach");
 			}
 			face->corners[k] = (uint16_t)p;
+			face->vertices[k] = tri->corners[k].vertex;
 			face->shade[k] = light_of(tri->corners[k].color);
 			// An OBJ's v goes up from the picture's bottom row, a glTF's down from its top.
 			grow((void **)&m->vt, &m->vt_cap, m->vt_count, sizeof(Vec2));
@@ -1618,6 +1684,43 @@ read_gltf(Model *m, const char *path)
 	return failed;
 }
 
+// What a model's file is, by its name's end in any case: .gltf and .glb, .dae, and anything else is read as OBJ.
+typedef enum {
+	KIND_OBJ,
+	KIND_GLTF,
+	KIND_DAE
+} Kind;
+
+static Kind
+kind_of(const char *path)
+{
+	static const struct {
+		const char *end;
+		Kind kind;
+	} ends[] = { { ".gltf", KIND_GLTF }, { ".glb", KIND_GLTF }, { ".dae", KIND_DAE } };
+	size_t n = strlen(path);
+	for (size_t e = 0; e < sizeof(ends) / sizeof(ends[0]); e++) {
+		size_t k = strlen(ends[e].end);
+		int same = n >= k;
+		for (size_t i = 0; same && i < k; i++) {
+			char c = path[n - k + i];
+			c = (char)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
+			same = c == ends[e].end[i];
+		}
+		if (same) {
+			return ends[e].kind;
+		}
+	}
+	return KIND_OBJ;
+}
+
+static int
+model_read(Model *m, const char *path, GltfPose *pose)
+{
+	Kind kind = kind_of(path);
+	return kind == KIND_OBJ ? read_obj(m, path) : read_scene(m, path, kind == KIND_DAE, pose);
+}
+
 // mesh_opt.c's question of a quad: whether its texture coordinates are a rectangle a character can be cut from.
 static int
 rectangle_fits(const void *context, const MeshOptFace *quad)
@@ -1629,10 +1732,10 @@ rectangle_fits(const void *context, const MeshOptFace *quad)
 
 // A textured triangle no other made a quad with: where it is and why.
 static int
-unpaired(const Model *m, const char *path, int gltf, const MeshOptFace *face, double warp)
+unpaired(const Model *m, const char *path, int scene, const MeshOptFace *face, double warp)
 {
 	const char *name = m->materials[face->material].name;
-	if (gltf) {
+	if (scene) {
 		fprintf(stderr, "satasset: %s: triangle %d of the scene, of the textured material '%s', ", path, face->source, name);
 	} else {
 		fprintf(stderr, "satasset: %s:%d: a triangle of the textured material '%s' ", path, face->source, name);
@@ -2105,31 +2208,37 @@ points_renumber(Model *m)
 static MeshOptPoints
 points_doubles(const Model *m, double **positions, double **normals)
 {
-	*positions = (double *)malloc((size_t)m->point_count * 3 * sizeof(double));
+	int frames = m->frame_count > 0 ? m->frame_count : 1;
+	*positions = (double *)malloc((size_t)m->point_count * 3 * (size_t)frames * sizeof(double));
 	*normals = m->normals == 1 ? (double *)malloc((size_t)m->point_count * 3 * sizeof(double)) : NULL;
 	if (!*positions || (m->normals == 1 && !*normals)) {
 		die_memory();
 	}
-	for (int i = 0; i < m->point_count; i++) {
-		const Vec3 *v = &m->v[m->points[i].v];
-		(*positions)[i * 3] = v->x;
-		(*positions)[i * 3 + 1] = v->y;
-		(*positions)[i * 3 + 2] = v->z;
-		if (*normals) {
-			const Vec3 *n = &m->vn[m->points[i].vn];
-			(*normals)[i * 3] = n->x;
-			(*normals)[i * 3 + 1] = n->y;
-			(*normals)[i * 3 + 2] = n->z;
+	for (int f = 0; f < frames; f++) {
+		const Vec3 *all = f > 0 ? m->frame_v + (size_t)f * (size_t)m->v_count : m->v;
+		double *to = *positions + (size_t)f * (size_t)m->point_count * 3;
+		for (int i = 0; i < m->point_count; i++) {
+			const Vec3 *v = &all[m->points[i].v];
+			to[i * 3] = v->x;
+			to[i * 3 + 1] = v->y;
+			to[i * 3 + 2] = v->z;
 		}
 	}
-	MeshOptPoints points = { *positions, *normals, m->point_count, m->vt_count > 0 ? &m->vt[0].u : NULL };
+	for (int i = 0; *normals && i < m->point_count; i++) {
+		const Vec3 *n = &m->vn[m->points[i].vn];
+		(*normals)[i * 3] = n->x;
+		(*normals)[i * 3 + 1] = n->y;
+		(*normals)[i * 3 + 2] = n->z;
+	}
+	MeshOptPoints points = { *positions, *normals, m->point_count, m->vt_count > 0 ? &m->vt[0].u : NULL,
+		*positions + (size_t)m->point_count * 3, frames - 1 };
 	return points;
 }
 
 // The model's faces in fewer commands (#699): mesh_opt.c's pairs, merges and order, and then the points and characters as
 // those faces use them. What it saved goes to stdout.
 static int
-mesh_optimize(Model *m, const char *path, int gltf)
+mesh_optimize(Model *m, const char *path)
 {
 	double *positions, *normals;
 	MeshOptPoints points = points_doubles(m, &positions, &normals);
@@ -2143,6 +2252,10 @@ mesh_optimize(Model *m, const char *path, int gltf)
 		faces[f].count = face->count;
 		faces[f].material = face->material;
 		faces[f].level = optimize_level(m, face->material);
+		// A merge drops points that are on a line in the first frame, and may not be in the next.
+		if (m->frame_count > 0 && faces[f].level > MESH_OPT_PAIR) {
+			faces[f].level = MESH_OPT_PAIR;
+		}
 		faces[f].source = face->source;
 		for (int k = 0; k < face->count; k++) {
 			faces[f].corners[k] = face->corners[k];
@@ -2163,7 +2276,7 @@ mesh_optimize(Model *m, const char *path, int gltf)
 	int failed = 0;
 	for (int f = 0; !failed && f < count; f++) {
 		if (faces[f].textured && faces[f].count == MESH_TRIANGLE) {
-			failed = unpaired(m, path, gltf, &faces[f], m->warp);
+			failed = unpaired(m, path, kind_of(path) != KIND_OBJ, &faces[f], m->warp);
 		}
 	}
 	int merged = failed ? 0 : mesh_opt_merge(&points, faces, &count);
@@ -2214,27 +2327,6 @@ mesh_optimize(Model *m, const char *path, int gltf)
 	free(normals);
 	free(faces);
 	return failed;
-}
-
-// Whether the input is glTF, by its name: .gltf and .glb in any case; anything else is read as OBJ.
-static int
-is_gltf(const char *path)
-{
-	static const char *const extensions[] = { ".gltf", ".glb" };
-	size_t n = strlen(path);
-	for (size_t e = 0; e < sizeof(extensions) / sizeof(extensions[0]); e++) {
-		size_t k = strlen(extensions[e]);
-		int same = n >= k;
-		for (size_t i = 0; same && i < k; i++) {
-			char c = path[n - k + i];
-			c = (char)((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
-			same = c == extensions[e][i];
-		}
-		if (same) {
-			return 1;
-		}
-	}
-	return 0;
 }
 
 // A coordinate into fix16, rounded to the nearest step, halves away from zero; 1 when fix16 cannot hold it.
@@ -2505,6 +2597,269 @@ bound_fix16(const int32_t *points, int count, int32_t *bound)
 	}
 }
 
+// Whether frame n, read from path, has the triangles of m, the first one, read from first: the same corners in the same
+// order, of materials of the same names, with the same texture coordinates and the same light. Says of the first
+// difference. A glTF's tool gives a vertex a number for each different position, normal and coordinate, so a frame where
+// two come out equal has fewer and other numbers for the same triangles: with as many, other numbers are another mesh.
+static int
+frames_same(const Model *m, const char *first, const Model *n, const char *path)
+{
+	if (n->face_count != m->face_count) {
+		fprintf(stderr, "satasset: %s: %d faces, and %s has %d: every frame of a model animated by its points has the same triangles\n",
+			path, n->face_count, first, m->face_count);
+		return 1;
+	}
+	if (n->normals != m->normals) {
+		fprintf(stderr, "satasset: %s: it has %snormals, and %s has %s\n", path, n->normals == 1 ? "" : "no ", first,
+			m->normals == 1 ? "them" : "none");
+		return 1;
+	}
+	int numbered = kind_of(path) != KIND_GLTF || n->vertex_count == m->vertex_count;
+	for (int f = 0; f < m->face_count; f++) {
+		const Face *a = &m->faces[f];
+		const Face *b = &n->faces[f];
+		const char *name_a = a->material >= 0 ? m->materials[a->material].name : "";
+		const char *name_b = b->material >= 0 ? n->materials[b->material].name : "";
+		const char *what = a->count != b->count ? "number of corners" : strcmp(name_a, name_b) != 0 ? "material" : NULL;
+		int textured = a->material >= 0 && m->materials[a->material].picture >= 0;
+		for (int k = 0; !what && k < a->count; k++) {
+			if (numbered && a->vertices[k] != b->vertices[k]) {
+				what = "corners";
+			} else if (a->shade[k] != b->shade[k]) {
+				what = "light on its corners";
+			} else if (textured) {
+				const Vec2 *s = &m->vt[a->vts[k]];
+				const Vec2 *t = &n->vt[b->vts[k]];
+				what = fabs(s->u - t->u) > MESH_FRAME_COORD || fabs(s->v - t->v) > MESH_FRAME_COORD ? "texture coordinates" : NULL;
+			}
+		}
+		if (what) {
+			fprintf(stderr, "satasset: %s: face %d has another %s than in %s: every frame of a model animated by its points has the same triangles\n",
+				path, f + 1, what, first);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// What a frame gives a corner: its position, and its normal when the points' are written.
+static void
+corner_values(const Model *m, const Face *face, int k, int normals, double *out)
+{
+	const Point *p = &m->points[face->corners[k]];
+	const Vec3 *v = &m->v[p->v];
+	out[0] = v->x;
+	out[1] = v->y;
+	out[2] = v->z;
+	if (normals) {
+		const Vec3 *n = &m->vn[p->vn];
+		out[3] = n->x;
+		out[4] = n->y;
+		out[5] = n->z;
+	}
+}
+
+// The frames after the first, each a model of its own with m's options, and then m's points as those that are one in every
+// frame. A hard edge's points have the same position and other normals: they stay apart when the points' normals are
+// written, since each is lit by its own, and are one when they aren't. frames counts the first one too; pose is an
+// animation's, or NULL and paths has each frame's file.
+static int
+frames_read(Model *m, const char *const *paths, int frames, GltfPose *pose)
+{
+	int normals = m->normals == 1 && (m->frame_normals & MESH_FRAME_NORMALS_POINTS);
+	int each = normals ? 6 : 3;
+	size_t width = (size_t)each * (size_t)frames;
+	int corners = m->face_count * MESH_CORNERS;
+	double *values = (double *)malloc((size_t)corners * width * sizeof(double));
+	int *number = (int *)malloc((size_t)corners * sizeof(int));
+	if (!values || !number) {
+		die_memory();
+	}
+	int failed = 0;
+	for (int f = 0; !failed && f < frames; f++) {
+		const char *path = pose ? paths[0] : paths[f];
+		Model other;
+		memset(&other, 0, sizeof(other));
+		const Model *n = m;
+		if (f > 0) {
+			other.normals = -1;
+			other.sort = m->sort;
+			other.sort_materials = m->sort_materials;
+			other.colors = m->colors;
+			other.colors_materials = m->colors_materials;
+			other.optimize = m->optimize;
+			other.optimize_materials = m->optimize_materials;
+			n = &other;
+			if (pose) {
+				pose->frame = f;
+			}
+			failed = model_read(&other, path, pose) || frames_same(m, paths[0], &other, path);
+			for (int d = 0; !pose && d < other.dep_count; d++) {
+				add_dep(m, other.deps[d]);
+			}
+		}
+		for (int c = 0; !failed && c < corners; c++) {
+			corner_values(n, &n->faces[c / MESH_CORNERS], c % MESH_CORNERS, normals, values + (size_t)c * width + (size_t)f * (size_t)each);
+		}
+		if (f > 0) {
+			model_free(&other);
+		}
+	}
+	int points = failed ? 0 : mesh_frames_join(values, corners, (int)width, number);
+	if (points < 0) {
+		die_memory();
+	}
+	if (!failed && points > MESH_POINTS_MAX) {
+		fprintf(stderr, "satasset: %s: more points than polygon_t's 16-bit indices reach\n", paths[0]);
+		failed = 1;
+	}
+	if (!failed) {
+		m->frame_unjoined = m->point_count;
+		m->frame_count = frames;
+		m->normals = normals;
+		m->frame_v = (Vec3 *)malloc((size_t)frames * (size_t)points * sizeof(Vec3));
+		m->frame_vn = normals ? (Vec3 *)malloc((size_t)frames * (size_t)points * sizeof(Vec3)) : NULL;
+		free(m->points);
+		m->points = (Point *)calloc((size_t)points, sizeof(Point));
+		if (!m->frame_v || (normals && !m->frame_vn) || !m->points) {
+			die_memory();
+		}
+		for (int c = 0; c < corners; c++) {
+			int p = number[c];
+			m->faces[c / MESH_CORNERS].corners[c % MESH_CORNERS] = (uint16_t)p;
+			m->points[p].v = p;
+			m->points[p].vn = normals ? p : -1;
+			m->points[p].next = -1;
+			for (int f = 0; f < frames; f++) {
+				const double *own = values + (size_t)c * width + (size_t)f * (size_t)each;
+				Vec3 *v = &m->frame_v[(size_t)f * (size_t)points + (size_t)p];
+				v->x = own[0];
+				v->y = own[1];
+				v->z = own[2];
+				if (normals) {
+					Vec3 *vn = &m->frame_vn[(size_t)f * (size_t)points + (size_t)p];
+					vn->x = own[3];
+					vn->y = own[4];
+					vn->z = own[5];
+				}
+			}
+		}
+		m->point_cap = m->point_count = points;
+		// The first frame's are m's own from here on.
+		free(m->v);
+		free(m->vn);
+		m->v = (Vec3 *)malloc((size_t)points * sizeof(Vec3));
+		m->vn = normals ? (Vec3 *)malloc((size_t)points * sizeof(Vec3)) : NULL;
+		if (!m->v || (normals && !m->vn)) {
+			die_memory();
+		}
+		memcpy(m->v, m->frame_v, (size_t)points * sizeof(Vec3));
+		if (normals) {
+			memcpy(m->vn, m->frame_vn, (size_t)points * sizeof(Vec3));
+		}
+		m->v_cap = m->v_count = points;
+		m->vn_cap = m->vn_count = normals ? points : 0;
+	}
+	free(values);
+	free(number);
+	return failed;
+}
+
+// Points m at frame f's positions and normals: what takes a model takes that frame of it.
+static Model
+frame_view(const Model *m, int f)
+{
+	Model view = *m;
+	view.v = m->frame_v + (size_t)f * (size_t)m->v_count;
+	view.vn = m->frame_vn ? m->frame_vn + (size_t)f * (size_t)m->v_count : NULL;
+	return view;
+}
+
+static int16_t *
+numbers_new(int frames, int vectors)
+{
+	int16_t *numbers = (int16_t *)malloc((size_t)frames * (size_t)vectors * 3 * sizeof(int16_t));
+	if (!numbers) {
+		die_memory();
+	}
+	return numbers;
+}
+
+// The frames' numbers: their points and normals in fix16 as a still model's, and then in frame_bytes each.
+static int
+frames_pack(Model *m, const char *const *paths, int files)
+{
+	int frames = m->frame_count, points = m->point_count, faces = m->face_count;
+	Frames *out = &m->frames;
+	size_t all = (size_t)points * 3;
+	int32_t *vectors = (int32_t *)malloc((size_t)frames * all * sizeof(int32_t));
+	int32_t *normals = m->normals == 1 ? (int32_t *)malloc(all * sizeof(int32_t)) : NULL;
+	int32_t *polygon_normals = (int32_t *)malloc((size_t)faces * 3 * sizeof(int32_t));
+	out->bounds = (int32_t (*)[4])malloc((size_t)frames * sizeof(*out->bounds));
+	if (!vectors || (m->normals == 1 && !normals) || !polygon_normals || !out->bounds) {
+		die_memory();
+	}
+	out->points = numbers_new(frames, points);
+	out->normals = normals ? numbers_new(frames, points) : NULL;
+	out->faces = m->frame_normals & MESH_FRAME_NORMALS_FACES ? numbers_new(frames, faces) : NULL;
+	int failed = 0;
+	for (int f = 0; !failed && f < frames; f++) {
+		Model view = frame_view(m, f);
+		int32_t *own = vectors + (size_t)f * all;
+		failed = points_fix16(&view, paths[files > 1 ? f : 0], own, normals);
+		for (int i = 0; !failed && normals && i < points * 3; i++) {
+			out->normals[(size_t)f * all + (size_t)i] = (int16_t)mesh_frames_normal_pack(normals[i], m->frame_bytes);
+		}
+		if (!failed && out->faces) {
+			polygon_normals_fix16(&view, own, polygon_normals);
+			for (int i = 0; i < faces * 3; i++) {
+				out->faces[((size_t)f * (size_t)faces) * 3 + (size_t)i] =
+					(int16_t)mesh_frames_normal_pack(polygon_normals[i], m->frame_bytes);
+			}
+		}
+	}
+	if (!failed) {
+		out->off = mesh_frames_scale(vectors, frames * points, m->frame_bytes, &out->scale);
+		for (size_t i = 0; i < (size_t)frames * all; i++) {
+			int k = (int)(i % 3);
+			int number = mesh_frames_pack(&out->scale, k, vectors[i]);
+			out->points[i] = (int16_t)number;
+			// The sphere is round the points the console draws.
+			vectors[i] = mesh_frames_unpack(&out->scale, k, number);
+		}
+		for (int f = 0; f < frames; f++) {
+			bound_fix16(vectors + (size_t)f * all, points, out->bounds[f]);
+		}
+	}
+	free(vectors);
+	free(normals);
+	free(polygon_normals);
+	return failed;
+}
+
+// The vectors a frame takes in the program's memory while it is drawn: its points, and the normals it has.
+static int
+frame_vectors(const Model *m)
+{
+	return m->point_count * (m->normals == 1 ? 2 : 1) + (m->frames.faces ? m->face_count : 0);
+}
+
+// Says what the frames take.
+static void
+frames_report(const Model *m, const char *path)
+{
+	long points = (long)m->point_count * 3 * m->frame_bytes;
+	long normals = m->normals == 1 ? points : 0;
+	long faces = m->frames.faces ? (long)m->face_count * 3 * m->frame_bytes : 0;
+	long bound = 4 * (long)sizeof(int32_t);
+	long frame = points + normals + faces + bound;
+	printf("satasset: %s: %d frames of %d points, %d before the ones equal in every frame were joined: %ld bytes a frame (points %ld, their normals %ld, the faces' normals %ld, the sphere %ld), %ld in all, and %ld of faces\n",
+		path, m->frame_count, m->point_count, m->frame_unjoined, frame, points, normals, faces, bound, frame * m->frame_count,
+		(long)m->face_count * (MESH_POLYGON_BYTES + MESH_ATTRIBUTE_BYTES));
+	printf("satasset: %s: numbers of %d bits: a point comes back %g at most from the file's, and is worked out in %d vectors of the program's memory\n",
+		path, m->frame_bytes * 8, m->frames.off / FIX16_ONE, frame_vectors(m));
+}
+
 static FILE *
 open_or_fail(const char *path)
 {
@@ -2593,6 +2948,16 @@ write_polygons_counts(const Model *m, FILE *f, const char *upper)
 	}
 }
 
+// A model animated by its points: its frames, and the vectors of the program's memory one takes while it is drawn.
+static void
+write_frames_counts(const Model *m, FILE *f, const char *upper)
+{
+	if (m->frame_count > 0) {
+		fprintf(f, "#define %s_FRAMES %d\n", upper, m->frame_count);
+		fprintf(f, "#define %s_VECTORS %d\n", upper, frame_vectors(m));
+	}
+}
+
 static const char *
 polygons_size(const Model *m)
 {
@@ -2627,15 +2992,25 @@ write_header(const Model *m, const char *out_h, const char *in_base, const char 
 	fprintf(f, "\n");
 	fprintf(f, "#define %s_POINTS %d\n", upper, m->point_count);
 	write_polygons_counts(m, f, upper);
+	write_frames_counts(m, f, upper);
 	fprintf(f, "\n");
-	fprintf(f, "extern const fix16_vec3_t %s_points[%s_POINTS];\n", symbol, upper);
-	if (m->normals == 1) {
-		fprintf(f, "extern const fix16_vec3_t %s_normals[%s_POINTS];\n", symbol, upper);
+	if (m->frame_count == 0) {
+		fprintf(f, "extern const fix16_vec3_t %s_points[%s_POINTS];\n", symbol, upper);
+		if (m->normals == 1) {
+			fprintf(f, "extern const fix16_vec3_t %s_normals[%s_POINTS];\n", symbol, upper);
+		}
 	}
 	fprintf(f, "extern const polygon_t %s_polygons[%s_%s];\n", symbol, upper, polygons_size(m));
-	fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_%s];\n", symbol, upper, polygons_size(m));
+	if (m->frame_count == 0) {
+		fprintf(f, "extern const fix16_vec3_t %s_polygon_normals[%s_%s];\n", symbol, upper, polygons_size(m));
+	}
 	fprintf(f, "extern %sattribute_t %s_attributes[%s_%s];\n", attributes_placed(m) ? "" : "const ", symbol, upper, polygons_size(m));
-	fprintf(f, "extern const mesh_t %s;\n", symbol);
+	if (m->frame_count > 0) {
+		fprintf(f, "\n");
+		fprintf(f, "/* The model animated by its points, for render_frame_xform and render_between_xform, which work a frame out in\n");
+		fprintf(f, " * %s_VECTORS vectors of the program's memory. */\n", upper);
+	}
+	fprintf(f, "extern const %s %s;\n", m->frame_count > 0 ? "mesh_frames_t" : "mesh_t", symbol);
 	if (m->level_count > 0) {
 		fprintf(f, "\n");
 		fprintf(f, "/* The model's levels of detail, for render_levels_xform. The arrays above hold the faces of them all, the finest\n");
@@ -2795,6 +3170,66 @@ declare_levels(const Model *m, FILE *f, const char *symbol, const char *upper)
 	fprintf(f, "}\n");
 }
 
+static void
+disc_numbers(const Model *m, const char *suffix, const int16_t *numbers, int count)
+{
+	disc_array(suffix, m->frame_bytes == 1 ? "int8_t" : "int16_t", 0);
+	for (int i = 0; i < m->frame_count * count * 3; i++) {
+		disc_value((uint32_t)numbers[i], m->frame_bytes);
+	}
+}
+
+// The frames of a model animated by its points, write_frames's arrays.
+static void
+disc_frames(const Model *m)
+{
+	const Frames *frames = &m->frames;
+	disc_numbers(m, "frame_points", frames->points, m->point_count);
+	if (frames->normals) {
+		disc_numbers(m, "frame_normals", frames->normals, m->point_count);
+	}
+	if (frames->faces) {
+		disc_numbers(m, "frame_polygon_normals", frames->faces, m->face_count);
+	}
+	disc_array("frame_bounds", "mesh_bound_t", 0);
+	for (int i = 0; i < m->frame_count * 4; i++) {
+		disc_value((uint32_t)frames->bounds[i / 4][i % 4], 4);
+	}
+}
+
+// The model over the file, write_frames_model's.
+static void
+declare_frames(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	const Frames *frames = &m->frames;
+	fprintf(f, "/* The model over the file, which stays where it is while the model is drawn%s: for\n",
+		m->char_count > 0 ? ", its characters aside" : "");
+	fprintf(f, " * render_frame_xform and render_between_xform, which work a frame out in %s_VECTORS vectors of the\n", upper);
+	fprintf(f, " * program's memory. */\n");
+	fprintf(f, "static inline mesh_frames_t %s(const void *file) {\n", symbol);
+	fprintf(f, "\tconst mesh_frames_t frames = {\n");
+	fprintf(f, "\t\t.mesh = { .points_count = %s_POINTS, .polygons = %s_polygons(file), .attributes = %s_attributes(file),\n",
+		upper, symbol, symbol);
+	fprintf(f, "\t\t\t.polygons_count = %s_POLYGONS },\n", upper);
+	fprintf(f, "\t\t.points = %s_frame_points(file),\n", symbol);
+	if (frames->normals) {
+		fprintf(f, "\t\t.normals = %s_frame_normals(file),\n", symbol);
+	}
+	if (frames->faces) {
+		fprintf(f, "\t\t.polygon_normals = %s_frame_polygon_normals(file),\n", symbol);
+	}
+	fprintf(f, "\t\t.bounds = %s_frame_bounds(file),\n", symbol);
+	fprintf(f, "\t\t.offset = { %ld, %ld, %ld },\n", (long)frames->scale.offset[0], (long)frames->scale.offset[1],
+		(long)frames->scale.offset[2]);
+	fprintf(f, "\t\t.step = { %ld, %ld, %ld },\n", (long)frames->scale.step[0], (long)frames->scale.step[1],
+		(long)frames->scale.step[2]);
+	fprintf(f, "\t\t.count = %s_FRAMES,\n", upper);
+	fprintf(f, "\t\t.bytes = %d\n", frames->scale.bytes);
+	fprintf(f, "\t};\n");
+	fprintf(f, "\treturn frames;\n");
+	fprintf(f, "}\n");
+}
+
 // The mesh as a file for the disc (#913): write_source's arrays, the characters last, so a program can read what stays
 // in work RAM and then the characters straight into VDP1 VRAM. The mesh_t is made of pointers, so the header has a
 // function that builds it over the file where the program read it. The bytes are those of libmic3d's types on the SH-2
@@ -2804,9 +3239,13 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals,
 	const int32_t *bound)
 {
-	disc_vectors("points", points, m->point_count);
-	if (normals) {
-		disc_vectors("normals", normals, m->point_count);
+	if (m->frame_count > 0) {
+		disc_frames(m);
+	} else {
+		disc_vectors("points", points, m->point_count);
+		if (normals) {
+			disc_vectors("normals", normals, m->point_count);
+		}
 	}
 	disc_array("polygons", "polygon_t", 0);
 	for (int i = 0; i < m->face_count; i++) {
@@ -2818,7 +3257,9 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 			disc_value(face->corners[k], 2);
 		}
 	}
-	disc_vectors("polygon_normals", polygon_normals, m->face_count);
+	if (m->frame_count == 0) {
+		disc_vectors("polygon_normals", polygon_normals, m->face_count);
+	}
 	disc_array("attributes", "attribute_t", attributes_placed(m));
 	for (int i = 0; i < m->face_count; i++) {
 		const Face *face = &m->faces[i];
@@ -2886,6 +3327,7 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	fprintf(f, "\n");
 	fprintf(f, "#define %s_POINTS %d\n", upper, m->point_count);
 	write_polygons_counts(m, f, upper);
+	write_frames_counts(m, f, upper);
 	if (m->char_count > 0) {
 		fprintf(f, "#define %s_TEXTURES %d\n", upper, m->char_count);
 		write_table_counts(m, f, upper);
@@ -2904,27 +3346,31 @@ write_disc(const Model *m, const char *out, const char *out_h, const char *in_ba
 	fprintf(f, "\n");
 	disc_declare(f, symbol, upper);
 	fprintf(f, "\n");
-	fprintf(f, "/* The mesh over the file, which stays where it is while the mesh is drawn%s. */\n",
-		m->char_count > 0 ? ", its characters aside" : "");
-	fprintf(f, "static inline mesh_t %s(const void *file) {\n", symbol);
-	fprintf(f, "\tmesh_t mesh;\n");
-	fprintf(f, "\tmesh.points = %s_points(file);\n", symbol);
-	fprintf(f, "\tmesh.points_count = %s_POINTS;\n", upper);
-	if (normals) {
-		fprintf(f, "\tmesh.normals = %s_normals(file);\n", symbol);
+	if (m->frame_count > 0) {
+		declare_frames(m, f, symbol, upper);
 	} else {
-		fprintf(f, "\tmesh.normals = NULL;\n");
+		fprintf(f, "/* The mesh over the file, which stays where it is while the mesh is drawn%s. */\n",
+			m->char_count > 0 ? ", its characters aside" : "");
+		fprintf(f, "static inline mesh_t %s(const void *file) {\n", symbol);
+		fprintf(f, "\tmesh_t mesh;\n");
+		fprintf(f, "\tmesh.points = %s_points(file);\n", symbol);
+		fprintf(f, "\tmesh.points_count = %s_POINTS;\n", upper);
+		if (normals) {
+			fprintf(f, "\tmesh.normals = %s_normals(file);\n", symbol);
+		} else {
+			fprintf(f, "\tmesh.normals = NULL;\n");
+		}
+		fprintf(f, "\tmesh.polygons = %s_polygons(file);\n", symbol);
+		fprintf(f, "\tmesh.polygon_normals = %s_polygon_normals(file);\n", symbol);
+		fprintf(f, "\tmesh.attributes = %s_attributes(file);\n", symbol);
+		fprintf(f, "\tmesh.polygons_count = %s_POLYGONS;\n", upper);
+		for (int k = 0; k < 3; k++) {
+			fprintf(f, "\tmesh.bound.center.%c = %ld;\n", "xyz"[k], (long)bound[k]);
+		}
+		fprintf(f, "\tmesh.bound.radius = %ld;\n", (long)bound[3]);
+		fprintf(f, "\treturn mesh;\n");
+		fprintf(f, "}\n");
 	}
-	fprintf(f, "\tmesh.polygons = %s_polygons(file);\n", symbol);
-	fprintf(f, "\tmesh.polygon_normals = %s_polygon_normals(file);\n", symbol);
-	fprintf(f, "\tmesh.attributes = %s_attributes(file);\n", symbol);
-	fprintf(f, "\tmesh.polygons_count = %s_POLYGONS;\n", upper);
-	for (int k = 0; k < 3; k++) {
-		fprintf(f, "\tmesh.bound.center.%c = %ld;\n", "xyz"[k], (long)bound[k]);
-	}
-	fprintf(f, "\tmesh.bound.radius = %ld;\n", (long)bound[3]);
-	fprintf(f, "\treturn mesh;\n");
-	fprintf(f, "}\n");
 	if (m->level_count > 0) {
 		declare_levels(m, f, symbol, upper);
 	}
@@ -3008,6 +3454,73 @@ write_levels(const Model *m, FILE *f, const char *symbol, const char *upper, int
 		symbol, upper, MESH_LEVEL_MARGIN);
 }
 
+// The numbers of the frames, count vectors each, in the type their bytes take.
+static void
+print_frames(const Model *m, FILE *f, const char *symbol, const char *upper, const char *what, const char *size,
+	const int16_t *numbers, int count)
+{
+	fprintf(f, "static const int%d_t %s_frame_%s[%s_FRAMES][%s_%s][3] __attribute__((aligned(4))) = {\n", m->frame_bytes * 8,
+		symbol, what, upper, upper, size);
+	for (int frame = 0; frame < m->frame_count; frame++) {
+		fprintf(f, "\t{ /* %d */\n", frame);
+		for (int i = 0; i < count; i++, numbers += 3) {
+			fprintf(f, "\t\t{ %d, %d, %d },\n", numbers[0], numbers[1], numbers[2]);
+		}
+		fprintf(f, "\t},\n");
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "\n");
+}
+
+// The arrays of a model animated by its points that come before its faces'.
+static void
+write_frames(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	const Frames *frames = &m->frames;
+	print_frames(m, f, symbol, upper, "points", "POINTS", frames->points, m->point_count);
+	if (frames->normals) {
+		print_frames(m, f, symbol, upper, "normals", "POINTS", frames->normals, m->point_count);
+	}
+	if (frames->faces) {
+		print_frames(m, f, symbol, upper, "polygon_normals", "POLYGONS", frames->faces, m->face_count);
+	}
+	fprintf(f, "static const mesh_bound_t %s_frame_bounds[%s_FRAMES] = {\n", symbol, upper);
+	for (int i = 0; i < m->frame_count; i++) {
+		const int32_t *b = frames->bounds[i];
+		fprintf(f, "\t{ .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)b[0], (long)b[1], (long)b[2], (long)b[3]);
+	}
+	fprintf(f, "};\n");
+	fprintf(f, "\n");
+}
+
+// And the model over them.
+static void
+write_frames_model(const Model *m, FILE *f, const char *symbol, const char *upper)
+{
+	const Frames *frames = &m->frames;
+	const MeshFramesScale *scale = &frames->scale;
+	fprintf(f, "const mesh_frames_t %s = {\n", symbol);
+	fprintf(f, "\t.mesh = {\n");
+	fprintf(f, "\t\t.points_count = %s_POINTS,\n", upper);
+	fprintf(f, "\t\t.polygons = %s_polygons,\n", symbol);
+	fprintf(f, "\t\t.attributes = %s_attributes,\n", symbol);
+	fprintf(f, "\t\t.polygons_count = %s_POLYGONS\n", upper);
+	fprintf(f, "\t},\n");
+	fprintf(f, "\t.points = %s_frame_points,\n", symbol);
+	if (frames->normals) {
+		fprintf(f, "\t.normals = %s_frame_normals,\n", symbol);
+	}
+	if (frames->faces) {
+		fprintf(f, "\t.polygon_normals = %s_frame_polygon_normals,\n", symbol);
+	}
+	fprintf(f, "\t.bounds = %s_frame_bounds,\n", symbol);
+	fprintf(f, "\t.offset = { %ld, %ld, %ld },\n", (long)scale->offset[0], (long)scale->offset[1], (long)scale->offset[2]);
+	fprintf(f, "\t.step = { %ld, %ld, %ld },\n", (long)scale->step[0], (long)scale->step[1], (long)scale->step[2]);
+	fprintf(f, "\t.count = %s_FRAMES,\n", upper);
+	fprintf(f, "\t.bytes = %d\n", scale->bytes);
+	fprintf(f, "};\n");
+}
+
 static int
 write_source(const Model *m, const char *out_c, const char *in_base, const char *h_base, const char *symbol,
 	const char *upper, const int32_t *points, const int32_t *normals, const int32_t *polygon_normals,
@@ -3025,9 +3538,13 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	fprintf(f, "/* More points than libmic3d transforms in a render call (CONFIG_MIC3D_POINTS_COUNT) fail here. */\n");
 	fprintf(f, "static_assert(%s_POINTS <= CONFIG_MIC3D_POINTS_COUNT);\n", upper);
 	fprintf(f, "\n");
-	print_vectors(f, symbol, upper, "points", "POINTS", points, m->point_count);
-	if (normals) {
-		print_vectors(f, symbol, upper, "normals", "POINTS", normals, m->point_count);
+	if (m->frame_count > 0) {
+		write_frames(m, f, symbol, upper);
+	} else {
+		print_vectors(f, symbol, upper, "points", "POINTS", points, m->point_count);
+		if (normals) {
+			print_vectors(f, symbol, upper, "normals", "POINTS", normals, m->point_count);
+		}
 	}
 	fprintf(f, "const polygon_t %s_polygons[%s_%s] __attribute__((aligned(4))) = {\n", symbol, upper, polygons_size(m));
 	for (int i = 0; i < m->face_count; i++) {
@@ -3038,7 +3555,9 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
-	print_vectors(f, symbol, upper, "polygon_normals", polygons_size(m), polygon_normals, m->face_count);
+	if (m->frame_count == 0) {
+		print_vectors(f, symbol, upper, "polygon_normals", polygons_size(m), polygon_normals, m->face_count);
+	}
 	fprintf(f, "%sattribute_t %s_attributes[%s_%s] __attribute__((aligned(4))) = {\n",
 		attributes_placed(m) ? "" : "const ", symbol, upper, polygons_size(m));
 	for (int i = 0; i < m->face_count; i++) {
@@ -3049,21 +3568,25 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 	}
 	fprintf(f, "};\n");
 	fprintf(f, "\n");
-	fprintf(f, "const mesh_t %s = {\n", symbol);
-	fprintf(f, "\t.points = %s_points,\n", symbol);
-	fprintf(f, "\t.points_count = %s_POINTS,\n", upper);
-	if (normals) {
-		fprintf(f, "\t.normals = %s_normals,\n", symbol);
+	if (m->frame_count > 0) {
+		write_frames_model(m, f, symbol, upper);
 	} else {
-		fprintf(f, "\t.normals = NULL,\n");
+		fprintf(f, "const mesh_t %s = {\n", symbol);
+		fprintf(f, "\t.points = %s_points,\n", symbol);
+		fprintf(f, "\t.points_count = %s_POINTS,\n", upper);
+		if (normals) {
+			fprintf(f, "\t.normals = %s_normals,\n", symbol);
+		} else {
+			fprintf(f, "\t.normals = NULL,\n");
+		}
+		fprintf(f, "\t.polygons = %s_polygons,\n", symbol);
+		fprintf(f, "\t.polygon_normals = %s_polygon_normals,\n", symbol);
+		fprintf(f, "\t.attributes = %s_attributes,\n", symbol);
+		fprintf(f, "\t.polygons_count = %s_POLYGONS,\n", upper);
+		fprintf(f, "\t.bound = { .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)bound[0], (long)bound[1],
+			(long)bound[2], (long)bound[3]);
+		fprintf(f, "};\n");
 	}
-	fprintf(f, "\t.polygons = %s_polygons,\n", symbol);
-	fprintf(f, "\t.polygon_normals = %s_polygon_normals,\n", symbol);
-	fprintf(f, "\t.attributes = %s_attributes,\n", symbol);
-	fprintf(f, "\t.polygons_count = %s_POLYGONS,\n", upper);
-	fprintf(f, "\t.bound = { .center = { %ld, %ld, %ld }, .radius = %ld },\n", (long)bound[0], (long)bound[1],
-		(long)bound[2], (long)bound[3]);
-	fprintf(f, "};\n");
 	if (m->level_count > 0) {
 		write_levels(m, f, symbol, upper, normals != NULL);
 	}
@@ -3162,6 +3685,12 @@ model_free(Model *m)
 		free(m->deps[i]);
 	}
 	free(m->deps);
+	free(m->frame_v);
+	free(m->frame_vn);
+	free(m->frames.points);
+	free(m->frames.normals);
+	free(m->frames.faces);
+	free(m->frames.bounds);
 }
 
 // Takes one material's value from an option; NULL, or why it can't: value is -1 for a name that is none of the option's.
@@ -3226,6 +3755,48 @@ options_check(const MaterialOptions *options, const char *path)
 	return 0;
 }
 
+// --frame-normals' value, -1 for a name that is none of its.
+static int
+frame_normals_of(const char *name)
+{
+	static const char *const names[] = { "none", "points", "faces", "all" };
+	for (int i = MESH_FRAME_NORMALS_NONE; i <= MESH_FRAME_NORMALS_ALL; i++) {
+		if (strcmp(names[i], name) == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+// What of a model animated by its points can't be asked for together, or without it: NULL, or why, and *option is the one it
+// is about. detail and still are the last option given of the ones only an animated model has, and only a still one, or NULL.
+static const char *
+frame_options_check(const char **option, const char *input, int files, const char *animation, int animation_frames,
+	const char *detail, const char *still)
+{
+	if (animation && files) {
+		*option = "--animation";
+		return "is one file's: --frame gives a file a frame";
+	}
+	if (animation && kind_of(input) != KIND_GLTF) {
+		*option = "--animation";
+		return "is read from a glTF: of any other format, export a file a frame and give them with --frame";
+	}
+	if (animation_frames && !animation) {
+		*option = "--animation-frames";
+		return "is for --animation's";
+	}
+	if (detail && !animation && !files) {
+		*option = detail;
+		return "is for a model animated by its points, --frame's or --animation's";
+	}
+	if (still && (animation || files)) {
+		*option = still;
+		return "is for a still model: a frame's light, or its levels, would be another's";
+	}
+	return NULL;
+}
+
 int
 model_main(int argc, char **argv)
 {
@@ -3258,6 +3829,17 @@ model_main(int argc, char **argv)
 	static const char *const no_sort = "names a type that is not one of libmic3d's sort types";
 	static const char *const no_colors = "names a colour mode that is not rgb, 16 or 256";
 	static const char *const no_optimize = "names a level that is not none, pair or merge";
+	// The input is the first frame.
+	const char **frame_paths = (const char **)calloc((size_t)argc, sizeof(char *));
+	if (!frame_paths) {
+		die_memory();
+	}
+	int frame_files = 1;
+	frame_paths[0] = input;
+	const char *animation = NULL;
+	int animation_frames = 0;
+	int frame_bits = 0;
+	int frame_normals = -1;
 	for (int i = 6; i < argc; i++) {
 		// The option, for the message: i moves past its arguments.
 		const char *option = argv[i];
@@ -3299,6 +3881,34 @@ model_main(int argc, char **argv)
 			} else if (parse_number(argv[++i], &level_error) || !(level_error > 0.0)) {
 				why = "is a number of dots, more than 0";
 			}
+		} else if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) {
+			frame_paths[frame_files++] = argv[++i];
+		} else if (strcmp(argv[i], "--animation") == 0 && i + 1 < argc) {
+			why = animation ? "is given once" : NULL;
+			animation = argv[++i];
+		} else if (strcmp(argv[i], "--animation-frames") == 0 && i + 1 < argc) {
+			double count;
+			if (animation_frames > 0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &count) || !(count >= 1.0 && count <= MESH_FRAMES_MAX) || floor(count) != count) {
+				why = "is a number of frames, 1 to 65535";
+			} else {
+				animation_frames = (int)count;
+			}
+		} else if (strcmp(argv[i], "--frame-bits") == 0 && i + 1 < argc) {
+			i++;
+			if (frame_bits > 0) {
+				why = "is given once";
+			} else if (strcmp(argv[i], "8") != 0 && strcmp(argv[i], "16") != 0) {
+				why = "is 8 or 16";
+			}
+			frame_bits = argv[i][0] == '8' ? 8 : 16;
+		} else if (strcmp(argv[i], "--frame-normals") == 0 && i + 1 < argc) {
+			if (frame_normals >= 0) {
+				why = "is given once";
+			} else if ((frame_normals = frame_normals_of(argv[++i])) < 0) {
+				why = "is all, points, faces or none";
+			}
 		} else if (strcmp(argv[i], optimize_materials.option) == 0 && i + 2 < argc) {
 			why = option_material(&optimize_materials, argv[i + 1], optimize_of(argv[i + 2]), no_optimize);
 			i += 2;
@@ -3313,7 +3923,9 @@ model_main(int argc, char **argv)
 			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
 			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0
 			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--level-faces") == 0
-			|| strcmp(argv[i], "--level-error") == 0) {
+			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
+			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
+			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0) {
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
@@ -3322,15 +3934,21 @@ model_main(int argc, char **argv)
 			option = "--level-error";
 			why = "is for the levels --level-faces makes";
 		}
+		if (!why && i + 1 >= argc) {
+			why = frame_options_check(&option, input, frame_files > 1, animation, animation_frames > 0,
+				frame_bits > 0 ? "--frame-bits" : frame_normals >= 0 ? "--frame-normals" : NULL,
+				lamps_path ? "--lamps" : level_faces_count > 0 ? "--level-faces" : NULL);
+		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
 			free(sort_materials.items);
 			free(colors_materials.items);
 			free(optimize_materials.items);
+			free(frame_paths);
 			return 2;
 		}
 	}
@@ -3352,8 +3970,18 @@ model_main(int argc, char **argv)
 	m.optimize = optimize >= 0 ? optimize : MESH_OPT_MERGE;
 	m.optimize_materials = optimize_materials;
 	m.warp = warp >= 0.0 ? warp : MESH_OPT_WARP;
-	int gltf = is_gltf(input);
-	int failed = gltf ? read_gltf(&m, input) : read_obj(&m, input);
+	m.frame_bytes = frame_bits == 8 ? 1 : 2;
+	m.frame_normals = frame_normals >= 0 ? frame_normals : MESH_FRAME_NORMALS_ALL;
+	GltfPose pose = { animation, 0, animation_frames, animation_frames == 0 };
+	int failed = model_read(&m, input, animation ? &pose : NULL);
+	int frames = animation ? pose.frames : frame_files;
+	if (!failed && frames > MESH_FRAMES_MAX) {
+		fprintf(stderr, "satasset: %s: %d frames, and libmic3d's mesh_frames_t holds %d\n", input, frames, MESH_FRAMES_MAX);
+		failed = 1;
+	}
+	if (!failed && (animation || frame_files > 1)) {
+		failed = frames_read(&m, frame_paths, frames, animation ? &pose : NULL);
+	}
 	Lamps lamps;
 	memset(&lamps, 0, sizeof(lamps));
 	if (!failed && lamps_path) {
@@ -3371,7 +3999,7 @@ model_main(int argc, char **argv)
 		faces_light(&m);
 	}
 	failed = failed || options_check(&m.sort_materials, input) || options_check(&m.colors_materials, input)
-		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input, gltf))
+		|| options_check(&m.optimize_materials, input) || (optimizes(&m) && mesh_optimize(&m, input))
 		|| levels_make(&m, input, level_faces, level_faces_count)
 		|| faces_shade(&m, input);
 	if (!failed) {
@@ -3383,7 +4011,15 @@ model_main(int argc, char **argv)
 	int32_t *normals = NULL;
 	int32_t *polygon_normals = NULL;
 	int32_t bound[4] = { 0, 0, 0, 0 };
-	if (!failed) {
+	if (!failed && m.frame_count > 0) {
+		if (!optimizes(&m)) {
+			points_renumber(&m);
+		}
+		failed = frames_pack(&m, frame_paths, frame_files);
+		if (!failed) {
+			frames_report(&m, input);
+		}
+	} else if (!failed) {
 		points = (int32_t *)malloc((size_t)m.point_count * 3 * sizeof(int32_t));
 		if (m.normals == 1) {
 			normals = (int32_t *)malloc((size_t)m.point_count * 3 * sizeof(int32_t));
@@ -3394,7 +4030,7 @@ model_main(int argc, char **argv)
 		}
 		failed = points_fix16(&m, input, points, normals);
 	}
-	if (!failed) {
+	if (!failed && m.frame_count == 0) {
 		polygon_normals_fix16(&m, points, polygon_normals);
 		bound_fix16(points, m.point_count, bound);
 		for (int l = 0; l < m.level_count; l++) {
@@ -3423,6 +4059,7 @@ model_main(int argc, char **argv)
 	free(sort_materials.items);
 	free(colors_materials.items);
 	free(optimize_materials.items);
+	free(frame_paths);
 	model_free(&m);
 	return failed ? 1 : 0;
 }

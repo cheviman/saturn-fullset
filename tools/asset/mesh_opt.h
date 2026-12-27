@@ -42,6 +42,8 @@ typedef struct {
 	const double *normals;
 	int count;
 	const double *coords;
+	const double *frames;    // of a model animated by its points (#1047), the positions of its frames after the first, a
+	int frame_count;         // frame after another: a pair must be one in every frame. NULL and 0 for a still one
 } MeshOptPoints;
 
 // A face of three or four corners, counterclockwise from its front. material tells which may go together. The rest is

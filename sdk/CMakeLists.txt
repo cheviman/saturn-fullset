@@ -125,6 +125,8 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/editors)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
+	# A model animated by its points (#1047): a robot's walk from eight COLLADA files.
+	add_subdirectory(samples/walker)
 	add_subdirectory(samples/fade)
 	# The high-resolution sample (#417): libmic3d at 704 x 224 under translucent boxes.
 	add_subdirectory(samples/hires)
