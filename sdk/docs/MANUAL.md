@@ -104,6 +104,11 @@ whether a console has shown it.
 | [`music`](../samples/music/README.md) | music from the disc while the game runs |
 | [`video`](../samples/video/README.md) | a cutscene with its sound |
 | [`files`](../samples/files/README.md) | the files of the disc, in a menu |
+| **Two consoles, and a PC** | |
+| [`net_echo`](../samples/net_echo/README.md) | sockets between two consoles, over the link cable |
+| [`net_pong`](../samples/net_pong/README.md) | Pong for two consoles, with rollback |
+| [`pc_link`](../samples/pc_link/README.md) | a PC that reads the memory and runs programs, over the serial line |
+| [`reload`](../samples/reload/README.md) | a picture that changes on the screen when its PNG is saved |
 | **Devices** | |
 | [`wheel_force`](../samples/wheel_force/README.md) | a wheel that pushes back |
 
