@@ -3785,3 +3785,114 @@ __render_mesh_draw(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 {
     _mesh_xform(mesh, world_matrix);
 }
+
+/* A mesh's points to the screen, and the faces of a list to the command tables
+ * as the list has them (#1048): they are the converter's, which knows the side
+ * the mesh is seen from. Split, the slave takes its share of the points and
+ * none of the faces: a face here is a quarter of the work of _face_run's */
+void
+__render_fixed_draw(const mesh_t *mesh, const mesh_fixed_list_t *list,
+    const fix16_mat43_t *world_matrix)
+{
+    render_t * const render = __state.render;
+    faces_t * const faces = &_master_faces;
+
+    /* A face goes to the sort without this test of its own (sort.h) */
+    assert(__state.sort->sort_lists_pool != NULL);
+
+    mesh_t points_mesh = *mesh;
+
+    points_mesh.polygons_count = 0;
+
+    render->mesh = &points_mesh;
+    render->world_matrix = world_matrix;
+
+    _view_matrix_calculate(world_matrix, render->view_matrix);
+
+    /* The whole mesh in one sort list, its middle's */
+    const fix16_t *row = &render->view_matrix->rotation.row[2].x;
+    const fix16_t *center = &mesh->bound.center.x;
+    const int32_t depth =
+        _depth_normalize(__row_point_transform(&row, &center, 2, 0, true));
+
+    if ((depth < 0) || (depth > _sort_last_list())) {
+        return;
+    }
+
+    faces->modes = 0;
+    faces->polygons = mesh->polygons;
+    faces->attributes = mesh->attributes;
+    faces->textures = tlist_get();
+    faces->gst_slot_base = __state.gst->slot_base;
+
+    (void)_points_xform(faces);
+
+    const depth_value_t * const depth_values = render->depth_values_pool;
+    const screen_point_t * const screen_points = render->screen_points_pool;
+
+    /* From the front to the back: of a sort list, the last command put in it is
+     * the first drawn (sort.h) */
+    const mesh_fixed_face_t *face = &list->faces[list->count];
+
+    while (face != list->faces) {
+        face--;
+
+        const polygon_t * const polygon = &mesh->polygons[face->polygon];
+        const attribute_t * const attribute = &mesh->attributes[face->polygon];
+
+        const uint32_t index_a = polygon->indices.p0;
+        const uint32_t index_b = polygon->indices.p1;
+        const uint32_t index_c = polygon->indices.p2;
+        const uint32_t index_d = polygon->indices.p3;
+
+        const uint32_t depth_a = depth_values[index_a].raw;
+        const uint32_t depth_b = depth_values[index_b].raw;
+        const uint32_t depth_c = depth_values[index_c].raw;
+        const uint32_t depth_d = depth_values[index_d].raw;
+
+        uint32_t control_mode = _words_read(&attribute->control);
+
+        const uint32_t any_past =
+            (uint16_t)(depth_a | depth_b | depth_c | depth_d);
+
+        if (__builtin_expect((any_past & OUTCODE_SIDES) == 0, 1)) {
+            control_mode |= PMOD_PRE_CLIPPING_DISABLE;
+        } else if ((depth_a & depth_b & depth_c & depth_d & OUTCODE_SIDES) !=
+            0) {
+            continue;
+        }
+
+        /* A corner behind the eye has no screen point, and one past the
+         * VDP1's coordinates another (_face_run cuts the face) */
+        if (__builtin_expect((any_past & OUTCODE_CUT) != 0, 0)) {
+            continue;
+        }
+
+        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+        __sort_face_insert(depth);
+
+        cmdt->cmd_vertices[0] = screen_points[index_a].point;
+        cmdt->cmd_vertices[1] = screen_points[index_b].point;
+        cmdt->cmd_vertices[2] = screen_points[index_c].point;
+        cmdt->cmd_vertices[3] = screen_points[index_d].point;
+
+        cmdt->cmd_ctrl = control_mode >> 16;
+
+        uint32_t color = face->color;
+
+        if (polygon->flags.use_texture) {
+            const texture_t * const texture =
+                &faces->textures[attribute->texture_slot];
+
+            /* tlist_mesh_place's too, for a character with a table or a bank */
+            color = attribute->palette_data.raw;
+            cmdt->cmd_srca = texture->vram_index;
+            cmdt->cmd_size = texture->size;
+        }
+
+        _words_write(&cmdt->cmd_pmod, (control_mode << 16) | color);
+
+        cmdt->cmd_grda = faces->gst_slot_base + attribute->shading_slot;
+    }
+}

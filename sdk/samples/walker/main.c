@@ -5,9 +5,11 @@
  *                  the walk moves on every picture and not only on the eight that are there.
  *
  *                  On port 1's pad: Left and Right take the camera round it, Up and Down raise and lower it, B draws the
- *                  frames alone, with nothing between them, and Start stops the walk at its first frame and starts it again.
- *    Version:      0.1.0
+ *                  frames alone, with nothing between them, A draws them
+ *                  from the list satasset made for the side of walk.view (#1048), while the camera is there, and Start stops the walk at its first frame and starts it again.
+ *    Version:      0.2.0
  *    Created:      26-12-2026
+ *    Modified:     26-12-2026 (0.2.0: drawn from a list for the side it is seen from, #1048)
  *    Author:       Sebastian Toyos
  */
 
@@ -56,6 +58,8 @@ static int32_t _height = SCENE_CAMERA_HEIGHT;
 static uint32_t _walked;
 static bool _stopped;
 static bool _frames_alone;
+// Drawn from the list of the side it is seen from: a list is of a frame, so there is nothing between two.
+static bool _from_list;
 
 static input_buttons_t _held_before;
 static uint32_t _held_frames;
@@ -92,6 +96,9 @@ _pad_read(void)
 	}
 	if ((pressed & INPUT_B) != 0) {
 		_frames_alone = !_frames_alone;
+	}
+	if ((pressed & INPUT_A) != 0) {
+		_from_list = !_from_list;
 	}
 	if ((pressed & INPUT_START) != 0) {
 		_stopped = !_stopped;
@@ -171,10 +178,16 @@ main(void)
 		_camera_place();
 
 		const uint32_t frame = _walked / SCENE_FRAME_FIELDS;
-		const uint32_t next = ((frame + 1) == walk.count) ? 0 : (frame + 1);
-		const fix16_t part = _frames_alone ? 0 : fix16_int32_from(_walked % SCENE_FRAME_FIELDS) / SCENE_FRAME_FIELDS;
 
-		render_between_xform(&walk, frame, next, part, _vectors, &_world);
+		// From anywhere else the list isn't right: the faces it leaves out are seen
+		if (_from_list && mesh_fixed_camera_test(&walk_fixed, &_world)) {
+			render_frame_fixed_xform(&walk, &walk_fixed, frame, _vectors, &_world);
+		} else {
+			const uint32_t next = ((frame + 1) == walk.count) ? 0 : (frame + 1);
+			const fix16_t part = _frames_alone ? 0 : fix16_int32_from(_walked % SCENE_FRAME_FIELDS) / SCENE_FRAME_FIELDS;
+
+			render_between_xform(&walk, frame, next, part, _vectors, &_world);
+		}
 		render_end();
 
 		vdp1_sync_render();

@@ -398,6 +398,45 @@ typedef struct mesh_frames {
     uint16_t bytes;
 } __aligned(4) mesh_frames_t;
 
+/** A face of a list worked out by the converter (mesh_fixed_t): which of the
+ * mesh's faces, and the colour of one with no texture, its light in it. */
+typedef struct mesh_fixed_face {
+    /** The face, under the mesh's polygons_count. */
+    uint16_t polygon;
+    /** What goes in CMDCOLR for a face with no texture; one with it takes its attribute's. */
+    uint16_t color;
+} __aligned(4) mesh_fixed_face_t;
+
+/** The faces of a frame that are seen, the first drawn first (mesh_fixed_t). */
+typedef struct mesh_fixed_list {
+    /** The faces, back to front. */
+    const mesh_fixed_face_t *faces;
+    /** How many. */
+    uint32_t count;
+} mesh_fixed_list_t;
+
+/** A model as it is seen from one side (#1048): for each of its frames the
+ * faces that are seen, in the order they are drawn in and lit. satasset's mesh
+ * format writes it (VIEW and FIXED) and render_fixed_xform and
+ * render_frame_fixed_xform draw it. The lists are right while the camera is, in
+ * the model's own axes, within the range they were made for, which is told
+ * here: how far it is from the Y axis, how high, and how much it has turned
+ * round that axis, from +Z to +X. */
+typedef struct mesh_fixed {
+    /** A list a frame: one for a still model. */
+    const mesh_fixed_list_t *lists;
+    /** How many lists. */
+    uint32_t count;
+    /** The camera's distance from the model's Y axis: the least and the most. */
+    fix16_t distance[2];
+    /** The camera's Y: the least and the most. */
+    fix16_t height[2];
+    /** The sine and the cosine of the turn it starts at, and of the one it ends at. */
+    fix16_t turn[2][2];
+    /** The turn from the first to the second is half of one or more. */
+    bool wide;
+} mesh_fixed_t;
+
 /** The vectors a program gives the calls that work out a frame of a model of
  * its own making: satasset writes the number as <SYMBOL>_VECTORS. */
 #define MESH_FRAMES_VECTORS(points, polygons) (((points) * 2) + (polygons))

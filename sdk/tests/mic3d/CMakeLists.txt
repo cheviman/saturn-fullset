@@ -706,3 +706,21 @@ saturn_add_disc(mic3d_room
 	LIBRARIES mic3d layer2d meter
 	IP_TITLE "SATURN-FULLSET MIC3D ROOM"
 )
+
+# A model drawn from the lists of the side it is seen from (#1048): fixed.c asks where the camera may be for the walker's, and
+# fixed.py works the answers out again. The refused one draws from out of the range, and must stop on the assert.
+set(_walker "${CMAKE_CURRENT_SOURCE_DIR}/../../samples/walker")
+set(_walk_frames "")
+foreach(_frame RANGE 1 7)
+	list(APPEND _walk_frames "${_walker}/walk_${_frame}.dae")
+endforeach()
+foreach(_disc IN ITEMS mic3d_fixed mic3d_fixed_refused)
+	saturn_add_disc(${_disc}
+		SOURCES fixed.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D FIXED"
+	)
+	saturn_add_asset(${_disc} "${_walker}/walk_0.dae" FORMAT mesh FRAMES ${_walk_frames} FRAME_NORMALS none NAME walk
+		VIEW "${_walker}/walk.view" FIXED)
+endforeach()
+target_compile_definitions(mic3d_fixed_refused PRIVATE MIC3D_FIXED_REFUSED=1)

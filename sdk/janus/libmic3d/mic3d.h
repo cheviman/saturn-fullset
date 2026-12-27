@@ -636,6 +636,80 @@ extern void mesh_between_make(const mesh_frames_t *frames, uint32_t from,
  */
 extern void render_frame_xform(const mesh_frames_t *frames, uint32_t frame,
   fix16_vec3_t *vectors, const fix16_mat43_t *world_matrix);
+/** Whether the camera is where a model's lists were made for (#1048): its place
+ * in the model's own axes, by the world matrix, within mesh_fixed_t's range.
+ * render_fixed_xform and render_frame_fixed_xform assert it, in a Janus built
+ * to debug. The world matrix turns and moves the model and doesn't scale it.
+ *
+ * @param fixed The lists; must not be NULL.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ * @return True when the lists are right from there.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t runner; // satasset's
+ * extern const mesh_fixed_t runner_fixed;
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * if (mesh_fixed_camera_test(&runner_fixed, &world_matrix)) {
+ *     render_fixed_xform(&runner, &runner_fixed, 0, &world_matrix);
+ * } else {
+ *     render_mesh_xform(&runner, &world_matrix);
+ * }
+ * @endcode
+ */
+extern bool mesh_fixed_camera_test(const mesh_fixed_t *fixed,
+  const fix16_mat43_t *world_matrix);
+/** Draws a model from its lists (#1048): its points go to the screen, and the
+ * faces of the list to the VDP1 as it has them, with no test of which way they
+ * look, no sort and no light. All of them take the place in the frame's order
+ * of the model's middle, its sphere's centre, so another mesh is wholly before
+ * them or wholly behind. The model is whole in front of the near plane: a face
+ * with a corner before it isn't drawn. The render flags are not read.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param mesh The model, whole or a frame of mesh_frame_make's; must not be NULL.
+ * @param fixed Its lists; must not be NULL.
+ * @param frame Which list, under their count: 0 for a still model.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t cockpit; // satasset's, with VIEW and FIXED
+ * extern const mesh_fixed_t cockpit_fixed;
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * render_fixed_xform(&cockpit, &cockpit_fixed, 0, &world_matrix);
+ * @endcode
+ */
+extern void render_fixed_xform(const mesh_t *mesh, const mesh_fixed_t *fixed,
+  uint32_t frame, const fix16_mat43_t *world_matrix);
+/** Works out the points of a frame of a model animated by its points, and draws
+ * it from its list (#1048), as render_fixed_xform does. A frame whose sphere is
+ * out of view is left out before its points are worked out. The normals aren't
+ * read: a model only drawn this way needs none (FRAME_NORMALS none).
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param frames The model; must not be NULL.
+ * @param fixed Its lists, one a frame; must not be NULL.
+ * @param frame Which frame, under its count.
+ * @param vectors The program's memory, <SYMBOL>_VECTORS of it (MESH_FRAMES_VECTORS): free again when the call returns.
+ * @param world_matrix The model's world transformation matrix; must not be NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_frames_t runner; // satasset's, with VIEW and FIXED
+ * extern const mesh_fixed_t runner_fixed;
+ * extern fix16_mat43_t world_matrix; // the program's own
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 0)]; // or RUNNER_VECTORS
+ * static uint32_t frame;
+ * render_frame_fixed_xform(&runner, &runner_fixed, frame, vectors, &world_matrix);
+ * frame = ((frame + 1) == runner.count) ? 0 : (frame + 1);
+ * @endcode
+ */
+extern void render_frame_fixed_xform(const mesh_frames_t *frames,
+  const mesh_fixed_t *fixed, uint32_t frame, fix16_vec3_t *vectors,
+  const fix16_mat43_t *world_matrix);
 /** Transforms and draws a model between two of its frames (#1047): each point
  * part of the way from one to the other (mesh_between_make), so an animation of
  * few frames moves on every picture. With part 0 it is render_frame_xform's

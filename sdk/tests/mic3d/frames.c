@@ -160,7 +160,7 @@ _gourauds_compare(uint32_t *counts)
 	const uint16_t * const mine = (const uint16_t *)_gourauds;
 	const uint16_t * const still = (const uint16_t *)_still_gourauds;
 
-	for (uint32_t w = 0; w < (sizeof(_gourauds) / sizeof(uint16_t)); w++) {
+	for (uint32_t w = 0; w < (sizeof(_gourauds) / sizeof(mine[0])); w++) {
 		if (mine[w] == still[w]) {
 			continue;
 		}

@@ -7,10 +7,12 @@
                   faces (#140) through satasset_mesh_texture.py's reference; the glTF 2.0 input (#141) through
                   satasset_gltf.py; the sort types (#894) through satasset_mesh_sort.py; the light (#957)
                   through satasset_mesh_light.py; the levels of detail (#1015) through satasset_mesh_levels.py; the models
-                  animated by their points and COLLADA (#1047) through satasset_mesh_frames.py.
-    Version:      0.11.0
+                  animated by their points and COLLADA (#1047) through satasset_mesh_frames.py; the models
+                  seen from a fixed side (#1048) through satasset_mesh_view.py.
+    Version:      0.12.0
     Created:      21-11-2026
-    Modified:     26-12-2026 (0.11.0: the animated models and COLLADA, satasset_mesh_frames.py, #1047)
+    Modified:     27-12-2026 (0.12.0: the models seen from a fixed side, satasset_mesh_view.py, #1048)
+                  26-12-2026 (0.11.0: the animated models and COLLADA, satasset_mesh_frames.py, #1047)
                   24-12-2026 (0.10.0: the levels of detail, satasset_mesh_levels.py, #1015)
                   24-12-2026 (0.9.0: the light a model carries, satasset_mesh_light.py, #957)
                   24-12-2026 (0.8.0: the cases without --optimize, and satasset_mesh_optimize.py's, #699)
@@ -866,6 +868,7 @@ def _bound_cases(run, tmp, fails):
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
 	import satasset_mesh_frames
+	import satasset_mesh_view
 	import satasset_mesh_levels
 	import satasset_mesh_light
 	import satasset_mesh_optimize
@@ -876,6 +879,7 @@ def check(run, tmp):
 	fails += satasset_mesh_levels.check(run, tmp)
 	# The models animated by their points and the COLLADA ones (#1047).
 	fails += satasset_mesh_frames.check(run, tmp)
+	fails += satasset_mesh_view.check(run, tmp)
 	# The rest is the mesh with a face for each of the file's, which this module's reference writes byte for byte.
 	satasset = run
 
