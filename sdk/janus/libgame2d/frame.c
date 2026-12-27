@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.5
+ *    Version:      0.8.6
  *    Created:      30-11-2026
- *    Modified:     23-12-2026 (0.8.5: the pads of the last VBLANK-IN, #998);
+ *    Modified:     27-12-2026 (0.8.6: three tables for the back's colour, #1104);
+ *                  23-12-2026 (0.8.5: the pads of the last VBLANK-IN, #998);
  *                  22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.8.3: the back gradient filled when its colours change, #929; 0.8.2: the erase's rows
  *                  are Janus's vdp1_sync_erase_rows_get, #924);
@@ -61,12 +62,13 @@
 // The SCU DMA level Janus commits the VDP2's registers with (vdp_sync.c, _vdp2_sync_commit).
 #define COMMIT_LEVEL		2
 
-// The back screen's one-colour table, two of them taken in turn (clearBackground): the last words of VRAM-B1, past
-// dbgio's page and in the 16 KB plane_layer_config_t's default keeps off the planes. The second is the one Janus
-// starts with (vdp_init.c).
-#define BACK_TABLES		2
+// The back screen's one-colour table, three of them taken in turn (clearBackground): the last words of VRAM-B1, past
+// dbgio's page and in the 16 KB plane_layer_config_t's default keeps off the planes. The last is the one Janus
+// starts with (vdp_init.c). Three because in FRAME_SYNC_FIELD, while a frame writes its colour, the one before waits for
+// the V blank and the one before that is on the screen: with two its table was written under it (#1104).
+#define BACK_TABLES		3
 #define BACK_BANK		3
-#define BACK_OFFSET		0x1FFFC
+#define BACK_OFFSET		0x1FFFA
 #define BACK_WORD		2
 #define BACK_VRAM(table)	VDP2_VRAM_ADDR(BACK_BANK, BACK_OFFSET + ((table) * BACK_WORD))
 
@@ -86,7 +88,7 @@ static bool _regs_fresh;
 // ST-013-R3 4.3, p. 45), so CEF comes once a field. Before it nothing draws and CEF never comes.
 static bool _field_drawing;
 static Color _back_wanted;
-static uint8_t _back_table;
+static uint8_t _back_table = BACK_TABLES - 1;
 // clearBackgroundGradient's (#718): wanted for this frame, its colours, and in force on the VDP2 (the back table's
 // registers point at the gradient); FRAME_SYNC_FIELD's copy of the frame before's, committed a field later.
 static bool _gradient_wanted;

@@ -636,6 +636,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- libgame2d, `FRAME_SYNC_FIELD`: a background colour that changes each frame goes with its frame. It was written over the
+  colour on the screen, two frames early (#1104).
 - **`sh2eb-elf.cmake` refuses a CMake made for MSYS or Cygwin** (#1098), which Git Bash may find before the native one. It said that
   the toolchain wasn't there; now it names the CMake that is running and the one that is needed, and how the build folder is
   used again.
