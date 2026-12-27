@@ -4,9 +4,9 @@ Name:         sci_out.py
 Description:  The SCI test (#149) on the native emulator: runs the two discs (the test and the control)
               with --sci-out and checks the characters the SCI sent: the master sends TEXT at 9600 and then
               at 600 bit/s, the slave sends SLAVE_TEXT at 9600, and the control sends nothing.
-Version:      0.1.3
+Version:      0.2.0
 Created:      22-11-2026
-Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+Modified:     27-12-2026 (0.2.0: the log's rate at 320 and 352 dots, #1079), 16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.1.2: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
 
@@ -16,6 +16,10 @@ The first draft of this script was the local worker's, reviewed.
 The expected values come from the SH7604 manual's formulas and tables, not from the emulator, so a pass says
 the emulator's SCI matches the hardware's timing. The control disc runs the same program with TE never set:
 TDRE stays at 1 (SH7604 manual, 13.2.6, TE) and nothing may leave TxD, so its file must be empty.
+
+The third disc, sci_rate, is the SDK's log (#1079): each character's cycles against the clock of the mode the line was
+sent in must be within 1.5% of 9600 bit/s, on both CPUs, and the lines on the wire while the clock changes must come whole.
+The control of that is the N of the other clock: it must be out of the same limit at 320 dots.
 
 The discs are either built from sdk/tests/sci (the reference build of the sdk gives the toolchain and the
 settings, as m68k_counter.py does) or taken from --discs. The emulator is the native one (chevoz_headless),
@@ -42,6 +46,8 @@ import framecheck
 # the ODE, whose program started near 664: its last character at frame 678).
 FRAMES = 1180
 
+DISCS = ("sci_out.cue", "sci_out_control.cue", "sci_rate.cue")
+
 # The expected values, from the SH7604 hardware manual, never from the emulator.
 # Asynchronous mode: cycles per bit is f/B, from the BRR formula N = f / (256 x 2^(2n-1) x B) x 10^6 - 1,
 # section 13.2.8, p. 349.
@@ -56,6 +62,19 @@ TEXT = b"SCI #149 ok\r\n"
 SLAVE_TEXT = b"slave\r\n"
 RATE_9600 = (0, 22)	# table 13.3's 28.7 MHz column, p. 348
 RATE_600 = (1, 92)	# the same column
+
+# sci_rate's lines (rate.c): what each CPU sends, with the clock its characters are timed by; None is a line the clock
+# changed under. The clocks are NTSC's, by the width (cpu/frt.h, #189's measurement).
+CLOCK_320, CLOCK_352 = 26874100, 28636400
+LOG_RATE = 9600
+LOG_RATE_ERROR = 0.015
+RATE_LINES = {
+	"master": [("error: master at 320 dots\n", CLOCK_320), ("error: over the change to 352 %s\n" % ("." * 40), None),
+		("error: master at 352 dots\n", CLOCK_352), ("error: over the change to 320 %s\n" % ("." * 40), None),
+		("error: master at 320 again\n", CLOCK_320), ("error: end\n", CLOCK_320)],
+	"slave": [("error: slave at 320 dots\n", CLOCK_320), ("error: slave at 352 dots\n", CLOCK_352),
+		("error: slave at 320 again\n", CLOCK_320)],
+}
 
 assert cycles_per_char(0, 22, BITS_8N1) == 29440
 assert cycles_per_char(1, 92, BITS_8N1) == 476160
@@ -189,10 +208,48 @@ def check_slave(lines):
 	return False
 
 
+def rate_error(cycles, clock):
+	"""How far a character of that many cycles is from LOG_RATE, as a part of it."""
+	return clock * BITS_8N1 / cycles / LOG_RATE - 1
+
+
+def check_rate(lines):
+	"""sci_rate's lines: each CPU's text whole and the rate of each. True when one failed."""
+	failed = False
+	for cpu, expected in RATE_LINES.items():
+		sent = [(c, b) for (_, which, c, b) in lines if which == cpu]
+		text = "".join(line for line, _ in expected)
+		got = bytes(b for _, b in sent).decode("latin-1")
+		if got != text:
+			print(f"FAIL rate {cpu}: expected {text!r}, got {got!r}")
+			failed = True
+			continue
+		at = 0
+		for line, clock in expected:
+			cycles = [c for c, _ in sent[at:at + len(line)]]
+			at += len(line)
+			if clock is None:
+				continue
+			gaps = {b - a for a, b in zip(cycles, cycles[1:])}
+			errors = [rate_error(gap, clock) for gap in gaps]
+			ok = len(gaps) == 1 and abs(errors[0]) < LOG_RATE_ERROR
+			failed = failed or not ok
+			print(f"{'ok' if ok else 'FAIL'} rate {cpu}: {line.strip()!r}: {sorted(gaps)} cycles a character, "
+				+ ", ".join(f"{e * 100:+.2f}%" for e in errors) + f" from {LOG_RATE}")
+	# One N for both clocks is what this must catch.
+	other = rate_error(cycles_per_char(*RATE_9600, BITS_8N1), CLOCK_320)
+	if abs(other) < LOG_RATE_ERROR:
+		print(f"FAIL rate control: 352's N at 320 dots is {other * 100:+.2f}%, inside the limit")
+		failed = True
+	else:
+		print(f"ok rate control: 352's N at 320 dots would be {other * 100:+.2f}%")
+	return failed
+
+
 def main():
 	parser = argparse.ArgumentParser(description="The SCI test (#149) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", metavar="DIR", help="take sci_out.cue and sci_out_control.cue from DIR and build nothing")
+	parser.add_argument("--discs", metavar="DIR", help="take sci_out.cue, sci_out_control.cue and sci_rate.cue from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -220,7 +277,7 @@ def main():
 		discs = {}
 		if args.discs:
 			dirs = Path(args.discs).resolve()
-			for name in ("sci_out.cue", "sci_out_control.cue"):
+			for name in DISCS:
 				p = dirs / name
 				if not p.is_file():
 					print(f"FAIL: {p} not found")
@@ -260,7 +317,7 @@ def main():
 					print(buildlog.command_failure(cmd, r))
 					return 1
 
-			for name in ("sci_out.cue", "sci_out_control.cue"):
+			for name in DISCS:
 				p = base / "build" / name
 				if not p.is_file():
 					print(f"FAIL: {p} was not built")
@@ -296,10 +353,11 @@ def main():
 					print(f"FAIL {name}: {e}")
 					failed = True
 					continue
-				if check_master(lines):
-					failed = True
-				if check_slave(lines):
-					failed = True
+				if name == "sci_rate.cue":
+					failed = check_rate(lines) or failed
+				else:
+					failed = check_master(lines) or failed
+					failed = check_slave(lines) or failed
 
 		if failed:
 			return 1

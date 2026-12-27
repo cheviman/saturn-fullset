@@ -5,15 +5,17 @@ Description:  Every C example of the documentation compiled with the SDK's compi
               public headers and each ```c block of the pages, as a reader would paste it, so an example that names
               something a library no longer has, or reads a variable it never set, fails here and not in a program.
               Nothing is linked and nothing runs.
-Version:      0.2.1
+Version:      0.3.1
 Created:      21-12-2026
-Modified:     24-12-2026 (0.2.1: a header that asks for another library, #700);
+Modified:     27-12-2026 (0.3.1: the samples' pages too, #1075);
+              26-12-2026 (0.3.0: every page of the site, and the SGL examples of one, #440);
+              24-12-2026 (0.2.1: a header that asks for another library, #700);
               24-12-2026 (0.2.0: an example's own #include lines go to the top of the file, as in a program, and
               "// LIBRARIES <names>" in it gives it those libraries);
               21-12-2026
 Author:       Sebastian Toyos
 
-    python3 sdk/tests/doc_examples.py [--gcc PATH] [--jobs N] [--out DIR] [--only REGEX] [--list FILE]
+    python3 sdk/tests/doc_examples.py [--gcc PATH] [--jobs N] [--out DIR] [--only REGEX] [--page FILE] [--list FILE]
     python3 sdk/tests/doc_examples.py --control
 
 An example is one file: the headers a program includes for it (the library's, then the example's own), and its text,
@@ -49,8 +51,18 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sdk" / "docs"))
 import build as docs  # noqa: E402  (sdk/docs/build.py: the public headers, as the install lays them out)
 
-# The pages whose ```c blocks are read.
-PAGES = ("README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md")
+
+
+def pages():
+	"""The pages whose ```c blocks are read: the repository's own, the skill's that has examples, and every file the site's
+	guides are made from (sdk/docs/guides.json, #440, and the samples' pages, #1075), so one is checked from the moment it
+	is a page."""
+	found = ["README.md", "sdk/README.md", "sdk/GETTING_STARTED.md", "sdk/ASSETS.md",
+		"sdk/template/.claude/skills/janus/reference/models.md"]
+	for page in docs.load_guides()["pages"]:
+		found += [page[key] for key in docs.PAGE_FILES if key in page and page[key] not in found]
+	return found
+
 
 # Stand-ins for the headers satasset writes for the examples' assets (car.h, stage1.h...): the names it gives them.
 ASSETS = ROOT / "sdk" / "tests" / "doc_examples"
@@ -113,10 +125,14 @@ def own_includes(example):
 	return lines, INCLUDE.sub("", example.text)
 
 
+# A page's example of a program on libsgl: it takes SGL's headers, whose names janus.h's would meet.
+SGL_HEADER = re.compile(r"^[ \t]*#[ \t]*include[ \t]*<(?:sgl|sl_def)\.h>", re.M)
+
+
 def includes(example):
 	"""What the program that holds the example includes: libsgl's programs take SGL's headers, the others janus.h."""
 	own = f"#include <{example.installed}>\n" if example.installed else ""
-	return own if example.library == "libsgl" else "#include <janus.h>\n" + own
+	return own if example.library == "libsgl" or SGL_HEADER.search(example.text) else "#include <janus.h>\n" + own
 
 
 def folders(example, include):
@@ -129,7 +145,8 @@ def folders(example, include):
 			names += m.group(1).split()
 		own = [include / name for name in names if (include / name).is_dir()]
 	else:
-		own = sorted(p for p in include.iterdir() if p.is_dir() and p.name not in ("janus", "sgl", "sys"))
+		own = sorted(p for p in include.iterdir() if p.is_dir() and p.name not in ("janus", "sys")
+			and (p.name == "sgl") == bool(SGL_HEADER.search(example.text)))
 	return [include / "janus", *own, ASSETS]
 
 
@@ -200,6 +217,7 @@ def main():
 	parser.add_argument("--jobs", type=int, default=min(16, os.cpu_count() or 1))
 	parser.add_argument("--out", type=Path, default=ROOT / "build" / "doc-examples")
 	parser.add_argument("--only", help="only the examples whose file:line matches")
+	parser.add_argument("--page", type=Path, help="only the examples of this file, a page of the site or not yet one")
 	parser.add_argument("--list", type=Path, help="write the failures here, a line an error")
 	parser.add_argument("--control", action="store_true")
 	args = parser.parse_args()
@@ -221,11 +239,11 @@ def main():
 			print(f"{'ok  ' if ok else 'FAIL'} {name}: {'compiles' if errors is None else errors[0]}")
 		return 1 if wrong else 0
 
-	examples = []
-	for library, source, installed in headers:
+	examples = page_examples(args.page.as_posix(), args.page.read_text(encoding="utf-8")) if args.page else []
+	for library, source, installed in () if args.page else headers:
 		examples += header_examples(source.relative_to(ROOT).as_posix(), source.read_text(encoding="utf-8"), library,
 			installed)
-	for page in PAGES:
+	for page in () if args.page else pages():
 		examples += page_examples(page, (ROOT / page).read_text(encoding="utf-8"))
 	if args.only:
 		examples = [e for e in examples if re.search(args.only, str(e))]

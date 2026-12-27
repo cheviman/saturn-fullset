@@ -4,11 +4,11 @@
  *                  janus check runs a project's disc in the headless and checks its last frame (#658), janus framecheck is that check
  *                  alone, which sdk/tests/framecheck.py runs, janus run runs the disc in the headless, serves it to gdb or
  *                  serves the headless's MCP tools, with the headless and the BIOS emulator.ini names (#45), or opens it in
- *                  chevoz's window (#739). janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
+ *                  chevoz's window (#739). janus release is release.c's (#440), janus reload is reload.c's (#28), janus update, rollback, use and versions are update.c's, pin and migrate project.c's,
  *                  and what it asks of the system host.c's (#43).
- *    Version:      0.8.0
+ *    Version:      0.11.0
  *    Created:      18-11-2026
- *    Modified:     24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
+ *    Modified:     27-12-2026 (0.11.0: run --mcp --port, console.c's, #900; log, #1080; 0.10.0: reload, #28), 26-12-2026 (0.9.0: release, release.c's, #440), 24-12-2026 (0.8.0: check and framecheck count a frame from the program's start, #1017), 24-12-2026 (0.7.0: update, rollback, use, versions, pin and migrate; a project's janus-version.txt, #43; 0.6.0: framecheck --report, #690), 21-12-2026 (0.5.0: new --2d, a project with a sprite and the pad; run --input; @JANUS_CMAKE@, the package's cmake in a project's editor settings, #20), 18-12-2026 (0.4.3: a child that crashes is "stopped with 0xC0000005" or "signal 11", not "did not
  *                  start", #888), 17-12-2026 (0.4.2: check runs when the expected png isn't there yet and leaves the frame to
  *                  --accept, #860), 14-12-2026 (0.4.1: run --window needs only chevoz, not the headless, #771), 13-12-2026 (0.4.0:
  *                  run --window, chevoz with the disc, #739; --version names the SDK's version too, #737), 12-12-2026
@@ -23,8 +23,12 @@
 #include <ctype.h>
 #include <stdint.h>
 
+#include "console.h"
 #include "host.h"
+#include "link.h"
 #include "project.h"
+#include "release.h"
+#include "reload.h"
 #include "update.h"
 #include "framecheck.h"
 #include "cJSON.h"
@@ -33,7 +37,7 @@
 /* janus --version prints this tool's version, the one in this file's header, and the SDK's it came with (#737): a
  * newcomer reads which SDK they installed, as the package's name says it. The SDK's comes from sdk/CMakeLists.txt's
  * project(janus VERSION ...), which tools/CMakeLists.txt passes in. */
-#define JANUS_TOOL_VERSION "0.7.0"
+#define JANUS_TOOL_VERSION "0.10.0"
 #ifndef JANUS_SDK_VERSION
 #error "JANUS_SDK_VERSION: tools/CMakeLists.txt defines it from sdk/CMakeLists.txt's project(janus VERSION ...) (#737)"
 #endif
@@ -1156,7 +1160,7 @@ out:
 }
 
 /* The disc: the one .cue in the project's disc_dir, or NULL with the reason on stderr. */
-static char *find_disc(const char *project, const char *disc_dir_rel, const char *build_hint)
+char *find_disc(const char *project, const char *disc_dir_rel, const char *build_hint)
 {
 	char *cue = NULL;
 	char *disc_dir = str_join(project, disc_dir_rel);
@@ -1230,7 +1234,7 @@ static int find_program_start(const emu_paths *emu, const char *cue, const char 
    headless for expected.json's count of frames and checks the last frame. 0 PASS, 1 FAIL, 2 the check cannot run.
    With --accept, the frame the last check wrote (build/check/frame.png, which the user has looked at) becomes the
    project's expected frame. */
-static int cmd_check(const char *root, int argc, char **argv)
+int cmd_check(const char *root, int argc, char **argv)
 {
 	const char *project = ".", *config = NULL, *disc = NULL;
 	int accept = 0, have_project = 0;
@@ -1437,13 +1441,16 @@ out:
    --gdb: the disc held before its first frame for gdb on 127.0.0.1:<port> (0: the system picks one; the headless says
    which on stderr, "GDB: listening on 127.0.0.1:<port>"). --mcp: the headless's MCP server on stdin and stdout, the
    machine loaded by its tools. --window: the disc in chevoz's window, with the same BIOS, until the window is closed
-   (#739). */
+   (#739). --mcp --port <port> [--speed <bits/s>] [--wait <seconds>] [--files <folder>]: the MCP server of a console on the PC
+   link (console.c, #900), with no emulator; the files its caller names are inside --files, or the project's folder. */
 static int cmd_run(const char *root, int argc, char **argv)
 {
 	const char *project = ".", *config = NULL, *disc = NULL, *frames = RUN_FRAMES_DEFAULT, *png = NULL, *gdb = NULL;
 	const char *input = NULL;
 	const char *preset = RUN_PRESET_DEFAULT;
-	int mcp = 0, window = 0, have_project = 0, frames_given = 0;
+	const char *port = NULL, *files = NULL;
+	unsigned long speed = LINK_SPEED_DEFAULT, wait_s = LINK_WAIT_DEFAULT;
+	int mcp = 0, window = 0, have_project = 0, frames_given = 0, line_given = 0;
 	for (int i = 2; i < argc; i++) {
 		const char *a = argv[i];
 		if (strcmp(a, "--mcp") == 0) {
@@ -1452,15 +1459,22 @@ static int cmd_run(const char *root, int argc, char **argv)
 			window = 1;
 		} else if (strcmp(a, "--config") == 0 || strcmp(a, "--disc") == 0 || strcmp(a, "--frames") == 0
 			|| strcmp(a, "--png") == 0 || strcmp(a, "--gdb") == 0 || strcmp(a, "--preset") == 0
-			|| strcmp(a, "--input") == 0) {
+			|| strcmp(a, "--input") == 0 || strcmp(a, "--port") == 0 || strcmp(a, "--speed") == 0 || strcmp(a, "--wait") == 0
+			|| strcmp(a, "--files") == 0) {
 			if (i + 1 >= argc) { fprintf(stderr, "janus: %s requires a value\n", a); return 2; }
 			const char *v = argv[++i];
 			if (strcmp(a, "--config") == 0) config = v;
+			else if (strcmp(a, "--files") == 0) files = v;
 			else if (strcmp(a, "--disc") == 0) disc = v;
 			else if (strcmp(a, "--frames") == 0) { frames = v; frames_given = 1; }
 			else if (strcmp(a, "--png") == 0) png = v;
 			else if (strcmp(a, "--preset") == 0) preset = v;
 			else if (strcmp(a, "--input") == 0) input = v;
+			else if (strcmp(a, "--port") == 0) port = v;
+			else if (strcmp(a, "--speed") == 0 || strcmp(a, "--wait") == 0) {
+				line_given = 1;
+				if (link_number(v, a[2] == 's' ? &speed : &wait_s) != 0) { fprintf(stderr, "janus: %s %s: not a number\n", a, v); return 2; }
+			}
 			else gdb = v;
 		} else if (a[0] == '-' && a[1] != '\0') {
 			fprintf(stderr, "janus: unknown option %s\n", a);
@@ -1476,6 +1490,24 @@ static int cmd_run(const char *root, int argc, char **argv)
 	if ((mcp + (gdb != NULL) + window) > 1) {
 		fprintf(stderr, "janus: run takes one of --gdb, --mcp and --window\n");
 		return 2;
+	}
+	if ((port && !mcp) || ((line_given || files) && !port)) {
+		fprintf(stderr, "janus: --port is --mcp's, and --speed, --wait and --files are --port's\n");
+		return 2;
+	}
+	if (port) {
+		if (config || disc || frames_given || png || input) {
+			fprintf(stderr, "janus: --port is a console's: it takes no disc, no frames and no emulator.ini\n");
+			return 2;
+		}
+		int pinned = 2;
+		if (run_pinned(root, project, argc, argv, &pinned)) return pinned;
+		if (files && !path_is_dir(files)) { fprintf(stderr, "janus: --files %s: no such folder\n", files); return 2; }
+		/* Started anywhere else (a home folder), the current folder isn't the caller's to read. */
+		char *lists = str_join(project, "CMakeLists.txt");
+		if (!files && lists && path_exists(lists)) files = project;
+		free(lists);
+		return console_mcp(port, speed, wait_s, files);
 	}
 	/* The window runs until it is closed and shows every frame: a count of frames and a png are the plain run's. */
 	if (window && (frames_given || png)) {
@@ -1598,9 +1630,15 @@ static void print_usage(FILE *f)
 	fprintf(f, "usage: janus new <folder> [--2d] [--title <text>]\n");
 	fprintf(f, "       janus add <library> [<project folder>]\n");
 	fprintf(f, "       janus check [<project folder>] [--accept] [--config <emulator.ini>] [--disc <cue>]\n");
+	fprintf(f, "       janus release [<project folder>] [--config <emulator.ini>] [--out <folder>] [--saroo <folder name>] [--no-build]\n");
+	fprintf(f, "                 | --disc <cue> | --list\n");
 	fprintf(f, "       janus framecheck <expected.json> [<frame.png> [--diff <out.png>] [--report <folder>]] | --program-start <trace>\n");
 	fprintf(f, "       janus run [<project folder>] [--config <emulator.ini>] [--preset <name>] [--disc <cue, folder or ELF>]\n");
 	fprintf(f, "                 [--frames <n>] [--png <file>] [--input <file.json>] | [--gdb <port>] | [--mcp] | [--window]\n");
+	fprintf(f, "       janus run --mcp --port <port> [--speed <bits/s>] [--wait <seconds>] [--files <folder>]\n");
+	fprintf(f, "       janus reload [<project folder>] [--preset <name> | --build <folder>] [--program <name>]\n");
+	fprintf(f, "                    --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");
+	fprintf(f, "       janus log --port <serial port or tcp:<port>> [--speed <bits/s>] [--wait <seconds>] [--once]\n");
 	fprintf(f, "       janus update [--check] [--version <x.y.z>] [--from <package> [--sha256 <sum>]] [--url <address>]\n");
 	fprintf(f, "       janus rollback | janus use <x.y.z> | janus versions\n");
 	fprintf(f, "       janus migrate [<project folder>] [--from <x.y.z>] [--dry-run]\n");
@@ -1890,9 +1928,9 @@ int main(int c_argc, char **c_argv)
 
 	/* The commands that take the install they are of. */
 	static const struct { const char *name; int (*run)(const char *root, int argc, char **argv); } commands[] = {
-		{ "check", cmd_check }, { "run", cmd_run },
+		{ "check", cmd_check }, { "run", cmd_run }, { "release", cmd_release },
 		{ "update", cmd_update }, { "rollback", cmd_rollback }, { "use", cmd_use }, { "versions", cmd_versions },
-		{ "pin", cmd_pin }, { "migrate", cmd_migrate },
+		{ "pin", cmd_pin }, { "migrate", cmd_migrate }, { "reload", cmd_reload }, { "log", cmd_log },
 	};
 	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
 		if (strcmp(cmd, commands[i].name) != 0) continue;

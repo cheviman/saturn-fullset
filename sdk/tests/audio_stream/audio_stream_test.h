@@ -2,9 +2,11 @@
  *    Name:         audio_stream_test.h
  *    Description:  The streamed sound test's numbers (#17): what each disc does, and the record it leaves in VDP2 VRAM
  *                  for sdk/tests/audio_stream.py. Only numbers: the script reads it too.
- *    Version:      0.1.6
+ *    Version:      0.1.8
  *    Created:      30-11-2026
- *    Modified:     25-12-2026 (0.1.6: the late disc's first stall within the feed's time wherever it falls, #1026);
+ *    Modified:     27-12-2026 (0.1.8: AST_START's plays by the SCU's DMA, #1078);
+ *                  26-12-2026 (0.1.7: the samples by the SCU's DMA, #1070);
+ *                  25-12-2026 (0.1.6: the late disc's first stall within the feed's time wherever it falls, #1026);
  *                  22-12-2026 (0.1.5: two sounds at once, #487);
  *                  16-12-2026 (0.1.4: the flags found before each sector's transfer, #821);
  *                  15-12-2026 (0.1.3: where the first bad header was; 0.1.2: the transfers answered WAIT;
@@ -132,7 +134,7 @@
 #define AST_W_WALL		(AST_W_FEED + 9)
 // AST_LATE's underruns after each stage, AST_READS's results (a hash of what each way read, or 0) and AST_CHANGE's.
 #define AST_W_RESULTS		(AST_W_FEED + 10)
-#define AST_RESULTS		9
+#define AST_RESULTS		11
 // Each block's hash as it is in sound RAM, the channels in turn.
 #define AST_W_HASHES		(AST_W_RESULTS + AST_RESULTS)
 #define AST_HASHES_MAX		512
@@ -159,7 +161,9 @@
 #define AST_STAGE_LOAD_AFTER	9	/* its hash and a second */
 #define AST_STAGE_EMPTIED	10	/* cd_block_init() and a second and a half */
 #define AST_STAGES		11
-#define AST_RECORD_WORDS	(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
+// How many of the play's samples of a channel the SCU's DMA wrote (#1070).
+#define AST_W_DMA		(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
+#define AST_RECORD_WORDS	(AST_W_DMA + 1)
 
 // AST_CHANGE's results for each change: the samples of a channel written to the feed before it, how many of them hadn't
 // been heard yet (samples_ahead), and the least there were ahead since (samples_ahead_min).
@@ -170,7 +174,8 @@
 
 // AST_START's results: codec_stream_position_get() right before the stop and right before the pause, right after the pause
 // and at the end of it; what the feed had of the play that went on when it was changed, and codec_stream_next_get() then;
-// and the underruns of the plays before the last.
+// and the underruns of the plays before the last. Then, for each of those two, the samples of a channel written, and how
+// many of them the SCU's DMA wrote (#1078).
 #define AST_START_STOPPED_AT	0
 #define AST_START_PAUSED_AT	1
 #define AST_START_KEPT		2
@@ -178,6 +183,7 @@
 #define AST_START_WRITTEN	4
 #define AST_START_NEXT		5
 #define AST_START_UNDERRUNS	6
+#define AST_START_COUNTS	7
 
 // AST_READS's results, in order.
 #define AST_READ_SECTORS	0

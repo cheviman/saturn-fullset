@@ -16,6 +16,7 @@
 #include <smpc/rtc.h>
 #include <smpc/smem.h>
 #include <smpc/smc.h>
+#include <smpc/wheel_force.h>
 
 __BEGIN_DECLS
 

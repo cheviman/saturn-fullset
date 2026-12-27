@@ -3,10 +3,15 @@
 #               satasset (a source asset into C), satdsp (an SCU DSP program into C, #49), satsym (a
 #               program's symbol table for its crash screen), janus (the SDK's command line),
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and the disc image's sources installed for a
-#               host program (#918).
-# Version:      0.8.2
+#               host program (#918). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
+# Version:      0.9.2
 # Created:      17-11-2026
-# Modified:     25-12-2026 (0.8.2: each program's name, version and author on Windows, #1036);
+# Modified:     27-12-2026 (0.9.2: janus's release.c, #440);
+#               27-12-2026 (0.9.1: mesh_sheet.c, #1051);
+#               27-12-2026 (0.9.0: satmodel, off by default, #1049);
+#               27-12-2026 (0.8.5: mesh_cost.c, #1050);
+#               26-12-2026 (0.8.4: mesh_view.c and vdp1_quad.c, #1048; 0.8.3: satasset's mesh_frames.c, dae.c and xml.c, #1047);
+#               25-12-2026 (0.8.2: each program's name, version and author on Windows, #1036);
 #               24-12-2026 (0.8.1: satasset's mesh_levels.c, #1015; 0.8.0: janus's updater, its launcher and its download script, #43; 0.7.2: satasset's mesh_opt.c, #699, and lamps.c, #957; 0.7.1: satvideo's threads, #987; satasset's module.c and module_song.c, #707);
 #               22-12-2026 (0.7.0: satvideo, #50; 0.6.1: satasset's rate.c, #974);
 #               21-12-2026 (0.6.0: satdisc_iso.c and .h installed in share/janus/disc, #918);
@@ -81,14 +86,20 @@ add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85), colors.c
 # their textures' tables (#704), mesh_opt.c their triangles into quads (#699), mesh_levels.c their levels of detail (#1015)
-# and lamps.c their light (#957), pcm.c its
+# and lamps.c their light (#957), dae.c the COLLADA ones and mesh_frames.c the frames of the animated ones (#1047), pcm.c its
 # sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a game's strings (#38).
-add_executable(satasset asset/satasset.c asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
-	asset/pcm.c asset/chars.c asset/fontfile.c asset/po.c asset/sjis.c
+# The models' files are apart, with the text and memory functions they share with the others: the model editor converts with
+# them too (#1049).
+set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
+	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/mesh_view.c asset/vdp1_quad.c asset/mesh_cost.c asset/mesh_sheet.c frame/framecheck.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
+	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
+list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}
+	asset/pcm.c asset/fontfile.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/module.c
-	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c asset/symbol.c asset/disc.c
-	# The files of Tiled, LDtk and Aseprite (#691).
-	asset/editor.c asset/editor_out.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c
+	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c
+	# What the files of Tiled, LDtk and Aseprite become (#691); their readers are in the list above.
+	asset/editor_out.c
 	# libcodec's QOA decoder as it is: satasset decodes with it each file it writes (#50).
 	"${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libcodec/qoa.c"
 	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:stb_truetype> $<TARGET_OBJECTS:cjson> $<TARGET_OBJECTS:qoa>)
@@ -107,7 +118,7 @@ add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 # janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
 # reads the PNGs, cJSON expected.json.
 # Its updater (#43) downloads and unpacks with the package's cmake, and checks with its own SHA-256.
-add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/reload.c janus/link.c janus/console.c janus/port.c janus/release.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
 # janus --version names the SDK it came with besides its own version (#737): the version in sdk/CMakeLists.txt's
 # project(janus VERSION ...), the line tools/package/package.py names the package by, so the two can't disagree.
@@ -119,7 +130,10 @@ endif()
 set(JANUS_SDK_VERSION "${CMAKE_MATCH_1}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JANUS_SDK_LISTS}")
 target_compile_definitions(janus PRIVATE "JANUS_SDK_VERSION=\"${JANUS_SDK_VERSION}\"")
-if(NOT WIN32)
+if(WIN32)
+	# janus reload's tcp:<port>, the emulator's serial port (#28).
+	target_link_libraries(janus PRIVATE ws2_32)
+else()
 	# stb_image's pow(), as for satasset.
 	target_link_libraries(janus PRIVATE m)
 endif()
@@ -204,6 +218,12 @@ if(NOT WIN32)
 	set(THREADS_PREFER_PTHREAD_FLAG ON)
 	find_package(Threads REQUIRED)
 	target_link_libraries(satvideo PRIVATE m Threads::Threads)
+endif()
+
+# The model editor (#1049): off by default, for what model/CMakeLists.txt says it takes to build.
+option(SATURN_MODEL_EDITOR "Build satmodel, the model editor" OFF)
+if(SATURN_MODEL_EDITOR)
+	add_subdirectory(model)
 endif()
 
 # On Windows each program says what it is (#1036): a small program with no name, no version and no author that downloads

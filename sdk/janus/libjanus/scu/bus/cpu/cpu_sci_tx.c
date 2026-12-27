@@ -6,6 +6,7 @@
  *    Created:      30-11-2026
  *    Modified:     30-11-2026
  *                  09-12-2026 (#583: the master's VCRB by its claim, as the start's description leaves it)
+ *                  27-12-2026 (#1076: the master's SCI taken by the PC link; #1080: its text kept for the PC meanwhile)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU has its own SCI and its own FIFO here, and only that CPU touches them, so the two need no lock
@@ -20,6 +21,9 @@
  *    go out in the order they were written, and no other text lands inside a line of the FIFO. It would whenever
  *    stdout is written at TXI's level or above, in a handler or with interrupts masked, where TXI can't take TDR
  *    first (docs/decisions.md says why stdout doesn't go into the FIFO too).
+ *
+ *    While the PC link has the master's SCI (__cpu_sci_tx_take), nothing here writes TDR: the lines and stdout's characters
+ *    stay in the FIFO, in a buffer the program may give for it, and the PC asks for them (__cpu_sci_tx_taken_start).
  *
  *    Where the pages and sections below are from: the SH7604 hardware manual.
  */
@@ -88,16 +92,35 @@ typedef struct fifo {
 	// The lines discarded and not reported yet. While it isn't 0 nothing is put in without the overflow line
 	// ahead of it.
 	volatile uint32_t lost;
-	char data[FIFO_SIZE];
+	// Its bytes, a power of two of them, and that less one.
+	char *data;
+	uint32_t mask;
 } fifo_t;
 
+static char _data[2][FIFO_SIZE];
+
 // By cpu_which_t.
-static fifo_t _fifos[2];
+static fifo_t _fifos[2] = {
+	{ .data = _data[0], .mask = FIFO_MASK },
+	{ .data = _data[1], .mask = FIFO_MASK }
+};
+
+// The master's SCI is the PC link's (kernel/link/pc_link.c, #1076): a character written here would land in the middle of
+// an answer. Only the master reads and writes these two.
+static bool _taken;
+// A character of stdout didn't fit: the rest of its line doesn't go in either, so the line counts once.
+static bool _taken_dropping;
 
 static fifo_t *
 _fifo_get(void)
 {
 	return &_fifos[cpu_dual_executor_get()];
+}
+
+static bool
+_taken_get(void)
+{
+	return (_taken && (cpu_dual_executor_get() == CPU_MASTER));
 }
 
 static bool
@@ -110,8 +133,8 @@ _fifo_empty(const fifo_t *fifo)
 static void
 _fifo_append(fifo_t *fifo, const char *text, uint32_t length)
 {
-	const uint32_t start = fifo->head & FIFO_MASK;
-	const uint32_t until_end = FIFO_SIZE - start;
+	const uint32_t start = fifo->head & fifo->mask;
+	const uint32_t until_end = (fifo->mask + 1) - start;
 	const uint32_t first = (length < until_end) ? length : until_end;
 
 	(void)memcpy(&fifo->data[start], text, first);
@@ -140,7 +163,7 @@ _overflow_line(const fifo_t *fifo, char *line)
 	uint32_t length = 0;
 
 	// What went in last is still in the array, sent or not.
-	if ((fifo->head != 0) && (fifo->data[(fifo->head - 1) & FIFO_MASK] != '\n')) {
+	if ((fifo->head != 0) && (fifo->data[(fifo->head - 1) & fifo->mask] != '\n')) {
 		line[length++] = '\n';
 	}
 
@@ -189,7 +212,7 @@ _fifo_next_send(fifo_t *fifo)
 			fifo->lost = 0;
 		}
 
-		_tdr_write(fifo->data[fifo->tail & FIFO_MASK]);
+		_tdr_write(fifo->data[fifo->tail & fifo->mask]);
 		fifo->tail = fifo->tail + 1;
 	}
 
@@ -286,6 +309,35 @@ _ssr_wait(uint8_t flag)
 	return true;
 }
 
+// A text whole into the FIFO, with the overflow line ahead of it when lines were lost before it; or it is lost too, and
+// false. At level 15.
+static bool
+_fifo_put(fifo_t *fifo, const char *text, uint32_t length)
+{
+	const uint32_t room = (fifo->mask + 1) - (fifo->head - fifo->tail);
+	const uint32_t overflow_most = (fifo->lost == 0) ? 0 : OVERFLOW_SIZE;
+
+	// Two comparisons, so that no length wraps the sum. The overflow line's longest and not its own length: it is written
+	// only when it goes in, as this is at level 15, where the PC link's receiver waits (a full FIFO's lines took over 2000
+	// cycles each with the slave on the bus, and a character comes every 5120 at 52488 bit/s).
+	if ((length > room) || (overflow_most > (room - length))) {
+		fifo->lost = fifo->lost + 1;
+		return false;
+	}
+
+	if (overflow_most > 0) {
+		char overflow[OVERFLOW_SIZE];
+		const uint32_t overflow_length = _overflow_line(fifo, overflow);
+
+		_fifo_append(fifo, overflow, overflow_length);
+		fifo->lost = 0;
+	}
+
+	_fifo_append(fifo, text, length);
+
+	return true;
+}
+
 void
 __cpu_sci_tx_line_put(const char *line, uint32_t length)
 {
@@ -304,24 +356,31 @@ __cpu_sci_tx_line_put(const char *line, uint32_t length)
 	if ((cpu_ioregs->scr & SCR_TE) != 0) {
 		fifo_t * const fifo = _fifo_get();
 
-		char overflow[OVERFLOW_SIZE];
-		const uint32_t overflow_length = (fifo->lost == 0) ? 0 : _overflow_line(fifo, overflow);
-		const uint32_t room = FIFO_SIZE - (fifo->head - fifo->tail);
-
-		// Two comparisons, so that no length wraps the sum.
-		if ((length <= room) && (overflow_length <= (room - length))) {
-			if (overflow_length > 0) {
-				_fifo_append(fifo, overflow, overflow_length);
-				fifo->lost = 0;
-			}
-
-			_fifo_append(fifo, line, length);
-		} else {
-			fifo->lost = fifo->lost + 1;
-		}
+		(void)_fifo_put(fifo, line, length);
 
 		// Also when the line was lost: one longer than the FIFO leaves nothing in it but the count.
-		_fifo_start(fifo);
+		if (!_taken_get()) {
+			_fifo_start(fifo);
+		}
+	}
+
+	cpu_intc_mask_set(mask);
+}
+
+// stdout's character with the SCI taken: into the FIFO, which the PC empties. It can't wait for the wire here, so past the
+// FIFO's end a line is cut, and counted as one lost.
+static void
+_taken_char_put(char ch)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	if (!_taken_dropping) {
+		_taken_dropping = !_fifo_put(_fifo_get(), &ch, 1);
+	}
+	if (ch == '\n') {
+		_taken_dropping = false;
 	}
 
 	cpu_intc_mask_set(mask);
@@ -333,6 +392,11 @@ void __used
 __cpu_sci_tx_char_put(char ch)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	if (_taken_get()) {
+		_taken_char_put(ch);
+		return;
+	}
 
 	while (true) {
 		// TDRE is waited for at the caller's level (a character is about a millisecond) and read again at level
@@ -369,6 +433,10 @@ __cpu_sci_tx_flush(void)
 
 	fifo_t * const fifo = _fifo_get();
 
+	if (_taken_get()) {
+		return;
+	}
+
 	while (!_fifo_empty(fifo)) {
 		if (!_ssr_wait(SSR_TDRE)) {
 			return;
@@ -388,13 +456,155 @@ __cpu_sci_tx_flush(void)
 	(void)_ssr_wait(SSR_TEND);
 }
 
+// __used as the flush above, for _exit.
+void __used
+__cpu_sci_tx_last(void)
+{
+	// Nobody answers the PC any more, so what it hasn't asked for goes out as text. No more than this file's own FIFO holds:
+	// the time a crash may take.
+	if (_taken_get()) {
+		fifo_t * const fifo = _fifo_get();
+
+		if ((fifo->head - fifo->tail) > FIFO_SIZE) {
+			fifo->tail = fifo->head - FIFO_SIZE;
+		}
+		_taken = false;
+	}
+
+	__cpu_sci_tx_flush();
+}
+
+// The FIFO in another buffer, with what it holds: the newest whole lines, when not all of it fits. At level 15.
+static void
+_fifo_move(fifo_t *fifo, char *data, uint32_t size)
+{
+	const uint32_t head = fifo->head;
+
+	uint32_t tail = fifo->tail;
+
+	while ((head - tail) > size) {
+		// The oldest line.
+		while ((tail != head) && (fifo->data[tail & fifo->mask] != '\n')) {
+			tail++;
+		}
+		if (tail != head) {
+			tail++;
+		}
+		fifo->lost = fifo->lost + 1;
+	}
+
+	const uint32_t count = head - tail;
+
+	for (uint32_t i = 0; i < count; i++) {
+		data[i] = fifo->data[(tail + i) & fifo->mask];
+	}
+
+	fifo->data = data;
+	fifo->mask = size - 1;
+	fifo->tail = 0;
+	fifo->head = count;
+}
+
+void
+__cpu_sci_tx_take(char *data, uint32_t size)
+{
+	fifo_t * const fifo = &_fifos[CPU_MASTER];
+
+	__cpu_sci_tx_flush();
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	uint32_t power = FIFO_SIZE;
+
+	while ((power <= (UINT32_MAX / 2)) && ((power * 2) <= size)) {
+		power *= 2;
+	}
+
+	// A line of a handler's since the flush goes with it.
+	((volatile cpu_ioregs_t *)CPU_IOREG_BASE)->scr &= (uint8_t)~SCR_TIE;
+	if (size >= FIFO_SIZE) {
+		_fifo_move(fifo, data, power);
+	}
+
+	_taken = true;
+	_taken_dropping = false;
+
+	cpu_intc_mask_set(mask);
+}
+
+void
+__cpu_sci_tx_give(void)
+{
+	fifo_t * const fifo = &_fifos[CPU_MASTER];
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	if (fifo->data != _data[CPU_MASTER]) {
+		_fifo_move(fifo, _data[CPU_MASTER], FIFO_SIZE);
+	}
+
+	_taken = false;
+
+	// What the PC didn't ask for goes out as the log always does.
+	if (!_fifo_empty(fifo)) {
+		_fifo_start(fifo);
+	}
+
+	cpu_intc_mask_set(mask);
+}
+
+uint32_t
+__cpu_sci_tx_taken_start(uint32_t position, uint32_t room, uint32_t *first)
+{
+	fifo_t * const fifo = &_fifos[CPU_MASTER];
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	// Up to there the PC has it. A position that isn't in the FIFO is a PC that has just come.
+	if ((position - fifo->tail) <= (fifo->head - fifo->tail)) {
+		fifo->tail = position;
+	}
+
+	if (fifo->lost != 0) {
+		char line[OVERFLOW_SIZE];
+		const uint32_t length = _overflow_line(fifo, line);
+
+		if (length <= ((fifo->mask + 1) - (fifo->head - fifo->tail))) {
+			_fifo_append(fifo, line, length);
+			fifo->lost = 0;
+		}
+	}
+
+	const uint32_t count = fifo->head - fifo->tail;
+
+	*first = fifo->tail;
+
+	cpu_intc_mask_set(mask);
+
+	return (count < room) ? count : room;
+}
+
+uint8_t
+__cpu_sci_tx_taken_byte(uint32_t position)
+{
+	const fifo_t * const fifo = &_fifos[CPU_MASTER];
+
+	return (uint8_t)fifo->data[position & fifo->mask];
+}
+
 void
 __cpu_sci_tx_crash_puts(const char *text)
 {
 	// Not restored: after a crash nothing else is to run.
 	cpu_intc_mask_set(MASK_ALL);
 
-	__cpu_sci_tx_flush();
+	__cpu_sci_tx_last();
 
 	for (const char *c = text; *c != '\0'; c++) {
 		if (!_ssr_wait(SSR_TDRE)) {

@@ -4,9 +4,10 @@ Name:         examples.py
 Description:  A compile test: takes libyaul-examples, rebrands them to Janus, writes a CMakeLists.txt
               for each from its Makefile, and builds each one against an installed Janus, one at a time,
               reporting a table.
-Version:      0.8.0
+Version:      0.8.1
 Created:      20-11-2026
-Modified:     24-12-2026 (0.8.0: --examples, and a folder that isn't a checkout says so, #88),
+Modified:     26-12-2026 (0.8.1: scsp-adpcm no longer known to fail, merged upstream; upstream's LICENSE, #558),
+              24-12-2026 (0.8.0: --examples, and a folder that isn't a checkout says so, #88),
               24-12-2026 (0.7.0: libmic3d's work area without z_values, #955; scsp-adpcm known at plain develop, #558),
               16-12-2026 (0.6.1: smpc_smc_wait(0) becomes smpc_smc_wait(), #792)
               03-12-2026
@@ -60,7 +61,7 @@ What the table says of each example:
     py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-examples> [--only <name>[,<name>...]]
         [--configure-only]
 
-libyaul-examples isn't in this repository, and isn't a submodule either while it has no LICENSE file (asked upstream,
+libyaul-examples isn't in this repository (upstream's develop has a LICENSE file, MIT, since 48ac623,
 yaul-org/libyaul-examples#16): --examples takes a checkout, which this never writes, as srl_link.py's --srl does. A
 folder that isn't one is refused: with no example to build, the table would have no failure in it. The folder may also be
 given between the other two, as before 0.8.0.
@@ -196,13 +197,9 @@ LEFT_HELD = re.compile(rb"(?:\.|->)held\b")
 # Each entry is a failure whose cause is understood and has its own issue: name -> (issue, a piece of text
 # its log has). Empty from #98 (a C++ program links with gcc, 21-11-2026) to #48's picolibc (24-11-2026), and
 # again since 26-11-2026, when the port gave the programs with their own specs and scripts picolibc and the
-# thread-local blocks (#188) and gamemath its own stdout (#189).
-KNOWN = {
-	# libyaul's own examples pass HWRAM(x), an integer, where adpcm_load_file and memcpy take a pointer: GCC 14 refuses it on
-	# libyaul's headers too. The fix is offered upstream (yaul-org/libyaul-examples#15); once it is merged this reads
-	# "builds now", and the entry goes.
-	"scsp-adpcm": ("#558", "[-Wint-conversion]"),
-}
+# thread-local blocks (#188) and gamemath its own stdout (#189). scsp-adpcm was here for its HWRAM(x), an integer passed
+# as a pointer, from 05-12-2026 until upstream took the fix (#558, yaul-org/libyaul-examples#15).
+KNOWN = {}
 
 # A Makefile that stops make on its first line, outside any ifeq: upstream turned the example off
 # (fileserver and scu-timers, whose APIs libyaul no longer has), and libyaul's own build stops there too.

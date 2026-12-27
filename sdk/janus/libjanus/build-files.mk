@@ -75,6 +75,14 @@ LIB_SRCS+= \
 LIB_SRCS+= \
 	kernel/input/input.c
 
+LIB_SRCS+= \
+	kernel/link/pc_link.c \
+	kernel/link/pc_link_core.c \
+	kernel/link/pc_link_gdb.c \
+	kernel/link/pc_link_gdb_entry.sx \
+	kernel/link/pc_link_jump.sx \
+	kernel/link/pc_link_run.c
+
 # start.c: the description of Janus's own start, a member of its own so that a program's or libsgl's description
 # takes its place (#583)
 LIB_SRCS+= \
@@ -273,6 +281,7 @@ LIB_SRCS+= \
 	scu/bus/cpu/smpc/smpc_rtc.c \
 	scu/bus/cpu/smpc/smpc_smc.c \
 	scu/bus/cpu/smpc/smpc_smem.c \
+	scu/bus/cpu/smpc/smpc_wheel_force.c \
 	\
 	scu/scu-internal.c \
 	scu/scu_init.c \
@@ -367,6 +376,9 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./kernel/input/:input.h:janus/
+
+INSTALL_HEADER_FILES+= \
+	./kernel/link/:pc_link.h:janus/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/mm/:arena.h:janus/mm/ \
@@ -496,4 +508,5 @@ INSTALL_HEADER_FILES+= \
 	./scu/bus/cpu/smpc/smpc/:port.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:rtc.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:smem.h:janus/smpc/ \
+	./scu/bus/cpu/smpc/smpc/:wheel_force.h:janus/smpc/ \
 	./scu/bus/cpu/smpc/smpc/:smc.h:janus/smpc/

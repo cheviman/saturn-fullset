@@ -3,9 +3,10 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.9.0: a sound begins at any sample, says where it is and pauses, #1046);
+ *    Modified:     26-12-2026 (0.10.0: the samples by the SCU's DMA, codec_stream_config_t's dma, #1070);
+ *                  26-12-2026 (0.9.0: a sound begins at any sample, says where it is and pauses, #1046);
  *                  25-12-2026 (0.8.1: stereo in a window of 4 sectors makes up each frame's wait, #1026);
  *                  24-12-2026 (0.8.0: a sound changed for another with no silence, codec_stream_change, #1029;
  *                  0.7.0: each sound's buffers are the program's choice, CODEC_STREAM_BUFFERS, #1026);
@@ -508,6 +509,7 @@ _init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_
 		s->feed.address = 0;
 		return CODEC_STREAM_ERROR_SOUND;
 	}
+	scsp_sound_feed_dma_set(&s->feed, config->dma);
 	__drive_sound_lost_add(_sound_lost);
 	s->config = *config;
 	s->window = buffers->window;

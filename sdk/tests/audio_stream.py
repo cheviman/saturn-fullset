@@ -4,11 +4,12 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.8.1
+Version:      0.10.1
 Created:      30-11-2026
-Modified:     26-12-2026 (0.8.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
-              looked for too late, cheviman/saturn-chevoz#333),
-              26-12-2026 (0.8.0: the disc start, #1046);
+Modified:     27-12-2026 (0.10.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
+              looked for too late, cheviman/saturn-chevoz#333);
+              27-12-2026 (0.10.0: sound RAM in the disc start, its plays by the DMA, and the control phase, #1078);
+              26-12-2026 (0.9.0: --dma, the samples by the SCU's DMA, #1070; 0.8.0: the disc start, #1046);
               25-12-2026 (0.7.1: the late disc's first stall, 30 frames more for the discs that end near theirs (loop, 120: its
               hashes and a sized window's double pieces are more than a frame of the master), and the
               sample at LEA while the ring's first block is clear, #1026);
@@ -63,7 +64,8 @@ The disc start (#1046) begins LONG.QOA at a sample before its loop's and at one 
 seconds, and then changes it for SECOND.QOA from a sample of its own. Each play must be the file's samples from the one it
 began at. What codec_stream_position_get() said is held against the last sample that came out before the stop and the
 pause: at most a block after it (stream.h), and never before; and what came out after the pause must begin at it.
-codec_stream_next_get() is held against the samples the feed had.
+codec_stream_next_get() is held against the samples the feed had. The last play's blocks are compared in sound RAM too, as
+1 says: the first file's samples, and from the change on the second's.
 
 On the native's --drive saroo (cheviman/saturn-chevoz#333) the disc two is the console's runs with a SAROO: built
 before #991's fix it stops at main.c's check of a CD command, before #995's it counts underruns in the big reads, and
@@ -72,6 +74,10 @@ with both it passes:
 
 With --sized the same discs are built with CODEC_STREAM_BUFFERS (#1026), each sound's buffers the smallest for what the
 disc plays on it, and every check is the same: the samples in sound RAM, the sound and the figures.
+
+With --dma the same discs have the SCU's DMA write the samples to sound RAM (codec_stream_config_t's dma, #1070), and
+every check is the same; a disc whose play had none written that way fails. In the disc start each of the plays must have
+nearly all of its samples written that way, though they begin at odd ones (#1078, DMA_LEAST).
 
 The controls, each of which passes only when the check it's for fails for its own reason:
     --control loop     the loop begins one sample later than it should: sound RAM must differ first in the block with
@@ -85,6 +91,10 @@ The controls, each of which passes only when the check it's for fails for its ow
     --control lea_ram  the loop with that libjanus: the dump's sample at LEA must fail.
     --control level    the loop played at TL 0x10, 6 dB down (ST-077-R2 p. 72, Figure 4.50: half the wave), checked as
                        one played at TL 0: the gain must fail, and the same sound held to its own TL must pass.
+    --control dma      the loop with a libjanus whose feed gives the DMA four bytes less than it should (scsp_feed.c, made
+                       here): sound RAM must fail.
+    --control phase    the disc start by the DMA with a libcodec that decodes every piece to the start of its buffer, as
+                       before #1078 (qoa_feed.c, made here): the sound must be right and the DMA's count fail.
     --control change   the disc change with a play in the place of each change: there must be a silence at the first.
     --control start    the disc start with every play from the file's first sample: the first must not be what is due.
     --control onevoice  the disc two with sound 1 never played: it must fail for the voice that isn't heard.
@@ -103,7 +113,7 @@ The times, of the program and of the drive, are the native's. Its drive reads 15
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level|change|start|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
+        [--control loop|late|noclear|lea|lea_ram|level|dma|phase|change|start|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
                    |wait|wait_model]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
@@ -217,6 +227,9 @@ SILENCE_RUN = 8
 # What a place may be late besides its block (#1046): the driver's look at its slots, and the stop after the read, which
 # waits for a job and for the drive. A frame.
 POSITION_SLACK = LONG_RATE // 60
+# The least of a play's samples the DMA writes with --dma (#1078). The CPU has the runs under 64 (scsp_feed.c): the ends a
+# block cuts off a piece, and what is left of a frame after its last whole piece.
+DMA_LEAST = 0.99
 # The most outputs a key off's release takes to silence, at the driver's rate, the fastest.
 TAIL = 2048
 # Where a disc's own sound is looked for: after the BIOS's, whose last slot ends at output 407,272, and before
@@ -898,6 +911,7 @@ def check_start(disc, h, sounds, _):
 	if at["NEXT"] != on(at["KEPT"], written):
 		fails.append(f"the next sample was {at['NEXT']}, where the feed had {written} from {at['KEPT']} on")
 	last = [side[at["KEPT"]:][:written] + more[h["START_SECOND"]:] for side, more in zip(whole, second)]
+	fails += check_sound_ram(disc, last, 1)
 	player = Player(disc)
 	places = []
 	for name, sides, start, place in (("before the loop's", [s[h["START_BEFORE"]:] for s in whole], h["START_BEFORE"], at["STOPPED_AT"]),
@@ -1014,6 +1028,19 @@ def control_lea_ram(disc, h, sounds):
 	return fails
 
 
+def control_dma(disc, h, sounds):
+	"""#1070: each of the DMA's transfers ends a longword early, and sound RAM shows it."""
+	fails = disc.check_record("playing")
+	ram = [f for f in check_sound_ram(disc, long_sequence(h, sounds), 1) if "sample at LEA" not in f]
+	if not disc.word("W_DMA"):
+		fails.append("control: no sample went by the DMA")
+	if not ram:
+		fails.append("control: a transfer four bytes short isn't seen in sound RAM")
+	if not fails:
+		print(f"ok: with each transfer four bytes short, {ram[0]}")
+	return fails
+
+
 def control_level(disc, h, sounds):
 	"""#17: the loop played at CONTROL_LEVEL, held to LEVEL_TL, must fail at its gain; held to its own, it must pass."""
 	sides = long_sequence(h, sounds)
@@ -1044,6 +1071,30 @@ def control_change(disc, h, sounds):
 		fails.append(f"control: after {done} samples the play in a change's place leaves a silence of {silence} outputs")
 	if not fails:
 		print(f"ok: with a play in the change's place, {done} samples and then {silence} outputs of silence")
+	return fails
+
+
+def start_dma(disc, h):
+	"""#1078: how much of each of the disc start's plays the DMA wrote."""
+	counts = [disc.word("W_RESULTS", h["START_COUNTS"] + n) for n in range(4)]
+	plays = {"before the loop's": counts[:2], "after the loop's": counts[2:],
+		"paused": (disc.word("W_BLOCK") * RING_BLOCK + disc.word("W_OFFSET"), disc.word("W_DMA"))}
+	fails = []
+	for name, (written, dma) in plays.items():
+		print(f"  {name}: {dma} of {written} samples by the DMA")
+		if dma < DMA_LEAST * written or not written:
+			fails.append(f"{name}: only {dma} of {written} samples went by the DMA")
+	return fails
+
+
+def control_phase(disc, h, sounds):
+	"""#1078: with every piece decoded to its buffer's start, the sound is the same and the CPU copies the odd ones."""
+	fails = check_start(disc, h, sounds, None)
+	count = start_dma(disc, h)
+	if not count:
+		fails.append("control: pieces off the ring's phase aren't seen in the DMA's count")
+	if not fails:
+		print(f"ok: with the pieces off the ring's phase, {count[0]}")
 	return fails
 
 
@@ -1083,7 +1134,8 @@ def control_before(what):
 
 
 # Each control: the disc, its frames, what of the SDK it replaces (None, "driver": the sound driver that doesn't clear,
-# "feed": the SH-2's feed that writes a wrong sample at LEA, "level": the play's TL set to CONTROL_LEVEL, "change": each
+# "feed": the SH-2's feed that writes a wrong sample at LEA, "dma": the one whose DMA ends early, "phase": libcodec's
+# qoa_feed.c with every piece at its buffer's start, "level": the play's TL set to CONTROL_LEVEL, "change": each
 # change a play, "start": every play from the first sample, "onevoice":
 # sound 1 left out, "execute": cd_block_cmd_execute() as before #951, "mslc" and "mslc_model": the sound driver on the
 # model of a late CA, as before #990 and as it is, "unanswered" and "unanswered_model": cd_block_cmd_execute() on the model
@@ -1096,6 +1148,8 @@ CONTROLS = {
 	"lea": ("voice", DISCS["voice"], "feed", control_lea),
 	"lea_ram": ("loop", DISCS["loop"], "feed", control_lea_ram),
 	"level": ("loop", DISCS["loop"], "level", control_level),
+	"dma": ("loop", DISCS["loop"], "dma", control_dma),
+	"phase": ("start", DISCS["start"], "phase", control_phase),
 	"change": ("change", DISCS["change"], "change", control_change),
 	"start": ("start", DISCS["start"], "start", control_start),
 	"onevoice": ("two", DISCS["two"], "onevoice", control_onevoice),
@@ -1116,13 +1170,44 @@ FEED_LEA = re.compile(r"(SCSP_SOUND_FEED_LEA\(\(uint32_t\)feed->blocks\) \* WORD
 FEED_INCLUDE = '#include "scsp-internal.h"'
 
 
+# scsp_feed.c's length of a transfer, and the one of --control dma (#1070).
+FEED_DMA = re.compile(r"(\.len = body \* WORD_SIZE)(,)")
+
+
 def feed_wrong_lea(sdk, folder):
 	"""libjanus's scsp_feed.c with WRONG_LEA added to the sample it writes at LEA, and nothing else (#408)."""
+	return feed_changed(sdk, folder, FEED_LEA, lambda m: f"{m.group(1)}(int16_t)(samples[part][done] + {WRONG_LEA:#x});")
+
+
+def feed_short_dma(sdk, folder):
+	"""libjanus's scsp_feed.c with a longword less in each of the DMA's transfers, and nothing else (#1070)."""
+	return feed_changed(sdk, folder, FEED_DMA, r"\1 - 4\2")
+
+
+# qoa_feed.c's place of a piece in its buffer, and the one of --control phase (#1078).
+PIECE_FIRST = "piece->first = (uint16_t)((decoder->feed->offset + decoder->skip) & 1);"
+
+
+def qoa_feed_no_phase(sdk, folder):
+	"""libcodec's qoa_feed.c with every piece at its buffer's start, as before #1078, and nothing else."""
+	source = sdk / "janus" / "libcodec" / "qoa_feed.c"
+	text = source.read_text(encoding="utf-8")
+	if text.count(PIECE_FIRST) != 1:
+		raise RuntimeError("qoa_feed.c's place of a piece isn't there once to change")
+	text = text.replace(PIECE_FIRST, "piece->first = 0;")
+	for name in ("drive.h", "qoa_feed.h"):
+		text = text.replace(f'#include "{name}"', f'#include "{(source.parent / name).as_posix()}"')
+	folder.mkdir(parents=True, exist_ok=True)
+	(folder / "qoa_feed.c").write_text(text, encoding="utf-8", newline="\n")
+	return folder / "qoa_feed.c"
+
+
+def feed_changed(sdk, folder, what, change):
 	source = sdk / "janus" / "libjanus" / "scu" / "bus" / "b" / "scsp" / "scsp_feed.c"
 	text = source.read_text(encoding="utf-8")
-	text, writes = FEED_LEA.subn(lambda m: f"{m.group(1)}(int16_t)(samples[part][done] + {WRONG_LEA:#x});", text)
+	text, writes = what.subn(change, text)
 	if writes != 1 or text.count(FEED_INCLUDE) != 1:
-		raise RuntimeError("scsp_feed.c's write at LEA, or its include, isn't there once to change")
+		raise RuntimeError("scsp_feed.c's line to change, or its include, isn't there once")
 	text = text.replace(FEED_INCLUDE, f'#include "{(source.parent / "scsp-internal.h").as_posix()}"')
 	folder.mkdir(parents=True, exist_ok=True)
 	(folder / "scsp_feed.c").write_text(text, encoding="utf-8", newline="\n")
@@ -1227,6 +1312,7 @@ def main():
 	parser.add_argument("--disc", action="append", choices=DISCS, help="only this disc (may be repeated)")
 	parser.add_argument("--control", choices=CONTROLS, help="a control, which passes when its check fails as it must")
 	parser.add_argument("--sized", action="store_true", help="the discs with each sound's buffers sized for it (#1026)")
+	parser.add_argument("--dma", action="store_true", help="the samples to sound RAM by the SCU's DMA (#1070)")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -1276,10 +1362,16 @@ def main():
 		if args.sized:
 			configure.append("-DAST_SIZED=1")
 		replaced = CONTROLS[args.control][2] if args.control else None
+		if args.dma or replaced in ("dma", "phase"):
+			configure.append("-DAST_DMA=1")
 		if replaced == "driver":
 			configure.append(f"-DAST_DRIVER={driver_without_clear(sdk, base / 'driver').as_posix()}")
 		elif replaced == "feed":
 			configure.append(f"-DAST_FEED={feed_wrong_lea(sdk, base / 'feed').as_posix()}")
+		elif replaced == "dma":
+			configure.append(f"-DAST_FEED={feed_short_dma(sdk, base / 'feed').as_posix()}")
+		elif replaced == "phase":
+			configure.append(f"-DAST_QOA_FEED={qoa_feed_no_phase(sdk, base / 'qoa_feed').as_posix()}")
 		elif replaced == "level":
 			configure.append(f"-DAST_LEVEL={CONTROL_LEVEL}")
 		elif replaced == "change":
@@ -1329,6 +1421,12 @@ def main():
 					fails = CONTROLS[args.control][3](disc, h, sounds, *extra)
 				else:
 					fails = CHECKS[name](disc, h, sounds, files)
+					if args.dma:
+						print(f"  {disc.word('W_DMA')} samples of the last play by the DMA")
+						if not disc.word("W_DMA"):
+							fails.append("no sample of the last play went by the DMA")
+						if name == "start":
+							fails += start_dma(disc, h)
 				failures += [f"{name}: {f}" for f in fails]
 	except (RuntimeError, OSError, ValueError) as e:
 		print(f"FAIL: {e}")

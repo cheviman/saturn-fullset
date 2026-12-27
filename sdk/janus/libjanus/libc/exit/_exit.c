@@ -20,7 +20,7 @@
  * Weak, so that a program with no log, no dbgio and no stdout links none of
  * cpu_sci_tx.c (cpu-internal.h).
  */
-extern void __cpu_sci_tx_flush(void) __weak;
+extern void __cpu_sci_tx_last(void) __weak;
 
 /*
  * picolibc's exit runs the atexit functions and then calls _exit, which the
@@ -34,8 +34,8 @@ _exit(int code __unused)
 	cpu_intc_mask_set(15);
 
 	/* With interrupts masked nothing else sends the lines logged before this (#26) */
-	if (__cpu_sci_tx_flush != NULL) {
-		__cpu_sci_tx_flush();
+	if (__cpu_sci_tx_last != NULL) {
+		__cpu_sci_tx_last();
 	}
 
 	while (true) {

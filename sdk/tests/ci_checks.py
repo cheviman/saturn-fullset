@@ -6,8 +6,9 @@ Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #1
               reason. Nothing is skipped silently.
 Version:      0.10.0
 Created:      13-12-2026
-Modified:     26-12-2026 (0.10.0: --boot-rom, the frame checks, pong's recording among them, and its moved control on
+Modified:     27-12-2026 (0.10.0: --boot-rom, the frame checks, pong's recording among them, and its moved control on
               chevoz's own boot ROM, with no console BIOS, cheviman/saturn-chevoz#335 and #261);
+              26-12-2026 (0.9.3: release.py, #440);
               24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
               24-12-2026 (0.9.1: the Pong recording's frames among the frame checks, with their report, #1002)
               24-12-2026 (0.9.0: the samples' frames and what a failed one leaves, --frame-report, #690)
@@ -152,12 +153,14 @@ CTEST_ROOTS = "sdk/tests,tools/tests"
 FRAMES = [
 	("hello", "hello/expected.json", []),
 	("asset", "asset/expected.json", []),
+	("reload", "asset/expected.json", []),	# the same picture, in the same place
 	("tiles", "tiles/expected.json", []),
 	("palette", "palette/expected.json", []),
 	("tga", "tga/expected.json", []),
 	("fiber", "fiber/expected.json", []),
 	("fade", "fade/expected.json", []),
 	("menu", "menu/expected.json", ["--input", "sdk/samples/menu/input.json"]),
+	("wheel_force", "wheel_force/expected.json", ["--input", "sdk/samples/wheel_force/input.json"]),
 	("ember_tide", "ember_tide/check/expected.json", []),
 	("demo3d", "demo3d/check/expected.json", []),
 ]
@@ -311,6 +314,9 @@ def checks(args):
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],
+			needs_bios=True, needs_install=True),
+		# #440: a project from janus new becomes a release; a changed frame and a program that doesn't build are none.
+		Check("release (#440)", [PY, "sdk/tests/release.py", str(args.install), str(emulator_ini(args))],
 			needs_bios=True, needs_install=True),
 		# #979: sdk/tests' and tools/tests' ctest projects for the PC, after their control: a project that doesn't configure or link
 		# must be a FAIL.

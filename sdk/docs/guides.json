@@ -1,120 +1,237 @@
 {
-	"about": "sdk/README.md cut per library for the site's guides (sdk/docs/build.py, #662): each cut starts a slice at the README line that starts with 'at', and the slice runs to the next cut. Every line of the README goes to one page. When the README changes so a cut is on no line, or on two, the build stops: move the cut.",
+	"about": "The pages of the site's guides (sdk/docs/build.py, #662, #23). A page is its 'guide' (a file written to be read first), its library's 'readme' and its slices of sdk/README.md, in that order, whichever it has; 'about' is its line in llms.txt. The cuts: each one starts a slice at the README line that starts with 'at', and the slice runs to the next cut. Every line of the README goes to one page. When the README changes so a cut is on no line, or on two, the build stops: move the cut.",
 	"pages": [
+		{
+			"label": "guide_manual",
+			"title": "The manual's contents",
+			"library": "general",
+			"guide": "sdk/docs/MANUAL.md",
+			"about": "which page, sample and header has what: the table of contents of the whole manual"
+		},
+		{
+			"label": "guide_layers",
+			"title": "The libraries, and which one to take",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/layers.md",
+			"about": "each library, what it is for, its header and how a project takes it"
+		},
+		{
+			"label": "guide_structure",
+			"title": "How a Saturn game is laid out",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/game-structure.md",
+			"about": "the first program, loading screens, the order of the files on the disc, memory without a cartridge"
+		},
+		{
+			"label": "guide_hardware",
+			"title": "The hardware, piece by piece",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/hardware.md",
+			"about": "each chip's manual, its header and the facts a program trips on"
+		},
+		{
+			"label": "guide_traps",
+			"title": "Traps, and how to measure",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/traps.md",
+			"about": "what looks right in the emulator and fails on the console, and the method that tells a result from a guess"
+		},
+		{
+			"label": "guide_debugging",
+			"title": "Debugging with the emulator and its MCP",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/debugging.md",
+			"about": "breakpoints, watchpoints, finding an address, a worked session, gdb, the crash screen and the log"
+		},
+		{
+			"label": "guide_porting_sgl",
+			"title": "Porting a game from SGL",
+			"library": "general",
+			"guide": "sdk/docs/guides/porting.md",
+			"about": "one port in six steps, with a table from the old calls to the new ones"
+		},
+		{
+			"label": "guide_porting",
+			"title": "Porting a game to Janus",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/porting.md",
+			"about": "from SGL, from libyaul and from another platform; the asset formats; how a port is checked"
+		},
+		{
+			"label": "guide_release",
+			"title": "Making a release disc",
+			"library": "general",
+			"guide": "sdk/docs/guides/release.md",
+			"about": "janus release: the build, the list of what the console asks of a disc, and the folder that comes out"
+		},
+		{
+			"label": "guide_glossary",
+			"title": "Glossary",
+			"library": "general",
+			"guide": "sdk/docs/guides/glossary.md",
+			"about": "the words the manual uses, a line each"
+		},
+		{
+			"label": "guide_issues",
+			"title": "When something is missing or fails",
+			"library": "general",
+			"guide": "sdk/template/.claude/skills/janus/reference/issues.md",
+			"about": "how to write the issue for a gap or a fault, and the workaround that names it"
+		},
 		{
 			"label": "guide_build",
 			"title": "Building the SDK from this repository, and its checks",
-			"library": "general"
+			"library": "general",
+			"about": "building the SDK from its repository on each system, and running its checks"
 		},
 		{
 			"label": "guide_projects",
 			"title": "A project of your own: the build, assets, the editor and the IP.BIN",
-			"library": "general"
+			"library": "general",
+			"about": "installing Janus, janus new, updating, the editor, IP.BIN and the assets the build converts"
 		},
 		{
 			"label": "guide_janus_system",
 			"title": "libjanus: start, the C library, memory and the peripherals",
 			"library": "libjanus",
-			"readme": "sdk/janus/README.md"
+			"guide": "sdk/docs/guides/system.md",
+			"readme": "sdk/janus/README.md",
+			"about": "the start of a program, malloc, the pads, the clock, memory zones, overlays and the stacks"
 		},
 		{
 			"label": "guide_janus_video",
 			"title": "libjanus: the VDP1, the VDP2 and dbgio",
-			"library": "libjanus"
+			"library": "libjanus",
+			"guide": "sdk/docs/guides/video.md",
+			"about": "the screen mode, a VDP1 list and a VDP2 plane written by hand, and the text console"
 		},
 		{
 			"label": "guide_janus_cpus",
 			"title": "libjanus: both SH-2, their caches, time and jobs",
-			"library": "libjanus"
+			"library": "libjanus",
+			"guide": "sdk/docs/guides/cpus.md",
+			"about": "the second SH-2, the caches, jobs, timers and measuring cycles"
 		},
 		{
 			"label": "guide_janus_files",
 			"title": "libjanus: files, the CD block and saving",
-			"library": "libjanus"
+			"library": "libjanus",
+			"guide": "sdk/docs/guides/files.md",
+			"about": "a file on the disc, saves in the backup memory, the CD block and a SAROO's extras"
 		},
 		{
 			"label": "guide_sound",
 			"title": "Sound: the 68000, the driver, songs and the CD's audio",
-			"library": "libjanus"
+			"library": "libjanus",
+			"guide": "sdk/docs/guides/sound.md",
+			"about": "effects, songs and audio tracks on the 68000 driver, and what the driver does"
 		},
 		{
 			"label": "guide_debug",
 			"title": "Debugging: the log, the SCI, profiling and the crash screen",
-			"library": "libjanus"
+			"library": "libjanus",
+			"about": "the log, the serial port, the profiler and what the crash screen says"
 		},
 		{
 			"label": "guide_console",
 			"title": "Measured on the console",
-			"library": "libjanus"
+			"library": "libjanus",
+			"about": "what was asked of a real Saturn, and what it answered"
 		},
 		{
 			"label": "guide_gamemath",
 			"title": "gamemath",
-			"library": "libjanus"
+			"library": "libjanus",
+			"guide": "sdk/docs/guides/gamemath.md",
+			"about": "numbers of 16.16 bits, angles, vectors and matrices"
 		},
 		{
 			"label": "guide_libtga",
 			"title": "libtga",
 			"library": "libtga",
-			"readme": "sdk/janus/libtga/README.md"
+			"readme": "sdk/janus/libtga/README.md",
+			"about": "reading a TGA image"
 		},
 		{
 			"label": "guide_libbcl",
 			"title": "libbcl",
-			"library": "libbcl"
+			"library": "libbcl",
+			"guide": "sdk/docs/guides/bcl.md",
+			"about": "files packed on the disc and unpacked as they are read"
 		},
 		{
 			"label": "guide_libmic3d",
 			"title": "libmic3d",
-			"library": "libmic3d"
+			"library": "libmic3d",
+			"guide": "sdk/docs/guides/mic3d.md",
+			"about": "a model from an OBJ file, the camera, the frame and the lights"
 		},
 		{
 			"label": "guide_libfiber",
 			"title": "libfiber",
 			"library": "libfiber",
-			"readme": "sdk/janus/libfiber/README.md"
+			"readme": "sdk/janus/libfiber/README.md",
+			"about": "threads that take turns on one SH-2"
 		},
 		{
 			"label": "guide_libmenu",
 			"title": "libmenu",
 			"library": "libmenu",
-			"readme": "sdk/janus/libmenu/README.md"
+			"readme": "sdk/janus/libmenu/README.md",
+			"about": "a text menu"
 		},
 		{
 			"label": "guide_liblayer2d",
 			"title": "liblayer2d",
-			"library": "liblayer2d"
+			"library": "liblayer2d",
+			"guide": "sdk/docs/guides/layer2d.md",
+			"about": "a frame's sprites sorted by depth, scroll planes and fades"
 		},
 		{
 			"label": "guide_libcodec",
 			"title": "libcodec",
-			"library": "libcodec"
+			"library": "libcodec",
+			"about": "QOA sound and video streamed from the disc, and what each rate costs"
 		},
 		{
 			"label": "guide_libgame2d",
 			"title": "libgame2d",
-			"library": "libgame2d"
+			"library": "libgame2d",
+			"guide": "sdk/docs/guides/game2d.md",
+			"about": "a 2D game in plain calls: sprites, tile maps, the pad, sound and scenes"
 		},
 		{
 			"label": "guide_libmeter",
 			"title": "libmeter",
-			"library": "libmeter"
+			"library": "libmeter",
+			"about": "a frame's time on the screen, and a loading screen that moves by itself"
 		},
 		{
 			"label": "guide_libtask",
 			"title": "libtask",
-			"library": "libtask"
+			"library": "libtask",
+			"guide": "sdk/docs/guides/task.md",
+			"about": "a frame's list of tasks, each with memory of its own"
+		},
+		{
+			"label": "guide_libnet",
+			"title": "libnet",
+			"library": "libnet",
+			"readme": "sdk/janus/libnet/README.md",
+			"about": "POSIX sockets, two consoles joined by the link cable, and rollback"
 		},
 		{
 			"label": "lib_libsgl",
 			"title": "libsgl: the SGL face",
 			"library": "libsgl",
-			"readme": "sdk/janus/libsgl/README.md"
+			"readme": "sdk/janus/libsgl/README.md",
+			"about": "SGL's names over Janus's libraries: what is there, how it is checked and what is missing"
 		},
 		{
 			"label": "guide_outside",
 			"title": "Libraries from outside: cJSON, libGimbal, sh4zam",
-			"library": "general"
+			"library": "general",
+			"about": "three libraries that are not ours and how to build with them"
 		}
 	],
 	"cuts": [
@@ -132,6 +249,10 @@
 		},
 		{
 			"at": "The model viewer (#86) draws `samples/vi",
+			"page": "guide_libmic3d"
+		},
+		{
+			"at": "The walker (#1047) is a model animated b",
 			"page": "guide_libmic3d"
 		},
 		{
@@ -261,6 +382,10 @@
 		{
 			"at": "### A frame's task list",
 			"page": "guide_libtask"
+		},
+		{
+			"at": "### Sockets, the link cable and rollback",
+			"page": "guide_libnet"
 		},
 		{
 			"at": "### The C library, and each SH-2's threa",

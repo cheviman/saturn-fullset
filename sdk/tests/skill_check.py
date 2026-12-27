@@ -6,10 +6,12 @@ Description:  The template's agent skill (#52), sdk/template/.claude/skills/janu
               header, no template token left in a file janus new copies as it is), and a project janus new made holds
               the template's .claude folder byte for byte; and the game's STRUCTURE.md (#921): the template's
               STRUCTURE.md.in has every section, and the project's is that text with its tokens rendered.
+              And what the skill says of models (#1051) is what the tools take: every option of satasset mesh, word and
+              function of the build, key of the costs' file, name of the program and decision of a model (#1049) it names.
               --control checks the check.
-Version:      0.2.0
+Version:      0.4.0
 Created:      17-12-2026
-Modified:     21-12-2026 (0.2.0: STRUCTURE.md, #921); 17-12-2026
+Modified:     27-12-2026 (0.4.0: the decisions, #1049); 27-12-2026 (0.3.0: reference/models.md's names, #1051); 21-12-2026 (0.2.0: STRUCTURE.md, #921); 17-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/skill_check.py                       the template's skill, as the repository holds it
@@ -50,6 +52,14 @@ TOKEN = re.compile(r"@JANUS_[A-Z0-9_]+@")
 STRUCTURE = "STRUCTURE.md"
 STRUCTURE_SECTIONS = ("## The scenes", "## The disc", "## Memory with no cartridge", "## The cartridge",
 	"## The rules", "## Where it stands", "## The order")
+
+# What reference/models.md names, and where each is from (#1051).
+ROOT = TEMPLATE.parents[1]
+MODELS = Path("reference") / "models.md"
+MODELS_OPTION, MODELS_BUILD, MODELS_KEY, MODELS_PROGRAM = "tools/asset/model.c", "sdk/cmake/*.cmake", "tools/asset/mesh_cost.c", \
+	"sdk/janus/libmic3d/**/*.h"
+MODELS_DECISION = "tools/asset/mesh_decide.c"
+MODELS_FEWEST = 5
 
 
 def front_matter(text):
@@ -112,6 +122,51 @@ def skill_errors(skill):
 				continue
 			if not dest.is_file():
 				errors.append(f"{rel}: the link {target} names no file of the skill")
+	return errors
+
+
+def models_sources():
+	"""The text of each of the places reference/models.md's names are from."""
+	return {where: "\n".join(p.read_text(encoding="utf-8") for p in sorted(ROOT.glob(where)))
+		for where in (MODELS_OPTION, MODELS_BUILD, MODELS_KEY, MODELS_PROGRAM, MODELS_DECISION)}
+
+
+def models_errors(skill, sources):
+	"""The names of reference/models.md that are no longer in the tools; and in none of its kinds may there be too few."""
+	text = (skill / MODELS).read_text(encoding="utf-8")
+	fences = re.findall(r"^ *```(\w*)\n(.*?)^ *```$", text, re.M | re.S)
+	marked = [m for m in re.findall(r"`([^`\n]+)`", re.sub(r"^ *```.*?^ *```$", "", text, flags=re.M | re.S))]
+	build = "\n".join(body for kind, body in fences if kind == "cmake") + "\n" + "\n".join(marked)
+	program = "\n".join(body for kind, body in fences if kind == "c") + "\n" + "\n".join(marked)
+	# The costs' keys are the first column of the table that starts with them, and the names marked in it
+	keys = re.search(r"^\| key \| what \|\n(.*?)\n\n", text, re.M | re.S)
+	keys = re.findall(r"`([a-z][a-z0-9_]*)`", keys[1]) if keys else []
+	# The decisions: the first word of each in their table, and of the lines of the file the page has
+	table = re.search(r"^\| decision \| what it does \|\n(.*?)\n\n", text, re.M | re.S)
+	decisions = re.findall(r"`([a-z-]+) ", "\n".join(row.split(" | ")[0] for row in table[1].splitlines())) if table else []
+	decisions += [line.split()[0] for kind, body in fences if body.startswith("janus-model-decisions") for line in body.splitlines()[1:]
+		if not line.startswith("#")]
+	kinds = {
+		"option of satasset mesh": (set(re.findall(r"--[a-z][a-z-]+", text)), MODELS_OPTION, '"{}"'),
+		"word of saturn_add_asset": ({w for w in re.findall(r"(?<![\w.])[A-Z][A-Z_]{3,}(?![\w(])", build)
+			if not re.match(r"MODEL_|SATASSET_|VDP1|VRAM", w)}, MODELS_BUILD, r"re:(?<![A-Z_]){}(?![A-Z_])"),
+		"decision of a model": (set(decisions), MODELS_DECISION, '{ "{}", decide_'),
+		"function of the build": (set(re.findall(r"\b(saturn_\w+)\(", text)), MODELS_BUILD, "function({} "),
+		"key of the costs": (set(keys) - {"usual", "list"}, MODELS_KEY, '\\"{}\\"'),
+		"name of libmic3d": (set(re.findall(r"\b(?:render|mesh|light|camera|tlist|gst|mic3d)_\w+", program)), MODELS_PROGRAM,
+			r"re:\b{}\b"),
+		"name of the converted model": ({n[6:] for n in re.findall(r"\b(?:MODEL|model)_\w+", program)}, MODELS_OPTION,
+			r"re:(%s_|disc_\w+\(\"|\"){}\b"),
+	}
+	errors = []
+	for kind, (names, where, form) in kinds.items():
+		if len(names) < (1 if "function" in kind else MODELS_FEWEST):
+			errors.append(f"{MODELS.as_posix()}: only {len(names)} names of the kind {kind}: the page or this check changed")
+		for name in sorted(names):
+			found = re.search(form[3:].replace("{}", re.escape(name)), sources[where]) if form.startswith("re:") \
+				else form.replace("{}", name) in sources[where]
+			if not found:
+				errors.append(f"{MODELS.as_posix()}: {name} is no {kind} ({where})")
 	return errors
 
 
@@ -217,6 +272,23 @@ def control():
 		broken("no_header", no_header)
 		broken("other_name", other_name)
 
+		# What the page of models names, each renamed in its tool: as they are it passes
+		sources = models_sources()
+		for name, where, old, new in (("models_whole", MODELS_OPTION, "", ""), ("models_option", MODELS_OPTION, '"--sheet"', '"--pictures"'),
+				("models_word", MODELS_BUILD, "MAX_FACES", "MOST_FACES"), ("models_function", MODELS_BUILD, "saturn_add_model_cost", "saturn_model_disc"),
+				("models_key", MODELS_KEY, '\\"vdp1_ms\\"', '\\"vdp1\\"'), ("models_call", MODELS_PROGRAM, "render_fixed_xform", "render_list_xform"),
+				("models_table", MODELS_OPTION, "_view_places", "_places"),
+				("models_decision", MODELS_DECISION, '{ "extrude",', '{ "push",')):
+			if old not in sources[where]:
+				raise SystemExit(f"control: {old!r} isn't in {where}: the control no longer breaks anything")
+			errors = models_errors(TEMPLATE / SKILL_DIR, {**sources, where: sources[where].replace(old, new) if old else sources[where]})
+			if not old:
+				print(f"control {name}: {'passes' if not errors else 'FAILED: ' + errors[0]}")
+			else:
+				print(f"control {name}: {'fails as it must: ' + errors[0] if errors else 'PASSED'}")
+			if bool(errors) != bool(old):
+				passed.append(name)
+
 		# The template's STRUCTURE.md.in: as it is it passes; a section gone, or the title token gone, fails.
 		def template_case(name, change):
 			copy = base / f"template_{name}"
@@ -298,6 +370,7 @@ def main(argv):
 		print(f"skill_check: control {'FAIL: ' + ', '.join(passed) if passed else 'PASS'}")
 		return 1 if passed else 0
 	errors = skill_errors(TEMPLATE / SKILL_DIR) + structure_template_errors()
+	errors += models_errors(TEMPLATE / SKILL_DIR, models_sources())
 	if argv[:1] == ["--project"] and len(argv) == 2:
 		errors += project_errors(Path(argv[1]).resolve())
 	elif argv:

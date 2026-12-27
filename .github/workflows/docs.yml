@@ -3,15 +3,16 @@
 #               Linux archive, checked by its SHA-256) on every push and pull request that changes what the site is
 #               made from, the site kept as the run's artifact, and published on GitHub Pages from main once the
 #               repository has Pages.
-# Version:      0.2.0
+# Version:      0.2.2
 # Created:      13-12-2026
-# Modified:     18-12-2026 (0.2.0: runs on pushes and pull requests, fails on any warning (#44's check), publishes
+# Modified:     27-12-2026 (0.2.2: the samples' pages, #1075), 26-12-2026 (0.2.1: the agent skill's references are pages, #23), 18-12-2026 (0.2.0: runs on pushes and pull requests, fails on any warning (#44's check), publishes
 #               only where Pages is set to GitHub Actions; actions pinned by commit)
 # Author:       Sebastian Toyos
 #
 # When it runs: on a push to any branch and on a pull request that changes the headers or the pages (the paths below:
 # sdk/janus holds every public header, guides.json's own READMEs and libsgl's SGL exceptions; sdk/docs the Doxyfile,
-# build.py, the stylesheet and the pictures), and by hand (gh workflow run docs.yml --ref <branch>). A link from a page
+# build.py, the guides, the stylesheet and the pictures; the agent skill's references; the samples' pages, with the CMakeLists.txt that makes a folder a sample
+# and the code whose calls a page names), and by hand (gh workflow run docs.yml --ref <branch>). A link from a page
 # to a file outside these paths that stops existing is caught by the next run that does start. On a private
 # repository each run is the account's minutes (the job took 24 s on 18-12-2026, run 50342022285, billed as one), so
 # it doesn't run on pushes that can't change the site.
@@ -36,6 +37,10 @@ on:
       - sdk/docs/**
       - sdk/GETTING_STARTED.md
       - sdk/README.md
+      - sdk/samples/**/README.md
+      - sdk/samples/**/CMakeLists.txt
+      - sdk/samples/**/*.c
+      - sdk/template/.claude/skills/janus/reference/**
       - .github/workflows/docs.yml
   # The same paths (written twice: no YAML anchors, which older parsers of workflows refuse).
   pull_request:
@@ -44,6 +49,10 @@ on:
       - sdk/docs/**
       - sdk/GETTING_STARTED.md
       - sdk/README.md
+      - sdk/samples/**/README.md
+      - sdk/samples/**/CMakeLists.txt
+      - sdk/samples/**/*.c
+      - sdk/template/.claude/skills/janus/reference/**
       - .github/workflows/docs.yml
   workflow_dispatch:
 

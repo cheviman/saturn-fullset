@@ -12,6 +12,7 @@
 #ifndef SATASSET_EDITOR_H
 #define SATASSET_EDITOR_H
 
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -168,6 +169,9 @@ __attribute__((noreturn, format(printf, 2, 3)))
 __declspec(noreturn)
 #endif
 void editor_fail(const char *path, const char *format, ...);
+// Where editor_fail goes in place of ending the program, for one that goes on after a file it can't read (tools/model,
+// #1049); NULL, which it is by default, to end it.
+extern jmp_buf *editor_escape;
 // Prints "satasset: <path>: note: <what>" on stdout: something of the file the output doesn't have.
 void editor_note(const char *path, const char *format, ...);
 // Zeroed memory: count of size bytes, at least one byte.

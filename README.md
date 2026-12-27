@@ -40,11 +40,13 @@ everything is shared.
 — Sebastian Toyos, 16-11-2026
 
 **Status, 09-12-2026:** the SDK builds discs that run on the emulator and boot on a console through a SAROO.
-New to it? [Getting started](sdk/GETTING_STARTED.md) takes you from the package to your own disc in the emulator and
-on a SAROO, in five steps. Building the SDK itself starts at [`sdk/README.md`](sdk/README.md): [from nothing to a disc](sdk/README.md#from-nothing-to-a-disc) builds
-the SDK from this repository, and [a project of your own](sdk/README.md#installing-and-a-project-of-your-own)
-installs it and makes a project with `janus new`. The toolchain, GCC for the SH-2 and for the 68000, is built from
-its sources ([`sdk/toolchain`](sdk/toolchain/README.md)). The SDK's checks run its discs on the native emulator in
+New to it? [The manual](sdk/docs/MANUAL.md) says what there is to read, and
+[getting started](sdk/GETTING_STARTED.md) takes you from the package to your own disc in the emulator and on a SAROO,
+in five steps. Building the SDK itself starts at [`sdk/README.md`](sdk/README.md):
+[from nothing to a disc](sdk/README.md#from-nothing-to-a-disc) builds the SDK from this repository, and
+[a project of your own](sdk/README.md#installing-and-a-project-of-your-own) installs it and makes a project
+with `janus new`. The toolchain, GCC for the SH-2 and for the 68000, is built from its sources
+([`sdk/toolchain`](sdk/toolchain/README.md)). The SDK's checks run its discs on the native emulator in
 [`emu/`](https://github.com/cheviman/saturn-chevoz) (a submodule), headless, and compare each frame with the one
 expected. The work is in the repository's
 [issues, by milestone](https://github.com/cheviman/saturn-fullset/milestones); what exists out there and the gaps,
@@ -151,4 +153,5 @@ the old history.
 MIT. See [`LICENSE`](LICENSE). The emulator in the `emu/` submodule is a project of its own,
 [saturn-chevoz](https://github.com/cheviman/saturn-chevoz), under its own licence (GPL v2 or later).
 The SDK's samples' and tests' assets are CC0 ([`LICENSES/CC0-1.0.txt`](LICENSES/CC0-1.0.txt)), each listed with
-where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md).
+where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md). libnet carries lwIP, under the 3-clause BSD licence
+([`sdk/janus/libnet/lwip/COPYING`](sdk/janus/libnet/lwip/COPYING)): a program built with it gives that notice.

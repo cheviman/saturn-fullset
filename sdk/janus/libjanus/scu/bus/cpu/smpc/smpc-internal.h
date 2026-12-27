@@ -48,6 +48,18 @@ extern void __smpc_port_guns_exle(uint8_t bits);
 /* The ports the program reads itself (smpc_port_direct_set()), a bit a port. */
 extern uint8_t __smpc_port_direct(void);
 
+/* What smpc_wheel_force.c needs of the collection (#1071): the function called at the end of the SMPC's interrupt once an
+ * INTBACK's collection is whole, when no INTBACK holds the ports, NULL until a program asks for a force, so that a
+ * program with none doesn't link it; and how many collections the program has taken (smpc_peripheral_process()), which
+ * says that it goes on. */
+extern void (*volatile __smpc_port_turn)(void);
+extern volatile uint8_t __smpc_peripheral_takes;
+
+/* The SATURN peripheral ID of what each port has directly on it, by the newest whole collection, taken by the program or
+ * not; ID_UNCONNECTED for a port with nothing, a multitap, a device the SMPC doesn't know, or that wasn't in the INTBACK
+ * (0-byte mode). For __smpc_port_turn. */
+extern void __smpc_peripheral_direct_ids(uint8_t ids[MAX_PORTS]);
+
 extern smpc_time_t __smpc_time;
 
 /* The SMPC's clock as the newest complete INTBACK of the peripheral collection gave it, processed or not

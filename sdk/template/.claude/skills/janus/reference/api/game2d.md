@@ -116,9 +116,10 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Tile Maps
 - `TileMapAsset` — struct describing a satasset tile map (tiles, map, palettes, dimensions, bpp). satasset's header for symbol `level` declares `level`, `level_map`, `level_palette` and `LEVEL_*` macros: name the `TileMap` otherwise (`level_layer`), or it is "conflicting types" (#855).
 - `TILE_MAP_ASSET(symbol, SYMBOL)` — macro to build a `TileMapAsset`.
+- `TILE_MAP_ASSET_NAMED(symbol, SYMBOL, name, NAME)` — the same for a map of `saturn_add_asset(... MAPS name picture.png)`: another picture over `symbol`'s tiles, in VRAM once.
 - `TileMap` — struct from `loadTileMap`; holds plane index, width, height, unloads counter.
 - `GAME_NO_TILE` — −1; returned by `getTile` outside the map.
-- `loadTileMap(const TileMapAsset *asset)` — loads tile map into VDP2 VRAM and colour RAM. Up to 4; assert past that. Display off 2 fields + redraw.
+- `loadTileMap(const TileMapAsset *asset)` — loads tile map into VDP2 VRAM and colour RAM. Up to 4; assert past that. Display off 2 fields + redraw. Assets with the same `tiles` array have it in VRAM once.
 - `unloadTileMaps(void)` — frees all tile maps; invalidates them. Up to 1 field.
 - `setTileMapFront(TileMap map, bool front)` — puts map over/under sprites. ~200 cycles; no command/dots. Assert on 3rd front map.
 - `GAME_LINE_SCROLL_LINES` — 224; lines in a line-scroll table.

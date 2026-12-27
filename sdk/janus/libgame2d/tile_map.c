@@ -2,9 +2,10 @@
  *    Name:         tile_map.c
  *    Description:  libgame2d's tile maps (#46): satasset's tile sets and maps on the VDP2's scroll planes, through
  *                  liblayer2d's scroll_plane (#122), each shown in the frames that draw it.
- *    Version:      0.7.3
+ *    Version:      0.8.0
  *    Created:      30-11-2026
- *    Modified:     22-12-2026 (0.7.3: the display stays off from a load to its frame, #920);
+ *    Modified:     26-12-2026 (0.8.0: maps over one tile set, its tiles in VRAM once, #1074);
+ *                  22-12-2026 (0.7.3: the display stays off from a load to its frame, #920);
  *                  21-12-2026 (0.7.2: a mosaic's size is every map's that has one, #859);
  *                  21-12-2026 (0.7.1: getTile by shifts, #929);
  *                  12-12-2026 (#720: the tile maps beside the rotation map; #721: the maps behind numbered from 1; #718: blend, windows, the tables' VRAM; #717: line scroll and mosaic; #716: a load says the registers are new; 01-12: #385 a map from before unloadTileMaps stops on an assert)
@@ -197,6 +198,43 @@ _mosaic_set(void)
 	plane_mosaic_set(&_layer, screens, size, size);
 }
 
+static uint32_t
+_tiles_bytes(const plane_t *plane)
+{
+	const uint32_t side = plane->big ? PLANE_TILE_DOTS_BIG : PLANE_CELL_DOTS;
+	const uint32_t dots = plane->tile_count * side * side;
+
+	return (plane->colours == PLANE_BANKS_COLOURS_256) ? dots : (dots / 2);
+}
+
+// #1074: a map whose tiles, by their address, are an earlier one's reads that one's in VRAM. The address is enough:
+// _planes_set writes every map's tiles, so two maps over one array always have the same bytes. A map with more bytes
+// than the earlier one has tiles of its own, as plane_t.cg_shared asks.
+static void
+_tiles_share(void)
+{
+	uint32_t colours_256 = 0;
+
+	for (uint32_t i = 0; i < _count; i++) {
+		colours_256 += (_planes[i].colours == PLANE_BANKS_COLOURS_256) ? 1 : 0;
+	}
+	for (uint32_t i = 0; i < _count; i++) {
+		_planes[i].cg_shared = 0;
+		// Beside a rotation map there is one bank free of names, VRAM-B0, and four maps of 256 colours reading
+		// it take its eight timings (Table 3.3, p. 34), with none left for the CPU's in B1: the fourth reads its own.
+		if (_rotation && (colours_256 == GAME_TILE_MAPS_MAX) && (i == (GAME_TILE_MAPS_MAX - 1))) {
+			break;
+		}
+		for (uint32_t from = 0; from < i; from++) {
+			if ((_planes[from].tiles == _planes[i].tiles) && (_planes[from].cg_shared == 0) &&
+			    (_tiles_bytes(&_planes[i]) <= _tiles_bytes(&_planes[from]))) {
+				_planes[i].cg_shared = PLANE_BANKS_CG_SHARED(from);
+				break;
+			}
+		}
+	}
+}
+
 // The maps' planes placed again, all of them: the plan of their banks and reads is one for all (plane_banks). With
 // the display off, the CPU reaches any bank, timings or not (p. 35 asks for them in the display interval), and it
 // stays off until the frame is shown (__game2d_display_hold).
@@ -221,6 +259,7 @@ _planes_set(void)
 
 	__game2d_display_hold();
 
+	_tiles_share();
 	plane_layer_set(&_layer, _planes, _count, &config);
 	_priorities_set();
 	// plane_layer_set took the line scroll and the mosaic off (#717): they go back, the tables written now while the

@@ -3,9 +3,10 @@
  *    Description:  libcodec's own, not installed: QOA frames decoded into a feed of the sound driver, a piece at a time,
  *                  by the program's call or by a job (cpu/job.h). Where the frames come from is the client's: stream.c's
  *                  window of a QOA file, video_play.c's ring of a video's chunks.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
- *    Modified:     24-12-2026 (0.2.0: a piece has the room its client gives it, #1026)
+ *    Modified:     27-12-2026 (0.3.0: first, the samples left clear before a piece's, #1078);
+ *                  24-12-2026 (0.2.0: a piece has the room its client gives it, #1026)
  *    Author:       Sebastian Toyos
  */
 
@@ -29,18 +30,21 @@
 #define QOA_FEED_CACHE_LINE	16
 
 // A piece being decoded, on whichever SH-2: what goes to the other CPU and comes back from it, and nothing else in
-// its cache lines. The second channel's samples are after the first's slices * CODEC_QOA_SLICE_SAMPLES.
+// its cache lines. The first channel's samples begin at samples[first], 0 or 1 (qoa_feed.c); the second's are after the
+// first's slices * CODEC_QOA_SLICE_SAMPLES.
 typedef struct qoa_feed_piece {
 	codec_qoa_channel_t qoa[SCSP_SOUND_FEED_CHANNELS_MAX];
-	uint32_t channels;
+	uint16_t channels;
+	uint16_t first;
 	uint32_t slices;
 	uint32_t count;
 	int16_t samples[];
 } __aligned(QOA_FEED_CACHE_LINE) qoa_feed_piece_t;
 
-// The bytes of a piece with room for so many channels and slices of each, to the end of its last cache line.
+// The bytes of a piece with room for so many channels and slices of each, and the sample first may leave clear, to the
+// end of its last cache line.
 #define QOA_FEED_PIECE_SIZE(channels, slices) \
-	((offsetof(qoa_feed_piece_t, samples) + (channels) * (slices) * CODEC_QOA_SLICE_SAMPLES * sizeof(int16_t) + \
+	((offsetof(qoa_feed_piece_t, samples) + (1 + (channels) * (slices) * CODEC_QOA_SLICE_SAMPLES) * sizeof(int16_t) + \
 	QOA_FEED_CACHE_LINE - 1) & ~(size_t)(QOA_FEED_CACHE_LINE - 1))
 
 // Where the frames come from.

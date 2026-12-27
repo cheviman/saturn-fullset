@@ -2,9 +2,9 @@
  *    Name:         scsp_feed.c
  *    Description:  The SH-2 side of the sound driver's feeds (scsp.h, #17): a ring in sound RAM for each channel that
  *                  the program fills while the slots play it, and the two counters it shares with the driver.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     26-12-2026 (0.2.0: the samples by the SCU's DMA, when the program asks, #1070)
  *    Author:       Sebastian Toyos
  */
 
@@ -12,7 +12,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <cpu/cache.h>
+#include <cpu/dual.h>
+#include <cpu/intc.h>
 #include <scsp.h>
+#include <scu/dma.h>
 
 #include "scsp-internal.h"
 
@@ -37,6 +41,36 @@
 #define BLOCK			SCSP_SOUND_RING_BLOCK
 #define WORD_SIZE		2
 #define LONG_SHIFT		16
+#define LONG_MASK		3
+
+/* The samples by the SCU's DMA (scsp_sound_feed_dma_set(), #1070).
+ *
+ * The level is 0: levels 1 and 2 are the V-blank-in's (the queue of vdp_dma_enqueue() and the VDP2's registers,
+ * vdp_sync.c), whose handler waits for its level with the interrupts masked, and they go before level 0 (SCU User's
+ * Manual, Figure 3.13's D0BK: "level 0 is interrupted by a higher level"). Level 0 is also vdp1_sync_put()'s and the
+ * program's own, so a feed only takes it when it is unused, and never waits for it. */
+#define DMA_LEVEL		0
+// One indirect table: a transfer a channel and a block, so four blocks of a stereo sound; what is past it goes by the
+// CPU. Sega's bulletin on the SCU (No. 25) asks for the table to begin on a multiple of the power of two that
+// holds it: 128 for its 96 bytes.
+#define DMA_XFERS		8
+#define DMA_TABLE_ALIGN		128
+// Fewer go by the CPU: 32 longwords, some 1,080 cycles of the master on the console (33.80 each, #117).
+//? What a start costs there isn't measured, so neither is where the DMA begins to pay.
+#define DMA_SAMPLES_MIN		64
+// Work RAM-H, cached and cache-through: the address less the cache-through bit, by its bits from 25 up (scu/map.h).
+// The SCU's DMA doesn't reach work RAM-L (Sega's bulletin on the SCU, No. 04), and the SH-2's own memory (the cache as
+// RAM, C0000000H) isn't on its bus.
+//? The A-bus (a cartridge's samples) it can read, but the CPU may not touch the A-bus or the B-bus meanwhile (No. 08), so
+//? they go by the CPU too.
+#define WORK_RAM_H_SHIFT	25
+#define WORK_RAM_H		(0x06000000UL >> WORK_RAM_H_SHIFT)
+
+_Static_assert(DMA_XFERS * sizeof(scu_dma_xfer_t) <= DMA_TABLE_ALIGN, "the table's boundary holds it");
+
+static scu_dma_xfer_t _dma_table[DMA_XFERS] __aligned(DMA_TABLE_ALIGN) __uncached;
+// A feed's transfer was started and hasn't been seen ended. One at a time, of all the feeds; past the cache, for the slave.
+static volatile bool _dma_started __uncached;
 
 static uint32_t
 _part_address(const scsp_sound_feed_t *feed, uint32_t part)
@@ -145,6 +179,79 @@ _copy(uint32_t address, const int16_t *samples, uint32_t count)
 	}
 }
 
+// Whether a write may use the DMA: the master (an end's interrupt is its alone), with no interrupt masked, so not from a
+// handler, which may have come in the middle of the program's own use of the level; and the level unused.
+static bool
+_dma_free(void)
+{
+	if (cpu_intc_mask_get() != 0 || cpu_dual_executor_get() != CPU_MASTER || scsp_sound_feed_dma_busy_get()) {
+		return false;
+	}
+	return scu_dma_level_unused_get() == DMA_LEVEL;
+}
+
+// Puts samples in the table, from the first one on a longword's boundary to the last that fills one, and copies the
+// others, one at each end at most, before the DMA starts. False when they aren't for the DMA: the caller copies them.
+// The SCU moves longwords, and a start or an end off their boundary it moves in bytes (SCU User's Manual, Figure 2.1).
+//? What it does on the console with one end off it and the other on it isn't measured: those go by the CPU.
+static bool
+_dma_add(uint32_t *xfers, uint32_t address, const int16_t *samples, uint32_t count)
+{
+	const uintptr_t from = (uintptr_t)samples;
+
+	if (*xfers == DMA_XFERS || count < DMA_SAMPLES_MIN || ((address ^ from) & LONG_MASK) != 0 ||
+	    ((from & ~CPU_CACHE_THROUGH) >> WORK_RAM_H_SHIFT) != WORK_RAM_H) {
+		return false;
+	}
+
+	const uint32_t head = (address & WORD_SIZE) / WORD_SIZE;
+	const uint32_t body = (count - head) & ~1UL;
+
+	_copy(address, samples, head);
+	_copy(address + (head + body) * WORD_SIZE, &samples[head + body], count - head - body);
+	// The samples are in memory: the SH-2's cache writes through (SH7604 hardware manual 8.4.2, p. 219).
+	_dma_table[*xfers] = (scu_dma_xfer_t) {
+		.len = body * WORD_SIZE,
+		.dst = SOUND_RAM(address + head * WORD_SIZE),
+		.src = CPU_CACHE_THROUGH | (uint32_t)(uintptr_t)&samples[head]
+	};
+	(*xfers)++;
+	return true;
+}
+
+// Starts the transfers, or copies them if a handler has taken the level since _dma_free(). Whether it started them.
+static bool
+_dma_start(uint32_t xfers)
+{
+	const uint32_t last = xfers - 1;
+
+	const scu_dma_handle_t handle = {
+		.dnw = CPU_CACHE_THROUGH | (uint32_t)(uintptr_t)_dma_table,
+		.dnad = SCU_DMA_DNAD_RA | SCU_DMA_STRIDE_2_BYTES,
+		.dnmd = SCU_DMA_DNMD_MOD
+	};
+	const uint32_t mask = cpu_intc_mask_get();
+
+	_dma_table[last].src |= SCU_DMA_INDIRECT_TABLE_END;
+	// No handler sees the transfer running and not told: one that stops a feed waits for it.
+	cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+	const bool start = !_dma_started && scu_dma_level_unused_get() == DMA_LEVEL;
+
+	if (start) {
+		scu_dma_config_start(DMA_LEVEL, &handle, NULL, NULL);
+		_dma_started = true;
+	}
+	cpu_intc_mask_set(mask);
+	if (!start) {
+		_dma_table[last].src &= ~SCU_DMA_INDIRECT_TABLE_END;
+		for (uint32_t i = 0; i < xfers; i++) {
+			_copy(_dma_table[i].dst - SOUND_RAM(0), (const int16_t *)(uintptr_t)_dma_table[i].src, _dma_table[i].len / WORD_SIZE);
+		}
+	}
+	return start;
+}
+
 int32_t
 scsp_sound_feed_alloc(scsp_sound_feed_t *feed, uint8_t channels, uint8_t blocks)
 {
@@ -183,6 +290,9 @@ scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t channels)
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
 
+	// The driver clears the ring: nothing of the play before may come after that.
+	scsp_sound_feed_dma_wait();
+
 	feed->slot = slot;
 	feed->channels = channels;
 	feed->open = false;
@@ -193,6 +303,7 @@ scsp_sound_feed_open(scsp_sound_feed_t *feed, uint8_t slot, uint8_t channels)
 	feed->silent = false;
 	feed->underruns = 0;
 	feed->silent_blocks = 0;
+	feed->dma_samples = 0;
 	feed->turn++;
 	if (feed->turn == 0) {
 		feed->turn++;
@@ -251,9 +362,42 @@ scsp_sound_feed_entered_get(const scsp_sound_feed_t *feed)
 	return _opened(feed) ? _status(feed, 0, SCSP_SOUND_FEED_S_ENTERED) : 0;
 }
 
+void
+scsp_sound_feed_dma_set(scsp_sound_feed_t *feed, bool dma)
+{
+	feed->dma = dma;
+}
+
+bool
+scsp_sound_feed_dma_busy_get(void)
+{
+	if (!_dma_started) {
+		return false;
+	}
+	// DSTA alone tells: an end's interrupt can come late or not at all. With another's transfer on the level by now this
+	// says yes until that one ends.
+	if (scu_dma_level_busy(DMA_LEVEL) != 0) {
+		return true;
+	}
+	// Janus's own flag of the level, for its next user.
+	scu_dma_level_wait(DMA_LEVEL);
+	_dma_started = false;
+	return false;
+}
+
+void
+scsp_sound_feed_dma_wait(void)
+{
+	while (scsp_sound_feed_dma_busy_get()) {
+	}
+}
+
 uint32_t
 scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, uint32_t count)
 {
+	const bool dma = feed->dma && _dma_free();
+	uint32_t dma_samples = 0;
+	uint32_t xfers = 0;
 	uint32_t done = 0;
 
 	while (done < count) {
@@ -274,7 +418,13 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 		for (uint32_t part = 0; part < feed->channels; part++) {
 			const uint32_t ring = _part_address(feed, part) + SCSP_SOUND_FEED_RING;
 
-			_copy(ring + ((uint32_t)feed->ring_block * BLOCK + feed->offset) * WORD_SIZE, samples[part] + done, run);
+			const uint32_t to = ring + ((uint32_t)feed->ring_block * BLOCK + feed->offset) * WORD_SIZE;
+
+			if (!dma || !_dma_add(&xfers, to, samples[part] + done, run)) {
+				_copy(to, samples[part] + done, run);
+			} else if (part == 0) {
+				dma_samples += run;
+			}
 			if (feed->ring_block == 0 && feed->offset == 0) {
 				// The sample at LEA, which the slot plays into the ring's first (scsp/sound.h).
 				*(volatile int16_t *)SOUND_RAM(ring + SCSP_SOUND_FEED_LEA((uint32_t)feed->blocks) * WORD_SIZE) =
@@ -293,6 +443,12 @@ scsp_sound_feed_write(scsp_sound_feed_t *feed, const int16_t * const *samples, u
 			}
 		}
 	}
+	// The blocks written are the feed's own count, which the driver doesn't read: it clears a block only once the slot
+	// has left it, and the slot is a whole block, 93 ms, behind the nearest one written here (scsp/sound.h). So nothing
+	// has to be told at the transfer's end but the key on, which waits for it (scsp_sound_feed_start()).
+	if (xfers != 0 && _dma_start(xfers)) {
+		feed->dma_samples += dma_samples;
+	}
 	return done;
 }
 
@@ -303,8 +459,8 @@ scsp_sound_feed_start(scsp_sound_feed_t *feed, const scsp_sound_play_t *play)
 	    play->fns > SCSP_SOUND_FNS_MAX || play->pan > SCSP_SOUND_PAN_MAX) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
-	// What isn't written has to be clear before it's heard.
-	if (!_opened(feed) || (int16_t)(_cleared(feed) - feed->blocks) < 0) {
+	// What isn't written has to be clear before it's heard, and what is written, there.
+	if (scsp_sound_feed_dma_busy_get() || !_opened(feed) || (int16_t)(_cleared(feed) - feed->blocks) < 0) {
 		return SCSP_SOUND_ERROR_NOT_READY;
 	}
 
@@ -346,6 +502,9 @@ scsp_sound_feed_stop(scsp_sound_feed_t *feed)
 	if (feed == NULL || feed->channels == 0) {
 		return SCSP_SOUND_ERROR_ARGUMENT;
 	}
+
+	// After a stop the samples are the program's again, and sound RAM scsp_sound_init()'s.
+	scsp_sound_feed_dma_wait();
 
 	for (uint32_t part = 0; part < feed->channels; part++) {
 		const int32_t result = scsp_sound_stop((uint8_t)(feed->slot + part));

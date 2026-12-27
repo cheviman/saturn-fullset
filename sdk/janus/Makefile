@@ -10,6 +10,7 @@ PROJECTS:= \
 	libgame2d \
 	libmeter \
 	libtask \
+	libnet \
 	libsgl
 
 include env.mk

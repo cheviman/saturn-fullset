@@ -1020,6 +1020,134 @@ int write_file_whole(const char *path, const void *data, size_t size)
 	return rc;
 }
 
+int write_new_file(const char *path, const void *data, size_t size)
+{
+	int rc = 0;
+#ifdef _WIN32
+	wchar_t *w = NULL;
+	if (path_to_wide(path, &w) != 0) return -1;
+	/* A link that points nowhere is something there too: without the flag the file would be made at its other end. */
+	HANDLE h = CreateFileW(w, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+	DWORD why = GetLastError(), done = 0;
+	free(w);
+	if (h == INVALID_HANDLE_VALUE) return why == ERROR_FILE_EXISTS || why == ERROR_ALREADY_EXISTS ? 1 : -1;
+	if (size > 0xFFFFFFFFu || !WriteFile(h, data, (DWORD)size, &done, NULL) || done != size) rc = -1;
+	if (!CloseHandle(h)) rc = -1;
+#else
+	int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+	if (fd < 0) return errno == EEXIST ? 1 : -1;
+	for (size_t done = 0; rc == 0 && done < size; ) {
+		ssize_t n = write(fd, (const char *)data + done, size - done);
+		if (n > 0) done += (size_t)n;
+		else if (n == 0 || errno != EINTR) rc = -1;
+	}
+	if (close(fd) != 0) rc = -1;
+#endif
+	if (rc != 0) remove_file(path);
+	return rc;
+}
+
+static int is_separator(char c)
+{
+#ifdef _WIN32
+	if (c == '\\') return 1;
+#endif
+	return c == '/';
+}
+
+/* The name of a device on Windows, in any folder and with any extension: NUL.bin is NUL. */
+static int is_device_name(const char *name, size_t n)
+{
+	static const char *const NAMES[] = { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM", "LPT" };
+	/* COM1 to COM9, and the three digits written high, which Windows takes too. */
+	static const char *const NUMBERS[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\xC2\xB9", "\xC2\xB2", "\xC2\xB3" };
+	size_t base = 0;
+	while (base < n && name[base] != '.') base++;
+	while (base > 0 && name[base - 1] == ' ') base--;
+	for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+		size_t length = strlen(NAMES[i]), k = 0;
+		while (k < length && k < base && toupper((unsigned char)name[k]) == NAMES[i][k]) k++;
+		if (k < length) continue;
+		if (i < 6 && base == length) return 1;
+		for (size_t d = 0; i >= 6 && d < sizeof(NUMBERS) / sizeof(NUMBERS[0]); d++)
+			if (base - length == strlen(NUMBERS[d]) && memcmp(&name[length], NUMBERS[d], base - length) == 0) return 1;
+	}
+	return 0;
+}
+
+/* Why a folder's or a file's name isn't taken, or NULL. */
+static const char *name_refused(const char *name, size_t n)
+{
+	if (n == 2 && memcmp(name, "..", 2) == 0) return "\"..\" isn't taken in it";
+	for (size_t i = 0; i < n; i++)
+		if ((unsigned char)name[i] < 0x20 || strchr(":\\<>\"|?*", name[i])) return "a name in it has a character that isn't taken (a drive, a stream, a wildcard)";
+	if (name[n - 1] == '.' || name[n - 1] == ' ') return "a name in it ends in a dot or a space, which Windows leaves out";
+	return is_device_name(name, n) ? "a name in it is a device's" : NULL;
+}
+
+/* What of path comes after folder, or NULL when it isn't under it. Windows' names are the same in either case; only
+   ASCII's are looked at that way, and another spelling is refused, not let through. */
+static const char *after_folder(const char *folder, const char *path)
+{
+	size_t n = strlen(folder), i;
+	while (n > 0 && is_separator(folder[n - 1])) n--;
+	for (i = 0; i < n; i++) {
+		if (is_separator(folder[i]) && is_separator(path[i])) continue;
+#ifdef _WIN32
+		if (path[i] != '\0' && tolower((unsigned char)folder[i]) == tolower((unsigned char)path[i])) continue;
+#endif
+		if (folder[i] != path[i]) return NULL;
+	}
+	return is_separator(path[n]) ? &path[n + 1] : NULL;
+}
+
+char *path_within(const char *folder, const char *path, const char **why)
+{
+	const char *rest = path;
+	*why = "no memory";
+	if (is_separator(path[0]) && is_separator(path[1])) { *why = "a network or device path isn't taken"; return NULL; }
+	char *root = absolute_path(folder);
+	if (!root) { *why = "its folder isn't there"; return NULL; }
+	if (is_separator(path[0]) || (isalpha((unsigned char)path[0]) && path[1] == ':')) {
+		rest = after_folder(root, path);
+		/* The folder as it was written, when a link is on the way to it (macOS's /tmp). */
+		if (!rest && is_absolute(folder)) rest = after_folder(folder, path);
+		if (!rest) { *why = "it is outside"; free(root); return NULL; }
+	}
+	size_t used = strlen(root);
+	while (used > 0 && is_separator(root[used - 1])) used--;
+	char *out = (char *)malloc(used + strlen(rest) + 2);
+	if (!out) { free(root); return NULL; }
+	memcpy(out, root, used);
+	out[used] = '\0';
+	free(root);
+	/* The last name's type, or a folder's while it is only the folder. */
+	int type = 'd';
+	size_t names = 0;
+	const char *bad = NULL;
+	while (!bad && *rest) {
+		size_t n = 0;
+		while (rest[n] != '\0' && !is_separator(rest[n])) n++;
+		if (n > 0 && !(n == 1 && rest[0] == '.')) {
+			bad = name_refused(rest, n);
+			if (!bad && type != 'd') bad = "a folder in it isn't there";
+			if (bad) break;
+			out[used++] = '/';
+			memcpy(&out[used], rest, n);
+			out[used += n] = '\0';
+			names++;
+			type = path_type(out);
+			if (type == 'l') bad = "a link is on the way";
+		}
+		rest += n;
+		if (*rest) rest++;
+	}
+	if (!bad && names == 0) bad = "it names no file";
+	if (bad) { *why = bad; free(out); return NULL; }
+	*why = NULL;
+	return out;
+}
+
 /* The names of a folder, read whole before anything in it is deleted. */
 typedef struct {
 	char **names;

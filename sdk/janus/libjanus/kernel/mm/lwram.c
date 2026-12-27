@@ -19,6 +19,7 @@
 #include <scu/map.h>
 
 #include <mm/lwram.h>
+#include <mm/lwram-internal.h>
 #include <mm/mm_stats.h>
 #include <mm/tlsf.h>
 
@@ -84,6 +85,13 @@ _heap(void)
 		end = _heap_end_lower(end, cpu_dual_master_stack_get(), cpu_dual_master_stack_end_get());
 		end = _heap_end_lower(end, cpu_dual_slave_stack_get(), cpu_dual_slave_stack_end_get());
 
+		// gdb's stub over the PC link (#91), when it has started.
+		if (__lwram_top_taken_get != NULL) {
+			const uintptr_t taken = __lwram_top_taken_get();
+
+			end = ((taken != 0) && (taken < end)) ? taken : end;
+		}
+
 		// After the program's own sections there: janus.x stops a link whose stack in low work RAM holds them, so
 		// a stack's end is at or above this start.
 		_start = LWRAM(0);
@@ -106,6 +114,16 @@ _heap(void)
 	}
 
 	return (_state == LWRAM_STATE_PRESENT) ? _mm_lwram_tlsf : NULL;
+}
+
+// __used: the PC link names it as weak (lwram-internal.h), which LTO doesn't count as a use.
+void __used
+__lwram_heap_range_get(uint32_t *start, uint32_t *end)
+{
+	const bool present = (_state == LWRAM_STATE_PRESENT);
+
+	*start = present ? (uint32_t)_start : 0;
+	*end = present ? (uint32_t)(_start + _size) : 0;
 }
 
 void *

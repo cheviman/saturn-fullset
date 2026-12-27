@@ -7,9 +7,9 @@
                   external tile sets; LDtk's layers, flips, offsets and separate level files; Aseprite's depths, layers,
                   groups, linked cels, opacity and z-index. Then the tables: objects, grids and animations, against the
                   values the files were written from. And what must fail, with the tile or the frame in the message.
-    Version:      0.1.0
+    Version:      0.1.1
     Created:      24-12-2026
-    Modified:     24-12-2026
+    Modified:     27-12-2026 (0.1.1: --map's layers and their files in the depfile, #1077); 24-12-2026
     Author:       Sebastian Toyos
 
     The reference is the pictures and values below, never satasset's output or source.
@@ -146,6 +146,21 @@ def check(run, tmp, write_png):
 	same("Tiled a hidden layer by its name", "map.tmj", draw(low[::-1]), ("rgb555",), "--layer", "over/notes")
 	write("xml.tmx", ed.tmx(ed.tiled_map(w, h, (SIDE, SIDE), [inner], [ed.tile_layer("low", gids(low), w)]), True))
 	same("Tiled XML tiles", "xml.tmx", first_layer, ("rgb555",))
+
+	# --map (#1077): the layers of one file and a PNG over one set are what their pictures' PNGs give, each --layer its own.
+	write_png(os.path.join(folder, "one.png"), first_layer)
+	write_png(os.path.join(folder, "two.png"), draw(high))
+	made = []
+	for source, options in (("map.tmj", ("--layer", "low", "--map", "top", at("map.tmj"), "--layer", "high", "--map", "all",
+			at("one.png"), "--depfile", at("maps.d"))),
+			("one.png", ("--map", "top", at("two.png"), "--map", "all", at("one.png")))):
+		if ran("--map with layers", convert("tile4", source, "maps", *options)):
+			made.append([text("maps" + end).split("\n", 1)[1] for end in (".c", ".h")])
+	if len(made) != 2 or made[0] != made[1] or "maps_top_map" not in made[0][0]:
+		fails.append("editors --map: a file's layers aren't what their PNGs give")
+	if os.path.exists(os.path.join(folder, "maps.d")) and at("map.tmj") not in text("maps.d"):
+		fails.append("editors --map: the depfile hasn't the map's file")
+	ran("--map: a PNG's layer", convert("tile4", "map.tmj", "x", "--map", "top", at("one.png"), "--layer", "low"), 2)
 
 	# Two tile sets, both in files of their own, one of them a collection; a transparent colour.
 	keyed = [[dot if dot[3] else solid(31, 0, 31) for dot in row] for row in sheet(tiles, SIDE, COLUMNS)]

@@ -17,6 +17,82 @@ project by itself, and only lists the other entries of Changed and Removed.
   native emulator to show a program's heaps at no cost to the program: where each heap's handle is, how its blocks lie,
   and which functions allocate. `sdk/tests/mm_layout` checks it against `tlsf.c`; `sdk/tests/heaps_probe` is the disc
   the emulator's figures are checked on.
+- **`janus release`: a project's release disc in one command** (#440). It builds the project, checks the disc against what a console
+  asks of one (`--list` has the ten requirements and where each comes from), runs it to the project's expected frame, and writes
+  the image, the folder for a SAROO's card and each file's sum. `--disc <cue>` checks any disc and writes nothing. Its page is
+  `sdk/docs/guides/release.md`.
+- **The manual** (#23): `sdk/docs/MANUAL.md` lists every library with its guide, its header, its sample and its test. New guides, in
+  `sdk/docs/guides`: the start and memory, both CPUs, files and saves, sound, the video chips, gamemath, libgame2d, liblayer2d,
+  libmic3d, libtask, libbcl, porting from SGL, the release disc and a glossary.
+- **The documentation site has an index for programs, `llms.txt`**, a line for each page (#440), and the SDK's build makes the site
+  with its `janus_docs` target where Python 3 and Doxygen are installed.
+- **libjanus: a wheel that pushes back** (`smpc/wheel_force.h`, #1071). `smpc_wheel_force_spring()`, `_constant()`,
+  `_shake()` and `_stop()` on a port, and `smpc_wheel_force_available()`, for a wheel whose adapter speaks the protocol of
+  `docs/wheel-force.md`; it reads as an Arcade Racer in every other way. A force is said once: Janus sends it after the
+  field's INTBACK and again while it lasts. Only a wheel directly on a port is ever asked. The sample is
+  `samples/wheel_force`. No adapter exists yet, so none of it has run on a console.
+- **libjanus: a server for a PC on the serial line** (`pc_link.h`, #1076). The PC reads and writes memory and runs a program
+  over the master's SCI, with ssshell or anything else over libssusb's `serial` driver. Every address and size from the
+  line is checked before a byte is written, and a program that comes damaged leaves the running one as it was.
+  `samples/pc_link` is a disc that only waits for a PC; `docs/pc-link.md` is the protocol, the rates and their error. While it is open the log and stdout wait for the PC to ask for them (#1080). Not run on a console yet.
+- **An asset changes on a program that is running** (#28): `saturn_add_asset(... RELOAD)`, `pc_link_assets_set()` and
+  `pc_link_asset_changed()` in the program, and `janus reload` on the PC, which watches the assets' files, converts what
+  changed and sends it. An asset of another size, of another build or that the program doesn't register is refused, with the
+  reason. `samples/reload` shows it.
+- `satasset --reload`, and `<SYMBOL>_LAYOUT` in the headers of `--reload` and `--disc`.
+- **The program's log over the PC link** (#1080): with `pc_link_open()`, the log's lines and stdout wait in memory
+  (`pc_link_config_t`'s `log`, 1 KB by default) and the PC asks for them with a command of the protocol (43H), so they travel
+  between transfers. `janus reload` prints them while it watches, and `janus log` does only that. With no server open, or after
+  `pc_link_close()`, the log goes out as text, as before.
+- `janus reload` sends again, up to four times, what the console says came damaged (#1080).
+- **gdb over the PC link** (#91): `pc_link_gdb_start()` places cheviman/libyaul-gdbstub's binary, which the program brings, and gdb
+  attaches to the same serial line as the link: breakpoints, steps, registers and memory of the master, with the server still
+  answering while the program is stopped. `pc_link_gdb_break()` stops for it.
+- **An agent's tools on a real console** (#900): `janus run --mcp --port <port>` is an MCP server with the emulator's tool names over the
+  PC link: status, load, memory, the log, the frame buffer, and breakpoints, steps and registers with gdb's stub. Registers and
+  other addresses a read would disturb are refused by name.
+- The PC link reads the frame buffer and color RAM (#900), by words.
+- The files that server is asked to read or write are inside the project's folder, or the one `--files` names (#900).
+- **libnet: POSIX sockets** (`LIBRARIES net`, #47): `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, `poll`,
+  `select`, `getaddrinfo` and the rest, with their headers and `errno`, over lwIP 2.2.1. A small program for Linux
+  builds here unchanged: `samples/net_echo`'s `echo.c`. `net_poll()` once a frame is the network's turn. What it costs and
+  what isn't POSIX is in `janus/libnet/README.md`.
+- **libnet: two consoles joined by the link cable** (`net_sci_open()`, `net_link_open()`, #47): a network of two addresses at
+  111,861 bit/s, with TCP and UDP. Both consoles must have the same screen width. Not run on a console yet.
+- **libnet: rollback** (`net/rollback.h`, #47): each console plays every frame at once with the other player's buttons
+  guessed, and plays it again when the guess was wrong. The sample is `samples/net_pong`.
+- **libnet: PPP** (`net_ppp_open()`, #47) over a line whose modem has already called. The password goes with CHAP;
+  PAP, which sends it in clear, only with `allow_pap`. Run on the PC only: Janus has no driver for
+  the NetLink's modem yet.
+- **satasset: several pictures into one tile set** (#1077): `satasset tile4|tile8 ... --map <name> <picture>`, and `MAPS <name> <picture>...`
+  (with `MAP_LAYERS` and `MAP_LEVELS` for an editor's file) in `saturn_add_asset` and `saturn_asset_file`. Each picture gets its map,
+  `<symbol>_<name>_map`, and the tiles they have in common are kept once. libgame2d takes them with `TILE_MAP_ASSET_NAMED`.
+- **A page for each sample** (#1075): what is on the screen, how to build and run it, which calls to read, and whether a console has shown it.
+  They are the samples' `README.md` files, listed in `sdk/docs/MANUAL.md` and on the site. `sdk/docs/build.py --check` fails for a sample without its page.
+- **satasset, libmic3d: a model animated by its points** (#1047). `saturn_add_asset()`'s `FRAMES` takes a file a frame, COLLADA's
+  `.dae` too, and `ANIMATION` a glTF's own animation; `render_frame_xform()` draws a frame and `render_between_xform()` one
+  between two. The sample is `samples/walker`.
+- **satasset: a glTF animated by its bones** (#1084), by the same `ANIMATION`, with up to 16 joints a vertex. A skin whose weights
+  don't add up to 1, or that names a joint it doesn't have, is refused by the vertex's number.
+- **satasset, libmic3d: a model seen from a fixed side** (#1048): `VIEW` and `FIXED` work out its faces, their order and their light
+  in the build, for `render_fixed_xform()`, `render_frame_fixed_xform()` and `mesh_fixed_camera_test()`. It takes less of the
+  master and more of the VDP1, so it is for a camera that hardly turns.
+- **satasset: what a model costs** (#1050): its memory and, with `VIEW`, each frame's commands, dots and milliseconds of the VDP1 and of
+  the master SH-2, estimated from measured figures and kept in `<symbol>.costs.json`. `MAX_FACES` and `MAX_MS` are a budget
+  that stops the build, and `saturn_add_model_cost()` makes a disc that measures the model.
+- **`satmodel`, a model editor for Windows, Linux and macOS** (#1049): a model beside what the Saturn draws of it, still or animated,
+  with the faces that cost the most or draw badly marked, what it costs as it changes, and the tools to change it: join, split,
+  turn, delete, colour, move, weld, new faces, extrude and mirror. It is built from the repository with
+  `-DSATURN_MODEL_EDITOR=ON` (`tools/model/README.md`) and isn't in the package.
+- **satasset: a model's decisions** (#1049). What a person decides of a model goes in a text file beside it, `<model>.decisions`,
+  which `satasset mesh` and the build apply each time (`--decisions`, `--no-decisions`).
+- **The `janus` skill of a new project brings a 3D model in** (#1051): the steps, a program that draws it, its costs, the choices to offer
+  and its decisions file. `satasset mesh --sheet` writes a picture of the model as its file has it beside converted.
+- **The sound's samples written by the SCU's DMA** (#1070): `scsp_sound_feed_dma_set()`, and `codec_stream_config_t`'s `dma` for a
+  streamed sound, on level 0, in place of the CPU. `scsp_sound_feed_dma_busy_get()` and `scsp_sound_feed_dma_wait()` say when
+  the samples can be changed. Off by default: what it saves on a console isn't measured.
+- **libgame2d: tile maps whose assets name the same `tiles` array have them in VDP2 VRAM once** (#1074), each with its own map and
+  palettes. Nothing to say in the game; the map with the most tiles is loaded first.
 - **libjanus: `smpc_peripheral_steady_set()`** (`smpc/peripheral.h`, #998). With true, `input_update()` and
   `smpc_peripheral_process()` give the pads as the last VBLANK-IN had them, wherever in the frame they are called: a
   60 fps loop that reads after `vdp1_sync_wait()` sees every press with the same delay, where it saw some a frame later
@@ -393,6 +469,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **libjanus: `read()`, `write()` and `close()` are weak names** (#47), so that libnet's know a socket too. A program that
+  doesn't use libnet builds to the same bytes.
+- **libcodec: a stream that begins at an odd sample goes by the SCU's DMA too** (#1078). The CPU copied it whole.
 - **Janus no longer keeps a heap of its own** (#1025): 40,960 bytes of work RAM are the program's, and a program is
   smaller by 37 KB with nothing changed in it. The frame's transfer list starts in 192 bytes of its own, and
   `vdp_dma_capacity_set()` takes its room from the program's heap (`malloc`); it returned false when Janus's was full,
@@ -542,6 +621,16 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **libmic3d: what `render_near_level_set()` and `render_perspective_set()` say of themselves** (`mic3d.h`, #23): the near plane is the view
+  distance halved one time more than the level, and the perspective takes an angle. The code didn't change.
+- **The log's serial rate at 320 dots** (#1079): it was 4.9% under 9600 bit/s, past what a receiver can be asked for. The
+  divisor comes from the CPU's clock now, 0.6% off at 320 dots and 1.3% at 352, and changes with the horizontal resolution.
+- `vdp2_tvmd_display_res_set()` between 320 and 352 dots with log lines still going out: the program never came back from the
+  boot ROM on the emulator. The line is stopped for the change and goes on after it (#1079).
+- **satasset: the normals of a glTF node that is turned go with it, and the faces of a mirrored one look out** (#141): until now the
+  light on such a model was wrong.
+- **satasset: a glTF or COLLADA file that names a network share or a device, or that asks for memory it has no data for, is refused**
+  (#1047).
 - **A disc of some 350 files or more in FILES builds on Windows** (`saturn_add_disc`, #1053): the command that copied them went
   over the length Windows gives one.
 - **libjanus: a background read no longer costs a frame now and then** (`cd-block/read.h`, #982). The reads' timer

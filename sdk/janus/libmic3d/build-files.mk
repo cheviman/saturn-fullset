@@ -4,6 +4,8 @@ LIB_SRCS:= \
 	camera.c \
 	cull.c \
 	display.c \
+	fixed.c \
+	frames.c \
 	gst.c \
 	lamp.c \
 	level.c \

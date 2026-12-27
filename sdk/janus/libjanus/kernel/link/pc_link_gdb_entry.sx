@@ -1,0 +1,63 @@
+/*
+ *    Name:         pc_link_gdb_entry.sx
+ *    Description:  The master's RXI and ERI with gdb on the PC link's line (#91): the server's own work, and when what
+ *                  came is gdb's 03H, the stub entered with the stack as the interrupt left it
+ *    Version:      0.1.0
+ *    Created:      27-12-2026
+ *    Modified:     27-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    An interrupt and a TRAPA leave the same on the stack, SR and then PC (SH7604 hardware manual, 4.4 and 4.5, pp. 72-74),
+ *    so the stub's entry finds the registers of the program where it was interrupted, not of a handler.
+ */
+
+.section .text
+.align 2
+
+.global ___pc_link_gdb_receive_entry
+.type ___pc_link_gdb_receive_entry, @function
+
+___pc_link_gdb_receive_entry:
+	mov.l	r0, @-r15
+	mov.l	r1, @-r15
+	mov.l	r2, @-r15
+	mov.l	r3, @-r15
+	mov.l	r4, @-r15
+	mov.l	r5, @-r15
+	mov.l	r6, @-r15
+	mov.l	r7, @-r15
+	sts.l	pr, @-r15
+	sts.l	mach, @-r15
+	sts.l	macl, @-r15
+
+	/* r8 to r14 are the C function's to keep. True: gdb asks for a stop. */
+	mov.l	.Lreceive, r0
+	jsr	@r0
+	nop
+	tst	r0, r0
+
+	lds.l	@r15+, macl
+	lds.l	@r15+, mach
+	lds.l	@r15+, pr
+	mov.l	@r15+, r7
+	mov.l	@r15+, r6
+	mov.l	@r15+, r5
+	mov.l	@r15+, r4
+	mov.l	@r15+, r3
+	mov.l	@r15+, r2
+	bf	1f
+	mov.l	@r15+, r1
+	mov.l	@r15+, r0
+	rte
+	nop
+1:
+	mov.l	.Linterrupt, r0
+	mov.l	@r0, r0
+	mov.l	@r15+, r1
+	/* The address is read before the delay slot puts r0 back. */
+	jmp	@r0
+	mov.l	@r15+, r0
+
+.align 2
+.Lreceive:	.long	___pc_link_gdb_receive
+.Linterrupt:	.long	___pc_link_gdb_interrupt

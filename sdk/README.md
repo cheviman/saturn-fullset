@@ -2,7 +2,8 @@
 
 To make a game with the SDK, start at [getting started](GETTING_STARTED.md): the package installed, a project of
 your own and its disc in the emulator and on a SAROO. This page builds the SDK itself from the repository, and holds
-the guides and measurements the documentation site cuts per library ([`docs/`](docs/README.md)).
+the guides and measurements the documentation site cuts per library ([`docs/`](docs/README.md)). [The manual](docs/MANUAL.md)
+is the table of contents of all of it.
 
 The SDK. Its codename is Janus; why, in [`../docs/decisions.md`](../docs/decisions.md). For now it
 is the base everything else stands on: libjanus (libyaul renamed) built with CMake, the disc build,
@@ -15,10 +16,10 @@ come on top of this (the SDK milestone's issues).
 | `libyaul/` | libyaul, a submodule pinned to one commit, kept for the IP.BIN's codes and as the tests' reference |
 | `toolchain/` | how the sh2eb-elf GCC is built, with `janus-build-scripts` (libyaul-build-scripts renamed) |
 | `cmake/` | the toolchain file, libjanus's build in CMake, and `saturn_add_disc` |
-| `samples/` | the samples, each one with the `expected*.json` its frame is checked against |
+| `samples/` | the samples, each one with its page (its `README.md`; [the list](docs/MANUAL.md#the-samples)) and the `expected*.json` its frame is checked against |
 | `template/` | what `janus new` copies into a new project (`.in` files get the project's name, title and Janus's folder) |
 | `template-2d/` | what `janus new --2d` puts over it: a sprite moved with the pad (#20) |
-| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
+| `tests/` | the checks: `framecheck.py` runs a disc on the native emulator (`chevoz_headless`) or on htmlsaturn's headless (`frame.mjs`), checks its frame against `expected.json` with `janus framecheck` (#658) and can dump the chips' memories, with the emulator and the BIOS from `emulator.ini`; `layer2d/` is the 2D layer's test disc and its script, `fx/`, `planes/`, `rotation/`, `sprite_types/` and `modes/` its fades and windows, its scroll planes, its rotation planes, its sprites over planes and its display modes; `cc_ratio/` a colour calculation ratio sweep for the console (#169), `pn_timing/` the VDP2's pattern name reads in both banks of a pair, for the console (#648); `mm/`, `smpc/`, `wheel_force/`, `pc_link/`, `vdp2/`, `sprite_vram/`, `texture_cache/`, `texture_set/` and `plane_banks/` build parts of Janus on the PC and check them |
 
 ## From nothing to a disc
 
@@ -140,6 +141,15 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/input/input.cue sdk/samples/input/expected-tap2.json --input sdk/samples/input/input-tap2.json
    ```
 
+   The wheel force sample plays a spring, a constant force and a shake on a wheel whose adapter makes them (#1071). The
+   emulator has no such adapter yet, so its check is a wheel that has none, on port 1, and a pad; the control is the
+   same disc with no input:
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/wheel_force/wheel_force.cue sdk/samples/wheel_force/expected.json --input sdk/samples/wheel_force/input.json
+   py sdk/tests/framecheck.py build/sdk/samples/wheel_force/wheel_force.cue sdk/samples/wheel_force/expected.json
+   ```
+
    The asset sample shows `picture.png`, converted by the build. Its `expected.json` is written from the
    PNG itself by `make_expected.py`, with a PNG reader of its own; `asset_rebuild.py` checks that changing
    an asset and building converts it again:
@@ -147,6 +157,13 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/framecheck.py build/sdk/samples/asset/asset.cue sdk/samples/asset/expected.json
    py sdk/tests/asset_rebuild.py <installed Janus>
+   ```
+
+   The reload sample (#28) shows the same picture, which `janus reload` changes while it runs: its frame is the asset
+   sample's.
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/reload/reload.cue sdk/samples/asset/expected.json
    ```
 
    The tiles sample (#129) shows two pictures cut into tile sets and their maps, one of 8x8 16-colour
@@ -203,6 +220,20 @@ come on top of this (the SDK milestone's issues).
    py sdk/samples/viewer/rebuild.py build/sdk --control stale
    ```
 
+   The walker (#1047) is a model animated by its points: a robot's walk that `make_model.py` writes as eight COLLADA files,
+   a frame each, and `saturn_add_asset(... FORMAT mesh FRAMES ...)` makes one model of. The pad's Left and Right take the
+   camera round it, Up and Down raise and lower it, B draws the eight frames alone, with none between them, A draws them from
+   the lists satasset made for the side of `walk.view` (#1048) while the camera is there, and START stops
+   and starts the walk. `walker.py` checks that the files are the script's and that each command of the list is a face of
+   the robot, from the points the script gives, stopped at the first file and at a moment between two; that the robot from
+   its list is the same picture but for a dot in 20, and with the camera out of that side the usual commands. Its control
+   asks for another file's:
+
+   ```
+   py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue
+   py sdk/samples/walker/walker.py build/sdk/samples/walker/walker.cue --control
+   ```
+
    The pcm sample (#84) converts two WAVs with satasset, 16 bits at 22050 Hz and 8 bits at 11025 Hz
    (`make_tones.py` writes them), copies them into sound RAM and plays them on SCSP slots 0 and 1, from
    the SH-2 alone. `pcm_sample.py` reads the WAVs with Python's `wave` module and checks that sound RAM
@@ -244,8 +275,7 @@ come on top of this (the SDK milestone's issues).
    `hires_opaque` draws them opaque and fails the blend. `hires_auto` and `hires_low_auto` are the two
    scenes in Janus's automatic interval, whose frame buffers change before the VDP1 ends the list (28.1 ms at 704 dots
    and 21.6 at 352, on the native): the nearest polygons are missing there, and flickered on the console. At 352 the VDP1 replaces where no polygon is behind
-   a box (the back screen shows there, p. 94), and the check expects that there. On the native the 704 blend
-   check fails until #294: the native blends a screen over the sprite with the image under the sprite. It also
+   a box (the back screen shows there, p. 94), and the check expects that there. It also
    prints the load: the polygons in the VDP1's list and the frames a second the program holds on the
    emulator, counted over 1200 fields. For the console, where no dump is read, every disc shows its load on
    its top line, about once a second: the commands libmic3d gave the VDP1 in the last frame
@@ -588,10 +618,22 @@ come on top of this (the SDK milestone's issues).
    in no bank; the other leaves NBG1's character reads out, and its frame must fail. Then the same two planes through the
    2D layer (`plane_layer_set`, #1067), NBG1's saying that its tiles are NBG0's: the frame, the reads and the tile set in
    VRAM once, with that set and with one that ends in the middle of a bank, where the planes' names go after it. The same
-   planes with a set each, and a set shared with a later plane, must stop on their asserts:
+   planes with a set each, and a set shared with a later plane, must stop on their asserts. And the scene as two of
+   libgame2d's tile maps whose assets name the same tiles (`loadTileMap`, #1074), by the same checks; with the second
+   map's at another address, the load must stop on the assert:
 
    ```
    py sdk/tests/planes_shared/planes_shared.py build/sdk/tests/planes_shared
+   ```
+
+   The test of two pictures converted into one tile set (`MAPS`, #1077), [`tests/map_pictures`](tests/map_pictures): two
+   of libgame2d's maps, a screen of hills and trees drawn apart, over one set. `map_pictures.py` checks every dot of the
+   frame against the PNGs (`make_pictures.py` draws them), the set's tiles against the different ones the pictures have,
+   and that VDP2 VRAM has those and no other. The control, an asset for each picture, must show the same frame with more
+   tiles in VRAM:
+
+   ```
+   py sdk/tests/map_pictures/map_pictures.py build/sdk/tests/map_pictures
    ```
 
    The console's erase in line (#383), [`tests/dbgio_erase`](tests/dbgio_erase): each case of `cases.h` writes
@@ -1480,6 +1522,41 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/reduce.py build/sdk/tests/mic3d/mic3d_reduce_control.cue --control
    ```
 
+   A model that is always seen from the same side (#1048) can have its faces, their order and their light worked out by the
+   converter: `VIEW` names a file with the camera's distance, height and turn round the model's Y axis, each a value or a
+   range, its field of view and up to three lights (`samples/walker/walk.view`; `tools/asset/mesh_view.c` says the lines), and
+   `FIXED` writes for each frame the faces that show from anywhere in it, back to front and lit, in `<symbol>_fixed`.
+   `render_fixed_xform` draws a still model from it and `render_frame_fixed_xform` an animated one: the points go to the
+   screen and nothing is culled, sorted or lit. `mesh_fixed_camera_test` says whether the camera is in the range, and a
+   debug Janus stops on its assert when it isn't. satasset says for each frame how many dots of the pictures from the
+   range aren't the nearest face's: where faces cover each other in a ring no order is right. A wide range costs commands,
+   because a face that shows from one end is drawn from the other too: what the lists save is the SH-2s' time, and the VDP1's
+   only in a narrow one ("What a model costs", below). `mic3d_fixed` asks about 6,480 cameras, in the range and out of it,
+   with the model moved and turned in the world, and `fixed.py` works the answers out again from `walk.view`; its control
+   asks for a range 10 degrees on. The refused disc draws from 4 degrees past the end and must stop on the assert:
+
+   ```
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed.cue
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed.cue --control
+   py sdk/tests/mic3d/fixed.py build/sdk/tests/mic3d/mic3d_fixed_refused.cue --refused
+   ```
+
+   A model can be animated by its points (#1047): the same faces, and each frame's points and normals, from a file a frame
+   (`FRAMES`) or a glTF's animation of nodes, morph targets or bones (#1084; `ANIMATION`), in 16 bits a number or 8 (`FRAME_BITS`), with the
+   normals the program reads (`FRAME_NORMALS`). `render_frame_xform` draws a frame and `render_between_xform` part of the way
+   from one to another, in vectors of the program's that are free again when it returns. `mic3d_frames` draws the walker
+   sample's eight files as one model and each as a still one: `frames.py` checks that in 16 bits every command is the still
+   model's, word by word, but for a light one level of 32 away, and in 8 within a dot; and that half way between two frames
+   each point is the middle of the two. The control compares each frame with the next file. On the native (26-12-2026), a
+   frame of 288 points and as many normals takes the master 2,995 counts to work out from 16 bits and 2,814 from 8, on top
+   of the 6,599 of drawing it, which a still model has too. A frame is 3,904 bytes with every normal, and 1,024 with the
+   faces' alone:
+
+   ```
+   py sdk/tests/mic3d/frames.py build/sdk/tests/mic3d/mic3d_frames.cue
+   py sdk/tests/mic3d/frames.py build/sdk/tests/mic3d/mic3d_frames_control.cue --control
+   ```
+
    A light can have a place and a reach (#958, `light_mesh_init`), for the few that move: `light_mesh_update` adds up to 8
    of them to the Gouraud tables of a mesh, over its baked light or the directional lights', and `light_mesh_xform` draws
    it. It works out again only a light that moved or changed, on the meshes its sphere meets, and the program says which to
@@ -1879,7 +1956,7 @@ cd mygame
 `build/run/frame.png`, with `--input <file.json>` pressing the pad's buttons at given frames (the headless's own file:
 `[{"frame": 1300, "set": {"peripheral1": "pad", "pad1a": 191, "pad1b": 255}}]` holds left from frame 1300); `--gdb <port>` holds it before its first frame for gdb (the headless's stub, #688; port 0
 lets the system pick one and the headless says which on stderr, `GDB: listening on 127.0.0.1:<port>`); `--mcp`
-serves the headless's MCP tools (#447) on stdin and stdout; `--window` opens the disc in `chevoz`, the emulator with a
+serves the headless's MCP tools (#447) on stdin and stdout, and with `--port` a console's (#900, "A PC on the serial line"); `--window` opens the disc in `chevoz`, the emulator with a
 window, with the same BIOS, until the window is closed (#739): the package's `bin/chevoz` beside janus, or the one
 `[emulator] window` names. `--preset` picks the build folder whose disc it runs (`saturn` by default), `--disc` a disc
 of your own.
@@ -1924,7 +2001,9 @@ py sdk/tests/skill_check.py --control
 
 `new_project.py` and `janus_check.py` (and so the package's `clean_check.py`, with or without a BIOS) compare the new
 project's `.claude/` with this repository's `template/.claude/`, and its `STRUCTURE.md` with `template/STRUCTURE.md.in`
-(the title aside), so an install or a package that leaves either out fails.
+(the title aside), so an install or a package that leaves either out fails. What `reference/models.md` says of models is
+held against the tools too (#1051): each option of `satasset mesh`, word and function of the build, key of the costs' file and name
+of the program that it names, so one that is renamed fails until the page says the new one.
 The check runs the same commands the JSON files give, as VS Code would, without VS Code: the build task, the run
 task against `check/expected.png`, the debug server and gdb stopping at `main` and at a line of `main.c`, the MCP
 server's `tools/list`, and the extension's hover on two registers (its code run with node; NODE names one not on PATH):
@@ -2001,7 +2080,7 @@ python3 sdk/tests/host.py --host-tools build/tools --sdk build/sdk --control
 ```
 
 Janus's optional libraries (libtga, libbcl, libmic3d, libfiber, libmenu: libyaul's own; liblayer2d, the 2D
-layer, libcodec, the sound decoder, libmeter, the performance meter, and libtask, a frame's task list, ours; each built from its own `build-files.mk`) go in by name,
+layer, libcodec, the sound decoder, libmeter, the performance meter, libtask, a frame's task list, and libnet, sockets and the link cable, ours; each built from its own `build-files.mk`) go in by name,
 `LIBRARIES tga` in `saturn_add_disc`, and `janus add <library>` writes them there. libtga, libfiber and libmenu have their guides in their own folders
 ([`janus/libtga`](janus/libtga/README.md), [`janus/libfiber`](janus/libfiber/README.md),
 [`janus/libmenu`](janus/libmenu/README.md)), each with its sample:
@@ -2062,7 +2141,8 @@ PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank inste
 and the palette words to copy into colour RAM, index 0 the transparent code (the palette sample shows both
 as VDP2 cells). `FORMAT tile4` and `FORMAT tile8` cut the PNG into a tile set of 8x8 tiles (or 16x16 with
 `CELL 16`), each kept once and, unless `NO_FLIP`, once for its flips too, and give the map as two-word
-pattern names; `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
+pattern names; `MAPS trees trees.png` adds another picture's map over the same set, a tile that both have kept once (#1077,
+libgame2d's `TILE_MAP_ASSET_NAMED`); `FORMAT sprite4`, `sprite8` and `sprite16` cut a sheet into `FRAME <w>x<h>` VDP1 characters,
 each padded to the 8-dot width step and to 20H bytes, where a VDP1 character starts, with its bank or lookup table (the tiles sample shows both; the
 formats are in `docs/decisions.md`). `FORMAT pcm` takes a mono 8- or 16-bit WAV of 44.1 kHz or less and
 gives its samples as the SCSP reads them, with the OCT and FNS that play them at their rate; the program
@@ -2202,8 +2282,8 @@ py sdk/tests/examples.py <installed Janus> <work folder> --examples <libyaul-exa
 
 Without `--only` it builds every one of them, down to its disc, or says why not: an example that fails is an issue's,
 named in the table, or fails the check (#88). `--examples` takes a checkout of
-[libyaul-examples](https://github.com/yaul-org/libyaul-examples), which isn't in this repository: it has no LICENSE file
-yet. Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
+[libyaul-examples](https://github.com/yaul-org/libyaul-examples), its branch `develop`, which isn't in this repository.
+Janus is installed as [Installing](#installing-and-a-project-of-your-own) says, and nothing here needs a shell.
 
 The files a ported program puts on its disc keep their names (#495): `rebrand.py` copies the `cd/` folder beside a
 program's Makefile as it is, and leaves "yaul" in the string literals that name its files, since scsp-adpcm's
@@ -2819,6 +2899,20 @@ doesn't: there is one pickup.
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.
 
+The CPU copies a feed's samples to sound RAM. `scsp_sound_feed_dma_set()`, or `.dma = true` in the stream's
+configuration, has the SCU's DMA do it on level 0 while the program goes on (#1070), and the CPU copies what the DMA
+can't: `scsp.h` says when that is, and what the program has to leave alone meanwhile. It is off by default, since what
+the SH-2 waits while such a transfer runs isn't measured on the console; on the native the stream above goes from 30% of
+the master to 24%. [`feed_dma.py`](tests/feed_dma.py) checks the
+ring's bytes with both, in each case the DMA is or isn't for, and measures what the master has left of a field; its
+controls are a DMA that ends early and one used where it can't be:
+
+```
+python3 sdk/tests/feed_dma.py build/sdk
+python3 sdk/tests/feed_dma.py build/sdk --control short
+python3 sdk/tests/feed_dma.py build/sdk --control always
+```
+
 `scsp_sound_pcm_*` (#935) is that feed for a sound that is in the program's memory as it is: any length, 8 or 16 bits,
 at any address. `scsp_sound_pcm_play()` gives the samples, the slot and what to play them with;
 `scsp_sound_pcm_update()`, once a frame, copies the next ones and starts and ends it; `_playing`, `_change` (pitch, level
@@ -2839,7 +2933,9 @@ to another three times without a silence (`codec_stream_change`, #1029); its con
 silence must be found at the first. The disc `start` pauses a sound, lets another take its place and go back, and changes
 it for a copy from the same place (`start`, `codec_stream_pause`, `_position_get` and `_next_get`, #1046): each has to be
 heard from the sample it was left at, or up to a block before it; its control, `start`, leaves the field out, and the sound
-must be found at its beginning:
+must be found at its beginning. `--dma` plays the same discs with the samples by the SCU's DMA (#1070), and its control,
+`dma`, ends each transfer a longword early. The disc `start`'s plays, which begin at odd samples, must have nearly every
+sample written that way (#1078); the control `phase` decodes each piece to the start of its buffer, and that must fail:
 
 ```
 python3 sdk/tests/audio_stream.py build/sdk
@@ -2852,6 +2948,9 @@ python3 sdk/tests/audio_stream.py build/sdk --control wait_model
 python3 sdk/tests/audio_stream.py build/sdk --sized
 python3 sdk/tests/audio_stream.py build/sdk --control change
 python3 sdk/tests/audio_stream.py build/sdk --control start
+python3 sdk/tests/audio_stream.py build/sdk --dma
+python3 sdk/tests/audio_stream.py build/sdk --control dma
+python3 sdk/tests/audio_stream.py build/sdk --control phase
 ```
 
 On a console, `--build-only --keep <folder>` leaves the discs in `<folder>/build/audio_stream_<name>.cue`, each with
@@ -3315,6 +3414,49 @@ relative to itself, which SAROO's cue reader takes).
 python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
 ```
 
+### A PC on the serial line
+
+`pc_link.h` (#1076) is a server for a PC on the other end of the master's SCI: the PC reads and writes memory and runs a
+program, with ssshell or anything else over libssusb. `samples/pc_link` is a disc that only waits for it.
+[`../docs/pc-link.md`](../docs/pc-link.md) is the protocol, the rates with their error, and what may be written. The log
+and stdout don't go out by themselves while the server is open: they wait in memory and the PC asks for them (#1080),
+which `janus reload` does as it watches and `janus log --port COM5 --speed 52488` does alone. A program that logs much gives
+them a buffer, `pc_link_config_t`'s `log`.
+
+With it, an asset changes on a program that is running (#28): `saturn_add_asset(... RELOAD)` makes its data writable,
+`pc_link_assets_set()` registers it, and `pc_link_asset_changed()` tells the program to put it in VRAM again
+(`samples/reload`). On the PC, in the project's folder:
+
+```
+janus reload --port COM5 --speed 52488
+```
+
+It watches the assets' files, and sends each one that changes. An asset whose size or layout is another, or that the
+program doesn't register, isn't sent, and it says why. For the emulator, `--port tcp:<port>`, the one `--sci-port` says.
+
+[`tests/pc_link`](tests/pc_link) runs the server on the PC, with every fault of the line, and breaks it one rule at a time.
+The others are the PC's side against the emulator (saturn-chevoz#348's `--sci-port`), and
+`tools/tests/reload_test.py` is `janus reload` with no emulator. **No run on a console yet** (#92 is the cable):
+
+```
+cmake -S sdk/tests/pc_link -B build/pc_link
+cmake --build build/pc_link --config Release
+ctest --test-dir build/pc_link -C Release --output-on-failure
+py sdk/tests/pc_link_disc.py build/sdk
+py sdk/tests/pc_link_disc.py build/sdk --rates
+py sdk/tests/reload_disc.py build/sdk --janus build/tools/janus
+py sdk/tests/pc_link_gdb.py build/sdk --stub <gdbstub.bin> --gdb <sh2eb-elf-gdb>
+py sdk/tests/console_mcp.py build/sdk --janus build/tools/janus --stub <gdbstub.bin>
+```
+
+**gdb on that line** (#91): `pc_link_gdb_start()` takes the stub's binary, which the program brings, and gdb attaches to the same
+port ([section 8](../docs/pc-link.md#8-gdb-on-the-same-line)). `tests/pc_link_gdb.py` compares its answers with the ones of
+the emulator's own gdb server, at the same place of the same program.
+
+**An agent's tools on the console** (#900): `janus run --mcp --port COM5 --speed 52488` is an MCP server with the emulator's tool
+names, for the program that runs there ([section 9](../docs/pc-link.md#9-an-agents-tools-on-a-console)).
+`tests/console_mcp.py` asks it and the emulator's own server the same questions.
+
 ### What the SCI sends
 
 The native emulator writes every character the SH-2s' serial port (SCI) sends: `chevoz_headless
@@ -3323,8 +3465,10 @@ stop bit ended on that CPU's counter (#149). A program's serial output, the SDK'
 is checked against that file. The check of the emulator itself, [`tests/sci`](tests/sci): the master sends
 a known text at 9600 bit/s and then at 600, the slave another at 9600, and the file holds both texts once,
 each character exactly one character time after the one before, the time the SH7604 manual's bit-rate
-formula gives; the control, the same disc with the transmitter never enabled (TE), sends nothing. The
-native emulator only: htmlsaturn stays as it is.
+formula gives; the control, the same disc with the transmitter never enabled (TE), sends nothing. A third disc is
+the SDK's log (#1079): at 320 dots and at 352, on both CPUs, its rate must be within 1.5% of 9600 bit/s of that
+clock, and a line still going out when the program changes the width must come whole. The native emulator only:
+htmlsaturn stays as it is.
 
 ```
 python3 sdk/tests/sci_out.py build/sdk --emulator native
@@ -4104,6 +4248,98 @@ and `bench.py --record <dump>` prints them. The native's own limits are printed 
 time (#602), the VDP1's times aren't the console's (#607), and both SH-2s' misses at once aren't charged
 (cheviman/saturn-chevoz#227).
 
+### What a model costs
+
+Every build says what a model is **estimated** to cost (#1050), and writes it in `<symbol>.costs.json` beside the header: the
+bytes it takes of work RAM, VDP1 VRAM and colour RAM, and with `VIEW`, for each frame, the VDP1's commands, the dots it writes (one
+covered twice counts twice) and the milliseconds of the VDP1 and of the master SH-2, from the place of the view where they are
+most. A budget stops the build when the model goes over it, and says the frame and its figures; each chip has all of `MAX_MS`,
+since they work at the same time. `MAX_FACES` is a frame's faces:
+
+```cmake
+saturn_add_asset(walker walk_0.dae FORMAT mesh FRAMES ${_frames} FRAME_NORMALS faces NAME walk VIEW walk.view FIXED MAX_MS 0.9)
+```
+
+```
+satasset: walk_0.dae: over its budget: frame 3 takes the VDP1 0.976 ms, estimated, with 51 commands and 8522 dots, more than --max-ms 0.9
+```
+
+Every figure is from a measurement, and [`mesh_cost.c`](../tools/asset/mesh_cost.c) says which: the VDP1's from a console, the master
+SH-2's from the native emulator, for a model wholly on the screen, unlit or lit a colour a face, the program in high work RAM.
+How much the slave SH-2 takes off the master has no figure yet, and is told as not known (`null` in the file).
+
+The model is **measured** with a disc of its own (#1048, #1050), which `saturn_add_model_cost()` makes from the model's
+file, the words `saturn_add_asset` takes for a mesh, and a view that says where it is seen from:
+
+```cmake
+saturn_add_model_cost(cost_runner runner.gltf ANIMATION run FRAME_NORMALS faces VIEW runner.view FIXED)
+```
+
+[`cost/model_cost.c`](cost/model_cost.c) draws each frame from the place of the view where satasset says it takes the VDP1
+longest, and times the master SH-2, the slave and the VDP1's drawing, the median of three: libmic3d's usual way on the master
+alone and on both SH-2s, and from the model's lists with `FIXED`. It takes off what a list with no model costs, and compares
+the pictures dot by dot. The disc shows its tables, the worst frame of each column marked, so on a console a photo has them;
+`tests/model_cost.py` reads them on the native beside satasset's estimate, whose commands must be the disc's, frame by frame:
+
+```
+cmake --build build/sdk --target cost_walker_disc cost_viewer_disc
+py sdk/tests/model_cost.py build/sdk/tests/model_cost/cost_walker.cue
+py sdk/tests/model_cost.py build/sdk/tests/model_cost/cost_walker.cue --control
+```
+
+The walker sample's robot, 72 faces and 8 frames, from 0 to 60 degrees and 32 units of height (27-12-2026); each figure is
+its worst frame's:
+
+| Drawn | Commands | Master | Slave | VDP1, native | VDP1, console | Dots not the usual way's |
+|---|---:|---:|---:|---:|---:|---:|
+| the usual way, the master alone | 38 | 1.609 ms | | 0.672 ms | not measured | |
+| the usual way, both SH-2s | 38 | 1.356 ms | 0.648 ms | 0.672 ms | not measured | 0 |
+| from its lists, the master alone | 51 | 1.144 ms | | 0.974 ms | not measured | 37 to 206 a frame, 1.2 to 6.9 % |
+
+The lists take the master 29 % less and the VDP1 45 % more: they have 40 to 51 faces where the camera sees 35 to 38. The dots
+that differ are mostly the usual way's own, which sorts a face by its middle: against the nearest face of each dot, satasset
+counts 0.37 % of the lists' wrong, 37 dots in the worst picture.
+
+Before choosing how a model is converted, look at it: `--sheet`, with `--view`, writes a PNG with a row a frame, four at most and
+the one that takes the VDP1 longest among them, and the model as its file has it beside the same converted, drawn libmic3d's usual
+way, and with `--fixed` from its list (#1051). The `janus` skill of a project's template has the steps, from the file to the screen
+([`models.md`](template/.claude/skills/janus/reference/models.md)):
+
+```
+satasset mesh runner.obj look.c look.h model --view runner.view --costs look.json --sheet look.png
+```
+
+#### Estimated and measured
+
+The estimate of the discs in `tests/model_cost` against what they measure on the native (27-12-2026): the worst
+frame of each, in milliseconds, and how far off the frame furthest off is. The commands are equal in every frame of all of them.
+The master's figures are taken from the discs marked *fit* (`model_cost.py --fit` works them out again); the others say how far
+they are from a model that isn't in them.
+
+| Model | Points, faces | Drawn | Commands | Master, est. | Master, native | Off | VDP1, est. | VDP1, native | Off | Console |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| the walker sample | 96, 72 | usual | 38 | 1.551 | 1.609 | -3.6 % | 0.674 | 0.672 | +0.3 % | not measured |
+| the walker sample | 96, 72 | list | 51 | 1.092 | 1.144 | -5.6 % | 0.976 | 0.974 | +0.3 % | not measured |
+| the viewer sample's | 24, 6 | usual | 2 | 0.357 | 0.335 | +6.6 % | 0.614 | 0.614 | +0.0 % | not measured |
+| a ball | 86, 96 | usual | 28 | 1.020 | 1.042 | -2.1 % | 0.623 | 0.621 | +0.3 % | not measured |
+| a room | 75, 59 | usual | 55 | 1.113 | 1.054 | +5.6 % | 1.536 | 1.528 | +0.5 % | not measured |
+| a room | 75, 59 | list | 49 | 0.840 | 0.854 | -1.6 % | 1.431 | 1.422 | +0.6 % | not measured |
+| a cask, *fit* | 362, 360 | usual | 132 | 3.917 | 3.917 | +0.0 % | 0.995 | 0.994 | +0.1 % | not measured |
+| a cask, *fit* | 362, 360 | list | 130 | 2.738 | 2.788 | -1.8 % | 0.982 | 0.981 | +0.1 % | not measured |
+| loose faces, 4 frames, *fit* | 160, 40 | usual | 40 | 1.843 | 1.843 | -1.8 % | 0.688 | 0.688 | +0.0 % | not measured |
+| loose faces, 4 frames, *fit* | 160, 40 | list | 40 | 1.435 | 1.449 | -1.5 % | 0.688 | 0.688 | +0.0 % | not measured |
+| the loose faces, half turned, *fit* | 160, 40 | usual | 20 | 1.187 | 1.180 | +0.6 % | 0.344 | 0.343 | +0.3 % | not measured |
+| the loose faces, still, *fit* | 160, 40 | usual | 40 | 1.264 | 1.259 | +0.4 % | 0.688 | 0.687 | +0.1 % | not measured |
+| a sheet, 4 frames, *fit* | 117, 96 | usual | 96 | 2.445 | 2.460 | +1.3 % | 1.633 | 1.632 | +0.2 % | not measured |
+| a sheet, 4 frames, *fit* | 117, 96 | list | 96 | 1.489 | 1.495 | +2.2 % | 1.633 | 1.631 | +0.1 % | not measured |
+| the sheet, half turned, *fit* | 117, 96 | usual | 48 | 1.249 | 1.266 | -1.3 % | 0.818 | 0.815 | +0.4 % | not measured |
+| the sheet, still, *fit* | 117, 96 | usual | 96 | 1.432 | 1.426 | +0.4 % | 1.633 | 1.632 | +0.1 % | not measured |
+| the sheet, merged, *fit* | 26, 12 | usual | 12 | 0.506 | 0.506 | +0.0 % | 1.324 | 1.323 | +0.1 % | not measured |
+| the sheet, merged, *fit* | 26, 12 | list | 12 | 0.380 | 0.384 | -1.0 % | 1.324 | 1.323 | +0.1 % | not measured |
+
+The VDP1's estimate is a console's, so its difference is the emulator's as much as its own. The console's column waits for the
+discs to run there: they show these same tables on the screen.
+
 ### The order of the functions
 
 Where the linker puts the functions that run in a frame decides which take each other's lines out of the SH-2's cache:
@@ -4459,6 +4695,29 @@ run stops at a task that closed itself:
 python3 sdk/tests/task_list.py build/sdk
 ```
 
+### Sockets, the link cable and rollback
+
+libnet (`LIBRARIES net`, #47) is POSIX's sockets on the Saturn: `<sys/socket.h>`, `<netdb.h>`, `poll` and the rest, over lwIP,
+between two consoles joined by the link cable or inside one. [`samples/net_echo`](samples/net_echo)'s `echo.c` is a client and a
+server that a PC builds as they are, and [`samples/net_pong`](samples/net_pong) a Pong of two consoles that plays each frame at once and
+goes back when it guessed the other player's buttons wrong ([`net/rollback.h`](janus/libnet/rollback.h)). The library's guide, with what it
+costs and what isn't POSIX, is [`janus/libnet/README.md`](janus/libnet/README.md). **It has not run on a console yet.**
+
+[`tests/net`](tests/net) and [`tests/rollback`](tests/rollback) are built and run by the PC's own compiler, each with its controls.
+[`tests/net_disc.py`](tests/net_disc.py) runs the discs on the native emulator, two of them joined by their SCIs, and needs its
+`--sci-link` (cheviman/saturn-chevoz#348):
+
+```
+cmake -S sdk/tests/net -B build/net
+cmake --build build/net --config Release
+ctest --test-dir build/net -C Release --output-on-failure
+python3 sdk/tests/net_disc.py build/sdk --alone
+python3 sdk/tests/net_disc.py build/sdk
+python3 sdk/tests/net_disc.py build/sdk --rate-apart
+```
+
+`--rate-apart` is the control: the two machines at two rates, whose link must not come up.
+
 ### The C library, and each SH-2's thread-local storage
 
 Janus's C library is picolibc's (#48): `<stdio.h>`, `<string.h>`, `<stdlib.h>`, `<math.h>` and the rest are
@@ -4518,7 +4777,8 @@ python3 sdk/tests/string_functions.py build/sdk
 ```
 
 `printf`, `puts`, `fprintf(stderr, ...)` and the rest go out through the serial port (SCI) of the CPU that
-writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit: each CPU sets
+writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit (the divisor of the
+CPU's clock, which `vdp2_tvmd_display_res_set()` sets again when 320 and 352 dots change it, #1079): each CPU sets
 its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it; a program
 that logs has its lines sent first (below). stdout and
 stderr are the same line, unbuffered, with no newline translation; stdin reads nothing yet. `%f` takes a
@@ -5075,6 +5335,28 @@ sends all of it in one VBLANK-IN; `smpc_peripheral_intback_t`'s `due` is asked a
 out, so a program of 2 fields a frame can have one a frame, and its `status_ready` gets the status as soon as it
 comes; `smpc_peripheral_intback_status_every_set` asks for the status every time; and with
 `smpc_peripheral_guns_auto_set(false)` the program puts a Virtua Gun's port in direct mode itself.
+
+A wheel can push back (#1071): `smpc/wheel_force.h` plays a spring, a constant force and a shake on the wheels whose
+adapter makes them. The adapter is ours, an Arcade Racer to the SMPC, and
+[`../docs/wheel-force.md`](../docs/wheel-force.md) is its protocol: lines, bits, times, checksum, limits and versions,
+all an adapter needs to be built from. The program says a force once and Janus sends it after a field's INTBACK, again
+every 4 fields while it lasts, for as long as the program reads its peripherals. Only a port with a wheel directly on it
+is asked, so the other devices never have a line driven. A message takes the master 9,800 cycles (0.37 ms) and what the
+adapter takes to answer, 0.1 ms at 2 us an answer and 0.48 at the 10 it may take (native emulator; //? the console's
+time for an access to the SMPC isn't measured).
+
+[`tests/wheel_force`](tests/wheel_force) builds the sender on the PC against a model of the adapter written from the
+document: every bit and time of a message, a fault at each of its 48 edges, a late adapter, a program that hangs, other
+devices. Its controls spoil a bit, a time and the timeout, and break the library one rule at a time.
+[`tests/wheel_force_disc.py`](tests/wheel_force_disc.py) runs the input sample's 14 cases asking for forces on both
+ports, which must give the same frames, and times the message:
+
+```
+cmake -S sdk/tests/wheel_force -B build/wheel_force
+cmake --build build/wheel_force --config Release
+ctest --test-dir build/wheel_force -C Release --output-on-failure
+py sdk/tests/wheel_force_disc.py build/sdk
+```
 
 libsgl's port functions, slRequestCommand, Smpc_Peripheral and Smpc_Status are these.
 [`tests/sgl_smpc`](tests/sgl_smpc) checks each register access of a call against the record, and
@@ -6117,6 +6399,15 @@ byte for byte (#52, below):
 python3 sdk/tests/new_project.py <folder> build/sdk/samples/hello
 ```
 
+The check that the agent skill's steps for a model (#1051, `reference/models.md`) give a disc that draws it: on three projects of
+that Janus, each with a model of the samples copied in and nothing else from outside, one with a decisions file beside it (#1049), it makes the sheet, adds the page's line and
+its program, builds, and holds the disc's frame against the sheet's picture. The control holds each against another's:
+
+```
+python3 sdk/tests/skill_model.py <folder> --config <emulator.ini>
+python3 sdk/tests/skill_model.py <folder> --config <emulator.ini> --control
+```
+
 That a `janus new` project passes `janus check`, and that the same project with its first line of text changed
 fails it, with every differing pixel in the text's row marked in `diff.png` and counted, and passes again after
 `janus check --accept` (#658). Before the changed line, the project's `check/expected.png` is taken away: the check
@@ -6244,7 +6535,8 @@ or behind a SEGA Tap or a 6P must be in the peripheral list, empty connectors in
 ([`tests/smpc/smpc_test.c`](tests/smpc/smpc_test.c)). Then the device getters: a pad with A held
 must read A pressed and held, and a port with nothing in it (never plugged, or unplugged while A
 was held), a multitap's own entry and an unplugged keyboard, mouse or wheel must read no button
-and the stick and wheel at their centre, where libyaul read every button held (#461). `SMPC_DIR`
+and the stick and wheel at their centre, where libyaul read every button held (#461). `direct_ids` is what each port
+has directly on it, which decides who is asked for force (#1071). `SMPC_DIR`
 points it at another parser, such as libyaul's, without touching the tree (with
 `-DTEST_GETTERS=OFF`, as libyaul's getters read the bytes another way):
 
@@ -6555,6 +6847,9 @@ python3 sdk/tests/assets_cc0.py --control
 Janus starts from [libyaul](https://github.com/yaul-org/libyaul), by Israel Jacquez and its
 contributors, under the MIT license, and its toolchain from
 [libyaul-build-scripts](https://github.com/yaul-org/libyaul-build-scripts).
+
+libnet carries [lwIP](https://savannah.nongnu.org/projects/lwip/), by Adam Dunkels, the Swedish Institute of Computer Science and
+its contributors, under the 3-clause BSD licence ([`janus/libnet/lwip/COPYING`](janus/libnet/lwip/COPYING)).
 
 [sh4zam](https://github.com/gyrovorbis/sh4zam), Falco Girgis's math and memory library for the Dreamcast's SH-4 (MIT
 license), is where the search for cycles that began with Janus's `memcpy` (#926) comes from: its benchmarks

@@ -136,6 +136,10 @@ __cpu_dual_slave_stopped(void)
 extern void __cpu_dmac_init(void);
 extern void __cpu_sci_init(void);
 extern void __cpu_sci_stdio_init(void);
+/* Around the boot ROM's clock change (__vdp2_tvmd_clock_set, #1079): stdout's line goes on at the new clock's divisor.
+ * The first gives what the second takes. The slave sets its own at its next start */
+extern uint8_t __cpu_sci_stdio_clock_before(void);
+extern void __cpu_sci_stdio_clock_after(uint8_t scr);
 /* The master's TXI vector to cpu_sci.c's handler, which the FIFO below sends with (__cpu_intc_master_claim, #504) */
 extern void __cpu_sci_txi_claim(void);
 
@@ -154,12 +158,26 @@ extern bool __cpu_sci_tx_interrupt(void);
  * It gives up on an SCI whose clock doesn't run. For a CPU about to stop: _exit and abort name it as weak, so a
  * program with nothing in it to fill a FIFO links none */
 extern void __cpu_sci_tx_flush(void);
+/* The same when nothing else is to run, with interrupts masked: also while the PC link has the SCI, when the flush leaves
+ * the FIFO to the PC */
+extern void __cpu_sci_tx_last(void);
 /* A crash's text, an assert's or an exception's (#25): call it as the crash starts, before anything else it does,
  * the screen included, since it needs nothing but this CPU and its SCI. It masks every interrupt and leaves them
  * masked, sends the lines still in the FIFO (the overflow line too) and then the text, by polling, and returns once
  * the last character has left. It may be called again for more text, and it gives up on an SCI whose clock doesn't
  * run, so the caller always goes on to the screen */
 extern void __cpu_sci_tx_crash_puts(const char *text);
+/* The master's SCI for the PC link alone (kernel/link/pc_link.c, #1076), after what the FIFO holds has left: from take to
+ * give the master's lines and stdout's characters stay in the FIFO, which is the first power of two bytes of data when it
+ * is larger than the FIFO's own (#1080). What is still there at give goes out as text, the oldest lines lost when they
+ * don't fit in the FIFO's own; a crash's text too, after the last 1024 bytes. From the master only */
+extern void __cpu_sci_tx_take(char *data, uint32_t size);
+extern void __cpu_sci_tx_give(void);
+/* What the PC asks for: it has what is before position, a count that only goes up, and room more bytes fit in the answer.
+ * How many go, and the position of the first in first: position, or the oldest there is when it isn't in the FIFO. Those
+ * bytes stay until a call with a later position. At any level */
+extern uint32_t __cpu_sci_tx_taken_start(uint32_t position, uint32_t room, uint32_t *first);
+extern uint8_t __cpu_sci_tx_taken_byte(uint32_t position);
 
 /* The user break controller of the CPU that calls it: its stack guard on channel A (cpu_ubc.c, #194) */
 extern void __cpu_ubc_init(void);

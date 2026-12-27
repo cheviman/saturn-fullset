@@ -22,7 +22,7 @@ against Sega's manuals by the spec side of the clean room (see `cleanroom.md`).
 | what | state | note |
 |---|---|---|
 | **libyaul** | Open, MIT, branch `develop`, last change 23-10-2025 | The only one open end to end. Low level |
-| **libyaul-examples** | 48 examples, branch `develop`, last change 05-03-2025; **no LICENSE file**, though its sources point to one | Janus's compile test (#88). 16 need builtin assets (#89), 2 their own specs (#90) |
+| **libyaul-examples** | 48 examples, branch `develop`, last change 22-12-2026; MIT `LICENSE` since 48ac623 (22-12-2026) | Janus's compile test (#88). 16 need builtin assets (#89), 2 their own specs (#90) |
 | **libyaul-gdbstub** | MIT, last change 22-10-2022 | gdb stub for the SH-2, transport left to the program; software breakpoints only, UBC not done (#91). The `janus` branch of our fork builds on Janus (#321) |
 | **libgimbal** | MIT, C17, last change 25-10-2026 | Extended standard library for consoles (Dreamcast, GameCube, PSP): containers, strings, allocators, a GObject-style type system and a unit-test framework. Janus's GCC 14.3 defines `__sh__` and no `__DREAMCAST__`, so it lands on the bare SuperH path with no platform; its core takes threads (tinycthread) in the type registry, the quarks and the logger, and the Saturn has no OS: it needs a Saturn platform, threadless or on libfiber. RAM it takes, measured on Janus (#95, 05-12-2026, -O2 with LTO, `tests/libgimbal/ram.c`: a program that registers its types against the same program without the call): **.text +337,288 bytes, .rodata +25,116, .data +1,968, .bss +960**, and the type registry's init **55 heap blocks, 15,244 bytes** (TLSF's used blocks, `mm_stats_walk`) for 19 types; out of the 1 MB of high work RAM a program lives in. Its own GimbalTests are 2.2 MB of suites and do not fit one program: 13 discs, one per range of suites. The fork's Saturn platform is threadless (Janus's libfiber is cooperative, with no scheduler or mutex) |
 | **sh4zam** | MIT, last change 20-11-2026 | Float linear algebra built on the Dreamcast SH-4's FPU (`fsca`, `fsrra`, `fipr`, `ftrv`, the XMTRX back bank). **The SH-2 has no FPU**: Janus's GCC defines `__sh__`, which sh4zam reads as SH4, and without `__SH4_SINGLE__` it falls to its C backend on `float`, that is libgcc soft float. What carries over is the API shape and its tests, on libgimbal's test framework with cglm as the reference; a Saturn backend is fixed point, over gamemath (fix16 vec, mat33, mat43, quat) and the DIVU (#96). On Janus (05-12-2026): the fork's `SHZ_SH2` target compiles the float API on the C back end, and its C++23 tests build (GCC 14.3, `-std=gnu++23`) as a disc per suite; the XMTRX suite's disc overflows high work RAM by 180,112 bytes even at -Os |
@@ -323,6 +323,104 @@ ConsoleMods' pinout, https://consolemods.org/wiki/Saturn:Connector_Pinouts, seen
 | SCL, SPR | scroll and sprites | partial |
 | PER, INT, TIM, DMA, CSH, BUP | peripherals, interrupts, timers, DMA, cache, backup | covered |
 | **SND + `SDDRVS.TSK`** | the 68k driver (Sega's binary on the disc) | **all missing** |
+
+## The documentation of docs.xbox.com, and ours (added 26-12-2026, #440)
+
+What Microsoft gives for making an Xbox game, read on 03-12-2026 (the site's organization) and on 26-12-2026 (the pages
+under "Sources", with no account), and where each thing is here. It is the measure #440 asks for.
+
+### What is there
+
+- **The organization.** Four areas and the online services apart: how to start, paths by platform and by where a game
+  comes from, building it, and publishing it. A page has numbered steps, tables, commands to copy and callouts, and ends
+  with the pages that follow from it. Each page is also a plain Markdown file, and `llms.txt` lists them all, one link a
+  line and no description, thousands of them.
+- **Starting.** The first page is about access: an account, an agreement, the studio's data, the devkits. The first
+  title's guide then goes from a template to a program running on the devkit: it builds the template before touching it,
+  so that a fault of the installation shows alone, and closes with a table of common problems.
+- **Porting.** An index by where the game comes from (another store, another console, the generation before), a guide in
+  steps for the older kit, and tables from the other platform's calls to theirs.
+- **The glossary.** Some thirty words in five tables, a definition each.
+- **The samples.** A repository apart by subject, also installed with the kit.
+- **The tools**, each with its page: the packager, the comparison of two packages, the submission validator, the console's
+  manager, its picture inside the debugger, the profiler, the audio encoders.
+- **From new to shipped.** A map of the files is made from the game's folder, one command packs it, and the validator runs
+  by itself at the end. The package is installed on a devkit, uploaded, sent to certification against published
+  requirements, and released. An update is made against the package before, with a report of what changed and how much a
+  player downloads, and is tried over an installed copy.
+- **The validator** is what `janus release` is closest to. Its page has an entry for each check: what it looks for, how
+  bad it is, the message as the log has it and what to do. It can run alone before the package is made, writes a log a
+  program can read, and gives one result at the end.
+
+What was taken for ours: one command with the checks inside it, a check's page with what to do when it fails, the checks
+run alone on any disc (`--disc`), and an index of the site with a line for each page. What was not: severities. A disc
+starts or it doesn't, so a requirement here has a source or isn't one.
+
+### The gap table
+
+"Is" is a path of this repository. `#N` is an open issue. "None" says why nothing is missing.
+
+| Microsoft gives | ours |
+| --- | --- |
+| an index a program can read | is: `llms.txt`, written beside the site by `sdk/docs/build.py` |
+| the site without a network | is: `sdk/docs/build.py`, or the build's `janus_docs` target (`sdk/CMakeLists.txt`) |
+| the site on the network | is, not published yet: `.github/workflows/docs.yml` has the job; it waits for the repository's Pages to be turned on |
+| access, accounts, devkits | none: there is nothing to ask for. A console and a SAROO, `sdk/GETTING_STARTED.md` step 5 |
+| install and first title | is: `sdk/GETTING_STARTED.md` |
+| the first title followed from a clean machine | #901; the steps are below |
+| the same build in a container | #30 |
+| project templates | is: `sdk/template`, `sdk/template-2d`, by `janus new` |
+| porting, by where a game comes from | is: `sdk/docs/guides/porting.md` (from SGL), `sdk/template/.claude/skills/janus/reference/porting.md` (from libyaul and others) |
+| a real game's port as the example | #24 |
+| a guide for each part of the kit | is: `sdk/docs/MANUAL.md` |
+| the hardware's manual | #21; meanwhile `sdk/template/.claude/skills/janus/reference/hardware.md` |
+| the reference of every function, with an example | is: the site, from the headers; `sdk/docs/build.py --check` counts them |
+| the examples built | is: `sdk/tests/doc_examples.py` |
+| samples | is: `sdk/samples` |
+| a page for each sample | proposed: three of them have a README, the others are described in `sdk/README.md` |
+| glossary | is: `sdk/docs/guides/glossary.md` |
+| release notes by version | is: `CHANGELOG.md`, `docs/releases` |
+| moving a project to a newer kit | is: `janus migrate` (`tools/README.md`) |
+| the packager | is: `tools/disc` (satdisc), called by `saturn_add_disc` (`sdk/cmake/saturn.cmake`) |
+| the validator and its page | is: `tools/janus/release.c`, `sdk/docs/guides/release.md` |
+| the comparison of two packages, an update's size | none: a disc isn't updated. What a build takes of each memory is `sdk/tests/size_report.py` |
+| the program tried on a devkit before it ships | is, in the emulator: `janus check`, `janus release`. On the console: `sdk/GETTING_STARTED.md` step 5; from the PC over a cable, #92 |
+| the console's manager | #92, #28 |
+| the debugger on the console | #91, #900 |
+| the console's picture beside the debugger | is, of the emulator: `janus run --window`, and the MCP's `screenshot` (`sdk/template/.claude/skills/janus/reference/debugging.md`) |
+| the profiler | is: `sdk/tests/profile_zones.py` and "Profiling zones" in `sdk/README.md`; on the console, #712 |
+| the frame's time on the screen | is: `sdk/janus/libmeter`; on the console, #29 |
+| audio and video encoders | is: `tools/asset`, `tools/video` |
+| a model's editor | #1049 |
+| network capture | none until there is a network: #47 |
+| editor support | is: `sdk/vscode`, `sdk/template/.vscode` |
+| certification | none: nobody certifies a disc. The list of `janus release` is the hardware's |
+| publishing, store, sandboxes | none: a disc is given as files. `janus release` writes them with their sums |
+
+### From a clean machine to a release, for a person to follow
+
+Not run: it needs a person, a machine of each system with nothing installed, and a console. `sdk/GETTING_STARTED.md`, "From a
+clean machine", has what was measured up to `janus check` with 0.1.0. The run is #901's. On Windows 11, Ubuntu 24.04 and macOS
+(Intel, and Apple silicon if there is one):
+
+1. Write down the machine, the system's version and the package's name and sum. Start a clock.
+2. Open the release's page, download the package of that system, and follow `sdk/GETTING_STARTED.md` from its step 1 with
+   nothing else open. Note the time at the end of each step.
+3. At step 4, `janus check` has to say PASS.
+4. Change the text of `main.c`, look at `build/check/frame.png` and take it with `janus check --accept`.
+5. Follow `sdk/docs/guides/release.md` from its start to a `release` folder.
+6. Copy the folder in `saroo/ISO` to the card, start the console with it, and take a photo of the menu and of the program.
+7. Note each place where the page was not enough, or another page or a person was needed. Each one is an issue.
+
+Pass: the program of step 6 is the one of step 4, and nothing but the pages was used.
+
+**Sources** (docs.xbox.com, read 26-12-2026): `/llms.txt`, `/home/onboarding.md`, `/home/glossary.md`, `/home/setup-install/samples.md`,
+`/home/build-first-title/first-console-title-walkthrough.md`, `/home/build-first-title/porting-guides.md`,
+`/build/core-features/common/packaging/overviews/packaging-getting-started-for-console.md`,
+`/build/core-features/common/packaging/subval/submissionvalidator.md` and `submissionvalidator-tests.md`,
+`/build/core-features/common/packaging/packaging-testing-updates.md`,
+`/publishing/game-publishing/tutorial-xbox-managed/how-to-certify-a-game.md`. The console's manager, the picture in the debugger and the
+profiler are from the reading of 03-12-2026 in #440.
 
 ## Sources
 

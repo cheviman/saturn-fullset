@@ -228,7 +228,9 @@ with the lines of your program that use it. `janus pin 0.2.0` goes back to a ver
 - [A project of your own](README.md#installing-and-a-project-of-your-own): debugging with gdb, VS Code, more
   libraries (`janus add`), assets and the IP.BIN.
 - [A 2D game's logic on the PC](host/README.md), with no emulator, to iterate on it fast.
-- The libraries, one guide each, and every function's reference: [the documentation](README.md).
+- [The manual](docs/MANUAL.md): every library with its guide, its samples and its tests, debugging and porting.
+- [A release disc](docs/guides/release.md): `janus release` builds the disc, checks it, runs it and leaves the folder to
+  give to someone.
 
 ## How this page was checked
 
