@@ -26,6 +26,7 @@ being the folder `.mcp.json`'s command is in.
 | middle | gamemath | (in libjanus) | `janus/gamemath/*.h` | fixed point (`fix16`), vectors, matrices, quaternions, trig tables, colour conversions, on the SH-2's multiplier and divider |
 | middle | libtask | `task` | `task/task_list.h` | a frame's list of tasks, each with its own memory, and a pool of work blocks; nothing is malloc'd |
 | middle | libcodec | `codec` | `codec/qoa.h`, `codec/stream.h`, `codec/video.h`, `codec/video_play.h` | QOA-compressed sound, sound streamed from the disc, the Saturn's own video codec and a video played from the disc |
+| middle | libnet | `net` | `net/net.h`, `net/net/rollback.h`, `net/sys/socket.h` | POSIX sockets, two consoles joined by the link cable, and rollback for a game of two |
 | middle | libmeter | `meter` | `meter/perf_meter.h` | where each frame's time goes and how much memory is used, over a running program |
 | middle | libtga, libbcl, libfiber, libmenu | `tga`, `bcl`, `fiber`, `menu` | `tga/`, `bcl/bcl.h`, `menu.h`, ... | TGA images; LZ4 and LZSA2 decompression and loading compressed files; fibers; text menus on the debug console (from libyaul, kept) |
 | low | libjanus | (always) | `janus.h` and `janus/**` | the system and every chip ([hardware.md](hardware.md)) |
@@ -52,5 +53,6 @@ with libstdc++. The libraries compute in gamemath's fixed point, not in `float`.
 ## Per-library digests
 
 A digest of each library's header, one line a call: [libgame2d](api/game2d.md), [liblayer2d](api/layer2d.md),
-[libmic3d](api/mic3d.md), [gamemath](api/gamemath.md), [libtask, libmeter and libcodec](api/task_meter_codec.md). The header itself is the
+[libmic3d](api/mic3d.md), [gamemath](api/gamemath.md), [libtask, libmeter and libcodec](api/task_meter_codec.md),
+[libnet](api/net.md). The header itself is the
 reference: the digest is for finding the call, the header for using it.

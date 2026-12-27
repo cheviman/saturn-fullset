@@ -2,9 +2,10 @@
  *    Name:         file.c
  *    Description:  open, read, write, lseek and close for files on the disc, read only (#195): what picolibc's
  *                  fopen and fdopen call, which libjanus didn't give.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      26-11-2026
- *    Modified:     24-12-2026 (0.3.0: a file read in order is read in one trip of the drive, cd_block_ahead_read(),
+ *    Modified:     27-12-2026 (0.4.0: read, write and close give their names to libnet when a program has it, #47),
+ *                  24-12-2026 (0.3.0: a file read in order is read in one trip of the drive, cd_block_ahead_read(),
  *                  #1023),
  *                  21-12-2026 (0.2.0: read() takes a read's sectors with one Play, cd_block_bytes_read(), #911),
  *                  01-12-2026
@@ -113,8 +114,15 @@ open(const char *path, int flags, ...)
 	return -1;
 }
 
-ssize_t
-read(int fd, void *buf, size_t count)
+// A program with sockets (libnet's socket.c, #47) has read, write and close from there, which know a socket's descriptor
+// and call these three for the rest. In every other program the names are these functions'. A weak name in an archive is
+// taken as any other when nothing before it gave it.
+ssize_t read(int fd, void *buf, size_t count) __attribute__((weak, alias("__file_read")));
+ssize_t write(int fd, const void *buf, size_t count) __attribute__((weak, alias("__file_write")));
+int close(int fd) __attribute__((weak, alias("__file_close")));
+
+ssize_t __used
+__file_read(int fd, void *buf, size_t count)
 {
 	const int slot = _slot_get(fd);
 
@@ -179,8 +187,8 @@ read(int fd, void *buf, size_t count)
 	return (ssize_t)to_read;
 }
 
-ssize_t
-write(int fd, const void *buf, size_t count)
+ssize_t __used
+__file_write(int fd, const void *buf, size_t count)
 {
 	// fd 0 to 2 are stdio, which libjanus gives without descriptors; the open slots are read only.
 	// POSIX's error for a write to a descriptor not open for writing is EBADF.
@@ -234,8 +242,8 @@ lseek(int fd, off_t offset, int whence)
 	return new_position;
 }
 
-int
-close(int fd)
+int __used
+__file_close(int fd)
 {
 	const int slot = _slot_get(fd);
 
