@@ -175,8 +175,8 @@ _character_put(void)
 	}
 }
 
-static void __interrupt_handler
-_receive_handler(void)
+static inline void __always_inline
+_received(void)
 {
 	const uint8_t ssr = _ioregs()->ssr;
 
@@ -187,6 +187,12 @@ _receive_handler(void)
 
 	// "A read instruction for synchronization" between the source's clear and the RTE (5.7, note 3, p. 105).
 	(void)_ioregs()->ssr;
+}
+
+static void __interrupt_handler
+_receive_handler(void)
+{
+	_received();
 }
 
 static void __interrupt_handler
@@ -422,6 +428,11 @@ pc_link_close(void)
 
 	cpu_intc_mask_set(MASK_ALL);
 
+	if (_core.guest != NULL) {
+		_core.guest->closed();
+		_core.guest = NULL;
+	}
+
 	_open = false;
 	_sent_wait();
 	_ioregs()->scr = 0;
@@ -441,11 +452,12 @@ pc_link_close(void)
 	__cpu_sci_tx_give();
 }
 
+// stopped: the program is, by gdb. What is queued then waits for a V blank that doesn't come.
 static bool
-_dma_idle(void)
+_dma_idle(bool stopped)
 {
 	if ((scu_dma_level0_busy() != 0) || (scu_dma_level1_busy() != 0) || (scu_dma_level2_busy() != 0) ||
-	    (vdp_dma_count_get() != 0)) {
+	    (!stopped && (vdp_dma_count_get() != 0))) {
 		return false;
 	}
 
@@ -461,7 +473,7 @@ _dma_idle(void)
 
 // Whether the command could be finished now.
 static bool
-_command_finish(void)
+_command_finish(bool stopped)
 {
 	switch (_core.command) {
 	case PC_LINK_COMMAND_UPLOAD:
@@ -471,7 +483,7 @@ _command_finish(void)
 		}
 		break;
 	case PC_LINK_COMMAND_ASSET:
-		if (!_dma_idle()) {
+		if (!_dma_idle(stopped)) {
 			return false;
 		}
 		__pc_link_core_asset_put(&_core);
@@ -556,6 +568,10 @@ pc_link_poll(void)
 
 	if (_receive == PC_LINK_RECEIVE_POLL) {
 		_line_serve();
+
+		if (_core.guest != NULL) {
+			_core.guest->polled();
+		}
 	}
 
 	const uint8_t mask = cpu_intc_mask_get();
@@ -580,7 +596,7 @@ pc_link_poll(void)
 		_replace();
 	}
 
-	if ((state == PC_LINK_STATE_DONE) && _command_finish()) {
+	if ((state == PC_LINK_STATE_DONE) && _command_finish(false)) {
 		cpu_intc_mask_set(MASK_ALL);
 		__pc_link_core_answer(&_core, PC_LINK_STATUS_OK);
 		_tie_update();
@@ -590,6 +606,127 @@ pc_link_poll(void)
 			_line_serve();
 		}
 	}
+}
+
+void
+__pc_link_receive(void)
+{
+	_received();
+}
+
+bool
+__pc_link_keep(uint32_t start, uint32_t size)
+{
+	const pc_link_range_t range = { start, start + size };
+
+	_kept_heap_update();
+
+	for (uint32_t i = 0; i < _core.kept_count; i++) {
+		if ((range.start < _core.kept[i].end) && (_core.kept[i].start < range.end)) {
+			return false;
+		}
+	}
+
+	if (_core.kept_count == PC_LINK_KEPT_MAX) {
+		return false;
+	}
+
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+	_core.kept[_core.kept_count] = range;
+	_core.kept_count++;
+	cpu_intc_mask_set(mask);
+
+	return true;
+}
+
+void
+__pc_link_guest_set(const pc_link_guest_t *guest)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(MASK_ALL);
+
+	_core.guest = guest;
+
+	if (_receive == PC_LINK_RECEIVE_INTERRUPT) {
+		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_ERI, guest->receive_entry);
+		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_RXI, guest->receive_entry);
+	}
+
+	cpu_intc_mask_set(mask);
+}
+
+// With the program stopped, and every interrupt masked: a command that was on the line when it stopped, or that has just
+// started, to its end.
+static void
+_line_finish(void)
+{
+	while (_core.state != PC_LINK_STATE_IDLE) {
+		_line_serve();
+
+		if (_core.state == PC_LINK_STATE_RUN) {
+			_replace();
+		}
+
+		if ((_core.state == PC_LINK_STATE_DONE) && _command_finish(true)) {
+			__pc_link_core_answer(&_core, PC_LINK_STATUS_OK);
+		}
+	}
+
+	_tie_update();
+}
+
+uint8_t
+__pc_link_line_take(void)
+{
+	_line_finish();
+
+	while (true) {
+		const uint8_t ssr = _ioregs()->ssr;
+
+		if ((ssr & SSR_ERRORS) != 0) {
+			_ssr_clear(ssr & (SSR_ERRORS | SSR_RDRF));
+			_core.counts.overruns += ((ssr & SSR_ORER) != 0) ? 1 : 0;
+			_core.counts.framings += ((ssr & SSR_FER) != 0) ? 1 : 0;
+			// No packet's check comes right with it, and gdb sends that one again.
+			return 0;
+		}
+
+		if ((ssr & SSR_RDRF) != 0) {
+			const uint8_t byte = _ioregs()->rdr;
+
+			_ssr_clear(SSR_RDRF);
+
+			return byte;
+		}
+	}
+}
+
+bool
+__pc_link_line_command(uint8_t byte)
+{
+	if (!__pc_link_core_command(byte)) {
+		return false;
+	}
+
+	__pc_link_core_receive(&_core, byte);
+	_line_finish();
+
+	return true;
+}
+
+void
+__pc_link_line_put(uint8_t byte)
+{
+	_line_finish();
+
+	while ((_ioregs()->ssr & SSR_TDRE) == 0) {
+	}
+
+	_ioregs()->tdr = byte;
+	_ssr_clear(SSR_TDRE);
 }
 
 uint32_t

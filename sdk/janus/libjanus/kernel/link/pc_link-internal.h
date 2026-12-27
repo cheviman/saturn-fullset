@@ -39,6 +39,7 @@ extern uint8_t *pc_link_host_at(uint32_t address);
 #define PC_LINK_COMMAND_ASSET_INFO	0x41
 #define PC_LINK_COMMAND_ASSET		0x42
 #define PC_LINK_COMMAND_LOG		0x43
+#define PC_LINK_COMMAND_DEBUG		0x44
 
 // A command's bytes, then an address and a size, high byte first, and for EXECUTE and ASSET a word more.
 #define PC_LINK_HEADER_SHORT		9
@@ -62,10 +63,18 @@ extern uint8_t *pc_link_host_at(uint32_t address);
 // The answers of INFO and ASSET_INFO: a status, how many bytes follow, those bytes and their check.
 #define PC_LINK_REPLY_MAX		(2 + 8 + 1 + PC_LINK_NAME_MAX + 1)
 
+// DEBUG's answer: this, and the signal of the stop.
+#define PC_LINK_DEBUG_NONE		0	// no pc_link_gdb_start()
+#define PC_LINK_DEBUG_RUNNING		1
+#define PC_LINK_DEBUG_STOPPED		2
+
+// The TRAPA gdb's stub plants (cheviman/libyaul-gdbstub, sh2.c).
+#define PC_LINK_GDB_TRAPA_VECTOR	32
+
 // Areas nothing the PC sends may land on, as addresses with the partition's bits off, beside the running program's high
-// work RAM: in low work RAM its heap, its sections, both CPUs' stacks and main's, and the log's bytes; and the staging
-// buffer.
-#define PC_LINK_KEPT_MAX		7
+// work RAM: in low work RAM its heap, its sections, both CPUs' stacks and main's, the log's bytes and
+// gdb's stub; and the staging buffer.
+#define PC_LINK_KEPT_MAX		8
 
 typedef struct pc_link_range {
 	uint32_t start;
@@ -78,6 +87,20 @@ typedef struct pc_link_text {
 	uint32_t (*start)(uint32_t position, uint32_t room, uint32_t *first);
 	uint8_t (*byte)(uint32_t position);
 } pc_link_text_t;
+
+// Another protocol on the server's line: gdb's (pc_link_gdb.c).
+typedef struct pc_link_guest {
+	// A byte that starts no command. In the receive interrupt: whether it is this one's.
+	bool (*byte)(uint8_t byte);
+	// pc_link_poll() has read the line itself.
+	void (*polled)(void);
+	// The server is closing.
+	void (*closed)(void);
+	// DEBUG's answer to its value: the state, and in the low byte the signal.
+	uint16_t (*debug)(uint32_t value);
+	// RXI's and ERI's handler in place of the server's own, whose work is __pc_link_receive().
+	void (*receive_entry)(void);
+} pc_link_guest_t;
 
 typedef enum pc_link_state {
 	PC_LINK_STATE_IDLE,	// the next byte is a command
@@ -103,6 +126,7 @@ typedef struct pc_link_core {
 	const pc_link_asset_t * const *assets;
 	uint32_t assets_count;
 	const pc_link_text_t *text;
+	const pc_link_guest_t *guest;	// NULL for none
 
 	pc_link_state_t state;
 	uint8_t command;
@@ -148,6 +172,8 @@ extern uint8_t __pc_link_check(uint8_t check, uint8_t byte);
 extern void __pc_link_core_init(pc_link_core_t *core);
 
 extern void __pc_link_core_receive(pc_link_core_t *core, uint8_t byte);
+// Whether a command starts with it.
+extern bool __pc_link_core_command(uint8_t byte);
 // A character was lost.
 extern void __pc_link_core_lost(pc_link_core_t *core);
 // Nothing has come for PC_LINK_QUIET_MS.
@@ -175,5 +201,24 @@ __pc_link_core_waiting(const pc_link_core_t *core)
 
 // Stops what the running program started, copies what is staged and starts the new program (pc_link_run.c).
 extern void __pc_link_run(const pc_link_core_t *core) __noreturn;
+
+// pc_link.c's, for the guest (pc_link_gdb.c).
+
+// The receive interrupt's work.
+extern void __pc_link_receive(void);
+// Memory nothing the PC sends may land on from here on; false when part of it is already another's, or the server's list is
+// full.
+extern bool __pc_link_keep(uint32_t start, uint32_t size);
+// Until the server closes.
+extern void __pc_link_guest_set(const pc_link_guest_t *guest);
+// These three with the program stopped and every interrupt masked, by polling. What the server had on the line is finished
+// first. The next byte, waited for; 0 in place of one that was lost.
+extern uint8_t __pc_link_line_take(void);
+// Whether byte starts a command, which is then done whole, its answer too.
+extern bool __pc_link_line_command(uint8_t byte);
+extern void __pc_link_line_put(uint8_t byte);
+
+// pc_link_gdb_entry.sx's.
+extern void __pc_link_gdb_receive_entry(void);
 
 #endif /* !_KERNEL_LINK_PC_LINK_INTERNAL_H_ */

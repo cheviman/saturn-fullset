@@ -125,7 +125,13 @@ typedef enum pc_link_result {
 	/// Called on the slave.
 	PC_LINK_ERROR_CPU     = 3,
 	/// The log's buffer isn't whole in work RAM.
-	PC_LINK_ERROR_LOG     = 4
+	PC_LINK_ERROR_LOG     = 4,
+	/// pc_link_gdb_start() with no server open.
+	PC_LINK_ERROR_CLOSED  = 5,
+	/// What pc_link_gdb_start() was given isn't the stub, or is one before its 1.1.0.
+	PC_LINK_ERROR_STUB    = 6,
+	/// The last 8 KB of low work RAM, where the stub goes, are something else's.
+	PC_LINK_ERROR_MEMORY  = 7
 } pc_link_result_t;
 
 /// @brief What has happened on the line since pc_link_open().
@@ -267,6 +273,42 @@ extern bool pc_link_assets_set(const pc_link_asset_t * const *assets, uint32_t c
 /// }
 /// @endcode
 extern bool pc_link_asset_changed(const pc_link_asset_t *asset);
+
+/// @brief Let gdb stop the program over the server's line, which both share: breakpoints, steps, registers and memory.
+///
+/// @details The stub is not in Janus: it is libyaul-gdbstub's `gdbstub.bin` (docs/pc-link.md, section 8), which the program
+/// brings, in its binary or from its disc. It is copied to the last 8 KB of low work RAM, which nothing else may have: a
+/// stack, the server's buffers, or lwram_malloc()'s heap, which leaves them free when its first call comes after this one.
+///
+/// It takes the master's exceptions, which stop the program for gdb instead of showing Janus's screen, and TRAPA 32. The
+/// slave isn't stopped, nor are the sound CPU, the VDPs and the DMAs. While the program is stopped its interrupts are too,
+/// and the server answers the PC as ever.
+///
+/// pc_link_close() ends it, and so does pc_link_open(), which closes first.
+///
+/// @param stub The stub's binary.
+/// @param size Its bytes.
+/// @return @ref PC_LINK_OK, also when it had started already, or why it hasn't.
+///
+/// ### Example
+/// @code{.c}
+/// extern const uint8_t asset_gdbstub[]; // gdbstub.bin, by saturn_add_builtin_asset()
+/// extern const uint8_t asset_gdbstub_end[];
+/// (void)pc_link_open(NULL);
+/// if (pc_link_gdb_start(asset_gdbstub, asset_gdbstub_end - asset_gdbstub) != PC_LINK_OK) {
+/// 	log_warn("no gdb");
+/// }
+/// // then, on the PC: sh2eb-elf-gdb game.elf, set serial baud 9597, target remote COM3
+/// @endcode
+extern pc_link_result_t pc_link_gdb_start(const void *stub, uint32_t size);
+
+/// @brief Stop here and wait for gdb, once pc_link_gdb_start() has said @ref PC_LINK_OK; nothing before that.
+///
+/// ### Example
+/// @code{.c}
+/// pc_link_gdb_break();
+/// @endcode
+extern void pc_link_gdb_break(void);
 
 /// @}
 

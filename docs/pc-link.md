@@ -3,7 +3,7 @@
 - **Name:** pc-link.md
 - **Description:** what a PC sends to a program on the Saturn that runs Janus's server, what the server answers, and
   what each does when something is lost (#1076, #28).
-- **Version:** 0.2.0
+- **Version:** 0.3.0
 - **Created:** 27-12-2026. **Modified:** 27-12-2026
 - **Author:** Sebastian Toyos
 
@@ -13,7 +13,7 @@ program's assets and its log. Where one of them and this document disagree, this
 
 Commands 01H, 02H and 06H are those of antime's USB cartridge as libssusb (MIT) sends them: its `drivers/cart_commands.c`
 is where the order of the bytes and the check were read. That file is Israel Jacquez's and, in part,
-Anders Montonen's (antime), BSD 2-clause. No code of theirs is here. 40H to 43H are ours.
+Anders Montonen's (antime), BSD 2-clause. No code of theirs is here. 40H to 44H are ours.
 
 **Nothing here has run on a console**: the emulator's serial port has no noise, and its rate is exactly the SCI's. Which
 SH-2's SCI reaches the console's rear connector, and the cable, are #1's and #92's.
@@ -81,6 +81,7 @@ The check is a CRC-8: polynomial 07H, the high bit first, from 0, nothing done t
 | 41H asset info | which one, 0 | a status, how many bytes, the layout (4), the size (4), the name's length (1), the name, their check |
 | 42H asset | which one, size, layout, bytes, a check of the command and the bytes | a status |
 | 43H log | how far the PC has read, how many bytes at most | a status, the first byte's position (4), how many (4), the bytes, the check of all but the status |
+| 44H debug | 1 for a PC that asks for the state, 0 for gdb itself; 0 | a status, 2, the state (0 no stub, 1 running, 2 stopped), the stop's signal, the check of those 2 |
 
 A status is 0, or why not. libssusb says "corrupted data" for any that isn't 0.
 
@@ -175,3 +176,36 @@ sends it or says why not. It speaks this protocol itself: it has no code of libs
 - A tile set with another number of different tiles has another layout too.
 - The slave SH-2 has a cache of its own: a program whose slave reads the asset purges it there after
   `pc_link_asset_changed()`.
+
+## 8. gdb on the same line
+
+A program that has the server open can let gdb stop it (`pc_link_gdb_start()`, #91). The stub is `gdbstub.bin`, of
+[cheviman/libyaul-gdbstub](https://github.com/cheviman/libyaul-gdbstub) (MIT, Israel Jacquez's; its branch `janus`
+builds on an installed Janus), from its version 1.1.0 on. It isn't in Janus: the program brings it, as a built-in asset
+or a file of its disc, and gives it to `pc_link_gdb_start()`, which copies it to the 8 KB it is linked at, the last of low
+work RAM (202FE000H), and gives it the line.
+
+```
+sh2eb-elf-gdb game.elf -ex "set serial baud 52488" -ex "target remote COM3"
+```
+
+- **A byte says whose it is.** gdb's packets go from `$` to the two digits after `#`; between them it sends only `+`, `-` and
+  03H, its stop, and none is one of section 2's commands. So the server goes on answering, also while the program is
+  stopped, when the stub reads the line: a command that comes between two packets is done whole before the stub sees
+  another byte.
+- **The PC's side has one owner.** gdb opens the port for itself, so `janus reload` and `janus log` can't run beside it. A
+  program on the PC that speaks both, as section 9's, needs no other line. The log waits in its buffer while gdb has the
+  port.
+- **44H is for that one.** With 1, the stop's packet isn't sent, since the PC didn't ask for it and it would come in the
+  middle of another answer: the PC asks for the state instead. gdb's first `q` packet ends that.
+- 03H stops the program where the receive interrupt finds it: with the interrupts masked, when they aren't any more. With
+  `PC_LINK_RECEIVE_POLL`, in `pc_link_poll()`.
+- **What stops is the master**, and its interrupts with it. The slave, the sound CPU, the DMAs and the VDPs go on, so a
+  program that waits for the V blank finds the picture some frames later. A breakpoint is a TRAPA written over the
+  instruction, so it goes in work RAM only.
+- While the stub is there an exception stops for gdb and doesn't show Janus's screen. `pc_link_close()` gives the vectors
+  back. A program that is replaced (06H) starts with no stub.
+- A stub with no PC doesn't stop anything: `pc_link_gdb_break()` does, and waits for gdb.
+
+`sdk/tests/pc_link_gdb.py` asks a gdb on the stub and the same gdb on the emulator's own server the same questions, at the
+same place of the same program. `//?` On a console nothing of this has run.

@@ -502,7 +502,7 @@ _case_unknown(void)
 {
 	// Everything but what it knows.
 	for (int command = 0; command < 256; command++) {
-		if ((command == 1) || (command == 2) || (command == 6) || ((command >= 0x40) && (command <= 0x43))) {
+		if ((command == 1) || (command == 2) || (command == 6) || ((command >= 0x40) && (command <= 0x44))) {
 			continue;
 		}
 		_start("unknown command");
@@ -515,6 +515,62 @@ _case_unknown(void)
 		_check(_status() == NOTHING, "an answer once quiet");
 		_check(_core.counts.refused == 1, "the count");
 	}
+	_works();
+}
+
+// gdb's stub on the line (#91): what starts none of the server's commands is the guest's, or noise.
+static uint8_t _guest_bytes[8];
+static uint32_t _guest_count;
+static uint32_t _guest_value;
+
+static bool
+_guest_byte(uint8_t byte)
+{
+	if ((byte != '$') && (byte != 0x03)) {
+		return false;
+	}
+	_guest_bytes[_guest_count++ % sizeof(_guest_bytes)] = byte;
+
+	return true;
+}
+
+static uint16_t
+_guest_debug(uint32_t value)
+{
+	_guest_value = value;
+
+	return (PC_LINK_DEBUG_STOPPED << 8) | 5;
+}
+
+static void
+_case_debug(void)
+{
+	static const pc_link_guest_t guest = { .byte = _guest_byte, .debug = _guest_debug };
+	static const uint8_t none[] = { 0, 2, PC_LINK_DEBUG_NONE, 0 };
+	static const uint8_t stopped[] = { 0, 2, PC_LINK_DEBUG_STOPPED, 5 };
+	uint8_t bytes[16];
+	uint8_t header[9];
+
+	_start("debug");
+	_send(header, _header(header, PC_LINK_COMMAND_DEBUG, 1, 0));
+	_check((_answer(bytes, sizeof(bytes)) == 5) && (memcmp(bytes, none, 4) == 0), "with no stub");
+	_check(bytes[4] == _crc(0, &bytes[2], 2), "its check");
+
+	_core.guest = &guest;
+	_guest_count = 0;
+	_guest_value = 0;
+	_send(header, _header(header, PC_LINK_COMMAND_DEBUG, 1, 0));
+	_check((_answer(bytes, sizeof(bytes)) == 5) && (memcmp(bytes, stopped, 4) == 0) && (_guest_value == 1), "with one");
+
+	_send((const uint8_t *)"\x03$", 2);
+	_check((_guest_count == 2) && (_guest_bytes[0] == 0x03) && (_guest_bytes[1] == '$'), "its bytes");
+	_works();
+	_check((_core.counts.refused == 0) && (_guest_count == 2), "a command's bytes aren't its");
+
+	_send((const uint8_t *)"$", 1);
+	_send((const uint8_t *)"\x07", 1);
+	__pc_link_core_quiet(&_core);
+	_check(_core.counts.refused == 1, "another byte is noise");
 	_works();
 }
 
@@ -741,6 +797,7 @@ main(int argc, char *argv[])
 	_case_lost();
 	_case_cut();
 	_case_unknown();
+	_case_debug();
 	_case_addresses();
 	_case_assets();
 	_case_log();

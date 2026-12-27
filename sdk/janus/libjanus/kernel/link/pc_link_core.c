@@ -495,6 +495,15 @@ _command_start(pc_link_core_t *core)
 	case PC_LINK_COMMAND_LOG:
 		_log_start(core);
 		break;
+	case PC_LINK_COMMAND_DEBUG: {
+		const uint16_t debug = (core->guest != NULL) ? core->guest->debug(core->entry) : (PC_LINK_DEBUG_NONE << 8);
+
+		core->reply[2] = (uint8_t)(debug >> 8);
+		core->reply[3] = (uint8_t)debug;
+
+		_info_send(core, &core->reply[4]);
+		break;
+	}
 	default:
 		_asset_start(core);
 		break;
@@ -511,6 +520,7 @@ _header_size(uint8_t command)
 	case PC_LINK_COMMAND_INFO:
 	case PC_LINK_COMMAND_ASSET_INFO:
 	case PC_LINK_COMMAND_LOG:
+	case PC_LINK_COMMAND_DEBUG:
 		return PC_LINK_HEADER_SHORT;
 	case PC_LINK_COMMAND_EXECUTE:
 	case PC_LINK_COMMAND_ASSET:
@@ -518,6 +528,12 @@ _header_size(uint8_t command)
 	default:
 		return 0;
 	}
+}
+
+bool
+__pc_link_core_command(uint8_t byte)
+{
+	return (_header_size(byte) != 0);
 }
 
 void
@@ -528,6 +544,9 @@ __pc_link_core_receive(pc_link_core_t *core, uint8_t byte)
 	switch (core->state) {
 	case PC_LINK_STATE_IDLE:
 		if (_header_size(byte) == 0) {
+			if ((core->guest != NULL) && core->guest->byte(byte)) {
+				break;
+			}
 			core->counts.refused++;
 			_noise(core, PC_LINK_STATUS_OK);
 			break;

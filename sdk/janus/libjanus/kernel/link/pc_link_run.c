@@ -58,6 +58,8 @@ _vectors_give_back(void)
 		cpu_intc_ihr_clear(_exceptions[i] + CPU_INTC_INTERRUPT_SLAVE_BASE);
 	}
 
+	cpu_intc_ihr_clear(PC_LINK_GDB_TRAPA_VECTOR);
+
 	for (uint32_t vector = CPU_INTC_INTERRUPT_SCI_ERI; vector <= CPU_INTC_INTERRUPT_DIVU_OVFI; vector++) {
 		cpu_intc_ihr_clear(vector);
 		cpu_intc_ihr_clear(vector + CPU_INTC_INTERRUPT_SLAVE_BASE);

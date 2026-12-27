@@ -85,6 +85,7 @@ class Server:
 			command += ["--drive", run.drive]
 		self.process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
 		self.port, self.said = None, []
+		self.wait = WAIT
 		threading.Thread(target=self._listen, daemon=True).start()
 		end = time.monotonic() + WAIT
 		while self.port is None and self.process.poll() is None and time.monotonic() < end:
@@ -112,9 +113,9 @@ class Server:
 	def send(self, data):
 		self.link.sendall(data)
 
-	def take(self, size, wait=WAIT):
+	def take(self, size, wait=None):
 		out = b""
-		self.link.settimeout(wait)
+		self.link.settimeout(wait or self.wait)
 		try:
 			while len(out) < size:
 				piece = self.link.recv(size - len(out))
@@ -123,6 +124,9 @@ class Server:
 				out += piece
 		except socket.timeout:
 			raise Silence("%d bytes of %d" % (len(out), size)) from None
+		except ConnectionError as e:
+			time.sleep(1)
+			raise RuntimeError("the emulator ended (%s): %s\n%s" % (self.process.poll(), e, "".join(self.said[-8:]))) from None
 		return out
 
 	def drain(self, wait):
@@ -138,7 +142,7 @@ class Server:
 		except socket.timeout:
 			return out
 
-	def info(self, wait=WAIT):
+	def info(self, wait=None):
 		self.send(struct.pack(">BII", INFO, 0, 0))
 		reply = self.take(11, wait)
 		if reply[:3] != b"\x00\x08\x01" or crc(reply[2:10]) != reply[10]:
@@ -148,12 +152,14 @@ class Server:
 	def ready(self):
 		"""Until a server answers: before that there is none, or a log at another rate."""
 		end = time.monotonic() + 120
+		wait = 0.3
 		while time.monotonic() < end:
-			self.drain(0.3)
+			self.drain(wait)
 			try:
 				return self.info(1.0)
 			except Silence:
-				pass
+				# A server out of step wants 2 of its own seconds of quiet, and a loaded PC's emulator is slower than a console.
+				wait = min(wait * 1.5, 10)
 		raise RuntimeError("no server answered")
 
 	def message(self, command, address, data):
@@ -162,11 +168,11 @@ class Server:
 			head += bytes(4)
 		return head + data + bytes([crc(data)])
 
-	def upload(self, address, data, command=UPLOAD, wait=WAIT):
+	def upload(self, address, data, command=UPLOAD, wait=None):
 		self.send(self.message(command, address, data))
 		return self.take(1, wait)[0]
 
-	def download(self, address, size, wait=WAIT):
+	def download(self, address, size, wait=None):
 		self.send(struct.pack(">BII", DOWNLOAD, address, size))
 		reply = self.take(size + 1, wait)
 		if crc(reply[:-1]) != reply[-1]:
@@ -227,14 +233,18 @@ def whole(numbers):
 def log(server):
 	"""tests/pc_link_guest is logging: its lines beside transfers, and what is said when they are more than its buffer."""
 	data = noise(2048, 5)
+	# Commands with no answer are expected here.
+	server.wait = 15
 
 	def rest(at):
 		text = b""
-		while True:
+		# Not until there is nothing left: an emulator much faster than this PC's answers always has a kilobyte more.
+		for _ in range(6):
 			piece, at = server.log(at)
 			text += piece
 			if len(piece) < 1024:
-				return text, at
+				break
+		return text, at
 
 	def asked(ask):
 		"""What needs no line of the log: asked for again when the command lost a character."""
@@ -337,6 +347,7 @@ def protocol(server, program, sample):
 	check(rate != 0 and server.download(BLOCK, BLOCK_SIZE) == noise(BLOCK_SIZE, seed + 2), "it runs again, over itself")
 	check(server.drain(1.0) == b"", "its log and stdout don't go out by themselves")
 	log(server)
+	server.wait = WAIT
 
 	# The program there still logs: one that comes damaged is sent again, as in log().
 	status = LINE
