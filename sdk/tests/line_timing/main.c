@@ -4,7 +4,10 @@
  *                  counters are latched as Janus latches them (a read of EXTEN); HCNT and VCNT are printed as read.
  *                  1, 2. VCNT through two fields, latched over and over, at 224 and at 240 lines (NTSC, 320 dots): the
  *                     runs of consecutive values, and the FRT's counts (phi/32) each value lasted. The control is the
- *                     display's run from 0, a line each value (cheviman/saturn-chevoz#170).
+ *                     display's run from 0, a line each value (cheviman/saturn-chevoz#170). A line is 427 dots, 4 SH-2
+ *                     cycles each at 320 dots: 1708 cycles, 53.375 counts. A change is stamped at the first latch after
+ *                     it, late by no more than the longest time between two stamps (the gap, measured here, interrupts
+ *                     masked), and each stamp is a whole count: a line lasts from 52 - gap to 55 + gap counts.
  *                  3. HCNT at 256 occurrences of each: two latches in a row (the control of the method), TVSTAT's
  *                     HBLANK bit seen rising and falling, IST's H-Blank-IN bit seen, the H-Blank-IN's handler on the
  *                     SH-2's own vector, and VCNT seen to change (#302).
@@ -12,9 +15,11 @@
  *                     EXTEN (the latch) and then HCNT and VCNT. First thing in the handler, and after 144 writes of a
  *                     VDP2 register by the CPU, by the SCU's level 0 (waited for) and by the SH-2's DMAC; and the
  *                     CPU's own latch at the handler's entry, the control: VCNT is the first line of the blank (#301).
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     27-12-2026 (0.1.1: the control's range comes from the line's length and the loop's gap; the fixed
+ *                  50 to 57 failed with another build of the same loop, at 49);
+ *                  26-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -23,7 +28,12 @@
 
 #include <janus.h>
 
-#define VERSION			"LINE TIMING 0.1.0"
+#define VERSION			"LINE TIMING 0.1.1"
+// A line in FRT counts of phi/32, the whole counts below and above 1708/32; and the longest gap the control takes, a
+// quarter of a line, so its range can't take half a line or two.
+#define LINE_TICKS_BELOW	53
+#define LINE_TICKS_ABOVE	54
+#define GAP_MOST		13
 #define PAGE_FIELDS		480
 #define BACK_COLOR_ADDR		VDP2_VRAM_ADDR(3, 0x01FFFE)
 
@@ -51,6 +61,7 @@ typedef struct {
 	run_t runs[RUNS];
 	uint32_t count;
 	bool more;		// there were more runs than RUNS
+	uint16_t gap;		// the longest time between two of the loop's stamps, in FRT counts
 } vcnt_t;
 
 static uint16_t _value[CHANGES];
@@ -74,11 +85,23 @@ _vcnt_record(vcnt_t *v)
 	}
 	cpu_frt_count_set(0);
 
+	// No interrupt between a latch and its stamp, so a stamp is late by the loop's own time and no more.
+	const uint8_t mask = cpu_intc_mask_get();
+	cpu_intc_mask_set(15);
+
 	uint16_t prev = _latched_vcnt();
+	uint16_t stamped = cpu_frt_count_get();
+
+	v->gap = 0;
 
 	for (uint32_t n = 0; n < CHANGES; ) {
 		const uint16_t now = _latched_vcnt();
 		const uint16_t t = cpu_frt_count_get();
+
+		if ((uint16_t)(t - stamped) > v->gap) {
+			v->gap = t - stamped;
+		}
+		stamped = t;
 
 		if (now != prev) {
 			_value[n] = now;
@@ -90,6 +113,8 @@ _vcnt_record(vcnt_t *v)
 			break;
 		}
 	}
+
+	cpu_intc_mask_set(mask);
 
 	v->count = 0;
 	v->more = false;
@@ -452,7 +477,8 @@ _vcnt_page(uint32_t i)
 		    run->least, run->most);
 	}
 	dbgio_printf("\x1b[17;1H%sticks: FRT phi/32, a line about 53", v->more ? "MORE RUNS. " : "");
-	dbgio_printf("\x1b[18;1Hcontrol: a run from 0 past 200, 52-55");
+	dbgio_printf("\x1b[18;1Hcontrol: a run from 0 past 200,");
+	dbgio_printf("\x1b[19;1H52-gap to 55+gap, gap %u", v->gap);
 }
 
 static void
@@ -492,16 +518,18 @@ _control_ok(void)
 	bool display = false;
 
 	for (uint32_t r = 0; r < v->count; r++) {
-		display = display || ((v->runs[r].first == 0) && (v->runs[r].last >= 200) && (v->runs[r].least >= 50) &&
-		    (v->runs[r].most <= 57));
+		display = display || ((v->runs[r].first == 0) && (v->runs[r].last >= 200) &&
+		    (v->runs[r].least >= (LINE_TICKS_BELOW - 1 - v->gap)) &&
+		    (v->runs[r].most <= (LINE_TICKS_ABOVE + 1 + v->gap)));
 	}
-	return display && (_l[L_CPU].v.least == 224) && (_l[L_CPU].v.most == 224);
+	return display && (v->gap < GAP_MOST) && (_l[L_CPU].v.least == 224) && (_l[L_CPU].v.most == 224);
 }
 
 static void
 _report(void)
 {
 	for (uint32_t i = 0; i < 2; i++) {
+		(void)printf("line gap %s %u\n", (i == 0) ? "224" : "240", _vcnt[i].gap);
 		for (uint32_t r = 0; r < _vcnt[i].count; r++) {
 			const run_t * const run = &_vcnt[i].runs[r];
 
