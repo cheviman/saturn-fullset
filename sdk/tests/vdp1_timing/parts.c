@@ -25,7 +25,7 @@ const vt_case_t parts_cases[VT_CASE_COUNT] = {
 // A line from A to B; C and D aren't read.
 #define LINE(xa, ya, xb, yb)	{ P(xa, ya), P(xb, yb), P(0, 0), P(0, 0) }
 
-static const int16_vec2_t _shapes[VT_SHAPE_COUNT][4] = {
+static const int16_vec2_t _shapes[PARTS_SHAPES][4] = {
 	[VT_SHAPE_64] = RECT(8, 8, 64, 64),
 	[VT_SHAPE_32] = RECT(8, 8, 32, 32),
 	[VT_SHAPE_16] = RECT(8, 8, 16, 16),
@@ -50,7 +50,25 @@ static const int16_vec2_t _shapes[VT_SHAPE_COUNT][4] = {
 	[VT_SHAPE_LINE_OUT] = LINE(400, 8, 463, 8),
 	// The zoom point and the display size (ST-013-R3 7.5): 31 ends the part 31 dots past the point, 32 dots.
 	//? Whether the console counts the size so is what the dots say: 1024 a part if it does.
-	[VT_SHAPE_ZOOM_32] = { P(8, 8), P(31, 31), P(0, 0), P(0, 0) }
+	[VT_SHAPE_ZOOM_32] = { P(8, 8), P(31, 31), P(0, 0), P(0, 0) },
+#if VT_PARTS == 2
+	[VT_SHAPE_W60] = RECT(8, 8, 60, 64),
+	[VT_SHAPE_W56] = RECT(8, 8, 56, 64),
+	[VT_SHAPE_W48] = RECT(8, 8, 48, 64),
+	[VT_SHAPE_W40] = RECT(8, 8, 40, 64),
+	[VT_SHAPE_W24] = RECT(8, 8, 24, 64),
+	[VT_SHAPE_W96] = RECT(8, 8, 96, 64),
+	[VT_SHAPE_W192] = RECT(8, 8, 192, 64),
+	[VT_SHAPE_W256] = RECT(8, 8, 256, 64),
+	[VT_SHAPE_W4] = RECT(8, 8, 4, 64),
+	[VT_SHAPE_W6] = RECT(8, 8, 6, 64),
+	[VT_SHAPE_W12] = RECT(8, 8, 12, 64),
+	[VT_SHAPE_W20] = RECT(8, 8, 20, 64),
+	[VT_SHAPE_STRAD32] = RECT(304, 8, 32, 64),
+	[VT_SHAPE_16_AT0] = RECT(0, 0, 16, 16),
+	[VT_SHAPE_16_AT8] = RECT(8, 8, 16, 16),
+	[VT_SHAPE_16_AT16] = RECT(16, 16, 16, 16)
+#endif
 };
 
 // ---------- The characters ----------
@@ -65,6 +83,15 @@ static const int16_vec2_t _shapes[VT_SHAPE_COUNT][4] = {
 void
 parts_textures_make(void)
 {
+#if VT_PARTS == 2
+	// A 256 dot wide character at 4 bits a dot takes 8 KB, and others up to 32: all of the region, no end code.
+	volatile uint16_t * const full = (volatile uint16_t *)VDP1_VRAM(CHAR_OFFSET);
+
+	for (uint32_t i = 0; i < ((LUT_OFFSET - CHAR_OFFSET) / 2); i++) {
+		full[i] = CHAR_FILL;
+	}
+#endif
+
 	volatile uint16_t * const clear = (volatile uint16_t *)VDP1_VRAM(CHAR_CLEAR_OFFSET);
 	volatile uint16_t * const end = (volatile uint16_t *)VDP1_VRAM(CHAR_END_OFFSET);
 
@@ -120,8 +147,26 @@ _char_offset_get(uint8_t character)
 }
 
 void
-parts_command_make(vdp1_cmdt_t *cmdt, const vt_case_t *c, rgb1555_t color)
+parts_command_make(vdp1_cmdt_t *cmdt, const vt_case_t *c, uint32_t i, rgb1555_t color)
 {
+#if VT_PARTS == 2
+	if (c->kind == VT_KIND_PERF) {
+		// perf_meter's _polygon_make (sdk/tests/perf_meter/times.c): the same places and colours.
+		const int16_t x = (int16_t)((i % 20) * 16);
+		const int16_t y = (int16_t)(((i / 20) * 16) % (SCREEN_LAST_Y + 1 - 16));
+		const int16_vec2_t points[4] = RECT(x, y, 16, 16);
+		const vdp1_cmdt_draw_mode_t mode = { .raw = 0x0000 };
+
+		vdp1_cmdt_polygon_set(cmdt);
+		vdp1_cmdt_draw_mode_set(cmdt, mode);
+		vdp1_cmdt_color_set(cmdt, RGB1555(1, 31, i & 31, 8));
+		vdp1_cmdt_vtx_set(cmdt, points);
+		return;
+	}
+#else
+	(void)i;
+#endif
+
 	const int16_vec2_t * const shape = _shapes[c->shape];
 	const bool textured = (c->kind == VT_KIND_SPRITE) || (c->kind == VT_KIND_SCALED) || (c->kind == VT_KIND_ZOOMED) ||
 	    (c->kind == VT_KIND_DISTORTED);
@@ -161,7 +206,13 @@ parts_command_make(vdp1_cmdt_t *cmdt, const vt_case_t *c, rgb1555_t color)
 		// CMDCOLR: the lookup table's address / 8 in mode 1, colour bank 0 in the others (main.c's _sprite_make).
 		cmdt->cmd_colr = (c->color_mode == 1) ? (uint16_t)(LUT_OFFSET >> 3) : 0;
 		vdp1_cmdt_char_base_set(cmdt, VDP1_VRAM(_char_offset_get(c->character)));
+		#if VT_PARTS == 2
+		// The shape's height, so that only the width is scaled (SCL_32 is the second disc's case, and scales both).
+		vdp1_cmdt_char_size_set(cmdt, c->char_side, (c->shape == VT_SHAPE_32) ? c->char_side :
+		    (uint16_t)(shape[3].y - shape[0].y + 1));
+#else
 		vdp1_cmdt_char_size_set(cmdt, c->char_side, c->char_side);
+#endif
 	} else {
 		vdp1_cmdt_color_set(cmdt, color);
 	}
