@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.9.0
+	Version:      0.11.0
 	Created:      17-12-2026
-	Modified:     25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
+	Modified:     27-12-2026 (0.11.0: models seen from a fixed side, #1048; 0.10.0: animated by their points, #1047),
+	              25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
 	              24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016; 0.7.0: the cull of a
 	              whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010; point lights, #958; texture sets, #700),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
@@ -50,6 +51,12 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Mesh Rendering
 
 - `render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)` — Transforms a mesh's vertices, culls faces, and accumulates VDP1 commands. Uses DIVU; not from an interrupt handler.
+- `render_frame_xform(const mesh_frames_t *frames, uint32_t frame, fix16_vec3_t *vectors, const fix16_mat43_t *world_matrix)` — Draws a frame of a model animated by its points, which satasset makes from a file a frame (`saturn_add_asset(... FORMAT mesh FRAMES walk_1.dae walk_2.dae)`) or a glTF's `ANIMATION`. `vectors` is the program's, `<SYMBOL>_VECTORS` of them, free again when it returns. Uses DIVU; not from an interrupt handler.
+- `render_between_xform(frames, from, to, part, vectors, world_matrix)` — The same, `part` (0 to `FIX16_ONE`) of the way from a frame to another, so few frames move smoothly.
+- `mesh_frame_make(frames, frame, vectors, mesh)` / `mesh_between_make(frames, from, to, part, vectors, mesh)` — A frame as a `mesh_t` without drawing it: for one drawn more than once, or whose points the program reads.
+- `render_fixed_xform(const mesh_t *mesh, const mesh_fixed_t *fixed, uint32_t frame, const fix16_mat43_t *world_matrix)` — Draws a model seen from one side from the list satasset worked out (`saturn_add_asset(... FORMAT mesh VIEW runner.view FIXED)` gives `<symbol>_fixed`): no cull, no sort and no light. All its faces take one place in the frame's order. Uses DIVU; not from an interrupt handler.
+- `render_frame_fixed_xform(const mesh_frames_t *frames, const mesh_fixed_t *fixed, uint32_t frame, fix16_vec3_t *vectors, const fix16_mat43_t *world_matrix)` — The same for a frame of an animated model; there is none between two frames.
+- `mesh_fixed_camera_test(const mesh_fixed_t *fixed, const fix16_mat43_t *world_matrix)` — True when the camera is where the lists are right; out of it, draw with `render_mesh_xform`. The two above assert it.
 - `render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)` — Draws the level of detail a model takes by the dots it is across on the screen, or nothing under its last level's. One `level` variable a model, 0 to start with, keeps it from flickering at a threshold (`margin`, 256ths). satasset makes the levels from one model: `saturn_add_asset(... FORMAT mesh LEVEL_FACES 100 40)` gives `<symbol>_levels`. Uses DIVU; not from an interrupt handler.
 - `render_levels_pick(levels, world_matrix, level)` — The same choice, returning the mesh (NULL for none) without drawing it.
 - `render_cull_set(render_cull_t culls)` — Which tests leave a whole mesh out before its points are transformed: `RENDER_CULL_ALL` (on from `mic3d_init`), `RENDER_CULL_NONE`, or `RENDER_CULL_FRUSTUM`, `RENDER_CULL_OCCLUDERS`, `RENDER_CULL_PORTALS` and `RENDER_CULL_PORTAL_FACES` together. A mesh is tested by the sphere in its `bound`; one with none (zeros) is never left out.

@@ -127,6 +127,8 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/editors)
 	add_subdirectory(samples/pcm)
 	add_subdirectory(samples/viewer)
+	# A model animated by its points (#1047): a robot's walk from eight COLLADA files.
+	add_subdirectory(samples/walker)
 	add_subdirectory(samples/fade)
 	# The high-resolution sample (#417): libmic3d at 704 x 224 under translucent boxes.
 	add_subdirectory(samples/hires)
@@ -173,6 +175,7 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/modes)
 	add_subdirectory(tests/mic3d)
 	add_subdirectory(tests/model)
+	add_subdirectory(tests/model_editor)
 	add_subdirectory(tests/sh2_exceptions)
 	add_subdirectory(tests/sh2_write_error)
 	add_subdirectory(tests/sh2_irq_hold)
@@ -223,6 +226,8 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/mult_timing)
 	# The benchmark (#698), which every change for speed is measured with (sdk/tests/bench.py).
 	add_subdirectory(tests/bench)
+	# Two samples' models, measured as saturn_add_model_cost measures a game's (#1048, #1050).
+	add_subdirectory(tests/model_cost)
 	add_subdirectory(tests/scu_dma_illegal)
 	add_subdirectory(tests/scu_dma_off)
 	# The probes that wait for a console (console_probes.py runs them on the native).
@@ -316,6 +321,8 @@ install(FILES
 	DESTINATION share/janus/cmake)
 # Janus's 68000 sound driver's sources, beside cmake/ as in the repository, so saturn_add_sound_driver
 # finds them the same way in both (#106).
+# The disc that measures a model (#1048), found the same way.
+install(DIRECTORY cost/ DESTINATION share/janus/cost)
 install(FILES sound/vectors.sx sound/driver.c sound/slot.h DESTINATION share/janus/sound)
 # The PC's side of a game's logic (#27): its own files, and what it takes of Janus, laid out as in the repository, since
 # the sources include each other's internal headers by their place. Its headers are these and not the installed

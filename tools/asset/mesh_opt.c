@@ -2,9 +2,11 @@
  *    Name:         mesh_opt.c
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters.
- *    Version:      0.2.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.2.0: the corners' colours, #957)
+ *    Modified:     27-12-2026 (0.4.0: which faces a face was made of, #1049)
+ *                  26-12-2026 (0.3.0: a pair in every frame of an animated model, #1047)
+ *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  *
  *    The VDP1 draws a quad per command, and a triangle as a quad with two corners at one point (ST-013-R3 p. 127): two
@@ -350,6 +352,25 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 	return 0;
 }
 
+// The pair in every frame of an animated model: its shape and its picture's move are the worst of them.
+static int
+pair_frames(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOptFace *b, int j, double warp,
+	MeshOptRectangle rectangle, const void *context, MeshOptFace *quad, int *shape, MeshOptReason *why, double *moved)
+{
+	int failed = pair_make(points, a, k, b, j, warp, rectangle, context, quad, shape, why, moved);
+	for (int f = 0; !failed && f < points->frame_count; f++) {
+		MeshOptPoints frame = *points;
+		frame.positions = points->frames + (size_t)f * (size_t)points->count * 3;
+		double frame_moved = 0.0;
+		int frame_shape = 0;
+		MeshOptFace same;
+		failed = pair_make(&frame, a, k, b, j, warp, rectangle, context, &same, &frame_shape, why, &frame_moved);
+		*moved = failed || frame_moved > *moved ? frame_moved : *moved;
+		*shape = frame_shape > *shape ? frame_shape : *shape;
+	}
+	return failed;
+}
+
 typedef struct {
 	int a, b;
 	int shape;
@@ -418,6 +439,17 @@ typedef struct {
 	int queued;
 } Choices;
 
+// Face b is part of a from here on: their two rings into one.
+static void
+parts_join(const MeshOptFace *a, const MeshOptFace *b)
+{
+	if (a->ring) {
+		int next = a->ring[a->part];
+		a->ring[a->part] = b->ring[b->part];
+		b->ring[b->part] = next;
+	}
+}
+
 static int
 candidate_open(const MeshOptFace *faces, const Candidate *c)
 {
@@ -450,6 +482,7 @@ pair_take(MeshOptFace *faces, Candidates *list, int *partners, Choices *choices,
 			}
 		}
 	}
+	parts_join(&faces[c->a], &faces[c->b]);
 	faces[c->a] = c->face;
 	faces[c->b].removed = 1;
 	return 1;
@@ -523,12 +556,16 @@ mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, doubl
 		if (a->count != 3 || a->level < MESH_OPT_PAIR) {
 			continue;
 		}
+		if (a->fixed) {
+			a->reason = MESH_OPT_FIXED;
+			continue;
+		}
 		for (int k = 0; k < 3; k++) {
 			int p = a->corners[k], q = a->corners[(k + 1) % 3];
 			for (int i = around.starts[p]; !failed && i < around.starts[p + 1]; i++) {
 				int g = around.faces[i];
 				const MeshOptFace *b = &faces[g];
-				int j = g != f && b->count == 3 && b->material == a->material ? edge_of(b, q, p) : -1;
+				int j = g != f && b->count == 3 && b->material == a->material && !b->fixed ? edge_of(b, q, p) : -1;
 				if (j < 0) {
 					continue;
 				}
@@ -536,7 +573,9 @@ mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, doubl
 				MeshOptReason why;
 				double moved = 0.0;
 				int shape;
-				if (pair_make(points, a, k, b, j, warp, rectangle, context, &quad, &shape, &why, &moved)) {
+				// The one of the two that lets it move more decides.
+				double own_a = a->limit < 0.0 ? warp : a->limit, own_b = b->limit < 0.0 ? warp : b->limit;
+				if (pair_frames(points, a, k, b, j, own_a > own_b ? own_a : own_b, rectangle, context, &quad, &shape, &why, &moved)) {
 					if (why > a->reason || (why == MESH_OPT_WARPED && why == a->reason && moved < a->warp)) {
 						a->reason = why;
 						a->warp = moved;
@@ -628,7 +667,7 @@ mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count)
 		face->merged = 1;
 		cone_start(face->plane, area_of(points, face->corners, face->count));
 		// A face that isn't convex, or has no area, or whose own corners are lit apart, stays as it is.
-		face->level = face->level == MESH_OPT_MERGE && !face->textured && convex(points, face->corners, face->count)
+		face->level = face->level == MESH_OPT_MERGE && !face->textured && !face->fixed && convex(points, face->corners, face->count)
 			? MESH_OPT_MERGE : face->level < MESH_OPT_PAIR ? face->level : MESH_OPT_PAIR;
 		for (int k = 1; k < face->count; k++) {
 			if (face->level == MESH_OPT_MERGE && face->colors[k] != face->colors[0]) {
@@ -684,6 +723,7 @@ mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count)
 					continue;
 				}
 				used[c->a] = used[c->b] = 1;
+				parts_join(&faces[c->a], &faces[c->b]);
 				faces[c->a] = c->face;
 				faces[c->b].removed = 1;
 				again = 1;

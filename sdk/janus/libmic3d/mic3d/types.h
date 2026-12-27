@@ -365,6 +365,82 @@ typedef struct mesh {
     mesh_bound_t bound;
 } __aligned(4) mesh_t;
 
+/** A model animated by its points (#1047): the same faces in every frame, and
+ * for each frame where its points are. satasset's mesh format writes it from a
+ * file a frame or a glTF's animation (FRAMES, ANIMATION), and render_frame_xform
+ * and render_between_xform draw it. A frame's numbers are signed, of 1 or 2
+ * bytes, three a vector:
+ *
+ *   a point is offset + step * number, an axis at a time
+ *   a normal is number * 4 with 2 bytes and number * 1024 with 1 (16384 and
+ *   64 to one)
+ *
+ * They are worked out into the program's memory for each draw, so the numbers
+ * may be in either work RAM, or on a cartridge */
+typedef struct mesh_frames {
+    /** What every frame has: points_count, polygons, attributes and polygons_count. The rest is a frame's own: NULL. */
+    mesh_t mesh;
+    /** The points of the frames, a frame after another. */
+    const void *points;
+    /** The points' normals, as points, or NULL: RENDER_FLAGS_LIGHTING reads them. */
+    const void *normals;
+    /** The faces' normals, polygons_count a frame, or NULL: RENDER_FLAGS_FLAT_LIGHTING reads them. */
+    const void *polygon_normals;
+    /** The sphere round each frame, by which a model out of view is left out before its points are worked out. */
+    const mesh_bound_t *bounds;
+    /** Where a number 0 is, an axis. */
+    fix16_t offset[3];
+    /** How far a number goes, an axis. */
+    fix16_t step[3];
+    /** How many frames there are, 1 or more. */
+    uint16_t count;
+    /** The bytes of a number: 1 or 2. */
+    uint16_t bytes;
+} __aligned(4) mesh_frames_t;
+
+/** A face of a list worked out by the converter (mesh_fixed_t): which of the
+ * mesh's faces, and the colour of one with no texture, its light in it. */
+typedef struct mesh_fixed_face {
+    /** The face, under the mesh's polygons_count. */
+    uint16_t polygon;
+    /** What goes in CMDCOLR for a face with no texture; one with it takes its attribute's. */
+    uint16_t color;
+} __aligned(4) mesh_fixed_face_t;
+
+/** The faces of a frame that are seen, the first drawn first (mesh_fixed_t). */
+typedef struct mesh_fixed_list {
+    /** The faces, back to front. */
+    const mesh_fixed_face_t *faces;
+    /** How many. */
+    uint32_t count;
+} mesh_fixed_list_t;
+
+/** A model as it is seen from one side (#1048): for each of its frames the
+ * faces that are seen, in the order they are drawn in and lit. satasset's mesh
+ * format writes it (VIEW and FIXED) and render_fixed_xform and
+ * render_frame_fixed_xform draw it. The lists are right while the camera is, in
+ * the model's own axes, within the range they were made for, which is told
+ * here: how far it is from the Y axis, how high, and how much it has turned
+ * round that axis, from +Z to +X. */
+typedef struct mesh_fixed {
+    /** A list a frame: one for a still model. */
+    const mesh_fixed_list_t *lists;
+    /** How many lists. */
+    uint32_t count;
+    /** The camera's distance from the model's Y axis: the least and the most. */
+    fix16_t distance[2];
+    /** The camera's Y: the least and the most. */
+    fix16_t height[2];
+    /** The sine and the cosine of the turn it starts at, and of the one it ends at. */
+    fix16_t turn[2][2];
+    /** The turn from the first to the second is half of one or more. */
+    bool wide;
+} mesh_fixed_t;
+
+/** The vectors a program gives the calls that work out a frame of a model of
+ * its own making: satasset writes the number as <SYMBOL>_VECTORS. */
+#define MESH_FRAMES_VECTORS(points, polygons) (((points) * 2) + (polygons))
+
 /** The unit of a model's margin between two levels (mesh_levels_t): 256ths of a
  * threshold. */
 #define LEVEL_MARGIN_ONE 256

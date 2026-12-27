@@ -1,10 +1,15 @@
 # Name:         saturn_asset.cmake
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
-#               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913)
-# Version:      0.10.0
+#               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
+#               saturn_add_model_cost(): a disc that measures a model (#1048)
+# Version:      0.14.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     27-12-2026 (0.10.0: several pictures into one tile set, MAPS, #1077);
+# Modified:     27-12-2026 (0.14.0: several pictures into one tile set, MAPS, #1077);
+#               27-12-2026 (0.13.0: a mesh converted again when its decisions appear, #1049);
+#               27-12-2026 (0.12.0: a mesh's costs in <symbol>.costs.json and its budget, MAX_FACES and MAX_MS, #1050);
+#               26-12-2026 (0.11.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048);
+#               26-12-2026 (0.10.0: a mesh animated by its points, FRAMES, ANIMATION, ANIMATION_FRAMES, FRAME_BITS and FRAME_NORMALS, #1047);
 #               24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
 #               24-12-2026 (0.8.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704);
 #               24-12-2026 (0.7.0: Tiled's, LDtk's and Aseprite's files, LAYER, LEVEL, HZ and PLANE, #691; ONLY, CACHE and ENCODING, #696);
@@ -176,6 +181,36 @@ macro(_saturn_asset_options who)
 	if(DEFINED arg_LEVEL_ERROR)
 		list(APPEND _options --level-error ${arg_LEVEL_ERROR})
 	endif()
+	# The files a mesh takes beside its source: its frames after the first (#1047) and its view (#1048).
+	set(_mesh_files "")
+	foreach(_file IN LISTS arg_FRAMES)
+		cmake_path(ABSOLUTE_PATH _file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+		list(APPEND _mesh_files "${_file}")
+		list(APPEND _options --frame "${_file}")
+	endforeach()
+	if(arg_VIEW)
+		cmake_path(ABSOLUTE_PATH arg_VIEW BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+		list(APPEND _mesh_files "${arg_VIEW}")
+		list(APPEND _options --view "${arg_VIEW}")
+	endif()
+	if(arg_FIXED)
+		list(APPEND _options --fixed)
+	endif()
+	# The model's decisions (#1049), which satasset finds by itself: here for the build to convert again when they first
+	# appear, or go. The name's own brackets aren't a pattern.
+	if(arg_FORMAT STREQUAL "mesh")
+		string(REGEX REPLACE "([][*?])" "[\\1]" _decisions "${_src}.decisions")
+		file(GLOB _decisions CONFIGURE_DEPENDS "${_decisions}")
+		list(APPEND _mesh_files ${_decisions})
+	endif()
+	# DEFINED: an animation can be called "0" or "off".
+	foreach(_option IN ITEMS ANIMATION ANIMATION_FRAMES FRAME_BITS FRAME_NORMALS MAX_FACES MAX_MS)
+		if(DEFINED arg_${_option})
+			string(TOLOWER ${_option} _flag)
+			string(REPLACE "_" "-" _flag ${_flag})
+			list(APPEND _options --${_flag} "${arg_${_option}}")
+		endif()
+	endforeach()
 	# The pairs of SORT_MATERIAL, COLORS_MATERIAL and OPTIMIZE_MATERIAL, each a material and what it takes: satasset checks
 	# the names, the pairs are counted here.
 	foreach(_pairs IN ITEMS SORT_MATERIAL COLORS_MATERIAL OPTIMIZE_MATERIAL)
@@ -200,9 +235,9 @@ macro(_saturn_asset_options who)
 endmacro()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR"
-		"LANGUAGES;MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS"
+		"LANGUAGES;MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -317,6 +352,10 @@ function(saturn_add_asset name source)
 		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
 		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
 	endif()
+	# What the model costs (#1050), written before a budget stops the build.
+	if(arg_FORMAT STREQUAL "mesh")
+		list(APPEND _options --costs "${_dir}/${arg_NAME}.costs.json")
+	endif()
 	# satasset's command: font has the characters file after the sheet; strings has it first and the PO files
 	# after the symbol, the source among them first.
 	if(arg_FORMAT STREQUAL "font")
@@ -332,7 +371,7 @@ function(saturn_add_asset name source)
 	add_custom_command(OUTPUT "${_dir}/${arg_NAME}.c" "${_dir}/${arg_NAME}.h"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND ${_command}
-		DEPENDS "${_src}" ${_maps} ${_chars} ${_only} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
+		DEPENDS "${_src}" ${_maps} ${_mesh_files} ${_chars} ${_only} ${_languages} ${_soundfont} ${_driver_bin} ${_driver_target} "${SATURN_SATASSET}"
 		${_depfile}
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)
@@ -346,9 +385,9 @@ endfunction()
 # A converted asset as a file for the disc (#913), with satasset --disc; saturn.cmake's header says how it is used.
 function(saturn_asset_file variable source)
 	set(_who "saturn_asset_file(${source})")
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;SYMBOL"
-		"MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SYMBOL"
+		"MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES")
 	_saturn_asset_use("${_who}")
 	if(NOT arg_NAME OR NOT arg_FORMAT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
 		message(FATAL_ERROR "${_who}: it takes NAME <file>, FORMAT <format> (or USE) and saturn_add_asset's words for it, "
@@ -376,7 +415,7 @@ function(saturn_asset_file variable source)
 	endif()
 
 	_saturn_asset_options("${_who}")
-	set(_inputs "${_src}" ${_maps} ${_only})
+	set(_inputs "${_src}" ${_maps} ${_mesh_files} ${_only})
 	foreach(_file IN ITEMS CHARS SOUNDFONT)
 		if(arg_${_file})
 			cmake_path(ABSOLUTE_PATH arg_${_file} BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
@@ -417,6 +456,9 @@ function(saturn_asset_file variable source)
 		list(APPEND _options --depfile "${_out}.d")
 		set(_depfile DEPFILE "${_out}.d")
 	endif()
+	if(arg_FORMAT STREQUAL "mesh")
+		list(APPEND _options --costs "${_dir}/${arg_SYMBOL}.costs.json")
+	endif()
 	add_custom_command(OUTPUT "${_out}" "${_header}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
 		COMMAND "${SATURN_SATASSET}" --disc ${arg_FORMAT} "${_src}" ${_chars} "${_out}" "${_header}" ${arg_SYMBOL}
@@ -445,4 +487,19 @@ function(_saturn_asset_headers name)
 			_saturn_size_line(${name} file ${_kind} "${_header}")
 		endif()
 	endforeach()
+endfunction()
+
+# A disc that measures a model (#1048, #1050); saturn.cmake's header says how it is used. Its program is beside cmake/ in the
+# repository and in an installed Janus.
+set(SATURN_COST_DIR "${CMAKE_CURRENT_LIST_DIR}/../cost")
+function(saturn_add_model_cost name source)
+	if(NOT "VIEW" IN_LIST ARGN OR "NAME" IN_LIST ARGN OR "FORMAT" IN_LIST ARGN)
+		message(FATAL_ERROR "saturn_add_model_cost(${name}): it takes VIEW <file> and saturn_add_asset's words for a mesh, "
+			"but NAME and FORMAT")
+	endif()
+	saturn_add_disc(${name}
+		SOURCES "${SATURN_COST_DIR}/model_cost.c"
+		LIBRARIES mic3d meter
+	)
+	saturn_add_asset(${name} "${source}" FORMAT mesh NAME model ${ARGN})
 endfunction()

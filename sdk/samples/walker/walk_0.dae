@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><contributor><authoring_tool>make_model.py</authoring_tool></contributor><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>
+<library_images><image id="visor-image"><init_from>visor.png</init_from></image></library_images>
+<library_effects>
+<effect id="body-effect"><profile_COMMON><technique sid="common"><lambert><diffuse><color>0.85 0.45 0.1 1</color></diffuse></lambert></technique></profile_COMMON></effect>
+<effect id="metal-effect"><profile_COMMON><technique sid="common"><lambert><diffuse><color>0.6 0.65 0.72 1</color></diffuse></lambert></technique></profile_COMMON></effect>
+<effect id="dark-effect"><profile_COMMON><technique sid="common"><lambert><diffuse><color>0.22 0.24 0.3 1</color></diffuse></lambert></technique></profile_COMMON></effect>
+<effect id="sole-effect"><profile_COMMON><technique sid="common"><lambert><diffuse><color>0.75 0.12 0.12 1</color></diffuse></lambert></technique></profile_COMMON></effect>
+<effect id="visor-effect"><profile_COMMON>
+	<newparam sid="surface"><surface type="2D"><init_from>visor-image</init_from></surface></newparam>
+	<newparam sid="sampler"><sampler2D><source>surface</source></sampler2D></newparam>
+	<technique sid="common"><lambert><diffuse><texture texture="sampler" texcoord="UV"/></diffuse></lambert></technique>
+</profile_COMMON></effect>
+</library_effects>
+<library_materials>
+<material id="body-material" name="body"><instance_effect url="#body-effect"/></material>
+<material id="metal-material" name="metal"><instance_effect url="#metal-effect"/></material>
+<material id="dark-material" name="dark"><instance_effect url="#dark-effect"/></material>
+<material id="sole-material" name="sole"><instance_effect url="#sole-effect"/></material>
+<material id="visor-material" name="visor"><instance_effect url="#visor-effect"/></material>
+</library_materials>
+<library_geometries><geometry id="robot" name="robot"><mesh>
+<source id="robot-points">
+	<float_array id="robot-points-array" count="288">-11.51953125 7.0390625 51.19921875 11.51953125 7.0390625 51.19921875 11.51953125 -7.0390625 51.19921875 -11.51953125 -7.0390625 51.19921875 -7.6796875 5.12109375 29.44140625 7.6796875 5.12109375 29.44140625 7.6796875 -5.12109375 29.44140625 -7.6796875 -5.12109375 29.44140625 -6.71875 5.12109375 64.640625 6.71875 5.12109375 64.640625 6.71875 -6.3984375 64.640625 -6.71875 -6.3984375 64.640625 -6.71875 5.76171875 52.48046875 6.71875 5.76171875 52.48046875 6.71875 -7.0390625 52.48046875 -6.71875 -7.0390625 52.48046875 -16.640625 2.87890625 50.87890625 -11.51953125 2.87890625 50.87890625 -11.51953125 -2.87890625 50.87890625 -16.640625 -2.87890625 50.87890625 -16 2.23828125 38.3984375 -12.16015625 2.23828125 38.3984375 -12.16015625 -2.23828125 38.3984375 -16 -2.23828125 38.3984375 -16 2.046875 36.84765625 -12.16015625 2.046875 36.84765625 -12.16015625 -2.046875 38.671875 -16 -2.046875 38.671875 -16.9609375 -1.76171875 25.93359375 -11.19921875 -1.76171875 25.93359375 -11.19921875 -7.609375 28.5390625 -16.9609375 -7.609375 28.5390625 -7.6796875 3.51953125 28.80078125 -1.28125 3.51953125 28.80078125 -1.28125 -3.51953125 28.80078125 -7.6796875 -3.51953125 28.80078125 -7.0390625 2.87890625 15.359375 -1.921875 2.87890625 15.359375 -1.921875 -2.87890625 15.359375 -7.0390625 -2.87890625 15.359375 -7.0390625 1.7734375 16.98828125 -1.921875 1.7734375 16.98828125 -1.921875 -1.7734375 12.44921875 -7.0390625 -1.7734375 12.44921875 -7.6796875 12.05859375 9.359375 -1.28125 12.05859375 9.359375 -1.28125 8.1171875 4.31640625 -7.6796875 8.1171875 4.31640625 -7.6796875 13.92578125 6.83984375 -1.28125 13.92578125 6.83984375 -1.28125 6.24609375 6.83984375 -7.6796875 6.24609375 6.83984375 -8.3203125 17.765625 3.640625 -0.640625 17.765625 3.640625 -0.640625 2.40625 3.640625 -8.3203125 2.40625 3.640625 11.51953125 2.87890625 50.87890625 16.640625 2.87890625 50.87890625 16.640625 -2.87890625 50.87890625 11.51953125 -2.87890625 50.87890625 12.16015625 2.23828125 38.3984375 16 2.23828125 38.3984375 16 -2.23828125 38.3984375 12.16015625 -2.23828125 38.3984375 12.16015625 2.046875 36.84765625 16 2.046875 36.84765625 16 -2.046875 38.671875 12.16015625 -2.046875 38.671875 11.19921875 -1.76171875 25.93359375 16.9609375 -1.76171875 25.93359375 16.9609375 -7.609375 28.5390625 11.19921875 -7.609375 28.5390625 1.28125 3.51953125 28.80078125 7.6796875 3.51953125 28.80078125 7.6796875 -3.51953125 28.80078125 1.28125 -3.51953125 28.80078125 1.921875 2.87890625 15.359375 7.0390625 2.87890625 15.359375 7.0390625 -2.87890625 15.359375 1.921875 -2.87890625 15.359375 1.921875 2.86328125 15.01953125 7.0390625 2.86328125 15.01953125 7.0390625 -2.86328125 14.41796875 1.921875 -2.86328125 14.41796875 1.28125 4.51953125 2.32421875 7.6796875 4.51953125 2.32421875 7.6796875 -1.84375 1.65625 1.28125 -1.84375 1.65625 1.28125 5.1796875 1.98828125 7.6796875 5.1796875 1.98828125 7.6796875 -2.50390625 1.98828125 1.28125 -2.50390625 1.98828125 0.640625 9.01953125 -1.2109375 8.3203125 9.01953125 -1.2109375 8.3203125 -6.34375 -1.2109375 0.640625 -6.34375 -1.2109375</float_array>
+	<technique_common><accessor source="#robot-points-array" count="96" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common>
+</source>
+<source id="robot-normals">
+	<float_array id="robot-normals-array" count="216">0 0 1 0 0 -1 0 0.99613722 -0.0878103 0.98478178 0 -0.17379542 0 -0.99613722 -0.0878103 -0.98478178 0 -0.17379542 0 0 1 0 0 -1 0 0.99861517 0.05260934 1 0 0 0 -0.99861517 0.05260934 -1 0 0 0 0 1 0 0 -1 0 0.9986852 -0.05126271 0.9986852 0 -0.05126271 0 -0.9986852 -0.05126271 -0.9986852 0 -0.05126271 0 0.40702782 0.91341576 0 -0.4069875 -0.91343373 0 0.94416352 -0.32947725 0.99653861 0.0338367 0.07593333 0 -0.87660091 0.48121808 -0.99653878 0.03383588 0.07593148 0 0 1 0 0 -1 0 0.99886617 -0.04760652 0.99886617 0 -0.04760652 0 -0.99886617 -0.04760652 -0.99886617 0 -0.04760652 0 -0.78796269 0.61572299 0 0.78790407 -0.61579799 0 0.59574538 0.80317336 0.99875022 -0.03938236 0.03077382 0 -0.63512967 -0.77240553 -0.9987501 -0.03938423 0.03077529 0 0 1 0 0 -1 0 0.64010752 0.76828534 0.9805346 0 0.19634637 0 -0.64010752 0.76828534 -0.9805346 0 0.19634637 0 0 1 0 0 -1 0 0.9986852 -0.05126271 0.9986852 0 -0.05126271 0 -0.9986852 -0.05126271 -0.9986852 0 -0.05126271 0 0.40702782 0.91341576 0 -0.4069875 -0.91343373 0 0.94416352 -0.32947725 0.99653861 0.0338367 0.07593333 0 -0.87660091 0.48121808 -0.99653878 0.03383588 0.07593148 0 0 1 0 0 -1 0 0.99886617 -0.04760652 0.99886617 0 -0.04760652 0 -0.99886617 -0.04760652 -0.99886617 0 -0.04760652 0 -0.1044729 0.99452773 0 0.10439876 -0.99453552 0 0.99159701 0.12936527 0.99874969 -0.00522267 0.04971709 0 -0.996824 -0.07963608 -0.99874959 -0.00522286 0.04971894 0 0 1 0 0 -1 0 0.64010752 0.76828534 0.9805346 0 0.19634637 0 -0.64010752 0.76828534 -0.9805346 0 0.19634637</float_array>
+	<technique_common><accessor source="#robot-normals-array" count="72" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common>
+</source>
+<source id="robot-coords">
+	<float_array id="robot-coords-array" count="8">0 1 1 1 1 0 0 0</float_array>
+	<technique_common><accessor source="#robot-coords-array" count="4" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common>
+</source>
+<vertices id="robot-vertices"><input semantic="POSITION" source="#robot-points"/></vertices>
+<triangles material="body" count="12">
+	<input semantic="VERTEX" source="#robot-vertices" offset="0"/>
+	<input semantic="NORMAL" source="#robot-normals" offset="1"/>
+	<input semantic="TEXCOORD" source="#robot-coords" offset="2" set="0"/>
+	<p>0 0 0 3 0 0 2 0 0 0 0 0 2 0 0 1 0 0 4 1 0 5 1 0 6 1 0 4 1 0 6 1 0 7 1 0 0 2 0 1 2 0 5 2 0 0 2 0 5 2 0 4 2 0 1 3 0 2 3 0 6 3 0 1 3 0 6 3 0 5 3 0 2 4 0 3 4 0 7 4 0 2 4 0 7 4 0 6 4 0 3 5 0 0 5 0 4 5 0 3 5 0 4 5 0 7 5 0</p>
+</triangles>
+<triangles material="metal" count="58">
+	<input semantic="VERTEX" source="#robot-vertices" offset="0"/>
+	<input semantic="NORMAL" source="#robot-normals" offset="1"/>
+	<input semantic="TEXCOORD" source="#robot-coords" offset="2" set="0"/>
+	<p>8 6 0 11 6 0 10 6 0 8 6 0 10 6 0 9 6 0 12 7 0 13 7 0 14 7 0 12 7 0 14 7 0 15 7 0 8 8 0 9 8 0 13 8 0 8 8 0 13 8 0 12 8 0 9 9 0 10 9 0 14 9 0 9 9 0 14 9 0 13 9 0 11 11 0 8 11 0 12 11 0 11 11 0 12 11 0 15 11 0 16 12 0 19 12 0 18 12 0 16 12 0 18 12 0 17 12 0 20 13 0 21 13 0 22 13 0 20 13 0 22 13 0 23 13 0 16 14 0 17 14 0 21 14 0 16 14 0 21 14 0 20 14 0 17 15 0 18 15 0 22 15 0 17 15 0 22 15 0 21 15 0 18 16 0 19 16 0 23 16 0 18 16 0 23 16 0 22 16 0 19 17 0 16 17 0 20 17 0 19 17 0 20 17 0 23 17 0 32 24 0 35 24 0 34 24 0 32 24 0 34 24 0 33 24 0 36 25 0 37 25 0 38 25 0 36 25 0 38 25 0 39 25 0 32 26 0 33 26 0 37 26 0 32 26 0 37 26 0 36 26 0 33 27 0 34 27 0 38 27 0 33 27 0 38 27 0 37 27 0 34 28 0 35 28 0 39 28 0 34 28 0 39 28 0 38 28 0 35 29 0 32 29 0 36 29 0 35 29 0 36 29 0 39 29 0 56 42 0 59 42 0 58 42 0 56 42 0 58 42 0 57 42 0 60 43 0 61 43 0 62 43 0 60 43 0 62 43 0 63 43 0 56 44 0 57 44 0 61 44 0 56 44 0 61 44 0 60 44 0 57 45 0 58 45 0 62 45 0 57 45 0 62 45 0 61 45 0 58 46 0 59 46 0 63 46 0 58 46 0 63 46 0 62 46 0 59 47 0 56 47 0 60 47 0 59 47 0 60 47 0 63 47 0 72 54 0 75 54 0 74 54 0 72 54 0 74 54 0 73 54 0 76 55 0 77 55 0 78 55 0 76 55 0 78 55 0 79 55 0 72 56 0 73 56 0 77 56 0 72 56 0 77 56 0 76 56 0 73 57 0 74 57 0 78 57 0 73 57 0 78 57 0 77 57 0 74 58 0 75 58 0 79 58 0 74 58 0 79 58 0 78 58 0 75 59 0 72 59 0 76 59 0 75 59 0 76 59 0 79 59 0</p>
+</triangles>
+<triangles material="dark" count="48">
+	<input semantic="VERTEX" source="#robot-vertices" offset="0"/>
+	<input semantic="NORMAL" source="#robot-normals" offset="1"/>
+	<input semantic="TEXCOORD" source="#robot-coords" offset="2" set="0"/>
+	<p>24 18 0 27 18 0 26 18 0 24 18 0 26 18 0 25 18 0 28 19 0 29 19 0 30 19 0 28 19 0 30 19 0 31 19 0 24 20 0 25 20 0 29 20 0 24 20 0 29 20 0 28 20 0 25 21 0 26 21 0 30 21 0 25 21 0 30 21 0 29 21 0 26 22 0 27 22 0 31 22 0 26 22 0 31 22 0 30 22 0 27 23 0 24 23 0 28 23 0 27 23 0 28 23 0 31 23 0 40 30 0 43 30 0 42 30 0 40 30 0 42 30 0 41 30 0 44 31 0 45 31 0 46 31 0 44 31 0 46 31 0 47 31 0 40 32 0 41 32 0 45 32 0 40 32 0 45 32 0 44 32 0 41 33 0 42 33 0 46 33 0 41 33 0 46 33 0 45 33 0 42 34 0 43 34 0 47 34 0 42 34 0 47 34 0 46 34 0 43 35 0 40 35 0 44 35 0 43 35 0 44 35 0 47 35 0 64 48 0 67 48 0 66 48 0 64 48 0 66 48 0 65 48 0 68 49 0 69 49 0 70 49 0 68 49 0 70 49 0 71 49 0 64 50 0 65 50 0 69 50 0 64 50 0 69 50 0 68 50 0 65 51 0 66 51 0 70 51 0 65 51 0 70 51 0 69 51 0 66 52 0 67 52 0 71 52 0 66 52 0 71 52 0 70 52 0 67 53 0 64 53 0 68 53 0 67 53 0 68 53 0 71 53 0 80 60 0 83 60 0 82 60 0 80 60 0 82 60 0 81 60 0 84 61 0 85 61 0 86 61 0 84 61 0 86 61 0 87 61 0 80 62 0 81 62 0 85 62 0 80 62 0 85 62 0 84 62 0 81 63 0 82 63 0 86 63 0 81 63 0 86 63 0 85 63 0 82 64 0 83 64 0 87 64 0 82 64 0 87 64 0 86 64 0 83 65 0 80 65 0 84 65 0 83 65 0 84 65 0 87 65 0</p>
+</triangles>
+<triangles material="sole" count="24">
+	<input semantic="VERTEX" source="#robot-vertices" offset="0"/>
+	<input semantic="NORMAL" source="#robot-normals" offset="1"/>
+	<input semantic="TEXCOORD" source="#robot-coords" offset="2" set="0"/>
+	<p>48 36 0 51 36 0 50 36 0 48 36 0 50 36 0 49 36 0 52 37 0 53 37 0 54 37 0 52 37 0 54 37 0 55 37 0 48 38 0 49 38 0 53 38 0 48 38 0 53 38 0 52 38 0 49 39 0 50 39 0 54 39 0 49 39 0 54 39 0 53 39 0 50 40 0 51 40 0 55 40 0 50 40 0 55 40 0 54 40 0 51 41 0 48 41 0 52 41 0 51 41 0 52 41 0 55 41 0 88 66 0 91 66 0 90 66 0 88 66 0 90 66 0 89 66 0 92 67 0 93 67 0 94 67 0 92 67 0 94 67 0 95 67 0 88 68 0 89 68 0 93 68 0 88 68 0 93 68 0 92 68 0 89 69 0 90 69 0 94 69 0 89 69 0 94 69 0 93 69 0 90 70 0 91 70 0 95 70 0 90 70 0 95 70 0 94 70 0 91 71 0 88 71 0 92 71 0 91 71 0 92 71 0 95 71 0</p>
+</triangles>
+<triangles material="visor" count="2">
+	<input semantic="VERTEX" source="#robot-vertices" offset="0"/>
+	<input semantic="NORMAL" source="#robot-normals" offset="1"/>
+	<input semantic="TEXCOORD" source="#robot-coords" offset="2" set="0"/>
+	<p>10 10 0 11 10 1 15 10 2 10 10 0 15 10 2 14 10 3</p>
+</triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="scene"><node id="robot-node">
+<instance_geometry url="#robot"><bind_material><technique_common>
+<instance_material symbol="body" target="#body-material"/>
+<instance_material symbol="metal" target="#metal-material"/>
+<instance_material symbol="dark" target="#dark-material"/>
+<instance_material symbol="sole" target="#sole-material"/>
+<instance_material symbol="visor" target="#visor-material"/>
+</technique_common></bind_material></instance_geometry>
+</node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>

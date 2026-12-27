@@ -1,0 +1,7 @@
+# The models satasset's estimate of an SH-2's time is taken from (make_models.py), seen from the front and lit.
+distance 120
+height 0
+turn 0
+target 0 0 0
+fov 90 352
+light 0.48 -0.6 -0.64 24 23 20
