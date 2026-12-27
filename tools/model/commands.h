@@ -22,7 +22,8 @@ namespace satmodel
 		std::string draw, original, shot;        // pictures to write
 		std::vector<int> frames;                 // of which frames; the first alone when none is named
 		int times = 1;                           // --enlarge
-		bool list = false;
+		bool list = false, parts = false;
+		std::vector<std::string> actions;        // --do's, in their order
 		std::vector<std::string> exported;       // --export's three
 		bool viewed = false;                     // the view was given: in place of the one that shows the whole model
 		View view;
@@ -33,13 +34,17 @@ namespace satmodel
 		// Whether the window is what was asked for: nothing else was.
 		bool window() const
 		{
-			return this->draw.empty() && this->original.empty() && this->shot.empty() && !this->list && this->exported.empty();
+			return this->draw.empty() && this->original.empty() && this->shot.empty() && !this->list && !this->parts && this->exported.empty()
+				&& this->actions.empty();
 		}
 	};
 
 	// Reads them; false with the reason in error.
 	bool argumentsRead(int argc, char** argv, Arguments& out, std::string& error);
 	extern const char* const USAGE;
+
+	// --do's actions on the document, before what is drawn or written of it. False with the reason at the first that can't be.
+	bool actionsRun(const Arguments& arguments, Document& document, std::string& error);
 
 	// Does all that needs no window. The program's exit code.
 	int commandsRun(const Arguments& arguments, Document& document);

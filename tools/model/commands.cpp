@@ -7,6 +7,7 @@
  */
 
 #include "commands.h"
+#include "edit.h"
 
 #include <cmath>
 #include <cstdio>
@@ -17,12 +18,14 @@ namespace satmodel
 {
 	const char* const USAGE =
 		"usage: satmodel [options] <model.obj|model.gltf|model.glb|model.dae> [satasset mesh's options]\n"
-		"       With none of the first five options, the window.\n"
+		"       With none of the first seven options, the window.\n"
 		"  --draw <out.png>        the converted model, as the VDP1 draws it\n"
 		"  --original <out.png>    the model as its file has it\n"
 		"  --shot <out.png>        the editor's window, drawn with no display\n"
 		"  --list                  the faces, and what is wrong with each\n"
 		"  --export <c> <h> <symbol>  what satasset mesh writes\n"
+		"  --parts                 the model's own faces and points, once its decisions are applied\n"
+		"  --do <action>           changes the model, before the rest; as many as there are, in their order\n"
 		"  --frames <n>[,<n>]...   the frames of the pictures, from 0; more than one add their number to the name\n"
 		"  --show <mark>[,<mark>]...  over the window's pictures: wireframe, triangles, quads, unseen\n"
 		"  --select <face>[,<face>]...  the converted faces the window has selected\n"
@@ -91,6 +94,8 @@ namespace satmodel
 			else if(option == "--original" && right) out.original = a[0];
 			else if(option == "--shot" && right) out.shot = a[0];
 			else if(option == "--list") { out.list = true; takes = 0; right = true; }
+			else if(option == "--parts") { out.parts = true; takes = 0; right = true; }
+			else if(option == "--do" && right) out.actions.push_back(a[0]);
 			else if(option == "--export") { takes = 3; right = left >= 3; if(right) out.exported.assign(a, a + 3); }
 			else if(option == "--frames" && right) right = numbers(a[0], 65535, out.frames);
 			else if(option == "--select" && right) right = numbers(a[0], 0x7FFFFFFF, out.picked);
@@ -149,6 +154,17 @@ namespace satmodel
 			error = "no model";
 			return false;
 		}
+		return true;
+	}
+
+	bool actionsRun(const Arguments& arguments, Document& document, std::string& error)
+	{
+		for(const std::string& action : arguments.actions)
+			if(!editDo(document, action, error))
+			{
+				error = "--do " + action + ": " + error;
+				return false;
+			}
 		return true;
 	}
 
@@ -225,6 +241,26 @@ namespace satmodel
 				if(kind.twisted) std::printf(", twisted %.4f", kind.twist);
 				if(anywhere[static_cast<size_t>(f)]) std::printf(", never seen");
 				else if(here[static_cast<size_t>(f)]) std::printf(", not seen from here");
+				std::printf("\n");
+			}
+		}
+		if(arguments.parts && document.converted())
+		{
+			const MeshDoc& doc = run.decided;
+			for(int v = 0; v < doc.v_count; v++)
+			{
+				const double* p = mesh_doc_v(&doc, v, 0);
+				std::printf("point %d: %.9g %.9g %.9g", v, p[0], p[1], p[2]);
+				if(document.placeOf(v) != v) std::printf(", with %d", document.placeOf(v));
+				std::printf("\n");
+			}
+			for(int f = 0; f < doc.face_count; f++)
+			{
+				const MeshDocFace& face = doc.faces[f];
+				std::printf("face %d:", f);
+				for(int k = 0; k < face.count; k++) std::printf(" %d", face.corners[k]);
+				if(face.material >= 0) std::printf(", %s", doc.materials[face.material].name);
+				if(face.fixed) std::printf(", as decided");
 				std::printf("\n");
 			}
 		}

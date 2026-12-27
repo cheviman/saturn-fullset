@@ -22,7 +22,7 @@ set(CHEVOZ_PROGRAMS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${EMU_DIR}" emu EXCLUDE_FROM_ALL)
 
 add_library(satmodel_core STATIC
-	view.cpp sine.c draw.cpp document.cpp capture.cpp commands.cpp
+	view.cpp sine.c draw.cpp document.cpp edit.cpp capture.cpp commands.cpp
 	"${EMU_DIR}/src/machine/png.cpp"
 	${SATASSET_MODEL_SOURCES}
 	$<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
@@ -78,5 +78,8 @@ add_custom_command(OUTPUT "${FONTS_CPP}"
 	VERBATIM)
 
 add_executable(satmodel main.cpp window.cpp "${EMU_DIR}/src/app/ui_theme.cpp" "${FONTS_CPP}")
+if(MSVC)
+	target_sources(satmodel PRIVATE satmodel.manifest)
+endif()
 target_link_libraries(satmodel PRIVATE satmodel_core satmodel_imgui)
 target_include_directories(satmodel PRIVATE "${EMU_DIR}/src")

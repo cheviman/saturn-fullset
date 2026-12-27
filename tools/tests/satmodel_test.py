@@ -1,8 +1,9 @@
 """
 Name:         satmodel_test.py
 Description:  The model editor's test (#1049), with no window and no display: what it exports against satasset's own files,
-              byte for byte; the marks it puts on faces whose shape is known; its pictures and its window's, drawn to files;
-              and what it refuses. The pictures against the emulator's are sdk/tests/model_editor/model_editor.py's.
+              byte for byte; its actions, their lines in the decisions file and what satasset makes of them; the marks it
+              puts on faces whose shape is known; its pictures and its window's, drawn to files; and what it refuses. The
+              pictures against the emulator's are sdk/tests/model_editor/model_editor.py's.
 Version:      0.1.0
 Created:      27-12-2026
 Author:       Sebastian Toyos
@@ -214,6 +215,143 @@ def window(satmodel, tmp):
 	check("window: the picture at the Saturn's size is in it", ok, str(places[:3]))
 
 
+# Three by three points, the last row leaning back, and the faces between them; --parts numbers both from 0.
+GRID = """mtllib grid.mtl
+v 0 0 0
+v 10 0 0
+v 20 0 0
+v 0 10 0
+v 10 10 0
+v 20 10 0
+v 0 20 5
+v 10 20 5
+v 20 20 5
+usemtl red
+f 1 2 5
+f 1 5 4
+f 2 3 6 5
+usemtl blue
+f 4 5 8
+f 4 8 7
+f 5 6 9 8
+"""
+P = {0: "0 0 0", 1: "10 0 0", 2: "20 0 0", 3: "0 10 0", 4: "10 10 0", 5: "20 10 0", 6: "0 20 5", 7: "10 20 5", 8: "20 20 5"}
+
+
+def lines(points, *decisions):
+	return "".join(f"point {n} {P[v]}\n" for n, v in enumerate(points, 1)) + "".join(d + "\n" for d in decisions)
+
+
+# Each action, and the lines it gives a model with no decisions.
+ACTIONS = [
+	("join 0 1", lines((0, 1, 4, 3), "join 1 2 3 4")),
+	("join 1 0", lines((0, 1, 4, 3), "join 1 2 3 4")),
+	("flip 3 4", lines((3, 4, 7, 6), "flip 1 2 3 4")),
+	("apart 2 0", lines((1, 2, 5, 4, 0), "split 1 2 3 4", "keep 5 1 4")),
+	("keep 2", lines((1, 2, 5, 4), "keep 1 2 3 4")),
+	("turn 2", lines((2, 5, 4, 1), "turn 1 2 3 4")),
+	("delete 5 0", lines((4, 5, 8, 7, 0, 1), "delete 1 2 3 4", "delete 5 6 1")),
+	("color 0 to 1 2 255", lines((0, 1, 4), "color 1 2 3 to 1 2 255")),
+	("extrude 2 by 0 0 -7", lines((1, 2, 5, 4), "extrude 1 2 3 4 by 0 0 -7 as 5 6 7 8")),
+	("extrude 2 out 1.5", lines((1, 2, 5, 4), "extrude 1 2 3 4 by 0 0 1.5 as 5 6 7 8")),
+	("extrude 0 1 by 0 0 1", lines((0, 1, 4, 3), "extrude 1 2 3 by 0 0 1 as 5 6 7", "extrude 1 3 4 by 0 0 1 as 8 9 10")),
+	("move 4 7 by 1 0.5 -0.125", lines((4, 7), "move 1 to 11 10.5 -0.125", "move 2 to 11 20.5 4.875")),
+	("weld 4 7 8", lines((4, 7, 8), "weld 1 2", "weld 1 3")),
+	("weld-near 11", "weld-near 11\n"),
+	("add 1 2 3", "add 1 1 2 3\n"),
+	("face 8 7 6", lines((8, 7, 6), "face 1 2 3")),
+	('face 0 3 4 1 material "blue"', lines((0, 3, 4, 1), 'face 1 2 3 4 material "blue"')),
+	("face 0 3 4 color 9 8 7", lines((0, 3, 4), "face 1 2 3 color 9 8 7")),
+	('material "red" to 5 6 7', 'material "red" to 5 6 7\n'),
+	('material "red" as "blue"', 'material "red" as "blue"\n'),
+	("mirror x at 0", "mirror x at 0\n"),
+	("warp 2", "warp 2\n"),
+	("warp 2 for 0", lines((0, 1, 4), "warp 2 for 1 2 3")),
+]
+FIRST = "janus-model-decisions 1\n"
+
+
+def do(actions):
+	return [a for action in actions for a in ("--do", action)]
+
+
+def edits(satmodel, satasset, tmp):
+	"""Each action's lines, and what is saved converted by satasset: the bytes the editor exports."""
+	folder = tmp / "edits"
+	folder.mkdir()
+	path, decisions = folder / "grid.obj", folder / "grid.obj.decisions"
+	path.write_text(GRID)
+	(folder / "grid.mtl").write_text("newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+
+	def both(what, model, actions, options=(), file=decisions):
+		"""The editor's export after the actions, before they are saved and after, and satasset's of what was saved."""
+		file.unlink(missing_ok=True)
+		files = []
+		for name, save in (("a", []), ("b", ["save"])):
+			code, said = run(satmodel, *do(actions + save), "--export", folder / "m.c", folder / "m.h", "m", model, *options)
+			if not check(f"{what}: done", code == 0 and file.exists() == bool(save), said):
+				return None, None
+			files.append([(folder / f).read_bytes() for f in ("m.c", "m.h")])
+		code, said = run(satasset, "mesh", model, folder / "m.c", folder / "m.h", "m", *options)
+		files.append([(folder / f).read_bytes() for f in ("m.c", "m.h")])
+		check(f"{what}: satasset's bytes", code == 0 and files[0] == files[1] == files[2], said)
+		return files[2], file.read_text()
+
+	run(satasset, "mesh", path, folder / "m.c", folder / "m.h", "m", "--optimize", "none")
+	plain = [(folder / f).read_bytes() for f in ("m.c", "m.h")]
+	for action, want in ACTIONS:
+		files, text = both(action, path, [action], ("--optimize", "none"))
+		check(f"{action}: its lines", text == FIRST + want, str(text))
+		# The control: the bytes aren't a model's with nothing decided.
+		if not action.startswith(("keep", "warp", "add")):
+			check(f"{action}: changes the model", files != plain)
+
+	# Points keep their numbers from one step to the next, and each step is one to undo.
+	steps = ["join 0 1", "move 4 by 0 0 2", "extrude 0 out 3", "color 4 to 0 255 0", "mirror y at 0"]
+	files, text = both("steps", path, steps)
+	check("steps: a point has one line", text is not None and text.count("point ") == len(set(re.findall(r"^point \d+ (.*)$", text, re.M))) == 7, str(text))
+	undone, back = both("undone", path, steps + ["undo"] * 3 + ["redo"])
+	want, same = both("fewer steps", path, steps[:3])
+	check("undo and redo", undone == want and back == same)
+	# A file that is there is kept as it was written, and what is new goes after it.
+	mine = FIRST + "# mine\r\npoint 7 0 0 0   # a corner\r\nmove 7 to 0 0 1"
+	decisions.write_bytes(mine.encode())
+	run(satmodel, *do(["delete 0", "save"]), path)
+	check("a file that was there", decisions.read_bytes().decode() == mine + "\npoint 8 10 0 0\npoint 9 10 10 0\ndelete 7 8 9\n", decisions.read_bytes().decode())
+	run(satmodel, *do(["delete 0", "undo", "save"]), path)
+	check("undone, nothing is written", decisions.read_bytes().decode().count("delete") == 1)
+	code, said = run(satmodel, *do(["forget 4", "save"]), path)
+	check("a line forgotten, with one that needs it", code == 0 and "move 7" not in decisions.read_text() and "delete 7 8 9" in decisions.read_text(), said)
+	decisions.write_text(FIRST + "point 1 99 0 0\ndelete 1 2 3\npoint 4 0 0 0\n")
+	run(satmodel, *do(["forget-unfit", "save"]), path)
+	check("what doesn't fit forgotten", decisions.read_text() == FIRST + "point 4 0 0 0\n", decisions.read_text())
+
+	# What can't be done says why, and leaves the file alone.
+	decisions.unlink()
+	for action, why in (("join 0 2", "side between them"), ("join 0 5", "side between them"), ("join 0", "it takes 2 faces"), ("flip 0 0", "side between them"),
+			("delete 6", "there is no face 6"), ("delete -1", "isn't an action"), ("move 9 by 0 0 1", "there is no point 9"), ("weld 1", "2 or more points"),
+			("face 0 1", "3 or more points"), ("face 0 1 2 3 4", "three or four"), ("face 0 1 4", "there is a face with these corners"), ("turn 0", "no other corner"),
+			("weld-near 1", "no two points are that near"), ("delete 0 1 2 3 4 5", "leave no face"), ("extrude 0 by 0 0 0", "it goes nowhere"), ("undo", "nothing to undo"),
+			("redo", "nothing to redo"), ('material "gold" to 1 2 3', "no material 'gold'"), ("color 0 to 1 2 256", "isn't an action"), ("dance", "isn't an action"),
+			('face 0 1 5 material "blue', "isn't an action"), ("forget 9", "no such line"), ("forget-unfit", "every decision fits"), ("", "isn't an action")):
+		code, said = run(satmodel, "--do", action, "--do", "save", path)
+		check(f"can't be done: {action}", code == 1 and why in said and not decisions.exists(), f"{code}: {said}")
+	code, said = run(satmodel, "--do", "delete 0", path, "--no-decisions")
+	check("with --no-decisions", code == 1 and "leaves the model's decisions out" in said, said)
+	other = folder / "other.txt"
+	both("another file", path, ["delete 0"], ("--decisions", other), other)
+
+	# An animated model, whose file is its first frame's.
+	walk = folder / "walk_0.dae"
+	for file in (SAMPLES / "walker").iterdir():
+		if file.suffix in (".dae", ".png"):
+			(folder / file.name).write_bytes(file.read_bytes())
+	frames = [a for n in range(1, 8) for a in ("--frame", folder / f"walk_{n}.dae")]
+	files, text = both("animated", walk, ["delete 0", "move 5 9 by 0.5 0 0", "extrude 3 out 0.25", "apart 7", "color 1 2 to 10 200 30"], frames, folder / "walk_0.dae.decisions")
+	run(satasset, "mesh", walk, folder / "m.c", folder / "m.h", "m", *frames, "--no-decisions")
+	check("animated: control", files != [(folder / f).read_bytes() for f in ("m.c", "m.h")])
+
+
 def refusals(satmodel, tmp):
 	path = str(SAMPLES / "viewer" / "model.obj")
 	for what, command, code, words in (
@@ -241,6 +379,7 @@ def main():
 		kinds(satmodel, tmp)
 		pictures(satmodel, tmp)
 		window(satmodel, tmp)
+		edits(satmodel, satasset, tmp)
 		refusals(satmodel, tmp)
 	print("satmodel_test: " + ("all checks pass" if failures == 0 else f"{failures} checks fail"))
 	return 1 if failures else 0

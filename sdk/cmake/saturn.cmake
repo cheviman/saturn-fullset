@@ -271,6 +271,9 @@
 #   	[FIXED])                          # mesh, with VIEW: from that side alone, the faces that show, in their order and
 #   	                                  # lit, in const mesh_fixed_t <symbol>_fixed
 #
+# A mesh whose source has a <file>.decisions beside it is converted with what that says of its faces and points (#1049;
+# tools/model/README.md has the format).
+#
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and
 # the bank's colours in const uint16_t <symbol>_palette[]. tile4 and tile8 (#129) give the tiles in

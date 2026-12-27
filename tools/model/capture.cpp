@@ -20,22 +20,23 @@
 
 namespace satmodel
 {
-	Capture::Capture() : _file(std::tmpfile())
+	Capture::Capture() : _file(std::tmpfile()), _errorFile(std::tmpfile())
 	{
 		std::fflush(stdout);
 		std::fflush(stderr);
 		// With no temporary file, or no output to put back, the messages go where they went.
-		if(!this->_file) return;
+		if(!this->_file || !this->_errorFile) return;
 		this->_out = dup(fileno(stdout));
 		this->_err = dup(fileno(stderr));
 		if(this->_out >= 0) dup2(fileno(this->_file), fileno(stdout));
-		if(this->_err >= 0) dup2(fileno(this->_file), fileno(stderr));
+		if(this->_err >= 0) dup2(fileno(this->_errorFile), fileno(stderr));
 	}
 
 	Capture::~Capture()
 	{
 		this->restore();
 		if(this->_file) std::fclose(this->_file);
+		if(this->_errorFile) std::fclose(this->_errorFile);
 	}
 
 	void Capture::restore()
@@ -58,11 +59,16 @@ namespace satmodel
 	std::string Capture::text()
 	{
 		this->restore();
-		std::string text;
-		if(!this->_file) return text;
-		std::rewind(this->_file);
-		char part[4096];
-		for(size_t n; (n = std::fread(part, 1, sizeof(part), this->_file)) > 0;) text.append(part, n);
-		return text;
+		const auto all = [](std::FILE* file)
+		{
+			std::string text;
+			if(!file) return text;
+			std::rewind(file);
+			char part[4096];
+			for(size_t n; (n = std::fread(part, 1, sizeof(part), file)) > 0;) text.append(part, n);
+			return text;
+		};
+		this->_errors = all(this->_errorFile);
+		return this->_errors + all(this->_file);
 	}
 }

@@ -10,6 +10,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <numeric>
 
 #include "asset/model.h"
 #include "capture.h"
@@ -40,8 +43,20 @@ namespace satmodel
 			}
 		};
 
+		// A whole file, or nothing when it can't be read.
+		std::string fileText(const std::string& path)
+		{
+			std::string text;
+			FILE* f = std::fopen(path.c_str(), "rb");
+			if(!f) return text;
+			char part[4096];
+			for(size_t n; (n = std::fread(part, 1, sizeof(part), f)) > 0;) text.append(part, n);
+			std::fclose(f);
+			return text;
+		}
+
 		// The arguments of a run, whose strings model_run may not change but takes as main's.
-		int runWith(std::vector<std::string> arguments, const ModelRunAsk* ask, std::string& messages)
+		int runWith(std::vector<std::string> arguments, const ModelRunAsk* ask, std::string& messages, std::string* errors = nullptr)
 		{
 			std::vector<char*> argv;
 			for(std::string& a : arguments) argv.push_back(a.data());
@@ -49,6 +64,7 @@ namespace satmodel
 			Capture capture;
 			const int code = model_run(static_cast<int>(arguments.size()), argv.data(), ask);
 			messages = capture.text();
+			if(errors) *errors = capture.errors();
 			return code;
 		}
 	}
@@ -59,6 +75,16 @@ namespace satmodel
 	{
 		this->_path = model;
 		this->_options = options;
+		this->_decisionsPath = model + MESH_DECISIONS_EXTENSION;
+		this->_left = false;
+		for(size_t i = 0; i < options.size(); i++)
+		{
+			if(options[i] == "--decisions" && i + 1 < options.size()) this->_decisionsPath = options[i + 1];
+			this->_left = this->_left || options[i] == "--no-decisions";
+		}
+		this->_saved = this->_left ? "" : fileText(this->_decisionsPath);
+		this->_history.assign(1, this->_saved);
+		this->_at = 0;
 		return this->convert();
 	}
 
@@ -67,17 +93,157 @@ namespace satmodel
 		model_run_free(&this->_run);
 		std::vector<std::string> arguments = { "satasset", MODEL_FORMAT, this->_path, "-", "-", "model" };
 		arguments.insert(arguments.end(), this->_options.begin(), this->_options.end());
-		const ModelRunAsk ask = { 1, &this->_run };
-		runWith(arguments, &ask, this->_messages);
+		const ModelRunAsk ask = { 1, this->asked(), &this->_run };
+		runWith(arguments, &ask, this->_messages, &this->_errors);
 		this->classify();
+		this->places();
 		return this->isOpen();
+	}
+
+	// What satasset is asked to decide: with nothing decided and no file, no more than the first line.
+	const char* Document::asked() const
+	{
+		return this->_left ? nullptr : this->decisions().empty() ? MESH_DECISIONS_FIRST : this->decisions().c_str();
+	}
+
+	bool Document::take(const std::string& text, int from, std::string& error)
+	{
+		const std::string before = this->decisions();
+		const size_t at = this->_at;
+		const std::vector<std::string> history = this->_history;
+		this->_history.resize(at + 1);
+		this->_history.push_back(text);
+		this->_at++;
+		this->convert();
+		error.clear();
+		if(!this->converted())
+		{
+			// The reason is the last thing satasset complained of.
+			error = this->_errors.substr(0, this->_errors.find_last_not_of('\n') + 1);
+			error = error.substr(error.find_last_of('\n') + 1);
+			if(error.empty()) error = "the model can't be converted with it";
+		}
+		const MeshDecisions& decided = this->_run.decisions;
+		for(int i = 0; error.empty() && i < decided.count; i++)
+			if(decided.items[i].line >= from && !decided.items[i].fits) error = decided.items[i].why;
+		if(error.empty()) return true;
+		this->_history = history;
+		this->_at = at;
+		this->convert();
+		return false;
+	}
+
+	bool Document::decide(const std::string& lines, std::string& error)
+	{
+		if(this->_left)
+		{
+			error = "--no-decisions leaves the model's decisions out";
+			return false;
+		}
+		if(!this->converted())
+		{
+			error = "there is no converted model";
+			return false;
+		}
+		std::string text = this->decisions().empty() ? MESH_DECISIONS_FIRST : this->decisions();
+		if(text.back() != '\n') text += '\n';
+		const int from = static_cast<int>(std::count(text.begin(), text.end(), '\n')) + 1;
+		return this->take(text + lines, from, error);
+	}
+
+	bool Document::forget(const std::vector<int>& lines, std::string& error)
+	{
+		std::string text;
+		const std::string& now = this->decisions();
+		int number = 1;
+		for(size_t at = 0; at < now.size(); number++)
+		{
+			const size_t end = std::min(now.find('\n', at), now.size() - 1) + 1;
+			// The first line is what the file is.
+			if(number == 1 || std::find(lines.begin(), lines.end(), number) == lines.end()) text += now.substr(at, end - at);
+			at = end;
+		}
+		if(text == now)
+		{
+			error = "there is no such line";
+			return false;
+		}
+		// What was decided over them may not fit any more: that is said in the list, as when the model changes.
+		return this->take(text, number, error);
+	}
+
+	bool Document::undo()
+	{
+		if(!this->canUndo()) return false;
+		this->_at--;
+		this->convert();
+		return true;
+	}
+
+	bool Document::redo()
+	{
+		if(!this->canRedo()) return false;
+		this->_at++;
+		this->convert();
+		return true;
+	}
+
+	bool Document::save(std::string& error)
+	{
+		if(!this->changed()) return true;
+		const std::string& text = this->decisions();
+		FILE* f = std::fopen(this->_decisionsPath.c_str(), "wb");
+		bool written = f && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+		if(f) written = std::fclose(f) == 0 && written;
+		if(!written)
+		{
+			error = this->_decisionsPath + " can't be written";
+			return false;
+		}
+		this->_saved = text;
+		return true;
+	}
+
+	void Document::places()
+	{
+		const MeshDoc& doc = this->_run.decided;
+		const size_t count = this->_run.decided_done ? static_cast<size_t>(doc.v_count) : 0;
+		this->_placeOf.resize(count);
+		std::iota(this->_placeOf.begin(), this->_placeOf.end(), 0);
+		if(count == 0) return;
+		// Sorted by all their frames, the ones together are beside each other; a decision's number joins them too.
+		const size_t size = static_cast<size_t>(doc.frames) * 3;
+		const auto compare = [&](int a, int b)
+		{
+			const double* p = mesh_doc_v(&doc, a, 0);
+			const double* q = mesh_doc_v(&doc, b, 0);
+			for(size_t i = 0; i < size; i++)
+				if(p[i] != q[i]) return p[i] < q[i] ? -1 : 1;
+			return 0;
+		};
+		std::vector<int> order(this->_placeOf);
+		std::sort(order.begin(), order.end(), [&](int a, int b) { const int c = compare(a, b); return c != 0 ? c < 0 : a < b; });
+		for(size_t i = 1; i < count; i++)
+			if(compare(order[i - 1], order[i]) == 0)
+				this->_placeOf[static_cast<size_t>(order[i])] = this->_placeOf[static_cast<size_t>(order[i - 1])];
+		std::vector<int> named(count, -1);
+		for(size_t v = 0; v < count; v++)
+		{
+			const int set = this->_run.decisions.places ? this->_run.decisions.places[v] : -1;
+			if(set < 0) continue;
+			if(static_cast<size_t>(set) >= named.size()) named.resize(static_cast<size_t>(set) + 1, -1);
+			int& first = named[static_cast<size_t>(set)];
+			if(first < 0) first = this->_placeOf[v];
+			else this->_placeOf[v] = first;
+		}
 	}
 
 	bool Document::exportTo(const std::string& c, const std::string& h, const std::string& symbol, std::string& messages) const
 	{
 		std::vector<std::string> arguments = { "satasset", MODEL_FORMAT, this->_path, c, h, symbol };
 		arguments.insert(arguments.end(), this->_options.begin(), this->_options.end());
-		return runWith(arguments, nullptr, messages) == 0;
+		const ModelRunAsk ask = { 0, this->asked(), nullptr };
+		return runWith(arguments, &ask, messages) == 0;
 	}
 
 	std::string Document::symbol() const

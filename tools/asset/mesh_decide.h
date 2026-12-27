@@ -51,6 +51,8 @@ typedef struct {
 	int unfit;            // how many weren't applied
 	MeshDecisionPoint *points;
 	int point_count, point_cap;
+	int *places;          // of each vertex of the decided model, the place it is of, -1 for one no number names
+	int place_count;
 	double warp;          // the file's own --warp, less than 0 for none
 } MeshDecisions;
 
@@ -63,6 +65,9 @@ void mesh_decisions_free(MeshDecisions *decisions);
 
 // Applies them to doc one after another, and leaves what came of each in decisions.
 void mesh_decisions_apply(MeshDecisions *decisions, MeshDoc *doc);
+
+// The <which> a point's line needs for vertex of doc, as it is after the decisions: 0 when its place needs none.
+int mesh_decisions_which(const MeshDoc *doc, int vertex);
 
 #ifdef __cplusplus
 }

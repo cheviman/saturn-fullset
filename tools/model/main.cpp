@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "commands.h"
+#include "edit.h"
 #include "window.h"
 
 int main(int argc, char** argv)
@@ -17,7 +18,7 @@ int main(int argc, char** argv)
 	std::string error;
 	if(!satmodel::argumentsRead(argc, argv, arguments, error))
 	{
-		std::fprintf(stderr, "satmodel: %s\n%s", error.c_str(), satmodel::USAGE);
+		std::fprintf(stderr, "satmodel: %s\n%s%s", error.c_str(), satmodel::USAGE, satmodel::EDIT_WORDS);
 		return 2;
 	}
 	satmodel::Document document;
@@ -25,8 +26,19 @@ int main(int argc, char** argv)
 	if(!arguments.model.empty())
 	{
 		const bool open = document.open(arguments.model, arguments.options);
+		if(!open && !window)
+		{
+			std::fputs(document.messages().c_str(), stderr);
+			return 1;
+		}
+		const bool done = satmodel::actionsRun(arguments, document, error);
 		std::fputs(document.messages().c_str(), document.converted() ? stdout : stderr);
-		if(!open && !window) return 1;
+		if(!done)
+		{
+			std::fflush(stdout);
+			std::fprintf(stderr, "satmodel: %s\n", error.c_str());
+			return 1;
+		}
 	}
 	if(window) return satmodel::windowRun(arguments, document);
 	const int code = satmodel::commandsRun(arguments, document);

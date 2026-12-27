@@ -315,6 +315,44 @@ together(const MeshDoc *doc, int a, int b, double most2)
 	return 1;
 }
 
+// The square of how far apart vertices of one place are, under NEAR_PARTS: an exporter writes one place's alike.
+static double
+same2_of(double box)
+{
+	double near = box * NEAR_PARTS;
+	return near * near * 1e-4;
+}
+
+// The vertices that are where first is in the first frame, into groups that stay together in every one: the first vertex
+// of the group number which, from 1, or of vertex's when that isn't -1, with the number in *groups; else how many there
+// are in *groups. -1 when there isn't that one.
+static int
+group_find(const MeshDoc *doc, int first, int which, int vertex, double same2, int *groups)
+{
+	const double *there = mesh_doc_v(doc, first, 0);
+	int chosen = -1, count = 0;
+	for (int v = 0; v < doc->v_count; v++) {
+		if (distance2(mesh_doc_v(doc, v, 0), there) > same2) {
+			continue;
+		}
+		int seen = 0;
+		for (int u = 0; u < v && !seen; u++) {
+			seen = distance2(mesh_doc_v(doc, u, 0), there) <= same2 && together(doc, u, v, same2);
+		}
+		if (seen) {
+			continue;
+		}
+		count++;
+		if (vertex >= 0 && together(doc, v, vertex, same2)) {
+			*groups = count;
+			return v;
+		}
+		chosen = count == which ? v : chosen;
+	}
+	*groups = count;
+	return chosen;
+}
+
 // A face whose corners are at the places, going round the same way: its number, and in *turn which of its corners is the
 // first place. -1 when there is none.
 static int
@@ -503,7 +541,7 @@ decide_point(State *s, Line *line)
 		return unfit(s, "point %d has a line already", number);
 	}
 	// The nearest vertex, and the ones that are with it; which counts those that part from it in another frame.
-	double near2 = s->box * NEAR_PARTS * (s->box * NEAR_PARTS), best = near2;
+	double best = s->box * NEAR_PARTS * (s->box * NEAR_PARTS);
 	int first = -1;
 	for (int v = 0; v < doc->v_count; v++) {
 		double d = distance2(mesh_doc_v(doc, v, 0), at);
@@ -516,34 +554,16 @@ decide_point(State *s, Line *line)
 		point_name(s, number, -1);
 		return unfit(s, "no point of the model is there");
 	}
-	double same2 = near2 * 1e-4;
-	double there[AXES];
-	memcpy(there, mesh_doc_v(doc, first, 0), sizeof(there));
-	int groups = 0, chosen = -1;
-	for (int v = 0; v < doc->v_count; v++) {
-		if (distance2(mesh_doc_v(doc, v, 0), there) > same2) {
-			continue;
-		}
-		int seen = 0;
-		for (int u = 0; u < v && !seen; u++) {
-			seen = distance2(mesh_doc_v(doc, u, 0), there) <= same2 && together(doc, u, v, same2);
-		}
-		if (!seen) {
-			groups++;
-			chosen = groups == (which > 0 ? which : 1) ? v : chosen;
-		}
-	}
+	double same2 = same2_of(s->box);
+	int groups, chosen = group_find(doc, first, which > 0 ? which : 1, -1, same2, &groups);
 	if (chosen < 0 || (which == 0 && groups > 1)) {
 		point_name(s, number, -1);
 		return unfit(s, "%d points are there in the first frame and part in others: a last number says which, 1 to %d", groups, groups);
 	}
-	int set = s->set[chosen];
-	if (set < 0) {
-		set = s->sets++;
-		for (int v = 0; v < doc->v_count; v++) {
-			if (s->set[v] < 0 && together(doc, chosen, v, same2)) {
-				s->set[v] = set;
-			}
+	int set = s->set[chosen] >= 0 ? s->set[chosen] : s->sets++;
+	for (int v = 0; v < doc->v_count; v++) {
+		if (s->set[v] < 0 && together(doc, chosen, v, same2)) {
+			s->set[v] = set;
 		}
 	}
 	point_name(s, number, chosen);
@@ -1315,14 +1335,10 @@ kind_of_line(Line *line)
 	return NULL;
 }
 
-// The state a line is applied in; doc empty to only read it.
-static void
-state_init(State *s, MeshDecisions *decisions, MeshDoc *doc)
+// The size of a model: its box's diagonal, in the first frame.
+static double
+box_of(const MeshDoc *doc)
 {
-	memset(s, 0, sizeof(*s));
-	s->decisions = decisions;
-	s->doc = doc;
-	s->materials = doc->material_count;
 	double low[AXES] = { 0.0, 0.0, 0.0 }, high[AXES] = { 0.0, 0.0, 0.0 };
 	for (int v = 0; v < doc->v_count; v++) {
 		const double *p = mesh_doc_v(doc, v, 0);
@@ -1331,7 +1347,18 @@ state_init(State *s, MeshDecisions *decisions, MeshDoc *doc)
 			high[k] = v == 0 || p[k] > high[k] ? p[k] : high[k];
 		}
 	}
-	s->box = sqrt(distance2(low, high));
+	return sqrt(distance2(low, high));
+}
+
+// The state a line is applied in; doc empty to only read it.
+static void
+state_init(State *s, MeshDecisions *decisions, MeshDoc *doc)
+{
+	memset(s, 0, sizeof(*s));
+	s->decisions = decisions;
+	s->doc = doc;
+	s->materials = doc->material_count;
+	s->box = box_of(doc);
 	sets_room(s);
 }
 
@@ -1471,6 +1498,7 @@ mesh_decisions_free(MeshDecisions *decisions)
 	}
 	free(decisions->items);
 	free(decisions->points);
+	free(decisions->places);
 	memset(decisions, 0, sizeof(*decisions));
 	decisions->warp = -1.0;
 }
@@ -1491,5 +1519,17 @@ mesh_decisions_apply(MeshDecisions *decisions, MeshDoc *doc)
 		item->fits = line_apply(&s, &line, item->text, item->line, item->why, &kind) == 0;
 		decisions->unfit += !item->fits;
 	}
-	free(s.set);
+	free(decisions->places);
+	decisions->places = s.set;
+	decisions->place_count = doc->v_count;
+}
+
+int
+mesh_decisions_which(const MeshDoc *doc, int vertex)
+{
+	double same2 = same2_of(box_of(doc));
+	int all, which;
+	(void)group_find(doc, vertex, 1, -1, same2, &all);
+	(void)group_find(doc, vertex, 0, vertex, same2, &which);
+	return all > 1 ? which : 0;
 }

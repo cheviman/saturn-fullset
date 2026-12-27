@@ -3,9 +3,10 @@
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
 #               saturn_add_model_cost(): a disc that measures a model (#1048)
-# Version:      0.11.0
+# Version:      0.12.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     26-12-2026 (0.11.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048);
+# Modified:     27-12-2026 (0.12.0: a mesh converted again when its decisions appear, #1049);
+#               26-12-2026 (0.11.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048);
 #               26-12-2026 (0.10.0: a mesh animated by its points, FRAMES, ANIMATION, ANIMATION_FRAMES, FRAME_BITS and FRAME_NORMALS, #1047);
 #               24-12-2026 (0.9.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015);
 #               24-12-2026 (0.8.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704);
@@ -162,6 +163,13 @@ macro(_saturn_asset_options who)
 	endif()
 	if(arg_FIXED)
 		list(APPEND _options --fixed)
+	endif()
+	# The model's decisions (#1049), which satasset finds by itself: here for the build to convert again when they first
+	# appear, or go. The name's own brackets aren't a pattern.
+	if(arg_FORMAT STREQUAL "mesh")
+		string(REGEX REPLACE "([][*?])" "[\\1]" _decisions "${_src}.decisions")
+		file(GLOB _decisions CONFIGURE_DEPENDS "${_decisions}")
+		list(APPEND _mesh_files ${_decisions})
 	endif()
 	# DEFINED: an animation can be called "0" or "off".
 	foreach(_option IN ITEMS ANIMATION ANIMATION_FRAMES FRAME_BITS FRAME_NORMALS)

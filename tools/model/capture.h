@@ -13,7 +13,7 @@
 
 namespace satmodel
 {
-	// From its construction to text(), the program's standard output and error go to a temporary file.
+	// From its construction to text(), the program's standard output and error go to temporary files.
 	class Capture
 	{
 	public:
@@ -21,11 +21,14 @@ namespace satmodel
 		~Capture();
 		Capture(const Capture&) = delete;
 		Capture& operator=(const Capture&) = delete;
-		std::string text();
+		std::string text();                      // the errors, and then the rest
+		const std::string& errors() const { return this->_errors; }     // after text()
 
 	private:
 		void restore();
 		std::FILE* _file = nullptr;
+		std::FILE* _errorFile = nullptr;
+		std::string _errors;
 		int _out = -1, _err = -1;
 	};
 }

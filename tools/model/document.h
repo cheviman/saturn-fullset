@@ -37,8 +37,26 @@ namespace satmodel
 		// Reads and converts a model with options as satasset mesh takes them after the symbol. False when it can't be read;
 		// messages() says why. A model that is read and can't be converted is open all the same, with its faces marked.
 		bool open(const std::string& model, const std::vector<std::string>& options);
-		// Converts it again, from its files.
+		// Converts it again, from its files and the decisions as they are here.
 		bool convert();
+
+		// The model's decisions (mesh_decide.h), as the text that goes into their file, <model>.decisions or --decisions'.
+		// They are the file's until something is decided here, and the file isn't written but by save.
+		const std::string& decisions() const { return this->_history.empty() ? this->_none : this->_history[this->_at]; }
+		const std::string& decisionsPath() const { return this->_decisionsPath; }
+		// Decides more, a line or some of the file's, and converts the model. False, with why, when one of them has no place in
+		// the model or it can't be converted with them: all is then as it was.
+		bool decide(const std::string& lines, std::string& error);
+		// Takes the file's lines out, by their numbers.
+		bool forget(const std::vector<int>& lines, std::string& error);
+		bool canUndo() const { return this->_at > 0; }
+		bool canRedo() const { return this->_at + 1 < this->_history.size(); }
+		bool undo();
+		bool redo();
+		bool changed() const { return this->decisions() != this->_saved; }
+		bool save(std::string& error);
+		// The vertex of the decided model that stands for the place of one: the same for all that are together in every frame.
+		int placeOf(int vertex) const { return this->_placeOf[static_cast<size_t>(vertex)]; }
 
 		const std::string& path() const { return this->_path; }
 		const std::vector<std::string>& options() const { return this->_options; }
@@ -59,10 +77,17 @@ namespace satmodel
 
 	private:
 		void classify();
-		std::string _path;
+		void places();
+		const char* asked() const;
+		bool take(const std::string& text, int from, std::string& error);
+		std::string _path, _decisionsPath, _saved, _none;
+		std::vector<std::string> _history;       // the decisions' text after each step; _at is the one there is
+		size_t _at = 0;
+		bool _left = false;                      // --no-decisions
+		std::vector<int> _placeOf;
 		std::vector<std::string> _options;
 		ModelRun _run{};
-		std::string _messages;
+		std::string _messages, _errors;
 		std::vector<FaceKind> _kinds;
 	};
 }

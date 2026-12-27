@@ -75,7 +75,7 @@ file has them, from any of them.
 
 | Decision | What it does |
 | --- | --- |
-| `point <n> <x> <y> <z> [<which>]` | Names a point by its place in the model's file, in its first frame, to a hundred-thousandth of the model's size. Where several points are together in that frame and part in another, `<which>` says which of them, from 1. |
+| `point <n> <x> <y> <z> [<which>]` | Names a point by where it is once the lines before are applied, in the first frame, to a hundred-thousandth of the model's size. Where several points are together in that frame and part in another, `<which>` says which of them, from 1. |
 | `add <n> <x> <y> <z>` | A new point, in the same place in every frame. |
 | `move <n> to <x> <y> <z>` | Moves a point. In an animated model the place is the first frame's, and it moves as much in the others. |
 | `weld <n> <m>...` | The points after the first go to where it is, and are one with it. Faces left with no area go. |
