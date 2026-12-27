@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.10.0
+Version:      0.10.1
 Created:      13-12-2026
-Modified:     27-12-2026 (0.10.0: --boot-rom, the frame checks, pong's recording among them, and its moved control on
+Modified:     27-12-2026 (0.10.1: cd_settings.py, cheviman/saturn-fullset#1107);
+              27-12-2026 (0.10.0: --boot-rom, the frame checks, pong's recording among them, and its moved control on
               chevoz's own boot ROM, with no console BIOS, cheviman/saturn-chevoz#335 and #261);
               27-12-2026 (0.9.5: notices.py, #1095);
               27-12-2026 (0.9.4: host_cmake.py, #1098);
@@ -294,6 +295,7 @@ def checks(args):
 			[PY, "sdk/tests/sgl_system.py", f"{B}/sdk", "--control", "word"] + emu,
 			judge=lambda code, out: code == 1 and "FAIL 1 parts" in out and "CMDXA" in out,
 			needs_bios=True),
+		Check("cd_settings (#1107)", [PY, "sdk/tests/cd_settings.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("sgl_events (#16)", [PY, "sdk/tests/sgl_events.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("sgl_math (#256)", [PY, "sdk/tests/sgl_math.py", f"{B}/sdk"] + emu,
 			judge=lambda code, out: code == 1 and "FAIL 7 of 30" in out and

@@ -53,7 +53,7 @@ cd_block_init(void)
 
     _disc_mark++;
 
-    /* Wait for ESEL */
+    /* Wait for CMOK */
     while ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & CMOK) == 0) {
     }
 
@@ -71,10 +71,6 @@ cd_block_init(void)
 
     if ((ret = cd_block_cmd_selector_reset(0xFC, 0)) != 0) {
         return ret;
-    }
-
-    /* Wait for ESEL */
-    while ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & ESEL) == 0) {
     }
 
     _initialized = true;
