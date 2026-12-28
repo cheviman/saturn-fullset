@@ -14,8 +14,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 ### Added
 
 - **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
-  with the data shared, so three cars run the same engine loop at three pitches. On the native three such streams arrive in
-  time at 44.1 kHz each, and not at 88.2.
+  with the data shared, so three cars run the same engine loop at three pitches. The driver copies a long sample into its ring
+  some five times faster (#1136): on the native three such streams arrive in time at 88.2 kHz each, and not at 176.4. The
+  driver is 350 bytes longer, so a program's samples start that much higher in sound RAM.
 - **A console's frame as a picture** (#1090): over the PC link, `janus run --mcp --port`'s `screenshot` gives a PNG composed on
   the PC, the program standing in `pc_link_poll()` meanwhile. The back screen and NBG3 in cells of 16 colors, as
   `samples/pc_link` and dbgio's text; any other mode, sprites among them, is refused by name.

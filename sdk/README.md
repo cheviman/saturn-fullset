@@ -2618,7 +2618,9 @@ slot over the ring, copying the sample into each half of it the slot has left. A
 sample's end, as a short sample's. A long sample plays on one slot at a time: playing it on another stops it on the
 first. `scsp_sound_sample_ring_take()` gives it one more ring, and the same data plays on one more slot (#1130); only the ring
 is taken from sound RAM. [`tests/sound_rings.py`](tests/sound_rings.py) plays one on three slots at three pitches, with one
-ring as its control, and measures the 68000's margin: on the native three streams arrive at 44.1 kHz each and not at 88.2.
+ring as its control, and measures the 68000's margin: on the native three streams arrive at 88.2 kHz each and not at 176.4.
+[`tests/sound_copy.py`](tests/sound_copy.py) checks the driver's copy (#1136): its loops in the built driver, by the 68000's
+clock tables, and its bytes on the 68000 at every alignment.
 
 The check, [`tests/sound_stream`](tests/sound_stream), native only: five discs from one program, a 16-bit sample of
 100,000 samples in one pass, an 8-bit one of 150,000 looped, both at once, and two controls (the first 65,536

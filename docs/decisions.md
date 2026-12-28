@@ -18056,9 +18056,11 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   after `vdp1_sync_wait()` never waits there. In a handler or a callback that shuts VBLANK-OUT out it asserts: the wait would
   never end.
 - **A long sample's second slot is a second ring, taken by a call** (#1130), not taken by itself at the play: a play that runs
-  out of sound RAM in the middle of a race has nobody to tell. The driver doesn't change. On the native a refill with three
-  streams at 44.1 kHz ends 82 ms into a block of 93. `//?` The console's margin isn't measured. The copy takes some 52 clocks a
-  sample where its comment says 22 (#1136).
+  out of sound RAM in the middle of a race has nobody to tell. The driver doesn't change. `//?` The console's margin isn't measured.
+- **The driver's copy of a long sample is asm, eight `move.l` and a `dbf`** (#1136): GCC made its C loop seven or eight
+  instructions, 56 clocks a 16-bit sample by M68000UM's tables, and this is 10.6; a `movem` would cost about the same. On the
+  native a refill with three streams at 44.1 kHz ends 30 ms into a block of 93, where it ended at 82. A check reads the loops
+  in the built driver, since a comment didn't hold the compiler to it.
 - **janus composes a console's frame itself, and only the modes `samples/pc_link` uses** (#1090): saturn-chevoz's compositor is
   GPL, where janus is MIT, and it is a part of the whole machine. Every other mode is refused by name, since a wrong picture
   given as good is worse than none. The program is held in `pc_link_poll()` while it is read; `//?` what its interrupts, the
