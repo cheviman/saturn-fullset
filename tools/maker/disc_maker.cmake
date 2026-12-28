@@ -2,8 +2,9 @@
 # Description:  A game's disc maker (#1099), the program the player runs to finish the game's disc with files of their
 #               own, for a project built with the PC's compiler. It is one program on each system, so its sources are
 #               compiled into it.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      27-12-2026
+# Modified:     28-12-2026 (0.1.1: on Windows the maker takes paths outside the ANSI code page, #1094)
 # Author:       Sebastian Toyos
 #
 #   find_package(Janus REQUIRED COMPONENTS disc)
@@ -160,6 +161,18 @@ function(disc_maker_add target)
 		set_target_properties(${target} PROPERTIES OUTPUT_NAME "${arg_NAME}")
 	else()
 		set(arg_NAME "${target}")
+	endif()
+	# A player's folder may be named in letters outside their Windows' ANSI code page: with this manifest the program's
+	# code page is UTF-8, so argv, fopen and the runs' command lines hold any name (Windows 10 1903 on, #1094).
+	if(WIN32)
+		set(manifest "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../utf8.manifest")
+		if(MSVC)
+			target_sources(${target} PRIVATE "${manifest}")
+		else()
+			# Resource 1 of type 24 (RT_MANIFEST) is the process's manifest.
+			file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${target}_manifest.rc" CONTENT "1 24 \"${manifest}\"\n" @ONLY)
+			target_sources(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/${target}_manifest.rc")
+		endif()
 	endif()
 	# (a program with no name, version or author is what an antivirus takes for a trojan: #1036)
 	if(WIN32 AND arg_VERSION)

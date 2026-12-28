@@ -17,6 +17,8 @@
 #define MAKER_WORK_PATH_SIZE (DISC_MAKER_PATH_SIZE + 160)
 /* The first argument of the maker's own runs, one for each of the disc's files. */
 #define MAKER_WRITE_OPTION "--write"
+/* The maker's process number, in its runs' environment: a run whose parent isn't it any more was left behind. */
+#define MAKER_PARENT_VARIABLE "DISC_MAKER_PARENT"
 /* The first option of a line of the list whose file is one of the player's as it is. */
 #define MAKER_COPY "copy"
 

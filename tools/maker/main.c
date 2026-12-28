@@ -1,8 +1,9 @@
 /**
  *    Name:         main.c
  *    Description:  A game's disc maker (#1099): the program a player runs to make the game's disc on their computer.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.1.1: a run whose maker is gone before it starts ends too, #1102)
  *    Author:       Sebastian Toyos
  *
  *    From OutRunners Saturn's maker (ports/saturn/maker/main.c), whose author gives it here under this repository's MIT
@@ -17,15 +18,18 @@
 #include "maker.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #ifdef __linux__
 #include <signal.h>
 #include <sys/prctl.h>
 #elif defined(__APPLE__)
 #include <pthread.h>
 #include <sys/event.h>
-#include <unistd.h>
 #endif
 
 static int waits;    /* started without options (a double click, a file dropped on it): it waits for Enter */
@@ -82,6 +86,17 @@ static int write_file(int argc, char **argv)
 	if (pthread_create(&watch, NULL, end_with_maker, NULL) == 0)
 		pthread_detach(watch);
 #endif
+#ifndef _WIN32
+	/* The maker may have been stopped before the lines above: nothing would tell of it then. (Without the variable the
+	   game's own build started this one.) */
+	const char *const parent = getenv(MAKER_PARENT_VARIABLE);
+
+	if (parent && strtol(parent, NULL, 10) != (long)getppid())
+	{
+		fprintf(stderr, "the disc maker that started this run is gone\n");
+		return 1;
+	}
+#endif
 	if (argc == 5 && strcmp(argv[2], MAKER_COPY) == 0)
 	{
 		if (maker_copy_file(argv[3], argv[4]))
@@ -129,6 +144,11 @@ int main(int argc, char **argv)
 
 	if (argc > 1 && strcmp(argv[1], MAKER_WRITE_OPTION) == 0)
 		return write_file(argc, argv);
+#ifndef _WIN32
+	/* (here, while the program has one thread: the window's work runs in another) */
+	snprintf(next, sizeof(next), "%ld", (long)getpid());
+	setenv(MAKER_PARENT_VARIABLE, next, 1);
+#endif
 	waits = 1;
 	maker_own_folder(here, sizeof(here));
 #ifdef DISC_MAKER_WINDOW

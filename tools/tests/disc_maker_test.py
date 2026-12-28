@@ -240,6 +240,7 @@ def refused(place, what, words, before, **more):
 def cut(place, before, mark):
 	"""The maker stopped in the middle of its runs, as by its window's X in the task manager"""
 	out = place.folder / "TestGame.making" / "out"
+	mark.unlink(missing_ok=True)
 	process = subprocess.Popen([str(place.maker), "--out", str(place.folder)], env=place.env(SLOW=SLOW, MARK=mark),
 		stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 	limit = time.time() + 30
@@ -253,6 +254,15 @@ def cut(place, before, mark):
 	check(not mark.exists(), "cut in the middle: its runs ended with it", mark.read_text() if mark.exists() else "")
 	r = place.run()
 	check(r.returncode == 0 and not place.left(), "the next run cleans what was left", r.stdout + r.stderr)
+	if os.name != "nt":
+		# (a run that starts once its maker is gone: by chance the kill above leaves one, here its parent is another)
+		out = mark.with_name("orphan.bin")
+		for parent, code in ((os.getpid(), 0), (os.getpid() + 1, 1)):
+			out.unlink(missing_ok=True)
+			r = subprocess.run([str(place.maker), "--write", "copy", str(place.maker), str(out)], stdin=subprocess.DEVNULL,
+				env={**place.env(), "DISC_MAKER_PARENT": str(parent)}, capture_output=True, text=True, errors="replace")
+			check(r.returncode == code and out.exists() == (code == 0),
+				"a run " + ("of its own maker writes" if code == 0 else "whose maker is gone writes nothing"), r.stderr)
 
 
 def prepare_runs(maker, game, work):
@@ -380,8 +390,8 @@ def old_layout(place, first, kit):
 
 def zip_files(maker, game, work):
 	"""The disc from .zip files, and then every refusal: each starts from that disc and must leave it"""
-	# (a folder with a space and a letter past ASCII in its name, as a player's)
-	zips = Place(work / "Juego se\u00f1al", maker, game)
+	# (a folder with a space, a letter past ASCII and some no one ANSI code page has with it, as a player's, #1094)
+	zips = Place(work / "Juego se\u00f1al \u30bb\u30fc\u30d6", maker, game)
 	r = zips.run()
 	check(r.returncode == 0, "from .zip files: made", r.stdout + r.stderr)
 	first = same_disc("from .zip files", zips, game.disc())

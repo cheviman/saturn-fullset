@@ -296,3 +296,4 @@ install(FILES
 	maker/letters.h maker/folder_dialog.c maker/folder_dialog.h maker/font.bmp maker/version.rc.in
 	maker/pack_disc_maker.py maker/README.md maker/README.player.txt
 	DESTINATION share/janus/maker)
+install(FILES utf8.manifest DESTINATION share/janus)
