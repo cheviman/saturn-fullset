@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.18.0
+ *    Version:      0.19.0
  *    Created:      21-11-2026
- *    Modified:     28-12-2026 (0.18.0: the pictures' sizes, for the decision picture, #1083)
+ *    Modified:     28-12-2026 (0.19.0: with --optimize none a model with decisions numbers its points as without, #1133)
+ *                  28-12-2026 (0.18.0: the pictures' sizes, for the decision picture, #1083)
  *                  27-12-2026 (0.17.0: a sheet of pictures, --sheet, #1051)
  *                  27-12-2026 (0.16.0: what a model costs, --costs, --max-faces and --max-ms, #1050)
  *                  27-12-2026 (0.15.0: the decisions beside the model, --decisions and --no-decisions, #1049)
@@ -1138,15 +1139,24 @@ textures_later(const Model *m)
 	return m->preview || m->decided;
 }
 
-// Whether any face is: then the points and characters are numbered at the end, once the faces are what they will be.
+// Whether --optimize or --optimize-material lets any face be changed. Then the points are numbered again once the faces are
+// what they will be; otherwise they keep the file's order, though a character's turn takes a face's corners round another way.
 static int
-optimizes(const Model *m)
+changes_asked(const Model *m)
 {
-	int any = m->optimize > MESH_OPT_NONE || textures_later(m);
+	int any = m->optimize > MESH_OPT_NONE;
 	for (int i = 0; i < m->optimize_materials.count; i++) {
 		any = any || m->optimize_materials.items[i].value > MESH_OPT_NONE;
 	}
 	return any;
+}
+
+// Whether the faces go through mesh_optimize, which gives them their characters: when they may be changed, and when the
+// pictures wait for faces that are only known then (#1133: that alone numbers no point anew).
+static int
+optimizes(const Model *m)
+{
+	return textures_later(m) || changes_asked(m);
 }
 
 // A face's fields from its corners' count and its material: a polygon in its colour, or, when its material has a picture,
@@ -2451,7 +2461,9 @@ mesh_optimize(Model *m, const char *path)
 		printf("satasset: %s: %d VDP1 commands from %d faces: %d pairs of triangles, %d faces merged into others\n",
 			path, count, m->face_count, pairs, merged);
 		m->face_count = count;
-		points_renumber(m);
+		if (changes_asked(m)) {
+			points_renumber(m);
+		}
 	}
 	free(positions);
 	free(normals);
@@ -5293,7 +5305,8 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	int32_t *polygon_normals = NULL;
 	int32_t bound[4] = { 0, 0, 0, 0 };
 	if (!failed && m.frame_count > 0) {
-		if (!optimizes(&m)) {
+		// (an animated model's points are numbered by its faces as they end, decided or not)
+		if (!changes_asked(&m)) {
 			points_renumber(&m);
 		}
 		failed = frames_pack(&m, frame_paths, frame_files);
