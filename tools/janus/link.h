@@ -2,9 +2,9 @@
  *    Name:         link.h
  *    Description:  The PC's side of docs/pc-link.md over port.h's line, for janus reload (#28), janus log (#1080) and the
  *                  MCP's console target (#900)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: 45H, #1090), 27-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -23,6 +23,8 @@
 #define LINK_ASSET 0x42
 #define LINK_LOG 0x43
 #define LINK_DEBUG 0x44
+#define LINK_PICTURE 0x45
+#define LINK_PICTURE 0x45
 #define LINK_VERSION 1
 #define LINK_ANSWER_MAX 255
 

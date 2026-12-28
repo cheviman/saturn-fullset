@@ -3,9 +3,9 @@
  *    Description:  The SDK's frame check, once (#658): a frame against expected.json, the whole frame against a
  *                  reference PNG (its pixels of alpha 0 left undecided, #120) and/or named regions, in 5 bits a
  *                  channel. janus check and sdk/tests/framecheck.py (through janus framecheck) both judge with it.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      12-12-2026
- *    Modified:     24-12-2026 (0.3.0: a count of frames from the program's start, #1017), 24-12-2026 (0.2.0: fc_expected_picture, #690), 17-12-2026 (0.1.1: fc_load_expected_json and fc_load_png, #860), 12-12-2026
+ *    Modified:     28-12-2026 (0.4.0: fc_encode_png, #1090), 24-12-2026 (0.3.0: a count of frames from the program's start, #1017), 24-12-2026 (0.2.0: fc_expected_picture, #690), 17-12-2026 (0.1.1: fc_load_expected_json and fc_load_png, #860), 12-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -79,6 +79,9 @@ void fc_free_lines(fc_lines *l);
 
 /* A PNG read as 8-bit RGBA (stb_image; a picture without alpha takes 255). 0, or -1 with err. */
 int fc_read_png(const char *path, int *w, int *h, unsigned char **rgba, char *err, size_t errlen);
+
+/* The same PNG fc_write_png writes, in memory: malloc'd, its bytes in *size; NULL with no memory (#1090). */
+unsigned char *fc_encode_png(int w, int h, const unsigned char *rgba, size_t *size);
 
 /* An 8-bit RGBA PNG (colour type 6), its rows stored in deflate's uncompressed blocks. 0, or -1. */
 int fc_write_png(const char *path, int w, int h, const unsigned char *rgba);

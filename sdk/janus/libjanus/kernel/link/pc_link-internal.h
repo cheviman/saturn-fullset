@@ -2,9 +2,9 @@
  *    Name:         pc_link-internal.h
  *    Description:  The PC link's protocol apart from the SCI (#1076): a byte in, a byte out, what the program has to
  *                  finish. It touches no register, so tests/pc_link builds it on the PC against libssusb's own client
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: 45H, the picture, #1090)
  *    Author:       Sebastian Toyos
  *
  *    pc_link.c drives it: __pc_link_core_receive() and __pc_link_core_send() in the SCI's interrupts, the rest in the
@@ -45,6 +45,7 @@ extern uint8_t pc_link_host_word_byte(const uint8_t *place);
 #define PC_LINK_COMMAND_ASSET		0x42
 #define PC_LINK_COMMAND_LOG		0x43
 #define PC_LINK_COMMAND_DEBUG		0x44
+#define PC_LINK_COMMAND_PICTURE		0x45
 
 // A command's bytes, then an address and a size, high byte first, and for EXECUTE and ASSET a word more.
 #define PC_LINK_HEADER_SHORT		9
@@ -72,6 +73,10 @@ extern uint8_t pc_link_host_word_byte(const uint8_t *place);
 #define PC_LINK_DEBUG_NONE		0	// no pc_link_gdb_start()
 #define PC_LINK_DEBUG_RUNNING		1
 #define PC_LINK_DEBUG_STOPPED		2
+
+// How long without a byte ends PICTURE's hold: a PC that reads a picture sends one command after another, and one that
+// died must not leave the program standing.
+#define PC_LINK_HOLD_MS		5000
 
 // The TRAPA gdb's stub plants (cheviman/libyaul-gdbstub, sh2.c).
 #define PC_LINK_GDB_TRAPA_VECTOR	32
@@ -132,6 +137,7 @@ typedef struct pc_link_core {
 	uint32_t assets_count;
 	const pc_link_text_t *text;
 	const pc_link_guest_t *guest;	// NULL for none
+	uint32_t registers;	// the VDP2 registers' copy that PICTURE says, partition bits off; 0 for none
 
 	pc_link_state_t state;
 	uint8_t command;
@@ -158,6 +164,8 @@ typedef struct pc_link_core {
 	bool words;		// the download's memory is read by words
 	bool check_follows;	// after the reply and left bytes of data, their check
 
+	bool hold;		// PICTURE asked that the program stand still in its loop
+	bool held;		// and it does
 	uint32_t received;	// every character, so that the loop sees when the line is quiet
 	pc_link_counts_t counts;
 } pc_link_core_t;

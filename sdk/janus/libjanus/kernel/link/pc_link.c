@@ -2,9 +2,9 @@
  *    Name:         pc_link.c
  *    Description:  The PC link on the master's SCI (#1076): the registers, the interrupts and the program's turn. The
  *                  protocol is pc_link_core.c's, and the run of a program pc_link_run.c's
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the hold of 45H, #1090), 27-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The core has one writer at a time: the SCI's interrupts, which are all at one level, and the program's loop with
@@ -363,6 +363,8 @@ pc_link_open(const pc_link_config_t *config)
 	_core.assets = _assets;
 	_core.assets_count = _assets_count;
 	_core.text = &_text;
+	// Janus's copy of the VDP2's registers, which can't be read back: a PC that composes the picture reads it (#1090).
+	_core.registers = _address_of(vdp2_regs_get());
 	_kept_set(&config->log);
 	__pc_link_core_init(&_core);
 
@@ -553,13 +555,10 @@ _line_serve(void)
 	cpu_intc_mask_set(mask);
 }
 
-void
-pc_link_poll(void)
+// pc_link_poll()'s turn.
+static void
+_poll_once(void)
 {
-	if (!_open || (cpu_dual_executor_get() != CPU_MASTER)) {
-		return;
-	}
-
 	// The program may have taken the FRT's overflow since: the time goes on from here.
 	if (!cpu_perf_counting()) {
 		cpu_perf_init();
@@ -605,6 +604,47 @@ pc_link_poll(void)
 		if (_receive == PC_LINK_RECEIVE_POLL) {
 			_line_serve();
 		}
+	}
+}
+
+// PICTURE's hold (#1090): the program stands here, between two of its frames, while a PC reads its picture, so that nothing
+// of its loop changes VRAM, color RAM or the registers meanwhile. Its interrupts, the slave and the DMAs go on. It ends
+// when the PC says so, or when nothing comes for PC_LINK_HOLD_MS.
+static void
+_hold_serve(void)
+{
+	const uint32_t limit = (_quiet_ticks() / PC_LINK_QUIET_MS) * PC_LINK_HOLD_MS;
+
+	uint32_t received = _core.received;
+	uint32_t start = cpu_perf_count_get();
+
+	_core.held = true;
+
+	while (_open && _core.hold) {
+		_poll_once();
+
+		if (received != _core.received) {
+			received = _core.received;
+			start = cpu_perf_count_get();
+		} else if ((cpu_perf_count_get() - start) >= limit) {
+			_core.hold = false;
+		}
+	}
+
+	_core.held = false;
+}
+
+void
+pc_link_poll(void)
+{
+	if (!_open || (cpu_dual_executor_get() != CPU_MASTER)) {
+		return;
+	}
+
+	_poll_once();
+
+	if (_core.hold) {
+		_hold_serve();
 	}
 }
 

@@ -3,9 +3,9 @@
  *    Description:  pc_link_test (#1076, #28): the PC link's protocol (pc_link_core.c) against a client that sends what
  *                  libssusb sends, over a line that changes, loses or cuts what goes by. Each case says its name when
  *                  it fails, which is how CMakeLists.txt's controls know they broke what they meant to
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026 (0.3.0: 45H, #1090), 27-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The client's bytes are written here again from docs/pc-link.md, and not taken from the core: the order of a
@@ -539,7 +539,7 @@ _case_unknown(void)
 {
 	// Everything but what it knows.
 	for (int command = 0; command < 256; command++) {
-		if ((command == 1) || (command == 2) || (command == 6) || ((command >= 0x40) && (command <= 0x44))) {
+		if ((command == 1) || (command == 2) || (command == 6) || ((command >= 0x40) && (command <= 0x45))) {
 			continue;
 		}
 		_start("unknown command");
@@ -577,6 +577,29 @@ _guest_debug(uint32_t value)
 	_guest_value = value;
 
 	return (PC_LINK_DEBUG_STOPPED << 8) | 5;
+}
+
+// 45H (#1090): it holds the program for its loop to see, and says whether that stands already and where the VDP2
+// registers' copy is.
+static void
+_case_picture(void)
+{
+	static const uint8_t going[] = { 0, 5, 0, 0x06, 0x01, 0x23, 0x40 };
+	uint8_t bytes[16];
+	uint8_t header[9];
+
+	_start("picture");
+	_core.registers = 0x06012340;
+	_send(header, _header(header, PC_LINK_COMMAND_PICTURE, 1, 0));
+	_check((_answer(bytes, sizeof(bytes)) == 8) && (memcmp(bytes, going, 7) == 0) && (bytes[7] == _crc(0, &bytes[2], 5)),
+	    "what it says");
+	_check(_core.hold, "it holds");
+
+	_core.held = true;
+	_send(header, _header(header, PC_LINK_COMMAND_PICTURE, 0, 0));
+	_check((_answer(bytes, sizeof(bytes)) == 8) && (bytes[2] == 1), "it stood");
+	_check(!_core.hold, "and goes");
+	_works();
 }
 
 static void
@@ -838,6 +861,7 @@ main(int argc, char *argv[])
 	_case_lost();
 	_case_cut();
 	_case_unknown();
+	_case_picture();
 	_case_debug();
 	_case_addresses();
 	_case_assets();

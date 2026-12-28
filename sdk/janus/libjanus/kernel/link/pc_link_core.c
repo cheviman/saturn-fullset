@@ -2,9 +2,9 @@
  *    Name:         pc_link_core.c
  *    Description:  The PC link's protocol apart from the SCI (#1076): what each byte that comes does, what goes out, and
  *                  what a command may touch
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: 45H, the picture, #1090)
  *    Author:       Sebastian Toyos
  *
  *    The commands of antime's USB cartridge, as libssusb sends them (drivers/cart_commands.c and crc.c: the order of
@@ -130,6 +130,8 @@ __pc_link_core_init(pc_link_core_t *core)
 	core->reply_count = 0;
 	core->reply_at = 0;
 	core->check_follows = false;
+	core->hold = false;
+	core->held = false;
 	core->received = 0;
 	(void)memset(&core->counts, 0, sizeof(core->counts));
 }
@@ -527,6 +529,14 @@ _command_start(pc_link_core_t *core)
 		_info_send(core, &core->reply[4]);
 		break;
 	}
+	case PC_LINK_COMMAND_PICTURE: {
+		// 1 holds the program, 0 lets it go; held says whether it stands in its loop already.
+		core->hold = (core->entry != 0);
+		core->reply[2] = (uint8_t)core->held;
+
+		_info_send(core, _long_put(&core->reply[3], core->registers));
+		break;
+	}
 	default:
 		_asset_start(core);
 		break;
@@ -544,6 +554,7 @@ _header_size(uint8_t command)
 	case PC_LINK_COMMAND_ASSET_INFO:
 	case PC_LINK_COMMAND_LOG:
 	case PC_LINK_COMMAND_DEBUG:
+	case PC_LINK_COMMAND_PICTURE:
 		return PC_LINK_HEADER_SHORT;
 	case PC_LINK_COMMAND_EXECUTE:
 	case PC_LINK_COMMAND_ASSET:

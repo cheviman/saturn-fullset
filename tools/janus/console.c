@@ -3,9 +3,10 @@
  *    Description:  janus run --mcp --port (#900): the emulator's MCP tools, by their names and shapes, answered by a real
  *                  Saturn over the PC link (docs/pc-link.md), and by gdb's stub on the same line for what needs the program
  *                  stopped
- *    Version:      0.1.2
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.1.1: the caller's files inside one folder; 0.1.2: a session begins as gdb's does, #1127)
+ *    Modified:     28-12-2026 (0.1.1: the caller's files inside one folder; 0.1.2: a session begins as gdb's does, #1127; 0.2.0:
+ *                  the frame composed on the PC, #1090)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here knows more of the machine than the line says. A value the console can't give (the frame's number, the
@@ -29,11 +30,13 @@
 #include "cJSON.h"
 #include "console.h"
 #include "host.h"
+#include "framecheck.h"
 #include "link.h"
+#include "picture.h"
 #include "port.h"
 
 #define SERVER_NAME "saturn-console"
-#define SERVER_VERSION "0.1.0"
+#define SERVER_VERSION "0.2.0"
 #define PROTOCOL_DEFAULT "2025-06-18"
 
 #define PARSE_ERROR (-32700)
@@ -1182,6 +1185,127 @@ static cJSON *tool_log(console *c, const cJSON *args)
 	return o;
 }
 
+/* ---- the picture ---- */
+
+/* 45H: the program stands in its pc_link_poll() while hold is 1. held says whether it does already, and registers where its
+   copy of the VDP2's registers is. */
+static int picture_ask(console *c, int hold, int *held, uint32_t *registers)
+{
+	uint8_t answer[LINK_ANSWER_MAX];
+	int size = link_ask(&c->line, LINK_PICTURE, (uint32_t)hold, answer);
+	if (size != 5) {
+		silent(c, size < 0 ? size : LINK_DAMAGED);
+		return refuse(c, "the program doesn't answer the picture's command (45H): its Janus is older than this janus, or a "
+			"character was lost on the line");
+	}
+	*held = answer[0];
+	*registers = link_long(&answer[1]);
+	return 1;
+}
+
+/* The program standing still between two of its frames, so what is read next is one picture. A program gdb's stub has
+   stopped stands already. */
+static int picture_hold(console *c, uint32_t *registers)
+{
+	int running = c->debug != DEBUG_STOPPED, held = 0;
+	for (unsigned waited = 0; ; waited += POLL_MS) {
+		if (!picture_ask(c, running, &held, registers)) return 0;
+		if (!running || held) return 1;
+		if (waited >= STOP_WAIT_MS) break;
+		sleep_ms(POLL_MS);
+	}
+	picture_ask(c, 0, &held, registers);
+	return refuse(c, "the program didn't come to pc_link_poll() in %d ms, where it stands while its picture is read", STOP_WAIT_MS);
+}
+
+static int picture_memory(void *context, uint32_t address, uint8_t *data, uint32_t size)
+{
+	return memory_read((console *)context, address, data, size);
+}
+
+/* The frame composed from what the line reads (#1090): RGBA, or NULL with the reason said. */
+static uint8_t *picture_take(console *c, int *width, int *height)
+{
+	uint8_t regs[PICTURE_REGS_BYTES], *rgba = NULL;
+	uint32_t registers = 0;
+	int held;
+	if (!picture_hold(c, &registers)) return NULL;
+	if (!registers) {
+		refuse(c, "the program doesn't say where its copy of the VDP2's registers is");
+	} else if (memory_read(c, registers, regs, sizeof(regs))) {
+		char why[sizeof(c->error)];
+		if (picture_compose(regs, picture_memory, c, &rgba, width, height, why, sizeof(why)) == 0) refuse(c, "%s", why);
+	}
+	if (c->debug != DEBUG_STOPPED) {
+		/* Should this be lost, the program goes on by itself after some seconds of quiet. */
+		char said[sizeof(c->error)];
+		memcpy(said, c->error, sizeof(said));
+		picture_ask(c, 0, &held, &registers);
+		memcpy(c->error, said, sizeof(said));
+	}
+	return rgba;
+}
+
+static char *base64(const uint8_t *data, size_t size)
+{
+	static const char DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	char *text = (char *)malloc((size + 2) / 3 * 4 + 1), *at = text;
+	if (!text) return NULL;
+	for (size_t i = 0; i < size; i += 3) {
+		uint32_t three = (uint32_t)data[i] << 16 | (i + 1 < size ? (uint32_t)data[i + 1] << 8 : 0) | (i + 2 < size ? data[i + 2] : 0);
+		*at++ = DIGITS[three >> 18];
+		*at++ = DIGITS[three >> 12 & 63];
+		*at++ = i + 1 < size ? DIGITS[three >> 6 & 63] : '=';
+		*at++ = i + 2 < size ? DIGITS[three & 63] : '=';
+	}
+	*at = '\0';
+	return text;
+}
+
+/* A tool's whole answer: the PNG as an image, then what it is, as the emulator's screenshot answers. */
+static cJSON *picture_answer(console *c, const char *out)
+{
+	int width, height;
+	uint8_t *rgba = picture_take(c, &width, &height);
+	if (!rgba) return NULL;
+	size_t size = 0;
+	uint8_t *png = fc_encode_png(width, height, rgba, &size);
+	char *text = png ? base64(png, size) : NULL;
+	cJSON *result = NULL;
+	int written = text && out ? write_new_file(out, png, size) : 0;
+	if (!text) {
+		refuse(c, "no memory");
+	} else if (written != 0) {
+		refuse(c, written > 0 ? "%s is there already" : "can't write %s", out);
+	} else {
+		uint32_t hash = 2166136261u;
+		for (size_t i = 0; i < (size_t)width * height * 4; i++) hash = (hash ^ rgba[i]) * 16777619u;
+		cJSON *info = cJSON_CreateObject();
+		cJSON_AddNumberToObject(info, "width", width);
+		cJSON_AddNumberToObject(info, "height", height);
+		cJSON_AddNullToObject(info, "frame");
+		cJSON_AddBoolToObject(info, "composed", 1);
+		/* FNV-1a, 32 bits, of the RGBA: the emulator's frame hashes. */
+		add_hex(info, "fnv1a", hash);
+		if (out) cJSON_AddStringToObject(info, "file", out);
+		cJSON_AddStringToObject(info, "note", c->debug == DEBUG_STOPPED
+			? "composed on the PC from the memories and the program's copy of the VDP2's registers, with the program stopped by the "
+				"debugger: it may be between two frames, with what a vdp2_sync() hadn't sent yet"
+			: "composed on the PC from the memories and the program's copy of the VDP2's registers, the program standing in "
+				"pc_link_poll() meanwhile: not the television's picture");
+		result = object_answer(info);
+		cJSON *image = cJSON_CreateObject(), *content = cJSON_GetObjectItemCaseSensitive(result, "content");
+		cJSON_AddStringToObject(image, "type", "image");
+		cJSON_AddStringToObject(image, "data", text);
+		cJSON_AddStringToObject(image, "mimeType", "image/png");
+		cJSON_InsertItemInArray(content, 0, image);
+	}
+	free(text);
+	free(png);
+	free(rgba);
+	return result;
+}
+
 static cJSON *tool_screenshot(console *c, const cJSON *args)
 {
 	const cJSON *file = cJSON_GetObjectItemCaseSensitive(args, "file"), *length = cJSON_GetObjectItemCaseSensitive(args, "length");
@@ -1189,13 +1313,24 @@ static cJSON *tool_screenshot(console *c, const cJSON *args)
 	uint32_t size = r->size, hash = 2166136261u;
 	if (length && !count_get(c, length, "length", 1, r->size, &size)) return NULL;
 	if (file && !cJSON_IsString(file)) { refuse(c, "file must be a path"); return NULL; }
+	/* The picture, or with length or a .bin the frame buffer's bytes. */
+	int picture = !length && (!file || !suffix_is(file->valuestring, ".bin"));
 	char *out = NULL;
 	if (file) {
-		if (!suffix_is(file->valuestring, ".bin")) { refuse(c, "file must end in .bin: %s", file->valuestring); return NULL; }
+		if (!suffix_is(file->valuestring, picture ? ".png" : ".bin")) {
+			refuse(c, "file must end in .png for the picture, or in .bin for the frame buffer's bytes, which length goes with: %s",
+				file->valuestring);
+			return NULL;
+		}
 		if (!(out = file_get(c, file->valuestring))) return NULL;
 		if (path_type(out) != 0) { refuse(c, "%s is there already", out); free(out); return NULL; }
 	}
 	if (!console_look(c)) { free(out); return NULL; }
+	if (picture) {
+		cJSON *result = picture_answer(c, out);
+		free(out);
+		return result;
+	}
 	uint8_t *data = (uint8_t *)malloc(size);
 	cJSON *o = NULL;
 	if (data && memory_read(c, r->start, data, size)) {
@@ -1213,12 +1348,12 @@ static cJSON *tool_screenshot(console *c, const cJSON *args)
 			add_hex(o, "fnv1a", hash);
 			if (out) cJSON_AddStringToObject(o, "file", out);
 			cJSON_AddStringToObject(o, "note", "the VDP1's frame buffer the CPU can see, the one being drawn, as bytes: not the picture on the "
-				"screen, which the VDP2 puts together from it, its own screens and registers that can't be read back");
+				"screen, which screenshot with no length and no .bin composes");
 		}
 	}
 	free(data);
 	free(out);
-	return o;
+	return o ? object_answer(o) : NULL;
 }
 
 typedef struct {
@@ -1236,7 +1371,7 @@ static const tool TOOLS[] = {
 	{ "read_memory", tool_read_memory, "Read bytes of the console's memory while the program runs. address: hex, cached or cache-through. Or symbol: a name of the program's ELF, whose size is the length when none is given; elf: the ELF's path when load didn't send it, refused when its code isn't the console's. length: 1 to 65536 (at 52488 bits a second, 5 KB a second). What a CPU has in its cache alone can't be there: the SH-2's writes go to memory too. Status registers, the CD block, the serial port and the rest of the registers are refused, with why.", "address:string symbol:string elf:string length:integer cpu:string" },
 	{ "write_memory", tool_write_memory, "Write bytes (hex) into the console's memory. The running program's own memory only with it stopped by pause.", "address:string! hex:string!" },
 	{ "log", tool_log, "What the program logged and printed (log.h and stdout), oldest first, the last 2000 lines. after: only the lines past that number. While the link is open those lines come here and not out of the serial port by themselves.", "after:integer source:string" },
-	{ "screenshot", tool_screenshot, "The VDP1's frame buffer being drawn, as bytes: their hash, and in file (a new .bin inside the project's folder) the bytes themselves. Not the composed picture: for that look at the television, or at the emulator's screenshot of the same disc. length: its first bytes only (all of it is 50 seconds at 52488 bits a second).", "file:string length:integer" },
+	{ "screenshot", tool_screenshot, "The console's frame as a PNG image, composed on the PC from VRAM, color RAM and the program's copy of the VDP2's registers, while the program stands in pc_link_poll(). file: also write it, a new .png inside the project's folder. Composes the back screen and NBG3 in cells of 16 colors; any other mode is refused by name (use the emulator's screenshot of the same disc). With length or a .bin file instead: the VDP1's frame buffer being drawn, as bytes, their hash and in file the bytes (all of it is 50 seconds at 52488 bits a second).", "file:string length:integer" },
 	{ "pause", tool_pause, "Stop the program's master SH-2 where it is, with its interrupts. The slave, the sound and the VDPs go on. Needs gdb's stub started by the program.", "" },
 	{ "resume", tool_resume, "Let the program go on, until pause or a breakpoint.", "" },
 	{ "step", tool_step, "With the program stopped, run one instruction of the master SH-2. what: master.", "what:string!" },
@@ -1280,7 +1415,8 @@ static cJSON *tool_call(console *c, const char *name, const cJSON *args)
 	for (size_t i = 0; i < TOOLS_COUNT; i++) {
 		if (strcmp(TOOLS[i].name, name) != 0) continue;
 		cJSON *o = TOOLS[i].call(c, args);
-		if (o) return object_answer(o);
+		/* screenshot makes its whole answer itself, with its image. */
+		if (o) return TOOLS[i].call == tool_screenshot ? o : object_answer(o);
 		snprintf(text, sizeof(text), "%s: %s", name, c->error);
 		return text_answer(text, 1);
 	}

@@ -3,9 +3,9 @@
 Name:         pc_link_disc.py
 Description:  The PC link (#1076) on the native emulator: this program is the PC. It writes memory, runs a program and reads
               back what that one wrote and logged (#1080), damages what goes by, and says which rates each way of receiving keeps up with
-Version:      0.2.0
+Version:      0.2.1
 Created:      27-12-2026
-Modified:     27-12-2026
+Modified:     28-12-2026 (0.2.1: Server takes more of the emulator's arguments, #1090), 27-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/pc_link_disc.py <repository's build of the sdk> [--rates] [the emulator's options]
@@ -79,8 +79,8 @@ class Silence(Exception):
 class Server:
 	"""The emulator with a disc, and its serial line."""
 
-	def __init__(self, run, cue):
-		command = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-port", "master:0"]
+	def __init__(self, run, cue, extra=()):
+		command = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-port", "master:0", *extra]
 		if getattr(run, "drive", None):
 			command += ["--drive", run.drive]
 		self.process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")

@@ -3,8 +3,8 @@
 - **Name:** pc-link.md
 - **Description:** what a PC sends to a program on the Saturn that runs Janus's server, what the server answers, and
   what each does when something is lost (#1076, #28).
-- **Version:** 0.4.0
-- **Created:** 27-12-2026. **Modified:** 27-12-2026
+- **Version:** 0.5.0
+- **Created:** 27-12-2026. **Modified:** 28-12-2026
 - **Author:** Sebastian Toyos
 
 The server is Janus's `pc_link.h`; a program links it and calls it from its loop. The PC's side is anything that speaks
@@ -13,7 +13,7 @@ program's assets and its log. Where one of them and this document disagree, this
 
 Commands 01H, 02H and 06H are those of antime's USB cartridge as libssusb (MIT) sends them: its `drivers/cart_commands.c`
 is where the order of the bytes and the check were read. That file is Israel Jacquez's and, in part,
-Anders Montonen's (antime), BSD 2-clause. No code of theirs is here. 40H to 44H are ours.
+Anders Montonen's (antime), BSD 2-clause. No code of theirs is here. 40H to 45H are ours.
 
 **Nothing here has run on a console**: the emulator's serial port has no noise, and its rate is exactly the SCI's. Which
 SH-2's SCI reaches the console's rear connector, and the cable, are #1's and #92's.
@@ -82,6 +82,7 @@ The check is a CRC-8: polynomial 07H, the high bit first, from 0, nothing done t
 | 42H asset | which one, size, layout, bytes, a check of the command and the bytes | a status |
 | 43H log | how far the PC has read, how many bytes at most | a status, the first byte's position (4), how many (4), the bytes, the check of all but the status |
 | 44H debug | 1 for a PC that asks for the state, 0 for gdb itself; 0 | a status, 2, the state (0 no stub, 1 running, 2 stopped), the stop's signal, the check of those 2 |
+| 45H picture | 1 to hold the program, 0 to let it go; 0 | a status, 5, whether it stands already (1 byte), the address of its copy of the VDP2's registers (4), the check of those 5 |
 
 A status is 0, or why not. libssusb says "corrupted data" for any that isn't 0.
 
@@ -99,6 +100,14 @@ A status is 0, or why not. libssusb says "corrupted data" for any that isn't 0.
 A download of what can't be read has no answer: the PC is waiting for the bytes, and any would pass for them. `//?` What
 the USB cartridge's 03H, 04H and 05H (execute, buffer address, copy and execute) carry isn't written in anything read,
 and libssusb never sends them: they are unknown commands here. Nor is what 06H's word means: libssusb sends 0.
+
+**45H holds the program** so that what a PC reads next is one picture (#1090): the VDP2's registers can't be read back, and
+Janus keeps a copy of them (`vdp2_regs_get()`), so the PC reads that copy, VRAM and color RAM. Asked with 1, the program
+stands in its `pc_link_poll()`, between two of its frames, and serves commands there; the answer says 1 once it does, so the
+PC asks again until it does. Asked with 0 it goes on, and so it does after 5 seconds with nothing from the PC. Its
+interrupts, the slave and the DMAs go on meanwhile: what one of them changes in the picture may be torn. A program gdb's
+stub has stopped (section 8) stands already, so it is asked with 0, and only for the address. A program built before 45H
+takes its bytes for noise (section 3).
 
 ## 3. In step again
 
@@ -241,10 +250,19 @@ that died go (section 8, #1127). Until the program stops they stay planted, and 
 | `read_memory`, `memory_map` | 01H, of section 5's memories. `symbol` looks in the ELF, after comparing its code with the console's |
 | `write_memory` | 02H; the program's own memory by gdb's `M`, with it stopped |
 | `log` | 43H |
-| `screenshot` | the bytes of the VDP1's frame buffer and their hash. Not the picture: the VDP2's registers can't be read back |
+| `screenshot` | the frame as a PNG, composed on the PC (below). With `length` or a `.bin` file, the bytes of the VDP1's frame buffer and their hash |
 | `pause`, `resume`, `step`, `registers`, `write_register`, `add_breakpoint`, `remove_point`, `list_points` | section 8's stub: a program without it can't be stopped, and the tool says so |
 
 The emulator's other tools answer an error that says why a console has none (`run`, `step_back`, `save_state`, `input`...).
+
+**`screenshot` composes the frame on the PC** (#1090), from the program's copy of the VDP2's registers (45H), VRAM and color
+RAM, reading only what the picture uses: `samples/pc_link`'s is 10,528 bytes in 11 reads, 2 seconds at 52488 bit/s, where all
+of VRAM is 100. It composes what that sample shows: the back screen, one color or one a line, and NBG3 in cells of 16 colors with
+pattern names of 1 word and planes of a page, scrolled, in 320 or 352 dots, not interlaced. Every other screen, any priority
+of the sprite layer (then the frame buffer is part of the picture), a window, a mosaic, color calculation, a color offset
+and a cycle pattern without NBG3's reads are refused by name: a wrong picture given as good is worse than none. It is what
+the program's registers ask for, not the television's picture; the timing of the reads past their being there isn't checked.
+`sdk/tests/console_picture.py` holds it against the emulator's frame. `//?` Nothing of this was compared with a console.
 
 **An address comes from an agent and goes to a real machine**, so a read outside section 5's memories is refused before
 anything goes on the line, and the answer names what is there: the SCI, whose RDR is this very line; the CD block, whose
@@ -254,7 +272,7 @@ data port gives its next word to whoever reads it; the SMPC, the SCSP, the VDPs,
 the files of `load`, `elf` and `screenshot` are inside the project's folder (the one `janus run` is given, or was started in,
 with a `CMakeLists.txt`) or the one `--files` names; a relative path is relative to it. Refused: a path outside, one with
 `..`, a link on the way, network and device paths, and the names Windows reads as something else. `load` takes an SH-2's
-`.elf` or a bare `.bin`; `screenshot` writes a new `.bin` and never over a file. `tools/tests/console_files_test.py` is
+`.elf` or a bare `.bin`; `screenshot` writes a new `.png`, or `.bin`, and never over a file. `tools/tests/console_files_test.py` is
 its test.
 
 `sdk/tests/console_mcp.py` asks both servers the same of the same disc, with the emulator's serial port in the console's
