@@ -2080,6 +2080,9 @@ saturn_add_disc(mygame
 cmake --build --preset saturn --target mygame_kit
 ```
 
+`PLAYER_FILES` names files of `FILES` or of `COMPRESSED`, which the maker packs as the build does, and `PLAYER_TRACKS` names
+tracks of `AUDIO_TRACKS`, by their file's name or their number on the disc: the kit holds none of them (#1101).
+
 **The maker is in Janus** ([`../tools/maker`](../tools/maker/README.md), installed in `share/janus/maker`, #1099): the
 window, the ROM looked for and checked, in a .zip or not, the files written several at a time, the image, and the disc put
 in its folder only when it is whole. A game gives a declaration and the function that turns the ROM into the disc's
@@ -2960,6 +2963,10 @@ ms without an update, and the drive about 1.8 s without reading. What comes late
 sound, and is counted (`codec_stream_stats_get`). `fopen`'s reads, `fs_load()` and `cd_block_sector(s)_read()` go on
 working while it plays: the stream does them, a sector for each command, and keeps itself going. The CD's audio
 doesn't: there is one pickup.
+
+A program that must fit each field evens that work out with `.update_sectors = 1` and, when the slave decodes, `.one_share =
+true` (#1122): one sector and one update's share a call, where by default two of each come together. `audio_stream.py
+--paced` holds a disc to it, and its control `paced`, the disc without the options, must fail.
 
 Under it there is a feed (`scsp_sound_feed_*`, `scsp.h`): 16-bit sound, mono or stereo, that a program writes while it
 plays, whatever makes it. The sound driver clears what the slots have played.

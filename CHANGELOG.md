@@ -13,6 +13,17 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A game's compressed files and music can be the player's** (#1101). `PLAYER_FILES` takes names of `COMPRESSED` files, and
+  the new `PLAYER_TRACKS` names the `AUDIO_TRACKS` made of the player's data: neither goes in the kit. In the disc maker's
+  list, `packed` or `track` before a line's options says so, and `saturn_player_files` gives the build's paths in `PACKED`
+  and `TRACKS`. The maker packs with the source `satpack` uses (`share/janus/pack`), and a track left out for a missing
+  optional input is silence, so the others keep their numbers. Kits built with #1103's list still open.
+- **libcodec: how much one `codec_stream_update()` does** (#1122), two options of `codec_stream_config_t`, both off by default:
+  `update_sectors`, 1 or 2 sectors from the CD block for each sound, and `one_share`, with which a job decodes, and so
+  copies to sound RAM, one update's share instead of two every other time. `stream.h` says when each is for.
+- **The model editor gives a face its rectangle of a picture** (#1083): the decision `picture <a> <b> <c> <d> [material
+  "<name>"] at <x> <y> <w> <h> [mirrored]`, which `satasset mesh` reads as the others, and **Picture** in the window's Edit
+  tab, where a drag on the material's picture chooses it. What the VDP1 can't draw is refused by name.
 - **A floor and a ceiling from a camera's matrix** (`rotation_camera_set()`, `liblayer2d/rotation_plane.h`, #1108). One RBG0
   draws both, from libmic3d's camera and its position: it turns at any heading and looks up or down (no roll). Planes of 2
   and 4 pages (`plane_pages`) take a map past 2,048 dots, and with `tables_twice` and `rotation_tables_put()` the planes are
@@ -677,6 +688,19 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **`cpu_sync_mutex()` could take the lock of another address** (#1121): with an index in a loop, or a second lock in the same
+  function, `tas.b` was given a register that didn't hold the lock's address. It and `cpu_sync_spinlock()` now take the
+  address whole and tell the compiler that they change T and memory, and `cpu_sync_mutex_clear()` keeps the writes made
+  under the lock before the release.
+- **A put made before the frame buffer change calls the render callback no second time** (#1126), in the fixed and automatic
+  intervals and in the variable one with a frame cap; in the automatic one that list's sync ends a field sooner.
+- `vdp1_sync_put_wait()` waits for a put whose sync ended while it was still going (#1126); it returned at once, with the
+  list still being read.
+- **MCP on a console: the breakpoints of a session that died no longer block the next one's** (#1127): a session begins as
+  gdb's does, with `qSupported` at the first stop it sees.
+- **A stack in high work RAM over the program doesn't link** (#1123): `janus.x` names that CPU's stack and what to change. It
+  failed much later, as a stack overflow.
+- **`malloc()`'s heap and the crash screen's symbols stop under a stack in high work RAM** (#1128). The heap ran over it.
 - **gdb's breakpoints don't outlive the PC link** (#1091): they are taken out at `pc_link_close()`, at gdb's detach and its
   kill, and when another gdb connects. A kill left the program dead; it goes on now.
 - On Windows the host tools and the disc maker take paths with any letter: a project or a player's folder such as `セーブ` no

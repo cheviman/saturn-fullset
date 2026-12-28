@@ -18020,3 +18020,19 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - The crash symbols: satsym reads the four stack symbols of the ELF and takes a high stack's end as its limit, lower
   than `--limit`'s. In the tool and not in saturn.cmake's arguments, so the make build and libsgl's limit get it too.
 - `//?` A stack a program switches to by hand is not known to the heap. Low work RAM's heap already did this (#218).
+
+### Round n31 (28-12-2026): what a put, a lock and an audio update leave to the program
+
+- **A put leaves the synced list's own mark alone** (#1126): only the V-blank-out that ends the sync clears it. Cleared by the
+  put, the next V-blank-in called the render callback again for the same list, 39 for 20 pictures (native).
+- **That V-blank-out clears the marks of a put made just before it too**, so `vdp1_sync_put_wait()` asks the SCU's level and not
+  only the marks. `//?` `vdp1_sync_render()` still does nothing for such a put, as before this round, and says nothing (#1131): a
+  list is put after `vdp1_sync_wait()`.
+- **A streamed sound's pacing is the program's choice, off by default** (#1122): evening it out leaves less to catch up with. One
+  sector an update was thought too few for a program that updates every two fields; one stereo sound ran ten minutes so
+  with no silence, nothing else reading (native), so the header recommends two there and doesn't ask for them. A job's
+  share is a part of the QOA frame, not a field's exact samples: a job can't go on into the next frame.
+- **A player's track left out is 4 seconds of silence, not a missing track** (#1101; the shortest a CD's track may be, IEC
+  60908), so the program's track numbers don't move.
+- **An MCP session greets the stub at the first stop, not when it opens** (#1127): `qSupported` stops a running program. `//?`
+  Until it stops, a dead session's breakpoints stay planted.
