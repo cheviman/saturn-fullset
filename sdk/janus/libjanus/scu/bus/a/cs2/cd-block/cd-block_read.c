@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      10-12-2026
- *    Modified:     28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer: colour RAM written in words,
+ *    Modified:     28-12-2026 (0.7.1: stats.blank counts no sector whose command hasn't gone out, #982);
+ *                  28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer: colour RAM written in words,
  *                  the VDP memories' takes counted apart, the frame buffer refused, #1120);
  *                  25-12-2026 (0.6.3: a compare's least time by the FRT's divisor, #1055);
  *                  24-12-2026 (0.6.2: cd_read_start() lets go what a blocking read had read ahead, #1023);
@@ -554,7 +555,9 @@ __cd_read_vblank_in(uint16_t frc)
 	_blank_frc = frc;
 	_blank_told = true;
 
-	if (_e.phase >= PHASE_GET && _e.phase <= PHASE_COPY) {
+	// In PHASE_GET the bus is still free until the command is sent: a blank that comes while _blank_wait() is asked is one
+	// it then waits for (cd_read's bg disc, stopped there: 14 ticks to the blank and the last take 4.8 ms old).
+	if ((_e.phase == PHASE_GET && _e.sent) || _e.phase == PHASE_DATA || _e.phase == PHASE_COPY) {
 		_stats.blank++;
 	}
 }
