@@ -978,7 +978,7 @@ stream_prepare(uint16_t slot, const volatile uint16_t *entry)
 	if (length < 2 || ring == 0 || (loop && loop_start >= length - 1))
 		return false;
 
-	/* A long sample plays on one slot at a time (scsp.h): another slot streaming the same ring stops. */
+	/* A ring feeds one slot at a time (scsp.h): another slot streaming it stops. */
 	for (uint16_t it = 0; it < SCSP_SLOT_COUNT; it++) {
 		if (it != slot && (active_mask & ((uint32_t)1 << it)) && streams[it].ring == ring) {
 			stream_stop(it);
