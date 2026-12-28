@@ -264,4 +264,20 @@ SECTIONS
   ASSERT ((___slave_stack_end & ~0xE0000000) >= ___lwram_end
       || (___slave_stack & ~0xE0000000) <= ___janus_lwram_start,
     "janus.x: the slave's stack is over the program's sections in low work RAM: its end must be at or above ___lwram_end")
+
+  /* The same in high work RAM (#1123): a stack whose top is above the program's start is over whatever of the program
+   * lies above its end. A program that had one, 40 KB below high work RAM's end, linked with its .bss 22 KB into it,
+   * and failed much later as a stack overflow, a plain write reaching the guard (28-12-2026). ___end is past .bss, the
+   * cache-through partition loaded after it and a high overlays' region. A top at or below the program's start, the
+   * defaults' and low work RAM's, is not this check's. Nor is a stack the start's description gives main
+   * (sys/init.h): the link can't see it, and the boot stacks named here are still the ones the start runs on while it
+   * clears .bss.
+   * //? What is loaded or allocated past ___end is not checked: satsym's crash symbols (saturn.cmake's --limit) and
+   * the heap, which both take high work RAM's end for theirs, a high stack or not. */
+  ASSERT ((___master_stack_end & ~0xE0000000) >= ___end
+      || (___master_stack & ~0xE0000000) <= ___janus_program_start,
+    "janus.x: the master's stack is over the program in high work RAM: its end must be at or above ___end. Give it fewer bytes (IP_MASTER_STACK_SIZE), or place data in low work RAM (LOW_WORK_RAM_SECTIONS)")
+  ASSERT ((___slave_stack_end & ~0xE0000000) >= ___end
+      || (___slave_stack & ~0xE0000000) <= ___janus_program_start,
+    "janus.x: the slave's stack is over the program in high work RAM: its end must be at or above ___end. Give it fewer bytes (IP_SLAVE_STACK_SIZE), or place data in low work RAM (LOW_WORK_RAM_SECTIONS)")
 }

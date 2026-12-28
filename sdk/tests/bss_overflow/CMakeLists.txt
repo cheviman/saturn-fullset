@@ -5,10 +5,12 @@
 #               with sgl.x and without it (the control). The script builds each one's target alone, since three of
 #               them must not link.
 #               #552: SGL's system area's start read back from one SGL program, three ways, and the control.
-# Version:      0.4.0
+#               #1123: programs with a stack in high work RAM whose .bss ends below it or runs into it.
+# Version:      0.5.0
 # Created:      07-12-2026
 # Modified:     08-12-2026
 #               14-12-2026 (0.4.0: sgl_symbols and sgl_layout_control, #552)
+#               28-12-2026 (0.5.0: the stacks in high work RAM, #1123)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/tls is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -131,4 +133,43 @@ foreach(_case IN ITEMS "sgl_fits|BSS_OVERFLOW_SGL_FITS|sgl|" "sgl_past|BSS_OVERF
 	if(_specs_file)
 		target_link_options(bss_overflow_${_name} PRIVATE "-specs=${CMAKE_CURRENT_BINARY_DIR}/${_specs_file}")
 	endif()
+endforeach()
+
+# #1123: a stack in high work RAM above the program is above its .bss too. Its top is high work RAM's end and it holds
+# 40 KB (BSS_OVERFLOW_HIGH_STACK_SIZE), so it ends at 060F6000H; the other CPU keeps its default. bss_overflow.py works
+# out from the fits program's ___end the arrays that end just below that stack's end and just past it, and configures
+# again with them: for each CPU, stack_<cpu>_fits must link, stack_<cpu>_past must not, janus.x naming that stack, and
+# stack_<cpu>_past_before_1123, the control, must link with janus.x without #1123's check.
+set(BSS_OVERFLOW_HIGH_STACK_TOP 0x06100000)
+set(BSS_OVERFLOW_HIGH_STACK_SIZE 0xA000)
+math(EXPR _high_end "${BSS_OVERFLOW_HIGH_STACK_TOP} - ${BSS_OVERFLOW_HIGH_STACK_SIZE}" OUTPUT_FORMAT HEXADECIMAL)
+file(READ "${_janus_x}" _script)
+foreach(_cpu IN ITEMS master slave)
+	_bss_overflow_rule("ASSERT ((___${_cpu}_stack_end & ~0xE0000000) >= ___end"
+		"ASSERT (1 || (___${_cpu}_stack_end & ~0xE0000000) >= ___end")
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/before_1123.x" "${_script}")
+set(_master_high "-Wl,--defsym=___master_stack=${BSS_OVERFLOW_HIGH_STACK_TOP}"
+	"-Wl,--defsym=___master_stack_end=${_high_end}" "-Wl,--defsym=___slave_stack=0x06001E00"
+	"-Wl,--defsym=___slave_stack_end=0x06000E00")
+set(_slave_high "-Wl,--defsym=___master_stack=0x06004000" "-Wl,--defsym=___master_stack_end=0x06001E00"
+	"-Wl,--defsym=___slave_stack=${BSS_OVERFLOW_HIGH_STACK_TOP}" "-Wl,--defsym=___slave_stack_end=${_high_end}")
+foreach(_cpu IN ITEMS master slave)
+	foreach(_case IN ITEMS "fits|BSS_OVERFLOW_STACK_FITS|" "past|BSS_OVERFLOW_STACK_PAST|"
+			"past_before_1123|BSS_OVERFLOW_STACK_PAST|before_1123.x")
+		string(REPLACE "|" ";" _case "${_case}")
+		list(GET _case 0 _name)
+		list(GET _case 1 _size)
+		list(GET _case 2 _ld)
+		if(NOT DEFINED ${_size})
+			continue()
+		endif()
+		set(_args SOURCES main.c CRASH_SYMBOLS OFF)
+		if(_ld)
+			list(APPEND _args LINKER_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/${_ld}")
+		endif()
+		saturn_add_program(bss_overflow_stack_${_cpu}_${_name} ${_args})
+		target_compile_definitions(bss_overflow_stack_${_cpu}_${_name} PRIVATE BSS_OVERFLOW_SIZE=${${_size}})
+		target_link_options(bss_overflow_stack_${_cpu}_${_name} PRIVATE ${_${_cpu}_high})
+	endforeach()
 endforeach()

@@ -17954,3 +17954,15 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - Left failing, with their issues: `sgl_cdc` (#1109), `bus_timing` (cheviman/saturn-chevoz#349, on cad81ca2 too) and
   `vdp1_timing_shrink`'s SCL_32 (cheviman/saturn-chevoz#376: 176 cycles from the console's range, 172 allowed).
 - Its MCP server opens only files inside its project's folder or `--files`'s (cheviman/saturn-chevoz#357): a script that drives it passes one.
+
+### A stack in high work RAM over the program doesn't link (#1123, 28-12-2026)
+
+- `janus.x` checked a stack in low work RAM (#194) and the program's end against high work RAM's (#501), not a stack
+  in high work RAM over the program. cheviman/diablo-saturn's disc, its master's stack at 06100000H with 40 KB, linked
+  with `.bss` 22 KB into it and failed 1,176 ticks in, as a stack overflow it wasn't.
+- Two ASSERTs beside #194's: a stack whose top is above the program's start must end at or above `___end`. It reads the
+  four symbols every program defines, masked to their partition. A stack the start's description gives main
+  (`sys_start_t`'s `stack`) is a value in the program, which the link doesn't see; the boot stacks are checked all the
+  same, as `.bss` is cleared while the start runs on the master's.
+- `//?` Not covered: what goes past `___end`. satsym's `--limit` and the heap's end are high work RAM's end whatever the
+  stacks, so crash symbols or `malloc` can still reach a high stack.

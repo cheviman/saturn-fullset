@@ -5930,6 +5930,14 @@ sizes three more from it: one ending 8 KB below the system area, which must link
 not, with `sgl.x`'s message; and the same end without libsgl, which must link. The control links the second with
 `sgl-main.specs` as it was before #533, without `sgl.x`: nm must show its end in the system area.
 
+A stack moved up into high work RAM ("The stacks and their guard" below) lowers the limit too: a stack whose top is
+above the program's start must end, at its lowest address, at or above the program's end, or the link stops with
+`janus.x` naming that CPU's stack (#1123). Give it fewer bytes or place data in low work RAM. `bss_overflow.py` puts
+each CPU's stack in turn at `0x06100000`, 40 KB of it, and links a program ending less than 256 bytes below the stack's
+end, which must link, and one 256 bytes longer, which must not; its control links the second with `janus.x` without the
+check. //? Neither the heap nor a program's crash symbols know of such a stack: both take high work RAM's end for
+their limit, so they can still reach it.
+
 What doesn't fit goes to low work RAM (#502), with `LOW_WORK_RAM` or `LOW_WORK_RAM_SECTIONS` in `saturn_add_disc`:
 
 ```cmake

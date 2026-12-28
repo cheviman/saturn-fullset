@@ -4,11 +4,13 @@ Name:         bss_overflow.py
 Description:  A program that runs past high work RAM's end doesn't link (#501): its .bss, or its cache-through
               partition loaded after .bss, which janus.x's ASSERT on ___end stops. One that fits links. The control
               is janus.x as it was before #501: the same two programs link there. A program on the SGL face that
-              runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so.
-Version:      0.4.0
+              runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so. Nor does one whose
+              .bss runs into a stack in high work RAM above it (#1123), janus.x saying which.
+Version:      0.5.0
 Created:      07-12-2026
 Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
               14-12-2026 (0.4.0: SGL's system area's start from sgl_layout.h, read back three ways, #552)
+              28-12-2026 (0.5.0: the stacks in high work RAM, #1123)
 Author:       Sebastian Toyos
 
 Why it is built this way (#501): janus.x placed .bss at an explicit address and in no memory region, so ld never
@@ -43,6 +45,14 @@ sgl_probe's .elf it reads it back three ways, which must all be the header's: sg
 crash symbols, must give its .bin: satsym takes saturn.cmake's limit, that symbol, from its .elf. The control is
 sgl_layout_control, with a start description of its own whose heap's end is 060FB000H: the same check must fail there,
 on the heap's end alone.
+
+#1123: a stack in high work RAM above the program, its top at 06100000H and 40 KB of it, ends at 060F6000H. From fits'
+___end the script sizes two arrays and configures again; for the master's stack and for the slave's:
+
+- stack_<cpu>_fits, ending less than 256 bytes below the stack's end: must link;
+- stack_<cpu>_past, 256 bytes longer, so ending in the stack: must not link, janus.x's ASSERT naming that CPU's stack;
+- stack_<cpu>_past_before_1123, the control: stack_<cpu>_past with janus.x without #1123's check: must link, nm showing
+  its ___end above the stack's end and below high work RAM's, where no other check sees it.
 
     py sdk/tests/bss_overflow.py <repository's build of the sdk> [--keep <folder>]
 
@@ -91,6 +101,13 @@ SGL_MARGIN = 0x2000
 PROBE_SIZE = 16
 # sgl.x's ASSERT message.
 SGL_MESSAGE = "sgl.x: the program runs into SGL's system area"
+# #1123's high stack's end: tests/bss_overflow/CMakeLists.txt's BSS_OVERFLOW_HIGH_STACK_TOP less its size.
+HIGH_STACK_END = HWRAM_END - 0xA000
+# The arrays change in multiples of this, which moves ___end by the same bytes: what follows the array in .bss keeps
+# its place modulo 256 (arrays 64 bytes below and above the stack's end left ___end 204 bytes short, 28-12-2026).
+STACK_STEP = 0x100
+# janus.x's #1123 ASSERT messages, one per CPU.
+STACK_MESSAGE = "janus.x: the {}'s stack is over the program in high work RAM"
 
 
 def nm_symbols(nm, elf):
@@ -264,6 +281,42 @@ def sgl_phase(cmake, configure, out, nm):
 	return failed
 
 
+def stack_phase(cmake, configure, out, nm, fits):
+	"""#1123: for each CPU, an array ending just below a high stack links, one ending just into it doesn't, and links
+	without janus.x's check. fits is nm's reading of the fits program."""
+	fits_size = FITS_SIZE + (HIGH_STACK_END - fits["___end"][0]) // STACK_STEP * STACK_STEP
+	sizes = {"FITS": fits_size, "PAST": fits_size + STACK_STEP}
+	cmd = configure + [f"-DBSS_OVERFLOW_STACK_{n}={v:#x}" for n, v in sizes.items()]
+	linked = [f"stack_{cpu}_{case}" for cpu in ("master", "slave") for case in ("fits", "past_before_1123")]
+	for c in (cmd, [cmake, "--build", str(out), "--target"] + [f"bss_overflow_{n}_bin" for n in linked]):
+		r = subprocess.run(c, capture_output=True, text=True)
+		if r.returncode:
+			print(buildlog.command_failure(c, r))
+			return True
+
+	failed = False
+	for cpu in ("master", "slave"):
+		c = [cmake, "--build", str(out), "--target", f"bss_overflow_stack_{cpu}_past"]
+		r = subprocess.run(c, capture_output=True, text=True)
+		text = (r.stdout or "") + (r.stderr or "")
+		if r.returncode != 0 and STACK_MESSAGE.format(cpu) in text:
+			print(f"PASS stack_{cpu}_past: the link stops: {STACK_MESSAGE.format(cpu)!r}")
+		else:
+			failed = True
+			print(f"FAIL stack_{cpu}_past: exit {r.returncode}, ld didn't say {STACK_MESSAGE.format(cpu)!r}")
+			print(text[-2000:])
+		for case, low, high in (("fits", HIGH_STACK_END - STACK_STEP + 1, HIGH_STACK_END),
+				("past_before_1123", HIGH_STACK_END + 1, HIGH_STACK_END + STACK_STEP)):
+			name = f"stack_{cpu}_{case}"
+			end = nm_symbols(nm, out / f"bss_overflow_{name}.elf").get("___end", (0, None))[0]
+			if low <= end <= high:
+				print(f"PASS {name}: links, ___end {end:#010x}, the stack's end {HIGH_STACK_END:#010x}")
+			else:
+				failed = True
+				print(f"FAIL {name}: ___end {end:#010x} not from {low:#010x} to {high:#010x}")
+	return failed
+
+
 def main():
 	parser = argparse.ArgumentParser(description="A program past high work RAM's end doesn't link (#501).")
 	parser.add_argument("build", help="the repository's build of the sdk (its CMakeCache.txt)")
@@ -361,11 +414,14 @@ def main():
 		# 5. #552: SGL's system area's start, one value read back three ways.
 		if sgl_layout_phase(cmake, out, nm):
 			failed = True
+		# 6. #1123: programs with a stack in high work RAM above them.
+		if stack_phase(cmake, configure, out, nm, fits):
+			failed = True
 		if failed:
 			return 1
 		print("bss_overflow: a program past high work RAM's end doesn't link, and links with janus.x before #501; "
 			"an SGL program in SGL's system area doesn't link, and links without sgl.x; SGL's system area's start is "
-			"one value")
+			"one value; a program into a high stack doesn't link, and links without janus.x's check")
 		return 0
 	finally:
 		if not keep:
