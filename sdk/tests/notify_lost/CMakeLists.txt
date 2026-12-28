@@ -26,8 +26,10 @@ target_compile_options(notify_lost PRIVATE -Werror)
 # what is in memory, both wait on the notification's flag alone, as before #992. A file without the line stops the
 # configure: the control follows the real code. Linked in place of the library's.
 set(_cpu "${SATURN_SDK}/janus/libjanus/scu/bus/cpu")
-set(_look "if (--turns == 0) {")
+set(_look_cpu_job "if (--turns == 0) {")
+set(_look_cpu_dual "if (look != NULL) {")
 foreach(_file IN ITEMS cpu_job cpu_dual)
+	set(_look "${_look_${_file}}")
 	file(READ "${_cpu}/${_file}.c" _text)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_cpu}/${_file}.c")
 	string(FIND "${_text}" "${_look}" _at)
