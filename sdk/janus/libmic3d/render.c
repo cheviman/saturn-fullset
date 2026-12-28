@@ -143,11 +143,13 @@ static_assert(CONFIG_MIC3D_SPLIT_RECORDS_COUNT >=
  * the near plane's distances are under it too */
 #define CLIP_LIMIT_MAX     (CLIP_SPAN_MAX / 2)
 
-/* The inner guard, the limit the program sets (render_guard_set, #1124). The
- * frame's commands are worked out as without it, and one with a corner past it
- * goes out as what is left of it within the limit: cut on the screen, in whole
- * dots, after its culls and with its depth, so which faces are drawn and which
- * is on top stay the same. Moving the guard planes in instead, which cut in view
+/* The inner guard, the limit the program sets (render_guard_set, #1124), an
+ * axis: the screen's own side is the least on each. The frame's commands are
+ * worked out and written as without it, and one with a corner past it is noted
+ * (_inner_note) and becomes what is left of it within the limit when its mesh's
+ * faces are done (_inner_notes_cut): cut on the screen, in whole dots, after its
+ * culls and with its depth, so which faces are drawn and which is on top stay
+ * the same. Moving the guard planes in instead, which cut in view
  * space before the culls, does change them: a face of which a corner is past
  * the far level is left out whole and its pieces aren't, each piece has a
  * depth of its own, and the depth cue's level with it, and
@@ -156,24 +158,30 @@ static_assert(CONFIG_MIC3D_SPLIT_RECORDS_COUNT >=
 /* No limit but the command's: no corner that gets here is past it, the
  * coordinates it takes being -1024..1023 */
 #define INNER_GUARD_NONE   VDP1_VERTEX_BIAS
-/* The least limit is this many dots past half the display's longer side, so the
- * corners the cut makes, and what they round, are off the screen */
-#define INNER_GUARD_MARGIN 1
 static_assert(RENDER_GUARD_MAX == CLIP_GUARD);
 
-/* A quad with no corner turned in crosses each of the four sides twice at
- * most, and each cut leaves out one corner or more of what it makes two
+/* The corners the limit leaves of a quad, at most: each of its four sides
+ * leaves out one corner or more of what it cuts and makes two, one more at most
  * (sdk/tests/mic3d_clip.py has every quad of a small grid) */
-#define INNER_MADE_MAX     8
-/* And one more, for the corner that is moved to the first place */
-#define INNER_CORNERS_MAX  (POLYGON_CORNERS + (INNER_MADE_MAX / 2) + 1)
+#define INNER_SIDES        4
+#define INNER_CORNERS_MAX  (POLYGON_CORNERS + INNER_SIDES)
+/* The quads they make, a fan from the first: the command's own, and the ones
+ * its cut adds */
+#define INNER_QUADS_MAX    ((INNER_CORNERS_MAX - 1) / 2)
+#define INNER_SPARES       (INNER_QUADS_MAX - 1)
+
+/* The commands a CPU has noted for the cut and not cut yet (_inner_note): a
+ * command more waits for no more than these to be cut */
+#define INNER_NOTES_MAX    15
+typedef struct inner_notes {
+    uint32_t count;
+    uintptr_t notes[INNER_NOTES_MAX];
+} __aligned(16) inner_notes_t;
+
+static_assert(sizeof(inner_notes_t) == 64);
 
 /* CMDCTRL bits 3-0, the command (command_type_t) */
 #define CTRL_COMMAND_MASK  0xF
-
-/* _face_split's depth of a face the near and guard planes cut, whose quads have
- * their own */
-#define FACE_CUT_NEAR      (-1)
 
 /* A face drawn as pieces (#147) lerps between its corners, and a difference of
  * two of them fits 32 bits when every coordinate is within -2^30..2^30 - 1
@@ -278,12 +286,7 @@ static inline split_face_t *_face_defer(const faces_t *faces,
     const polygon_t *polygon, split_face_t *record);
 static split_face_t *_face_split(pipeline_t *pipeline, const faces_t *faces,
     const polygon_t *polygon, const attribute_t *attribute,
-    const texture_pieces_t *pieces, int32_t depth, split_face_t *record)
-    __noinline;
-static split_face_t *_face_inner_cut(pipeline_t *pipeline,
-    const faces_t *faces, const polygon_t *polygon,
-    const attribute_t *attribute, int32_t depth, bool back_seen,
-    split_face_t *record) __noinline;
+    const texture_pieces_t *pieces, split_face_t *record) __noinline;
 static void _faces_master(pipeline_t *pipeline, const faces_t *faces,
     uint32_t first, uint32_t end) __noinline;
 static void _faces_join(pipeline_t *pipeline, const faces_t *faces);
@@ -334,26 +337,23 @@ static void _subdivide_piece_emit(pipeline_t *pipeline,
     const subdivide_point_t *upper, const subdivide_point_t *lower);
 
 static void _guard_update(void);
-static inline bool _inner_point_past(int32_t guard, int32_t x, int32_t y);
-static bool _inner_points_past(int32_t guard, const int16_vec2_t *points);
+static inline bool _inner_point_past(int16_vec2_t guard, int32_t x, int32_t y);
+static bool _inner_points_past(int16_vec2_t guard, const int16_vec2_t *points);
 static bool _inner_quad_test(uint32_t control, uint32_t draw_mode,
     const int16_vec2_t *points);
-static bool _inner_face_test(const attribute_t *attribute, uint32_t a,
-    uint32_t b, uint32_t c, uint32_t d) __noinline;
-static uint32_t _inner_corners_cut(int32_t guard,
-    const clip_corner_t **corners, int16_vec2_t *points, clip_corner_t *made,
-    bool colored) __noinline;
-static void _inner_colors_load(pipeline_t *pipeline, uint32_t polygon_index,
-    clip_corner_t *corners);
-static void _inner_cut_emit(pipeline_t *pipeline, uint32_t polygon_index,
-    const clip_corner_t **corners, int16_vec2_t *points, int32_t depth)
-    __noinline;
-static void _pipeline_inner_cut(pipeline_t *pipeline, uint32_t polygon_index,
-    int32_t depth);
-static void _inner_piece_cut(pipeline_t *pipeline, uint32_t polygon_index,
-    const clip_corner_t * const *corners, const uint32_t *piece,
-    const int16_vec2_t *screen_points, int32_t depth) __noinline;
-static void _inner_command_cut(vdp1_cmdt_t *cmdt, uint32_t depth) __noinline;
+static uint32_t _inner_corners_cut(int16_vec2_t guard, int16_vec2_t *points,
+    uint16_t *colors) __noinline;
+static void _inner_command_cut(vdp1_cmdt_t *cmdt, split_face_t *record,
+    split_face_t *spare) __noinline;
+static void _inner_notes_cut(inner_notes_t *notes, bool on_slave) __noinline;
+static void _inner_note(inner_notes_t *notes, bool on_slave, uintptr_t note);
+static void _inner_notes_drop(const split_face_t *first);
+static vdp1_cmdt_t *_inner_piece_note(pipeline_t *pipeline, int32_t depth,
+    split_face_t **record_at) __noinline;
+static vdp1_cmdt_t *_inner_face_note(pipeline_t *pipeline,
+    const faces_t *faces, const polygon_t *polygon,
+    const attribute_t *attribute, split_face_t **record_at) __noinline;
+static const volatile uint16_t *_gouraud_table_at(vdp1_vram_t address);
 
 static void _pipeline_near_clip(pipeline_t *pipeline, uint32_t polygon_index);
 static uint32_t _clip_corners_project(const pipeline_t *pipeline,
@@ -433,6 +433,10 @@ static void _cpu_divu_ovfi_handler(void);
 static points_job_t _master_job;
 /* And what its faces share */
 static faces_t _master_faces;
+
+/* Each CPU's notes for the inner guard's cut (#1124) */
+static inner_notes_t _inner_master_notes;
+static inner_notes_t _inner_slave_notes;
 
 void
 __render_init(void)
@@ -1098,19 +1102,24 @@ _display_set(void)
     render->clip_y = render->display.height / 2;
 }
 
-/* The program's limit in this display mode: not under half its longer side, and
- * none from RENDER_GUARD_MAX on, where the guard planes are (#1124) */
+/* The program's limit in this display mode, on each axis: not under half the
+ * display's side, where the screen ends, and none from RENDER_GUARD_MAX on,
+ * where the guard planes are (#1124). Half the side is the first dot past the
+ * screen at the right and the bottom, and the screen's own last at the left
+ * and the top (_outcode_sides) */
 static void
 _guard_update(void)
 {
     render_t * const render = __state.render;
 
-    const uint32_t least =
-        (uint32_t)max(render->clip_x, render->clip_y) + INNER_GUARD_MARGIN;
+    const bool none = (render->guard_dots >= RENDER_GUARD_MAX);
 
-    render->inner_guard = (render->guard_dots >= RENDER_GUARD_MAX)
+    render->inner_guard.x = none
         ? INNER_GUARD_NONE
-        : max(render->guard_dots, least);
+        : max((int32_t)render->guard_dots, render->clip_x);
+    render->inner_guard.y = none
+        ? INNER_GUARD_NONE
+        : max((int32_t)render->guard_dots, render->clip_y);
 }
 
 uint32_t
@@ -1506,7 +1515,7 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
 
             if (on_slave) {
                 return _face_split(pipeline, faces, polygon, attribute, NULL,
-                    FACE_CUT_NEAR, record);
+                    record);
             }
 
             _pipeline_near_clip(pipeline, polygon - faces->polygons);
@@ -1563,7 +1572,7 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
         if (pieces != NULL) {
             if (on_slave) {
                 return _face_split(pipeline, faces, polygon, attribute, pieces,
-                    FACE_CUT_NEAR, record);
+                    record);
             }
 
             _pipeline_subdivide(pipeline, i, pieces);
@@ -1608,15 +1617,24 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
         cmdt->cmd_vertices[2] = ((screen_point_t){ .raw = point_c }).point;
         cmdt->cmd_vertices[3] = ((screen_point_t){ .raw = point_d }).point;
     } else {
-        /* Asked here, where a face wholly on the screen, as most are, doesn't
-         * pay for it (#1124) */
-        if (__builtin_expect((any_past & OUTCODE_INNER) != 0, 0) &&
-            _inner_face_test(attribute, point_a, point_b, point_c, point_d)) {
-            return _face_inner_cut(pipeline, faces, polygon, attribute, depth,
-                back_seen, record);
-        }
+        /* A face with a corner past the inner guard is noted for its cut
+         * (#1124), and written as any other. Asked here, where a face wholly
+         * on the screen, as most are, doesn't pay for it */
+        if (__builtin_expect((any_past & OUTCODE_INNER) != 0, 0)) {
+            split_face_t *noted;
+            noted = record;
 
-        cmdt = on_slave ? &record->cmdt : _cmdts_alloc();
+            cmdt = _inner_face_note(pipeline, faces, polygon, attribute,
+                &noted);
+
+            if (cmdt == NULL) {
+                return noted;
+            }
+
+            record = noted;
+        } else {
+            cmdt = on_slave ? &record->cmdt : _cmdts_alloc();
+        }
 
         /* Vertex k is corner k ^ turn, so corner k is vertex k ^ turn */
         turn = _face_turn(depth_a);
@@ -1764,29 +1782,8 @@ _face_defer(const faces_t *faces, const polygon_t *polygon,
     return (record + 1);
 }
 
-/* A face past the inner guard, whole but for that (#1124), on whichever CPU
- * runs it: _face_run's answer for it */
-static split_face_t * __noinline
-_face_inner_cut(pipeline_t *pipeline, const faces_t *faces,
-    const polygon_t *polygon, const attribute_t *attribute, int32_t depth,
-    bool back_seen, split_face_t *record)
-{
-    pipeline->polygon = *polygon;
-    pipeline->back_seen = back_seen;
-
-    if (record != NULL) {
-        return _face_split(pipeline, faces, polygon, attribute, NULL, depth,
-            record);
-    }
-
-    _pipeline_inner_cut(pipeline, polygon - faces->polygons, depth);
-
-    return NULL;
-}
-
 /* A face of the slave's that is drawn as pieces, or, with pieces NULL, cut by
- * the near and guard planes, and its pieces with it, or, with a depth, by the
- * inner guard (#1124): the same functions as the
+ * the near and guard planes, and its pieces with it: the same functions as the
  * master's, each quad that would be a command to the next record
  * (_clip_piece_emit), in the same order (#1014). It is left to the master when
  * its quads don't leave a record for each face after it, and when its corners'
@@ -1796,7 +1793,7 @@ _face_inner_cut(pipeline_t *pipeline, const faces_t *faces,
 static split_face_t * __noinline
 _face_split(pipeline_t *pipeline, const faces_t *faces,
     const polygon_t *polygon, const attribute_t *attribute,
-    const texture_pieces_t *pieces, int32_t depth, split_face_t *record)
+    const texture_pieces_t *pieces, split_face_t *record)
 {
     if (((faces->modes & FACES_LIT) == 0) && _face_gouraud(attribute)) {
         return _face_defer(faces, polygon, record);
@@ -1820,13 +1817,14 @@ _face_split(pipeline_t *pipeline, const faces_t *faces,
 
     if (pieces != NULL) {
         _pipeline_subdivide(pipeline, polygon_index, pieces);
-    } else if (depth != FACE_CUT_NEAR) {
-        _pipeline_inner_cut(pipeline, polygon_index, depth);
     } else {
         _pipeline_near_clip(pipeline, polygon_index);
     }
 
     if (pipeline->record > pipeline->records_end) {
+        /* Its quads' records are given up, and the cuts noted of them */
+        _inner_notes_drop(record);
+
         return _face_defer(faces, polygon, record);
     }
 
@@ -1845,7 +1843,16 @@ _face_split(pipeline_t *pipeline, const faces_t *faces,
             pipeline->record++;
         }
 
-        record->flags |= pipeline->note << SPLIT_FACE_NOTE_SHIFT;
+        /* The face's first record with a command, or with none of its own
+         * (SPLIT_FACE_SKIP): not one kept for a cut's quad (#1124) */
+        split_face_t *first;
+        first = record;
+
+        while ((first->flags & SPLIT_FACE_EMPTY) != 0) {
+            first++;
+        }
+
+        first->flags |= pipeline->note << SPLIT_FACE_NOTE_SHIFT;
     }
 
     return pipeline->record;
@@ -1887,6 +1894,10 @@ _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
         for (; polygon != polygons_end; polygon++, attribute++) {
             (void)_face_run(pipeline, faces, modes, polygon, attribute, NULL);
         }
+    }
+
+    if (_inner_master_notes.count != 0) {
+        _inner_notes_cut(&_inner_master_notes, false);
     }
 }
 
@@ -1930,6 +1941,10 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
         }
     }
 
+    if (_inner_slave_notes.count != 0) {
+        _inner_notes_cut(&_inner_slave_notes, true);
+    }
+
     return (record - records);
 }
 
@@ -1952,8 +1967,10 @@ _faces_join(pipeline_t *pipeline, const faces_t *faces)
     for (uint32_t r = 0; r < count; r++) {
         const split_face_t * const record = &records[r];
 
-        if ((record->flags & SPLIT_FACE_DEFER) != 0) {
-            _faces_master(pipeline, faces, record->face, record->face + 1);
+        if ((record->flags & (SPLIT_FACE_DEFER | SPLIT_FACE_EMPTY)) != 0) {
+            if ((record->flags & SPLIT_FACE_DEFER) != 0) {
+                _faces_master(pipeline, faces, record->face, record->face + 1);
+            }
 
             continue;
         }
@@ -2402,18 +2419,20 @@ _face_backface_cull_test(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
     return ((ac_x * bd_y) >= (ac_y * bd_x));
 }
 
-/* True when a screen point is more than guard dots from the middle of the
- * screen on either axis (#1124) */
+/* True when a screen point is further from the middle of the screen than the
+ * limit, on either axis (#1124) */
 static inline bool __always_inline
-_inner_point_past(int32_t guard, int32_t x, int32_t y)
+_inner_point_past(int16_vec2_t guard, int32_t x, int32_t y)
 {
-    const uint32_t span = 2 * guard;
+    const uint32_t guard_x = guard.x;
+    const uint32_t guard_y = guard.y;
 
-    return (((uint32_t)(x + guard) > span) || ((uint32_t)(y + guard) > span));
+    return (((uint32_t)(x + guard_x) > (2 * guard_x)) ||
+            ((uint32_t)(y + guard_y) > (2 * guard_y)));
 }
 
 static bool
-_inner_points_past(int32_t guard, const int16_vec2_t *points)
+_inner_points_past(int16_vec2_t guard, const int16_vec2_t *points)
 {
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
         if (_inner_point_past(guard, points[k].x, points[k].y)) {
@@ -2447,76 +2466,333 @@ _inner_quad_test(uint32_t control, uint32_t draw_mode,
         return false;
     }
 
+    /* The four sides, each 2047 dots at most on an axis: 16 bits, and the
+     * SH-2 multiplies two of them in a cycle or two (muls.w) */
+    const int16_t ab_x = points[1].x - points[0].x;
+    const int16_t ab_y = points[1].y - points[0].y;
+    const int16_t bc_x = points[2].x - points[1].x;
+    const int16_t bc_y = points[2].y - points[1].y;
+    const int16_t cd_x = points[3].x - points[2].x;
+    const int16_t cd_y = points[3].y - points[2].y;
+    const int16_t da_x = points[0].x - points[3].x;
+    const int16_t da_y = points[0].y - points[3].y;
+
+    /* The way each corner turns, from the side that gets to it to the one that
+     * leaves it */
+    const int32_t turn_a = (da_x * ab_y) - (da_y * ab_x);
+    const int32_t turn_b = (ab_x * bc_y) - (ab_y * bc_x);
+    const int32_t turn_c = (bc_x * cd_y) - (bc_y * cd_x);
+    const int32_t turn_d = (cd_x * da_y) - (cd_y * da_x);
+
     /* Negative when a corner turns one way, and when one turns the other */
-    int32_t any_left = 0;
-    int32_t any_right = 0;
-
-    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        const int16_vec2_t * const a = &points[k];
-        const int16_vec2_t * const b = &points[(k + 1) & 3];
-        const int16_vec2_t * const c = &points[(k + 2) & 3];
-
-        /* Two products of 2047 by 2047 at most */
-        const int32_t turn = ((b->x - a->x) * (c->y - b->y)) -
-            ((b->y - a->y) * (c->x - b->x));
-
-        any_left |= turn;
-        any_right |= -turn;
-    }
+    const int32_t any_left = turn_a | turn_b | turn_c | turn_d;
+    const int32_t any_right = -turn_a | -turn_b | -turn_c | -turn_d;
 
     return ((any_left ^ any_right) < 0);
 }
 
-static bool __noinline
-_inner_face_test(const attribute_t *attribute, uint32_t a, uint32_t b,
-    uint32_t c, uint32_t d)
+/* A dot's coordinate on an axis, 0 for x and 1 for y, counted towards the end
+ * of the axis a side of the limit is at: past that side when over the limit */
+static inline int32_t __always_inline
+_inner_coord(const int16_vec2_t *point, uint32_t axis, bool positive)
 {
-    const int16_vec2_t points[POLYGON_CORNERS] = {
-        ((screen_point_t){ .raw = a }).point,
-        ((screen_point_t){ .raw = b }).point,
-        ((screen_point_t){ .raw = c }).point,
-        ((screen_point_t){ .raw = d }).point
-    };
+    const int32_t coord = ((const int16_t *)point)[axis];
 
-    return _inner_quad_test(attribute->control.raw, attribute->draw_mode.raw,
-        points);
+    return (positive ? coord : -coord);
 }
 
-/* Sutherland-Hodgman on the screen: the quad in points is cut by x <= guard,
- * x >= -guard, y <= guard and y >= -guard in turn, in whole dots, by those a
- * corner is past alone. Returns how many corners are left, 0 when none, in
- * points, with their colours in corners; made is where the corners it makes go.
- *
- * A side's cut is worked out from its end inside, so two faces that share a side
- * cut it at the same dot whichever way each goes along it, and its other
- * coordinate is the nearest dot. The first corner left is the one in the
- * place of the quad's first, so a quad cut across keeps its character the way
- * round it was */
-static uint32_t __noinline
-_inner_corners_cut(int32_t guard, const clip_corner_t **corners,
-    int16_vec2_t *points, clip_corner_t *made, bool colored)
+/* The Gouraud table's entry t of the way from entry a to entry b, t under 1:
+ * each channel where the entry has it, to the nearest level. A channel's
+ * difference is under 2^15 where the last one is, so its product by t is under
+ * 2^31, and half a level more still is */
+static inline uint16_t __always_inline
+_inner_color_lerp(uint32_t a, uint32_t b, fix16_t t)
 {
-    const clip_corner_t *other_corners[INNER_CORNERS_MAX];
-    int16_vec2_t other_points[INNER_CORNERS_MAX];
+    uint32_t color = COLOR_MSB;
 
-    /* What is cut and where what is left goes, which change places */
-    const clip_corner_t **in_corners = corners;
-    int16_vec2_t *in_points = points;
-    const clip_corner_t **left_corners = other_corners;
-    int16_vec2_t *left_points = other_points;
+    for (uint32_t channel = 0; channel < COLOR_CHANNELS; channel++) {
+        const uint32_t shift = channel * COLOR_CHANNEL_BITS;
+        const uint32_t mask = COLOR_CHANNEL_MASK << shift;
 
-    /* A bit a side, in the order they are cut in. A cut's corners are between
-     * the ones there were, so past no side those weren't */
+        const int32_t from = a & mask;
+        const int32_t to = b & mask;
+        const int32_t half = FIX16(0.5f) << shift;
+
+        color |= (uint32_t)(from + (((t * (to - from)) + half) >> 16)) & mask;
+    }
+
+    return color;
+}
+
+/* The corner the limit's cut makes on a side of what it cuts: where the side
+ * from the corner in, inside the limit, to the corner out, past it, crosses the
+ * limit on axis, at its positive end or its negative one. in_at and out_at are
+ * the two corners' _inner_coord. The side is cut from its end inside, so two
+ * faces that share it cut it at the same dot whichever way each goes along it,
+ * and the corner's other coordinate is the nearest dot. Returns how far along
+ * the side it is, for the colour */
+static inline fix16_t __always_inline
+_inner_side_cross(const int16_vec2_t *points, uint32_t in, uint32_t out,
+    int32_t in_at, int32_t out_at, uint32_t axis, bool positive, int32_t limit,
+    int16_vec2_t *made)
+{
+    cpu_divu_fix16_set(limit - in_at, out_at - in_at);
+
+    const int32_t from = ((const int16_t *)&points[in])[axis ^ 1];
+    const int32_t to = ((const int16_t *)&points[out])[axis ^ 1];
+
+    const fix16_t t = cpu_divu_quotient_get();
+
+    /* t is under 1 and the difference 2047 at most: 27 bits */
+    const int32_t at = from + (((t * (to - from)) + FIX16(0.5f)) >> 16);
+
+    ((int16_t *)made)[axis] = positive ? limit : -limit;
+    ((int16_t *)made)[axis ^ 1] = at;
+
+    return t;
+}
+
+static inline void __always_inline
+_inner_corner_set(int16_vec2_t *points, uint16_t *colors, uint32_t to,
+    int16_vec2_t point, uint32_t color)
+{
+    points[to] = point;
+
+    if (colors != NULL) {
+        colors[to] = color;
+    }
+}
+
+static inline void __always_inline
+_inner_corner_move(int16_vec2_t *points, uint16_t *colors, uint32_t to,
+    uint32_t from)
+{
+    points[to] = points[from];
+
+    if (colors != NULL) {
+        colors[to] = colors[from];
+    }
+}
+
+/* What is left of count corners within one side of the limit: axis no further
+ * than limit dots from the middle, at its positive end or its negative one.
+ * The corners are cut where they are, and how many are left is returned.
+ *
+ * What is cut has no corner turned in, so the corners past a side are together:
+ * the two sides that cross the limit are cut there, and the corners between
+ * them go. A corner on the limit stays, and its side is not cut. The corners
+ * left keep their places: one corner past the side becomes two, and the corners
+ * after it move up; two become two, and nothing moves, which is a quad cut
+ * across; more, and the corners after them move down.
+ *
+ * The first corner of what is left is the one in the place of the first there
+ * was, so a quad cut across keeps its character the way round it was: when
+ * the first corner goes, the corner made on its side to the second, or, with
+ * the second not inside either, the one made where the sides go out */
+static inline uint32_t __always_inline
+_inner_side_cut(int16_vec2_t *points, uint16_t *colors, uint32_t count,
+    uint32_t axis, bool positive, int32_t limit)
+{
+    /* The corners past the side, corner i at bit i */
+    uint32_t past = 0;
+    uint32_t bit = 1;
+
+    for (uint32_t i = 0; i < count; i++, bit <<= 1) {
+        if (_inner_coord(&points[i], axis, positive) > limit) {
+            past |= bit;
+        }
+    }
+
+    /* None: the cuts before this one left them out */
+    if (past == 0) {
+        return count;
+    }
+
+    if (past == (bit - 1)) {
+        return 0;
+    }
+
+    /* The corners past the side, first to last going round, and the ones
+     * before and after them, which are not */
+    uint32_t first;
+    uint32_t last;
+    uint32_t before;
+    uint32_t after;
+
+    uint32_t rest = past;
+
+    if ((past & 1) == 0) {
+        first = 0;
+
+        do {
+            first++;
+            rest >>= 1;
+        } while ((rest & 1) == 0);
+
+        last = first;
+
+        while ((rest & 2) != 0) {
+            last++;
+            rest >>= 1;
+        }
+
+        before = first - 1;
+        after = ((last + 1) == count) ? 0 : (last + 1);
+    } else {
+        /* They go on from the end round to the start */
+        last = 0;
+
+        while ((rest & 2) != 0) {
+            last++;
+            rest >>= 1;
+        }
+
+        after = last + 1;
+        before = after;
+        rest >>= 2;
+
+        while (((before + 1) < count) && ((rest & 1) == 0)) {
+            before++;
+            rest >>= 1;
+        }
+
+        first = ((before + 1) == count) ? 0 : (before + 1);
+    }
+
+    const int32_t before_at = _inner_coord(&points[before], axis, positive);
+    const int32_t after_at = _inner_coord(&points[after], axis, positive);
+
+    /* Where the sides leave the limit and where they come back in. A side with
+     * its end on the limit is cut at that end, which stays */
+    const bool leaves = (before_at < limit);
+    const bool enters = (after_at < limit);
+
+    int16_vec2_t leave_point = points[before];
+    int16_vec2_t enter_point = points[after];
+    uint32_t leave_color = 0;
+    uint32_t enter_color = 0;
+
+    if (leaves) {
+        const fix16_t t = _inner_side_cross(points, before, first, before_at,
+            _inner_coord(&points[first], axis, positive), axis, positive, limit,
+            &leave_point);
+
+        if (colors != NULL) {
+            leave_color = _inner_color_lerp(colors[before], colors[first], t);
+        }
+    }
+
+    if (enters) {
+        const fix16_t t = _inner_side_cross(points, after, last, after_at,
+            _inner_coord(&points[last], axis, positive), axis, positive, limit,
+            &enter_point);
+
+        if (colors != NULL) {
+            enter_color = _inner_color_lerp(colors[after], colors[last], t);
+        }
+    }
+
+    if ((past & 1) == 0) {
+        /* The first corner stays. The corners made go where the first past the
+         * side was, and the corners after the last past it follow them */
+        const uint32_t made = (leaves ? 1 : 0) + (enters ? 1 : 0);
+        const uint32_t from = last + 1;
+        const uint32_t to = first + made;
+        const uint32_t moved = count - from;
+
+        if (to > from) {
+            for (uint32_t i = moved; i > 0; i--) {
+                _inner_corner_move(points, colors, to + i - 1, from + i - 1);
+            }
+        } else if (to < from) {
+            for (uint32_t i = 0; i < moved; i++) {
+                _inner_corner_move(points, colors, to + i, from + i);
+            }
+        }
+
+        uint32_t at = first;
+
+        if (leaves) {
+            _inner_corner_set(points, colors, at, leave_point, leave_color);
+            at++;
+        }
+
+        if (enters) {
+            _inner_corner_set(points, colors, at, enter_point, enter_color);
+        }
+
+        return (to + moved);
+    }
+
+    if (enters && (last == 0)) {
+        /* The first corner goes and the second is inside: the corner made on
+         * the side between them takes the first's place, the corners inside
+         * stay where they are, and the one made where the sides go out comes
+         * after them */
+        _inner_corner_set(points, colors, 0, enter_point, enter_color);
+
+        if (!leaves) {
+            return (before + 1);
+        }
+
+        _inner_corner_set(points, colors, before + 1, leave_point, leave_color);
+
+        return (before + 2);
+    }
+
+    /* The first corner goes and the second is not inside: the first's place is
+     * taken by where the sides go out, the corner made there or the corner on
+     * the limit, then come where they come back in and the corners inside */
+    const uint32_t head_color =
+        (leaves || (colors == NULL)) ? leave_color : colors[before];
+    const uint32_t end = leaves ? (before + 1) : before;
+
+    uint32_t at = enters ? 2 : 1;
+
+    for (uint32_t i = after; i < end; i++, at++) {
+        _inner_corner_move(points, colors, at, i);
+    }
+
+    _inner_corner_set(points, colors, 0, leave_point, head_color);
+
+    if (enters) {
+        _inner_corner_set(points, colors, 1, enter_point, enter_color);
+    }
+
+    return at;
+}
+
+/* The limit's cut, on the screen: the quad in points is cut by x <= guard.x,
+ * x >= -guard.x, y <= guard.y and y >= -guard.y in turn, in whole dots, by
+ * those a corner of it is past alone. Returns how many corners are left, 0 when
+ * what is left has no area, in points, which has room for INNER_CORNERS_MAX,
+ * and their Gouraud tables' entries in colors, which is NULL for a quad without
+ * them. A cut's corners are between the ones there were, so past no side those
+ * weren't */
+static uint32_t __noinline
+_inner_corners_cut(int16_vec2_t guard, int16_vec2_t *points, uint16_t *colors)
+{
+    const int32_t guard_x = guard.x;
+    const int32_t guard_y = guard.y;
+
+    /* A bit a side, in the order they are cut in */
     uint32_t sides = 0;
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
         const int32_t x = points[k].x;
         const int32_t y = points[k].y;
 
-        sides |= (x > guard) ? (1 << 0) : 0;
-        sides |= (x < -guard) ? (1 << 1) : 0;
-        sides |= (y > guard) ? (1 << 2) : 0;
-        sides |= (y < -guard) ? (1 << 3) : 0;
+        if (x > guard_x) {
+            sides |= 1 << 0;
+        } else if (x < -guard_x) {
+            sides |= 1 << 1;
+        }
+
+        if (y > guard_y) {
+            sides |= 1 << 2;
+        } else if (y < -guard_y) {
+            sides |= 1 << 3;
+        }
     }
 
     uint32_t count = POLYGON_CORNERS;
@@ -2526,260 +2802,362 @@ _inner_corners_cut(int32_t guard, const clip_corner_t **corners,
             continue;
         }
 
-        /* The coordinate it is on, x or y, and the other */
-        const uint32_t axis = side >> 1;
-        const int32_t limit = ((side & 1) == 0) ? guard : -guard;
+        count = _inner_side_cut(points, colors, count, side >> 1,
+            ((side & 1) == 0), (side < 2) ? guard_x : guard_y);
 
-        #define INNER_COORD(point, a) (((const int16_t *)(point))[a])
-        /* How far inside a corner is, negative outside */
-        #define INNER_DISTANCE(point) ((limit > 0) \
-            ? (limit - INNER_COORD(point, axis)) \
-            : (INNER_COORD(point, axis) - limit))
-
-        const int32_t first = INNER_DISTANCE(&in_points[0]);
-        const int32_t second = INNER_DISTANCE(&in_points[1]);
-
-        int32_t distance = first;
-
-        /* The first place is kept for the corner that may be moved there */
-        uint32_t left = 1;
-
-        for (uint32_t i = 0; i < count; i++) {
-            const uint32_t next = ((i + 1) == count) ? 0 : (i + 1);
-            const int32_t next_distance = INNER_DISTANCE(&in_points[next]);
-
-            if (distance >= 0) {
-                left_corners[left] = in_corners[i];
-                left_points[left] = in_points[i];
-                left++;
-            }
-
-            /* A side from in to out or back. One with its end on the limit is
-             * cut at that end, which stays */
-            if (((distance ^ next_distance) < 0) && (distance != 0) &&
-                (next_distance != 0)) {
-                const bool going_out = (distance > 0);
-
-                const uint32_t in = going_out ? i : next;
-                const uint32_t out = going_out ? next : i;
-
-                cpu_divu_fix16_set(going_out ? distance : next_distance,
-                    going_out ? (distance - next_distance)
-                              : (next_distance - distance));
-
-                const int32_t from = INNER_COORD(&in_points[in], axis ^ 1);
-                const int32_t to = INNER_COORD(&in_points[out], axis ^ 1);
-
-                left_corners[left] = made;
-
-                const fix16_t t = cpu_divu_quotient_get();
-
-                /* t is under 1 and the difference 2047 at most: 27 bits */
-                const int32_t at =
-                    from + (((t * (to - from)) + FIX16(0.5f)) >> 16);
-
-                left_points[left].x = (axis == 0) ? limit : at;
-                left_points[left].y = (axis == 0) ? at : limit;
-
-                if (colored) {
-                    _clip_corner_colors_lerp(in_corners[in], in_corners[out],
-                        t, made);
-                }
-
-                made++;
-                left++;
-            }
-
-            distance = next_distance;
-        }
-
-        #undef INNER_DISTANCE
-        #undef INNER_COORD
-
-        count = left - 1;
-
-        if (count == 0) {
+        /* Two corners or one have no area */
+        if (count < 3) {
             return 0;
-        }
-
-        /* With the first corner out and the next not inside either, what takes
-         * the first's place is where the sides go out, the last corner of what is
-         * left: the corners out are together, as none is turned in */
-        const bool last_first = (first < 0) && (second <= 0);
-
-        if (last_first) {
-            left_corners[0] = left_corners[count];
-            left_points[0] = left_points[count];
-        }
-
-        const uint32_t from = last_first ? 0 : 1;
-
-        /* What is left is what is cut next, and goes where that was: the
-         * caller's arrays and this function's, in turn */
-        in_corners = &left_corners[from];
-        in_points = &left_points[from];
-
-        const bool in_own = (left_corners == other_corners);
-
-        left_corners = in_own ? corners : other_corners;
-        left_points = in_own ? points : other_points;
-    }
-
-    if (in_corners != corners) {
-        for (uint32_t i = 0; i < count; i++) {
-            corners[i] = in_corners[i];
-            points[i] = in_points[i];
         }
     }
 
     return count;
 }
 
-/* The colours of a whole face's corners as its table has them, the lights' or
- * the program's: what its command would hold, so a corner that stays keeps its
- * own, and half a level more, so one that is made has the nearest */
-static void
-_inner_colors_load(pipeline_t *pipeline, uint32_t polygon_index,
-    clip_corner_t *corners)
+/* The Gouraud table that is a command's alone, whose entries its cut works out
+ * again for each quad, or NULL for a command that shares its table, the depth
+ * cue's level's, which every quad of it keeps. A table of light_gst_set's pool
+ * is a command's alone: a lit face's, a face's that is turned, and a face's
+ * quad cut by the near plane. A slave's record has its entries in it. The table
+ * left is the program's, which other faces share: the command takes one of the
+ * pool with its entries, read where the VDP1 reads them (_gouraud_table_at);
+ * __light_gst_alloc stops on the pool's assert past its count (#144) */
+static rgb1555_t *
+_inner_table_get(vdp1_cmdt_t *cmdt, split_face_t *record)
 {
-    const attribute_t * const attribute =
-        &__state.render->mesh->attributes[polygon_index];
-
-    const bool lit = __light_enabled();
-
-    pipeline->corners_colored = lit || _face_gouraud(attribute);
-
-    if (!pipeline->corners_colored) {
-        return;
+    if (record != NULL) {
+        return ((record->flags & SPLIT_FACE_LIT) != 0) ? record->colors : NULL;
     }
 
-    const rgb1555_t * const point_colors = pipeline->faces->colors;
-    const volatile uint16_t * const table =
-        lit ? NULL : _gouraud_table_read(attribute->shading_slot);
+    const light_t * const light = __state.light;
+
+    const uint32_t pool_slot = (uint16_t)(cmdt->cmd_grda - light->slot_base);
+
+    if (pool_slot < light->gst_count) {
+        return light->gouraud_tables[pool_slot].colors;
+    }
+
+    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
+        return NULL;
+    }
+
+    const volatile uint16_t * const shared = _gouraud_table_at(
+        VDP1_VRAM((uint32_t)cmdt->cmd_grda * sizeof(vdp1_gouraud_table_t)));
+
+    const gst_slot_t gst_slot = __light_gst_alloc();
+    rgb1555_t * const table = __light_gst_get(gst_slot)->colors;
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        uint32_t entry;
-        entry = lit
-            ? point_colors[pipeline->polygon.indices.p[k]].raw
-            : table[k];
-
-        for (uint32_t c = 0; c < COLOR_CHANNELS; c++) {
-            corners[k].channels[c] =
-                fix16_int32_from(entry & COLOR_CHANNEL_MASK) + FIX16(0.5f);
-            entry >>= COLOR_CHANNEL_BITS;
-        }
+        table[k].raw = shared[k];
     }
+
+    cmdt->cmd_grda = __light_shading_slot_calculate(gst_slot);
+
+    return table;
 }
 
-/* What the inner guard leaves of a quad, as quads of its depth. The two arrays
- * have room for INNER_CORNERS_MAX */
+/* The inner guard's cut of a command that is whole (#1124): one a face, a
+ * face's quad or a fixed list wrote as with no limit, in the sort already, or,
+ * on the slave, in record. It becomes the first of the quads left of it, a fan
+ * from its first vertex, and the others are copies of it with their own
+ * vertices, next to it in its sort list: on the slave, in the records kept for
+ * them, spare on. So what a command has besides its vertices is worked out
+ * once, by what writes every command, and the cut reads none of the face.
+ *
+ * The vertices are cut as they go out, turned (_face_turn), and the first
+ * vertex's place is kept (_inner_side_cut): a quad's first vertex is on the
+ * screen whenever the command's was, and its character and its table's entries
+ * are the way round the command's were. A command that the cut doesn't take
+ * (_inner_quad_test) stays whole. One of which nothing is left within the limit
+ * stays as one dot at the limit's corner, which is off the screen: the sort has
+ * it */
 static void __noinline
-_inner_cut_emit(pipeline_t *pipeline, uint32_t polygon_index,
-    const clip_corner_t **corners, int16_vec2_t *points, int32_t depth)
+_inner_command_cut(vdp1_cmdt_t *cmdt, split_face_t *record,
+    split_face_t *spare)
 {
-    clip_corner_t made[INNER_MADE_MAX];
-    int16_t z_values[INNER_CORNERS_MAX];
+    const render_t * const render = __state.render;
 
-    const uint32_t count = _inner_corners_cut(__state.render->inner_guard,
-        corners, points, made, pipeline->corners_colored);
-
-    for (uint32_t i = 0; i < count; i++) {
-        z_values[i] = depth;
-    }
-
-    _clip_fan_emit(pipeline, polygon_index, corners, points, z_values, count);
-}
-
-/* The pipeline's face, whole and past the inner guard (_face_run) */
-static void
-_pipeline_inner_cut(pipeline_t *pipeline, uint32_t polygon_index,
-    int32_t depth)
-{
-    clip_corner_t face[POLYGON_CORNERS];
-    const clip_corner_t *corners[INNER_CORNERS_MAX] = {
-        &face[0], &face[1], &face[2], &face[3]
-    };
     int16_vec2_t points[INNER_CORNERS_MAX];
-
-    const screen_point_t * const screen_points =
-        pipeline->faces->screen_points;
-
-    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        points[k] = screen_points[pipeline->polygon.indices.p[k]].point;
-    }
-
-    _inner_colors_load(pipeline, polygon_index, face);
-    _inner_cut_emit(pipeline, polygon_index, corners, points, depth);
-}
-
-/* A quad of a face cut by the near and guard planes, or one of a face's pieces,
- * past the inner guard (_clip_piece_emit) */
-static void __noinline
-_inner_piece_cut(pipeline_t *pipeline, uint32_t polygon_index,
-    const clip_corner_t * const *corners, const uint32_t *piece,
-    const int16_vec2_t *screen_points, int32_t depth)
-{
-    const clip_corner_t *piece_corners[INNER_CORNERS_MAX];
-    int16_vec2_t points[INNER_CORNERS_MAX];
-
-    for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
-        piece_corners[k] = corners[piece[k]];
-        points[k] = screen_points[k];
-    }
-
-    _inner_cut_emit(pipeline, polygon_index, piece_corners, points, depth);
-}
-
-/* A command of render_fixed_xform's, already in the sort, past the inner guard:
- * it becomes the first of the quads left, and the others are copies of it. One
- * with Gouraud shading goes whole: its table is the program's, of the whole
- * face's corners */
-static void __noinline
-_inner_command_cut(vdp1_cmdt_t *cmdt, uint32_t depth)
-{
-    if ((cmdt->cmd_pmod & PMOD_GOURAUD) != 0) {
-        return;
-    }
-
-    /* No colours: the corners are only told apart */
-    clip_corner_t made[INNER_MADE_MAX];
-    const clip_corner_t *corners[INNER_CORNERS_MAX] = { NULL };
-    int16_vec2_t points[INNER_CORNERS_MAX];
+    uint16_t entries[INNER_CORNERS_MAX];
 
     for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
         points[k] = cmdt->cmd_vertices[k];
     }
 
-    if (!_inner_quad_test(cmdt->cmd_ctrl, cmdt->cmd_pmod, points)) {
+    const uint32_t draw_mode = cmdt->cmd_pmod;
+
+    if (!_inner_quad_test(cmdt->cmd_ctrl, draw_mode, points)) {
         return;
     }
 
-    const uint32_t count = _inner_corners_cut(__state.render->inner_guard,
-        corners, points, made, false);
+    rgb1555_t *table;
+    table = NULL;
 
-    for (uint32_t first = 1; (first + 1) < count; first += 2) {
+    uint16_t *colors;
+    colors = NULL;
+
+    if ((draw_mode & PMOD_GOURAUD) != 0) {
+        table = _inner_table_get(cmdt, record);
+
+        if (table != NULL) {
+            for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+                entries[k] = table[k].raw;
+            }
+
+            colors = entries;
+        }
+    }
+
+    const int16_vec2_t guard = render->inner_guard;
+
+    const uint32_t count = _inner_corners_cut(guard, points, colors);
+
+    if (count == 0) {
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            cmdt->cmd_vertices[k] = guard;
+        }
+
+        return;
+    }
+
+    /* With the limit at the screen's own sides every quad left is on it */
+    const int16_vec2_t clip = INT16_VEC2_INITIALIZER(render->clip_x,
+        render->clip_y);
+    const bool on_screen = (guard.x <= clip.x) && (guard.y <= clip.y);
+
+    for (uint32_t second = 1; (second + 1) < count; second += 2) {
+        /* A corner left over makes a triangle: its last two vertices are one */
+        const uint32_t fourth = min(second + 2, count - 1);
+
+        const int16_vec2_t quad_points[POLYGON_CORNERS] = {
+            points[0], points[second], points[second + 1], points[fourth]
+        };
+
         vdp1_cmdt_t *quad;
         quad = cmdt;
 
-        if (first != 1) {
-            quad = _cmdts_alloc();
+        rgb1555_t *quad_table;
+        quad_table = table;
 
-            __sort_face_insert(depth);
+        if (second != 1) {
+            uint32_t shading_slot = cmdt->cmd_grda;
 
-            /* The words a command doesn't have stay as they were */
+            if (record != NULL) {
+                split_face_t * const added = spare;
+
+                spare++;
+
+                added->depth = record->depth;
+                added->flags = record->flags &
+                    (SPLIT_FACE_LIT | SPLIT_FACE_TEXTURED);
+
+                quad = &added->cmdt;
+
+                /* A record's entries are read when it is lit */
+                if (table != NULL) {
+                    quad_table = added->colors;
+                }
+            } else {
+                quad = _cmdts_alloc();
+
+                __sort_face_insert_after((cmdt - render->cmdts_pool) + 1);
+
+                if (table != NULL) {
+                    const gst_slot_t gst_slot = __light_gst_alloc();
+
+                    quad_table = __light_gst_get(gst_slot)->colors;
+                    shading_slot = __light_shading_slot_calculate(gst_slot);
+                }
+            }
+
+            /* The words a command doesn't have are as its first quad's */
             quad->cmd_ctrl = cmdt->cmd_ctrl;
-            quad->cmd_pmod = cmdt->cmd_pmod;
             quad->cmd_colr = cmdt->cmd_colr;
             quad->cmd_srca = cmdt->cmd_srca;
             quad->cmd_size = cmdt->cmd_size;
-            quad->cmd_grda = cmdt->cmd_grda;
+            quad->cmd_grda = shading_slot;
         }
 
-        quad->cmd_vertices[0] = points[0];
-        quad->cmd_vertices[1] = points[first];
-        quad->cmd_vertices[2] = points[first + 1];
-        quad->cmd_vertices[3] = points[min(first + 2, count - 1)];
+        /* No pre-clipping for a quad wholly on the screen, as for a face
+         * (_face_run) */
+        quad->cmd_pmod = (on_screen || !_inner_points_past(clip, quad_points))
+            ? (draw_mode | PMOD_PRE_CLIPPING_DISABLE)
+            : draw_mode;
+
+        for (uint32_t k = 0; k < POLYGON_CORNERS; k++) {
+            quad->cmd_vertices[k] = quad_points[k];
+        }
+
+        if (quad_table != NULL) {
+            quad_table[0].raw = entries[0];
+            quad_table[1].raw = entries[second];
+            quad_table[2].raw = entries[second + 1];
+            quad_table[3].raw = entries[fourth];
+        }
     }
+}
+
+/* The cut of the commands a CPU noted, once each is whole (_inner_note). They
+ * are cut one after another, so the cut's code is read into the cache once for
+ * all of them: cut each as it was written, it and what works out a face took
+ * each other's lines of the 4 KB there are, some 50 misses more a command on
+ * the native's count (docs/decisions.md, #1124) */
+static void __noinline
+_inner_notes_cut(inner_notes_t *notes, bool on_slave)
+{
+    const uint32_t count = notes->count;
+
+    notes->count = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const uintptr_t note = notes->notes[i];
+
+        if (!on_slave) {
+            _inner_command_cut((vdp1_cmdt_t *)note, NULL, NULL);
+
+            continue;
+        }
+
+        split_face_t * const record = (split_face_t *)note;
+
+        _inner_command_cut(&record->cmdt, record, record - INNER_SPARES);
+    }
+}
+
+/* A command with a corner past the inner guard is noted, and cut when its
+ * mesh's faces are done, or when there is no room for one more note: by then it
+ * is whole. The master's note is its command table; the slave's is its record,
+ * the last of INNER_QUADS_MAX: the ones before it are kept for the quads the cut
+ * adds, with no command until then (SPLIT_FACE_EMPTY). So the master's join
+ * puts a face's quads in the sort in the order the master's own cut does, the
+ * command's own on top and the last added under it, and both draw the same.
+ * Room is made before the command is written: the cut takes command tables and
+ * their entries in the sort, which go in pairs */
+static inline void __always_inline
+_inner_notes_room_make(inner_notes_t *notes, bool on_slave)
+{
+    if (notes->count == INNER_NOTES_MAX) {
+        _inner_notes_cut(notes, on_slave);
+    }
+}
+
+static void
+_inner_note(inner_notes_t *notes, bool on_slave, uintptr_t note)
+{
+    _inner_notes_room_make(notes, on_slave);
+
+    notes->notes[notes->count] = note;
+    notes->count++;
+}
+
+/* The slave's notes of the records from first on, which their face leaves to
+ * the master (_face_split): the notes are in the order of the records */
+static void
+_inner_notes_drop(const split_face_t *first)
+{
+    inner_notes_t * const notes = &_inner_slave_notes;
+
+    while ((notes->count > 0) &&
+           (notes->notes[notes->count - 1] >= (uintptr_t)first)) {
+        notes->count--;
+    }
+}
+
+/* A quad of _clip_piece_emit's with a corner past the inner guard: where its
+ * command goes, in the sort or in a record with its depth, as that function
+ * leaves one that isn't noted, and noted for the cut. On the slave the records
+ * kept for the quads the cut adds come first, as a whole face's
+ * (_inner_face_note), and the quad's own is in record_at. NULL when the records
+ * aren't enough, which _face_split is told as for any quad */
+static vdp1_cmdt_t * __noinline
+_inner_piece_note(pipeline_t *pipeline, int32_t depth,
+    split_face_t **record_at)
+{
+    split_face_t * const record = *record_at;
+
+    if (record == NULL) {
+        _inner_notes_room_make(&_inner_master_notes, false);
+
+        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+        __sort_insert(depth);
+
+        _inner_note(&_inner_master_notes, false, (uintptr_t)cmdt);
+
+        return cmdt;
+    }
+
+    if ((pipeline->records_end - record) < INNER_QUADS_MAX) {
+        pipeline->record = pipeline->records_end + 1;
+
+        return NULL;
+    }
+
+    pipeline->record = record + INNER_QUADS_MAX;
+
+    for (uint32_t k = 0; k < INNER_SPARES; k++) {
+        record[k].flags = SPLIT_FACE_EMPTY;
+    }
+
+    split_face_t * const own = &record[INNER_SPARES];
+
+    own->depth = depth;
+    own->flags = pipeline->polygon.flags.use_texture
+        ? SPLIT_FACE_TEXTURED
+        : 0;
+
+    _inner_note(&_inner_slave_notes, true, (uintptr_t)own);
+
+    *record_at = own;
+
+    return &own->cmdt;
+}
+
+/* A face of _face_run's with a corner past the inner guard: where its command
+ * goes, noted for the cut, which _face_run then writes as any other. On the
+ * slave the records kept for the quads the cut adds come first, with no
+ * command, and the face's own is the last, which _face_run goes on from, in
+ * record_at. A face whose table is the program's is left to the master, which
+ * reads it (_face_split), and so is one with no room for its quads: NULL then,
+ * and record_at the record after the one that says so */
+static vdp1_cmdt_t * __noinline
+_inner_face_note(pipeline_t *pipeline, const faces_t *faces,
+    const polygon_t *polygon, const attribute_t *attribute,
+    split_face_t **record_at)
+{
+    split_face_t * const record = *record_at;
+
+    if (record == NULL) {
+        _inner_notes_room_make(&_inner_master_notes, false);
+
+        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+        _inner_note(&_inner_master_notes, false, (uintptr_t)cmdt);
+
+        return cmdt;
+    }
+
+    const split_face_t * const records_end =
+        pipeline->records_limit - (pipeline->polygons_end - (polygon + 1));
+
+    if ((((faces->modes & FACES_LIT) == 0) && _face_gouraud(attribute)) ||
+        ((records_end - record) < INNER_QUADS_MAX)) {
+        *record_at = _face_defer(faces, polygon, record);
+
+        return NULL;
+    }
+
+    for (uint32_t k = 0; k < INNER_SPARES; k++) {
+        record[k].flags = SPLIT_FACE_EMPTY;
+    }
+
+    split_face_t * const own = &record[INNER_SPARES];
+
+    _inner_note(&_inner_slave_notes, true, (uintptr_t)own);
+
+    *record_at = own;
+
+    return &own->cmdt;
 }
 
 /* True when a corner of a piece is past the coordinates the VDP1 takes,
@@ -3621,41 +3999,51 @@ _clip_piece_emit(pipeline_t *pipeline,
     const int32_t depth = _face_depth_calculate(pipeline->polygon.flags.sort_type,
         depths[0], depths[1], depths[2], depths[3]);
 
-    /* What the inner guard's cut leaves comes back here within it (#1124) */
-    if ((or_flags != CLIP_FLAGS_NONE) &&
-        (render->inner_guard != INNER_GUARD_NONE) &&
-        _inner_points_past(render->inner_guard, points) &&
-        _inner_quad_test(attribute->control.raw, attribute->draw_mode.raw,
-            points)) {
-        _inner_piece_cut(pipeline, polygon_index, corners, piece, points,
-            depth);
+    split_face_t *record;
+    record = pipeline->record;
 
-        return;
-    }
-
-    split_face_t * const record = pipeline->record;
     const bool on_slave = (record != NULL);
 
-    if (on_slave) {
-        /* One past the end tells _face_split that they weren't enough */
-        if (record >= pipeline->records_end) {
-            pipeline->record = pipeline->records_end + 1;
+    vdp1_cmdt_t *cmdt;
 
+    /* A quad with a corner past the inner guard is noted for its cut (#1124),
+     * and written as any other: asked here, as before the limit, so a quad
+     * that isn't noted pays nothing for it */
+    if ((or_flags != CLIP_FLAGS_NONE) &&
+        (render->inner_guard.x != INNER_GUARD_NONE) &&
+        _inner_points_past(render->inner_guard, points)) {
+        split_face_t *noted;
+        noted = record;
+
+        cmdt = _inner_piece_note(pipeline, depth, &noted);
+
+        if (cmdt == NULL) {
             return;
         }
 
-        pipeline->record = record + 1;
-    }
-
-    vdp1_cmdt_t * const cmdt = on_slave ? &record->cmdt : _cmdts_alloc();
-
-    if (on_slave) {
-        record->depth = depth;
-        record->flags = pipeline->polygon.flags.use_texture
-            ? SPLIT_FACE_TEXTURED
-            : 0;
+        record = noted;
     } else {
-        __sort_insert(depth);
+        if (on_slave) {
+            /* One past the end tells _face_split that they weren't enough */
+            if (record >= pipeline->records_end) {
+                pipeline->record = pipeline->records_end + 1;
+
+                return;
+            }
+
+            pipeline->record = record + 1;
+        }
+
+        cmdt = on_slave ? &record->cmdt : _cmdts_alloc();
+
+        if (on_slave) {
+            record->depth = depth;
+            record->flags = pipeline->polygon.flags.use_texture
+                ? SPLIT_FACE_TEXTURED
+                : 0;
+        } else {
+            __sort_insert(depth);
+        }
     }
 
     uint32_t control = attribute->control.raw;
@@ -4419,8 +4807,15 @@ __render_fixed_draw(const mesh_t *mesh, const mesh_fixed_list_t *list,
 
         cmdt->cmd_grda = faces->gst_slot_base + attribute->shading_slot;
 
-        if (__builtin_expect((any_past & OUTCODE_INNER) != 0, 0)) {
-            _inner_command_cut(cmdt, depth);
+        /* One with Gouraud shading goes whole: its table is the program's, of
+         * the whole face's corners */
+        if (__builtin_expect((any_past & OUTCODE_INNER) != 0, 0) &&
+            ((control_mode & PMOD_GOURAUD) == 0)) {
+            _inner_note(&_inner_master_notes, false, (uintptr_t)cmdt);
         }
+    }
+
+    if (_inner_master_notes.count != 0) {
+        _inner_notes_cut(&_inner_master_notes, false);
     }
 }

@@ -17979,7 +17979,8 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 
-- **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot. The VDP1 goes over a
+- **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot (since the section
+  below, the screen's own side on each axis). The VDP1 goes over a
   command's lines off the screen too, and #112's guard planes only cut where a command can't hold the corner, so a long
   face beside the camera is mostly lines nobody sees.
 - **It is a stage of its own, the last one**: the frame is worked out as without it, and a command with a corner past the
@@ -18010,3 +18011,66 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   table there.
 - The deepest stack of a face grows by some 400 bytes, to 2,250 under `_face_split` for one in pieces that is cut, of the slave's
   4,096.
+
+### The limit's cut is done on whole commands, a mesh's together (#1124, 28-12-2026)
+
+The cut of the section above, done again for the master's time. What it leaves on the screen is the same: the same dots
+of each side cut (48,000 quads at eight limits against the first cut on the PC, 0 differ), the same faces and depths.
+
+- **The least limit is the screen's own side on each axis** (`RENDER_GUARD_SCREEN`, 0): 160 across and 112 down at 320x224,
+  where the first design held 161 on both. At it every quad left is on the screen, so none has pre-clipping and the VDP1
+  goes over no line that isn't seen.
+- **A face past the limit is written as any other, and noted; a mesh's noted commands are cut when its faces are done**
+  (`_inner_notes_cut`, 15 waiting at most). The cut reads the command's vertices as they went out, turned, and its own
+  Gouraud table; the command becomes the first quad of what is left, and the others are copies of it, next to it in its
+  sort list (`__sort_face_insert_after`). So what a command has besides its vertices is worked out once, by what writes
+  every command, and the cut has no emitter of its own. On the slave the quads the cut adds go to records kept before the
+  face's own (`SPLIT_FACE_EMPTY` until one is used), so the master's join leaves them in the order the master's own cut
+  does: `mic3d_guard.py` compares what the split disc draws with the master's, command by command.
+- **The cut is in place**, on the command's dots and its table's entries: the quad has no corner turned in, so the corners
+  past a side are together, and a side of the limit is two crossings and the corners between them left out. The
+  arithmetic of a crossing is the first design's. `mic3d_clip.py` holds it to a cut in exact integers: the corners, their
+  order and their colours, on 16,000 quads at eight limits, with ten controls.
+- **Why: the instructions and the SH-2's cache.** One frame of the road with the limit at the screen, 13 commands cut, the
+  same place in both, on the native's profile of the master (all but the program's own loop):
+
+  | | cycles | instructions | cache misses |
+  |---|---|---|---|
+  | first design (f1ee4bb71) | 111,563 | 59,192 | 2,051 |
+  | this one | 96,026 | 52,195 | 1,359 |
+
+  15,537 cycles less: 6,997 instructions, and 692 misses at some 10 cycles each. The first design cut each face as it
+  was worked out, so the cut's code and the face's took each other's lines of the 4 KB there are, at every face cut;
+  cut together, the cut's code is read in once a mesh. The cut's own functions take 19,221 cycles of that frame, 12,876
+  instructions and 167 misses: 1,480 cycles a command cut, some 55 us.
+- **Measured on chevoz**, `sdk/tests/mic3d_guard`, as above: the road of 40 textured faces, six places, each limit in every
+  position of the order, means in microseconds. The first design is commit f1ee4bb71 with its least limit, 161.
+
+  | | master | VDP1 | commands | master, split | slave |
+  |---|---|---|---|---|---|
+  | before #1124 | 2,622 | 20,624 | 41.2 | 2,313 | 732 |
+  | first design, 1022 | 2,611 | 20,624 | 41.2 | 2,312 | 746 |
+  | first design, 255 | 3,787 | 12,819 | 43.0 | 3,458 | 743 |
+  | first design, 161 | 4,010 | 11,940 | 43.7 | 3,660 | 830 |
+  | 1022 | 2,672 | 20,624 | 41.2 | 2,401 | 742 |
+  | 255 | 3,307 | 12,820 | 43.0 | 3,036 | 750 |
+  | 160, the screen | 3,448 | 11,918 | 43.7 | 3,171 | 800 |
+
+  At 255 the master takes 480 us less than with the first design and at the screen 562 less (422 and 489 with the
+  slave); the limit's own cost, over the same build with no limit, is 635 us where it was 1,176, and 776 where it was
+  1,399. The VDP1's part is the first design's.
+- **With no limit this build is 50 us slower than the library before #1124, and 88 with the slave, for no more work.**
+  The frame profiled with no limit runs 37,275 instructions where the first design's ran 37,352, and has 907 cache
+  misses where that had 774 (30,949 and 30,971 instructions with the slave, 1,053 and 845 misses). The misses are in
+  the near clip's functions, whose text is the same in both and whose addresses aren't. That frame runs 432 lines of
+  code of 16 bytes besides the program's loop, 6.9 KB through a cache of 4 KB in 64 sets of four lines: 58 sets have
+  over four of them in this build and 53 in the first design's, and which ones is the linker's choice. The five builds
+  measured on the way to this design gave 2,635 to 2,680 us. With no call no face is noted, and VDP1 VRAM is byte for
+  byte the one of before #1124 in the three still scenes. `//?` Placing the near clip's functions together, some 3 KB
+  that a face in pieces goes through, would take that out of the linker's hands: not tried here.
+- `//?` **chevoz counts no time for a division** (cheviman/saturn-chevoz#217), and a crossing is one, 39 cycles on the
+  console by the SH7604's manual: two to four a command cut, in both designs. The console's times, which the two discs
+  show, aren't measured.
+- **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
+  frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
+  `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.

@@ -9,9 +9,10 @@ Description:  libmic3d's cut of a face by the near plane and the guard planes wi
               piece's corners, with corners over 32768 units apart too. And it checks the cut on the screen by the
               program's limit (render_guard_set, #1124): where the limit is held, what goes whole, and of what is cut,
               its corners, colours, the side it shares with another face and the way round its character is.
-Version:      0.3.0
+Version:      0.4.0
 Created:      22-12-2026
-Modified:     28-12-2026 (0.3.0: the limit the program sets, #1124); 23-12-2026
+Modified:     28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
+              integers; 0.3.0: the limit the program sets, #1124); 23-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d_clip.py [--cc gcc] [--keep DIR]
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -48,15 +50,22 @@ PIECES_TEST = "const bool far = ((far_bits & (PIECES_SPAN_BIAS << 1)) != 0);"
 
 # The limit's cut (#1124), each way it is broken for --control: what it is, render.c's text and what replaces it.
 LIMIT_CONTROLS = (
-	("the program's value ignored", "render->guard_dots >= RENDER_GUARD_MAX", "true"),
-	("held at half the display less 30", "render->clip_y) + INNER_GUARD_MARGIN", "render->clip_y) - 30"),
-	("a side cut from the end it starts at", "const bool going_out = (distance > 0);",
-		"const bool going_out = true;"),
+	("the program's value ignored", "const bool none = (render->guard_dots >= RENDER_GUARD_MAX);",
+		"const bool none = true;"),
+	("held 30 dots inside the screen", ": max((int32_t)render->guard_dots, render->clip_x);",
+		": max((int32_t)render->guard_dots, render->clip_x - 30);"),
+	("one limit for both axes", ": max((int32_t)render->guard_dots, render->clip_y);",
+		": max((int32_t)render->guard_dots, render->clip_x);"),
+	("a side cut from its end outside", "_inner_side_cross(points, after, last, after_at,\n"
+		"            _inner_coord(&points[last], axis, positive),", "_inner_side_cross(points, last, after,\n"
+		"            _inner_coord(&points[last], axis, positive), after_at,"),
 	("the cut's corner not to the nearest dot", "((t * (to - from)) + FIX16(0.5f)) >> 16", "(t * (to - from)) >> 16"),
-	("the first corner not kept first", "const bool last_first = (first < 0)", "const bool last_first = false"),
+	("the first corner's place not kept", "if (enters && (last == 0)) {", "if (false) {"),
+	("the corners after one cut not moved up", "if (to > from) {", "if (false) {"),
 	("a corner turned in not told", "return ((any_left ^ any_right) < 0);", "return ((any_left | any_right) != 0);"),
-	("the colour of the corner outside", "_clip_corner_colors_lerp(in_corners[in], in_corners[out],",
-		"_clip_corner_colors_lerp(in_corners[out], in_corners[out],"),
+	("the colour of the corner outside", "leave_color = _inner_color_lerp(colors[before], colors[first], t);",
+		"leave_color = _inner_color_lerp(colors[first], colors[first], t);"),
+	("a colour to the level below", "(((t * (to - from)) + half) >> 16)", "((t * (to - from)) >> 16)"),
 )
 
 INT32_MAX = (1 << 31) - 1
@@ -67,12 +76,13 @@ DEFINES = ("VDP1_VERTEX_MAX", "CLIP_GUARD", "CLIP_GUARD_X_MAX", "CLIP_GUARD_X_MI
 	"CLIP_GUARD_Y_MIN", "CLIP_GUARD_NONE", "CLIP_PLANES", "CLIP_SPAN_MAX", "CLIP_LIMIT_MAX", "POLYGON_CORNERS",
 	"CLIP_MADE_MAX", "CLIP_CORNERS_MAX", "ORTHO_SIZE_UNGUARDED", "OFF_MARGIN", "OFF_DISTANCE_MIN",
 	"SUBDIVIDE_START", "SUBDIVIDE_END", "PIECES_SPAN_BIAS", "VDP1_VERTEX_BIAS", "INNER_GUARD_NONE",
-	"INNER_GUARD_MARGIN", "CTRL_COMMAND_MASK")
+	"CTRL_COMMAND_MASK")
 FUNCTIONS = ("_clip_limit_calculate", "_clip_corner_colors_lerp", "_clip_lerp_wide", "_clip_guards_past",
 	"_clip_plane_cut", "_clip_plane_cut_far", "_clip_corners_cut_far", "_clip_corners_cut", "_perspective_update",
 	"_orthographic_update", "_clip_corner_lerp_far", "_clip_corner_lerp", "_subdivide_row", "_subdivide_row_calculate",
 	"_subdivide_row_calculate_far", "_pipeline_subdivide", "_guard_update", "_inner_point_past", "_inner_points_past",
-	"_inner_quad_test", "_inner_corners_cut")
+	"_inner_quad_test", "_inner_coord", "_inner_color_lerp", "_inner_side_cross", "_inner_corner_set",
+	"_inner_corner_move", "_inner_side_cut", "_inner_corners_cut")
 TYPES = ("clip_corner_t", "subdivide_point_t")
 
 
@@ -136,17 +146,21 @@ def build(cc, directory, control, broken=None):
 	return exe
 
 
-def run(exe, cases, numbers=False):
+def run(exe, cases, numbers=False, values=False):
 	"""Each case is (far_direct, camera, near, distance, corners), corners four (x, y, z, r, g, b) raw fix16s.
-	Returns what is left of each, a list of 6-tuples, or the line's number when it is negative or numbers is asked."""
+	Returns what is left of each, a list of 6-tuples, or the line's number when it is negative or numbers is asked, or
+	all the line's numbers when values is."""
 	text = "".join("%d %d %d %d %s\n" % (c[0], c[1], c[2], c[3], " ".join(str(v) for k in c[4] for v in k))
 		for c in cases)
 	r = subprocess.run([str(exe)], input=text, capture_output=True, text=True)
 	if r.returncode != 0:
 		sys.exit("host.exe exit %d\n%s" % (r.returncode, r.stderr))
-	out = []
+	out, values_asked = [], values
 	for line in r.stdout.splitlines():
 		values = [int(v) for v in line.split()]
+		if values_asked:
+			out.append(values)
+			continue
 		if numbers or values[0] < 0:
 			out.append(values[0])
 			continue
@@ -467,10 +481,20 @@ def off_side(a, b, p):
 	return abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / length
 
 
-def limit_case(limit, quad, control=4, mode=0):
-	"""A quad on the screen; its colours are its own coordinates, so a corner the cut makes says where on the side it
-	is before it is a whole dot. The third is which of the four sides of the screen it is from."""
-	return (3, limit, control, mode, [(x, y, 0, x * FIX16_ONE, y * FIX16_ONE, 0) for x, y in quad])
+def limit_case(limit, quad, colours=None, control=4, mode=0):
+	"""A quad on the screen for the limit's cut: the limit on x and on y, CMDCTRL with CMDPMOD over it, and each corner
+	with its Gouraud table's entry, three channels 0 to 31."""
+	colours = colours or [(0, 0, 0)] * 4
+	return (3, limit[0], limit[1], control | (mode << 16), [(x, y, 0) + tuple(c) for (x, y), c in zip(quad, colours)])
+
+
+def sides_past(limit, point):
+	"""The sides of the limit a dot is past, in the order they are cut in."""
+	return {2 * a + (point[a] < 0) for a in range(2) if abs(point[a]) > limit[a]}
+
+
+def past_limit(limit, point):
+	return bool(sides_past(limit, point))
 
 
 def limit_quads(rng, limit, count):
@@ -493,41 +517,79 @@ def limit_quads(rng, limit, count):
 			if kind == 2:
 				quad[3] = quad[2]
 			quad = [(max(-1024, min(1023, x)), max(-1024, min(1023, y))) for x, y in quad]
-		if any(abs(v) > limit for p in quad for v in p):
+		if any(past_limit(limit, p) for p in quad):
 			out.append(quad)
 	return out
 
 
+def limit_model(limit, quad, colours):
+	"""The limit's cut as the issue has it, Sutherland-Hodgman a side at a time in exact integers, with none of
+	render.c's own way of doing it: a side is cut from its end inside, at the nearest dot, each channel of the colour
+	to the nearest level, and the first corner left is the one in the place of the first there was. Returns the
+	corners left, each (x, y, r, g, b), and for each the place and colour before they are whole numbers, as fractions,
+	when the corner is of a side of the quad itself (None for a corner the quad had, or one made of a side already
+	cut)."""
+	corners = [((x, y) + tuple(c), None) for (x, y), c in zip(quad, colours)]
+	first = set(quad)
+	for side in range(4):
+		axis, positive = side >> 1, not side & 1
+		if not any((p[axis] if positive else -p[axis]) > limit[axis] for p in quad):
+			continue
+		inside = [limit[axis] - (c[axis] if positive else -c[axis]) for c, _ in corners]
+		left = []
+		for i, (corner, exact) in enumerate(corners):
+			j = (i + 1) % len(corners)
+			if inside[i] >= 0:
+				left.append((corner, exact))
+			if (inside[i] > 0 and inside[j] < 0) or (inside[i] < 0 and inside[j] > 0):
+				(a, da), (b, db) = sorted(((corner, inside[i]), (corners[j][0], inside[j])), key=lambda e: -e[1])
+				t = (da << 16) // (da - db)
+				made = [a[k] + ((t * (b[k] - a[k]) + 32768) >> 16) for k in range(5)]
+				made[axis] = limit[axis] if positive else -limit[axis]
+				exact = None
+				if a[:2] in first and b[:2] in first and corners[i][1] is None and corners[j][1] is None:
+					exact = [a[k] + Fraction(da * (b[k] - a[k]), da - db) for k in range(5)]
+				left.append((tuple(made), exact))
+		if inside[0] < 0 and inside[1] <= 0 and left:
+			left = left[-1:] + left[:-1]
+		corners = left
+		if len(corners) < 3:
+			return [], []
+	return [c for c, _ in corners], [e for _, e in corners]
+
+
 def check_limit(exe, room):
-	"""render_guard_set's cut (#1124). room is what render.c gives it: the corners a cut may leave and make."""
+	"""render_guard_set's cut (#1124). room is the corners render.c gives a cut room to leave."""
 	failures = []
 
 	def wrong(limit, quad, why):
-		failures.append("limit %d, %r: %s" % (limit, quad, why))
+		failures.append("limit %dx%d, %r: %s" % (limit[0], limit[1], quad, why))
 
-	# Where the limit is held: 1022 or more is the command's own, less than half the display and a dot is that
+	# Where the limit is held, on each axis: 1022 or more is the command's own, less than half the display's side is
+	# that side
 	for clip_x, clip_y in ((160, 112), (176, 120), (320, 224), (352, 256)):
-		asked = (0, 1, 160, 161, 162, 255, 353, 354, 511, 1021, 1022, 1023, 100000, INT32_MAX)
-		held = run(exe, [(4, a, clip_x, clip_y, []) for a in asked], True)
+		asked = (0, 1, 111, 112, 113, 160, 161, 162, 255, 353, 354, 511, 1021, 1022, 1023, 100000, INT32_MAX)
+		held = run(exe, [(4, a, clip_x, clip_y, []) for a in asked], values=True)
 		for a, got in zip(asked, held):
-			want = 1024 if a >= CLIP_GUARD else max(a, clip_x + 1)
+			want = [1024, 1024] if a >= CLIP_GUARD else [max(a, clip_x), max(a, clip_y)]
 			if got != want:
-				failures.append("limit: %d asked at %dx%d is held at %d, not %d" % (a, 2 * clip_x, 2 * clip_y, got, want))
+				failures.append("limit: %d asked at %dx%d is held at %r, not %r" % (a, 2 * clip_x, 2 * clip_y, got, want))
 
 	# No limit but the command's: nothing it takes is past it
 	field = [(x, y) for x in (-1024, 0, 1023) for y in (-1024, 0, 1023)]
-	for quad, got in zip(field, run(exe, [limit_case(1024, [p] * 4) for p in field])):
+	for quad, got in zip(field, run(exe, [limit_case((1024, 1024), [p] * 4) for p in field])):
 		if got != -2:
-			wrong(1024, quad, "past the limit of none")
+			wrong((1024, 1024), quad, "past the limit of none")
 
 	rng = random.Random(1124)
-	cut = whole = 0
-	for limit in (161, 255, 511, 1021):
-		quads = limit_quads(rng, limit, 2500)
-		results = run(exe, [limit_case(limit, q) for q in quads])
+	cut = whole = exacts = 0
+	for limit in ((160, 112), (161, 161), (255, 255), (511, 511), (1021, 1021), (320, 224), (300, 120), (176, 600)):
+		quads = limit_quads(rng, limit, 2000)
+		colours = [[tuple(rng.randrange(32) for _ in range(3)) for _ in range(4)] for _ in quads]
+		results = run(exe, [limit_case(limit, q, c) for q, c in zip(quads, colours)])
 		# The same side in another face goes the other way along
-		turned = run(exe, [limit_case(limit, q[::-1]) for q in quads])
-		for quad, got, back in zip(quads, results, turned):
+		turned = run(exe, [limit_case(limit, q[::-1], c[::-1]) for q, c in zip(quads, colours)])
+		for quad, colour, got, back in zip(quads, colours, results, turned):
 			if turns_one_way(quad) != (got != -1):
 				wrong(limit, quad, "cut" if got != -1 else "whole")
 				continue
@@ -536,59 +598,80 @@ def check_limit(exe, room):
 				continue
 			cut += 1
 			points = [g[:2] for g in got]
-			if any(abs(v) > limit for p in points for v in p):
+			if any(past_limit(limit, p) for p in points):
 				wrong(limit, quad, "a corner past it, %r" % points)
-			if set(points) != {g[:2] for g in back}:
-				wrong(limit, quad, "cut at other dots from the other side, %r and %r" % (points, [g[:2] for g in back]))
-			# A side cut once is at its nearest dot; one cut again starts from that dot, so it is within one more
-			for p, g in zip(points, got):
-				at = (g[3] / FIX16_ONE, g[4] / FIX16_ONE)
-				off = max(abs(at[0] - p[0]), abs(at[1] - p[1]))
-				once = [a for a, b in zip(quad, quad[1:] + quad[:1]) if off_side(a, b, at) < 0.1
-					and sum(abs(v) > limit for v in a + b) == 1]
-				if off > (0.01 if p in quad else 0.55 if once else 1.6):
-					wrong(limit, quad, "corner %r is of the side's %r" % (p, at))
+			if {g[:2] + g[3:] for g in got} != {g[:2] + g[3:] for g in back}:
+				wrong(limit, quad, "cut at other dots, or with other colours, from the other side, %r and %r" % (got, back))
+			if len(points) > room:
+				wrong(limit, quad, "%d corners left, with room for %d" % (len(points), room))
+			# The corners, their order and their colours, by the cut in exact integers
+			model, exact = limit_model(limit, quad, colour)
+			if [g[:2] + g[3:] for g in got] != model:
+				wrong(limit, quad, "left as %r, not %r" % (got, model))
+				continue
+			if any(g[2] for g in got):
+				wrong(limit, quad, "a colour without its top bit, %r" % got)
+			# A side of the quad cut once: at the dot nearest where it crosses the limit, with the nearest levels.
+			# The division's quotient has 16 bits after the point, and is multiplied by 2047 dots or 31 levels at most
+			for corner, at in zip(model, exact):
+				if at is None:
+					continue
+				exacts += 1
+				if max(abs(corner[k] - at[k]) for k in range(2)) > 0.5 + 2047 / 65536:
+					wrong(limit, quad, "corner %r is not the nearest dot to (%.3f, %.3f)" % (corner[:2], at[0], at[1]))
+				if max(abs(corner[k] - at[k]) for k in range(2, 5)) > 0.5 + 31 / 65536:
+					wrong(limit, quad, "corner %r has the colour %r, not (%.3f, %.3f, %.3f)" % (corner[:2], corner[2:],
+						at[2], at[3], at[4]))
+			# A corner the quad had keeps its colour
+			for corner in model:
+				if corner[:2] in quad and corner[2:] not in [c for p, c in zip(quad, colour) if p == corner[:2]]:
+					wrong(limit, quad, "corner %r has another colour, %r" % (corner[:2], corner[2:]))
 			# What the whole covers within the limit is covered, and nothing else is, but for a dot at its edge
 			for _ in range(12):
-				p = (rng.randint(-limit, limit), rng.randint(-limit, limit))
+				p = (rng.randint(-limit[0], limit[0]), rng.randint(-limit[1], limit[1]))
 				before = depth_in(quad, p)
 				after = depth_in(points, p) if len(points) >= 3 else -math.inf
 				if before > 1.5 and after < 0:
 					wrong(limit, quad, "%r is lost" % (p,))
 				if after > 1.5 and before < 0:
 					wrong(limit, quad, "%r is new" % (p,))
-			# A quad cut across: four corners left, each on a side its own corner of the character is on
-			if len(points) == 4 and len(set(quad)) == 4:
-				kept = [k for k in range(4) if quad[k] in points]
-				if len(kept) == 2 and (kept[1] - kept[0]) in (1, 3) and any(points[k] != quad[k] for k in kept):
+			# A quad cut across by one side of the limit, two corners next to each other past that side alone and
+			# the other two inside it: four corners left, the two inside where they were, so each corner of the
+			# character is on the side its own corner was on
+			sides = [sides_past(limit, p) for p in quad]
+			gone = [k for k in range(4) if sides[k]]
+			if (len(gone) == 2 and (gone[1] - gone[0]) in (1, 3) and sides[gone[0]] == sides[gone[1]]
+					and len(sides[gone[0]]) == 1 and all(abs(quad[k][a]) < limit[a] for k in range(4) if not sides[k]
+					for a in range(2))):
+				if len(points) != 4 or any(points[k] != quad[k] for k in range(4) if not sides[k]):
 					wrong(limit, quad, "its character is turned, %r" % points)
 
 	# What goes whole whatever its shape: only a distorted sprite (2) and a polygon (4) that don't read the frame buffer
 	square = [(-400, -10), (0, -10), (0, 50), (-400, 50)]
 	kinds = [(c, m) for c in (0, 1, 2, 4, 5, 6) for m in range(8)]
-	for (command, mode), got in zip(kinds, run(exe, [limit_case(255, square, 0x1000 | command, mode) for command, mode in
-			kinds])):
+	for (command, mode), got in zip(kinds, run(exe, [limit_case((255, 255), square, None, 0x1000 | command, mode)
+			for command, mode in kinds])):
 		if (got != -1) != (command in (2, 4) and not mode & 1):
 			failures.append("limit: command %d, colour calculation %d is %s" % (command, mode, "whole" if got == -1 else
 				"cut"))
 
 	r = subprocess.run([str(exe), "grid"], capture_output=True, text=True)
-	left, made, quads, past = (int(v) for v in r.stdout.split())
-	if left > room[0] or made > room[1] or past:
-		failures.append("limit: the grid's cuts leave %d corners and make %d, with room for %d and %d, and %d are past it"
-			% (left, made, room[0], room[1], past))
-	print("limit: %d quads cut and %d whole, %d of the grid (%d corners left and %d made at most), %d wrong" % (cut, whole,
-		quads, left, made, len(failures)))
+	left, quads, past = (int(v) for v in r.stdout.split())
+	if left > room or past:
+		failures.append("limit: the grid's cuts leave %d corners, with room for %d, and %d are past it or not written"
+			% (left, room, past))
+	print("limit: %d quads cut (%d corners of a side cut once) and %d whole, %d of the grid (%d corners left at most), "
+		"%d wrong" % (cut, exacts, whole, quads, left, len(failures)))
 	return failures
 
 
 def limit_room():
-	"""The corners render.c gives the limit's cut room to leave and to make."""
+	"""The corners render.c gives the limit's cut room to leave."""
 	source = RENDER_C.read_text(encoding="utf-8")
-	made = int(re.search(r"#define INNER_MADE_MAX\s+(\d+)", source).group(1))
-	if not re.search(r"#define INNER_CORNERS_MAX\s+\(POLYGON_CORNERS \+ \(INNER_MADE_MAX / 2\) \+ 1\)", source):
+	sides = int(re.search(r"#define INNER_SIDES\s+(\d+)", source).group(1))
+	if not re.search(r"#define INNER_CORNERS_MAX\s+\(POLYGON_CORNERS \+ INNER_SIDES\)", source):
 		sys.exit("render.c: INNER_CORNERS_MAX isn't what this reads")
-	return 4 + made // 2, made
+	return 4 + sides
 
 
 def main():

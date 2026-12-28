@@ -2,13 +2,14 @@
 """
 Name:         mic3d_guard.py
 Description:  Runs mic3d_guard's discs (mic3d_guard/main.c, render_guard_set, #1124) one at a time and checks them.
-              The still ones, three scenes with a colour a face: a nearer limit (255, 161) changes no dot inside a
-              face, where the dot's eight neighbours are its own colour at 1022; the split one at 255 leaves the
-              master's commands; and, with --reference, the disc at 1022 leaves VDP1 VRAM byte for byte as the
+              The still ones, three scenes with a colour a face: a nearer limit (255, and 160, the screen's own side) changes no dot inside a
+              face, where the dot's eight neighbours are its own colour at 1022; the split one at 255 draws the
+              master's commands in the master's order; and, with --reference, the disc at 1022 leaves VDP1 VRAM byte for byte as the
               reference's. Then it prints the times the two timed discs keep, per limit and per place. The times are
               the emulator's: a console's are still to be measured.
-Version:      0.1.0
+Version:      0.2.0
 Created:      28-12-2026
+Modified:     28-12-2026 (0.2.0: the limits are 1022, 255 and 160, and the split disc is compared by what it draws)
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d_guard.py BUILD_DIR [--out DIR] [--only still|times] [--scenes cue lists lights]
@@ -31,10 +32,10 @@ import framecheck
 # timed one is 72 frames of its own, most of them over one of the screen's.
 HOLD_FRAMES = 930
 TIMED_FRAMES = 1300
-LIMITS = (1022, 511, 255)
+LIMITS = (1022, 255, 160)
 PLACES = 6
 SCENES = ("cue", "lists", "lights")
-NEARER = (255, 161)
+NEARER = (255, 160)
 # The still discs' screen.
 WIDTH = 320
 # main.c's record_t: at VDP2 VRAM's 0x58000, magic and pass, then a row_t for each limit and place.
@@ -91,6 +92,27 @@ def bands(vram, limit):
 	return drawn, past
 
 
+def list_drawn(vram):
+	"""What the VDP1 draws from a list, command by command in the order it takes them: each one's words but where the
+	next is, with its Gouraud table's entries in place of where the table is, and a character's words only where a
+	character is drawn. Two lists that draw the same are equal here wherever each has its commands and its tables."""
+	out, at, back = [], 0, 0
+	for _ in range(len(vram) // 32):
+		ctrl, link, mode, colour, char, size, *corners, table = struct.unpack_from(">6H8hH", vram, at)
+		if ctrl & 0x8000:
+			break
+		if not ctrl & 0x4000:
+			command = ctrl & 15
+			# CMDPMOD's bit 2 is Gouraud shading, of a part: commands 0 to 6 (VDP1 User's Manual ST-013-R3, 6.4)
+			entries = struct.unpack_from(">4H", vram, table * 8) if command < 8 and mode & 4 else None
+			out.append((ctrl & 0x8FFF, mode, colour, (char, size) if command < 4 else None, tuple(corners), entries))
+		jump = (ctrl >> 12) & 3
+		after = at + 32
+		at = (after, link * 8, link * 8, back)[jump]
+		back = after if jump == 2 else back
+	return out
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("build", type=Path, help="the folder with the discs")
@@ -125,12 +147,19 @@ def main():
 				failures.append("%s: the limit at %s leaves the list of 1022: nothing was measured" % (scene, limit))
 		if scene == "lists":
 			counts = [bands(vram[str(limit)], NEARER[0]) for limit in (1022,) + NEARER]
-			print("lists: render_fixed_xform's commands at %s, with a corner past %d: %s" % ("1022, 255 and 161", NEARER[0],
+			print("lists: render_fixed_xform's commands at %s, with a corner past %d: %s" % ("1022, 255 and 160", NEARER[0],
 				", ".join("%d and %d" % c for c in counts)))
 			if not counts[0][1] or counts[1][1] or counts[2][1]:
 				failures.append("lists: render_fixed_xform's faces aren't cut, or weren't past the limit")
-		if vram["255"] != vram["255_split"]:
-			failures.append("%s: the split disc at 255 doesn't leave the master's VDP1 VRAM" % scene)
+		# The commands are where each CPU's turn left them, so what is compared is what they draw. The control: the same
+		# comparison tells 255 from 1022
+		lists = {name: list_drawn(vram[name]) for name in ("1022", "255", "255_split")}
+		print("%s: 255 draws %d commands, the split disc %d, 1022 %d" % (scene, len(lists["255"]), len(lists["255_split"]),
+			len(lists["1022"])))
+		if lists["255"] != lists["255_split"]:
+			failures.append("%s: the split disc at 255 doesn't draw what the master's does" % scene)
+		if lists["255"] == lists["1022"] or len(lists["255"]) < 8:
+			failures.append("%s: the lists' comparison doesn't tell 255 from 1022" % scene)
 		if args.reference:
 			_, dump = run_disc(run, Path("%s%s1022.cue" % (args.reference, scene)), HOLD_FRAMES, out / ("ref_" + scene))
 			same = (dump / "vdp1-vram.bin").read_bytes() == vram["1022"]

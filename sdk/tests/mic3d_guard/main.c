@@ -1,7 +1,8 @@
 /**
  *    Name:         main.c
  *    Description:  render_guard_set measured (#1124): a road of our own, long textured faces under, beside and behind
- *                  the camera, drawn with the limit at 1022 (the default), 511 and 255, from six places. Each place
+ *                  the camera, drawn with the limit at 1022 (the default), at 255 and at 160, which is the screen's
+ *                  own side across and the least (the least down, 112, is then the limit there), from six places. Each place
  *                  takes the three limits in one of their six orders, so each limit takes every position, and each
  *                  time is the fourth of four equal frames'. The table on the screen, redone every pass, gives the
  *                  master's work, the VDP1's drawing, the slave's part and the commands, the mean of the six places;
@@ -9,8 +10,9 @@
  *                  with a colour a face, for mic3d_guard.py to compare what is on the screen, in one of three scenes
  *                  (GUARD_SCENE): the depth cue and a half-transparent wall; the orthographic camera, the program's
  *                  Gouraud tables, a character's pieces and render_fixed_xform's list; and the lights, with pieces.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the limits measured are 1022, 255 and the screen's own sides)
  *    Author:       Sebastian Toyos
  */
 
@@ -68,6 +70,8 @@
 #define ORTHO_SCALE		FIX16(24.0f)
 
 #define LIMITS			3
+// Half the display's 320 dots: render_guard_set's least across, RENDER_GUARD_SCREEN's, by its number for the table
+#define LIMIT_SCREEN		160
 #define PLACES			6
 #define SETTLE			4	// equal frames: the last is read
 
@@ -91,7 +95,7 @@ typedef struct record {
 #ifndef GUARD_HOLD
 static volatile record_t * const _record = (volatile record_t *)VDP2_VRAM_ADDR(2, 0x18000);
 
-static const uint16_t _limits[LIMITS] = { RENDER_GUARD_MAX, 511, 255 };
+static const uint16_t _limits[LIMITS] = { RENDER_GUARD_MAX, 255, LIMIT_SCREEN };
 
 // The six orders of three, one a place
 static const uint8_t _orders[PLACES][LIMITS] = {

@@ -15,9 +15,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 - **libmic3d: how far off the screen a face may go is the program's** (`render_guard_set()`, #1124). The VDP1 goes over a
   command's lines off the screen too, so a road's long faces beside the camera cost it far more than what is seen of them.
-  With a nearer limit they go out cut to it, on both cameras and both CPUs, with the same faces drawn and the same ones on
-  top; the texture of a cut face slides. With no call every list is as it was. `sdk/tests/mic3d_guard` is the disc that
-  measures it.
+  With a nearer limit they go out cut to it, down to the screen's own sides (`RENDER_GUARD_SCREEN`), on both cameras and
+  both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
+  limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
+  call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
 - **A folder's files found from memory** (`cdfs_index_make()`, #1115). The folder is read once into the program's memory, 12
   bytes a file, and every later look-up in it (`cdfs_path_find()`, `fopen()`, the overlays, libcodec's streams) reads no
   sector. While a stream plays from the disc, a file opened without it is a trip of the drive to the folder and back.

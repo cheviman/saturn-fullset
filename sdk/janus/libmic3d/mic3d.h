@@ -305,14 +305,18 @@ extern void render_near_level_set(uint32_t level);
 /** render_guard_set's default: a face is cut at the sides only where it doesn't fit a VDP1 command, whose coordinates
  * are 11 bits, -1024..1023 (VDP1 User's Manual ST-013-R3, §6.7, page 105). */
 #define RENDER_GUARD_MAX 1022
+/** render_guard_set's nearest limit: the screen's own sides, in whichever display mode. */
+#define RENDER_GUARD_SCREEN 0
 /**
  * Sets how far from the middle of the screen a face's corner may go out, in the mode's dots on each axis. The VDP1 goes
  * over a command's lines on the screen and off it, so a long face beside the camera, with a few dots on the screen and
  * its corners hundreds of dots off, costs it far more than what is seen of it. With a nearer limit such a face goes out
  * as what is left of it within the limit.
  *
- * The program's default is RENDER_GUARD_MAX, and that or more is no limit but the command's own. The least is half the
- * display's longer side and one dot, 161 at 320x224: a lower value is taken as that, in each display mode.
+ * The program's default is RENDER_GUARD_MAX, and that or more is no limit but the command's own. On each axis the least
+ * is the screen's own side, half the display's: 160 across and 112 down at 320x224. A lower value is taken as that on
+ * the axis it is lower on, in each display mode, so RENDER_GUARD_SCREEN is the screen itself: what is left of every
+ * face is then on it, and the VDP1 goes over no line of it that isn't seen.
  *
  * Which faces are drawn, which is on top and the depth cue's level are the same with any limit. What changes is inside
  * the faces that are cut, and on their edges:
@@ -324,7 +328,9 @@ extern void render_near_level_set(uint32_t level);
  *   dot.
  *
  * What is left of a face is one to three commands, each with a table of light_gst_set's pool when it is lit or has
- * Gouraud shading: both need the room. These go out whole, whatever the limit: lines and polylines; shadow and
+ * Gouraud shading: both need the room. A mesh's faces past the limit are cut together once the mesh's faces are worked
+ * out, which costs the CPU some 55 microseconds a face cut on the emulator (docs/decisions.md, #1124). These go out
+ * whole, whatever the limit: lines and polylines; shadow and
  * half-transparency, which would be done twice where two quads meet; a quad with a corner turned in or crossed over
  * itself; and render_fixed_xform's faces with Gouraud shading. A program's own commands (render_cmdt_insert) are never
  * touched.

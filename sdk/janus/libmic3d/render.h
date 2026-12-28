@@ -289,10 +289,11 @@ typedef struct render {
     uint32_t (*windows_iterate)(void);
 
     /* How far from the middle of the screen a corner may be: what the program
-     * set (render_guard_set, #1124), and what is in force in this display mode,
-     * INNER_GUARD_NONE (render.c) for no limit but the command's own */
+     * set (render_guard_set, #1124), and what is in force on each axis in this
+     * display mode, INNER_GUARD_NONE (render.c) for no limit but the command's
+     * own */
     uint32_t guard_dots;
-    int32_t inner_guard;
+    int16_vec2_t inner_guard;
 } __aligned(16) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */

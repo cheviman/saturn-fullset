@@ -18,11 +18,14 @@ The guide to start from is [`sdk/docs/guides/mic3d.md`](../../docs/guides/mic3d.
 
 The VDP1 goes over all of a command's lines, on the screen and off it. By default a face is cut only where a command
 can't hold it, 1,022 dots from the middle of the screen, so a long face beside the camera can have most of its lines
-where nobody sees them. `render_guard_set(dots)` brings that limit in, down to half the display's longer side and one
-dot.
+where nobody sees them. `render_guard_set(dots)` brings that limit in, down to the screen's own sides on each axis
+(`RENDER_GUARD_SCREEN`), where the VDP1 goes over nothing that isn't seen.
 
 - It saves the VDP1's time and costs the CPU's: each face past the limit is cut, and is up to three commands. It pays
   in a scene with long faces beside the camera, and does nothing for faces that end inside the limit.
+- A face past the limit is written as any other and noted, and a mesh's noted commands are cut one after another when
+  its faces are done (`_inner_notes_cut`): the cut's code goes into the SH-2's 4 KB cache once for all of them, not
+  once a face in turns with what works a face out.
 - The faces drawn, their order and their depth cue don't change. The texture of a cut face slides, because the VDP1
   maps the whole character onto each quad: it shows on a pattern, and not on an even surface.
 - It holds from the next mesh on, so only the road can have it.

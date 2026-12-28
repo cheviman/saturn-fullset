@@ -59,8 +59,8 @@ typedef struct points_job {
 	fix16_t near;
 	fix16_t off_slope_x;
 	fix16_t off_slope_y;
-	// The limit OUTCODE_INNER is told by (render_guard_set, #1124).
-	int32_t inner_guard;
+	// The limit OUTCODE_INNER is told by, on each axis (render_guard_set, #1124).
+	int16_vec2_t inner_guard;
 	camera_type_t camera_type;
 	// The colours too: lighting on and a light on (__light_enabled).
 	bool lit;

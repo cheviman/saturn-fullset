@@ -5,9 +5,10 @@
  *               and clip_code.h, which the script takes from it. It reads a face a line and prints the corners left of
  *               it, or of each of its pieces. With "grid" it cuts every quad of a small grid and prints the most
  *               corners a cut left and made.
- * Version:      0.3.0
+ * Version:      0.4.0
  * Created:      22-12-2026
- * Modified:     28-12-2026 (0.3.0: the limit the program sets, #1124)
+ * Modified:     28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
+ *               limit the program sets, #1124)
  *               24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
  * Author:       Sebastian Toyos
  */
@@ -31,7 +32,10 @@ typedef struct {
     int16_t y;
 } int16_vec2_t;
 
-#define COLOR_CHANNELS  3
+#define COLOR_CHANNELS     3
+#define COLOR_CHANNEL_BITS 5
+#define COLOR_CHANNEL_MASK 0x1F
+#define COLOR_MSB          0x8000
 
 #undef __always_inline
 #define __noinline
@@ -99,7 +103,7 @@ typedef struct {
     int32_t clip_x;
     int32_t clip_y;
     uint32_t guard_dots;
-    int32_t inner_guard;
+    int16_vec2_t inner_guard;
     const mesh_t *mesh;
     struct {
         fix16_t unit_width;
@@ -163,7 +167,6 @@ math3d_view_distance_calc(fix16_t width, fix16_t fov_angle)
 
 /* More room than render.c gives the limit's cut, so one that needed more would be
  * seen: the script holds the most used to render.c's own */
-#define INNER_MADE_MAX    32
 #define INNER_CORNERS_MAX 32
 
 /* What the cut into pieces (#980) takes that isn't the corners' arithmetic:
@@ -227,18 +230,20 @@ _subdivide_piece_emit(pipeline_t *pipeline, uint32_t polygon_index,
 #include "clip_code.h"
 
 static void
-_inner_line(int guard, int control, int draw_mode, const int (*v)[6])
+_inner_line(int guard_x, int guard_y, int control, int draw_mode,
+    const int (*v)[6])
 {
-    clip_corner_t face[POLYGON_CORNERS];
-    clip_corner_t made[INNER_MADE_MAX];
-    const clip_corner_t *corners[INNER_CORNERS_MAX];
+    const int16_vec2_t guard = { (int16_t)guard_x, (int16_t)guard_y };
+
     int16_vec2_t points[INNER_CORNERS_MAX];
+    uint16_t colors[INNER_CORNERS_MAX];
 
     for (int k = 0; k < POLYGON_CORNERS; k++) {
         points[k].x = (int16_t)v[k][0];
         points[k].y = (int16_t)v[k][1];
-        memcpy(face[k].channels, &v[k][3], sizeof(face[k].channels));
-        corners[k] = &face[k];
+        colors[k] = (uint16_t)(COLOR_MSB | v[k][3] |
+            (v[k][4] << COLOR_CHANNEL_BITS) |
+            (v[k][5] << (2 * COLOR_CHANNEL_BITS)));
     }
 
     if (!_inner_points_past(guard, points)) {
@@ -251,43 +256,51 @@ _inner_line(int guard, int control, int draw_mode, const int (*v)[6])
         return;
     }
 
-    const uint32_t count =
-        _inner_corners_cut(guard, corners, points, made, true);
+    const uint32_t count = _inner_corners_cut(guard, points, colors);
 
     printf("%u", (unsigned)count);
 
     for (uint32_t i = 0; i < count; i++) {
-        printf(" %d %d 0 %d %d %d", points[i].x, points[i].y,
-            (int)corners[i]->channels[0], (int)corners[i]->channels[1],
-            (int)corners[i]->channels[2]);
+        printf(" %d %d %d %d %d %d", points[i].x, points[i].y,
+            (colors[i] & COLOR_MSB) ? 0 : 1,
+            colors[i] & COLOR_CHANNEL_MASK,
+            (colors[i] >> COLOR_CHANNEL_BITS) & COLOR_CHANNEL_MASK,
+            (colors[i] >> (2 * COLOR_CHANNEL_BITS)) & COLOR_CHANNEL_MASK);
     }
 
     printf("\n");
 }
 
 /* Every quad with its corners on a grid of 7 by 7 dots round the middle, cut at
- * 1 and at 2 dots: the most corners left and made, how many quads were cut,
- * and how many had a corner left past the limit */
+ * 1 and at 2 dots, and at 1 by 2 and 2 by 1: the most corners left, how many
+ * quads were cut, and how many had a corner left past the limit. The corners'
+ * colours are told from their place before the cut, so one left that was not
+ * written is seen as past it too */
 static int
 _inner_grid(void)
 {
     enum { SIDE = 7, DOTS = SIDE * SIDE };
 
+    static const int16_vec2_t guards[] = {
+        { 1, 1 }, { 2, 2 }, { 1, 2 }, { 2, 1 }
+    };
+
     uint32_t left_most = 0;
-    ptrdiff_t made_most = 0;
     uint32_t cut = 0;
     uint32_t past = 0;
 
-    for (int32_t guard = 1; guard <= 2; guard++) {
+    for (uint32_t g = 0; g < (sizeof(guards) / sizeof(guards[0])); g++) {
         for (uint32_t quad = 0; quad < (DOTS * DOTS * DOTS * DOTS); quad++) {
-            clip_corner_t made[INNER_MADE_MAX];
-            const clip_corner_t *corners[INNER_CORNERS_MAX] = { NULL };
             int16_vec2_t points[INNER_CORNERS_MAX];
+            uint16_t colors[INNER_CORNERS_MAX];
+
+            memset(colors, 0, sizeof(colors));
 
             for (uint32_t k = 0, rest = quad; k < POLYGON_CORNERS;
                  k++, rest /= DOTS) {
                 points[k].x = (int16_t)((rest % SIDE) - (SIDE / 2));
                 points[k].y = (int16_t)(((rest % DOTS) / SIDE) - (SIDE / 2));
+                colors[k] = COLOR_MSB;
             }
 
             if (!_inner_quad_test(COMMAND_TYPE_POLYGON, 0, points)) {
@@ -295,24 +308,19 @@ _inner_grid(void)
             }
 
             const uint32_t count =
-                _inner_corners_cut(guard, corners, points, made, false);
+                _inner_corners_cut(guards[g], points, colors);
 
             cut++;
             left_most = max(left_most, count);
 
-            /* The corners made that are left: each is one of made's */
             for (uint32_t i = 0; i < count; i++) {
-                if (corners[i] != NULL) {
-                    made_most = max(made_most, (corners[i] - made) + 1);
-                }
-
-                past += _inner_point_past(guard, points[i].x, points[i].y);
+                past += _inner_point_past(guards[g], points[i].x, points[i].y);
+                past += (colors[i] != COLOR_MSB);
             }
         }
     }
 
-    printf("%u %d %u %u\n", (unsigned)left_most, (int)made_most, (unsigned)cut,
-        (unsigned)past);
+    printf("%u %u %u\n", (unsigned)left_most, (unsigned)cut, (unsigned)past);
 
     return 0;
 }
@@ -321,9 +329,11 @@ _inner_grid(void)
  * Mode 0 cuts by the planes, 1 calls the 64-bit cut itself, both with the
  * camera (0 perspective, 1 orthographic), near, and the view distance or the
  * orthographic size (raw fix16); mode 2 cuts into pieces, with columns, rows
- * and 0; mode 3 cuts by the program's limit, with the limit, CMDCTRL and CMDPMOD,
- * x and y the screen point: -2 when no corner is past it and -1 when the quad goes
- * whole; mode 4 gives the limit in force, with the dots asked for and half the
+ * and 0; mode 3 cuts by the program's limit, with the limit on x, the limit on
+ * y, and CMDCTRL with CMDPMOD over it, x and y the screen point and the channels
+ * a Gouraud table's, 0 to 31: -2 when no corner is past it and -1 when the quad
+ * goes whole, or the corners left, z 0 for one whose entry has its top bit; mode
+ * 4 gives the limit in force on x and on y, with the dots asked for and half the
  * display */
 int
 main(int argc, char **argv)
@@ -357,7 +367,8 @@ main(int argc, char **argv)
                 }
             }
 
-            _inner_line(camera, near, distance, (const int (*)[6])v);
+            _inner_line(camera, near, distance & 0xFFFF, distance >> 16,
+                (const int (*)[6])v);
 
             continue;
         }
@@ -367,7 +378,7 @@ main(int argc, char **argv)
             _render.clip_x = near;
             _render.clip_y = distance;
             _guard_update();
-            printf("%d\n", (int)_render.inner_guard);
+            printf("%d %d\n", _render.inner_guard.x, _render.inner_guard.y);
 
             continue;
         }
