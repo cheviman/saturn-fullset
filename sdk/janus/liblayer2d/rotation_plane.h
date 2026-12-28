@@ -4,11 +4,14 @@
  *                  parameter (or a picture, RBG0's bit map), placed by the layer in VDP2 VRAM and colour RAM, their
  *                  registers written, and turned and scaled: the layer takes the angles, the scale, the centre, the
  *                  view point and the shift and writes the rotation parameter table in the formats the VDP2 manual
- *                  gives; or a floor in perspective, a coefficient a line from a camera height and a horizon. What
- *                  a screen can't take stops with an assert naming it.
- *    Version:      0.2.3
+ *                  gives; a floor in perspective, a coefficient a line from a camera height and a horizon; or a
+ *                  floor and a ceiling as a camera's matrix and position see them (#1108). What a screen can't take
+ *                  stops with an assert naming it.
+ *    Version:      0.3.0
  *    Created:      24-11-2026
- *    Modified:     22-12-2026 (0.2.3: rotation_over_set, #857);
+ *    Modified:     28-12-2026 (0.3.0: rotation_camera_set, planes of 2 and 4 pages, tables put for the next
+ *                  vdp2_sync, #1108);
+ *                  22-12-2026 (0.2.3: rotation_over_set, #857);
  *                  18-12-2026 (0.2.2: an example for every function, #44);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  12-12-2026 (#720: tables_at_end, the normal screens' plane sizes kept)
@@ -55,24 +58,54 @@
  *    rotation parameter mode 2 they show parameter B's image (the sky), otherwise they are transparent (Table
  *    6.4, p. 167).
  *
+ *    The camera (rotation_camera_set, #1108): the eye and its axes as libmic3d's camera has them, the screen's
+ *    focal distance and centre, and a level plane, y = height. The rows of the matrix are the view axes
+ *    (gamemath's fix16_mat43_lookat), and libmic3d projects with a point in front of the eye at a negative view z
+ *    and view x growing to the left (render.c's perspective), so on the screen
+ *        right = -row 0,  down = row 1,  forward = -row 2,
+ *    and the dot (H, V) looks along (H - centre_x) right + (V - centre_y) down + focal forward. With no roll (right
+ *    level, right.y = 0) that ray's fall is the same all along a line, d(V) = (V - centre_y) down.y + focal
+ *    forward.y, and it meets the plane at t(V) = (height - eye.y) / d(V) of it: one coefficient a line, exact. The
+ *    map's dot (u, v) at the world point (x, z) is u = (x - origin_x) dots, v = (z - origin_z) dots (each with its
+ *    own flip), so
+ *        X = t(V) dots (right.x (H - centre_x) + down.x (V - centre_y) + forward.x focal) + (eye.x - origin_x) dots
+ *    and Y the same with the z components. The layer writes P = C = (centre_x, centre_y, -focal), the matrix's rows
+ *    A B C = 4 (right.x, down.x, forward.x) and D E F = 4 (right.z, down.z, forward.z) in the table's steps of
+ *    2^-10, rounded to the nearest (the 4 gives the elements two bits more of angle; a rotation's are within
+ *    1, the field takes 8), and t(V) dots / 4 as the line's coefficient, used as kx and ky. A line whose ray never
+ *    meets the plane, or meets it past the coefficient's 7 integer bits (512 map dots a screen dot here), gets the
+ *    coefficient's MSB: with rotation parameter mode 2 it shows parameter B's image where A's has it, and B's own
+ *    MSB leaves it transparent. So a floor in A and a ceiling in B make a room, whatever the pitch, and each parameter
+ *    has its own surface.
+ *
+ *    A program that moves the camera each frame and draws with the VDP1 wants the tables of the same frame as the
+ *    VDP1's picture: rotation_layer_config_t's tables_twice gives two sets, the writes go to the one the VDP2
+ *    isn't reading, and rotation_tables_put puts its address in the register shadow (RPTA, p. 158) for the next
+ *    vdp2_sync, which with vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT) is the V blank that shows the VDP1's frame.
+ *
  *    Where the layer puts things, so a program (and sdk/tests/rotation/rotation_rules.py, which works it out apart)
  *    can tell:
  *    - Banks (RAMCTL RDBSxx, p. 149): RBG0's pattern names in config->rbg0_pn_bank, its characters or its bit map
  *      in config->rbg0_cg_bank (a bit map larger than a bank takes the banks after it). With RBG1 on, VRAM-B0 holds
  *      RBG1's characters and VRAM-B1 its pattern names (BGON R1ON, p. 49), and RBG0 must keep to VRAM-A.
- *    - In a bank, from its start: the pattern name pages of parameter A's map, then B's (each a page aligned on its
- *      size, Table 4.4, p. 64), or the tile set; a bit map alone from its first bank's start (its boundary is
+ *    - In a bank, from its start: the pattern name pages of parameter A's map, then B's (each plane's pages one
+ *      after another, the plane aligned on its size, Table 4.8, p. 83), or the tile set; a bit map alone from its first bank's start (its boundary is
  *      20000H, Table 4.11, p. 97).
  *    - The tables in config->table_bank, after the layer's data there: the parameter tables at the next multiple
  *      of 100H, A there and B 80H after it (Figure 6.4, p. 156); then a coefficient table for each parameter at
  *      the next multiples of 1000H, one 2-word coefficient a display line. With config->tables_at_end, the same
  *      three at the bank's end instead, under its reserved bytes: B's coefficient table ending at the last
  *      multiple of 1000H there, A's before it, the parameter tables 100H before A's (ROTATION_TABLES_END_BYTES
- *      from that multiple), so another layer can fill the bank from its start (#720).
- *    - A map is map_width x map_height tiles, each side one, two or four pages (PLANE_PAGE_CELLS 8x8 tiles or
- *      PLANE_PAGE_TILES_BIG 16x16 ones a page); a plane is one page (PLSZ RxPLSZ 0), so the display area is the 4
- *      x 4 planes A to P, 2048 x 2048 dots (Table 4.13, p. 114), and plane (i, j) shows map page (i mod the map's
- *      pages across, j mod its pages down): the map repeats over the area.
+ *      from that multiple), so another layer can fill the bank from its start (#720). With config->tables_twice the
+ *      parameter tables are both sets' (the second's 100H after the first's), then the coefficient tables, the
+ *      first set's A and B and the second's (ROTATION_TABLES_TWICE_END_BYTES at the bank's end).
+ *    - A map is map_width x map_height tiles (PLANE_PAGE_CELLS 8x8 tiles or PLANE_PAGE_TILES_BIG 16x16 ones a
+ *      page, a page 512 x 512 dots). A plane is 1, 2 (2 across) or 4 pages (2 x 2), the image's plane_pages (PLSZ
+ *      RxPLSZ, p. 80; pages in Figure 4.13's order, p. 79). Each side of the map is one, two or four planes, or
+ *      three where the plane's side is two pages. The display area is the 4 x 4 planes A to P (Table 4.13, p.
+ *      114): 2048 dots a side with planes of one page, 4096 with two. Plane (i, j) shows map plane (i mod the
+ *      map's planes across, j mod its planes down): the map repeats over the area (with three planes the area's
+ *      fourth repeats the first, so the map isn't periodic past the area).
  *    - Colour RAM: from config->cram_first, RBG0's palettes then RBG1's, each from a PLANE_CRAM_BLOCK boundary, the
  *      screen's colour RAM address offset pointing there (CRAOFA/CRAOFB, p. 217); palette i at entry i * colours.
  *      An entry is two bytes in colour RAM modes 0 and 1, four in mode 2 (Figure 3.10, p. 44; #309).
@@ -99,6 +132,8 @@
 
 #include <gamemath/angle.h>
 #include <gamemath/fix16.h>
+#include <gamemath/fix16/fix16_mat33.h>
+#include <gamemath/fix16/fix16_vec3.h>
 #include <vdp2/scrn.h>
 #include <vdp2/vram.h>
 
@@ -123,6 +158,8 @@ __BEGIN_DECLS
 /// The room config->tables_at_end takes at a bank's end, in whole coefficient tables: the parameter tables'
 /// ROTATION_TABLES_BYTES and the two coefficient tables (#720).
 #define ROTATION_TABLES_END_BYTES	(3 * ROTATION_COEF_BYTES)
+/// The same with config->tables_twice, two sets (#1108).
+#define ROTATION_TABLES_TWICE_END_BYTES	(5 * ROTATION_COEF_BYTES)
 /// The planes a rotation screen's display area has: A to P, 4 x 4 (map registers MPABRA to MPOPRB, p. 89).
 #define ROTATION_PLANES_SIDE	4
 /// A 2-word coefficient (Figure 6.7, p. 165): the MSB, the 7-bit line colour screen data in bits 30-24.
@@ -191,6 +228,12 @@ typedef struct rotation_image {
 	/// ROTATION_OVER_PATTERN's tile and palette (its flags are the flips; the special bits can't be named in the
 	/// one-word over pattern name, p. 115).
 	plane_cell_t over_cell;
+	/// The pages a plane of this map has: 1 (0 is 1), 2 (2 across x 1 down) or 4 (2 x 2) (PLSZ RxPLSZ, p. 80,
+	/// #1108). With more than 1, the map's sides are whole planes. A bit map takes no planes: leave 0. With rotation
+	/// parameter mode 2 or 3, give both images the same.
+	/// //? RBPLSZ is parameter B's own in the manual (p. 80), but the native emulator takes parameter A's for both in
+	/// //? those modes (after Yabause): what the console does isn't measured.
+	uint8_t plane_pages;
 } rotation_image_t;
 
 /**
@@ -272,6 +315,10 @@ typedef struct rotation_layer_config {
 	bool tables_at_end;
 	/// Bytes at the end of each bank the layer's data and tables don't take (dbgio's, the back screen table).
 	uint32_t reserved[PLANE_BANKS_BANKS];
+	/// Two sets of parameter and coefficient tables (#1108): views, floors and cameras write the one the VDP2 isn't
+	/// reading, and rotation_tables_put shows it with the next vdp2_sync. Without it they write the one set, at
+	/// once, as before.
+	bool tables_twice;
 } rotation_layer_config_t;
 
 /// RBG0's pattern names in VRAM-A0, its characters in VRAM-A1, the tables in VRAM-B0; colour RAM from entry 0, all
@@ -317,6 +364,10 @@ typedef struct rotation_layer {
 	uint16_t width;
 	/** The display area's height in dots. */
 	uint16_t height;
+	/// The set of tables the writes go to, 0 or 1; always 0 without config's tables_twice (#1108).
+	uint8_t back_set;
+	/// config's tables_twice (#1108).
+	bool tables_twice;
 } rotation_layer_t;
 
 /// A turned and scaled view (the formula above).
@@ -372,6 +423,39 @@ typedef struct rotation_floor {
 	/** Whether the VDP2 uses the line colour screen data from the coefficient table (KTCTL RxKLCE, p. 168). */
 	bool line_colours_used;
 } rotation_floor_t;
+
+/// The eye of rotation_camera_set (#1108, the formula above).
+typedef struct rotation_camera {
+	/// The view matrix's rotation, rows the view axes as libmic3d's camera has them: &camera_matrix_get()->rotation
+	/// after camera_lookat. Its row 0 must be level (no roll): its y within 1/256, which is taken as 0.
+	const fix16_mat33_t *rotation;
+	/// The eye in the world, camera_t's position. The surface's distance from it, in map dots, must be within
+	/// 32767 either way.
+	fix16_vec3_t position;
+	/// The screen's focal distance in dots: math3d_view_distance_calc(screen width, field of view), libmic3d's own
+	/// for the same field (twice it where libmic3d halves dots), 1 to 8191.
+	fix16_t focal;
+	/// The screen dot the view's axis goes through: libmic3d's local origin, half the width and half the height.
+	int16_t centre_x;
+	/** The screen line the view's axis goes through. */
+	int16_t centre_y;
+} rotation_camera_t;
+
+/// A level plane of the world with a map on it (#1108): the floor or the ceiling.
+typedef struct rotation_surface {
+	/// The plane's world y.
+	fix16_t height;
+	/// Map dots a world unit, over 0.
+	fix16_t dots;
+	/// The world point of the map's dot (0, 0).
+	fix16_t origin_x;
+	/** The world z of the map's dot (0, 0). */
+	fix16_t origin_z;
+	/// The map's u grows with -x instead of +x.
+	bool flip_x;
+	/** The map's v grows with -z instead of +z. */
+	bool flip_z;
+} rotation_surface_t;
 
 /// Places the screens, writes their tiles, maps (pattern names), pictures and palettes into VRAM and colour RAM (the
 /// CPU writes them now), and puts in Janus's VDP2 register shadow their formats, banks (RAMCTL's RDBS), maps, plane
@@ -438,6 +522,54 @@ extern void rotation_view_set(rotation_layer_t *layer, rotation_param_t param, c
 /// rotation_floor_set(&layer, ROTATION_PARAM_A, &floor);
 /// @endcode
 extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotation_floor_t *floor);
+
+/// Writes the parameter's table and its coefficient table for a surface as a camera sees it (the formula above; the
+/// CPU writes VRAM now) and turns its coefficient table on: one 2-word coefficient a display line, used as kx and ky
+/// (KTCTL, KTAOF, pp. 168-170). Parameter A is the floor or whatever the program likes, B the other surface: a
+/// floor and a ceiling in one RBG0 take both, with its mode ROTATION_MODE_COEFFICIENT. A call whose coefficients are
+/// those already in the set (the same height over the surface, dots, pitch and focal) writes only the parameter
+/// table. The registers it sets (KTCTL, KTAOF) go with the next commit.
+///
+/// The cost, a frame, on the native with 224 lines: a floor and a ceiling take 4,900 cycles (two parameter tables of
+/// 24 words) while the camera only turns and moves level, and 56,500 (2 ms at 28.6 MHz) when it also moves up or
+/// down or tilts, one division and one 32-bit write a display line each. Not measured on a console.
+///
+/// @param layer The layer whose tables to write.
+/// @param param Which rotation parameter (A or B) to write for.
+/// @param camera The eye.
+/// @param surface The plane and its map.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer; // filled by rotation_layer_set
+/// // libmic3d's camera, after camera_lookat(&camera)
+/// const rotation_camera_t eye = { .rotation = &camera_matrix_get()->rotation, .position = camera.position,
+/// 	.focal = math3d_view_distance_calc(320, DEG2ANGLE(90.0)), .centre_x = 160, .centre_y = 112 };
+/// const rotation_surface_t ground = { .height = FIX16(0.0), .dots = FIX16(16.0), .origin_x = FIX16(-96.0),
+/// 	.origin_z = FIX16(-96.0) };
+/// rotation_camera_set(&layer, ROTATION_PARAM_A, &eye, &ground);
+/// @endcode
+extern void rotation_camera_set(rotation_layer_t *layer, rotation_param_t param, const rotation_camera_t *camera,
+    const rotation_surface_t *surface);
+
+/// With config's tables_twice (#1108): shows the set of tables written since the last put with the next vdp2_sync
+/// (RPTA in the register shadow, p. 158) and takes the other one for the writes after. Call it once a frame, after
+/// the frame's writes and before vdp2_sync, and write again only once that sync is committed (vdp2_sync_wait, or
+/// vdp1_sync_wait with VDP1_SYNC_CHANGE_COMMIT): until then the set being read is the one now being written. Write
+/// both parameters' tables of a frame before the put: a set keeps what was last written into it, two frames ago.
+/// Before the first put the VDP2 reads the first set, all zero.
+///
+/// @param layer The layer to put the tables of; its config had tables_twice.
+///
+/// ### Example
+/// @code{.c}
+/// extern rotation_layer_t layer;
+/// // ... rotation_camera_set for A and B ...
+/// rotation_tables_put(&layer);
+/// vdp2_sync();
+/// vdp2_sync_wait();
+/// @endcode
+extern void rotation_tables_put(rotation_layer_t *layer);
 
 /// Which of Xst, Yst and KAst each display line of the parameter reads again (RPRCTL, p. 157: RxXSTRE, RxYSTRE,
 /// RxKASTRE); the layer leaves them off. With one on, a table changed between lines (rotation_start_set from an

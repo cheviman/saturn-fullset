@@ -2,12 +2,13 @@
  *    Name:         rotation_plane.c
  *    Description:  Rotation planes (#124): places RBG0's and RBG1's tiles, maps, pictures and palettes in VDP2 VRAM
  *                  and colour RAM, builds their pattern names (pattern_name.c), writes their registers into Janus's
- *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view or a
- *                  floor. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
+ *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view, a
+ *                  floor or a camera over a surface. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
  *                  same out apart.
- *    Version:      0.2.5
+ *    Version:      0.3.0
  *    Created:      24-11-2026
- *    Modified:     22-12-2026 (0.2.5: rotation_over_set, the screen-over process after the load, #857)
+ *    Modified:     28-12-2026 (0.3.0: rotation_camera_set, planes of 2 and 4 pages, two sets of tables, #1108)
+ *                  22-12-2026 (0.2.5: rotation_over_set, the screen-over process after the load, #857)
  *                  21-12-2026 (0.2.4: a floor's coefficients written when its height or horizon change, #929)
  *                  14-12-2026 (#724: the RBG1 exclusive-monitor comment in our own words)
  *                  13-12-2026 (0.2.1: RPTA through Janus's vdp2_scrn_rotation_table_address_set, #672)
@@ -88,10 +89,13 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 // PNCN0 and PNCR (p. 77): one-word pattern names bit 15 (NxPNB), supplement mode bit 14 (0: mode 0), the
 // supplement bits 9-0 (_supplement).
 #define _PNC_ONE_WORD		0x8000U
-// PLSZ (p. 81): RAPLSZ bits 9-8, RAOVR 11-10, RBPLSZ 13-12, RBOVR 15-14; plane size 0 is 1 H page x 1 V page.
+// PLSZ (pp. 80-81): RAPLSZ bits 9-8, RAOVR 11-10, RBPLSZ 13-12, RBOVR 15-14. Plane size 0 is 1 H page x 1 V page,
+// 1 2 x 1, 3 2 x 2 (Janus's vdp2_scrn_plane_size_t less one, and the native's).
 #define _PLSZ_A_SHIFT		8
 #define _PLSZ_B_SHIFT		12
 #define _PLSZ_PARAM_MASK	0xFU
+#define _PLSZ_2X1		1U
+#define _PLSZ_2X2		3U
 #define _PLSZ_OVR_SHIFT		2
 #define _PLSZ_OVR_MASK		0x3U
 // MPOFR (p. 87): RAMP bits 2-0, RBMP bits 6-4; the map registers' upper three bits.
@@ -167,6 +171,18 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _FIX16_ONE		0x10000L
 #define _ANGLE_DOWN		((angle_t)-0x4000)
 
+// rotation_camera_set (#1108, rotation_plane.h): the matrix is written times 4 and the coefficient a quarter, so the
+// elements keep two bits more of the camera's angle in their steps of 2^-10 (a rotation's are within 1, the field
+// takes 8, Figure 6.2); half a step added before the field's cut rounds to the nearest. A roll over 1/256 of the
+// right axis's y isn't taken. A coefficient takes less than 128 (7 integer bits, Figure 6.7).
+#define _CAMERA_SHIFT		2
+#define _CAMERA_ROUND		0x20
+#define _CAMERA_ROLL_MAX	(_FIX16_ONE / 256)
+#define _COEF_LIMIT_LOG2	7
+
+// The sets of tables (config->tables_twice, #1108): a set's coefficient tables are two.
+#define _SETS_MAX		2
+
 const rotation_layer_config_t ROTATION_LAYER_CONFIG_DEFAULT = {
 	.cram_first = 0,
 	.cram_count = _CRAM_ENTRIES_MODE_1,
@@ -203,6 +219,25 @@ _page_bytes(const rotation_plane_t *plane, bool two_words)
 	return pt * pt * (two_words ? 4 : 2);
 }
 
+// The pages of an image's plane across and down (#1108); plane_pages 0 is 1.
+static uint32_t
+_plane_wide(const rotation_image_t *image)
+{
+	return (image->plane_pages >= 2) ? 2 : 1;
+}
+
+static uint32_t
+_plane_tall(const rotation_image_t *image)
+{
+	return (image->plane_pages == 4) ? 2 : 1;
+}
+
+static uint32_t
+_plane_bytes(const rotation_plane_t *plane, const rotation_image_t *image, bool two_words)
+{
+	return _plane_wide(image) * _plane_tall(image) * _page_bytes(plane, two_words);
+}
+
 static uint32_t
 _bitmap_bytes(const rotation_plane_t *plane)
 {
@@ -228,10 +263,15 @@ _params(const rotation_plane_t *plane)
 	}
 }
 
+// A side of a map: one, two or four planes; with a plane two pages wide or tall there, three too (#1108).
 static bool
-_pages_side(uint16_t tiles, uint32_t page_tiles)
+_map_side(uint16_t tiles, uint32_t page_tiles, uint32_t plane_pages)
 {
-	return (tiles == page_tiles) || (tiles == 2 * page_tiles) || (tiles == ROTATION_PLANES_SIDE * page_tiles);
+	const uint32_t plane = plane_pages * page_tiles;
+	const uint32_t planes = tiles / plane;
+
+	return ((tiles % plane) == 0) && ((planes == 1) || (planes == 2) || (planes == ROTATION_PLANES_SIDE) ||
+	    ((planes == 3) && (plane_pages == 2)));
 }
 
 static void
@@ -283,9 +323,11 @@ _check(const rotation_plane_t *plane, bool rbg1_on)
 			continue;
 		}
 		assert((image->map != NULL) || !"rotation: cells and no map");
-		assert((_pages_side(image->map_width, _page_tiles(plane)) &&
-		    _pages_side(image->map_height, _page_tiles(plane))) ||
-		    !"rotation: a map side that isn't one, two or four pages");
+		assert(((image->plane_pages <= 2) || (image->plane_pages == 4)) ||
+		    !"rotation: a plane that isn't 1, 2 or 4 pages (PLSZ)");
+		assert((_map_side(image->map_width, _page_tiles(plane), _plane_wide(image)) &&
+		    _map_side(image->map_height, _page_tiles(plane), _plane_tall(image))) ||
+		    !"rotation: a map side that isn't one, two or four planes (or three of two pages)");
 		const uint32_t entries = (uint32_t)image->map_width * image->map_height;
 
 		for (uint32_t i = 0; i < entries; i++) {
@@ -388,8 +430,9 @@ _vram_write32(uint32_t vram, uint32_t word)
 	*(volatile uint32_t *)VDP2_VRAM_ADDR(0, vram) = word;
 }
 
-// Writes the map's pattern names into its pages: map tile (x, y) is page (x / page tiles, y / page tiles), pages
-// row by row from pn_vram, at page tile (x mod page tiles, y mod page tiles).
+// Writes the map's pattern names into its pages: map tile (x, y) is page (x / page tiles, y / page tiles), at page
+// tile (x mod page tiles, y mod page tiles). From pn_vram the planes go row by row, and a plane's pages row by row
+// inside it (Figure 4.13, p. 79).
 static void
 _map_write(const rotation_state_t *state, const rotation_image_t *image, uint32_t pn_vram)
 {
@@ -397,10 +440,14 @@ _map_write(const rotation_state_t *state, const rotation_image_t *image, uint32_
 	const uint32_t pt = _page_tiles(plane);
 	const uint32_t pages_x = image->map_width / pt;
 	const uint32_t page_bytes = _page_bytes(plane, state->two_words);
+	const uint32_t wide = _plane_wide(image);
+	const uint32_t tall = _plane_tall(image);
+	const uint32_t planes_x = pages_x / wide;
 
 	for (uint32_t y = 0; y < image->map_height; y++) {
 		for (uint32_t x = 0; x < image->map_width; x++) {
-			const uint32_t page = (y / pt) * pages_x + (x / pt);
+			const uint32_t page = ((((y / pt) / tall) * planes_x) + ((x / pt) / wide)) * wide * tall +
+			    (((y / pt) % tall) * wide) + ((x / pt) % wide);
 			const uint32_t at = (y % pt) * pt + (x % pt);
 			const uint32_t word = pattern_name_word(plane->colours, plane->big, state->two_words, state->first_char,
 			    state->tile_chars, image->map[y * image->map_width + x]);
@@ -415,9 +462,10 @@ _map_write(const rotation_state_t *state, const rotation_image_t *image, uint32_
 	}
 }
 
-// The map registers of one parameter: plane (i, j) of the 4 x 4 shows map page (i mod pages across, j mod pages
-// down). A plane's register value is its page's address over the page's size (Table 4.8, p. 83, for a plane of
-// one page), its bits 5-0 in the plane's map register and 8-6 in MPOFR's field.
+// The map registers of one parameter: plane (i, j) of the 4 x 4 shows map plane (i mod planes across, j mod planes
+// down). A plane's register value is its first page's address over the page's size, the low bits the plane's size
+// ignores at 0 as the plane starts on its size (Table 4.8, p. 83), its bits 5-0 in the plane's map register and 8-6
+// in MPOFR's field.
 static void
 _maps_set(const rotation_state_t *state, const rotation_image_t *image, uint8_t param)
 {
@@ -427,6 +475,9 @@ _maps_set(const rotation_state_t *state, const rotation_image_t *image, uint8_t 
 	const uint32_t pages_x = image->map_width / pt;
 	const uint32_t pages_y = image->map_height / pt;
 	const uint32_t page_bytes = _page_bytes(plane, state->two_words);
+	const uint32_t planes_x = pages_x / _plane_wide(image);
+	const uint32_t planes_y = pages_y / _plane_tall(image);
+	const uint32_t plane_bytes = _plane_bytes(plane, image, state->two_words);
 	uint16_t * const mp = (param == ROTATION_PARAM_A) ? &regs->mpabra : &regs->mpabrb;
 	uint32_t offset = 0;
 
@@ -437,8 +488,8 @@ _maps_set(const rotation_state_t *state, const rotation_image_t *image, uint8_t 
 			const uint32_t plane_no = 2 * k + half;
 			const uint32_t i = plane_no % ROTATION_PLANES_SIDE;
 			const uint32_t j = plane_no / ROTATION_PLANES_SIDE;
-			const uint32_t page = (j % pages_y) * pages_x + (i % pages_x);
-			const uint32_t v = (state->pn_vram[param] + page * page_bytes) / page_bytes;
+			const uint32_t shown = (j % planes_y) * planes_x + (i % planes_x);
+			const uint32_t v = (state->pn_vram[param] + shown * plane_bytes) / page_bytes;
 
 			value |= (uint16_t)((v & _MP_MASK) << (half * _MP_HIGH_SHIFT));
 			// Every page of one map is in one bank (rotation_plane.h), so the upper bits are the same.
@@ -451,18 +502,40 @@ _maps_set(const rotation_state_t *state, const rotation_image_t *image, uint8_t 
 	regs->mpofr = (uint16_t)((regs->mpofr & ~(_MPOFR_FIELD_MASK << shift)) | (offset << shift));
 }
 
-// The coefficients in VRAM without line colours, a record for each parameter: the table's address and what its words
-// come from (rotation_floor_set). A floor whose height and horizon are the ones there leaves them, as a camera that
-// moves and turns over it changes only the parameter table; a division and a write a line were most of what a floor
-// cost, all in the vertical blank (#929). rotation_layer_set, which places the tables, forgets them.
+// The coefficients in VRAM, a record for each set and parameter: the table's address and what its words come from
+// (rotation_floor_set, rotation_camera_set). A floor or a camera whose words are the ones there leaves them, as one
+// that moves and turns over its surface changes only the parameter table; a division and a write a line were most of
+// what a floor cost, all in the vertical blank (#929). rotation_layer_set, which places the tables, forgets them.
+typedef enum {
+	_COEF_NONE,	// Not known, or with line colours
+	_COEF_FLOOR,	// a, b: height and horizon
+	_COEF_CAMERA	// a, b, c: the height over the surface, the line 0's fall and its step
+} _coef_kind_t;
+
 typedef struct {
 	uint32_t coef;
-	fix16_t height;		// 0: none, as no floor has it
-	int16_t horizon;
+	_coef_kind_t kind;
+	fix16_t a;
+	fix16_t b;
+	fix16_t c;
 	uint16_t lines;
-} _floor_written_t;
+} _coef_written_t;
 
-static _floor_written_t _floor_written[ROTATION_PARAMS];
+static _coef_written_t _coef_written[_SETS_MAX][ROTATION_PARAMS];
+
+// The set's parameter table and coefficient table of a parameter.
+static uint32_t
+_table_at(const rotation_layer_t *layer, rotation_param_t param)
+{
+	return layer->table_vram + (uint32_t)layer->back_set * ROTATION_TABLES_BYTES +
+	    ((param == ROTATION_PARAM_B) ? ROTATION_TABLE_B : 0);
+}
+
+static uint32_t
+_coef_at(const rotation_layer_t *layer, rotation_param_t param)
+{
+	return layer->coef_vram[param] + (uint32_t)layer->back_set * ROTATION_PARAMS * ROTATION_COEF_BYTES;
+}
 
 void
 rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint8_t count,
@@ -473,7 +546,8 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	assert(config != NULL);
 	assert((count <= ROTATION_SCREENS) || !"rotation: more planes than RBG0 and RBG1");
 	memset(layer, 0, sizeof(*layer));
-	memset(_floor_written, 0, sizeof(_floor_written));
+	memset(_coef_written, 0, sizeof(_coef_written));
+	layer->tables_twice = config->tables_twice;
 	vdp2_tvmd_display_res_get(&layer->width, &layer->height);
 
 	bool rbg1_on = false;
@@ -555,6 +629,8 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 			const uint32_t pt = _page_tiles(plane);
 			const uint32_t pages = (image->map_width / pt) * (image->map_height / pt);
 
+			// A plane starts on its size (Table 4.8, p. 83).
+			used[pn_bank[s]] = _align(used[pn_bank[s]], _plane_bytes(plane, image, state->two_words));
 			state->pn_vram[p] = (uint32_t)pn_bank[s] * PLANE_BANKS_BANK_SIZE + used[pn_bank[s]];
 			used[pn_bank[s]] += pages * _page_bytes(plane, state->two_words);
 		}
@@ -563,27 +639,29 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 			rdbs |= (uint16_t)(_RDBS_CG << (cg_bank[s] * _RDBS_BITS));
 		}
 	}
-	// The tables, after the data in their bank, or at its end under its reserved bytes (#720).
+	// The tables, after the data in their bank, or at its end under its reserved bytes (#720). With two sets (#1108)
+	// both sets' parameter tables, then the first set's coefficient tables, A's and B's, and the second's.
 	{
 		const uint32_t base = (uint32_t)config->table_bank * PLANE_BANKS_BANK_SIZE;
+		const uint32_t sets = config->tables_twice ? _SETS_MAX : 1;
+		const uint32_t more = (sets - 1) * ROTATION_PARAMS * ROTATION_COEF_BYTES;
 
 		if (config->tables_at_end) {
 			const uint32_t end = base + PLANE_BANKS_BANK_SIZE -
 			    plane_banks_kept(config->table_bank, config->reserved[config->table_bank]);
 
-			layer->coef_vram[ROTATION_PARAM_B] = ((end / ROTATION_COEF_BYTES) - 1) * ROTATION_COEF_BYTES;
+			layer->coef_vram[ROTATION_PARAM_B] = ((end / ROTATION_COEF_BYTES) - 1) * ROTATION_COEF_BYTES - more;
 			layer->coef_vram[ROTATION_PARAM_A] = layer->coef_vram[ROTATION_PARAM_B] - ROTATION_COEF_BYTES;
-			layer->table_vram = layer->coef_vram[ROTATION_PARAM_A] - ROTATION_TABLES_BYTES;
+			layer->table_vram = layer->coef_vram[ROTATION_PARAM_A] - sets * ROTATION_TABLES_BYTES;
 			assert((layer->table_vram >= base + used[config->table_bank]) ||
 			    !"rotation: the tables at the bank's end run into the layer's data");
-			used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
 		} else {
 			layer->table_vram = _align(base + used[config->table_bank], ROTATION_TABLES_BYTES);
-			layer->coef_vram[ROTATION_PARAM_A] = _align(layer->table_vram + ROTATION_TABLES_BYTES,
+			layer->coef_vram[ROTATION_PARAM_A] = _align(layer->table_vram + sets * ROTATION_TABLES_BYTES,
 			    ROTATION_COEF_BYTES);
 			layer->coef_vram[ROTATION_PARAM_B] = layer->coef_vram[ROTATION_PARAM_A] + ROTATION_COEF_BYTES;
-			used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - base;
 		}
+		used[config->table_bank] = layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES + more - base;
 		assert(((uint32_t)layer->height * _COEF_BYTES <= ROTATION_COEF_BYTES) ||
 		    !"rotation: more display lines than a coefficient table holds");
 	}
@@ -753,15 +831,18 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 				regs->pncn0 = pnc;
 			}
 		}
-		// Plane size 1 x 1 page and the screen-over process of each parameter shown (PLSZ, p. 81).
+		// The plane size and the screen-over process of each parameter shown (PLSZ, pp. 80-81).
 		for (uint8_t p = 0; p < ROTATION_PARAMS; p++) {
 			if ((params & (1U << p)) == 0) {
 				continue;
 			}
 			const uint32_t shift = (p == ROTATION_PARAM_A) ? _PLSZ_A_SHIFT : _PLSZ_B_SHIFT;
 
-			regs->plsz = (uint16_t)((regs->plsz & ~(_PLSZ_PARAM_MASK << shift)) |
-			    ((uint32_t)plane->image[p].over << (shift + _PLSZ_OVR_SHIFT)));
+			const rotation_image_t * const image = &plane->image[p];
+			const uint32_t size = (_plane_wide(image) == 1) ? 0 : ((_plane_tall(image) == 1) ? _PLSZ_2X1 : _PLSZ_2X2);
+
+			regs->plsz = (uint16_t)((regs->plsz & ~(_PLSZ_PARAM_MASK << shift)) | (size << shift) |
+			    ((uint32_t)image->over << (shift + _PLSZ_OVR_SHIFT)));
 		}
 		if (s == ROTATION_SCREEN_RBG0) {
 			regs->craofb = (uint16_t)((regs->craofb & ~0x7U) | caos);
@@ -775,10 +856,11 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 		}
 	}
 	// The tables at zero until a view or a floor is set; no line reads Xst, Yst or KAst again (RPRCTL 0, p. 157), no
-	// coefficient table.
-	for (uint32_t i = 0; i < ROTATION_TABLES_BYTES; i += 4) {
+	// coefficient table. With two sets the VDP2 reads the first and the writes go to the second.
+	for (uint32_t i = 0; i < ((config->tables_twice ? _SETS_MAX : 1) * ROTATION_TABLES_BYTES); i += 4) {
 		_vram_write32(layer->table_vram + i, 0);
 	}
+	layer->back_set = config->tables_twice ? 1 : 0;
 	regs->rprctl = 0;
 	regs->ktctl = 0;
 	regs->ktaof = 0;
@@ -802,37 +884,17 @@ _point(int16_t value)
 	return (uint32_t)value & _POINT_MASK;
 }
 
+// The parameter's table of the set being written: the screen's dots, the matrix (rows A B C and D E F), the view's
+// points, shift and scale, and the coefficient table's address.
 static void
-_table_write(rotation_layer_t *layer, rotation_param_t param, const rotation_view_t *view, uint32_t kast,
-    fix16_t dkast)
+_table_fill(rotation_layer_t *layer, rotation_param_t param, const rotation_view_t *view, const fix16_t *matrix,
+    uint32_t kast, fix16_t dkast)
 {
-	assert(layer != NULL);
-	assert(view != NULL);
-	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
-	assert(((view->scale_x > -_SCALE_LIMIT) && (view->scale_x < _SCALE_LIMIT) &&
-	    (view->scale_y > -_SCALE_LIMIT) && (view->scale_y < _SCALE_LIMIT)) ||
-	    !"rotation: a scale past -128 to 128 (Figure 6.2)");
 	assert(((view->shift_x > -_SHIFT_LIMIT) && (view->shift_x < _SHIFT_LIMIT) &&
 	    (view->shift_y > -_SHIFT_LIMIT) && (view->shift_y < _SHIFT_LIMIT)) ||
 	    !"rotation: a shift past -8192 to 8192 (Figure 6.2)");
 
-	fix16_t sa, ca, sb, cb, sz, cz;
-
-	fix16_sincos(view->angle_x, &sa, &ca);
-	fix16_sincos(view->angle_y, &sb, &cb);
-	fix16_sincos(view->angle_z, &sz, &cz);
-	// The rows A B C and D E F of Rz Ry Rx (rotation_plane.h).
-	const fix16_t sbsa = fix16_mul(sb, sa);
-	const fix16_t sbca = fix16_mul(sb, ca);
-	const fix16_t matrix[_MATRIX_FIELDS] = {
-		fix16_mul(cz, cb),
-		fix16_mul(cz, sbsa) - fix16_mul(sz, ca),
-		fix16_mul(cz, sbca) + fix16_mul(sz, sa),
-		fix16_mul(sz, cb),
-		fix16_mul(sz, sbsa) + fix16_mul(cz, ca),
-		fix16_mul(sz, sbca) - fix16_mul(cz, sa)
-	};
-	const uint32_t t = layer->table_vram + ((param == ROTATION_PARAM_B) ? ROTATION_TABLE_B : 0);
+	const uint32_t t = _table_at(layer, param);
 
 	// The screen's dots: start (0, 0, 0), a line down, a dot across.
 	_vram_write32(t + _T_XST, 0);
@@ -858,6 +920,36 @@ _table_write(rotation_layer_t *layer, rotation_param_t param, const rotation_vie
 	_vram_write32(t + _T_DKAX, 0);
 }
 
+static void
+_table_write(rotation_layer_t *layer, rotation_param_t param, const rotation_view_t *view, uint32_t kast,
+    fix16_t dkast)
+{
+	assert(layer != NULL);
+	assert(view != NULL);
+	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
+	assert(((view->scale_x > -_SCALE_LIMIT) && (view->scale_x < _SCALE_LIMIT) &&
+	    (view->scale_y > -_SCALE_LIMIT) && (view->scale_y < _SCALE_LIMIT)) ||
+	    !"rotation: a scale past -128 to 128 (Figure 6.2)");
+
+	fix16_t sa, ca, sb, cb, sz, cz;
+
+	fix16_sincos(view->angle_x, &sa, &ca);
+	fix16_sincos(view->angle_y, &sb, &cb);
+	fix16_sincos(view->angle_z, &sz, &cz);
+	// The rows A B C and D E F of Rz Ry Rx (rotation_plane.h).
+	const fix16_t sbsa = fix16_mul(sb, sa);
+	const fix16_t sbca = fix16_mul(sb, ca);
+	const fix16_t matrix[_MATRIX_FIELDS] = {
+		fix16_mul(cz, cb),
+		fix16_mul(cz, sbsa) - fix16_mul(sz, ca),
+		fix16_mul(cz, sbca) + fix16_mul(sz, sa),
+		fix16_mul(sz, cb),
+		fix16_mul(sz, sbsa) + fix16_mul(cz, ca),
+		fix16_mul(sz, sbca) - fix16_mul(cz, sa)
+	};
+	_table_fill(layer, param, view, matrix, kast, dkast);
+}
+
 void
 rotation_view_set(rotation_layer_t *layer, rotation_param_t param, const rotation_view_t *view)
 {
@@ -869,31 +961,54 @@ rotation_view_set(rotation_layer_t *layer, rotation_param_t param, const rotatio
 	regs->ktctl = (uint16_t)(regs->ktctl & ~(_KTCTL_FIELD_MASK << shift));
 }
 
-// Whether the coefficients at coef are already the floor's; when they aren't, the record is as if they were, since
-// the caller writes them now.
+// Whether the coefficients of the set's table are already these; when they aren't, the record is as if they were,
+// since the caller writes them now. _COEF_NONE is never kept.
 static bool
-_floor_kept(const rotation_layer_t *layer, rotation_param_t param, const rotation_floor_t *floor)
+_coef_kept(const rotation_layer_t *layer, rotation_param_t param, _coef_kind_t kind, fix16_t a, fix16_t b, fix16_t c)
 {
-	_floor_written_t * const written = &_floor_written[param];
-	const uint32_t coef = layer->coef_vram[param];
+	_coef_written_t * const written = &_coef_written[layer->back_set][param];
+	const uint32_t coef = _coef_at(layer, param);
 
-	if ((written->height == floor->height) && (written->horizon == floor->horizon) && (written->coef == coef) &&
-	    (written->lines == layer->height) && (floor->line_colours == NULL)) {
+	if ((kind != _COEF_NONE) && (written->kind == kind) && (written->a == a) && (written->b == b) &&
+	    (written->c == c) && (written->coef == coef) && (written->lines == layer->height)) {
 		return true;
 	}
 
-	// Another layer's table can be over the other parameter's.
-	for (uint32_t p = 0; p < ROTATION_PARAMS; p++) {
-		if ((_floor_written[p].coef < (coef + ROTATION_COEF_BYTES)) &&
-		    (coef < (_floor_written[p].coef + ROTATION_COEF_BYTES))) {
-			_floor_written[p].height = 0;
+	// Another layer's table can be over another record's.
+	for (uint32_t set = 0; set < _SETS_MAX; set++) {
+		for (uint32_t p = 0; p < ROTATION_PARAMS; p++) {
+			if ((_coef_written[set][p].coef < (coef + ROTATION_COEF_BYTES)) &&
+			    (coef < (_coef_written[set][p].coef + ROTATION_COEF_BYTES))) {
+				_coef_written[set][p].kind = _COEF_NONE;
+			}
 		}
 	}
 
-	*written = (_floor_written_t){ .coef = coef, .height = (floor->line_colours == NULL) ? floor->height : 0,
-	    .horizon = floor->horizon, .lines = layer->height };
+	*written = (_coef_written_t){ .coef = coef, .kind = kind, .a = a, .b = b, .c = c, .lines = layer->height };
 
 	return false;
+}
+
+// KAst: the first coefficient's number (its address over its bytes), the part past 16 bits in KTAOF. The sets are in
+// one bank, so their KTAOF is the same.
+static uint32_t
+_coef_number(const rotation_layer_t *layer, rotation_param_t param)
+{
+	return _coef_at(layer, param) / _COEF_BYTES;
+}
+
+// KTCTL and KTAOF for the parameter's coefficient table: two words, kx and ky (p. 168).
+static void
+_coef_on(const rotation_layer_t *layer, rotation_param_t param, bool line_colours)
+{
+	vdp2_ioregs_t * const regs = vdp2_regs_get();
+	const uint32_t shift = (param == ROTATION_PARAM_B) ? _KTCTL_B_SHIFT : 0;
+	const uint32_t ktctl = _KTCTL_KTE | (line_colours ? _KTCTL_KLCE : 0);
+	const uint32_t number = _coef_number(layer, param);
+
+	regs->ktctl = (uint16_t)((regs->ktctl & ~(_KTCTL_FIELD_MASK << shift)) | (ktctl << shift));
+	regs->ktaof = (uint16_t)((regs->ktaof & ~(_KTAOF_FIELD_MASK << shift)) |
+	    (((number / _KTAOS_UNIT) & _KTAOF_FIELD_MASK) << shift));
 }
 
 void
@@ -918,13 +1033,12 @@ rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotati
 		.shift_x = floor->x - (fix16_t)((int32_t)floor->centre_x * _FIX16_ONE),
 		.shift_y = floor->y - (fix16_t)((int32_t)floor->horizon * _FIX16_ONE)
 	};
-	const uint32_t coef = layer->coef_vram[param];
-	// KAst: the first coefficient's number (its address over its bytes), the part past 16 bits in KTAOF.
-	const uint32_t number = coef / _COEF_BYTES;
 
-	_table_write(layer, param, &view, (number & 0xFFFFU) << 16, _FIX16_ONE);
+	_table_write(layer, param, &view, (_coef_number(layer, param) & 0xFFFFU) << 16, _FIX16_ONE);
 	// The lines, unless the ones there are this floor's.
-	const int32_t lines = _floor_kept(layer, param, floor) ? 0 : (int32_t)layer->height;
+	const uint32_t coef = _coef_at(layer, param);
+	const int32_t lines = _coef_kept(layer, param, (floor->line_colours == NULL) ? _COEF_FLOOR : _COEF_NONE,
+	    floor->height, floor->horizon, 0) ? 0 : (int32_t)layer->height;
 
 	for (int32_t v = 0; v < lines; v++) {
 		uint32_t word;
@@ -940,13 +1054,103 @@ rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, const rotati
 		_vram_write32(coef + (uint32_t)v * _COEF_BYTES, word);
 	}
 
-	vdp2_ioregs_t * const regs = vdp2_regs_get();
-	const uint32_t shift = (param == ROTATION_PARAM_B) ? _KTCTL_B_SHIFT : 0;
-	const uint32_t ktctl = _KTCTL_KTE | (floor->line_colours_used ? _KTCTL_KLCE : 0);
+	_coef_on(layer, param, floor->line_colours_used);
+}
 
-	regs->ktctl = (uint16_t)((regs->ktctl & ~(_KTCTL_FIELD_MASK << shift)) | (ktctl << shift));
-	regs->ktaof = (uint16_t)((regs->ktaof & ~(_KTAOF_FIELD_MASK << shift)) |
-	    (((number / _KTAOS_UNIT) & _KTAOF_FIELD_MASK) << shift));
+// A matrix element: the axis's component times 4, its sign by the map's flip, rounded for the field's cut.
+static fix16_t
+_camera_element(fix16_t component, bool negate)
+{
+	const fix16_t value = component * (1 << _CAMERA_SHIFT);
+
+	return (negate ? -value : value) + _CAMERA_ROUND;
+}
+
+void
+rotation_camera_set(rotation_layer_t *layer, rotation_param_t param, const rotation_camera_t *camera,
+    const rotation_surface_t *surface)
+{
+	assert(layer != NULL);
+	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
+	assert((camera != NULL) && (camera->rotation != NULL) && (surface != NULL));
+	assert((surface->dots > 0) || !"rotation: a surface's dots a world unit not over 0");
+
+	const fix16_vec3_t * const row = camera->rotation->row;
+
+	assert(((row[0].y <= _CAMERA_ROLL_MAX) && (row[0].y >= -_CAMERA_ROLL_MAX)) ||
+	    !"rotation: a camera with roll (its right axis isn't level)");
+
+	const int32_t focal = (camera->focal + (_FIX16_ONE / 2)) / _FIX16_ONE;
+
+	assert(((focal > 0) && (focal <= _POINT_MAX)) || !"rotation: a focal distance past 1 to 8191 dots");
+
+	// The third column is taken by the table's whole focal (the view point is in whole dots).
+	const fix16_t rest = fix16_div(camera->focal, (fix16_t)(focal * _FIX16_ONE));
+	// right = -row 0, down = row 1, forward = -row 2 (rotation_plane.h).
+	const fix16_t forward_x = -row[2].x;
+	const fix16_t forward_y = -row[2].y;
+	const fix16_t forward_z = -row[2].z;
+	const fix16_t matrix[_MATRIX_FIELDS] = {
+		_camera_element(-row[0].x, surface->flip_x),
+		_camera_element(row[1].x, surface->flip_x),
+		_camera_element(fix16_mul(forward_x, rest), surface->flip_x),
+		_camera_element(-row[0].z, surface->flip_z),
+		_camera_element(row[1].z, surface->flip_z),
+		_camera_element(fix16_mul(forward_z, rest), surface->flip_z)
+	};
+	const fix16_t eye_u = fix16_mul(camera->position.x - surface->origin_x, surface->dots);
+	const fix16_t eye_v = fix16_mul(camera->position.z - surface->origin_z, surface->dots);
+	const rotation_view_t view = {
+		.scale_x = _FIX16_ONE,
+		.scale_y = _FIX16_ONE,
+		.centre_x = camera->centre_x,
+		.centre_y = camera->centre_y,
+		.centre_z = (int16_t)-focal,
+		.view_x = camera->centre_x,
+		.view_y = camera->centre_y,
+		.view_z = (int16_t)-focal,
+		.shift_x = (surface->flip_x ? -eye_u : eye_u) - (fix16_t)((int32_t)camera->centre_x * _FIX16_ONE),
+		.shift_y = (surface->flip_z ? -eye_v : eye_v) - (fix16_t)((int32_t)camera->centre_y * _FIX16_ONE)
+	};
+
+	_table_fill(layer, param, &view, matrix, (_coef_number(layer, param) & 0xFFFFU) << 16, _FIX16_ONE);
+
+	// A line's ray falls d(V) = (V - centre_y) down.y + focal forward.y and meets the surface at height / d of it;
+	// the coefficient is that in map dots, a quarter of it for the matrix's 4.
+	const fix16_t height = fix16_mul(surface->height - camera->position.y, surface->dots) >> _CAMERA_SHIFT;
+	const fix16_t step = row[1].y;
+	const fix16_t first = fix16_mul(camera->focal, forward_y) - (fix16_t)((int32_t)camera->centre_y * step);
+
+	if (!_coef_kept(layer, param, _COEF_CAMERA, height, first, step)) {
+		const uint32_t coef = _coef_at(layer, param);
+		const uint32_t high = (uint32_t)((height < 0) ? -height : height) >> _COEF_LIMIT_LOG2;
+		fix16_t fall = first;
+
+		for (uint32_t v = 0; v < layer->height; v++, fall += step) {
+			const uint32_t depth = (uint32_t)((fall < 0) ? -fall : fall);
+			uint32_t word = ROTATION_COEF_MSB;
+
+			// The ray meets it ahead (the signs agree), less than 128 away.
+			if ((height != 0) && ((height < 0) == (fall < 0)) && (depth > high)) {
+				word = (uint32_t)fix16_div(height, fall) & _COEF_K_MASK;
+			}
+			_vram_write32(coef + v * _COEF_BYTES, word);
+		}
+	}
+
+	_coef_on(layer, param, false);
+}
+
+void
+rotation_tables_put(rotation_layer_t *layer)
+{
+	assert(layer != NULL);
+	assert(layer->tables_twice || !"rotation: rotation_tables_put without the config's tables_twice");
+
+	// The first set's address, the second's 100H after it (RPTA, p. 158), in the shadow for the next commit.
+	vdp2_scrn_rotation_table_address_set((vdp2_vram_t)VDP2_VRAM_ADDR(0,
+	    layer->table_vram + (uint32_t)layer->back_set * ROTATION_TABLES_BYTES));
+	layer->back_set ^= 1;
 }
 
 // RPRCTL (p. 157): RAXSTRE bit 0, RAYSTRE bit 1, RAKASTRE bit 2; parameter B's eight bits up.
@@ -985,7 +1189,7 @@ rotation_start_set(const rotation_layer_t *layer, rotation_param_t param, fix16_
 {
 	assert(layer != NULL);
 	assert((param == ROTATION_PARAM_A) || (param == ROTATION_PARAM_B));
-	const uint32_t t = layer->table_vram + ((param == ROTATION_PARAM_B) ? ROTATION_TABLE_B : 0);
+	const uint32_t t = _table_at(layer, param);
 
 	_vram_write32(t + _T_XST, _field(xst, _XST_MASK));
 	_vram_write32(t + _T_YST, _field(yst, _XST_MASK));
@@ -1043,7 +1247,8 @@ rotation_layer_usage_add(const rotation_layer_t *layer)
 		}
 	}
 	kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, layer->table_vram,
-	    layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES - layer->table_vram) && kept;
+	    layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES +
+	    (layer->tables_twice ? ROTATION_PARAMS * ROTATION_COEF_BYTES : 0) - layer->table_vram) && kept;
 
 	return kept;
 }
