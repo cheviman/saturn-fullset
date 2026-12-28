@@ -4,9 +4,10 @@
 #               (cheviman/saturn-chevoz#335), and on each self-hosted platform that has a BIOS, then
 #               sdk/tests/frame_comment.py. And on GitHub's runners, on the three systems, what those two make of frames
 #               of their own.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      24-12-2026
-# Modified:     26-12-2026 (0.2.0: the frames on GitHub's runners, on chevoz's boot ROM, cheviman/saturn-chevoz#335),
+# Modified:     28-12-2026 (0.2.1: setup-python after the toolchains are built, cheviman/saturn-chevoz#335),
+#               26-12-2026 (0.2.0: the frames on GitHub's runners, on chevoz's boot ROM, cheviman/saturn-chevoz#335),
 #               24-12-2026
 # Author:       Sebastian Toyos
 #
@@ -101,9 +102,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 1
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.x"
       - name: Submodules
         run: |
           git submodule update --init --depth 1 sdk/libyaul emu
@@ -166,6 +164,11 @@ jobs:
         with:
           path: ${{ env.SATURN_M68K_TOOLCHAIN }}
           key: ${{ steps.m68k.outputs.cache-primary-key }}
+      # After the toolchains: on Linux it exports LD_LIBRARY_PATH, which crosstool-ng refuses, and a gdb built with its
+      # Python would be of another one than sdk.yml's, whose cache this shares.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
       - name: Host tools
         run: |
           cmake -S tools -B build/tools -G Ninja -DCMAKE_BUILD_TYPE=Release
