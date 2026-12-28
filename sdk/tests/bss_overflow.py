@@ -41,7 +41,7 @@ such a program's sections end; the script sizes the next arrays from it and conf
 
 #552: the system area's start is written once, sgl_layout.h's SGL_SYSTEM_START, which this script reads too. From
 sgl_probe's .elf it reads it back three ways, which must all be the header's: sgl.x's symbol, ___janus_sgl_system_start
-(nm), the heap's end (sys_start's last word, its heap_end) and TransList's value. sgl_symbols, the probe with its
+(nm), the heap's end (sys_start's word before the last, its heap_end) and TransList's value. sgl_symbols, the probe with its
 crash symbols, must give its .bin: satsym takes saturn.cmake's limit, that symbol, from its .elf. The control is
 sgl_layout_control, with a start description of its own whose heap's end is 060FB000H: the same check must fail there,
 on the heap's end alone.
@@ -123,7 +123,8 @@ def elf_word(elf, address):
 
 def sgl_layout_reads(nm, elf):
 	"""#552: SGL's system area's start read back from an SGL program three ways: {what: value}, or a string saying
-	what is missing. sys_start's heap_end is its last member (kernel/sys/init.h), so its last word."""
+	what is missing. sys_start's heap_end is its last member but one (kernel/sys/init.h): frt_clock_div comes after it
+	since #1055."""
 	symbols = nm_symbols(nm, elf)
 	missing = [n for n in ("___janus_sgl_system_start", "_sys_start", "_TransList") if n not in symbols]
 	if missing or symbols["_sys_start"][1] is None:
@@ -131,7 +132,7 @@ def sgl_layout_reads(nm, elf):
 	start, size = symbols["_sys_start"]
 	return {
 		"sgl.x's ___janus_sgl_system_start": symbols["___janus_sgl_system_start"][0],
-		"sys_start's heap_end": elf_word(elf, start + size - 4),
+		"sys_start's heap_end": elf_word(elf, start + size - 8),
 		"TransList": elf_word(elf, symbols["_TransList"][0]),
 	}
 
