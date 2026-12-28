@@ -43,6 +43,12 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **A program with several overlay regions** (#1119), in high and low work RAM. `OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW
+  0x18000` names them and `saturn_add_overlay()` takes `REGION <name>`; a load in one leaves the others' overlays, their
+  data and their loads as they were. `overlay_region_load_poll()`, `overlay_region_unload()` and `overlay_region_loaded()`
+  (`mm/overlay.h`) take the region's name, and the calls that were there are the first region's, so a program with one
+  changes nothing. `overlay_region_rest_get()` gives the memory an overlay leaves free in its region and
+  `overlay_size_get()` what an overlay takes. `satsym size` counts each region by its name.
 - **A folder's files found from memory** (`cdfs_index_make()`, #1115). The folder is read once into the program's memory, 12
   bytes a file, and every later look-up in it (`cdfs_path_find()`, `fopen()`, the overlays, libcodec's streams) reads no
   sector. While a stream plays from the disc, a file opened without it is a trip of the drive to the folder and back.

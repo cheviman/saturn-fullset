@@ -1,11 +1,11 @@
 /**
  *    Name:         overlay.h
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
- *                  one region of memory, each a file of the disc that overlay_load() reads into the region, or
- *                  overlay_load_start() while the program goes on (#908).
- *    Version:      0.3.1
+ *                  one region of memory, or in several (#1119), each a file of the disc that overlay_load() reads into
+ *                  its region, or overlay_load_start() while the program goes on (#908).
+ *    Version:      0.4.0
  *    Created:      21-12-2026
- *    Modified:     26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -56,6 +56,22 @@ __BEGIN_DECLS
 // calls overlay_files_find() once, at its start or on a loading screen. The files' places are kept from then on: a
 // program that has the disc changed for another finds its overlays refused by their build id, not read.
 //
+// A program may have several regions (#1119), in either work RAM, each with its size and its own overlays, as a game whose
+// levels' code goes in high work RAM and a stage's in low: OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW 0x18000 on
+// saturn_add_disc, and REGION ZONES or REGION STAGE on each saturn_add_overlay. What is said above of the region holds
+// for each: one of its overlays is in at a time, and a load, by either call, or an unload leaves what is in the others
+// as it was, code and data, a load of theirs in the background too. The loads take the overlay's name alone, which
+// says its region; overlay_region_load_poll(), overlay_region_unload() and overlay_region_loaded() take the region's, and
+// overlay_load_poll(), overlay_unload() and overlay_loaded(), with no name, are the first region's, the only one of a
+// program with one. The link refuses a reference between two overlays of one region, and not one between overlays of two:
+// both may be in, and it is the program that answers for the other one being in when it is called, as the resident
+// code does. An overlay may load one of another region, never of its own.
+//
+// What a region has after its overlay is the program's to use as memory: overlay_region_rest_get() says from where and
+// how much, all of the region with no overlay in it, and overlay_size_get() what an overlay will take. A load writes its
+// overlay's bytes and nothing after them. The next load writes from the region's start again, so the program has what it
+// keeps there out of the way of the overlay it is about to load, and has unloaded the overlay before it writes over it.
+//
 // overlay_load() may be called while the program's own reads are queued (cd_read_start()) or a sound plays from the disc
 // (codec/stream.h): it reads with cd_block_sectors_read(), which they give the drive up to and then go on
 // (cd_block_read_hook_set(), cd-block.h).
@@ -105,6 +121,8 @@ __BEGIN_DECLS
 #define OVERLAY_ERROR_STATE		(-0x306)
 /// @brief overlay_load_poll()'s: overlay_unload() came after the last load, and dropped it or the overlay it put in.
 #define OVERLAY_ERROR_UNLOADED		(-0x307)
+/// @brief The program has no region of that name (overlay_region_load_poll(), overlay_region_unload()).
+#define OVERLAY_ERROR_REGION		(-0x308)
 
 /// @brief The load in the background is under way: what overlay_load_start() gives for one it has begun, and
 /// overlay_load_poll() until it ends. The one value above 0.
@@ -118,9 +136,34 @@ typedef struct overlay_entry {
 	const char *file;
 	/// @brief The link's symbol whose address is the overlay's size in bytes, its header included.
 	const uint8_t *size;
+	/// @brief Its region's index among the program's, 0 in a program with one (#1119).
+	uint32_t region;
 } overlay_entry_t;
 
-/// @brief Reads one of the program's overlays from the disc into the overlays' region, and checks it.
+/// @brief A region of the program's, as the build lists them in the same file: the build gives the first three members,
+/// and the rest are the loads' own, which no program writes. The calls below say what is in it.
+typedef struct overlay_region {
+	/// @brief The region's name, as OVERLAY_REGION gave it, or NULL when it gave none.
+	const char *name;
+	/// @brief Its first byte, 16-aligned, where every overlay of its is linked.
+	uint8_t *start;
+	/// @brief The byte after its last.
+	uint8_t *end;
+	/// @brief The overlay in it, or NULL.
+	const overlay_entry_t *loaded;
+	/// @brief The overlay of the load in the background, or NULL with none under way.
+	const overlay_entry_t *loading;
+	/// @brief That load's bytes whose CRC is taken, from the region's start.
+	uint32_t checked;
+	/// @brief How the last load ended, or OVERLAY_ERROR_UNLOADED: what the poll gives with none under way.
+	int result;
+	/// @brief The CRC-8 so far of the bytes after the header.
+	uint8_t crc;
+	/// @brief That load's read.
+	cd_read_t read;
+} overlay_region_t;
+
+/// @brief Reads one of the program's overlays from the disc into its region, and checks it.
 /// @chip CD block, reading the file's sectors through cd_block_sectors_read(), which the program's background reads
 /// (cd-block/read.h) and a sound from the disc stop for.
 /// @details Finds `<name>.OVL` in the disc's root (the first time only: overlay_files_find()), refuses a file whose
@@ -165,12 +208,12 @@ extern int overlay_load(const char *name);
 /// @endcode
 extern int overlay_files_find(void);
 
-/// @brief Starts reading one of the program's overlays into the overlays' region while the program goes on.
+/// @brief Starts reading one of the program's overlays into its region while the program goes on.
 /// @chip CD block and the master's FRT and DMAC, as cd_read_start() (cd-block/read.h) uses them.
 /// @details Queues the read of `<name>.OVL` with cd_read and returns; overlay_load_poll() ends the load. The region
 /// holds no overlay from here on. The program calls cd_read_update() once a frame, and cd_read_idle() if it has an
 /// idle, as for any read of its own. A load of the same overlay already under way goes on; one of another is dropped
-/// for this one. The master's, as cd_read's calls.
+/// for this one, if it is of the same region: those of other regions go on (#1119). The master's, as cd_read's calls.
 /// @param name The overlay's name, as saturn_add_overlay gave it.
 /// @param priority The read's place among the program's others: CD_READ_PRIORITY_NORMAL, or another (cd_read_t).
 /// @return OVERLAY_BUSY when the load is under way; 0 when the overlay is in the region already, which is then not read
@@ -251,6 +294,92 @@ extern void overlay_unload(void);
 /// }
 /// @endcode
 extern const char *overlay_loaded(void);
+
+/// @brief overlay_load_poll() for one of the program's regions: whether its load in the background has ended, and how.
+/// @chip none, as overlay_load_poll().
+/// @details Loads may be under way in several regions at once, each with its own poll, once a frame.
+/// @param region The region's name, as OVERLAY_REGION gave it, or NULL for the program's first.
+/// @return overlay_load_poll()'s, for that region's loads; OVERLAY_ERROR_REGION when the program has none of that name.
+///
+/// ### Example
+/// @code{.c}
+/// // The next zone's code comes in while the stage's, in the other region, runs.
+/// extern void stage_frame(void); // the stage's overlay's
+/// int zone = overlay_load_start("ZONE2", CD_READ_PRIORITY_NORMAL);
+///
+/// while (zone == OVERLAY_BUSY) {
+/// 	cd_read_update();
+/// 	stage_frame();
+/// 	zone = overlay_region_load_poll("ZONES");
+/// 	vdp1_sync();
+/// 	cd_read_idle();
+/// 	vdp1_sync_wait();
+/// }
+/// @endcode
+extern int overlay_region_load_poll(const char *region);
+
+/// @brief overlay_unload() for one of the program's regions: the overlay out of it, and its load dropped.
+/// @chip none, as overlay_unload().
+/// @details What is in the other regions stays, and their loads go on. With no overlay in it the whole region is the
+/// program's to use as memory until the next load of one of its overlays (overlay_region_rest_get()).
+/// @param region The region's name, as OVERLAY_REGION gave it, or NULL for the program's first.
+/// @return 0, or OVERLAY_ERROR_REGION when the program has none of that name.
+///
+/// ### Example
+/// @code{.c}
+/// // The stage's models go where the zone's code was.
+/// uint32_t size;
+///
+/// (void)overlay_region_unload("ZONES");
+/// void *const models = overlay_region_rest_get("ZONES", &size);
+/// @endcode
+extern int overlay_region_unload(const char *region);
+
+/// @brief The overlay in one of the program's regions.
+/// @param region The region's name, as OVERLAY_REGION gave it, or NULL for the program's first.
+/// @return overlay_loaded()'s, for that region; NULL too when the program has none of that name.
+///
+/// ### Example
+/// @code{.c}
+/// if (overlay_region_loaded("STAGE") == NULL) {
+/// 	overlay_load("STAGE3D");
+/// }
+/// @endcode
+extern const char *overlay_region_loaded(const char *region);
+
+/// @brief The room a region has after its overlay, for the program to use as memory.
+/// @chip none.
+/// @details From the first cache line (16 bytes) after the overlay in the region, or after the one a load in the
+/// background is reading, to the region's end; the whole region when it holds none, after a load that failed too. The
+/// room is good until the next load of another of the region's overlays, which writes from the region's start: what
+/// the program keeps past that one's size (overlay_size_get()) stays as it was.
+/// @param region The region's name, as OVERLAY_REGION gave it, or NULL for the program's first.
+/// @param size Where the room's bytes are written, 0 when there is none.
+/// @return The room's first byte, or NULL when the program has no region of that name.
+///
+/// ### Example
+/// @code{.c}
+/// // A small zone's code leaves room for its own tables.
+/// uint32_t size = 0;
+/// uint8_t *room = NULL;
+///
+/// if (overlay_load("ZONE1") == 0) {
+/// 	room = overlay_region_rest_get("ZONES", &size);
+/// }
+/// @endcode
+extern void *overlay_region_rest_get(const char *region, uint32_t *size);
+
+/// @brief What an overlay takes of its region, without loading it.
+/// @chip none: the link's own number, nothing is read.
+/// @param name The overlay's name, as saturn_add_overlay gave it.
+/// @return Its size in bytes, its file's header included, or 0 when the program has no overlay of that name.
+///
+/// ### Example
+/// @code{.c}
+/// // Whether what the program keeps in the region's last 32 KB survives ZONE2's load.
+/// const bool fits = overlay_size_get("ZONE2") <= 0x18000 - 0x8000;
+/// @endcode
+extern uint32_t overlay_size_get(const char *name);
 
 /// @}
 

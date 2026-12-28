@@ -5,17 +5,19 @@
 #               link: an overlay bigger than its region (and the same overlay in a region it fits, its control) and an
 #               overlay that calls another. And in C++ (#1058): a disc whose resident code and two overlays share what
 #               C++ shares, an overlay in C++ of a program in C, and three like it whose static objects must stop the
-#               build.
-# Version:      0.3.0
+#               build. And with several regions (#1119): a disc with two in high work RAM and one in low, its control,
+#               and the cross reference within a region and between two.
+# Version:      0.4.0
 # Created:      21-12-2026
-# Modified:     26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
 #   cmake -S sdk/tests/overlay -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
-# overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_big_fits_bin
-# and overlay_cxx_in_c_bin, then each of those that must not build alone.
+# overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_regions_disc,
+# overlay_one_region_disc, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
+# that must not build alone.
 
 cmake_minimum_required(VERSION 3.21)
 project(overlay LANGUAGES C CXX ASM)
@@ -69,6 +71,43 @@ saturn_add_program(overlay_cross
 	SOURCES cross.c
 	OVERLAY_REGION HIGH 0x1000)
 
+# Several regions (#1119): ZONES and NEXT in high work RAM, one after the other, and STAGE in low, 96 KB for DELTA's 64.
+# NEAR, in NEXT, calls ALPHA, in ZONES.
+saturn_add_overlay(overlay_regions ALPHA SOURCES alpha.c REGION ZONES)
+saturn_add_overlay(overlay_regions GAMMA SOURCES gamma.c REGION STAGE)
+saturn_add_overlay(overlay_regions BETA SOURCES beta.c REGION ZONES)
+saturn_add_overlay(overlay_regions DELTA SOURCES delta.c REGION STAGE)
+saturn_add_overlay(overlay_regions NEAR SOURCES near.c REGION NEXT)
+saturn_add_disc(overlay_regions
+	SOURCES regions.c
+	OVERLAY_REGION ZONES HIGH 0x4000 STAGE LOW 0x18000 NEXT HIGH 0x1000
+	IP_TITLE "SATURN-FULLSET OVERLAY REGIONS")
+
+# Its control: the same program with the four overlays in one region, where a load takes out what the other half needs.
+saturn_add_overlay(overlay_one_region ALPHA SOURCES alpha.c)
+saturn_add_overlay(overlay_one_region GAMMA SOURCES gamma.c)
+saturn_add_overlay(overlay_one_region BETA SOURCES beta.c)
+saturn_add_overlay(overlay_one_region DELTA SOURCES delta.c)
+saturn_add_disc(overlay_one_region
+	SOURCES regions.c
+	OVERLAY_REGION ZONES LOW 0x18000
+	IP_TITLE "SATURN-FULLSET OVERLAY ONE REGION")
+target_compile_definitions(overlay_one_region PRIVATE OVERLAY_TEST_ONE_REGION)
+
+# CROSSA and CROSSB each in a region of its own: the link lets the call by. And both in one of a program's two, where
+# NOCROSSREFS must stop it as in a program with one.
+saturn_add_overlay(overlay_cross_regions CROSSA SOURCES cross_a.c REGION ONE)
+saturn_add_overlay(overlay_cross_regions CROSSB SOURCES cross_b.c REGION TWO)
+saturn_add_program(overlay_cross_regions
+	SOURCES cross.c
+	OVERLAY_REGION ONE LOW 0x1000 TWO LOW 0x1000)
+saturn_add_overlay(overlay_cross_within CROSSA SOURCES cross_a.c REGION ONE)
+saturn_add_overlay(overlay_cross_within CROSSB SOURCES cross_b.c REGION ONE)
+saturn_add_overlay(overlay_cross_within BIG SOURCES big.c REGION TWO)
+saturn_add_program(overlay_cross_within
+	SOURCES cross.c
+	OVERLAY_REGION ONE HIGH 0x1000 TWO LOW 0x2000)
+
 # C++ (#1058): the resident code and both overlays use cxx_test.h's inline function, template and class. CXXA has two
 # files.
 saturn_add_overlay(overlay_cxx CXXA SOURCES cxx_a.cpp cxx_a_second.cpp)
@@ -92,7 +131,8 @@ foreach(_static IN ITEMS in_c constructor destructor atexit)
 endforeach()
 
 # A program alone has no IP.BIN to give its stacks (saturn.cmake): saturn_add_disc's defaults.
-foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross ${_cxx_big})
+foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross overlay_cross_regions
+		overlay_cross_within ${_cxx_big})
 	target_link_options(${_program} PRIVATE
 		"-Wl,--defsym=___master_stack=0x06004000" "-Wl,--defsym=___master_stack_end=0x06001E00"
 		"-Wl,--defsym=___slave_stack=0x06001E00" "-Wl,--defsym=___slave_stack_end=0x06000E00")

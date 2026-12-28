@@ -88,7 +88,11 @@ console's logo hides is #915's run.
   no overlay's code may run meanwhile. A load of the overlay that is in reads nothing and keeps its data;
   `overlay_unload()` before it has the file read again, for a level started over (#1059). Its sources may be C++
   (#1058): no static objects with constructors, and what the resident code calls is a plain `extern` function;
-  `<mm/overlay.h>` has the rest. An overlay is read when it is loaded, not at boot. The resident core is what the
+  `<mm/overlay.h>` has the rest. Overlays that must be in together, or in different work RAMs, go in several regions
+  (#1119): `OVERLAY_REGION ZONES HIGH <size> STAGE LOW <size>`, `REGION ZONES` on each `saturn_add_overlay`, and
+  `overlay_region_load_poll()`, `overlay_region_unload()` and `overlay_region_loaded()` with the region's name; a load in
+  one leaves the others as they were. `overlay_region_rest_get()` gives the memory an overlay leaves free in its region.
+  An overlay is read when it is loaded, not at boot. The resident core is what the
   first screen and every mode share.
 - **Low work RAM's sections are read before `main()`**: a program with `LOW_WORK_RAM` sections has `LWRAM.BIN`, which
   libjanus reads with one `cd_block_sectors_read()` before the constructors (`kernel/mm/lwram_image.c`, #502). What

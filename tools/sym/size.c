@@ -2,9 +2,9 @@
  *    Name:         size.c
  *    Description:  satsym size: what each memory of the Saturn holds of a program, by section, function, variable
  *                  and file, with budgets and the difference against another ELF (#692).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     28-12-2026 (0.2.0: each of a program's overlay regions, #1119); 24-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Work RAM is measured from the ELF: every byte from its first section to its last is somebody's, a symbol's, a
@@ -65,6 +65,11 @@
 #define SYMBOL_SGL_START	"___janus_sgl_system_start"	// a program on libsgl: its heap ends there
 #define SYMBOL_REGION_START	"___janus_overlay_region_start"
 #define SYMBOL_REGION_END	"___janus_overlay_region_end"
+// Those of a region with a name (#1119): the name goes between these two. A program with one has the two above as well,
+// which are its first region's.
+#define SYMBOL_REGION_PREFIX	"___janus_overlay_region_"
+#define SYMBOL_REGION_START_OF	"_start"
+#define SYMBOL_REGION_END_OF	"_end"
 
 #define ELF_SHF_TLS		0x400u
 #define ELF_STT_OBJECT		1u
@@ -79,7 +84,7 @@
 typedef enum zone {
 	ZONE_HIGH,
 	ZONE_LOW,
-	ZONE_OVERLAY,			// what each overlay holds of the region, which HIGH or LOW counts once
+	ZONE_OVERLAY,			// what each overlay holds of its region, which HIGH or LOW counts once
 	ZONE_OTHER,			// an address of no work RAM: a program's own linker script
 	ZONE_VDP1,
 	ZONE_VDP2,
@@ -643,11 +648,13 @@ static bool section_add(report_t *r, zone_t zone, uint32_t index) {
 	return ok && gap_add(r, zone, sec->name, at, end);
 }
 
-// A range of a work RAM: a section, or the overlays' region.
+// A range of a work RAM: a section, or an overlays' region.
 typedef struct range {
 	uint32_t start;			// without its partition
 	uint32_t end;
-	uint32_t index;			// the section's; 0 for the region
+	uint32_t index;			// the section's; 0 for a region
+	const char *region;		// a region's name, not terminated: its length is the next; NULL for one with none
+	size_t region_length;
 } range_t;
 
 static int range_compare(const void *a, const void *b) {
@@ -657,11 +664,52 @@ static int range_compare(const void *a, const void *b) {
 	return (x->start > y->start) - (x->start < y->start);
 }
 
+// A region's two symbols as a range, if the program has both.
+static bool region_range(const elf_t *elf, const char *start, const char *end, range_t *range) {
+	uint32_t from, to;
+
+	if (!symbol_address(elf, start, &from) || !symbol_address(elf, end, &to) || to <= from)
+		return false;
+	*range = (range_t){ .start = from & ADDRESS_MASK, .end = to & ADDRESS_MASK };
+	return true;
+}
+
+// The program's overlay regions (#905, #1119), into ranges when it isn't NULL; gives how many.
+static uint32_t regions_read(const elf_t *elf, range_t *ranges) {
+	const size_t prefix = strlen(SYMBOL_REGION_PREFIX);
+	const size_t suffix = strlen(SYMBOL_REGION_START_OF);
+	uint32_t count = 0;
+	range_t range;
+
+	for (uint32_t i = 0; i < elf->symbol_count; i++) {
+		const char *symbol = elf->symbols[i].name;
+		const size_t length = strlen(symbol);
+		char end[ASSET_NAME_SIZE];
+
+		if (length <= prefix + suffix || strncmp(symbol, SYMBOL_REGION_PREFIX, prefix) != 0 ||
+		    strcmp(symbol + length - suffix, SYMBOL_REGION_START_OF) != 0)
+			continue;
+		snprintf(end, sizeof(end), "%.*s%s", (int)(length - suffix), symbol, SYMBOL_REGION_END_OF);
+		if (!region_range(elf, symbol, end, &range))
+			continue;
+		range.region = symbol + prefix;
+		range.region_length = length - prefix - suffix;
+		if (ranges != NULL)
+			ranges[count] = range;
+		count++;
+	}
+	if (count == 0u && region_range(elf, SYMBOL_REGION_START, SYMBOL_REGION_END, &range)) {
+		if (ranges != NULL)
+			ranges[0] = range;
+		count = 1;
+	}
+	return count;
+}
+
 static bool memory_read(report_t *r) {
 	const elf_t *elf = &r->elf;
-	range_t *ranges = malloc((elf->section_count + 1u) * sizeof(*ranges));
+	range_t *ranges = malloc((elf->section_count + regions_read(elf, NULL) + 1u) * sizeof(*ranges));
 	uint32_t count = 0;
-	uint32_t region_start, region_end;
 	uint32_t at[ZONE_COUNT] = { 0 };
 	bool ok = true;
 
@@ -680,22 +728,23 @@ static bool memory_read(report_t *r) {
 			ok = part_add(r, ZONE_OVERLAY, sec->name, sec->size) && section_add(r, ZONE_OVERLAY, i);
 			continue;
 		}
-		ranges[count].start = sec->addr & ADDRESS_MASK;
+		ranges[count] = (range_t){ .start = sec->addr & ADDRESS_MASK, .index = i };
 		ranges[count].end = ranges[count].start + sec->size;
-		ranges[count++].index = i;
+		count++;
 	}
-	if (symbol_address(elf, SYMBOL_REGION_START, &region_start) &&
-	    symbol_address(elf, SYMBOL_REGION_END, &region_end) && region_end > region_start) {
-		ranges[count].start = region_start & ADDRESS_MASK;
-		ranges[count].end = region_end & ADDRESS_MASK;
-		ranges[count++].index = 0;
-	}
+	count += regions_read(elf, &ranges[count]);
 	qsort(ranges, count, sizeof(*ranges), range_compare);
 
 	for (uint32_t i = 0; ok && i < count; i++) {
 		const range_t *g = &ranges[i];
 		zone_t zone = zone_of(g->start);
-		const char *name = (g->index > 0u) ? elf->sections[g->index].name : "(overlays' region)";
+		char region[ASSET_NAME_SIZE];
+		const char *name = (g->index > 0u) ? elf->sections[g->index].name : region;
+
+		if (g->region != NULL)
+			snprintf(region, sizeof(region), "(overlays' region %.*s)", (int)g->region_length, g->region);
+		else
+			snprintf(region, sizeof(region), "(overlays' region)");
 
 		if (at[zone] == 0u)
 			r->start[zone] = g->start;
