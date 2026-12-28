@@ -686,6 +686,13 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/dbgio_background/dbgio_background.py build/sdk/tests/dbgio_background --control
    ```
 
+   dbgio started with nothing printed (#1110), [`tests/dbgio_blank`](tests/dbgio_blank): on both devices, at 224 and at
+   448 lines, every dot must be the back screen's. The discs that print a word are its controls:
+
+   ```
+   py sdk/tests/dbgio_blank.py build/sdk/tests/dbgio_blank
+   ```
+
    dbgio's flush of the changed rows (#952), [`tests/dbgio_rows`](tests/dbgio_rows): on both devices, the flush
    must send the rows written since the last one and no other, and text printed after the flush must show in the
    same V blank. The program writes sentinels into the page in VRAM and reads them back. `dbgio_rows.py` builds it

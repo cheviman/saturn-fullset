@@ -663,6 +663,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **`malloc()` no longer gives NULL with a free block that is large enough** (#1118). The search started at the size
   rounded up to the next class (8 KB apart from 256 KB on), so a free block of the size's own class was passed over. It is
   looked at before NULL, in every heap. The usual path takes the same cycles.
+- dbgio's VDP2 devices show nothing until something is printed (#1110): the blank page is in VRAM from the start. Until
+  then its cells showed whatever the program kept at VRAM-B1's start. On a screen of more than 256 lines the rows below
+  the 32nd are blank too.
 - libjanus: a notification sent to the slave right after `cpu_dual_comm_mode_set()` is no longer lost to the slave's
   start. The call returns some 3,200 cycles (120 us) later, and so every program starts that much later (#1089).
 - The first read after `cd_block_init()`, and `overlay_load()` in a program that never called it, have a test of their own
