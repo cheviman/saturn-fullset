@@ -1279,7 +1279,11 @@ _vdp1_sync_put(void)
             while ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) {
             }
         }
-    } else if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) == VDP1_FLAG_REQUEST_XFER_LIST) {
+    }
+
+    /* #1126. After the wait for the list, not instead of it: a put made before the list's change leaves its own
+     * transfer on the level, which a second put waits for */
+    if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) == VDP1_FLAG_REQUEST_XFER_LIST) {
         _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
     }
 
@@ -1289,8 +1293,10 @@ _vdp1_sync_put(void)
     uint8_t state_vdp1_flags;
     state_vdp1_flags = _state.vdp1.flags;
 
+    /* #1126. LIST_COMMITTED stays: it is set only with a list's commit requested, and the V-blank-out that ends the sync
+     * clears both. A put before that V-blank-out cleared it, and the next V-blank-in called the render callback a
+     * second time for the same list */
     state_vdp1_flags &= ~VDP1_FLAG_LIST_XFERRED;
-    state_vdp1_flags &= ~VDP1_FLAG_LIST_COMMITTED;
     state_vdp1_flags |= VDP1_FLAG_REQUEST_XFER_LIST;
 
     _state.vdp1.flags = state_vdp1_flags;
