@@ -29,6 +29,7 @@
 #   	[-DAST_QOA_FEED=<a qoa_feed.c in the place of libcodec's: a control's, #1078>]
 #   	[-DAST_SIZED=1: each sound's buffers sized for what it plays, #1026]
 #   	[-DAST_DMA=1: the samples to sound RAM by the SCU's DMA, #1070]
+#   	[-DAST_PACED=1: an update takes one sector and a job decodes one update's share, #1122]
 
 cmake_minimum_required(VERSION 3.21)
 project(audio_stream LANGUAGES C CXX ASM)
@@ -128,6 +129,9 @@ foreach(_disc IN LISTS AST_DISCS)
 	endif()
 	if(DEFINED AST_DMA)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_DMA=${AST_DMA})
+	endif()
+	if(DEFINED AST_PACED)
+		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_PACED=${AST_PACED})
 	endif()
 	if(DEFINED AST_SIZED)
 		target_compile_definitions(audio_stream_${_disc} PRIVATE AST_SIZED=${AST_SIZED})

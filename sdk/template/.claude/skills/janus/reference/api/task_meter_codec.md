@@ -2,9 +2,9 @@
 	Name:         task_meter_codec.md
 	Description:  libtask, libmeter and libcodec's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.2.0
+	Version:      0.3.0
 	Created:      17-12-2026
-	Modified:     22-12-2026
+	Modified:     28-12-2026 (0.3.0: codec_stream_config_t's update_sectors and one_share, #1122); 22-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -171,7 +171,7 @@ codec_qoa_pool_update(&effects); // once a frame
 
 ## Streamed Sound — Types
 
-- `codec_stream_config_t` — slot, channels, blocks, updates, workers, dma (the samples to sound RAM by the SCU's DMA, level 0; off by default).
+- `codec_stream_config_t` — slot, channels, blocks, updates, workers, dma (the samples to sound RAM by the SCU's DMA, level 0; off by default), update_sectors (sectors an update takes, 1 or 2; 0 is 2) and one_share (a job decodes one update's share and twice as much only when behind; off by default).
 - `codec_stream_file_t` — FAD and QOA info of an opened sound.
 - `codec_stream_play_t` — level, pan, loop, loop_start, start (the first sample played; 0, the file's first).
 - `codec_stream_state_t` — `CODEC_STREAM_STOPPED`, `CODEC_STREAM_STARTING`, `CODEC_STREAM_PLAYING`, `CODEC_STREAM_FAILED`, `CODEC_STREAM_PAUSED`.

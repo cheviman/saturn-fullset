@@ -3,9 +3,11 @@
  *    Description:  Streamed sound (#17): a QOA file plays from the disc while the game runs, without the whole sound
  *                  in work RAM or in sound RAM, and loops to the sample. Two at a time, such as music and a voice
  *                  (#487). The file system's reads go on working.
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      30-11-2026
- *    Modified:     27-12-2026 (0.8.1: a sound at an odd sample goes by the DMA too, #1078);
+ *    Modified:     28-12-2026 (0.9.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
+ *                  #1122);
+ *                  27-12-2026 (0.8.1: a sound at an odd sample goes by the DMA too, #1078);
  *                  26-12-2026 (0.8.0: codec_stream_config_t's dma, #1070);
  *                  25-12-2026 (0.7.0: codec_stream_play_t's start, codec_stream_position_get, codec_stream_next_get and
  *                  codec_stream_pause, #1046);
@@ -99,6 +101,23 @@ extern "C" {
 // it lost again, and a silence is heard only if that takes too long. fopen() calls cd_block_init() only when nothing
 // has (cd_block_initialized()), so after codec_stream_file_open() it never does (#394).
 //
+// What one update does (#1122). By default the work comes in lumps: up to two sectors are copied from the CD block, and
+// with a job's workers (config's workers not CPU_JOB_MASTER) twice what an update plays is decoded every time, so one
+// update decodes for two and the next finds the feed full. The samples are written to the feed as they are decoded, so
+// their copy to sound RAM comes in the same lumps. A program that must fit each field evens them out:
+//  - update_sectors: 1 or 2 sectors an update for each sound. 44.1 kHz stereo takes 17.4 sectors a second. One sector
+//    is for a program that calls every field: 60 a second, 3.4 times that. One that calls every two fields or less
+//    often keeps two: with one it has 30 a second, 1.7 times, and so half as much to make up for a wait or a seek with
+//    (on the native one stereo sound, with nothing else reading, went ten minutes so with no silence). With one, a
+//    play or a change also takes longer to be heard.
+//  - one_share: a job decodes one update's share, as the master's decoding does, and twice as much only when the feed
+//    is behind (two blocks of room, or one with a window that only holds a frame). What is decoded is what is copied
+//    to sound RAM, so the copy keeps to the share too. updates is what sets the share: a program that calls each field
+//    says 60, also when some of its pictures take two, which the catching up makes up for. With 30 and a call each
+//    field the share is two fields' worth, and the work comes every other field. A job can't go on into the next
+//    frame, so its share is a frame's 256 slices in equal parts, as many as whole updates play it: 43 slices (860
+//    samples) for 44.1 kHz at 60 updates a second, where a 60th of a second is 735.
+//
 // Cost at 26.8 MHz, measured on the native (docs/decisions.md, #17, #487). One sound of 44.1 kHz stereo: 30% of the
 // master when it decodes. When the slave does (config's workers), 10% of the master: 6% to copy the samples to sound
 // RAM, and 4% to ask the CD block and take its sectors; and 21% of the slave, as QOA takes (#50). Half the rate or one
@@ -134,11 +153,12 @@ extern "C" {
 #define CODEC_STREAM_UPDATES_MAX	60
 /**
  * A brace-enclosed initializer for codec_stream_config_t with the default settings: slot 30, 2 channels, 8 blocks, 50
- * updates per second, master decoding, the CPU's copy to sound RAM.
+ * updates per second, master decoding, the CPU's copy to sound RAM, two sectors an update and twice an update's share
+ * for a job.
  */
 #define CODEC_STREAM_CONFIG_DEFAULT { \
 	.slot = 30, .channels = 2, .blocks = 8, .updates = 50, .workers = CPU_JOB_MASTER, \
-	.dma = false \
+	.dma = false, .update_sectors = 0, .one_share = false \
 }
 
 /** The return value of a call that succeeded. */
@@ -165,7 +185,8 @@ typedef struct codec_stream_config {
 	/// The feed's blocks, SCSP_SOUND_FEED_BLOCKS_MIN to _MAX: 8,192 bytes of sound RAM each, for each channel.
 	uint8_t blocks;
 	/// The fewest times a second the program calls codec_stream_update(), CODEC_STREAM_UPDATES_MIN to _MAX: each
-	/// call decodes a share for that rate, and twice as much after a delay (but at most 3,000 samples).
+	/// call decodes a share for that rate, and twice as much after a delay (but at most 3,000 samples). With one_share
+	/// it is what paces the calls' work, and a program may say the rate it mostly calls at (see the top of this file).
 	uint8_t updates;
 	/// Who decodes: CPU_JOB_MASTER, in codec_stream_update(); or CPU_JOB_SLAVE, or CPU_JOB_CPUS for either, as a job
 	/// (cpu/job.h). The stream then starts the job system if the program hasn't.
@@ -175,6 +196,14 @@ typedef struct codec_stream_config {
 	/// stream waits for the DMA before it decodes over the samples. A sound that begins, loops or is changed at an odd
 	/// sample goes by the DMA as any other. The update goes before the field's vdp1_sync_cmdt_put().
 	bool dma;
+	/// The sectors one codec_stream_update() copies from the CD block for each sound at most, 1 or 2 (#1122); 0 is 2.
+	/// One for a program that calls every field; two, the default, for one that calls every two fields or less often
+	/// (the top of this file has the sums).
+	uint8_t update_sectors;
+	/// Whether a job decodes one update's share and twice as much only when the feed is behind, as the master's decoding
+	/// does, and not twice every time (#1122). With CPU_JOB_MASTER it changes nothing. A job's share is a frame's slices
+	/// in equal parts, so it may be some more than what plays between two updates.
+	bool one_share;
 } codec_stream_config_t;
 
 /* What a sound's buffers are (#1026): libcodec's own, weak, take any configuration, and CODEC_STREAM_BUFFERS() gives a

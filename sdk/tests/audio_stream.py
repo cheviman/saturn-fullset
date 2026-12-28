@@ -4,9 +4,10 @@ Name:         audio_stream.py
 Description:  Streamed sound (issue #17) on the native emulator: builds sdk/tests/audio_stream's discs, each of which
               plays a QOA file from the disc through codec/stream.h, and checks what they wrote to sound RAM, the
               sound that came out, the figures of each play, and what the other reads of the disc gave meanwhile.
-Version:      0.10.1
+Version:      0.11.0
 Created:      30-11-2026
-Modified:     27-12-2026 (0.10.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
+Modified:     28-12-2026 (0.11.0: --paced and --control paced, how much one update does, #1122);
+              27-12-2026 (0.10.1: --drive saroo, where the program starts some 150 frames sooner and the sound was
               looked for too late, cheviman/saturn-chevoz#333);
               27-12-2026 (0.10.0: sound RAM in the disc start, its plays by the DMA, and the control phase, #1078);
               26-12-2026 (0.9.0: --dma, the samples by the SCU's DMA, #1070; 0.8.0: the disc start, #1046);
@@ -75,6 +76,12 @@ with both it passes:
 With --sized the same discs are built with CODEC_STREAM_BUFFERS (#1026), each sound's buffers the smallest for what the
 disc plays on it, and every check is the same: the samples in sound RAM, the sound and the figures.
 
+With --paced the same discs are built with one sector an update and a job's share kept to one update's
+(codec_stream_config_t's update_sectors and one_share, #1122), and every check is the same. In the discs that keep up
+(PACED) no update may also take more than one sector, nor write to the feed more than its share: what plays between two
+updates, in whole slices, or for a job a frame's slices in equal parts (stream.h). Not with --sized: stereo in a window
+of 4 sectors is behind with a block of room, and so decodes two shares about once a block (stream.h).
+
 With --dma the same discs have the SCU's DMA write the samples to sound RAM (codec_stream_config_t's dma, #1070), and
 every check is the same; a disc whose play had none written that way fails. In the disc start each of the plays must have
 nearly all of its samples written that way, though they begin at odd ones (#1078, DMA_LEAST).
@@ -95,6 +102,8 @@ The controls, each of which passes only when the check it's for fails for its ow
                        here): sound RAM must fail.
     --control phase    the disc start by the DMA with a libcodec that decodes every piece to the start of its buffer, as
                        before #1078 (qoa_feed.c, made here): the sound must be right and the DMA's count fail.
+    --control paced    the disc cost_slave built without the options and checked as with --paced: an update must take two
+                       sectors and write two updates' share.
     --control change   the disc change with a play in the place of each change: there must be a silence at the first.
     --control start    the disc start with every play from the file's first sample: the first must not be what is due.
     --control onevoice  the disc two with sound 1 never played: it must fail for the voice that isn't heard.
@@ -113,8 +122,8 @@ The times, of the program and of the drive, are the native's. Its drive reads 15
 but takes 7 ms to seek any distance: how long a real drive takes isn't measured (#634).
 
     py sdk/tests/audio_stream.py <repository's build of the sdk> [--disc NAME]...
-        [--control loop|late|noclear|lea|lea_ram|level|dma|phase|change|start|onevoice|handler|mslc|mslc_model|unanswered|unanswered_model
-                   |wait|wait_model]
+        [--control loop|late|noclear|lea|lea_ram|level|dma|phase|change|start|paced|onevoice|handler|mslc|mslc_model|unanswered
+                   |unanswered_model|wait|wait_model] [--paced]
         [--build-only] [--keep <folder>] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
@@ -162,6 +171,12 @@ DISCS = {
 	"change": 1800,
 	"start": 1800,
 }
+# The discs where no update falls behind once the feed is full, so --paced holds each update to its share; and their
+# updates a second, main.c's, and whether a job decodes.
+PACED = {"loop": False, "cost_master": False, "slave": True, "cost_slave": True}
+PACED_UPDATES = 50
+SLICE = 20
+FRAME_SLICES = 256
 # The control's disc, built and run only for it.
 WRONG_LOOP = ("wrong_loop", 1680)
 # The discs' runs at a time: each is an emulator.
@@ -624,6 +639,23 @@ def check_plays(disc):
 def long_sequence(h, sounds, extra=0):
 	# As much as any of these discs plays.
 	return sequence(sounds["LONG"], 2, LONG_RATE * 60, h["LOOP_START"] + extra)
+
+
+def check_paced(disc, job):
+	"""--paced (#1122): no update once the feed was full took more than a sector or wrote more than its share."""
+	if job:
+		share = -(-FRAME_SLICES // (FRAME_SLICES * SLICE * PACED_UPDATES // LONG_RATE)) * SLICE
+	else:
+		share = -(-(-(-LONG_RATE // PACED_UPDATES)) // SLICE) * SLICE
+	samples, sectors = disc.word("W_MOST_SAMPLES"), disc.word("W_MOST_SECTORS")
+	print(f"  once the feed was full, an update wrote {samples} samples at most (a share is {share}) and took {sectors} "
+		"sectors")
+	fails = []
+	if not 0 < samples <= share:
+		fails.append(f"an update wrote {samples} samples, not {share} at most")
+	if sectors != 1:
+		fails.append(f"an update took {sectors} sectors, not 1 at most")
+	return fails
 
 
 def check_loop(disc, h, sounds, _):
@@ -1098,6 +1130,14 @@ def control_phase(disc, h, sounds):
 	return fails
 
 
+def control_paced(disc, h, sounds):
+	fails = check_paced(disc, True)
+	if len(fails) != 2:
+		return [f"control: without the options an update passed for one with them: {fails}"]
+	print(f"ok: without the options, {fails[0]}; {fails[1]}")
+	return []
+
+
 def control_start(disc, h, sounds):
 	fails = check_start(disc, h, sounds, None)
 	if not any(f.startswith("before the loop's: sound: nothing like its start") for f in fails):
@@ -1152,6 +1192,7 @@ CONTROLS = {
 	"phase": ("start", DISCS["start"], "phase", control_phase),
 	"change": ("change", DISCS["change"], "change", control_change),
 	"start": ("start", DISCS["start"], "start", control_start),
+	"paced": ("cost_slave", DISCS["cost_slave"], "paced", control_paced),
 	"onevoice": ("two", DISCS["two"], "onevoice", control_onevoice),
 	"handler": ("two", DISCS["two"], "execute", control_handler),
 	"mslc": ("two", DISCS["two"], "mslc", control_before("CA read right after MSLC, on the console's model")),
@@ -1313,6 +1354,7 @@ def main():
 	parser.add_argument("--control", choices=CONTROLS, help="a control, which passes when its check fails as it must")
 	parser.add_argument("--sized", action="store_true", help="the discs with each sound's buffers sized for it (#1026)")
 	parser.add_argument("--dma", action="store_true", help="the samples to sound RAM by the SCU's DMA (#1070)")
+	parser.add_argument("--paced", action="store_true", help="one sector an update and a job's share one update's (#1122)")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
 	parser.add_argument("--keep", metavar="FOLDER", help="build and run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
@@ -1361,6 +1403,8 @@ def main():
 			f"-DAST_DISCS={';'.join(names)}"]
 		if args.sized:
 			configure.append("-DAST_SIZED=1")
+		if args.paced:
+			configure.append("-DAST_PACED=1")
 		replaced = CONTROLS[args.control][2] if args.control else None
 		if args.dma or replaced in ("dma", "phase"):
 			configure.append("-DAST_DMA=1")
@@ -1399,7 +1443,7 @@ def main():
 		# The reference tree's Janus, built once per tree, unless these options change it (#622); never for the
 		# controls that put their own code in Janus's place, which no option says to janus_args: AST_FEED changes the
 		# janus target's sources and AST_DRIVER's driver waits on janus_stage, targets only a Janus of its own has.
-		if replaced in (None, "level", "change", "start", "onevoice"):
+		if replaced in (None, "level", "change", "start", "onevoice", "paced"):
 			configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		command(configure)
 		command([cmake, "--build", base / "build"])
@@ -1421,6 +1465,8 @@ def main():
 					fails = CONTROLS[args.control][3](disc, h, sounds, *extra)
 				else:
 					fails = CHECKS[name](disc, h, sounds, files)
+					if args.paced and not args.sized and name in PACED:
+						fails += check_paced(disc, PACED[name])
 					if args.dma:
 						print(f"  {disc.word('W_DMA')} samples of the last play by the DMA")
 						if not disc.word("W_DMA"):
