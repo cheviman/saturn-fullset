@@ -2,8 +2,9 @@
  *    Name:         maker.c
  *    Description:  The game of the disc maker's test (#1099, tools/tests/disc_maker_test.py): every kind of input and of
  *                  line there is. Its files are the test's, whose sizes and sums it takes from the build (inputs.h).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: prepare's work in runs of its own, #1102)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,31 +52,112 @@ static unsigned char *read_file(const char *path, size_t *size)
 	return bytes;
 }
 
-/* {work}/ready.bin: the set's first file's size, to show that the paths it is given are the ones to read */
+/* "ready <the set's first file's size>" is nine characters; a run writes each, and a tenth, with the music, is left out
+   without it. */
+#define PARTS 9
+#define ASKED (PARTS + 1)
+
+/* {work}/ready.bin: put together from what the runs of its own wrote, to show that the paths they are given are the ones
+   to read, and that each ran. The copy goes first, in a call of its own. */
 static const char *prepare(const disc_maker_work_t *work)
 {
-	char path[DISC_MAKER_PATH_SIZE + 64];
+	static const char *const copy[] = { "copy", "{rom}", "{work}/rom.bin", NULL };
+	static const char *const *const first[] = { copy };
+	static const char *const music[] = { "part", "9", "{set}", "{work}", "{music}", NULL };
+	static char numbers[PARTS][4];
+	static const char *lines[PARTS][5];
+	static const char *const *asked[ASKED];
+	char path[DISC_MAKER_PATH_SIZE + 64], ready[PARTS + 1] = { 0 };
+	const char *wrong;
 	size_t size;
 	FILE *out;
 
-	snprintf(path, sizeof(path), "%s/a.ic1", work->paths[1]);
+	if ((wrong = disc_maker_run(work, first, 1)) != NULL)
+		return wrong;
+	snprintf(path, sizeof(path), "%s/rom.bin", work->folder);
 	free(read_file(path, &size));
+	if (size != ROM_SIZE)
+		return "the ROM wasn't copied";
+	for (int part = 0; part < PARTS; part++)
+	{
+		snprintf(numbers[part], sizeof(numbers[part]), "%d", part);
+		lines[part][0] = "part";
+		lines[part][1] = numbers[part];
+		lines[part][2] = "{set}";
+		lines[part][3] = "{work}";
+		asked[part] = lines[part];
+	}
+	asked[PARTS] = music;
+	if ((wrong = disc_maker_run(work, asked, ASKED)) != NULL)
+		return wrong;
+	for (int part = 0; part < PARTS; part++)
+	{
+		unsigned char *bytes;
+
+		snprintf(path, sizeof(path), "%s/part%d.bin", work->folder, part);
+		bytes = read_file(path, &size);
+		if (size != 1)
+		{
+			free(bytes);
+			return "a part is missing";
+		}
+		ready[part] = (char)bytes[0];
+		free(bytes);
+	}
 	snprintf(path, sizeof(path), "%s/ready.bin", work->folder);
-	if (size != A_SIZE || !(out = fopen(path, "wb")))
-		return "a.ic1 can't be read";
-	fprintf(out, "ready %u", (unsigned)size);
+	if (!(out = fopen(path, "wb")))
+		return "ready.bin can't be written";
+	fputs(ready, out);
 	return fclose(out) == 0 ? NULL : "ready.bin can't be written";
 }
 
-/* --key 90, then: xor N <file> | join <folder> | level <text> <rom>; then the file to write */
+/* part <n> <set> <work> [<music>]: the n-th character of ready.bin, into <work>/part<n>.bin. The test slows it, fails it
+   and watches for one that goes on after its maker */
+static int write_part(int number, const char *set, const char *folder)
+{
+	const char *const slow = getenv("DISC_MAKER_TEST_PREPARE_SLOW"), *const fail = getenv("DISC_MAKER_TEST_PREPARE_FAIL"),
+		*const mark = getenv("DISC_MAKER_TEST_MARK");
+	char path[DISC_MAKER_PATH_SIZE + 64], ready[32];
+	size_t size;
+	FILE *out, *marked;
+
+	snprintf(path, sizeof(path), "%s/a.ic1", set);
+	free(read_file(path, &size));
+	snprintf(ready, sizeof(ready), "ready %u", (unsigned)size);
+	snprintf(path, sizeof(path), "%s/part%d.bin", folder, number);
+	if (size != A_SIZE || !(out = fopen(path, "wb")))
+		return 1;
+	if (number < (int)strlen(ready))
+		fputc(ready[number], out);
+	fflush(out);
+	if (slow)
+		wait_seconds(atoi(slow));
+	if (slow && mark && (marked = fopen(mark, "ab")) != NULL)
+	{
+		fprintf(marked, "part %d\n", number);
+		fclose(marked);
+	}
+	if (fail && number == atoi(fail))
+	{
+		printf("working\npart %d: the test asked it to fail\n", number);
+		fclose(out);
+		return 3;
+	}
+	return fclose(out) == 0 ? 0 : 2;
+}
+
+/* --key 90, then: xor N <file> | join <folder> | level <text> <rom>; then the file to write. Or prepare's part */
 static int write_file(int argc, char **argv)
 {
 	const char *const out_path = argv[argc - 1], *const slow = getenv("DISC_MAKER_TEST_SLOW"),
 		*const mark = getenv("DISC_MAKER_TEST_MARK");
 	const unsigned key = argc > 3 ? (unsigned)atoi(argv[2]) : 0;
-	FILE *out = fopen(out_path, "wb"), *marked;
+	FILE *out, *marked;
 	size_t size = 0;
 
+	if (argc >= 7 && strcmp(argv[1], "--key") == 0 && strcmp(argv[3], "part") == 0)
+		return write_part(atoi(argv[4]), argv[5], argv[6]);
+	out = fopen(out_path, "wb");
 	if (!out || argc < 6 || strcmp(argv[1], "--key") != 0)
 		return 1;
 	if (strcmp(argv[3], "xor") == 0)

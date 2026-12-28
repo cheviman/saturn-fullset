@@ -3,8 +3,8 @@
  *    Description:  Rotation planes (#124): places RBG0's and RBG1's tiles, maps, pictures and palettes in VDP2 VRAM
  *                  and colour RAM, builds their pattern names (pattern_name.c), writes their registers into Janus's
  *                  VDP2 register shadow, and writes the rotation parameter and coefficient tables for a view, a
- *                  floor or a camera over a surface. rotation_plane.h says where everything goes; sdk/tests/rotation/rotation_rules.py works the
- *                  same out apart.
+ *                  floor or a camera over a surface. rotation_plane.h says where everything goes;
+ *                  sdk/tests/rotation/rotation_rules.py works the same out apart.
  *    Version:      0.3.0
  *    Created:      24-11-2026
  *    Modified:     28-12-2026 (0.3.0: rotation_camera_set, planes of 2 and 4 pages, two sets of tables, #1108)

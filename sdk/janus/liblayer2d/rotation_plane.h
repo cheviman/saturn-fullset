@@ -89,8 +89,8 @@
  *      in config->rbg0_cg_bank (a bit map larger than a bank takes the banks after it). With RBG1 on, VRAM-B0 holds
  *      RBG1's characters and VRAM-B1 its pattern names (BGON R1ON, p. 49), and RBG0 must keep to VRAM-A.
  *    - In a bank, from its start: the pattern name pages of parameter A's map, then B's (each plane's pages one
- *      after another, the plane aligned on its size, Table 4.8, p. 83), or the tile set; a bit map alone from its first bank's start (its boundary is
- *      20000H, Table 4.11, p. 97).
+ *      after another, the plane aligned on its size, Table 4.8, p. 83), or the tile set; a bit map alone from its
+ *      first bank's start (its boundary is 20000H, Table 4.11, p. 97).
  *    - The tables in config->table_bank, after the layer's data there: the parameter tables at the next multiple
  *      of 100H, A there and B 80H after it (Figure 6.4, p. 156); then a coefficient table for each parameter at
  *      the next multiples of 1000H, one 2-word coefficient a display line. With config->tables_at_end, the same

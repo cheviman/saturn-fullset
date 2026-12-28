@@ -92,8 +92,9 @@ maker_state_t maker_input_state(int input, const char *path, char *detail, size_
 /* The path the list's {<id>} stands for: the player's own, or the files taken out of the .zip into 'folder' (there
    already). False with what failed in 'ready'. */
 int maker_input_ready(int input, const char *path, const char *folder, char *ready, size_t size);
-/* What the kit's folder is: 'detail' says what is wrong with it, one of another version than the maker's list too. */
-maker_state_t maker_programs_state(const char *programs, char *detail, size_t size);
+/* What the kit's folder is: 'detail' says what is wrong with it, one of another version than the maker's list too.
+   Every file it lists has to be there with its size; with 'contents', which reads them all, its CRC-32 too (#1103). */
+maker_state_t maker_programs_state(const char *programs, int contents, char *detail, size_t size);
 
 /* ---- run.c: the maker started again, for each of the disc's files ---- */
 

@@ -4,8 +4,9 @@
  *                  ship whole, since part of it comes from files of the player's own (a ROM). The window, the console,
  *                  the checks and the disc's image are Janus's; a game declares here its names, the files it asks for
  *                  and what writes each of the disc's files.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: disc_maker_run, #1102)
  *    Author:       Sebastian Toyos
  *
  *    A game's maker is a C file with one disc_maker_game and its write function, and the list of the disc's files that
@@ -81,5 +82,16 @@ typedef struct disc_maker_game {
 } disc_maker_game_t;
 
 extern const disc_maker_game_t disc_maker_game;
+
+/* From prepare: this program again for each of the 'count' options, with --write and those options, at_once at a time,
+   for what has to be done in processes of its own before the list's files. options[i] ends with NULL and is as a line's
+   of the list: first_options go before it (not before a `copy`), {work} and {<id>} are put in place, and one that names
+   an optional input that isn't there is left out. No path to write is added: the options say where each run writes, in
+   work->folder. `write` gets them as it gets a line's. NULL when all ended well (their exit code 0), else the last line
+   the one that failed printed, good until the next call, and the others are stopped. Their lines go to the log, the
+   window counts them under prepare_step, and they end with the maker when it is stopped. Call it from prepare's own
+   thread, one call at a time; a next call starts after the last has ended, so a step the others need goes first in a
+   call of its own. */
+const char *disc_maker_run(const disc_maker_work_t *work, const char *const *const *options, int count);
 
 #endif

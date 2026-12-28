@@ -2,9 +2,9 @@
  *    Name:         make_disc.c
  *    Description:  The disc maker's work (#1099): a game's disc (<disc>.cue and <disc>.iso, and its audio tracks) from
  *                  its kit and what the player brings, for the window and the console alike.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: the audio tracks beside the cue, #1116)
+ *    Modified:     28-12-2026 (0.3.0: disc_maker_run, #1102; 0.2.0: the audio tracks beside the cue, #1116)
  *    Author:       Sebastian Toyos
  *
  *    From OutRunners Saturn's maker (ports/saturn/maker/make_disc.c), whose author gives it here under this
@@ -34,6 +34,7 @@
 #define WRITTEN_TREE "out"        /* the files while they are written: a run may leave others beside its own */
 #define PROJECT_TREE "list"       /* the project's files the list's options name */
 #define BEFORE_TREE "before"      /* the old disc's audio tracks while the new ones take their place */
+#define RUNS_TREE "runs"          /* what the runs prepare asks for print */
 #define KIT_TREE "cd"             /* the kit's disc folder (satdisc_iso.h, "A disc's kit") */
 #define MEGABYTE (1024ull * 1024ull)
 /* A write that fails with less than this part of the room asked for left, failed for the room. */
@@ -52,6 +53,7 @@ typedef struct making
 	maker_step_t step;
 	void *context;
 	maker_outcome_t *outcome;
+	const char *self;                             /* this program, which the runs start again */
 	char work[MAKER_WORK_PATH_SIZE], tree[MAKER_WORK_PATH_SIZE];
 	char ready[DISC_MAKER_INPUTS_MAX][MAKER_WORK_PATH_SIZE];
 	const char *paths[DISC_MAKER_INPUTS_MAX];     /* NULL for an optional one that isn't there */
@@ -178,16 +180,18 @@ static int left_out(const making_t *making, const maker_list_file_t *file)
 	return wanting;
 }
 
+static void free_run(maker_run_t *run)
+{
+	for (int argument = 0; run->arguments && run->arguments[argument]; argument++)
+		free(run->arguments[argument]);
+	free((void *)run->arguments);
+	free((void *)run->log);
+}
+
 static void free_runs(making_t *making)
 {
 	for (int run = 0; making->runs && run < making->run_count; run++)
-	{
-		if (making->runs[run].arguments)
-			for (int argument = 0; making->runs[run].arguments[argument]; argument++)
-				free(making->runs[run].arguments[argument]);
-		free((void *)making->runs[run].arguments);
-		free((void *)making->runs[run].log);
-	}
+		free_run(&making->runs[run]);
 	free(making->runs);
 	free(making->file_of);
 	free(making->ended);
@@ -196,22 +200,23 @@ static void free_runs(making_t *making)
 	making->ended = NULL;
 }
 
-/* One run: this program, --write, the options, the path to write. False with the reason in 'outcome' */
-static int make_run(making_t *making, maker_run_t *run, const maker_list_file_t *file, const char *self)
+/* A run's command: this program, --write, the line's first_options and options, and 'path' after them unless it is
+   NULL. False when an option can't be used or there is no memory */
+static int run_arguments(const making_t *making, maker_run_t *run, const maker_list_file_t *file, const char *path)
 {
 	const int copies = file->option_count > 0 && strcmp(file->options[0].text, MAKER_COPY) == 0;
 	const char *const *const first = copies ? NULL : disc_maker_game.first_options;
-	char path[MAKER_WORK_PATH_SIZE], name[MAKER_WORK_PATH_SIZE];
+	char name[MAKER_WORK_PATH_SIZE];
 	char **arguments;
 	int first_count = 0, count = 0, wanting = 0, good = 1;
 
 	while (first && first[first_count])
 		first_count++;
 	if (!(arguments = calloc((size_t)(first_count + file->option_count) + 4, sizeof(*arguments))))
-		return failed(making->outcome, "There is no memory left", NULL, NULL);
+		return 0;
 	run->arguments = arguments;
-	arguments[count++] = copy_text(self);
-	arguments[count++] = copy_text(MAKER_WRITE_OPTION);
+	good = (arguments[count++] = copy_text(making->self)) != NULL
+		&& (arguments[count++] = copy_text(MAKER_WRITE_OPTION)) != NULL;
 	for (int option = 0; option < first_count && good; option++)
 		good = (arguments[count++] = option_text(making, first[option], &wanting)) != NULL;
 	for (int option = 0; option < file->option_count && good; option++)
@@ -226,15 +231,22 @@ static int make_run(making_t *making, maker_run_t *run, const maker_list_file_t 
 		else
 			good = (arguments[count++] = option_text(making, given->text, &wanting)) != NULL;
 	}
-	if (!good)
-		return failed(making->outcome, "This program's list of files can't be used", file->name, NULL);
+	if (good && path)
+		good = (arguments[count] = copy_text(path)) != NULL;
+	return good;
+}
+
+/* One of the list's runs, which writes its file. False with the reason in 'outcome' */
+static int make_run(making_t *making, maker_run_t *run, const maker_list_file_t *file)
+{
+	char path[MAKER_WORK_PATH_SIZE], name[MAKER_WORK_PATH_SIZE];
+
 	if (!maker_join(making->work, WRITTEN_TREE, name, sizeof(name)) || !maker_join(name, file->name, path, sizeof(path))
 		|| snprintf(name, sizeof(name), "%s.log", path) >= (int)sizeof(name))
 		return failed(making->outcome, "The output folder's path is too long", making->inputs->out, ADVICE_FOLDER);
-	arguments[count] = copy_text(path);
-	run->log = copy_text(name);
-	return (arguments[count] && run->log && arguments[0] && arguments[1])
-		|| failed(making->outcome, "There is no memory left", NULL, NULL);
+	if (!run_arguments(making, run, file, path))
+		return failed(making->outcome, "This program's list of files can't be used", file->name, NULL);
+	return (run->log = copy_text(name)) != NULL || failed(making->outcome, "There is no memory left", NULL, NULL);
 }
 
 /* ---- the runs ---- */
@@ -258,6 +270,15 @@ static void run_output(const char *path, FILE *log, char *last, size_t size)
 		snprintf(last, size, "%s", line);
 	}
 	fclose(input);
+}
+
+/* What a run that failed is told by: its last line, or how it ended when it printed none */
+static void run_words(const maker_run_t *run, char *last, size_t size)
+{
+	if (run->code == -1)
+		snprintf(last, size, "this program can't start its run, or it was stopped");
+	else if (!last[0])
+		snprintf(last, size, "its run ended with the code %#x", (unsigned)run->code);
 }
 
 /* What the window says while they are written: the file that has been at it the longest */
@@ -298,10 +319,7 @@ static int run_ended(void *context, int index)
 		char what[128];
 
 		snprintf(what, sizeof(what), "%.100s can't be written", name);
-		if (run->code == -1)
-			snprintf(last, sizeof(last), "this program can't start its run, or it was stopped");
-		else if (!last[0])
-			snprintf(last, sizeof(last), "its run ended with the code %#x", (unsigned)run->code);
+		run_words(run, last, sizeof(last));
 		return write_failed(making, what, last, NULL);
 	}
 	if (!maker_join(making->tree, name, in_tree, sizeof(in_tree)) || !maker_replace(written, in_tree))
@@ -310,8 +328,117 @@ static int run_ended(void *context, int index)
 	return 1;
 }
 
+/* ---- the runs prepare asks for (disc_maker_run) ---- */
+
+/* The making whose prepare is running, NULL at any other time: a run's own process has none. */
+static making_t *preparing;
+
+typedef struct asked
+{
+	const making_t *making;
+	maker_run_t *runs;
+	int count, done;
+	char last[512];    /* the failed run's words, kept until the next call */
+} asked_t;
+
+static const char *prepare_step(void)
+{
+	return disc_maker_game.prepare_step ? disc_maker_game.prepare_step : "getting ready";
+}
+
+static int asked_ended(void *context, int index)
+{
+	asked_t *const asked = context;
+	const maker_run_t *const run = &asked->runs[index];
+	FILE *const log = asked->making->log;
+
+	asked->done++;
+	if (log)
+		fprintf(log, "%-12s (%d of %d)\n", "prepare", asked->done, asked->count);
+	run_output(run->log, log, asked->last, sizeof(asked->last));
+	if (log)
+		fflush(log);
+	if (run->code != 0)
+	{
+		run_words(run, asked->last, sizeof(asked->last));
+		return 0;
+	}
+	tell(asked->making, prepare_step(), asked->done, asked->count);
+	return 1;
+}
+
+/* One asked run's command and log. NULL, or what stops it */
+static const char *asked_run(making_t *making, maker_run_t *run, const char *const *options, const char *folder,
+	int index, int *skipped)
+{
+	maker_option_t *given;
+	maker_list_file_t file = { "prepare", 0, NULL };
+	char name[MAKER_WORK_PATH_SIZE];
+	int good;
+
+	while (options[file.option_count])
+		file.option_count++;
+	if (!(given = calloc((size_t)file.option_count + 1, sizeof(*given))))
+		return "there is no memory left";
+	for (int option = 0; option < file.option_count; option++)
+	{
+		given[option].text = options[option];
+		given[option].file = -1;
+	}
+	file.options = given;
+	if ((*skipped = left_out(making, &file)) != 0)
+	{
+		free(given);
+		return NULL;
+	}
+	good = run_arguments(making, run, &file, NULL);
+	free(given);
+	if (!good)
+		return "an option of this program's runs can't be used";
+	if (snprintf(name, sizeof(name), "%s/%d.log", folder, index) >= (int)sizeof(name))
+		return "the output folder's path is too long";
+	return (run->log = copy_text(name)) != NULL ? NULL : "there is no memory left";
+}
+
+const char *disc_maker_run(const disc_maker_work_t *work, const char *const *const *options, int count)
+{
+	static asked_t asked;
+	making_t *const making = preparing;
+	char folder[MAKER_WORK_PATH_SIZE];
+	const char *problem = NULL;
+
+	if (!making || !work || work->folder != making->work || count < 0)
+		return "disc_maker_run is for prepare";
+	if (count == 0)
+		return NULL;
+	if (!maker_join(making->work, RUNS_TREE, folder, sizeof(folder)) || !maker_make_folders(folder))
+		return "the output folder can't be written";
+	memset(&asked, 0, sizeof(asked));
+	asked.making = making;
+	if (!(asked.runs = calloc((size_t)count, sizeof(*asked.runs))))
+		return "there is no memory left";
+	for (int index = 0; index < count && !problem; index++)
+	{
+		int skipped = 0;
+
+		problem = asked_run(making, &asked.runs[asked.count], options[index], folder, index, &skipped);
+		if (!skipped)
+			asked.count++;
+	}
+	if (!problem && asked.count)
+	{
+		tell(making, prepare_step(), 0, asked.count);
+		if (!maker_run_all(asked.runs, asked.count, disc_maker_game.at_once, asked_ended, &asked))
+			problem = asked.last;
+	}
+	for (int index = 0; index < asked.count; index++)
+		free_run(&asked.runs[index]);
+	free(asked.runs);
+	return problem;
+}
+
 /* The list's files, but the ones of an input that isn't there */
-static int write_files(making_t *making, const char *self)
+static int write_files(making_t *making)
 {
 	const size_t files = (size_t)maker_list_file_count;
 	char folder[MAKER_WORK_PATH_SIZE], path[MAKER_WORK_PATH_SIZE + 16];
@@ -338,7 +465,7 @@ static int write_files(making_t *making, const char *self)
 		if (left_out(making, &maker_list_files[file]))
 			continue;
 		making->file_of[making->run_count] = file;
-		if (!make_run(making, &making->runs[making->run_count++], &maker_list_files[file], self))
+		if (!make_run(making, &making->runs[making->run_count++], &maker_list_files[file]))
 			return 0;
 	}
 	tell_writing(making);
@@ -488,7 +615,7 @@ static int put(making_t *making, const char *folder)
 }
 
 /* The work, in its folder, which is there and empty */
-static int make(making_t *making, const char *self, const char *folder)
+static int make(making_t *making, const char *folder)
 {
 	char path[MAKER_WORK_PATH_SIZE], problem_path[MAKER_WORK_PATH_SIZE];
 	unsigned long long room;
@@ -516,8 +643,11 @@ static int make(making_t *making, const char *self, const char *folder)
 	{
 		const disc_maker_work_t work = { making->work, making->paths };
 
-		tell(making, disc_maker_game.prepare_step ? disc_maker_game.prepare_step : "getting ready", 0, 0);
-		if ((problem = disc_maker_game.prepare(&work)) != NULL)
+		tell(making, prepare_step(), 0, 0);
+		preparing = making;
+		problem = disc_maker_game.prepare(&work);
+		preparing = NULL;
+		if (problem)
 			return write_failed(making, "What the disc needs can't be taken out of your files", problem, NULL);
 	}
 
@@ -527,7 +657,7 @@ static int make(making_t *making, const char *self, const char *folder)
 		return failed(making->outcome, "The path of the game's programs is too long", making->inputs->programs, NULL);
 	if (!maker_copy_tree(path, making->tree, problem_path, sizeof(problem_path)))
 		return write_failed(making, "The game's programs can't be copied", problem_path, NULL);
-	if (!write_files(making, self))
+	if (!write_files(making))
 		return 0;
 
 	tell(making, "writing the disc's image", 0, 0);
@@ -552,10 +682,11 @@ int maker_make_disc(const maker_inputs_t *inputs, FILE *log, maker_step_t step, 
 	making.step = step;
 	making.context = context;
 	making.outcome = outcome;
+	making.self = self;
 
 	/* what may stop it, before any work */
 	tell(&making, "looking at your files", 0, 0);
-	programs = maker_programs_state(inputs->programs, detail, sizeof(detail));
+	programs = maker_programs_state(inputs->programs, 1, detail, sizeof(detail));
 	if (programs != MAKER_FOUND)
 	{
 		snprintf(advice, sizeof(advice), ADVICE_PROGRAMS, disc_maker_game.programs);
@@ -582,7 +713,7 @@ int maker_make_disc(const maker_inputs_t *inputs, FILE *log, maker_step_t step, 
 	/* the work folder, empty: what a run cut short left there goes */
 	if (!maker_remove_tree(making.work) || !maker_make_folder(making.work))
 		return write_failed(&making, "The output folder can't be written", making.work, ADVICE_FOLDER);
-	made = make(&making, self, folder);
+	made = make(&making, folder);
 	free_runs(&making);
 	maker_remove_tree(making.work);
 	if (made && log)

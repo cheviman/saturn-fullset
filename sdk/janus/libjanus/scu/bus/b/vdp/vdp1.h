@@ -526,8 +526,8 @@ extern void vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
 extern bool vdp1_sync_draw_wait(uint16_t count);
 
 /// @brief Blocks until the pending CMDT list transfer to VDP1 has completed.
-/// @details A vdp1_sync_cmdt_unread_put()'s transfer too. Returns immediately if no transfer was requested. Unmasks every interrupt level while it
-/// waits, so the transfer's end comes in, then puts the mask back.
+/// @details A vdp1_sync_cmdt_unread_put()'s transfer too. Returns immediately if no transfer was requested. Unmasks
+/// every interrupt level while it waits, so the transfer's end comes in, then puts the mask back.
 ///
 /// ### Example
 /// @code{.c}

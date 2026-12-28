@@ -3,12 +3,14 @@
 Name:         pack_disc_maker.py
 Description:  Writes the .zip a player downloads: a game's disc maker for each computer, its kit and the licences (#1099).
               In the zip, under a folder with its own name: README.txt, "<title>.exe", "<title> (macOS)" and
-              "<title> (Linux)" for the programs given, the kit in the folder <programs>, and licences/. A kit that has a
-              file image.txt says is the player's stops it, so no package carries anything of a ROM. The same input gives
+              "<title> (Linux)" for the programs given, the kit in the folder <programs>, and licences/. A kit with a file
+              missing or cut, by image.txt's list, stops it, and so does one that has a
+              file image.txt says is the player's, so no package carries anything of a ROM. The same input gives
               the same zip byte for byte, dated by SOURCE_DATE_EPOCH, or 1980 without it. It is written beside its place
               and moved there once whole.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
+Modified:     28-12-2026 (0.2.0: every file of the kit checked, #1103)
 Author:       Sebastian Toyos
 
     py tools/maker/pack_disc_maker.py --title "Tower" --kit KIT --readme README.txt --out DIST/tower-1.0.zip
@@ -24,9 +26,12 @@ import stat
 import sys
 import time
 import zipfile
+import zlib
 
 PROGRAM = 0o755
 FILE = 0o644
+# satdisc_iso.h's SATDISC_KIT_VERSION: the version whose image.txt lists the kit's files
+KIT_VERSION = 2
 # the kit's files that are not the player's own ROM
 REQUIRED = ("image.txt", "cd/IP.BIN", "cd/A.BIN")
 # 1980-01-01 00:00:00, the minimum a zip's date can carry: the date with no SOURCE_DATE_EPOCH
@@ -83,19 +88,50 @@ def kit_files(kit):
 	return found
 
 
-def roms(kit, files):
-	"""Stops when the kit holds a file the player's own ROM gives, one that a line "player NAME" of image.txt names. The
-	lines are read as satdisc_iso.c reads them, a name being all that is after the first space, and one it doesn't know
-	stops too: skipped, it could be the one that names the file. Capitals and small letters are the same name."""
-	inside = {name.lower(): name for name, path in files}
+def kit_lines(kit):
+	"""image.txt's lines, as satdisc_iso.c reads them: (the line, its key, its value, what is after the first space)"""
 	with open(os.path.join(kit, "image.txt"), "rb") as text:
 		lines = [line.removesuffix(b"\r") for line in text.read().split(b"\n")]
-	for number, line in enumerate((line for line in lines if line), 1):
+	found = []
+	for line in (line for line in lines if line):
 		key, _, value = line.decode("utf-8", "surrogateescape").partition(" ")
-		if not value or key not in (("satdisc-kit",) if number == 1 else ("names", "order", "player", "track")):
+		found.append((line, key, value))
+	return found
+
+
+def roms(lines, files):
+	"""Stops when the kit holds a file the player's own ROM gives, one that a line "player NAME" of image.txt names. A
+	line it doesn't know stops too: skipped, it could be the one that names the file. Capitals and small letters are the
+	same name."""
+	inside = {name.lower(): name for name, path in files}
+	for number, (line, key, value) in enumerate(lines, 1):
+		known = ("satdisc-kit",) if number == 1 else ("names", "order", "player", "track", "file", "end")
+		if not value or key not in known:
 			die("image.txt: a line that isn't known, so what the player gives isn't either: %r" % line)
 		if key == "player" and ("cd/" + value).lower() in inside:
 			die("the kit holds %s, a file the player's own ROM gives" % inside[("cd/" + value).lower()])
+
+
+def whole(lines, files):
+	"""Stops when the kit isn't whole: image.txt cut or changed (its last line sums the others), or a file it lists
+	missing or with other bytes (satdisc_kit_check's rules, satdisc_iso.c)"""
+	version = lines[0][2] if lines and lines[0][1] == "satdisc-kit" else ""
+	if version != str(KIT_VERSION):
+		die("image.txt: not a kit of this Janus, which lists its files (satdisc-kit %d): build the kit again" % KIT_VERSION)
+	summed = b"".join(line + b"\n" for line, key, value in lines[:-1])
+	if lines[-1][1] != "end" or lines[-1][2] != "%08x" % zlib.crc32(summed):
+		die("image.txt is cut or changed")
+	inside = dict(files)
+	for line, key, value in lines:
+		if key != "file":
+			continue
+		size, crc, name = (value.split(" ", 2) + ["", ""])[:3]
+		if name not in inside:
+			die("the kit lacks %s" % name)
+		with open(inside[name], "rb") as data:
+			bytes_of = data.read()
+		if str(len(bytes_of)) != size or "%08x" % zlib.crc32(bytes_of) != crc:
+			die("the kit's %s is cut or changed" % name)
 
 
 def licences(licences, folders):
@@ -140,7 +176,10 @@ def pack(title, kit, readme, programs, windows, macos, linux, licence_list, lice
 	for name in REQUIRED:
 		if name not in inside:
 			die("the kit has no " + name + ": " + kit)
-	roms(kit, found)
+	lines = kit_lines(kit)
+	# the player's files first: a line added for one would otherwise be told as a changed image.txt
+	roms(lines, found)
+	whole(lines, found)
 	given = licences(licence_list, licence_folders)
 	# the programs beside the kit's folder: the title with the system in its name on macOS and Linux
 	tools = []
