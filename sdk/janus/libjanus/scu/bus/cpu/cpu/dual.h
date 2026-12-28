@@ -223,7 +223,8 @@ cpu_dual_slave_stack_end_get(void)
 /// @brief Select or change the master-slave CPU communication mode.
 ///
 /// @details Upon changing the communication @p mode, the slave CPU is
-/// completely re-initialized.
+/// completely re-initialized. The call returns once a notification sent to the
+/// slave is kept for it, so one sent right after the call is answered.
 ///
 /// @param mode The communication mode.
 ///

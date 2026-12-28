@@ -55,10 +55,17 @@ static cpu_dual_slave_entry_t volatile _slave_entry __uncached = _default_entry;
 #define TIER_OVIE 0x02
 /* The turns from one look to the next (#992) where OVF can't tell the time: about 0.1 ms */
 #define SLAVE_LOOK_TURNS 256
+/* The master's reads of _slave_ready while the slave starts, at most (#1089), for a slave that never sets it: some 11 ms
+ * on the native, where the slave sets it some 3,200 cycles after SSHON */
+#define SLAVE_READY_READS 20000
 
 /* What the slave looks at in its wait with no notification: the job system's queue (cpu_job.c). A notification is
  * nothing but its flag, and a flag that is lost would leave the job it was for never taken (#992). NULL for nothing */
 static void (* volatile _slave_look)(void) __uncached = NULL;
+
+/* Whether the slave's start is past clearing FTCSR's ICF (cpu_frt_init in _slave_init): a notification sent before that
+ * could be lost (#1089). Cleared by the master before SSHON, set by the slave */
+static volatile uint32_t _slave_ready __uncached = 0;
 
 /* The communication mode cpu_dual_comm_mode_set set last, for __cpu_dual_restart */
 static cpu_dual_comm_mode_t _comm_mode = CPU_DUAL_ENTRY_POLLING;
@@ -124,7 +131,14 @@ _slave_start(void)
     cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SLAVE_ENTRY,
       _slave_entry_table[_comm_mode & 0x01]);
 
+    _slave_ready = 0;
+
     smpc_smc_sshon_call();
+
+    /* The slave is still in the boot ROM or early in _slave_init when SSHON is done: nothing is to be sent to it until
+     * it says its input capture flag is its own again. With a limit, for a slave that never does */
+    for (uint32_t reads = SLAVE_READY_READS; (reads != 0) && (_slave_ready == 0); reads--) {
+    }
 }
 
 void
@@ -254,6 +268,10 @@ _slave_init(void)
 
     __cpu_divu_init();
     cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+    /* cpu_frt_init is the last to clear FTCSR's ICF: from here on a notification stays in it until the slave takes it,
+     * in either mode, as ICI's interrupt is asked for by the flag (#1089). Not at the end of the init: that comes after
+     * the SCI's wait of a bit time (__cpu_sci_stdio_init), and the master would wait some 17,000 cycles a start */
+    _slave_ready = 1;
     cpu_wdt_init(CPU_WDT_CLOCK_DIV_2);
     __cpu_dmac_init();
     /* The slave's own SCI, so its stdout goes out too (#48) */
