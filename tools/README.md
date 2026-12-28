@@ -8,6 +8,7 @@ the same on Windows, Linux and macOS, and the build of a game needs no shell.
 | `satdisc iso [--full-names] [--order <list.txt>] <cd-dir> <IP.BIN> <out-dir> <name>` | the disc image (ISO 9660 level 1, IP.BIN in the system area; folders, and names that aren't 8.3 in a Joliet tree, #195); with `--full-names` the primary volume holds full ISO 9660 names, up to 31 characters with the '.', cut as SaturnRingLib's `xorrisofs -full-iso9660-filenames` cuts them (#248, `docs/decisions.md`); with `--order` the files the list names, a path of the disc a line, go right after the program and in that order (#912, `saturn_add_disc`'s `DISC_ORDER`) | libyaul's `make-iso` (a shell script around xorriso) |
 | `satdisc cue <image.iso> [<track.bin>...]` | the cue sheet beside the image: the data track, then the audio tracks in the order given, each the name of a file beside the image (#1116) | libyaul's `make-cue` (a shell script) |
 | `satdisc track <audio> <track.bin>` | an audio track's file for the cue: 2 seconds of silence (the pregap the cue gives it), the audio as it is (16-bit stereo at 44,100 Hz, little-endian, left first, alone or in a WAV, #494), its last sector padded with silence; `saturn_add_disc`'s `AUDIO_TRACKS` runs it (#177) | |
+| `satdisc kit <kit-directory> <lines.txt>` | a disc kit's `image.txt` (`disc/satdisc_iso.h`, "A disc's kit") from those lines, with every file of the kit, its size and its CRC-32 (#1103); `saturn_add_disc`'s `<name>_kit` runs it | |
 | `satasset rgb555\|pal4\|pal8\|tile4\|tile8\|sprite4\|sprite8\|sprite16 <in.png> <out.c> <out.h> <symbol> [--cell 8\|16] [--no-flip] [--map <name> <in.png>]... [--frame WxH]` | a PNG as the RGB1555 words the VDP draws (#33), or as a 16- or 256-colour bank: 4- or 8-bit indices, rows in order, the left pixel in the high nibble, and the palette words, index 0 the transparent code (#83); a VDP2 tile set, each tile kept once, and its map as two-word pattern names, and with `--map` one more map for each other picture, `<symbol>_<name>_map`, over that one set, its tiles and palettes the ones of all of them (#1077; `--layer` and `--level` after a `--map` are its picture's), or a sheet's frames as VDP1 characters padded to 8 dots, with their bank (#129); in a C array and its header; `saturn_add_asset` runs it | libyaul's `satconv` (GPLv3, not copied); PNG read by stb_image (public domain, `third_party/stb`) |
 | `satasset <format> <map.tmj\|map.tmx\|file.ldtk\|sprite.aseprite> <out.c> <out.h> <symbol> [--layer <name>] [--level <name>] [--plane 1x1\|2x1\|2x2] [--depfile <path>] ...` | the same formats from the file of the editor (#691, `asset/editor.h`): a Tiled map's or an LDtk level's tile layers, all the visible ones as the editor draws them or the one named, and an Aseprite sprite's frames, one under another; what it makes is what the PNG of the same picture gives, but for an indexed sprite's palette, which keeps its order. `--plane` (a PNG takes it too) refuses a map larger than that many pages. What isn't in the output (a layer's opacity, tint or offset) is said on stdout; what can't be read (an infinite or isometric map, zstd, blend modes, tilemap layers) is an error | our own readers, written from the formats' public descriptions; JSON by cJSON (`third_party/cjson`), deflate by stb_image |
 | `satasset objects\|grid <map.tmj\|map.tmx\|file.ldtk> <out.c> <out.h> <symbol> [--layer <name>] [--level <name>]` | a map's object layers or a level's entities as a table of a struct with their custom properties as fields; a layer of numbers, LDtk's IntGrid or a Tiled layer's tile numbers (its tiles' classes are the names), as bytes, `[y][x]` (#691, `asset/editor_out.c`) | |
@@ -77,6 +78,9 @@ reads a disc back, cue, tracks and files, and compares it with the folder it was
 `maker/` is that disc maker, for any game made of a ROM (#1099): its window, its console, the ROM's check and the disc's
 making, in sources a game compiles with its own declaration ([`maker/README.md`](maker/README.md)).
 
+Paths may hold any letter (#1094). On Windows `satdisc` and `janus` take them on any version; the other tools and a game's
+disc maker make their code page UTF-8 (`utf8.manifest`), which Windows 10 1903 and later honours.
+
 ## Building
 
 ```
@@ -141,6 +145,7 @@ python3 tools/tests/disc_maker_test.py [--sdl <SDL 3's source>]
 python3 tools/tests/satasset_test.py <satasset>
 python3 tools/tests/satdsp_test.py <satdsp>
 python3 tools/tests/satvideo_jobs.py <satvideo> [--against <another satvideo>]
+python3 tools/tests/host_names_test.py <tools build folder>
 python3 tools/tests/janus_test.py <janus>
 python3 tools/tests/reload_test.py <janus> <satasset>
 python3 tools/tests/console_files_test.py <janus>
@@ -170,6 +175,9 @@ own does with such discs is `sdk/tests/release.py --boot`.
 
 `satvideo_jobs.py` encodes clips it makes with 1 to 61 threads and compares the files byte for byte (#987). The sample's
 8 s of video took 31.1 s with one thread, 10.3 with 4, 6.3 with 8 and 5.9 with 32 (a PC of 32 logical cores, 24-12-2026).
+
+`host_names_test.py` runs satasset, satdsp, satpack, satsym and satvideo in a folder named in Japanese and in a plain one, and
+compares what they write (#1094).
 
 `update` is janus's updater on releases made there, with a server on 127.0.0.1 (#43), and `janus_test.py`. It takes some
 three minutes: an update is cut at each of its fifty steps. `sdk/tests/ci_checks.py` runs it, as below, with

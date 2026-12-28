@@ -583,6 +583,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/rotation/rotation.py build/sdk/tests/rotation --control lines_off --expect-fail "VDP2 KTCTL" --expect-fail frame:
    ```
 
+   The camera planes test (#1108), `tests/rotation_camera`, draws a floor and a ceiling through `rotation_camera_set`
+   with libmic3d's walls standing on them, under a camera that turns and tilts a pose a field. `camera.py` checks the
+   dots of six pictures against a ray cast of its own (the picture's pose is a counter the VDP1 draws), but for those
+   that span over 32 dots of the map. The two controls, the floor of the version before and tables written at once,
+   must fail:
+
+   ```
+   py sdk/tests/rotation_camera/camera.py build/sdk/tests/rotation_camera
+   py sdk/tests/rotation_camera/camera.py build/sdk/tests/rotation_camera --wide
+   py sdk/tests/rotation_camera/camera.py build/sdk/tests/rotation_camera --control old_floor --expect-fail
+   py sdk/tests/rotation_camera/camera.py build/sdk/tests/rotation_camera --control at_once --expect-fail
+   ```
+
    The debug console's text test (#38) prints the cases of `tests/dbgio_utf8/cases.h`, one a console row:
    accents written in UTF-8, characters code page 437 lacks, and bytes that are not UTF-8 (overlong forms,
    a surrogate, a broken sequence, a lead byte cut short by a flush). `dbgio_utf8.py` reads the cells back
@@ -2051,7 +2064,9 @@ program of the PC that finishes the disc on the player's computer from the playe
 maker writes are `FILES` named again in `PLAYER_FILES`, and the target `<name>_kit` builds `<name>.kit` beside the
 disc with none of them there: `cd/`, the disc folder without them, `IP.BIN` in it; `audio/`, the audio tracks'
 sources; and `image.txt`, what else the image step takes (`ISO9660_FULL_NAMES`, the player's files, the tracks;
-`satdisc_iso.h` says its lines). No ROM set is needed to build it, so a CI job or a release builds it.
+`satdisc_iso.h` says its lines) and every file of the kit with its size and CRC-32. The maker, its packager and
+`satdisc_kit_image()` check them and name one that is missing or cut; they refuse a kit of an older Janus, which has no
+list: build it again (#1103). No ROM set is needed to build it, so a CI job or a release builds it.
 
 ```cmake
 saturn_add_disc(mygame
@@ -2069,6 +2084,7 @@ cmake --build --preset saturn --target mygame_kit
 window, the ROM looked for and checked, in a .zip or not, the files written several at a time, the image, and the disc put
 in its folder only when it is whole. A game gives a declaration and the function that turns the ROM into the disc's
 files, and `disc_maker_add` builds the program; `saturn_player_files` writes the same files in the Saturn's build.
+Work the files share, several programs at a time, is `disc_maker_run()`'s, from the declaration's `prepare` (#1102).
 [`samples/player_disc`](samples/player_disc/README.md) is a whole one, and `tests/player_disc.py --janus <folder>` checks
 that its maker's disc is the build's, byte for byte.
 
@@ -3963,6 +3979,17 @@ blank after the draw ends, so D1's and D2's come before their commit, and the sc
 python3 sdk/tests/vdp1_commit.py build/sdk/tests/vdp1_commit
 ```
 
+A list written while the VDP1 draws another (#1106): `vdp1_sync_cmdt_put()` waits for the list before to be drawn, since it
+may go over it. A program that keeps two lists in VDP1 VRAM puts the one that isn't being read with
+`vdp1_sync_cmdt_unread_put()`, which waits for the last transfer only, and then puts at command 0 the jump that names it.
+[`tests/vdp1_unread_put`](tests/vdp1_unread_put) reads every picture back: 225 commands put in 10 to 14 us, where
+`vdp1_sync_cmdt_put()` takes 25 to 27 ms (native). Its controls are the same pictures with that put, which must wait, and an
+unread put over the list being drawn, which must break them:
+
+```
+python3 sdk/tests/vdp1_unread_put.py build/sdk/tests/vdp1_unread_put
+```
+
 The console's run sheet (#906), on a US Model 2 with a SAROO:
 
 1. Build both discs (`cmake --build build/sdk --target vdp1_commit_disc vdp1_commit_drawn_disc`) and copy each disc's
@@ -5667,7 +5694,8 @@ the DMAC's copy makes each bus access of the V blank's handler wait. `stats.blan
 with the DMAC's copy. A sector's bytes are copied by the SH-2's DMAC, on channel 1, while the master runs the program
 (#925): one tick starts the transfer and a later one ends it and purges the sector from the cache, in either work RAM,
 the cartridge or sound RAM, which the SCSP shares out access by access (ST-077-R2 3.2, p. 20) and is written in 16-bit
-words only (3.1, p. 19). While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
+words only (3.1, p. 19), or in the VDP2's VRAM or colour RAM or the VDP1's VRAM, whose rules `read.h` gives (#1120); the
+VDP1's frame buffer is refused. While a read is queued channel 1 is the reads' (Janus's own transfers are on channel 0). Where
 the DMAC can't take a sector the CPU copies it, in the tick; `CD_READ_COPY_CPU` (`cd_read_config_set`) asks for that copy always. `cd_read_stats_get()` says how many each
 copied, what a sector costs the master (`master`) and how long the DMAC's transfer takes (`transfer`). The CD block's
 own interrupt would be the natural trigger, but with a SAROO none reaches the SH-2 (#288). The sectors are taken in the
@@ -5712,7 +5740,7 @@ void game_run(void)
 }
 ```
 
-The check, [`tests/cd_read`](tests/cd_read), builds seven discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
+The check, [`tests/cd_read`](tests/cd_read), builds eight discs. `bg` reads 64 KB, 300 KB and 1 MB in the background
 while a fixed workload draws a frame a field; `cpu` is the same with the CPU's copy, the control for what a sector
 costs the master, which must be more than `bg`'s; `work` is `bg` with no `cd_read_idle()` and 3 sectors an update, the
 transfers beside the frame's work; `alt` (#940) reads 300 KB under frames of one and two fields in turn, in 120 frames
@@ -5725,7 +5753,9 @@ must lose frames; `drive` reads a byte range, cancels a read halfway and reads a
 `cd_block_sectors_read()` in the middle of a read, plays a sound against a read both ways, and reads and unpacks a
 packed file against `fs_load()`, reads a file into high work RAM, low work RAM and a cartridge (the native's `--cart
 ram-4m`) while the master keeps the lines the sectors go to in its cache, and times 4,096 reads of the CD block's HIRQ
-against a cached word's and a cache-through one's, the A-bus's cost. With the CPU's copy (0.2.0, before #925), on the
+against a cached word's and a cache-through one's, the A-bus's cost; `video` (#1120) reads into the VDP2's VRAM, shown and hidden, colour RAM and the
+VDP1's VRAM against the same reads into work RAM: the same bytes, nothing written around them, and the frame buffer
+refused. With the CPU's copy (0.2.0, before #925), on the
 native (20-12-2026): `bg` ran 274 frames in 274 fields while it read
 668 sectors at 146 a second, in 273 windows (`sync`: 149, and 269 fields in its one frame); the ticks took 507 us of
 the master a sector (`cd_read_stats_get`'s `frt`), and the game's free time fell 1.6 ms a frame, 9% of it

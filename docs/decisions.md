@@ -17976,3 +17976,23 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   setting sent behind another, so the library from before #1107 passes there and on the emulator's pin.
 - **The emulator's pin is a9ed3799**, one commit past 3834a5f4: the VDP1's short sprite at its 5.35 cycles
   (cheviman/saturn-chevoz#376), with which `vdp1_timing_shrink`'s SCL_32, left failing above, passes.
+
+### Round n30 (28-12-2026): reads into video memory, a list put while another is drawn, the camera's planes
+
+- **A file is read straight into the VDPs' memory, not staged through work RAM** (#1120): the DMAC's word writes are legal
+  there (ST-058-R2 1.2; ST-013-R3 p. 19). Colour RAM takes no bytes, so a partial sector goes there in words. The frame
+  buffer is refused: a read takes many frames and the VDP1 swaps it. A take's cost there is counted apart from the work
+  RAMs'. `//?` The emulator gives a DMAC's transfer no time, so what the write waits for on a console isn't measured.
+- **`vdp1_sync_cmdt_unread_put()` is no part of the sync** (#1106): it touches none of its state, so no list's drawing or
+  change is waited for, and the program answers for where it writes. `//?` What those writes cost the drawing they come in
+  the middle of isn't measured on the console.
+- **A camera's plane is one coefficient a line** (#1108): with no roll a line's rays all fall the same, so it is exact at any
+  pitch. The matrix is written times 4 and the coefficient a quarter, for two bits more of angle. `//?` In rotation
+  parameter modes 2 and 3 the emulator takes parameter A's plane size for B's; the manual gives B its own (ST-058-R2 p. 80,
+  cheviman/saturn-chevoz#379).
+- **A kit of version 1 is refused, not read as before** (#1103): it has no list of its files, so one missing or cut couldn't be
+  told, which is what the list is for.
+- **A host tool that opens many files takes any path by `tools/utf8.manifest`**, not by wrapping every `fopen` (#1094).
+  `satdisc`, whose sources the emulator carries, uses the wide calls itself.
+- **A PC link whose cable comes off, or whose gdb dies, isn't seen** (#1091): the SCI has no carrier. The breakpoints stay until
+  another gdb connects, and no time is given after which one is taken for gone.

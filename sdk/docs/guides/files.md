@@ -69,7 +69,8 @@ file_read(const char *path, void *buffer, uint32_t capacity)
 
 `cd_read_start` queues a read and returns at once. The sectors come in between the frames' own work, and
 `cd_read_update`, called once a frame, tells which reads ended. Find the file while the game loads: `cdfs_path_find`
-waits for the drive.
+waits for the drive. The buffer may be in work RAM, the cartridge, sound RAM, the VDP2's VRAM or colour RAM, or the VDP1's
+VRAM (`cd-block/read.h` has the rules of each), and not in the VDP1's frame buffer.
 
 ```c
 extern cdfs_path_entry_t next_level;     // cdfs_path_find's, from the loading screen

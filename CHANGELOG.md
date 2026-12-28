@@ -13,6 +13,19 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A floor and a ceiling from a camera's matrix** (`rotation_camera_set()`, `liblayer2d/rotation_plane.h`, #1108). One RBG0
+  draws both, from libmic3d's camera and its position: it turns at any heading and looks up or down (no roll). Planes of 2
+  and 4 pages (`plane_pages`) take a map past 2,048 dots, and with `tables_twice` and `rotation_tables_put()` the planes are
+  the same frame as the VDP1's picture.
+- **libjanus: `vdp1_sync_cmdt_unread_put()`** (#1106), a put into VDP1 VRAM the VDP1 isn't reading: a second list is written
+  while the first is drawn. It waits for the last transfer only, not for the drawing or the change.
+- **libjanus: `vdp2_sync_busy()`** (#1106): whether `vdp2_sync()`'s commit is still pending, without waiting.
+- **A file read straight into video memory** (#1120): a `cd_read_t`'s buffer may be in the VDP2's VRAM or colour RAM, or in
+  the VDP1's VRAM. `cd-block/read.h` has the rules.
+- The disc maker: a game's `prepare` can run the program again, several at a time, with `disc_maker_run()`: progress in the
+  window, the runs' lines in the log, and the failed run's last line as the message (#1102).
+- `satdisc kit <kit-directory> <lines.txt>` writes a disc kit's `image.txt` with its files, and `satdisc_kit_check()` says
+  whether a kit is whole (#1103).
 - **A folder's files found from memory** (`cdfs_index_make()`, #1115). The folder is read once into the program's memory, 12
   bytes a file, and every later look-up in it (`cdfs_path_find()`, `fopen()`, the overlays, libcodec's streams) reads no
   sector. While a stream plays from the disc, a file opened without it is a trip of the drive to the folder and back.
@@ -502,6 +515,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 - The template's skill and its `STRUCTURE.md` say the order of a port's memory: the whole game works with the 4 MB RAM
   cartridge first, and then it is optimised to do without it. A finished port asks for the cartridge only if it really
   doesn't fit or runs better with it, with the measurement.
+- **A disc kit lists each of its files with its size and CRC-32** (version 2, #1103), and the disc maker,
+  `pack_disc_maker.py` and `satdisc_kit_image()` refuse one with a file missing or cut, naming it. A kit built before has no
+  list and is refused: build it again.
+- **`cd_read_start()` refuses a buffer in the VDP1's frame buffer** with `CD_READ_ERROR_ARGUMENT` (#1120): the VDP1 swaps it
+  while a read goes on.
 - **A disc's audio tracks are files beside its cue**, `<name>-01.bin` on, and no longer `<name>.audio/01.bin` (#1116):
   Mednafen refuses a cue with a folder in a path, with its settings as they come. Copy them with the cue and the image. A
   build takes the old folder away.
@@ -659,6 +677,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **gdb's breakpoints don't outlive the PC link** (#1091): they are taken out at `pc_link_close()`, at gdb's detach and its
+  kill, and when another gdb connects. A kill left the program dead; it goes on now.
+- On Windows the host tools and the disc maker take paths with any letter: a project or a player's folder such as `セーブ` no
+  longer fails with a file not found (#1094). All but `satdisc` and `janus` need Windows 10 1903 or later for it.
+- On Linux and macOS a run of the disc maker that starts once its maker has been killed ends, and writes nothing (#1102).
 - **A program's file no longer holds its `.bss` as zeros** (#1112), which the console read from the disc at power on: the
   cache-through partition is loaded before `.bss`. `samples/hello` goes from 126,104 bytes to 80,760 and `samples/video`
   from 630,912 to 116,480. A file with the crash screen's symbols still holds them, its table being after `.bss`.
