@@ -171,6 +171,14 @@ static scu_dma_handle_t _vdp1_stride_dma_handle;
  * still run. Main code's only */
 static bool _vdp1_unread_sent;
 
+/* #1131. A put whose list vdp1_sync_render() hasn't marked to be drawn. The VBLANK-OUT that ends the sync of the list
+ * before clears the put's flags with that list's, so this is what says there is still a list to render */
+static bool _vdp1_put_unrendered;
+
+/* The VBLANK-OUT interrupt's level (vdp1.h, by the render callback: VBLANK-IN's is F and VBLANK-OUT's E): with the mask
+ * at it or above, a sync doesn't end */
+#define VBLANK_OUT_INTERRUPT_LEVEL 14
+
 static void _dma_queue_init(void);
 static void __noinline _dma_queue_transfer(void);
 
@@ -376,7 +384,12 @@ static void _vdp1_mode_fixed_vblank_out(void);
  *    other option. A commit that finds the list still drawing leaves the change owed, and it is asked for when the
  *    list ends, late, counted in _vdp1_change_late_count. A commit asked for in the render callback or in the
  *    V-blank-in callback (#617) is found by _vdp1_change_commit_check(), after each. The next list's put waits for
- *    the sync's end (step 5): before it, vdp1_sync_render() finds this list's commit request and draws nothing. */
+ *    the sync's end (step 5): before it, its draw would start under this list's change.
+ *
+ * #1131. In the other cases the next list's put returns when the list is ended (step 4), before step 5: its transfer
+ *    goes on in that V blank. vdp1_sync_render() for it waits for step 5. There is a commit request standing until
+ *    then, and with none the list was not drawn: its flags went with the sync's, which _vdp1_put_unrendered and
+ *    _vdp1_put_again() make up for. */
 static void _vdp1_mode_variable_dma(void);
 static void _vdp1_mode_variable_sync_render(void);
 static void _vdp1_mode_variable_sprite_end(void);
@@ -429,6 +442,8 @@ static void _vdp1_init(void);
 
 static inline __always_inline void _vdp1_request_wait(uint8_t request, uint8_t done);
 static inline __always_inline void _vdp1_sync_put(void);
+static bool _vdp1_sync_end_wait(void);
+static void _vdp1_put_again(void);
 static inline __always_inline void _vdp1_dma_call(void);
 static inline __always_inline void _vdp1_sync_render_call(void);
 static inline __always_inline void _vdp1_sprite_end_call(void);
@@ -999,14 +1014,23 @@ vdp1_sync_render(void)
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST) {
-        return;
+        /* The same list again, or #1131: a list put before the sync of the one before ended. Its draw goes after that
+         * list's change, which would cut it (#527), and its sync after that list's sync, which would swallow it */
+        if (!_vdp1_put_unrendered || !_vdp1_sync_end_wait()) {
+            return;
+        }
     }
 
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) != VDP1_FLAG_REQUEST_XFER_LIST) {
-        return;
+        if (!_vdp1_put_unrendered) {
+            return;
+        }
+
+        _vdp1_put_again();
     }
 
     _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
+    _vdp1_put_unrendered = false;
 
     /* #1106. The list put may jump into commands still on their way */
     _vdp1_unread_wait();
@@ -1261,6 +1285,42 @@ _vdp1_unread_wait(void)
     }
 }
 
+/* #1131. Waits for the VBLANK-OUT that ends the sync, unless it can't come: in an interrupt's handler at its level or
+ * above, or in the render callback. Returns whether it has ended */
+static bool
+_vdp1_sync_end_wait(void)
+{
+    const bool can_end = (cpu_intc_mask_get() < VBLANK_OUT_INTERRUPT_LEVEL) &&
+      ((_state.flags & (SYNC_FLAG_VDP1_SYNC | SYNC_FLAG_VDP1_VBLANK_OUT)) != SYNC_FLAG_VDP1_SYNC);
+
+    if (!can_end) {
+        assert(!"vdp1_sync_render() before VBLANK-OUT, for a list put before it, with VBLANK-OUT shut out");
+
+        return false;
+    }
+
+    while ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) {
+    }
+
+    return true;
+}
+
+/* #1131. The put's flags, for a put that the end of the sync before it left with none. Its transfer may still be going,
+ * and the flags are only good once it is over: the level is waited for. Its end handler, which calls the put callback, has
+ * run by then, unless the program's mask holds it, and then it sets LIST_XFERRED again */
+static void
+_vdp1_put_again(void)
+{
+    scu_dma_level_wait(SCU_DMA_LEVEL_VDP1);
+
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(15);
+
+    _state.vdp1.flags |= VDP1_FLAG_REQUEST_XFER_LIST | VDP1_FLAG_LIST_XFERRED;
+
+    cpu_intc_mask_set(sr_mask);
+}
+
 static inline void __always_inline
 _vdp1_sync_put(void)
 {
@@ -1302,6 +1362,8 @@ _vdp1_sync_put(void)
     state_vdp1_flags |= VDP1_FLAG_REQUEST_XFER_LIST;
 
     _state.vdp1.flags = state_vdp1_flags;
+
+    _vdp1_put_unrendered = true;
 
     cpu_intc_mask_set(sr_mask);
 

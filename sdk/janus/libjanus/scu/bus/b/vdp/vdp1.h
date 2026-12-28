@@ -538,6 +538,15 @@ extern void vdp1_sync_put_wait(void);
 /// @details Returns if already committed or if no transfer was requested. Waits for the
 /// transfer, invokes the render callback, then sets the commit flag with interrupts masked.
 ///
+/// A list put while the one before is still synced is drawn after it (#1131). A put returns as soon as the list before
+/// has ended, at a V-blank-in, and that list's sync ends at the VBLANK-OUT after it. Called in between for the new
+/// list, this waits for that VBLANK-OUT, so that the new list's draw isn't cut by the change and its vdp1_sync()
+/// isn't taken as the sync before. A program that puts after vdp1_sync_wait() never waits here.
+///
+/// The wait needs the VBLANK-OUT interrupt: between that V-blank-in and VBLANK-OUT, don't call this from the render
+/// callback, from another interrupt's handler at the VBLANK-OUT's level or above (the V-blank-in callback), or with
+/// such a mask. It asserts, and without asserts it returns with the list not drawn.
+///
 /// ### Example
 /// @code{.c}
 /// vdp1_sync_render();
