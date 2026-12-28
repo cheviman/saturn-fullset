@@ -7,9 +7,10 @@ Description:  Builds sdk/tests/jobs and runs its disc on the native emulator (is
               its own model of the workload, each worker's part, the times, what the slave runs while the master is
               away from the job system (#976), and the SCU DSP as the emulator's debugging face shows it: its
               program, its trace and its state at a breakpoint.
-Version:      0.2.0
+Version:      0.2.1
 Created:      29-11-2026
-Modified:     22-12-2026 (0.2.0: the master away, and --control depth, #976),
+Modified:     28-12-2026 (0.2.1: a DMA's wait takes the turns the bus makes it, #1114),
+              22-12-2026 (0.2.0: the master away, and --control depth, #976),
               16-12-2026 (0.1.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.1.1: the tree's Janus, buildtree.janus_args, #622)
 Author:       Sebastian Toyos
@@ -71,6 +72,8 @@ DSP_PROGRAM_WORDS = 256
 DSP_RAM_PAGE_WORDS = 64
 # END (Figure 4.12, p. 156), the last command of a run of transform.dsp.
 DSP_END = 0xF0000000
+# JMP, the top 4 bits of a command; its address is the low 8 (Figure 4.12, p. 156).
+DSP_JMP = 0xD
 # The trace's lines asked for: more than a block's commands, a few runs of the program.
 TRACE_LINES = 2000
 # The breakpoint's files the emulator writes (emu/src/headless/scu_dsp_out.h's SCU_DSP_BREAK_FILES).
@@ -427,10 +430,22 @@ def check_dsp(dump_dir, trace_path, lines, h, model, program, labels, satdsp, ds
 		if pc >= words or word != program[pc] or text != command_text[pc] or not frame.isdigit():
 			bad.append(f"trace line {frame} {pc:02X} {word:08X} {text!r}")
 	failures += bad[:8]
+	# A DMA's wait is a JMP T0 to itself and the command after it, which run until the transfer ends: as many turns as the
+	# bus makes them (since the program takes its time, cheviman/saturn-chevoz#224), so one is counted.
 	run = []
+	turns = 0
+	skip = False
 	for _, pc, word, _ in trace:
-		run.append((int(pc, 16), int(word, 16)))
-		if int(word, 16) == DSP_END:
+		at = (int(pc, 16), int(word, 16))
+		if skip:
+			skip = False
+			continue
+		if at[1] >> 28 == DSP_JMP and at[1] & 0xFF == at[0] and run[-2:-1] == [at]:
+			turns += 1
+			skip = True
+			continue
+		run.append(at)
+		if at[1] == DSP_END:
 			break
 	# A block, from its first command to END (transform.dsp): 4 commands to fetch it; a row's 3 to set up and 7 a
 	# point; 4 to send the results; 5 to count the blocks down and end. A loop bottom once a point a row.
@@ -442,7 +457,7 @@ def check_dsp(dump_dir, trace_path, lines, h, model, program, labels, satdsp, ds
 	elif len(run) != expected or btm != rows * points:
 		failures.append(f"the trace's first run is {len(run)} commands with {btm} loop bottoms, not {expected} and {rows * points}")
 	elif not bad:
-		print(f"ok: the trace's {TRACE_LINES} lines are the program's commands; a block is {expected} of them, {btm} loop bottoms")
+		print(f"ok: the trace's {TRACE_LINES} lines are the program's commands; a block is {expected} of them, {btm} loop bottoms, and {turns} more turns of its DMAs' waits")
 	return failures
 
 
