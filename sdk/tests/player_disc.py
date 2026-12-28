@@ -3,13 +3,14 @@
 Name:         player_disc.py
 Description:  The player_disc sample with an installed Janus (#1099): its disc maker makes, from the kit and a .zip with the
               ROM, the same image, audio track and cue the Saturn's build makes with the ROM, byte for byte; the kit has
-              neither the packed file nor the track, and the packager refuses one with either; and without the optional
+              neither the packed file nor the track, and the packager packs it, and refuses one
+              with either, or with a file image.txt doesn't list (#1132); and without the optional
               file, a disc with every other file as the build has it (check_disc.py, the installed one).
               Control: --control level changes a letter of the level in the maker's project alone, and the images must
               differ.
-Version:      0.2.0
+Version:      0.3.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.2.0: a packed file and an audio track of the player's, #1101)
+Modified:     28-12-2026 (0.3.0: a file image.txt doesn't list, #1132); 28-12-2026 (0.2.0: a packed file and an audio track of the player's, #1101)
 Author:       Sebastian Toyos
 
     py sdk/tests/player_disc.py --janus PREFIX [--toolchain DIR] [--cmake PATH] [--generator NAME]
@@ -120,6 +121,24 @@ def main():
 			r = run(sys.executable, janus / "share/janus/maker/pack_disc_maker.py", "--title", "Tower Saturn", "--kit", given_kit,
 				"--readme", work / "README.txt", "--windows", maker, "--out", work / "dist/tower.zip")
 			check(r.returncode != 0 and told in r.stderr, f"the packager refuses a kit with {held}, by name", r.stdout + r.stderr)
+
+		def packed(folder):
+			return run(sys.executable, janus / "share/janus/maker/pack_disc_maker.py", "--title", "Tower Saturn", "--kit",
+				folder, "--readme", work / "README.txt", "--windows", maker, "--out", work / "dist/tower.zip")
+
+		r = packed(kit)
+		check(r.returncode == 0, "the packager packs the kit as the build makes it", r.stdout + r.stderr)
+		# the ROM under a name of its own, in each place of a kit
+		for held in ("cd/SPARE.BIN", "audio/99.raw", "tower.bak"):
+			given_kit = work / "held_kit"
+			if given_kit.exists():
+				shutil.rmtree(given_kit)
+			shutil.copytree(kit, given_kit)
+			(given_kit / held).parent.mkdir(exist_ok=True)
+			shutil.copy2(work / "rom/tower.rom", given_kit / held)
+			r = packed(given_kit)
+			check(r.returncode != 0 and held in r.stderr, f"the packager refuses a kit with {held}, unlisted, by name",
+				r.stdout + r.stderr)
 
 		player = work / "player"
 		if player.exists():

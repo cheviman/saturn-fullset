@@ -4,13 +4,14 @@ Name:         pack_disc_maker.py
 Description:  Writes the .zip a player downloads: a game's disc maker for each computer, its kit and the licences (#1099).
               In the zip, under a folder with its own name: README.txt, "<title>.exe", "<title> (macOS)" and
               "<title> (Linux)" for the programs given, the kit in the folder <programs>, and licences/. A kit with a file
-              missing or cut, by image.txt's list, stops it, and so does one that has a
+              missing or cut, by image.txt's list, stops it, and so does one with a file the list
+              doesn't name (image.txt apart), or one that has a
               file or an audio track image.txt says is the player's, so no package carries anything of a ROM. The same input gives
               the same zip byte for byte, dated by SOURCE_DATE_EPOCH, or 1980 without it. It is written beside its place
               and moved there once whole.
-Version:      0.3.0
+Version:      0.4.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.3.0: a packed file and an audio track of the player's, #1101); 28-12-2026 (0.2.0: every file of the kit checked, #1103)
+Modified:     28-12-2026 (0.4.0: a file image.txt doesn't list is refused, #1132); 28-12-2026 (0.3.0: a packed file and an audio track of the player's, #1101); 28-12-2026 (0.2.0: every file of the kit checked, #1103)
 Author:       Sebastian Toyos
 
     py tools/maker/pack_disc_maker.py --title "Tower" --kit KIT --readme README.txt --out DIST/tower-1.0.zip
@@ -143,6 +144,16 @@ def whole(lines, files):
 			die("the kit's %s is cut or changed" % name)
 
 
+def unlisted(lines, files):
+	"""Stops when the kit holds a file that image.txt doesn't list, naming it: nothing says what it is, and it could be
+	the player's own ROM under another name (#1132). image.txt is the one file the list can't hold; every other file the
+	build leaves in the kit is in cd/ or audio/, and satdisc kit lists all of those, hidden ones too."""
+	listed = {value.split(" ", 2)[-1] for line, key, value in lines if key == "file"}
+	for name, path in files:
+		if name != "image.txt" and name not in listed:
+			die("the kit holds %s, which image.txt doesn't list: take it out, or build the kit again" % name)
+
+
 def licences(licences, folders):
 	"""The entries of the folder licences as (name inside it, path on the disk), sorted; two licences with
 	one name stop it, naming it. Each --licence is NAME.txt=FILE, each --licences a folder: every file of
@@ -189,6 +200,8 @@ def pack(title, kit, readme, programs, windows, macos, linux, licence_list, lice
 	# the player's files first: a line added for one would otherwise be told as a changed image.txt
 	roms(lines, found)
 	whole(lines, found)
+	# after whole(), which has checked that the list is the one satdisc kit wrote
+	unlisted(lines, found)
 	given = licences(licence_list, licence_folders)
 	# the programs beside the kit's folder: the title with the system in its name on macOS and Linux
 	tools = []
