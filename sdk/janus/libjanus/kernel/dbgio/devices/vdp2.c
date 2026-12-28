@@ -1005,16 +1005,38 @@ _dev_state_init(const dbgio_vdp2_t *params)
     _dev_state->page_rows = _dev_state->page_size / (_dev_state->page_stride * sizeof(*_dev_state->page_ptr));
     assert((_dev_state->page_rows > 0) && (_dev_state->page_rows <= DBGIO_ROWS_MAX));
 
-    /* The first flush sends the whole page: VRAM holds nothing of it yet */
+    /* The first flush sends the whole page, whatever the program did to VRAM since the start */
     (void)memset(_dev_state->row_dirty, 1, _dev_state->page_rows);
 
     _dev_state->tv_resolution = _state_vdp2()->tv.resolution;
 }
 
+/* The blank page in VRAM before the screen is shown (#1110). It went there at the first flush, and until then the page's
+ * names were what VRAM had: a program that starts dbgio and prints nothing showed character 0 in every cell, whatever
+ * its own planes keep at that bank's start. By the CPU: no transfer of the program's is waited for or joined. The rows
+ * stay marked, so the first flush sends the page as before, over anything the program wrote there in between. */
+static void
+_page_send(void)
+{
+    volatile cell_pair_t * const plane = (volatile cell_pair_t *)_dev_state->params.normal_map->plane_a;
+    const cell_pair_t * const page = (const cell_pair_t *)_dev_state->page_ptr;
+
+    for (uint32_t i = 0; i < (_dev_state->page_size / sizeof(*page)); i++) {
+        plane[i] = page[i];
+    }
+}
+
 //ok, 04-12-2026
 /* The default parameters' map for the screen's width: on a wide one, the blank
  * page is written first and planes B and D take it. Called at the start, and
- * when the resolution changes */
+ * when the resolution changes.
+ *
+ * Also the rows below the ones a flush sends, as far as the screen shows (#1110): dbgio sends 32 of its plane's 64,
+ * and a screen of more than 256 lines showed VRAM's names below them, character 0 with nothing there. They are in
+ * dbgio's DBGIO_VDP2_DEFAULT_SIZE bytes. Not past the last line, where a program can keep a table: the back screen's
+ * colour in the bank's last word, as after __reset.
+ */
+//? A switch to a taller screen after the start leaves them as they were until the next print: nothing calls this.
 static void
 _default_map_set(void)
 {
@@ -1022,11 +1044,17 @@ _default_map_set(void)
         return;
     }
 
+    const uint16_t blank = _dev_state->font_charmap['\0'].pnd;
+
+    uint16_t * const below = (uint16_t *)DEFAULT_NBGX_MAP_PLANE_A + (_dev_state->page_rows * _dev_state->page_stride);
+    const int32_t rows_below = ((_dev_state->tv_resolution.y + 7) >> 3) - _dev_state->page_rows;
+
+    _cells_fill(below, rows_below * _dev_state->page_stride, _blank_get());
+
     const bool wide = _wider_than_page(_dev_state->tv_resolution.x);
 
     if (wide) {
         volatile uint16_t * const page = (volatile uint16_t *)DEFAULT_NBGX_BLANK_PAGE;
-        const uint16_t blank = _dev_state->font_charmap['\0'].pnd;
 
         for (uint32_t i = 0; i < DEFAULT_NBGX_PAGE_NAMES; i++) {
             page[i] = blank;
@@ -1130,6 +1158,8 @@ _shared_init(const dbgio_vdp2_t *params)
     _cons_dimensions_calculate(&cols, &rows);
 
     __cons_init(&_cons_ops, cols, rows);
+
+    _page_send();
 
     _scroll_screen_init(params);
 }
