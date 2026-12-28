@@ -6,7 +6,7 @@ Description:  The disc maker's own test (#1099), with no Saturn: a made-up game 
               ISO 9660, and each file compared with the bytes worked out here.
 Version:      0.2.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.2.0: each file of the kit taken out and cut, #1103)
+Modified:     28-12-2026 (0.2.0: each file of the kit taken out and cut, #1103; prepare's own runs, #1102)
 Author:       Sebastian Toyos
 
     py tools/tests/disc_maker_test.py [--cmake PATH] [--generator NAME] [--sdl FOLDER] [--maker FOLDER] [--work FOLDER]
@@ -18,7 +18,8 @@ Janus has them in share/janus/maker). --work is a folder of its own, kept.
 What it checks: the disc from the files as they are and from .zip files under other names is the same image; without the
 optional input the disc goes without its file; a wrong ROM, a set that lacks a file, a kit with any of its files missing, cut
 or changed, or of another version, a run that fails and one cut in the middle each leave the disc of before as it was, say what is wrong by its
-name, and leave nothing behind; the runs go at the same time; pack_disc_maker.py's package has the maker and the kit, and
+name, and leave nothing behind; the runs go at the same time, prepare's own too, which are counted, told when one fails
+and end with a maker that is stopped; pack_disc_maker.py's package has the maker and the kit, and
 stops at a file of the player's.
 """
 
@@ -254,6 +255,40 @@ def cut(place, before, mark):
 	check(r.returncode == 0 and not place.left(), "the next run cleans what was left", r.stdout + r.stderr)
 
 
+def prepare_runs(maker, game, work):
+	"""The runs prepare asks for (disc_maker_run, #1102): counted, one that fails told by its line, several at a time, and
+	ended with a maker stopped while they go"""
+	place = Place(work / "prepare", maker, game)
+	r = place.run()
+	check(r.returncode == 0 and "prepare      (1 of 1)" in r.stdout and "prepare      (10 of 10)" in r.stdout,
+		"prepare's runs: each call's counted in the log", r.stdout + r.stderr)
+	first = place.made()
+	refused(place, "a run prepare asked for fails", ["What the disc needs", "part 4: the test asked it to fail"], first,
+		PREPARE_FAIL=4)
+	if (os.cpu_count() or 1) >= 4:
+		start = time.time()
+		r = place.run(PREPARE_SLOW=2)
+		took = time.time() - start
+		check(r.returncode == 0 and took < 12, f"its ten runs of 2 s each at the same time: {took:.1f} s", r.stdout + r.stderr)
+
+	# stopped while they go: once every one there is room for has written its file, so none is still starting
+	mark = work / "prepare-mark.txt"
+	mark.unlink(missing_ok=True)
+	folder = place.folder / "TestGame.making"
+	process = subprocess.Popen([str(place.maker), "--out", str(place.folder)], env=place.env(PREPARE_SLOW=SLOW, MARK=mark),
+		stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+	at_once = min(10, os.cpu_count() or 1)
+	limit = time.time() + 30
+	while time.time() < limit and len(list(folder.glob("part*.bin"))) < at_once:
+		time.sleep(0.02)
+	started = len(list(folder.glob("part*.bin"))) >= at_once
+	process.kill()
+	process.wait()
+	check(started and place.made() == first and place.left(), "cut in prepare: the disc of before is as it was")
+	time.sleep(SLOW + 1)
+	check(not mark.exists(), "cut in prepare: its runs ended with it", mark.read_text() if mark.exists() else "")
+
+
 def pictures(states, place, out):
 	"""{state: the picture's (width, height, how many red dots, how many yellow)}"""
 	out.mkdir(parents=True, exist_ok=True)
@@ -292,6 +327,12 @@ def window(name, states, game, work):
 	check(red["idle"] == red["end"] == (not good) and got["idle"][3] > 0, f"window, {name}: red only when something is wrong",
 		repr(got))
 	check(bool(place.made()) == good, f"window, {name}: {'the disc is made' if good else 'no disc'}")
+	if good:
+		told = (work / "states" / name / "steps.txt").read_text().splitlines()
+		# (this folder has no music: the run that names it is left out, so nine)
+		want = [f"{n} 9 getting the test ready" for n in range(10)]
+		check([line for line in told if line.split(" ")[1] == "9" and "ready" in line] == want,
+			"window: prepare's runs are counted while it lasts", "\n".join(told))
 
 
 def plain_files(maker, game, work):
@@ -309,6 +350,7 @@ def no_music(maker, game, work):
 	quiet = Place(work / "quiet", maker, game, music=False)
 	r = quiet.run()
 	check(r.returncode == 0 and "without the music" in r.stdout, "without the music: made, and said", r.stdout + r.stderr)
+	check("prepare      (9 of 9)" in r.stdout, "without the music: prepare's run that names it is left out", r.stdout)
 	same_disc("without the music", quiet, game.disc(music=False))
 
 
@@ -444,7 +486,7 @@ def main():
 	try:
 		maker, states = build(args, work, game)
 		groups = [(zip_files, maker, game, work), (plain_files, maker, game, work), (no_music, maker, game, work),
-			(package, maker, game, work)]
+			(prepare_runs, maker, game, work), (package, maker, game, work)]
 		if states:
 			groups += [(window, name, states, game, work) for name in ("ready", "missing", "wrong")]
 		else:

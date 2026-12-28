@@ -2,8 +2,9 @@
  *    Name:         states.c
  *    Description:  The disc maker's window in each of its states, drawn to pictures with no display (#1099): window.c as it
  *                  is, SDL's dummy video and its software renderer.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the steps a making tells, in steps.txt, #1102)
  *    Author:       Sebastian Toyos
  *
  *    states <the program's folder> <out folder>     the inputs are the ones beside the program, as for a player
@@ -29,6 +30,26 @@ static int picture(const char *name)
 	saved = drawn && SDL_SaveBMP(drawn, path);
 	SDL_DestroySurface(drawn);
 	return saved;
+}
+
+/* What a making tells the window, a line a time: "<done> <total> <step>" */
+static void record(void *context, const char *step, int done, int total)
+{
+	fprintf(context, "%d %d %s\n", done, total, step);
+}
+
+static int steps(void)
+{
+	static maker_outcome_t outcome;
+	maker_inputs_t inputs = tool.inputs;
+	char path[1200];
+	FILE *told;
+
+	snprintf(path, sizeof(path), "%s/steps.txt", out);
+	if (!(told = fopen(path, "w")))
+		return 0;
+	(void)maker_make_disc(&inputs, NULL, record, told, &outcome);
+	return fclose(told) == 0;
 }
 
 int main(int argc, char **argv)
@@ -61,7 +82,7 @@ int main(int argc, char **argv)
 	tool.phase = WAITING;
 	start_making();
 	end_making();
-	good = good && picture("end");
+	good = good && picture("end") && steps();
 	close_window();
 	return good ? 0 : 5;
 }

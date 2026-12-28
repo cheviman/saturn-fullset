@@ -56,7 +56,10 @@ one that isn't it is said before any work, by the name of the file that is wrong
 
 Each file is written by the program started again, several at a time. So `write` may keep its state in globals, as most
 converters do, and one that crashes is a message and not a closed window. `prepare`, once before them, is for work they
-share: it leaves its files in the work folder, and the lines read them by `{work}`.
+share: it leaves its files in the work folder, and the lines read them by `{work}`. When that work
+has to be done in processes of its own too (effects recorded one by one), `prepare` calls `disc_maker_run()`
+(`disc_maker.h`): the program again for each set of options, several at a time, counted in the window, and the failed
+run's last line comes back as the message.
 
 **The build**, with an installed Janus and the PC's compiler:
 
