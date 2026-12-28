@@ -710,6 +710,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **A list put before the last one's sync ends is drawn** (#1131): `vdp1_sync_render()` waits for the VBLANK-OUT that ends that
   sync. It dropped the list and said nothing, so a loop of put, render and sync with no wait drew one list in twenty. Where
   that VBLANK-OUT can't come (the render callback, a V-blank-in callback) it asserts.
+- **`vdp1_sync()` on a list put and not rendered renders it** (#1137), in the fixed and variable intervals: its sync never ended.
+  And a put made while the last one's transfer is still going, its sync over, waits for that transfer:
+  `vdp1_sync_render()` could start a list half sent.
 - **The disc maker's packager refuses a file the kit doesn't list** (#1132), and says which.
 - **`satasset mesh --optimize none` numbers a decided model's points as the file has them** (#1133): a decision that changes no
   face no longer changes the bytes.

@@ -18055,6 +18055,9 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   can't start sooner: that list's change would cut it (#527). The V-blank handlers are as they were, and a program that puts
   after `vdp1_sync_wait()` never waits there. In a handler or a callback that shuts VBLANK-OUT out it asserts: the wait would
   never end.
+- **`vdp1_sync()` renders a list put and not rendered, rather than asserting** (#1137), in the fixed and variable intervals: it is
+  what the automatic one does by itself, and a program can mean nothing else by it. Every put waits for the SCU's level, request
+  or not, since the VBLANK-OUT that ends a sync clears the request of a put whose transfer may still be going.
 - **A long sample's second slot is a second ring, taken by a call** (#1130), not taken by itself at the play: a play that runs
   out of sound RAM in the middle of a race has nobody to tell. The driver doesn't change. `//?` The console's margin isn't measured.
 - **The driver's copy of a long sample is asm, eight `move.l` and a `dbf`** (#1136): GCC made its C loop seven or eight

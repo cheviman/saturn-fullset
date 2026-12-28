@@ -4033,6 +4033,13 @@ there in the three kinds of interval and looks for each in its frame buffer:
 python3 sdk/tests/vdp1_window_put.py build/sdk/tests/vdp1_window_put
 ```
 
+[`tests/vdp1_sync_order`](tests/vdp1_sync_order) makes the calls out of order (#1137): a sync with no render, and a put while the
+last one's transfer is still going. Each sync is given 30 fields, so one that never ends is seen:
+
+```
+python3 sdk/tests/vdp1_sync_order.py build/sdk/tests/vdp1_sync_order
+```
+
 The console's run sheet (#906), on a US Model 2 with a SAROO:
 
 1. Build both discs (`cmake --build build/sdk --target vdp1_commit_disc vdp1_commit_drawn_disc`) and copy each disc's
