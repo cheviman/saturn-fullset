@@ -185,8 +185,8 @@
 # CRASH_SYMBOLS puts the program's functions and source lines after it in its binary (satsym embed, #25), so that the
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
 # 80 bytes for each 100 of code. The table goes at ___end, after .bss, so a binary with it holds .bss as zeros, which
-# the BIOS reads from the disc; one without it doesn't (janus.x, #1112). ON by default when the build is Debug, but not for a program with SPECS or a
-# LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
+# the BIOS reads from the disc; one without it doesn't (janus.x, #1112).
+# ON by default when the build is Debug, but not for a program with SPECS or a LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
 # Debug is each configuration's, under a generator with several too. satsym is run by the build: without it a program
 # that asks for CRASH_SYMBOLS ON stops the configure, and one with the default configures and stops when its Debug
 # .bin is built.

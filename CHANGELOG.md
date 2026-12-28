@@ -499,6 +499,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **A disc's audio tracks are files beside its cue**, `<name>-01.bin` on, and no longer `<name>.audio/01.bin` (#1116):
+  Mednafen refuses a cue with a folder in a path, with its settings as they come. Copy them with the cue and the image. A
+  build takes the old folder away.
+- `satdisc cue` takes the image and the tracks' names, `satdisc cue <image.iso> [<track.bin>...]`, and not a folder.
+  `satdisc_cue_file()` takes no folder's name, and `satdisc_track_name()` gives a track's (#1116).
 - **libjanus: `read()`, `write()` and `close()` are weak names** (#47), so that libnet's know a socket too. A program that
   doesn't use libnet builds to the same bytes.
 - **libcodec: a stream that begins at an odd sample goes by the SCU's DMA too** (#1078). The CPU copied it whole.
@@ -651,6 +656,17 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A program's file no longer holds its `.bss` as zeros** (#1112), which the console read from the disc at power on: the
+  cache-through partition is loaded before `.bss`. `samples/hello` goes from 126,104 bytes to 80,760 and `samples/video`
+  from 630,912 to 116,480. A file with the crash screen's symbols still holds them, its table being after `.bss`.
+  `___end` is now `___bss_end`.
+- **`malloc()` no longer gives NULL with a free block that is large enough** (#1118). The search started at the size
+  rounded up to the next class (8 KB apart from 256 KB on), so a free block of the size's own class was passed over. It is
+  looked at before NULL, in every heap. The usual path takes the same cycles.
+- libjanus: a notification sent to the slave right after `cpu_dual_comm_mode_set()` is no longer lost to the slave's
+  start. The call returns some 3,200 cycles (120 us) later, and so every program starts that much later (#1089).
+- The first read after `cd_block_init()`, and `overlay_load()` in a program that never called it, have a test of their own
+  (#1111): #1107, below, is what mended them.
 - libjanus: the slave's wait for work leaves its registers as they were at every turn, so an emulator that skips waiting
   loops skips it. Since #992 it counted its turns, and an idle slave cost some 300,000 instructions a frame. A
   notification that is lost now costs up to 20 ms, one overflow of the slave's timer, and not 0.1 (#1113).

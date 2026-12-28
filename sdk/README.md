@@ -2077,7 +2077,7 @@ target_include_directories(mygame_maker PRIVATE "${SATURN_DISC_SOURCES}")
 
 The maker writes the player's files into the kit's `cd/`, or into a copy of it, and calls
 `satdisc_kit_image(kit, cd_dir, date, out, "mygame", error, sizeof error)` (`cd_dir` NULL for the kit's own `cd/`):
-it writes `out/mygame.iso`, the audio tracks in `out/mygame.audio/` and `out/mygame.cue`, the files `mygame_disc`
+it writes `out/mygame.iso`, the audio tracks `out/mygame-01.bin` on and `out/mygame.cue`, the files `mygame_disc`
 writes, byte for byte when both are dated the same (`satdisc_iso_date` gives `SOURCE_DATE_EPOCH`, or the fallback
 the maker passes). It refuses a kit whose player's file isn't there, naming it, and a kit line its sources don't
 know, so a newer Janus's kit isn't made into another image. `satdisc_track_file` and `satdisc_cue_file` are satdisc's
@@ -3011,7 +3011,7 @@ A disc's audio tracks play by themselves: the CD block sends their samples strai
 input, with no CPU work and no sound RAM (#108). `saturn_add_disc`'s `AUDIO_TRACKS` puts them on the disc, as
 tracks 2 on, in order; each file is the track's audio from its first sample, 16-bit stereo at 44,100 Hz,
 little-endian, left first, alone or in a WAV of that format (another one stops the build, #494), and `satdisc track` adds the
-2-second pregap and pads the last sector (#177). `cd_block_cdda_*` ([`cd-block.h`](janus/libjanus/scu/bus/a/cs2/cd-block/cd-block.h))
+2-second pregap and pads the last sector (#177), into `<name>-01.bin` on beside the cue, which go with it (#1116). `cd_block_cdda_*` ([`cd-block.h`](janus/libjanus/scu/bus/a/cs2/cd-block/cd-block.h))
 plays a range of tracks, pauses and stops it; the SCSP lets it through only once `scsp_sound_cdda_level_set`
 sets each channel's level and side, through the sound driver above:
 
@@ -3227,7 +3227,7 @@ python3 sdk/tests/saroo_cd.py build/sdk
 
 The console's run sheet (#902):
 
-1. Build the disc, and copy `saroo_cd.cue`, `saroo_cd.iso` and the folder `saroo_cd.audio` (track 2) from
+1. Build the disc, and copy `saroo_cd.cue`, `saroo_cd.iso` and `saroo_cd-01.bin` (track 2) from
 	`<folder>/build` into a folder of their own on the SAROO's SD card:
 
 	```
@@ -3449,8 +3449,7 @@ writes into VDP2 VRAM: silence, a centred sound, half the amplitude (TL 10H), on
 each tone on its side and the CD's channels by their pitch (Goertzel), all from the tones' and the track's own
 periods and the manual, never an earlier output; and every run also checks the check, with the run's own audio
 given the wrong expectations (eight controls). With `--keep` the disc stays: its `.cue`, `.iso` and
-`sound_console.audio` folder go into the SAROO's `ISO` folder as they are (the cue names its track by a path
-relative to itself, which SAROO's cue reader takes).
+`sound_console-01.bin` go into the SAROO's `ISO` folder as they are.
 
 ```
 python3 sdk/tests/sound_console.py build/sdk --keep build/sound_console
@@ -4504,6 +4503,22 @@ read, is the console's to answer (`--keep <folder>` leaves `notify_lost.cue`; th
 
 ```
 python3 sdk/tests/notify_lost.py build/sdk
+```
+
+The slave's start clears that flag, so `cpu_dual_comm_mode_set()` returns once the slave is past it (#1089):
+[`tests/cpu_dual_restart`](tests/cpu_dual_restart) restarts the slave and notifies it 0 to 20,000 cycles later, in both
+modes, and every notification must be answered:
+
+```
+python3 sdk/tests/cpu_dual_restart.py build/sdk/tests/cpu_dual_restart
+```
+
+The first read after the CD block's start is a sector right after `cd_block_init()`, or an overlay in a program that never
+called it, and both must come right (#1111, [`tests/cd_first_read`](tests/cd_first_read)). Its failure shows only on an
+emulator from before cheviman/saturn-chevoz#365:
+
+```
+python3 sdk/tests/cd_first_read.py build/sdk/tests/cd_first_read
 ```
 
 The driver paths written again for speed (#931: the cache's purges, the SMPC's report, the VDP1's preamble) are run beside
@@ -5920,6 +5935,15 @@ end with `janus.x`'s ASSERT on the program's end, which ld reads on the layout i
 [`tests/bss_overflow.py`](tests/bss_overflow.py) links a program with 512 KB of `.bss`, which must link, and two with
 1 MB, of `.bss` and of `__uncached` data, which must not; its control links the same two with `janus.x` as it was
 before #501, and nm must show them past the end.
+
+The binary ends where `.bss` starts: the cache-through partition is loaded before it, so the console reads no zeros of it
+from the disc (#1112). One with the crash screen's symbols holds them, its table being after `.bss`.
+[`tests/program_file.py`](tests/program_file.py) checks it over a build's programs; `--control` judges each file as the
+layout of before wrote it, and must fail:
+
+```
+python3 sdk/tests/program_file.py build/sdk
+```
 
 A program on the SGL face (`LIBRARIES sgl`) ends sooner: SGL's system area runs from `0x060FB800` to `0x060FFC00`
 (`spec/sgl/system.md`, "The memory map": `TransList` at its start, the master's stack below its end), and the heap

@@ -109,8 +109,8 @@ volatile uint32_t __used __crash_master_state __uncached;
 cpu_intc_ihr_t __used __crash_nmi_previous;
 
 // Where `satsym embed` writes the size and the sum of the table it adds at the end of the program's binary, after
-// .bss (janus.x's ___end), so a
-// binary with the table holds .bss as zeros (#1112): it looks for the symbol and the mark. Volatile, as what is here isn't what the compiler saw.
+// .bss (janus.x's ___end), so a binary with the table holds .bss as zeros (#1112): it looks for the symbol and the
+// mark. Volatile, as what is here isn't what the compiler saw.
 typedef struct {
 	char mark[4];
 	uint32_t size;

@@ -936,7 +936,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   with `sh2eb-elf-readelf -l` on hello: `.text`, `.rodata` and `.data` shared one LOAD segment (they are in one
   page of ld's page size), and `.uncached` was `WAX` itself, as it held the shared variables (`__uncached`) and
   the code that runs at the cache-through address (`__uncached_function`). Fixed in the script, not silenced:
-  `PHDRS` gives code and read-only data one segment, data and `.bss` another, and the cache-through partition's
+  `PHDRS` gives code and read-only data one segment, data and `.bss` another (since #1112 `.bss` has its own), and the cache-through partition's
   variables and functions one each (`.uncached` and a `.uncached.function` output section right after it, at the
   addresses one section gave them). The text segment's flags are set, `PF_R | PF_X`, because picolibc marks
   exit's `.fini_array_onexit` writable and `janus-exit.x` puts it in `.rodata`; nothing writes it at run time.
@@ -2740,8 +2740,10 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   sector's layout). `satdisc track` writes the track's file: 150 sectors of silence (the 2-second pregap the cue
   gives every audio track, INDEX 00 at 00:00:00 and INDEX 01 at 00:02:00, as libyaul's `make-cue` writes it),
   the audio, and its last sector padded with silence; it refuses an empty file and one that isn't whole stereo
-  samples, and leaves nothing behind when it can't write. The files go in `<name>.audio/NN.bin` beside the cue,
-  which names them by a path relative to itself (#178). Before, `saturn_add_disc` gave `satdisc cue` an
+  samples, and leaves nothing behind when it can't write. The files go beside the cue, `<name>-NN.bin`,
+  which names them with no folder (#1116): they were in `<name>.audio/` until Mednafen was found to refuse a cue with a
+  `/` in a path, its `filesys.untrusted_fip_check` as it comes (1.29.0, a fresh configuration: the old cue refused, the
+  new one loads its two tracks). `satdisc cue` takes the tracks' names instead of listing a folder. Before #178, `saturn_add_disc` gave `satdisc cue` an
   `audio-tracks` folder of the sources, which the cue in the build folder named from there: no out-of-source
   build had its audio tracks, and a track lost its first 2 seconds to the pregap; that folder is gone.
   `tools/tests/satdisc_test.py` checks the bytes and the cue's lines; it runs on every system, before the ISO
@@ -3781,7 +3783,8 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     - gas gives a source line to an instruction and not to a `.word`, so an undefined code written as one has the line
       before it, for `addr2line` too.
   - **The symbols are in the program's binary.** `satsym embed` adds the table at `___end`, which is where the binary
-    already ends (`.uncached` is loaded after `.bss`, so `.bss` is in it), and writes its size and its sum in a word
+    already ended when `.uncached` was loaded after `.bss`; since #1112 it ends before `.bss`, whose zeros
+    `satsym embed` adds; and writes its size and its sum in a word
     of the program that starts at 0. The heap starts after the table. The sum (FNV-1a) is checked at the crash, so a
     table the program wrote over gives no names, not wrong ones.
     - Dead: a file on the disc read at the crash. `__reset()` turns the CD block off (CDOFF), and the read would need
@@ -9057,7 +9060,7 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   "will not fit in region `ram'"); `.bss`, at an explicit address after the TLS template (#220), and the
   cache-through partition's sections, at addresses in that partition, were in no region. sh4zam's memory suite
   linked with `.bss` up to 06132840H (#96) and printed nothing: `__sys_init`'s clear wrote past high work RAM.
-- **Now:** an ASSERT on `___end`, the end of the program as loaded (the partition is loaded after `.bss`), stops the
+- **Now:** an ASSERT on `___end`, the end of the program (since #1112 the partition is loaded before `.bss`), stops the
   link past high work RAM's end. High work RAM's address and size, 1 MB at 06000000H, are symbols with their source
   (SCU User's Manual, third version, 1.2 "SCU Mapping", figure 1.3, p. 4): a linker script has no macros, and MEMORY
   can name symbols assigned before it. `ram` runs from `___janus_program_start`, 06004000H, to that end, its LENGTH
@@ -17954,3 +17957,20 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - Left failing, with their issues: `sgl_cdc` (#1109), `bus_timing` (cheviman/saturn-chevoz#349, on cad81ca2 too) and
   `vdp1_timing_shrink`'s SCL_32 (cheviman/saturn-chevoz#376: 176 cycles from the console's range, 172 allowed).
 - Its MCP server opens only files inside its project's folder or `--files`'s (cheviman/saturn-chevoz#357): a script that drives it passes one.
+
+### Round n29 (28-12-2026): the program's file, malloc, the slave's start
+
+- **The cache-through partition is loaded between `.tdata` and `.bss`** (#1112), so a program's file ends where `.bss`
+  starts. Both start at 16 bytes, a line of the cache. The partition's sections are in a region of their own,
+  `cache_through`: in none, as before, ld warned "dot moved backwards before `.bss'" at every link. `___end` is
+  `___bss_end`.
+- **tlsf.c differs from its reference in one decision** (#1118): a request that the search by classes refuses gets a block
+  of its own class that holds it, if there is one. Over the test's small pool 87 of 6,214 refusals had such a block.
+  `malloc` costs the same; `memalign(32, 500)` and its free went from 968 cycles to 1,087, some 50 of them by where the
+  code landed.
+- **The slave says it is ready right after `cpu_frt_init()`**, the last that clears FTCSR's ICF, and not at the end of its
+  init (#1089): the end comes after the SCI's wait of a bit time, 16,955 cycles a start against 3,227 (native). `//?`
+  Without the wait only the notifications of a short window were lost, from some 1,300 cycles after the call; why the
+  earlier ones were answered isn't known, and nothing was measured on the console.
+- **#1111's control runs on saturn-chevoz a918bbc6**: from cheviman/saturn-chevoz#365 (71034ea5) the emulator takes a
+  setting sent behind another, so the library from before #1107 passes there and on the emulator's pin.

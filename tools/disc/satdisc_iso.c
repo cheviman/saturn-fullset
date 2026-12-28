@@ -1329,13 +1329,13 @@ int satdisc_track_file(const char *in_path, const char *out_path, char *error, s
 	return 0;
 }
 
-/* The cue as satdisc's cue command wrote it (#177): track 1 the image, then the audio files in their order, each
- * with its pregap. LF line ends on every system, so the file is opened in binary mode. */
 int satdisc_track_name(const char *disc, int number, char *out, size_t size) {
 	const int n = snprintf(out, size, "%s-%02d.bin", disc, number);
 	return n < 0 || (size_t)n >= size;
 }
 
+/* The cue as satdisc's cue command wrote it (#177): track 1 the image, then the audio files in their order, each
+ * with its pregap. LF line ends on every system, so the file is opened in binary mode. */
 int satdisc_cue_file(const char *cue_path, const char *image_name, const char *const *tracks, int track_count,
 	char *error, size_t error_size) {
 	if (track_count < 0 || track_count > SATDISC_AUDIO_TRACKS_MAX) {
