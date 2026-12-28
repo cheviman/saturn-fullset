@@ -41,7 +41,7 @@ _high_stack_disc(heap_end STACK ${_master} DEFINES HIGH_STACK_HEAP_END=${HIGH_ST
 # libsgl's start, whose stack's end isn't known when the heap is made: malloc must still give (sgl.c).
 saturn_add_disc(high_stack_sgl SOURCES sgl.c LIBRARIES sgl IP_TITLE "SATURN-FULLSET HIGH STACK SGL")
 
-# The crash symbols' cases: high_stack.py gives HIGH_STACK_FILL, the array that ends the program 16 KB below the
+# The crash symbols' cases: high_stack.py gives HIGH_STACK_FILL, the array that ends the program 20 KB below the
 # stack's end. symbols must not build, satsym refusing; symbols_default, the control, the same program with
 # the default stacks, must.
 if(DEFINED HIGH_STACK_FILL)

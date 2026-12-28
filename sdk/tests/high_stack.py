@@ -4,8 +4,9 @@ Name:         high_stack.py
 Description:  A stack in high work RAM over the program is not the heap's (#1128): discs that take all of malloc's
               heap, writing it, with the master's or the slave's stack at 06100000H; and satsym refusing crash symbols
               that would reach such a stack.
-Version:      0.1.0
+Version:      0.1.1
 Created:      28-12-2026
+Modified:     28-12-2026 (0.1.1: the symbols' program ends 20 KB below the stack, as round n32's passed the control's room by 96 bytes)
 Author:       Sebastian Toyos
 
 Why it is built this way (#1128): __mm_init's pool ran from the program's end to high work RAM's end whatever the
@@ -20,7 +21,7 @@ stopped with a CPU address error and the slave's printed 060FFFFC and BROKEN.
 - heap_end, a start's description with its heap's end at 060F0000H, below the stack's end: that end still wins;
 - sgl, a program on the SGL face with its default stacks, whose start gives main a stack with an end still NULL when the
   heap is made: malloc must give a block;
-- symbols: a program ending 16 KB below the master's stack's end, with its crash symbols (some 50 KB of them), which
+- symbols: a program ending 20 KB below the master's stack's end, with its crash symbols (some 50 KB of them), which
   pass the stack's end and not high work RAM's: must not build, satsym naming the stack; symbols_default, its control
   with the default stacks, must build.
 
@@ -54,7 +55,7 @@ HEAP_END = 0x060F0000
 NEAR = 0x100
 # The symbols' cases' program ends this far below the stack's end, so that its symbols, more than that and less than the
 # 56 KB to high work RAM's end, pass the one and not the other; the array grows in steps of FILL_STEP.
-SYMBOLS_BELOW = 0x4000
+SYMBOLS_BELOW = 0x5000
 FILL_STEP = 0x100
 # SDK discs reach the program near frame 855; the heap takes a few frames more.
 FRAMES = 1680
