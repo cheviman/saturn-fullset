@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points and then its
  *                  last faces (#871), posted and waited for as a job of Janus's job system (cpu/job.h, #49), and
  *                  the slave's time for its part of a frame.
- *    Version:      0.3.2
+ *    Version:      0.4.0
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.2: records for faces in pieces, #1014);
+ *    Modified:     28-12-2026 (0.4.0: what batch.c's job takes from the split's, #1125);
+ *                  24-12-2026 (0.3.2: records for faces in pieces, #1014);
  *                  24-12-2026 (0.3.1: the wait for the slave's points is counted as wait, #1003);
  *                  17-12-2026 (0.3.0: the slave's faces, #871)
  *    Author:       Sebastian Toyos
@@ -104,10 +105,16 @@ __slave_job_post(void)
 
 	// What the slave writes is purged from the master's cache by render.c, which knows the mesh's pools, and by
 	// __slave_faces_get: no out.
+	__slave_run_post(_slave_mesh, &_job, sizeof(_job));
+}
+
+void
+__slave_run_post(cpu_job_run_t run, void *arg, uint32_t arg_size)
+{
 	const cpu_job_t job = {
-		.run = _slave_mesh,
-		.arg = &_job,
-		.arg_size = sizeof(_job),
+		.run = run,
+		.arg = arg,
+		.arg_size = arg_size,
 		.out = NULL,
 		.out_size = 0,
 		.dsp = NULL,
@@ -180,18 +187,7 @@ _slave_mesh(void *arg)
 	const slave_job_t * const mesh_job = arg;
 	const points_job_t * const job = &mesh_job->points;
 
-	// The slave's counter and its DIVU overflow handler, set again whenever cpu_dual has started the slave again
-	// (after a clock change, #238), which a flag in work RAM, retained, wouldn't see: each interrupt is off then.
-	// Each is asked about by itself: the job system starts the FRT's counting too when its own counters are on
-	// (cpu/job.h), and a cpu_perf interval of the program's on the slave keeps its wraps (#415).
-	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
-	if (!cpu_perf_counting()) {
-		cpu_perf_init();
-	}
-	if ((cpu_ioregs->dvcr & DIVU_DVCR_OVFIE) == 0) {
-		cpu_divu_ovfi_set(_slave_divu_ovfi_handler);
-	}
+	__slave_job_start();
 
 	cpu_perf_t * const perf = job->perf;
 
@@ -219,10 +215,47 @@ _slave_mesh(void *arg)
 		// p.227). The master's writes are in memory: the cache writes through (8.4.2, p.219).
 		cpu_cache_purge();
 
-		*THROUGH(&_faces_count) = __faces_split_xform(mesh_job, &_pipeline, _faces);
+		*THROUGH(&_faces_count) = __faces_split_xform(mesh_job, &_pipeline, _faces,
+			CONFIG_MIC3D_SPLIT_RECORDS_COUNT);
 	}
 
 	cpu_perf_stop(perf);
+}
+
+// The slave's counters and its DIVU's handler, at the start of a job of libmic3d's.
+void
+__slave_job_start(void)
+{
+	// The slave's counter and its DIVU overflow handler, set again whenever cpu_dual has started the slave again
+	// (after a clock change, #238), which a flag in work RAM, retained, wouldn't see: each interrupt is off then.
+	// Each is asked about by itself: the job system starts the FRT's counting too when its own counters are on
+	// (cpu/job.h), and a cpu_perf interval of the program's on the slave keeps its wraps (#415).
+	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	if (!cpu_perf_counting()) {
+		cpu_perf_init();
+	}
+	if ((cpu_ioregs->dvcr & DIVU_DVCR_OVFIE) == 0) {
+		cpu_divu_ovfi_set(_slave_divu_ovfi_handler);
+	}
+}
+
+cpu_perf_t *
+__slave_perf_get(void)
+{
+	return &_slave_perfs[_slave_perf_index];
+}
+
+split_face_t *
+__slave_records_get(void)
+{
+	return _faces;
+}
+
+pipeline_t *
+__slave_pipeline_get(void)
+{
+	return &_pipeline;
 }
 
 static void

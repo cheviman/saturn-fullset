@@ -4,9 +4,10 @@
  *                  (__shade_cue_update), and each face's colour (__shade_face_color) and Gouraud table
  *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      08-12-2026
- *    Modified:     24-12-2026 (0.5.0: one light's level apart, with what it reads given, #1030)
+ *    Modified:     28-12-2026 (0.6.0: a face's light matrix given, #1125)
+ *                  24-12-2026 (0.5.0: one light's level apart, with what it reads given, #1030)
  *                  24-12-2026 (0.4.0: the cue's sort lists worked out when they change, not every mesh, #698)
  *                  24-12-2026 (0.3.1: why a flat face's colour is a function apart, #625)
  *                  21-12-2026 (0.3.0: a face's words given and returned, not in the pipeline, #928)
@@ -117,12 +118,12 @@ __shade_cue_update(void)
 // inlined in it the frame ticks went up 0.8 % with the rule off, by the code's size in the cache's lines and nothing
 // else, since it didn't run (#625, 40 figures, from -0.5 % to 2.1 %).
 uint32_t
-__shade_face_color(uint32_t color, const fix16_vec3_t *normal)
+__shade_face_color(uint32_t color, const fix16_vec3_t *normal, const fix16_mat33_t *light_matrix)
 {
 	fix16_t channels[COLOR_CHANNELS];
 
 	// The lights turned into the mesh's axes (__light_transform), so the normal is never turned
-	__light_channels(__state.light->world_light_matrix, normal, channels);
+	__light_channels(light_matrix, normal, channels);
 
 	return light_entry_color(color, fix16_int32_to(channels[0]), fix16_int32_to(channels[1]),
 	    fix16_int32_to(channels[2]));

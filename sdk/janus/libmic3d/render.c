@@ -773,6 +773,9 @@ _mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 
     /* The pools are __points_settings_update's */
     faces->modes = modes;
+    faces->mesh = mesh;
+    faces->view_matrix = render->view_matrix;
+    faces->light_matrix = __state.light->world_light_matrix;
     faces->polygons = mesh->polygons;
     faces->attributes = mesh->attributes;
     faces->textures = tlist_get();
@@ -1705,7 +1708,8 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
             color_slot = (((modes & FACES_SIDED) != 0)
                 ? __shade_face_level(color_slot >> 16, normal, faces->flat_row,
                     back_seen)
-                : __shade_face_color(color_slot >> 16, normal)) << 16;
+                : __shade_face_color(color_slot >> 16, normal,
+                    faces->light_matrix)) << 16;
         }
 
         if ((modes & FACES_CUED) != 0) {
@@ -1906,7 +1910,7 @@ _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
  * points are done. Returns how many records it wrote (#871) */
 uint32_t
 __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
-    split_face_t *records)
+    split_face_t *records, uint32_t records_count)
 {
     const faces_t * const faces = &job->faces;
 
@@ -1920,7 +1924,7 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
 
     pipeline->faces = faces;
     pipeline->polygons_end = polygons_end;
-    pipeline->records_limit = &records[CONFIG_MIC3D_SPLIT_RECORDS_COUNT];
+    pipeline->records_limit = &records[records_count];
 
     const uint32_t modes = faces->modes;
 
@@ -1964,6 +1968,15 @@ _faces_join(pipeline_t *pipeline, const faces_t *faces)
     uint32_t count;
     const split_face_t * const records = __slave_faces_get(&count);
 
+    __faces_records_join(pipeline, faces, records, count);
+}
+
+/* The records of a mesh's faces, or of its last ones, into the command tables
+ * and the sort, after what the master has put there */
+void
+__faces_records_join(pipeline_t *pipeline, const faces_t *faces,
+    const split_face_t *records, uint32_t count)
+{
     for (uint32_t r = 0; r < count; r++) {
         const split_face_t * const record = &records[r];
 
@@ -1990,22 +2003,27 @@ _faces_join(pipeline_t *pipeline, const faces_t *faces)
 
         vdp1_cmdt_t * const cmdt = _cmdts_alloc();
 
-        __sort_insert(record->depth);
+        __sort_face_insert(record->depth);
 
+        /* Two words at a time where the table has two next to each other, a
+         * load and a store for each (#1125): CMDPMOD and CMDCOLR, CMDSRCA
+         * and CMDSIZE, and each vertex */
         cmdt->cmd_ctrl = record->cmdt.cmd_ctrl;
-        cmdt->cmd_pmod = record->cmdt.cmd_pmod;
+        _words_write(&cmdt->cmd_pmod, _words_read(&record->cmdt.cmd_pmod));
 
         if ((record->flags & SPLIT_FACE_TEXTURED) != 0) {
-            cmdt->cmd_srca = record->cmdt.cmd_srca;
-            cmdt->cmd_size = record->cmdt.cmd_size;
+            _words_write(&cmdt->cmd_srca,
+                _words_read(&record->cmdt.cmd_srca));
         }
 
-        cmdt->cmd_colr = record->cmdt.cmd_colr;
-
-        cmdt->cmd_vertices[0] = record->cmdt.cmd_vertices[0];
-        cmdt->cmd_vertices[1] = record->cmdt.cmd_vertices[1];
-        cmdt->cmd_vertices[2] = record->cmdt.cmd_vertices[2];
-        cmdt->cmd_vertices[3] = record->cmdt.cmd_vertices[3];
+        _words_write(&cmdt->cmd_vertices[0],
+            _words_read(&record->cmdt.cmd_vertices[0]));
+        _words_write(&cmdt->cmd_vertices[1],
+            _words_read(&record->cmdt.cmd_vertices[1]));
+        _words_write(&cmdt->cmd_vertices[2],
+            _words_read(&record->cmdt.cmd_vertices[2]));
+        _words_write(&cmdt->cmd_vertices[3],
+            _words_read(&record->cmdt.cmd_vertices[3]));
 
         cmdt->cmd_grda = record->cmdt.cmd_grda;
 
@@ -3640,10 +3658,10 @@ static void
 _clip_corners_load(pipeline_t *pipeline,
     uint32_t polygon_index, clip_corner_t *corners)
 {
-    const render_t * const render = __state.render;
+    const faces_t * const faces = pipeline->faces;
 
-    const mesh_t * const mesh = render->mesh;
-    const fix16_mat43_t * const view_matrix = render->view_matrix;
+    const mesh_t * const mesh = faces->mesh;
+    const fix16_mat43_t * const view_matrix = faces->view_matrix;
 
     const fix16_vec3_t * const m0 = &view_matrix->rotation.row[0];
     const fix16_vec3_t * const m1 = &view_matrix->rotation.row[1];
@@ -3674,7 +3692,8 @@ _clip_corners_load(pipeline_t *pipeline,
             fix16_vec3_inline_dot(m2, point) + view_matrix->translation.z;
 
         if (lit) {
-            __light_vertex_channels(&mesh->normals[index], corners[k].channels);
+            __light_vertex_channels(faces->light_matrix,
+                &mesh->normals[index], corners[k].channels);
         } else if (gouraud) {
             const uint32_t red = table[k];
             const uint32_t green = red >> COLOR_CHANNEL_BITS;
@@ -3994,7 +4013,7 @@ _clip_piece_emit(pipeline_t *pipeline,
     }
 
     const attribute_t * const attribute =
-        &render->mesh->attributes[polygon_index];
+        &pipeline->faces->attributes[polygon_index];
 
     const int32_t depth = _face_depth_calculate(pipeline->polygon.flags.sort_type,
         depths[0], depths[1], depths[2], depths[3]);
@@ -4097,12 +4116,12 @@ _clip_piece_emit(pipeline_t *pipeline,
     if (__light_flat_enabled() && !textured && __shade_color_lit(color)) {
         const faces_t * const faces = pipeline->faces;
         const fix16_vec3_t * const normal =
-            &__state.render->mesh->polygon_normals[polygon_index];
+            &faces->mesh->polygon_normals[polygon_index];
 
         color = ((faces->modes & FACES_SIDED) != 0)
             ? __shade_face_level(color, normal, faces->flat_row,
                 pipeline->back_seen)
-            : __shade_face_color(color, normal);
+            : __shade_face_color(color, normal, faces->light_matrix);
     }
 
     if (RENDER_FLAG_TEST(DEPTH_CUE)) {
@@ -4818,4 +4837,102 @@ __render_fixed_draw(const mesh_t *mesh, const mesh_fixed_list_t *list,
     if (_inner_master_notes.count != 0) {
         _inner_notes_cut(&_inner_master_notes, false);
     }
+}
+
+/* The settings a mesh of the batch takes (#1125): pieces need the pieces'
+ * state for the mesh, which is the master's alone */
+bool
+__render_batch_modes_ok(void)
+{
+    const render_t * const render = __state.render;
+
+    return ((render->subdivide_distance == RENDER_SUBDIVIDE_NEVER) &&
+        (__state.tlist->pieces_count == 0));
+}
+
+/* One of the batch's meshes, seen, on the master alone: the slave is busy with
+ * others, so nothing of it is split */
+void
+__render_batch_mesh_draw(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
+{
+    render_t * const render = __state.render;
+
+    const render_cpus_t cpus = render->cpus;
+
+    render->cpus = RENDER_CPUS_MASTER;
+    _mesh_xform(mesh, world_matrix);
+    render->cpus = cpus;
+}
+
+/* What every mesh of the batch has the same, once a job on the slave: the
+ * points' settings, what faces go through and where the job's own matrices and
+ * pools (screen_points, depth_values and colors, set by the caller) are */
+void
+__render_batch_slave_begin(slave_job_t *job)
+{
+    points_job_t * const points = &job->points;
+    faces_t * const faces = &job->faces;
+
+    screen_point_t * const screen_points = points->screen_points;
+    depth_value_t * const depth_values = points->depth_values;
+    rgb1555_t * const colors = points->colors;
+
+    _points_job_settings_fill(points);
+
+    points->screen_points = screen_points;
+    points->depth_values = depth_values;
+    points->colors = colors;
+    points->view_matrix = &points->view_matrix_copy;
+    points->world_light_matrix = &points->world_light_matrix_copy;
+
+    /* Without the subdivision's rules (__render_batch_modes_ok) no mesh's own
+     * settings are in them */
+    const uint32_t modes = _faces_modes_get();
+
+    assert(((modes & FACES_CUED) == 0) ||
+        (__state.render->depth_cue_count != 0));
+
+    points->first = 0;
+    points->lit = ((modes & FACES_LIT) != 0);
+    points->lights_enabled_mask = __state.light->enabled_mask;
+
+    faces->modes = modes;
+    faces->view_matrix = &points->view_matrix_copy;
+    faces->light_matrix = &points->world_light_matrix_copy;
+    faces->depth_values = depth_values;
+    faces->screen_points = screen_points;
+    faces->colors = colors;
+    faces->textures = tlist_get();
+    faces->gst_slot_base = __state.gst->slot_base;
+    faces->flat_row =
+        &points->world_light_matrix_copy.row[__state.light->flat_id];
+}
+
+/* What _mesh_xform and _points_xform set up for a mesh, on the slave and into
+ * the job's own matrices, so nothing of libmic3d's state that the master writes
+ * for its meshes is written or read */
+void
+__render_batch_slave_setup(const mesh_t *mesh, const fix16_mat43_t *world_matrix,
+    slave_job_t *job)
+{
+    points_job_t * const points = &job->points;
+    faces_t * const faces = &job->faces;
+
+    _view_matrix_calculate(world_matrix, &points->view_matrix_copy);
+
+    if ((faces->modes & (FACES_LIT | FACES_FLAT)) != 0) {
+        __light_transform_into(world_matrix, &points->world_light_matrix_copy);
+    }
+
+    assert(!RENDER_FLAG_TEST(FLAT_LIGHTING) || (mesh->polygon_normals != NULL));
+
+    points->points = mesh->points;
+    points->count = mesh->points_count;
+    points->normals = mesh->normals;
+
+    faces->mesh = mesh;
+    faces->polygons = mesh->polygons;
+    faces->attributes = mesh->attributes;
+    faces->normals_offset =
+        (uintptr_t)mesh->polygon_normals - (uintptr_t)mesh->polygons;
 }

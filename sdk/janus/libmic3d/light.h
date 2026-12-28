@@ -92,8 +92,11 @@ void __light_init(void);
 bool __light_enabled(void);
 bool __light_flat_enabled(void);
 void __light_transform(void);
-void __light_vertex_channels(const fix16_vec3_t *vertex_normal,
-    fix16_t *channels);
+/* The lights that are on turned into the axes of a mesh at world_matrix */
+void __light_transform_into(const fix16_mat43_t *world_matrix,
+    fix16_mat33_t *world_light_matrix);
+void __light_vertex_channels(const fix16_mat33_t *world_light_matrix,
+    const fix16_vec3_t *vertex_normal, fix16_t *channels);
 void __light_channels(const fix16_mat33_t *light_matrix,
     const fix16_vec3_t *normal, fix16_t *channels);
 uint16_t __light_vertex_color(const fix16_mat33_t *world_light_matrix,
