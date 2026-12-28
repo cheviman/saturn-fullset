@@ -6,9 +6,10 @@ Description:  Test satdisc against independent ISO 9660 readers: xorriso/osirrox
               ISO 9660 names of #248 against that reader and, where it is installed, against xorrisofs's own;
               the files' order of #912 against that reader's extents;
               the directory records' dates of #315 against that reader and, where it is installed, osirrox's.
-Version:      0.5.0
+Version:      0.6.0
 Created:      17-11-2026
-Modified:     24-12-2026 (0.5.0: the files' order, #912); 30-11-2026
+Modified:     28-12-2026 (0.6.0: every path under a folder whose name no ANSI code page writes, #1094);
+              24-12-2026 (0.5.0: the files' order, #912); 30-11-2026
 Author:       Sebastian Toyos
 
 Why the reference is xorriso: an independent reader. A test written against satdisc's own output
@@ -742,6 +743,41 @@ def check_dates(satdisc_path, tmp):
 	return failures
 
 
+# A folder and file names with letters no one ANSI code page writes together (#1094).
+PLAIN_NAMES = ("plain", "disc", "track.bin")
+FOREIGN_NAMES = ("\u30bb\u30fc\u30d6 \u00f1 \u6e2c\u8a66", "\u30c7\u30a3\u30b9\u30af", "\u97f3 01.bin")
+
+
+def check_names(satdisc_path, tmp, env):
+	"""A disc built from sources and into an output under a folder outside the ANSI code page is byte for byte the one
+	built under a plain folder: iso with --order, track and cue take every path there (#1094)."""
+	built = []
+	for folder, name, track in (PLAIN_NAMES, FOREIGN_NAMES):
+		root = tmp / folder
+		src, out = root / "cd", root / "out"
+		src.mkdir(parents=True)
+		out.mkdir()
+		for i, rel in enumerate(("A.BIN", "ABS.TXT", "BIB.TXT", "CPY.TXT", "Z.BIN")):
+			(src / rel).write_bytes(bytes([i + 1]) * 3000)
+		(root / "IP.BIN").write_bytes(bytes(range(256)) * 17)
+		(root / "order.txt").write_bytes(b"Z.BIN\nA.BIN\n")
+		(root / "music.wav").write_bytes(wav_file(wav_chunk(b"fmt ", wav_format()) + wav_chunk(b"data", bytes(4 * 1000))))
+		iso = out / f"{name}.iso"
+		for args in (("iso", "--order", str(root / "order.txt"), str(src), str(root / "IP.BIN"), str(out), name),
+				("track", str(root / "music.wav"), str(out / track)), ("cue", str(iso), track)):
+			res = run_satdisc(satdisc_path, *args, env=env)
+			if res.returncode != 0:
+				return [f"satdisc {args[0]} under {folder!a} exited {res.returncode}: {res.stderr.strip()!a}"]
+		wanted = sorted([f"{name}.iso", f"{name}.cue", track])
+		written = sorted(p.name for p in out.iterdir())
+		if written != wanted:
+			return [f"under {folder!a} satdisc wrote {written}, want {wanted}"]
+		cue = (out / f"{name}.cue").read_bytes().replace(name.encode(), b"<disc>").replace(track.encode(), b"<track>")
+		built.append((iso.read_bytes(), (out / track).read_bytes(), cue))
+	return [f"the {what} built under {FOREIGN_NAMES[0]!a} differs from the one built under {PLAIN_NAMES[0]!a}"
+		for what, plain, foreign in zip(("image", "track", "cue"), *built) if plain != foreign]
+
+
 def main():
 	# The audio tracks first: they need no ISO reader, so they are checked on every system (#177).
 	if len(sys.argv) == 2 and os.path.isfile(sys.argv[1]):
@@ -753,6 +789,16 @@ def main():
 				print(f)
 			return 1
 		print("ok: satdisc track writes the pregap, the file and its padding; the cue lists the tracks in order")
+		# Paths outside the ANSI code page (#1094).
+		with tempfile.TemporaryDirectory() as tmpdir:
+			env = os.environ.copy()
+			env["SOURCE_DATE_EPOCH"] = "820497600"
+			failures = check_names(str(Path(sys.argv[1]).resolve()), Path(tmpdir), env)
+		if failures:
+			for f in failures:
+				print(f)
+			return 1
+		print("ok: satdisc iso, track and cue work under a folder named outside the ANSI code page (#1094)")
 		# The folders and names of #195: our reader everywhere, xorriso's where it is installed.
 		with tempfile.TemporaryDirectory() as tmpdir:
 			env = os.environ.copy()

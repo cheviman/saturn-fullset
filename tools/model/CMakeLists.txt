@@ -2,8 +2,9 @@
 # Description:  satmodel, the model editor (#1049): its core, a library with no window and no display, and the window over it.
 #               tools/CMakeLists.txt comes here only with SATURN_MODEL_EDITOR, since SDL takes longer to build than every
 #               other tool together and needs, on Linux, the headers of a desktop.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      26-12-2026
+# Modified:     28-12-2026 (0.1.1: the manifest is tools/utf8.manifest, which the other tools use too, #1094)
 # Author:       Sebastian Toyos
 
 # Every read and write of the editor's memory checked while it runs, for its tests: the window's state has to follow the
@@ -92,7 +93,7 @@ add_custom_command(OUTPUT "${FONTS_CPP}"
 
 add_executable(satmodel main.cpp window.cpp "${EMU_DIR}/src/app/ui_theme.cpp" "${FONTS_CPP}")
 if(MSVC)
-	target_sources(satmodel PRIVATE satmodel.manifest)
+	target_sources(satmodel PRIVATE ../utf8.manifest)
 endif()
 target_link_libraries(satmodel PRIVATE satmodel_core satmodel_imgui)
 target_include_directories(satmodel PRIVATE "${EMU_DIR}/src")
