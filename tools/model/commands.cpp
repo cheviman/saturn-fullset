@@ -1,8 +1,9 @@
 /**
  *    Name:         commands.cpp
  *    Description:  satmodel's command line without a window (#1049).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
+ *    Modified:     28-12-2026 (0.2.0: --show picture, #1083)
  *    Author:       Sebastian Toyos
  */
 
@@ -28,7 +29,8 @@ namespace satmodel
 		"  --parts                 the model's own faces and points, once its decisions are applied\n"
 		"  --do <action>           changes the model, before the rest; as many as there are, in their order\n"
 		"  --frames <n>[,<n>]...   the frames of the pictures, from 0; more than one add their number to the name\n"
-		"  --show <mark>[,<mark>]...  over the window's pictures: wireframe, triangles, quads, unseen; edit, its tools\n"
+		"  --show <mark>[,<mark>]...  over the window's pictures: wireframe, triangles, quads, unseen; edit, its tools;\n"
+		"                          picture, the selected quad's picture to choose its rectangle on\n"
 		"  --select <face>[,<face>]...  the converted faces the window has selected\n"
 		"  --points <p>[,<p>]...   and the points, in the order they were\n"
 		"  --input <what>          what the mouse or a key does in --shot's window, before it is drawn, as many as there are:\n"
@@ -111,7 +113,7 @@ namespace satmodel
 			{
 				for(const std::string& mark : split(a[0]))
 				{
-					right = right && (mark == "wireframe" || mark == "triangles" || mark == "quads" || mark == "unseen" || mark == "edit");
+					right = right && (mark == "wireframe" || mark == "triangles" || mark == "quads" || mark == "unseen" || mark == "edit" || mark == "picture");
 					out.shown.push_back(mark);
 				}
 			}

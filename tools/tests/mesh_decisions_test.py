@@ -3,8 +3,9 @@ Name:         mesh_decisions_test.py
 Description:  A model's decisions file (#1049, tools/asset/mesh_decide.h), by satasset's command line: each decision against
               the same change made by hand in the model's own file, byte for byte; what no longer fits, and files that are
               broken.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
+Modified:     28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
 Author:       Sebastian Toyos
 
     py tools/tests/mesh_decisions_test.py <satasset>
@@ -202,6 +203,9 @@ def broken(tool):
 			"color 1 2 3 to 1 2", "color 1 2 3 1 2 3", 'material red to 1 2 3', 'material "red"', 'material "red" as blue', 'material "red" to 1 2 3 4',
 			'material "red to 1 2 3', 'material "red"to 1 2 3', 'material"red" to 1 2 3', 'material "red\\', "extrude 1 2 3 by 0 0 1", "extrude 1 2 3 by 0 0 1 as 4 5",
 			"extrude 1 2 3 by 0 0 1 as 4 5 6 7", "extrude 1 2 3 as 4 5 6", "mirror", "mirror w at 0", "mirror x", "mirror x at", "mirror x at 0 0",
+			"picture", "picture 1 2 3 4", "picture 1 2 at 0 0 8 8", "picture 1 2 3 4 at 0 0 8", "picture 1 2 3 4 at 0 0 8 8 8",
+			"picture 1 2 3 4 0 0 8 8", "picture 1 2 3 4 material at 0 0 8 8", "picture 1 2 3 4 material photo at 0 0 8 8",
+			"picture 1 2 3 4 at 0 0 8 x", "picture 1 2 3 4 at 0 0 8 8 flipped", "picture 1 2 3 4 at 0 0 8 8 mirrored 1",
 			"warp", "warp -1", "warp 1 for", "warp 1 for 1 2", "warp 1 for 1 2 3 4", "warp 1 2", "weld " + "1 " * 40, "# " + "x" * 2000):
 		files.append(((FIRST + NAMES + line + "\n").encode(), ":11: "))
 	for data, why in files:
@@ -260,6 +264,89 @@ def textured(tool):
 	where = tool.model("photo", points, [halves[0], ("photo", ((1, 1), (3, 5), (4, 4)))], photo, uvs)
 	code, said, _ = tool.convert(where, FIRST + names + "join 1 2 3 4\n", ("--optimize", "none"))
 	check("other coordinates on the edge", "other texture coordinates" in said, said)
+
+
+def rectangles(tool):
+	"""A quad's rectangle of a picture, against an OBJ whose texture coordinates were written by hand."""
+	points = [(0, 0, 0), (16, 0, 0), (16, 16, 0), (0, 16, 0)]
+	names = "".join(f"point {n} {x} {y} {z}\n" for n, (x, y, z) in enumerate(points, 1))
+	photo = {"photo": (1, 1, 1)}
+	W, H = 64, 32
+
+	def quad(material, x, y, w, h, first=4, mirrored=False):
+		"""The OBJ's face with the rectangle's upper left at the point first (upper right, mirrored), as the decision says it."""
+		left, right, top, bottom = x / W, (x + w) / W, 1 - y / H, 1 - (y + h) / H
+		corners = [(left, top), (left, bottom), (right, bottom), (right, top)]
+		if mirrored:
+			corners = [(right, top), (right, bottom), (left, bottom), (left, top)]
+		uvs = [None] * 4
+		for k in range(4):
+			uvs[(first - 1 + k) % 4] = corners[k]
+		return [(material, tuple((n, n) for n in (1, 2, 3, 4)))], uvs
+
+	def model(folder, faces, uvs, colors=photo):
+		where = tool.model(folder, points, faces, colors, uvs)
+		png(where / "t.png", W, H)
+		return where
+
+	whole = quad("photo", 0, 0, W, H)
+	base = model("picture", *whole)
+	options = ("--optimize", "none")
+
+	# The default options, as the build's: with --optimize none a decided model numbers its points as its commands go round
+	# them, and a file that decides nothing as the file has them, where a character is turned.
+	def alike(what, decisions, hand, start=base, more=()):
+		code, said, got = tool.convert(start, FIRST + names + decisions, more)
+		code2, said2, want = tool.convert(model("picture_hand", *hand), None, more)
+		check(what, code == 0 and code2 == 0 and "no longer fits" not in said and None not in got and got == want, said + said2)
+		return got
+
+	got = alike("picture", "picture 4 1 2 3 at 8 4 16 8\n", quad("photo", 8, 4, 16, 8))
+	check("picture, its control: another rectangle", tool.convert(model("picture_hand", *quad("photo", 16, 4, 16, 8)), None)[2] != got)
+	check("picture, its control: the model alone", got != tool.convert(base, FIRST)[2])
+	alike("picture, with no pairing", "picture 4 1 2 3 at 8 4 16 8\n", quad("photo", 8, 4, 16, 8), more=options)
+	alike("picture from another point", "picture 1 2 3 4 at 8 4 16 8\n", quad("photo", 8, 4, 16, 8, first=1))
+	alike("picture mirrored", "picture 4 1 2 3 at 8 4 16 8 mirrored\n", quad("photo", 8, 4, 16, 8, mirrored=True))
+	alike("picture at any dot", "picture 4 1 2 3 at 3 5 56 27\n", quad("photo", 3, 5, 56, 27))
+	alike("picture given twice", "picture 4 1 2 3 at 0 0 8 8\npicture 4 1 2 3 at 8 4 16 8\n", quad("photo", 8, 4, 16, 8))
+	# A face made here, or in a plain colour, takes the picture of the material it names, or has the name of.
+	faces = [("red", (1, 2, 3, 4))]
+	empty = model("picture_red", faces, whole[1], {"red": (1, 0, 0), **photo})
+	alike("picture named for a face of another material", 'picture 4 1 2 3 material "photo" at 8 4 16 8\n', quad("photo", 8, 4, 16, 8),
+		empty)
+	for what, before in (("a face made here", 'delete 1 2 3 4\nface 1 2 3 4 material "photo"\n'), ("a face coloured", "color 1 2 3 4 to 9 9 9\n")):
+		for named in ("", ' material "photo"'):
+			code, said, got = tool.convert(base, FIRST + names + before + f"picture 4 1 2 3{named} at 8 4 16 8\n")
+			want = tool.convert(model("picture_hand", *quad("photo", 8, 4, 16, 8)), None)[2]
+			check(f"picture of {what}{named}", code == 0 and "no longer fits" not in said and got == want, said)
+
+	# What the VDP1 can't draw, or the model hasn't, is refused by its name, and the files are the ones without the line.
+	halves = [("photo", ((1, 1), (2, 2), (3, 3))), ("photo", ((1, 1), (3, 3), (4, 4)))]
+	for what, start, line, why in (
+			("outside at the right", base, "picture 4 1 2 3 at 56 0 16 8", "leaves the 64x32 picture of 'photo'"),
+			("outside at the bottom", base, "picture 4 1 2 3 at 0 25 8 8", "leaves the 64x32 picture of 'photo'"),
+			("outside at the left", base, "picture 4 1 2 3 at -1 0 8 8", "leaves the 64x32 picture of 'photo'"),
+			("outside above", base, "picture 4 1 2 3 at 0 -1 8 8", "leaves the 64x32 picture of 'photo'"),
+			("a width of 12", base, "picture 4 1 2 3 at 0 0 12 8", "a 12x8 rectangle: the VDP1 takes a width that is a multiple of 8"),
+			("a width of 512", base, "picture 4 1 2 3 at 0 0 512 8", "a 512x8 rectangle"),
+			("a height of 256", base, "picture 4 1 2 3 at 0 0 8 256", "a 8x256 rectangle"),
+			("no height", base, "picture 4 1 2 3 at 0 0 8 0", "a 8x0 rectangle"),
+			("no width", base, "picture 4 1 2 3 at 0 0 0 8", "a 0x8 rectangle"),
+			("half a dot", base, "picture 4 1 2 3 at 0.5 0 8 8", "of whole dots"),
+			("a face with no picture", empty, "picture 4 1 2 3 at 0 0 8 8", "the face has no picture"),
+			("no such material", base, 'picture 4 1 2 3 material "gold" at 0 0 8 8', "no material 'gold'"),
+			("a plain material", empty, 'picture 4 1 2 3 material "red" at 0 0 8 8', "the material 'red' has no picture"),
+			("no such face", base, "picture 1 3 2 4 at 0 0 8 8", "no face has these corners"),
+			("the other way round", base, "picture 3 2 1 4 at 0 0 8 8", "goes round the other way")):
+		without = tool.convert(start, FIRST, options)[2]
+		code, said, got = tool.convert(start, FIRST + names + line + "\n", options)
+		check(f"picture refused: {what}", code == 0 and "no longer fits" in said and why in said and got == without and got[0] is not None, said)
+	split = model("picture_split", halves, whole[1])
+	code, said, _ = tool.convert(split, FIRST + names + "picture 1 2 3 at 0 0 8 8\n", ("--optimize", "pair"))
+	check("picture refused: a triangle", "the face is a triangle" in said, said)
+	code, said, got = tool.convert(split, FIRST + names + "join 1 2 3 4\npicture 4 1 2 3 at 8 4 16 8\n")
+	want = tool.convert(model("picture_hand", *quad("photo", 8, 4, 16, 8)), None)[2]
+	check("picture of two triangles joined", code == 0 and "no longer fits" not in said and got == want, said)
 
 
 def warped(tool):
@@ -325,7 +412,7 @@ def options(tool):
 def main():
 	with tempfile.TemporaryDirectory() as folder:
 		tool = Tool(sys.argv[1], pathlib.Path(folder))
-		for part in (each, again, unfit, broken, textured, warped, animated, options):
+		for part in (each, again, unfit, broken, textured, rectangles, warped, animated, options):
 			part(tool)
 	print("mesh_decisions_test: " + (f"{failures} failed" if failures else "all checks pass"))
 	return 1 if failures else 0

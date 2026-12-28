@@ -41,6 +41,10 @@ this folder are MIT, as the rest of `tools/`. SDL is zlib, Dear ImGui MIT, and t
   with no dot in this frame's picture (U). The list of faces shows the ones no frame shows from any side: every frame is
   drawn from 112 directions. That is a sample, and from inside or up close the model may still show one.
 - **A click** selects a face, with Ctrl or Shift one more; Escape none.
+- **Picture**, in the Edit tab with one quad selected, puts a material's picture in the left view, where a drag gives the face
+  its rectangle and the Saturn's picture beside it shows it. The width the drag gives is rounded to the nearest multiple of 8
+  and held to what the VDP1 takes; *Turn picture* turns it on the face and *Mirrored* mirrors it. Each change is a step of
+  Undo.
 - **The Edit tab** (E) changes the model. The picture on the left is then of the model with its decisions, whose faces and
   points the tools take: what each does is in its tooltip, and in the table of the decisions below, which each action
   adds lines to. With points selected, dragging one moves them on the picture's plane, and typing a coordinate moves
@@ -98,9 +102,17 @@ file has them, from any of them.
 | `color <a> <b> <c> [<d>] to <r> <g> <b>` | A face in one colour, its picture left out. |
 | `material "<name>" to <r> <g> <b>` | The colour of a material with no picture. |
 | `material "<name>" as "<other>"` | The faces of a material get another's. |
+| `picture <a> <b> <c> <d> [material "<name>"] at <x> <y> <w> <h> [mirrored]` | The quad is drawn with the rectangle of the material's picture whose upper left dot is `x y`, `w` by `h`, `a` at its upper left and the others round it as the face goes: `b` lower left, `c` lower right, `d` upper right. Another point first turns it; `mirrored` puts `a` at the upper right and `b` at the lower right. Without `material` it is the face's picture, or that of the material it has the name of, for a face made with `face` or coloured. Below. |
 | `extrude <a> <b> <c> [<d>] by <x> <y> <z> as <n>...` | Moves a face by that much and joins each of its edges to where it was with a quad. The new points take the numbers after `as`, one for each corner. |
 | `mirror x\|y\|z at <v>` | Adds the model's other half, across the plane where that coordinate is `<v>`. The points on the plane are shared. |
 | `warp <dots> [for <a> <b> <c>]` | `--warp`, for the whole model or for one triangle's pair. The command line's goes over the model's. |
+
+A character, which is what the VDP1 draws on a face, is a rectangle of whole dots whose width is a multiple of 8 up to 504
+and whose height is 1 to 255 (CMDSIZE, VDP1 User's Manual ST-013-R3 6.6, p. 104, and p. 124), and it is drawn whole on a
+quad. So `picture` rounds nothing: a width that isn't such a multiple, a size past those, half a dot, a rectangle that
+leaves the picture, a face of three points or a face with no picture to cut from doesn't fit, and `satasset` says which.
+`x` and `y` can be any dot, since the rectangle is copied into a character of its own. A picture that two triangles should
+share is given to their quad: `join` them first.
 
 When the model is exported again and a decision has no place in it any more, `satasset` names it with its line and why, and
 applies the rest; the conversion goes on. A line that isn't written as above is an error, and nothing is written.
