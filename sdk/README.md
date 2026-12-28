@@ -5984,7 +5984,8 @@ python3 sdk/tests/lwram_sections.py build/sdk
 
 An overlay is code and data that the program reads from the disc when it needs them, into one region of memory that
 all the program's overlays share: only one is in the region at a time. It is for a program whose code doesn't fit in
-work RAM with its data (#905: the OutRunners port's).
+work RAM with its data (#905: the OutRunners port's). A program may have several regions, each with its own overlays
+(#1119, below).
 
 A program declares its overlays before it, with `saturn_add_overlay(<program> <NAME> SOURCES <files>...)`, and their
 region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`, which `saturn_add_program` takes too. NAME
@@ -6049,6 +6050,31 @@ first load. A program that starts a level over and wants that of the overlay tha
 the load (#1059): the region then holds no overlay, whatever happens to the load, and the load, by either call, reads
 the file. A load under way in the background is dropped by it, and `overlay_load_poll()` gives `OVERLAY_ERROR_UNLOADED`
 until the next one.
+
+**Several regions** (#1119), for overlays that must be in at the same time or in different work RAMs: `OVERLAY_REGION`
+takes a name before each region's RAM and size, and each overlay says its own with `REGION`. A name is of A-Z, 0-9 and
+_, and not HIGH or LOW. The regions of one RAM follow each other in the order given, and its heap starts after the last.
+
+```cmake
+saturn_add_overlay(game ZONE1 SOURCES zone1.c REGION ZONES)
+saturn_add_overlay(game ZONE2 SOURCES zone2.c REGION ZONES)
+saturn_add_overlay(game STAGE3D SOURCES stage.c REGION STAGE)
+saturn_add_disc(game SOURCES main.c OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW 0x18000)
+```
+
+`overlay_load("ZONE1")` and `overlay_load_start("ZONE1", priority)` are the same calls: the overlay says the region. What
+is in the other regions stays, code and data, and so do their loads in the background: each region has its own.
+`overlay_region_load_poll("ZONES")`, `overlay_region_unload("ZONES")` and `overlay_region_loaded("ZONES")` are
+`overlay_load_poll()`, `overlay_unload()` and `overlay_loaded()` for the region named; the ones with no name are the
+first region's. A name the program doesn't have gives `OVERLAY_ERROR_REGION`, or NULL.
+
+The link stops a reference between two overlays of one region, and lets one between overlays of two regions by: the
+program answers for both being in, as the resident code does for the overlay it calls.
+
+What an overlay leaves of its region is the program's, in a program with one region too: `overlay_region_rest_get(region,
+&size)` gives where it starts, at a cache line, and its size, with NULL for the first region; the whole region when no
+overlay is in it. A load writes its own overlay's bytes and no more, from the region's start, and
+`overlay_size_get("ZONE2")` says how many before it is loaded.
 
 An overlay has no constructors. `overlay_load()` purges the cache of the CPU that calls it; a slave that runs an
 overlay's code purges its own (`cpu_cache_purge()`). The crash screen (`CRASH_SYMBOLS`) names no function in the
@@ -6124,6 +6150,15 @@ in the middle of a read of the program's own must leave that read right. Its dis
 overlay's must have the same loads refused with the same errors. On the native (US BIOS 1.01a, 26-12-2026) all of it
 holds. `//?` Not run on the console yet.
 
+overlay_regions (#1119) has three regions: ZONES (ALPHA and BETA) and NEXT (NEAR) in high work RAM and STAGE (GAMMA and
+DELTA) in low. The overlay of one region is changed and the other's must go on from the data it had, both ways, by
+`overlay_load()` and in the background, where the other region's overlay runs in every frame of the load; two loads at
+once must both end, and a blocking one in one region must not drop the other's. NEAR calls ALPHA. The room after GAMMA,
+filled by the program, must be as it was past DELTA's end once DELTA is loaded. The control is overlay_one_region, the
+same program with the four overlays in one region: its nine checks that need two in must fail, and only they. An overlay
+that calls one of another region links, and one that calls another of its own doesn't, in a program with two. On the
+native (US BIOS 1.01a, 28-12-2026) all of it holds. `//?` Not run on the console.
+
 ```
 python3 sdk/tests/overlay.py build/sdk
 ```
@@ -6171,7 +6206,7 @@ or `saturn_add_program` made (#692, `satsym size`):
 - **`HIGH_WORK_RAM`** and **`LOW_WORK_RAM`**, from the ELF: each section, the biggest functions and variables with their
   source file, and each source file's share. Every byte is somebody's: what no symbol names (a string, a jump table) is
   its object's, from the link map, and what is between two things is `(alignment)`, so a memory's list adds up to its
-  total, the link map's own. The overlays' region counts once, whole, and `OVERLAYS` has what each one holds of it.
+  total, the link map's own. Each overlays' region counts once, whole, and `OVERLAYS` has what each one holds of it.
 - **`VDP1_VRAM`, `VDP2_VRAM`, `COLOR_RAM`** and **`SOUND_RAM`**: the assets of `saturn_add_asset` and `saturn_asset_file`,
   each array in the memory its format is for (a sprite in the VDP1's, its palette in the colour RAM, a tile set and its
   map in the VDP2's, a sample or a song in sound RAM), and the sound driver. What a program makes there as it runs

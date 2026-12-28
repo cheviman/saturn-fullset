@@ -6,10 +6,11 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               RAM. A region too small and an overlay that calls another must not link, and a disc with each overlay's
               file damaged in its own way must have each load refused with the loader's own error. And the same program
               loading them in the background while it counts its frames (#908), and a program and its overlays in C++,
-              each with its own copy of what C++ shares (#1058).
-Version:      0.4.0
+              each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
+              leave the others' overlays as they were (#1119).
+Version:      0.5.0
 Created:      21-12-2026
-Modified:     26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -47,6 +48,15 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   overlay_cxx_destructor, the same with a static object that has one, and overlay_cxx_atexit, with a function's static
   object that has a destructor, must not build. And saturn_overlay_cxx.cmake's controls: it must refuse CXXA's objects
   as ld -r alone puts them together, for their weak names, and a COMDAT group whose name isn't weak, for the group.
+
+- overlay_regions (#1119): ZONES (ALPHA, BETA) and NEXT (NEAR) in high work RAM and STAGE (GAMMA, DELTA) in low. nm must
+  find each region its size, in its RAM, NEXT after ZONES, and each overlay's function in its own; on the native, the
+  overlay of one region changed must leave the other's code and data as they were, both ways, by overlay_load() and in
+  the background, where the other's runs in every frame; NEAR calls ALPHA, of another region; and what an overlay leaves
+  of its region is the program's, which no load writes. The control is overlay_one_region, the same program with the
+  four in one region: the checks that need two in must fail, each of them.
+- overlay_cross_regions (#1119): an overlay calling one of another region links; overlay_cross_within, one calling
+  another of its own in a program with two, must not.
 
     py sdk/tests/overlay.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
         [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -112,6 +122,21 @@ CXX_COPIES = ("function", "template", "variable", "member", "vtable", "where")
 CXX_CHECKS = tuple(f"main_{c}" for c in CXX_COPIES) + ("main_counts",) + tuple(f"a_{c}" for c in CXX_COPIES) + (
 	"a_one_copy", "a_counts", "a_object", "b_copies", "b_counts", "main_kept")
 CXX_LOADS = [("CXXA", 0), ("CXXB", 0)]
+# overlay_regions': each region's work RAM, size and overlays, in the order of the overlays' declaration.
+REGIONS = {
+	"ZONES": ("hwram", 0x4000, ("alpha", "beta")),
+	"NEXT": ("hwram", 0x1000, ("near",)),
+	"STAGE": ("lwram", 0x18000, ("gamma", "delta")),
+}
+BOTH_CHECKS = ("files_found", "none_first", "both_in", "alpha_1", "gamma_1", "beta_1", "low_kept", "delta_1", "high_kept",
+	"unload_one", "low_behind_high", "delta_again", "high_behind_low", "both_background", "not_dropped")
+REGIONS_CHECKS = BOTH_CHECKS + ("addresses", "regions", "no_region", "near_calls", "first_region", "room_whole",
+	"room_after", "room_filled", "room_kept", "heaps")
+ONE_REGION_LOADS = [("ALPHA", 0), ("GAMMA", 0), ("BETA", 0), ("DELTA", 0)]
+REGIONS_LOADS = ONE_REGION_LOADS + [("NEAR", 0), ("GAMMA", 0)]
+# What must fail with the four in one region: all that needs an overlay of each half in.
+ONE_REGION_FAILS = ("both_in", "alpha_1", "low_kept", "high_kept", "unload_one", "low_behind_high", "high_behind_low",
+	"both_background", "not_dropped")
 # The same copies' names for the linker, what follows them left out (a type the compiler spells its own way).
 CXX_NAMES = ("__Z15cxx_test_inline", "__Z17cxx_test_template", "_cxx_test_variable", "__ZN15cxx_test_member",
 	"__ZTV15cxx_test_objectILm1E", "__Z14cxx_test_where")
@@ -121,6 +146,8 @@ COMDAT_ASM = '\t.section .text.f,"axG",@progbits,_f,comdat\n\t.global _f\n_f:\n\
 CXX_STATIC = "saturn.cmake: an overlay holds sections it can't: constructors or destructors"
 NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its program's OVERLAY_REGION"),
 	("overlay_cross_bin", "prohibited cross reference from .overlay.CROSSA to `_cross_b_run' in .overlay.CROSSB"),
+	("overlay_cross_within_bin",
+		"prohibited cross reference from .overlay.CROSSA to `_cross_b_run' in .overlay.CROSSB"),
 	("overlay_cxx_constructor_bin", CXX_STATIC), ("overlay_cxx_destructor_bin", CXX_STATIC),
 	("overlay_cxx_atexit_bin", "the overlay calls atexit()"))
 # SDK discs reach the program near frame 855 (#832); the runs stop at the end of the frame the program's last line went
@@ -220,6 +247,31 @@ def check_link(out, n, nm):
 	return True
 
 
+def check_regions(out, nm):
+	"""overlay_regions' regions and its overlays' functions in them; returns whether they are right."""
+	n = "overlay_regions"
+	symbols = nm_symbols(nm, out / f"{n}.elf")
+	place = {}
+	for name, (ram, size, overlays) in REGIONS.items():
+		start = symbols.get(f"___janus_overlay_region_{name}_start", 0)
+		end = symbols.get(f"___janus_overlay_region_{name}_end", 0)
+		ram_start = symbols[f"___janus_{ram}_start"]
+		if end - start != size or not ram_start <= start < end <= ram_start + symbols[f"___janus_{ram}_size"]:
+			print(f"FAIL {n}: {name} 0x{start:08X}..0x{end:08X}, not {size:#x} bytes in {ram}")
+			return False
+		outside = [f for f in overlays if not start + OVL_HEADER_SIZE <= symbols[f"_{f}_run"] < end]
+		if outside:
+			print(f"FAIL {n}: {', '.join(outside)} not in {name}")
+			return False
+		place[name] = (start, end)
+	if place["NEXT"][0] < place["ZONES"][1] or symbols["___end"] != place["NEXT"][1]:
+		print(f"FAIL {n}: NEXT isn't between ZONES and the heap")
+		return False
+	print(f"PASS {n}: " + ", ".join(f"{name} 0x{a:08X}..0x{b:08X}" for name, (a, b) in place.items())
+		+ ", each with its overlays' functions")
+	return True
+
+
 def weak_names(nm, path):
 	"""The weak names an object defines."""
 	r = subprocess.run([nm, "-P", "-g", "--defined-only", str(path)], capture_output=True, text=True, check=True)
@@ -298,8 +350,9 @@ def damage(out, base, n):
 	return True
 
 
-def check_run(run, name, cue, base, want_loads, want_checks, frames):
-	"""Run the disc and compare its loads and checks; returns whether they are right."""
+def check_run(run, name, cue, base, want_loads, want_checks, frames, want_fails=()):
+	"""Run the disc and compare its loads and checks; returns whether they are right. want_fails are a control's: the
+	checks that must fail, and no other."""
 	failed, report, text = run_disc(run, name, cue, frames, base, LAST_LINE)
 	print(report)
 	if failed:
@@ -317,10 +370,14 @@ def check_run(run, name, cue, base, want_loads, want_checks, frames):
 	if set(found) != set(want_checks):
 		print(f"FAIL {name}: the checks {sorted(found)}, expected {sorted(want_checks)}")
 		return False
-	bad = [c for c in want_checks if found[c][0] != "PASS"]
+	bad = [c for c in want_checks if (found[c][0] == "PASS") == (c in want_fails)]
 	if bad:
 		print(f"FAIL {name}: " + ", ".join(f"{c} {found[c][0]} {found[c][1]:08X}" for c in bad))
 		return False
+	if want_fails:
+		print(f"PASS {name}: the control: {', '.join(want_fails)} fail, and the other "
+			f"{len(want_checks) - len(want_fails)} checks pass")
+		return True
 	print(f"PASS {name}: the {len(want_loads)} loads gave {[r for _, r in want_loads]}, and the {len(want_checks)} "
 		f"checks passed")
 	return True
@@ -375,13 +432,15 @@ def main():
 		configure += buildtree.janus_args(entries["CMAKE_CACHEFILE_DIR"], configure)
 		# 1. What must build, in one build.
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
-				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin"]):
+				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
+				"overlay_regions_disc", "overlay_one_region_disc", "overlay_cross_regions_bin"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
 				return 1
 		print("PASS overlay_big_fits: a 4 KB overlay links in a region of 8 KB")
 		print("PASS overlay_cxx_in_c: an overlay in C++ links in a program in C")
+		print("PASS overlay_cross_regions: an overlay that calls one of another region links")
 
 		ok = True
 		# 2. Those that must not link, each target alone, so that nothing else fails in its build.
@@ -398,8 +457,9 @@ def main():
 		for n in DISCS:
 			ok = check_link(out, n, nm) and ok
 		ok = check_cxx(out, base, sdk, cmake, nm) and ok
+		ok = check_regions(out, nm) and ok
 
-		# 4. The six discs on the native.
+		# 4. The eight discs on the native.
 		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS, FRAMES),
 			("overlay_high", out / "overlay_high.cue", LOADS, CHECKS, FRAMES),
 			("overlay_background", out / "overlay_background.cue", BACKGROUND_LOADS, BACKGROUND_CHECKS, BACKGROUND_FRAMES),
@@ -412,12 +472,17 @@ def main():
 				ok = False
 		for name, cue, want_loads, want_checks, frames in discs:
 			ok = check_run(run, name, cue, base, want_loads, want_checks, frames) and ok
+		ok = check_run(run, "overlay_regions", out / "overlay_regions.cue", base, REGIONS_LOADS, REGIONS_CHECKS,
+			BACKGROUND_FRAMES) and ok
+		ok = check_run(run, "overlay_one_region", out / "overlay_one_region.cue", base, ONE_REGION_LOADS, BOTH_CHECKS,
+			BACKGROUND_FRAMES, ONE_REGION_FAILS) and ok
 
 		if not ok:
 			return 1
 		print("overlay: the resident code loads its three overlays in turn into the region, in low work RAM and in high "
 			"work RAM, and in the background with no frame lost; a region too small and a cross reference don't link; each "
-			"damaged file is refused with its error; in C++ each side has its own copy of what it shares")
+			"damaged file is refused with its error; in C++ each side has its own copy of what it shares; and with "
+			"several regions a load in one leaves the others' overlays as they were")
 		return 0
 	finally:
 		if not keep:
