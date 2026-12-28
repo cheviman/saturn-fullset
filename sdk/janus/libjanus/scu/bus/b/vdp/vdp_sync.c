@@ -583,6 +583,16 @@ vdp1_sync(void)
 {
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
+    /* #1137. A list put and not rendered: in the fixed and variable intervals nothing else starts its draw, and its
+     * sync never ended (no change is asked for a list that isn't rendered). It is rendered here. Not in the automatic
+     * interval, whose sync ends at the next VBLANK-OUT by itself, and with no render callback. Not for a put made after
+     * a rendered list that isn't synced yet (put, render, put, sync): that sync is the rendered list's */
+    if (_vdp1_put_unrendered && (_state.vdp1.interval_mode != VDP1_INTERVAL_MODE_AUTO) &&
+        (((_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) != VDP1_FLAG_REQUEST_COMMIT_LIST) ||
+         ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC))) {
+        vdp1_sync_render();
+    }
+
     if ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) {
         return;
     }
@@ -654,6 +664,13 @@ vdp1_sync_wait(void)
 static void
 _vdp1_interval_state_set(uint8_t mode, uint8_t frame_rate)
 {
+    /* #1137. A put the automatic interval synced with no render has been drawn by it: not one for the next mode's
+     * vdp1_sync() to render again */
+    if ((_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_AUTO) &&
+        ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) != VDP1_FLAG_REQUEST_XFER_LIST)) {
+        _vdp1_put_unrendered = false;
+    }
+
     _state.vdp1.interval_mode = mode;
     _state.vdp1.current_mode = &_vdp1_mode_table[mode];
     _state.vdp1.auto_draws = 0;
@@ -1348,6 +1365,12 @@ _vdp1_sync_put(void)
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) == VDP1_FLAG_REQUEST_XFER_LIST) {
         _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
     }
+
+    /* #1137. The level too, request or not: the VBLANK-OUT that ends a sync clears the request of a put made before it,
+     * whose transfer may still be going. Left to scu_dma_config_set()'s wait, that transfer's end was taken after the
+     * flags below were this put's: LIST_XFERRED set for it with its own transfer still to start, and vdp1_sync_render()
+     * drew a list half sent. Waited for here, the end comes before them. An idle level costs no read of DSTA */
+    scu_dma_level_wait(SCU_DMA_LEVEL_VDP1);
 
     const uint32_t sr_mask = cpu_intc_mask_get();
     cpu_intc_mask_set(15);

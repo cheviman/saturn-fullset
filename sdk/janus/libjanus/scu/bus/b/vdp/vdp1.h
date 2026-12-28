@@ -139,6 +139,11 @@ vdp1_transfer_status_get(void)
 /// @details Otherwise it returns at once. The request is made with every interrupt level masked, and
 /// the VBLANK-IN and VBLANK-OUT handlers carry it out.
 ///
+/// The order is put, vdp1_sync_render(), vdp1_sync(). In the fixed and variable intervals, a list put and not
+/// rendered is rendered by this call (#1137), which then has vdp1_sync_render()'s waits and its limits on where it is
+/// called from; before, its sync never ended. In the automatic interval the VDP1 draws the list by itself, and a sync
+/// with no render ends at the next VBLANK-OUT with no render callback.
+///
 /// ### Example
 /// @code{.c}
 /// vdp1_sync();
