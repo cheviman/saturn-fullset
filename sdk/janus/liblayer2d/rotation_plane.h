@@ -541,8 +541,11 @@ extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, 
 ///
 /// ### Example
 /// @code{.c}
+/// #include <mic3d.h> // LIBRARIES mic3d
+///
 /// extern rotation_layer_t layer; // filled by rotation_layer_set
-/// // libmic3d's camera, after camera_lookat(&camera)
+/// extern camera_t camera; // libmic3d's, after camera_lookat(&camera)
+///
 /// const rotation_camera_t eye = { .rotation = &camera_matrix_get()->rotation, .position = camera.position,
 /// 	.focal = math3d_view_distance_calc(320, DEG2ANGLE(90.0)), .centre_x = 160, .centre_y = 112 };
 /// const rotation_surface_t ground = { .height = FIX16(0.0), .dots = FIX16(16.0), .origin_x = FIX16(-96.0),
