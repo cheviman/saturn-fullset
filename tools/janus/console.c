@@ -3,9 +3,9 @@
  *    Description:  janus run --mcp --port (#900): the emulator's MCP tools, by their names and shapes, answered by a real
  *                  Saturn over the PC link (docs/pc-link.md), and by gdb's stub on the same line for what needs the program
  *                  stopped
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      27-12-2026
- *    Modified:     27-12-2026 (0.1.1: the caller's files inside one folder)
+ *    Modified:     28-12-2026 (0.1.1: the caller's files inside one folder; 0.1.2: a session begins as gdb's does, #1127)
  *    Author:       Sebastian Toyos
  *
  *    Nothing here knows more of the machine than the line says. A value the console can't give (the frame's number, the
@@ -147,6 +147,7 @@ typedef struct {
 	int listening;		/* the server answered the last time */
 	uint32_t assets, staging;
 	int debug, signal;
+	int greeted;		/* the stub has this session's qSupported */
 	/* The stop as status says it. */
 	const char *stop_kind;
 	uint32_t stop_pc;
@@ -311,6 +312,31 @@ static int log_take(console *c)
 static int packet_raw(console *c, const char *data, char *reply, size_t room);
 static int registers_read(console *c, uint32_t *values);
 
+/* The server's DEBUG: 1, this side asks for the state and wants no packet it didn't ask for. A program built before 44H
+   says nothing. */
+static void debug_look(console *c)
+{
+	uint8_t answer[LINK_ANSWER_MAX];
+	link_line brief = c->line;
+	brief.wait_ms = c->line.wait_ms < 1000 ? c->line.wait_ms : 1000;
+	int size = link_ask(&brief, LINK_DEBUG, 1, answer);
+	c->debug = size == 2 ? answer[0] : DEBUG_NONE;
+	c->signal = size == 2 ? answer[1] : 0;
+}
+
+/* A session begins as gdb's does, with qSupported: the program takes out the breakpoints of the one before, and the stub's
+   list of them (#1091). Without it one a dead session left in that list is answered OK when asked again, and isn't planted
+   (#1127). Sent at the first stop: the stub reads packets only then, and no breakpoint is planted before one. The answer is
+   empty, and any 'q' tells the program that this side waits for the stops' packets, so DEBUG says again that it doesn't. */
+static int session_greet(console *c)
+{
+	char reply[64];
+	if (!packet_raw(c, "qSupported", reply, sizeof(reply))) return 0;
+	debug_look(c);
+	c->greeted = 1;
+	return 1;
+}
+
 /* The server's INFO and the debugger's state. A stop that came since the last call is looked at here. */
 static int console_look(console *c)
 {
@@ -327,13 +353,9 @@ static int console_look(console *c)
 	c->assets = link_long(answer) & 0xFFFFFF;
 	c->staging = link_long(&answer[4]);
 	int was = c->debug;
-	/* 1: this side asks for the state, and wants no packet it didn't ask for. A program built before 44H says nothing. */
-	link_line brief = c->line;
-	brief.wait_ms = c->line.wait_ms < 1000 ? c->line.wait_ms : 1000;
-	size = link_ask(&brief, LINK_DEBUG, 1, answer);
-	c->debug = size == 2 ? answer[0] : DEBUG_NONE;
-	c->signal = size == 2 ? answer[1] : 0;
+	debug_look(c);
 	c->listening = 1;
+	if (c->debug == DEBUG_STOPPED && !c->greeted && !session_greet(c)) return 0;
 	if (c->debug != DEBUG_STOPPED) {
 		c->stop_kind = NULL;
 		return 1;
