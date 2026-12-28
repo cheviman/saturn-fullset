@@ -99,6 +99,10 @@ __END_ASM
 static inline void __always_inline
 cpu_sync_mutex_clear(cpu_sync_lock_t b)
 {
+        /* The compiler keeps the writes made under the lock before its release: a volatile store
+         * alone doesn't hold back the others (#1121) */
+        __declare_asm("" : : : "memory");
+
         MEMORY_WRITE(8, HWRAM_UNCACHED(0x00000B00 + b), 0x00);
 }
 
