@@ -581,7 +581,7 @@ _in_overlay_b:
 	nop
 .size _in_overlay_b, .-_in_overlay_b
 """
-# After the code, a .bss the binary doesn't have, as a program whose last section isn't loaded.
+# After the code, a .bss the binary doesn't have, as every Janus program's ends (janus.x, #1112).
 EMBED_SCRIPT = """
 SECTIONS
 {

@@ -31,10 +31,15 @@ ___janus_lwram_start = 0x00200000;
 ___janus_lwram_size = 0x00100000;
 
 /* lwram has no attributes, so ld puts there only what names it: the sections below and a program's own
- * LOW_WORK_RAM_SECTIONS (saturn.cmake), never a section by its flags. */
+ * LOW_WORK_RAM_SECTIONS (saturn.cmake), never a section by its flags.
+ *
+ * cache_through is the cache-through partition's addresses (below, .uncached), a region only so that its sections
+ * don't move on the location counter of the sections in no region: .bss comes after them at a lower address, and with
+ * them in none, ld warned "dot moved backwards before `.bss'" at every link (#1112). */
 MEMORY {
   ram (Wx) : ORIGIN = ___janus_program_start, LENGTH = ___janus_hwram_start + ___janus_hwram_size - ___janus_program_start
   lwram : ORIGIN = ___janus_lwram_start, LENGTH = ___janus_lwram_size
+  cache_through : ORIGIN = 0x20000000, LENGTH = 0x20000000
 }
 
 /* The program's segments (#359). With none named, ld made them itself and warned at every link ("LOAD segment
@@ -45,8 +50,9 @@ MEMORY {
  * which follows the sections' load addresses, and satsym reads sections and ___end), and the binary is the same
  * byte for byte (hello and the test discs, 01-12-2026).
  *
- * Code and read-only data in one, the data and .bss in another, and the cache-through partition's variables and
- * code each in their own. A section with no segment named goes in the one before it: the fragments' sections too
+ * Code and read-only data in one, the data in another, the cache-through partition's variables and code each in
+ * their own, and .bss, which comes after them (#1112), in one of its own, as it can't be in the data's across the
+ * partition's. A section with no segment named goes in the one before it: the fragments' sections too
  * (.eh_frame and .gcc_except_table in text, .tdata and .tbss in data), so a program's own script that INCLUDEs
  * them needs no PHDRS. The permissions are those ld works out from each segment's sections, but text's: picolibc
  * marks exit's .fini_array_onexit writable (exit's one entry, which janus-exit.x puts in .rodata), and nothing
@@ -56,6 +62,7 @@ PHDRS {
   data PT_LOAD;
   uncached_data PT_LOAD;
   uncached_text PT_LOAD;
+  bss PT_LOAD;
   lwram PT_LOAD;
   /* OVERLAY_PHDRS */
 }
@@ -177,19 +184,43 @@ SECTIONS
    * .bss (janus-tls-blocks.x). Fragments, so a program's own script places them as this one does (#188). */
   INCLUDE ldscripts/janus-tls.x
 
+  /* The cache-through partition (SH7604 hardware manual table 8.2, p.216: A31-A29 = 001), loaded after the template
+   * and before .bss: its variables, then its functions (cpu/cache.h's __uncached_function), in two output sections so
+   * each has its segment (#359), the functions right after the variables, at their own alignment.
+   * ___uncached_data_end also makes ld keep .uncached when it holds nothing, which the functions' address needs.
+   *
+   * Before .bss (#1112): loaded after it, objcopy filled .bss with zeros in the program's file, which the BIOS then
+   * read from the disc (379,936 of a game's 968,936 bytes). Every program has functions here, libjanus's own. It
+   * starts at 16 bytes, a line of the cache, and so does .bss after it: a line that held both would be written back
+   * or read stale through the cached address. */
+  .uncached (0x20000000 | ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16)) : AT (ADDR (.uncached) & ~0x20000000)
+  {
+     *(.uncached)
+
+     ___uncached_data_end = .;
+  } > cache_through :uncached_data
+
+  .uncached.function (___uncached_data_end) : AT (ADDR (.uncached.function) & ~0x20000000)
+  {
+     *(.uncached.*)
+
+     . = ALIGN (4);
+  } > cache_through :uncached_text
+
   /* In no region: ld checks a section against a region only when it names one or takes its address from it, so
-   * .bss, at an explicit address, isn't checked here; the ASSERT on ___end, after the cache-through partition, is
-   * its check (#501). sh4zam's memory suite had .bss up to 06132840H, past high work RAM's end, and linked with no
+   * .bss, at an explicit address, isn't checked here; the ASSERT on ___end, below, is its check
+   * (#501). sh4zam's memory suite had .bss up to 06132840H, past high work RAM's end, and linked with no
    * word; __sys_init's clear then wrote past the end. Not `> ram`: ld checks a region in each of its sizing passes,
    * and stopped sh4zam's XMTRX disc naming .bss at 06105A10H, when the layout it kept, the same with the region and
    * without it, ends .bss at 060FAB10H and the program at 060FAD7CH (07-12-2026). An ASSERT is read on the last.
    *
-   * After the template, at an explicit address (#220): with none, ld placed .bss at the region's next free
+   * After the cache-through partition's load address, and so after the template, at an explicit address (#220,
+   * #1112): with none, when .bss came right after the template, ld placed it at the region's next free
    * address rounded up to .bss's alignment (32), which does not count .tdata, itself at an explicit address.
    * It fell past the template only when the rounding happened to skip it: tests/tls's program had .data end
    * at 0600ED88H, .tdata at 0600ED90H and .bss at 0600EDA0H; 1 KB more of code (#194) put .data's end at
    * 0600F178H and both .tdata and .bss at 0600F180H, and __sys_init's clear of .bss zeroed the template. */
-  .bss ALIGN (ADDR (.tdata) + SIZEOF (.tdata), 16) :
+  .bss ALIGN (LOADADDR (.uncached.function) + SIZEOF (.uncached.function), 16) :
   {
      . = ALIGN (16);
      PROVIDE (___bss_start = .);
@@ -208,37 +239,18 @@ SECTIONS
 
      . = ALIGN (16);
      PROVIDE (___bss_end = .);
-  } :data
+  } :bss
 
-  /* The cache-through partition (SH7604 hardware manual table 8.2, p.216: A31-A29 = 001), loaded after .bss: its
-   * variables, then its functions (cpu/cache.h's __uncached_function), in two output sections so each has its
-   * segment (#359). They are where one section put them: the functions right after the variables, at their own
-   * alignment. ___uncached_data_end also makes ld keep .uncached when it holds nothing, which the functions'
-   * address needs. */
-  .uncached (0x20000000 | ___bss_end) : AT (___bss_end)
-  {
-     *(.uncached)
-
-     ___uncached_data_end = .;
-  } :uncached_data
-
-  .uncached.function (___uncached_data_end) : AT (ADDR (.uncached.function) & ~0x20000000)
-  {
-     *(.uncached.*)
-
-     . = ALIGN (4);
-  } :uncached_text
-
-  /* Back to cached addresses. A program whose overlays' region is in high work RAM (saturn.cmake's OVERLAY_REGION
+  /* The program's end. A program whose overlays' region is in high work RAM (saturn.cmake's OVERLAY_REGION
    * HIGH, #905) has this line replaced in its copy of the script: the region goes here, and ___end after it, so the
    * crash symbols and the heap start past it. */
-  ___end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);
+  ___end = ___bss_end;
 
-  /* The program, loaded, must end in high work RAM (#501): .bss and the cache-through partition, loaded after it,
+  /* The program, loaded, must end in high work RAM (#501): the cache-through partition and .bss, after it,
    * are in no region (the partition's addresses are its own), so this is their check. ld reads an ASSERT on the
    * layout it keeps, not on its earlier sizing passes (.bss says why that matters). */
   ASSERT (___end <= ___janus_hwram_start + ___janus_hwram_size,
-    "janus.x: the program runs past high work RAM's end: .bss, or the cache-through partition loaded after it")
+    "janus.x: the program runs past high work RAM's end: .bss, or the cache-through partition loaded before it")
 
   /* Where lwram_malloc's heap starts (kernel/mm/lwram.c); .lwram and .lwram.bss are at the script's start. OVERLAY_REGION
    * LOW (#905) replaces this line in the program's copy: the heap starts after the overlays' region. */

@@ -22,4 +22,4 @@
  * the program's end as loaded, the cache-through partition included (janus.x). Read on the layout ld keeps, as
  * janus.x's own ASSERT is. */
 ASSERT (___end <= ___janus_sgl_system_start,
-  "sgl.x: the program runs into SGL's system area at 060FB800H (TransList, the master's stack): its .bss, or the cache-through partition loaded after it")
+  "sgl.x: the program runs into SGL's system area at 060FB800H (TransList, the master's stack): its .bss, or the cache-through partition loaded before it")

@@ -2,13 +2,14 @@
 """
 Name:         bss_overflow.py
 Description:  A program that runs past high work RAM's end doesn't link (#501): its .bss, or its cache-through
-              partition loaded after .bss, which janus.x's ASSERT on ___end stops. One that fits links. The control
+              partition before .bss, which janus.x's ASSERT on ___end stops. One that fits links. The control
               is janus.x as it was before #501: the same two programs link there. A program on the SGL face that
               runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so.
-Version:      0.4.0
+Version:      0.5.0
 Created:      07-12-2026
 Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
               14-12-2026 (0.4.0: SGL's system area's start from sgl_layout.h, read back three ways, #552)
+              28-12-2026 (0.5.0: the cache-through partition before .bss, #1112)
 Author:       Sebastian Toyos
 
 Why it is built this way (#501): janus.x placed .bss at an explicit address and in no memory region, so ld never
@@ -22,8 +23,9 @@ memory map: high work RAM is 1 MB at 06000000H (third version, 1.2 "SCU Mapping"
   ASSERT on ___end saying so;
 - past_before_501 and uncached_before_501, the control: the same two with janus.x's check taken back (the project
   writes that script from janus.x and stops when the check isn't there once). They must link, and nm must
-  show what the checks are for: past_before_501's ___bss_end past the end, uncached_before_501's ___end past it with
-  its ___bss_end below, so the ASSERT is the only check that sees it.
+  show what the checks are for: past_before_501's ___bss_end past the end, and uncached_before_501's array, at its
+  cache-through address, and its ___end past it: ld checks neither section against a region, so the ASSERT is the
+  only check that sees them.
 
 #533: a program with LIBRARIES sgl has SGL's system area from 060FB800H to 060FFC00H (spec/sgl/system.md, "The
 memory map": TransList at its start, the master's stack below its end), which janus.x's limit doesn't see. libsgl's
@@ -347,14 +349,16 @@ def main():
 			failed = True
 			print(f"FAIL control past_before_501: array {past['_bss_overflow_array']}, ___bss_end {past['___bss_end'][0]:#010x}")
 		unc = symbols["uncached_before_501"]
-		if (unc["_bss_overflow_array"][1] == PAST_SIZE and unc["___bss_end"][0] <= HWRAM_END
-				and unc["___end"][0] > HWRAM_END):
-			print(f"PASS control uncached_before_501: links, ___bss_end {unc['___bss_end'][0]:#010x} in high work RAM "
-				f"and ___end {unc['___end'][0]:#010x} past it")
+		# The array's address is cache-through: its physical one (A31-A29 off), and its end.
+		unc_at, unc_size = unc["_bss_overflow_array"]
+		unc_end = (unc_at & 0x1FFFFFFF) + (unc_size or 0)
+		if unc_size == PAST_SIZE and unc_end > HWRAM_END and unc["___end"][0] > HWRAM_END:
+			print(f"PASS control uncached_before_501: links, its array up to {unc_end:#010x} and ___end "
+				f"{unc['___end'][0]:#010x} past {HWRAM_END:#010x}")
 		else:
 			failed = True
-			print(f"FAIL control uncached_before_501: array {unc['_bss_overflow_array']}, ___bss_end "
-				f"{unc['___bss_end'][0]:#010x}, ___end {unc['___end'][0]:#010x}")
+			print(f"FAIL control uncached_before_501: array {unc['_bss_overflow_array']}, up to {unc_end:#010x}, ___end "
+				f"{unc['___end'][0]:#010x}")
 		# 4. #533: programs on the SGL face, against SGL's system area.
 		if sgl_phase(cmake, configure, out, nm):
 			failed = True
