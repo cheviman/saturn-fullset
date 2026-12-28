@@ -3,9 +3,10 @@
  *    Description:  A file or folder of the disc by its path (#195): through the Joliet tree when the disc has
  *                  one (the names as they were in the build's folder), else through the ISO 9660 primary tree.
  *                  What a look-up read of the disc's folders serves the next ones while the disc is the same.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      26-11-2026
- *    Modified:     21-12-2026 (0.2.0: the root, the last folder and the last sector read are kept, #942)
+ *    Modified:     28-12-2026 (0.3.0: a folder's files in an index in the program's memory, #1115);
+ *                  21-12-2026 (0.2.0: the root, the last folder and the last sector read are kept, #942)
  *    Author:       Sebastian Toyos
  */
 
@@ -83,6 +84,21 @@ static struct {
 	char folder[KEPT_FOLDER_LENGTH]; /* Its path, as it was given */
 	bool joliet;
 } _kept;
+
+/* FNV-1a's, 32 bits */
+#define NAME_HASH_START 0x811C9DC5UL
+#define NAME_HASH_PRIME 0x01000193UL
+/* An entry of the index two names have: the look-up reads the disc (0 is no FAD of a file, the first is 150) */
+#define INDEX_SHARED 0
+
+/* cdfs_index_make()'s, in the program's memory; none while the mark is 0 or isn't the disc's */
+static struct {
+	const cdfs_index_entry_t *entries;
+	uint32_t count;
+	uint32_t mark;
+	uint8_t folder_length;
+	char folder[KEPT_FOLDER_LENGTH];
+} _index;
 
 /* Whether this look-up has read a sector */
 static bool _sector_read;
@@ -270,6 +286,112 @@ _record_matches(const uint8_t *record, const char *component, size_t component_l
 		}
 		return true;
 	}
+}
+
+static uint32_t
+_hash_byte(uint32_t hash, uint32_t byte)
+{
+	return (hash ^ byte) * NAME_HASH_PRIME;
+}
+
+static uint32_t
+_hash_name(const char *name, size_t length)
+{
+	uint32_t hash = NAME_HASH_START;
+
+	for (size_t i = 0; i < length; i++) {
+		hash = _hash_byte(hash, (uint8_t)name[i]);
+	}
+	return hash;
+}
+
+/* The hash of the name a path would find a record by: _record_matches()'s rules, a Joliet name in UTF-8 */
+static uint32_t
+_hash_record(const uint8_t *record, bool joliet)
+{
+	const uint8_t * const id = &record[ISO_DIR_RECORD_ID_OFFSET];
+	const uint32_t id_length = record[ISO_DIR_RECORD_ID_LENGTH_OFFSET];
+	uint32_t hash = NAME_HASH_START;
+
+	if (joliet) {
+		for (uint32_t i = 0; (i + 1) < id_length; i += 2) {
+			const uint32_t c = ((uint32_t)id[i] << 8) | id[i + 1];
+
+			if (c == ';') {
+				break;
+			}
+			if (c < 0x80) {
+				hash = _hash_byte(hash, c);
+			} else if (c < 0x800) {
+				hash = _hash_byte(hash, 0xC0 | (c >> 6));
+				hash = _hash_byte(hash, 0x80 | (c & 0x3F));
+			} else {
+				hash = _hash_byte(hash, 0xE0 | (c >> 12));
+				hash = _hash_byte(hash, 0x80 | ((c >> 6) & 0x3F));
+				hash = _hash_byte(hash, 0x80 | (c & 0x3F));
+			}
+		}
+		return hash;
+	}
+
+	uint32_t length = 0;
+
+	while ((length < id_length) && (id[length] != ';')) {
+		length++;
+	}
+	if ((length > 0) && (id[length - 1] == '.')) {
+		length--;
+	}
+	return _hash_name((const char *)id, length);
+}
+
+/* A path without the "/" and "./" it begins with */
+static const char *
+_path_start(const char *path)
+{
+	while ((path[0] == '/') || ((path[0] == '.') && (path[1] == '/'))) {
+		path++;
+	}
+	return path;
+}
+
+/* A file of the index's folder, without the disc. False, the disc says: it's another folder's, a folder, two names have
+   the same hash, or it isn't there */
+static bool
+_index_find(const char *path, cdfs_path_entry_t *entry)
+{
+	if ((_index.mark == 0) || (__cd_block_disc_mark_any_get() != _index.mark)) {
+		return false;
+	}
+
+	const char *name = _path_start(path);
+
+	if (_index.folder_length != 0) {
+		if ((strncmp(name, _index.folder, _index.folder_length) != 0) || (name[_index.folder_length] != '/')) {
+			return false;
+		}
+		name = _path_start(&name[_index.folder_length]);
+	}
+	if (strchr(name, '/') != NULL) {
+		return false;
+	}
+
+	const uint32_t hash = _hash_name(name, strlen(name));
+
+	for (uint32_t i = 0; i < _index.count; i++) {
+		const cdfs_index_entry_t * const e = &_index.entries[i];
+
+		if (e->name == hash) {
+			if (e->starting_fad == INDEX_SHARED) {
+				return false;
+			}
+			entry->type = CDFS_ENTRY_TYPE_FILE;
+			entry->starting_fad = e->starting_fad;
+			entry->size = e->size;
+			return true;
+		}
+	}
+	return false;
 }
 
 /* The root of the disc's tree, from its volume descriptors, into _kept */
@@ -476,7 +598,7 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 {
 	_sector_read = false;
 
-	const int ret = _path_find(path, entry);
+	const int ret = _index_find(path, entry) ? 0 : _path_find(path, entry);
 
 	/* cd_block_sector_read() leaves the CD block giving 2048-byte sectors, and fs_load() and the others read the file
 	   counting on it: a look-up that read nothing asks for them itself, and so sees a CD block that doesn't answer */
@@ -484,4 +606,84 @@ cdfs_path_find(const char *path, cdfs_path_entry_t *entry)
 		return -EIO;
 	}
 	return ret;
+}
+
+int
+cdfs_index_make(const char *folder, cdfs_index_entry_t *entries, uint32_t capacity)
+{
+	cdfs_path_entry_t found;
+	uint32_t count = 0;
+
+	_index.mark = 0;
+	if (entries == NULL) {
+		return 0;
+	}
+
+	const char * const start = _path_start(folder);
+	size_t length = strlen(start);
+
+	while ((length > 0) && (start[length - 1] == '/')) {
+		length--;
+	}
+	if ((length == 1) && (start[0] == '.')) {
+		length = 0;
+	}
+	if (length > KEPT_FOLDER_LENGTH) {
+		return -ENAMETOOLONG;
+	}
+
+	/* As the overlays' loader and fopen(): the first of them would start the block, and the index would end there. */
+	if (!cd_block_initialized() && (cd_block_init() != 0)) {
+		return -EIO;
+	}
+
+	const int ret = cdfs_path_find(folder, &found);
+
+	if (ret != 0) {
+		return ret;
+	}
+	if (found.type != CDFS_ENTRY_TYPE_DIRECTORY) {
+		return -ENOTDIR;
+	}
+
+	const uint32_t sectors = (found.size + CDFS_SECTOR_SIZE - 1) / CDFS_SECTOR_SIZE;
+
+	for (uint32_t s = 0; s < sectors; s++) {
+		if (_read_sector(FAD2LBA(found.starting_fad) + s) != 0) {
+			return -EIO;
+		}
+		for (uint32_t offset = 0; (offset < CDFS_SECTOR_SIZE) && (_sector.buffer8[offset] != 0);
+		    offset += _sector.buffer8[offset]) {
+			const uint8_t * const record = &_sector.buffer8[offset];
+
+			if ((record[ISO_DIR_RECORD_FLAGS_OFFSET] & ISO_DIR_RECORD_FLAG_DIRECTORY) != 0) {
+				continue;
+			}
+
+			const uint32_t hash = _hash_record(record, _kept.joliet);
+			uint32_t i = 0;
+
+			while ((i < count) && (entries[i].name != hash)) {
+				i++;
+			}
+			if (i < count) {
+				entries[i].starting_fad = INDEX_SHARED;
+				continue;
+			}
+			if (count == capacity) {
+				return -ENOSPC;
+			}
+			entries[count].name = hash;
+			entries[count].starting_fad = LBA2FAD(_read_le32(&record[ISO_DIR_RECORD_EXTENT_OFFSET]));
+			entries[count].size = _read_le32(&record[ISO_DIR_RECORD_DATA_LENGTH_OFFSET]);
+			count++;
+		}
+	}
+
+	(void)memcpy(_index.folder, start, length);
+	_index.folder_length = (uint8_t)length;
+	_index.entries = entries;
+	_index.count = count;
+	_index.mark = __cd_block_disc_mark_any_get();
+	return (int)count;
 }
