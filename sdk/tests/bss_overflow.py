@@ -6,11 +6,12 @@ Description:  A program that runs past high work RAM's end doesn't link (#501): 
               is janus.x as it was before #501: the same two programs link there. A program on the SGL face that
               runs into SGL's system area, 060FB800H, doesn't link either (#533), sgl.x saying so. Nor does one whose
               .bss runs into a stack in high work RAM above it (#1123), janus.x saying which.
-Version:      0.5.0
+Version:      0.5.1
 Created:      07-12-2026
 Modified:     09-12-2026 (0.3.1: the tree's Janus, buildtree.janus_args, #622)
               14-12-2026 (0.4.0: SGL's system area's start from sgl_layout.h, read back three ways, #552)
               28-12-2026 (0.5.0: the stacks in high work RAM, #1123)
+              28-12-2026 (0.5.1: heap_end by its offset in sys_start, not the last word, #1129)
 Author:       Sebastian Toyos
 
 Why it is built this way (#501): janus.x placed .bss at an explicit address and in no memory region, so ld never
@@ -138,15 +139,18 @@ def elf_word(elf, address):
 
 def sgl_layout_reads(nm, elf):
 	"""#552: SGL's system area's start read back from an SGL program three ways: {what: value}, or a string saying
-	what is missing. sys_start's heap_end is its last member (kernel/sys/init.h), so its last word."""
+	what is missing. Where heap_end is in sys_start (kernel/sys/init.h) comes from the program, its
+	bss_overflow_heap_end_offset (#1129)."""
 	symbols = nm_symbols(nm, elf)
-	missing = [n for n in ("___janus_sgl_system_start", "_sys_start", "_TransList") if n not in symbols]
-	if missing or symbols["_sys_start"][1] is None:
-		return f"no {', '.join(missing) or '_sys_start size'} in {Path(elf).name} (nm)"
-	start, size = symbols["_sys_start"]
+	names = ("___janus_sgl_system_start", "_sys_start", "_TransList", "_bss_overflow_heap_end_offset")
+	missing = [n for n in names if n not in symbols]
+	if missing:
+		return f"no {', '.join(missing)} in {Path(elf).name} (nm)"
+	start = symbols["_sys_start"][0]
+	offset = elf_word(elf, symbols["_bss_overflow_heap_end_offset"][0])
 	return {
 		"sgl.x's ___janus_sgl_system_start": symbols["___janus_sgl_system_start"][0],
-		"sys_start's heap_end": elf_word(elf, start + size - 4),
+		"sys_start's heap_end": elf_word(elf, start + offset),
 		"TransList": elf_word(elf, symbols["_TransList"][0]),
 	}
 
