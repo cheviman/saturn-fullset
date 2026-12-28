@@ -49,8 +49,11 @@ static cpu_dual_slave_entry_t volatile _slave_entry __uncached = _default_entry;
 
 /* FTCSR's ICF (SH7604 hardware manual 11.2.5, p. 301): the input capture flag a notification sets */
 #define FTCSR_ICF 0x80
-/* The turns of the slave's wait from one look to the next (#992). A choice: about 0.1 ms, so that a lost notification
- * costs that, and the wait's two reads past the cache are nothing on the bus the master works through */
+/* Its OVF (the same, p. 302): FRC has gone round, every 65536 counts: some 20 ms at _slave_init's divisor of 8 */
+#define FTCSR_OVF 0x02
+/* TIER's OVIE (11.2.4, p. 300): the overflow has its interrupt, whose handler clears OVF */
+#define TIER_OVIE 0x02
+/* The turns from one look to the next (#992) where OVF can't tell the time: about 0.1 ms */
 #define SLAVE_LOOK_TURNS 256
 
 /* What the slave looks at in its wait with no notification: the job system's queue (cpu_job.c). A notification is
@@ -165,6 +168,39 @@ _slave_look_call(void)
     }
 }
 
+/* cpu_dual_notification_wait's loop, with a look now and then (#992). The turns of a wait have to leave every register as
+ * it was: an emulator skips a loop it can prove does nothing, and one with a count in it runs whole, some 300,000
+ * instructions a frame of a slave with no work (#1113). So the look comes with the timer's overflow, and a lost
+ * notification costs up to 20 ms. A program that takes the overflow's interrupt on the slave (cpu_perf_init there) has
+ * its handler clear the flag first: then, and only then, the turns are counted */
+static inline void __always_inline
+_slave_notification_wait(volatile cpu_ioregs_t *cpu_ioregs)
+{
+    while (true) {
+        if ((cpu_ioregs->tier & TIER_OVIE) == 0) {
+            uint8_t flags;
+
+            do {
+                flags = cpu_ioregs->ftcsr;
+            } while ((flags & (FTCSR_ICF | FTCSR_OVF)) == 0);
+
+            if ((flags & FTCSR_ICF) != 0) {
+                return;
+            }
+
+            cpu_ioregs->ftcsr &= ~FTCSR_OVF;
+        } else {
+            for (uint32_t turns = SLAVE_LOOK_TURNS; turns != 0; turns--) {
+                if ((cpu_ioregs->ftcsr & FTCSR_ICF) != 0) {
+                    return;
+                }
+            }
+        }
+
+        _slave_look_call();
+    }
+}
+
 void __noreturn __aligned(16) __used
     __slave_polling_entry(void)
 {
@@ -173,16 +209,7 @@ void __noreturn __aligned(16) __used
     _slave_init();
 
     while (true) {
-        /* cpu_dual_notification_wait's loop, with a look now and then */
-        uint32_t turns = SLAVE_LOOK_TURNS;
-
-        while ((cpu_ioregs->ftcsr & FTCSR_ICF) == 0) {
-            if (--turns == 0) {
-                turns = SLAVE_LOOK_TURNS;
-
-                _slave_look_call();
-            }
-        }
+        _slave_notification_wait(cpu_ioregs);
 
         cpu_ioregs->ftcsr &= ~FTCSR_ICF;
 

@@ -651,6 +651,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- libjanus: the slave's wait for work leaves its registers as they were at every turn, so an emulator that skips waiting
+  loops skips it. Since #992 it counted its turns, and an idle slave cost some 300,000 instructions a frame. A
+  notification that is lost now costs up to 20 ms, one overflow of the slave's timer, and not 0.1 (#1113).
 - libgame2d, `FRAME_SYNC_FIELD`: a background colour that changes each frame goes with its frame. It was written over the
   colour on the screen, two frames early (#1104).
 - **libjanus: the CD block's settings wait for their own flag, and a WAIT is asked again** (cheviman/saturn-fullset#1107).
