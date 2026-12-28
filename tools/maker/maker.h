@@ -1,8 +1,9 @@
 /**
  *    Name:         maker.h
  *    Description:  What the disc maker's own sources share (#1099); a game includes disc_maker.h alone.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: packed files and audio tracks of the player's, #1101)
  *    Author:       Sebastian Toyos
  */
 
@@ -97,6 +98,9 @@ int maker_input_ready(int input, const char *path, const char *folder, char *rea
 /* What the kit's folder is: 'detail' says what is wrong with it, one of another version than the maker's list too.
    Every file it lists has to be there with its size; with 'contents', which reads them all, its CRC-32 too (#1103). */
 maker_state_t maker_programs_state(const char *programs, int contents, char *detail, size_t size);
+/* The name in the kit's audio/ of the player's track that the list calls 'name' ("player audio/<file> <name>"): false
+   when the kit has no such line, or it doesn't fit. */
+int maker_kit_track(const char *programs, const char *name, char *file, size_t size);
 
 /* ---- run.c: the maker started again, for each of the disc's files ---- */
 
@@ -142,10 +146,18 @@ typedef struct maker_option {
 	int file;                           /* the maker_list_inputs[] it is the name of, or -1 */
 } maker_option_t;
 
+/* What a line's file is (player_files.cmake: "packed" and "track" before its options). */
+typedef enum maker_kind {
+	MAKER_FILE = 0,          /* on the disc as it is written */
+	MAKER_PACKED_FILE,       /* packed for fs_load() once written, as the build's COMPRESSED (#1101) */
+	MAKER_TRACK_FILE         /* an audio track's source, the player's (PLAYER_TRACKS, #1101) */
+} maker_kind_t;
+
 typedef struct maker_list_file {
 	const char *name;
 	int option_count;
 	const maker_option_t *options;
+	maker_kind_t kind;
 } maker_list_file_t;
 
 typedef struct maker_list_input {

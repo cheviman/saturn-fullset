@@ -11,9 +11,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.39.1
+# Version:      0.40.0
 # Created:      17-11-2026
-# Modified:     27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -33,7 +33,8 @@
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[ISO9660_FULL_NAMES]              # full ISO 9660 names in the primary volume, not Level 1 (#248)
 #   	[DISC_ORDER <files>...]           # the files the game reads, in the order it reads them (#912)
-#   	[PLAYER_FILES <names>...]         # FILES a player's tool adds, left out of the kit, <name>_kit (#918)
+#   	[PLAYER_FILES <names>...]         # FILES and COMPRESSED a player's tool adds, left out of the kit, <name>_kit (#918)
+#   	[PLAYER_TRACKS <names|numbers>...]    # AUDIO_TRACKS a player's tool adds, left out of the kit (#1101)
 #   	[BUILTIN_ASSETS <file> <symbol>...]   # files linked as they are, between <symbol> and <symbol>_end (#89)
 #   	[LIBRARIES <names>...]            # Janus's optional libraries: tga bcl mic3d fiber menu layer2d codec,
 #   	                                  # meter (#29), task (#570), net (#47), and game2d, which brings layer2d in (#46)
@@ -77,10 +78,12 @@
 #
 # PLAYER_FILES (#918) are for a game whose disc can't ship whole: a port of an arcade game carries none of the ROM's
 # data, so some of its files are made on the player's computer, from the player's own ROM set, by a tool the game
-# ships (its disc maker). They are FILES, named by their names on the disc; the disc needs them as it needs any file,
-# and the target <name>_kit writes the rest of the image step without them, into <name>.kit beside the disc:
+# ships (its disc maker). They are FILES or COMPRESSED, named by their names on the disc; the disc needs them as it needs
+# any file, and the target <name>_kit writes the rest of the image step without them, into <name>.kit beside the disc.
+# PLAYER_TRACKS (#1101) are the AUDIO_TRACKS made of the player's data, each by its file's name or by its track number
+# on the disc (2 on, as the program plays it); PLAYER_FILES or PLAYER_TRACKS make the kit:
 #   cd/          the disc folder without them, IP.BIN in its root, as the disc folder is (#70)
-#   audio/       the AUDIO_TRACKS as they are, NN.raw in the tracks' order
+#   audio/       the AUDIO_TRACKS as they are, NN.raw in the tracks' order, but the player's
 #   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the files'
 #                order (DISC_ORDER), the player's files and the tracks, and each file of the kit with its size and
 #                CRC-32, so one that is missing or cut is named (#1103); tools/disc/satdisc_iso.h says its lines
@@ -1507,7 +1510,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;DISC_ORDER")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;PLAYER_TRACKS;DISC_ORDER")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -1650,21 +1653,6 @@ function(saturn_add_disc name)
 		list(APPEND _files "${_file}")
 		list(APPEND _names "${_fname}")
 	endforeach()
-	# The files a player's tool adds (#918) are FILES by their names in the root, the only files of the disc that come
-	# from outside the build: what the build writes (LWRAM.BIN, the overlays, the packed files) is in the kit.
-	set(_player_files "")
-	foreach(_player IN LISTS arg_PLAYER_FILES)
-		list(FIND _names "${_player}" _at)
-		if(_at EQUAL -1)
-			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_FILES: '${_player}' is not the name of one of FILES, "
-				"which are the files a player's tool adds to the disc's root")
-		endif()
-		list(GET _files ${_at} _player_file)
-		if(_player_file IN_LIST _player_files)
-			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_FILES: '${_player}' twice")
-		endif()
-		list(APPEND _player_files "${_player_file}")
-	endforeach()
 	# DISC_ORDER's files as FILES and COMPRESSED write them, each beside its name in the root (#912).
 	set(_source_files ${_files})
 	set(_source_names ${_names})
@@ -1715,6 +1703,32 @@ function(saturn_add_disc name)
 		list(APPEND _names "${_fname}")
 		list(APPEND _source_files "${_file}")
 		list(APPEND _source_names "${_fname}")
+	endforeach()
+	# The files a player's tool adds (#918) are FILES and COMPRESSED by their names in the root, the only files of the disc
+	# that come from outside the build: what else the build writes (LWRAM.BIN, the overlays) is in the kit. A packed one
+	# the player's tool packs too (#1101), and the kit says which it is.
+	set(_player_files "")
+	set(_player_lines "")
+	foreach(_player IN LISTS arg_PLAYER_FILES)
+		list(FIND _source_names "${_player}" _at)
+		if(_at EQUAL -1)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_FILES: '${_player}' is not the name of one of FILES or "
+				"COMPRESSED, which are the files a player's tool adds to the disc's root")
+		endif()
+		list(GET _source_files ${_at} _player_file)
+		set(_line "player ${_player}")
+		foreach(_compressed IN LISTS arg_COMPRESSED)
+			get_filename_component(_compressed "${_compressed}" NAME)
+			if(_compressed STREQUAL _player)
+				set(_player_file "${_out}/${name}.packed/${_player}")
+				set(_line "player packed/${_player}")
+			endif()
+		endforeach()
+		if(_player_file IN_LIST _player_files)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_FILES: '${_player}' twice")
+		endif()
+		list(APPEND _player_files "${_player_file}")
+		list(APPEND _player_lines "${_line}")
 	endforeach()
 	# The folders (#195): each goes in the root under its own name with everything in it, so a program reads
 	# "<folder>/<path>" as it would on the PC from the folder that holds it. Their files are the copy's
@@ -1795,10 +1809,35 @@ function(saturn_add_disc name)
 		list(APPEND _track_names "${name}-${_n}.bin")
 	endforeach()
 	get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+	# The tracks the player's tool adds (PLAYER_TRACKS, #1101): each as its name or its number on the disc.
+	set(_player_track_numbers "")
+	foreach(_player IN LISTS arg_PLAYER_TRACKS)
+		set(_found "")
+		set(_number 1)
+		foreach(_track IN LISTS arg_AUDIO_TRACKS)
+			math(EXPR _number "${_number} + 1")
+			get_filename_component(_fname "${_track}" NAME)
+			if(_player STREQUAL _number OR _player STREQUAL _fname)
+				list(APPEND _found ${_number})
+			endif()
+		endforeach()
+		list(LENGTH _found _count)
+		if(NOT _count EQUAL 1)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_TRACKS: '${_player}' is not one of AUDIO_TRACKS, by its "
+				"file's name or by its number on the disc (2 on): it names ${_count}")
+		endif()
+		if(_found IN_LIST _player_track_numbers)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_TRACKS: '${_player}' twice")
+		endif()
+		list(APPEND _player_track_numbers ${_found})
+	endforeach()
 	set(_cue_tracks)
 	set(_track_sources)
+	set(_kit_track_sources)
 	set(_kit_track_commands)
 	set(_kit_tracks)
+	set(_player_track_lines)
+	set(_player_track_names)
 	set(_n 1)
 	foreach(_track IN LISTS arg_AUDIO_TRACKS)
 		cmake_path(ABSOLUTE_PATH _track BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _track)
@@ -1819,8 +1858,20 @@ function(saturn_add_disc name)
 		list(APPEND _track_commands COMMAND "${SATURN_SATDISC}" track "${_track}" "${_config_out}/${name}-${_nn}.bin")
 		list(APPEND _cue_tracks "${name}-${_nn}.bin")
 		list(APPEND _track_sources "${_track}")
-		# The kit takes the source as it is, and the maker writes its track (satdisc_track_file, #918).
-		list(APPEND _kit_track_commands COMMAND "${CMAKE_COMMAND}" -E copy "${_track}" "${_kit_dir}/audio/${_nn}.raw")
+		# The kit takes the source as it is, and the maker writes its track (satdisc_track_file, #918). One of the
+		# player's (#1101) it doesn't take: its line gives the name the maker's list knows it by.
+		math(EXPR _number "${_n} + 1")
+		if(_number IN_LIST _player_track_numbers)
+			if(_source_name IN_LIST _player_track_names)
+				message(FATAL_ERROR "saturn_add_disc(${name}): PLAYER_TRACKS: two of the player's tracks are called "
+					"'${_source_name}'")
+			endif()
+			list(APPEND _player_track_names "${_source_name}")
+			list(APPEND _player_track_lines "player audio/${_nn}.raw ${_source_name}")
+		else()
+			list(APPEND _kit_track_commands COMMAND "${CMAKE_COMMAND}" -E copy "${_track}" "${_kit_dir}/audio/${_nn}.raw")
+			list(APPEND _kit_track_sources "${_track}")
+		endif()
 		list(APPEND _kit_tracks "${_nn}.raw")
 		math(EXPR _n "${_n} + 1")
 	endforeach()
@@ -1886,7 +1937,7 @@ function(saturn_add_disc name)
 	# substitutes that variable once, so an '@' or a '$' in a name stays). The template ends the last line itself:
 	# file(CONFIGURE) adds a newline to one that doesn't end in one (CMake 4.2.3, measured: "\n\n" at the end). It
 	# goes last, so a kit with it is whole.
-	if(arg_PLAYER_FILES)
+	if(arg_PLAYER_FILES OR arg_PLAYER_TRACKS)
 		set(_kit_lines "satdisc-kit 2")
 		if(arg_ISO9660_FULL_NAMES)
 			list(APPEND _kit_lines "names full")
@@ -1896,9 +1947,7 @@ function(saturn_add_disc name)
 		foreach(_entry IN LISTS _order)
 			list(APPEND _kit_lines "order ${_entry}")
 		endforeach()
-		foreach(_player IN LISTS arg_PLAYER_FILES)
-			list(APPEND _kit_lines "player ${_player}")
-		endforeach()
+		list(APPEND _kit_lines ${_player_lines} ${_player_track_lines})
 		foreach(_raw IN LISTS _kit_tracks)
 			list(APPEND _kit_lines "track ${_raw}")
 		endforeach()
@@ -1923,7 +1972,7 @@ function(saturn_add_disc name)
 			${_kit_folder_commands}
 			${_kit_track_commands}
 			COMMAND "${SATURN_SATDISC}" kit "${_kit_dir}" "${_kit_image}"
-			DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" ${_kit_files} ${_folder_files} ${_track_sources} "${_kit_image}"
+			DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" ${_kit_files} ${_folder_files} ${_kit_track_sources} "${_kit_image}"
 				"${SATURN_SATDISC}"
 			COMMENT "Disc kit of ${name}, without the player's files"
 			VERBATIM)

@@ -9,3 +9,7 @@ S2.BIN      xor 12 {rom}
 S3.BIN      xor 13 {rom}
 S4.BIN      xor 14 {rom}
 MUSIC.BIN   xor 3 {music}
+# packed for fs_load(), and two audio tracks of the player's (#1101), one of them made of the optional music
+PACKED.BIN  packed join {set}
+SONG.RAW    track xor 7 {rom}
+TUNE.RAW    track xor 6 {music}

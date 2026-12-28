@@ -2,9 +2,9 @@
  *    Name:         input.c
  *    Description:  What the player brings to the disc maker (#1099): where each file is looked for, whether it is the
  *                  one the game asks for, and the files taken out of a .zip.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: every file of the kit checked, #1103)
+ *    Modified:     28-12-2026 (0.3.0: the kit's packed files and tracks of the player's, #1101); 28-12-2026 (0.2.0: every file of the kit checked, #1103)
  *    Author:       Sebastian Toyos
  */
 
@@ -14,8 +14,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The kit's line that names one of the player's files (satdisc_iso.h, "A disc's kit"). */
+/* The kit's line that names one of the player's files, and what it starts with for a packed one and for a track
+   (satdisc_iso.h, "A disc's kit"). */
 #define KIT_PLAYER "player "
+#define KIT_PACKED "packed/"
+#define KIT_AUDIO "audio/"
 #define READ_BLOCK 65536
 
 /* ---- where they are ---- */
@@ -236,12 +239,71 @@ int maker_input_ready(int input, const char *path, const char *folder, char *rea
 
 /* ---- the game's programs ---- */
 
-static int in_list(const char *name)
+/* A "player" line's value taken apart: the file's name as the list has it and what it is, and for a track, its file in
+   audio/ (cut there). False when it is none of the three. */
+static int kit_player(char *value, const char **name, maker_kind_t *kind, const char **track)
+{
+	*track = NULL;
+	*name = value;
+	*kind = MAKER_FILE;
+	if (strncmp(value, KIT_PACKED, sizeof(KIT_PACKED) - 1) == 0)
+	{
+		*name = value + sizeof(KIT_PACKED) - 1;
+		*kind = MAKER_PACKED_FILE;
+	}
+	else if (strncmp(value, KIT_AUDIO, sizeof(KIT_AUDIO) - 1) == 0)
+	{
+		char *const space = strchr(value, ' ');
+
+		if (!space)
+			return 0;
+		*space = '\0';
+		*track = value + sizeof(KIT_AUDIO) - 1;
+		*name = space + 1;
+		*kind = MAKER_TRACK_FILE;
+	}
+	return 1;
+}
+
+static int in_list(const char *name, maker_kind_t kind)
 {
 	for (int file = 0; file < maker_list_file_count; file++)
-		if (strcmp(maker_list_files[file].name, name) == 0)
+		if (maker_list_files[file].kind == kind && strcmp(maker_list_files[file].name, name) == 0)
 			return 1;
 	return 0;
+}
+
+/* The next "player" line of the kit's image.txt, taken apart into the caller's 'line': 1, or 0 at its end. A line that is
+   none of the three kinds gives an empty name, which no list has. */
+static int next_player(FILE *kit, char *line, int size, const char **name, maker_kind_t *kind, const char **track)
+{
+	while (fgets(line, size, kit))
+	{
+		if (strncmp(line, KIT_PLAYER, sizeof(KIT_PLAYER) - 1) != 0)
+			continue;
+		line[strcspn(line, "\r\n")] = '\0';
+		if (!kit_player(line + sizeof(KIT_PLAYER) - 1, name, kind, track))
+			*name = "";
+		return 1;
+	}
+	return 0;
+}
+
+int maker_kit_track(const char *programs, const char *name, char *file, size_t size)
+{
+	char path[MAKER_WORK_PATH_SIZE], line[SATDISC_ERROR_MAX];
+	const char *named, *track;
+	maker_kind_t kind;
+	int found = 0;
+	FILE *kit;
+
+	if (!maker_join(programs, SATDISC_KIT_NAME, path, sizeof(path)) || !(kit = fopen(path, "r")))
+		return 0;
+	while (!found && next_player(kit, line, sizeof(line), &named, &kind, &track))
+		if (kind == MAKER_TRACK_FILE && strcmp(named, name) == 0)
+			found = snprintf(file, size, "%s", track) < (int)size;
+	fclose(kit);
+	return found;
 }
 
 maker_state_t maker_programs_state(const char *programs, int contents, char *detail, size_t size)
@@ -271,14 +333,19 @@ maker_state_t maker_programs_state(const char *programs, int contents, char *det
 	   a file, and only after minutes of work. */
 	if (!maker_join(programs, SATDISC_KIT_NAME, path, sizeof(path)) || !(kit = fopen(path, "r")))
 		return MAKER_WRONG;
-	while (fgets(line, sizeof(line), kit))
 	{
-		if (strncmp(line, KIT_PLAYER, sizeof(KIT_PLAYER) - 1) != 0)
-			continue;
-		line[strcspn(line, "\r\n")] = '\0';
-		players++;
-		if (!in_list(line + sizeof(KIT_PLAYER) - 1))
-			players = maker_list_file_count + 1;
+		const char *name, *track;
+		maker_kind_t kind;
+
+		while (next_player(kit, line, sizeof(line), &name, &kind, &track))
+		{
+			players++;
+			if (!in_list(name, kind))
+			{
+				players = maker_list_file_count + 1;
+				break;
+			}
+		}
 	}
 	fclose(kit);
 	if (players == maker_list_file_count)

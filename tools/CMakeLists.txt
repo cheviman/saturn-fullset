@@ -202,7 +202,7 @@ if(MSVC)
 else()
 	target_compile_options(pack_third_party PRIVATE -w)
 endif()
-add_executable(satpack pack/satpack.c
+add_executable(satpack pack/satpack.c pack/pack_file.c
 	"${BCL_DIR}/lz.c" "${BCL_DIR}/rle.c" "${BCL_DIR}/huffman.c" "${BCL_DIR}/prs.c"
 	"${BCL_DIR}/bcl_lz4.c" "${BCL_DIR}/bcl_lzsa2.c"
 	$<TARGET_OBJECTS:pack_third_party>)
@@ -288,6 +288,12 @@ install(FILES janus/janus_download.cmake DESTINATION share/janus/cmake)
 # maker, #918): the program is one executable on each system, which can't link satdisc (MSVC doesn't take MinGW's
 # objects), so it compiles them in. find_package(Janus COMPONENTS disc) names the folder (SATURN_DISC_SOURCES).
 install(FILES disc/satdisc_iso.c disc/satdisc_iso.h disc/check_disc.py DESTINATION share/janus/disc)
+# The packing of a file for fs_load(), which the disc maker compiles too (pack_file.h, #1101), with libbcl's files and
+# LZ4's. Flat: disc_maker.cmake takes them from here, or from their places in the repository.
+install(FILES pack/pack_file.c pack/pack_file.h "${BCL_DIR}/fs_pack.h" "${BCL_DIR}/bcl.h" "${BCL_DIR}/bcl_lz4.c"
+	"${BCL_DIR}/match_copy.h" "${BCL_DIR}/lz4/lz4.c" "${BCL_DIR}/lz4/lz4.h" third_party/lz4/lz4hc.c third_party/lz4/lz4hc.h
+	DESTINATION share/janus/pack)
+install(FILES third_party/lz4/LICENSE DESTINATION share/janus/pack RENAME LICENSE.lz4)
 # The disc maker itself, sources for a game's own one (#1099): disc_maker_add, which find_package(Janus COMPONENTS disc)
 # gives, and saturn_player_files, which a Saturn build takes too.
 install(FILES

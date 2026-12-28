@@ -2,9 +2,10 @@
 # Description:  A game's disc maker (#1099), the program the player runs to finish the game's disc with files of their
 #               own, for a project built with the PC's compiler. It is one program on each system, so its sources are
 #               compiled into it.
-# Version:      0.1.1
+# Version:      0.2.0
 # Created:      27-12-2026
-# Modified:     28-12-2026 (0.1.1: on Windows the maker takes paths outside the ANSI code page, #1094)
+# Modified:     28-12-2026 (0.2.0: packed files and audio tracks of the player's, with satpack's packing, #1101);
+#               28-12-2026 (0.1.1: on Windows the maker takes paths outside the ANSI code page, #1094)
 # Author:       Sebastian Toyos
 #
 #   find_package(Janus REQUIRED COMPONENTS disc)
@@ -95,6 +96,13 @@ function(_disc_maker_list list root out)
 	foreach(i RANGE ${last})
 		set(entries "")
 		set(count 0)
+		if(line_KIND_${i} STREQUAL "packed")
+			set(kind "MAKER_PACKED_FILE")
+		elseif(line_KIND_${i} STREQUAL "track")
+			set(kind "MAKER_TRACK_FILE")
+		else()
+			set(kind "MAKER_FILE")
+		endif()
 		foreach(word IN LISTS line_OPTIONS_${i})
 			set(file -1)
 			if(word IN_LIST line_FILES_${i})
@@ -110,7 +118,7 @@ function(_disc_maker_list list root out)
 			math(EXPR count "${count} + 1")
 		endforeach()
 		string(APPEND options "static const maker_option_t options_${i}[] = {${entries} };\n")
-		string(APPEND files "\t{ \"${line_NAME_${i}}\", ${count}, options_${i} },\n")
+		string(APPEND files "\t{ \"${line_NAME_${i}}\", ${count}, options_${i}, ${kind} },\n")
 	endforeach()
 	set(inputs "")
 	set(table "")
@@ -150,8 +158,27 @@ function(disc_maker_add target)
 	foreach(source IN ITEMS main.c make_disc.c input.c files.c run.c zip.c inflate.c ../disc/satdisc_iso.c)
 		list(APPEND own "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${source}")
 	endforeach()
-	add_executable(${target} ${arg_SOURCES} "${list_c}" ${own})
-	target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../disc")
+	# The packing of a `packed` file, satpack's own (pack_file.h): in share/janus/pack as installed, or in its places in
+	# the repository.
+	set(pack "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../pack")
+	if(EXISTS "${pack}/lz4hc.c")
+		set(pack_third "${pack}/lz4.c" "${pack}/lz4hc.c" "${pack}/bcl_lz4.c")
+		set(pack_includes "${pack}")
+	else()
+		set(bcl "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../sdk/janus/libbcl")
+		set(lz4hc "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../third_party/lz4")
+		set(pack_third "${bcl}/lz4/lz4.c" "${lz4hc}/lz4hc.c" "${bcl}/bcl_lz4.c")
+		set(pack_includes "${pack}" "${bcl}" "${bcl}/lz4" "${lz4hc}")
+	endif()
+	# (LZ4's and libbcl's files are built with their own warnings, not a game's -Werror)
+	if(MSVC)
+		set_source_files_properties(${pack_third} PROPERTIES COMPILE_OPTIONS "/W0")
+	else()
+		set_source_files_properties(${pack_third} PROPERTIES COMPILE_OPTIONS "-w")
+	endif()
+	add_executable(${target} ${arg_SOURCES} "${list_c}" ${own} "${pack}/pack_file.c" ${pack_third})
+	target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../disc"
+		${pack_includes})
 	target_compile_features(${target} PRIVATE c_std_11)
 	if(MSVC)
 		target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)

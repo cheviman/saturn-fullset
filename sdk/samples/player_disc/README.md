@@ -16,7 +16,8 @@ the ROM is a made-up one that `make_rom.py` writes, so everything can be tried.
 On the computer, a window with a row for each file it asks for, and a button that makes the disc.
 
 On the Saturn, the level of `levels/first.txt` drawn with the ROM's cells, on dark blue: a border, platforms and diamonds.
-They are orange and purple, the original's colours, or green on a disc made without `tower.pal`.
+They are orange and purple, the original's colours, or green on a disc made without `tower.pal`. A tune of 4 seconds made
+of the ROM plays over and over from an audio track.
 
 ## Building and running
 
@@ -44,6 +45,8 @@ To build the same disc here, with the ROM: `-DTOWER_ROM=rom/tower.rom -DTOWER_CO
 | --- | --- |
 | `cdfs_path_find()` | finds a file on the disc, and says when an optional one isn't there |
 | `cd_block_sectors_read()` | reads it whole |
+| `fs_load()` | reads a packed file (`packed` in the list) and unpacks it |
+| `cd_block_cdda_play()` | plays the audio track (`track` in the list) |
 | `plane_layer_set()` | the cells, the map and the colours of the ROM on a VDP2 plane |
 | `notice_stop()` | the screen for a disc that can't be read |
 

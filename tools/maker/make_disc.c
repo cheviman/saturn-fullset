@@ -2,9 +2,9 @@
  *    Name:         make_disc.c
  *    Description:  The disc maker's work (#1099): a game's disc (<disc>.cue and <disc>.iso, and its audio tracks) from
  *                  its kit and what the player brings, for the window and the console alike.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.3.0: disc_maker_run, #1102; 0.2.0: the audio tracks beside the cue, #1116)
+ *    Modified:     28-12-2026 (0.4.0: packed files and audio tracks of the player's, #1101); 28-12-2026 (0.3.0: disc_maker_run, #1102; 0.2.0: the audio tracks beside the cue, #1116)
  *    Author:       Sebastian Toyos
  *
  *    From OutRunners Saturn's maker (ports/saturn/maker/make_disc.c), whose author gives it here under this
@@ -14,7 +14,8 @@
  *    - the game's programs: the build's kit (PLAYER_FILES, #918), the folder beside this program, with nothing of the
  *      player's in it;
  *    - the disc's files that come from the player's, one for each line of the game's list (disc_maker.cmake), each
- *      written by the game's own function in a process of its own, as the build writes them;
+ *      written by the game's own function in a process of its own, as the build writes them; a packed one is then packed
+ *      as the build packs it (pack_file.h), and an audio track goes with the kit's (#1101);
  *    - the image of that folder and its cue, by Janus's own builder (satdisc_iso.c).
  *    It works in the folder <disc>.making beside the disc's, which goes at the end, and the disc's folder gets its files
  *    once they are whole: what can be known before the work is looked at first, and a run that fails or is cut leaves the
@@ -22,6 +23,7 @@
  */
 
 #include "maker.h"
+#include "pack_file.h"
 #include "satdisc_iso.h"
 
 #include <stdlib.h>
@@ -35,7 +37,9 @@
 #define PROJECT_TREE "list"       /* the project's files the list's options name */
 #define BEFORE_TREE "before"      /* the old disc's audio tracks while the new ones take their place */
 #define RUNS_TREE "runs"          /* what the runs prepare asks for print */
+#define AUDIO_TREE "audio"        /* the audio tracks' sources, the kit's and the player's */
 #define KIT_TREE "cd"             /* the kit's disc folder (satdisc_iso.h, "A disc's kit") */
+#define KIT_AUDIO_TREE "audio"    /* and its audio's */
 #define MEGABYTE (1024ull * 1024ull)
 /* A write that fails with less than this part of the room asked for left, failed for the room. */
 #define ROOM_LEFT_PART 4
@@ -54,7 +58,7 @@ typedef struct making
 	void *context;
 	maker_outcome_t *outcome;
 	const char *self;                             /* this program, which the runs start again */
-	char work[MAKER_WORK_PATH_SIZE], tree[MAKER_WORK_PATH_SIZE];
+	char work[MAKER_WORK_PATH_SIZE], tree[MAKER_WORK_PATH_SIZE], audio[MAKER_WORK_PATH_SIZE];
 	char ready[DISC_MAKER_INPUTS_MAX][MAKER_WORK_PATH_SIZE];
 	const char *paths[DISC_MAKER_INPUTS_MAX];     /* NULL for an optional one that isn't there */
 	/* the runs, one for each of the list's files that are made */
@@ -295,13 +299,72 @@ static void tell_writing(const making_t *making)
 	tell(making, step, making->done, making->run_count);
 }
 
-/* A run ended: its file goes into the disc's folder. False when it isn't written, which stops the others */
+/* The file a run wrote, packed as saturn_add_disc packs a COMPRESSED one (#1101), in the disc's folder. NULL, or what is
+   wrong with it */
+static const char *pack_into(const char *written, const char *in_tree)
+{
+	const unsigned long long size = maker_file_size(written);
+	uint8_t *data, *packed;
+	size_t packed_size;
+	const char *wrong;
+	FILE *file;
+
+	if (size == 0)
+		return "it is empty";
+	if (size > SATPACK_INPUT_MAX)
+		return "it is too large to be packed";
+	if (!(data = malloc((size_t)size)))
+		return "there is no memory left";
+	if (!(file = fopen(written, "rb")) || fread(data, 1, (size_t)size, file) != size)
+	{
+		if (file)
+			fclose(file);
+		free(data);
+		return "it can't be read back";
+	}
+	fclose(file);
+	wrong = satpack_file(data, (size_t)size, &packed, &packed_size);
+	free(data);
+	if (!wrong && !maker_write_bytes(in_tree, packed, packed_size))
+		wrong = "the output folder can't be written";
+	free(packed);
+	return wrong;
+}
+
+/* What becomes of the file a run wrote: into the disc's folder, packed or as it is, or for a track, beside the kit's
+   audio under the name the kit gives it. False with what failed */
+static int place(making_t *making, const maker_list_file_t *file, const char *written)
+{
+	char to[MAKER_WORK_PATH_SIZE], name[MAKER_WORK_PATH_SIZE];
+	const char *wrong;
+
+	if (file->kind == MAKER_TRACK_FILE)
+	{
+		if (!maker_kit_track(making->inputs->programs, file->name, name, sizeof(name))
+			|| !maker_join(making->audio, name, to, sizeof(to)))
+			return failed(making->outcome, "The game's programs have no place for a track", file->name, NULL);
+	}
+	else if (!maker_join(making->tree, file->name, to, sizeof(to)))
+		return failed(making->outcome, "The output folder's path is too long", making->inputs->out, ADVICE_FOLDER);
+	if (file->kind == MAKER_PACKED_FILE)
+	{
+		if ((wrong = pack_into(written, to)) != NULL)
+		{
+			snprintf(name, sizeof(name), "%.100s can't be packed", file->name);
+			return write_failed(making, name, wrong, NULL);
+		}
+		return 1;
+	}
+	return maker_replace(written, to) || write_failed(making, "The output folder can't be written", file->name, ADVICE_FOLDER);
+}
+
+/* A run ended: its file goes to its place. False when it isn't written, which stops the others */
 static int run_ended(void *context, int index)
 {
 	making_t *const making = context;
 	const maker_run_t *const run = &making->runs[index];
 	const char *const name = maker_list_files[making->file_of[index]].name;
-	char written[MAKER_WORK_PATH_SIZE], in_tree[MAKER_WORK_PATH_SIZE], last[512];
+	char written[MAKER_WORK_PATH_SIZE], last[512];
 	int argument = 0;
 
 	while (run->arguments[argument + 1])
@@ -322,8 +385,8 @@ static int run_ended(void *context, int index)
 		run_words(run, last, sizeof(last));
 		return write_failed(making, what, last, NULL);
 	}
-	if (!maker_join(making->tree, name, in_tree, sizeof(in_tree)) || !maker_replace(written, in_tree))
-		return write_failed(making, "The output folder can't be written", name, ADVICE_FOLDER);
+	if (!place(making, &maker_list_files[making->file_of[index]], written))
+		return 0;
 	tell_writing(making);
 	return 1;
 }
@@ -372,7 +435,7 @@ static const char *asked_run(making_t *making, maker_run_t *run, const char *con
 	int index, int *skipped)
 {
 	maker_option_t *given;
-	maker_list_file_t file = { "prepare", 0, NULL };
+	maker_list_file_t file = { "prepare", 0, NULL, MAKER_FILE };
 	char name[MAKER_WORK_PATH_SIZE];
 	int good;
 
@@ -516,6 +579,7 @@ static int inputs_usable(making_t *making)
 static int image(making_t *making)
 {
 	static char kit[MAKER_WORK_PATH_SIZE * 3], tree[MAKER_WORK_PATH_SIZE * 3], work[MAKER_WORK_PATH_SIZE * 3];
+	static char audio[MAKER_WORK_PATH_SIZE * 3];
 	char error[SATDISC_ERROR_MAX];
 	const char **without = calloc((size_t)maker_list_file_count + 1, sizeof(*without));
 	int count = 0, good;
@@ -527,13 +591,14 @@ static int image(making_t *making)
 		if (left_out(making, &maker_list_files[file]))
 			without[count++] = maker_list_files[file].name;
 	if (!maker_utf8_path(making->inputs->programs, kit, sizeof(kit)) || !maker_utf8_path(making->tree, tree, sizeof(tree))
-		|| !maker_utf8_path(making->work, work, sizeof(work)))
+		|| !maker_utf8_path(making->work, work, sizeof(work)) || !maker_utf8_path(making->audio, audio, sizeof(audio)))
 	{
 		free((void *)without);
 		return failed(making->outcome, "The disc's image can't be written", "a path the system can't name", ADVICE_NAME);
 	}
 	good = satdisc_iso_date(time(NULL), &date, error, sizeof(error)) == 0
-		&& satdisc_kit_image_without(kit, tree, date, work, disc_maker_game.disc, without, count, error, sizeof(error)) == 0;
+		&& satdisc_kit_image_player(kit, tree, audio, date, work, disc_maker_game.disc, without, count, error,
+			sizeof(error)) == 0;
 	free((void *)without);
 	return good || write_failed(making, "The disc's image can't be written", error, NULL);
 }
@@ -657,6 +722,14 @@ static int make(making_t *making, const char *folder)
 		return failed(making->outcome, "The path of the game's programs is too long", making->inputs->programs, NULL);
 	if (!maker_copy_tree(path, making->tree, problem_path, sizeof(problem_path)))
 		return write_failed(making, "The game's programs can't be copied", problem_path, NULL);
+	/* the audio's sources in a folder of their own, where the player's tracks join the kit's; a kit whose tracks are all
+	   the player's may come with none (a .zip holds no empty folder) */
+	if (!maker_join(making->inputs->programs, KIT_AUDIO_TREE, path, sizeof(path)))
+		return failed(making->outcome, "The path of the game's programs is too long", making->inputs->programs, NULL);
+	if (!maker_make_folder(making->audio))
+		return write_failed(making, "The output folder can't be written", making->work, ADVICE_FOLDER);
+	if (maker_folder_exists(path) && !maker_copy_tree(path, making->audio, problem_path, sizeof(problem_path)))
+		return write_failed(making, "The game's programs can't be copied", problem_path, NULL);
 	if (!write_files(making))
 		return 0;
 
@@ -702,6 +775,7 @@ int maker_make_disc(const maker_inputs_t *inputs, FILE *log, maker_step_t step, 
 	if (!maker_join(inputs->out, disc_maker_game.disc, folder, sizeof(folder))
 		|| snprintf(making.work, sizeof(making.work), "%s" WORK_SUFFIX, folder) >= (int)sizeof(making.work)
 		|| !maker_join(making.work, DISC_TREE, making.tree, sizeof(making.tree))
+		|| !maker_join(making.work, AUDIO_TREE, making.audio, sizeof(making.audio))
 		|| snprintf(iso, sizeof(iso), "%s/%s.iso", folder, disc_maker_game.disc) >= (int)sizeof(iso)
 		|| snprintf(cue, sizeof(cue), "%s/%s.cue", folder, disc_maker_game.disc) >= (int)sizeof(cue))
 		return failed(outcome, "The output folder's path is too long", inputs->out, ADVICE_FOLDER);

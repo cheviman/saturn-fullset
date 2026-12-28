@@ -5,16 +5,17 @@
  *                  Encoders: libbcl's four from sdk/janus/tools/bcl (Marcus Geelnard's RLE, LZ77, Huffman, zlib
  *                  licence; fuzziqer's PRS, no licence written), LZ4 1.10.0's HC compressor (BSD-2-Clause,
  *                  tools/third_party/lz4), LZSA 1.4.1's compressor (zlib, tools/third_party/lzsa).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      29-11-2026
- *    Modified:     21-12-2026 (0.3.0: satpack overlay, an overlay's file, #905); 29-11-2026
+ *    Modified:     28-12-2026 (0.4.0: satpack file's packing in pack_file.c, which the disc maker compiles too, #1101);
+ *                  21-12-2026 (0.3.0: satpack overlay, an overlay's file, #905); 29-11-2026
  *    Author:       Sebastian Toyos
  *
  *    Usage: satpack <format> <input> <output>
  *           <format> is one of: rle, lz77, huffman, prs, lz4, lzsa2: the stream alone.
  *           satpack file <input> <output>
  *           the packed file fs_load() reads (#34): fs_pack.h's header, then the stream in FS_PACK_FORMAT, the one
- *           format fs_pack.h names; what saturn_add_disc's COMPRESSED runs.
+ *           format fs_pack.h names; what saturn_add_disc's COMPRESSED runs (pack_file.c).
  *           satpack overlay <image> <build-id note> <output>
  *           an overlay's file, which overlay_load() reads (#905): the overlay's section from the program's link,
  *           its header's size, build id and CRC written in (overlay_file.h); what saturn.cmake's overlays run.
@@ -35,10 +36,11 @@
 #include "lz4hc.h"
 #include "lib.h"
 #include "overlay_file.h"
+#include "pack_file.h"
 
 // The largest input this tool takes: 16 MiB. A Saturn disc's data tracks and the VRAM a game fills are far below
 // this; a bigger file is a mistake in the arguments.
-#define MAX_INPUT_SIZE (16 * 1024 * 1024)
+#define MAX_INPUT_SIZE SATPACK_INPUT_MAX
 // The extra bytes on the output buffer beyond in_size * 2: PRS writes a control bit for every literal byte (9/8 of
 // the input) and LZ4_compressBound is in_size + in_size / 255 + 16, both within it. //? RLE, LZ77 and Huffman give
 // no bound in their files (bcl_encode.h); an encoder past it would write past out, and none takes its size.
@@ -55,13 +57,12 @@
 typedef size_t (*EncodeFunc)(uint8_t *in, size_t in_size, uint8_t *out, size_t out_capacity);
 typedef int (*DecodeFunc)(uint8_t *stream, size_t stream_size, uint8_t *out, size_t out_size);
 
-// The formats this tool writes: their name, their host encoder and the SDK's decoder, and their FS_PACK_FORMAT_
-// value when a packed file may hold them (0 when not: their decoders take no output size, fs_pack.h).
+// The formats `satpack <format>` writes, the stream alone: their name, their host encoder and the SDK's decoder. A
+// packed file (`satpack file`) is pack_file.c's, in fs_pack.h's FS_PACK_FORMAT.
 typedef struct {
 	const char *name;
 	EncodeFunc encode;
 	DecodeFunc decode;
-	uint8_t pack_format;
 } Format;
 
 // The encoders.
@@ -170,35 +171,15 @@ decode_lzsa2(uint8_t *stream, size_t stream_size, uint8_t *out, size_t out_size)
 }
 
 static const Format FORMATS[] = {
-	{ "rle", encode_rle, decode_rle, 0 },
-	{ "lz77", encode_lz77, decode_lz77, 0 },
-	{ "huffman", encode_huffman, decode_huffman, 0 },
-	{ "prs", encode_prs, decode_prs, 0 },
-	{ "lz4", encode_lz4, decode_lz4, FS_PACK_FORMAT_LZ4 },
-	{ "lzsa2", encode_lzsa2, decode_lzsa2, FS_PACK_FORMAT_LZSA2 },
+	{ "rle", encode_rle, decode_rle },
+	{ "lz77", encode_lz77, decode_lz77 },
+	{ "huffman", encode_huffman, decode_huffman },
+	{ "prs", encode_prs, decode_prs },
+	{ "lz4", encode_lz4, decode_lz4 },
+	{ "lzsa2", encode_lzsa2, decode_lzsa2 },
 };
 
-// The packed file's stream CRC (fs_pack.h): Janus's crc_calculate (libc/crc/crc.c, pycrc's table of the
-// polynomial 0x07, initial 0, not reflected, no final XOR), bit by bit. Not that file compiled here: its crc.h
-// takes <sys/cdefs.h>, which MSVC has not. fs_load() checks it with crc_calculate on every file it loads, so the
-// fs_load test's corpus is where the two are seen to agree.
-#define CRC8_POLYNOMIAL 0x07
-
-static uint8_t
-crc8(const uint8_t *buffer, size_t size)
-{
-	uint8_t crc = 0;
-
-	for (size_t i = 0; i < size; i++) {
-		crc ^= buffer[i];
-		for (int bit = 0; bit < 8; bit++) {
-			crc = (uint8_t)((crc & 0x80) ? ((crc << 1) ^ CRC8_POLYNOMIAL) : (crc << 1));
-		}
-	}
-	return crc;
-}
-
-// A big-endian word into a packed file's header, byte by byte.
+// A big-endian word into an overlay's header, byte by byte.
 static void
 word_put(uint8_t *p, uint32_t value)
 {
@@ -314,7 +295,7 @@ overlay_main(const char *image_path, const char *note_path, const char *output_p
 	}
 
 	// MAX_INPUT_SIZE keeps the size in its 32-bit word.
-	image[OVERLAY_FILE_OFFSET_CRC] = crc8(&image[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE);
+	image[OVERLAY_FILE_OFFSET_CRC] = satpack_crc8(&image[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE);
 	word_put(&image[OVERLAY_FILE_OFFSET_SIZE], (uint32_t)size);
 	memcpy(&image[OVERLAY_FILE_OFFSET_BUILD_ID], &note[OVERLAY_FILE_NOTE_ID_OFFSET], OVERLAY_FILE_BUILD_ID_SIZE);
 
@@ -331,6 +312,32 @@ overlay_main(const char *image_path, const char *note_path, const char *output_p
 	return 0;
 }
 
+// satpack file: pack_file.c's packed file, written.
+static int
+file_main(const char *input_path, const char *output_path)
+{
+	size_t size, packed_size;
+	uint8_t *in = read_file(input_path, &size);
+	uint8_t *packed;
+	const char *const wrong = satpack_file(in, size, &packed, &packed_size);
+
+	if (wrong) {
+		die(input_path, wrong);
+	}
+
+	FILE *of = fopen(output_path, "wb");
+	if (!of) {
+		die(output_path, "cannot write");
+	}
+	if ((fwrite(packed, 1, packed_size, of) != packed_size) || (fclose(of) != 0)) {
+		die(output_path, "cannot write");
+	}
+
+	free(in);
+	free(packed);
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -344,11 +351,12 @@ main(int argc, char **argv)
 	const char *input_path = argv[2];
 	const char *output_path = argv[3];
 
-	// "file": the format FS_PACK_FORMAT names, behind its header.
-	const int packed = (strcmp(format_name, "file") == 0);
+	if (strcmp(format_name, "file") == 0) {
+		return file_main(input_path, output_path);
+	}
 	const Format *format = NULL;
 	for (size_t i = 0; i < sizeof(FORMATS) / sizeof(FORMATS[0]); i++) {
-		if (packed ? (FORMATS[i].pack_format == FS_PACK_FORMAT) : (strcmp(FORMATS[i].name, format_name) == 0)) {
+		if (strcmp(FORMATS[i].name, format_name) == 0) {
 			format = &FORMATS[i];
 			break;
 		}
@@ -426,17 +434,6 @@ main(int argc, char **argv)
 		exit(1);
 	}
 
-	// The packed file's header (fs_pack.h); MAX_INPUT_SIZE keeps both sizes in its 32-bit words.
-	uint8_t header[FS_PACK_HEADER_SIZE] = { 0 };
-	header[FS_PACK_OFFSET_MAGIC + 0] = FS_PACK_MAGIC_0;
-	header[FS_PACK_OFFSET_MAGIC + 1] = FS_PACK_MAGIC_1;
-	header[FS_PACK_OFFSET_MAGIC + 2] = FS_PACK_MAGIC_2;
-	header[FS_PACK_OFFSET_VERSION] = FS_PACK_VERSION;
-	header[FS_PACK_OFFSET_FORMAT] = format->pack_format;
-	header[FS_PACK_OFFSET_CRC] = crc8(out, stream_size);
-	word_put(&header[FS_PACK_OFFSET_SIZE], (uint32_t)in_size);
-	word_put(&header[FS_PACK_OFFSET_STREAM_SIZE], (uint32_t)stream_size);
-
 	FILE *of = fopen(output_path, "wb");
 	if (!of) {
 		free(in);
@@ -444,8 +441,7 @@ main(int argc, char **argv)
 		free(check);
 		die(output_path, "cannot write");
 	}
-	if ((packed && fwrite(header, 1, sizeof(header), of) != sizeof(header)) ||
-	    fwrite(out, 1, stream_size, of) != stream_size) {
+	if (fwrite(out, 1, stream_size, of) != stream_size) {
 		fclose(of);
 		free(in);
 		free(out);
