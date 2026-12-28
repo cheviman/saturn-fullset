@@ -345,7 +345,7 @@ install(FILES
 # finds them the same way in both (#106).
 # The disc that measures a model (#1048), found the same way.
 install(DIRECTORY cost/ DESTINATION share/janus/cost)
-install(FILES sound/vectors.sx sound/driver.c sound/slot.h DESTINATION share/janus/sound)
+install(FILES sound/vectors.sx sound/driver.c sound/slot.h sound/ring.h DESTINATION share/janus/sound)
 # The PC's side of a game's logic (#27): its own files, and what it takes of Janus, laid out as in the repository, since
 # the sources include each other's internal headers by their place. Its headers are these and not the installed
 # Janus's: there every chip's are, and a game that writes a register would build and stop only when it runs.

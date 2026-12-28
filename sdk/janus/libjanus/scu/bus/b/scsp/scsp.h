@@ -307,10 +307,11 @@ int32_t scsp_sound_sample_write(const scsp_sound_sample_t *sample, uint32_t offs
  * many as the slots it will play the sample on at once.
  *
  * Each slot that streams is 68000 time: the driver refills each ring behind its slot. Measured on the native emulator
- * (tests/sound_rings, #1130), 8 and 16 bits the same, from the slot entering a block to the other one being written:
- * 34 ms with one stream; 82 ms with three that enter theirs together, of the 93 ms a block lasts at 44.1 kHz. Three at
- * 88.2 kHz don't arrive, and the slots play what their rings held before; one at 88.2 kHz does. So keep the rates of
- * the long samples that sound at once to about three of 44.1 kHz between them. //? The console isn't measured. */
+ * (tests/sound_rings, #1130, #1136), from the slot entering a block to the other one being written: 15 ms (8 bits) and
+ * 17 ms (16 bits) with one stream; 25 and 31 ms with three that enter theirs together. A block lasts 93 ms at 44.1 kHz,
+ * 46 at 88.2 and 23 at 176.4. Three at 88.2 kHz arrive, and one at 176.4 does; three at 176.4 kHz don't, and the slots
+ * play what their rings held before. So keep the rates of the long samples that sound at once to about three of 88.2
+ * kHz between them. //? The console isn't measured. */
 /// @brief Takes one more ring for a sample longer than SCSP_SOUND_SAMPLES_MAX, so it plays on one more slot.
 /// @chip SCSP, sound RAM (SOUND_RAM)
 /// @param other Where the sample with its new ring is written: the same data, address, length and width.

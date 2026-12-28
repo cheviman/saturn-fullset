@@ -5,9 +5,9 @@
  *                  in the mailbox (scsp/sound.h) until the power is cut, keeps the rings of the long samples
  *                  it streams filled (#175), clears what the slots have played of the rings the SH-2 feeds (#17),
  *                  and plays a song's key ons and offs on the SCSP's timer A (#107).
- *    Version:      0.11.0
+ *    Version:      0.11.1
  *    Created:      23-11-2026
- *    Modified:     26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
+ *    Modified:     28-12-2026 (0.11.1: the streams' copy by longs, unrolled, #1136); 26-12-2026 (0.11.0: HOLD, HOLD_STREAM and START, #1064); 25-12-2026 (0.10.0: SEND, #1019); 24-12-2026 (0.9.0: a song's LOOP and ONCE events, #707; 0.8.0: CHANGE, #999); 23-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -15,6 +15,7 @@
 #include <stdbool.h>
 
 #include "slot.h"
+#include "ring.h"
 #include <scsp/sound.h>
 #include <scsp/song.h>
 
@@ -45,26 +46,6 @@ static uint16_t direct[SCSP_SLOT_COUNT];
  * longs (a sample's length, its loop start, the ring's address) come in two words the same way. */
 #define SA_HI_SHIFT		16
 #define SA_LO_MASK		0xFFFF
-
-/* A stream (#175): a sample longer than a slot reaches (LSA and LEA are 16-bit counts from SA, p. 37), played
- * through its ring (scsp/sound.h). The slot loops over the ring with SA, LSA and LEA fixed, and the driver copies the
- * sample into the block of the ring the slot has left, so nothing of the slot changes while it plays. */
-typedef struct stream {
-	uint32_t source;	/* the sample's byte address in sound RAM */
-	uint32_t length;	/* in samples */
-	uint32_t loop_start;	/* in samples, with loop */
-	uint32_t next;		/* the next of the sample's samples to copy into the ring */
-	uint32_t ring;		/* the ring's byte address in sound RAM */
-	uint16_t active;
-	uint16_t pcm8b;
-	uint16_t loop;
-	uint16_t block;		/* the ring's block (0 or 1) the slot was in at the last look */
-	uint16_t fill;		/* the block being refilled, or FILL_NONE */
-	uint16_t filled;	/* samples of it written so far */
-	uint16_t silent;	/* the refill began past a one-pass sample's end: all of it is silence */
-	uint16_t zeros;		/* block fills in a row that were all past a one-pass sample's end */
-	uint16_t ca_new;	/* CA has given 0 since the key on: what it gives now is this play's (#403) */
-} stream_t;
 
 static stream_t streams[SCSP_SLOT_COUNT];
 
@@ -255,64 +236,6 @@ ca_is_new(uint16_t *ca_new, uint16_t ca)
 		*ca_new = 1;
 	return *ca_new != 0;
 #endif
-}
-
-/* Copy count of the sample's samples into the ring from the ring's sample first, the sample going on where the last
- * copy left it. With the loop, the sample's last sample is the loop's first again (scsp.h), so the copy goes back
- * to the loop start when it reaches the last one: what the slot plays is the sample's samples to the last but one,
- * then the loop's over and over, as a slot's own loop plays them (LEA the same point as LSA, p. 38). Without it,
- * silence after the sample's end. True when the one pass was already over before the call: all of it silence.
- *
- * It copies in runs, each as far as the sample's end or loop point, with nothing but the copy in the loop: GCC makes
- * it a move and a dbra a sample. Measured on #175's test (the native's 68000): a copy that tested the end at every
- * sample kept up with one stream but not with two (0.75 and 0.625 at once), whose slots read the last lap's samples
- * where the refill hadn't reached yet. */
-static bool
-stream_copy(stream_t *s, uint16_t first, uint16_t count)
-{
-	const bool silence_start = (!s->loop && s->next == s->length);
-	/* Where a run stops: the last sample with the loop (the copy goes back to the loop start there), the end
-	 * without it. */
-	const uint32_t stop = s->loop ? s->length - 1 : s->length;
-
-	while (count != 0) {
-		if (s->next == stop) {
-			if (!s->loop)
-				break;
-			s->next = s->loop_start;
-		}
-		uint32_t run = stop - s->next;
-		if (run > count)
-			run = count;
-		const uint16_t n = (uint16_t)run;
-
-		if (s->pcm8b) {
-			volatile uint8_t *d = (volatile uint8_t *)(uintptr_t)s->ring + first;
-			const volatile uint8_t *f = (const volatile uint8_t *)(uintptr_t)s->source + s->next;
-			for (uint16_t i = n; i != 0; i--)
-				*d++ = *f++;
-		} else {
-			volatile uint16_t *d = (volatile uint16_t *)(uintptr_t)s->ring + first;
-			const volatile uint16_t *f = (const volatile uint16_t *)(uintptr_t)s->source + s->next;
-			for (uint16_t i = n; i != 0; i--)
-				*d++ = *f++;
-		}
-		first += n;
-		count -= n;
-		s->next += n;
-	}
-
-	/* Past a one-pass sample's end: silence for the rest. */
-	if (s->pcm8b) {
-		volatile uint8_t *d = (volatile uint8_t *)(uintptr_t)s->ring + first;
-		for (uint16_t i = count; i != 0; i--)
-			*d++ = 0;
-	} else {
-		volatile uint16_t *d = (volatile uint16_t *)(uintptr_t)s->ring + first;
-		for (uint16_t i = count; i != 0; i--)
-			*d++ = 0;
-	}
-	return silence_start;
 }
 
 /* One step of the refill of the block s->fill: up to STREAM_STEP more of the sample's samples into it. Once the block
