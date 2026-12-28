@@ -56,25 +56,28 @@ __BEGIN_ASM
 static inline bool __always_inline
 cpu_sync_mutex(cpu_sync_lock_t b)
 {
-        __register uint8_t *bios_address;
-        bios_address = (uint8_t *)HWRAM_UNCACHED(0x00000B00);
+        /* The lock's address is C's to work out, and the asm takes it whole in one
+         * register. An add inside the asm changed an operand of its own, and tas.b
+         * could be given another register: the index, taken as an address (#1121). */
+        volatile uint8_t * const lock =
+            (volatile uint8_t *)HWRAM_UNCACHED(0x00000B00 + b);
 
         __register uint32_t result;
-        result = 0;
 
-        /* Currently using cpu_sync_mutex() to compare the value results in
-         * extra instructions being emitted. Because TAS.B sets the T bit in SR,
-         * there shouldn't be a need for the MOVT instruction */
-
-        __declare_asm("\tadd %[b], %[bios_address]\n"
-                      "\ttas.b @%[out]\n"
+        /* TAS.B sets T when the byte was zero and sets its bit 7, with the bus held
+         * between the read and the write. "memory": what the lock guards is not to
+         * be read or written before it is taken.
+         *
+         * Comparing cpu_sync_mutex()'s value costs extra instructions: T already
+         * says it, without the MOVT. */
+        __declare_asm("\ttas.b @%[lock]\n"
                       "\tmovt %[result]"
             /* Output */
-            : [out] "=r" (bios_address),
-              [result] "=r" (result)
+            : [result] "=r" (result)
             /* Input */
-            : [bios_address] "r" (bios_address),
-              [b] "r" (b));
+            : [lock] "r" (lock)
+            /* Clobbers */
+            : "t", "memory");
 
         return result;
 }
@@ -116,18 +119,19 @@ __BEGIN_ASM
 static inline void __always_inline
 cpu_sync_spinlock(cpu_sync_lock_t b)
 {
-        __register uint8_t *bios_address;
-        bios_address = (uint8_t *)HWRAM_UNCACHED(0x00000B00);
+        volatile uint8_t * const lock =
+            (volatile uint8_t *)HWRAM_UNCACHED(0x00000B00 + b);
 
-        __declare_asm("\tadd %[b], %[bios_address]\n"
-                      "1:\n"
-                      "\ttas.b @%[out]\n"
+        /* As in cpu_sync_mutex() */
+        __declare_asm("1:\n"
+                      "\ttas.b @%[lock]\n"
                       "\tbf 1b"
             /* Output */
-            : [out] "=r" (bios_address)
+            :
             /* Input */
-            : [bios_address] "0" (bios_address),
-              [b] "r" (b));
+            : [lock] "r" (lock)
+            /* Clobbers */
+            : "t", "memory");
 }
 __END_ASM
 

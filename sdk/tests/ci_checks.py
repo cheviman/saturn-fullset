@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.10.4
+Version:      0.10.5
 Created:      13-12-2026
-Modified:     28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
+Modified:     28-12-2026 (0.10.5: cpu_sync_mutex.py, #1121);
+              28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
               28-12-2026 (0.10.3: cd_first_read.py, cpu_dual_restart.py, dbgio_blank.py and program_file.py with its
               control, #1111, #1089, #1110, #1112);
               28-12-2026 (0.10.2: cd_index.py, #1115);
@@ -304,6 +305,8 @@ def checks(args):
 		Check("cd_first_read (#1111)", [PY, "sdk/tests/cd_first_read.py", f"{B}/sdk/tests/cd_first_read"] + emu,
 			needs_bios=True),
 		Check("cpu_dual_restart (#1089)", [PY, "sdk/tests/cpu_dual_restart.py", f"{B}/sdk/tests/cpu_dual_restart"] + emu,
+			needs_bios=True),
+		Check("cpu_sync_mutex (#1121)", [PY, "sdk/tests/cpu_sync_mutex.py", f"{B}/sdk/tests/cpu_sync_mutex"] + emu,
 			needs_bios=True),
 		Check("dbgio_blank (#1110)", [PY, "sdk/tests/dbgio_blank.py", f"{B}/sdk/tests/dbgio_blank"] + emu,
 			needs_bios=True),
