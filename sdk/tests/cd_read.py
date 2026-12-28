@@ -3,9 +3,10 @@
     Name:         cd_read.py
     Description:  The background read test's script (#682): writes the files the discs read, builds
                   sdk/tests/cd_read's discs, runs them on the emulator and checks their records.
-    Version:      0.5.1
+    Version:      0.6.0
     Created:      10-12-2026
-    Modified:     23-12-2026 (0.5.1: no sector under way at a V blank in bg and work, #982);
+    Modified:     28-12-2026 (0.6.0: the disc video, reads into the VDPs' memories, #1120);
+                  23-12-2026 (0.5.1: no sector under way at a V blank in bg and work, #982);
                   21-12-2026 (0.5.0: the disc order, a read that goes before another, #943);
                   21-12-2026 (0.4.0: the disc alt, and no starved sector in bg, cpu and work, #940);
                   21-12-2026 (0.3.0: the discs cpu and work, who copied the sectors, the master's and the DMAC's time a
@@ -43,6 +44,7 @@ FRAMES = {
 	"order": 1800,
 	"sync": 1800,
 	"drive": 2800,
+	"video": 2600,
 }
 # The cartridge DRIVE runs with, the native's --cart, and its bytes: the third memory a sector goes to. On a console the
 # disc reads into the one it finds, or into none.
@@ -68,8 +70,8 @@ FILE_NAMES = ("F64", "F300", "F1M")
 # The memories DRIVE reads into, in the order the record holds them (CDR_MEMORY_*).
 MEMORY_NAMES = ("high work RAM", "low work RAM", "cartridge")
 
-# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5, ALT 6, ORDER 7.
-DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5, "alt": 6, "order": 7}
+# The discs' numbers (CDR_DISC): BG 1, SYNC 2, DRIVE 3, CPU 4, WORK 5, ALT 6, ORDER 7, VIDEO 8.
+DISC_NUMBERS = {"bg": 1, "sync": 2, "drive": 3, "cpu": 4, "work": 5, "alt": 6, "order": 7, "video": 8}
 
 # ALT's parts in the record's order (CDR_PART_*): the file each reads, the fields its frames must take, and the most
 # frames it may.
@@ -86,6 +88,13 @@ ORDER_PARTS = (
 	("PASS", "PASS_SECTORS"),
 )
 
+# VIDEO's parts in the record's order (CDR_VPART_*), and the one each is compared with.
+VIDEO_PARTS = (("work RAM", 0), ("VDP2, shown bank", 0), ("VDP2, bank no screen uses", 0), ("VDP1 VRAM", 0),
+	("work RAM, small", 4), ("colour RAM", 4))
+# What a part may take over its work RAM's: missed frames (the native's reads lose some by themselves, #982), and time, a
+# tenth and two fields.
+VIDEO_MISSED_SLACK = 2
+VIDEO_TIME_SLACK = 0.10
 # A 60 Hz frame in microseconds.
 FRAME_US = 16683
 
@@ -134,7 +143,7 @@ class Disc:
 		sound_path = folder / "dump" / "sound-ram.bin"
 		if not (vram_path.is_file() and vdp1_path.is_file() and sound_path.is_file()):
 			raise RuntimeError(f"{cue.name}: a dump is missing")
-		vram = vram_path.read_bytes()
+		self.vram = vram = vram_path.read_bytes()
 		self.vdp1 = vdp1_path.read_bytes()
 		self.sound_ram = sound_path.read_bytes()
 		if len(vram) != VDP2_VRAM_SIZE or len(self.sound_ram) != SOUND_RAM_SIZE:
@@ -504,6 +513,60 @@ def check_drive(disc, h, expect):
 	return fails
 
 
+def check_video(disc, h, expect, files):
+	"""video: reads into the VDP2's and the VDP1's memory, against the same reads into work RAM (#1120)."""
+	fails = check_record(disc, h, "video")
+	# check_copies() without its blank: a take under way at a V blank is the reads' own matter, not the buffer's.
+	sectors, dma, cpu = disc.stat("sectors"), disc.stat("dma"), disc.stat("cpu")
+	if not sectors or (dma, cpu) != (sectors, 0):
+		fails.append(f"{sectors} sectors, {dma} copied by the DMAC and {cpu} by the CPU: not all by the DMAC")
+
+	def part(p, mode, key):
+		return disc.words[h["W_VIDEO"] + (p * h["VMODES"] + mode) * h["VPART_WORDS"] + h[f"VPART_{key}"]]
+
+	f64 = files["F64.BIN"]
+	odd = fnv(h, f64[h["VODD_OFFSET"]:h["VODD_OFFSET"] + h["VODD_LENGTH"]])
+	small = fnv(h, f64[h["VODD_OFFSET"]:h["VODD_OFFSET"] + h["VSMALL_LENGTH"]])
+	for mode, mode_name in ((h["MODE_BG"], "in the background"), (h["MODE_WAIT"], "blocking")):
+		print(f"  {mode_name}:")
+		for p, (name, ref) in enumerate(VIDEO_PARTS):
+			us, missed, frames = part(p, mode, "US"), part(p, mode, "MISSED"), part(p, mode, "FRAMES")
+			ref_us, ref_missed = part(ref, mode, "US"), part(ref, mode, "MISSED")
+			print(f"    {name}: {us / 1000:.1f} ms, {frames} frames, {missed} of them missed, "
+				f"{part(p, mode, 'FIELDS')} fields, a take {disc.us(part(p, mode, 'COST')):.0f} us")
+			if part(p, mode, "STATE") != h["STATE_DONE"]:
+				fails.append(f"{name}, {mode_name}: state {part(p, mode, 'STATE')}, not DONE")
+			is_small = p >= h["VPART_WRAM_SMALL"]
+			want = (small, 0) if is_small else (expect["F64"], odd)
+			got = (part(p, mode, "HASH"), part(p, mode, "HASH_ODD"))
+			if got != want:
+				fails.append(f"{name}, {mode_name}: hashes {got[0]:08X} {got[1]:08X}, not {want[0]:08X} {want[1]:08X}")
+			if not part(p, mode, "GUARD"):
+				fails.append(f"{name}, {mode_name}: the read wrote beside its own bytes")
+			if not part(p, mode, "OWN"):
+				fails.append(f"{name}, {mode_name}: the program's own words aren't as it wrote them")
+			if missed > ref_missed + VIDEO_MISSED_SLACK:
+				fails.append(f"{name}, {mode_name}: {missed} frames missed, work RAM's {ref_missed}")
+			if us > ref_us * (1 + VIDEO_TIME_SLACK) + 2 * FRAME_US:
+				fails.append(f"{name}, {mode_name}: {us} us, work RAM's {ref_us}")
+	refusals = [disc.signed("W_VIDEO_REFUSALS", i) for i in range(h["REFUSALS"])]
+	print(f"  cd_read_start() with a buffer in the frame buffer: {refusals[:-1]}; ending where it begins: {refusals[-1]}")
+	if refusals != [-1] * (h["REFUSALS"] - 1) + [0]:
+		fails.append(f"the frame buffer's refusals {refusals}, not {[-1] * (h['REFUSALS'] - 1) + [0]}")
+
+	# The emulator's own memory at the end, read by nothing of the disc's: the last part's bytes in each.
+	vram = disc.vram
+	texture = disc.word("W_VIDEO_TEXTURE") - 0x25C00000
+	for name, memory, at in (("VDP2 bank A0", vram, 0), ("VDP2 bank A1", vram, 0x20000), ("VDP1 VRAM", disc.vdp1, texture)):
+		if memory[at:at + len(f64)] != f64:
+			fails.append(f"{name}: the dump doesn't hold F64.BIN")
+		start = at + h["VODD_AT"]
+		if memory[start:start + h["VODD_LENGTH"]] != f64[h["VODD_OFFSET"]:h["VODD_OFFSET"] + h["VODD_LENGTH"]]:
+			fails.append(f"{name}: the dump doesn't hold the odd read's bytes")
+	_print_stats(disc, h)
+	return fails
+
+
 def check_master(discs):
 	"""What a sector costs the master with the DMAC's copy (bg) and with the CPU's (cpu), when both ran."""
 	if "bg" not in discs or "cpu" not in discs:
@@ -524,7 +587,7 @@ def command(cmd):
 def main():
 	parser = argparse.ArgumentParser(description="The background read test's script (#682).")
 	parser.add_argument("reference", help="the repository's build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", default="bg,cpu,work,alt,order,sync,drive",
+	parser.add_argument("--discs", default="bg,cpu,work,alt,order,sync,drive,video",
 		help="the discs to build and run, comma-separated")
 	parser.add_argument("--tag", default="local", help="the build's name for the photo")
 	parser.add_argument("--build-only", action="store_true", help="build the discs and stop, for a console")
@@ -626,6 +689,8 @@ def main():
 					fails_disc = check_sync(disc, h, expect)
 				elif name == "drive":
 					fails_disc = check_drive(disc, h, expect)
+				elif name == "video":
+					fails_disc = check_video(disc, h, expect, files)
 				else:
 					fails_disc = []
 				failures += [f"{name}: {f}" for f in fails_disc]

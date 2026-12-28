@@ -2,9 +2,11 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.6.1
+ *    Version:      0.7.0
  *    Created:      10-12-2026
- *    Modified:     24-12-2026 (0.6.1: a whole tick runs at copy_level, #996);
+ *    Modified:     28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer; the frame buffer refused,
+ *                  #1120);
+ *                  24-12-2026 (0.6.1: a whole tick runs at copy_level, #996);
  *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), #994);
  *                  23-12-2026 (0.5.2: no sector is under way at a VBLANK-IN; stats.blank, #982);
  *                  23-12-2026 (0.5.1: a tick's steps leave the V-blank-in interrupt in, #982);
@@ -77,8 +79,8 @@ __BEGIN_DECLS
 // The copy is the SH-2's own DMAC's (#925): a tick starts channel CD_READ_DMAC_CHANNEL on the sector and returns, and a
 // later one finds it ended, drops the buffer's lines from the master's cache and ends the transfer. The master runs the
 // program meanwhile. The DMAC takes the bus for a word at a time (cycle-steal), so what runs from the cache goes on, and
-// a load that misses it or a store waits for the word under way. The buffer may be in either work RAM, the cartridge or
-// sound RAM.
+// a load that misses it or a store waits for the word under way. The buffer may be in either work RAM, the cartridge,
+// sound RAM, the VDP2's VRAM or colour RAM, or the VDP1's VRAM (both below); not in the VDP1's frame buffer.
 // The CPU copies the sector itself, in the tick, where the DMAC can't: a buffer in the cache used as RAM, the channel
 // or the DMAC taken by the program, the sector after one whose transfer was halted (an NMI, an address error); or
 // where the program asks for it (cd_read_config_t's copy). stats.dma and stats.cpu count each. The CPU's copy is the
@@ -106,6 +108,36 @@ __BEGIN_DECLS
 //  - Its writes are the slowest: 18.5 cycles a word on the console, the CPU's (#117), so 0.7 ms of the bus a sector,
 //    whoever copies it. The windows count what a sector costs there apart from the other memories. //? The DMAC's writes
 //    there aren't measured on the console; CD_READ_COPY_CPU is the way back.
+//
+// The VDP2's and the VDP1's memory as the buffer (#1120). The DMAC writes words, as anywhere, and so does the CPU's copy
+// of a whole sector; a sector only partly the read's, or for an odd address, goes by memcpy() in VRAM, which takes bytes
+// (ST-058-R2 1.2, p. 3; ST-013-R3 p. 19), so the byte beside an odd end isn't touched, and in words in
+// colour RAM, which takes no bytes (ST-058-R2 1.2, p. 3): there, as in sound RAM, the other byte of a word half the
+// read's is written back, and nothing else may be writing that one. What a take costs in the VDPs' memories is counted
+// apart from the work RAMs' and sound RAM's. The program's own writes meet no register or address of the read's: it may
+// write anywhere outside the buffer during one, from its frame or from a handler, the same bank included.
+//
+// The VDP2's VRAM (from 0x25E00000):
+//  - While the screen is shown, the CPU's and the DMAC's access waits for a timing of the bank's cycle pattern that is the
+//    CPU's (ST-058-R2 3.3, p. 35); in a bank with none, for a blanking (on the console, sdk/tests/bus_timing, #228).
+//    Janus starts every bank with none (vdp2_vram_cycp_clear()), so a bank no screen uses has none unless the program gives
+//    it some: VDP2_VRAM_CYCP_CPU_RW with vdp2_vram_cycp_bank_set(). In a VRAM split in two halves a CPU timing in one takes
+//    the read the other half has at the same timing (#348): vdp2_access_halves_fill() leaves those out. With the display
+//    off, and in the blankings, nothing waits.
+//  - A word the DMAC writes there holds the bus until the VDP2 takes it, so the program's own loads and stores wait too.
+//    //? How long, and how long a sector takes a bank with and without CPU timings, isn't measured with the DMAC on the
+//    console; the native gives a transfer of the DMAC's no time, so there a read costs what one into work RAM costs. The
+//    windows measure the take where it runs; CD_READ_COPY_CPU is the way back.
+//  - A screen that shows the buffer shows it as it comes, a sector at a time.
+// Colour RAM (from 0x25F00000) may be read into too: an access while the screen is shown may disturb the picture
+// (ST-058-R2 1.2, p. 3).
+// The VDP1's VRAM (from 0x25C00000): an access while the VDP1 draws waits for it, and its drawing for the access, more than
+// 10 cycles at times, so the manual asks for the CPU's accesses when it doesn't draw (ST-013-R3 p. 19). A read takes many
+// frames: it goes beside the drawing, which may end later. //? Not measured on the console. The buffer must be no table
+// the VDP1 is drawing from, and none vdp1_sync() writes (the texture region is free for it,
+// vdp1_vram_partitions_get()).
+// The VDP1's frame buffer and what follows it to its registers (0x25C80000 to 0x25CFFFFF) is refused: cd_read_start()
+// gives CD_READ_ERROR_ARGUMENT, for the VDP1 swaps it at each change and a read takes many frames.
 //
 // The window: a sector is taken only in the program's idle. The program calls cd_read_update() once a frame, at its
 // start, and cd_read_idle() once a frame, when the frame's work is handed over and it is about to wait for the next
@@ -211,7 +243,8 @@ __BEGIN_DECLS
 
 /// @brief The call did what it was asked.
 #define CD_READ_OK			0
-/// @brief A read with no buffer or no length, a configuration out of its range, or a read already queued.
+/// @brief A read with no buffer or no length or a buffer in the VDP1's frame buffer, a configuration out of its range, or
+/// a read already queued.
 #define CD_READ_ERROR_ARGUMENT		(-1)
 /// @brief A sound plays from the disc (codec/stream.h): the drive is the stream's.
 #define CD_READ_ERROR_STREAM		(-2)
@@ -332,7 +365,7 @@ typedef struct cd_read_stats {
 	uint32_t windows;
 	/// A sector's take as the windows count it now, in the FRT's counts (0 before the first): from its command to its
 	/// copy's end, the longest of the last ones. With the DMAC's copy the program runs during most of it. Sound RAM's
-	/// sectors are counted apart from the other memories': this is the last sector's kind.
+	/// sectors and the VDPs' memories' are counted apart from the other memories': this is the last sector's kind.
 	uint32_t cost;
 	/// Times the timer's compare was found passed once written (FRC had reached it while it was set) and was set
 	/// again further on: one written late would come a turn of FRC later, 19.5 ms at phi/8 in 320 mode.

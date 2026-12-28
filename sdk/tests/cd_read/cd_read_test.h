@@ -2,9 +2,10 @@
  *    Name:         cd_read_test.h
  *    Description:  The background read test's numbers (#682): what each disc does, the files it reads, and the record
  *                  it leaves in VDP2 VRAM for sdk/tests/cd_read.py. Only numbers: the script reads it too.
- *    Version:      0.5.1
+ *    Version:      0.6.0
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.1: the stats' blank, 24 words, #982);
+ *    Modified:     28-12-2026 (0.6.0: the disc VIDEO, #1120);
+ *                  23-12-2026 (0.5.1: the stats' blank, 24 words, #982);
  *                  21-12-2026 (0.5.0: the disc ORDER; the stats' before, aside, held and behind, 23 words, #943);
  *                  21-12-2026 (0.4.0: the disc ALT and its parts; the stats' starved, 19 words, #940);
  *                  21-12-2026 (0.3.0: the sectors copied by the DMAC: the discs CPU, its control, and WORK; the read
@@ -50,6 +51,13 @@
 //    and unpacked with fs_unpack() against fs_load(); F64.BIN read into high work RAM, low work RAM and the cartridge
 //    if there is one, while the master loads the lines the sectors go to again and again (#925); then the A-Bus's cost
 //    to the master (cheviman/saturn-chevoz#268).
+//  - VIDEO (#1120): the VDP2's and the VDP1's memory as a read's buffer, under BG's workload. The same two reads of
+//    F64.BIN (all of it, at an even address; CDR_VODD_LENGTH bytes from CDR_VODD_OFFSET, at an odd one) into work RAM,
+//    the control, into a VDP2 bank NBG0 shows as a bitmap (A0, whose cycle pattern leaves the CPU timings), into one no
+//    screen uses and whose pattern has none (A1), and into the VDP1's texture region; and a small odd one
+//    (CDR_VSMALL_LENGTH) into work RAM and into colour RAM. Each in the background (CDR_MODE_BG) and blocking, with
+//    cd_read_wait() (CDR_MODE_WAIT). The program writes words of its own beside them each frame. Then the frame buffer's
+//    buffers, which cd_read_start() must refuse.
 #define CDR_BG			1
 #define CDR_SYNC		2
 #define CDR_DRIVE		3
@@ -57,6 +65,7 @@
 #define CDR_WORK		5
 #define CDR_ALT			6
 #define CDR_ORDER		7
+#define CDR_VIDEO		8
 
 // The files cd_read.py writes: bytes nothing compresses (audio_stream.py's Lcg). 64 KB, an odd size whose last
 // sector is part of one, and 999,999 bytes, the largest odd size under a MB that low work RAM's heap holds (lwram.h).
@@ -273,7 +282,53 @@
 #define CDR_OPART_WORDS		11
 #define CDR_W_QUEUE_ORDER	(CDR_W_ORDER + CDR_ORDERS * CDR_OPART_WORDS)
 #define CDR_W_QUEUE_SAME	(CDR_W_QUEUE_ORDER + 1)
-#define CDR_RECORD_WORDS	(CDR_W_QUEUE_SAME + 1)
+// VIDEO's parts, CDR_VPART_WORDS each for each of its CDR_VMODES: the frames the reads took, their fields, the frames of
+// more than one field (only the background's), the time in microseconds (cpu_perf), the hashes of the two reads' bytes as
+// the SH-2 reads them back in words (the second 0 where a part has one), whether the bytes around them held, whether the
+// program's words are its last ones, the reads' states (both DONE: 3) and the stats' cost after them, in the FRT's
+// counts. Then the VDP1's texture region's address, and what cd_read_start() gave for each of CDR_REFUSALS buffers.
+#define CDR_VPART_WRAM		0
+#define CDR_VPART_SHOWN		1
+#define CDR_VPART_HIDDEN	2
+#define CDR_VPART_VDP1		3
+#define CDR_VPART_WRAM_SMALL	4
+#define CDR_VPART_CRAM		5
+#define CDR_VPARTS		6
+#define CDR_MODE_BG		0
+#define CDR_MODE_WAIT		1
+#define CDR_VMODES		2
+#define CDR_VPART_FRAMES	0
+#define CDR_VPART_FIELDS	1
+#define CDR_VPART_MISSED	2
+#define CDR_VPART_US		3
+#define CDR_VPART_HASH		4
+#define CDR_VPART_HASH_ODD	5
+#define CDR_VPART_GUARD		6
+#define CDR_VPART_OWN		7
+#define CDR_VPART_STATE		8
+#define CDR_VPART_COST		9
+#define CDR_VPART_WORDS		10
+#define CDR_W_VIDEO		(CDR_W_QUEUE_SAME + 1)
+#define CDR_W_VIDEO_TEXTURE	(CDR_W_VIDEO + CDR_VPARTS * CDR_VMODES * CDR_VPART_WORDS)
+#define CDR_W_VIDEO_REFUSALS	(CDR_W_VIDEO_TEXTURE + 1)
+// The buffers of the refusals: the frame buffer's first byte; VRAM's last 16 bytes and 16 past them; the frame buffer by
+// the cached address; and the one that ends where the frame buffer begins, which is taken (and released at once).
+#define CDR_REFUSALS		4
+// The odd read's first byte in F64.BIN and its length, and the small one's: neither a sector's nor a word's multiple.
+#define CDR_VODD_OFFSET		1001
+#define CDR_VODD_LENGTH		8191
+#define CDR_VSMALL_LENGTH	999
+// Where each read goes from its part's buffer: the whole file at 0 and the odd one here (an odd address), the small one
+// from byte 1; and where the program writes its CDR_VOWN_WORDS words of its own.
+#define CDR_VODD_AT		0x10001
+#define CDR_VSMALL_AT		1
+#define CDR_VOWN_AT		0x13000
+#define CDR_VOWN_SMALL_AT	0x600
+#define CDR_VOWN_WORDS		16
+// What a buffer holds before its reads, and must hold around them after.
+#define CDR_VFILL		0xA5A5
+#define CDR_VGUARD_BYTES	16
+#define CDR_RECORD_WORDS	(CDR_W_VIDEO_REFUSALS + CDR_REFUSALS)
 #define CDR_PROBE_READS		4096
 
 // The values of Janus's enums and statuses the record holds, for cd_read.py (main.c checks they are Janus's):
