@@ -231,6 +231,9 @@ same place of the same program. `//?` On a console nothing of this has run.
 in `tools/janus/console.c` over the same `link.c` as `janus reload`, and has no code of libssusb's. The port opens at the
 first tool that needs it.
 
+A session begins as gdb's does: at the first stop it sees, it sends gdb's `qSupported`, so the breakpoints of a session
+that died go (section 8, #1127). Until the program stops they stay planted, and one of them stops it.
+
 | Tool | Over the line |
 |---|---|
 | `status` | 40H and 44H, and the disc's header in work RAM. `frame` is null: nothing on the line counts them |

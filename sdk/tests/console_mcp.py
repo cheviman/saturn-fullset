@@ -7,9 +7,10 @@
                   a console doesn't answer, which has to say so, and as the control a disc with one byte changed.
                   py sdk/tests/console_mcp.py <build folder of sdk/> --janus <janus> [--stub <gdbstub.bin>]
                       [--emulator chevoz_headless] [--bios <file>]
-    Version:      0.1.1
+    Version:      0.1.2
     Created:      27-12-2026
-    Modified:     28-12-2026 (0.1.1: the MCP server is given its folder, cheviman/saturn-chevoz#357, and a point's nth)
+    Modified:     28-12-2026 (0.1.1: the MCP server is given its folder, cheviman/saturn-chevoz#357, and a point's nth;
+                  0.1.2: a session that dies, #1127)
     Author:       Sebastian Toyos
 
     --stub is gdb's (docs/pc-link.md, section 8): without it nothing stops the program, and those checks aren't made.
@@ -258,8 +259,37 @@ def console(args, run, cue):
 	finally:
 		# janus is the one on the line from here on.
 		server.link.close()
-	return server, Client([str(args.janus), "run", "--mcp", "--port", "tcp:%d" % server.port, "--speed", str(BOOT_SPEED),
+	return server, janus(args, server)
+
+
+def janus(args, server):
+	return Client([str(args.janus), "run", "--mcp", "--port", "tcp:%d" % server.port, "--speed", str(BOOT_SPEED),
 		"--files", str(args.build.resolve())])
+
+
+def dead_session(args, server, client, elf):
+	"""A session killed with a breakpoint in the program, and the next one, which asks for it again (#1127). The program
+	stops at it with nobody there, and the stub puts its instruction back and keeps it in its list: the next session's Z0
+	would be answered OK and nothing planted."""
+	place = {"symbol": "gdb_place", "elf": str(elf)}
+	at = "%08X" % symbols_of(elf)["_gdb_place"]
+	client.data("add_breakpoint", cpu="master", **place)
+	client.process.kill()
+	client.process.wait()
+	time.sleep(1)
+	client = janus(args, server)
+	now = client.data("status")
+	check(now["paused"] and now["stop"]["pc"] == at, "the breakpoint of a session that died stops the program", now["stop"])
+	try:
+		point = client.data("add_breakpoint", cpu="master", **place)
+		now = stopped(client, False)
+		check(now["paused"] and now["stop"]["kind"] == "breakpoint" and now["stop"]["pc"] == at and now["stop"]["id"] == point["id"],
+			"and the next session's at the same address is planted", now["stop"])
+		client.data("remove_point", id=point["id"])
+		check(not client.data("resume")["paused"], "it goes on")
+	except RuntimeError as error:
+		check(False, "and the next session's at the same address is planted", error)
+	return client
 
 
 def only_said(client, tools, stub):
@@ -320,6 +350,7 @@ def main():
 			for point in client.data("list_points")["breakpoints"]:
 				client.data("remove_point", id=point["id"])
 			check(not client.data("resume")["paused"], "it goes on")
+			client = dead_session(args, server, client, elf)
 
 		# Another program over the link, and its log.
 		client.data("write_memory", address="%08X" % (THROUGH | REQUEST), hex=request().hex())
