@@ -4,9 +4,10 @@
 #               (cheviman/saturn-chevoz#335), and on each self-hosted platform that has a BIOS, then
 #               sdk/tests/frame_comment.py. And on GitHub's runners, on the three systems, what those two make of frames
 #               of their own.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      24-12-2026
-# Modified:     28-12-2026 (0.2.1: setup-python after the toolchains are built, cheviman/saturn-chevoz#335),
+# Modified:     28-12-2026 (0.2.2: reload's and wheel_force's discs; 0.2.1: setup-python after the toolchains are
+#               built, cheviman/saturn-chevoz#335),
 #               26-12-2026 (0.2.0: the frames on GitHub's runners, on chevoz's boot ROM, cheviman/saturn-chevoz#335),
 #               24-12-2026
 # Author:       Sebastian Toyos
@@ -183,8 +184,8 @@ jobs:
         run: |
           cmake -S sdk -B build/sdk -G Ninja --toolchain "$PWD/sdk/cmake/sh2eb-elf.cmake" -DCMAKE_BUILD_TYPE=Release \
             "-DSATURN_HOST_TOOLS=$PWD/build/tools" "-DLIBYAUL_IP_DIR=$PWD/sdk/libyaul/libyaul/ip"
-          cmake --build build/sdk --target hello_disc asset_disc tiles_disc palette_disc tga_disc fiber_disc \
-            fade_disc menu_disc ember_tide_disc demo3d_disc pong_disc
+          cmake --build build/sdk --target hello_disc asset_disc reload_disc tiles_disc palette_disc tga_disc \
+            fiber_disc fade_disc menu_disc wheel_force_disc ember_tide_disc demo3d_disc pong_disc
       # Fails when a frame isn't the expected one, so the pull request's check is red until it is accepted.
       - name: Frames
         run: >-
@@ -231,8 +232,8 @@ jobs:
           "-DLIBYAUL_IP_DIR=${{ github.workspace }}/sdk/libyaul/libyaul/ip"
       # The discs of ci_checks.py's FRAMES.
       - run: >-
-          cmake --build build/sdk --parallel 4 --target hello_disc asset_disc tiles_disc palette_disc tga_disc
-          fiber_disc fade_disc menu_disc ember_tide_disc demo3d_disc pong_disc
+          cmake --build build/sdk --parallel 4 --target hello_disc asset_disc reload_disc tiles_disc palette_disc
+          tga_disc fiber_disc fade_disc menu_disc wheel_force_disc ember_tide_disc demo3d_disc pong_disc
       # Fails when a frame isn't the expected one, so the pull request's check is red until it is accepted.
       - name: Frames
         run: python sdk/tests/ci_checks.py --only "^frame "
