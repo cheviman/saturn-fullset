@@ -626,7 +626,7 @@ static const char *elf_symbol(const elf_file *f, const char *name, uint32_t *add
 			const char *is = (const char *)&f->bytes[text + where];
 			size_t room = text_size - where;
 			/* As C writes it, or with the underscore nm shows. read_file ends the file with a 0. */
-			if (strnlen(is, room) == room) continue;
+			if (!memchr(is, 0, room)) continue;
 			if (strcmp(is, name) != 0 && !(is[0] == '_' && strcmp(&is[1], name) == 0)) continue;
 			*address = link_long(&symbol[4]);
 			*size = link_long(&symbol[8]);

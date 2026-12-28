@@ -24,7 +24,6 @@
 #define LINK_LOG 0x43
 #define LINK_DEBUG 0x44
 #define LINK_PICTURE 0x45
-#define LINK_PICTURE 0x45
 #define LINK_VERSION 1
 #define LINK_ANSWER_MAX 255
 
