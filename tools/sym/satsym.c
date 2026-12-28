@@ -851,8 +851,8 @@ static bool symbol_value(const elf_t *elf, const char *name, uint32_t *value)
 }
 
 // Puts the program's table in its binary (jsym.h's JSYM_EMBED_*). The binary is what objcopy -O binary writes
-// from the ELF: the memory from the program's first address up to JSYM_EMBED_END, .bss included, because
-// .uncached is loaded after it (janus.x). A binary that already has a table is refused, and so is one that
+// from the ELF: the memory from the program's first address up to JSYM_EMBED_END, .bss included, as
+// zeros added here: the loaded sections end before it (janus.x, #1112), and the heap starts at ___end. A binary that already has a table is refused, and so is one that
 // isn't this ELF's: the mark has to be where the symbol says. With a limit (#410), the address the program's heap
 // ends at, the program and its table must end at or before it: the heap starts after the table, and the link
 // script's LENGTH never counted it. The limit is a number, or the name of a symbol of the ELF whose value it is

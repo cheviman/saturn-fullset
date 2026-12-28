@@ -184,7 +184,8 @@
 #
 # CRASH_SYMBOLS puts the program's functions and source lines after it in its binary (satsym embed, #25), so that the
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
-# 80 bytes for each 100 of code. ON by default when the build is Debug, but not for a program with SPECS or a
+# 80 bytes for each 100 of code. The table goes at ___end, after .bss, so a binary with it holds .bss as zeros, which
+# the BIOS reads from the disc; one without it doesn't (janus.x, #1112). ON by default when the build is Debug, but not for a program with SPECS or a
 # LINKER_SCRIPT of its own, which may not be linked with libjanus. In Release a game that has the memory asks for it.
 # Debug is each configuration's, under a generator with several too. satsym is run by the build: without it a program
 # that asks for CRASH_SYMBOLS ON stops the configure, and one with the default configures and stops when its Debug
@@ -823,9 +824,9 @@ function(_saturn_overlay_script caller name ram size overlays script_var)
 		_saturn_overlay_replace("  ___lwram_end = ___lwram_bss_end;" "  ___lwram_end = ___janus_overlay_region_end;")
 	else()
 		string(CONCAT _region
-			"  ___janus_overlay_program_end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);\n\n  ${_region}\n"
+			"  ___janus_overlay_program_end = ___bss_end;\n\n  ${_region}\n"
 			"  ___end = ___janus_overlay_region_end;")
-		_saturn_overlay_replace("  ___end = LOADADDR (.uncached.function) + SIZEOF (.uncached.function);" "${_region}")
+		_saturn_overlay_replace("  ___end = ___bss_end;" "${_region}")
 	endif()
 	set(${script_var} "${_script}" PARENT_SCOPE)
 endfunction()
