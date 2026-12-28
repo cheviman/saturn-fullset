@@ -5,9 +5,9 @@ Description:  A long sample on three slots at once (#1130): builds sdk/tests/sou
               show the three keyed on, each from its own ring and at its own pitch, until the program stops them. In the
               control, copies of one sample, the first two must be keyed off by the next. The margin's disc says how
               long after a slot enters a ring's block the driver has the other one written, with three streams.
-Version:      0.1.0
+Version:      0.2.0
 Created:      28-12-2026
-Modified:     28-12-2026
+Modified:     28-12-2026 (0.2.0: three streams at 88,200 Hz and one at 176,400 must arrive, #1136)
 Author:       Sebastian Toyos
 
 The words of --scsp-keys are the slot's registers (ST-077-R2 p. 25, Figure 4.2): SA's high bits in $00, its low ones in
@@ -110,8 +110,8 @@ def check_margin(lines):
 		whole = block * 1000 / FRT_HZ
 		text = (f"streams: {streams}, {bits}-bit, {RATE << oct_} Hz: the last refill ends {ms:.1f} ms after the block is entered, "
 			f"of {whole:.1f} ms; {late} late")
-		# What scsp.h states arrives in time: three streams at 44,100 Hz, one at twice that. Past it, only reported.
-		if oct_ == 0 or (oct_ == 1 and streams == 1):
+		# What scsp.h states arrives in time: three streams at 88,200 Hz, one at twice that. Past it, only reported.
+		if oct_ <= 1 or (oct_ == 2 and streams == 1):
 			results.append((text, None if late == 0 and wrong == 0 else f"{late} late, {wrong} halves wrong"))
 		else:
 			results.append((text, None))

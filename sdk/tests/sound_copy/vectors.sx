@@ -1,0 +1,24 @@
+/**
+ *    Name:         vectors.sx
+ *    Description:  The vector table of the copy's 68000 program (#1136), at sound RAM 0. Every vector past the
+ *                  reset's stops the program at unexpected, an address error's too (vector 3): a copy that reads or
+ *                  writes a word or a long at an odd address never reports.
+ *    Version:      0.1.0
+ *    Created:      28-12-2026
+ *    Modified:     28-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#define VECTOR_COUNT	256
+
+	.section .vectors, "a"
+	.long	__sound_ram_end		/* 0: the stack pointer at reset */
+	.long	start			/* 1: the program counter at reset (ring_test.c) */
+	.rept	VECTOR_COUNT - 2
+	.long	unexpected
+	.endr
+
+	.text
+	.global	unexpected
+unexpected:
+	bra.s	unexpected
