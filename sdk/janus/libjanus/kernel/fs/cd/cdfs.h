@@ -319,6 +319,45 @@ typedef struct {
 /// @endcode
 extern int cdfs_path_find(const char *path, cdfs_path_entry_t *entry);
 
+/// @brief A file of a folder's index (cdfs_index_make()): what cdfs_path_find() gives of it, by its name's hash.
+typedef struct {
+    /// @brief The name's hash.
+    uint32_t name;
+    /// @brief The file's starting FAD, or 0 when two names of the folder have that hash.
+    fad_t starting_fad;
+    /// @brief The file's length in bytes.
+    uint32_t size;
+} cdfs_index_entry_t;
+
+/// @brief Reads a folder once, and finds its files from memory from then on.
+/// @chip CD block, reading sectors through cd_block_sector_read().
+/// @details cdfs_path_find() reads the folder's sectors again whenever another folder was looked at, or a read hook is
+/// set, as it is while libcodec plays a stream from the disc. On the console's drive that is a seek to the folder and
+/// another back for each file opened: some 0.4 s in the middle of a level's load. With the folder's index it finds the
+/// folder's files, for every caller (fs_load(), codec_stream_file_open(), fopen()), without the disc. What the index
+/// doesn't have, a folder's folders among it, is looked for on the disc as ever.
+///
+/// The memory is the program's and stays its own until the next call: 12 bytes a file. There is one index at a time. It
+/// starts the CD block if nothing has, and is no longer used after cd_block_init(), an authentication, a disc change or an
+/// open tray. It is used with a read hook too: a program whose hook gives another disc's sectors takes it off. Only the
+/// names' hashes are kept, of 32 bits: two files of the folder with the same one are looked for on the disc, but a name
+/// that isn't on the disc could, once in some millions, be taken for one that is.
+/// @param folder The folder's path, 31 characters at most; "", "/" and "." name the root.
+/// @param entries Where the index goes, or NULL to use none.
+/// @param capacity How many files fit in entries.
+/// @return How many files the index has, or -ENOSPC when they don't fit, -ENAMETOOLONG, or an error of
+/// cdfs_path_find()'s. After an error there is no index.
+///
+/// ### Example
+/// @code{.c}
+/// static cdfs_index_entry_t files[256];
+///
+/// if (cdfs_index_make("/", files, 256) < 0) {
+///     // More files than fit, or no disc: they are found on the disc, as without it.
+/// }
+/// @endcode
+extern int cdfs_index_make(const char *folder, cdfs_index_entry_t *entries, uint32_t capacity);
+
 __END_DECLS
 
 #endif /* _JANUS_KERNEL_FS_CDFS_H_ */

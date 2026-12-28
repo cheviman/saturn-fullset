@@ -13,6 +13,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A folder's files found from memory** (`cdfs_index_make()`, #1115). The folder is read once into the program's memory, 12
+  bytes a file, and every later look-up in it (`cdfs_path_find()`, `fopen()`, the overlays, libcodec's streams) reads no
+  sector. While a stream plays from the disc, a file opened without it is a trip of the drive to the folder and back.
 - **A screen split at a line** (`vdp2/split.h`, #1097). The VDP2 calls between `vdp2_split_begin(line)` and
   `vdp2_split_end()` are for that line and the ones under it: other palettes, scroll, colour offset or screens shown, for
   water or a status bar. The split is part of the frame: it shows with its picture, stays in every field of it, and is gone

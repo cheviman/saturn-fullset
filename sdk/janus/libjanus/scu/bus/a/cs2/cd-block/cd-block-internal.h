@@ -122,6 +122,10 @@ __cd_block_ahead_end(void)
  * number while the disc can't have changed, and 0 when nothing says so and nothing may be kept. */
 extern uint32_t __cd_block_disc_mark_get(void);
 
+/* The same whether there is a read hook or not: for what a program asked to be kept, saying by it that the sectors are
+ * the disc's with its hook too (cdfs_index_make(), #1115). */
+extern uint32_t __cd_block_disc_mark_any_get(void);
+
 /* What a turn of cd_block_words_read's loop takes, in words */
 #define CD_BLOCK_WORDS_TURN 8
 

@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.9.5
+Version:      0.9.6
 Created:      13-12-2026
-Modified:     27-12-2026 (0.9.5: notices.py, #1095);
+Modified:     28-12-2026 (0.9.6: cd_index.py, #1115);
+              27-12-2026 (0.9.5: notices.py, #1095);
               27-12-2026 (0.9.4: host_cmake.py, #1098);
               26-12-2026 (0.9.3: release.py, #440);
               24-12-2026 (0.9.2: assets_cc0.py, which no check ran);
@@ -305,6 +306,8 @@ def checks(args):
 		# #690: what a frame check that fails leaves, on frames made there, and the comment made of it, on a GitHub made there.
 		Check("notices (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("notices --control (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
+		# #1115: a folder's files found from memory; the script runs its control too.
+		Check("cd_index (#1115)", [PY, "sdk/tests/cd_index.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),
 		# #658, #860, #52: a project janus new makes from the install passes janus check, and its controls fail.
 		Check("janus_check (#658)", [PY, "sdk/tests/janus_check.py", str(args.install), str(emulator_ini(args))],

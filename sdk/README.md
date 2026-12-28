@@ -5269,6 +5269,21 @@ fast-bufio (#917), the console's drive reads it in 9.4 s with one Play, 184.7 s 
 python3 sdk/tests/file_reads.py build/sdk
 ```
 
+`cdfs_index_make("/", files, capacity)` (`cdfs.h`, #1115) reads a folder once and finds its files from memory from then on,
+for every caller: `cdfs_path_find`, `fopen`, `fs_load`, the overlays and libcodec's streams. `cdfs_path_find` keeps the last
+folder's sector by itself, but not while a read hook is set, as libcodec's is while a stream plays from the disc: each file
+opened then is a seek to the folder and another back, some 0.4 s on the console's drive. A game that loads under its music
+makes the index at the start. It takes 12 bytes a file, in the program's memory; it ends with `cd_block_init()`, a changed
+disc or an open tray, and what it hasn't is looked for on the disc.
+
+The check, [`tests/cd_index`](tests/cd_index) (#1115): the disc's 17 files, one with a name only Joliet has, looked up with a
+read hook set that counts the sectors. Each must be the one the disc gives, with none read; a missing file and every file
+after `cd_block_init()` must read. Its control, the same disc with no index, must read for each:
+
+```
+python3 sdk/tests/cd_index.py build/sdk
+```
+
 A file read in pieces, in order, is one trip of the drive with `cd_block_ahead_read(fad, offset, buffer, length, sector,
 ahead)` (`cd-block.h`, #1023). `cd_block_sectors_read` ends its Play with what it reads and the drive pauses; on the
 console's drive the next piece then waits 131 ms for it to read again, as long as 19 sectors take. This one takes how many

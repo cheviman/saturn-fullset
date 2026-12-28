@@ -94,11 +94,13 @@ cd_block_initialized(void)
 uint32_t
 __cd_block_disc_mark_get(void)
 {
-    if ((_read_hook != NULL) || ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & DCHG) != 0)) {
-        return 0;
-    }
+    return (_read_hook != NULL) ? 0 : __cd_block_disc_mark_any_get();
+}
 
-    return _disc_mark;
+uint32_t
+__cd_block_disc_mark_any_get(void)
+{
+    return ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & DCHG) != 0) ? 0 : _disc_mark;
 }
 
 int
