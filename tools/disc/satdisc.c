@@ -3,9 +3,10 @@
  *    Description:  Portable Sega Saturn disc image builder (ISO 9660 + CUE): the command line. The image is
  *                  satdisc_iso.c's (#70), which the emulator builds in memory too, and so are the audio tracks' files
  *                  and the cue's text (#918), which a game's disc maker compiles in: here, the arguments.
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      17-11-2026
- *    Modified:     28-12-2026 (0.8.0: cue takes the image and the tracks' names, beside it, #1116); 24-12-2026 (0.7.0: iso --order, #912); 21-12-2026 (0.6.0: track and cue through satdisc_track_file and satdisc_cue_file, #918; the
+ *    Modified:     28-12-2026 (0.8.1: the arguments are UTF-8 on Windows too, so a path outside the ANSI code page
+ *                  works, #1094); 28-12-2026 (0.8.0: cue takes the image and the tracks' names, beside it, #1116); 24-12-2026 (0.7.0: iso --order, #912); 21-12-2026 (0.6.0: track and cue through satdisc_track_file and satdisc_cue_file, #918; the
  *                  cue's paths and names UTF-8 on Windows too); 30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -21,6 +22,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 #define MAX_FILES 4096
@@ -47,14 +49,32 @@ static const char *last_name(const char *path) {
 	return slash ? slash + 1 : path;
 }
 
-/* A path of the command line as satdisc_iso.c takes it, UTF-8: on Windows argv comes in the ANSI code page. */
-static void arg_path(const char *arg, char *out, size_t size) {
+/* Every path here is UTF-8, as satdisc_iso.c takes it. On Windows main's argv is in the ANSI code page, where a
+   character outside it has already become '?' (#1094): the arguments are read again from the wide command line. */
 #ifdef _WIN32
-	wchar_t w[SATDISC_MAX_PATH];
-	if (MultiByteToWideChar(CP_ACP, 0, arg, -1, w, SATDISC_MAX_PATH) <= 0) die("path too long");
-	if (WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)size, NULL, NULL) <= 0) die("path too long");
+static char **utf8_arguments(int *argc) {
+	wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), argc);
+	char **argv = wide ? (char **)calloc((size_t)*argc + 1, sizeof *argv) : NULL;
+	if (!argv) die("cannot read the command line");
+	for (int i = 0; i < *argc; i++) {
+		const int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+		argv[i] = size > 0 ? (char *)malloc((size_t)size) : NULL;
+		if (!argv[i] || WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, argv[i], size, NULL, NULL) <= 0)
+			die("cannot read the command line");
+	}
+	LocalFree(wide);
+	return argv;	/* they last as long as the program */
+}
+#endif
+
+/* A file opened for reading by its UTF-8 path: fopen takes the ANSI code page's on Windows. */
+static FILE *open_rb(const char *path) {
+#ifdef _WIN32
+	wchar_t wide[SATDISC_MAX_PATH];
+	if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, SATDISC_MAX_PATH) <= 0) die("path too long");
+	return _wfopen(wide, L"rb");
 #else
-	safe_snprintf(out, size, "%s", arg);
+	return fopen(path, "rb");
 #endif
 }
 
@@ -64,7 +84,7 @@ static void arg_path(const char *arg, char *out, size_t size) {
 /* The files' order (#912): a text file, UTF-8, a file of the disc a line, LF or CRLF. The lines stay in the buffer,
    which lasts as long as the program. */
 static SatdiscOrder order_read(const char *path) {
-	FILE *f = fopen(path, "rb");
+	FILE *f = open_rb(path);
 	if (!f) die("cannot open the files' order");
 	if (fseek(f, 0, SEEK_END) != 0) die("cannot read the files' order");
 	long size = ftell(f);
@@ -85,6 +105,9 @@ static SatdiscOrder order_read(const char *path) {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef _WIN32
+	argv = utf8_arguments(&argc);
+#endif
 	if (argc < 2) {
 		fprintf(stderr, "Usage: " ISO_USAGE);
 		fprintf(stderr, "       " CUE_USAGE);
@@ -97,10 +120,8 @@ int main(int argc, char *argv[]) {
 			fprintf(stderr, "Usage: satdisc track <audio> <track.bin>\n");
 			return 1;
 		}
-		char in_path[SATDISC_MAX_PATH], out_path[SATDISC_MAX_PATH], error[SATDISC_ERROR_MAX];
-		arg_path(argv[2], in_path, sizeof in_path);
-		arg_path(argv[3], out_path, sizeof out_path);
-		if (satdisc_track_file(in_path, out_path, error, sizeof error) != 0)
+		char error[SATDISC_ERROR_MAX];
+		if (satdisc_track_file(argv[2], argv[3], error, sizeof error) != 0)
 			die(error);
 		return 0;
 	}
@@ -120,12 +141,8 @@ int main(int argc, char *argv[]) {
 			fprintf(stderr, "Usage: " ISO_USAGE);
 			return 1;
 		}
-		char cd_dir[SATDISC_MAX_PATH], ip_path[SATDISC_MAX_PATH], out_dir[SATDISC_MAX_PATH], name[SATDISC_MAX_PATH];
+		const char *cd_dir = argv[arg], *ip_path = argv[arg + 1], *out_dir = argv[arg + 2], *name = argv[arg + 3];
 		char out_path[SATDISC_MAX_PATH], error[SATDISC_ERROR_MAX];
-		arg_path(argv[arg], cd_dir, sizeof cd_dir);
-		arg_path(argv[arg + 1], ip_path, sizeof ip_path);
-		arg_path(argv[arg + 2], out_dir, sizeof out_dir);
-		arg_path(argv[arg + 3], name, sizeof name);
 		safe_snprintf(out_path, sizeof(out_path), "%s/%s.iso", out_dir, name);
 		/* Dated SOURCE_DATE_EPOCH when it is set, otherwise now; one that isn't a whole number stops the build (#336). */
 		time_t date;
@@ -143,15 +160,15 @@ int main(int argc, char *argv[]) {
 			return 1;
 		}
 		/* A folder opens on Linux and macOS but isn't read: the arguments of before #1116 began with one. */
-		FILE *f_img = fopen(argv[2], "rb");
+		FILE *f_img = open_rb(argv[2]);
 		if (!f_img) die("image not found");
 		(void)fgetc(f_img);
 		if (ferror(f_img)) die("cannot read the image");
 		fclose(f_img);
 
-		/* UTF-8 from here on, as satdisc_cue_file takes the cue's path and writes the names (#918). */
-		char image_path[SATDISC_MAX_PATH], cue_path[SATDISC_MAX_PATH];
-		arg_path(argv[2], image_path, sizeof image_path);
+		/* satdisc_cue_file takes the cue's path and writes the names in UTF-8 (#918). */
+		const char *image_path = argv[2];
+		char cue_path[SATDISC_MAX_PATH];
 		const char *base = last_name(image_path);
 		size_t len = strlen(image_path);
 		if (len >= 4 && strcmp(image_path + len - 4, ".iso") == 0)
@@ -161,7 +178,6 @@ int main(int argc, char *argv[]) {
 
 		const int count = argc - 3;
 		if (count > SATDISC_AUDIO_TRACKS_MAX) die("a disc holds 98 audio tracks at most");
-		static char names[SATDISC_AUDIO_TRACKS_MAX][SATDISC_MAX_PATH];
 		const char *tracks[SATDISC_AUDIO_TRACKS_MAX];
 		const int folder = (int)(last_name(argv[2]) - argv[2]);
 		for (int i = 0; i < count; i++) {
@@ -169,11 +185,10 @@ int main(int argc, char *argv[]) {
 			if (last_name(given) != given) die("a track is the name of a file beside the image, not a path");
 			char path[SATDISC_MAX_PATH];
 			safe_snprintf(path, sizeof path, "%.*s%s", folder, argv[2], given);
-			FILE *f_track = fopen(path, "rb");
+			FILE *f_track = open_rb(path);
 			if (!f_track) die("a track isn't beside the image");
 			fclose(f_track);
-			arg_path(given, names[i], sizeof names[i]);
-			tracks[i] = names[i];
+			tracks[i] = given;
 		}
 		char error[SATDISC_ERROR_MAX];
 		if (satdisc_cue_file(cue_path, base, tracks, count, error, sizeof error))

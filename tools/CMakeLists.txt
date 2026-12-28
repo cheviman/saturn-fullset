@@ -5,9 +5,10 @@
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
 #               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
 #               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.10.0
+# Version:      0.10.1
 # Created:      17-11-2026
-# Modified:     27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
+# Modified:     28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
+#               27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
 #               27-12-2026 (0.9.2: janus's release.c, #440);
 #               27-12-2026 (0.9.1: mesh_sheet.c, #1051);
 #               27-12-2026 (0.9.0: satmodel, off by default, #1049);
@@ -85,6 +86,10 @@ endif()
 
 # The image's builder is its own file (#70): emu/ compiles it too, to boot a disc folder as the image satdisc writes.
 add_executable(satdisc disc/satdisc.c disc/satdisc_iso.c)
+if(WIN32)
+	# CommandLineToArgvW: the arguments in UTF-16, since argv is in the ANSI code page (#1094).
+	target_link_libraries(satdisc PRIVATE shell32)
+endif()
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85), colors.c
 # their textures' tables (#704), mesh_opt.c their triangles into quads (#699), mesh_levels.c their levels of detail (#1015)
@@ -246,6 +251,23 @@ if(WIN32)
 		string(REGEX REPLACE "^[^|]+[|]" "" RC_DESCRIPTION "${_tool}")
 		configure_file(version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/rc/${RC_NAME}.rc" @ONLY)
 		target_sources(${RC_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/rc/${RC_NAME}.rc")
+	endforeach()
+endif()
+
+# A path outside the ANSI code page (a folder named in Japanese on a Windows set to English) reaches argv with '?' in
+# its place and fopen can't open it (#1094). utf8.manifest makes the code page of each of these programs UTF-8, so
+# argv, fopen, stb_image and ffmpeg's command line are UTF-8 as on the other systems (Windows 10 1903 on; an older
+# Windows ignores it). satdisc and janus don't need it: they use the wide calls themselves.
+if(WIN32)
+	file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rc/utf8.rc"
+		CONTENT "1 24 \"${CMAKE_CURRENT_SOURCE_DIR}/utf8.manifest\"\n" @ONLY)
+	foreach(_tool IN ITEMS satasset satdsp satsym satpack satvideo)
+		if(MSVC)
+			target_sources(${_tool} PRIVATE utf8.manifest)
+		else()
+			# Resource 1 of type 24 (RT_MANIFEST) is the process's manifest.
+			target_sources(${_tool} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/rc/utf8.rc")
+		endif()
 	endforeach()
 endif()
 
