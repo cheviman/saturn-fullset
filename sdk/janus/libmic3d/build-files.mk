@@ -1,6 +1,7 @@
 # -*- mode: makefile -*-
 
 LIB_SRCS:= \
+	batch.c \
 	camera.c \
 	cull.c \
 	display.c \

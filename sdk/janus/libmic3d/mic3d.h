@@ -545,6 +545,39 @@ extern void render_portal_leave(void);
  * @endcode
  */
 extern void mesh_bound_make(mesh_t *mesh);
+/** One mesh of a list (render_meshes_xform, #1125): the mesh and where it is in the world. */
+typedef struct render_mesh_instance {
+    /** The mesh to draw. */
+    const mesh_t *mesh;
+    /** Its world transformation matrix. */
+    const fix16_mat43_t *world_matrix;
+} render_mesh_instance_t;
+
+/**
+ * Draws a list of meshes as render_mesh_xform does each in turn: the same commands, sorted into the same lists in the
+ * same order. With RENDER_CPUS_SPLIT (render_cpus_set) the slave takes whole meshes while the master does others,
+ * instead of half of each: for a scene of many small meshes, where splitting each one costs the master more than it
+ * saves. A mesh of over 48 faces or 128 points is split as render_mesh_xform splits it, in its place; with
+ * render_subdivide_set or tlist_pieces_set in use, and on one CPU, the list is drawn mesh by mesh. The meshes, matrices
+ * and textures aren't changed while the call runs.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param instances The meshes, in the order they are drawn; may be NULL when count is 0.
+ * @param count How many.
+ *
+ * ### Example
+ * @code{.c}
+ * static render_mesh_instance_t road[2];
+ * extern mesh_t segment; // the program's own, loaded before
+ * static fix16_mat43_t worlds[2];
+ * road[0] = (render_mesh_instance_t){ .mesh = &segment, .world_matrix = &worlds[0] };
+ * road[1] = (render_mesh_instance_t){ .mesh = &segment, .world_matrix = &worlds[1] };
+ * render_cpus_set(RENDER_CPUS_SPLIT);
+ * render_meshes_xform(road, 2);
+ * @endcode
+ */
+extern void render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count);
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
  * for the frame. A mesh whose bounding sphere is out of view is left out before any of it (render_cull_set).

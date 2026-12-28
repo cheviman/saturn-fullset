@@ -231,8 +231,15 @@ __light_transform(void)
      * the mesh's axes: render_mesh_xform asks for it when either is on */
     render_t * const render = __state.render;
 
-    const fix16_mat33_t * const world_rotation = &render->world_matrix->rotation;
-    fix16_mat33_t * const world_light_matrix = light->world_light_matrix;
+    __light_transform_into(render->world_matrix, light->world_light_matrix);
+}
+
+void
+__light_transform_into(const fix16_mat43_t *world_matrix,
+    fix16_mat33_t *world_light_matrix)
+{
+    light_t * const light = __state.light;
+    const fix16_mat33_t * const world_rotation = &world_matrix->rotation;
 
     /* A vertex's normal n turns as its points do, to R n (R the rotation of
      * the world matrix, its rows dotted with the vector). Light l reaches it
@@ -285,14 +292,19 @@ __light_vertex_color(const fix16_mat33_t *world_light_matrix,
 /* A vertex's colour before its channels are cut to whole numbers: a corner
  * the near clip makes on an edge of a lit face (#112) takes its colour from
  * the edge's ends, and from these the cut corner is one floor away from the
- * colour in floating point instead of two. The world light matrix must be
- * the mesh's: __light_transform works it out */
-void
-__light_vertex_channels(const fix16_vec3_t *vertex_normal, fix16_t *channels)
+ * colour in floating point instead of two. The world light matrix is the
+ * mesh's, given: a mesh of render_meshes_xform on the slave has its own
+ * (#1125), and apart from __light_channels so that one keeps the single
+ * caller it is inlined into (called from here too, master alone took 1.6 %
+ * more of a field). no_icf: the two have the same body, and folded into one
+ * it is the same call again */
+void __attribute__((__no_icf__))
+__light_vertex_channels(const fix16_mat33_t *world_light_matrix,
+    const fix16_vec3_t *vertex_normal, fix16_t *channels)
 {
     const light_t * const light = __state.light;
 
-    _vertex_channels(light->world_light_matrix, light->color_matrix,
+    _vertex_channels(world_light_matrix, light->color_matrix,
         light->enabled_mask, vertex_normal, channels);
 }
 
