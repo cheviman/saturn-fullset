@@ -4,8 +4,9 @@ Name:         disc_maker_test.py
 Description:  The disc maker's own test (#1099), with no Saturn: a made-up game (tools/tests/disc_maker) with every kind of
               input and of line, whose kit is written here. The disc is read back with satdisc_test.py's reader of
               ISO 9660, and each file compared with the bytes worked out here.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
+Modified:     28-12-2026 (0.2.0: each file of the kit taken out and cut, #1103)
 Author:       Sebastian Toyos
 
     py tools/tests/disc_maker_test.py [--cmake PATH] [--generator NAME] [--sdl FOLDER] [--maker FOLDER] [--work FOLDER]
@@ -15,8 +16,8 @@ to pictures in <work>/states with no display. --maker is the maker's sources, th
 Janus has them in share/janus/maker). --work is a folder of its own, kept.
 
 What it checks: the disc from the files as they are and from .zip files under other names is the same image; without the
-optional input the disc goes without its file; a wrong ROM, a set that lacks a file, a kit that lacks one or is of another
-version, a run that fails and one cut in the middle each leave the disc of before as it was, say what is wrong by its
+optional input the disc goes without its file; a wrong ROM, a set that lacks a file, a kit with any of its files missing, cut
+or changed, or of another version, a run that fails and one cut in the middle each leave the disc of before as it was, say what is wrong by its
 name, and leave nothing behind; the runs go at the same time; pack_disc_maker.py's package has the maker and the kit, and
 stops at a file of the player's.
 """
@@ -73,6 +74,37 @@ def xor(data, value):
 	return bytes(b ^ value for b in data)
 
 
+def stamped(lines):
+	"""image.txt's bytes: the lines and the "end" line that sums them (satdisc_iso.h), as `satdisc kit` writes them"""
+	text = "".join(line + "\n" for line in lines).encode()
+	return text + b"end %08x\n" % zlib.crc32(text)
+
+
+def kit_damage(place, first):
+	"""Each file of the kit taken out, and cut, in turn (#1103): refused by its name, and the disc of before stays"""
+	kit = place.folder / "saturn"
+	for path in sorted(p for p in kit.rglob("*") if p.is_file()):
+		name = path.relative_to(kit).as_posix()
+		data = path.read_bytes()
+		path.unlink()
+		refused(place, f"a kit without {name}", [path.name], first)
+		# (image.txt is cut in the middle: without its last LF alone it says the same)
+		path.write_bytes(data[:len(data) // 2 if name == "image.txt" else -1])
+		refused(place, f"a kit with {name} cut", [path.name], first)
+		path.write_bytes(data)
+	(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+	refused(place, "a kit with a file of other bytes and the same size", ["A.BIN"], first)
+	(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+	text = (kit / "image.txt").read_bytes()
+	lines = text.decode().splitlines()[:-1]
+	(kit / "image.txt").write_bytes(stamped(["satdisc-kit 1", *(x for x in lines[1:] if not x.startswith("file "))]))
+	refused(place, "a kit of an older Janus, with no list of its files", ["older Janus"], first)
+	(kit / "image.txt").write_bytes(text.replace(b"\n", b"\r\n"))
+	r = place.run()
+	check(r.returncode == 0 and place.made() == first, "image.txt with CR LF: the same disc", r.stdout + r.stderr)
+	(kit / "image.txt").write_bytes(text)
+
+
 class Game:
 	"""The player's files, the kit, and the disc they must give."""
 
@@ -83,7 +115,7 @@ class Game:
 		self.music = rnd.randbytes(2048)
 		self.track = rnd.randbytes(SECTOR * 5)
 		self.kit = {"IP.BIN": rnd.randbytes(6000), "A.BIN": rnd.randbytes(9000), "DATA/WORLD.DAT": rnd.randbytes(100),
-			"ABS.TXT": b"abstract", "BIB.TXT": b"bibliography", "CPY.TXT": b"copyright"}
+			"ABS.TXT": b"abstract", "BIB.TXT": b"bibliography", "CPY.TXT": b"copyright", "ZONES.OVL": rnd.randbytes(3000)}
 
 	def disc(self, music=True):
 		level = (ROOT / "tools/tests/disc_maker/levels/first.txt").read_bytes()
@@ -109,9 +141,10 @@ class Game:
 			(folder / "cd" / name).write_bytes(data)
 		(folder / "audio").mkdir()
 		(folder / "audio" / "one.raw").write_bytes(self.track)
-		lines = ["satdisc-kit 1", "names level1", "order LEVEL.BIN", "order MUSIC.BIN", *(f"player {n}" for n in PLAYERS),
-			"track one.raw"]
-		(folder / "image.txt").write_text("\n".join(lines) + "\n", newline="\n")
+		listed = sorted([("cd/" + name, data) for name, data in self.kit.items()] + [("audio/one.raw", self.track)])
+		lines = ["satdisc-kit 2", "names level1", "order LEVEL.BIN", "order MUSIC.BIN", *(f"player {n}" for n in PLAYERS),
+			"track one.raw", *(f"file {len(data)} {zlib.crc32(data):08x} {name}" for name, data in listed)]
+		(folder / "image.txt").write_bytes(stamped(lines))
 
 
 class Place:
@@ -326,23 +359,25 @@ def zip_files(maker, game, work):
 	refused(zips, "a set without a file", ["Sound ROMs", "b.ic2"], first)
 	zips.zip("set.zip", game.set)
 	kit = zips.folder / "saturn"
-	for name in ("A.BIN", "IP.BIN", "CPY.TXT"):
-		(kit / "cd" / name).rename(kit / name)
-		refused(zips, f"a kit without {name}", [name], first)
-		(kit / name).rename(kit / "cd" / name)
-	text = (kit / "image.txt").read_text()
-	(kit / "image.txt").write_text(text.replace("player S4.BIN\n", ""), newline="\n")
+	kit_damage(zips, first)
+	text = (kit / "image.txt").read_bytes()
+	lines = [line for line in text.decode().splitlines()[:-1] if line != "player S4.BIN"]
+	(kit / "image.txt").write_bytes(stamped(lines))
 	refused(zips, "a kit of another version", ["another version"], first)
-	(kit / "image.txt").write_text(text, newline="\n")
+	(kit / "image.txt").write_bytes(text)
 	refused(zips, "a file whose run fails", ["S2.BIN", "the test asked it to fail"], first, FAIL=12)
 	cut(zips, first, work / "mark.txt")
 	check(zips.made() == first, "and makes the same disc")
 	if os.name == "nt":
 		# (what another program has open Windows doesn't move: the new disc has other bytes, and none may be left there)
-		(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+		other_bytes = xor(game.kit["A.BIN"], 1)
+		(kit / "cd" / "A.BIN").write_bytes(other_bytes)
+		lines = [line for line in text.decode().splitlines()[:-1] if not line.endswith(" cd/A.BIN")]
+		(kit / "image.txt").write_bytes(stamped([*lines, f"file {len(other_bytes)} {zlib.crc32(other_bytes):08x} cd/A.BIN"]))
 		with open(zips.folder / "TestGame" / "TestGame-01.bin", "rb"):
 			refused(zips, "an audio track another program has open", ["TestGame-01.bin"], first)
-		(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+		(kit / "cd" / "A.BIN").write_bytes(game.kit["A.BIN"])
+		(kit / "image.txt").write_bytes(text)
 	old_layout(zips, first, kit)
 	r = zips.run("--rom", "x" * 1200)
 	check(r.returncode == 2 and "too long" in r.stderr, "a path longer than it can hold: said")
@@ -371,6 +406,18 @@ def package(maker, game, work):
 		want = {"README.txt", "Test Saturn (Linux)"} | {"saturn/" + p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
 		check(names == want, "the package: the maker, the kit and nothing else", repr(names ^ want))
 	text = (kit / "image.txt").read_bytes()
+	for name in ("cd/ZONES.OVL", "audio/one.raw"):
+		data = (kit / name).read_bytes()
+		(kit / name).write_bytes(data[:-1])
+		r = pack()
+		check(r.returncode != 0 and name in r.stderr and not out.exists(), f"the package: {name} cut stops it", r.stderr)
+		(kit / name).unlink()
+		r = pack()
+		check(r.returncode != 0 and name in r.stderr and not out.exists(), f"the package: no {name} stops it", r.stderr)
+		(kit / name).write_bytes(data)
+	(kit / "image.txt").write_bytes(text[:len(text) // 2])
+	r = pack()
+	check(r.returncode != 0 and "image.txt" in r.stderr and not out.exists(), "the package: image.txt cut stops it", r.stderr)
 	for line, name in ((b"player MY MAP.BIN\n", "MY MAP.BIN"), (b"player map.bin\r\n", "MAP.BIN"), (b"\nplayer LAST.BIN", "LAST.BIN")):
 		(kit / "image.txt").write_bytes(text + line)
 		(kit / "cd" / name).write_bytes(b"rom")

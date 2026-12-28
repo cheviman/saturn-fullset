@@ -2,8 +2,9 @@
  *    Name:         input.c
  *    Description:  What the player brings to the disc maker (#1099): where each file is looked for, whether it is the
  *                  one the game asks for, and the files taken out of a .zip.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: every file of the kit checked, #1103)
  *    Author:       Sebastian Toyos
  */
 
@@ -13,9 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The program the IP.BIN's loader reads, and the kit's disc folder (saturn_add_disc's names). */
-#define FIRST_READ "A.BIN"
-#define KIT_TREE "cd"
 /* The kit's line that names one of the player's files (satdisc_iso.h, "A disc's kit"). */
 #define KIT_PLAYER "player "
 #define READ_BLOCK 65536
@@ -246,12 +244,10 @@ static int in_list(const char *name)
 	return 0;
 }
 
-maker_state_t maker_programs_state(const char *programs, char *detail, size_t size)
+maker_state_t maker_programs_state(const char *programs, int contents, char *detail, size_t size)
 {
-	/* (the three texts are the ones every Saturn disc has: satdisc_iso.c refuses a tree without them, but at the end) */
-	static const char *const files[] = { SATDISC_KIT_NAME, KIT_TREE "/" FIRST_READ, KIT_TREE "/" SATDISC_IP_NAME,
-		KIT_TREE "/ABS.TXT", KIT_TREE "/BIB.TXT", KIT_TREE "/CPY.TXT" };
-	char path[MAKER_WORK_PATH_SIZE], line[512];
+	static char kit_dir[MAKER_WORK_PATH_SIZE * 3];
+	char path[MAKER_WORK_PATH_SIZE], line[SATDISC_ERROR_MAX];
 	int players = 0;
 	FILE *kit;
 
@@ -259,12 +255,18 @@ maker_state_t maker_programs_state(const char *programs, char *detail, size_t si
 		detail[0] = '\0';
 	if (!maker_folder_exists(programs))
 		return MAKER_MISSING;
-	for (size_t file = 0; file < sizeof(files) / sizeof(files[0]); file++)
-		if (!maker_join(programs, files[file], path, sizeof(path)) || !maker_file_exists(path))
-		{
-			snprintf(detail, size, "not whole (no %s)", name_of(files[file]));
-			return MAKER_WRONG;
-		}
+	/* Every file of the kit, by the list it carries (#1103): a .zip half unpacked or a file an antivirus took would
+	   give a disc that fails on the console. */
+	if (!maker_utf8_path(programs, kit_dir, sizeof(kit_dir)))
+	{
+		snprintf(detail, size, "in a folder the system can't name");
+		return MAKER_WRONG;
+	}
+	if (satdisc_kit_check(kit_dir, contents, line, sizeof(line)))
+	{
+		snprintf(detail, size, "not whole: %s", line);
+		return MAKER_WRONG;
+	}
 	/* The kit's list of the player's files and this program's are written by one build. Of two builds the disc would lack
 	   a file, and only after minutes of work. */
 	if (!maker_join(programs, SATDISC_KIT_NAME, path, sizeof(path)) || !(kit = fopen(path, "r")))

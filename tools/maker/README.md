@@ -95,7 +95,9 @@ py pack_disc_maker.py --title "Tower Saturn" --kit build/saturn/tower.kit --read
 ```
 
 It makes one .zip with the program for each computer, the folder `saturn` (the kit) and the licences, and stops if the kit
-has any file that comes from the player's. [README.player.txt](README.player.txt) is a model for the README.txt.
+has any file that comes from the player's, or if one of its own is missing or cut. The kit lists each of its files with
+its size and CRC-32 (`image.txt`), and the maker checks them all before it starts, so a package half unzipped is named
+rather than made into a disc that fails on the console. [README.player.txt](README.player.txt) is a model for the README.txt.
 `licences` needs Janus's (MIT), SDL 3's (zlib, `LICENSE.txt` in its source) and Kenney Mini's (CC0, the window's letters).
 
 The disc is made in `<disc>.making`, beside where it goes, and takes the place of the one before only when it is whole. A

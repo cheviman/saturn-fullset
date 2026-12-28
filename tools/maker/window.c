@@ -161,7 +161,8 @@ static void refresh(void)
 		set_row(input, asked->label, tool.given.input[input][0] ? inputs->input[input] : BESIDE, state,
 			state == MAKER_FOUND ? "found" : detail[0] ? detail : "not found", asked->without == NULL);
 	}
-	state = maker_programs_state(inputs->programs, detail, sizeof(detail));
+	/* (sizes alone here, at each time the window comes to the front: making the disc reads them all) */
+	state = maker_programs_state(inputs->programs, 0, detail, sizeof(detail));
 	snprintf(place, sizeof(place), "the folder %.40s, " BESIDE, disc_maker_game.programs);
 	set_row(count, "The game's programs", place, state, state == MAKER_FOUND ? "found" : detail[0] ? detail : "not found", 1);
 	state = maker_folder_exists(inputs->out) ? MAKER_FOUND : MAKER_MISSING;

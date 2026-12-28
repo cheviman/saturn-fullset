@@ -82,7 +82,9 @@
 #   cd/          the disc folder without them, IP.BIN in its root, as the disc folder is (#70)
 #   audio/       the AUDIO_TRACKS as they are, NN.raw in the tracks' order
 #   image.txt    what else the image step takes: the primary volume's names (ISO9660_FULL_NAMES), the files'
-#                order (DISC_ORDER), the player's files and the tracks; tools/disc/satdisc_iso.h says its lines (SATDISC_KIT_NAME)
+#                order (DISC_ORDER), the player's files and the tracks, and each file of the kit with its size and
+#                CRC-32, so one that is missing or cut is named (#1103); tools/disc/satdisc_iso.h says its lines
+#                (SATDISC_KIT_NAME)
 # The kit builds with none of the player's files present, and no ROM set is needed to make it (a CI job, a release).
 # The maker puts them in cd/ (or a copy of it) and calls satdisc_kit_image(), from the sources the package installs
 # in share/janus/disc (find_package(Janus COMPONENTS disc) names the folder, SATURN_DISC_SOURCES): the image, its
@@ -1878,13 +1880,14 @@ function(saturn_add_disc name)
 
 	# f. The kit (#918): step d's folder without the player's files, the tracks' sources, and image.txt, the rest of
 	# step e's arguments, in the lines satdisc_iso.h gives (SATDISC_KIT_NAME): the format's version is its
-	# SATDISC_KIT_VERSION, and the two change together. image.txt is the same in every configuration, written at
+	# SATDISC_KIT_VERSION, and the two change together. `satdisc kit` writes it from those lines and adds each file
+	# of the kit with its size and CRC-32 (#1103). The lines are the same in every configuration, written at
 	# configure with LF on every system (file(CONFIGURE), #314); a name is put in it whole (@ONLY over one variable
 	# substitutes that variable once, so an '@' or a '$' in a name stays). The template ends the last line itself:
 	# file(CONFIGURE) adds a newline to one that doesn't end in one (CMake 4.2.3, measured: "\n\n" at the end). It
 	# goes last, so a kit with it is whole.
 	if(arg_PLAYER_FILES)
-		set(_kit_lines "satdisc-kit 1")
+		set(_kit_lines "satdisc-kit 2")
 		if(arg_ISO9660_FULL_NAMES)
 			list(APPEND _kit_lines "names full")
 		else()
@@ -1919,8 +1922,9 @@ function(saturn_add_disc name)
 			COMMAND "${CMAKE_COMMAND}" -E copy "${_ip_dir}/IP.BIN" "${_kit_dir}/cd/IP.BIN"
 			${_kit_folder_commands}
 			${_kit_track_commands}
-			COMMAND "${CMAKE_COMMAND}" -E copy "${_kit_image}" "${_kit_dir}/image.txt"
+			COMMAND "${SATURN_SATDISC}" kit "${_kit_dir}" "${_kit_image}"
 			DEPENDS "${_bin}" "${_ip_dir}/IP.BIN" ${_kit_files} ${_folder_files} ${_track_sources} "${_kit_image}"
+				"${SATURN_SATDISC}"
 			COMMENT "Disc kit of ${name}, without the player's files"
 			VERBATIM)
 		add_custom_target(${name}_kit DEPENDS "${_kit_dir}/image.txt")

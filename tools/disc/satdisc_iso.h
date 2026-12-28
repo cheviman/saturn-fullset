@@ -6,9 +6,10 @@
  *                  and cue commands as functions, and a disc's kit made into its image (#918), so a host program
  *                  (a game's disc maker) compiles the whole image step in. MIT, as the rest of tools/; emu/ (GPL v2
  *                  or later) compiles it as it is, since the GPL takes MIT code.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      29-11-2026
- *    Modified:     28-12-2026 (0.7.0: satdisc_track_name, and satdisc_cue_file takes names beside the cue, #1116);
+ *    Modified:     28-12-2026 (0.8.0: the kit lists its files, version 2, and satdisc_kit_check, #1103; 0.7.0:
+ *                  satdisc_track_name, and satdisc_cue_file takes names beside the cue, #1116);
  *                  27-12-2026 (0.6.0: satdisc_kit_image_without, #1099);
  *                  24-12-2026 (0.5.0: SatdiscOrder, the files laid out in the order the game reads them, #912);
  *                  21-12-2026 (0.4.0: satdisc_track_file, satdisc_cue_file and satdisc_kit_image, #918); 30-11-2026
@@ -19,6 +20,7 @@
 #define SATDISC_ISO_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <time.h>
 
 #ifdef __cplusplus
@@ -117,19 +119,25 @@ int satdisc_cue_file(const char *cue_path, const char *image_name, const char *c
      cd/            the disc folder without the player's files, IP.BIN in its root (SATDISC_IP_NAME)
      audio/         the audio tracks' sources, as AUDIO_TRACKS gives them, under the names SATDISC_KIT_NAME lists
      SATDISC_KIT_NAME   what else the image step takes, one line each, LF or CRLF:
-                    "satdisc-kit <version>"   the first line; a version past SATDISC_KIT_VERSION is refused
+                    "satdisc-kit <version>"   the first line; SATDISC_KIT_VERSION, and no other: version 1 didn't list
+                                      its files (#1103)
                     "names level1" or "names full"   the primary volume's names (SatdiscNames, ISO9660_FULL_NAMES)
                     "order <path>"    a file of the disc folder, one line each, in SatdiscOrder's order (#912); sources
                                       from before it refuse the kit, as they do any line they don't know
                     "player <name>"   a file of the root the player's tool adds, one line each
                     "track <file>"    an audio track's source in audio/, one line each, in the tracks' order
+                    "file <size> <crc32> <path>"
+                                      each file of cd/ and audio/, one line each: its bytes, its CRC-32 (8 hex digits,
+                                      small letters) and its path from the kit, "cd/..." or "audio/..." (satdisc kit)
+                    "end <crc32>"     the last line: the CRC-32 of the lines before it, each ended by a LF, so a cut
+                                      or changed image.txt is refused too
    A line of any other kind is refused, so a kit that carries something these sources don't know (a newer Janus's)
    stops the image instead of giving another one. */
 #define SATDISC_KIT_NAME "image.txt"
-#define SATDISC_KIT_VERSION 1
+#define SATDISC_KIT_VERSION 2
 
 /* Builds the image of a kit as saturn_add_disc builds the disc's (step e): kit_dir's SATDISC_KIT_NAME read and
-   checked; every "player" file looked for in cd_dir (the kit's cd/ with the player's files added, or a copy of it
+   checked; every "file" it lists checked, those of cd/ in cd_dir, and every "player" file looked for in cd_dir (the kit's cd/ with the player's files added, or a copy of it
    elsewhere; NULL for <kit_dir>/cd), and the build refused, naming it, when one isn't there; the image
    <out_dir>/<name>.iso from cd_dir and its IP.BIN, dated `date` (satdisc_iso_date gives SOURCE_DATE_EPOCH or a
    fallback), with the kit's names; each "track" written by satdisc_track_file to <out_dir>/<name>-NN.bin
@@ -138,6 +146,18 @@ int satdisc_cue_file(const char *cue_path, const char *image_name, const char *c
    Not reentrant, as satdisc_iso_write. */
 int satdisc_kit_image(const char *kit_dir, const char *cd_dir, time_t date, const char *out_dir, const char *name,
 	char *error, size_t error_size);
+
+/* Whether the kit is whole (#1103): its image.txt read and every file it lists there with its size, and with contents
+   its CRC-32 too, which reads them all. Returns 0, or 1 with the reason in error, which names the file from the kit's
+   folder ("cd/GAME.OVL is missing"). */
+int satdisc_kit_check(const char *kit_dir, int contents, char *error, size_t error_size);
+
+/* CRC-32 as a .zip and zlib have it: crc is 0 at the start, then what the call before returned. */
+uint32_t satdisc_crc32(uint32_t crc, const void *data, size_t size);
+
+/* A file's size in bytes, and its CRC-32 (a .zip's and zlib's) when crc isn't NULL, as the kit lists them; path UTF-8.
+   Returns 0, or 1 when it isn't a file that can be read. */
+int satdisc_file_stamp(const char *path, unsigned long long *size, uint32_t *crc);
 
 /* The same with some of the kit's "player" files left out, for a file the player may not have and the game does without
    (#1099): without[] names without_count of them, as the kit does. They aren't looked for, and an "order" line that

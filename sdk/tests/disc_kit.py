@@ -26,6 +26,7 @@ import random
 import shutil
 import subprocess
 import sys
+import zlib
 import tempfile
 import time
 from pathlib import Path
@@ -181,11 +182,15 @@ def main():
 		cd_dir = kit / "cd"
 		audio_dir = kit / "audio"
 
+		# the list of the kit's files (#1103), worked out here from the folder itself, and the line that sums it all
+		listed = sorted((p.relative_to(kit).as_posix().encode(), p.read_bytes())
+			for folder in (cd_dir, audio_dir) for p in folder.rglob("*") if p.is_file())
 		expected_image = (
-			b"satdisc-kit 1\nnames full\norder levels/sub/stage2.bin\norder PLAYER.BIN\norder PACKED.DAT\n"
+			b"satdisc-kit 2\nnames full\norder levels/sub/stage2.bin\norder PLAYER.BIN\norder PACKED.DAT\n"
 			b"player PLAYER.BIN\n"
 			b"player player_long_name.dat\ntrack 01.raw\ntrack 02.raw\n"
-		)
+		) + b"".join(b"file %d %08x %s\n" % (len(data), zlib.crc32(data), name) for name, data in listed)
+		expected_image += b"end %08x\n" % zlib.crc32(expected_image)
 		check(image_txt.is_file() and image_txt.read_bytes() == expected_image,
 			  "kit/image.txt matches")
 

@@ -555,7 +555,7 @@ int maker_make_disc(const maker_inputs_t *inputs, FILE *log, maker_step_t step, 
 
 	/* what may stop it, before any work */
 	tell(&making, "looking at your files", 0, 0);
-	programs = maker_programs_state(inputs->programs, detail, sizeof(detail));
+	programs = maker_programs_state(inputs->programs, 1, detail, sizeof(detail));
 	if (programs != MAKER_FOUND)
 	{
 		snprintf(advice, sizeof(advice), ADVICE_PROGRAMS, disc_maker_game.programs);
