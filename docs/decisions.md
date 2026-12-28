@@ -17974,3 +17974,5 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   earlier ones were answered isn't known, and nothing was measured on the console.
 - **#1111's control runs on saturn-chevoz a918bbc6**: from cheviman/saturn-chevoz#365 (71034ea5) the emulator takes a
   setting sent behind another, so the library from before #1107 passes there and on the emulator's pin.
+- **The emulator's pin is a9ed3799**, one commit past 3834a5f4: the VDP1's short sprite at its 5.35 cycles
+  (cheviman/saturn-chevoz#376), with which `vdp1_timing_shrink`'s SCL_32, left failing above, passes.
