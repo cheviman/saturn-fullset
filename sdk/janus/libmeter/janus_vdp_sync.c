@@ -2,9 +2,9 @@
  *    Name:         janus_vdp_sync.c
  *    Description:  Janus's vdp_sync.c as it is, with the calls the performance meter times renamed (#29): perf_meter.c
  *                  defines them under their own names around these. What the meter reads of its state is at the end.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.1.1: whose the sprite draw end is, #1068)
+ *    Modified:     28-12-2026 (0.1.2: vdp1_sync_cmdt_unread_put, #1106)
  *    Author:       Sebastian Toyos
  *
  *    A program with libmeter takes this copy and not libjanus's, as -lmeter comes before -ljanus: every symbol
@@ -23,6 +23,7 @@
 #define vdp1_sync_interval_set		__janus_vdp1_sync_interval_set
 #define vdp1_sync_force_put		__janus_vdp1_sync_force_put
 #define vdp1_sync_cmdt_put		__janus_vdp1_sync_cmdt_put
+#define vdp1_sync_cmdt_unread_put	__janus_vdp1_sync_cmdt_unread_put
 #define vdp1_sync_cmdt_list_put		__janus_vdp1_sync_cmdt_list_put
 #define vdp1_sync_cmdt_orderlist_put	__janus_vdp1_sync_cmdt_orderlist_put
 #define vdp1_sync_cmdt_stride_put	__janus_vdp1_sync_cmdt_stride_put

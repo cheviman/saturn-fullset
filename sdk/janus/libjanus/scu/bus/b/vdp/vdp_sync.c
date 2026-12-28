@@ -167,6 +167,10 @@ static scu_dma_handle_t _vdp1_dma_handle;
 static scu_dma_handle_t _vdp1_orderlist_dma_handle;
 static scu_dma_handle_t _vdp1_stride_dma_handle;
 
+/* #1106. vdp1_sync_cmdt_unread_put() has started a transfer on the list's level since the last one of the sync's: it may
+ * still run. Main code's only */
+static bool _vdp1_unread_sent;
+
 static void _dma_queue_init(void);
 static void __noinline _dma_queue_transfer(void);
 
@@ -436,6 +440,7 @@ static void _vdp1_dma_transfer(const scu_dma_handle_t *dma_handle);
 static void _vdp2_init(void);
 
 static void _vdp1_dma_level_end_handler(void *work);
+static inline __always_inline void _vdp1_unread_wait(void);
 static void _vblank_in_handler(void);
 static void _vblank_out_handler(void);
 
@@ -582,6 +587,19 @@ vdp1_sync(void)
     cpu_intc_mask_set(sr_mask);
 
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
+}
+
+bool
+vdp2_sync_busy(void)
+{
+    const uint32_t sr_mask = cpu_intc_mask_get();
+    cpu_intc_mask_set(0);
+
+    const bool busy = ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
+
+    cpu_intc_mask_set(sr_mask);
+
+    return busy;
 }
 
 bool
@@ -814,6 +832,29 @@ vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index)
 }
 
 void
+vdp1_sync_cmdt_unread_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index)
+{
+    assert(cmdts != NULL);
+
+    if (count == 0) {
+        return;
+    }
+
+    /* #1106. The last transfer and nothing else: the sync's state is left as it is, so no list's drawing or change is
+     * waited for. A put's transfer is waited for by its end handler's flag and not by DSTA, which would leave that
+     * handler to be replaced below before it ran: the put would never be taken as sent */
+    vdp1_sync_put_wait();
+
+    _vdp1_dma_handle.dnr = CPU_CACHE_THROUGH | (uintptr_t)cmdts;
+    _vdp1_dma_handle.dnw = VDP1_VRAM(index * sizeof(vdp1_cmdt_t));
+    _vdp1_dma_handle.dnc = count * sizeof(vdp1_cmdt_t);
+
+    _vdp1_unread_sent = true;
+
+    scu_dma_config_start(SCU_DMA_LEVEL_VDP1, &_vdp1_dma_handle, NULL, NULL);
+}
+
+void
 vdp1_sync_cmdt_list_put(const vdp1_cmdt_list_t *cmdt_list, uint16_t index)
 {
     assert(cmdt_list != NULL);
@@ -936,6 +977,8 @@ vdp1_sync_draw_wait(uint16_t count)
 void
 vdp1_sync_put_wait(void)
 {
+    _vdp1_unread_wait();
+
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) != VDP1_FLAG_REQUEST_XFER_LIST) {
         return;
     }
@@ -962,6 +1005,9 @@ vdp1_sync_render(void)
     }
 
     _vdp1_request_wait(VDP1_FLAG_REQUEST_XFER_LIST, VDP1_FLAG_LIST_XFERRED);
+
+    /* #1106. The list put may jump into commands still on their way */
+    _vdp1_unread_wait();
 
     _vdp1_sync_render_call();
 
@@ -1201,6 +1247,15 @@ static inline void __always_inline
 _vdp1_request_wait(uint8_t request, uint8_t done)
 {
     while ((_state.vdp1.flags & (request | done)) == request) {
+    }
+}
+
+/* #1106. By DSTA: an unread put has no end callback, so it needs no interrupt */
+static inline void __always_inline
+_vdp1_unread_wait(void)
+{
+    if (_vdp1_unread_sent) {
+        scu_dma_level_wait(SCU_DMA_LEVEL_VDP1);
     }
 }
 
@@ -2047,6 +2102,17 @@ _vdp1_dma_transfer(const scu_dma_handle_t *dma_handle)
     assert(((dma_handle->dnmd & SCU_DMA_DNMD_MOD) != 0) ||
       ((dma_handle->dnr & ~CPU_ADDRESS_PARTITION_MASK) != 0x00000000));
     assert(((dma_handle->dnmd & SCU_DMA_DNMD_MOD) != 0) || (dma_handle->dnc != 0));
+
+    /* #1106. After an unread put, which this waits for: with interrupts masked from the registers to the start, so that
+     * the unread one's end, if it is still to be taken, finds this transfer on the level and is ignored (#851). Taken
+     * between the callback's set and the start it would be this transfer's end, before it began */
+    if (_vdp1_unread_sent) {
+        _vdp1_unread_sent = false;
+
+        scu_dma_config_start(SCU_DMA_LEVEL_VDP1, dma_handle, _vdp1_dma_level_end_handler, NULL);
+
+        return;
+    }
 
     scu_dma_config_set(SCU_DMA_LEVEL_VDP1, SCU_DMA_START_FACTOR_ENABLE, dma_handle, NULL);
     scu_dma_level_end_set(SCU_DMA_LEVEL_VDP1, _vdp1_dma_level_end_handler, NULL);

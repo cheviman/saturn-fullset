@@ -9,7 +9,7 @@
 #define _JANUS_VDP2_H_
 
 /// @file
-/// @brief Declares the VDP2 synchronization functions vdp2_sync and vdp2_sync_wait.
+/// @brief Declares the VDP2 synchronization functions vdp2_sync, vdp2_sync_wait and vdp2_sync_busy.
 
 #include <vdp2/cram.h>
 #include <vdp2/scrn.h>
@@ -40,6 +40,20 @@ extern void vdp2_sync(void);
 /// vdp2_sync_wait();
 /// @endcode
 extern void vdp2_sync_wait(void);
+/// @brief Says whether the VDP2 synchronization asked for by vdp2_sync() is still pending, without waiting.
+/// @details Unmasks every interrupt level while it reads the flag, then puts the mask back, as vdp1_sync_busy(): a
+/// loop on it ends with the caller's mask raised too. false with no vdp2_sync() asked for.
+/// @return true until the V-blank-in handler has committed the registers.
+///
+/// ### Example
+/// @code{.c}
+/// vdp2_sync();
+///
+/// while (vdp2_sync_busy()) {
+/// 	// other work, until the registers are in the VDP2
+/// }
+/// @endcode
+extern bool vdp2_sync_busy(void);
 
 __END_DECLS
 

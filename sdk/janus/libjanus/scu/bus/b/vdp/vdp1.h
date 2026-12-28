@@ -395,6 +395,63 @@ extern void vdp1_sync_force_put(void);
 /// @endcode
 extern void vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count,
   uint16_t index);
+/// @brief Copies command tables into a part of VDP1 VRAM that the VDP1 isn't reading, waiting for the last transfer
+/// only.
+/// @chip SCU DMA, writing VDP1 VRAM
+/// @details vdp1_sync_cmdt_put() waits for the list before to be drawn, because this one might go where that one is
+/// (#1106). A program that keeps two lists in VRAM, and writes one while the VDP1 draws the other, puts the one it
+/// writes with this call: it returns as soon as the transfer before it is over and its own has started, by the same
+/// SCU DMA level. It is no part of the sync: nothing is drawn or changed for it, the put callback
+/// (vdp1_sync_put_set()) isn't called, and vdp1_sync_render() after it alone draws nothing.
+///
+/// The VDP1 starts at command 0 and goes where the links (CMDCTRL's JP) take it, so what chooses the list is a command
+/// near 0 with an assign or skip-assign link, put as any list, with vdp1_sync_cmdt_put(). The program answers for this:
+/// - nothing the VDP1 reads is written: not a command of a list being drawn or still to be drawn, the ones at 0
+///   included;
+/// - a list named by the commands at 0 is read until the drawing that began with them ends. In the variable and fixed
+///   intervals the next vdp1_sync_cmdt_put() waits for that end, and so does vdp1_sync_wait(): after either returns,
+///   the list named before is free. In the automatic interval the VDP1 draws from command 0 again every field: the
+///   list named before is free once vdp1_sync_wait() has returned for the sync of the commands that name another;
+/// - it keeps cmdts as they are until vdp1_sync_put_wait() returns, as with every put.
+///
+/// The puts and vdp1_sync_render() around it are in order by themselves: this call waits for a vdp1_sync_cmdt_put()'s
+/// transfer before it, with that put's callback run; a vdp1_sync_cmdt_put() after it waits for this transfer, as for
+/// the list before; and vdp1_sync_render() and vdp1_sync_put_wait() wait for it too, so a list is never started while
+/// the commands it jumps to are on their way. In the variable interval, between vdp1_sync_cmdt_put() and
+/// vdp1_sync_render() a program still waits for the change (vdp1_sync_wait()), but with
+/// VDP1_SYNC_CHANGE_COMMIT, whose put waits for it.
+///
+/// Call it from the program, not from an interrupt or a callback: the level is the list's, set up from main code.
+//? #1106: what these writes into VRAM cost the drawing they come in the middle of isn't measured on the console.
+/// @param cmdts The command tables to copy; must not be NULL.
+/// @param count How many to copy; 0 returns without doing anything.
+/// @param index The command table index in VDP1 VRAM where the copy starts.
+///
+/// ### Example
+/// @code{.c}
+/// extern vdp1_cmdt_t lists[2][64]; // the program's own, each ended by a table with its end bit set
+/// extern uint16_t count;
+/// static vdp1_cmdt_t jump[1]; // command 0: it names the list of the moment
+/// static uint32_t next;
+///
+/// // While the VDP1 draws the other list
+/// const uint16_t place = 16 + (next * 64);
+///
+/// vdp1_sync_cmdt_unread_put(lists[next], count, place);
+///
+/// // ... the program's other work of the frame ...
+///
+/// vdp1_sync_wait(); // the frame before is on the screen
+/// vdp1_cmdt_link_type_set(&jump[0], VDP1_CMDT_LINK_TYPE_SKIP_ASSIGN);
+/// vdp1_cmdt_link_set(&jump[0], place);
+/// vdp1_sync_cmdt_put(jump, 1, 0);
+/// vdp1_sync_render();
+/// vdp1_sync();
+///
+/// next ^= 1;
+/// @endcode
+extern void vdp1_sync_cmdt_unread_put(const vdp1_cmdt_t *cmdts, uint16_t count,
+  uint16_t index);
 /// @brief Copies the CMDTs of a list into VDP1 VRAM.
 /// @details Asserts the list and its cmdts are not NULL, then calls vdp1_sync_cmdt_put().
 /// @param cmdt_list The list whose cmdts and count are copied.
@@ -469,7 +526,7 @@ extern void vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count,
 extern bool vdp1_sync_draw_wait(uint16_t count);
 
 /// @brief Blocks until the pending CMDT list transfer to VDP1 has completed.
-/// @details Returns immediately if no transfer was requested. Unmasks every interrupt level while it
+/// @details A vdp1_sync_cmdt_unread_put()'s transfer too. Returns immediately if no transfer was requested. Unmasks every interrupt level while it
 /// waits, so the transfer's end comes in, then puts the mask back.
 ///
 /// ### Example
