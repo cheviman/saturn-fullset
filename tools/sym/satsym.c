@@ -6,7 +6,7 @@
  *                  binary (embed), which is how it gets to the console. And the program's size by memory,
  *                  function and file (size, size.c), and the order of its functions that misses the cache
  *                  least (order, order.c).
- *    Version:      0.8.1
+ *    Version:      0.9.0
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
@@ -14,6 +14,7 @@
  *                  24-12-2026 (0.7.0: size, #692)
  *                  24-12-2026 (0.8.0: order, #703)
  *                  24-12-2026 (0.8.1: embed asks for the symbols' reader in the program, #1033)
+ *                  28-12-2026 (0.9.0: embed refuses a table that reaches a stack in high work RAM, #1128)
  *    Author:       Sebastian Toyos
  */
 
@@ -37,6 +38,11 @@
 #define EXIT_OK		0
 #define EXIT_ERROR	1
 #define EXIT_USAGE	2
+
+// High work RAM's end, 1 MB at 06000000H (SCU User's Manual, figure 1.3, p. 4), and an address's partition bits,
+// A31-A29 (SH7604 hardware manual, table 8.2, p. 216): embed's check of the stacks (stack_limit).
+#define HWRAM_END		0x06100000u
+#define PARTITION_MASK		0xE0000000u
 
 // The longest line lookup reads from stdin; enough for a 32-bit hex address with whitespace.
 #define LOOKUP_LINE_SIZE	64u
@@ -850,13 +856,42 @@ static bool symbol_value(const elf_t *elf, const char *name, uint32_t *value)
 	return false;
 }
 
+// A stack in high work RAM above the program's end (#1128) lowers the limit embed checks to the stack's lowest address:
+// the table goes right after ___end, where that stack is. The symbols are the ones every Janus program defines for its
+// stacks (sdk/README.md, #235); an ELF without them has no such stack. Returns that stack's CPU, or NULL.
+static const char *stack_limit(const elf_t *elf, uint32_t end, uint32_t *limit)
+{
+	static const char *const stacks[][3] = {
+		{ "master", "___master_stack", "___master_stack_end" },
+		{ "slave", "___slave_stack", "___slave_stack_end" }
+	};
+	const char *cpu = NULL;
+	size_t i;
+
+	for (i = 0; i < sizeof(stacks) / sizeof(stacks[0]); i++) {
+		uint32_t top;
+		uint32_t bottom;
+
+		if (!symbol_value(elf, stacks[i][1], &top) || !symbol_value(elf, stacks[i][2], &bottom))
+			continue;
+		top &= ~PARTITION_MASK;
+		bottom &= ~PARTITION_MASK;
+		if (top > end && top <= HWRAM_END && bottom < *limit) {
+			*limit = bottom;
+			cpu = stacks[i][0];
+		}
+	}
+	return cpu;
+}
+
 // Puts the program's table in its binary (jsym.h's JSYM_EMBED_*). The binary is what objcopy -O binary writes
 // from the ELF: the memory from the program's first address up to JSYM_EMBED_END, .bss included, as
 // zeros added here: the loaded sections end before it (janus.x, #1112), and the heap starts at ___end. A binary that
 // already has a table is refused, and so is one that isn't this ELF's: the mark has to be where the symbol says. With a limit (#410), the address the program's heap
 // ends at, the program and its table must end at or before it: the heap starts after the table, and the link
 // script's LENGTH never counted it. The limit is a number, or the name of a symbol of the ELF whose value it is
-// (limit_symbol, #552): libsgl's ___janus_sgl_system_start, which keeps 060FB800H in sgl_layout.h alone.
+// (limit_symbol, #552): libsgl's ___janus_sgl_system_start, which keeps 060FB800H in sgl_layout.h alone. A stack in
+// high work RAM over the program lowers it, or is the limit when none is given (stack_limit).
 static int cmd_embed(const char *elf_path, const char *binary_path, const char *root, bool has_limit, uint32_t limit,
 	const char *limit_symbol)
 {
@@ -876,6 +911,7 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 	uint32_t offset;
 	uint32_t size;
 	uint32_t i;
+	const char *stack;
 	FILE *f;
 	char error[256];
 	int rc = EXIT_ERROR;
@@ -942,13 +978,22 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 
 	size = (table_size + (JSYM_EMBED_ALIGN - 1u)) & ~(JSYM_EMBED_ALIGN - 1u);
 
-	// Compared by subtraction: end + size could wrap past 4 GB.
-	if (has_limit && (end > limit || size > limit - end)) {
-		char message[256];
+	if (!has_limit)
+		limit = UINT32_MAX;
+	stack = stack_limit(&elf, end, &limit);
 
+	// Compared by subtraction: end + size could wrap past 4 GB.
+	if ((has_limit || stack != NULL) && (end > limit || size > limit - end)) {
+		char message[320];
+		char what[64];
+
+		if (stack != NULL)
+			snprintf(what, sizeof(what), "the %s's stack's end", stack);
+		else
+			snprintf(what, sizeof(what), "its heap's end");
 		snprintf(message, sizeof(message), "the program (%" PRIu32 " bytes, from 0x%08" PRIX32 " to 0x%08" PRIX32
-			") and its symbols (%" PRIu32 " bytes) pass its heap's end, 0x%08" PRIX32 ", by %" PRIu32 " bytes",
-			image, origin, end, size, limit, (end > limit) ? (end - limit) + size : size - (limit - end));
+			") and its symbols (%" PRIu32 " bytes) pass %s, 0x%08" PRIX32 ", by %" PRIu32 " bytes",
+			image, origin, end, size, what, limit, (end > limit) ? (end - limit) + size : size - (limit - end));
 		fail(message);
 		goto cleanup;
 	}

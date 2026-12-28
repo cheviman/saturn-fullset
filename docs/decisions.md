@@ -17996,3 +17996,27 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   `satdisc`, whose sources the emulator carries, uses the wide calls itself.
 - **A PC link whose cable comes off, or whose gdb dies, isn't seen** (#1091): the SCI has no carrier. The breakpoints stay until
   another gdb connects, and no time is given after which one is taken for gone.
+
+### A stack in high work RAM over the program doesn't link (#1123, 28-12-2026)
+
+- `janus.x` checked a stack in low work RAM (#194) and the program's end against high work RAM's (#501), not a stack
+  in high work RAM over the program. cheviman/diablo-saturn's disc, its master's stack at 06100000H with 40 KB, linked
+  with `.bss` 22 KB into it and failed 1,176 ticks in, as a stack overflow it wasn't.
+- Two ASSERTs beside #194's: a stack whose top is above the program's start must end at or above `___end`. It reads the
+  four symbols every program defines, masked to their partition. A stack the start's description gives main
+  (`sys_start_t`'s `stack`) is a value in the program, which the link doesn't see; the boot stacks are checked all the
+  same, as `.bss` is cleared while the start runs on the master's.
+- What goes past `___end` was not covered here: #1128, below.
+
+### The heap and the crash symbols stop under a high stack (#1128, 28-12-2026)
+
+- `__mm_init`'s pool ran to high work RAM's end whatever the stacks. Reproduced on the native before the fix: with the
+  master's stack at 06100000H the program stopped with a CPU address error; with the slave's, the pool reached
+  060FFFFCH and overwrote a pattern laid in that stack.
+- The pool's end is lowered to the lowest address of each stack whose top is in high work RAM above the program: the
+  boot stacks, and main's from the start's description when its end is set by then. With no end, or a NULL one, it is
+  left alone: libsgl's is set by a constructor, after the pool, and a first version that read it gave SGL programs no
+  heap at all (`malloc(64)` returned 0).
+- The crash symbols: satsym reads the four stack symbols of the ELF and takes a high stack's end as its limit, lower
+  than `--limit`'s. In the tool and not in saturn.cmake's arguments, so the make build and libsgl's limit get it too.
+- `//?` A stack a program switches to by hand is not known to the heap. Low work RAM's heap already did this (#218).

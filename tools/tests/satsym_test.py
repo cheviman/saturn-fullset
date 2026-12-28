@@ -4,9 +4,10 @@ Name:         satsym_test.py
 Description:  Test satsym against the toolchain's own readers: addr2line for the source lines and, with -f -i,
               for the functions inlined at each address and the lines of their calls (#398), readelf for the
               functions and the unwind rules, at every address of every function.
-Version:      0.6.2
+Version:      0.7.0
 Created:      18-11-2026
 Modified:     24-12-2026 (0.6.2: embed refuses a program without the table's reader, #1033)
+              28-12-2026 (0.7.0: embed and a stack in high work RAM, #1128)
               24-12-2026 (0.6.1: addr2line is asked again for the addresses that differ, #398)
               02-12-2026 (#398: the inlined functions)
               14-12-2026 (0.5.0: embed's --limit by a symbol's name, #552)
@@ -679,6 +680,25 @@ def embedding(satsym, prefix, work):
 	if r.returncode != 1 or open(over, "rb").read() != before or "no such symbol" not in r.stderr:
 		fail(f"embed --limit with a name the ELF lacks: exit {r.returncode}, expected 1 and 'no such symbol' in: "
 			f"{r.stderr.strip()}")
+	# #1128: a stack in high work RAM over the program lowers the limit to its end: the same program linked with the
+	# master's top at high work RAM's end and its end a byte short of the table is refused, the stack named, with and
+	# without --limit; with the top under the program it is embedded as ever.
+	for top, refused in ((0x06100000, True), (EMBED_ORIGIN, False)):
+		stacked, out_bin = os.path.join(work, "embed-stack.elf"), os.path.join(work, "embed-stack.bin")
+		r = run([prefix + "gcc", "-m2", "-mb", "-nostdlib", "-Wl,-e,_start", "-Wl,-T," + script, src, "-o", stacked,
+			f"-Wl,--defsym=___master_stack={top:#x}", f"-Wl,--defsym=___master_stack_end={fits - 1:#x}"], cwd=work)
+		if r.returncode != 0:
+			fail(f"building embed's program with a stack: {r.stderr.strip()}")
+			return
+		run([prefix + "objcopy", "-O", "binary"] + EMBED_LEFT_OUT + [stacked, out_bin])
+		for limit in ([], ["--limit", "0x06100000"]):
+			open(out_bin, "wb").write(before)
+			r = run([satsym, "embed", stacked, out_bin] + limit)
+			unchanged = open(out_bin, "rb").read() == before
+			said = "pass the master's stack's end" in r.stderr and "by 1 bytes" in r.stderr
+			if (r.returncode != 1 or not unchanged or not said) if refused else (r.returncode != 0):
+				fail(f"embed with the master's stack's top at {top:#010x} {' '.join(limit)}: exit {r.returncode}, "
+					f"expected {'1, the binary as it was and the stack named' if refused else '0'}: {r.stderr.strip()}")
 	r = run([satsym, "embed", elf, binary, "--limit", f"0x{fits:08X}"])
 	after = open(binary, "rb").read()
 	word = b"JSEM" + len(want).to_bytes(4, "big") + fnv1a(want).to_bytes(4, "big")
