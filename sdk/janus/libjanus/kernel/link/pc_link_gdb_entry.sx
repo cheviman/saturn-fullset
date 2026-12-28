@@ -1,10 +1,10 @@
 /*
  *    Name:         pc_link_gdb_entry.sx
  *    Description:  The master's RXI and ERI with gdb on the PC link's line (#91): the server's own work, and when what
- *                  came is gdb's 03H, the stub entered with the stack as the interrupt left it
+ *                  came is gdb's 03H, the stub entered with the stack as the interrupt left it; and the slave's TRAPA #32
  *    Version:      0.1.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026
  *    Author:       Sebastian Toyos
  *
  *    An interrupt and a TRAPA leave the same on the stack, SR and then PC (SH7604 hardware manual, 4.4 and 4.5, pp. 72-74),
@@ -61,3 +61,61 @@ ___pc_link_gdb_receive_entry:
 .align 2
 .Lreceive:	.long	___pc_link_gdb_receive
 .Linterrupt:	.long	___pc_link_gdb_interrupt
+
+/* The slave's TRAPA #32 (#1091). The master takes breakpoints out of memory but can't reach the slave's cache, whose line
+ * may still hold one: the slave drops the line when it runs into it, and runs the instruction again. One that is in
+ * memory goes where it went before. TRAPA can't be masked, so it needs nothing of the slave's program.
+ *
+ * //? In a delay slot it isn't this vector but the slot's illegal instruction, with the branch's target as PC (SH7604
+ * hardware manual, 4.5.3, pp. 74-75): a slave's stale one there isn't covered. */
+
+.global ___pc_link_gdb_slave_trapa
+.type ___pc_link_gdb_slave_trapa, @function
+
+___pc_link_gdb_slave_trapa:
+	mov.l	r0, @-r15
+	mov.l	r1, @-r15
+
+	/* The PC on the stack is past the TRAPA. Only partitions 0 and 1 have a cache-through name (table 8.2). */
+	mov.l	@(8, r15), r0
+	add	#-2, r0
+	mov.l	.Lpartitions, r1
+	cmp/hs	r1, r0
+	bt	2f
+	mov.l	.Lthrough, r1
+	or	r1, r0
+	mov.w	@r0, r0
+	mov.w	.Ltrapa, r1
+	cmp/eq	r1, r0
+	bt	2f
+
+	/* The associative purge: a longword to the line's address in the purge area (8.4.7, p. 224). */
+	mov.l	@(8, r15), r0
+	add	#-2, r0
+	mov.l	r0, @(8, r15)
+	mov.l	.Lline, r1
+	and	r1, r0
+	mov.l	.Lpurge, r1
+	or	r1, r0
+	mov	#0, r1
+	mov.l	r1, @r0
+
+	mov.l	@r15+, r1
+	mov.l	@r15+, r0
+	rte
+	nop
+2:
+	mov.l	.Lbefore, r0
+	mov.l	@r0, r0
+	mov.l	@r15+, r1
+	jmp	@r0
+	mov.l	@r15+, r0
+
+.align 1
+.Ltrapa:	.word	0xC320
+.align 2
+.Lpartitions:	.long	0x40000000
+.Lthrough:	.long	0x20000000
+.Lline:		.long	0x1FFFFFF0
+.Lpurge:	.long	0x40000000
+.Lbefore:	.long	___pc_link_gdb_slave_before

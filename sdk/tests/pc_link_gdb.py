@@ -5,12 +5,14 @@
                   guest and its serial port, a real sh2eb-elf-gdb on that port, and the same gdb with the same commands
                   on the emulator's own server (--gdb), which looks at the machine and asks no program. Registers,
                   memory, a breakpoint, steps and a backtrace have to be the same. Then the line shared: the server's
-                  commands while the program is stopped, a stop asked for, and one of the program's own.
+                  commands while the program is stopped, a stop asked for, and one of the program's own. Then breakpoints
+                  left planted (#1091): the program goes on where they were after gdb's detach, its kill, another gdb
+                  after a lost one, and pc_link_close(), and the slave past a line it cached with one in it.
                   py sdk/tests/pc_link_gdb.py <build folder of sdk/> --stub <gdbstub.bin> --gdb <sh2eb-elf-gdb>
                       [--emulator chevoz_headless] [--bios <file>]
     Version:      0.1.0
     Created:      27-12-2026
-    Modified:     27-12-2026
+    Modified:     28-12-2026
     Author:       Sebastian Toyos
 
     The stub isn't Janus's: it is built from cheviman/libyaul-gdbstub (docs/pc-link.md, section 8).
@@ -235,6 +237,108 @@ def shared(server):
 	check(debug(server)[0] == RUNNING, "for good")
 
 
+# tests/pc_link_guest/main.c's.
+GO_AT, AFTER_AT, SLAVE_AT, SLAVE_RESULT_AT = REQUEST + 40, REQUEST + 44, REQUEST + 48, REQUEST + 52
+GO_CLOSE, SLAVE_LOAD, SLAVE_RUN = 2, 1, 2
+TRAPA = bytes.fromhex("c320")
+
+
+def word(server, address, value=None):
+	if value is None:
+		return struct.unpack(">I", server.download(address, 4))[0]
+	return server.upload(address, struct.pack(">I", value))
+
+
+def word_wait(server, address, value):
+	end = time.monotonic() + 20
+	while (now := word(server, address)) != value and time.monotonic() < end:
+		time.sleep(0.02)
+	return now
+
+
+def stop(server):
+	"""Stopped by the PC, which keeps the stop's packet off the line."""
+	debug(server)
+	server.send(b"\x03")
+	return debug_wait(server, STOPPED)[0] == STOPPED
+
+
+def plant(server, *addresses):
+	return all(packet(server, b"Z0,%x,2" % address) == b"OK" for address in addresses)
+
+
+def goes_on(server, go):
+	"""The program runs gdb_after and is still running."""
+	word(server, AFTER_AT, 0)
+	word(server, GO_AT, go)
+	said = word_wait(server, AFTER_AT, go + 7)
+	return said == go + 7 and debug(server)[0] == RUNNING, (said, debug(server))
+
+
+def planted(server, symbols, gdb_path, elf):
+	"""Breakpoints nobody takes out."""
+	after, line = symbols["_gdb_after"], symbols["_gdb_line"]
+	code = server.download(after, 16)
+	# Two beside each other, one by the cache-through name, one in a delay slot.
+	spots = [after, after + 2, THROUGH | (after + 4), after + 8]
+	at = lambda: [server.download(spot & ~THROUGH, 2) for spot in spots]
+
+	# A detach, and with it what only looks like an overlay: two breakpoints in data, one of them written over since.
+	server.upload(SCRATCH, bytes.fromhex("12345678"))
+	ok = stop(server) and plant(server, *spots, line, SCRATCH, SCRATCH + 2)
+	check(ok and at() == [TRAPA] * 4, "breakpoints are planted", at())
+	server.upload(SCRATCH, bytes.fromhex("0009"))
+	word(server, SLAVE_AT, SLAVE_LOAD)
+	check(word_wait(server, SLAVE_AT, 0) == 0, "the slave has the line with one in it")
+	check(packet(server, b"D") == b"OK" and debug_wait(server, RUNNING)[0] == RUNNING, "detach, without taking them out")
+	check(server.download(after, 16) == code, "after a detach the code is the program's", server.download(after, 16).hex())
+	now = server.download(SCRATCH, 4)
+	check(now == bytes.fromhex("00095678"), "code loaded over one since is left as it is", now.hex())
+	word(server, SLAVE_RESULT_AT, 0)
+	word(server, SLAVE_AT, SLAVE_RUN)
+	said = word_wait(server, SLAVE_RESULT_AT, 0x101)
+	check(said == 0x101, "the slave goes on past the one it had cached", hex(said))
+	good, why = goes_on(server, 1)
+	check(good, "and the master goes on past them", why)
+
+	# A kill, which gdb sends without waiting for an answer.
+	ok = stop(server) and plant(server, *spots)
+	server.send(b"$k#6b")
+	check(ok and server.take(1) == b"+" and debug_wait(server, RUNNING)[0] == RUNNING, "a kill leaves the program running")
+	good, why = goes_on(server, 3)
+	check(good, "after a kill it goes on past them", why)
+
+	# gdb gone with the program running: it stops at one, and the next gdb finds it.
+	ok = stop(server) and plant(server, *spots)
+	packet(server, b"c")
+	word(server, AFTER_AT, 0)
+	word(server, GO_AT, 4)
+	check(ok and debug_wait(server, STOPPED) == (STOPPED, SIGTRAP), "with gdb lost, one of them stops the program", debug(server))
+	server.link.close()
+	said, errors = gdb(gdb_path, elf, server.port, ["x/1xh 0x%08X" % (after + 2), "detach"])
+	server.connect()
+	check("0x7001" in said[0], "another gdb connects, and they are gone", (said, errors[-300:]))
+	seen = word_wait(server, AFTER_AT, 11)
+	check(seen == 11 and debug(server)[0] == RUNNING, "and the program goes on", (seen, debug(server)))
+
+	# pc_link_close(), the server opened again after what it ran closed.
+	ok = stop(server) and plant(server, *spots)
+	packet(server, b"c")
+	check(ok and at() == [TRAPA] * 4, "planted again, the program running", at())
+	word(server, AFTER_AT, 0)
+	word(server, GO_AT, GO_CLOSE)
+	try:
+		# The upload's status is the old server's: the new one answers once the program is past gdb_after.
+		time.sleep(2)
+		server.ready()
+		seen = word_wait(server, AFTER_AT, GO_CLOSE + 7)
+		check(seen == GO_CLOSE + 7 and server.download(after, 16) == code,
+			"after pc_link_close() the program goes on past them", (seen, server.download(after, 16).hex()))
+		check(debug(server) == (0, 0), "with no stub left")
+	except (Silence, RuntimeError) as error:
+		check(False, "after pc_link_close() the program goes on past them", error)
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("build", type=Path)
@@ -245,6 +349,9 @@ def main():
 	run = framecheck.resolve_run(args)
 	guest = args.build / "tests/pc_link_guest/pc_link_guest"
 	cue, elf = guest.with_suffix(".cue"), guest.with_suffix(".elf")
+	nm = args.gdb.with_name(args.gdb.name.replace("gdb", "nm"))
+	listed = subprocess.run([str(nm), str(elf)], capture_output=True, text=True, check=True).stdout.split("\n")
+	symbols = {part[2]: int(part[0], 16) for part in (one.split() for one in listed) if len(part) == 3}
 	stub = args.stub.read_bytes()
 	if len(stub) > STUB_ROOM:
 		sys.exit("the stub has %d bytes, and the guest's block takes %d" % (len(stub), STUB_ROOM))
@@ -288,6 +395,7 @@ def main():
 				(len(apart), apart[:3], errors[-300:]))
 			server.connect()
 			shared(server)
+			planted(server, symbols, args.gdb, elf)
 		finally:
 			server.close()
 

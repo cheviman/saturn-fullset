@@ -4,7 +4,7 @@
  *                  the line shared by both protocols
  *    Version:      0.1.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The stub (cheviman/libyaul-gdbstub, MIT) is a program of its own, linked at GDB_STUB_ADDRESS. It is copied there, given
@@ -15,15 +15,25 @@
  *    nothing but 03H while the program runs. The PC link's commands are 01H, 02H, 06H and 40H to 44H, which are none of
  *    those. So a byte that comes outside a packet says whose it is, the server goes on answering while the program is
  *    stopped, and a PC that speaks both (janus run --mcp --port) needs no other line. gdb alone works as on any serial port.
+ *
+ *    A breakpoint is a TRAPA the stub writes over the program's instruction, and the stub keeps that instruction to itself.
+ *    So the ones gdb asks for are written down here too as their packets go by, and are taken out when gdb can't any more:
+ *    at its detach and its kill, when another gdb connects, and at pc_link_close() (#1091).
+ *
+ *    //? A line that drops, or a gdb that dies, is not seen: the SCI has TxD, RxD and SCK, and no carrier to lose (SH7604
+ *    hardware manual, table 13.1, p. 334). The breakpoints stay, the program stops at the next one and waits, and they go
+ *    when a gdb connects. No time is given after which gdb is taken for gone.
  */
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
+#include <cpu/cache.h>
 #include <cpu/dual.h>
 #include <cpu/instructions.h>
 #include <cpu/intc.h>
+#include <cpu/map.h>
 
 #include <mm/lwram-internal.h>
 
@@ -49,6 +59,18 @@
 // The packet the stub says a stop with, "$S05#B8": how long, and where its signal is.
 #define SAID_LENGTH		7
 #define SAID_SIGNAL		2
+
+// The stub's TRAPA: C3H and the vector (SH-2 programming manual, TRAPA #imm).
+#define PLANTED_TRAPA		(0xC300 | PC_LINK_GDB_TRAPA_VECTOR)
+// The stub's breakpoints (its sh2.c's MEMB of 16).
+#define PLANTED_MAX		16
+// What is kept of a packet: "Z0,aaaaaaaa,k" is the longest one read.
+#define PACKET_TEXT_MAX		16
+
+typedef struct planted {
+	uint32_t address;	// as gdb gave it, partition and all: the stub knows it by that
+	uint16_t instruction;
+} planted_t;
 
 typedef struct gdb_device {
 	void (*init)(void);
@@ -82,6 +104,8 @@ typedef enum state {
 
 // The interrupt's entry reads it (pc_link_gdb_entry.sx).
 void (*__pc_link_gdb_interrupt)(void) __used;
+// And the slave's TRAPA: what its vector had.
+cpu_intc_ihr_t __pc_link_gdb_slave_before __used;
 
 static volatile state_t _state;
 static cpu_intc_ihr_t _before[VECTORS_COUNT];
@@ -105,6 +129,25 @@ static bool _taken;
 static bool _packet;
 static uint8_t _packet_kind;
 static uint8_t _check_left;
+// Its bytes, the first ones, their sum, and the sum its digits say.
+static char _text[PACKET_TEXT_MAX];
+static uint8_t _text_length;
+static uint8_t _sum;
+static uint8_t _sum_said;
+// It is a kill, which the stub is given as a continue.
+static bool _killed;
+
+static planted_t _planted[PLANTED_MAX];
+static uint32_t _planted_count;
+
+// gdb_stub_t's, to empty the stub's own list of breakpoints.
+static void (*_stub_setup)(void);
+
+static uint8_t
+_nibble(uint8_t digit)
+{
+	return (digit <= '9') ? (digit - '0') : ((digit & 0x0F) + 9);
+}
 
 static void
 _device_init(void)
@@ -114,16 +157,187 @@ _device_init(void)
 	_taken = false;
 }
 
-static uint8_t
-_nibble(uint8_t digit)
+// A packet's first byte has been read.
+static void
+_packet_start(void)
 {
-	return (digit <= '9') ? (digit - '0') : ((digit & 0x0F) + 9);
+	_packet = true;
+	_packet_kind = 0;
+	_text_length = 0;
+	_sum = 0;
+	_sum_said = 0;
+	_killed = false;
+}
+
+// A byte of a packet, and what the stub is to read of it.
+//
+// gdb's kill would leave the stub in a loop for good and the program dead with it (__gdb_kill()): the stub reads a
+// continue instead, and its check's digits to go with it.
+static uint8_t
+_packet_byte(uint8_t byte)
+{
+	if ((_packet_kind == 0) && (byte == 'k')) {
+		_packet_kind = 'c';
+		_killed = true;
+	} else if (_packet_kind == 0) {
+		_packet_kind = byte;
+	}
+
+	if (_text_length < PACKET_TEXT_MAX) {
+		_text[_text_length] = (char)byte;
+	}
+	if (_text_length < UINT8_MAX) {
+		_text_length++;
+	}
+	_sum += byte & 0x7F;
+
+	return _killed ? 'c' : byte;
+}
+
+// A digit of the check, the high one first.
+static uint8_t
+_packet_digit(uint8_t byte)
+{
+	const bool high = (_check_left == PACKET_CHECK_DIGITS);
+
+	_sum_said = (uint8_t)((_sum_said << 4) | _nibble(byte & 0x7F));
+
+	if (!_killed) {
+		return byte;
+	}
+
+	// 'c' is 63H. With a digit of the kill's own 6BH wrong, one that 63H doesn't have, so the stub asks again.
+	if (high) {
+		return (_nibble(byte & 0x7F) == 0x6) ? '6' : '0';
+	}
+
+	return (_nibble(byte & 0x7F) == 0xB) ? '3' : '0';
+}
+
+// Partitions 0 and 1, the cached and the cache-through names of the same memory (SH7604 hardware manual, table 8.2).
+static bool
+_in_memory(uint32_t address)
+{
+	return ((address >> 29) <= 1);
+}
+
+static volatile uint16_t *
+_through(uint32_t address)
+{
+	return (volatile uint16_t *)(_in_memory(address) ? (CPU_CACHE_THROUGH | address) : address);
+}
+
+// The master's line. The slave's can't be purged from here: its own TRAPA does it (pc_link_gdb_entry.sx).
+static void
+_purge(uint32_t address)
+{
+	if (_in_memory(address)) {
+		cpu_cache_line_purge((void *)address);
+	}
+}
+
+static uint32_t
+_planted_find(uint32_t address)
+{
+	uint32_t i = 0;
+
+	while ((i < _planted_count) && (_planted[i].address != address)) {
+		i++;
+	}
+
+	return i;
+}
+
+// The last one first, so two names of one address leave the program's instruction. Where the TRAPA isn't any more, the
+// stub has put the instruction back (it does at the one that stopped the program) or other code has been loaded over it,
+// which is left as it is.
+//
+//? Code loaded over one with a TRAPA #32 at that very address is taken for the breakpoint.
+static void
+_planted_remove_all(void)
+{
+	while (_planted_count != 0) {
+		const planted_t * const planted = &_planted[--_planted_count];
+		volatile uint16_t * const place = _through(planted->address);
+
+		if (*place == PLANTED_TRAPA) {
+			*place = planted->instruction;
+		}
+
+		_purge(planted->address);
+	}
+}
+
+// Z0 or z0, before the stub does it: what it is about to write over, or one it takes back. Its own removal writes what it
+// kept whatever is there now.
+//
+// The line goes from the master's cache first: a breakpoint by the cache-through name writes past the cache, which would
+// go on running what it had.
+static void
+_planted_note(bool insert)
+{
+	// "Z0,addr,kind": software breakpoints, the only ones the stub takes.
+	if ((_text_length < 4) || (_text[1] != '0') || (_text[2] != ',')) {
+		return;
+	}
+
+	uint32_t address = 0;
+
+	for (uint32_t i = 3; (i < _text_length) && (i < PACKET_TEXT_MAX) && (_text[i] != ','); i++) {
+		address = (address << 4) | _nibble((uint8_t)_text[i]);
+	}
+
+	// The stub refuses 0; an odd one is no instruction's.
+	if ((address == 0) || ((address & 1) != 0)) {
+		return;
+	}
+
+	const uint32_t at = _planted_find(address);
+
+	if (insert) {
+		// One it has already is left as it was, and so is what was kept of it.
+		if ((at == _planted_count) && (_planted_count < PLANTED_MAX)) {
+			_planted[at].address = address;
+			_planted[at].instruction = *_through(address);
+			_planted_count++;
+		}
+	} else if (at < _planted_count) {
+		_planted_count--;
+
+		for (uint32_t i = at; i < _planted_count; i++) {
+			_planted[i] = _planted[i + 1];
+		}
+	}
+
+	_purge(address);
+}
+
+// The gdb that planted them isn't going to take them out: they go, and the stub's list with them, or it would take one
+// asked for at the same address for one it has.
+static void
+_planted_abandon(void)
+{
+	_planted_remove_all();
+	_stub_setup();
 }
 
 // The packet is whole: whether the stub leaves the CPU to the program after it.
 static void
 _packet_end(void)
 {
+	// The stub asks again for one that came damaged.
+	const bool good = (_sum == _sum_said);
+
+	if (good) {
+		if ((_packet_kind == 'Z') || (_packet_kind == 'z')) {
+			_planted_note(_packet_kind == 'Z');
+		} else if ((_packet_kind == 'D') || _killed ||
+		    // Only a gdb that has just connected asks this.
+		    ((_text_length >= 10) && (memcmp(_text, "qSupported", 10) == 0))) {
+			_planted_abandon();
+		}
+	}
+
 	switch (_packet_kind) {
 	case 'c':
 	case 'C':
@@ -161,23 +375,23 @@ _device_byte_read(void)
 			if (byte == PACKET_END) {
 				_packet = false;
 				_check_left = PACKET_CHECK_DIGITS;
-			} else if (_packet_kind == 0) {
-				_packet_kind = byte;
+				return byte;
 			}
-			return byte;
+			return _packet_byte(byte);
 		}
 
 		if (_check_left != 0) {
+			const uint8_t digit = _packet_digit(byte);
+
 			_check_left--;
 			if (_check_left == 0) {
 				_packet_end();
 			}
-			return byte;
+			return digit;
 		}
 
 		if (byte == PACKET_START) {
-			_packet = true;
-			_packet_kind = 0;
+			_packet_start();
 			return byte;
 		}
 
@@ -285,13 +499,12 @@ _debug(uint32_t value)
 	    : (uint16_t)((PC_LINK_DEBUG_STOPPED << 8) | _signal);
 }
 
-// pc_link_close()'s: with no line the stub would wait for gdb for good, so what stops the program from here on is what
-// did before it.
-//
-// //? A breakpoint still in the program's code is gdb's to take away before: its TRAPA would find the vector of before.
+// pc_link_close()'s: with no line the stub would wait for gdb for good, so the breakpoints go, and what stops the program
+// from here on is what did before it. The slave's vector stays, for the lines it may still have.
 static void
 _closed(void)
 {
+	_planted_remove_all();
 	_state = STATE_NONE;
 
 	for (uint32_t i = 0; i < VECTORS_COUNT; i++) {
@@ -365,9 +578,20 @@ pc_link_gdb_start(const void *stub, uint32_t size)
 	_quiet = false;
 	_said = SAID_LENGTH;
 	_signal = 0;
+	_planted_count = 0;
+	_stub_setup = placed->setup;
 	_state = STATE_RUNNING;
 
 	placed->setup();
+
+	const cpu_intc_interrupt_t slave_vector = CPU_INTC_INTERRUPT_SLAVE_BASE + PC_LINK_GDB_TRAPA_VECTOR;
+	const cpu_intc_ihr_t slave_before = cpu_intc_ihr_get(slave_vector);
+
+	// It is there already after a close and a start.
+	if (slave_before != __pc_link_gdb_slave_trapa) {
+		__pc_link_gdb_slave_before = slave_before;
+		cpu_intc_ihr_set(slave_vector, __pc_link_gdb_slave_trapa);
+	}
 
 	__pc_link_guest_set(&_guest);
 

@@ -206,6 +206,17 @@ sh2eb-elf-gdb game.elf -ex "set serial baud 52488" -ex "target remote COM3"
 - **What stops is the master**, and its interrupts with it. The slave, the sound CPU, the DMAs and the VDPs go on, so a
   program that waits for the V blank finds the picture some frames later. A breakpoint is a TRAPA written over the
   instruction, so it goes in work RAM only.
+- **A breakpoint nobody takes out is taken out** (#1091): at gdb's detach, at its kill (which the stub is given as a
+  continue: its own is a loop with no way out), when another gdb connects (its `qSupported`), and at `pc_link_close()`. The
+  server notes each `Z0` as it goes by, with the instruction under it, and puts that back only where the TRAPA still is:
+  code loaded over one is left as it is. The master's cache line is purged. The slave's can't be from the master: its TRAPA
+  32 vector purges it when the slave runs into one that memory no longer has.
+- **What can't be known:** that gdb is gone when it says nothing. The SCI has TxD, RxD and SCK, with no carrier or ready
+  line (SH7604 hardware manual, table 13.1, p. 334), and no time is given after which a quiet gdb is taken for gone: the breakpoints stay
+  until one connects or the program closes the server, and a program that runs into one waits.
+- `//?` Not covered: a slave's cached TRAPA in a delay slot (it is the slot's illegal instruction, not vector 32), and one
+  asked for by the cache-through name of code that runs by the cached one: it stops, but the stub doesn't know it for its
+  own and reports the program past it.
 - While the stub is there an exception stops for gdb and doesn't show Janus's screen. `pc_link_close()` gives the vectors
   back. A program that is replaced (06H) starts with no stub.
 - A stub with no PC doesn't stop anything: `pc_link_gdb_break()` does, and waits for gdb.

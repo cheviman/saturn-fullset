@@ -4,7 +4,7 @@
  *                  fills BLOCK from its seed, sets the slave counting, and opens its own server.
  *    Version:      0.1.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -33,6 +33,11 @@
 #define FLAG_RETURN		0x08	// the PC writes it while the program runs: back to RATE_SAFE, by interrupts
 
 #define RETURN_FRAMES		10
+// request->go: run gdb_after, and for this one with the server closed around it (#1091).
+#define GO_CLOSE		2
+// request->slave: load gdb_line into the slave's cache, or run the function on it.
+#define SLAVE_LOAD		1
+#define SLAVE_RUN		2
 #define RATE_SAFE		(((_flags & FLAG_WIDE) != 0) ? 55930 : 52488)
 
 typedef struct request {
@@ -48,17 +53,60 @@ typedef struct request {
 	uint32_t stub_size;
 	uint32_t stub_result;
 	uint32_t stop;
+	uint32_t go;
+	uint32_t after;		// what gdb_after said
+	uint32_t slave;		// the slave does it and writes 0
+	uint32_t slave_result;
 } request_t;
 
 static uint32_t _flags;
+
+// What tests/pc_link_gdb.py plants breakpoints on (#1091): gdb_after(x) is x + 7, its last add in a delay slot; and one
+// cache line with a function that is run to load it, and after it gdb_line(x), x + 1, the one that gets the breakpoint.
+extern uint32_t gdb_after(uint32_t value);
+extern void gdb_line_load(void);
+extern uint32_t gdb_line(uint32_t value);
+
+__asm__(
+	".pushsection .text\n"
+	".balign 16\n"
+	".global _gdb_after\n"
+	"_gdb_after:\n"
+	"	mov r4, r0\n"
+	"	add #1, r0\n"
+	"	add #2, r0\n"
+	"	rts\n"
+	"	add #4, r0\n"
+	".balign 16\n"
+	".global _gdb_line_load\n"
+	"_gdb_line_load:\n"
+	"	rts\n"
+	"	nop\n"
+	".global _gdb_line\n"
+	"_gdb_line:\n"
+	"	mov r4, r0\n"
+	"	rts\n"
+	"	add #1, r0\n"
+	".balign 16\n"
+	".popsection\n");
 
 static void
 _slave_entry(void)
 {
 	volatile uint32_t * const counter = (volatile uint32_t *)(CPU_CACHE_THROUGH | COUNTER);
+	volatile request_t * const request = (volatile request_t *)(CPU_CACHE_THROUGH | REQUEST);
 
 	while (true) {
 		(*counter)++;
+
+		if (request->slave == SLAVE_LOAD) {
+			cpu_cache_line_purge((void *)(uintptr_t)gdb_line_load);
+			gdb_line_load();
+			request->slave = 0;
+		} else if (request->slave == SLAVE_RUN) {
+			request->slave_result = gdb_line(0x100);
+			request->slave = 0;
+		}
 	}
 }
 
@@ -131,6 +179,9 @@ main(void)
 		block[i] = (uint8_t)(value >> 24);
 	}
 
+	request->go = 0;
+	request->slave = 0;
+
 	cpu_dual_comm_mode_set(CPU_DUAL_ENTRY_ICI);
 	cpu_dual_slave_set(_slave_entry);
 	cpu_dual_slave_notify();
@@ -185,6 +236,28 @@ main(void)
 		if (request->stop == 1) {
 			request->stop = 0;
 			pc_link_gdb_break();
+		}
+
+		if (request->go != 0) {
+			const uint32_t go = request->go;
+
+			request->go = 0;
+
+			if (go == GO_CLOSE) {
+				// The upload that asks for it gets its status first.
+				for (uint32_t i = 0; i < RETURN_FRAMES; i++) {
+					pc_link_poll();
+					vdp2_sync();
+					vdp2_sync_wait();
+				}
+				pc_link_close();
+			}
+
+			request->after = gdb_after(go);
+
+			if (go == GO_CLOSE) {
+				(void)pc_link_open(&config);
+			}
 		}
 
 		// Not when it polls: at 209,953 a character is 1280 cycles, and what runs between two polls has to fit in that.
