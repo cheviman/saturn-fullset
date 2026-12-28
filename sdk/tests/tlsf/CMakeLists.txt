@@ -1,10 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  tlsf_test: Janus's allocator (kernel/mm/tlsf.c, malloc's) built for the PC: the list each size goes in
-#               against the reference's arithmetic, and the addresses a long random sequence gets against the
-#               reference's (#930).
-# Version:      0.1.0
+#               against the reference's arithmetic, the addresses a long random sequence gets against the reference's
+#               (#930), and nothing refused while a free block holds it (#1118).
+# Version:      0.2.0
 # Created:      21-12-2026
-# Modified:     21-12-2026
+# Modified:     28-12-2026
 # Author:       Sebastian Toyos
 
 # With the PC's own compiler, apart from the Saturn build:

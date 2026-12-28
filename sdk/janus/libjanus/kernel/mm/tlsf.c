@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <sys/cdefs.h>
 
 #include <mm/tlsf.h>
 
@@ -168,7 +169,8 @@ typedef ptrdiff_t tlsfptr_t;
  * Bits. ALTERED for Janus (Sebastian Toyos, 21-12-2026, #930): the reference finds a word's highest and lowest bit
  * with the compiler's builtins and shifts by a count. The SH-2 has no instruction for either: each is a call to
  * libgcc of about 30 cycles, and a malloc and its free made some 25 of them. The lists, their order and the block
- * each request gets are the reference's.
+ * each request gets are the reference's, save that a request it refuses gets a block of its own class that holds it
+ * (#1118, block_take_own).
  */
 
 /* 1 << n, and its negative, ~0 << n: a load where the shift is a call. */
@@ -684,6 +686,38 @@ block_search(control_t *control, size_t size, uint32_t *list)
     return block;
 }
 
+/* Out of its list, a block that holds size in the list of size's own class, whose blocks may be smaller than it; NULL
+ * when there is none, or size is 0. block_search doesn't look there: with 514,420 bytes free in one block it found
+ * none for 514,360, which round up to 516,096 (#1118). Only for when it has found nothing, since this walks a list.
+ * It finds the list itself and isn't inline, so the usual path keeps its registers (#930). */
+static block_header_t * __noinline
+block_take_own(control_t *control, size_t size)
+{
+    if (!size) {
+        return NULL;
+    }
+
+    const uint32_t list = mapping_insert(size);
+
+    if (list >= FL_INDEX_COUNT * SL_INDEX_COUNT) {
+        return NULL;
+    }
+
+    block_header_t *block = control->blocks[list];
+
+    while ((block != &control->block_null) && (block_size(block) < size)) {
+        block = block->next_free;
+    }
+
+    if (block == &control->block_null) {
+        return NULL;
+    }
+
+    remove_free_block(control, block, list);
+
+    return block;
+}
+
 static block_header_t *
 block_locate_free(control_t *control, size_t size)
 {
@@ -692,6 +726,8 @@ block_locate_free(control_t *control, size_t size)
 
     if (block) {
         remove_free_block(control, block, list);
+    } else {
+        block = block_take_own(control, size);
     }
 
     return block;
@@ -710,6 +746,14 @@ block_prepare_used(control_t *control, block_header_t *block, size_t size)
     }
 
     return p;
+}
+
+/* tlsf_malloc when the search by classes finds no block: in one call, its last, so its usual path has no more to keep
+ * (#930). */
+static void * __noinline
+block_malloc_own(control_t *control, size_t size)
+{
+    return block_prepare_used(control, block_take_own(control, size), size);
 }
 
 /* Clear structure and point all empty lists at the null block. */
@@ -1004,7 +1048,7 @@ tlsf_malloc(tlsf_t tlsf, size_t size)
     block_header_t *block = block_search(control, adjust, &list);
 
     if (!block) {
-        return 0;
+        return block_malloc_own(control, adjust);
     }
 
     /* What block_locate_free and block_prepare_used do, each field written once (#930). */
