@@ -3,9 +3,9 @@
  *    Description:  A server for a PC on the other end of the master's SCI (#1076): it takes a block of memory, gives one
  *                  and runs a program, with antime's USB cartridge's commands as libssusb speaks them, and takes the
  *                  program's own assets converted again (#28)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090)
  *    Author:       Sebastian Toyos
  *
  *    pc_link_open() takes the SCI, and pc_link_poll() goes in the program's loop, between frames. docs/pc-link.md is
@@ -205,6 +205,9 @@ extern void pc_link_close(void);
 ///
 /// @details An asset is put in its place only here, and only when no DMA is running and none is queued for the next
 /// V-blank: with one, it waits for the next call. With no server open it does nothing.
+///
+/// While a PC reads the screen's picture (docs/pc-link.md, 45H) it doesn't return, so that VRAM, color RAM and the VDP2's
+/// registers stay as the last frame left them: it goes on when the PC says so, or after 5 seconds of nothing from it.
 ///
 /// ### Example
 /// @code{.c}

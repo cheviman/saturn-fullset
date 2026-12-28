@@ -2,9 +2,9 @@
  *    Name:         framecheck.c
  *    Description:  The SDK's frame check, once (#658): sdk/tests/framecheck.py's load_expected and check_frame in C,
  *                  so janus check runs it with no Python and framecheck.py calls it through janus framecheck.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      12-12-2026
- *    Modified:     26-12-2026 (0.4.0: a program's start under a boot ROM that runs no IP.BIN, chevoz's own,
+ *    Modified:     28-12-2026 (0.5.0: fc_encode_png, #1090), 26-12-2026 (0.4.0: a program's start under a boot ROM that runs no IP.BIN, chevoz's own,
  *                  cheviman/saturn-chevoz#335),
  *                  24-12-2026 (0.3.0: a count of frames from the program's start, #1017),
  *                  24-12-2026 (0.2.0: fc_expected_picture, #690),
@@ -888,81 +888,47 @@ static uint32_t fc_crc32(const unsigned char *data, size_t len)
 	return c ^ 0xFFFFFFFFu;
 }
 
-/* One PNG chunk: length, type, data, then the CRC over type and data. */
-static int fc_write_chunk(FILE *f, const char *type, const unsigned char *data, size_t len)
+static void fc_put32(unsigned char *at, uint32_t value)
 {
-	unsigned char buf[4];
-	uint32_t crc;
-	unsigned char *all;
-
-	buf[0] = (unsigned char)(len >> 24);
-	buf[1] = (unsigned char)(len >> 16);
-	buf[2] = (unsigned char)(len >> 8);
-	buf[3] = (unsigned char)len;
-	if (fwrite(buf, 1, 4, f) != 4)
-		return -1;
-	if (fwrite(type, 1, 4, f) != 4)
-		return -1;
-	if (len > 0 && fwrite(data, 1, len, f) != len)
-		return -1;
-	all = (unsigned char *)malloc(len + 4);
-	if (all == NULL)
-		return -1;
-	memcpy(all, type, 4);
-	if (len > 0)
-		memcpy(all + 4, data, len);
-	crc = fc_crc32(all, len + 4);
-	free(all);
-	buf[0] = (unsigned char)(crc >> 24);
-	buf[1] = (unsigned char)(crc >> 16);
-	buf[2] = (unsigned char)(crc >> 8);
-	buf[3] = (unsigned char)crc;
-	if (fwrite(buf, 1, 4, f) != 4)
-		return -1;
-	return 0;
+	at[0] = (unsigned char)(value >> 24);
+	at[1] = (unsigned char)(value >> 16);
+	at[2] = (unsigned char)(value >> 8);
+	at[3] = (unsigned char)value;
 }
 
-int fc_write_png(const char *path, int w, int h, const unsigned char *rgba)
+/* One PNG chunk at `at`: length, type, data (NULL when it is in place already), then the CRC over type and data.
+   Returns where the next one goes. */
+static unsigned char *fc_chunk_put(unsigned char *at, const char *type, const unsigned char *data, size_t len)
 {
-	FILE *f;
-	unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-	unsigned char ihdr[13];
-	unsigned char *raw;
-	size_t rawlen, rowlen, i, pos;
-	uint32_t adler_a = 1, adler_b = 0, adler;
+	fc_put32(at, (uint32_t)len);
+	memcpy(at + 4, type, 4);
+	if (len > 0 && data != NULL)
+		memcpy(at + 8, data, len);
+	fc_put32(at + 8 + len, fc_crc32(at + 4, len + 4));
+	return at + 12 + len;
+}
 
-	f = fc_fopen(path, "wb");
-	if (f == NULL)
-		return -1;
-	if (fwrite(sig, 1, 8, f) != 8) {
-		fclose(f);
-		return -1;
-	}
-	ihdr[0] = (unsigned char)((unsigned)w >> 24);
-	ihdr[1] = (unsigned char)((unsigned)w >> 16);
-	ihdr[2] = (unsigned char)((unsigned)w >> 8);
-	ihdr[3] = (unsigned char)w;
-	ihdr[4] = (unsigned char)((unsigned)h >> 24);
-	ihdr[5] = (unsigned char)((unsigned)h >> 16);
-	ihdr[6] = (unsigned char)((unsigned)h >> 8);
-	ihdr[7] = (unsigned char)h;
+unsigned char *fc_encode_png(int w, int h, const unsigned char *rgba, size_t *size)
+{
+	static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+	unsigned char ihdr[13];
+	unsigned char *raw, *out, *at, *z;
+	size_t rawlen, rowlen, zlen, i, pos, left, blk = 0;
+	uint32_t adler_a = 1, adler_b = 0;
+
+	fc_put32(ihdr, (uint32_t)w);
+	fc_put32(ihdr + 4, (uint32_t)h);
 	ihdr[8] = 8;   /* bit depth */
 	ihdr[9] = 6;   /* colour type 6, RGBA */
 	ihdr[10] = 0;
 	ihdr[11] = 0;
 	ihdr[12] = 0;
-	if (fc_write_chunk(f, "IHDR", ihdr, sizeof(ihdr)) != 0) {
-		fclose(f);
-		return -1;
-	}
 	/* The raw rows: each led by filter byte 0, the deflate stream stores them. */
 	rowlen = (size_t)w * 4 + 1;
 	rawlen = rowlen * (size_t)h;
 	raw = (unsigned char *)malloc(rawlen);
-	if (raw == NULL) {
-		fclose(f);
-		return -1;
-	}
+	if (raw == NULL)
+		return NULL;
 	for (i = 0; i < (size_t)h; i++) {
 		size_t j;
 		raw[i * rowlen] = 0;
@@ -972,57 +938,60 @@ int fc_write_png(const char *path, int w, int h, const unsigned char *rgba)
 			adler_b = (adler_b + adler_a) % FC_ADLER_MOD;
 		}
 	}
-	adler = (adler_b << 16) | adler_a;
-	{
-		unsigned char adlerbuf[4];
-		unsigned char *z;
-		size_t left = rawlen;
-		size_t blk = 0;
-		adlerbuf[0] = (unsigned char)(adler >> 24);
-		adlerbuf[1] = (unsigned char)(adler >> 16);
-		adlerbuf[2] = (unsigned char)(adler >> 8);
-		adlerbuf[3] = (unsigned char)adler;
-		/* zlib's header, then the stored blocks, then the Adler-32 of the raw rows. */
-		/* 5 bytes of header for each stored block, the 2 of zlib's header and the 4 of its Adler-32. */
-		z = (unsigned char *)malloc(rawlen + (rawlen / FC_STORED_MAX + 1) * 5 + 6);
-		if (z == NULL) {
-			free(raw);
-			fclose(f);
-			return -1;
-		}
-		z[0] = 0x78;
-		z[1] = 0x01;
-		pos = 2;
-		do {
-			size_t take = left > FC_STORED_MAX ? FC_STORED_MAX : left;
-			int final = (take == left) ? 1 : 0;
-			z[pos++] = (unsigned char)(final ? 1 : 0);
-			z[pos++] = (unsigned char)(take & 0xFF);
-			z[pos++] = (unsigned char)((take >> 8) & 0xFF);
-			z[pos++] = (unsigned char)(~take & 0xFF);
-			z[pos++] = (unsigned char)((~take >> 8) & 0xFF);
-			memcpy(z + pos, raw + blk, take);
-			pos += take;
-			blk += take;
-			left -= take;
-		} while (left > 0);
-		memcpy(z + pos, adlerbuf, 4);
-		pos += 4;
-		if (fc_write_chunk(f, "IDAT", z, pos) != 0) {
-			free(z);
-			free(raw);
-			fclose(f);
-			return -1;
-		}
-		free(z);
+	/* zlib's 2 bytes, 5 of header for each stored block, the 4 of its Adler-32. */
+	zlen = rawlen + ((rawlen + FC_STORED_MAX - 1) / FC_STORED_MAX) * 5 + 6;
+	/* The signature, three chunks of 12 bytes besides their data. */
+	out = (unsigned char *)malloc(sizeof(sig) + 3 * 12 + sizeof(ihdr) + zlen);
+	if (out == NULL) {
+		free(raw);
+		return NULL;
 	}
+	memcpy(out, sig, sizeof(sig));
+	at = fc_chunk_put(out + sizeof(sig), "IHDR", ihdr, sizeof(ihdr));
+	z = at + 8;
+	z[0] = 0x78;
+	z[1] = 0x01;
+	pos = 2;
+	left = rawlen;
+	do {
+		size_t take = left > FC_STORED_MAX ? FC_STORED_MAX : left;
+		int final = (take == left) ? 1 : 0;
+		z[pos++] = (unsigned char)(final ? 1 : 0);
+		z[pos++] = (unsigned char)(take & 0xFF);
+		z[pos++] = (unsigned char)((take >> 8) & 0xFF);
+		z[pos++] = (unsigned char)(~take & 0xFF);
+		z[pos++] = (unsigned char)((~take >> 8) & 0xFF);
+		memcpy(z + pos, raw + blk, take);
+		pos += take;
+		blk += take;
+		left -= take;
+	} while (left > 0);
+	fc_put32(z + pos, (adler_b << 16) | adler_a);
+	pos += 4;
 	free(raw);
-	if (fc_write_chunk(f, "IEND", NULL, 0) != 0) {
-		fclose(f);
+	at = fc_chunk_put(at, "IDAT", NULL, pos);
+	at = fc_chunk_put(at, "IEND", NULL, 0);
+	*size = (size_t)(at - out);
+	return out;
+}
+
+int fc_write_png(const char *path, int w, int h, const unsigned char *rgba)
+{
+	size_t size;
+	unsigned char *png = fc_encode_png(w, h, rgba, &size);
+	FILE *f;
+	int written;
+
+	if (png == NULL)
+		return -1;
+	f = fc_fopen(path, "wb");
+	if (f == NULL) {
+		free(png);
 		return -1;
 	}
-	fclose(f);
-	return 0;
+	written = fwrite(png, 1, size, f) == size;
+	free(png);
+	return fclose(f) == 0 && written ? 0 : -1;
 }
 
 /* A 5-bit channel as the emulators widen it, 31 to 255. */

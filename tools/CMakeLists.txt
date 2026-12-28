@@ -5,9 +5,9 @@
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
 #               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
 #               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.10.1
+# Version:      0.10.2
 # Created:      17-11-2026
-# Modified:     28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
+# Modified:     28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
 #               27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
 #               27-12-2026 (0.9.2: janus's release.c, #440);
 #               27-12-2026 (0.9.1: mesh_sheet.c, #1051);
@@ -125,7 +125,7 @@ add_executable(satdsp dsp/satdsp.c dsp/dsp_asm.c dsp/dsp_dis.c)
 # janus check and janus framecheck judge a frame with frame/framecheck.c (#658), the SDK's one frame check: stb_image
 # reads the PNGs, cJSON expected.json.
 # Its updater (#43) downloads and unpacks with the package's cmake, and checks with its own SHA-256.
-add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/reload.c janus/link.c janus/console.c janus/port.c janus/release.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
+add_executable(janus janus/janus.c janus/host.c janus/update.c janus/project.c janus/reload.c janus/link.c janus/console.c janus/picture.c janus/port.c janus/release.c janus/sha256.c frame/framecheck.c $<TARGET_OBJECTS:stb_image> $<TARGET_OBJECTS:cjson>)
 target_include_directories(janus PRIVATE frame third_party/stb third_party/cjson)
 # janus --version names the SDK it came with besides its own version (#737): the version in sdk/CMakeLists.txt's
 # project(janus VERSION ...), the line tools/package/package.py names the package by, so the two can't disagree.

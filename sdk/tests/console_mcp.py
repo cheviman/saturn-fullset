@@ -7,10 +7,10 @@
                   a console doesn't answer, which has to say so, and as the control a disc with one byte changed.
                   py sdk/tests/console_mcp.py <build folder of sdk/> --janus <janus> [--stub <gdbstub.bin>]
                       [--emulator chevoz_headless] [--bios <file>]
-    Version:      0.1.2
+    Version:      0.2.0
     Created:      27-12-2026
     Modified:     28-12-2026 (0.1.1: the MCP server is given its folder, cheviman/saturn-chevoz#357, and a point's nth;
-                  0.1.2: a session that dies, #1127)
+                  0.1.2: a session that dies, #1127; 0.2.0: screenshot's picture, #1090)
     Author:       Sebastian Toyos
 
     --stub is gdb's (docs/pc-link.md, section 8): without it nothing stops the program, and those checks aren't made.
@@ -347,6 +347,10 @@ def main():
 		if stub:
 			error, text = client.call("registers", cpu="slave")
 			check(error and "master" in text, "the slave's registers aren't made up", text)
+			result = client.request("tools/call", {"name": "screenshot", "arguments": {}})["result"]
+			info = result["content"][-1]["text"]
+			check(not result["isError"] and result["content"][0]["type"] == "image" and json.loads(info)["composed"],
+				"a stopped program's picture is composed without waiting for its pc_link_poll()", info[:200])
 			for point in client.data("list_points")["breakpoints"]:
 				client.data("remove_point", id=point["id"])
 			check(not client.data("resume")["paused"], "it goes on")
