@@ -2,7 +2,9 @@
 
 # the ROM's pictures, as the VDP2 reads them
 TILES.BIN     tiles {rom}
-# the level, a file of this project, with the tile each of its letters is in the ROM
-MAP.BIN       map {rom} levels/first.txt
+# the level, a file of this project, with the tile each of its letters is in the ROM, packed for fs_load()
+MAP.BIN       packed map {rom} levels/first.txt
+# a tune made of the ROM's cells: an audio track of the player's
+THEME.RAW     track theme {rom}
 # the original's colours, which not every player has, as they are
 COLOURS.BIN   copy {colours}

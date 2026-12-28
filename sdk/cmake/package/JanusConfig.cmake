@@ -39,6 +39,9 @@ get_filename_component(_janus_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLU
 
 # tools/CMakeLists.txt installs them there, with the host tools.
 set(SATURN_DISC_SOURCES "${_janus_prefix}/share/janus/disc")
+# The packing of a file for fs_load() (pack_file.h says which files a program compiles), for a game's own maker whose
+# player's files include a packed one (#1101). disc_maker_add compiles them itself.
+set(SATURN_PACK_SOURCES "${_janus_prefix}/share/janus/pack")
 
 if(Janus_FIND_COMPONENTS)
 	foreach(_janus_component IN LISTS Janus_FIND_COMPONENTS)

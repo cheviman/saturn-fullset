@@ -23,6 +23,11 @@ MUSIC.BIN     music {music}
 
 - `{rom}` is the path of an input, by its id. `{work}` is the folder the maker works in.
 - `copy` puts a file on the disc as it is. Any other line is given to your `write` function, with the path to write last.
+- `packed` before the rest is a file of the build's `COMPRESSED`: it is written as any other and then packed for
+  `fs_load()`, with the source `satpack` uses, so the bytes are the build's.
+- `track` before the rest is an audio track of the player's (`PLAYER_TRACKS`), named by the file name of its source in
+  `AUDIO_TRACKS`: what writes it gives 16-bit stereo samples at 44,100 Hz, little-endian, or a WAV of them. A track left
+  out for an input the player doesn't have is 4 seconds of silence, so the others keep their numbers.
 - A word with a `/` that is a file of your project goes inside the program: the player needs nothing else.
 - A line that names an optional input the player doesn't have is left out of the disc.
 
@@ -84,9 +89,14 @@ window and works from its console. For a Windows program that needs nothing inst
 **The same files in the Saturn's build**, so that what you test is what the player gets:
 
 ```cmake
-saturn_player_files(paths names LIST player_files.txt WRITER "${TOWER_MAKER}" --write INPUTS "rom=${TOWER_ROM}")
-saturn_add_disc(tower SOURCES main.c FILES ${paths} PLAYER_FILES ${names})
+saturn_player_files(paths names LIST player_files.txt WRITER "${TOWER_MAKER}" --write INPUTS "rom=${TOWER_ROM}"
+	PACKED packed TRACKS tracks track_names)
+saturn_add_disc(tower SOURCES main.c FILES ${paths} COMPRESSED ${packed} AUDIO_TRACKS ${tracks}
+	PLAYER_FILES ${names} PLAYER_TRACKS ${track_names})
 ```
+
+`PACKED` and `TRACKS` are needed only by a list that has such lines. A track that isn't the player's is written by hand in
+`AUDIO_TRACKS`, in the order the disc numbers them.
 
 `tower_kit` builds what goes in the package, `tower.kit`, and needs no ROM. `tower_disc` builds the disc, with yours.
 
@@ -98,10 +108,11 @@ py pack_disc_maker.py --title "Tower Saturn" --kit build/saturn/tower.kit --read
 ```
 
 It makes one .zip with the program for each computer, the folder `saturn` (the kit) and the licences, and stops if the kit
-has any file that comes from the player's, or if one of its own is missing or cut. The kit lists each of its files with
+has any file or audio track that comes from the player's, or if one of its own is missing or cut. The kit lists each of its files with
 its size and CRC-32 (`image.txt`), and the maker checks them all before it starts, so a package half unzipped is named
 rather than made into a disc that fails on the console. [README.player.txt](README.player.txt) is a model for the README.txt.
-`licences` needs Janus's (MIT), SDL 3's (zlib, `LICENSE.txt` in its source) and Kenney Mini's (CC0, the window's letters).
+`licences` needs Janus's (MIT), SDL 3's (zlib, `LICENSE.txt` in its source), Kenney Mini's (CC0, the window's letters) and
+LZ4's (BSD-2-Clause, `share/janus/pack/LICENSE.lz4`: the program carries its compressor).
 
 The disc is made in `<disc>.making`, beside where it goes, and takes the place of the one before only when it is whole. A
 run that fails or is closed in the middle leaves the old disc as it was, and the next run clears what was left.

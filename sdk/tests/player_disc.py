@@ -2,12 +2,14 @@
 """
 Name:         player_disc.py
 Description:  The player_disc sample with an installed Janus (#1099): its disc maker makes, from the kit and a .zip with the
-              ROM, the same image the Saturn's build makes with the ROM, byte for byte; and without the optional file, a
-              disc with every other file as the build has it (check_disc.py, the installed one).
+              ROM, the same image, audio track and cue the Saturn's build makes with the ROM, byte for byte; the kit has
+              neither the packed file nor the track, and the packager refuses one with either; and without the optional
+              file, a disc with every other file as the build has it (check_disc.py, the installed one).
               Control: --control level changes a letter of the level in the maker's project alone, and the images must
               differ.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
+Modified:     28-12-2026 (0.2.0: a packed file and an audio track of the player's, #1101)
 Author:       Sebastian Toyos
 
     py sdk/tests/player_disc.py --janus PREFIX [--toolchain DIR] [--cmake PATH] [--generator NAME]
@@ -104,6 +106,21 @@ def main():
 		built("the whole disc, with them", [*saturn, *given],
 			[args.cmake, "--build", work / "saturn", "--target", "player_disc_kit", "player_disc_disc"])
 
+		kit = work / "kit_only/player_disc.kit"
+		check(not (kit / "cd/MAP.BIN").exists() and not (kit / "audio/01.raw").exists(),
+			"the kit has neither the packed file nor the track")
+		(work / "README.txt").write_text("the test's\n")
+		for held, told in (("cd/MAP.BIN", "MAP.BIN"), ("audio/01.raw", "THEME.RAW")):
+			given_kit = work / "held_kit"
+			if given_kit.exists():
+				shutil.rmtree(given_kit)
+			shutil.copytree(kit, given_kit)
+			(given_kit / held).parent.mkdir(exist_ok=True)
+			(given_kit / held).write_bytes(b"of the player's")
+			r = run(sys.executable, janus / "share/janus/maker/pack_disc_maker.py", "--title", "Tower Saturn", "--kit", given_kit,
+				"--readme", work / "README.txt", "--windows", maker, "--out", work / "dist/tower.zip")
+			check(r.returncode != 0 and told in r.stderr, f"the packager refuses a kit with {held}, by name", r.stdout + r.stderr)
+
 		player = work / "player"
 		if player.exists():
 			shutil.rmtree(player)
@@ -120,8 +137,11 @@ def main():
 			same = mine == theirs
 			check(same == (args.control is None), f"the player's image and the build's {'are the same' if args.control is None else 'differ'}",
 				f"{len(mine)} and {len(theirs)} bytes; the first difference at {at}")
-			cue = (work / "saturn/player_disc.cue").read_text().replace("player_disc.iso", "Tower.iso")
-			check(cue == (player / "Tower/Tower.cue").read_text(), "and their cues, but for the image's name")
+			cue = (work / "saturn/player_disc.cue").read_text().replace("player_disc", "Tower")
+			check(cue == (player / "Tower/Tower.cue").read_text(), "and their cues, but for the names")
+			track, mine = work / "saturn/player_disc-01.bin", player / "Tower/Tower-01.bin"
+			check(mine.is_file() and track.read_bytes() == mine.read_bytes(), "and the audio tracks are the same",
+				f"{track.stat().st_size} bytes the build's")
 
 		if args.control is None:
 			(player / "tower.pal").unlink()

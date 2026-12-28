@@ -2,7 +2,7 @@
  *    Name:         fs_pack.h
  *    Description:  A packed file on the disc (#34): the 16-byte header `satpack file` writes before the stream and
  *                  fs_load() reads, and the one format both use. Shared by the SH-2 (fs_load.c) and the host
- *                  (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
+ *                  (tools/pack/pack_file.c), so it takes nothing but <stdint.h>.
  *    Version:      0.2.0
  *    Created:      29-11-2026
  *    Modified:     21-12-2026 (0.2.0: FS_PACK_FORMAT is LZ4, the console's own drive measured, #34);
@@ -76,7 +76,8 @@
 /** The format the build packs COMPRESSED files in and fs_load() unpacks: LZ4, because the console's own drive loads a
  * program file fastest with it (docs/decisions.md, #34; US Model 2, a CD-R, 21-12-2026): 110,644 bytes read and
  * unpacked into high work RAM in 340.4 ms, against LZSA2's 377.6 and 523.6 for the file as it is. Changing it is this
- * line: satpack and fs_load() both follow it, and a file packed in the other is refused (FS_LOAD_OTHER_FORMAT). */
+ * line and pack_file.c's encoder (tools/pack, which stops the build until it has one): satpack, the disc maker and
+ * fs_load() follow it, and a file packed in the other is refused (FS_LOAD_OTHER_FORMAT). */
 #define FS_PACK_FORMAT			FS_PACK_FORMAT_LZ4
 
 /**

@@ -4,9 +4,9 @@ Name:         disc_maker_test.py
 Description:  The disc maker's own test (#1099), with no Saturn: a made-up game (tools/tests/disc_maker) with every kind of
               input and of line, whose kit is written here. The disc is read back with satdisc_test.py's reader of
               ISO 9660, and each file compared with the bytes worked out here.
-Version:      0.2.0
+Version:      0.3.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.2.0: each file of the kit taken out and cut, #1103; prepare's own runs, #1102)
+Modified:     28-12-2026 (0.3.0: a packed file and audio tracks of the player's, #1101); 28-12-2026 (0.2.0: each file of the kit taken out and cut, #1103; prepare's own runs, #1102)
 Author:       Sebastian Toyos
 
     py tools/tests/disc_maker_test.py [--cmake PATH] [--generator NAME] [--sdl FOLDER] [--maker FOLDER] [--work FOLDER]
@@ -19,8 +19,9 @@ What it checks: the disc from the files as they are and from .zip files under ot
 optional input the disc goes without its file; a wrong ROM, a set that lacks a file, a kit with any of its files missing, cut
 or changed, or of another version, a run that fails and one cut in the middle each leave the disc of before as it was, say what is wrong by its
 name, and leave nothing behind; the runs go at the same time, prepare's own too, which are counted, told when one fails
-and end with a maker that is stopped; pack_disc_maker.py's package has the maker and the kit, and
-stops at a file of the player's.
+and end with a maker that is stopped; a packed file of the player's is on the disc packed (read back with a decoder of this
+file's own), and the player's audio tracks are beside the kit's, a left-out one as silence, a missing, empty or cut one
+refused; pack_disc_maker.py's package has the maker and the kit, and stops at a file or a track of the player's.
 """
 
 import argparse
@@ -47,7 +48,12 @@ EPOCH = "1766300000"
 KEY = 90                                     # the test game's first_options
 SLOW = 3                                     # seconds each `xor` file takes in the cases that need it slow
 SECTOR = 2352
-PLAYERS = ("GAME.ROM", "UPPER.BIN", "SET.BIN", "READY.BIN", "LEVEL.BIN", "S1.BIN", "S2.BIN", "S3.BIN", "S4.BIN", "MUSIC.BIN")
+PLAYERS = ("GAME.ROM", "UPPER.BIN", "SET.BIN", "READY.BIN", "LEVEL.BIN", "S1.BIN", "S2.BIN", "S3.BIN", "S4.BIN", "MUSIC.BIN",
+	"packed/PACKED.BIN")
+# the player's tracks: the file in the kit's audio/ and the name the list has
+TRACKS = (("02.raw", "SONG.RAW"), ("03.raw", "TUNE.RAW"))
+PREGAP = 150                                 # sectors of silence before each track
+SILENT = 300                                 # the sectors of a track left out
 
 # The groups of cases run at the same time, each in a folder of its own; what each says is printed when it ends.
 said = threading.local()
@@ -73,6 +79,40 @@ def group(cases, *args):
 
 def xor(data, value):
 	return bytes(b ^ value for b in data)
+
+
+def unpacked(data):
+	"""The bytes a packed file holds (fs_pack.h: the 16-byte header, then an LZ4 block), None when it isn't one"""
+	if len(data) < 16 or data[:5] != b"SPK\x01\x02" or int.from_bytes(data[12:16], "big") != len(data) - 16:
+		return None
+	block, out, at = data[16:], bytearray(), 0
+
+	def length(n, at):
+		if n == 15:
+			while True:
+				n += block[at]
+				at += 1
+				if block[at - 1] != 255:
+					break
+		return n, at
+
+	while at < len(block):
+		token = block[at]
+		n, at = length(token >> 4, at + 1)
+		out += block[at:at + n]
+		at += n
+		if at >= len(block):
+			break
+		offset = int.from_bytes(block[at:at + 2], "little")
+		n, at = length(token & 15, at + 2)
+		for _ in range(n + 4):
+			out.append(out[-offset])
+	return bytes(out) if len(out) == int.from_bytes(data[8:12], "big") else None
+
+
+def track_file(data):
+	"""A track's file as the disc has it: the pregap, the samples, and its last sector padded"""
+	return bytes(PREGAP * SECTOR) + data + bytes(-len(data) % SECTOR)
 
 
 def stamped(lines):
@@ -118,6 +158,11 @@ class Game:
 		self.kit = {"IP.BIN": rnd.randbytes(6000), "A.BIN": rnd.randbytes(9000), "DATA/WORLD.DAT": rnd.randbytes(100),
 			"ABS.TXT": b"abstract", "BIB.TXT": b"bibliography", "CPY.TXT": b"copyright", "ZONES.OVL": rnd.randbytes(3000)}
 
+	def tracks(self, music=True):
+		"""The disc's three track files: the kit's, and the player's two"""
+		tune = xor(self.music, KEY ^ 6) if music else bytes(SILENT * SECTOR)
+		return [track_file(self.track), track_file(xor(self.rom, KEY ^ 7)), track_file(tune)]
+
 	def disc(self, music=True):
 		level = (ROOT / "tools/tests/disc_maker/levels/first.txt").read_bytes()
 		files = {name: data for name, data in self.kit.items() if name != "IP.BIN"}
@@ -127,6 +172,8 @@ class Game:
 			files[f"S{n}.BIN"] = xor(self.rom, KEY ^ (10 + n))
 		if music:
 			files["MUSIC.BIN"] = xor(self.music, KEY ^ 3)
+		# (compared unpacked)
+		files["PACKED.BIN"] = b"".join(self.set.values())
 		return files
 
 	def write_header(self, folder):
@@ -141,10 +188,11 @@ class Game:
 			(folder / "cd" / name).parent.mkdir(parents=True, exist_ok=True)
 			(folder / "cd" / name).write_bytes(data)
 		(folder / "audio").mkdir()
-		(folder / "audio" / "one.raw").write_bytes(self.track)
-		listed = sorted([("cd/" + name, data) for name, data in self.kit.items()] + [("audio/one.raw", self.track)])
+		(folder / "audio" / "01.raw").write_bytes(self.track)
+		listed = sorted([("cd/" + name, data) for name, data in self.kit.items()] + [("audio/01.raw", self.track)])
 		lines = ["satdisc-kit 2", "names level1", "order LEVEL.BIN", "order MUSIC.BIN", *(f"player {n}" for n in PLAYERS),
-			"track one.raw", *(f"file {len(data)} {zlib.crc32(data):08x} {name}" for name, data in listed)]
+			*(f"player audio/{file} {name}" for file, name in TRACKS),
+			"track 01.raw", *(f"track {file}" for file, name in TRACKS), *(f"file {len(data)} {zlib.crc32(data):08x} {name}" for name, data in listed)]
 		(folder / "image.txt").write_bytes(stamped(lines))
 
 
@@ -216,17 +264,25 @@ def build(args, work, game):
 
 def same_disc(what, place, want):
 	made = place.made()
-	if not check(set(made) == {"TestGame.iso", "TestGame.cue", "TestGame-01.bin"},
-			f"{what}: the image, its track and the cue", repr(sorted(made))):
+	names = [f"TestGame-0{n}.bin" for n in (1, 2, 3)]
+	if not check(set(made) == {"TestGame.iso", "TestGame.cue", *names},
+			f"{what}: the image, its three tracks and the cue", repr(sorted(made))):
 		return None
 	files = satdisc_test.read_tree(made["TestGame.iso"], False)[0]
 	files = {name.split(";")[0]: data for name, data in files.items()}
+	if "PACKED.BIN" in files:
+		packed = files["PACKED.BIN"]
+		files["PACKED.BIN"] = unpacked(packed)
+		check(len(packed) < len(want["PACKED.BIN"]) // 2, f"{what}: PACKED.BIN is packed", f"{len(packed)} bytes")
 	wrong = [n for n in sorted(set(files) | set(want)) if files.get(n) != want.get(n)]
 	check(not wrong, f"{what}: the disc's {len(want)} files", f"differ or missing: {wrong}")
-	check(made["TestGame-01.bin"].endswith(place.game.track), f"{what}: the audio track")
+	tracks = place.game.tracks(music="MUSIC.BIN" in want)
+	wrong = [name for name, data in zip(names, tracks) if made[name] != data]
+	check(not wrong, f"{what}: the three audio tracks", f"differ: {wrong}")
 	# Mednafen takes no path with a folder in it with its settings as they come (#1116).
 	named = [line.split(b'"')[1] for line in made["TestGame.cue"].splitlines() if line.startswith(b"FILE ")]
-	check(named == [b"TestGame.iso", b"TestGame-01.bin"], f"{what}: the cue names its files with no folder", repr(named))
+	check(named == [b"TestGame.iso", *(n.encode() for n in names)], f"{what}: the cue names its files with no folder",
+		repr(named))
 	return made
 
 
@@ -388,6 +444,22 @@ def old_layout(place, first, kit):
 		(disc / name).unlink()
 
 
+def player_refusals(place, text, first):
+	"""A packed file and a track of the player's that are missing, empty or cut (#1101), and a kit that has another of them"""
+	kit = place.folder / "saturn"
+	refused(place, "a packed file that isn't written", ["PACKED.BIN can't be written"], first, NOTHING="PACKED.BIN")
+	refused(place, "an empty packed file", ["PACKED.BIN can't be packed", "empty"], first, EMPTY="PACKED.BIN")
+	refused(place, "a track that isn't written", ["SONG.RAW can't be written"], first, NOTHING="SONG.RAW")
+	refused(place, "an empty track", ["02.raw", "can't be empty"], first, EMPTY="SONG.RAW")
+	refused(place, "a track cut in a sample", ["02.raw", "not whole stereo samples"], first, CUT="SONG.RAW")
+	lines = text.decode().splitlines()[:-1]
+	for old, new, what in (("player packed/PACKED.BIN", "player PACKED.BIN", "a kit whose packed file the list doesn't pack"),
+			("player audio/02.raw SONG.RAW", "player audio/02.raw OTHER.RAW", "a kit with another track of the player's")):
+		(kit / "image.txt").write_bytes(stamped([new if x == old else x for x in lines]))
+		refused(place, what, ["another version"], first)
+	(kit / "image.txt").write_bytes(text)
+
+
 def zip_files(maker, game, work):
 	"""The disc from .zip files, and then every refusal: each starts from that disc and must leave it"""
 	# (a folder with a space, a letter past ASCII and some no one ANSI code page has with it, as a player's, #1094)
@@ -418,6 +490,7 @@ def zip_files(maker, game, work):
 	refused(zips, "a kit of another version", ["another version"], first)
 	(kit / "image.txt").write_bytes(text)
 	refused(zips, "a file whose run fails", ["S2.BIN", "the test asked it to fail"], first, FAIL=12)
+	player_refusals(zips, text, first)
 	cut(zips, first, work / "mark.txt")
 	check(zips.made() == first, "and makes the same disc")
 	if os.name == "nt":
@@ -458,7 +531,14 @@ def package(maker, game, work):
 		want = {"README.txt", "Test Saturn (Linux)"} | {"saturn/" + p.relative_to(kit).as_posix() for p in kit.rglob("*") if p.is_file()}
 		check(names == want, "the package: the maker, the kit and nothing else", repr(names ^ want))
 	text = (kit / "image.txt").read_bytes()
-	for name in ("cd/ZONES.OVL", "audio/one.raw"):
+	for held, told in (("cd/PACKED.BIN", ["PACKED.BIN"]), ("audio/02.raw", ["audio/02.raw", "SONG.RAW"]),
+			("audio/03.RAW", ["TUNE.RAW"])):
+		(kit / held).write_bytes(b"of the player's")
+		r = pack()
+		check(r.returncode != 0 and all(t in r.stderr for t in told) and not out.exists(),
+			f"the package: {held}, the player's, stops it", r.stderr)
+		(kit / held).unlink()
+	for name in ("cd/ZONES.OVL", "audio/01.raw"):
 		data = (kit / name).read_bytes()
 		(kit / name).write_bytes(data[:-1])
 		r = pack()

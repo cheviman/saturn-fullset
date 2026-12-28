@@ -2,8 +2,9 @@
  *    Name:         maker.c
  *    Description:  What the player_disc sample's disc maker is (#1099): the files it asks the player for, and what turns
  *                  them into the disc's. The window, the .zip files, the image and the rest are Janus's (disc_maker.h).
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the tune of an audio track, #1101)
  *    Author:       Sebastian Toyos
  */
 
@@ -19,6 +20,15 @@
 #define ROM_DOTS	64
 #define TILE_BYTES	16
 #define TILE_ROWS	8
+
+/* The tune: 16 notes of a quarter of a second at the CD's 44,100 samples a second, 4 seconds, the shortest a CD's track
+   may be (IEC 60908). A note's period in samples comes from a byte of the ROM's cells. */
+#define TUNE_NOTES		16
+#define TUNE_NOTE_SAMPLES	11025
+#define TUNE_PERIOD_MIN		100
+#define TUNE_PERIOD_STEP	25
+#define TUNE_PERIODS		8
+#define TUNE_VOLUME		4000
 
 static const char *const rom_names[] = { "tower.zip", "tower.rom", NULL };
 static const char *const colour_names[] = { "tower.pal", NULL };
@@ -96,7 +106,27 @@ static int map_write(const unsigned char *rom, FILE *level, FILE *out)
 	return 1;
 }
 
-/* tiles <rom> <out>, or map <rom> <level> <out>: player_files.txt's lines */
+/* A square wave of the ROM's notes: 16-bit stereo samples, little-endian, as an audio track's source is */
+static void theme_write(const unsigned char *rom, FILE *out)
+{
+	for (int note = 0; note < TUNE_NOTES; note++)
+	{
+		const int period = TUNE_PERIOD_MIN + rom[ROM_DOTS + note] % TUNE_PERIODS * TUNE_PERIOD_STEP;
+
+		for (int sample = 0; sample < TUNE_NOTE_SAMPLES; sample++)
+		{
+			const unsigned value = (unsigned)(sample % period < period / 2 ? TUNE_VOLUME : -TUNE_VOLUME);
+
+			for (int channel = 0; channel < 2; channel++)
+			{
+				fputc((int)(value & 0xFF), out);
+				fputc((int)(value >> 8 & 0xFF), out);
+			}
+		}
+	}
+}
+
+/* tiles <rom> <out>, theme <rom> <out>, or map <rom> <level> <out>: player_files.txt's lines */
 static int write_file(int argc, char **argv)
 {
 	unsigned char rom[ROM_SIZE];
@@ -113,6 +143,8 @@ static int write_file(int argc, char **argv)
 		return failed("it can't be written");
 	if (strcmp(argv[1], "tiles") == 0)
 		tiles_write(rom, out);
+	else if (strcmp(argv[1], "theme") == 0)
+		theme_write(rom, out);
 	else if (strcmp(argv[1], "map") == 0 && argc == 5 && (level = fopen(argv[3], "rb")) != NULL)
 	{
 		good = map_write(rom, level, out);

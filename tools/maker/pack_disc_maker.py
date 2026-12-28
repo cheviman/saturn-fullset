@@ -5,12 +5,12 @@ Description:  Writes the .zip a player downloads: a game's disc maker for each c
               In the zip, under a folder with its own name: README.txt, "<title>.exe", "<title> (macOS)" and
               "<title> (Linux)" for the programs given, the kit in the folder <programs>, and licences/. A kit with a file
               missing or cut, by image.txt's list, stops it, and so does one that has a
-              file image.txt says is the player's, so no package carries anything of a ROM. The same input gives
+              file or an audio track image.txt says is the player's, so no package carries anything of a ROM. The same input gives
               the same zip byte for byte, dated by SOURCE_DATE_EPOCH, or 1980 without it. It is written beside its place
               and moved there once whole.
-Version:      0.2.0
+Version:      0.3.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.2.0: every file of the kit checked, #1103)
+Modified:     28-12-2026 (0.3.0: a packed file and an audio track of the player's, #1101); 28-12-2026 (0.2.0: every file of the kit checked, #1103)
 Author:       Sebastian Toyos
 
     py tools/maker/pack_disc_maker.py --title "Tower" --kit KIT --readme README.txt --out DIST/tower-1.0.zip
@@ -100,7 +100,8 @@ def kit_lines(kit):
 
 
 def roms(lines, files):
-	"""Stops when the kit holds a file the player's own ROM gives, one that a line "player NAME" of image.txt names. A
+	"""Stops when the kit holds a file the player's own ROM gives, one that a line "player ..." of image.txt names:
+	"player NAME" and "player packed/NAME" a file of cd/, "player audio/FILE NAME" a track of audio/ (satdisc_iso.h). A
 	line it doesn't know stops too: skipped, it could be the one that names the file. Capitals and small letters are the
 	same name."""
 	inside = {name.lower(): name for name, path in files}
@@ -108,8 +109,16 @@ def roms(lines, files):
 		known = ("satdisc-kit",) if number == 1 else ("names", "order", "player", "track", "file", "end")
 		if not value or key not in known:
 			die("image.txt: a line that isn't known, so what the player gives isn't either: %r" % line)
-		if key == "player" and ("cd/" + value).lower() in inside:
-			die("the kit holds %s, a file the player's own ROM gives" % inside[("cd/" + value).lower()])
+		if key != "player":
+			continue
+		if value.startswith("audio/"):
+			held, _, track = value.partition(" ")
+			if held.lower() in inside:
+				die("the kit holds %s (%s), an audio track the player's own ROM gives" % (inside[held.lower()], track))
+			continue
+		held = "cd/" + value.removeprefix("packed/")
+		if held.lower() in inside:
+			die("the kit holds %s, a file the player's own ROM gives" % inside[held.lower()])
 
 
 def whole(lines, files):

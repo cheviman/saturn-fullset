@@ -2,9 +2,9 @@
  *    Name:         maker.c
  *    Description:  The game of the disc maker's test (#1099, tools/tests/disc_maker_test.py): every kind of input and of
  *                  line there is. Its files are the test's, whose sizes and sums it takes from the build (inputs.h).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: prepare's work in runs of its own, #1102)
+ *    Modified:     28-12-2026 (0.3.0: a run that writes nothing, an empty file or a cut one, #1101); 28-12-2026 (0.2.0: prepare's work in runs of its own, #1102)
  *    Author:       Sebastian Toyos
  */
 
@@ -146,6 +146,15 @@ static int write_part(int number, const char *set, const char *folder)
 	return fclose(out) == 0 ? 0 : 2;
 }
 
+/* Whether the environment's variable names the file at 'path' */
+static int named(const char *variable, const char *path)
+{
+	const char *const name = getenv(variable);
+	const size_t length = name ? strlen(name) : 0;
+
+	return name && strlen(path) >= length && strcmp(path + strlen(path) - length, name) == 0;
+}
+
 /* --key 90, then: xor N <file> | join <folder> | level <text> <rom>; then the file to write. Or prepare's part */
 static int write_file(int argc, char **argv)
 {
@@ -157,6 +166,11 @@ static int write_file(int argc, char **argv)
 
 	if (argc >= 7 && strcmp(argv[1], "--key") == 0 && strcmp(argv[3], "part") == 0)
 		return write_part(atoi(argv[4]), argv[5], argv[6]);
+	/* a run that says all went well and left no file, or an empty one */
+	if (named("DISC_MAKER_TEST_NOTHING", out_path))
+		return 0;
+	if (named("DISC_MAKER_TEST_EMPTY", out_path))
+		return (out = fopen(out_path, "wb")) != NULL && fclose(out) == 0 ? 0 : 1;
 	out = fopen(out_path, "wb");
 	if (!out || argc < 6 || strcmp(argv[1], "--key") != 0)
 		return 1;
@@ -164,6 +178,9 @@ static int write_file(int argc, char **argv)
 	{
 		unsigned char *const bytes = read_file(argv[5], &size);
 
+		/* (one byte short: a track that isn't whole samples) */
+		if (named("DISC_MAKER_TEST_CUT", out_path))
+			size--;
 		for (size_t at = 0; at < size; at++)
 			fputc(bytes[at] ^ key ^ (unsigned)atoi(argv[4]), out);
 		free(bytes);
