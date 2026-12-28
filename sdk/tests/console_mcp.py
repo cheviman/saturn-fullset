@@ -7,9 +7,9 @@
                   a console doesn't answer, which has to say so, and as the control a disc with one byte changed.
                   py sdk/tests/console_mcp.py <build folder of sdk/> --janus <janus> [--stub <gdbstub.bin>]
                       [--emulator chevoz_headless] [--bios <file>]
-    Version:      0.1.0
+    Version:      0.1.1
     Created:      27-12-2026
-    Modified:     27-12-2026
+    Modified:     28-12-2026 (0.1.1: the MCP server is given its folder, cheviman/saturn-chevoz#357, and a point's nth)
     Author:       Sebastian Toyos
 
     --stub is gdb's (docs/pc-link.md, section 8): without it nothing stops the program, and those checks aren't made.
@@ -120,7 +120,9 @@ def fnv1a(data):
 def known(answer):
 	"""An answer without what a console doesn't know."""
 	if isinstance(answer, dict):
-		return {k: known(v) for k, v in answer.items() if v is not None and k not in ("note", "id", "frame", "cartridge", "running", "cycles", "halted", "sleeping", "slave")}
+		return {k: known(v) for k, v in answer.items() if v is not None and k not in ("note", "id", "frame", "cartridge", "running", "cycles", "halted", "sleeping", "slave")
+			# The emulator can stop from the Nth hit on (cheviman/saturn-chevoz#92); 1 is every hit, as the stub does.
+			and not (k == "nth" and v == 1)}
 	return answer
 
 
@@ -217,7 +219,8 @@ def differences(ours, truth):
 
 def machine(run, cue, elf, stub):
 	"""The emulator's answers, with the program a while past its start, and its log's buffer when it logs."""
-	client = Client([str(run.path), "--mcp", "--bios", run.bios])
+	# The server opens only files inside --files (cheviman/saturn-chevoz#357).
+	client = Client([str(run.path), "--mcp", "--bios", run.bios, "--files", str(Path(cue).resolve().parent)])
 	try:
 		tools = client.tools()
 
