@@ -13,7 +13,8 @@
  *    its .sf2 that satasset's song format converted, plays on the driver's clock (#107, 25-11-2026). A feed plays what
  *    the program writes while it plays (#17, 30-11-2026), by the CPU or by the SCU's DMA (#1070,
  *    26-12-2026). The DSP is stopped by both starts, scsp_sound_init() and scsp_init(), and by scsp_dsp_stop() (#973,
- *    22-12-2026).
+ *    22-12-2026). A long sample takes one more ring for each more slot that plays it at once (#1130,
+ *    28-12-2026).
  *
  *    A program that calls scsp_sound_init() embeds the driver with saturn_add_sound_driver(<program>)
  *    (sdk/cmake/saturn_m68k.cmake); without it the link stops at janus_sound_driver_m68k.
@@ -299,6 +300,44 @@ int32_t scsp_sound_sample_take(scsp_sound_sample_t *sample, uint32_t length, boo
 int32_t scsp_sound_sample_write(const scsp_sound_sample_t *sample, uint32_t offset, const void *data,
     uint32_t length);
 
+/* One more ring for a long sample (#1130), so that it plays on one more slot at once: the driver streams one slot from
+ * each ring. Only the ring's room is taken (SCSP_SOUND_RING_SAMPLES samples of the sample's width, rounded up to 4
+ * bytes: 8,196 for 8-bit, 16,388 for 16-bit); the data stays where it is, shared. Nothing gives sound RAM back but
+ * scsp_sound_init(), which forgets the data and every ring, so take each ring once and keep it: a program asks for as
+ * many as the slots it will play the sample on at once.
+ *
+ * Each slot that streams is 68000 time: the driver refills each ring behind its slot. Measured on the native emulator
+ * (tests/sound_rings, #1130), 8 and 16 bits the same, from the slot entering a block to the other one being written:
+ * 34 ms with one stream; 82 ms with three that enter theirs together, of the 93 ms a block lasts at 44.1 kHz. Three at
+ * 88.2 kHz don't arrive, and the slots play what their rings held before; one at 88.2 kHz does. So keep the rates of
+ * the long samples that sound at once to about three of 44.1 kHz between them. //? The console isn't measured. */
+/// @brief Takes one more ring for a sample longer than SCSP_SOUND_SAMPLES_MAX, so it plays on one more slot.
+/// @chip SCSP, sound RAM (SOUND_RAM)
+/// @param other Where the sample with its new ring is written: the same data, address, length and width.
+/// @param sample A long sample, as scsp_sound_sample_load(), scsp_sound_sample_take() or this call left it.
+/// @return SCSP_SOUND_OK; SCSP_SOUND_ERROR_NOT_LOADED; SCSP_SOUND_ERROR_ARGUMENT for a sample of
+/// SCSP_SOUND_SAMPLES_MAX samples or fewer (it plays on several slots as it is), one with no ring or one
+/// scsp_sound_init() has forgotten; SCSP_SOUND_ERROR_NO_ROOM when the ring doesn't fit. But for SCSP_SOUND_OK,
+/// nothing is taken and other is as it was.
+/// @details Play sample on one slot and other on another; each has its own pitch, level, place and loop.
+/// scsp_sound_sample_write() on either writes the data they share. Copying the struct alone doesn't do this: the
+/// copy has the same ring, and playing it stops the first slot.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t engine[SCSP_SOUND_SAMPLES_MAX + 1];
+/// scsp_sound_sample_t mine = { 0 };
+/// scsp_sound_sample_t rival = { 0 };
+/// if (scsp_sound_sample_load(&mine, engine, sizeof(engine), true) == SCSP_SOUND_OK &&
+///     scsp_sound_sample_ring_take(&rival, &mine) == SCSP_SOUND_OK) {
+/// 	const scsp_sound_play_t low = { .loop = true };
+/// 	const scsp_sound_play_t high = { .oct = 0, .fns = 512, .loop = true };
+/// 	scsp_sound_play(0, &mine, &low);
+/// 	scsp_sound_play(1, &rival, &high);
+/// }
+/// @endcode
+int32_t scsp_sound_sample_ring_take(scsp_sound_sample_t *other, const scsp_sound_sample_t *sample);
+
 /* Queues a command for the driver: play sample on slot (0 to 31), stop slot, or set slot's level and pan.
  * They return before the driver executes them; SCSP_SOUND_ERROR_QUEUE_FULL if the queue has no room.
  *
@@ -306,15 +345,20 @@ int32_t scsp_sound_sample_write(const scsp_sound_sample_t *sample, uint32_t offs
  * keys the slot on (a play of one starts later than a short one's by that copy), and copies the next part into each
  * half of the ring the slot leaves, so the 68000 must copy SCSP_SOUND_RING_BLOCK samples in less time than the slot
  * plays them. On the console one stream (8 bits at 11,025 Hz) played with no jump heard (27-11-2026, #13). //? How
- * far ahead of the slot the 68000's copy keeps there isn't measured, nor two streams or faster rates. A long sample plays on one slot at a time: playing it on another stops it on the first. One pass ends with
- * the sample's last sample, then silence, and the slot keyed off. */
+ * far ahead of the slot the 68000's copy keeps there isn't measured, nor two streams or faster rates; the native
+ * emulator's figures are with scsp_sound_sample_ring_take() below. A long sample
+ * plays on one slot at a time: playing it on another stops it on the first, and the call says SCSP_SOUND_OK.
+ * scsp_sound_sample_ring_take() gives it a ring for each more slot. One pass ends with the sample's last sample, then
+ * silence, and the slot keyed off. */
 /// @brief Queues the play of sample on slot; it returns before the driver executes it.
 /// @param slot The slot to play on, 0 to 31.
 /// @param sample The sample scsp_sound_sample_load() or scsp_sound_sample_take() left.
 /// @param play The octave, fns, level, pan, loop and loop_start.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
 /// SCSP_SOUND_ERROR_NOT_LOADED.
-/// @details A sample longer than SCSP_SOUND_SAMPLES_MAX plays through the ring it was loaded with.
+/// @details A sample longer than SCSP_SOUND_SAMPLES_MAX plays through its ring, on one slot at a time: playing it
+/// on another stops it on the first. To play it on several at once, take a ring for each with
+/// scsp_sound_sample_ring_take().
 ///
 /// ### Example
 /// @code{.c}
@@ -443,7 +487,8 @@ int32_t scsp_sound_changes_set(const scsp_sound_change_t *changes, uint32_t coun
  * - The parts may have different pitches, levels, places and loops. They start together: with different pitches they
  *   part from there.
  * - A sample longer than SCSP_SOUND_SAMPLES_MAX may be a part. The driver fills the first block of its ring before the
- *   group starts, so the whole group starts that much later. Two parts can't be the same long sample, whose ring is one.
+ *   group starts, so the whole group starts that much later. Two parts can't be the same long sample with the same
+ *   ring: scsp_sound_sample_ring_take() makes the second.
  * - The same sample, if it isn't long, may be several parts, on a slot each. */
 /// @brief The slots one scsp_sound_play_together() starts at most: 14, the queue's 15 commands less its own.
 #define SCSP_SOUND_TOGETHER_MAX		(SCSP_SOUND_QUEUE_LENGTH - 2)
@@ -461,7 +506,7 @@ typedef struct scsp_sound_part {
 /// @brief Queues the play of several slots that start at the same sample, all of them or none. It returns before the
 /// driver executes it.
 /// @param parts The slots, each with its sample and how it plays it. No slot twice, nor a sample longer than
-/// SCSP_SOUND_SAMPLES_MAX twice.
+/// SCSP_SOUND_SAMPLES_MAX twice with one ring (scsp_sound_sample_ring_take()).
 /// @param count How many, 1 to SCSP_SOUND_TOGETHER_MAX.
 /// @return SCSP_SOUND_OK, SCSP_SOUND_ERROR_ARGUMENT, SCSP_SOUND_ERROR_QUEUE_FULL or
 /// SCSP_SOUND_ERROR_NOT_LOADED. But for SCSP_SOUND_OK, nothing was queued.

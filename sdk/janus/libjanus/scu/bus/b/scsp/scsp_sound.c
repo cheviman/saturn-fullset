@@ -10,9 +10,10 @@
  *    Description:  The SH-2 side of Janus's sound driver (scsp.h): it loads the 68000 driver into sound
  *                  RAM, copies samples after it (a long one with its ring, #175), and sends commands through
  *                  the mailbox (scsp/sound.h); a song's image (scsp/song.h, #107) loads as a sample does.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      23-11-2026
- *    Modified:     26-12-2026 (0.7.0: scsp_sound_play_together, #1064);
+ *    Modified:     28-12-2026 (0.8.0: scsp_sound_sample_ring_take, #1130);
+ *                  26-12-2026 (0.7.0: scsp_sound_play_together, #1064);
  *                  24-12-2026 (0.6.0: scsp_sound_sample_take and scsp_sound_sample_write, #1020);
  *                  24-12-2026 (0.5.0: scsp_sound_pitch_set and scsp_sound_changes_set, #999);
  *                  22-12-2026 (0.4.4: the DSP's program cleared by scsp_dsp_stop(), scsp_dsp.c, #973);
@@ -246,6 +247,15 @@ _data_right(const void *data, bool pcm8b)
 	return data != NULL && (pcm8b || ((uintptr_t)data & 1) == 0);
 }
 
+// The sound RAM a long sample's ring of this width takes.
+static uint32_t
+_ring_room(bool pcm8b)
+{
+	const uint32_t bytes = pcm8b ? SCSP_SOUND_RING_SAMPLES : SCSP_SOUND_RING_SAMPLES * 2;
+
+	return (bytes + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
+}
+
 int32_t
 scsp_sound_sample_take(scsp_sound_sample_t *sample, uint32_t length, bool pcm8b)
 {
@@ -269,8 +279,7 @@ scsp_sound_sample_take(scsp_sound_sample_t *sample, uint32_t length, bool pcm8b)
 	const uint32_t sample_room = (bytes + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
 	uint32_t ring_room = 0;
 	if (length > SCSP_SOUND_SAMPLES_MAX) {
-		const uint32_t ring_bytes = pcm8b ? SCSP_SOUND_RING_SAMPLES : SCSP_SOUND_RING_SAMPLES * 2;
-		ring_room = (ring_bytes + (SAMPLE_ALIGN - 1)) & ~(SAMPLE_ALIGN - 1);
+		ring_room = _ring_room(pcm8b);
 		if (ring_room > free_bytes - sample_room) {
 			return SCSP_SOUND_ERROR_NO_ROOM;
 		}
@@ -367,6 +376,32 @@ scsp_sound_sample_load(scsp_sound_sample_t *sample, const void *data, uint32_t l
 	const int32_t result = scsp_sound_sample_take(sample, length, pcm8b);
 
 	return (result == SCSP_SOUND_OK) ? scsp_sound_sample_write(sample, 0, data, length) : result;
+}
+
+int32_t
+scsp_sound_sample_ring_take(scsp_sound_sample_t *other, const scsp_sound_sample_t *sample)
+{
+	if (_next == 0) {
+		return SCSP_SOUND_ERROR_NOT_LOADED;
+	}
+
+	// A short sample needs no ring: it plays from its own place, on as many slots as asked.
+	if (other == NULL || sample == NULL || sample->length <= SCSP_SOUND_SAMPLES_MAX || sample->ring == 0 ||
+	    !_room_taken(sample)) {
+		return SCSP_SOUND_ERROR_ARGUMENT;
+	}
+
+	const uint32_t ring = __scsp_sound_take(_ring_room(sample->pcm8b));
+
+	if (ring == 0) {
+		return SCSP_SOUND_ERROR_NO_ROOM;
+	}
+
+	// The driver tells streams apart by their ring (stream_prepare(), sdk/sound/driver.c): nothing else differs.
+	*other = *sample;
+	other->ring = ring;
+
+	return SCSP_SOUND_OK;
 }
 
 // The entry of sample's play on slot, PLAY or STREAM by the sample's length: its 16 words into e, or the error of an
