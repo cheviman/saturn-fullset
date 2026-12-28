@@ -700,6 +700,7 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **The disc maker configures where SDL 3 is installed as a package** (#1135). CMake stopped at its target, an alias.
 - **`cpu_sync_mutex()` could take the lock of another address** (#1121): with an index in a loop, or a second lock in the same
   function, `tas.b` was given a register that didn't hold the lock's address. It and `cpu_sync_spinlock()` now take the
   address whole and tell the compiler that they change T and memory, and `cpu_sync_mutex_clear()` keeps the writes made
