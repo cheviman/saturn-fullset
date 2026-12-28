@@ -14,7 +14,8 @@ that has no place here gets its place written here first, so no one has to guess
 
 The case that binds is the console with no cartridge: 2 MB of work RAM (1 MB high, 1 MB low), one 2x drive (150
 sectors, about 300 KB, a second), and <what the game reads from the disc during play, or "nothing during play">.
-With a cartridge the structure is the same and the cartridge is a cache.
+With a cartridge the structure is the same and the cartridge is a cache. <A port: it needs the 4 MB cartridge until the
+stage without it is done, and Where it stands says which of the two it is in.>
 
 ## The scenes
 
@@ -67,6 +68,12 @@ A cache, never a need: the same scenes and the same reads, and each file read on
 (`dram_cart_heap_present()`, `dram_cart_malloc()`), so the next time it is copied, not read. <What the game keeps
 there first, and what that frees: the drive during play, a scene's load.>
 
+<A port, while it needs the cartridge: each piece it holds, so that it can be taken out. Empty when it needs none.>
+
+| piece | size | scene that uses it | where it goes without the cartridge |
+|---|---:|---|---|
+| <piece> | <size> | <scene> | <read by scene, an overlay, VRAM, or "to measure"> |
+
 ## The rules
 
 1. A scene loads only what it needs, behind its own screen. Nothing loads the whole game.
@@ -75,7 +82,8 @@ there first, and what that frees: the drive during play, a scene's load.>
 3. A file is read whole with one command; the reads during play happen in the frame's idle; one CPU drives the
    drive.
 4. The data on the disc is as the game uses it, made on the PC.
-5. Every scene fits without the cartridge; with one, the game only loads faster.
+5. Every scene fits without the cartridge; with one, the game only loads faster. <A port gets here in its second stage:
+   first it works whole with the 4 MB cartridge.>
 6. Each scene is measured: the time to enter it, its share of each zone, its frame time; on the emulator first, then
    on the console's own drive from a CD-R, with and without the cartridge.
 7. A piece of work with no place in this page gets its place written here first; a change to the structure changes
@@ -95,14 +103,17 @@ there first, and what that frees: the drive during play, a scene's load.>
 
 **A port, or a decompiled game** (it runs on Janus, loading as it did where it came from):
 
-1. **The census.** Run the game and note what each scene reads (which pieces of its data, with their sizes) and
+1. **The whole game with the 4 MB cartridge**, right beside its reference, with what the cartridge holds in its table. The
+   steps after this one are for taking it off, and aren't skipped because it already works.
+2. **The census.** Run the game and note what each scene reads (which pieces of its data, with their sizes) and
    where its own code changes scene. Its table goes in The scenes. Nothing is sized before it.
-2. **The scenes' skeleton.** The table of scenes in code, hooked on the game's own scene changes, each with its load
+3. **The scenes' skeleton.** The table of scenes in code, hooked on the game's own scene changes, each with its load
    and its screen. At first every scene loads what the game loads today and nothing leaves memory, so the game is
    as it was; each later step takes one piece out.
-3. **One piece at a time out of memory**, each measured before and after, with its row here updated: the data split
+4. **One piece at a time out of memory**, the cartridge's first, each measured before and after, with its row here updated: the data split
    per scene and made on the PC ready to use; the code per mode in overlays; what play needs later read during play
-   with `cd_read`. Then the run with no cartridge from the start to the end.
+   with `cd_read`. Then the run with no cartridge from the start to the end; or the
+   numbers that say why it is asked for: a scene that doesn't fit (by how much, what was tried), or what it gains in speed.
 
 **A new game:**
 

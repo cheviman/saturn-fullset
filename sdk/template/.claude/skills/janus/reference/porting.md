@@ -2,9 +2,9 @@
 	Name:         porting.md
 	Description:  Porting a game to Janus: from SGL through libsgl, from libyaul, and from another platform; the
 	              assets, the files on the disc and how a port is checked (#52)
-	Version:      0.1.5
+	Version:      0.1.6
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.1.5: the disc maker, #1099); 22-12-2026 (0.1.4: a sound's rate, RATE auto, and the song format, #974); 21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
+	Modified:     28-12-2026 (0.1.6: with the 4 MB cartridge first, then without it); 27-12-2026 (0.1.5: the disc maker, #1099); 22-12-2026 (0.1.4: a sound's rate, RATE auto, and the song format, #974); 21-12-2026 (0.1.3: a frame loop on vdp1_sync alone covers the bottom rows, #924); 21-12-2026 (0.1.2: step 5 starts with STRUCTURE.md, #921); 21-12-2026 (0.1.1: step 5, the start
 	              and the loads as a Saturn game's; fs_load reads packed files only, #910); 17-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -16,7 +16,8 @@ libraries' code are not material to read or copy.
 
 ## The order
 
-1. **Build it unchanged first**, on the face closest to where it came from (below), and get a disc.
+1. **Build it unchanged first**, on the face closest to where it came from (below), and get a disc. If it doesn't fit
+   in the console's memory, with the 4 MB RAM cartridge (next section).
 2. **Run it** (`janus run --preset saturn-debug`, then `screenshot`s through the MCP at the frames that matter)
    and compare with the reference the user has: the original on the console or its own platform, frame by frame
    where possible.
@@ -29,6 +30,44 @@ libraries' code are not material to read or copy.
    minutes. First its `STRUCTURE.md`: the census of what each scene reads, and the scenes' skeleton loading what the
    game loads today; then, one piece at a time, a small first program, a screen before the first read, long reads
    instead of `fread`, a load per mode, each load timed before and after.
+
+## The cartridge: first with it, then without
+
+A port has two stages, in this order.
+
+**First, the whole game works with the 4 MB RAM cartridge.** What doesn't fit in the console's 2 MB of work RAM goes in
+the cartridge (`dram_cart_init()`, `dram_cart_malloc()`), and the disc says it needs it
+(`notice_cartridge_need(0x400000)`). Nothing is squeezed yet: a fault then is the port's, not a load's or an overlay's.
+Two things from the first day make the second stage possible:
+
+- **Everything in the cartridge goes through one place of the port's code**, which knows each piece's name, size and
+  scene. A pointer into the cartridge handed out all over the game is what later can't be taken back.
+- **What is put there is written down** in `STRUCTURE.md`, "The cartridge": piece, size, scene. "All of it, to be quick"
+  is not an entry.
+
+The stage ends when the game is played from the start to the end in the emulator with the cartridge, and right beside its
+reference.
+
+**Then, it is optimised to do without it.** Two ports made with Janus read all their data into the cartridge because it was
+the easy way, and stayed so: it worked, it wasn't a good use of the console, and each had to be gone over again. A
+cartridge the player has to own is asked for only when the game really doesn't fit, or when it runs better with it. In
+order:
+
+1. **Measure what is there against what each scene uses.** Most of it is usually another scene's: the census of
+   [game-structure.md](game-structure.md).
+2. **Take one piece out at a time**, the largest that no scene needs whole first: data loaded by scene, code in overlays,
+   VRAM and sound RAM filled straight from the disc, data packed or in fewer colours. After each one the game must give
+   the frames it gave with the cartridge, and its times are measured before and after.
+3. **Decide with the numbers**, and write them in `STRUCTURE.md`:
+   - **Every scene fits:** `notice_cartridge_need` goes. The cartridge is optional: the game is whole without it, and a
+     player who has one gets what it gives (shorter loads, the drive free during play).
+   - **It really doesn't fit:** which scene, by how many bytes, and what was tried. The port asks for the cartridge.
+   - **It fits, but runs better with it:** the frame times or the loads with and without it. It stays optional if the game
+     without it is still good to play; it is asked for only if it isn't.
+     What the CPU reads all the time gains nothing there: a cache line costs 105.6 cycles from the cartridge and 57 from low
+     work RAM (a US Model 2, a SAROO as the 4 MB cartridge).
+
+A game written for the Saturn from the start has no first stage: it is laid out without a cartridge.
 
 ## When the game is made of a ROM
 

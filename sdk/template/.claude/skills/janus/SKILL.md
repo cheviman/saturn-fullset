@@ -7,9 +7,9 @@ description: How to make, port and debug a Sega Saturn program with the Janus SD
 	Name:         SKILL.md
 	Description:  The Janus SDK's knowledge for an agent working in a project janus new made (#52): the build, the
 	              emulator and its MCP, the layers, the hardware, the traps, and what to do when something is missing
-	Version:      0.3.3
+	Version:      0.3.4
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.3.3: a game made of a ROM, #1099; 0.3.2: notice.h, #1095; 0.3.1: the console's MCP server, #900);
+	Modified:     28-12-2026 (0.3.4: a port with the 4 MB cartridge first, then without it); 27-12-2026 (0.3.3: a game made of a ROM, #1099; 0.3.2: notice.h, #1095; 0.3.1: the console's MCP server, #900);
 	              27-12-2026 (0.3.0: models, reference/models.md, #1051);
 	              24-12-2026 (0.2.1: <name>_size, #692);
 	              21-12-2026 (0.2.0: the game's STRUCTURE.md, written first and read before any work, #921);
@@ -41,6 +41,11 @@ fact here comes from Janus's headers and guides, and **what you don't know you d
    scenes, its disc, its memory with no cartridge and the order of the work. Read it before starting any piece of
    work on the game; the piece goes in its place there, and a piece with no place gets its place written there
    first ([reference/game-structure.md](reference/game-structure.md)).
+6. **A port works with the 4 MB RAM cartridge first; then it is optimised to do without it.** In that order: the whole
+   game runs right with the cartridge before anything is squeezed. The second stage always comes. A finished port asks
+   for the cartridge for one of two reasons, each with its measurement: **it really doesn't fit** without it, or **it runs
+   better** with it. Never because putting everything there was easier
+   ([reference/porting.md](reference/porting.md), "The cartridge: first with it, then without").
 
 ## The project
 
@@ -143,6 +148,6 @@ the player a black screen while the drive works.
 
 Then write the game's `STRUCTURE.md` before the code that loads: the scenes (each one's code, what it reads on
 entering, the screen while it reads), the disc in reading order, each memory zone with no cartridge, the cartridge as
-a cache, the rules, where it stands, and the order of the work. A port or a decompiled game starts with a census of
-what each scene reads, and nothing is sized before it. From then on every session reads `STRUCTURE.md` before it
+a cache, the rules, where it stands, and the order of the work. A port or a decompiled game runs whole with the 4 MB
+cartridge first (rule 6); taking it off starts with a census of what each scene reads, and nothing is sized before it. From then on every session reads `STRUCTURE.md` before it
 starts, puts its work in its place there, and leaves "Where it stands" true.

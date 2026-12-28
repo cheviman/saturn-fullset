@@ -4,9 +4,9 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.6
+	Version:      0.2.7
 	Created:      21-12-2026
-	Modified:     27-12-2026 (0.2.6: what is wrong is told to the player, #1095); 26-12-2026 (0.2.5: the SAROO's 8 MB,
+	Modified:     28-12-2026 (0.2.7: a port has the cartridge first, then does without it); 27-12-2026 (0.2.6: what is wrong is told to the player, #1095); 26-12-2026 (0.2.5: the SAROO's 8 MB,
 	              #1062); 24-12-2026 (0.2.4: a budget for each zone the build checks, #692)
 	Author:       Sebastian Toyos
 -->
@@ -195,6 +195,8 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
 - **What the console always has** ([hardware.md](hardware.md)): high work RAM 1 MB (the program and `malloc`), low
   work RAM 1 MB (`lwram_malloc`; a 16-bit bus, and the SCU's DMA doesn't reach it: hot code and DMA sources stay in
   high work RAM), VDP1 VRAM 512 KB, VDP2 VRAM 512 KB, colour RAM 4 KB, sound RAM 512 KB. Every mode fits there.
+- **A port needs the 4 MB cartridge first and is taken off it afterwards** ([porting.md](porting.md), "The cartridge: first
+  with it, then without"). What follows is where it is going, and how a new game is made from the start.
 - **A RAM cartridge (1 or 4 MB) only caches**, unless the game is made to require one:
   `dram_cart_init()`, then `dram_cart_heap_present()` and `dram_cart_malloc()` (`<mm/dram_cart_heap.h>`). With it,
   keep what was read so the next mode reads less; without it, the game runs the same, slower to load. On a SAROO,
@@ -241,11 +243,15 @@ There is no published commercial norm Janus has a source for; these are the meas
 - [ ] Every mode fits without a cartridge; with one, it caches.
 - [ ] The section 8 numbers measured on the native, then on the console's own drive from a CD-R.
 
-**A port**, after the order in [porting.md](porting.md) has it running:
+**A port**, after the order in [porting.md](porting.md) has it running, with the 4 MB cartridge if it needs it:
+- [ ] The whole game played with the cartridge, right beside its reference, before anything is taken out of it.
+- [ ] What the cartridge holds, by piece, size and scene, in `STRUCTURE.md`; everything in it goes through one place.
 - [ ] The census of what each scene reads, and where the game changes scene, in `STRUCTURE.md` before anything is
   sized; then the scenes' skeleton, loading what the game loads today.
 - [ ] Find where the original loads everything at start (one big read, records built at load) and split it per mode.
 - [ ] Move its file reads off `fread` onto long reads; time each load before and after.
 - [ ] Put a screen up before the first read, and a moving one over every load over a second.
+- [ ] Taken off the cartridge a piece at a time, the frames the same after each; or, if it stays needed, the reason
+  with its numbers: the scene that doesn't fit, by how many bytes and what was tried, or what it gains in speed.
 - [ ] Every gap found (a call, a tool, an emulator feature) is an issue ([issues.md](issues.md)) and a `//?` naming
   it where the port works around it.

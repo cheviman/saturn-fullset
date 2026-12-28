@@ -499,6 +499,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- The template's skill and its `STRUCTURE.md` say the order of a port's memory: the whole game works with the 4 MB RAM
+  cartridge first, and then it is optimised to do without it. A finished port asks for the cartridge only if it really
+  doesn't fit or runs better with it, with the measurement.
 - **A disc's audio tracks are files beside its cue**, `<name>-01.bin` on, and no longer `<name>.audio/01.bin` (#1116):
   Mednafen refuses a cue with a folder in a path, with its settings as they come. Copy them with the cue and the image. A
   build takes the old folder away.
