@@ -2616,7 +2616,9 @@ one loads and plays as any other (#175): `scsp_sound_sample_load` (or `scsp_soun
 ring after it, `SCSP_SOUND_RING_SAMPLES` samples of its width (16 KB for 16 bits, 8 KB for 8), and the driver plays the
 slot over the ring, copying the sample into each half of it the slot has left. A loop goes from `loop_start` to the
 sample's end, as a short sample's. A long sample plays on one slot at a time: playing it on another stops it on the
-first.
+first. `scsp_sound_sample_ring_take()` gives it one more ring, and the same data plays on one more slot (#1130); only the ring
+is taken from sound RAM. [`tests/sound_rings.py`](tests/sound_rings.py) plays one on three slots at three pitches, with one
+ring as its control, and measures the 68000's margin: on the native three streams arrive at 44.1 kHz each and not at 88.2.
 
 The check, [`tests/sound_stream`](tests/sound_stream), native only: five discs from one program, a 16-bit sample of
 100,000 samples in one pass, an 8-bit one of 150,000 looped, both at once, and two controls (the first 65,536
@@ -3549,7 +3551,8 @@ the emulator's own gdb server, at the same place of the same program.
 
 **An agent's tools on the console** (#900): `janus run --mcp --port COM5 --speed 52488` is an MCP server with the emulator's tool
 names, for the program that runs there ([section 9](../docs/pc-link.md#9-an-agents-tools-on-a-console)).
-`tests/console_mcp.py` asks it and the emulator's own server the same questions.
+`tests/console_mcp.py` asks it and the emulator's own server the same questions. Its `screenshot` composes the frame on the PC
+(#1090); `tests/console_picture.py` holds it against the emulator's, dot for dot, and changes a register for its control.
 
 ### What the SCI sends
 
@@ -4018,6 +4021,14 @@ unread put over the list being drawn, which must break them:
 
 ```
 python3 sdk/tests/vdp1_unread_put.py build/sdk/tests/vdp1_unread_put
+```
+
+A list may be put as soon as the one before has ended, at a V-blank-in, and that one's sync ends at the VBLANK-OUT after it.
+`vdp1_sync_render()` in between waits for that VBLANK-OUT (#1131). [`tests/vdp1_window_put`](tests/vdp1_window_put) puts lists
+there in the three kinds of interval and looks for each in its frame buffer:
+
+```
+python3 sdk/tests/vdp1_window_put.py build/sdk/tests/vdp1_window_put
 ```
 
 The console's run sheet (#906), on a US Model 2 with a SAROO:

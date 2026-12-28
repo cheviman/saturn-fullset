@@ -18039,8 +18039,7 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - **A put leaves the synced list's own mark alone** (#1126): only the V-blank-out that ends the sync clears it. Cleared by the
   put, the next V-blank-in called the render callback again for the same list, 39 for 20 pictures (native).
 - **That V-blank-out clears the marks of a put made just before it too**, so `vdp1_sync_put_wait()` asks the SCU's level and not
-  only the marks. `//?` `vdp1_sync_render()` still does nothing for such a put, as before this round, and says nothing (#1131): a
-  list is put after `vdp1_sync_wait()`.
+  only the marks. `vdp1_sync_render()` did nothing for such a put and said nothing: #1131, in round n32.
 - **A streamed sound's pacing is the program's choice, off by default** (#1122): evening it out leaves less to catch up with. One
   sector an update was thought too few for a program that updates every two fields; one stereo sound ran ten minutes so
   with no silence, nothing else reading (native), so the header recommends two there and doesn't ask for them. A job's
@@ -18049,6 +18048,23 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   60908), so the program's track numbers don't move.
 - **An MCP session greets the stub at the first stop, not when it opens** (#1127): `qSupported` stops a running program. `//?`
   Until it stops, a dead session's breakpoints stay planted.
+
+### Round n32 (28-12-2026): a list never lost, a ring for each slot, a console's picture
+
+- **`vdp1_sync_render()` waits for the VBLANK-OUT that ends the sync before, rather than refusing the list** (#1131). Its draw
+  can't start sooner: that list's change would cut it (#527). The V-blank handlers are as they were, and a program that puts
+  after `vdp1_sync_wait()` never waits there. In a handler or a callback that shuts VBLANK-OUT out it asserts: the wait would
+  never end.
+- **A long sample's second slot is a second ring, taken by a call** (#1130), not taken by itself at the play: a play that runs
+  out of sound RAM in the middle of a race has nobody to tell. The driver doesn't change. On the native a refill with three
+  streams at 44.1 kHz ends 82 ms into a block of 93. `//?` The console's margin isn't measured. The copy takes some 52 clocks a
+  sample where its comment says 22 (#1136).
+- **janus composes a console's frame itself, and only the modes `samples/pc_link` uses** (#1090): saturn-chevoz's compositor is
+  GPL, where janus is MIT, and it is a part of the whole machine. Every other mode is refused by name, since a wrong picture
+  given as good is worse than none. The program is held in `pc_link_poll()` while it is read; `//?` what its interrupts, the
+  slave or a DMA change meanwhile may be torn.
+- **The packager refuses what `image.txt` doesn't list, hidden files too** (#1132): nothing says what such a file is, and it
+  could be the player's ROM under another name.
 
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 

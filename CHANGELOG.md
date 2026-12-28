@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
+  with the data shared, so three cars run the same engine loop at three pitches. On the native three such streams arrive in
+  time at 44.1 kHz each, and not at 88.2.
+- **A console's frame as a picture** (#1090): over the PC link, `janus run --mcp --port`'s `screenshot` gives a PNG composed on
+  the PC, the program standing in `pc_link_poll()` meanwhile. The back screen and NBG3 in cells of 16 colors, as
+  `samples/pc_link` and dbgio's text; any other mode, sprites among them, is refused by name.
 - **A game's compressed files and music can be the player's** (#1101). `PLAYER_FILES` takes names of `COMPRESSED` files, and
   the new `PLAYER_TRACKS` names the `AUDIO_TRACKS` made of the player's data: neither goes in the kit. In the disc maker's
   list, `packed` or `track` before a line's options says so, and `saturn_player_files` gives the build's paths in `PACKED`
@@ -700,6 +706,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A list put before the last one's sync ends is drawn** (#1131): `vdp1_sync_render()` waits for the VBLANK-OUT that ends that
+  sync. It dropped the list and said nothing, so a loop of put, render and sync with no wait drew one list in twenty. Where
+  that VBLANK-OUT can't come (the render callback, a V-blank-in callback) it asserts.
+- **The disc maker's packager refuses a file the kit doesn't list** (#1132), and says which.
+- **`satasset mesh --optimize none` numbers a decided model's points as the file has them** (#1133): a decision that changes no
+  face no longer changes the bytes.
 - **The disc maker configures where SDL 3 is installed as a package** (#1135). CMake stopped at its target, an alias.
 - **`cpu_sync_mutex()` could take the lock of another address** (#1121): with an index in a loop, or a second lock in the same
   function, `tas.b` was given a register that didn't hold the lock's address. It and `cpu_sync_spinlock()` now take the
