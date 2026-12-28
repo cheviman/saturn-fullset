@@ -642,6 +642,19 @@ The frame of the project. The work itself lives in the repository's GitHub issue
   at 320 dots since #1079);
   the control, each CPU clearing TE first, sends nothing. //? Which SH-2's TxD reaches a connector on the
   Saturn's board isn't known here: the emulator shows both. Since #26 the loop is `cpu_sci_tx.c`'s (next).
+  - **Its wait has a limit since #1117** (28-12-2026), the crash's own (`_ssr_wait`, two characters), and an SCI that ran
+    past it isn't waited for again until TDRE is seen at 1. It had none, and in Mednafen 1.29 a program stayed for
+    good at its first `printf` (diablo-saturn's disc, its stack read out of Mednafen's memory): SCR, SMR, BRR and SSR read
+    0 there at every character. Measured with a disc that prints: 100 lines, 40 log lines and one to `stderr` go by in
+    30 ms there, the one wait 2 ms, as BRR reads 0; on the native, with TDR kept taken, the wait is 17,671 us and the 61
+    characters after it 350 us (`tests/stdio`'s stopped.c). With an SCI that sends, the test's 92 characters
+    are the same as before. The limit counts from the FIFO's last character:
+    without that, `sdk/tests/log` lost the printf after a log line, as TXI takes TDR before the polling sees it free. The
+    flush before the BIOS's backup library takes the SCI (`bup_init`, #967) already had that limit, and gave up with lines
+    going out: 12 lines logged and then `bup_init` cut them 36 characters in. They go out whole now.
+    What is lost is lost in silence: there is no line left to say it on. A program on an external
+    clock slower than its BRR says loses characters too, where before it waited for each. //? Not measured: other
+    emulators without an SCI, and the console.
 - **The log, stdout, dbgio's SCI device and a crash's text have one way to the SCI, and the log's FIFO goes first**
   (30-11-2026, #26), `scu/bus/cpu/cpu_sci_tx.c`: nothing else in the SDK writes TDR, and before anything does, the
   FIFO sends its next character. Each CPU has its own FIFO (1024 bytes), its own SCI and no lock against the other.

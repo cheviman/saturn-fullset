@@ -149,7 +149,9 @@ extern void __cpu_sci_txi_claim(void);
 /* A line, its newline included, into the CPU's FIFO, which TXI sends: it never waits, and a line that doesn't fit is
  * discarded and counted, and an error line with how many goes out before any newer line. From any interrupt level */
 extern void __cpu_sci_tx_line_put(const char *line, uint32_t length);
-/* One character of stdout or stderr (stdio.c), never lost: it waits for the FIFO's characters before it, and for TDR */
+/* One character of stdout or stderr (stdio.c): it waits for the FIFO's characters before it, and for TDR, so a working SCI
+ * loses none. One that doesn't free TDR in the time of two characters isn't sending (an external clock with nothing driving
+ * it, an emulator with no SCI): the character is lost, and so are the next ones, with no wait, until TDRE is 1 again (#1117) */
 extern void __cpu_sci_tx_char_put(char ch);
 /* TXI's handler (cpu_sci.c) calls it first: true when the interrupt was the FIFO's, and it is done. Weak there, so a
  * program with nothing that sends links none of cpu_sci_tx.c */

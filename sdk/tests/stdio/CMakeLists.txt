@@ -3,9 +3,9 @@
 #               with printf, fprintf to stderr and puts, built three times: as the SDK leaves the SCIs, the control,
 #               where each CPU clears its SCI's TE first, and with INTEGER_PRINTF (#1031). sdk/tests/stdio.py configures it, runs both discs with
 #               --sci-out and checks the file.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      24-11-2026
-# Modified:     24-12-2026 (0.2.0: stdio_out_integer, INTEGER_PRINTF, #1031)
+# Modified:     28-12-2026 (0.3.0: stdio_out_stopped, #1117), 24-12-2026 (0.2.0: stdio_out_integer, INTEGER_PRINTF, #1031)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -40,3 +40,9 @@ saturn_add_disc(stdio_out_integer
 	IP_TITLE "SATURN-FULLSET STDIO"
 )
 target_compile_definitions(stdio_out_integer PRIVATE STDIO_TEST_TE=1)
+
+# An SCI that doesn't free TDR (#1117).
+saturn_add_disc(stdio_out_stopped
+	SOURCES stopped.c
+	IP_TITLE "SATURN-FULLSET STDIO"
+)

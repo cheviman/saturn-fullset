@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  The log test's project (#26). sdk/tests/log.py builds it in Debug, in Release and in Release with
 #               LIBJANUS_DEBUG_RELEASE=0 and LIBJANUS_LOG_LEVEL=debug, runs its discs and reads its binaries.
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      30-11-2026
-# Modified:     03-12-2026
+# Modified:     28-12-2026 (0.3.0: log_save, #1117)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -62,12 +62,15 @@ saturn_add_disc(log_silent SOURCES silent.c IP_TITLE "SATURN-FULLSET LOG")
 saturn_add_disc(log_silent_control SOURCES silent.c IP_TITLE "SATURN-FULLSET LOG")
 target_compile_definitions(log_silent_control PRIVATE SILENT_CONTROL)
 
+# Lines still going out as the saves start.
+saturn_add_disc(log_save SOURCES save.c IP_TITLE "SATURN-FULLSET LOG")
+
 # The log from C++. The control is the same program at another threshold.
 saturn_add_disc(log_cxx SOURCES cxx.cxx IP_TITLE "SATURN-FULLSET LOG")
 saturn_add_disc(log_cxx_trace SOURCES cxx.cxx IP_TITLE "SATURN-FULLSET LOG" LOG_LEVEL trace)
 
 foreach(_name IN ITEMS log_levels log_levels_error log_levels_trace log_quiet log_quiet_empty log_quiet_control
 		log_buffer log_order log_order_control_stdout log_order_control_exit log_screen log_screen_control
-		log_silent log_silent_control log_cxx log_cxx_trace)
+		log_silent log_silent_control log_save log_cxx log_cxx_trace)
 	log_program(${_name})
 endforeach()
