@@ -6,9 +6,10 @@
  *                  ending the process. The audio tracks' files and the cue, moved from satdisc.c, and a disc's kit
  *                  made into its image (#918), for a game's disc maker that compiles these sources in. MIT, as the
  *                  rest of tools/ (satdisc_iso.h).
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      17-11-2026
- *    Modified:     27-12-2026 (0.10.0: satdisc_kit_image_without, #1099);
+ *    Modified:     28-12-2026 (0.11.0: the tracks beside the cue, <disc>-NN.bin, #1116);
+ *                  27-12-2026 (0.10.0: satdisc_kit_image_without, #1099);
  *                  24-12-2026 (0.9.0: the files in the order the game reads them, and a root file that would be read
  *                  as the program refused, #912);
  *                  21-12-2026 (0.8.0: a WAV's samples for an audio track, not its header, #494);
@@ -25,7 +26,6 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include <setjmp.h>
-#include <errno.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -1157,14 +1157,6 @@ static int plain_is_file(const char *path) {
 	return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-static int plain_make_dir(const char *path) {
-	wchar_t *w = plain_to_wide(path);
-	if (!w) return -1;
-	int r = _wmkdir(w);
-	free(w);
-	return r;
-}
-
 static void plain_remove(const char *path) {
 	wchar_t *w = plain_to_wide(path);
 	if (w) {
@@ -1180,10 +1172,6 @@ static FILE *plain_open(const char *path, const char *mode) {
 static int plain_is_file(const char *path) {
 	struct stat st;
 	return stat(path, &st) == 0 && S_ISREG(st.st_mode);
-}
-
-static int plain_make_dir(const char *path) {
-	return mkdir(path, 0777);
 }
 
 static void plain_remove(const char *path) {
@@ -1343,14 +1331,26 @@ int satdisc_track_file(const char *in_path, const char *out_path, char *error, s
 
 /* The cue as satdisc's cue command wrote it (#177): track 1 the image, then the audio files in their order, each
  * with its pregap. LF line ends on every system, so the file is opened in binary mode. */
-int satdisc_cue_file(const char *cue_path, const char *image_name, const char *audio_name,
-	const char *const *tracks, int track_count, char *error, size_t error_size) {
+int satdisc_track_name(const char *disc, int number, char *out, size_t size) {
+	const int n = snprintf(out, size, "%s-%02d.bin", disc, number);
+	return n < 0 || (size_t)n >= size;
+}
+
+int satdisc_cue_file(const char *cue_path, const char *image_name, const char *const *tracks, int track_count,
+	char *error, size_t error_size) {
 	if (track_count < 0 || track_count > SATDISC_AUDIO_TRACKS_MAX) {
 		if (error && error_size)
 			snprintf(error, error_size, "%d audio tracks; a disc holds tracks 1 to 99, so 98 at most",
 				track_count);
 		return 1;
 	}
+	/* Looked at before the cue is opened: a refusal leaves the one there was. */
+	for (int i = 0; i < track_count; i++)
+		if (strchr(tracks[i], '/') || strchr(tracks[i], '\\')) {
+			if (error && error_size)
+				snprintf(error, error_size, "%s: a track is a file beside the cue, not a path", tracks[i]);
+			return 1;
+		}
 	FILE *f = plain_open(cue_path, PLAIN_MODE_WRITE);
 	if (!f) {
 		if (error && error_size) snprintf(error, error_size, "cannot create %s", cue_path);
@@ -1363,7 +1363,7 @@ int satdisc_cue_file(const char *cue_path, const char *image_name, const char *a
 	char gap[16];
 	cue_pregap_time(gap, sizeof(gap));
 	for (int i = 0; i < track_count; i++) {
-		failed |= fprintf(f, "FILE \"%s/%s\" BINARY\n", audio_name, tracks[i]) < 0;
+		failed |= fprintf(f, "FILE \"%s\" BINARY\n", tracks[i]) < 0;
 		failed |= fprintf(f, "  TRACK %02d AUDIO\n", i + 2) < 0;
 		failed |= fprintf(f, "    INDEX 00 00:00:00\n") < 0;
 		failed |= fprintf(f, "    INDEX 01 %s\n", gap) < 0;
@@ -1406,6 +1406,8 @@ static void kit_error(char *error, size_t error_size, const char *fmt, ...) {
 	va_end(args);
 }
 
+/* A track's file name, <disc>-NN.bin: a file name is 255 bytes at most on the file systems a disc is built on. */
+#define SATDISC_TRACK_NAME_MAX 256
 /* The kit's file is a few lines: one past this is not a kit of these sources. */
 #define KIT_FILE_MAX 65536
 /* The player's files one kit names: the disc's own limit, satdisc_iso.c's MAX_FILES. */
@@ -1428,8 +1430,8 @@ static int kit_named(const char *name, const char *const *names, int count) {
 int satdisc_kit_image_without(const char *kit_dir, const char *cd_dir, time_t date, const char *out_dir,
 	const char *name, const char *const *without, int without_count, char *error, size_t error_size) {
 	char kit_path[SATDISC_ERROR_MAX], cd[SATDISC_ERROR_MAX], path[SATDISC_ERROR_MAX], ip[SATDISC_ERROR_MAX];
-	char iso[SATDISC_ERROR_MAX], audio_dir[SATDISC_ERROR_MAX], cue_path[SATDISC_ERROR_MAX];
-	char iso_name[SATDISC_ERROR_MAX], audio_name[SATDISC_ERROR_MAX];
+	char iso[SATDISC_ERROR_MAX], cue_path[SATDISC_ERROR_MAX];
+	char iso_name[SATDISC_ERROR_MAX];
 	unsigned char *buf = NULL;
 	char **players = NULL, **tracks = NULL, **order = NULL;
 	int result = 1;
@@ -1566,16 +1568,12 @@ int satdisc_kit_image_without(const char *kit_dir, const char *cd_dir, time_t da
 		}
 	}
 
-	/* The names the cue gives the image and the tracks' folder, beside it as the build's are (#177). */
+	/* The names the cue gives the image and the tracks, beside it as the build's are (#1116). */
 	if (plain_fits(sizeof ip, snprintf(ip, sizeof ip, "%s/%s", cd, SATDISC_IP_NAME), "the disc folder's IP.BIN",
 			error, error_size) ||
 		plain_fits(sizeof iso_name, snprintf(iso_name, sizeof iso_name, "%s.iso", name), "the image's name", error,
 			error_size) ||
-		plain_fits(sizeof audio_name, snprintf(audio_name, sizeof audio_name, "%s.audio", name), "the audio folder's name",
-			error, error_size) ||
 		plain_fits(sizeof iso, snprintf(iso, sizeof iso, "%s/%s", out_dir, iso_name), "the image", error, error_size) ||
-		plain_fits(sizeof audio_dir, snprintf(audio_dir, sizeof audio_dir, "%s/%s", out_dir, audio_name),
-			"the audio folder", error, error_size) ||
 		plain_fits(sizeof cue_path, snprintf(cue_path, sizeof cue_path, "%s/%s.cue", out_dir, name), "the cue", error,
 			error_size))
 		goto done;
@@ -1583,25 +1581,25 @@ int satdisc_kit_image_without(const char *kit_dir, const char *cd_dir, time_t da
 	if (satdisc_iso_file_ordered(cd, ip, date, names, &files, iso, error, error_size) != 0)
 		goto done;
 
-	/* The audio tracks in the kit's order, NN.bin from 01 as saturn_add_disc names them, and the cue that names them. */
-	char bin_bufs[SATDISC_AUDIO_TRACKS_MAX][8];
+	/* The audio tracks in the kit's order, numbered from 01 as saturn_add_disc numbers them, and the cue that names
+	   them. */
+	char bin_bufs[SATDISC_AUDIO_TRACKS_MAX][SATDISC_TRACK_NAME_MAX];
 	const char *bin_names[SATDISC_AUDIO_TRACKS_MAX];
-	if (track_count && plain_make_dir(audio_dir) != 0 && errno != EEXIST) {
-		kit_error(error, error_size, "cannot create %s", audio_dir);
-		goto done;
-	}
 	for (int i = 0; i < track_count; i++) {
 		char src[SATDISC_ERROR_MAX], dst[SATDISC_ERROR_MAX];
-		snprintf(bin_bufs[i], sizeof bin_bufs[i], "%02d.bin", i + 1);
+		if (satdisc_track_name(name, i + 1, bin_bufs[i], sizeof bin_bufs[i])) {
+			kit_error(error, error_size, "a track's name is too long: %s", name);
+			goto done;
+		}
 		bin_names[i] = bin_bufs[i];
 		if (plain_fits(sizeof src, snprintf(src, sizeof src, "%s/audio/%s", kit_dir, tracks[i]), tracks[i], error,
 				error_size) ||
-			plain_fits(sizeof dst, snprintf(dst, sizeof dst, "%s/%s", audio_dir, bin_names[i]), audio_dir, error,
+			plain_fits(sizeof dst, snprintf(dst, sizeof dst, "%s/%s", out_dir, bin_names[i]), bin_names[i], error,
 				error_size) ||
 			satdisc_track_file(src, dst, error, error_size) != 0)
 			goto done;
 	}
-	result = satdisc_cue_file(cue_path, iso_name, audio_name, bin_names, track_count, error, error_size);
+	result = satdisc_cue_file(cue_path, iso_name, bin_names, track_count, error, error_size);
 
 done:
 	free(buf);

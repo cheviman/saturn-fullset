@@ -2,11 +2,10 @@
  *    Name:         satdisc.c
  *    Description:  Portable Sega Saturn disc image builder (ISO 9660 + CUE): the command line. The image is
  *                  satdisc_iso.c's (#70), which the emulator builds in memory too, and so are the audio tracks' files
- *                  and the cue's text (#918), which a game's disc maker compiles in: here, the arguments and the
- *                  listing of the tracks' folder.
- *    Version:      0.7.0
+ *                  and the cue's text (#918), which a game's disc maker compiles in: here, the arguments.
+ *    Version:      0.8.0
  *    Created:      17-11-2026
- *    Modified:     24-12-2026 (0.7.0: iso --order, #912); 21-12-2026 (0.6.0: track and cue through satdisc_track_file and satdisc_cue_file, #918; the
+ *    Modified:     28-12-2026 (0.8.0: cue takes the image and the tracks' names, beside it, #1116); 24-12-2026 (0.7.0: iso --order, #912); 21-12-2026 (0.6.0: track and cue through satdisc_track_file and satdisc_cue_file, #918; the
  *                  cue's paths and names UTF-8 on Windows too); 30-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -17,16 +16,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <ctype.h>
 #include <stdint.h>
 #include <stdarg.h>
 
 #ifdef _WIN32
 #include <windows.h>
-#else
-#include <dirent.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 #define MAX_FILES 4096
@@ -37,28 +31,6 @@ static void die(const char *msg) {
 	exit(1);
 }
 
-static char *satdisc_strdup(const char *s) {
-	size_t len = strlen(s) + 1;
-	char *p = (char *)malloc(len);
-	if (!p) die("out of memory");
-	memcpy(p, s, len);
-	return p;
-}
-
-/* sort -n on the leading digits, then byte order for the rest */
-static int cmp_audio_files(const void *a, const void *b) {
-	const char *na = *(const char *const *)a;
-	const char *nb = *(const char *const *)b;
-
-	int num_a = 0, num_b = 0;
-	const char *pa = na, *pb = nb;
-	while (isdigit((unsigned char)*pa)) { num_a = num_a * 10 + (*pa - '0'); pa++; }
-	while (isdigit((unsigned char)*pb)) { num_b = num_b * 10 + (*pb - '0'); pb++; }
-
-	if (num_a != num_b) return (num_a > num_b) - (num_a < num_b);
-	return strcmp(na, nb);
-}
-
 static void safe_snprintf(char *buf, size_t size, const char *fmt, ...) {
 	va_list args;
 	va_start(args, fmt);
@@ -67,7 +39,7 @@ static void safe_snprintf(char *buf, size_t size, const char *fmt, ...) {
 	if (ret < 0 || (size_t)ret >= size) die("path too long");
 }
 
-/* The last part of a path, after its last '/' or '\\': the name the cue gives the image and the tracks' folder. */
+/* The last part of a path, after its last '/' or '\\': the name the cue gives the image. */
 static const char *last_name(const char *path) {
 	const char *slash = strrchr(path, '/');
 	const char *back = strrchr(path, '\\');
@@ -86,6 +58,7 @@ static void arg_path(const char *arg, char *out, size_t size) {
 #endif
 }
 
+#define CUE_USAGE "satdisc cue <image.iso> [<track.bin>...]\n"
 #define ISO_USAGE "satdisc iso [--full-names] [--order <list.txt>] <cd-directory> <IP.BIN> <output-directory> <name>\n"
 
 /* The files' order (#912): a text file, UTF-8, a file of the disc a line, LF or CRLF. The lines stay in the buffer,
@@ -114,7 +87,7 @@ static SatdiscOrder order_read(const char *path) {
 int main(int argc, char *argv[]) {
 	if (argc < 2) {
 		fprintf(stderr, "Usage: " ISO_USAGE);
-		fprintf(stderr, "       satdisc cue <audio-tracks-directory> <image.iso>\n");
+		fprintf(stderr, "       " CUE_USAGE);
 		fprintf(stderr, "       satdisc track <audio> <track.bin>\n");
 		return 1;
 	}
@@ -164,76 +137,47 @@ int main(int argc, char *argv[]) {
 		return 0;
 
 	} else if (strcmp(argv[1], "cue") == 0) {
-		if (argc != 4) {
-			fprintf(stderr, "Usage: satdisc cue <audio-tracks-directory> <image.iso>\n");
+		/* The tracks by name, in their order: files beside the image, since the cue names them with no folder (#1116). */
+		if (argc < 3) {
+			fprintf(stderr, "Usage: " CUE_USAGE);
 			return 1;
 		}
-		FILE *f_img = fopen(argv[3], "rb");
+		/* A folder opens on Linux and macOS but isn't read: the arguments of before #1116 began with one. */
+		FILE *f_img = fopen(argv[2], "rb");
 		if (!f_img) die("image not found");
+		(void)fgetc(f_img);
+		if (ferror(f_img)) die("cannot read the image");
 		fclose(f_img);
 
 		/* UTF-8 from here on, as satdisc_cue_file takes the cue's path and writes the names (#918). */
-		char audio_dir[SATDISC_MAX_PATH], image_path[SATDISC_MAX_PATH], cue_path[SATDISC_MAX_PATH];
-		arg_path(argv[2], audio_dir, sizeof audio_dir);
-		arg_path(argv[3], image_path, sizeof image_path);
+		char image_path[SATDISC_MAX_PATH], cue_path[SATDISC_MAX_PATH];
+		arg_path(argv[2], image_path, sizeof image_path);
 		const char *base = last_name(image_path);
-		const char *audio_base = last_name(audio_dir);
 		size_t len = strlen(image_path);
 		if (len >= 4 && strcmp(image_path + len - 4, ".iso") == 0)
 			safe_snprintf(cue_path, sizeof cue_path, "%.*s.cue", (int)(len - 4), image_path);
 		else
 			safe_snprintf(cue_path, sizeof cue_path, "%s.cue", image_path);
 
-		char **files = (char **)malloc(MAX_FILES * sizeof(char *));
-		if (!files) die("out of memory");
-		int count = 0;
-
-#ifdef _WIN32
-		/* The folder's names through the UTF-16 API, as satdisc_iso.c lists a disc folder: a name outside the ANSI code
-		   page reaches the cue whole. */
-		char search_path[SATDISC_MAX_PATH];
-		wchar_t search_wide[SATDISC_MAX_PATH];
-		safe_snprintf(search_path, sizeof(search_path), "%s\\*", audio_dir);
-		if (MultiByteToWideChar(CP_UTF8, 0, search_path, -1, search_wide, SATDISC_MAX_PATH) <= 0) die("path too long");
-		WIN32_FIND_DATAW fd;
-		HANDLE hFind = FindFirstFileW(search_wide, &fd);
-		if (hFind == INVALID_HANDLE_VALUE) die("cannot open audio directory");
-		do {
-			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-			char name[SATDISC_MAX_PATH];
-			if (WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, (int)sizeof name, NULL, NULL) <= 0)
-				die("a name doesn't convert to UTF-8");
-			if (count >= MAX_FILES) die("too many files");
-			files[count] = satdisc_strdup(name);
-			count++;
-		} while (FindNextFileW(hFind, &fd) != 0);
-		FindClose(hFind);
-#else
-		DIR *dir = opendir(audio_dir);
-		if (!dir) die("cannot open audio directory");
-		struct dirent *ent;
-		while ((ent = readdir(dir)) != NULL) {
-			if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
-			char full_path[SATDISC_MAX_PATH];
-			safe_snprintf(full_path, sizeof(full_path), "%s/%s", audio_dir, ent->d_name);
-			struct stat st;
-			if (stat(full_path, &st) != 0) continue;
-			if (!S_ISREG(st.st_mode)) continue;
-
-			if (count >= MAX_FILES) die("too many files");
-			files[count] = satdisc_strdup(ent->d_name);
-			count++;
+		const int count = argc - 3;
+		if (count > SATDISC_AUDIO_TRACKS_MAX) die("a disc holds 98 audio tracks at most");
+		static char names[SATDISC_AUDIO_TRACKS_MAX][SATDISC_MAX_PATH];
+		const char *tracks[SATDISC_AUDIO_TRACKS_MAX];
+		const int folder = (int)(last_name(argv[2]) - argv[2]);
+		for (int i = 0; i < count; i++) {
+			const char *given = argv[3 + i];
+			if (last_name(given) != given) die("a track is the name of a file beside the image, not a path");
+			char path[SATDISC_MAX_PATH];
+			safe_snprintf(path, sizeof path, "%.*s%s", folder, argv[2], given);
+			FILE *f_track = fopen(path, "rb");
+			if (!f_track) die("a track isn't beside the image");
+			fclose(f_track);
+			arg_path(given, names[i], sizeof names[i]);
+			tracks[i] = names[i];
 		}
-		closedir(dir);
-#endif
-
-		qsort(files, (size_t)count, sizeof(char *), cmp_audio_files);
 		char error[SATDISC_ERROR_MAX];
-		int failed = satdisc_cue_file(cue_path, base, audio_base, (const char *const *)files, count, error, sizeof error);
-		for (int i = 0; i < count; i++)
-			free(files[i]);
-		free(files);
-		if (failed) die(error);
+		if (satdisc_cue_file(cue_path, base, tracks, count, error, sizeof error))
+			die(error);
 		return 0;
 	} else {
 		fprintf(stderr, "Unknown command: %s\n", argv[1]);

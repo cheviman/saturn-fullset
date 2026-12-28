@@ -260,10 +260,10 @@ def main():
 
 		if keep:
 			print(f"disc files in {base / 'build'}:")
-			for f in (base / "build" / "sound_console.cue", base / "build" / "sound_console.iso", base / "build" / "sound_console.audio"):
+			for f in (base / "build" / "sound_console.cue", base / "build" / "sound_console.iso", *sorted((base / "build").glob("sound_console-??.bin"))):
 				if f.exists():
 					print(f"  {f}")
-			print("copy them into E:/SAROO/ISO/sound_console/ (the cue names its audio by a path relative to itself)")
+			print("copy them into E:/SAROO/ISO/sound_console/ (the cue names its track beside itself)")
 
 		print("PASS")
 		return 0

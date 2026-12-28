@@ -71,20 +71,18 @@ def check_tracks(satdisc_path, tmp):
 	reference is the rule written here: the pregap's silence, the file as it is, the last sector padded
 	with silence; and the cue's lines for each track, in its files' order."""
 	failures = []
-	tracks = tmp / "tracks"
-	tracks.mkdir()
 	# A file with a partial last sector, and one of whole sectors; the bytes are random so a shift shows.
-	cases = [("01.bin", os.urandom(AUDIO_SECTOR * 3 + 100)), ("02.bin", os.urandom(AUDIO_SECTOR * 2))]
+	cases = [("tracks-01.bin", os.urandom(AUDIO_SECTOR * 3 + 100)), ("tracks-02.bin", os.urandom(AUDIO_SECTOR * 2))]
 	for name, data in cases:
 		source = tmp / (name + ".raw")
 		source.write_bytes(data)
-		res = run_satdisc(satdisc_path, "track", str(source), str(tracks / name))
+		res = run_satdisc(satdisc_path, "track", str(source), str(tmp / name))
 		if res.returncode != 0:
 			failures.append(f"satdisc track {name} exited {res.returncode}: {res.stderr.strip()}")
 			continue
 		padding = (-len(data)) % AUDIO_SECTOR
 		want = bytes(PREGAP_SECTORS * AUDIO_SECTOR) + data + bytes(padding)
-		got = (tracks / name).read_bytes()
+		got = (tmp / name).read_bytes()
 		if got != want:
 			failures.append(f"satdisc track {name}: {len(got)} bytes, want {len(want)} (the pregap, the file, "
 				f"{padding} bytes of padding), first difference at {next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), min(len(got), len(want)))}")
@@ -137,19 +135,33 @@ def check_tracks(satdisc_path, tmp):
 		if out.exists():
 			failures.append(f"satdisc track {name}.wav: refused, but it left {out.name} behind")
 
-	# The cue of the two tracks: the data track, then each file of the folder in order, with its pregap.
+	# The cue of the two tracks: the data track, then each file in the order given, with its pregap; every name with
+	# no folder, as Mednafen takes them (#1116).
 	iso = tmp / "tracks.iso"
 	iso.write_bytes(bytes(2048 * 16))
-	res = run_satdisc(satdisc_path, "cue", str(tracks), str(iso))
+	res = run_satdisc(satdisc_path, "cue", str(iso), "tracks-01.bin", "tracks-02.bin")
 	if res.returncode != 0:
 		failures.append(f"satdisc cue of the tracks exited {res.returncode}: {res.stderr.strip()}")
 	else:
 		want_cue = (b'FILE "tracks.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n'
-			b'FILE "tracks/01.bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n'
-			b'FILE "tracks/02.bin" BINARY\n  TRACK 03 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n')
+			b'FILE "tracks-01.bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n'
+			b'FILE "tracks-02.bin" BINARY\n  TRACK 03 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n')
 		got_cue = (tmp / "tracks.cue").read_bytes()
 		if got_cue != want_cue:
 			failures.append(f"the cue of the tracks is not the expected text: got [{got_cue!r}]")
+
+	# A track in a folder, one that isn't there, and the arguments of before #1116 (the tracks' folder first) are
+	# refused, and leave the cue there was.
+	(tmp / "tracks").mkdir()
+	(tmp / "tracks" / "01.bin").write_bytes(bytes(AUDIO_SECTOR))
+	before = (tmp / "tracks.cue").read_bytes() if (tmp / "tracks.cue").exists() else None
+	for what, args in [("a track in a folder", (iso, "tracks/01.bin")), ("a track that isn't there", (iso, "tracks-03.bin")),
+			("the tracks' folder first", (tmp / "tracks", iso))]:
+		res = run_satdisc(satdisc_path, "cue", *map(str, args))
+		if res.returncode != 1:
+			failures.append(f"satdisc cue with {what} exited {res.returncode}, want a refusal (1)")
+		if ((tmp / "tracks.cue").read_bytes() if (tmp / "tracks.cue").exists() else None) != before or (tmp / "tracks.cue").parent.joinpath("tracks.cue.cue").exists():
+			failures.append(f"satdisc cue with {what}: refused, but it wrote a cue")
 	return failures
 
 
@@ -980,7 +992,7 @@ def main():
 		# cue check
 		cue_path = out_dir / "test.cue"
 		res = subprocess.run(
-			[satdisc_path, "cue", str(audio_dir), str(iso_path)],
+			[satdisc_path, "cue", str(iso_path)],
 			preexec_fn=SATDISC_PREEXEC,
 			env=env,
 			capture_output=True,

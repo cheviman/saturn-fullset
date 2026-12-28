@@ -65,7 +65,7 @@
 # An audio track's file is its audio from the track's first sample (INDEX 01): 16-bit stereo samples at
 # 44,100 Hz, little-endian, left first, as a CD's audio sector holds them, alone or in a WAV of that format
 # (#494; a WAV of another one stops the build). satdisc track adds the 2-second pregap of silence and pads the last sector,
-# into <name>.audio/NN.bin beside the cue, which names them (#177).
+# into <name>-NN.bin beside the cue, which names them (#177, #1116: a path with a folder in it, Mednafen refuses).
 #
 # DISC_ORDER (#912) puts those files' sectors one after another, after the program's, in the order given, and the rest
 # after them, folder by folder and by name, as all are without it. On a console's drive a seek costs as much as some 15
@@ -1774,15 +1774,25 @@ function(saturn_add_disc name)
 		message(FATAL_ERROR "satdisc not found: build the host tools first (tools/README.md) and pass "
 			"-DSATURN_HOST_TOOLS=<their build folder>")
 	endif()
-	# The audio tracks go beside the cue, in a folder of this disc's own, because the cue names them by a
-	# path relative to itself; a folder of the sources' would be named from the build's (#177). Their names
-	# are their tracks' order: satdisc cue sorts by the leading number. Tracks 2 to 99 (a cue's TRACK 99).
-	set(_audio "${_config_out}/${name}.audio")
+	# The audio tracks go beside the cue, <name>-NN.bin, NN 01 on in their order: the cue names them with no folder,
+	# since Mednafen refuses a path with one in its settings as they come (#1116). Tracks 2 to 99 (a cue's TRACK 99).
+	# saturn_tracks_clean.cmake takes away those of a build before, which may have had more.
 	list(LENGTH arg_AUDIO_TRACKS _tracks)
 	if(_tracks GREATER 98)
 		message(FATAL_ERROR "saturn_add_disc(${name}): ${_tracks} audio tracks; a disc holds tracks 1 to 99, so 98 at most")
 	endif()
-	set(_track_commands COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_audio}" COMMAND "${CMAKE_COMMAND}" -E make_directory "${_audio}")
+	set(_clean "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_tracks_clean.cmake")
+	set(_track_commands COMMAND "${CMAKE_COMMAND}" "-DDIR=${_config_out}" "-DNAME=${name}" -P "${_clean}")
+	# The names that script removes, which a source in the build folder can't have.
+	set(_track_names)
+	foreach(_n RANGE 1 98)
+		if(_n LESS 10)
+			set(_n "0${_n}")
+		endif()
+		list(APPEND _track_names "${name}-${_n}.bin")
+	endforeach()
+	get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+	set(_cue_tracks)
 	set(_track_sources)
 	set(_kit_track_commands)
 	set(_kit_tracks)
@@ -1794,7 +1804,17 @@ function(saturn_add_disc name)
 		else()
 			set(_nn "${_n}")
 		endif()
-		list(APPEND _track_commands COMMAND "${SATURN_SATDISC}" track "${_track}" "${_audio}/${_nn}.bin")
+		get_filename_component(_source_name "${_track}" NAME)
+		get_filename_component(_source_dir "${_track}" DIRECTORY)
+		if(_multi_config)
+			get_filename_component(_source_dir "${_source_dir}" DIRECTORY)
+		endif()
+		if(_source_dir STREQUAL CMAKE_CURRENT_BINARY_DIR AND _source_name IN_LIST _track_names)
+			message(FATAL_ERROR "saturn_add_disc(${name}): the audio track ${_track} has the name of one of the disc's own "
+				"track files (${name}-NN.bin), which the build writes there: name it otherwise")
+		endif()
+		list(APPEND _track_commands COMMAND "${SATURN_SATDISC}" track "${_track}" "${_config_out}/${name}-${_nn}.bin")
+		list(APPEND _cue_tracks "${name}-${_nn}.bin")
 		list(APPEND _track_sources "${_track}")
 		# The kit takes the source as it is, and the maker writes its track (satdisc_track_file, #918).
 		list(APPEND _kit_track_commands COMMAND "${CMAKE_COMMAND}" -E copy "${_track}" "${_kit_dir}/audio/${_nn}.raw")
@@ -1846,9 +1866,9 @@ function(saturn_add_disc name)
 	add_custom_command(OUTPUT "${_iso}" "${_cue}"
 		COMMAND "${SATURN_SATDISC}" iso ${_iso_names} ${_order_option} "${_cd_dir}" "${_ip_dir}/IP.BIN" "${_config_out}" "${name}"
 		${_track_commands}
-		COMMAND "${SATURN_SATDISC}" cue "${_audio}" "${_iso}"
+		COMMAND "${SATURN_SATDISC}" cue "${_iso}" ${_cue_tracks}
 		${_size_command}
-		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" ${_track_sources} ${_order_file}
+		DEPENDS "${_cd_dir}/A.BIN" "${_ip_dir}/IP.BIN" "${SATURN_SATDISC}" "${_clean}" ${_track_sources} ${_order_file}
 			${_size_depends}
 		COMMENT "Disc image ${name}.iso"
 		VERBATIM)

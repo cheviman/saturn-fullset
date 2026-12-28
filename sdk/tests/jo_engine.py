@@ -420,8 +420,7 @@ def build(tools, engine, sample, out):
 			"-Wl,-Map," + (out / "IP.BIN.map").as_posix(), out / "ip.o", "-o", out / "IP.BIN"], out)
 
 		step(log, [tools.satdisc, "iso", "--full-names", cd, out / "IP.BIN", out, "game"], out)
-		audio = out / "game.audio"
-		audio.mkdir()
+		names = []
 		# The tracks: the audio files of JO_CD_AUDIO_DIR in alphabetical order, the case ignored (the makefile).
 		track_dir = folder / make.value("JO_CD_AUDIO_DIR").strip()
 		tracks = sorted((p for p in track_dir.iterdir() if p.suffix.lower() in (".wav", ".mp3")),
@@ -429,8 +428,9 @@ def build(tools, engine, sample, out):
 		for number, track in enumerate(tracks, 1):
 			if track.suffix.lower() != ".wav":
 				raise MakeError("%s: a CD can't hold an MP3" % track.name)
-			step(log, [tools.satdisc, "track", track, audio / ("%02d.bin" % number)], out)
-		step(log, [tools.satdisc, "cue", audio, out / "game.iso"], out)
+			names.append("game-%02d.bin" % number)
+			step(log, [tools.satdisc, "track", track, out / names[-1]], out)
+		step(log, [tools.satdisc, "cue", out / "game.iso", *names], out)
 	warnings = len(re.findall(r"\bwarning:", (out / "build.log").read_text(encoding="utf-8")))
 	return size, warnings
 

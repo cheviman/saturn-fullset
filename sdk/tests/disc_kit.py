@@ -215,6 +215,12 @@ def main():
 		t0 = time.time()
 		(player_dir / "PLAYER.BIN").write_bytes(player_bin)
 		(player_dir / "player_long_name.dat").write_bytes(player_long_name)
+		# The tracks of a build before with more of them, and the folder they were in before #1116: the disc's build
+		# takes them away, and no other file.
+		saturn_build.joinpath("disc_kit.audio").mkdir()
+		for stale in ("disc_kit.audio/01.bin", "disc_kit-07.bin", "disc_kit-98.bin"):
+			(saturn_build / stale).write_bytes(b"of a build before")
+		(saturn_build / "disc_kit-7.bin").write_bytes(b"not a track's name")
 
 		cmd = [cmake, "--build", saturn_build.as_posix(), "--target", "disc_kit_disc", "--parallel", PARALLEL]
 		r = run(cmd, capture_output=True, text=True)
@@ -233,8 +239,16 @@ def main():
 		want = ["A.BIN", "levels/sub/stage2.bin", "PLAYER.BIN", "PACKED.DAT"]
 		check(chained(want), "DISC_ORDER's files follow the program in the image", str(extents))
 		check(not chained(["A.BIN", *sorted(want[1:])]), "the control: they don't in their names' order")
-		check((saturn_build / "disc_kit.audio" / "01.bin").is_file(), "disc_kit.audio/01.bin exists")
-		check((saturn_build / "disc_kit.audio" / "02.bin").is_file(), "disc_kit.audio/02.bin exists")
+		check((saturn_build / "disc_kit-01.bin").is_file(), "disc_kit-01.bin exists")
+		check((saturn_build / "disc_kit-02.bin").is_file(), "disc_kit-02.bin exists")
+		# Mednafen takes no path with a folder in it with its settings as they come (#1116).
+		cue = read(saturn_build / "disc_kit.cue") or b""
+		named = [line.split(b'"')[1] for line in cue.splitlines() if line.startswith(b"FILE ")]
+		check(named == [b"disc_kit.iso", b"disc_kit-01.bin", b"disc_kit-02.bin"], "the cue names its files with no folder",
+			  repr(named))
+		left = [p.name for p in saturn_build.glob("disc_kit*") if p.name in ("disc_kit.audio", "disc_kit-07.bin", "disc_kit-98.bin")]
+		check(not left and (saturn_build / "disc_kit-7.bin").is_file(), "the tracks of a build before are gone, and only those",
+			  repr(left))
 
 		print(f"  {time.time() - t0:.1f}s", flush=True)
 
@@ -315,10 +329,8 @@ def main():
 		comparisons = [
 			("disc_kit.iso", out_dir / "disc_kit.iso", saturn_build / "disc_kit.iso"),
 			("disc_kit.cue", out_dir / "disc_kit.cue", saturn_build / "disc_kit.cue"),
-			("disc_kit.audio/01.bin", out_dir / "disc_kit.audio" / "01.bin",
-			 saturn_build / "disc_kit.audio" / "01.bin"),
-			("disc_kit.audio/02.bin", out_dir / "disc_kit.audio" / "02.bin",
-			 saturn_build / "disc_kit.audio" / "02.bin"),
+			("disc_kit-01.bin", out_dir / "disc_kit-01.bin", saturn_build / "disc_kit-01.bin"),
+			("disc_kit-02.bin", out_dir / "disc_kit-02.bin", saturn_build / "disc_kit-02.bin"),
 		]
 
 		for label, maker_path, build_path in comparisons:
