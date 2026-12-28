@@ -4931,13 +4931,17 @@ python3 sdk/tests/string_functions.py build/sdk
 writes them, the master's or the slave's, at 9600 bit/s, 8 data bits, no parity, one stop bit (the divisor of the
 CPU's clock, which `vdp2_tvmd_display_res_set()` sets again when 320 and 352 dots change it, #1079): each CPU sets
 its SCI so at its start, and a program may change it (stdout follows) or clear TE to silence it; a program
-that logs has its lines sent first (below). stdout and
+that logs has its lines sent first (below). Where the SCI doesn't send (Mednafen 1.29 has none: its registers read
+0), the text is lost and the program goes on: the first character that finds it so waits, 18 ms at 9600 bit/s on the native,
+and the next ones don't (#1117). stdout and
 stderr are the same line, unbuffered, with no newline translation; stdin reads nothing yet. `%f` takes a
 `double` (libyaul's took a fix16). On the native emulator, `--sci-out` holds what each CPU sent (above). The
 check, [`tests/stdio`](tests/stdio): the master writes known texts with `%d %s %f` and others through `printf`,
 `fprintf(stderr, ...)` and `puts`, the slave one with `printf`, and the file must hold each CPU's bytes, every
 character at least one character time at 9600 bit/s after the one before, the closest exactly one; the control,
-each CPU clearing its SCI's TE first, sends nothing.
+each CPU clearing its SCI's TE first, sends nothing. A fourth disc, `stdio_out_stopped`, keeps the SCI from freeing TDR for
+0.7 s: one character waits, for less than 50 ms, the rest of that text is lost at once, and the next line, with the SCI
+sending again, goes out whole.
 
 A program that prints no number with a point asks for `INTEGER_PRINTF` in `saturn_add_disc` (#1031) and has picolibc's
 integer `printf` and `scanf`, 7 to 9 KB of high work RAM less: `%f`, `%e` and `%g` then print `*float*`. The disc
@@ -4961,8 +4965,9 @@ of the CPU that calls it, and the program goes on.
 - **A call never waits for the SCI.** The line goes whole into that CPU's 1024-character FIFO, and the SCI's transmit
   interrupt (TXI) sends it, at level 1 on the master and 15 on the slave. A line that doesn't fit is lost whole, and
   once there is room `error: log overflow, lines lost: N` goes out before any newer line.
-- **stdout, the log and dbgio's `DBGIO_DEV_SCI` share the SCI in the order written.** stdout loses nothing and waits,
-  now also for the lines ahead of it: up to 1.07 s with the FIFO full. `exit` and `abort` send what the FIFO holds.
+- **stdout, the log and dbgio's `DBGIO_DEV_SCI` share the SCI in the order written.** stdout waits, also
+  for the lines ahead of it, up to 1.07 s with the FIFO full, and loses nothing while the SCI sends. `exit` and `abort`
+  send what the FIFO holds.
 - **An assert** sends what the FIFO holds and then its text through the SCI, by polling with interrupts masked, before
   it draws the same text on the screen: the screen comes later by as long as the SCI takes to send them.
 - **On the screen too**: `log_output_set(dbgio_puts)`, with dbgio on one of its screens, also gives it each line.

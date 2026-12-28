@@ -4,9 +4,10 @@ Name:         stdio.py
 Description:  The stdout test (#48, step 3) on the native emulator: runs the discs (the test, the control and the
               one with INTEGER_PRINTF, #1031) with --sci-out and checks the characters the SCI sent: the master writes known texts with printf,
               fprintf to stderr and puts, the slave one with printf, all at 9600 bit/s. The control sends nothing.
-Version:      0.3.1
+Version:      0.4.0
 Created:      24-11-2026
-Modified:     27-12-2026 (0.3.1: a character at 320 dots' divisor, #1079),
+Modified:     28-12-2026 (0.4.0: the disc whose SCI doesn't free TDR, #1117),
+              27-12-2026 (0.3.1: a character at 320 dots' divisor, #1079),
               24-12-2026 (0.3.0: the disc with INTEGER_PRINTF, and its size, #1031),
               16-12-2026 (0.2.1: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.2.0: the runs stop on the program's last line, --sci-until, #621; the tree's Janus, #622)
@@ -19,6 +20,8 @@ SH7604 manual's formulas, never from the emulator: sci_out.py checked the emulat
 so a pass here says the streams wrote what main.c printed, through each CPU's SCI, at the rate libjanus set.
 The control disc runs the same program with TE cleared: TDRE stays at 1 (SH7604 manual, 13.2.6, TE) and
 nothing may leave TxD, so its file must be empty.
+stdio_out_stopped (stopped.c) keeps TDR taken for 0.7 s (#1117): what is printed meanwhile must be lost but for the two
+characters the SCI had, and the line after it go out whole, with what the program measured of its own waits.
 The first draft of this script was the local worker's, reviewed.
 
 The discs are either built from sdk/tests/stdio (the reference build of the sdk gives the toolchain and the
@@ -61,7 +64,10 @@ MASTER_INTEGER = MASTER_TEXT.replace(b"-12.375000", FLOAT_TEXT).replace(b"3.14",
 SLAVE_INTEGER = SLAVE_TEXT.replace(b"0.500000", FLOAT_TEXT)
 # What the program is smaller by, at the least: the printf with floating point, its digits' engine and their tables.
 INTEGER_SAVES_MIN = 4096
-DISCS = ("stdio_out.cue", "stdio_out_control.cue", "stdio_out_integer.cue")
+# stopped.c's: the two characters the SCI had, and the line after it sends again.
+STOPPED_TEXT = b"abone wait 1, the rest none 1\n"
+STOPPED_FRAMES = 1500
+DISCS = ("stdio_out.cue", "stdio_out_control.cue", "stdio_out_integer.cue", "stdio_out_stopped.cue")
 RATE_9600 = (0, 21)	# at 320 dots, the discs' width (cpu_sci.c, #1079)
 CHAR_CYCLES = cycles_per_char(*RATE_9600, BITS_8N1)
 
@@ -115,7 +121,7 @@ def check_cpu(lines, cpu, expected):
 def main():
 	parser = argparse.ArgumentParser(description="The stdout test (#48, step 3) on the native emulator.")
 	parser.add_argument("reference", nargs="?", help="the reference build of the sdk (its CMakeCache.txt)")
-	parser.add_argument("--discs", metavar="DIR", help="take the three discs (stdio_out.cue and the rest) and their .bin from DIR and build nothing")
+	parser.add_argument("--discs", metavar="DIR", help="take the four discs (stdio_out.cue and the rest) and their .bin from DIR and build nothing")
 	parser.add_argument("--keep", metavar="FOLDER", help="run in this folder and keep it")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
@@ -193,8 +199,9 @@ def main():
 		failed = False
 		for name, cue in discs.items():
 			out_file = base / f"{Path(name).stem}-sci-out.txt"
-			cmd = [str(run.path), str(cue), str(FRAMES), run.bios, "--sci-out", str(out_file),
-				*sci_project.until_args(run, LAST_LINE)]
+			stopped = name == "stdio_out_stopped.cue"
+			cmd = [str(run.path), str(cue), str(STOPPED_FRAMES if stopped else FRAMES), run.bios, "--sci-out", str(out_file),
+				*sci_project.until_args(run, STOPPED_TEXT.rstrip(b"\n")[2:].decode() if stopped else LAST_LINE)]
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode != 0:
 				print(f"FAIL: {name}: exit {r.returncode}\n{r.stderr[-2000:]}")
@@ -219,6 +226,14 @@ def main():
 				except ValueError as e:
 					print(f"FAIL {name}: {e}")
 					failed = True
+					continue
+				if stopped:
+					got = bytes(b for (_, cpu, _, b) in lines if cpu == "master")
+					if got != STOPPED_TEXT:
+						print(f"FAIL stopped: expected {STOPPED_TEXT!r}, got {got!r}")
+						failed = True
+					else:
+						print("ok stopped: one wait, the rest lost, and the next line whole")
 					continue
 				integer = name == "stdio_out_integer.cue"
 				if check_cpu(lines, "master", MASTER_INTEGER if integer else MASTER_TEXT):

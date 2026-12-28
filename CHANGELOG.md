@@ -723,6 +723,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 - libjanus: the slave's wait for work leaves its registers as they were at every turn, so an emulator that skips waiting
   loops skips it. Since #992 it counted its turns, and an idle slave cost some 300,000 instructions a frame. A
   notification that is lost now costs up to 20 ms, one overflow of the slave's timer, and not 0.1 (#1113).
+- **A program that prints no longer hangs where there is no serial port** (#1117). `printf` waited for the SCI with no limit,
+  so in Mednafen 1.29 a disc stopped for good at the first one. Now it waits once, 20 ms at the most, the text is lost, and
+  the program goes on. On an SCI that sends, nothing is lost and the text is the same.
+- libjanus: log lines still going out when `bup_init()` or `save_init()` is called go out whole (#1117). The BIOS's backup
+  library cut them in the middle.
 - libgame2d, `FRAME_SYNC_FIELD`: a background colour that changes each frame goes with its frame. It was written over the
   colour on the screen, two frames early (#1104).
 - **libjanus: the CD block's settings wait for their own flag, and a WAIT is asked again** (cheviman/saturn-fullset#1107).

@@ -5,10 +5,12 @@ Description:  The log test (#26): builds sdk/tests/log in Debug, in Release, and
               asserts, reads the binaries for the lines left out, and runs the discs on the native emulator with
               --sci-out: the levels, the FIFO, its overflow line and the time it takes, the log beside stdout and
               dbgio, the slave, the lines still in the FIFO when the program ends, an assert's text on the
-              SCI and on the screen, the screen as a second output, a program with TE at 0, and the log from C++.
-Version:      0.4.4
+              SCI and on the screen, the screen as a second output, a program with TE at 0, the lines going out as the
+              saves start, and the log from C++.
+Version:      0.5.0
 Created:      30-11-2026
-Modified:     27-12-2026 (0.4.4: a character at 320 dots' divisor, #1079),
+Modified:     28-12-2026 (0.5.0: log_save, #1117),
+              27-12-2026 (0.4.4: a character at 320 dots' divisor, #1079),
               23-12-2026 (0.4.3: the control without _exit compared with the interrupt's lines apart),
               16-12-2026 (0.4.2: frames counted from power on with the console drive's boot, #832),
               09-12-2026 (0.4.0: the checks in threads after the builds, --jobs; the builds' -j is --build-jobs, #612;
@@ -119,6 +121,10 @@ SCREEN_AFTER = "error: after the output\n"
 
 # silent.c.
 SILENT_LINES = 40
+
+# save.c.
+SAVE_LINES = 12
+SAVE_AFTER = "after bup_init\n"
 
 # cxx.cxx: what it sends, by the lines' levels, and whether the trace line's argument was evaluated.
 CXX_LINES = [("error", "constructor 7"), ("warn", "member 7"), ("error", "template 42"), ("error", "template 8"),
@@ -520,6 +526,14 @@ def check_silent(run, build, config, base):
 		difference(control, silent_expected()))
 
 
+def check_save(run, build, config, base):
+	"""The lines going out when bup_init takes the SCI: whole, then the BIOS's own characters, then stdout."""
+	text = sent(run_disc(run, build, "log_save", base)[0], "master")[0]
+	expected = "".join("error: save line %02d\n" % i for i in range(SAVE_LINES))
+	check(text.startswith(expected) and text.endswith(SAVE_AFTER), "%s log_save: the lines whole before the BIOS's" % config,
+		difference(text, expected))
+
+
 def check_cxx(run, build, config, base):
 	"""The log from C++: its lines at the build's threshold."""
 	program = BUILDS[config][2]
@@ -648,7 +662,7 @@ def main():
 		checks = [lambda: check_bad_level(base, builds)]
 		for config in ("debug", "release"):
 			checks.append(lambda config=config: check_quiet(builds[config], config))
-			for one in (check_levels, check_buffer, check_order, check_screen, check_silent, check_cxx):
+			for one in (check_levels, check_buffer, check_order, check_screen, check_silent, check_save, check_cxx):
 				checks.append(lambda one=one, config=config: one(run, builds[config], config, base))
 		checks.append(lambda: check_order(run, builds["noassert"], "noassert", base))
 		checks.append(lambda: check_asserts(builds))

@@ -170,6 +170,9 @@ last frame in `build/run/frame.png`, with no window, where a script or a machine
 `janus run --gdb 2345` waits for a debugger
 ([the guide](README.md#installing-and-a-project-of-your-own)).
 
+What the program prints with `printf` goes out through the console's serial port, and `--sci-out` of the headless emulator
+writes it to a file. An emulator that has no serial port, Mednafen for one, loses the text and the program goes on.
+
 ## 5. On the console, with a SAROO
 
 Copy `build/saturn/mygame.cue` and `build/saturn/mygame.iso` into a folder of their own inside the `ISO` folder of

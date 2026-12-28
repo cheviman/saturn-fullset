@@ -7,6 +7,7 @@
  *    Modified:     30-11-2026
  *                  09-12-2026 (#583: the master's VCRB by its claim, as the start's description leaves it)
  *                  27-12-2026 (#1076: the master's SCI taken by the PC link; #1080: its text kept for the PC meanwhile)
+ *                  28-12-2026 (#1117: stdout's wait has a limit too, and an SCI that ran past it isn't waited for again)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU has its own SCI and its own FIFO here, and only that CPU touches them, so the two need no lock
@@ -16,8 +17,10 @@
  *    A line (__cpu_sci_tx_line_put) never waits for the wire: it goes into the FIFO whole and the
  *    transmit-data-empty interrupt (TXI) sends it a character at a time, or it doesn't fit and it is discarded
  *    and counted. A character of stdout (__cpu_sci_tx_char_put) and a crash's text (__cpu_sci_tx_crash_puts) do
- *    wait, by polling: they are what must not be lost. What says whose character is next is one function,
- *    _fifo_next_send, which everything here asks before it writes TDR: the FIFO goes first. So the characters
+ *    wait, by polling: they are what must not be lost. Not for ever: an SCI that doesn't free TDR in the time of two
+ *    characters isn't sending (_ssr_wait), and what is written to it then is lost and waits no more. What says
+ *    whose character is next is one function, _fifo_next_send, which everything here asks before it writes TDR: the
+ *    FIFO goes first. So the characters
  *    go out in the order they were written, and no other text lands inside a line of the FIFO. It would whenever
  *    stdout is written at TXI's level or above, in a handler or with interrupts masked, where TXI can't take TDR
  *    first (docs/decisions.md says why stdout doesn't go into the FIFO too).
@@ -95,6 +98,10 @@ typedef struct fifo {
 	// Its bytes, a power of two of them, and that less one.
 	char *data;
 	uint32_t mask;
+	// This CPU's SCI didn't set a flag in the longest time a working one takes, and TDRE hasn't been seen at 1 since: no
+	// wait is made for it (#1117). Each one is 18 ms at 9600 bit/s (measured on the native), so a printf of 55 characters
+	// would take a second.
+	volatile bool stopped;
 } fifo_t;
 
 static char _data[2][FIFO_SIZE];
@@ -203,6 +210,9 @@ _fifo_next_send(fifo_t *fifo)
 
 	const bool sending = !_fifo_empty(fifo);
 
+	// TDRE is at 1: the SCI sends, or sends again.
+	fifo->stopped = false;
+
 	if (sending) {
 		if (fifo->head == fifo->tail) {
 			char line[OVERFLOW_SIZE];
@@ -289,21 +299,43 @@ _fifo_start(fifo_t *fifo)
 }
 
 // Waits by polling for a flag of SSR, for as long as a working SCI can take to set it. False when it didn't: a
-// program left the SCI on an external clock (CKE1, 13.2.6, p. 341) with nothing driving SCK. A crash's text must
-// still reach the screen then. A pass of the loop takes at least a cycle, so the wait is never cut short.
+// program left the SCI on an external clock (CKE1, 13.2.6, p. 341) with nothing driving SCK, or an emulator has no
+// SCI (its registers read 0 in Mednafen 1.29, #1117). The program must go on then, and a crash's text
+// still reach the screen. A pass of the loop takes at least a cycle, so the wait is never cut short.
+//
+// The time counts from the FIFO's last character: with interrupts on, TXI takes TDR as soon as it is free, so the loop
+// may not see TDRE at 1 once until the FIFO is empty, a second with it full. An SCI that takes the FIFO's sends.
+//
+// After one that ran out the next ones don't wait: they only look. TDRE at 1 is what says that the SCI sends again;
+// TEND isn't, as an SCI that takes no character may leave it as it was.
 static bool
 _ssr_wait(uint8_t flag)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
-	uint32_t passes = WAIT_CHARS * CHAR_BITS * BIT_CYCLES(cpu_ioregs->smr & SMR_CKS, cpu_ioregs->brr);
+	fifo_t * const fifo = _fifo_get();
+
+	const uint32_t passes_most = WAIT_CHARS * CHAR_BITS * BIT_CYCLES(cpu_ioregs->smr & SMR_CKS, cpu_ioregs->brr);
+
+	uint32_t passes = fifo->stopped ? 0 : passes_most;
+	uint32_t tail = fifo->tail;
 
 	while ((cpu_ioregs->ssr & flag) == 0) {
+		if (fifo->tail != tail) {
+			tail = fifo->tail;
+			passes = passes_most;
+		}
+
 		if (passes == 0) {
+			fifo->stopped = true;
 			return false;
 		}
 
 		passes--;
+	}
+
+	if (flag == SSR_TDRE) {
+		fifo->stopped = false;
 	}
 
 	return true;
@@ -400,8 +432,10 @@ __cpu_sci_tx_char_put(char ch)
 
 	while (true) {
 		// TDRE is waited for at the caller's level (a character is about a millisecond) and read again at level
-		// 15, as an interrupt may write TDR in between (#48).
-		while ((cpu_ioregs->ssr & SSR_TDRE) == 0) {
+		// 15, as an interrupt may write TDR in between (#48). An SCI that isn't sending loses the character: waiting for
+		// it with no limit stopped the program at its first printf in an emulator without one (#1117).
+		if (!_ssr_wait(SSR_TDRE)) {
+			return;
 		}
 
 		const uint8_t mask = cpu_intc_mask_get();

@@ -4,12 +4,13 @@
  *                  go out through the SCI of the CPU that writes them; stdin has no source
  *    Version:      0.3.0
  *    Created:      24-11-2026
- *    Modified:     30-11-2026
+ *    Modified:     28-12-2026 (#1117: where nothing sends, the text is lost and the program goes on)
  *    Author:       Sebastian Toyos
  *
  *    Each CPU sets its own SCI up at its start (__cpu_sci_stdio_init, cpu_sci.c: 9600 bit/s, 8N1, TE on). A
  *    program that changes the SCI's settings changes stdout's with them; one that clears TE silences it, and
- *    nothing waits then: with TE at 0, TDRE stays at 1 (SH7604 manual, 13.2.6, TE).
+ *    nothing waits then: with TE at 0, TDRE stays at 1 (SH7604 manual, 13.2.6, TE). Where the SCI doesn't send, as in
+ *    an emulator without one, the text is lost and the program goes on after one short wait (cpu_sci_tx.c, #1117).
  */
 
 #include <stdio.h>
