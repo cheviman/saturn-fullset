@@ -2,9 +2,10 @@
 # Description:  A game's disc maker (#1099), the program the player runs to finish the game's disc with files of their
 #               own, for a project built with the PC's compiler. It is one program on each system, so its sources are
 #               compiled into it.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      27-12-2026
-# Modified:     28-12-2026 (0.2.0: packed files and audio tracks of the player's, with satpack's packing, #1101);
+# Modified:     28-12-2026 (0.2.1: SDL's own package, whose SDL3::SDL3 is an alias, #1135);
+#               28-12-2026 (0.2.0: packed files and audio tracks of the player's, with satpack's packing, #1101);
 #               28-12-2026 (0.1.1: on Windows the maker takes paths outside the ANSI code page, #1094)
 # Author:       Sebastian Toyos
 #
@@ -56,10 +57,16 @@ function(_disc_maker_sdl var)
 			FetchContent_MakeAvailable(disc_maker_sdl)
 		else()
 			find_package(SDL3 CONFIG QUIET)
-			# (the package's target is the project's only when it is asked for)
-			if(TARGET SDL3::SDL3)
-				set_target_properties(SDL3::SDL3 PROPERTIES IMPORTED_GLOBAL TRUE)
-			endif()
+			# The package's targets are the project's only when it is asked for. SDL's own package gives SDL3::SDL3 as an
+			# alias of one of the other two, and an alias takes no properties.
+			foreach(target SDL3::SDL3 SDL3::SDL3-shared SDL3::SDL3-static)
+				if(TARGET ${target})
+					get_target_property(aliased ${target} ALIASED_TARGET)
+					if(NOT aliased)
+						set_target_properties(${target} PROPERTIES IMPORTED_GLOBAL TRUE)
+					endif()
+				endif()
+			endforeach()
 		endif()
 	endif()
 	if(TARGET SDL3::SDL3-static)

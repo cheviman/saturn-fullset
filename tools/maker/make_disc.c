@@ -80,7 +80,7 @@ static void tell(const making_t *making, const char *step, int done, int total)
 static int failed(maker_outcome_t *outcome, const char *what, const char *detail, const char *advice)
 {
 	snprintf(outcome->what, sizeof(outcome->what), "%s", what);
-	snprintf(outcome->detail, sizeof(outcome->detail), "%s", detail ? detail : "");
+	snprintf(outcome->detail, sizeof(outcome->detail), "%.*s", (int)sizeof(outcome->detail) - 1, detail ? detail : "");
 	snprintf(outcome->advice, sizeof(outcome->advice), "%s", advice ? advice : "");
 	return 0;
 }
