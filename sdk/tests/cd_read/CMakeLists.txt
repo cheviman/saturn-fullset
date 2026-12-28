@@ -2,9 +2,9 @@
 # Description:  The background read test's discs (#682): one program built once for each thing it does (CDR_DISC,
 #               cd_read_test.h). sdk/tests/cd_read.py writes the files they read, configures this project, runs the
 #               discs and checks their records.
-# Version:      0.4.0
+# Version:      0.5.0
 # Created:      10-12-2026
-# Modified:     21-12-2026 (0.4.0: the disc order, #943); 21-12-2026 (0.3.0: the disc alt, #940);
+# Modified:     28-12-2026 (0.5.0: the disc video, #1120); 21-12-2026 (0.4.0: the disc order, #943); 21-12-2026 (0.3.0: the disc alt, #940);
 #               21-12-2026 (0.2.0: the discs cpu and work, #925); 10-12-2026
 # Author:       Sebastian Toyos
 
@@ -12,7 +12,7 @@
 #   cmake -S sdk/tests/cd_read -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 #   	-DCDR_FILES=<the folder cd_read.py wrote: F64.BIN, F300.BIN, F1M.BIN, BIG.BIN and LONG.QOA>
-#   	-DCDR_DISCS=<the discs to build, of bg, cpu, work, alt, order, sync and drive>
+#   	-DCDR_DISCS=<the discs to build, of bg, cpu, work, alt, order, sync, drive and video>
 #   	[-DCDR_TAG=<the build's name on the screen, no spaces>]
 #   	[-DCDR_EXPECT_F64=<hash> ... : the hashes the screen's verdict checks, cd_read.py's; 0 or unset for none]
 

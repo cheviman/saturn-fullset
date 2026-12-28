@@ -4,13 +4,15 @@
  *                  workload draws at 60 frames a second (BG), the same files read with cd_block_sectors_read() as its
  *                  control (SYNC), the same with the CPU's copy in the DMAC's place (CPU) and beside the frame's work
  *                  (WORK), reads under frames of one and two fields and frames with no idle (ALT), a read that goes
- *                  before another (ORDER), and what a read does against the drive's other users (DRIVE).
+ *                  before another (ORDER), what a read does against the drive's other users (DRIVE), and reads into the
+ *                  VDPs' memories (VIDEO).
  *                  cd_read_test.h says what each disc does; the record
  *                  in VDP2 VRAM is for sdk/tests/cd_read.py, the screen for a console photo: it names the build
  *                  (CDR_TAG) and says PASS or FAIL against the hashes the build was given.
- *    Version:      0.5.2
+ *    Version:      0.6.0
  *    Created:      10-12-2026
- *    Modified:     23-12-2026 (0.5.2: the screen shows the stats' blank and the frame buffer's late changes, #982);
+ *    Modified:     28-12-2026 (0.6.0: the disc VIDEO, reads into the VDP2's and the VDP1's memory, #1120);
+ *                  23-12-2026 (0.5.2: the screen shows the stats' blank and the frame buffer's late changes, #982);
  *                  22-12-2026 (0.5.1: each of ALT's parts begins after a frame with its idle, #940);
  *                  21-12-2026 (0.5.0: the disc ORDER, #943);
  *                  21-12-2026 (0.4.0: the disc ALT; the screen shows the stats' starved, #940);
@@ -68,7 +70,7 @@ _Static_assert(sizeof(cd_read_stats_t) == CDR_STATS_WORDS * sizeof(uint32_t), "t
 #ifndef CDR_TAG
 #define CDR_TAG			"?"
 #endif
-#define TITLE			"cd_read 0.5.1 (#943) " CDR_TAG
+#define TITLE			"cd_read 0.6.0 (#1120) " CDR_TAG
 #ifndef CDR_EXPECT_F64
 #define CDR_EXPECT_F64		0
 #endif
@@ -813,6 +815,279 @@ _order(void)
 	CHECK(_done_calls == 2 * CDR_ORDERS);
 }
 
+// ---------- VIDEO ----------
+
+#if CDR_DISC == CDR_VIDEO
+
+static const char * const _vnames[CDR_VPARTS] = { "WRAM", "SHOWN", "HIDDEN", "VDP1", "WRAM-S", "CRAM" };
+
+// NBG0 as a 512x256 bitmap of 256 colours on bank A0, so a part's read is seen as it comes: two reads a cycle of its
+// character patterns (ST-058-R2 Table 3.3), the other six timings the CPU's. Bank A1 keeps what Janus starts it with, no
+// access at all: the bank no screen uses, as a program that sets no cycle pattern of its own has it (#1120).
+static void
+_video_screen(void)
+{
+	const vdp2_scrn_bitmap_format_t format = {
+		.scroll_screen = VDP2_SCRN_NBG0,
+		.ccc = VDP2_SCRN_CCC_PALETTE_256,
+		.bitmap_size = VDP2_SCRN_BITMAP_SIZE_512X256,
+		.palette_base = VDP2_CRAM_ADDR(0),
+		.bitmap_base = VDP2_VRAM_ADDR(0, 0)
+	};
+	vdp2_vram_cycp_bank_t reads = { .raw = 0 };
+
+	reads.t0 = reads.t1 = VDP2_VRAM_CYCP_CHPNDR_NBG0;
+	reads.t2 = reads.t3 = VDP2_VRAM_CYCP_CPU_RW;
+	reads.t4 = reads.t5 = reads.t6 = reads.t7 = VDP2_VRAM_CYCP_CPU_RW;
+
+	// Grey by the dot's value: the file's bytes, which nothing compresses, show as noise.
+	for (uint32_t i = 0; i < 256; i++) {
+		((volatile uint16_t *)VDP2_CRAM_ADDR(0))[i] = RGB1555(1, i >> 3, i >> 3, i >> 3).raw;
+	}
+	vdp2_scrn_bitmap_format_set(&format);
+	vdp2_scrn_priority_set(VDP2_SCRN_NBG0, 1);
+	vdp2_vram_cycp_bank_set(VDP2_VRAM_BANK_A0, &reads);
+	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG0 | VDP2_SCRN_DISPTP_NBG3);
+	vdp2_sync();
+	vdp2_sync_wait();
+}
+
+// The words of a buffer's region, filled and read back: colour RAM takes no bytes.
+static void
+_video_fill(uintptr_t base, uint32_t bytes)
+{
+	volatile uint16_t * const words = (volatile uint16_t *)base;
+
+	for (uint32_t i = 0; i < bytes / 2; i++) {
+		words[i] = CDR_VFILL;
+	}
+}
+
+static const uint8_t *
+_video_back(uintptr_t base, uint32_t bytes)
+{
+	const volatile uint16_t * const words = (const volatile uint16_t *)base;
+	uint16_t * const copy = (uint16_t *)_buf300;
+
+	_Static_assert(CDR_F300_SIZE >= CDR_VOWN_AT + 2 * CDR_VOWN_WORDS, "the read back fits");
+	for (uint32_t i = 0; i < bytes / 2; i++) {
+		copy[i] = words[i];
+	}
+	return _buf300;
+}
+
+static bool
+_video_held(const uint8_t *bytes, uint32_t from, uint32_t count)
+{
+	for (uint32_t i = from; i < from + count; i++) {
+		if (bytes[i] != (uint8_t)CDR_VFILL) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// One part in one mode: the buffer filled, its reads started, waited for, and what they left read back.
+static void
+_video_part(uint32_t part, uint32_t mode, uintptr_t base)
+{
+	volatile uint32_t * const words = &RECORD[CDR_W_VIDEO + (part * CDR_VMODES + mode) * CDR_VPART_WORDS];
+	const bool small = part == CDR_VPART_WRAM_SMALL || part == CDR_VPART_CRAM;
+	const uint32_t own_at = small ? CDR_VOWN_SMALL_AT : CDR_VOWN_AT;
+	const uint32_t region = own_at + 2 * CDR_VOWN_WORDS;
+	volatile uint16_t * const own = (volatile uint16_t *)(base + own_at);
+	const fad_t fad = _entries[F64].starting_fad;
+	cd_read_t reads[2] = {
+		{ .fad = fad, .offset = 0, .length = CDR_F64_SIZE, .buffer = (void *)base },
+		{ .fad = fad, .offset = CDR_VODD_OFFSET, .length = CDR_VODD_LENGTH, .buffer = (void *)(base + CDR_VODD_AT) }
+	};
+	uint32_t count = 2;
+
+	if (small) {
+		reads[0] = (cd_read_t){
+			.fad = fad, .offset = CDR_VODD_OFFSET, .length = CDR_VSMALL_LENGTH, .buffer = (void *)(base + CDR_VSMALL_AT)
+		};
+		count = 1;
+	}
+
+	_video_fill(base, region);
+	vdp1_sync_wait();
+
+	cpu_perf_t perf;
+	uint32_t turn = 0;
+
+	cpu_perf_clear(&perf);
+	const uint32_t fields_before = _fields;
+
+	cpu_perf_start(&perf);
+	for (uint32_t r = 0; r < count; r++) {
+		CHECK(cd_read_start(&reads[r]) == CD_READ_OK);
+	}
+	if (mode == CDR_MODE_WAIT) {
+		for (uint32_t r = 0; r < count; r++) {
+			(void)cd_read_wait(&reads[r], 0);
+		}
+		cpu_perf_stop(&perf);
+	} else {
+		uint32_t before = _fields;
+
+		for (uint32_t frame = 0; frame < CDR_READ_FRAMES_MAX; frame++) {
+			turn++;
+			for (uint32_t i = 0; i < CDR_VOWN_WORDS; i++) {
+				own[i] = (uint16_t)(turn + i);
+			}
+			(void)_frame();
+
+			const uint32_t now = _fields;
+
+			words[CDR_VPART_FRAMES]++;
+			if (now - before > 1) {
+				words[CDR_VPART_MISSED]++;
+			}
+			before = now;
+			if (_ended(&reads[0]) && (count == 1 || _ended(&reads[1]))) {
+				break;
+			}
+		}
+		cpu_perf_stop(&perf);
+		cd_read_update();
+	}
+	words[CDR_VPART_FIELDS] = _fields - fields_before;
+	words[CDR_VPART_US] = cpu_perf_us_get(&perf);
+
+	cd_read_stats_t stats;
+
+	cd_read_stats_get(&stats);
+	words[CDR_VPART_COST] = stats.cost;
+	words[CDR_VPART_STATE] = reads[0].state;
+	for (uint32_t r = 0; r < count; r++) {
+		if (reads[r].state != CD_READ_STATE_DONE || reads[r].bytes != reads[r].length) {
+			words[CDR_VPART_STATE] = reads[r].state;
+			CHECK(false);
+		}
+	}
+
+	const uint8_t * const back = _video_back(base, region);
+	bool held;
+
+	if (small) {
+		words[CDR_VPART_HASH] = _bytes_hash(back + CDR_VSMALL_AT, CDR_VSMALL_LENGTH);
+		held = _video_held(back, 0, CDR_VSMALL_AT) &&
+		    _video_held(back, CDR_VSMALL_AT + CDR_VSMALL_LENGTH, CDR_VGUARD_BYTES);
+	} else {
+		words[CDR_VPART_HASH] = _bytes_hash(back, CDR_F64_SIZE);
+		words[CDR_VPART_HASH_ODD] = _bytes_hash(back + CDR_VODD_AT, CDR_VODD_LENGTH);
+		held = _video_held(back, CDR_F64_SIZE, CDR_VODD_AT - CDR_F64_SIZE) &&
+		    _video_held(back, CDR_VODD_AT + CDR_VODD_LENGTH, CDR_VGUARD_BYTES);
+	}
+	words[CDR_VPART_GUARD] = held;
+	CHECK(held);
+
+	// The program's words as its last frame left them (in the blocking mode it wrote none: the fill).
+	uint32_t kept = 1;
+
+	for (uint32_t i = 0; i < CDR_VOWN_WORDS; i++) {
+		if (own[i] != ((mode == CDR_MODE_BG) ? (uint16_t)(turn + i) : CDR_VFILL)) {
+			kept = 0;
+		}
+	}
+	words[CDR_VPART_OWN] = kept;
+	CHECK(kept != 0);
+}
+
+// The frame buffer as a buffer, whole, in part and by the cached address; and the buffer that ends where it begins.
+static void
+_video_refusals(void)
+{
+	static const uint32_t buffers[CDR_REFUSALS][2] = {
+		{ 0x25C80000UL, 16 }, { 0x25C7FFF0UL, 32 }, { 0x05C80000UL, 16 }, { 0x25C7F000UL, 0x1000 }
+	};
+
+	for (uint32_t i = 0; i < CDR_REFUSALS; i++) {
+		cd_read_t read = {
+			.fad = _entries[F64].starting_fad, .length = buffers[i][1], .buffer = (void *)buffers[i][0]
+		};
+		const int32_t ret = cd_read_start(&read);
+
+		// Taken back at once: nothing of it is written.
+		cd_read_release(&read);
+		RECORD[CDR_W_VIDEO_REFUSALS + i] = (uint32_t)ret;
+		CHECK(ret == ((i == CDR_REFUSALS - 1) ? CD_READ_OK : CD_READ_ERROR_ARGUMENT));
+	}
+}
+
+static void
+_video(void)
+{
+	vdp1_vram_partitions_t partitions;
+
+	draw_list_init();
+	vdp1_sync_interval_set(-1);
+	vdp1_vram_partitions_get(&partitions);
+	RECORD[CDR_W_VIDEO_TEXTURE] = (uint32_t)partitions.texture_base;
+	CHECK(((uint32_t)partitions.texture_base & 1) == 0 && partitions.texture_size >= CDR_VOWN_AT + 2 * CDR_VOWN_WORDS);
+
+	uint8_t * const wram = lwram_malloc(CDR_VOWN_AT + 2 * CDR_VOWN_WORDS);
+
+	CHECK(wram != NULL);
+	if (wram == NULL) {
+		return;
+	}
+	_files_find();
+	_video_screen();
+
+	cd_read_config_t config = CD_READ_CONFIG_DEFAULT;
+
+	config.sectors_per_update = CD_READ_SECTORS_PER_UPDATE_MAX;
+	CHECK(cd_read_config_set(&config) == CD_READ_OK);
+
+	const uintptr_t bases[CDR_VPARTS] = {
+		(uintptr_t)wram, VDP2_VRAM_ADDR(0, 0), VDP2_VRAM_ADDR(1, 0), (uintptr_t)partitions.texture_base,
+		(uintptr_t)wram, VDP2_CRAM_ADDR(0x400)
+	};
+
+	// A read first, so that every part finds the drive where the one before left it.
+	cd_read_t warm = { .fad = _entries[F64].starting_fad, .length = CDR_F64_SIZE, .buffer = wram };
+
+	CHECK(cd_read_start(&warm) == CD_READ_OK);
+	CHECK(cd_read_wait(&warm, 0) == CD_READ_STATE_DONE);
+	(void)_frame();
+
+	for (uint32_t mode = 0; mode < CDR_VMODES; mode++) {
+		for (uint32_t part = 0; part < CDR_VPARTS; part++) {
+			_video_part(part, mode, bases[part]);
+		}
+	}
+
+	// What the VDPs' memories give must be what work RAM does.
+	for (uint32_t mode = 0; mode < CDR_VMODES; mode++) {
+		for (uint32_t part = 0; part < CDR_VPARTS; part++) {
+			const uint32_t ref = (part >= CDR_VPART_WRAM_SMALL) ? CDR_VPART_WRAM_SMALL : CDR_VPART_WRAM;
+			const volatile uint32_t * const at = &RECORD[CDR_W_VIDEO + (part * CDR_VMODES + mode) * CDR_VPART_WORDS];
+			const volatile uint32_t * const had = &RECORD[CDR_W_VIDEO + (ref * CDR_VMODES + mode) * CDR_VPART_WORDS];
+
+			CHECK(at[CDR_VPART_HASH] == had[CDR_VPART_HASH] && at[CDR_VPART_HASH_ODD] == had[CDR_VPART_HASH_ODD]);
+		}
+	}
+	if (CDR_EXPECT_F64 != 0) {
+		CHECK(RECORD[CDR_W_VIDEO + CDR_VPART_HASH] == CDR_EXPECT_F64);
+	}
+
+	_video_refusals();
+
+	// The text alone: the bitmap behind it wouldn't let a photo be read.
+	vdp2_scrn_display_set(VDP2_SCRN_DISPTP_NBG3);
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	draw_list_begin(NULL);
+	draw_list_submit();
+	vdp1_sync();
+	vdp1_sync_wait();
+}
+
+#endif
+
 // ---------- DRIVE ----------
 
 // Frames of the update alone until the read has ended, and one more for its end to be told; not for ever.
@@ -1093,6 +1368,8 @@ _disc_name(void)
 		return "ALT";
 	case CDR_ORDER:
 		return "ORDER";
+	case CDR_VIDEO:
+		return "VIDEO";
 	default:
 		return "DRIVE";
 	}
@@ -1150,6 +1427,21 @@ _show(void)
 	    (RECORD[CDR_W_QUEUE_SAME] != 0) ? "ok" : "BAD");
 	dbgio_printf("before %lu aside %lu behind %lu us\n", (unsigned long)CDR_STAT(before),
 	    (unsigned long)CDR_STAT(aside), _us(CDR_STAT(behind)));
+#elif CDR_DISC == CDR_VIDEO
+	// Each part in the background and blocking: frames, frames missed, milliseconds and blocking milliseconds.
+	dbgio_printf("part   fr miss   ms  wait ms\n");
+	for (uint32_t p = 0; p < CDR_VPARTS; p++) {
+		const volatile uint32_t * const bg = &RECORD[CDR_W_VIDEO + (p * CDR_VMODES + CDR_MODE_BG) * CDR_VPART_WORDS];
+		const volatile uint32_t * const wait =
+		    &RECORD[CDR_W_VIDEO + (p * CDR_VMODES + CDR_MODE_WAIT) * CDR_VPART_WORDS];
+
+		dbgio_printf("%-6s %3lu %3lu %5lu %5lu\n", _vnames[p], (unsigned long)bg[CDR_VPART_FRAMES],
+		    (unsigned long)bg[CDR_VPART_MISSED], (unsigned long)(bg[CDR_VPART_US] / 1000),
+		    (unsigned long)(wait[CDR_VPART_US] / 1000));
+	}
+	dbgio_printf("refused %ld %ld %ld, taken %ld\n", (long)RECORD[CDR_W_VIDEO_REFUSALS],
+	    (long)RECORD[CDR_W_VIDEO_REFUSALS + 1], (long)RECORD[CDR_W_VIDEO_REFUSALS + 2],
+	    (long)RECORD[CDR_W_VIDEO_REFUSALS + 3]);
 #elif CDR_DISC != CDR_DRIVE
 	const uint32_t base_frames = RECORD[CDR_W_BASE_FRAMES];
 	const uint32_t frames = RECORD[CDR_W_FRAMES];
@@ -1264,6 +1556,8 @@ main(void)
 	_alt();
 #elif CDR_DISC == CDR_ORDER
 	_order();
+#elif CDR_DISC == CDR_VIDEO
+	_video();
 #else
 	_workload();
 #endif

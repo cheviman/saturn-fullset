@@ -2,9 +2,11 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.6.3
+ *    Version:      0.7.0
  *    Created:      10-12-2026
- *    Modified:     25-12-2026 (0.6.3: a compare's least time by the FRT's divisor, #1055);
+ *    Modified:     28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer: colour RAM written in words,
+ *                  the VDP memories' takes counted apart, the frame buffer refused, #1120);
+ *                  25-12-2026 (0.6.3: a compare's least time by the FRT's divisor, #1055);
  *                  24-12-2026 (0.6.2: cd_read_start() lets go what a blocking read had read ahead, #1023);
  *                  24-12-2026 (0.6.1: a whole tick runs at copy_level, and one that stopped another handler is put off,
  *                  #996);
@@ -73,6 +75,20 @@
 #define SECTOR_SIZE		CDFS_SECTOR_SIZE
 #define SECTOR_WORDS		(SECTOR_SIZE / 2)
 
+// The B-bus memories a buffer may be in beside sound RAM, their physical addresses: the VDP1's from its VRAM, its frame
+// buffer at 0x80000 and its registers at 0x100000 (ST-013-R3, the address map); the VDP2's VRAM, then colour RAM from
+// 0x100000 (ST-058-R2 1.2, Figure 1.2, p. 3).
+#define VDP_FIRST		0x05C00000UL
+#define VDP_SIZE		0x00400000UL
+#define FRAME_BUFFER_FIRST	0x05C80000UL
+#define VDP1_REGISTERS_FIRST	0x05D00000UL
+#define COLOR_RAM_FIRST		0x05F00000UL
+#define COLOR_RAM_SIZE		0x00080000UL
+// A take's cost is kept by where the buffer is (_e.memory), for a write there takes its own time.
+#define COST_MEMORY		0
+#define COST_SOUND		1
+#define COST_VDP		2
+#define COSTS			3
 // Sound RAM's first address, without its partition (SCU User's Manual, Figure 1.5, "Sound Region").
 #define SOUND_RAM_FIRST		0x05A00000UL
 
@@ -241,10 +257,10 @@ static struct {
 	uint32_t requested;
 	uint32_t taken;
 	uint32_t buffered;
-	// What taken was when a read of a higher priority first waited for this one, and whether this one's buffer is in
-	// sound RAM.
+	// What taken was when a read of a higher priority first waited for this one, and where this one's buffer is
+	// (COST_*).
 	uint32_t behind_from;
-	bool sound;
+	uint8_t memory;
 	// The drive was left reading the range and nothing has taken it away.
 	bool ours;
 	// The partition wasn't as it was left: once reset, the sequence goes on from what was taken.
@@ -295,9 +311,9 @@ static struct {
 	uint32_t window_field;
 	uint32_t window_sectors;
 	// A sector's take, from its Get Then Delete's send to its copy's end: the longest of the last ones (COST_DECAY),
-	// 0 before the first, sound RAM's apart from the others' (sound: its writes are the slowest); and when the one
-	// being taken was sent.
-	uint32_t cost[2];
+	// 0 before the first, sound RAM's and the VDPs' memories apart from the others' (memory: a write there waits for
+	// the SCSP's or the VDP's own accesses); and when the one being taken was sent.
+	uint32_t cost[COSTS];
 	uint32_t take_at;
 	// The ticks' time the sector being taken has had so far, from its Get Then Delete, and the FRC it is counted up to:
 	// stats.master once its End Data Transfer is answered.
@@ -505,7 +521,7 @@ _blank_wait(void)
 {
 	const uint32_t field = _e.field_ticks;
 	const uint32_t guard = _e.blank_guard_ticks;
-	const uint32_t last = (_e.cost[_e.sound] != 0) ? _e.cost[_e.sound] : _e.blank_take_ticks;
+	const uint32_t last = (_e.cost[_e.memory] != 0) ? _e.cost[_e.memory] : _e.blank_take_ticks;
 	// The longest of the last takes may have been that part longer: cost has come down since (_longest()).
 	const uint32_t cost = last + (last / COST_DECAY);
 	const uint32_t now = _clock();
@@ -661,7 +677,7 @@ _fits(void)
 		_e.window_sectors = 0;
 	}
 
-	const uint32_t cost = _e.cost[_e.sound];
+	const uint32_t cost = _e.cost[_e.memory];
 
 	if (cost == 0) {
 		return _e.window_sectors == 0;
@@ -1129,21 +1145,39 @@ _copy_cpu(void)
 	cpu_intc_mask_set(mask);
 }
 
-// Whether the address is sound RAM's.
+// Whether the address is in [first, first + size) of physical memory, by either of the CPU's partitions.
 static bool
-_sound_ram(const void *address)
+_within(const void *address, uint32_t first, uint32_t size)
 {
-	return ((uintptr_t)address & ~CPU_ADDRESS_PARTITION_MASK) - SOUND_RAM_FIRST < SCSP_SOUND_RAM_SIZE;
+	return ((uintptr_t)address & ~CPU_ADDRESS_PARTITION_MASK) - first < size;
 }
 
-// The read's bytes of a sector that went to _bounce, to its buffer. The SH-2 reads and writes sound RAM in 16-bit
-// units (ST-077-R2 3.1, caution (1), p. 19), which memcpy() doesn't keep to: there they go in words, with the
-// interrupts above copy_level taken meanwhile, as in _copy_cpu(), for a sector's writes take the SCSP 0.7 ms. A word
-// only half the read's, at an odd end, is written with the other byte it had, read past the cache.
+// Where a buffer is, for what a take costs there (COST_*).
+static uint8_t
+_memory_of(const void *address)
+{
+	if (_within(address, SOUND_RAM_FIRST, SCSP_SOUND_RAM_SIZE)) {
+		return COST_SOUND;
+	}
+	return _within(address, VDP_FIRST, VDP_SIZE) ? COST_VDP : COST_MEMORY;
+}
+
+// Whether the memory takes no byte access: sound RAM (ST-077-R2 3.1, caution (1), p. 19) and colour RAM (ST-058-R2 1.2,
+// p. 3: "Access in bytes is not allowed"). The VDP1's and the VDP2's VRAM take bytes (ST-013-R3 p. 19; ST-058-R2 1.2).
+static bool
+_words_only(const void *address)
+{
+	return _within(address, SOUND_RAM_FIRST, SCSP_SOUND_RAM_SIZE) || _within(address, COLOR_RAM_FIRST, COLOR_RAM_SIZE);
+}
+
+// The read's bytes of a sector that went to _bounce, to its buffer. Sound RAM and colour RAM take no bytes
+// (_words_only()), and memcpy() writes them: there they go in words, with the interrupts above copy_level taken
+// meanwhile, as in _copy_cpu(), for a sector's writes take the SCSP 0.7 ms. A word only half the read's, at an odd end,
+// is written with the other byte it had, read past the cache.
 static void
 _bounce_out(uint8_t *to, const uint8_t *from, uint32_t bytes)
 {
-	if (!_sound_ram(to)) {
+	if (!_words_only(to)) {
 		memcpy(to, from, bytes);
 		return;
 	}
@@ -1194,7 +1228,7 @@ _copied(bool dma)
 		read->bytes += bytes;
 	}
 
-	uint32_t * const kept = &_e.cost[_e.sound];
+	uint32_t * const kept = &_e.cost[_e.memory];
 	const uint32_t cost = _longest(*kept, _clock() - _e.take_at);
 
 	if (!_e.starved_take || *kept == 0 || cost < *kept) {
@@ -1484,7 +1518,7 @@ _step(void)
 			// One set aside goes on from its bytes: whole sectors, the first without its skip.
 			_e.taken = (read->bytes == 0) ? 0 : (_e.skip + read->bytes) / SECTOR_SIZE;
 			_e.requested = _e.taken;
-			_e.sound = _sound_ram(read->buffer);
+			_e.memory = _memory_of(read->buffer);
 			_e.buffered = 0;
 			_e.ours = false;
 			_e.again = false;
@@ -1774,8 +1808,7 @@ cd_read_config_set(const cd_read_config_t *config)
 	}
 	if (config->copy != _config.copy) {
 		// What a take costs is measured again: the other copy's says nothing of this one's.
-		_e.cost[0] = 0;
-		_e.cost[1] = 0;
+		memset(_e.cost, 0, sizeof(_e.cost));
 	}
 	_config = *config;
 	_e.budget = _config.sectors_per_update;
@@ -1787,6 +1820,13 @@ cd_read_start(cd_read_t *read)
 {
 	if (read == NULL || read->buffer == NULL || read->length == 0 || read->fad < 150 ||
 	    _live(read)) {
+		return CD_READ_ERROR_ARGUMENT;
+	}
+	// No buffer that touches the VDP1's frame buffer: the VDP1 swaps it at a change, and a read takes many frames, so its
+	// bytes would be split between the two (#1120). Written so that no length wraps the sum.
+	const uint32_t first = (uintptr_t)read->buffer & ~CPU_ADDRESS_PARTITION_MASK;
+
+	if (first < VDP1_REGISTERS_FIRST && (first >= FRAME_BUFFER_FIRST || read->length > FRAME_BUFFER_FIRST - first)) {
 		return CD_READ_ERROR_ARGUMENT;
 	}
 
