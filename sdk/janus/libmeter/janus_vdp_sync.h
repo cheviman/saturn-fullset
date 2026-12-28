@@ -1,9 +1,9 @@
 /**
  *    Name:         janus_vdp_sync.h
  *    Description:  What perf_meter.c calls of libmeter's copy of vdp_sync.c (#29, janus_vdp_sync.c). Not installed.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (__janus_vdp1_sprite_end_calls, #1068)
+ *    Modified:     28-12-2026 (__janus_vdp1_sync_cmdt_unread_put, #1106)
  *    Author:       Sebastian Toyos
  */
 
@@ -28,6 +28,7 @@ void __janus_vdp1_sync_render(void);
 void __janus_vdp1_sync_interval_set(int8_t interval);
 void __janus_vdp1_sync_force_put(void);
 void __janus_vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index);
+void __janus_vdp1_sync_cmdt_unread_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index);
 void __janus_vdp1_sync_cmdt_list_put(const vdp1_cmdt_list_t *cmdt_list, uint16_t index);
 void __janus_vdp1_sync_cmdt_orderlist_put(const vdp1_cmdt_orderlist_t *cmdt_orderlist);
 void __janus_vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count, uint16_t cmdt_index, uint16_t index);

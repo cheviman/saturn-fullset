@@ -1,9 +1,10 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.2.3: the VDP1's time with the change held for the commit, #1068);
+ *    Modified:     28-12-2026 (0.2.4: vdp1_sync_cmdt_unread_put is a wait, as the puts, #1106);
+ *                  26-12-2026 (0.2.3: the VDP1's time with the change held for the commit, #1068);
  *                  25-12-2026 (0.2.2: LATE_TICKS by the FRT's divisor, #1055);
  *                  24-12-2026 (0.2.1: a memory row walks its own heap alone, #605);
  *                  24-12-2026 (0.2.0: vdp1_sync_draw_wait is a wait, #890);
@@ -483,6 +484,15 @@ vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index)
 	const part_t from = _wait_begin();
 
 	__janus_vdp1_sync_cmdt_put(cmdts, count, index);
+	_wait_end(from);
+}
+
+void
+vdp1_sync_cmdt_unread_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index)
+{
+	const part_t from = _wait_begin();
+
+	__janus_vdp1_sync_cmdt_unread_put(cmdts, count, index);
 	_wait_end(from);
 }
 
