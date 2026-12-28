@@ -17218,9 +17218,6 @@ pictures in every run. //? The console's: not measured.
 - It takes a run of its own, 1,000 frames of `--trace`: the headless has no event for it. Only a check that says `"from": "program"` pays it.
 - With fb2acf6d only EMBER TIDE moved: the other nine samples, bench's five and pong_replay pass with their counts from power on.
 
-### The emulator of the pin is cad81ca2 (#878, 24-12-2026)
-- It has the fonts of the window among the sources CMake names, so the package asks for their licences, and the console drive's seek times (saturn-chevoz#284): programs start 7 frames later than with 29c9953e.
-
 ### The CD's level is measured by a DSP program made for the bands asked for (#1005, 24-12-2026)
 
 - No CPU reads the CD's digital input (EXTS, ST-077-R2 p. 107), so the SCSP's DSP measures it and leaves the levels in
@@ -17938,3 +17935,22 @@ worse and was taken back. The mean of a frame went from 35.2 ms to 32.6, and 28.
 
 **Left for later** (Sebas, 27-12-2026): the VDP1 on a thread of its own (at most its 22 % of the core thread) and
 translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open.
+
+### The emulator of the pin is 3834a5f4 (#1105, 28-12-2026; takes the place of cad81ca2's, #878)
+
+- What it brings that a program sees: the VDP2 registers and memory written in the middle of the display show from
+  their line (cheviman/saturn-chevoz#339, #359), so a split screen is seen split; the VDP1 changes its frame buffers 180
+  cycles into line 0, as the console (#304); the CD block takes a setting sent behind another (#365).
+- Programs start some 3 frames earlier than with cad81ca2. Every program of the build, 885 of them, ran 1200 frames on
+  cad81ca2 and on 71034ea5: 802 show the same pictures at other frames and 83 other pictures. The widest difference of
+  each of the 83 was looked at: figures the program prints of its own timings, a back colour or a split seen from its
+  line, a picture that moves by time. None is a fault of the new one. `vdp1_interval_busy` ends red and not blue because
+  cad81ca2 changed the buffers some 1,200 cycles late and cut the list drawn in the fixed mode. 3834a5f4 differs from
+  71034ea5 in the seek below and in the window's app, so with it only the checks that read the disc were run again.
+- Two versions before this one weren't taken, for the CD: at 71034ea5 a Play sent in the report of status 0 of the last one's
+  end took one drive step and not the seek's 131 ms (`cd_ahead`); at 632efda4 the Play right behind the last sector paid the seek too, and
+  the background read fell to 109.5 sectors a second (`cd_read`, `cd_read_hblank`). `//?` Neither moment is measured on
+  the console (cheviman/saturn-chevoz#377).
+- Left failing, with their issues: `sgl_cdc` (#1109), `bus_timing` (cheviman/saturn-chevoz#349, on cad81ca2 too) and
+  `vdp1_timing_shrink`'s SCL_32 (cheviman/saturn-chevoz#376: 176 cycles from the console's range, 172 allowed).
+- Its MCP server opens only files inside its project's folder or `--files`'s (cheviman/saturn-chevoz#357): a script that drives it passes one.
