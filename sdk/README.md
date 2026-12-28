@@ -5935,8 +5935,19 @@ above the program's start must end, at its lowest address, at or above the progr
 `janus.x` naming that CPU's stack (#1123). Give it fewer bytes or place data in low work RAM. `bss_overflow.py` puts
 each CPU's stack in turn at `0x06100000`, 40 KB of it, and links a program ending less than 256 bytes below the stack's
 end, which must link, and one 256 bytes longer, which must not; its control links the second with `janus.x` without the
-check. //? Neither the heap nor a program's crash symbols know of such a stack: both take high work RAM's end for
-their limit, so they can still reach it.
+check.
+
+The heap and the crash symbols stop at such a stack too (#1128). `malloc`'s pool ends at its lowest address, the
+master's and the slave's, and at main's when the start's description gives one with an end set by then; a lower
+`heap_end` still wins. `satsym embed` refuses a table that would reach it, naming the stack. The check,
+[`tests/high_stack.py`](tests/high_stack.py): discs that take all the heap with each CPU's stack at `0x06100000` and
+find the stack's unused part as they left it, the default stacks' disc whose pool still ends at `0x06100000`, one with a
+lower `heap_end`, one on the SGL face, and a program whose symbols don't fit below its stack. It runs on the native
+emulator. //? A stack a program moves to by hand is not known to either.
+
+```
+python3 sdk/tests/high_stack.py build/sdk
+```
 
 What doesn't fit goes to low work RAM (#502), with `LOW_WORK_RAM` or `LOW_WORK_RAM_SECTIONS` in `saturn_add_disc`:
 

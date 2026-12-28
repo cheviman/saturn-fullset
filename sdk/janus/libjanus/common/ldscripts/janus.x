@@ -272,8 +272,8 @@ SECTIONS
    * defaults' and low work RAM's, is not this check's. Nor is a stack the start's description gives main
    * (sys/init.h): the link can't see it, and the boot stacks named here are still the ones the start runs on while it
    * clears .bss.
-   * //? What is loaded or allocated past ___end is not checked: satsym's crash symbols (saturn.cmake's --limit) and
-   * the heap, which both take high work RAM's end for theirs, a high stack or not. */
+   * What is loaded or allocated past ___end is kept under such a stack by what puts it there (#1128): satsym's crash
+   * symbols (embed) and malloc's heap (kernel/mm/internal.c). */
   ASSERT ((___master_stack_end & ~0xE0000000) >= ___end
       || (___master_stack & ~0xE0000000) <= ___janus_program_start,
     "janus.x: the master's stack is over the program in high work RAM: its end must be at or above ___end. Give it fewer bytes (IP_MASTER_STACK_SIZE), or place data in low work RAM (LOW_WORK_RAM_SECTIONS)")

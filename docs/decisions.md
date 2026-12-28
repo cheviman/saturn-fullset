@@ -17964,5 +17964,17 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   four symbols every program defines, masked to their partition. A stack the start's description gives main
   (`sys_start_t`'s `stack`) is a value in the program, which the link doesn't see; the boot stacks are checked all the
   same, as `.bss` is cleared while the start runs on the master's.
-- `//?` Not covered: what goes past `___end`. satsym's `--limit` and the heap's end are high work RAM's end whatever the
-  stacks, so crash symbols or `malloc` can still reach a high stack.
+- What goes past `___end` was not covered here: #1128, below.
+
+### The heap and the crash symbols stop under a high stack (#1128, 28-12-2026)
+
+- `__mm_init`'s pool ran to high work RAM's end whatever the stacks. Reproduced on the native before the fix: with the
+  master's stack at 06100000H the program stopped with a CPU address error; with the slave's, the pool reached
+  060FFFFCH and overwrote a pattern laid in that stack.
+- The pool's end is lowered to the lowest address of each stack whose top is in high work RAM above the program: the
+  boot stacks, and main's from the start's description when its end is set by then. With no end, or a NULL one, it is
+  left alone: libsgl's is set by a constructor, after the pool, and a first version that read it gave SGL programs no
+  heap at all (`malloc(64)` returned 0).
+- The crash symbols: satsym reads the four stack symbols of the ELF and takes a high stack's end as its limit, lower
+  than `--limit`'s. In the tool and not in saturn.cmake's arguments, so the make build and libsgl's limit get it too.
+- `//?` A stack a program switches to by hand is not known to the heap. Low work RAM's heap already did this (#218).
