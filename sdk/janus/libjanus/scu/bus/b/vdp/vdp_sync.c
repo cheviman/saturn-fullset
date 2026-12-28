@@ -977,7 +977,9 @@ vdp1_sync_draw_wait(uint16_t count)
 void
 vdp1_sync_put_wait(void)
 {
-    _vdp1_unread_wait();
+    /* The level first, whatever the flags say: the VBLANK-OUT that ends a sync clears the request of a put made before
+     * it too, whose transfer may still be going (#1126) */
+    scu_dma_level_wait(SCU_DMA_LEVEL_VDP1);
 
     if ((_state.vdp1.flags & VDP1_FLAG_REQUEST_XFER_LIST) != VDP1_FLAG_REQUEST_XFER_LIST) {
         return;

@@ -12,9 +12,12 @@ Description:  The unread put discs' script (#1106): runs sdk/tests/vdp1_unread_p
                 and still one render callback a picture, with that put returning before the list's change (#1126);
               - over (the control of the pictures): an unread put over the list being drawn leaves pictures that aren't
                 their own.
-Version:      0.1.1
+              Every disc also counts the puts still going when the sync before them ends, and vdp1_sync_put_wait() must
+              leave none of them going (#1126).
+Version:      0.2.0
 Created:      28-12-2026
-Modified:     28-12-2026 (0.1.1: the put of before counts its render callbacks, #1126)
+Modified:     28-12-2026 (0.2.0: vdp1_sync_put_wait() after the sync's end, #1126;
+              0.1.1: the put of before counts its render callbacks, #1126)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_unread_put.py build/sdk/tests/vdp1_unread_put [--out FOLDER] [emulator options]
@@ -89,6 +92,9 @@ def check(records, d):
 			if disc == "before":
 				ok = (s["checked"], s["wrong"], s["drawing"], s["renders"]) == (checked, 0, during, pictures)
 			yield ok, "%s, %s: %s" % (disc, STEPS[k], said(s, d))
+		across, early = words[d["VU_W_WAIT_ACROSS"]], words[d["VU_W_WAIT_EARLY"]]
+		yield across > 0 and early == 0, "%s: %d puts still going after the sync before them ended, %d after " \
+			"vdp1_sync_put_wait()" % (disc, across, early)
 	if "unread" in records and "before" in records:
 		for k, (new, old) in enumerate(zip(steps_of(records["unread"], d), steps_of(records["before"], d))):
 			if k not in (d["VU_STEP_AROUND"], d["VU_STEP_AFTER"]):

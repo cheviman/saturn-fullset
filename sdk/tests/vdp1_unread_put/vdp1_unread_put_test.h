@@ -2,8 +2,9 @@
  *    Name:         vdp1_unread_put_test.h
  *    Description:  The unread put discs' cases and record (#1106): shared by main.c and sdk/tests/vdp1_unread_put.py,
  *                  which parses this file.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-12-2026
+ *    Modified:     28-12-2026 (0.2.0: vdp1_sync_put_wait() after the sync's end, #1126)
  *    Author:       Sebastian Toyos
  */
 
@@ -40,6 +41,14 @@
 #define VU_PICTURES		20
 #define VU_DELAY_TICKS		5000
 
+// The wait of a put across a sync's end (#1126), in the automatic interval: VU_WAIT_TRIALS puts of VU_WAIT_COUNT tables,
+// some four lines long, to a place nothing draws, each VU_WAIT_TICKS (some two lines) later in the V blank than the last,
+// so one of them is still going when the VBLANK-OUT ends the sync before it.
+#define VU_WAIT_TRIALS		24
+#define VU_WAIT_TICKS		100
+#define VU_WAIT_COUNT		(2 * VU_LIST_COUNT)
+#define VU_WAIT_PLACE		1024
+
 // ---------- The steps ----------
 // VU_STEP_VARIABLE	the variable interval (-1).
 // VU_STEP_COMMIT	the same with the change held for the VDP2 commit (VDP1_SYNC_CHANGE_COMMIT).
@@ -71,7 +80,10 @@
 #define VU_W_VDP2_TURNS		4
 #define VU_W_VDP2_FIELDS	5
 #define VU_W_VDP2_DONE		6
-#define VU_W_STEPS		7
+// the puts still going after the sync they were made in ended, and of those, the ones vdp1_sync_put_wait() left going
+#define VU_W_WAIT_ACROSS	7
+#define VU_W_WAIT_EARLY		8
+#define VU_W_STEPS		9
 
 // A step's words:
 // the pictures read back from a frame buffer, those not wholly their own colour, and of those the ones with two colours

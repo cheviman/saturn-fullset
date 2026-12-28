@@ -5,8 +5,9 @@
  *                  is read back from its frame buffer (nothing is erased, and every list covers the screen), and the
  *                  put's time is taken. Shown on the screen for a console and left in VDP2 VRAM for
  *                  sdk/tests/vdp1_unread_put.py.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      28-12-2026
+ *    Modified:     28-12-2026 (0.2.0: vdp1_sync_put_wait() after the sync's end, #1126)
  *    Author:       Sebastian Toyos
  */
 
@@ -17,7 +18,7 @@
 
 #include "vdp1_unread_put_test.h"
 
-#define VERSION "vdp1_unread_put 0.1.0 (#1106)"
+#define VERSION "vdp1_unread_put 0.2.0 (#1106)"
 
 // The frame buffer's row, in dots
 #define FB_WIDTH	512
@@ -257,6 +258,43 @@ _step_run(uint32_t step)
 }
 
 static void
+_put_wait_check(void)
+{
+	vdp1_sync_interval_set(0);
+
+	for (uint32_t trial = 0; trial < VU_WAIT_TRIALS; trial++) {
+		_preamble_put(VU_JUMP_INDEX, 1);
+		vdp1_sync_put_wait();
+
+		const uint32_t renders = _renders;
+
+		vdp1_sync_render();
+		vdp1_sync();
+
+		/* The V-blank-in: the list is ended, and its sync goes on until the VBLANK-OUT */
+		while (_renders == renders) {
+		}
+
+		const uint16_t start = cpu_frt_count_get();
+
+		while ((uint16_t)(cpu_frt_count_get() - start) < (trial * VU_WAIT_TICKS)) {
+		}
+
+		vdp1_sync_cmdt_put(_lists[0], VU_WAIT_COUNT, VU_WAIT_PLACE);
+
+		const bool inside = vdp1_sync_busy();
+
+		vdp1_sync_wait();
+
+		if (inside && (scu_dma_level_busy(0) != 0)) {
+			_record[VU_W_WAIT_ACROSS]++;
+			vdp1_sync_put_wait();
+			_record[VU_W_WAIT_EARLY] += (scu_dma_level_busy(0) != 0) ? 1 : 0;
+		}
+	}
+}
+
+static void
 _vdp2_busy_check(void)
 {
 	_record[VU_W_VDP2_IDLE] = vdp2_sync_busy() ? 1 : 0;
@@ -329,6 +367,8 @@ main(void)
 	for (uint32_t step = 0; step < VU_STEPS; step++) {
 		_step_run(step);
 	}
+
+	_put_wait_check();
 
 	vdp1_sync_change_set(VDP1_SYNC_CHANGE_DRAWN);
 	vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
