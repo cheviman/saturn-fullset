@@ -271,7 +271,7 @@ def checks(args):
 		Check("sgl_registers --cc", [PY, "sdk/tests/sgl_registers.py", "--cc", CC]),
 		Check("sgl_registers --cc controls", [PY, "sdk/tests/sgl_registers.py", "--cc", CC, "--controls"]),
 		# #964: libmic3d's cut of a face with corners far from the eye, on render.c's text; its control: the cut
-		# without the far test, as it was, must fail.
+		# without the far test, as it was, must fail. #1124: and the cut to the program's limit, with its own controls.
 		Check("mic3d_clip (#964)", [PY, "sdk/tests/mic3d_clip.py", "--cc", CC]),
 		Check("mic3d_clip --control", [PY, "sdk/tests/mic3d_clip.py", "--cc", CC, "--control"]),
 		Check("gen_interface --check", [PY, "sdk/janus/libsgl/gen_interface.py", "--check"]),

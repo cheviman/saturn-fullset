@@ -139,4 +139,7 @@ room for one table, so it takes one of flat lighting, corner lighting and the de
 - A textured face is a stretched picture. A big one near the camera bends: `render_subdivide_set` cuts it in pieces.
 - `render_perspective_set` and the plane calls divide with the division unit. Don't call them from an interrupt.
 - `render_cpus_set(RENDER_CPUS_SPLIT)` shares the work with the second SH-2.
+- The VDP1 goes over a face's lines off the screen too. For long faces beside the camera, as a road's,
+  `render_guard_set(255)` cuts them near the screen: the VDP1 draws less, the CPU works a little more, and the texture of a
+  cut face slides. It holds from the next mesh on.
 - `render_cull_set` leaves out whole meshes that can't be seen, and `render_mesh_stats_get` says how many it left out.

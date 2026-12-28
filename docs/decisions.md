@@ -17976,3 +17976,37 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   setting sent behind another, so the library from before #1107 passes there and on the emulator's pin.
 - **The emulator's pin is a9ed3799**, one commit past 3834a5f4: the VDP1's short sprite at its 5.35 cycles
   (cheviman/saturn-chevoz#376), with which `vdp1_timing_shrink`'s SCL_32, left failing above, passes.
+
+### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
+
+- **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot. The VDP1 goes over a
+  command's lines off the screen too, and #112's guard planes only cut where a command can't hold the corner, so a long
+  face beside the camera is mostly lines nobody sees.
+- **It is a stage of its own, the last one**: the frame is worked out as without it, and a command with a corner past the
+  limit goes out as what is left of it, cut in whole dots, with its depth. So the faces drawn, which is on top and the
+  depth cue's level are the default's. With no call VDP1 VRAM is byte for byte the one of before.
+- **Dead: moving the guard planes in**, which is less code and cheaper (some 90 us for the 16-face road it was tried
+  on). It cuts in view space, before the culls, and three things change with the limit: a face with a corner past the
+  far level is left out whole but its pieces aren't; each piece has a depth of its own, so another face can be on top (ground
+  behind walls: 630 dots of the picture at 255, 1,854 at 163, whole areas of it); and `render_fixed_xform` leaves out a face
+  that has to be cut, which would be holes.
+- **What goes out whole**: shadow and half-transparency (ST-013-R3, §6.4: the dots two quads share would be done twice),
+  lines and polylines, a quad with a corner turned in or crossed over itself, and `render_fixed_xform`'s Gouraud faces,
+  whose table is the program's.
+- **The texture slides** in a cut face: the VDP1 maps the whole character onto each quad (#112). The first corner left
+  keeps the first place, so a face cut straight across isn't turned.
+- **Measured on chevoz**, `sdk/tests/mic3d_guard`: a road of 40 textured faces, six places, each limit in every position of the
+  order, means in microseconds. HEAD's library, on which the call does nothing, is the control.
+
+  | | master | VDP1 | commands | master, split | slave |
+  |---|---|---|---|---|---|
+  | before #1124 | 2,622 | 20,624 | 41.2 | 2,313 | 732 |
+  | 1022 | 2,609 | 20,624 | 41.2 | 2,312 | 750 |
+  | 511 | 3,641 | 17,273 | 43.2 | 3,323 | 749 |
+  | 255 | 3,793 | 12,819 | 43.0 | 3,467 | 751 |
+
+  Some 20 of the 41 commands are cut at 255, about 55 us each. It pays where the VDP1 is what holds the frame and the faces
+  are long; a scene held by the CPU loses with it. `//?` The console's times aren't measured: the two discs show the same
+  table there.
+- The deepest stack of a face grows by some 400 bytes, to 2,250 under `_face_split` for one in pieces that is cut, of the slave's
+  4,096.

@@ -1,11 +1,14 @@
 /*
  * Name:         host.c
  * Description:  mic3d_clip.py's program on the PC: libmic3d's cut of a face by its planes (#964) and into pieces
- *               (#980), render.c's own text in clip_types.h and clip_code.h, which the script takes from it. It reads
- *               a face a line and prints the corners left of it, or of each of its pieces.
- * Version:      0.2.1
+ *               (#980), and its cut on the screen by the program's limit (#1124), render.c's own text in clip_types.h
+ *               and clip_code.h, which the script takes from it. It reads a face a line and prints the corners left of
+ *               it, or of each of its pieces. With "grid" it cuts every quad of a small grid and prints the most
+ *               corners a cut left and made.
+ * Version:      0.3.0
  * Created:      22-12-2026
- * Modified:     24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
+ * Modified:     28-12-2026 (0.3.0: the limit the program sets, #1124)
+ *               24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
  * Author:       Sebastian Toyos
  */
 
@@ -35,6 +38,12 @@ typedef struct {
 #define __always_inline
 #define __cold
 #define FIX16(x) ((fix16_t)((x) * 65536.0f))
+#define max(a, b) (((a) > (b)) ? (a) : (b))
+
+/* mic3d/types.h's, and render.h's */
+#define COMMAND_TYPE_DISTORTED_SPRITE 2
+#define COMMAND_TYPE_POLYGON          4
+#define PMOD_HALF_BACKGROUND          0x0001
 
 #define VDP1_CMDT_CHAR_FLIP_H 0x0010
 #define VDP1_CMDT_CHAR_FLIP_V 0x0020
@@ -89,6 +98,8 @@ typedef struct {
     uint32_t guard_reach_limit;
     int32_t clip_x;
     int32_t clip_y;
+    uint32_t guard_dots;
+    int32_t inner_guard;
     const mesh_t *mesh;
     struct {
         fix16_t unit_width;
@@ -150,6 +161,11 @@ math3d_view_distance_calc(fix16_t width, fix16_t fov_angle)
 
 #include "clip_types.h"
 
+/* More room than render.c gives the limit's cut, so one that needed more would be
+ * seen: the script holds the most used to render.c's own */
+#define INNER_MADE_MAX    32
+#define INNER_CORNERS_MAX 32
+
 /* What the cut into pieces (#980) takes that isn't the corners' arithmetic:
  * the face's corners are the ones read, a point's screen place and depth are
  * left out, and each piece's corners are printed as it comes */
@@ -210,14 +226,112 @@ _subdivide_piece_emit(pipeline_t *pipeline, uint32_t polygon_index,
 
 #include "clip_code.h"
 
+static void
+_inner_line(int guard, int control, int draw_mode, const int (*v)[6])
+{
+    clip_corner_t face[POLYGON_CORNERS];
+    clip_corner_t made[INNER_MADE_MAX];
+    const clip_corner_t *corners[INNER_CORNERS_MAX];
+    int16_vec2_t points[INNER_CORNERS_MAX];
+
+    for (int k = 0; k < POLYGON_CORNERS; k++) {
+        points[k].x = (int16_t)v[k][0];
+        points[k].y = (int16_t)v[k][1];
+        memcpy(face[k].channels, &v[k][3], sizeof(face[k].channels));
+        corners[k] = &face[k];
+    }
+
+    if (!_inner_points_past(guard, points)) {
+        printf("-2\n");
+        return;
+    }
+
+    if (!_inner_quad_test((uint32_t)control, (uint32_t)draw_mode, points)) {
+        printf("-1\n");
+        return;
+    }
+
+    const uint32_t count =
+        _inner_corners_cut(guard, corners, points, made, true);
+
+    printf("%u", (unsigned)count);
+
+    for (uint32_t i = 0; i < count; i++) {
+        printf(" %d %d 0 %d %d %d", points[i].x, points[i].y,
+            (int)corners[i]->channels[0], (int)corners[i]->channels[1],
+            (int)corners[i]->channels[2]);
+    }
+
+    printf("\n");
+}
+
+/* Every quad with its corners on a grid of 7 by 7 dots round the middle, cut at
+ * 1 and at 2 dots: the most corners left and made, how many quads were cut,
+ * and how many had a corner left past the limit */
+static int
+_inner_grid(void)
+{
+    enum { SIDE = 7, DOTS = SIDE * SIDE };
+
+    uint32_t left_most = 0;
+    ptrdiff_t made_most = 0;
+    uint32_t cut = 0;
+    uint32_t past = 0;
+
+    for (int32_t guard = 1; guard <= 2; guard++) {
+        for (uint32_t quad = 0; quad < (DOTS * DOTS * DOTS * DOTS); quad++) {
+            clip_corner_t made[INNER_MADE_MAX];
+            const clip_corner_t *corners[INNER_CORNERS_MAX] = { NULL };
+            int16_vec2_t points[INNER_CORNERS_MAX];
+
+            for (uint32_t k = 0, rest = quad; k < POLYGON_CORNERS;
+                 k++, rest /= DOTS) {
+                points[k].x = (int16_t)((rest % SIDE) - (SIDE / 2));
+                points[k].y = (int16_t)(((rest % DOTS) / SIDE) - (SIDE / 2));
+            }
+
+            if (!_inner_quad_test(COMMAND_TYPE_POLYGON, 0, points)) {
+                continue;
+            }
+
+            const uint32_t count =
+                _inner_corners_cut(guard, corners, points, made, false);
+
+            cut++;
+            left_most = max(left_most, count);
+
+            /* The corners made that are left: each is one of made's */
+            for (uint32_t i = 0; i < count; i++) {
+                if (corners[i] != NULL) {
+                    made_most = max(made_most, (corners[i] - made) + 1);
+                }
+
+                past += _inner_point_past(guard, points[i].x, points[i].y);
+            }
+        }
+    }
+
+    printf("%u %d %u %u\n", (unsigned)left_most, (int)made_most, (unsigned)cut,
+        (unsigned)past);
+
+    return 0;
+}
+
 /* A line: mode, three numbers, then each corner's x, y, z and three channels.
  * Mode 0 cuts by the planes, 1 calls the 64-bit cut itself, both with the
  * camera (0 perspective, 1 orthographic), near, and the view distance or the
  * orthographic size (raw fix16); mode 2 cuts into pieces, with columns, rows
- * and 0 */
+ * and 0; mode 3 cuts by the program's limit, with the limit, CMDCTRL and CMDPMOD,
+ * x and y the screen point: -2 when no corner is past it and -1 when the quad goes
+ * whole; mode 4 gives the limit in force, with the dots asked for and half the
+ * display */
 int
-main(void)
+main(int argc, char **argv)
 {
+    if ((argc == 2) && (strcmp(argv[1], "grid") == 0)) {
+        return _inner_grid();
+    }
+
     int mode;
     int camera;
     int near;
@@ -232,6 +346,31 @@ main(void)
 
     while (scanf("%d %d %d %d", &mode, &camera, &near, &distance) == 4) {
         clip_corner_t face[POLYGON_CORNERS];
+
+        if (mode == 3) {
+            int v[POLYGON_CORNERS][6];
+
+            for (int k = 0; k < POLYGON_CORNERS; k++) {
+                if (scanf("%d %d %d %d %d %d", &v[k][0], &v[k][1], &v[k][2],
+                        &v[k][3], &v[k][4], &v[k][5]) != 6) {
+                    return 1;
+                }
+            }
+
+            _inner_line(camera, near, distance, (const int (*)[6])v);
+
+            continue;
+        }
+
+        if (mode == 4) {
+            _render.guard_dots = (uint32_t)camera;
+            _render.clip_x = near;
+            _render.clip_y = distance;
+            _guard_update();
+            printf("%d\n", (int)_render.inner_guard);
+
+            continue;
+        }
 
         for (int k = 0; k < POLYGON_CORNERS; k++) {
             int v[3 + COLOR_CHANNELS];

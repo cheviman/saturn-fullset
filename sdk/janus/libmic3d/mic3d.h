@@ -302,6 +302,50 @@ extern void render_orthographic_set(fix16_t scale);
  * @endcode
  */
 extern void render_near_level_set(uint32_t level);
+/** render_guard_set's default: a face is cut at the sides only where it doesn't fit a VDP1 command, whose coordinates
+ * are 11 bits, -1024..1023 (VDP1 User's Manual ST-013-R3, §6.7, page 105). */
+#define RENDER_GUARD_MAX 1022
+/**
+ * Sets how far from the middle of the screen a face's corner may go out, in the mode's dots on each axis. The VDP1 goes
+ * over a command's lines on the screen and off it, so a long face beside the camera, with a few dots on the screen and
+ * its corners hundreds of dots off, costs it far more than what is seen of it. With a nearer limit such a face goes out
+ * as what is left of it within the limit.
+ *
+ * The program's default is RENDER_GUARD_MAX, and that or more is no limit but the command's own. The least is half the
+ * display's longer side and one dot, 161 at 320x224: a lower value is taken as that, in each display mode.
+ *
+ * Which faces are drawn, which is on top and the depth cue's level are the same with any limit. What changes is inside
+ * the faces that are cut, and on their edges:
+ * - The texture slides: the VDP1 maps the whole of a character onto each quad and takes no texture coordinates, so each
+ *   quad of what is left shows the whole picture, the way round it was in a face cut straight across. One that has to
+ *   stay in place is modelled in shorter faces, or drawn as pieces of its character (tlist_pieces_set), where it slides
+ *   only within the pieces past the limit. Gouraud shading moves the same way.
+ * - An edge can be one dot apart, the cut's corners being whole dots. Two faces that share a side are cut at the same
+ *   dot.
+ *
+ * What is left of a face is one to three commands, each with a table of light_gst_set's pool when it is lit or has
+ * Gouraud shading: both need the room. These go out whole, whatever the limit: lines and polylines; shadow and
+ * half-transparency, which would be done twice where two quads meet; a quad with a corner turned in or crossed over
+ * itself; and render_fixed_xform's faces with Gouraud shading. A program's own commands (render_cmdt_insert) are never
+ * touched.
+ *
+ * It holds from the next mesh on, for both cameras and both CPUs, so a road can have one limit and what stands on it
+ * another. After a change of display mode it works the projection out again, with the DIVU: not from an interrupt handler
+ * (cpu/divu.h).
+ *
+ * @param dots The limit, in dots from the middle of the screen.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t road, car; // the program's own
+ * extern fix16_mat43_t world_matrix, car_matrix;
+ * render_guard_set(255); // the road's long faces, cut near the screen
+ * render_mesh_xform(&road, &world_matrix);
+ * render_guard_set(RENDER_GUARD_MAX);
+ * render_mesh_xform(&car, &car_matrix);
+ * @endcode
+ */
+extern void render_guard_set(uint32_t dots);
 /**
  * Sets the far plane: the view distance doubled level times. Call it after render_perspective_set.
  *

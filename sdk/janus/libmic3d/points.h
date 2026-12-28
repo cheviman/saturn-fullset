@@ -3,9 +3,10 @@
  *    Description:  What one CPU needs to work out a range of a mesh's points (#115): their screen points, their
  *                  depths and, lit, their colours. The master keeps one for its own part and one for the slave's.
  *                  With it, a point times a matrix's row, which the cull's test takes too.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.0: a job keeps its settings from a mesh to the next, #698; the row helper's here)
+ *    Modified:     28-12-2026 (0.4.0: the program's limit at the sides, #1124)
+ *                  24-12-2026 (0.3.0: a job keeps its settings from a mesh to the next, #698; the row helper's here)
  *                  21-12-2026 (0.2.0: what a point's outcode is told by, #928)
  *    Author:       Sebastian Toyos
  */
@@ -58,6 +59,8 @@ typedef struct points_job {
 	fix16_t near;
 	fix16_t off_slope_x;
 	fix16_t off_slope_y;
+	// The limit OUTCODE_INNER is told by (render_guard_set, #1124).
+	int32_t inner_guard;
 	camera_type_t camera_type;
 	// The colours too: lighting on and a light on (__light_enabled).
 	bool lit;
