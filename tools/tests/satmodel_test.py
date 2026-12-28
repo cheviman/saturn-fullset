@@ -4,8 +4,9 @@ Description:  The model editor's test (#1049), with no window and no display: wh
               byte for byte; its actions, their lines in the decisions file and what satasset makes of them; the marks it
               puts on faces whose shape is known; its pictures and its window's, drawn to files; and what it refuses. The
               pictures against the emulator's are sdk/tests/model_editor/model_editor.py's.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
+Modified:     28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
 Author:       Sebastian Toyos
 
     py tools/tests/satmodel_test.py <satmodel> <satasset>
@@ -444,6 +445,101 @@ def picture(path, w, h):
 		+ chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b""))
 
 
+# A quad with a whole picture of 64x32, four flat colours that no dot of the Saturn's picture has: 201 and 57 lose their low
+# bits there.
+PICTURE_QUAD = """mtllib pic.mtl
+v 0 0 0
+v 16 0 0
+v 16 16 0
+v 0 16 0
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+usemtl photo
+f 1/1 2/2 3/3 4/4
+"""
+QUARTERS = ((201, 57, 57), (57, 201, 57), (57, 57, 201), (201, 201, 57))
+
+
+def quarters(path, w, h):
+	def chunk(kind, data):
+		return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+	rows = b"".join(b"\0" + b"".join(bytes(QUARTERS[(x >= w // 2) + 2 * (y >= h // 2)]) for x in range(w)) for y in range(h))
+	path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+		+ chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def on_picture(shot):
+	"""Where a dot of the 64x32 picture is in a window drawn to a file, as --input takes it: the picture is found by its
+	colours, its scale by their width and its place by where one colour ends and the next begins."""
+	w, h, rows = png(shot)
+	first, second, third = (bytes(c) + b"\xff" for c in QUARTERS[:3])
+	found = [(x, y) for y in range(h) for x in range(w - 420) if rows[y][x * 4:x * 4 + 4] in (first, second, third)]
+	scale = round((max(x for x, _ in found) - min(x for x, _ in found) + 1) / 64)
+	row = min(y for _, y in found) + 6 * scale
+	middle_x = min(x for x, y in found if y == row and rows[y][x * 4:x * 4 + 4] == second)
+	column = min(x for x, _ in found) + 6 * scale
+	middle_y = min(y for x, y in found if x == column and rows[y][x * 4:x * 4 + 4] == third)
+	return lambda x, y: f"{middle_x + (x - 32) * scale} {middle_y + (y - 16) * scale}"
+
+
+def pictured(satmodel, satasset, tmp):
+	"""A quad's rectangle of its picture, by --do and by a drag on the picture in the window."""
+	folder = tmp / "pictured"
+	folder.mkdir()
+	path, decisions, shot = folder / "pic.obj", folder / "pic.obj.decisions", folder / "shot.png"
+	path.write_text(PICTURE_QUAD)
+	(folder / "pic.mtl").write_text("newmtl photo\nmap_Kd t.png\nnewmtl red\nKd 1 0 0\n")
+	quarters(folder / "t.png", 64, 32)
+	points = {4: "0 16 0", 1: "0 0 0", 2: "16 0 0", 3: "16 16 0"}
+
+	def said_lines(corners, tail):
+		return ("".join(f"point {n} {points[c]}\n" for n, c in enumerate(corners, 1)) + f'picture 1 2 3 4{tail}\n')
+
+	def files(command):
+		code, said = run(*command)
+		check(f"picture: {command[1:3]}", code == 0, said)
+		return [(folder / f).read_bytes() for f in ("m.c", "m.h")]
+
+	plain = files([satasset, "mesh", path, folder / "m.c", folder / "m.h", "m"])
+	for action, want in (
+			("picture 0 8 4 16 8", said_lines((1, 2, 3, 4), " at 8 4 16 8")),
+			('picture 0 8 4 16 8 material "photo" from 3 mirrored', said_lines((4, 1, 2, 3), ' material "photo" at 8 4 16 8 mirrored'))):
+		decisions.unlink(missing_ok=True)
+		ours = files([satmodel, "--do", action, "--do", "save", "--export", folder / "m.c", folder / "m.h", "m", path])
+		check(f"{action}: its lines", decisions.read_text() == FIRST + want, decisions.read_text())
+		check(f"{action}: satasset's bytes", ours == files([satasset, "mesh", path, folder / "m.c", folder / "m.h", "m"]))
+		check(f"{action}: changes the model", ours != plain)
+	decisions.unlink()
+	for action, why in (("picture 0 60 0 8 8", "leaves the 64x32 picture"), ("picture 0 0 0 12 8", "multiple of 8"),
+			('picture 0 0 0 8 8 material "red"', "the material 'red' has no picture"), ("picture 1 0 0 8 8", "there is no face 1"),
+			("picture 0 0 0 8 8 from 4", "there is no corner 4"), ("picture 0 0 0 8", "isn't an action")):
+		code, said = run(satmodel, "--do", action, "--do", "save", path)
+		check(f"can't be done: {action}", code == 1 and why in said and not decisions.exists(), f"{code}: {said}")
+
+	def window(*inputs, show="edit,picture"):
+		decisions.unlink(missing_ok=True)
+		code, said = run(satmodel, "--shot", shot, "--show", show, "--select", "0", *[a for i in inputs for a in ("--input", i)], path)
+		check(f"window: {inputs}", code == 0, said)
+		return decisions.read_text() if decisions.exists() else None
+
+	window()
+	at = on_picture(shot)
+
+	def drag(a, b):
+		return f"drag {at(*a)} {at(*b)}"
+
+	# The face's corners are kept as they are on the picture, its upper left the point at 0 16.
+	for what, a, b, rect in (("a rectangle", (8, 4), (24, 12), "8 4 16 8"), ("21 dots wide, rounded to 24", (8, 4), (29, 12), "8 4 24 8"),
+			("from its lower right", (40, 20), (19, 6), "16 6 24 14"), ("past the picture", (48, 24), (90, 60), "48 24 16 8")):
+		text = window(drag(a, b), "Ctrl+S")
+		check(f"window: {what}", text == FIRST + said_lines((4, 1, 2, 3), f' material "photo" at {rect}'), str(text))
+	check("window: the rectangle undone", window(drag((8, 4), (24, 12)), "Ctrl+Z", "Ctrl+S") is None)
+	check("window: a click takes no rectangle", window(f"click {at(20, 10)}", "Ctrl+S") is None)
+	check("window control: with no picture shown the drag changes nothing", window(drag((8, 4), (24, 12)), "Ctrl+S", show="edit") is None)
+
+
 def outlived(satmodel, tmp):
 	"""What the window keeps while the model changes under it. A read past the end may go unseen: a build with
 	SATURN_MODEL_EDITOR_ASAN stops at it, and is what this is for."""
@@ -542,6 +638,7 @@ def main():
 		window(satmodel, tmp)
 		edits(satmodel, satasset, tmp)
 		hand(satmodel, tmp)
+		pictured(satmodel, satasset, tmp)
 		outlived(satmodel, tmp)
 		refusals(satmodel, tmp)
 	print("satmodel_test: " + ("all checks pass" if failures == 0 else f"{failures} checks fail"))

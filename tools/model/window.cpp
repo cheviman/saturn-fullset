@@ -2,8 +2,9 @@
  *    Name:         window.cpp
  *    Description:  The model editor's window (#1049): the file's model and the Saturn's side by side, the views over them, the
  *                  faces' list and the animation's time.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the picture's rectangle chosen on it, #1083)
  *    Author:       Sebastian Toyos
  *
  *    It holds what is on the screen and nothing of the model: the document converts, draw.h draws and classifies. The look
@@ -85,6 +86,7 @@ namespace satmodel
 				this->_quads = arguments.shows("quads");
 				this->_unseen = arguments.shows("unseen");
 				this->_editing = this->_editingShown = arguments.shows("edit");
+				this->_picture = arguments.shows("picture");
 				if(this->_document.converted())
 				{
 					for(int f : arguments.picked)
@@ -97,7 +99,8 @@ namespace satmodel
 			}
 			~Window()
 			{
-				for(Texture* t : { &this->_saturnTexture, &this->_originalTexture, &this->_smallTexture, &this->_saturnMarks, &this->_originalMarks })
+				for(Texture* t : { &this->_saturnTexture, &this->_originalTexture, &this->_smallTexture, &this->_saturnMarks, &this->_originalMarks,
+						&this->_pictureTexture })
 					if(t->texture) SDL_DestroyTexture(t->texture);
 				ImGui_ImplSDLRenderer3_Shutdown();
 				ImGui::DestroyContext();
@@ -230,6 +233,9 @@ namespace satmodel
 			{
 				// What was drawn, and a press under way, are of the model before.
 				this->_drawn = false;
+				this->_pictureLoaded = -1;
+				this->_pictureFace = -1;
+				this->_pictureDrag = false;
 				this->_places.clear();
 				this->_originalPlaces.clear();
 				this->_here.clear();
@@ -480,7 +486,7 @@ namespace satmodel
 				const float width = static_cast<float>(this->_view.width), height = static_cast<float>(this->_view.height);
 				const auto fits = [&](float w, float h) { return std::max(0.25f, std::min(w / width, (h - title) / height)); };
 				const float beside = fits((room.x - gap) / 2.0f, room.y), over = fits(room.x, (room.y - gap) / 2.0f), alone = fits(room.x, room.y);
-				const bool both = this->_layout == Layout::Both, side = beside >= over;
+				const bool both = this->_layout == Layout::Both || this->picturing(), side = beside >= over;
 				float scale = both ? std::max(beside, over) : alone;
 				// Whole dots when there is room for two or more.
 				if(scale >= 2.0f) scale = std::floor(scale);
@@ -488,16 +494,252 @@ namespace satmodel
 				const ImVec2 size(width * scale, height * scale);
 				const ImVec2 start = ImGui::GetCursorPos();
 				const ImVec2 cell(both && side ? (room.x - gap) / 2.0f : room.x, both && !side ? (room.y - gap) / 2.0f : room.y);
-				if(this->_layout != Layout::Saturn)
+				if(this->picturing())
+				{
+					ImGui::SetCursorPos(start);
+					this->pictureView(cell);
+				}
+				else if(this->_layout != Layout::Saturn)
 				{
 					ImGui::SetCursorPos(ImVec2(start.x + (cell.x - size.x) / 2.0f, start.y));
 					this->view(this->_editing ? "With its decisions" : "The file's", this->_originalTexture, this->_originalMarks, size, scale, true);
 				}
-				if(this->_layout != Layout::Original)
+				if(this->_layout != Layout::Original || this->picturing())
 				{
 					const ImVec2 at(start.x + (both && side ? cell.x + gap : 0.0f), start.y + (both && !side ? cell.y + gap : 0.0f));
 					ImGui::SetCursorPos(ImVec2(at.x + (cell.x - size.x) / 2.0f, at.y));
 					this->view("The Saturn's", this->_saturnTexture, this->_saturnMarks, size, scale, false);
+				}
+			}
+
+			// The quad whose picture is being chosen, -1 when the picture isn't shown: the Edit tab, asked for, with that face alone.
+			int pictureFace() const
+			{
+				if(!this->_picture || !this->_editing || this->_onPoints || !this->_document.converted() || this->_picked.size() != 1) return -1;
+				const int f = *this->_picked.begin();
+				return this->run().decided.faces[f].count == 4 && this->pictureCount() > 0 ? f : -1;
+			}
+			bool picturing() const { return this->pictureFace() >= 0; }
+			int pictureCount() const
+			{
+				int n = 0;
+				const MeshDoc& doc = this->run().decided;
+				for(int m = 0; m < this->run().read.material_count; m++) n += doc.materials[m].picture >= 0;
+				return n;
+			}
+
+			// The rectangle the face has now, and how it is turned on it; with none, a whole picture's, its upper left corner
+			// the face's that is upper left on the screen.
+			void pictureRead(int f)
+			{
+				if(f == this->_pictureFace) return;
+				this->_pictureFace = f;
+				const MeshDoc& doc = this->run().decided;
+				const MeshDocFace& face = doc.faces[f];
+				const int materials = this->run().read.material_count;
+				int material = -1;
+				for(int m = 0; m < materials && material < 0; m++)
+					if(doc.materials[m].picture >= 0 && face.material >= 0
+						&& (m == face.material || std::string(doc.materials[m].name) == doc.materials[face.material].name)) material = m;
+				for(int m = 0; m < materials && material < 0; m++)
+					if(doc.materials[m].picture >= 0) material = m;
+				this->_pictureMaterial = material;
+				const int w = doc.materials[material].width, h = doc.materials[material].height;
+				this->_rect[0] = this->_rect[1] = 0;
+				this->_rect[2] = std::min(w / MESH_CHAR_WIDTH_STEP * MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX);
+				this->_rect[3] = std::min(h, MESH_CHAR_HEIGHT_MAX);
+				this->_first = 0;
+				this->_mirrored = false;
+				if(face.material == material)
+				{
+					double px[4], py[4];
+					for(int k = 0; k < 4; k++)
+					{
+						px[k] = face.uv[k][0] * w;
+						py[k] = (1.0 - face.uv[k][1]) * h;
+					}
+					const double x0 = std::min({ px[0], px[1], px[2], px[3] }), x1 = std::max({ px[0], px[1], px[2], px[3] });
+					const double y0 = std::min({ py[0], py[1], py[2], py[3] }), y1 = std::max({ py[0], py[1], py[2], py[3] });
+					const auto at = [&](int k, double x, double y) { return std::fabs(px[k % 4] - x) < 0.5 && std::fabs(py[k % 4] - y) < 0.5; };
+					for(int k = 0; k < 4; k++)
+					{
+						const bool straight = at(k, x0, y0) && at(k + 1, x0, y1) && at(k + 2, x1, y1) && at(k + 3, x1, y0);
+						const bool mirrored = at(k, x1, y0) && at(k + 1, x1, y1) && at(k + 2, x0, y1) && at(k + 3, x0, y0);
+						if(!straight && !mirrored) continue;
+						this->_rect[0] = static_cast<int>(std::lround(x0));
+						this->_rect[1] = static_cast<int>(std::lround(y0));
+						this->_rect[2] = static_cast<int>(std::lround(x1 - x0));
+						this->_rect[3] = static_cast<int>(std::lround(y1 - y0));
+						this->_first = k;
+						this->_mirrored = mirrored;
+						break;
+					}
+				}
+				else if(this->placed())
+				{
+					double least = DBL_MAX;
+					for(int k = 0; k < 4; k++)
+					{
+						const Place& p = this->_places[static_cast<size_t>(this->_document.placeOf(face.corners[k]))];
+						if(p.x + p.y >= least) continue;
+						least = p.x + p.y;
+						this->_first = k;
+					}
+				}
+			}
+
+			// The picture's rectangle onto the face, at the next frame's start.
+			void pictureApply()
+			{
+				const int f = this->pictureFace();
+				if(f < 0) return;
+				this->later([this, f, material = std::string(this->materialName(this->_pictureMaterial)),
+					rect = std::vector<double>(this->_rect, this->_rect + 4), first = this->_first, mirrored = this->_mirrored](std::string& error)
+				{
+					return facesPicture(this->_document, f, &material, rect.data(), first, mirrored, error);
+				});
+			}
+
+			// The rectangle from a press to where the mouse is, in the picture's dots: the width to the nearest multiple the VDP1
+			// takes, away from the side the press was on, and both held inside the picture.
+			void pictureDragged(const ImVec2& from, const ImVec2& to, int w, int h)
+			{
+				const auto dot = [](float v, int most) { return std::clamp(static_cast<int>(std::lround(v)), 0, most); };
+				const int ax = dot(from.x, w), ay = dot(from.y, h), bx = dot(to.x, w), by = dot(to.y, h);
+				const int room = bx < ax ? ax : w - ax;
+				const int most = std::min(room, MESH_CHAR_WIDTH_MAX) / MESH_CHAR_WIDTH_STEP * MESH_CHAR_WIDTH_STEP;
+				const int wide = std::min((std::abs(bx - ax) + MESH_CHAR_WIDTH_STEP / 2) / MESH_CHAR_WIDTH_STEP * MESH_CHAR_WIDTH_STEP, most);
+				const int high = std::min(std::abs(by - ay), MESH_CHAR_HEIGHT_MAX);
+				if(wide < MESH_CHAR_WIDTH_STEP || high < 1) return;
+				this->_rect[0] = bx < ax ? ax - wide : ax;
+				this->_rect[1] = by < ay ? ay - high : ay;
+				this->_rect[2] = wide;
+				this->_rect[3] = high;
+			}
+
+			void pictureView(const ImVec2& cell)
+			{
+				this->pictureRead(this->pictureFace());
+				const MeshDoc& doc = this->run().decided;
+				const MeshDocMaterial& material = doc.materials[this->_pictureMaterial];
+				const ModelRunPicture& picture = this->run().pictures[material.picture];
+				if(this->_pictureLoaded != material.picture)
+				{
+					this->textureSet(this->_pictureTexture, picture.rgba, picture.w, picture.h, SDL_SCALEMODE_NEAREST);
+					this->_pictureLoaded = material.picture;
+				}
+				const ImVec2 start = ImGui::GetCursorPos();
+				const float title = ImGui::GetFrameHeight();
+				const float fits = std::min(cell.x / picture.w, (cell.y - title) / picture.h);
+				// Whole dots when there is room for two or more.
+				const float scale = fits >= 2.0f ? std::floor(fits) : fits;
+				const ImVec2 size(picture.w * scale, picture.h * scale);
+				ImGui::SetCursorPos(ImVec2(start.x + (cell.x - size.x) / 2.0f, start.y));
+				ImGui::BeginGroup();
+				ImGui::PushFont(this->_fonts.uiBold, 0.0f);
+				ImGui::Text("The picture of %s", material.name);
+				ImGui::PopFont();
+				ImGui::SameLine();
+				ImGui::PushStyleColor(ImGuiCol_Text, theme::DIM);
+				ImGui::Text("%dx%d, drag the face's rectangle", picture.w, picture.h);
+				ImGui::PopStyleColor();
+				const ImVec2 at = ImGui::GetCursorScreenPos();
+				ImDrawList* list = ImGui::GetWindowDrawList();
+				const ImVec2 end(at.x + size.x, at.y + size.y);
+				ImGui::InvisibleButton("picture", size);
+				const ImVec2 mouse = ImGui::GetIO().MousePos;
+				const auto dots = [&](const ImVec2& p) { return ImVec2((p.x - at.x) / scale, (p.y - at.y) / scale); };
+				if(ImGui::IsItemActivated() && !this->_stale)
+				{
+					this->_pictureFrom = dots(mouse);
+					this->_pictureDrag = false;
+					std::copy(this->_rect, this->_rect + 4, this->_rectWas);
+				}
+				if(!this->_stale && (ImGui::IsItemActive() || ImGui::IsItemDeactivated()))
+				{
+					const ImVec2 moved = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f);
+					if(std::fabs(moved.x) + std::fabs(moved.y) >= CLICK * this->_scale) this->_pictureDrag = true;
+					if(this->_pictureDrag) this->pictureDragged(this->_pictureFrom, dots(mouse), picture.w, picture.h);
+				}
+				if(ImGui::IsItemDeactivated() && this->_pictureDrag)
+				{
+					this->_pictureDrag = false;
+					if(!std::equal(this->_rect, this->_rect + 4, this->_rectWas) || doc.faces[this->_pictureFace].material != this->_pictureMaterial)
+						this->pictureApply();
+				}
+				list->AddRectFilled(at, end, theme::HEADER);
+				if(this->_pictureTexture.texture) list->AddImage(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(this->_pictureTexture.texture)), at, end);
+				list->AddRect(at, end, theme::LINE);
+				const ImVec2 low(at.x + this->_rect[0] * scale, at.y + this->_rect[1] * scale);
+				const ImVec2 high(low.x + this->_rect[2] * scale, low.y + this->_rect[3] * scale);
+				list->AddRect(ImVec2(low.x - 1.0f, low.y - 1.0f), ImVec2(high.x + 1.0f, high.y + 1.0f), IM_COL32(0, 0, 0, 0xFF), 0.0f, 0, 3.0f * this->_scale);
+				list->AddRect(low, high, MARK_PICKED, 0.0f, 0, 2.0f * this->_scale);
+				// The face's corners on the rectangle, in the order the decision names them.
+				const ImVec2 corners[4] = { low, ImVec2(low.x, high.y), high, ImVec2(high.x, low.y) };
+				const ImVec2 mirrored[4] = { corners[3], corners[2], corners[1], corners[0] };
+				ImGui::PushFont(this->_fonts.mono, 0.0f);
+				for(int k = 0; k < 4; k++) this->cornerName(list, this->_mirrored ? mirrored[k] : corners[k], k);
+				ImGui::PopFont();
+				ImGui::EndGroup();
+			}
+			void cornerName(ImDrawList* list, const ImVec2& p, int k)
+			{
+				const char name[2] = { static_cast<char>('a' + k), '\0' };
+				const ImVec2 text = ImGui::CalcTextSize(name);
+				const float half = text.y * 0.55f;
+				list->AddRectFilled(ImVec2(p.x - half, p.y - half), ImVec2(p.x + half, p.y + half), MARK_PICKED);
+				list->AddText(ImVec2(p.x - text.x / 2.0f, p.y - text.y / 2.0f), IM_COL32(0xFF, 0xFF, 0xFF, 0xFF), name);
+			}
+
+			// The Edit tab's part of the picture: its material, the numbers, and how it is turned.
+			void pictureTools()
+			{
+				this->pictureRead(this->pictureFace());
+				const MeshDoc& doc = this->run().decided;
+				ImGui::SetNextItemWidth(130.0f * this->_scale);
+				if(ImGui::BeginCombo("##picturematerial", this->materialName(this->_pictureMaterial)))
+				{
+					for(int m = 0; m < this->run().read.material_count; m++)
+					{
+						if(doc.materials[m].picture < 0) continue;
+						ImGui::PushID(m);
+						if(ImGui::Selectable(this->materialName(m), m == this->_pictureMaterial) && m != this->_pictureMaterial)
+						{
+							this->_pictureMaterial = m;
+							const int w = doc.materials[m].width, h = doc.materials[m].height;
+							this->_rect[2] = std::min(this->_rect[2], w / MESH_CHAR_WIDTH_STEP * MESH_CHAR_WIDTH_STEP);
+							this->_rect[3] = std::min(this->_rect[3], h);
+							this->_rect[0] = std::min(this->_rect[0], w - this->_rect[2]);
+							this->_rect[1] = std::min(this->_rect[1], h - this->_rect[3]);
+							this->pictureApply();
+						}
+						ImGui::PopID();
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::SetItemTooltip("Whose picture the face is drawn with");
+				ImGui::SameLine();
+				this->words("x y w h");
+				for(int k = 0; k < 4; k++)
+				{
+					ImGui::PushID(k);
+					if(k > 0) ImGui::SameLine();
+					ImGui::SetNextItemWidth(60.0f * this->_scale);
+					ImGui::InputInt("##rect", &this->_rect[k], 0, 0);
+					// What is typed is given as it is: the decision says what the VDP1 can't take.
+					if(ImGui::IsItemDeactivatedAfterEdit()) this->pictureApply();
+					ImGui::PopID();
+				}
+				if(this->action("Apply", true, "The face drawn with this rectangle", true)) this->pictureApply();
+				if(this->action("Turn picture", true, "The picture a quarter turn round on the face"))
+				{
+					this->_first = (this->_first + 1) % 4;
+					this->pictureApply();
+				}
+				if(this->action("Mirrored", true, "The picture's left and right traded"))
+				{
+					this->_mirrored = !this->_mirrored;
+					this->pictureApply();
 				}
 			}
 
@@ -992,6 +1234,12 @@ namespace satmodel
 					return facesColor(this->_document, this->selected(), colour, error);
 				});
 				ImGui::SameLine(0.0f, 18.0f * this->_scale);
+				const bool quad = quads == 1 && triangles == 0;
+				ImGui::BeginDisabled(!quad || this->pictureCount() == 0);
+				if(this->choice("Picture", this->_picture && quad)) this->_picture = !this->_picture;
+				ImGui::EndDisabled();
+				ImGui::SetItemTooltip("One quad's rectangle of a material's picture, chosen on the picture. A pair of triangles is joined first (J)");
+				ImGui::SameLine(0.0f, 18.0f * this->_scale);
 				this->words("Out by");
 				ImGui::SameLine();
 				this->field("##out", &this->_out, "%.4g", 60.0f);
@@ -1011,6 +1259,7 @@ namespace satmodel
 						return facesExtrude(this->_document, this->selected(), by, error);
 					});
 				}
+				if(this->picturing()) this->pictureTools();
 			}
 
 			const char* materialName(int m) const { return m >= 0 && m < this->run().read.material_count ? this->run().read.materials[m].name : "No material"; }
@@ -1522,6 +1771,13 @@ namespace satmodel
 
 			Picture _saturn, _original;
 			Texture _saturnTexture, _originalTexture, _smallTexture, _saturnMarks, _originalMarks;
+			// The picture the selected quad's rectangle is chosen on: whether it is asked for, the face the fields are of, its
+			// material, the rectangle, the face's corner at its upper left, and a drag under way.
+			Texture _pictureTexture;
+			bool _picture = false, _pictureDrag = false, _mirrored = false;
+			int _pictureFace = -1, _pictureMaterial = 0, _pictureLoaded = -1, _first = 0;
+			int _rect[4] = { 0, 0, 8, 8 }, _rectWas[4] = { 0, 0, 0, 0 };
+			ImVec2 _pictureFrom = ImVec2(0.0f, 0.0f);
 			std::vector<Place> _places, _originalPlaces;
 			std::vector<std::vector<int>> _partsOf;    // the decided model's faces each of the file's is in
 			std::vector<int> _convertedOf;       // the converted face each of the decided model's went into

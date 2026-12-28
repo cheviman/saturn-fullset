@@ -1,8 +1,9 @@
 /**
  *    Name:         mesh_decide.c
  *    Description:  A model's decisions (#1049): the text into decisions, and each of them into the model.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
  *    Author:       Sebastian Toyos
  *
  *    A point of the file is a place: every vertex of the model that is there in every frame. A model has several at one
@@ -1181,6 +1182,97 @@ decide_extrude(State *s, Line *line)
 	return 0;
 }
 
+// A material's picture, for a face that is to have it: the one named, or the face's own, or, for a face in a plain colour
+// that has the name of a material with a picture (one made by face, or coloured), that material's. -1 with the reason.
+static int
+picture_material(State *s, const MeshDocFace *face, const char *name)
+{
+	const MeshDoc *doc = s->doc;
+	if (name) {
+		int m = material_named(s, name);
+		if (m >= 0 && doc->materials[m].picture < 0) {
+			return -unfit(s, "the material '%.80s' has no picture", name);
+		}
+		return m;
+	}
+	int own = face->material;
+	for (int m = 0; own >= 0 && m < s->materials; m++) {
+		if (doc->materials[m].picture >= 0 && (doc->materials[own].picture >= 0 ? m == own
+				: strcmp(doc->materials[m].name, doc->materials[own].name) == 0)) {
+			return m;
+		}
+	}
+	return -unfit(s, "the face has no picture: material \"<name>\" after the points says whose");
+}
+
+// picture <a> <b> <c> <d> [material "<name>"] at <x> <y> <w> <h> [mirrored]: the face drawn with that rectangle of a
+// material's picture, a at its upper left and the others round it as the face goes, b lower left, c lower right; mirrored,
+// a at its upper right, b lower right. The texture coordinates are what an OBJ gives, so the converter cuts the same
+// character from them.
+static int
+decide_picture(State *s, Line *line)
+{
+	int numbers[CORNERS], turn, count = corners_read(line, numbers);
+	const char *name = NULL;
+	double at[4];
+	if (!count) {
+		return -1;
+	}
+	if (word_is(line, "material") && !(name = name_read(line))) {
+		return -1;
+	}
+	if (!word_is(line, "at")) {
+		return -1;
+	}
+	for (int k = 0; k < 4; k++) {
+		if (!number_read(line, &at[k])) {
+			return -1;
+		}
+	}
+	int mirrored = word_is(line, "mirrored");
+	if (line->next < line->count) {
+		return -1;
+	}
+	int f = face_named(s, numbers, count, &turn);
+	if (f < 0) {
+		return 1;
+	}
+	MeshDocFace *face = &s->doc->faces[f];
+	if (face->count != CORNERS) {
+		return unfit(s, "the face is a triangle, which the VDP1 squashes a picture onto: join it with its neighbour first");
+	}
+	int material = picture_material(s, face, name);
+	if (material < 0) {
+		return 1;
+	}
+	const MeshDocMaterial *picture = &s->doc->materials[material];
+	// Dots are whole, and nothing is rounded: a rectangle other than the one written would be another picture.
+	for (int k = 0; k < 4; k++) {
+		if (floor(at[k]) != at[k]) {
+			return unfit(s, "a rectangle is of whole dots");
+		}
+	}
+	double x = at[0], y = at[1], w = at[2], h = at[3];
+	if (!(w >= 1.0 && h >= 1.0 && w <= MESH_CHAR_WIDTH_MAX && h <= MESH_CHAR_HEIGHT_MAX && fmod(w, MESH_CHAR_WIDTH_STEP) == 0.0)) {
+		return unfit(s, "a %gx%g rectangle: the VDP1 takes a width that is a multiple of %d up to %d, and a height of 1 to %d", w, h,
+			MESH_CHAR_WIDTH_STEP, MESH_CHAR_WIDTH_MAX, MESH_CHAR_HEIGHT_MAX);
+	}
+	if (x < 0.0 || y < 0.0 || x + w > picture->width || y + h > picture->height) {
+		return unfit(s, "the rectangle leaves the %dx%d picture of '%.80s'", picture->width, picture->height, picture->name);
+	}
+	// The corners in the face's order, from a: the upper left, lower left, lower right and upper right; mirrored, the same
+	// with left and right traded.
+	static const int right[CORNERS] = { 0, 0, 1, 1 }, down[CORNERS] = { 0, 1, 1, 0 };
+	for (int k = 0; k < CORNERS; k++) {
+		int i = (k + turn) % CORNERS;
+		face->uv[i][0] = (x + (right[k] != mirrored ? w : 0.0)) / picture->width;
+		face->uv[i][1] = 1.0 - (y + (down[k] ? h : 0.0)) / picture->height;
+	}
+	face->material = material;
+	face->line = s->line;
+	return 0;
+}
+
 // mirror x|y|z at <v>: the model's other half, whose points on the plane are the ones there are.
 static int
 decide_mirror(State *s, Line *line)
@@ -1304,6 +1396,7 @@ static const Kind kinds[] = {
 	{ "face", decide_face, "face <a> <b> <c> [<d>] [material \"<name>\" | color <r> <g> <b>]" },
 	{ "color", decide_color, "color <a> <b> <c> [<d>] to <r> <g> <b>" },
 	{ "material", decide_material, "material \"<name>\" to <r> <g> <b>, or as \"<other>\"" },
+	{ "picture", decide_picture, "picture <a> <b> <c> <d> [material \"<name>\"] at <x> <y> <w> <h> [mirrored]" },
 	{ "extrude", decide_extrude, "extrude <a> <b> <c> [<d>] by <x> <y> <z> as <n>..., a number for each corner" },
 	{ "mirror", decide_mirror, "mirror x|y|z at <coordinate>" },
 	{ "warp", decide_warp, "warp <dots> [for <a> <b> <c>]" }

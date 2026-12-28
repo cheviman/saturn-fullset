@@ -2,8 +2,9 @@
  *    Name:         edit.h
  *    Description:  What the model editor changes (#1049): each action is a function that decides something of the document, as
  *                  the lines its file gets, and the same action in words for the command line. The window only calls them.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
  *    Author:       Sebastian Toyos
  *
  *    Faces and points are numbers of the decided model (ModelRun::decided), as satmodel --parts lists them. Each function
@@ -31,6 +32,10 @@ namespace satmodel
 	// Each face by its own: neighbours come apart.
 	bool facesExtrude(Document& document, const Numbers& faces, const double* by, std::string& error);
 	bool facesWarp(Document& document, const Numbers& faces, double dots, std::string& error);
+	// The quad drawn with a rectangle of a material's picture: x, y, width and height in dots, from the face's corner first
+	// at its upper left, or upper right when mirrored. material, its name, or nullptr for the face's own.
+	bool facesPicture(Document& document, int face, const std::string* material, const double* rectangle, int first, bool mirrored,
+		std::string& error);
 
 	bool pointsMove(Document& document, const Numbers& points, const double* by, std::string& error);
 	bool pointsWeld(Document& document, const Numbers& points, std::string& error);

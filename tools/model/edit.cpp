@@ -1,8 +1,9 @@
 /**
  *    Name:         edit.cpp
  *    Description:  The model editor's actions (#1049), each into the lines of the model's decisions file.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
  *    Author:       Sebastian Toyos
  */
 
@@ -168,6 +169,23 @@ namespace satmodel
 		return eachFace(document, faces, ("warp " + number(dots) + " for").c_str(), "", error);
 	}
 
+	bool facesPicture(Document& document, int face, const std::string* material, const double* rectangle, int first, bool mirrored,
+		std::string& error)
+	{
+		if(!right(document, { face }, false, 1, 1, error)) return false;
+		const int count = docOf(document).faces[face].count;
+		if(first < 0 || first >= count)
+		{
+			error = "there is no corner " + std::to_string(first) + " of the face: 0 to " + std::to_string(count - 1);
+			return false;
+		}
+		Lines lines(document);
+		std::string line = "picture" + lines.face(face, first) + (material ? " material " + quoted(*material) : "") + " at";
+		for(int k = 0; k < 4; k++) line += " " + number(rectangle[k]);
+		lines.add(line + (mirrored ? " mirrored" : ""));
+		return lines.decide(document, error);
+	}
+
 	bool facesApart(Document& document, const Numbers& faces, std::string& error)
 	{
 		if(!right(document, faces, false, 1, ANY, error)) return false;
@@ -305,6 +323,7 @@ namespace satmodel
 		"      extrude <f>... by <x> <y> <z>, extrude <f>... out <distance>, move <p>... by <x> <y> <z>, weld <p> <p>...,\n"
 		"      weld-near <distance>, add <x> <y> <z>, face <p> <p> <p> [<p>] [material \"<name>\" | color <r> <g> <b>],\n"
 		"      material \"<name>\" to <r> <g> <b>, material \"<name>\" as \"<other>\", mirror x|y|z at <v>,\n"
+		"      picture <f> <x> <y> <w> <h> [material \"<name>\"] [from <corner>] [mirrored],\n"
 		"      warp <dots> [for <f>...], forget <line>..., forget-unfit, undo, redo, save\n";
 
 	namespace
@@ -394,6 +413,19 @@ namespace satmodel
 		if(action == "add") return words.reals(v), words.whole() && pointAdd(document, v, error);
 		if(action == "forget") { const Numbers lines = words.numbers(); return words.whole() && document.forget(lines, error); }
 		if(action == "forget-unfit") return words.whole() && forgetUnfit(document, error);
+		if(action == "picture")
+		{
+			const double face = words.real();
+			double rectangle[4];
+			for(double& side : rectangle) side = words.real();
+			std::string name;
+			const bool named = words.is("material");
+			if(named) name = words.word();
+			const double first = words.is("from") ? words.real() : 0.0;
+			const bool mirrored = words.is("mirrored");
+			if(!words.whole() || std::floor(face) != face || std::floor(first) != first || std::fabs(face) > 0x7FFFFFFF || std::fabs(first) > 4) return false;
+			return facesPicture(document, static_cast<int>(face), named ? &name : nullptr, rectangle, static_cast<int>(first), mirrored, error);
+		}
 		if(action == "weld-near") { const double d = words.real(); return words.whole() && weldNear(document, d, error); }
 		if(action == "warp")
 		{

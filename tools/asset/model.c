@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.17.0
+ *    Version:      0.18.0
  *    Created:      21-11-2026
- *    Modified:     27-12-2026 (0.17.0: a sheet of pictures, --sheet, #1051)
+ *    Modified:     28-12-2026 (0.18.0: the pictures' sizes, for the decision picture, #1083)
+ *                  27-12-2026 (0.17.0: a sheet of pictures, --sheet, #1051)
  *                  27-12-2026 (0.16.0: what a model costs, --costs, --max-faces and --max-ms, #1050)
  *                  27-12-2026 (0.15.0: the decisions beside the model, --decisions and --no-decisions, #1049)
  *                  27-12-2026 (0.14.0: the conversion as a function that gives the mesh it made, model_run, #1049)
@@ -385,11 +386,6 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 // A lookup table is 16 words, on a 20H boundary as a character is (5.2, p. 62; CMDCOLR, p. 101).
 #define MESH_LOOKUP_COLORS 16
 #define MESH_BANK_COLORS 256
-// CMDSIZE (6.6, p. 104): the width / 8 in bits 13-8, the height in bits 7-0. The width is a multiple of 8
-// dots (p. 124), so at most 63 * 8; the height at most 255.
-#define MESH_CHAR_WIDTH_STEP 8
-#define MESH_CHAR_WIDTH_MAX 504
-#define MESH_CHAR_HEIGHT_MAX 255
 #define MESH_SIZE_WIDTH_SHIFT 8
 // CMDSRCA is the character's address / 8 (p. 124), and a character starts on 20H bytes (6.5, p. 103):
 // each is padded to the next with transparent words, which no face reads.
@@ -4653,7 +4649,11 @@ model_doc(const Model *m, MeshDoc *doc)
 		}
 	}
 	for (int i = 0; i < m->material_count; i++) {
-		(void)mesh_doc_material_add(doc, m->materials[i].name, m->materials[i].rgb, m->materials[i].picture);
+		int added = mesh_doc_material_add(doc, m->materials[i].name, m->materials[i].rgb, m->materials[i].picture);
+		if (m->materials[i].picture >= 0) {
+			doc->materials[added].width = m->pictures[m->materials[i].picture].w;
+			doc->materials[added].height = m->pictures[m->materials[i].picture].h;
+		}
 	}
 	for (int f = 0; f < m->face_count; f++) {
 		const Face *face = &m->faces[f];

@@ -2,9 +2,9 @@
 	Name:         models.md
 	Description:  How to bring a 3D model into a project: the formats, the steps from a file to a drawn model, its pictures and
 	              its costs, when a fixed side pays, and what is the person's to decide (#1051)
-	Version:      0.2.1
+	Version:      0.3.0
 	Created:      27-12-2026
-	Modified:     27-12-2026 (0.2.1: bones, #1084; 0.2.0: the decisions file and the window, #1049)
+	Modified:     28-12-2026 (0.3.0: a face's rectangle of a picture, #1083; 27-12-2026, 0.2.1: bones, #1084; 0.2.0: the decisions file and the window, #1049)
 	Author:       Sebastian Toyos
 -->
 
@@ -137,6 +137,7 @@ The lines apply in their order, each over what the ones before left:
 | `delete 1 2 3 4`, `face 1 2 3 4 color 200 40 40` | a face out; a new face |
 | `color 1 2 3 4 to 200 40 40`, `material "skin" to 220 180 150` | a face's colour, 0 to 255 a channel; a material's |
 | `extrude 1 2 3 4 by 0 4 0 as 5 6 7 8`, `mirror x at 0` | a face pushed out with its sides; the model's other half |
+| `picture 1 2 3 4 material "skin" at 0 0 32 32` | the quad drawn with that rectangle of the material's picture (dots from its upper left; width a multiple of 8), point 1 at its upper left; `mirrored` at the end mirrors it |
 | `warp 2` | how many dots a picture may move for two triangles to pair |
 
 - Write it when the change can be said in words with its place: "the lid in red", "take out the soles", "these two triangles in one
