@@ -3,9 +3,10 @@ Name:         mesh_decisions_test.py
 Description:  A model's decisions file (#1049, tools/asset/mesh_decide.h), by satasset's command line: each decision against
               the same change made by hand in the model's own file, byte for byte; what no longer fits, and files that are
               broken.
-Version:      0.2.0
+Version:      0.3.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
+Modified:     28-12-2026 (0.3.0: a decision that changes no face, with --optimize none, #1133)
+              28-12-2026 (0.2.0: a face's rectangle of a picture, #1083)
 Author:       Sebastian Toyos
 
     py tools/tests/mesh_decisions_test.py <satasset>
@@ -293,8 +294,7 @@ def rectangles(tool):
 	base = model("picture", *whole)
 	options = ("--optimize", "none")
 
-	# The default options, as the build's: with --optimize none a decided model numbers its points as its commands go round
-	# them, and a file that decides nothing as the file has them, where a character is turned.
+	# The default options, as the build's: --optimize none has a case of its own below.
 	def alike(what, decisions, hand, start=base, more=()):
 		code, said, got = tool.convert(start, FIRST + names + decisions, more)
 		code2, said2, want = tool.convert(model("picture_hand", *hand), None, more)
@@ -309,6 +309,16 @@ def rectangles(tool):
 	alike("picture mirrored", "picture 4 1 2 3 at 8 4 16 8 mirrored\n", quad("photo", 8, 4, 16, 8, mirrored=True))
 	alike("picture at any dot", "picture 4 1 2 3 at 3 5 56 27\n", quad("photo", 3, 5, 56, 27))
 	alike("picture given twice", "picture 4 1 2 3 at 0 0 8 8\npicture 4 1 2 3 at 8 4 16 8\n", quad("photo", 8, 4, 16, 8))
+	# A decision that changes no face leaves the model's bytes (#1133), with a picture that is turned: --optimize none keeps
+	# the file's order of points, still or animated.
+	turned = quad("photo", 0, 0, W, H, first=1)
+	start = model("picture_turned", *turned)
+	tool.model("picture_turned", points, turned[0], photo, turned[1], name="n.obj")
+	for what, more in (("still", options), ("animated", ("--frame", "n.obj", *options))):
+		want = tool.convert(start, None, more)[2]
+		for line in ("add 9 1 1 1", "warp 9"):
+			code, said, got = tool.convert(start, FIRST + names + line + "\n", more)
+			check(f"'{line}' changes no face, {what}", code == 0 and "no longer fits" not in said and None not in got and got == want, said)
 	# A face made here, or in a plain colour, takes the picture of the material it names, or has the name of.
 	faces = [("red", (1, 2, 3, 4))]
 	empty = model("picture_red", faces, whole[1], {"red": (1, 0, 0), **photo})
