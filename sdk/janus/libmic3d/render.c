@@ -180,9 +180,6 @@ typedef struct inner_notes {
 
 static_assert(sizeof(inner_notes_t) == 64);
 
-/* CMDCTRL bits 3-0, the command (command_type_t) */
-#define CTRL_COMMAND_MASK  0xF
-
 /* A face drawn as pieces (#147) lerps between its corners, and a difference of
  * two of them fits 32 bits when every coordinate is within -2^30..2^30 - 1
  * (#980): a coordinate plus this, unsigned, is then under 2^31 */

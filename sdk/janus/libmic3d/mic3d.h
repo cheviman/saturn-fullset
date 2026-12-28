@@ -545,6 +545,7 @@ extern void render_portal_leave(void);
  * @endcode
  */
 extern void mesh_bound_make(mesh_t *mesh);
+
 /** One mesh of a list (render_meshes_xform, #1125): the mesh and where it is in the world. */
 typedef struct render_mesh_instance {
     /** The mesh to draw. */
@@ -578,6 +579,7 @@ typedef struct render_mesh_instance {
  * @endcode
  */
 extern void render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count);
+
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
  * for the frame. A mesh whose bounding sphere is out of view is left out before any of it (render_cull_set).

@@ -1829,6 +1829,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/gst_wait.py build/sdk/tests/mic3d/mic3d_gst_wait1.cue --case 1
    ```
 
+   `render_meshes_xform()` (#1125) draws a list of meshes and matrices at once: with `RENDER_CPUS_SPLIT` the slave takes whole
+   meshes while the master does others, and the lists come out as the master alone makes them. A mesh over 48 faces or 128
+   points goes as `render_mesh_xform` does it, and so does the whole list with a setting that draws faces in pieces.
+   `mic3d_many` draws 100 small meshes each way, plain, lit flat, depth cued and with a limit at the sides; its script
+   compares the lists and the master's times, and two discs with a line of `batch.c` changed must draw another list:
+
+   ```
+   py sdk/tests/mic3d_many.py build/sdk/tests/mic3d_many
+   ```
+
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
    transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
    faces stay on the master; the slave's half is a job of the job system (below), which it starts unless the

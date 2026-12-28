@@ -50,6 +50,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **libmic3d: whole meshes to the slave SH-2** (`render_meshes_xform()`, #1125). It draws a list of meshes, and with
+  `RENDER_CPUS_SPLIT` the slave takes whole ones while the master does others, for scenes of many small meshes, where splitting
+  each one costs the master more than it saves. On 100 meshes of 4 to 35 points the master takes 26 to 31 % less time than
+  alone, on the emulator; it isn't timed on the console. The lists come out as the master alone makes them.
 - **A program with several overlay regions** (#1119), in high and low work RAM. `OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW
   0x18000` names them and `saturn_add_overlay()` takes `REGION <name>`; a load in one leaves the others' overlays, their
   data and their loads as they were. `overlay_region_load_poll()`, `overlay_region_unload()` and `overlay_region_loaded()`

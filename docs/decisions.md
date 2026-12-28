@@ -18071,6 +18071,30 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - **The packager refuses what `image.txt` doesn't list, hidden files too** (#1132): nothing says what such a file is, and it
   could be the player's ROM under another name.
 
+### Whole meshes to the slave, not halves of each (#1125, 28-12-2026)
+
+- **Why: a mesh's hand-off is paid by the mesh.** On 100 meshes of 4 to 35 points every threshold tried for splitting made the
+  master slower than alone: 21.57 ms a frame alone, 30.0 splitting all of them, 22.5 only those of 35 points.
+  `render_meshes_xform()` hands a run of up to 64 meshes as one job, dealt by weight (3 a face, 2 a point, the slave's share
+  3/2 of the master's), and the slave leaves each mesh's faces in one of four slots of records.
+- **The master joins in the list's order**, so the sort lists, the command tables and the Gouraud tables are the master
+  alone's. A mesh the slave can't finish is drawn whole by the master in its place.
+- **Measured on chevoz**, `sdk/tests/mic3d_many`, the master's microseconds a frame:
+
+  | scene | alone | best split | whole meshes | against alone |
+  |---|---|---|---|---|
+  | plain | 21,999 | 23,086 | 16,083 | -26.9 % |
+  | lit flat | 29,176 | 29,086 | 20,191 | -30.8 % |
+  | depth cued | 26,831 | 27,128 | 18,661 | -30.4 % |
+  | limit at 200 | 24,986 | 25,756 | 18,477 | -26.0 % |
+
+  The bound written before the design was -44 %; the master is left with its own meshes and the join.
+- **A program that doesn't call it pays 0.7 % alone and 0.9 % split** (demo3d, 8.340 to 8.402 ms and 7.491 to 7.556): slower in
+  the six function orders tried, though by less than the orders differ between them. The lists are the same.
+- `//?` Nothing of it has run on the console: neither the times nor the slave's purge of its cache, which chevoz can't show
+  missing. `//?` Not tried: the slave writing the command tables itself, so the master only sorts; which table a face is in
+  would change, and it takes a second transfer.
+
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 
 - **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot (since the section
