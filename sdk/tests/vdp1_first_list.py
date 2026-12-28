@@ -6,13 +6,16 @@ Description:  The first list disc's script (#983, #989): runs sdk/tests/vdp1_fir
               with a V-blank-in callback that lasts until the display, and so must one started as soon as the fixed mode's
               vdp1_sync_interval_set(1) or (3) returns, called at different lines of the field. The disc's three
               controls ask for the change without waiting for it: as Janus did before #983, with the change written in the
-              display, and as the fixed mode's setter did before #989. On the native none of their lists may end, or the
-              disc doesn't start its lists soon enough to see the fault (on the console 5 of 16 of the first one's did).
+              display, and as the fixed mode's setter did before #989. On the native none of the last two's lists may end,
+              or the disc doesn't start its lists soon enough to see the fault. The first one's are only told: on the
+              console 5 of 16 ended, because the change falls where the disc starts its list, some tens of cycles that
+              aren't measured; since the native changes 180 cycles into line 0 (cheviman/saturn-chevoz#304) all do.
               Before #983 no list of the first two ended either, on both natives tried (29c9953e and
               saturn-chevoz#329's).
-Version:      0.2.1
+Version:      0.2.2
 Created:      23-12-2026
-Modified:     23-12-2026 (0.2.1: the disc's line of the V blank, #989);
+Modified:     28-12-2026 (0.2.2: LINE_0 is told and not judged, cheviman/saturn-chevoz#304);
+              23-12-2026 (0.2.1: the disc's line of the V blank, #989);
               23-12-2026 (0.2.0: the fixed mode's forms, #989)
 Author:       Sebastian Toyos
 
@@ -29,8 +32,8 @@ import framecheck
 # The program starts near frame 855 (#832); its 112 trials take 7 to 9 fields each.
 FRAMES = 2400
 VDP2_VRAM_SIZE = 0x80000
-# The forms, and whether their lists must end.
-FORMS = (("JANUS", True), ("HELD", True), ("LINE_0", False), ("LATE", False), ("FIXED_1", True), ("FIXED_3", True),
+# The forms, and whether their lists must end; None is told and not judged.
+FORMS = (("JANUS", True), ("HELD", True), ("LINE_0", None), ("LATE", False), ("FIXED_1", True), ("FIXED_3", True),
 	("FIXED_OLD", False))
 
 
@@ -83,10 +86,10 @@ def main(argv=None):
 		at = d["FL_FORM_" + form]
 		irq, cef = words[d["FL_W_ENDS"] + at], words[d["FL_W_CEF"] + at]
 		want = trials if ends else 0
-		ok = irq == want and cef == want
+		ok = ends is None or (irq == want and cef == want)
 		failures += not ok
 		print("%s %-9s %d of %d lists ended, CEF set after %d; %s" % ("ok  " if ok else "FAIL", form, irq, trials, cef,
-			"every one must" if ends else "the control: none may"))
+			"not judged" if ends is None else "every one must" if ends else "the control: none may"))
 	print("vdp1_first_list: %s" % ("FAIL %d" % failures if failures else "ok"))
 	return 1 if failures else 0
 

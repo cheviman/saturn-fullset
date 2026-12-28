@@ -5,9 +5,10 @@ Description:  Links a disc of an SDK build again with its functions in another o
               of its own compiled with other options, for an A/B over relative placements (#880): where two functions
               that call each other fall in the SH-2's instruction cache decides a few per cent of a program's time, so
               one link of each side compares the placements as much as the code.
-Version:      0.2.1
+Version:      0.2.2
 Created:      24-12-2026
-Modified:     24-12-2026 (0.2.1: a disc of saturn_assets, #700);
+Modified:     28-12-2026 (0.2.2: the list the disc's files are copied by, #1053);
+              24-12-2026 (0.2.1: a disc of saturn_assets, #700);
               24-12-2026 (0.2.0: put_first, and a disc's FUNCTION_ORDER kept, #703)
 Author:       Sebastian Toyos
 
@@ -163,6 +164,10 @@ class Disc:
 		for made in (self.folder / f"{self.name}.default", self.folder / "asset_files"):
 			if made.is_dir():
 				shutil.copytree(made, out / made.name, dirs_exist_ok=True)
+		# The list the copy reads (#1053) is written when the build is configured, by none of the commands run again.
+		files = self.folder / f"{self.name}.files.txt"
+		if files.is_file():
+			shutil.copy(files, out / files.name)
 		for command in self.after:
 			self._run(self._moved(command, out), "making the disc")
 		return out / f"{self.name}.cue"

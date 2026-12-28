@@ -4,9 +4,9 @@ Name:         cd_level.py
 Description:  Builds sdk/tests/cd_level and runs its two discs on the native emulator (#1005): sines of known level and
               frequency on the CD's audio tracks, and silence, must give their values in scsp_cd_level_get()'s whole levels
               and in its bands; and the sound must be the control disc's, which never starts the meter.
-Version:      0.1.0
+Version:      0.1.1
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     28-12-2026 (0.1.1: a track's last samples may be cut by the next Play a few apart, #1105)
 Author:       Sebastian Toyos
 
 What a level must be is arithmetic, and not what the emulator gives: a sine of amplitude A has a mean absolute value of
@@ -17,7 +17,8 @@ through, and the silent track checks that all of them are 0.
 The checker is tried too (controls()): each track's readings judged as another track's must fail, or the check couldn't
 tell one frequency, one level or silence from another.
 
-The control disc plays the same tracks and never calls scsp_cd_level_*. Its sound must be the test's, sample for sample:
+The control disc plays the same tracks and never calls scsp_cd_level_*. Its sound must be the test's, sample for sample,
+but where the next track's Play cuts the one that sounds, which is at the cycle the program sends it (END_PAIRS):
 the meter only listens. And its program must have no symbol of the meter's: one that doesn't use it doesn't carry it.
 
 The test runs as the frame checks run (framecheck.py): the emulator and the BIOS come from sdk/tests/emulator.ini, and
@@ -63,6 +64,12 @@ FRAMES = 1800
 # DSP's products drop, a third of the time in ms (scsp/cd_level.h).
 TOLERANCE = 0.02
 DROPPED_PER_MS = 1 / 3
+
+# The most pairs by which the next track's Play may cut the one before at another time than in the control: the test reads
+# the meter in its fields and sends it some cycles later (2 pairs seen, 1,216 cycles, #1105). 8 pairs are 0.18 ms. Once
+# for each track after the first.
+END_PAIRS = 8
+CUTS = 4
 
 DISC = "cd_level"
 CONTROL = "cd_level_control"
@@ -144,6 +151,25 @@ def run_disc(run, base, name, h):
 	if record[h["CLT_W_DONE"]] != h["CLT_DONE"]:
 		return f"the program didn't finish in {FRAMES} frames"
 	return record, (out / "audio.wav").read_bytes()
+
+
+def differs(sound, control):
+	"""What in the test's sound isn't the control's, or None. A run of up to END_PAIRS pairs where one of the two is silent
+	already is a track cut by the next one's Play, once a track at most."""
+	if len(sound) != len(control):
+		return f"{len(sound)} bytes, not {len(control)}"
+	if sound == control:
+		return None
+	runs = []
+	for i in range(0, len(sound) - 3, 4):
+		if sound[i:i + 4] != control[i:i + 4]:
+			if not runs or i != runs[-1][1]:
+				runs.append([i, i])
+			runs[-1][1] = i + 4
+	for start, end in runs:
+		if (end - start) // 4 > END_PAIRS or (any(sound[start:end]) and any(control[start:end])):
+			return f"bytes {start} to {end}"
+	return f"{len(runs)} cuts" if len(runs) > CUTS else None
 
 
 def main():
@@ -239,8 +265,9 @@ def main():
 		# The FRT's count is 8 cycles of 26.8 MHz.
 		print(f"start {record[h['CLT_W_START_TICKS']] * 8} cycles, get {record[h['CLT_W_GET_TICKS']] * 8} cycles")
 
-		if sound != runs[CONTROL][1]:
-			fails.append("the sound isn't the control's, sample for sample")
+		apart = differs(sound, runs[CONTROL][1])
+		if apart:
+			fails.append(f"the sound isn't the control's, sample for sample: {apart}")
 		elif not any(sound[len(sound) // 2:]):
 			fails.append("no sound in either disc: comparing them says nothing")
 		else:
