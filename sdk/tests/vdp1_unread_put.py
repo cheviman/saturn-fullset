@@ -8,11 +8,13 @@ Description:  The unread put discs' script (#1106): runs sdk/tests/vdp1_unread_p
                 and the render back to back, in both orders; one render callback a picture and no put callback for an unread put; and
                 vdp2_sync_busy() is true from vdp2_sync() until the V-blank-in;
               - before (the control of the wait): the same pictures with vdp1_sync_cmdt_put(), whose call waits for the
-                drawing: over WAIT_RATIO times the unread put's, in every step where the list is put during a drawing;
+                drawing: over WAIT_RATIO times the unread put's, in every step where the list is put during a drawing,
+                and still one render callback a picture, with that put returning before the list's change (#1126);
               - over (the control of the pictures): an unread put over the list being drawn leaves pictures that aren't
                 their own.
-Version:      0.1.0
+Version:      0.1.1
 Created:      28-12-2026
+Modified:     28-12-2026 (0.1.1: the put of before counts its render callbacks, #1126)
 Author:       Sebastian Toyos
 
     py sdk/tests/vdp1_unread_put.py build/sdk/tests/vdp1_unread_put [--out FOLDER] [emulator options]
@@ -82,9 +84,10 @@ def check(records, d):
 				ok = ok if back else ok and s["wrong"] > 0
 			else:
 				ok = ok and (s["wrong"], s["renders"], s["puts"]) == (0, pictures, 0)
-			# The put of before waits for the drawing its own flags then forget: its render callback comes again
+			# The put of before waits for the list being drawn to end and returns before its change: one render callback
+			# a picture all the same (#1126, in the fixed interval 39 for 20)
 			if disc == "before":
-				ok = (s["checked"], s["wrong"], s["drawing"]) == (checked, 0, during)
+				ok = (s["checked"], s["wrong"], s["drawing"], s["renders"]) == (checked, 0, during, pictures)
 			yield ok, "%s, %s: %s" % (disc, STEPS[k], said(s, d))
 	if "unread" in records and "before" in records:
 		for k, (new, old) in enumerate(zip(steps_of(records["unread"], d), steps_of(records["before"], d))):
