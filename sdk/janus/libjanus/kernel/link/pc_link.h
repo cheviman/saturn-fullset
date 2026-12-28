@@ -286,6 +286,10 @@ extern bool pc_link_asset_changed(const pc_link_asset_t *asset);
 ///
 /// pc_link_close() ends it, and so does pc_link_open(), which closes first.
 ///
+/// gdb's breakpoints don't outlive it: they are taken out, where the program's code is still under them, at pc_link_close(),
+/// at gdb's detach and its kill (after which the program goes on), and when another gdb connects. A cable that comes off
+/// or a gdb that dies isn't seen, as the line has no carrier: the program stops at the next one and waits for a gdb.
+///
 /// @param stub The stub's binary.
 /// @param size Its bytes.
 /// @return @ref PC_LINK_OK, also when it had started already, or why it hasn't.

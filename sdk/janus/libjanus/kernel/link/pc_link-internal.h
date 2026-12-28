@@ -226,5 +226,6 @@ extern void __pc_link_line_put(uint8_t byte);
 
 // pc_link_gdb_entry.sx's.
 extern void __pc_link_gdb_receive_entry(void);
+extern void __pc_link_gdb_slave_trapa(void);
 
 #endif /* !_KERNEL_LINK_PC_LINK_INTERNAL_H_ */
