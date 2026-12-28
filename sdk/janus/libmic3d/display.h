@@ -67,6 +67,9 @@ __display_tvmd_get(void)
 
 void __display_fill(display_t *display);
 
+// CMDCTRL's command, bits 3-0 (command_type_t).
+#define CTRL_COMMAND_MASK	0x000F
+
 #ifdef DEBUG
 // Stops on an assert when the frame buffer the program set (vdp1_env_set) isn't the mode's.
 void __display_env_check(const display_t *display);
@@ -78,7 +81,6 @@ void __display_env_check(const display_t *display);
 #define PMOD_COLOR_MODE_RGB	0x0028
 #define PMOD_CALCULATION_MASK	0x0007
 #define PMOD_CALCULATION_GOURAUD 0x0004
-#define CTRL_COMMAND_MASK	0x000F
 #define CTRL_COMMAND_CHARACTER_LAST 3
 #define COLR_RGB		0x8000
 

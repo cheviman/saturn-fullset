@@ -2009,7 +2009,9 @@ __faces_records_join(pipeline_t *pipeline, const faces_t *faces,
         _words_write(&cmdt->cmd_pmod, _words_read(&record->cmdt.cmd_pmod));
 
         if ((record->flags & SPLIT_FACE_TEXTURED) != 0) {
-            _words_write(&cmdt->cmd_srca,
+            /* From the table's start: the compiler takes a write of two words
+             * through CMDSRCA's own address for one past its end */
+            _words_write((uint8_t *)cmdt + offsetof(vdp1_cmdt_t, cmd_srca),
                 _words_read(&record->cmdt.cmd_srca));
         }
 
