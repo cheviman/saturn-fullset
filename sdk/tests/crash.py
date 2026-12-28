@@ -7,9 +7,10 @@ Description:  The crash screen's test (#25, #368, #411): builds sdk/tests/crash 
               function and source line of the failure and of each caller, and send the same text through the SCI. A
               failure of the slave must be shown whatever the master is doing, and a job that only takes long isn't
               one.
-Version:      0.3.0
+Version:      0.3.1
 Created:      30-11-2026
-Modified:     21-12-2026 (0.3.0: the places by the access's half of its fetch longword, #679),
+Modified:     28-12-2026 (0.3.1: the MCP server is given its folder, cheviman/saturn-chevoz#357),
+              21-12-2026 (0.3.0: the places by the access's half of its fetch longword, #679),
               16-12-2026 (0.2.6: frames counted from power on with the console drive's boot, #832),
               14-12-2026 (0.2.5: crash_slave_hold, #778)
               09-12-2026 (0.2.4: the tree's Janus, buildtree.janus_args, #622)
@@ -659,8 +660,10 @@ def stack_room():
 
 def memory_after(run, cue, frames, reads):
 	"""The native's memory after `frames` frames of the disc, through its MCP server (#11): the bytes of each
-	(address, length). --dump has no work RAM."""
-	process = subprocess.Popen([str(run.path), "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+	(address, length). --dump has no work RAM. The server opens only files inside --files, so the BIOS, which is outside the
+	build, is given as its own option (cheviman/saturn-chevoz#357)."""
+	process = subprocess.Popen([str(run.path), "--mcp", "--bios", str(run.bios), "--files", str(Path(cue).parent)],
+		stdin=subprocess.PIPE, stdout=subprocess.PIPE,
 		stderr=subprocess.DEVNULL)
 	count = [0]
 
@@ -686,7 +689,7 @@ def memory_after(run, cue, frames, reads):
 		call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
 			"clientInfo": {"name": "crash.py", "version": "0.2.2"}})
 		process.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode("utf-8") + b"\n")
-		tool("load", {"bios": str(run.bios), "disc": str(cue)})
+		tool("load", {"disc": str(cue)})
 		tool("run", {"frames": frames})
 		out = []
 		for (address, length) in reads:
