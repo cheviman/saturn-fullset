@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.11.0
+	Version:      0.12.0
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.11.0: models seen from a fixed side, #1048; 0.10.0: animated by their points, #1047),
+	Modified:     28-12-2026 (0.12.0: the limit at the sides, #1124),
+	              27-12-2026 (0.11.0: models seen from a fixed side, #1048; 0.10.0: animated by their points, #1047),
 	              25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
 	              24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016; 0.7.0: the cull of a
 	              whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010; point lights, #958; texture sets, #700),
@@ -37,6 +38,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_flags_set(render_flags_t flags)` — Replaces all flags with the given value.
 - `render_perspective_set(angle_t fov_angle)` — Sets the FOV for perspective projection. Uses DIVU; not from an interrupt handler.
 - `render_orthographic_set(fix16_t scale)` — Sets the scale factor for orthographic projection. Uses DIVU; not from an interrupt handler.
+- `render_guard_set(uint32_t dots)` — How far from the middle of the screen a corner may go before the face is cut, from the next mesh on: `RENDER_GUARD_MAX` (1022) by default, down to the screen's own sides on each axis (`RENDER_GUARD_SCREEN`, 0). A nearer one saves VDP1 time on long faces beside the camera; a cut face's texture slides and it takes up to three commands.
 - `render_near_level_set(uint32_t level)` — Sets the sort list level for the near plane. Recalculates projection on display mode change.
 - `render_far_level_set(uint32_t level)` — Sets the sort list level for the far plane. Recalculates projection on display mode change.
 - `render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)` — Sets the sort list buffer and count (must be power of two). Uses DIVU; not from an interrupt handler.

@@ -1295,6 +1295,29 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d_clip.py --control
    ```
 
+   It also checks the cut to the program's limit (`render_guard_set`, #1124), on 16,000 quads at random, at eight limits
+   with the screen's own sides among them, and every quad of a small grid: the corners left, their order and their
+   colours are the ones a cut in exact integers leaves, no corner is past the limit, no dot inside it is lost or added
+   but on an edge, two faces cut their shared side at the same dots, and a face cut across keeps its character the way
+   round it was. `--control` breaks each of
+   those in render.c's text, one at a time, and each must be seen.
+
+   `mic3d_guard` measures what the limit gives, on a road with long faces beside the camera: the disc shows the master's
+   time, the VDP1's, the slave's and the commands at 1022, 255 and 160 (the screen's own side), each limit in every
+   position of the order, and
+   `mic3d_guard_split` the same with the slave. The still discs draw one place of three scenes with a colour a face (the
+   depth cue and half-transparency; the orthographic camera, Gouraud tables, pieces and `render_fixed_xform`; the
+   lights), and `mic3d_guard.py` compares them: a nearer limit may change dots only on the faces' edges, and the slave
+   must draw the master's commands in the master's order.
+
+   ```
+   py sdk/tests/mic3d_guard.py build/sdk/tests/mic3d_guard
+   ```
+
+   On the native (28-12-2026) the master took 2.7 ms, 3.3 and 3.4 at the three limits, and the VDP1 20.6, 12.8 and 11.9.
+   `//?` Not measured on the console: `mic3d_guard.cue` and `mic3d_guard_split.cue` need nothing pressed, and what to write
+   down is their table's three rows once the pass on top is 3 or more.
+
    The pool discs (#144), `mic3d_pool0` and `mic3d_pool1`, light the scene as `mic3d_light2` does but
    hand `light_gst_set` a pool of the size their row of `scene_pool_cases` says: one table short of the
    seven lit faces, where libmic3d must stop on its pool's assert, naming the pool's size and how many

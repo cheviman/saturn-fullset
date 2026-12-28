@@ -49,6 +49,22 @@ __sort_face_insert(uint32_t z)
     list_head->head = index;
 }
 
+/* A command right after the one of entry sibling in its sort list, whichever
+ * list that is: a quad of the same face (render.c's _inner_command_cut, #1124).
+ * A command's entry is its index in the command tables' pool plus 1 */
+static inline void __always_inline
+__sort_face_insert_after(uint32_t sibling)
+{
+    sort_t * const sort = __state.sort;
+
+    const uint32_t index = sort->singles_index + 1;
+
+    sort->singles_index = index;
+    sort->singles_pool[index].next_single =
+        sort->singles_pool[sibling].next_single;
+    sort->singles_pool[sibling].next_single = index;
+}
+
 void __sort_init(void);
 void __sort_reset(void);
 void __sort_insert(uint32_t z);

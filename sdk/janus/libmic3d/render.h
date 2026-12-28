@@ -39,6 +39,9 @@
 /* CMDPMOD colour calculation bit 2: Gouraud shading on (VDP1 User's Manual
  * ST-013-R3, §6.4 Color Calculation, page 93) */
 #define PMOD_GOURAUD       0x0004
+/* Bit 0, half of the background: shadow and half-transparency, which work with
+ * what the frame buffer has (the same section) */
+#define PMOD_HALF_BACKGROUND 0x0001
 
 /* CMDPMOD bit 11, Pclp: the VDP1 doesn't work out whether the part needs
  * clipping (VDP1 User's Manual ST-013-R3, §6.3 CMDPMOD) */
@@ -86,6 +89,9 @@ typedef enum outcode {
     /* Before the near plane as the cut tells it (_clip_distance), which rounds
      * apart from the sort list */
     OUTCODE_NEAR      = 1 << 6,
+    /* On the screen's plane, past the limit the program set (render_guard_set,
+     * #1124) */
+    OUTCODE_INNER     = 1 << 7,
     /* Far enough past a side of the screen that nothing the cut makes between
      * points past the same side can be on it, a point behind the eye too */
     OUTCODE_OFF_SHIFT = 8,
@@ -281,6 +287,13 @@ typedef struct render {
      * of the frame's commands it left out. A program without portals links none
      * of it (#1021) */
     uint32_t (*windows_iterate)(void);
+
+    /* How far from the middle of the screen a corner may be: what the program
+     * set (render_guard_set, #1124), and what is in force on each axis in this
+     * display mode, INNER_GUARD_NONE (render.c) for no limit but the command's
+     * own */
+    uint32_t guard_dots;
+    int16_vec2_t inner_guard;
 } __aligned(16) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */

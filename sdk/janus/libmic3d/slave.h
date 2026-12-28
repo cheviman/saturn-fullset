@@ -3,9 +3,10 @@
  *    Description:  libmic3d's hand-off to the slave SH-2 (#115): the slave's job, posting it and waiting for it,
  *                  and the end of a frame for the slave's time. Since #871 the job takes the mesh's last faces too,
  *                  each left for the master to join in face order.
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.5.0: what a flat face's light is read from, once a mesh, #1030)
+ *    Modified:     28-12-2026 (0.6.0: a record kept for a quad of the limit's cut, #1124)
+ *                  24-12-2026 (0.5.0: what a flat face's light is read from, once a mesh, #1030)
  *                  24-12-2026 (0.4.0: a face can take several records, in pieces or cut, #1014)
  *                  21-12-2026 (0.3.0: what a face reads, once a mesh, #928)
  *                  17-12-2026 (0.2.0: the slave's faces, #871)
@@ -65,6 +66,8 @@ static_assert(sizeof(polygon_t) == sizeof(fix16_vec3_t));
 #define SPLIT_FACE_TEXTURED	0x04
 // No command, only a note: a face of which nothing is on the screen.
 #define SPLIT_FACE_SKIP		0x08
+// No command and no note: a record kept for a quad of the inner guard's cut (#1124) that the cut did not make.
+#define SPLIT_FACE_EMPTY	0x10
 // What the master does for the pieces of the face whose first record this is (subdivide.h's note), over these bits.
 #define SPLIT_FACE_NOTE_SHIFT	16
 
