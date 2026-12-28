@@ -3,9 +3,11 @@
  *    Description:  Streamed sound (#17): see stream.h. The windows in work RAM, the decoding and the feeds, from one
  *                  call a turn of the program's loop. The drive's reads, and the other reads while a sound plays, are
  *                  drive.c's, which the video player reads with too (#400).
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      30-11-2026
- *    Modified:     26-12-2026 (0.10.0: the samples by the SCU's DMA, codec_stream_config_t's dma, #1070);
+ *    Modified:     28-12-2026 (0.11.0: how much one update may do, codec_stream_config_t's update_sectors and one_share,
+ *                  #1122);
+ *                  26-12-2026 (0.10.0: the samples by the SCU's DMA, codec_stream_config_t's dma, #1070);
  *                  26-12-2026 (0.9.0: a sound begins at any sample, says where it is and pauses, #1046);
  *                  25-12-2026 (0.8.1: stereo in a window of 4 sectors makes up each frame's wait, #1026);
  *                  24-12-2026 (0.8.0: a sound changed for another with no silence, codec_stream_change, #1029;
@@ -46,8 +48,8 @@
 #define CHANNELS_MAX		SCSP_SOUND_FEED_CHANNELS_MAX
 #define BLOCK_SAMPLES		SCSP_SOUND_RING_BLOCK
 
-// The sectors an update takes from the CD block for a sound at most, about 1 ms each: 44.1 kHz stereo needs 0.9 an
-// update at CODEC_STREAM_UPDATES_MIN.
+// The sectors an update takes from the CD block for a sound at most unless config's update_sectors says one, about 1 ms
+// each: 44.1 kHz stereo needs 0.9 an update at CODEC_STREAM_UPDATES_MIN.
 #define UPDATE_SECTORS		2
 // The times a frame that isn't the expected one is read again from the disc.
 #define FRAME_TRIES		3
@@ -365,14 +367,19 @@ _frame_close(void *owner)
 }
 
 // The slices of each channel to decode now: what the sound plays between two updates, or twice that when it's behind
-// or hasn't started. A job isn't the master's time, so it's always the larger.
+// or hasn't started. A job isn't the master's time, so it's always the larger, unless config's one_share keeps it to
+// one update's (#1122).
 static uint32_t
 _slices_wanted(sound_t *s)
 {
 	const bool small = 2 * _frame_size(&s->file.info, 0) > s->window_size - SECTOR_SIZE;
-	const bool more = s->state == CODEC_STREAM_STARTING || s->config.workers != CPU_JOB_MASTER ||
+	const bool job = s->config.workers != CPU_JOB_MASTER;
+	const bool more = s->state == CODEC_STREAM_STARTING || (job && !s->config.one_share) ||
 	    scsp_sound_feed_room_get(&s->feed) >= (small ? BEHIND_SAMPLES_SMALL : BEHIND_SAMPLES);
 
+	if (job && s->config.one_share) {
+		return __qoa_feed_slices_job(s->file.info.rate, s->config.updates, more);
+	}
 	return __qoa_feed_slices(s->file.info.rate, s->config.updates, more);
 }
 
@@ -447,7 +454,7 @@ _work(void)
 
 		if (_active(s)) {
 			_least(s);
-			s->drive.reads.takes = UPDATE_SECTORS;
+			s->drive.reads.takes = s->config.update_sectors;
 		}
 	}
 	__drive_step(false);
@@ -484,7 +491,8 @@ _init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_
 	    config->slot + config->channels > SLOT_COUNT || config->blocks < SCSP_SOUND_FEED_BLOCKS_MIN ||
 	    config->blocks > SCSP_SOUND_FEED_BLOCKS_MAX || config->updates < CODEC_STREAM_UPDATES_MIN ||
 	    config->updates > CODEC_STREAM_UPDATES_MAX || (config->workers & CPU_JOB_CPUS) == 0 ||
-	    (config->workers & ~CPU_JOB_CPUS) != 0 || __CODEC_STREAM_SLICES(config->updates) > buffers->slices) {
+	    (config->workers & ~CPU_JOB_CPUS) != 0 || config->update_sectors > UPDATE_SECTORS ||
+	    __CODEC_STREAM_SLICES(config->updates) > buffers->slices) {
 		return CODEC_STREAM_ERROR_ARGUMENT;
 	}
 	// The other sound's slots are its own.
@@ -512,6 +520,9 @@ _init(uint32_t sound, const codec_stream_config_t *config, const struct __codec_
 	scsp_sound_feed_dma_set(&s->feed, config->dma);
 	__drive_sound_lost_add(_sound_lost);
 	s->config = *config;
+	if (s->config.update_sectors == 0) {
+		s->config.update_sectors = UPDATE_SECTORS;
+	}
 	s->window = buffers->window;
 	s->window_size = (uint32_t)buffers->sectors * SECTOR_SIZE;
 	s->slot_info = buffers->slot_info;

@@ -4,9 +4,10 @@
  *                  does what AST_DISC says (audio_stream_test.h). As each block of the feed is written, its samples
  *                  are read back from sound RAM: the first ones are kept whole in VDP1 VRAM, and all of them hashed.
  *                  sdk/tests/audio_stream.py checks those, the record and the sound; a console has the screen.
- *    Version:      0.1.13
+ *    Version:      0.1.14
  *    Created:      30-11-2026
- *    Modified:     27-12-2026 (0.1.13: the disc start's blocks read back, and its plays by the DMA, #1078);
+ *    Modified:     28-12-2026 (0.1.14: the most an update did, and the discs with less work an update, #1122);
+ *                  27-12-2026 (0.1.13: the disc start's blocks read back, and its plays by the DMA, #1078);
  *                  26-12-2026 (0.1.12: the samples by the SCU's DMA, and how many, #1070);
  *                  25-12-2026 (0.1.11: the disc start, #1046);
  *                  24-12-2026 (0.1.10: each sound's buffers sized, #1026; the disc change, #1029);
@@ -57,6 +58,11 @@
 #define AST_DMA 0
 #endif
 
+// audio_stream.py's --paced: an update takes one sector and a job decodes one update's share (#1122).
+#ifndef AST_PACED
+#define AST_PACED 0
+#endif
+
 #define AST_TWO_SOUNDS	(AST_DISC == AST_TWO || AST_DISC == AST_COST_TWO)
 
 // audio_stream.py's --sized: each sound's buffers are the smallest for what the disc plays on it (#1026).
@@ -91,6 +97,8 @@ CODEC_STREAM_BUFFERS(1, 1, 4, 50);
 #define TICKS_NEAR	128
 // The frames between two updates of the screen.
 #define SHOW_FRAMES	30
+// The updates after which a sound that plays has its feed full (#1122): a second.
+#define FILL_UPDATES	60
 
 _Static_assert(AST_STATS_WORDS * sizeof(uint32_t) == sizeof(codec_stream_stats_t), "the record has every figure");
 _Static_assert(AST_RECORD_OFFSET + AST_RECORD_WORDS * sizeof(uint32_t) <= 0x60000, "the record ends in its bank");
@@ -166,6 +174,35 @@ _blocks_look(void)
 		_seen_place = (_seen_place + 1) % feed->blocks;
 		RECORD[AST_W_SEEN] = _seen;
 	}
+}
+
+// The most an update wrote to the feed and took from the CD block, a second after the sound began: until the feed is
+// full it starts, and every update is behind.
+static void
+_update_most(void)
+{
+	static uint32_t written;
+	static uint32_t sectors;
+	static uint32_t playing;
+	const scsp_sound_feed_t * const feed = codec_stream_feed_get();
+	codec_stream_stats_t stats;
+
+	codec_stream_stats_get(&stats);
+
+	const uint32_t now = (uint32_t)feed->block * SCSP_SOUND_RING_BLOCK + feed->offset;
+
+	if (codec_stream_state_get() != CODEC_STREAM_PLAYING || now < written) {
+		playing = 0;
+	} else if (++playing > FILL_UPDATES) {
+		if (now - written > RECORD[AST_W_MOST_SAMPLES]) {
+			RECORD[AST_W_MOST_SAMPLES] = now - written;
+		}
+		if (stats.sectors - sectors > RECORD[AST_W_MOST_SECTORS]) {
+			RECORD[AST_W_MOST_SECTORS] = stats.sectors - sectors;
+		}
+	}
+	written = now;
+	sectors = stats.sectors;
 }
 
 static void
@@ -306,6 +343,7 @@ _update(void)
 		CHECK(cd_block_cdda_pause() == 0);
 	}
 	_blocks_look();
+	_update_most();
 }
 
 // A frame of the program's loop: with the sound's update, or without it.
@@ -543,6 +581,8 @@ _voice_init(void)
 
 	config.slot = AST_TWO_SLOT;
 	config.dma = AST_DMA;
+	config.update_sectors = AST_PACED;
+	config.one_share = AST_PACED;
 	config.channels = 1;
 	config.blocks = AST_TWO_BLOCKS;
 	if (AST_SIZED) {
@@ -767,6 +807,10 @@ main(void)
 
 	config.slot = SLOT;
 	config.dma = AST_DMA;
+	config.update_sectors = 3;
+	CHECK(codec_stream_init(&config) == CODEC_STREAM_ERROR_ARGUMENT);
+	config.update_sectors = AST_PACED;
+	config.one_share = AST_PACED;
 	config.blocks = (AST_DISC == AST_VOICE) ? AST_VOICE_BLOCKS : AST_BLOCKS;
 	if (AST_DISC == AST_SLAVE || AST_DISC == AST_COST_SLAVE) {
 		config.workers = CPU_JOB_SLAVE;

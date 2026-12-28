@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_feed.c
  *    Description:  QOA frames decoded into a feed of the sound driver: see qoa_feed.h.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
- *    Modified:     27-12-2026 (0.3.0: a piece decoded on the ring's phase for the DMA, #1078);
+ *    Modified:     28-12-2026 (0.4.0: a job's even share, #1122);
+ *                  27-12-2026 (0.3.0: a piece decoded on the ring's phase for the DMA, #1078);
  *                  26-12-2026 (0.2.0: a feed whose samples go by the SCU's DMA, #1070)
  *    Author:       Sebastian Toyos
  */
@@ -230,6 +231,18 @@ __qoa_feed_slices(uint32_t rate, uint32_t updates, bool more)
 {
 	const uint32_t samples = (rate + updates - 1) / updates;
 	const uint32_t slices = (samples + CODEC_QOA_SLICE_SAMPLES - 1) / CODEC_QOA_SLICE_SAMPLES;
+	const uint32_t wanted = more ? 2 * slices : slices;
+
+	return (wanted < QOA_FEED_PIECE_SLICES) ? wanted : QOA_FEED_PIECE_SLICES;
+}
+
+uint32_t
+__qoa_feed_slices_job(uint32_t rate, uint32_t updates, bool more)
+{
+	const uint32_t frame = CODEC_QOA_FRAME_SAMPLES / CODEC_QOA_SLICE_SAMPLES;
+	const uint32_t calls = CODEC_QOA_FRAME_SAMPLES * updates / rate;
+	const uint32_t parts = (calls > 1) ? calls : 1;
+	const uint32_t slices = (frame + parts - 1) / parts;
 	const uint32_t wanted = more ? 2 * slices : slices;
 
 	return (wanted < QOA_FEED_PIECE_SLICES) ? wanted : QOA_FEED_PIECE_SLICES;

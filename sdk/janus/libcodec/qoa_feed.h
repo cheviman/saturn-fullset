@@ -3,9 +3,10 @@
  *    Description:  libcodec's own, not installed: QOA frames decoded into a feed of the sound driver, a piece at a time,
  *                  by the program's call or by a job (cpu/job.h). Where the frames come from is the client's: stream.c's
  *                  window of a QOA file, video_play.c's ring of a video's chunks.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      22-12-2026 (taken out of stream.c, which had it since #17 and #951)
- *    Modified:     27-12-2026 (0.3.0: first, the samples left clear before a piece's, #1078);
+ *    Modified:     28-12-2026 (0.4.0: a job's even share, __qoa_feed_slices_job, #1122);
+ *                  27-12-2026 (0.3.0: first, the samples left clear before a piece's, #1078);
  *                  24-12-2026 (0.2.0: a piece has the room its client gives it, #1026)
  *    Author:       Sebastian Toyos
  */
@@ -94,6 +95,11 @@ void __qoa_feed_wait(qoa_feed_t *decoder);
 // The slices of each channel to decode in a call: what a sound at rate plays between two of updates calls a second,
 // or twice that with more.
 uint32_t __qoa_feed_slices(uint32_t rate, uint32_t updates, bool more);
+
+// The slices of each channel a job decodes in a call for a sound at rate that keeps to one call's share: a frame's in
+// equal parts, as many as whole calls play the frame at updates calls a second. A job can't go on into the next frame,
+// so a share that doesn't divide the frame would leave each frame's end with a short call, and the sound behind.
+uint32_t __qoa_feed_slices_job(uint32_t rate, uint32_t updates, bool more);
 
 // The OCT and FNS that play rate at its own speed, into play.
 void __qoa_feed_pitch(uint32_t rate, scsp_sound_play_t *play);

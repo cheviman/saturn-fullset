@@ -163,7 +163,11 @@
 #define AST_STAGES		11
 // How many of the play's samples of a channel the SCU's DMA wrote (#1070).
 #define AST_W_DMA		(AST_W_STAGES + AST_STAGES * AST_STAGE_WORDS)
-#define AST_RECORD_WORDS	(AST_W_DMA + 1)
+// The most an update of sound 0 did once its feed had been full (#1122): the samples of a channel it wrote to the feed
+// and the sectors it took.
+#define AST_W_MOST_SAMPLES	(AST_W_DMA + 1)
+#define AST_W_MOST_SECTORS	(AST_W_DMA + 2)
+#define AST_RECORD_WORDS	(AST_W_DMA + 3)
 
 // AST_CHANGE's results for each change: the samples of a channel written to the feed before it, how many of them hadn't
 // been heard yet (samples_ahead), and the least there were ahead since (samples_ahead_min).
