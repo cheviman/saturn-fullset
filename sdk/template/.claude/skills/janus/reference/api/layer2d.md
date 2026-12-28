@@ -106,24 +106,28 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 ## Rotation Planes (VDP2 RBG0/RBG1)
 
 - `ROTATION_SCREENS` (2) / `ROTATION_PARAMS` (2) / `ROTATION_TABLE_BYTES` (0x60) / `ROTATION_TABLE_B` (0x80).
-- `ROTATION_TABLES_BYTES` (0x100) / `ROTATION_COEF_BYTES` (0x1000) / `ROTATION_TABLES_END_BYTES`.
+- `ROTATION_TABLES_BYTES` (0x100) / `ROTATION_COEF_BYTES` (0x1000) / `ROTATION_TABLES_END_BYTES` / `ROTATION_TABLES_TWICE_END_BYTES`.
 - `ROTATION_PLANES_SIDE` (4) — display area is 4×4 planes.
 - `ROTATION_COEF_MSB` / `ROTATION_COEF_LC_SHIFT` / `ROTATION_COEF_LC_MASK` — coefficient fields.
 - `rotation_screen_t` — `ROTATION_SCREEN_RBG0`, `ROTATION_SCREEN_RBG1`.
 - `rotation_param_t` — `ROTATION_PARAM_A`, `ROTATION_PARAM_B`.
 - `rotation_mode_t` — `ROTATION_MODE_A`, `ROTATION_MODE_B`, `ROTATION_MODE_COEFFICIENT`, `ROTATION_MODE_WINDOW`.
 - `rotation_over_t` — `ROTATION_OVER_REPEAT`, `ROTATION_OVER_PATTERN`, `ROTATION_OVER_CLEAR`, `ROTATION_OVER_CLEAR_512`.
-- `rotation_image_t` — map, dimensions, over process, over_cell.
+- `rotation_image_t` — map, dimensions, over process, over_cell, plane_pages (1, 2 or 4).
 - `rotation_plane_t` — screen, colours, bitmap, tiles, images, picture, palettes, priority, mode.
-- `rotation_layer_config_t` — cram, rbg0 banks, table_bank, tables_at_end, reserved.
+- `rotation_layer_config_t` — cram, rbg0 banks, table_bank, tables_at_end, reserved, tables_twice.
 - `ROTATION_LAYER_CONFIG_DEFAULT` — standard bank/layout defaults.
 - `rotation_state_t` — per-screen VRAM addresses, pattern name info.
 - `rotation_layer_t` — two states, table/coef VRAM, display area size.
 - `rotation_view_t` — angles, scales, centre, view point, shift.
 - `rotation_floor_t` — yaw, height, horizon, focal, centre_x, plane point, line colours.
+- `rotation_camera_t` — view matrix rotation (libmic3d's), position, focal, centre.
+- `rotation_surface_t` — a level plane with a map: height, dots a unit, origin, flips.
 - `rotation_layer_set(layer, planes, count, config)` — places screens; asserts on faults.
 - `rotation_view_set(layer, param, view)` — writes parameter table for a view; turns coef off.
 - `rotation_floor_set(layer, param, floor)` — writes table + coefficient table for a floor; turns coef on.
+- `rotation_camera_set(layer, param, camera, surface)` — floor or ceiling as a camera sees it (no roll); A floor, B ceiling.
+- `rotation_tables_put(layer)` — with tables_twice, shows the frame's tables with the next `vdp2_sync`.
 - `rotation_reread_set(param, xst, yst, kast)` — per-line re-read flags for Xst/Yst/KAst.
 - `rotation_over_set(param, over)` — changes the screen-over process after `rotation_layer_set` (not PATTERN).
 - `rotation_start_set(layer, param, xst, yst)` — writes screen start mid-frame from interrupt.
