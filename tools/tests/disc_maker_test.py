@@ -182,15 +182,17 @@ def build(args, work, game):
 
 def same_disc(what, place, want):
 	made = place.made()
-	if not check(set(made) == {"TestGame.iso", "TestGame.cue", "TestGame.audio/01.bin"},
+	if not check(set(made) == {"TestGame.iso", "TestGame.cue", "TestGame-01.bin"},
 			f"{what}: the image, its track and the cue", repr(sorted(made))):
 		return None
 	files = satdisc_test.read_tree(made["TestGame.iso"], False)[0]
 	files = {name.split(";")[0]: data for name, data in files.items()}
 	wrong = [n for n in sorted(set(files) | set(want)) if files.get(n) != want.get(n)]
 	check(not wrong, f"{what}: the disc's {len(want)} files", f"differ or missing: {wrong}")
-	audio = next(d for n, d in made.items() if n.endswith(".bin"))
-	check(audio.endswith(place.game.track), f"{what}: the audio track")
+	check(made["TestGame-01.bin"].endswith(place.game.track), f"{what}: the audio track")
+	# Mednafen takes no path with a folder in it with its settings as they come (#1116).
+	named = [line.split(b'"')[1] for line in made["TestGame.cue"].splitlines() if line.startswith(b"FILE ")]
+	check(named == [b"TestGame.iso", b"TestGame-01.bin"], f"{what}: the cue names its files with no folder", repr(named))
 	return made
 
 
@@ -277,6 +279,30 @@ def no_music(maker, game, work):
 	same_disc("without the music", quiet, game.disc(music=False))
 
 
+def old_layout(place, first, kit):
+	"""A disc of before with more tracks, and one of before #1116 with them in a folder: the new disc leaves none of its
+	tracks behind, and no file that isn't the disc's is touched"""
+	disc = place.folder / "TestGame"
+	stale = {"TestGame-02.bin": b"a track of a disc with more", "TestGame-98.bin": b"the last one there can be",
+		"TestGame.audio/01.bin": b"a track of before #1116"}
+	others = {"TestGame-1.bin": b"not a track's name", "TestGame-01.bin.bak": b"nor this", "Other-01.bin": b"another disc's",
+		"TestGame-99.bin": b"past the last track"}
+	(disc / "TestGame.audio").mkdir()
+	for name, data in {**stale, **others}.items():
+		(disc / name).write_bytes(data)
+	if os.name == "nt":
+		# the second of the old tracks is open: the first, already taken out, goes back
+		before = place.made()
+		with open(disc / "TestGame-02.bin", "rb"):
+			refused(place, "an old track another program has open", ["TestGame-02.bin"], before)
+	r = place.run()
+	check(r.returncode == 0, "over a disc of before: made", r.stdout + r.stderr)
+	check(place.made() == {**first, **others} and not (disc / "TestGame.audio").exists(),
+		"over a disc of before: none of its old tracks, and the other files as they were", repr(sorted(place.made())))
+	for name in others:
+		(disc / name).unlink()
+
+
 def zip_files(maker, game, work):
 	"""The disc from .zip files, and then every refusal: each starts from that disc and must leave it"""
 	# (a folder with a space and a letter past ASCII in its name, as a player's)
@@ -314,9 +340,10 @@ def zip_files(maker, game, work):
 	if os.name == "nt":
 		# (what another program has open Windows doesn't move: the new disc has other bytes, and none may be left there)
 		(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
-		with open(zips.folder / "TestGame" / "TestGame.audio" / "01.bin", "rb"):
-			refused(zips, "an audio track another program has open", ["TestGame.audio"], first)
+		with open(zips.folder / "TestGame" / "TestGame-01.bin", "rb"):
+			refused(zips, "an audio track another program has open", ["TestGame-01.bin"], first)
 		(kit / "cd" / "A.BIN").write_bytes(xor((kit / "cd" / "A.BIN").read_bytes(), 1))
+	old_layout(zips, first, kit)
 	r = zips.run("--rom", "x" * 1200)
 	check(r.returncode == 2 and "too long" in r.stderr, "a path longer than it can hold: said")
 	r = zips.run("--help")

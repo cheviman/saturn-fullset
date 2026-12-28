@@ -80,7 +80,7 @@ def image(areas=b"JTUE", files=None):
 
 
 CUE = 'FILE "game.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n'
-AUDIO = 'FILE "game.audio/02.bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n'
+AUDIO = 'FILE "game-01.bin" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n'
 
 
 def main():
@@ -118,13 +118,16 @@ def main():
 			nonlocal count
 			folder = base / f"disc ñ {count}"
 			count += 1
-			(folder / "game.audio").mkdir(parents=True)
+			folder.mkdir(parents=True)
 			if raw:
 				iso = b"".join(b"\0" + b"\xff" * 10 + b"\0" + bytes(4) + bytes(iso[i:i + S]) + bytes(288) for i in range(0, len(iso), S))
 			(folder / "game.iso").write_bytes(iso)
 			(folder / "game.cue").write_text(cue, encoding="ascii", newline="\n")
 			if audio is not None:
-				(folder / "game.audio/02.bin").write_bytes(audio)
+				# where the cue names it: beside it, or in the folder of a disc of before #1116
+				named = folder / ("game.audio/02.bin" if "game.audio/02.bin" in cue else "game-01.bin")
+				named.parent.mkdir(exist_ok=True)
+				named.write_bytes(audio)
 			if program is not None:
 				(folder / "game.bin").write_bytes(program)
 			r = run(janus, "release", "--disc", str(folder / "game.cue"))
@@ -139,6 +142,8 @@ def main():
 		good("a good disc with its program", image(), program=BINARY)
 		good("a good disc of 2352-byte sectors", image(), cue=CUE.replace("2048", "2352"), raw=True)
 		good("a good disc with an audio track", image(), cue=CUE + AUDIO, audio=bytes(2352 * 200))
+		good("a disc of before #1116, its track in a folder", image(), cue=CUE + AUDIO.replace("game-01.bin", "game.audio/02.bin"),
+			audio=bytes(2352 * 200))
 		good("a good disc with a folder", image(files=[("0.BIN;1", BINARY), ("DATA", None)]))
 		good("a disc for one area", image(areas=b"U"))
 		sized = image()
@@ -166,7 +171,7 @@ def main():
 				("a file that isn't there", dict(cue=CUE.replace("game.iso", "other.iso"))),
 				("a full path", dict(cue=CUE.replace("game.iso", "C:/game.iso"))),
 				("a path out of the folder", dict(cue=CUE.replace("game.iso", "../game.iso"))),
-				("a '\\'", dict(cue=(CUE + AUDIO).replace("audio/", "audio\\"), audio=bytes(2352))),
+				("a '\\'", dict(cue=(CUE + AUDIO).replace("game-01", "game.audio\\01"), audio=bytes(2352))),
 				("audio first", dict(cue=AUDIO.replace("02 AUDIO", "01 AUDIO"), audio=bytes(2352))),
 				("no track", dict(cue="REM nothing\n")),
 			],

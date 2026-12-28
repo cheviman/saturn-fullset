@@ -2,8 +2,9 @@
  *    Name:         make_disc.c
  *    Description:  The disc maker's work (#1099): a game's disc (<disc>.cue and <disc>.iso, and its audio tracks) from
  *                  its kit and what the player brings, for the window and the console alike.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the audio tracks beside the cue, #1116)
  *    Author:       Sebastian Toyos
  *
  *    From OutRunners Saturn's maker (ports/saturn/maker/make_disc.c), whose author gives it here under this
@@ -410,45 +411,79 @@ static int image(making_t *making)
 	return good || write_failed(making, "The disc's image can't be written", error, NULL);
 }
 
-/* The disc in its folder, the audio tracks first: a folder isn't replaced by another in one step, so the one of before is
-   taken out, and goes back when anything after it fails. The image and last the cue go each in one step in place of the
-   one there was. */
+/* The disc in its folder, the audio tracks first. The tracks are files beside the cue, <disc>-NN.bin (#1116), and a
+   set of files isn't replaced in one step: the ones there, any number of them, are taken out first (and the folder
+   <disc>.audio a disc of before #1116 had them in), and all go back when anything after it fails. Only those names are
+   touched. The image and last the cue go each in one step in place of the one there was. */
 static int put(making_t *making, const char *folder)
 {
-	char name[DISC_MAKER_PATH_SIZE], from[3][MAKER_WORK_PATH_SIZE], to[3][MAKER_WORK_PATH_SIZE], before[MAKER_WORK_PATH_SIZE];
-	static const char *const ends[] = { ".audio", ".iso", ".cue" };
-	int held = 0, placed = 0, good = 1;
-	const char *stuck = to[0];
+	static const char *const ends[] = { ".iso", ".cue" };
+	char name[DISC_MAKER_PATH_SIZE], from[MAKER_WORK_PATH_SIZE], to[MAKER_WORK_PATH_SIZE], before[MAKER_WORK_PATH_SIZE];
+	char old[MAKER_WORK_PATH_SIZE], kept[MAKER_WORK_PATH_SIZE], stuck[MAKER_WORK_PATH_SIZE] = "";
+	char held[SATDISC_AUDIO_TRACKS_MAX] = { 0 }, placed[SATDISC_AUDIO_TRACKS_MAX] = { 0 };
+	int held_folder = 0, good = 1;
 
 	if (!maker_make_folders(folder))
 		return failed(making->outcome, "The disc's folder can't be made", folder, ADVICE_FOLDER);
-	for (int end = 0; end < 3; end++)
+	/* every path fits before a file moves: a track's name is as long as any of them */
+	snprintf(name, sizeof(name), "%s.audio", disc_maker_game.disc);
+	if (!maker_join(making->work, BEFORE_TREE, before, sizeof(before)) || !maker_join(folder, name, old, sizeof(old))
+		|| !maker_join(before, name, kept, sizeof(kept)))
+		return failed(making->outcome, "The output folder's path is too long", folder, ADVICE_FOLDER);
+	if (!maker_make_folder(before))
+		return write_failed(making, "The output folder can't be written", making->work, ADVICE_FOLDER);
+
+	if (maker_folder_exists(old) && !(good = held_folder = maker_replace(old, kept)))
+		snprintf(stuck, sizeof(stuck), "%s", old);
+	for (int track = 0; track < SATDISC_AUDIO_TRACKS_MAX && good; track++)
+	{
+		good = !satdisc_track_name(disc_maker_game.disc, track + 1, name, sizeof(name))
+			&& maker_join(folder, name, to, sizeof(to)) && maker_join(before, name, kept, sizeof(kept));
+		if (good && maker_file_exists(to))
+			good = held[track] = (char)maker_replace(to, kept);
+		if (!good)
+			snprintf(stuck, sizeof(stuck), "%s", to);
+	}
+	for (int track = 0; track < SATDISC_AUDIO_TRACKS_MAX && good; track++)
+	{
+		good = !satdisc_track_name(disc_maker_game.disc, track + 1, name, sizeof(name))
+			&& maker_join(folder, name, to, sizeof(to)) && maker_join(making->work, name, from, sizeof(from));
+		if (good && maker_file_exists(from))
+			good = placed[track] = (char)maker_replace(from, to);
+		if (!good)
+			snprintf(stuck, sizeof(stuck), "%s", to);
+	}
+	for (int end = 0; end < 2 && good; end++)
 	{
 		snprintf(name, sizeof(name), "%s%s", disc_maker_game.disc, ends[end]);
-		good = good && maker_join(making->work, name, from[end], sizeof(from[end])) && maker_join(folder, name, to[end], sizeof(to[end]));
-	}
-	if (!good || !maker_join(making->work, BEFORE_TREE, before, sizeof(before)))
-		return failed(making->outcome, "The output folder's path is too long", folder, ADVICE_FOLDER);
-
-	if (maker_folder_exists(to[0]))
-		good = held = maker_replace(to[0], before);
-	if (good && maker_folder_exists(from[0]))
-		good = placed = maker_replace(from[0], to[0]);
-	for (int end = 1; end < 3 && good; end++)
-	{
-		stuck = to[end];
-		good = maker_replace(from[end], to[end]);
+		good = maker_join(making->work, name, from, sizeof(from)) && maker_join(folder, name, to, sizeof(to))
+			&& maker_replace(from, to);
+		if (!good)
+			snprintf(stuck, sizeof(stuck), "%s", to);
 	}
 	if (!good)
 	{
-		if (placed)
-			maker_remove_tree(to[0]);
-		if (held)
-			maker_replace(before, to[0]);
+		/* the new tracks out of the way, back to the work folder, and then the old ones to their places */
+		for (int track = 0; track < SATDISC_AUDIO_TRACKS_MAX; track++)
+		{
+			if (satdisc_track_name(disc_maker_game.disc, track + 1, name, sizeof(name)) || !maker_join(folder, name, to, sizeof(to)))
+				continue;
+			if (placed[track] && maker_join(making->work, name, from, sizeof(from)))
+				maker_replace(to, from);
+			if (held[track] && maker_join(before, name, kept, sizeof(kept)))
+				maker_replace(kept, to);
+		}
+		snprintf(name, sizeof(name), "%s.audio", disc_maker_game.disc);
+		if (held_folder && maker_join(before, name, kept, sizeof(kept)))
+			maker_replace(kept, old);
 		return failed(making->outcome, "The disc can't be put in its folder", stuck, ADVICE_IN_USE);
 	}
-	making->outcome->size = maker_file_size(to[1]);
-	snprintf(making->outcome->cue, sizeof(making->outcome->cue), "%s", to[2]);
+	snprintf(name, sizeof(name), "%s.iso", disc_maker_game.disc);
+	maker_join(folder, name, to, sizeof(to));
+	making->outcome->size = maker_file_size(to);
+	snprintf(name, sizeof(name), "%s.cue", disc_maker_game.disc);
+	maker_join(folder, name, to, sizeof(to));
+	snprintf(making->outcome->cue, sizeof(making->outcome->cue), "%s", to);
 	return 1;
 }
 

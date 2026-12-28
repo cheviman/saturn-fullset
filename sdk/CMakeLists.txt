@@ -324,6 +324,7 @@ install(FILES
 	cmake/saturn.cmake
 	cmake/saturn_asset.cmake
 	cmake/saturn_copy.cmake
+	cmake/saturn_tracks_clean.cmake
 	cmake/saturn_overlay_cxx.cmake
 	cmake/saturn_text.cmake
 	cmake/saturn_host.cmake

@@ -6,9 +6,10 @@
  *                  and cue commands as functions, and a disc's kit made into its image (#918), so a host program
  *                  (a game's disc maker) compiles the whole image step in. MIT, as the rest of tools/; emu/ (GPL v2
  *                  or later) compiles it as it is, since the GPL takes MIT code.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      29-11-2026
- *    Modified:     27-12-2026 (0.6.0: satdisc_kit_image_without, #1099);
+ *    Modified:     28-12-2026 (0.7.0: satdisc_track_name, and satdisc_cue_file takes names beside the cue, #1116);
+ *                  27-12-2026 (0.6.0: satdisc_kit_image_without, #1099);
  *                  24-12-2026 (0.5.0: SatdiscOrder, the files laid out in the order the game reads them, #912);
  *                  21-12-2026 (0.4.0: satdisc_track_file, satdisc_cue_file and satdisc_kit_image, #918); 30-11-2026
  *    Author:       Sebastian Toyos
@@ -99,12 +100,17 @@ int satdisc_iso_file_ordered(const char *cd_dir, const char *ip_path, time_t dat
    play as a shorter track. */
 int satdisc_track_file(const char *in_path, const char *out_path, char *error, size_t error_size);
 
+/* The name of a disc's audio track file, <disc>-NN.bin, NN the track's place among the audio ones, 01 on (so the
+   cue's TRACK is NN + 1): beside the cue, as Mednafen takes no path with a folder in it with its settings as they
+   come (#1116). saturn_add_disc (saturn.cmake) names them the same way. Returns 0, or 1 when it doesn't fit. */
+int satdisc_track_name(const char *disc, int number, char *out, size_t size);
+
 /* Writes the cue (satdisc cue, #177) to cue_path (UTF-8), with LF line ends on every system: track 1 the image,
-   image_name, MODE1/2048; then the track_count files tracks[] (their names in the folder audio_name, beside the
-   cue), in that order, as tracks 2 on, each AUDIO with its pregap (INDEX 00 and INDEX 01, as
-   SATDISC_AUDIO_PREGAP_SECTORS says). The names are written as they are. Returns 0, or 1 with the reason in error. */
-int satdisc_cue_file(const char *cue_path, const char *image_name, const char *audio_name,
-	const char *const *tracks, int track_count, char *error, size_t error_size);
+   image_name, MODE1/2048; then the track_count files tracks[] (their names beside the cue), in that order, as tracks
+   2 on, each AUDIO with its pregap (INDEX 00 and INDEX 01, as SATDISC_AUDIO_PREGAP_SECTORS says). The names are
+   written as they are; one with a folder separator is refused (#1116). Returns 0, or 1 with the reason in error. */
+int satdisc_cue_file(const char *cue_path, const char *image_name, const char *const *tracks, int track_count,
+	char *error, size_t error_size);
 
 /* A disc's kit (#918): what saturn_add_disc's <name>_kit target writes, for a game whose disc a player's tool
    finishes on the player's computer with files of the player's own (its PLAYER_FILES). The folder holds:
@@ -126,8 +132,8 @@ int satdisc_cue_file(const char *cue_path, const char *image_name, const char *a
    checked; every "player" file looked for in cd_dir (the kit's cd/ with the player's files added, or a copy of it
    elsewhere; NULL for <kit_dir>/cd), and the build refused, naming it, when one isn't there; the image
    <out_dir>/<name>.iso from cd_dir and its IP.BIN, dated `date` (satdisc_iso_date gives SOURCE_DATE_EPOCH or a
-   fallback), with the kit's names; each "track" written by satdisc_track_file to <out_dir>/<name>.audio/NN.bin, NN
-   01 on in the kit's order (the folder made when there are tracks); and the cue <out_dir>/<name>.cue naming
+   fallback), with the kit's names; each "track" written by satdisc_track_file to <out_dir>/<name>-NN.bin
+   (satdisc_track_name), NN 01 on in the kit's order; and the cue <out_dir>/<name>.cue naming
    <name>.iso and those files. Paths and names UTF-8; out_dir must exist. Returns 0, or 1 with the reason in error.
    Not reentrant, as satdisc_iso_write. */
 int satdisc_kit_image(const char *kit_dir, const char *cd_dir, time_t date, const char *out_dir, const char *name,

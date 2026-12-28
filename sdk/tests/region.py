@@ -212,9 +212,7 @@ def build_control(base, toolchain, libyaul_ip_dir, host_tools, project_build):
 		return None
 
 	# satdisc cue.
-	audio_dir = control_dir / "audio"
-	audio_dir.mkdir(exist_ok=True)
-	cmd = [str(satdisc_path), "cue", str(audio_dir), str(control_dir / "region_u_control.iso")]
+	cmd = [str(satdisc_path), "cue", str(control_dir / "region_u_control.iso")]
 	r = subprocess.run(cmd, cwd=str(control_dir), capture_output=True, text=True)
 	if r.returncode != 0:
 		print(f"FAIL control: {' '.join(cmd)}")
