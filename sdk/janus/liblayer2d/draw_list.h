@@ -7,10 +7,12 @@
  *                  names it, or, in the mode the program chooses, a full list or a vertex out of range is
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
- *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.4.0
+ *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579). What a
+ *                  see-through sprite covers is drawn again inside it (#1164).
+ *    Version:      0.5.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
+ *    Modified:     29-12-2026 (0.5.0: see-through sprites and shapes, #1164);
+ *                  29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
  *                  28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
  *                  24-12-2026 (0.2.4: high-speed shrink, #706);
  *                  18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
@@ -46,6 +48,12 @@
  *        static uint8_t list_memory[DRAW_LIST_MEMORY_SIZE(331)] __aligned(DRAW_LIST_MEMORY_ALIGN);
  *
  *        draw_list_memory_init(list_memory, 331);      // 327 sprites, the preamble's 3 and the end
+ *
+ *    A shield the player is seen through, at a nearer depth than the player, whose colour code the VDP2 blends with
+ *    the screens:
+ *
+ *        draw_list_sprite_add(&player, 20);
+ *        draw_list_see_through_sprite_add(&shield, 10);     // the player is drawn again inside the shield's box
  *
  *    Tables that are the same frame after frame are kept in VDP1 VRAM instead (#1144, draw_list_kept_t): written
  *    when they change, and added to each frame's list at a depth at the cost of one table, which calls them.
@@ -397,6 +405,67 @@ bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
  * @endcode
  */
 bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+
+/// As draw_list_sprite_add(), for a sprite that is seen through, and draws again, inside it, what it covers (#1164).
+///
+/// The VDP2 blends a see-through sprite with the scroll screens and not with the sprites under it, which the VDP1 has
+/// written over in the frame buffer (ST-058-R2 chapter 12, the colour calculation is between the sprite layer and the
+/// screens). Where the see-through sprite's dots are its own colour code and nothing else was over them, drawing again
+/// what it covers, after it and only inside it, shows those sprites through it: the player inside a shield.
+///
+/// ### What is drawn again
+/// The tables of the window open now that were added before this one and are under it by depth (a depth as large or
+/// larger) and whose box meets its box: normal, scaled and distorted sprites, polygons, polylines and lines, the box
+/// from each table's own vertices and size. They are added after this one, in the order the VDP1 had drawn them, with
+/// user clipping on and the user clip the smaller of this one's box and the window's own, which is in force again for
+/// what is added next. All have this one's depth, so the sort leaves them after it whatever is added later.
+///
+/// Not drawn again: a table added by this call or by draw_list_see_through_shape_add() (they are see-through), the
+/// copies made for one of them, one with user clipping outside the clip (the VDP1 keeps one user clip), and a kept run
+/// (its tables are in VRAM, where their boxes aren't read). So a program adds every see-through sprite with this call.
+///
+/// ### What the box costs
+/// A see-through sprite that isn't a rectangle draws again more than it hides, which changes nothing: the same dots.
+/// What does change is that a sprite added before it and nearer by depth is over the copies, as it is over it, and that
+/// a sprite added after it with a larger depth is under it and has no copy: add what a see-through one covers first.
+///
+/// ### The list's room
+/// Besides this table, the copies take two more tables (the clip before them and the window's clip after) and one each.
+/// With no room for them all, DRAW_LIST_MODE_STOP stops the program; DRAW_LIST_MODE_REFUSE adds as many of the
+/// farthest as fit between the two clips and counts each one left out in draw_list_refused_get(). The sprite itself is
+/// added either way.
+///
+/// ### Cost
+/// The call looks at every table of the window added so far; a table looked at and a table copied take the cycles
+/// sdk/README.md says (#1164), and draw_list_sprite_add() takes what it took.
+///
+/// @param sprite As draw_list_sprite_add()'s.
+/// @param depth As draw_list_sprite_add()'s.
+/// @return As draw_list_sprite_add()'s: true when the sprite was added, whatever room the copies found.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_sprite_t player;
+/// extern const draw_list_sprite_t shield; // its colour code is one the VDP2 blends
+/// draw_list_begin(NULL);
+/// draw_list_sprite_add(&player, 20);
+/// draw_list_see_through_sprite_add(&shield, 10);
+/// draw_list_submit();
+/// @endcode
+bool draw_list_see_through_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
+
+/// As draw_list_see_through_sprite_add(), for a shape: a beam or a water's surface.
+///
+/// @param shape As draw_list_shape_add()'s.
+/// @param depth As draw_list_shape_add()'s.
+/// @return As draw_list_shape_add()'s.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_shape_t water; // a polygon whose colour code is one the VDP2 blends
+/// draw_list_see_through_shape_add(&water, 5);
+/// @endcode
+bool draw_list_see_through_shape_add(const draw_list_shape_t *shape, uint16_t depth);
 
 /// The bytes of VDP1 VRAM a kept run of capacity tables takes in places places (1 or 2): each place holds the
 /// run's tables and the one that goes back to the list, 32 bytes each (ST-013-R3 §6, the command table).

@@ -4,10 +4,12 @@
  *                  Each sprite and shape the program adds becomes one command table, the list is sorted
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
- *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144).
- *    Version:      0.6.0
+ *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144). What a see-through sprite
+ *                  or shape covers, drawn again inside it (#1164).
+ *    Version:      0.7.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
+ *    Modified:     29-12-2026 (0.7.0: draw_list_see_through_sprite_add() and draw_list_see_through_shape_add(), #1164),
+ *                  29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
  *                  heap's draw_list_init() in draw_list_alloc.c, #1152),
  *                  28-12-2026 (0.5.0: kept runs, #1144),
  *                  24-12-2026 (0.4.0: high-speed shrink, #706),
@@ -408,6 +410,42 @@ _window_check(const draw_list_window_t *window)
 
 	return _points_check(&window->local, 1);
 }
+
+// What draw_list keeps in a table's last word, at 1EH, which the VDP1 skips when it fetches a table (ST-013-R3
+// §5.4, p. 66): every add leaves it 0 (#1164). The word goes to VDP1 VRAM with the table and nothing reads it there.
+#define _MARK_SEE_THROUGH	0x0001U
+// A table draw_list added to draw another one again, and the two user clips around those.
+#define _MARK_COPY		0x0002U
+
+// CMDCTRL's jump mode, bits 14 to 12, and its command, bits 3 to 0; a scaled sprite's zoom point, bits 11 to 8
+// (ST-013-R3 §6.1, p. 72).
+#define _CTRL_JUMP		0x7000U
+#define _CTRL_COMMAND		0x000FU
+#define _CTRL_ZOOM_SHIFT	8
+#define _CTRL_ZOOM_MASK		0x000FU
+// A zoom point's low 2 bits name the horizontal side that stays (1 left, 2 centre, 3 right) and the next 2 the vertical
+// one (1 top, 2 centre, 3 bottom) (Figure 6.1, p. 73).
+#define _ZOOM_SIDE_MASK		0x0003U
+#define _ZOOM_SIDE_SHIFT	2
+#define _ZOOM_SIDE_LOW		1U
+#define _ZOOM_SIDE_CENTER	2U
+
+// CMDSIZE: the width / 8 in bits 13 to 8, the height in bits 7 to 0 (Table 8.5, p. 149).
+#define _SIZE_WIDTH_SHIFT	8
+#define _SIZE_WIDTH_MASK	0x003FU
+#define _SIZE_WIDTH_UNIT	8
+#define _SIZE_HEIGHT_MASK	0x00FFU
+
+// The tables the copies need besides themselves: the user clip before them and the window's own after them.
+#define _SEE_THROUGH_CLIPS	2
+
+// The dots from (x0, y0) to (x1, y1), both included.
+typedef struct {
+	int32_t x0;
+	int32_t y0;
+	int32_t x1;
+	int32_t y1;
+} _box_t;
 
 // Up to this many tables the insertion costs less than the digits' counts do (#929).
 #define _SORT_INSERT_MAX	24
@@ -1438,6 +1476,269 @@ draw_list_submit(void)
 	vdp1_sync_render();
 
 	_serial++;
+}
+
+// See-through sprites and shapes (#1164): the VDP2 blends the sprite layer with the screens, and the VDP1 has written
+// over what was under them in the frame buffer, so what they cover is added again after them, inside their box.
+
+// The smallest and the largest of the count vertices' coordinates.
+static inline void __always_inline
+_vertices_box(const int16_vec2_t *vertices, uint32_t count, _box_t *box)
+{
+	// In registers until the end: writing the box at each vertex cost the call a third more a distorted sprite.
+	int32_t x0 = vertices[0].x;
+	int32_t y0 = vertices[0].y;
+	int32_t x1 = x0;
+	int32_t y1 = y0;
+
+#pragma GCC unroll 3
+	for (uint32_t i = 1; i < count; i++) {
+		const int32_t x = vertices[i].x;
+		const int32_t y = vertices[i].y;
+
+		x0 = (x < x0) ? x : x0;
+		x1 = (x > x1) ? x : x1;
+		y0 = (y < y0) ? y : y0;
+		y1 = (y > y1) ? y : y1;
+	}
+
+	*box = (_box_t){ .x0 = x0, .y0 = y0, .x1 = x1, .y1 = y1 };
+}
+
+// One side of a scaled sprite by its zoom point, of the coordinate and display width at (Figure 6.2, p. 75): from it,
+// around it or up to it, the fraction dropped.
+static inline void __always_inline
+_zoom_span(int32_t at, int32_t width, uint32_t side, int32_t *low, int32_t *high)
+{
+	if (side == _ZOOM_SIDE_LOW) {
+		*low = at;
+		*high = at + width;
+	} else if (side == _ZOOM_SIDE_CENTER) {
+		*low = at - (width / 2);
+		*high = at + ((width + 1) / 2);
+	} else {
+		*low = at - width;
+		*high = at;
+	}
+}
+
+// The dots a table can draw, in its window's local coordinates, from its own words. False for one that draws nothing
+// by itself: a command that isn't a sprite's or a shape's, or one that calls a kept run, whose tables are in VRAM.
+static bool
+_table_box(const vdp1_cmdt_t *cmdt, _box_t *box)
+{
+	const uint32_t ctrl = cmdt->cmd_ctrl;
+	const int16_vec2_t * const vertices = cmdt->cmd_vertices;
+
+	if ((ctrl & _CTRL_JUMP) != 0) {
+		return false;
+	}
+
+	switch (ctrl & _CTRL_COMMAND) {
+	case VDP1_CMDT_NORMAL_SPRITE:
+		box->x0 = vertices[0].x;
+		box->y0 = vertices[0].y;
+		box->x1 = box->x0 + (int32_t)(((cmdt->cmd_size >> _SIZE_WIDTH_SHIFT) & _SIZE_WIDTH_MASK) *
+		    _SIZE_WIDTH_UNIT) - 1;
+		box->y1 = box->y0 + (int32_t)(cmdt->cmd_size & _SIZE_HEIGHT_MASK) - 1;
+		return true;
+	case VDP1_CMDT_SCALED_SPRITE: {
+		const uint32_t zoom = (ctrl >> _CTRL_ZOOM_SHIFT) & _CTRL_ZOOM_MASK;
+
+		if (zoom == 0) {
+			// Vertices A and C (§7.5, p. 120).
+			const int16_vec2_t corners[2] = { vertices[0], vertices[2] };
+
+			_vertices_box(corners, 2, box);
+		} else {
+			_zoom_span(vertices[0].x, vertices[1].x, zoom & _ZOOM_SIDE_MASK, &box->x0, &box->x1);
+			_zoom_span(vertices[0].y, vertices[1].y, zoom >> _ZOOM_SIDE_SHIFT, &box->y0, &box->y1);
+		}
+		return true;
+	}
+	case VDP1_CMDT_DISTORTED_SPRITE:
+	case VDP1_CMDT_POLYGON:
+	case VDP1_CMDT_POLYLINE:
+		_vertices_box(vertices, 4, box);
+		return true;
+	case VDP1_CMDT_LINE:
+		_vertices_box(vertices, 2, box);
+		return true;
+	default:
+		return false;
+	}
+}
+
+// Whether a table's box meets clip. A normal sprite, most of a 2D program's tables, is asked without _table_box's work,
+// and one right of the clip or under it without reading its size.
+static inline bool __always_inline
+_table_meets(const vdp1_cmdt_t *cmdt, const _box_t *clip)
+{
+	if (__builtin_expect((cmdt->cmd_ctrl & (_CTRL_JUMP | _CTRL_COMMAND)) == VDP1_CMDT_NORMAL_SPRITE, 1)) {
+		const int32_t x = cmdt->cmd_xa;
+		const int32_t y = cmdt->cmd_ya;
+
+		if ((x > clip->x1) || (y > clip->y1)) {
+			return false;
+		}
+
+		const uint32_t size = cmdt->cmd_size;
+		const int32_t width = (int32_t)(((size >> _SIZE_WIDTH_SHIFT) & _SIZE_WIDTH_MASK) * _SIZE_WIDTH_UNIT);
+
+		return ((x + width) > clip->x0) && ((y + (int32_t)(size & _SIZE_HEIGHT_MASK)) > clip->y0);
+	}
+
+	_box_t box;
+
+	return _table_box(cmdt, &box) && (box.x0 <= clip->x1) && (box.x1 >= clip->x0) && (box.y0 <= clip->y1) &&
+	    (box.y1 >= clip->y0);
+}
+
+// The indices, into _order, of the tables of the window open now that the one at see covers inside clip, in the order
+// the VDP1 draws them: a larger depth first, equal ones as they were added.
+static uint32_t
+_under_find(uint32_t see, uint16_t depth, const _box_t *clip)
+{
+	const vdp1_cmdt_t * const tables = _list.tables;
+	const uint16_t * const depths = _list.depths;
+	// A copy, so that the writes to _order don't make the loop read the clip again.
+	const _box_t inside = *clip;
+	uint32_t found = 0;
+
+	for (uint32_t i = _list.window_first; i < see; i++) {
+		const vdp1_cmdt_t * const cmdt = &tables[i];
+
+		// Nearer than the see-through one, it is drawn over it.
+		if ((depths[i] < depth) || !_table_meets(cmdt, &inside)) {
+			continue;
+		}
+
+		// A marked one is see-through or a copy; one drawn outside the user clip (Cmod) would need that clip and the box
+		// at once, and the VDP1 keeps one. Asked after the box: the mark is in the table's second cache line, which a
+		// table that doesn't meet then doesn't read.
+		if ((cmdt->reserved != 0) || ((cmdt->cmd_pmod & _PMOD_CMOD) != 0)) {
+			continue;
+		}
+
+		uint32_t at = found++;
+
+		while ((at > 0) && (depths[_order[at - 1]] < depths[i])) {
+			_order[at] = _order[at - 1];
+			at--;
+		}
+
+		_order[at] = (uint16_t)i;
+	}
+
+	return found;
+}
+
+// Adds, after the see-through table just added, a user clip to the smaller of its box and the window's clip, the
+// tables under it that meet it, drawn inside that clip, and the window's clip again. All at its depth: the sort keeps
+// equal depths as added, so they stay after it.
+static void
+_under_redraw(uint16_t depth)
+{
+	vdp1_cmdt_t * const tables = _list.tables;
+	const uint32_t see = _list.count - 1;
+	const vdp1_cmdt_t * const window_clip = &tables[_list.window_first - _WINDOW_CLIP_BACK];
+	const int16_vec2_t local = tables[_list.window_first - _WINDOW_LOCAL_BACK].cmd_vertices[0];
+
+	tables[see].reserved = _MARK_SEE_THROUGH;
+
+	_box_t box;
+
+	if (!_table_box(&tables[see], &box)) {
+		return;
+	}
+
+	// The window's clip is in frame buffer coordinates (§7.3, p. 117): into the local ones the tables are in.
+	const int32_t left = window_clip->cmd_vertices[0].x - local.x;
+	const int32_t top = window_clip->cmd_vertices[0].y - local.y;
+	const int32_t right = window_clip->cmd_vertices[2].x - local.x;
+	const int32_t bottom = window_clip->cmd_vertices[2].y - local.y;
+
+	box.x0 = (box.x0 > left) ? box.x0 : left;
+	box.y0 = (box.y0 > top) ? box.y0 : top;
+	box.x1 = (box.x1 < right) ? box.x1 : right;
+	box.y1 = (box.y1 < bottom) ? box.y1 : bottom;
+
+	if ((box.x0 > box.x1) || (box.y0 > box.y1)) {
+		return;
+	}
+
+	const uint32_t found = _under_find(see, depth, &box);
+
+	if (found == 0) {
+		return;
+	}
+
+	// The list's free tables, the end apart. With no room for them all, as many of the farthest as fit between the two
+	// clips, and each one left out is counted.
+	const uint32_t room = _capacity - DRAW_LIST_END_COUNT - _list.count;
+	uint32_t fit = found;
+
+	if ((found + _SEE_THROUGH_CLIPS) > room) {
+		fit = (room > _SEE_THROUGH_CLIPS) ? (room - _SEE_THROUGH_CLIPS) : 0;
+
+		if (_mode == DRAW_LIST_MODE_STOP) {
+			assert(0 && "draw_list: more tables than the command table region holds");
+		}
+
+		_refused += (uint16_t)(found - fit);
+
+		if (fit == 0) {
+			return;
+		}
+	}
+
+	const draw_list_window_t under = {
+		.clip_ul = { .x = (int16_t)(box.x0 + local.x), .y = (int16_t)(box.y0 + local.y) },
+		.clip_lr = { .x = (int16_t)(box.x1 + local.x), .y = (int16_t)(box.y1 + local.y) }
+	};
+	uint32_t count = _list.count;
+
+	_window_clip_write(&tables[count], &under);
+	tables[count].reserved = _MARK_COPY;
+	_list.depths[count] = depth;
+	count++;
+
+	for (uint32_t i = 0; i < fit; i++) {
+		_table_copy(&tables[count], &tables[_order[i]]);
+		tables[count].cmd_pmod |= _PMOD_CLIP;
+		tables[count].reserved = _MARK_COPY;
+		_list.depths[count] = depth;
+		count++;
+	}
+
+	_table_copy(&tables[count], window_clip);
+	tables[count].reserved = _MARK_COPY;
+	_list.depths[count] = depth;
+	_list.count = count + 1;
+}
+
+bool
+draw_list_see_through_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth)
+{
+	if (!draw_list_sprite_add(sprite, depth)) {
+		return false;
+	}
+
+	_under_redraw(depth);
+
+	return true;
+}
+
+bool
+draw_list_see_through_shape_add(const draw_list_shape_t *shape, uint16_t depth)
+{
+	if (!draw_list_shape_add(shape, depth)) {
+		return false;
+	}
+
+	_under_redraw(depth);
+
+	return true;
 }
 
 // Kept runs (#1144): tables in the program's VDP1 VRAM that one table of the list calls (CMDCTRL's skip call) and that
