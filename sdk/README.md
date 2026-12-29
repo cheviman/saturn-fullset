@@ -1820,7 +1820,10 @@ come on top of this (the SDK milestone's issues).
    near cut and slices. On the PC each command is compared with what the script works out in floating point from the
    header's text, and `--controls` breaks 16 rules, each of which must differ. `--disc` runs the disc: the SH-2's commands,
    by the assembly and with one CPU and both, must be the PC's word for word, and those of `mic3d_bones_control`, with one
-   line of `bones.c` changed, must not. It prints the cycles:
+   line of `bones.c` changed, must not. It prints the cycles. A loose quad and sprite (`bones_quad_build`,
+   `bones_sprite_build` and their scene's forms, #1190) are compared on the PC too (`loose.c`): the same command as a
+   model of one face with the same corners, over places that cross the near side, each edge of the screen and the limit of
+   a corner; its control, with the place a dot away, must differ:
 
    ```
    py sdk/tests/mic3d_bones.py --cc gcc

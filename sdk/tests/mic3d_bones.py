@@ -3,8 +3,9 @@
 Name:         mic3d_bones.py
 Description:  mic3d/bones.h (#1162) on the PC against this script's own arithmetic, in floating point from what the header
               says and not from a run, and on a console's program against the PC's. mic3d_bones/figure.c makes a figure of 19
-              boxes and a ground, and draws them in each way there is; host.c prints them.
-Version:      0.1.0
+              boxes and a ground, and draws them in each way there is; host.c prints them. mic3d_bones/loose.c compares a loose quad
+              and sprite with a model of one face (#1190).
+Version:      0.2.0
 Created:      29-12-2026
 Modified:     29-12-2026
 Author:       Sebastian Toyos
@@ -26,6 +27,9 @@ What is checked of each run (figure.h's RUN_):
 - a face of the ground that crosses the near side is the polygon that is left: its corners are the commands', whose areas
   add up to its own; a texture's slices have its rows one after another, each where its rows are;
 - a linked model draws what the row does, word for word.
+
+A loose quad and sprite (#1190) must give a model's command over its places, and its control, with their place a dot
+away, must not.
 
 --controls breaks one rule at a time in a copy of libmic3d's sources (CONTROLS), and each must then differ.
 
@@ -95,13 +99,13 @@ CONTROLS = [
 	("the slices' rows", "bones_scene.c", "((down ? done : (high - row)) * wide) / 2", "((down ? done : (high - row)) * wide) / 4"),
 	("the link of the scene's last", "bones_scene.c", "*link = (places[from] + taken) << LINK_SHIFT;",
 		"*link = (places[from] + (taken ^ 1)) << LINK_SHIFT;"),
-	("a face past a side", "bones_scene.c", "< 0;\n}\n\nstatic inline bool\n_is_face_out", "> 0;\n}\n\nstatic inline bool\n_is_face_out"),
+	("a face past a side", "bones_internal.h", "< 0;\n}\n\nstatic inline bool\n_is_face_out", "> 0;\n}\n\nstatic inline bool\n_is_face_out"),
 ]
 
 
 # ---- The PC's program
 
-def build(cc, folder, mic3d, name="figure"):
+def build(cc, folder, mic3d, name="figure", sources=("host.c", "figure.c")):
 	"""(the program, the compiler's errors)"""
 	exe = Path(folder) / (name + (".exe" if os.name == "nt" else ""))
 	host = SDK / "host"
@@ -109,7 +113,7 @@ def build(cc, folder, mic3d, name="figure"):
 		str(host / "include"), "-I", str(GAMEMATH), "-idirafter", str(SCU)]
 	if os.name == "nt":
 		flags += ["-I", str(host / "include-windows")]
-	r = subprocess.run([cc, *flags, "-o", str(exe), str(FIGURE / "host.c"), str(FIGURE / "figure.c"),
+	r = subprocess.run([cc, *flags, "-o", str(exe), *[str(FIGURE / s) for s in sources],
 		*[str(Path(mic3d) / s) for s in SOURCES], str(host / "gamemath_host.c"), *([] if os.name == "nt" else ["-lm"])],
 		capture_output=True, text=True)
 	return (exe, "") if r.returncode == 0 else (None, (r.stdout + r.stderr)[-3000:])
@@ -438,6 +442,27 @@ def controls(cc, folder, text):
 	return sum(line.startswith("FAIL") for line in lines)
 
 
+# ---- A loose quad and sprite
+
+def loose(cc, folder):
+	"""loose.c's run and its control's: how many of the two failed."""
+	exe, log = build(cc, folder, MIC3D, "loose", ("loose.c",))
+	if exe is None:
+		print(log)
+		print("FAIL loose: doesn't build")
+		return 1
+	failed = 0
+	for control in (False, True):
+		r = subprocess.run([str(exe), *(["control"] if control else [])], capture_output=True, text=True)
+		ok = r.returncode == (1 if control else 0)
+		lines = r.stdout.splitlines()
+		print("%s %s: %s" % ("ok" if ok else "FAIL", "loose control" if control else "loose", lines[-1] if lines else r.returncode))
+		if not ok and not control:
+			print(r.stdout)
+		failed += not ok
+	return failed
+
+
 # ---- The disc
 
 # The program starts about frame 855 from power on (#832).
@@ -500,7 +525,7 @@ def main():
 			print("FAIL mic3d_bones: doesn't build")
 			return 2
 		text = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
-		failed = len(check(text))
+		failed = len(check(text)) + loose(args.cc, folder)
 		if args.controls:
 			failed += controls(args.cc, folder, text)
 		if args.disc:
