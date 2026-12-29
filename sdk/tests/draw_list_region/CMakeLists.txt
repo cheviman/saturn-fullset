@@ -9,7 +9,7 @@
 # Modified:     29-12-2026
 # Author:       Sebastian Toyos
 
-set(_region_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d/draw_list.c")
+get_filename_component(_region_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d/draw_list.c" ABSOLUTE)
 set(_region_line "_frames.top ? (_frames.first + _frames.size - used - count) :")
 file(READ "${_region_source}" _region)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_region_source}")
