@@ -104,6 +104,15 @@ int gltf_read(const char *path, GltfPose *pose, Gltf *out);
 // why, to go before the URI, with no memory and for a network share's or a device's path.
 char *gltf_uri_path(const char *base_dir, const char *uri, const char **why);
 
+// The time of pose's frame among the keys' times of an animation, total of them, one at least, which it sorts and may write
+// over: and pose's seconds, and, when each different key is a frame, its frames. COLLADA's reader takes it too (#1088).
+void gltf_pose_time(double *times, int total, GltfPose *pose, double *time);
+
+// Of a vertex's count influences, the joint that weighs most, the first of two that weigh the same, into most, which is
+// left as it is when none weighs anything, and the part of the weight that is on others into lost: a joint in two places
+// weighs the sum of both (#1173). joints and weights are written over.
+void gltf_weights_most(int *joints, double *weights, int count, int *most, double *lost);
+
 // Frees what gltf_read allocated, also after a failure.
 void gltf_free(Gltf *g);
 

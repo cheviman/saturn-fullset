@@ -3,11 +3,13 @@ Name:         satasset_mesh_frames.py
 Description:  The test of satasset's models animated by their points and of its COLLADA input (#1047), which
               satasset_mesh.py runs: a COLLADA model against its OBJ twin and every one the reader refuses; the walker
               sample's eight files as one model against each file converted by itself; a glTF's animation of a node, of
-              a morph target and of a sparse one against their points worked out here; an arm animated by its bones (#1084)
+              a morph target and of a sparse one against their points worked out here; an arm animated by its bones (#1084), and the same arm as COLLADA (#1088), for satasset's mesh
+              and bones
               against itself baked to a file a frame here; the frames, the options and the numbers refused.
-Version:      0.2.0
+Version:      0.3.0
 Created:      26-12-2026
-Modified:     27-12-2026 (0.2.0: a glTF animated by its bones, #1084)
+Modified:     29-12-2026 (0.3.0: a COLLADA animated by its bones, #1088)
+              27-12-2026 (0.2.0: a glTF animated by its bones, #1084)
               27-12-2026 (0.1.2: a node that turns, widens or mirrors a model with normals, #141)
               26-12-2026 (0.1.1: what a review of the readers found, each with a broken file)
 Author:       Sebastian Toyos
@@ -631,16 +633,18 @@ def _between(values, t):
 	return tuple(a + (b - a) * (t - k) for a, b in zip(values[k], values[k + 1]))
 
 
-def _arm_at(t, weights=WEIGHTS):
-	"""The arm's points and normals at a time, worked out here."""
+def _arm_at(t, weights=WEIGHTS, turns=None):
+	"""The arm's points and normals at a time, worked out here; turns, each joint's angle, in place of the keys' own."""
 	at = _times(_times(_move(*ARMATURE["translation"]), _turn((0, 1, 0), 0.7)), _size(1.5, 1.5, 1.5))
 	places = []
 	for j, (axis, angles) in enumerate(TURNS):
-		angle = math.radians(_between([(a,) for a in angles], t)[0])
+		angle = math.radians(turns[j] if turns else _between([(a,) for a in angles], t)[0])
 		at = _times(_times(at, _move(0, JOINTS[j] - (JOINTS[j - 1] if j else 0), 0)), _turn(axis, angle))
 		if j == 1:
 			at = _times(at, _size(*_between(SCALES, t)))
 		places.append(_times(at, _move(0, -JOINTS[j], 0)))
+	# A ring's fourth weight is the bind shape's, which no joint moves (COLLADA's joint -1)
+	places.append(_size(1, 1, 1))
 	points, normals = [], []
 	for i, (p, n) in enumerate(zip(ARM, ARM_NORMALS)):
 		m = [[sum(w * places[j][r][c] for j, w in enumerate(weights[i // 4])) for c in range(4)] for r in range(3)]
@@ -805,6 +809,369 @@ def _skin_checks(run, tmp, fails):
 			fails.append(f"a skin's {name}: exit {r.returncode}, {r.stderr.strip()!r}, 1 and {says!r} expected")
 
 
+# --- The same arm as COLLADA (#1088)
+
+JOINT_NAMES = ("shoulder", "elbow", "wrist")
+# bind_shape_matrix: a quarter turn about z, twice as big, moved; the mesh is written as the matrix takes it back to ARM
+SHAPE = [[0, -2, 0, 1], [2, 0, 0, 2], [0, 0, 2, 3], [0, 0, 0, 1]]
+# The curves' control points of the second segment and the first, in parts of the segment: their times not at thirds, so the
+# curve's parameter has to be solved for
+CURVE_TIMES = (0.15, 0.55)
+CURVE_VALUES = (0.9, 1.1)
+
+
+def _numbers(values):
+	return " ".join(f"{v:.12g}" for v in values)
+
+
+def _rows(m):
+	return _numbers(x for row in m for x in row)
+
+
+def _float_source(name, values, stride, params):
+	flat = list(values)
+	named = "".join(f'<param name="{p}" type="float"/>' for p in params)
+	return (f'<source id="{name}"><float_array id="{name}-a" count="{len(flat)}">{_numbers(flat)}</float_array><technique_common>'
+		f'<accessor source="#{name}-a" count="{len(flat) // stride}" stride="{stride}">{named}</accessor></technique_common></source>')
+
+
+def _name_source(name, words, kind="Name_array"):
+	return (f'<source id="{name}"><{kind} id="{name}-a" count="{len(words)}">{" ".join(words)}</{kind}><technique_common>'
+		f'<accessor source="#{name}-a" count="{len(words)}"><param type="name"/></accessor></technique_common></source>')
+
+
+def _channel(name, target, times, values, width, how=None, tangents=None):
+	"""A channel with its sampler, as the sources an animation takes."""
+	out = [_float_source(f"{name}-in", times, 1, ["TIME"]), _float_source(f"{name}-out", values, width, ["V"])]
+	inputs = f'<input semantic="INPUT" source="#{name}-in"/><input semantic="OUTPUT" source="#{name}-out"/>'
+	if how:
+		out.append(_name_source(f"{name}-how", how))
+		inputs += f'<input semantic="INTERPOLATION" source="#{name}-how"/>'
+	for side, semantic in enumerate(("IN_TANGENT", "OUT_TANGENT")):
+		if tangents:
+			out.append(_float_source(f"{name}-t{side}", tangents[side], 2, ["X", "Y"]))
+			inputs += f'<input semantic="{semantic}" source="#{name}-t{side}"/>'
+	return ("".join(out) + f'<sampler id="{name}-s">{inputs}</sampler>', f'<channel source="#{name}-s" target="{target}"/>')
+
+
+def _animation(channels, name="wave"):
+	return f'<animation id="{name}-id" name="{name}">{"".join(s for s, _ in channels)}{"".join(c for _, c in channels)}</animation>'
+
+
+def _keys_of(j, t_keys=KEYS):
+	"""Joint j's matrix at each key, translate, turn and scale."""
+	out = []
+	for k in range(len(t_keys)):
+		axis, angles = TURNS[j]
+		m = _times(_move(0, 10 if j else 0, 0), _turn(axis, math.radians(angles[k])))
+		out.append(_times(m, _size(*SCALES[k])) if j == 1 else m)
+	return out
+
+
+def _segment(values, k):
+	"""The control points of a curve's segment k: times and values."""
+	t0, t1, v0, v1 = KEYS[k], KEYS[k + 1], values[k], values[k + 1]
+	return ([t0, t0 + CURVE_TIMES[0] * (t1 - t0), t0 + CURVE_TIMES[1] * (t1 - t0), t1],
+		[v0, v0 + CURVE_VALUES[0] * (v1 - v0), v0 + CURVE_VALUES[1] * (v1 - v0), v1])
+
+
+def _cubic(p, s):
+	return (1 - s) ** 3 * p[0] + 3 * (1 - s) ** 2 * s * p[1] + 3 * (1 - s) * s ** 2 * p[2] + s ** 3 * p[3]
+
+
+def _interpolated(values, t, how):
+	k = min(int(t), len(KEYS) - 2)
+	if t >= KEYS[-1]:
+		return values[-1]
+	if how == "STEP":
+		return values[k]
+	if how == "LINEAR":
+		return values[k] + (values[k + 1] - values[k]) * (t - k)
+	times, points = _segment(values, k)
+	low, high = 0.0, 1.0
+	for _ in range(60):
+		middle = (low + high) / 2
+		low, high = (middle, high) if _cubic(times, middle) < t else (low, middle)
+	return _cubic(points, low)
+
+
+def _tangents(values, how):
+	"""IN_TANGENT and OUT_TANGENT, a time and a value a key: BEZIER's control points, HERMITE's tangents."""
+	ins, outs = [], []
+	for k in range(len(KEYS)):
+		for side, into in ((0, ins), (1, outs)):
+			segment = k - 1 if side == 0 else k
+			if not 0 <= segment < len(KEYS) - 1:
+				into.extend((KEYS[k], values[k]))
+				continue
+			times, points = _segment(values, segment)
+			at = 2 if side == 0 else 1
+			if how == "BEZIER":
+				into.extend((times[at], points[at]))
+			else:
+				end = 3 if side == 0 else 0
+				sign = -3 if side == 0 else 3
+				into.extend((sign * (times[at] - times[end]), sign * (points[at] - points[end])))
+	return ins, outs
+
+
+def _arm_dae(matrices=False, z_up=False, shape=False, weights=WEIGHTS, split=False, ids=False, skeleton=True, how="LINEAR",
+		clips=False):
+	"""The arm of _arm_skinned as COLLADA: joints of channels a member, or of whole matrices."""
+	points, normals = ARM, ARM_NORMALS
+	if shape:
+		points = [((y - 2) / 2, -(x - 1) / 2, (z - 3) / 2) for x, y, z in ARM]
+		normals = [(n[1], -n[0], n[2]) for n in ARM_NORMALS]
+	p = f'<p>{" ".join(str(i) for t in ARM_TRIANGLES for i in t)}</p>'
+	geometry = (_float_source("points", (v for pt in points for v in pt), 3, "XYZ")
+		+ _float_source("normals", (v for n in normals for v in n), 3, "XYZ")
+		+ '<vertices id="corners"><input semantic="POSITION" source="#points"/><input semantic="NORMAL" source="#normals"/></vertices>'
+		+ f'<triangles count="{len(ARM_TRIANGLES)}"><input semantic="VERTEX" source="#corners" offset="0"/>{p}</triangles>')
+	# Each vertex's influences: joint -1 is the bind shape, the fourth number of a ring's weights
+	values, counts, pairs = [], [], []
+	for i in range(len(ARM)):
+		ring = weights[i // 4]
+		own = [(j if j < 3 else -1, w) for j, w in enumerate(ring) if w > 0]
+		if split:
+			# Six and more influences a vertex, each joint's in two parts, and none of them adding up to one
+			own = [(j, w * part) for j, w in own for part in (0.5, 1.5)]
+		counts.append(len(own))
+		for j, w in own:
+			pairs.extend((j, len(values)))
+			values.append(w)
+	names = [f"joint-{n}" if ids else n for n in JOINT_NAMES]
+	binds = [x for y in JOINTS for row in _move(0, -y, 0) for x in row]
+	kind = "IDREF_array" if ids else "Name_array"
+	skin = ((f"<bind_shape_matrix>{_rows(SHAPE)}</bind_shape_matrix>" if shape else "")
+		+ _name_source("joints", names, kind) + _float_source("binds", binds, 16, ["TRANSFORM"])
+		+ _float_source("weights", values, 1, ["WEIGHT"])
+		+ '<joints><input semantic="JOINT" source="#joints"/><input semantic="INV_BIND_MATRIX" source="#binds"/></joints>'
+		+ f'<vertex_weights count="{len(ARM)}"><input semantic="JOINT" source="#joints" offset="0"/>'
+		+ '<input semantic="WEIGHT" source="#weights" offset="1"/>'
+		+ f'<vcount>{" ".join(map(str, counts))}</vcount><v>{" ".join(map(str, pairs))}</v></vertex_weights>')
+	nodes = ""
+	for j in reversed(range(3)):
+		axis = TURNS[j][0]
+		if matrices:
+			own = f'<matrix sid="transform">{_rows(_move(0, 10 if j else 0, 0))}</matrix>'
+		else:
+			own = (f'<translate sid="translate">0 {10 if j else 0} 0</translate>'
+				f'<rotate sid="rotate">{_numbers(axis)} 0</rotate>' + ('<scale sid="scale">1 1 1</scale>' if j == 1 else ""))
+		nodes = f'<node id="joint-{JOINT_NAMES[j]}" sid="{JOINT_NAMES[j]}" type="JOINT">{own}{nodes}</node>'
+	armature = (f'<translate>{_numbers(ARMATURE["translation"])}</translate><rotate>0 1 0 {math.degrees(0.7):.12g}</rotate>'
+		'<scale>1.5 1.5 1.5</scale>')
+	if z_up:
+		# The axes turn Z up to Y up about x: the armature turns the other way first, and the model is the same
+		armature = "<rotate>1 0 0 90</rotate>" + armature
+	channels = []
+	for j, (axis, angles) in enumerate(TURNS):
+		if matrices:
+			flat = [x for m in _keys_of(j) for row in m for x in row]
+			channels.append(_channel(f"c{j}", f"joint-{JOINT_NAMES[j]}/transform", KEYS, flat, 16, [how] * len(KEYS)))
+			continue
+		tangents = _tangents(angles, how) if how in ("BEZIER", "HERMITE") else None
+		channels.append(_channel(f"r{j}", f"joint-{JOINT_NAMES[j]}/rotate.ANGLE", KEYS, angles, 1, [how] * len(KEYS), tangents))
+	if not matrices:
+		# The elbow's scale: two members by name or place, and the third as the whole element of another animation inside
+		for k, member in enumerate((".X", "(1)", ".Z")):
+			channels.append(_channel(f"s{k}", f"joint-elbow/scale{member}", KEYS, [s[k] for s in SCALES], 1))
+	animation = _animation(channels)
+	library = f"<library_animations>{animation}</library_animations>"
+	if clips:
+		library += ('<library_animation_clips><animation_clip id="whole" name="wave"><instance_animation url="#wave-id"/>'
+			'</animation_clip><animation_clip id="late" name="late" start="0.5" end="1.5"><instance_animation url="#wave-id"/>'
+			'</animation_clip></library_animation_clips>')
+	root = "<skeleton>#joint-shoulder</skeleton>" if skeleton else ""
+	return ('<?xml version="1.0"?><COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">'
+		f'<asset><up_axis>{"Z_UP" if z_up else "Y_UP"}</up_axis></asset>{library}'
+		f'<library_geometries><geometry id="g"><mesh>{geometry}</mesh></geometry></library_geometries>'
+		f'<library_controllers><controller id="c"><skin source="#g">{skin}</skin></controller></library_controllers>'
+		'<library_visual_scenes><visual_scene id="s">'
+		f'<node id="armature">{armature}{nodes}</node>'
+		# Where the skinned mesh's node is doesn't count
+		f'<node><translate>50 60 70</translate><instance_controller url="#c">{root}</instance_controller></node>'
+		'</visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>')
+
+
+def _baked_of(at):
+	b = Buffer()
+	points, normals = at
+	return json.dumps(_document(b, [{"mesh": 0}], {"attributes": {"POSITION": b.add(points, "VEC3"), "NORMAL": b.add(normals, "VEC3")}}))
+
+
+def _bones_numbers(tmp, name):
+	text = _text(tmp, f"{name}.c")
+	return {array: [int(n) for n in re.findall(r"-?\d+", body)]
+		for array, body in re.findall(r"const \w+ arm_(\w+)\[\d+\] = \{(.*?)\n\};", text, re.S)}
+
+
+def _bones_checks(run, tmp, fails):
+	"""The mesh of bones of the glTF and of the COLLADA: the same arrays, a unit of rounding apart."""
+	global SCALES
+	# A bone's turn holds less than twice its bind, and the arm's elbow goes to twice
+	kept, SCALES = SCALES, ((1, 1, 1), (1, 1.5, 1), (1.5, 1, 0.5))
+	try:
+		_bones_compared(run, tmp, fails)
+	finally:
+		SCALES = kept
+
+
+def _bones_compared(run, tmp, fails):
+	made = {}
+	for name, source, text in (("gltfbones", "bones.gltf", json.dumps(_arm_skinned())), ("daebones", "bones.dae", _arm_dae()),
+			("matbones", "matrices.dae", _arm_dae(matrices=True)),
+			("otherbones", "other.dae", _arm_dae(weights=[w[1:] + w[:1] for w in WEIGHTS]))):
+		_put(tmp, source, text)
+		# Ten frames a second: a matrix's numbers each on its own are not a turn's between its keys
+		rate = ["--rate", "0.5" if name == "matbones" else "10"]
+		r = run("bones", source, f"{name}.c", f"{name}.h", "arm", *rate, "--lost", "0.3")
+		if r.returncode:
+			fails.append(f"bones of {source}: exit {r.returncode}: {r.stderr.strip()}")
+			return
+		made[name] = _bones_numbers(tmp, name)
+	_put(tmp, "keys.gltf", json.dumps(_arm_skinned()))
+	r = run("bones", "keys.gltf", "keysbones.c", "keysbones.h", "arm", "--rate", "0.5", "--lost", "0.3")
+	if r.returncode:
+		fails.append(f"bones of keys.gltf: exit {r.returncode}: {r.stderr.strip()}")
+		return
+	keys = _bones_numbers(tmp, "keysbones")
+
+	def apart(a, b):
+		if a.keys() != b.keys() or any(len(a[k]) != len(b[k]) for k in a):
+			return None
+		return max(abs(x - y) for k in a for x, y in zip(a[k], b[k]))
+	for name, want, got in (("channels of members", made["gltfbones"], made["daebones"]),
+			("matrices at their keys", keys, made["matbones"])):
+		far = apart(want, got)
+		if not want or far is None or far > 1:
+			fails.append(f"the bones of a COLLADA's {name}: {far} from the glTF's, 1 at most and the same arrays expected")
+	control = apart(made["gltfbones"], made["otherbones"])
+	if control is not None and control <= 1:
+		fails.append("the bones: the control, other weights, wasn't seen")
+
+
+def _dae_skin_checks(run, tmp, fails):
+	def convert(name, *args):
+		r = run("mesh", args[0], f"{name}.c", f"{name}.h", "arm", "--optimize", "none", *args[1:])
+		if r.returncode:
+			fails.append(f"the COLLADA arm {name}: exit {r.returncode}: {r.stderr.strip()}")
+			return None
+		c = _text(tmp, f"{name}.c")
+		step = tuple(max(int(n), 1) for n in re.search(r"\.step = \{ (.*?) \}", c)[1].split(", "))
+		return {"model": Animated(c, _text(tmp, f"{name}.h"), "arm"), "step": step, "faces": _polygons(c, "arm")}
+
+	def baked(name, at):
+		for f, one in enumerate(at):
+			_put(tmp, f"{name}{f}.gltf", _baked_of(one))
+		return convert(name, f"{name}0.gltf", *(a for f in range(1, len(at)) for a in ("--frame", f"{name}{f}.gltf")))
+
+	five = (0.0, 0.5, 1.0, 1.5, 2.0)
+	# A ring that is partly the bind shape's, which no joint moves
+	held = [(1, 0, 0, 0), (0.5, 0, 0, 0.5), (0.5, 0.5, 0, 0), (0, 0.8, 0.2, 0), (0, 0.4, 0.6, 0), (0, 0, 0.25, 0.75)]
+
+	def curve(how, t):
+		return _arm_at(t, turns=[_interpolated(angles, t, how) for _, angles in TURNS])
+	cases = [
+		# name, the COLLADA, the frames' times, how the points are worked out, and the animation
+		("members", _arm_dae(), five, _arm_at, "wave"),
+		("matrices", _arm_dae(matrices=True), KEYS, _arm_at, "wave"),
+		("zup", _arm_dae(z_up=True), five, _arm_at, "wave"),
+		("shaped", _arm_dae(shape=True), five, _arm_at, "wave"),
+		("split", _arm_dae(split=True), five, _arm_at, "wave"),
+		("ids", _arm_dae(ids=True, skeleton=False), KEYS, _arm_at, "wave"),
+		("scene", _arm_dae(skeleton=False), KEYS, _arm_at, "wave"),
+		("held", _arm_dae(weights=held), five, lambda t: _arm_at(t, held), "wave"),
+		("step", _arm_dae(how="STEP"), five, lambda t: curve("STEP", t), "wave"),
+		("bezier", _arm_dae(how="BEZIER"), five, lambda t: curve("BEZIER", t), "wave"),
+		("hermite", _arm_dae(how="HERMITE"), five, lambda t: curve("HERMITE", t), "wave"),
+		("clip", _arm_dae(clips=True), KEYS, _arm_at, "wave"),
+		("late", _arm_dae(clips=True), (0.5, 0.75, 1.0, 1.25, 1.5), _arm_at, "late"),
+	]
+	other = [w[1:] + w[:1] for w in WEIGHTS]
+	for name, model, frames, at, animation in cases:
+		_put(tmp, f"{name}.dae", model)
+		more = () if len(frames) == 3 else ("--animation-frames", str(len(frames)))
+		got = convert(f"dae{name}", f"{name}.dae", "--animation", animation, *more)
+		want = baked(f"want{name}", [at(t) for t in frames])
+		if not got or not want:
+			continue
+		points, normals = _units(want, got)
+		if got["model"].count != len(frames) or got["faces"] != want["faces"]:
+			fails.append(f"the COLLADA arm {name}: {got['model'].count} frames, or other faces than the baked one's")
+		elif points > 1.01 or normals > 1.01:
+			fails.append(f"the COLLADA arm {name}: points {points:.2f} and normals {normals:.2f} units from the baked one's, one at most expected")
+		if name == "members":
+			for control in (baked("daelate", [at(t) for t in frames[1:] + frames[:1]]),
+					baked("daeother", [_arm_at(t, other) for t in frames])):
+				if control and _units(control, got)[0] * max(control["step"]) / 65536 < 1.0:
+					fails.append(f"the COLLADA arm {name}: a control, other frames or other weights, wasn't seen")
+	_bones_checks(run, tmp, fails)
+	_dae_skin_refused(run, tmp, fails)
+
+
+def _dae_skin_refused(run, tmp, fails):
+	"""What is broken, by its file and its name."""
+	plain, matrices, curved = _arm_dae(), _arm_dae(matrices=True), _arm_dae(how="BEZIER")
+	vertex = len(ARM) - 1
+	vcount = re.search(r"<vcount>.*?</vcount>", plain)[0]
+	pairs = re.search(r"<v>(.*?)</v>", plain)[1].split()
+
+	def v(at, value):
+		changed = list(pairs)
+		changed[at] = value
+		return plain.replace(f"<v>{' '.join(pairs)}</v>", f"<v>{' '.join(changed)}</v>")
+
+	def swap(old, new, text=plain):
+		assert old in text, old
+		return text.replace(old, new, 1)
+	for name, model, says in (
+			("joint", v(-2, "3"), f"vertex {vertex} names joint 3, and its skin has 3"),
+			("minusjoint", v(-2, "-2"), f"vertex {vertex} names joint -2"),
+			("weight", v(-1, "999"), f"vertex {vertex} names weight 999"),
+			("negative", re.sub(r'(<float_array id="weights-a" count="\d+">)1 ', r"\g<1>-1 ", plain), "vertex 0: a weight of -1"),
+			("zero", re.sub(r'(<float_array id="weights-a" count="\d+">)1 ', r"\g<1>0 ", plain), "vertex 0's weights add up to 0"),
+			("vcounts", swap(vcount, vcount.replace("<vcount>1 ", "<vcount>")), "count of joints a vertex"),
+			("long", swap("</v>", " 0 0</v>"), "more indices"),
+			("short", v(-1, ""), "fewer indices"),
+			("count", swap(f'<vertex_weights count="{len(ARM)}">', f'<vertex_weights count="{vertex}">').replace(vcount,
+				vcount[:-len(" 1</vcount>")] + "</vcount>").replace(f"<v>{' '.join(pairs)}</v>", f"<v>{' '.join(pairs[:-2])}</v>"),
+				"another count of vertices"),
+			("novertex", re.sub(r"<vertex_weights.*</vertex_weights>", "", plain), "no <vertex_weights>"),
+			("nojoints", re.sub(r"<joints>.*</joints>", "", plain), "no <joints>"),
+			("binds", swap('count="3" stride="16"', 'count="2" stride="16"'), "a matrix a joint"),
+			("shape", swap("<skin source=\"#g\">", '<skin source="#g"><bind_shape_matrix>1 0 0</bind_shape_matrix>'), "<bind_shape_matrix>"),
+			("name", swap(">shoulder elbow wrist<", ">shoulder elbow hand<"), "a joint that is no node"),
+			("idref", swap("joint-wrist</IDREF_array>", "joint-hand</IDREF_array>", _arm_dae(ids=True)), "a joint that is no node"),
+			("skeleton", swap("<skeleton>#joint-shoulder<", "<skeleton>#joint-wrist<"), "a joint that is no node"),
+			("controller", swap('url="#c"', 'url="#d"'), "<controller>"),
+			("morph", re.sub(r"<skin .*</skin>", "<morph/>", plain), "a morph is not read"),
+			("overmorph", swap('<skin source="#g">', '<skin source="#c">'), "over another controller"),
+			("flat", swap("<scale>1.5 1.5 1.5</scale>", "<scale>1.5 0 1.5</scale>"), "flatten"),
+			("target", swap('target="joint-elbow/rotate.ANGLE"', 'target="joint-hand/rotate.ANGLE"'), "names nothing"),
+			("sid", swap('target="joint-elbow/rotate.ANGLE"', 'target="joint-elbow/spin.ANGLE"'), "names no sid"),
+			("member", swap('target="joint-elbow/rotate.ANGLE"', 'target="joint-elbow/rotate.TWIST"'), "no member named"),
+			("place", swap('target="joint-elbow/scale(1)"', 'target="joint-elbow/scale(3)"'), "a member this converter"),
+			("twod", swap('target="joint-elbow/transform"', 'target="joint-elbow/transform(3)(2)"', matrices), "a member this converter"),
+			("node", swap('target="joint-elbow/rotate.ANGLE"', 'target="joint-elbow"'), "no transform of it"),
+			("twice", swap('target="joint-elbow/scale(1)"', 'target="joint-elbow/scale.X"'), "moves the same number"),
+			("sampler", swap('<channel source="#r0-s"', '<channel source="#zz"'), "#zz"),
+			("times", swap('<float_array id="r0-in-a" count="3">0 1 2<', '<float_array id="r0-in-a" count="3">0 2 1<'), "don't rise"),
+			("numbers", swap('target="joint-elbow/rotate.ANGLE"', 'target="joint-elbow/rotate"'), "as many numbers"),
+			("how", swap(">LINEAR LINEAR LINEAR<", ">LINEAR CARDINAL LINEAR<"), "LINEAR, STEP, BEZIER and HERMITE alone: CARDINAL"),
+			("spline", swap(">LINEAR LINEAR LINEAR<", ">BSPLINE LINEAR LINEAR<"), "alone: BSPLINE"),
+			("tangents", swap('<input semantic="IN_TANGENT" source="#r0-t0"/>', "", curved), "no IN_TANGENT"),
+			("matcurve", swap(">LINEAR LINEAR LINEAR<", ">BEZIER BEZIER BEZIER<", matrices), "several numbers a key"),
+			("back", re.sub(r'(<float_array id="r0-t1-a" count="6">)0\.15 ', r"\g<1>-0.5 ", curved), "go back in time")):
+		assert model not in (plain, matrices, curved), name
+		_put(tmp, f"skin_{name}.dae", model)
+		r = run("mesh", f"skin_{name}.dae", "x.c", "x.h", "x", "--animation", "wave")
+		if r.returncode != 1 or f"skin_{name}.dae" not in r.stderr or says not in r.stderr:
+			fails.append(f"a COLLADA skin's {name}: exit {r.returncode}, {r.stderr.strip()!r}, 1 and {says!r} expected")
+	r = run("mesh", "members.dae", "x.c", "x.h", "x", "--animation", "walk")
+	if r.returncode != 1 or "no animation named 'walk'" not in r.stderr:
+		fails.append(f"--animation walk of a COLLADA: exit {r.returncode}, {r.stderr.strip()!r}, 1 and the name expected")
+
+
 def check(run, tmp):
 	"""satasset_mesh.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
 	fails = []
@@ -814,6 +1181,7 @@ def check(run, tmp):
 	_animation_checks(run, tmp, fails)
 	_placed_checks(run, tmp, fails)
 	_skin_checks(run, tmp, fails)
+	_dae_skin_checks(run, tmp, fails)
 	return fails
 
 
