@@ -116,6 +116,7 @@ Sega's original headers was not checked: the original headers were not read.
   - Those of 29-12-2026, on the native of commit a9ed3799:
     - `list_dirs.txt` (#549).
     - `synch_late.txt` (#550).
+    - `list_far_calls.txt`, `list_least_z.txt` and `list_near_out.txt` (#1056).
 
 ### Which program ran a line
 
