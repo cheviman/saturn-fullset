@@ -441,7 +441,8 @@ extern void vdp2_tvmd_border_set(bool enable);
 
 // Waits for the start of the V blank count times, from outside it: count fields, with the display on or off (#416).
 // On, by TVSTAT's VBLANK; off, when that bit reads 1 all the time, by the V counter, which it latches by reading
-// EXTEN (a Stunner's shot not yet taken is dropped, as in vdp2_tvmd_vcount_wait).
+// EXTEN. With a Stunner's latch on (vdp2_tvmd_external_latch_set()) a shot not yet taken is kept for
+// vdp2_tvmd_external_latch_get() (#1199); vdp2_tvmd_vcount_wait and vdp2_tvmd_extern_latch drop it.
 // The V counter runs with the display off on a console as with it on (vdp2_tvmd.c, #416).
 /// @brief Waits for the start of V-BLANK-IN a given number of times.
 /// @details Counts fields whether the display is on or off; with the display off it uses the V counter.
@@ -455,7 +456,7 @@ extern void vdp2_tvmd_vblank_in_next_wait(uint32_t count);
 
 // What vdp2_tvmd_vblank_in_next_wait counts fields by, asked once, for a loop that counts fields while it does other
 // work: the CD block's reads bound their wait for a sector by them (#911, Sebastian Toyos, 21-12-2026). The same
-// sources as that wait, so with the display off the V counter is latched (a Stunner's shot not yet taken is dropped).
+// sources as that wait, so with the display off the V counter is latched, a Stunner's shot not yet taken kept aside.
 /// @brief Whether the beam is in the V blank, with the display on or off.
 /// @details On, TVSTAT's VBLANK; off, the V counter past the display's lines. A loop that sees it go from false to
 /// true has seen a field start.
