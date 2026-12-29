@@ -9,9 +9,9 @@ Description:  libmic3d's cut of a face by the near plane and the guard planes wi
               piece's corners, with corners over 32768 units apart too. And it checks the cut on the screen by the
               program's limit (render_guard_set, #1124): where the limit is held, what goes whole, and of what is cut,
               its corners, colours, the side it shares with another face and the way round its character is.
-Version:      0.4.0
+Version:      0.4.1
 Created:      22-12-2026
-Modified:     28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
+Modified:     29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
               integers; 0.3.0: the limit the program sets, #1124); 23-12-2026
 Author:       Sebastian Toyos
 
@@ -40,6 +40,7 @@ ROOT = HERE.parent.parent
 RENDER_C = ROOT / "sdk" / "janus" / "libmic3d" / "render.c"
 HOST_C = HERE / "mic3d_clip" / "host.c"
 MIC3D_H = ROOT / "sdk" / "janus" / "libmic3d" / "mic3d.h"
+DISPLAY_H = ROOT / "sdk" / "janus" / "libmic3d" / "display.h"
 
 FIX16_ONE = 65536
 # render.c CLIP_GUARD: VDP1_VERTEX_MAX - 1.
@@ -75,8 +76,9 @@ CLIP_MADE_MAX = 24
 DEFINES = ("VDP1_VERTEX_MAX", "CLIP_GUARD", "CLIP_GUARD_X_MAX", "CLIP_GUARD_X_MIN", "CLIP_GUARD_Y_MAX",
 	"CLIP_GUARD_Y_MIN", "CLIP_GUARD_NONE", "CLIP_PLANES", "CLIP_SPAN_MAX", "CLIP_LIMIT_MAX", "POLYGON_CORNERS",
 	"CLIP_MADE_MAX", "CLIP_CORNERS_MAX", "ORTHO_SIZE_UNGUARDED", "OFF_MARGIN", "OFF_DISTANCE_MIN",
-	"SUBDIVIDE_START", "SUBDIVIDE_END", "PIECES_SPAN_BIAS", "VDP1_VERTEX_BIAS", "INNER_GUARD_NONE",
-	"CTRL_COMMAND_MASK")
+	"SUBDIVIDE_START", "SUBDIVIDE_END", "PIECES_SPAN_BIAS", "VDP1_VERTEX_BIAS", "INNER_GUARD_NONE")
+# What render.c takes from another header: the name and the file (#1165).
+HEADER_DEFINES = (("RENDER_GUARD_MAX", MIC3D_H), ("CTRL_COMMAND_MASK", DISPLAY_H))
 FUNCTIONS = ("_clip_limit_calculate", "_clip_corner_colors_lerp", "_clip_lerp_wide", "_clip_guards_past",
 	"_clip_plane_cut", "_clip_plane_cut_far", "_clip_corners_cut_far", "_clip_corners_cut", "_perspective_update",
 	"_orthographic_update", "_clip_corner_lerp_far", "_clip_corner_lerp", "_subdivide_row", "_subdivide_row_calculate",
@@ -90,9 +92,12 @@ def extract(source):
 	"""render.c's own text of what the cut takes, as two headers: its macros and types, and each function with a
 	declaration of each before them."""
 	lines = source.replace("\r\n", "\n").split("\n")
-	out = re.findall(r"^#define RENDER_GUARD_MAX .*$", MIC3D_H.read_text(encoding="utf-8").replace("\r", ""), re.M)
-	if len(out) != 1:
-		sys.exit("mic3d.h: %d #define RENDER_GUARD_MAX" % len(out))
+	out = []
+	for name, path in HEADER_DEFINES:
+		found = re.findall(r"^#define %s\s.*$" % name, path.read_text(encoding="utf-8").replace("\r", ""), re.M)
+		if len(found) != 1:
+			sys.exit("%s: %d #define %s" % (path.name, len(found), name))
+		out.append(found[0])
 	for name in DEFINES:
 		found = [line for line in lines if re.match(r"#define %s\s" % name, line)]
 		if len(found) != 1:
