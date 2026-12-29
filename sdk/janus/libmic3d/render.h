@@ -262,6 +262,9 @@ typedef struct render {
      * render_sort_depth_set */
     struct {
         angle_t fov_angle;
+        /* render_view_distance_set's, in the mode's dots, or 0 when fov_angle
+         * gives the distance */
+        fix16_t given_distance;
         fix16_t ortho_scale;
         uint32_t near_level;
         uint32_t far_level;

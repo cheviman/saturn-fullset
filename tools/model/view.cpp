@@ -71,6 +71,8 @@ namespace satmodel
 		}
 
 		// fix16_sincos: the table's entry below the angle, 64 angle_t each, and the cosine a quarter of a turn on.
+		// math3d_view_distance_calc (gamemath/math3d.c) is linear between the entries for half a field of view, whose
+		// low 7 bits are the weight.
 		int32_t sine(int angle) { return satmodel_sine(static_cast<unsigned>(angle) >> 6); }
 		int32_t cosine(int angle) { return satmodel_sine((static_cast<unsigned>(angle) >> 6) + 256); }
 
@@ -152,10 +154,13 @@ namespace satmodel
 	Planes planesOf(const View& view)
 	{
 		// math3d_view_distance_calc (gamemath/math3d.c), _near_update and _far_update.
-		const int half = std::clamp(view.fov, FOV_MIN, FOV_MAX) >> 1;
+		const int fov = std::clamp(view.fov, FOV_MIN, FOV_MAX);
+		const int below = (fov >> 7) << 6, above = below + 64, weight = fov & 127;
+		const auto between = [weight](int32_t a, int32_t b) { return (a * 128 + (b - a) * weight + 64) >> 7; };
 		const int32_t width = (view.width * FIX16_ONE) >> 1;
 		Planes planes;
-		planes.distance = divide(mul(width, cosine(half)), sine(half));
+		planes.distance = divide(mul(width, between(cosine(below), cosine(above))),
+			between(sine(below), sine(above)));
 		planes.near_ = planes.distance >> std::clamp(view.nearLevel + 1, NEAR_LEVEL_MIN, NEAR_LEVEL_MAX);
 		planes.far_ = planes.distance << std::clamp(view.farLevel, 0, FAR_LEVEL_MAX);
 		return planes;

@@ -283,6 +283,10 @@ extern void render_flags_set(render_flags_t flags);
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
+ * The view distance it takes is (width / 2) / tan(fov_angle / 2) in the mode's dots, with the angle clamped to 20 to
+ * 120 degrees, within 0.0096 % of that (math3d_view_distance_calc, #1210): under 0.09 dots on 352, twice that where a
+ * dot is half a unit (640 and 704). A program that has its distance takes it with render_view_distance_set.
+ *
  * @param fov_angle The angle the screen's width takes, an angle_t (65,536 a turn) under a half turn.
  *
  * ### Example
@@ -291,6 +295,26 @@ extern void render_flags_set(render_flags_t flags);
  * @endcode
  */
 extern void render_perspective_set(angle_t fov_angle);
+/**
+ * Sets the perspective projection by its view distance (#1210), for a program that already has it: the distance from the
+ * eye to the screen in the mode's dots, 16.16. With it, a point at x dots off the eye's axis and as far ahead as the
+ * distance is drawn x dots off the screen's middle. It takes render_perspective_set's place and that one takes it back;
+ * a change of display mode keeps the dots. It is held to the distances render_perspective_set's angles give (about
+ * 92.4 to 907 dots on 320, twice that on 640), and everything the projection gives (the near and far planes, the guard
+ * and the culling) is worked out from it as from an angle's. Call render_near_level_set and render_far_level_set after
+ * it, as after render_perspective_set.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param distance The distance, in dots, 16.16.
+ *
+ * ### Example
+ * @code{.c}
+ * // A program whose data was made for 216 dots at a distance of 1 unit
+ * render_view_distance_set(FIX16(216.0));
+ * @endcode
+ */
+extern void render_view_distance_set(fix16_t distance);
 /**
  * Sets the scale factor for the orthographic projection.
  *
@@ -305,8 +329,8 @@ extern void render_perspective_set(angle_t fov_angle);
  */
 extern void render_orthographic_set(fix16_t scale);
 /**
- * Sets the near plane: the view distance (half the screen's width over the tangent of half the angle) halved level + 1
- * times. Call it after render_perspective_set.
+ * Sets the near plane: the view distance (half the screen's width over the tangent of half the angle, or
+ * render_view_distance_set's, in units) halved level + 1 times. Call it after render_perspective_set.
  *
  * After a change of display mode it works the projection out again, with the DIVU:
  * not from an interrupt handler (cpu/divu.h).

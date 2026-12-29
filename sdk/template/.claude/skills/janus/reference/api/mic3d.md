@@ -36,6 +36,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_disable(render_flags_t flags)` — Turns off flags without setting others.
 - `render_flags_set(render_flags_t flags)` — Replaces all flags with the given value.
 - `render_perspective_set(angle_t fov_angle)` — Sets the FOV for perspective projection. Uses DIVU; not from an interrupt handler.
+- `render_view_distance_set(fix16_t distance)` — The perspective projection by its view distance, in the mode's dots, instead of an angle; held to what `render_perspective_set`'s angles give. Uses DIVU; not from an interrupt handler.
 - `render_orthographic_set(fix16_t scale)` — Sets the scale factor for orthographic projection. Uses DIVU; not from an interrupt handler.
 - `render_guard_set(uint32_t dots)` — How far from the middle of the screen a corner may go before the face is cut, from the next mesh on: `RENDER_GUARD_MAX` (1022) by default, down to the screen's own sides on each axis (`RENDER_GUARD_SCREEN`, 0). A nearer one saves VDP1 time on long faces beside the camera; a cut face's texture slides and it takes up to three commands.
 - `render_clear_end_set(uint32_t row)` — The row where the clear polygon ends, for a program whose own faces cover the screen from there down: the display's height by default. A row the V blank's erase reaches leaves the polygon out, and the erase stays. Read by `render_end` and `render_list_send`; a change of display mode puts it back.

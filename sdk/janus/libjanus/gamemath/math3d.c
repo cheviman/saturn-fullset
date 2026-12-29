@@ -15,6 +15,12 @@
 #define MIN_FOV_ANGLE DEG2ANGLE( 20.0f)
 #define MAX_FOV_ANGLE DEG2ANGLE(120.0f)
 
+/* fix16_sin's table has 1024 entries a turn, 64 angle_t each (fix16_trig.c), and half a field of view is 128 to an
+ * entry of the field of view's own units: its low 7 bits are what lies between two entries */
+#define HALF_ANGLE_WEIGHT_BITS 7
+#define HALF_ANGLE_WEIGHT_MASK ((1 << HALF_ANGLE_WEIGHT_BITS) - 1)
+#define TABLE_STEP_SHIFT       6
+
 void
 math3d_lookat(const lookat_t *lookat)
 {
@@ -36,6 +42,15 @@ math3d_lookat(const lookat_t *lookat)
     fix16_vec3_cross(lookat->basis_forward, lookat->basis_right, lookat->basis_up);
 }
 
+/* Linear between the sine table's two entries around an angle, rounded to the nearest 16.16 unit. weight is what the
+ * angle has past the lower one, out of 2^HALF_ANGLE_WEIGHT_BITS */
+static inline fix16_t __always_inline
+_between(fix16_t below, fix16_t above, int32_t weight)
+{
+    return (((below * (1 << HALF_ANGLE_WEIGHT_BITS)) + ((above - below) * weight)
+        + (1 << (HALF_ANGLE_WEIGHT_BITS - 1))) >> HALF_ANGLE_WEIGHT_BITS);
+}
+
 /* The distance from the eye to the screen for a horizontal field of view:
  * half the width over the tangent of half the angle, (w / 2) / tan(fov / 2)
  * (#137). It was (w / 2) * tan(fov / 2), which agrees only at 90 degrees, so
@@ -44,29 +59,33 @@ math3d_lookat(const lookat_t *lookat)
  *
  * It is worked out as (w / 2) * cos / sin, not over fix16_tan: fix16_tan is
  * sin * (1 / cos), and its two roundings leave tan(45) at 0xFFFF, so 90
- * degrees came out 175.9973 (0x00AFFF50) and over it would be 176.0027;
- * with cos and sin from the same table entry pair, 90 degrees is 176.0
- * exactly. At every half angle on the sine table's points (fix16_trig.c:
- * 1024 entries, 64 angle_t a step) from 20 to 120 degrees this is within
- * 0.046 of the float distance, over fix16_tan within 0.101. Between the
- * points the table takes the one below, so a field of view whose half is off
- * them gets the distance of the point under it (60 degrees: 306.29 for the
- * float 304.84) */
+ * degrees came out 175.9973 (0x00AFFF50) and over it would be 176.0027; with
+ * cos and sin from the same table entry pair, 90 degrees is 176.0 exactly.
+ *
+ * #1210. The sine and cosine of half the angle are linear between the table's
+ * entries, with every bit of the angle: taking the entry below, as
+ * fix16_sincos does, gave distances in steps of up to 32 dots (at 20
+ * degrees). Over every angle from 20 to 120 degrees (all 65536ths of a turn),
+ * against (w / 2) / tan(fov / 2) in floating point, the error is at most 0.080
+ * dots for a screen 320 wide and 0.088 for 352 (0.0096 %, at 21.8 degrees),
+ * most of it the table's, which is cut off and not rounded (under 1 unit).
+ * At the angles whose half is on an entry the distance is the same as before,
+ * bit for bit */
 fix16_t
 math3d_view_distance_calc(int16_t screen_width, angle_t fov_angle)
 {
     fov_angle = clamp(fov_angle, MIN_FOV_ANGLE, MAX_FOV_ANGLE);
 
-    const angle_t hfov_angle = fov_angle >> 1;
+    const angle_t below = (fov_angle >> HALF_ANGLE_WEIGHT_BITS) << TABLE_STEP_SHIFT;
+    const angle_t above = below + (1 << TABLE_STEP_SHIFT);
+    const int32_t weight = fov_angle & HALF_ANGLE_WEIGHT_MASK;
     const fix16_t screen_scale = fix16_int32_from(screen_width) >> 1;
 
-    fix16_t sin;
-    fix16_t cos;
+    const fix16_t sin = _between(fix16_sin(below), fix16_sin(above), weight);
+    const fix16_t cos = _between(fix16_cos(below), fix16_cos(above), weight);
 
-    fix16_sincos(hfov_angle, &sin, &cos);
-
-    /* The clamp's 20 degrees takes the table's 9.84 for its half, the least
-     * sine it leaves: the quotient stays under 1015 for a screen 352 wide, far
+    /* The clamp's 20 degrees takes a sine of about 0.174 for its half, the
+     * least it leaves: the quotient stays under 1000 for a screen 352 wide, far
      * inside fix16 */
     return fix16_div(fix16_mul(screen_scale, cos), sin);
 }

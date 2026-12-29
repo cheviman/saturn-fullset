@@ -590,6 +590,24 @@ render_perspective_set(angle_t fov_angle)
     _display_check();
 
     render->fov_angle = fov_angle;
+    render->given_distance = 0;
+
+    _perspective_update();
+    __cull_sides_update(OFF_MARGIN);
+}
+
+void
+render_view_distance_set(fix16_t distance)
+{
+    POSTED_CHECK();
+
+    render_t * const render = __state.render;
+
+    _display_check();
+
+    /* 0 says that the angle gives the distance. Any other value under the
+     * angle's least one is brought up to it (_perspective_update) */
+    render->given_distance = max(distance, (fix16_t)1);
 
     _perspective_update();
     __cull_sides_update(OFF_MARGIN);
@@ -1898,12 +1916,28 @@ _perspective_update(void)
 {
     render_t * const render = __state.render;
 
-    render->view_distance = math3d_view_distance_calc(
-        render->display.unit_width, render->fov_angle);
-    render->screen_distance = render->view_distance;
+    if (render->given_distance == 0) {
+        render->view_distance = math3d_view_distance_calc(
+            render->display.unit_width, render->fov_angle);
+        render->screen_distance = render->view_distance;
 
-    if (render->display.dots_shift != 0) {
-        render->screen_distance *= 2;
+        if (render->display.dots_shift != 0) {
+            render->screen_distance *= 2;
+        }
+    } else {
+        /* #1210. The program's distance, in the mode's dots, held to what an
+         * angle can give (math3d_view_distance_calc clamps the angle: the
+         * least angle it takes is the farthest), which the planes, the guard
+         * and the culling are worked out for */
+        const fix16_t nearest = math3d_view_distance_calc(
+            render->display.unit_width, (angle_t)INT16_MAX);
+        const fix16_t farthest = math3d_view_distance_calc(
+            render->display.unit_width, 0);
+        const uint32_t shift = (render->display.dots_shift != 0) ? 1 : 0;
+
+        render->screen_distance = clamp(render->given_distance,
+            nearest << shift, farthest << shift);
+        render->view_distance = render->screen_distance >> shift;
     }
 
     /* A point at w projects at d x / w, inside the guard while
