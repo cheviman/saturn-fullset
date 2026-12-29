@@ -9,7 +9,7 @@ Description:  Checks the kept run test (#1144): draw_list_kept (a run of tables 
               and must fail on the picture.
 Version:      0.1.0
 Created:      28-12-2026
-Modified:     28-12-2026
+Modified:     29-12-2026 (the control needs both programs to have run)
 Author:       Sebastian Toyos
 
     py sdk/tests/draw_list_kept/draw_list_kept.py <build>/tests/draw_list_kept [--control] [--emulator ...]
@@ -160,6 +160,10 @@ def main(argv=None):
 	print("cost, tables sent to VDP1 VRAM a frame: kept %d, one by one %d" % (len(kept_list), len(one_list)))
 
 	if args.control:
+		# Two programs stopped at the start give different pictures too.
+		if any("both programs ran" in f for f in fails):
+			print("draw_list_kept: CONTROL: a program did not run")
+			return 1
 		if not any("pictures" in f for f in fails):
 			print("draw_list_kept: CONTROL: the picture check did not fail")
 			return 1

@@ -6,7 +6,7 @@
  *                  run's depth, so both discs must show the same picture. draw_list_kept.py compares them.
  *    Version:      0.1.0
  *    Created:      28-12-2026
- *    Modified:     28-12-2026
+ *    Modified:     29-12-2026 (sprite_vram_init before its first alloc)
  *    Author:       Sebastian Toyos
  */
 
@@ -241,6 +241,7 @@ main(void)
 	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
 	draw_list_init();
 	draw_list_mode_set(DRAW_LIST_MODE_REFUSE);
+	(void)sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT);
 
 	// The same allocations on both discs, so the characters are at the same addresses.
 	void * const plane = sprite_vram_alloc(SPRITE_VRAM_CHAR, PLANE_BYTES, NULL);
