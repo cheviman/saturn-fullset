@@ -141,7 +141,8 @@ LIB_SRCS+= \
 	libc/stdlib/malloc.c \
 	libc/stdlib/memalign.c \
 	libc/stdlib/posix_memalign.c \
-	libc/stdlib/realloc.c
+	libc/stdlib/realloc.c \
+	libc/stdlib/malloc_rule.c
 
 # The C++ runtime that doesn't throw (#193): taken by janus-main-c++.specs' -u ___cxa_pure_virtual
 LIB_SRCS+= \
@@ -391,6 +392,7 @@ INSTALL_HEADER_FILES+= \
 	./kernel/mm/:mm_stats.h:janus/mm/ \
 	./kernel/mm/:mm_layout.h:janus/mm/ \
 	./kernel/mm/:lwram.h:janus/mm/ \
+	./kernel/mm/:malloc_rule.h:janus/mm/ \
 	./kernel/mm/:overlay.h:janus/mm/ \
 	./kernel/mm/:overlay_file.h:janus/mm/ \
 	./kernel/mm/:dram_cart_heap.h:janus/mm/
