@@ -389,7 +389,8 @@ static uint32_t _clip_plane_cut(const clip_corner_t * const *in,
     uint32_t count, const fix16_t *distances, const clip_corner_t **out,
     clip_corner_t **made, const clip_corner_t *made_end, bool colored,
     bool textured);
-static inline void _clip_first_place(const clip_corner_t **corners);
+static inline uint32_t _clip_corners_place(const clip_corner_t **corners,
+    uint32_t count, bool c_inside, bool d_inside);
 static inline uint32_t _clip_guards_past(const clip_corner_t * const *corners,
     uint32_t count, bool perspective, fix16_t guard, fix16_t *reaches);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
@@ -4634,10 +4635,9 @@ _clip_guards_past(const clip_corner_t * const *corners, uint32_t count,
  *
  * A textured face's character has its corners on the vertices in the order they
  * are written, A upper-left and on round (VDP1 User's Manual ST-013-R3, 7.6).
- * A quad with A and B past the plane, and C and D inside, is walked from A as
- * the corner made on B-C, C, D and the one made on D-A, which would turn the
- * character a quarter: there the last goes first, in A's place (#1134). Every
- * other pair comes out in place */
+ * The walk from A writes them in other places when a quad's A and B are both
+ * past the plane, and there _clip_corners_place puts them back (#1134,
+ * #1193). Every other quad comes out in place */
 static uint32_t
 _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
     const fix16_t *distances, const clip_corner_t **out, clip_corner_t **made,
@@ -4694,24 +4694,51 @@ _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
     *made = corner;
 
     if (textured && (count == POLYGON_CORNERS) &&
-        ((distances[0] & distances[1]) < 0) &&
-        ((distances[2] | distances[3]) >= 0)) {
-        _clip_first_place(out);
+        ((distances[0] & distances[1]) < 0)) {
+        out_count = _clip_corners_place(out, out_count, distances[2] >= 0,
+            distances[3] >= 0);
     }
 
     return out_count;
 }
 
-/* The last of four corners first, the others after it in their order */
-static inline void __always_inline
-_clip_first_place(const clip_corner_t **corners)
+/* What is left of a textured quad whose A and B are past a plane, each corner
+ * in its place; returns how many there are.
+ *
+ * With C and D inside, the walk leaves the corner made on B-C, C, D and the one
+ * made on D-A, the character a quarter turn round: the last goes first, in A's
+ * place (#1134).
+ *
+ * With one corner left, it and the two made on its sides can all be in place,
+ * and the vertex of the corner across from it repeats one of the two (#1193).
+ * It repeats the one of its own side A-B or C-D: the VDP1 draws a line a row of
+ * the character, from side A-D to side B-C, so that side as a point makes one
+ * row a dot. A side A-D or B-C as a point would start every line on one dot,
+ * drawn over and over, and blended each time when half-transparent. With A or
+ * B left, the walk and the fan, which repeats the last of three, already do
+ * so. With C left it is the corner made on B-C twice, C and the one made on
+ * C-D; with D left, the one made on D-A twice, the one made on C-D and D */
+static inline uint32_t __always_inline
+_clip_corners_place(const clip_corner_t **corners, uint32_t count,
+    bool c_inside, bool d_inside)
 {
-    const clip_corner_t * const last = corners[3];
+    if (c_inside) {
+        const clip_corner_t * const first = d_inside ? corners[3] : corners[0];
 
-    corners[3] = corners[2];
-    corners[2] = corners[1];
-    corners[1] = corners[0];
-    corners[0] = last;
+        corners[3] = corners[2];
+        corners[2] = corners[1];
+        corners[1] = corners[0];
+        corners[0] = first;
+    } else if (d_inside) {
+        corners[3] = corners[1];
+        corners[1] = corners[2];
+        corners[2] = corners[0];
+        corners[0] = corners[1];
+    } else {
+        return count;
+    }
+
+    return POLYGON_CORNERS;
 }
 
 /* The corner at t along the edge from a to b, its colour too when something
@@ -5550,11 +5577,11 @@ _clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
 
     *made = corner;
 
-    /* As _clip_plane_cut's (#1134) */
+    /* As _clip_plane_cut's (#1134, #1193) */
     if (textured && (count == POLYGON_CORNERS) &&
-        ((distances[0] & distances[1]) < 0) &&
-        ((distances[2] | distances[3]) >= 0)) {
-        _clip_first_place(out);
+        ((distances[0] & distances[1]) < 0)) {
+        out_count = _clip_corners_place(out, out_count, distances[2] >= 0,
+            distances[3] >= 0);
     }
 
     return out_count;
