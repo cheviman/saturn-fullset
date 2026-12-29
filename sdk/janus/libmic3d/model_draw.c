@@ -2,9 +2,11 @@
  *    Name:         model_draw.c
  *    Description:  A model of points and faces drawn through a matrix into the caller's command list (#586): what
  *                  mic3d/model_draw.h states, walked face by face
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.7.0: a part of the faces at a time, first their sides, then their depths and limits, then
+ *    Modified:     29-12-2026 (0.8.0: a face with the near clip bit left out for one corner outside a window,
+ *                  near_clip_within, #1056)
+ *                  25-12-2026 (0.7.0: a part of the faces at a time, first their sides, then their depths and limits, then
  *                  the commands in a row, each word written once; the points' perspective in the SH-2's assembly, #1044)
  *                  25-12-2026 (0.6.0: a lit face with a texture, #508, a depth cue's last key, #626, and the faces from
  *                  points already placed, model_faces_draw, and a point's least z, #386)
@@ -483,7 +485,11 @@ _near_clip_drawn(fix16_t depth, const model_view_t *view, const model_point_t *c
 		return false;
 	}
 
-	return (view->near_clip_window == NULL) || !model_corners_outside(corners, view->near_clip_window);
+	if ((view->near_clip_window != NULL) && model_corners_outside(corners, view->near_clip_window)) {
+		return false;
+	}
+
+	return (view->near_clip_within == NULL) || model_corners_within(corners, view->near_clip_within);
 }
 
 // The depth a MODEL_DEPTH_PREVIOUS face takes when no face before it was drawn in its row: the nearest one's before the

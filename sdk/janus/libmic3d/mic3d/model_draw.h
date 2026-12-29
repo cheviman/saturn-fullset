@@ -7,9 +7,11 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.7.1
+ *    Version:      0.8.0
  *    Created:      09-12-2026
- *    Modified:     29-12-2026 (0.7.1: compiles in C++, #1151);
+ *    Modified:     29-12-2026 (0.8.0: a face with the near clip bit left out for one corner outside a window,
+ *                  near_clip_within, #1056);
+ *                  29-12-2026 (0.7.1: compiles in C++, #1151);
  *                  25-12-2026 (0.7.0: model_points_place says whether a point is far out; a list that gives the faces to
  *                  draw in parts and their commands in a row, model_list_t's next and row, and whose put is only for a
  *                  corner A outside its window, #1044);
@@ -390,6 +392,10 @@ typedef struct model_view {
 	/// A face with the near_clip bit whose four corners, where the projection put them, are all outside this
 	/// rectangle isn't drawn (model_corners_outside). NULL: no face is left out by its corners.
 	const model_window_t *near_clip_window;
+	/// A face with the near_clip bit with any of its four corners outside this rectangle isn't drawn
+	/// (model_corners_within): with the VDP1's vertex range, -1024 to 1023 (ST-013-R3, 6.7, page 105), no face
+	/// reaches the list with a corner its command can't hold. NULL: no face is left out for one corner.
+	const model_window_t *near_clip_within;
 	/// The light's direction for a face with the light bit, in the view's axes before the matrix (the program's): the
 	/// face coloured by its normal turned by the rotation as the front test turns it, negated for a face whose back
 	/// is seen, times the light negated (light_level_turned_color, mic3d/shade_rules.h). NULL: no face is lit.
@@ -626,6 +632,33 @@ model_corners_outside(const model_point_t *const corners[MODEL_CORNERS], const m
 	for (uint32_t c = 0; c < MODEL_CORNERS; c++) {
 		if ((corners[c]->x >= window->left) && (corners[c]->x <= window->right) && (corners[c]->y >= window->top) &&
 		    (corners[c]->y <= window->bottom)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/// Whether all four corners of a face are inside a window (model_window_t, edges inside).
+///
+/// @param corners The face's four placed points, A to D.
+/// @param window The rectangle, in the corners' frame.
+/// @return true when no corner is outside.
+///
+/// ### Example
+/// @code{.c}
+/// extern const model_point_t *const corners[MODEL_CORNERS]; // a face's placed points, A to D
+/// const model_window_t vertices = { .left = -1024, .top = -1024, .right = 1023, .bottom = 1023 };
+/// if (!model_corners_within(corners, &vertices)) {
+/// 	// a corner the VDP1's command can't hold
+/// }
+/// @endcode
+static inline bool
+model_corners_within(const model_point_t *const corners[MODEL_CORNERS], const model_window_t *window)
+{
+	for (uint32_t c = 0; c < MODEL_CORNERS; c++) {
+		if ((corners[c]->x < window->left) || (corners[c]->x > window->right) || (corners[c]->y < window->top) ||
+		    (corners[c]->y > window->bottom)) {
 			return false;
 		}
 	}

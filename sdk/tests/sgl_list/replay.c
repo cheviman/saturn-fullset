@@ -3,7 +3,7 @@
  *    Description:  libsgl's VDP1 list against spec/sgl/records/list_*.txt (#18, #271): runs the cases
  *                  sgl_list.py writes, on the PC (SGL_HOST_TEST) or on the Saturn, and prints what differs and
  *                  how much was compared
- *    Version:      0.5.0
+ *    Version:      0.7.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn through the coordinate limits, #401)
  *                  07-12-2026 (0.2.1: replay_reset puts slInitSystem's screen distance back too, as slPerspective
@@ -14,6 +14,8 @@
  *                  15-12-2026 (0.5.0: replay_faces, each face its own model, and VDP1 VRAM's words about
  *                  slSetDepthTbl's tables, #543, #544, #545, #546)
  *                  25-12-2026 (0.6.0: replay_faces' faces with an ATTR of their own, replay_face_own_t, #508)
+ *                  29-12-2026 (0.7.0: replay_face_function, the faces drawn by slPutPolygonS and slPutPolygonX too,
+ *                  #1056)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -469,6 +471,52 @@ _face_command(uint32_t table, const replay_face_t *face)
 	replay_command(table, &expected);
 }
 
+/* slPutPolygonX's: the first entry of its Gouraud tables, and the bytes of levels a vertex takes (slInitGouraud). */
+#define GOURAUD_FIRST		0xE000
+#define LEVELS_PER_FACE	FACE_CORNERS
+
+static replay_function_t _face_function = REPLAY_POLYGON;
+/* One normal for every vertex of every face: they are all the same, and each disc's memory is short (polygon.c,
+ * slInitGouraud's 8 KB, which only the discs that call replay_face_function with Gouraud link). */
+static VECTOR _face_normals[FACE_CORNERS] = {
+	{ 0, 0, -SGL_FIXED_ONE }, { 0, 0, -SGL_FIXED_ONE }, { 0, 0, -SGL_FIXED_ONE }, { 0, 0, -SGL_FIXED_ONE }
+};
+static XPDATA _face_shaded_models[FACES_MAX];
+static GOURAUDTBL _face_tables[FACES_MAX];
+static uint8_t _face_levels[FACES_MAX * LEVELS_PER_FACE];
+static FIXED _face_light[XYZ] = { 0, 0, SGL_FIXED_ONE };
+
+void
+replay_face_function(replay_function_t function)
+{
+	_face_function = function;
+	if (function == REPLAY_POLYGON_X_GOURAUD) {
+		slInitGouraud(_face_tables, FACES_MAX, GOURAUD_FIRST, _face_levels);
+	}
+}
+
+/* The face k, built in _face_models[k], drawn by _face_function. */
+static void
+_face_draw(uint32_t k)
+{
+	if (_face_function == REPLAY_POLYGON) {
+		replay_returned(slPutPolygon(&_face_models[k]));
+		return;
+	}
+	if (_face_function == REPLAY_POLYGON_S) {
+		replay_returned(slPutPolygonS(&_face_models[k]));
+		return;
+	}
+	if (_face_function == REPLAY_POLYGON_X_GOURAUD) {
+		_face_attributes[k].sort |= UseGouraud;
+		_face_attributes[k].atrb |= CL_Gouraud;
+		_face_attributes[k].gstb = (uint16_t)(GOURAUD_FIRST + k);
+	}
+	_face_shaded_models[k] = (XPDATA){ _face_points[k], FACE_CORNERS, &_face_polygons[k], 1, &_face_attributes[k],
+	    _face_normals };
+	slPutPolygonX(&_face_shaded_models[k], _face_light);
+}
+
 void
 replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one)
 {
@@ -496,8 +544,11 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 		} else {
 			slUnitMatrix(CURRENT);
 		}
-		replay_returned(((face->own != NULL) && face->own->flat) ? slDispPolygon(&_face_models[k], 1) :
-		    slPutPolygon(&_face_models[k]));
+		if ((face->own != NULL) && face->own->flat) {
+			replay_returned(slDispPolygon(&_face_models[k], 1));
+		} else {
+			_face_draw(k);
+		}
 		slPopMatrix();
 		drawn += (face->expected.mask != 0);
 	}

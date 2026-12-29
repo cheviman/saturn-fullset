@@ -118,6 +118,18 @@ typedef struct {
  * With returned_one every slPutPolygon must return 1 (the records' heads say so where they printed it). */
 void replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one);
 
+/* The function replay_faces draws a face with that isn't flat: slPutPolygon at the start. REPLAY_POLYGON_X draws the
+ * quad as an XPDATA with a normal (0, 0, -1) for each vertex and the light (0, 0, 1.0), REPLAY_POLYGON_X_GOURAUD with
+ * UseGouraud and CL_Gouraud too and slInitGouraud's table (list_far_calls.txt's head, #1056). slPutPolygonX returns
+ * nothing: returned_one is false for both. */
+typedef enum {
+	REPLAY_POLYGON,
+	REPLAY_POLYGON_S,
+	REPLAY_POLYGON_X,
+	REPLAY_POLYGON_X_GOURAUD
+} replay_function_t;
+void replay_face_function(replay_function_t function);
+
 /* VDP1 VRAM's words from first to last (byte offsets in VRAM, last not included) set to value. */
 void replay_vram_fill(uint32_t first, uint32_t last, uint16_t value);
 /* VDP1 VRAM's words from first to last: the count listed (offset and word, in order) must hold their word, and every

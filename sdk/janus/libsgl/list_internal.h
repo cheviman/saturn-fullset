@@ -108,6 +108,7 @@ typedef struct {
 	bool perspective;
 	bool own_attributes;	/* each face's, or the first one for all of them */
 	bool shaded;		/* slPutPolygonX's: data is an XPDATA, whose normals its light (polygon.c) works on */
+	bool bring;		/* slNearClipFlag's at the call: without it a UseNearClip face has a second limit (polygon.c) */
 } sgl_model_t;
 
 /* slWindow's (polygon.md): the edges and the center, in dots of the screen. Its fifth argument, the far limit, is
