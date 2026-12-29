@@ -2,10 +2,12 @@
 # Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096): qoa_pool decodes on the master and
 #               qoa_pool_slave by jobs of the slave. qoa_pool_nohold is the control: it clears nothing ahead of a slot, so a
 #               held frame lets it reach an old sound. sdk/tests/qoa_pool.py makes the sounds in QOA_POOL_SOUNDS, builds the
-#               three and runs them.
-# Version:      0.1.0
+#               three and runs them, and from.c's two (#1148): qoa_pool_from plays from a sample on with the
+#               master decoding, qoa_pool_begins with the beginnings left to the slave's jobs.
+# Version:      0.2.0
 # Created:      27-12-2026
-# Modified:     27-12-2026
+# Modified:     29-12-2026 (0.2.0: from.c's discs, #1148);
+#               27-12-2026
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -31,5 +33,18 @@ foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold)
 	endforeach()
 	target_compile_options(${_disc} PRIVATE -Werror)
 endforeach()
+foreach(_disc qoa_pool_from qoa_pool_begins)
+	saturn_add_disc(${_disc}
+		SOURCES from.c
+		LIBRARIES codec
+		IP_TITLE "SATURN-FULLSET QOA POOL"
+	)
+	saturn_add_sound_driver(${_disc})
+	foreach(_sound a b c d loop sides long)
+		saturn_add_asset(${_disc} "${QOA_POOL_SOUNDS}/${_sound}.wav" FORMAT qoa NAME snd_${_sound})
+	endforeach()
+	target_compile_options(${_disc} PRIVATE -Werror)
+endforeach()
+target_compile_definitions(qoa_pool_begins PRIVATE QOA_POOL_BEGINS=1)
 target_compile_definitions(qoa_pool_slave PRIVATE QOA_POOL_CPUS=CPU_JOB_SLAVE)
 target_compile_definitions(qoa_pool_nohold PRIVATE QOA_POOL_HOLD_MS=0)

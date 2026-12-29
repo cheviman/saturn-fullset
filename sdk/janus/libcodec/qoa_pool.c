@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
+ *                  27-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -52,15 +53,31 @@ extern uint16_t __scsp_sound_takes(uint8_t slot);
 // ---------- Sound RAM ----------
 
 // Two samples at a time: on the console a longword written there takes 33.80 cycles and a word 18.54 (docs/decisions.md,
-// #117). The address is a longword's: a room starts at one, and only a sound's last slice has an odd number of samples.
+// #117). The address is a longword's for a room's start and after whole slices; after a turned loop's join, or a from's
+// dropped samples, neither it nor the samples need be, and the SH-2 reads and writes a longword only at one.
 static void
 _copy(uint32_t address, const int16_t *samples, uint32_t count)
 {
-	volatile uint32_t *to = (volatile uint32_t *)SOUND_RAM(address);
-	const uint32_t *from = (const uint32_t *)(const void *)samples;
+	if ((address & 2) != 0 && count != 0) {
+		*(volatile int16_t *)SOUND_RAM(address) = *samples++;
+		address += 2;
+		count--;
+	}
 
-	for (uint32_t n = count / 2; n != 0; n--) {
-		*to++ = *from++;
+	volatile uint32_t *to = (volatile uint32_t *)SOUND_RAM(address);
+
+	if (((uintptr_t)samples & 2) == 0) {
+		const uint32_t *from = (const uint32_t *)(const void *)samples;
+
+		for (uint32_t n = count / 2; n != 0; n--) {
+			*to++ = *from++;
+		}
+	} else {
+		const uint16_t *from = (const uint16_t *)samples;
+
+		for (uint32_t n = count / 2; n != 0; n--, from += 2) {
+			*to++ = ((uint32_t)from[0] << 16) | from[1];
+		}
 	}
 	if ((count & 1) != 0) {
 		*(volatile int16_t *)to = samples[count - 1];
@@ -86,18 +103,18 @@ _clear(uint32_t address, uint32_t count)
 	}
 }
 
-// Where a sample of a channel is in sound RAM.
+// Where a sample of a channel is in sound RAM, in a pool that starts at base.
 static uint32_t
-_address(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound, uint32_t channel, uint32_t sample)
+_address(uint32_t base, const codec_qoa_pool_sound_t *sound, uint32_t channel, uint32_t sample)
 {
 	const uint32_t room = (sound->samples + ROOM_ALIGN - 1) & ~(uint32_t)(ROOM_ALIGN - 1);
 
-	return pool->address + (sound->at + channel * room + sample) * sizeof(int16_t);
+	return base + (sound->at + channel * room + sample) * sizeof(int16_t);
 }
 
 // Leaves no old sound before the sample to.
 static void
-_quiet(codec_qoa_pool_t *pool, codec_qoa_pool_sound_t *sound, uint32_t to)
+_quiet(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t to, uint32_t *cleared)
 {
 	if (to > sound->samples) {
 		to = sound->samples;
@@ -109,9 +126,9 @@ _quiet(codec_qoa_pool_t *pool, codec_qoa_pool_sound_t *sound, uint32_t to)
 		return;
 	}
 	for (uint32_t c = 0; c < sound->channels; c++) {
-		_clear(_address(pool, sound, c, sound->quiet), to - sound->quiet);
+		_clear(_address(base, sound, c, sound->quiet), to - sound->quiet);
 	}
-	pool->stats.cleared += sound->channels * (to - sound->quiet);
+	*cleared += sound->channels * (to - sound->quiet);
 	sound->quiet = to;
 }
 
@@ -187,9 +204,11 @@ _voices_look(codec_qoa_pool_t *pool, uint32_t now)
 		if (voice->sound == NULL) {
 			continue;
 		}
-		if (voice->takes != __scsp_sound_takes((uint8_t)slot)) {
+		// One that waits for two slots loses them to a sound given to either.
+		if (voice->takes != __scsp_sound_takes((uint8_t)slot) || (voice->waiting &&
+		    voice->sound->channels == CHANNELS_MAX && voice->second != __scsp_sound_takes((uint8_t)(slot + 1)))) {
 			_voice_free(voice, now + AFTER_MS);
-		} else if (!voice->loop && now - voice->since >= AFTER_MS &&
+		} else if (!voice->waiting && !voice->loop && now - voice->since >= AFTER_MS &&
 		    _voice_at(voice, now - AFTER_MS) == voice->sound->samples) {
 			_voice_free(voice, now);
 		}
@@ -198,9 +217,21 @@ _voices_look(codec_qoa_pool_t *pool, uint32_t now)
 
 // ---------- The decoding ----------
 
-// Opens the sound's next frame when the one before is done. False when there is nothing more to decode.
+// The file's sample the decoding goes on from: the frame that has it, and what of that frame comes before it (every
+// frame but the last is CODEC_QOA_FRAME_SAMPLES, the format's specification).
+static void
+_seek(codec_qoa_pool_sound_t *sound, uint32_t sample)
+{
+	sound->frame = CODEC_QOA_FILE_HEADER_SIZE +
+	    sample / CODEC_QOA_FRAME_SAMPLES * CODEC_QOA_FRAME_SIZE((uint32_t)sound->channels);
+	sound->skip = sample % CODEC_QOA_FRAME_SAMPLES;
+	sound->qoa[0].samples = 0;
+}
+
+// Opens the sound's next frame when the one before is done. False when there is nothing more to decode. A job purges
+// what it is going to read from its CPU's cache (cpu/job.h).
 static bool
-_frame_open(codec_qoa_pool_sound_t *sound)
+_frame_open(codec_qoa_pool_sound_t *sound, bool purge)
 {
 	if (sound->bad || sound->written >= sound->samples) {
 		return false;
@@ -211,6 +242,12 @@ _frame_open(codec_qoa_pool_sound_t *sound)
 
 	int32_t bytes = CODEC_QOA_ERROR;
 
+	if (purge && sound->frame < sound->size) {
+		const uint32_t frame = CODEC_QOA_FRAME_SIZE((uint32_t)sound->channels);
+		const uint32_t left = sound->size - sound->frame;
+
+		cpu_cache_area_purge((void *)(uintptr_t)(sound->file + sound->frame), (frame < left) ? frame : left);
+	}
 	for (uint32_t c = 0; c < sound->channels; c++) {
 		bytes = (sound->frame < sound->size) ? codec_qoa_frame_begin(&sound->qoa[c], sound->file + sound->frame,
 		    sound->size - sound->frame, c) : CODEC_QOA_ERROR;
@@ -223,45 +260,66 @@ _frame_open(codec_qoa_pool_sound_t *sound)
 	return true;
 }
 
-// Writes count samples of each channel after what is written, and no more than the sound has.
+// Writes what was decoded after what is written: not the samples a from leaves out, and no more than the part of the
+// file the room is at has. At a turned loop's join the decoding goes back to the loop's start.
 static void
-_write(codec_qoa_pool_t *pool, codec_qoa_pool_sound_t *sound, const int16_t *samples, uint32_t apart, uint32_t count)
+_write(uint32_t base, codec_qoa_pool_sound_t *sound, const int16_t *samples, uint32_t apart, uint32_t count,
+    uint32_t *decoded)
 {
-	if (count > sound->samples - sound->written) {
-		count = sound->samples - sound->written;
+	const uint32_t dropped = (count < sound->skip) ? count : sound->skip;
+	const uint32_t end = (sound->written < sound->turn) ? sound->turn : sound->samples;
+
+	sound->skip -= dropped;
+	count -= dropped;
+	if (count > end - sound->written) {
+		count = end - sound->written;
+	}
+	if (count == 0) {
+		return;
 	}
 	for (uint32_t c = 0; c < sound->channels; c++) {
-		_copy(_address(pool, sound, c, sound->written), &samples[c * apart], count);
+		_copy(_address(base, sound, c, sound->written), &samples[c * apart + dropped], count);
 	}
 	sound->written += count;
-	pool->stats.decoded += sound->channels * count;
+	*decoded += sound->channels * count;
+	if (sound->written == sound->turn && sound->turn < sound->samples) {
+		_seek(sound, sound->back);
+	}
 }
 
-// Decodes up to CHUNK_SLICES of each channel here, and writes them. The slices of all channels it decoded.
+// Decodes up to CHUNK_SLICES of each channel on this CPU, and writes them: or, while a from has whole slices to drop,
+// decodes those. The slices of all channels it decoded.
 static uint32_t
-_chunk(codec_qoa_pool_t *pool, codec_qoa_pool_sound_t *sound, uint32_t slices)
+_chunk(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t slices, uint32_t *decoded, bool purge)
 {
 	int16_t samples[CHANNELS_MAX * CHUNK_SAMPLES] __aligned(4);
 	uint32_t count = 0;
 
-	if (!_frame_open(sound)) {
+	if (!_frame_open(sound, purge)) {
 		return 0;
 	}
 	if (slices > CHUNK_SLICES) {
 		slices = CHUNK_SLICES;
 	}
+
+	const uint32_t drop = sound->skip / CODEC_QOA_SLICE_SAMPLES;
+
+	if (drop != 0 && slices > drop) {
+		slices = drop;
+	}
 	for (uint32_t c = 0; c < sound->channels; c++) {
 		count = codec_qoa_slices_decode(&sound->qoa[c], &samples[c * CHUNK_SAMPLES], slices);
 	}
-	_write(pool, sound, samples, CHUNK_SAMPLES, count);
+	_write(base, sound, samples, CHUNK_SAMPLES, count, decoded);
 	return sound->channels * slices;
 }
 
-// Decodes here until so many samples of each channel are written, or all there are.
+// Decodes here until so many samples of the room are written, or all there are.
 static void
 _decode_to(codec_qoa_pool_t *pool, codec_qoa_pool_sound_t *sound, uint32_t samples)
 {
-	while (sound->written < samples && _chunk(pool, sound, CHUNK_SLICES) != 0) {
+	while (sound->written < samples &&
+	    _chunk(pool->address, sound, CHUNK_SLICES, &pool->stats.decoded, false) != 0) {
 	}
 }
 
@@ -277,8 +335,17 @@ _job(void *arg)
 
 		// The job system purges the work's own fields from this CPU's cache; the file's slices are for the job to purge
 		// (cpu/job.h). The channels' are together, the first's first.
-		cpu_cache_area_purge((void *)(uintptr_t)part->qoa[0].slice, part->slices * part->qoa[0].stride);
+		cpu_cache_area_purge((void *)(uintptr_t)part->qoa[0].slice,
+		    (part->drop + part->slices) * part->qoa[0].stride);
 		for (uint32_t c = 0; c < part->channels; c++) {
+			// What a from leaves out, decoded where the slices go after it.
+			for (uint32_t left = part->drop; left != 0;) {
+				const uint32_t some = (left < part->slices) ? left : part->slices;
+
+				(void)codec_qoa_slices_decode(&part->qoa[c],
+				    &work->samples[part->at + c * part->slices * CODEC_QOA_SLICE_SAMPLES], some);
+				left -= some;
+			}
 			part->count = (uint16_t)codec_qoa_slices_decode(&part->qoa[c],
 			    &work->samples[part->at + c * part->slices * CODEC_QOA_SLICE_SAMPLES], part->slices);
 		}
@@ -307,12 +374,107 @@ _job_collect(codec_qoa_pool_t *pool, bool wait)
 		for (uint32_t c = 0; c < part->channels; c++) {
 			part->sound->qoa[c] = part->qoa[c];
 		}
-		_write(pool, part->sound, &work->samples[part->at], part->slices * CODEC_QOA_SLICE_SAMPLES, part->count);
+		part->sound->skip -= part->drop * CODEC_QOA_SLICE_SAMPLES;
+		_write(pool->address, part->sound, &work->samples[part->at], part->slices * CODEC_QOA_SLICE_SAMPLES,
+		    part->count, &pool->stats.decoded);
 	}
 	return true;
 }
 
-// Whether the job that is out has the sound: its state here is behind until the job is brought back.
+// ---------- The beginnings ----------
+
+// A sound's beginning on the job's CPU: decoded, written to sound RAM, and the silence after it.
+static void
+_begin_run(void *arg)
+{
+	codec_qoa_pool_begin_t * const begin = arg;
+	codec_qoa_pool_sound_t * const sound = &begin->copy;
+
+	// The open frame's slices, if the sound had one.
+	if (sound->qoa[0].samples != 0) {
+		cpu_cache_area_purge((void *)(uintptr_t)sound->qoa[0].slice,
+		    (sound->qoa[0].samples + CODEC_QOA_SLICE_SAMPLES - 1) / CODEC_QOA_SLICE_SAMPLES * sound->qoa[0].stride);
+	}
+	while (sound->written < begin->to && _chunk(begin->address, sound, CHUNK_SLICES, &begin->decoded, true) != 0) {
+	}
+	if (sound->written < sound->samples) {
+		_quiet(begin->address, sound, sound->bad ? sound->samples : begin->quiet_to, &begin->cleared);
+	}
+}
+
+static void
+_begin_post(const codec_qoa_pool_t *pool, codec_qoa_pool_begin_t *begin)
+{
+	const cpu_job_t job = {
+		.run = _begin_run,
+		.arg = begin,
+		.arg_size = offsetof(codec_qoa_pool_begin_t, job),
+		.out = begin,
+		.out_size = offsetof(codec_qoa_pool_begin_t, job),
+		.where = pool->config.workers
+	};
+
+	// With no place among the jobs nothing was taken: the next call asks again.
+	begin->job = cpu_jobs_post(&job);
+}
+
+// Brings back the sounds whose beginnings are done, and posts those that couldn't be. With wait, all of them.
+static void
+_begins_collect(codec_qoa_pool_t *pool, bool wait)
+{
+	for (uint32_t i = 0; i < pool->begins_max; i++) {
+		codec_qoa_pool_begin_t * const begin = &pool->begins[i];
+		codec_qoa_pool_sound_t * const sound = begin->sound;
+
+		if (sound == NULL) {
+			continue;
+		}
+		if (begin->job == CPU_JOB_NONE) {
+			if (!wait) {
+				_begin_post(pool, begin);
+				continue;
+			}
+			// After another scsp_sound_init() that room isn't the pool's.
+			if (pool->starts != __scsp_sound_starts()) {
+				begin->sound = NULL;
+				continue;
+			}
+			_begin_run(begin);
+		} else if (wait) {
+			cpu_jobs_job_wait(begin->job);
+		} else if (!cpu_jobs_done(begin->job)) {
+			continue;
+		}
+
+		// Not its voices nor its until, which are the calls'.
+		for (uint32_t c = 0; c < sound->channels; c++) {
+			sound->qoa[c] = begin->copy.qoa[c];
+		}
+		sound->written = begin->copy.written;
+		sound->quiet = begin->copy.quiet;
+		sound->frame = begin->copy.frame;
+		sound->skip = begin->copy.skip;
+		sound->bad = begin->copy.bad;
+		pool->stats.decoded += begin->decoded;
+		pool->stats.cleared += begin->cleared;
+		begin->sound = NULL;
+		begin->job = CPU_JOB_NONE;
+	}
+}
+
+// Whether a beginning that is out has the sound.
+static bool
+_in_begin(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound)
+{
+	for (uint32_t i = 0; i < pool->begins_max; i++) {
+		if (pool->begins[i].sound == sound) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Whether a job that is out has the sound: its state here is behind until the job is brought back.
 static bool
 _in_job(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound)
 {
@@ -321,7 +483,103 @@ _in_job(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound)
 			return true;
 		}
 	}
-	return false;
+	return _in_begin(pool, sound);
+}
+
+// ---------- The starts ----------
+
+// The slot's parts of a voice's sound, from sample on, added to what starts together.
+static bool
+_parts_add(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound, uint32_t slot, uint32_t from,
+    const scsp_sound_play_t *play, scsp_sound_sample_t *samples, scsp_sound_part_t *parts, uint32_t *count)
+{
+	for (uint32_t c = 0; c < sound->channels; c++) {
+		if (*count == SCSP_SOUND_TOGETHER_MAX || slot + c >= SCSP_SLOT_COUNT) {
+			return false;
+		}
+		samples[*count] = (scsp_sound_sample_t) {
+			.address = _address(pool->address, sound, c, from),
+			.length = sound->samples - from
+		};
+		parts[*count].slot = (uint8_t)(slot + c);
+		parts[*count].sample = &samples[*count];
+		parts[*count].play = *play;
+		if (sound->channels == CHANNELS_MAX) {
+			parts[*count].play.pan = (c == 0) ? SCSP_SOUND_FEED_PAN_LEFT : SCSP_SOUND_FEED_PAN_RIGHT;
+		}
+		(*count)++;
+	}
+	return true;
+}
+
+static int32_t
+_parts_play(const scsp_sound_part_t *parts, uint32_t count)
+{
+	return (count == 1) ? scsp_sound_play(parts[0].slot, parts[0].sample, &parts[0].play) :
+	    scsp_sound_play_together(parts, count);
+}
+
+// Whether a voice that waits has its beginning.
+static bool
+_begun(const codec_qoa_pool_t *pool, const codec_qoa_pool_voice_t *voice)
+{
+	const codec_qoa_pool_sound_t * const sound = voice->sound;
+
+	return !_in_begin(pool, sound) && (sound->bad || sound->written >= voice->need);
+}
+
+// Starts the plays that waited and have all their beginnings. One the driver takes nothing of waits for the next update.
+static void
+_starts(codec_qoa_pool_t *pool, uint32_t now)
+{
+	if (pool->begins_max == 0) {
+		return;
+	}
+	for (uint32_t first = 0; first < SCSP_SLOT_COUNT; first++) {
+		if (pool->voices[first].sound == NULL || !pool->voices[first].waiting) {
+			continue;
+		}
+
+		scsp_sound_sample_t samples[SCSP_SOUND_TOGETHER_MAX];
+		scsp_sound_part_t parts[SCSP_SOUND_TOGETHER_MAX];
+		const uint32_t group = pool->voices[first].group;
+		uint32_t count = 0;
+		bool ready = true;
+
+		// Looked at from its first slot: from a later one, the ones before it would be left out.
+		for (uint32_t slot = 0; ready && slot < first; slot++) {
+			const codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
+
+			ready = voice->sound == NULL || !voice->waiting || voice->group != group;
+		}
+
+		for (uint32_t slot = first; ready && slot < SCSP_SLOT_COUNT; slot++) {
+			const codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
+
+			if (voice->sound != NULL && voice->waiting && voice->group == group) {
+				ready = _begun(pool, voice) &&
+				    _parts_add(pool, voice->sound, slot, voice->from, &voice->play, samples, parts, &count);
+			}
+		}
+		if (!ready || _parts_play(parts, count) != SCSP_SOUND_OK) {
+			continue;
+		}
+		for (uint32_t slot = first; slot < SCSP_SLOT_COUNT; slot++) {
+			codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
+
+			if (voice->sound == NULL || !voice->waiting || voice->group != group) {
+				continue;
+			}
+			voice->waiting = false;
+			voice->since = now;
+			voice->takes = __scsp_sound_takes((uint8_t)slot);
+			// An update's job may be writing it: what it brings goes over the silence.
+			if (voice->sound->written < voice->sound->samples) {
+				_quiet(pool->address, voice->sound, voice->sound->bad ? voice->sound->samples :
+				    voice->from + _samples_in(voice->rate, pool->config.hold_ms), &pool->stats.cleared);
+			}
+		}
+	}
 }
 
 // ---------- What is decoded next ----------
@@ -345,17 +603,25 @@ _needs(codec_qoa_pool_t *pool, need_t *needs, uint32_t now)
 		const codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
 		codec_qoa_pool_sound_t * const sound = voice->sound;
 
-		if (sound == NULL || sound->written == sound->samples) {
+		if (sound == NULL || sound->written == sound->samples || _in_begin(pool, sound)) {
+			continue;
+		}
+		// Nor one that waits for the others of its play and has its own beginning: its slot reads nothing yet.
+		if (voice->waiting && sound->written >= voice->need) {
 			continue;
 		}
 
-		const uint32_t at = _voice_at(voice, now);
+		// One that waits, and has no beginning of its own out, is decoded here too: its slot is where it will start.
+		const uint32_t at = voice->waiting ? voice->from : _voice_at(voice, now);
 
-		_quiet(pool, sound, sound->bad ? sound->samples : at + _samples_in(voice->rate, pool->config.hold_ms));
+		if (!voice->waiting) {
+			_quiet(pool->address, sound, sound->bad ? sound->samples :
+			    at + _samples_in(voice->rate, pool->config.hold_ms), &pool->stats.cleared);
+		}
 		if (sound->bad) {
 			continue;
 		}
-		late = late || at > sound->written;
+		late = late || (!voice->waiting && at > sound->written);
 
 		const need_t need = {
 			.sound = sound,
@@ -402,7 +668,8 @@ _decode_here(codec_qoa_pool_t *pool, need_t *needs, uint32_t count)
 			return;
 		}
 
-		const uint32_t done = _chunk(pool, need->sound, slices / need->sound->channels);
+		const uint32_t done = _chunk(pool->address, need->sound, slices / need->sound->channels, &pool->stats.decoded,
+		    false);
 
 		slices -= done;
 		need->left += (int32_t)((need->sound->written - before) * MS / need->rate);
@@ -436,11 +703,13 @@ _decode_job(codec_qoa_pool_t *pool, const need_t *needs, uint32_t count)
 	for (uint32_t i = 0; i < count; i++) {
 		codec_qoa_pool_sound_t * const sound = needs[i].sound;
 
-		if (!_frame_open(sound)) {
+		if (!_frame_open(sound, false)) {
 			continue;
 		}
 
-		const uint32_t frame = (sound->qoa[0].samples + CODEC_QOA_SLICE_SAMPLES - 1) / CODEC_QOA_SLICE_SAMPLES;
+		// What a from leaves out of the frame takes none of the job's slices, only its time.
+		const uint32_t drop = sound->skip / CODEC_QOA_SLICE_SAMPLES;
+		const uint32_t frame = (sound->qoa[0].samples + CODEC_QOA_SLICE_SAMPLES - 1) / CODEC_QOA_SLICE_SAMPLES - drop;
 		// Rounded up, so that the first ones get theirs when there are fewer slices than sounds.
 		const uint32_t share = (slices / sound->channels + count - i - 1) / (count - i);
 		const uint32_t some = (share < frame) ? share : frame;
@@ -459,6 +728,7 @@ _decode_job(codec_qoa_pool_t *pool, const need_t *needs, uint32_t count)
 		part->at = at;
 		part->slices = (uint16_t)some;
 		part->count = 0;
+		part->drop = drop;
 		at += sound->channels * some * CODEC_QOA_SLICE_SAMPLES;
 		slices -= sound->channels * some;
 	}
@@ -555,22 +825,75 @@ _take(codec_qoa_pool_t *pool, uint32_t room, uint32_t now)
 	return place;
 }
 
-static codec_qoa_pool_sound_t *
-_find(const codec_qoa_pool_t *pool, const void *file, uint32_t size)
+// A play's sound as the slot will have it.
+typedef struct shape {
+	uint32_t first;		// the file's sample that is the room's first
+	uint32_t turn;		// where a turned loop's room goes back to back, else samples
+	uint32_t back;
+	uint32_t samples;	// the room's samples of a channel
+	uint32_t from;		// the file's sample that is heard first
+	uint32_t loop_start;	// for the slot, from where it starts
+} shape_t;
+
+static int32_t
+_shape(const codec_qoa_pool_play_t *play, uint32_t samples, shape_t *shape)
 {
+	const uint32_t last = samples - 1;
+	const uint32_t loop_start = play->play.loop ? play->play.loop_start : 0;
+	uint32_t from = play->from;
+
+	if (from >= samples || loop_start >= samples) {
+		return CODEC_QOA_POOL_ERROR_ARGUMENT;
+	}
+	// A loop's last sample is its first again (ST-077-R2 p. 38).
+	if (play->play.loop && from == last && from != 0) {
+		from = loop_start;
+	}
+
+	// Whole slices before it are left out, so what is written stays on the slices' and the longwords' bounds.
+	const uint32_t first = from - from % CODEC_QOA_SLICE_SAMPLES;
+
+	*shape = (shape_t) { .first = first, .from = from, .samples = samples - first, .turn = samples - first };
+	if (play->play.loop && from > loop_start) {
+		// [first, last) and then [loop_start, from]: from where it starts, one whole turn of the loop, and its first
+		// sample again.
+		shape->turn = last - first;
+		shape->back = loop_start;
+		shape->samples = shape->turn + (from + 1 - loop_start);
+	} else if (play->play.loop) {
+		shape->loop_start = loop_start - from;
+	}
+	return CODEC_QOA_POOL_OK;
+}
+
+static codec_qoa_pool_sound_t *
+_find(const codec_qoa_pool_t *pool, const void *file, uint32_t size, const shape_t *shape)
+{
+	const bool turned = (shape->turn < shape->samples);
+
 	for (uint32_t i = 0; i < pool->config.sounds_max; i++) {
 		codec_qoa_pool_sound_t * const sound = &pool->config.sounds[i];
 
-		if (sound->file == file && sound->size == size) {
+		if (sound->file != file || sound->size != size || (sound->turn < sound->samples) != turned) {
+			continue;
+		}
+		if (turned) {
+			if (sound->first == shape->first && sound->turn == shape->turn && sound->back == shape->back &&
+			    sound->samples == shape->samples) {
+				return sound;
+			}
+		} else if (sound->first <= shape->from && shape->from - sound->first <= sound->written + CODEC_QOA_SLICE_SAMPLES) {
+			// Not one that would have to be decoded up to it.
 			return sound;
 		}
 	}
 	return NULL;
 }
 
-// The play's sound, in the pool from before or put there now with nothing decoded.
+// The play's sound, in the pool from before or put there now with nothing decoded, and how the slot plays it.
 static int32_t
-_sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_pool_sound_t **out, uint32_t now)
+_sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_pool_sound_t **out, shape_t *shape,
+    uint32_t now)
 {
 	codec_qoa_info_t info;
 
@@ -579,22 +902,31 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
 
-	codec_qoa_pool_sound_t *sound = _find(pool, play->file, play->size);
+	const int32_t frame = codec_qoa_info_get(play->file, play->size, &info);
+
+	if (frame == CODEC_QOA_ERROR || info.channels < 1 || info.channels > CHANNELS_MAX || info.samples == 0) {
+		return CODEC_QOA_POOL_ERROR_FORMAT;
+	}
+	if (info.samples > SCSP_SOUND_SAMPLES_MAX) {
+		return CODEC_QOA_POOL_ERROR_ARGUMENT;
+	}
+
+	const int32_t result = _shape(play, info.samples, shape);
+
+	if (result != CODEC_QOA_POOL_OK) {
+		return result;
+	}
+
+	codec_qoa_pool_sound_t *sound = _find(pool, play->file, play->size, shape);
 
 	if (sound != NULL) {
 		*out = sound;
 		return CODEC_QOA_POOL_OK;
 	}
 
-	const int32_t frame = codec_qoa_info_get(play->file, play->size, &info);
+	const uint32_t room = info.channels * ((shape->samples + ROOM_ALIGN - 1) & ~(uint32_t)(ROOM_ALIGN - 1));
 
-	if (frame == CODEC_QOA_ERROR || info.channels < 1 || info.channels > CHANNELS_MAX || info.samples == 0) {
-		return CODEC_QOA_POOL_ERROR_FORMAT;
-	}
-
-	const uint32_t room = info.channels * ((info.samples + ROOM_ALIGN - 1) & ~(uint32_t)(ROOM_ALIGN - 1));
-
-	if (info.samples > SCSP_SOUND_SAMPLES_MAX || room > pool->config.samples) {
+	if (room > pool->config.samples) {
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
 	sound = _take(pool, room, now);
@@ -605,18 +937,21 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 
 	sound->file = play->file;
 	sound->size = play->size;
-	sound->samples = info.samples;
+	sound->samples = shape->samples;
 	sound->written = 0;
 	sound->quiet = 0;
-	sound->frame = (uint32_t)frame;
 	sound->until = now;
 	sound->voices = 0;
 	sound->channels = (uint8_t)info.channels;
 	sound->bad = false;
-	sound->qoa[0].samples = 0;
+	sound->first = shape->first;
+	sound->turn = shape->turn;
+	sound->back = shape->back;
+	_seek(sound, shape->first);
 	*out = sound;
 
-	if (!_frame_open(sound)) {
+	// The first frame's header is looked at here, so that a file cut short is refused by the play.
+	if (!_frame_open(sound, false)) {
 		sound->file = NULL;
 		return CODEC_QOA_POOL_ERROR_FORMAT;
 	}
@@ -643,15 +978,19 @@ codec_qoa_pool_init(codec_qoa_pool_t *pool)
 
 	if (config->samples == 0 || config->samples > SCSP_SOUND_RAM_SIZE / sizeof(int16_t) || config->sounds == NULL ||
 	    config->sounds_max == 0 || config->slices < CHANNELS_MAX || config->workers == 0 ||
-	    (config->workers & ~CPU_JOB_CPUS) != 0 || (jobs && config->work == NULL)) {
+	    (config->workers & ~CPU_JOB_CPUS) != 0 || (jobs && config->work == NULL) ||
+	    (config->begins_max != 0 && (!jobs || config->begins == NULL))) {
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
 	if (!scsp_sound_loaded()) {
 		return CODEC_QOA_POOL_ERROR_SOUND;
 	}
-	// A job of before still writes its samples to work.
-	if (pool->address != 0 && pool->job != CPU_JOB_NONE) {
-		cpu_jobs_job_wait(pool->job);
+	// The jobs of before still write their samples to work, and to sound RAM.
+	if (pool->address != 0) {
+		if (pool->job != CPU_JOB_NONE) {
+			cpu_jobs_job_wait(pool->job);
+		}
+		_begins_collect(pool, true);
 	}
 
 	if (!_ready(pool)) {
@@ -674,6 +1013,13 @@ codec_qoa_pool_init(codec_qoa_pool_t *pool)
 	for (uint32_t i = 0; i < SCSP_SLOT_COUNT; i++) {
 		pool->voices[i].sound = NULL;
 	}
+	pool->begins = config->begins;
+	pool->begins_max = config->begins_max;
+	for (uint32_t i = 0; i < pool->begins_max; i++) {
+		pool->begins[i].sound = NULL;
+		pool->begins[i].job = CPU_JOB_NONE;
+	}
+	pool->group = 0;
 	pool->stats = (codec_qoa_pool_stats_t) { 0 };
 	pool->next = 0;
 	pool->ms = 0;
@@ -690,10 +1036,158 @@ codec_qoa_pool_pitch_get(uint32_t rate, scsp_sound_play_t *play)
 	__qoa_feed_pitch(rate, play);
 }
 
+// The voice a slot gets for a play, not started yet.
+static codec_qoa_pool_voice_t
+_voice_make(const codec_qoa_pool_play_t *play, codec_qoa_pool_sound_t *sound, const shape_t *shape, uint32_t now)
+{
+	codec_qoa_pool_voice_t voice = {
+		.sound = sound,
+		.rate = _rate(play->play.oct, play->play.fns),
+		.from = shape->from - sound->first,
+		.since = now,
+		.play = play->play,
+		.loop = play->play.loop
+	};
+
+	voice.play.loop_start = shape->loop_start;
+	return voice;
+}
+
+// The samples of a voice's sound that have to be there before its slot starts, when a job brings them.
+static uint32_t
+_begin_to(const codec_qoa_pool_t *pool, const codec_qoa_pool_voice_t *voice, uint32_t count)
+{
+	const uint32_t start = _samples_in(voice->rate, pool->config.start_ms);
+	const uint32_t least = CHUNK_SAMPLES * count;
+	const uint32_t to = voice->from + ((start > least) ? start : least);
+
+	return (to < voice->sound->samples) ? to : voice->sound->samples;
+}
+
+// Frees the slots a play takes, and gives them its voices.
+static void
+_voices_set(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, const codec_qoa_pool_voice_t *voices,
+    const bool *whole, uint32_t count, uint32_t now)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		const uint8_t slot = plays[i].slot;
+		codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
+
+		_voice_free(voice, now + AFTER_MS);
+		if (voices[i].sound->channels == CHANNELS_MAX) {
+			_voice_free(&pool->voices[slot + 1], now + AFTER_MS);
+		}
+		// One that waits for this slot as its second is never heard: the later play has it.
+		if (slot != 0 && pool->voices[slot - 1].sound != NULL && pool->voices[slot - 1].waiting &&
+		    pool->voices[slot - 1].sound->channels == CHANNELS_MAX && pool->voices[slot - 1].group != voices[i].group) {
+			_voice_free(&pool->voices[slot - 1], now);
+		}
+		voices[i].sound->voices++;
+		*voice = voices[i];
+		voice->takes = __scsp_sound_takes(slot);
+		if (voices[i].sound->channels == CHANNELS_MAX) {
+			voice->second = __scsp_sound_takes((uint8_t)(slot + 1));
+		}
+		pool->stats.plays++;
+		if (whole[i]) {
+			pool->stats.again++;
+		}
+	}
+}
+
+// A play whose beginnings are jobs': the slots get their voices, silent until the update that finds them all there.
+static int32_t
+_play_waiting(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, codec_qoa_pool_voice_t *voices,
+    const bool *whole, uint32_t count, uint32_t now)
+{
+	bool begins[SCSP_SOUND_TOGETHER_MAX];
+	uint32_t wanted = 0;
+	uint32_t places = 0;
+
+	// A job each for the sounds that are short and that nothing else is decoding.
+	for (uint32_t i = 0; i < count; i++) {
+		codec_qoa_pool_sound_t * const sound = voices[i].sound;
+
+		begins[i] = sound->written < voices[i].need && !sound->bad && !_in_job(pool, sound);
+		for (uint32_t slot = 0; begins[i] && slot < SCSP_SLOT_COUNT; slot++) {
+			begins[i] = pool->voices[slot].sound != sound;
+		}
+		for (uint32_t j = 0; begins[i] && j < i; j++) {
+			begins[i] = voices[j].sound != sound;
+		}
+		wanted += begins[i];
+	}
+	for (uint32_t i = 0; i < pool->begins_max; i++) {
+		places += (pool->begins[i].sound == NULL);
+	}
+	if (wanted > places) {
+		pool->stats.no_room++;
+		return CODEC_QOA_POOL_ERROR_NO_ROOM;
+	}
+	// What the pool plays on these slots stops now: its room may be given out while the new one waits.
+	for (uint32_t i = 0; i < count; i++) {
+		for (uint32_t c = 0; c < voices[i].sound->channels; c++) {
+			const uint32_t slot = plays[i].slot + c;
+			const codec_qoa_pool_voice_t * const here = &pool->voices[slot];
+			const codec_qoa_pool_voice_t * const before = (slot != 0) ? &pool->voices[slot - 1] : here;
+			const bool heard = (here->sound != NULL && !here->waiting) ||
+			    (before->sound != NULL && !before->waiting && before->sound->channels == CHANNELS_MAX);
+
+			if (heard && scsp_sound_stop((uint8_t)slot) != SCSP_SOUND_OK) {
+				return CODEC_QOA_POOL_ERROR_SOUND;
+			}
+		}
+	}
+
+	pool->group++;
+	for (uint32_t i = 0; i < count; i++) {
+		voices[i].waiting = true;
+		voices[i].group = pool->group;
+	}
+	_voices_set(pool, plays, voices, whole, count, now);
+
+	uint32_t place = 0;
+
+	for (uint32_t i = 0; i < count; i++) {
+		codec_qoa_pool_sound_t * const sound = voices[i].sound;
+		uint32_t to = voices[i].need;
+		uint32_t quiet_to = voices[i].from + _samples_in(voices[i].rate, pool->config.hold_ms);
+
+		if (!begins[i]) {
+			continue;
+		}
+		// Several of the group may have the sound: what the one that asks most does.
+		for (uint32_t j = i + 1; j < count; j++) {
+			if (voices[j].sound == sound) {
+				const uint32_t quiet = voices[j].from + _samples_in(voices[j].rate, pool->config.hold_ms);
+
+				to = (voices[j].need > to) ? voices[j].need : to;
+				quiet_to = (quiet > quiet_to) ? quiet : quiet_to;
+			}
+		}
+		while (pool->begins[place].sound != NULL) {
+			place++;
+		}
+
+		codec_qoa_pool_begin_t * const begin = &pool->begins[place];
+
+		begin->copy = *sound;
+		begin->sound = sound;
+		begin->address = pool->address;
+		begin->to = to;
+		begin->quiet_to = quiet_to;
+		begin->decoded = 0;
+		begin->cleared = 0;
+		_begin_post(pool, begin);
+	}
+	return CODEC_QOA_POOL_OK;
+}
+
 int32_t
 codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, uint32_t count)
 {
 	codec_qoa_pool_sound_t *sounds[SCSP_SOUND_TOGETHER_MAX];
+	codec_qoa_pool_voice_t voices[SCSP_SOUND_TOGETHER_MAX];
 	scsp_sound_sample_t samples[SCSP_SOUND_TOGETHER_MAX];
 	scsp_sound_part_t parts[SCSP_SOUND_TOGETHER_MAX];
 	bool whole[SCSP_SOUND_TOGETHER_MAX];
@@ -713,58 +1207,67 @@ codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t
 		}
 	}
 
+	const bool deferred = (pool->begins_max != 0);
 	uint32_t now = _now(pool);
 
-	(void)_job_collect(pool, false);
+	// With the beginnings left to jobs, the call writes no samples: the update brings the other job back.
+	if (deferred) {
+		_begins_collect(pool, false);
+	} else {
+		(void)_job_collect(pool, false);
+	}
 	_voices_look(pool, now);
 
 	// Each sound's place first. The ones that have theirs are held, so the next one's room isn't theirs.
 	for (; held < count; held++) {
 		codec_qoa_pool_sound_t *sound;
+		shape_t shape;
 
-		result = _sound_get(pool, &plays[held], &sound, now);
+		result = _sound_get(pool, &plays[held], &sound, &shape, now);
 		if (result != CODEC_QOA_POOL_OK) {
 			break;
 		}
 		sounds[held] = sound;
 		sound->voices++;
 		whole[held] = (sound->written == sound->samples);
+		voices[held] = _voice_make(&plays[held], sound, &shape, now);
 
-		for (uint32_t c = 0; c < sound->channels; c++) {
-			if (slots == SCSP_SOUND_TOGETHER_MAX || plays[held].slot + c >= SCSP_SLOT_COUNT) {
-				result = CODEC_QOA_POOL_ERROR_ARGUMENT;
-				break;
-			}
-			samples[slots] = (scsp_sound_sample_t) {
-				.address = _address(pool, sound, c, 0),
-				.length = sound->samples
-			};
-			parts[slots].slot = (uint8_t)(plays[held].slot + c);
-			parts[slots].sample = &samples[slots];
-			parts[slots].play = plays[held].play;
-			if (sound->channels == CHANNELS_MAX) {
-				parts[slots].play.pan = (c == 0) ? SCSP_SOUND_FEED_PAN_LEFT : SCSP_SOUND_FEED_PAN_RIGHT;
-			}
-			slots++;
-		}
-		if (result != CODEC_QOA_POOL_OK) {
+		if (!_parts_add(pool, sound, plays[held].slot, voices[held].from, &voices[held].play, samples, parts, &slots)) {
+			result = CODEC_QOA_POOL_ERROR_ARGUMENT;
 			held++;
 			break;
 		}
 	}
+	// Two of them on one slot: said here, as the driver would, since a play that waits asks it later.
+	for (uint32_t i = 1; result == CODEC_QOA_POOL_OK && i < slots; i++) {
+		for (uint32_t j = 0; j < i; j++) {
+			if (parts[i].slot == parts[j].slot) {
+				result = CODEC_QOA_POOL_ERROR_ARGUMENT;
+			}
+		}
+	}
 
-	if (result == CODEC_QOA_POOL_OK) {
+	bool waits = false;
+
+	if (result == CODEC_QOA_POOL_OK && deferred) {
 		for (uint32_t i = 0; i < count; i++) {
-			if (!whole[i] && sounds[i]->written < CHUNK_SAMPLES * count) {
+			voices[i].need = _begin_to(pool, &voices[i], count);
+			waits = waits || _in_begin(pool, sounds[i]) || (sounds[i]->written < voices[i].need && !sounds[i]->bad);
+		}
+	}
+	if (result == CODEC_QOA_POOL_OK && !waits) {
+		for (uint32_t i = 0; !deferred && i < count; i++) {
+			const uint32_t least = voices[i].from + CHUNK_SAMPLES * count;
+
+			if (!whole[i] && sounds[i]->written < least) {
 				if (_in_job(pool, sounds[i])) {
 					(void)_job_collect(pool, true);
 				}
-				_decode_to(pool, sounds[i], CHUNK_SAMPLES * count);
+				_decode_to(pool, sounds[i], least);
 			}
 		}
 
-		const int32_t error = (slots == 1) ? scsp_sound_play(parts[0].slot, parts[0].sample, &parts[0].play) :
-		    scsp_sound_play_together(parts, slots);
+		const int32_t error = _parts_play(parts, slots);
 
 		if (error != SCSP_SOUND_OK) {
 			result = (error == SCSP_SOUND_ERROR_ARGUMENT) ? CODEC_QOA_POOL_ERROR_ARGUMENT : CODEC_QOA_POOL_ERROR_SOUND;
@@ -778,62 +1281,56 @@ codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t
 	}
 
 	now = _now(pool);
-	for (uint32_t i = 0; i < count; i++) {
-		const uint8_t slot = plays[i].slot;
-		codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
-
-		_voice_free(voice, now + AFTER_MS);
-		if (sounds[i]->channels == CHANNELS_MAX) {
-			_voice_free(&pool->voices[slot + 1], now + AFTER_MS);
-		}
-		sounds[i]->voices++;
-		*voice = (codec_qoa_pool_voice_t) {
-			.sound = sounds[i],
-			.rate = _rate(plays[i].play.oct, plays[i].play.fns),
-			.since = now,
-			.takes = __scsp_sound_takes(slot),
-			.loop = plays[i].play.loop
-		};
-		pool->stats.plays++;
-		if (whole[i]) {
-			pool->stats.again++;
-		}
+	if (waits) {
+		return _play_waiting(pool, plays, voices, whole, count, now);
 	}
+	for (uint32_t i = 0; i < count; i++) {
+		voices[i].since = now;
+	}
+	_voices_set(pool, plays, voices, whole, count, now);
 
-	// The slots play: what they have grows for all of them in turn, up to start_ms, and then the silence after it.
-	for (bool more = true; more;) {
+	// The slots play: what they have grows for all of them in turn, up to start_ms, and then the silence after it. With
+	// the beginnings left to jobs, they have it.
+	for (bool more = !deferred; more;) {
 		more = false;
 		for (uint32_t i = 0; i < count; i++) {
-			const uint32_t start = _samples_in(pool->voices[plays[i].slot].rate, pool->config.start_ms);
+			const uint32_t start = voices[i].from + _samples_in(voices[i].rate, pool->config.start_ms);
 
 			if (sounds[i]->written < start && !sounds[i]->bad && sounds[i]->written < sounds[i]->samples) {
 				if (_in_job(pool, sounds[i])) {
 					(void)_job_collect(pool, true);
 				}
-				more = (_chunk(pool, sounds[i], CHUNK_SLICES) != 0) || more;
+				more = (_chunk(pool->address, sounds[i], CHUNK_SLICES, &pool->stats.decoded, false) != 0) || more;
 			}
 		}
 	}
 	for (uint32_t i = 0; i < count; i++) {
 		if (sounds[i]->written < sounds[i]->samples) {
-			_quiet(pool, sounds[i], sounds[i]->bad ? sounds[i]->samples :
-			    _samples_in(pool->voices[plays[i].slot].rate, pool->config.hold_ms));
+			_quiet(pool->address, sounds[i], sounds[i]->bad ? sounds[i]->samples :
+			    voices[i].from + _samples_in(voices[i].rate, pool->config.hold_ms), &pool->stats.cleared);
 		}
 	}
 	return CODEC_QOA_POOL_OK;
 }
 
 int32_t
-codec_qoa_pool_play(codec_qoa_pool_t *pool, uint8_t slot, const void *file, uint32_t size,
-    const scsp_sound_play_t *play)
+codec_qoa_pool_play_from(codec_qoa_pool_t *pool, uint8_t slot, const void *file, uint32_t size,
+    const scsp_sound_play_t *play, uint32_t from)
 {
 	if (play == NULL) {
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
 
-	const codec_qoa_pool_play_t one = { .slot = slot, .file = file, .size = size, .play = *play };
+	const codec_qoa_pool_play_t one = { .slot = slot, .file = file, .size = size, .play = *play, .from = from };
 
 	return codec_qoa_pool_play_together(pool, &one, 1);
+}
+
+int32_t
+codec_qoa_pool_play(codec_qoa_pool_t *pool, uint8_t slot, const void *file, uint32_t size,
+    const scsp_sound_play_t *play)
+{
+	return codec_qoa_pool_play_from(pool, slot, file, size, play, 0);
 }
 
 void
@@ -845,10 +1342,13 @@ codec_qoa_pool_update(codec_qoa_pool_t *pool)
 		return;
 	}
 
+	_begins_collect(pool, false);
+
 	const bool collected = _job_collect(pool, false);
 	const uint32_t now = _now(pool);
 
 	_voices_look(pool, now);
+	_starts(pool, now);
 
 	const uint32_t count = _needs(pool, needs, now);
 
@@ -869,6 +1369,12 @@ codec_qoa_pool_stop(codec_qoa_pool_t *pool, uint8_t slot)
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
 	if (!codec_qoa_pool_playing(pool, slot)) {
+		return CODEC_QOA_POOL_OK;
+	}
+
+	// One that waits was never started.
+	if (pool->voices[slot].waiting) {
+		_voice_free(&pool->voices[slot], pool->ms);
 		return CODEC_QOA_POOL_OK;
 	}
 
@@ -900,6 +1406,12 @@ codec_qoa_pool_pitch_set(codec_qoa_pool_t *pool, uint8_t slot, int8_t oct, uint1
 		{ .slot = (uint8_t)(slot + 1), .pitch = true, .oct = oct, .fns = fns }
 	};
 
+	if (voice->waiting) {
+		voice->play.oct = oct;
+		voice->play.fns = fns;
+		voice->rate = _rate(oct, fns);
+		return CODEC_QOA_POOL_OK;
+	}
 	if (scsp_sound_changes_set(changes, voice->sound->channels) != SCSP_SOUND_OK) {
 		return CODEC_QOA_POOL_ERROR_SOUND;
 	}
@@ -927,6 +1439,7 @@ codec_qoa_pool_forget(codec_qoa_pool_t *pool, const void *file)
 	}
 	// What a job reads isn't the pool's to give back until it's done.
 	(void)_job_collect(pool, true);
+	_begins_collect(pool, true);
 
 	for (uint32_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
 		const codec_qoa_pool_sound_t * const sound = pool->voices[slot].sound;
