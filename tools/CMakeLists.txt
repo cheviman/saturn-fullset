@@ -5,9 +5,10 @@
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
 #               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
 #               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.10.2
+# Version:      0.10.3
 # Created:      17-11-2026
-# Modified:     28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
+# Modified:     29-12-2026 (0.10.3: MSVC's runtime inside each tool, as the emulator satmodel links builds since f3ef7547, #1184);
+#               28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
 #               27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
 #               27-12-2026 (0.9.2: janus's release.c, #440);
 #               27-12-2026 (0.9.1: mesh_sheet.c, #1051);
@@ -33,6 +34,12 @@ project(saturn_tools LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+
+# MSVC's runtime inside each program, as the package builds the tools (package/package.py) and as chevoz builds itself
+# (cheviman/saturn-chevoz#374): satmodel links chevoz's core, and MSVC refuses objects made for two runtimes (LNK2038).
+if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 # One folder for every configuration, so the SDK finds the tools in the same place with
 # single-config (Ninja, make) and multi-config (Visual Studio) generators.
