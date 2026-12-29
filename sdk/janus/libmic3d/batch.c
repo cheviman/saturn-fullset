@@ -4,11 +4,12 @@
  *                  does others. Splitting each mesh (RENDER_CPUS_SPLIT, #871) costs the master more than it saves
  *                  on small ones, since each mesh pays its own hand-off; here a run of meshes is one job.
  *                  render_meshes_post and render_meshes_wait (#1140): the whole list to the slave, the master out of
- *                  libmic3d until it waits.
- *                  An instance can be a frame of an animated model, or be drawn from fixed lists (#1156).
- *    Version:      0.3.0
+ *                  libmic3d until it waits, and at the wait taking the list's last meshes while the slave draws the others
+ *                  (#1158). An instance can be a frame of an animated model, or be drawn from fixed lists (#1156).
+ *    Version:      0.4.0
  *    Created:      28-12-2026
- *    Modified:     29-12-2026 (0.3.0: animated models and fixed lists in both lists, #1156);
+ *    Modified:     29-12-2026 (0.4.0: the master takes the list's last meshes at the wait, #1158);
+ *                  29-12-2026 (0.3.0: animated models and fixed lists in both lists, #1156);
  *                  29-12-2026 (0.2.0: render_meshes_post and render_meshes_wait, #1140)
  *    Author:       Sebastian Toyos
  *
@@ -29,6 +30,14 @@
  *    the slave owns the library's whole state and runs the master's own path on it, the command tables, the sort and
  *    the pool's Gouraud tables written in place. It purges its whole cache at the job's start and the master its own
  *    at the wait: each reads what the other wrote, and the caches write through (8.4.2, p.219).
+ *
+ *    A master that gets to the wait first takes meshes from the list's end (#1158), one at a time, into records, as
+ *    the slave does of a shared list: it reads none of what the slave's path writes and writes none of it (faces_t,
+ *    #1125, the other way round), with the pools, the job, the pipeline and the inner guard's notes that path leaves
+ *    free. It joins them once the slave has ended, in the list's order. Who draws what is one word, the next mesh the
+ *    slave takes and the end of what is its own, changed by both with a compare and swap (libc/atomic, TAS.B), so a
+ *    mesh is taken once whatever the order the two come in. An instance that isn't a plain mesh is the slave's, and
+ *    so is what comes before it: the master's are the list's last, one after another.
  *
  *    An instance that isn't a mesh and its matrix alone (#1156) is drawn by the call that takes it (render_frame_xform,
  *    render_fixed_xform or render_frame_fixed_xform), in its place in the list: by the slave in a posted list, on itself
@@ -64,6 +73,15 @@ static_assert(SLOT_RECORDS >= 32);
 // has more to work out in the same time. 2, 3, 4 and 5 were timed on the native over sdk/tests/mic3d_many, 3 about the
 // best (#1125). //? not timed on the console
 #define BATCH_SLAVE_HALVES	3
+
+// A posted list's meshes the master may take: its last ones, those seen (#1158).
+#define POSTED_TAIL		64
+// The records a taken mesh is given past one a face, for the quads a cut adds (#1124): a face that finds no room is
+// left to the master's own path, and the mesh is drawn whole by it.
+#define POSTED_SLACK		8
+// _claim: the slave's next mesh in the low half, the end of the slave's in the high one.
+#define CLAIM_END_SHIFT		16
+#define CLAIM_NEXT_MASK		0xFFFFUL
 
 // A cache-through address (SH7604 hardware manual 8.3, table 8.2, p.216).
 #define THROUGH(p)		((volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)(p)))
@@ -105,6 +123,23 @@ static struct {
 // Whether the posted list is the slave's job: not on one CPU, where the post draws it. The master's only.
 static bool _list_on_slave;
 
+// The posted list's last instances, the plain meshes only if seen, written by the slave before it sets _published.
+static struct {
+	const mesh_t *mesh;
+	const fix16_mat43_t *world_matrix;
+	// The instance, when it isn't a plain mesh (#1156): the slave's always, and culled by its own call. Or NULL.
+	const render_mesh_instance_t *call;
+} _tail[POSTED_TAIL];
+static uint32_t _claim;
+static uint32_t _published;
+// What the master took of them: their records, and whether it has to draw one with its own path.
+static split_face_t _posted_records[CONFIG_MIC3D_POSTED_RECORDS_COUNT];
+static struct {
+	uint16_t first;
+	uint16_t count;
+	bool redo;
+} _taken[POSTED_TAIL];
+
 // The slave's own points and job, and its copies of the matrices.
 static screen_point_t _screen_points[BATCH_POINTS_MAX] __aligned(16);
 static depth_value_t _depth_values[BATCH_POINTS_MAX] __aligned(16);
@@ -117,6 +152,8 @@ static void _run_draw(void);
 static void _slave_run(void *arg);
 static void _list_draw(const render_mesh_instance_t *instances, uint32_t count);
 static void _list_run(void *arg);
+static bool _slave_take(uint32_t *index);
+static uint32_t _tail_take(uint32_t *total);
 
 // Whether the slave can do a mesh whole.
 static inline bool __always_inline
@@ -214,6 +251,9 @@ render_meshes_post(const render_mesh_instance_t *instances, uint32_t count)
 		_list.instances = instances;
 		_list.count = count;
 
+		*THROUGH(&_claim) = 0;
+		*THROUGH(&_published) = 0;
+
 		__slave_run_post(_list_run, &_list, sizeof(_list));
 	} else {
 		_list_draw(instances, count);
@@ -227,15 +267,141 @@ render_meshes_wait(void)
 {
 	assert((__meshes_posted != 0) && "render_meshes_wait without a render_meshes_post");
 
-	if (_list_on_slave) {
-		__slave_job_wait();
+	// From here the master is in libmic3d, and what it calls of it isn't the program's
+	__meshes_posted = 0;
 
-		// The slave wrote libmic3d's state, its pools and the program's sort lists and tables, and this CPU's
-		// cache can hold lines of any of them (the SH-2's has no snoop function, 8.5.2 and 8.5.3, p.227)
-		cpu_cache_purge();
+	if (!_list_on_slave) {
+		return;
 	}
 
-	__meshes_posted = 0;
+	uint32_t total = 0;
+	uint32_t first = 0;
+
+	// What draws a face in pieces is the master's own path's, which the slave has
+	if (__render_batch_modes_ok()) {
+		first = _tail_take(&total);
+	}
+
+	__slave_job_wait();
+
+	// The slave wrote libmic3d's state, its pools and the program's sort lists and tables, and this CPU's
+	// cache can hold lines of any of them (the SH-2's has no snoop function, 8.5.2 and 8.5.3, p.227)
+	cpu_cache_purge();
+
+	// The master's meshes after the slave's, in the list's order
+	for (uint32_t i = first; i < total; i++) {
+		if (_taken[i].redo) {
+			__render_batch_mesh_draw(_tail[i].mesh, _tail[i].world_matrix);
+		} else {
+			__faces_records_join(NULL, NULL, &_posted_records[_taken[i].first], _taken[i].count);
+		}
+	}
+}
+
+// Takes the posted list's last meshes, one at a time, and works each out into records while the slave hasn't reached
+// it. Returns the first it took, total being their end: the same when it took none.
+static uint32_t
+_tail_take(uint32_t *total)
+{
+	// The slave says which of the last meshes are seen before it draws any
+	if (*THROUGH(&_published) == 0) {
+		cpu_jobs_wait_begin();
+
+		while (*THROUGH(&_published) == 0) {
+		}
+
+		cpu_jobs_wait_end();
+	}
+
+	uint32_t claim = *THROUGH(&_claim);
+	uint32_t first = claim >> CLAIM_END_SHIFT;
+	uint32_t used = 0;
+	bool begun = false;
+
+	*total = first;
+
+	// Nothing left to take: a master that comes this late pays no more
+	if ((claim & CLAIM_NEXT_MASK) >= first) {
+		return first;
+	}
+
+	// The list's entries, the records, the job and the pipeline: the slave wrote some of them last
+	cpu_cache_purge();
+
+	while ((claim & CLAIM_NEXT_MASK) < (claim >> CLAIM_END_SHIFT)) {
+		const uint32_t i = (claim >> CLAIM_END_SHIFT) - 1;
+
+		if (_tail[i].call != NULL) {
+			break;
+		}
+
+		const mesh_t * const mesh = _tail[i].mesh;
+		const uint32_t room = mesh->polygons_count + POSTED_SLACK;
+
+		// One that doesn't fit is the slave's, and so are those before it: the master's are the list's last
+		if ((mesh->points_count > BATCH_POINTS_MAX) || (room > (CONFIG_MIC3D_POSTED_RECORDS_COUNT - used))) {
+			break;
+		}
+
+		// Fails when the slave took a mesh meanwhile, and reads the word again
+		if (!__atomic_compare_exchange_n(THROUGH(&_claim), &claim,
+			(i << CLAIM_END_SHIFT) | (claim & CLAIM_NEXT_MASK), false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+			continue;
+		}
+
+		if (!begun) {
+			_mesh_job.points.screen_points = _screen_points;
+			_mesh_job.points.depth_values = _depth_values;
+			_mesh_job.points.colors = _colors;
+			__render_batch_slave_begin(&_mesh_job);
+			begun = true;
+		}
+
+		_mesh_job.faces_first = 0;
+		_mesh_job.faces_count = mesh->polygons_count;
+
+		__render_batch_slave_setup(mesh, _tail[i].world_matrix, &_mesh_job);
+
+		__points_xform(&_mesh_job.points);
+
+		split_face_t * const records = &_posted_records[used];
+		const uint32_t count = __faces_split_xform(&_mesh_job, __slave_pipeline_get(), records, room);
+
+		uint32_t redo = 0;
+
+		for (uint32_t r = 0; r < count; r++) {
+			redo |= records[r].flags & SPLIT_FACE_DEFER;
+		}
+
+		_taken[i].first = (uint16_t)used;
+		_taken[i].count = (uint16_t)count;
+		_taken[i].redo = (redo != 0);
+
+		used += count;
+		first = i;
+
+		claim = *THROUGH(&_claim);
+	}
+
+	return first;
+}
+
+// The slave's next mesh of the posted list's last ones, unless the master has taken what was left.
+static bool
+_slave_take(uint32_t *index)
+{
+	uint32_t claim = *THROUGH(&_claim);
+
+	do {
+		if ((claim & CLAIM_NEXT_MASK) >= (claim >> CLAIM_END_SHIFT)) {
+			return false;
+		}
+
+		*index = claim & CLAIM_NEXT_MASK;
+	} while (!__atomic_compare_exchange_n(THROUGH(&_claim), &claim, claim + 1, false, __ATOMIC_SEQ_CST,
+		__ATOMIC_SEQ_CST));
+
+	return true;
 }
 
 // An instance with a frame of an animated model or with fixed lists (#1156): the call that takes it, which asserts what
@@ -316,7 +482,7 @@ _list_draw(const render_mesh_instance_t *instances, uint32_t count)
 	}
 }
 
-// The slave's job for a posted list: the master's path, whole.
+// The slave's job for a posted list: the master's path, whole, but for what the master takes of the list's end.
 static void
 _list_run(void *arg)
 {
@@ -331,7 +497,47 @@ _list_run(void *arg)
 	// Everything read here the master, or a DMA, may have changed since this CPU last read it
 	cpu_cache_purge();
 
-	_list_draw(_list.instances, _list.count);
+	const render_mesh_instance_t * const instances = _list.instances;
+	const uint32_t count = _list.count;
+	const uint32_t head = (count > POSTED_TAIL) ? (count - POSTED_TAIL) : 0;
+	uint32_t tail = 0;
+
+	// The last meshes are culled first, so the master has them to take from the start
+	for (uint32_t i = head; i < count; i++) {
+		if (!_instance_plain(&instances[i])) {
+			_tail[tail].call = &instances[i];
+			tail++;
+
+			continue;
+		}
+
+		assert(instances[i].mesh != NULL);
+		assert(instances[i].world_matrix != NULL);
+
+		if (__cull_mesh_seen(instances[i].mesh, instances[i].world_matrix)) {
+			_tail[tail].mesh = instances[i].mesh;
+			_tail[tail].world_matrix = instances[i].world_matrix;
+			_tail[tail].call = NULL;
+			tail++;
+		}
+	}
+
+	// The entries are in memory before the master is told of them
+	__asm__ volatile ("" : : : "memory");
+	*THROUGH(&_claim) = tail << CLAIM_END_SHIFT;
+	*THROUGH(&_published) = 1;
+
+	_list_draw(instances, head);
+
+	uint32_t i;
+
+	while (_slave_take(&i)) {
+		if (_tail[i].call != NULL) {
+			_list_draw(_tail[i].call, 1);
+		} else {
+			__render_batch_mesh_draw(_tail[i].mesh, _tail[i].world_matrix);
+		}
+	}
 
 	cpu_perf_stop(perf);
 }

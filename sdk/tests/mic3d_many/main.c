@@ -13,15 +13,18 @@
  *                  The last mode posts the list to the slave (render_meshes_post, #1140): the master times the post,
  *                  what it has free until the slave ends (cpu_jobs_wait, in place of the program's own logic), the
  *                  wait itself and render_end. With MANY_CALL it calls libmic3d between the post and the wait, which
- *                  must stop the program.
+ *                  must stop the program. That mode's wait finds the slave ended; three more post the same list and wait
+ *                  after none, some and more than the slave's time of the master's own work (a loop), so the master
+ *                  takes the list's last meshes (#1158).
  *                  MANY_SCENE draws other things with the same modes, to check the list and not to time it: lights on
  *                  vertices and faces lit flat (1), the depth cue with the program's Gouraud tables, some of which are
  *                  turned (2), and render_guard_set's limit with those tables and no cue, where a turned face is left to the
  *                  master (3), each with meshes cut by the near plane and one too
  *                  big for the slave in the middle of the list; and textured faces drawn as pieces (4).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      28-12-2026
- *    Modified:     29-12-2026 (0.2.0: the posted list, #1140)
+ *    Modified:     29-12-2026 (0.3.0: the master takes meshes at the wait, #1158);
+ *                  29-12-2026 (0.2.0: the posted list, #1140)
  *    Author:       Sebastian Toyos
  */
 
@@ -95,6 +98,9 @@ enum {
 	MODE_BATCH,		// render_meshes_xform, whole meshes to the slave
 	MODE_ALONE_AGAIN,	// the control: what the order and the code's place do to the same work
 	MODE_POST,		// render_meshes_post and render_meshes_wait, the slave alone
+	MODE_TAKE_0,		// the same, waited for at once: the master takes meshes (#1158)
+	MODE_TAKE_SHORT,	// after some work of its own
+	MODE_TAKE_LONG,		// after more work than the slave's time
 	MODES
 };
 
@@ -147,7 +153,14 @@ static uint32_t _slave_ticks[MODES];
 static uint32_t _commands[MODES];
 static uint32_t _bytes[MODES];
 static uint32_t _drawn[MODES];
-// Of MODE_POST's timed frames: the post, the master free until the slave ends, the wait and render_end
+// The loops of the master's own work before the wait, by posted mode from MODE_TAKE_0: about 10 and 40 ms of the
+// scene's 21 to 50 of the slave's, by the loop's four or five cycles a turn. //? not timed; the report gives the time
+#define TAKE_MODES		3
+static const uint32_t _take_loops[TAKE_MODES] = { 0, 60000, 300000 };
+
+#define POSTED_MODES		(MODES - MODE_POST)
+
+// Of each posted mode's timed frames: the post, the master's time between it and the wait, the wait and render_end
 enum {
 	PART_POST,
 	PART_FREE,
@@ -155,7 +168,7 @@ enum {
 	PART_END,
 	PARTS
 };
-static cpu_perf_t _parts[PARTS];
+static cpu_perf_t _parts[POSTED_MODES][PARTS];
 // Each place's master time of each mode, in microseconds
 static uint32_t _place_us[PLACES][MODES];
 
@@ -438,52 +451,68 @@ _list_drawn(void)
 }
 
 static void
-_part_start(uint32_t part, bool timed)
+_part_start(uint32_t mode, uint32_t part, bool timed)
 {
 	if (timed) {
-		cpu_perf_start(&_parts[part]);
+		cpu_perf_start(&_parts[mode - MODE_POST][part]);
 	}
 }
 
 static void
-_part_stop(uint32_t part, bool timed)
+_part_stop(uint32_t mode, uint32_t part, bool timed)
 {
 	if (timed) {
-		cpu_perf_stop(&_parts[part]);
+		cpu_perf_stop(&_parts[mode - MODE_POST][part]);
+	}
+}
+
+// The master's own work, which touches nothing of libmic3d's
+static void
+_work(uint32_t loops)
+{
+	for (uint32_t i = 0; i < loops; i++) {
+		__asm__ volatile ("nop");
 	}
 }
 
 static void
-_meshes_post(bool timed)
+_meshes_post(uint32_t mode, bool timed)
 {
 	render_cpus_set(RENDER_CPUS_SPLIT);
 
-	_part_start(PART_POST, timed);
+	_part_start(mode, PART_POST, timed);
 	render_meshes_post(_instances, MESHES);
-	_part_stop(PART_POST, timed);
+	_part_stop(mode, PART_POST, timed);
 
 #ifdef MANY_CALL
 	render_cull_set(RENDER_CULL_ALL);
 #endif
 
-	// The master's own work would go here. This call is the job system's, not libmic3d's
-	_part_start(PART_FREE, timed);
-	cpu_jobs_wait();
-	_part_stop(PART_FREE, timed);
+	// MODE_POST waits for the slave by the job system's call, not libmic3d's: its wait finds nothing to take
+	_part_start(mode, PART_FREE, timed);
 
-	_part_start(PART_WAIT, timed);
+	if (mode == MODE_POST) {
+		cpu_jobs_wait();
+	} else {
+		_work(_take_loops[mode - MODE_TAKE_0]);
+	}
+
+	_part_stop(mode, PART_FREE, timed);
+
+	_part_start(mode, PART_WAIT, timed);
 	render_meshes_wait();
-	_part_stop(PART_WAIT, timed);
+	_part_stop(mode, PART_WAIT, timed);
 }
 
 static void
 _meshes_draw(uint32_t mode, bool timed)
 {
 	// Meshes from this many points on are split, none for a mode that doesn't split
-	static const uint16_t from[MODES] = { UINT16_MAX, 0, 15, 25, 35, UINT16_MAX, UINT16_MAX, UINT16_MAX };
+	static const uint16_t from[MODES] = { UINT16_MAX, 0, 15, 25, 35, UINT16_MAX, UINT16_MAX, UINT16_MAX,
+		UINT16_MAX, UINT16_MAX, UINT16_MAX };
 
-	if (mode == MODE_POST) {
-		_meshes_post(timed);
+	if (mode >= MODE_POST) {
+		_meshes_post(mode, timed);
 
 		return;
 	}
@@ -512,9 +541,13 @@ _frame_draw(uint32_t mode, bool timed)
 
 	_meshes_draw(mode, timed);
 
-	_part_start(PART_END, timed && (mode == MODE_POST));
-	render_end();
-	_part_stop(PART_END, timed && (mode == MODE_POST));
+	if (mode >= MODE_POST) {
+		_part_start(mode, PART_END, timed);
+		render_end();
+		_part_stop(mode, PART_END, timed);
+	} else {
+		render_end();
+	}
 
 	if (timed) {
 		cpu_perf_stop(&_master[mode]);
@@ -533,7 +566,7 @@ static void
 _table_show(uint32_t pass)
 {
 	static const char * const names[MODES] = { "alone", "split 0", "split 15", "split 25", "split 35", "whole",
-		"alone 2", "posted" };
+		"alone 2", "posted", "take 0", "take 10", "take 40" };
 
 	dbgio_printf("\x1B[H\x1B[2J#1125 scene %u pass %lu\n\n"
 		"mode     master slave cmds    drawn\n"
@@ -546,11 +579,17 @@ _table_show(uint32_t pass)
 			(unsigned long)_drawn[mode]);
 	}
 
-	dbgio_printf("\n#1140 us: post %lu free %lu\n wait %lu render_end %lu\n",
-		(unsigned long)(cpu_perf_us_get(&_parts[PART_POST]) / PLACES),
-		(unsigned long)(cpu_perf_us_get(&_parts[PART_FREE]) / PLACES),
-		(unsigned long)(cpu_perf_us_get(&_parts[PART_WAIT]) / PLACES),
-		(unsigned long)(cpu_perf_us_get(&_parts[PART_END]) / PLACES));
+	dbgio_printf("\n#1140 #1158 us\nmode    post   work   wait    end\n");
+
+	for (uint32_t mode = MODE_POST; mode < MODES; mode++) {
+		const cpu_perf_t * const parts = _parts[mode - MODE_POST];
+
+		dbgio_printf("%-7s %4lu %6lu %6lu %6lu\n", names[mode],
+			(unsigned long)(cpu_perf_us_get(&parts[PART_POST]) / PLACES),
+			(unsigned long)(cpu_perf_us_get(&parts[PART_FREE]) / PLACES),
+			(unsigned long)(cpu_perf_us_get(&parts[PART_WAIT]) / PLACES),
+			(unsigned long)(cpu_perf_us_get(&parts[PART_END]) / PLACES));
+	}
 
 	dbgio_flush();
 }
@@ -616,8 +655,10 @@ main(void)
 			_drawn[mode] = 0;
 		}
 
-		for (uint32_t part = 0; part < PARTS; part++) {
-			cpu_perf_clear(&_parts[part]);
+		for (uint32_t m = 0; m < POSTED_MODES; m++) {
+			for (uint32_t part = 0; part < PARTS; part++) {
+				cpu_perf_clear(&_parts[m][part]);
+			}
 		}
 
 		for (uint32_t p = 0; p < PLACES; p++) {
@@ -661,11 +702,13 @@ main(void)
 				printf("\n");
 			}
 
-			printf("parts %lu %lu %lu %lu\n",
-				(unsigned long)(cpu_perf_us_get(&_parts[PART_POST]) / PLACES),
-				(unsigned long)(cpu_perf_us_get(&_parts[PART_FREE]) / PLACES),
-				(unsigned long)(cpu_perf_us_get(&_parts[PART_WAIT]) / PLACES),
-				(unsigned long)(cpu_perf_us_get(&_parts[PART_END]) / PLACES));
+			for (uint32_t m = 0; m < POSTED_MODES; m++) {
+				printf("parts %lu %lu %lu %lu %lu\n", (unsigned long)(MODE_POST + m),
+					(unsigned long)(cpu_perf_us_get(&_parts[m][PART_POST]) / PLACES),
+					(unsigned long)(cpu_perf_us_get(&_parts[m][PART_FREE]) / PLACES),
+					(unsigned long)(cpu_perf_us_get(&_parts[m][PART_WAIT]) / PLACES),
+					(unsigned long)(cpu_perf_us_get(&_parts[m][PART_END]) / PLACES));
+			}
 
 			printf("done\n");
 		}

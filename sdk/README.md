@@ -1940,6 +1940,10 @@ come on top of this (the SDK milestone's issues).
    same 100 meshes that way and shows what the post, the wait and `render_end` take and what the master has free between them;
    `mic3d_many_call` calls libmic3d between the two and must stop on the assert that names the call.
 
+   A master that waits before the slave has ended takes the list's last meshes (#1158). `mic3d_many`'s `take` modes wait
+   after none, some and more than the slave's time of work and must leave the same list; `mic3d_many_takeshort`, which joins
+   a mesh less, must draw another.
+
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
    transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
    faces stay on the master; the slave's half is a job of the job system (below), which it starts unless the
