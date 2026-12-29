@@ -1,10 +1,11 @@
 /**
  *    Name:         bones_mesh.c
- *    Description:  satasset's bones format (#1173): a glTF 2.0 model with a skin, and its animations, as the bones_mesh_t of
- *                  mic3d/bones.h and its tables, in C or, with --disc, as a file for the disc
- *    Version:      0.1.1
+ *    Description:  satasset's bones format (#1173): a glTF 2.0 or COLLADA (#1088) model with a skin, and its animations, as
+ *                  the bones_mesh_t of mic3d/bones.h and its tables, in C or, with --disc, as a file for the disc
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.1.1: the header names the glTF without its folder on Windows too)
+ *    Modified:     29-12-2026 (0.2.0: a COLLADA skin, read by dae.c, #1088)
+ *                  29-12-2026 (0.1.1: the header names the glTF without its folder on Windows too)
  *    Author:       Sebastian Toyos
  *
  *    The faces, their pictures and their colours are the mesh format's (model.c: triangles in pairs as quads, never merged),
@@ -23,6 +24,7 @@
 
 #include "bones_mesh.h"
 #include "colors.h"
+#include "dae.h"
 #include "disc.h"
 #include "gltf.h"
 #include "model.h"
@@ -119,7 +121,7 @@ typedef struct {
 	double extent;              // the longest side of the model's box, in its units
 } Mesh;
 
-static const char *const usage = "usage: satasset bones <input.gltf|input.glb> <output.c> <output.h> <symbol> [--scale <units>] "
+static const char *const usage = "usage: satasset bones <input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--scale <units>] "
 	"[--rate <frames>] [--step <n>] [--animation <name>]... [--darkest <shade>] [--lost <part>] [--shape <material> <shape>]... "
 	"[--warp <pixels>] [--depfile <path>]\n";
 
@@ -318,7 +320,7 @@ frames_read(const Ask *ask, const Gltf *rest, const double *scales, Mesh *mesh, 
 		}
 		GltfPose pose = { name, 0, 1, 0, 0.0 };
 		Gltf g;
-		if (gltf_read(ask->input, &pose, &g)) {
+		if (scene_file_read(ask->input, &pose, &g)) {
 			return 1;
 		}
 		gltf_free(&g);
@@ -340,7 +342,7 @@ frames_read(const Ask *ask, const Gltf *rest, const double *scales, Mesh *mesh, 
 		anim->frames = (kept - 1) * ask->step + 1;
 		for (int k = 0; k < kept; k++) {
 			pose = (GltfPose){ name, k, kept, 0, 0.0 };
-			if (gltf_read(ask->input, &pose, &g)) {
+			if (scene_file_read(ask->input, &pose, &g)) {
 				return 1;
 			}
 			int failed = morphed(rest, &g);
@@ -1064,7 +1066,7 @@ bones_main(int argc, char **argv)
 		return 2;
 	}
 	Gltf rest;
-	if (gltf_read(ask.input, NULL, &rest)) {
+	if (scene_file_read(ask.input, NULL, &rest)) {
 		return 1;
 	}
 	ModelRun run;

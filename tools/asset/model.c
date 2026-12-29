@@ -56,9 +56,9 @@
  *           than the one before; --level-error is how many dots a level may be off the model on the screen where it takes
  *           its place, 1 when not given.
  *           --frame gives the model of one more frame of a model animated by its points (#1047): <input> is the first, and
- *           each --frame's file the next. --animation takes them from one glTF instead, the animation of that name: a frame a
- *           different key of its channels, or --animation-frames of them, the first at its first key, the last at its last and
- *           the rest evenly between; what moves are the file's nodes, its morph targets and its bones (#1084). --frame-bits is how wide the numbers of a frame's points and normals are, 16 when not
+ *           each --frame's file the next. --animation takes them from one glTF or COLLADA file instead, its animation of
+ *           that name: a frame a different key of its channels, or --animation-frames of them, the first at its first key,
+ *           the last at its last and the rest evenly between; what moves are the file's nodes, its morph targets and its bones (#1084). --frame-bits is how wide the numbers of a frame's points and normals are, 16 when not
  *           given, and --frame-normals which normals a frame has: the points', for RENDER_FLAGS_LIGHTING; the faces', for
  *           RENDER_FLAGS_FLAT_LIGHTING; both, when not given; or none, for a model that isn't lit while it runs.
  *           --decisions names the file of what a person decided of the model (#1049, mesh_decide.h), which is applied once
@@ -1745,7 +1745,7 @@ static int
 read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 {
 	Gltf g;
-	int failed = dae ? dae_read(path, &g) : gltf_read(path, pose, &g);
+	int failed = dae ? dae_read(path, pose, &g) : gltf_read(path, pose, &g);
 	for (int i = 0; i < g.dep_count; i++) {
 		add_dep(m, g.deps[i]);
 	}
@@ -1790,7 +1790,7 @@ read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 		face->source = t;
 		for (int k = 0; !failed && k < MESH_TRIANGLE; k++) {
 			if (m->skin && tri->corners[k].joint < 0) {
-				failed = fail(&at, "a triangle's node has no skin, and a mesh of bones moves every point by one of its joints");
+				failed = fail(&at, "a triangle has a point no joint moves, and a mesh of bones moves every point by one of its joints");
 				break;
 			}
 			int v = m->skin ? skin_vertex_of(m, tri->corners[k].bound, tri->corners[k].joint)
@@ -1842,7 +1842,10 @@ kind_of(const char *path)
 	static const struct {
 		const char *end;
 		Kind kind;
-	} ends[] = { { ".gltf", KIND_GLTF }, { ".glb", KIND_GLTF }, { ".dae", KIND_DAE } };
+	} ends[] = { { ".gltf", KIND_GLTF }, { ".glb", KIND_GLTF } };
+	if (dae_named(path)) {
+		return KIND_DAE;
+	}
 	size_t n = strlen(path);
 	for (size_t e = 0; e < sizeof(ends) / sizeof(ends[0]); e++) {
 		size_t k = strlen(ends[e].end);
@@ -4327,9 +4330,9 @@ frame_options_check(const char **option, const char *input, int files, const cha
 		*option = "--animation";
 		return "is one file's: --frame gives a file a frame";
 	}
-	if (animation && kind_of(input) != KIND_GLTF) {
+	if (animation && kind_of(input) == KIND_OBJ) {
 		*option = "--animation";
-		return "is read from a glTF: of any other format, export a file a frame and give them with --frame";
+		return "is read from a glTF or a COLLADA file: of an OBJ, export a file a frame and give them with --frame";
 	}
 	if (animation_frames && !animation) {
 		*option = "--animation-frames";

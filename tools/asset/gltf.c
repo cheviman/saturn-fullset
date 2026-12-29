@@ -915,13 +915,40 @@ skin_sets(const GltfState *s, const cJSON *attrs, int p, int count, SkinSets *se
 	}
 }
 
-// The joint that weighs most on a vertex skin_matrix took, the first of two that weigh the same, and the part of its weight
-// that is on others: a joint in two places weighs the sum of both (#1173).
+void
+gltf_weights_most(int *joints, double *weights, int count, int *most, double *lost)
+{
+	double sum = 0.0, best = 0.0;
+	int different = 0;
+	for (int i = 0; i < count; i++) {
+		int joint = joints[i];
+		double weight = weights[i];
+		int at = 0;
+		while (at < different && joints[at] != joint) {
+			at++;
+		}
+		if (at == different) {
+			joints[different] = joint;
+			weights[different++] = 0.0;
+		}
+		weights[at] += weight;
+		sum += weight;
+	}
+	for (int i = 0; i < different; i++) {
+		if (weights[i] > best) {
+			best = weights[i];
+			*most = joints[i];
+		}
+	}
+	*lost = sum > 0.0 ? 1.0 - best / sum : 0.0;
+}
+
+// gltf_weights_most's of a vertex skin_matrix took.
 static void
 skin_most(const GltfState *s, const SkinSets *sets, int vertex, int *most, double *lost)
 {
 	int joints[GLTF_SKIN_SETS * 4];
-	double weights[GLTF_SKIN_SETS * 4], sum = 0.0, best = 0.0;
+	double weights[GLTF_SKIN_SETS * 4];
 	int count = 0;
 	for (int n = 0; n < sets->count; n++) {
 		const Accessor *from = sets->joints[n];
@@ -931,26 +958,11 @@ skin_most(const GltfState *s, const SkinSets *sets, int vertex, int *most, doubl
 			return;
 		}
 		for (int k = 0; k < 4; k++) {
-			int joint = from->component == 2 ? element[k * 2] | element[k * 2 + 1] << 8 : element[k];
-			int at = 0;
-			while (at < count && joints[at] != joint) {
-				at++;
-			}
-			if (at == count) {
-				joints[count] = joint;
-				weights[count++] = 0.0;
-			}
-			weights[at] += four[k];
-			sum += four[k];
+			joints[count] = from->component == 2 ? element[k * 2] | element[k * 2 + 1] << 8 : element[k];
+			weights[count++] = four[k];
 		}
 	}
-	for (int i = 0; i < count; i++) {
-		if (weights[i] > best) {
-			best = weights[i];
-			*most = joints[i];
-		}
-	}
-	*lost = sum > 0.0 ? 1.0 - best / sum : 0.0;
+	gltf_weights_most(joints, weights, count, most, lost);
 }
 
 // The matrix of a vertex of primitive p, inside the accessors of its sets: its joints', each as much as it weighs.
@@ -1691,6 +1703,14 @@ pose_time(const GltfState *s, const cJSON *channels, const cJSON *samplers, Gltf
 			(void)read_vector(s, input, k, &times[total++]);
 		}
 	}
+	gltf_pose_time(times, total, pose, time);
+	free(times);
+	return 0;
+}
+
+void
+gltf_pose_time(double *times, int total, GltfPose *pose, double *time)
+{
 	qsort(times, (size_t)total, sizeof(double), time_compare);
 	double first = times[0], last = times[total - 1];
 	pose->seconds = last - first;
@@ -1706,8 +1726,6 @@ pose_time(const GltfState *s, const cJSON *channels, const cJSON *samplers, Gltf
 	} else {
 		*time = pose->frames > 1 ? first + (last - first) * pose->frame / (pose->frames - 1) : first;
 	}
-	free(times);
-	return 0;
 }
 
 // Puts the nodes and their morph targets' weights where the animation of that name has them.
