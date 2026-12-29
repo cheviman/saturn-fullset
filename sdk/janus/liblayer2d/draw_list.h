@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.8.0: the frame's list beside the one the VDP1 has, #1182);
+ *    Modified:     29-12-2026 (0.9.0: called runs in the frames' region, #1183);
+ *                  29-12-2026 (0.8.0: the frame's list beside the one the VDP1 has, #1182);
  *                  29-12-2026 (0.7.0: a called run of several arrays, and in parts at depths of their own, #1181);
  *                  29-12-2026 (0.6.0: the program's own command tables at a depth, copied or called, #1180);
  *                  29-12-2026 (0.5.0: draw_list_deinit() gives the list back, #1153);
@@ -699,6 +700,10 @@ bool draw_list_cmdts_linked_add(const vdp1_cmdt_t *cmdts, uint32_t place, uint16
 #define DRAW_LIST_RUN_PARTS_SIZE(capacity, places, parts)							\
 	((uint32_t)(places) * ((uint32_t)(capacity) + (3U * (uint32_t)(parts))) * sizeof(vdp1_cmdt_t))
 
+/// The most called runs of the frames' region in one list (draw_list_run_region_init, #1183): four times a fight's one
+/// scene. //? no program has asked for more
+#define DRAW_LIST_RUN_REGION_MAX 8
+
 /// DRAW_LIST_RUN_PARTS_SIZE of a run of one part.
 #define DRAW_LIST_RUN_SIZE(capacity, places)	DRAW_LIST_RUN_PARTS_SIZE(capacity, places, 1)
 
@@ -790,6 +795,11 @@ typedef struct draw_list_run {
 	/// Its parts, and the one being filled.
 	uint8_t parts;
 	uint8_t part;
+	/// A run of the frames' region (places 0, #1183): the list it last took room for, whether it had it, and which run of
+	/// that list's it is.
+	uint32_t taken;
+	bool room;
+	uint8_t slot;
 } draw_list_run_t;
 
 /// Makes a called run in the program's VDP1 VRAM, with nothing in it.
@@ -1066,6 +1076,30 @@ uint16_t draw_list_refused_get(void);
 /// stops the program, or is refused in DRAW_LIST_MODE_REFUSE: it is not shown, the one before stays, and
 /// draw_list_refused_get() counts it.
 ///
+/// ### Called runs in the region
+/// A called run with two places holds twice the longest it can be, always. A run made with draw_list_run_region_init
+/// (#1183) has no VRAM of its own: each frame it takes, from the same region as the list, the tables it is going to
+/// have (draw_list_run_room_take), so the region holds two frames of what they are, whatever the split between the list
+/// and the runs:
+///
+///     draw_list_run_region_init(&scene_run, 1);      // once
+///     ...
+///     draw_list_begin(NULL);
+///     draw_list_run_add(&scene_run, 20);
+///     // ... adds, and both SH-2s make the scene ...
+///     const uint32_t made = bones_scene_count_get(&scene, 0) + bones_scene_count_get(&scene, 1);
+///
+///     draw_list_run_room_take(&scene_run, made);      // waits for the VDP1 only if it doesn't fit beside
+///     bones_scene_link(&scene, draw_list_run_place_get(&scene_run), made, counts);
+///     draw_list_run_chain_put(&scene_run, cmdts, counts, BONES_SCENE_WORKERS);
+///     draw_list_submit();
+///     draw_list_show();
+///
+/// The list's own tables are taken at draw_list_submit(), when their count is known, and the runs' calls are written
+/// then: draw_list_run_add() may be before or after draw_list_run_room_take(). A frame takes its runs' tables, 3 more for
+/// each part, and the list's; one that doesn't fit beside the frame shown waits for it in the take or in the submit, and
+/// is drawn whole.
+///
 /// ### Frame change modes
 /// The picture is one whole list in each:
 /// - variable interval (vdp1_sync_interval_set() negative; the VDP1's manual change mode, ST-013-R3 §4.2, p. 38): the
@@ -1112,6 +1146,36 @@ void draw_list_frames_set(vdp1_vram_t vram, uint16_t tables);
 /// draw_list_show();
 /// @endcode
 void draw_list_show(void);
+
+/// A called run whose tables go in the frames' region (#1183): no VRAM of its own, and no capacity but what each frame
+/// takes with draw_list_run_room_take(). Every other call of a run holds for it. See "Called runs in the region" above.
+///
+/// @param parts 1, or 2 to DRAW_LIST_RUN_PARTS_MAX for a run cut in parts.
+///
+/// ### Example
+/// @code{.c}
+/// static draw_list_run_t scene_run;
+///
+/// draw_list_run_region_init(&scene_run, 1);
+/// @endcode
+void draw_list_run_region_init(draw_list_run_t *run, uint8_t parts);
+
+/// Takes room in the frames' region for this list's tables of a run made with draw_list_run_region_init(): once a list,
+/// after draw_list_begin() and before the run's sends and draw_list_run_place_get(). It waits for the frame shown when
+/// there is no room beside it. false, with the tables not drawn and draw_list_refused_get() counting it, when the region
+/// has no room for them in DRAW_LIST_MODE_REFUSE; in DRAW_LIST_MODE_STOP that stops the program.
+///
+/// @param count The tables the run is going to be sent, all its parts together.
+///
+/// ### Example
+/// @code{.c}
+/// static draw_list_run_t scene_run;                  // draw_list_run_region_init() once
+/// static vdp1_cmdt_t cmdts[640] __aligned(32);
+///
+/// draw_list_run_room_take(&scene_run, 640);
+/// draw_list_run_put(&scene_run, cmdts, 640);
+/// @endcode
+bool draw_list_run_room_take(draw_list_run_t *run, uint16_t count);
 
 /// Sorts the last window, closes the list with the end and puts it at table 0, where the VDP1 starts reading
 /// every frame (§5.4, p. 66), with vdp1_sync_cmdt_put and vdp1_sync_render. The program then calls vdp1_sync

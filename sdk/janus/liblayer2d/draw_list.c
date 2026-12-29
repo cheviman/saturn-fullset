@@ -6,9 +6,10 @@
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144). The program's own command
  *                  tables, copied or called (#1180), a called run of several arrays and in parts (#1181).
- *    Version:      0.10.0
+ *    Version:      0.11.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.10.0: the frame's list beside the one the VDP1 has, and draw_list_show(), #1182),
+ *    Modified:     29-12-2026 (0.11.0: called runs in the frames' region, each frame with what it takes, #1183),
+ *                  29-12-2026 (0.10.0: the frame's list beside the one the VDP1 has, and draw_list_show(), #1182),
  *                  29-12-2026 (0.9.0: a called run of several arrays and in parts, #1181),
  *                  29-12-2026 (0.8.0: the program's own command tables at a depth, #1180),
  *                  29-12-2026 (0.7.0: draw_list_deinit(), #1153),
@@ -122,6 +123,10 @@ static struct {
 	uint32_t list;
 	// The serial of the last list sent: a refused one isn't.
 	uint32_t sent;
+	// The called runs of the region added to the list being made (#1183): their calls are written at the submit, when
+	// each run's place is known. A call's CMDXA says which run of these it is.
+	const draw_list_run_t *runs[DRAW_LIST_RUN_REGION_MAX];
+	uint32_t runs_count;
 	// The end the frame being made grows from.
 	bool top;
 	// A list was submitted and not shown yet.
@@ -787,6 +792,9 @@ draw_list_begin(const vdp1_env_coords_t *coords)
 	}
 
 	assert(!_frames.pending && "draw_list: the list submitted was not shown");
+	// What a list begun and not sent took of the region.
+	_frames.used = 0;
+	_frames.runs_count = 0;
 	assert((_capacity >= DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT) &&
 	    "draw_list: the command table region cannot hold the preamble and the end");
 
@@ -1462,6 +1470,34 @@ __draw_list_box_add(uint32_t upper_left, uint32_t lower_right, uint16_t color, u
 // Beside the frame shown it is taken at once; else the frame shown is waited for, until the VDP1 has drawn it and the
 // buffers have changed (vdp1_sync_wait), after which nothing reads its tables. The automatic interval draws the list
 // again every field (ST-013-R3 §4.2, p. 38), so nothing of the frame shown is ever free there.
+static uint32_t _run_number(const draw_list_run_t *run, uint32_t place, uint32_t index);
+
+// The calls of the region's runs, once their places are known: each has in CMDXA its run, counted from 1, and in
+// CMDLINK its part. CMDXA is 0 in every other call of draw_list's, and a skipped table's other words aren't read
+// (ST-013-R3 §6.1, p. 70). A run that had no room, or none taken, isn't called.
+static void
+_runs_patch(uint32_t tables)
+{
+	for (uint32_t i = DRAW_LIST_PREAMBLE_COUNT; i < tables; i++) {
+		vdp1_cmdt_t * const cmdt = &_list.tables[i];
+
+		if ((cmdt->cmd_ctrl != VDP1_CMDT_LINK_TYPE_SKIP_CALL) || (cmdt->cmd_xa == 0)) {
+			continue;
+		}
+
+		const draw_list_run_t * const run = _frames.runs[cmdt->cmd_xa - 1];
+
+		if (run->room && (run->taken == _opened)) {
+			cmdt->cmd_link = (uint16_t)(_run_number(run, 0, cmdt->cmd_link) << 2);
+		} else {
+			cmdt->cmd_ctrl = VDP1_CMDT_LINK_TYPE_SKIP_NEXT;
+			cmdt->cmd_link = 0;
+		}
+
+		cmdt->cmd_xa = 0;
+	}
+}
+
 static uint32_t
 _frames_take(uint32_t count)
 {
@@ -1588,6 +1624,10 @@ draw_list_submit(void)
 		vdp1_sync_cmdt_put(_list.tables, tables, 0);
 		vdp1_sync_render();
 	} else {
+		if (_frames.runs_count != 0) {
+			_runs_patch(tables);
+		}
+
 		const uint32_t at = _frames_take(tables);
 
 		if (at != 0) {
@@ -1963,6 +2003,11 @@ _run_table_write(const draw_list_run_t *run, uint32_t index, uint16_t ctrl, uint
 	cmdt.cmd_xa = corner.x;
 	cmdt.cmd_ya = corner.y;
 
+	// A run of the frames' region that has no place in this frame: what it had last is being drawn.
+	if ((run->places == 0) && (!run->room || (run->taken != _opened))) {
+		return;
+	}
+
 	_table_copy((vdp1_cmdt_t *)(VDP1_VRAM(0) + (_run_number(run, run->place, index) * sizeof(vdp1_cmdt_t))), &cmdt);
 }
 
@@ -1995,6 +2040,11 @@ _run_turn(draw_list_run_t *run)
 	assert(run != NULL);
 	// Its other place is the one the list shown names, until draw_list_show().
 	assert(!_frames.pending && "draw_list: a called run written between draw_list_submit and draw_list_show");
+
+	// A run of the region starts with draw_list_run_room_take.
+	if (run->places == 0) {
+		return;
+	}
 
 	if (run->serial == _serial) {
 		return;
@@ -2063,10 +2113,56 @@ draw_list_run_init(draw_list_run_t *run, vdp1_vram_t vram, uint16_t capacity, ui
 	draw_list_run_parts_init(run, vram, capacity, places, 1);
 }
 
+void
+draw_list_run_region_init(draw_list_run_t *run, uint8_t parts)
+{
+	assert(run != NULL);
+	assert((parts >= 1) && (parts <= DRAW_LIST_RUN_PARTS_MAX) && "draw_list: a called run has 1 to 4 parts");
+
+	memset(run, 0, sizeof(*run));
+	run->parts = parts;
+	run->part_first[0] = parts;
+}
+
+bool
+draw_list_run_room_take(draw_list_run_t *run, uint16_t count)
+{
+	assert(run != NULL);
+	assert((run->places == 0) && "draw_list: draw_list_run_region_init first");
+	assert((_frames.size != 0) && "draw_list: draw_list_frames_set first");
+	assert(!_frames.pending && "draw_list: a called run written between draw_list_submit and draw_list_show");
+	assert((_opened != 0) && "draw_list: draw_list_begin first");
+	assert((run->taken != _opened) && "draw_list: a called run's room taken twice in a list");
+
+	// Each part has its call's table and the two after its tables.
+	const uint32_t tables = (uint32_t)count + (3U * run->parts);
+
+	assert((tables <= UINT16_MAX) && "draw_list: a called run of too many tables");
+
+	const uint32_t at = _frames_take(tables);
+
+	run->taken = _opened;
+	run->room = (at != 0);
+	run->capacity = run->room ? count : 0;
+	run->vram = VDP1_VRAM(at * sizeof(vdp1_cmdt_t));
+
+	_run_empty(run);
+
+	// With one part the send writes the head; until then, or with nothing sent, the call goes straight back.
+	if (run->parts == 1) {
+		_run_table_write(run, 0, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local[0]);
+	}
+
+	return run->room;
+}
+
 uint32_t
 draw_list_run_place_get(draw_list_run_t *run)
 {
 	_run_turn(run);
+
+	assert(((run->places != 0) || (run->room && (run->taken == _opened))) &&
+	    "draw_list: draw_list_run_room_take first");
 
 	return _run_number(run, run->place, run->parts);
 }
@@ -2094,6 +2190,13 @@ draw_list_run_part_add(draw_list_run_t *run, uint8_t part, uint16_t depth)
 	const int16_vec2_t local = { .x = window->cmd_xa, .y = window->cmd_ya };
 
 	if (run->add_opened != _opened) {
+		if (run->places == 0) {
+			assert((_frames.runs_count < DRAW_LIST_RUN_REGION_MAX) && "draw_list: too many runs of the frames' region");
+
+			run->slot = (uint8_t)_frames.runs_count;
+			_frames.runs[_frames.runs_count++] = run;
+		}
+
 		run->add_opened = _opened;
 
 		if (run->put_serial != _serial) {
@@ -2117,10 +2220,16 @@ draw_list_run_part_add(draw_list_run_t *run, uint8_t part, uint16_t depth)
 	const uint32_t count = _list.count;
 	_pair_t * const table = (_pair_t *)&_list.tables[count];
 
-	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_LINK_TYPE_SKIP_CALL) | (_run_number(run, run->place, part) << 2);
+	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_LINK_TYPE_SKIP_CALL) |
+	    ((run->places == 0) ? part : (_run_number(run, run->place, part) << 2));
 
 	for (uint32_t pair = _PAIR_CTRL_LINK + 1; pair <= _PAIR_GRDA; pair++) {
 		table[pair] = 0;
+	}
+
+	// A run of the region has its place at the submit, at the latest (_runs_patch).
+	if (run->places == 0) {
+		_list.tables[count].cmd_xa = (int16_t)(run->slot + 1);
 	}
 
 	_table_commit(count, depth); // the part's call
@@ -2151,6 +2260,15 @@ _run_send(draw_list_run_t *run, uint32_t part, const vdp1_cmdt_t *cmdts, uint32_
 	}
 
 	run->put_serial = _serial;
+
+	if (run->places == 0) {
+		assert((run->taken == _opened) && "draw_list: draw_list_run_room_take first");
+
+		// No room in the region: counted by the take, and nothing is written.
+		if ((run->taken != _opened) || !run->room) {
+			return false;
+		}
+	}
 
 	// The parts passed over have no tables; each takes the two after them all the same.
 	while (run->part < part) {

@@ -127,6 +127,28 @@ frames(void)
 What the list shown reads is not to be written over until the next `draw_list_show`: a called run takes two places, a
 kept run that is written again too, and so do textures and Gouraud tables that change.
 
+Two places for a called run hold twice the longest it can be. A run made with `draw_list_run_region_init` shares the
+list's region instead, and takes each frame only what it is going to have:
+
+```c
+#include <draw_list.h>
+
+static draw_list_run_t model; // draw_list_run_region_init(&model, 1) once
+
+void
+frame_shared(const vdp1_cmdt_t *tables, uint16_t count)
+{
+	draw_list_begin(NULL);
+	draw_list_run_add(&model, 10);
+	draw_list_run_room_take(&model, count); // waits for the VDP1 only if it doesn't fit beside the frame shown
+	draw_list_run_put(&model, tables, count);
+	draw_list_submit();
+	draw_list_show();
+}
+```
+
+A scene of the two SH-2s asks for `bones_scene_count_get` of both before `bones_scene_link`.
+
 A second screen in the same frame, a radar or the other player's half, is a window: `draw_list_window_open` starts
 one, with its own clip and origin, and it is drawn over the ones before.
 

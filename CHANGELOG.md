@@ -34,6 +34,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   nothing, and `draw_list_show()` makes it the drawn one by writing one word, in the variable, fixed and automatic
   intervals. On the emulator, a list that takes the VDP1 most of a field, with half a field of the CPU's work, is shown
   60 times a second and 30 at table 0. A program that doesn't ask for it sends what it sent.
+- **liblayer2d: called runs that share the frames' region, each frame with what it takes** (#1183): a run made with
+  `draw_list_run_region_init()` takes each frame the tables it is going to have (`draw_list_run_room_take()`), from the
+  same region of VDP1 VRAM as the list, up to `DRAW_LIST_RUN_REGION_MAX` runs in a list. Two frames fit whenever they are
+  no longer than the region, whatever the split; one that doesn't fit beside the one shown waits for it.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update

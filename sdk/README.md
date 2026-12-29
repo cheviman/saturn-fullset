@@ -828,6 +828,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_frames/draw_list_frames.py build/sdk/tests/draw_list_frames --control
    ```
 
+   Called runs that share the list's region (#1183), [`tests/draw_list_region`](tests/draw_list_region): frames of 200
+   and 1,300 tables by turns in a region of 1,600, then of 1,300 each, against a disc that writes them at table 0 and one
+   with the run in two fixed places: every picture must be one whole list, the lists must take the fields they take with
+   fixed places, and a run longer than the region must be refused. The control lays one frame over the other, and must
+   fail on a picture:
+
+   ```
+   py sdk/tests/draw_list_region/draw_list_region.py build/sdk/tests/draw_list_region
+   py sdk/tests/draw_list_region/draw_list_region.py build/sdk/tests/draw_list_region --control
+   ```
+
    The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
    the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
    few cells, columns on and off, a changed map, and line tables whose fields change
