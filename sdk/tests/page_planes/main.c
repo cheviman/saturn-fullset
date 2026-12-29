@@ -14,9 +14,10 @@
  *                  the fields of the line tables, x alone and x and y, and its control, FIELDS_KEPT, writes a table of x
  *                  alone while the registers keep both.
  *                  The disc also times every call with the FRT and prints the cycles.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.2.0: the line tables' fields by frame, #1157)
+ *    Modified:     29-12-2026 (0.2.1: the loops over the screens with line tables, #1163);
+ *                  29-12-2026 (0.2.0: the line tables' fields by frame, #1157)
  *    Author:       Sebastian Toyos
  */
 
@@ -177,7 +178,7 @@ _few_write(const page_plane_copy_t *copy, uint32_t k)
 static void
 _lines_write(uint32_t f)
 {
-	for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+	for (uint32_t k = 0; k < PAGE_PLANE_LINE_SCREENS; k++) {
 		if (!_planes.layout.nbg[k].on) {
 			continue;
 		}
@@ -214,7 +215,7 @@ _columns_write(uint32_t f)
 static void
 _fields_write(uint32_t f)
 {
-	for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+	for (uint32_t k = 0; k < PAGE_PLANE_LINE_SCREENS; k++) {
 		const vdp2_scrn_t screen = (k == 0) ? VDP2_SCRN_NBG0 : VDP2_SCRN_NBG1;
 		const bool alone = (k == 0) ? ((f & 1) != 0) : ((f & 2) != 0);
 		uint32_t *to;
@@ -251,7 +252,7 @@ _tables_time(vdp2_scrn_ls_type_t fields)
 	for (uint32_t pass = 0; pass < 2; pass++) {
 		cpu_perf_clear(&perf);
 		cpu_perf_start(&perf);
-		for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+		for (uint32_t k = 0; k < PAGE_PLANE_LINE_SCREENS; k++) {
 			if (!_planes.layout.nbg[k].on) {
 				continue;
 			}
@@ -281,7 +282,7 @@ _tables_time(vdp2_scrn_ls_type_t fields)
 static void
 _maps_old(const page_plane_copy_t *old)
 {
-	for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+	for (uint32_t k = 0; k < PAGE_PLANE_LINE_SCREENS; k++) {
 		const vdp2_scrn_cell_format_t format = {
 			.scroll_screen = (k == 0) ? VDP2_SCRN_NBG0 : VDP2_SCRN_NBG1,
 			.char_size = VDP2_SCRN_CHAR_SIZE_1X1,

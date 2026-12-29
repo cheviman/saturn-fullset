@@ -16,6 +16,13 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
   characters, pattern names and line tables the program writes, in one copy or in two that change with the next
   `vdp2_sync()`, with two line tables a screen and two column tables that alternate.
+- **liblayer2d: `page_plane` with 16 x 16 characters, four screens and three line tables** (#1163), each off unless the
+  layout asks: characters of 16 x 16 dots (`char_size`), whose pages are 32 x 32 names; NBG2 and NBG3, which scroll whole,
+  over the same characters or a set of their own (`own_char_bytes`), shown and hidden with their cycle patterns
+  (`page_plane_screen_show()`); three line tables a screen (`line_tables`), so a frame's tables are written while the frame
+  before waits for its commit (`VDP1_SYNC_CHANGE_TOGETHER`); the special priority by character (`special_priority`,
+  `PAGE_PLANE_NAME_PRIORITY`); and `page_plane_planes_exchange()`, which gives NBG0 and NBG1 each other's map and line
+  tables. `PAGE_PLANE_SCREENS` is now 4 and `PAGE_PLANE_PAGES_MAX` 32.
 - **liblayer2d: the draw list in the program's memory** (`draw_list_memory_init()`, `draw_list_memory_split_init()`,
   `layer2d/draw_list.h`, #1152): the list in a `static` array of `DRAW_LIST_MEMORY_SIZE(tables)` bytes, which the link counts,
   with no `malloc()` linked for it. The sort's 6 bytes a table may be in low work RAM.

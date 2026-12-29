@@ -803,6 +803,24 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control old_stride
    ```
 
+   Its options (#1163), [`options.c`](tests/page_planes/options.c): three planes of 1,024 x 1,024 dots of 16 x 16
+   characters in 256 colours, two with line tables and one that moves whole, over one set of 1,024 characters, and a text of
+   8 x 8 cells on NBG3 with a set of its own; the special priority by character; NBG2 and NBG3 hidden and shown; the planes
+   of NBG0 and NBG1 exchanged. The variants run it with two copies, and write three line tables while the frame before waits
+   for its commit. The controls say NBG0's characters are 8 x 8, show NBG2 without its reads, exchange the maps without
+   the line tables, leave the special priority off and write into the table on the screen:
+
+   ```
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --variant copies
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --variant lines3
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --control char_size
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --control bgon
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --control maps
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --control priority
+   py sdk/tests/page_planes/page_plane_options.py build/sdk/tests/page_planes --control lines3_screen
+   ```
+
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
    column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
    the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc

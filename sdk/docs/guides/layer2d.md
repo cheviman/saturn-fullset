@@ -72,7 +72,8 @@ Call `sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT)` before the first load.
 
 A plane is a tile set, a map of it and its palettes. `plane_layer_set` takes all the planes of the scene at once,
 because they share the banks and the reads of VDP2 VRAM. A program that writes its own characters and names while it runs
-uses `page_plane.h` instead, which places them in one copy or in two that change with the frame.
+uses `page_plane.h` instead, which places them in one copy or in two that change with the frame. Its screens are NBG0 to
+NBG3, with characters of 8 x 8 or 16 x 16 dots, and NBG2 and NBG3 come and go while the rest is shown.
 
 ```c
 #include <scroll_plane.h>
