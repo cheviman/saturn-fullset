@@ -409,10 +409,9 @@ function(_libjanus_assert_variant target variant)
 		target_sources(${_clone} PRIVATE $<TARGET_OBJECTS:${_clone}_data>)
 	endif()
 	add_dependencies(janus_stage ${_clone})
-	add_dependencies(janus_asserts_${variant} ${_clone})
 endfunction()
-add_custom_target(janus_asserts_quiet)
-add_custom_target(janus_asserts_none)
+# libjanus's own are janus_asserts_quiet and janus_asserts_none, an optional library's janus_<name>_asserts_<variant>: a
+# program depends on those of the libraries it links (saturn.cmake).
 get_property(_janus_libraries GLOBAL PROPERTY LIBJANUS_LIBRARY_TARGETS)
 foreach(_library IN LISTS _janus_libraries)
 	_libjanus_assert_variant(${_library} quiet -D__ASSERT_QUIET)
