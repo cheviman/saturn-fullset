@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               three discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.1.0
+Version:      0.2.0
 Created:      27-12-2026
-Modified:     27-12-2026
+Modified:     29-12-2026 (0.2.0: from.c's two discs, a play from a sample on and the beginnings left to jobs, #1148);
+              27-12-2026
 Author:       Sebastian Toyos
 
 The reference is each QOA file of the build decoded by tools/tests/qoa_ref.py, written from the format's specification,
@@ -16,6 +17,10 @@ compared (docs/decisions.md, #202).
 
 In the step of the held frame an output may also be 0, and nothing else: what was in sound RAM before is loud and
 nowhere like the sound. The control disc clears nothing ahead of the slot and has to be caught there.
+
+from.c's discs (#1148) play from a sample on: qoa_pool_from decodes on the master, qoa_pool_begins leaves each sound's
+beginning to a job of the slave, with the pool in low work RAM. Their controls: a sound expected from one sample later,
+and a loop entered past its start expected to go back to where it was entered, both have to be found wrong.
 
     py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
 """
@@ -39,6 +44,9 @@ from audio_hash import parse_wav  # noqa: E402
 
 PROJECT = "qoa_pool"
 DISC, SLAVE, CONTROL = "qoa_pool", "qoa_pool_slave", "qoa_pool_nohold"
+FROM, BEGINS = "qoa_pool_from", "qoa_pool_begins"
+# A loop's compared samples: less than from.c's LOOP_FRAMES give.
+FROM_LOOP = 20000
 FRAMES = 4000
 LAST_LINE = "done"
 # The control runs up to the line after the held frame.
@@ -114,6 +122,77 @@ def steps_of(sounds):
 		("one whose room was given out", s["a"], none, 1, "all"),
 		("an octave up", none, s["b"], 1, "pitch"),
 	]
+
+
+def from_steps(sounds, disc):
+	"""from.c's steps in order, as steps_of()'s."""
+	s = {name: channels[0] for name, channels in sounds.items()}
+	none = []
+
+	def loop(name, start, at):
+		"""From at to the loop's end, and then from its start on: the last sample is the start's again."""
+		sound = s[name]
+		last = len(sound) - 1
+		out = sound[start if at == last else at:last]
+		while len(out) < FROM_LOOP:
+			out = out + sound[start:last]
+		return out[:FROM_LOOP]
+
+	steps = [
+		("from 7777, beside one from 0", s["a"][7777:], s["d"], 1, "all"),
+		("from 10001, in the pool", none, s["a"][10001:], 1, "all"),
+		("from 0 after", s["a"], none, 1, "all"),
+		("from 30000", none, s["long"][30000:], 1, "all"),
+		("two channels from 9001", sounds["sides"][0][9001:], sounds["sides"][1][9001:], 2, "all"),
+		("a loop from before its start", loop("loop", 1000, 500), none, 1, "start"),
+		("a loop from past its start", s["d"], loop("loop", 1000, 2000), 1, "start"),
+		("a loop from its last sample", loop("loop", 1000, 3000), none, 1, "start"),
+		("a long loop from near its end", none, loop("long", 6001, 51000), 1, "start"),
+		("four together from their samples", added(s["a"][100:], s["b"][5000:]), added(s["c"], s["d"][9000:]), 1,
+			"all"),
+	]
+	if disc == BEGINS:
+		steps.append(("the last of three, the others never heard", s["b"][3:], none, 1, "all"))
+	return steps
+
+
+def from_said(disc):
+	right = [("init", 0, 0), ("again", 1, 0), ("steps", 0, 0),
+		("arguments", -1, -1)]
+	if disc == BEGINS:
+		right += [("dropped", 1, 0), ("no_room", -3, 0)]
+	return right
+
+
+def check_from(disc, lines, sides, sounds):
+	steps = from_steps(sounds, disc)
+	sides, db = gain_fit(sides, steps[0][1])
+	results = [(f"{disc}: a slot at full level, {db:+.3f} dB", None if abs(db) < GAIN_TOLERANCE_DB else "not full")]
+	said = said_of(lines)
+	wrong = [f"{name} {said.get(name)}, not {[a, b]}" for name, a, b in from_said(disc) if said.get(name) != [a, b]]
+	results.append((f"{disc}: {len(from_said(disc))} lines of what the calls return", "; ".join(wrong) or None))
+	# With the beginnings out, the slot starts at the first or the second update after the play.
+	waited = said.get("waited", [-1, 0])[0]
+	results.append((f"{disc}: {waited} updates until it was started",
+		None if waited in ((1, 2) if disc == BEGINS else (0,)) else "not what it must be"))
+	found = pieces(sides)
+	# What comes after the steps are the sounds of the plays from.c times.
+	if len(found) < len(steps):
+		return results + [(f"{disc}: the steps' sounds", f"{len(found)} heard, not {len(steps)}")]
+	for step_of, piece in zip(steps, found):
+		what, problem = step_check(sides, step_of, piece)
+		results.append((f"{disc}, {what}", problem))
+
+	# The controls: what must be found wrong.
+	a = sounds["a"][0]
+	problem = step_check(sides, ("from 7778", a[7778:], sounds["d"][0], 1, "all"), found[0])[1]
+	results.append((f"{disc}, control, expected from one sample later: {problem}", None if problem else "it passed"))
+	loop = sounds["loop"][0]
+	turned = (loop[2000:-1] * 25)[:FROM_LOOP]
+	problem = step_check(sides, ("turned", sounds["d"][0], turned, 1, "start"), found[6])[1]
+	results.append((f"{disc}, control, a loop back to where it was entered: {problem}", None if problem
+		else "it passed"))
+	return results
 
 
 def outputs_read(path):
@@ -305,17 +384,19 @@ def main():
 				until=sci_project.Prefix(CONTROL_LAST) if disc == CONTROL else LAST_LINE)
 			return lines, outputs_read(wav)
 
-		discs = (DISC, SLAVE, CONTROL)
+		discs = (DISC, SLAVE, CONTROL, FROM, BEGINS)
 		with ThreadPoolExecutor(2) as pool:
 			ran = dict(zip(discs, pool.map(disc_run, discs)))
 
 		results = []
-		for disc in (DISC, SLAVE):
+		for disc in (DISC, SLAVE, FROM, BEGINS):
 			if LAST_LINE not in ran[disc][0]:
 				results.append((disc, "it did not reach its end\n" + "\n".join(ran[disc][0][-10:])))
 		for disc in (DISC, SLAVE):
 			results += check(disc, *ran[disc], sounds)
 		results += check_controls(ran[DISC][1], ran[CONTROL][1], sounds)
+		for disc in (FROM, BEGINS):
+			results += check_from(disc, *ran[disc], sounds)
 
 		failed = 0
 		for what, problem in results:
@@ -325,6 +406,14 @@ def main():
 			said = said_of(ran[disc][0])
 			for name, what in COSTS:
 				print(f"     {disc}: {what}: {said.get(name)}")
+		for disc in (FROM, BEGINS):
+			said = said_of(ran[disc][0])
+			for name in ("sizes", "sizes_begin"):
+				print(f"     {disc}: {name}: {said.get(name)}")
+			for name in ("one", "three", "mid", "pool"):
+				print(f"     {disc}: {name}, us of the master (mean, most): the play {said.get('call_' + name)}, "
+					f"the update that starts it {said.get('start_' + name)}, the longest other "
+					f"{said.get('update_' + name)}; updates waited {said.get('wait_' + name)}")
 		if failed:
 			print(f"FAIL {failed} checks")
 			return 1
