@@ -8,10 +8,11 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               loading them in the background while it counts its frames (#908), and a program and its overlays in C++,
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
-              (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172).
-Version:      0.8.0
+              (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172). And the slave's cache purged by the load
+              (#1201).
+Version:      0.9.0
 Created:      21-12-2026
-Modified:     29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -56,6 +57,12 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   the background, where the other's runs in every frame; NEAR calls ALPHA, of another region; and what an overlay leaves
   of its region is the program's, which no load writes. The control is overlay_one_region, the same program with the
   four in one region: the checks that need two in must fail, each of them.
+- overlay_slave (#1201): SLAVEA and SLAVEB in one region, where each's function, table and variable are where the
+  other's are, run and read by the slave, with overlay_slave_purge_set(true). The slave must get the overlay in after a
+  load, a background one, one with the slave busy (the load waits for its job), one whose poll finds the slave waiting
+  for the master (OVERLAY_BUSY meanwhile), one with the slave out of the job system's workers, and the file's data after
+  overlay_unload(). A load of the overlay already in posts no job. The control is overlay_slave_stale, the same program
+  without the call: it must get the overlay before, post no job and not wait.
 - overlay_cross_regions (#1119): an overlay calling one of another region links; overlay_cross_within, one calling
   another of its own in a program with two, must not.
 - overlay_lib (#1155): LIBA and LIBB with LIBRARIES mic3d, and the program with mic3d too. nm must find libmic3d's
@@ -132,6 +139,14 @@ BACKGROUND_CHECKS = ("files_found",) + CHECKS + ("loaded_delta", "delta_1", "del
 	"block_fields", "dropped", "unload_drops", "own_read")
 BACKGROUND_LOADS = LOADS + [("DELTA", 0)]
 BACKGROUND_DAMAGED_CHECKS = ("files_found",) + DAMAGED_CHECKS
+# overlay_slave's (#1201), and what its control, without the slave's purge, must fail: the slave keeps what it had.
+SLAVE_CHECKS = ("same_place", "a_code", "a_data", "purge_jobs", "b_code", "b_data", "kept_no_job", "bg_code", "bg_data",
+	"busy_waited", "busy_code", "busy_data", "held_busy", "held_code", "held_data", "out_code", "out_data", "written",
+	"reloaded")
+SLAVE_STALE_FAILS = {"purge_jobs", "b_code", "b_data", "busy_waited", "busy_code", "busy_data", "held_busy", "out_code",
+	"out_data", "reloaded"}
+SLAVE_LOADS = [(name, 0) for name in ("SLAVEA", "SLAVEB", "SLAVEB", "SLAVEA", "SLAVEB", "SLAVEA", "SLAVEB", "SLAVEA",
+	"SLAVEA")]
 # overlay_cxx's: a check for each address of the resident code's and of CXXA's, CXXB's in one.
 CXX_COPIES = ("function", "template", "variable", "member", "vtable", "where")
 CXX_CHECKS = tuple(f"main_{c}" for c in CXX_COPIES) + ("main_counts",) + tuple(f"a_{c}" for c in CXX_COPIES) + (
@@ -538,7 +553,8 @@ def main():
 		# 1. What must build, in one build.
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
 				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
-				"overlay_regions_disc", "overlay_one_region_disc", "overlay_cross_regions_bin", "overlay_lib_disc",
+				"overlay_regions_disc", "overlay_one_region_disc", "overlay_slave_disc", "overlay_slave_stale_disc",
+				"overlay_cross_regions_bin", "overlay_lib_disc",
 				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin", "overlay_mixed_disc", *(f"{n}_disc" for n in MATH_DISCS)]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
@@ -588,6 +604,10 @@ def main():
 		ok = check_run(run, "overlay_lib", out / "overlay_lib.cue", base, LIB_LOADS, LIB_CHECKS, FRAMES) and ok
 		ok = check_run(run, "overlay_lib_shared", out / "overlay_lib_shared.cue", base, LIB_LOADS, LIB_CHECKS, FRAMES,
 			LIB_SHARED_FAILS) and ok
+		ok = check_run(run, "overlay_slave", out / "overlay_slave.cue", base, SLAVE_LOADS, SLAVE_CHECKS,
+			BACKGROUND_FRAMES) and ok
+		ok = check_run(run, "overlay_slave_stale", out / "overlay_slave_stale.cue", base, SLAVE_LOADS, SLAVE_CHECKS,
+			BACKGROUND_FRAMES, SLAVE_STALE_FAILS) and ok
 		pictures = {}
 		for n, (want_checks, want_loads, _) in MATH_DISCS.items():
 			values = {}
@@ -605,7 +625,7 @@ def main():
 		print("overlay: the resident code loads its three overlays in turn into the region, in low work RAM and in high "
 			"work RAM, and in the background with no frame lost; a region too small and a cross reference don't link; each "
 			"damaged file is refused with its error; in C++ each side has its own copy of what it shares; and with "
-			"several regions a load in one leaves the others' overlays as they were")
+			"several regions a load in one leaves the others' overlays as they were; and the slave's cache is purged when asked")
 		return 0
 	finally:
 		if not keep:

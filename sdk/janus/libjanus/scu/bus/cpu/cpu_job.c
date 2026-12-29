@@ -2,9 +2,10 @@
  *    Name:         cpu_job.c
  *    Description:  The job system (#49): see cpu/job.h. The master's table of posted jobs, the slave's queue, the
  *                  DSP's one job, and the hand-off between them.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      29-11-2026
- *    Modified:     24-12-2026 (0.6.0: cpu_jobs_wait_begin and cpu_jobs_wait_end, #1003),
+ *    Modified:     29-12-2026 (0.7.0: __cpu_jobs_slave_post, for the overlays' purge, #1201),
+ *                  24-12-2026 (0.6.0: cpu_jobs_wait_begin and cpu_jobs_wait_end, #1003),
  *                  24-12-2026 (0.5.1: neither CPU waits on the notification's flag alone, #992),
  *                  22-12-2026 (0.5.0: what only the slave may run is handed to it at once, in a queue as long as the
  *                  table, #976), 21-12-2026 (0.4.1: the DSP is a job's until its collect is back, #949; 0.4.0: the
@@ -508,6 +509,31 @@ cpu_jobs_post(const cpu_job_t *job)
 	_own.next++;
 
 	_dispatch();
+
+	return (cpu_job_id_t)(number & ID_MASK);
+}
+
+// For mm/overlay.c (#1201): a job handed to the slave at once, whatever workers the system uses now, behind what the
+// slave already has. CPU_JOB_NONE with the table full, as cpu_jobs_post's. No other job is handed out here.
+cpu_job_id_t
+__cpu_jobs_slave_post(const cpu_job_t *job)
+{
+	assert(_own.started);
+	assert(job->where == CPU_JOB_SLAVE && job->run != NULL && job->dsp == NULL);
+
+	_collect();
+	if (_own.next - _own.first == CPU_JOBS_MAX) {
+		return CPU_JOB_NONE;
+	}
+
+	const uint32_t number = _own.next;
+	entry_t * const e = _entry(number);
+
+	e->job = *job;
+	e->state = JOB_RUNNING;
+	_own.slave_pending++;       // _slave_hand takes it off
+	_own.next++;
+	_slave_hand(number);
 
 	return (cpu_job_id_t)(number & ID_MASK);
 }

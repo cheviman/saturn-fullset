@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): overlay_load() reads one of the program's overlays, <NAME>.OVL in the disc's
  *                  root, into its region and checks it against the program's own link before it can run;
  *                  overlay_load_start() and overlay_load_poll() do it in the background, with cd_read (#908).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      21-12-2026
- *    Modified:     28-12-2026 (0.4.0: several regions, each with its own overlay and load, #1119); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     29-12-2026 (0.5.0: overlay_slave_purge_set(), #1201); 28-12-2026 (0.4.0: several regions, each with its own overlay and load, #1119); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -17,6 +17,7 @@
 #include <cd-block.h>
 #include <cd-block/read.h>
 #include <cpu/cache.h>
+#include <cpu/job.h>
 #include <crc.h>
 
 #include "fs/cd/cdfs.h"
@@ -35,6 +36,10 @@ extern overlay_region_t __janus_overlay_regions[];
 extern const uint32_t __janus_overlay_region_count;
 extern const uint8_t __janus_build_id[];
 
+// cpu_job.c's (#1201): a job handed to the slave whatever workers the system uses. Declared here and not in a header,
+// as that file's own for the crash handler are: tests/jobs builds a copy of it with the installed headers alone.
+extern cpu_job_id_t __cpu_jobs_slave_post(const cpu_job_t *job);
+
 // No index of the table's: no overlay of that name.
 #define OVERLAY_NONE			0xFFFFFFFFUL
 
@@ -46,6 +51,63 @@ extern const uint8_t __janus_build_id[];
 // Where the room after an overlay starts, a multiple of this from the region's start, itself 16-aligned: a cache line
 // (SH7604 hardware manual, section 8), so what the program writes there is in no line of the overlay's.
 #define REST_ALIGN			16UL
+
+// overlay_region_t's purge: the region's load isn't at the slave's purge; or its bytes are checked and the job isn't
+// posted yet; or it is.
+#define PURGE_NONE			0
+#define PURGE_TO_POST			1
+#define PURGE_POSTED			2
+
+// The slave's purge of a region whose bytes are in, or NULL with none asked for. Called again until it gives true; with
+// wait it gives nothing else. A pointer, and set only by overlay_slave_purge_set(): a program that never calls it has
+// no reference to the job system from here, and the link drops it (--gc-sections).
+static bool (*_slave_purge)(overlay_region_t *region, bool wait) = NULL;
+
+static void
+_slave_cache_purge(void *arg __unused)
+{
+	cpu_cache_purge();
+}
+
+static bool
+_slave_purge_step(overlay_region_t *region, bool wait)
+{
+	if (region->purge == PURGE_TO_POST) {
+		static const cpu_job_t job = {
+			.run = _slave_cache_purge,
+			.where = CPU_JOB_SLAVE
+		};
+		cpu_job_id_t id;
+
+		// The table is full of the program's jobs: the load that waits does them first, one that doesn't tries at
+		// its next poll.
+		while ((id = __cpu_jobs_slave_post(&job)) == CPU_JOB_NONE) {
+			if (!wait) {
+				return false;
+			}
+			cpu_jobs_wait();
+		}
+		region->purge_job = id;
+		region->purge = PURGE_POSTED;
+	}
+
+	if (wait) {
+		cpu_jobs_job_wait(region->purge_job);
+	} else if (!cpu_jobs_done(region->purge_job)) {
+		return false;
+	}
+
+	return true;
+}
+
+void
+overlay_slave_purge_set(bool enabled)
+{
+	if (enabled && !cpu_jobs_started()) {
+		cpu_jobs_init();
+	}
+	_slave_purge = enabled ? _slave_purge_step : NULL;
+}
 
 // The table's index of the overlay of that name, or OVERLAY_NONE.
 static uint32_t
@@ -175,13 +237,29 @@ _region_empty(overlay_region_t *region)
 		cd_read_cancel(&region->read);
 		region->loading = NULL;
 	}
+	// A purge already posted still runs, and does no harm: the next load posts its own, after its bytes.
+	region->purge = PURGE_NONE;
 	region->loaded = NULL;
+}
+
+// The last step of a load whose bytes are checked: the overlay is in the region once the slave, if asked, has purged its
+// cache of what was there. OVERLAY_BUSY while it hasn't, without wait.
+static int
+_region_in(overlay_region_t *region, uint32_t index, bool wait)
+{
+	if ((region->purge != PURGE_NONE) && (_slave_purge != NULL) && !_slave_purge(region, wait)) {
+		return OVERLAY_BUSY;
+	}
+	region->purge = PURGE_NONE;
+	region->loaded = &__janus_overlay_table[index];
+
+	return 0;
 }
 
 // The overlay's file is in its region whole, and the bytes after its header have this CRC: it is loaded if all of it is
 // what this program's link made.
 static int
-_region_check(overlay_region_t *region, uint32_t index, crc_t crc)
+_region_check(overlay_region_t *region, uint32_t index, crc_t crc, bool wait)
 {
 	const uint8_t *const header = region->start;
 	const int checked = _header_check(header, index);
@@ -198,9 +276,10 @@ _region_check(overlay_region_t *region, uint32_t index, crc_t crc)
 	// read (the cache is write-through, so the read's writes reached memory; SH7604 hardware manual, section 8).
 	cpu_cache_purge();
 
-	region->loaded = &__janus_overlay_table[index];
+	// After the master's: what the slave's job runs on is this same memory.
+	region->purge = (_slave_purge != NULL) ? PURGE_TO_POST : PURGE_NONE;
 
-	return 0;
+	return _region_in(region, index, wait);
 }
 
 // The file read into its region and checked, the program stopped meanwhile.
@@ -223,7 +302,7 @@ _region_load(overlay_region_t *region, uint32_t index)
 	}
 
 	return _region_check(region, index,
-	    crc_calculate(&region->start[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE));
+	    crc_calculate(&region->start[OVERLAY_FILE_HEADER_SIZE], size - OVERLAY_FILE_HEADER_SIZE), true);
 }
 
 int
@@ -327,6 +406,18 @@ overlay_region_load_poll(const char *name)
 		return region->result;
 	}
 
+	// All in and checked, the slave's purge left: nothing of the read is looked at again.
+	if (region->purge != PURGE_NONE) {
+		const int ended = _region_in(region, (uint32_t)(region->loading - __janus_overlay_table), false);
+
+		if (ended != OVERLAY_BUSY) {
+			region->loading = NULL;
+			region->result = ended;
+		}
+
+		return ended;
+	}
+
 	// The state before the bytes: a read seen done has all of them in.
 	const cd_read_state_t state = region->read.state;
 	const uint32_t bytes = region->read.bytes;
@@ -354,10 +445,15 @@ overlay_region_load_poll(const char *name)
 		return OVERLAY_BUSY;
 	}
 
-	region->loading = NULL;
-	region->result = _region_check(region, index, region->crc);
+	const int ended = _region_check(region, index, region->crc, false);
 
-	return region->result;
+	// The load is under way while the slave's purge is.
+	if (ended != OVERLAY_BUSY) {
+		region->loading = NULL;
+		region->result = ended;
+	}
+
+	return ended;
 }
 
 int
