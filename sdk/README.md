@@ -4055,6 +4055,18 @@ blank after the draw ends, so D1's and D2's come before their commit, and the sc
 python3 sdk/tests/vdp1_commit.py build/sdk/tests/vdp1_commit
 ```
 
+`VDP1_SYNC_CHANGE_TOGETHER` (#1147) is for a program that goes on with its next frame while the VDP1 draws: a commit whose
+list still draws at its V blank waits for it, so the layers never show without their sprites. `vdp2_sync()` keeps a copy of
+the registers and of the splits and returns at once, so the loop is the one above without `vdp2_sync_wait()`. What the frame
+writes to VRAM and colour RAM doesn't wait: it goes in the V-blank-in-after callback when `vdp2_sync_committed()` says that
+this V blank applied the commit. [`tests/vdp1_together`](tests/vdp1_together) runs lists shorter and longer than a field and
+checks that every commit comes in the V blank of its list's change, with no field lost; `vdp1_together_commit`, the control,
+runs the same frames with `VDP1_SYNC_CHANGE_COMMIT`, whose layers go before the longer lists:
+
+```
+python3 sdk/tests/vdp1_together.py build/sdk/tests/vdp1_together
+```
+
 A list written while the VDP1 draws another (#1106): `vdp1_sync_cmdt_put()` waits for the list before to be drawn, since it
 may go over it. A program that keeps two lists in VDP1 VRAM puts the one that isn't being read with
 `vdp1_sync_cmdt_unread_put()`, which waits for the last transfer only, and then puts at command 0 the jump that names it.

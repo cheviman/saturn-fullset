@@ -14478,6 +14478,19 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **An MCP server's paths aren't trusted** (27-12-2026, #900): the caller is an agent that may have read hostile text. The console's server
   reads and writes only inside the project's folder or `--files`, only the kinds of file it has to do with, and never over a file.
 
+### A VDP2 commit can wait for the frame's VDP1 list (#1147, 29-12-2026)
+
+- **A third value of `vdp1_sync_change_t`**, not a setting beside it: the three are how the commit and the change meet.
+- **`vdp2_sync()` keeps a copy of the registers and of the splits**: the program goes on writing the shadow while the commit
+  waits, so the shadow at the V blank would be the next frame's. A register written after the call is the next commit's.
+- **A second `vdp2_sync()` while one waits replaces the copy**, and doesn't block; its splits replace the first's only if it
+  has any.
+- **The V blank applies the commit only when it has the change asked for** (FBCR written), not by CEF, which may rise between
+  the two. It is decided once a V blank.
+- **Waiting for the list is not a late change.** VBE written too late still is, and holds the commit too.
+- **The DMA queue isn't held**: the program's VRAM and colour RAM writes go by `vdp2_sync_committed()`.
+- `//?` Not run on the console.
+
 ### A kept run of command tables (#1144, 28-12-2026)
 
 - **The list calls the run and the run returns**, with the VDP1's skip call and skip return (ST-013-R3, the jump modes

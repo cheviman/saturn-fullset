@@ -315,10 +315,10 @@ int32_t __render_depth_normalize(fix16_t z);
  * what reads it outside render.c (#705). With the DIVU then, as every call
  * that draws */
 void __render_display_check(void);
-/* How many commands the frame has */
 /* Waits for render_list_send's transfer of the pool (#1142): called before
  * anything writes the pool */
 void __render_list_pool_wait(void);
+/* How many commands the frame has */
 uint32_t __render_cmdts_count_get(void);
 /* The screen point of one in view space (cull.h's __cull_view_place), in front
  * of the eye: the one a mesh's point there gets. With the DIVU */

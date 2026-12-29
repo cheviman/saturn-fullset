@@ -17,6 +17,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
   (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1
   draws it.
+- **A VDP2 commit that waits for the frame's VDP1 list** (`vdp1_sync_change_set(VDP1_SYNC_CHANGE_TOGETHER)`, #1147): a
+  `vdp2_sync()` asked for while the list still draws is applied at the first V blank after the list ends, together with the
+  change of frame buffers, and the program goes on with its next frame meanwhile. `vdp2_sync_committed()` tells the
+  V-blank-in-after callback that this V blank applied it.
 - **Which dots of a screen the VDP2 blends** (`vdp2_scrn_sf_cc_mode_set()`, `vdp2/scrn_funcs.h`, #1139): every dot, some
   characters', some colour codes' or those of the colours with their most significant bit at 1, the special colour calculation
   modes of SFCCMD. What the manual forbids (a mode by dot on a screen in RGB) stops with an assert.
