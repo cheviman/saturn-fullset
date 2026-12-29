@@ -18257,3 +18257,19 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
 - **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
   frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
   `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.
+
+### libmenu draws through the program only by its own update call (#1166, 29-12-2026)
+
+- A menu with a row callback is updated by `menu_rows_update()` or `scroll_menu_rows_update()`, not by `menu_update()`
+  dispatching to it: `menu_update()` calls `dbgio_puts`, and only a program that never references it has the linker drop
+  it and dbgio with it (measured on the sample: `menu.c.obj` names `dbgio_puts` in the map and the program has no such
+  symbol).
+- Rows are told apart by their entry, a hash of their text and whether they are lit, in an array the program gives,
+  so a label an update function writes is seen without a mark from the program. `menu_rows_redraw()` covers what else a
+  row draws.
+- A scroll menu's entries stay either the whole list or a window the program fills (the files sample), told apart by
+  the count against `bottom_index`. In both, the action is the lit entry's (`_menu`'s cursor). It was the entry at the
+  cursor's row (`_gp`), which in a whole list is another once the view has moved (`sdk/tests/libmenu`).
+- Every new behaviour is a flag or a call that is off by default. The text pointer is read only with `MENU_TEXT`: a
+  program that fills entries field by field doesn't set it. The debug text of a menu that uses none is the same bytes,
+  compared old against new on 180,000 random moves.

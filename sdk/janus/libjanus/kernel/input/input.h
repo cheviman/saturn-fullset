@@ -1,9 +1,10 @@
 /**
  *    Name:         input.h
  *    Description:  Unified input layer for all Saturn controllers, built on the SMPC peripheral driver.
- *    Version:      0.2.2
+ *    Version:      0.3.0
  *    Created:      18-11-2026
- *    Modified:     23-12-2026 (0.2.2: when to call input_update, #998);
+ *    Modified:     29-12-2026 (0.3.0: held buttons that repeat, input_repeat_update, #1166);
+ *                  23-12-2026 (0.2.2: when to call input_update, #998);
  *                  18-12-2026 (0.2.1: an example for every function, #44);
  *                  25-11-2026
  *    Author:       Sebastian Toyos
@@ -194,6 +195,69 @@ typedef struct input_device {
 	/** Stunner: VDP2's V counter latched at its last shot, 10 bits. */
 	uint16_t gun_v;
 } input_device_t;
+
+/**
+ * The repeat of held buttons: a button acts when it is pressed, again after delay fields held, and then every period
+ * fields. The program sets delay and period and zeroes the rest.
+ */
+typedef struct input_repeat {
+	/** Fields from a press to the first repeat. */
+	uint16_t delay;
+	/** Fields between repeats after it; 0 is every call. */
+	uint16_t period;
+	/** Private: the buttons held at the last call, and the fields left to the next repeat. */
+	input_buttons_t _held;
+	uint16_t _wait;
+} input_repeat_t;
+
+/**
+ * Takes the buttons held now and returns the ones that act: those pressed since the last call, and, when the repeat's
+ * time has come, all that are held. A new press starts the wait again. It asks the pads for nothing, so it takes the
+ * held bits of an input_device_t or of the program's own; the program masks out what mustn't repeat.
+ *
+ * @param repeat The repeat's state.
+ * @param held The buttons held now, input_device_t's held.
+ * @param fields The fields since the last call, 1 in a loop of one field.
+ *
+ * @return The buttons that act in this call.
+ *
+ * ### Example
+ * @code{.c}
+ * static input_repeat_t repeat = { .delay = 15, .period = 3 };
+ * extern const input_device_t *pad; // from input_get()
+ * const input_buttons_t act = input_repeat_update(&repeat, pad->held, 1);
+ * if ((act & INPUT_DOWN) != 0) {
+ * 	// a step down
+ * }
+ * @endcode
+ */
+static inline input_buttons_t
+input_repeat_update(input_repeat_t *repeat, input_buttons_t held, uint32_t fields)
+{
+	const input_buttons_t pressed = held & ~repeat->_held;
+
+	repeat->_held = held;
+
+	if (pressed != 0) {
+		repeat->_wait = repeat->delay;
+
+		return pressed;
+	}
+
+	if (held == 0) {
+		return 0;
+	}
+
+	if (repeat->_wait > fields) {
+		repeat->_wait -= fields;
+
+		return 0;
+	}
+
+	repeat->_wait = repeat->period;
+
+	return held;
+}
 
 /**
  * Initializes the input layer.

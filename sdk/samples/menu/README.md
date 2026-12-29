@@ -35,6 +35,21 @@ To look at it by hand, open the `.cue` in the emulator (`janus run --disc <cue> 
 
 Start at `_entries`, and then at `_menu_input()`.
 
+## The menu drawn by the program
+
+`menu_rows` (`rows.c`) is a list of nine acts and Back in a view of five, in the program's own letters on NBG0, the
+lit one in yellow and kept in the middle, around the ends, Up and Down repeating when held. A paints the screen with a
+colour of the entry's place and B goes to Back. No dbgio is linked for it.
+
+```
+cmake --build build/sdk --target menu_rows_disc menu_rows_control_disc
+py sdk/tests/framecheck.py build/sdk/samples/menu/menu_rows.cue sdk/samples/menu/expected-rows.json --input sdk/samples/menu/input-rows.json
+py sdk/tests/framecheck.py build/sdk/samples/menu/menu_rows_control.cue sdk/samples/menu/expected-rows.json --input sdk/samples/menu/input-rows.json
+```
+
+`input-rows.json` presses Up twice and A: around the ends, that is Act 9. The second command must fail: its menu stops
+at the ends, so A chooses Act 1.
+
 ## On the console
 
 No console run of it is written down yet: what this page says is the emulator's.

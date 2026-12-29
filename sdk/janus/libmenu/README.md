@@ -1,9 +1,9 @@
 # libmenu
 
-Text menus on the debug console (dbgio): a list of entries with a cursor, drawn a line an entry, for a test disc, a
-debug screen or an options page. The library keeps the cursor and calls the entries' functions; it reads no pad and
-draws nothing but text. The program reads the input, in a function of its own the menu calls each frame, and decides
-what moves the cursor or chooses an entry.
+Menus: a list of entries with a cursor, drawn as text on the debug console (dbgio) or row by row by the program, in
+its own letters, for a test disc, a pause, an options page or a title's menu. The library keeps the cursor and the
+view and calls the entries' functions; it reads no pad. The program reads the input, in a function of its own the menu
+calls each frame, and decides what moves the cursor or chooses an entry.
 
 A program takes it with `LIBRARIES menu` in `saturn_add_disc`, or `janus add menu`, and `#include <menu.h>` (or
 `<scroll_menu.h>`).
@@ -106,6 +106,106 @@ py sdk/tests/framecheck.py build/sdk/samples/menu/menu.cue sdk/samples/menu/expe
 py sdk/tests/framecheck.py build/sdk/samples/menu/menu_control.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
 ```
 
+## Drawn by the program
+
+A menu in the game's own letters, on a plane or with sprites, gives a **row callback** (`menu_rows_set`,
+`scroll_menu_rows_set`) and is updated with `menu_rows_update` or `scroll_menu_rows_update` in place of `menu_update`
+or `scroll_menu_update`. The callback gets the row's place in the view, its entry (NULL for a row past the list, to
+be left empty) and whether it is lit, and is called only for the rows that changed: another entry, another text or lit
+or no longer lit. A menu nobody touches calls it for none. The program gives the menu an array of `menu_row_t`, one a
+row, and calls `menu_rows_redraw` after clearing the screen or when something a row shows besides its text changed.
+
+[`rows.c`](../../samples/menu/rows.c) is such a menu: ten entries in a view of five, on NBG0, the lit one in yellow.
+Its core:
+
+```c
+// LIBRARIES menu
+#include <scroll_menu.h>
+
+#define VIEW_ROWS 5
+
+static menu_entry_t _entries[] = {
+	MENU_TEXT_ENTRY("Act 1", NULL), MENU_TEXT_ENTRY("Act 2", NULL), MENU_TEXT_ENTRY("Act 3", NULL),
+	MENU_TEXT_ENTRY("Act 4", NULL), MENU_TEXT_ENTRY("Act 5", NULL), MENU_TEXT_ENTRY("Act 6", NULL)
+};
+
+static menu_row_t _rows[VIEW_ROWS];
+static scroll_menu_t _menu;
+static input_repeat_t _repeat = { .delay = 15, .period = 4 };
+
+// The program's own letters.
+static void
+_row(void *work, menu_cursor_t row, menu_entry_t *entry, bool lit)
+{
+	const char * const text = (entry != NULL) ? scroll_menu_entry_text(work, entry) : "";
+
+	(void)row;
+	(void)text;
+	(void)lit;
+}
+
+static void
+_input(scroll_menu_t *menu)
+{
+	const input_device_t * const pad = input_find(1, 0);
+
+	if (pad == NULL) {
+		return;
+	}
+
+	// A step on the press, again after 15 fields held and then every 4.
+	const input_buttons_t act = input_repeat_update(&_repeat, pad->held, 1);
+
+	if ((act & INPUT_DOWN) != 0) {
+		scroll_menu_cursor_down(menu);
+	} else if ((act & INPUT_UP) != 0) {
+		scroll_menu_cursor_up(menu);
+	}
+	if ((pad->pressed & INPUT_B) != 0) {
+		(void)scroll_menu_back_move(menu);
+	}
+}
+
+static void
+_setup(void)
+{
+	scroll_menu_init(&_menu);
+	scroll_menu_entries_set(&_menu, _entries, 6);
+	scroll_menu_input_set(&_menu, _input);
+	scroll_menu_rows_set(&_menu, _row, _rows, VIEW_ROWS);
+	scroll_menu_back_set(&_menu, 5);
+	_menu.view_height = VIEW_ROWS;
+	_menu.bottom_index = 5;
+	_menu.flags = SCROLL_MENU_ENABLED | SCROLL_MENU_INPUT_ENABLED | SCROLL_MENU_TEXT | SCROLL_MENU_WRAP |
+	    SCROLL_MENU_CENTER;
+}
+
+// Once a frame, after input_update().
+static void
+_frame(void)
+{
+	scroll_menu_rows_update(&_menu);
+}
+```
+
+The options, all off unless set:
+
+| option | what it does |
+| --- | --- |
+| `MENU_WRAP`, `SCROLL_MENU_WRAP` | the cursor goes around the ends, the view with it |
+| `SCROLL_MENU_CENTER` | the lit entry stays in the middle of the view while there are entries on both sides |
+| `MENU_TEXT`, `SCROLL_MENU_TEXT` | an entry's `text`, the program's by pointer (`MENU_TEXT_ENTRY`), in place of its 48-byte label |
+| `menu_back_set()`, `scroll_menu_back_set()` | the entry `menu_back_move()` goes to, on the program's B |
+
+`menu_rows_update` and `scroll_menu_rows_update` call the input function first and then draw, so a step is on the
+screen in the frame it was taken. A program that calls them, and not `menu_update`, links none of dbgio for its menu:
+the linker drops `menu_update` with the calls it makes (in the sample's map, `menu.c.obj` still names `dbgio_puts`, and
+the program has no such symbol). `input_repeat_update` is [`input.h`](../libjanus/kernel/input/input.h)'s: it takes the
+held buttons, from the input layer or the program's own, and returns those that act.
+
+The PC test ([`tests/libmenu`](../../tests/libmenu/menu_test.c)) plays a scripted pad over a list longer than its view
+and compares the rows each step gives, at the edges and in the middle, with and without going around the ends.
+
 ## What to know
 
 - **`menu_update` draws and then reads.** For each entry it prints the cursor (glyph 10H of the debug font, an arrow,
@@ -121,10 +221,12 @@ py sdk/tests/framecheck.py build/sdk/samples/menu/menu_control.cue sdk/samples/m
   (`menu_cycle_call` with a direction, -1 or 1, for Left and Right). Its label starts empty: `menu_update` calls its
   update function before printing it, which is where the program writes the label into the entry's 48 characters,
   from the format and the value. `MENU_ACTION_CYCLE_ENTRY` is both.
-- **The cursor** stops at the first and last entries, and won't move onto an entry whose label is empty: such an
-  entry is a line the cursor can't pass.
-- **Longer lists:** `scroll_menu_t` (`scroll_menu.h`) shows `view_height` lines of a longer list and scrolls them
-  with the cursor; the files sample ([`sdk/samples/files`](../../samples/files/main.c)) lists a disc's root folder with
-  it.
+- **The cursor** stops at the first and last entries (unless the menu goes around them), and won't move onto an entry
+  whose text is empty: such an entry is a line the cursor can't pass.
+- **Longer lists:** `scroll_menu_t` (`scroll_menu.h`) keeps a view of `view_height` rows of a longer list and scrolls
+  it with the cursor. Its entries are the whole list, or, for one made as it is read, a window of `view_height` entries
+  the program fills: the files sample ([`sdk/samples/files`](../../samples/files/main.c)) lists a disc's root folder
+  that way. Around the ends, the middle and the back entry need the whole list. Its text drawing writes every entry it
+  holds; the view is what a row callback draws.
 
 The functions, one by one: the reference, [`menu.h`](menu.h) and [`scroll_menu.h`](scroll_menu.h).

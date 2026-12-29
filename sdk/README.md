@@ -200,6 +200,14 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/framecheck.py build/sdk/samples/menu/menu_control.cue sdk/samples/menu/expected.json --input sdk/samples/menu/input.json
    ```
 
+   menu_rows is a menu the program draws itself (#1166), in its own letters on NBG0, a list of ten in a view of five:
+   the check presses Up twice, around the ends, and A, and its control, whose menu stops at the ends, must fail:
+
+   ```
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu_rows.cue sdk/samples/menu/expected-rows.json --input sdk/samples/menu/input-rows.json
+   py sdk/tests/framecheck.py build/sdk/samples/menu/menu_rows_control.cue sdk/samples/menu/expected-rows.json --input sdk/samples/menu/input-rows.json
+   ```
+
    `tests/vdp1_srca` is a console probe, not a check (#352): the target `vdp1_srca_disc` builds a disc that draws
    one staircase character with CMDSRCA at its address / 8 plus 0, 1, 2, 3, 4 and 8. The top bar of each sprite has
    one dot more for each 8 bytes the VDP1 started further on: 1, 5 and 9 dots at +0, +4 and +8 are its controls,
@@ -6873,6 +6881,17 @@ ctest --test-dir build/tlsf -C Release --output-on-failure
 cmake -S sdk/tests/unpack -B build/unpack
 cmake --build build/unpack --config Release
 ctest --test-dir build/unpack -C Release --output-on-failure
+```
+
+libmenu has one too ([`tests/libmenu`](tests/libmenu), #1166): a scripted pad over a list longer than its view, and
+the rows that the row callback is given at each step, scrolling at the edges and with the lit entry in the middle, with
+and without going around the ends; with it, the repeat of held buttons (`input_repeat_update`) and the debug text of a
+menu that uses none of this. Its control expects one step's rows wrong and must fail:
+
+```
+cmake -S sdk/tests/libmenu -B build/libmenu
+cmake --build build/libmenu --config Release
+ctest --test-dir build/libmenu -C Release --output-on-failure
 ```
 
 The LZ4 cases on the SH-2 too, on the native emulator; `--bench` also times the reference beside ours over the

@@ -1,0 +1,8 @@
+[
+	{"frame": 1080, "set": {"peripheral1": "pad", "pad1a": 239, "pad1b": 255}},
+	{"frame": 1086, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}},
+	{"frame": 1110, "set": {"peripheral1": "pad", "pad1a": 239, "pad1b": 255}},
+	{"frame": 1116, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}},
+	{"frame": 1140, "set": {"peripheral1": "pad", "pad1a": 251, "pad1b": 255}},
+	{"frame": 1146, "set": {"peripheral1": "pad", "pad1a": 255, "pad1b": 255}}
+]
