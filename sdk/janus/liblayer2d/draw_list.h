@@ -1255,25 +1255,6 @@ uint16_t draw_list_refused_get(void);
 /// then: draw_list_run_add() may be before or after draw_list_run_room_take(). A frame takes its runs' tables, 3 more for
 /// each part, and the list's; one that doesn't fit beside the frame shown waits for it in the take or in the submit, and
 /// is drawn whole.
-///
-/// ### Frame change modes
-/// The picture is one whole list in each:
-/// - variable interval (vdp1_sync_interval_set() negative; the VDP1's manual change mode, ST-013-R3 §4.2, p. 38): the
-///   list shown is drawn once, from draw_list_show(), and the buffers change when it has ended;
-/// - fixed interval (positive): the same, at the interval's change. A list that takes the VDP1 longer than the interval
-///   is cut there, as with one place;
-/// - automatic interval (0, ST-013-R3 §4.2, p. 38): the VDP1 draws from table 0 at every change. draw_list_show()
-///   returns after the change that starts the new list's drawing, so it takes a field and the CPU's work of a frame is
-///   what is left of the one after. A list longer than a field is cut, as with one place, and two lists always have to
-///   fit in the region together;
-/// - VDP1_SYNC_CHANGE_COMMIT and VDP1_SYNC_CHANGE_TOGETHER (vdp1_sync_change_set()): the buffers change with the
-///   program's VDP2 commit, so vdp2_sync() for the list shown is called before the next draw_list_show(), or
-///   draw_list_submit() of a list that has to wait, which would otherwise never return.
-///
-/// ### Cost
-/// //? Measured on chevoz (tests/draw_list_frames), not on a console. A list of 35 tables that takes the VDP1 most of a
-/// field, made by a CPU that takes half of one, was shown 60 times a second in two places and 30 in one. Its
-/// submit, which only starts the DMA, took 930 SH-2 cycles at most without asserts and 1,060 with them.
 
 /// Gives the frames' region, or takes it back with tables 0: from the next draw_list_begin() on, each list goes to a
 /// place of it that the VDP1 isn't reading. See "The list in two places" above. It waits for the last list to be drawn,

@@ -42,9 +42,9 @@
 
 /** An ANGLE from degrees d (interface.json, DEGtoANG, #546): d times 65536 divided by 360, worked out in double
  * whatever d's type, then converted to ANGLE, which cuts toward zero; a constant expression with a constant d. Only
- * -180 degrees up to but not including 180 give a value ANGLE holds. It is gamemath's DEG2ANGLE's arithmetic
- * (gamemath/angle.h, the same product and quotient in double, cut to a signed 16-bit angle_t), written out here
- * because sl_def.h is included from C and C++ with no Janus header, and DEG2ANGLE is C's only. */
+ * -180 degrees up to but not including 180 give a value ANGLE holds. In that range it is
+ * gamemath's DEG2ANGLE's arithmetic (gamemath/angle.h, the same product and quotient in double, cut to a signed 16-bit
+ * angle_t), which wraps past it (#1159). Written out here because sl_def.h is included with no Janus header. */
 #define DEGtoANG(d) ((ANGLE)((d) * 65536.0 / 360.0))
 
 /** Sets the palette for NBG0. */
