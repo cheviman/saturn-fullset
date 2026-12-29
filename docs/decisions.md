@@ -18220,8 +18220,12 @@ list sent before: the slave can't wait for it.
 - **The master's meshes go into records**, the slave's part of #1125 the other way round: it writes nothing the slave's
   path reads and the reverse. The slave culls the last meshes and publishes them before it draws any, since the cull is
   its own state. They are joined after the slave ends, in the list's order.
-- **What it can't take**: more than the list's last 64 meshes, a mesh over 128 points, past 512 records in all
-  (`CONFIG_MIC3D_POSTED_RECORDS_COUNT`, 24 KB in a program that waits), and nothing when faces are drawn in pieces. A
+- **In memory the program gives** (`render_meshes_memory_set`, `RENDER_MESHES_MEMORY_SIZE`): the records, the list's
+  last meshes and the master's points and job. A first version kept 24 KB of them in the library, which a program with
+  its high work RAM full can't pay and can't change, the library being built once. With none given the wait takes
+  nothing.
+- **What it can't take**: more than the list's last 64 meshes, a mesh over 128 points, past the records given
+  (48 bytes each), and nothing when faces are drawn in pieces. A
   face that doesn't fit its mesh's records has the mesh drawn whole by the master after the slave.
   An instance that isn't a plain mesh (#1156) is the slave's, and so is what is before it in the list.
 - `//?` Not compiled or run when it was written: no time is measured, on chevoz or on the console.

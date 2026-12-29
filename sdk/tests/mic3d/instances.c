@@ -7,7 +7,9 @@
  *                  Gouraud tables are compared here word by word. instances.py reads what was counted. The control's lists
  *                  hold the next frame of the animated models, and must differ in every row. MIC3D_INSTANCES_REFUSED posts
  *                  a list with a fixed model the camera is out of the range of, which must stop on the assert.
- *    Version:      0.1.0
+ *                  The odd lists are posted with memory for the master to take the last plain meshes at the wait (#1158),
+ *                  the even ones with none.
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -20,11 +22,11 @@
 #include "instances.h"
 
 #ifdef MIC3D_INSTANCES_CONTROL
-#define INSTANCES_TITLE "mic3d_instances 0.1.0 (#1156) CONTROL"
+#define INSTANCES_TITLE "mic3d_instances 0.2.0 (#1156) CONTROL"
 // The control's list is a frame further than the calls'.
 #define INSTANCES_LIST_AFTER 1
 #else
-#define INSTANCES_TITLE "mic3d_instances 0.1.0 (#1156)"
+#define INSTANCES_TITLE "mic3d_instances 0.2.0 (#1156)"
 #define INSTANCES_LIST_AFTER 0
 #endif
 
@@ -72,6 +74,7 @@ static vdp1_gouraud_table_t _gourauds[TABLES];
 #ifndef MIC3D_INSTANCES_REFUSED
 static vdp1_gouraud_table_t _calls_gourauds[TABLES];
 static uint16_t _calls_list[COMMANDS * CMDT_WORDS];
+static uint8_t _taken[RENDER_MESHES_MEMORY_SIZE(256)];
 #endif
 
 // Where a model stands: on the circle of CAMERA_DISTANCE round the camera, so the camera is at that distance from each, the
@@ -284,6 +287,7 @@ _way_compare(const way_t *way, uint32_t *counts)
 		render_cpus_set(way->cpus);
 
 		if (way->posted) {
+			render_meshes_memory_set(((f & 1) != 0) ? _taken : NULL, sizeof(_taken));
 			render_meshes_post(_instances, MODELS);
 			render_meshes_wait();
 		} else {

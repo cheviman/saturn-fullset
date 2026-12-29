@@ -169,6 +169,10 @@ enum {
 	PARTS
 };
 static cpu_perf_t _parts[POSTED_MODES][PARTS];
+
+// The memory the master takes meshes with, given in the take modes and taken back in MODE_POST (#1158)
+#define TAKE_RECORDS		512
+static uint8_t _taken_memory[RENDER_MESHES_MEMORY_SIZE(TAKE_RECORDS)];
 // Each place's master time of each mode, in microseconds
 static uint32_t _place_us[PLACES][MODES];
 
@@ -479,6 +483,7 @@ static void
 _meshes_post(uint32_t mode, bool timed)
 {
 	render_cpus_set(RENDER_CPUS_SPLIT);
+	render_meshes_memory_set((mode == MODE_POST) ? NULL : _taken_memory, sizeof(_taken_memory));
 
 	_part_start(mode, PART_POST, timed);
 	render_meshes_post(_instances, MESHES);

@@ -6,9 +6,10 @@
  *                  render_meshes_post and render_meshes_wait (#1140): the whole list to the slave, the master out of
  *                  libmic3d until it waits, and at the wait taking the list's last meshes while the slave draws the others
  *                  (#1158). An instance can be a frame of an animated model, or be drawn from fixed lists (#1156).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      28-12-2026
- *    Modified:     29-12-2026 (0.4.0: the master takes the list's last meshes at the wait, #1158);
+ *    Modified:     29-12-2026 (0.5.0: that in memory the program gives, render_meshes_memory_set, #1158);
+ *                  29-12-2026 (0.4.0: the master takes the list's last meshes at the wait, #1158);
  *                  29-12-2026 (0.3.0: animated models and fixed lists in both lists, #1156);
  *                  29-12-2026 (0.2.0: render_meshes_post and render_meshes_wait, #1140)
  *    Author:       Sebastian Toyos
@@ -39,6 +40,10 @@
  *    mesh is taken once whatever the order the two come in. An instance that isn't a plain mesh is the slave's, and
  *    so is what comes before it: the master's are the list's last, one after another.
  *
+ *    All the master needs to take meshes is in memory the program gives (render_meshes_memory_set), since its records
+ *    are many KB and a program may have them only for a while, or not at all: with none the wait takes nothing and a
+ *    program links none of it.
+ *
  *    An instance that isn't a mesh and its matrix alone (#1156) is drawn by the call that takes it (render_frame_xform,
  *    render_fixed_xform or render_frame_fixed_xform), in its place in the list: by the slave in a posted list, on itself
  *    alone, and by the master in render_meshes_xform, once the run before it is drawn. So the instances of a list may
@@ -46,6 +51,7 @@
  */
 
 #include <assert.h>
+#include <stddef.h>
 
 #include <cpu/cache.h>
 #include <cpu/job.h>
@@ -123,22 +129,43 @@ static struct {
 // Whether the posted list is the slave's job: not on one CPU, where the post draws it. The master's only.
 static bool _list_on_slave;
 
-// The posted list's last instances, the plain meshes only if seen, written by the slave before it sets _published.
-static struct {
+// What the master and the slave share of the posted list's last meshes.
+static uint32_t _claim;
+static uint32_t _published;
+// A mesh the master took: its records, and whether it has to draw it with its own path.
+typedef struct batch_taken {
+	uint16_t first;
+	uint16_t count;
+	bool redo;
+} batch_taken_t;
+
+// One of the posted list's last instances, a plain mesh only if seen, written by the slave before it sets _published.
+typedef struct batch_tail {
 	const mesh_t *mesh;
 	const fix16_mat43_t *world_matrix;
 	// The instance, when it isn't a plain mesh (#1156): the slave's always, and culled by its own call. Or NULL.
 	const render_mesh_instance_t *call;
-} _tail[POSTED_TAIL];
-static uint32_t _claim;
-static uint32_t _published;
-// What the master took of them: their records, and whether it has to draw one with its own path.
-static split_face_t _posted_records[CONFIG_MIC3D_POSTED_RECORDS_COUNT];
-static struct {
-	uint16_t first;
-	uint16_t count;
-	bool redo;
-} _taken[POSTED_TAIL];
+} batch_tail_t;
+
+// The program's memory for the meshes the master takes (render_meshes_memory_set), from a 16-byte boundary in it: the
+// master's own points and job, the list's last instances, what the master took of them, and the records.
+typedef struct posted_memory {
+	screen_point_t screen_points[BATCH_POINTS_MAX] __aligned(16);
+	depth_value_t depth_values[BATCH_POINTS_MAX] __aligned(16);
+	rgb1555_t colors[BATCH_POINTS_MAX] __aligned(16);
+	slave_job_t job __aligned(16);
+	batch_tail_t tail[POSTED_TAIL];
+	batch_taken_t taken[POSTED_TAIL];
+	split_face_t records[];
+} posted_memory_t;
+
+static_assert(sizeof(split_face_t) == RENDER_MESHES_RECORD_SIZE);
+// The 15 bytes are what getting to a boundary may cost
+static_assert((offsetof(posted_memory_t, records) + 15) <= RENDER_MESHES_MEMORY_FIXED);
+
+// NULL when the program gives no memory.
+static posted_memory_t *_memory;
+static uint32_t _records_count;
 
 // The slave's own points and job, and its copies of the matrices.
 static screen_point_t _screen_points[BATCH_POINTS_MAX] __aligned(16);
@@ -229,6 +256,26 @@ render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count)
 }
 
 void
+render_meshes_memory_set(void *memory, uint32_t size)
+{
+	POSTED_CHECK();
+
+	_memory = NULL;
+	_records_count = 0;
+
+	if ((memory == NULL) || (size < RENDER_MESHES_MEMORY_SIZE(1))) {
+		return;
+	}
+
+	posted_memory_t * const posted = (posted_memory_t *)(((uintptr_t)memory + 15) & ~(uintptr_t)15);
+	const uint32_t count = (size - RENDER_MESHES_MEMORY_FIXED) / sizeof(split_face_t);
+
+	_memory = posted;
+	// A mesh's records are found by 16-bit numbers
+	_records_count = (count < UINT16_MAX) ? count : UINT16_MAX;
+}
+
+void
 render_meshes_post(const render_mesh_instance_t *instances, uint32_t count)
 {
 	POSTED_CHECK();
@@ -277,8 +324,9 @@ render_meshes_wait(void)
 	uint32_t total = 0;
 	uint32_t first = 0;
 
-	// What draws a face in pieces is the master's own path's, which the slave has
-	if (__render_batch_modes_ok()) {
+	// Without the program's memory nothing is taken. What draws a face in pieces is the master's own path's, which
+	// the slave has
+	if ((_memory != NULL) && __render_batch_modes_ok()) {
 		first = _tail_take(&total);
 	}
 
@@ -290,10 +338,12 @@ render_meshes_wait(void)
 
 	// The master's meshes after the slave's, in the list's order
 	for (uint32_t i = first; i < total; i++) {
-		if (_taken[i].redo) {
-			__render_batch_mesh_draw(_tail[i].mesh, _tail[i].world_matrix);
+		const batch_taken_t * const taken = &_memory->taken[i];
+
+		if (taken->redo) {
+			__render_batch_mesh_draw(_memory->tail[i].mesh, _memory->tail[i].world_matrix);
 		} else {
-			__faces_records_join(NULL, NULL, &_posted_records[_taken[i].first], _taken[i].count);
+			__faces_records_join(NULL, NULL, &_memory->records[taken->first], taken->count);
 		}
 	}
 }
@@ -328,18 +378,21 @@ _tail_take(uint32_t *total)
 	// The list's entries, the records, the job and the pipeline: the slave wrote some of them last
 	cpu_cache_purge();
 
+	posted_memory_t * const memory = _memory;
+	slave_job_t * const job = &memory->job;
+
 	while ((claim & CLAIM_NEXT_MASK) < (claim >> CLAIM_END_SHIFT)) {
 		const uint32_t i = (claim >> CLAIM_END_SHIFT) - 1;
 
-		if (_tail[i].call != NULL) {
+		if (memory->tail[i].call != NULL) {
 			break;
 		}
 
-		const mesh_t * const mesh = _tail[i].mesh;
+		const mesh_t * const mesh = memory->tail[i].mesh;
 		const uint32_t room = mesh->polygons_count + POSTED_SLACK;
 
 		// One that doesn't fit is the slave's, and so are those before it: the master's are the list's last
-		if ((mesh->points_count > BATCH_POINTS_MAX) || (room > (CONFIG_MIC3D_POSTED_RECORDS_COUNT - used))) {
+		if ((mesh->points_count > BATCH_POINTS_MAX) || (room > (_records_count - used))) {
 			break;
 		}
 
@@ -350,22 +403,22 @@ _tail_take(uint32_t *total)
 		}
 
 		if (!begun) {
-			_mesh_job.points.screen_points = _screen_points;
-			_mesh_job.points.depth_values = _depth_values;
-			_mesh_job.points.colors = _colors;
-			__render_batch_slave_begin(&_mesh_job);
+			job->points.screen_points = memory->screen_points;
+			job->points.depth_values = memory->depth_values;
+			job->points.colors = memory->colors;
+			__render_batch_slave_begin(job);
 			begun = true;
 		}
 
-		_mesh_job.faces_first = 0;
-		_mesh_job.faces_count = mesh->polygons_count;
+		job->faces_first = 0;
+		job->faces_count = mesh->polygons_count;
 
-		__render_batch_slave_setup(mesh, _tail[i].world_matrix, &_mesh_job);
+		__render_batch_slave_setup(mesh, memory->tail[i].world_matrix, job);
 
-		__points_xform(&_mesh_job.points);
+		__points_xform(&job->points);
 
-		split_face_t * const records = &_posted_records[used];
-		const uint32_t count = __faces_split_xform(&_mesh_job, __slave_pipeline_get(), records, room);
+		split_face_t * const records = &memory->records[used];
+		const uint32_t count = __faces_split_xform(job, __slave_pipeline_get(), records, room);
 
 		uint32_t redo = 0;
 
@@ -373,9 +426,9 @@ _tail_take(uint32_t *total)
 			redo |= records[r].flags & SPLIT_FACE_DEFER;
 		}
 
-		_taken[i].first = (uint16_t)used;
-		_taken[i].count = (uint16_t)count;
-		_taken[i].redo = (redo != 0);
+		memory->taken[i].first = (uint16_t)used;
+		memory->taken[i].count = (uint16_t)count;
+		memory->taken[i].redo = (redo != 0);
 
 		used += count;
 		first = i;
@@ -499,13 +552,15 @@ _list_run(void *arg)
 
 	const render_mesh_instance_t * const instances = _list.instances;
 	const uint32_t count = _list.count;
-	const uint32_t head = (count > POSTED_TAIL) ? (count - POSTED_TAIL) : 0;
+	// With no memory for the master there is no tail: the slave draws the whole list
+	posted_memory_t * const memory = _memory;
+	const uint32_t head = (memory == NULL) ? count : ((count > POSTED_TAIL) ? (count - POSTED_TAIL) : 0);
 	uint32_t tail = 0;
 
 	// The last meshes are culled first, so the master has them to take from the start
 	for (uint32_t i = head; i < count; i++) {
 		if (!_instance_plain(&instances[i])) {
-			_tail[tail].call = &instances[i];
+			memory->tail[tail].call = &instances[i];
 			tail++;
 
 			continue;
@@ -515,9 +570,9 @@ _list_run(void *arg)
 		assert(instances[i].world_matrix != NULL);
 
 		if (__cull_mesh_seen(instances[i].mesh, instances[i].world_matrix)) {
-			_tail[tail].mesh = instances[i].mesh;
-			_tail[tail].world_matrix = instances[i].world_matrix;
-			_tail[tail].call = NULL;
+			memory->tail[tail].mesh = instances[i].mesh;
+			memory->tail[tail].world_matrix = instances[i].world_matrix;
+			memory->tail[tail].call = NULL;
 			tail++;
 		}
 	}
@@ -532,10 +587,10 @@ _list_run(void *arg)
 	uint32_t i;
 
 	while (_slave_take(&i)) {
-		if (_tail[i].call != NULL) {
-			_list_draw(_tail[i].call, 1);
+		if (memory->tail[i].call != NULL) {
+			_list_draw(memory->tail[i].call, 1);
 		} else {
-			__render_batch_mesh_draw(_tail[i].mesh, _tail[i].world_matrix);
+			__render_batch_mesh_draw(memory->tail[i].mesh, memory->tail[i].world_matrix);
 		}
 	}
 
