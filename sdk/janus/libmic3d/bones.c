@@ -1,8 +1,9 @@
 /**
  *    Name:         bones.c
  *    Description:  A model of bones turned as it is drawn, alone, as VDP1 commands in the program's memory (#1162): what
- *                  mic3d/bones.h states of the turns, the poses and a model's build; bones_scene.c has the scene
- *    Version:      0.1.0
+ *                  mic3d/bones.h states of the turns, the poses, a model's build and a loose quad's or sprite's (#1190);
+ *                  bones_scene.c has the scene
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -25,6 +26,9 @@
 #define DEPTH_STEPS		128
 // The point's three numbers and one to spare, at a room's start.
 #define POINT_BYTES		16
+#define CORNERS			4
+// What a turn of 2.14 goes up by, over a point's POINT_UP, for a row's high word to be the sum in 1/16 of a dot.
+#define ROW_UP			(32 - POINT_UP - (TURN_SHIFT + FINER))
 
 // A room's parts, in this order: the point, the bones, the dots, the chains, a second set of them, and what each face has.
 typedef struct sorting {
@@ -76,7 +80,7 @@ __bones_turn(bones_bone_t *bones, const bones_camera_t *camera, const bones_pose
 	int32_t turned[3][3], place[3], lit[3];
 	bones_turn_t turn;
 	// So that a product's high word is the sum shifted down as it has to be: the rest of the 32 goes in the point
-	const uint32_t up = 32 - POINT_UP - (TURN_SHIFT + FINER - (pose->wide ? BONES_WIDE_SHIFT : 0));
+	const uint32_t up = ROW_UP + (pose->wide ? BONES_WIDE_SHIFT : 0);
 
 	bones_turn_multiply(&turn, &camera->turn, &pose->turn);
 	bones_camera_place_get(place, camera, pose->x, pose->y, pose->z);
@@ -133,12 +137,18 @@ _across_clamp(int32_t v)
 	return (v > most) ? most : (v < -most) ? -most : v;
 }
 
-// The same as (across * ratio) >> RATIO_SHIFT, which on an SH-2 is a call to shift: 8 places up, and the high word of its
-// product with a ratio that is the rest of them up.
-static inline int32_t __always_inline
-_perspective_get(int32_t across, int32_t ratio)
+// What a place's distance divides, for _ratio_get.
+static inline uint32_t __always_inline
+_focal_get(const bones_camera_t *camera)
 {
-	return ((int64_t)(across << 8) * ratio) >> 32;
+	return (uint32_t)camera->focal << (RATIO_SHIFT + DOT_SHIFT);
+}
+
+// _perspective_get's ratio, once the division of _focal_get by the distance has been set.
+static inline int32_t __always_inline
+_ratio_get(void)
+{
+	return cpu_divu_quotient_get() << (32 - 8 - RATIO_SHIFT);
 }
 
 // A point nearer than the near side: as if it was there, and in a scene its place in behind. Not inline, as few are.
@@ -159,7 +169,7 @@ __attribute__((noinline)) bool
 __bones_points_turn(const turning_t *t, const bones_camera_t *camera, const bones_mesh_t *mesh, const bones_part_t *part,
     behind_t *behind)
 {
-	const uint32_t focal = (uint32_t)camera->focal << (RATIO_SHIFT + DOT_SHIFT);
+	const uint32_t focal = _focal_get(camera);
 	const int32_t near = camera->near << DOT_SHIFT;
 	const int32_t near_ratio = (focal / near) << (32 - 8 - RATIO_SHIFT);
 	const int16_t *p = mesh->points;
@@ -203,7 +213,7 @@ __bones_points_turn(const turning_t *t, const bones_camera_t *camera, const bone
 
 			const int32_t across = mac_row_high(&row, point) + tx;
 			const int32_t down = mac_row_high(&row, point) + ty;
-			const int32_t ratio = cpu_divu_quotient_get() << (32 - 8 - RATIO_SHIFT);
+			const int32_t ratio = _ratio_get();
 
 			d->x = _dot_clamp(_perspective_get(across, ratio));
 			d->y = _dot_clamp(_perspective_get(down, ratio));
@@ -491,6 +501,139 @@ bones_model_linked_build(const bones_room_t *room, vdp1_cmdt_t *cmdts, const bon
 
 	list->last = (last < 0) ? 0 : last;
 	list->count = count;
+}
+
+// Four corners as the eye sees them, x, y and z in 1/16 of a dot, to a command's eight coordinates, by the models'
+// projection. False, with the command as it was, for what a loose one is left out for.
+static bool
+_corners_put(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, int32_t eye[CORNERS][3], int32_t *far)
+{
+	const uint32_t focal = _focal_get(camera);
+	const int32_t near = camera->near << DOT_SHIFT;
+	int32_t depth = 0, before = 0, ratio = 0;
+	dot_t dots[CORNERS];
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		const int32_t z = eye[i][2];
+
+		if (z < near) {
+			return false;
+		}
+
+		// What looks at the eye has its four as far: one division
+		if (z != before) {
+			cpu_divu_32_32_set(focal, z);
+			ratio = _ratio_get();
+			before = z;
+		}
+
+		const int32_t x = _perspective_get(eye[i][0], ratio), y = _perspective_get(eye[i][1], ratio);
+
+		// A model's point is taken to the limit. A sprite would show another picture: it is left out
+		if ((_dot_clamp(x) != x) || (_dot_clamp(y) != y)) {
+			return false;
+		}
+
+		dots[i] = (dot_t){ .x = x, .y = y, .z = z };
+		depth += z;
+	}
+
+	if (_is_face_out(camera, &dots[0], &dots[1], &dots[2], &dots[3])) {
+		return false;
+	}
+
+	// CMDXA to CMDYD, as _chains_put writes them
+	pair_t * const to = (pair_t *)cmdt;
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		to[3 + i] = _corner_get(&dots[i], camera->centre_x, camera->centre_y);
+	}
+
+	if (far != NULL) {
+		*far = depth / CORNERS;
+	}
+
+	return true;
+}
+
+__attribute__((noinline)) bool
+bones_quad_build(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, const int32_t corners[CORNERS][3], int32_t *far)
+{
+	int32_t eye[CORNERS][3];
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		bones_camera_place_get(eye[i], camera, corners[i][0], corners[i][1], corners[i][2]);
+	}
+
+	return _corners_put(cmdt, camera, eye, far);
+}
+
+// A row's length, 2.14, rounded down: a bit of its square root at a time. Three squares of 16 bits fit 32.
+static int32_t
+_length_get(const int16_t *row)
+{
+	uint32_t square = (uint32_t)(row[0] * row[0]) + (uint32_t)(row[1] * row[1]) + (uint32_t)(row[2] * row[2]);
+	uint32_t root = 0;
+
+	for (uint32_t bit = 1UL << 30; bit != 0; bit >>= 2) {
+		if (square >= (root + bit)) {
+			square -= root + bit;
+			root = (root >> 1) + bit;
+		} else {
+			root >>= 1;
+		}
+	}
+
+	return root;
+}
+
+__attribute__((noinline)) bool
+bones_sprite_build(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, const int32_t place[3], const bones_turn_t *turn,
+    const bones_box_t *box, int32_t *far)
+{
+	const int32_t across[CORNERS] = { box->left, box->right, box->right, box->left };
+	const int32_t down[CORNERS] = { box->top, box->top, box->bottom, box->bottom };
+	// The eye's three rows, by the box's x and y: a bone's turn, with the two bits less that a model's loses (__bones_turn)
+	int32_t rows[3][3] = { { 0 } };
+	int32_t middle[3], eye[CORNERS][3];
+
+	bones_camera_place_get(middle, camera, place[0], place[1], place[2]);
+
+	if (turn != NULL) {
+		bones_turn_t seen;
+
+		bones_turn_multiply(&seen, &camera->turn, turn);
+
+		for (uint32_t r = 0; r < 3; r++) {
+			rows[r][0] = (seen.m[r][0] & ~3) << ROW_UP;
+			rows[r][1] = (seen.m[r][1] & ~3) << ROW_UP;
+		}
+	} else {
+		// Along the eye's x and y, as much longer or shorter as the camera's rows are
+		rows[0][0] = (_length_get(camera->turn.m[0]) & ~3) << ROW_UP;
+		rows[1][1] = (_length_get(camera->turn.m[1]) & ~3) << ROW_UP;
+	}
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		const int32_t point[3] = { across[i] << POINT_UP, down[i] << POINT_UP, 0 };
+		const int32_t *row = rows[0];
+
+		for (uint32_t r = 0; r < 3; r++) {
+			eye[i][r] = middle[r] + mac_row_high(&row, point);
+		}
+	}
+
+	if (!_corners_put(cmdt, camera, eye, far)) {
+		return false;
+	}
+
+	// Two corners say a rectangle that is the right way round, which the VDP1 draws quicker (ST-013-R3, 7.5, p.121)
+	const bool upright = (cmdt->cmd_ya == cmdt->cmd_yb) && (cmdt->cmd_yc == cmdt->cmd_yd) && (cmdt->cmd_xa == cmdt->cmd_xd) &&
+	    (cmdt->cmd_xb == cmdt->cmd_xc) && (cmdt->cmd_xc >= cmdt->cmd_xa) && (cmdt->cmd_yc >= cmdt->cmd_ya);
+
+	cmdt->cmd_ctrl = (cmdt->cmd_ctrl & CTRL_KEPT) | (upright ? CTRL_SCALED : CTRL_DISTORTED);
+
+	return true;
 }
 
 void

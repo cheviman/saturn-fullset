@@ -2,8 +2,9 @@
  *    Name:         bones.h
  *    Description:  A model of bones turned as it is drawn, lit in shades of its palettes, as VDP1 commands in the
  *                  program's memory (#1162): alone, in a row by depth or linked by it, on either SH-2; or many of them
- *                  with loose commands in one order of depth, a scene that both SH-2s make
- *    Version:      0.1.0
+ *                  with loose commands in one order of depth, a scene that both SH-2s make. A loose quad or sprite placed
+ *                  by the models' camera and arithmetic (#1190)
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -31,6 +32,10 @@
  *    - alone, 206,400 in a row, 453 a face of the mesh, and 198,300 linked, 435 a face;
  *    - a scene of three of them and a ground, 1,432 faces and 639 commands: 579,600 with one CPU, 405 a face, and 380,500
  *      with both.
+ *
+ *    A loose quad or sprite: //? its SH-2 cycles aren't measured, on chevoz or a console. A corner is a place from the eye
+ *    (bones_camera_place_get's products for a quad's, three rows of MAC.L for a sprite's), one division of the DIVU for
+ *    each that isn't as far as the one before (39 cycles, SH7604 hardware manual 10.3, p.292), and two products.
  */
 
 /**
@@ -110,7 +115,8 @@ typedef struct bones_camera {
 	/** What is nearer than this isn't drawn, or is cut in a scene: at least a sixteenth of focal. */
 	int16_t near;
 	/// How far from the centre a face is still seen, in dots, to each side: 160 for a screen of 320 looked at in its middle.
-	/// A scene leaves out a face wholly past it; at most BONES_DOTS_MAX. A model alone doesn't read it.
+	/// A scene leaves out a face wholly past it; at most BONES_DOTS_MAX. A model alone doesn't read it; a loose quad or
+	/// sprite does.
 	int16_t half_width;
 	/** The same up and down. */
 	int16_t half_height;
@@ -286,6 +292,19 @@ typedef struct bones_room {
 /// The bytes of the room a model of that many bones, points and faces is put in a row in (bones_model_build).
 #define BONES_ROOM_SIZE(bones, points, faces)							\
 	(BONES_LINKED_ROOM_SIZE(bones, points) + ((faces) * 2 * sizeof(int16_t)))
+
+/// A loose sprite's rectangle: how far its sides are from its place, along its own x and y, in 24.8 as a place is. A size
+/// of the program's is in these numbers already; with left past right, or top past bottom, the picture is mirrored.
+typedef struct bones_box {
+	/** Where its x begins, the side of CMDXA. */
+	int32_t left;
+	/** Where its y begins, the side of CMDYA. */
+	int32_t top;
+	/** Where its x ends. */
+	int32_t right;
+	/** Where its y ends. */
+	int32_t bottom;
+} bones_box_t;
 
 /// A model's commands in no order, for the VDP1 to go by their links.
 typedef struct bones_list {
@@ -841,6 +860,122 @@ extern const bones_camera_t *bones_scene_camera_set(bones_scene_work_t *work, co
  * @endcode
  */
 extern bool bones_scene_cmdt_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, int32_t far);
+
+/**
+ * Puts four points of the world in a command's CMDXA to CMDYD, as the corners of a model's face at the same places: a
+ * polygon, a distorted sprite or lines, as the program made the command. Nothing else of it is written. Its side isn't
+ * looked at: what is seen from behind is kept.
+ *
+ * It is left out if a corner is nearer than the camera's near side or past BONES_DOTS_MAX from its centre, or if the four
+ * are past one side of its half_width and half_height. The points are within 8,192 dots of the eye on each axis. It uses
+ * the division unit of its CPU: either SH-2, an item's function too, not an interrupt handler (cpu/divu.h).
+ *
+ * @param cmdt The command, on a longword's address; as it was if false.
+ * @param camera The camera.
+ * @param corners A, B, C and D: each one's x, y and z, 24.8.
+ * @param far Unless it is NULL, how far it is, the mean of its corners, in 1/16 of a dot: bones_scene_cmdt_add()'s.
+ * @return false if it isn't seen.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern const bones_camera_t camera; // the program's own
+ * extern vdp1_cmdt_t flag; // a polygon, with its mode and colour
+ * const int32_t corners[4][3] = {
+ * 	{ 0, 0, 300 << 8 }, { 40 << 8, 0, 310 << 8 }, { 40 << 8, 24 << 8, 310 << 8 }, { 0, 24 << 8, 300 << 8 }
+ * };
+ * int32_t far;
+ * if (bones_quad_build(&flag, &camera, corners, &far)) {
+ * 	// flag is placed: it goes where far says
+ * }
+ * @endcode
+ */
+extern bool bones_quad_build(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, const int32_t corners[4][3], int32_t *far);
+
+/**
+ * Places a rectangle around a place: the command's CMDXA to CMDYD, from (left, top) to the right, down and back, and in
+ * CMDCTRL a scaled sprite when they are an upright rectangle, or else a distorted one. CMDCTRL's flips, jump and end bits
+ * stay, its zoom point is 0, and nothing else of the command is written. Turned, its corners are those of a model's face
+ * of the same points and turn.
+ *
+ * What is left out, and what it uses, as bones_quad_build()'s.
+ *
+ * @param cmdt The command, on a longword's address, with its mode, colour, character and size; as it was if false.
+ * @param camera The camera.
+ * @param place Its x, y and z, 24.8.
+ * @param turn Its turn in the world; NULL for one that faces the camera, along the eye's x and y, as wide and high as the
+ * camera's rows make it.
+ * @param box Its sides from its place.
+ * @param far As bones_quad_build()'s.
+ * @return false if it isn't seen.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern const bones_camera_t camera; // the program's own
+ * extern vdp1_cmdt_t ring; // a sprite of 16 by 16, with its mode, colour, character and size
+ * static const bones_box_t box = { -(8 << 8), -(8 << 8), 7 << 8, 7 << 8 };
+ * const int32_t place[3] = { 40 << 8, 0, 300 << 8 };
+ * int32_t far;
+ * if (bones_sprite_build(&ring, &camera, place, NULL, &box, &far)) {
+ * 	// ring is placed: it goes where far says
+ * }
+ * @endcode
+ */
+extern bool bones_sprite_build(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, const int32_t place[3],
+    const bones_turn_t *turn, const bones_box_t *box, int32_t *far);
+
+/**
+ * As bones_quad_build, into a scene, by the worker's camera and at the depth of a model's face there: the command is
+ * copied, and placed.
+ *
+ * @param work The worker's side.
+ * @param cmdt The command, with CMDCTRL's bits 15 to 12 at 0; it isn't changed.
+ * @param corners As bones_quad_build()'s.
+ * @return false if it isn't seen or there is no room for it.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern const vdp1_cmdt_t flag; // the program's own
+ * typedef struct { int32_t corners[4][3]; } flag_t;
+ * static void flag_item(bones_scene_work_t *work, const void *what, uint32_t index __unused)
+ * {
+ * 	const flag_t * const at = what;
+ * 	(void)bones_scene_quad_add(work, &flag, at->corners);
+ * }
+ * @endcode
+ */
+extern bool bones_scene_quad_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const int32_t corners[4][3]);
+
+/**
+ * As bones_sprite_build, into a scene, by the worker's camera and at the depth of a model's face there: the command is
+ * copied, and placed.
+ *
+ * @param work The worker's side.
+ * @param cmdt The command, with CMDCTRL's bits 15 to 12 at 0; it isn't changed.
+ * @param place As bones_sprite_build()'s.
+ * @param turn As bones_sprite_build()'s.
+ * @param box As bones_sprite_build()'s.
+ * @return false if it isn't seen or there is no room for it.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern const vdp1_cmdt_t spark; // the program's own
+ * static const bones_box_t box = { -(4 << 8), -(4 << 8), 3 << 8, 3 << 8 };
+ * typedef struct { int32_t place[3]; } spark_t;
+ * static void sparks_item(bones_scene_work_t *work, const void *what, uint32_t count)
+ * {
+ * 	const spark_t * const sparks = what;
+ * 	for (uint32_t i = 0; i < count; i++) {
+ * 		(void)bones_scene_sprite_add(work, &spark, sparks[i].place, NULL, &box);
+ * 	}
+ * }
+ * @endcode
+ */
+extern bool bones_scene_sprite_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const int32_t place[3],
+    const bones_turn_t *turn, const bones_box_t *box);
 
 /**
  * Links a scene's commands, from the furthest to the nearest, once both workers have ended and neither's writes are missing

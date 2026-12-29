@@ -3,7 +3,7 @@
  *    Description:  A scene of models of bones and loose commands in one order of depth, made by both SH-2s (#1162): what
  *                  mic3d/bones.h states of it. bones.c turns the bones and the points, and bones_faces.sx has the loop of the
  *                  faces for the SH-2
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -238,20 +238,6 @@ _command_chain(bones_scene_work_t *work, vdp1_cmdt_t *cmdt, int32_t depth)
 	cmdt->reserved = work->number;
 	*chain = work->count;
 	work->count++;
-}
-
-// All its points past one side of the screen, in one of its two directions: a sign that the four sums share.
-static inline bool
-_is_out(int32_t a, int32_t b, int32_t c, int32_t d, int32_t half)
-{
-	return (((a + half) & (b + half) & (c + half) & (d + half)) | ((half - a) & (half - b) & (half - c) & (half - d))) < 0;
-}
-
-static inline bool
-_is_face_out(const bones_camera_t *camera, const dot_t *a, const dot_t *b, const dot_t *c, const dot_t *d)
-{
-	return (_is_out(a->x, b->x, c->x, d->x, camera->half_width << DOT_SHIFT) ||
-	    _is_out(a->y, b->y, c->y, d->y, camera->half_height << DOT_SHIFT));
 }
 
 static inline void
@@ -820,6 +806,52 @@ bones_scene_cmdt_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, int32_t 
 
 	work->cmdts[work->count] = *cmdt;
 	_command_chain(work, &work->cmdts[work->count], far * 4);
+
+	return true;
+}
+
+// A loose one is built where it stays: its far, a mean of its four corners, times four is a face's sum of them.
+bool
+bones_scene_quad_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const int32_t corners[4][3])
+{
+	int32_t far;
+
+	if (work->count >= work->most) {
+		return false;
+	}
+
+	vdp1_cmdt_t * const to = &work->cmdts[work->count];
+
+	*to = *cmdt;
+
+	if (!bones_quad_build(to, work->camera, corners, &far)) {
+		return false;
+	}
+
+	_command_chain(work, to, far * 4);
+
+	return true;
+}
+
+bool
+bones_scene_sprite_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const int32_t place[3], const bones_turn_t *turn,
+    const bones_box_t *box)
+{
+	int32_t far;
+
+	if (work->count >= work->most) {
+		return false;
+	}
+
+	vdp1_cmdt_t * const to = &work->cmdts[work->count];
+
+	*to = *cmdt;
+
+	if (!bones_sprite_build(to, work->camera, place, turn, box, &far)) {
+		return false;
+	}
+
+	_command_chain(work, to, far * 4);
 
 	return true;
 }

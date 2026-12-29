@@ -1,7 +1,7 @@
 /**
  *    Name:         bones_internal.h
  *    Description:  What bones.c, bones_scene.c and bones_faces.sx share of a model of bones (#1162)
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -34,10 +34,14 @@
 
 // CMDCTRL and CMDPMOD (ST-013-R3, 6.2 and 6.3): a command, its jump to CMDLINK, and end codes off. A polygon has no
 // character, so its transparent dots are drawn; of a texture, colour 0 is no dot.
+#define CTRL_SCALED		0x0001
 #define CTRL_DISTORTED		0x0002
 #define CTRL_POLYGON		0x0004
 #define CTRL_JUMP		0x1000
 #define CTRL_SKIP		0x5000
+// What a loose sprite keeps of the program's CMDCTRL: END, the jump and the flips. Not the zoom point, at 0 for a
+// scaled sprite given by two corners (ST-013-R3, 7.5, p.120).
+#define CTRL_KEPT		0xF030
 #define PMOD_POLYGON		0x00C0
 #define PMOD_TEXTURE		0x0080
 // CMDLINK counts 8 bytes, and a command table is 4 of them.
@@ -87,6 +91,28 @@ static inline int32_t __always_inline
 _dot_clamp(int32_t v)
 {
 	return ((uint32_t)(v + DOT_MOST) <= (2 * DOT_MOST)) ? v : (v < 0) ? -DOT_MOST : DOT_MOST;
+}
+
+// The same as (across * ratio) >> RATIO_SHIFT, which on an SH-2 is a call to shift: 8 places up, and the high word of its
+// product with a ratio that is the rest of them up.
+static inline int32_t __always_inline
+_perspective_get(int32_t across, int32_t ratio)
+{
+	return ((int64_t)(across << 8) * ratio) >> 32;
+}
+
+// All its points past one side of the screen, in one of its two directions: a sign that the four sums share.
+static inline bool
+_is_out(int32_t a, int32_t b, int32_t c, int32_t d, int32_t half)
+{
+	return (((a + half) & (b + half) & (c + half) & (d + half)) | ((half - a) & (half - b) & (half - c) & (half - d))) < 0;
+}
+
+static inline bool
+_is_face_out(const bones_camera_t *camera, const dot_t *a, const dot_t *b, const dot_t *c, const dot_t *d)
+{
+	return (_is_out(a->x, b->x, c->x, d->x, camera->half_width << DOT_SHIFT) ||
+	    _is_out(a->y, b->y, c->y, d->y, camera->half_height << DOT_SHIFT));
 }
 
 static inline int32_t __always_inline
