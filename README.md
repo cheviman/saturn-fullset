@@ -85,8 +85,9 @@ repository.
 
 ### chevoz, the emulator
 
-[chevoz](https://github.com/cheviman/saturn-chevoz) is how Janus knows that a disc works. It is low-level: it runs
-the real code of every chip and replaces nothing with a shortcut, and it is measured against a console. `janus run`,
+[chevoz](https://github.com/cheviman/saturn-chevoz) is how Janus knows that a disc works. It is low-level: it
+runs the programs of the two SH-2s, the 68000 and the DSPs instruction by instruction, and it is measured against a
+console. `janus run`,
 `janus check`, gdb and the MCP server all use it. It comes inside the package: there is nothing else to install.
 
 It is not the console. Where the two are known to differ is in the
