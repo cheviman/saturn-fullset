@@ -312,6 +312,9 @@ typedef struct codec_qoa_pool_play {
 /// The memory is the program's .bss, high work RAM. A program short of it fills a pool by hand, all of it in low work RAM
 /// (mm/lwram.h), which both SH-2 read:
 /// @code{.c}
+/// #include <string.h>
+/// #include <mm/lwram.h>
+///
 /// codec_qoa_pool_t * const effects = lwram_malloc(sizeof(codec_qoa_pool_t));
 /// memset(effects, 0, sizeof(*effects)); // codec_qoa_pool_init() takes a pool that is all zeros or one it made before
 /// effects->config = (codec_qoa_pool_config_t) {

@@ -299,6 +299,8 @@ bool draw_list_memory_split_init(void *tables_memory, void *sort_memory, uint16_
 ///
 /// ### Example
 /// @code{.c}
+/// extern uint8_t list_memory[32768]; // what draw_list_init was given
+/// extern void level_load(void *memory, size_t size); // the program's own
 /// draw_list_deinit(); // the title is over: its list's memory is the level's now
 /// level_load(list_memory, sizeof(list_memory));
 /// @endcode

@@ -109,7 +109,7 @@ extern int program_exec(const program_exec_t *exec);
 /// @brief What the program that started this one with program_exec() left it.
 /// @details It is the new program's from its start on, constructors included, for as long as it runs. The disc's first
 /// program finds none when the console is turned on, so no program has to tell a message from what memory had.
-/// @param size[out] Its bytes, 0 with none; NULL if it isn't wanted.
+/// @param[out] size Its bytes, 0 with none; NULL if it isn't wanted.
 /// @return The message, 4 bytes aligned, or NULL with none.
 ///
 /// ### Example

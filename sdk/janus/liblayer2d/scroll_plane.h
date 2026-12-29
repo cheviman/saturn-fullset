@@ -309,8 +309,9 @@ typedef struct plane_state {
 	int32_t window_x;
 	/** The map tile at the top-left of the page's window, in the vertical direction. */
 	int32_t window_y;
-	/** The column and row of the map that tile is (window_x mod map_width, window_y mod map_height). */
+	/** The column of the map that tile is: window_x mod map_width. */
 	uint16_t window_map_x;
+	/** The row of the map that tile is: window_y mod map_height. */
 	uint16_t window_map_y;
 	/** The current horizontal scroll position in dots, as a fix16_t. */
 	fix16_t scroll_x;
@@ -438,6 +439,11 @@ extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x
 /// vdp2_sync_wait();
 /// plane_map_update(&layer, VDP2_SCRN_NBG0, 20, 10, 1, 1);
 ///
+/// extern plane_cell_t floor[60 * 88];
+/// extern const uint16_t tile[8]; // the box's tiles, and where it is
+/// extern uint16_t column;
+/// extern uint16_t row;
+/// extern uint8_t light; // the palette lit
 /// // A light on a floor of 88 x 60 cells at 640 x 448: the boxes of 4 x 2 cells whose palette changed.
 /// for (uint32_t i = 0; i < 8; i++) {
 /// 	floor[((row + (i / 4)) * 88) + column + (i % 4)] = PLANE_CELL(tile[i], light, 0);

@@ -108,6 +108,7 @@ whether a console has shown it.
 | [`effects`](../samples/effects/README.md) | sound effects kept as QOA, over music |
 | [`video`](../samples/video/README.md) | a cutscene with its sound |
 | [`files`](../samples/files/README.md) | the files of the disc, in a menu |
+| [`programs`](../samples/programs/README.md) | two programs on a disc that start each other: a menu and a level |
 | [`player_disc`](../samples/player_disc/README.md) | a game made of a ROM: the player makes the disc with their own |
 | **Two consoles, and a PC** | |
 | [`net_echo`](../samples/net_echo/README.md) | sockets between two consoles, over the link cable |

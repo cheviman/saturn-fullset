@@ -433,6 +433,17 @@ extern void render_two_lists_set(bool two_lists);
  * Gouraud tables of light_gst_set (lit faces, faces cut or turned with shading) and the texture copies of
  * render_subdivide_auto_set have no place in a split frame: it stops on an assert with either. Don't mix it with
  * render_end while a list it sent hasn't been called.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t mesh;
+ * extern const fix16_mat43_t world_matrix;
+ *
+ * while (true) { // render_list_call's example has the VBLANK-OUT handler that calls each list
+ * 	render_mesh_xform(&mesh, &world_matrix);
+ * 	render_list_send();
+ * }
+ * @endcode
  */
 extern void render_list_send(void);
 /**
