@@ -18663,6 +18663,8 @@ word for word at no more cycles.
 
 - The drive stops at the lead-out and the engine asked again for ever. `cd_read_start()` refuses it; an unreadable TOC
   refuses nothing. The blocking reads end by their own bound of 900 fields and were left.
+- `cd_block_init()` reads the lead-out, in a program with background reads: a Get TOC inside a frame took `cd_read`'s disc
+  alt a field, 79 for 78.
 - `//?` The console's answer to a play past the lead-out, and a SAROO's lead-out, aren't measured.
 
 ### Of libjanus only gamemath may be in an overlay too (#1172, 29-12-2026)
