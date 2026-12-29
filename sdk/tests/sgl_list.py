@@ -4,9 +4,10 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.27.0
+Version:      0.28.0
 Created:      30-11-2026
-Modified:     29-12-2026 (0.27.0: list_far_calls.txt, list_least_z.txt and list_near_out.txt replayed, #1056),
+Modified:     29-12-2026 (0.28.0: list_near_key.txt replayed, #1056),
+              29-12-2026 (0.27.0: list_far_calls.txt, list_least_z.txt and list_near_out.txt replayed, #1056),
               29-12-2026 (0.26.0: list_dirs.txt's 128 calls replayed in place of the ones made from list_corners.txt
               by sprite.md's sentence, #549),
               29-12-2026 (0.25.0: where each program starts and the other file's scenarios it ran are read from the
@@ -113,9 +114,10 @@ are the key's" gives the key of four such quads and whether each was drawn, and 
 polygon.md gives for slLight and slSetDepthLimit (CMDCOLR, CMDPMOD and CMDGRDA, #386), and with a textured face, whose
 CMDCTRL, CMDSRCA and CMDSIZE "Options in a model" gives as the ATTR's dir and the texture table entry's (#508).
 
-list_far_calls.txt, list_least_z.txt and list_near_out.txt draw each face as its own model (FACE_FILES, #1056): the
+list_far_calls.txt, list_least_z.txt, list_near_out.txt and list_near_key.txt draw each face as its own model (#1056): the
 points far out with each function that projects and each state of slNearClipFlag, the least z at every level and both
-distances, and the corners past the VDP1's range with UseNearClip.
+distances, the corners past the VDP1's range with UseNearClip, and a point nearer than the least z in its face's key
+and side (its own table and loop).
 
 list_turns.txt's cosines and sines and list_sines.txt's sizes are read as the records' program read them (#361, #271):
 one sprite whose corners are at the cosine and the sine from its position, moved by halving to the last position that
@@ -213,7 +215,8 @@ SWEEP_FRAME = 500	# replay.c's
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
 	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads", "list_dirs",
 	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits",
-	"lit_texture", "depth_near", "list_corners_far", "near_clip", "list_far_calls", "list_least_z", "list_near_out")
+	"lit_texture", "depth_near", "list_corners_far", "near_clip", "list_far_calls", "list_least_z", "list_near_out",
+	"list_near_key")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
 # and isn't here fails the run (check_files), and so does one of these that is missing; --drop-not-replayed is the
 # controls' way to take one out, which must fail too. Empty from #526 to round s08 (15-12-2026).
@@ -358,7 +361,8 @@ TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corner
 	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort",
 	"list_light_turned": "list_sort", "lit_texture": "list_sort", "depth_near": "list_sort",
 	"list_corners_far": "list_sort", "near_clip": "list_sort",
-	"list_far_calls": "list_sort", "list_least_z": "list_sort", "list_near_out": "list_sort"}
+	"list_far_calls": "list_sort", "list_least_z": "list_sort", "list_near_out": "list_sort",
+	"list_near_key": "list_sort"}
 TEXTURES_LISTED = r"(\d+) is (\d+) by (\d+)(?: dots)? \((?:CGadr )?([0-9A-F]{4}), (?:HVsize )?([0-9A-F]{4})\)"
 TEXTURES_MAX = 16	# replay_textures' entries: more than any record's table
 
@@ -2295,6 +2299,136 @@ def face_groups_near_out(spec, name):
 	return groups
 
 
+# list_near_key.txt's lines (#1056): 64 quads each; a "cen" or "side" line's go in two frames of FACES_FRAME, a "key"
+# line's in one, its quad and 63 flat ones after it.
+NEAR_KEY_QUADS = 64
+NEAR_KEY_CEN, NEAR_KEY_KEY, NEAR_KEY_SIDE = 0, 1, 2
+
+
+def write_near_key(writer, name):
+	"""list_near_key.txt (polygon.md, "The least z of a point", #1056): a point nearer than a quarter of the near plane
+	in its face's key and side. "cen": how many of the quads, their other points farther each time, have no command.
+	"key": how many of the flat quads after it come before the quad in the list. "side": which of a Single_Plane face's
+	z have a command. What is compared is which faces have one, and the key's place; a table and a loop, since its
+	41472 faces as tables of their own would fill 26 discs."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#") and not line.startswith("##"))
+	where = f"records/{name}.txt's head"
+	need(re.search(r"the first point is \(x, 0, z1\) and the other three \(20, -30\), \(20, 30\) and \(-20, 30\) at zo", head),
+		where, "the quad")
+	need(re.search(r"Dual_Plane, SORT_CEN, x 0, 64 values of zo", head), where, "the cen lines")
+	need(re.search(r"Single_Plane, SORT_MAX, x 10, zo 400, 64 values of z1", head), where, "the side lines")
+	need(re.search(r"Drawn with slPutPolygonS", head), where, "the function")
+	need(re.search(r"slNearClipFlag\(0\) called once", head), where, "the flag")
+	zo, flats, first, second, last = (int(v) for v in need(re.search(r"one such quad, zo (\d+) and No_Option, called first,"
+		r" with (\d+) flat ones after it at z (\d+), (\d+) \.\.\. (\d+)", head), where, "the key lines").groups())
+	step = second - first
+	if flats + 1 != NEAR_KEY_QUADS or first + (flats - 1) * step != last:
+		raise SpecError(f"{where}: the key lines' flat quads aren't {NEAR_KEY_QUADS - 1} from {first} by {step}")
+	sections, entries = [], []
+	cen = re.compile(r"cen (No_Option|UseNearClip) ([0-9A-F]{8}) ([0-9A-F]{8}) ([0-9A-F]{8}): (\d+)")
+	key = re.compile(r"key ([0-9A-F]{8}): (\d+)")
+	side = re.compile(r"side \(([0-9A-F]{8}), 0, ([0-9A-F]{8})\) ([0-9A-F]{8}) ([0-9A-F]{8}): ([01]{64})")
+	for k, line in enumerate(lines):
+		at = f"records/{name}.txt:{k + 1}"
+		if line.startswith("##"):
+			m = need(re.fullmatch(r"## MsScreenDist ([0-9A-F]{8}), level (\d+)", line), at, line)
+			dist = int(m.group(1), 16)
+			if dist not in SCREEN_DISTS:
+				raise SpecError(f"{at}: MsScreenDist {dist:08X} isn't one this script sets")
+			sections.append((dist, int(m.group(2))))
+			continue
+		if line.startswith("#") or not line:
+			continue
+		if not sections:
+			raise SpecError(f"{at}: a line before the first level")
+		e = {"line": k + 1, "section": len(sections) - 1, "near": 0, "z1": 0, "zo": 0, "step": 0, "nx": 0, "nz": 0, "n": 0,
+			"bits": 0}
+		if m := cen.fullmatch(line):
+			e.update(kind=NEAR_KEY_CEN, near=int(m.group(1) == "UseNearClip"), z1=s32(m.group(2)), zo=s32(m.group(3)),
+				step=s32(m.group(4)), n=int(m.group(5)))
+			drawn = [q >= e["n"] for q in range(NEAR_KEY_QUADS)]
+		elif m := key.fullmatch(line):
+			e.update(kind=NEAR_KEY_KEY, z1=s32(m.group(1)), zo=zo * 0x10000, n=int(m.group(2)))
+			drawn = [True] * NEAR_KEY_QUADS
+		elif m := side.fullmatch(line):
+			bits = m.group(5)
+			e.update(kind=NEAR_KEY_SIDE, nx=s32(m.group(1)), nz=s32(m.group(2)), z1=s32(m.group(3)), step=s32(m.group(4)),
+				bits=sum(1 << q for q in range(NEAR_KEY_QUADS) if bits[q] == "1"))
+			drawn = [c == "1" for c in bits]
+		else:
+			raise SpecError(f"{at}: can't be read: {line[:100]}")
+		label = f"line {e['line']}"
+		e["wrong_at"] = drawn.index(True) if any(drawn) else 0
+		e["wrong"] = writer.maybe_wrong(0, label) if any(drawn) else 0
+		entries.append(e)
+		frames = 1 if e["kind"] == NEAR_KEY_KEY else NEAR_KEY_QUADS // FACES_FRAME
+		writer.count.cases += 1
+		writer.count.ends += frames
+		writer.count.commands += NEAR_KEY_QUADS
+		writer.count.words += sum(drawn)
+		writer.count.values += NEAR_KEY_QUADS + (e["kind"] == NEAR_KEY_KEY)
+	if not entries:
+		raise SpecError(f"records/{name}.txt has no line")
+	out = ["typedef struct {", "\tuint16_t line;", "\tuint8_t kind, section, near, wrong_at, wrong;", "\tuint32_t n;",
+		"\tint32_t z1, zo, step, nx, nz;", "\tuint64_t bits;", "} near_key_t;", "", "static const near_key_t near_keys[] = {"]
+	out += [f"\t{{ {e['line']}, {e['kind']}, {e['section']}, {e['near']}, {e['wrong_at']}, {e['wrong']}, {e['n']},"
+		f" {e['z1']}, {e['zo']}, {e['step']}, {e['nx']}, {e['nz']}, 0x{e['bits']:016X}ULL }}," for e in entries]
+	out += ["};", "", "static void", "near_key_section(uint32_t section)", "{", "\treplay_reset();", "\tswitch (section) {"]
+	for k, (dist, level) in enumerate(sections):
+		out += [f"\tcase {k}:"] + [f"\t\t{c}" for c in SCREEN_DISTS[dist]] + [f"\t\tslZdspLevel({level});", "\t\tbreak;"]
+	out += ["\tdefault:", "\t\tbreak;", "\t}", "}", "",
+		"/* Quad q of the line: (x, 0, z1) and three at zo, or a \"key\" line's flat quad q - 1. */",
+		"static void", "near_key_face(replay_face_t *face, const near_key_t *e, uint32_t q)", "{",
+		"\tstatic const int32_t at[4][2] = { { 20, -30 }, { 20, 30 }, { -20, 30 }, { -20, -30 } };",
+		f"\tconst bool flat = (e->kind == {NEAR_KEY_KEY}) && (q != 0);",
+		f"\tconst bool side = e->kind == {NEAR_KEY_SIDE};",
+		f"\tconst int32_t zo = flat ? (({first} + ((int32_t)q - 1) * {step}) << 16) :",
+		f"\t    (e->zo + ((e->kind == {NEAR_KEY_CEN}) ? (int32_t)q * e->step : 0));",
+		f"\tconst bool drawn = (e->kind == {NEAR_KEY_KEY}) || (side ? (((e->bits >> q) & 1) != 0) : (q >= e->n));", "",
+		"\t*face = (replay_face_t){ 0 };",
+		"\tfor (uint32_t c = 0; c < 4; c++) {",
+		"\t\tconst uint32_t other = flat ? c : (c + 3) % 4;", "",
+		"\t\tface->points[c][0] = at[other][0] * 65536;",
+		"\t\tface->points[c][1] = at[other][1] * 65536;",
+		"\t\tface->points[c][2] = zo;", "\t}",
+		"\tif (!flat) {",
+		"\t\tface->points[0][0] = side ? (10 * 65536) : 0;",
+		"\t\tface->points[0][1] = 0;",
+		"\t\tface->points[0][2] = e->z1 + (side ? (int32_t)q * e->step : 0);",
+		f"\t\tif (side) {{", f"\t\t\tface->points[1][2] = face->points[2][2] = face->points[3][2] = {zo} << 16;", "\t\t}", "\t}",
+		"\tface->normal[0] = side ? e->nx : 0;",
+		"\tface->normal[2] = side ? e->nz : -65536;",
+		"\tface->sort = (uint16_t)((side ? (SORT_MAX | REPLAY_SINGLE_PLANE) : SORT_CEN) | (e->near ? UseNearClip : 0));",
+		"\tface->color = (uint16_t)(0x8001 + q);",
+		f"\tface->expected.mask = drawn ? 0x{WORD_COLOR_BIT:04X} : 0;",
+		f"\tface->expected.words[{WORD_COLOR}] = (uint16_t)(face->color ^ ((q == e->wrong_at) ? e->wrong : 0));", "}", "",
+		"static void", "near_key_run(void)", "{",
+		f"\tstatic replay_face_t faces[{NEAR_KEY_QUADS}];",
+		"\tstatic char name[16];",
+		"\tuint32_t section = UINT32_MAX;", "",
+		"\tslNearClipFlag(0);",
+		"\treplay_face_function(REPLAY_POLYGON_S);",
+		"\tfor (uint32_t l = 0; l < sizeof(near_keys) / sizeof(near_keys[0]); l++) {",
+		"\t\tconst near_key_t * const e = &near_keys[l];", "",
+		"\t\tif (e->section != section) {", "\t\t\tsection = e->section;", "\t\t\tnear_key_section(section);", "\t\t}",
+		'\t\t(void)snprintf(name, sizeof(name), "line %u", (unsigned)e->line);',
+		"\t\treplay_case(name);",
+		f"\t\tfor (uint32_t q = 0; q < {NEAR_KEY_QUADS}; q++) {{", "\t\t\tnear_key_face(&faces[q], e, q);", "\t\t}",
+		f"\t\tif (e->kind == {NEAR_KEY_KEY}) {{",
+		f"\t\t\treplay_faces_before(faces, {NEAR_KEY_QUADS}, e->n);",
+		"\t\t} else {",
+		f"\t\t\tfor (uint32_t q = 0; q < {NEAR_KEY_QUADS}; q += {FACES_FRAME}) {{",
+		f"\t\t\t\treplay_faces(&faces[q], {FACES_FRAME}, false, true);",
+		"\t\t\t}", "\t\t}", "\t}",
+		"\t/* slInitSystem's flag, function, level and distance back, for the files after this one. */",
+		"\tslNearClipFlag(1);",
+		"\treplay_face_function(REPLAY_POLYGON);",
+		"\treplay_reset();", "}", ""]
+	writer.top += out
+	writer.body.append("\tnear_key_run();")
+
+
 def face_groups_near_clip(spec, name):
 	"""near_clip.txt (polygon.md, slNearClipFlag, #250, #386): each line a frame, the parts in the order they ran, with
 	slZdspLevel and slNearClipFlag as the part says, "flag n, 40" as another program."""
@@ -2580,6 +2714,8 @@ def write_run(writer, name, only_part=None):
 		write_corners_out(writer, name)
 	elif name == "list_dirs":
 		write_dirs(writer, name)
+	elif name == "list_near_key":
+		write_near_key(writer, name)
 	elif name == "list_corners_turned":
 		write_corners_turned(writer, name)
 	elif name == "list_turned_limits":
@@ -3269,6 +3405,11 @@ BROKEN = (
 		"list_sprites"),
 	# Both direction bits set miss 32 of list_dirs.txt's 128 calls (sprite.md, #386 item 16, #549).
 	# #1056: what polygon.md's three statements of it rest on, each broken on its record.
+	("the least z in a face's key and side", "mic3d/model_draw.c",
+		("		if (z < least_z) {\n			z = least_z;\n		}\n		cpu_divu_fix16_set(distance, z);",
+		"		point->view.z = z;\n"),
+		("		const fix16_t own_z = z;\n\n		if (z < least_z) {\n			z = least_z;\n		}\n		cpu_divu_fix16_set(distance, z);",
+		"		point->view.z = own_z;\n"), "list_near_key"),
 	("slNearClipFlag(0) keeping far points where they are", "polygon.c", "_sgl_bring = (flag != 0);",
 		"_sgl_bring = true; (void)flag;", "list_far_calls"),
 	("the third part of a far point's division kept even", "polygon.c", "		x >>= 2;\n		y >>= 2;\n",

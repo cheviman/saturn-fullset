@@ -3,7 +3,7 @@
  *    Description:  libsgl's VDP1 list against spec/sgl/records/list_*.txt (#18, #271): runs the cases
  *                  sgl_list.py writes, on the PC (SGL_HOST_TEST) or on the Saturn, and prints what differs and
  *                  how much was compared
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      30-11-2026
  *    Modified:     02-12-2026 (0.2.0: slDispSpriteHV's turn through the coordinate limits, #401)
  *                  07-12-2026 (0.2.1: replay_reset puts slInitSystem's screen distance back too, as slPerspective
@@ -16,6 +16,8 @@
  *                  25-12-2026 (0.6.0: replay_faces' faces with an ATTR of their own, replay_face_own_t, #508)
  *                  29-12-2026 (0.7.0: replay_face_function, the faces drawn by slPutPolygonS and slPutPolygonX too,
  *                  #1056)
+ *                  29-12-2026 (0.8.0: 64 faces a frame, a face with Single_Plane, and replay_faces_before, the list's
+ *                  order, #1056)
  *    Author:       Sebastian Toyos
  *
  *    On the PC the list goes to an array, and each frame is the two functions slSynch and the V-blank-out call.
@@ -100,8 +102,9 @@ _vram_at(uint32_t offset)
 }
 #endif
 
-/* replay_faces' frame: no more faces than the records draw in one (sgl_list.py's FACES_FRAME). */
-#define FACES_MAX		32
+/* replay_faces' frame: no more faces than the records draw in one, list_near_key.txt's "key" lines; the rest draw
+ * sgl_list.py's FACES_FRAME. */
+#define FACES_MAX		64
 #define FACE_CORNERS		4
 /* SGL's ATTRIBUTE as the records' heads give it (CMDPMOD 00E8): sprPolygon's bits 30 and 31 in atrb's 6 and 7 and
  * its low bits in dir, SPR_ATTRIBUTE's rule (sl_def_macros.h, interface.json's sentence). */
@@ -517,8 +520,9 @@ _face_draw(uint32_t k)
 	slPutPolygonX(&_face_shaded_models[k], _face_light);
 }
 
-void
-replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one)
+/* count faces drawn, each as its own model, and the frame: how many the records give a command. */
+static uint32_t
+_faces_frame(const replay_face_t *faces, uint32_t count, bool returned_one)
 {
 	uint32_t drawn = 0;
 
@@ -531,7 +535,8 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 			}
 		}
 		_face_polygons[k] = (POLYGON){ { face->normal[X], face->normal[Y], face->normal[Z] }, { 0, 1, 2, 3 } };
-		_face_attributes[k] = (ATTR){ Dual_Plane, (uint8_t)face->sort, 0, FACE_ATRB, face->color, 0, FACE_DIR };
+		_face_attributes[k] = (ATTR){ ((face->sort & REPLAY_SINGLE_PLANE) != 0) ? Single_Plane : Dual_Plane,
+		    (uint8_t)face->sort, 0, FACE_ATRB, face->color, 0, FACE_DIR };
 		if (face->own != NULL) {
 			_face_attributes[k].texno = face->own->texno;
 			_face_attributes[k].atrb = face->own->atrb;
@@ -562,6 +567,37 @@ replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool ret
 	}
 	replay_returns("", false);
 
+	return drawn;
+}
+
+void
+replay_faces_before(const replay_face_t *faces, uint32_t count, uint32_t before)
+{
+	const uint32_t drawn = _faces_frame(faces, count, true);
+
+	_replay.values++;
+
+	const uint16_t color = _word(TABLE_FIRST + before, WORD_COLOR);
+
+	if ((color != faces[0].color) && _diff()) {
+		printf("table %u has color %04X where the record has the first face's, %04X\n", (unsigned)(TABLE_FIRST + before),
+		    color, faces[0].color);
+	}
+	for (uint32_t t = TABLE_FIRST; t < (TABLE_FIRST + count); t++) {
+		for (uint32_t k = 0; k < count; k++) {
+			if (_word(t, WORD_COLOR) == faces[k].color) {
+				_face_command(t, &faces[k]);
+				break;
+			}
+		}
+	}
+	replay_end(TABLE_FIRST + drawn);
+}
+
+void
+replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one)
+{
+	const uint32_t drawn = _faces_frame(faces, count, returned_one);
 	uint32_t next = TABLE_FIRST;
 
 	for (uint32_t k = 0; k < count; k++) {

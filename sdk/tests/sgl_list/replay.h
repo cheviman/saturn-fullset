@@ -118,6 +118,13 @@ typedef struct {
  * With returned_one every slPutPolygon must return 1 (the records' heads say so where they printed it). */
 void replay_faces(const replay_face_t *faces, uint32_t count, bool by_order, bool returned_one);
 
+/* In a face's sort: Single_Plane in place of Dual_Plane. Above ATTR's sort byte. */
+#define REPLAY_SINGLE_PLANE	0x0100
+
+/* One frame of count faces, each drawn and returning 1, where what is compared is the list's order: before commands
+ * come ahead of the first face's, and END follows count commands (list_near_key.txt's "key" lines, #1056). */
+void replay_faces_before(const replay_face_t *faces, uint32_t count, uint32_t before);
+
 /* The function replay_faces draws a face with that isn't flat: slPutPolygon at the start. REPLAY_POLYGON_X draws the
  * quad as an XPDATA with a normal (0, 0, -1) for each vertex and the light (0, 0, 1.0), REPLAY_POLYGON_X_GOURAUD with
  * UseGouraud and CL_Gouraud too and slInitGouraud's table (list_far_calls.txt's head, #1056). slPutPolygonX returns

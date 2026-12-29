@@ -159,9 +159,8 @@ _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gou
  * seven levels and both distances; a half in its place misses 2560 of 3008 corners, an eighth 1120). Points behind the
  * eye too. The points far out are brought closer after it. slDispPolygon's points have no projection to limit.
  * A face's key takes it as this z as well: records/near_clip.txt's quad at z 60 turned 2400H is drawn, its mean past
- * 80 with the two near corners at 20.0 and not with their own. //? polygon.md says the key isn't changed by it, but
- * with the z of the matrix in the key near_clip.txt misses 15 faces; list_least_z.txt's quads use SORT_MAX, where
- * neither shows. */
+ * 80 with the two near corners at 20.0 and not with their own. So does the side test of a Single_Plane face
+ * (records/list_near_key.txt: the key's place among 63 flat quads, and both ways of the normal). */
 #define SGL_LEAST_Z_SHIFT	2
 
 /* After slNearClipFlag(0) a UseNearClip face with a corner outside these, in dots from the projection's origin, isn't
