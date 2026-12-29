@@ -935,6 +935,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **libsgl writes the VDP1's frame buffer change as SGL does** (#1206), by SynchConst, SynchCount, the TV mode and the
+  dynamic frame: a program at 30 or 20 frames a second no longer has a long list cut at every field, and
+  `slDynamicFrame()` works. `vdp_frame` has it as options: `change`, `change_interlaced` and `vdp_frame_change_wait()`.
 - **libmic3d: `render_list_call()` leaves the interrupt mask as it is** (#1209). It asked `vdp1_sync_busy()`, which unmasks,
   so a pending V blank ran its handlers inside the caller's masked part. liblayer2d's list looked the same way.
 - **A background read that never got a sector** (#1207): in a program whose idle starts less than a take before the V blank,

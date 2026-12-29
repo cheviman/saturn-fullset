@@ -333,6 +333,7 @@ def checks(args):
 			needs_bios=True),
 		Check("sgl_synch --rule (#550)", [PY, "sdk/tests/sgl_synch.py", "--rule"]),
 		Check("sgl_synch (#550)", [PY, "sdk/tests/sgl_synch.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("sgl_synch_fbcr (#1206)", [PY, "sdk/tests/sgl_synch_fbcr.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("cd_first_read (#1111)", [PY, "sdk/tests/cd_first_read.py", f"{B}/sdk/tests/cd_first_read"] + emu,
 			needs_bios=True),
 		Check("cd_read_blank (#1207)", [PY, "sdk/tests/cd_read_blank.py", f"{B}/sdk"] + emu, needs_bios=True),
