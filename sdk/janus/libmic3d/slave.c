@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points and then its
  *                  last faces (#871), posted and waited for as a job of Janus's job system (cpu/job.h, #49), and
  *                  the slave's time for its part of a frame.
- *    Version:      0.4.2
+ *    Version:      0.4.3
  *    Created:      27-11-2026
- *    Modified:     29-12-2026 (0.4.2: each copy sets its own DIVU handler on the slave, #1168);
+ *    Modified:     29-12-2026 (0.4.3: only where the program raised the DIVU's level, #1198);
+ *                  29-12-2026 (0.4.2: each copy sets its own DIVU handler on the slave, #1168);
  *                  29-12-2026 (0.4.1: its calls stop while a list is posted, #1140);
  *                  28-12-2026 (0.4.0: what batch.c's job takes from the split's, #1125);
  *                  24-12-2026 (0.3.2: records for faces in pieces, #1014);
@@ -236,10 +237,14 @@ __slave_job_start(void)
 		cpu_perf_init();
 	}
 
-	// Set at every job (#1168): a program can hold two copies of libmic3d (#1155), and the slave has one handler, so
-	// one that is on may be the other copy's, whose flag this one never reads, or lie in a region another overlay
-	// has been loaded over. No division is running here: a job's start is between the slave's jobs.
-	cpu_divu_ovfi_set(_slave_divu_ovfi_handler);
+	// Only where the program raised the slave's DIVU level (#1198): at 0 the handler would never run, and OVFIE
+	// alone would leave an overflowed quotient unsaturated (SH7604 10.3.3, p.293). Then at every job (#1168): a
+	// program can hold two copies of libmic3d (#1155), and the slave has one handler, so one that is on may be the
+	// other copy's, whose flag this one never reads, or lie in a region another overlay has been loaded over. No
+	// division is running here: a job's start is between the slave's jobs.
+	if (cpu_divu_interrupt_priority_get() != 0) {
+		cpu_divu_ovfi_set(_slave_divu_ovfi_handler);
+	}
 }
 
 cpu_perf_t *

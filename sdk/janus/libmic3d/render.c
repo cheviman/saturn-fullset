@@ -514,7 +514,13 @@ __render_init(void)
     fix16_mat43_identity(render->view_matrix);
     fix16_mat43_identity(render->camera_matrix);
 
-    cpu_divu_ovfi_set(_cpu_divu_ovfi_handler);
+    /* Only where the program raised the DIVU's level (#1198): at 0, as a
+     * reset leaves it, the handler would never run, and OVFIE alone would
+     * leave an overflowed quotient unsaturated (SH7604 hardware manual 10.3.3,
+     * p. 293). A handler of the program's stays then */
+    if (cpu_divu_interrupt_priority_get() != 0) {
+        cpu_divu_ovfi_set(_cpu_divu_ovfi_handler);
+    }
 
     render->sort_count = 0;
     render->last_cmdt_count = 0;
