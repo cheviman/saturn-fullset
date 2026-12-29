@@ -128,6 +128,10 @@ the bytes, is some 12% longer.
 effects as samples in work RAM and play them from the same pool, copied and not decoded:
 
 ```c
+#include <janus.h>
+#include <codec/qoa_pool.h>
+
+extern codec_qoa_pool_t effects; // the pool above, with config.pcm8b true
 extern const uint8_t engine_data[]; // 13,000 samples, 8 bits signed
 static const codec_qoa_pool_samples_t engine = CODEC_QOA_POOL_SAMPLES(engine_data, NULL, 13000, true);
 
@@ -137,7 +141,7 @@ engine_play(void)
 	scsp_sound_play_t play = { .loop = true };
 
 	codec_qoa_pool_pitch_get(22050, &play);
-	(void)codec_qoa_pool_play(&effects, 18, &engine, sizeof(engine), &play); // effects.config.pcm8b true
+	(void)codec_qoa_pool_play(&effects, 18, &engine, sizeof(engine), &play);
 }
 ```
 

@@ -18616,7 +18616,9 @@ word for word at no more cycles.
 - The pool's table doesn't grow: a sound whose `frame` is 0, which no QOA sound's is, is one of samples.
 - `copy_bytes` an update, 4,096 by default, on the CPU that calls, and before the decoding's job is looked at: the case is
   a slave that is busy.
-- `//?` Written and read, not compiled nor run.
+- **Measured** on the native (`sdk/tests/qoa_pool.py`, 29-12-2026): the outputs are the samples given, in both sizes. The play
+  that copies a sound's beginning holds the master 6.3 ms in 16 bits and 3.4 in 8, about what decoding one takes it (6.3 and
+  5.2): what is saved is the slave's job, not the master's play. `//?` The console.
 
 ### page_plane's options (#1163, 29-12-2026)
 
