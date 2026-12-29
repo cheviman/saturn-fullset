@@ -13,6 +13,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
+  into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
+  (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1
+  draws it.
 - **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
   with the data shared, so three cars run the same engine loop at three pitches. The driver copies a long sample into its ring
   some five times faster (#1136): on the native three such streams arrive in time at 88.2 kHz each, and not at 176.4. The

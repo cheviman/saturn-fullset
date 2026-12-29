@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.2.4
+ *    Version:      0.3.0
  *    Created:      21-11-2026
- *    Modified:     24-12-2026 (0.2.4: high-speed shrink, #706);
+ *    Modified:     28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
+ *                  24-12-2026 (0.2.4: high-speed shrink, #706);
  *                  18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
@@ -37,6 +38,9 @@
  *
  *    The windows are drawn in the order they were opened, each over the ones before it, whatever their depths:
  *    the VDP1 draws its list in order (§3.2, p. 29) and the list is sorted only inside each window.
+ *
+ *    Tables that are the same frame after frame are kept in VDP1 VRAM instead (#1144, draw_list_kept_t): written
+ *    when they change, and added to each frame's list at a depth at the cost of one table, which calls them.
  */
 
 /**
@@ -318,6 +322,167 @@ bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
  * @endcode
  */
 bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+
+/// The bytes of VDP1 VRAM a kept run of capacity tables takes in places places (1 or 2): each place holds the
+/// run's tables and the one that goes back to the list, 32 bytes each (ST-013-R3 §6, the command table).
+#define DRAW_LIST_KEPT_SIZE(capacity, places)	((uint32_t)(places) * ((uint32_t)(capacity) + 1U) * sizeof(vdp1_cmdt_t))
+
+/// A kept run (#1144): command tables the program writes into its own VDP1 VRAM, with the rules of
+/// draw_list_sprite_add and draw_list_shape_add, and draws in every frame at the cost of one table of the list.
+/// For what is many tables and changes seldom: a window shown a line at a time, a HUD, a frame around the view.
+/// Its fields are draw_list's.
+///
+/// ### How it is drawn
+/// draw_list_kept_add puts one table in the frame's list, sorted by its depth like any other: a skip call (CMDCTRL's
+/// JP 110B) to the run's first table (CMDLINK, its address / 8). The VDP1 doesn't draw that table, draws the run,
+/// and the run's last one, a skip return (JP 111B), sends it back to the table after the caller (ST-013-R3 §6.1, p. 72,
+/// the jump modes, and §6.2, p. 78, CMDLINK). So nothing of the run has to be worked out again when the list is sorted. The
+/// run is drawn in the order it was added (§3.2, p. 29), all of it between what is farther and what is nearer than
+/// its depth, with the clip and local coordinates of the window it was added to: a run may be in two windows, or
+/// twice in one. The VDP1 keeps one return address, so a run is not called from a list that is itself called
+/// (§9, "Return (return, jump return, skip return) is prohibited in command main routines"; draw_list's list is
+/// the main one).
+///
+/// ### Writing it again while the VDP1 may be reading it
+/// The VDP1 reads the run's tables as it draws, so a table written under it is drawn half old and half new. Give
+/// draw_list_kept_init two places (DRAW_LIST_KEPT_SIZE(capacity, 2) bytes) and it writes the one the last list
+/// didn't name, while the VDP1 may still be drawing the other. That place is free once a list naming the newer one
+/// has been submitted and vdp1_sync_wait() has returned for it (in the automatic interval too, where the VDP1 draws
+/// the list again every field, vdp1_sync_cmdt_unread_put's rules). So a program that does
+/// draw_list_submit(); vdp1_sync(); vdp1_sync_wait(); each frame may rewrite a run once a frame, before the frame's
+/// draw_list_kept_add of it. A rewrite after an add that named the run's newer place for the first time, with that
+/// list not yet submitted, stops the program with an assert; one after the submit and before vdp1_sync_wait()
+/// returns isn't seen, and tears.
+///
+/// With one place, the program waits for the VDP1 itself: a run no list has named since a vdp1_sync_wait(), or, in
+/// the variable and fixed intervals (vdp1_sync_interval_set), any time between vdp1_sync_wait() and the next
+/// submit. In the automatic interval, which double-density interlace needs, the VDP1 never rests: use two.
+///
+/// ### Who gives the VRAM
+/// The program: any VDP1 VRAM on a 20H-byte boundary (CMDLINK's low 2 bits are 0, §9) that nothing else writes,
+/// DRAW_LIST_KEPT_SIZE(capacity, places) bytes of it. sprite_vram_alloc(SPRITE_VRAM_CHAR, ...) with its default
+/// 32-byte blocks gives such a place; so does the region vdp1_vram_partitions_get calls remaining.
+///
+/// ### Cost
+/// In the frame's list a kept run is one table, 32 bytes to VDP1 VRAM, whatever it holds; one by one it is a table a
+/// sprite or shape, each made, sorted and sent every frame. Writing the run is a table made and 8 longwords written
+/// to VDP1 VRAM by the CPU for each. The VDP1 draws the same, and fetches two tables more (the call and the return).
+//? The SH-2 cycles of both aren't measured yet: tests/draw_list_kept prints them on the native emulator.
+typedef struct draw_list_kept {
+	/// Where its first place starts.
+	vdp1_vram_t vram;
+	/// The tables a place holds, the return not counted.
+	uint16_t capacity;
+	/// The tables written since the last draw_list_kept_begin.
+	uint16_t count;
+	/// The list serial (draw_list_submit's) in which a list first named the place it names now.
+	uint32_t named_serial;
+	/// 1 or 2.
+	uint8_t places;
+	/// The place last closed by draw_list_kept_end, and the one the last list named.
+	uint8_t written;
+	/** The place the last list named. */
+	uint8_t named;
+	/** Whether draw_list_kept_begin is open. */
+	bool writing;
+} draw_list_kept_t;
+
+/// Makes a kept run in the program's VDP1 VRAM, with nothing in it: added before its first draw_list_kept_end it
+/// draws nothing.
+///
+/// @param kept The run.
+/// @param vram The VDP1 VRAM address of DRAW_LIST_KEPT_SIZE(capacity, places) bytes, on 20H bytes.
+/// @param capacity The most tables the run holds.
+/// @param places 2 to rewrite it while the VDP1 draws it, or 1 when the program waits for the VDP1 itself.
+///
+/// ### Example
+/// @code{.c}
+/// #include <sprite_vram.h>
+///
+/// static draw_list_kept_t window;
+/// void *vram = sprite_vram_alloc(SPRITE_VRAM_CHAR, DRAW_LIST_KEPT_SIZE(704, 2), NULL);
+/// draw_list_kept_init(&window, (vdp1_vram_t)vram, 704, 2);
+/// @endcode
+void draw_list_kept_init(draw_list_kept_t *kept, vdp1_vram_t vram, uint16_t capacity, uint8_t places);
+
+/// Starts writing the run again, from no tables: the place no list still being drawn names (see
+/// draw_list_kept_t). What draw_list_kept_add draws meanwhile is what the last draw_list_kept_end closed.
+///
+/// @param kept The run.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_kept_t window;
+/// extern const draw_list_sprite_t line; // the program's sprite
+/// draw_list_kept_begin(&window);
+/// draw_list_kept_sprite_add(&window, &line);
+/// draw_list_kept_end(&window);
+/// @endcode
+void draw_list_kept_begin(draw_list_kept_t *kept);
+
+/// Writes one sprite after the run's tables, by draw_list_sprite_add's rules; the run has no depths, its tables
+/// are drawn in the order they are added. draw_list_mode_set's mode holds: in DRAW_LIST_MODE_REFUSE a full run or a
+/// vertex outside -1024..1023 adds nothing, returns false and is counted by draw_list_refused_get.
+///
+/// @param kept The run, between draw_list_kept_begin and draw_list_kept_end.
+/// @param sprite The sprite to write.
+/// @return true when the table was written.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_kept_t window;
+/// extern const draw_list_sprite_t line; // the program's sprite
+/// draw_list_kept_begin(&window);
+/// bool written = draw_list_kept_sprite_add(&window, &line);
+/// draw_list_kept_end(&window);
+/// @endcode
+bool draw_list_kept_sprite_add(draw_list_kept_t *kept, const draw_list_sprite_t *sprite);
+
+/// As draw_list_kept_sprite_add, for a shape, by draw_list_shape_add's rules.
+///
+/// @param kept The run, between draw_list_kept_begin and draw_list_kept_end.
+/// @param shape The shape to write.
+/// @return true when the table was written.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_kept_t window;
+/// draw_list_shape_t edge = { .kind = DRAW_LIST_SHAPE_LINE, .color = 0xFFFF, .points = { { 0, 0 }, { 99, 0 } } };
+/// draw_list_kept_begin(&window);
+/// draw_list_kept_shape_add(&window, &edge);
+/// draw_list_kept_end(&window);
+/// @endcode
+bool draw_list_kept_shape_add(draw_list_kept_t *kept, const draw_list_shape_t *shape);
+
+/// Closes the run with the table that goes back to the list: from now on draw_list_kept_add draws what was written.
+///
+/// @param kept The run.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_kept_t window;
+/// draw_list_kept_begin(&window);
+/// draw_list_kept_end(&window); // an empty run
+/// @endcode
+void draw_list_kept_end(draw_list_kept_t *kept);
+
+/// Draws the run in this frame: adds to the window open now the one table that calls it, sorted by depth among the
+/// window's others. The run is drawn whole there, over what is farther and under what is nearer. It takes one of the
+/// list's tables, whatever the run holds.
+///
+/// @param kept The run.
+/// @param depth The depth for sorting, as draw_list_sprite_add's.
+/// @return true when the table was added; false for a depth past the window's far limit, and, in
+/// 	        DRAW_LIST_MODE_REFUSE, for a full list.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_kept_t window;
+/// draw_list_begin(NULL);
+/// draw_list_kept_add(&window, 2); // over depth 3 and more, under 1 and 0
+/// draw_list_submit();
+/// @endcode
+bool draw_list_kept_add(draw_list_kept_t *kept, uint16_t depth);
 
 /// Tables in the list now, the preamble and the windows' tables included.
 ///
