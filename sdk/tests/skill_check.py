@@ -9,9 +9,9 @@ Description:  The template's agent skill (#52), sdk/template/.claude/skills/janu
               And what the skill says of models (#1051) is what the tools take: every option of satasset mesh, word and
               function of the build, key of the costs' file, name of the program and decision of a model (#1049) it names.
               --control checks the check.
-Version:      0.4.0
+Version:      0.5.0
 Created:      17-12-2026
-Modified:     27-12-2026 (0.4.0: the decisions, #1049); 27-12-2026 (0.3.0: reference/models.md's names, #1051); 21-12-2026 (0.2.0: STRUCTURE.md, #921); 17-12-2026
+Modified:     29-12-2026 (0.5.0: the options of satasset bones, which the page names too, #1173); 27-12-2026 (0.4.0: the decisions, #1049); 27-12-2026 (0.3.0: reference/models.md's names, #1051); 21-12-2026 (0.2.0: STRUCTURE.md, #921); 17-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/skill_check.py                       the template's skill, as the repository holds it
@@ -59,6 +59,8 @@ MODELS = Path("reference") / "models.md"
 MODELS_OPTION, MODELS_BUILD, MODELS_KEY, MODELS_PROGRAM = "tools/asset/model.c", "sdk/cmake/*.cmake", "tools/asset/mesh_cost.c", \
 	"sdk/janus/libmic3d/**/*.h"
 MODELS_DECISION = "tools/asset/mesh_decide.c"
+# The page's options are satasset mesh's or bones' (#1173): read with the first
+MODELS_BONES = "tools/asset/bones_mesh.c"
 MODELS_FEWEST = 5
 
 
@@ -127,8 +129,10 @@ def skill_errors(skill):
 
 def models_sources():
 	"""The text of each of the places reference/models.md's names are from."""
-	return {where: "\n".join(p.read_text(encoding="utf-8") for p in sorted(ROOT.glob(where)))
+	sources = {where: "\n".join(p.read_text(encoding="utf-8") for p in sorted(ROOT.glob(where)))
 		for where in (MODELS_OPTION, MODELS_BUILD, MODELS_KEY, MODELS_PROGRAM, MODELS_DECISION)}
+	sources[MODELS_OPTION] += "\n" + (ROOT / MODELS_BONES).read_text(encoding="utf-8")
+	return sources
 
 
 def models_errors(skill, sources):

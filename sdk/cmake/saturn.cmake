@@ -12,9 +12,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.46.0
+# Version:      0.47.0
 # Created:      17-11-2026
-# Modified:     29-12-2026 (0.46.0: the Saturn's buttons, saturn_add_button_art, #1191); 29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     29-12-2026 (0.47.0: FORMAT bones and its words, #1196); 29-12-2026 (0.46.0: the Saturn's buttons, saturn_add_button_art, #1191); 29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -278,9 +278,9 @@
 # stay out. Call it after the library's add_subdirectory, with the targets that compile (not INTERFACE ones).
 #
 #   saturn_add_asset(<name> <source>      # a program saturn_add_disc or saturn_add_program made, and the asset's file
-#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|pcm|font|strings|song|qoa|objects|grid|animation
+#   	FORMAT rgb555|pal4|pal8|tile4|tile8|sprite4|sprite8|sprite16|mesh|bones|pcm|font|strings|song|qoa|objects|grid|animation
 #   	                                  # what satasset turns it into (tools/asset/satasset.c, model.c, pcm.c, po.c,
-#   	                                  # song.c, qoa.c, editor_out.c)
+#   	                                  # song.c, qoa.c, editor_out.c, bones_mesh.c)
 #   	[NAME <symbol>]                   # default: the file's name without its extension
 #   	[CELL 8|16] [NO_FLIP]             # tile4, tile8: the tile's side; equal tiles only, never flipped
 #   	[FRAME <w>x<h>]                   # sprite*: the sheet's frames (default: the whole sheet)
@@ -325,7 +325,7 @@
 #   	                                  # file, triangles paired into quads, or, the default, flat quads of one plane
 #   	                                  # merged too
 #   	[OPTIMIZE_MATERIAL <material> <level>...] # mesh: a material's own level, over OPTIMIZE's
-#   	[WARP <pixels>]                   # mesh: how far two textured triangles may move their picture in one quad, 0.5
+#   	[WARP <pixels>]                   # mesh, bones: how far two textured triangles may move their picture in one quad, 0.5
 #   	[LAMPS <file>]                    # mesh: the light of a list of lamps, with the model's own shadows, in its faces'
 #   	                                  # Gouraud tables (#957; tools/asset/lamps.c says the file); the lamps
 #   	                                  # that name a group change while the program runs (#1010, lamp_group_set)
@@ -335,7 +335,8 @@
 #   	                                  # it takes its place, 1; more changes them nearer
 #   	[FRAMES <file>...]                # mesh: a model animated by its points (#1047): <file> is its first frame and
 #   	                                  # each of these the next, with the same triangles; one that hasn't them fails
-#   	[ANIMATION <name>]                # mesh: the frames from the animation of that name of a glTF, a frame a key
+#   	[ANIMATION <name>]                # mesh: the frames from the animation of that name of a glTF, a frame a key.
+#   	                                  # bones: again for more, those animations alone (default: all of them)
 #   	[ANIMATION_FRAMES <count>]        # mesh: that many of them, evenly from its first key to its last
 #   	[FRAME_BITS 8|16]                 # mesh: the numbers of a frame, 16; 8 is half the bytes, with the points moved by
 #   	                                  # half a 255th of the model's size at most, which the build's output says
@@ -349,12 +350,21 @@
 #   	                                  # VIEW: with more the build fails, and says which frame
 #   	[MAX_MS <ms>]                     # mesh, with VIEW: the most the VDP1, or the master SH-2, may take with a frame,
 #   	                                  # by satasset's estimate
+#   	[SCALE <units>]                   # bones: units of the screen to one of the model's (default 1)
+#   	[RATE <frames>] [STEP <n>]        # bones: the frames of an animation a second (30), one kept in every <n> (1)
+#   	[DARKEST <shade>] [LOST <part>]   # bones: the first shade of the ramps (8); the part of its weight a point may
+#   	                                  # lose by going with one joint before it is counted (0.25)
+#   	[SHAPE_MATERIAL <material> <0-31>...] # bones: a material's faces are that shape (satasset's --shape)
 #   	[RELOAD])                         # a picture's format or font: janus reload can change it while the program runs
 #   	                                  # (#28, docs/pc-link.md): its arrays aren't const, and its header has
 #   	                                  # <symbol>_reload, for pc_link_assets_set()
 #
 # A mesh whose source has a <file>.decisions beside it is converted with what that says of its faces and points (#1049;
 # tools/model/README.md has the format).
+#
+# bones (#1173) takes a glTF 2.0 with a skin and gives the bones_mesh_t of mic3d/bones.h and its tables (the program
+# links mic3d), with the words marked for it above and no other: one of another format is refused by name.
+# tools/asset/bones_mesh.c says the file; the buffers and pictures the glTF names are dependencies too.
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and

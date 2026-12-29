@@ -2,9 +2,10 @@
 	Name:         models.md
 	Description:  How to bring a 3D model into a project: the formats, the steps from a file to a drawn model, its pictures and
 	              its costs, when a fixed side pays, and what is the person's to decide (#1051)
-	Version:      0.3.0
+	Version:      0.5.0
 	Created:      27-12-2026
-	Modified:     29-12-2026 (0.4.0: a skin as a mesh of bones, satasset bones, #1173)
+	Modified:     29-12-2026 (0.5.0: FORMAT bones' words in CMake, #1196)
+		      29-12-2026 (0.4.0: a skin as a mesh of bones, satasset bones, #1173)
 		      28-12-2026 (0.3.0: a face's rectangle of a picture, #1083; 27-12-2026, 0.2.1: bones, #1084; 0.2.0: the decisions file and the window, #1049)
 	Author:       Sebastian Toyos
 -->
@@ -320,11 +321,18 @@ on the screen); frames when the bend of the skin matters, or the figure is libmi
 satasset bones runner.glb runner.c runner.h runner --scale 100 --rate 30 --step 2 --depfile runner.d
 ```
 
+In a project the build runs it, and again when the glTF or a file it names changes. The words are the options below in capitals
+(`SHAPE_MATERIAL` is `--shape`, and takes pairs); `saturn_asset_file` takes the same ones for a file of the disc:
+
+```cmake
+saturn_add_asset(<project> models/runner.glb FORMAT bones SCALE 100 STEP 2 ANIMATION run ANIMATION idle)
+```
+
 - `--scale`: units of the screen (a dot at the camera's focal distance) to one of the model's. A point goes 127 units from its joint.
 - `--rate` frames of an animation a second (30), one kept in every `--step` (1); the others are blends.
 - `--animation <name>`, again for more: those alone. With none, all the file's.
 - `--darkest` (8): the first shade of the ramps, the pose's `darkest`. `--lost` (0.25): the tool counts the points that lose more
   than that of their weight by going with one joint. `--shape <material> <0-31>`: that material's faces are a shape.
 - The program loads `runner_colors` at the pose's `code` in color RAM, `runner_palettes` at its `bank` and `runner_characters` in
-  VDP1 VRAM at its `character`. When the header says `RUNNER_WIDE 1`, the pose's `wide` is set and `light[1]` to `light[3]` are
+  VDP1 VRAM at its `character`. When the header's define that ends in `_WIDE` is 1, the pose's `wide` is set and `light[1]` to `light[3]` are
   given 16 times larger.
