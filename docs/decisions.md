@@ -17275,7 +17275,9 @@ pictures in every run. //? The console's: not measured.
   from the program's start its frame is the same on both (#1017, below).
 - **A test on the disc drive counts from the drive's state, not from the call** (24-12-2026, #935). `sgl_cdc` read a
   play's address 60 frames after it; with the console's seek times that is 9 to 52 sectors less than the record's, whose
-  emulator took one step for any seek.
+  emulator took one step for any seek. Replaced for `sgl_cdc` (29-12-2026, #1109): its record is measured again on the
+  console's drive, so the disc waits from the call, as the record's program did, and what the record marks as hanging on
+  a seek's time is bounded by its two readings. The states a play goes through are compared in order by `sgl_cdc_states`.
 - **A PC layout isn't the Saturn's once a struct has a pointer** (24-12-2026, #27, #691). `host.py` read EMBER TIDE's
   animations at the PC's offsets; `ember_state.c` lays them out as the SH-2 does, and the sizes are checked against the ELF.
 - **What only some SGL programs use isn't in what all of them have** (24-12-2026, #933). slPutPolygonX's lights, 12 bytes
@@ -18670,3 +18672,11 @@ word for word at no more cycles.
 - The overlay's copies are weak and go after the libraries on the link's line, so the resident code takes its own first; what
   two overlays have is resident. Not chosen: a second link of the program to learn what it needs.
 - It moves by archive member: a resident call of one function keeps its whole file resident for the overlays.
+
+### libsgl's SynchCount steps at the V-blank-out (#550, 29-12-2026)
+
+- A frame's list goes at the V-blank-out that finds SynchCount at 0 or less, as spec/sgl/system.md has it. The count isn't
+  stepped at the V-blank-in: polls from the active display, which the spec's text was first written from, can't tell the
+  two apart. Janus's `vdp_frame` keeps the V-blank-in as its default.
+- `//?` A late frame with a negative third argument of slInitSystem, and a V-blank-out while slSynch still draws the
+  models, aren't measured.

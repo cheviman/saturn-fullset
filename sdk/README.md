@@ -6074,7 +6074,10 @@ The check of Janus's frame, [`tests/vdp_frame`](tests/vdp_frame) (#582): `vdp_fr
 (a count of fields run down at each VBLANK-IN, the wait for the frame's end) and makes the frame's steps at the
 VBLANK-IN (the VDP2's registers from Janus's shadow by the CPU or an SCU DMA, the rotation tables, the count) and
 at the VBLANK-OUT (FBCR, the program's list), and calls the program's function after Janus's VBLANK-IN handler at
-a mask of its own, each an option. A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
+a mask of its own, each an option. `count_at` picks the V blank's end that steps the count: the VBLANK-IN, the
+default, or the VBLANK-OUT, where the list then goes when the count runs out. `list_each_wait` keeps the list of every
+`vdp_frame_wait()` waiting, returned at once or not, the newest in place of the one before (#550,
+[`tests/sgl_synch.py`](tests/sgl_synch.py)). A Janus program that doesn't start a frame keeps `vdp_sync`'s pacing. The disc
 runs sixteen phases: four of the hand-over (registers by DMA and by the CPU, at every V blank of the count's with no
 frame ended, and none), seven of the count's rule
 at 0 (kept, made up, made up with frames too short for it, reloaded, interlace's own rule, and a wait in the V blank

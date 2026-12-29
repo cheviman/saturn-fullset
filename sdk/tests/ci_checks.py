@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.11.1
+Version:      0.11.2
 Created:      13-12-2026
-Modified:     29-12-2026 (0.11.1: the options of FORMAT bones, #1196, and a model's memories, #1200);
+Modified:     29-12-2026 (0.11.2: when a list of SGL's goes, #550);
+              29-12-2026 (0.11.1: the options of FORMAT bones, #1196, and a model's memories, #1200);
               29-12-2026 (0.11.0: the buttons' art and its sample, #1191);
               29-12-2026 (0.10.8: the rules of the SCU's DMA, #1154, and satasset's mesh of bones, #1173);
               29-12-2026 (0.10.7: menu_rows, the menu drawn by the program, #1166);
@@ -328,6 +329,8 @@ def checks(args):
 			[PY, "sdk/tests/sgl_system.py", f"{B}/sdk", "--control", "word"] + emu,
 			judge=lambda code, out: code == 1 and "FAIL 1 parts" in out and "CMDXA" in out,
 			needs_bios=True),
+		Check("sgl_synch --rule (#550)", [PY, "sdk/tests/sgl_synch.py", "--rule"]),
+		Check("sgl_synch (#550)", [PY, "sdk/tests/sgl_synch.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("cd_first_read (#1111)", [PY, "sdk/tests/cd_first_read.py", f"{B}/sdk/tests/cd_first_read"] + emu,
 			needs_bios=True),
 		Check("cpu_dual_restart (#1089)", [PY, "sdk/tests/cpu_dual_restart.py", f"{B}/sdk/tests/cpu_dual_restart"] + emu,

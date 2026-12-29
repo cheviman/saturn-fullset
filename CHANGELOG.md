@@ -722,6 +722,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **libsgl: a frame's list goes to the VDP1 as SGL's does** (#550): every `slSynch` leaves its list waiting, the ones that
+  return at once too, and it goes at the V-blank-out that finds `SynchCount` at 0 or less. `SynchCount` steps at the
+  V-blank-out, so a `slSynch` made inside the V blank may return one V-blank-in earlier than before. Janus's `vdp_frame`
+  has both as options, `count_at` and `list_each_wait`, off by default.
+- **libsgl: after `slNearClipFlag(0)`, a face with `UseNearClip` and a corner outside the VDP1's vertex range isn't drawn**
+  (#1056), as with SGL. libmic3d has it as `model_view_t`'s `near_clip_within`.
 - **A DMA the SCU doesn't take asserts at the call** (#1154, `<scu/dma_rules.h>`): a source in low work RAM, both ends on
   one bus, a write to the A-bus, a size past the level's or an indirect table off 32 bytes, in `scu_dma_config_set()`,
   `scu_dma_transfer()`, `vdp_dma_enqueue()`, `vdp_dma_xfer_enqueue()`, `vdp1_sync_cmdt_put()` and
