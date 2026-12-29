@@ -5,11 +5,12 @@
  * Israel Jacquez <mrkotfw@gmail.com>
  */
 
+#include <assert.h>
+#include <stdio.h>
+
 #include <cpu/intc.h>
 
 #include "internal.h"
-
-#define ADDRESS_SPACE_REGION(x) ((((uintptr_t)(x)) >> 20) & 0x0F)
 
 /* No transfer to wait on. The fields are unsigned (cpu_dmac_channel_t and
  * scu_dma_level_t are uint32_t), so this is past CPU_DMAC_CHANNEL_COUNT and
@@ -21,6 +22,30 @@
 /* The most bytes of one transfer on SCU DMA level 1: its byte count has 12 bits in direct mode, 0 standing for 1000H
  * (Sega Saturn Technical Bulletin #39; scu/dma.h, scu_dma_transfer). Level 0 takes 100000H */
 #define GST_SCU_SMALL_LEN_MAX 0x1000
+
+#define GST_SOURCE_MESSAGE_SIZE 112
+
+#ifndef NDEBUG
+/* Tables in memory neither path reads (#1195): until then nothing was sent and nothing said. Out of __gst_put, whose
+ * two paths don't pay for the message's room on the stack */
+static void __noreturn __noinline
+_source_refused(const void *source __unused)
+{
+    const char *why = "";
+
+    __janus_assert_words(
+        static char message[GST_SOURCE_MESSAGE_SIZE];
+
+        (void)snprintf(message, sizeof(message),
+            "gst_put: no DMA of libmic3d's reads the Gouraud tables at 0x%08lX (work RAM or the A-bus)",
+            (unsigned long)source);
+        why = message;
+    )
+
+    /* What assert calls, picolibc's name for it (#48) */
+    __janus_assert_fail("__gst_put", why);
+}
+#endif /* !NDEBUG */
 
 void
 __gst_init(void)
@@ -64,8 +89,8 @@ gst_put(const vdp1_gouraud_table_t *gouraud_tables, uint32_t put_count)
 
 /* Waits for the transfers gst_put (and the lights' __light_gst_put) started
  * since the last wait: one on the CPU's DMAC, one on the SCU's DMA, or both
- * when tables came from both work RAMs. A transfer it has waited for is
- * forgotten, so the next wait without a gst_put returns at once (#113) */
+ * when tables came from low work RAM and from work RAM-H or the A-bus. A
+ * transfer it has waited for is forgotten, so the next wait without a gst_put returns at once (#113) */
 void
 gst_put_wait(void)
 {
@@ -94,13 +119,20 @@ __gst_put(const vdp1_gouraud_table_t *gouraud_tables, vdp1_vram_t vram_base, uin
 
     gst_t * const gst = __state.gst;
 
-    const uint32_t address_space = ADDRESS_SPACE_REGION(gouraud_tables);
+    /* The low 27 bits, the memory whatever the partition, cached or cache-through (scu/dma_rules.h). Until #1195 bits
+     * 20 to 23 alone were looked at, which took the A-bus at 22000000H for work RAM-H and sent nothing from the 4 MB
+     * RAM cartridge at 22400000H */
+    const uintptr_t source = (uintptr_t)gouraud_tables & SCU_DMA_ADDRESS_MASK;
 
     /* The SCU's DMA, started from the main CPU, reaches Work RAM-H, the
      * A-Bus and the B-Bus, not Work RAM-L (SCU User's Manual, third version,
      * 1994, 2.1 DMA Transfer, page 17, Figure 2.2): tables in low work RAM go
-     * with the CPU's DMAC */
-    if (address_space == ADDRESS_SPACE_REGION(HWRAM(0))) {
+     * with the CPU's DMAC. The B-bus is where the VDP1 is, and the SCU needs
+     * two buses
+     * //? The CPU's DMAC from the B-bus to the VDP1 isn't tried, so tables there are refused */
+    /* Work RAM-H is the top of the 27 bits, one compare; an address below a range's first wraps past its size */
+    if ((source >= SCU_DMA_WORK_RAM_H_FIRST) ||
+        ((source - SCU_DMA_BUS_A_FIRST) < (SCU_DMA_BUS_A_END - SCU_DMA_BUS_A_FIRST))) {
         const size_t len = put_count * sizeof(vdp1_gouraud_table_t);
 
         /* gst_put_wait waits for one SCU level: a put before this one, not yet waited for, is waited for here, so only
@@ -127,9 +159,14 @@ __gst_put(const vdp1_gouraud_table_t *gouraud_tables, vdp1_vram_t vram_base, uin
 
         scu_dma_transfer(gst->dma_level, (void *)vram_base, gouraud_tables, len);
         cpu_intc_mask_set(sr_mask);
-    } else if (address_space == ADDRESS_SPACE_REGION(LWRAM(0))) {
+    } else if ((source - LWRAM(0)) < LWRAM_SIZE) {
         gst->dma_channel = 0;
 
         cpu_dmac_transfer(gst->dma_channel, (void *)vram_base, gouraud_tables, put_count * sizeof(vdp1_gouraud_table_t));
     }
+#ifndef NDEBUG
+    else {
+        _source_refused(gouraud_tables);
+    }
+#endif /* !NDEBUG */
 }

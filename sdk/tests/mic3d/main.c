@@ -243,12 +243,22 @@ static sort_list_t _sort_lists[SCENE_SORT_LIST_COUNT];
 // The texture list: one entry, the textured mesh's texture.
 static texture_t _textures[1];
 
-// The Gouraud tables, in the VDP1's own form: four RGB1555 words a table.
+// The Gouraud tables, in the VDP1's own form: four RGB1555 words a table. With MIC3D_GST_CART (#1195,
+// mic3d_gst_cart) these and libmic3d's below are in the 4 MB RAM cartridge, on the A-bus, and the disc must draw the
+// same.
+#ifdef MIC3D_GST_CART
+#define GST_CART_SIZE 0x00400000
+// libmic3d's tables, this far into the cartridge's area
+#define GST_CART_LIGHT_AT 0x00100000
+static vdp1_gouraud_table_t *_gouraud;
+static vdp1_gouraud_table_t *_light_gouraud;
+#else
 static vdp1_gouraud_table_t _gouraud[SCENE_GST_COUNT];
 
 // The Gouraud tables libmic3d works out when it lights the scene, one a drawn polygon, before it puts
 // them at SCENE_LIGHT_GST_VRAM.
 static vdp1_gouraud_table_t _light_gouraud[SCENE_LIGHT_GST_COUNT];
+#endif
 
 // The meshes and the world matrix each one is drawn with. The world matrices are static because
 // render_mesh_xform keeps the pointer until render_end.
@@ -383,6 +393,13 @@ main(void)
 	_textures[0].vram_index = TEXTURE_VRAM_INDEX(VDP1_VRAM(SCENE_TEXTURE_VRAM));
 	_textures[0].size = TEXTURE_SIZE(SCENE_TEXTURE_WIDTH, SCENE_TEXTURE_HEIGHT);
 	tlist_set(_textures, 1);
+
+#ifdef MIC3D_GST_CART
+	dram_cart_init();
+	assert(dram_cart_size_get() == GST_CART_SIZE);
+	_gouraud = dram_cart_area_get();
+	_light_gouraud = (vdp1_gouraud_table_t *)((uint8_t *)dram_cart_area_get() + GST_CART_LIGHT_AT);
+#endif
 
 	// The Gouraud tables, put at Janus's default Gouraud partition (vdp1/vram.h).
 	for (uint32_t i = 0; i < SCENE_GST_COUNT; i++) {
