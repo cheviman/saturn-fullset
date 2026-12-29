@@ -7635,6 +7635,18 @@ python3 sdk/tests/assets_cc0.py
 python3 sdk/tests/assets_cc0.py --control
 ```
 
+The Saturn's buttons (#1191) come with Janus for a game to use, CC0 too: `saturn_add_button_art(<program> STYLES fill outline
+PAD)` converts them into the program, and [`art/buttons/README.md`](art/buttons/README.md) shows them. Its script draws them
+again and compares, with a dot changed as its control, and the sample's frame is checked with nothing held and with buttons
+held:
+
+```
+python3 sdk/art/buttons/make_buttons.py --check
+python3 sdk/art/buttons/make_buttons.py --check --control
+python3 sdk/tests/framecheck.py build/sdk/samples/buttons/buttons.cue sdk/samples/buttons/check/none.json
+python3 sdk/tests/framecheck.py build/sdk/samples/buttons/buttons.cue sdk/samples/buttons/check/held.json --input sdk/samples/buttons/input-held.json
+```
+
 ## Credits
 
 Janus starts from [libyaul](https://github.com/yaul-org/libyaul), by Israel Jacquez and its

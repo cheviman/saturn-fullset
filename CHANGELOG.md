@@ -52,6 +52,10 @@ project by itself, and only lists the other entries of Changed and Removed.
   `draw_list_run_region_init()` takes each frame the tables it is going to have (`draw_list_run_room_take()`), from the
   same region of VDP1 VRAM as the list, up to `DRAW_LIST_RUN_REGION_MAX` runs in a list. Two frames fit whenever they are
   no longer than the region, whatever the split; one that doesn't fit beside the one shown waits for it.
+- **The Saturn's buttons as pictures** (`saturn_add_button_art()`, `sdk/art/buttons`, #1191), for a game's prompts and its page of
+  controls: A, B, C, X, Y, Z, START, L, R, the arrows, the cross, the 3D Control Pad's stick and triggers and the mouse, white
+  or in outline, at 16, 24 and 32 dots, and a pad of 280x184 with each button lit. `button_art.h` has each one's number, the
+  bits of `input.h` it shows and its place on the pad. CC0, from Kenney's Input Prompts. The `buttons` sample shows them.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update

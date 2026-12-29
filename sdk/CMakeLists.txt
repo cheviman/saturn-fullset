@@ -120,6 +120,8 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/menu)
 	add_subdirectory(samples/timing)
 	add_subdirectory(samples/input)
+	# The Saturn's buttons (#1191): the pad, with what is held lit on it.
+	add_subdirectory(samples/buttons)
 	add_subdirectory(samples/wheel_force)
 	add_subdirectory(samples/pc_link)
 	add_subdirectory(samples/reload)
@@ -375,6 +377,9 @@ install(FILES
 # finds them the same way in both (#106).
 # The disc that measures a model (#1048), found the same way.
 install(DIRECTORY cost/ DESTINATION share/janus/cost)
+# The Saturn's buttons (#1191), which saturn_add_button_art finds the same way, with the script that draws them and what it
+# draws them from.
+install(DIRECTORY art/ DESTINATION share/janus/art PATTERN "__pycache__" EXCLUDE)
 install(FILES sound/vectors.sx sound/driver.c sound/slot.h sound/ring.h DESTINATION share/janus/sound)
 # The PC's side of a game's logic (#27): its own files, and what it takes of Janus, laid out as in the repository, since
 # the sources include each other's internal headers by their place. Its headers are these and not the installed
