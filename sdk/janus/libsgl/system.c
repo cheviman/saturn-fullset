@@ -69,6 +69,7 @@
 #include <cpu/intc.h>
 #include <scu/dma.h>
 #include <scu/ic.h>
+#include <scu-internal.h>
 #include <smpc/peripheral.h>
 #include <smpc/port.h>
 #include <smpc/smc.h>
@@ -835,12 +836,13 @@ DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
 	 * doesn't take: nothing is copied and the program goes on (system.md, DMA_ScuMemCopy), here without the
 	 * DMA-illegal interrupt. */
 	size = ((size - 1U) & (SCU_DMA_DIRECT_LEN_MAX_LEVEL_0 - 1U)) + 1U;
-	if (scu_dma_refusal_get((uintptr_t)dst, (uintptr_t)src, size, SCU_DMA_DIRECT_LEN_MAX_LEVEL_0) !=
+	/* The one check of this copy, and the start that makes no other (#1154, sgl_dma's cache) */
+	if (__scu_dma_refusal((uintptr_t)dst, (uintptr_t)src, size, SCU_DMA_DIRECT_LEN_MAX_LEVEL_0) !=
 	    SCU_DMA_REFUSAL_NONE) {
 		scu_dma_transfer_wait(SGL_SCU_DMA_LEVEL);
 		return;
 	}
-	scu_dma_transfer(SGL_SCU_DMA_LEVEL, dst, src, size);
+	__scu_dma_transfer_checked(SGL_SCU_DMA_LEVEL, dst, src, size);
 }
 
 bool

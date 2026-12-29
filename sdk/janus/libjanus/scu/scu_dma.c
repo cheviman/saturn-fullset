@@ -265,16 +265,10 @@ scu_dma_config_buffer(scu_dma_handle_t *handle, const scu_dma_level_cfg_t *cfg)
     handle->dnmd |= cfg->update & (SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP);
 }
 
-void
-scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
-  const scu_dma_handle_t *handle, scu_dma_callback_t callback __unused)
+/* scu_dma_config_set() without its check, for a caller that has made it */
+static inline void __always_inline
+_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor, const scu_dma_handle_t *handle)
 {
-    assert(handle != NULL);
-    assert(level <= 2);
-    assert(start_factor <= 7);
-
-    _handle_check(level, handle);
-
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
     /* To avoid malfunctions, refrain from enabling DMA level 2 while
@@ -307,19 +301,80 @@ scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
 }
 
 void
-scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)
+scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
+  const scu_dma_handle_t *handle, scu_dma_callback_t callback __unused)
+{
+    assert(handle != NULL);
+    assert(level <= 2);
+    assert(start_factor <= 7);
+
+    _handle_check(level, handle);
+    _config_set(level, start_factor, handle);
+}
+
+/* scu_dma_transfer()'s handle */
+static inline scu_dma_handle_t __always_inline
+_transfer_handle(void *dst, const void *src, size_t len)
 {
     /* The write address add value is the destination's (scu_dma_write_stride_get, as the frame's list since #788):
      * 2 bytes on the B-bus, whose writes are 16 bits with the value added after each, and 4 elsewhere (SCU User's
      * Manual, Table 3.3 and p. 43). Until #795 it was 2 for every destination, so a copy of more than 4 bytes into
      * work RAM-H didn't arrive whole on the console (spec/sgl/system.md, slTransferEntry; the native until #785) */
-    const scu_dma_handle_t dma_handle = {
+    return (scu_dma_handle_t){
         .dnr = CPU_CACHE_THROUGH | (uintptr_t)src,
         .dnw = (uintptr_t)dst,
         .dnc = len,
         .dnad = SCU_DMA_DNAD_RA | scu_dma_write_stride_get((uintptr_t)dst),
         .dnmd = SCU_DMA_DNMD_RUP | SCU_DMA_DNMD_WUP
     };
+}
+
+/* scu_dma_config_start() without its check */
+static inline void __always_inline
+_config_start(scu_dma_level_t level, const scu_dma_handle_t *handle, scu_dma_callback_t callback, void *work)
+{
+    /* First unmasked: a transfer still running on the level, or on level 1 for level 2, may be long (1000H bytes on
+     * levels 1 and 2, 100000H on level 0), and the interrupts are taken meanwhile, its end's among them */
+    if (level == 2) {
+        scu_dma_level_wait(1);
+    }
+
+    scu_dma_level_wait(level);
+
+    /* Then masked from the registers to the start (#838). The V-blank-in sets levels 1 and 2 up for its own transfers
+     * (the frame's list on level 1, VDP2's registers on level 2: vdp_sync.c), and one that comes between this
+     * caller's register writes and its start finds the level idle in DSTA, since nothing is running there yet: it
+     * writes its own registers over these and starts them, and this start then starts the V-blank-in's again. This
+     * caller's transfer never happens. Measured on the native, 600 fields of 64-byte copies a level, started
+     * unmasked: 101 and 600 lost on level 1, 600 on level 2, none on level 0, which the V-blank-in doesn't use; none
+     * on any level masked (#828). With each start held over a V-blank-in (sdk/tests/dma_list, dma_race), 600 of 600
+     * lost on levels 1 and 2 unmasked, none masked. _config_set waits for the level again, masked: only for a
+     * transfer an interrupt started since the wait above, which nothing can start again before this start */
+    const uint32_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
+
+    _config_set(level, SCU_DMA_START_FACTOR_ENABLE, handle);
+    scu_dma_level_end_set(level, callback, work);
+    scu_dma_level_fast_start(level);
+
+    cpu_intc_mask_set(sr_mask);
+}
+
+/* For a caller that has had __scu_dma_refusal()'s answer (libsgl's DMA_ScuMemCopy): the check is made once a copy.
+ * Made again here it was code enough to push the program's data out of the cache (sgl_dma, #1154) */
+void
+__scu_dma_transfer_checked(scu_dma_level_t level, void *dst, const void *src, size_t len)
+{
+    const scu_dma_handle_t dma_handle = _transfer_handle(dst, src, len);
+
+    _config_start(level, &dma_handle, NULL, NULL);
+}
+
+void
+scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)
+{
+    const scu_dma_handle_t dma_handle = _transfer_handle(dst, src, len);
 
     assert(level <= 2);
 
@@ -339,32 +394,8 @@ scu_dma_config_start(scu_dma_level_t level, const scu_dma_handle_t *handle, scu_
     assert(handle != NULL);
     assert(level <= 2);
 
-    /* First unmasked: a transfer still running on the level, or on level 1 for level 2, may be long (1000H bytes on
-     * levels 1 and 2, 100000H on level 0), and the interrupts are taken meanwhile, its end's among them */
-    if (level == 2) {
-        scu_dma_level_wait(1);
-    }
-
-    scu_dma_level_wait(level);
-
-    /* Then masked from the registers to the start (#838). The V-blank-in sets levels 1 and 2 up for its own transfers
-     * (the frame's list on level 1, VDP2's registers on level 2: vdp_sync.c), and one that comes between this
-     * caller's register writes and its start finds the level idle in DSTA, since nothing is running there yet: it
-     * writes its own registers over these and starts them, and this start then starts the V-blank-in's again. This
-     * caller's transfer never happens. Measured on the native, 600 fields of 64-byte copies a level, started
-     * unmasked: 101 and 600 lost on level 1, 600 on level 2, none on level 0, which the V-blank-in doesn't use; none
-     * on any level masked (#828). With each start held over a V-blank-in (sdk/tests/dma_list, dma_race), 600 of 600
-     * lost on levels 1 and 2 unmasked, none masked. scu_dma_config_set waits for the level again, masked: only for a
-     * transfer an interrupt started since the wait above, which nothing can start again before this start */
-    const uint32_t sr_mask = cpu_intc_mask_get();
-
-    cpu_intc_mask_set(CPU_INTC_PRIORITY_VBLANK_IN);
-
-    scu_dma_config_set(level, SCU_DMA_START_FACTOR_ENABLE, handle, NULL);
-    scu_dma_level_end_set(level, callback, work);
-    scu_dma_level_fast_start(level);
-
-    cpu_intc_mask_set(sr_mask);
+    _handle_check(level, handle);
+    _config_start(level, handle, callback, work);
 }
 
 /* The end of a transfer with no callback of its own */
