@@ -4,9 +4,11 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.24.1
+Version:      0.25.0
 Created:      30-11-2026
-Modified:     25-12-2026 (0.24.1: the control on a channel moved by the light follows light_level_color's text
+Modified:     29-12-2026 (0.25.0: where each program starts and the other file's scenarios it ran are read from the
+              records' "# program" lines, #548),
+              25-12-2026 (0.24.1: the control on a channel moved by the light follows light_level_color's text
               since #1030),
               25-12-2026 (0.24.0: lit faces with a texture, #508, the depth's levels below its step, #626, the points far
               out and slNearClipFlag, #386, and the controls on the walk of #1044),
@@ -85,8 +87,8 @@ Each file is one run from slInitSystem's window and near plane, SpriteBuf cleare
 its scenarios in their order. A scenario's calls are made in 4 frames (6 in the overflow runs), with two frames without
 calls before the next one; a line of list_sprites.txt or list_corners.txt is one call in each of 4 frames, so a word a
 command doesn't write is what the program's earlier commands left in its SpriteBuf entry (sprite.md, #386 item 12).
-Where the records' lines came from another program (PROGRAM_STARTS) or another file's scenarios ran in the middle
-(SHARED_PROGRAM), the run does the same. Each slDispSprite4P call of list_corners.txt with dir 0002 is made again with
+The records' "# program" lines say which program ran each line (#548): where a file's next program starts at its
+scenario 0 the run starts one too, and where another file's scenarios ran in the middle it makes their calls. Each slDispSprite4P call of list_corners.txt with dir 0002 is made again with
 dir 0012, 0022 and 0032, its CMDCTRL turned over by sprite.md's rule (#386 item 16). list_corners_out.txt's lines are 32 calls a frame, all
 at the record's z, so their commands are in call order: the record compares CMDCTRL and the four corners.
 list_corners_turned.txt's lines are slDispSpriteHV calls with an angle, 32 a frame the same way: the command's words
@@ -139,6 +141,7 @@ file, a line or a value in the records), and each one must fail for its own reas
 
 import argparse
 import hashlib
+import importlib.util
 import math
 import os
 import re
@@ -155,6 +158,10 @@ import pieces
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SPEC_ROOT = ROOT / "spec"
+# spec/check.py's reading of the records' "# program" lines (#548), imported so the format is read in one way.
+_check = importlib.util.spec_from_file_location("spec_check", SPEC_ROOT / "check.py")
+spec_check = importlib.util.module_from_spec(_check)
+_check.loader.exec_module(spec_check)
 LIBSGL = ROOT / "sdk" / "janus" / "libsgl"
 # Janus's VDP headers, which libsgl's list and sprite modules include (vdp1/corners.h, #484, #526).
 JANUS_VDP = ROOT / "sdk" / "janus" / "libjanus" / "scu" / "bus" / "b" / "vdp"
@@ -208,6 +215,10 @@ NOT_REPLAYED = {
 	"list_near_state": "the program's time decides which faces nearer than the near plane an earlier frame changes,"
 		" measured on the console: the same calls give different frames, so there is no list to replay (polygon.md,"
 		" slNearClipFlag; records/near_state_console.txt; #818)",
+	"list_dirs": "slDispSprite4P's dirs: #549",
+	"list_far_calls": "slPutPolygonS and slPutPolygonX far out: #1056",
+	"list_least_z": "the least z of a point: #1056",
+	"list_near_out": "slNearClipFlag(0)'s corners past the limits: #1056",
 }
 
 # The calls whose value the records print.
@@ -233,27 +244,6 @@ LEFT_EXPECTED = {
 	("list_limits", VERTICES): 6,
 }
 LEFT_NATIVE = {("list_turns", TURNS_SHA): 0xFFFF}
-
-# Where a file's lines came from more than one program, which the records don't say (#386 item 12 makes it show):
-# a word a command doesn't write holds what the program's earlier commands left in its SpriteBuf entry, and the
-# program cleared SpriteBuf before slInitSystem. list_sprites.txt's line 251, slSetSprite, wrote XC..YD (0055 0066
-# 0077 0088) in the last entry of both halves, and line 252's scaled sprite, which doesn't write them (line 254
-# keeps 253's), has 0000 there; line 381's has 0000 where 380 left FFE0 FFDF 0020 FFE0. Both are the first line of a
-# run of calls (252 the first slDispSpriteHV after the slSetSprite ones, 381 the first with texture 1), so a program
-# starts at each: SpriteBuf cleared and slInitSystem's list, as at the start of a file. list_models.txt's line 641,
-# [poly2 0], numbers its scenarios from 0 again, and its slDispPolygon faces have SRCA and SIZE 0000 where
-# list_depth's sprites (SHARED_PROGRAM) left 4000 0210 in the same entries: a program starts there too.
-# //? Read from the values, not given by the records: spec/'s records should mark where their program started.
-PROGRAM_STARTS = {"list_sprites": (252, 381), "list_models": (641,)}
-
-# Scenarios another file holds that ran in the middle of a file's program: list_models.txt's [poly N] go from 75 to
-# 94, and list_depth.txt's [poly 76] to [poly 93] fill the gap, so the program ran them between [poly 75] and
-# [poly 94]. Their sprites, from SpriteBuf's last entries down, left the SRCA and SIZE (4000 0210) that
-# slDispPolygon's faces from [poly 96] on keep (#386 item 12). Replayed there for their history only: their lists
-# are compared in list_depth's run.
-# //? Read from the numbers, not said by the records.
-SHARED_PROGRAM = {"list_models": ("list_depth", "poly")}
-
 
 class SpecError(Exception):
 	"""Something in the records that can't be replayed: where, and what."""
@@ -287,6 +277,7 @@ class Writer:
 		self.wrong_done = True
 		self.wrong_expected = []
 		self.definitions = None
+		self.starts = set()		# {(file, line)} where the run being written starts a program
 
 	def skip(self, reason, count=1):
 		if count == 0:
@@ -545,6 +536,56 @@ def split_calls(text, where, frames):
 	return out
 
 
+def program_parts(spec, name):
+	"""The "# program" lines of records/name.txt (#548, README.md "Which program ran a line"): for each, its program,
+	its first and last scenario here, [(first, last, file)] of the ones it says are elsewhere, and the line of its first
+	scenario."""
+	parts = []
+	for number, line in enumerate(read_lines(spec, name), 1):
+		if line.startswith("# program "):
+			m = need(spec_check.PROGRAM.match(line), f"records/{name}.txt:{number}", line)
+			elsewhere = [(int(a), int(b), other.removesuffix(".txt")) for a, b, other in spec_check.ELSEWHERE.findall(m[5] or "")]
+			parts.append([m[1], int(m[2]), int(m[3]), elsewhere, None])
+		elif parts and parts[-1][4] is None and line and not line.startswith("#"):
+			parts[-1][4] = number
+	return parts
+
+
+def program_starts(parts):
+	"""The lines where a file's run starts another program: each part's that begins at its scenario 0, but the file's
+	first, which the run starts by itself. A program starts with the work area cleared and slInitSystem's list, and
+	what one leaves in SpriteBuf's words the commands don't write is what the next scenarios keep (#386 item 12)."""
+	return {line for _program, first, _last, _elsewhere, line in parts[1:] if first == 0}
+
+
+def program_history(spec, name, parts):
+	"""{line: [(file, number, lines)]}: the scenarios of another file that ran before the one at that line, where a
+	program's run in this file goes on after a gap (list_models' poly from 75 to 94). Their calls are made again for
+	what they leave; their lists are compared in their own file's run. A program that only goes on here from another
+	file (list_depth's) starts without them, and its lines compare so."""
+	history, ran = {}, {}
+	for program, first, last, elsewhere, line in parts:
+		if program in ran:
+			at, said = ran[program]
+			for k_first, k_last, other in said:
+				if not at < k_first <= k_last < first:
+					continue
+				found = {}
+				for number, scenario in scenarios(read_lines(spec, other), other):
+					m = scenario and re.match(rf"\[{program} (\d+)\]", scenario[0])
+					if m:
+						found[int(m.group(1))] = (other, number, scenario)
+				for k in range(k_first, k_last + 1):
+					if k not in found:
+						raise SpecError(f"records/{other}.txt: no [{program} {k}], which records/{name}.txt needs")
+					history.setdefault(line, []).append(found[k])
+				at = k_last
+			if at + 1 != first:
+				raise SpecError(f"records/{name}.txt:{line}: [{program} {at + 1}] is said to be in no file")
+		ran[program] = (last, elsewhere)
+	return history
+
+
 def scenarios(lines, name):
 	"""[(first line's number, its lines)] of a file's scenarios, and the comments between them: (number, None)."""
 	out = []
@@ -562,7 +603,7 @@ def scenarios(lines, name):
 
 def write_scenario(writer, name, number, lines, state, history=False):
 	"""One scenario of the [..] kind: its calls in each frame, what they return and the lists. With history, only its
-	calls (SHARED_PROGRAM): nothing compared, nothing left out."""
+	calls (program_history): nothing compared, nothing left out."""
 	where = f"records/{name}.txt:{number}"
 	m = need(re.fullmatch(r"\[([^\]]+)\] (.*)", lines[0]), where, lines[0])
 	case, calls_text = m.groups()
@@ -631,7 +672,7 @@ def write_scenario(writer, name, number, lines, state, history=False):
 	label = f"[{case}]" + (f" (records/{name}.txt's, run before the next)" if history else "")
 	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{label}");']
 	writer.count.cases += 1
-	if number in PROGRAM_STARTS.get(name, ()):
+	if (name, number) in writer.starts:
 		code.append("\treplay_program_start();")
 	for frame in range(frames):
 		made = [call_code(c, where, names)[0] for c in calls[frame]]
@@ -1447,7 +1488,7 @@ def write_call_line(writer, name, number, line, quad=None, case=None):
 	case = case or f"line {number}"
 	code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
 	writer.count.cases += 1
-	if number in PROGRAM_STARTS.get(name, ()):
+	if (name, number) in writer.starts:
 		code.append("\treplay_program_start();")
 	# As the records' program: the call before each of FRAMES slSynch, its command the same after each, and two frames
 	# without calls before the next line. So a word the command doesn't write is what the line before left in its
@@ -2319,6 +2360,7 @@ def write_faces(writer, name, only_part=None):
 def write_run(writer, name, only_part=None):
 	"""One run of a file (or of one part of list_limits.txt)."""
 	writer.file = name
+	writer.starts = {(name, line) for line in program_starts(program_parts(writer.spec, name))}
 	if name in FACE_FILES:
 		writer.open_run(name if only_part is None else f"{name}:{only_part}")
 		write_faces(writer, name, only_part)
@@ -2356,25 +2398,12 @@ def write_run(writer, name, only_part=None):
 		write_turns(writer, name)
 	else:
 		state = {}
-		shared, last = {}, None
-		if name in SHARED_PROGRAM:
-			other, kind = SHARED_PROGRAM[name]
-			for number, scenario in scenarios(read_lines(writer.spec, other), other):
-				m = scenario and re.match(rf"\[{kind} (\d+)\]", scenario[0])
-				if m:
-					shared[int(m.group(1))] = (number, scenario)
+		history = program_history(writer.spec, name, program_parts(writer.spec, name))
 		for number, scenario in scenarios(read_lines(writer.spec, name), name):
 			if scenario is None:
 				continue
-			m = shared and re.match(rf"\[{SHARED_PROGRAM[name][1]} (\d+)\]", scenario[0])
-			if m:
-				at = int(m.group(1))
-				if last is not None:
-					for k in range(last + 1, at):
-						if k not in shared:
-							raise SpecError(f"records/{name}.txt:{number}: [{SHARED_PROGRAM[name][1]} {k}] is in no file")
-						write_scenario(writer, SHARED_PROGRAM[name][0], *shared[k], {}, history=True)
-				last = at
+			for other, at, lines in history.get(number, ()):
+				write_scenario(writer, other, at, lines, {}, history=True)
 			write_scenario(writer, name, number, scenario, state)
 		if name == "list_models":
 			write_options(writer, name)
@@ -2412,7 +2441,7 @@ def program(writer):
 
 
 def check_files(spec):
-	"""Every list_*.txt of the records is replayed or in NOT_REPLAYED."""
+	"""Every list_*.txt of the records is replayed or in NOT_REPLAYED, and their "# program" lines hold (#548)."""
 	records = Path(spec) / "sgl" / "records"
 	names = sorted(p.stem for p in records.glob("list_*.txt"))
 	for name in FILES + tuple(NOT_REPLAYED):
@@ -2421,6 +2450,10 @@ def check_files(spec):
 	for name in names:
 		if name not in FILES and name not in NOT_REPLAYED:
 			raise SpecError(f"records/{name}.txt: nothing replays it")
+	# After the files: with one missing, what the others say of it is wrong too.
+	wrong = spec_check.programs(records)[1]
+	if wrong:
+		raise SpecError(f"the records' programs: {wrong[0]}")
 
 
 def new_writer(args):
@@ -3342,9 +3375,35 @@ def controls(args):
 		lambda records: (records.parent / "sprite.md").write_text((records.parent / "sprite.md").read_text(encoding="utf-8")
 			.replace("B first gives 0002 from 0012", "B first gives 0012 from 0012"), encoding="utf-8", newline="\n"),
 		[r"^FAIL sprite\.md: B first doesn't turn 0002's bits over"])
-	on_records("the program start at records/list_sprites.txt's line 252 moved a line on (#386 item 12)",
-		lambda records: replace_line(records, "list_sprites", "slSetSprite(", lambda line: line + "\n" + line),
-		[r"^DIFF list_sprites ", r"^FAIL list_sprites: "], code=1)
+	# The records' "# program" lines (#548): list_sprites.txt's second program moved a scenario on, or dropped, with
+	# the numbers following, so only the lists can tell; and its line moved without them.
+	def programs_of(records, change):
+		path = records / "list_sprites.txt"
+		lines = path.read_text(encoding="utf-8").split("\n")
+		k = next(k for k, line in enumerate(lines) if line.startswith("# program tex2:"))
+		m = spec_check.PROGRAM.match(lines[k])
+		first = next(j for j, line in enumerate(lines) if line.startswith("# program tex:"))
+		change(lines, first, k, int(m[3]))
+		path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+	def moved(lines, first, k, last):
+		m = spec_check.PROGRAM.match(lines[first])
+		lines[first] = lines[first].replace(f"to {m[3]}", f"to {int(m[3]) + 1}")
+		lines[k], lines[k + 1] = lines[k + 1], lines[k].replace(f"to {last}", f"to {last - 1}")
+
+	def dropped(lines, first, k, last):
+		m = spec_check.PROGRAM.match(lines[first])
+		lines[first] = lines[first].replace(f"to {m[3]}", f"to {int(m[3]) + last + 1}")
+		del lines[k]
+
+	def line_alone(lines, _first, k, _last):
+		lines[k], lines[k + 1] = lines[k + 1], lines[k]
+
+	for what, change in (("moved a scenario on", moved), ("dropped", dropped)):
+		on_records(f"records/list_sprites.txt's second program {what} (#548)",
+			lambda records, c=change: programs_of(records, c), [r"^DIFF list_sprites ", r"^FAIL list_sprites: "], code=1)
+	on_records("records/list_sprites.txt's second program line moved without its numbers (#548)",
+		lambda records: programs_of(records, line_alone), [r"^FAIL the records' programs: list_sprites\.txt:\d+: program tex"])
 
 	# What is left out, one more of one pair than LEFT_EXPECTED has (#18): the check must report it.
 	def left_control():
