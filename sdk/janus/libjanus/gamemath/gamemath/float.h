@@ -22,7 +22,8 @@
 
 #if defined(__cplusplus)
 /* fmod and fmodf as <math.h> has them: the C library's. This file defined its own, static, which <math.h> or <cmath>
- * before or after it refused (#1151). Declared and not included, since defs.h's M_PI and <math.h>'s differ */
+ * before or after it refused (#1151). Declared and not included: <math.h> would make M_PI and the others double in
+ * every program (defs.h) */
 extern "C" {
 double fmod(double x, double y);
 float fmodf(float x, float y);

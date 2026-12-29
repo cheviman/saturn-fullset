@@ -20,22 +20,42 @@
  * them made a second time ("'int abs(int)' was declared 'extern' and later 'static'", libyaul-examples' c++). */
 #include <stdlib.h>
 
+/* <math.h> defines these eight too, as double, picolibc's without asking whether they are there (#1171). Included
+ * first, its own stay: defining them again warned, and made them float. Included after, its definitions replace these,
+ * with no warning from a system header. So a program with <math.h> has them as double in either order, and one without
+ * it as float, which the SH-2's soft float works out faster */
+#ifndef M_PI
 /** pi */
 #define M_PI       (3.14159265358979323846f)
+#endif
+#ifndef M_PI_2
 /** pi/2 */
 #define M_PI_2     (1.57079632679489661923f)
+#endif
+#ifndef M_PI_4
 /** pi/4 */
 #define M_PI_4     (0.78539816339744830962f)
+#endif
+#ifndef M_1_PI
 /** 1/pi */
 #define M_1_PI     (0.31830988618379067154f)
+#endif
+#ifndef M_2_PI
 /** 2/pi */
 #define M_2_PI     (0.63661977236758134308f)
+#endif
+#ifndef M_2_SQRTPI
 /** 2/sqrt(pi) */
 #define M_2_SQRTPI (1.12837916709551257390f)
+#endif
+#ifndef M_SQRT2
 /** sqrt(2) */
 #define M_SQRT2    (1.41421356237309504880f)
+#endif
+#ifndef M_SQRT1_2
 /** 1/sqrt(2) */
 #define M_SQRT1_2  (0.70710678118654752440f)
+#endif
 
 /* Shamelessly stolen from:
  *   https://stackoverflow.com/a/73484677/604033 */
