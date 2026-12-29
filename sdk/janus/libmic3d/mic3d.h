@@ -116,14 +116,16 @@ __BEGIN_DECLS
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
- * A division's overflow doesn't stop the program by itself (#1192). libmic3d sets an assert as the DIVU's overflow
- * handler, on the master here and on the slave at each of its jobs, but not the interrupt's level, and at 0, as a
- * reset leaves it, it is never taken. A program that wants the assert raises the level on each CPU
- * (cpu_divu_interrupt_priority_set): 1 on the master, and 15 on the slave, from a job of CPU_JOB_SLAVE, since its
- * jobs run with the mask at 14. Valid scenes reach it too: a point on the camera's plane (z of 0, or nearer to it
- * than 1/32768 of the screen's distance) overflows its projection, though the near plane cuts it afterwards. And
- * with the handler on, an overflowed quotient, the program's own too, is the DIVU's intermediate result and not the
- * saturated one (SH7604 hardware manual 10.3.3 and table 10.2, pp. 293-294)
+ * A division's overflow doesn't stop the program by itself (#1192). libmic3d has an assert for it, the DIVU's
+ * overflow handler, and sets it only on a CPU whose DIVU interrupt level the program raised before (#1198): on the
+ * master, cpu_divu_interrupt_priority_set(1) and then mic3d_init; on the slave,
+ * cpu_divu_interrupt_priority_set(15) from a job of CPU_JOB_SLAVE before the first mesh drawn split, since its jobs
+ * run with the mask at 14. At level 0, as a reset and the BIOS leave it, libmic3d leaves the DIVU's interrupt as it
+ * is, and an overflowed quotient is the saturated one (SH7604 hardware manual 10.3.3, p. 293), the program's own
+ * divisions' too. With the level raised, libmic3d's handler takes the place of the program's, here on the master
+ * and at each of its jobs on the slave, and valid scenes reach it: a point on the camera's plane (z of 0, or nearer
+ * to it than 1/32768 of the screen's distance) overflows its projection, though the near plane cuts it afterwards.
+ * Lowering the level later leaves the interrupt on in DVCR: cpu_divu_ovfi_clear gives the saturation back
  *
  * @param workarea The work area to initialize; its buffers must be non-NULL and correctly aligned.
  *
@@ -216,9 +218,8 @@ extern fix16_mat43_t *camera_matrix_get(void);
  * table is full, drawing it first does the program's jobs, some of them on
  * the master (cpu_jobs_wait)
  *
- * Each of libmic3d's jobs sets the slave's DIVU overflow handler to its own (#1168), over one the program set there
- * or another copy of libmic3d's (an overlay's, #1155). It is taken only where the program raised the DIVU's level
- * (mic3d_init)
+ * Where the program raised the slave's DIVU level (mic3d_init), each of libmic3d's jobs sets the slave's overflow
+ * handler to its own (#1168), over one the program set there or another copy of libmic3d's (an overlay's, #1155)
  *
  * @param cpus The CPU split mode to use for mesh rendering.
  *

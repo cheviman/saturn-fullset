@@ -20,9 +20,17 @@
 // it, 0 if the slave had no part.
 extern uint32_t diva_draw(workarea_mic3d_t *workarea);
 extern uint32_t divb_draw(workarea_mic3d_t *workarea);
-// DIVUB's too: a job of the program's on the slave that raises the DIVU's interrupt level there and divides by 0.
-// Returns the level the slave had before.
-extern uint32_t divb_overflow(void);
+// DIVUB's too: a job of the program's on the slave that raises the DIVU's interrupt level there, with OVFIE and OVF
+// clear. Returns the level it had before.
+extern uint32_t divb_raise(void);
+// DIVUB's too: a job of the program's on the slave that divides by 0.
+extern void divb_overflow(void);
+// What a CPU gets where its divisions overflow (#1198): render_points_xform()'s depth_value and screen x of three
+// points on the camera's plane or next to it, and two fix16_div(). DIVUA's, on the master and by a job on the slave,
+// after a frame of its own drawn.
+#define DIVU_VALUES		8
+extern void diva_saturation(uint32_t values[DIVU_VALUES]);
+extern void diva_saturation_slave(uint32_t values[DIVU_VALUES]);
 // DIVUA's too: the same frame with both faces, or with each face's last two corners on the camera's plane (z of 0)
 // for plane, and the DIVU's level as it is. Returns the commands the frame drew.
 extern uint32_t diva_plane(workarea_mic3d_t *workarea, bool plane);

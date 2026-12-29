@@ -6,7 +6,12 @@
  *                  one, the slave divides by 0 and DIVUB draws again, where its copy's assert must stop the program. Without
  *                  #1168 the slave keeps DIVUA's handler: DIVUB goes on, and DIVUA's next frame stops instead. The lines,
  *                  over the master's SCI and the screen, are mic3d_divu.py's.
- *    Version:      0.1.0
+ *
+ *                  While no level is raised the overflows must give the saturated quotient on both CPUs, and a handler
+ *                  of the program's set before mic3d_init() must still be the one (#1198). With DIVU_TEST_MASTER the
+ *                  program raises the master's level before mic3d_init() instead, and a fix16_div() that overflows
+ *                  must stop it on libmic3d's assert.
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -16,6 +21,8 @@
 #include <stdio.h>
 
 #include <janus.h>
+
+#include <cpu/divu.h>
 
 #include <mm/overlay.h>
 
@@ -58,7 +65,42 @@ _line(const char *what, uint32_t value)
 	dbgio_flush();
 	vdp2_sync();
 	vdp2_sync_wait();
-	_row++;
+	_row = (_row % 27) + 1;
+}
+
+// The program's own overflow handler, which libmic3d must leave while the level is 0.
+static volatile uint32_t _own_taken;
+
+static void
+_own_handler(void)
+{
+	_own_taken++;
+}
+
+// A fix16_div() that overflows: 32767 / 0.25.
+static void
+_overflow(void)
+{
+	volatile fix16_t dividend = FIX16(32767);
+	volatile fix16_t divisor = FIX16(0.25);
+	volatile fix16_t quotient = fix16_div(dividend, divisor);
+
+	(void)quotient;
+}
+
+static void
+_values(const char *cpu, const uint32_t values[DIVU_VALUES])
+{
+	static const char * const names[DIVU_VALUES] = {
+		"right depth", "right x", "left depth", "left x", "front depth", "front x", "div up", "div down"
+	};
+
+	for (uint32_t i = 0; i < DIVU_VALUES; i++) {
+		char what[32];
+
+		snprintf(what, sizeof(what), "%s %s", cpu, names[i]);
+		_line(what, values[i]);
+	}
 }
 
 int
@@ -79,6 +121,15 @@ main(void)
 	_line("load b", (uint32_t)overlay_load("DIVUB"));
 	_line("master level", cpu_divu_interrupt_priority_get());
 
+#ifdef DIVU_TEST_MASTER
+	cpu_divu_interrupt_priority_set(1);
+	_line("front commands", diva_plane(&_workarea, false));
+	// Stops here (#1198)
+	_overflow();
+	_line("master not stopped", 0);
+#else
+	uint32_t values[DIVU_VALUES];
+
 	// Nothing has raised a level: the overflows of points on the camera's plane set OVF, on both CPUs, and the
 	// frame is drawn as the one in front, a command a face (#1192)
 	_line("front commands", diva_plane(&_workarea, false));
@@ -86,15 +137,36 @@ main(void)
 	_line("master overflowed", cpu_divu_status_get());
 	_line("slave overflowed", divb_slave_overflowed());
 
+	// The slave's ticks: more than 0, or nothing was split
+	_line("plane split", diva_draw(&_workarea));
+	diva_saturation_slave(values);
+	_values("slave", values);
+	diva_saturation(values);
+	_values("master", values);
+
+	// A handler of the program's, set at level 0 before a mic3d_init(), which must leave it: with the level raised
+	// after, the overflow is its own (#1198). Set after the values above: its OVFIE ends the saturation.
+	cpu_divu_ovfi_set(_own_handler);
+	_line("own split", diva_draw(&_workarea));
+	cpu_divu_interrupt_priority_set(1);
+	_overflow();
+	_line("own handler", _own_taken);
+	cpu_divu_interrupt_priority_set(0);
+	cpu_divu_ovfi_clear();
+
+	// From here the slave's level is raised, so each copy sets its handler there
+	_line("slave level", divb_raise());
+
 	// The slave's ticks: more than 0, or nothing was split and no handler was set
 	_line("a split", diva_draw(&_workarea));
 	_line("b split", divb_draw(&_workarea));
-	_line("slave level", divb_overflow());
+	divb_overflow();
 
 	// Stops here (#1168)
 	_line("b not stopped", divb_draw(&_workarea));
 	// Without it, stops here: the overflow went to DIVUA's handler
 	_line("a not stopped", diva_draw(&_workarea));
+#endif
 	_line("end", 0);
 
 	while (true) {
