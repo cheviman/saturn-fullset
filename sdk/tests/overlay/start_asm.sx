@@ -1,0 +1,16 @@
+/*
+ *    Name:         start_asm.sx
+ *    Description:  user_init in the assembly of an overlay of C and assembly (#1218), which must not link.
+ *    Version:      0.1.0
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+	.section .text
+	.align 1
+	.global _user_init
+	.type _user_init, @function
+_user_init:
+	rts
+	nop

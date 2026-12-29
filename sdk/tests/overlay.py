@@ -9,10 +9,10 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
               (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172). And the slave's cache purged by the load
-              (#1201). And an overlay that includes the headers of its program's assets (#1217).
-Version:      0.10.0
+              (#1201). And an overlay that includes the headers of its program's assets (#1217). And overlays that define what runs before a load (#1218).
+Version:      0.11.0
 Created:      21-12-2026
-Modified:     29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     29-12-2026 (0.11.0: what an overlay can't define, #1218); 29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -69,6 +69,10 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   saturn_add_dsp_program's and saturn_asset_file's assets. A clean build of it alone with 16 jobs must work, and after
   each asset is changed its file must hold the new numbers. The control is saturn.cmake before #1217, whose overlay
   compiles before the headers are there.
+- overlay_start_* (#1218): an overlay that defines user_init, user_early_init, main, sys_start, malloc or
+  watch_progress must not link, the build naming the overlay, the program and the name; so must one of C and assembly
+  whose assembly defines user_init, and one with a library. The control is overlay_start_ok, whose overlay has a static
+  user_init and calls malloc: it links. With saturn.cmake before #1218 all of them link.
 - overlay_lib (#1155): LIBA and LIBB with LIBRARIES mic3d, and the program with mic3d too. nm must find libmic3d's
   functions once out of the region and once in each overlay, and none of what nothing uses; the .map must have them in
   each overlay's section; on the native each copy must hold its own texture table and the resident code's must stay.
@@ -208,6 +212,13 @@ ASSETS_BEFORE = {"rock points": 4, "sound samples": 9000, "DSP words": 4, "disc 
 ASSETS_JOBS = 16
 # A COMDAT group whose name isn't weak, for saturn_overlay_cxx.cmake's control.
 COMDAT_ASM = '\t.section .text.f,"axG",@progbits,_f,comdat\n\t.global _f\n_f:\n\trts\n\tnop\n'
+# The overlays that define what runs before a load (#1218): the program, the name it defines and why the build says it
+# can't. The one of C and assembly defines user_init in the assembly, and the one with a library in C.
+_EARLY = "is used before any overlay is loaded, so it goes in the program"
+_WHOLE = "replaces Janus's for the whole program"
+START_FAULTS = (("user_init", "user_init", _EARLY), ("user_early_init", "user_early_init", _EARLY),
+	("main", "main", _EARLY), ("sys_start", "sys_start", _EARLY), ("malloc", "malloc", _WHOLE),
+	("watch_progress", "watch_progress", _WHOLE), ("mixed", "user_init", _EARLY), ("lib", "user_init", _EARLY))
 # Those that must not build, and what the build must say.
 CXX_STATIC = "saturn.cmake: an overlay holds sections it can't: constructors or destructors"
 NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its program's OVERLAY_REGION"),
@@ -215,7 +226,9 @@ NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its
 	("overlay_cross_within_bin",
 		"prohibited cross reference from .overlay.CROSSA to `_cross_b_run' in .overlay.CROSSB"),
 	("overlay_cxx_constructor_bin", CXX_STATIC), ("overlay_cxx_destructor_bin", CXX_STATIC),
-	("overlay_cxx_atexit_bin", "the overlay calls atexit()"))
+	("overlay_cxx_atexit_bin", "the overlay calls atexit()"),
+	*((f"overlay_start_{fault}_bin", f"saturn.cmake: overlay START of overlay_start_{fault}: {name} {why}")
+		for fault, name, why in START_FAULTS))
 # SDK discs reach the program near frame 855 (#832); the runs stop at the end of the frame the program's last line went
 # out in (#621), FRAMES is only the cap.
 FRAMES = 1680
@@ -614,7 +627,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
 				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
 				"overlay_regions_disc", "overlay_one_region_disc", "overlay_slave_disc", "overlay_slave_stale_disc",
-				"overlay_cross_regions_bin", "overlay_lib_disc",
+				"overlay_cross_regions_bin", "overlay_start_ok_bin", "overlay_lib_disc",
 				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin", "overlay_mixed_disc", *(f"{n}_disc" for n in MATH_DISCS)]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
@@ -623,6 +636,7 @@ def main():
 		print("PASS overlay_big_fits: a 4 KB overlay links in a region of 8 KB")
 		print("PASS overlay_cxx_in_c: an overlay in C++ links in a program in C")
 		print("PASS overlay_cross_regions: an overlay that calls one of another region links")
+		print("PASS overlay_start_ok: an overlay with a static user_init of its own, or that calls malloc, links")
 
 		# 2. The headers of the program's assets (#1217), which no build above made.
 		ok = check_assets(out, cmake)

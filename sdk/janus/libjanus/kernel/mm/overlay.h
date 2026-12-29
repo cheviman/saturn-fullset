@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
  *                  one region of memory, or in several (#1119), each a file of the disc that overlay_load() reads into
  *                  its region, or overlay_load_start() while the program goes on (#908).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-12-2026
- *    Modified:     29-12-2026 (0.5.0: the load purges the slave's cache too when asked, #1201); 29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     29-12-2026 (0.6.0: what an overlay can't define, #1218); 29-12-2026 (0.5.0: the load purges the slave's cache too when asked, #1201); 29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -84,6 +84,13 @@ __BEGIN_DECLS
 // master, and on the slave too if a mesh was drawn split (where the program raised its level, mic3d_init() and the
 // slave's job set the DIVU's overflow handler), and vdp1_sync_wait() for its command tables; for libcodec, what plays closed and its hooks off; for
 // libgame2d, its VDP1 and V blank callbacks; for libnet, its link closed. saturn.cmake says each.
+//
+// An overlay doesn't define what runs before it is loaded, or whatever overlay is in (#1218): main, user_init(),
+// user_early_init() and sys_start (sys/init.h), which Janus's start uses before any overlay can be, so they go in the
+// program; nor what replaces Janus's for the whole program, malloc, free, realloc, calloc, memalign, posix_memalign,
+// aligned_alloc, read, write, close, stdin, stdout, stderr and watch.h's watch_wait_begin(), watch_wait_end() and
+// watch_progress(). The build stops and names the overlay. A static function of one of those names is the overlay's own,
+// and a call to any of them from an overlay is as from anywhere.
 //
 // An overlay has no constructors (C++'s static objects, __attribute__((constructor))): nothing would run them at the
 // load, and the build stops a link that has them, as it stops thread-local variables and cache-through data in an

@@ -11,10 +11,10 @@
 #               overlays of C or C++ and assembly (#1167). And libjanus's gamemath in the overlays (#1172): a disc that
 #               draws with it there, its reference, one whose resident code needs it too, and one with two overlays that do. And the
 # slave's cache purged by the load (#1201), and its control. And an overlay that includes the headers of its program's
-# assets (#1217).
-# Version:      0.9.0
+# assets (#1217). And overlays that define what runs before a load, which must not link (#1218).
+# Version:      0.10.0
 # Created:      21-12-2026
-# Modified:     29-12-2026 (0.9.0: the headers of the program's assets, #1217); 29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     29-12-2026 (0.10.0: what an overlay can't define, #1218); 29-12-2026 (0.9.0: the headers of the program's assets, #1217); 29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -246,9 +246,31 @@ saturn_add_asset(overlay_assets "${_assets}/coin.wav" FORMAT qoa)
 saturn_add_button_art(overlay_assets STYLES fill)
 saturn_add_dsp_program(overlay_assets "${_assets}/add.dsp")
 
+# An overlay that defines what runs before it is loaded (#1218) must not link, each name in a program of its own; in an
+# overlay of C and assembly, and in one with a library, too. Their control, overlay_start_ok, has the names as its own
+# (static) or only calls them, and links.
+set(_start_programs "")
+foreach(_fault IN ITEMS user_init user_early_init main sys_start malloc watch_progress mixed lib ok)
+	set(_program overlay_start_${_fault})
+	set(_sources start_overlay.c)
+	set(_libraries "")
+	if(_fault STREQUAL "mixed")
+		list(APPEND _sources start_asm.sx)
+	elseif(_fault STREQUAL "lib")
+		set(_libraries LIBRARIES layer2d)
+	endif()
+	saturn_add_overlay(${_program} START SOURCES ${_sources} ${_libraries})
+	saturn_add_program(${_program}
+		SOURCES start_main.c
+		OVERLAY_REGION LOW 0x2000)
+	string(TOUPPER "${_fault}" _define)
+	target_compile_definitions(${_program} PRIVATE START_${_define})
+	list(APPEND _start_programs ${_program})
+endforeach()
+
 # A program alone has no IP.BIN to give its stacks (saturn.cmake): saturn_add_disc's defaults.
 foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross overlay_cross_regions
-		overlay_cross_within ${_cxx_big})
+		overlay_cross_within ${_cxx_big} ${_start_programs})
 	target_link_options(${_program} PRIVATE
 		"-Wl,--defsym=___master_stack=0x06004000" "-Wl,--defsym=___master_stack_end=0x06001E00"
 		"-Wl,--defsym=___slave_stack=0x06001E00" "-Wl,--defsym=___slave_stack_end=0x06000E00")
