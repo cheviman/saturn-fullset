@@ -3744,6 +3744,15 @@ native does the same since #342, so the script sees no page and must fail with
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
 ```
 
+[`tests/scrn_sf_cc`](tests/scrn_sf_cc) is which dots of a screen are blended (#1139): `vdp2_scrn_sf_cc_mode_set` with a mode
+on each NBG, by screen, by character, by dot and by the colour's MSB (SFCCMD, VDP2 manual, p. 245-247), each over the same
+patch of eight cases on a blue back screen. `scrn_sf_cc.py` compares the register, and says of each case whether it must be
+blended or whole. Its control, which never calls the function, must be wrong in the three modes that aren't the first:
+
+```
+py sdk/tests/scrn_sf_cc.py build/sdk/tests/scrn_sf_cc
+```
+
 ### Pattern name reads in both banks of a pair, on the console
 
 [`tests/pn_timing`](tests/pn_timing) is a disc for the console (#648). The VDP2 reads pattern names from two banks at

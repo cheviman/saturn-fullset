@@ -3518,8 +3518,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the fade disc through SAROO, a photo of the screen): the eight steps in order, from mostly the NBG to the
     quad, the gaps the NBG's, as the native's frame; a photo tells neither ratio 4 from 0 nor a channel to a
     5-bit step, so the question stays #169's.
-  - **Not set by Janus yet**: the special colour calculation modes (SFCCMD) and the gradation (CCCTL BOKEN), which
-    no program has asked for.
+  - **The special colour calculation modes** (SFCCMD, p. 247) are `vdp2_scrn_sf_cc_mode_set`'s since 28-12-2026 (#1139),
+    one mode a screen, refused where the manual forbids it: by dot in RGB, and by dot or by character on the external
+    screen. That a mode counts only while its screen is the top image is said in its header and not checked: which
+    screen is on top changes by dot.
+  - **Not set by Janus yet**: the gradation (CCCTL BOKEN), which no program has asked for.
 - **Translucency over libmic3d's scene in high resolution is a plane's colour calculation, not the sprite's**
   (03-12-2026, #417). #417 asked for translucent VDP1 sprites over textured VDP1 polygons, their blend the VDP2's
   colour calculation on the sprite layer. That can't be met as written:
