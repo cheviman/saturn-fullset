@@ -13,6 +13,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: the draw list in the program's memory** (`draw_list_memory_init()`, `draw_list_memory_split_init()`,
+  `layer2d/draw_list.h`, #1152): the list in a `static` array of `DRAW_LIST_MEMORY_SIZE(tables)` bytes, which the link counts,
+  with no `malloc()` linked for it. The sort's 6 bytes a table may be in low work RAM.
 - **liblayer2d: how wide a string is** (`text_width()`, `layer2d/text.h`, #1150): the dots of its widest line in a font and a
   spacing, as `text_vdp1_draw()` moves the pen, for text in the middle or against the right.
 - **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
@@ -577,6 +580,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- `draw_list_init` returns `bool`: false when the heap has no room, leaving a list of no tables that refuses every add and
+  window and writes nothing, with asserts and without them. It no longer stops the program there (`initGame()` still does)
+  (#1152).
 - The template's skill and its `STRUCTURE.md` say the order of a port's memory: the whole game works with the 4 MB RAM
   cartridge first, and then it is optimised to do without it. A finished port asks for the cartridge only if it really
   doesn't fit or runs better with it, with the measurement.

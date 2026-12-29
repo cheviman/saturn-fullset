@@ -767,6 +767,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug --control
    ```
 
+   `draw_list`'s memory (#1152), [`tests/draw_list_memory`](tests/draw_list_memory): the same frame through a list from the
+   heap, from an array of the program's that holds it exactly and with the sort's arrays in low work RAM must leave the same
+   command tables and picture, and the last two link no `malloc()`; with no room in the heap, with `draw_list.c`'s asserts
+   and without them, every call refuses and no table is written:
+
+   ```
+   py sdk/tests/draw_list_memory/draw_list_memory.py build/sdk/tests/draw_list_memory
+   py sdk/tests/draw_list_memory/draw_list_memory.py build/sdk/tests/draw_list_memory --control
+   ```
+
    A kept run of tables (#1144), [`tests/draw_list_kept`](tests/draw_list_kept): 673 tables kept in VDP1 VRAM, written
    three times and drawn at a depth among other sprites in two windows, against a disc that adds the same tables one by
    one: the pictures must be the same, the run's words the other list's, and it prints what each costs. The control sorts
