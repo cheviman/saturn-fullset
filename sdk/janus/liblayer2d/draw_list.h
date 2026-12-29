@@ -782,8 +782,9 @@ typedef struct draw_list_run {
 	uint32_t part_opened[DRAW_LIST_RUN_PARTS_MAX];
 	/// The local coordinates of the window of each part's last add.
 	int16_vec2_t local[DRAW_LIST_RUN_PARTS_MAX];
-	/// Where each part's tables start in a place, and how many it has.
+	/// Where each part's tables start in a place.
 	uint16_t part_first[DRAW_LIST_RUN_PARTS_MAX];
+	/// How many tables each part has.
 	uint16_t part_count[DRAW_LIST_RUN_PARTS_MAX];
 	/// The most tables it holds.
 	uint16_t capacity;
@@ -793,13 +794,15 @@ typedef struct draw_list_run {
 	uint8_t places;
 	/// The place being filled.
 	uint8_t place;
-	/// Its parts, and the one being filled.
+	/// How many parts it has.
 	uint8_t parts;
+	/// The part being filled.
 	uint8_t part;
-	/// A run of the frames' region (places 0, #1183): the list it last took room for, whether it had it, and which run of
-	/// that list's it is.
+	/// A run of the frames' region (places 0, #1183): the list it last took room for.
 	uint32_t taken;
+	/// Whether it had that room.
 	bool room;
+	/// Which run of that list's it is.
 	uint8_t slot;
 } draw_list_run_t;
 
@@ -1203,6 +1206,7 @@ void draw_list_show(void);
 /// A called run whose tables go in the frames' region (#1183): no VRAM of its own, and no capacity but what each frame
 /// takes with draw_list_run_room_take(). Every other call of a run holds for it. See "Called runs in the region" above.
 ///
+/// @param run The run to make; its memory is the program's.
 /// @param parts 1, or 2 to DRAW_LIST_RUN_PARTS_MAX for a run cut in parts.
 ///
 /// ### Example
@@ -1218,7 +1222,9 @@ void draw_list_run_region_init(draw_list_run_t *run, uint8_t parts);
 /// there is no room beside it. false, with the tables not drawn and draw_list_refused_get() counting it, when the region
 /// has no room for them in DRAW_LIST_MODE_REFUSE; in DRAW_LIST_MODE_STOP that stops the program.
 ///
+/// @param run The run, made with draw_list_run_region_init().
 /// @param count The tables the run is going to be sent, all its parts together.
+/// @return Whether it has the room.
 ///
 /// ### Example
 /// @code{.c}
