@@ -713,6 +713,9 @@ bones_scene_turned_add(bones_scene_work_t *work, const bones_pose_t *pose, bool 
 	const int32_t near = camera->near << DOT_SHIFT, base = pose->light[0], darkest = pose->darkest;
 	const bones_bone_t * const bones = work->turning.bones;
 
+	// bones_faces.sx reads a texture with a mov.l
+	assert(((uintptr_t)mesh->textures & 3) == 0);
+
 	if ((mesh->points_count > work->points_max) || (mesh->bones_count > work->bones_max)) {
 		return false;
 	}
