@@ -18205,3 +18205,20 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
 - **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
   frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
   `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.
+
+### The QOA pool in 8 bits cuts its samples, and whoever decodes makes the bytes (#1160, 29-12-2026)
+
+- `config.pcm8b`, false by default. `samples` counts samples in both sizes; a room is a multiple of 4 bytes in both.
+- **Cut, not rounded**: the byte is the sample's high one. Rounding needs an add and a clamp at 32,767 for the same noise
+  around the value; cutting leaves a constant -128 of 32768. Measured on the test's sounds: -127.4 mean, 73.9 rms. The cost
+  taken: a passage of a few units around 0 plays as 0 and -256.
+- The job, or the master where it decodes, narrows the 16-bit samples in place, four at a time: a byte at a time the slave's
+  job took 4.0 ms for one sound where 16 bits take 2.9, and four at a time 3.3.
+- The SH-2 writes sound RAM by words (ST-077-R2 p. 19), so a piece that begins or ends inside a word writes it whole.
+- **A width chosen at run time is a branch, not a shift**: `<< (pcm8b ? 0 : 1)` became calls to libgcc's `__ashlsi3` in the
+  16-bit path.
+- **Measured** on the native (`sdk/tests/qoa_pool.py`): every output is the decoded sample's high byte, master and slave,
+  with begins and from a sample on. The 16-bit pool's samples and data sizes are unchanged. Its times, the old test on the
+  old library and on the new one: the plays within 1%, an update where the master decodes up to 3% longer (4.83 to 4.96 ms),
+  one with nothing to decode 75 to 78 us; the program is 1 KB of code larger. `//?` Why the update's 3%: the instructions
+  added to it don't account for it, and the old library with as many unused bytes added did not move. `//?` The console.

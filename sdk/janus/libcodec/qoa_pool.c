@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
+ *    Modified:     29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
+ *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
  *                  27-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -47,10 +48,140 @@ extern uint16_t __scsp_sound_takes(uint8_t slot);
 // 46 ms (sdk/tests/audio_stream.py's TAIL); and the time here is worked out, not read.
 #define AFTER_MS		100
 
-// A room's samples: even, so that a sound begins on a longword and is written by longwords.
-#define ROOM_ALIGN		2
+// A channel's room is a multiple of these bytes, so that a sound begins on a longword and is written by longwords.
+#define ROOM_ALIGN_BYTES	4
+
+// A 16-bit sample's high byte is the 8-bit one: what is below it is dropped.
+#define PCM8B_SHIFT		8
+
+// ---------- The sizes ----------
+
+// The bytes of so many samples in sound RAM. A choice between the two and not a shift by the width: the SH-2 shifts by a
+// count it doesn't know with a call.
+static inline uint32_t
+_bytes(uint32_t samples, bool pcm8b)
+{
+	return pcm8b ? samples : samples * (uint32_t)sizeof(int16_t);
+}
+
+// The samples of room a channel of so many takes.
+static inline uint32_t
+_room_samples(uint32_t samples, bool pcm8b)
+{
+	const uint32_t align = pcm8b ? ROOM_ALIGN_BYTES : ROOM_ALIGN_BYTES / sizeof(int16_t);
+
+	return (samples + align - 1) & ~(align - 1);
+}
+
+// The samples of a channel as bytes, in the memory they are in, 4-byte aligned: each one's high byte, the first of the
+// two on the big-endian SH-2. Four at a time, a longword written for two read: a byte at a time, each a write to work
+// RAM, costs a fifth more of a job's time. No byte is written over a sample that is still to be read. This and the two
+// calls below that write bytes to sound RAM stay out of line: inlined, they grow the code a 16-bit pool runs.
+static __noinline void
+_narrow(int16_t *samples, uint32_t count)
+{
+	typedef uint32_t __attribute__((__may_alias__)) longword_t;
+
+	const longword_t *from = (const longword_t *)(const void *)samples;
+	longword_t *to = (longword_t *)(void *)samples;
+
+	for (uint32_t n = count / 4; n != 0; n--, from += 2) {
+		const uint32_t first = from[0];
+		const uint32_t second = from[1];
+
+		*to++ = (first & 0xFF000000UL) | ((first << PCM8B_SHIFT) & 0x00FF0000UL) |
+		    ((second >> 16) & 0x0000FF00UL) | ((second >> PCM8B_SHIFT) & 0x000000FFUL);
+	}
+
+	int8_t * const bytes = (int8_t *)samples;
+
+	for (uint32_t i = count & ~(uint32_t)3; i < count; i++) {
+		bytes[i] = (int8_t)(samples[i] >> PCM8B_SHIFT);
+	}
+}
 
 // ---------- Sound RAM ----------
+
+// The SH-2 writes sound RAM by words and longwords only, never by bytes (ST-077-R2 3.1, caution (1), p. 19): a piece of
+// 8-bit samples that begins or ends inside a word writes it whole.
+
+// count bytes from a byte address. What is before the first in its word stays, read from sound RAM; what is after the
+// last isn't written yet, and becomes silence.
+static __noinline void
+_copy8(uint32_t address, const uint8_t *samples, uint32_t count)
+{
+	if ((address & 1) != 0 && count != 0) {
+		volatile uint16_t * const word = (volatile uint16_t *)SOUND_RAM(address - 1);
+
+		*word = (uint16_t)((*word & 0xFF00) | *samples++);
+		address++;
+		count--;
+	}
+	if ((address & 2) != 0 && count >= 2) {
+		*(volatile uint16_t *)SOUND_RAM(address) = (uint16_t)((samples[0] << 8) | samples[1]);
+		samples += 2;
+		address += 2;
+		count -= 2;
+	}
+
+	volatile uint32_t *to = (volatile uint32_t *)SOUND_RAM(address);
+
+	if (((uintptr_t)samples & 3) == 0) {
+		const uint32_t *from = (const uint32_t *)(const void *)samples;
+
+		for (uint32_t n = count / 4; n != 0; n--) {
+			*to++ = *from++;
+		}
+		samples = (const uint8_t *)from;
+	} else {
+		for (uint32_t n = count / 4; n != 0; n--, samples += 4) {
+			*to++ = ((uint32_t)samples[0] << 24) | ((uint32_t)samples[1] << 16) | ((uint32_t)samples[2] << 8) |
+			    samples[3];
+		}
+	}
+
+	volatile uint16_t *word = (volatile uint16_t *)to;
+
+	if ((count & 2) != 0) {
+		*word++ = (uint16_t)((samples[0] << 8) | samples[1]);
+		samples += 2;
+	}
+	if ((count & 1) != 0) {
+		*word = (uint16_t)(samples[0] << 8);
+	}
+}
+
+// count bytes of silence from a byte address: what is before them in the first word stays, and past them nothing is
+// written yet.
+static __noinline void
+_clear8(uint32_t address, uint32_t count)
+{
+	if ((address & 1) != 0 && count != 0) {
+		*(volatile uint16_t *)SOUND_RAM(address - 1) &= 0xFF00;
+		address++;
+		count--;
+	}
+	if ((address & 2) != 0 && count >= 2) {
+		*(volatile uint16_t *)SOUND_RAM(address) = 0;
+		address += 2;
+		count -= 2;
+	}
+
+	volatile uint32_t *to = (volatile uint32_t *)SOUND_RAM(address);
+
+	for (uint32_t n = count / 4; n != 0; n--) {
+		*to++ = 0;
+	}
+
+	volatile uint16_t *word = (volatile uint16_t *)to;
+
+	if ((count & 2) != 0) {
+		*word++ = 0;
+	}
+	if ((count & 1) != 0) {
+		*word = 0;
+	}
+}
 
 // Two samples at a time: on the console a longword written there takes 33.80 cycles and a word 18.54 (docs/decisions.md,
 // #117). The address is a longword's for a room's start and after whole slices; after a turned loop's join, or a from's
@@ -107,9 +238,9 @@ _clear(uint32_t address, uint32_t count)
 static uint32_t
 _address(uint32_t base, const codec_qoa_pool_sound_t *sound, uint32_t channel, uint32_t sample)
 {
-	const uint32_t room = (sound->samples + ROOM_ALIGN - 1) & ~(uint32_t)(ROOM_ALIGN - 1);
+	const uint32_t room = _room_samples(sound->samples, sound->pcm8b);
 
-	return base + (sound->at + channel * room + sample) * sizeof(int16_t);
+	return base + _bytes(sound->at + channel * room + sample, sound->pcm8b);
 }
 
 // Leaves no old sound before the sample to.
@@ -125,8 +256,14 @@ _quiet(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t to, uint32_t *clea
 	if (to <= sound->quiet) {
 		return;
 	}
-	for (uint32_t c = 0; c < sound->channels; c++) {
-		_clear(_address(base, sound, c, sound->quiet), to - sound->quiet);
+	if (sound->pcm8b) {
+		for (uint32_t c = 0; c < sound->channels; c++) {
+			_clear8(_address(base, sound, c, sound->quiet), to - sound->quiet);
+		}
+	} else {
+		for (uint32_t c = 0; c < sound->channels; c++) {
+			_clear(_address(base, sound, c, sound->quiet), to - sound->quiet);
+		}
 	}
 	*cleared += sound->channels * (to - sound->quiet);
 	sound->quiet = to;
@@ -261,7 +398,8 @@ _frame_open(codec_qoa_pool_sound_t *sound, bool purge)
 }
 
 // Writes what was decoded after what is written: not the samples a from leaves out, and no more than the part of the
-// file the room is at has. At a turned loop's join the decoding goes back to the loop's start.
+// file the room is at has. At a turned loop's join the decoding goes back to the loop's start. The channels are apart
+// samples of 16 bits from each other; in an 8-bit pool each one's bytes are where its 16-bit samples began (_narrow()).
 static void
 _write(uint32_t base, codec_qoa_pool_sound_t *sound, const int16_t *samples, uint32_t apart, uint32_t count,
     uint32_t *decoded)
@@ -277,8 +415,14 @@ _write(uint32_t base, codec_qoa_pool_sound_t *sound, const int16_t *samples, uin
 	if (count == 0) {
 		return;
 	}
-	for (uint32_t c = 0; c < sound->channels; c++) {
-		_copy(_address(base, sound, c, sound->written), &samples[c * apart + dropped], count);
+	if (sound->pcm8b) {
+		for (uint32_t c = 0; c < sound->channels; c++) {
+			_copy8(_address(base, sound, c, sound->written), (const uint8_t *)&samples[c * apart] + dropped, count);
+		}
+	} else {
+		for (uint32_t c = 0; c < sound->channels; c++) {
+			_copy(_address(base, sound, c, sound->written), &samples[c * apart + dropped], count);
+		}
 	}
 	sound->written += count;
 	*decoded += sound->channels * count;
@@ -309,6 +453,12 @@ _chunk(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t slices, uint32_t *
 	}
 	for (uint32_t c = 0; c < sound->channels; c++) {
 		count = codec_qoa_slices_decode(&sound->qoa[c], &samples[c * CHUNK_SAMPLES], slices);
+	}
+	// Not what a from drops whole.
+	if (sound->pcm8b && count > sound->skip) {
+		for (uint32_t c = 0; c < sound->channels; c++) {
+			_narrow(&samples[c * CHUNK_SAMPLES], count);
+		}
 	}
 	_write(base, sound, samples, CHUNK_SAMPLES, count, decoded);
 	return sound->channels * slices;
@@ -348,6 +498,9 @@ _job(void *arg)
 			}
 			part->count = (uint16_t)codec_qoa_slices_decode(&part->qoa[c],
 			    &work->samples[part->at + c * part->slices * CODEC_QOA_SLICE_SAMPLES], part->slices);
+			if (part->pcm8b) {
+				_narrow(&work->samples[part->at + c * part->slices * CODEC_QOA_SLICE_SAMPLES], part->count);
+			}
 		}
 	}
 }
@@ -499,7 +652,8 @@ _parts_add(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound, ui
 		}
 		samples[*count] = (scsp_sound_sample_t) {
 			.address = _address(pool->address, sound, c, from),
-			.length = sound->samples - from
+			.length = sound->samples - from,
+			.pcm8b = sound->pcm8b
 		};
 		parts[*count].slot = (uint8_t)(slot + c);
 		parts[*count].sample = &samples[*count];
@@ -725,6 +879,7 @@ _decode_job(codec_qoa_pool_t *pool, const need_t *needs, uint32_t count)
 		}
 		part->sound = sound;
 		part->channels = sound->channels;
+		part->pcm8b = sound->pcm8b;
 		part->at = at;
 		part->slices = (uint16_t)some;
 		part->count = 0;
@@ -761,7 +916,7 @@ _in_use(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound, uint3
 static uint32_t
 _room(const codec_qoa_pool_sound_t *sound)
 {
-	return sound->channels * ((sound->samples + ROOM_ALIGN - 1) & ~(uint32_t)(ROOM_ALIGN - 1));
+	return sound->channels * _room_samples(sound->samples, sound->pcm8b);
 }
 
 // A place in the table and room for so many samples, over sounds that aren't in use, or NULL. The room is looked for from
@@ -924,7 +1079,7 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 		return CODEC_QOA_POOL_OK;
 	}
 
-	const uint32_t room = info.channels * ((shape->samples + ROOM_ALIGN - 1) & ~(uint32_t)(ROOM_ALIGN - 1));
+	const uint32_t room = info.channels * _room_samples(shape->samples, pool->pcm8b);
 
 	if (room > pool->config.samples) {
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
@@ -944,6 +1099,7 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 	sound->voices = 0;
 	sound->channels = (uint8_t)info.channels;
 	sound->bad = false;
+	sound->pcm8b = pool->pcm8b;
 	sound->first = shape->first;
 	sound->turn = shape->turn;
 	sound->back = shape->back;
@@ -976,7 +1132,8 @@ codec_qoa_pool_init(codec_qoa_pool_t *pool)
 	const codec_qoa_pool_config_t * const config = &pool->config;
 	const bool jobs = (config->workers != CPU_JOB_MASTER);
 
-	if (config->samples == 0 || config->samples > SCSP_SOUND_RAM_SIZE / sizeof(int16_t) || config->sounds == NULL ||
+	if (config->samples == 0 || config->samples > SCSP_SOUND_RAM_SIZE ||
+	    _bytes(config->samples, config->pcm8b) > SCSP_SOUND_RAM_SIZE || config->sounds == NULL ||
 	    config->sounds_max == 0 || config->slices < CHANNELS_MAX || config->workers == 0 ||
 	    (config->workers & ~CPU_JOB_CPUS) != 0 || (jobs && config->work == NULL) ||
 	    (config->begins_max != 0 && (!jobs || config->begins == NULL))) {
@@ -994,7 +1151,7 @@ codec_qoa_pool_init(codec_qoa_pool_t *pool)
 	}
 
 	if (!_ready(pool)) {
-		pool->address = __scsp_sound_take((config->samples * sizeof(int16_t) + 3) & ~(uint32_t)3);
+		pool->address = __scsp_sound_take((_bytes(config->samples, config->pcm8b) + 3) & ~(uint32_t)3);
 		pool->starts = __scsp_sound_starts();
 		if (pool->address == 0) {
 			return CODEC_QOA_POOL_ERROR_NO_ROOM;
@@ -1013,6 +1170,7 @@ codec_qoa_pool_init(codec_qoa_pool_t *pool)
 	for (uint32_t i = 0; i < SCSP_SLOT_COUNT; i++) {
 		pool->voices[i].sound = NULL;
 	}
+	pool->pcm8b = config->pcm8b;
 	pool->begins = config->begins;
 	pool->begins_max = config->begins_max;
 	for (uint32_t i = 0; i < pool->begins_max; i++) {

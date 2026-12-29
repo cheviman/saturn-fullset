@@ -2,10 +2,11 @@
 Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
-              three discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.2.0
+              discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
+Version:      0.3.0
 Created:      27-12-2026
-Modified:     29-12-2026 (0.2.0: from.c's two discs, a play from a sample on and the beginnings left to jobs, #1148);
+Modified:     29-12-2026 (0.3.0: the pool in 8 bits, held to the decoded samples cut to their high byte, #1160);
+              29-12-2026 (0.2.0: from.c's two discs, a play from a sample on and the beginnings left to jobs, #1148);
               27-12-2026
 Author:       Sebastian Toyos
 
@@ -21,6 +22,10 @@ nowhere like the sound. The control disc clears nothing ahead of the slot and ha
 from.c's discs (#1148) play from a sample on: qoa_pool_from decodes on the master, qoa_pool_begins leaves each sound's
 beginning to a job of the slave, with the pool in low work RAM. Their controls: a sound expected from one sample later,
 and a loop entered past its start expected to go back to where it was entered, both have to be found wrong.
+
+Each disc but the control is run again with the pool in 8 bits (#1160), its name ending in _pcm8b: what comes out must
+be the decoded samples cut to their high byte. The controls: what the 16-bit pool plays has to be found wrong against
+that, and what the 8-bit one plays against the whole 16 bits.
 
     py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
 """
@@ -45,6 +50,10 @@ from audio_hash import parse_wav  # noqa: E402
 PROJECT = "qoa_pool"
 DISC, SLAVE, CONTROL = "qoa_pool", "qoa_pool_slave", "qoa_pool_nohold"
 FROM, BEGINS = "qoa_pool_from", "qoa_pool_begins"
+# The same with the pool in 8 bits.
+PCM8B = "_pcm8b"
+# The sound RAM of main.c's pool of 72 * 1024 samples, in bytes, at 16 and at 8 bits.
+POOL_BYTES = {False: 2 * 72 * 1024, True: 72 * 1024}
 # A loop's compared samples: less than from.c's LOOP_FRAMES give.
 FROM_LOOP = 20000
 FRAMES = 4000
@@ -58,6 +67,9 @@ ATTACK = 24
 FULL = 32768
 # How far an output may be from its samples times the gain: a slot's rounding, twice, and the output's.
 NEAR = 2.5
+# How far past the first output that isn't the sample one by one the pitch's twos may seem to start: the pitch changed
+# before it, and the outputs kept agreeing by chance, as equal samples side by side do, often so in 8 bits.
+PITCH_LATE = 16
 # The gain fitted, over so many samples, may be this far from full level.
 FIT = 4096
 GAIN_TOLERANCE_DB = 0.2
@@ -97,6 +109,18 @@ def decoded(base):
 				f"{len(samples)} samples")
 		out[name] = [samples[c::channels] for c in range(channels)]
 	return out
+
+
+def cut(sounds):
+	"""The sounds as an 8-bit slot plays them in 16-bit steps: each sample's high byte, the low one 0."""
+	return {name: [[v >> 8 << 8 for v in channel] for channel in channels] for name, channels in sounds.items()}
+
+
+def noise_of(sounds):
+	"""(mean, rms around it) of what cutting takes from the sounds, in 16-bit steps."""
+	lost = [(v >> 8 << 8) - v for channels in sounds.values() for channel in channels for v in channel]
+	mean = sum(lost) / len(lost)
+	return mean, math.sqrt(sum((v - mean) ** 2 for v in lost) / len(lost))
 
 
 def added(first, second):
@@ -151,7 +175,7 @@ def from_steps(sounds, disc):
 		("four together from their samples", added(s["a"][100:], s["b"][5000:]), added(s["c"], s["d"][9000:]), 1,
 			"all"),
 	]
-	if disc == BEGINS:
+	if disc.startswith(BEGINS):
 		steps.append(("the last of three, the others never heard", s["b"][3:], none, 1, "all"))
 	return steps
 
@@ -159,7 +183,7 @@ def from_steps(sounds, disc):
 def from_said(disc):
 	right = [("init", 0, 0), ("again", 1, 0), ("steps", 0, 0),
 		("arguments", -1, -1)]
-	if disc == BEGINS:
+	if disc.startswith(BEGINS):
 		right += [("dropped", 1, 0), ("no_room", -3, 0)]
 	return right
 
@@ -174,7 +198,7 @@ def check_from(disc, lines, sides, sounds):
 	# With the beginnings out, the slot starts at the first or the second update after the play.
 	waited = said.get("waited", [-1, 0])[0]
 	results.append((f"{disc}: {waited} updates until it was started",
-		None if waited in ((1, 2) if disc == BEGINS else (0,)) else "not what it must be"))
+		None if waited in ((1, 2) if disc.startswith(BEGINS) else (0,)) else "not what it must be"))
 	found = pieces(sides)
 	# What comes after the steps are the sounds of the plays from.c times.
 	if len(found) < len(steps):
@@ -285,7 +309,7 @@ def step_check(sides, step_of, piece):
 	turn = differ(sides, want, at, 1, ATTACK, count)
 	if turn is None:
 		return name, "its pitch didn't change"
-	for first in range(turn - 3, turn + 4):
+	for first in range(turn - 3, turn + PITCH_LATE):
 		rest = [right[first::2]]
 		if differ([sides[1], sides[1]], [rest[0], rest[0]], at + turn, 1, 2, len(rest[0]) - 1) is None:
 			return f"{name}: {turn} samples one by one and {len(rest[0])} by twos", None
@@ -295,7 +319,7 @@ def step_check(sides, step_of, piece):
 # What the program must say: (line, its two numbers, None for one that isn't fixed).
 def said_right(disc):
 	return [
-		("before", -4, 0), ("init", 0, 0), ("cartridge", 1, 0), ("arguments", 8, 0), ("again", 1, 0), ("playing", 1, 0),
+		("before", -4, 0), ("init", 0, 0), ("ram", POOL_BYTES[disc.endswith(PCM8B)], 0), ("cartridge", 1, 0), ("arguments", 8, 0), ("again", 1, 0), ("playing", 1, 0),
 		("stopped", 0, 0), ("late", 0, 0), ("back", SOUNDS["a"][2], 0), ("pitch", 0, 0), ("steps", 0, 0),
 		("room", 0, -3), ("room_stopped", 0, -3), ("room_later", 0, 0), ("forget", 0, 0)
 	]
@@ -303,6 +327,17 @@ def said_right(disc):
 
 def said_of(lines):
 	return {line.split()[0]: [int(n) for n in line.split()[1:]] for line in lines if len(line.split()) == 3}
+
+
+def check_widths(sides16, sides8, sounds):
+	"""A pool that plays the sounds in 16 bits has to fail the 8-bit check, and the other way round."""
+	results = []
+	for what, sides, expected, against in (("the 16-bit pool held to the 8 bits", sides16, sounds, cut(sounds)),
+			("the 8-bit pool held to the 16 bits", sides8, cut(sounds), sounds)):
+		sides = gain_fit(sides, expected["a"][0])[0]
+		problem = step_check(sides, steps_of(against)[0], pieces(sides)[0])[1]
+		results.append((f"control, {what}: {problem}", None if problem else "it passed"))
+	return results
 
 
 def check(disc, lines, sides, sounds):
@@ -350,6 +385,8 @@ COSTS = [
 	("cost_four", "an update while four are decoded, mean and longest, us"),
 	("latency_qoa", "from the call to the key on, decoded, mean and longest, us"),
 	("latency_pcm", "from the call to the key on, PCM, mean and longest, us"),
+	("job_one", "an update's job on the slave while one is decoded, mean and longest, us"),
+	("job_four", "an update's job on the slave while four are decoded, mean and longest, us"),
 ]
 
 
@@ -384,29 +421,37 @@ def main():
 				until=sci_project.Prefix(CONTROL_LAST) if disc == CONTROL else LAST_LINE)
 			return lines, outputs_read(wav)
 
-		discs = (DISC, SLAVE, CONTROL, FROM, BEGINS)
+		plain = (DISC, SLAVE)
+		from_discs = (FROM, BEGINS)
+		mains = plain + tuple(disc + PCM8B for disc in plain)
+		froms = from_discs + tuple(disc + PCM8B for disc in from_discs)
+		discs = (CONTROL, *mains, *froms)
 		with ThreadPoolExecutor(2) as pool:
 			ran = dict(zip(discs, pool.map(disc_run, discs)))
 
 		results = []
-		for disc in (DISC, SLAVE, FROM, BEGINS):
+		for disc in mains + froms:
 			if LAST_LINE not in ran[disc][0]:
 				results.append((disc, "it did not reach its end\n" + "\n".join(ran[disc][0][-10:])))
-		for disc in (DISC, SLAVE):
-			results += check(disc, *ran[disc], sounds)
+		heard = {disc: cut(sounds) if disc.endswith(PCM8B) else sounds for disc in mains + froms}
+		for disc in mains:
+			results += check(disc, *ran[disc], heard[disc])
 		results += check_controls(ran[DISC][1], ran[CONTROL][1], sounds)
-		for disc in (FROM, BEGINS):
-			results += check_from(disc, *ran[disc], sounds)
+		results += check_widths(ran[DISC][1], ran[DISC + PCM8B][1], sounds)
+		for disc in froms:
+			results += check_from(disc, *ran[disc], heard[disc])
 
 		failed = 0
 		for what, problem in results:
 			failed += problem is not None
 			print(f"FAIL {what}: {problem}" if problem else f"ok   {what}")
-		for disc in (DISC, SLAVE):
+		mean, rms = noise_of(sounds)
+		print(f"     what cutting to 8 bits takes from these sounds: {mean:+.1f} mean, {rms:.1f} rms, of 32768")
+		for disc in mains:
 			said = said_of(ran[disc][0])
 			for name, what in COSTS:
 				print(f"     {disc}: {what}: {said.get(name)}")
-		for disc in (FROM, BEGINS):
+		for disc in froms:
 			said = said_of(ran[disc][0])
 			for name in ("sizes", "sizes_begin"):
 				print(f"     {disc}: {name}: {said.get(name)}")

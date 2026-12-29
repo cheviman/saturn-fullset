@@ -4,10 +4,12 @@
  *                  that start together, one that is still in the pool, one with a loop, one of two channels from the
  *                  cartridge, one of 60,000 samples, one that a frame of ten fields catches half decoded, one whose room
  *                  was given to others and one whose pitch changes. What the calls return and what they take goes out on
- *                  the master's SCI, and the sound is sdk/tests/qoa_pool.py's to read.
- *    Version:      0.1.0
+ *                  the master's SCI, and the sound is sdk/tests/qoa_pool.py's to read. The _pcm8b discs are the same with
+ *                  the pool in 8 bits (#1160).
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the pool in 8 bits, the sound RAM it takes and a job's time, #1160);
+ *                  27-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The lines on the SCI, numbers decimal, are "<name> <number> <number>": qoa_pool.py says what each must be.
@@ -37,6 +39,9 @@
 #ifndef QOA_POOL_HOLD_MS
 #define QOA_POOL_HOLD_MS	CODEC_QOA_POOL_HOLD_MS
 #endif
+#ifndef QOA_POOL_PCM8B
+#define QOA_POOL_PCM8B		0
+#endif
 
 // FILL and LONG don't fit together, so LONG is decoded over what FILL left.
 #define POOL_SAMPLES	(72 * 1024)
@@ -55,6 +60,8 @@
 #define GAP_FRAMES	14
 #define HELD_FIELDS	10
 #define LATENCY_TIMES	16
+// The updates whose jobs are timed: more than the longest of the sounds needs.
+#define JOB_UPDATES	24
 
 CODEC_QOA_POOL_DEFINE(_pool, POOL_SAMPLES, 16, SLICES, QOA_POOL_CPUS);
 
@@ -301,6 +308,40 @@ _call(const codec_qoa_pool_play_t *plays, uint32_t count)
 	return _us(start);
 }
 
+// What the slave takes for an update's job, in us, the mean and the longest: from the update's return to the job done.
+// 0 0 where the master decodes.
+static void
+_job_time(const char *name, const codec_qoa_pool_play_t *plays, uint32_t count)
+{
+	uint32_t sum = 0;
+	uint32_t max = 0;
+	uint32_t jobs = 0;
+
+	(void)codec_qoa_pool_forget(&_pool, NULL);
+	_frames(12);
+	(void)codec_qoa_pool_play_together(&_pool, plays, count);
+
+	for (uint32_t i = 0; i < JOB_UPDATES; i++) {
+		vdp2_sync();
+		vdp2_sync_wait();
+		codec_qoa_pool_update(&_pool);
+		if (_pool.job == CPU_JOB_NONE) {
+			continue;
+		}
+
+		const uint32_t start = cpu_perf_count_get();
+
+		cpu_jobs_job_wait(_pool.job);
+
+		const uint32_t us = _us(start);
+
+		sum += us;
+		max = (us > max) ? us : max;
+		jobs++;
+	}
+	_line(name, (jobs != 0) ? (int32_t)(sum / jobs) : 0, (int32_t)max);
+}
+
 static void
 _costs(void)
 {
@@ -363,6 +404,8 @@ _costs(void)
 	_pool.config.hold_ms = CODEC_QOA_POOL_HOLD_MS;
 	(void)scsp_sound_sample_load(&sample, pcm, sizeof(pcm) / sizeof(pcm[0]), false);
 	_latency("latency_pcm", &one, &sample);
+	_job_time("job_one", &one, 1);
+	_job_time("job_four", four, 4);
 }
 
 int
@@ -373,11 +416,20 @@ main(void)
 	scsp_sound_init();
 	cpu_perf_init();
 	dram_cart_init();
+	_pool.config.pcm8b = QOA_POOL_PCM8B;
 
 	error = codec_qoa_pool_play(&_pool, 4, snd_a, SND_A_SIZE, &(scsp_sound_play_t){ .level = 0 });
 	_line("before", error, 0);
 	error = codec_qoa_pool_init(&_pool);
 	_line("init", error, codec_qoa_pool_init(&_pool));
+
+	// What is taken after the pool starts where it ends: the bytes of sound RAM it took.
+	{
+		scsp_sound_sample_t after;
+
+		(void)scsp_sound_sample_take(&after, 2, false);
+		_line("ram", (int32_t)(after.address - _pool.address), 0);
+	}
 
 	// The file in the cartridge's RAM, as a game's loader leaves it there
 	const bool cart = (dram_cart_id_get() != DRAM_CART_ID_INVALID);

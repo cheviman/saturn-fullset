@@ -115,6 +115,13 @@ frame_sound(void)
 to know it, to know where the slot is. Each sound has up to 65,536 samples a channel, 3 s at 22,050 Hz. When what plays
 fills the pool, a new sound is refused and none is cut.
 
+**In 8 bits, half the sound RAM.** With `effects.config.pcm8b = true`, set before `codec_qoa_pool_init`, the pool keeps
+its sounds as the SCSP's PCM8B: the macro's second number, 64 * 1024 samples, takes 64 KB and not 128. Each sample is its
+high byte, cut: that adds noise 50 dB under a full-scale sine, more beside a quiet sound, so encode effects loud and play
+them at a lower level. The calls are the same, and so are the slices, which count samples. It costs no more time to the
+master: half the bytes go to sound RAM, and a call that plays a new sound is some 17% shorter. The slave's job, which makes
+the bytes, is some 12% longer.
+
 **Which to use.** PCM (`scsp_sound_sample_load`) for what plays all the time or has to be heard at once, and for all of them
 while they fit in sound RAM. The pool for the rest: voices, blasts, the sounds of one level. Measured on the emulator, for
 sounds at 22,050 Hz:

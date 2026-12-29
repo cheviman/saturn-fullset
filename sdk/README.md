@@ -2967,7 +2967,9 @@ decoded as they play, and with nothing to decode while they stay there. The soun
 master decoding and with the slave: one sound alone, four together, one that comes again from the pool, a loop, two
 channels from the cartridge, 60,000 samples, one whose room was given out and one whose pitch changes. A frame of ten
 fields in the middle of a sound leaves silence and then the sound at its place; the control disc clears nothing, and the
-old sound has to be found there. It prints the times too:
+old sound has to be found there. The pool in 8 bits (`config.pcm8b`, #1160) goes through all of it again: what comes out
+must be each decoded sample's high byte, and each pool held to the other's samples has to be found wrong. It prints the
+times too:
 
 ```
 python3 sdk/tests/qoa_pool.py build/sdk

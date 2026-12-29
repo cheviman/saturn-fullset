@@ -3,10 +3,12 @@
 #               qoa_pool_slave by jobs of the slave. qoa_pool_nohold is the control: it clears nothing ahead of a slot, so a
 #               held frame lets it reach an old sound. sdk/tests/qoa_pool.py makes the sounds in QOA_POOL_SOUNDS, builds the
 #               three and runs them, and from.c's two (#1148): qoa_pool_from plays from a sample on with the
-#               master decoding, qoa_pool_begins with the beginnings left to the slave's jobs.
-# Version:      0.2.0
+#               master decoding, qoa_pool_begins with the beginnings left to the slave's jobs. Each but the control is built
+#               again with the pool in 8 bits, its name ending in _pcm8b (#1160).
+# Version:      0.3.0
 # Created:      27-12-2026
-# Modified:     29-12-2026 (0.2.0: from.c's discs, #1148);
+# Modified:     29-12-2026 (0.3.0: the discs with the pool in 8 bits, #1160);
+#               29-12-2026 (0.2.0: from.c's discs, #1148);
 #               27-12-2026
 # Author:       Sebastian Toyos
 
@@ -21,7 +23,7 @@ if(NOT QOA_POOL_SOUNDS)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
-foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold)
+foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold qoa_pool_pcm8b qoa_pool_slave_pcm8b)
 	saturn_add_disc(${_disc}
 		SOURCES main.c
 		LIBRARIES codec
@@ -33,7 +35,7 @@ foreach(_disc qoa_pool qoa_pool_slave qoa_pool_nohold)
 	endforeach()
 	target_compile_options(${_disc} PRIVATE -Werror)
 endforeach()
-foreach(_disc qoa_pool_from qoa_pool_begins)
+foreach(_disc qoa_pool_from qoa_pool_begins qoa_pool_from_pcm8b qoa_pool_begins_pcm8b)
 	saturn_add_disc(${_disc}
 		SOURCES from.c
 		LIBRARIES codec
@@ -45,6 +47,13 @@ foreach(_disc qoa_pool_from qoa_pool_begins)
 	endforeach()
 	target_compile_options(${_disc} PRIVATE -Werror)
 endforeach()
-target_compile_definitions(qoa_pool_begins PRIVATE QOA_POOL_BEGINS=1)
-target_compile_definitions(qoa_pool_slave PRIVATE QOA_POOL_CPUS=CPU_JOB_SLAVE)
+foreach(_disc qoa_pool_begins qoa_pool_begins_pcm8b)
+	target_compile_definitions(${_disc} PRIVATE QOA_POOL_BEGINS=1)
+endforeach()
+foreach(_disc qoa_pool_slave qoa_pool_slave_pcm8b)
+	target_compile_definitions(${_disc} PRIVATE QOA_POOL_CPUS=CPU_JOB_SLAVE)
+endforeach()
+foreach(_disc qoa_pool qoa_pool_slave qoa_pool_from qoa_pool_begins)
+	target_compile_definitions(${_disc}_pcm8b PRIVATE QOA_POOL_PCM8B=1)
+endforeach()
 target_compile_definitions(qoa_pool_nohold PRIVATE QOA_POOL_HOLD_MS=0)
