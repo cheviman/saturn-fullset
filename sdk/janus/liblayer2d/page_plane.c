@@ -4,9 +4,10 @@
  *                  pages, the screens' own sets, two or three line tables a screen and two column tables in VDP2 VRAM,
  *                  plans the banks with plane_banks, writes the registers through Janus's setters and hands out
  *                  addresses. sdk/tests/page_planes judges it.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.3.0: 16 x 16 characters, NBG2 and NBG3, three line tables, special priority and the
+ *    Modified:     29-12-2026 (0.3.1: page_plane_lines_off, #1163);
+ *                  29-12-2026 (0.3.0: 16 x 16 characters, NBG2 and NBG3, three line tables, special priority and the
  *                  exchange of planes, #1163);
  *                  29-12-2026 (0.2.0: page_plane_lines_fields_get, #1157)
  *    Author:       Sebastian Toyos
@@ -713,6 +714,20 @@ page_plane_lines_fields_get(page_plane_t *planes, vdp2_scrn_t screen, vdp2_scrn_
 	    !"page_plane: line table fields that are none or aren't the layout's");
 
 	return _lines_next(planes, k, fields);
+}
+
+void
+page_plane_lines_off(page_plane_t *planes, vdp2_scrn_t screen)
+{
+	assert(planes != NULL);
+	const int k = _screen_index(planes, screen);
+
+	assert((planes->layout.nbg[k].lines != 0) || !"page_plane: a screen with no line table");
+	assert(_registers_free() || !"page_plane: line tables off with a vdp2_sync pending: vdp2_sync_wait first");
+	// lines_shown stays: the next table handed out is the one after it, which no commit since has named. No fields
+	// named keeps the lines off through an exchange of planes.
+	planes->line_named[k] = 0;
+	_lines_register(planes, k, 0);
 }
 
 uint32_t *

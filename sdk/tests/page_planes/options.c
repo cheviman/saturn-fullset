@@ -4,8 +4,9 @@
  *                  1024 dots of 16 x 16 characters in 256 colours (NBG0 and NBG1 with line tables, NBG2 whole) over one
  *                  set of 1024 characters in two banks, and a text of 8 x 8 cells on NBG3 with a set of its own. NBG0
  *                  has the special priority by character, so some of its names go over NBG1. The disc shows NBG2 and
- *                  NBG3 and hides them, and exchanges the planes of NBG0 and NBG1. COPIES runs it with two copies of
- *                  256 characters and flips once. page_plane_options.py works out every picture from the same rules.
+ *                  NBG3 and hides them, exchanges the planes of NBG0 and NBG1, and turns NBG0's line table off and on
+ *                  again. COPIES runs it with two copies of 256 characters and flips once. page_plane_options.py works
+ *                  out every picture from the same rules.
  *                  The controls: CHAR_SIZE says NBG0's characters are 8 x 8; BGON shows NBG2 with BGON alone, without
  *                  its reads; MAPS exchanges the maps alone, which leaves the line tables behind; PRIORITY leaves the
  *                  special priority off.
@@ -417,6 +418,20 @@ main(void)
 #elif PAGE_OPTIONS_VARIANT != CHAR_SIZE
 	page_plane_planes_exchange(&_planes);
 #endif
+	_commit();
+	_hold(HOLD);
+
+	/* NBG0 whole, by its scroll registers, and by lines again: its plane is now 1. */
+	page_plane_lines_off(&_planes, VDP2_SCRN_NBG0);
+	_commit();
+	_hold(HOLD);
+	{
+		uint32_t * const to = page_plane_lines_get(&_planes, VDP2_SCRN_NBG0);
+
+		for (uint32_t v = 0; v < LINES; v++) {
+			to[v] = _line_x(1, v, 0) << 16;
+		}
+	}
 	_commit();
 	_hold(HOLD);
 #endif

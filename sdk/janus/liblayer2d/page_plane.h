@@ -5,9 +5,10 @@
  *                  VRAM, plans the banks and cycle patterns (plane_banks, #123), writes the registers and gives the program
  *                  the addresses. It copies nothing and keeps nothing in work RAM: the program's loops write the words.
  *                  sdk/tests/page_planes judges it.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.3.0: 16 x 16 characters, NBG2 and NBG3, three line tables, the special priority and
+ *    Modified:     29-12-2026 (0.3.1: page_plane_lines_off, and what a frame given up does to the tables, #1163);
+ *                  29-12-2026 (0.3.0: 16 x 16 characters, NBG2 and NBG3, three line tables, the special priority and
  *                  the exchange of planes, #1163);
  *                  29-12-2026 (0.2.0: page_plane_lines_fields_get, a line table's fields by frame, #1157)
  *    Author:       Sebastian Toyos
@@ -65,8 +66,9 @@
  * vdp2_sync() keeps the registers it found, and its V blank sends those when the VDP1's list has ended: the program
  * writes the next frame's while it waits. A screen with line_tables 3 has a table for that: one on the screen, one
  * waiting and one being written. There page_plane_lines_get() and page_plane_lines_fields_get() of such a screen,
- * page_plane_planes_exchange() and page_plane_screen_show() work with a commit pending. Only one may be pending:
- * vdp2_sync_wait() before the next vdp2_sync(). The other calls that hand out a table, and the flip, still wait.
+ * page_plane_lines_off(), page_plane_planes_exchange() and page_plane_screen_show() work with a commit pending. Only one
+ * may be pending: vdp2_sync_wait() before the next vdp2_sync(). The other calls that hand out a table, and the flip,
+ * still wait.
  *
  * A line table's fields. The layout says the most a screen's table has (page_plane_screen_t.lines) and the room is made
  * for them. page_plane_lines_get() gives a table of all of them; page_plane_lines_fields_get() gives one of some of
@@ -398,8 +400,13 @@ extern void page_plane_map_set(page_plane_t *planes, vdp2_scrn_t screen, const u
  * longwords each (x, y, zoom
  * increment, as 16.16 of which the chip reads 11 and 8 bits, Figure 5.4, p. 132; only the fields the layout asked).
  * The registers take those fields too, whatever a page_plane_lines_fields_get() before asked.
- * Call it once a screen a commit: a second call gives back the table on the screen. A frame that doesn't call it
- * keeps the table shown.
+ * A frame that doesn't call it keeps the table shown.
+ *
+ * Call it, or page_plane_lines_fields_get(), once a screen a commit, and give each table handed out its vdp2_sync():
+ * the layer counts calls, not commits. A program that gives a frame up after the call, with no vdp2_sync(), keeps the
+ * pointer and writes the next frame's lines there without calling again: the registers still name that table, so it
+ * must be whole at any vdp2_sync() made in between. Calls with no vdp2_sync() between them reach the table on the
+ * screen: the second one with 2 tables, or with 3 and a commit pending; the third one with 3 and none pending.
  *
  * @param planes The layer, set.
  * @param screen A screen with a line table.
@@ -422,8 +429,8 @@ extern uint32_t *page_plane_lines_get(page_plane_t *planes, vdp2_scrn_t screen);
  * those fields alone. An entry is one longword for each field asked, next to each other in the order x, y, zoom
  * (Figures 5.4 and 5.5, pp. 132-133): x alone is line_entries longwords, x and zoom are two a line, the zoom second.
  * The interval is the layout's. Without y the lines go by the screen's vertical scroll register and increment
- * (vdp2_scrn_scroll_y_set; page_plane_set leaves 0), without x by its horizontal one. Call it, or
- * page_plane_lines_get(), once a screen a commit.
+ * (vdp2_scrn_scroll_y_set; page_plane_set leaves 0), without x by its horizontal one. Once a screen a commit, as
+ * page_plane_lines_get() says.
  *
  * @param planes The layer, set.
  * @param screen A screen with a line table.
@@ -441,6 +448,26 @@ extern uint32_t *page_plane_lines_get(page_plane_t *planes, vdp2_scrn_t screen);
  * @endcode
  */
 extern uint32_t *page_plane_lines_fields_get(page_plane_t *planes, vdp2_scrn_t screen, vdp2_scrn_ls_type_t fields);
+
+/**
+ * The screen goes without its line table: its SCRCTL line scroll fields are 0 with the next vdp2_sync(), and it moves
+ * by its scroll registers (vdp2_scrn_scroll_x_set, _y_set) until page_plane_lines_get() or
+ * page_plane_lines_fields_get() turns the lines on again, with a table that is neither on the screen nor waiting. It
+ * hands out no table and uses none up, so it may be called frame after frame. With a commit pending it needs the
+ * registers held (the file's top, "A commit that waits"). The column scroll stays as it is.
+ *
+ * @param planes The layer, set.
+ * @param screen A screen with a line table.
+ *
+ * ### Example
+ * @code{.c}
+ * extern page_plane_t planes; // set, NBG0 with a table of x
+ * page_plane_lines_off(&planes, VDP2_SCRN_NBG0);	// this frame the plane goes whole
+ * vdp2_scrn_scroll_x_set(VDP2_SCRN_NBG0, FIX16(12));
+ * vdp2_sync();
+ * @endcode
+ */
+extern void page_plane_lines_off(page_plane_t *planes, vdp2_scrn_t screen);
 
 /**
  * The frame's column table, and turns the vertical cell scroll on for the screens of the layout that take it: the

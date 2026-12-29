@@ -806,8 +806,8 @@ come on top of this (the SDK milestone's issues).
    Its options (#1163), [`options.c`](tests/page_planes/options.c): three planes of 1,024 x 1,024 dots of 16 x 16
    characters in 256 colours, two with line tables and one that moves whole, over one set of 1,024 characters, and a text of
    8 x 8 cells on NBG3 with a set of its own; the special priority by character; NBG2 and NBG3 hidden and shown; the planes
-   of NBG0 and NBG1 exchanged. The variants run it with two copies, and write three line tables while the frame before waits
-   for its commit. The controls say NBG0's characters are 8 x 8, show NBG2 without its reads, exchange the maps without
+   of NBG0 and NBG1 exchanged; NBG0's line table off and on again. The variants run it with two copies,
+   and write three line tables while the frame before waits for its commit. The controls say NBG0's characters are 8 x 8, show NBG2 without its reads, exchange the maps without
    the line tables, leave the special priority off and write into the table on the screen:
 
    ```

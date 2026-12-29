@@ -59,8 +59,9 @@ def line_x(plane, v, f):
 class Picture:
 	"""One picture: copy g's characters, the screens shown, the plane NBG0 and NBG1 each show and the lines' frame."""
 
-	def __init__(self, g, chars, screens=(0, 1, 2, 3), planes=(0, 1), f=0):
+	def __init__(self, g, chars, screens=(0, 1, 2, 3), planes=(0, 1), f=0, whole=()):
 		self.g, self.chars, self.screens, self.planes, self.f = g, chars, screens, planes, f
+		self.whole = whole	# the screens with their line table off
 
 	def dot(self, screen, x, y, cache):
 		"""(palette index, special priority bit) of the screen's dot (x, y) of its map, or None for transparent."""
@@ -88,7 +89,7 @@ class Picture:
 			starts = []
 			for screen in self.screens:
 				sx, sy = SCROLL[screen]
-				if screen < 2:
+				if screen < 2 and screen not in self.whole:
 					sx = line_x(self.planes[screen], v, self.f)
 				starts.append((screen, sx, v + sy))
 			for h in range(WIDTH):
@@ -128,6 +129,8 @@ def pictures(variant):
 		out.append(("the other copy", Picture(1, chars).rgba(True)))
 		last = 1
 	out.append(("planes exchanged", Picture(last, chars, planes=(1, 0)).rgba(True)))
+	out.append(("NBG0 whole", Picture(last, chars, planes=(1, 0), whole=(0,)).rgba(True)))
+	out.append(("lines again", out[-2][1]))
 	return out
 
 
