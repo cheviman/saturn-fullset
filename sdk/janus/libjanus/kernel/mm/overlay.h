@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
  *                  one region of memory, or in several (#1119), each a file of the disc that overlay_load() reads into
  *                  its region, or overlay_load_start() while the program goes on (#908).
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      21-12-2026
- *    Modified:     29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     29-12-2026 (0.5.0: the load purges the slave's cache too when asked, #1201); 29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -17,6 +17,7 @@
 /// @brief Code overlays: overlay_load() reads one of the program's overlays from the disc into the overlays' region, and
 /// overlay_load_start() does it in the background.
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -110,8 +111,11 @@ __BEGIN_DECLS
 //
 // The load purges the calling CPU's cache, since its lines may hold the region's previous overlay (SH7604 hardware
 // manual, section 8: the cache doesn't see a write that didn't go through it). The other CPU's cache is its own: a
-// program whose slave runs an overlay's code purges the slave's cache (cpu_cache_purge on the slave) after a load, that
-// of the same overlay after overlay_unload() too: its data is the file's again, and the slave's lines may hold the old.
+// program whose slave runs an overlay's code or reads its data has the slave's cache purged after a load too, that of the
+// same overlay after overlay_unload() as well: its data is the file's again, and the slave's lines may hold the old.
+// overlay_slave_purge_set(true) makes every load do it (#1201); without it, it is the program's to do
+// (cpu_cache_purge() in a job of its own). Off, as it starts, a load posts no job and a program that never calls it
+// links none of the job system for it.
 
 /// @brief overlay_load()'s name is no overlay of this program's.
 #define OVERLAY_ERROR_UNKNOWN		(-0x300)
@@ -169,6 +173,11 @@ typedef struct overlay_region {
 	uint8_t crc;
 	/// @brief That load's read.
 	cd_read_t read;
+	/// @brief Where that load is with the slave's purge (overlay_slave_purge_set()): not at it, or its job to post, or
+	/// posted.
+	uint8_t purge;
+	/// @brief The purge's job, once posted (cpu_job_id_t).
+	int32_t purge_job;
 } overlay_region_t;
 
 /// @brief Reads one of the program's overlays from the disc into its region, and checks it.
@@ -197,6 +206,45 @@ typedef struct overlay_region {
 /// }
 /// @endcode
 extern int overlay_load(const char *name);
+
+/// @brief Has every load purge the slave SH-2's cache too, or stops it. Off until asked for.
+/// @chip the slave SH-2, through the job system (cpu/job.h): a job of its own that calls cpu_cache_purge().
+/// @details For a program whose slave runs an overlay's code or reads its data: the SH-2's cache has no snoop function
+/// (SH7604 hardware manual 8.5.2 and 8.5.3, p.227), so the slave's lines may still hold what was in the region before.
+/// With this on, the load's bytes all in and checked, and the master's cache purged, the slave is given a job that
+/// purges its own, and the overlay is loaded only once that job is done: overlay_load() returns 0 after it, and
+/// overlay_load_poll() gives OVERLAY_BUSY until then. It is the whole cache that is purged, what the slave had there of
+/// the program's too. A load of the overlay already in the region reads nothing and posts nothing, one that fails posts
+/// nothing, and overlay_unload() posts nothing: the next load that reads does.
+///
+/// The job goes behind what the slave already has, so:
+/// - With the slave busy in a job, overlay_load() waits for that job and every other handed to it. A job that waits
+///   for something the master does only after the load returns never ends, and the load with it: the program waits
+///   for such a job before it loads. overlay_load_poll() doesn't wait: it gives OVERLAY_BUSY while the slave is busy,
+///   and the program goes on.
+/// - With the slave out of the job system's workers (cpu_jobs_workers_set()), the purge is handed to it all the same,
+///   and the workers stay as the program set them.
+/// - With the job system not started, this starts it (cpu_jobs_init()), which takes cpu_dual's entries: a program that
+///   gives the slave work by an entry of its own (cpu_dual_slave_set()) keeps this off, and purges in its entry.
+/// - A slave that has never had work from the program is given this job as any other: Janus starts it before main.
+///   A program that has turned it off (SMPC's SSHOFF), or put it in ICI mode, keeps this off: the job would never run,
+///   and the load never end.
+///
+/// With this on, the loads are the master's, outside interrupt handlers and outside a job, as the job system's calls.
+/// The program may call cpu_jobs_init() itself, before this or after, but not while a load is under way.
+/// @param enabled true to purge the slave's cache at every load from now on, false to leave it alone.
+///
+/// ### Example
+/// @code{.c}
+/// extern void race_slave_part(void *arg); // the overlay's, run on the slave
+///
+/// overlay_slave_purge_set(true);
+/// if (overlay_load("RACE") == 0) {
+/// 	const cpu_job_t job = { .run = race_slave_part, .where = CPU_JOB_SLAVE };
+/// 	cpu_jobs_post(&job);
+/// }
+/// @endcode
+extern void overlay_slave_purge_set(bool enabled);
 
 /// @brief Finds every overlay's file on the disc, so no load looks for one afterwards.
 /// @chip CD block: some sectors for each file (the volume's descriptors and the root's records), read one at a time by
@@ -252,7 +300,8 @@ extern int overlay_load_start(const char *name, int8_t priority);
 
 /// @brief Whether the load overlay_load_start() began has ended, and how.
 /// @chip none: it takes the CRC-8 of the bytes that have come, 6 KB of them a call at most, and once they are all in
-/// checks the header and purges the calling CPU's cache.
+/// checks the header and purges the calling CPU's cache; the slave SH-2 too with overlay_slave_purge_set(), whose job
+/// it posts and asks after without waiting for it.
 /// @details Called once a frame until it gives something else than OVERLAY_BUSY. The checks are overlay_load()'s, and so
 /// is what an error leaves: no overlay in the region.
 /// @return OVERLAY_BUSY while the load is under way; 0 once the overlay is in the region; OVERLAY_ERROR_HEADER,

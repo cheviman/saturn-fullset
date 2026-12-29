@@ -9,17 +9,18 @@
 #               and the cross reference within a region and between two. And libraries in the overlays (#1155): a disc
 #               whose two overlays and program each have libmic3d, its control, and two programs for the resident size. And
 #               overlays of C or C++ and assembly (#1167). And libjanus's gamemath in the overlays (#1172): a disc that
-#               draws with it there, its reference, one whose resident code needs it too, and one with two overlays that do.
-# Version:      0.7.0
+#               draws with it there, its reference, one whose resident code needs it too, and one with two overlays that do. And the
+# slave's cache purged by the load (#1201), and its control.
+# Version:      0.8.0
 # Created:      21-12-2026
-# Modified:     29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
 #   cmake -S sdk/tests/overlay -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 # overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_regions_disc,
-# overlay_one_region_disc, overlay_lib_disc, overlay_lib_shared_disc, overlay_mixed_disc, overlay_math_disc, overlay_math_resident_disc, overlay_math_sine_disc, overlay_math_two_disc, overlay_lib_alone_bin, overlay_lib_program_bin, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
+# overlay_one_region_disc, overlay_slave_disc, overlay_slave_stale_disc, overlay_lib_disc, overlay_lib_shared_disc, overlay_mixed_disc, overlay_math_disc, overlay_math_resident_disc, overlay_math_sine_disc, overlay_math_two_disc, overlay_lib_alone_bin, overlay_lib_program_bin, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
 # that must not build alone.
 
 cmake_minimum_required(VERSION 3.21)
@@ -56,6 +57,18 @@ saturn_add_disc(overlay_background
 	OVERLAY_REGION LOW 0x18000
 	IP_TITLE "SATURN-FULLSET OVERLAY BACKGROUND")
 target_compile_definitions(overlay_background PRIVATE OVERLAY_TEST_BACKGROUND)
+
+# The slave's cache purged by the load (#1201): two overlays in one region, run and read by the slave; and its control,
+# the same program without overlay_slave_purge_set().
+foreach(_program IN ITEMS overlay_slave overlay_slave_stale)
+	saturn_add_overlay(${_program} SLAVEA SOURCES slave_a.c)
+	saturn_add_overlay(${_program} SLAVEB SOURCES slave_b.c)
+	saturn_add_disc(${_program}
+		SOURCES slave_main.c
+		OVERLAY_REGION HIGH 0x1000
+		IP_TITLE "SATURN-FULLSET OVERLAY SLAVE")
+endforeach()
+target_compile_definitions(overlay_slave_stale PRIVATE OVERLAY_TEST_SLAVE_STALE)
 
 # An overlay of 4 KB of table: in a region of 1 KB it must not link; in one of 8 KB it does (the control).
 saturn_add_overlay(overlay_too_big BIG SOURCES big.c)
