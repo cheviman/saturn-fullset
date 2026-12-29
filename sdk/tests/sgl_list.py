@@ -4,9 +4,11 @@ Name:         sgl_list.py
 Description:  libsgl's VDP1 list, sprites and flat models against spec/sgl/records/list_*.txt (#18, #271): writes
               the records' calls as programs, runs them on the PC or on the native emulator, and compares VDP1's
               command tables word by word and what each call returned.
-Version:      0.25.0
+Version:      0.26.0
 Created:      30-11-2026
-Modified:     29-12-2026 (0.25.0: where each program starts and the other file's scenarios it ran are read from the
+Modified:     29-12-2026 (0.26.0: list_dirs.txt's 128 calls replayed in place of the ones made from list_corners.txt
+              by sprite.md's sentence, #549),
+              29-12-2026 (0.25.0: where each program starts and the other file's scenarios it ran are read from the
               records' "# program" lines, #548),
               25-12-2026 (0.24.1: the control on a channel moved by the light follows light_level_color's text
               since #1030),
@@ -88,8 +90,8 @@ its scenarios in their order. A scenario's calls are made in 4 frames (6 in the 
 calls before the next one; a line of list_sprites.txt or list_corners.txt is one call in each of 4 frames, so a word a
 command doesn't write is what the program's earlier commands left in its SpriteBuf entry (sprite.md, #386 item 12).
 The records' "# program" lines say which program ran each line (#548): where a file's next program starts at its
-scenario 0 the run starts one too, and where another file's scenarios ran in the middle it makes their calls. Each slDispSprite4P call of list_corners.txt with dir 0002 is made again with
-dir 0012, 0022 and 0032, its CMDCTRL turned over by sprite.md's rule (#386 item 16). list_corners_out.txt's lines are 32 calls a frame, all
+scenario 0 the run starts one too, and where another file's scenarios ran in the middle it makes their calls. list_dirs.txt's lines are slDispSprite4P calls
+with dir 0002, 0012, 0022 and 0032 and their CMDCTRL (#386 item 16, #549), 64 a frame. list_corners_out.txt's lines are 32 calls a frame, all
 at the record's z, so their commands are in call order: the record compares CMDCTRL and the four corners.
 list_corners_turned.txt's lines are slDispSpriteHV calls with an angle, 32 a frame the same way: the command's words
 are computed here from sprite.md's sine and corners, in the order the line's CMDCTRL gives. list_corners_quads.txt's
@@ -204,7 +206,7 @@ SWEEP_FRAME = 500	# replay.c's
 # same commands; list_light_turned, which leaves its own light, comes last (#820). On the native every file is a disc
 # of its own.
 FILES = ("list_frames", "list_sort", "list_depth", "list_sprites", "list_corners", "list_light_start", "list_models",
-	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads",
+	"list_limits", "list_z", "list_turns", "list_sines", "list_corners_out", "list_corners_turned", "list_corners_quads", "list_dirs",
 	"list_projection", "list_near_far", "list_near_levels", "list_depth_tbl", "list_light_turned", "list_turned_limits",
 	"lit_texture", "depth_near", "list_corners_far", "near_clip")
 # The records nothing replays yet, each with its reason: a list checked as LEFT_EXPECTED is, so a record that appears
@@ -215,7 +217,6 @@ NOT_REPLAYED = {
 	"list_near_state": "the program's time decides which faces nearer than the near plane an earlier frame changes,"
 		" measured on the console: the same calls give different frames, so there is no list to replay (polygon.md,"
 		" slNearClipFlag; records/near_state_console.txt; #818)",
-	"list_dirs": "slDispSprite4P's dirs: #549",
 	"list_far_calls": "slPutPolygonS and slPutPolygonX far out: #1056",
 	"list_least_z": "the least z of a point: #1056",
 	"list_near_out": "slNearClipFlag(0)'s corners past the limits: #1056",
@@ -350,7 +351,7 @@ def fixed(text):
 # list_corners_quads.txt draws no texture. list_corners_turned.txt's head gives its three textures in words of its own
 # ("0 is 16 by 16 dots (CGadr 3550, HVsize 0210), ..."), read by TEXTURES_LISTED. FACE_FILES draw no texture: their
 # programs' tables aren't given, list_sort.txt's stands for them.
-TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort",
+TEXTURES_FROM = {"list_z": "list_sort", "list_sines": "list_turns", "list_corners_out": "list_sort", "list_dirs": "list_sort",
 	"list_corners_quads": "list_sort", "list_projection": "list_sort", "list_near_far": "list_sort",
 	"list_near_levels": "list_sort", "list_light_start": "list_sort", "list_depth_tbl": "list_sort",
 	"list_light_turned": "list_sort", "lit_texture": "list_sort", "depth_near": "list_sort",
@@ -844,20 +845,10 @@ def write_calls(writer, name):
 	if name == "list_corners":
 		quad = need(re.search(r"has the four points given at z 0, one face \(normal \(([^)]*)\), vertices ([\d ]+), (\w+_Plane),"
 			r" (SORT_\w+), color (\d+)\) and is drawn at z (\d+),", head), "records/list_corners.txt's head", "the quad")
-	turned = dir_turns(writer.spec) if name == "list_corners" else None
 	for number, line in enumerate(read_lines(writer.spec, name), 1):
 		if not line or line.startswith("#"):
 			continue
 		write_call_line(writer, name, number, line, quad)
-		m = turned and re.fullmatch(r"(.*slDispSprite4P\(.*&\(SPR_ATTR\)\{ [^}]*, )0x0002( \}\)) -> returned 1; "
-			r"([0-9A-F]{4})( .*)", line)
-		if m:
-			# The same call with dir 0012, 0022 and 0032 (#386 item 16): its corners as with 0002 (dir's direction
-			# bits don't choose the corner put first, sprite.md), and CMDCTRL dir with the bits 0002's case turned.
-			for direction in DIRS_TURNED:
-				ctrl = direction ^ (int(m.group(3), 16) ^ DIR_FOUR_CORNERS)
-				write_call_line(writer, name, number, f"{m.group(1)}0x{direction:04X}{m.group(2)} -> returned 1; "
-					f"{ctrl:04X}{m.group(4)}", quad, f"line {number} with dir {direction:04X} (sprite.md's rule)")
 	# After the records' lines, whose history the pattern would change.
 	if name == "list_sprites":
 		write_halves(writer)
@@ -981,31 +972,6 @@ def write_vram(writer):
 	writer.body.append(f"\tcase{writer.number}();")
 
 
-# dir 0002, a four-corner sprite with no turn, and the three dirs #386 item 16 measured turned over (sprite.md).
-DIR_FOUR_CORNERS = 0x0002
-DIRS_TURNED = (0x0012, 0x0022, 0x0032)
-
-
-def dir_turns(spec):
-	"""sprite.md's sentence on dir 0012, 0022 and 0032 read against its rule (the bits of 0002's case turned over),
-	with the corner each CMDCTRL of 0002's case puts first from list_corners_out.txt's head. True, or SpecError."""
-	text = (Path(spec) / "sgl" / "sprite.md").read_text(encoding="utf-8")
-	where = "sprite.md"
-	m = need(re.search(r"the bits that turn are those of 0002's case and each one goes the other way where dir has it: "
-		r"B first gives (\w{4}) from 0012 and (\w{4}) from 0032, C first (\w{4}) from 0012 and (\w{4}) from 0032, "
-		r"D first (\w{4}) from 0012 and (\w{4}) from 0032", text), where, "dir 0012, 0022 and 0032 turned over")
-	given = [int(v, 16) for v in m.groups()]
-	head = " ".join(line[1:].strip() for line in read_lines(spec, "list_corners_out") if line.startswith("#"))
-	orders = need(re.search(r"\((00[0-9A-F]{2}): ([ABCD]) [ABCD] [ABCD] [ABCD], (00[0-9A-F]{2}): ([ABCD]) [ABCD] [ABCD] [ABCD], "
-		r"(00[0-9A-F]{2}): ([ABCD]) [ABCD] [ABCD] [ABCD], 0002: as given\)", head), "records/list_corners_out.txt's head",
-		"the corner each CMDCTRL puts first").groups()
-	first = {orders[k + 1]: int(orders[k], 16) for k in range(0, len(orders), 2)}
-	for k, corner in enumerate("BCD"):
-		turn = first[corner] ^ DIR_FOUR_CORNERS
-		if given[2 * k:2 * k + 2] != [0x0012 ^ turn, 0x0032 ^ turn]:
-			raise SpecError(f"{where}: {corner} first doesn't turn 0002's bits over (the rule sgl_list.py replays)")
-	return True
-
 # list_corners_out.txt's calls in each frame: the record had 512 or 256, all at one z, so their commands are in call
 # order (sprite.md); fewer here keep each frame's DIFF lines short. A frame never mixes the two windows.
 CORNERS_OUT_GROUP = 32
@@ -1107,6 +1073,59 @@ def write_corners_out(writer, name):
 	writer.count.values += len(entries)
 	writer.count.commands += len(entries)
 	writer.count.words += len(entries) * bin(CORNERS_OUT_MASK).count("1")
+
+
+def write_dirs(writer, name):
+	"""list_dirs.txt (#386 item 16, #549): slDispSprite4P with dir 0002, 0012, 0022 and 0032 and each corner inside the
+	window or outside it -> each command's CMDCTRL and corners, with the CMDPMOD, CMDCOLR, CMDLINK and CMDGRDA its head
+	gives. The commands are in call order, a frame for each place the corners go out."""
+	lines = read_lines(writer.spec, name)
+	head = " ".join(line[1:].strip() for line in lines if line.startswith("#"))
+	where = f"records/{name}.txt's head"
+	per_frame = int(need(re.search(r"(\d+) calls a frame, in the order of the lines", head), where, "the frames").group(1))
+	z, atrb, gstb = need(re.search(r"slDispSprite4P\(\(FIXED\[8\]\)\{ A, B, C, D \}, (\d+\.\d+), &\(SPR_ATTR\)\{ 0,"
+		r" 0x([0-9A-F]{4}), color, (\d+), dir \}\)", head), where, "the call").groups()
+	# CMDLINK and CMDGRDA are one value in the head.
+	pmod, zeros = need(re.search(r"CMDPMOD is ([0-9A-F]{4}), CMDCOLR the color, CMDLINK and CMDGRDA ([0-9A-F]{4})", head),
+		where, "the command's other words").groups()
+	out_at = need(re.search(r"when it is out \((-?\d+), (-?\d+)\) in the lines \"(\w+)\" and \((-?\d+), (-?\d+)\)"
+		r" in the lines \"(\w+)\"", head), where, "where a corner goes out").groups()
+	places = {out_at[k + 2]: (int(out_at[k]), int(out_at[k + 1])) for k in (0, 3)}
+	inside = tuple(int(v) for v in need(re.search(r"A corner is \((-?\d+), (-?\d+)\) when it is in", head), where,
+		"where a corner stays in").groups())
+	frames = []		# [(place, its first line, [(corners, color, dir, CMDCTRL, XA to YD)])]
+	for number, line in enumerate(lines, 1):
+		if not line or line.startswith("#"):
+			continue
+		at = f"records/{name}.txt:{number}"
+		m = need(re.fullmatch(r"(\w+) ([0-9A-F]{4}) ([0-9A-F]{4}) (-|A?B?C?D?) -> ([0-9A-F]{4})((?: -?\d+){8})", line), at, line)
+		place, dir_, color, gone, ctrl, corners = m.groups()
+		if place not in places:
+			raise SpecError(f"{at}: the head doesn't say where {place} goes")
+		points = [places[place] if c in gone else inside for c in "ABCD"]
+		if not frames or frames[-1][0] != place:
+			frames.append((place, number, []))
+		frames[-1][2].append((points, int(color, 16), int(dir_, 16), int(ctrl, 16), [int(v) for v in corners.split()]))
+	if not frames or any(len(calls) != per_frame for _place, _first, calls in frames):
+		raise SpecError(f"records/{name}.txt: its frames aren't of {per_frame} calls")
+	mask = sum(1 << k for k in (0, 1, 2, 3, *range(6, 15), WORD_LAST))
+	for _place, first, calls in frames:
+		case = f"line {first}"		# a name the --wrong check knows
+		writer.number += 1
+		code = [f"static void case{writer.number}(void)", "{", f'\treplay_case("{case}");']
+		writer.count.cases += 1
+		for points, color, dir_, _ctrl, _corners in calls:
+			code.append("\treplay_returned(slDispSprite4P((FIXED[8]){ " + ", ".join(f"{v * 65536}" for p in points for v in p)
+				+ f" }}, toFIXED({z}), &(SPR_ATTR){{ 0, 0x{atrb}, 0x{color:04X}, {gstb}, 0x{dir_:04X} }}));")
+		code += ["\treplay_frame();", '\treplay_returns("' + " ".join("1" for _c in calls) + '", true);']
+		writer.count.values += len(calls)
+		for k, (_points, color, _dir, ctrl, corners) in enumerate(calls):
+			words = [ctrl, int(zeros, 16), int(pmod, 16), color, 0, 0, *(v & 0xFFFF for v in corners), int(zeros, 16), 0]
+			code.append("\t" + write_command(writer, TABLE_FIRST + k, mask, words, case))
+		code += [f"\treplay_end({TABLE_FIRST + len(calls)});", "\treplay_quiet();", "}", ""]
+		writer.count.ends += 1
+		writer.top += code
+		writer.body.append(f"\tcase{writer.number}();")
 
 
 # #513's two records (#526): the corner put first with all four outside, for slDispSpriteHV with an angle and for
@@ -2388,6 +2407,8 @@ def write_run(writer, name, only_part=None):
 		write_z(writer, name)
 	elif name == "list_corners_out":
 		write_corners_out(writer, name)
+	elif name == "list_dirs":
+		write_dirs(writer, name)
 	elif name == "list_corners_turned":
 		write_corners_turned(writer, name)
 	elif name == "list_turned_limits":
@@ -3075,9 +3096,11 @@ BROKEN = (
 		"\tstatic uint32_t frames;\n"
 		"\tconst uint32_t first = _draw_list_work_shared.from_first + ((part->place == 0) ? (++frames % 5) : 0);",
 		"list_sprites"),
+	# Both direction bits set miss 32 of list_dirs.txt's 128 calls (sprite.md, #386 item 16, #549).
 	("dir's direction bits turned over, not set", "janus/vdp1/corners.h",
-		"table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_ACROSS;",
-		"list_corners"),
+		("table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] ^= VDP1_CORNERS_DIR_DOWN;"),
+		("table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_ACROSS;", "table[VDP1_CORNERS_CTRL_WORD] |= VDP1_CORNERS_DIR_DOWN;"),
+		"list_dirs"),
 	("SortListSize", "layer2d/draw_list_work.c",
 		"(count < limit); count++", "(count <= limit); count++", "list_limits:sort_list"),
 	# polygon.c's rules are libmic3d's model_draw since #586: each broken in its model_draw.c or mic3d/model_draw.h.
@@ -3226,6 +3249,7 @@ TURNED_LIMITS_MISSES = r"^DIFF list_turned_limits \[[^\]]+\], frame \d+: call \d
 # A face's last DIFF: one for each face, whatever words it misses.
 LIT_MISSES = r"^DIFF lit_texture (\[[^\]]+\]).*$(?!\nDIFF lit_texture \1)"
 BROKEN_MISSES = {
+	"dir's direction bits turned over, not set": (r"^DIFF list_dirs .*: table \d+ word 0 is ", 32),
 	"no grey for a lit texture": (LIT_MISSES, 139),
 	"the grey in two colour modes": (LIT_MISSES, 149),
 	"the grey's Gouraud bit": (LIT_MISSES, 25),
@@ -3288,10 +3312,13 @@ def controls(args):
 			else:
 				source = folder / "libsgl" / file
 			text = source.read_text(encoding="utf-8")
-			if text.count(old) != 1:
-				print(f"FAIL control {rule}: {file} has its text {text.count(old)} times")
-				return 1
-			source.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+			# A rule in more than one place gives each place's text and what takes it.
+			for one, other in zip(*((old, new) if isinstance(old, tuple) else ((old,), (new,)))):
+				if text.count(one) != 1:
+					print(f"FAIL control {rule}: {file} has its text {text.count(one)} times")
+					return 1
+				text = text.replace(one, other)
+			source.write_text(text, encoding="utf-8", newline="\n")
 			return run_on(f"the code without {rule}", [rf"^DIFF {re.escape(where)} ", rf"^FAIL {re.escape(where)}: "],
 				libsgl=folder / "libsgl", janus_vdp=folder / "vdp", mic3d=folder / "mic3d",
 				layer2d=folder / "liblayer2d", misses=BROKEN_MISSES.get(rule))
@@ -3371,10 +3398,6 @@ def controls(args):
 			(records / "list_models.txt").read_text(encoding="utf-8").split("\n")
 			if not line.startswith("# The texture table")), encoding="utf-8", newline="\n"),
 		[r"^FAIL records/list_models\.txt's head: can't be read: the texture table"])
-	on_records("sprite.md's dir 0012 with B first set, not turned over (#386 item 16)",
-		lambda records: (records.parent / "sprite.md").write_text((records.parent / "sprite.md").read_text(encoding="utf-8")
-			.replace("B first gives 0002 from 0012", "B first gives 0012 from 0012"), encoding="utf-8", newline="\n"),
-		[r"^FAIL sprite\.md: B first doesn't turn 0002's bits over"])
 	# The records' "# program" lines (#548): list_sprites.txt's second program moved a scenario on, or dropped, with
 	# the numbers following, so only the lists can tell; and its line moved without them.
 	def programs_of(records, change):
