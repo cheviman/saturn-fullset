@@ -42,9 +42,11 @@
 #define FILL			0x5A
 #define TOC_LONGWORDS		104
 #define TEXT_SIZE		4096
-/* The frames from a call to its status, the record's program's: 60 of a play are 75 sectors; SHORT is before 60 sectors
- * end, and PASS is a pass and a half of them. */
+/* The frames from a call to its status, the record's program's (cdc.txt's header): FRAMES after most calls, 60 of a play
+ * being 75 sectors; HALF after the first two CDC_CdInit and the seek that stops the drive; SHORT before 60 sectors end,
+ * and PASS a pass and a half of them. */
 #define FRAMES			60
+#define HALF			30
 #define SHORT			20
 #define PASS			100
 /* The most frames waited for a drive to get somewhere: 10 s, past the longest wait here, about 3 s of data track. */
@@ -106,7 +108,7 @@ status_print(uint32_t frames)
 }
 
 static void
-init(int32_t flags, int32_t standby, int32_t ecc, int32_t retry)
+init(int32_t flags, int32_t standby, int32_t ecc, int32_t retry, uint32_t frames)
 {
 	TEST_MARK();
 
@@ -114,11 +116,11 @@ init(int32_t flags, int32_t standby, int32_t ecc, int32_t retry)
 
 	TEST_MARK();
 	say("call %ld\n", (long)ret);
-	status_print(FRAMES);
+	status_print(frames);
 }
 
 static void
-seek(CdcPos position)
+seek(CdcPos position, uint32_t frames)
 {
 	TEST_MARK();
 
@@ -126,7 +128,7 @@ seek(CdcPos position)
 
 	TEST_MARK();
 	say("call %ld\n", (long)ret);
-	status_print(FRAMES);
+	status_print(frames);
 }
 
 static void
@@ -169,17 +171,17 @@ calls_run(void)
 {
 	const CdcPos from = FAD(_track_fad + FAD_FROM_TRACK);
 
-	init(0, 0, 5, 15);
-	init(0, 0, 0, 0);
-	init(0, 0, 5, 15);
+	init(0, 0, 5, 15, HALF);
+	init(0, 0, 0, 0, HALF);
+	init(0, 0, 5, 15, FRAMES);
 	play((CdcPos)TNO(2, 1), (CdcPos)TNO(2, 1), 0, FRAMES);
 	status_print(FRAMES);
-	seek((CdcPos)DFL);
+	seek((CdcPos)DFL, HALF);
 	play((CdcPos)TNO(3, 1), (CdcPos)TNO(3, 1), 0, FRAMES);
-	seek((CdcPos)TNO(2, 1));
-	seek((CdcPos)FAD(FAD_SHIFT(600)));
+	seek((CdcPos)TNO(2, 1), FRAMES);
+	seek((CdcPos)FAD(FAD_SHIFT(600)), FRAMES);
 	play(from, (CdcPos)FAD(FAD_SECTORS), 0, SHORT);
-	status_print(FRAMES);
+	status_print(PASS);
 	play(from, (CdcPos)FAD(FAD_SECTORS), 15, SHORT);
 	status_print(PASS);
 	status_print(PASS);
@@ -189,17 +191,17 @@ calls_run(void)
 	play((CdcPos)TNO(2, 1), (CdcPos)TNO(3, 1), 0, FRAMES);
 	play((CdcPos)NOCHG, (CdcPos)NOCHG, 0, FRAMES);
 	play((CdcPos)TNO(9, 1), (CdcPos)TNO(9, 1), 0, FRAMES);
-	seek((CdcPos)END);
-	init(1, 2, 3, 4);
-	init(0, 291, 5, 15);
+	seek((CdcPos)END, FRAMES);
+	init(1, 2, 3, 4, FRAMES);
+	init(0, 291, 5, 15, FRAMES);
 	play((CdcPos)TNO(2, 1), (CdcPos)TNO(3, 99), 128, FRAMES);
 	play((CdcPos)TNO(3, 2), (CdcPos)TNO(3, 1), 127, FRAMES);
 	play_from_disc_start();
 	/* Rejected: its state is the one of the play before it, a second further on in track 2. */
 	play((CdcPos)FAD(FAD_SHIFT(700)), (CdcPos)TNO(3, 1), 0, FRAMES);
 	play((CdcPos)FAD(FAD_FAR), (CdcPos)FAD(FAD_FAR_SECTORS), 0, FRAMES);
-	seek((CdcPos)FAD(FAD_FAR));
-	seek((CdcPos)NOCHG);
+	seek((CdcPos)FAD(FAD_FAR), FRAMES);
+	seek((CdcPos)NOCHG, FRAMES);
 
 	CdcStat stat;
 
