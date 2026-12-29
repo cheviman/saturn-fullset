@@ -84,7 +84,7 @@ extern uint8_t pc_link_host_word_byte(const uint8_t *place);
 // Areas nothing the PC sends may land on, as addresses with the partition's bits off, beside the running program's high
 // work RAM: in low work RAM its heap, its sections, both CPUs' stacks and main's, the log's bytes and
 // gdb's stub; and the staging buffer.
-#define PC_LINK_KEPT_MAX		8
+#define PC_LINK_KEPT_MAX		9
 
 typedef struct pc_link_range {
 	uint32_t start;
@@ -104,6 +104,8 @@ typedef struct pc_link_guest {
 	bool (*byte)(uint8_t byte);
 	// pc_link_poll() has read the line itself.
 	void (*polled)(void);
+	// Whether a byte it took stops the program at the next polled(): what comes after it isn't read before.
+	bool (*stopping)(void);
 	// The server is closing.
 	void (*closed)(void);
 	// DEBUG's answer to its value: the state, and in the low byte the signal.

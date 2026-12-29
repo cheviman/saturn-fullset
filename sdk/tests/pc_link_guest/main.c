@@ -2,9 +2,9 @@
  *    Name:         main.c
  *    Description:  The program tests/pc_link_disc.py runs over the link (#1076). It takes what the PC wrote at REQUEST,
  *                  fills BLOCK from its seed, sets the slave counting, and opens its own server.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026
+ *    Modified:     29-12-2026 (0.2.0: received by DMA, #1081), 28-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -21,6 +21,15 @@
 #define LOG			LWRAM(0x00002400)
 #define LOG_SIZE		0x1000
 #define STAGING			LWRAM(0x00003F00)
+// What the server receives by DMA into (#1081), and what a ring too small for a frame is.
+#define RING			LWRAM(0x00003400)
+#define RING_SIZE		0x800
+#define RING_SMALL_SIZE		64
+// What tests/pc_link_disc.py reads of the server and of what the program got done, written each frame.
+#define STATS			LWRAM(0x00000180)
+// The one asset: its layout is tests/pc_link_disc.py's too.
+#define ASSET_SIZE		0x200
+#define ASSET_LAYOUT		0x4E313038UL
 // Less what gdb's stub takes, at the end.
 #define STAGING_SIZE		(LWRAM_SIZE - 0x3F00 - 0x2000)
 #define STUB_MAGIC		0x47444253UL
@@ -31,6 +40,15 @@
 #define FLAG_WIDE		0x02	// 352 dots, the faster clock
 #define FLAG_LOG		0x04	// a line of the log and one of stdout every frame, numbered
 #define FLAG_RETURN		0x08	// the PC writes it while the program runs: back to RATE_SAFE, by interrupts
+#define FLAG_DMA		0x10	// received by the DMAC
+#define FLAG_SMALL		0x20	// its ring is RING_SMALL_SIZE bytes: a frame's characters don't fit
+#define FLAG_TAKEN		0x40	// the channel has a transfer under way before the server is asked for
+#define FLAG_STEAL		0x80	// the PC writes it while the program runs: the channel is set by another
+
+// What the flags are with none written at REQUEST: the disc tests/pc_link_gdb.py boots by DMA.
+#ifndef GUEST_FLAGS
+#define GUEST_FLAGS		0
+#endif
 
 #define RETURN_FRAMES		10
 // request->go: run gdb_after, and for this one with the server closed around it (#1091).
@@ -57,7 +75,28 @@ typedef struct request {
 	uint32_t after;		// what gdb_after said
 	uint32_t slave;		// the slave does it and writes 0
 	uint32_t slave_result;
+	uint32_t taken;		// with FLAG_TAKEN, pc_link_open()'s by DMA
+	uint32_t stolen;	// with FLAG_STEAL, pc_link_rate_get() after the poll that found it: 0 for closed
 } request_t;
+
+typedef struct stats {
+	uint32_t overruns;
+	uint32_t framings;
+	uint32_t damaged;
+	uint32_t done;
+	uint32_t frames;
+	uint32_t poll;		// FRT ticks in pc_link_poll()
+	uint32_t ticks;		// and in all
+	uint32_t slave;		// the slave's count
+	uint32_t changed;	// times the asset did
+	uint32_t asset_sum;	// of its bytes then
+	uint32_t before;	// the last frame's start
+} stats_t;
+
+static uint8_t _asset_bytes[ASSET_SIZE] __aligned(4);
+static const pc_link_area_t _asset_part = { _asset_bytes, ASSET_SIZE };
+static const pc_link_asset_t _asset = { "block", ASSET_LAYOUT, ASSET_SIZE, &_asset_part, 1 };
+static const pc_link_asset_t * const _assets[] = { &_asset };
 
 static uint32_t _flags;
 
@@ -165,6 +204,42 @@ gdb_outer(uint32_t value)
 	return gdb_middle(value + 0x100) + 1;
 }
 
+// pc_link_poll() and what the program got of it. A function of its own, so no time stays in a register of main's loop:
+// tests/pc_link_gdb.py compares them all with another run's, and a time isn't the same twice.
+static __noinline void
+_poll_measured(volatile stats_t *stats)
+{
+	const uint32_t start = cpu_perf_count_get();
+
+	pc_link_poll();
+
+	const uint32_t end = cpu_perf_count_get();
+	pc_link_counts_t counts;
+
+	pc_link_counts_get(&counts);
+
+	if (pc_link_asset_changed(&_asset)) {
+		uint32_t sum = 0;
+
+		for (uint32_t i = 0; i < ASSET_SIZE; i++) {
+			sum += _asset_bytes[i];
+		}
+
+		stats->asset_sum = sum;
+		stats->changed++;
+	}
+
+	stats->overruns = counts.overruns;
+	stats->framings = counts.framings;
+	stats->damaged = counts.damaged;
+	stats->done = counts.done;
+	stats->frames++;
+	stats->poll += end - start;
+	stats->ticks += start - stats->before;
+	stats->slave = *(volatile uint32_t *)(CPU_CACHE_THROUGH | COUNTER);
+	stats->before = start;
+}
+
 void
 main(void)
 {
@@ -200,16 +275,74 @@ main(void)
 
 	pc_link_config_t config = {
 		.rate = request->rate,
-		.receive = ((_flags & FLAG_POLL) != 0) ? PC_LINK_RECEIVE_POLL : PC_LINK_RECEIVE_INTERRUPT,
+		.receive = ((_flags & FLAG_POLL) != 0) ? PC_LINK_RECEIVE_POLL
+		    : (((_flags & FLAG_DMA) != 0) ? PC_LINK_RECEIVE_DMA : PC_LINK_RECEIVE_INTERRUPT),
 		.staging = { (void *)STAGING, STAGING_SIZE },
-		.log = { (void *)LOG, LOG_SIZE }
+		.log = { (void *)LOG, LOG_SIZE },
+		.ring = { (void *)RING, ((_flags & FLAG_SMALL) != 0) ? RING_SMALL_SIZE : RING_SIZE }
 	};
+
+	(void)pc_link_assets_set(_assets, 1);
+
+	if ((_flags & FLAG_TAKEN) != 0) {
+		// A channel that waits for a request nobody makes: DREQ, which nothing drives.
+		static uint32_t word;
+		const cpu_dmac_cfg_t taken = {
+			.channel = PC_LINK_DMAC_CHANNEL,
+			.src = (uint32_t)&word,
+			.dst = (uint32_t)&word,
+			.len = sizeof(word),
+			.stride = CPU_DMAC_STRIDE_4_BYTES,
+			.non_default = 1,
+			.resource_select = CPU_DMAC_RESOURCE_SELECT_DREQ
+		};
+
+		cpu_dmac_channel_config_set(&taken);
+		cpu_dmac_channel_start(PC_LINK_DMAC_CHANNEL);
+		request->taken = (uint32_t)pc_link_open(&config);
+		cpu_dmac_channel_stop(PC_LINK_DMAC_CHANNEL);
+		config.receive = PC_LINK_RECEIVE_INTERRUPT;
+	}
 
 	request->result = (uint32_t)pc_link_open(&config);
 	request->rate_real = pc_link_rate_get();
 
+	volatile stats_t * const stats = (volatile stats_t *)(CPU_CACHE_THROUGH | STATS);
+
+	stats->frames = 0;
+	stats->poll = 0;
+	stats->ticks = 0;
+	stats->changed = 0;
+	stats->asset_sum = 0;
+
+	stats->before = cpu_perf_count_get();
+
 	while (true) {
-		pc_link_poll();
+		// Not measured when it polls, as below: at 223,721 it doesn't fit between two characters.
+		if ((_flags & FLAG_POLL) != 0) {
+			pc_link_poll();
+		} else {
+			_poll_measured(stats);
+		}
+
+		if ((request->flags & FLAG_STEAL) != 0) {
+			// The status of the command that wrote it goes out first.
+			for (uint32_t i = 0; i < RETURN_FRAMES; i++) {
+				pc_link_poll();
+				vdp2_sync();
+				vdp2_sync_wait();
+			}
+			request->flags = 0;
+			// As cpu_dmac_memset() or cd_block_transfer_data_dmac() would, had they not to wait for it first.
+			cpu_dmac_channel_stop(PC_LINK_DMAC_CHANNEL);
+			MEMORY_WRITE(8, CPU(DRCR1), CPU_DMAC_RESOURCE_SELECT_DREQ);
+			pc_link_poll();
+			request->stolen = pc_link_rate_get();
+			config.rate = RATE_SAFE;
+			config.receive = PC_LINK_RECEIVE_INTERRUPT;
+			_flags = 0;
+			(void)pc_link_open(&config);
+		}
 
 		if ((request->flags & FLAG_RETURN) != 0) {
 			// The flag is seen as it is written, before the command's check has come: its status goes out first
@@ -284,7 +417,7 @@ user_init(void)
 {
 	const volatile request_t * const request = (const volatile request_t *)(CPU_CACHE_THROUGH | REQUEST);
 
-	_flags = (request->magic == REQUEST_MAGIC) ? request->flags : 0;
+	_flags = (request->magic == REQUEST_MAGIC) ? request->flags : GUEST_FLAGS;
 
 	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE,
 	    ((_flags & FLAG_WIDE) != 0) ? VDP2_TVMD_HORZ_NORMAL_B : VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);

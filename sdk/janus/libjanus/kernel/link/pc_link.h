@@ -3,9 +3,9 @@
  *    Description:  A server for a PC on the other end of the master's SCI (#1076): it takes a block of memory, gives one
  *                  and runs a program, with antime's USB cartridge's commands as libssusb speaks them, and takes the
  *                  program's own assets converted again (#28)
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090), 28-12-2026 (0.2.1:
+ *    Modified:     29-12-2026 (0.3.0: reception by the DMAC, #1081), 28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090), 28-12-2026 (0.2.1:
  *                  PC_LINK_STAGING_RUN_SIZE is 256, with the run shared with program_exec(), #1138)
  *    Author:       Sebastian Toyos
  *
@@ -67,6 +67,17 @@ __BEGIN_DECLS
 /// @brief The most assets a program registers.
 #define PC_LINK_ASSETS_MAX	256
 
+/// @brief The channel of the master's DMAC that receives by @ref PC_LINK_RECEIVE_DMA.
+///
+/// @details Channel 0 is what Janus's own transfers and clears take, libmic3d's and libsgl's too, and each of them waits
+/// for the channel to end first, which a reception never does. Channel 1 is cd_read's copy (cd-block/read.h), which the
+/// CPU makes while the server has it. The slave's DMAC is another one, and its SCI another one too.
+#define PC_LINK_DMAC_CHANNEL	1
+
+/// @brief The least and the most bytes of pc_link_config_t's ring.
+#define PC_LINK_RING_SIZE_MIN	64
+#define PC_LINK_RING_SIZE_MAX	0x00100000UL
+
 /// @brief A part of memory.
 typedef struct pc_link_area {
 	/// Its start.
@@ -85,7 +96,17 @@ typedef enum pc_link_receive {
 	/// command ends, with every interrupt masked, so it keeps up at the highest rate. No V-blank is handled meanwhile and
 	/// cpu_perf and CLOCK_MONOTONIC lose that time. A poll that comes later than a character after a command starts
 	/// loses the command.
-	PC_LINK_RECEIVE_POLL      = 1
+	PC_LINK_RECEIVE_POLL      = 1,
+	/// By the SCI's receive request to the master's DMAC, channel @ref PC_LINK_DMAC_CHANNEL, into pc_link_config_t's
+	/// ring, and no interrupt of the SCI at all: what a program masks delays nothing, so it keeps up at the highest rate
+	/// with a program that draws. pc_link_poll() takes the ring's bytes, and also sends each answer whole before it
+	/// returns: an upload holds the program for as long as it takes on the line. The priority isn't used.
+	///
+	/// The channel is the server's while it is open. A program that transfers on it, cpu_dmac_memset() with 1,
+	/// cd_block_transfer_data_dmac() with it, waits for good; one that sets it closes the server at the next
+	/// pc_link_poll(), with a log_error(). Open it with no cd_read queued: a sector's copy that has just ended isn't
+	/// told apart from a free channel.
+	PC_LINK_RECEIVE_DMA       = 2
 } pc_link_receive_t;
 
 /// @brief How the server is opened. Every field's 0 is its default.
@@ -113,6 +134,12 @@ typedef struct pc_link_config {
 	/// Called by pc_link_poll() before this program is replaced by the one the PC sent, for what only the program knows
 	/// how to stop; NULL for nothing. What Janus started it stops itself.
 	void (*replaced)(uint32_t address);
+	/// By @ref PC_LINK_RECEIVE_DMA, where the DMAC puts what comes: work RAM, nothing else's while the server is open,
+	/// @ref PC_LINK_RING_SIZE_MIN to @ref PC_LINK_RING_SIZE_MAX bytes. It goes back to its start when pc_link_poll()
+	/// has taken everything past its half, so it wants twice what comes between two polls: at 209,953 bit/s a frame is
+	/// 350 bytes, and 4 KB take 195 ms. One that fills stops the channel and loses nothing until a second character
+	/// waits, which is counted as an overrun. It is read past the cache.
+	pc_link_area_t ring;
 } pc_link_config_t;
 
 /// @brief What pc_link_open() says.
@@ -132,7 +159,11 @@ typedef enum pc_link_result {
 	/// What pc_link_gdb_start() was given isn't the stub, or is one before its 1.1.0.
 	PC_LINK_ERROR_STUB    = 6,
 	/// The last 8 KB of low work RAM, where the stub goes, are something else's.
-	PC_LINK_ERROR_MEMORY  = 7
+	PC_LINK_ERROR_MEMORY  = 7,
+	/// @ref PC_LINK_DMAC_CHANNEL has a transfer under way, or one waiting for its request.
+	PC_LINK_ERROR_DMAC    = 8,
+	/// By DMA with no ring, one of a size out of its range or not whole in work RAM.
+	PC_LINK_ERROR_RING    = 9
 } pc_link_result_t;
 
 /// @brief What has happened on the line since pc_link_open().

@@ -2,14 +2,18 @@
  *    Name:         pc_link.c
  *    Description:  The PC link on the master's SCI (#1076): the registers, the interrupts and the program's turn. The
  *                  protocol is pc_link_core.c's, and the run of a program kernel/sys/program_run.c's
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: the hold of 45H, #1090; 0.2.1: the run is program_run.c's, #1138), 27-12-2026
+ *    Modified:     29-12-2026 (0.3.0: reception by the DMAC, #1081), 28-12-2026 (0.2.0: the hold of 45H, #1090; 0.2.1:
+ *                  the run is program_run.c's, #1138)
  *    Author:       Sebastian Toyos
  *
  *    The core has one writer at a time: the SCI's interrupts, which are all at one level, and the program's loop with
  *    every interrupt masked. The interrupts are the server's own handlers and not cpu/sci.h's callbacks: cpu_sci.c
  *    clears a flag after the callback, which by then may be the next character's.
+ *
+ *    By DMA (#1081) the DMAC takes each character into the program's ring and no interrupt of the SCI is accepted, so
+ *    the program's loop is the core's only writer: it takes the ring's bytes, and sends the answers by polling.
  *
  *    Where the pages and sections below are from: the SH7604 hardware manual.
  */
@@ -30,6 +34,7 @@
 #include <scu/map.h>
 
 #include <sys/init.h>
+#include <sys/log.h>
 
 #include <vdp.h>
 
@@ -55,6 +60,24 @@
 #define SSR_ERRORS		(SSR_ORER | SSR_FER | SSR_PER)
 
 #define MASK_ALL		15	// SR's I3-I0: nothing but the NMI and the user break
+
+// CHCR (9.2.4, pp. 237-241): the destination goes up (DM 01), the source stays, a byte each, module request, the edge
+// detection that 9.2.6 asks for (DS 1, DL 0), cycle-steal. Table 9.9's setting (p. 284) without its interrupt.
+#define CHCR_DE			0x00000001
+#define CHCR_TE			0x00000002
+#define CHCR_RING		(0x00004000 | 0x00000040 | CHCR_DE)
+// DMAOR (9.2.7, pp. 243-244): DME, with NMIF and AE, which stop both channels.
+#define DMAOR_DME		0x00000001
+#define DMAOR_STOPPED		0x00000006
+// The reads of SSR in which the DMAC takes a character that stands as the channel is enabled, and more.
+#define RING_TAKE_READS		16
+
+// What came of asking for the next character.
+typedef enum take {
+	TAKE_NONE,
+	TAKE_BYTE,
+	TAKE_LOST
+} take_t;
 
 #define BITS_PER_CHARACTER	10	// start, 8 of data, stop
 // A bit's cycles: 128 x 4^n x (N + 1) (13.2.8, p. 349).
@@ -85,6 +108,14 @@ static cpu_intc_ihr_t _eri_before;
 static cpu_intc_ihr_t _rxi_before;
 
 static const pc_link_text_t _text = { __cpu_sci_tx_taken_start, __cpu_sci_tx_taken_byte };
+
+// By DMA: the ring past the cache, its bytes, how many of this arming are taken and how many are known to have come.
+static const volatile uint8_t *_ring;
+static uint32_t _ring_size;
+static uint32_t _ring_taken;
+static uint32_t _ring_seen;
+// Someone else has set the channel since: it isn't the server's to touch.
+static bool _ring_stolen;
 
 // Since when no character has come: the count of them, and cpu_perf's.
 static uint32_t _quiet_received;
@@ -137,6 +168,145 @@ _tie_update(void)
 	} else if ((scr & SCR_TIE) != 0) {
 		cpu_ioregs->scr = scr & (uint8_t)~SCR_TIE;
 	}
+}
+
+// The channel's registers, by name: a pointer to them would be one into a packed struct.
+#define RING_CHANNEL		(_ioregs()->channels[PC_LINK_DMAC_CHANNEL])
+
+// The bytes of this arming that are in memory: TCR counts down as each one has been written (9.3.1, p. 245).
+static uint32_t
+_ring_arrived(void)
+{
+	return ((RING_CHANNEL.chcrn & CHCR_TE) != 0) ? _ring_size : (_ring_size - RING_CHANNEL.tcrn);
+}
+
+// The channel off, with what it was writing written: CHCR is read back (7.11.2, pp. 210-211).
+static void
+_ring_stop(void)
+{
+	RING_CHANNEL.chcrn = CHCR_RING & ~CHCR_DE;
+	(void)RING_CHANNEL.chcrn;
+}
+
+// The channel from the ring's position at, which is short of its end, with DE at 0 when its registers are changed
+// (9.5, note 2, p. 285). A character that came while it was off is in RDR, and the CPU takes it.
+//
+//? Table 9.6 calls the request "edge", and the manual doesn't say whether one raised before DE is kept. So one that
+//? still stands after the channel is enabled is taken by the CPU too.
+static void
+_ring_start(uint32_t at)
+{
+	volatile cpu_ioregs_t * const cpu_ioregs = _ioregs();
+
+	while (true) {
+		// Not into the last byte: a count of 0 is 16,777,216 (9.2.3, p. 236).
+		if (((cpu_ioregs->ssr & SSR_RDRF) != 0) && (at < (_ring_size - 1))) {
+			*(volatile uint8_t *)&_ring[at] = cpu_ioregs->rdr;
+			_ssr_clear(SSR_RDRF);
+			at++;
+		}
+
+		RING_CHANNEL.darn = (uint32_t)(uintptr_t)_ring + at;
+		RING_CHANNEL.tcrn = _ring_size - at;
+		// TE, which was read at 1 if it is up, goes with this (9.2.4, p. 240).
+		(void)RING_CHANNEL.chcrn;
+		RING_CHANNEL.chcrn = CHCR_RING;
+
+		uint32_t reads = RING_TAKE_READS;
+
+		while (((cpu_ioregs->ssr & SSR_RDRF) != 0) && (reads > 0)) {
+			reads--;
+		}
+
+		if ((reads > 0) || (RING_CHANNEL.tcrn != (_ring_size - at)) || (at >= (_ring_size - 1))) {
+			break;
+		}
+
+		_ring_stop();
+	}
+}
+
+// The ring from its start again, with all of it taken. The DMAC has no mode that goes round by itself, so this is what
+// goes round.
+static void
+_ring_arm(void)
+{
+	_ring_stop();
+	_ring_taken = 0;
+	_ring_seen = 0;
+	_ring_start(0);
+}
+
+// The next character by DMA. A character was lost when ORER, FER or PER are up, and then nothing more is stored (13.4,
+// p. 375), so what the ring has came before it and is given first. A ring that is full is not a loss by itself: the
+// channel stops at its count, the next character waits in RDR, and only a second one raises ORER.
+static take_t
+_ring_take(uint8_t *byte)
+{
+	volatile cpu_ioregs_t * const cpu_ioregs = _ioregs();
+
+	if (_ring_taken == _ring_seen) {
+		if (_ring_stolen) {
+			return TAKE_NONE;
+		}
+
+		// Whoever else starts a transfer on the channel sets DRCR, its source or its mode.
+		if ((cpu_ioregs->drcrn[PC_LINK_DMAC_CHANNEL] != CPU_DMAC_RESOURCE_SELECT_RXI) ||
+		    (RING_CHANNEL.sarn != (uint32_t)(uintptr_t)&cpu_ioregs->rdr) ||
+		    ((RING_CHANNEL.chcrn & ~(CHCR_TE | CHCR_DE)) != (CHCR_RING & ~CHCR_DE))) {
+			_ring_stolen = true;
+			return TAKE_NONE;
+		}
+
+		// The reset button's NMI stops the DMAC, and so does an address error or cpu_dmac_disable().
+		if ((cpu_ioregs->dmaor & (DMAOR_STOPPED | DMAOR_DME)) != DMAOR_DME) {
+			cpu_dmac_enable();
+		}
+
+		const uint8_t ssr = cpu_ioregs->ssr;
+
+		_ring_seen = _ring_arrived();
+
+		if (_ring_taken == _ring_seen) {
+			const uint8_t errors = ssr & SSR_ERRORS;
+
+			if (errors != 0) {
+				_core.counts.overruns += ((errors & SSR_ORER) != 0) ? 1 : 0;
+				_core.counts.framings += ((errors & SSR_FER) != 0) ? 1 : 0;
+				// With RDRF, or the arming takes for good the character before the lost one.
+				_ring_stop();
+				_ssr_clear(cpu_ioregs->ssr & (SSR_ERRORS | SSR_RDRF));
+				_ring_arm();
+
+				return TAKE_LOST;
+			}
+
+			if (_ring_taken >= (_ring_size / 2)) {
+				const uint8_t mask = cpu_intc_mask_get();
+
+				cpu_intc_mask_set(MASK_ALL);
+				_ring_stop();
+
+				// One may have come since it was looked at: the channel goes on where it was, and the next call takes it.
+				const uint32_t arrived = _ring_arrived();
+
+				if (arrived == _ring_taken) {
+					_ring_arm();
+				} else if (arrived < _ring_size) {
+					_ring_start(arrived);
+				}
+
+				cpu_intc_mask_set(mask);
+			}
+
+			return TAKE_NONE;
+		}
+	}
+
+	*byte = _ring[_ring_taken];
+	_ring_taken++;
+
+	return TAKE_BYTE;
 }
 
 // Figure 13.7's order (pp. 360-362): the errors, RDR, and RDRF's clear. While an error flag is up nothing more is
@@ -239,7 +409,7 @@ _kept_heap_update(void)
 }
 
 static void
-_kept_set(const pc_link_area_t *log)
+_kept_set(const pc_link_area_t *log, const pc_link_area_t *ring)
 {
 	_kept_heap_update();
 	_core.kept_count = KEPT_LWRAM_HEAP + 1;
@@ -255,6 +425,7 @@ _kept_set(const pc_link_area_t *log)
 	}
 
 	_kept_add(_address_of(log->address), _address_of(log->address) + log->size);
+	_kept_add(_address_of(ring->address), _address_of(ring->address) + ring->size);
 
 	// Past high work RAM's program start too: an EXECUTE may not land on what it is staged in.
 	if (_core.staging_size != 0) {
@@ -358,6 +529,23 @@ pc_link_open(const pc_link_config_t *config)
 		return PC_LINK_ERROR_LOG;
 	}
 
+	static const pc_link_area_t none;
+	const bool dma = (config->receive == PC_LINK_RECEIVE_DMA);
+
+	if (dma) {
+		if ((config->ring.size < PC_LINK_RING_SIZE_MIN) || (config->ring.size > PC_LINK_RING_SIZE_MAX) ||
+		    !_in_work_ram(&config->ring)) {
+			log_error("pc_link: by DMA it needs a ring in work RAM, of %u bytes or more", PC_LINK_RING_SIZE_MIN);
+			return PC_LINK_ERROR_RING;
+		}
+
+		// DE at 1 and TE at 0: a transfer under way, or one that waits for its request (9.2.4, pp. 236-240).
+		if ((RING_CHANNEL.chcrn & (CHCR_TE | CHCR_DE)) == CHCR_DE) {
+			log_error("pc_link: DMAC channel %u is taken, so nothing is received by DMA", PC_LINK_DMAC_CHANNEL);
+			return PC_LINK_ERROR_DMAC;
+		}
+	}
+
 	_core.own.start = PROGRAM_START;
 	_core.own.end = HWRAM_END;
 	_core.areas = config->areas;
@@ -367,7 +555,7 @@ pc_link_open(const pc_link_config_t *config)
 	_core.text = &_text;
 	// Janus's copy of the VDP2's registers, which can't be read back: a PC that composes the picture reads it (#1090).
 	_core.registers = _address_of(vdp2_regs_get());
-	_kept_set(&config->log);
+	_kept_set(&config->log, dma ? &config->ring : &none);
 	__pc_link_core_init(&_core);
 
 	_receive = config->receive;
@@ -387,10 +575,23 @@ pc_link_open(const pc_link_config_t *config)
 
 	uint8_t scr = SCR_TE | SCR_RE;
 
-	if (_receive == PC_LINK_RECEIVE_INTERRUPT) {
+	_level_before = (uint8_t)(_ioregs()->iprb >> 12);	// bits 15-12 (5.3.2, p. 90)
+
+	if (_receive == PC_LINK_RECEIVE_DMA) {
+		// RIE is what makes the request, and it goes to the CPU as well: at level 0 the CPU never accepts it
+		// (9.3.2, p. 249). So no handler of the SCI runs, and nothing a program masks delays a character.
+		scr |= SCR_RIE;
+		cpu_sci_interrupt_priority_set(0);
+
+		_ring = (const volatile uint8_t *)(CPU_CACHE_THROUGH | _address_of(config->ring.address));
+		_ring_size = config->ring.size;
+		_ring_stolen = false;
+		_ring_stop();
+		RING_CHANNEL.sarn = (uint32_t)(uintptr_t)&_ioregs()->rdr;
+		_ioregs()->drcrn[PC_LINK_DMAC_CHANNEL] = CPU_DMAC_RESOURCE_SELECT_RXI;
+	} else if (_receive == PC_LINK_RECEIVE_INTERRUPT) {
 		scr |= SCR_RIE;
 
-		_level_before = (uint8_t)(_ioregs()->iprb >> 12);	// bits 15-12 (5.3.2, p. 90)
 		_eri_before = cpu_intc_ihr_get(CPU_INTC_INTERRUPT_SCI_ERI);
 		_rxi_before = cpu_intc_ihr_get(CPU_INTC_INTERRUPT_SCI_RXI);
 
@@ -403,6 +604,11 @@ pc_link_open(const pc_link_config_t *config)
 
 	_sci_start(scr);
 	_open = true;
+
+	if (_receive == PC_LINK_RECEIVE_DMA) {
+		_ring_arm();
+		cpu_dmac_enable();
+	}
 
 	cpu_intc_mask_set(mask);
 
@@ -439,6 +645,12 @@ pc_link_close(void)
 
 	_open = false;
 	_sent_wait();
+
+	if ((_receive == PC_LINK_RECEIVE_DMA) && !_ring_stolen) {
+		_ring_stop();
+		_ioregs()->drcrn[PC_LINK_DMAC_CHANNEL] = CPU_DMAC_RESOURCE_SELECT_DREQ;
+	}
+
 	_ioregs()->scr = 0;
 
 	if (_receive == PC_LINK_RECEIVE_INTERRUPT) {
@@ -446,6 +658,9 @@ pc_link_close(void)
 		cpu_intc_ihr_set(CPU_INTC_INTERRUPT_SCI_RXI, _rxi_before);
 		// TXI's handler is claimed again by the log's next line (cpu_sci_tx.c).
 		__cpu_sci_txi_claim();
+	}
+
+	if (_receive != PC_LINK_RECEIVE_POLL) {
 		cpu_sci_interrupt_priority_set(_level_before);
 	}
 
@@ -465,9 +680,11 @@ _dma_idle(bool stopped)
 		return false;
 	}
 
-	// CHCR's DE at 1 and TE at 0: the channel is transferring, or waits for a request (9.2.4, pp. 236-240).
+	// CHCR's DE at 1 and TE at 0: the channel is transferring, or waits for a request (9.2.4, pp. 236-240). The
+	// server's own waits for one for as long as it is open.
 	for (uint32_t i = 0; i < CPU_DMAC_CHANNEL_COUNT; i++) {
-		if ((_ioregs()->channels[i].chcrn & 0x00000003) == 0x00000001) {
+		if (((_receive != PC_LINK_RECEIVE_DMA) || (i != PC_LINK_DMAC_CHANNEL)) &&
+		    ((_ioregs()->channels[i].chcrn & (CHCR_TE | CHCR_DE)) == CHCR_DE)) {
 			return false;
 		}
 	}
@@ -509,6 +726,12 @@ _replace(void)
 
 	cpu_intc_mask_set(MASK_ALL);
 	_sent_wait();
+
+	// Before anything is copied, which may land on the ring.
+	if ((_receive == PC_LINK_RECEIVE_DMA) && !_ring_stolen) {
+		_ring_stop();
+	}
+
 	_ioregs()->scr = 0;
 
 	// With nothing staged the new program is in its place already, and nothing lands on this one's memory.
@@ -532,7 +755,7 @@ _replace(void)
 //
 // So the FRT's wraps aren't counted, and the time is FRC's own steps: a pass is far shorter than a turn of it (19.5 ms).
 static void
-_line_serve(void)
+_line_serve_sci(void)
 {
 	const uint32_t quiet = _quiet_ticks();
 	uint32_t elapsed = 0;
@@ -569,6 +792,93 @@ _line_serve(void)
 	cpu_intc_mask_set(mask);
 }
 
+// The whole answer, by polling and with the interrupts as the program has them: no TXI is accepted by DMA, and the PC
+// sends nothing while it reads.
+static void
+_answer_send(void)
+{
+	while (_core.state == PC_LINK_STATE_SEND) {
+		if ((_ioregs()->ssr & SSR_TDRE) != 0) {
+			_character_put();
+		}
+	}
+}
+
+// What the ring has: given to the core, until a byte asks gdb's stub to stop the program. The stub reads what follows.
+static void
+_ring_serve(void)
+{
+	while (true) {
+		uint8_t byte;
+
+		const take_t take = _ring_take(&byte);
+
+		if (take == TAKE_NONE) {
+			break;
+		}
+
+		if (take == TAKE_LOST) {
+			__pc_link_core_lost(&_core);
+			continue;
+		}
+
+		__pc_link_core_receive(&_core, byte);
+
+		if ((_core.state == PC_LINK_STATE_IDLE) && (_core.guest != NULL) && _core.guest->stopping()) {
+			break;
+		}
+	}
+
+	_answer_send();
+}
+
+// _line_serve_sci()'s, from the ring: for a program stopped by gdb, with a command on the line.
+static void
+_line_serve_ring(void)
+{
+	const uint32_t quiet = _quiet_ticks();
+	uint32_t elapsed = 0;
+
+	uint16_t last = cpu_frt_count_get();
+
+	do {
+		uint8_t byte;
+
+		const take_t take = _ring_take(&byte);
+
+		if (take == TAKE_BYTE) {
+			__pc_link_core_receive(&_core, byte);
+			elapsed = 0;
+		} else if (take == TAKE_LOST) {
+			__pc_link_core_lost(&_core);
+		} else {
+			const uint16_t now = cpu_frt_count_get();
+
+			elapsed += (uint16_t)(now - last);
+			last = now;
+
+			if (elapsed >= quiet) {
+				__pc_link_core_quiet(&_core);
+				elapsed = 0;
+			}
+		}
+
+		_answer_send();
+	} while (__pc_link_core_waiting(&_core));
+
+	_quiet_restart();
+}
+
+static void
+_line_serve(void)
+{
+	if (_receive == PC_LINK_RECEIVE_DMA) {
+		_line_serve_ring();
+	} else {
+		_line_serve_sci();
+	}
+}
+
 // pc_link_poll()'s turn.
 static void
 _poll_once(void)
@@ -579,12 +889,22 @@ _poll_once(void)
 		_quiet_restart();
 	}
 
-	if (_receive == PC_LINK_RECEIVE_POLL) {
-		_line_serve();
+	if (_receive != PC_LINK_RECEIVE_INTERRUPT) {
+		if (_receive == PC_LINK_RECEIVE_DMA) {
+			_ring_serve();
+		} else {
+			_line_serve();
+		}
 
 		if (_core.guest != NULL) {
 			_core.guest->polled();
 		}
+	}
+
+	if ((_receive == PC_LINK_RECEIVE_DMA) && _ring_stolen) {
+		pc_link_close();
+		log_error("pc_link: DMAC channel %u was set by another: the server is closed", PC_LINK_DMAC_CHANNEL);
+		return;
 	}
 
 	const uint8_t mask = cpu_intc_mask_get();
@@ -617,6 +937,8 @@ _poll_once(void)
 
 		if (_receive == PC_LINK_RECEIVE_POLL) {
 			_line_serve();
+		} else if (_receive == PC_LINK_RECEIVE_DMA) {
+			_answer_send();
 		}
 	}
 }
@@ -738,6 +1060,18 @@ __pc_link_line_take(void)
 	_line_finish();
 
 	while (true) {
+		if (_receive == PC_LINK_RECEIVE_DMA) {
+			uint8_t byte;
+
+			const take_t take = _ring_take(&byte);
+
+			if (take == TAKE_NONE) {
+				continue;
+			}
+
+			return (take == TAKE_BYTE) ? byte : 0;
+		}
+
 		const uint8_t ssr = _ioregs()->ssr;
 
 		if ((ssr & SSR_ERRORS) != 0) {

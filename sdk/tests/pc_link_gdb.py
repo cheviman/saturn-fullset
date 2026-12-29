@@ -9,10 +9,10 @@
                   left planted (#1091): the program goes on where they were after gdb's detach, its kill, another gdb
                   after a lost one, and pc_link_close(), and the slave past a line it cached with one in it.
                   py sdk/tests/pc_link_gdb.py <build folder of sdk/> --stub <gdbstub.bin> --gdb <sh2eb-elf-gdb>
-                      [--emulator chevoz_headless] [--bios <file>]
-    Version:      0.1.0
+                      [--emulator chevoz_headless] [--bios <file>] [--dma]
+    Version:      0.2.0
     Created:      27-12-2026
-    Modified:     28-12-2026
+    Modified:     29-12-2026 (0.2.0: --dma, the server receiving by DMA, #1081), 28-12-2026
     Author:       Sebastian Toyos
 
     The stub isn't Janus's: it is built from cheviman/libyaul-gdbstub (docs/pc-link.md, section 8).
@@ -211,12 +211,12 @@ def differences(ours, machine):
 	return [(LOOK[i], a, b) for i, (a, b) in enumerate(pairs) if a != b]
 
 
-def shared(server):
-	"""The two protocols on the line, with the program stopped and running."""
+def shared(server, asked):
+	"""The two protocols on the line, with the program stopped and running. asked: the signal 03H stops with."""
 	check(debug(server)[0] == RUNNING, "after gdb's detach the program runs")
 	server.send(b"\x03")
 	now = debug_wait(server, STOPPED)
-	check(now == (STOPPED, SIGINT), "03H stops it, and says so", now)
+	check(now == (STOPPED, asked), "03H stops it, and says so", now)
 	block = noise(600, 9)
 	check(server.upload(SCRATCH, block) == OK and server.download(SCRATCH, len(block)) == block,
 		"the server's commands go on while it is stopped")
@@ -344,10 +344,11 @@ def main():
 	parser.add_argument("build", type=Path)
 	parser.add_argument("--stub", type=Path, required=True)
 	parser.add_argument("--gdb", type=Path, required=True)
+	parser.add_argument("--dma", action="store_true", help="the server receives by DMA (#1081)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args()
 	run = framecheck.resolve_run(args)
-	guest = args.build / "tests/pc_link_guest/pc_link_guest"
+	guest = args.build / "tests/pc_link_guest" / ("pc_link_guest_dma" if args.dma else "pc_link_guest")
 	cue, elf = guest.with_suffix(".cue"), guest.with_suffix(".elf")
 	nm = args.gdb.with_name(args.gdb.name.replace("gdb", "nm"))
 	listed = subprocess.run([str(nm), str(elf)], capture_output=True, text=True, check=True).stdout.split("\n")
@@ -394,7 +395,8 @@ def main():
 			check(not apart, "registers, memory, %d steps, a backtrace and %d answers in all are the machine's" % (STEPS, len(LOOK)),
 				(len(apart), apart[:3], errors[-300:]))
 			server.connect()
-			shared(server)
+			# By DMA no interrupt sees the 03H: the program stops with a TRAPA in its pc_link_poll().
+			shared(server, SIGTRAP if args.dma else SIGINT)
 			planted(server, symbols, args.gdb, elf)
 		finally:
 			server.close()
