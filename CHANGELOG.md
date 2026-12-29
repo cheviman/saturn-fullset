@@ -59,6 +59,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   `render_cmdt_insert()` and `render_end()` follow as always. The same commands come out as with one CPU. Between the two
   libmic3d isn't called, and a call stops on an assert that names it. On a frame of 100 meshes the post takes 37 us and the
   wait 17, and the master has the 21.6 ms the slave takes, on the emulator; it isn't timed on the console.
+- **libmic3d: the wait shares what is left of a posted list** (#1158). A master that reaches `render_meshes_wait()` before
+  the slave has ended takes the list's last meshes and works them out itself, so it isn't left standing while the slave
+  does them. The frame is the one the slave alone makes.
 - **A program with several overlay regions** (#1119), in high and low work RAM. `OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW
   0x18000` names them and `saturn_add_overlay()` takes `REGION <name>`; a load in one leaves the others' overlays, their
   data and their loads as they were. `overlay_region_load_poll()`, `overlay_region_unload()` and `overlay_region_loaded()`

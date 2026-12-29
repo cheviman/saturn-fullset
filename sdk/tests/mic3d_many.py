@@ -9,12 +9,14 @@ Description:  Runs mic3d_many's discs (mic3d_many/main.c, render_meshes_xform, #
               time than the master alone and than the best split of a mesh from any number of points on, in every camera
               place, with the master alone timed twice as the control. The two controls, a batch.c with a line changed,
               must draw another list. A posted list must leave the same bytes as the master alone in every scene (but the guard's, where
-              the master alone run twice already leaves others),
+              the master alone run twice already leaves others), and so must the modes where the master takes meshes at the wait
+              (#1158),
               and a call of libmic3d's while one is posted must stop on the assert that names it. The times are the
               emulator's: a console's are still to be measured.
-Version:      0.2.0
+Version:      0.3.0
 Created:      28-12-2026
-Modified:     29-12-2026 (0.2.0: the posted list, #1140)
+Modified:     29-12-2026 (0.3.0: the meshes taken at the wait, #1158);
+              29-12-2026 (0.2.0: the posted list, #1140)
 Author:       Sebastian Toyos
 
     py sdk/tests/mic3d_many.py BUILD_DIR [--out DIR] [framecheck's emulator options]
@@ -32,15 +34,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import framecheck
 
 # A disc's figures come about frame 1400 from power on: the program starts about 855 (#832).
-FRAMES = 3000
+FRAMES = 4500
 # main.c's modes
-MODES = ("alone", "split 0", "split 15", "split 25", "split 35", "whole", "alone 2", "posted")
-ALONE, WHOLE, AGAIN, POSTED = 0, 5, 6, 7
+MODES = ("alone", "split 0", "split 15", "split 25", "split 35", "whole", "alone 2", "posted", "take 0", "take 10", "take 40")
+ALONE, WHOLE, AGAIN, POSTED, TAKE = 0, 5, 6, 7, 8
+# The modes that post the list: the first waits for a slave that has ended, the others take meshes
+POSTS = range(POSTED, len(MODES))
 SPLITS = range(1, 5)
 CHECKS = ("mic3d_many", "mic3d_many_light", "mic3d_many_cue", "mic3d_many_guard", "mic3d_many_pieces")
 BYTES_APART = ("mic3d_many_guard",)
 # Each control's line changes one mode's list
-CONTROLS = {"mic3d_many_short": WHOLE, "mic3d_many_noredo": WHOLE, "mic3d_many_postshort": POSTED}
+CONTROLS = {"mic3d_many_short": WHOLE, "mic3d_many_noredo": WHOLE, "mic3d_many_postshort": POSTED, "mic3d_many_takeshort": TAKE}
 # The disc that calls libmic3d while a list is posted, and what its report must say
 CALL = "mic3d_many_call"
 CALL_WORDS = ("libmic3d is not called between render_meshes_post", "function: render_cull_set")
@@ -60,7 +64,7 @@ def run_text(run, cue, out):
 
 def run_disc(run, cue, out):
 	text = run_text(run, cue, out)
-	modes, places, parts = {}, [], []
+	modes, places, parts = {}, [], {}
 	for line in text.splitlines():
 		m = MODE.match(line)
 		if m:
@@ -69,7 +73,8 @@ def run_disc(run, cue, out):
 		if p:
 			places.append([int(v) for v in p[2].split()])
 		if line.startswith("parts "):
-			parts = [int(v) for v in line.split()[1:]]
+			values = [int(v) for v in line.split()[1:]]
+			parts[values[0]] = values[1:]
 	if len(modes) != len(MODES) or not places or "done" not in text:
 		sys.exit("%s: no whole pass in %d frames:\n%s" % (cue.name, FRAMES, text[-1000:]))
 	return modes, places, parts
@@ -97,17 +102,23 @@ def main():
 			print("  %-8s %6d %6d  %4d commands  bytes %s  drawn %s" % (mode, m["master"], m["slave"], m["commands"],
 				m["bytes"], m["drawn"]))
 
-		print("  posted: post %d us, free %d, wait %d, render_end %d" % tuple(parts))
+		for k in POSTS:
+			print("  %-8s post %d us, work %d, wait %d, render_end %d" % ((MODES[k],) + tuple(parts[k])))
 
 		if name in CONTROLS:
 			if modes[CONTROLS[name]]["drawn"] == modes[ALONE]["drawn"]:
 				failures.append("%s: the control draws the master's list: the check can't see the change" % name)
 			continue
 
-		if modes[POSTED]["commands"] != modes[ALONE]["commands"]:
-			failures.append("%s: the posted list doesn't have the master's commands" % name)
-		if name not in BYTES_APART and modes[POSTED]["bytes"] != modes[ALONE]["bytes"]:
-			failures.append("%s: the posted list doesn't leave the master's bytes" % name)
+		for k in POSTS:
+			if modes[k]["commands"] != modes[ALONE]["commands"]:
+				failures.append("%s: %s doesn't have the master's commands" % (name, MODES[k]))
+			if name not in BYTES_APART and modes[k]["bytes"] != modes[ALONE]["bytes"]:
+				failures.append("%s: %s doesn't leave the master's bytes" % (name, MODES[k]))
+		# Waited for at once, the list is shared: the wait is well under the slave's time of the posted mode
+		if name == "mic3d_many" and parts[TAKE][2] >= (parts[POSTED][1] * 3) // 4:
+			failures.append("%s: waited for at once it takes %d us, the slave alone %d" % (name, parts[TAKE][2],
+				parts[POSTED][1]))
 		if len(apart(modes, "drawn")) != 1:
 			failures.append("%s: the modes don't draw the same list" % name)
 		if name not in BYTES_APART and len(apart(modes, "bytes")) != 1:

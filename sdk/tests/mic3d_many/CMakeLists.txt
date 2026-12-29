@@ -4,10 +4,11 @@
 #               settings, mic3d_many_call, which calls libmic3d while a list is posted, and the controls, a batch.c
 #               with a line changed, which mic3d_many.py's check must see: mic3d_many_short joins a face less of each of the slave's meshes, mic3d_many_noredo leaves out the meshes the slave can't do
 #               whole in place of having the master draw them, mic3d_many_postshort posts a mesh less than it was
-#               given. mic3d_many.py runs them.
-# Version:      0.2.0
+#               given, mic3d_many_takeshort joins a mesh less of those the master takes at the wait. mic3d_many.py runs them.
+# Version:      0.3.0
 # Created:      28-12-2026
-# Modified:     29-12-2026 (0.2.0: the posted list, #1140)
+# Modified:     29-12-2026 (0.3.0: the meshes taken at the wait, #1158);
+#               29-12-2026 (0.2.0: the posted list, #1140)
 # Author:       Sebastian Toyos
 
 function(many_disc name)
@@ -53,5 +54,7 @@ many_control(mic3d_many_short 0 "const uint32_t count = result->count;"
 # (a mesh left out rather than joined with its records for the master, which the join can't take without the mesh)
 many_control(mic3d_many_noredo 3 "result->redo = redo;"
 	"result->redo = 0; result->count *= (redo == 0); /* mic3d_many_noredo */")
-many_control(mic3d_many_postshort 0 "_list_draw(_list.instances, _list.count);"
-	"_list_draw(_list.instances, _list.count - 1); /* mic3d_many_postshort */")
+many_control(mic3d_many_postshort 0 "const uint32_t count = _list.count;"
+	"const uint32_t count = _list.count - 1; /* mic3d_many_postshort */")
+many_control(mic3d_many_takeshort 0 "for (uint32_t i = first; i < total; i++) {"
+	"for (uint32_t i = first + (first < total); i < total; i++) { /* mic3d_many_takeshort */")

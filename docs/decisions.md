@@ -18127,6 +18127,20 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   but its share of `render_end` isn't timed apart.
 - `//?` Nothing of it has run on the console: neither the times nor the two purges, which chevoz can't show missing.
 
+### The wait takes the posted list's last meshes, one at a time (#1158, 29-12-2026)
+
+- **Why:** a program's frame took what the slave took for its list, with the master standing still in the wait.
+- **One word says who draws what**: the slave's next mesh and the end of its own, both changed with a compare and swap
+  (`libc/atomic`, TAS.B). The slave takes from the front, the master from the end, one mesh at a time until they meet. No
+  split worked out from weights: it follows the two CPUs' real speeds, and a master that comes after the end pays a read.
+- **The master's meshes go into records**, the slave's part of #1125 the other way round: it writes nothing the slave's
+  path reads and the reverse. The slave culls the last meshes and publishes them before it draws any, since the cull is
+  its own state. They are joined after the slave ends, in the list's order.
+- **What it can't take**: more than the list's last 64 meshes, a mesh over 128 points, past 512 records in all
+  (`CONFIG_MIC3D_POSTED_RECORDS_COUNT`, 24 KB in a program that waits), and nothing when faces are drawn in pieces. A
+  face that doesn't fit its mesh's records has the mesh drawn whole by the master after the slave.
+- `//?` Not compiled or run when it was written: no time is measured, on chevoz or on the console.
+
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 
 - **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot (since the section

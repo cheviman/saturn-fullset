@@ -617,8 +617,15 @@ extern void render_meshes_xform(const render_mesh_instance_t *instances, uint32_
  */
 extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t count);
 /**
- * Waits for the slave to end the list render_meshes_post gave it (#1140), after which libmic3d is the program's again.
- * Only after a render_meshes_post, once.
+ * Ends the list render_meshes_post gave the slave (#1140), after which libmic3d is the program's again. Only after a
+ * render_meshes_post, once.
+ *
+ * A master that gets here before the slave has ended takes the list's last meshes and works them out itself while the
+ * slave draws the others (#1158), so what is left is shared and not waited for. The frame is the one the slave alone
+ * makes: the same faces in the same order. It takes meshes among the list's last 64, up to 128 points each and
+ * CONFIG_MIC3D_POSTED_RECORDS_COUNT commands in all, and none with render_subdivide_set or tlist_pieces_set in use.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
  * ### Example
  * @code{.c}
