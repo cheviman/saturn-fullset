@@ -1,0 +1,105 @@
+/**
+ *    Name:         main.c
+ *    Description:  The DIVU handler on the slave with two copies of libmic3d (#1168): DIVUA draws a split frame, DIVUB draws
+ *                  one, the slave divides by 0 and DIVUB draws again, where its copy's assert must stop the program. Without
+ *                  #1168 the slave keeps DIVUA's handler: DIVUB goes on, and DIVUA's next frame stops instead. The lines,
+ *                  over the master's SCI and the screen, are mic3d_divu.py's.
+ *    Version:      0.1.0
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+
+#include <janus.h>
+
+#include <mm/overlay.h>
+
+#include "divu_test.h"
+
+#define BACK_COLOR_ADDR			VDP2_VRAM_ADDR(3, 0x01FFFE)
+#define SPRITE_PRIORITY			4
+
+// One work area for both copies: one draws at a time, and each frame starts with its mic3d_init().
+static workarea_mic3d_depth_values_t _depth_values;
+static workarea_mic3d_screen_points_t _screen_points;
+static workarea_mic3d_sort_singles_t _sort_singles;
+static workarea_mic3d_cmdts_t _cmdts;
+static workarea_mic3d_render_matrices_t _render_matrices;
+static workarea_mic3d_light_matrices_t _light_matrices;
+static workarea_mic3d_colors_t _colors;
+static workarea_mic3d_work_t _work;
+
+static workarea_mic3d_t _workarea = {
+	.depth_values = &_depth_values,
+	.screen_points = &_screen_points,
+	.sort_singles = &_sort_singles,
+	.cmdts = &_cmdts,
+	.render_matrices = &_render_matrices,
+	.light_matrices = &_light_matrices,
+	.colors = &_colors,
+	.work = &_work
+};
+
+static uint32_t _row = 1;
+
+static void
+_line(const char *what, uint32_t value)
+{
+	char line[64];
+
+	snprintf(line, sizeof(line), "divu: %s %lu", what, (unsigned long)value);
+	printf("%s\n", line);
+	dbgio_printf("\x1b[%lu;1H%s", (unsigned long)_row, line);
+	dbgio_flush();
+	vdp2_sync();
+	vdp2_sync_wait();
+	_row++;
+}
+
+int
+main(void)
+{
+	vdp1_env_t env;
+
+	vdp1_env_default_init(&env);
+	env.color_mode = VDP1_ENV_COLOR_MODE_RGB_PALETTE;
+	vdp1_env_set(&env);
+	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);
+
+	dbgio_init();
+	dbgio_dev_default_init(DBGIO_DEV_VDP2_ASYNC);
+	dbgio_dev_font_load();
+
+	_line("load a", (uint32_t)overlay_load("DIVUA"));
+	_line("load b", (uint32_t)overlay_load("DIVUB"));
+	_line("master level", cpu_divu_interrupt_priority_get());
+
+	// The slave's ticks: more than 0, or nothing was split and no handler was set
+	_line("a split", diva_draw(&_workarea));
+	_line("b split", divb_draw(&_workarea));
+	_line("slave level", divb_overflow());
+
+	// Stops here (#1168)
+	_line("b not stopped", divb_draw(&_workarea));
+	// Without it, stops here: the overflow went to DIVUA's handler
+	_line("a not stopped", diva_draw(&_workarea));
+	_line("end", 0);
+
+	while (true) {
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+
+	return 0;
+}
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(BACK_COLOR_ADDR, RGB1555(1, 0, 0, 8));
+	vdp2_tvmd_display_set();
+}
