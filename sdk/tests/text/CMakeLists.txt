@@ -7,9 +7,11 @@
 #               SMEM names (text.py --smem). make_font.py writes the three font files.
 #               text_cut compares text_vdp1_draw_cut's commands with text_vdp1_draw's for the glyphs in a box (#379),
 #               for cut.py; text_cut_control moves the cut string a dot, and cut.py --control must see every case fail.
-# Version:      0.2.0
+#               text_width compares text_width's dots with where text_vdp1_draw puts a glyph after the string (#1150),
+#               for width.py; text_width_control takes that glyph a dot right, and every case must fail.
+# Version:      0.3.0
 # Created:      25-11-2026
-# Modified:     01-12-2026 (#379: text_cut)
+# Modified:     29-12-2026 (#1150: text_width); 01-12-2026 (#379: text_cut)
 # Author:       Sebastian Toyos
 
 foreach(_disc IN ITEMS en es moved console)
@@ -33,6 +35,15 @@ foreach(_control IN ITEMS "text_cut|" "text_cut_control|CUT_SHIFT_X=1")
 	list(GET _pair 0 _disc)
 	list(GET _pair 1 _definition)
 	saturn_add_disc(${_disc} SOURCES cut.c LIBRARIES layer2d IP_TITLE "SATURN-FULLSET TEXT CUT")
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+	saturn_add_asset(${_disc} font.png FORMAT font CHARS font.txt GLYPH 8x16 WIDTHS NAME font)
+endforeach()
+
+foreach(_control IN ITEMS "text_width|" "text_width_control|WIDTH_SHIFT=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc} SOURCES width.c LIBRARIES layer2d IP_TITLE "SATURN-FULLSET TEXT WIDTH")
 	target_compile_definitions(${_disc} PRIVATE ${_definition})
 	saturn_add_asset(${_disc} font.png FORMAT font CHARS font.txt GLYPH 8x16 WIDTHS NAME font)
 endforeach()
