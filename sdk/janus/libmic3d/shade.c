@@ -4,9 +4,10 @@
  *                  (__shade_cue_update), and each face's colour (__shade_face_color) and Gouraud table
  *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      08-12-2026
- *    Modified:     28-12-2026 (0.7.0: the depth cue from a table of colours, #1141)
+ *    Modified:     29-12-2026 (0.7.1: its calls stop while a list is posted, #1140)
+ *                  28-12-2026 (0.7.0: the depth cue from a table of colours, #1141)
  *                  28-12-2026 (0.6.0: a face's light matrix given, #1125)
  *                  24-12-2026 (0.5.0: one light's level apart, with what it reads given, #1030)
  *                  24-12-2026 (0.4.0: the cue's sort lists worked out when they change, not every mesh, #698)
@@ -34,6 +35,8 @@
 void
 render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count, fix16_t near, fix16_t far)
 {
+	POSTED_CHECK();
+
 	assert(count != 0);
 	assert(near < far);
 	assert((gst_base & (GOURAUD_TABLE_SIZE - 1)) == 0);
@@ -63,6 +66,8 @@ render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count, fix16_t near, fix16_t
 void
 render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near, uint32_t range_log2, uint32_t levels_log2)
 {
+	POSTED_CHECK();
+
 	assert(levels_log2 <= DEPTH_CUE_LEVELS_LOG2_MAX);
 
 	const uint32_t count = 1U << levels_log2;
@@ -90,6 +95,8 @@ render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near, uint32_t range_lo
 void
 render_depth_cue_colors_set(const rgb1555_t *colors, uint32_t levels_count, fix16_t near, fix16_t far)
 {
+	POSTED_CHECK();
+
 	assert(colors != NULL);
 	assert(levels_count != 0);
 	assert(near < far);
@@ -108,6 +115,8 @@ render_depth_cue_colors_set(const rgb1555_t *colors, uint32_t levels_count, fix1
 void
 render_depth_cue_colors_shift_set(const rgb1555_t *colors, fix16_t near, uint32_t range_log2, uint32_t levels_log2)
 {
+	POSTED_CHECK();
+
 	assert(colors != NULL);
 	assert(levels_log2 <= DEPTH_CUE_LEVELS_LOG2_MAX);
 	assert(levels_log2 <= (range_log2 + CUE_STEP_LOG2_MAX));

@@ -3,8 +3,9 @@
  *    Description:  A model drawn from lists the converter made for the side it is seen from (#1048): the faces that are
  *                  seen, back to front and lit, for each of its frames. render.c puts them in the command list; what is here
  *                  is the test that the camera is where they were made for, and the calls.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
+ *    Modified:     29-12-2026 (0.1.1: its calls stop while a list is posted, #1140)
  *    Author:       Sebastian Toyos
  *
  *    What a face shows and what covers it depend on where the eye is in the model's own axes, and on nothing else: not on
@@ -22,6 +23,8 @@
 bool
 mesh_fixed_camera_test(const mesh_fixed_t *fixed, const fix16_mat43_t *world_matrix)
 {
+	POSTED_CHECK();
+
 	assert(fixed != NULL);
 	assert(world_matrix != NULL);
 
@@ -60,6 +63,8 @@ mesh_fixed_camera_test(const mesh_fixed_t *fixed, const fix16_mat43_t *world_mat
 void
 render_fixed_xform(const mesh_t *mesh, const mesh_fixed_t *fixed, uint32_t frame, const fix16_mat43_t *world_matrix)
 {
+	POSTED_CHECK();
+
 	assert(mesh != NULL);
 	assert(fixed != NULL);
 	assert(world_matrix != NULL);
@@ -77,6 +82,8 @@ void
 render_frame_fixed_xform(const mesh_frames_t *frames, const mesh_fixed_t *fixed, uint32_t frame, fix16_vec3_t *vectors,
     const fix16_mat43_t *world_matrix)
 {
+	POSTED_CHECK();
+
 	assert(frames != NULL);
 	assert(fixed != NULL);
 	assert(vectors != NULL);

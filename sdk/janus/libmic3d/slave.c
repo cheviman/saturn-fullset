@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points and then its
  *                  last faces (#871), posted and waited for as a job of Janus's job system (cpu/job.h, #49), and
  *                  the slave's time for its part of a frame.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      27-11-2026
- *    Modified:     28-12-2026 (0.4.0: what batch.c's job takes from the split's, #1125);
+ *    Modified:     29-12-2026 (0.4.1: its calls stop while a list is posted, #1140);
+ *                  28-12-2026 (0.4.0: what batch.c's job takes from the split's, #1125);
  *                  24-12-2026 (0.3.2: records for faces in pieces, #1014);
  *                  24-12-2026 (0.3.1: the wait for the slave's points is counted as wait, #1003);
  *                  17-12-2026 (0.3.0: the slave's faces, #871)
@@ -64,6 +65,8 @@ static void _slave_divu_ovfi_handler(void);
 void
 render_cpus_set(render_cpus_t cpus)
 {
+	POSTED_CHECK();
+
 	render_t * const render = __state.render;
 
 	// Nothing to do when it doesn't change, and nothing of the frame is cleared when it does (the slave's counters
@@ -86,6 +89,8 @@ render_cpus_set(render_cpus_t cpus)
 const cpu_perf_t *
 render_slave_perf_get(void)
 {
+	POSTED_CHECK();
+
 	return &_slave_perfs[_slave_perf_index ^ 1];
 }
 

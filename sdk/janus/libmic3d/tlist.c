@@ -44,6 +44,8 @@ __tlist_init(void)
 const texture_t *
 tlist_get(void)
 {
+    POSTED_CHECK();
+
     tlist_t * const tlist = __state.tlist;
 
     return tlist->textures;
@@ -52,6 +54,8 @@ tlist_get(void)
 void
 tlist_set(const texture_t *textures, uint16_t count)
 {
+    POSTED_CHECK();
+
     tlist_t * const tlist = __state.tlist;
 
     tlist->textures = textures;
@@ -68,6 +72,8 @@ tlist_mesh_place(texture_t *textures, uint32_t textures_count,
     attribute_t *attributes, uint32_t attributes_count, vdp1_vram_t vram_base,
     uint16_t color_bank)
 {
+    POSTED_CHECK();
+
     assert((vram_base % CHARACTER_BOUNDARY) == 0);
     assert((color_bank & COLOR_BANK_256_MASK) == 0);
 
@@ -100,6 +106,8 @@ tlist_mesh_place(texture_t *textures, uint32_t textures_count,
 void
 tlist_pieces_set(const texture_pieces_t *pieces, uint16_t count)
 {
+    POSTED_CHECK();
+
     tlist_t * const tlist = __state.tlist;
 
     tlist->pieces = pieces;
@@ -116,6 +124,8 @@ tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture,
     vdp1_cmdt_cm_t color_mode, uint32_t columns, uint32_t rows,
     vdp1_vram_t vram_base)
 {
+    POSTED_CHECK();
+
     assert(pieces != NULL);
     assert(texture != NULL);
     assert(columns > 0);

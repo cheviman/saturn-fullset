@@ -36,6 +36,8 @@ __gst_init(void)
 void
 gst_set(vdp1_vram_t vram_base)
 {
+    POSTED_CHECK();
+
     gst_t * const gst = __state.gst;
 
     gst->vram_base = vram_base;
@@ -45,12 +47,16 @@ gst_set(vdp1_vram_t vram_base)
 void
 gst_unset(void)
 {
+    POSTED_CHECK();
+
     gst_set(0x00000000);
 }
 
 void
 gst_put(const vdp1_gouraud_table_t *gouraud_tables, uint32_t put_count)
 {
+    POSTED_CHECK();
+
     gst_t * const gst = __state.gst;
 
     __gst_put(gouraud_tables, gst->vram_base, put_count);
@@ -63,6 +69,8 @@ gst_put(const vdp1_gouraud_table_t *gouraud_tables, uint32_t put_count)
 void
 gst_put_wait(void)
 {
+    POSTED_CHECK();
+
     gst_t * const gst = __state.gst;
 
     if (gst->dma_channel < CPU_DMAC_CHANNEL_COUNT) {

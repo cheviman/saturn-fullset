@@ -300,6 +300,11 @@ main(void)
 		/* The list before, its drawing not ended: no callback of it yet, and CEF, which the change clears, at 0 */
 		const bool drawing = (_drawn < frame) && (vdp1_transfer_status_get().cef == 0);
 
+		// The loop has nothing else to do: the wait for the list before to be called is left out of the time, as a
+		// program that has its next frame to make would leave it.
+		while (SPLIT && (_split_calls < frame)) {
+		}
+
 		const uint16_t start = cpu_frt_count_get();
 
 		if (SPLIT) {

@@ -10,14 +10,18 @@
  *                  the Gouraud tables, and what the VDP1 draws from them, command by command in the order it takes
  *                  them. The table of each pass goes to the screen, for a console, and by the SCI, which mic3d_many.py
  *                  reads.
+ *                  The last mode posts the list to the slave (render_meshes_post, #1140): the master times the post,
+ *                  what it has free until the slave ends (cpu_jobs_wait, in place of the program's own logic), the
+ *                  wait itself and render_end. With MANY_CALL it calls libmic3d between the post and the wait, which
+ *                  must stop the program.
  *                  MANY_SCENE draws other things with the same modes, to check the list and not to time it: lights on
  *                  vertices and faces lit flat (1), the depth cue with the program's Gouraud tables, some of which are
  *                  turned (2), and render_guard_set's limit with those tables and no cue, where a turned face is left to the
  *                  master (3), each with meshes cut by the near plane and one too
- *                  big for the slave in the middle of the list.
- *    Version:      0.1.0
+ *                  big for the slave in the middle of the list; and textured faces drawn as pieces (4).
+ *    Version:      0.2.0
  *    Created:      28-12-2026
- *    Modified:     28-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the posted list, #1140)
  *    Author:       Sebastian Toyos
  */
 
@@ -44,6 +48,7 @@
 #define SCENE_LIGHT		1
 #define SCENE_CUE		2
 #define SCENE_GUARD		3
+#define SCENE_PIECES		4
 
 #ifndef MANY_SCENE
 #define MANY_SCENE		SCENE_PLAIN
@@ -70,6 +75,10 @@
 
 #define GUARD_LIMIT		200
 
+// The pieces scene: the texture's rows of pieces, and how far a face is drawn as them
+#define PIECE_ROWS		4
+#define PIECE_FAR		FIX16(24.0f)
+
 // The Gouraud tables: libmic3d's pool, then the program's, which the unlit Gouraud faces share
 #define POOL_TABLES		1024
 #define SHARED_TABLES		64
@@ -85,6 +94,7 @@ enum {
 	MODE_SPLIT_FROM_35,
 	MODE_BATCH,		// render_meshes_xform, whole meshes to the slave
 	MODE_ALONE_AGAIN,	// the control: what the order and the code's place do to the same work
+	MODE_POST,		// render_meshes_post and render_meshes_wait, the slave alone
 	MODES
 };
 
@@ -137,6 +147,15 @@ static uint32_t _slave_ticks[MODES];
 static uint32_t _commands[MODES];
 static uint32_t _bytes[MODES];
 static uint32_t _drawn[MODES];
+// Of MODE_POST's timed frames: the post, the master free until the slave ends, the wait and render_end
+enum {
+	PART_POST,
+	PART_FREE,
+	PART_WAIT,
+	PART_END,
+	PARTS
+};
+static cpu_perf_t _parts[PARTS];
 // Each place's master time of each mode, in microseconds
 static uint32_t _place_us[PLACES][MODES];
 
@@ -302,6 +321,14 @@ _scene_set(void)
 	if (MANY_SCENE == SCENE_GUARD) {
 		render_guard_set(GUARD_LIMIT);
 	}
+
+	if (MANY_SCENE == SCENE_PIECES) {
+		static texture_pieces_t pieces;
+
+		(void)tlist_pieces_make(&pieces, &_texture, VDP1_CMDT_CM_RGB_32768, 1, PIECE_ROWS, 0);
+		tlist_pieces_set(&pieces, 1);
+		render_subdivide_set(PIECE_FAR);
+	}
 }
 
 static void
@@ -411,10 +438,55 @@ _list_drawn(void)
 }
 
 static void
-_meshes_draw(uint32_t mode)
+_part_start(uint32_t part, bool timed)
+{
+	if (timed) {
+		cpu_perf_start(&_parts[part]);
+	}
+}
+
+static void
+_part_stop(uint32_t part, bool timed)
+{
+	if (timed) {
+		cpu_perf_stop(&_parts[part]);
+	}
+}
+
+static void
+_meshes_post(bool timed)
+{
+	render_cpus_set(RENDER_CPUS_SPLIT);
+
+	_part_start(PART_POST, timed);
+	render_meshes_post(_instances, MESHES);
+	_part_stop(PART_POST, timed);
+
+#ifdef MANY_CALL
+	render_cull_set(RENDER_CULL_ALL);
+#endif
+
+	// The master's own work would go here. This call is the job system's, not libmic3d's
+	_part_start(PART_FREE, timed);
+	cpu_jobs_wait();
+	_part_stop(PART_FREE, timed);
+
+	_part_start(PART_WAIT, timed);
+	render_meshes_wait();
+	_part_stop(PART_WAIT, timed);
+}
+
+static void
+_meshes_draw(uint32_t mode, bool timed)
 {
 	// Meshes from this many points on are split, none for a mode that doesn't split
-	static const uint16_t from[MODES] = { UINT16_MAX, 0, 15, 25, 35, UINT16_MAX, UINT16_MAX };
+	static const uint16_t from[MODES] = { UINT16_MAX, 0, 15, 25, 35, UINT16_MAX, UINT16_MAX, UINT16_MAX };
+
+	if (mode == MODE_POST) {
+		_meshes_post(timed);
+
+		return;
+	}
 
 	if (mode == MODE_BATCH) {
 		render_cpus_set(RENDER_CPUS_SPLIT);
@@ -438,8 +510,11 @@ _frame_draw(uint32_t mode, bool timed)
 		cpu_perf_start(&_master[mode]);
 	}
 
-	_meshes_draw(mode);
+	_meshes_draw(mode, timed);
+
+	_part_start(PART_END, timed && (mode == MODE_POST));
 	render_end();
+	_part_stop(PART_END, timed && (mode == MODE_POST));
 
 	if (timed) {
 		cpu_perf_stop(&_master[mode]);
@@ -458,7 +533,7 @@ static void
 _table_show(uint32_t pass)
 {
 	static const char * const names[MODES] = { "alone", "split 0", "split 15", "split 25", "split 35", "whole",
-		"alone 2" };
+		"alone 2", "posted" };
 
 	dbgio_printf("\x1B[H\x1B[2J#1125 scene %u pass %lu\n\n"
 		"mode     master slave cmds    drawn\n"
@@ -470,6 +545,12 @@ _table_show(uint32_t pass)
 			(unsigned long)(_slave_ticks[mode] / PLACES), (unsigned long)(_commands[mode] / PLACES),
 			(unsigned long)_drawn[mode]);
 	}
+
+	dbgio_printf("\n#1140 us: post %lu free %lu\n wait %lu render_end %lu\n",
+		(unsigned long)(cpu_perf_us_get(&_parts[PART_POST]) / PLACES),
+		(unsigned long)(cpu_perf_us_get(&_parts[PART_FREE]) / PLACES),
+		(unsigned long)(cpu_perf_us_get(&_parts[PART_WAIT]) / PLACES),
+		(unsigned long)(cpu_perf_us_get(&_parts[PART_END]) / PLACES));
 
 	dbgio_flush();
 }
@@ -535,6 +616,10 @@ main(void)
 			_drawn[mode] = 0;
 		}
 
+		for (uint32_t part = 0; part < PARTS; part++) {
+			cpu_perf_clear(&_parts[part]);
+		}
+
 		for (uint32_t p = 0; p < PLACES; p++) {
 			_camera_place(p);
 
@@ -575,6 +660,12 @@ main(void)
 
 				printf("\n");
 			}
+
+			printf("parts %lu %lu %lu %lu\n",
+				(unsigned long)(cpu_perf_us_get(&_parts[PART_POST]) / PLACES),
+				(unsigned long)(cpu_perf_us_get(&_parts[PART_FREE]) / PLACES),
+				(unsigned long)(cpu_perf_us_get(&_parts[PART_WAIT]) / PLACES),
+				(unsigned long)(cpu_perf_us_get(&_parts[PART_END]) / PLACES));
 
 			printf("done\n");
 		}

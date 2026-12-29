@@ -133,6 +133,43 @@ sun_set(void)
 `RENDER_FLAGS_LIGHTING` lights each corner, through a Gouraud table a face, and costs more memory and time. A face has
 room for one table, so it takes one of flat lighting, corner lighting and the depth cue at a time.
 
+## Many models at once
+
+A list of models and their matrices is one call, `render_meshes_xform`, or two, `render_meshes_post` and
+`render_meshes_wait`, when the program's own logic fills the first SH-2: the second one draws the whole list meanwhile.
+
+```c
+#include <mic3d.h>
+
+extern const mesh_t road;          // road.h, from the build
+extern const mesh_frames_t runner; // runner.h, from the build, with VIEW and FIXED
+extern const mesh_fixed_t runner_fixed;
+extern void logic_run(void); // the program's own, which leaves alone what the list is drawn from
+
+static fix16_mat43_t road_world, runner_world;
+static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 0)]; // or RUNNER_VECTORS
+static render_mesh_instance_t scene[2];
+
+void
+scene_draw(uint32_t frame)
+{
+	scene[0] = (render_mesh_instance_t){ .mesh = &road, .world_matrix = &road_world };
+	scene[1] = (render_mesh_instance_t){ .frames = &runner, .fixed = &runner_fixed, .frame = frame,
+		.vectors = vectors, .world_matrix = &runner_world };
+
+	render_cpus_set(RENDER_CPUS_SPLIT);
+	render_meshes_post(scene, 2);
+	logic_run();
+	render_meshes_wait();
+	render_end();
+}
+```
+
+An entry is a still model (`mesh`), a frame of an animated one (`frames`, `frame` and the `vectors` it is worked out
+in), or either of them drawn from its fixed lists (`fixed`). It gives the commands its own call gives, and several
+entries may share their `vectors`. Between the post and the wait the program calls nothing of libmic3d, and doesn't
+touch the `vectors`.
+
 ## Limits and costs
 
 - A frame holds `CONFIG_MIC3D_CMDT_COUNT` commands, 2048, and a mesh a quarter of that many points.

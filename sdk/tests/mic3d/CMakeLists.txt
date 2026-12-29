@@ -35,10 +35,13 @@
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, its levels of detail and
 #               its frames (#1047); and
 #               the point discs (#958) light meshes with libmic3d's point lights. The runs discs (#1145) draw runs.h's
-#               runs of commands at one depth, and their control gives them in the other order.
-# Version:      0.31.0
+#               runs of commands at one depth, and their control gives them in the other order. The instance discs
+#               (#1156) draw a list with animated models and fixed lists in it with render_meshes_post and
+#               render_meshes_xform and compare it with the four calls' own.
+# Version:      0.32.0
 # Created:      21-11-2026
-# Modified:     28-12-2026 (0.31.0: mic3d_cue_colors, the depth cue from a table of colours, #1141),
+# Modified:     29-12-2026 (0.32.0: mic3d_instances, animated models and fixed lists in a list, #1156),
+#               28-12-2026 (0.31.0: mic3d_cue_colors, the depth cue from a table of colours, #1141),
 #               29-12-2026 (0.30.0: mic3d_runs, runs of the program's commands at one depth, #1145),
 #               26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
 #               24-12-2026 (0.28.0: the point lights, #958),
@@ -781,3 +784,20 @@ foreach(_disc IN ITEMS mic3d_fixed mic3d_fixed_refused)
 		VIEW "${_walker}/walk.view" FIXED)
 endforeach()
 target_compile_definitions(mic3d_fixed_refused PRIVATE MIC3D_FIXED_REFUSED=1)
+
+# Animated models and fixed lists in a list (#1156): instances.c draws the walker's frames, one of them from its list, and a
+# still model from its own, among plain ones, by the four calls and by render_meshes_post and render_meshes_xform, with one
+# CPU and with two, and compares. The control's lists hold the next frame, and the refused one posts a fixed model the camera
+# is out of the range of.
+foreach(_disc IN ITEMS mic3d_instances mic3d_instances_control mic3d_instances_refused)
+	saturn_add_disc(${_disc}
+		SOURCES instances.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D INSTANCES"
+	)
+	saturn_add_asset(${_disc} "${_walker}/walk_0.dae" FORMAT mesh FRAMES ${_walk_frames} NAME walk
+		VIEW "${_walker}/walk.view" FIXED)
+	saturn_add_asset(${_disc} "${_walker}/walk_0.dae" FORMAT mesh NAME still VIEW "${_walker}/walk.view" FIXED)
+endforeach()
+target_compile_definitions(mic3d_instances_control PRIVATE MIC3D_INSTANCES_CONTROL=1)
+target_compile_definitions(mic3d_instances_refused PRIVATE MIC3D_INSTANCES_REFUSED=1)

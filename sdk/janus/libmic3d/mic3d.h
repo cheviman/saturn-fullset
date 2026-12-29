@@ -630,12 +630,32 @@ extern void render_portal_leave(void);
  */
 extern void mesh_bound_make(mesh_t *mesh);
 
-/** One mesh of a list (render_meshes_xform, #1125): the mesh and where it is in the world. */
+/** One model of a list (render_meshes_xform, #1125, and render_meshes_post, #1140): what to draw and where it is in the
+ * world. It is one of four things, by which fields are set (#1156), each drawn as its own call draws it:
+ *
+ *   mesh                        render_mesh_xform
+ *   mesh, fixed                 render_fixed_xform
+ *   frames, vectors             render_frame_xform
+ *   frames, fixed, vectors      render_frame_fixed_xform
+ *
+ * The fields a model doesn't use are NULL, as an initializer that names its fields leaves them: a program that fills an
+ * instance field by field starts from a zeroed one. An instance with fixed lists needs the camera within their range
+ * (mesh_fixed_camera_test), asserted as the calls assert it. */
 typedef struct render_mesh_instance {
-    /** The mesh to draw. */
+    /** The still model to draw; NULL with frames. */
     const mesh_t *mesh;
     /** Its world transformation matrix. */
     const fix16_mat43_t *world_matrix;
+    /** The model animated by its points (#1047) to draw a frame of, or NULL. */
+    const mesh_frames_t *frames;
+    /** The lists to draw the model from (#1048), or NULL to draw it as a mesh. */
+    const mesh_fixed_t *fixed;
+    /** With frames: the program's memory the frame is worked out in, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS).
+     * The instances of a list may give the same, as large as the largest of their models needs: each is drawn before the
+     * next one's frame is worked out. */
+    fix16_vec3_t *vectors;
+    /** Which frame, and which list: under the count of frames and of fixed, 0 for a still model. Read with either. */
+    uint32_t frame;
 } render_mesh_instance_t;
 
 /**
@@ -643,8 +663,9 @@ typedef struct render_mesh_instance {
  * same order. With RENDER_CPUS_SPLIT (render_cpus_set) the slave takes whole meshes while the master does others,
  * instead of half of each: for a scene of many small meshes, where splitting each one costs the master more than it
  * saves. A mesh of over 48 faces or 128 points is split as render_mesh_xform splits it, in its place; with
- * render_subdivide_set or tlist_pieces_set in use, and on one CPU, the list is drawn mesh by mesh. The meshes, matrices
- * and textures aren't changed while the call runs.
+ * render_subdivide_set or tlist_pieces_set in use, and on one CPU, the list is drawn mesh by mesh. A frame of an animated
+ * model, and a model drawn from fixed lists, is drawn by the master in its place, as its own call draws it. The meshes,
+ * frames, lists, matrices and textures aren't changed while the call runs.
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
@@ -663,6 +684,73 @@ typedef struct render_mesh_instance {
  * @endcode
  */
 extern void render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count);
+
+/**
+ * Hands a list of meshes to the slave SH-2 and returns at once (#1140): the slave draws it alone, as render_meshes_xform
+ * does on one CPU, the same commands sorted into the same lists in the same order, while the program goes on with its
+ * own work. render_meshes_wait ends it, and then render_cmdt_insert and render_end as always. For a program whose own
+ * logic fills the master.
+ *
+ * Between the two:
+ * - The program calls nothing of libmic3d: the slave owns its state. A call stops on an assert that names it. But
+ *   mic3d/model_draw.h's, which read and write none of that state.
+ * - What the list is drawn from stays as it was: the instances, their meshes, frames, lists and matrices, the textures,
+ *   the camera (camera_matrix_get's matrix too) and the display mode. A program that moves its meshes meanwhile keeps two
+ *   sets of matrices and posts one while it writes the other.
+ * - The vectors' memory of its instances of animated models is the slave's: the program neither reads nor writes it, and
+ *   what it holds after the wait is no frame the program can count on.
+ * - The program's own jobs (cpu/job.h) share the slave: one posted before runs before the list, and the list's end
+ *   waits for one that runs.
+ *
+ * With RENDER_CPUS_MASTER (render_cpus_set) the post draws the list itself, on the master, and the wait has nothing to
+ * wait for: the same program on one CPU. With RENDER_CPUS_SPLIT the slave must be one of the job system's workers
+ * (cpu_jobs_workers_set).
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param instances The meshes, in the order they are drawn; may be NULL when count is 0.
+ * @param count How many.
+ *
+ * ### Example
+ * @code{.c}
+ * static render_mesh_instance_t road[2];
+ * extern void logic_run(void); // the program's own, which doesn't move what road draws
+ * render_cpus_set(RENDER_CPUS_SPLIT);
+ * render_meshes_post(road, 2);
+ * logic_run();
+ * render_meshes_wait();
+ * render_end();
+ * @endcode
+ *
+ * With an animated model drawn from its lists, and the ground under it:
+ * @code{.c}
+ * static render_mesh_instance_t scene[2];
+ * extern const mesh_t ground;       // satasset's
+ * extern const mesh_frames_t runner; // satasset's, with VIEW and FIXED
+ * extern const mesh_fixed_t runner_fixed;
+ * extern fix16_mat43_t ground_world, runner_world; // the program's own
+ * static fix16_vec3_t vectors[MESH_FRAMES_VECTORS(100, 0)]; // or RUNNER_VECTORS
+ * static uint32_t frame;
+ * scene[0] = (render_mesh_instance_t){ .mesh = &ground, .world_matrix = &ground_world };
+ * scene[1] = (render_mesh_instance_t){ .frames = &runner, .fixed = &runner_fixed, .frame = frame,
+ *     .vectors = vectors, .world_matrix = &runner_world };
+ * render_meshes_post(scene, 2);
+ * render_meshes_wait();
+ * render_end();
+ * @endcode
+ */
+extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t count);
+/**
+ * Waits for the slave to end the list render_meshes_post gave it (#1140), after which libmic3d is the program's again.
+ * Only after a render_meshes_post, once.
+ *
+ * ### Example
+ * @code{.c}
+ * render_meshes_wait();
+ * render_end();
+ * @endcode
+ */
+extern void render_meshes_wait(void);
 
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands

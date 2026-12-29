@@ -535,6 +535,8 @@ __render_init(void)
 void
 render_enable(render_flags_t flags)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     render->render_flags |= flags;
@@ -543,6 +545,8 @@ render_enable(render_flags_t flags)
 void
 render_disable(render_flags_t flags)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     render->render_flags &= ~flags;
@@ -551,6 +555,8 @@ render_disable(render_flags_t flags)
 void
 render_flags_set(render_flags_t flags)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     render->render_flags = flags;
@@ -559,6 +565,8 @@ render_flags_set(render_flags_t flags)
 void
 render_perspective_set(angle_t fov_angle)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     _display_check();
@@ -572,6 +580,8 @@ render_perspective_set(angle_t fov_angle)
 void
 render_orthographic_set(fix16_t scale)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     _display_check();
@@ -585,6 +595,8 @@ render_orthographic_set(fix16_t scale)
 void
 render_guard_set(uint32_t dots)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     _display_check();
@@ -599,6 +611,8 @@ render_guard_set(uint32_t dots)
 void
 render_near_level_set(uint32_t level)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     _display_check();
@@ -611,6 +625,8 @@ render_near_level_set(uint32_t level)
 void
 render_far_level_set(uint32_t level)
 {
+    POSTED_CHECK();
+
     /*
      * 0: Origin
      * V: View distance, in units (#111): half the screen's width in them
@@ -645,6 +661,8 @@ render_far_level_set(uint32_t level)
 void
 render_subdivide_set(fix16_t distance)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     render->subdivide_distance = distance;
@@ -653,6 +671,8 @@ render_subdivide_set(fix16_t distance)
 void
 render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
 {
+    POSTED_CHECK();
+
     assert(sort_list_buffer != NULL);
     assert((count & (count - 1)) == 0);
 
@@ -720,6 +740,8 @@ void
 render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point,
     xform_t *xform)
 {
+    POSTED_CHECK();
+
     assert(world_matrix != NULL);
     assert(point != NULL);
     assert(xform != NULL);
@@ -737,6 +759,8 @@ void
 render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *points,
     xform_t *xforms, uint32_t count)
 {
+    POSTED_CHECK();
+
     assert(world_matrix != NULL);
     assert(points != NULL);
     assert(xforms != NULL);
@@ -755,12 +779,16 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
 uint32_t
 render_cmdt_count_get(void)
 {
+    POSTED_CHECK();
+
     return __state.render->last_cmdt_count;
 }
 
 void
 render_mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
 {
+    POSTED_CHECK();
+
     assert(mesh != NULL);
     assert(world_matrix != NULL);
 
@@ -888,6 +916,8 @@ _faces_modes_get(void)
 void
 render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 {
+    POSTED_CHECK();
+
     assert(cmdt != NULL);
 
     _display_check();
@@ -922,6 +952,8 @@ render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 void
 render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 {
+    POSTED_CHECK();
+
     assert(cmdt != NULL);
 
     _display_check();
@@ -994,6 +1026,8 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 void
 render_two_lists_set(bool two_lists)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     if (two_lists == render->two_lists) {
@@ -1012,6 +1046,8 @@ render_two_lists_set(bool two_lists)
 vdp1_cmdt_t *
 render_cmdts_take(uint32_t count, fix16_t depth_z)
 {
+    POSTED_CHECK();
+
     _display_check();
 
     const int32_t normalized_z = _depth_normalize(depth_z);
@@ -1036,6 +1072,8 @@ render_cmdts_take(uint32_t count, fix16_t depth_z)
 void
 render_cmdts_insert(const vdp1_cmdt_t *cmdts, uint32_t count, fix16_t depth_z)
 {
+    POSTED_CHECK();
+
     assert(cmdts != NULL);
 
     _display_check();
@@ -1159,6 +1197,8 @@ render_end(void)
 void
 render_list_send(void)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     assert(render->two_lists);
@@ -1178,6 +1218,8 @@ render_list_send(void)
 void
 render_list_call(void)
 {
+    /* No POSTED_CHECK: an interrupt's handler calls it at any time, a list
+     * posted or not (#1140), and the slave touches nothing of what it reads */
     render_t * const render = __state.render;
 
     assert(render->two_lists);

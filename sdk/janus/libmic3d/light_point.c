@@ -3,8 +3,9 @@
  *    Description:  Point lights (#958): lights with a place and a reach, added to the Gouraud tables of a mesh of the
  *                  program's. mic3d.h, beside light_mesh_init, says the light and what it costs; sdk/tests/mic3d/point.py
  *                  checks it.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     29-12-2026 (0.1.1: its calls stop while a list is posted, #1140)
  *    Author:       Sebastian Toyos
  *
  *    A light gives a corner a weight, cos a (1 - (d / reach)^2)^2, what satasset's lamps give (tools/asset/lamps.c), kept
@@ -118,6 +119,8 @@ void
 light_mesh_init(light_mesh_t *light_mesh, const mesh_t *mesh, const vdp1_gouraud_table_t *gourauds,
     attribute_t *attributes, uint32_t *weights, uint32_t points_count, vdp1_vram_t vram_base)
 {
+	POSTED_CHECK();
+
 	assert(light_mesh != NULL);
 	assert(mesh != NULL);
 	assert(attributes != NULL);
@@ -159,6 +162,8 @@ uint32_t
 light_mesh_update(light_mesh_t *light_mesh, const fix16_mat43_t *world_matrix, const light_point_t *points,
     uint32_t which)
 {
+	POSTED_CHECK();
+
 	assert(light_mesh != NULL);
 	assert(world_matrix != NULL);
 	assert(points != NULL);
@@ -221,6 +226,8 @@ void
 light_mesh_base_lights_set(light_mesh_t *light_mesh, const fix16_mat43_t *world_matrix,
     vdp1_gouraud_table_t *gourauds)
 {
+	POSTED_CHECK();
+
 	assert(light_mesh != NULL);
 	assert(world_matrix != NULL);
 	assert(gourauds != NULL);
@@ -251,6 +258,8 @@ light_mesh_base_lights_set(light_mesh_t *light_mesh, const fix16_mat43_t *world_
 void
 light_mesh_xform(const light_mesh_t *light_mesh, const fix16_mat43_t *world_matrix)
 {
+	POSTED_CHECK();
+
 	assert(light_mesh != NULL);
 	// Each gives the faces tables of its own in place of these: the mesh would be drawn without its point lights
 	assert(!RENDER_FLAG_TEST(DEPTH_CUE));

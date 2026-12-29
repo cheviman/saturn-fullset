@@ -1893,6 +1893,17 @@ come on top of this (the SDK milestone's issues).
    `render_meshes_xform()` (#1125) draws a list of meshes and matrices at once: with `RENDER_CPUS_SPLIT` the slave takes whole
    meshes while the master does others, and the lists come out as the master alone makes them. A mesh over 48 faces or 128
    points goes as `render_mesh_xform` does it, and so does the whole list with a setting that draws faces in pieces.
+   An instance can also be a frame of an animated model or a model drawn from its fixed lists (#1156), here and in
+   `render_meshes_post()`: `mic3d_instances` draws such a list both ways, with one CPU and with two, and compares it with
+   the four calls' own; its control's list holds the next frame and must differ, and the refused disc must stop on the
+   camera's assert:
+
+   ```
+   py sdk/tests/mic3d/instances.py build/sdk/tests/mic3d/mic3d_instances.cue
+   py sdk/tests/mic3d/instances.py build/sdk/tests/mic3d/mic3d_instances_control.cue --control
+   py sdk/tests/mic3d/instances.py build/sdk/tests/mic3d/mic3d_instances_refused.cue --refused
+   ```
+
    `mic3d_many` draws 100 small meshes each way, plain, lit flat, depth cued and with a limit at the sides; its script
    compares the lists and the master's times, and two discs with a line of `batch.c` changed must draw another list:
 

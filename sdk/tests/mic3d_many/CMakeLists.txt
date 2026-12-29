@@ -1,11 +1,13 @@
 # Name:         CMakeLists.txt
-# Description:  libmic3d on a scene of many small meshes (#1125, main.c): mic3d_many, the timed disc (it shows its
-#               table on a console), mic3d_many_light, _cue and _guard, which check the list with other settings, and
-#               the controls, a batch.c with a line changed, which mic3d_many.py's check must see: mic3d_many_short joins
-#               a face less of each of the slave's meshes, mic3d_many_noredo leaves out the meshes the slave can't do
-#               whole in place of having the master draw them. mic3d_many.py runs them.
-# Version:      0.1.0
+# Description:  libmic3d on a scene of many small meshes (#1125, #1140, main.c): mic3d_many, the timed disc (it shows
+#               its table on a console), mic3d_many_light, _cue, _guard and _pieces, which check the list with other
+#               settings, mic3d_many_call, which calls libmic3d while a list is posted, and the controls, a batch.c
+#               with a line changed, which mic3d_many.py's check must see: mic3d_many_short joins a face less of each of the slave's meshes, mic3d_many_noredo leaves out the meshes the slave can't do
+#               whole in place of having the master draw them, mic3d_many_postshort posts a mesh less than it was
+#               given. mic3d_many.py runs them.
+# Version:      0.2.0
 # Created:      28-12-2026
+# Modified:     29-12-2026 (0.2.0: the posted list, #1140)
 # Author:       Sebastian Toyos
 
 function(many_disc name)
@@ -20,11 +22,14 @@ many_disc(mic3d_many)
 
 # main.c's SCENE_ numbers
 set(_scene 1)
-foreach(_name IN ITEMS light cue guard)
+foreach(_name IN ITEMS light cue guard pieces)
 	many_disc(mic3d_many_${_name})
 	target_compile_definitions(mic3d_many_${_name} PRIVATE MANY_SCENE=${_scene})
 	math(EXPR _scene "${_scene} + 1")
 endforeach()
+
+many_disc(mic3d_many_call)
+target_compile_definitions(mic3d_many_call PRIVATE MANY_CALL)
 
 set(_batch_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/batch.c")
 file(READ "${_batch_source}" _batch)
@@ -48,3 +53,5 @@ many_control(mic3d_many_short 0 "const uint32_t count = result->count;"
 # (a mesh left out rather than joined with its records for the master, which the join can't take without the mesh)
 many_control(mic3d_many_noredo 3 "result->redo = redo;"
 	"result->redo = 0; result->count *= (redo == 0); /* mic3d_many_noredo */")
+many_control(mic3d_many_postshort 0 "_list_draw(_list.instances, _list.count);"
+	"_list_draw(_list.instances, _list.count - 1); /* mic3d_many_postshort */")

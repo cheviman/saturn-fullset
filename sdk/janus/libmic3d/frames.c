@@ -2,9 +2,10 @@
  *    Name:         frames.c
  *    Description:  libmic3d's models animated by their points (#1047): a frame, or a place between two, worked out from
  *                  the numbers satasset writes into a mesh in the program's memory, and drawn as any mesh is.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      26-12-2026
- *    Modified:     26-12-2026
+ *    Modified:     29-12-2026 (0.1.1: its calls stop while a list is posted, #1140);
+ *                  26-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The master works out the whole frame before the mesh is drawn, and the slave, when it takes half the points, purges
@@ -46,12 +47,16 @@ static void _frame_check(const mesh_frames_t *frames, uint32_t from, uint32_t to
 void
 mesh_frame_make(const mesh_frames_t *frames, uint32_t frame, fix16_vec3_t *vectors, mesh_t *mesh)
 {
+	POSTED_CHECK();
+
 	mesh_between_make(frames, frame, frame, 0, vectors, mesh);
 }
 
 void
 mesh_between_make(const mesh_frames_t *frames, uint32_t from, uint32_t to, fix16_t part, fix16_vec3_t *vectors, mesh_t *mesh)
 {
+	POSTED_CHECK();
+
 	assert(vectors != NULL);
 	assert(mesh != NULL);
 
@@ -63,6 +68,8 @@ mesh_between_make(const mesh_frames_t *frames, uint32_t from, uint32_t to, fix16
 void
 render_frame_xform(const mesh_frames_t *frames, uint32_t frame, fix16_vec3_t *vectors, const fix16_mat43_t *world_matrix)
 {
+	POSTED_CHECK();
+
 	render_between_xform(frames, frame, frame, 0, vectors, world_matrix);
 }
 
@@ -70,6 +77,8 @@ void
 render_between_xform(const mesh_frames_t *frames, uint32_t from, uint32_t to, fix16_t part, fix16_vec3_t *vectors,
     const fix16_mat43_t *world_matrix)
 {
+	POSTED_CHECK();
+
 	assert(vectors != NULL);
 	assert(world_matrix != NULL);
 

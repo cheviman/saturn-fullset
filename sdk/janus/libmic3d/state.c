@@ -8,3 +8,5 @@
 #include "state.h"
 
 state_t __state;
+
+uint32_t __meshes_posted;
