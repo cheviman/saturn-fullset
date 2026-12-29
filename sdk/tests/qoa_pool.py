@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.3.0
+Version:      0.4.0
 Created:      27-12-2026
-Modified:     29-12-2026 (0.3.0: the pool in 8 bits, held to the decoded samples cut to their high byte, #1160);
+Modified:     29-12-2026 (0.4.0: samples.c's two discs, sounds kept as samples, #1169);
+              29-12-2026 (0.3.0: the pool in 8 bits, held to the decoded samples cut to their high byte, #1160);
               29-12-2026 (0.2.0: from.c's two discs, a play from a sample on and the beginnings left to jobs, #1148);
               27-12-2026
 Author:       Sebastian Toyos
@@ -26,6 +27,10 @@ and a loop entered past its start expected to go back to where it was entered, b
 Each disc but the control is run again with the pool in 8 bits (#1160), its name ending in _pcm8b: what comes out must
 be the decoded samples cut to their high byte. The controls: what the 16-bit pool plays has to be found wrong against
 that, and what the 8-bit one plays against the whole 16 bits.
+
+samples.c's two discs (#1169) play sounds kept as samples, in a pool of 16 bits and in one of 8. The program itself
+reads each sound's room in sound RAM back and counts what isn't its source's; the control holds a room to its source a
+sample on, and has to count differences.
 
     py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
 """
@@ -52,6 +57,10 @@ DISC, SLAVE, CONTROL = "qoa_pool", "qoa_pool_slave", "qoa_pool_nohold"
 FROM, BEGINS = "qoa_pool_from", "qoa_pool_begins"
 # The same with the pool in 8 bits.
 PCM8B = "_pcm8b"
+# samples.c's, at 16 and at 8 bits.
+SAMPLES = ("qoa_pool_samples", "qoa_pool_samples_pcm8b")
+# The samples an evicted sound of samples.c copies when it is played again: MONO_SAMPLES.
+EVICTED = 20000
 # The sound RAM of main.c's pool of 72 * 1024 samples, in bytes, at 16 and at 8 bits.
 POOL_BYTES = {False: 2 * 72 * 1024, True: 72 * 1024}
 # A loop's compared samples: less than from.c's LOOP_FRAMES give.
@@ -217,6 +226,18 @@ def check_from(disc, lines, sides, sounds):
 	results.append((f"{disc}, control, a loop back to where it was entered: {problem}", None if problem
 		else "it passed"))
 	return results
+
+
+def check_samples(disc, lines):
+	"""samples.c's lines: what its sounds' rooms have that their sources don't."""
+	said = said_of(lines)
+	right = [("init", 0, 0), ("begins", 0, 0), ("whole", 0, 0), ("sides", 0, 0), ("from", 0, 0), ("loop", 0, 0),
+		("turned", 0, 0), ("evicted", EVICTED, 0), ("again", 0, 0), ("mixed", 0, 0), ("width", -2, 0), ("steps", 0, 0)]
+	wrong = [f"{name} {said.get(name)}, not {[a, b]}" for name, a, b in right if said.get(name) != [a, b]]
+	control = said.get("control", [0, 0])[0]
+	return [(f"{disc}: {len(right)} lines of what its sounds hold in sound RAM", "; ".join(wrong) or None),
+		(f"control, {disc}: a room beside its source a sample on differs in {control} samples",
+			None if control > 0 else "it passed")]
 
 
 def outputs_read(path):
@@ -425,12 +446,12 @@ def main():
 		from_discs = (FROM, BEGINS)
 		mains = plain + tuple(disc + PCM8B for disc in plain)
 		froms = from_discs + tuple(disc + PCM8B for disc in from_discs)
-		discs = (CONTROL, *mains, *froms)
+		discs = (CONTROL, *mains, *froms, *SAMPLES)
 		with ThreadPoolExecutor(2) as pool:
 			ran = dict(zip(discs, pool.map(disc_run, discs)))
 
 		results = []
-		for disc in mains + froms:
+		for disc in mains + froms + SAMPLES:
 			if LAST_LINE not in ran[disc][0]:
 				results.append((disc, "it did not reach its end\n" + "\n".join(ran[disc][0][-10:])))
 		heard = {disc: cut(sounds) if disc.endswith(PCM8B) else sounds for disc in mains + froms}
@@ -440,6 +461,8 @@ def main():
 		results += check_widths(ran[DISC][1], ran[DISC + PCM8B][1], sounds)
 		for disc in froms:
 			results += check_from(disc, *ran[disc], heard[disc])
+		for disc in SAMPLES:
+			results += check_samples(disc, ran[disc][0])
 
 		failed = 0
 		for what, problem in results:
@@ -459,6 +482,11 @@ def main():
 				print(f"     {disc}: {name}, us of the master (mean, most): the play {said.get('call_' + name)}, "
 					f"the update that starts it {said.get('start_' + name)}, the longest other "
 					f"{said.get('update_' + name)}; updates waited {said.get('wait_' + name)}")
+		for disc in SAMPLES:
+			said = said_of(ran[disc][0])
+			for name in ("samples", "qoa"):
+				print(f"     {disc}: {name}, us of the master: the play {said.get('cost_play_' + name)}, an update (mean, "
+					f"longest) {said.get('cost_update_' + name)}")
 		if failed:
 			print(f"FAIL {failed} checks")
 			return 1

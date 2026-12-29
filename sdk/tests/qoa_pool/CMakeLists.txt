@@ -4,10 +4,12 @@
 #               held frame lets it reach an old sound. sdk/tests/qoa_pool.py makes the sounds in QOA_POOL_SOUNDS, builds the
 #               three and runs them, and from.c's two (#1148): qoa_pool_from plays from a sample on with the
 #               master decoding, qoa_pool_begins with the beginnings left to the slave's jobs. Each but the control is built
-#               again with the pool in 8 bits, its name ending in _pcm8b (#1160).
-# Version:      0.3.0
+#               again with the pool in 8 bits, its name ending in _pcm8b (#1160). samples.c's two play sounds kept as
+#               samples, in a pool of 16 bits and in one of 8 (#1169).
+# Version:      0.4.0
 # Created:      27-12-2026
-# Modified:     29-12-2026 (0.3.0: the discs with the pool in 8 bits, #1160);
+# Modified:     29-12-2026 (0.4.0: samples.c's discs, #1169);
+#               29-12-2026 (0.3.0: the discs with the pool in 8 bits, #1160);
 #               29-12-2026 (0.2.0: from.c's discs, #1148);
 #               27-12-2026
 # Author:       Sebastian Toyos
@@ -47,6 +49,19 @@ foreach(_disc qoa_pool_from qoa_pool_begins qoa_pool_from_pcm8b qoa_pool_begins_
 	endforeach()
 	target_compile_options(${_disc} PRIVATE -Werror)
 endforeach()
+foreach(_disc qoa_pool_samples qoa_pool_samples_pcm8b)
+	saturn_add_disc(${_disc}
+		SOURCES samples.c
+		LIBRARIES codec
+		IP_TITLE "SATURN-FULLSET QOA POOL"
+	)
+	saturn_add_sound_driver(${_disc})
+	foreach(_sound c fill)
+		saturn_add_asset(${_disc} "${QOA_POOL_SOUNDS}/${_sound}.wav" FORMAT qoa NAME snd_${_sound})
+	endforeach()
+	target_compile_options(${_disc} PRIVATE -Werror)
+endforeach()
+target_compile_definitions(qoa_pool_samples_pcm8b PRIVATE QOA_POOL_PCM8B=1)
 foreach(_disc qoa_pool_begins qoa_pool_begins_pcm8b)
 	target_compile_definitions(${_disc} PRIVATE QOA_POOL_BEGINS=1)
 endforeach()

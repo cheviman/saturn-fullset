@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
+ *    Modified:     29-12-2026 (0.4.0: sounds kept as samples, #1169);
+ *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
  *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
  *                  27-12-2026
  *    Author:       Sebastian Toyos
@@ -53,6 +54,28 @@ extern uint16_t __scsp_sound_takes(uint8_t slot);
 
 // A 16-bit sample's high byte is the 8-bit one: what is below it is dropped.
 #define PCM8B_SHIFT		8
+
+// The bytes of the widest sample of two channels: what an update has to be able to copy to get anywhere.
+#define COPY_BYTES_MIN		(CHANNELS_MAX * sizeof(int16_t))
+
+// ---------- Sounds kept as samples ----------
+
+// What the pool does with them, reached through the sound's codec_qoa_pool_samples_t, so that a program that has none
+// links none of it. They are near the end of the file.
+struct need;
+
+struct __codec_qoa_pool_ops {
+	int32_t (*info)(const codec_qoa_pool_samples_t *source, bool pcm8b, codec_qoa_info_t *info);
+	uint32_t (*chunk)(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t samples, uint32_t *copied);
+	uint32_t (*update)(codec_qoa_pool_t *pool, struct need *needs, uint32_t count);
+};
+
+// The descriptor of a sound that is samples: one whose frame is 0, which no QOA sound's is.
+static inline const codec_qoa_pool_samples_t *
+_source(const codec_qoa_pool_sound_t *sound)
+{
+	return (const codec_qoa_pool_samples_t *)(const void *)sound->file;
+}
 
 // ---------- The sizes ----------
 
@@ -439,11 +462,15 @@ _chunk(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t slices, uint32_t *
 	int16_t samples[CHANNELS_MAX * CHUNK_SAMPLES] __aligned(4);
 	uint32_t count = 0;
 
-	if (!_frame_open(sound, purge)) {
-		return 0;
-	}
 	if (slices > CHUNK_SLICES) {
 		slices = CHUNK_SLICES;
+	}
+	if (sound->frame == 0) {
+		return (_source(sound)->ops->chunk(base, sound, slices * CODEC_QOA_SLICE_SAMPLES, decoded) != 0) ?
+		    sound->channels : 0;
+	}
+	if (!_frame_open(sound, purge)) {
+		return 0;
 	}
 
 	const uint32_t drop = sound->skip / CODEC_QOA_SLICE_SAMPLES;
@@ -808,6 +835,31 @@ _needs(codec_qoa_pool_t *pool, need_t *needs, uint32_t now)
 	return count;
 }
 
+// The first of the needs got some samples, from before on: it goes back to its place among the rest, or out of them when
+// there is nothing more for it. How many are left.
+static uint32_t
+_needs_next(need_t *needs, uint32_t count, uint32_t before, uint32_t done)
+{
+	need_t * const need = &needs[0];
+
+	need->left += (int32_t)((need->sound->written - before) * MS / need->rate);
+
+	if (done == 0 || need->sound->written == need->sound->samples) {
+		count--;
+		for (uint32_t i = 0; i < count; i++) {
+			needs[i] = needs[i + 1];
+		}
+		return count;
+	}
+	for (uint32_t i = 0; i + 1 < count && needs[i].left > needs[i + 1].left; i++) {
+		const need_t next = needs[i + 1];
+
+		needs[i + 1] = needs[i];
+		needs[i] = next;
+	}
+	return count;
+}
+
 // The update's slices decoded here, a chunk at a time for whoever has the least time left.
 static void
 _decode_here(codec_qoa_pool_t *pool, need_t *needs, uint32_t count)
@@ -826,22 +878,7 @@ _decode_here(codec_qoa_pool_t *pool, need_t *needs, uint32_t count)
 		    false);
 
 		slices -= done;
-		need->left += (int32_t)((need->sound->written - before) * MS / need->rate);
-
-		if (done == 0 || need->sound->written == need->sound->samples) {
-			count--;
-			for (uint32_t i = 0; i < count; i++) {
-				needs[i] = needs[i + 1];
-			}
-			continue;
-		}
-		// It goes back to its place among the rest.
-		for (uint32_t i = 0; i + 1 < count && needs[i].left > needs[i + 1].left; i++) {
-			const need_t next = needs[i + 1];
-
-			needs[i + 1] = needs[i];
-			needs[i] = next;
-		}
+		count = _needs_next(needs, count, before, done);
 	}
 }
 
@@ -903,6 +940,96 @@ _decode_job(codec_qoa_pool_t *pool, const need_t *needs, uint32_t count)
 	// With no place among the jobs nothing was taken: the next update asks again.
 	pool->job = cpu_jobs_post(&job);
 }
+
+// ---------- The samples ----------
+
+static int32_t
+_samples_info(const codec_qoa_pool_samples_t *source, bool pcm8b, codec_qoa_info_t *info)
+{
+	if (source->data == NULL || source->samples == 0 ||
+	    (!source->pcm8b && (((uintptr_t)source->data | (uintptr_t)source->right) & 1) != 0)) {
+		return CODEC_QOA_POOL_ERROR_ARGUMENT;
+	}
+	if (source->pcm8b != pcm8b) {
+		return CODEC_QOA_POOL_ERROR_FORMAT;
+	}
+	info->samples = source->samples;
+	info->channels = (source->right != NULL) ? CHANNELS_MAX : 1;
+	return CODEC_QOA_POOL_OK;
+}
+
+// Copies up to so many samples of each channel after what is written, and no more than the part of the sound the room is
+// at has: a turned loop's room goes on from back (shape_t). How many it copied.
+static uint32_t
+_samples_chunk(uint32_t base, codec_qoa_pool_sound_t *sound, uint32_t samples, uint32_t *copied)
+{
+	const codec_qoa_pool_samples_t * const source = _source(sound);
+
+	if (sound->written >= sound->samples) {
+		return 0;
+	}
+
+	const bool turned = (sound->written >= sound->turn);
+	const uint32_t at = turned ? sound->back + (sound->written - sound->turn) : sound->first + sound->written;
+	const uint32_t left = (turned ? sound->samples : sound->turn) - sound->written;
+	const uint32_t count = (samples < left) ? samples : left;
+
+	for (uint32_t c = 0; c < sound->channels; c++) {
+		const void * const data = (c == 0) ? source->data : source->right;
+		const uint32_t address = _address(base, sound, c, sound->written);
+
+		if (sound->pcm8b) {
+			_copy8(address, (const uint8_t *)data + at, count);
+		} else {
+			_copy(address, (const int16_t *)data + at, count);
+		}
+	}
+	sound->written += count;
+	*copied += sound->channels * count;
+	return count;
+}
+
+// The sounds that are samples among an update's needs, copied here, a chunk at a time for whoever has the least time
+// left, up to copy_bytes. The others stay, in their order: how many.
+static uint32_t
+_samples_update(codec_qoa_pool_t *pool, need_t *needs, uint32_t count)
+{
+	need_t copies[CODEC_QOA_POOL_PARTS];
+	uint32_t copies_count = 0;
+	uint32_t others = 0;
+	uint32_t bytes = (pool->config.copy_bytes != 0) ? pool->config.copy_bytes : CODEC_QOA_POOL_COPY_BYTES;
+
+	for (uint32_t i = 0; i < count; i++) {
+		if (needs[i].sound->frame == 0) {
+			copies[copies_count++] = needs[i];
+		} else {
+			needs[others++] = needs[i];
+		}
+	}
+	while (copies_count != 0) {
+		codec_qoa_pool_sound_t * const sound = copies[0].sound;
+		const uint32_t before = sound->written;
+		const uint32_t width = _bytes(sound->channels, sound->pcm8b);
+		const uint32_t room = bytes / width;
+
+		if (room == 0) {
+			break;
+		}
+
+		const uint32_t done = _samples_chunk(pool->address, sound, (room < CHUNK_SAMPLES) ? room : CHUNK_SAMPLES,
+		    &pool->stats.decoded);
+
+		bytes -= done * width;
+		copies_count = _needs_next(copies, copies_count, before, done);
+	}
+	return others;
+}
+
+const struct __codec_qoa_pool_ops __codec_qoa_pool_samples_ops = {
+	.info = _samples_info,
+	.chunk = _samples_chunk,
+	.update = _samples_update
+};
 
 // ---------- The room ----------
 
@@ -1057,9 +1184,21 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
 
-	const int32_t frame = codec_qoa_info_get(play->file, play->size, &info);
+	const codec_qoa_pool_samples_t * const source = play->file;
+	const bool samples = (play->size == sizeof(*source) && source->magic == CODEC_QOA_POOL_SAMPLES_MAGIC);
 
-	if (frame == CODEC_QOA_ERROR || info.channels < 1 || info.channels > CHANNELS_MAX || info.samples == 0) {
+	if (samples) {
+		if (source->ops == NULL) {
+			return CODEC_QOA_POOL_ERROR_FORMAT;
+		}
+
+		const int32_t error = source->ops->info(source, pool->pcm8b, &info);
+
+		if (error != CODEC_QOA_POOL_OK) {
+			return error;
+		}
+	} else if (codec_qoa_info_get(play->file, play->size, &info) == CODEC_QOA_ERROR || info.channels < 1 ||
+	    info.channels > CHANNELS_MAX || info.samples == 0) {
 		return CODEC_QOA_POOL_ERROR_FORMAT;
 	}
 	if (info.samples > SCSP_SOUND_SAMPLES_MAX) {
@@ -1103,8 +1242,14 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 	sound->first = shape->first;
 	sound->turn = shape->turn;
 	sound->back = shape->back;
-	_seek(sound, shape->first);
 	*out = sound;
+	if (samples) {
+		sound->frame = 0;
+		sound->skip = 0;
+		sound->qoa[0].samples = 0;
+		return CODEC_QOA_POOL_OK;
+	}
+	_seek(sound, shape->first);
 
 	// The first frame's header is looked at here, so that a file cut short is refused by the play.
 	if (!_frame_open(sound, false)) {
@@ -1136,6 +1281,7 @@ codec_qoa_pool_init(codec_qoa_pool_t *pool)
 	    _bytes(config->samples, config->pcm8b) > SCSP_SOUND_RAM_SIZE || config->sounds == NULL ||
 	    config->sounds_max == 0 || config->slices < CHANNELS_MAX || config->workers == 0 ||
 	    (config->workers & ~CPU_JOB_CPUS) != 0 || (jobs && config->work == NULL) ||
+	    (config->copy_bytes != 0 && config->copy_bytes < COPY_BYTES_MIN) ||
 	    (config->begins_max != 0 && (!jobs || config->begins == NULL))) {
 		return CODEC_QOA_POOL_ERROR_ARGUMENT;
 	}
@@ -1410,6 +1556,10 @@ codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t
 	if (result == CODEC_QOA_POOL_OK && deferred) {
 		for (uint32_t i = 0; i < count; i++) {
 			voices[i].need = _begin_to(pool, &voices[i], count);
+			// Samples are copied here, begins or not: no job is theirs.
+			if (sounds[i]->frame == 0) {
+				_decode_to(pool, sounds[i], voices[i].need);
+			}
 			waits = waits || _in_begin(pool, sounds[i]) || (sounds[i]->written < voices[i].need && !sounds[i]->bad);
 		}
 	}
@@ -1508,8 +1658,15 @@ codec_qoa_pool_update(codec_qoa_pool_t *pool)
 	_voices_look(pool, now);
 	_starts(pool, now);
 
-	const uint32_t count = _needs(pool, needs, now);
+	uint32_t count = _needs(pool, needs, now);
 
+	// What is samples is copied whether or not a job is out.
+	for (uint32_t i = 0; i < count; i++) {
+		if (needs[i].sound->frame == 0) {
+			count = _source(needs[i].sound)->ops->update(pool, needs, count);
+			break;
+		}
+	}
 	if (!collected || count == 0) {
 		return;
 	}

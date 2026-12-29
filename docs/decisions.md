@@ -18222,3 +18222,15 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
   old library and on the new one: the plays within 1%, an update where the master decodes up to 3% longer (4.83 to 4.96 ms),
   one with nothing to decode 75 to 78 us; the program is 1 KB of code larger. `//?` Why the update's 3%: the instructions
   added to it don't account for it, and the old library with as many unused bytes added did not move. `//?` The console.
+
+### Sounds kept as samples go where a QOA file goes (#1169, 29-12-2026)
+
+- A `codec_qoa_pool_samples_t` is given as the file, told apart by its first word. So there are no new calls, a group
+  mixes both kinds, and `codec_qoa_pool_forget()` names them by their address. A call of its own for each would have
+  doubled `play`, `play_from` and the group's struct.
+- Its code is reached through the pointer the macro puts in it, so a program that makes none doesn't link it. `//?` Not
+  measured: the bytes either way, and the cycles of a play and of an update.
+- The pool's table doesn't grow: a sound whose `frame` is 0, which no QOA sound's is, is one of samples.
+- `copy_bytes` an update, 4,096 by default, on the CPU that calls, and before the decoding's job is looked at: the case is
+  a slave that is busy.
+- `//?` Written and read, not compiled nor run.

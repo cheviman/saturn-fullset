@@ -2,9 +2,10 @@
 	Name:         task_meter_codec.md
 	Description:  libtask, libmeter and libcodec's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.4.0
+	Version:      0.5.0
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.4.0: codec_qoa_pool_config_t's pcm8b, #1160);
+	Modified:     29-12-2026 (0.5.0: codec_qoa_pool_samples_t and config's copy_bytes, #1169);
+	              29-12-2026 (0.4.0: codec_qoa_pool_config_t's pcm8b, #1160);
 	              28-12-2026 (0.3.0: codec_stream_config_t's update_sectors and one_share, #1122); 22-12-2026
 	Author:       Sebastian Toyos
 -->
@@ -134,6 +135,7 @@ doesn't fit in sound RAM as PCM: a play of a new sound takes some 6 ms of the ca
 - `CODEC_QOA_POOL_OK` (0), `CODEC_QOA_POOL_ERROR_ARGUMENT` (-1), `CODEC_QOA_POOL_ERROR_FORMAT` (-2), `CODEC_QOA_POOL_ERROR_NO_ROOM` (-3), `CODEC_QOA_POOL_ERROR_SOUND` (-4).
 - `CODEC_QOA_POOL_START_MS` (50), `CODEC_QOA_POOL_HOLD_MS` (200) — the defaults of `pool.config.start_ms` (decoded by the play) and `hold_ms` (silence kept ahead of the slot). At 60 frames a second 34 and 100 do.
 - `pool.config.pcm8b` — true before `codec_qoa_pool_init()` keeps the sounds in 8 bits (PCM8B), half the sound RAM: `samples` then takes a byte each. Each sample is cut to its high byte.
+- `codec_qoa_pool_samples_t`, made with `CODEC_QOA_POOL_SAMPLES(data, right, samples, pcm8b)` — a sound that is samples, of the pool's width, `right` NULL for one channel. Every call takes its address as the file and its `sizeof` as the size; it is copied by the CPU that plays and updates, with no job, `pool.config.copy_bytes` an update (0: `CODEC_QOA_POOL_COPY_BYTES`, 4096).
 - `CODEC_QOA_POOL_PARTS` — 8: the sounds one update decodes at most.
 - `codec_qoa_pool_t` — `config` (`codec_qoa_pool_config_t`) is the program's; `stats` (`codec_qoa_pool_stats_t`) has plays, again, decoded, cleared, late, no_room. The rest (`codec_qoa_pool_sound_t`, `codec_qoa_pool_voice_t`, `codec_qoa_pool_part_t`, `codec_qoa_pool_work_t`) is the pool's own.
 - `codec_qoa_pool_play_t` — slot, file, size, play (`scsp_sound_play_t`): one sound of a group.
