@@ -1,9 +1,9 @@
 <!--
 	Name:         sprite.md
 	Description:  The behavior of SGL and SBL functions, module sprite (#22)
-	Version:      0.6.0
+	Version:      0.6.1
 	Created:      28-11-2026
-	Modified:     25-12-2026
+	Modified:     29-12-2026
 	Author:       Sebastian Toyos
 -->
 # Sprites
@@ -68,7 +68,7 @@ The frames, returns and bytes of every run are in [`records/list_limits.txt`](re
 
 Draws the texture texno of the table in the four corners given: `p` is eight FIXED values, the x and y of corners A, B, C and D, in dots from the window's center, each rounded down to a whole dot, and the second argument, z, sets only the order and whether it is drawn. slTranslate and slRotZ before it changed nothing: it uses no matrix and no perspective. Where it goes in the list, what makes it return 0 and the corner it starts at are in "The list of a frame" at the head of this file.
 
-The command's CMDCTRL is the attribute's dir as it is (each bit from 0 to 11, and 0012, 0022 and 0032, measured), with the direction bits turned over when the corners are turned; dir 0002 gives a four-corner sprite. Turned over, not set (#386 item 16): with dir 0012, 0022 and 0032 and each corner inside or outside the window in the 16 ways, out to the left and out above, the bits that turn are those of 0002's case and each one goes the other way where dir has it: B first gives 0002 from 0012 and 0022 from 0032, C first 0022 from 0012 and 0002 from 0032, D first 0032 from 0012 and 0012 from 0032 (128 calls). CMDPMOD, CMDCOLR and CMDGRDA are atrb, colno and gstb as they are, and CMDSRCA and CMDSIZE the table entry's CGadr and HVsize. CMDLINK is 0.
+The command's CMDCTRL is the attribute's dir as it is (each bit from 0 to 11, and 0012, 0022 and 0032, measured), with the direction bits turned over when the corners are turned; dir 0002 gives a four-corner sprite. Turned over, not set (#386 item 16): with dir 0012, 0022 and 0032 and each corner inside or outside the window in the 16 ways, out to the left and out above, the bits that turn are those of 0002's case and each one goes the other way where dir has it: B first gives 0002 from 0012 and 0022 from 0032, C first 0022 from 0012 and 0002 from 0032, D first 0032 from 0012 and 0012 from 0032 (128 calls). The record is [`records/list_dirs.txt`](records/list_dirs.txt) (#549): the same 128 calls, measured again, gave the same words; the direction bits turned over give all 128, and set instead of turned over they miss 32. CMDPMOD, CMDCOLR and CMDGRDA are atrb, colno and gstb as they are, and CMDSRCA and CMDSIZE the table entry's CGadr and HVsize. CMDLINK is 0.
 
 Measured (#271): native emulator, commit 4eac812 (build/emu-msvc of 30-11-2026); the call before every slSynch, its command read after each of 4 slSynch, against the same program that draws nothing: each argument changed alone, and the points with each corner inside or outside the window in every one of the 16 ways, out to the left, right, top and bottom. The rule gives what the call returned and the 15 words of the command in all 235 calls ([`records/list_sprites.txt`](records/list_sprites.txt) and [`records/list_corners.txt`](records/list_corners.txt)). The texture table has to be at a multiple of 4, as in system.md ("The texture table"); a SPR_ATTR in these runs was at one too.
 
