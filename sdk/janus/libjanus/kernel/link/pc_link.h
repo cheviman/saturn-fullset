@@ -74,8 +74,9 @@ __BEGIN_DECLS
 /// CPU makes while the server has it. The slave's DMAC is another one, and its SCI another one too.
 #define PC_LINK_DMAC_CHANNEL	1
 
-/// @brief The least and the most bytes of pc_link_config_t's ring.
+/// @brief The least bytes of pc_link_config_t's ring.
 #define PC_LINK_RING_SIZE_MIN	64
+/// @brief The most bytes of pc_link_config_t's ring.
 #define PC_LINK_RING_SIZE_MAX	0x00100000UL
 
 /// @brief A part of memory.
