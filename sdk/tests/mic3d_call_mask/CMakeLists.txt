@@ -13,10 +13,11 @@ saturn_add_disc(mic3d_call_mask
 	IP_TITLE "SATURN-FULLSET MIC3D CALL MASK"
 )
 
+# No CMAKE_CONFIGURE_DEPENDS on render.c, as in tests/mic3d: samples/demo3d names it, and ninja refuses two directories naming
+# the same file.
 get_filename_component(_render_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/libmic3d/render.c" ABSOLUTE)
 set(_look "__vdp1_sync_pending() || __vdp1_sync_put_pending()")
 file(READ "${_render_source}" _render)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_render_source}")
 string(FIND "${_render}" "${_look}" _at)
 if(_at EQUAL -1)
 	message(FATAL_ERROR "mic3d_call_mask: ${_render_source} has no '${_look}' to change")
