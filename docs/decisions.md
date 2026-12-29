@@ -18205,3 +18205,24 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
 - **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
   frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
   `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.
+
+### A program to be played takes the libraries without the words of their asserts (#1149, 29-12-2026)
+
+- **The libraries are built three times** (`lib/`, `lib/asserts-quiet/`, `lib/asserts-none/`) and `saturn_add_disc`'s
+  `ASSERTS` picks the archives the link reads. The default's sources, flags and lines don't change, so what asks for
+  nothing should be the same bytes (to be compared by hash, not yet done). The price is Janus's build: each library
+  compiled three times.
+- **Not a constant the program defines and the assert reads with LTO**, #1149's first idea (reasoned, not tried): when
+  the library is compiled the value isn't known, so each assert would carry a load and a branch into the inliner's
+  estimates, with nothing to hold the default program to the same bytes, and a program linked without LTO would keep the
+  words.
+- **`QUIET` is picolibc's own `__ASSERT_QUIET`**, so no assert is rewritten and a new one is covered: `assert()` calls
+  `__assert_no_args()`, which Janus has as an entry that jumps to `__assert_func` with "?" (`assert_quiet.sx`): picolibc's
+  own calls `abort()` from inside its function, and the crash's PR would not be in the one that asserted. Only the
+  refusals that call `__assert_func` themselves (libmic3d's four, `lwram_image.c`'s) say so (`sys/cdefs.h`).
+- **`NONE` keeps what checks a file of the disc by whole files**: `cdfs.c`, `music.c` and `sound.c` are built as `QUIET`
+  there. cdfs's check of the volume's identifier is under `DEBUG`, which they keep. `LIBJANUS_DEBUG_RELEASE=0` is as it
+  was.
+- **The link needs `-B` as well as `-L`** for the folder: with `-L` alone gcc took `libjanus.a` from the stage's `-B`
+  folder (measured 29-12-2026, GCC 14.3, a program linked against the installed Janus of round n32). The same link showed
+  `-D__ASSERT_QUIET` with `assert_quiet.sx` leaving the program's assert text out.

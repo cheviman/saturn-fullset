@@ -2,9 +2,9 @@
  *    Name:         lwram_image.c
  *    Description:  The program's sections in low work RAM (#502): janus.x's .lwram, read from the disc's LWRAM.BIN,
  *                  and .lwram.bss, zeroed, before the program's constructors.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      07-12-2026
- *    Modified:     07-12-2026
+ *    Modified:     29-12-2026 (0.1.1: its refusals carry no words in a program linked without them, #1149)
  *    Author:       Sebastian Toyos
  */
 
@@ -37,7 +37,7 @@ extern uint32_t __lwram_bss_end[];
 static void __noreturn
 _fail(const char *why)
 {
-	__assert_func(__FILE__, __LINE__, __func__, why);
+	__janus_assert_fail(__func__, why);
 }
 
 #pragma GCC diagnostic push

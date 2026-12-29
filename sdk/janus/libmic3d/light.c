@@ -428,16 +428,16 @@ __light_gst_put(void)
 void __noreturn
 __light_gst_pool_overrun(void)
 {
-    const light_t * const light = __state.light;
+    const light_t * const light __unused = __state.light;
 
     char message[GST_POOL_MESSAGE_SIZE];
 
-    (void)snprintf(message, sizeof(message),
+    __janus_assert_words((void)snprintf(message, sizeof(message),
         "light_gst_set's pool: %lu Gouraud tables asked, %lu held",
-        (unsigned long)light->gst_count + 1, (unsigned long)light->count);
+        (unsigned long)light->gst_count + 1, (unsigned long)light->count));
 
     /* What assert calls, picolibc's name for it (#48) */
-    __assert_func(__FILE__, __LINE__, __function_name, message);
+    __janus_assert_fail(__function_name, message);
 }
 #endif /* DEBUG */
 

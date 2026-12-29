@@ -13,6 +13,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A program can be linked without the words of the libraries' asserts, or without the asserts** (`saturn_add_disc`'s
+  `ASSERTS WORDS|QUIET|NONE`, #1149), with the same installed Janus. `QUIET` checks what `WORDS` does and stops with an
+  address and no words; `NONE` takes the checks out. What checks a file of the disc stays in all three.
 - **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
   into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
   (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1

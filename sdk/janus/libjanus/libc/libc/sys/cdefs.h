@@ -34,11 +34,12 @@
  *    Name:         cdefs.h
  *    Description:  Janus's sys/cdefs.h: picolibc's, and the macros of libyaul's that Janus's sources use
  *                  and picolibc's lacks or defines otherwise (#48), and the POSIX options Janus has (#565)
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-11-2026
  *    Modified:     24-11-2026
  *                  13-12-2026 (0.2.0: _POSIX_MONOTONIC_CLOCK, #565)
  *                  13-12-2026 (0.3.0: __compiler_membar, #741)
+ *                  29-12-2026 (0.4.0: a refusal's text goes with the asserts' words, #1149)
  *    Author:       Sebastian Toyos
  */
 
@@ -181,6 +182,20 @@
 #ifndef __register
 #define __register register
 #endif
+#endif
+
+/* A library's refusal that calls what assert calls with a text of its own. A program linked without the words of the
+ * asserts (saturn_add_disc's ASSERTS, #1149) has it stop with none, as assert() does there: __ASSERT_QUIET is
+ * picolibc's own switch, NDEBUG the standard's. Each keeps the line it is on, so the default build doesn't move.
+ *
+ * __janus_assert_fail: the refusal. It needs <assert.h> where it is used, as assert does.
+ * __janus_assert_words: a statement that only makes its text. */
+#if defined(NDEBUG) || defined(__ASSERT_QUIET)
+#define __janus_assert_fail(func, why) ((void)(func), (void)(why), __assert_no_args())
+#define __janus_assert_words(...)
+#else
+#define __janus_assert_fail(func, why) __assert_func(__FILE__, __LINE__, func, why)
+#define __janus_assert_words(...)      __VA_ARGS__
 #endif
 
 #endif /* !_LIB_SYS_CDEFS_H_ */

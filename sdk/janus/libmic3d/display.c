@@ -2,9 +2,9 @@
  *    Name:         display.c
  *    Description:  libmic3d's display mode (#111): the VDP1's screen, its dots' shape, the rows its erase reaches
  *                  and what its frame buffer can draw, in every mode the VDP2 and VDP1 manuals allow.
- *    Version:      0.1.4
+ *    Version:      0.1.5
  *    Created:      30-11-2026
- *    Modified:     21-12-2026 (0.1.4: the 8-bit dots' check is display.h's, inline, and its assert here, #928; 0.1.3: the
+ *    Modified:     29-12-2026 (0.1.5: no words in a program linked without them, #1149); 21-12-2026 (0.1.4: the 8-bit dots' check is display.h's, inline, and its assert here, #928; 0.1.3: the
  *                  erase's rows are Janus's vdp1_sync_erase_rows_get, #924)
  *    Author:       Sebastian Toyos
  */
@@ -144,7 +144,7 @@ __display_byte_dots_refuse(uint32_t control_mode, uint32_t color)
 	const uint32_t calculation = control_mode & PMOD_CALCULATION_MASK;
 	const bool character = (((control_mode >> 16) & CTRL_COMMAND_MASK) <= CTRL_COMMAND_CHARACTER_LAST);
 
-	const char *what;
+	const char *what __unused;
 
 	if ((calculation & PMOD_CALCULATION_GOURAUD) != 0) {
 		what = "Gouraud shading";
@@ -158,10 +158,10 @@ __display_byte_dots_refuse(uint32_t control_mode, uint32_t color)
 
 	char message[BYTE_DOTS_MESSAGE_SIZE];
 
-	(void)snprintf(message, sizeof(message), "8-bit frame buffer: %s (CMDPMOD 0x%04X, CMDCOLR 0x%04X)", what,
-	    (unsigned int)(control_mode & 0xFFFF), (unsigned int)(color & 0xFFFF));
+	__janus_assert_words((void)snprintf(message, sizeof(message), "8-bit frame buffer: %s (CMDPMOD 0x%04X, CMDCOLR 0x%04X)", what,
+	    (unsigned int)(control_mode & 0xFFFF), (unsigned int)(color & 0xFFFF)));
 
 	// What assert calls, picolibc's name for it (#48).
-	__assert_func(__FILE__, __LINE__, __function_name, message);
+	__janus_assert_fail(__function_name, message);
 }
 #endif /* DEBUG */

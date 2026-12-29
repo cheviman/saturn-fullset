@@ -1,0 +1,36 @@
+/*
+ *    Name:         assert_quiet.sx
+ *    Description:  A failed assert with no words (#1149): __assert_no_args(), which picolibc's assert.h calls under
+ *                  __ASSERT_QUIET. It goes on to __assert_func (assert_entry.sx) with "?" for the text and the file,
+ *                  PR still the caller's, so the crash's report gives the address in the function that asserted and
+ *                  stops. A file of its own, so that a program without it links none of it
+ *    Version:      0.1.0
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+/* Jumped to, not copied: the NMI's entry knows one range for __assert_func (cpu_exceptions.sx), and the registers this
+ * changes, R0 and R4 to R7, are the ones a call may change. */
+.text
+
+.align 2
+.global ___assert_no_args
+.type ___assert_no_args, @function
+
+___assert_no_args:
+        mov.l 1f, r4            /* file */
+        mov #0, r5              /* line */
+        mov #0, r6              /* func */
+        mov.l 2f, r0
+        jmp @r0
+        mov r4, r7              /* failed_expr */
+
+.align 2
+
+1: .long 3f
+2: .long ___assert_func
+.size ___assert_no_args, . - ___assert_no_args
+
+.section .rodata
+3: .asciz "?"
