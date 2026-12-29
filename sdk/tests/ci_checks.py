@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.10.6
+Version:      0.10.7
 Created:      13-12-2026
-Modified:     28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
+Modified:     29-12-2026 (0.10.7: menu_rows, the menu drawn by the program, #1166);
+              28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
               0.10.5: cpu_sync_mutex.py, #1121);
               28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
               28-12-2026 (0.10.3: cd_first_read.py, cpu_dual_restart.py, dbgio_blank.py and program_file.py with its
@@ -169,6 +170,7 @@ FRAMES = [
 	("fiber", "fiber/expected.json", []),
 	("fade", "fade/expected.json", []),
 	("menu", "menu/expected.json", ["--input", "sdk/samples/menu/input.json"]),
+	("menu_rows", "menu/expected-rows.json", ["--input", "sdk/samples/menu/input-rows.json"]),
 	("wheel_force", "wheel_force/expected.json", ["--input", "sdk/samples/wheel_force/input.json"]),
 	("ember_tide", "ember_tide/check/expected.json", []),
 	("demo3d", "demo3d/check/expected.json", []),

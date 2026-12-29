@@ -80,6 +80,15 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **A program can be linked without the words of the libraries' asserts, or without the asserts** (`saturn_add_disc`'s
   `ASSERTS WORDS|QUIET|NONE`, #1149), with the same installed Janus. `QUIET` checks what `WORDS` does and stops with an
   address and no words; `NONE` takes the checks out. What checks a file of the disc stays in all three.
+- **libmenu: a menu drawn by the program** (`menu_rows_set()`, `menu_rows_update()`, `scroll_menu_rows_set()`,
+  `scroll_menu_rows_update()`, #1166): a callback gets each row that changed, its entry and whether it is lit, and a
+  program that uses it links no dbgio for the menu. Options, off unless set: the list goes around its ends
+  (`MENU_WRAP`, `SCROLL_MENU_WRAP`), the lit entry stays in the middle of the view (`SCROLL_MENU_CENTER`), entries
+  whose text is the program's (`menu_entry_t.text`, `MENU_TEXT_ENTRY`, `MENU_TEXT`), and the entry the back button
+  goes to (`menu_back_set()`). `menu_entry_t` grows from 64 to 68 bytes.
+- **Held buttons that repeat** (`input_repeat_update()`, `janus/input.h`, #1166): a button acts on its press, again
+  after some fields held and then every so many.
+
 - **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
   into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
   (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1
@@ -853,6 +862,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **`cpu/wdt.h` compiles included first** (#1151): it named types no header it included had.
 - **`gamemath/float.h` no longer defines `fmod` and `fmodf` of its own** in C++ (#1151): they are the C library's, so
   `<math.h>` and `<cmath>` go with gamemath in either order.
+- **libmenu: `scroll_menu_action_call()` acts on the lit entry** once the view has moved (#1166): with the whole list in
+  the entries it took the entry at the cursor's row in the view, not the one the cursor was on. A cursor moved before
+  the first update now moves the cursor and not only the view, and `scroll_menu_init()` clears the input and update
+  callbacks.
+
 - **A list put before the last one's sync ends is drawn** (#1131): `vdp1_sync_render()` waits for the VBLANK-OUT that ends that
   sync. It dropped the list and said nothing, so a loop of put, render and sync with no wait drew one list in twenty. Where
   that VBLANK-OUT can't come (the render callback, a V-blank-in callback) it asserts.

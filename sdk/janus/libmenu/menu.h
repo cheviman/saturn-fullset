@@ -5,10 +5,14 @@
  * @file
  * @brief Declares a menu system with entries, cursor navigation, action/cycle callbacks, and input handling for
  * building interactive menus.
+ *
+ * Modified 29-12-2026 by Sebastian Toyos (#1166): rows drawn by the program, a list that goes around its ends, the
+ * entry the back button goes to, and entries whose text is the program's.
  */
 
 #include <sys/cdefs.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -19,6 +23,17 @@
     .action_fn    = _action,                                                   \
     .update_fn    = NULL,                                                      \
     .cycle_fn     = NULL                                                       \
+}
+
+/** Builds an entry whose text is the program's, by pointer, with an action callback: of any length, and not copied.
+ * The menu reads it only with MENU_TEXT (SCROLL_MENU_TEXT). */
+#define MENU_TEXT_ENTRY(_text, _action) {                                      \
+    .label        = "",                                                        \
+    .label_format = NULL,                                                      \
+    .action_fn    = _action,                                                   \
+    .update_fn    = NULL,                                                      \
+    .cycle_fn     = NULL,                                                      \
+    .text         = _text                                                      \
 }
 
 /** Builds a menu entry with a format-string label, an update callback, and a cycle callback; action is left NULL. */
@@ -69,12 +84,18 @@ struct menu_entry {
     menu_cycle_t cycle_fn;
     /** Update callback for the entry, or NULL. */
     menu_update_t update_fn;
+    /** The program's own text, used in place of label when the menu has MENU_TEXT and this isn't NULL. Read only
+     * then, so a program that fills entries field by field and never sets it is as before. */
+    const char *text;
 };
 
-static_assert(sizeof(struct menu_entry) == 64);
+/* 48 of label and five pointers of the SH-2's 4 bytes; a PC test's pointers are of another size */
+#if UINTPTR_MAX == UINT32_MAX
+static_assert(sizeof(struct menu_entry) == 68);
+#endif
 
 /** Bit mask covering all defined menu flags. */
-#define MENU_MASK (0x0003)
+#define MENU_MASK (0x000F)
 
 /** Flags controlling a menu's state and input handling. */
 typedef enum {
@@ -83,8 +104,33 @@ typedef enum {
     /** Enables the menu. */
     MENU_ENABLED       = 1 << 0,
     /** Enables input for the menu. */
-    MENU_INPUT_ENABLED = 1 << 1
+    MENU_INPUT_ENABLED = 1 << 1,
+    /** The cursor goes around the ends: up on the first entry goes to the last one, and down on the last to the
+     * first. Without it the cursor stops at them. */
+    MENU_WRAP          = 1 << 2,
+    /** An entry with a text of the program's (menu_entry_t.text) shows it in place of its label. */
+    MENU_TEXT          = 1 << 3
 } menu_flags_t;
+
+/** menu_back_set()'s "this menu has no entry for the back button", a menu's state after menu_init(). */
+#define MENU_BACK_NONE (-1)
+
+/**
+ * A row callback: draw the row. work is the menu_t, or the scroll_menu_t for a scroll menu; row is the row's place in
+ * the view, from 0 at the top; entry is the entry it shows, or NULL for a row past the list, to be left empty; lit is
+ * true for the row the cursor is on. menu_entry_text() gives the entry's text.
+ */
+typedef void (*menu_row_fn_t)(void *work, menu_cursor_t row, menu_entry_t *entry, bool lit);
+
+/** What a row showed when its callback was last called. The program gives an array of them, one a row of the view, and
+ * reads and writes none of it. */
+typedef struct menu_row {
+    /** Private */
+    const menu_entry_t *_entry;
+    uint32_t _hash;
+    bool _lit;
+    bool _drawn;
+} menu_row_t;
 
 /** A menu: an array of entries, a cursor position, flags, and a user data pointer. */
 struct menu {
@@ -103,6 +149,12 @@ struct menu {
     uint16_t _entries_count;
     /** Input callback for the menu, or NULL. */
     menu_input_fn_t _input_fn;
+    /** The back button's entry plus 1, so that 0 is none */
+    menu_cursor_t _back;
+    /** Row callback, the program's row states and how many, or NULL and 0 */
+    menu_row_fn_t _row_fn;
+    menu_row_t *_rows;
+    uint16_t _rows_count;
 };
 
 /**
@@ -226,5 +278,100 @@ void menu_cycle_call(menu_t *menu, int32_t direction);
  * @endcode
  */
 void menu_action_call(menu_t *menu);
+
+/**
+ * Gives the menu a row callback: menu_rows_update() then draws with it, and writes nothing to the debug console.
+ *
+ * @param menu The menu.
+ * @param row_fn Draws one row.
+ * @param rows The program's, one a row of the view.
+ * @param rows_count The view's rows. A list longer than the view takes a scroll_menu_t.
+ *
+ * ### Example
+ * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
+ * extern void my_row(void *work, menu_cursor_t row, menu_entry_t *entry, bool lit); // the program's own
+ * static menu_row_t rows[4];
+ * menu_rows_set(&menu, my_row, rows, 4);
+ * @endcode
+ */
+void menu_rows_set(menu_t *menu, menu_row_fn_t row_fn, menu_row_t *rows, uint32_t rows_count);
+/**
+ * menu_update() for a menu with a row callback, once a frame: when the menu is enabled, calls the input handler (with
+ * MENU_INPUT_ENABLED), then each entry's update function, then the row callback for the rows whose entry, text or lit
+ * state differ from what they were last drawn with. A program that calls this and not menu_update() links no dbgio
+ * for its menu.
+ *
+ * @param menu The menu, with menu_rows_set() done.
+ *
+ * ### Example
+ * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init and menu_rows_set
+ * menu_rows_update(&menu);
+ * @endcode
+ */
+void menu_rows_update(menu_t *menu);
+/**
+ * Has the next menu_rows_update() call the row callback for every row: after the program cleared the screen, or
+ * changed something that a row draws and that isn't its entry's text.
+ *
+ * @param menu The menu.
+ *
+ * ### Example
+ * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init and menu_rows_set
+ * menu_rows_redraw(&menu);
+ * @endcode
+ */
+void menu_rows_redraw(menu_t *menu);
+/**
+ * An entry's text as the menu shows it: the program's, with MENU_TEXT and the entry's text set, or else its label.
+ *
+ * @param menu The menu.
+ * @param menu_entry One of its entries.
+ *
+ * @return The text.
+ *
+ * ### Example
+ * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
+ * extern menu_entry_t my_entry; // the program's own
+ * const char *text = menu_entry_text(&menu, &my_entry);
+ * @endcode
+ */
+const char *menu_entry_text(const menu_t *menu, const menu_entry_t *menu_entry);
+/**
+ * Sets the entry the back button goes to.
+ *
+ * @param menu The menu.
+ * @param cursor The entry's index, or MENU_BACK_NONE.
+ *
+ * ### Example
+ * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init
+ * menu_back_set(&menu, 3);
+ * @endcode
+ */
+void menu_back_set(menu_t *menu, menu_cursor_t cursor);
+/**
+ * Moves the cursor to the back button's entry. The library reads no pad: the program calls this on B, and
+ * menu_action_call() after it if back is to choose the entry too.
+ *
+ * @param menu The menu.
+ *
+ * @return true when the menu is enabled and that entry is in the list and has a text; the cursor is then on it.
+ *
+ * ### Example
+ * @code{.c}
+ * extern menu_t menu; // the program's own, set up with menu_init and menu_back_set
+ * if (menu_back_move(&menu)) {
+ *         menu_action_call(&menu);
+ * }
+ * @endcode
+ */
+bool menu_back_move(menu_t *menu);
+
+/** Private: the rows of a view, from entry first, with row lit_row lit. libmenu's own, for the scroll menu. */
+void __menu_rows_draw(menu_t *menu, void *work, int32_t first, int32_t count, int32_t lit_row);
 
 #endif /* _MENU_H_ */

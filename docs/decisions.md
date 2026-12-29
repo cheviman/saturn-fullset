@@ -18544,3 +18544,19 @@ word for word at no more cycles.
   out its own commands needs the points on the master at once.
 - `//?` Written and not built yet: `sdk/tests/mic3d_sprites` is the check, and what a point, a table and a sprite cost on
   the emulator before and after goes here with its first run (390 cycles a point and 360 a table before, by the issue).
+
+### libmenu draws through the program only by its own update call (#1166, 29-12-2026)
+
+- A menu with a row callback is updated by `menu_rows_update()` or `scroll_menu_rows_update()`, not by `menu_update()`
+  dispatching to it: `menu_update()` calls `dbgio_puts`, and only a program that never references it has the linker drop
+  it and dbgio with it (measured on the sample: `menu.c.obj` names `dbgio_puts` in the map and the program has no such
+  symbol).
+- Rows are told apart by their entry, a hash of their text and whether they are lit, in an array the program gives,
+  so a label an update function writes is seen without a mark from the program. `menu_rows_redraw()` covers what else a
+  row draws.
+- A scroll menu's entries stay either the whole list or a window the program fills (the files sample), told apart by
+  the count against `bottom_index`. In both, the action is the lit entry's (`_menu`'s cursor). It was the entry at the
+  cursor's row (`_gp`), which in a whole list is another once the view has moved (`sdk/tests/libmenu`).
+- Every new behaviour is a flag or a call that is off by default. The text pointer is read only with `MENU_TEXT`: a
+  program that fills entries field by field doesn't set it. The debug text of a menu that uses none is the same bytes,
+  compared old against new on 180,000 random moves.
