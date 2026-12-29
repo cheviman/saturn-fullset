@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.11
+	Version:      0.1.12
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.12: draw_list_cmdts_add and the called runs, #1180; 0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -34,6 +34,11 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `draw_list_window_open(window)` — opens a window; false when full or coords out of range in REFUSE mode.
 - `draw_list_sprite_add(sprite, depth)` — adds one sprite table; false for depth past far limit or (REFUSE) full/out-of-range.
 - `draw_list_shape_add(shape, depth)` — adds one shape table; same rules as sprite_add.
+- `draw_list_cmdts_add(cmdts, count, depth)` — copies the program's own command tables (another library's, the slave's) at a depth, in their order; for a few. No jumps, end or clip tables; a local coordinate set holds only among them.
+- `draw_list_cmdts_linked_add(cmdts, place, first, count, depth)` — the same for an array linked by CMDLINK (`bones_model_linked_build`'s).
+- `DRAW_LIST_RUN_SIZE(capacity, places)`, `draw_list_run_t`, `draw_list_run_init(run, vram, capacity, places)` — a called run: many of the program's tables in its own VDP1 VRAM, one table of the list calling them.
+- `draw_list_run_add(run, depth)` / `draw_list_run_put(run, cmdts, count)` — takes the place in the sort / sends the tables (SCU DMA), before or after, until `draw_list_submit()`; high work RAM.
+- `draw_list_run_place_get(run)` / `draw_list_run_linked_put(run, cmdts, count, first, last)` — the table number to build linked tables for, and their send.
 - `draw_list_count_get()` — tables in the list now, preamble included.
 - `draw_list_refused_get()` — refused calls since `draw_list_begin`; far-limit refusals not counted.
 - `draw_list_submit()` — sorts last window, closes with end, puts at table 0 via `vdp1_sync_cmdt_put`.

@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.5.0: draw_list_deinit() gives the list back, #1153);
+ *    Modified:     29-12-2026 (0.6.0: the program's own command tables at a depth, copied or called, #1180);
+ *                  29-12-2026 (0.5.0: draw_list_deinit() gives the list back, #1153);
  *                  29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
  *                  28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
  *                  24-12-2026 (0.2.4: high-speed shrink, #706);
@@ -50,6 +51,10 @@
  *
  *    Tables that are the same frame after frame are kept in VDP1 VRAM instead (#1144, draw_list_kept_t): written
  *    when they change, and added to each frame's list at a depth at the cost of one table, which calls them.
+ *
+ *    Command tables that somebody else made (another library, the other SH-2) are drawn at a depth too (#1180):
+ *    a few copied into the frame's list (draw_list_cmdts_add), many sent to the program's VDP1 VRAM and called
+ *    with one table (draw_list_run_t).
  */
 
 /**
@@ -227,8 +232,9 @@ typedef struct draw_list_shape {
 #define DRAW_LIST_SORT_SIZE(tables)	((size_t)(tables) * 3 * sizeof(uint16_t))
 /// The bytes of a whole list of @p tables tables, 38 each, for draw_list_memory_init(). @p tables counts every table
 /// of the list, as draw_list_capacity_get() does: table 0 and the rest of the preamble (DRAW_LIST_PREAMBLE_COUNT),
-/// the end (DRAW_LIST_END_COUNT), each sprite, shape and kept run added in a frame, and DRAW_LIST_WINDOW_COUNT for
-/// each window after the first.
+/// the end (DRAW_LIST_END_COUNT), each sprite, shape, kept run and called run added in a frame, each table that
+/// draw_list_cmdts_add copies (and one more for a copy that sets local coordinates), and DRAW_LIST_WINDOW_COUNT
+/// for each window after the first.
 #define DRAW_LIST_MEMORY_SIZE(tables)	(DRAW_LIST_TABLES_SIZE(tables) + DRAW_LIST_SORT_SIZE(tables))
 
 /// Takes from the heap a list as long as the command table region vdp1_vram_partitions_set left (Janus calls it at
@@ -576,6 +582,236 @@ void draw_list_kept_end(draw_list_kept_t *kept);
 /// draw_list_submit();
 /// @endcode
 bool draw_list_kept_add(draw_list_kept_t *kept, uint16_t depth);
+
+/// Command tables of the program's own (#1180). What another library made (a libmic3d model, say), or the slave
+/// SH-2, is drawn at a depth of the frame's list in one of two ways:
+///
+/// - draw_list_cmdts_add copies them into the frame's list. Each takes one of the list's tables and one entry of the
+///   sort, is read by the CPU and goes to VDP1 VRAM with the list. For a few tables (a handful of polygons, a
+///   digit counter) that are ready when the add is made.
+/// - a draw_list_run_t puts them in VDP1 VRAM of the program's own, by the SCU's DMA, and the list has one table
+///   that calls them, one entry of the sort. For many tables (a model of hundreds): the CPU reads none of them, and
+///   they may be sent after the call was added, any time until draw_list_submit(), so the other CPU has all that
+///   time to make them.
+///
+/// Either way the tables are drawn in their own order, all of them over what is farther and under what is nearer,
+/// with the user clip and local coordinates of the window they were added to: their vertices are relative to that
+/// window's local coordinates, and their user clipping bits (CMDPMOD, §6.3, p. 84) work against its user clip.
+///
+/// ### What a table may have
+/// A drawing command (CMDCTRL bits 3-0 0000B to 0111B) or a local coordinate set (1010B, §7.3, p. 116). The
+/// program answers for the words of a drawing command: nothing of them is checked. Not allowed, and each stopped by
+/// an assert that names it:
+/// - the end bit (CMDCTRL bit 15, §6.1, p. 70): the list would end there;
+/// - a jump mode the array's form doesn't have: in order, only next (000B and skip next 100B); linked by CMDLINK,
+///   only assign (001B) and skip assign (101B). A call or a return would take the VDP1 out of the list, which keeps
+///   one return address (§6.1, p. 72);
+/// - a system clip or a user clip coordinate set: they would hold for what is drawn after the tables too (§7.2,
+///   p. 113).
+/// A local coordinate set in the tables holds only among them: after them the window's local coordinates are set
+/// again.
+///
+/// ### Linked by CMDLINK
+/// An array whose order is in its links (bones_model_linked_build's) has each table's jump mode assign or skip
+/// assign, and CMDLINK the address / 8 of the table it goes to (§6.2, p. 78): table n of VDP1 VRAM is link n * 4.
+/// place is the table number that element 0 was made for, first the element drawn first, count the elements that are
+/// drawn: the chain is followed for count tables, and the last one's link isn't.
+///
+/// ### The other CPU's writes
+/// Nothing needs purging: draw_list_cmdts_add reads the tables through the cache-through area, and a run's are read
+/// by the SCU's DMA, which reads work RAM itself (the SH-2's cache writes through). The program waits for the
+/// other CPU to have written them before the call that sends them.
+///
+/// ### Cost
+/// //? Measured on chevoz (tests/draw_list_cmdts, two models of 440 polygons), not on a console. In SH-2 cycles, a
+/// program built without asserts:
+/// - copied, 68,880 for 440 tables in order and 83,800 linked (157 and 190 a table), and every table is one more
+///   entry of the sort and 32 more bytes sent with the list: that frame's list, from draw_list_begin to
+///   draw_list_submit's return, took 261,544;
+/// - called, 1,904 for a put and its add, and 1,536 for an add and a linked put, whatever the run holds (a put
+///   waits for a transfer still going, none here): the same frame's list took 17,624.
+/// With asserts each table's words are read and checked: 125,768 and 154,048 copied, 27,688 and 47,168 called.
+/// The VDP1 draws the same either way, and fetches four tables more for a run.
+
+/// Copies count of the program's command tables into the window open now at depth, in their order: tables
+/// cmdts[0] to cmdts[count - 1], cmdts[0] drawn first. They are copied by the call, so the array is the program's
+/// again when it returns. See "Command tables of the program's own" above.
+///
+/// All of them go or none: each takes one of the list's tables (and one more when any of them sets local
+/// coordinates). A count of 0 adds nothing and returns true.
+///
+/// @param cmdts The tables, on a longword's address; NULL only with a count of 0.
+/// @param count How many.
+/// @param depth The depth for sorting; a larger depth is farther and drawn earlier.
+/// @return true when they were added; false for a depth past the window's far limit, and, in DRAW_LIST_MODE_REFUSE,
+/// 	        for a list with no room for all of them.
+///
+/// ### Example
+/// @code{.c}
+/// extern const vdp1_cmdt_t counter[4]; // the program's own
+/// draw_list_begin(NULL);
+/// draw_list_cmdts_add(counter, 4, 1);
+/// draw_list_submit();
+/// @endcode
+bool draw_list_cmdts_add(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t depth);
+
+/// As draw_list_cmdts_add, for an array linked by CMDLINK: the tables are copied in the order of their links,
+/// with the jump modes made next and skip next. See "Linked by CMDLINK" above.
+///
+/// @param cmdts The array, on a longword's address.
+/// @param place The table number that cmdts[0] was made for.
+/// @param first The element drawn first.
+/// @param count How many tables the chain has.
+/// @param depth As draw_list_cmdts_add's.
+/// @return As draw_list_cmdts_add's.
+///
+/// ### Example
+/// @code{.c}
+/// extern vdp1_cmdt_t cmdts[8]; // linked as for table 100 of VDP1 VRAM, cmdts[5] the first
+/// draw_list_begin(NULL);
+/// draw_list_cmdts_linked_add(cmdts, 100, 5, 8, 20);
+/// draw_list_submit();
+/// @endcode
+bool draw_list_cmdts_linked_add(const vdp1_cmdt_t *cmdts, uint32_t place, uint16_t first, uint16_t count,
+    uint16_t depth);
+
+/// The bytes of VDP1 VRAM a called run of capacity tables takes in places places (1 or 2): each place holds the
+/// run's tables, the one that the call goes to, the one that sets the local coordinates again and the one that goes
+/// back to the list, 32 bytes each (ST-013-R3 §6).
+#define DRAW_LIST_RUN_SIZE(capacity, places)	((uint32_t)(places) * ((uint32_t)(capacity) + 3U) * sizeof(vdp1_cmdt_t))
+
+/// A called run (#1180): the program's command tables, sent to VDP1 VRAM of the program's own by the SCU's DMA and
+/// drawn by one table of the list, a skip call, at a depth (ST-013-R3 §6.1, p. 72, and §6.2, p. 78), as a kept run
+/// is (draw_list_kept_t), for tables made again every frame by somebody else. Its fields are draw_list's.
+///
+/// ### A frame
+/// draw_list_run_add takes the place in the sort, when the list is made; draw_list_run_put or
+/// draw_list_run_linked_put sends the tables, before or after it, until draw_list_submit(). A list in which a
+/// run was added and not sent stops the program at draw_list_submit. Sending 0 tables draws nothing. The order of
+/// the two is free, one call each a frame; a second add of the run in the same list draws it again, in a window with
+/// the same local coordinates.
+///
+/// ### Two places
+/// The VDP1 reads the run's tables while it draws them, so with two places (DRAW_LIST_RUN_SIZE(capacity, 2)) each
+/// list writes the place the list before didn't name. That place is free once the list naming the newer one was
+/// submitted and vdp1_sync_wait() has returned for it: draw_list_submit(); vdp1_sync(); vdp1_sync_wait(); each
+/// frame, and the next frame's put after that. With one place the program waits for the VDP1 itself, as a kept
+/// run of one place (draw_list_kept_t).
+///
+/// ### The transfer
+/// vdp1_sync_cmdt_unread_put (#1106): the tables are in high work RAM (the SCU's DMA can't read low work RAM) and
+/// stay as they are until vdp1_sync_put_wait() returns, which draw_list_submit() does before it sends the list.
+typedef struct draw_list_run {
+	/// Where its first place starts.
+	vdp1_vram_t vram;
+	/// The list serial (draw_list_submit's) its place was last chosen for.
+	uint32_t serial;
+	/// The list serial the tables were last sent for.
+	uint32_t put_serial;
+	/// The list being made when it was last added.
+	uint32_t add_opened;
+	/// The local coordinates of the window of its last add.
+	int16_vec2_t local;
+	/// The most tables it holds.
+	uint16_t capacity;
+	/// The tables of the last put.
+	uint16_t count;
+	/// 1 or 2.
+	uint8_t places;
+	/// The place being filled.
+	uint8_t place;
+} draw_list_run_t;
+
+/// Makes a called run in the program's VDP1 VRAM, with nothing in it.
+///
+/// @param run The run.
+/// @param vram The VDP1 VRAM address of DRAW_LIST_RUN_SIZE(capacity, places) bytes, on 20H bytes, that nothing else
+/// 	       writes (sprite_vram_alloc(SPRITE_VRAM_CHAR, ...) gives such a place).
+/// @param capacity The most tables it holds.
+/// @param places 2 to send it while the VDP1 draws the other, or 1 when the program waits for the VDP1 itself.
+///
+/// ### Example
+/// @code{.c}
+/// #include <sprite_vram.h>
+///
+/// static draw_list_run_t model;
+/// sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT); // once, before the first alloc
+/// void *vram = sprite_vram_alloc(SPRITE_VRAM_CHAR, DRAW_LIST_RUN_SIZE(442, 2), NULL);
+/// draw_list_run_init(&model, (vdp1_vram_t)vram, 442, 2);
+/// @endcode
+void draw_list_run_init(draw_list_run_t *run, vdp1_vram_t vram, uint16_t capacity, uint8_t places);
+
+/// The table number of VDP1 VRAM where element 0 of the next tables sent goes: the place for
+/// bones_model_linked_build and for links made by hand. It holds from the call until the next draw_list_submit().
+///
+/// @param run The run.
+/// @return The table number (VDP1 VRAM address / 32).
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t model;
+/// const uint32_t place = draw_list_run_place_get(&model);
+/// @endcode
+uint32_t draw_list_run_place_get(draw_list_run_t *run);
+
+/// Adds to the window open now the one table that calls the run, sorted by depth among the window's others. The
+/// tables it draws are the ones sent for this list, before this call or after it.
+///
+/// @param run The run.
+/// @param depth The depth for sorting, as draw_list_sprite_add's.
+/// @return true when the table was added; false for a depth past the window's far limit, and, in
+/// 	        DRAW_LIST_MODE_REFUSE, for a full list.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t model;
+/// draw_list_begin(NULL);
+/// draw_list_run_add(&model, 10);
+/// // ... the slave makes the model's tables, then draw_list_run_put ...
+/// @endcode
+bool draw_list_run_add(draw_list_run_t *run, uint16_t depth);
+
+/// Sends the run's tables, in their order: cmdts[0] is drawn first. See "What a table may have" above.
+///
+/// @param run The run.
+/// @param cmdts The tables, in high work RAM; NULL only with a count of 0.
+/// @param count How many; 0 draws nothing.
+/// @return true when they were sent; false, the run drawing nothing, in DRAW_LIST_MODE_REFUSE, when count is more
+/// 	        than the run holds.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t model;
+/// extern vdp1_cmdt_t cmdts[442]; // the program's own
+/// extern uint16_t count;
+/// draw_list_run_put(&model, cmdts, count);
+/// draw_list_submit();
+/// @endcode
+bool draw_list_run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count);
+
+/// As draw_list_run_put, for an array linked by CMDLINK as bones_model_linked_build leaves it (mic3d/bones.h), made
+/// for draw_list_run_place_get(run): element first is drawn first. It writes cmdts[last]'s CMDLINK, to what goes
+/// after the run.
+///
+/// @param run The run.
+/// @param cmdts The array, in high work RAM; NULL only with a count of 0.
+/// @param count How many tables, the whole array's.
+/// @param first The element drawn first.
+/// @param last The element drawn last.
+/// @return As draw_list_run_put's.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t model;
+/// extern vdp1_cmdt_t cmdts[442]; // the program's own
+/// // The program's: it links the tables as for that place, as bones_model_linked_build does.
+/// extern void model_linked_make(vdp1_cmdt_t *to, uint32_t place, uint16_t *count, uint16_t *first, uint16_t *last);
+/// uint16_t count, first, last;
+/// model_linked_make(cmdts, draw_list_run_place_get(&model), &count, &first, &last);
+/// draw_list_run_linked_put(&model, cmdts, count, first, last);
+/// @endcode
+bool draw_list_run_linked_put(draw_list_run_t *run, vdp1_cmdt_t *cmdts, uint16_t count, uint16_t first,
+    uint16_t last);
 
 /// Tables in the list now, the preamble and the windows' tables included.
 ///

@@ -794,6 +794,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_kept/draw_list_kept.py build/sdk/tests/draw_list_kept --control
    ```
 
+   The program's own command tables at a depth (#1180), [`tests/draw_list_cmdts`](tests/draw_list_cmdts): two windows,
+   each with a model of 440 polygons (one in order, one linked by CMDLINK and made by the second SH-2) between other
+   polygons, against a disc that writes its whole list itself: the pictures must be the same with the models copied
+   into the list (`draw_list_cmdts_add`) and in called runs (`draw_list_run_t`), and it prints what each costs. The
+   control draws the first model at another depth, and must fail on the picture:
+
+   ```
+   py sdk/tests/draw_list_cmdts/draw_list_cmdts.py build/sdk/tests/draw_list_cmdts
+   py sdk/tests/draw_list_cmdts/draw_list_cmdts.py build/sdk/tests/draw_list_cmdts --control
+   ```
+
    The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
    the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
    few cells, columns on and off, a changed map, and line tables whose fields change
