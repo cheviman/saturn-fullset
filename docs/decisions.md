@@ -18194,6 +18194,9 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   | limit at 200 | 24,461 | 36 | 23,468 | 17 | 1,428 |
   | pieces | 51,051 | 35 | 49,568 | 18 | 912 |
 
+  With asserts the post takes 1 us more an instance since #1156 (134 to 138 for these 100), which is the master's look at
+  each one before the slave has them; without them it is still 37.
+
   The slave alone takes a little less than the master alone did. The master was idle while it did (`cpu_jobs_wait`), so what
   a program's own reads of work RAM cost the slave meanwhile is not measured.
 - **The slave's stack** (4 KB, the master's 8.7) goes down 2,008 bytes with faces drawn as pieces, 552 with the limit at the
