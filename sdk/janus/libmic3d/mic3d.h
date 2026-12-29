@@ -1910,6 +1910,11 @@ extern void gst_unset(void);
 /**
  * Copies Gouraud shading tables to the VRAM address set by gst_set.
  *
+ * The tables may be in work RAM-H or on the A-bus (a RAM or ROM cartridge), sent by the SCU's DMA, or in low work RAM,
+ * which the SCU's DMA doesn't reach, sent by the CPU's DMAC channel 0; cached or cache-through. Anywhere else stops
+ * with an assert naming the address (#1195). The same holds for light_gst_set's tables. They must stay as they are
+ * until gst_put_wait returns.
+ *
  * @param gouraud_tables The tables to copy.
  * @param put_count The number of tables to copy.
  *
@@ -1923,8 +1928,8 @@ extern void gst_put(const vdp1_gouraud_table_t *gouraud_tables,
     uint32_t put_count);
 /**
  * Waits for the transfers gst_put (and the lights' __light_gst_put) started since the last wait: one on the CPU's DMAC,
- * one on the SCU's DMA, or both when tables came from both work RAMs. A transfer it has waited for is forgotten, so the
- * next wait without a gst_put returns at once (#113).
+ * one on the SCU's DMA, or both when tables came from low work RAM and from work RAM-H or the A-bus. A transfer it has
+ * waited for is forgotten, so the next wait without a gst_put returns at once (#113).
  *
  * ### Example
  * @code{.c}
