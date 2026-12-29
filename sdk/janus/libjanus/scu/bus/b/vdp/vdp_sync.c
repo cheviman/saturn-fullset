@@ -2621,3 +2621,32 @@ _vblank_out_handler(void)
 
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
 }
+
+void
+__vdp1_sync_still(void)
+{
+    volatile vdp1_ioregs_t * const vdp1_ioregs = (volatile vdp1_ioregs_t *)VDP1_IOREG_BASE;
+
+    /* In the manual modes nothing changes unless it is written, and a change already written is to a drawing that
+     * ended. In the automatic one the buffers change every field: one change is asked for, taken at this field's end
+     * (ST-013-R3 4.2, p. 38), and no more. So it is for a change whose erase was written alone (#977), or the erase
+     * would take the picture and no change would follow */
+    const bool change = ((_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_AUTO) || (_state.vdp1.erase_asked != 0));
+
+    /* In the automatic mode the buffer to show is the one being drawn, from the VBLANK-OUT on: asked for in the V
+     * blank, when a list that fits a field has ended. Right after the VBLANK-OUT it is empty, the drawing not even
+     * started (sdk/tests/notices_halt).
+     * //? A list that takes more than a field is shown cut, as the automatic mode shows it. */
+    if (_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_AUTO) {
+        while (!vdp2_tvmd_vblank_get()) {
+        }
+    }
+
+    _state_vdp1()->shadow_ioregs.tvmr &= ~VDP1_TVMR_VBE;
+    vdp1_ioregs->tvmr = _state_vdp1()->shadow_ioregs.tvmr;
+    vdp1_ioregs->ptmr = 0x0000;
+
+    if (change) {
+        vdp1_ioregs->fbcr = VDP1_FBCR_FCM_FCT | _fbcr_field();
+    }
+}
