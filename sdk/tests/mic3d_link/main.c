@@ -5,13 +5,15 @@
  *                  between the two drawn from a fixed list, given to libmic3d in that order (red, blue, floor, yellow),
  *                  which is the pool's and not the sort's. After the frame the list in VDP1 VRAM is walked as the VDP1
  *                  walks it, and the report goes by the SCI, for mic3d_link.py: the faces in the order they are drawn,
- *                  how many of their tables aren't a jump assign, whether the walk reaches the list's end, and a hash
- *                  of what is drawn.
+ *                  how many of their tables aren't a jump assign, but for the return of the last, whether the walk reaches
+ *                  the list's end, and a hash of what is drawn.
  *                  LINK_MODE is what the attributes say: 0 leaves link_type at 0 (mic3d_link), 1 sets
  *                  LINK_TYPE_JUMP_ASSIGN (mic3d_link_assign), which must give the same list, and 2 sets
  *                  LINK_TYPE_SKIP_ASSIGN in the red square (mic3d_link_skip), which must then not be drawn.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-12-2026
+ *    Modified:     29-12-2026 (0.1.1: the fixed list's mesh with a centre, without which it was before the near plane, and
+ *                  the last table's return, which is libmic3d's)
  *    Author:       Sebastian Toyos
  */
 
@@ -125,6 +127,7 @@ static mesh_fixed_face_t _fixed_faces[1];
 static const mesh_fixed_list_t _fixed_lists[1] = {
 	{ .faces = _fixed_faces, .count = 1 }
 };
+static const fix16_vec3_t _fixed_centre = FIX16_VEC3_INITIALIZER(0.0, 0.0, -150.0);
 static const mesh_fixed_t _fixed = {
 	.lists = _fixed_lists,
 	.count = 1,
@@ -158,6 +161,8 @@ _meshes_make(void)
 		_attributes[FACE_RED].control.link_type = LINK_TYPE_SKIP_ASSIGN;
 	}
 
+	// A list's mesh is sorted whole by its bound's centre
+	_meshes[FACE_YELLOW].bound.center = _fixed_centre;
 	_fixed_faces[0] = (mesh_fixed_face_t){ .polygon = 0, .color = _face_colors[FACE_YELLOW].raw };
 }
 
@@ -201,6 +206,7 @@ _list_report(void)
 	uint32_t not_assign = 0;
 	uint32_t hash = 0x811C9DC5UL;
 	bool end = false;
+	bool last_returns = false;
 
 	uint32_t at = 0;
 	uint32_t back = 0;
@@ -222,6 +228,9 @@ _list_report(void)
 				if ((ctrl & 0x7000) != VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN) {
 					not_assign++;
 				}
+
+				// The sorted faces are a subroutine, and libmic3d ends it in the last one's table
+				last_returns = ((ctrl & 0x7000) == VDP1_CMDT_LINK_TYPE_JUMP_RETURN);
 
 				// A cut face's quads are one after another
 				if ((length < ORDER_MAX) && ((length == 0) || (order[length - 1] != _face_letters[face]))) {
@@ -250,6 +259,10 @@ _list_report(void)
 	}
 
 	order[length] = '\0';
+
+	if (last_returns) {
+		not_assign--;
+	}
 
 	printf("order %s modes %lu end %u drawn %08lX\n", order, (unsigned long)not_assign, end ? 1 : 0,
 	    (unsigned long)hash);
