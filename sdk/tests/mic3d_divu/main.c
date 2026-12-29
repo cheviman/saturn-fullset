@@ -1,6 +1,8 @@
 /**
  *    Name:         main.c
- *    Description:  The DIVU handler on the slave with two copies of libmic3d (#1168): DIVUA draws a split frame, DIVUB draws
+ *    Description:  First, with the DIVU's level as it is, a frame with points on the camera's plane, whose divisions
+ *                  overflow on both CPUs, must be drawn and stop nothing (#1192). Then the DIVU handler on the slave with
+ *                  two copies of libmic3d (#1168): DIVUA draws a split frame, DIVUB draws
  *                  one, the slave divides by 0 and DIVUB draws again, where its copy's assert must stop the program. Without
  *                  #1168 the slave keeps DIVUA's handler: DIVUB goes on, and DIVUA's next frame stops instead. The lines,
  *                  over the master's SCI and the screen, are mic3d_divu.py's.
@@ -76,6 +78,13 @@ main(void)
 	_line("load a", (uint32_t)overlay_load("DIVUA"));
 	_line("load b", (uint32_t)overlay_load("DIVUB"));
 	_line("master level", cpu_divu_interrupt_priority_get());
+
+	// Nothing has raised a level: the overflows of points on the camera's plane set OVF, on both CPUs, and the
+	// frame is drawn as the one in front, a command a face (#1192)
+	_line("front commands", diva_plane(&_workarea, false));
+	_line("plane commands", diva_plane(&_workarea, true));
+	_line("master overflowed", cpu_divu_status_get());
+	_line("slave overflowed", divb_slave_overflowed());
 
 	// The slave's ticks: more than 0, or nothing was split and no handler was set
 	_line("a split", diva_draw(&_workarea));

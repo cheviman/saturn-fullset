@@ -3,7 +3,9 @@
 Name:         mic3d_divu.py
 Description:  Runs mic3d_divu's disc (mic3d_divu/main.c, #1168) on the native emulator and reads its lines from the
               master's SCI: with two copies of libmic3d in two overlays, a division by 0 on the slave after the second
-              one drew split must stop the second one's next frame on libmic3d's assert.
+              one drew split must stop the second one's next frame on libmic3d's assert. Before it, with no DIVU level raised, a
+              frame with points on the camera's plane must be drawn and stop nothing, though both CPUs' divisions
+              overflow (#1192).
 Version:      0.1.0
 Created:      29-12-2026
 Modified:     29-12-2026
@@ -61,6 +63,10 @@ def main():
 
 	check(values.get("load a") == 0 and values.get("load b") == 0, "both overlays loaded")
 	check(values.get("a split", 0) > 0 and values.get("b split", 0) > 0, "both copies drew split")
+	front = values.get("front commands")
+	check(front is not None and values.get("plane commands") == front, "the frame on the camera's plane was drawn")
+	check(values.get("master overflowed") == 1 and values.get("slave overflowed") == 1,
+		"its divisions overflowed on both CPUs, and nothing stopped")
 	check("slave level" in values, "the slave divided by 0")
 	check("_slave_overflow" in text, "libmic3d's assert on the slave's overflow")
 	check("a not stopped" not in values, "the program stopped")

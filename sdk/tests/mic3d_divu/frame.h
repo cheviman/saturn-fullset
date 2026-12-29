@@ -21,12 +21,23 @@
 static sort_list_t _sort_lists[SORT_LISTS];
 
 // Two squares of 2 units, 10 ahead of the camera, side by side.
-static const fix16_vec3_t _points[POINTS] = {
+static const fix16_vec3_t _front[POINTS] = {
 	FIX16_VEC3_INITIALIZER(-3, 1, -10), FIX16_VEC3_INITIALIZER(-1, 1, -10),
 	FIX16_VEC3_INITIALIZER(-1, -1, -10), FIX16_VEC3_INITIALIZER(-3, -1, -10),
 	FIX16_VEC3_INITIALIZER(1, 1, -10), FIX16_VEC3_INITIALIZER(3, 1, -10),
 	FIX16_VEC3_INITIALIZER(3, -1, -10), FIX16_VEC3_INITIALIZER(1, -1, -10)
 };
+
+// Two floors from 10 ahead to the camera's plane: the master's points and the slave's half each hold two with z of 0,
+// which their projection divides by (#1192).
+static const fix16_vec3_t _plane_points[POINTS] = {
+	FIX16_VEC3_INITIALIZER(-3, -1, -10), FIX16_VEC3_INITIALIZER(-1, -1, -10),
+	FIX16_VEC3_INITIALIZER(-1, -1, 0), FIX16_VEC3_INITIALIZER(-3, -1, 0),
+	FIX16_VEC3_INITIALIZER(1, -1, -10), FIX16_VEC3_INITIALIZER(3, -1, -10),
+	FIX16_VEC3_INITIALIZER(3, -1, 0), FIX16_VEC3_INITIALIZER(1, -1, 0)
+};
+
+static const fix16_vec3_t *_points = _front;
 
 static polygon_t _polygons[FACES];
 static attribute_t _attributes[FACES];
