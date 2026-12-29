@@ -18439,8 +18439,8 @@ A Gouraud table adds the same to any colour, so the depth cue can't be a fog tha
 
 - **The libraries are built three times** (`lib/`, `lib/asserts-quiet/`, `lib/asserts-none/`) and `saturn_add_disc`'s
   `ASSERTS` picks the archives the link reads. The default's sources, flags and lines don't change, so what asks for
-  nothing should be the same bytes (to be compared by hash, not yet done). The price is Janus's build: each library
-  compiled three times.
+  nothing is the same bytes: 4,966 binaries of the samples and tests before and after, none differs (Windows,
+  29-12-2026). The price is Janus's build: each library compiled three times.
 - **Not a constant the program defines and the assert reads with LTO**, #1149's first idea (reasoned, not tried): when
   the library is compiled the value isn't known, so each assert would carry a load and a branch into the inliner's
   estimates, with nothing to hold the default program to the same bytes, and a program linked without LTO would keep the

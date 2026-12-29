@@ -5173,9 +5173,9 @@ saturn_add_disc(game SOURCES main.c LIBRARIES layer2d ASSERTS QUIET)
 
 | `ASSERTS` | a refused condition | the words | `tests/asserts`' program (a scroll plane, a `draw_list` shape, a line of text) |
 |---|---|---|---|
-| `WORDS`, the default | stops, and the screen and the SCI say which | in | not measured yet |
-| `QUIET` | stops on the crash's screen, `Assertion "?" failed`, its PR in the function that asserted | out | not measured yet |
-| `NONE` | goes on | out | not measured yet |
+| `WORDS`, the default | stops, and the screen and the SCI say which | in | 96,744 bytes |
+| `QUIET` | stops on the crash's screen, `Assertion "?" failed`, its PR in the function that asserted | out | 79,944 bytes |
+| `NONE` | goes on | out | 78,872 bytes |
 
 - **No other install.** Each library is there built the three ways, in `lib/`, `lib/asserts-quiet/` and
   `lib/asserts-none/`, and the program's link takes one.
