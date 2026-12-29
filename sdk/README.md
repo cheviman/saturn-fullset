@@ -1935,6 +1935,27 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists --control
    ```
 
+   `render_clear_end_set()` (#1177) ends the clear polygon, the one over the rows that the V blank's erase doesn't reach,
+   at the row where the program's own faces start. `mic3d_clear` draws a floor and a box that crosses the erased rows,
+   with the polygon whole, ended at row 200 and left out, with one list and with two; its script reads the polygon in the
+   VDP1's memory and compares the pictures, which must be the same and have the box once. `--control` must fail:
+
+   ```
+   py sdk/tests/mic3d_clear.py build/sdk/tests/mic3d_clear
+   py sdk/tests/mic3d_clear.py build/sdk/tests/mic3d_clear --control
+   ```
+
+   `render_sprites_xform()` (#1176) draws sprites that stand in the scene, each from a point, its sides in the scene's units
+   and a command with its picture; an instance of a list of meshes can be sprites too, which the slave does in a posted one.
+   `mic3d_sprites` draws 77 of them over 40 small meshes from eight places, and as a mesh with a face the size of each, which
+   must leave the same boxes in the same order; it also compares the tables of `render_cmdts_depths_take()` with one
+   `render_cmdts_take()` each, and `render_points_xform()` with one `render_point_xform()` each, and times them. The script
+   runs its two controls as well:
+
+   ```
+   py sdk/tests/mic3d_sprites.py build/sdk/tests/mic3d_sprites
+   ```
+
    The depth cue from a table of colours (#1141, `render_depth_cue_colors_set()` and its shift form, mic3d.h) gives each
    untextured face its row's colour at its depth's level, with no Gouraud shading, for a fog with a colour of its own.
    `mic3d_cue_colors` draws the same meshes on one CPU, split, by `render_meshes_xform()` and with a texture's pieces set;

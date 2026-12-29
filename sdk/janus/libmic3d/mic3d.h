@@ -356,6 +356,39 @@ extern void render_near_level_set(uint32_t level);
  */
 extern void render_guard_set(uint32_t dots);
 /**
+ * Sets the row the clear polygon ends at.
+ *
+ * The VDP1's erase in the V blank is sure to reach only the first rows of the screen (vdp1_sync_erase_rows_get()), and
+ * the rest is painted by a polygon in the erase's colour, the first thing each list draws. At 320x240 on NTSC it goes
+ * from row 105 to the bottom, 1.67 ms of the VDP1's time by the emulator's figures. A program whose own faces cover the
+ * lower part of the screen, as a floor or a track does, says here from which row on they do, and the polygon ends
+ * before it.
+ *
+ * - By default it is the display's height: the polygon goes to the bottom.
+ * - A row the erase already reaches leaves the polygon out. The V blank erases as always, which is what
+ *   RENDER_FLAGS_NO_CLEAR doesn't do.
+ * - What the program's faces leave open from this row down keeps what an earlier frame drew there: saying it right is the
+ *   program's part.
+ *
+ * It is read by render_end() and render_list_send(), so it is the frame's they end, and it holds for the ones after it
+ * until it is set again. Of two lists (render_two_lists_set()) the one being drawn keeps its own. It may be called
+ * between render_meshes_post() and render_meshes_wait(). A change of display mode puts it back to the height, and after
+ * one it works the projection out again, with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param row The first row the program covers, from 0 at the top, in the display mode's rows, both fields' in
+ * double-density interlace. More than the display's height is taken as that.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t floor_mesh; // the program's own: over the screen from row 120 down
+ * extern fix16_mat43_t world_matrix;
+ * render_mesh_xform(&floor_mesh, &world_matrix);
+ * render_clear_end_set(120);
+ * render_end();
+ * @endcode
+ */
+extern void render_clear_end_set(uint32_t row);
+/**
  * Sets the far plane: the view distance doubled level times. Call it after render_perspective_set.
  *
  * After a change of display mode it works the projection out again, with the DIVU:
@@ -643,13 +676,70 @@ extern void render_portal_leave(void);
  */
 extern void mesh_bound_make(mesh_t *mesh);
 
+/** A sprite that stands in the scene (render_sprites_xform, #1176): a picture that always faces the camera and is as
+ * large as its distance makes it. It has one point, whose depth is the whole sprite's, and its four sides are told from
+ * that point in the units of the scene, the screen's way: right and down are more, with either camera.
+ *
+ * The sides are where the picture's first and last dots go, their centres, as every VDP1 command's corners are: a
+ * picture of w dots over a width of s units, its middle at the point, has left = -(s - s / w) / 2 and right the same
+ * without the sign. A side given in the other's place turns the picture over. */
+typedef struct render_sprite {
+    /** Where it is, in the space of the world matrix. */
+    fix16_vec3_t point;
+    /** Its sides, from the point. */
+    fix16_t left;
+    fix16_t top;
+    fix16_t right;
+    fix16_t bottom;
+    /** Its picture: a command of the program's with the draw mode, the colour, the character, its size and the Gouraud
+     * table of the one to draw, and whether it is flipped. Nothing else of it is read, and several sprites may give the
+     * same one. */
+    const vdp1_cmdt_t *cmdt;
+} render_sprite_t;
+
+/**
+ * Draws sprites that stand in the scene (#1176): each one's point through the camera and the world matrix, as a mesh's,
+ * and a scaled sprite command of its size there, sorted at the point's depth. The program works out no point and takes
+ * no command. A list of meshes takes them too, for the slave to do (render_mesh_instance_t's sprites).
+ *
+ * One whose point is before the first sort list, behind the eye among them, or past the last, and one wholly off a side
+ * of the screen, is left out. A side past the coordinates the VDP1 takes, -1024 to 1023, is held there. One that is
+ * whole on the screen gets CMDPMOD's bit that turns pre-clipping off. In a list of depth the first one given is over
+ * the others, and over the faces given after them. Lighting and the depth cue leave them as they are.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param sprites The sprites; may be NULL when count is 0. Neither they nor their commands change while the call runs.
+ * @param count How many.
+ * @param world_matrix Their points' world transformation matrix, which doesn't turn or scale their sides; must not be
+ *        NULL.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const vdp1_cmdt_t ring; // the program's own: the picture's mode, colours, character and size, 16 by 16 dots
+ * static render_sprite_t rings[8];
+ * fix16_mat43_t world;
+ * fix16_mat43_identity(&world);
+ * for (uint32_t i = 0; i < 8; i++) {
+ *     rings[i] = (render_sprite_t){ .point = { .x = FIX16(0.0), .y = FIX16(0.0), .z = fix16_int32_from(-40 - (8 * i)) },
+ *         // 2 units across, less half a dot on each side
+ *         .left = FIX16(-0.9375), .top = FIX16(-0.9375), .right = FIX16(0.9375), .bottom = FIX16(0.9375),
+ *         .cmdt = &ring };
+ * }
+ * render_sprites_xform(rings, 8, &world);
+ * @endcode
+ */
+extern void render_sprites_xform(const render_sprite_t *sprites, uint32_t count,
+  const fix16_mat43_t *world_matrix);
+
 /** One model of a list (render_meshes_xform, #1125, and render_meshes_post, #1140): what to draw and where it is in the
- * world. It is one of four things, by which fields are set (#1156), each drawn as its own call draws it:
+ * world. It is one of five things, by which fields are set (#1156), each drawn as its own call draws it:
  *
  *   mesh                        render_mesh_xform
  *   mesh, fixed                 render_fixed_xform
  *   frames, vectors             render_frame_xform
  *   frames, fixed, vectors      render_frame_fixed_xform
+ *   sprites, sprites_count      render_sprites_xform (#1176)
  *
  * The fields a model doesn't use are NULL, as an initializer that names its fields leaves them: a program that fills an
  * instance field by field starts from a zeroed one. An instance with fixed lists needs the camera within their range
@@ -669,6 +759,10 @@ typedef struct render_mesh_instance {
     fix16_vec3_t *vectors;
     /** Which frame, and which list: under the count of frames and of fixed, 0 for a still model. Read with either. */
     uint32_t frame;
+    /** Sprites that stand in the scene (#1176), in place of a model, or NULL. */
+    const render_sprite_t *sprites;
+    /** With sprites: how many. */
+    uint32_t sprites_count;
 } render_mesh_instance_t;
 
 /**
@@ -677,7 +771,8 @@ typedef struct render_mesh_instance {
  * instead of half of each: for a scene of many small meshes, where splitting each one costs the master more than it
  * saves. A mesh of over 48 faces or 128 points is split as render_mesh_xform splits it, in its place; with
  * render_subdivide_set or tlist_pieces_set in use, and on one CPU, the list is drawn mesh by mesh. A frame of an animated
- * model, and a model drawn from fixed lists, is drawn by the master in its place, as its own call draws it. The meshes,
+ * model, a model drawn from fixed lists and an instance of sprites are drawn by the master in their place, as their own
+ * calls draw them. The meshes,
  * frames, lists, matrices and textures aren't changed while the call runs.
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
@@ -707,7 +802,8 @@ extern void render_meshes_xform(const render_mesh_instance_t *instances, uint32_
  * Between the two:
  * - The program calls nothing of libmic3d: the slave owns its state. A call stops on an assert that names it. But
  *   mic3d/model_draw.h's, which read and write none of that state.
- * - What the list is drawn from stays as it was: the instances, their meshes, frames, lists and matrices, the textures,
+ * - What the list is drawn from stays as it was: the instances, their meshes, frames, lists, matrices and sprites, with
+ *   the sprites' commands, the textures,
  *   the camera (camera_matrix_get's matrix too) and the display mode. A program that moves its meshes meanwhile keeps two
  *   sets of matrices and posts one while it writes the other.
  * - The vectors' memory of its instances of animated models is the slave's: the program neither reads nor writes it, and
@@ -762,8 +858,8 @@ extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t
  * makes: the same faces in the same order. Only with memory given by render_meshes_memory_set, and then it takes
  * meshes among the list's last 64, up to 128 points each, as many as its records hold; none with render_subdivide_set
  * or tlist_pieces_set in use.
- * It stops at an instance with frames or fixed lists, which is the slave's, so those go first in a list where there is
- * a choice. A plain mesh after one of those may not have its points in that instance's vectors, which the slave can be
+ * It stops at an instance with frames, fixed lists or sprites, which is the slave's, so those go first in a list where
+ * there is a choice. A plain mesh after one of those may not have its points in that instance's vectors, which the slave can be
  * writing while the master reads the mesh.
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
@@ -1130,6 +1226,34 @@ extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
  * @endcode
  */
 extern vdp1_cmdt_t *render_cmdts_take(uint32_t count, fix16_t depth_z);
+/**
+ * As render_cmdts_take for one table at each of several depths (#1176): the same tables in the same order as a call for
+ * each, for less than what the calls cost. What render_cmdts_take says of the tables holds for these.
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param depths The depth of each, a view-space z (negative in front); may be NULL when count is 0.
+ * @param count How many.
+ * @param cmdts Where each one's table is written, or NULL for one whose depth is out of the sort lists; may be NULL when
+ * count is 0. Those that aren't NULL are one after another in memory.
+ * @return How many tables there are.
+ *
+ * ### Example
+ * @code{.c}
+ * static const fix16_t depths[2] = { FIX16(-40.0), FIX16(-90.0) };
+ * extern const vdp1_cmdt_t marks[2]; // the program's own
+ * vdp1_cmdt_t *cmdts[2];
+ * (void)render_cmdts_depths_take(depths, 2, cmdts);
+ * for (uint32_t i = 0; i < 2; i++) {
+ *     if (cmdts[i] != NULL) {
+ *         *cmdts[i] = marks[i];
+ *     }
+ * }
+ * @endcode
+ */
+extern uint32_t render_cmdts_depths_take(const fix16_t *depths, uint32_t count,
+  vdp1_cmdt_t **cmdts);
 /**
  * As render_cmdts_take, with the tables copied from the program's array, in its order (#1145). Commands at or above
  * VDP1_CMDT_USER_CLIP_COORD are left out, as render_cmdt_nocheck_insert leaves them; nothing is culled or turned.

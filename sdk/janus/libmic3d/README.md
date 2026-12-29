@@ -31,3 +31,20 @@ where nobody sees them. `render_guard_set(dots)` brings that limit in, down to t
 - It holds from the next mesh on, so only the road can have it.
 
 `sdk/tests/mic3d_guard` measures both sides of it on a road of its own.
+
+## The rows the erase doesn't reach
+
+The VDP1's erase in the V blank reaches the first rows of the screen only, and each list starts with a polygon over the
+others. A program whose own faces cover the lower part of the screen says from which row with
+`render_clear_end_set(row)`, and the polygon ends there (#1177): at 320x240 it is 320x135 dots that nobody sees. The V
+blank's erase stays, which `RENDER_FLAGS_NO_CLEAR` takes out with the polygon.
+
+## Sprites in the scene
+
+`render_sprites_xform()` draws pictures that stand in the scene and face the camera (#1176): each is a point, its four sides
+in the scene's units and a command with its picture, and it is a scaled sprite of its size there, sorted at its depth. One
+point is worked out for each, not a mesh's four, and an instance of a list of meshes can be sprites, which the slave does in
+a posted list. A program that makes its own commands has `render_points_xform()` for where they go and
+`render_cmdts_depths_take()` for a table each at its depth.
+
+`sdk/tests/mic3d_sprites` compares them with a mesh of faces as large, and times each way.

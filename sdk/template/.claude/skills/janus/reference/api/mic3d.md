@@ -39,6 +39,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_perspective_set(angle_t fov_angle)` — Sets the FOV for perspective projection. Uses DIVU; not from an interrupt handler.
 - `render_orthographic_set(fix16_t scale)` — Sets the scale factor for orthographic projection. Uses DIVU; not from an interrupt handler.
 - `render_guard_set(uint32_t dots)` — How far from the middle of the screen a corner may go before the face is cut, from the next mesh on: `RENDER_GUARD_MAX` (1022) by default, down to the screen's own sides on each axis (`RENDER_GUARD_SCREEN`, 0). A nearer one saves VDP1 time on long faces beside the camera; a cut face's texture slides and it takes up to three commands.
+- `render_clear_end_set(uint32_t row)` — The row where the clear polygon ends, for a program whose own faces cover the screen from there down: the display's height by default. A row the V blank's erase reaches leaves the polygon out, and the erase stays. Read by `render_end` and `render_list_send`; a change of display mode puts it back.
 - `render_near_level_set(uint32_t level)` — Sets the sort list level for the near plane. Recalculates projection on display mode change.
 - `render_far_level_set(uint32_t level)` — Sets the sort list level for the far plane. Recalculates projection on display mode change.
 - `render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)` — Sets the sort list buffer and count (must be power of two). Uses DIVU; not from an interrupt handler.
@@ -67,6 +68,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
 - `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.
 - `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.
+- `render_sprites_xform(const render_sprite_t *sprites, uint32_t count, const fix16_mat43_t *world_matrix)` — Draws sprites that stand in the scene and face the camera: each has its `point`, its `left`, `top`, `right` and `bottom` from it in the scene's units (right and down are more, to the centres of its picture's first and last dots) and a `cmdt` with its mode, colour, character, size and flips. Sorted at the point's depth, the first given over the others; out of the sort lists or off the screen it is left out. Also a list's instance: `.sprites`, `.sprites_count`. Uses DIVU; not from an interrupt handler.
+- `render_cmdts_depths_take(const fix16_t *depths, uint32_t count, vdp1_cmdt_t **cmdts)` — A command table of the frame's pool at each depth, for the program to write whole before `render_end`; NULL for a depth out of the sort lists. Returns how many there are.
 - `render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *points, xform_t *xforms, uint32_t count)` — Projects an array of world-space points. Uses DIVU; not from an interrupt handler.
 
 ## Texture Subdivision

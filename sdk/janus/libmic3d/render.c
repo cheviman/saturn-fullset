@@ -308,6 +308,7 @@ static inline int16_t _screen_coord_calculate(fix16_t depth_value,
 static inline int32_t _screen_coord_clamp(int32_t coord);
 
 static inline int32_t _depth_normalize(fix16_t z);
+static inline int32_t _sprite_coord_hold(int32_t coord);
 static inline int32_t _sort_last_list(void);
 static int16_t _depth_min_calculate(const int16_t *z_values);
 
@@ -446,6 +447,9 @@ static uint32_t _taken_end;
 
 /* CMDCTRL's END and jump bits, 15 to 12 (VDP1 User's Manual ST-013-R3) */
 #define CTRL_END_JUMP_BITS 0xF000
+
+/* CMDPMOD's bit 11, pre-clipping off (ST-013-R3, 6.4) */
+#define PMOD_PRE_CLIPPING_DISABLE 0x0800
 
 /* The master's points job, kept filled but for what each mesh sets */
 static points_job_t _master_job;
@@ -606,6 +610,18 @@ render_guard_set(uint32_t dots)
     _guard_update();
     /* The points of both CPUs are told by it */
     __points_settings_update();
+}
+
+void
+render_clear_end_set(uint32_t row)
+{
+    /* No POSTED_CHECK: only the frame's end reads it, on this CPU, so a program
+     * can work the row out while the slave draws its posted meshes (#1140) */
+    render_t * const render = __state.render;
+
+    _display_check();
+
+    render->clear_end = (uint16_t)min(row, (uint32_t)render->display.height);
 }
 
 void
@@ -771,8 +787,40 @@ render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point
 
     _view_matrix_calculate(world_matrix, &view_matrix);
 
-    for (uint32_t i = 0; i < count; i++) {
-        _point_xform(&view_matrix, &points[i], &xforms[i]);
+    if (__state.render->camera_type != CAMERA_TYPE_PERSPECTIVE) {
+        for (uint32_t i = 0; i < count; i++) {
+            _point_xform(&view_matrix, &points[i], &xforms[i]);
+        }
+
+        return;
+    }
+
+    /* _point_xform's, walked as _points_project walks a mesh's (#1176): the
+     * products in line, and x and y worked out while the divider divides */
+    const fix16_t *row = &view_matrix.rotation.row[2].x;
+    const fix16_t *point = &points->x;
+
+    uint32_t distance_high;
+    uint32_t distance_low;
+
+    cpu_divu_fix16_split(__state.render->screen_distance, &distance_high,
+        &distance_low);
+
+    for (uint32_t left = count; left != 0; left--) {
+        const fix16_t z = __row_point_transform(&row, &point, 2, 0, true);
+
+        cpu_divu_64_32_set(distance_high, distance_low, z);
+
+        const fix16_t x = __row_point_transform(&row, &point, 0, 1, true);
+        const fix16_t y = __row_point_transform(&row, &point, 1, 2, false);
+
+        const fix16_t depth_value = cpu_divu_quotient_get();
+
+        xforms->screen_point.x = _screen_coord_calculate( depth_value, x);
+        xforms->screen_point.y = _screen_coord_calculate(-depth_value, y);
+        xforms->depth_value = depth_value;
+
+        xforms++;
     }
 }
 
@@ -1069,6 +1117,212 @@ render_cmdts_take(uint32_t count, fix16_t depth_z)
     return cmdts;
 }
 
+uint32_t
+render_cmdts_depths_take(const fix16_t *depths, uint32_t count,
+    vdp1_cmdt_t **cmdts)
+{
+    POSTED_CHECK();
+
+    assert((depths != NULL) || (count == 0));
+    assert((cmdts != NULL) || (count == 0));
+    assert(__state.sort->sort_lists_pool != NULL);
+
+    _display_check();
+
+    const int32_t sort_last = _sort_last_list();
+
+    vdp1_cmdt_t *first = NULL;
+    uint32_t taken = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const int32_t list = _depth_normalize(depths[i]);
+
+        if ((uint32_t)list > (uint32_t)sort_last) {
+            cmdts[i] = NULL;
+
+            continue;
+        }
+
+        vdp1_cmdt_t * const cmdt = _cmdts_alloc();
+
+        if (taken == 0) {
+            first = cmdt;
+        }
+
+        taken++;
+        cmdts[i] = cmdt;
+
+        __sort_face_insert(list);
+    }
+
+    /* The tables are one after another whatever their depths */
+    if (taken != 0) {
+        render_t * const render = __state.render;
+
+        _taken_mark(first - render->cmdts_pool, taken);
+        render->taken_fix = _taken_fix;
+    }
+
+    return taken;
+}
+
+/* A sprite's corner is a point of the plane through its own that faces the
+ * camera, so all four have the point's depth: one division and four products
+ * for the whole of it, as a mesh's point costs and not as four of them do.
+ *
+ * With the perspective camera a view space x grows to the screen's left and a
+ * y down it, with the orthographic one x to the right and y up (_point_xform):
+ * the offsets, which are the screen's way, go with the sign that has them come
+ * out so. A row halved for the display (_view_matrix_calculate) halves the
+ * offsets of its way too */
+void
+render_sprites_xform(const render_sprite_t *sprites, uint32_t count,
+    const fix16_mat43_t *world_matrix)
+{
+    POSTED_CHECK();
+
+    assert((sprites != NULL) || (count == 0));
+    assert(world_matrix != NULL);
+    assert(__state.sort->sort_lists_pool != NULL);
+
+    _display_check();
+
+    const render_t * const render = __state.render;
+
+    fix16_mat43_t view_matrix;
+
+    _view_matrix_calculate(world_matrix, &view_matrix);
+
+    const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
+    const display_halved_t halved = render->display.halved;
+    const fix16_t ortho_size = render->ortho_size;
+    const uint32_t clip_x = render->clip_x;
+    const uint32_t clip_y = render->clip_y;
+    const uint32_t clip_width = 2 * clip_x;
+    const uint32_t clip_height = 2 * clip_y;
+    const uint32_t sort_last = _sort_last_list();
+
+    const fix16_t *row = &view_matrix.rotation.row[2].x;
+
+    uint32_t distance_high;
+    uint32_t distance_low;
+
+    cpu_divu_fix16_split(render->screen_distance, &distance_high,
+        &distance_low);
+
+    for (uint32_t i = count; i != 0; i--, sprites++) {
+        const fix16_t *point = &sprites->point.x;
+
+        const fix16_t z = __row_point_transform(&row, &point, 2, 0, true);
+
+        if (perspective) {
+            cpu_divu_64_32_set(distance_high, distance_low, z);
+        }
+
+        const fix16_t x = __row_point_transform(&row, &point, 0, 1, true);
+        const fix16_t y = __row_point_transform(&row, &point, 1, 2, true);
+
+        const uint32_t list = _depth_normalize(z);
+
+        /* The one before the first list, as a number with no sign */
+        if (list > sort_last) {
+            continue;
+        }
+
+        fix16_t left = sprites->left;
+        fix16_t right = sprites->right;
+        fix16_t top = sprites->top;
+        fix16_t bottom = sprites->bottom;
+
+        if (halved != DISPLAY_HALVED_NONE) {
+            if (halved == DISPLAY_HALVED_X) {
+                left >>= 1;
+                right >>= 1;
+            } else {
+                top >>= 1;
+                bottom >>= 1;
+            }
+        }
+
+        fix16_t scale;
+
+        if (perspective) {
+            scale = cpu_divu_quotient_get();
+        } else {
+            scale = ortho_size;
+            left = -left;
+            right = -right;
+            top = -top;
+            bottom = -bottom;
+        }
+
+        int32_t x_left = fix16_high_mul(scale, x - left);
+        int32_t x_right = fix16_high_mul(scale, x - right);
+        int32_t y_top = fix16_high_mul(-scale, y + top);
+        int32_t y_bottom = fix16_high_mul(-scale, y + bottom);
+
+        const vdp1_cmdt_t * const from = sprites->cmdt;
+
+        assert(from != NULL);
+
+        uint32_t draw_mode = from->cmd_pmod;
+
+        if ((((uint32_t)x_left + clip_x) <= clip_width) &&
+            (((uint32_t)x_right + clip_x) <= clip_width) &&
+            (((uint32_t)y_top + clip_y) <= clip_height) &&
+            (((uint32_t)y_bottom + clip_y) <= clip_height)) {
+            /* Whole on the screen: the VDP1 needn't look for its sides */
+            draw_mode |= PMOD_PRE_CLIPPING_DISABLE;
+        } else {
+            const uint32_t sides_a =
+                _outcode_sides(x_left, y_top, clip_x, clip_y);
+            const uint32_t sides_c =
+                _outcode_sides(x_right, y_bottom, clip_x, clip_y);
+
+            /* Both corners past the same side */
+            if ((sides_a & sides_c) != CLIP_FLAGS_NONE) {
+                continue;
+            }
+
+            x_left = _sprite_coord_hold(x_left);
+            x_right = _sprite_coord_hold(x_right);
+            y_top = _sprite_coord_hold(y_top);
+            y_bottom = _sprite_coord_hold(y_bottom);
+        }
+
+        vdp1_cmdt_t * const to = _cmdts_alloc();
+
+        _byte_dots_check(VDP1_CMDT_SCALED_SPRITE, draw_mode, from->cmd_colr);
+
+        to->cmd_ctrl = VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN |
+            VDP1_CMDT_SCALED_SPRITE |
+            (from->cmd_ctrl & VDP1_CMDT_CHAR_FLIP_HV);
+
+        _words_write(&to->cmd_pmod, (draw_mode << 16) | from->cmd_colr);
+        _words_write(&to->cmd_srca, _words_read(&from->cmd_srca));
+        _words_write(&to->cmd_xa,
+            ((uint32_t)x_left << 16) | (uint16_t)y_top);
+        _words_write(&to->cmd_xc,
+            ((uint32_t)x_right << 16) | (uint16_t)y_bottom);
+
+        to->cmd_grda = from->cmd_grda;
+
+        __sort_face_insert(list);
+    }
+}
+
+/* A coordinate the VDP1 takes (VDP1_VERTEX_BIAS): one past them is held at the
+ * end it is past */
+static inline int32_t __always_inline
+_sprite_coord_hold(int32_t coord)
+{
+    if ((uint32_t)(coord + VDP1_VERTEX_BIAS) > VDP1_VERTEX_MASK) {
+        return ((coord < 0) ? -VDP1_VERTEX_BIAS : VDP1_VERTEX_MAX);
+    }
+
+    return coord;
+}
+
 void
 render_cmdts_insert(const vdp1_cmdt_t *cmdts, uint32_t count, fix16_t depth_z)
 {
@@ -1313,9 +1567,19 @@ _render_end(bool send_only)
     }
 
     /* Where the erase reaches every row the clear polygon has none to paint
-     * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
-    const bool clear =
-        (render->display.erased_rows < render->display.height);
+     * (#111), or the frame's own faces cover what is left (#1177), so it is
+     * skipped as RENDER_FLAGS_NO_CLEAR's is; the V blank erases all the same */
+    const bool clear = (render->display.erased_rows < render->clear_end);
+
+    if (clear) {
+        /* vdp1_sync_erase_cover_set's last two corners, the bottom ones, which
+         * it leaves at the screen's last row */
+        const int16_t last =
+            (int16_t)((int32_t)render->clear_end - 1 - render->clip_y);
+
+        subr_cmdt->cmd_yc = last;
+        subr_cmdt->cmd_yd = last;
+    }
 
     if (cmdt_count == 0) {
         vdp1_cmdt_link_type_set(subr_cmdt, clear
@@ -1527,6 +1791,9 @@ _display_set(void)
 
     render->clip_x = render->display.width / 2;
     render->clip_y = render->display.height / 2;
+
+    /* The rows are another screen's now (#1177) */
+    render->clear_end = render->display.height;
 }
 
 /* The program's limit in this display mode, on each axis: not under half the

@@ -41,7 +41,7 @@ module in `sdk/tests`. Each header has its functions in the site's reference, wi
 | --- | --- | --- | --- | --- |
 | libgame2d, a 2D game in plain calls | [guide](guides/game2d.md) | `game2d.h` | `pong`, `primitives`, `ember_tide`, `editors` | `game2d/features.py`, `game2d/primitives.py` |
 | liblayer2d, sprites, planes, text and fades | [guide](guides/layer2d.md) | `draw_list.h`, `scroll_plane.h`, `page_plane.h`, `sprite_vram.h`, `fade.h`, `notice.h` | `fade`, `tiles`, `hires`, `japanese`, `notices` | `draw_list_work.py`, `plane_jump.py`, `notices.py` |
-| libmic3d, 3D models | [guide](guides/mic3d.md) | `mic3d.h` | `viewer`, `demo3d` | `mic3d_model.py`, `mic3d_clip.py`, `mic3d_guard.py` |
+| libmic3d, 3D models | [guide](guides/mic3d.md) | `mic3d.h` | `viewer`, `demo3d` | `mic3d_model.py`, `mic3d_clip.py`, `mic3d_guard.py`, `mic3d_clear.py`, `mic3d_sprites.py` |
 | libnet, sockets, the link cable, the modem and rollback | [guide](../janus/libnet/README.md) | `net.h`, `net/rollback.h` | `net_echo`, `net_pong` | `net_disc.py`, `netlink.py`, `tests/net`, `tests/rollback` |
 | libtask, a frame's list of tasks | [guide](guides/task.md) | `task_list.h` | | `task_list.py` |
 | libcodec, sound and video from the disc | [guide](../README.md#sound-and-video-codecs) | `codec/stream.h`, `codec/qoa_pool.h`, `codec/video_play.h` | `music`, `effects`, `video` | `audio_stream.py`, `qoa_pool.py`, `video_play.py` |

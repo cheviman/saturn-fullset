@@ -6,9 +6,10 @@
  *                  render_meshes_post and render_meshes_wait (#1140): the whole list to the slave, the master out of
  *                  libmic3d until it waits, and at the wait taking the list's last meshes while the slave draws the others
  *                  (#1158). An instance can be a frame of an animated model, or be drawn from fixed lists (#1156).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      28-12-2026
- *    Modified:     29-12-2026 (0.5.0: that in memory the program gives, render_meshes_memory_set, #1158);
+ *    Modified:     29-12-2026 (0.6.0: sprites that stand in the scene in both lists, #1176);
+ *                  29-12-2026 (0.5.0: that in memory the program gives, render_meshes_memory_set, #1158);
  *                  29-12-2026 (0.4.0: the master takes the list's last meshes at the wait, #1158);
  *                  29-12-2026 (0.3.0: animated models and fixed lists in both lists, #1156);
  *                  29-12-2026 (0.2.0: render_meshes_post and render_meshes_wait, #1140)
@@ -45,7 +46,7 @@
  *    program links none of it.
  *
  *    An instance that isn't a mesh and its matrix alone (#1156) is drawn by the call that takes it (render_frame_xform,
- *    render_fixed_xform or render_frame_fixed_xform), in its place in the list: by the slave in a posted list, on itself
+ *    render_fixed_xform, render_frame_fixed_xform or, of sprites, render_sprites_xform, #1176), in its place in the list: by the slave in a posted list, on itself
  *    alone, and by the master in render_meshes_xform, once the run before it is drawn. So the instances of a list may
  *    share their vectors' memory: each is drawn whole before the next one's frame is worked out there.
  */
@@ -189,11 +190,12 @@ _mesh_batched(const mesh_t *mesh)
 	return ((mesh->polygons_count <= BATCH_FACES_MAX) && (mesh->points_count <= BATCH_POINTS_MAX));
 }
 
-// Whether an instance is a mesh and its matrix alone: no frames and no fixed lists, told in one test (#1156).
+// Whether an instance is a mesh and its matrix alone: no frames, no fixed lists and no sprites, told in one test
+// (#1156, #1176).
 static inline bool __always_inline
 _instance_plain(const render_mesh_instance_t *instance)
 {
-	return ((((uintptr_t)instance->frames) | ((uintptr_t)instance->fixed)) == 0);
+	return ((((uintptr_t)instance->frames) | ((uintptr_t)instance->fixed) | ((uintptr_t)instance->sprites)) == 0);
 }
 
 void
@@ -458,10 +460,16 @@ _slave_take(uint32_t *index)
 }
 
 // An instance with a frame of an animated model or with fixed lists (#1156): the call that takes it, which asserts what
-// it is given, culls it and, with two CPUs, splits its points.
+// it is given, culls it and, with two CPUs, splits its points. Or with sprites (#1176).
 static void
 _instance_call(const render_mesh_instance_t *instance)
 {
+	if (instance->sprites != NULL) {
+		render_sprites_xform(instance->sprites, instance->sprites_count, instance->world_matrix);
+
+		return;
+	}
+
 	if (instance->frames == NULL) {
 		render_fixed_xform(instance->mesh, instance->fixed, instance->frame, instance->world_matrix);
 
@@ -491,6 +499,13 @@ _instances_check(const render_mesh_instance_t *instances, uint32_t count)
 		}
 
 		assert(instance->world_matrix != NULL);
+
+		if (instance->sprites != NULL) {
+			assert((instance->mesh == NULL) && (instance->frames == NULL) && (instance->fixed == NULL));
+
+			continue;
+		}
+
 		assert((instance->frames == NULL) != (instance->mesh == NULL));
 
 		if (instance->frames != NULL) {
