@@ -1935,6 +1935,11 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/cue_colors.py build/sdk --costs
    ```
 
+   `render_meshes_post()` and `render_meshes_wait()` (#1140) give the whole list to the slave: the post returns at once, the
+   program runs its own logic, and the wait ends the list, the same commands as on one CPU. `mic3d_many`'s last mode draws the
+   same 100 meshes that way and shows what the post, the wait and `render_end` take and what the master has free between them;
+   `mic3d_many_call` calls libmic3d between the two and must stop on the assert that names the call.
+
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
    transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
    faces stay on the master; the slave's half is a job of the job system (below), which it starts unless the

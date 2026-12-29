@@ -111,6 +111,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   `RENDER_CPUS_SPLIT` the slave takes whole ones while the master does others, for scenes of many small meshes, where splitting
   each one costs the master more than it saves. On 100 meshes of 4 to 35 points the master takes 26 to 31 % less time than
   alone, on the emulator; it isn't timed on the console. The lists come out as the master alone makes them.
+- **libmic3d: a list of meshes made by the slave alone** (`render_meshes_post()` and `render_meshes_wait()`, #1140). The post
+  returns at once and the slave draws the list while the program runs its own logic; the wait ends it, and
+  `render_cmdt_insert()` and `render_end()` follow as always. The same commands come out as with one CPU. Between the two
+  libmic3d isn't called, and a call stops on an assert that names it. On a frame of 100 meshes the post takes 37 us and the
+  wait 17, and the master has the 21.6 ms the slave takes, on the emulator; it isn't timed on the console.
 - **A program with several overlay regions** (#1119), in high and low work RAM. `OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW
   0x18000` names them and `saturn_add_overlay()` takes `REGION <name>`; a load in one leaves the others' overlays, their
   data and their loads as they were. `overlay_region_load_poll()`, `overlay_region_unload()` and `overlay_region_loaded()`

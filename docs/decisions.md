@@ -18167,6 +18167,38 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   missing. `//?` Not tried: the slave writing the command tables itself, so the master only sorts; which table a face is in
   would change, and it takes a second transfer.
 
+### A list made by the slave alone, on the library's own state (#1140, 29-12-2026)
+
+- **`render_meshes_post()` and `render_meshes_wait()`**, for a program whose logic fills the master: #1125's sharing keeps both
+  CPUs in the call. Between the two the program calls nothing of libmic3d, so the slave runs the master's own path on the
+  library's whole state: no records, no join, no limit on a mesh, and every setting (pieces too, which the shared list draws
+  mesh by mesh). It purges its whole cache at the job's start and the master its own at the wait, the SH-2's having no snoop
+  (SH7604 hardware manual 8.5.2 and 8.5.3).
+- **The stop is every call's**, not only the drawing ones: a setting changed under the slave's feet is a frame drawn half one
+  way. `mic3d/model_draw.h`'s are left out, which read none of the state. With one CPU the post draws the list itself and the
+  stop is the same, so a program that breaks the rule shows it in both.
+- **The check is a flag read and a cold function** (`POSTED_CHECK`). Written as an assert in each function it cost a scene that
+  splits its meshes 2.8 %, and without it in the three called once a mesh that was gone. As it is, mode by mode, the same
+  disc of #1125 goes from -1.3 % to +1.2 % against the library without it (chevoz, one build a side).
+- **Measured on chevoz**, `sdk/tests/mic3d_many`, 100 meshes, the master's microseconds:
+
+  | scene | alone | post | free | wait | render_end |
+  |---|---|---|---|---|---|
+  | plain | 22,467 | 37 | 21,553 | 17 | 835 |
+  | lit flat | 29,257 | 35 | 28,530 | 16 | 793 |
+  | depth cued | 27,670 | 37 | 26,931 | 17 | 794 |
+  | limit at 200 | 24,461 | 36 | 23,468 | 17 | 1,428 |
+  | pieces | 51,051 | 35 | 49,568 | 18 | 912 |
+
+  The slave alone takes a little less than the master alone did. The master was idle while it did (`cpu_jobs_wait`), so what
+  a program's own reads of work RAM cost the slave meanwhile is not measured.
+- **The slave's stack** (4 KB, the master's 8.7) goes down 2,008 bytes with faces drawn as pieces, 552 with the limit at the
+  sides (painted before the run and read after). `//?` Automatic subdivision (`render_subdivide_auto_set`) on the slave isn't
+  drawn by any check.
+- `//?` `render_end`'s walk of the sort lists stays on the master: a program that inserts nothing could leave it to the slave,
+  but its share of `render_end` isn't timed apart.
+- `//?` Nothing of it has run on the console: neither the times nor the two purges, which chevoz can't show missing.
+
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 
 - **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot (since the section
