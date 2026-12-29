@@ -3,7 +3,7 @@
  *    Description:  SGL's VDP1 list (#18, #271): what a frame's sprites and models become, from spec/sgl/sprite.md's
  *                  "The list of a frame", with slWindow and slZdspLevel (spec/sgl/polygon.md), over liblayer2d's
  *                  draw_list in the program's memory (#579)
- *    Version:      0.11.0
+ *    Version:      0.11.1
  *    Created:      30-11-2026
  *    Modified:     05-12-2026 (0.2.0: END's 15 words and the opening tables' CTRL and LINK in every frame, #319)
  *                  05-12-2026 (0.2.1: slZdspLevel's levels never measured and _sgl_list_open's wait, marked, #18)
@@ -29,6 +29,7 @@
  *                  24-12-2026 (0.10.1: the frames closed counted, _sgl_list_frames, #933)
  *                  24-12-2026 (0.10.2: a model's place among the frame's, _sgl_list_model_index, #933)
  *                  25-12-2026 (0.11.0: the models may be drawn before slSynch, on the slave SH-2, #1043, #1044)
+ *                  29-12-2026 (0.11.1: when a list is sent, as system.md has it since #550)
  *    Author:       Sebastian Toyos
  *
  *    The list is liblayer2d's draw_list_work (#579, #484): the entries, their halves, the order of each window, the
@@ -49,10 +50,11 @@
  *      (Janus's scu/dma.h, scu_dma_xfer_t), so that is how the commands go to VDP1 VRAM, with level 1, the one
  *      that ends in each V-blank-out of SGL's (system.md, "One frame with nothing drawn").
  *
- *    Only a slSynch that waits for a V-blank sends its list (system.md, slSynch, "A slSynch that returns at
- *    once", #510): one that returns at once leaves its list built in its half and never sent, and the next V-blank
- *    sends the list of the slSynch that waits for it. Since the next frame builds in the other half, nothing has to
- *    wait for the list before to go out.
+ *    Every slSynch leaves its list waiting in place of the one that waited, and it goes at the V-blank-out that finds
+ *    SynchCount at 0 or below (system.md, "When a frame's list goes to the VDP1", #550), which the frame says
+ *    (system.c). A list replaced before that is never in VDP1 VRAM. The one that waits is withdrawn while the next
+ *    slSynch closes its own, and the next frame builds in the other half, so nothing has to wait for a list to go
+ *    out.
  *
  *    The limits are sprite.md's. MaxPolygons counts every command, MaxVertices the models' points, and the
  *    call that passes either of them returns 0. SortListSize isn't checked by any call: the list has the first

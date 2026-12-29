@@ -2,10 +2,11 @@
  *    Name:         late.c
  *    Description:  libsgl's list after a late frame with SynchConst 2 (#510): spec/sgl/system.md's run of "A slSynch
  *                  that returns at once" made again, which sgl_list.py runs on the native and judges
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      07-12-2026
  *    Modified:     08-12-2026 (0.2.0: the V-blank-ins counted with slIntFunction, as the spec's run, #547)
  *                  09-12-2026 (0.2.1: the V-blank-outs are the frame's, Janus's vdp_frame, #582)
+ *                  29-12-2026 (0.3.0: SynchCount reaches 0 at a V-blank-out, so none is waited for after it, #550)
  *    Author:       Sebastian Toyos
  *
  *    As the spec's run: slInitSystem with a frame count of 2 (SynchConst 2, where SynchCount goes on below 0), one
@@ -42,8 +43,8 @@
  * not for a count of V-blank-ins: the spec says its frame was "5 V-blank-ins late", without from where. */
 #define TEST_LATE_COUNT		(-3)
 /* The frame after the two that returned at once begins its slSynch with SynchCount at 0: the spec's waited one
- * V-blank-in, which by the rule is a slSynch with c at 0, so a V-blank-in, and its V-blank-out, came between the
- * second slSynch that returned at once and it. The frame waits for both before its slSynch. */
+ * V-blank-in, which by the rule is a slSynch with c at 0, so the V-blank-out that took SynchCount from 1 to 0 came
+ * between the second slSynch that returned at once and it, and sent nothing. The frame waits for it. */
 #define TEST_AFTER_COUNT	0
 
 #define TABLE_WORDS		16
@@ -87,23 +88,12 @@ _word(uint32_t table, uint32_t word)
 	return ((volatile uint16_t *)VDP1_VRAM(0))[table * TABLE_WORDS + word];
 }
 
-/* Until SynchCount reaches count, a V-blank-in at a time (it only goes down between two slSynch). */
+/* Until SynchCount reaches count, a V-blank-out at a time (it only goes down between two slSynch). */
 static void
 _wait_count(int8_t count)
 {
 	while (*(volatile int8_t *)&SynchCount > count) {
 	}
-}
-
-/* Until the V-blank-out after the last V-blank-in has run, and the transfer it started (if any) has ended. */
-static void
-_wait_vblank_out(void)
-{
-	const uint32_t out = _sgl_frame.vblank_outs;
-
-	while (_sgl_frame.vblank_outs == out) {
-	}
-	scu_dma_level_wait(DMA_LEVEL);
 }
 
 int
@@ -124,7 +114,7 @@ main(void)
 			_wait_count(TEST_LATE_COUNT);
 		} else if ((frame == (TEST_LATE_FIRST + 2)) || (frame == (TEST_LATE_SECOND + 2))) {
 			_wait_count(TEST_AFTER_COUNT);
-			_wait_vblank_out();
+			scu_dma_level_wait(DMA_LEVEL);
 		}
 
 		reading->color_before = _word(TABLE_SPRITE, WORD_COLOR);

@@ -3,7 +3,7 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      09-12-2026
  *    Modified:     18-12-2026 (0.4.1: an example for every function, #44);
  *                  14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
@@ -12,6 +12,7 @@
  *                  24-12-2026 (0.5.0: regs_each, #933)
  *                  25-12-2026 (0.6.0: VDP_FRAME_ROTATION_SHOWN, #1041)
  *                  25-12-2026 (0.7.0: after_pass, #1045)
+ *                  29-12-2026 (0.8.0: count_at, the count stepped at the V-blank-out, and list_each_wait, #550)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -34,7 +35,7 @@
  *    2. the rotation parameter tables to VRAM (rotation), in the same V blank: with the registers by DMA, in the same
  *       transfer, after them, or in one of their own where no registers are due; otherwise by the CPU,
  *       vdp2_scrn_rotation_tables_sync;
- *    3. the count's step;
+ *    3. the count's step (count_at);
  *    4. vblank_ins counted.
  *    At the end of Janus's V-blank-in handler (vdp_sync_vblank_in_after_set's place), after its own work:
  *    5. the program's callback (vdp_frame_after_set), at its interrupt mask (after_mask), then the mask put back, the
@@ -43,9 +44,11 @@
  *    6. FBCR written (fbcr): the manual (ST-013-R3 4.2, p. 38) says FCM and FCT must be set right after the
  *       V-blank OUT interrupt; this happens first, before the first H-blank-in after it, from which FBCR's access
  *       is prohibited until the next H-blank-in (the same page);
- *    7. the program's list (vdp_frame_list_set), once after each frame's end that waited;
- *    8. the program's work at every V-blank-out (vdp_frame_out_set);
- *    9. vblank_outs counted.
+ *    7. the program's list (vdp_frame_list_set), once after each frame's end that waited (or after each one, with
+ *       list_each_wait); with the count stepped here (count_at), at the first one that finds the count at 0 or below;
+ *    8. the count's step, when count_at is the V-blank-out;
+ *    9. the program's work at every V-blank-out (vdp_frame_out_set);
+ *    10. vblank_outs counted.
  *
  *    vdp_frame_start() takes Janus's three V-blank callbacks (vdp.h) for these steps: a program that uses it gives
  *    its own V-blank work to vdp_frame_after_set and vdp_frame_list_set. A program that doesn't use it keeps Janus's
@@ -90,6 +93,17 @@ typedef enum vdp_frame_late {
     /// picture's two fields together.
     VDP_FRAME_LATE_RELOAD  = 2
 } vdp_frame_late_t;
+
+/// @brief At which V-blank the count steps (@ref vdp_frame_t's count_at).
+typedef enum vdp_frame_count_at {
+    /// At each V-blank-in (step 3): a wait with the count at c returns after c + 1 V-blank-ins.
+    VDP_FRAME_COUNT_VBLANK_IN  = 0,
+    /// At each V-blank-out (step 8): a wait with the count at c returns after c + 1 V-blank-outs, so one inside the V
+    /// blank counts the V blank it is in. The list goes at the first V-blank-out that finds the count at 0 or below,
+    /// which is the one that takes it below 0 where the late rule lets it go there. The count is read once the close
+    /// callback has ended, so the V-blank-outs that came while it ran are taken from it.
+    VDP_FRAME_COUNT_VBLANK_OUT = 1
+} vdp_frame_count_at_t;
 
 /// @brief How the shadow of the VDP2 registers (vdp2/map.h, vdp2_regs_shadow: 180000H to 18011EH, 144 words,
 /// ST-058-R2 16.1, Register Map, p. 296-314) goes to VDP2 at the V-blank-in after a frame's end (@ref vdp_frame_t's
@@ -154,6 +168,12 @@ typedef struct vdp_frame {
     uint8_t late_fields;
     /// The count after 0 with VDP_FRAME_LATE_RELOAD.
     int8_t reload;
+    /// At which V-blank the count steps (@ref vdp_frame_count_at_t).
+    uint8_t count_at;
+    /// Which waits leave the list waiting for its V-blank-out. false: the ones that wait. true: every one, the ones
+    /// that return at once too, and the list of one replaces the list of the one before, which is withdrawn while the
+    /// close callback runs, so that a list is never sent half written.
+    bool list_each_wait;
 
     /// How the registers go (@ref vdp_frame_regs_t).
     uint8_t regs;
@@ -225,7 +245,8 @@ typedef struct vdp_frame {
 
 /// @brief Every option of a frame of fields V-blank-ins (1 or more) at its value for a program of Janus's: the count
 /// at fields - 1, so the first wait lasts a whole frame; late frames kept, and in double-density interlace the count
-/// back to fields - 1 at 0; the registers by an SCU DMA on level 2, waited for (Janus's own commit's level,
+/// back to fields - 1 at 0; the count stepped at the V-blank-in and the list asked for only by a wait that waits; the
+/// registers by an SCU DMA on level 2, waited for (Janus's own commit's level,
 /// vdp_sync.c), after each frame's end; the rotation tables with the registers; the callback at the handler's mask, nothing let through after it, no IST written; no
 /// FBCR written (Janus's VDP1 sync writes it, vdp_sync.c); no callbacks.
 /// @param frame The frame to initialize.
@@ -261,11 +282,12 @@ extern void vdp_frame_stop(void);
 
 /// @brief Ends the frame and waits for the next one's start, by the count (this file's head): reads the count and
 /// fields, calls the close callback, asks for the registers at the next V-blank-in; then, with the count below 0,
-/// returns false at once, the count plus fields left in it, and the list not asked for. Otherwise asks for the list
-/// at the next V-blank-out, waits count + 1 V-blank-ins and then the V-blank-out after the last of them (run
+/// returns false at once, the count plus fields left in it, and the list not asked for (with list_each_wait it is).
+/// Otherwise asks for the list at the next V-blank-out, waits count + 1 V-blank-ins and then the V-blank-out after the last of them (run
 /// already, where the V-blank-in's handler lasted past it: #835), and returns true with the count at fields - 1.
 /// With the count at 0 where it stays at 0 (the late rule), a call inside the V blank (TVSTAT's VBLANK at 1) waits
 /// for no V-blank-in: the frame's last V-blank-in has come, it returns at this V blank's V-blank-out.
+/// With VDP_FRAME_COUNT_VBLANK_OUT the wait is for count + 1 V-blank-outs, the count read after the close callback.
 /// @returns false when the frame was made up and the call returned at once.
 /// @param frame The frame to end and wait for.
 ///
