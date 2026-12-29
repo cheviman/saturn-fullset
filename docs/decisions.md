@@ -18141,7 +18141,9 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   already over every face, since what is inserted later in a list is drawn first.
 - **The program writes `CMDCTRL` whole**, so `render_end` sets its END and jump bits, from a bit a table (256 bytes, only
   in a program that calls `render_cmdts_take()`): the single calls and the faces pay nothing for it.
-- `//?` Its cost a command against `render_cmdt_nocheck_insert` isn't measured, nor anything of it on the console.
+- **Measured on chevoz** (`sdk/tests/mic3d/runs.py`, 256 commands, the FRT at phi/8), SH-2 cycles a command: 152 with
+  `render_cmdt_nocheck_insert`, 88 with `render_cmdts_insert()`, 63 with `render_cmdts_take()` and a copy of each table.
+  `//?` Nothing of it has run on the console.
 
 ### Whole meshes to the slave, not halves of each (#1125, 28-12-2026)
 
