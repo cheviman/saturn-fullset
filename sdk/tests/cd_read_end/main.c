@@ -4,17 +4,20 @@
  *                  close; the program takes it from the TOC's lead-out. Reads that end on the last sector must end done
  *                  with the sectors' bytes, and those with a sector at the lead-out or past it must be refused, one
  *                  queued behind another read included. Built with CD_READ_END_OLD the start takes them, the control:
- *                  they don't end, and the wait gives up.
- *    Version:      0.1.0
+ *                  they don't end, and the wait gives up. A blocking read past the end then runs out its bound with the
+ *                  display on and with it off (#1197). Built with CD_READ_END_BLIND the bound counts fields by TVSTAT
+ *                  alone, that one's control: with the display off it never returns.
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the blocking read with the display off too, #1197)
  *    Author:       Sebastian Toyos
  *
  *    The lines, on the master's SCI (and the screen), numbers decimal:
  *      "leadout <fad>"  the TOC's
  *      "case <name> <start> <state> <right>"  cd_read_start()'s result, the read's state once waited for (cd_read_state_t,
  *                  0 for one refused) and whether its bytes are right (0 where none are compared)
- *      "blocking <result> <fields>"  cd_block_sectors_read() of two sectors from the disc's last, and the fields it took
+ *      "blocking <on|off> <result> <ms>"  cd_block_sectors_read() of two sectors from the disc's last with the display
+ *                  on or off, and the time it took by the FRT
  *      "done"
  */
 
@@ -24,11 +27,14 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
-#ifdef CD_READ_END_OLD
-#define VERSION		"cd_read_end old 0.1.0 (#1179)"
+#if defined(CD_READ_END_OLD)
+#define VERSION		"cd_read_end old 0.2.0 (#1179)"
+#elif defined(CD_READ_END_BLIND)
+#define VERSION		"cd_read_end blind 0.2.0 (#1197)"
 #else
-#define VERSION		"cd_read_end 0.1.0 (#1179)"
+#define VERSION		"cd_read_end 0.2.0 (#1179, #1197)"
 #endif
 
 // The TOC's lead-out: its last longword, the frame address in the low 24 bits (cd-block.h).
@@ -44,14 +50,6 @@
 
 static uint8_t _right[BYTES] __aligned(4);
 static uint8_t _buffer[BYTES] __aligned(4);
-
-static volatile uint32_t _fields;
-
-static void
-_vblank_in(void *work __unused)
-{
-	_fields++;
-}
 
 static void
 _print(const char *line)
@@ -86,6 +84,41 @@ _case(const char *name, fad_t fad, uint32_t offset, uint32_t length, bool compar
 	_print(line);
 }
 
+static uint32_t
+_milliseconds(void)
+{
+	struct timespec now;
+
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint32_t)((now.tv_sec * 1000) + (now.tv_nsec / 1000000));
+}
+
+// The other way past the end: no refusal, the drive's sectors stop and the bound ends the wait. The display is turned
+// off for it, or left on, and is on again for the line.
+static void
+_blocking(fad_t end, bool display)
+{
+	char line[64];
+
+	if (!display) {
+		vdp2_tvmd_display_clear();
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+
+	const bool shown = vdp2_tvmd_display();
+	const uint32_t from = _milliseconds();
+	const int result = cd_block_sectors_read(end - 1, _buffer, 2 * CDFS_SECTOR_SIZE);
+	const uint32_t took = _milliseconds() - from;
+
+	vdp2_tvmd_display_set();
+	vdp2_sync();
+	vdp2_sync_wait();
+
+	snprintf(line, sizeof(line), "blocking %s %d %lu\n", shown ? "on" : "off", result, (unsigned long)took);
+	_print(line);
+}
+
 int
 main(void)
 {
@@ -99,7 +132,8 @@ main(void)
 	vdp2_sync_wait();
 
 	_print(VERSION "\n");
-	vdp_sync_vblank_in_set(_vblank_in, NULL);
+	// What CLOCK_MONOTONIC counts by (tests/clocks).
+	cpu_perf_init();
 
 	cd_block_toc_t toc;
 
@@ -137,12 +171,8 @@ main(void)
 	_print(line);
 #endif
 
-	// The other way in: no refusal, the drive's sectors stop and the bound ends the wait.
-	const uint32_t from = _fields;
-	const int result = cd_block_sectors_read(end - 1, _buffer, 2 * CDFS_SECTOR_SIZE);
-
-	snprintf(line, sizeof(line), "blocking %d %lu\n", result, (unsigned long)(_fields - from));
-	_print(line);
+	_blocking(end, true);
+	_blocking(end, false);
 
 	// The drive and the engine are right after all of them.
 	_case("after", end - 1, 0, CDFS_SECTOR_SIZE, true);

@@ -3,10 +3,12 @@ Name:         cd_read_end.py
 Description:  A background read past the end of the disc (#1179), on the native emulator: builds sdk/tests/cd_read_end
               from a reference build of the sdk, runs its two discs with --sci-out and checks that the reads that end on
               the disc's last sector end done with its bytes, that those past it are refused, and that the control, with
-              no refusal, takes them and never ends them.
-Version:      0.1.0
+              no refusal, takes them and never ends them. Then that a blocking read past the end gets its timeout with
+              the display on and off, in the same time (#1197), and that the control whose bound counts by TVSTAT alone
+              never returns from the second.
+Version:      0.2.0
 Created:      29-12-2026
-Modified:     29-12-2026
+Modified:     29-12-2026 (0.2.0: the display off, #1197)
 Author:       Sebastian Toyos
 
 The reference for the bytes is the disc: cd_block_sectors_read() of the same sectors.
@@ -24,14 +26,16 @@ import sci_project
 PROJECT = "cd_read_end"
 DISC = "cd_read_end"
 CONTROL = "cd_read_end_old"
-# SDK discs reach their program around frame 855 with the US BIOS; the blocking read's bound is 900 fields, and the
-# control waits 300 for each of its two reads that don't end.
-FRAMES = 3600
+BLIND = "cd_read_end_blind"
+# SDK discs reach their program around frame 855 with the US BIOS; each of the two blocking reads' bound is 900
+# fields, and the control waits 300 for each of its two reads that don't end.
+FRAMES = 4800
 # The program's last line on the SCI: the runs stop at the end of the frame it went out in (#621).
 LAST_LINE = "done"
-# cd-block_init.c's SECTOR_FIELDS_MAX, and how far from it the fields counted by the V-blank-in may be.
-BOUND_FIELDS = 900
-BOUND_SLACK = 30
+# cd-block_init.c's SECTOR_FIELDS_MAX, 900 fields of 16.7 ms, and the read's seek and first sector before them; and how
+# far apart the display on and off may be.
+BOUND_MS = (14800, 16500)
+BOUND_APART_MS = 500
 
 # cd_read_start()'s results and cd_read_state_t
 OK, RANGE = 0, -4
@@ -68,14 +72,34 @@ def check(disc, lines, cases):
 		says = f"start {case[0]}, state {case[1]}, right {case[2]}"
 		results.append((f"{disc} {name}: {says}",
 			None if case == expected else "not start {}, state {}, right {}".format(*expected)))
-	blocking = next((line.split()[1:] for line in lines if line.startswith("blocking ")), None)
-	if blocking is None:
-		results.append((f"{disc} blocking", "its line is missing"))
-	else:
-		result, fields = (int(f) for f in blocking)
-		results.append((f"{disc} blocking read past the end: {result} after {fields} fields",
-			None if result != 0 and abs(fields - BOUND_FIELDS) <= BOUND_SLACK else "not an error at its bound"))
+	reads = blocking(lines)
+	for display in ("on", "off"):
+		got_read = reads.get(display)
+		if got_read is None:
+			results.append((f"{disc} blocking read, display {display}", "its line is missing"))
+			continue
+		result, took = got_read
+		results.append((f"{disc} blocking read past the end, display {display}: {result} after {took} ms",
+			None if result != 0 and BOUND_MS[0] <= took <= BOUND_MS[1] else "not an error at its bound"))
+	if len(reads) == 2:
+		apart = abs(reads["on"][1] - reads["off"][1])
+		results.append((f"{disc} display on and off {apart} ms apart", None if apart <= BOUND_APART_MS else "not the same time"))
 	return results
+
+
+def blocking(lines):
+	"""{"on"|"off": (result, ms)} from a disc's lines."""
+	return {f[1]: (int(f[2]), int(f[3])) for f in (line.split() for line in lines) if len(f) == 4 and f[0] == "blocking"}
+
+
+def check_blind(lines):
+	"""The same for the control of the display off: its read with the display on ends, the other never does."""
+	reads = blocking(lines)
+	return [
+		(f"{BLIND}: its read with the display on ends", None if "on" in reads else "its line is missing"),
+		(f"{BLIND}: its read with the display off never returns",
+			None if "off" not in reads and LAST_LINE not in lines else "the control saw nothing: it returned"),
+	]
 
 
 def main():
@@ -107,6 +131,9 @@ def main():
 			results += check(disc, lines, cases)
 			if LAST_LINE not in lines:
 				results.append((disc, "it did not reach its end"))
+		lines = sci_project.run_disc(run, base, BLIND, FRAMES, until=LAST_LINE)
+		print(f"info {BLIND}: " + " | ".join(line for line in lines if line))
+		results += check_blind(lines)
 
 		failed = 0
 		for what, problem in results:
