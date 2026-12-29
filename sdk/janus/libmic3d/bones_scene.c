@@ -3,7 +3,7 @@
  *    Description:  A scene of models of bones and loose commands in one order of depth, made by both SH-2s (#1162): what
  *                  mic3d/bones.h states of it. bones.c turns the bones and the points, and bones_faces.sx has the loop of the
  *                  faces for the SH-2
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -33,7 +33,6 @@
 #define FAR_SHIFT		(NEAR_SHIFT + 3)
 // The focal's part that a camera's near side is at least.
 #define NEAREST			16
-#define CORNERS			4
 #define POINT_BYTES		16
 #define ROOM_ALIGNMENT		8
 
@@ -852,6 +851,58 @@ bones_scene_sprite_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const 
 	}
 
 	_command_chain(work, to, far * 4);
+
+	return true;
+}
+
+bool
+bones_scene_points_quad_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const bones_point_t *a,
+    const bones_point_t *b, const bones_point_t *c, const bones_point_t *d, uint32_t options, int32_t offset)
+{
+	const bones_point_t * const corners[CORNERS] = { a, b, c, d };
+	const bones_camera_t * const camera = work->camera;
+	const int32_t near = camera->near << DOT_SHIFT;
+	int32_t sum = 0, furthest = 0;
+	dot_t dots[CORNERS];
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		const bones_point_t * const p = corners[i];
+
+		if (p->z < near) {
+			return false;
+		}
+
+		dots[i] = (dot_t){ .x = p->across, .y = p->down, .z = p->z };
+		sum += p->z;
+		furthest = (p->z > furthest) ? p->z : furthest;
+	}
+
+	if ((work->count >= work->most) || _is_face_out(camera, &dots[0], &dots[1], &dots[2], &dots[3])) {
+		return false;
+	}
+
+	if ((options & (BONES_QUAD_CULL_CLOCKWISE | BONES_QUAD_CULL_COUNTERCLOCKWISE)) != 0) {
+		const int32_t area = _area_get(dots);
+
+		if (((area > 0) && ((options & BONES_QUAD_CULL_CLOCKWISE) != 0)) ||
+		    ((area < 0) && ((options & BONES_QUAD_CULL_COUNTERCLOCKWISE) != 0))) {
+			return false;
+		}
+	}
+
+	vdp1_cmdt_t * const to = &work->cmdts[work->count];
+	pair_t * const pairs = (pair_t *)to;
+
+	*to = *cmdt;
+
+	for (uint32_t i = 0; i < CORNERS; i++) {
+		pairs[3 + i] = _corner_get(&dots[i].x, camera->centre_x, camera->centre_y);
+	}
+
+	// A face's depth is the sum of its four, and a ground's four times its furthest
+	const int32_t far = ((options & BONES_QUAD_FURTHEST) != 0) ? furthest : (sum / CORNERS);
+
+	_command_chain(work, to, (far + offset) * 4);
 
 	return true;
 }

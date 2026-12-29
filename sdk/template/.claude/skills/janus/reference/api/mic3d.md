@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.14.0
+	Version:      0.15.0
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.13.0: models of bones, #1162; 0.14.0: a loose quad or sprite, #1190),
+	Modified:     29-12-2026 (0.13.0: models of bones, #1162; 0.14.0: a loose quad or sprite, #1190;
+	              0.15.0: points that quads share),
 	              28-12-2026 (0.12.0: the limit at the sides, #1124),
 	              27-12-2026 (0.11.0: models seen from a fixed side, #1048; 0.10.0: animated by their points, #1047),
 	              25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
@@ -183,6 +184,9 @@ Its own camera, fixed point (places 24.8, turns 2.14) and memory; no `mic3d_init
 - `bones_quad_build(cmdt, camera, corners, far)` — Four points of the world in a command's corners, by the models' camera; false if not seen.
 - `bones_sprite_build(cmdt, camera, place, turn, box, far)` — A sprite's rectangle around a place, turned, or facing the camera with NULL.
 - `bones_scene_quad_add(work, cmdt, corners)`, `bones_scene_sprite_add(work, cmdt, place, turn, box)` — The same into a scene, by depth.
+- `bones_bone_set(bone, turn, place)` — A bone from a turn (16.16, a scale in it) and a place that are the eye's.
+- `bones_points_project(to, camera, bone, points, count)`, `bones_point_project(point, camera)` — Points projected once (`bones_point_t`).
+- `bones_scene_points_quad_add(work, cmdt, a, b, c, d, options, offset)` — A quad of four of them: cull by side, depth by mean or furthest, plus an offset.
 - `bones_scene_link(scene, place, most, counts)` — The links that make the order, once both CPUs ended.
 
 ## Core Types (mic3d/types.h)

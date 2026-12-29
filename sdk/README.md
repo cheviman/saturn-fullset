@@ -1823,7 +1823,8 @@ come on top of this (the SDK milestone's issues).
    line of `bones.c` changed, must not. It prints the cycles. A loose quad and sprite (`bones_quad_build`,
    `bones_sprite_build` and their scene's forms, #1190) are compared on the PC too (`loose.c`): the same command as a
    model of one face with the same corners, over places that cross the near side, each edge of the screen and the limit of
-   a corner; its control, with the place a dot away, must differ:
+   a corner; its control, with the place a dot away, must differ. Points projected once (`bones_points_project`) and the
+   quads of four of them give a model of one bone's commands, with their culls and depths:
 
    ```
    py sdk/tests/mic3d_bones.py --cc gcc

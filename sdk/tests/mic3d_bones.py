@@ -4,8 +4,8 @@ Name:         mic3d_bones.py
 Description:  mic3d/bones.h (#1162) on the PC against this script's own arithmetic, in floating point from what the header
               says and not from a run, and on a console's program against the PC's. mic3d_bones/figure.c makes a figure of 19
               boxes and a ground, and draws them in each way there is; host.c prints them. mic3d_bones/loose.c compares a loose quad
-              and sprite with a model of one face (#1190).
-Version:      0.2.0
+              and sprite with a model of one face, and quads of points projected once with a model of one bone (#1190).
+Version:      0.3.0
 Created:      29-12-2026
 Modified:     29-12-2026
 Author:       Sebastian Toyos
@@ -456,7 +456,8 @@ def loose(cc, folder):
 		r = subprocess.run([str(exe), *(["control"] if control else [])], capture_output=True, text=True)
 		ok = r.returncode == (1 if control else 0)
 		lines = r.stdout.splitlines()
-		print("%s %s: %s" % ("ok" if ok else "FAIL", "loose control" if control else "loose", lines[-1] if lines else r.returncode))
+		print("%s %s: %s" % ("ok" if ok else "FAIL", "loose control" if control else "loose",
+			"; ".join(l for l in lines if l.startswith(("loose:", "points:"))) or r.returncode))
 		if not ok and not control:
 			print(r.stdout)
 		failed += not ok
