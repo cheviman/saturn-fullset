@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Janus's headers compiled as C++ by the SDK's own build: janus.h and gamemath.h (#1065), then every
 #               public header alone in C++14 and C++17 (#1151). Nothing is linked or run: compiling is the check
-# Version:      0.2.0
+# Version:      0.3.0
 # Created:      26-12-2026
-# Modified:     29-12-2026 (0.2.0: each public header alone, and the float.h and <math.h> orders, #1151;
+# Modified:     29-12-2026 (0.3.0: button_art.h, #1191);
+#               29-12-2026 (0.2.0: each public header alone, and the float.h and <math.h> orders, #1151;
 #               -std after saturn_target_compile's -std=c++17, which was winning over CXX_STANDARD 20, #1151)
 # Author:       Sebastian Toyos
 
@@ -66,8 +67,14 @@ foreach(_header IN ITEMS gamemath mic3d)
 	endforeach()
 endforeach()
 
+# The art's header, which isn't staged: saturn_add_button_art adds its folder to the program's (#1191).
+set(_source "${CMAKE_CURRENT_BINARY_DIR}/button_art.cpp")
+file(CONFIGURE OUTPUT "${_source}" CONTENT "#include <button_art.h>\n" NEWLINE_STYLE UNIX)
+list(APPEND _sources "${_source}")
+
 foreach(_standard IN ITEMS 14 17)
 	_headers_cxx_library(headers_cxx${_standard}_each ${_standard} ${_sources})
+	target_include_directories(headers_cxx${_standard}_each PRIVATE "${SATURN_BUTTON_ART_DIR}")
 	_headers_cxx_library(headers_cxx${_standard}_net ${_standard} ${_net_sources})
 	target_include_directories(headers_cxx${_standard}_net BEFORE PRIVATE "${SATURN_JANUS_STAGE}/include/net")
 	# The macros, which show a fault only where they are written (#1151).

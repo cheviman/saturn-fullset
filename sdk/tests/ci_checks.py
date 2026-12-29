@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.10.6
+Version:      0.11.0
 Created:      13-12-2026
-Modified:     28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
+Modified:     29-12-2026 (0.11.0: the buttons' art and its sample, #1191);
+              28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
               0.10.5: cpu_sync_mutex.py, #1121);
               28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
               28-12-2026 (0.10.3: cd_first_read.py, cpu_dual_restart.py, dbgio_blank.py and program_file.py with its
@@ -91,6 +92,16 @@ NO_INSTALL = ("needs a Janus installed for this machine: give its folder with --
 # The workflow passes its own with --not-run: the emulator's case files it can't make this way.
 NOT_IN_CI = []
 
+# The buttons' art is drawn again only where Pillow is (#1191). It is imported and not looked for: the one of a Python with
+# threads is found by the same version without them, which can't load it.
+try:
+	import PIL.Image  # noqa: F401
+	HAS_PILLOW = True
+except ImportError:
+	HAS_PILLOW = False
+if not HAS_PILLOW:
+	NOT_IN_CI.append(("button_art --check (#1191)", "needs Pillow (python -m pip install pillow)"))
+
 # #256's known failure, judged by its FAIL line as the round joins do.
 SGL_MATH_KNOWN = {"slInversMatrix", "slLookAt#3", "slLookAt#4", "slInversMatrix#1", "slInversMatrix#2",
 	"slInversMatrix#4", "slInversMatrix#5"}
@@ -169,6 +180,7 @@ FRAMES = [
 	("fiber", "fiber/expected.json", []),
 	("fade", "fade/expected.json", []),
 	("menu", "menu/expected.json", ["--input", "sdk/samples/menu/input.json"]),
+	("buttons", "buttons/check/held.json", ["--input", "sdk/samples/buttons/input-held.json"]),
 	("wheel_force", "wheel_force/expected.json", ["--input", "sdk/samples/wheel_force/input.json"]),
 	("ember_tide", "ember_tide/check/expected.json", []),
 	("demo3d", "demo3d/check/expected.json", []),
@@ -248,6 +260,9 @@ def checks(args):
 		# #40: what a program of the last release would no longer find is named in CHANGELOG.md; its control: one change
 		# of each kind. It reads the release's tag (sdk.yml fetches the tags).
 		Check("assets_cc0", [PY, "sdk/tests/assets_cc0.py"]),
+		*([Check("button_art --check (#1191)", [PY, "sdk/art/buttons/make_buttons.py", "--check"]),
+			Check("button_art --control", [PY, "sdk/art/buttons/make_buttons.py", "--check", "--control"],
+				judge=lambda code, out: code == 1 and "85 files, 1 differ" in out)] if HAS_PILLOW else []),
 		# #1098: an MSYS or Cygwin CMake is refused by the toolchain file, by its name; skipped, and said, where there is none.
 		Check("host_cmake (#1098)", [PY, "sdk/tests/host_cmake.py"]),
 		Check("host_cmake --control (#1098)", [PY, "sdk/tests/host_cmake.py", "--control"]),
@@ -518,7 +533,8 @@ def main():
 	for check in all_checks:
 		if check.not_run(args) is not None:
 			print(f"NOT RUN {check.name}: {check.not_run(args)}", flush=True)
-	for name, reason in NOT_IN_CI:
+	# The ctest control counts what doesn't run: only the whole list has these.
+	for name, reason in NOT_IN_CI if args.ctest_root == CTEST_ROOTS else []:
 		print(f"NOT RUN {name}: {reason}", flush=True)
 		not_run.append((name, reason))
 	for entry in args.not_run:

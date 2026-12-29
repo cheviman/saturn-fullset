@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
 Name:         assets_cc0.py
-Description:  Checks that every asset file tracked under sdk/samples/ and sdk/tests/ is listed in the asset list
+Description:  Checks that every asset file tracked under sdk/samples/, sdk/tests/ and sdk/art/ is listed in the asset list
               with the licence CC0-1.0, that every listed file exists, and that the CC0 legal text is in the
               repository (issue #42): the examples' assets are free (CC0), so anyone can copy an example into
               their game.
-Version:      0.1.6
+Version:      0.2.0
 Created:      25-11-2026
 Modified:     25-11-2026, 13-12-2026 (0.1.1: compare_builds.txt, a disc list, is not an asset, #743),
               14-12-2026 (0.1.2: font files are assets too: .bdf, .ttf, .otf, #751), 22-12-2026 (0.1.3: math_sh2.txt),
               24-12-2026 (0.1.4: the files of Tiled, LDtk and Aseprite, #691; trackers' modules, #707),
-              26-12-2026 (0.1.5: COLLADA models, #1047), 27-12-2026 (0.1.6: player_files.txt, #1099)
+              26-12-2026 (0.1.5: COLLADA models, #1047), 27-12-2026 (0.1.6: player_files.txt, #1099),
+              29-12-2026 (0.2.0: sdk/art, .svg, and a row for a whole folder, #1191)
 Author:       Sebastian Toyos
 
 Why it is built this way (issue #42): the list is the record of where each asset came from and under which
@@ -27,7 +28,7 @@ from pathlib import Path
 
 # The extensions that make a tracked file an asset, and the names among them that are build files or test inputs
 # (compare_builds.py's disc list, #743; host.py's record of the SH-2's lines, #27; a disc maker's list, #1099), not assets.
-ASSET_EXTENSIONS = (".png", ".wav", ".obj", ".dae", ".mtl", ".po", ".txt", ".tga", ".bmp", ".pcm", ".raw", ".mid", ".sf2",
+ASSET_EXTENSIONS = (".png", ".wav", ".obj", ".dae", ".mtl", ".po", ".txt", ".tga", ".bmp", ".svg", ".pcm", ".raw", ".mid", ".sf2",
 	".bdf", ".ttf", ".otf", ".tmj", ".tsj", ".tmx", ".tsx", ".ldtk",
 	".ldtkl", ".ase", ".aseprite", ".mod", ".xm", ".s3m", ".it")
 NOT_ASSETS = ("CMakeLists.txt", "compare_builds.txt", "math_sh2.txt", "player_files.txt")
@@ -44,7 +45,7 @@ def parse_args():
 def get_tracked_assets(root):
 	# git prints paths with / on every platform; -z splits on NUL to handle any name.
 	result = subprocess.run(
-		["git", "-C", str(root), "ls-files", "-z", "--", "sdk/samples", "sdk/tests"],
+		["git", "-C", str(root), "ls-files", "-z", "--", "sdk/samples", "sdk/tests", "sdk/art"],
 		capture_output=True,
 		check=True
 	)
@@ -136,11 +137,13 @@ def main():
 
 	problems = []
 
-	unlisted = sorted(tracked_set - listed_set)
+	# A row whose path ends in / is every asset in that folder, and it is missing when there is none.
+	folders = {p for p in listed_set if p.endswith("/")}
+	unlisted = sorted(p for p in tracked_set - listed_set if not any(p.startswith(f) for f in folders))
 	for p in unlisted:
 		problems.append(f"unlisted: {p}")
 
-	missing = sorted(listed_set - tracked_set)
+	missing = sorted(p for p in listed_set - tracked_set if p not in folders or not any(t.startswith(p) for t in tracked_set))
 	for p in missing:
 		problems.append(f"missing: {p}")
 

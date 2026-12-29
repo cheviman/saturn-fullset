@@ -2,10 +2,12 @@
 # Description:  saturn_add_asset(): a source asset the build converts into the program with satasset, for a Saturn
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
-#               saturn_add_model_cost(): a disc that measures a model (#1048)
-# Version:      0.15.0
+#               saturn_add_model_cost(): a disc that measures a model (#1048);
+#               saturn_add_button_art(): the Saturn's buttons as pictures (#1191)
+# Version:      0.16.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     27-12-2026 (0.15.0: several pictures into one tile set, MAPS, #1077);
+# Modified:     29-12-2026 (0.16.0: the Saturn's buttons, saturn_add_button_art, #1191);
+#               27-12-2026 (0.15.0: several pictures into one tile set, MAPS, #1077);
 #               27-12-2026 (0.14.0: RELOAD, and what janus reload reads of each asset, #28);
 #               27-12-2026 (0.13.0: a mesh converted again when its decisions appear, #1049);
 #               27-12-2026 (0.12.0: a mesh's costs in <symbol>.costs.json and its budget, MAX_FACES and MAX_MS, #1050);
@@ -556,4 +558,43 @@ function(saturn_add_model_cost name source)
 		LIBRARIES mic3d meter
 	)
 	saturn_add_asset(${name} "${source}" FORMAT mesh NAME model ${ARGN})
+endfunction()
+
+# The Saturn's buttons as art (#1191); saturn.cmake's header says how it is used. The sheets and button_art.h are beside
+# cmake/ in the repository and in an installed Janus.
+set(SATURN_BUTTON_ART_DIR "${CMAKE_CURRENT_LIST_DIR}/../art/buttons")
+function(saturn_add_button_art name)
+	cmake_parse_arguments(PARSE_ARGV 1 arg "PAD" "SIZE" "STYLES")
+	if(arg_UNPARSED_ARGUMENTS)
+		message(FATAL_ERROR "saturn_add_button_art(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
+	endif()
+	if(NOT arg_STYLES AND NOT arg_PAD)
+		message(FATAL_ERROR "saturn_add_button_art(${name}): STYLES fill, outline or both, PAD, or the two")
+	endif()
+	if(NOT DEFINED arg_SIZE)
+		set(arg_SIZE 16)
+	endif()
+	if(NOT arg_SIZE MATCHES "^(16|24|32)$")
+		message(FATAL_ERROR "saturn_add_button_art(${name}): SIZE is 16, 24 or 32, not ${arg_SIZE}; "
+			"art/buttons/make_buttons.py --size draws the sheets at another one, for saturn_add_asset")
+	endif()
+	math(EXPR _wide "2 * ${arg_SIZE}")
+	foreach(_style IN LISTS arg_STYLES)
+		if(NOT _style MATCHES "^(fill|outline)$")
+			message(FATAL_ERROR "saturn_add_button_art(${name}): STYLES '${_style}' isn't fill or outline")
+		endif()
+		saturn_add_asset(${name} "${SATURN_BUTTON_ART_DIR}/${_style}_${arg_SIZE}.png" FORMAT sprite4
+			FRAME ${arg_SIZE}x${arg_SIZE} NAME button_art_${_style})
+		saturn_add_asset(${name} "${SATURN_BUTTON_ART_DIR}/${_style}_start_${arg_SIZE}.png" FORMAT sprite4
+			FRAME ${_wide}x${arg_SIZE} NAME button_art_${_style}_start)
+	endforeach()
+	# The frames' sizes are make_buttons.py's PAD and PIECES.
+	if(arg_PAD)
+		saturn_add_asset(${name} "${SATURN_BUTTON_ART_DIR}/pad.png" FORMAT sprite4 FRAME 280x184 NAME button_art_pad)
+		saturn_add_asset(${name} "${SATURN_BUTTON_ART_DIR}/pad_keys.png" FORMAT sprite4 FRAME 32x24
+			NAME button_art_pad_keys)
+		saturn_add_asset(${name} "${SATURN_BUTTON_ART_DIR}/pad_shoulders.png" FORMAT sprite4 FRAME 80x40
+			NAME button_art_pad_shoulders)
+	endif()
+	target_include_directories(${name} PRIVATE "${SATURN_BUTTON_ART_DIR}")
 endfunction()

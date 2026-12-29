@@ -81,6 +81,7 @@ whether a console has shown it.
 | [`menu`](../samples/menu/README.md) | a menu of three entries, and what each does |
 | [`asset`](../samples/asset/README.md) | a picture of yours, from a PNG |
 | [`input`](../samples/input/README.md) | every pad, mouse, gun and keyboard, on both ports and a multitap |
+| [`buttons`](../samples/buttons/README.md) | the Saturn's buttons as pictures: a pad that lights what is held |
 | [`timing`](../samples/timing/README.md) | whether the console is a 50 or a 60 Hz one, asked and measured |
 | [`fiber`](../samples/fiber/README.md) | functions that stop in the middle and go on later |
 | **2D** | |
