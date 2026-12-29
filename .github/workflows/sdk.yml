@@ -5,24 +5,28 @@
 #               then sdk/tests/ci_checks.py, which names each check it doesn't run and why and runs sdk/tests'
 #               ctest projects for the PC beside the rest (#979). The two platforms'
 #               A.BIN hashes are compared last: the same sources must give the same programs on both.
-# Version:      0.3.1
+#               Beside them, the model editor (satmodel) built and tested on Linux x64, macOS arm64 and Windows x64
+#               (#1082).
+# Version:      0.4.0
 # Created:      13-12-2026
-# Modified:     23-12-2026 (0.3.1: ci_checks.py runs the ctest projects, #979)
+# Modified:     29-12-2026 (0.4.0: the model-editor job, and windows-x64 among the platforms, for it alone, #1082)
+#               23-12-2026 (0.3.1: ci_checks.py runs the ctest projects, #979)
 #               21-12-2026 (0.3.0: the releases' tags fetched, for #40's check in ci_checks.py)
 #               13-12-2026 (0.2.0: Doxygen and doxygen-awesome-css for #44's check in ci_checks.py; 0.1.1: build.py's
 #               command line joined with the package's: --target and --host)
 # Author:       Sebastian Toyos
 #
 # When it runs: by hand (Actions > SDK checks > Run workflow, or gh workflow run sdk.yml --ref <branch>
-# [-f platforms=linux-x64|macos-arm64]). Not on every push: the repository is private, so every minute is the
-# account's (2000 a month on the free plan) and macOS counts ten times; three pushes a day would spend the month in
-# days. Once the repository is public (#661) standard runners are free and this goes to every push.
+# [-f platforms=linux-x64|macos-arm64|windows-x64]; windows-x64 is the model editor's job alone). Not on every push:
+# the repository is private, so every minute is the account's (2000 a month on the free plan) and macOS counts ten
+# times; three pushes a day would spend the month in days. Once the repository is public (#661) standard runners are
+# free and this goes to every push.
 #
 # Never uploaded, in any form (repository, artifact, cache): BIOS files and commercial games. The checks that boot a
 # disc on the native need a BIOS, so they don't run here; ci_checks.py lists each one as not run, with the reason.
 # How to run them on macOS anyway (by hand on the Intel Mac, a self-hosted runner, our boot ROM #297): #722.
-# Windows x64 isn't a job yet: its toolchain is a Canadian build made on Linux with steps of its own after ct-ng
-# (sdk/toolchain/README.md, "Windows"), #19.
+# The checks have no Windows x64 job yet: its toolchain is a Canadian build made on Linux with steps of its own after
+# ct-ng (sdk/toolchain/README.md, "Windows"), #19. The model editor needs no toolchain, so its job does run there.
 
 name: SDK checks
 
@@ -32,7 +36,7 @@ on:
       platforms:
         description: which platforms
         type: choice
-        options: [all, linux-x64, macos-arm64]
+        options: [all, linux-x64, macos-arm64, windows-x64]
         default: all
 
 # One run per branch at a time, a newer one waiting: a cancelled run would lose a toolchain build of up to two hours.
@@ -43,6 +47,7 @@ concurrency:
 jobs:
   checks:
     name: ${{ matrix.name }}
+    if: inputs.platforms != 'windows-x64'
     # Each platform's runner, toolchain configuration and host C compiler for the --cc forms (Apple's gcc is clang).
     runs-on: ${{ fromJSON('{"linux-x64":"ubuntu-24.04","macos-arm64":"macos-15"}')[matrix.name] }}
     timeout-minutes: 300
@@ -209,6 +214,94 @@ jobs:
           name: ci-logs-${{ matrix.name }}
           path: build/ci-logs
           if-no-files-found: ignore
+
+  # satmodel, the model editor (#1049): built only with SATURN_MODEL_EDITOR, since it needs SDL 3. A job of its own:
+  # it needs no sh2eb-elf toolchain, so it runs on Windows too, and beside the checks instead of after them.
+  # Nothing here opens a window: satmodel_test.py's windowed parts use --shot, which draws the window with SDL's
+  # software renderer to memory without initialising SDL's video, so it needs no display and no dummy driver.
+  # //? The minutes this job takes on each runner: to be written here from its first run.
+  model-editor:
+    name: model editor ${{ matrix.name }}
+    runs-on: ${{ fromJSON('{"linux-x64":"ubuntu-24.04","macos-arm64":"macos-15","windows-x64":"windows-2022"}')[matrix.name] }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.platforms != 'all' && format('["{0}"]', inputs.platforms) || '["linux-x64","macos-arm64","windows-x64"]') }}
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      PYTHONDONTWRITEBYTECODE: 1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      # The emulator (its VDP1 draws the editor's picture) with its libchdr, and Dear ImGui, at the commits emu pins.
+      - name: Submodules
+        run: |
+          git submodule update --init --depth 1 emu
+          git -C emu submodule update --init --depth 1 third_party/libchdr third_party/imgui
+
+      # SDL 3 is the emulator's submodule too (tools/model/CMakeLists.txt builds it in). Its source is cached under the
+      # commit emu pins, so a new pin fetches it again.
+      - name: SDL 3's commit
+        id: sdl
+        run: echo "commit=$(git -C emu rev-parse HEAD:third_party/SDL)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore SDL 3's source
+        id: sdl-source
+        uses: actions/cache/restore@v5
+        with:
+          path: emu/third_party/SDL
+          key: sdl-source-${{ matrix.name }}-${{ steps.sdl.outputs.commit }}
+
+      - name: Fetch SDL 3's source
+        if: steps.sdl-source.outputs.cache-hit != 'true'
+        # Without the submodule's .git, which points into a folder the runner that restores it doesn't have.
+        run: |
+          git -C emu submodule update --init --depth 1 third_party/SDL
+          rm -rf emu/third_party/SDL/.git
+
+      - name: Save SDL 3's source
+        if: steps.sdl-source.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: emu/third_party/SDL
+          key: ${{ steps.sdl-source.outputs.cache-primary-key }}
+
+      # The headers SDL 3 builds its X11 and Wayland video from (emu/third_party/SDL/docs/README-linux.md): package.yml's
+      # list without the audio and input devices', which satmodel builds SDL without.
+      - name: SDL 3's build headers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # CL: MSVC compiles a project's files one at a time unless told, and SDL is one project.
+      - name: satmodel and satasset
+        env:
+          CL: ${{ runner.os == 'Windows' && '-MP' || '' }}
+        run: |
+          cmake -S tools -B build/editor -DSATURN_MODEL_EDITOR=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/editor --config Release --target satmodel satasset
+
+      - name: Decisions' test
+        env:
+          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: python -u tools/tests/mesh_decisions_test.py "build/editor/satasset$EXE"
+
+      - name: Model editor's test
+        env:
+          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: python -u tools/tests/satmodel_test.py "build/editor/satmodel$EXE" "build/editor/satasset$EXE"
 
   same-programs:
     name: same A.BIN on both
