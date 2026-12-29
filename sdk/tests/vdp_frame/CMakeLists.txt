@@ -2,9 +2,9 @@
 # Description:  Janus's vdp_frame (#582): the disc main.c makes and its controls, each a copy of vdp_frame.c with one
 #               option broken, linked in its place; sdk/tests/vdp_frame.py configures this project, builds the discs and
 #               runs them.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      09-12-2026
-# Modified:     25-12-2026 (0.2.0: the control shown, #1041)
+# Modified:     29-12-2026 (0.2.1: the control list's text, #550), 25-12-2026 (0.2.0: the control shown, #1041)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -74,7 +74,7 @@ set(_ist_from "if (frame->after_ist_write) {")
 set(_ist_to "if (false && frame->after_ist_write) { /* ist */")
 set(_fbcr_from "    if (frame->fbcr_write) {\n")
 set(_fbcr_to "    if (frame->fbcr_write) {\n        for (volatile uint32_t k = 0; k < 1000; k++) { } /* fbcr */\n")
-set(_list_from "    if (frame->list_due) {\n")
+set(_list_from "    if (frame->list_due && (!counted_out || (frame->count <= 0))) {\n")
 set(_list_to "    if (true) { /* list */\n")
 
 file(READ "${_frame_source}" _frame)

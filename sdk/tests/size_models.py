@@ -3,9 +3,9 @@
 Name:         size_models.py
 Description:  satsym size's memories for a model (#1200): a mesh of bones and three meshes (flat, lit by a lamp, with a picture of 256 colours), each linked and as a file for the disc, have in VDP1 VRAM and in
               color RAM the bytes satasset's header gives their arrays, and a budget one byte under fails.
-Version:      0.1.0
+Version:      0.1.1
 Created:      29-12-2026
-Modified:     29-12-2026
+Modified:     29-12-2026 (0.1.1: the compiler where doc_examples.py finds it)
 Author:       Sebastian Toyos
 
 Why no Janus: what is tested is the tool. A linked asset is an object of the SH-2's compiler with a symbol of each
@@ -13,7 +13,8 @@ array's name and size, which is all satsym reads of one; size_report.py measures
 
     py sdk/tests/size_models.py <satasset> <satsym> [--cc sh2eb-elf-gcc] [--keep DIR]
 
-The compiler is the one of SATURN_TOOLCHAIN when it is set. A satsym from before #1200 fails it.
+The compiler is the one of SATURN_TOOLCHAIN when it is set, then ~/.local/x-tools/sh2eb-elf's, then PATH's.
+A satsym from before #1200 fails it.
 """
 
 import argparse
@@ -68,8 +69,8 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("satasset")
 	parser.add_argument("satsym")
-	toolchain = os.environ.get("SATURN_TOOLCHAIN")
-	parser.add_argument("--cc", default=str(Path(toolchain) / "bin" / "sh2eb-elf-gcc") if toolchain else "sh2eb-elf-gcc")
+	toolchain = Path(os.environ.get("SATURN_TOOLCHAIN") or Path.home() / ".local" / "x-tools" / "sh2eb-elf")
+	parser.add_argument("--cc", default=str(toolchain / "bin" / "sh2eb-elf-gcc") if toolchain.is_dir() else "sh2eb-elf-gcc")
 	parser.add_argument("--keep", help="leave what is made in this folder")
 	args = parser.parse_args()
 	satasset, satsym = Path(args.satasset).resolve(), Path(args.satsym).resolve()

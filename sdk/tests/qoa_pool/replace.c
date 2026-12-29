@@ -7,9 +7,10 @@
  *                  key off too many (#1194). What the calls return and how long they take goes out on the master's SCI, and the sound is
  *                  sdk/tests/qoa_pool.py's to read. The discs decode on the master or by the slave's jobs, with the pool
  *                  in 16 or 8 bits, and with the beginnings left to jobs.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.2.0: two channels that lose a slot, #1194);
+ *    Modified:     29-12-2026 (0.2.1: the beginnings only in the disc that gives them to the pool);
+ *                  29-12-2026 (0.2.0: two channels that lose a slot, #1194);
  *                  29-12-2026
  *    Author:       Sebastian Toyos
  *
@@ -65,7 +66,9 @@ typedef int16_t sample_t;
 #define GAP_FRAMES		16
 
 CODEC_QOA_POOL_DEFINE(_pool, POOL_SAMPLES, SOUNDS, SLICES, QOA_POOL_CPUS);
+#if QOA_POOL_BEGINS
 static codec_qoa_pool_begin_t _begins[BEGINS] __aligned(16);
+#endif
 
 static sample_t _raw[RAW_SAMPLES] __aligned(4);
 static const codec_qoa_pool_samples_t _sound_raw = CODEC_QOA_POOL_SAMPLES(_raw, NULL, RAW_SAMPLES, QOA_POOL_PCM8B);
