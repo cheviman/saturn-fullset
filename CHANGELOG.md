@@ -908,6 +908,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **A background read that never got a sector** (#1207): in a program whose idle starts less than a take before the V blank,
+  `cd_read` left the read waiting for good, and every read behind it. It now gets its sector as any other that starves.
 - **libmic3d: a textured face with two or three of its corners before the near plane, or past a side, keeps its character's
   corners in their places** (#1134, #1193). With A and B past it, the character came out turned a quarter; with C or D
   alone left, the triangle had it out of place.

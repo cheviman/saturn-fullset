@@ -18668,6 +18668,12 @@ word for word at no more cycles.
   alt a field, 79 for 78.
 - `//?` The console's answer to a play past the lead-out, and a SAROO's lead-out, aren't measured.
 
+### A sector that waits for a V blank starves too (#1207, 29-12-2026)
+
+- The starving rule of #940 saw the reads that wait for a window and not those that wait for the V blank to go by, where a
+  program idle less than a take before it leaves its read at every update. `cd_read_blank`, idle 300 us before the V blank
+  and reading into sound RAM: 0 bytes after 300 frames before, both reads whole in 59 after, a sector every 60 ms.
+
 ### Of libjanus only gamemath may be in an overlay too (#1172, 29-12-2026)
 
 - What may be in two places has no state. The interrupt vectors, `cpu_divu_ovfi_set()`, the allocator and the sync are the
