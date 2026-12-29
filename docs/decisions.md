@@ -18455,3 +18455,26 @@ A Gouraud table adds the same to any colour, so the depth cue can't be a fog tha
 - **The link needs `-B` as well as `-L`** for the folder: with `-L` alone gcc took `libjanus.a` from the stage's `-B`
   folder (measured 29-12-2026, GCC 14.3, a program linked against the installed Janus of round n32). The same link showed
   `-D__ASSERT_QUIET` with `assert_quiet.sx` leaving the program's assert text out.
+### Models of bones are a module beside libmic3d's list, not a mode of it (#1162, 29-12-2026)
+
+`mic3d/bones.h` is the engine of a port of Sebas's, moved here with neutral names. It had to give that port the same commands
+word for word at no more cycles.
+
+- **It doesn't use the shared lists.** `render_meshes_xform` (#1125) has the master copy the slave's commands into the pool,
+  and `render_meshes_post` (#1140) gives them all to the slave; a scene's stay where each CPU wrote them, and the VDP1's
+  links are their order. `render_two_lists_set` (#1142) turns libmic3d's own list, which a scene doesn't touch. What is
+  used is `render_cmdts_insert` (#1145): a model alone is a run.
+- **The memory is the program's**, by `BONES_ROOM_SIZE()` and its two sisters, and nothing is allocated or static.
+- **The screen's half size is in the camera**, where the port had it fixed. The loop over the faces reads it from its
+  structure, and the scene is still no slower.
+- **The items are taken under Peterson's lock**, by cache-through words: `cpu/job.h` doesn't rely on TAS.B between the two
+  CPUs, and neither does this.
+- **What draws a model alone isn't inlined in its caller.** The linker's optimizer put it there, and the caller's
+  variables took the loops' registers: 198,300 cycles against 204,200 for a linked figure of 456 faces.
+- **Measured on the native** (chevoz) with one program and the two engines, `sdk/tests/mic3d_bones`'s figure (456 faces): a
+  row 206,384 cycles against the port's 217,656, linked 198,296 against 201,264, a scene of 1,432 faces 579,552 against
+  581,360 with one CPU and 380,456 against 382,872 with both. The ground alone, 64 faces, is a tie within the spread that
+  moving the program in memory makes (81,080 to 81,528 against 81,200 to 81,528). `//?` A console's aren't measured.
+- **A face's visible side is counterclockwise**, so a character is seen turned over unless its corners or its dots count on
+  it. It is the port's data's order, kept because its commands have to be the same.
+- `//?` With more commands than there is room for, a scene leaves out each worker's last ones, however near they are.

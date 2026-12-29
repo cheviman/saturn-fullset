@@ -168,6 +168,51 @@ An entry is a still model (`mesh`), a frame of an animated one (`frames`, `frame
 in), or either of them drawn from its fixed lists (`fixed`). It gives the commands its own call gives, and several
 entries may share their `vectors`. Between the post and the wait the program calls nothing of libmic3d, and doesn't
 touch the `vectors`.
+## A model of bones
+
+A model animated by its points (`mesh_frames_t`) keeps every point of every frame. One of bones (`mic3d/bones.h`) keeps
+its points once, each on one bone, and twelve numbers a bone and frame, so a figure with many animations fits, and a frame
+can be a blend of two. It is lit in the shades of its palettes, which take no Gouraud table. It has a camera of its own
+and needs no `mic3d_init`: it writes its commands in your memory, and `render_cmdts_insert` puts them among libmic3d's
+meshes, all at one depth.
+
+```c
+#include <mic3d.h>
+#include <mic3d/bones.h>
+
+#define BONES 20
+#define POINTS 312
+#define FACES 442
+
+extern const bones_mesh_t runner; // your program's: satasset doesn't write one yet (#1173)
+
+static uint32_t room[BONES_ROOM_SIZE(BONES, POINTS, FACES) / sizeof(uint32_t)];
+static vdp1_cmdt_t runner_cmdts[FACES];
+
+void
+runner_draw(int32_t frame) // 20.12: a frame and a half is BONES_ONE + (BONES_ONE / 2)
+{
+	static const int16_t light[4] = { 11 << 8, -500, -700, -600 }; // the middle shade, and where the light comes from
+	static const bones_camera_t camera = {
+		.turn = BONES_TURN_IDENTITY, .centre_x = 160, .centre_y = 112, .focal = 256, .near = 64
+	};
+	const bones_room_t memory = { .memory = room, .size = sizeof(room) };
+	bones_pose_t pose = {
+		.mesh = &runner, .light = light, .z = 400 << 8, .turn = BONES_TURN_IDENTITY,
+		.scale = { BONES_ONE, BONES_ONE, BONES_ONE }, .shapes = BONES_SHAPES_ALL, .code = 0x0010, .darkest = 8
+	};
+
+	bones_pose_frame_set(&pose, 0, frame);
+
+	const uint32_t count = bones_model_build(&memory, runner_cmdts, &camera, &pose, NULL);
+
+	render_cmdts_insert(runner_cmdts, count, FIX16(-20.0));
+}
+```
+
+For several figures that cross each other, or that stand on a ground, `bones_scene_init` makes one order of all their faces,
+with both SH-2s: its example in the header is a whole frame. The scene's commands are your program's to put in VDP1 VRAM,
+not libmic3d's list's.
 
 ## Limits and costs
 
