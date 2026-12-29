@@ -8,10 +8,10 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               loading them in the background while it counts its frames (#908), and a program and its overlays in C++,
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
-              (#1155).
-Version:      0.6.0
+              (#1155). And overlays of C or C++ and assembly (#1167).
+Version:      0.7.0
 Created:      21-12-2026
-Modified:     29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -63,6 +63,9 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   each overlay's section; on the native each copy must hold its own texture table and the resident code's must stay.
   The control is overlay_lib_shared, the overlays with no LIBRARIES: the checks of copies must fail. And the resident
   program of overlay_lib_alone (mic3d in the overlays alone) must end below overlay_lib_program's (in the program alone).
+- overlay_mixed (#1167): MIXA (C and assembly), MIXB (C++ and assembly) and MIXL (C and assembly, with liblayer2d of
+  its own). It must build, its files checked as overlay's; on the native, each gives what its assembly's table and count
+  and its C or C++ count make, and MIXA loaded again starts both counts again.
 
     py sdk/tests/overlay.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
         [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -95,6 +98,7 @@ DISCS = {
 	"overlay": ("lwram", 0x8000, OVERLAYS),
 	"overlay_high": ("hwram", 0x8000, OVERLAYS),
 	"overlay_background": ("lwram", 0x18000, OVERLAYS + (("DELTA", 3),)),
+	"overlay_mixed": ("lwram", 0x8000, (("MIXA", 0), ("MIXB", 1), ("MIXL", 2))),
 }
 # overlay_file.h: the magic, the version, the header's size, and the offsets of the index, the size and the build id.
 OVL_MAGIC = b"JOVL"
@@ -154,6 +158,9 @@ LIB_USED = ("_mic3d_init", "_tlist_set", "_render_mesh_xform", "_render_end")
 LIB_UNUSED = ("_model_draw", "_model_points_place", "_texture_set_")
 # What the resident program must be smaller by with libmic3d in the overlays alone, at least: it is some 40 KB (#1155).
 LIB_RESIDENT_SAVED = 0x6000
+# overlay_mixed's (#1167).
+MIXED_CHECKS = ("a_1", "a_2", "b_1", "l_1", "l_layer2d", "a_again")
+MIXED_LOADS = [("MIXA", 0), ("MIXB", 0), ("MIXL", 0), ("MIXA", 0)]
 # The same copies' names for the linker, what follows them left out (a type the compiler spells its own way).
 CXX_NAMES = ("__Z15cxx_test_inline", "__Z17cxx_test_template", "_cxx_test_variable", "__ZN15cxx_test_member",
 	"__ZTV15cxx_test_objectILm1E", "__Z14cxx_test_where")
@@ -491,7 +498,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
 				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
 				"overlay_regions_disc", "overlay_one_region_disc", "overlay_cross_regions_bin", "overlay_lib_disc",
-				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin"]):
+				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin", "overlay_mixed_disc"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
@@ -522,7 +529,8 @@ def main():
 		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS, FRAMES),
 			("overlay_high", out / "overlay_high.cue", LOADS, CHECKS, FRAMES),
 			("overlay_background", out / "overlay_background.cue", BACKGROUND_LOADS, BACKGROUND_CHECKS, BACKGROUND_FRAMES),
-			("overlay_cxx", out / "overlay_cxx.cue", CXX_LOADS, CXX_CHECKS, FRAMES)]
+			("overlay_cxx", out / "overlay_cxx.cue", CXX_LOADS, CXX_CHECKS, FRAMES),
+			("overlay_mixed", out / "overlay_mixed.cue", MIXED_LOADS, MIXED_CHECKS, FRAMES)]
 		for n, want_checks, frames in (("overlay", DAMAGED_CHECKS, FRAMES),
 				("overlay_background", BACKGROUND_DAMAGED_CHECKS, BACKGROUND_FRAMES)):
 			if damage(out, base, n):
