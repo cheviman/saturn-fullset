@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.7.1
+ *    Version:      0.8.0
  *    Created:      10-12-2026
- *    Modified:     28-12-2026 (0.7.1: stats.blank counts no sector whose command hasn't gone out, #982);
+ *    Modified:     29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE, #1179);
+ *                  28-12-2026 (0.7.1: stats.blank counts no sector whose command hasn't gone out, #982);
  *                  28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer: colour RAM written in words,
  *                  the VDP memories' takes counted apart, the frame buffer refused, #1120);
  *                  25-12-2026 (0.6.3: a compare's least time by the FRT's divisor, #1055);
@@ -193,6 +194,10 @@
 #define STEP_NOW		0
 #define STEP_PARK		UINT32_MAX
 
+// The lead-out's longword in the TOC, its last (cd-block.h, CD_BLOCK_TOC_ENTRIES), and a longword's frame address.
+#define TOC_LEAD_OUT		(CD_BLOCK_TOC_ENTRIES - 1)
+#define TOC_FAD_MASK		0x00FFFFFFUL
+
 typedef enum phase {
 	// Nothing sent: the queue is looked at.
 	PHASE_IDLE,
@@ -225,6 +230,11 @@ typedef enum phase {
 
 static cd_read_config_t _config = CD_READ_CONFIG_DEFAULT;
 static cd_read_stats_t _stats;
+
+// Where the disc ends, the lead-out's frame address (#1179), or 0 where it isn't known; and the disc's mark
+// (__cd_block_disc_mark_any_get()) it was read under. The program's calls alone.
+static uint32_t _lead_out;
+static uint32_t _lead_out_mark;
 
 // The queue, its head the next to begin (the one read is _e.read, out of it), and the reads ended and not yet told.
 static cd_read_t *_queue = NULL;
@@ -1818,6 +1828,36 @@ cd_read_config_set(const cd_read_config_t *config)
 	return CD_READ_OK;
 }
 
+// The lead-out from the drive's TOC, read again only once the disc may be another. Only with the drive free: Get TOC
+// gives its words through the data port, where a queued read's sectors come. A TOC that can't be read, or one with no
+// lead-out past the pregap, leaves it unknown, and no read is refused for it.
+static void
+_lead_out_ask(void)
+{
+	const uint32_t mark = __cd_block_disc_mark_any_get();
+
+	if (mark != 0 && mark == _lead_out_mark) {
+		return;
+	}
+	_lead_out = 0;
+	_lead_out_mark = 0;
+
+	cd_block_toc_t toc;
+
+	if (cd_block_toc_get(&toc) != 0) {
+		// The transfer may have been asked for and its DRDY not come.
+		(void)cd_block_cmd_data_transfer_end();
+		return;
+	}
+
+	const uint32_t entry = toc.entries[TOC_LEAD_OUT];
+
+	if (entry != CD_BLOCK_TOC_ABSENT && (entry & TOC_FAD_MASK) > 150) {
+		_lead_out = entry & TOC_FAD_MASK;
+		_lead_out_mark = mark;
+	}
+}
+
 int32_t
 cd_read_start(cd_read_t *read)
 {
@@ -1842,6 +1882,12 @@ cd_read_start(cd_read_t *read)
 	// What a blocking read had the drive read ahead (#1023) is let go here, where the wait for it holds no interrupt.
 	__cd_block_ahead_end();
 
+	// With reads queued the disc's end is the one the first of them was started with. While a sound plays the drive is
+	// the stream's, and the start is refused below.
+	if (!cd_read_busy() && (cd_block_read_hook_get() == NULL || cd_block_read_hook_get() == _hook)) {
+		_lead_out_ask();
+	}
+
 	const uint8_t mask = cpu_intc_mask_get();
 
 	cpu_intc_mask_set(15);
@@ -1851,6 +1897,15 @@ cd_read_start(cd_read_t *read)
 	if (hook != NULL && hook != _hook) {
 		cpu_intc_mask_set(mask);
 		return CD_READ_ERROR_STREAM;
+	}
+
+	// The drive stops at the lead-out and the sectors past it never come: the engine would ask for them again for ever
+	// (#1179). In 64 bits, for no offset and length to wrap the sum.
+	const uint64_t sectors = ((uint64_t)read->offset + read->length + SECTOR_SIZE - 1) / SECTOR_SIZE;
+
+	if (_lead_out != 0 && read->fad + sectors > _lead_out) {
+		cpu_intc_mask_set(mask);
+		return CD_READ_ERROR_RANGE;
 	}
 
 	if (!cd_read_busy()) {
