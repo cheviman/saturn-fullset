@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.7.0: a called run of several arrays, and in parts at depths of their own, #1181);
+ *    Modified:     29-12-2026 (0.8.0: the frame's list beside the one the VDP1 has, #1182);
+ *                  29-12-2026 (0.7.0: a called run of several arrays, and in parts at depths of their own, #1181);
  *                  29-12-2026 (0.6.0: the program's own command tables at a depth, copied or called, #1180);
  *                  29-12-2026 (0.5.0: draw_list_deinit() gives the list back, #1153);
  *                  29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
@@ -30,6 +31,10 @@
  *        draw_list_submit();
  *        vdp1_sync();
  *        vdp1_sync_wait();
+ *
+ *    The frame's list is at table 0 and on, so a program waits for the VDP1 to end with it before the next submit.
+ *    With draw_list_frames_set() (#1182) each list goes beside the one the VDP1 has, and draw_list_show() takes the
+ *    place of those two calls, so that a frame's list is made while the one before is drawn.
  *
  *    A frame with two windows, a radar in the corner over the playfield:
  *
@@ -1031,9 +1036,89 @@ uint16_t draw_list_count_get(void);
 /// @endcode
 uint16_t draw_list_refused_get(void);
 
+/// The list in two places (#1182). The VDP1 reads the list's tables while it draws, so with the list at table 0 the
+/// program waits for it to end before the next submit, and the CPU's work and the VDP1's of a frame are one after the
+/// other. With a frames' region, draw_list_submit() sends the list, by the SCU's DMA, to a place of the region that
+/// the list shown isn't in, and draws nothing: draw_list_show() makes it the list that is drawn, by writing one word,
+/// table 0's CMDLINK (ST-013-R3 §6.2, p. 78), table 0 being a skip assign to the list. The loop:
+///
+///     draw_list_frames_set(VDP1_VRAM(0x20), 800);   // once: room for two lists of 400 tables
+///
+///     for (;;) {
+///         draw_list_begin(NULL);
+///         // ... adds, while the VDP1 draws the list before ...
+///         draw_list_submit();   // doesn't wait for the VDP1
+///         draw_list_show();     // waits for the list before to be on the screen; this one starts to be drawn
+///     }
+///
+/// The list shown is drawn while the next frame is made, so what it reads besides the list has to be left alone too: a
+/// called run has two places (one place stops the program), a kept run that is written again has two, and the textures
+/// and Gouraud tables of the list shown are not written over until the next draw_list_show(). A kept run written for a
+/// list that was refused is written again over the place the list shown calls.
+///
+/// draw_list_show() makes the calls of vdp1_sync_wait() and vdp1_sync() itself: the program makes neither for its
+/// lists. What the program has to have done before the next draw_list_begin() or submit is draw_list_show(), and no
+/// called run or kept run of two places is written between a submit and its show.
+///
+/// The region holds two frames: with the two lists no longer than it, nothing waits in the submit. A list that doesn't
+/// fit beside the one shown waits for that one to be drawn and on the screen, and then has the region to itself; in the
+/// automatic interval it can't (the VDP1 draws the list shown again every field) and, as one longer than the region,
+/// stops the program, or is refused in DRAW_LIST_MODE_REFUSE: it is not shown, the one before stays, and
+/// draw_list_refused_get() counts it.
+///
+/// ### Frame change modes
+/// The picture is one whole list in each:
+/// - variable interval (vdp1_sync_interval_set() negative; the VDP1's manual change mode, ST-013-R3 §4.2, p. 38): the
+///   list shown is drawn once, from draw_list_show(), and the buffers change when it has ended;
+/// - fixed interval (positive): the same, at the interval's change. A list that takes the VDP1 longer than the interval
+///   is cut there, as with one place;
+/// - automatic interval (0, ST-013-R3 §4.2, p. 38): the VDP1 draws from table 0 at every change. draw_list_show()
+///   returns after the change that starts the new list's drawing, so it takes a field and the CPU's work of a frame is
+///   what is left of the one after. A list longer than a field is cut, as with one place, and two lists always have to
+///   fit in the region together;
+/// - VDP1_SYNC_CHANGE_COMMIT and VDP1_SYNC_CHANGE_TOGETHER (vdp1_sync_change_set()): the buffers change with the
+///   program's VDP2 commit, so vdp2_sync() for the list shown is called before the next draw_list_show(), or
+///   draw_list_submit() of a list that has to wait, which would otherwise never return.
+///
+/// ### Cost
+/// //? Measured on chevoz (tests/draw_list_frames), not on a console. A list of 35 tables that takes the VDP1 most of a
+/// field, made by a CPU that takes half of one, was shown 60 times a second in two places and 30 in one. Its
+/// submit, which only starts the DMA, took 930 SH-2 cycles at most without asserts and 1,060 with them.
+
+/// Gives the frames' region, or takes it back with tables 0: from the next draw_list_begin() on, each list goes to a
+/// place of it that the VDP1 isn't reading. See "The list in two places" above. It waits for the last list to be drawn,
+/// and until the first draw_list_show() nothing is drawn. Call it with no list begun.
+///
+/// @param vram Where the region starts, on 20H bytes and not table 0: VDP1_VRAM(0x20) for the command table region,
+/// 	       which vdp1_vram_partitions_set() then sizes for two lists, or any VRAM nothing else writes.
+/// @param tables Its length in tables of 32 bytes: two of the longest lists, for no submit ever to wait; 0 for the list
+/// 	       at table 0 again.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_frames_set(VDP1_VRAM(0x20), 800);
+/// @endcode
+void draw_list_frames_set(vdp1_vram_t vram, uint16_t tables);
+
+/// Draws the list last submitted (#1182): waits for the list shown before to be drawn and on the screen, writes table
+/// 0's CMDLINK, and starts the drawing and the sync (vdp1_sync_render, vdp1_sync). In the automatic interval it waits
+/// for the change too. With nothing submitted since the last one it does nothing. See "The list in two places" above.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_frames_set(VDP1_VRAM(0x20), 800); // once
+/// draw_list_begin(NULL);
+/// draw_list_submit();
+/// draw_list_show();
+/// @endcode
+void draw_list_show(void);
+
 /// Sorts the last window, closes the list with the end and puts it at table 0, where the VDP1 starts reading
 /// every frame (§5.4, p. 66), with vdp1_sync_cmdt_put and vdp1_sync_render. The program then calls vdp1_sync
 /// and vdp1_sync_wait as it always does.
+///
+/// With a frames' region (draw_list_frames_set) it sends the list to the region instead and neither draws it nor waits
+/// for the VDP1: draw_list_show() follows.
 ///
 /// ### Example
 /// @code{.c}

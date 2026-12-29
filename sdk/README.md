@@ -816,6 +816,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_run_arrays/draw_list_run_arrays.py build/sdk/tests/draw_list_run_arrays --control
    ```
 
+   The frame's list beside the one the VDP1 has (#1182), [`tests/draw_list_frames`](tests/draw_list_frames): a list that
+   takes the VDP1 most of a field, made by a CPU that takes half of one, in the variable and automatic intervals and
+   changing with the VDP2 commit, against a disc that writes it at table 0 and waits: every picture taken while the
+   lists change must be one whole list, the still one the hand-written one's, and the lists must take one field each
+   where the hand-written ones take two. The control sends each list over the one being drawn, and must fail on a
+   picture:
+
+   ```
+   py sdk/tests/draw_list_frames/draw_list_frames.py build/sdk/tests/draw_list_frames
+   py sdk/tests/draw_list_frames/draw_list_frames.py build/sdk/tests/draw_list_frames --control
+   ```
+
    The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
    the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
    few cells, columns on and off, a changed map, and line tables whose fields change

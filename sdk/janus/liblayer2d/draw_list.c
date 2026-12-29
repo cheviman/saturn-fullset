@@ -6,9 +6,10 @@
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144). The program's own command
  *                  tables, copied or called (#1180), a called run of several arrays and in parts (#1181).
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.9.0: a called run of several arrays and in parts, #1181),
+ *    Modified:     29-12-2026 (0.10.0: the frame's list beside the one the VDP1 has, and draw_list_show(), #1182),
+ *                  29-12-2026 (0.9.0: a called run of several arrays and in parts, #1181),
  *                  29-12-2026 (0.8.0: the program's own command tables at a depth, #1180),
  *                  29-12-2026 (0.7.0: draw_list_deinit(), #1153),
  *                  29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
@@ -50,6 +51,9 @@
 // have their upper 6 bits 0, so X is 0..1023; CMDYA and CMDYC their upper 7, so Y is 0..511.
 #define DRAW_LIST_CLIP_X_MAX 1023
 #define DRAW_LIST_CLIP_Y_MAX 511
+
+// CMDCTRL's end bit (ST-013-R3 §6.1, p. 70).
+#define _CTRL_END		0x8000U
 
 // The bits of an address that name its megabyte of the 29-bit space, the SH-2's partition bits (31 to 29) off.
 #define _PHYSICAL_MB_MASK	0x1FF00000UL
@@ -103,6 +107,26 @@ static uint32_t _serial = 1;
 // tables weren't sent: submit stops on one (#1180).
 static uint32_t _opened;
 static uint16_t _runs_owed;
+// The frames' region (#1182, draw_list_frames_set): VDP1 VRAM where each frame's tables go beside the ones of the frame
+// shown, which the VDP1 reads. In tables; size 0 is the list at table 0. The region is filled from both ends by turns:
+// a frame from the bottom, the next one from the top, so what is free beside a frame is in one piece and a frame fits
+// whenever the two are no longer than the region.
+static struct {
+	// The table number of VDP1 VRAM where the region starts, and its length.
+	uint32_t first;
+	uint32_t size;
+	// The tables of the frame shown and of the one being made.
+	uint32_t shown;
+	uint32_t used;
+	// Where the submitted list is, to be shown.
+	uint32_t list;
+	// The serial of the last list sent: a refused one isn't.
+	uint32_t sent;
+	// The end the frame being made grows from.
+	bool top;
+	// A list was submitted and not shown yet.
+	bool pending;
+} _frames;
 // The frame's system clip, which a window's user clip stays inside (§7.2, p. 113).
 static int16_vec2_t _system_clip;
 
@@ -762,6 +786,7 @@ draw_list_begin(const vdp1_env_coords_t *coords)
 		coords = &env_coords;
 	}
 
+	assert(!_frames.pending && "draw_list: the list submitted was not shown");
 	assert((_capacity >= DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT) &&
 	    "draw_list: the command table region cannot hold the preamble and the end");
 
@@ -1433,6 +1458,105 @@ __draw_list_box_add(uint32_t upper_left, uint32_t lower_right, uint16_t color, u
 	return true;
 }
 
+// count tables of the region for the frame being made: the table number they start at, or 0 when there is no room.
+// Beside the frame shown it is taken at once; else the frame shown is waited for, until the VDP1 has drawn it and the
+// buffers have changed (vdp1_sync_wait), after which nothing reads its tables. The automatic interval draws the list
+// again every field (ST-013-R3 §4.2, p. 38), so nothing of the frame shown is ever free there.
+static uint32_t
+_frames_take(uint32_t count)
+{
+	if ((_frames.shown != 0) && ((_frames.used + _frames.shown + count) > _frames.size) &&
+	    (vdp1_sync_interval_get() != 0)) {
+		vdp1_sync_wait();
+		_frames.shown = 0;
+	}
+
+	if ((_frames.used + _frames.shown + count) > _frames.size) {
+		assert((_mode == DRAW_LIST_MODE_REFUSE) && "draw_list: the frame doesn't fit in the frames' region");
+		_refused++;
+
+		return 0;
+	}
+
+	const uint32_t at = _frames.top ? (_frames.first + _frames.size - _frames.used - count) :
+	    (_frames.first + _frames.used);
+
+	_frames.used += count;
+
+	return at;
+}
+
+void
+draw_list_frames_set(vdp1_vram_t vram, uint16_t tables)
+{
+	// The last list sent is read where it is until it is drawn and shown.
+	vdp1_sync_put_wait();
+	vdp1_sync_wait();
+
+	_frames.first = 0;
+	_frames.size = 0;
+	_frames.sent = _serial - 1;
+	_frames.shown = 0;
+	_frames.used = 0;
+	_frames.top = false;
+	_frames.pending = false;
+
+	if (tables == 0) {
+		return;
+	}
+
+	const uint32_t offset = vram - VDP1_VRAM(0);
+
+	// Table 0 is the one that says which list is drawn, and CMDLINK holds addresses on 20H-byte boundaries below
+	// 80000H (ST-013-R3 §6.2, p. 78; §5.4, p. 66).
+	assert((offset >= sizeof(vdp1_cmdt_t)) && ((offset % sizeof(vdp1_cmdt_t)) == 0) &&
+	    "draw_list: the frames' region is table 0 or not on a 20H-byte boundary");
+	assert(((offset < 0x80000) && (((uint32_t)tables * sizeof(vdp1_cmdt_t)) <= (0x80000 - offset))) &&
+	    "draw_list: the frames' region goes beyond 80000H");
+
+	_frames.first = offset / sizeof(vdp1_cmdt_t);
+	_frames.size = tables;
+
+	// Nothing is drawn until the first list is shown: table 0 ends the list.
+	*(volatile uint16_t *)VDP1_VRAM(0) = _CTRL_END;
+}
+
+void
+draw_list_show(void)
+{
+	assert((_frames.size != 0) && "draw_list: draw_list_frames_set first");
+
+	if (!_frames.pending) {
+		return;
+	}
+
+	// The list shown before is drawn and on the screen.
+	vdp1_sync_wait();
+
+	volatile uint16_t * const table = (volatile uint16_t *)VDP1_VRAM(0);
+
+	// CMDLINK is the address / 8, a table's number times 4 (§6.2, p. 78). Written before CMDCTRL: a table that ends
+	// the list or goes on to the next one doesn't read it, so no moment has a jump to a wrong place. From then on the
+	// one word that changes is CMDLINK.
+	table[1] = (uint16_t)(_frames.list << 2);
+	table[0] = VDP1_CMDT_LINK_TYPE_SKIP_ASSIGN;
+
+	// The list is in VDP1 VRAM already: the sync is told of a put, and draws it.
+	vdp1_sync_force_put();
+	vdp1_sync_render();
+	vdp1_sync();
+
+	// The automatic interval starts its drawing at the change: until it, the VDP1 may be on the list before.
+	if (vdp1_sync_interval_get() == 0) {
+		vdp1_sync_wait();
+	}
+
+	_frames.shown = _frames.used;
+	_frames.used = 0;
+	_frames.top = !_frames.top;
+	_frames.pending = false;
+}
+
 void
 draw_list_submit(void)
 {
@@ -1460,8 +1584,23 @@ draw_list_submit(void)
 	assert((tables <= _capacity) &&
 	    "draw_list: the list with the end is longer than the command table region");
 
-	vdp1_sync_cmdt_put(_list.tables, tables, 0);
-	vdp1_sync_render();
+	if (_frames.size == 0) {
+		vdp1_sync_cmdt_put(_list.tables, tables, 0);
+		vdp1_sync_render();
+	} else {
+		const uint32_t at = _frames_take(tables);
+
+		if (at != 0) {
+			// Nothing of the sync is touched, so the list the VDP1 is drawing is neither waited for nor written
+			// over (#1106).
+			vdp1_sync_cmdt_unread_put(_list.tables, tables, (uint16_t)at);
+			_frames.list = at;
+			_frames.sent = _serial;
+			_frames.pending = true;
+		} else {
+			_frames.used = 0;
+		}
+	}
 
 	_serial++;
 	_opened++;
@@ -1537,6 +1676,8 @@ draw_list_kept_begin(draw_list_kept_t *kept)
 {
 	assert(kept != NULL);
 	assert(!kept->writing && "draw_list: a kept run already being written");
+	assert(((kept->places == 1) || !_frames.pending) &&
+	    "draw_list: a kept run written between draw_list_submit and draw_list_show");
 	// The place to write is the one the list before the newest names: free only once the newest is sent.
 	assert(((kept->places == 1) || (kept->named_serial != _serial)) &&
 	    "draw_list: a kept run written again before the list that names it was sent");
@@ -1649,7 +1790,6 @@ draw_list_kept_add(draw_list_kept_t *kept, uint16_t depth)
 
 // CMDCTRL's bits (ST-013-R3 §6.1, p. 70): END, the jump mode (bits 14-12: bit 14 the skip, bits 13-12 next, assign,
 // call, return, p. 72) and the command (bits 3-0, p. 72).
-#define _CTRL_END		0x8000U
 #define _CTRL_JUMP		0x3000U
 #define _CTRL_COMMAND		0x000FU
 
@@ -1853,12 +1993,20 @@ static void
 _run_turn(draw_list_run_t *run)
 {
 	assert(run != NULL);
+	// Its other place is the one the list shown names, until draw_list_show().
+	assert(!_frames.pending && "draw_list: a called run written between draw_list_submit and draw_list_show");
 
 	if (run->serial == _serial) {
 		return;
 	}
 
-	if (run->places == 2) {
+	// The list shown is drawn while this one is made: a run written again every frame needs its two places.
+	assert(((_frames.size == 0) || (run->places == 2)) &&
+	    "draw_list: with a frames' region a called run has two places");
+
+	// What was written for a list that was refused was never shown: written over, so that the list shown keeps the
+	// other place.
+	if ((run->places == 2) && ((_frames.size == 0) || (run->serial <= _frames.sent))) {
 		run->place ^= 1;
 	}
 

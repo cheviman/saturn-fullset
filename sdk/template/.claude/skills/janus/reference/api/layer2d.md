@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.13
+	Version:      0.1.14
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.1.13: called runs of several arrays and in parts, #1181; 0.1.12: draw_list_cmdts_add and the called runs, #1180; 0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.14: draw_list_frames_set and draw_list_show, #1182; 0.1.13: called runs of several arrays and in parts, #1181; 0.1.12: draw_list_cmdts_add and the called runs, #1180; 0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -44,6 +44,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `DRAW_LIST_RUN_PARTS_SIZE(capacity, places, parts)`, `draw_list_run_parts_init(run, vram, capacity, places, parts)` — a run cut in up to `DRAW_LIST_RUN_PARTS_MAX` (4) parts that share its capacity.
 - `draw_list_run_part_add(run, part, depth)` — takes a part's place in the sort, in the window open now.
 - `draw_list_run_part_append(run, part, cmdts, count)` / `draw_list_run_cut_put(run, cmdts, count, cut)` — sends part by part, in their order; one array cut in parts 0 and 1 (`bones_model_build`'s `behind`).
+- `draw_list_frames_set(vram, tables)` — the list in two places: each goes to the region, beside the one the VDP1 has; 0 tables: table 0 again.
+- `draw_list_show()` — after `draw_list_submit()`: waits for the list shown to be on screen and makes this one the drawn one (one word of table 0); replaces `vdp1_sync`/`vdp1_sync_wait`.
 - `draw_list_count_get()` — tables in the list now, preamble included.
 - `draw_list_refused_get()` — refused calls since `draw_list_begin`; far-limit refusals not counted.
 - `draw_list_submit()` — sorts last window, closes with end, puts at table 0 via `vdp1_sync_cmdt_put`.

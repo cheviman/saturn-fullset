@@ -29,6 +29,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   (`draw_list_run_parts_init()`, `draw_list_run_part_add()`, `draw_list_run_part_append()`,
   `draw_list_run_cut_put()`, `DRAW_LIST_RUN_PARTS_SIZE()`, `DRAW_LIST_RUN_PARTS_MAX`). A run of one part sends the
   words it sent before.
+- **liblayer2d: the frame's list made while the one before is drawn** (#1182): with a region of VDP1 VRAM of the
+  program's (`draw_list_frames_set()`), `draw_list_submit()` sends the list beside the one the VDP1 has and waits for
+  nothing, and `draw_list_show()` makes it the drawn one by writing one word, in the variable, fixed and automatic
+  intervals. On the emulator, a list that takes the VDP1 most of a field, with half a field of the CPU's work, is shown
+  60 times a second and 30 at table 0. A program that doesn't ask for it sends what it sent.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update

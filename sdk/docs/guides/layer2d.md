@@ -101,6 +101,32 @@ frame_through(const draw_list_sprite_t *ring, const vdp1_cmdt_t *tables, uint16_
 Several models in one run of parts go part by part with `draw_list_run_part_append`: every array of part 0 first,
 then every array of part 1.
 
+The list is at table 0, where the VDP1 reads it while it draws, so a program waits for the drawing to end before the
+next submit. With `draw_list_frames_set` each list goes beside the one the VDP1 has, and a frame is made while the one
+before is drawn. `draw_list_show` takes the place of `vdp1_sync` and `vdp1_sync_wait`:
+
+```c
+#include <draw_list.h>
+
+#define LIST_TABLES 400
+
+static void
+frames(void)
+{
+	draw_list_frames_set(VDP1_VRAM(0x20), 2 * LIST_TABLES); // once: room for two lists
+
+	for (;;) {
+		draw_list_begin(NULL);
+		// ... adds ...
+		draw_list_submit(); // doesn't wait for the VDP1
+		draw_list_show();   // this list is drawn from here on
+	}
+}
+```
+
+What the list shown reads is not to be written over until the next `draw_list_show`: a called run takes two places, a
+kept run that is written again too, and so do textures and Gouraud tables that change.
+
 A second screen in the same frame, a radar or the other player's half, is a window: `draw_list_window_open` starts
 one, with its own clip and origin, and it is drawn over the ones before.
 
