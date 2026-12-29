@@ -5,9 +5,11 @@
  *                  on small ones, since each mesh pays its own hand-off; here a run of meshes is one job.
  *                  render_meshes_post and render_meshes_wait (#1140): the whole list to the slave, the master out of
  *                  libmic3d until it waits.
- *    Version:      0.2.0
+ *                  An instance can be a frame of an animated model, or be drawn from fixed lists (#1156).
+ *    Version:      0.3.0
  *    Created:      28-12-2026
- *    Modified:     29-12-2026 (0.2.0: render_meshes_post and render_meshes_wait, #1140)
+ *    Modified:     29-12-2026 (0.3.0: animated models and fixed lists in both lists, #1156);
+ *                  29-12-2026 (0.2.0: render_meshes_post and render_meshes_wait, #1140)
  *    Author:       Sebastian Toyos
  *
  *    The master culls the whole run first and deals what is seen, in order, keeping a balance of what each has: a
@@ -27,6 +29,11 @@
  *    the slave owns the library's whole state and runs the master's own path on it, the command tables, the sort and
  *    the pool's Gouraud tables written in place. It purges its whole cache at the job's start and the master its own
  *    at the wait: each reads what the other wrote, and the caches write through (8.4.2, p.219).
+ *
+ *    An instance that isn't a mesh and its matrix alone (#1156) is drawn by the call that takes it (render_frame_xform,
+ *    render_fixed_xform or render_frame_fixed_xform), in its place in the list: by the slave in a posted list, on itself
+ *    alone, and by the master in render_meshes_xform, once the run before it is drawn. So the instances of a list may
+ *    share their vectors' memory: each is drawn whole before the next one's frame is worked out there.
  */
 
 #include <assert.h>
@@ -104,6 +111,8 @@ static depth_value_t _depth_values[BATCH_POINTS_MAX] __aligned(16);
 static rgb1555_t _colors[BATCH_POINTS_MAX] __aligned(16);
 static slave_job_t _mesh_job __aligned(16);
 
+static void _instance_call(const render_mesh_instance_t *instance);
+static void _instances_check(const render_mesh_instance_t *instances, uint32_t count);
 static void _run_draw(void);
 static void _slave_run(void *arg);
 static void _list_draw(const render_mesh_instance_t *instances, uint32_t count);
@@ -116,6 +125,13 @@ _mesh_batched(const mesh_t *mesh)
 	return ((mesh->polygons_count <= BATCH_FACES_MAX) && (mesh->points_count <= BATCH_POINTS_MAX));
 }
 
+// Whether an instance is a mesh and its matrix alone: no frames and no fixed lists, told in one test (#1156).
+static inline bool __always_inline
+_instance_plain(const render_mesh_instance_t *instance)
+{
+	return ((((uintptr_t)instance->frames) | ((uintptr_t)instance->fixed)) == 0);
+}
+
 void
 render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count)
 {
@@ -126,13 +142,25 @@ render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count)
 	// One CPU, one mesh or a setting the slave has no way with: the list is its meshes one by one
 	if ((__state.render->cpus != RENDER_CPUS_SPLIT) || (count < 2) || !__render_batch_modes_ok()) {
 		for (uint32_t i = 0; i < count; i++) {
-			render_mesh_xform(instances[i].mesh, instances[i].world_matrix);
+			if (_instance_plain(&instances[i])) {
+				render_mesh_xform(instances[i].mesh, instances[i].world_matrix);
+			} else {
+				_instance_call(&instances[i]);
+			}
 		}
 
 		return;
 	}
 
 	for (uint32_t i = 0; i < count; i++) {
+		if (!_instance_plain(&instances[i])) {
+			// In the list's order: what was gathered goes first, and the slave is then free to split this one
+			_run_draw();
+			_instance_call(&instances[i]);
+
+			continue;
+		}
+
 		const mesh_t * const mesh = instances[i].mesh;
 		const fix16_mat43_t * const world_matrix = instances[i].world_matrix;
 
@@ -171,6 +199,9 @@ render_meshes_post(const render_mesh_instance_t *instances, uint32_t count)
 	assert((instances != NULL) || (count == 0));
 	assert(__state.sort->sort_lists_pool != NULL);
 
+	// What is wrong with an instance stops here, on the master, which owns the screen the assert is written on
+	_instances_check(instances, count);
+
 	// A display mode set since the last call is worked out here, not in the slave's job
 	__render_display_check();
 
@@ -204,11 +235,72 @@ render_meshes_wait(void)
 	__meshes_posted = 0;
 }
 
-// The list's meshes that are seen, each as render_mesh_xform draws it on one CPU.
+// An instance with a frame of an animated model or with fixed lists (#1156): the call that takes it, which asserts what
+// it is given, culls it and, with two CPUs, splits its points.
+static void
+_instance_call(const render_mesh_instance_t *instance)
+{
+	if (instance->frames == NULL) {
+		render_fixed_xform(instance->mesh, instance->fixed, instance->frame, instance->world_matrix);
+
+		return;
+	}
+
+	assert(instance->mesh == NULL);
+
+	if (instance->fixed == NULL) {
+		render_frame_xform(instance->frames, instance->frame, instance->vectors, instance->world_matrix);
+	} else {
+		render_frame_fixed_xform(instance->frames, instance->fixed, instance->frame, instance->vectors,
+			instance->world_matrix);
+	}
+}
+
+// What the calls assert of the instances that aren't plain meshes, asked before the list is posted (#1156). Without
+// asserts it is nothing.
+static void
+_instances_check(const render_mesh_instance_t *instances, uint32_t count)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		const render_mesh_instance_t * const instance = &instances[i];
+
+		if (_instance_plain(instance)) {
+			continue;
+		}
+
+		assert(instance->world_matrix != NULL);
+		assert((instance->frames == NULL) != (instance->mesh == NULL));
+
+		if (instance->frames != NULL) {
+			assert(instance->vectors != NULL);
+			assert(instance->frame < instance->frames->count);
+		}
+
+		if (instance->fixed != NULL) {
+			assert(instance->frame < instance->fixed->count);
+			assert(mesh_fixed_camera_test(instance->fixed, instance->world_matrix));
+		}
+	}
+}
+
+// The list's instances that are seen, each as its call draws it on one CPU.
 static void
 _list_draw(const render_mesh_instance_t *instances, uint32_t count)
 {
+	render_t * const render = __state.render;
+
 	for (uint32_t i = 0; i < count; i++) {
+		if (!_instance_plain(&instances[i])) {
+			// Nothing of it is split: on the slave the split would post a job to itself
+			const render_cpus_t cpus = render->cpus;
+
+			render->cpus = RENDER_CPUS_MASTER;
+			_instance_call(&instances[i]);
+			render->cpus = cpus;
+
+			continue;
+		}
+
 		const mesh_t * const mesh = instances[i].mesh;
 		const fix16_mat43_t * const world_matrix = instances[i].world_matrix;
 

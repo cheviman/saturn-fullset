@@ -87,6 +87,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   copy, at line 24. The command region is cut in two halves, so a list holds half of what it held. It takes a variable or a
   fixed interval. `vdp1_sync_interval_get()` is new with it. `render_list_send()` and `render_list_call()` split `render_end()` in two,
   so that the program doesn't wait for the drawing before: the call goes in the VBLANK-OUT callback.
+- **libmic3d: animated models and fixed lists in a list of meshes** (#1156). A `render_mesh_instance_t` of
+  `render_meshes_post()` or `render_meshes_xform()` can be a frame of a model animated by its points (`.frames`, `.vectors`,
+  `.frame`), the same drawn from its fixed lists (`.fixed`), or a still model with its lists (`.mesh`, `.fixed`), with the
+  commands `render_frame_xform()`, `render_frame_fixed_xform()` and `render_fixed_xform()` give. In a posted list the slave
+  draws them. The new fields are zero in an instance written as before; one filled field by field must start zeroed.
 - **libmic3d: whole meshes to the slave SH-2** (`render_meshes_xform()`, #1125). It draws a list of meshes, and with
   `RENDER_CPUS_SPLIT` the slave takes whole ones while the master does others, for scenes of many small meshes, where splitting
   each one costs the master more than it saves. On 100 meshes of 4 to 35 points the master takes 26 to 31 % less time than
