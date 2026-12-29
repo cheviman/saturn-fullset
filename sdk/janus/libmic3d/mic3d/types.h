@@ -153,7 +153,11 @@ typedef enum command_type {
     COMMAND_TYPE_LINE             = 6
 } command_type_t;
 
-/** What a VDP1 command does after it finishes: jump to another command or skip ahead. */
+/** What a VDP1 command does after it finishes: jump to another command or skip ahead.
+ *
+ * libmic3d's order of a frame is in each command's link, which the VDP1 reads in LINK_TYPE_JUMP_ASSIGN and
+ * LINK_TYPE_SKIP_ASSIGN only. A mesh's face goes out as one of the two whatever its attribute says
+ * (attribute_t's control). */
 typedef enum link_type {
     /** Jump to the next command (value 0). */
     LINK_TYPE_JUMP_NEXT   = 0,
@@ -225,7 +229,11 @@ typedef struct attribute {
     union {
         struct {
             unsigned int :1;
-            /** How this attribute's command links to the next one: jump, assign, call, return, or skip. */
+            /**
+             * How the face's command links to the next one, which is libmic3d's to say: LINK_TYPE_JUMP_ASSIGN. A mesh
+             * made in code sets it so, or leaves it 0, and it goes out as that. Of the others only the skip is kept:
+             * LINK_TYPE_SKIP_ASSIGN, or any LINK_TYPE_SKIP_ value, leaves the face out of the picture.
+             */
             link_type_t link_type:3;
             unsigned int :6;
             /** The direction in which the next attribute is read: normal, horizontal, vertical, or both. */

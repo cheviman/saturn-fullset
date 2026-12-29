@@ -17,6 +17,50 @@ saturn_add_asset(mygame car.obj FORMAT mesh)
 
 It writes `car.h`, with a `mesh_t` called `car`, its faces' normals, and its textures if it has any.
 
+## A mesh made in code
+
+A program can fill a `mesh_t` itself: its points, its polygons and an attribute a polygon. This is a square, one face.
+
+```c
+#include <mic3d.h>
+
+static const fix16_vec3_t points[4] = {
+	FIX16_VEC3_INITIALIZER(-10.0, -10.0, 0.0), FIX16_VEC3_INITIALIZER(10.0, -10.0, 0.0),
+	FIX16_VEC3_INITIALIZER(10.0, 10.0, 0.0), FIX16_VEC3_INITIALIZER(-10.0, 10.0, 0.0)
+};
+
+static const polygon_t polygons[1] = {
+	{
+		.flags = { .sort_type = SORT_TYPE_CENTER, .plane_type = PLANE_TYPE_DOUBLE },
+		.indices = { .p = { 0, 1, 2, 3 } }
+	}
+};
+
+static attribute_t attributes[1];
+static mesh_t square;
+
+void
+square_make(void)
+{
+	attributes[0].control.command = COMMAND_TYPE_POLYGON;
+	attributes[0].control.link_type = LINK_TYPE_JUMP_ASSIGN;
+	attributes[0].palette_data.base_color = RGB1555(1, 31, 16, 0);
+
+	square = (mesh_t){
+		.points = points,
+		.points_count = 4,
+		.polygons = polygons,
+		.attributes = attributes,
+		.polygons_count = 1,
+		.bound = { .radius = MESH_BOUND_NONE }
+	};
+}
+```
+
+`link_type` is how the VDP1 gets from a face's command to the next one, and libmic3d's order of the frame needs
+`LINK_TYPE_JUMP_ASSIGN`. libmic3d writes it so, whatever a mesh says: the only other thing the field can do is leave a
+face out of the picture, with `LINK_TYPE_SKIP_ASSIGN`.
+
 ## Starting it
 
 The program gives the library its memory, and it is taken only once.

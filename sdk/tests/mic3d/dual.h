@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2's test disc (#115, #14): its scene, its steps and where it leaves what it
  *                  measured, and mic3d_dual_costs' hand-off costs (#328). The one source for dual.c and dual.py,
  *                  which reads it.
- *    Version:      0.3.3
+ *    Version:      0.3.4
  *    Created:      27-11-2026
- *    Modified:     24-12-2026 (0.3.3: the slave shares the cut faces and the pieces, #1014);
+ *    Modified:     29-12-2026 (0.3.4: the faces' CMDCTRL as libmic3d writes it, jump assign, #1174);
+ *                  24-12-2026 (0.3.3: the slave shares the cut faces and the pieces, #1014);
  *                  24-12-2026 (0.3.2: the slave's jobs in the costs, beside its starts, #600);
  *                  24-12-2026 (0.3.1: the deferred faces' scenes, #884);
  *                  24-12-2026 (0.2.1: the pad from the master's wait on, #600);
@@ -44,13 +45,13 @@
 #define DUAL_NEAR_LEVEL		7
 #define DUAL_FAR_LEVEL		1
 #define DUAL_SORT_LIST_COUNT	64
-// A face's attribute: CMDCTRL a polygon (0x0004), CMDPMOD with Gouraud on and its other bits as the lit scene
+// A face's attribute: CMDCTRL a polygon, jump assign (0x1004), CMDPMOD with Gouraud on and its other bits as the lit scene
 // discs' (0x00C4), CMDCOLR a grey, as RGB1555 components; libmic3d works out each face's Gouraud table.
-#define DUAL_FACE_CTRL		0x0004
+#define DUAL_FACE_CTRL		0x1004
 #define DUAL_FACE_PMOD		0x00C4
 #define DUAL_FACE_GREY		20
 // The textured scene's (DUAL_SCENE_PIECES): a distorted sprite, of RGB code, replaced.
-#define DUAL_TEXTURED_CTRL	0x0002
+#define DUAL_TEXTURED_CTRL	0x1002
 #define DUAL_TEXTURED_PMOD	0x00E8
 // libmic3d's Gouraud tables, one a face, at the start of Janus's default Gouraud partition (vdp1/vram.h: after
 // the command tables and the textures), as scene.h's SCENE_GST_VRAM.

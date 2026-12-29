@@ -434,6 +434,7 @@ static void _cmdts_reset(void);
 static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
     uint32_t color);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
+static inline uint32_t _face_control_link(uint32_t control);
 static vdp1_cmdt_t *_cmdts_run_alloc(uint32_t count);
 static void _taken_mark(uint32_t first, uint32_t count);
 static void _taken_fix(void);
@@ -449,6 +450,10 @@ static uint32_t _taken_end;
 
 /* CMDCTRL's END and jump bits, 15 to 12 (VDP1 User's Manual ST-013-R3) */
 #define CTRL_END_JUMP_BITS 0xF000
+/* Of them, END and the two of the jump mode that say where the VDP1 goes next:
+ * 01, to CMDLINK, is jump assign and skip assign. The bit left out, 14, only
+ * says whether the command is drawn (same manual, CMDCTRL's JP) */
+#define CTRL_END_NEXT_BITS 0xB000
 
 /* CMDPMOD's bit 11, pre-clipping off (ST-013-R3, 6.4) */
 #define PMOD_PRE_CLIPPING_DISABLE 0x0800
@@ -2298,7 +2303,7 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
 
     /* The attribute's words two at a time: CMDCTRL over CMDPMOD, and CMDCOLR
      * over the texture's slot */
-    uint32_t control_mode = _words_read(&attribute->control);
+    uint32_t control_mode = _face_control_link(_words_read(&attribute->control));
 
     uint32_t shading_slot = faces->gst_slot_base + attribute->shading_slot;
     uint32_t turn = ORIENT_TURN_NONE;
@@ -4872,7 +4877,8 @@ _clip_piece_emit(pipeline_t *pipeline,
         }
     }
 
-    uint32_t control = attribute->control.raw;
+    uint32_t control =
+        _face_control_link((uint32_t)attribute->control.raw << 16) >> 16;
     uint32_t draw_mode = attribute->draw_mode.raw;
     uint32_t color = attribute->palette_data.raw;
     uint32_t shading_slot;
@@ -5378,6 +5384,18 @@ _cmdts_insert(vdp1_cmdt_t *cmdt)
     vdp1_cmdt_link_type_set(cmdt, VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN);
 }
 
+/* A face's CMDCTRL, over its CMDPMOD, as the sort needs it, whatever its
+ * attribute's link_type says (#1174): the sort writes the order in CMDLINK,
+ * which the VDP1 reads only with an assign. In any other mode the faces went
+ * out in the pool's order, and the list never came back to the sort's. A skip
+ * stays one, so a face with LINK_TYPE_SKIP_ASSIGN is still not drawn */
+static inline uint32_t __always_inline
+_face_control_link(uint32_t control)
+{
+    return (control & ~((uint32_t)CTRL_END_NEXT_BITS << 16)) |
+        ((uint32_t)VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN << 16);
+}
+
 static void
 _cpu_divu_ovfi_handler(void)
 {
@@ -5618,7 +5636,8 @@ __render_fixed_draw(const mesh_t *mesh, const mesh_fixed_list_t *list,
         const uint32_t depth_c = depth_values[index_c].raw;
         const uint32_t depth_d = depth_values[index_d].raw;
 
-        uint32_t control_mode = _words_read(&attribute->control);
+        uint32_t control_mode =
+            _face_control_link(_words_read(&attribute->control));
 
         const uint32_t any_past =
             (uint16_t)(depth_a | depth_b | depth_c | depth_d);
