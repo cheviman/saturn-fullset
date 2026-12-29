@@ -2,9 +2,9 @@
 # Description:  What a background read's ticks hold an H-blank-in handler (#996): cd_read_hblank times every line's
 #               handler with no read and during one. cd_read_hblank_old is the control, whose ticks run at VBLANK-OUT's
 #               level, whatever they stopped, as they did before. sdk/tests/cd_read_hblank.py builds and runs both.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     29-12-2026 (0.1.1: the discs hold the 200 sectors main.c reads)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -15,8 +15,14 @@ if(NOT SATURN_SDK)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
+# What fills the discs: main.c reads 200 sectors from the disc's 16th on, whatever they hold, and a disc with the program
+# alone ends at its 62nd, where the read waits for ever.
+string(REPEAT "cd_read_hblank.\n" 32768 _fill)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/FILL.BIN" CONTENT "${_fill}" @ONLY NEWLINE_STYLE UNIX)
+
 saturn_add_disc(cd_read_hblank
 	SOURCES main.c
+	FILES "${CMAKE_CURRENT_BINARY_DIR}/FILL.BIN"
 	IP_TITLE "SATURN-FULLSET CD READ HBLANK"
 )
 target_compile_options(cd_read_hblank PRIVATE -Werror)
@@ -47,6 +53,7 @@ _old("(_config.copy_level > _e.under) ? _config.copy_level : _e.under" "_config.
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cd-block_read_old.c" CONTENT "${_read}" @ONLY NEWLINE_STYLE UNIX)
 saturn_add_disc(cd_read_hblank_old
 	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/cd-block_read_old.c"
+	FILES "${CMAKE_CURRENT_BINARY_DIR}/FILL.BIN"
 	IP_TITLE "SATURN-FULLSET CD READ HBLANK OLD"
 )
 target_compile_definitions(cd_read_hblank_old PRIVATE CD_READ_HBLANK_OLD)
