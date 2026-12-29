@@ -1,10 +1,11 @@
 /**
  *    Name:         loading.c
  *    Description:  The loading screen that moves by itself (#914): the pieces' step at each V-blank-in, written to
- *                  the VDP2's own registers over Janus's shadow, and the screen put back at the stop.
- *    Version:      0.1.0
+ *                  the VDP2's own registers over Janus's shadow, and the screen put back at the stop. A fade (#1187)
+ *                  writes its colour offset to both.
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     29-12-2026 (0.2.0: LOADING_FADE, loading_fade_to and loading_fade_done, #1187)
  *    Author:       Sebastian Toyos
  */
 
@@ -13,7 +14,9 @@
 
 #include <cpu/intc.h>
 #include <vdp.h>
+#include <vdp2/fields.h>
 
+#include "fade.h"
 #include "loading.h"
 
 // SR's interrupt mask that keeps every handler out (SH7604 Hardware Manual, SR's I3-I0): V-blank-in is level 15.
@@ -99,6 +102,47 @@ _hidden_write(uint32_t blinking, uint32_t hidden)
 	}
 }
 
+// A fade's offset on the three channels, in the VDP2 and in the shadow, so a commit of the program's puts the same one
+// there and it stays when the piece goes (#1187). COAR, COAG, COAB and COBR, COBG, COBB: 180114H to 18011EH, 9 bits,
+// two's complement (ST-058-R2 13.1, Color Offset Register, p. 253).
+static void
+_fade_write(const loading_piece_t *piece)
+{
+	const uint16_t value = (uint16_t)piece->fade.at & VDP2_FIELDS_COLOR_OFFSET;
+
+	if (piece->fade.select == VDP2_SCRN_COFF_A) {
+		vdp2_regs_shadow.coar = value;
+		vdp2_regs_shadow.coag = value;
+		vdp2_regs_shadow.coab = value;
+		_REGS->coar = value;
+		_REGS->coag = value;
+		_REGS->coab = value;
+	} else {
+		vdp2_regs_shadow.cobr = value;
+		vdp2_regs_shadow.cobg = value;
+		vdp2_regs_shadow.cobb = value;
+		_REGS->cobr = value;
+		_REGS->cobg = value;
+		_REGS->cobb = value;
+	}
+}
+
+// The next field's offset, on the line from at_from to at_to: each is worked out from the ends, so the last is at_to
+// whatever the division leaves. The division is libgcc's, by the CPU's steps and not by the DIVU, which the code the
+// V-blank-in stopped may be in the middle of.
+static void
+_fade_step(loading_piece_t *piece)
+{
+	if (piece->step >= piece->fade.at_steps) {
+		return;
+	}
+	piece->step++;
+
+	const int32_t way = (int32_t)piece->fade.at_to - piece->fade.at_from;
+
+	piece->fade.at = (int16_t)(piece->fade.at_from + ((way * (int32_t)piece->step) / (int32_t)piece->fade.at_steps));
+}
+
 // A colour is a word in colour RAM modes 0 and 1 and a longword in mode 2, which the CPU reads and writes by words
 // too (ST-058-R2, 1.2, p. 3): size words each.
 static uint32_t
@@ -180,6 +224,9 @@ _step(loading_piece_t *piece)
 	case LOADING_KIND_BLINK:
 		piece->step ^= 1;
 		break;
+	case LOADING_KIND_FADE:
+		_fade_step(piece);
+		break;
 	default:
 		_words_write(piece->words.address, &piece->words.values[(uint32_t)piece->step * piece->words.words],
 		    piece->words.words);
@@ -207,6 +254,9 @@ _give_back(loading_piece_t *piece)
 		break;
 	case LOADING_KIND_BLINK:
 		piece->step = 0;
+		break;
+	// It stays: the screen it left is what the program goes on from.
+	case LOADING_KIND_FADE:
 		break;
 	default:
 		_words_write(piece->words.address, piece->words.saved, piece->words.words);
@@ -244,6 +294,8 @@ __loading_vblank_in(void)
 		} else if (piece->kind == LOADING_KIND_BLINK) {
 			blinking |= piece->blink.screens;
 			hidden |= (piece->step != 0) ? piece->blink.screens : 0;
+		} else if (piece->kind == LOADING_KIND_FADE) {
+			_fade_write(piece);
 		}
 	}
 	_hidden_write(blinking, hidden);
@@ -296,6 +348,14 @@ _piece_check(const loading_piece_t *piece)
 		assert((piece->words.values != NULL) && (piece->words.saved != NULL) &&
 		    ((piece->words.address % sizeof(uint16_t)) == 0) && "loading_start: the words' memory");
 		break;
+	case LOADING_KIND_FADE:
+		assert((piece->fields == 1) && "loading_start: a fade steps every field, its length is its steps");
+		assert(((piece->fade.select == VDP2_SCRN_COFF_A) || (piece->fade.select == VDP2_SCRN_COFF_B)) &&
+		    "loading_start: a fade of neither colour offset");
+		assert((piece->fade.from >= FADE_OFFSET_MIN) && (piece->fade.from <= FADE_OFFSET_MAX) &&
+		    (piece->fade.to >= FADE_OFFSET_MIN) && (piece->fade.to <= FADE_OFFSET_MAX) &&
+		    (piece->fade.steps >= 1) && "loading_start: a fade of -256 to 255, in a field at least");
+		break;
 	default:
 		assert(false && "loading_start: a piece of no kind");
 	}
@@ -323,6 +383,13 @@ loading_start(loading_piece_t *pieces, uint32_t count)
 			for (uint32_t w = 0; w < piece->words.words; w++) {
 				piece->words.saved[w] = from[w];
 			}
+		} else if (piece->kind == LOADING_KIND_FADE) {
+			piece->fade.at_from = piece->fade.from;
+			piece->fade.at_to = piece->fade.to;
+			piece->fade.at_steps = piece->fade.steps;
+			piece->fade.at = piece->fade.from;
+			// The first V-blank-in writes from, and the steps begin at the one after it.
+			piece->fields_left = 2;
 		}
 	}
 
@@ -359,4 +426,32 @@ uint32_t
 loading_fields_get(void)
 {
 	return _fields;
+}
+
+void
+loading_fade_to(loading_piece_t *piece, int16_t to, uint16_t field_count)
+{
+	assert((_pieces != NULL) && (piece >= _pieces) && (piece < &_pieces[_count]) &&
+	    (piece->kind == LOADING_KIND_FADE) && "loading_fade_to: not a fade that is on");
+	assert((to >= FADE_OFFSET_MIN) && (to <= FADE_OFFSET_MAX) && (field_count >= 1) &&
+	    "loading_fade_to: an offset of -256 to 255, in a field at least");
+
+	// The V-blank-in reads the four together. fields_left stays: it says whether from has been written.
+	const uint8_t mask = cpu_intc_mask_get();
+
+	cpu_intc_mask_set(_MASK_ALL);
+	piece->fade.at_from = piece->fade.at;
+	piece->fade.at_to = to;
+	piece->fade.at_steps = field_count;
+	piece->step = 0;
+	cpu_intc_mask_set(mask);
+}
+
+bool
+loading_fade_done(const loading_piece_t *piece)
+{
+	assert((piece != NULL) && (piece->kind == LOADING_KIND_FADE) && "loading_fade_done: not a fade");
+
+	// The V-blank-in's to count: read from memory at each call, for a loop that waits on it.
+	return (*(const volatile uint16_t *)&piece->step >= piece->fade.at_steps);
 }

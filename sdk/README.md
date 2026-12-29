@@ -5040,7 +5040,9 @@ against the other is what the walks cost there. Under the meter it gives the ste
 
 A blocking load leaves the screen still for seconds, and liblayer2d's `loading.h` moves it meanwhile, from Janus's
 V-blank-in handler (#914): a plane that scrolls, a range of colours that turns, a screen or all the sprites that blink,
-or words of VRAM (pattern names) that take each frame's values.
+or words of VRAM (pattern names) that take each frame's values. A colour offset that fades the screen in and out is
+a piece too (#1187): `LOADING_FADE` steps it once a field and leaves it where it ends, in the VDP2 and in Janus's
+shadow; `loading_fade_to()` sends it elsewhere while the load goes on, and `loading_fade_done()` says when it is there.
 
 ```c
 #include <fs_load.h>
@@ -5064,6 +5066,10 @@ still, is in the header. [`tests/loading`](tests/loading) loads 600 KB with `fs_
 the hash of every frame's picture: another one in each of the load's 136 to 139 frames, and the first one again after
 the stop, with liblayer2d's calls, with libgame2d's in both syncs, and with a program that commits its registers in every
 field too. Its control, the same discs without the start, must be frozen in every frame:
+
+The fade's disc (`loading_fade`) has a fade out of white in one blocking read and to black in the next, and one that
+is sent back on its way: every frame has to be one of the offsets the disc showed by itself first, in order, one frame
+a step. Its control, without the piece, stays white.
 
 ```sh
 py sdk/tests/loading.py build/sdk

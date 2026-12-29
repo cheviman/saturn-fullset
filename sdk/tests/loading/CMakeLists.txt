@@ -2,10 +2,11 @@
 # Description:  The loading screen's discs (#914): liblayer2d's loading.h moving a picture through blocking fs_load()s
 #               (loading), the control where it isn't started (loading_still), the console's with rates a person can
 #               judge (loading_console), and libgame2d's calls over it in both syncs with their control
-#               (loading_game2d, _field, _still). sdk/tests/loading.py reads them.
-# Version:      0.1.0
+#               (loading_game2d, _field, _still). And the fade's (#1187): loading_fade and its control,
+#               loading_fade_still. sdk/tests/loading.py reads them.
+# Version:      0.2.0
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     29-12-2026 (0.2.0: loading_fade and loading_fade_still, #1187)
 # Author:       Sebastian Toyos
 
 # The file the passes load: 614,400 letters at random (LT_FILE_BYTES), which the packer can't make much smaller, so
@@ -24,6 +25,19 @@ foreach(_control IN ITEMS "loading|LOADING_STILL=0" "loading_still|LOADING_STILL
 	list(GET _pair 1 _definition)
 	saturn_add_disc(${_disc}
 		SOURCES main.c
+		LIBRARIES layer2d
+		COMPRESSED "${_file}"
+		IP_TITLE "SATURN-FULLSET LOADING"
+	)
+	target_compile_definitions(${_disc} PRIVATE ${_definition})
+endforeach()
+
+foreach(_control IN ITEMS "loading_fade|LOADING_STILL=0" "loading_fade_still|LOADING_STILL=1")
+	string(REPLACE "|" ";" _pair "${_control}")
+	list(GET _pair 0 _disc)
+	list(GET _pair 1 _definition)
+	saturn_add_disc(${_disc}
+		SOURCES fade.c
 		LIBRARIES layer2d
 		COMPRESSED "${_file}"
 		IP_TITLE "SATURN-FULLSET LOADING"

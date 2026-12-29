@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.15
+	Version:      0.1.16
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.1.15: runs in the frames' region, #1183; 0.1.14: draw_list_frames_set and draw_list_show, #1182; 0.1.13: called runs of several arrays and in parts, #1181; 0.1.12: draw_list_cmdts_add and the called runs, #1180; 0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.16: LOADING_FADE, #1187; 0.1.15: runs in the frames' region, #1183; 0.1.14: draw_list_frames_set and draw_list_show, #1182; 0.1.13: called runs of several arrays and in parts, #1181; 0.1.12: draw_list_cmdts_add and the called runs, #1180; 0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -204,6 +204,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `LOADING_COLOURS(address, count, fields)` — 2 to 256 colours of colour RAM turn a place a step.
 - `LOADING_BLINK(screens, fields)` — planes or all the sprites hidden and shown.
 - `LOADING_WORDS(address, words, values, frames, saved, fields)` — words of VRAM (pattern names) take each frame's values.
+- `LOADING_FADE(select, from, to, fields)` — colour offset A or B steps from one value to another, a step a field, and stays.
+- `loading_fade_to(piece, to, fields)`, `loading_fade_done(piece)` — turns a fade to another offset from where it is; whether it got there.
 - `loading_start(pieces, count)` — from the next V-blank-in, over the VDP2's own registers: Janus's shadow stays the program's.
 - `loading_stop()` — gives the screen back as it was; returns after the next V-blank-in.
 - `loading_on()`, `loading_fields_get()` — whether it is on, and the fields it has moved in.
