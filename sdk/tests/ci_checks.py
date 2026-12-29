@@ -6,7 +6,7 @@ Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #1
               reason. Nothing is skipped silently.
 Version:      0.11.1
 Created:      13-12-2026
-Modified:     29-12-2026 (0.11.1: the options of FORMAT bones, #1196);
+Modified:     29-12-2026 (0.11.1: the options of FORMAT bones, #1196, and a model's memories, #1200);
               29-12-2026 (0.11.0: the buttons' art and its sample, #1191);
               29-12-2026 (0.10.8: the rules of the SCU's DMA, #1154, and satasset's mesh of bones, #1173);
               29-12-2026 (0.10.7: menu_rows, the menu drawn by the program, #1166);
@@ -289,6 +289,7 @@ def checks(args):
 		Check("host_names (#1094)", [PY, "tools/tests/host_names_test.py", f"{B}/tools"]),
 		# #692: a program's size by memory against its link map, and its budgets, each failing one byte under.
 		Check("size_report (#692)", [PY, "sdk/tests/size_report.py", f"{B}/sdk"]),
+		Check("size_models (#1200)", [PY, "sdk/tests/size_models.py", f"{B}/tools/satasset{EXE}", f"{B}/tools/satsym{EXE}"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

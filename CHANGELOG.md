@@ -916,6 +916,13 @@ project by itself, and only lists the other entries of Changed and Removed.
   on each CPU. A valid scene overflows: a point on the camera's plane.
 - **libmic3d: a copy that draws split sets its own DIVU overflow handler on the slave** (#1168), so a second copy, in an
   overlay, sees its own overflows.
+- **libmic3d: a division that overflows saturates again** (#1198), the program's `fix16_div()` after `mic3d_init()` and
+  `render_points_xform()` of a point on the camera's plane included. libmic3d sets its overflow handler only on a CPU whose
+  DIVU level the program raised; one that wants its asserts raises it before `mic3d_init()`.
+- **libjanus: a Stunner's shot not yet taken lasts the waits with the display off** (#1199). `vdp2_tvmd_vblank_get()` and what
+  uses it dropped it.
+- **`<name>_size` and `saturn_budget()` count a mesh of bones' characters and palettes, and a mesh's Gouraud tables and bank
+  of 256 colours** (#1200). A disc's file of a mesh with no textures no longer stops the report.
 - **`cd_read_start()` refuses a range that passes the end of the disc**, `CD_READ_ERROR_RANGE` (#1179). The read never ended.
 - **`saturn_add_overlay()`: an overlay whose sources are C or C++ and assembly builds** (#1167).
 - **gamemath: `DEG2ANGLE()` and `RAD2ANGLE()` of a half turn or more wrap in C** (#1159), as in C++: `DEG2ANGLE(180.0)` is

@@ -184,9 +184,8 @@ __BEGIN_DECLS
 // its image's lead-out; the native emulator stops at it (saturn-chevoz spec/cdblock/play.md). The blocking reads aren't
 // refused: cd_block_sector_read(), cd_block_sectors_read(), cd_block_bytes_read() and what goes through them (fopen's
 // reads, fs_load(), cdfs) return CD_BLOCK_ERROR_TIMEOUT once 900 fields pass with no sector, about 15 s at 60 Hz, with
-// the display off too: the fields are then the V counter's (vdp2_tvmd_vblank_get(), #416, #1197). //? By reading alone:
-// with EXTEN's EXLTEN set (a Stunner's latch) a read of EXTEN latches no V counter, and with the display off too no
-// field would be counted. While a sound plays they are the stream's and counted by the FRT. A stream (codec/stream.h)
+// the display off too: the fields are then the V counter's (vdp2_tvmd_vblank_get(), #416, #1197),
+// with a Stunner's latch on as well (#1199). While a sound plays they are the stream's and counted by the FRT. A stream (codec/stream.h)
 // takes its range from the file's directory entry: only an image cut short of it reaches the lead-out, and the stream
 // then asks the drive again and again, with no error.
 //

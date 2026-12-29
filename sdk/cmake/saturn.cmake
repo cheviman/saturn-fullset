@@ -204,8 +204,8 @@
 #
 # Before another overlay is loaded over one with a library, the program undoes what the library left pointing into the
 # region, or running from it:
-#   - libmic3d: mic3d_init() sets the master's DIVU overflow handler, and a mesh drawn split sets the slave's, each
-#     cleared by cpu_divu_ovfi_clear() on that CPU (the slave's from a job of CPU_JOB_SLAVE). A copy that
+#   - libmic3d: where the program raised the DIVU's level (#1198), mic3d_init() sets the master's DIVU overflow
+#     handler, and a mesh drawn split sets the slave's, each cleared by cpu_divu_ovfi_clear() on that CPU (the slave's from a job of CPU_JOB_SLAVE). A copy that
 #     draws split sets its own at each job (#1168); uncleared, the slave's points into the region until then, and an
 #     overflow there would jump to what was loaded over it. Its command tables are the
 #     VDP1's until vdp1_sync_wait() returns. After a load, the slave's cache is purged before it draws split again

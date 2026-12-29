@@ -80,8 +80,8 @@ __BEGIN_DECLS
 // LIBRARIES mic3d). It has its own copy of each, which shares no state with the program's or with another overlay's, and
 // which starts again each time the overlay is read. Before another overlay is loaded over one, the program undoes what
 // the library left pointing into the region, or what would call it later: for libmic3d, cpu_divu_ovfi_clear() on the
-// master, and on the slave too if a mesh was drawn split (mic3d_init() and the slave's job set the DIVU's overflow
-// handler), and vdp1_sync_wait() for its command tables; for libcodec, what plays closed and its hooks off; for
+// master, and on the slave too if a mesh was drawn split (where the program raised its level, mic3d_init() and the
+// slave's job set the DIVU's overflow handler), and vdp1_sync_wait() for its command tables; for libcodec, what plays closed and its hooks off; for
 // libgame2d, its VDP1 and V blank callbacks; for libnet, its link closed. saturn.cmake says each.
 //
 // An overlay has no constructors (C++'s static objects, __attribute__((constructor))): nothing would run them at the
