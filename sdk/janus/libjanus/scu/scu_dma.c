@@ -85,6 +85,12 @@ _hex_put(char *at, const char *name, uint32_t value)
 }
 )
 
+scu_dma_refusal_t __noinline
+__scu_dma_refusal(uintptr_t dst, uintptr_t src, size_t len, size_t len_max)
+{
+    return scu_dma_refusal_get(dst, src, len, len_max);
+}
+
 void __noreturn
 __scu_dma_refused(const char *func, scu_dma_refusal_t refusal, uintptr_t dst, uintptr_t src, size_t len)
 {

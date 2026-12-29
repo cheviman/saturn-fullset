@@ -27,13 +27,17 @@ extern void __scu_dma_table_start(scu_dma_level_t level, const scu_dma_xfer_t *t
 extern void __noreturn __scu_dma_refused(const char *func, scu_dma_refusal_t refusal, uintptr_t dst, uintptr_t src,
     size_t len);
 
+/* scu_dma_refusal_get() in one copy for every caller. Inlined into each of them it made DMA_ScuMemCopy's path some
+ * 700 bytes longer, whose lines pushed 52 longwords of the program's data out of the cache (sgl_dma, #1154) */
+extern scu_dma_refusal_t __scu_dma_refusal(uintptr_t dst, uintptr_t src, size_t len, size_t len_max);
+
 /* Stops at the call what a level of len_max bytes doesn't take. As assert(), nothing with NDEBUG */
 static inline void __always_inline
 __scu_dma_check(const char *func __unused, uintptr_t dst __unused, uintptr_t src __unused, size_t len __unused,
     size_t len_max __unused)
 {
 #ifndef NDEBUG
-    const scu_dma_refusal_t refusal = scu_dma_refusal_get(dst, src, len, len_max);
+    const scu_dma_refusal_t refusal = __scu_dma_refusal(dst, src, len, len_max);
 
     if (refusal != SCU_DMA_REFUSAL_NONE) {
         __scu_dma_refused(func, refusal, dst, src, len);
