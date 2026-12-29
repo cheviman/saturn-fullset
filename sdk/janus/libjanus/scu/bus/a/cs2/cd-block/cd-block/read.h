@@ -2,9 +2,10 @@
  *    Name:         read.h
  *    Description:  Files read from the CD in the background while the game runs (#682): one call starts a read and
  *                  returns at once, and the frame never waits for the drive.
- *    Version:      0.7.0
+ *    Version:      0.8.0
  *    Created:      10-12-2026
- *    Modified:     28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer; the frame buffer refused,
+ *    Modified:     29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE, #1179);
+ *                  28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer; the frame buffer refused,
  *                  #1120);
  *                  24-12-2026 (0.6.1: a whole tick runs at copy_level, #996);
  *                  24-12-2026 (0.6.0: cd_read_wait() and cd_read_release(), #994);
@@ -174,6 +175,20 @@ __BEGIN_DECLS
 // struct that goes away then (one on the function's stack) stays in Janus's list. It has no frame to keep meanwhile, so
 // the sectors are taken as they come, with no window and past sectors_per_update.
 //
+// The disc's end (#1179). A range with a sector at the lead-out or past it is refused, CD_READ_ERROR_RANGE: the drive
+// stops there, and the read would wait for sectors that never come. The lead-out is the last longword of the drive's TOC
+// (cd_block_toc_get()), which cd_read_start() reads when no read is queued, and again only once the disc may be another.
+// Where the TOC can't be read or gives no lead-out, nothing is refused. The tracks before the lead-out count as the
+// disc's, audio ones too.
+//? What a console's CD block answers to a play that passes the lead-out isn't measured, nor whether a SAROO's TOC has
+// its image's lead-out; the native emulator stops at it (saturn-chevoz spec/cdblock/play.md). The blocking reads aren't
+// refused: cd_block_sector_read(), cd_block_sectors_read(), cd_block_bytes_read() and what goes through them (fopen's
+// reads, fs_load(), cdfs) return CD_BLOCK_ERROR_TIMEOUT once 900 fields pass with no sector, about 15 s at 60 Hz. //?
+// With the display off they count no field (TVSTAT's VBLANK stays 1, ST-058-R2, TVSTAT, p. 21) and never return; while
+// a sound plays they are the stream's and counted by the FRT. A stream (codec/stream.h) takes its range from the file's
+// directory entry: only an image cut short of it reaches the lead-out, and the stream then asks the drive again and
+// again, with no error.
+//
 // The drive is one:
 //  - While a sound plays from the disc (codec/stream.h), cd_read_start() refuses (CD_READ_ERROR_STREAM), and while a
 //    read is queued codec_stream_play() refuses (CODEC_STREAM_ERROR_BUSY): neither cuts the other in silence.
@@ -250,6 +265,9 @@ __BEGIN_DECLS
 #define CD_READ_ERROR_STREAM		(-2)
 /// @brief The CD block isn't initialized (cd_block_init()), or the FRT doesn't count the CPU's clock.
 #define CD_READ_ERROR_STATE		(-3)
+/// @brief The range has a sector at the disc's lead-out or past it (#1179): the file's fad with offset and length asks
+/// for what the disc hasn't.
+#define CD_READ_ERROR_RANGE		(-4)
 
 /// @brief A read's error when a sector's data never came after Get Then Delete Sector Data (DRDY), or the CD block
 /// didn't answer a command (CMOK) in 200 ms: the value cd-block_init.c's reads give for the same wait.
@@ -417,8 +435,11 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 
 /// @brief Queues the read by its priority and returns: its state is CD_READ_STATE_QUEUED or _READING, and bytes 0.
 ///
-/// @returns CD_READ_OK, CD_READ_ERROR_ARGUMENT, CD_READ_ERROR_STREAM or CD_READ_ERROR_STATE. Refused, the read is left
-/// as it was.
+/// @returns CD_READ_OK, CD_READ_ERROR_ARGUMENT, CD_READ_ERROR_STREAM, CD_READ_ERROR_STATE or CD_READ_ERROR_RANGE.
+/// Refused, the read is left as it was.
+///
+/// @details With no read queued, and the disc perhaps another than the last time, it reads the TOC first and waits for
+/// it, a command and 408 bytes through the data port.
 ///
 /// @param read The read: its fad, offset, length, buffer, done, work, priority and cut set, the rest Janus's. It stays
 /// the program's to keep, untouched, until it has ended and the next cd_read_update() has told it: until then it is in
