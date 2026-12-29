@@ -267,7 +267,11 @@ initGame(void)
 
 	assert((cut == 0) && "initGame: sprite_vram_init");
 	(void)cut;
-	draw_list_init();
+
+	const bool listed = draw_list_init();
+
+	assert(listed && "initGame: draw_list_init");
+	(void)listed;
 	input_init();
 	// endFrame reads the pads after the frame's change, at VBLANK-OUT, about when the SMPC's collection comes in, and
 	// after copies whose length is the game's (_field_end): the steady way, so a press has one delay (#998).

@@ -25,7 +25,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `draw_list_sprite_t` — form, zoom point, 4 vertices, character VRAM/size, flip, draw mode, colour bank, LUT/Gouraud bases.
 - `draw_list_shape_kind_t` — `DRAW_LIST_SHAPE_POLYGON`, `DRAW_LIST_SHAPE_POLYLINE`, `DRAW_LIST_SHAPE_LINE`.
 - `draw_list_shape_t` — kind, 4 vertices, colour, draw mode, Gouraud base.
-- `draw_list_init()` — cuts command table region in work RAM; call again after `vdp1_vram_partitions_set`.
+- `draw_list_init()` — the list from the heap, as long as the command table region; false (a list of no tables) with no room; call again after `vdp1_vram_partitions_set`.
+- `draw_list_memory_init(memory, tables)` — the list in the program's memory, no heap and no `malloc` linked; `DRAW_LIST_MEMORY_SIZE(tables)` bytes on `DRAW_LIST_MEMORY_ALIGN`; `tables` counts the preamble and the end.
+- `draw_list_memory_split_init(tables_memory, sort_memory, tables)` — the same in two parts, `DRAW_LIST_TABLES_SIZE` (not in low work RAM) and `DRAW_LIST_SORT_SIZE` (may be).
 - `draw_list_capacity_get()` — max tables including preamble and end.
 - `draw_list_mode_set(mode)` / `draw_list_mode_get()` — set/read the full-list or out-of-range behaviour.
 - `draw_list_begin(coords)` — opens a frame's list; waits for previous transfer; NULL takes display mode.

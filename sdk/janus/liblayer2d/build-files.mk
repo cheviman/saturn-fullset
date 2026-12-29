@@ -6,6 +6,7 @@ LIB_SRCS:= \
 	texture_cache.c \
 	sprite_format.c \
 	draw_list.c \
+	draw_list_alloc.c \
 	draw_list_work.c \
 	draw_list_work_bus.c \
 	draw_list_work_slave.c \

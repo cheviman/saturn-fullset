@@ -2,10 +2,11 @@
  *    Name:         draw_list-internal.h
  *    Description:  draw_list.c's calls for liblayer2d's text and for libgame2d, not installed (#929): a string's next
  *                  glyph and an upright box, tables that need few of an add's rules because their caller keeps the
- *                  others.
- *    Version:      0.1.0
+ *                  others. And draw_list_alloc.c's way to hand draw_list.c the heap's blocks (#1152).
+ *    Version:      0.2.0
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the arrays' calls, #1152),
+ *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -42,5 +43,16 @@ extern bool __draw_list_sprite_again(const draw_list_again_t *again, vdp1_vram_t
 // Adds the polygon of the dots from upper_left to lower_right (DRAW_LIST_VERTEX), both included, which its caller keeps
 // in -1024..1023, in one colour with a draw mode of 0. As draw_list_shape_add of that polygon in all else.
 extern bool __draw_list_box_add(uint32_t upper_left, uint32_t lower_right, uint16_t color, uint16_t depth);
+
+// The tables a list of the command table region holds: table 0 and the region's.
+extern uint32_t __draw_list_region_count_get(void);
+
+// Gives back what the arrays in use were taken from, before others are asked for.
+extern void __draw_list_arrays_release(void);
+
+// The list's four arrays, count elements each, and release, which gives them back (NULL for the program's memory).
+// Drops what was added. With tables NULL the list has none; returns false then.
+extern bool __draw_list_arrays_set(vdp1_cmdt_t *tables, uint16_t *depths, uint16_t *order, uint16_t *scratch,
+    uint32_t count, void (*release)(void));
 
 #endif /* !_LAYER2D_DRAW_LIST_INTERNAL_H_ */
