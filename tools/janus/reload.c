@@ -3,9 +3,9 @@
  *    Description:  janus reload (#28): watches the files of a project's assets, converts what changed with the build's own
  *                  satasset command, and sends it to the program that runs on the console, over the serial line its
  *                  pc_link.h server is on.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     29-12-2026 (0.1.1: #1215), 27-12-2026
  *    Author:       Sebastian Toyos
  *
  *    docs/pc-link.md is the protocol, which link.c speaks. The program's log lines come too (#1080), between two assets. The build says what each asset
@@ -84,8 +84,8 @@ static int console_read(session *s)
 	port_drain();
 	int size = link_ask(&s->line, LINK_INFO, 0, answer);
 	if (size < 8) {
-		fprintf(stderr, "janus: no answer from the console: is the program there, with pc_link_open() at %lu bits a second?\n",
-			s->line.speed);
+		fprintf(stderr, "janus: no answer from the console: is the program there, with pc_link_open() at %lu bits a second?%s\n",
+			s->line.speed, link_speed_note(s->line.speed));
 		return -1;
 	}
 	if (answer[0] != LINK_VERSION) {

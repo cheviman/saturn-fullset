@@ -2,9 +2,9 @@
  *    Name:         link.h
  *    Description:  The PC's side of docs/pc-link.md over port.h's line, for janus reload (#28), janus log (#1080) and the
  *                  MCP's console target (#900)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: 45H, #1090), 27-12-2026
+ *    Modified:     29-12-2026 (0.3.0: what to say of a rate no interrupt server opens at, #1215), 28-12-2026 (0.2.0: 45H, #1090), 27-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +29,8 @@
 
 #define LINK_SPEED_DEFAULT 9600ul	/* PC_LINK_RATE_DEFAULT, and libssusb's */
 #define LINK_WAIT_DEFAULT 10ul	/* seconds */
+/* The fastest a server opens by interrupt, at 352 dots (#1215); 69,985 at 320. Above it, polling or DMA (pc_link.h). */
+#define LINK_SPEED_INTERRUPT_MAX 74574ul
 
 /* What the functions say besides a status, which is 1 to 255. */
 #define LINK_OK 0
@@ -49,6 +51,9 @@ typedef struct {
 
 uint32_t link_long(const uint8_t *at);
 const char *link_status_text(int status);
+
+/* What to add to "the program doesn't answer" at a rate an interrupt server refuses: "" for a lower one. */
+const char *link_speed_note(unsigned long speed);
 
 /* LINK_INFO's or LINK_ASSET_INFO's answer: how many bytes it has, 0 to LINK_ANSWER_MAX, or below 0. */
 int link_ask(const link_line *l, uint8_t command, uint32_t value, uint8_t *answer);

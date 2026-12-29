@@ -2,9 +2,9 @@
  *    Name:         main.c
  *    Description:  The program tests/pc_link_disc.py runs over the link (#1076). It takes what the PC wrote at REQUEST,
  *                  fills BLOCK from its seed, sets the slave counting, and opens its own server.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.2.0: received by DMA, #1081), 28-12-2026
+ *    Modified:     29-12-2026 (0.3.0: a rate that isn't taken and padded discs, #1215; 0.2.0: received by DMA, #1081)
  *    Author:       Sebastian Toyos
  */
 
@@ -99,6 +99,13 @@ static const pc_link_asset_t _asset = { "block", ASSET_LAYOUT, ASSET_SIZE, &_ass
 static const pc_link_asset_t * const _assets[] = { &_asset };
 
 static uint32_t _flags;
+
+// Bytes of .text that go nowhere, for the discs that move the program's code about (#1215).
+#ifdef GUEST_PADDING
+#define _STRING(x)		#x
+#define STRING(x)		_STRING(x)
+__asm__(".pushsection .text\n.balign 4\n.space " STRING(GUEST_PADDING) "\n.popsection\n");
+#endif
 
 // What tests/pc_link_gdb.py plants breakpoints on (#1091): gdb_after(x) is x + 7, its last add in a delay slot; and one
 // cache line with a function that is run to load it, and after it gdb_line(x), x + 1, the one that gets the breakpoint.
@@ -305,6 +312,11 @@ main(void)
 	}
 
 	request->result = (uint32_t)pc_link_open(&config);
+	// A rate the server doesn't take that way (#1215): it opens at one that works, so the PC can read the answer.
+	if (request->result == PC_LINK_ERROR_RATE) {
+		config.rate = RATE_SAFE;
+		(void)pc_link_open(&config);
+	}
 	request->rate_real = pc_link_rate_get();
 
 	volatile stats_t * const stats = (volatile stats_t *)(CPU_CACHE_THROUGH | STATS);

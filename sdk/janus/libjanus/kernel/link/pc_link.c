@@ -2,10 +2,10 @@
  *    Name:         pc_link.c
  *    Description:  The PC link on the master's SCI (#1076): the registers, the interrupts and the program's turn. The
  *                  protocol is pc_link_core.c's, and the run of a program kernel/sys/program_run.c's
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      27-12-2026
  *    Modified:     29-12-2026 (0.3.0: reception by the DMAC, #1081), 28-12-2026 (0.2.0: the hold of 45H, #1090; 0.2.1:
- *                  the run is program_run.c's, #1138)
+ *                  the run is program_run.c's, #1138), 29-12-2026 (0.4.0: by interrupt no faster than N + 1 = 3, #1215)
  *    Author:       Sebastian Toyos
  *
  *    The core has one writer at a time: the SCI's interrupts, which are all at one level, and the program's loop with
@@ -80,6 +80,13 @@ typedef enum take {
 } take_t;
 
 #define BITS_PER_CHARACTER	10	// start, 8 of data, stop
+// The shortest character the server takes by interrupt, in the CPU's cycles (#1215). V-blank-in's handler runs at level
+// 15, the highest the SCI can have, so it isn't preempted: on chevoz f3ef7547 it took up to 2,896 cycles in a program
+// that draws nothing and 3,502 in samples/pc_link, by where the code fell. A character waits in one register, so the
+// SCI's interrupt has to be accepted and read RDR (about 200 cycles more) before the next one is whole: at N + 1 = 2,
+// 2,560 cycles, characters were lost. N + 1 = 3, 3,840 cycles, is the first with room.
+//?	The console's cycles for those handlers aren't measured (#92), and a program's own V-blank-in handler adds to them.
+#define INTERRUPT_CHARACTER_MIN	3840
 // A bit's cycles: 128 x 4^n x (N + 1) (13.2.8, p. 349).
 #define BIT_CYCLES(n, brr)	((128UL << (2 * (n))) * ((brr) + 1UL))
 
@@ -521,6 +528,12 @@ pc_link_open(const pc_link_config_t *config)
 		return PC_LINK_ERROR_RATE;
 	}
 
+	if ((config->receive == PC_LINK_RECEIVE_INTERRUPT) &&
+	    ((BITS_PER_CHARACTER * BIT_CYCLES(_divisor.n, _divisor.brr)) < INTERRUPT_CHARACTER_MIN)) {
+		log_error("pc_link: by interrupt %lu bit/s is too fast, take polling or DMA", _divisor.rate);
+		return PC_LINK_ERROR_RATE;
+	}
+
 	if (!_staging_set(&config->staging)) {
 		return PC_LINK_ERROR_STAGING;
 	}
@@ -750,8 +763,8 @@ _replace(void)
 }
 
 // Everything the SCI has, until the command that is on the line is done: with nothing else to receive it, the program's
-// loop can't go on in the middle of one. No interrupt gets in either: Janus's own V-blank ones take over 95 us, more than
-// a character at 104977 bit/s, and lost some there (chevoz, 27-12-2026).
+// loop can't go on in the middle of one. No interrupt gets in either: Janus's own V-blank ones can take over 95 us, more
+// than a character at 104977 bit/s, and lost some there (chevoz, 27-12-2026).
 //
 // So the FRT's wraps aren't counted, and the time is FRC's own steps: a pass is far shorter than a turn of it (19.5 ms).
 static void

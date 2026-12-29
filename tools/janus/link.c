@@ -2,9 +2,9 @@
  *    Name:         link.c
  *    Description:  The PC's side of docs/pc-link.md over port.h's line: a command, its data and its check in one go, and
  *                  then the answer, one at a time
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     29-12-2026 (0.1.1: #1215), 27-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -94,6 +94,13 @@ static int send_once(const link_line *l, uint8_t command, uint32_t address, cons
 		|| port_read(&status, 1, (unsigned)(l->wait_ms + line_ms * 2)) != 1)
 		return LINK_SILENT;
 	return status;
+}
+
+const char *link_speed_note(unsigned long speed)
+{
+	return speed > LINK_SPEED_INTERRUPT_MAX
+		? " (a server receiving by interrupt opens at no more than 74574: this rate needs one by polling or by DMA, docs/pc-link.md)"
+		: "";
 }
 
 int link_send(const link_line *l, uint8_t command, uint32_t address, const uint8_t *data, uint32_t size, uint32_t word)
