@@ -117,6 +117,7 @@ Sega's original headers was not checked: the original headers were not read.
     - `list_dirs.txt` (#549).
     - `synch_late.txt` (#550).
     - `list_far_calls.txt`, `list_least_z.txt` and `list_near_out.txt` (#1056).
+    - `cdc.txt`, measured again, and `cdc_states.txt` (#1109).
 
 ### Which program ran a line
 

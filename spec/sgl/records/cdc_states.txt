@@ -1,0 +1,60 @@
+# The states a play or a seek goes through, in order and with no times (#1109)
+# Measured on the native emulator, chevoz a9ed3799 (chevoz_headless.exe, SHA-256 cbab53d8d17a617b), BIOS 1.01a (U), with Sega's CDC (in LIBCD.A) linked, on a disc made as cdc.txt's.
+# Track 2 at 341, track 3 at 641, lead-out at 941 (the TOC's addresses, where each track's index 1 starts). Each call is made from the pause of a seek to track 2 index 1.
+# After it CDC_GetCurStat is called over and over, and a line is a report whose status, flgrep, ctladr, tno or idx differ from the one before: those five,
+# and the fad of the first report that had them. A call ends with a pause that comes after another state, after 10 lines ("...": the play goes on), or
+# after 900 V-blank-ins. Two things are left out: a status 0 (BUSY), and flgrep's bit 7 (//? see cdc.txt), which was set in a report of the first seek alone.
+# The lines are the same with --drive console, which takes time to seek, and with --drive ode, which doesn't: how long a seek takes changes none of them.
+# //? Not measured on the console.
+# A line: status flgrep ctladr tno idx fad (flgrep, ctladr and tno in hex).
+play track 2 index 1 to track 2 index 1 -> 0
+  4 0 01 2 1 341
+  3 0 01 2 1 342
+  3 0 01 3 0 491
+  3 0 01 3 1 641
+  1 0 01 3 1 641
+play track 3 index 1 to track 3 index 1 -> 0
+  4 0 01 3 1 641
+  3 0 01 3 1 642
+  3 0 01 AA 1 941
+  1 0 01 AA 1 941
+play track 2 to track 3 -> 0
+  4 0 01 2 1 341
+  3 0 01 2 1 342
+  3 0 01 3 0 491
+  3 0 01 3 1 641
+  3 0 01 AA 1 941
+  1 0 01 AA 1 941
+play fad of track 2 plus 10, 60 sectors -> 0
+  4 0 01 2 1 351
+  3 0 01 2 1 352
+  1 0 01 2 1 411
+play the same, mode 1 -> 0
+  4 0 01 2 1 351
+  3 0 01 2 1 352
+  4 1 01 2 1 351
+  3 1 01 2 1 352
+  1 1 01 2 1 411
+play the same, mode 15 (it repeats) -> 0
+  4 0 01 2 1 351
+  3 0 01 2 1 352
+  4 1 01 2 1 351
+  3 1 01 2 1 352
+  4 2 01 2 1 351
+  3 2 01 2 1 352
+  4 3 01 2 1 351
+  3 3 01 2 1 352
+  4 4 01 2 1 351
+  3 4 01 2 1 352
+  ...
+play fad 700 to track 3 index 1 -> -5
+  1 0 01 2 1 341
+seek fad 600 -> 0
+  4 0 01 3 0 600
+  1 0 01 3 0 600
+seek track 3 index 1 -> 0
+  4 0 01 3 1 641
+  1 0 01 3 1 641
+seek fad of track 3 less 1 -> 0
+  4 0 01 3 0 640
+  1 0 01 3 0 640

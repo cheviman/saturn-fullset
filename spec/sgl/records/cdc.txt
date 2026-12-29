@@ -1,5 +1,5 @@
-# CDC on a disc with two CD-DA tracks of the probe's own (#251), as the probe printed it
-# Measured on the native emulator, commit 31809f2a (saturn_headless.exe, SHA-256 68fe5cf8d5da0db5), BIOS 1.01a (U), with Sega's CDC (in LIBCD.A) linked.
+# CDC on a disc with two CD-DA tracks of the probe's own (#251, measured again for #1109), as the probe printed it
+# Measured on the native emulator, chevoz a9ed3799 (chevoz_headless.exe, SHA-256 cbab53d8d17a617b), BIOS 1.01a (U), --drive console, with Sega's CDC (in LIBCD.A) linked.
 # The tracks: 2 is 4 seconds and 3 is 6 seconds of a square wave; in the .cue each one has its index 0 at its start and its index 1 two seconds on, so
 # those 2 seconds are its pregap. "commands": what the call wrote to the CD block's CR1 to CR4 (one group of four words, in hex, for each write of CR4),
 # from the native's chip-register events between a mark before the call and one after it, and "HIRQ written", the words it wrote to HIRQ there. No call
@@ -8,15 +8,19 @@
 # report); a "status" with no call before it is some 60 to 200 frames later. "toc" is the buffer CDC_TgetToc was given, with 5A5A5A5A in all 104 longwords
 # before: its first four, and the six from the 98th on. A play or seek says its arguments: the type of each position and its values, and pmode ("mode",
 # 0 when it isn't there), with every other byte of the structure at 0 (but "start NOCHG" and the next one, "start DFL, end DFL", only change the types).
+# "//? seek time" after a status: the fields of that status that depend on how long the drive takes to seek, each with what the same program read on a drive
+# that seeks at once (--drive ode). How long a console's drive takes isn't measured, so what the console reads there isn't known; the other fields were the
+# same with both drives. cdc_states.txt has what those calls go through, in order, with no times.
+# //? flgrep's bits 7 to 4 aren't settled on a console: paused on the data track the native gave 80 in 31809f2a, and 0 here.
   status: returned 0 status=00000001
-   flgrep=00000080
+   flgrep=00000000
    ctladr=00000041
    tno=00000001
    idx=00000001
    fad=189
 CDC_TgetToc -> 0 | commands 0200 0000 0000 0000, 0600 0000 0000 0000 | HIRQ written FFFE, FFFD, FFFE, FFFD
   status: returned 0 status=00000001
-   flgrep=00000080
+   flgrep=00000000
    ctladr=00000041
    tno=00000001
    idx=00000001
@@ -33,21 +37,21 @@ CDC_TgetToc -> 0 | commands 0200 0000 0000 0000, 0600 0000 0000 0000 | HIRQ writ
   toc, 98 on=5A5A5A5A
 CDC_CdInit(0, 0, 5, 15) -> 0 | commands 0400 0000 0000 050F | HIRQ written FFFE
   status: returned 0 status=00000001
-   flgrep=00000080
+   flgrep=00000000
    ctladr=00000041
    tno=00000001
    idx=00000001
    fad=189
 CDC_CdInit(0, 0, 0, 0) -> 0 | commands 0400 0000 0000 0000 | HIRQ written FFFE
   status: returned 0 status=00000001
-   flgrep=00000080
+   flgrep=00000000
    ctladr=00000041
    tno=00000001
    idx=00000001
    fad=189
 CDC_CdInit(0, 0, 5, 15) again -> 0 | commands 0400 0000 0000 050F | HIRQ written FFFE
   status: returned 0 status=00000001
-   flgrep=00000080
+   flgrep=00000000
    ctladr=00000041
    tno=00000001
    idx=00000001
@@ -58,13 +62,15 @@ play track 2 index 1 to track 2 index 1 -> 0 | commands 1000 0201 0000 0201 | HI
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=416
+   fad=407
+# //? seek time: fad (416)
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=491
+   fad=482
+# //? seek time: fad (491)
 seek DFL -> 0 | commands 1100 0000 0000 0000 | HIRQ written FFFE
   status: returned 0 status=00000002
    flgrep=000000FF
@@ -90,8 +96,8 @@ seek fad 600 -> 0 | commands 1180 0258 0000 0000 | HIRQ written FFFE
   status: returned 0 status=00000001
    flgrep=00000000
    ctladr=00000001
-   tno=00000002
-   idx=00000001
+   tno=00000003
+   idx=00000000
    fad=600
 play fad of track 2 plus 10, 60 sectors -> 0 | commands 1080 0160 0080 003C | HIRQ written FFFE
   status: returned 0 status=00000003
@@ -99,7 +105,8 @@ play fad of track 2 plus 10, 60 sectors -> 0 | commands 1080 0160 0080 003C | HI
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=376
+   fad=365
+# //? seek time: fad (376)
   status: returned 0 status=00000001
    flgrep=00000000
    ctladr=00000001
@@ -112,60 +119,69 @@ play the same, mode 15 (it repeats) -> 0 | commands 1080 0160 0F80 003C | HIRQ w
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=375
-  status: returned 0 status=00000003
+   fad=367
+# //? seek time: fad (376)
+  status: returned 0 status=00000004
    flgrep=00000002
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=379
+   fad=352
+# //? seek time: status (3), fad (378)
   status: returned 0 status=00000003
-   flgrep=00000004
+   flgrep=00000003
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=382
+   fad=406
+# //? seek time: flgrep (4), fad (381)
 play the same, mode 1 -> 0 | commands 1080 0160 0180 003C | HIRQ written FFFE
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=376
+   fad=367
+# //? seek time: fad (406)
   status: returned 0 status=00000001
    flgrep=00000001
    ctladr=00000001
    tno=00000002
    idx=00000001
    fad=412
+# //? seek time: fad (441)
 play fad of track 2 plus 10, end DFL -> 0 | commands 1080 0160 0000 0000 | HIRQ written FFFE
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=426
+   fad=418
+# //? seek time: fad (426)
 play track 2 to track 3 -> 0 | commands 1000 0201 0000 0301 | HIRQ written FFFE
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=416
+   fad=407
+# //? seek time: fad (417)
 play, start NOCHG -> 0 | commands 10FF FFFF 00FF FFFF | HIRQ written FFFE
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=415
+   fad=408
+# //? seek time: fad (416)
 play track 9 (none) -> 0 | commands 1000 0901 0000 0901 | HIRQ written FFFE
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000003
    idx=00000001
-   fad=716
+   fad=705
+# //? seek time: fad (716)
 seek END -> 0 | commands 1100 0000 0000 0000 | HIRQ written FFFE
   status: returned 0 status=00000002
    flgrep=000000FF
@@ -193,7 +209,8 @@ play track 2 index 1 to track 3 index 99, mode 128 -> 0 | commands 1000 0201 800
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=416
+   fad=364
+# //? seek time: fad (416)
 play track 3 index 2 to track 3 index 1, mode 127 -> 0 | commands 1000 0302 7F00 0301 | HIRQ written FFFE
   status: returned 0 status=00000001
    flgrep=00000000
@@ -203,18 +220,20 @@ play track 3 index 2 to track 3 index 1, mode 127 -> 0 | commands 1000 0302 7F00
    fad=642
 play, start DFL, end DFL -> 0 | commands 1000 0000 0000 0000 | HIRQ written FFFE
   status: returned 0 status=00000003
-   flgrep=00000080
-   ctladr=00000041
-   tno=00000001
+   flgrep=00000000
+   ctladr=00000001
+   tno=00000002
    idx=00000001
-   fad=297
+   fad=384
+# //? seek time: fad (395)
 play fad 700 to track 3 index 1 -> -5 | commands 1080 02BC 0000 0301 | HIRQ written FFFE
   status: returned 0 status=00000003
    flgrep=00000000
    ctladr=00000001
    tno=00000002
    idx=00000001
-   fad=395
+   fad=459
+# //? seek time: fad (471)
 play fad 75000, 70000 sectors -> 0 | commands 1081 24F8 0081 1170 | HIRQ written FFFE
   status: returned 0 status=00000001
    flgrep=00000000

@@ -1,9 +1,9 @@
 <!--
 	Name:         cd.md
 	Description:  The behavior of SGL and SBL functions, module cd (#22)
-	Version:      0.2.0
+	Version:      0.2.1
 	Created:      28-11-2026
-	Modified:     05-12-2026
+	Modified:     29-12-2026
 	Author:       Sebastian Toyos
 -->
 # CD: GFS files and CDC
@@ -27,7 +27,9 @@ Initializes the CD system: it sends the CD block's command 04H with the four arg
 | CDC_PTYPE_TNO | the track times 256, plus the index |
 | CDC_PTYPE_NOCHG | FFFFFFH |
 
-Measured (#251): native emulator, commit 31809f2a, Sega's CDC (in LIBCD.A) linked, on a disc with two CD-DA tracks of the probe's own: [`records/cdc.txt`](records/cdc.txt) has 27 calls of the five functions, each with its arguments, what it returned, the commands and HIRQ writes the native traced between marks on both sides of it, and the status some frames later. The same steps without the calls send no command. The table and the five functions' rules, written again from this text, give the commands of the 27 calls, and they don't when a frame address has no 800000H, when pmode is cut to its low 4 bits, when NOCHG is 0, or when CdInit's last two arguments are swapped.
+Measured (#251, again for #1109): native emulator, chevoz a9ed3799 with the console's drive, Sega's CDC (in LIBCD.A) linked, on a disc with two CD-DA tracks of the probe's own: [`records/cdc.txt`](records/cdc.txt) has 27 calls of the five functions, each with its arguments, what it returned, the commands and HIRQ writes the native traced between marks on both sides of it, and the status some frames later. The same steps without the calls send no command. The table and the five functions' rules, written again from this text, give the commands of the 27 calls, and they don't when a frame address has no 800000H, when pmode is cut to its low 4 bits, when NOCHG is 0, or when CdInit's last two arguments are swapped. On 31809f2a, where the record was first taken, the calls returned the same and sent the same words; the statuses after them differ with what the native's CD block has learnt since.
+
+**What of a status doesn't hang on the drive's time (#1109).** The native takes a time to seek that no console has given, so where a play has got to some frames after its call is the native's own. The record marks those fields with "//? seek time", from the same program on a drive that seeks at once. What the drive goes through, in order and with no times, is the same on both: [`records/cdc_states.txt`](records/cdc_states.txt), 10 plays and seeks, each with every change of the report until it pauses. //? Neither is measured on the console.
 
 //? Not measured: what each argument changes in the CD block (the native's CD block doesn't emulate all of it), the first argument's other values, and the third and fourth ones with a read that fails. Nothing on the console.
 
@@ -39,7 +41,7 @@ Starts playing from one position to another: it sends the CD block's command 10H
 
 It returns 0 once the command has been answered, and -5 when the CD block rejects it. A start by frame address with an end by track was rejected, after it was sent as usual. A track that isn't on the disc (9) returned 0. The play starts after the call returned: 60 frames later the status was PLAY.
 
-The status in the record shows what each play did on the native. It plays the part given and pauses at its end (PAUSE). With mode 1 the part was played again, flgrep had 1 after it and then it paused. With mode 15 it repeated without end, and flgrep went up to 4 in the time measured. With both positions at NOCHG it went on from where it was.
+The status in the record shows what each play did on the native. It seeks (SEEK) to the start, plays the part given and pauses at its end (PAUSE). With mode 1 the part was played again, with a seek back to its start, flgrep had 1 from that seek on, and then it paused. With mode 15 it repeated without end, a seek before each time and flgrep one more at each. A play whose end is a track goes on to where the next track's index 1 starts, through that track's index 0 (the pause before it, which the report gives as the next track's), or to the lead-out (tno AAH) after the last one. With both positions at NOCHG it went on from where it was.
 
 Measured (#251): 14 plays of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit's record.
 
@@ -51,7 +53,7 @@ Measured (#251): 14 plays of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit
 
 Moves the pickup to a position: it sends the CD block's command 11H. CR1 is 1100H plus the position's high byte, CR2 its low word, and CR3 and CR4 are 0 (`CDC_CdInit` has the positions). It returns 0 once the command has been answered. On the native:
 
-- With a track and index, or a frame address, the drive is paused there: track 2 index 1 gave 342 (its start), and 600 gave 600.
+- With a track and index, or a frame address, the drive is paused there: track 2 index 1 gave 342 (its start), and 600 gave 600, as track 3 index 0: it is in the pause before track 3's index 1, at 642.
 - With CDC_PTYPE_DFL or CDC_PTYPE_END, 1100 0000 0000 0000, the drive stops: STANDBY, with the report's fields at FF and fad at 16777215. SaturnRingLib stops the music this way.
 - With CDC_PTYPE_NOCHG, 11FF FFFF 0000 0000, it stayed paused where it was.
 
@@ -63,7 +65,7 @@ Measured (#251): 6 seeks of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit'
 
 `int32_t CDC_GetCurStat(CdcStat *)`
 
-Reads the drive's state: it sends the CD block's command 00H, with CR1 to CR4 at 0, and writes the answer into the CdcStat: status (one of CDC_ST_PAUSE, _PLAY, _STANDBY and the others in interface.json) and the report's flgrep, ctladr, tno, idx and fad. It returns 0. Playing track 3, for instance, gave status 3 (PLAY), flgrep 0, ctladr 1 (01H: an audio track), tno 3, idx 1 and fad 716. Paused on the data track gave status 1, flgrep 80H, ctladr 41H, tno 1 and idx 1. With no position (STANDBY), flgrep, ctladr, tno and idx are FF and fad is 16777215 (FFFFFFH).
+Reads the drive's state: it sends the CD block's command 00H, with CR1 to CR4 at 0, and writes the answer into the CdcStat: status (one of CDC_ST_PAUSE, _PLAY, _STANDBY and the others in interface.json) and the report's flgrep, ctladr, tno, idx and fad. It returns 0. Playing track 3, for instance, gave status 3 (PLAY), flgrep 0, ctladr 1 (01H: an audio track), tno 3, idx 1 and fad 716. Paused on the data track gave status 1, flgrep 0, ctladr 41H, tno 1 and idx 1 (//? flgrep was 80H there on 31809f2a: whether the console sets its bit 7 in a pause isn't settled). With no position (STANDBY), flgrep, ctladr, tno and idx are FF and fad is 16777215 (FFFFFFH).
 
 Measured (#251): a status after each step of [`records/cdc.txt`](records/cdc.txt), in CDC_CdInit's record, with the structure filled with 5A before each one, and one call with its command in the record.
 
