@@ -4,9 +4,10 @@
 #               tv_steps.h sgl_handover.py writes); sgl_handover.py builds this project, dumps each disc at frame
 #               1380 and reads the frames' VDP2 writes in the native's --events. SGL_HANDOVER_CONTROL builds them as
 #               one of its controls.
-# Version:      0.1.3
+# Version:      0.1.4
 # Created:      08-12-2026
-# Modified:     16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
+# Modified:     29-12-2026 (0.1.4: libjanus/scu for the scu-internal.h of the system.c copied, #1154),
+#               16-12-2026 (0.1.3: frames counted from power on with the console drive's boot, #832),
 #               08-12-2026 (0.1.1: quiet and clear over slTVOff's Janus calls, #581)
 #               09-12-2026 (0.1.2: lost over the frame's register step, Janus's vdp_frame, #582)
 # Author:       Sebastian Toyos
@@ -68,6 +69,6 @@ foreach(_run IN ITEMS "f1:1" "f2:2" "exten:3" "ramctl:4" "direct:5" "scroll:6" "
 	target_compile_definitions(sgl_handover_${_name} PRIVATE HANDOVER_RUN=${_number})
 	target_include_directories(sgl_handover_${_name} PRIVATE "${SGL_HANDOVER_STEPS_DIR}")
 	if(_system)
-		target_include_directories(sgl_handover_${_name} PRIVATE "${SATURN_SDK}/janus/libsgl")
+		target_include_directories(sgl_handover_${_name} PRIVATE "${SATURN_SDK}/janus/libsgl" "${SATURN_SDK}/janus/libjanus/scu")
 	endif()
 endforeach()

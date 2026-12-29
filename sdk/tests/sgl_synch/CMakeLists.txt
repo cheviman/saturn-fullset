@@ -1,9 +1,9 @@
 # Name:         CMakeLists.txt
 # Description:  libsgl's slSynch with a late frame (#550): the discs sdk/tests/sgl_synch.py runs, listed by it in
 #               SGL_SYNCH_DISCS
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      29-12-2026
-# Modified:     29-12-2026
+# Modified:     29-12-2026 (0.1.1: libjanus/scu for the scu-internal.h of the system.c copied, #1154)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory. An item of
@@ -68,7 +68,7 @@ foreach(_item IN LISTS SGL_SYNCH_DISCS)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL SYNCH"
 	)
-	target_include_directories(${_disc} PRIVATE "${_libsgl}")
+	target_include_directories(${_disc} PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 	target_compile_definitions(${_disc} PRIVATE SYNCH_CONST=${_synch_const} LATE_INS=${_late_ins}
 		LATE_LINE=${_late_line} "CASES=${_cases}")
 endforeach()

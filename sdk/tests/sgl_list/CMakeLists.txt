@@ -2,9 +2,10 @@
 # Description:  libsgl's VDP1 list test (#18, #271): a disc for each program sgl_list.py writes from
 #               spec/sgl/records/list_*.txt (SGL_LIST_CASES, a folder with a cases_<name>.c for each of them, and
 #               programs.cmake, which names them with their work area's sizes).
-# Version:      0.6.0
+# Version:      0.6.1
 # Created:      30-11-2026
-# Modified:     06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
+# Modified:     29-12-2026 (0.6.1: libjanus/scu for the scu-internal.h of the system.c copied, #1154),
+#               06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
 #               07-12-2026 (0.3.0: the late frame's disc and its two controls, #510)
 #               07-12-2026 (0.4.0: negative.c's discs and three controls, #505)
 #               08-12-2026 (0.5.0: the clearing command's controls break the options list.c passes, #579)
@@ -40,7 +41,7 @@ foreach(_program IN LISTS SGL_LIST_PROGRAMS)
 	# The records' calls, one after another, built for size: nothing here goes by their time, and sgl_list_depth's went
 	# past SGL's system area with the 11 KB libsgl grew in #1044.
 	set_source_files_properties("${SGL_LIST_CASES}/cases_${_name}.c" PROPERTIES COMPILE_OPTIONS -Os)
-	target_include_directories(sgl_list_${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${_libsgl}")
+	target_include_directories(sgl_list_${_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 	target_compile_definitions(sgl_list_${_name} PRIVATE
 		WORK_MAX_POLYGONS=${_polygons}
 		WORK_MAX_VERTICES=${_vertices}
@@ -72,7 +73,7 @@ saturn_add_disc(sgl_list_late
 	LIBRARIES sgl
 	IP_TITLE "SATURN-FULLSET SGL LIST"
 )
-target_include_directories(sgl_list_late PRIVATE "${_libsgl}")
+target_include_directories(sgl_list_late PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 target_compile_definitions(sgl_list_late PRIVATE ${_late_work})
 foreach(_name IN ITEMS sent now)
 	string(REPLACE "${_system_at_once}" "${_late_${_name}}" _changed "${_system}")
@@ -84,7 +85,7 @@ foreach(_name IN ITEMS sent now)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL LIST"
 	)
-	target_include_directories(sgl_list_late_${_name} PRIVATE "${_libsgl}")
+	target_include_directories(sgl_list_late_${_name} PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 	target_compile_definitions(sgl_list_late_${_name} PRIVATE ${_late_work})
 endforeach()
 
@@ -105,7 +106,7 @@ foreach(_run IN LISTS SGL_LIST_NEGATIVE)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL LIST"
 	)
-	target_include_directories(sgl_list_negative_${_name} PRIVATE "${_libsgl}")
+	target_include_directories(sgl_list_negative_${_name} PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 	target_compile_definitions(sgl_list_negative_${_name} PRIVATE ${_late_work} TEST_TV=${_tv} TEST_FRAME_COUNT=${_frames})
 endforeach()
 list(GET SGL_LIST_NEGATIVE 0 _first)
@@ -135,7 +136,7 @@ foreach(_name IN ITEMS none size word16)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL LIST"
 	)
-	target_include_directories(sgl_list_negative_${_name} PRIVATE "${_libsgl}")
+	target_include_directories(sgl_list_negative_${_name} PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 	target_compile_definitions(sgl_list_negative_${_name} PRIVATE ${_late_work} TEST_TV=${_first_tv}
 		TEST_FRAME_COUNT=${_first_frames})
 endforeach()

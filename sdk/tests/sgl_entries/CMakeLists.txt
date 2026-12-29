@@ -1,9 +1,10 @@
 # Name:         CMakeLists.txt
 # Description:  Smpc_Peripheral and Smpc_Status slSynch by slSynch, and slRequestCommand's plans, on libsgl (#948): a disc
 #               for each item of SGL_ENTRIES_DISCS, which sdk/tests/sgl_entries.py gives with the plan's file
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      25-12-2026
-# Modified:     25-12-2026
+# Modified:     29-12-2026 (0.1.1: libjanus/scu for the scu-internal.h of the system.c copied, #1154),
+#               25-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -68,7 +69,7 @@ foreach(_item IN LISTS SGL_ENTRIES_DISCS)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL ENTRIES"
 	)
-	target_include_directories(${_disc} PRIVATE "${SGL_ENTRIES_FOLDER}" "${_libsgl}")
+	target_include_directories(${_disc} PRIVATE "${SGL_ENTRIES_FOLDER}" "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 	if(_control STREQUAL "none")
 		target_compile_options(${_disc} PRIVATE -Werror)
 	endif()

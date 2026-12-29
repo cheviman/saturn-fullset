@@ -6,9 +6,10 @@
 #               and with the two. fill fills VDP1's command tables with a mark first (#319). SGL_SYSTEM_CONTROL
 #               builds them as one of the controls: of libsgl's cells (#362), of the command tables (#319) or of
 #               the clock change's order (#514).
-# Version:      0.11.0
+# Version:      0.11.1
 # Created:      28-11-2026
-# Modified:     25-12-2026 (0.11.0: the intf_early and intf_pass controls, intf_ist gone, #1045),
+# Modified:     29-12-2026 (0.11.1: libjanus/scu for the scu-internal.h of the system.c copied, #1154),
+#               25-12-2026 (0.11.0: the intf_early and intf_pass controls, intf_ist gone, #1045),
 #               24-12-2026 (0.10.0: the smpc control, #486),
 #               16-12-2026 (0.9.1: frames counted from power on with the console drive's boot, #832),
 #               07-12-2026 (0.7.0: the order control, #514)
@@ -118,7 +119,7 @@ if(SGL_SYSTEM_INTF_DIR)
 		target_compile_definitions(sgl_system_intf_${_k} PRIVATE INTF_RUN=${_k})
 		target_include_directories(sgl_system_intf_${_k} PRIVATE "${SGL_SYSTEM_INTF_DIR}")
 		if(_intf_system)
-			target_include_directories(sgl_system_intf_${_k} PRIVATE "${_libsgl}")
+			target_include_directories(sgl_system_intf_${_k} PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 		endif()
 	endforeach()
 endif()

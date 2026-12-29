@@ -3,9 +3,10 @@
 #               with one thing broken, made at configure time as sgl_window's are (a source without the text stops the
 #               configure): sgl_random_step, whose slInitSystem moves the generator four steps and not five, and
 #               sgl_random_carry, whose slRandom loses the rounding's carry. sdk/tests/sgl_random.py runs all three.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      25-12-2026
-# Modified:     25-12-2026
+# Modified:     29-12-2026 (0.1.1: libjanus/scu for the scu-internal.h of the system.c copied, #1154),
+#               25-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -52,5 +53,5 @@ foreach(_name IN ITEMS step carry)
 		LIBRARIES sgl
 		IP_TITLE "SATURN-FULLSET SGL RANDOM"
 	)
-	target_include_directories(sgl_random_${_name} PRIVATE "${_libsgl}")
+	target_include_directories(sgl_random_${_name} PRIVATE "${_libsgl}" "${SATURN_SDK}/janus/libjanus/scu")
 endforeach()
