@@ -105,9 +105,10 @@ static const placed_t _models[] = {
 	{ KIND_FRAME,       0, { 42, 0 } },
 	{ KIND_FIXED,       0, { 22, 8 } },
 	{ KIND_FRAME_FIXED, 3, { 30, 0 } },
+	{ KIND_FRAME,       5, { 24, -4 } },
+	// The last ones plain, for the master to take at the wait
 	{ KIND_MESH,        0, { 40, 12 } },
-	{ KIND_MESH,        0, { 36, -8 } },
-	{ KIND_FRAME,       5, { 24, -4 } }
+	{ KIND_MESH,        0, { 36, -8 } }
 };
 
 #define MODELS (sizeof(_models) / sizeof(_models[0]))
