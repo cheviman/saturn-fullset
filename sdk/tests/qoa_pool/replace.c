@@ -7,9 +7,10 @@
  *                  key off too many (#1194). What the calls return and how long they take goes out on the master's SCI, and the sound is
  *                  sdk/tests/qoa_pool.py's to read. The discs decode on the master or by the slave's jobs, with the pool
  *                  in 16 or 8 bits, and with the beginnings left to jobs.
- *    Version:      0.2.1
+ *    Version:      0.2.2
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.2.1: the beginnings only in the disc that gives them to the pool);
+ *    Modified:     29-12-2026 (0.2.2: with beginnings, the old sound heard long enough to fit the gain to, #1175);
+ *                  29-12-2026 (0.2.1: the beginnings only in the disc that gives them to the pool);
  *                  29-12-2026 (0.2.0: two channels that lose a slot, #1194);
  *                  29-12-2026
  *    Author:       Sebastian Toyos
@@ -59,8 +60,10 @@ typedef int16_t sample_t;
 #define PAN_LEFT		0x1F
 #define PAN_RIGHT		0x0F
 
-// A sound is stopped or replaced this many frames after it starts, and heard for HEARD_FRAMES after that.
-#define OLD_FRAMES		6
+// A sound is stopped or replaced this many frames after the call that plays it, and heard for HEARD_FRAMES after that.
+// qoa_pool.py fits the slot's gain to the first 4,096 outputs of the first one, and with beginnings left to jobs it
+// starts up to 3 frames after the call: 6 frames left it 2,947 outputs there, and the fit took in the next sound.
+#define OLD_FRAMES		(QOA_POOL_BEGINS ? 9 : 6)
 #define HEARD_FRAMES		20
 // The silence after each step, which tells one from the next, and the room's 100 ms over.
 #define GAP_FRAMES		16

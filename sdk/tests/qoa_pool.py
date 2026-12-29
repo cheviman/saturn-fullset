@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.5.1
+Version:      0.5.2
 Created:      27-12-2026
-Modified:     29-12-2026 (0.5.1: two channels that lose a slot, #1194);
+Modified:     29-12-2026 (0.5.2: replace.c's old sound heard for 9 frames, not 6, in the disc with beginnings, #1175);
+              29-12-2026 (0.5.1: two channels that lose a slot, #1194);
               29-12-2026 (0.5.0: replace.c's discs, a play in the place of a slot's sound, #1175);
               29-12-2026 (0.4.0: samples.c's two discs, sounds kept as samples, #1169);
               29-12-2026 (0.3.0: the pool in 8 bits, held to the decoded samples cut to their high byte, #1160);
@@ -82,8 +83,9 @@ RELEASE_OUTPUTS = 256
 RELEASE_LATE = 32
 # How long after the old sound's key off the new one is looked for: 100 ms.
 NEW_WITHIN = 4410
-# replace.c's OLD_FRAMES, the frames of two channels heard before a slot is taken, and the outputs of a frame.
-OLD_FRAMES = 6
+# replace.c's OLD_FRAMES, the frames of two channels heard before a slot is taken, and the outputs of a frame. gain_fit
+# needs more than FIT outputs of the first sound, which with beginnings left to jobs starts up to 3 frames late.
+OLD_FRAMES, OLD_FRAMES_BEGINS = 6, 9
 FRAME_OUTPUTS = 735
 # The samples an evicted sound of samples.c copies when it is played again: MONO_SAMPLES.
 EVICTED = 20000
@@ -313,7 +315,7 @@ def release_check(sides, old, new):
 	return f"the new sound {gap} outputs ({gap / 44.1:.1f} ms) after the key off", None
 
 
-def orphan_check(piece, orphan):
+def orphan_check(piece, orphan, frames):
 	"""(what was found, problem or None): the side of the slot that wasn't taken is heard for the frames before, and no
 	more, while the other side goes on with what came after."""
 	what = ("left", "right")[orphan]
@@ -321,9 +323,9 @@ def orphan_check(piece, orphan):
 	if not heard:
 		return f"the {what} side", "not heard at all"
 	length = heard[-1] - heard[0]
-	if not (OLD_FRAMES - 3) * FRAME_OUTPUTS < length < (OLD_FRAMES + 3) * FRAME_OUTPUTS:
-		return f"the {what} side", f"heard for {length} outputs: {OLD_FRAMES} frames of it were due"
-	if not any(abs(v) > NEAR for v in piece[1 - orphan][heard[0] + (OLD_FRAMES + 3) * FRAME_OUTPUTS:]):
+	if not (frames - 3) * FRAME_OUTPUTS < length < (frames + 3) * FRAME_OUTPUTS:
+		return f"the {what} side", f"heard for {length} outputs: {frames} frames of it were due"
+	if not any(abs(v) > NEAR for v in piece[1 - orphan][heard[0] + (frames + 3) * FRAME_OUTPUTS:]):
 		return "the other side", "nothing is heard after"
 	return f"the {what} side silent after {length} outputs", None
 
@@ -377,7 +379,8 @@ def check_replace(disc, lines, sides, sounds):
 	channels = (("a sound on the first slot of two channels", 1), ("a sound on their second slot", 0),
 		("the program's own sound on their first slot", 1))
 	for (name, orphan), (start, last) in zip(channels, found[4:]):
-		what, problem = orphan_check([side[max(0, start - 64):last + 64] for side in sides], orphan)
+		what, problem = orphan_check([side[max(0, start - 64):last + 64] for side in sides], orphan,
+			OLD_FRAMES_BEGINS if disc.endswith("_begins") else OLD_FRAMES)
 		results.append((f"{disc}, {name}: {what}", problem))
 	return results
 
