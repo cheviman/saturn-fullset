@@ -38,9 +38,10 @@
 #               runs of commands at one depth, and their control gives them in the other order. The instance discs
 #               (#1156) draw a list with animated models and fixed lists in it with render_meshes_post and
 #               render_meshes_xform and compare it with the four calls' own.
-# Version:      0.32.0
+# Version:      0.33.0
 # Created:      21-11-2026
-# Modified:     29-12-2026 (0.32.0: mic3d_instances, animated models and fixed lists in a list, #1156),
+# Modified:     29-12-2026 (0.33.0: mic3d_lookat, camera_lookat alone, #1170),
+#               29-12-2026 (0.32.0: mic3d_instances, animated models and fixed lists in a list, #1156),
 #               28-12-2026 (0.31.0: mic3d_cue_colors, the depth cue from a table of colours, #1141),
 #               29-12-2026 (0.30.0: mic3d_runs, runs of the program's commands at one depth, #1145),
 #               26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
@@ -70,6 +71,21 @@ foreach(_index IN ITEMS 0 1 2)
 		IP_TITLE "SATURN-FULLSET MIC3D"
 	)
 	target_compile_definitions(mic3d_f${_index} PRIVATE MIC3D_FRAME_INDEX=${_index})
+endforeach()
+
+# The camera from camera_lookat alone (#1170), of the second frame: mic3d.py checks it as mic3d_f1. The control puts the
+# position itself in the matrix's translation, as camera_lookat left it, and mic3d.py must fail on it.
+foreach(_way IN ITEMS 1 2)
+	set(_name mic3d_lookat)
+	if(_way EQUAL 2)
+		set(_name mic3d_lookat_control)
+	endif()
+	saturn_add_disc(${_name}
+		SOURCES main.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D"
+	)
+	target_compile_definitions(${_name} PRIVATE MIC3D_FRAME_INDEX=1 MIC3D_LOOKAT_ALONE=${_way})
 endforeach()
 
 # MIC3D_LIGHT_CASE picks the row of scene_light_cases the disc lights the scene with; mic3d.py

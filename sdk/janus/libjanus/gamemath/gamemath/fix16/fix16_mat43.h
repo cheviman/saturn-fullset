@@ -190,12 +190,15 @@ extern void fix16_mat43_invert(const fix16_mat43_t *m0, fix16_mat43_t *result);
 /// @endcode
 extern void fix16_mat43_inplace_invert(fix16_mat43_t *m0);
 
-/// @brief Builds a view matrix looking from one position toward another with a given up direction.
+/// @brief Builds the axes of a view from one position toward another with a given up direction, and leaves the position
+/// itself in the translation.
+/// @details So it isn't the whole view matrix: that one's translation is less each row of the rotation by from
+/// (libmic3d's camera_lookat() puts it).
 ///
 /// @param from The eye position.
 /// @param to The target position.
 /// @param up The up direction.
-/// @param[out] result The view matrix.
+/// @param[out] result The view's rotation, with from as its translation.
 ///
 /// ### Example
 /// @code{.c}

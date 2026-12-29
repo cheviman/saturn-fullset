@@ -94,7 +94,6 @@ scene_draw(angle_t turn)
 	};
 
 	camera_lookat(&camera);
-	camera_moveto(&camera);
 
 	fix16_mat43_identity(&car_world);
 	fix16_mat33_y_rotate(&car_world.rotation, turn, &car_world.rotation);

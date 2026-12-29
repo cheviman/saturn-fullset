@@ -776,6 +776,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **libmic3d: `camera_lookat()` places the camera** (#1170): it left the position itself in the camera matrix's translation,
+  right only for a camera on the axis it looks along, until a `camera_moveto()` with the same camera. A program that calls both
+  draws the same. `fix16_mat43_lookat()` does what it did, and its text says so.
 - **`cpu/wdt.h` compiles included first** (#1151): it named types no header it included had.
 - **`gamemath/float.h` no longer defines `fmod` and `fmodf` of its own** in C++ (#1151): they are the C library's, so
   `<math.h>` and `<cmath>` go with gamemath in either order.
