@@ -103,7 +103,8 @@ __BEGIN_DECLS
  * starts once a list and vdp1_sync_wait returns after the change. Its meshes
  * (render_mesh_xform) can go while the VDP1 draws the last list: they write
  * only work RAM, and render_end is what writes VDP1 VRAM, so vdp1_sync_wait
- * goes between the last mesh and render_end (#891, demo3d's loop) */
+ * goes between the last mesh and render_end (#891, demo3d's loop), but with
+ * render_two_lists_set (#1142) */
 
 /** A frame holds as many commands (one for each face drawn, each quad of a cut
  * one, each piece and each command inserted) as the smaller of two limits
@@ -381,6 +382,45 @@ extern void render_far_level_set(uint32_t level);
  * @endcode
  */
 extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count);
+/**
+ * Keeps the frame's command list in two places of VDP1 VRAM, so that render_end sends a list while the VDP1 draws the
+ * one before, and the next drawing starts at the change of buffers with no list to copy first (#1142). The command
+ * region of vdp1_vram_partitions_set, after the 4 tables of libmic3d's preamble, is cut in two halves: a list holds
+ * half of what it held (1022 commands of Janus's default 2048 tables), or CONFIG_MIC3D_CMDT_COUNT less one if fewer,
+ * and one command more stops on an assert. Off by default.
+ *
+ * With it on, the loop calls render_end with the list before still being drawn, with no vdp1_sync_wait before it:
+ * meshes, render_end, vdp1_sync_render, vdp1_sync. render_end sends the list to the half the VDP1 isn't reading, then
+ * waits for the drawing of the list before to end, at the change of buffers at the latest, and only then writes the
+ * command that calls the new one; a program that calls it with a list being drawn and another waiting for the change
+ * waits there too. vdp1_sync_render waits for the change and starts the new list. The tables of light_gst_set and the
+ * texture copies of render_subdivide_auto_set are written after that wait, when nothing reads them, so they need one
+ * place as without it. What the program writes to VRAM by itself (gst_put, lamps, vdp1_sync_cmdt_put) is its own to
+ * keep off the list being drawn. A vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT) program calls vdp2_sync for a frame
+ * before the next render_end, as without it.
+ *
+ * It takes a variable or a fixed interval (vdp1_sync_interval_set): render_end stops on an assert in the automatic one,
+ * and in double-density interlace, which takes it. Call it between frames, not between a frame's meshes; it waits for
+ * the sync of the list before (vdp1_sync_wait) when it changes the setting.
+ *
+ * @param two_lists True for two places, false for the one that libmic3d starts with.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t mesh;
+ * extern const fix16_mat43_t world_matrix;
+ * vdp1_sync_interval_set(-1);
+ * render_two_lists_set(true);
+ *
+ * while (true) {
+ * 	render_mesh_xform(&mesh, &world_matrix);
+ * 	render_end();
+ * 	vdp1_sync_render();
+ * 	vdp1_sync();
+ * }
+ * @endcode
+ */
+extern void render_two_lists_set(bool two_lists);
 /**
  * Finishes the frame: sorts all accumulated commands, sets up the VDP1 subroutine call, and puts the command list to
  * the VDP1.

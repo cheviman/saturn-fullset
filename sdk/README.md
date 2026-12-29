@@ -1839,6 +1839,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d_many.py build/sdk/tests/mic3d_many
    ```
 
+   `render_two_lists_set()` (#1142) keeps the frame's list in two halves of the command region, so that `render_end`
+   sends one while the VDP1 draws the other, with no `vdp1_sync_wait` before it. `mic3d_lists` draws 1,006 commands and
+   a lit mesh both ways; its script compares the line each drawing starts at and the frames dot by dot, and checks the
+   asserts of a list past its half, of the automatic interval and of double-density interlace. `--control` must fail:
+
+   ```
+   py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists
+   py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists --control
+   ```
+
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
    transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
    faces stay on the master; the slave's half is a job of the job system (below), which it starts unless the
