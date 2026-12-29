@@ -33,10 +33,12 @@
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, its levels of detail and
 #               its frames (#1047); and
-#               the point discs (#958) light meshes with libmic3d's point lights.
-# Version:      0.29.0
+#               the point discs (#958) light meshes with libmic3d's point lights. The over discs (#1145) draw over.h's
+#               commands over the scene and under it, and their control gives the HUD by a depth.
+# Version:      0.30.0
 # Created:      21-11-2026
-# Modified:     26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
+# Modified:     28-12-2026 (0.30.0: mic3d_over, the program's commands over the scene and under it, #1145),
+#               26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
 #               24-12-2026 (0.28.0: the point lights, #958),
 #               24-12-2026 (0.27.0: a portal's faces, mic3d_portal, #1016),
 #               24-12-2026 (0.26.0: the pieces libmic3d picks, mic3d_subdivide_auto and mic3d_room, #959),
@@ -583,6 +585,17 @@ saturn_add_disc(mic3d_portal
 	LIBRARIES mic3d meter
 	IP_TITLE "SATURN-FULLSET MIC3D PORTAL"
 )
+
+# The program's commands over the scene and under it (#1145): over.c's cases, over.h's OVER_CASE_, the second the
+# control, whose picture over.py must find different.
+foreach(_case RANGE 3)
+	saturn_add_disc(mic3d_over${_case}
+		SOURCES over.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D OVER"
+	)
+	target_compile_definitions(mic3d_over${_case} PRIVATE MIC3D_OVER_CASE=${_case})
+endforeach()
 
 # satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make
 # writes it, its MTL and its picture) converted in RGB, in 16 colours, in 256 and mixed, beside each other, and

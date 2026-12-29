@@ -954,6 +954,58 @@ extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
  */
 extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
   fix16_t depth_z);
+/**
+ * Copies of an array of the program's commands go under the whole scene: drawn before every face and every command
+ * inserted by depth, whatever theirs, a background's (#1145). The commands are drawn in the array's order; a later
+ * call's in the same frame go over an earlier one's, and every one goes under the scene, whether it is called before the
+ * meshes or after them.
+ *
+ * Each command goes as the program has it: nothing is culled or turned, and no portal's window cuts it, so its
+ * vertices are the program's to keep where the VDP1 draws them. Commands at or above VDP1_CMDT_USER_CLIP_COORD are
+ * left out, as render_cmdt_insert leaves them. They are taken from the same pool as the faces, count in
+ * render_cmdt_count_get and against the same limit, and a frame with them and no mesh is drawn. As with the rest,
+ * render_sort_depth_set must have been called.
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param cmdts The commands; must not be NULL. The program's array is never changed, and can change once it returns.
+ * @param count How many commands.
+ *
+ * ### Example
+ * @code{.c}
+ * static vdp1_cmdt_t sky[2]; // the program's own, set up once
+ * extern const mesh_t course;
+ * fix16_mat43_t world;
+ * fix16_mat43_identity(&world);
+ * render_cmdts_under_insert(sky, 2);
+ * render_mesh_xform(&course, &world);
+ * render_end();
+ * @endcode
+ */
+extern void render_cmdts_under_insert(const vdp1_cmdt_t *cmdts, uint32_t count);
+/**
+ * Copies of an array of the program's commands go over the whole scene: drawn after every face and every command
+ * inserted by depth, whatever theirs, a HUD's (#1145). A depth can't say this: within a sort list the last command
+ * inserted is drawn first, so one inserted at the nearest depth after the meshes is under every face of the nearest list.
+ * A later call's commands in the same frame go over an earlier one's. Everything else is
+ * render_cmdts_under_insert's.
+ *
+ * @param cmdts The commands; must not be NULL.
+ * @param count How many commands.
+ *
+ * ### Example
+ * @code{.c}
+ * static vdp1_cmdt_t hud[2]; // the program's own: its score and a message
+ * extern const mesh_t course;
+ * fix16_mat43_t world;
+ * fix16_mat43_identity(&world);
+ * render_mesh_xform(&course, &world);
+ * render_cmdts_over_insert(hud, 2);
+ * render_end();
+ * @endcode
+ */
+extern void render_cmdts_over_insert(const vdp1_cmdt_t *cmdts, uint32_t count);
 /** A program's point projected as a mesh's point is (#396): with either camera
  * its screen point is the vertex a mesh with that point and that world matrix
  * would have, y included, so a command placed on it lands on the mesh; past
