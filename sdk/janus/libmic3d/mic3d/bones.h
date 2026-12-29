@@ -164,8 +164,8 @@ typedef struct bones_face {
 	uint16_t texture;
 } bones_face_t;
 
-/// A mesh of bones: what doesn't change from a frame to another, and its frames. The program makes it: satasset doesn't yet
-/// (//? #1173).
+/// A mesh of bones: what doesn't change from a frame to another, and its frames. `satasset bones` writes one from a glTF with
+/// a skin (#1173), or the program makes it.
 typedef struct bones_mesh {
 	/// The points' x, y and z in 8.8 fixed point, each in its bone's axes: all of the first bone's, then the second's.
 	const int16_t *points;

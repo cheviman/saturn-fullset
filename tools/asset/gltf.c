@@ -444,6 +444,7 @@ typedef struct {
 	int parented;         // the nodes have their parents
 	Mat4 *joints;         // the skin's of the node being read: from the mesh as it was bound to where each joint is now
 	int joint_count;      // 0 for a node with no skin
+	int skin;             // the first one read, one more than its number; 0 before it
 	GltfMaterial *materials;
 	int material_count;
 	Gltf *out;
@@ -486,6 +487,17 @@ fail(const char *path, const char *fmt, ...)
 	fprintf(stderr, "\n");
 	va_end(args);
 	return 1;
+}
+
+static char *
+name_copy(const char *name)
+{
+	size_t n = strlen(name) + 1;
+	char *copy = (char *)malloc(n);
+	if (copy) {
+		memcpy(copy, name, n);
+	}
+	return copy;
 }
 
 // A JSON number as a size: whole, not negative and GLTF_SIZE_MAX at most, so a cast can't change it and two of them
@@ -765,6 +777,42 @@ node_global(GltfState *s, int n, int depth)
 	return 0;
 }
 
+// The first skin's joints into the model, for who writes their places and not the points (#1173).
+static int
+skin_keep(GltfState *s, int k, const cJSON *joints, const Accessor *bind)
+{
+	if (s->skin) {
+		s->out->skins += s->skin != k + 1 && s->out->skins == 1;
+		return 0;
+	}
+	int count = s->joint_count;
+	s->skin = k + 1;
+	s->out->skins = 1;
+	s->out->joints = (double (*)[16])calloc((size_t)count, sizeof(*s->out->joints));
+	s->out->inverse_binds = (double (*)[16])calloc((size_t)count, sizeof(*s->out->inverse_binds));
+	s->out->joint_names = (char **)calloc((size_t)count, sizeof(char *));
+	if (!s->out->joints || !s->out->inverse_binds || !s->out->joint_names) {
+		return fail(s->path, "out of memory");
+	}
+	s->out->joint_count = count;
+	const cJSON *nodes = cJSON_GetObjectItemCaseSensitive(s->root, "nodes");
+	for (int j = 0; j < count; j++) {
+		int at = index_of(cJSON_GetArrayItem(joints, j), s->node_count);
+		Mat4 from = mat4_identity();
+		if (bind && read_vector(s, bind, j, from.m)) {
+			return fail(s->path, "skin %d: cannot read joint %d's inverseBindMatrix", k, j);
+		}
+		memcpy(s->out->joints[j], s->nodes[at].global.m, sizeof(from.m));
+		memcpy(s->out->inverse_binds[j], from.m, sizeof(from.m));
+		const cJSON *name = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(nodes, at), "name");
+		s->out->joint_names[j] = name_copy(cJSON_IsString(name) ? name->valuestring : "");
+		if (!s->out->joint_names[j]) {
+			return fail(s->path, "out of memory");
+		}
+	}
+	return 0;
+}
+
 // The matrices of the joints of the skin of node n, whose JSON it is, into the state: none when it has no skin (glTF 2.0
 // specification, Skins).
 static int
@@ -828,7 +876,7 @@ skin_read(GltfState *s, int n, const cJSON *json)
 		j++;
 	}
 	s->joint_count = count;
-	return 0;
+	return skin_keep(s, k, joints, bind);
 }
 
 // The sets of joints of primitive p, of count vertices, whose node has a skin.
@@ -865,6 +913,44 @@ skin_sets(const GltfState *s, const cJSON *attrs, int p, int count, SkinSets *se
 		sets->weights[n] = w;
 		sets->count = n + 1;
 	}
+}
+
+// The joint that weighs most on a vertex skin_matrix took, the first of two that weigh the same, and the part of its weight
+// that is on others: a joint in two places weighs the sum of both (#1173).
+static void
+skin_most(const GltfState *s, const SkinSets *sets, int vertex, int *most, double *lost)
+{
+	int joints[GLTF_SKIN_SETS * 4];
+	double weights[GLTF_SKIN_SETS * 4], sum = 0.0, best = 0.0;
+	int count = 0;
+	for (int n = 0; n < sets->count; n++) {
+		const Accessor *from = sets->joints[n];
+		const uint8_t *element = s->buffers[from->buffer].data + from->offset + (size_t)vertex * from->stride;
+		double four[4];
+		if (read_vector(s, sets->weights[n], vertex, four)) {
+			return;
+		}
+		for (int k = 0; k < 4; k++) {
+			int joint = from->component == 2 ? element[k * 2] | element[k * 2 + 1] << 8 : element[k];
+			int at = 0;
+			while (at < count && joints[at] != joint) {
+				at++;
+			}
+			if (at == count) {
+				joints[count] = joint;
+				weights[count++] = 0.0;
+			}
+			weights[at] += four[k];
+			sum += four[k];
+		}
+	}
+	for (int i = 0; i < count; i++) {
+		if (weights[i] > best) {
+			best = weights[i];
+			*most = joints[i];
+		}
+	}
+	*lost = sum > 0.0 ? 1.0 - best / sum : 0.0;
 }
 
 // The matrix of a vertex of primitive p, inside the accessors of its sets: its joints', each as much as it weighs.
@@ -939,6 +1025,7 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 				if (skin_read(s, node_index, node_json)) {
 					return 1;
 				}
+				s->out->meshes_unskinned += s->joint_count == 0;
 				if (prims && cJSON_IsArray(prims)) {
 					int prim_count = cJSON_GetArraySize(prims);
 					for (int p = 0; p < prim_count; p++) {
@@ -1158,6 +1245,12 @@ walk_node(GltfState *s, int node_index, const Mat4 *parent_world, int depth)
 									mirrored = c == 0 ? mat3_determinant(&place) < 0.0 : mirrored;
 								}
 								morph_add(&morph, 0, idx, pos);
+								memcpy(tri->corners[c].bound, pos, sizeof(pos));
+								tri->corners[c].joint = -1;
+								tri->corners[c].lost = 0.0;
+								if (s->joint_count > 0) {
+									skin_most(s, &sets, idx, &tri->corners[c].joint, &tri->corners[c].lost);
+								}
 								tri->corners[c].pos[0] = place.m[0] * pos[0] + place.m[4] * pos[1] + place.m[8] * pos[2] + place.m[12];
 								tri->corners[c].pos[1] = place.m[1] * pos[0] + place.m[5] * pos[1] + place.m[9] * pos[2] + place.m[13];
 								tri->corners[c].pos[2] = place.m[2] * pos[0] + place.m[6] * pos[1] + place.m[10] * pos[2] + place.m[14];
@@ -1600,6 +1693,7 @@ pose_time(const GltfState *s, const cJSON *channels, const cJSON *samplers, Gltf
 	}
 	qsort(times, (size_t)total, sizeof(double), time_compare);
 	double first = times[0], last = times[total - 1];
+	pose->seconds = last - first;
 	if (pose->keyed) {
 		int kept = 0;
 		for (int i = 0; i < total; i++) {
@@ -2141,6 +2235,7 @@ gltf_read(const char *path, GltfPose *pose, Gltf *out)
 			s.materials[i].rgb[0] = 1.0;
 			s.materials[i].rgb[1] = 1.0;
 			s.materials[i].rgb[2] = 1.0;
+			s.materials[i].two_sided = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(mt, "doubleSided"));
 			const cJSON *pbr = cJSON_GetObjectItemCaseSensitive(mt, "pbrMetallicRoughness");
 			if (pbr && cJSON_IsObject(pbr)) {
 				const cJSON *bcf = cJSON_GetObjectItemCaseSensitive(pbr, "baseColorFactor");
@@ -2257,6 +2352,7 @@ gltf_read(const char *path, GltfPose *pose, Gltf *out)
 			out->materials[i].refused = s.materials[i].refused;
 			out->materials[i].image = s.materials[i].image;
 			out->materials[i].coord = s.materials[i].coord;
+			out->materials[i].two_sided = s.materials[i].two_sided;
 			out->materials[i].size = s.materials[i].size;
 			out->materials[i].picture = NULL;
 			out->materials[i].data = NULL;
@@ -2293,6 +2389,19 @@ gltf_read(const char *path, GltfPose *pose, Gltf *out)
 		out->material_count = s.material_count;
 	}
 
+	// The animations' names, for who takes them all (#1173). With no memory there are fewer.
+	const cJSON *animations = cJSON_GetObjectItemCaseSensitive(s.root, "animations");
+	int named = cJSON_IsArray(animations) ? cJSON_GetArraySize(animations) : 0;
+	out->animations = (char **)calloc((size_t)named + 1, sizeof(char *));
+	for (int i = 0; out->animations && i < named; i++) {
+		const cJSON *name = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(animations, i), "name");
+		out->animations[i] = name_copy(cJSON_IsString(name) ? name->valuestring : "");
+		if (!out->animations[i]) {
+			break;
+		}
+		out->animation_count = i + 1;
+	}
+
 	gltf_state_free(&s);
 	free(file_data);
 	return 0;
@@ -2322,4 +2431,19 @@ gltf_free(Gltf *g)
 	g->deps = NULL;
 	g->dep_count = 0;
 	g->normals = 0;
+	for (int i = 0; g->joint_names && i < g->joint_count; i++) {
+		free(g->joint_names[i]);
+	}
+	free(g->joint_names);
+	free(g->joints);
+	free(g->inverse_binds);
+	g->joint_names = NULL;
+	g->joints = g->inverse_binds = NULL;
+	g->joint_count = 0;
+	for (int i = 0; i < g->animation_count; i++) {
+		free(g->animations[i]);
+	}
+	free(g->animations);
+	g->animations = NULL;
+	g->animation_count = 0;
 }

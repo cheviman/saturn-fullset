@@ -3,8 +3,9 @@
  *    Description:  satasset's mesh conversion for a program that wants what it makes and not only its files (#1049): the
  *                  same function the command line runs, with the model it read and the mesh it wrote given back. The model
  *                  editor (tools/model) previews and exports with it, so what it writes is what satasset writes.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      26-12-2026
+ *    Modified:     29-12-2026 (0.2.0: a skin's mesh for bones_mesh.c, #1173)
  *    Author:       Sebastian Toyos
  */
 
@@ -60,6 +61,8 @@ typedef struct {
 	ModelRunPicture *pictures;
 	int picture_count;
 	int done;             // the rest is there: the mesh was made
+	int *joints;          // of a skin asked for (#1173): each point's joint, and NULL otherwise
+	double *lost;         // and the part of its weight that was on others
 	int frames;           // 1 for a still model
 	int point_count;
 	int32_t *points;      // each frame's points one after another, in fix16, as the console works them out
@@ -87,6 +90,8 @@ typedef struct {
 	const char *decisions;      // the model's decisions as text, in place of the file's; NULL for the file's
 	ModelRun *run;        // filled, NULL for none; the caller frees it with model_run_free
 	MeshCost *cost;       // filled with what the model costs, writing no file; NULL for none, and mesh_cost_free frees it
+	int skin;             // 1 for a glTF's skin (#1173): the points where the mesh has them, in no joint's place, each one of
+	                      // them its joint's, and no normals
 } ModelRunAsk;
 
 // The conversion of "satasset mesh", with the same arguments and the same messages; ask NULL for the command line's own.

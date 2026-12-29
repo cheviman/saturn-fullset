@@ -102,7 +102,7 @@ set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/m
 	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
 list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_executable(satasset asset/satasset.c ${SATASSET_MODEL_SOURCES}
-	asset/pcm.c asset/fontfile.c asset/po.c
+	asset/bones_mesh.c asset/pcm.c asset/fontfile.c asset/po.c
 	asset/song.c asset/song_build.c asset/smf.c asset/sf2.c asset/module.c
 	asset/module_song.c asset/audio.c asset/rate.c asset/qoa.c
 	# What the files of Tiled, LDtk and Aseprite become (#691); their readers are in the list above.

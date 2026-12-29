@@ -84,6 +84,7 @@
 #include <stdint.h>
 #include "stb_image.h"
 #include "pixel.h"
+#include "bones_mesh.h"
 #include "model.h"
 #include "pcm.h"
 #include "qoa.h"
@@ -1681,6 +1682,11 @@ convert(int argc, char **argv)
 	// Strings are not a picture: po.c reads the PO files and the font's characters (#38).
 	if (strcmp(fmt, PO_FORMAT) == 0) {
 		return po_main(argc, argv);
+	}
+
+	// A glTF's skin as a mesh of bones (#1173).
+	if (strcmp(fmt, BONES_FORMAT) == 0) {
+		return bones_main(argc, argv);
 	}
 
 	// A model is not a picture: model.c reads and writes it, with the same arguments (#85).
