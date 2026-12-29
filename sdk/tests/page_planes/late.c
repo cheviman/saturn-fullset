@@ -215,9 +215,11 @@ main(void)
 		_copy_init(&_planes.copy[c]);
 	}
 	vdp2_sprite_priority_set(0, SPRITE_PRIORITY);
+	// TVMD is sent by the sync: with the display off TVSTAT's VBLANK stays 1 and the loop's wait for the display
+	// would never return.
+	vdp2_tvmd_display_set();
 	vdp2_sync();
 	vdp2_sync_wait();
-	vdp2_tvmd_display_set();
 
 	vdp_sync_vblank_out_set(_vblank_out, NULL);
 
