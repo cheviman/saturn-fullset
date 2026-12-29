@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.9
+	Version:      0.1.10
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -143,6 +143,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `text_glyph_find(font, point)` — binary search; returns glyph index or `TEXT_NO_GLYPH`.
 - `text_glyph_get(font, point)` — glyph or fallback '?'; `TEXT_NO_GLYPH` if font has neither.
 - `text_glyph_advance(font, glyph, spacing)` — pen advance in dots.
+- `text_width(font, spacing, utf8)` — dots the pen moves in the widest line, the last glyph's spacing counted.
 - `text_vdp1_t` — font pointer, glyph/LUT VRAM bases, spacing.
 - `text_vdp1_load(text, font, palette, spacing)` — places glyphs + LUT in VDP1 VRAM; false when no room.
 - `text_vdp1_draw(text, utf8, x, y, depth)` — draws string as VDP1 sprites; returns sprite count.

@@ -3,13 +3,14 @@
  *    Description:  Text in a game's own font (#38): a UTF-8 string drawn with the glyphs satasset's font format
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122).
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      25-11-2026
  *    Modified:     12-12-2026 (#695: glyphs wider than a cell go to the VDP1 only)
  *                  16-12-2026 (0.3.1: text_vdp1_load queues both its loads or neither, #824)
  *                  24-12-2026 (0.4.1: a string's sprites in text-internal.h, for text_cache.c too, #696)
  *                  21-12-2026 (0.4.0: a character of the font's first run found with one look, a string's sprite
  *                  set once and its glyphs added from the one before, #929)
+ *                  29-12-2026 (0.5.0: text_width, #1150)
  *    Author:       Sebastian Toyos
  */
 
@@ -246,6 +247,33 @@ text_glyph_advance(const text_font_t *font, int32_t glyph, uint8_t spacing)
 
 	const uint8_t w = (glyph == TEXT_NO_GLYPH) ? font->glyph_width : font->widths[glyph];
 	return (uint16_t)(w + spacing);
+}
+
+uint32_t
+text_width(const text_font_t *font, uint8_t spacing, const char *utf8)
+{
+	assert((font != NULL) && (utf8 != NULL));
+
+	uint32_t widest = 0;
+	uint32_t line = 0;
+
+	while (*utf8 != '\0') {
+		uint32_t point;
+		utf8 = _next(utf8, &point);
+
+		if (point == TEXT_LINE_FEED) {
+			line = 0;
+			continue;
+		}
+
+		// Without widths every glyph moves the pen by the font's whole width, the missing one too, so it isn't looked
+		// for (#929).
+		line += text_glyph_advance(font, (font->widths != NULL) ? _glyph_get(font, point) : TEXT_NO_GLYPH, spacing);
+		if (line > widest) {
+			widest = line;
+		}
+	}
+	return widest;
 }
 
 bool

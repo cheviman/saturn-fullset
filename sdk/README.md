@@ -885,6 +885,15 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/text/po_build.py build/sdk
    ```
 
+   `text_width` (#1150): `text_width` draws each string up to the end of each of its lines with a glyph after it,
+   and the farthest place `text_vdp1_draw` puts that glyph must be what `text_width` gives: a font with widths, one
+   without, one with no `?`, LF, UTF-8 and characters the font lacks. Its control takes the glyph a dot right:
+
+   ```
+   py sdk/tests/text/width.py build/sdk/tests/text/text_width.cue
+   py sdk/tests/text/width.py build/sdk/tests/text/text_width_control.cue --control
+   ```
+
    The font file test (#695), [`tests/font_file`](tests/font_file): `font_file_bdf` draws the strings of
    `bitmap/en.po` in `fonts/PixelOperator-24.bdf` (made from `fonts/PixelOperator.ttf` by `make_bdf.py`) as
    satasset reads it, `font_file_sheet` in `sheet.png`, the sheet
