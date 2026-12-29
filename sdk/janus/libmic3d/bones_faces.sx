@@ -1,0 +1,503 @@
+/*
+ *    Name:         bones_faces.sx
+ *    Description:  A turned mesh's faces to the VDP1's commands, in a scene's chains (#1162): bones_scene.c's
+ *                  __bones_faces_add, the loop that a scene spends the most in, for the SH-2
+ *    Version:      0.1.0
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    void __bones_faces_add(bones_faces_t *faces)
+ *
+ *    bones_scene.c has it in C too, which is the description of what this does and what the PC runs. Over four corners'
+ *    places and as many pointers the compiler has no registers left, and each that it puts in the stack is a write to
+ *    work RAM. Here:
+ *      r8      the face, 8 bytes on once its corners are read   r12  the picture's centre
+ *      r9      the dots                                         r13  whether it is seen from behind; then temporary
+ *      r10     the command                                      r14  the bones_faces_t
+ *      r11     its normal                                       r4-r7  its corners' dots
+ *    A delay slot's instruction is written one space further in.
+ */
+
+/* bones_internal.h's bones_faces_t, which bones_scene.c checks: by r14, then its two other parts by a register each */
+#define FACES_HALF_WIDTH	0
+#define FACES_WIDTH		4
+#define FACES_HALF_HEIGHT	8
+#define FACES_HEIGHT		12
+#define FACES_END		16
+#define FACES_COMMAND_END	20
+#define FACES_COUNT		24
+#define FACES_CHAIN		28
+#define FACES_NEAR		32
+#define FACES_LIT		36
+#define FACES_GROUND		40
+#define FACES_LIGHTS		44
+#define FACES_BASE		48
+#define FACES_DARKEST		52
+#define FACES_SHADE		56
+#define FACES_NUMBER		60
+
+#define FACES_DRAWN		64
+#define DRAWN_TEXTURED		0
+#define DRAWN_TEXTURED_MODE	4
+#define DRAWN_BANK		8
+#define DRAWN_CHARACTER		12
+#define DRAWN_TEXTURES		16
+#define DRAWN_FLAT		20
+#define DRAWN_FLAT_MODE		24
+#define DRAWN_CODE		28
+#define DRAWN_SHADES		32
+
+#define FACES_ONCE		100
+#define ONCE_FACE		0
+#define ONCE_DOTS		4
+#define ONCE_NORMAL		8
+#define ONCE_COMMAND		12
+#define ONCE_CENTRE		16
+
+/* A bones_face_t after its four corners */
+#define FACE_BONE		2
+#define FACE_FLAGS		4
+#define FACE_TEXTURE		6
+#define FACE_TWO_SIDED		1
+
+#define BONE_BYTES		56
+#define SHADES			16
+/* mic3d/bones.h's BONES_SCENE_STEPS, and bones_scene.c's of two dots */
+#define STEPS			1024
+#define NEAR_STEPS		512
+
+	.section .text.___bones_faces_add, "ax", @progbits
+	.align 4
+	.global ___bones_faces_add
+___bones_faces_add:
+	mov.l r8, @-r15
+	mov.l r9, @-r15
+	mov.l r10, @-r15
+	mov.l r11, @-r15
+	mov.l r12, @-r15
+	mov.l r13, @-r15
+	mov.l r14, @-r15
+	sts.l pr, @-r15
+	mov r4, r14
+	add #FACES_ONCE, r4
+	mov.l @(ONCE_FACE, r4), r8
+	mov.l @(ONCE_DOTS, r4), r9
+	mov.l @(ONCE_NORMAL, r4), r11
+	mov.l @(ONCE_COMMAND, r4), r10
+	mov.l @(ONCE_CENTRE, r4), r12
+	bra .Lface
+	 nop
+.Lout_far:
+	bra .Lout_test
+	 nop
+.Lnear_test:
+	mov.l @(4, r4), r0
+	mov.l @(4, r5), r1
+	cmp/gt r0, r3
+	bt .Lnear_far
+	cmp/gt r1, r3
+	mov.l @(4, r6), r0
+	bt .Lnear_far
+	mov.l @(4, r7), r1
+	cmp/gt r0, r3
+	bt .Lnear_far
+	cmp/gt r1, r3
+	bt .Lnear_far
+	bra .Lside
+	 nop
+.Lnear_far:
+	bra .Lnear
+	 nop
+/* More than half show their back, and are done here. */
+.Lbehind:
+	mov r0, r1
+	mov.w @(FACE_FLAGS, r8), r0
+	tst #FACE_TWO_SIDED, r0
+	mov r1, r0
+	bf/s .Lseen
+	 mov #1, r13
+	mov.l @(FACES_END, r14), r0
+	add #8, r8
+	add #4, r11
+	cmp/hs r0, r8
+	bf .Lface
+	bra .Lend
+	 nop
+	.align 4
+/* A dot is 8 bytes. */
+.Lface:
+	mov.w @r8+, r4
+	mov.w @r8+, r5
+	mov.w @r8+, r6
+	mov.w @r8+, r7
+	shll2 r4
+	shll2 r5
+	shll2 r6
+	shll2 r7
+	add r4, r4
+	add r5, r5
+	add r6, r6
+	add r7, r7
+	mov.l @(FACES_NEAR, r14), r3
+	add r9, r4
+	add r9, r5
+	add r9, r6
+	add r9, r7
+/* Its corners' distances, only if some is too near: near is the least number otherwise, and is 0 after a shift. */
+	mov #0, r13
+	mov r3, r0
+	shll r0
+	tst r0, r0
+	bf .Lnear_test
+/* Its side: (cx - ax) (dy - by) against (cy - ay) (dx - bx). */
+.Lside:
+	mov.w @r6, r1
+	mov.w @r4, r2
+	mov.w @(2, r7), r0
+	sub r2, r1
+	mov r0, r3
+	mov.w @(2, r5), r0
+	mov.w @r7, r2
+	sub r0, r3
+	mov.w @(2, r6), r0
+	muls.w r1, r3
+	mov r0, r1
+	mov.w @(2, r4), r0
+	sts macl, r3
+	sub r0, r1
+	mov.w @r5, r0
+	sub r0, r2
+	muls.w r1, r2
+	mov.w @r4, r0
+	sts macl, r2
+	cmp/ge r2, r3
+	bt .Lbehind
+/* Most have their first corner on the screen, and need no more. */
+.Lseen:
+	mov.l @(FACES_HALF_WIDTH, r14), r1
+	mov.l @(FACES_WIDTH, r14), r2
+	add r1, r0
+	cmp/hi r2, r0
+	bt .Lout_far
+	mov.w @(2, r4), r0
+	mov.l @(FACES_HALF_HEIGHT, r14), r1
+	mov.l @(FACES_HEIGHT, r14), r2
+	add r1, r0
+	cmp/hi r2, r0
+	bt .Lout_far
+/* Its shade: the light by its normal. */
+.Lshade:
+	mov.l @(FACES_LIT, r14), r0
+	tst r0, r0
+	bt/s .Lcode
+	 mov.l @(FACES_SHADE, r14), r3
+	mov.w @(FACE_BONE, r8), r0
+	mov #BONE_BYTES, r1
+	mulu.w r0, r1
+	mov.l @(FACES_LIGHTS, r14), r1
+	mov.b @(0, r11), r0
+	sts macl, r2
+	add r2, r1
+	mov.w @r1+, r2
+	mov.l @(FACES_BASE, r14), r3
+	muls.w r0, r2
+	mov.b @(1, r11), r0
+	mov.w @r1+, r2
+	tst r13, r13
+	sts macl, r13
+	muls.w r0, r2
+	mov.b @(2, r11), r0
+	mov.w @r1, r1
+	sts macl, r2
+	muls.w r0, r1
+	add r2, r13
+	sts macl, r2
+	bt/s 1f
+	 add r2, r13
+	neg r13, r13
+1:	add r13, r3
+	shll r3
+	swap.w r3, r3
+	mov.l @(FACES_DARKEST, r14), r1
+	exts.w r3, r3
+	cmp/gt r3, r1
+	bt/s 1f
+	 mov #(SHADES - 1), r0
+	mov r3, r1
+	cmp/gt r0, r3
+	bf 1f
+	mov r0, r1
+1:	mov r1, r3
+/* What its dots add: of its texture's palette, or its colour. */
+.Lcode:
+	mov r14, r13
+	mov.w @(FACE_TEXTURE, r8), r0
+	add #FACES_DRAWN, r13
+	tst r0, r0
+	bt 1f
+	bra .Ltextured
+	 nop
+1:
+	mov.w @r8, r0
+	mov.l @(DRAWN_SHADES, r13), r1
+	mulu.w r0, r1
+	mov.l @(DRAWN_CODE, r13), r2
+	add r3, r2
+	mov.l @(DRAWN_FLAT_MODE, r13), r1
+	sts macl, r0
+	add r0, r2
+	mov.l @(DRAWN_FLAT, r13), r3
+	extu.w r2, r2
+	or r1, r2
+/* Its corners, 1/16 of a dot in each half, to dots. The two halves go together: made positive by their signs, for a sum would
+ * carry from one to the other, they don't mix as they are shifted. The lower half's carry, that the centre counts on, isn't
+ * there above the picture's first line. Their distances take their pointers' place. */
+.Lcorners:
+	mov.l r2, @(4, r10)
+	mov.l .Lsigns, r1
+	mov.l @r4, r0
+	mov.l .Lmask, r2
+	xor r1, r0
+	shlr2 r0
+	mov.l @(4, r4), r4
+	shlr2 r0
+	and r2, r0
+	add r12, r0
+	exts.w r0, r13
+	cmp/pz r13
+	bf .Labove_a
+.La:	mov.l r0, @(12, r10)
+	mov.l @r5, r0
+	mov.l @(4, r5), r5
+	xor r1, r0
+	shlr2 r0
+	shlr2 r0
+	and r2, r0
+	add r12, r0
+	exts.w r0, r13
+	cmp/pz r13
+	bf .Labove_b
+.Lb:	mov.l r0, @(16, r10)
+	mov.l @r6, r0
+	mov.l @(4, r6), r6
+	xor r1, r0
+	shlr2 r0
+	shlr2 r0
+	and r2, r0
+	add r12, r0
+	exts.w r0, r13
+	cmp/pz r13
+	bf .Labove_c
+.Lc:	mov.l r0, @(20, r10)
+	mov.l @r7, r0
+	mov.l @(4, r7), r7
+	xor r1, r0
+	shlr2 r0
+	shlr2 r0
+	and r2, r0
+	add r12, r0
+	exts.w r0, r13
+	cmp/pz r13
+	bf .Labove_d
+.Ld:	mov.l r0, @(24, r10)
+	mov.l @(FACES_GROUND, r14), r0
+	tst r0, r0
+	bf .Lground
+	add r5, r4
+	add r7, r6
+	add r6, r4
+/* Its depth's chain: twice the step is the place in it. */
+.Lchain:
+	mov.w .Lsteps, r1
+	shlr2 r4
+	shlr2 r4
+	shlr2 r4
+	cmp/hs r1, r4
+	bt/s .Lfar
+	 mov #-2, r0
+	and r0, r4
+.Lstep:
+	mov.l @(FACES_CHAIN, r14), r5
+	sub r4, r5
+	mov.w @r5, r1
+	mov.l @(FACES_COUNT, r14), r0
+	extu.w r1, r1
+	or r3, r1
+	mov.l r1, @r10
+	mov.w r0, @r5
+	add #1, r0
+	mov.l r0, @(FACES_COUNT, r14)
+	mov.l @(FACES_NUMBER, r14), r0
+	mov.l @(FACES_COMMAND_END, r14), r1
+	mov.w r0, @(30, r10)
+	add #32, r10
+	cmp/hs r1, r10
+	bt .Lend
+.Lnext:
+	mov.l @(FACES_END, r14), r0
+	add #8, r8
+	add #4, r11
+	cmp/hs r0, r8
+	bt .Lend
+	bra .Lface
+	 nop
+.Lend:
+	lds.l @r15+, pr
+	mov.l @r15+, r14
+	mov.l @r15+, r13
+	mov.l @r15+, r12
+	mov.l @r15+, r11
+	mov.l @r15+, r10
+	mov.l @r15+, r9
+	rts
+	 mov.l @r15+, r8
+
+.Ltextured:
+	mov.l @(FACES_DARKEST, r14), r1
+	shll2 r0
+	mov.w @r8, r2
+	sub r1, r3
+	mov.l @(DRAWN_TEXTURES, r13), r1
+	shlr r3
+	add r3, r2
+	mov.l @(r0, r1), r1
+	shll2 r2
+	mov.l @(DRAWN_CHARACTER, r13), r0
+	shll2 r2
+	mov.l @(DRAWN_BANK, r13), r3
+	add r0, r1
+	mov.l r1, @(8, r10)
+	add r3, r2
+	mov.l @(DRAWN_TEXTURED_MODE, r13), r1
+	extu.w r2, r2
+	mov.l @(DRAWN_TEXTURED, r13), r3
+	bra .Lcorners
+	 or r1, r2
+	.align 2
+.Lsigns:	.long 0x80008000
+.Lmask:	.long 0x0FFF0FFF
+.Lsteps:	.word (2 * NEAR_STEPS)
+	.align 2
+.Labove_a:
+	mov.l .Lone, r13
+	bra .La
+	 add r13, r0
+.Labove_b:
+	mov.l .Lone, r13
+	bra .Lb
+	 add r13, r0
+.Labove_c:
+	mov.l .Lone, r13
+	bra .Lc
+	 add r13, r0
+.Labove_d:
+	mov.l .Lone, r13
+	bra .Ld
+	 add r13, r0
+	.align 2
+.Lone:	.long 0x00010000
+.Lfar:
+	shlr2 r4
+	mov.w .Lfar_first, r0
+	shlr2 r4
+	mov.w .Lfar_last, r1
+	add r0, r4
+	cmp/hi r1, r4
+	bf 1f
+	mov r1, r4
+1:	bra .Lstep
+	 add r4, r4
+.Lfar_first:	.word (NEAR_STEPS - (NEAR_STEPS / 8))
+.Lfar_last:	.word (STEPS - 1)
+.Lground:
+	cmp/gt r4, r5
+	bf 1f
+	mov r5, r4
+1:	cmp/gt r4, r6
+	bf 1f
+	mov r6, r4
+1:	cmp/gt r4, r7
+	bf 1f
+	mov r7, r4
+1:	bra .Lchain
+	 shll2 r4
+
+/* Out if its four corners are past the same side. */
+.Lout_test:
+	mov.w @r4, r0
+	mov.l @(FACES_HALF_WIDTH, r14), r3
+	mov.w @r5, r1
+	cmp/gt r3, r0
+	bf 1f
+	cmp/gt r3, r1
+	bf 1f
+	mov.w @r6, r2
+	cmp/gt r3, r2
+	bf 1f
+	mov.w @r7, r2
+	cmp/gt r3, r2
+	bt .Lnext_far
+1:	neg r3, r3
+	cmp/gt r0, r3
+	bf 1f
+	cmp/gt r1, r3
+	bf 1f
+	mov.w @r6, r2
+	cmp/gt r2, r3
+	bf 1f
+	mov.w @r7, r2
+	cmp/gt r2, r3
+	bt .Lnext_far
+1:	mov.l @(FACES_HALF_HEIGHT, r14), r3
+	mov.w @(2, r5), r0
+	mov r0, r1
+	mov.w @(2, r4), r0
+	cmp/gt r3, r0
+	bf 1f
+	cmp/gt r3, r1
+	bf 1f
+	mov.w @(2, r6), r0
+	cmp/gt r3, r0
+	bf 1f
+	mov.w @(2, r7), r0
+	cmp/gt r3, r0
+	bt .Lnext_far
+1:	mov.w @(2, r4), r0
+	neg r3, r3
+	cmp/gt r0, r3
+	bf 1f
+	cmp/gt r1, r3
+	bf 1f
+	mov.w @(2, r6), r0
+	cmp/gt r0, r3
+	bf 1f
+	mov.w @(2, r7), r0
+	cmp/gt r0, r3
+	bt .Lnext_far
+1:	bra .Lshade
+	 nop
+.Lnext_far:
+	bra .Lnext
+	 nop
+	.align 2
+
+.Lnear:
+	mov.l .Lnear_add, r0
+	mov r14, r4
+	mov r8, r5
+	add #-8, r5
+	jsr @r0
+	 mov r11, r6
+	mov #(FACES_ONCE + ONCE_COMMAND), r0
+	mov.l @(r0, r14), r10
+	mov.l @(FACES_COMMAND_END, r14), r1
+	cmp/hs r1, r10
+	bt .Lend_far
+	bra .Lnext
+	 nop
+.Lend_far:
+	bra .Lend
+	 nop
+	.align 2
+.Lnear_add:	.long ___bones_faces_near_add

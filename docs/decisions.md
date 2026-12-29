@@ -6187,6 +6187,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     doesn't change the work. Measured: the whole of `perf_meter.py` also passes on a copy of 31809f2a's native, not
     committed, where VCNT counts from the display's first line. There, a frame that took two fields takes one, the
     handlers go from about 386,000 cycles to 2,700, and the work of 80,000 cycles is 82,300 on both.
+  - **The VDP1's time is libjanus's** (#1178, `vdp1_time.c`): a program that only wanted that figure paid for the whole
+    meter, dbgio included (30,960 bytes of high work RAM). It chains the draw end and V-blank vectors and hooks the mode
+    table's plot, only when `vdp1_sync_time_init()` is called; the table is in `.data` for that, its 60 bytes the only
+    change in a program that doesn't call it (same symbol sizes, same `.text`, same `___end`). The meter takes its figure
+    from there, and chooses dbgio or not in the inline `perf_meter_init`, at build time: a `--wrap` or a weak symbol
+    wouldn't drop dbgio under LTO. Measured on the native with `tests/vdp1_time.py`: 12 and 24 polygons of 48x48 give
+    5,134 and 10,224 ticks in variable interval, the same in the other intervals and changes within 180, the meter the
+    same figure as `vdp1_sync_time_get`, an endless list "at least" 103,411. //? Not run on the console.
   - The VDP1's end is the sprite draw end interrupt, and CEF is read once a field, at VBLANK-IN. That interrupt's
     level is 2, so VBLANK-IN's handler would go first if the two came together, as they always do on the native. A
     VBLANK-IN inside VBLANK-OUT's handler says nothing about a drawing that isn't over, because that handler may be
@@ -18476,3 +18484,27 @@ aa95b78ca against bdf2429c1, both on saturn-chevoz a9ed3799, on Windows, with th
 - **Not run**: `jo_engine.py`, which needs the recordings of Jo Engine's repository and not only its release.
 - **A folder of a build kept between rounds** (`bench-out`, of 25-12-2026) made `program_file.py` fail on Linux and macOS.
   Without it, 996 programs and none with its `.bss` in the file.
+
+### Models of bones are a module beside libmic3d's list, not a mode of it (#1162, 29-12-2026)
+
+`mic3d/bones.h` is the engine of a port of Sebas's, moved here with neutral names. It had to give that port the same commands
+word for word at no more cycles.
+
+- **It doesn't use the shared lists.** `render_meshes_xform` (#1125) has the master copy the slave's commands into the pool,
+  and `render_meshes_post` (#1140) gives them all to the slave; a scene's stay where each CPU wrote them, and the VDP1's
+  links are their order. `render_two_lists_set` (#1142) turns libmic3d's own list, which a scene doesn't touch. What is
+  used is `render_cmdts_insert` (#1145): a model alone is a run.
+- **The memory is the program's**, by `BONES_ROOM_SIZE()` and its two sisters, and nothing is allocated or static.
+- **The screen's half size is in the camera**, where the port had it fixed. The loop over the faces reads it from its
+  structure, and the scene is still no slower.
+- **The items are taken under Peterson's lock**, by cache-through words: `cpu/job.h` doesn't rely on TAS.B between the two
+  CPUs, and neither does this.
+- **What draws a model alone isn't inlined in its caller.** The linker's optimizer put it there, and the caller's
+  variables took the loops' registers: 198,300 cycles against 204,200 for a linked figure of 456 faces.
+- **Measured on the native** (chevoz) with one program and the two engines, `sdk/tests/mic3d_bones`'s figure (456 faces): a
+  row 206,384 cycles against the port's 217,656, linked 198,296 against 201,264, a scene of 1,432 faces 579,552 against
+  581,360 with one CPU and 380,456 against 382,872 with both. The ground alone, 64 faces, is a tie within the spread that
+  moving the program in memory makes (81,080 to 81,528 against 81,200 to 81,528). `//?` A console's aren't measured.
+- **A face's visible side is counterclockwise**, so a character is seen turned over unless its corners or its dots count on
+  it. It is the port's data's order, kept because its commands have to be the same.
+- `//?` With more commands than there is room for, a scene leaves out each worker's last ones, however near they are.

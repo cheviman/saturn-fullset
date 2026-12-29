@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.10
+	Version:      0.1.16
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.16: LOADING_FADE, #1187; 0.1.15: runs in the frames' region, #1183; 0.1.14: draw_list_frames_set and draw_list_show, #1182; 0.1.13: called runs of several arrays and in parts, #1181; 0.1.12: draw_list_cmdts_add and the called runs, #1180; 0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -34,6 +34,19 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `draw_list_window_open(window)` — opens a window; false when full or coords out of range in REFUSE mode.
 - `draw_list_sprite_add(sprite, depth)` — adds one sprite table; false for depth past far limit or (REFUSE) full/out-of-range.
 - `draw_list_shape_add(shape, depth)` — adds one shape table; same rules as sprite_add.
+- `draw_list_cmdts_add(cmdts, count, depth)` — copies the program's own command tables (another library's, the slave's) at a depth, in their order; for a few. No jumps, end or clip tables; a local coordinate set holds only among them.
+- `draw_list_cmdts_linked_add(cmdts, place, first, count, depth)` — the same for an array linked by CMDLINK (`bones_model_linked_build`'s).
+- `DRAW_LIST_RUN_SIZE(capacity, places)`, `draw_list_run_t`, `draw_list_run_init(run, vram, capacity, places)` — a called run: many of the program's tables in its own VDP1 VRAM, one table of the list calling them.
+- `draw_list_run_add(run, depth)` / `draw_list_run_put(run, cmdts, count)` — takes the place in the sort / sends the tables (SCU DMA), before or after, until `draw_list_submit()`; high work RAM.
+- `draw_list_run_place_get(run)` / `draw_list_run_linked_put(run, cmdts, count, first, last)` — the table number to build linked tables for, and their send.
+- `draw_list_run_append(run, cmdts, count)` — another array after what the run has, in order.
+- `draw_list_run_chain_put(run, cmdts[], counts[], arrays)` — the arrays of one chain (`bones_scene_link`'s two, made for `draw_list_run_place_get`), sent one after the other.
+- `DRAW_LIST_RUN_PARTS_SIZE(capacity, places, parts)`, `draw_list_run_parts_init(run, vram, capacity, places, parts)` — a run cut in up to `DRAW_LIST_RUN_PARTS_MAX` (4) parts that share its capacity.
+- `draw_list_run_part_add(run, part, depth)` — takes a part's place in the sort, in the window open now.
+- `draw_list_run_part_append(run, part, cmdts, count)` / `draw_list_run_cut_put(run, cmdts, count, cut)` — sends part by part, in their order; one array cut in parts 0 and 1 (`bones_model_build`'s `behind`).
+- `draw_list_frames_set(vram, tables)` — the list in two places: each goes to the region, beside the one the VDP1 has; 0 tables: table 0 again.
+- `draw_list_show()` — after `draw_list_submit()`: waits for the list shown to be on screen and makes this one the drawn one (one word of table 0); replaces `vdp1_sync`/`vdp1_sync_wait`. Automatic interval: returns at once; call it then `vdp2_sync()` with interrupts masked, region of three frames.
+- `draw_list_run_region_init(run, parts)` / `draw_list_run_room_take(run, count)` — a called run that shares the frames' region: each list takes its tables there before the sends and `draw_list_run_place_get()`.
 - `draw_list_count_get()` — tables in the list now, preamble included.
 - `draw_list_refused_get()` — refused calls since `draw_list_begin`; far-limit refusals not counted.
 - `draw_list_submit()` — sorts last window, closes with end, puts at table 0 via `vdp1_sync_cmdt_put`.
@@ -170,7 +183,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `text_plane_clear(text, column, row, width, height)` — empties a box of cells; a page is cleared before the next one.
 - `text_plane_commit(text)` — in the vertical blank: shows it.
 
-## Fades (VDP2 colour offset)
+## Fades (by colour offset, or by mix towards a colour)
 
 - `FADE_OFFSET_MIN` (-256) / `FADE_OFFSET_MAX` (255) — 9-bit two's complement range.
 - `FADE_TO_BLACK` (-255) / `FADE_TO_WHITE` (255) — convenience offsets.
@@ -180,6 +193,10 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `fade_step(fade)` — advances one step; false at end.
 - `fade_offset_get(fade, step)` — computes offset at any step.
 - `fade_stop(fade)` — turns offset off for the fade's screens.
+- `fade_mix_t`, `fade_mix_group_t` — a mix towards `color`: line colour and back screen places (`back_vram`, three, `FADE_MIX_BACK_PLACES`), two groups of screens with their amounts (0 to `FADE_MIX_WHOLE`, 32) and sprite ratio registers (`FADE_MIX_SPRITE_ALL`).
+- `fade_mix_start(fade, mix, steps)` — a fade by mix that `fade_step` advances and `fade_stop` ends; not with half transparency.
+- `fade_mix_begin(mix)`, `fade_mix_put(mix, first, second)`, `fade_mix_end(mix)` — the same with the program's own amounts, one put a `vdp2_sync`.
+- `fade_mix_amount_get(fade, group, step)` — a group's amount at any step.
 
 ## loading.h: a loading screen that moves by itself from the V-blank-in while the program waits on the drive
 - `loading_piece_t` — a piece: what moves, a step's fields and what it has moved; the program's memory until the stop.
@@ -187,6 +204,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `LOADING_COLOURS(address, count, fields)` — 2 to 256 colours of colour RAM turn a place a step.
 - `LOADING_BLINK(screens, fields)` — planes or all the sprites hidden and shown.
 - `LOADING_WORDS(address, words, values, frames, saved, fields)` — words of VRAM (pattern names) take each frame's values.
+- `LOADING_FADE(select, from, to, fields)` — colour offset A or B steps from one value to another, a step a field, and stays.
+- `loading_fade_to(piece, to, fields)`, `loading_fade_done(piece)` — turns a fade to another offset from where it is; whether it got there.
 - `loading_start(pieces, count)` — from the next V-blank-in, over the VDP2's own registers: Janus's shadow stays the program's.
 - `loading_stop()` — gives the screen back as it was; returns after the next V-blank-in.
 - `loading_on()`, `loading_fields_get()` — whether it is on, and the fields it has moved in.

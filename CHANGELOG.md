@@ -13,12 +13,52 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libjanus: how long the VDP1 took with the last list** (`vdp1_sync_time_init()`, `vdp1_sync_time_get()`,
+  `vdp1_sync_time_t`, `<janus/vdp1.h>`, #1178): from the draw start to the sprite draw end interrupt, in counts of
+  `cpu/perf.h`, exact, at least or at most, in every interval and with every `vdp1_sync_change_set()`. A program that
+  only wanted that figure from libmeter no longer links libmeter. One that doesn't call it has not a byte of it.
+- **liblayer2d: command tables of the program's own at a depth of the draw list** (#1180, `layer2d/draw_list.h`): a few
+  copied into the list (`draw_list_cmdts_add()`, `draw_list_cmdts_linked_add()` for an array linked by CMDLINK), or many
+  sent by DMA to VDP1 VRAM of the program's own and called by one table of the list (`draw_list_run_t`,
+  `draw_list_run_init()`, `draw_list_run_add()`, `draw_list_run_put()`, `draw_list_run_linked_put()`,
+  `draw_list_run_place_get()`), which may be sent after the list is closed, until its submit. On the emulator, two
+  models of 440 polygons take that frame's list 17,624 SH-2 cycles called and 261,544 copied.
+- **liblayer2d: a called run of several arrays, and in parts at depths of their own** (#1181): another array after what
+  the run has (`draw_list_run_append()`), the arrays of one chain as `bones_scene_link()` leaves a scene's two
+  (`draw_list_run_chain_put()`), and a run cut in parts, each at its own depth, for what goes through a model
+  (`draw_list_run_parts_init()`, `draw_list_run_part_add()`, `draw_list_run_part_append()`,
+  `draw_list_run_cut_put()`, `DRAW_LIST_RUN_PARTS_SIZE()`, `DRAW_LIST_RUN_PARTS_MAX`). A run of one part sends the
+  words it sent before.
+- **liblayer2d: the frame's list made while the one before is drawn** (#1182): with a region of VDP1 VRAM of the
+  program's (`draw_list_frames_set()`), `draw_list_submit()` sends the list beside the one the VDP1 has and waits for
+  nothing, and `draw_list_show()` makes it the drawn one by writing one word, in the variable, fixed and automatic
+  intervals. In the automatic one `draw_list_show()` returns at once: the next V-blank-in writes the word, and a
+  `vdp2_sync()` made with it, under an interrupt mask, has its registers sent one V blank later, with the list's
+  sprites; a region of three frames then never waits. On the emulator, a list that takes the VDP1 most of a field, with half a field of the CPU's work, is shown
+  60 times a second and 30 at table 0. A program that doesn't ask for it sends what it sent.
+- **liblayer2d: called runs that share the frames' region, each frame with what it takes** (#1183): a run made with
+  `draw_list_run_region_init()` takes each frame the tables it is going to have (`draw_list_run_room_take()`), from the
+  same region of VDP1 VRAM as the list, up to `DRAW_LIST_RUN_REGION_MAX` runs in a list. Two frames fit whenever they are
+  no longer than the region, whatever the split; one that doesn't fit beside the one shown waits for it.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update
   after it. A pool can be in low work RAM.
 - **liblayer2d: a line table's fields by frame** (`page_plane_lines_fields_get()`, #1157): a frame of `page_plane` asks for x
   alone, or any of the layout's fields, and writes only those; the registers go with the same `vdp2_sync()`.
+- **liblayer2d: a fade that mixes towards a colour** (`fade_mix_t`, `fade_mix_start()`, `fade_mix_begin()`,
+  `fade_mix_put()`, `fade_mix_end()`, `fade_mix_amount_get()`, `layer2d/fade.h`, #1161): the screens go to white, black or
+  any colour as a whole, `colour * (32 - amount) + target * amount` in 32nds, with the line colour screen under each one,
+  where the colour offset adds and changes hues on the way. The back screen and the sprites fade with the planes to the
+  bit, and two groups of screens by their own amounts. `fade_step()` and `fade_stop()` take it; `fade_t` gains `mix`,
+  NULL for a fade by offset.
+  The back screen's word takes three places of VRAM in turn (`back_vram`, `FADE_MIX_BACK_PLACES`, #1186): with
+  `draw_list_frames_set()` in the automatic interval two earlier steps are still to be seen when one is written.
+- **libmic3d: models of bones** (`mic3d/bones.h`, #1162): a mesh whose points are kept once, each on a bone, with 12 numbers a
+  bone and frame, turned as it is drawn, blended between two kept frames and lit in the shades of its palettes. Alone, as a
+  run of commands in the program's memory or linked by depth, on either SH-2; or many of them with a ground and loose
+  commands in one order of depth, `bones_scene_t`, whose faces both SH-2s make and which cuts what crosses the near side.
+  `mic3d/mac_row.h` has the row by point product it turns them with. satasset doesn't write such a mesh yet (#1173).
 - **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
   characters, pattern names and line tables the program writes, in one copy or in two that change with the next
   `vdp2_sync()`, with two line tables a screen and two column tables that alternate.
@@ -627,6 +667,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **libmeter with `PERF_METER_OUTPUT_PROGRAM` doesn't link dbgio** (#1178), 30,960 bytes of high work RAM in the program
+  that showed it, when the config given to `perf_meter_init` is a `const` or a local the compiler can read. `perf_meter_init`
+  is now an inline function that chooses at build time; a call builds as before. Its VDP1 time is libjanus's, and reads some
+  120 to 190 cycles lower than before, on the emulator, nearer to the emulator's own.
 - `draw_list_init` returns `bool`: false when the heap has no room, leaving a list of no tables that refuses every add and
   window and writes nothing, with asserts and without them. It no longer stops the program there (`initGame()` still does)
   (#1152).

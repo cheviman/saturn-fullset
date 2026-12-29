@@ -2,6 +2,9 @@
 
 LIB_SRCS:= \
 	batch.c \
+	bones.c \
+	bones_faces.sx \
+	bones_scene.c \
 	camera.c \
 	cull.c \
 	display.c \
@@ -26,7 +29,9 @@ LIB_SRCS:= \
 	tlist.c
 
 INSTALL_HEADER_FILES:= \
+	./mic3d/:bones.h:./mic3d/ \
 	./mic3d/:config.h:./mic3d/ \
+	./mic3d/:mac_row.h:./mic3d/ \
 	./mic3d/:sizes.h:./mic3d/ \
 	./mic3d/:types.h:./mic3d/ \
 	./mic3d/:workarea.h:./mic3d/ \

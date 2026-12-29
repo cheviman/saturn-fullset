@@ -2,9 +2,11 @@
  *    Name:         perf_meter.h
  *    Description:  The on-screen performance meter (#29): where each frame's time goes on both SH-2, what the VDP1
  *                  takes to draw, and the memory used and free in each zone, shown and hidden with a button.
- *    Version:      0.2.1
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     24-12-2026 (0.2.1: what a memory query costs since #605);
+ *    Modified:     29-12-2026 (0.3.0: the VDP1's time is libjanus's, and dbgio is linked only by a program that draws with
+ *                  it, #1178);
+ *                  24-12-2026 (0.2.1: what a memory query costs since #605);
  *                  24-12-2026 (0.2.0: vdp1_sync_draw_wait counts as wait, #890);
  *                  18-12-2026 (0.1.4: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
@@ -37,8 +39,8 @@
  *      the wait for line 0 that follows a change of frame buffers. That wait is short where VCNT reads 0 on the
  *      display's first line. On an emulator where VCNT counts from VBLANK-IN (#357) it takes the whole display, and
  *      it is here and not in the work.
- *    - meter: this library's own time: perf_meter_update, the copy of the text to VRAM and the sprite draw end
- *      interrupt. What the library adds to each call it times and each handler isn't here (the costs, below).
+ *    - meter: this library's own time: perf_meter_update and the copy of the text to VRAM. What the library adds to
+ *      each call it times and each handler isn't here (the costs, below).
  *    - work: all the rest. The BIOS's entry and exit of an interrupt, the program's other interrupt handlers, and
  *      a DMA that takes the bus are in whatever they interrupted or slowed down, usually the work.
  *    None of them is known ('?') if the FRT's divisor changed in the frame, if its overflow interrupt was off (a
@@ -55,26 +57,12 @@
  *      the update goes in the frame it ends in, and this one's is at least the one shown ('>').
  *    With neither, it isn't known ('?', never 0).
  *
- *    The VDP1's time goes from the start of the drawing to its end:
- *    - with vdp1_sync_interval_set(1 and up) or a negative interval, the drawing starts when vdp1_sync_render writes
- *      01B to PTMR ("drawing begins when the register is written", ST-013-R3 4.3, p. 44). With 0, Janus's default,
- *      PTMR is 10B and it starts at each change of frame buffers, every field. The library takes VBLANK-OUT's
- *      interrupt as that change, when MODR's PTM1 says that PTMR is 10B.
- *      //? The manual doesn't give the change's dot. FBCR can't be written from the first H-blank IN after V-blank
- *      //? OUT to the next one (4.2, p. 38), so it seems to be there, and the start would be up to two lines early.
- *    - it ends at the sprite draw end interrupt, which the VDP1 raises when it fetches the draw end command (the SCU
- *      manual's Table 2.1, vector 4DH). EDSR's CEF becomes 1 then too, but it only says that it happened: to know
- *      when, the program would have to read it all the time, over the bus the VDP1 and the DMAs use. The library
- *      reads it once a field, when VBLANK-IN comes: the interrupt's level is 2 and VBLANK-IN's is 15, so an end in
- *      the same instant would count VBLANK-IN's handler as drawing.
- *    - an end that came inside Janus's handlers is seen when they return: the time is at most the one shown ('<').
- *      The program's own masked code delays it too, and nothing marks that.
- *    - a drawing cut by the change of frame buffers has no end (BEF stays 0, 4.6, p. 53). Its time is at least
- *      what it had at the last VBLANK-IN, where it wasn't over ('>'). So is one still drawing at the update.
- *    - a drawing that takes several fields is one time. With no drawing since the last update there is none ('-').
- *    With several ends between two updates, it is the last one. The library takes the sprite draw end's handler and
- *    calls the one the program had set before perf_meter_init. If the program sets its own later, the VDP1's time
- *    isn't known ('?').
+ *    The VDP1's time goes from the start of the drawing to its end, as vdp1.h's vdp1_sync_time_get has it (#1178),
+ *    which says what starts it, what ends it and when it is at most ('<') or at least ('>'). The row has the last one
+ *    that ended since the last update, or what a drawing still going has taken ('>'); with neither there is none ('-').
+ *    A program that needs only this figure asks vdp1.h for it and doesn't link this library. If the program sets the
+ *    sprite draw end's handler after perf_meter_init, the VDP1's time isn't known ('?'); the one it had set before is
+ *    called.
  *
  *    The memory, in bytes. `used` is the zone's size less what is free, so it counts what isn't from an allocator:
  *    - high work RAM: malloc's heap (with Janus's TLSF). `used` has the program, Janus's own pool and the stacks;
@@ -97,13 +85,16 @@
  *    the program had changed by then go out with it. Nothing else of the program's is written.
  *    With PERF_METER_OUTPUT_PROGRAM the library writes nothing: the program draws perf_meter_row_get's rows its own
  *    way, while perf_meter_shown says so. That is for a program with a plane on NBG3 or its own dbgio.
+ *    Such a program doesn't link dbgio (about 31 KB of work RAM, #1178) when the compiler sees which output it asks for
+ *    at the call of perf_meter_init: the config is const, or a local the program doesn't change. With one it can't see,
+ *    the program is the same as before and links it.
  *
  *    The figures shown are one whole frame's, taken every PERF_METER_PERIOD updates. Their text is made a row an
  *    update, so no frame pays for all of it.
  *
  *    The costs beside each call are in cycles of the CPU that makes it, on the native emulator, as
  *    sdk/tests/perf_meter.py measures them in its own program. They are near and not exact: they change with where
- *    the linker puts the code. `self` counts perf_meter_update, the copy and the draw end's handler. Besides them, the
+ *    the linker puts the code. `self` counts perf_meter_update and the copy. Besides them, the
  *    meter takes, even hidden:
  *    - 260 in each call it times (the waits, the puts and vdp1_sync_render);
  *    - 150 before each of Janus's two handlers. What it takes after them isn't measured. It is as much again by its
@@ -123,6 +114,7 @@
 #define _METER_PERF_METER_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -170,7 +162,7 @@ typedef struct perf_meter_frame {
 	 * perf_meter_wait_begin and perf_meter_wait_end.
 	 */
 	perf_meter_time_t wait;
-	/** Time the library itself spent in perf_meter_update, the text copy and the draw end handler. */
+	/** Time the library itself spent in perf_meter_update, and the text copy. */
 	perf_meter_time_t meter;
 	/** Time the slave SH-2 spent running, on its own FRT. */
 	perf_meter_time_t slave;
@@ -273,6 +265,11 @@ typedef struct perf_meter_config {
 /// fewer than PERF_METER_ROWS + 1.
 #define PERF_METER_PERIOD	20
 
+// dbgio's side of the text (perf_meter_dbgio.c), and perf_meter_init's own call: not for programs.
+struct perf_meter_dbgio;
+extern const struct perf_meter_dbgio __perf_meter_dbgio;
+void __perf_meter_init(const perf_meter_config_t *config, const struct perf_meter_dbgio *dbgio);
+
 /// Starts measuring. config is copied; NULL is all 0: hidden, with no button, on dbgio. It turns the sprite draw end
 /// interrupt on, and it calls cpu_perf_init if the master's counter isn't running. Once in a program: about 490,000
 /// cycles with dbgio, a little over a field, most of them its font and its page.
@@ -289,7 +286,17 @@ typedef struct perf_meter_config {
 /// };
 /// perf_meter_init(&config);
 /// @endcode
-void perf_meter_init(const perf_meter_config_t *config);
+static inline void __always_inline
+perf_meter_init(const perf_meter_config_t *config)
+{
+	// Here and not in the library, so that with an output the compiler sees, a program that draws its own text
+	// refers to nothing of dbgio's (#1178).
+	if ((config == NULL) || (config->output == PERF_METER_OUTPUT_DBGIO)) {
+		__perf_meter_init(config, &__perf_meter_dbgio);
+	} else {
+		__perf_meter_init(config, NULL);
+	}
+}
 
 /// Ends a frame and starts the next one, and reads the button. Once a frame, after the waits. Hidden, 900 to 1,200
 /// cycles. Shown, 1,200 to 16,000 and 9,100 on average: the most is the row of a heap, or a row and the copy of the

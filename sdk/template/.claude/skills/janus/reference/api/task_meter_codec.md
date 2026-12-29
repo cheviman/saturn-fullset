@@ -77,6 +77,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `PERF_METER_OUTPUT_DBGIO` — library draws text with dbgio on VDP2, NBG3 at priority 7.
 - `PERF_METER_OUTPUT_PROGRAM` — library writes nothing; program draws rows itself.
 - `perf_meter_init(config)` — starts measuring; `NULL` means hidden, no button, on dbgio. ~490,000 cycles with dbgio.
+- With `PERF_METER_OUTPUT_PROGRAM` in a `const` config dbgio isn't linked. For the VDP1's time alone, without libmeter: `vdp1_sync_time_init()` and `vdp1_sync_time_get(&time)` (`janus/vdp1.h`).
 - `perf_meter_update()` — ends the frame and starts the next; hidden 900–1,200 cycles, shown 1,200–16,000.
 - `perf_meter_shown_set(shown)` — shows or hides the text from the next VBLANK-IN; 100 cycles.
 - `perf_meter_shown()` — whether the text is shown.

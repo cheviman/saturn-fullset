@@ -14,6 +14,15 @@ The guide to start from is [`sdk/docs/guides/mic3d.md`](../../docs/guides/mic3d.
 3. A face with a corner past the program's limit, `render_guard_set`, is cut to it on the screen (#1124).
 4. Its command goes to the list of its depth, and the frame's lists go out from the back to the front.
 
+## Models of bones
+
+`mic3d/bones.h` (#1162) is apart from the rest: it reads none of libmic3d's state, and writes commands in the program's
+memory. `bones.c` turns the bones and the points and sorts one model's faces in a row, or links them; `bones_scene.c` has a
+scene of many, whose items both SH-2s take one after another, the cut at the near side, and the links that put both CPUs'
+commands in one order; `bones_faces.sx` is the scene's loop over the faces, whose C twin the PC runs
+(`BONES_FACES_IN_C` builds it for the SH-2 too). A model alone gets to libmic3d's list by `render_cmdts_insert`. A quad
+or a sprite of the program's own is placed by the same camera and projection, so it meets the models (#1190).
+
 ## The limit at the sides
 
 The VDP1 goes over all of a command's lines, on the screen and off it. By default a face is cut only where a command

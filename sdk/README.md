@@ -794,6 +794,65 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_kept/draw_list_kept.py build/sdk/tests/draw_list_kept --control
    ```
 
+   The program's own command tables at a depth (#1180), [`tests/draw_list_cmdts`](tests/draw_list_cmdts): two windows,
+   each with a model of 440 polygons (one in order, one linked by CMDLINK and made by the second SH-2) between other
+   polygons, against a disc that writes its whole list itself: the pictures must be the same with the models copied
+   into the list (`draw_list_cmdts_add`) and in called runs (`draw_list_run_t`), and it prints what each costs. The
+   control draws the first model at another depth, and must fail on the picture:
+
+   ```
+   py sdk/tests/draw_list_cmdts/draw_list_cmdts.py build/sdk/tests/draw_list_cmdts
+   py sdk/tests/draw_list_cmdts/draw_list_cmdts.py build/sdk/tests/draw_list_cmdts --control
+   ```
+
+   Called runs of several arrays and in parts (#1181), [`tests/draw_list_run_arrays`](tests/draw_list_run_arrays): a
+   `bones_scene_t` of the two SH-2s as one chain, an array appended in three, one model cut in two parts and two in one
+   run of parts, each with a polygon through them, against a disc that writes its whole list itself: the pictures must
+   be the same, and it prints what each way of sending costs. The control draws the polygon that goes through the first
+   model over it, and must fail on the picture:
+
+   ```
+   py sdk/tests/draw_list_run_arrays/draw_list_run_arrays.py build/sdk/tests/draw_list_run_arrays
+   py sdk/tests/draw_list_run_arrays/draw_list_run_arrays.py build/sdk/tests/draw_list_run_arrays --control
+   ```
+
+   The frame's list beside the one the VDP1 has (#1182), [`tests/draw_list_frames`](tests/draw_list_frames): a list that
+   takes the VDP1 most of a field, made by a CPU that takes half of one, in the variable and automatic intervals and
+   changing with the VDP2 commit, against a disc that writes it at table 0 and waits: every picture taken while the
+   lists change must be one whole list, the still one the hand-written one's, and the lists must take one field each
+   where the hand-written ones take two. The control sends each list over the one being drawn, and must fail on a
+   picture:
+
+   ```
+   py sdk/tests/draw_list_frames/draw_list_frames.py build/sdk/tests/draw_list_frames
+   py sdk/tests/draw_list_frames/draw_list_frames.py build/sdk/tests/draw_list_frames --control
+   ```
+
+   In the automatic interval, where `draw_list_show` returns at once, [`tests/draw_list_auto`](tests/draw_list_auto): a
+   list and a VDP2 register a field, with some 80 % of it in the CPU and in the VDP1: every picture must have the
+   sprites and the back screen of one list, and the lists must take a field each. The control writes table 0's CMDLINK
+   itself in the V blank that sends the register, and must show them out of step. With `--fade` the back screen is a fade
+   by mix's (#1186), and every picture must be one step from the first line to the last; its control gives the fade two
+   places of VRAM:
+
+   ```
+   py sdk/tests/draw_list_auto/draw_list_auto.py build/sdk/tests/draw_list_auto
+   py sdk/tests/draw_list_auto/draw_list_auto.py build/sdk/tests/draw_list_auto --control
+   py sdk/tests/draw_list_auto/draw_list_auto.py build/sdk/tests/draw_list_auto --fade
+   py sdk/tests/draw_list_auto/draw_list_auto.py build/sdk/tests/draw_list_auto --fade --control
+   ```
+
+   Called runs that share the list's region (#1183), [`tests/draw_list_region`](tests/draw_list_region): frames of 200
+   and 1,300 tables by turns in a region of 1,600, then of 1,300 each, against a disc that writes them at table 0 and one
+   with the run in two fixed places: every picture must be one whole list, the lists must take the fields they take with
+   fixed places, and a run longer than the region must be refused. The control lays one frame over the other, and must
+   fail on a picture:
+
+   ```
+   py sdk/tests/draw_list_region/draw_list_region.py build/sdk/tests/draw_list_region
+   py sdk/tests/draw_list_region/draw_list_region.py build/sdk/tests/draw_list_region --control
+   ```
+
    The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
    the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
    few cells, columns on and off, a changed map, and line tables whose fields change
@@ -811,6 +870,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control map
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control old_stride
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control kept_fields
+   ```
+
+   The fade by mix (#1161, `layer2d/fade.h`), [`tests/fade_mix`](tests/fade_mix): NBG0, NBG1, two sprites and the back
+   screen of one colour, two groups fading to white and then from another colour, by their own amounts. Every frame the
+   emulator shows must be one of the pictures the script works out, whole and in order, so the back screen and the sprites
+   go with the planes to the bit. The variant runs it in colour RAM mode 2; the controls fade by offset and give NBG1 a
+   mix of its own first, which must stop on the fade's assert:
+
+   ```
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --variant rgb888
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --control offset
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --control taken
    ```
 
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
@@ -1741,6 +1813,22 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d_model.py --cc gcc
    py sdk/tests/mic3d_model.py --cc gcc --controls
+   ```
+
+   libmic3d's models of bones (`mic3d/bones.h`, #1162), [`tests/mic3d_bones`](tests/mic3d_bones): a figure of 19 boxes and
+   a ground made by the test, in a kept frame, a blended one, mirrored, wide, in part, split, linked, and in scenes with a
+   near cut and slices. On the PC each command is compared with what the script works out in floating point from the
+   header's text, and `--controls` breaks 16 rules, each of which must differ. `--disc` runs the disc: the SH-2's commands,
+   by the assembly and with one CPU and both, must be the PC's word for word, and those of `mic3d_bones_control`, with one
+   line of `bones.c` changed, must not. It prints the cycles. A loose quad and sprite (`bones_quad_build`,
+   `bones_sprite_build` and their scene's forms, #1190) are compared on the PC too (`loose.c`): the same command as a
+   model of one face with the same corners, over places that cross the near side, each edge of the screen and the limit of
+   a corner; its control, with the place a dot away, must differ:
+
+   ```
+   py sdk/tests/mic3d_bones.py --cc gcc
+   py sdk/tests/mic3d_bones.py --cc gcc --controls
+   py sdk/tests/mic3d_bones.py --cc gcc --disc build/sdk/tests/mic3d_bones
    ```
 
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
@@ -4192,6 +4280,17 @@ unread put over the list being drawn, which must break them:
 python3 sdk/tests/vdp1_unread_put.py build/sdk/tests/vdp1_unread_put
 ```
 
+How long the VDP1 took with the last list that ended (#1178): `vdp1_sync_time_init()` once, then
+`vdp1_sync_time_get()`, after `vdp1_sync_wait()` or whenever the program likes. The mark says whether the figure is exact,
+at least (a list cut by the change of frame buffers, or with no end) or at most (an end seen late).
+[`tests/vdp1_time`](tests/vdp1_time) draws lists of 12 and 24 polygons in the three kinds of interval and with both kinds of
+change, and an endless one, and reads the figure both with and without libmeter; the script also checks with `nm` what each
+disc links. It builds its own discs:
+
+```
+python3 sdk/tests/vdp1_time.py build/sdk
+```
+
 A list may be put as soon as the one before has ended, at a V-blank-in, and that one's sync ends at the VBLANK-OUT after it.
 `vdp1_sync_render()` in between waits for that VBLANK-OUT (#1131). [`tests/vdp1_window_put`](tests/vdp1_window_put) puts lists
 there in the three kinds of interval and looks for each in its frame buffer:
@@ -4847,7 +4946,7 @@ WRAM-H      190140         858436
   so `sync` is large there and the work isn't.
 - **SLAVE** is its jobs (`cpu/job.h`), or what the program puts between `perf_meter_slave_begin` and
   `perf_meter_slave_end`. With neither it is `?`.
-- **VDP1** goes from the drawing's start to the sprite draw end interrupt. `>` is a drawing cut by the change of
+- **VDP1** goes from the drawing's start to the sprite draw end interrupt, as `vdp1_sync_time_get` gives it (#1178). `>` is a drawing cut by the change of
   frame buffers, or still going (at least this long), `<` an end seen late (at most this long), and `-` a frame with
   no drawing.
 - **The memory** is in bytes. `?` is what the SDK doesn't keep count of (#388).
@@ -4857,7 +4956,11 @@ with NBG3 off. Showing it turns NBG3 on and changes the 16 colours, and hiding i
 planes, sprites, colours and registers are as they were. A program that uses any of them itself draws the text its
 own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
-program without libmeter doesn't change by a byte.
+program without libmeter doesn't change by a byte. With `PERF_METER_OUTPUT_PROGRAM` and a config the compiler can read,
+the program doesn't link dbgio either (#1178).
+
+A program that only wants to know how long the VDP1 took with its last list doesn't need libmeter: libjanus's
+`vdp1_sync_time_init` and `vdp1_sync_time_get` give it (`<janus/vdp1.h>`, below).
 
 A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures (#415,
 #29, #430). [`tests/meter_limits`](tests/meter_limits) checks both on the native
@@ -4940,7 +5043,9 @@ against the other is what the walks cost there. Under the meter it gives the ste
 
 A blocking load leaves the screen still for seconds, and liblayer2d's `loading.h` moves it meanwhile, from Janus's
 V-blank-in handler (#914): a plane that scrolls, a range of colours that turns, a screen or all the sprites that blink,
-or words of VRAM (pattern names) that take each frame's values.
+or words of VRAM (pattern names) that take each frame's values. A colour offset that fades the screen in and out is
+a piece too (#1187): `LOADING_FADE` steps it once a field and leaves it where it ends, in the VDP2 and in Janus's
+shadow; `loading_fade_to()` sends it elsewhere while the load goes on, and `loading_fade_done()` says when it is there.
 
 ```c
 #include <fs_load.h>
@@ -4964,6 +5069,10 @@ still, is in the header. [`tests/loading`](tests/loading) loads 600 KB with `fs_
 the hash of every frame's picture: another one in each of the load's 136 to 139 frames, and the first one again after
 the stop, with liblayer2d's calls, with libgame2d's in both syncs, and with a program that commits its registers in every
 field too. Its control, the same discs without the start, must be frozen in every frame:
+
+The fade's disc (`loading_fade`) has a fade out of white in one blocking read and to black in the next, and one that
+is sent back on its way: every frame has to be one of the offsets the disc showed by itself first, in order, one frame
+a step. Its control, without the piece, stays white.
 
 ```sh
 py sdk/tests/loading.py build/sdk
