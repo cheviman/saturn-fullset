@@ -28,24 +28,27 @@
 /// @ingroup MATH
 /// @{
 
-/* In C++ angle_t is a class of one int16_t. From -180 to under 180 degrees a constant is what C's cast gives (#1151).
- * Past that it takes the turn's 16 bits, 270.0 being -90.0: C's cast to int16_t, out of its range there, gives 32767
- * with GCC's constants, and C++ doesn't take it as a constant at all */
+/* angle_t is 65536 a turn, so a constant takes the turn's 16 bits: 270.0 degrees is -90.0. C leaves the cast of a
+ * double past int16_t's range undefined, and GCC gives 32767 for such a constant (#1159), while C++ doesn't take it as
+ * a constant at all (#1151). So the value goes to int32_t first, and C keeps its low 16 bits, with their sign, by a
+ * product by 0x10000 and a shift back: after a plain cast to int16_t, -pedantic still warns "overflow in constant
+ * expression" in a static initializer. From -180 to under 180 degrees these steps change nothing. In C++ angle_t is a
+ * class of one int16_t */
 
 /// @brief Converts a radian value to an angle_t.
 ///
-/// @param d The angle in radians.
+/// @param d The angle in radians; a half turn or more wraps.
 #if !defined(__cplusplus)
-#define RAD2ANGLE(d) ((angle_t)((65536.0 * (d)) / (2.0 * M_PI)))
+#define RAD2ANGLE(d) ((angle_t)((int32_t)((uint32_t)(int32_t)((65536.0 * (d)) / (2.0 * M_PI)) * 0x10000U) >> 16))
 #else
 #define RAD2ANGLE(d) (angle_t(static_cast<int16_t>(static_cast<int32_t>((65536.0 * (d)) / (2.0 * M_PI)))))
 #endif /* !__cplusplus */
 
 /// @brief Converts a degree value to an angle_t.
 ///
-/// @param d The angle in degrees.
+/// @param d The angle in degrees; 180.0 or more wraps: 270.0 is -90.0.
 #if !defined(__cplusplus)
-#define DEG2ANGLE(d) ((angle_t)((65536.0 * (d)) / 360.0))
+#define DEG2ANGLE(d) ((angle_t)((int32_t)((uint32_t)(int32_t)((65536.0 * (d)) / 360.0) * 0x10000U) >> 16))
 #else
 #define DEG2ANGLE(d) (angle_t(static_cast<int16_t>(static_cast<int32_t>((65536.0 * (d)) / 360.0))))
 #endif /* !__cplusplus */
