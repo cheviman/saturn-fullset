@@ -2365,8 +2365,7 @@ draw_list_kept_add(draw_list_kept_t *kept, uint16_t depth)
 
 // CMDCTRL's bits (ST-013-R3 §6.1, p. 70): END, the jump mode (bits 14-12: bit 14 the skip, bits 13-12 next, assign,
 // call, return, p. 72) and the command (bits 3-0, p. 72).
-#define _CTRL_JUMP		0x3000U
-#define _CTRL_COMMAND		0x000FU
+#define _CTRL_JUMP_KIND		0x3000U
 
 static_assert((VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN == 0x1000) && (VDP1_CMDT_LINK_TYPE_SKIP_ASSIGN == 0x5000) &&
     (VDP1_CMDT_LINK_TYPE_SKIP_NEXT == 0x4000) && (VDP1_CMDT_LINK_TYPE_JUMP_CALL == 0x2000));
@@ -2387,7 +2386,7 @@ _cmdt_rules(uint32_t ctrl, uint32_t jump)
 	const uint32_t command = ctrl & _CTRL_COMMAND;
 
 	assert(((ctrl & _CTRL_END) == 0) && "draw_list: a table of the program's has the end bit");
-	assert(((ctrl & _CTRL_JUMP) == jump) && "draw_list: a table of the program's jumps or calls");
+	assert(((ctrl & _CTRL_JUMP_KIND) == jump) && "draw_list: a table of the program's jumps or calls");
 	assert(((command < VDP1_CMDT_USER_CLIP_COORD) || (command == VDP1_CMDT_LOCAL_COORD)) &&
 	    "draw_list: a table of the program's sets a clip");
 
@@ -2442,7 +2441,7 @@ _cmdts_copy(const vdp1_cmdt_t *cmdts, bool linked, uint32_t place, uint32_t firs
 		_table_commit(at, depth);
 
 		if (linked) {
-			to->cmd_ctrl = (uint16_t)(ctrl & ~_CTRL_JUMP);
+			to->cmd_ctrl = (uint16_t)(ctrl & ~_CTRL_JUMP_KIND);
 
 			if ((i + 1) < count) {
 				element = _link_element(&cmdts[element], place, count);
