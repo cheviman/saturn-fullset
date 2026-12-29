@@ -106,6 +106,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **libmic3d: sprites that stand in the scene** (`render_sprites_xform()` and the `.sprites` of a `render_mesh_instance_t`,
+  #1176). Each one is a point, its four sides in the scene's units and a command with its picture: it is drawn at its size
+  there and sorted at its depth among the faces, by the slave in a posted list. For a program that places its own,
+  `render_points_xform()` works each point out as a mesh's is, and `render_cmdts_depths_take()` gives several tables at once,
+  each at a depth of its own. An instance filled field by field must start zeroed. `sdk/tests/mic3d_sprites` checks them.
 - **libmic3d: a program whose faces cover the lower part of the screen says from which row** (`render_clear_end_set()`,
   #1177), and the polygon over the rows that the V blank's erase doesn't reach ends there. With no call every list is as
   it was. `sdk/tests/mic3d_clear` checks it.

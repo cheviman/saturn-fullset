@@ -68,6 +68,8 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_mesh_stats_get()` — Returns the last frame's `render_mesh_stats_t`: meshes given, meshes left out, points transformed.
 - `mesh_bound_make(mesh_t *mesh)` — Works out a mesh's bounding sphere from its points (satasset writes it for its own meshes). Slow: once, when the mesh is made.
 - `render_point_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *point, xform_t *xform)` — Projects a single world-space point. Past `int16_t` range, it is clamped. Uses DIVU; not from an interrupt handler.
+- `render_sprites_xform(const render_sprite_t *sprites, uint32_t count, const fix16_mat43_t *world_matrix)` — Draws sprites that stand in the scene and face the camera: each has its `point`, its `left`, `top`, `right` and `bottom` from it in the scene's units (right and down are more, to the centres of its picture's first and last dots) and a `cmdt` with its mode, colour, character, size and flips. Sorted at the point's depth, the first given over the others; out of the sort lists or off the screen it is left out. Also a list's instance: `.sprites`, `.sprites_count`. Uses DIVU; not from an interrupt handler.
+- `render_cmdts_depths_take(const fix16_t *depths, uint32_t count, vdp1_cmdt_t **cmdts)` — A command table of the frame's pool at each depth, for the program to write whole before `render_end`; NULL for a depth out of the sort lists. Returns how many there are.
 - `render_points_xform(const fix16_mat43_t *world_matrix, const fix16_vec3_t *points, xform_t *xforms, uint32_t count)` — Projects an array of world-space points. Uses DIVU; not from an interrupt handler.
 
 ## Texture Subdivision
