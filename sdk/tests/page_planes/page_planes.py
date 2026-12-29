@@ -4,11 +4,13 @@
 #               (--frame-hashes) must be those pictures and no other, in order, each at least once, from the first one
 #               on. --vdp2-reads must report no screen left without its reads. The controls: shown writes a whole scene
 #               into the copy on the screen, and some frame must be a mix; map gives a two-page plane an odd page, and
-#               the layer's assert must be on the screen; old_stride places the
-#               second copy of 3 pages right after the first, and the flip must show none of the pictures. The disc's cycle counts are printed for the header.
-# Version:      0.1.0
+#               the layer's assert must be on the screen; old_stride places the second copy of 3 pages right after the
+#               first, and the flip must show none of the pictures. line_fields (#1157) changes the line tables' fields
+#               frame after frame; its control kept_fields writes a table of x alone while the registers keep x and y,
+#               and must show a picture that isn't one of them. The disc's cycle counts are printed for the header.
+# Version:      0.2.0
 # Created:      29-12-2026
-# Modified:     29-12-2026
+# Modified:     29-12-2026 (0.2.0: the line tables' fields by frame, #1157)
 # Author:       Sebastian Toyos
 
 import argparse
@@ -27,14 +29,19 @@ LINES = 224
 WIDTH = 320
 FEW = 4
 TIMED = 64
+# main.c's frames of changing fields.
+FIELD_FRAMES = 8
 # SDK discs leave the BIOS at about frame 855; the scene ends within 200 frames of it.
 FRAMES = 1150
 # FRT cycles a tick by TCR's CKS1-0 (SH7604 hardware manual, 11.2.6).
 FRT_DIVISORS = {0: 8, 1: 32, 2: 128}
 FNV_OFFSET = 0x811C9DC5
 FNV_PRIME = 0x01000193
-COSTS = ("copy", "lines", "columns", "off", "map", "flip")
-COST_RE = re.compile(r"cost cks (\d+) calls (\d+) nothing (\d+) " + " ".join(r"%s (\d+)" % c for c in COSTS))
+COSTS = ("copy", "lines", "columns", "off", "map", "flip", "fields")
+# The ticks of writing a frame's line tables, once, with one field and with two.
+FRAME_COSTS = ("one", "two")
+COST_RE = re.compile(r"cost cks (\d+) calls (\d+) nothing (\d+) " +
+	" ".join(r"%s (\d+)" % c for c in COSTS + FRAME_COSTS))
 MAP_ASSERT = "page_plane: a map entry"
 BACK = (4, 4, 4)
 # NBG0's and NBG1's map of planes A to D at the start (page_planes' layout), and NBG0's after page_plane_map_set.
@@ -132,10 +139,21 @@ def fnv1a(data):
 	return h
 
 
+def field_lines(f):
+	"""main.c's _fields_write: frame f's lines, a screen with x alone showing row v on line v (the vertical scroll
+	register is 0)."""
+	both = lines(f)
+	alone = ((f & 1) != 0, (f & 2) != 0)
+	return tuple([(x, v) for v, (x, _) in enumerate(both[k])] if alone[k] else both[k] for k in range(2))
+
+
 def pictures(variant):
 	"""Every picture of the scene, in order, as (name, RGBA). variant "one_copy" has both copies in one, "nbg1_alone"
 	only NBG1 with the few names in its pages."""
 	out = []
+	if variant == "line_fields":
+		a = Copy(0)
+		return [("lines %d" % f, picture(a, field_lines(f), None, list(MAPS), (1, 0))) for f in range(FIELD_FRAMES + 1)]
 	a, b = Copy(0), Copy(None)
 	if variant == "one_copy":
 		b = a
@@ -194,15 +212,19 @@ def costs(path):
 	values = [int(v) for v in m.groups()]
 	cks, calls, nothing = values[0:3]
 	scale = FRT_DIVISORS[cks] / calls
-	return {name: round((ticks - nothing) * scale) for name, ticks in zip(COSTS, values[3:])}
+	figures = {name: round((ticks - nothing) * scale) for name, ticks in zip(COSTS, values[3:])}
+	for name, ticks in zip(FRAME_COSTS, values[3 + len(COSTS):]):
+		figures["a frame's tables with %s field%s" % (name, "s" if name == "two" else "")] = ticks * FRT_DIVISORS[cks]
+	return figures
 
 
 def main(argv):
 	parser = argparse.ArgumentParser(description="The screens a program writes (#1146).")
 	parser.add_argument("build", help="the folder with the discs (build/<sdk>/tests/page_planes)")
-	parser.add_argument("--control", choices=["shown", "map", "old_stride"], default=None,
+	parser.add_argument("--control", choices=["shown", "map", "old_stride", "kept_fields"], default=None,
 		help="run that control disc only")
-	parser.add_argument("--variant", choices=["one_copy", "nbg1_alone", "three_pages"], default=None, help="run that disc instead")
+	parser.add_argument("--variant", choices=["one_copy", "nbg1_alone", "three_pages", "line_fields"], default=None,
+		help="run that disc instead")
 	parser.add_argument("--out", default=None, help="output folder (default: <build>/page_planes_out)")
 	chipcheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
@@ -225,7 +247,7 @@ def main(argv):
 		print("control map: no assert of the layer on the screen: %r" % screen)
 		return 1
 
-	expected = pictures("old_stride" if args.control == "old_stride" else args.variant)
+	expected = pictures({"old_stride": "old_stride", "kept_fields": "line_fields"}.get(args.control, args.variant))
 	want = [(n, fnv1a(rgba)) for n, rgba in expected]
 	names = {}
 	for n, h in want:
@@ -279,6 +301,12 @@ def main(argv):
 			print("control old_stride: failed as it must, %d frames of none of the pictures" % len(strange))
 			return 0
 		print("control old_stride: it must show the first pictures and then none of the rest")
+		return 1
+	if args.control == "kept_fields":
+		if strange and seen and seen[0][0] == want[0][0]:
+			print("control kept_fields: failed as it must, %d frames of none of the pictures" % len(strange))
+			return 0
+		print("control kept_fields: it must show the first picture and then others that aren't any")
 		return 1
 	if args.control == "shown":
 		if strange:

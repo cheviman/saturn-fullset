@@ -10,11 +10,13 @@
  *                  layer must refuse. ONE_COPY and NBG1_ALONE run the same frames with one copy and with one screen, both
  *                  leaving the banks to the layer, the second with characters that span two banks.
  *                  THREE_PAGES has 3 pages a copy under a plane of 2 and its control, OLD_STRIDE, the placement
- *                  without the gap, which the VDP2 shows from the page before.
+ *                  without the gap, which the VDP2 shows from the page before. LINE_FIELDS (#1157) changes each frame
+ *                  the fields of the line tables, x alone and x and y, and its control, FIELDS_KEPT, writes a table of x
+ *                  alone while the registers keep both.
  *                  The disc also times every call with the FRT and prints the cycles.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the line tables' fields by frame, #1157)
  *    Author:       Sebastian Toyos
  */
 
@@ -35,6 +37,11 @@
  * before it left the gap; the program writes them there and names them itself. */
 #define THREE_PAGES	5
 #define OLD_STRIDE	6
+/* Not a control: the fields of the line tables change frame after frame. And its control: the frames of x alone written
+ * to a table of page_plane_lines_get(), whose registers keep x and y. */
+#define LINE_FIELDS	7
+#define FIELDS_KEPT	8
+#define FIELD_FRAMES	8
 #define ODD_PAGES	((PAGE_PLANES_CONTROL == THREE_PAGES) || (PAGE_PLANES_CONTROL == OLD_STRIDE))
 #ifndef PAGE_PLANES_CONTROL
 #define PAGE_PLANES_CONTROL CONTROL_NONE
@@ -201,6 +208,74 @@ _columns_write(uint32_t f)
 	}
 }
 
+#if (PAGE_PLANES_CONTROL == LINE_FIELDS) || (PAGE_PLANES_CONTROL == FIELDS_KEPT)
+/* Frame f's line tables with its fields: NBG0 has x alone on odd frames, NBG1 on frames 2 and 3 of every 4, so all four
+ * pairs are shown; the others have x and y. The values are _lines_write's. */
+static void
+_fields_write(uint32_t f)
+{
+	for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+		const vdp2_scrn_t screen = (k == 0) ? VDP2_SCRN_NBG0 : VDP2_SCRN_NBG1;
+		const bool alone = (k == 0) ? ((f & 1) != 0) : ((f & 2) != 0);
+		uint32_t *to;
+
+		if (alone && (PAGE_PLANES_CONTROL == LINE_FIELDS)) {
+			to = page_plane_lines_fields_get(&_planes, screen, VDP2_SCRN_LS_TYPE_HORZ);
+		} else {
+			to = page_plane_lines_get(&_planes, screen);
+		}
+		for (uint32_t v = 0; v < LINES; v++) {
+			const uint32_t x = (k == 0) ? ((f * 3 + v) % 64) : (256 - v / 4 + f);
+			const uint32_t y = (k == 0) ? (v + f * 2 + ((v & 16) ? 8 : 0)) : (v + f);
+
+			if (alone) {
+				to[v] = x << 16;
+			} else {
+				to[v * 2] = x << 16;
+				to[v * 2 + 1] = y << 16;
+			}
+		}
+	}
+}
+#endif
+
+/* The FRT's ticks of writing a frame's two line tables, each with these fields, once, every interrupt masked: a pass
+ * before it warms the cache. A second pass of the same frame gives the registers the same table's parity back. */
+static uint32_t
+_tables_time(vdp2_scrn_ls_type_t fields)
+{
+	const uint8_t mask = cpu_intc_mask_get();
+	cpu_perf_t perf;
+
+	cpu_intc_mask_set(15);
+	for (uint32_t pass = 0; pass < 2; pass++) {
+		cpu_perf_clear(&perf);
+		cpu_perf_start(&perf);
+		for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+			if (!_planes.layout.nbg[k].on) {
+				continue;
+			}
+			uint32_t * const to = page_plane_lines_fields_get(&_planes,
+			    (k == 0) ? VDP2_SCRN_NBG0 : VDP2_SCRN_NBG1, fields);
+
+			if (fields == VDP2_SCRN_LS_TYPE_HORZ) {
+				for (uint32_t v = 0; v < LINES; v++) {
+					to[v] = v << 16;
+				}
+			} else {
+				for (uint32_t v = 0; v < LINES; v++) {
+					to[v * 2] = v << 16;
+					to[v * 2 + 1] = v << 16;
+				}
+			}
+		}
+		cpu_perf_stop(&perf);
+	}
+	cpu_intc_mask_set(mask);
+
+	return cpu_perf_ticks_get(&perf);
+}
+
 #if PAGE_PLANES_CONTROL == OLD_STRIDE
 /* The two screens' map registers naming the pages of `old`, as the layout's maps have them. */
 static void
@@ -259,7 +334,7 @@ static void
 _time(void)
 {
 	const uint8_t * const map = _planes.layout.nbg[(PAGE_PLANES_CONTROL == NBG1_ALONE) ? 1 : 0].map;
-	uint32_t ticks[7];
+	uint32_t ticks[10];
 	uint32_t clock;
 
 	if (!cpu_perf_counting()) {
@@ -272,9 +347,14 @@ _time(void)
 	_TIME(ticks[4], page_plane_columns_off(&_planes));
 	_TIME(ticks[5], page_plane_map_set(&_planes, TIMED_SCREEN, map));
 	_TIME(ticks[6], page_plane_copy_flip(&_planes));
-printf("cost cks %lu calls %u nothing %lu copy %lu lines %lu columns %lu off %lu map %lu flip %lu\n",
+	_TIME(ticks[7], (void)page_plane_lines_fields_get(&_planes, TIMED_SCREEN, VDP2_SCRN_LS_TYPE_HORZ));
+	ticks[8] = _tables_time(VDP2_SCRN_LS_TYPE_HORZ);
+	ticks[9] = _tables_time(VDP2_SCRN_LS_TYPE_HORZ | VDP2_SCRN_LS_TYPE_VERT);
+	printf("cost cks %lu calls %u nothing %lu copy %lu lines %lu columns %lu off %lu map %lu flip %lu"
+	    " fields %lu one %lu two %lu\n",
 	    (unsigned long)clock, TIMED, (unsigned long)ticks[0], (unsigned long)ticks[1], (unsigned long)ticks[2],
-	    (unsigned long)ticks[3], (unsigned long)ticks[4], (unsigned long)ticks[5], (unsigned long)ticks[6]);
+	    (unsigned long)ticks[3], (unsigned long)ticks[4], (unsigned long)ticks[5], (unsigned long)ticks[6],
+	    (unsigned long)ticks[7], (unsigned long)ticks[8], (unsigned long)ticks[9]);
 }
 
 void
@@ -311,6 +391,19 @@ main(void)
 
 	_scene_write(page_plane_copy_get(&_planes, PAGE_PLANE_SHOWN), 0);
 	_lines_write(0);
+#if (PAGE_PLANES_CONTROL == LINE_FIELDS) || (PAGE_PLANES_CONTROL == FIELDS_KEPT)
+	/* No columns: the lines' vertical value is what is changed. A frame's tables after another, a picture a field. */
+	_commit();
+	vdp2_tvmd_display_set();
+	_hold(HOLD);
+	for (uint32_t f = 1; f <= FIELD_FRAMES; f++) {
+		_fields_write(f);
+		_commit();
+	}
+	while (true) {
+		_commit();
+	}
+#endif
 	_columns_write(0);
 	_commit();
 	vdp2_tvmd_display_set();
