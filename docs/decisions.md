@@ -17920,6 +17920,16 @@ Kept, each with its reason:
   and 1.1 and 2.3 with the slave decoding. Every sample that came out was the file's. //? None of it was run on the
   console: its sound RAM is slower to write than the native's (#117).
 
+### A pool's sound from a sample on, and its beginning on the slave (#1148, 29-12-2026)
+
+- A loop entered past its start is kept turned in the pool, from that sample to the end and then from the loop's start, in a
+  room of its own: a slot starts at SA and can't begin inside its loop. Left out: moving SA and LSA while it plays, which
+  software would have to time, and the whole sound with one more loop, which would decode from the sound's beginning.
+- A beginning's job writes sound RAM itself, so the master copies nothing for it.
+- **Measured** on the native at 22,050 Hz, the master's time: a new sound 0.6 ms in the play and 0.5 in the update that starts
+  it, against 6.3 in the play; three together 1.1 and 0.7, against 18.3; one from 5,119 samples into its frame 0.6 and 0.5,
+  against 18.9. One that is whole in the pool takes 0.37 ms, against 0.23. //? None of it was run on the console.
+
 ### A screen split at a line is a list of registers that goes with the frame's commit (#1097, 27-12-2026)
 
 - The interface is the calls there are: between `vdp2_split_begin()` and `vdp2_split_end()` they change the shadow, and what

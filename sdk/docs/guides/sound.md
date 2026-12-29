@@ -112,7 +112,9 @@ frame_sound(void)
 ```
 
 `codec_qoa_pool_play_together` starts several at the same sample, and `codec_qoa_pool_pitch_set` changes a pitch: the pool has
-to know it, to know where the slot is. Each sound has up to 65,536 samples a channel, 3 s at 22,050 Hz. When what plays
+to know it, to know where the slot is. `codec_qoa_pool_play_from` begins at a sample of the file, as after a pause. A pool with
+`config.begins` leaves the beginning to the slave: the play decodes nothing, and the sound starts at the first or second
+update after it. Each sound has up to 65,536 samples a channel, 3 s at 22,050 Hz. When what plays
 fills the pool, a new sound is refused and none is cut.
 
 **Which to use.** PCM (`scsp_sound_sample_load`) for what plays all the time or has to be heard at once, and for all of them

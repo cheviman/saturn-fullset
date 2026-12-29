@@ -84,6 +84,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `page_plane_set(planes, layout)` — NBG0 and NBG1 whose characters and names the program writes, in one copy or two (`page_plane.h`).
 - `page_plane_copy_get(planes, which)`, `page_plane_copy_flip(planes)` — the addresses of the shown or the spare copy; the change, at the next `vdp2_sync()`.
 - `page_plane_lines_get(planes, screen)`, `page_plane_columns_get(planes)` — the frame's line or column table, to write in VRAM; once a commit.
+- `page_plane_lines_fields_get(planes, screen, fields)` — the frame's line table with some of the layout's fields, x alone for example.
 - `plane_zoom_set(layer, screen, x, y)` — coordinate increments (NBG0/NBG1 only); asserts past 8.
 - `plane_lines_set(layer, screen, lines)` — writes line scroll table; NULL turns it off.
 - `plane_columns_set(layer, screen, values)` — vertical cell scroll values (NBG0/NBG1 only).

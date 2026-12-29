@@ -789,7 +789,8 @@ come on top of this (the SDK milestone's issues).
 
    The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
    the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
-   few cells, columns on and off and a changed map: every frame the emulator shows must be one of the pictures the script
+   few cells, columns on and off, a changed map, and line tables whose fields change
+   by frame (#1157): every frame the emulator shows must be one of the pictures the script
    works out, whole and in order. The variants run it with one copy, with one screen and with 3 pages a copy; the controls
    write into the copy on the screen, give a plane of two pages an odd one, and leave out the gap before the second copy:
 
@@ -798,9 +799,11 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant one_copy
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant nbg1_alone
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant three_pages
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant line_fields
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control shown
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control map
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control old_stride
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control kept_fields
    ```
 
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
@@ -3041,7 +3044,11 @@ decoded as they play, and with nothing to decode while they stay there. The soun
 master decoding and with the slave: one sound alone, four together, one that comes again from the pool, a loop, two
 channels from the cartridge, 60,000 samples, one whose room was given out and one whose pitch changes. A frame of ten
 fields in the middle of a sound leaves silence and then the sound at its place; the control disc clears nothing, and the
-old sound has to be found there. It prints the times too:
+old sound has to be found there. It prints the times too.
+
+A play can begin at any sample (#1148), as after a pause, loops included. With `config.begins` the call decodes nothing: a
+job of the slave brings each sound's beginning and `codec_qoa_pool_update()` starts the slot. The same script runs two discs
+of them, `qoa_pool_from` on the master and `qoa_pool_begins` on the slave with the pool in low work RAM:
 
 ```
 python3 sdk/tests/qoa_pool.py build/sdk

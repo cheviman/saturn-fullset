@@ -138,6 +138,7 @@ doesn't fit in sound RAM as PCM: a play of a new sound takes some 6 ms of the ca
 - `codec_qoa_pool_init(pool)` — takes its sound RAM; after each `scsp_sound_init()`.
 - `codec_qoa_pool_pitch_get(rate, play)` — the `oct` and `fns` of a rate in Hz.
 - `codec_qoa_pool_play(pool, slot, file, size, play)` — plays a file from memory, 4-byte aligned; two channels take the next slot too.
+- `codec_qoa_pool_play_from(pool, slot, file, size, play, from)` — from a sample of the file, as after a pause; `config.begins` leaves a sound's beginning to the slave.
 - `codec_qoa_pool_play_together(pool, plays, count)` — several at the same sample, all or none.
 - `codec_qoa_pool_update(pool)` — once a frame: decodes the rest of what plays.
 - `codec_qoa_pool_stop(pool, slot)`, `codec_qoa_pool_playing(pool, slot)`.

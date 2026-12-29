@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
+  `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
+  new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update
+  after it. A pool can be in low work RAM.
+- **liblayer2d: a line table's fields by frame** (`page_plane_lines_fields_get()`, #1157): a frame of `page_plane` asks for x
+  alone, or any of the layout's fields, and writes only those; the registers go with the same `vdp2_sync()`.
 - **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
   characters, pattern names and line tables the program writes, in one copy or in two that change with the next
   `vdp2_sync()`, with two line tables a screen and two column tables that alternate.
