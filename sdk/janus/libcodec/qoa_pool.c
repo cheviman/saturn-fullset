@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.4.0: sounds kept as samples, #1169);
+ *    Modified:     29-12-2026 (0.5.0: a play that takes the place of a slot's sound, #1175);
+ *                  29-12-2026 (0.4.0: sounds kept as samples, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
  *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
  *                  27-12-2026
@@ -15,6 +16,7 @@
 #include <stdint.h>
 
 #include <cpu/cache.h>
+#include <cpu/frt.h>
 #include <cpu/job.h>
 #include <cpu/perf.h>
 #include <scsp.h>
@@ -44,10 +46,19 @@ extern uint16_t __scsp_sound_takes(uint8_t slot);
 #define CHUNK_SLICES		8
 #define CHUNK_SAMPLES		(CHUNK_SLICES * CODEC_QOA_SLICE_SAMPLES)
 
-// What the room of a sound is kept after its last sample, or after the call that stops it. The driver takes a command in
-// some 0.2 ms (sdk/tests/qoa_pool.py), later with others before it; a key off's release reads on for up to 2,048 samples,
-// 46 ms (sdk/tests/audio_stream.py's TAIL); and the time here is worked out, not read.
+// What the room of a sound is kept after its last sample, or after the call that stops it or plays over it, when the call
+// only queues: the driver takes a command in some 0.2 ms (sdk/tests/qoa_pool.py), later with others before it, and the
+// time here is worked out, not read. It is far more than the key off needs (RELEASE_US).
 #define AFTER_MS		100
+
+// How long a slot goes on reading once the driver has keyed it off, which codec_qoa_pool_replace() waits for in place of
+// AFTER_MS. The driver gives its slots the fastest release, RR 1FH (driver.c's slot_start(); ST-077-R2 p. 41): on the
+// console the attenuation moves a step each quarter of a sample at that rate (docs/decisions.md, #202), so its 1,024
+// steps are 256 samples of the SCSP's 44,100 Hz, 5.8 ms. It is that at any pitch: the driver leaves KRS 0, which adds
+// nothing below OCT 0 and only quickens above it. From 3FFH on the slot accesses no memory (ST-077-R2 p. 20). The rest up
+// to 6 ms is the sample that takes the KYONEX. //? No console run has watched a slot's memory accesses end: the figure
+// is the envelope's.
+#define RELEASE_US		6000
 
 // A channel's room is a multiple of these bytes, so that a sound begins on a longword and is written by longwords.
 #define ROOM_ALIGN_BYTES	4
@@ -352,6 +363,27 @@ _voice_free(codec_qoa_pool_voice_t *voice, uint32_t until)
 		voice->sound->until = until;
 	}
 	voice->sound = NULL;
+}
+
+// _voice_free() for a voice that a stop or a play of the pool's takes the slots from: slots of them, from its first. With
+// all its own among them, its room is held only for the driver to take the key off, which codec_qoa_pool_replace() can
+// wait for. A slot it keeps goes on reading.
+static void
+_voice_over(codec_qoa_pool_voice_t *voice, uint32_t slots, uint32_t now)
+{
+	codec_qoa_pool_sound_t * const sound = voice->sound;
+
+	if (sound == NULL) {
+		return;
+	}
+	if (sound->channels > slots) {
+		_voice_free(voice, now + AFTER_MS);
+		return;
+	}
+	if ((int32_t)(now + AFTER_MS - sound->released) > 0) {
+		sound->released = now + AFTER_MS;
+	}
+	_voice_free(voice, now);
 }
 
 // Frees the voices that ended, and those whose slot was given to a sound that isn't the pool's.
@@ -1037,7 +1069,8 @@ const struct __codec_qoa_pool_ops __codec_qoa_pool_samples_ops = {
 static bool
 _in_use(const codec_qoa_pool_t *pool, const codec_qoa_pool_sound_t *sound, uint32_t now)
 {
-	return sound->voices != 0 || (int32_t)(sound->until - now) > 0 || _in_job(pool, sound);
+	return sound->voices != 0 || (int32_t)(sound->until - now) > 0 || (int32_t)(sound->released - now) > 0 ||
+	    _in_job(pool, sound);
 }
 
 static uint32_t
@@ -1235,6 +1268,7 @@ _sound_get(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play, codec_qoa_
 	sound->written = 0;
 	sound->quiet = 0;
 	sound->until = now;
+	sound->released = now;
 	sound->voices = 0;
 	sound->channels = (uint8_t)info.channels;
 	sound->bad = false;
@@ -1377,9 +1411,9 @@ _voices_set(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, const co
 		const uint8_t slot = plays[i].slot;
 		codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
 
-		_voice_free(voice, now + AFTER_MS);
+		_voice_over(voice, voices[i].sound->channels, now);
 		if (voices[i].sound->channels == CHANNELS_MAX) {
-			_voice_free(&pool->voices[slot + 1], now + AFTER_MS);
+			_voice_over(&pool->voices[slot + 1], 1, now);
 		}
 		// One that waits for this slot as its second is never heard: the later play has it.
 		if (slot != 0 && pool->voices[slot - 1].sound != NULL && pool->voices[slot - 1].waiting &&
@@ -1701,8 +1735,67 @@ codec_qoa_pool_stop(codec_qoa_pool_t *pool, uint8_t slot)
 			return CODEC_QOA_POOL_ERROR_SOUND;
 		}
 	}
-	_voice_free(&pool->voices[slot], pool->ms + AFTER_MS);
+	_voice_over(&pool->voices[slot], channels, pool->ms);
 	return CODEC_QOA_POOL_OK;
+}
+
+// The rooms held for key offs the pool has queued are given back: once the driver has taken them and the releases are
+// over. Nothing is waited for when there are none.
+static void
+_release_wait(codec_qoa_pool_t *pool)
+{
+	const uint32_t now = _now(pool);
+	bool held = false;
+
+	for (uint32_t i = 0; i < pool->config.sounds_max; i++) {
+		const codec_qoa_pool_sound_t * const sound = &pool->config.sounds[i];
+
+		held = held || (sound->file != NULL && (int32_t)(sound->released - now) > 0);
+	}
+	if (!held) {
+		return;
+	}
+	scsp_sound_sync();
+
+	const cpu_perf_clock_t clock = cpu_perf_clock_get();
+	const uint8_t div = cpu_frt_clock_div_get();
+	const uint32_t start = cpu_perf_count_get();
+
+	while (cpu_perf_ticks_us(cpu_perf_count_get() - start, div, clock) < RELEASE_US) {
+	}
+
+	const uint32_t after = _now(pool);
+
+	for (uint32_t i = 0; i < pool->config.sounds_max; i++) {
+		pool->config.sounds[i].released = after;
+	}
+}
+
+int32_t
+codec_qoa_pool_replace(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play)
+{
+	if (!_ready(pool)) {
+		return CODEC_QOA_POOL_ERROR_SOUND;
+	}
+
+	const uint32_t no_room = pool->stats.no_room;
+	int32_t result = codec_qoa_pool_play_together(pool, play, 1);
+
+	// With room elsewhere, the play itself takes the slot from what it plays.
+	if (result != CODEC_QOA_POOL_ERROR_NO_ROOM) {
+		return result;
+	}
+	result = codec_qoa_pool_stop(pool, play->slot);
+	if (result != CODEC_QOA_POOL_OK) {
+		return result;
+	}
+	// A job that is out holds its sounds' rooms, a stopped one's too.
+	(void)_job_collect(pool, true);
+	_begins_collect(pool, true);
+	_release_wait(pool);
+	// What was refused above is this play, not one more.
+	pool->stats.no_room = no_room;
+	return codec_qoa_pool_play_together(pool, play, 1);
 }
 
 int32_t

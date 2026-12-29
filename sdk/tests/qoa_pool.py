@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.4.0
+Version:      0.5.0
 Created:      27-12-2026
-Modified:     29-12-2026 (0.4.0: samples.c's two discs, sounds kept as samples, #1169);
+Modified:     29-12-2026 (0.5.0: replace.c's discs, a play in the place of a slot's sound, #1175);
+              29-12-2026 (0.4.0: samples.c's two discs, sounds kept as samples, #1169);
               29-12-2026 (0.3.0: the pool in 8 bits, held to the decoded samples cut to their high byte, #1160);
               29-12-2026 (0.2.0: from.c's two discs, a play from a sample on and the beginnings left to jobs, #1148);
               27-12-2026
@@ -31,6 +32,12 @@ that, and what the 8-bit one plays against the whole 16 bits.
 samples.c's two discs (#1169) play sounds kept as samples, in a pool of 16 bits and in one of 8. The program itself
 reads each sound's room in sound RAM back and counts what isn't its source's; the control holds a room to its source a
 sample on, and has to count differences.
+
+replace.c's discs (#1175) play a sound in the place of a slot's. Where it only fits in that one's room, the old sound has
+to be heard up to its key off, then its release, never louder than what it was releasing, then silence, and then the new
+one from its first sample: the release was over before the new one began. The control is the sound that has room elsewhere,
+whose play cuts the old one with no silence, which that check has to find; and a stop followed by a play, which the
+program must say was refused.
 
     py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
 """
@@ -59,6 +66,17 @@ FROM, BEGINS = "qoa_pool_from", "qoa_pool_begins"
 PCM8B = "_pcm8b"
 # samples.c's, at 16 and at 8 bits.
 SAMPLES = ("qoa_pool_samples", "qoa_pool_samples_pcm8b")
+# replace.c's: the master decodes or the slave's jobs, in 16 and 8 bits, and with the beginnings left to jobs.
+REPLACES = tuple(f"qoa_pool_replace{kind}" for kind in ("", "_slave", PCM8B, "_slave" + PCM8B, "_begins"))
+# replace.c's samples and FROM_SAMPLE.
+RAW_SAMPLES = 40000
+FROM_SAMPLE = 30000
+# The outputs a key off at RR 1FH takes to silence (qoa_pool.c's RELEASE_US), and how far past the first output that
+# isn't the old sound's the key off may seem to start: the first steps of the release change less than NEAR.
+RELEASE_OUTPUTS = 256
+RELEASE_LATE = 32
+# How long after the old sound's key off the new one is looked for: 100 ms.
+NEW_WITHIN = 4410
 # The samples an evicted sound of samples.c copies when it is played again: MONO_SAMPLES.
 EVICTED = 20000
 # The sound RAM of main.c's pool of 72 * 1024 samples, in bytes, at 16 and at 8 bits.
@@ -238,6 +256,100 @@ def check_samples(disc, lines):
 	return [(f"{disc}: {len(right)} lines of what its sounds hold in sound RAM", "; ".join(wrong) or None),
 		(f"control, {disc}: a room beside its source a sample on differs in {control} samples",
 			None if control > 0 else "it passed")]
+
+
+def raw_sound(pcm8b):
+	"""replace.c's samples, as a slot plays them in 16-bit steps."""
+	values = [((i * i * 31 + i * 977) & 0x3FFF) - 0x2000 for i in range(RAW_SAMPLES)]
+	return [v >> 8 << 8 for v in values] if pcm8b else values
+
+
+def hand_over(sides, old, new):
+	"""In a piece that begins with old and goes on with new, on the left: (the output of old's first sample that isn't
+	its own, the output of new's first one), either None if it isn't found."""
+	found = pieces(sides[0:2])
+	if not found:
+		return None, None
+	at = place(sides, (old, []), found[0][0], 1)
+	if at is None:
+		return None, None
+	off = differ(sides, (old, []), at, 1, ATTACK, len(old))
+	if off is None:
+		return None, None
+	off += at
+	for begin in range(off - RELEASE_LATE, off + NEW_WITHIN):
+		if differ([sides[0][begin:begin + ATTACK + 200], sides[1][begin:begin + ATTACK + 200]], (new, []), 0, 1,
+				ATTACK, ATTACK + 200) is None:
+			return off, begin
+	return off, None
+
+
+def release_check(sides, old, new):
+	"""(what was found, problem or None): the old sound's release was over before the new one began."""
+	off, begin = hand_over(sides, old, new)
+	if off is None:
+		return "the old sound", "it isn't heard up to a key off"
+	if begin is None:
+		return "the new sound", "it isn't heard from its first sample"
+	at = place(sides, (old, []), pieces(sides)[0][0], 1)
+	for n in range(off, begin):
+		value = abs(sides[0][n])
+		# The release only attenuates what the slot was reading: anything louder is something else's.
+		if n < off + RELEASE_OUTPUTS and n - at < len(old) and value > abs(old[n - at]) + NEAR:
+			return "the release", f"output {n - off} after the key off is louder than what the old sound had there"
+		if n >= off + RELEASE_OUTPUTS and value > NEAR:
+			return "the release", f"still heard {n - off} outputs after the key off"
+	gap = begin - off
+	if gap < RELEASE_OUTPUTS:
+		return "the release", f"the new sound began {gap} outputs after the key off, over it"
+	return f"the new sound {gap} outputs ({gap / 44.1:.1f} ms) after the key off", None
+
+
+def said_replace(disc):
+	return [
+		("init", 0, 0), ("refused", 0, 0), ("old", 0, -3), ("second", 0, 1), ("kept", -3, 1), ("counted", 1, 0),
+		("arguments", -1, 0)
+	]
+
+
+# replace.c's calls that must work, each line's second number the microseconds until the slot was keyed on.
+REPLACED = ("replace", "elsewhere", "from", "samples", "stopped", "sides", "two")
+
+
+def check_replace(disc, lines, sides, sounds):
+	pcm8b = disc.endswith(PCM8B)
+	s = {name: channels[0] for name, channels in sounds.items()}
+	raw = raw_sound(pcm8b)
+	results = []
+	said = said_of(lines)
+	wrong = [f"{name} {said.get(name)}, not {[a, b]}" for name, a, b in said_replace(disc) if said.get(name) != [a, b]]
+	wrong += [f"{name} {said.get(name)}" for name in REPLACED if said.get(name, [None])[0] != 0]
+	results.append((f"{disc}: {len(said_replace(disc)) + len(REPLACED)} lines of what the calls return",
+		"; ".join(wrong) or None))
+	sides, db = gain_fit(sides, s["fill"])
+	results.append((f"{disc}: a slot at full level, {db:+.3f} dB", None if abs(db) < GAIN_TOLERANCE_DB else "not full"))
+
+	# The four steps replace.c's _heard() plays, each one piece.
+	found = pieces(sides)
+	if len(found) < 4:
+		return results + [(f"{disc}: the steps' sounds", f"{len(found)} heard, not 4 at least")]
+	steps = [
+		("only in the old one's room", s["fill"], s["long"]),
+		("room elsewhere", s["d"], s["b"]),
+		("from a sample on", s["long"], s["fill"][FROM_SAMPLE:]),
+		("samples", s["fill"], raw),
+	]
+	for (name, old, new), (start, last) in zip(steps, found):
+		piece = [side[max(0, start - 64):last + 64] for side in sides]
+		what, problem = release_check(piece, old, new)
+		# With the beginnings left to jobs, the play alone stops the old one and starts the new one an update later.
+		if name == "room elsewhere" and not disc.endswith("_begins"):
+			# The control: the play alone cuts the old one, and the check has to say so.
+			results.append((f"{disc}, control, {name}: {what}: {problem}",
+				None if problem and "over it" in problem else "the check didn't find the new sound over the release"))
+		else:
+			results.append((f"{disc}, {name}: {what}", problem))
+	return results
 
 
 def outputs_read(path):
@@ -446,12 +558,12 @@ def main():
 		from_discs = (FROM, BEGINS)
 		mains = plain + tuple(disc + PCM8B for disc in plain)
 		froms = from_discs + tuple(disc + PCM8B for disc in from_discs)
-		discs = (CONTROL, *mains, *froms, *SAMPLES)
+		discs = (CONTROL, *mains, *froms, *SAMPLES, *REPLACES)
 		with ThreadPoolExecutor(2) as pool:
 			ran = dict(zip(discs, pool.map(disc_run, discs)))
 
 		results = []
-		for disc in mains + froms + SAMPLES:
+		for disc in mains + froms + SAMPLES + REPLACES:
 			if LAST_LINE not in ran[disc][0]:
 				results.append((disc, "it did not reach its end\n" + "\n".join(ran[disc][0][-10:])))
 		heard = {disc: cut(sounds) if disc.endswith(PCM8B) else sounds for disc in mains + froms}
@@ -463,6 +575,8 @@ def main():
 			results += check_from(disc, *ran[disc], heard[disc])
 		for disc in SAMPLES:
 			results += check_samples(disc, ran[disc][0])
+		for disc in REPLACES:
+			results += check_replace(disc, *ran[disc], cut(sounds) if disc.endswith(PCM8B) else sounds)
 
 		failed = 0
 		for what, problem in results:
@@ -487,6 +601,10 @@ def main():
 			for name in ("samples", "qoa"):
 				print(f"     {disc}: {name}, us of the master: the play {said.get('cost_play_' + name)}, an update (mean, "
 					f"longest) {said.get('cost_update_' + name)}")
+		for disc in REPLACES:
+			said = said_of(ran[disc][0])
+			times = ", ".join(f"{name} {said.get(name, [0, None])[1]}" for name in REPLACED)
+			print(f"     {disc}: us from the call to the key on: {times}")
 		if failed:
 			print(f"FAIL {failed} checks")
 			return 1
