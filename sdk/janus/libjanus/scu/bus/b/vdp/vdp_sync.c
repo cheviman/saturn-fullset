@@ -672,6 +672,23 @@ vdp1_sync_busy(void)
     return busy;
 }
 
+/* #1209. vdp1_sync_busy()'s flag, one byte read whole, with the interrupt mask left as it is, for the libraries that
+ * look from code that may have it raised (render_list_call, draw_list). vdp1_sync_busy() unmasks, so a loop on it ends
+ * with the caller's mask raised, and a V blank that is pending runs its handlers inside the caller's masked part */
+bool
+__vdp1_sync_pending(void)
+{
+    return ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC);
+}
+
+/* #1209. A put whose transfer's end hasn't been taken: the next put waits for that interrupt (_vdp1_sync_put), for ever
+ * with a mask that shuts it out */
+bool
+__vdp1_sync_put_pending(void)
+{
+    return ((_state.vdp1.flags & (VDP1_FLAG_REQUEST_XFER_LIST | VDP1_FLAG_LIST_XFERRED)) == VDP1_FLAG_REQUEST_XFER_LIST);
+}
+
 void
 vdp1_sync_wait(void)
 {

@@ -86,8 +86,9 @@ extern void math3d_lookat(const lookat_t *lookat);
 /// @brief The distance from the eye to the screen for a horizontal field of view: half the width over the tangent of
 /// half the angle, (w / 2) / tan(fov / 2). The angle is clamped to 20 to 120 degrees (math3d.c's MIN_FOV_ANGLE and
 /// MAX_FOV_ANGLE). The distance is worked out as (w / 2) * cos / sin, not over fix16_tan, so a screen 352 dots wide
-/// at 90 degrees gets 176.0 exactly; at every half angle on the sine table's points from 20 to 120 degrees this is
-/// within 0.046 of the float distance.
+/// at 90 degrees gets 176.0 exactly. The sine and cosine of half the angle are linear between the sine table's points
+/// (#1210), so every angle counts: from 20 to 120 degrees the distance is within 0.0096 % of the float one, 0.080 dots
+/// for a screen 320 wide and 0.088 for 352.
 ///
 /// @param screen_width The screen's width in dots.
 /// @param fov_angle The horizontal field of view, clamped to 20 to 120 degrees.

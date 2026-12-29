@@ -283,6 +283,10 @@ extern void render_flags_set(render_flags_t flags);
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
+ * The view distance it takes is (width / 2) / tan(fov_angle / 2) in the mode's dots, with the angle clamped to 20 to
+ * 120 degrees, within 0.0096 % of that (math3d_view_distance_calc, #1210): under 0.09 dots on 352, twice that where a
+ * dot is half a unit (640 and 704). A program that has its distance takes it with render_view_distance_set.
+ *
  * @param fov_angle The angle the screen's width takes, an angle_t (65,536 a turn) under a half turn.
  *
  * ### Example
@@ -291,6 +295,26 @@ extern void render_flags_set(render_flags_t flags);
  * @endcode
  */
 extern void render_perspective_set(angle_t fov_angle);
+/**
+ * Sets the perspective projection by its view distance (#1210), for a program that already has it: the distance from the
+ * eye to the screen in the mode's dots, 16.16. With it, a point at x dots off the eye's axis and as far ahead as the
+ * distance is drawn x dots off the screen's middle. It takes render_perspective_set's place and that one takes it back;
+ * a change of display mode keeps the dots. It is held to the distances render_perspective_set's angles give (about
+ * 92.4 to 907 dots on 320, twice that on 640), and everything the projection gives (the near and far planes, the guard
+ * and the culling) is worked out from it as from an angle's. Call render_near_level_set and render_far_level_set after
+ * it, as after render_perspective_set.
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param distance The distance, in dots, 16.16.
+ *
+ * ### Example
+ * @code{.c}
+ * // A program whose data was made for 216 dots at a distance of 1 unit
+ * render_view_distance_set(FIX16(216.0));
+ * @endcode
+ */
+extern void render_view_distance_set(fix16_t distance);
 /**
  * Sets the scale factor for the orthographic projection.
  *
@@ -305,8 +329,8 @@ extern void render_perspective_set(angle_t fov_angle);
  */
 extern void render_orthographic_set(fix16_t scale);
 /**
- * Sets the near plane: the view distance (half the screen's width over the tangent of half the angle) halved level + 1
- * times. Call it after render_perspective_set.
+ * Sets the near plane: the view distance (half the screen's width over the tangent of half the angle, or
+ * render_view_distance_set's, in units) halved level + 1 times. Call it after render_perspective_set.
  *
  * After a change of display mode it works the projection out again, with the DIVU:
  * not from an interrupt handler (cpu/divu.h).
@@ -496,8 +520,16 @@ extern void render_list_send(void);
 /**
  * The second part (#1142): writes, with this CPU, the command at table 2 that calls the list last sent, sets that list's
  * change mode, and puts it (vdp1_sync_force_put), so that the next vdp1_sync_render starts it. It does nothing when no
- * list was sent, or while the sync of the list before hasn't ended: a VBLANK-OUT callback can call it, vdp1_sync_render
- * and vdp1_sync every time. It waits for nothing but the list's own transfer if that is still going.
+ * list was sent, while the sync of the list before hasn't ended, or while a put of the program's own
+ * (vdp1_sync_cmdt_put and its like) hasn't had its transfer's end taken: the list then stays pending, so a program that
+ * calls it from two places has to call it again. It waits for nothing but the list's own transfer if that is still
+ * going.
+ *
+ * The master calls it, from the main code, from the VBLANK-OUT handler (vdp_sync_vblank_out_set), which can call it,
+ * vdp1_sync_render and vdp1_sync every time, or with the interrupts masked. It never changes the mask (#1209): a V blank
+ * that is pending runs its handlers only when the caller brings the mask down. It isn't reentrant: a program that calls
+ * it from the main code and from a handler masks the handler out around the main code's call. With the mask at
+ * VBLANK-OUT's level (14) or above, a sync that is running doesn't end, so nothing is called until the mask comes down.
  *
  * ### Example
  * @code{.c}

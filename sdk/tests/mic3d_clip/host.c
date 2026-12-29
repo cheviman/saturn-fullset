@@ -22,6 +22,7 @@
 /* render.c's and gamemath's types and helpers the text takes, as they do their
  * arithmetic on the SH-2: dmuls.l and the DIVU, both truncating as C does */
 typedef int32_t fix16_t;
+typedef int16_t angle_t;
 typedef struct {
     fix16_t x;
     fix16_t y;
@@ -43,6 +44,7 @@ typedef struct {
 #define __cold
 #define FIX16(x) ((fix16_t)((x) * 65536.0f))
 #define max(a, b) (((a) > (b)) ? (a) : (b))
+#define clamp(x, low, high) (((x) <= (low)) ? (low) : (((x) >= (high)) ? (high) : (x)))
 
 /* mic3d/types.h's, and render.h's */
 #define COMMAND_TYPE_DISTORTED_SPRITE 2
@@ -97,6 +99,7 @@ typedef struct {
     fix16_t view_distance;
     fix16_t screen_distance;
     fix16_t fov_angle;
+    fix16_t given_distance;
     fix16_t ortho_size;
     fix16_t ortho_scale;
     fix16_t off_slope_x;
