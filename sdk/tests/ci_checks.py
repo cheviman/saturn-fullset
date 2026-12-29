@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.10.7
+Version:      0.10.8
 Created:      13-12-2026
-Modified:     29-12-2026 (0.10.7: menu_rows, the menu drawn by the program, #1166);
+Modified:     29-12-2026 (0.10.8: the rules of the SCU's DMA, #1154, and satasset's mesh of bones, #1173);
+              29-12-2026 (0.10.7: menu_rows, the menu drawn by the program, #1166);
               28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
               0.10.5: cpu_sync_mutex.py, #1121);
               28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
@@ -281,6 +282,10 @@ def checks(args):
 		# without the far test, as it was, must fail. #1124: and the cut to the program's limit, with its own controls.
 		Check("mic3d_clip (#964)", [PY, "sdk/tests/mic3d_clip.py", "--cc", CC]),
 		Check("mic3d_clip --control", [PY, "sdk/tests/mic3d_clip.py", "--cc", CC, "--control"]),
+		# #1154: what the SCU's DMA takes, rule by rule, on this machine.
+		Check("dma_refused --host (#1154)", [PY, "sdk/tests/dma_refused.py", "--host", "--cc", CC]),
+		# #1173: a glTF's skin as a mesh of bones against the glTF's own arithmetic, with its controls.
+		Check("satasset_bones (#1173)", [PY, "sdk/tests/satasset_bones.py", f"{B}/tools/satasset{EXE}", "--cc", CC]),
 		Check("gen_interface --check", [PY, "sdk/janus/libsgl/gen_interface.py", "--check"]),
 		Check("gen_sine --check", [PY, "sdk/janus/libsgl/gen_sine.py", "--check"]),
 		Check("gen_first_state_base --check", [PY, "sdk/janus/libjanus/kernel/sys/gen_first_state_base.py",
