@@ -76,6 +76,8 @@ extern bool cd_block_initialized(void);
 /// @brief Returned by a command that moves data or takes sectors while a posted sector's transfer is open
 /// (cd_block_transfer_data_post()): it wasn't sent (#951).
 #define CD_BLOCK_ERROR_POSTED		(-0x111)
+/// @brief cd_block_status_last_get(): CR1 holds no status.
+#define CD_BLOCK_STATUS_NONE		(-0x112)
 
 /// @brief Holds the CD block: the SMPC's CDOFF.
 /// @details The block's state goes, what cd_block_init() set up and any sector it kept included, and it takes no
@@ -132,6 +134,35 @@ extern int cd_block_on(void);
 /// }
 /// @endcode
 extern bool cd_block_busy(void);
+
+/**
+ * The drive's status as the CD block last said it, without sending a command (#1205, Sebastian Toyos, 29-12-2026):
+ * one 16-bit read of CR1, so a game can look once a field, with a background read going on too (cd-block/read.h).
+ * The CD block writes its periodic report there by itself, about once a sector's time, and only after the last
+ * command's answer was read; a command's answer has the drive's status in the same place, and between the two the
+ * status is the last the block gave. A report has CD_STATUS_PERI in its status byte, an answer doesn't, and answer
+ * says which it was. While commands follow one another, as during a read, most looks find an answer: in
+ * sdk/tests/cd_lid about 1 look in 8 found a report, with up to 32 fields between two.
+ *
+ * With the lid open or the disc out it gives CD_STATUS_OPEN or CD_STATUS_NO_DISC, within a second in the emulator
+ * (sdk/tests/cd_lid). An answer not yet collected (cd_block_cmd_post()) stays in CR1, its status with it, until it is.
+ *
+ * //? The console's reports with the lid opened by hand aren't measured: the emulator's, and Mednafen's (cdb.c,
+ * MakeReport), are what this follows. No manual in our set describes the CD block's replies.
+ */
+/// @param answer When not NULL, set to whether CR1 held a command's answer and not a periodic report.
+/// @return The status code (CD_STATUS_BUSY to CD_STATUS_FATAL), or CD_BLOCK_STATUS_NONE when CR1 holds none: a
+///  refused command's answer, or what a block held by cd_block_off() reads. A block that just came up reads busy, as
+///  an answer.
+///
+/// ### Example
+/// @code{.c}
+/// const int status = cd_block_status_last_get(NULL);
+/// if (status == CD_STATUS_OPEN || status == CD_STATUS_NO_DISC) {
+/// 	// the lid was opened, or the disc taken out
+/// }
+/// @endcode
+extern int cd_block_status_last_get(bool *answer);
 
 /**
  * Bypass copy protection (by using JHL and CyberWarriorX exploit).

@@ -58,6 +58,25 @@ cd_block_busy(void) {
     return ((MEMORY_READ(16, CD_BLOCK(HIRQ)) & CMOK) == 0x0000);
 }
 
+/* CR1 alone: reading it takes nothing from a command's answer, which CR4's read marks read, so it is safe beside a
+ * posted command and a read in the background. */
+int
+cd_block_status_last_get(bool *answer)
+{
+    const uint8_t status = MEMORY_READ(16, CD_BLOCK(CR1)) >> 8;
+
+    /* A refusal's byte, FFH, is no status, and a held block reads it too. */
+    if (status == CD_STATUS_REJECT) {
+        return CD_BLOCK_STATUS_NONE;
+    }
+
+    if (answer != NULL) {
+        *answer = (status & CD_STATUS_PERI) == 0;
+    }
+
+    return status & CD_BLOCK_STATUS_CODE_MASK;
+}
+
 /* Waits for CMOK: false if it doesn't come. */
 static bool
 _answer_wait(void)
