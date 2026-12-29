@@ -71,7 +71,8 @@ Call `sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT)` before the first load.
 ## A plane, and moving it
 
 A plane is a tile set, a map of it and its palettes. `plane_layer_set` takes all the planes of the scene at once,
-because they share the banks and the reads of VDP2 VRAM.
+because they share the banks and the reads of VDP2 VRAM. A program that writes its own characters and names while it runs
+uses `page_plane.h` instead, which places them in one copy or in two that change with the frame.
 
 ```c
 #include <scroll_plane.h>

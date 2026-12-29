@@ -10,7 +10,7 @@
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `notice.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `page_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `notice.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -81,6 +81,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `plane_layer_set(layer, planes, count, config)` — places all planes; asserts on what a screen can't take.
 - `plane_scroll_set(layer, screen, x, y)` — scrolls plane; streams map tiles into the page.
 - `plane_map_update(layer, screen, column, row, width, height)` — shows the entries of its map the program changed; in the vertical blank.
+- `page_plane_set(planes, layout)` — NBG0 and NBG1 whose characters and names the program writes, in one copy or two (`page_plane.h`).
+- `page_plane_copy_get(planes, which)`, `page_plane_copy_flip(planes)` — the addresses of the shown or the spare copy; the change, at the next `vdp2_sync()`.
+- `page_plane_lines_get(planes, screen)`, `page_plane_columns_get(planes)` — the frame's line or column table, to write in VRAM; once a commit.
 - `plane_zoom_set(layer, screen, x, y)` — coordinate increments (NBG0/NBG1 only); asserts past 8.
 - `plane_lines_set(layer, screen, lines)` — writes line scroll table; NULL turns it off.
 - `plane_columns_set(layer, screen, values)` — vertical cell scroll values (NBG0/NBG1 only).

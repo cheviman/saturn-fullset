@@ -13,6 +13,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
+  characters, pattern names and line tables the program writes, in one copy or in two that change with the next
+  `vdp2_sync()`, with two line tables a screen and two column tables that alternate.
 - **liblayer2d: the draw list in the program's memory** (`draw_list_memory_init()`, `draw_list_memory_split_init()`,
   `layer2d/draw_list.h`, #1152): the list in a `static` array of `DRAW_LIST_MEMORY_SIZE(tables)` bytes, which the link counts,
   with no `malloc()` linked for it. The sort's 6 bytes a table may be in low work RAM.

@@ -18272,3 +18272,15 @@ code, `kernel/sys/program_run.c` and `program_jump.sx`: stop the machine, copy, 
   round ld took the second for every program, 768 bytes more in `hello`.
 - **The zeros left out are one run, the longest**, and not a packed file: since #1112 the binary has no .bss, and what is
   left to win is in arrays with values.
+
+### The screens a program writes are placed as whole copies (#1146, 29-12-2026)
+
+- A two-word name holds its character's number, so each copy's names name that copy's characters: the program adds the
+  copy's `first_char`. No register moves the characters.
+- The pages of all the copies are one block in one bank, read by both screens. The second copy starts on a multiple of the
+  largest plane, since a plane of 2 or 4 pages ignores the low bits of its map number (ST-058-R2 Table 4.8's note, p. 84):
+  3 pages under a plane of 2 take 7 of the bank's 8.
+- A table handed out twice before the commit is the one on the screen: the calls assert that no `vdp2_sync()` is pending, and
+  the header says once a commit.
+- Not tested: interlace, high resolution, line zoom, reductions, 256 colours, a plane of 2 x 2 pages, `dbgio` beside the
+  screens, and the console.
