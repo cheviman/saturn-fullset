@@ -3,9 +3,11 @@
 #               program (saturn.cmake, whose header says its options) and for one of the PC (saturn_host.cmake, #27);
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
 #               saturn_add_model_cost(): a disc that measures a model (#1048)
-# Version:      0.15.0
+# Version:      0.16.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     27-12-2026 (0.15.0: several pictures into one tile set, MAPS, #1077);
+# Modified:     29-12-2026 (0.16.0: the options of FORMAT bones, its depfile, and the words of other formats
+#               refused by name, #1196);
+#               27-12-2026 (0.15.0: several pictures into one tile set, MAPS, #1077);
 #               27-12-2026 (0.14.0: RELOAD, and what janus reload reads of each asset, #28);
 #               27-12-2026 (0.13.0: a mesh converted again when its decisions appear, #1049);
 #               27-12-2026 (0.12.0: a mesh's costs in <symbol>.costs.json and its budget, MAX_FACES and MAX_MS, #1050);
@@ -63,8 +65,50 @@ macro(_saturn_asset_use who)
 	endif()
 endmacro()
 
+# Refuses, by the name the caller wrote, a word that isn't the format's (#1196): satasset would name its own flag, and the
+# files FRAMES or VIEW name would be dependencies of a conversion that never takes them.
+function(_saturn_asset_words who)
+	# Here and not at the file's top: a caller in another folder sees the functions, not the file's variables (#99)
+	# The words that only FORMAT bones takes (#1196), and those of the other formats, which it refuses
+	set(_SATURN_BONES_WORDS SCALE STEP DARKEST LOST SHAPE_MATERIAL)
+	set(_SATURN_NOT_BONES_WORDS NO_FLIP WIDTHS FIXED CELL FRAME CHARS ONLY CACHE PLANE LAYER LEVEL HZ ENCODING GLYPH SIZE
+		LEVELS THRESHOLD SOUNDFONT VOICES USE LOSS SILENCE LOOP CHANNELS SORT COLORS OPTIMIZE LAMPS LEVEL_ERROR ANIMATION_FRAMES
+		FRAME_BITS FRAME_NORMALS VIEW MAX_FACES MAX_MS LANGUAGES MAPS MAP_LAYERS MAP_LEVELS SORT_MATERIAL COLORS_MATERIAL
+		OPTIMIZE_MATERIAL LEVEL_FACES FRAMES)
+	if(arg_FORMAT STREQUAL "bones")
+		foreach(_word IN LISTS _SATURN_NOT_BONES_WORDS)
+			# NO_FLIP, WIDTHS and FIXED are always defined, FALSE when not given
+			if(_word MATCHES "^(NO_FLIP|WIDTHS|FIXED)$")
+				if(NOT arg_${_word})
+					continue()
+				endif()
+			elseif(NOT DEFINED arg_${_word})
+				continue()
+			endif()
+			message(FATAL_ERROR "${who}: ${_word} is not for FORMAT bones")
+		endforeach()
+		# saturn_add_asset lets a word with no value pass, which would leave the model at the default without a word
+		foreach(_word IN ITEMS ${_SATURN_BONES_WORDS} ANIMATION RATE WARP)
+			if(_word IN_LIST arg_KEYWORDS_MISSING_VALUES)
+				message(FATAL_ERROR "${who}: ${_word} takes a value")
+			endif()
+		endforeach()
+	else()
+		foreach(_word IN LISTS _SATURN_BONES_WORDS)
+			if(DEFINED arg_${_word} OR _word IN_LIST arg_KEYWORDS_MISSING_VALUES)
+				message(FATAL_ERROR "${who}: ${_word} is for FORMAT bones")
+			endif()
+		endforeach()
+		list(LENGTH arg_ANIMATION _count)
+		if(_count GREATER 1)
+			message(FATAL_ERROR "${who}: ANIMATION goes once but for FORMAT bones")
+		endif()
+	endif()
+endfunction()
+
 # _options, satasset's, and _maps, the pictures MAPS names
 macro(_saturn_asset_options who)
+	_saturn_asset_words("${who}")
 	# satasset's options; it refuses one its format doesn't take, so a wrong pairing fails the build.
 	set(_options "")
 	if(arg_CELL)
@@ -146,7 +190,7 @@ macro(_saturn_asset_options who)
 	if(arg_THRESHOLD)
 		list(APPEND _options --threshold ${arg_THRESHOLD})
 	endif()
-	if(arg_RATE)
+	if(arg_RATE OR (arg_FORMAT STREQUAL "bones" AND DEFINED arg_RATE))
 		list(APPEND _options --rate ${arg_RATE})
 	endif()
 	# DEFINED: a loop from sample 0 is LOOP 0, false to if(). A level of 0 goes too, for satasset to refuse.
@@ -204,24 +248,37 @@ macro(_saturn_asset_options who)
 		file(GLOB _decisions CONFIGURE_DEPENDS "${_decisions}")
 		list(APPEND _mesh_files ${_decisions})
 	endif()
-	# DEFINED: an animation can be called "0" or "off".
-	foreach(_option IN ITEMS ANIMATION ANIMATION_FRAMES FRAME_BITS FRAME_NORMALS MAX_FACES MAX_MS)
+	# A model of bones' own (#1196). DEFINED: 0 is a value, for satasset to take or refuse.
+	foreach(_option IN ITEMS SCALE STEP DARKEST LOST)
+		if(DEFINED arg_${_option})
+			string(TOLOWER ${_option} _flag)
+			list(APPEND _options --${_flag} ${arg_${_option}})
+		endif()
+	endforeach()
+	# A list: a model of bones keeps each animation named
+	foreach(_animation IN LISTS arg_ANIMATION)
+		list(APPEND _options --animation "${_animation}")
+	endforeach()
+	# DEFINED: a value can be "0" or "off".
+	foreach(_option IN ITEMS ANIMATION_FRAMES FRAME_BITS FRAME_NORMALS MAX_FACES MAX_MS)
 		if(DEFINED arg_${_option})
 			string(TOLOWER ${_option} _flag)
 			string(REPLACE "_" "-" _flag ${_flag})
 			list(APPEND _options --${_flag} "${arg_${_option}}")
 		endif()
 	endforeach()
-	# The pairs of SORT_MATERIAL, COLORS_MATERIAL and OPTIMIZE_MATERIAL, each a material and what it takes: satasset checks
-	# the names, the pairs are counted here.
-	foreach(_pairs IN ITEMS SORT_MATERIAL COLORS_MATERIAL OPTIMIZE_MATERIAL)
+	# The pairs of SORT_MATERIAL, COLORS_MATERIAL, OPTIMIZE_MATERIAL and SHAPE_MATERIAL, each a material and what it takes:
+	# satasset checks the names, the pairs are counted here.
+	foreach(_pairs IN ITEMS SORT_MATERIAL COLORS_MATERIAL OPTIMIZE_MATERIAL SHAPE_MATERIAL)
 		list(LENGTH arg_${_pairs} _count)
 		math(EXPR _odd "${_count} % 2")
 		if(_odd)
-			message(FATAL_ERROR "${who}: ${_pairs} takes pairs, a material and its sort type, colour mode or level")
+			message(FATAL_ERROR "${who}: ${_pairs} takes pairs, a material and its sort type, colour mode, level or shape")
 		endif()
 		string(TOLOWER ${_pairs} _flag)
 		string(REPLACE "_" "-" _flag ${_flag})
+		# satasset's is --shape
+		string(REPLACE "shape-material" "shape" _flag ${_flag})
 		# By index, not while(list): a material named OFF or 0 would end a while.
 		if(_count GREATER 0)
 			math(EXPR _last "${_count} - 2")
@@ -268,8 +325,8 @@ endfunction()
 
 function(saturn_add_asset name source)
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED;RELOAD"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS"
-		"LANGUAGES;MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES")
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SCALE;STEP;DARKEST;LOST"
+		"LANGUAGES;MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES;ANIMATION;SHAPE_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
 	endif()
@@ -386,7 +443,7 @@ function(saturn_add_asset name source)
 	# levels, are the same (#691).
 	set(_depfile "")
 	string(TOLOWER "${_src};${_maps}" _lower)
-	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)(;|$)"
+	if(arg_FORMAT MATCHES "^(mesh|bones)$" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)(;|$)"
 			AND NOT arg_FORMAT MATCHES "^(font|strings|pcm|qoa|song)$"))
 		list(APPEND _options --depfile "${_dir}/${arg_NAME}.d")
 		set(_depfile DEPFILE "${_dir}/${arg_NAME}.d")
@@ -431,8 +488,8 @@ endfunction()
 function(saturn_asset_file variable source)
 	set(_who "saturn_asset_file(${source})")
 	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SYMBOL"
-		"MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES")
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SCALE;STEP;DARKEST;LOST;SYMBOL"
+		"MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES;ANIMATION;SHAPE_MATERIAL")
 	_saturn_asset_use("${_who}")
 	if(NOT arg_NAME OR NOT arg_FORMAT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
 		message(FATAL_ERROR "${_who}: it takes NAME <file>, FORMAT <format> (or USE) and saturn_add_asset's words for it, "
@@ -497,7 +554,7 @@ function(saturn_asset_file variable source)
 	set(_depfile "")
 	# As saturn_add_asset's: the files a model, a map or a project names.
 	string(TOLOWER "${_src};${_maps}" _lower)
-	if(arg_FORMAT STREQUAL "mesh" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)(;|$)" AND NOT arg_FORMAT MATCHES "^(font|pcm|song)$"))
+	if(arg_FORMAT MATCHES "^(mesh|bones)$" OR (_lower MATCHES "\\.(tmj|tmx|ldtk|ase|aseprite)(;|$)" AND NOT arg_FORMAT MATCHES "^(font|pcm|song)$"))
 		list(APPEND _options --depfile "${_out}.d")
 		set(_depfile DEPFILE "${_out}.d")
 	endif()
