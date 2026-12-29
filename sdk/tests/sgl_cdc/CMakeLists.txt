@@ -1,8 +1,8 @@
 # Name:         CMakeLists.txt
 # Description:  SGL's CDC functions on libsgl (#935): the discs sdk/tests/sgl_cdc.py runs, listed by it in SGL_CDC_DISCS
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     29-12-2026 (0.2.0: the disc of the states, sgl_cdc_states, #1109)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory. SGL_CDC_TRACKS
@@ -29,4 +29,7 @@ foreach(_item IN LISTS SGL_CDC_DISCS)
 	)
 	target_compile_options(${_disc} PRIVATE -Werror)
 	target_compile_definitions(${_disc} PRIVATE CONTROL_${_control})
+	if(_disc STREQUAL "sgl_cdc_states")
+		target_compile_definitions(${_disc} PRIVATE STATES_DISC)
+	endif()
 endforeach()
