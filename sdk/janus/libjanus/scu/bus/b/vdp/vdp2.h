@@ -22,9 +22,15 @@
 __BEGIN_DECLS
 
 /// @brief Requests a VDP2 synchronization at the next VBLANK by setting SYNC_FLAG_VDP2_SYNC.
-/// @details Returns at once if a sync is already pending. With interrupts masked (level 15) it reads
+/// @details Returns at once, and does nothing if a sync is already pending. With interrupts masked (level 15) it reads
 /// the shadow
 /// TVMD's interlace bits 7-6: 2 asks for single-density interlace, 3 for double-density.
+///
+/// With vdp1_sync_change_set(VDP1_SYNC_CHANGE_TOGETHER), in the VDP1's variable interval (#1147):
+/// - the registers and the splits committed are the ones this call finds, not those of the V blank: what the program
+///   writes afterwards is the next call's;
+/// - a second call while one is pending replaces them (its splits, only if it has any);
+/// - asked for while a synced list draws, it is applied at the first V blank after the list ends.
 ///
 /// ### Example
 /// @code{.c}
@@ -54,6 +60,26 @@ extern void vdp2_sync_wait(void);
 /// }
 /// @endcode
 extern bool vdp2_sync_busy(void);
+/// @brief Says whether the last V-blank-in's handler applied a vdp2_sync().
+/// @details For the V-blank-in-after callback (vdp_sync_vblank_in_after_set), which runs after the commit: true there in
+/// the V blank that applied one and in no other, so what has to change in VRAM or colour RAM with the frame is written
+/// then (#1147). It stays as it is until the next V-blank-in's handler reaches its commit, so the V-blank-in callback
+/// (vdp_sync_vblank_in_set), which runs before it, reads the blank before's.
+/// @return Whether that V blank's handler committed the registers.
+///
+/// ### Example
+/// @code{.c}
+/// static void
+/// vblank_in_after(void *work)
+/// {
+/// 	(void)work;
+///
+/// 	if (vdp2_sync_committed()) {
+/// 		// this V blank shows the frame: its cells and colours go now
+/// 	}
+/// }
+/// @endcode
+extern bool vdp2_sync_committed(void);
 
 __END_DECLS
 

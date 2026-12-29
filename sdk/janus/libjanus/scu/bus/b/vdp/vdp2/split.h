@@ -50,7 +50,8 @@ __BEGIN_DECLS
 /// @brief Starts a split: the VDP2 calls from here to @ref vdp2_split_end are for @p line and the lines under it.
 ///
 /// @details The split belongs to the frame that is being made: it shows with the registers the next vdp2_sync()
-/// commits, in every field that picture stays, and a frame that asks for none has none. The calls between the two
+/// commits (with VDP1_SYNC_CHANGE_TOGETHER, in the V blank that applies them, #1147), in every field that picture stays,
+/// and a frame that asks for none has none. The calls between the two
 /// change Janus's copy of the registers, and vdp2_split_end() puts the copy back, so what is set after it is for the
 /// whole picture again.
 ///

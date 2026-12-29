@@ -86,7 +86,10 @@ typedef enum vdp1_sync_change {
     VDP1_SYNC_CHANGE_DRAWN  = 0,
     /// @brief At the V blank that applies the program's next VDP2 commit (vdp2_sync()), or, when the list still draws
     /// there, at the first V blank after it ends (a late change, counted).
-    VDP1_SYNC_CHANGE_COMMIT = 1
+    VDP1_SYNC_CHANGE_COMMIT = 1,
+    /// @brief The VDP2 commit and the change wait for each other: both at the first V blank that has the commit asked
+    /// for and the synced list ended.
+    VDP1_SYNC_CHANGE_TOGETHER = 2
 } vdp1_sync_change_t;
 
 /// @brief Reads the VDP1 mode status register.
@@ -327,6 +330,28 @@ extern bool vdp1_sync_erase_cover_set(vdp1_cmdt_t *cmdt, int16_vec2_t origin);
  *   the VBLANK-OUT handler, which can't run before that interrupt returns.
  * - Only the variable mode holds the change: the automatic and fixed modes keep theirs.
  *
+ * VDP1_SYNC_CHANGE_TOGETHER (#1147) is VDP1_SYNC_CHANGE_COMMIT for a program that goes on with its next frame while
+ * the list draws: the same as above, but for a list that still draws at the commit's V blank, where the commit waits for
+ * it and the layers never show without their sprites:
+ *
+ * - vdp2_sync() returns at once and keeps a copy of the registers and of the splits (vdp2/split.h), so the program may
+ *   write the next frame's in the meantime. What is written after the call, in the shadow, isn't in this commit; a
+ *   register written straight to the chip (EXTEN, vdp2_regs_write_now) is put back by it, for a frame.
+ * - The V blank that applies them is the first after the list ends, with the buffers' change. vdp2_sync_busy() is true
+ *   and vdp2_sync_wait() waits until then. The V-blank-in-after callback knows it by vdp2_sync_committed().
+ * - A list that ends in time loses nothing: the sprite draw end asks for the change in the display, and the handler
+ *   applies both in the blank at its end. One that ends during a V blank, after its V-blank-in, goes in the next one.
+ *   These waits are not late changes: vdp1_sync_change_late_get() counts only the handler that came too late for VBE.
+ * - vdp2_sync() after vdp1_sync(), as in the example: asked for before the list is synced, with a V blank in between,
+ *   the commit goes alone, and so does one with no list synced.
+ * - What VDP1_SYNC_CHANGE_COMMIT says of the put and of vdp1_sync_wait() holds: the next list's put waits for the change,
+ *   and no change comes with no commit asked for. vdp2_sync() first.
+ * - Only the registers and the splits wait. The DMA queue (vdp_dma_enqueue) goes at every V blank, and so do the VRAM
+ *   and colour RAM writes the program makes itself: write them in the V-blank-in-after callback, by
+ *   vdp2_sync_committed().
+ * - A list whose drawing never ends holds the commit too, as it holds the sync. Another option, or another interval,
+ *   lets it go.
+ *
  * A program on vdp_frame.h that sends its registers in the frame's hand-over (VDP_FRAME_REGS_CPU or _DMA) makes no
  * vdp2_sync(): that hand-over is not a commit to this option. */
 /// @brief Sets when the variable mode changes the frame buffers: when the list has ended (the default), or with the
@@ -335,10 +360,11 @@ extern bool vdp1_sync_erase_cover_set(vdp1_cmdt_t *cmdt, int16_vec2_t origin);
 /// vdp1_sync_interval_set(): before the first list or after vdp1_sync_wait(). With VDP1_SYNC_CHANGE_COMMIT the list
 /// synced with vdp1_sync() is shown from the V blank that applies the next vdp2_sync(), or, when it still draws there,
 /// from the first V blank after it ends (counted by vdp1_sync_change_late_get()); the next list's put waits for that
-/// change. No frame rate cap is counted. The automatic and fixed modes are not affected. VDP1_SYNC_CHANGE_COMMIT takes
-/// the sprite draw end interrupt and unmasks it, calling the handler that was set before; VDP1_SYNC_CHANGE_DRAWN gives
-/// it back.
-/// @param change VDP1_SYNC_CHANGE_DRAWN or VDP1_SYNC_CHANGE_COMMIT.
+/// change. With VDP1_SYNC_CHANGE_TOGETHER the commit waits for that V blank too, so the registers never show before the
+/// list, and nothing is late (#1147). No frame rate cap is counted. The automatic and fixed modes are not affected.
+/// VDP1_SYNC_CHANGE_COMMIT and VDP1_SYNC_CHANGE_TOGETHER take the sprite draw end interrupt and unmask it, calling the
+/// handler that was set before; VDP1_SYNC_CHANGE_DRAWN gives it back.
+/// @param change VDP1_SYNC_CHANGE_DRAWN, VDP1_SYNC_CHANGE_COMMIT or VDP1_SYNC_CHANGE_TOGETHER.
 ///
 /// ### Example
 /// @code{.c}
@@ -358,9 +384,46 @@ extern bool vdp1_sync_erase_cover_set(vdp1_cmdt_t *cmdt, int16_vec2_t origin);
 /// 	vdp2_sync_wait();
 /// }
 /// @endcode
+///
+/// At a field a frame, with nothing to wait for but the next list's put:
+/// @code{.c}
+/// extern vdp1_cmdt_t cmdts[64]; // the program's own, filled before each frame
+/// extern int count; // the program's own, the number of entries used
+///
+/// static volatile bool frame_colours; // set with each frame's vdp2_sync()
+///
+/// static void
+/// vblank_in_after(void *work)
+/// {
+/// 	(void)work;
+///
+/// 	if (vdp2_sync_committed() && frame_colours) {
+/// 		// this V blank shows the frame: its colour RAM and cells go now
+/// 		frame_colours = false;
+/// 	}
+/// }
+///
+/// static void
+/// game_run(void)
+/// {
+/// 	vdp_sync_vblank_in_after_set(vblank_in_after, NULL);
+/// 	vdp1_sync_interval_set(-1);
+/// 	vdp1_sync_change_set(VDP1_SYNC_CHANGE_TOGETHER);
+///
+/// 	while (true) {
+/// 		// the game's frame, into the program's own tables
+/// 		vdp1_sync_cmdt_put(cmdts, count, 0); // waits for the last list's change
+/// 		vdp1_sync_render();
+/// 		vdp1_sync();
+/// 		// the frame's VDP2 registers into the shadow
+/// 		frame_colours = true;
+/// 		vdp2_sync(); // returns at once
+/// 	}
+/// }
+/// @endcode
 extern void vdp1_sync_change_set(vdp1_sync_change_t change);
 /// @brief Returns when the variable mode changes the frame buffers, as vdp1_sync_change_set() last set it.
-/// @return VDP1_SYNC_CHANGE_DRAWN or VDP1_SYNC_CHANGE_COMMIT.
+/// @return VDP1_SYNC_CHANGE_DRAWN, VDP1_SYNC_CHANGE_COMMIT or VDP1_SYNC_CHANGE_TOGETHER.
 ///
 /// ### Example
 /// @code{.c}
@@ -370,7 +433,8 @@ extern vdp1_sync_change_t vdp1_sync_change_get(void);
 /// @brief Returns how many of the variable mode's changes came at a later V blank than their own, since
 /// vdp1_sync_change_set() or the start.
 /// @details Two things make a change late. With VDP1_SYNC_CHANGE_COMMIT, a list that still drew at the commit's
-/// V blank: the commit's layers showed over the list before until it ended. In either option, a V-blank-in handler
+/// V blank: the commit's layers showed over the list before until it ended (with VDP1_SYNC_CHANGE_TOGETHER the commit
+/// waits, and it isn't counted). In every option, a V-blank-in handler
 /// that started too late for the blank's erase, as with interrupts masked over the V-blank-in: the change waits for
 /// the next blank, because one without its erase would leave the old frame's sprites under the new ones.
 /// @return The count of late changes.

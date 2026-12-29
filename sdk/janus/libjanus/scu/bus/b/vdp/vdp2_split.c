@@ -4,9 +4,9 @@
  *                  calls changed in the shadow. The frame's go with the registers' commit, an interrupt of the SCU's
  *                  timer 0 writes each at its line, and each V-blank-in writes back the values of the lines above, or
  *                  takes the next frame's list.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     27-12-2026
+ *    Modified:     29-12-2026 (a frame's list set apart while its commit waits for the VDP1's list, #1147)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,11 +51,13 @@ typedef struct split_frame {
     split_write_t writes[VDP2_SPLIT_REGS_MAX];
 } split_frame_t;
 
-/* The frame being made, the one on the screen, and the one libgame2d keeps a frame (__vdp2_split_hold) */
-static split_frame_t _frames[3];
+/* The frame being made, the one on the screen, the one libgame2d keeps a frame (__vdp2_split_hold), and the one whose
+ * commit waits (__vdp2_split_pend) */
+static split_frame_t _frames[4];
 static split_frame_t *_made = &_frames[0];
 static split_frame_t *_shown = &_frames[1];
 static split_frame_t *_held = &_frames[2];
+static split_frame_t *_pending = &_frames[3];
 
 /* The next split of the field, for the timer's interrupt */
 static uint8_t _next;
@@ -64,6 +66,9 @@ static bool _started;
 static bool _committed;
 /* Between vdp2_split_begin and vdp2_split_end */
 static bool _open;
+/* _pending has a frame's list, and the commit that sends it has gone */
+static bool _pending_valid;
+static bool _released;
 
 /* The shadow as vdp2_split_begin found it, and as the split's calls found it, with the splits before */
 static vdp2_ioregs_t _above;
@@ -171,27 +176,68 @@ _shown_prepare(void)
     }
 }
 
+/* The values of the lines above, from the shadow that goes with the list */
+static void
+_above_take(split_frame_t *frame)
+{
+    const uint32_t count = _first_write(frame, frame->count);
+
+    assert(!_open && "vdp2_split_begin: vdp2_split_end is missing before the frame's vdp2_sync");
+
+    for (uint32_t i = 0; i < count; i++) {
+        frame->writes[i].above = *_shadow_word(frame->writes[i].reg);
+    }
+}
+
 /* __vdp2_commit's: the values to put back are the ones this commit writes, before a callback of the V blank gives the
  * shadow others. The list is taken at the V-blank-in's end, so two commits in a blank are one */
 void
 __vdp2_split_commit(void)
 {
-    const uint32_t count = _first_write(_made, _made->count);
-
-    assert(!_open && "vdp2_split_begin: vdp2_split_end is missing before the frame's vdp2_sync");
-
-    for (uint32_t i = 0; i < count; i++) {
-        _made->writes[i].above = *_shadow_word(_made->writes[i].reg);
-    }
+    _above_take(_made);
 
     _committed = true;
+}
+
+/* #1147. vdp2_sync()'s, with interrupts masked. A second call for the frame whose commit still waits, with no splits of
+ * its own, leaves the ones it had */
+void
+__vdp2_split_pend(void)
+{
+    if (!_pending_valid || (_made->count != 0)) {
+        split_frame_t * const pending = _pending;
+
+        _pending = _made;
+        _made = pending;
+        _made->count = 0;
+        _pending_valid = true;
+    }
+
+    _above_take(_pending);
+}
+
+void
+__vdp2_split_release(void)
+{
+    _released = _pending_valid;
 }
 
 /* The V-blank-in handler's, once the registers are committed */
 void
 __vdp2_split_vblank_in(void)
 {
-    if (_committed) {
+    if (_released) {
+        split_frame_t * const before = _shown;
+
+        _released = false;
+        _pending_valid = false;
+        _shown = _pending;
+        _pending = before;
+
+        if (_shown->count != 0) {
+            _shown_prepare();
+        }
+    } else if (_committed) {
         split_frame_t * const before = _shown;
 
         _committed = false;
