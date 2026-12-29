@@ -3,7 +3,7 @@
  *    Description:  A model of bones turned as it is drawn, alone, as VDP1 commands in the program's memory (#1162): what
  *                  mic3d/bones.h states of the turns, the poses, a model's build and a loose quad's or sprite's (#1190);
  *                  bones_scene.c has the scene
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -26,7 +26,6 @@
 #define DEPTH_STEPS		128
 // The point's three numbers and one to spare, at a room's start.
 #define POINT_BYTES		16
-#define CORNERS			4
 // What a turn of 2.14 goes up by, over a point's POINT_UP, for a row's high word to be the sum in 1/16 of a dot.
 #define ROW_UP			(32 - POINT_UP - (TURN_SHIFT + FINER))
 
@@ -151,6 +150,14 @@ _ratio_get(void)
 	return cpu_divu_quotient_get() << (32 - 8 - RATIO_SHIFT);
 }
 
+// Where the perspective takes a place, x and y in 1/16 of a dot from the centre, to DOT_MOST each.
+static inline void __always_inline
+_screen_set(int16_t *x, int16_t *y, int32_t across, int32_t down, int32_t ratio)
+{
+	*x = _dot_clamp(_perspective_get(across, ratio));
+	*y = _dot_clamp(_perspective_get(down, ratio));
+}
+
 // A point nearer than the near side: as if it was there, and in a scene its place in behind. Not inline, as few are.
 static __attribute__((noinline)) void
 _near_point_set(dot_t *d, behind_t *behind, int32_t across, int32_t down, int32_t ratio)
@@ -160,8 +167,7 @@ _near_point_set(dot_t *d, behind_t *behind, int32_t across, int32_t down, int32_
 		behind->places[behind->count][1] = _across_clamp(down);
 		d->x = behind->count++;
 	} else {
-		d->x = _dot_clamp(_perspective_get(across, ratio));
-		d->y = _dot_clamp(_perspective_get(down, ratio));
+		_screen_set(&d->x, &d->y, across, down, ratio);
 	}
 }
 
@@ -215,8 +221,7 @@ __bones_points_turn(const turning_t *t, const bones_camera_t *camera, const bone
 			const int32_t down = mac_row_high(&row, point) + ty;
 			const int32_t ratio = _ratio_get();
 
-			d->x = _dot_clamp(_perspective_get(across, ratio));
-			d->y = _dot_clamp(_perspective_get(down, ratio));
+			_screen_set(&d->x, &d->y, across, down, ratio);
 		}
 	}
 
@@ -305,24 +310,6 @@ _faces_sort(const sorting_t *s, const bones_camera_t *camera, const bones_pose_t
 	}
 }
 
-// A corner's two halves, 1/16 of a dot each, in dots from the camera's centre: together, as bones_faces.sx does it.
-static inline uint32_t __always_inline
-_corner_get(const dot_t *d, int32_t centre_x, int32_t centre_y)
-{
-#if defined(__sh__)
-	// Made positive they don't mix as they are shifted; what made them so goes away with the centre
-	const uint32_t up = ((*(const pair_t *)d ^ 0x80008000UL) >> DOT_SHIFT) & 0x0FFF0FFFUL;
-	const uint32_t from = ((uint32_t)(centre_x - (0x8000 >> DOT_SHIFT) - 1) << 16) +
-	    (uint16_t)(centre_y - (0x8000 >> DOT_SHIFT));
-	const uint32_t dots = up + from;
-
-	// The lower half's carry, that the centre counts on, isn't there when it is less than 0
-	return ((int16_t)dots < 0) ? (dots + 0x10000UL) : dots;
-#else
-	return PAIR((d->x >> DOT_SHIFT) + centre_x, (d->y >> DOT_SHIFT) + centre_y);
-#endif
-}
-
 // The commands of the faces in these chains, from the furthest. Returns the next one's place.
 static vdp1_cmdt_t *
 _chains_put(vdp1_cmdt_t *cmdt, const sorting_t *s, const int16_t *chains, const bones_camera_t *camera,
@@ -352,10 +339,10 @@ _chains_put(vdp1_cmdt_t *cmdt, const sorting_t *s, const int16_t *chains, const 
 				to[2] = PAIR(pose->character + texture->place, texture->size);
 			}
 
-			to[3] = _corner_get(&dots[(int16_t)f->points[0]], centre_x, centre_y);
-			to[4] = _corner_get(&dots[(int16_t)f->points[1]], centre_x, centre_y);
-			to[5] = _corner_get(&dots[(int16_t)f->points[2]], centre_x, centre_y);
-			to[6] = _corner_get(&dots[(int16_t)f->points[3]], centre_x, centre_y);
+			to[3] = _corner_get(&dots[(int16_t)f->points[0]].x, centre_x, centre_y);
+			to[4] = _corner_get(&dots[(int16_t)f->points[1]].x, centre_x, centre_y);
+			to[5] = _corner_get(&dots[(int16_t)f->points[2]].x, centre_x, centre_y);
+			to[6] = _corner_get(&dots[(int16_t)f->points[3]].x, centre_x, centre_y);
 			cmdt++;
 		}
 	}
@@ -472,10 +459,10 @@ bones_model_linked_build(const bones_room_t *room, vdp1_cmdt_t *cmdts, const bon
 			to[2] = PAIR(pose->character + texture->place, texture->size);
 		}
 
-		to[3] = _corner_get(a, centre_x, centre_y);
-		to[4] = _corner_get(b, centre_x, centre_y);
-		to[5] = _corner_get(c, centre_x, centre_y);
-		to[6] = _corner_get(d, centre_x, centre_y);
+		to[3] = _corner_get(&a->x, centre_x, centre_y);
+		to[4] = _corner_get(&b->x, centre_x, centre_y);
+		to[5] = _corner_get(&c->x, centre_x, centre_y);
+		to[6] = _corner_get(&d->x, centre_x, centre_y);
 		to += sizeof(vdp1_cmdt_t) / sizeof(*to);
 	}
 
@@ -546,7 +533,7 @@ _corners_put(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, int32_t eye[CORNER
 	pair_t * const to = (pair_t *)cmdt;
 
 	for (uint32_t i = 0; i < CORNERS; i++) {
-		to[3 + i] = _corner_get(&dots[i], camera->centre_x, camera->centre_y);
+		to[3 + i] = _corner_get(&dots[i].x, camera->centre_x, camera->centre_y);
 	}
 
 	if (far != NULL) {
@@ -634,6 +621,67 @@ bones_sprite_build(vdp1_cmdt_t *cmdt, const bones_camera_t *camera, const int32_
 	cmdt->cmd_ctrl = (cmdt->cmd_ctrl & CTRL_KEPT) | (upright ? CTRL_SCALED : CTRL_DISTORTED);
 
 	return true;
+}
+
+void
+bones_bone_set(bones_bone_t *bone, const int32_t turn[3][3], const int32_t place[3])
+{
+	// A bone's rows are z's, x's and y's, each 16.16 and 8 bits up: its high word over a point of 8.8 four bits up is 1/16
+	for (uint32_t r = 0; r < 3; r++) {
+		for (uint32_t k = 0; k < 3; k++) {
+			bone->turn[(r + 1) % 3][k] = turn[r][k] * (1 << (ROW_UP - 2));
+		}
+
+		bone->place[r] = place[r];
+		bone->light[r] = 0;
+	}
+}
+
+// __bones_points_turn's rows, division and perspective, keeping the place from the eye that a model's point loses
+__attribute__((noinline)) void
+bones_points_project(bones_point_t *to, const bones_camera_t *camera, const bones_bone_t *bone, const int16_t *points,
+    uint32_t count)
+{
+	const uint32_t focal = _focal_get(camera);
+	const int32_t near = camera->near << DOT_SHIFT;
+	const int32_t tx = bone->place[0], ty = bone->place[1], tz = bone->place[2];
+	int32_t point[3];
+
+	for (; count != 0; count--, to++) {
+		const int32_t *row = bone->turn[0];
+
+		point[0] = *points++ << POINT_UP;
+		point[1] = *points++ << POINT_UP;
+		point[2] = *points++ << POINT_UP;
+
+		const int32_t far = mac_row_high(&row, point) + tz;
+		const bool ahead = far >= near;
+
+		// The division goes on beside what follows
+		if (ahead) {
+			cpu_divu_32_32_set(focal, far);
+		}
+
+		const int32_t across = mac_row_high(&row, point) + tx;
+		const int32_t down = mac_row_high(&row, point) + ty;
+
+		to->x = across;
+		to->y = down;
+		to->z = far;
+
+		if (ahead) {
+			_screen_set(&to->across, &to->down, across, down, _ratio_get());
+		}
+	}
+}
+
+void
+bones_point_project(bones_point_t *point, const bones_camera_t *camera)
+{
+	if (point->z >= (camera->near << DOT_SHIFT)) {
+		cpu_divu_32_32_set(_focal_get(camera), point->z);
+		_screen_set(&point->across, &point->down, point->x, point->y, _ratio_get());
+	}
 }
 
 void

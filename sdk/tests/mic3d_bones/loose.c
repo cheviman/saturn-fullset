@@ -1,14 +1,16 @@
 /**
  *    Name:         loose.c
  *    Description:  A loose quad and sprite of mic3d/bones.h (#1190) on the PC against a model of one face with the same
- *                  corners, which the header says they are placed as: the same command
- *    Version:      0.1.0
+ *                  corners, which the header says they are placed as: the same command. And points projected once
+ *                  (bones_points_project) with the quads of four of them, against a model of one bone with those points
+ *    Version:      0.2.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
  *
  *    loose          the places cross the near side, each edge of the screen and the limit of a corner
- *    loose control  the control: the quad's and the sprite's place a dot to the right of the model's. It must fail
+ *    loose control  the control: the quad's and the sprite's place a dot to the right of the model's, and one of the
+ *                   shared points a dot to the right. It must fail
  *
  *    The quad goes with cameras whose turn has only ones: there, a corner that the camera takes to the eye and a model's
  *    point added to its place are the same number. A turned sprite goes with any camera and turn, as its arithmetic is a
@@ -38,11 +40,13 @@
 static uint32_t _model_room[BONES_ROOM_SIZE(1, 4, 1) / sizeof(uint32_t)];
 static uint32_t _scene_rooms[BONES_SCENE_WORKERS][BONES_SCENE_ROOM_SIZE(1, 4, 4) / sizeof(uint32_t)];
 static bones_scene_item_t _items[1];
-static vdp1_cmdt_t _scene_cmdts[BONES_SCENE_WORKERS][4];
+static vdp1_cmdt_t _scene_cmdts[BONES_SCENE_WORKERS][8];
 static bones_scene_t _scene;
 
 static uint32_t _checks, _failures, _seen, _off, _behind, _past, _scaled, _distorted;
 static int32_t _moved;
+// The failures of the quads of points, apart from the others
+static uint32_t _points_failures;
 
 static void
 _fail(const char *what, const int32_t place[3], uint32_t camera, uint32_t turn)
@@ -155,7 +159,7 @@ _place_check(uint32_t c, uint32_t t, const int32_t place[3], bool quad, bool fac
 	const bool placed = quad ? bones_quad_build(&built, camera, corners, &far) :
 	    bones_sprite_build(&built, camera, moved, turn, &box, &far);
 
-	const uint32_t most[BONES_SCENE_WORKERS] = { 4, 4 };
+	const uint32_t most[BONES_SCENE_WORKERS] = { 8, 8 };
 	bones_scene_begin(&_scene, camera, (vdp1_cmdt_t *[BONES_SCENE_WORKERS]){ _scene_cmdts[0], _scene_cmdts[1] }, most);
 	bones_scene_work_t * const work = bones_scene_work_begin(&_scene, 0);
 
@@ -259,6 +263,216 @@ _facing_check(void)
 	}
 }
 
+// ---- Points projected once, and quads of four of them
+
+#define MARK_FAR	0x0111
+#define MARK_NEAR	0x0222
+// A scene's steps, in 1/16 of a dot: of two dots up to 1,024 dots from the eye, and of sixteen from there on
+#define STEP_NEAR	(2 * 16)
+#define STEP_FAR	(16 * 16)
+#define FAR_FROM	(1024 * 16)
+// From here on all are one step, the last
+#define FURTHEST_STEP	(9216 * 16)
+
+static uint32_t _quads, _quads_seen, _quads_off, _quads_near, _clockwise, _counterclockwise, _clamped, _ordered;
+
+static bones_scene_work_t *
+_work_begin(const bones_camera_t *camera)
+{
+	const uint32_t most[BONES_SCENE_WORKERS] = { 8, 8 };
+
+	bones_scene_begin(&_scene, camera, (vdp1_cmdt_t *[BONES_SCENE_WORKERS]){ _scene_cmdts[0], _scene_cmdts[1] }, most);
+
+	return bones_scene_work_begin(&_scene, 0);
+}
+
+// The quad goes between a command a step further than its depth should be and one a step nearer. Each is added so that, at
+// the same step as the quad, the order would be the other one.
+static bool
+_is_between(const bones_camera_t *camera, const bones_point_t *p, uint32_t options, int32_t offset)
+{
+	int32_t sum = 0, furthest = 0;
+
+	for (uint32_t i = 0; i < 4; i++) {
+		sum += p[i].z;
+		furthest = (p[i].z > furthest) ? p[i].z : furthest;
+	}
+
+	const int32_t far = (((options & BONES_QUAD_FURTHEST) != 0) ? furthest : (sum / 4)) + offset;
+	const int32_t step = ((far + STEP_FAR) >= FAR_FROM) ? STEP_FAR : STEP_NEAR;
+	const vdp1_cmdt_t further = { .cmd_colr = MARK_FAR }, nearer = { .cmd_colr = MARK_NEAR }, quad = { .cmd_colr = BANK };
+
+	// No command can be a step to one side there
+	if ((far < step) || ((far + step) >= FURTHEST_STEP)) {
+		return true;
+	}
+
+	bones_scene_work_t * const work = _work_begin(camera);
+	uint32_t counts[BONES_SCENE_WORKERS];
+
+	// The link goes through both workers' chains
+	(void)bones_scene_work_begin(&_scene, 1);
+
+	(void)bones_scene_cmdt_add(work, &further, far + step);
+
+	if (!bones_scene_points_quad_add(work, &quad, &p[0], &p[1], &p[2], &p[3], options, offset)) {
+		return false;
+	}
+
+	(void)bones_scene_cmdt_add(work, &nearer, far - step);
+	(void)bones_scene_link(&_scene, 0, 16, counts);
+	_ordered++;
+
+	const vdp1_cmdt_t *c = _scene_cmdts[0];
+	static const uint16_t order[3] = { MARK_FAR, BANK, MARK_NEAR };
+
+	for (uint32_t i = 0; i < 3; i++) {
+		c = &_scene_cmdts[0][c->cmd_link >> 2];
+
+		if (c->cmd_colr != order[i]) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// Four points of one bone, at scale times their size. gain: the bone's turn that many times longer and the points that
+// many times shorter, which is the same: scale times gain stays under a turn of 128.0
+static void
+_points_check(uint32_t c, uint32_t t, const int32_t place[3], int32_t scale, int32_t gain)
+{
+	const bones_camera_t * const camera = &_cameras[c];
+	static const uint8_t spans[1] = { 4 };
+	static const int16_t bones[BONES_BONE_WORDS] = { ONE, 0, 0, 0, 0, ONE, 0, 0, 0, 0, ONE, 0 };
+	static const int8_t normals[4] = { 0 };
+	static const bones_face_t two_sided[1] = { { .points = { 0, 1, 2, 3 }, .flags = BONES_FACE_TWO_SIDED, .texture = 1 } };
+	static const bones_face_t one_sided[1] = { { .points = { 0, 1, 2, 3 }, .texture = 1 } };
+	static const bones_texture_t textures[1] = { { .place = 0, .size = SIZE } };
+	int16_t points[12], shorter[12];
+
+	for (uint32_t i = 0; i < 4; i++) {
+		for (uint32_t k = 0; k < 3; k++) {
+			points[(i * 3) + k] = _quad_corners[i][k] * DOT;
+			shorter[(i * 3) + k] = (_quad_corners[i][k] * DOT) / gain;
+		}
+	}
+
+	shorter[0] += _moved / gain;
+
+	bones_mesh_t mesh = {
+		.points = points, .spans = spans, .faces = two_sided, .normals = normals, .bones = bones, .textures = textures,
+		.points_count = 4, .faces_count = 1, .bones_count = 1
+	};
+	static const int16_t light[4] = { 0 };
+	const bones_pose_t pose = {
+		.mesh = &mesh, .light = light, .x = place[0], .y = place[1], .z = place[2], .turn = _turns[t],
+		.scale = { scale * BONES_ONE, scale * BONES_ONE, scale * BONES_ONE }, .ratio = BONES_ONE, .shapes = BONES_SHAPES_ALL,
+		.bank = BANK, .character = CHARACTER
+	};
+	const bones_room_t room = { .memory = _model_room, .size = sizeof(_model_room) };
+	const vdp1_cmdt_t template = {
+		.cmd_ctrl = FLIPS | DISTORTED, .cmd_pmod = 0x0080, .cmd_colr = BANK, .cmd_srca = CHARACTER, .cmd_size = SIZE
+	};
+	bones_turn_t seen;
+	int32_t turn[3][3], from[3];
+
+	// The model's bone as the header says bones_bone_set takes it: its turns, and two bits less
+	bones_turn_multiply(&seen, &camera->turn, &pose.turn);
+	bones_camera_place_get(from, camera, place[0], place[1], place[2]);
+
+	for (uint32_t r = 0; r < 3; r++) {
+		for (uint32_t k = 0; k < 3; k++) {
+			turn[r][k] = ((seen.m[r][k] * scale) & ~3) * 4 * gain;
+		}
+	}
+
+	bones_bone_t bone;
+	bones_point_t p[4];
+	vdp1_cmdt_t alone;
+
+	bones_bone_set(&bone, turn, from);
+	bones_points_project(p, camera, &bone, shorter, 4);
+	_quads++;
+
+	const uint32_t ahead = bones_model_build(&room, &alone, camera, &pose, NULL);
+	bones_scene_work_t * const work = _work_begin(camera);
+
+	if (ahead != 0) {
+		(void)bones_scene_model_add(work, &pose, false);
+	}
+
+	const uint32_t drawn = bones_scene_count_get(&_scene, 0) - 1;
+	const bool added = bones_scene_points_quad_add(work, &template, &p[0], &p[1], &p[2], &p[3], 0, 0);
+
+	_quads_near += (ahead == 0);
+	_quads_off += (ahead != 0) && (drawn == 0);
+
+	if (added != (drawn != 0)) {
+		_fail(added ? "a quad of points not left out" : "a quad of points left out", place, c, t);
+
+		return;
+	}
+
+	for (uint32_t i = 0; i < 4; i++) {
+		if (p[i].z < (camera->near * 16)) {
+			continue;
+		}
+
+		bones_point_t again = { .x = p[i].x, .y = p[i].y, .z = p[i].z };
+
+		bones_point_project(&again, camera);
+
+		if ((again.across != p[i].across) || (again.down != p[i].down)) {
+			_fail("a point projected alone", place, c, t);
+		}
+	}
+
+	if (!added) {
+		return;
+	}
+
+	const vdp1_cmdt_t * const model = &_scene_cmdts[0][1], * const quad = &_scene_cmdts[0][2];
+
+	_quads_seen++;
+	_clamped += _is_past(camera, model);
+
+	if (!_is_same(model, quad) || (quad->cmd_ctrl != (FLIPS | DISTORTED | JUMP))) {
+		_fail("a quad of points: another command", place, c, t);
+
+		return;
+	}
+
+	const int32_t area = ((p[2].across - p[0].across) * (p[3].down - p[1].down)) -
+	    ((p[2].down - p[0].down) * (p[3].across - p[1].across));
+	const bool clockwise = bones_scene_points_quad_add(work, &template, &p[0], &p[1], &p[2], &p[3],
+	    BONES_QUAD_CULL_CLOCKWISE, 0);
+	const bool counterclockwise = bones_scene_points_quad_add(work, &template, &p[0], &p[1], &p[2], &p[3],
+	    BONES_QUAD_CULL_COUNTERCLOCKWISE, 0);
+
+	_clockwise += (area > 0);
+	_counterclockwise += (area < 0);
+
+	if ((clockwise != (area <= 0)) || (counterclockwise != (area >= 0))) {
+		_fail("a side culled", place, c, t);
+	}
+
+	// A model's face with one side goes counterclockwise on the screen where it is seen
+	mesh.faces = one_sided;
+
+	if ((area != 0) && ((bones_model_build(&room, &alone, camera, &pose, NULL) != 0) != clockwise)) {
+		_fail("a side that isn't a model's", place, c, t);
+	}
+
+	static const int32_t offsets[] = { 0, 40 * 16, -(8 * 16), 6560 * 16 };
+
+	for (uint32_t i = 0; i < COUNT(offsets); i++) {
+		if (!_is_between(camera, p, 0, offsets[i]) || !_is_between(camera, p, BONES_QUAD_FURTHEST, offsets[i])) {
+			_fail("a quad of points at another depth", place, c, t);
+		}
+	}
+}
+
 int
 main(int argc, char **argv)
 {
@@ -299,6 +513,12 @@ main(int argc, char **argv)
 					for (uint32_t t = 0; t < COUNT(_turns); t++) {
 						_place_check(c, t, place, false, false);
 
+						const uint32_t before = _failures;
+
+						_points_check(c, t, place, 1, 32);
+						_points_check(c, t, place, 8, 8);
+						_points_failures += _failures - before;
+
 						// A quad's corners have no turn of their own
 						if ((c < UNIT_CAMERAS) && (t == 0)) {
 							_place_check(c, t, place, true, false);
@@ -319,11 +539,22 @@ main(int argc, char **argv)
 	printf("loose: %u checks, %u seen (%u scaled, %u distorted), %u off the screen, %u behind the near side, %u past the limit; "
 	    "%u differences\n", _checks, _seen, _scaled, _distorted, _off, _behind, _past, _failures);
 
+	printf("points: %u quads, %u seen (%u clockwise, %u counterclockwise, %u with a corner at the limit), %u off the screen, "
+	    "%u behind the near side, %u orders\n", _quads, _quads_seen, _clockwise, _counterclockwise, _clamped, _quads_off,
+	    _quads_near, _ordered);
+
 	// A kind of place that the set doesn't reach isn't checked
-	if ((_moved == 0) && ((_seen == 0) || (_scaled == 0) || (_distorted == 0) || (_off == 0) || (_behind == 0) || (_past == 0))) {
+	if ((_moved == 0) && ((_seen == 0) || (_scaled == 0) || (_distorted == 0) || (_off == 0) || (_behind == 0) || (_past == 0) ||
+	    (_quads_seen == 0) || (_clockwise == 0) || (_counterclockwise == 0) || (_clamped == 0) || (_quads_off == 0) ||
+	    (_quads_near == 0) || (_ordered == 0))) {
 		printf("loose: the places miss one of those\n");
 
 		return 1;
+	}
+
+	// The control has to fail in both
+	if (_moved != 0) {
+		return ((_points_failures != 0) && (_failures != _points_failures)) ? 1 : 0;
 	}
 
 	return (_failures != 0) ? 1 : 0;

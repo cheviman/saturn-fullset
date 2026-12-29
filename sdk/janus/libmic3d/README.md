@@ -21,7 +21,8 @@ memory. `bones.c` turns the bones and the points and sorts one model's faces in 
 scene of many, whose items both SH-2s take one after another, the cut at the near side, and the links that put both CPUs'
 commands in one order; `bones_faces.sx` is the scene's loop over the faces, whose C twin the PC runs
 (`BONES_FACES_IN_C` builds it for the SH-2 too). A model alone gets to libmic3d's list by `render_cmdts_insert`. A quad
-or a sprite of the program's own is placed by the same camera and projection, so it meets the models (#1190).
+or a sprite of the program's own is placed by the same camera and projection, so it meets the models (#1190). Points
+that many quads share are turned and projected once (`bones_points_project`) and added to a scene four at a time.
 
 ## The limit at the sides
 
