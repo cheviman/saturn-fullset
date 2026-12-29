@@ -531,6 +531,8 @@ typedef struct {
 	int v;
 	int vn;
 	int next;
+	int joint;            // of a skin asked for (#1173)
+	double lost;
 } Point;
 
 // A rectangle of whole dots of a picture, how many corners its face is turned by to go round it as a character does, and
@@ -666,6 +668,10 @@ typedef struct {
 	MeshCost cost;               // what all of it costs (#1050)
 	Face *read;                  // with --sheet, the faces as the file has them, vertices their places in v
 	int read_count;
+	// A skin's mesh (#1173): the joint of each of v's, v_count of them.
+	int skin;
+	int *v_joint;
+	int v_joint_cap;
 } Model;
 
 // Where an error is: the file and its line, for every message.
@@ -925,6 +931,8 @@ point_of(Model *m, int v, int vn)
 	pt->v = v;
 	pt->vn = vn;
 	pt->next = m->first[v];
+	pt->joint = -1;
+	pt->lost = 0.0;
 	m->first[v] = m->point_count;
 	return m->point_count++;
 }
@@ -1691,6 +1699,26 @@ vec3_of(Vec3 **list, int *count, int *cap, const double *xyz)
 	return (*count)++;
 }
 
+// As vec3_of for a skin's vertex (#1173): one place of two joints is two, as each goes with its own.
+static int
+skin_vertex_of(Model *m, const double *xyz, int joint)
+{
+	for (int i = 0; i < m->v_count; i++) {
+		const Vec3 *e = &m->v[i];
+		if (m->v_joint[i] == joint && e->x == xyz[0] && e->y == xyz[1] && e->z == xyz[2]) {
+			return i;
+		}
+	}
+	grow((void **)&m->v, &m->v_cap, m->v_count, sizeof(Vec3));
+	grow((void **)&m->v_joint, &m->v_joint_cap, m->v_count, sizeof(int));
+	Vec3 *e = &m->v[m->v_count];
+	e->x = xyz[0];
+	e->y = xyz[1];
+	e->z = xyz[2];
+	m->v_joint[m->v_count] = joint;
+	return m->v_count++;
+}
+
 // A light's three channels, 0 to 1, into a face's shade.
 static uint32_t
 light_of(const double *rgb)
@@ -1749,7 +1777,7 @@ read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 			failed = 1;
 		}
 	}
-	m->normals = g.normals;
+	m->normals = m->skin ? 0 : g.normals;
 	m->vertex_count = g.vertex_count;
 	for (int t = 0; !failed && t < g.triangle_count; t++) {
 		const GltfTriangle *tri = &g.triangles[t];
@@ -1761,8 +1789,13 @@ read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 		face->material = tri->material;
 		face->source = t;
 		for (int k = 0; !failed && k < MESH_TRIANGLE; k++) {
-			int v = vec3_of(&m->v, &m->v_count, &m->v_cap, tri->corners[k].pos);
-			int vn = g.normals ? vec3_of(&m->vn, &m->vn_count, &m->vn_cap, tri->corners[k].normal) : -1;
+			if (m->skin && tri->corners[k].joint < 0) {
+				failed = fail(&at, "a triangle's node has no skin, and a mesh of bones moves every point by one of its joints");
+				break;
+			}
+			int v = m->skin ? skin_vertex_of(m, tri->corners[k].bound, tri->corners[k].joint)
+				: vec3_of(&m->v, &m->v_count, &m->v_cap, tri->corners[k].pos);
+			int vn = g.normals && !m->skin ? vec3_of(&m->vn, &m->vn_count, &m->vn_cap, tri->corners[k].normal) : -1;
 			// first holds a point a vertex, -1 none: as read_obj keeps it beside each v.
 			while (m->first_cap < m->v_count) {
 				int old = m->first_cap;
@@ -1774,6 +1807,10 @@ read_scene(Model *m, const char *path, int dae, GltfPose *pose)
 			int p = point_of(m, v, vn);
 			if (p >= MESH_POINTS_MAX) {
 				failed = fail(&at, "more points than polygon_t's 16-bit indices reach");
+			}
+			if (m->skin) {
+				m->points[p].joint = tri->corners[k].joint;
+				m->points[p].lost = tri->corners[k].lost > m->points[p].lost ? tri->corners[k].lost : m->points[p].lost;
 			}
 			face->corners[k] = (uint16_t)p;
 			face->vertices[k] = tri->corners[k].vertex;
@@ -4122,8 +4159,8 @@ write_source(const Model *m, const char *out_c, const char *in_base, const char 
 
 // A path as a make rule takes it, which is how Ninja reads a depfile too: forward slashes, a space or a
 // "#" kept in the name with a backslash (unescaped, they end the name or start a comment), "$" doubled.
-static void
-print_dep_path(FILE *f, const char *path)
+void
+model_dep_path(FILE *f, const char *path)
 {
 	for (const char *p = path; *p != '\0'; p++) {
 		if (*p == '\\') {
@@ -4146,11 +4183,11 @@ write_depfile(const Model *m, const char *depfile, const char *out_c)
 	if (!f) {
 		return 1;
 	}
-	print_dep_path(f, out_c);
+	model_dep_path(f, out_c);
 	fputc(':', f);
 	for (int i = 0; i < m->dep_count; i++) {
 		fputc(' ', f);
-		print_dep_path(f, m->deps[i]);
+		model_dep_path(f, m->deps[i]);
 	}
 	fputc('\n', f);
 	return close_or_fail(f, depfile);
@@ -4160,6 +4197,7 @@ static void
 model_free(Model *m)
 {
 	free(m->v);
+	free(m->v_joint);
 	free(m->vn);
 	free(m->vt);
 	for (int i = 0; i < m->picture_count; i++) {
@@ -4714,6 +4752,7 @@ model_decide(Model *m, const MeshDoc *doc, const char *path)
 	// A point is a vertex with a normal, numbered as the faces come to it, as the OBJ's reader does. An animated model has a
 	// vertex of its own for each, as frames_read leaves them: made below, once the points are known.
 	free(m->v);
+	free(m->v_joint);
 	free(m->vn);
 	free(m->first);
 	free(m->points);
@@ -4780,6 +4819,7 @@ model_decide(Model *m, const MeshDoc *doc, const char *path)
 	m->frame_vn = doc->has_normals ? (Vec3 *)malloc((size_t)frames * points * sizeof(Vec3)) : NULL;
 	m->doc_v = (int *)malloc(points * sizeof(int));
 	free(m->v);
+	free(m->v_joint);
 	free(m->vn);
 	m->v = (Vec3 *)malloc(points * sizeof(Vec3));
 	m->vn = doc->has_normals ? (Vec3 *)malloc(points * sizeof(Vec3)) : NULL;
@@ -4850,6 +4890,14 @@ run_fill(const Model *m, const int32_t *points, ModelRun *run)
 	run->vertices = (int *)run_new((size_t)m->point_count, sizeof(int));
 	for (int i = 0; i < m->point_count; i++) {
 		run->vertices[i] = m->doc_v ? m->doc_v[m->points[i].v] : m->points[i].v;
+	}
+	if (m->skin) {
+		run->joints = (int *)run_new((size_t)m->point_count, sizeof(int));
+		run->lost = (double *)run_new((size_t)m->point_count, sizeof(double));
+		for (int i = 0; i < m->point_count; i++) {
+			run->joints[i] = m->points[i].joint;
+			run->lost[i] = m->points[i].lost;
+		}
 	}
 	run->face_count = finest_count(m);
 	run->faces = (ModelRunFace *)run_new((size_t)run->face_count, sizeof(ModelRunFace));
@@ -4940,6 +4988,8 @@ model_run_free(ModelRun *run)
 	free(run->textures);
 	free(run->palette);
 	free(run->gourauds);
+	free(run->joints);
+	free(run->lost);
 	mesh_decisions_free(&run->decisions);
 	memset(run, 0, sizeof(*run));
 }
@@ -4971,7 +5021,7 @@ int
 model_cost(int argc, char **argv, MeshCost *cost)
 {
 	memset(cost, 0, sizeof(*cost));
-	const ModelRunAsk ask = { 0, NULL, NULL, cost };
+	const ModelRunAsk ask = { 0, NULL, NULL, cost, 0 };
 	return model_run(argc, argv, &ask);
 }
 
@@ -5210,6 +5260,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	m.frame_bytes = frame_bits == 8 ? 1 : 2;
 	m.frame_normals = frame_normals >= 0 ? frame_normals : MESH_FRAME_NORMALS_ALL;
 	m.preview = ask && ask->preview;
+	m.skin = ask && ask->skin;
 	MeshDecisions decisions;
 	memset(&decisions, 0, sizeof(decisions));
 	char *beside = (char *)malloc(strlen(input) + sizeof(MESH_DECISIONS_EXTENSION));
@@ -5232,7 +5283,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		}
 	}
 	m.decided = decisions.count > 0;
-	GltfPose pose = { animation, 0, animation_frames, animation_frames == 0 };
+	GltfPose pose = { animation, 0, animation_frames, animation_frames == 0, 0.0 };
 	int failed = decisions_failed || model_read(&m, input, animation ? &pose : NULL);
 	int frames = animation ? pose.frames : frame_files;
 	if (!failed && frames > MESH_FRAMES_MAX) {

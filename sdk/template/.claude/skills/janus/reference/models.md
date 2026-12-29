@@ -4,7 +4,8 @@
 	              its costs, when a fixed side pays, and what is the person's to decide (#1051)
 	Version:      0.3.0
 	Created:      27-12-2026
-	Modified:     28-12-2026 (0.3.0: a face's rectangle of a picture, #1083; 27-12-2026, 0.2.1: bones, #1084; 0.2.0: the decisions file and the window, #1049)
+	Modified:     29-12-2026 (0.4.0: a skin as a mesh of bones, satasset bones, #1173)
+		      28-12-2026 (0.3.0: a face's rectangle of a picture, #1083; 27-12-2026, 0.2.1: bones, #1084; 0.2.0: the decisions file and the window, #1049)
 	Author:       Sebastian Toyos
 -->
 
@@ -301,3 +302,29 @@ main(void)
 	}
 }
 ```
+
+## A skinned figure: bones or frames
+
+A glTF with a skin can reach the Saturn two ways. Choose by memory and by who draws it:
+
+| | `satasset bones` (`mic3d/bones.h`) | `satasset mesh --animation` (`mesh_frames_t`) |
+|---|---|---|
+| a frame | 12 numbers of 16 bits a bone: 20 bones are 480 bytes | every point: 300 points are 1,800 bytes, 900 in bytes |
+| a point moves | with one joint, the one that weighs most on it: a skin's soft bends crease | with all its weights, and with morph targets |
+| drawn by | `bones_model_build` or a scene, into the program's commands, in shades of palettes | `render_frame_xform`, `render_between_xform`, with libmic3d's lights |
+
+Take bones when there are many animations or many frames and the joints are stiff enough (a robot, a figure of boxes, a small figure
+on the screen); frames when the bend of the skin matters, or the figure is libmic3d's mesh like the rest.
+
+```
+satasset bones runner.glb runner.c runner.h runner --scale 100 --rate 30 --step 2 --depfile runner.d
+```
+
+- `--scale`: units of the screen (a dot at the camera's focal distance) to one of the model's. A point goes 127 units from its joint.
+- `--rate` frames of an animation a second (30), one kept in every `--step` (1); the others are blends.
+- `--animation <name>`, again for more: those alone. With none, all the file's.
+- `--darkest` (8): the first shade of the ramps, the pose's `darkest`. `--lost` (0.25): the tool counts the points that lose more
+  than that of their weight by going with one joint. `--shape <material> <0-31>`: that material's faces are a shape.
+- The program loads `runner_colors` at the pose's `code` in color RAM, `runner_palettes` at its `bank` and `runner_characters` in
+  VDP1 VRAM at its `character`. When the header says `RUNNER_WIDE 1`, the pose's `wide` is set and `light[1]` to `light[3]` are
+  given 16 times larger.

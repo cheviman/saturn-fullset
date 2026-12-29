@@ -4,9 +4,10 @@
  *                  triangles of its default scene, each corner's position and normal in the scene's space
  *                  and each triangle's material, for model.c to make libmic3d's mesh from (gltf.c). COLLADA's reader
  *                  (dae.h) gives the same.
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      29-11-2026
- *    Modified:     27-12-2026 (0.4.1: a skin's joints, #1084)
+ *    Modified:     29-12-2026 (0.5.0: what a mesh of bones needs of a skin, #1173)
+ *                  27-12-2026 (0.4.1: a skin's joints, #1084)
  *                  26-12-2026 (0.4.0: an animation's poses, morph targets, and each corner's vertex, #1047)
  *                  24-12-2026 (0.3.0: COLOR_0, #957)
  *                  24-12-2026 (0.2.0: baseColorTexture, #699)
@@ -28,6 +29,11 @@ typedef struct {
 	double uv[2];
 	double color[3];
 	int vertex;            // its vertex among the file's, those of the primitives before it counted
+	// Of a node with a skin (#1173): the joint of the skin that weighs most on it, -1 with none; the part of its weight that is
+	// on others; and its position as the mesh has it, its morph targets added: in no joint's place.
+	int joint;
+	double lost;
+	double bound[3];
 } GltfCorner;
 
 // A triangle in the order of its indices (glTF's front faces go counter-clockwise, as OBJ's), and its
@@ -50,6 +56,7 @@ typedef struct {
 	unsigned char *data;
 	size_t size;
 	int coord;             // the TEXCOORD_ it takes
+	int two_sided;         // doubleSided
 } GltfMaterial;
 
 typedef struct {
@@ -61,6 +68,18 @@ typedef struct {
 	int normals;
 	// The vertices the primitives have, whether a triangle uses them or not.
 	int vertex_count;
+	// The skin of the nodes that have one (#1173): each joint's matrix in the scene, as it stands or at the pose, and its
+	// inverseBindMatrix, the identity with none, both 4x4 by columns; and its node's name. skins is how many different ones the
+	// scene's meshes have: the joints are the first's. meshes_unskinned is how many nodes have a mesh and no skin.
+	int joint_count;
+	double (*joints)[16];
+	double (*inverse_binds)[16];
+	char **joint_names;
+	int skins;
+	int meshes_unskinned;
+	// The animations' names, "" for one with none, in the file's order.
+	char **animations;
+	int animation_count;
 	// The files read: the .gltf or .glb first, then every external buffer, in the order of "buffers".
 	char **deps;
 	int dep_count;
@@ -73,6 +92,7 @@ typedef struct {
 	int frame;
 	int frames;
 	int keyed;
+	double seconds;           // from its first key to its last: gltf_read writes it
 } GltfPose;
 
 // Reads path (.gltf or .glb, told apart by the first four bytes, "glTF" a .glb) into out. Returns 0, or 1
