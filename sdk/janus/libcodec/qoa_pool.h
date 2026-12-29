@@ -2,9 +2,11 @@
  *    Name:         qoa_pool.h
  *    Description:  Sound effects kept in memory as QOA (#1096): decoded into a pool of sound RAM when they are played, the
  *                  beginning at once and the rest while the slot plays, and played with no decoding while they stay there.
- *    Version:      0.2.0
+ *    Version:      0.4.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
+ *    Modified:     29-12-2026 (0.4.0: sounds kept as samples, copied and not decoded, #1169);
+ *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
+ *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
  *                  27-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -79,6 +81,35 @@ extern "C" {
 //
 // The updates after those cost what they cost a pool with a job and no begins: each writes the samples its job decoded.
 //
+// In 8 bits (#1160). With config.pcm8b the pool keeps its sounds as the SCSP's PCM8B, two's complement bytes (ST-077-R2
+// p. 37), and a slot plays each as the 16-bit sample with that byte on top: half the sound RAM, the same seconds in half
+// the pool. samples, here and in every figure, counts samples in both sizes. Whoever decodes makes the bytes, in the same
+// memory the 16-bit samples were decoded into, so the job's memory is the same. The samples are cut, not rounded: the byte
+// is the sample's high one. Rounding would take an add and a clamp a sample, past 32,767, for the same noise; cutting
+// leaves every sample 0 to 255 under its value. That is an error of 74 (of 32,768) rms around a level of -128, noise 50 dB
+// under a full-scale sine and dB for dB nearer to a quieter sound, on top of QOA's own. The -128 is a constant that isn't
+// heard; a passage of a few units around 0 plays as 0 and -256. An effect that is quiet all along is better encoded loud
+// and played at a lower level. On the native (sdk/tests/qoa_pool.py, sounds at 22,050 Hz), against 16 bits: the play of
+// one new sound 5.3 ms for 6.3 and of four 20.1 for 24.4, since half the bytes go to sound RAM; an update where the
+// master decodes 4.9 ms for 5.0 with one and 6.1 for 6.5 with four; with the slave decoding, the master's update 0.7 for
+// 1.1 and 1.3 for 2.3, and the slave's job, which makes the bytes, 3.3 for 2.9 and 4.2 for 3.7.
+//
+// Sounds kept as samples (#1169). For a program with no time to decode while it plays, a slave that draws among them: a
+// sound that is already samples, 8 bits signed or 16 big-endian as the SCSP reads them (ST-077-R2 p. 37), one or two
+// channels, each channel an array of its own. A codec_qoa_pool_samples_t says where they are (CODEC_QOA_POOL_SAMPLES()),
+// and it is played where a QOA file is, its address as file and its own size as size: every call of the pool takes it, in
+// a group with QOA sounds too. The room, the voices, the loop, a play from a sample on, the silence up to hold_ms and
+// what makes way are as for any sound. What differs:
+//  - nothing is decoded and no job is posted for it: its beginning is copied by the call that plays it, on the CPU that
+//    calls, with config.begins as without;
+//  - codec_qoa_pool_update() copies the rest, on the CPU that calls, up to config.copy_bytes a call, first for the sound
+//    with the least time left, whether or not a job of the decoding is out;
+//  - its width has to be the pool's: 8 bits with config.pcm8b, 16 without. The other is refused
+//    (CODEC_QOA_POOL_ERROR_FORMAT), never converted.
+// The code that copies them is linked into a program that uses CODEC_QOA_POOL_SAMPLES() and no other; the pool's own
+// calls hold a test of the kind of sound and an indirect call. //? Neither the bytes of one and the other nor the cycles
+// of a play and of an update, beside QOA's, are measured yet: sdk/tests/qoa_pool/samples.c prints the times.
+//
 // The slot's place is worked out from the time and the pitch: the SCSP tells it for one slot at a time and to 4,096 samples
 // (ST-077-R2 p. 89), and the driver uses that for its streams. So a pitch is changed with codec_qoa_pool_pitch_set().
 //
@@ -88,7 +119,7 @@ extern "C" {
 #define CODEC_QOA_POOL_OK		0
 /// @brief A value out of its range, or a sound longer than SCSP_SOUND_SAMPLES_MAX samples or than the pool.
 #define CODEC_QOA_POOL_ERROR_ARGUMENT	(-1)
-/// @brief The bytes aren't a QOA file of one or two channels.
+/// @brief The bytes aren't a QOA file of one or two channels, or are samples of the width that isn't the pool's.
 #define CODEC_QOA_POOL_ERROR_FORMAT	(-2)
 /// @brief What plays leaves no room in the pool, or codec_qoa_pool_init() found none in sound RAM.
 #define CODEC_QOA_POOL_ERROR_NO_ROOM	(-3)
@@ -106,6 +137,46 @@ extern "C" {
 #define CODEC_QOA_POOL_START_MS		50
 /** Ten fields of a PAL console, twelve of an NTSC one. */
 #define CODEC_QOA_POOL_HOLD_MS		200
+/// @brief The bytes of samples an update copies at most, for a config.copy_bytes of 0.
+/// @details At 60 updates a second a 16-bit channel at 44,100 Hz takes 1,470. Sound RAM takes some 34 cycles a longword
+/// (docs/decisions.md, #117), so 4,096 bytes are some 1.3 ms of the SH-2.
+#define CODEC_QOA_POOL_COPY_BYTES	4096
+/// @brief What a codec_qoa_pool_samples_t begins with, "pcms", where a QOA file has "qoaf".
+#define CODEC_QOA_POOL_SAMPLES_MAGIC	0x70636D73UL
+
+/// @brief What the pool does with a sound kept as samples: the pool's own.
+extern const struct __codec_qoa_pool_ops __codec_qoa_pool_samples_ops;
+
+/// @brief A sound that is samples and not a QOA file (#1169): made with CODEC_QOA_POOL_SAMPLES(), played where a file is.
+/// It stays where it is, and as it is, as its samples do, while the pool may have it (codec_qoa_pool_forget()).
+typedef struct codec_qoa_pool_samples {
+	/// CODEC_QOA_POOL_SAMPLES_MAGIC.
+	uint32_t magic;
+	/** What the pool does with it. */
+	const struct __codec_qoa_pool_ops *ops;
+	/** The samples of its only channel, or of the left one. */
+	const void *data;
+	/** Those of the right channel, or NULL for a sound of one. */
+	const void *right;
+	/** The samples of a channel, up to SCSP_SOUND_SAMPLES_MAX. */
+	uint32_t samples;
+	/** 8 bits signed; 16 bits big-endian, 2-byte aligned, without. */
+	bool pcm8b;
+} codec_qoa_pool_samples_t;
+
+/// @brief A codec_qoa_pool_samples_t's value: its data, its right channel or NULL, the samples of each and its width.
+///
+/// ### Example
+/// @code{.c}
+/// extern codec_qoa_pool_t *effects;	// after codec_qoa_pool_init(), its config.pcm8b true
+/// extern const uint8_t engine_data[];	// 8-bit samples at 22,050 Hz
+/// static const codec_qoa_pool_samples_t engine = CODEC_QOA_POOL_SAMPLES(engine_data, NULL, 13000, true);
+/// scsp_sound_play_t play = { .loop = true };
+/// codec_qoa_pool_pitch_get(22050, &play);
+/// (void)codec_qoa_pool_play(effects, 16, &engine, sizeof(engine), &play);
+/// @endcode
+#define CODEC_QOA_POOL_SAMPLES(data, right, samples, pcm8b) \
+	{ CODEC_QOA_POOL_SAMPLES_MAGIC, &__codec_qoa_pool_samples_ops, (data), (right), (samples), (pcm8b) }
 
 /// @brief A sound in the pool: the pool's own.
 typedef struct codec_qoa_pool_sound {
@@ -121,7 +192,7 @@ typedef struct codec_qoa_pool_sound {
 	uint32_t written;
 	/** Up to what sample of each channel no old sound is left: written or cleared. */
 	uint32_t quiet;
-	/** Where the next frame is in the file. */
+	/** Where the next frame is in the file; 0 for a sound that is samples. */
 	uint32_t frame;
 	/** The milliseconds until which its room can't be given out, though nothing plays it. */
 	uint32_t until;
@@ -131,6 +202,8 @@ typedef struct codec_qoa_pool_sound {
 	uint8_t channels;
 	/** A frame of it couldn't be read: what follows is silence. */
 	bool bad;
+	/** The pool's pcm8b: its samples in sound RAM are bytes. */
+	bool pcm8b;
 	/** The file's sample that is the room's first. */
 	uint32_t first;
 	/** The room's sample where the file goes on from back: samples for a sound that isn't a turned loop. */
@@ -182,7 +255,9 @@ typedef struct codec_qoa_pool_part {
 	/** The samples of each channel they gave. */
 	uint16_t count;
 	/** The sound's channels. */
-	uint32_t channels;
+	uint16_t channels;
+	/** Whether the job leaves the samples as bytes, each channel's from where its 16-bit ones were. */
+	bool pcm8b;
 	/** The slices decoded and dropped before them. */
 	uint32_t drop;
 } codec_qoa_pool_part_t;
@@ -220,7 +295,8 @@ typedef struct codec_qoa_pool_begin {
 /// @brief How a pool is, set before codec_qoa_pool_init(): CODEC_QOA_POOL_DEFINE() fills it, and a program changes what it
 /// wants of it.
 typedef struct codec_qoa_pool_config {
-	/// The samples of sound RAM, 2 bytes each: the longest sound's at least, and enough for all that play at once.
+	/// The samples of sound RAM, 2 bytes each, or 1 with pcm8b: the longest sound's at least, and enough for all that play
+	/// at once.
 	uint32_t samples;
 	/** The table of the sounds in the pool, and how many it holds. */
 	codec_qoa_pool_sound_t *sounds;
@@ -243,6 +319,12 @@ typedef struct codec_qoa_pool_config {
 	codec_qoa_pool_begin_t *begins;
 	/// The beginnings that can be out at once, one a sound; a play that needs more is refused with no room. 0 without begins.
 	uint16_t begins_max;
+	/// The sounds are kept in 8 bits (PCM8B), a byte a sample: see "In 8 bits" above. false, 16 bits, as
+	/// CODEC_QOA_POOL_DEFINE() leaves it. Read by codec_qoa_pool_init() only.
+	bool pcm8b;
+	/// The bytes an update copies at most for the sounds kept as samples, 4 or more; 0, as CODEC_QOA_POOL_DEFINE() leaves
+	/// it, is CODEC_QOA_POOL_COPY_BYTES.
+	uint32_t copy_bytes;
 } codec_qoa_pool_config_t;
 
 /// @brief A pool's figures since its codec_qoa_pool_init().
@@ -251,7 +333,7 @@ typedef struct codec_qoa_pool_stats {
 	uint32_t plays;
 	/** Those of them that were in the pool whole, with nothing to decode. */
 	uint32_t again;
-	/// The samples decoded, of every channel.
+	/// The samples decoded, or copied for a sound that is samples, of every channel.
 	uint32_t decoded;
 	/** The samples of silence written after what was decoded. */
 	uint32_t cleared;
@@ -287,6 +369,8 @@ typedef struct codec_qoa_pool {
 	codec_qoa_pool_begin_t *begins;
 	/** See begins. */
 	uint16_t begins_max;
+	/** config's pcm8b, as codec_qoa_pool_init() took it. */
+	bool pcm8b;
 	/** What each slot plays: a sound of two channels is the first slot's. */
 	codec_qoa_pool_voice_t voices[SCSP_SLOT_COUNT];
 } codec_qoa_pool_t;
@@ -333,7 +417,7 @@ typedef struct codec_qoa_pool_play {
 /// @endcode
 ///
 /// @param name The pool's name.
-/// @param pool_samples The samples of sound RAM, 2 bytes each.
+/// @param pool_samples The samples of sound RAM, 2 bytes each: 1 byte with config.pcm8b, set before codec_qoa_pool_init().
 /// @param sounds The sounds it can hold at once, whether they play or not.
 /// @param update_slices The slices of 20 samples an update decodes at most. 80, 1,600 samples, take 3.8 ms of an SH-2 on
 /// the native, and are two sounds at 44,100 Hz, or eight at 11,025, sixty times a second.
@@ -343,6 +427,7 @@ typedef struct codec_qoa_pool_play {
 /// @code{.c}
 /// // 96 KB of sound RAM for up to 32 effects, decoded by the slave.
 /// CODEC_QOA_POOL_DEFINE(effects, 48 * 1024, 32, 80, CPU_JOB_SLAVE);
+/// // The same seconds in 48 KB: in 8 bits, with effects.config.pcm8b = true before codec_qoa_pool_init().
 /// @endcode
 #define CODEC_QOA_POOL_DEFINE(name, pool_samples, sounds, update_slices, cpus) \
 	static_assert((sounds) > 0 && (update_slices) >= 2, "CODEC_QOA_POOL_DEFINE: a sound and 2 slices at least"); \
@@ -358,7 +443,8 @@ typedef struct codec_qoa_pool_play {
 /// @brief Takes the pool's sound RAM, with no sound in it. After scsp_sound_init(), and again after each one.
 /// A pool with begins has its jobs write sound RAM: codec_qoa_pool_forget() of everything before scsp_sound_init().
 /// @details Called again with no scsp_sound_init() between, it empties the pool and keeps the sound RAM it took: its slots
-/// have to be stopped first, and its samples to be no more than they were. It starts the job system if the pool uses it and
+/// have to be stopped first, and its bytes of sound RAM (samples, twice that without pcm8b) to be no more than they were.
+/// It starts the job system if the pool uses it and
 /// the program hasn't (cpu_jobs_init()), and this CPU's time counter (cpu_perf_init()).
 ///
 /// @param pool The pool, its config set.
@@ -392,7 +478,8 @@ void codec_qoa_pool_pitch_get(uint32_t rate, scsp_sound_play_t *play);
 ///
 /// @param pool The pool.
 /// @param slot The slot, 0 to 31. A sound of two channels plays on it and on the next one, a channel at each side.
-/// @param file The QOA file, 4-byte aligned: satasset's array. It stays where it is, and as it is, while the pool may have it:
+/// @param file The QOA file, 4-byte aligned: satasset's array; or a codec_qoa_pool_samples_t, size then its sizeof. It
+/// stays where it is, and as it is, while the pool may have it:
 /// codec_qoa_pool_forget() before its memory is used for something else.
 /// @param size Its bytes.
 /// @param play The pitch, the level, the pan and the loop, as scsp_sound_play() takes them. Two channels don't use the
@@ -458,7 +545,7 @@ int32_t codec_qoa_pool_play_from(codec_qoa_pool_t *pool, uint8_t slot, const voi
 /// @endcode
 int32_t codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, uint32_t count);
 
-/// @brief Decodes what comes next of the sounds that play. Once a frame.
+/// @brief Decodes, or copies, what comes next of the sounds that play. Once a frame.
 /// @param pool The pool.
 ///
 /// ### Example

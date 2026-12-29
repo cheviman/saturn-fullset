@@ -117,6 +117,34 @@ to know it, to know where the slot is. `codec_qoa_pool_play_from` begins at a sa
 update after it. Each sound has up to 65,536 samples a channel, 3 s at 22,050 Hz. When what plays
 fills the pool, a new sound is refused and none is cut.
 
+**In 8 bits, half the sound RAM.** With `effects.config.pcm8b = true`, set before `codec_qoa_pool_init`, the pool keeps
+its sounds as the SCSP's PCM8B: the macro's second number, 64 * 1024 samples, takes 64 KB and not 128. Each sample is its
+high byte, cut: that adds noise 50 dB under a full-scale sine, more beside a quiet sound, so encode effects loud and play
+them at a lower level. The calls are the same, and so are the slices, which count samples. It costs no more time to the
+master: half the bytes go to sound RAM, and a call that plays a new sound is some 17% shorter. The slave's job, which makes
+the bytes, is some 12% longer.
+
+**Samples in the pool.** A program whose slave has no time to decode, a 3D scene that takes both SH-2, can keep some
+effects as samples in work RAM and play them from the same pool, copied and not decoded:
+
+```c
+extern const uint8_t engine_data[]; // 13,000 samples, 8 bits signed
+static const codec_qoa_pool_samples_t engine = CODEC_QOA_POOL_SAMPLES(engine_data, NULL, 13000, true);
+
+void
+engine_play(void)
+{
+	scsp_sound_play_t play = { .loop = true };
+
+	codec_qoa_pool_pitch_get(22050, &play);
+	(void)codec_qoa_pool_play(&effects, 18, &engine, sizeof(engine), &play); // effects.config.pcm8b true
+}
+```
+
+Every call takes them where it takes a QOA file. The call that plays one copies its beginning and each
+`codec_qoa_pool_update` up to `config.copy_bytes` more, 4,096 by default, all on the CPU that calls, with no job. Their
+width is the pool's: 8 bits with `pcm8b`, 16 big-endian without. The second argument is the right channel, or `NULL`.
+
 **Which to use.** PCM (`scsp_sound_sample_load`) for what plays all the time or has to be heard at once, and for all of them
 while they fit in sound RAM. The pool for the rest: voices, blasts, the sounds of one level. Measured on the emulator, for
 sounds at 22,050 Hz:

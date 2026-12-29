@@ -18560,3 +18560,32 @@ word for word at no more cycles.
 - Every new behaviour is a flag or a call that is off by default. The text pointer is read only with `MENU_TEXT`: a
   program that fills entries field by field doesn't set it. The debug text of a menu that uses none is the same bytes,
   compared old against new on 180,000 random moves.
+
+### The QOA pool in 8 bits cuts its samples, and whoever decodes makes the bytes (#1160, 29-12-2026)
+
+- `config.pcm8b`, false by default. `samples` counts samples in both sizes; a room is a multiple of 4 bytes in both.
+- **Cut, not rounded**: the byte is the sample's high one. Rounding needs an add and a clamp at 32,767 for the same noise
+  around the value; cutting leaves a constant -128 of 32768. Measured on the test's sounds: -127.4 mean, 73.9 rms. The cost
+  taken: a passage of a few units around 0 plays as 0 and -256.
+- The job, or the master where it decodes, narrows the 16-bit samples in place, four at a time: a byte at a time the slave's
+  job took 4.0 ms for one sound where 16 bits take 2.9, and four at a time 3.3.
+- The SH-2 writes sound RAM by words (ST-077-R2 p. 19), so a piece that begins or ends inside a word writes it whole.
+- **A width chosen at run time is a branch, not a shift**: `<< (pcm8b ? 0 : 1)` became calls to libgcc's `__ashlsi3` in the
+  16-bit path.
+- **Measured** on the native (`sdk/tests/qoa_pool.py`): every output is the decoded sample's high byte, master and slave,
+  with begins and from a sample on. The 16-bit pool's samples and data sizes are unchanged. Its times, the old test on the
+  old library and on the new one: the plays within 1%, an update where the master decodes up to 3% longer (4.83 to 4.96 ms),
+  one with nothing to decode 75 to 78 us; the program is 1 KB of code larger. `//?` Why the update's 3%: the instructions
+  added to it don't account for it, and the old library with as many unused bytes added did not move. `//?` The console.
+
+### Sounds kept as samples go where a QOA file goes (#1169, 29-12-2026)
+
+- A `codec_qoa_pool_samples_t` is given as the file, told apart by its first word. So there are no new calls, a group
+  mixes both kinds, and `codec_qoa_pool_forget()` names them by their address. A call of its own for each would have
+  doubled `play`, `play_from` and the group's struct.
+- Its code is reached through the pointer the macro puts in it, so a program that makes none doesn't link it. `//?` Not
+  measured: the bytes either way, and the cycles of a play and of an update.
+- The pool's table doesn't grow: a sound whose `frame` is 0, which no QOA sound's is, is one of samples.
+- `copy_bytes` an update, 4,096 by default, on the CPU that calls, and before the decoding's job is looked at: the case is
+  a slave that is busy.
+- `//?` Written and read, not compiled nor run.

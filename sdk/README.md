@@ -3200,14 +3200,18 @@ python3 sdk/tests/qoa_frames.py build/sdk --control unchecked
 ### Sound effects kept as QOA
 
 `codec/qoa_pool.h` (#1096) plays QOA files that are whole in memory, work RAM or a cartridge's, from a pool of sound RAM:
-decoded as they play, and with nothing to decode while they stay there. The sound guide says
+decoded as they play, and with nothing to decode while they stay there. It takes sounds that are samples already too, for
+a program with no time to decode. The sound guide says
 [when to use it and when PCM](docs/guides/sound.md#many-effects-kept-as-qoa), with its times.
 
 [`qoa_pool.py`](tests/qoa_pool.py) (native only) holds every sample that comes out against the decoded files, with the
 master decoding and with the slave: one sound alone, four together, one that comes again from the pool, a loop, two
 channels from the cartridge, 60,000 samples, one whose room was given out and one whose pitch changes. A frame of ten
 fields in the middle of a sound leaves silence and then the sound at its place; the control disc clears nothing, and the
-old sound has to be found there. It prints the times too.
+old sound has to be found there. The pool in 8 bits (`config.pcm8b`, #1160) goes through all of it again: what comes out
+must be each decoded sample's high byte, and each pool held to the other's samples has to be found wrong. Sounds kept as
+samples (`CODEC_QOA_POOL_SAMPLES()`, #1169) are played in a pool of each width, and the program reads their room in sound
+RAM back and holds it to the source. It prints the times too.
 
 A play can begin at any sample (#1148), as after a pause, loops included. With `config.begins` the call decodes nothing: a
 job of the slave brings each sound's beginning and `codec_qoa_pool_update()` starts the slot. The same script runs two discs

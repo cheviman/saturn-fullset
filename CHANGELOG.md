@@ -215,6 +215,13 @@ project by itself, and only lists the other entries of Changed and Removed.
   their samples, and `codec_qoa_pool_play()` decodes them into a pool of sound RAM as they play; one that is still there
   plays again with nothing to decode. Several start at the same sample, a slot that gets ahead finds silence and never an
   old sound, and the slave can decode. The sound guide says when to use it and when PCM, and `samples/effects` shows it.
+- **libcodec: the QOA pool in 8 bits** (`codec_qoa_pool_config_t`'s `pcm8b`, #1160): the decoded sounds are kept as the
+  SCSP's PCM8B, in half the sound RAM. Whoever decodes makes the bytes, in the memory it had. Each sample is cut to its
+  high byte, noise 50 dB under a full-scale sine. 16 bits stays the default.
+- **libcodec: the QOA pool plays sounds kept as samples** (`codec_qoa_pool_samples_t`, `CODEC_QOA_POOL_SAMPLES()`,
+  `codec_qoa_pool_config_t`'s `copy_bytes`, #1169): 8 or 16 bits of the pool's width, one or two channels, for a program
+  with no time to decode. They are given where a QOA file is, copied by the CPU that plays and updates, with no job. A
+  program that makes none links none of their code.
 - **The disc maker: a game made of a ROM is given without the ROM** (#1099). `disc_maker_add`, in
   `find_package(Janus COMPONENTS disc)`, builds the program a player runs on Windows, macOS or Linux: its window looks for
   their ROM, says what is missing or wrong, writes the disc's files from it several at a time and makes the image, the one

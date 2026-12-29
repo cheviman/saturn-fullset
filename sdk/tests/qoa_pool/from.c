@@ -5,10 +5,11 @@
  *                  start together and, with the beginnings out, plays dropped before they are heard. qoa_pool_from decodes
  *                  on the master; qoa_pool_begins has begins and all of the pool in low work RAM, filled by hand. What
  *                  the calls return and what they take of the master goes out on its SCI, and the sound is
- *                  sdk/tests/qoa_pool.py's to read.
- *    Version:      0.1.0
+ *                  sdk/tests/qoa_pool.py's to read. The _pcm8b discs are the same with the pool in 8 bits (#1160).
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the pool in 8 bits, #1160);
+ *                  29-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The lines on the SCI, numbers decimal, are "<name> <number> <number>": qoa_pool.py says what each must be.
@@ -34,6 +35,9 @@
 
 #ifndef QOA_POOL_BEGINS
 #define QOA_POOL_BEGINS		0
+#endif
+#ifndef QOA_POOL_PCM8B
+#define QOA_POOL_PCM8B		0
 #endif
 
 #define POOL_SAMPLES	(72 * 1024)
@@ -378,6 +382,7 @@ main(void)
 		.begins_max = 8
 	};
 #endif
+	_pool->config.pcm8b = QOA_POOL_PCM8B;
 	_line("init", codec_qoa_pool_init(_pool), 0);
 	_line("sizes", (int32_t)sizeof(codec_qoa_pool_sound_t), (int32_t)sizeof(codec_qoa_pool_t));
 	_line("sizes_begin", (int32_t)sizeof(codec_qoa_pool_begin_t), (int32_t)sizeof(codec_qoa_pool_voice_t));
