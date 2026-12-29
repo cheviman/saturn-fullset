@@ -3,12 +3,14 @@
  *    Description:  A sound played in the place of the one a slot plays (#1175, codec_qoa_pool_replace()): one that only
  *                  fits in the room of the one it stops, one with room elsewhere, one from a sample on, one that is
  *                  samples, a slot of two channels, a sound the program stopped itself besides, and one with nothing to
- *                  make way. What the calls return and how long they take goes out on the master's SCI, and the sound is
+ *                  make way; and a sound of two channels that loses one of its slots, whose other has to fall silent with no
+ *                  key off too many (#1194). What the calls return and how long they take goes out on the master's SCI, and the sound is
  *                  sdk/tests/qoa_pool.py's to read. The discs decode on the master or by the slave's jobs, with the pool
  *                  in 16 or 8 bits, and with the beginnings left to jobs.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: two channels that lose a slot, #1194);
+ *                  29-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The lines on the SCI, numbers decimal, are "<name> <number> <number>": qoa_pool.py says what each must be.
@@ -186,6 +188,128 @@ _heard(void)
 	}
 }
 
+// A sound of two channels, looped, that loses one of its slots (#1194): to a sound of one on its first, on its second, and
+// to one of the program's own, not the pool's. Each time another sound then takes the pool's room.
+static void
+_channels(void)
+{
+	static int16_t silence[64] __aligned(4);
+	codec_qoa_pool_play_t sides = _sound(4, snd_sides, SND_SIDES_SIZE, SND_SIDES_RATE, 0);
+	const codec_qoa_pool_play_t b = _sound(4, snd_b, SND_B_SIZE, SND_B_RATE, PAN_LEFT);
+	const codec_qoa_pool_play_t d = _sound(5, snd_d, SND_D_SIZE, SND_D_RATE, PAN_RIGHT);
+	const codec_qoa_pool_play_t fill_left = _sound(6, snd_fill, SND_FILL_SIZE, SND_FILL_RATE, PAN_LEFT);
+	const codec_qoa_pool_play_t fill_right = _sound(6, snd_fill, SND_FILL_SIZE, SND_FILL_RATE, PAN_RIGHT);
+	scsp_sound_sample_t own;
+
+	sides.play.loop = true;
+
+	(void)_play(&sides);
+	_frames(OLD_FRAMES);
+	(void)_play(&b);
+	_frames(30);
+	(void)_play(&fill_left);
+	_frames(10);
+	_end();
+
+	(void)_play(&sides);
+	_frames(OLD_FRAMES);
+	(void)_play(&d);
+	_frames(20);
+	(void)_play(&fill_right);
+	_frames(10);
+	_end();
+
+	(void)scsp_sound_sample_load(&own, silence, sizeof(silence) / sizeof(silence[0]), false);
+	(void)_play(&sides);
+	_frames(OLD_FRAMES);
+	(void)scsp_sound_play(4, &own, &b.play);
+	_frames(1);
+	_line("own", codec_qoa_pool_playing(&_pool, 4), codec_qoa_pool_playing(&_pool, 5));
+	_frames(8);
+	(void)_play(&fill_left);
+	_frames(10);
+	_end();
+}
+
+// The commands the driver takes for a play, until its slot is keyed on.
+static int32_t
+_commands(const codec_qoa_pool_play_t *one)
+{
+	scsp_sound_sync();
+
+	const uint16_t done = scsp_sound_done_get();
+
+	(void)_play(one);
+	while (_pool.voices[one->slot].waiting) {
+		_frames(1);
+	}
+	scsp_sound_sync();
+	return (uint16_t)(scsp_sound_done_get() - done);
+}
+
+// Over two channels, what a play queues beyond what it queues over silent slots: none for another two on the same two
+// slots, a key off for one that takes one of them. The sounds are in the pool from before, so nothing waits for a
+// beginning but in "over_waiting".
+static void
+_key_offs(void)
+{
+	codec_qoa_pool_play_t sides = _sound(4, snd_sides, SND_SIDES_SIZE, SND_SIDES_RATE, 0);
+	codec_qoa_pool_play_t first = _sound(4, snd_d, SND_D_SIZE, SND_D_RATE, PAN_LEFT);
+	codec_qoa_pool_play_t second = first;
+
+	sides.play.loop = true;
+	second.slot = 5;
+
+	(void)_play(&sides);
+	{
+		const codec_qoa_pool_play_t preload = _sound(10, snd_d, SND_D_SIZE, SND_D_RATE, PAN_LEFT);
+
+		(void)_play(&preload);
+	}
+	_frames(30);
+	(void)codec_qoa_pool_stop(&_pool, 4);
+	(void)codec_qoa_pool_stop(&_pool, 10);
+	_frames(GAP_FRAMES);
+
+	const int32_t two = _commands(&sides);
+
+	_line("over_same", _commands(&sides) - two, codec_qoa_pool_playing(&_pool, 4));
+	(void)codec_qoa_pool_stop(&_pool, 4);
+	_frames(GAP_FRAMES);
+
+	const int32_t one = _commands(&first);
+
+	(void)codec_qoa_pool_stop(&_pool, 4);
+	_frames(GAP_FRAMES);
+
+	(void)_commands(&sides);
+	_line("over_first", _commands(&first) - one, codec_qoa_pool_playing(&_pool, 4));
+	(void)codec_qoa_pool_stop(&_pool, 4);
+	_frames(GAP_FRAMES);
+
+	(void)_commands(&sides);
+	_line("over_second", _commands(&second) - one, codec_qoa_pool_playing(&_pool, 4));
+	_end();
+
+	// One that may still wait for its beginning: never started, so nothing to key off
+	(void)_play(&sides);
+	_line("over_waiting", _commands(&first) - one, codec_qoa_pool_playing(&_pool, 5));
+	_end();
+
+	// The call that waits for room, on the second slot of two channels
+	{
+		const codec_qoa_pool_play_t fill = _sound(5, snd_fill, SND_FILL_SIZE, SND_FILL_RATE, PAN_LEFT);
+
+		(void)_play(&sides);
+		_frames(OLD_FRAMES);
+
+		const int32_t result = codec_qoa_pool_replace(&_pool, &fill);
+
+		_line("replace_second", result, codec_qoa_pool_playing(&_pool, 4));
+		_end();
+	}
+}
+
 // What only the SCI tells.
 static void
 _said(void)
@@ -267,7 +391,9 @@ main(void)
 
 	_line("init", codec_qoa_pool_init(&_pool), 0);
 	_heard();
+	_channels();
 	_said();
+	_key_offs();
 	printf("done\n");
 
 	while (true) {

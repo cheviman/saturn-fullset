@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.5.0: a play that takes the place of a slot's sound, #1175);
+ *    Modified:     29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
+ *                  29-12-2026 (0.5.0: a play that takes the place of a slot's sound, #1175);
  *                  29-12-2026 (0.4.0: sounds kept as samples, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
  *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
@@ -365,19 +366,14 @@ _voice_free(codec_qoa_pool_voice_t *voice, uint32_t until)
 	voice->sound = NULL;
 }
 
-// _voice_free() for a voice that a stop or a play of the pool's takes the slots from: slots of them, from its first. With
-// all its own among them, its room is held only for the driver to take the key off, which codec_qoa_pool_replace() can
-// wait for. A slot it keeps goes on reading.
+// _voice_free() for a voice whose slots, all of them, the call has queued a key off or a new play for: its room is held
+// only for the driver to take that, which codec_qoa_pool_replace() can wait for.
 static void
-_voice_over(codec_qoa_pool_voice_t *voice, uint32_t slots, uint32_t now)
+_voice_over(codec_qoa_pool_voice_t *voice, uint32_t now)
 {
 	codec_qoa_pool_sound_t * const sound = voice->sound;
 
 	if (sound == NULL) {
-		return;
-	}
-	if (sound->channels > slots) {
-		_voice_free(voice, now + AFTER_MS);
 		return;
 	}
 	if ((int32_t)(now + AFTER_MS - sound->released) > 0) {
@@ -386,7 +382,18 @@ _voice_over(codec_qoa_pool_voice_t *voice, uint32_t slots, uint32_t now)
 	_voice_free(voice, now);
 }
 
-// Frees the voices that ended, and those whose slot was given to a sound that isn't the pool's.
+// A key off that has to be queued: with the queue full, it waits for the driver to take what is there.
+static void
+_key_off(uint32_t slot)
+{
+	while (scsp_sound_stop((uint8_t)slot) == SCSP_SOUND_ERROR_QUEUE_FULL) {
+		scsp_sound_sync();
+	}
+}
+
+// Frees the voices that ended, and those whose slot was given to a sound that isn't the pool's. A sound of two channels
+// that was given one slot only stops on the other too (#1194): its room is given out, and a slot left alone would go on
+// reading it.
 static void
 _voices_look(codec_qoa_pool_t *pool, uint32_t now)
 {
@@ -396,9 +403,16 @@ _voices_look(codec_qoa_pool_t *pool, uint32_t now)
 		if (voice->sound == NULL) {
 			continue;
 		}
-		// One that waits for two slots loses them to a sound given to either.
-		if (voice->takes != __scsp_sound_takes((uint8_t)slot) || (voice->waiting &&
-		    voice->sound->channels == CHANNELS_MAX && voice->second != __scsp_sound_takes((uint8_t)(slot + 1)))) {
+
+		const bool stereo = (voice->sound->channels == CHANNELS_MAX);
+		const bool first = (voice->takes != __scsp_sound_takes((uint8_t)slot));
+		const bool second = stereo && voice->second != __scsp_sound_takes((uint8_t)(slot + 1));
+
+		if (first || second) {
+			// One that waits was never started.
+			if (stereo && !voice->waiting && first != second) {
+				_key_off(first ? slot + 1 : slot);
+			}
 			_voice_free(voice, now + AFTER_MS);
 		} else if (!voice->waiting && !voice->loop && now - voice->since >= AFTER_MS &&
 		    _voice_at(voice, now - AFTER_MS) == voice->sound->samples) {
@@ -786,6 +800,9 @@ _starts(codec_qoa_pool_t *pool, uint32_t now)
 			voice->waiting = false;
 			voice->since = now;
 			voice->takes = __scsp_sound_takes((uint8_t)slot);
+			if (voice->sound->channels == CHANNELS_MAX) {
+				voice->second = __scsp_sound_takes((uint8_t)(slot + 1));
+			}
 			// An update's job may be writing it: what it brings goes over the silence.
 			if (voice->sound->written < voice->sound->samples) {
 				_quiet(pool->address, voice->sound, voice->sound->bad ? voice->sound->samples :
@@ -1402,24 +1419,49 @@ _begin_to(const codec_qoa_pool_t *pool, const codec_qoa_pool_voice_t *voice, uin
 	return (to < voice->sound->samples) ? to : voice->sound->samples;
 }
 
-// Frees the slots a play takes, and gives them its voices.
+// Frees the slots a play takes, and gives them its voices. A sound of two channels that loses one of its slots to the
+// call stops on the other too (#1194).
 static void
 _voices_set(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, const codec_qoa_pool_voice_t *voices,
     const bool *whole, uint32_t count, uint32_t now)
 {
+	bool taken[SCSP_SLOT_COUNT] = { false };
+
+	// All of the call's first: a slot one of its sounds has been queued on isn't keyed off for what another takes.
+	for (uint32_t i = 0; i < count; i++) {
+		for (uint32_t c = 0; c < voices[i].sound->channels; c++) {
+			taken[plays[i].slot + c] = true;
+		}
+	}
+	for (uint32_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
+		codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
+
+		if (voice->sound == NULL) {
+			continue;
+		}
+
+		const bool stereo = (voice->sound->channels == CHANNELS_MAX);
+
+		if (!taken[slot] && !(stereo && taken[slot + 1])) {
+			continue;
+		}
+		// One that waits is never heard: the later play has it.
+		if (voice->waiting) {
+			_voice_free(voice, now);
+			continue;
+		}
+		if (stereo && !taken[slot]) {
+			_key_off(slot);
+		}
+		if (stereo && !taken[slot + 1]) {
+			_key_off(slot + 1);
+		}
+		_voice_over(voice, now);
+	}
 	for (uint32_t i = 0; i < count; i++) {
 		const uint8_t slot = plays[i].slot;
 		codec_qoa_pool_voice_t * const voice = &pool->voices[slot];
 
-		_voice_over(voice, voices[i].sound->channels, now);
-		if (voices[i].sound->channels == CHANNELS_MAX) {
-			_voice_over(&pool->voices[slot + 1], 1, now);
-		}
-		// One that waits for this slot as its second is never heard: the later play has it.
-		if (slot != 0 && pool->voices[slot - 1].sound != NULL && pool->voices[slot - 1].waiting &&
-		    pool->voices[slot - 1].sound->channels == CHANNELS_MAX && pool->voices[slot - 1].group != voices[i].group) {
-			_voice_free(&pool->voices[slot - 1], now);
-		}
 		voices[i].sound->voices++;
 		*voice = voices[i];
 		voice->takes = __scsp_sound_takes(slot);
@@ -1735,7 +1777,7 @@ codec_qoa_pool_stop(codec_qoa_pool_t *pool, uint8_t slot)
 			return CODEC_QOA_POOL_ERROR_SOUND;
 		}
 	}
-	_voice_over(&pool->voices[slot], channels, pool->ms);
+	_voice_over(&pool->voices[slot], pool->ms);
 	return CODEC_QOA_POOL_OK;
 }
 
@@ -1784,6 +1826,17 @@ codec_qoa_pool_replace(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play
 	// With room elsewhere, the play itself takes the slot from what it plays.
 	if (result != CODEC_QOA_POOL_ERROR_NO_ROOM) {
 		return result;
+	}
+	// The slot may be the second one of a sound of two channels, which is the one before's.
+	if (play->slot != 0 && play->slot < SCSP_SLOT_COUNT) {
+		const codec_qoa_pool_voice_t * const before = &pool->voices[play->slot - 1];
+
+		if (before->sound != NULL && before->sound->channels == CHANNELS_MAX) {
+			result = codec_qoa_pool_stop(pool, (uint8_t)(play->slot - 1));
+			if (result != CODEC_QOA_POOL_OK) {
+				return result;
+			}
+		}
 	}
 	result = codec_qoa_pool_stop(pool, play->slot);
 	if (result != CODEC_QOA_POOL_OK) {

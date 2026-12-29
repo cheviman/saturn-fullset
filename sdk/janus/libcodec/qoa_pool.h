@@ -2,9 +2,10 @@
  *    Name:         qoa_pool.h
  *    Description:  Sound effects kept in memory as QOA (#1096): decoded into a pool of sound RAM when they are played, the
  *                  beginning at once and the rest while the slot plays, and played with no decoding while they stay there.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.5.0: a play that takes the place of a slot's sound, codec_qoa_pool_replace(), #1175);
+ *    Modified:     29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
+ *                  29-12-2026 (0.5.0: a play that takes the place of a slot's sound, codec_qoa_pool_replace(), #1175);
  *                  29-12-2026 (0.4.0: sounds kept as samples, copied and not decoded, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
  *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
@@ -116,6 +117,11 @@ extern "C" {
 // what the slot plays, waits in the call for the driver to take the key off and for its release, 6 ms in all after the
 // driver's, and then plays. So the new sound isn't written over the old one while the slot still reads it. It stops and
 // waits only when there is no room without that: with room, it is codec_qoa_pool_play_from().
+//
+// Two channels, two slots (#1194). A sound of two channels is one sound: a play that takes either of its slots stops it
+// on the other too, in the same call, and so does one that waited, which is never heard. A sound that isn't the pool's on
+// either of them (scsp_sound_play() and the rest) does the same at the pool's next call that looks at its slots. A play of
+// two channels on the same two slots takes both, and the pool queues no key off for it.
 //
 // The slot's place is worked out from the time and the pitch: the SCSP tells it for one slot at a time and to 4,096 samples
 // (ST-077-R2 p. 89), and the driver uses that for its streams. So a pitch is changed with codec_qoa_pool_pitch_set().
@@ -486,7 +492,8 @@ void codec_qoa_pool_pitch_get(uint32_t rate, scsp_sound_play_t *play);
 /// @brief Plays a QOA sound from memory.
 ///
 /// @param pool The pool.
-/// @param slot The slot, 0 to 31. A sound of two channels plays on it and on the next one, a channel at each side.
+/// @param slot The slot, 0 to 31. A sound of two channels plays on it and on the next one, a channel at each side; a play
+/// on either of them later stops it on both.
 /// @param file The QOA file, 4-byte aligned: satasset's array; or a codec_qoa_pool_samples_t, size then its sizeof. It
 /// stays where it is, and as it is, while the pool may have it:
 /// codec_qoa_pool_forget() before its memory is used for something else.

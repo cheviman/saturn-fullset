@@ -3,9 +3,10 @@ Name:         qoa_pool.py
 Description:  Sound effects kept as QOA and decoded into a pool of sound RAM (#1096, codec/qoa_pool.h), on the native
               emulator: makes eight sounds, builds sdk/tests/qoa_pool with them from a reference build of the sdk, runs its
               discs with --audio and --sci-out, and holds what comes out against the decoded files, sample by sample.
-Version:      0.5.0
+Version:      0.5.1
 Created:      27-12-2026
-Modified:     29-12-2026 (0.5.0: replace.c's discs, a play in the place of a slot's sound, #1175);
+Modified:     29-12-2026 (0.5.1: two channels that lose a slot, #1194);
+              29-12-2026 (0.5.0: replace.c's discs, a play in the place of a slot's sound, #1175);
               29-12-2026 (0.4.0: samples.c's two discs, sounds kept as samples, #1169);
               29-12-2026 (0.3.0: the pool in 8 bits, held to the decoded samples cut to their high byte, #1160);
               29-12-2026 (0.2.0: from.c's two discs, a play from a sample on and the beginnings left to jobs, #1148);
@@ -38,6 +39,10 @@ to be heard up to its key off, then its release, never louder than what it was r
 one from its first sample: the release was over before the new one began. The control is the sound that has room elsewhere,
 whose play cuts the old one with no silence, which that check has to find; and a stop followed by a play, which the
 program must say was refused.
+
+The same discs then play a looped sound of two channels and take one of its slots (#1194): the other one's side has to
+fall silent there, and stay so while other sounds take the room. And the program counts the commands the driver takes, so
+that no key off is queued that the play didn't need.
 
     py sdk/tests/qoa_pool.py reference [--keep FOLDER] [emulator options]
 """
@@ -77,6 +82,9 @@ RELEASE_OUTPUTS = 256
 RELEASE_LATE = 32
 # How long after the old sound's key off the new one is looked for: 100 ms.
 NEW_WITHIN = 4410
+# replace.c's OLD_FRAMES, the frames of two channels heard before a slot is taken, and the outputs of a frame.
+OLD_FRAMES = 6
+FRAME_OUTPUTS = 735
 # The samples an evicted sound of samples.c copies when it is played again: MONO_SAMPLES.
 EVICTED = 20000
 # The sound RAM of main.c's pool of 72 * 1024 samples, in bytes, at 16 and at 8 bits.
@@ -305,10 +313,27 @@ def release_check(sides, old, new):
 	return f"the new sound {gap} outputs ({gap / 44.1:.1f} ms) after the key off", None
 
 
+def orphan_check(piece, orphan):
+	"""(what was found, problem or None): the side of the slot that wasn't taken is heard for the frames before, and no
+	more, while the other side goes on with what came after."""
+	what = ("left", "right")[orphan]
+	heard = [n for n, v in enumerate(piece[orphan]) if abs(v) > NEAR]
+	if not heard:
+		return f"the {what} side", "not heard at all"
+	length = heard[-1] - heard[0]
+	if not (OLD_FRAMES - 3) * FRAME_OUTPUTS < length < (OLD_FRAMES + 3) * FRAME_OUTPUTS:
+		return f"the {what} side", f"heard for {length} outputs: {OLD_FRAMES} frames of it were due"
+	if not any(abs(v) > NEAR for v in piece[1 - orphan][heard[0] + (OLD_FRAMES + 3) * FRAME_OUTPUTS:]):
+		return "the other side", "nothing is heard after"
+	return f"the {what} side silent after {length} outputs", None
+
+
 def said_replace(disc):
 	return [
 		("init", 0, 0), ("refused", 0, 0), ("old", 0, -3), ("second", 0, 1), ("kept", -3, 1), ("counted", 1, 0),
-		("arguments", -1, 0)
+		("arguments", -1, 0), ("own", 0, 0), ("over_same", 0, 1), ("over_first", 1, 1), ("over_second", 1, 0),
+		# With the beginnings left to jobs, the two channels still wait when the one takes them.
+		("over_waiting", 0 if disc.endswith("_begins") else 1, 0), ("replace_second", 0, 0)
 	]
 
 
@@ -329,10 +354,10 @@ def check_replace(disc, lines, sides, sounds):
 	sides, db = gain_fit(sides, s["fill"])
 	results.append((f"{disc}: a slot at full level, {db:+.3f} dB", None if abs(db) < GAIN_TOLERANCE_DB else "not full"))
 
-	# The four steps replace.c's _heard() plays, each one piece.
+	# The four steps replace.c's _heard() plays and the three of _channels(), each one piece.
 	found = pieces(sides)
-	if len(found) < 4:
-		return results + [(f"{disc}: the steps' sounds", f"{len(found)} heard, not 4 at least")]
+	if len(found) < 7:
+		return results + [(f"{disc}: the steps' sounds", f"{len(found)} heard, not 7 at least")]
 	steps = [
 		("only in the old one's room", s["fill"], s["long"]),
 		("room elsewhere", s["d"], s["b"]),
@@ -349,6 +374,11 @@ def check_replace(disc, lines, sides, sounds):
 				None if problem and "over it" in problem else "the check didn't find the new sound over the release"))
 		else:
 			results.append((f"{disc}, {name}: {what}", problem))
+	channels = (("a sound on the first slot of two channels", 1), ("a sound on their second slot", 0),
+		("the program's own sound on their first slot", 1))
+	for (name, orphan), (start, last) in zip(channels, found[4:]):
+		what, problem = orphan_check([side[max(0, start - 64):last + 64] for side in sides], orphan)
+		results.append((f"{disc}, {name}: {what}", problem))
 	return results
 
 
