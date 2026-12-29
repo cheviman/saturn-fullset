@@ -12,9 +12,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.44.1
+# Version:      0.45.0
 # Created:      17-11-2026
-# Modified:     29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -163,7 +163,8 @@
 #
 #   saturn_add_overlay(<program> <NAME>
 #   	SOURCES <files>...                # C, C++ or assembly; before saturn_add_disc or saturn_add_program (#905)
-#   	[LIBRARIES <names>...]            # Janus's libraries that go in the overlay, its own copy of them (#1155)
+#   	[LIBRARIES <names>...]            # Janus's libraries that go in the overlay, its own copy of them (#1155),
+#   	                                  # and gamemath, of libjanus (#1172)
 #   	[REGION <region>])                # the region it goes in, in a program with more than one (#1119)
 #
 # An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay of
@@ -191,6 +192,13 @@
 # program's. The copy is the archive's machine code, with no LTO, so it isn't what the same calls make in a program. A
 # weak default that a program replaces by defining the name (libcodec's stream buffers) is replaced, for the overlay's
 # copy, in the overlay's sources, not in the resident code.
+# LIBRARIES gamemath (#1172) puts in the overlay its own copy of libjanus's gamemath too (fix16 and its tables, math3d,
+# the colours' and the integers' arithmetic): what the overlay's sources and libraries call of it, where the resident
+# program doesn't need it itself. Where the resident code calls it, or two overlays do, there is one, resident, and
+# every caller uses that one; the program's build prints which of its names moved and which stayed. It moves by
+# archive member: a resident call of one function of a file of gamemath keeps the whole file's names resident for the
+# overlays (the unused ones are still left out). The rest of libjanus stays resident, gamemath being the module with
+# no state: the interrupt vectors and cpu_divu_ovfi_set(), the allocator and the sync are the program's alone.
 # What a library keeps in cache-through data (liblayer2d's draw list on the slave, libmeter) can't be in an overlay, and
 # the link stops.
 #
@@ -1538,10 +1546,15 @@ function(_saturn_program caller name)
 	# their weak names the overlay's own. With LIBRARIES (#1155) a second ld -r takes from their archives what the
 	# sources' object needs, and saturn_overlay_libraries.cmake makes those names the overlay's own; -d places common
 	# symbols, which would otherwise be the program's one, and --unique keeps apart sections of one name from two
-	# members, so --gc-sections drops each by itself. With C or C++ and assembly (#1167) the LTO sections go from each
-	# object before the first ld -r (saturn_overlay_mixed.cmake). One with none of these is made as it always was.
+	# members, so --gc-sections drops each by itself. With gamemath (#1172) libjanus's members of it are one more
+	# archive, and their names weak (saturn_overlay_gamemath.cmake, and after the loop). With C or C++ and assembly
+	# (#1167) the LTO sections go from each object before the first ld -r (saturn_overlay_mixed.cmake). One with none
+	# of these is made as it always was.
 	set(_overlay_outputs "")
 	set(_overlay_commands "")
+	set(_gamemath_overlays "")
+	set(_gamemath_objects "")
+	set(_gamemath_names "")
 	if(_overlays)
 		get_property(SATURN_LD GLOBAL PROPERTY SATURN_LD)
 		find_program(SATURN_SATPACK satpack HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
@@ -1574,6 +1587,12 @@ function(_saturn_program caller name)
 			target_include_directories(${_target} PRIVATE "$<TARGET_PROPERTY:${name},INCLUDE_DIRECTORIES>")
 			# The overlay's own libraries (#1155), with what each brings.
 			get_property(_libraries GLOBAL PROPERTY SATURN_OVERLAY_${name}_${_ovl}_LIBRARIES)
+			# gamemath (#1172) is no archive of its own: the overlay's link takes libjanus's members.
+			set(_gamemath OFF)
+			if("gamemath" IN_LIST _libraries)
+				set(_gamemath ON)
+				list(REMOVE_ITEM _libraries gamemath)
+			endif()
 			_saturn_libraries_order(_libraries _named)
 			set(_archives "")
 			set(_library_targets "")
@@ -1599,8 +1618,13 @@ function(_saturn_program caller name)
 				target_compile_options(${_target} PRIVATE "SHELL:$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>")
 				set(_groups --force-group-allocation)
 				set(_own_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_overlay_cxx.cmake")
+				set(_keep "")
+				if(_gamemath)
+					set(_keep "-DKEEP=${_overlay_dir}/${_ovl}.gamemath.names")
+				endif()
 				set(_own COMMAND "${CMAKE_COMMAND}" "-DOBJECT=${_object}" "-DPROGRAM=${name}" "-DOVERLAY=${_ovl}"
-					"-DNM=${CMAKE_NM}" "-DOBJDUMP=${CMAKE_OBJDUMP}" "-DOBJCOPY=${CMAKE_OBJCOPY}" -P "${_own_script}")
+					"-DNM=${CMAKE_NM}" "-DOBJDUMP=${CMAKE_OBJDUMP}" "-DOBJCOPY=${CMAKE_OBJCOPY}" ${_keep}
+					-P "${_own_script}")
 			endif()
 			# The ld -r of the sources' objects into <_into>. With C or C++ and assembly, each object loses its LTO
 			# sections first (saturn_overlay_mixed.cmake, #1167); any other overlay's command is as it was.
@@ -1619,7 +1643,7 @@ function(_saturn_program caller name)
 			endif()
 			set(_sources_object "${_overlay_dir}/${_ovl}.own.o")
 			set(_into "${_object}")
-			if(_libraries)
+			if(_libraries OR _gamemath)
 				set(_into "${_sources_object}")
 			endif()
 			if(_mixed_script)
@@ -1632,7 +1656,7 @@ function(_saturn_program caller name)
 			set(_link ${_sources_link})
 			set(_localize "")
 			set(_localize_script "")
-			if(_archives)
+			if(_archives OR _gamemath)
 				# The archives' members without their LTO sections, as machine code alone: ld -r of an object without
 				# them and members with them stops on "failed to rename output with object-only section" (binutils 2.44).
 				set(_strip "")
@@ -1643,6 +1667,26 @@ function(_saturn_program caller name)
 						"--remove-section=.gnu.debuglto_*" "${_lib_dir}/lib${_lib}.a" "${_copy}")
 					list(APPEND _stripped "${_copy}")
 				endforeach()
+				set(_weak "")
+				if(_gamemath)
+					set(_copy "${_overlay_dir}/${_ovl}.gamemath.a")
+					set(_names "${_overlay_dir}/${_ovl}.gamemath.names")
+					set(_gamemath_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_overlay_gamemath.cmake")
+					list(APPEND _strip COMMAND "${CMAKE_COMMAND}" -DMODE=copy "-DLIB=${_lib_dir}/libjanus.a" "-DOUT=${_copy}"
+						"-DDIR=${_overlay_dir}/${_ovl}.gamemath" "-DNAMES=${_names}" "-DAR=${CMAKE_AR}" "-DNM=${CMAKE_NM}"
+						"-DOBJCOPY=${CMAKE_OBJCOPY}" "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${_gamemath_script}")
+					list(APPEND _stripped "${_copy}")
+					set(_weak "-DWEAK=${_names}")
+					list(APPEND _archives "${_gamemath_script}" "${_lib_dir}/libjanus.a")
+					if(_asserts AND TARGET janus_asserts_${_asserts})
+						list(APPEND _library_targets janus_asserts_${_asserts})
+					elseif(TARGET janus_stage)
+						list(APPEND _library_targets janus_stage)
+					endif()
+					list(APPEND _gamemath_overlays "${_ovl}")
+					list(APPEND _gamemath_objects "${_object}")
+					list(APPEND _gamemath_names "${_names}")
+				endif()
 				set(_link
 					${_sources_link}
 					COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*" "--remove-section=.gnu.debuglto_*"
@@ -1652,7 +1696,7 @@ function(_saturn_program caller name)
 						--end-group)
 				set(_localize_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_overlay_libraries.cmake")
 				set(_localize COMMAND "${CMAKE_COMMAND}" "-DOBJECT=${_object}" "-DOWN=${_sources_object}"
-					"-DPROGRAM=${name}" "-DOVERLAY=${_ovl}" "-DNM=${CMAKE_NM}" "-DOBJCOPY=${CMAKE_OBJCOPY}"
+					"-DPROGRAM=${name}" "-DOVERLAY=${_ovl}" "-DNM=${CMAKE_NM}" "-DOBJCOPY=${CMAKE_OBJCOPY}" ${_weak}
 					-P "${_localize_script}")
 			endif()
 			add_custom_command(OUTPUT "${_object}"
@@ -1670,7 +1714,10 @@ function(_saturn_program caller name)
 				VERBATIM)
 			add_custom_target(${_target}_object DEPENDS "${_object}")
 			add_dependencies(${name} ${_target}_object)
-			target_link_libraries(${name} PRIVATE "${_object}")
+			# One with gamemath goes after every library on the link's line (below).
+			if(NOT _gamemath)
+				target_link_libraries(${name} PRIVATE "${_object}")
+			endif()
 			set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_object}")
 			# The overlay's file: its section from the link, then satpack overlay writes in what only the finished link
 			# knows (overlay_file.h).
@@ -1681,6 +1728,55 @@ function(_saturn_program caller name)
 				COMMAND "${CMAKE_OBJCOPY}" -O binary -j ".overlay.${_ovl}" "$<TARGET_FILE:${name}>" "${_image}"
 				COMMAND "${SATURN_SATPACK}" overlay "${_image}" "${_note}" "${_file}")
 		endforeach()
+		# The overlays with gamemath (#1172) have weak copies of it, which must give way to the resident code's. So the
+		# resident code takes what it needs of the libraries first, as if they weren't there: their objects go after
+		# every library, at the start of the endfile spec, where ld pulls no member for what a copy already defines.
+		# What they refer to and no copy of theirs defines is asked for before, by ld's -u, and so is what two of them
+		# have, or each would call into the other's: a file of -u written from their objects.
+		if(_gamemath_objects)
+			set(_gamemath_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_overlay_gamemath.cmake")
+			set(_roots "${_overlay_dir}/gamemath.roots")
+			list(JOIN _gamemath_names "," _names_list)
+			add_custom_command(OUTPUT "${_roots}"
+				COMMAND "${CMAKE_COMMAND}" -DMODE=roots "-DROOTS=${_roots}" "-DNAMES=${_names_list}" "-DNM=${CMAKE_NM}"
+					-P "${_gamemath_script}" -- ${_gamemath_objects}
+				DEPENDS ${_gamemath_objects} "${_gamemath_script}"
+				COMMENT "Overlays of ${name}: what gamemath's copies leave to the program"
+				VERBATIM)
+			add_custom_target(${name}_overlay_roots DEPENDS "${_roots}")
+			# The objects are made by their own targets first.
+			foreach(_ovl IN LISTS _gamemath_overlays)
+				add_dependencies(${name}_overlay_roots ${name}_overlay_${_ovl}_object)
+			endforeach()
+			add_dependencies(${name} ${name}_overlay_roots)
+			set(_endfile "")
+			foreach(_object IN LISTS _gamemath_objects)
+				string(REPLACE "\\" "\\\\" _escaped "${_object}")
+				string(REPLACE "%" "\\%" _escaped "${_escaped}")
+				string(REPLACE " " "\\ " _escaped "${_escaped}")
+				string(APPEND _endfile "${_escaped} ")
+			endforeach()
+			set(_tail_specs "${_out}/${name}.overlay-tail.specs")
+			string(CONCAT _content
+				"# Written by saturn.cmake for ${name}: its overlays with gamemath, after the libraries (#1172).\n\n"
+				"%rename endfile saturn_overlay_endfile\n\n*endfile:\n${_endfile}%(saturn_overlay_endfile)\n")
+			set(_old "")
+			if(EXISTS "${_tail_specs}")
+				file(READ "${_tail_specs}" _old)
+			endif()
+			if(NOT _old STREQUAL _content)
+				file(WRITE "${_tail_specs}" "${_content}")
+			endif()
+			# After janus-main.specs, whose endfile it wraps: the program's specs are on its link by now.
+			target_link_options(${name} PRIVATE "-specs=${_tail_specs}" "-Wl,@${_roots}")
+			set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_tail_specs}" "${_roots}")
+			list(JOIN _gamemath_overlays "," _overlay_list)
+			list(JOIN _gamemath_objects "," _object_list)
+			list(APPEND _overlay_commands
+				COMMAND "${CMAKE_COMMAND}" -DMODE=report "-DELF=$<TARGET_FILE:${name}>" "-DOVERLAYS=${_overlay_list}"
+					"-DNAMES=${_names_list}" "-DOBJECTS=${_object_list}" "-DPROGRAM=${name}" "-DNM=${CMAKE_NM}"
+					-P "${_gamemath_script}")
+		endif()
 	endif()
 
 	# b. The binary: the program's sections from the lowest address its linker script gives them; on a disc,

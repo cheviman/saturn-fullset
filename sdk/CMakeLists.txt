@@ -355,6 +355,7 @@ install(FILES
 	cmake/saturn_copy.cmake
 	cmake/saturn_tracks_clean.cmake
 	cmake/saturn_overlay_cxx.cmake
+	cmake/saturn_overlay_gamemath.cmake
 	cmake/saturn_overlay_libraries.cmake
 	cmake/saturn_overlay_mixed.cmake
 	cmake/saturn_text.cmake
