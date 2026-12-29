@@ -9,10 +9,10 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
               (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172). And the slave's cache purged by the load
-              (#1201). And an overlay that includes the headers of its program's assets (#1217). And overlays that define what runs before a load (#1218).
-Version:      0.11.0
+              (#1201). And an overlay that includes the headers of its program's assets (#1217). And overlays that define what runs before a load (#1218), or C++'s operator new or delete (#1219).
+Version:      0.12.0
 Created:      21-12-2026
-Modified:     29-12-2026 (0.11.0: what an overlay can't define, #1218); 29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     29-12-2026 (0.12.0: C++'s operator new and delete, #1219); 29-12-2026 (0.11.0: what an overlay can't define, #1218); 29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -73,6 +73,10 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   watch_progress must not link, the build naming the overlay, the program and the name; so must one of C and assembly
   whose assembly defines user_init, and one with a library. The control is overlay_start_ok, whose overlay has a static
   user_init and calls malloc: it links. With saturn.cmake before #1218 all of them link.
+- overlay_operator_* (#1219): an overlay that defines one of C++'s 20 replaceable operator new and delete, in a program
+  whose resident code uses new, must not link, the build naming the operator. The control is overlay_operator_ok, whose
+  overlay, with a library too, uses them and has a class with its own: it links. With saturn.cmake before #1219 all
+  of them link.
 - overlay_lib (#1155): LIBA and LIBB with LIBRARIES mic3d, and the program with mic3d too. nm must find libmic3d's
   functions once out of the region and once in each overlay, and none of what nothing uses; the .map must have them in
   each overlay's section; on the native each copy must hold its own texture table and the resident code's must stay.
@@ -219,6 +223,29 @@ _WHOLE = "replaces Janus's for the whole program"
 START_FAULTS = (("user_init", "user_init", _EARLY), ("user_early_init", "user_early_init", _EARLY),
 	("main", "main", _EARLY), ("sys_start", "sys_start", _EARLY), ("malloc", "malloc", _WHOLE),
 	("watch_progress", "watch_progress", _WHOLE), ("mixed", "user_init", _EARLY), ("lib", "user_init", _EARLY))
+# The overlays that define one of C++'s replaceable operator new and delete (#1219): the program and the operator as the
+# build says it. The names libjanus defines weak, all 20 (c++-runtime.cxx).
+OPERATOR_FAULTS = (
+	("new", "operator new(std::size_t)"),
+	("new_array", "operator new[](std::size_t)"),
+	("new_nothrow", "operator new(std::size_t, const std::nothrow_t &)"),
+	("new_array_nothrow", "operator new[](std::size_t, const std::nothrow_t &)"),
+	("new_aligned", "operator new(std::size_t, std::align_val_t)"),
+	("new_array_aligned", "operator new[](std::size_t, std::align_val_t)"),
+	("new_aligned_nothrow", "operator new(std::size_t, std::align_val_t, const std::nothrow_t &)"),
+	("new_array_aligned_nothrow", "operator new[](std::size_t, std::align_val_t, const std::nothrow_t &)"),
+	("delete", "operator delete(void *)"),
+	("delete_array", "operator delete[](void *)"),
+	("delete_sized", "operator delete(void *, std::size_t)"),
+	("delete_array_sized", "operator delete[](void *, std::size_t)"),
+	("delete_nothrow", "operator delete(void *, const std::nothrow_t &)"),
+	("delete_array_nothrow", "operator delete[](void *, const std::nothrow_t &)"),
+	("delete_aligned", "operator delete(void *, std::align_val_t)"),
+	("delete_array_aligned", "operator delete[](void *, std::align_val_t)"),
+	("delete_sized_aligned", "operator delete(void *, std::size_t, std::align_val_t)"),
+	("delete_array_sized_aligned", "operator delete[](void *, std::size_t, std::align_val_t)"),
+	("delete_aligned_nothrow", "operator delete(void *, std::align_val_t, const std::nothrow_t &)"),
+	("delete_array_aligned_nothrow", "operator delete[](void *, std::align_val_t, const std::nothrow_t &)"))
 # Those that must not build, and what the build must say.
 CXX_STATIC = "saturn.cmake: an overlay holds sections it can't: constructors or destructors"
 NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its program's OVERLAY_REGION"),
@@ -228,7 +255,10 @@ NO_LINK = (("overlay_too_big_bin", "saturn.cmake: overlay BIG is bigger than its
 	("overlay_cxx_constructor_bin", CXX_STATIC), ("overlay_cxx_destructor_bin", CXX_STATIC),
 	("overlay_cxx_atexit_bin", "the overlay calls atexit()"),
 	*((f"overlay_start_{fault}_bin", f"saturn.cmake: overlay START of overlay_start_{fault}: {name} {why}")
-		for fault, name, why in START_FAULTS))
+		for fault, name, why in START_FAULTS),
+	*((f"overlay_operator_{form}_bin",
+		f"saturn.cmake: overlay START of overlay_operator_{form}: {operator} {_WHOLE}")
+		for form, operator in OPERATOR_FAULTS))
 # SDK discs reach the program near frame 855 (#832); the runs stop at the end of the frame the program's last line went
 # out in (#621), FRAMES is only the cap.
 FRAMES = 1680
@@ -627,7 +657,7 @@ def main():
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
 				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
 				"overlay_regions_disc", "overlay_one_region_disc", "overlay_slave_disc", "overlay_slave_stale_disc",
-				"overlay_cross_regions_bin", "overlay_start_ok_bin", "overlay_lib_disc",
+				"overlay_cross_regions_bin", "overlay_start_ok_bin", "overlay_operator_ok_bin", "overlay_lib_disc",
 				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin", "overlay_mixed_disc", *(f"{n}_disc" for n in MATH_DISCS)]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
@@ -637,6 +667,7 @@ def main():
 		print("PASS overlay_cxx_in_c: an overlay in C++ links in a program in C")
 		print("PASS overlay_cross_regions: an overlay that calls one of another region links")
 		print("PASS overlay_start_ok: an overlay with a static user_init of its own, or that calls malloc, links")
+		print("PASS overlay_operator_ok: an overlay that uses new and delete, with a class's own operators, links")
 
 		# 2. The headers of the program's assets (#1217), which no build above made.
 		ok = check_assets(out, cmake)
