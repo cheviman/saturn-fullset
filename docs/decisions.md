@@ -18130,7 +18130,9 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   ended, so no drawing can be reading it. Calling sooner, once a drawing is past table 2 by COPR, was left out: it
   gains nothing here, the call being for the change that follows. The lights' tables and the texture copies assert there.
 - `//?` Not run on the console: neither the lines nor what the SCU's writes into VRAM cost the drawing they come in the
-  middle of (#1106). The split's code and its discs haven't been built or run yet.
+  middle of (#1106).
+- **The split, measured on chevoz** in the same test: `render_list_send` takes at most 2,682 ticks of the CPU's clock / 8
+  where `render_end` takes 9,099, the drawing starts at line 2 too, and the picture is `render_end`'s.
 
 ### A run of the program's commands at one depth (#1145, 29-12-2026)
 
