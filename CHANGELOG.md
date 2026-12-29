@@ -13,6 +13,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libjanus: how long the VDP1 took with the last list** (`vdp1_sync_time_init()`, `vdp1_sync_time_get()`,
+  `vdp1_sync_time_t`, `<janus/vdp1.h>`, #1178): from the draw start to the sprite draw end interrupt, in counts of
+  `cpu/perf.h`, exact, at least or at most, in every interval and with every `vdp1_sync_change_set()`. A program that
+  only wanted that figure from libmeter no longer links libmeter. One that doesn't call it has not a byte of it.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update
@@ -627,6 +631,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **libmeter with `PERF_METER_OUTPUT_PROGRAM` doesn't link dbgio** (#1178), 30,960 bytes of high work RAM in the program
+  that showed it, when the config given to `perf_meter_init` is a `const` or a local the compiler can read. `perf_meter_init`
+  is now an inline function that chooses at build time; a call builds as before. Its VDP1 time is libjanus's, and reads some
+  120 to 190 cycles lower than before, on the emulator, nearer to the emulator's own.
 - `draw_list_init` returns `bool`: false when the heap has no room, leaving a list of no tables that refuses every add and
   window and writes nothing, with asserts and without them. It no longer stops the program there (`initGame()` still does)
   (#1152).

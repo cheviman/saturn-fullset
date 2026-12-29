@@ -1,10 +1,11 @@
 /**
  *    Name:         janus_vdp_sync.c
  *    Description:  Janus's vdp_sync.c as it is, with the calls the performance meter times renamed (#29): perf_meter.c
- *                  defines them under their own names around these. What the meter reads of its state is at the end.
- *    Version:      0.1.2
+ *                  defines them under their own names around these.
+ *    Version:      0.2.0
  *    Created:      30-11-2026
- *    Modified:     28-12-2026 (0.1.2: vdp1_sync_cmdt_unread_put, #1106)
+ *    Modified:     29-12-2026 (0.2.0: what the meter read of its state is vdp_sync.c's own, #1178);
+ *                  28-12-2026 (0.1.2: vdp1_sync_cmdt_unread_put, #1106)
  *    Author:       Sebastian Toyos
  *
  *    A program with libmeter takes this copy and not libjanus's, as -lmeter comes before -ljanus: every symbol
@@ -34,26 +35,3 @@
 // vdp_sync.c on every platform. Through "../", Linux's GCC kept "libmeter/../libjanus/..." (12 bytes more) where
 // Windows's gave the short one, and the five game2d_meter_* discs differed (round 3's joint run, 01-12-2026).
 #include "vdp_sync.c"
-
-#include "janus_vdp_sync.h"
-
-bool
-__janus_vdp1_list_ready(void)
-{
-	return (_state.vdp1.interval_mode != VDP1_INTERVAL_MODE_AUTO) &&
-	    ((_state.vdp1.flags & (VDP1_FLAG_REQUEST_XFER_LIST | VDP1_FLAG_REQUEST_COMMIT_LIST)) ==
-	    VDP1_FLAG_REQUEST_XFER_LIST);
-}
-
-bool
-__janus_vdp1_list_started(void)
-{
-	return (_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST;
-}
-
-bool
-__janus_vdp1_sprite_end_calls(scu_ic_ihr_t handler)
-{
-	return _vdp1_sprite_end_claimed && (_vdp1_sprite_end_previous == handler) &&
-	    (scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END) == _vdp1_sprite_end_handler);
-}

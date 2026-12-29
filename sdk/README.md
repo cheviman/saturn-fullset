@@ -4192,6 +4192,17 @@ unread put over the list being drawn, which must break them:
 python3 sdk/tests/vdp1_unread_put.py build/sdk/tests/vdp1_unread_put
 ```
 
+How long the VDP1 took with the last list that ended (#1178): `vdp1_sync_time_init()` once, then
+`vdp1_sync_time_get()`, after `vdp1_sync_wait()` or whenever the program likes. The mark says whether the figure is exact,
+at least (a list cut by the change of frame buffers, or with no end) or at most (an end seen late).
+[`tests/vdp1_time`](tests/vdp1_time) draws lists of 12 and 24 polygons in the three kinds of interval and with both kinds of
+change, and an endless one, and reads the figure both with and without libmeter; the script also checks with `nm` what each
+disc links. It builds its own discs:
+
+```
+python3 sdk/tests/vdp1_time.py build/sdk
+```
+
 A list may be put as soon as the one before has ended, at a V-blank-in, and that one's sync ends at the VBLANK-OUT after it.
 `vdp1_sync_render()` in between waits for that VBLANK-OUT (#1131). [`tests/vdp1_window_put`](tests/vdp1_window_put) puts lists
 there in the three kinds of interval and looks for each in its frame buffer:
@@ -4847,7 +4858,7 @@ WRAM-H      190140         858436
   so `sync` is large there and the work isn't.
 - **SLAVE** is its jobs (`cpu/job.h`), or what the program puts between `perf_meter_slave_begin` and
   `perf_meter_slave_end`. With neither it is `?`.
-- **VDP1** goes from the drawing's start to the sprite draw end interrupt. `>` is a drawing cut by the change of
+- **VDP1** goes from the drawing's start to the sprite draw end interrupt, as `vdp1_sync_time_get` gives it (#1178). `>` is a drawing cut by the change of
   frame buffers, or still going (at least this long), `<` an end seen late (at most this long), and `-` a frame with
   no drawing.
 - **The memory** is in bytes. `?` is what the SDK doesn't keep count of (#388).
@@ -4857,7 +4868,11 @@ with NBG3 off. Showing it turns NBG3 on and changes the 16 colours, and hiding i
 planes, sprites, colours and registers are as they were. A program that uses any of them itself draws the text its
 own way (`PERF_METER_OUTPUT_PROGRAM`, `perf_meter_row_get`).
 [`perf_meter.h`](janus/libmeter/perf_meter.h) says exactly what each figure counts and what each call costs. A
-program without libmeter doesn't change by a byte.
+program without libmeter doesn't change by a byte. With `PERF_METER_OUTPUT_PROGRAM` and a config the compiler can read,
+the program doesn't link dbgio either (#1178).
+
+A program that only wants to know how long the VDP1 took with its last list doesn't need libmeter: libjanus's
+`vdp1_sync_time_init` and `vdp1_sync_time_get` give it (`<janus/vdp1.h>`, below).
 
 A frame of more than 999 fields shows them as `>999`, and a frame with `mic3d_init` in it keeps its figures (#415,
 #29, #430). [`tests/meter_limits`](tests/meter_limits) checks both on the native
