@@ -57,6 +57,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **libmic3d: two places in VDP1 VRAM for the frame's list** (`render_two_lists_set()`, #1142). `render_end()` sends the
+  list while the VDP1 draws the one before, and the drawing then starts at the change of buffers with no list to copy:
+  with 1,006 commands and 16 lit faces, on the emulator, at line 2 of the field where with one place it starts after the
+  copy, at line 24. The command region is cut in two halves, so a list holds half of what it held. It takes a variable or a
+  fixed interval. `vdp1_sync_interval_get()` is new with it.
 - **libmic3d: whole meshes to the slave SH-2** (`render_meshes_xform()`, #1125). It draws a list of meshes, and with
   `RENDER_CPUS_SPLIT` the slave takes whole ones while the master does others, for scenes of many small meshes, where splitting
   each one costs the master more than it saves. On 100 meshes of 4 to 35 points the master takes 26 to 31 % less time than

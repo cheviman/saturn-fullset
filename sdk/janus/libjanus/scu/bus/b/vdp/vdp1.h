@@ -202,6 +202,14 @@ extern void vdp1_sync_wait(void);
 /// vdp1_sync_interval_set(-2);
 /// @endcode
 extern void vdp1_sync_interval_set(int8_t interval);
+/// @brief Returns the interval in force, as vdp1_sync_interval_set() takes it.
+/// @return 0 for automatic, the one Janus starts with, negative for a variable cap, positive for a fixed interval.
+///
+/// ### Example
+/// @code{.c}
+/// const bool automatic = (vdp1_sync_interval_get() == 0);
+/// @endcode
+extern int8_t vdp1_sync_interval_get(void);
 /// @brief Sets whether a sync erases the frame buffer before changing it.
 /// @details In the variable mode the erase is the V blank's and reaches only vdp1_sync_erase_rows_get()'s rows: the
 /// list covers the rest (vdp1_sync_erase_cover_set()).

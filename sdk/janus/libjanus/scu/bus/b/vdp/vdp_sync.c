@@ -696,6 +696,20 @@ _vdp1_interval_state_set(uint8_t mode, uint8_t frame_rate)
     }
 }
 
+int8_t
+vdp1_sync_interval_get(void)
+{
+    /* Written by the program's calls only, as vdp1_sync_mode_get()'s */
+    switch (_state.vdp1.interval_mode) {
+    case VDP1_INTERVAL_MODE_FIXED:
+        return (int8_t)_state.vdp1.frame_rate;
+    case VDP1_INTERVAL_MODE_VARIABLE:
+        return (int8_t)(-_state.vdp1.frame_rate - 1);
+    default:
+        return 0;
+    }
+}
+
 void
 vdp1_sync_interval_set(int8_t interval)
 {

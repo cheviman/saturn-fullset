@@ -18084,6 +18084,26 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - **The packager refuses what `image.txt` doesn't list, hidden files too** (#1132): nothing says what such a file is, and it
   could be the player's ROM under another name.
 
+### libmic3d's two lists: half the region each, the call written when the last drawing ends (#1142, 28-12-2026)
+
+- **Why: the copy comes off the VDP1's field.** With one list `render_end` copies it over the one drawn, so it starts
+  after the drawing before, and the VDP1 after the copy.
+- **The second place is half of the command region**, not VRAM the program hands over: the program sizes one region with
+  `vdp1_vram_partitions_set`, the limit and its assert stay one rule, and a list holds 1,022 commands of the default 2048
+  tables.
+- **The call to the list is the clear polygon's table, kept in work RAM** and put at table 2 with `vdp1_sync_cmdt_put`,
+  which waits for the drawing before to end (`vdp1.h`); the list itself goes before it with
+  `vdp1_sync_cmdt_unread_put` (#1106). The put waits for that transfer too, so the pool is free when `render_end`
+  returns. In the variable interval it returns at the change's V blank at the latest.
+- **One set of the lights' tables, written after that wait.** No list is being drawn then, so a second set in VRAM
+  isn't needed, and `light_gst_set` keeps its size. The texture copies of `render_subdivide_auto_set` go there too.
+- **Not in the automatic interval**, which draws the named list again every field, nor in double-density interlace, which
+  takes it: `render_end` stops on an assert.
+- **Measured on chevoz**, `sdk/tests/mic3d_lists`, 1,006 commands and 16 lit faces, the line the drawing starts at: two
+  lists 2, one list after the change 24; the frames held after 30 and 31 are equal dot by dot.
+- `//?` Not run on the console: neither the lines nor what the SCU's writes into VRAM cost the drawing they come in the
+  middle of (#1106).
+
 ### Whole meshes to the slave, not halves of each (#1125, 28-12-2026)
 
 - **Why: a mesh's hand-off is paid by the mesh.** On 100 meshes of 4 to 35 points every threshold tried for splitting made the

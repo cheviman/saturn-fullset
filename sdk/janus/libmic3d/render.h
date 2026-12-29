@@ -278,6 +278,11 @@ typedef struct render {
         vdp1_link_t sort_link;
     };
 
+    /* render_two_lists_set's (#1142), and the half of the region the next
+     * frame's list goes to, 0 or 1 */
+    bool two_lists;
+    uint8_t list_place;
+
     /* render_subdivide_auto_set's (#959), or NULL, and what is asked of it */
     struct subdivide_auto *subdivide_auto;
     const struct subdivide_auto_ops *subdivide_ops;
