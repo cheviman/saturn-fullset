@@ -146,6 +146,51 @@ vdp2_tvmd_display_res_set(vdp2_tvmd_interlace_t interlace, vdp2_tvmd_horz_t hori
     __vdp2_tvmd_clock_set(horizontal, true);
 }
 
+// A shot the gun latched and nobody has taken, kept while this file latches the counters over it (#1199).
+static struct {
+    uint16_t hcnt;
+    uint16_t vcnt;
+    bool kept;
+} _shot;
+
+// Latches the V counter for this file's readers. With EXLTEN at 0 it is vdp2_tvmd_extern_latch() alone.
+//
+// With EXLTEN at 1 (a Stunner) that latch still takes, for EXLTEN is 0 while EXTEN is read, but it writes over the
+// HCNT and VCNT of a shot not yet taken and clears its EXLTFG, and with the display off every look at the V blank is one
+// (#1199). The shot is taken aside first, and vdp2_tvmd_external_latch_get() gives it. Interrupts are masked, so
+// that the V-blank-in handler, which takes shots, finds it whole on one side or the other.
+// IST was the other way to tell the blank with the display off: its bits go when the interrupt is taken, and Janus takes
+// V-blank-in's and V-blank-out's, so a poll would miss them.
+//? What only a console says: a shot that comes in the few cycles from TVSTAT's read to EXLTEN's return is lost, at 0
+//? no signal latches. And whether it latches EXTEN's read with EXLTEN written 0 just before, as the emulator does.
+static void
+_vcount_latch(void)
+{
+    if ((__vdp2_exten & VDP2_EXTEN_EXLTEN) == 0) {
+        vdp2_tvmd_extern_latch();
+
+        return;
+    }
+
+    const uint8_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(15);
+
+    (void)vdp2_tvmd_tvstat_get();
+
+    if ((__vdp2_tvstat_latched & VDP2_TVSTAT_EXLTFG) != 0) {
+        __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
+
+        _shot.hcnt = vdp2_tvmd_hcount_get();
+        _shot.vcnt = vdp2_tvmd_vcount_get();
+        _shot.kept = true;
+    }
+
+    vdp2_tvmd_extern_latch();
+
+    cpu_intc_mask_set(sr_mask);
+}
+
 // Whether the beam is in the V blank. With the display on, TVSTAT's VBLANK says it. With DISP 0 that bit reads 1
 // all the time (ST-058-R2, TVSTAT, p.21), so the V counter says it: latched by a read of EXTEN (p.19), it counts the
 // display's lines from 0 (VCNT, p.24), and the lines from the display's count on (VRESO: 224, 240 or 256, TVMD,
@@ -179,7 +224,7 @@ __vdp2_tvmd_vcount_blank(void)
     // In double-density interlace VCNT holds the line a bit up (vdp2_tvmd_vcount_wait).
     const uint32_t shift = (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE) ? 1 : 0;
 
-    vdp2_tvmd_extern_latch();
+    _vcount_latch();
 
     return ((uint32_t)(vdp2_tvmd_vcount_get() >> shift) >= lines);
 }
@@ -268,21 +313,41 @@ vdp2_tvmd_external_latch_set(bool enable)
     _state_vdp2()->shadow_regs.exten = __vdp2_exten;
 
     vdp2_ioregs->exten = __vdp2_exten;
+
+    /* With the gun gone, its shot isn't the next one's. Enabled again while enabled, as for a second gun, it stays */
+    if (!enable) {
+        _shot.kept = false;
+    }
 }
 
 bool
 vdp2_tvmd_external_latch_get(uint16_t *hcnt, uint16_t *vcnt)
 {
+    /* Masked: a handler that latches between the flag's look and the counters' read would give its own counters */
+    const uint8_t sr_mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(15);
+
     (void)vdp2_tvmd_tvstat_get();
 
-    if ((__vdp2_tvstat_latched & VDP2_TVSTAT_EXLTFG) == 0) {
-        return false;
+    bool latched = true;
+
+    if ((__vdp2_tvstat_latched & VDP2_TVSTAT_EXLTFG) != 0) {
+        /* The counters' own shot, newer than one kept aside */
+        __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
+
+        *hcnt = vdp2_tvmd_hcount_get();
+        *vcnt = vdp2_tvmd_vcount_get();
+    } else if (_shot.kept) {
+        *hcnt = _shot.hcnt;
+        *vcnt = _shot.vcnt;
+    } else {
+        latched = false;
     }
 
-    __vdp2_tvstat_latched &= ~VDP2_TVSTAT_EXLTFG;
+    _shot.kept = false;
 
-    *hcnt = vdp2_tvmd_hcount_get();
-    *vcnt = vdp2_tvmd_vcount_get();
+    cpu_intc_mask_set(sr_mask);
 
-    return true;
+    return latched;
 }
