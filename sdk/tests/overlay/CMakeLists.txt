@@ -7,17 +7,19 @@
 #               C++ shares, an overlay in C++ of a program in C, and three like it whose static objects must stop the
 #               build. And with several regions (#1119): a disc with two in high work RAM and one in low, its control,
 #               and the cross reference within a region and between two. And libraries in the overlays (#1155): a disc
-#               whose two overlays and program each have libmic3d, its control, and two programs for the resident size.
-# Version:      0.5.0
+#               whose two overlays and program each have libmic3d, its control, and two programs for the resident size. And
+#               overlays of C or C++ and assembly (#1167). And libjanus's gamemath in the overlays (#1172): a disc that
+#               draws with it there, its reference, one whose resident code needs it too, and one with two overlays that do.
+# Version:      0.7.0
 # Created:      21-12-2026
-# Modified:     29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
 #   cmake -S sdk/tests/overlay -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 # overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_regions_disc,
-# overlay_one_region_disc, overlay_lib_disc, overlay_lib_shared_disc, overlay_lib_alone_bin, overlay_lib_program_bin, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
+# overlay_one_region_disc, overlay_lib_disc, overlay_lib_shared_disc, overlay_mixed_disc, overlay_math_disc, overlay_math_resident_disc, overlay_math_sine_disc, overlay_math_two_disc, overlay_lib_alone_bin, overlay_lib_program_bin, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
 # that must not build alone.
 
 cmake_minimum_required(VERSION 3.21)
@@ -162,6 +164,47 @@ saturn_add_program(overlay_lib_program
 	SOURCES lib_main.c
 	LIBRARIES mic3d layer2d
 	OVERLAY_REGION LOW 0x20000)
+
+# Overlays of C or C++ and assembly (#1167): MIXA, C; MIXB, C++; MIXL, C with a library of its own.
+saturn_add_overlay(overlay_mixed MIXA SOURCES mix_a.c mix_a_asm.sx)
+saturn_add_overlay(overlay_mixed MIXB SOURCES mix_b.cpp mix_b_asm.sx)
+saturn_add_overlay(overlay_mixed MIXL SOURCES mix_l.c mix_l_asm.sx LIBRARIES layer2d)
+saturn_add_disc(overlay_mixed
+	SOURCES mix_main.c
+	OVERLAY_REGION LOW 0x8000
+	IP_TITLE "SATURN-FULLSET OVERLAY MIXED")
+
+# libjanus's gamemath in the overlays (#1172): overlay_math's STAGE with libmic3d and gamemath of its own, the program
+# with neither; overlay_math_resident, its reference, with libmic3d in the program; overlay_math_sine, where the
+# resident code calls fix16_sin() too; and overlay_math_two, two overlays that each call it.
+foreach(_program IN ITEMS overlay_math overlay_math_resident overlay_math_sine)
+	set(_libraries LIBRARIES mic3d gamemath)
+	set(_program_libraries "")
+	if(_program STREQUAL "overlay_math_resident")
+		set(_libraries "")
+		set(_program_libraries LIBRARIES mic3d)
+	endif()
+	saturn_add_overlay(${_program} STAGE SOURCES math_stage.c ${_libraries})
+	string(TOUPPER "${_program}" _title)
+	string(REPLACE "_" " " _title "${_title}")
+	saturn_add_disc(${_program}
+		SOURCES math_main.c
+		${_program_libraries}
+		OVERLAY_REGION LOW 0x20000
+		IP_TITLE "SATURN-FULLSET ${_title}")
+endforeach()
+# math_main.c's work area is libmic3d's type: the headers, without the library.
+target_compile_options(overlay_math PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/mic3d")
+target_compile_options(overlay_math_sine PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/mic3d")
+target_compile_definitions(overlay_math_sine PRIVATE OVERLAY_TEST_SINE)
+saturn_add_overlay(overlay_math_two MATHA SOURCES math_a.c LIBRARIES gamemath)
+saturn_add_overlay(overlay_math_two MATHB SOURCES math_b.c LIBRARIES gamemath)
+saturn_add_disc(overlay_math_two
+	SOURCES math_main.c
+	OVERLAY_REGION LOW 0x20000
+	IP_TITLE "SATURN-FULLSET OVERLAY MATH TWO")
+target_compile_definitions(overlay_math_two PRIVATE OVERLAY_TEST_TWO)
+target_compile_options(overlay_math_two PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/mic3d")
 
 # A program alone has no IP.BIN to give its stacks (saturn.cmake): saturn_add_disc's defaults.
 foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross overlay_cross_regions

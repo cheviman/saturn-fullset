@@ -2,14 +2,15 @@
 # Description:  Makes what C++ shares between files an overlay's own (#1058): the weak names of an overlay's object
 #               become local to it, and the build stops if one is left, or a COMDAT group. Run by saturn_add_overlay's
 #               build with cmake -P, on an overlay with C++ sources.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      26-12-2026
-# Modified:     26-12-2026
+# Modified:     29-12-2026 (0.2.0: KEEP, #1172); 26-12-2026
 # Author:       Sebastian Toyos
 
 # In:  OBJECT, the overlay's one object, from ld -r --force-group-allocation; OVERLAY and PROGRAM, their names, for the
 #      errors; NM, OBJDUMP and OBJCOPY, the toolchain's; CHECK_ONLY, ON to check OBJECT and change nothing
-#      (tests/overlay.py's control).
+#      (tests/overlay.py's control); KEEP, for an overlay with gamemath (#1172), the file of the names that stay
+#      weak, for the resident code's to take their place in the program's link.
 #
 # C++ puts an inline function, what a template makes, a class's virtual table with no function to say which file has it,
 # an inline variable, and the static variables in any of them, in every file that uses them, each copy a COMDAT group
@@ -53,6 +54,12 @@ function(_weak_names out_var)
 	_tool(_symbols "${NM}" -P -g --defined-only "${OBJECT}")
 	string(REGEX MATCHALL "[^\r\n]+ [WVu] [^\r\n]*" _lines "${_symbols}")
 	list(TRANSFORM _lines REPLACE " [WVu] .*$" "")
+	if(KEEP)
+		file(STRINGS "${KEEP}" _keep)
+		if(_keep AND _lines)
+			list(REMOVE_ITEM _lines ${_keep})
+		endif()
+	endif()
 	set(${out_var} "${_lines}" PARENT_SCOPE)
 endfunction()
 

@@ -2,13 +2,15 @@
 # Description:  Makes a library linked into an overlay the overlay's own (#1155): the global names its object got from
 #               the libraries become local to it. Run by saturn_add_overlay's build with cmake -P, on an overlay with
 #               LIBRARIES.
-# Version:      0.1.0
+# Version:      0.2.0
 # Created:      29-12-2026
-# Modified:     29-12-2026
+# Modified:     29-12-2026 (0.2.0: WEAK, gamemath in an overlay, #1172); 29-12-2026
 # Author:       Sebastian Toyos
 
 # In:  OBJECT, the overlay's one object, from ld -r of OWN and the libraries; OWN, the same ld -r of the overlay's
-#      sources alone; OVERLAY and PROGRAM, their names, for the errors; NM and OBJCOPY, the toolchain's.
+#      sources alone; OVERLAY and PROGRAM, their names, for the errors; NM and OBJCOPY, the toolchain's; WEAK, for an
+#      overlay with gamemath (#1172), the file of the names that become weak and not local: the program's link puts the
+#      resident code's definition of each in their place, where the resident code has one.
 #
 # ld -r takes from each archive the members the overlay's sources need, so OBJECT defines their names beside the
 # sources'. The program may have the same library, and so may another overlay: those names would be defined twice, or
@@ -50,6 +52,21 @@ _defined("${OBJECT}" _all)
 _defined("${OWN}" _own)
 if(_own)
 	list(REMOVE_ITEM _all ${_own})
+endif()
+if(WEAK)
+	file(STRINGS "${WEAK}" _weak)
+	set(_copied "")
+	foreach(_name IN LISTS _weak)
+		if(_name IN_LIST _all)
+			list(APPEND _copied "${_name}")
+		endif()
+	endforeach()
+	if(_copied)
+		list(REMOVE_ITEM _all ${_copied})
+		list(JOIN _copied "\n" _list)
+		file(WRITE "${OBJECT}.weak" "${_list}\n")
+		_tool(_out "${OBJCOPY}" "--weaken-symbols=${OBJECT}.weak" "${OBJECT}")
+	endif()
 endif()
 if(_all)
 	list(JOIN _all "\n" _list)

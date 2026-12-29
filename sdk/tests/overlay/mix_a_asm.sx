@@ -1,0 +1,12 @@
+/*
+ *    Name:         mix_a_asm.sx
+ *    Description:  MIXA's assembly (#1167).
+ *    Version:      0.1.0
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
+ *    Author:       Sebastian Toyos
+ */
+
+#include "mix_asm.h"
+
+	mix_asm mix_a_asm, MIX_TEST_A_TABLE
