@@ -1,25 +1,25 @@
 /**
- *    Name:         over.c
- *    Description:  The test disc of the program's commands over the scene and under it (#1145): render_cmdts_under_insert
- *                  and render_cmdts_over_insert with two faces, one in the last sort list and one in the nearest, with
- *                  no mesh, and in a portal. over.h has the scene and the cases; over.py checks the list and the frame.
+ *    Name:         runs.c
+ *    Description:  The test disc of a run of the program's commands at one depth (#1145): render_cmdts_take and
+ *                  render_cmdts_insert with two faces, one in the last sort list and one in the nearest, with no mesh,
+ *                  and in a portal. runs.h has the scene and the cases; runs.py checks the list and the frame.
  *    Version:      0.1.0
- *    Created:      28-12-2026
- *    Modified:     28-12-2026
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
  */
 
 #include <cpu/perf.h>
 #include <janus.h>
 #include <mic3d.h>
-#include "over.h"
+#include "runs.h"
 
 // The back screen's colour word, the last word of bank B1, as main.c's.
 #define BACK_VRAM	VDP2_VRAM_ADDR(3, 0x1FFFE)
 // libmic3d's polygons are RGB pixels, whose priority is sprite register 0's.
 #define SPRITE_PRIORITY	6
 
-#define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(2, OVER_RECORD_OFFSET - 0x40000))
+#define RECORD		((volatile uint32_t *)VDP2_VRAM_ADDR(2, RUNS_RECORD_OFFSET - 0x40000))
 
 // A polygon of one colour: RGB, end codes off, transparent dots drawn (VDP1 User's Manual ST-013-R3, 6.3).
 #define PLAIN_PMOD	0x00C0
@@ -50,7 +50,7 @@ static workarea_mic3d_t _workarea = {
 	.work = &_work
 };
 
-static sort_list_t _sort_lists[OVER_SORT_LISTS];
+static sort_list_t _sort_lists[RUNS_SORT_LISTS];
 
 static fix16_vec3_t _points[FACE_COUNT][VERTEX_COUNT];
 static polygon_t _polygons[FACE_COUNT];
@@ -58,22 +58,24 @@ static attribute_t _attributes[FACE_COUNT];
 static mesh_t _faces[FACE_COUNT];
 static fix16_mat43_t _world;
 
-// The background's commands, and the HUD's with a user clipping command among them, which the call leaves out.
-static vdp1_cmdt_t _under[OVER_UNDER_COUNT];
-static vdp1_cmdt_t _hud[OVER_HUD_COUNT + 1];
+// Each run's commands.
+static vdp1_cmdt_t _back[RUNS_BACK_COUNT];
+static vdp1_cmdt_t _figure[RUNS_FIGURE_COUNT];
+static vdp1_cmdt_t _hud[RUNS_HUD_COUNT];
 
-#if (MIC3D_OVER_CASE == OVER_CASE_PORTAL)
+#if (MIC3D_RUNS_CASE == RUNS_CASE_PORTAL)
 static fix16_vec3_t _opening[VERTEX_COUNT];
 #endif
 
-#if (MIC3D_OVER_CASE == OVER_CASE_ALONE)
-static vdp1_cmdt_t _cost[OVER_COST_COUNT];
-static vdp1_cmdt_t _copy[OVER_COST_COUNT];
+#if (MIC3D_RUNS_CASE == RUNS_CASE_ALONE)
+static vdp1_cmdt_t _cost[RUNS_COST_COUNT];
 #endif
 
 static void _rect_make(vdp1_cmdt_t *cmdt, const int32_t *row);
 static void _face_make(uint32_t face, int32_t half_x, int32_t half_y, int32_t depth, uint16_t color);
+static void _hud_take(void);
 static void _frame_draw(void);
+static void _frame_end(void);
 
 void
 user_init(void)
@@ -87,7 +89,7 @@ user_init(void)
 void
 main(void)
 {
-	RECORD[OVER_W_DONE] = 0;
+	RECORD[RUNS_W_DONE] = 0;
 
 	vdp1_env_t env;
 	vdp1_env_default_init(&env);
@@ -106,7 +108,7 @@ main(void)
 	render_perspective_set(DEG2ANGLE(90.0f));
 	render_near_level_set(7);
 	render_far_level_set(1);
-	render_sort_depth_set(_sort_lists, OVER_SORT_LISTS);
+	render_sort_depth_set(_sort_lists, RUNS_SORT_LISTS);
 	render_cull_set(RENDER_CULL_ALL);
 
 	const camera_t camera = {
@@ -119,117 +121,139 @@ main(void)
 	camera_moveto(&camera);
 	fix16_mat43_identity(&_world);
 
-	_face_make(0, OVER_FAR_X, OVER_FAR_Y, OVER_FAR_DEPTH, OVER_FAR_COLOR);
-	_face_make(1, OVER_NEAR_X, OVER_NEAR_Y, OVER_NEAR_DEPTH, OVER_NEAR_COLOR);
+	_face_make(0, RUNS_FAR_X, RUNS_FAR_Y, RUNS_FAR_DEPTH, RUNS_FAR_COLOR);
+	_face_make(1, RUNS_NEAR_X, RUNS_NEAR_Y, RUNS_NEAR_DEPTH, RUNS_NEAR_COLOR);
 
-	for (uint32_t i = 0; i < OVER_UNDER_COUNT; i++) {
-		_rect_make(&_under[i], &scene_under[i * OVER_RECT_FIELDS]);
+	for (uint32_t i = 0; i < RUNS_BACK_COUNT; i++) {
+		_rect_make(&_back[i], &scene_back[i * RUNS_RECT_FIELDS]);
 	}
-	for (uint32_t i = 0; i < OVER_HUD_FIRST; i++) {
-		_rect_make(&_hud[i], &scene_hud[i * OVER_RECT_FIELDS]);
+	for (uint32_t i = 0; i < RUNS_FIGURE_COUNT; i++) {
+		_rect_make(&_figure[i], &scene_figure[i * RUNS_RECT_FIELDS]);
 	}
-	_hud[OVER_HUD_FIRST].cmd_ctrl = VDP1_CMDT_USER_CLIP_COORD;
-	for (uint32_t i = OVER_HUD_FIRST; i < OVER_HUD_COUNT; i++) {
-		_rect_make(&_hud[i + 1], &scene_hud[i * OVER_RECT_FIELDS]);
+	for (uint32_t i = 0; i < RUNS_HUD_COUNT; i++) {
+		_rect_make(&_hud[i], &scene_hud[i * RUNS_RECT_FIELDS]);
 	}
 
-#if (MIC3D_OVER_CASE == OVER_CASE_PORTAL)
-	// At 0.75 units, past the near plane and before the near face: OVER_PORTAL_X dots are x * 0.75 / 160 units.
+#if (MIC3D_RUNS_CASE == RUNS_CASE_PORTAL)
+	// At 0.75 units, past the near plane and before the near face: RUNS_PORTAL_X dots are x * 0.75 / 160 units.
 	for (uint32_t i = 0; i < VERTEX_COUNT; i++) {
-		_opening[i].x = (((i == 0) || (i == 3)) ? -OVER_PORTAL_X : OVER_PORTAL_X) *
-		    (FIX16(0.75f) / OVER_VIEW_DISTANCE);
-		_opening[i].y = ((i < 2) ? -OVER_PORTAL_Y : OVER_PORTAL_Y) * (FIX16(0.75f) / OVER_VIEW_DISTANCE);
+		_opening[i].x = (((i == 0) || (i == 3)) ? -RUNS_PORTAL_X : RUNS_PORTAL_X) *
+		    (FIX16(0.75f) / RUNS_VIEW_DISTANCE);
+		_opening[i].y = ((i < 2) ? -RUNS_PORTAL_Y : RUNS_PORTAL_Y) * (FIX16(0.75f) / RUNS_VIEW_DISTANCE);
 		_opening[i].z = -FIX16(0.75f);
 	}
 #endif
 
-#if (MIC3D_OVER_CASE == OVER_CASE_ALONE)
-	for (uint32_t i = 0; i < OVER_COST_COUNT; i++) {
-		_rect_make(&_cost[i], &scene_under[0]);
+#if (MIC3D_RUNS_CASE == RUNS_CASE_ALONE)
+	for (uint32_t i = 0; i < RUNS_COST_COUNT; i++) {
+		_rect_make(&_cost[i], &scene_back[0]);
 	}
 
 	cpu_perf_t perf;
 
-	// The first frame's command works out the limit; the ticks are of the frame after it
-	render_cmdts_over_insert(_cost, 1);
-	render_end();
-	vdp1_sync_render();
-	vdp1_sync();
-	vdp1_sync_wait();
+	// A frame before, so that no timed one is the first
+	render_cmdts_insert(_cost, 1, -fix16_int32_from(RUNS_FIGURE_DEPTH));
+	_frame_end();
 
 	cpu_perf_clear(&perf);
 	cpu_perf_start(&perf);
-	render_cmdts_over_insert(_cost, OVER_COST_COUNT);
-	cpu_perf_stop(&perf);
-	RECORD[OVER_W_INSERT_TICKS] = cpu_perf_ticks_get(&perf);
-	render_end();
-	vdp1_sync_render();
-	vdp1_sync();
-	vdp1_sync_wait();
-
-	cpu_perf_clear(&perf);
-	cpu_perf_start(&perf);
-	for (uint32_t i = 0; i < OVER_COST_COUNT; i++) {
-		_copy[i] = _cost[i];
-		// Or the copy, never read, is left out
-		__asm__ __volatile__ ("" : : "r" (&_copy[i]) : "memory");
+	for (uint32_t i = 0; i < RUNS_COST_COUNT; i++) {
+		render_cmdt_nocheck_insert(&_cost[i], -fix16_int32_from(RUNS_FIGURE_DEPTH));
 	}
 	cpu_perf_stop(&perf);
-	RECORD[OVER_W_COPY_TICKS] = cpu_perf_ticks_get(&perf);
+	RECORD[RUNS_W_SINGLE_TICKS] = cpu_perf_ticks_get(&perf);
+	_frame_end();
+
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+	render_cmdts_insert(_cost, RUNS_COST_COUNT, -fix16_int32_from(RUNS_FIGURE_DEPTH));
+	cpu_perf_stop(&perf);
+	RECORD[RUNS_W_INSERT_TICKS] = cpu_perf_ticks_get(&perf);
+	_frame_end();
+
+	cpu_perf_clear(&perf);
+	cpu_perf_start(&perf);
+	vdp1_cmdt_t * const taken = render_cmdts_take(RUNS_COST_COUNT, -fix16_int32_from(RUNS_FIGURE_DEPTH));
+	for (uint32_t i = 0; i < RUNS_COST_COUNT; i++) {
+		taken[i] = _cost[i];
+	}
+	cpu_perf_stop(&perf);
+	RECORD[RUNS_W_TAKE_TICKS] = cpu_perf_ticks_get(&perf);
+	_frame_end();
 #endif
 
 	while (true) {
 		_frame_draw();
+	}
+}
 
-		vdp1_sync_render();
-		vdp1_sync();
-		vdp1_sync_wait();
+static void
+_frame_end(void)
+{
+	render_end();
+
+	vdp1_sync_render();
+	vdp1_sync();
+	vdp1_sync_wait();
+}
+
+// The HUD written into tables of libmic3d's. Each is written with END and every jump bit set and a link to nowhere,
+// which render_end must write over.
+static void
+_hud_take(void)
+{
+	vdp1_cmdt_t * const cmdts = render_cmdts_take(RUNS_HUD_COUNT, -fix16_int32_from(RUNS_NEAR_DEPTH));
+
+	for (uint32_t i = 0; i < RUNS_HUD_COUNT; i++) {
+		cmdts[i] = _hud[i];
+		cmdts[i].cmd_ctrl |= 0xF000;
+		cmdts[i].cmd_link = 0xFFFF;
 	}
 }
 
 static void
 _frame_draw(void)
 {
-#if (MIC3D_OVER_CASE == OVER_CASE_CALLS)
-	render_cmdts_over_insert(_hud, OVER_HUD_FIRST + 1);
-	render_cmdts_over_insert(&_hud[OVER_HUD_FIRST + 1], OVER_HUD_COUNT - OVER_HUD_FIRST);
+	const fix16_t figure_z = -fix16_int32_from(RUNS_FIGURE_DEPTH);
+	const fix16_t back_z = -fix16_int32_from(RUNS_FAR_DEPTH);
+
+#if (MIC3D_RUNS_CASE == RUNS_CASE_ORDER)
+	_hud_take();
 	render_mesh_xform(&_faces[0], &_world);
 	render_mesh_xform(&_faces[1], &_world);
-	render_cmdts_under_insert(&_under[0], 1);
-	render_cmdts_under_insert(&_under[1], 1);
-#elif (MIC3D_OVER_CASE == OVER_CASE_CONTROL)
+	render_cmdts_insert(_figure, RUNS_FIGURE_COUNT, figure_z);
+	render_cmdts_insert(_back, RUNS_BACK_COUNT, back_z);
+#elif (MIC3D_RUNS_CASE == RUNS_CASE_CONTROL)
+	render_cmdts_insert(_back, RUNS_BACK_COUNT, back_z);
 	render_mesh_xform(&_faces[0], &_world);
 	render_mesh_xform(&_faces[1], &_world);
-	// Within a list the last inserted is drawn first, so the HUD's last goes in first and its own order is the calls':
-	// only the faces differ
-	for (int32_t i = OVER_HUD_COUNT; i >= 0; i--) {
-		render_cmdt_nocheck_insert(&_hud[i], -fix16_int32_from(OVER_NEAR_DEPTH));
-	}
-	render_cmdts_under_insert(_under, OVER_UNDER_COUNT);
-#elif (MIC3D_OVER_CASE == OVER_CASE_ALONE)
-	render_cmdts_over_insert(_hud, OVER_HUD_COUNT + 1);
-	render_cmdts_under_insert(_under, OVER_UNDER_COUNT);
+	render_cmdts_insert(_figure, RUNS_FIGURE_COUNT, figure_z);
+	_hud_take();
+#elif (MIC3D_RUNS_CASE == RUNS_CASE_ALONE)
+	_hud_take();
+	render_cmdts_insert(_figure, RUNS_FIGURE_COUNT, figure_z);
+	render_cmdts_insert(_back, RUNS_BACK_COUNT, back_z);
 #else
 	if (render_portal_enter(_opening)) {
-		render_cmdts_over_insert(_hud, OVER_HUD_FIRST + 1);
+		_hud_take();
 		render_mesh_xform(&_faces[0], &_world);
-		render_cmdts_under_insert(_under, OVER_UNDER_COUNT);
 		render_mesh_xform(&_faces[1], &_world);
-		render_cmdts_over_insert(&_hud[OVER_HUD_FIRST + 1], OVER_HUD_COUNT - OVER_HUD_FIRST);
+		render_cmdts_insert(_figure, RUNS_FIGURE_COUNT, figure_z);
+		render_cmdts_insert(_back, RUNS_BACK_COUNT, back_z);
 	}
 	render_portal_leave();
 #endif
 
 	uint32_t lists = 0;
-	for (uint32_t i = 0; i < OVER_SORT_LISTS; i++) {
+	for (uint32_t i = 0; i < RUNS_SORT_LISTS; i++) {
 		lists |= (_sort_lists[i].head != 0) << i;
 	}
-	RECORD[OVER_W_LISTS] = lists;
+	RECORD[RUNS_W_LISTS] = lists;
 
-	render_end();
+	_frame_end();
 
-	RECORD[OVER_W_COMMANDS] = render_cmdt_count_get();
-	RECORD[OVER_W_DONE] = OVER_DONE;
+	RECORD[RUNS_W_COMMANDS] = render_cmdt_count_get();
+	RECORD[RUNS_W_DONE] = RUNS_DONE;
 }
 
 // A polygon of row's colour over the dots from its left and top to its right and bottom, both drawn.
@@ -250,8 +274,8 @@ _rect_make(vdp1_cmdt_t *cmdt, const int32_t *row)
 static void
 _face_make(uint32_t face, int32_t half_x, int32_t half_y, int32_t depth, uint16_t color)
 {
-	const fix16_t x = (fix16_int32_from(half_x * depth)) / OVER_VIEW_DISTANCE;
-	const fix16_t y = (fix16_int32_from(half_y * depth)) / OVER_VIEW_DISTANCE;
+	const fix16_t x = (fix16_int32_from(half_x * depth)) / RUNS_VIEW_DISTANCE;
+	const fix16_t y = (fix16_int32_from(half_y * depth)) / RUNS_VIEW_DISTANCE;
 
 	for (uint32_t k = 0; k < VERTEX_COUNT; k++) {
 		_points[face][k].x = ((k == 0) || (k == 3)) ? -x : x;

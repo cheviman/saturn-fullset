@@ -1494,17 +1494,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/portal.py build/sdk/tests/mic3d/mic3d_portal.cue
    ```
 
-   `render_cmdts_over_insert()` and `render_cmdts_under_insert()` (#1145) put an array of the program's own commands over
-   the whole scene, or under it, whatever the faces' depth. `mic3d_over0` to `3` draw a background and a HUD with a face in
-   the farthest sort list and one in the nearest: the calls in any order among the meshes, the control (the HUD by
-   `render_cmdt_nocheck_insert` at the near depth, which the near face covers), no mesh at all, with what a command costs,
-   and the calls inside a portal, whose window cuts the faces and not them:
+   A run of the program's commands goes at one depth, drawn in its order (#1145): `render_cmdts_take()` gives the tables
+   to write and `render_cmdts_insert()` copies an array. Within a sort list what is inserted later is drawn first.
+   `mic3d_runs0` to `3` draw a background, a figure and a HUD as runs with a face in the farthest sort list and one in the
+   nearest: the right order, the control (the runs given in the other order), no mesh at all, with what a command costs
+   each way, and in a portal:
 
    ```
-   py sdk/tests/mic3d/over.py build/sdk/tests/mic3d/mic3d_over0.cue --case 0
-   py sdk/tests/mic3d/over.py build/sdk/tests/mic3d/mic3d_over1.cue --case 1
-   py sdk/tests/mic3d/over.py build/sdk/tests/mic3d/mic3d_over2.cue --case 2
-   py sdk/tests/mic3d/over.py build/sdk/tests/mic3d/mic3d_over3.cue --case 3
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs0.cue --case 0
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs1.cue --case 1
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs2.cue --case 2
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs3.cue --case 3
    ```
 
    A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many

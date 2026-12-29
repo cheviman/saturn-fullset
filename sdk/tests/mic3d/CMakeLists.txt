@@ -33,11 +33,11 @@
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
 #               model: textures of 16 and 256 colours, fewer commands, its light, lamps that change, its levels of detail and
 #               its frames (#1047); and
-#               the point discs (#958) light meshes with libmic3d's point lights. The over discs (#1145) draw over.h's
-#               commands over the scene and under it, and their control gives the HUD by a depth.
+#               the point discs (#958) light meshes with libmic3d's point lights. The runs discs (#1145) draw runs.h's
+#               runs of commands at one depth, and their control gives them in the other order.
 # Version:      0.30.0
 # Created:      21-11-2026
-# Modified:     28-12-2026 (0.30.0: mic3d_over, the program's commands over the scene and under it, #1145),
+# Modified:     29-12-2026 (0.30.0: mic3d_runs, runs of the program's commands at one depth, #1145),
 #               26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
 #               24-12-2026 (0.28.0: the point lights, #958),
 #               24-12-2026 (0.27.0: a portal's faces, mic3d_portal, #1016),
@@ -586,15 +586,15 @@ saturn_add_disc(mic3d_portal
 	IP_TITLE "SATURN-FULLSET MIC3D PORTAL"
 )
 
-# The program's commands over the scene and under it (#1145): over.c's cases, over.h's OVER_CASE_, the second the
-# control, whose picture over.py must find different.
+# A run of the program's commands at one depth (#1145): runs.c's cases, runs.h's RUNS_CASE_, the second the control,
+# whose picture runs.py must find different.
 foreach(_case RANGE 3)
-	saturn_add_disc(mic3d_over${_case}
-		SOURCES over.c
+	saturn_add_disc(mic3d_runs${_case}
+		SOURCES runs.c
 		LIBRARIES mic3d
-		IP_TITLE "SATURN-FULLSET MIC3D OVER"
+		IP_TITLE "SATURN-FULLSET MIC3D RUNS"
 	)
-	target_compile_definitions(mic3d_over${_case} PRIVATE MIC3D_OVER_CASE=${_case})
+	target_compile_definitions(mic3d_runs${_case} PRIVATE MIC3D_RUNS_CASE=${_case})
 endforeach()
 
 # satasset's 3D textures in 16 and 256 colours (#704): texture_colors.c draws texture_colors.obj (texture_colors.py --make

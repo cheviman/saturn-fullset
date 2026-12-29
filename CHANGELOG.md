@@ -30,12 +30,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **Which dots of a screen the VDP2 blends** (`vdp2_scrn_sf_cc_mode_set()`, `vdp2/scrn_funcs.h`, #1139): every dot, some
   characters', some colour codes' or those of the colours with their most significant bit at 1, the special colour calculation
   modes of SFCCMD. What the manual forbids (a mode by dot on a screen in RGB) stops with an assert.
-- **libmic3d: a program's commands over the whole scene, or under it** (`render_cmdts_over_insert()` and
-  `render_cmdts_under_insert()`, #1145): an array of the program's own VDP1 commands, drawn in its order after every face
-  of the frame (a HUD) or before the first (a background), whatever the faces' depth and with no portal's window cutting
-  them. No depth could say "over everything": in the nearest sort list a command inserted after the meshes is under their
-  faces. They count in the frame's commands and against the same limit, and a frame with them and no mesh is drawn. A
-  command costs 89 cycles of the master against 55 for a plain copy of its table, on the emulator.
+- **libmic3d: a run of a program's commands at one depth** (`render_cmdts_take()` and `render_cmdts_insert()`, #1145).
+  `render_cmdts_take()` gives the program that many tables of the frame's pool to write, drawn from the first to the last
+  in that depth's sort list, and `render_cmdts_insert()` copies them from an array: a figure of many polygons, or a HUD,
+  with one depth worked out and no inserting from the last one to the first. Within a sort list what is inserted later is
+  drawn first, so a HUD is a run at the near depth given before the meshes and a background one at the farthest depth
+  given after them.
 - **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
   with the data shared, so three cars run the same engine loop at three pitches. The driver copies a long sample into its ring
   some five times faster (#1136): on the native three such streams arrive in time at 88.2 kHz each, and not at 176.4. The
