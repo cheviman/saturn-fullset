@@ -268,6 +268,7 @@ static void _vdp1_init(void);
 static void _two_lists_check(void);
 static uint32_t _two_lists_index_get(void);
 static void _textures_frame_end(void);
+static void _render_end(bool send_only);
 
 static inline void _points_job_mesh_fill(points_job_t *job, uint32_t modes,
     uint32_t first, uint32_t count);
@@ -475,6 +476,8 @@ __render_init(void)
     render->render_flags = RENDER_FLAGS_NONE;
     render->two_lists = false;
     render->list_place = 0;
+    render->list_pending = false;
+    render->pool_sending = false;
     render->cpus = RENDER_CPUS_MASTER;
 
     __cull_init();
@@ -971,6 +974,8 @@ render_two_lists_set(bool two_lists)
         return;
     }
 
+    assert(!render->list_pending);
+
     /* The list being drawn is where the other arrangement writes its first */
     vdp1_sync_wait();
 
@@ -981,6 +986,74 @@ render_two_lists_set(bool two_lists)
 void
 render_end(void)
 {
+    _render_end(false);
+}
+
+/* #1142. render_end up to the list's transfer, with no wait for a drawing:
+ * render_list_call does the rest */
+void
+render_list_send(void)
+{
+    render_t * const render = __state.render;
+
+    assert(render->two_lists);
+
+    /* The list sent before isn't called yet: the half this one goes to is the
+     * one the VDP1 may be drawing, and the call's copy is that list's */
+    while (render->list_pending) {
+    }
+
+    _render_end(true);
+}
+
+/* #1142. The command that calls the list last sent, written by this CPU, so
+ * that it can go from the VBLANK-OUT handler. The VDP1 reads table 2 once in
+ * each drawing, from command 0 on (ST-013-R3), so it is written only when no
+ * drawing is in progress: the list before has been shown */
+void
+render_list_call(void)
+{
+    render_t * const render = __state.render;
+
+    assert(render->two_lists);
+
+    if (!render->list_pending || vdp1_sync_busy()) {
+        return;
+    }
+
+    volatile uint16_t * const table =
+        (volatile uint16_t *)VDP1_CMD_TABLE(ORDER_SUBR_INDEX, 0);
+    const uint16_t * const words = (const uint16_t *)&_jump_cmdt;
+
+    for (uint32_t i = 0; i < (sizeof(vdp1_cmdt_t) / sizeof(uint16_t)); i++) {
+        table[i] = words[i];
+    }
+
+    vdp1_sync_mode_set(render->list_mode);
+
+    /* A list for vdp1_sync_render to start: the one sent is in VRAM */
+    vdp1_sync_force_put();
+
+    render->list_pending = false;
+}
+
+/* The pool is the list's until its transfer ends (#1142): whatever writes it
+ * first after a render_list_send waits here */
+void
+__render_list_pool_wait(void)
+{
+    render_t * const render = __state.render;
+
+    if (render->pool_sending) {
+        vdp1_sync_put_wait();
+
+        render->pool_sending = false;
+    }
+}
+
+static void
+_render_end(bool send_only)
+{
     render_t * const render = __state.render;
 
     _display_check();
@@ -989,6 +1062,14 @@ render_end(void)
 
     if (two_lists) {
         _two_lists_check();
+
+        /* A list sent and not called would be lost */
+        assert(!render->list_pending);
+
+        /* What a split frame has no place for: the lights' tables and the
+         * textures' copies are written into VRAM both lists read */
+        assert(!send_only || ((__state.light->gst_count == 0) &&
+            (render->subdivide_auto == NULL)));
 
         /* A frame never rendered can still have the copy on its way */
         vdp1_sync_put_wait();
@@ -1032,7 +1113,13 @@ render_end(void)
             ? VDP1_CMDT_LINK_TYPE_JUMP_NEXT
             : VDP1_CMDT_LINK_TYPE_SKIP_NEXT);
 
-        if (two_lists) {
+        if (send_only) {
+            render->list_mode = vdp1_sync_mode_get();
+
+            __asm__ volatile ("" : : : "memory");
+
+            render->list_pending = true;
+        } else if (two_lists) {
             /* A list to render, and the call of the last one out of VRAM */
             vdp1_sync_cmdt_put(subr_cmdt, 1, ORDER_SUBR_INDEX);
 
@@ -1103,16 +1190,28 @@ render_end(void)
          * textures' copies, which both lists would share, are written then */
         vdp1_sync_cmdt_unread_put(render->cmdts_pool, cmdt_count,
             render->sort_link);
-        vdp1_sync_cmdt_put(subr_cmdt, 1, ORDER_SUBR_INDEX);
-
-        if (vdp1_sync_mode_get() != sync_mode) {
-            vdp1_sync_wait();
-            vdp1_sync_mode_set(sync_mode);
-        }
-
-        _textures_frame_end();
 
         render->list_place ^= 1;
+
+        if (send_only) {
+            render->pool_sending = true;
+            render->list_mode = sync_mode;
+
+            /* The call's copy is written before render_list_call, in an
+             * interrupt, sees it pending */
+            __asm__ volatile ("" : : : "memory");
+
+            render->list_pending = true;
+        } else {
+            vdp1_sync_cmdt_put(subr_cmdt, 1, ORDER_SUBR_INDEX);
+
+            if (vdp1_sync_mode_get() != sync_mode) {
+                vdp1_sync_wait();
+                vdp1_sync_mode_set(sync_mode);
+            }
+
+            _textures_frame_end();
+        }
     } else {
         vdp1_sync_cmdt_put(render->cmdts_pool, cmdt_count, render->sort_link);
     }
@@ -4613,6 +4712,9 @@ static void
 _cmdts_end_update(void)
 {
     render_t * const render = __state.render;
+
+    /* The frame's first command, or one past the last that fits */
+    __render_list_pool_wait();
 
     render->cmdts_end = &render->cmdts_pool[_cmdts_limit_get()];
 

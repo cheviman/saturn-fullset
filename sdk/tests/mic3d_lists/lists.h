@@ -21,6 +21,10 @@
 #define ML_DISC_LONG		2
 #define ML_DISC_AUTO		3
 #define ML_DISC_DOUBLE		4
+// ML_DISC_SPLIT	two lists, render_list_send() and render_list_call() in the VBLANK-OUT, unlit.
+// ML_DISC_UNLIT	ML_DISC_TWO unlit: what ML_DISC_SPLIT's pictures and time are compared with.
+#define ML_DISC_SPLIT		5
+#define ML_DISC_UNLIT		6
 
 // The screen, libmic3d's origin its centre
 #define ML_SCREEN_WIDTH		320
@@ -57,6 +61,8 @@
 #define ML_W_FIELDS		6	// V-blank-ins from frame ML_SKIP's start to the last's
 #define ML_W_CALLED_DRAWING	7	// render_end() calls with the list before still being drawn
 #define ML_W_RETURNED_IDLE	8	// render_end() returns with no list being drawn
-#define ML_W_DONE		9
+#define ML_W_SEND_MAX		9	// the FRT's ticks (phi/8) in render_end() or render_list_send(), the longest
+#define ML_W_SEND_SUM		10
+#define ML_W_DONE		11
 
 #endif /* !LISTS_H */

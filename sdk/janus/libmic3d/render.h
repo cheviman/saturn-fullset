@@ -283,6 +283,13 @@ typedef struct render {
     bool two_lists;
     uint8_t list_place;
 
+    /* A list sent with render_list_send and not called yet, which
+     * render_list_call, in an interrupt maybe, clears; the change's mode for
+     * it; and the pool's transfer not waited for yet */
+    volatile bool list_pending;
+    vdp_sync_mode_t list_mode;
+    bool pool_sending;
+
     /* render_subdivide_auto_set's (#959), or NULL, and what is asked of it */
     struct subdivide_auto *subdivide_auto;
     const struct subdivide_auto_ops *subdivide_ops;
@@ -309,6 +316,9 @@ int32_t __render_depth_normalize(fix16_t z);
  * that draws */
 void __render_display_check(void);
 /* How many commands the frame has */
+/* Waits for render_list_send's transfer of the pool (#1142): called before
+ * anything writes the pool */
+void __render_list_pool_wait(void);
 uint32_t __render_cmdts_count_get(void);
 /* The screen point of one in view space (cull.h's __cull_view_place), in front
  * of the eye: the one a mesh's point there gets. With the DIVU */
