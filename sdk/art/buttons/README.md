@@ -11,13 +11,13 @@ Outline, `outline`:
 
 ![The sheet in the outline style](outline_32.png)
 
-Eleven across, in this order, which is `button_art_t`'s:
+Seventeen across, in this order, which is `button_art_t`'s:
 
-1. A, B, C, X, Y, Z, START, and the cross's up, right, down and left as buttons.
-2. L and R, the 3D Control Pad's L and R, and the cross: with nothing pressed, up, right, down, left, left and right, up and
-   down.
-3. The 3D Control Pad's stick: let go, up, right, down and left. The mouse: with nothing pressed, its left, middle and right
-   buttons, and moved. The whole pad.
+1. A, B, C, X, Y, Z, START, and the cross's up, right, down and left as buttons. L and R, the 3D Control Pad's L and R, and the
+   cross: with nothing pressed, and up.
+2. The cross: right, down, left, left and right, up and down. The 3D Control Pad's stick: let go, up, right, down and left. The
+   mouse: with nothing pressed, its left, middle and right buttons, and moved. The two controllers: the pad, and the 3D
+   Control Pad.
 
 The pad for a page of controls is `pad.png`, 280x184, and `pad_keys.png` and `pad_shoulders.png` have each of its buttons
 lit:
@@ -45,10 +45,10 @@ drawText("JUMP", 120, 184, COLOR_WHITE);
 
 - `STYLES`: `fill`, `outline` or the two. Each is `button_art_<style>`, a `sprite4` sheet with a frame a picture, and
   `button_art_<style>_start`, START twice as wide: at 16 dots its word is hard to read in the width of the others.
-- `SIZE`: 16, 24 or 32 dots. At 16 a style takes 4,224 bytes of VDP1 VRAM, and its wide START 256 more.
+- `SIZE`: 16, 24 or 32 dots. At 16 a style takes 4,352 bytes of VDP1 VRAM, and its wide START 256 more.
 - `PAD`: `button_art_pad`, `button_art_pad_keys` and `button_art_pad_shoulders`, 33,184 bytes of VDP1 VRAM.
 - `button_art.h`: each picture's number, the bits of `input.h` that it shows (`button_art_inputs`), where each lit piece goes
-  on the pad (`button_art_pieces`), and `button_art_colors_set()`, which writes a sheet's palette in another colour.
+  on the pad (`button_art_pieces`), the picture of the controller that is plugged in (`button_art_device_get()`), and `button_art_colors_set()`, which writes a sheet's palette in another colour.
 
 [The `buttons` sample](../../samples/buttons/README.md) uses all of it.
 
@@ -68,7 +68,8 @@ What isn't white in a picture is ink, not clear, so it reads over any background
 
 They come from [Kenney](https://www.kenney.nl)'s Input Prompts 1.5A, CC0 ([`kenney/License.txt`](kenney/License.txt)), which
 has no Saturn: the round buttons, START and the shoulders are its Xbox set's, with C, Z, L and R from its keyboard's; the
-arrows, the cross and the stick, its Steam Controller's; the mouse, its own. The pad is drawn by the script.
+arrows, the cross and the stick, its Steam Controller's; the mouse, its own. The pad and the 3D Control Pad
+are drawn by the script.
 
 ```
 py sdk/art/buttons/make_buttons.py                          # writes them again

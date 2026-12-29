@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.12.0
+Version:      0.12.1
 Created:      13-12-2026
-Modified:     29-12-2026 (0.12.0: the lid, #1205, the watch, #1203, malloc's rule, #1202, and notice_halt, #1204);
+Modified:     29-12-2026 (0.12.1: the buttons' art has two files more, #1216);
+              29-12-2026 (0.12.0: the lid, #1205, the watch, #1203, malloc's rule, #1202, and notice_halt, #1204);
               29-12-2026 (0.11.3: a background read that meets the V blank, #1207);
               29-12-2026 (0.11.2: when a list of SGL's goes, #550);
               29-12-2026 (0.11.1: the options of FORMAT bones, #1196, and a model's memories, #1200);
@@ -269,7 +270,7 @@ def checks(args):
 		Check("assets_cc0", [PY, "sdk/tests/assets_cc0.py"]),
 		*([Check("button_art --check (#1191)", [PY, "sdk/art/buttons/make_buttons.py", "--check"]),
 			Check("button_art --control", [PY, "sdk/art/buttons/make_buttons.py", "--check", "--control"],
-				judge=lambda code, out: code == 1 and "85 files, 1 differ" in out)] if HAS_PILLOW else []),
+				judge=lambda code, out: code == 1 and "87 files, 1 differ" in out)] if HAS_PILLOW else []),
 		# #1098: an MSYS or Cygwin CMake is refused by the toolchain file, by its name; skipped, and said, where there is none.
 		Check("host_cmake (#1098)", [PY, "sdk/tests/host_cmake.py"]),
 		Check("host_cmake --control (#1098)", [PY, "sdk/tests/host_cmake.py", "--control"]),
