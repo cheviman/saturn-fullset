@@ -11,7 +11,7 @@
  *                  of the program's set before mic3d_init() must still be the one (#1198). With DIVU_TEST_MASTER the
  *                  program raises the master's level before mic3d_init() instead, and a fix16_div() that overflows
  *                  must stop it on libmic3d's assert.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -118,7 +118,9 @@ main(void)
 	dbgio_dev_font_load();
 
 	_line("load a", (uint32_t)overlay_load("DIVUA"));
+#ifndef DIVU_TEST_MASTER
 	_line("load b", (uint32_t)overlay_load("DIVUB"));
+#endif
 	_line("master level", cpu_divu_interrupt_priority_get());
 
 #ifdef DIVU_TEST_MASTER
