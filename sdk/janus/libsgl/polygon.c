@@ -4,7 +4,7 @@
  *                  options of a face, slLight, slSetDepthLimit (#508) and slSetDepthTbl (#544), and slPutPolygonX's Gouraud
  *                  tables (#933), from spec/sgl/polygon.md, with each rule's records in spec/sgl/records/, over
  *                  libmic3d's model (mic3d/model_draw.h, #586)
- *    Version:      0.12.0
+ *    Version:      0.13.0
  *    Created:      30-11-2026
  *    Modified:     06-12-2026 (0.2.0: in libsgl.a, with Single_Plane's value and only the flag's bit 0, #386)
  *                  07-12-2026 (0.2.1: each face drawn in its SpriteBuf entry, the words it doesn't write kept, #509)
@@ -31,6 +31,8 @@
  *                  25-12-2026 (0.10.1: slSetDepthLimit's last key with depth below step, #626)
  *                  25-12-2026 (0.11.0: the points far out brought closer, and slNearClipFlag, #386)
  *                  25-12-2026 (0.12.0: the points placed in the call, #1043, and the faces drawn by the two SH-2s, #1044)
+ *                  29-12-2026 (0.13.0: after slNearClipFlag(0), a UseNearClip face with a corner out of the VDP1's
+ *                  range isn't drawn; the least z is polygon.md's, #1056)
  *    Author:       Sebastian Toyos
  *
  *    A model is drawn by libmic3d's model_draw (mic3d/model_draw.h, #586, #484): the points through the matrix and the
@@ -69,7 +71,9 @@
  *      every level", #545): the key's whole part at least the near plane's whole part (near_whole), or with
  *      UseNearClip the key with its fraction (near_clip_fraction) above half the near plane's whole part
  *      (SGL_NEAR_CLIP_SHIFT) and not with its four corners outside the window (near_clip_window); and not past the
- *      near plane plus slWindow's fifth argument (list.c's far plane). Its corners are never moved to a plane.
+ *      near plane plus slWindow's fifth argument (list.c's far plane). Its corners are never moved to a plane. After
+ *      slNearClipFlag(0), UseNearClip also leaves out a face with a corner the VDP1's command can't hold
+ *      (near_clip_within, SGL_CORNER_MIN and SGL_CORNER_MAX).
  *    - The options in ATTR's sort byte (polygon.md, "Options in a model", slLight and slSetDepthLimit, #386): the
  *      command's words are the ATTR's (CMDCTRL its dir, CMDPMOD its atrb, CMDCOLR its color, CMDGRDA its gstb), and
  *      UseTexture adds the texture table entry's CGadr and HVsize in CMDSRCA and CMDSIZE; UseGouraud and
@@ -150,17 +154,22 @@ _Static_assert(CL_Gouraud == MODEL_PMOD_GOURAUD, "CL_Gouraud isn't CMDPMOD's Gou
  * slNearClipFlag, #818): here a face is drawn or not by the frame it is drawn in alone. */
 #define SGL_NEAR_CLIP_SHIFT	1
 
-/* The least z a point is taken at, the near plane shifted right by this: 20.0 after slInitSystem. Read from
- * records/near_clip.txt (#250): the 150 quads 120 units wide and 240 high, turned so that one edge passes the near plane
- * and, in most, the eye, have that edge's corners where a z of 20.0 puts them whatever theirs is (z 60, 80 and 100 give
- * (-440, -586) and (520, -586)), and their keys take it as 20.0 too: the quad at z 60 turned 2400H is drawn, its mean
- * past 80 with the two near corners at 20.0 and not with their own. The points far out are brought closer after it.
- * polygon.md doesn't state it (its "What a vertex behind the viewer gives" is a //?), so this is this file's reading of
- * its record. //? Whether 20.0 is a quarter of the near plane or an eighth of the screen's distance at level 1 is read
- * from records/list_near_levels.txt, whose quads nearer than 20.0 at levels 3 to 7 keep their own z; a level
- * other than 1 with a point nearer than the least z in a face that is drawn isn't measured, nor a near plane with a
- * fraction, nor slDispPolygon's, whose points have no projection to limit. */
+/* The least z a point is projected with, the near plane shifted right by this, with its fraction: 20.0 after
+ * slInitSystem (polygon.md, "The least z of a point", #1056: the quarter of records/list_least_z.txt's quads at the
+ * seven levels and both distances; a half in its place misses 2560 of 3008 corners, an eighth 1120). Points behind the
+ * eye too. The points far out are brought closer after it. slDispPolygon's points have no projection to limit.
+ * A face's key takes it as this z as well: records/near_clip.txt's quad at z 60 turned 2400H is drawn, its mean past
+ * 80 with the two near corners at 20.0 and not with their own. So does the side test of a Single_Plane face
+ * (records/list_near_key.txt: the key's place among 63 flat quads, and both ways of the normal). */
 #define SGL_LEAST_Z_SHIFT	2
+
+/* After slNearClipFlag(0) a UseNearClip face with a corner outside these, in dots from the projection's origin, isn't
+ * drawn (polygon.md, slNearClipFlag, "With 0, UseNearClip and a corner very far out", #1056: records/list_near_out.txt).
+ * They are the VDP1's vertex range (ST-013-R3, 6.7, page 105). With the flag at 1 the point is brought inside
+ * SGL_REACH first, and without UseNearClip SGL draws it as it is. //? Two or more corners out, another window or
+ * resolution than slInitSystem's, and slDispPolygon aren't measured: the same here, slDispPolygon without the limit. */
+#define SGL_CORNER_MIN		(-1024)
+#define SGL_CORNER_MAX		1023
 
 /* slLight's rule (polygon.md 0.3.5, slLight, "The rule", #386, #546) is libmic3d's model_draw light
  * (light_level_turned_color, light_level_color): the face's normal turned by the matrix as the front test turns it,
@@ -509,6 +518,14 @@ _sgl_model_place(sgl_model_t *kept)
 	draw_list_work_parts_run(_sgl_points_place, kept, (points + SGL_PLACE_POINTS - 1) / SGL_PLACE_POINTS);
 }
 
+/* slNearClipFlag(0)'s limit for a UseNearClip face (SGL_CORNER_MIN). */
+static const model_window_t _sgl_corner_range = {
+	.left = SGL_CORNER_MIN,
+	.top = SGL_CORNER_MIN,
+	.right = SGL_CORNER_MAX,
+	.bottom = SGL_CORNER_MAX
+};
+
 /* The model's faces: on the slave, or in slSynch. It reads what the call kept and nothing the program's next calls
  * change. */
 static void
@@ -561,6 +578,7 @@ _sgl_model_draw(sgl_model_t *kept)
 		.near_clip_fraction = true,
 		.far = _sgl_list_far_plane(faces.window, kept->near),
 		.near_clip_window = &window,
+		.near_clip_within = (kept->perspective && !kept->bring) ? &_sgl_corner_range : NULL,
 		.light = SGL_AS_VEC3(kept->light),
 		.light_tables = SGL_LIGHT_TABLES,
 		.depth_cue = &depth_cue,
@@ -601,7 +619,8 @@ _sgl_model_draw(sgl_model_t *kept)
 }
 
 /* Whether slPutPolygon's points far out are brought closer (_sgl_point_bring): 1, as SGL starts, or 0 (polygon.md,
- * slNearClipFlag, #386, #250). It changes nothing of which faces are drawn (records/near_clip.txt, 626 quads).
+ * slNearClipFlag, #386, #250). With 0 a UseNearClip face with a corner past the VDP1's range isn't drawn
+ * (SGL_CORNER_MIN, #1056); it changes nothing else of which faces are drawn (records/near_clip.txt, 626 quads).
  * //? Other values than 0 and 1 aren't measured: as 1. */
 void
 slNearClipFlag(uint32_t flag)
@@ -779,6 +798,7 @@ _sgl_model_add(const void *model, bool perspective, bool own_attributes, const F
 	kept->depth_table = _sgl_depth_table;
 	kept->perspective = perspective;
 	kept->own_attributes = own_attributes;
+	kept->bring = _sgl_bring;
 	/* A model whose faces are to be shaded, slPutPolygonX's, once slInitGouraud has said where. Its light is kept as
 	 * the call finds it, as the matrix is. //? Whether SGL reads it in the call or when it draws isn't measured: it was
 	 * the same at both. */

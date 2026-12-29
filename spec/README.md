@@ -1,9 +1,9 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.7
+	Version:      0.2.8
 	Created:      28-11-2026
-	Modified:     21-12-2026
+	Modified:     29-12-2026
 	Author:       Sebastian Toyos
 -->
 # spec/: SGL and SBL, as behavior
@@ -113,6 +113,36 @@ Sega's original headers was not checked: the original headers were not read.
     `smpc_commands.txt` and `gfs3.txt` (#948), `snd_analysis.txt` and `snd_data.txt` (#1004),
     `list_corners_far.txt` and `model_read.txt` (#386), `onchip.txt` (#536), and
     `slScrAutoDisp_places.txt`, `rotation_copy.txt`, `lit_texture.txt` and `dma_count.txt` (#934).
+  - Those of 29-12-2026, on the native of commit a9ed3799:
+    - `list_dirs.txt` (#549).
+    - `synch_late.txt` (#550).
+    - `list_far_calls.txt`, `list_least_z.txt`, `list_near_key.txt` and `list_near_out.txt` (#1056).
+    - `cdc.txt`, measured again, and `cdc_states.txt` (#1109).
+
+### Which program ran a line
+
+A program that draws can leave something for its own later frames (what a table's unused words hold,
+the level of `slZdspLevel`, the angle of `slPerspective`) and nothing for another program, so a
+`list_*.txt` file whose lines are scenarios says which program ran them (#548), in a line of its own
+above the first one:
+
+    # program NAME: scenarios A to B
+    # program NAME: scenarios A to B, one a line
+    # program NAME: scenarios A to B; X to Y are in FILE
+
+- The scenarios from A to B are the ones between that line and the next `# program` line, or the
+  file's end, in the order of their numbers. With "one a line" the lines don't print the number: the
+  first is A.
+- A name is one program in all the files. A program starts at its scenario 0: the work area cleared
+  to 0, `slInitSystem(TV_320x224, texture table, 1)`, and 8 frames with nothing drawn. Its scenarios
+  then run in the order of their numbers, each one 4 frames long with two empty frames before it, and
+  what one leaves is there for the ones after it, whichever file they are in: "X to Y are in FILE"
+  says where the rest of the program's are.
+- A file with no such line is one program, or says in its own header which programs it has.
+
+[`check.py`](check.py) checks these lines: the scenarios under each one are the ones it says, each
+program's go from 0 to its last with none missing and none twice, and FILE has the ones it is said to
+have.
 
 ## How it is made
 

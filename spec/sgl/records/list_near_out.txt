@@ -1,0 +1,37 @@
+# A face with UseNearClip and a corner far out, which slNearClipFlag(0) leaves there (#1056)
+# Measured on the native emulator, chevoz a9ed3799, BIOS 1.01a (U), with Sega's SGL, TV_320x224. A flat quad at z 160, where a unit is a dot, SORT_CEN, Dual_Plane, drawn
+# with slPutPolygon under the unit matrix, 64 a frame: the first point is R times the direction and the other three are (20, -30), (20, 30) and (-20, 30).
+# R from 480 to 8100 in steps of 60, and then each R from 62 before the first one with no command to 1 past it. A line: the flag, the option, the
+# direction, and the R with a command.
+flag 0, UseNearClip, (1, 0): 480 to 1023, none from 1024 to 8100
+flag 0, UseNearClip, (1, 1): 480 to 1023, none from 1024 to 8100
+flag 0, UseNearClip, (0, 1): 480 to 1023, none from 1024 to 8100
+flag 0, UseNearClip, (-1, 1): 480 to 1023, none from 1024 to 8100
+flag 0, UseNearClip, (-1, 0): 480 to 1024, none from 1025 to 8100
+flag 0, UseNearClip, (-1, -1): 480 to 1024, none from 1025 to 8100
+flag 0, UseNearClip, (0, -1): 480 to 1024, none from 1025 to 8100
+flag 0, UseNearClip, (1, -1): 480 to 1023, none from 1024 to 8100
+flag 0, No_Option, (1, 0): 480 to 8100
+flag 0, No_Option, (1, 1): 480 to 8100
+flag 0, No_Option, (0, 1): 480 to 8100
+flag 0, No_Option, (-1, 1): 480 to 8100
+flag 0, No_Option, (-1, 0): 480 to 8100
+flag 0, No_Option, (-1, -1): 480 to 8100
+flag 0, No_Option, (0, -1): 480 to 8100
+flag 0, No_Option, (1, -1): 480 to 8100
+flag 1, UseNearClip, (1, 0): 480 to 8100
+flag 1, UseNearClip, (1, 1): 480 to 8100
+flag 1, UseNearClip, (0, 1): 480 to 8100
+flag 1, UseNearClip, (-1, 1): 480 to 8100
+flag 1, UseNearClip, (-1, 0): 480 to 8100
+flag 1, UseNearClip, (-1, -1): 480 to 8100
+flag 1, UseNearClip, (0, -1): 480 to 8100
+flag 1, UseNearClip, (1, -1): 480 to 8100
+flag 1, No_Option, (1, 0): 480 to 8100
+flag 1, No_Option, (1, 1): 480 to 8100
+flag 1, No_Option, (0, 1): 480 to 8100
+flag 1, No_Option, (-1, 1): 480 to 8100
+flag 1, No_Option, (-1, 0): 480 to 8100
+flag 1, No_Option, (-1, -1): 480 to 8100
+flag 1, No_Option, (0, -1): 480 to 8100
+flag 1, No_Option, (1, -1): 480 to 8100

@@ -8,6 +8,7 @@
 # doesn't read can hold what an earlier command left there.
 # m1 is the model: points in units, each face's normal and vertices, each face's attribute { plane, sort, 0, CL32KRGB, color, 0, sprPolygon }.
 # light is (0, 0, 1.0), and slPutPolygonX's model has a normal (0, 0, -1) for each vertex. slPutPolygonX returns nothing.
+# program poly: scenarios 0 to 75; 76 to 93 are in list_depth.txt
 [poly 0] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
     m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
     returned 1 (in frame 2)
@@ -466,6 +467,7 @@
     returned 1 (in frame 2)
     every frame: 1 command, END in table 4
       0004 0000 0028 0001 0000 0000 FFF5 FFF5 000A FFF5 000A 000A 000A 000A 0000
+# program poly: scenarios 94 to 126
 [poly 94] slPushMatrix(); slTranslate(0x00640000, 0x00000000, 0x012C0000); slPutPolygon(&m1); slPopMatrix();
     m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
     returned 1 (in frame 2)
@@ -638,6 +640,7 @@
     m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006]
     returned 1 (in frame 2)
     every frame: 0 commands, END in table 3
+# program poly2: scenarios 0 to 5; 6 to 11 are in list_depth.txt
 [poly2 0] slPushMatrix(); slTranslate(0x00000000, 0x00000000, 0x012C0000); slRotX(0x1000); slRotY(0x1800); slDispPolygon(&m1, 0); slPopMatrix();
     m1: points (-20, -20, -20) (20, -20, -20) (20, 20, -20) (-20, 20, -20) (-20, -20, 20) (20, -20, 20) (20, 20, 20) (-20, 20, 20); faces [normal (0, 0, -1) vertices 0 1 2 3] [normal (1, 0, 0) vertices 1 5 6 2] [normal (0, 0, 1) vertices 5 4 7 6] [normal (-1, 0, 0) vertices 4 0 3 7] [normal (0, -1, 0) vertices 4 5 1 0] [normal (0, 1, 0) vertices 3 2 6 7]; attributes [Single_Plane SORT_CEN color 0001] [Single_Plane SORT_CEN color 0002] [Single_Plane SORT_CEN color 0003] [Single_Plane SORT_CEN color 0004] [Single_Plane SORT_CEN color 0005] [Single_Plane SORT_CEN color 0006] [Single_Plane SORT_CEN color 0007] [Single_Plane SORT_CEN color 0008]
     returned 1 (in frame 2)
