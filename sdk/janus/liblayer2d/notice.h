@@ -3,8 +3,9 @@
  *    Description:  The screens every game needs (#1095): the RAM cartridge isn't there, the disc can't be read, the backup
  *                  memory is full, unformatted or failing, the game stopped by an error of its own. A text on a screen of
  *                  its own, that waits for A and gives the program's screen back or never returns.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     29-12-2026 (0.2.0: notice_halt, #1204)
  *    Author:       Sebastian Toyos
  *
  *    A game's start, whole:
@@ -37,6 +38,9 @@
  *    - what its V-blank handlers do goes on meanwhile. They may write the shadow, but not that VRAM nor those colours;
  *    - sound goes on as it was: a game that stops silences its own.
  *
+ *    A game that finds its end in the middle of a frame, or in an interrupt's handler (a disc that no longer reads, a
+ *    watch over waits that don't end), has none of that: it calls notice_halt, which takes the machine as it is.
+ *
  *    It isn't the crash's screen, which an exception or an assert puts up for the programmer, with the registers.
  */
 
@@ -44,7 +48,7 @@
  * @file
  * @brief The screens every game needs (#1095): the RAM cartridge isn't there, the disc can't be read, the backup memory is
  * full, unformatted or failing, the game stopped by an error of its own. notice_ask waits for A and gives the program's
- * screen back; notice_stop never returns.
+ * screen back; notice_stop never returns, nor does notice_halt, which is called from anywhere.
  */
 
 #ifndef _LAYER2D_NOTICE_H_
@@ -215,6 +219,35 @@ bool notice_ask(const char *text);
 /// }
 /// @endcode
 void notice_stop(const char *text) __noreturn;
+
+/// As notice_stop, from anywhere and with anything half done: an interrupt's handler, a V-blank-in's with a VDP1 list
+/// being sent, a DMA in progress and the slave SH-2 in a job included. Never returns.
+///
+/// It masks this CPU's interrupts, turns the slave SH-2 and the sound CPU off, mutes the SCSP, stops the SCU's DMA and
+/// DSP (what is in progress or on standby is waited for: a transfer isn't cut halfway) and this CPU's DMA, leaves the
+/// VDP1's last picture on the screen, and writes the text with this CPU alone, polling. An INTBACK or another SMPC
+/// command in its way is waited for or broken off.
+///
+/// With picture, the program's screens stay behind the text, darker, the text on NBG3:
+/// - they are the VDP2's registers as the program's shadow has them, what it changed since its last commit included;
+/// - a screen with reads in VRAM-B1 (in VRAM-B, when B isn't in two) is turned off, as are RBG1, and NBG1 where it
+///   keeps NBG3 off (2,048 colours or more, or reduced to a quarter);
+/// - 20 KB from 18000H of VRAM-B1 and the last two 16-colour palettes of colour RAM are the text's;
+/// - in the high-resolution modes the letters are half as wide.
+///
+/// @param text The text, as notice_ask's.
+/// @param picture true to keep the program's picture, darker; false for the notices' background.
+///
+/// ### Example
+/// @code{.c}
+/// // In a V-blank-in handler that found the game standing still
+/// extern uint32_t still_fields;
+///
+/// if (still_fields > 600) {
+/// 	notice_halt(notice_text_get(NOTICE_ERROR), true);
+/// }
+/// @endcode
+void notice_halt(const char *text, bool picture) __noreturn;
 
 /// Tells the player why the game can't be saved, if it can't, by the status of the save API's call: NOTICE_SAVE_FULL for
 /// SAVE_NO_SPACE, NOTICE_SAVE_UNFORMATTED for SAVE_UNFORMATTED, NOTICE_SAVE_ERROR for any other, through notice_ask.

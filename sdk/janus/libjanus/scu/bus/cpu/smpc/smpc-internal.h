@@ -11,6 +11,7 @@
 #include <scu-internal.h>
 
 #include <smpc/map.h>
+#include <smpc/smc.h>
 #include <smpc/peripheral.h>
 #include <smpc/rtc.h>
 #include <smpc/smem.h>
@@ -37,6 +38,12 @@ extern bool smpc_smc_claim(bool spin);
  * taken it stays queued for the next field. */
 extern bool __smpc_smc_queued(void);
 extern void __smpc_smc_queue_send(void);
+
+/* A command from a stop that takes the machine as it is (kernel/reset-internal.c, #1204): this CPU's interrupts masked,
+ * and anything going on. Never waits for good: an INTBACK left between its batches, which the SMPC's handler will not
+ * answer now, is broken off, and a lock the other CPU doesn't give back is taken from it. Returns with the command
+ * ended and the lock free. */
+extern void __smpc_smc_stop_send(cpu_smpc_cmd_t command);
 
 /* IOSEL and EXLE are one write-only register each, a bit a port (ST-169-R1, p. 7), with two sides that set them: the
  * program (smpc/port.h) and the collection's guns (smpc_peripheral.c). Each side's bits are kept and the register gets

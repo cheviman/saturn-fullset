@@ -2,8 +2,9 @@
  *    Name:         notice.c
  *    Description:  The screens every game needs (#1095): a text on NBG0, a background on NBG1 and the back screen, all in the
  *                  end of VRAM-B1, with the VDP2's registers written past Janus's shadow.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
+ *    Modified:     29-12-2026 (0.2.0: notice_halt, a stop from anywhere, over the background or the program's picture, #1204)
  *    Author:       Sebastian Toyos
  */
 
@@ -18,8 +19,10 @@
 #include <dbgio/dbgio-internal.h>
 #include <dram-cart.h>
 #include <input.h>
+#include <internal.h>
 #include <smpc/peripheral.h>
 #include <vdp.h>
+#include <vdp-internal.h>
 
 #include "notice.h"
 
@@ -59,6 +62,7 @@
 #define _TVMD_HRESO_HIGH	0x0002
 #define _RAMCTL_BANKS		0x0300
 #define _RAMCTL_CRMD		0x3000
+#define _RAMCTL_CRMD_1			0x1000
 #define _RAMCTL_CRMD_RGB888	0x2000
 // VRAM-B1's reads (3.2, Tables 3.3 to 3.5, pp. 33-40): NBG0's names at T0, NBG1's at T1, NBG0's characters at T2 and NBG1's
 // at T3, which the high-resolution modes, with four timings a cycle, take as well. No access anywhere else.
@@ -73,6 +77,45 @@
 #define _PRINA			0x0107
 // The coordinate increments (5.2, p. 127): 1, and a half, which shows each dot twice.
 #define _HALF_DOT		0x8000
+
+// Over the program's picture (notice_halt): the text on NBG3 instead, in VRAM-B1 too, so the program's other screens stay.
+// A page of 64x64 names, all of it blank but the text, as a display of 448 or 480 lines shows more than 32 rows of it; the
+// letters after it.
+#define _OVER_PAGE		0x18000
+#define _OVER_PAGE_ROWS		64
+#define _OVER_LETTERS		(_OVER_PAGE + _PAGE_BYTES)
+// In the high-resolution modes, the text in the width of 320 dots, centred: 40 columns (NBG2 and NBG3 have no zoom).
+#define _OVER_COLUMNS_HIGH	40
+// VRAM-B1's reads for it: NBG3's names at T0 and characters at T2 (Tables 3.3 to 3.5, pp. 33-40).
+#define _CYCLE_OVER		0x3F7F
+// A cycle pattern's codes (Table 3.2, p. 33): 0-3 NBG0-3's names, 4-7 their characters, 12 and 13 NBG0's and NBG1's
+// vertical cell scroll, 14 the CPU, 15 none.
+#define _CODE_VCSC_N0		0xC
+#define _CODE_VCSC_N1		0xD
+#define _CODE_CPU		0xE
+#define _CODE_NONE		0xF
+// RAMCTL's VRBMD, B in two, and RDBS for B0 and B1: the bank is RBG0's (3.3, p. 45). BGON's screens (4.1, p. 66).
+#define _RAMCTL_VRBMD		0x0200
+#define _RAMCTL_RDBS_B0		0x0030
+#define _RAMCTL_RDBS_B1		0x00C0
+#define _BGON_N0		0x0001
+#define _BGON_N1		0x0002
+#define _BGON_N3		0x0008
+#define _BGON_R0		0x0010
+#define _BGON_R1		0x0020
+#define _BGON_N3TPON		0x0800
+// CHCTLA's N0CHCN of 16,770,000 colours and N1CHCN of 2,048 or 32,768, and ZMCTL's N1ZMQT, a quarter: NBG3 isn't shown
+// beside the last two, nor NBG1 beside the first (4.2, p. 68, and 5.2, Table 5.3).
+#define _CHCTLA_N0CHCN		0x0070
+#define _CHCTLA_N0CHCN_16M	0x0040
+#define _CHCTLA_N1CHCN_HIGH	0x2000
+#define _ZMCTL_N1ZMQT		0x0200
+// The layers' colour offset A over the picture, of 255 (13, p. 263), and CLOFEN for every screen but NBG3, the text's.
+#define _OVER_DARK		(-168)
+#define _CLOFEN_OVER		0x0077
+// The priorities the picture's screens keep, at most, and the text's (11.1).
+#define _OVER_PRIORITY		6
+#define _OVER_PRIORITY_TEXT	7
 
 
 static const char * const _texts[NOTICE_COUNT] = {
@@ -193,6 +236,13 @@ typedef struct _screen {
 	uint16_t rows;
 	uint32_t fields;
 	vdp2_ioregs_t regs;
+	// Over the program's picture.
+	bool picture;
+	// The text's page and letters, offsets in the bank, the page's rows, and the first of the text's two palettes.
+	uint32_t text_page;
+	uint32_t letters;
+	uint16_t page_rows;
+	uint16_t palette_first;
 	// VRAM from tiles on and then the colours; NULL with nothing to give back.
 	uint16_t *saved;
 } _screen_t;
@@ -326,6 +376,150 @@ _registers_make(void)
 }
 
 // ============================================================================
+//   OVER THE PICTURE
+// ============================================================================
+
+// Two priorities of a register, each under the text's.
+static uint16_t
+_priorities_under(uint16_t priorities)
+{
+	uint16_t low = priorities & 0x0007;
+	uint16_t high = (priorities >> 8) & 0x0007;
+
+	low = (low > _OVER_PRIORITY) ? _OVER_PRIORITY : low;
+	high = (high > _OVER_PRIORITY) ? _OVER_PRIORITY : high;
+
+	return (uint16_t)((high << 8) | low);
+}
+
+// A colour offset's channel over the picture: dark, or darker as a fade of the program's has it (what that one hides
+// isn't to be seen). 9 bits with a sign.
+static uint16_t
+_offset_darker(const vdp2_ioregs_t *regs, uint16_t offset_a, uint16_t offset_b)
+{
+	int32_t shown = _OVER_DARK;
+
+	if ((regs->clofen & ~regs->clofsl) != 0) {
+		const int32_t a = (int32_t)(offset_a & 0x00FF) - (int32_t)(offset_a & 0x0100);
+
+		shown = (a < shown) ? a : shown;
+	}
+	if ((regs->clofen & regs->clofsl) != 0) {
+		const int32_t b = (int32_t)(offset_b & 0x00FF) - (int32_t)(offset_b & 0x0100);
+
+		shown = (b < shown) ? b : shown;
+	}
+	return (uint16_t)shown & 0x01FF;
+}
+
+// The program's registers as its shadow has them, which is what is on the screen but for what it wrote since it last
+// committed them, with NBG3 for the text over the rest, darker. A screen with reads in the bank the text takes is turned
+// off; the others stay.
+//? A shadow half written shows: the registers themselves can't be read back (ST-058-R2).
+static void
+_registers_picture(void)
+{
+	vdp2_ioregs_t * const regs = &_screen.regs;
+
+	(void)memcpy(regs, &vdp2_regs_shadow, sizeof(*regs));
+
+	const bool high = ((regs->tvmd & _TVMD_HRESO_HIGH) != 0);
+	const bool split = ((regs->ramctl & _RAMCTL_VRBMD) != 0);
+	// The pair of cycle pattern registers of the text's bank: B1's, or B0's for all of B when it isn't in two.
+	const uint32_t bank = split ? 3 : 2;
+	uint16_t * const cycles = &regs->cyca0l;
+	uint16_t off = 0;
+
+	for (uint32_t i = 0; i < 8; i++) {
+		for (uint32_t shift = 0; shift < 16; shift += 4) {
+			const uint32_t code = (cycles[i] >> shift) & 0xF;
+
+			// A high-resolution mode has the first register's four timings alone.
+			if (((i / 2) == bank) && (!high || ((i & 1) == 0))) {
+				if (code < 8) {
+					off |= (uint16_t)(1U << (code & 3));
+				} else if (code == _CODE_VCSC_N0) {
+					off |= _BGON_N0;
+				} else if (code == _CODE_VCSC_N1) {
+					off |= _BGON_N1;
+				}
+			}
+			// With the CPU's timings in another bank, the console doesn't show NBG3 (#348).
+			if (code == _CODE_CPU) {
+				cycles[i] |= (uint16_t)(_CODE_NONE << shift);
+			}
+		}
+	}
+	cycles[bank * 2] = _CYCLE_OVER;
+	cycles[(bank * 2) + 1] = _CYCLE_NONE;
+
+	const uint16_t rotation_bank = split ? _RAMCTL_RDBS_B1 : _RAMCTL_RDBS_B0;
+
+	if ((regs->ramctl & rotation_bank) != 0) {
+		regs->ramctl &= (uint16_t)~rotation_bank;
+		off |= _BGON_R0;
+	}
+	// RBG1 reads VRAM-B, and is NBG0's place.
+	if ((regs->bgon & _BGON_R1) != 0) {
+		off |= _BGON_R1 | _BGON_N0;
+	}
+	if ((regs->chctla & _CHCTLA_N0CHCN) == _CHCTLA_N0CHCN_16M) {
+		off |= _BGON_N0;
+	}
+	if (((regs->chctla & _CHCTLA_N1CHCN_HIGH) != 0) || ((regs->zmctl & _ZMCTL_N1ZMQT) != 0)) {
+		off |= _BGON_N1;
+	}
+	regs->bgon = (uint16_t)((regs->bgon & ~(off | _BGON_N3TPON)) | _BGON_N3);
+
+	uint16_t width;
+	uint16_t height;
+
+	vdp2_tvmd_display_res_get(&width, &height);
+	_screen.columns = high ? _OVER_COLUMNS_HIGH : (uint16_t)(width / 8);
+	_screen.rows = (uint16_t)(height / 8);
+
+	// NBG3: 16 colours, 8x8 characters, two-word names, one page, no map offset (4).
+	regs->chctlb &= (uint16_t)~0x0030;
+	regs->pncn3 = 0;
+	regs->plsz &= (uint16_t)~0x00C0;
+	regs->mpofn &= (uint16_t)~0x7000;
+	regs->mpabn3 = (uint16_t)(((_VRAM(_screen.text_page) - VDP2_VRAM_ADDR(0, 0)) / _PAGE_BYTES) * 0x0101);
+	regs->mpcdn3 = regs->mpabn3;
+	// The page's text centred, the rest of the page blank at both sides.
+	regs->scxn3 = (uint16_t)((((int32_t)_screen.columns * 8 - (int32_t)width) / 2) & 0x07FF);
+	regs->scyn3 = 0;
+	// No mosaic, window, colour calculation, shadow, line colour, special priority or colour calculation, nor colour
+	// RAM offset of the program's on it.
+	regs->mzctl &= (uint16_t)~_BGON_N3;
+	regs->wctlb &= 0x00FF;
+	regs->ccctl &= (uint16_t)~_BGON_N3;
+	regs->sdctl &= (uint16_t)~_BGON_N3;
+	regs->lnclen &= (uint16_t)~_BGON_N3;
+	regs->sfprmd &= (uint16_t)~0x00C0;
+	regs->sfccmd &= (uint16_t)~0x00C0;
+	regs->craofa &= (uint16_t)~0x7000;
+
+	regs->prisa = _priorities_under(regs->prisa);
+	regs->prisb = _priorities_under(regs->prisb);
+	regs->prisc = _priorities_under(regs->prisc);
+	regs->prisd = _priorities_under(regs->prisd);
+	regs->prina = _priorities_under(regs->prina);
+	regs->prir = _priorities_under(regs->prir);
+	regs->prinb = (uint16_t)((_OVER_PRIORITY_TEXT << 8) | (_priorities_under(regs->prinb) & 0x0007));
+
+	regs->coar = _offset_darker(regs, regs->coar, regs->cobr);
+	regs->coag = _offset_darker(regs, regs->coag, regs->cobg);
+	regs->coab = _offset_darker(regs, regs->coab, regs->cobb);
+	regs->clofen = _CLOFEN_OVER;
+	regs->clofsl = 0;
+	regs->tvmd |= _TVMD_DISP;
+
+	// The text's palettes are the last two of colour RAM: 2,048 colours in mode 1, 1,024 in the others (3.4). The
+	// picture's screens may use them too.
+	_screen.palette_first = ((regs->ramctl & _RAMCTL_CRMD) == _RAMCTL_CRMD_1) ? 126 : 62;
+}
+
+// ============================================================================
 //   THE TEXT AND THE BACKGROUND
 // ============================================================================
 
@@ -367,17 +561,17 @@ _text_write(const char *text, const char *under)
 {
 	const text_font_t * const font = _screen.font;
 	const uint32_t cells = font->glyph_height / 8U;
-	volatile uint32_t * const page = (volatile uint32_t *)_VRAM(_TEXT_PAGE);
-	const uint32_t letters = (_VRAM(_LETTERS) - VDP2_VRAM_ADDR(0, 0)) / _CELL_BYTES;
+	volatile uint32_t * const page = (volatile uint32_t *)_VRAM(_screen.text_page);
+	const uint32_t letters = (_VRAM(_screen.letters) - VDP2_VRAM_ADDR(0, 0)) / _CELL_BYTES;
 	// The glyph in each place of the letters'; the first place is the blank.
 	uint16_t placed[NOTICE_CELLS_MAX];
 	uint32_t count = 1;
 	uint32_t lines = 1;
 
 	for (uint32_t i = 0; i < (_CELL_BYTES / sizeof(uint32_t)); i++) {
-		((volatile uint32_t *)_VRAM(_LETTERS))[i] = 0;
+		((volatile uint32_t *)_VRAM(_screen.letters))[i] = 0;
 	}
-	for (uint32_t i = 0; i < (_TEXT_ROWS * _PAGE_SIDE); i++) {
+	for (uint32_t i = 0; i < ((uint32_t)_screen.page_rows * _PAGE_SIDE); i++) {
 		page[i] = letters;
 	}
 	for (const char *c = text; *c != '\0'; c++) {
@@ -417,12 +611,12 @@ _text_write(const char *text, const char *under)
 				}
 				assert(((place + cells) <= NOTICE_CELLS_MAX) && "notice: more letters than NOTICE_CELLS_MAX's");
 				if ((place == count) && ((place + cells) <= NOTICE_CELLS_MAX)) {
-					_glyph_load((uint32_t)glyph, _LETTERS + (place * _CELL_BYTES));
+					_glyph_load((uint32_t)glyph, _screen.letters + (place * _CELL_BYTES));
 					placed[place] = (uint16_t)glyph;
 					count += cells;
 				}
 				for (uint32_t cell = 0; (cell < cells) && (place < count); cell++) {
-					page[((row + cell) * _PAGE_SIDE) + column] = _NAME_PALETTE(palette) | (letters + place + cell);
+					page[((row + cell) * _PAGE_SIDE) + column] = _NAME_PALETTE(_screen.palette_first + palette) | (letters + place + cell);
 				}
 			}
 			column++;
@@ -474,8 +668,14 @@ _background_write(void)
 //   A NOTICE
 // ============================================================================
 static void
-_look_take(void)
+_look_take(bool picture)
 {
+	_screen.picture = picture;
+	_screen.text_page = picture ? _OVER_PAGE : _TEXT_PAGE;
+	_screen.letters = picture ? _OVER_LETTERS : _LETTERS;
+	_screen.page_rows = picture ? _OVER_PAGE_ROWS : _TEXT_ROWS;
+	_screen.palette_first = 0;
+
 	const notice_style_t own = { .font = NULL };
 	const notice_style_t * const style = (_style != NULL) ? _style : &own;
 
@@ -498,7 +698,11 @@ _show(const char *text, const char *under)
 	char lines[NOTICE_TEXT_MAX];
 
 	_screen.fields = 0;
-	_registers_make();
+	if (_screen.picture) {
+		_registers_picture();
+	} else {
+		_registers_make();
+	}
 
 	const uint16_t width = (uint16_t)(_screen.columns * 8);
 	bool whole = text_wrap(_screen.font, 0, text, width, lines, sizeof(lines));
@@ -519,10 +723,12 @@ _show(const char *text, const char *under)
 		_halfwords_copy(&_screen.saved[bytes / sizeof(uint16_t)], (const volatile uint16_t *)VDP2_CRAM(0), _colours_bytes());
 	}
 	_text_write(lines, &lines[length]);
-	_background_write();
-	_palettes_write(_PALETTE_TEXT, _screen.palette, 1);
-	_palettes_write(_PALETTE_TITLE, _screen.title, 1);
-	_palettes_write(_PALETTE_BACKGROUND, _screen.background->palette, _screen.background->palettes);
+	_palettes_write((uint32_t)_screen.palette_first + _PALETTE_TEXT, _screen.palette, 1);
+	_palettes_write((uint32_t)_screen.palette_first + _PALETTE_TITLE, _screen.title, 1);
+	if (!_screen.picture) {
+		_background_write();
+		_palettes_write(_PALETTE_BACKGROUND, _screen.background->palette, _screen.background->palettes);
+	}
 	_registers_write(&_screen.regs);
 }
 
@@ -530,7 +736,9 @@ static void
 _step(void)
 {
 	_screen.fields++;
-	_background_scroll();
+	if (!_screen.picture) {
+		_background_scroll();
+	}
 	_registers_write(&_screen.regs);
 }
 
@@ -591,7 +799,7 @@ notice_ask(const char *text)
 	const bool collecting = smpc_peripheral_intback_enabled();
 
 	smpc_peripheral_intback_enable(true);
-	_look_take();
+	_look_take(false);
 	_screen.regs.ramctl = vdp2_regs_shadow.ramctl;
 	_screen.saved = malloc((_END - _screen.tiles) + _colours_bytes());
 
@@ -627,7 +835,26 @@ notice_stop(const char *text)
 {
 	assert(text != NULL);
 
-	_look_take();
+	_look_take(false);
+	_screen.saved = NULL;
+	_show(text, NULL);
+	while (true) {
+		_step();
+	}
+}
+
+void
+notice_halt(const char *text, bool picture)
+{
+	assert(text != NULL);
+
+	cpu_intc_mask_set(15);
+	// First: a change of the frame buffers may be a few lines off.
+	__vdp1_sync_still();
+	__machine_still();
+	__machine_sound_still();
+
+	_look_take(picture);
 	_screen.saved = NULL;
 	_show(text, NULL);
 	while (true) {

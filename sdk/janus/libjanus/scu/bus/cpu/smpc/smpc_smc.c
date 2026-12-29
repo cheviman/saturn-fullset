@@ -4,9 +4,10 @@
  *                  SF read at 0 and set to 1 with this CPU's interrupts masked and a TAS.B lock that keeps the other
  *                  CPU out; the hold of a command whose result is read, until it is read (#757); the parameters and
  *                  COMREG written under the take's mask (#779); and a failed CPU's lock given back (#778)
- *    Version:      0.4.1
+ *    Version:      0.5.0
  *    Created:      13-12-2026
- *    Modified:     24-12-2026 (0.4.1: the queue's two counts in one line of the cache, #1001)
+ *    Modified:     29-12-2026 (0.5.0: __smpc_smc_stop_send, a stop's command, #1204)
+ *                  24-12-2026 (0.4.1: the queue's two counts in one line of the cache, #1001)
  *                  21-12-2026 (0.4.0: smpc_smc_queue, a command sent just before the next INTBACK, #932)
  *                  13-12-2026
  *                  14-12-2026 (0.2.0: the hold until OREG31 is read; the lock waited for with interrupts on, #757)
@@ -322,6 +323,44 @@ smpc_smc_abandon(void)
 	}
 
 	cpu_intc_mask_set(level);
+}
+
+/* IREG0's break request: the INTBACK that has data left ends there (ST-169-R1 p. 50, figure 3.4) */
+#define SMC_IREG0_BREAK		0x40U
+/* SF's reads a stop waits through, at most: each is a read of the SMPC's bus, so this is far over the 320 ms the
+ * longest command takes (ST-169-R1 p. 35). Only an SMPC that doesn't answer runs it out. */
+#define SMC_STOP_PASSES		0x100000UL
+/* The break is written once in this many reads: the SMPC may not be at a batch's end yet when the first one goes */
+#define SMC_STOP_BREAK_EVERY	0x100UL
+
+static void
+_stop_wait(void)
+{
+	volatile uint8_t * const reg_sf = (volatile uint8_t *)SMPC(SF);
+
+	for (uint32_t pass = 1; (pass <= SMC_STOP_PASSES) && ((*reg_sf & SMPC_SMC_SF_BUSY) != 0); pass++) {
+		if ((pass % SMC_STOP_BREAK_EVERY) == 0) {
+			MEMORY_WRITE(8, IREG(0), SMC_IREG0_BREAK);
+		}
+	}
+}
+
+void
+__smpc_smc_stop_send(cpu_smpc_cmd_t command)
+{
+	_stop_wait();
+
+	// The other CPU may be between its take of SF and its COMREG: waited for, with a limit, as it may have died there.
+	// This CPU's own hold is never returned to.
+	for (uint32_t pass = 0; (pass < SMC_STOP_PASSES) && !_lock_try() && (*SMC_OWNER != _self()); pass++) {
+	}
+
+	_stop_wait();
+
+	*(volatile uint8_t *)SMPC(SF) = SMPC_SMC_SF_BUSY;
+	_issue(command, NULL, 0);
+	_stop_wait();
+	_lock_give();
 }
 
 /* The commands waiting for a VBLANK-IN (smpc_smc_queue, #932). The writer's count and the handler's are each written by

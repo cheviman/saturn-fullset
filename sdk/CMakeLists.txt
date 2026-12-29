@@ -138,6 +138,7 @@ if(SATURN_BUILD_SAMPLES)
 	add_subdirectory(samples/walker)
 	add_subdirectory(samples/fade)
 	add_subdirectory(samples/notices)
+	add_subdirectory(tests/notices_halt)
 	# The high-resolution sample (#417): libmic3d at 704 x 224 under translucent boxes.
 	add_subdirectory(samples/hires)
 	add_subdirectory(samples/files)

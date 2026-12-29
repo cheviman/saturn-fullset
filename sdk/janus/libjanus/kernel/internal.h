@@ -44,6 +44,12 @@ typedef void *(*memalign_func_t)(size_t align, size_t n);
 typedef void (*free_func_t)(void *p);
 
 void __reset(void);
+/* What moves, still, for something that takes the machine as it is and doesn't go back (__reset, notice_halt, #1204):
+ * this CPU's interrupts masked, the SCU's DMA and DSP stopped with what was going on ended, this CPU's DMA stopped and
+ * the slave SH-2 off. From anywhere, an interrupt's handler included. */
+void __machine_still(void);
+/* The sound CPU off and the SCSP mute. After __machine_still */
+void __machine_sound_still(void);
 
 void __mm_init(void);
 /* __mm_init with the heap ending at end, not at the end of high work RAM (sys_start.heap_end, sys/init.h, #583;

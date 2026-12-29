@@ -14,7 +14,10 @@
 
 #include <smpc/smc.h>
 
+#include <scu/dma.h>
 #include <scu/ic.h>
+
+#include <scsp.h>
 
 #include <vdp.h>
 
@@ -23,26 +26,62 @@
 #include <dbgio/dbgio-internal.h>
 
 #include <cpu-internal.h>
+#include <internal.h>
+#include <smpc-internal.h>
+
+/* DSTA's reads a stop waits through, at most, for the SCU's transfers to end: far over what one of a whole work RAM
+ * takes. Only a level that never ends (a table that leads nowhere) runs it out. */
+#define DMA_END_PASSES 0x400000UL
 
 void
-__reset(void)
+__machine_still(void)
 {
     cpu_intc_mask_set(15);
 
     scu_ic_mask_set(SCU_IC_MASK_ALL);
 
+    /* No level starts again. A transfer in operation or on standby isn't cut by it: it is waited for, so that nothing
+     * lands on what is written from here on (#1204) */
     scu_dma_stop();
 
     scu_dsp_program_stop();
 
+    for (uint32_t pass = 0; (pass < DMA_END_PASSES) &&
+      ((scu_dma_level0_busy() | scu_dma_level1_busy() | scu_dma_level2_busy()) != 0); pass++) {
+    }
+
     cpu_dmac_stop();
     cpu_dmac_disable();
 
-    smpc_smc_cdoff_call();
-    smpc_smc_sshoff_call();
+    /* Not smpc_smc_sshoff_call(): with this CPU's interrupts masked an INTBACK may never end by itself */
+    __smpc_smc_stop_send(SMPC_SMC_SSHOFF);
 
     /* The locks a slave stopped inside a hold would keep (#793): the crash screen takes them after */
     __cpu_dual_slave_stopped();
+}
+
+void
+__machine_sound_still(void)
+{
+    __smpc_smc_stop_send(SMPC_SMC_SNDOFF);
+
+    /* The 68000 off leaves its slots sounding: the master volume at 0 (4 Mbit of sound RAM, 16-bit DAC, as at the
+     * start), and every slot keyed off */
+    scsp_mvol_set(scsp_mvol_pack(true, false, 0));
+
+    for (uint8_t slot = 0; slot < SCSP_SLOT_COUNT; slot++) {
+        scsp_slot_kyonb_set(slot, false);
+    }
+
+    scsp_slot_kyonex_execute();
+}
+
+void
+__reset(void)
+{
+    __machine_still();
+
+    smpc_smc_cdoff_call();
 
     vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A,
       VDP2_TVMD_VERT_224);
