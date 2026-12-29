@@ -3,9 +3,9 @@
  *    Description:  Code overlays (#905): a program's code split into a resident part and overlays that take turns in
  *                  one region of memory, or in several (#1119), each a file of the disc that overlay_load() reads into
  *                  its region, or overlay_load_start() while the program goes on (#908).
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      21-12-2026
- *    Modified:     28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
+ *    Modified:     29-12-2026 (0.4.1: an overlay's libraries, #1155); 28-12-2026 (0.4.0: several regions, the room after an overlay and an overlay's size, #1119); 26-12-2026 (0.3.1: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_load_start(), overlay_load_poll() and overlay_files_find(), #908);
  *                  21-12-2026
  *    Author:       Sebastian Toyos
  */
@@ -75,6 +75,14 @@ __BEGIN_DECLS
 // overlay_load() may be called while the program's own reads are queued (cd_read_start()) or a sound plays from the disc
 // (codec/stream.h): it reads with cd_block_sectors_read(), which they give the drive up to and then go on
 // (cd_block_read_hook_set(), cd-block.h).
+//
+// An overlay may have libraries of Janus's linked in it (#1155): saturn_add_overlay(<program> <NAME> SOURCES <files>...
+// LIBRARIES mic3d). It has its own copy of each, which shares no state with the program's or with another overlay's, and
+// which starts again each time the overlay is read. Before another overlay is loaded over one, the program undoes what
+// the library left pointing into the region, or what would call it later: for libmic3d, cpu_divu_ovfi_clear() on the
+// master, and on the slave too if a mesh was drawn split (mic3d_init() and the slave's job set the DIVU's overflow
+// handler), and vdp1_sync_wait() for its command tables; for libcodec, what plays closed and its hooks off; for
+// libgame2d, its VDP1 and V blank callbacks; for libnet, its link closed. saturn.cmake says each.
 //
 // An overlay has no constructors (C++'s static objects, __attribute__((constructor))): nothing would run them at the
 // load, and the build stops a link that has them, as it stops thread-local variables and cache-through data in an

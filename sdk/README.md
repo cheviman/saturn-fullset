@@ -6331,7 +6331,8 @@ all the program's overlays share: only one is in the region at a time. It is for
 work RAM with its data (#905: the OutRunners port's). A program may have several regions, each with its own overlays
 (#1119, below).
 
-A program declares its overlays before it, with `saturn_add_overlay(<program> <NAME> SOURCES <files>...)`, and their
+A program declares its overlays before it, with
+`saturn_add_overlay(<program> <NAME> SOURCES <files>... [LIBRARIES <names>...] [REGION <region>])`, and their
 region on `saturn_add_disc(<program> ... OVERLAY_REGION HIGH|LOW <size>)`, which `saturn_add_program` takes too. NAME
 is 1 to 8 of A-Z, 0-9 and _, the disc's file names at ISO 9660 level 1, and a program has 255 overlays at most. The
 sources are C, C++ or assembly, and compile with the program's options, definitions and include folders.
@@ -6394,6 +6395,35 @@ first load. A program that starts a level over and wants that of the overlay tha
 the load (#1059): the region then holds no overlay, whatever happens to the load, and the load, by either call, reads
 the file. A load under way in the background is dropped by it, and `overlay_load_poll()` gives `OVERLAY_ERROR_UNLOADED`
 until the next one.
+
+**Libraries in an overlay** (#1155). A library that nothing but one overlay uses doesn't have to be in the program:
+`saturn_add_overlay(game STAGE SOURCES stage.c LIBRARIES mic3d)` links in the overlay the members of libmic3d that its
+sources need, with their `.data` and `.bss`, and leaves out what nothing there uses. The libraries are the program's
+`LIBRARIES` but `sgl`, which is the program's, with what each brings: `game2d` brings `layer2d`, the overlay's own copy
+even when the program has it. What a library calls and the overlay doesn't name, libjanus and the program's `LIBRARIES`,
+is the resident program's.
+
+- **The overlay's copy is its own.** The library's names are local to the overlay, so the program may have the same
+  library, and so may every other overlay: they share no state, and the resident code can't call an overlay's copy. The
+  state of a library in an overlay starts again each time the overlay is read.
+- It is the archive's machine code, with no LTO, so it isn't the code the same calls make in a program.
+- A weak default that a program replaces by defining the name (libcodec's stream buffers) is replaced, for the overlay's
+  copy, by a definition in the overlay's sources.
+- What a library keeps in cache-through data (liblayer2d's draw list on the slave, libmeter) can't be in an overlay: the
+  link stops.
+
+Before another overlay is loaded over a library, the program undoes what it left pointing into the region:
+
+- **libmic3d**: `mic3d_init()` sets the master's DIVU overflow handler, and a mesh drawn split sets the slave's. Each is
+  cleared with `cpu_divu_ovfi_clear()` on its own CPU, the slave's from a job of `CPU_JOB_SLAVE`; a copy sets the slave's
+  only where none is on, so an uncleared one also takes the next copy's place. Its command tables are the VDP1's until
+  `vdp1_sync_wait()` returns. With `RENDER_CPUS_SPLIT` the slave runs the overlay's code: after a load, its cache is
+  purged (`cpu_cache_purge()` on the slave) before it draws again.
+- **libcodec**: what plays is closed or stopped, which takes its hooks off the CD block, and after a stream or a video
+  has been open, `scsp_sound_init_hook_set(NULL)`.
+- **libgame2d**: after its last frame, `vdp1_sync_render_set(NULL, NULL)` and `vdp_sync_vblank_in_after_set(NULL, NULL)`.
+- **libnet**: `net_sci_close()` or `net_modem_close()`.
+- Whatever the library: the callbacks and jobs the program gave from the overlay, and a DMA from its memory.
 
 **Several regions** (#1119), for overlays that must be in at the same time or in different work RAMs: `OVERLAY_REGION`
 takes a name before each region's RAM and size, and each overlay says its own with `REGION`. A name is of A-Z, 0-9 and
