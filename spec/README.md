@@ -1,7 +1,7 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.8
+	Version:      0.2.9
 	Created:      28-11-2026
 	Modified:     29-12-2026
 	Author:       Sebastian Toyos
@@ -259,7 +259,7 @@ and a measurement taken only on the native says so.
   - CPK's 19: a decoder written from Cinepak's public description and the colors in `cinepak.md`
     gives the 90 pictures of the one-strip and two-strip movies, byte by byte. Pictures of three
     strips come out wrong, and chunks with an odd size stop the program;
-  - `SYS_Exit` and `SYS_CheckTrack`, which end in the BIOS's CD player.
+  - `SYS_Exit` and `SYS_CheckTrack`, which end in the BIOS's CD player, and the state it is entered in (#1205).
 
   The PCM functions are measured with sounds that don't have to refill their buffer. Longer ones are
   measured only for whether the program goes on when they end: it does, on the console (two sizes)
