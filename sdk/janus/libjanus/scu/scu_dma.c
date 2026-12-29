@@ -34,9 +34,108 @@ static struct level_state {
     callback_t callbacks[3];
 } _level_state __uncached;
 
+/* The text of a refused transfer: the reason, then the addresses and the count in hex */
+#define REFUSAL_TEXT_SIZE 160
+#define HEX_DIGITS        8
+
 static void _scu_dma_level0_handler(void);
 static void _scu_dma_level1_handler(void);
 static void _scu_dma_level2_handler(void);
+
+/* What the asserts of a refused transfer say (#1154). No printf: scu_dma.c is in every program. A program built
+ * without the asserts' words has none of this (__janus_assert_words) */
+__janus_assert_words(
+static const char * const _refusal_texts[] = {
+    [SCU_DMA_REFUSAL_NONE]              = "",
+    [SCU_DMA_REFUSAL_SOURCE]            = "the SCU's DMA doesn't reach the source",
+    [SCU_DMA_REFUSAL_DESTINATION]       = "the SCU's DMA doesn't reach the destination",
+    [SCU_DMA_REFUSAL_DESTINATION_A_BUS] = "the SCU's DMA may not write the A-bus",
+    [SCU_DMA_REFUSAL_SAME_BUS]          = "the SCU's DMA needs the two ends on two buses",
+    [SCU_DMA_REFUSAL_LENGTH]            = "the SCU's DMA doesn't take this size",
+    [SCU_DMA_REFUSAL_TABLE]             = "the SCU's DMA doesn't reach the indirect table",
+    [SCU_DMA_REFUSAL_TABLE_ALIGN]       = "the SCU's DMA wants the indirect table on 32 bytes"
+};
+
+static char _refusal_text[REFUSAL_TEXT_SIZE];
+
+static char *
+_text_put(char *at, const char *text)
+{
+    while ((*text != '\0') && (at < &_refusal_text[REFUSAL_TEXT_SIZE - 1])) {
+        *at++ = *text++;
+    }
+
+    *at = '\0';
+
+    return at;
+}
+
+static char *
+_hex_put(char *at, const char *name, uint32_t value)
+{
+    char digits[HEX_DIGITS + 1];
+
+    for (uint32_t i = 0; i < HEX_DIGITS; i++) {
+        digits[i] = "0123456789ABCDEF"[(value >> (4 * (HEX_DIGITS - 1 - i))) & 0x0F];
+    }
+
+    digits[HEX_DIGITS] = '\0';
+
+    return _text_put(_text_put(at, name), digits);
+}
+)
+
+void __noreturn
+__scu_dma_refused(const char *func, scu_dma_refusal_t refusal, uintptr_t dst, uintptr_t src, size_t len)
+{
+    const char *why = "";
+
+    __janus_assert_words(
+        char *at = _text_put(_refusal_text, _refusal_texts[refusal]);
+
+        if ((refusal == SCU_DMA_REFUSAL_TABLE) || (refusal == SCU_DMA_REFUSAL_TABLE_ALIGN)) {
+            (void)_hex_put(at, ": table 0x", dst);
+        } else {
+            at = _hex_put(at, ": source 0x", src);
+            at = _hex_put(at, ", destination 0x", dst);
+            (void)_hex_put(at, ", size 0x", len);
+        }
+
+        why = _refusal_text;
+    )
+
+    (void)refusal;
+    (void)dst;
+    (void)src;
+    (void)len;
+
+    /* What assert calls, picolibc's name for it (#48) */
+    __janus_assert_fail(func, why);
+}
+
+/* A handle's transfer as the level would run it: in direct mode DxR, DxW and DxC, 0 there being the register's
+ * largest; in indirect mode the table at DxW, whose entries are not looked at, since they may be written after. With
+ * NDEBUG nothing is checked, as with assert() */
+static inline void __always_inline
+_handle_check(scu_dma_level_t level __unused, const scu_dma_handle_t *handle __unused)
+{
+#ifndef NDEBUG
+    if ((handle->dnmd & SCU_DMA_DNMD_MOD) != 0) {
+        const scu_dma_refusal_t refusal = scu_dma_table_refusal_get(handle->dnw);
+
+        if (refusal != SCU_DMA_REFUSAL_NONE) {
+            __scu_dma_refused("scu_dma_config_set", refusal, handle->dnw, 0, 0);
+        }
+
+        return;
+    }
+
+    const size_t len_max = (level == 0) ? SCU_DMA_DIRECT_LEN_MAX_LEVEL_0 : SCU_DMA_DIRECT_LEN_MAX_LEVEL_1_2;
+    const size_t len = (handle->dnc != 0) ? handle->dnc : len_max;
+
+    __scu_dma_check("scu_dma_config_set", handle->dnw, handle->dnr, len, len_max);
+#endif /* !NDEBUG */
+}
 
 void
 __scu_dma_init(void)
@@ -168,6 +267,8 @@ scu_dma_config_set(scu_dma_level_t level, scu_dma_start_factor_t start_factor,
     assert(level <= 2);
     assert(start_factor <= 7);
 
+    _handle_check(level, handle);
+
     volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
 
     /* To avoid malfunctions, refrain from enabling DMA level 2 while
@@ -215,6 +316,13 @@ scu_dma_transfer(scu_dma_level_t level, void *dst, const void *src, size_t len)
     };
 
     assert(level <= 2);
+
+    /* A count of 0 is the register's largest, so scu_dma_config_set can't tell it from one: refused here (#1154) */
+#ifndef NDEBUG
+    if (len == 0) {
+        __scu_dma_refused("scu_dma_transfer", SCU_DMA_REFUSAL_LENGTH, (uintptr_t)dst, (uintptr_t)src, len);
+    }
+#endif /* !NDEBUG */
 
     scu_dma_config_start(level, &dma_handle, NULL, NULL);
 }

@@ -424,6 +424,7 @@ INSTALL_HEADER_FILES+= \
 INSTALL_HEADER_FILES+= \
 	./scu/:scu.h:janus/ \
 	./scu/scu/:dma.h:janus/scu/ \
+	./scu/scu/:dma_rules.h:janus/scu/ \
 	./scu/scu/:dsp.h:janus/scu/ \
 	./scu/scu/:ic.h:janus/scu/ \
 	./scu/scu/:map.h:janus/scu/ \

@@ -273,6 +273,8 @@ if(SATURN_BUILD_TESTS)
 	add_subdirectory(tests/model_cost)
 	add_subdirectory(tests/scu_dma_illegal)
 	add_subdirectory(tests/scu_dma_off)
+	# Each rule of what the SCU's DMA takes broken at its call (#1154, dma_refused.py).
+	add_subdirectory(tests/dma_refused)
 	# The probes that wait for a console (console_probes.py runs them on the native).
 	add_subdirectory(tests/console_probes)
 	# The SAROO's 8 MB of RAM (#1062): the console's disc and the two a PC can run whole.

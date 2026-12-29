@@ -21,6 +21,7 @@
 
 #include <scu/map.h>
 #include <scu/ic.h>
+#include <scu/dma_rules.h>
 
 __BEGIN_DECLS
 
@@ -36,6 +37,10 @@ __BEGIN_DECLS
 ///    and indirect (sdk/tests/scu_dma_illegal, #286). //? Its colour RAM, its registers and longer reads are not
 ///    measured on a console: sdk/tests/console_probes's dma_vdp2 asks it (#808).
 /// -# Reading from or writing to LWRAM locks up the machine.
+/// -# A call that gives the DMA a transfer it doesn't take asserts, naming the source, the destination, the size or the
+///    alignment: scu_dma_config_set() (and so scu_dma_config_start() and scu_dma_transfer()), vdp_dma_enqueue(),
+///    vdp_dma_xfer_enqueue() and vdp1_sync_cmdt_put(). The rules, each with its manual and page, are dma_rules.h's
+///    (#1154). An indirect table's entries are not looked at, only the table's address.
 /// -# The write address add values allowed depend on the area the
 ///    DMA accesses:
 ///   - HWRAM                            → 0x02 allowed
@@ -184,14 +189,6 @@ typedef enum scu_dma_stride {
     /// @brief 128-byte stride.
     SCU_DMA_STRIDE_128_BYTES = 0x07
 } scu_dma_stride_t;
-
-/// @brief The SCU's address bits in DxR, DxW and a transfer table's addresses: 26 to 0 (Figures 3.1 and 3.2, p. 41).
-#define SCU_DMA_ADDRESS_MASK (0x07FFFFFFUL)
-/// @brief The B-bus's part of the SCU's map, from its first address: the sound, VDP1 and VDP2 regions (SCU User's
-/// Manual, Figure 1.3, p. 4).
-#define SCU_DMA_BUS_B_FIRST  (0x05A00000UL)
-/// @brief The B-bus's part of the SCU's map, the address past its end (Figure 1.3, p. 4).
-#define SCU_DMA_BUS_B_END    (0x05FC0000UL)
 
 /// @brief The write address add value (DxWA) a copy into @p dst needs to arrive whole.
 /// @details On the B-bus the SCU writes in the bus's units and adds DxWA after each (SCU User's Manual, p. 43, and
@@ -626,7 +623,9 @@ extern void scu_dma_config_buffer(scu_dma_handle_t *handle,
 
 /// @brief Commits handle to SCU-DMA level I/O registers.
 ///
-/// @details Waits for the level first, and for level 1 too when @p level is 2. A caller that starts the level itself
+/// @details Asserts first what dma_rules.h says the DMA doesn't take (#1154): in direct mode the handle's source,
+/// destination and byte count for the level (DxC 0 is the register's largest), in indirect mode the table's address.
+/// Waits for the level first, and for level 1 too when @p level is 2. A caller that starts the level itself
 /// afterwards (scu_dma_level_fast_start()) masks interrupts from this call to that start, or calls
 /// scu_dma_config_start(), which does: see there for why levels 1 and 2 need it.
 ///
@@ -651,7 +650,9 @@ extern void scu_dma_config_set(scu_dma_level_t level,
 /// @brief Perform a transfer.
 ///
 /// @details Transfer is asynchronous. Use @p scu_dma_transfer_wait to wait for
-/// the transfer to complete. One direct mode transfer, with the write address
+/// the transfer to complete. Asserts what the DMA doesn't take, before anything is written (#1154, dma_rules.h): a
+/// source or a destination it doesn't reach (low work RAM), both on one bus, a destination on the A-bus, a @p len of 0
+/// or more than the level moves. One direct mode transfer, with the write address
 /// add value its destination needs to arrive whole
 /// (scu_dma_write_stride_get(): 2 bytes on the B-bus, 4 elsewhere, #795).
 /// Level 0 moves up to 100000H bytes, levels 1 and 2 up to 1000H: their byte
