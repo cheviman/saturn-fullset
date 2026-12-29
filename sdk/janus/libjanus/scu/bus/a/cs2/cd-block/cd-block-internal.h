@@ -118,6 +118,10 @@ __cd_block_ahead_end(void)
     }
 }
 
+/* cd-block_read.c's: the disc's end read from the TOC while the program loads, for cd_read_start() not to wait for it
+ * in a frame (#1179). Weak, so a program with no background read sends no command for it. */
+extern void __cd_read_disc_end_ask(void) __attribute__((weak));
+
 /* What marks the disc in the drive, for a caller that keeps something it read from it (cdfs_path.c, #942): the same
  * number while the disc can't have changed, and 0 when nothing says so and nothing may be kept. */
 extern uint32_t __cd_block_disc_mark_get(void);

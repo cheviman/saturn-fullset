@@ -62,4 +62,5 @@ saturn_add_disc(cd_read_end_blind
 	IP_TITLE "SATURN-FULLSET CD READ END BLIND"
 )
 target_compile_definitions(cd_read_end_blind PRIVATE CD_READ_END_BLIND)
-target_include_directories(cd_read_end_blind PRIVATE "${_cd_block}")
+target_include_directories(cd_read_end_blind PRIVATE "${_cd_block}" "${SATURN_SDK}/janus/libjanus/scu/bus/b/vdp"
+	"${SATURN_SDK}/janus/libjanus/scu/bus/cpu" "${SATURN_SDK}/janus/libjanus/scu")

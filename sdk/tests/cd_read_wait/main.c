@@ -37,7 +37,7 @@
 #define READ_SECTORS	32U
 #define READ_BYTES	(READ_SECTORS * CDFS_SECTOR_SIZE)
 // A read that has not ended yet when it is let go, or when a wait of LIMIT_FIELDS gives up: the drive needs over a
-// second for it at double speed. The disc's sectors from the start, again and again.
+// second for it at double speed. The disc's sectors from its 16th on, which FILL.BIN makes sure it has.
 #define LONG_SECTORS	200U
 #define LONG_BYTES	(LONG_SECTORS * CDFS_SECTOR_SIZE)
 #define LIMIT_FIELDS	10U

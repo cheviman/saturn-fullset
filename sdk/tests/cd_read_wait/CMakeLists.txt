@@ -4,9 +4,9 @@
 #               cd_read_wait_old is the control: the wait programs wrote by themselves, cd_read_cancel() alone, and an
 #               engine that holds a read taken back until its next command. sdk/tests/cd_read_wait.py builds and runs
 #               both.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      24-12-2026
-# Modified:     24-12-2026
+# Modified:     29-12-2026 (0.1.1: the discs hold the 200 sectors main.c reads, #1179)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -17,8 +17,14 @@ if(NOT SATURN_SDK)
 endif()
 add_subdirectory("${SATURN_SDK}" sdk)
 
+# What fills the discs: main.c reads 200 sectors from the disc's 16th on, whatever they hold, and a disc with the program
+# alone ends before them, where cd_read_start() refuses the range (#1179).
+string(REPEAT "cd_read_wait...\n" 32768 _fill)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/FILL.BIN" CONTENT "${_fill}" @ONLY NEWLINE_STYLE UNIX)
+
 saturn_add_disc(cd_read_wait
 	SOURCES main.c
+	FILES "${CMAKE_CURRENT_BINARY_DIR}/FILL.BIN"
 	IP_TITLE "SATURN-FULLSET CD READ WAIT"
 )
 target_compile_options(cd_read_wait PRIVATE -Werror)
@@ -39,6 +45,7 @@ string(REPLACE "${_gone}" "(void)_gone; /* cd_read_wait_old: left out (CMakeList
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cd-block_read_old.c" CONTENT "${_read}" @ONLY NEWLINE_STYLE UNIX)
 saturn_add_disc(cd_read_wait_old
 	SOURCES main.c "${CMAKE_CURRENT_BINARY_DIR}/cd-block_read_old.c"
+	FILES "${CMAKE_CURRENT_BINARY_DIR}/FILL.BIN"
 	IP_TITLE "SATURN-FULLSET CD READ WAIT OLD"
 )
 target_compile_definitions(cd_read_wait_old PRIVATE CD_READ_WAIT_OLD)
