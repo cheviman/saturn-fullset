@@ -183,11 +183,12 @@ __BEGIN_DECLS
 //? What a console's CD block answers to a play that passes the lead-out isn't measured, nor whether a SAROO's TOC has
 // its image's lead-out; the native emulator stops at it (saturn-chevoz spec/cdblock/play.md). The blocking reads aren't
 // refused: cd_block_sector_read(), cd_block_sectors_read(), cd_block_bytes_read() and what goes through them (fopen's
-// reads, fs_load(), cdfs) return CD_BLOCK_ERROR_TIMEOUT once 900 fields pass with no sector, about 15 s at 60 Hz. //?
-// With the display off they count no field (TVSTAT's VBLANK stays 1, ST-058-R2, TVSTAT, p. 21) and never return; while
-// a sound plays they are the stream's and counted by the FRT. A stream (codec/stream.h) takes its range from the file's
-// directory entry: only an image cut short of it reaches the lead-out, and the stream then asks the drive again and
-// again, with no error.
+// reads, fs_load(), cdfs) return CD_BLOCK_ERROR_TIMEOUT once 900 fields pass with no sector, about 15 s at 60 Hz, with
+// the display off too: the fields are then the V counter's (vdp2_tvmd_vblank_get(), #416, #1197). //? By reading alone:
+// with EXTEN's EXLTEN set (a Stunner's latch) a read of EXTEN latches no V counter, and with the display off too no
+// field would be counted. While a sound plays they are the stream's and counted by the FRT. A stream (codec/stream.h)
+// takes its range from the file's directory entry: only an image cut short of it reaches the lead-out, and the stream
+// then asks the drive again and again, with no error.
 //
 // The drive is one:
 //  - While a sound plays from the disc (codec/stream.h), cd_read_start() refuses (CD_READ_ERROR_STREAM), and while a
