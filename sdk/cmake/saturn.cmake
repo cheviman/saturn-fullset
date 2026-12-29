@@ -12,9 +12,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.47.0
+# Version:      0.48.0
 # Created:      17-11-2026
-# Modified:     29-12-2026 (0.47.0: FORMAT bones and its words, #1196); 29-12-2026 (0.46.0: the Saturn's buttons, saturn_add_button_art, #1191); 29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     29-12-2026 (0.48.0: saturn_add_overlay's FUNCTION_ORDER, #703); 29-12-2026 (0.47.0: FORMAT bones and its words, #1196); 29-12-2026 (0.46.0: the Saturn's buttons, saturn_add_button_art, #1191); 29-12-2026 (0.45.0: an overlay with its own gamemath, #1172); 29-12-2026 (0.44.1: an overlay of C or C++ and assembly, #1167); 29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -165,7 +165,8 @@
 #   	SOURCES <files>...                # C, C++ or assembly; before saturn_add_disc or saturn_add_program (#905)
 #   	[LIBRARIES <names>...]            # Janus's libraries that go in the overlay, its own copy of them (#1155),
 #   	                                  # and gamemath, of libjanus (#1172)
-#   	[REGION <region>])                # the region it goes in, in a program with more than one (#1119)
+#   	[REGION <region>]                 # the region it goes in, in a program with more than one (#1119)
+#   	[FUNCTION_ORDER <file>])          # its functions in the order satsym order wrote for it (#703)
 #
 # An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay of
 # the program shares: <mm/overlay.h>'s overlay_load("NAME") reads it, or overlay_load_start() while the program goes on
@@ -251,6 +252,9 @@
 # .text's own start and the rest after them (--section-ordering-file, binutils 2.43 and later; the ones it doesn't name
 # go as they would). The same instructions at other addresses: what the program computes doesn't change. Without the
 # keyword the link's command is the one it was.
+# An overlay's functions have their own file, saturn_add_overlay's FUNCTION_ORDER (satsym order --overlay, or
+# function_order.py --overlay): its lines go in the overlay's section, before the rest of its .text, and the program's
+# FUNCTION_ORDER orders only .text. Without it the overlay's section is as it was.
 #
 # CRASH_SYMBOLS puts the program's functions and source lines after it in its binary (satsym embed, #25), so that the
 # crash screen names them. They are in high work RAM while the program runs, and the heap starts after them: some
@@ -780,7 +784,7 @@ endfunction()
 # writes as <NAME>.OVL. Declared before the program (saturn_add_disc or saturn_add_program), which reads them back
 # from global properties, as the folder that calls this may not be the one that included saturn.cmake (#99).
 function(saturn_add_overlay program overlay)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "" "REGION" "SOURCES;LIBRARIES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "REGION;FUNCTION_ORDER" "SOURCES;LIBRARIES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -828,6 +832,12 @@ function(saturn_add_overlay program overlay)
 	set_property(GLOBAL APPEND PROPERTY SATURN_OVERLAYS_${program} "${overlay}")
 	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_SOURCES "${_sources}")
 	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_REGION "${arg_REGION}")
+	set(_order "")
+	if(arg_FUNCTION_ORDER)
+		cmake_path(ABSOLUTE_PATH arg_FUNCTION_ORDER BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE
+			OUTPUT_VARIABLE _order)
+	endif()
+	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_ORDER "${_order}")
 endfunction()
 
 # OVERLAY_REGION's regions (#905, #1119), checked: <region>_RAM, <region>_SIZE and <region>_OVERLAYS, the ones declared
@@ -934,6 +944,26 @@ function(_saturn_overlay_script caller name overlays prefix script_var)
 	set(_rest "")
 	set(_index 0)
 	foreach(_ovl IN LISTS overlays)
+		# FUNCTION_ORDER's lines (#703), satsym order's for this overlay: first in its .text, so the functions they name
+		# go there in that order. The script is written at configure, so a changed file configures again.
+		set(_order_lines "")
+		get_property(_order GLOBAL PROPERTY SATURN_OVERLAY_${name}_${_ovl}_ORDER)
+		if(_order)
+			if(NOT EXISTS "${_order}")
+				message(FATAL_ERROR "saturn_add_overlay(${name} ${_ovl}): FUNCTION_ORDER ${_order} isn't there: "
+					"sdk/tests/function_order.py --overlay makes it from the program built without it")
+			endif()
+			set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_order}")
+			file(STRINGS "${_order}" _lines)
+			foreach(_line IN LISTS _lines)
+				if(_line MATCHES "^ *\\*\\(\\.overlay\\.${_ovl}\\.text\\.[^ ()]+\\)$")
+					string(APPEND _order_lines "    ${_line}\n")
+				elseif(NOT _line MATCHES "^/\\*.*\\*/$" AND NOT _line STREQUAL "")
+					message(FATAL_ERROR "saturn_add_overlay(${name} ${_ovl}): FUNCTION_ORDER ${_order} isn't an order of "
+						"this overlay (satsym order --overlay ${_ovl} writes one): ${_line}")
+				endif()
+			endforeach()
+		endif()
 		string(APPEND _phdrs "overlay_${_ovl} PT_LOAD;\n  ")
 		# The header's first 12 bytes: the magic, the version, the index, then the CRC, a zero and the size, which
 		# satpack overlay writes, as it writes the 20 bytes of the build id after them.
@@ -944,6 +974,7 @@ function(_saturn_overlay_script caller name overlays prefix script_var)
 			"      BYTE (1) BYTE (${_index}) BYTE (0) BYTE (0)\n"
 			"      LONG (0)\n"
 			"      LONG (0) LONG (0) LONG (0) LONG (0) LONG (0)\n"
+			"${_order_lines}"
 			"      *(.overlay.${_ovl}.text .overlay.${_ovl}.text.*)\n"
 			"      *(.overlay.${_ovl}.rodata .overlay.${_ovl}.rodata.* .overlay.${_ovl}.rdata)\n"
 			"      *(.overlay.${_ovl}.data .overlay.${_ovl}.data.* .overlay.${_ovl}.sdata .overlay.${_ovl}.sdata.*)\n"
