@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
+ *    Modified:     29-12-2026 (0.5.0: draw_list_deinit() gives the list back, #1153);
+ *                  29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
  *                  28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
  *                  24-12-2026 (0.2.4: high-speed shrink, #706);
  *                  18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
@@ -254,7 +255,7 @@ bool draw_list_init(void);
 /// size, so the link says whether it fits.
 ///
 /// The list holds @p tables tables, or as many as the command table region and table 0 if that is fewer
-/// (draw_list_capacity_get() says). The memory is the list's until the next init of either kind.
+/// (draw_list_capacity_get() says). The memory is the list's until the next init of either kind or draw_list_deinit().
 ///
 /// @param memory DRAW_LIST_MEMORY_SIZE(tables) bytes, on DRAW_LIST_MEMORY_ALIGN bytes, outside low work RAM; NULL
 /// 	       leaves a list of no tables, as draw_list_init() with no memory.
@@ -288,6 +289,20 @@ bool draw_list_memory_init(void *memory, uint16_t tables);
 /// draw_list_memory_split_init(list_tables, (void *)LWRAM(0), 512);
 /// @endcode
 bool draw_list_memory_split_init(void *tables_memory, void *sort_memory, uint16_t tables);
+
+/// Gives the list back, whichever way it was got (#1153): the heap's blocks are freed, and the program's memory is its
+/// own again. It waits until the last list sent has been read, and what was added after that one is dropped. With no
+/// list it does nothing.
+///
+/// The list has no tables from here to the next init, as after a draw_list_init() with no memory: every add is refused
+/// and nothing is written. The VDP1 goes on drawing the last list sent, which is in its own memory.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_deinit(); // the title is over: its list's memory is the level's now
+/// level_load(list_memory, sizeof(list_memory));
+/// @endcode
+void draw_list_deinit(void);
 
 /// How many tables the list can hold, the preamble and the end among them.
 ///

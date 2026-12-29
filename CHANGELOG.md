@@ -25,6 +25,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **liblayer2d: the draw list in the program's memory** (`draw_list_memory_init()`, `draw_list_memory_split_init()`,
   `layer2d/draw_list.h`, #1152): the list in a `static` array of `DRAW_LIST_MEMORY_SIZE(tables)` bytes, which the link counts,
   with no `malloc()` linked for it. The sort's 6 bytes a table may be in low work RAM.
+- **liblayer2d: the draw list given back** (`draw_list_deinit()`, `layer2d/draw_list.h`, #1153), whichever way it was got: the
+  heap's blocks are freed or the program's memory is its own again, once the last list sent has been read.
 - **liblayer2d: how wide a string is** (`text_width()`, `layer2d/text.h`, #1150): the dots of its widest line in a font and a
   spacing, as `text_vdp1_draw()` moves the pen, for text in the middle or against the right.
 - **libmic3d compiles in C++** (#1151), from C++14 on, with and without `<math.h>` or `<cmath>`. A C++ program writes the

@@ -4,10 +4,12 @@
  *                  the first window, then in a second one polygons, a sprite and a kept run, and the calls' results in
  *                  VDP1 VRAM. The list comes from the heap, or, by the disc's definition, from the program's memory, in
  *                  one part (MEMORY_OWN), in two (MEMORY_SPLIT) or a table short (MEMORY_SHORT); MEMORY_NOHEAP leaves
- *                  draw_list_init() room for the tables and not for the rest. draw_list_memory.py reads VDP1 VRAM.
- *    Version:      0.1.0
+ *                  draw_list_init() room for the tables and not for the rest. MEMORY_DEINIT gives the list back time
+ *                  after time (#1153) and then draws with none (1) or takes it once more (2); MEMORY_LEAK, its control,
+ *                  keeps as much of the heap each time. draw_list_memory.py reads VDP1 VRAM.
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: draw_list_deinit(), #1153)
  *    Author:       Sebastian Toyos
  */
 
@@ -32,6 +34,12 @@
 #endif
 #ifndef MEMORY_NOHEAP
 #define MEMORY_NOHEAP	0
+#endif
+#ifndef MEMORY_DEINIT
+#define MEMORY_DEINIT	0
+#endif
+#ifndef MEMORY_LEAK
+#define MEMORY_LEAK	0
 #endif
 
 // The sprite screen over the back screen (PRISA, ST-058-R2 p. 209): any priority above 0 shows it.
@@ -79,7 +87,11 @@ enum {
 // The room left for draw_list_init(): its first block, the tables, and nothing for the sort's arrays.
 #define HEAP_ROOM		((SCENE_CMDT_COUNT + 1) * sizeof(vdp1_cmdt_t))
 
-#if MEMORY_OWN || MEMORY_SHORT
+// The times the list is taken from the heap and given back: SCENE_CMDT_COUNT's list, 2,432 bytes, this many times is
+// more than high work RAM, so a list that isn't freed leaves no room before the last one.
+#define DEINIT_ROUNDS		512
+
+#if MEMORY_OWN || MEMORY_SHORT || MEMORY_DEINIT
 static struct {
 	uint8_t memory[DRAW_LIST_MEMORY_SIZE(SCENE_LIST_TABLES)];
 	uint8_t guard[GUARD_SIZE];
@@ -101,7 +113,7 @@ static draw_list_kept_t _kept;
 static uint16_t _init;
 static uint16_t _room = 1;
 
-#if MEMORY_NOHEAP
+#if MEMORY_NOHEAP || MEMORY_LEAK
 // Kept so that the compiler can't drop a malloc() whose block nothing reads.
 static void * volatile _taken;
 #endif
@@ -123,6 +135,10 @@ _list_init(void)
 {
 #if MEMORY_OWN || MEMORY_SHORT
 	(void)memset(_own.guard, GUARD_BYTE, GUARD_SIZE);
+
+	// Given back and taken again, in a program that must link no free() for it (#1153).
+	(void)draw_list_memory_init(_own.memory, SCENE_LIST_TABLES - MEMORY_SHORT);
+	draw_list_deinit();
 
 	return draw_list_memory_init(_own.memory, SCENE_LIST_TABLES - MEMORY_SHORT);
 #elif MEMORY_SPLIT
@@ -147,6 +163,32 @@ _list_init(void)
 	_room = ((room != NULL) && (_taken != NULL)) ? 1 : 0;
 
 	return listed;
+#elif MEMORY_DEINIT
+	bool given = true;
+
+	(void)memset(_own.guard, GUARD_BYTE, GUARD_SIZE);
+
+	for (uint32_t i = 0; i < DEINIT_ROUNDS; i++) {
+		given = draw_list_init() && given;
+		draw_list_deinit();
+		given = (draw_list_capacity_get() == 0) && given;
+#if MEMORY_LEAK
+		_taken = malloc(DRAW_LIST_MEMORY_SIZE(SCENE_CMDT_COUNT + 1));
+#endif
+	}
+
+	given = draw_list_memory_init(_own.memory, SCENE_LIST_TABLES) && given;
+	draw_list_deinit();
+	// With no list, nothing.
+	draw_list_deinit();
+	given = (draw_list_capacity_get() == 0) && given;
+	_room = given ? 1 : 0;
+
+#if MEMORY_DEINIT == 2
+	return draw_list_init();
+#else
+	return draw_list_capacity_get() != 0;
+#endif
 #else
 	return draw_list_init();
 #endif
@@ -155,7 +197,7 @@ _list_init(void)
 static bool
 _guards_intact(void)
 {
-#if MEMORY_OWN || MEMORY_SHORT
+#if MEMORY_OWN || MEMORY_SHORT || MEMORY_DEINIT
 	return _guard_intact(_own.guard);
 #elif MEMORY_SPLIT
 	return _guard_intact(_own.guard) && _guard_intact(SPLIT_SORT_GUARD);
