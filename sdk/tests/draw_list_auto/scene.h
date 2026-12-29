@@ -18,6 +18,8 @@
 #define SCENE_STRIP_HEIGHT	28
 #define SCENE_OVER		8
 #define SCENE_COLORS		6
+// The side of the fade's red square, at the top left.
+#define SCENE_MARK		16
 
 // The lists between these two are counted against the fields they took.
 #define SCENE_COUNT_FROM	20

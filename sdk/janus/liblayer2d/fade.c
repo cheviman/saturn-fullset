@@ -3,9 +3,10 @@
  *    Description:  Fades (#127): the colour offset of the screens chosen stepped from one offset to another,
  *                  through Janus's vdp2_scrn_coff_set and vdp2_scrn_coff_rgb_set. And fades by mix (#1161): the line
  *                  colour screen under each screen that fades, at the screen's colour calculation ratio.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     29-12-2026 (0.2.0: the fade by mix, #1161);
+ *    Modified:     29-12-2026 (0.3.0: three places for the back screen of a fade by mix, #1186);
+ *                  29-12-2026 (0.2.0: the fade by mix, #1161);
  *                  23-11-2026
  *    Author:       Sebastian Toyos
  */
@@ -183,7 +184,7 @@ fade_mix_begin(fade_mix_t *mix)
 	}
 
 	// Not reset: after fade_mix_end and a vdp2_sync this is the place that isn't shown.
-	mix->back_place &= 1;
+	mix->back_place %= FADE_MIX_BACK_PLACES;
 	fade_mix_put(mix, mix->groups[0].from, mix->groups[1].from);
 }
 
@@ -316,7 +317,10 @@ _mix_check(const fade_mix_t *mix)
 	if ((screens & VDP2_SCRN_BACK) != 0) {
 		assert(((mix->back_offset == VDP2_SCRN_COFF_A) || (mix->back_offset == VDP2_SCRN_COFF_B)) &&
 		    "fade_mix: offset A or B");
-		assert((mix->back_vram[0] != mix->back_vram[1]) && "fade_mix: two places for the back screen");
+		// A place left at 0, as by an initializer of two, is no VDP2 VRAM address.
+		assert(((mix->back_vram[2] != 0) && (mix->back_vram[0] != mix->back_vram[1]) &&
+		    (mix->back_vram[1] != mix->back_vram[2]) && (mix->back_vram[0] != mix->back_vram[2])) &&
+		    "fade_mix: three places for the back screen");
 
 		const uint16_t selected __unused = (mix->back_offset == VDP2_SCRN_COFF_B) ? regs->clofsl : (uint16_t)~regs->clofsl;
 
@@ -383,7 +387,7 @@ _mix_back_put(fade_mix_t *mix, uint8_t amount)
 
 	vdp2_scrn_back_color_set(mix->back_vram[mix->back_place],
 	    RGB888_RGB1555(1, channels[0], channels[1], channels[2]));
-	mix->back_place ^= 1;
+	mix->back_place = (uint8_t)((mix->back_place + 1) % FADE_MIX_BACK_PLACES);
 }
 
 static bool

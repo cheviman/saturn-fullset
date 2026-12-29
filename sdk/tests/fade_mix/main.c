@@ -48,8 +48,9 @@
 #define PAGE1_VRAM	VDP2_VRAM_ADDR(2, 0x04000)
 #define BACK0_VRAM	VDP2_VRAM_ADDR(3, 0x1FFF8)
 #define BACK1_VRAM	VDP2_VRAM_ADDR(3, 0x1FFFA)
+#define BACK2_VRAM	VDP2_VRAM_ADDR(3, 0x1FFFC)
 #define LINE_VRAM	VDP2_VRAM_ADDR(3, 0x1FFFE)
-/* The back screen before any fade, outside the fade's two places. */
+/* The back screen before any fade, outside the fade's places. */
 #define FIRST_BACK_VRAM	VDP2_VRAM_ADDR(3, 0x1FFF6)
 /* A character number counts in 32-byte characters; a page's name table is 64 x 64 two-word names. */
 #define CHAR_BYTES	32
@@ -85,7 +86,7 @@ user_init(void)
 #if FADE_MIX_CONTROL != CONTROL_OFFSET
 static fade_mix_t _mix = {
 	.line_vram = LINE_VRAM,
-	.back_vram = { BACK0_VRAM, BACK1_VRAM },
+	.back_vram = { BACK0_VRAM, BACK1_VRAM, BACK2_VRAM },
 	.back_color = RGB1555_INITIALIZER(1, COLOUR_R, COLOUR_G, COLOUR_B),
 	.back_offset = VDP2_SCRN_COFF_A,
 	.groups = {

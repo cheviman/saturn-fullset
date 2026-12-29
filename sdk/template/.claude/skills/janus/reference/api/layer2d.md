@@ -193,7 +193,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `fade_step(fade)` — advances one step; false at end.
 - `fade_offset_get(fade, step)` — computes offset at any step.
 - `fade_stop(fade)` — turns offset off for the fade's screens.
-- `fade_mix_t`, `fade_mix_group_t` — a mix towards `color`: line colour and back screen places, two groups of screens with their amounts (0 to `FADE_MIX_WHOLE`, 32) and sprite ratio registers (`FADE_MIX_SPRITE_ALL`).
+- `fade_mix_t`, `fade_mix_group_t` — a mix towards `color`: line colour and back screen places (`back_vram`, three, `FADE_MIX_BACK_PLACES`), two groups of screens with their amounts (0 to `FADE_MIX_WHOLE`, 32) and sprite ratio registers (`FADE_MIX_SPRITE_ALL`).
 - `fade_mix_start(fade, mix, steps)` — a fade by mix that `fade_step` advances and `fade_stop` ends; not with half transparency.
 - `fade_mix_begin(mix)`, `fade_mix_put(mix, first, second)`, `fade_mix_end(mix)` — the same with the program's own amounts, one put a `vdp2_sync`.
 - `fade_mix_amount_get(fade, group, step)` — a group's amount at any step.

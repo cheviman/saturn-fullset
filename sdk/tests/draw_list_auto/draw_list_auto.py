@@ -5,7 +5,9 @@ Description:  Checks the automatic interval's test (#1182). draw_list_auto_show 
               with about 80 % of it taken in the CPU and in the VDP1: every picture taken has the sprites and the back
               screen of the same list, and 120 lists take 120 fields. --control checks the disc that writes table 0's
               CMDLINK itself in the V blank that applies the registers, which must show sprites and back screen of
-              different lists.
+              different lists. --fade checks the disc whose back screen is a fade by mix's (#1186): every picture is one
+              colour from the first line to the last, the sprites', but for their red square, which is of the same step;
+              with --control, the disc whose fade has two places.
 Version:      0.1.0
 Created:      29-12-2026
 Modified:     29-12-2026
@@ -65,6 +67,21 @@ def one_list(scene, frame):
 		for d, b in zip(dark, bright))
 
 
+def one_step(scene, frame):
+	"""Whether the picture is one step of the fade: one colour but for the sprites' square, of that colour's red."""
+	width, height, data = frame
+	side = scene["MARK"]
+	rest, mark = set(), set()
+	for y in range(height):
+		for x in range(width):
+			dot = tuple(data[(y * width + x) * 4:(y * width + x) * 4 + 3])
+			(mark if x < side and y < side else rest).add(dot)
+	if len(rest) != 1 or len(mark) != 1:
+		return False
+	colour, square = rest.pop(), mark.pop()
+	return square == (colour[0], 0, 0)
+
+
 def check(ok, what, fails):
 	print("%s %s" % ("ok  " if ok else "FAIL", what))
 	if not ok:
@@ -75,6 +92,7 @@ def main(argv=None):
 	parser = argparse.ArgumentParser(description="The automatic interval's test (#1182).")
 	parser.add_argument("build", help="the folder with the discs")
 	parser.add_argument("--control", action="store_true", help="check the control disc: it must fail")
+	parser.add_argument("--fade", action="store_true", help="the discs of the fade by mix (#1186)")
 	parser.add_argument("--out", default=None, help="output directory (default: <build>/draw_list_auto_out)")
 	framecheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
@@ -92,8 +110,20 @@ def main(argv=None):
 		return 2
 
 	way = "control" if args.control else "show"
+	if args.fade:
+		way = "fade_control" if args.control else "fade"
 	disc = "draw_list_auto_" + way
 	fails = []
+
+	if args.fade:
+		for frames in MOVING:
+			picture, _ = run_disc(run, build, out_dir, disc, frames)
+			check(one_step(scene, picture), "%s: one step over the whole picture at frame %d" % (way, frames), fails)
+		if args.control:
+			print("draw_list_auto: %s" % ("control failed as it must" if fails else "CONTROL: every picture was whole"))
+			return 0 if fails else 1
+		print("draw_list_auto: %s" % ("%d FAIL" % len(fails) if fails else "passed"))
+		return 1 if fails else 0
 	_, vram = run_disc(run, build, out_dir, disc, MOVING[-1] + 200, dump=True)
 	results = {name: word(vram, scene["RESULT_VRAM"] + 2 * i) for i, name in enumerate(RESULT_NAMES)}
 	check(results["magic"] == scene["RESULT_MAGIC"], way + " ran", fails)

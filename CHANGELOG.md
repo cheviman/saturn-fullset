@@ -52,6 +52,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   where the colour offset adds and changes hues on the way. The back screen and the sprites fade with the planes to the
   bit, and two groups of screens by their own amounts. `fade_step()` and `fade_stop()` take it; `fade_t` gains `mix`,
   NULL for a fade by offset.
+  The back screen's word takes three places of VRAM in turn (`back_vram`, `FADE_MIX_BACK_PLACES`, #1186): with
+  `draw_list_frames_set()` in the automatic interval two earlier steps are still to be seen when one is written.
 - **libmic3d: models of bones** (`mic3d/bones.h`, #1162): a mesh whose points are kept once, each on a bone, with 12 numbers a
   bone and frame, turned as it is drawn, blended between two kept frames and lit in the shades of its palettes. Alone, as a
   run of commands in the program's memory or linked by depth, on either SH-2; or many of them with a ground and loose

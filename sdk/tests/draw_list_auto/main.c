@@ -5,7 +5,9 @@
  *                  colour). With AUTO_SHOW the list is draw_list's, shown with draw_list_show() and committed with
  *                  vdp2_sync(), both with interrupts masked. With AUTO_HAND, the control, the program writes its lists
  *                  itself in two places and writes table 0's CMDLINK in the V blank that applies the vdp2_sync() made
- *                  for it.
+ *                  for it. With AUTO_FADE the program is AUTO_SHOW's, but the back screen is a fade by mix's (#1186): a
+ *                  step a list, white to black, over the back screen and the sprites, which are white but for a red
+ *                  square. AUTO_FADE_TWO, its control, has the fade use two of its three places.
  *    Version:      0.1.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
@@ -16,6 +18,7 @@
 
 #include <janus.h>
 #include <draw_list.h>
+#include <fade.h>
 
 #include "scene.h"
 
@@ -30,6 +33,22 @@
 #define RESULT_SHOW		4
 
 #define LIST_TABLES		(DRAW_LIST_PREAMBLE_COUNT + (SCENE_STRIPS * SCENE_OVER) + DRAW_LIST_END_COUNT)
+
+#if defined(AUTO_FADE) || defined(AUTO_FADE_TWO)
+#define FADE
+#define WHITE		0xFFFF
+#define RED		0x801F
+
+static fade_mix_t _mix = {
+	// The last entry of colour RAM's 1,024 in the mode main() finds.
+	.line_cram = 1023,
+	.line_vram = VDP2_VRAM_ADDR(3, 0x1FFFE),
+	.back_vram = { VDP2_VRAM_ADDR(3, 0x1FFF8), VDP2_VRAM_ADDR(3, 0x1FFFA), VDP2_VRAM_ADDR(3, 0x1FFFC) },
+	.back_color = RGB1555_INITIALIZER(1, 31, 31, 31),
+	.back_offset = VDP2_SCRN_COFF_A,
+	.groups = { { .screens = VDP2_SCRN_SPRITE | VDP2_SCRN_BACK, .sprite_ratios = FADE_MIX_SPRITE_ALL } }
+};
+#endif
 
 // The back screen's colours, a word each, at the end of VDP2 VRAM.
 #define BACK_VRAM(color)	VDP2_VRAM_ADDR(3, 0x01FF00 + (2 * (color)))
@@ -184,11 +203,31 @@ _frame(uint32_t list)
 	draw_list_begin(NULL);
 
 	for (uint32_t i = 0; i < (SCENE_STRIPS * SCENE_OVER); i++) {
+#if defined(FADE)
+		draw_list_shape_t shape = { .kind = DRAW_LIST_SHAPE_POLYGON, .color = WHITE };
+#else
 		draw_list_shape_t shape = { .kind = DRAW_LIST_SHAPE_POLYGON, .color = _dark(_colors[list % SCENE_COLORS]) };
+#endif
 
 		_points(shape.points, i % SCENE_STRIPS);
 		(void)draw_list_shape_add(&shape, 1);
 	}
+
+#if defined(FADE)
+	// The red square that shows the sprites are there, and of which step.
+	const draw_list_shape_t square = {
+		.kind = DRAW_LIST_SHAPE_POLYGON,
+		.points = {
+			INT16_VEC2_INITIALIZER(0, 0),
+			INT16_VEC2_INITIALIZER(SCENE_MARK - 1, 0),
+			INT16_VEC2_INITIALIZER(SCENE_MARK - 1, SCENE_MARK - 1),
+			INT16_VEC2_INITIALIZER(0, SCENE_MARK - 1)
+		},
+		.color = RED
+	};
+
+	(void)draw_list_shape_add(&square, 0);
+#endif
 
 	_cpu_work();
 	draw_list_submit();
@@ -203,7 +242,15 @@ _frame(uint32_t list)
 	const uint16_t ticks = (uint16_t)(cpu_frt_count_get() - from);
 
 	// The settings of this list, written when they are about to be committed.
+#if defined(FADE)
+#if defined(AUTO_FADE_TWO)
+	// The control: the fade's first two places in turn, as before #1186.
+	_mix.back_place = (uint8_t)(list & 1);
+#endif
+	fade_mix_put(&_mix, (uint8_t)(list % (FADE_MIX_WHOLE + 1)), 0);
+#else
 	_back_set(list);
+#endif
 	vdp2_sync();
 	cpu_intc_mask_set(sr_mask);
 
@@ -245,6 +292,12 @@ main(void)
 	vdp_sync_vblank_out_set(_vblank_out, NULL);
 
 	_init();
+
+#if defined(FADE)
+	fade_mix_begin(&_mix);
+	vdp2_sync();
+	vdp2_sync_wait();
+#endif
 
 	for (uint32_t list = 0; ; list++) {
 		_frame(list);

@@ -7,9 +7,10 @@
  *                  0..FFH. A fade by mix (#1161) takes the picture to a colour as a whole instead: the line colour
  *                  screen as the second image of each screen that fades, mixed by the screen's colour calculation
  *                  ratio.
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      23-11-2026
- *    Modified:     29-12-2026 (0.2.0: the fade by mix, #1161);
+ *    Modified:     29-12-2026 (0.3.0: three places for the back screen of a fade by mix, #1186);
+ *                  29-12-2026 (0.2.0: the fade by mix, #1161);
  *                  18-12-2026 (0.1.2: an example for every function, #44);
  *                  13-12-2026 (0.1.1: a doc comment for every public name, #44);
  *                  23-11-2026
@@ -41,7 +42,7 @@
  *            .color = RGB888_INITIALIZER(0, 0, 0, 0),
  *            .line_cram = 1023,
  *            .line_vram = VDP2_VRAM_ADDR(3, 0x1FFFE),
- *            .back_vram = { VDP2_VRAM_ADDR(3, 0x1FFFA), VDP2_VRAM_ADDR(3, 0x1FFFC) },
+ *            .back_vram = { VDP2_VRAM_ADDR(3, 0x1FFF8), VDP2_VRAM_ADDR(3, 0x1FFFA), VDP2_VRAM_ADDR(3, 0x1FFFC) },
  *            .back_color = RGB1555_INITIALIZER(1, 4, 8, 12),
  *            .back_offset = VDP2_SCRN_COFF_A,
  *            .groups = { { .screens = VDP2_SCRN_NBG0 | VDP2_SCRN_SPRITE | VDP2_SCRN_BACK,
@@ -100,6 +101,11 @@ __BEGIN_DECLS
 /// A fade by mix's whole amount: a colour calculation ratio n is n + 1 of 32 parts of the second image (ST-058-R2
 /// pp. 243-244), so an amount of 32 is the target colour alone and 0 none of it.
 #define FADE_MIX_WHOLE 32
+/// The VRAM words the back screen of a fade by mix takes in turn (#1186). The VDP2 reads the word as it makes the
+/// picture, and a step's is written before the registers that name it are sent: with draw_list_frames_set() in the
+/// automatic interval, where they go a V blank later (draw_list.h), two earlier steps' pictures are still to be seen
+/// when a step is written.
+#define FADE_MIX_BACK_PLACES 3
 /// The groups of a fade by mix: two sets of screens, each with its own amount, to the one target colour.
 #define FADE_MIX_GROUPS 2
 /// fade_mix_group_t's sprite_ratios when every sprite fades: the eight sprite ratio registers (CCRSA to CCRSD,
@@ -130,10 +136,13 @@ typedef struct fade_mix_group {
  *
  * The back screen isn't mixed (it has no colour calculation enable bit, p. 311): the same arithmetic is done on its
  * colour, the word takes the high 5 bits of each channel and colour offset back_offset adds the low 3, on the back
- * screen alone. Its word goes to back_vram, two places that alternate, because VRAM is read as the picture is made: so
- * it changes with the registers, in the same field. So put the amounts once a vdp2_sync at most; call vdp2_sync
- * between fade_mix_end (or fade_stop) and the next begin or start, whose words would otherwise change under the fade
- * still on the screen; and keep the program's own back screen out of those two places.
+ * screen alone. Its word goes to back_vram, FADE_MIX_BACK_PLACES places used in turn, because VRAM is read as the
+ * picture is made: a step's word is written at once, over one that no picture still to be seen reads, and so changes
+ * with the registers, in the same field. Three, and not two, for draw_list_frames_set() in the automatic interval (see
+ * FADE_MIX_BACK_PLACES); there the put comes after draw_list_show(), with the step's vdp2_sync. So put the amounts once
+ * a vdp2_sync at most; call vdp2_sync between fade_mix_end (or fade_stop) and the next begin or start, whose words
+ * would otherwise change under the fade still on the screen; and keep the program's own back screen out of those
+ * places.
  *
  * What it takes, and what it can't be used with:
  * - The colour calculation of the screens that fade, at ratio mode by the top image (CCRTMD 0, CCMD 0, p. 240). A
@@ -162,8 +171,8 @@ typedef struct fade_mix {
 	uint16_t line_cram;
 	/// The VRAM word that says line_cram to the line colour screen (LCTA), written by fade_mix_begin.
 	vdp2_vram_t line_vram;
-	/// The two VRAM words the back screen's colour alternates between, when a group names the back screen.
-	vdp2_vram_t back_vram[2];
+	/// The VRAM words the back screen's colour takes in turn, all different, when a group names the back screen.
+	vdp2_vram_t back_vram[FADE_MIX_BACK_PLACES];
 	/// The back screen's colour before the fade; the program may change it between two puts.
 	rgb1555_t back_color;
 	/// The colour offset the back screen takes, A or B, when a group names it. Its registers are the library's.
@@ -296,7 +305,7 @@ void fade_stop(const fade_t *fade);
 void fade_mix_begin(fade_mix_t *mix);
 
 /// Puts each group's amount in the registers' shadow, and the back screen's colour, for a program that works the
-/// amounts out itself. Once a vdp2_sync at most, as the back screen's word alternates.
+/// amounts out itself. Once a vdp2_sync at most, as the back screen's word takes its places in turn.
 ///
 /// @param mix A fade by mix that fade_mix_begin set up.
 /// @param first The first group's amount, 0 to FADE_MIX_WHOLE.
