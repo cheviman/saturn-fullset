@@ -2,9 +2,9 @@
 # Description:  The scroll planes test's rules (#122). Reads the scene from scenes.h and works out, from the
 #               VDP2 manual's rules alone, the VDP2 registers, VRAM, colour RAM and the frame a program
 #               placing that scene's planes must leave; it never looks at any emulator output.
-# Version:      0.1.2
+# Version:      0.2.0
 # Created:      23-11-2026
-# Modified:     29-11-2026
+# Modified:     28-12-2026 (0.2.0: planes of two pages across, #1143); 29-11-2026
 # Author:       Sebastian Toyos
 
 import os
@@ -46,6 +46,10 @@ LINE_ROOM = 12
 LINES_BANK = 3
 # ZMCTL (p. 129): NBG0 bits 1-0, NBG1 9-8; 01 up to 1/2, 10 up to 1/4.
 ZMCTL_CODE = {1: 0, 2: 1, 4: 2}
+# #1143: PLSZ NxPLSZ 01 is 2 H pages x 1 V page (p. 79); VDP2's high resolutions are HRESO 010B and 011B (p. 16).
+PLSZ_WIDE = 1
+PAGES_WIDE = 2
+HRESO_HIRES = 2
 # TVMD LSMD (bits 7-6, p. 16) by the scene's interlace (0 none, 1 single-density, 2 double-density).
 LSMD = {0: 0, 1: 2, 2: 3}
 
@@ -158,9 +162,10 @@ def _consistency(scene):
 				tiles = scene.get("s%d_nbg%d_tiles" % (n, k))
 				if tiles is None:
 					raise ValueError("scene S%d NBG%d: missing tiles table" % (n, k))
-				if len(tiles) != tile_count * words_per_tile:
+				in_table = scene.get(prefix + "TILE_REPEAT", 0) or tile_count
+				if len(tiles) != in_table * words_per_tile:
 					raise ValueError("scene S%d NBG%d: tiles has %d words, expected %d"
-						% (n, k, len(tiles), tile_count * words_per_tile))
+						% (n, k, len(tiles), in_table * words_per_tile))
 				cells = scene.get("s%d_nbg%d_cells" % (n, k))
 				if cells is None:
 					raise ValueError("scene S%d NBG%d: missing cells table" % (n, k))
@@ -264,6 +269,13 @@ def planes(scene, n):
 			p["step_y"] = scene[prefix + "MAP_STEP_Y"]
 			p["tiles"] = list(scene["s%d_nbg%d_tiles" % (n, k)])
 			p["cells"] = list(scene["s%d_nbg%d_cells" % (n, k)])
+			# #1143: the tiles the program writes are the table's repeated; a tile a place of the map; the boxes of
+			# the map changed after the path (column, row, width, height).
+			p["tile_repeat"] = scene.get(prefix + "TILE_REPEAT", 0)
+			p["by_place"] = bool(scene.get(prefix + "TILE_BY_PLACE", 0))
+			count = scene.get(prefix + "UPDATE_COUNT", 0)
+			boxes = scene.get("s%d_nbg%d_updates" % (n, k), [])
+			p["updates"] = [tuple(boxes[4 * i:4 * i + 4]) for i in range(count)]
 			p["picture"] = None
 			p["picture_w"] = 0
 			p["picture_h"] = 0
@@ -286,7 +298,52 @@ def planes(scene, n):
 
 def map_entry(p, x, y):
 	"""The plane_cell_t of map tile (x, y), any integers (the map repeats past its edges)."""
-	return p["cells"][((x % p["map_w"]) * p["step_x"] + (y % p["map_h"]) * p["step_y"]) % len(p["cells"])]
+	x, y = x % p["map_w"], y % p["map_h"]
+	cell = p["cells"][(x * p["step_x"] + y * p["step_y"]) % len(p["cells"])]
+	if p.get("by_place"):
+		cell = (cell & ~0xFFFF) | (y * p["map_w"] + x)
+	for column, row, width, height in p.get("updates", []):
+		# #1143: main.c's change of a box's entries: the next palette and the horizontal flip toggled.
+		if column <= x < column + width and row <= y < row + height:
+			palette = (((cell >> 16) & 0xFF) + 1) % p["palette_count"]
+			cell = (cell & 0xFF00FFFF) | (palette << 16)
+			cell ^= 0x01 << 24
+	return cell
+
+
+def plane_tiles(p):
+	"""The plane's tile set's words as VRAM holds them: the table, repeated to the plane's tile_count (#1143)."""
+	if not p.get("tile_repeat"):
+		return p["tiles"]
+	words = len(p["tiles"]) // p["tile_repeat"]
+	return [w for t in range(p["tile_count"]) for w in p["tiles"][(t % p["tile_repeat"]) * words:][:words]]
+
+
+def pages_across(scene, n, p):
+	"""#1143: the pages across the plane: two where the screen is wider than one page's window and the map doesn't
+	fill its page (a side dividing it), so the plane streams it."""
+	td = p["tile_dots"]
+	page = PAGE_TILES_BIG if p["big"] else PAGE_CELLS
+	whole = page % p["map_w"] == 0 and page % p["map_h"] == 0
+	return PAGES_WIDE if not whole and tv_width(scene, n) // td + 1 > page else 1
+
+
+def names_bytes(scene, n, p, two_words):
+	"""The bytes of a cell plane's pattern names: its pages."""
+	page = PAGE_TILES_BIG if p["big"] else PAGE_CELLS
+	return page * page * (4 if two_words else 2) * pages_across(scene, n, p)
+
+
+def cg_bytes(p, align):
+	"""The bytes the plan counts for a tile set (#1067): one larger than a bank rounded up to `align`, the largest
+	page's boundary (4000H) or the largest plane of names' (#1143)."""
+	size = p["tile_count"] * ((p["tile_dots"] // 8) ** 2) * 64 * p["bits"] // 8
+	return size if size <= plane_banks.BANK_SIZE else (size + align - 1) // align * align
+
+
+def names_align(scene, n, pls, two_words):
+	return max([0x4000] + [names_bytes(scene, n, p, two_words[k]) for k, p in enumerate(pls)
+		if p is not None and p["kind"] == "cells"])
 
 
 def bitmap_size(p):
@@ -363,11 +420,8 @@ def layout(scene, n):
 			if p["kind"] == "cells":
 				tile_dots = p["tile_dots"]
 				cells_per_tile = (tile_dots // 8) ** 2
-				tile_bytes = cells_per_tile * 64 * p["bits"] // 8
-				page_tiles = PAGE_TILES_BIG if p["big"] else PAGE_CELLS
-				word_bytes = 4 if two_words[k] else 2
-				page_size = page_tiles * page_tiles * word_bytes
-				cg_size = p["tile_count"] * tile_bytes
+				page_size = names_bytes(scene, n, p, two_words[k])
+				cg_size = cg_bytes(p, names_align(scene, n, pls, two_words))
 				sc_screens.append(plane_banks.screen(
 					on=True, colours=p["colours"], reduction=p["reduction"], vcs=p["columns"] is not None,
 					pn_size=page_size, cg_size=cg_size,
@@ -380,7 +434,8 @@ def layout(scene, n):
 					on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 					pn_size=0, cg_size=cg_size,
 					pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
-		sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls), reserved=kept(scene, n, pls))
+		sc = plane_banks.screens(sc_screens, hires=scene.get("S%d_HRESO" % n, 0) >= HRESO_HIRES,
+			vcs_size=columns_bytes(scene, n, pls), cpu_banks=cpu_banks(scene, n), reserved=kept(scene, n, pls))
 		plan = plane_banks.plan_for(sc)
 		if plan is None:
 			raise ValueError("scene S%d: no bank plan for the planes" % n)
@@ -392,14 +447,20 @@ def layout(scene, n):
 		pn_addr = [None] * 4
 		cg_addr = [None] * 4
 
-		# Bit maps first, each from its bank's start (Table 4.11, p. 97); the rest of its last bank follows it,
-		# and one larger than a bank takes each bank after it from that bank's start.
+		# Bit maps and tile sets larger than a bank (#1067) first, each from its bank's start (Table 4.11, p. 97); the
+		# rest of its last bank follows it, and one larger than a bank takes each bank after it from that bank's start.
+		align = names_align(scene, n, pls, two_words)
 		for k in range(4):
 			p = pls[k]
-			if p is None or p["kind"] != "bitmap":
+			if p is None:
 				continue
-			bw, bh = bitmap_size(p)
-			bm_bytes = bw * bh * p["bits"] // 8
+			if p["kind"] == "bitmap":
+				bw, bh = bitmap_size(p)
+				bm_bytes = bw * bh * p["bits"] // 8
+			elif cg_bytes(p, align) > plane_banks.BANK_SIZE:
+				bm_bytes = cg_bytes(p, align)
+			else:
+				continue
 			b = plan["bank"][("cg", k)]
 			cg_addr[k] = b * plane_banks.BANK_SIZE + bank_off[b]
 			left = bm_bytes
@@ -415,11 +476,7 @@ def layout(scene, n):
 			p = pls[k]
 			if p is None or p["kind"] != "cells":
 				continue
-			tile_dots = p["tile_dots"]
-			page_tiles = PAGE_TILES_BIG if p["big"] else PAGE_CELLS
-			word_bytes = 4 if two_words[k] else 2
-			page_size = page_tiles * page_tiles * word_bytes
-			pn_items.append((page_size, k))
+			pn_items.append((names_bytes(scene, n, p, two_words[k]), k))
 		pn_items.sort(key=lambda x: (-x[0], x[1]))
 		for page_size, k in pn_items:
 			b = plan["bank"][("pn", k)]
@@ -429,12 +486,9 @@ def layout(scene, n):
 		# Tile sets: by screen.
 		for k in range(4):
 			p = pls[k]
-			if p is None or p["kind"] != "cells":
+			if p is None or p["kind"] != "cells" or cg_addr[k] is not None:
 				continue
-			tile_dots = p["tile_dots"]
-			cells_per_tile = (tile_dots // 8) ** 2
-			tile_bytes = cells_per_tile * 64 * p["bits"] // 8
-			cg_size = p["tile_count"] * tile_bytes
+			cg_size = cg_bytes(p, align)
 			b = plan["bank"][("cg", k)]
 			cg_addr[k] = b * plane_banks.BANK_SIZE + bank_off[b]
 			bank_off[b] += cg_size
@@ -453,16 +507,17 @@ def layout(scene, n):
 				tile_bytes = cells_per_tile * 64 * p["bits"] // 8
 				page_tiles = PAGE_TILES_BIG if p["big"] else PAGE_CELLS
 				word_bytes = 4 if two_words[k] else 2
+				pages = pages_across(scene, n, p)
 				page_size = page_tiles * page_tiles * word_bytes
 				first_char = cg_addr[k] // CHAR_SIZE
-				screen_tiles_x = scene["TV_WIDTH"] // tile_dots + 1
+				screen_tiles_x = tv_width(scene, n) // tile_dots + 1
 				screen_tiles_y = tv_height(scene, n) // tile_dots + 1
-				margin_x = max(0, (page_tiles - screen_tiles_x) // 2)
+				margin_x = max(0, (page_tiles * pages - screen_tiles_x) // 2)
 				margin_y = max(0, (page_tiles - screen_tiles_y) // 2)
 				cram_region = _cram_region(pls, k)
 				d = {
 					"pn_vram": pn_addr[k], "cg_vram": cg_addr[k], "cram_region": cram_region,
-					"two_words": two_words[k], "page_tiles": page_tiles, "page_size": page_size,
+					"two_words": two_words[k], "page_tiles": page_tiles, "page_size": page_size, "pages": pages,
 					"tile_bytes": tile_bytes, "first_char": first_char,
 					"margin_x": margin_x, "margin_y": margin_y,
 					"bitmap_w": None, "bitmap_h": None,
@@ -486,7 +541,7 @@ def layout(scene, n):
 			# #125: the vertical cell scroll table after the tile sets in its bank; the line scroll tables at the
 			# end of the lines bank, under its reserved bytes, NBG0's then NBG1's (scroll_plane.h).
 			columns_vram = None
-			if columns_bytes(scene, pls):
+			if columns_bytes(scene, n, pls):
 				b = plan["bank"][("vcs", None)]
 				columns_vram = b * plane_banks.BANK_SIZE + bank_off[b]
 			lines_vram = [None, None]
@@ -508,14 +563,24 @@ def interlace(scene, n):
 	return scene.get("S%d_INTERLACE" % n, 0)
 
 
-def columns(scene):
+def tv_width(scene, n):
+	"""The scene's screen dots across: 640 or 704 in the high resolutions (#1143), else the file's TV_WIDTH."""
+	return scene.get("S%d_TV_WIDTH" % n, scene["TV_WIDTH"])
+
+
+def cpu_banks(scene, n):
+	mask = scene.get("S%d_CPU_BANKS" % n, 0)
+	return tuple(b for b in range(plane_banks.BANKS) if mask & (1 << b))
+
+
+def columns(scene, n):
 	"""Vertical cell scroll columns: a cell of 8 dots each, width / 8 + 1 (scroll_plane.h)."""
-	return scene["TV_WIDTH"] // COLUMN_DOTS + 1
+	return tv_width(scene, n) // COLUMN_DOTS + 1
 
 
-def columns_bytes(scene, pls):
+def columns_bytes(scene, n, pls):
 	users = [k for k in (0, 1) if pls[k] is not None and pls[k]["columns"] is not None]
-	return len(users) * columns(scene) * 4
+	return len(users) * columns(scene, n) * 4
 
 
 def line_period(scene, n, p):
@@ -538,10 +603,10 @@ def lines_words(p):
 	return out
 
 
-def columns_words(scene, pls):
+def columns_words(scene, n, pls):
 	"""The vertical cell scroll table's words: a column's NBG0 value then NBG1's when both take it."""
 	users = [k for k in (0, 1) if pls[k] is not None and pls[k]["columns"] is not None]
-	return [pls[k]["columns"][c] & LINE_SCROLL_MASK for c in range(columns(scene)) for k in users]
+	return [pls[k]["columns"][c] & LINE_SCROLL_MASK for c in range(columns(scene, n)) for k in users]
 
 
 def _cram_region(pls, k):
@@ -651,17 +716,20 @@ def page_bytes(scene, n, k):
 	wx = sx // tile_dots - lay["margin_x"]
 	wy = sy // tile_dots - lay["margin_y"]
 	out = bytearray()
-	for py in range(page_tiles):
-		for px in range(page_tiles):
-			# the window's tile that falls on page tile (px, py)
-			mx = wx + (px - wx) % page_tiles
-			my = wy + (py - wy) % page_tiles
-			cell = map_entry(p, mx, my)
-			word = pattern_name(p, lay, cell)
-			if word_bytes == 2:
-				out += word.to_bytes(2, "big")
-			else:
-				out += word.to_bytes(4, "big")
+	# #1143: a plane's pages one after the other, left first (Figure 4.13, p. 79).
+	across = page_tiles * lay["pages"]
+	for page in range(lay["pages"]):
+		for py in range(page_tiles):
+			for px in range(page_tiles):
+				# the window's tile that falls on plane tile (page * page_tiles + px, py)
+				mx = wx + (page * page_tiles + px - wx) % across
+				my = wy + (py - wy) % page_tiles
+				cell = map_entry(p, mx, my)
+				word = pattern_name(p, lay, cell)
+				if word_bytes == 2:
+					out += word.to_bytes(2, "big")
+				else:
+					out += word.to_bytes(4, "big")
 	return bytes(out)
 
 
@@ -694,9 +762,9 @@ def register_checks(scene, n):
 	nbg = lay["nbg"]
 	out = []
 
-	# TVMD: DISP bit 15, HRESO/VRESO for 320 x 224 (0) under 0x00F7.
+	# TVMD: DISP bit 15, HRESO (bits 2-0, p. 16) for the scene's width and VRESO 224 (0) under 0x00F7.
 	out.append(("TVMD", REG["TVMD"], 0x8000, 0x8000))
-	out.append(("TVMD", REG["TVMD"], LSMD[interlace(scene, n)] << 6, 0x00F7))
+	out.append(("TVMD", REG["TVMD"], LSMD[interlace(scene, n)] << 6 | scene.get("S%d_HRESO" % n, 0), 0x00F7))
 	# RAMCTL: CRMD bits 13-12 = the scene's colour RAM mode (p. 43), VRAMD bit 8 = 1, VRBMD bit 9 = 1 (p. 45).
 	out.append(("RAMCTL", REG["RAMCTL"], scene["S%d_CRAM_MODE" % n] << 12 | 0x0300, 0x3300))
 	# BGON: NxON bit n for the planes, 0 for the others; NxTPON bit 8+n = OPAQUE.
@@ -752,8 +820,12 @@ def register_checks(scene, n):
 			continue
 		val, mask = pncn(p, nbg[k])
 		out.append(("PNCN%d" % k, REG["PNCN%d" % k], val, mask))
-	# PLSZ: bits 2n+1-2n = 0 for cell planes.
-	out.append(("PLSZ", REG["PLSZ"], 0, 0x000F))
+	# PLSZ: bits 2n+1-2n = 0 for a cell plane of one page, 01 for one of two across (#1143).
+	plsz = 0
+	for k in range(4):
+		if pls[k] is not None and pls[k]["kind"] == "cells" and nbg[k]["pages"] == PAGES_WIDE:
+			plsz |= PLSZ_WIDE << (2 * k)
+	out.append(("PLSZ", REG["PLSZ"], plsz, 0x00FF if plsz else 0x000F))
 	# MPOFN: bits 4n+2-4n: map number bits 8-6 (cells) or bit map address / 0x20000 (bit map).
 	mpofn = 0
 	mpofn_mask = 0
@@ -884,7 +956,7 @@ def memory_checks(scene, n):
 		if p is None:
 			continue
 		if p["kind"] == "cells":
-			tiles = p["tiles"]
+			tiles = plane_tiles(p)
 			data = b"".join(w.to_bytes(4, "big") for w in tiles)
 			out.append({"name": "VDP2 VRAM NBG%d tiles" % k, "space": "vdp2-vram",
 				"offset": nbg[k]["cg_vram"], "expected": data, "mask": b"\xff" * len(data)})
@@ -909,7 +981,7 @@ def memory_checks(scene, n):
 			out.append({"name": "VDP2 VRAM NBG%d line scroll table" % k, "space": "vdp2-vram",
 				"offset": lay["lines_vram"][k], "expected": data, "mask": b"\xff" * len(data)})
 	if lay["columns_vram"] is not None:
-		data = b"".join(w.to_bytes(4, "big") for w in columns_words(scene, pls))
+		data = b"".join(w.to_bytes(4, "big") for w in columns_words(scene, n, pls))
 		out.append({"name": "VDP2 VRAM vertical cell scroll table", "space": "vdp2-vram",
 			"offset": lay["columns_vram"], "expected": data, "mask": b"\xff" * len(data)})
 	# Back colour, unless a bit map covers its table (scene 4's 16,770,000 colours take all of VRAM): then the bit
@@ -935,13 +1007,9 @@ def cycle_check(scene, n, regs):
 			sc_screens.append(plane_banks.OFF)
 			continue
 		if p["kind"] == "cells":
-			tile_dots = p["tile_dots"]
-			cells_per_tile = (tile_dots // 8) ** 2
-			tile_bytes = cells_per_tile * 64 * p["bits"] // 8
-			page_tiles = PAGE_TILES_BIG if p["big"] else PAGE_CELLS
-			word_bytes = 4 if lay["nbg"][k]["two_words"] else 2
-			page_size = page_tiles * page_tiles * word_bytes
-			cg_size = p["tile_count"] * tile_bytes
+			two_words = [d is not None and d["two_words"] for d in lay["nbg"]]
+			page_size = names_bytes(scene, n, p, two_words[k])
+			cg_size = cg_bytes(p, names_align(scene, n, pls, two_words))
 			sc_screens.append(plane_banks.screen(
 				on=True, colours=p["colours"], reduction=p["reduction"], vcs=p["columns"] is not None,
 				pn_size=page_size, cg_size=cg_size,
@@ -954,7 +1022,8 @@ def cycle_check(scene, n, regs):
 				on=True, bitmap=True, colours=p["colours"], reduction=p["reduction"],
 				pn_size=0, cg_size=cg_size,
 				pn_bank=p["pn_bank"], cg_bank=p["cg_bank"]))
-	sc = plane_banks.screens(sc_screens, vcs_size=columns_bytes(scene, pls), reserved=kept(scene, n, pls))
+	sc = plane_banks.screens(sc_screens, hires=scene.get("S%d_HRESO" % n, 0) >= HRESO_HIRES,
+		vcs_size=columns_bytes(scene, n, pls), cpu_banks=cpu_banks(scene, n), reserved=kept(scene, n, pls))
 	words = [int.from_bytes(regs[REG[CYC[b][0]]:REG[CYC[b][0]] + 4], "big") for b in plane_banks.BANK_NAMES]
 	faults = plane_banks.check(sc, {"bank": lay["plan"]["bank"], "slots": plane_banks.slots_of(words)})
 	return ("VDP2 cycle patterns (%s)" % " ".join("%08X" % w for w in words),

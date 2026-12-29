@@ -488,7 +488,7 @@ come on top of this (the SDK milestone's issues).
    ```
 
    The scroll planes test (#122) draws one scene of `tests/planes/scenes.h` a disc, `planes_0` to
-   `planes_19`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
+   `planes_21`, through the layer's planes (`liblayer2d/scroll_plane.h`): every NBG at every colour count it
    takes, 8x8 and 16x16 tiles, one- and two-word pattern names, flips, two maps larger than the plane
    scrolled past its edge both ways, bit maps on NBG0 and NBG1, a fractional scroll on NBG0 and NBG1; and
    #125's per-line effects, `planes_7` to `planes_14`: line scroll tables of each field and interval (the
@@ -497,8 +497,10 @@ come on top of this (the SDK milestone's issues).
    and single- and double-density interlace; and #309's colour RAM mode 2, `planes_16` and `planes_17`: palettes
    of 32-bit colours, 8 bits a channel, over cells of 16 and 256 colours (one 16-colour plane on palettes 16 and
    17, so the one-word names' supplement holds palette bits) and bit maps of 256 and 16 colours, with the same
-   two scenes in mode 0 as their control, `planes_18` and `planes_19`. Every frame is also compared at 8 bits a
-   channel. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
+   two scenes in mode 0 as their control, `planes_18` and `planes_19`; and #1143's planes of two pages across,
+   `planes_20` at 640 x 448 (a 256-colour map of 88 x 60 cells scrolled past both pages' edges, a tile set of 337,920
+   bytes the program writes, boxes of the map written with `plane_map_update`) and `planes_21` at 704 x 448 (16
+   colours, 16x16 tiles, one-word names). Every frame is also compared at 8 bits a channel. `scenes.h` is written by `make_scenes.py`. `planes.py` works out
    from `scenes.h` alone, by the VDP2 manual's rules (`planes_rules.py`, `layer2d/plane_banks.py` for the cycle
    patterns), the registers, VRAM (with the line scroll and vertical cell scroll tables), colour RAM and the
    frame, exact at whole dots and decided where a fraction can't change a dot, and compares. `names.py` (#944)
@@ -508,7 +510,9 @@ come on top of this (the SDK milestone's issues).
    the assert control gives NBG2 2048 colours, which the layer refuses. #125's: the line control moves one line
    scroll entry a dot, and the script must fail on that row and that table only; the zoom control asks NBG0 a
    reduction past its ZMCTL designation, the screen control NBG2 beside NBG0 reduced at 256 colours, and the
-   layer refuses both; #309's gives NBG0 2048 colours in mode 2, which 3.4 takes off and the layer refuses:
+   layer refuses both; #309's gives NBG0 2048 colours in mode 2, which 3.4 takes off and the layer refuses; and
+   #1143's skips one box's `plane_map_update`, and the script must fail on that box's dots and NBG0's page only. The disc
+   `planes_update` (`update.py`) times `plane_map_update` on the plane of `planes_20`:
 
    ```
    py sdk/tests/planes/planes.py build/sdk/tests/planes
@@ -519,6 +523,8 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control zoom_past --expect-fail "plane: a horizontal reduction past"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control screen_off --expect-fail "NBG2 is taken off the display by NBG0"
    py sdk/tests/planes/planes.py build/sdk/tests/planes --control cram2_2048 --expect-fail "plane: 2048 colours in colour RAM mode 0 or 2"
+   py sdk/tests/planes/planes.py build/sdk/tests/planes --control wide
+   py sdk/tests/planes/update.py build/sdk/tests/planes/planes_update.cue"
    ```
 
    The sprites-over-planes test (#126) draws one scene of `tests/sprite_types/scenes.h` a disc, `sprite_types_0` to

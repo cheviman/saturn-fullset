@@ -8,10 +8,11 @@
 #               planes_control_line moves one line scroll entry a dot (the run must fail on that row only),
 #               planes_control_zoom_past and planes_control_screen_off ask a reduction the layer must refuse.
 #               #309's: planes_control_cram2_2048 gives NBG0 2048 colours in colour RAM mode 2, which the layer
-#               must refuse.
-# Version:      0.2.0
+#               must refuse. #1143's: planes_control_wide skips a box's plane_map_update on the scene of 640 dots, and
+#               the run must fail on that box only.
+# Version:      0.3.0
 # Created:      23-11-2026
-# Modified:     22-12-2026 (0.2.0: planes_names, #944); 29-11-2026
+# Modified:     28-12-2026 (0.3.0: the control of #1143); 22-12-2026 (0.2.0: planes_names, #944); 29-11-2026
 # Author:       Sebastian Toyos
 
 # scenes.h's SCENE_COUNT, read here so a scene added there gets its disc.
@@ -35,7 +36,14 @@ saturn_add_disc(planes_names
 	IP_TITLE "SATURN-FULLSET PLANES NAMES"
 )
 
-foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5" "cram2_2048=6")
+# What plane_map_update costs on a port's plane of two pages across (#1143), which update.py reads.
+saturn_add_disc(planes_update
+	SOURCES update.c
+	LIBRARIES layer2d
+	IP_TITLE "SATURN-FULLSET PLANES UPDATE"
+)
+
+foreach(_control IN ITEMS "palette=1" "assert=2" "line=3" "zoom_past=4" "screen_off=5" "cram2_2048=6" "wide=7")
 	string(REPLACE "=" ";" _pair "${_control}")
 	list(GET _pair 0 _control_name)
 	list(GET _pair 1 _control_value)

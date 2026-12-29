@@ -7,9 +7,9 @@
 #               checked at 8 bits too, beside framecheck's 5: colour RAM mode 2's colours have 8 (Figure 3.9), and a
 #               5-bit colour reaches the output with three 0 bits under it (3.4, p. 43). #344: an assert's screen must
 #               leave dbgio's reads only in the cycle patterns.
-# Version:      0.1.4
+# Version:      0.2.0
 # Created:      23-11-2026
-# Modified:     16-12-2026 (0.1.4: frames counted from power on with the console drive's boot, #832),
+# Modified:     28-12-2026 (0.2.0: screens of 640 and 704 dots and the planes of two pages across, #1143); 16-12-2026 (0.1.4: frames counted from power on with the console drive's boot, #832),
 #               29-11-2026
 # Author:       Sebastian Toyos
 
@@ -111,6 +111,9 @@ def dot(p, lay, X, Y):
 	if flags & 0x02:  # flip V
 		v = td - 1 - v
 	cell_words = 64 * p["bits"] // 32
+	# #1143: a tile set the program writes repeats its table's tiles.
+	if p.get("tile_repeat"):
+		tile %= p["tile_repeat"]
 	first = tile * (4 if p["big"] else 1) * cell_words
 	if p["big"]:  # Figure 4.7 (p. 59): top left, top right, bottom left, bottom right
 		first += ((v // 8) * 2 + (u // 8)) * cell_words
@@ -176,7 +179,7 @@ def frame_effects(scene, n):
 	rows = []
 	for V in range(planes_rules.tv_height(scene, n)):
 		row = []
-		for H in range(scene["TV_WIDTH"]):
+		for H in range(planes_rules.tv_width(scene, n)):
 			colour = back
 			for k in order:
 				h, v = (H - H % mh, V - V % mv) if mask & (1 << k) else (H, V)
@@ -220,9 +223,9 @@ def frame(scene, n):
 		for d in ([(1, 0)] if fx else []) + ([(0, 1)] if fy else []) + ([(1, 1)] if fx and fy else []):
 			shifts.append({k: d})
 	rows = []
-	for y in range(scene["TV_HEIGHT"]):
+	for y in range(planes_rules.tv_height(scene, n)):
 		row = []
-		for x in range(scene["TV_WIDTH"]):
+		for x in range(planes_rules.tv_width(scene, n)):
 			c = top(x, y, {})
 			if len(shifts) > 1 and any(top(x, y, s) != c for s in shifts[1:]):
 				c = None
@@ -351,12 +354,50 @@ def control_line(scene, out, rows, fail_lines):
 	return 0
 
 
+def control_wide(scene, out, rows, fail_lines):
+	"""The #1143 control's verdict: the run failed, every dot that differs is inside the box whose write was skipped,
+	at least one is, and the memory that differs is NBG0's page only."""
+	n = scene["CONTROL_WIDE_SCENE"]
+	p = planes_rules.planes(scene, n)[0]
+	column, row, width, height = p["updates"][scene["CONTROL_WIDE_BOX"]]
+	td = p["tile_dots"]
+	sx, sy = _floor_dots(p["scroll_x"]), _floor_dots(p["scroll_y"])
+	w, h, rgba = framecheck.read_rgba(str(out / "frame.png"))
+	differ, outside = 0, None
+	for y in range(len(rows)):
+		for x in range(len(rows[0])):
+			want = rows[y][x]
+			if want is None:
+				continue
+			i = (y * w + x) * 4
+			if (rgba[i] >> 3, rgba[i + 1] >> 3, rgba[i + 2] >> 3) == tuple(want):
+				continue
+			differ += 1
+			tx, ty = ((x + sx) // td) % p["map_w"], ((y + sy) // td) % p["map_h"]
+			if not (column <= tx < column + width and row <= ty < row + height) and outside is None:
+				outside = (x, y)
+	memory = [l for l in fail_lines if l.startswith("FAIL VDP2") or l.startswith("FAIL colour RAM")]
+	others = [l for l in memory if "VDP2 VRAM NBG0 page" not in l]
+	if differ == 0:
+		print("control wide: no dot differs, the run must fail on the box's dots")
+		return 1
+	if outside is not None:
+		print("control wide: dot (%d, %d) differs outside the box" % outside)
+		return 1
+	if others or not memory:
+		print("control wide: the memory that differs is not NBG0's page only: %s" % (others or "none"))
+		return 1
+	print("control wide: %d dots differ, all inside the box; only NBG0's page differs" % differ)
+	return 0
+
+
 def main(argv):
 	parser = argparse.ArgumentParser(description="The scroll planes test (#122).")
 	parser.add_argument("build", help="the folder with the discs (build/<sdk>/tests/planes)")
 	parser.add_argument("--scene", type=int, action="append", default=None, metavar="N",
 		help="only these scenes (default: all)")
-	parser.add_argument("--control", choices=["palette", "assert", "line", "zoom_past", "screen_off", "cram2_2048"],
+	parser.add_argument("--control", choices=["palette", "assert", "line", "zoom_past", "screen_off", "cram2_2048",
+		"wide"],
 		default=None,
 		help="run that control disc only")
 	parser.add_argument("--expect-fail", action="append", default=[], metavar="TEXT",
@@ -385,6 +426,13 @@ def main(argv):
 			print("control line: the run passed, it must fail")
 			return 1
 		return control_line(scene, out_dir / "control_line", rows, lines)
+	if args.control == "wide":
+		n = scene["CONTROL_WIDE_SCENE"]
+		failed, lines, rows = run_scene(args, scene, n, build / "planes_control_wide.cue", out_dir / "control_wide")
+		if not failed:
+			print("control wide: the run passed, it must fail")
+			return 1
+		return control_wide(scene, out_dir / "control_wide", rows, lines)
 	if args.control in ("zoom_past", "screen_off"):
 		failed, lines, _ = run_scene(args, scene, REDUCTION_SCENE, build / ("planes_control_%s.cue" % args.control),
 			out_dir / ("control_" + args.control))

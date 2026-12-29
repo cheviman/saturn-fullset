@@ -11,10 +11,12 @@
  *                  PLANES_CONTROL_SCREEN_OFF scene 9 with NBG2 on beside NBG0 reduced at 256 colours (Table 5.2).
  *                  #309: each scene sets its colour RAM mode, and in mode 2 its palettes are 32-bit colours;
  *                  PLANES_CONTROL_CRAM2_2048 draws scene SCENE_CONTROL_CRAM2_SCENE (mode 2) with NBG0 at 2048
- *                  colours, which the layer must refuse.
- *    Version:      0.1.1
+ *                  colours, which the layer must refuse. #1143's scenes, on 640 and 704 dots, write their tiles (some)
+ *                  and change boxes of NBG0's map after the path with plane_map_update; PLANES_CONTROL_UPDATE draws
+ *                  scene SCENE_CONTROL_WIDE_SCENE with the write of box SCENE_CONTROL_WIDE_BOX skipped.
+ *    Version:      0.2.0
  *    Created:      23-11-2026
- *    Modified:     29-11-2026
+ *    Modified:     28-12-2026 (0.2.0: #1143); 29-11-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -29,6 +31,7 @@
 #define PLANES_CONTROL_ZOOM_PAST 4
 #define PLANES_CONTROL_SCREEN_OFF 5
 #define PLANES_CONTROL_CRAM2_2048 6
+#define PLANES_CONTROL_UPDATE 7
 // The scene the #125 assert controls draw.
 #define PLANES_CONTROL_REDUCTION_SCENE 9
 #ifndef PLANES_CONTROL
@@ -45,6 +48,8 @@
 #define PLANES_DRAWN PLANES_CONTROL_REDUCTION_SCENE
 #elif PLANES_CONTROL == PLANES_CONTROL_CRAM2_2048
 #define PLANES_DRAWN SCENE_CONTROL_CRAM2_SCENE
+#elif PLANES_CONTROL == PLANES_CONTROL_UPDATE
+#define PLANES_DRAWN SCENE_CONTROL_WIDE_SCENE
 #else
 #ifndef PLANES_SCENE
 #error "PLANES_SCENE: the scene of scenes.h this disc draws"
@@ -81,6 +86,35 @@ static plane_cell_t _map_3[S(3, MAP_WIDTH) * S(3, MAP_HEIGHT)];
 #endif
 
 static plane_t _planes[4];
+
+// #1143: the scene's boxes of NBG0's map, changed after the path (planes_rules.map_entry has the same change) and
+// written with plane_map_update; the control skips one box's write, not its change.
+#if S(0, KIND) == 1
+#if S(0, UPDATE_COUNT) > 0
+static void
+_boxes_change(plane_layer_t *layer)
+{
+	for (uint32_t i = 0; i < S(0, UPDATE_COUNT); i++) {
+		const uint16_t * const box = &T(0, updates)[i * 4];
+
+		for (uint32_t y = box[1]; y < (uint32_t)(box[1] + box[3]); y++) {
+			for (uint32_t x = box[0]; x < (uint32_t)(box[0] + box[2]); x++) {
+				plane_cell_t * const cell = &_map_0[y * S(0, MAP_WIDTH) + x];
+
+				*cell = PLANE_CELL(PLANE_CELL_TILE(*cell), (PLANE_CELL_PALETTE(*cell) + 1) % S(0, PALETTE_COUNT),
+				    PLANE_CELL_FLAGS(*cell) ^ PLANE_FLIP_H);
+			}
+		}
+#if PLANES_CONTROL == PLANES_CONTROL_UPDATE
+		if (i == SCENE_CONTROL_WIDE_BOX) {
+			continue;
+		}
+#endif
+		plane_map_update(layer, VDP2_SCRN_NBG0, box[0], box[1], box[2], box[3]);
+	}
+}
+#endif
+#endif
 
 // #125: NBG0's or NBG1's fixed increments, on a plane of the scene (the zoom control's past ZMCTL's designation).
 static __unused void
@@ -126,11 +160,15 @@ static uint8_t _path_count;
 static const vdp2_tvmd_interlace_t _INTERLACE[] = {
 	VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_INTERLACE_SINGLE, VDP2_TVMD_INTERLACE_DOUBLE
 };
+// #1143: the scene's TVMD HRESO (p. 16): 320 dots, 352, 640, 704.
+static const vdp2_tvmd_horz_t _HORZ[] = {
+	VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_HORZ_NORMAL_B, VDP2_TVMD_HORZ_HIRESO_A, VDP2_TVMD_HORZ_HIRESO_B
+};
 
 void
 user_init(void)
 {
-	vdp2_tvmd_display_res_set(_INTERLACE[SCENE(INTERLACE)], VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_tvmd_display_res_set(_INTERLACE[SCENE(INTERLACE)], _HORZ[SCENE(HRESO)], VDP2_TVMD_VERT_224);
 	vdp2_scrn_back_color_set(SCENE_VDP2_ADDR(SCENE_BACK_VRAM),
 	    RGB1555(1, SCENE_BACK_R, SCENE_BACK_G, SCENE_BACK_B));
 	vdp2_tvmd_display_set();
@@ -187,6 +225,15 @@ main(void)
 	}
 #endif
 
+	// #1143: a tile a place of the map.
+#if S(0, KIND) == 1
+#if S(0, TILE_BY_PLACE)
+	for (uint32_t i = 0; i < (S(0, MAP_WIDTH) * S(0, MAP_HEIGHT)); i++) {
+		_map_0[i] = PLANE_CELL(i, PLANE_CELL_PALETTE(_map_0[i]), PLANE_CELL_FLAGS(_map_0[i]));
+	}
+#endif
+#endif
+
 	// The palette control: one map entry's palette, changed after the maps are built.
 #if PLANES_CONTROL == PLANES_CONTROL_PALETTE
 #if SCENE_CONTROL_NBG != 0
@@ -206,7 +253,8 @@ main(void)
 	_planes[_plane_count].colours = (plane_banks_colours_t)S(0, COLOURS);
 	_planes[_plane_count].bitmap = (S(0, KIND) == 2);
 #if S(0, KIND) == 1
-	_planes[_plane_count].tiles = T(0, tiles);
+	// #1143: a tile set left to the program is written after plane_layer_set.
+	_planes[_plane_count].tiles = (S(0, TILE_REPEAT) != 0) ? NULL : T(0, tiles);
 	_planes[_plane_count].tile_count = S(0, TILE_COUNT);
 	_planes[_plane_count].big = S(0, BIG);
 	_planes[_plane_count].map = _map_0;
@@ -379,7 +427,7 @@ main(void)
 		.cram_first = 0,
 		.cram_count = 2048,
 		.reserved = { 0, 0, 0, SCENE(RESERVED_B1) },
-		.cpu_banks = 0,
+		.cpu_banks = SCENE(CPU_BANKS),
 		.lines_bank = 3
 	};
 #if PLANES_CONTROL == PLANES_CONTROL_SCREEN_OFF
@@ -390,6 +438,21 @@ main(void)
 	_plane_count++;
 #endif
 	plane_layer_set(&layer, _planes, _plane_count, &config);
+#if S(0, KIND) == 1
+#if S(0, TILE_REPEAT) != 0
+	{
+		// The table's tiles repeated over the tile set, as a program that makes its tiles writes them (#1143).
+		const uint32_t words = sizeof(T(0, tiles)) / sizeof(T(0, tiles)[0]) / S(0, TILE_REPEAT);
+		volatile uint32_t * const cg = (volatile uint32_t *)(uintptr_t)plane_vram_get(&layer, VDP2_SCRN_NBG0);
+
+		for (uint32_t t = 0; t < S(0, TILE_COUNT); t++) {
+			for (uint32_t w = 0; w < words; w++) {
+				cg[t * words + w] = T(0, tiles)[(t % S(0, TILE_REPEAT)) * words + w];
+			}
+		}
+	}
+#endif
+#endif
 
 	// #125: the increments, the line scroll tables, the vertical cell scroll and the mosaic.
 #if S(0, KIND) != 0
@@ -475,6 +538,14 @@ main(void)
 			plane_scroll_set(&layer, _path[i].screen, (fix16_t)(x & whole), (fix16_t)(y & whole));
 		}
 	}
+
+#if S(0, KIND) == 1
+#if S(0, UPDATE_COUNT) > 0
+	vdp2_sync();
+	vdp2_sync_wait();
+	_boxes_change(&layer);
+#endif
+#endif
 
 	while (true) {
 		vdp2_sync();
