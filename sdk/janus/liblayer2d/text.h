@@ -4,9 +4,10 @@
  *                  cuts from a sheet and its characters file, as VDP1 sprites through the draw list (#120) or
  *                  as cells of a VDP2 plane's map (#122). Strings come from the game's PO files (satasset's
  *                  strings format) or are built at run time; both go through the same decoding.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      25-11-2026
- *    Modified:     24-12-2026 (0.4.0: text_wrap, #696);
+ *    Modified:     29-12-2026 (0.5.0: text_width, #1150);
+ *                  24-12-2026 (0.4.0: text_wrap, #696);
  *                  18-12-2026 (0.3.3: an example for every function, #44);
  *                  16-12-2026 (0.3.2: what text_vdp1_load leaves when it can't queue, #824);
  *                  13-12-2026 (0.3.1: a doc comment for every public name, #44);
@@ -169,6 +170,28 @@ int32_t text_glyph_get(const text_font_t *font, uint32_t point);
 /// uint16_t pen = text_glyph_advance(&font, glyph, 1);
 /// @endcode
 uint16_t text_glyph_advance(const text_font_t *font, int32_t glyph, uint8_t spacing);
+
+/// The dots the pen moves in the string's widest line, as text_vdp1_draw() moves it: the string's UTF-8, the missing
+/// character and LF as there. Where a glyph added after the line would be drawn, so with widths the spacing after the
+/// line's last glyph IS counted: the dots up to that glyph's right side are these minus spacing (when the line has a
+/// glyph). Without widths spacing is not used. An empty string is 0.
+///
+/// @param font The font the string will be drawn in.
+/// @param spacing Dots between two glyphs of a font with widths, as the draw will have it.
+/// @param utf8 The string.
+/// @return The widest line's dots.
+///
+/// ### Example
+/// @code{.c}
+/// extern const text_vdp1_t text; // from text_vdp1_load, a font with widths
+/// const char *title = "OPTIONS";
+/// const int32_t dots = (int32_t)text_width(text.font, text.spacing, title) - text.spacing;
+/// draw_list_begin(NULL);
+/// text_vdp1_draw(&text, title, (int16_t)((320 - dots) / 2), 16, 0);          // in the middle
+/// text_vdp1_draw(&text, title, (int16_t)(304 - dots), 40, 0);         // its last dot in column 303
+/// draw_list_submit();
+/// @endcode
+uint32_t text_width(const text_font_t *font, uint8_t spacing, const char *utf8);
 
 /// A font placed in VDP1 VRAM.
 typedef struct text_vdp1 {

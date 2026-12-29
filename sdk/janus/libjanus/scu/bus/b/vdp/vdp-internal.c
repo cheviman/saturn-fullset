@@ -18,10 +18,8 @@ static_assert(offsetof(struct state_vdp2, shadow_regs) == 0);
 extern vdp2_ioregs_t vdp2_regs_shadow __attribute__((alias("__state_vdp2")));
 
 void
-__vdp2_commit(scu_dma_level_t level)
+__vdp2_commit_regs(scu_dma_level_t level, const vdp2_ioregs_t *regs)
 {
-    vdp2_ioregs_t * const vdp2_regs = &_state_vdp2()->shadow_regs;
-
     /* No purge before the transfer (#667): the SH-2's cache writes through
      * (SH7604 Hardware Manual 8.4.2, p. 219), so memory already holds what the
      * CPU wrote to the shadow, and the DMA reads memory. The purge, run
@@ -29,7 +27,13 @@ __vdp2_commit(scu_dma_level_t level)
      * native. */
     scu_dma_level_end_set(level, NULL, NULL);
 
-    scu_dma_transfer(level, (void *)VDP2(0x0000), vdp2_regs->buffer, sizeof(vdp2_ioregs_t));
+    scu_dma_transfer(level, (void *)VDP2(0x0000), regs->buffer, sizeof(vdp2_ioregs_t));
+}
+
+void
+__vdp2_commit(scu_dma_level_t level)
+{
+    __vdp2_commit_regs(level, &_state_vdp2()->shadow_regs);
 
     if (__vdp2_split_commit != NULL) {
         __vdp2_split_commit();

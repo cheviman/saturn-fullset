@@ -21,8 +21,9 @@
  *                  vdp2_scrn_rotation_coeff_params_set one parameter's KTCTL fields, off included (#729), and that
  *                  the cycle pattern calls take a bank number's two low bits alike (#731), and that
  *                  vdp2_cram_mode_set takes only the colour RAM modes the manual gives and writes CRMD alone (#760), and that
- *                  vdp2_scrn_sf_set writes each screen's special function fields and no other bit (#939).
- *    Version:      0.18.0
+ *                  vdp2_scrn_sf_set writes each screen's special function fields and no other bit (#939), and
+ *                  vdp2_scrn_sf_cc_mode_set each screen's two bits of SFCCMD (#1139).
+ *    Version:      0.19.0
  *    Created:      20-11-2026
  *    Modified:     08-12-2026 (0.8.0: the screen-over pattern name setter, #571)
  *                  08-12-2026 (0.9.0: the register-level calls and the tables written to VRAM, #581)
@@ -37,6 +38,7 @@
  *                  15-12-2026 (0.17.0: vdp2_scrn_rotation_matrix_center_set, the translation from a kept center, #825)
  *                  21-12-2026 (0.18.0: vdp2_scrn_sf_set's fields, screen by screen, #939; RAMCTL's reads and writes
  *                  by memcpy, which GCC on Linux takes, #842)
+ *                  28-12-2026 (0.19.0: the special colour calculation modes, #1139)
  *    Author:       Sebastian Toyos
  */
 
@@ -2316,6 +2318,14 @@ static void cram_checks(void) {
 #define SF_REG_PNCN0	0x30
 #define SF_REG_SFSEL	0x24
 #define SF_REG_SFPRMD	0xEA
+// The special color calculation mode (#1139): SFCCMD, 1800EEH, two bits a screen (p. 247); what the manual refuses is
+// told by EXTEN's EXBGEN (180002H bit 0) and the color counts, 3 and up RGB: N0CHCN in CHCTLA's bits 6 to 4, N1CHCN in
+// its 13 and 12, R0CHCN in CHCTLB's 14 to 12.
+#define SF_REG_SFCCMD	0xEE
+#define SF_REG_EXTEN	0x02
+#define SF_REG_CHCTLA	0x28
+#define SF_REG_CHCTLB	0x2A
+#define SF_CC_MODES	4
 
 typedef struct {
 	const char *name;
@@ -2390,6 +2400,75 @@ static bool sf_format_case(const sf_screen_t *info, bool bitmap) {
 	return ok;
 }
 
+// Every mode of a screen from registers with every bit clear, and by screen, by character and by the color's MSB from
+// every bit set but EXBGEN (whose color counts are then RGB's): its two bits of SFCCMD change and nothing else does.
+static bool sf_cc_case(const sf_screen_t *info) {
+	bool ok = true;
+	for (uint32_t c = 0; c < 2 * SF_CC_MODES; c++) {
+		const uint16_t fill = (c < SF_CC_MODES) ? 0x0000 : 0xFFFF;
+		const uint32_t mode = c % SF_CC_MODES;
+		uint16_t want[sizeof(vdp2_ioregs_t) / 2];
+		if (fill != 0 && mode == VDP2_SCRN_SF_CC_MODE_DOT) {
+			continue;
+		}
+		for (size_t w = 0; w < sizeof want / 2; w++) {
+			__state_vdp2.shadow_regs.buffer[w] = want[w] = (w == SF_REG_EXTEN >> 1) ? 0 : fill;
+		}
+		uint16_t *sfccmd = &want[SF_REG_SFCCMD >> 1];
+		*sfccmd = (uint16_t)((*sfccmd & ~(3u << (info->index * 2))) | (mode << (info->index * 2)));
+
+		vdp2_scrn_sf_cc_mode_set(info->screen, (vdp2_scrn_sf_cc_mode_t)mode);
+
+		for (size_t w = 0; w < sizeof want / 2; w++) {
+			const uint16_t got = *sf_reg((uint32_t)(w * 2));
+			if (got != want[w]) {
+				printf("     %s from %04XH, mode %u: register %03XH is %04XH, expected %04XH\n", info->name, fill,
+				    (unsigned)mode, (unsigned)(w * 2), got, want[w]);
+				ok = false;
+			}
+		}
+	}
+	return ok;
+}
+
+// The registers with one of them set, for the calls that must be refused.
+static void sf_cc_with(uint32_t offset, uint16_t value) {
+	reset_state();
+	*sf_reg(offset) = value;
+}
+
+static void sf_cc_sprite(void) { vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_SPRITE, VDP2_SCRN_SF_CC_MODE_COLOR_MSB); }
+static void sf_cc_back(void) { vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_BACK, VDP2_SCRN_SF_CC_MODE_SCREEN); }
+static void sf_cc_mode_4(void) { vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_NBG0, (vdp2_scrn_sf_cc_mode_t)4); }
+static void sf_cc_nbg0_dot(void) { vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_NBG0, VDP2_SCRN_SF_CC_MODE_DOT); }
+static void sf_cc_nbg1_dot(void) { vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_NBG1, VDP2_SCRN_SF_CC_MODE_DOT); }
+static void sf_cc_rbg0_dot(void) { vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_RBG0, VDP2_SCRN_SF_CC_MODE_DOT); }
+static void sf_cc_nbg1_character(void) {
+	vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_NBG1, VDP2_SCRN_SF_CC_MODE_CHARACTER);
+}
+
+static void sf_cc_checks(void) {
+	for (size_t s = 0; s < SF_SCREENS; s++) {
+		check(sf_screens[s].name, "vdp2_scrn_sf_cc_mode_set: its two bits of SFCCMD, and no other",
+		    sf_cc_case(&sf_screens[s]));
+	}
+	reset_state();
+	check("SPRITE", "vdp2_scrn_sf_cc_mode_set asserts", asserts(sf_cc_sprite, "a scroll screen it doesn't take"));
+	check("BACK", "vdp2_scrn_sf_cc_mode_set asserts", asserts(sf_cc_back, "a scroll screen it doesn't take"));
+	check("NBG0", "vdp2_scrn_sf_cc_mode_set asserts on mode 4", asserts(sf_cc_mode_4, "no such mode"));
+	sf_cc_with(SF_REG_CHCTLA, 0x0030);
+	check("NBG0", "vdp2_scrn_sf_cc_mode_set asserts by dot in RGB", asserts(sf_cc_nbg0_dot, "in RGB"));
+	check("NBG0", "vdp2_scrn_sf_cc_mode_set: what it refuses changes nothing", *sf_reg(SF_REG_SFCCMD) == 0);
+	sf_cc_with(SF_REG_CHCTLA, 0x3000);
+	check("NBG1", "vdp2_scrn_sf_cc_mode_set asserts by dot in RGB", asserts(sf_cc_nbg1_dot, "in RGB"));
+	sf_cc_with(SF_REG_CHCTLB, 0x4000);
+	check("RBG0", "vdp2_scrn_sf_cc_mode_set asserts by dot in RGB", asserts(sf_cc_rbg0_dot, "in RGB"));
+	sf_cc_with(SF_REG_EXTEN, 0x0001);
+	check("EXBG", "vdp2_scrn_sf_cc_mode_set asserts by character", asserts(sf_cc_nbg1_character, "external screen"));
+	check("EXBG", "vdp2_scrn_sf_cc_mode_set asserts by dot", asserts(sf_cc_nbg1_dot, "external screen"));
+	reset_state();
+}
+
 static void sf_nbg2_bitmap(void) {
 	vdp2_scrn_sf_set(VDP2_SCRN_NBG2, 0, VDP2_SCRN_SF_TYPE_BITMAP_CC, VDP2_SCRN_SF_CODE_A);
 }
@@ -2410,6 +2489,7 @@ static void sf_checks(void) {
 	check("NBG2", "vdp2_scrn_sf_set asserts on a bitmap it can't be", asserts(sf_nbg2_bitmap, "never bitmaps"));
 	check("SPRITE", "vdp2_scrn_sf_set asserts on a screen it doesn't list",
 	    asserts(sf_sprite, "vdp2_scrn_sf_set: a scroll screen it doesn't take"));
+	sf_cc_checks();
 	reset_state();
 }
 

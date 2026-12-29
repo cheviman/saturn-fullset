@@ -68,6 +68,7 @@ __sort_face_insert_after(uint32_t sibling)
 void __sort_init(void);
 void __sort_reset(void);
 void __sort_insert(uint32_t z);
+void __sort_run_insert(uint32_t z, uint32_t count);
 void __sort_iterate(void);
 
 #endif /* _MIC3D_SORT_H_ */

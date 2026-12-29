@@ -278,6 +278,18 @@ typedef struct render {
         vdp1_link_t sort_link;
     };
 
+    /* render_two_lists_set's (#1142), and the half of the region the next
+     * frame's list goes to, 0 or 1 */
+    bool two_lists;
+    uint8_t list_place;
+
+    /* A list sent with render_list_send and not called yet, which
+     * render_list_call, in an interrupt maybe, clears; the change's mode for
+     * it; and the pool's transfer not waited for yet */
+    volatile bool list_pending;
+    vdp_sync_mode_t list_mode;
+    bool pool_sending;
+
     /* render_subdivide_auto_set's (#959), or NULL, and what is asked of it */
     struct subdivide_auto *subdivide_auto;
     const struct subdivide_auto_ops *subdivide_ops;
@@ -287,6 +299,11 @@ typedef struct render {
      * of the frame's commands it left out. A program without portals links none
      * of it (#1021) */
     uint32_t (*windows_iterate)(void);
+
+    /* What render_end does to the tables render_cmdts_take gave the program
+     * before it links them, or NULL (#1145): a program that takes none links
+     * none of it */
+    void (*taken_fix)(void);
 
     /* How far from the middle of the screen a corner may be: what the program
      * set (render_guard_set, #1124), and what is in force on each axis in this
@@ -303,6 +320,9 @@ int32_t __render_depth_normalize(fix16_t z);
  * what reads it outside render.c (#705). With the DIVU then, as every call
  * that draws */
 void __render_display_check(void);
+/* Waits for render_list_send's transfer of the pool (#1142): called before
+ * anything writes the pool */
+void __render_list_pool_wait(void);
 /* How many commands the frame has */
 uint32_t __render_cmdts_count_get(void);
 /* The screen point of one in view space (cull.h's __cull_view_place), in front

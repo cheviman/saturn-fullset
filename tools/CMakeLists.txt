@@ -165,11 +165,14 @@ add_executable(satsym
 	sym/debug.c
 	sym/size.c
 	sym/order.c
+	sym/program.c
 	sym/dwarf_frame.c
 	sym/rows.c
 	sym/jsym_write.c
 	"${JSYM_DIR}/jsym.c")
-target_include_directories(satsym PRIVATE "${JSYM_DIR}")
+# program_file.h, a program's file's header, which satsym program writes and program_exec() reads (#1138). It has a folder
+# of its own: the sources stamp (below) takes every file of an include folder.
+target_include_directories(satsym PRIVATE "${JSYM_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/janus/libjanus/kernel/sys/program")
 
 # satpack compresses a file for the disc in one of the formats #34 measures. The encoders are the host's half of each
 # format: libbcl's four (moved here from sdk/janus/tools/bcl, which only make built), LZ4 1.10.0's HC compressor

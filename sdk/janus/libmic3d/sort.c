@@ -38,6 +38,40 @@ __sort_insert(uint32_t z)
     __sort_face_insert(z);
 }
 
+/* The last count commands taken go in sort list z as a run, drawn from the
+ * first taken to the last: the whole run is spliced at the head, so it is
+ * under what is inserted in z after it and over what was there (#1145) */
+void
+__sort_run_insert(uint32_t z, uint32_t count)
+{
+    sort_t * const sort = __state.sort;
+
+    assert(sort->sort_lists_pool != NULL);
+
+    if (count == 0) {
+        return;
+    }
+
+    if (z > sort->max_depth) {
+        sort->max_depth = z;
+    }
+
+    sort_list_t * const list_head = &sort->sort_lists_pool[z];
+    sort_single_t * const singles = sort->singles_pool;
+
+    const uint32_t first = sort->singles_index + 1;
+    const uint32_t last = sort->singles_index + count;
+
+    for (uint32_t index = first; index < last; index++) {
+        singles[index].next_single = index + 1;
+    }
+
+    singles[last].next_single = list_head->head;
+    list_head->head = first;
+
+    sort->singles_index = last;
+}
+
 void
 __sort_iterate(void)
 {

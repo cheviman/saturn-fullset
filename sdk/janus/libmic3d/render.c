@@ -30,8 +30,11 @@
 #define ORDER_SUBR_INDEX               2
 #define ORDER_DRAW_END_INDEX           3
 #define ORDER_INDEX                    4
+/* render_two_lists_set's (#1142): the command region's tables after those, cut
+ * in two halves, a list each */
+#define RENDER_LISTS                   2
 
-/* The command table limit's assert's message (#372): the longer of its two,
+/* The command table limit's assert's message (#372): the longest of its three,
  * "vdp1_vram_partitions_set's N command tables hold N commands, N asked", is
  * 62 characters and three counts of up to 10 digits (a uint32_t), and the
  * terminator */
@@ -262,6 +265,10 @@ static void _far_update(void);
 static void _sort_depth_update(void);
 
 static void _vdp1_init(void);
+static void _two_lists_check(void);
+static uint32_t _two_lists_index_get(void);
+static void _textures_frame_end(void);
+static void _render_end(bool send_only);
 
 static inline void _points_job_mesh_fill(points_job_t *job, uint32_t modes,
     uint32_t first, uint32_t count);
@@ -423,13 +430,32 @@ static void _cmdts_reset(void);
 static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
     uint32_t color);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
+static vdp1_cmdt_t *_cmdts_run_alloc(uint32_t count);
+static void _taken_mark(uint32_t first, uint32_t count);
+static void _taken_fix(void);
 
 static void _cpu_divu_ovfi_handler(void);
+
+/* The commands render_cmdts_take gave in this frame, a bit an index of the
+ * command tables' pool, and one past the last of them (#1145) */
+#define TAKEN_WORD_BITS 32
+static uint32_t _taken[(CONFIG_MIC3D_CMDT_COUNT + TAKEN_WORD_BITS - 1) /
+    TAKEN_WORD_BITS];
+static uint32_t _taken_end;
+
+/* CMDCTRL's END and jump bits, 15 to 12 (VDP1 User's Manual ST-013-R3) */
+#define CTRL_END_JUMP_BITS 0xF000
 
 /* The master's points job, kept filled but for what each mesh sets */
 static points_job_t _master_job;
 /* And what its faces share */
 static faces_t _master_faces;
+
+/* With two lists (#1142) the command table that clears the screen and calls the
+ * frame's list is kept here, and goes to VDP1 VRAM with a put, which waits for
+ * the list being drawn to end: that list's call is in the table until then. In
+ * work RAM-H, which the SCU's DMA reads */
+static vdp1_cmdt_t _jump_cmdt;
 
 /* Each CPU's notes for the inner guard's cut (#1124) */
 static inner_notes_t _inner_master_notes;
@@ -459,8 +485,13 @@ __render_init(void)
     render->pipeline->note = SUBDIVIDE_NOTE_NONE;
     render->subdivide_auto = NULL;
     render->windows_iterate = NULL;
+    render->taken_fix = NULL;
 
     render->render_flags = RENDER_FLAGS_NONE;
+    render->two_lists = false;
+    render->list_place = 0;
+    render->list_pending = false;
+    render->pool_sending = false;
     render->cpus = RENDER_CPUS_MASTER;
 
     __cull_init();
@@ -981,24 +1012,267 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 }
 
 void
-render_end(void)
+render_two_lists_set(bool two_lists)
 {
     POSTED_CHECK();
 
     render_t * const render = __state.render;
 
-    vdp1_cmdt_t * const subr_cmdt = (vdp1_cmdt_t *)
-        VDP1_CMD_TABLE(ORDER_SUBR_INDEX, 0);
+    if (two_lists == render->two_lists) {
+        return;
+    }
+
+    assert(!render->list_pending);
+
+    /* The list being drawn is where the other arrangement writes its first */
+    vdp1_sync_wait();
+
+    render->two_lists = two_lists;
+    render->list_place = 0;
+}
+
+vdp1_cmdt_t *
+render_cmdts_take(uint32_t count, fix16_t depth_z)
+{
+    _display_check();
+
+    const int32_t normalized_z = _depth_normalize(depth_z);
+
+    if ((count == 0) || (normalized_z < 0) ||
+        (normalized_z > _sort_last_list())) {
+        return NULL;
+    }
+
+    render_t * const render = __state.render;
+
+    vdp1_cmdt_t * const cmdts = _cmdts_run_alloc(count);
+
+    _taken_mark(cmdts - render->cmdts_pool, count);
+    render->taken_fix = _taken_fix;
+
+    __sort_run_insert(normalized_z, count);
+
+    return cmdts;
+}
+
+void
+render_cmdts_insert(const vdp1_cmdt_t *cmdts, uint32_t count, fix16_t depth_z)
+{
+    assert(cmdts != NULL);
 
     _display_check();
+
+    const int32_t normalized_z = _depth_normalize(depth_z);
+
+    if ((normalized_z < 0) || (normalized_z > _sort_last_list())) {
+        return;
+    }
+
+    /* The tables taken are one after another, the left out ones' places
+     * taken by the next: the run is spliced once, with how many there were */
+    uint32_t taken = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const vdp1_cmdt_t * const cmdt = &cmdts[i];
+
+        if (vdp1_cmdt_command_get(cmdt) >= VDP1_CMDT_USER_CLIP_COORD) {
+            continue;
+        }
+
+        vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
+
+        _byte_dots_check(cmdt->cmd_ctrl, cmdt->cmd_pmod, cmdt->cmd_colr);
+
+        *to_cmdt = *cmdt;
+
+        _cmdts_insert(to_cmdt);
+        taken++;
+    }
+
+    __sort_run_insert(normalized_z, taken);
+}
+
+/* count tables one after another, once they are known to fit, as _cmdts_alloc
+ * does one */
+static vdp1_cmdt_t *
+_cmdts_run_alloc(uint32_t count)
+{
+    render_t * const render = __state.render;
+
+    if ((uint32_t)(render->cmdts_end - render->cmdts) < count) {
+        _cmdts_end_update();
+
+#ifdef DEBUG
+        if ((uint32_t)(render->cmdts_end - render->cmdts) < count) {
+            _cmdts_limit_overrun(_cmdts_count_get() + count);
+        }
+#endif /* DEBUG */
+    }
+
+    vdp1_cmdt_t * const cmdts = render->cmdts;
+
+    render->cmdts = cmdts + count;
+
+    return cmdts;
+}
+
+/* count is not 0 */
+static void
+_taken_mark(uint32_t first, uint32_t count)
+{
+    const uint32_t last = first + count - 1;
+    const uint32_t last_word = last / TAKEN_WORD_BITS;
+
+    uint32_t mask = UINT32_MAX << (first % TAKEN_WORD_BITS);
+
+    for (uint32_t word = first / TAKEN_WORD_BITS; word < last_word; word++) {
+        _taken[word] |= mask;
+        mask = UINT32_MAX;
+    }
+
+    _taken[last_word] |=
+        mask & (UINT32_MAX >> (TAKEN_WORD_BITS - 1 - (last % TAKEN_WORD_BITS)));
+
+    /* The pool only grows in a frame */
+    _taken_end = last + 1;
+}
+
+/* The tables the program wrote whole get the jump mode the sort's links need,
+ * with no END, as _cmdts_insert gives a copied one. Run by render_end, before
+ * the walk that sets their CMDLINK */
+static void
+_taken_fix(void)
+{
+    vdp1_cmdt_t * const cmdts = __state.render->cmdts_pool;
+
+    const uint32_t words =
+        (_taken_end + TAKEN_WORD_BITS - 1) / TAKEN_WORD_BITS;
+
+    for (uint32_t word = 0; word < words; word++) {
+        uint32_t bits = _taken[word];
+
+        _taken[word] = 0;
+
+        for (uint32_t i = word * TAKEN_WORD_BITS; bits != 0; i++, bits >>= 1) {
+            if ((bits & 1) == 0) {
+                continue;
+            }
+
+            vdp1_cmdt_t * const cmdt = &cmdts[i];
+
+            cmdt->cmd_ctrl = (cmdt->cmd_ctrl & ~CTRL_END_JUMP_BITS) |
+                VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN;
+
+            _byte_dots_check(cmdt->cmd_ctrl, cmdt->cmd_pmod, cmdt->cmd_colr);
+        }
+    }
+
+    _taken_end = 0;
+}
+
+void
+render_end(void)
+{
+    _render_end(false);
+}
+
+/* #1142. render_end up to the list's transfer, with no wait for a drawing:
+ * render_list_call does the rest */
+void
+render_list_send(void)
+{
+    render_t * const render = __state.render;
+
+    assert(render->two_lists);
+
+    /* The list sent before isn't called yet: the half this one goes to is the
+     * one the VDP1 may be drawing, and the call's copy is that list's */
+    while (render->list_pending) {
+    }
+
+    _render_end(true);
+}
+
+/* #1142. The command that calls the list last sent, written by this CPU, so
+ * that it can go from the VBLANK-OUT handler. The VDP1 reads table 2 once in
+ * each drawing, from command 0 on (ST-013-R3), so it is written only when no
+ * drawing is in progress: the list before has been shown */
+void
+render_list_call(void)
+{
+    render_t * const render = __state.render;
+
+    assert(render->two_lists);
+
+    if (!render->list_pending || vdp1_sync_busy()) {
+        return;
+    }
+
+    volatile uint16_t * const table =
+        (volatile uint16_t *)VDP1_CMD_TABLE(ORDER_SUBR_INDEX, 0);
+    const uint16_t * const words = (const uint16_t *)&_jump_cmdt;
+
+    for (uint32_t i = 0; i < (sizeof(vdp1_cmdt_t) / sizeof(uint16_t)); i++) {
+        table[i] = words[i];
+    }
+
+    vdp1_sync_mode_set(render->list_mode);
+
+    /* A list for vdp1_sync_render to start: the one sent is in VRAM */
+    vdp1_sync_force_put();
+
+    render->list_pending = false;
+}
+
+/* The pool is the list's until its transfer ends (#1142): whatever writes it
+ * first after a render_list_send waits here */
+void
+__render_list_pool_wait(void)
+{
+    render_t * const render = __state.render;
+
+    if (render->pool_sending) {
+        vdp1_sync_put_wait();
+
+        render->pool_sending = false;
+    }
+}
+
+static void
+_render_end(bool send_only)
+{
+    render_t * const render = __state.render;
+
+    _display_check();
+
+    const bool two_lists = render->two_lists;
+
+    if (two_lists) {
+        _two_lists_check();
+
+        /* A list sent and not called would be lost */
+        assert(!render->list_pending);
+
+        /* What a split frame has no place for: the lights' tables and the
+         * textures' copies are written into VRAM both lists read */
+        assert(!send_only || ((__state.light->gst_count == 0) &&
+            (render->subdivide_auto == NULL)));
+
+        /* A frame never rendered can still have the copy on its way */
+        vdp1_sync_put_wait();
+    }
+
+    vdp1_cmdt_t * const subr_cmdt = two_lists
+        ? &_jump_cmdt
+        : (vdp1_cmdt_t *)VDP1_CMD_TABLE(ORDER_SUBR_INDEX, 0);
 
     /* Every mesh's points are worked out by now, the slave's part too */
     __slave_frame_end();
     __cull_frame_end();
 
-    /* The textures the frame's faces asked to be cut (#959) */
-    if (render->subdivide_auto != NULL) {
-        render->subdivide_ops->frame_end(render->subdivide_auto);
+    /* With two lists these go once the list before is drawn, further down */
+    if (!two_lists) {
+        _textures_frame_end();
     }
 
     uint32_t cmdt_count;
@@ -1026,8 +1300,21 @@ render_end(void)
             ? VDP1_CMDT_LINK_TYPE_JUMP_NEXT
             : VDP1_CMDT_LINK_TYPE_SKIP_NEXT);
 
-        /* Force a render to invoke a put callback */
-        vdp1_sync_force_put();
+        if (send_only) {
+            render->list_mode = vdp1_sync_mode_get();
+
+            __asm__ volatile ("" : : : "memory");
+
+            render->list_pending = true;
+        } else if (two_lists) {
+            /* A list to render, and the call of the last one out of VRAM */
+            vdp1_sync_cmdt_put(subr_cmdt, 1, ORDER_SUBR_INDEX);
+
+            _textures_frame_end();
+        } else {
+            /* Force a render to invoke a put callback */
+            vdp1_sync_force_put();
+        }
 
         return;
     }
@@ -1041,20 +1328,33 @@ render_end(void)
 #endif /* DEBUG */
 
     render->sort_cmdt = subr_cmdt;
-    render->sort_link = ORDER_INDEX;
+    render->sort_link = two_lists ? _two_lists_index_get() : ORDER_INDEX;
 
     /* Set as a subroutine call. If RENDER_FLAGS_NO_CLEAR is set, skip the clear
      * polygon (ORDER_SUBR_INDEX), but start the call */
+    vdp_sync_mode_t sync_mode;
+
     if (RENDER_FLAG_TEST(NO_CLEAR)) {
         vdp1_cmdt_link_type_set(subr_cmdt, VDP1_CMDT_LINK_TYPE_SKIP_CALL);
 
-        vdp1_sync_mode_set(VDP1_SYNC_MODE_CHANGE_ONLY);
+        sync_mode = VDP1_SYNC_MODE_CHANGE_ONLY;
     } else {
         vdp1_cmdt_link_type_set(subr_cmdt, clear
             ? VDP1_CMDT_LINK_TYPE_JUMP_CALL
             : VDP1_CMDT_LINK_TYPE_SKIP_CALL);
 
-        vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
+        sync_mode = VDP1_SYNC_MODE_ERASE_CHANGE;
+    }
+
+    /* With two lists the change still to come is the last list's */
+    if (!two_lists) {
+        vdp1_sync_mode_set(sync_mode);
+    }
+
+    /* The tables the program wrote (#1145), before the walk links them */
+    if (render->taken_fix != NULL) {
+        render->taken_fix();
+        render->taken_fix = NULL;
     }
 
     if (__builtin_expect(render->windows_iterate == NULL, 1)) {
@@ -1074,11 +1374,82 @@ render_end(void)
     /* Set to return from subroutine */
     vdp1_cmdt_link_type_set(last_cmdt, VDP1_CMDT_LINK_TYPE_JUMP_RETURN);
 
-    vdp1_sync_cmdt_put(render->cmdts_pool, cmdt_count, render->sort_link);
+    if (two_lists) {
+        /* #1142. The list goes where the VDP1 isn't reading, while it draws the
+         * one before. The put of the call to it then waits for that drawing to
+         * end (vdp1.h), and for this transfer, so the pool is the program's
+         * again when render_end returns. It returns at the change's V blank at
+         * the latest, with no list being drawn: the lights' tables and the
+         * textures' copies, which both lists would share, are written then */
+        vdp1_sync_cmdt_unread_put(render->cmdts_pool, cmdt_count,
+            render->sort_link);
+
+        render->list_place ^= 1;
+
+        if (send_only) {
+            render->pool_sending = true;
+            render->list_mode = sync_mode;
+
+            /* The call's copy is written before render_list_call, in an
+             * interrupt, sees it pending */
+            __asm__ volatile ("" : : : "memory");
+
+            render->list_pending = true;
+        } else {
+            vdp1_sync_cmdt_put(subr_cmdt, 1, ORDER_SUBR_INDEX);
+
+            if (vdp1_sync_mode_get() != sync_mode) {
+                vdp1_sync_wait();
+                vdp1_sync_mode_set(sync_mode);
+            }
+
+            _textures_frame_end();
+        }
+    } else {
+        vdp1_sync_cmdt_put(render->cmdts_pool, cmdt_count, render->sort_link);
+    }
 
     __light_gst_put();
 
     _render_reset();
+}
+
+/* The modes two lists don't go with (#1142): in the automatic interval the VDP1
+ * draws from command 0 again every field, the list the last put named too, and
+ * double-density interlace takes that interval (#890) */
+static void
+_two_lists_check(void)
+{
+    const render_t * const render __unused = __state.render;
+
+    assert(!render->display.double_density);
+    assert(vdp1_sync_interval_get() != 0);
+}
+
+/* The command table the frame's list starts at with two of them: the first half
+ * of the region after libmic3d's preamble, or the second */
+static uint32_t
+_two_lists_index_get(void)
+{
+    const render_t * const render = __state.render;
+
+    vdp1_vram_partitions_t partitions;
+
+    vdp1_vram_partitions_get(&partitions);
+
+    return (ORDER_INDEX +
+        (render->list_place * (_region_cmdts_get(&partitions) / RENDER_LISTS)));
+}
+
+/* The textures the frame's faces asked to be cut (#959) */
+static void
+_textures_frame_end(void)
+{
+    render_t * const render = __state.render;
+
+    if (render->subdivide_auto != NULL) {
+        render->subdivide_ops->frame_end(render->subdivide_auto);
+    }
 }
 
 static void
@@ -1401,6 +1772,9 @@ _vdp1_init(void)
         local_coord_center);
 
     vdp1_cmdt_end_set(&cmdts[ORDER_DRAW_END_INDEX]);
+
+    /* The clear polygon's copy, which render_end sends with two lists (#1142) */
+    (void)vdp1_sync_erase_cover_set(&_jump_cmdt, local_coord_center);
 }
 
 /* A mesh's points, on one CPU or split (#115): the slave's part goes out
@@ -4471,7 +4845,9 @@ _cmdts_limit_get(void)
 
     vdp1_vram_partitions_get(&partitions);
 
-    const uint32_t count = _region_cmdts_get(&partitions);
+    const uint32_t count = __state.render->two_lists
+        ? (_region_cmdts_get(&partitions) / RENDER_LISTS)
+        : _region_cmdts_get(&partitions);
 
     return ((count < CONFIG_MIC3D_CMDT_COUNT)
         ? count
@@ -4488,11 +4864,20 @@ _cmdts_limit_overrun(uint32_t count)
 
     vdp1_vram_partitions_get(&partitions);
 
-    const uint32_t region_count = _region_cmdts_get(&partitions);
+    const bool two_lists = __state.render->two_lists;
+    const uint32_t region_count = two_lists
+        ? (_region_cmdts_get(&partitions) / RENDER_LISTS)
+        : _region_cmdts_get(&partitions);
 
     char message[CMDTS_LIMIT_MESSAGE_SIZE];
 
-    if (region_count < CONFIG_MIC3D_CMDT_COUNT) {
+    if ((region_count < CONFIG_MIC3D_CMDT_COUNT) && two_lists) {
+        (void)snprintf(message, sizeof(message),
+            "vdp1_vram_partitions_set's %lu tables hold 2 lists of %lu, "
+            "%lu asked",
+            (unsigned long)(partitions.cmdt_size / sizeof(vdp1_cmdt_t)),
+            (unsigned long)region_count, (unsigned long)count);
+    } else if (region_count < CONFIG_MIC3D_CMDT_COUNT) {
         (void)snprintf(message, sizeof(message),
             "vdp1_vram_partitions_set's %lu command tables hold %lu commands, "
             "%lu asked",
@@ -4520,6 +4905,9 @@ static void
 _cmdts_end_update(void)
 {
     render_t * const render = __state.render;
+
+    /* The frame's first command, or one past the last that fits */
+    __render_list_pool_wait();
 
     render->cmdts_end = &render->cmdts_pool[_cmdts_limit_get()];
 

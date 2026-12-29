@@ -95,12 +95,18 @@ extern const vdp2_scrn_rotation_table_t *__vdp2_scrn_rotation_tables_get(vdp2_vr
 extern void __vdp_init(void);
 
 extern void __vdp2_commit(scu_dma_level_t level);
+/* #1147. The registers' transfer alone, from a copy of the shadow */
+extern void __vdp2_commit_regs(scu_dma_level_t level, const vdp2_ioregs_t *regs);
 extern void __vdp2_commit_wait(scu_dma_level_t level);
 
 /* A frame's split screens (vdp2_split.c, #1097): the commit takes the frame's list, and the V-blank-in after it puts the
  * registers and the timer in place for the field. Weak, so a program with no split links none of it. */
 extern void __vdp2_split_commit(void) __weak;
 extern void __vdp2_split_vblank_in(void) __weak;
+/* #1147. vdp2_sync()'s, with VDP1_SYNC_CHANGE_TOGETHER: the frame's list is set apart, for the next frame's splits to be
+ * made while the commit waits, and released by the commit that sends those registers */
+extern void __vdp2_split_pend(void) __weak;
+extern void __vdp2_split_release(void) __weak;
 /* libgame2d's, whose FRAME_SYNC_FIELD commits the registers of the frame before */
 extern void __vdp2_split_hold(bool fresh) __weak;
 

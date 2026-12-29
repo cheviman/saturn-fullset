@@ -91,6 +91,23 @@ typedef enum vdp2_scrn_sf_type {
     VDP2_SCRN_SF_TYPE_BITMAP_PRIORITY = 0x28
 } __packed vdp2_scrn_sf_type_t;
 
+/// @brief A scroll screen's special colour calculation mode (SFCCMD, ST-058-R2 12.3, p. 245, and its register, p. 247):
+/// which of its dots are blended, once vdp2_scrn_cc_set has turned the screen's calculation on. The values are the
+/// register's (#1139).
+typedef enum vdp2_scrn_sf_cc_mode {
+    /// @brief By screen: every dot. The register's value after a reset.
+    VDP2_SCRN_SF_CC_MODE_SCREEN    = 0,
+    /// @brief By character: those whose special colour calculation bit is 1, the pattern name's or the bitmap's
+    /// (vdp2_scrn_sf_type_t).
+    VDP2_SCRN_SF_CC_MODE_CHARACTER = 1,
+    /// @brief By dot: in those same characters, the dots whose colour code is in the screen's special function code
+    /// (vdp2_scrn_sf_codes_set). Not for a screen in RGB.
+    VDP2_SCRN_SF_CC_MODE_DOT       = 2,
+    /// @brief By the colour: the dots whose colour RAM word has its most significant bit at 1, whatever their character.
+    /// Every dot of a screen in RGB.
+    VDP2_SCRN_SF_CC_MODE_COLOR_MSB = 3
+} vdp2_scrn_sf_cc_mode_t;
+
 /// @brief Sprite flag code: A or B.
 typedef enum vdp2_scrn_sf_code {
     /// @brief Sprite flag code A.
@@ -541,6 +558,28 @@ extern void vdp2_scrn_reduction_xy_set(vdp2_scrn_t scroll_screen,
 /// @endcode
 extern void vdp2_scrn_sf_set(vdp2_scrn_t scroll_screen, uint32_t sf_mode,
   vdp2_scrn_sf_type_t sf_type, vdp2_scrn_sf_code_t sf_code);
+/// @brief Sets which dots of a scroll screen the colour calculation takes: all, some characters', some colour codes' or
+/// those of the colours with their most significant bit at 1.
+/// @chip VDP2, writes the screen's two bits of SFCCMD (1800EEH, ST-058-R2 p. 247) in shadow_regs
+/// @details It limits the blend vdp2_scrn_cc_set turns on; alone it does nothing. It counts only where the screen is the
+/// top image: the manual asks for VDP2_SCRN_SF_CC_MODE_SCREEN otherwise (p. 247). What the mode reads is set apart: the
+/// characters' bit with vdp2_scrn_sf_set or in each two-word pattern name (bit 28), the codes with
+/// vdp2_scrn_sf_codes_set, the colour's bit in colour RAM. The screen's format is set before this call, which checks the
+/// mode against it.
+/// @param scroll_screen NBG0 to NBG3 or RBG0. Another one, the sprites' among them, which have a condition of their own
+///  (vdp2_sprite_cc_condition_set), stops with an assert and changes nothing.
+/// @param mode The mode. What the manual forbids (p. 247) stops with an assert and changes nothing:
+///  VDP2_SCRN_SF_CC_MODE_DOT on a screen in RGB, and that or VDP2_SCRN_SF_CC_MODE_CHARACTER on NBG1 while it shows the
+///  external screen (EXTEN's EXBGEN).
+///
+/// ### Example
+/// @code{.c}
+/// // Opaque letters, and what is behind seen through a panel whose colours have their MSB at 1.
+/// vdp2_scrn_cc_set(VDP2_SCRN_NBG0);
+/// vdp2_scrn_cc_ratio_set(VDP2_SCRN_NBG0, 16);
+/// vdp2_scrn_sf_cc_mode_set(VDP2_SCRN_NBG0, VDP2_SCRN_SF_CC_MODE_COLOR_MSB);
+/// @endcode
+extern void vdp2_scrn_sf_cc_mode_set(vdp2_scrn_t scroll_screen, vdp2_scrn_sf_cc_mode_t mode);
 /// @brief Sets the code range for scroll format code A or B.
 /// @chip VDP2, writes sfcode in shadow_regs
 /// @param code Which code to set, VDP2_SCRN_SF_CODE_A or VDP2_SCRN_SF_CODE_B.

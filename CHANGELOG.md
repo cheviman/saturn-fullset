@@ -13,6 +13,37 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
+  characters, pattern names and line tables the program writes, in one copy or in two that change with the next
+  `vdp2_sync()`, with two line tables a screen and two column tables that alternate.
+- **liblayer2d: the draw list in the program's memory** (`draw_list_memory_init()`, `draw_list_memory_split_init()`,
+  `layer2d/draw_list.h`, #1152): the list in a `static` array of `DRAW_LIST_MEMORY_SIZE(tables)` bytes, which the link counts,
+  with no `malloc()` linked for it. The sort's 6 bytes a table may be in low work RAM.
+- **liblayer2d: how wide a string is** (`text_width()`, `layer2d/text.h`, #1150): the dots of its widest line in a font and a
+  spacing, as `text_vdp1_draw()` moves the pen, for text in the middle or against the right.
+- **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
+  into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
+  (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1
+  draws it.
+- **A VDP2 commit that waits for the frame's VDP1 list** (`vdp1_sync_change_set(VDP1_SYNC_CHANGE_TOGETHER)`, #1147): a
+  `vdp2_sync()` asked for while the list still draws is applied at the first V blank after the list ends, together with the
+  change of frame buffers, and the program goes on with its next frame meanwhile. `vdp2_sync_committed()` tells the
+  V-blank-in-after callback that this V blank applied it.
+- **Several programs on a disc** (`program_exec()`, `<sys/program.h>`, #1138): one call reads another program and starts it
+  in the place of the running one, with a message of up to 256 bytes that `program_message_get()` gives it, and with the VDP2's
+  picture kept until it draws. `saturn_add_disc(... PROGRAMS LEVEL level)` puts `saturn_add_program`'s programs in the disc's
+  root, through the new `satsym program`. Sample: `samples/programs`.
+- **`saturn_add_program` gives the stacks' four symbols itself** (#1138), with `saturn_add_disc`'s `IP_*_STACK_*` keywords and
+  defaults: a program needs no `--defsym` of its own, and one that has them keeps its values.
+- **Which dots of a screen the VDP2 blends** (`vdp2_scrn_sf_cc_mode_set()`, `vdp2/scrn_funcs.h`, #1139): every dot, some
+  characters', some colour codes' or those of the colours with their most significant bit at 1, the special colour calculation
+  modes of SFCCMD. What the manual forbids (a mode by dot on a screen in RGB) stops with an assert.
+- **libmic3d: a run of a program's commands at one depth** (`render_cmdts_take()` and `render_cmdts_insert()`, #1145).
+  `render_cmdts_take()` gives the program that many tables of the frame's pool to write, drawn from the first to the last
+  in that depth's sort list, and `render_cmdts_insert()` copies them from an array: a figure of many polygons, or a HUD,
+  with one depth worked out and no inserting from the last one to the first. Within a sort list what is inserted later is
+  drawn first, so a HUD is a run at the near depth given before the meshes and a background one at the farthest depth
+  given after them.
 - **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
   with the data shared, so three cars run the same engine loop at three pitches. The driver copies a long sample into its ring
   some five times faster (#1136): on the native three such streams arrive in time at 88.2 kHz each, and not at 176.4. The
@@ -50,6 +81,12 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **libmic3d: two places in VDP1 VRAM for the frame's list** (`render_two_lists_set()`, #1142). `render_end()` sends the
+  list while the VDP1 draws the one before, and the drawing then starts at the change of buffers with no list to copy:
+  with 1,006 commands and 16 lit faces, on the emulator, at line 2 of the field where with one place it starts after the
+  copy, at line 24. The command region is cut in two halves, so a list holds half of what it held. It takes a variable or a
+  fixed interval. `vdp1_sync_interval_get()` is new with it. `render_list_send()` and `render_list_call()` split `render_end()` in two,
+  so that the program doesn't wait for the drawing before: the call goes in the VBLANK-OUT callback.
 - **libmic3d: whole meshes to the slave SH-2** (`render_meshes_xform()`, #1125). It draws a list of meshes, and with
   `RENDER_CPUS_SPLIT` the slave takes whole ones while the master does others, for scenes of many small meshes, where splitting
   each one costs the master more than it saves. On 100 meshes of 4 to 35 points the master takes 26 to 31 % less time than
@@ -546,6 +583,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- `draw_list_init` returns `bool`: false when the heap has no room, leaving a list of no tables that refuses every add and
+  window and writes nothing, with asserts and without them. It no longer stops the program there (`initGame()` still does)
+  (#1152).
 - The template's skill and its `STRUCTURE.md` say the order of a port's memory: the whole game works with the 4 MB RAM
   cartridge first, and then it is optimised to do without it. A finished port asks for the cartridge only if it really
   doesn't fit or runs better with it, with the measurement.

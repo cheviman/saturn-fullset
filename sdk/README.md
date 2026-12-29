@@ -767,6 +767,42 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug --control
    ```
 
+   `draw_list`'s memory (#1152), [`tests/draw_list_memory`](tests/draw_list_memory): the same frame through a list from the
+   heap, from an array of the program's that holds it exactly and with the sort's arrays in low work RAM must leave the same
+   command tables and picture, and the last two link no `malloc()`; with no room in the heap, with `draw_list.c`'s asserts
+   and without them, every call refuses and no table is written:
+
+   ```
+   py sdk/tests/draw_list_memory/draw_list_memory.py build/sdk/tests/draw_list_memory
+   py sdk/tests/draw_list_memory/draw_list_memory.py build/sdk/tests/draw_list_memory --control
+   ```
+
+   A kept run of tables (#1144), [`tests/draw_list_kept`](tests/draw_list_kept): 673 tables kept in VDP1 VRAM, written
+   three times and drawn at a depth among other sprites in two windows, against a disc that adds the same tables one by
+   one: the pictures must be the same, the run's words the other list's, and it prints what each costs. The control sorts
+   the run's call as the nearest, and must fail on the picture:
+
+   ```
+   py sdk/tests/draw_list_kept/draw_list_kept.py build/sdk/tests/draw_list_kept
+   py sdk/tests/draw_list_kept/draw_list_kept.py build/sdk/tests/draw_list_kept --control
+   ```
+
+   The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
+   the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
+   few cells, columns on and off and a changed map: every frame the emulator shows must be one of the pictures the script
+   works out, whole and in order. The variants run it with one copy, with one screen and with 3 pages a copy; the controls
+   write into the copy on the screen, give a plane of two pages an odd one, and leave out the gap before the second copy:
+
+   ```
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant one_copy
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant nbg1_alone
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --variant three_pages
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control shown
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control map
+   py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control old_stride
+   ```
+
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
    column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
    the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc
@@ -873,6 +909,15 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/text/text.py build/sdk/tests/text/text_console.cue --language en --smem 00000001
    py sdk/tests/text/text.py build/sdk/tests/text/text_console.cue --language en --smem 00000003 --expect-fail "pixels differ from"
    py sdk/tests/text/po_build.py build/sdk
+   ```
+
+   `text_width` (#1150): `text_width` draws each string up to the end of each of its lines with a glyph after it,
+   and the farthest place `text_vdp1_draw` puts that glyph must be what `text_width` gives: a font with widths, one
+   without, one with no `?`, LF, UTF-8 and characters the font lacks. Its control takes the glyph a dot right:
+
+   ```
+   py sdk/tests/text/width.py build/sdk/tests/text/text_width.cue
+   py sdk/tests/text/width.py build/sdk/tests/text/text_width_control.cue --control
    ```
 
    The font file test (#695), [`tests/font_file`](tests/font_file): `font_file_bdf` draws the strings of
@@ -1484,6 +1529,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/portal.py build/sdk/tests/mic3d/mic3d_portal.cue
    ```
 
+   A run of the program's commands goes at one depth, drawn in its order (#1145): `render_cmdts_take()` gives the tables
+   to write and `render_cmdts_insert()` copies an array. Within a sort list what is inserted later is drawn first.
+   `mic3d_runs0` to `3` draw a background, a figure and a HUD as runs with a face in the farthest sort list and one in the
+   nearest: the right order, the control (the runs given in the other order), no mesh at all, with what a command costs
+   each way, and in a portal:
+
+   ```
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs0.cue --case 0
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs1.cue --case 1
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs2.cue --case 2
+   py sdk/tests/mic3d/runs.py build/sdk/tests/mic3d/mic3d_runs3.cue --case 3
+   ```
+
    A model can have levels of detail (#705, `render_levels_xform`): several meshes, the finest first, each for as many
    dots across on the screen as it is told or more, with a margin on the way back to a finer one. `mic3d_level` takes a
    model of 64, 9 and 1 faces away from the camera and back, turned and twice as large, and with the orthographic
@@ -1837,6 +1895,18 @@ come on top of this (the SDK milestone's issues).
 
    ```
    py sdk/tests/mic3d_many.py build/sdk/tests/mic3d_many
+   ```
+
+   `render_two_lists_set()` (#1142) keeps the frame's list in two halves of the command region, so that `render_end`
+   sends one while the VDP1 draws the other, with no `vdp1_sync_wait` before it. `mic3d_lists` draws 1,006 commands and
+   a lit mesh both ways; its script compares the line each drawing starts at and the frames dot by dot, and checks the
+   asserts of a list past its half, of the automatic interval and of double-density interlace. Its split discs send with
+   `render_list_send` and call with `render_list_call` in the VBLANK-OUT, against unlit twins that use `render_end`.
+   `--control` must fail:
+
+   ```
+   py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists
+   py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists --control
    ```
 
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
@@ -2325,11 +2395,11 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `.bss` goes at an explicit address after the template, `ADDR (.tdata) + SIZEOF (.tdata)`, as `janus.x`'s
   does: one with no address is placed by ld without counting `.tdata`, and can land on the template (#220). Without the fragments
   the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
-- **The stacks**, which a disc's IP.BIN gives and a program with no disc gives itself, one `--defsym` each
-  (#235): each SH-2's top, `___master_stack` and `___slave_stack`, and each one's end, `___master_stack_end` and
+- **The stacks**, four symbols that `saturn_add_disc` and, since #1138, `saturn_add_program` give the link, with the same
+  `IP_*_STACK_*` keywords and defaults; a program that isn't built with them gives itself one `--defsym` each (#235): each SH-2's top, `___master_stack` and `___slave_stack`, and each one's end, `___master_stack_end` and
   `___slave_stack_end`, its lowest address, which the stack guard watches ("The stacks and their guard"). Tops and
-  sizes are multiples of 256 and a size at least 512, as `saturn_add_disc` checks; its defaults, as a program
-  gives them:
+  sizes are multiples of 256 and a size at least 512, as both functions check. The defaults, as a program
+  gives them; in `target_link_options` after `saturn_add_program` its own still win:
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without them the link
   fails, ld naming them (`janus.x`'s low work RAM checks read all four, `cpu_ubc.c` the two ends). A program with
@@ -3744,6 +3814,15 @@ native does the same since #342, so the script sees no page and must fail with
 py sdk/tests/cc_ratio/cc_ratio.py build/sdk/tests/cc_ratio/cc_ratio_swapped.cue
 ```
 
+[`tests/scrn_sf_cc`](tests/scrn_sf_cc) is which dots of a screen are blended (#1139): `vdp2_scrn_sf_cc_mode_set` with a mode
+on each NBG, by screen, by character, by dot and by the colour's MSB (SFCCMD, VDP2 manual, p. 245-247), each over the same
+patch of eight cases on a blue back screen. `scrn_sf_cc.py` compares the register, and says of each case whether it must be
+blended or whole. Its control, which never calls the function, must be wrong in the three modes that aren't the first:
+
+```
+py sdk/tests/scrn_sf_cc.py build/sdk/tests/scrn_sf_cc
+```
+
 ### Pattern name reads in both banks of a pair, on the console
 
 [`tests/pn_timing`](tests/pn_timing) is a disc for the console (#648). The VDP2 reads pattern names from two banks at
@@ -4022,6 +4101,18 @@ blank after the draw ends, so D1's and D2's come before their commit, and the sc
 
 ```
 python3 sdk/tests/vdp1_commit.py build/sdk/tests/vdp1_commit
+```
+
+`VDP1_SYNC_CHANGE_TOGETHER` (#1147) is for a program that goes on with its next frame while the VDP1 draws: a commit whose
+list still draws at its V blank waits for it, so the layers never show without their sprites. `vdp2_sync()` keeps a copy of
+the registers and of the splits and returns at once, so the loop is the one above without `vdp2_sync_wait()`. What the frame
+writes to VRAM and colour RAM doesn't wait: it goes in the V-blank-in-after callback when `vdp2_sync_committed()` says that
+this V blank applied the commit. [`tests/vdp1_together`](tests/vdp1_together) runs lists shorter and longer than a field and
+checks that every commit comes in the V blank of its list's change, with no field lost; `vdp1_together_commit`, the control,
+runs the same frames with `VDP1_SYNC_CHANGE_COMMIT`, whose layers go before the longer lists:
+
+```
+python3 sdk/tests/vdp1_together.py build/sdk/tests/vdp1_together
 ```
 
 A list written while the VDP1 draws another (#1106): `vdp1_sync_cmdt_put()` waits for the list before to be drawn, since it
@@ -6123,6 +6214,61 @@ RAM's loaded part and its zeroed array in `.lwram.bss`, and its control, without
 ```
 python3 sdk/tests/bss_overflow.py build/sdk
 python3 sdk/tests/lwram_sections.py build/sdk
+```
+
+#### Several programs on a disc
+
+A game whose menus and levels don't fit in high work RAM together can be two programs, each with all of it (#1138).
+`program_exec()` (`<sys/program.h>`) reads another program of the disc and starts it in the place of the running one, with up
+to 256 bytes the running one leaves it, and with the picture on screen until the new one draws if it is asked to. An overlay
+(below) changes a part of a program and keeps the rest; this changes all of it.
+
+```cmake
+saturn_add_program(level SOURCES level.c)
+saturn_add_disc(menus SOURCES menus.c PROGRAMS LEVEL level MENUS menus)
+```
+
+`PROGRAMS` takes pairs: the name on the disc, 1 to 8 of `A-Z`, `0-9` and `_`, and a program of the same folder declared before
+with `saturn_add_program`. Each goes in the root as `<NAME>.PRG`, which `satsym program` writes: a header with a CRC, and the
+binary without its longest run of zeros. The disc's own program goes there by the disc's name if another is to start it
+again. A program's overlays go in the root with it; two programs with an overlay of the same name, or two with
+`LOW_WORK_RAM`, stop the configure.
+
+```c
+#include <sys/program.h>
+
+typedef struct { int32_t level; int32_t score; } hand_t; // both programs' own
+
+// The menus, with "LOADING" on screen:
+const hand_t hand = { .level = 3 };
+const program_exec_t level = {
+	.name = "LEVEL.PRG",
+	.buffer = (void *)LWRAM(0), .buffer_size = LWRAM_SIZE,
+	.message = &hand, .message_size = sizeof(hand),
+	.picture_kept = true
+};
+int error = program_exec(&level); // comes back only if it couldn't, with this program as it was
+
+// The level, from its first line on:
+const hand_t *left = program_message_get(NULL); // NULL if nobody left one
+```
+
+- **The buffer** is the caller's: 4 bytes aligned, the `.PRG`'s size and `PROGRAM_BUFFER_EXTRA` (512) more, where neither
+  program is. Low work RAM is the usual place. A program with `LOW_WORK_RAM` code or a heap there gives another part.
+- **The new program starts as from power on**: its variables have their first values, the slave, the sound CPU, the SCSP's
+  slots, the DMAs, the timers and the VDP1 are stopped, and nothing of the old one runs.
+- **The picture kept is the VDP2's screens**; the sprites go, since the VDP1's list and frame buffers are the old program's.
+  The new program's start leaves the VDP2's registers and VRAM alone, and its first `vdp2_sync()` writes every register: it
+  sets its screens before that, and clears the VRAM it uses.
+- **What fails comes back**: a file that isn't there, one that is no program or is damaged, a buffer too small or under the
+  new program, and a message for a program that never calls `program_message_get()`, each with its own error.
+
+The sample, [`samples/programs`](samples/programs/README.md), goes from a menu to a level and back. Its check has two
+more discs: the sample with a loader that doesn't write the zeros back, which must fail, and a program whose calls must all be
+refused. `//?` Not run on the console.
+
+```
+py sdk/tests/programs.py build/sdk
 ```
 
 #### Code overlays

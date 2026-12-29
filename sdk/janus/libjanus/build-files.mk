@@ -79,14 +79,15 @@ LIB_SRCS+= \
 	kernel/link/pc_link.c \
 	kernel/link/pc_link_core.c \
 	kernel/link/pc_link_gdb.c \
-	kernel/link/pc_link_gdb_entry.sx \
-	kernel/link/pc_link_jump.sx \
-	kernel/link/pc_link_run.c
+	kernel/link/pc_link_gdb_entry.sx
 
 # start.c: the description of Janus's own start, a member of its own so that a program's or libsgl's description
 # takes its place (#583)
 LIB_SRCS+= \
 	kernel/sys/init-kept.c \
+	kernel/sys/program.c \
+	kernel/sys/program_jump.sx \
+	kernel/sys/program_run.c \
 	kernel/sys/start.c \
 	kernel/sys/dma-queue.c \
 	kernel/sys/dma-queue-internal.c \
@@ -258,6 +259,7 @@ LIB_SRCS+= \
 	scu/bus/b/vdp/vdp2_vram_tables.c \
 	scu/bus/b/vdp/vdp_frame.c \
 	scu/bus/b/vdp/vdp_init.c \
+	kernel/sys/program_message.c \
 	scu/bus/b/vdp/vdp_sync.c \
 	\
 	scu/bus/cpu/cpu_cache.c \
@@ -402,6 +404,10 @@ INSTALL_HEADER_FILES+= \
 INSTALL_HEADER_FILES+= 	./kernel/sys/:log.h:janus/sys/
 
 INSTALL_HEADER_FILES+= 	./kernel/sys/:profile.h:janus/sys/
+
+INSTALL_HEADER_FILES+= \
+	./kernel/sys/:program.h:janus/sys/ \
+	./kernel/sys/program/:program_file.h:janus/sys/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/sys/:callback-list.h:janus/sys/

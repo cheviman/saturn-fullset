@@ -3518,8 +3518,11 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     the fade disc through SAROO, a photo of the screen): the eight steps in order, from mostly the NBG to the
     quad, the gaps the NBG's, as the native's frame; a photo tells neither ratio 4 from 0 nor a channel to a
     5-bit step, so the question stays #169's.
-  - **Not set by Janus yet**: the special colour calculation modes (SFCCMD) and the gradation (CCCTL BOKEN), which
-    no program has asked for.
+  - **The special colour calculation modes** (SFCCMD, p. 247) are `vdp2_scrn_sf_cc_mode_set`'s since 28-12-2026 (#1139),
+    one mode a screen, refused where the manual forbids it: by dot in RGB, and by dot or by character on the external
+    screen. That a mode counts only while its screen is the top image is said in its header and not checked: which
+    screen is on top changes by dot.
+  - **Not set by Janus yet**: the gradation (CCCTL BOKEN), which no program has asked for.
 - **Translucency over libmic3d's scene in high resolution is a plane's colour calculation, not the sprite's**
   (03-12-2026, #417). #417 asked for translucent VDP1 sprites over textured VDP1 polygons, their blend the VDP2's
   colour calculation on the sprite layer. That can't be met as written:
@@ -14475,6 +14478,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **An MCP server's paths aren't trusted** (27-12-2026, #900): the caller is an agent that may have read hostile text. The console's server
   reads and writes only inside the project's folder or `--files`, only the kinds of file it has to do with, and never over a file.
 
+### A VDP2 commit can wait for the frame's VDP1 list (#1147, 29-12-2026)
+
+- **A third value of `vdp1_sync_change_t`**, not a setting beside it: the three are how the commit and the change meet.
+- **`vdp2_sync()` keeps a copy of the registers and of the splits**: the program goes on writing the shadow while the commit
+  waits, so the shadow at the V blank would be the next frame's. A register written after the call is the next commit's.
+- **A second `vdp2_sync()` while one waits replaces the copy**, and doesn't block; its splits replace the first's only if it
+  has any.
+- **The V blank applies the commit only when it has the change asked for** (FBCR written), not by CEF, which may rise between
+  the two. It is decided once a V blank.
+- **Waiting for the list is not a late change.** VBE written too late still is, and holds the commit too.
+- **The DMA queue isn't held**: the program's VRAM and colour RAM writes go by `vdp2_sync_committed()`.
+- `//?` Not run on the console.
+
+### A kept run of command tables (#1144, 28-12-2026)
+
+- **The list calls the run and the run returns**, with the VDP1's skip call and skip return (ST-013-R3, the jump modes
+  and CMDLINK), so nothing has to be worked out again after the sort, and a run can be called twice in a frame. The VDP1
+  keeps one return address: a run is not for a list that is itself called.
+- **The program gives the VRAM**, one or two places of it, rather than a region of draw_list's: it knows how big the run
+  is, and `sprite_vram_alloc()` or the partitions' remaining region already give such a place.
+- **A run has no depths of its own**: it is drawn in the order it was written, whole, at the depth it is added at. A run
+  that needs two depths is two runs.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
@@ -18071,6 +18097,42 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - **The packager refuses what `image.txt` doesn't list, hidden files too** (#1132): nothing says what such a file is, and it
   could be the player's ROM under another name.
 
+### libmic3d's two lists: half the region each, the call written when the last drawing ends (#1142, 28-12-2026)
+
+- **Why: the copy comes off the VDP1's field.** With one list `render_end` copies it over the one drawn, so it starts
+  after the drawing before, and the VDP1 after the copy.
+- **The second place is half of the command region**, not VRAM the program hands over: the program sizes one region with
+  `vdp1_vram_partitions_set`, the limit and its assert stay one rule, and a list holds 1,022 commands of the default 2048
+  tables.
+- **The call to the list is the clear polygon's table, kept in work RAM** and put at table 2 with `vdp1_sync_cmdt_put`,
+  which waits for the drawing before to end (`vdp1.h`); the list itself goes before it with
+  `vdp1_sync_cmdt_unread_put` (#1106). The put waits for that transfer too, so the pool is free when `render_end`
+  returns. In the variable interval it returns at the change's V blank at the latest.
+- **One set of the lights' tables, written after that wait.** No list is being drawn then, so a second set in VRAM
+  isn't needed, and `light_gst_set` keeps its size. The texture copies of `render_subdivide_auto_set` go there too.
+- **Not in the automatic interval**, which draws the named list again every field, nor in double-density interlace, which
+  takes it: `render_end` stops on an assert.
+- **Measured on chevoz**, `sdk/tests/mic3d_lists`, 1,006 commands and 16 lit faces, the line the drawing starts at: two
+  lists 2, one list after the change 24; the frames held after 30 and 31 are equal dot by dot.
+- **`render_end` in two parts, `render_list_send` and `render_list_call`** (asked by a program at 60 pictures a second
+  whose slave draws the next frame's meshes): the single call waits up to a field for the drawing before, with the CPUs
+  standing still. The call writes table 2 by CPU, from the VBLANK-OUT handler, only once the sync of the list before has
+  ended, so no drawing can be reading it. Calling sooner, once a drawing is past table 2 by COPR, was left out: it
+  gains nothing here, the call being for the change that follows. The lights' tables and the texture copies assert there.
+- `//?` Not run on the console: neither the lines nor what the SCU's writes into VRAM cost the drawing they come in the
+  middle of (#1106). The split's code and its discs haven't been built or run yet.
+
+### A run of the program's commands at one depth (#1145, 29-12-2026)
+
+- **`render_cmdts_take()` and `render_cmdts_insert()`**: the tables of the pool one after another, their sort entries
+  chained and spliced at the head of one sort list, so the walk by depth, with a portal's windows (#1016) or without, is
+  as it was.
+- **No calls "over the whole scene"**, which were written first: a HUD inserted at the near depth before the meshes is
+  already over every face, since what is inserted later in a list is drawn first.
+- **The program writes `CMDCTRL` whole**, so `render_end` sets its END and jump bits, from a bit a table (256 bytes, only
+  in a program that calls `render_cmdts_take()`): the single calls and the faces pay nothing for it.
+- `//?` Its cost a command against `render_cmdt_nocheck_insert` isn't measured, nor anything of it on the console.
+
 ### Whole meshes to the slave, not halves of each (#1125, 28-12-2026)
 
 - **Why: a mesh's hand-off is paid by the mesh.** On 100 meshes of 4 to 35 points every threshold tried for splitting made the
@@ -18192,3 +18254,33 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
 - **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
   frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
   `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.
+
+### A program starts another one of its disc (#1138, 28-12-2026)
+
+`program_exec()`, for a game that is several programs. The PC link's run of a received program and this are one piece of
+code, `kernel/sys/program_run.c` and `program_jump.sx`: stop the machine, copy, clear, purge, jump.
+
+- **The message is a variable of the new program's**, which its file's header names, and not a fixed address: Janus has no
+  memory of its own outside the program that both could count on (the stacks and the heap move by the build's options). A
+  program that never asks for its message has no such variable, so it can't be left one, and is told so by an error.
+- **The picture kept is the VDP2's alone.** The VDP1 draws from a list the old program ends each frame, and with it stopped
+  its frame buffer is erased at the next change; keeping the sprites would mean leaving it running over VRAM the new
+  program is going to write.
+- **Only a program that asks for its message can start with the picture kept**: the other `__vdp_init()` comes in with it
+  (a weak symbol), so every other program is the bytes it was: `hello.bin` built with `vdp_init.c` as it was and as it is
+  now, the same file. It depends on `vdp_init.c` being before `program_message.c` in libjanus.a; with the two the other way
+  round ld took the second for every program, 768 bytes more in `hello`.
+- **The zeros left out are one run, the longest**, and not a packed file: since #1112 the binary has no .bss, and what is
+  left to win is in arrays with values.
+
+### The screens a program writes are placed as whole copies (#1146, 29-12-2026)
+
+- A two-word name holds its character's number, so each copy's names name that copy's characters: the program adds the
+  copy's `first_char`. No register moves the characters.
+- The pages of all the copies are one block in one bank, read by both screens. The second copy starts on a multiple of the
+  largest plane, since a plane of 2 or 4 pages ignores the low bits of its map number (ST-058-R2 Table 4.8's note, p. 84):
+  3 pages under a plane of 2 take 7 of the bank's 8.
+- A table handed out twice before the commit is the one on the screen: the calls assert that no `vdp2_sync()` is pending, and
+  the header says once a commit.
+- Not tested: interlace, high resolution, line zoom, reductions, 256 colours, a plane of 2 x 2 pages, `dbgio` beside the
+  screens, and the console.

@@ -1,0 +1,105 @@
+/**
+ *    Name:         program_jump.sx
+ *    Description:  The last instructions of a program another one replaces: what is to be moved to its place, the cache
+ *                  emptied, and the jump. The PC link's (#1076) and program_exec()'s (#1138)
+ *    Version:      0.2.0
+ *    Created:      27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: a list of moves and clears, by long words, from the cache; #1138)
+ *    Author:       Sebastian Toyos
+ *
+ *    program_run.c copies it where none of the moves lands and enters it at its cached address, the cache just emptied:
+ *    its loops then run from the cache, and not from low work RAM, whose 16-bit bus would make each turn wait for its
+ *    own instructions. It reads and writes data past the cache, and goes on past the cache itself before it empties it. It is
+ *    position independent (its literals are PC-relative) and uses no stack.
+ *
+ *    r4: the moves (program_move_t), past the cache: where to, where from, both past the cache, 0 for zeros, and how many
+ *    bytes; one of 0 bytes ends them. By long words when all three are multiples of 4, else by 16-bit ones, which a clear
+ *    never is. r5: the entry.
+ */
+
+.text
+
+.align 4
+.global ___program_jump
+.global ___program_jump_end
+.type ___program_jump, @function
+
+___program_jump:
+.Lmove:
+	mov.l	@r4+, r1
+	mov.l	@r4+, r2
+	mov.l	@r4+, r3
+	tst	r3, r3
+	bt	.Lenter
+	tst	r2, r2
+	bt	.Lclear
+	mov	r1, r0
+	or	r2, r0
+	or	r3, r0
+	tst	#3, r0
+	bf	.Lwords
+	shlr2	r3
+1:
+	mov.l	@r2+, r0
+	dt	r3
+	mov.l	r0, @r1
+	bf/s	1b
+	add	#4, r1
+	bra	.Lmove
+	nop
+.Lwords:
+	shlr	r3
+2:
+	mov.w	@r2+, r0
+	dt	r3
+	mov.w	r0, @r1
+	bf/s	2b
+	add	#2, r1
+	bra	.Lmove
+	nop
+.Lclear:
+	shlr2	r3
+	/* r2 is 0 here */
+3:
+	mov.l	r2, @r1
+	dt	r3
+	bf/s	3b
+	add	#4, r1
+	bra	.Lmove
+	nop
+
+.Lenter:
+	/* From here on past the cache, so it reads no line of the one it empties. */
+	mova	.Lthrough, r0
+	mov.l	.Lpartition, r1
+	or	r1, r0
+	jmp	@r0
+	nop
+.align 2
+.Lthrough:
+	/* CCR (SH7604 hardware manual, 8.2, pp. 213-215): the cache off, then CP, which clears every line, then CE. Read
+	 * back after each write, which 7.11.2 (pp. 210-211) asks for before the change counts. */
+	mov.l	.Lccr, r1
+	mov	#0x00, r0
+	mov.b	r0, @r1
+	mov.b	@r1, r0
+	mov	#0x10, r0
+	mov.b	r0, @r1
+	mov.b	@r1, r0
+	mov	#0x01, r0
+	mov.b	r0, @r1
+	mov.b	@r1, r0
+	/* A program's stack before it sets its own: the IP.BIN's, as the BIOS's loader leaves it. */
+	mov.l	.Lstack, r15
+	mov.l	.Lsr, r0
+	ldc	r0, sr
+	jmp	@r5
+	nop
+
+.align 2
+.Lpartition:	.long	0x20000000
+.Lccr:		.long	0xFFFFFE92
+.Lsr:		.long	0x000000F0
+.Lstack:	.long	___master_stack
+
+___program_jump_end:

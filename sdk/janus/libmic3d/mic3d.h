@@ -103,7 +103,8 @@ __BEGIN_DECLS
  * starts once a list and vdp1_sync_wait returns after the change. Its meshes
  * (render_mesh_xform) can go while the VDP1 draws the last list: they write
  * only work RAM, and render_end is what writes VDP1 VRAM, so vdp1_sync_wait
- * goes between the last mesh and render_end (#891, demo3d's loop) */
+ * goes between the last mesh and render_end (#891, demo3d's loop), but with
+ * render_two_lists_set (#1142) */
 
 /** A frame holds as many commands (one for each face drawn, each quad of a cut
  * one, each piece and each command inserted) as the smaller of two limits
@@ -381,6 +382,89 @@ extern void render_far_level_set(uint32_t level);
  * @endcode
  */
 extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count);
+/**
+ * Keeps the frame's command list in two places of VDP1 VRAM, so that render_end sends a list while the VDP1 draws the
+ * one before, and the next drawing starts at the change of buffers with no list to copy first (#1142). The command
+ * region of vdp1_vram_partitions_set, after the 4 tables of libmic3d's preamble, is cut in two halves: a list holds
+ * half of what it held (1022 commands of Janus's default 2048 tables), or CONFIG_MIC3D_CMDT_COUNT less one if fewer,
+ * and one command more stops on an assert. Off by default.
+ *
+ * With it on, the loop calls render_end with the list before still being drawn, with no vdp1_sync_wait before it:
+ * meshes, render_end, vdp1_sync_render, vdp1_sync. render_end sends the list to the half the VDP1 isn't reading, then
+ * waits for the drawing of the list before to end, at the change of buffers at the latest, and only then writes the
+ * command that calls the new one; a program that calls it with a list being drawn and another waiting for the change
+ * waits there too. vdp1_sync_render waits for the change and starts the new list. The tables of light_gst_set and the
+ * texture copies of render_subdivide_auto_set are written after that wait, when nothing reads them, so they need one
+ * place as without it. What the program writes to VRAM by itself (gst_put, lamps, vdp1_sync_cmdt_put) is its own to
+ * keep off the list being drawn. A vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT) program calls vdp2_sync for a frame
+ * before the next render_end, as without it.
+ *
+ * It takes a variable or a fixed interval (vdp1_sync_interval_set): render_end stops on an assert in the automatic one,
+ * and in double-density interlace, which takes it. Call it between frames, not between a frame's meshes; it waits for
+ * the sync of the list before (vdp1_sync_wait) when it changes the setting.
+ *
+ * @param two_lists True for two places, false for the one that libmic3d starts with.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t mesh;
+ * extern const fix16_mat43_t world_matrix;
+ * vdp1_sync_interval_set(-1);
+ * render_two_lists_set(true);
+ *
+ * while (true) {
+ * 	render_mesh_xform(&mesh, &world_matrix);
+ * 	render_end();
+ * 	vdp1_sync_render();
+ * 	vdp1_sync();
+ * }
+ * @endcode
+ */
+extern void render_two_lists_set(bool two_lists);
+/**
+ * render_end in two parts, the first (#1142): sorts the frame's commands and sends the list to the half of the region the
+ * VDP1 isn't reading, and returns with no wait for a drawing or a change. render_list_call names it. Only with
+ * render_two_lists_set(true). The next frame's first command waits for this list's transfer.
+ *
+ * It waits only while the list sent before hasn't been called: without a render_list_call to come, it waits for ever, so
+ * a program that sends from its main code and calls from the VBLANK-OUT handler needs that interrupt unmasked. The
+ * Gouraud tables of light_gst_set (lit faces, faces cut or turned with shading) and the texture copies of
+ * render_subdivide_auto_set have no place in a split frame: it stops on an assert with either. Don't mix it with
+ * render_end while a list it sent hasn't been called.
+ */
+extern void render_list_send(void);
+/**
+ * The second part (#1142): writes, with this CPU, the command at table 2 that calls the list last sent, sets that list's
+ * change mode, and puts it (vdp1_sync_force_put), so that the next vdp1_sync_render starts it. It does nothing when no
+ * list was sent, or while the sync of the list before hasn't ended: a VBLANK-OUT callback can call it, vdp1_sync_render
+ * and vdp1_sync every time. It waits for nothing but the list's own transfer if that is still going.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d.h>
+ *
+ * extern const mesh_t mesh;
+ * extern const fix16_mat43_t world_matrix;
+ *
+ * static void vblank_out(void *work) {
+ * 	render_list_call();
+ * 	vdp1_sync_render();
+ * 	vdp1_sync();
+ * }
+ *
+ * void run(void) {
+ * 	vdp1_sync_interval_set(-1);
+ * 	render_two_lists_set(true);
+ * 	vdp_sync_vblank_out_set(vblank_out, NULL);
+ *
+ * 	while (true) {
+ * 		render_mesh_xform(&mesh, &world_matrix);
+ * 		render_list_send();
+ * 	}
+ * }
+ * @endcode
+ */
+extern void render_list_call(void);
 /**
  * Finishes the frame: sorts all accumulated commands, sets up the VDP1 subroutine call, and puts the command list to
  * the VDP1.
@@ -917,6 +1001,61 @@ extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
  * @endcode
  */
 extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
+  fix16_t depth_z);
+/**
+ * Takes count command tables of the frame's pool, one after another, for the program to write, linked to be drawn from
+ * the first to the last in depth_z's sort list: a figure or a HUD at one depth, with no copy (#1145).
+ *
+ * The order within a sort list is this, of a run and of every command and face: what is inserted later is drawn first.
+ * So a run is drawn over what goes in its list after it and under what was there before. A HUD is a run at the near
+ * depth taken before the meshes, over every face of the nearest list, where those cut at the near plane are; a
+ * background is a run at the farthest depth taken after them.
+ *
+ * The program writes every one of the count tables whole, each a command that draws (under VDP1_CMDT_USER_CLIP_COORD),
+ * before render_end; nothing is culled or turned. render_end writes over CMDCTRL's bits 15 to 12 (END and the jump
+ * mode) and over CMDLINK. In a portal's window a table is cut as an inserted command is: left out when wholly outside
+ * it, and one that crosses its sides gets CMDPMOD's user clipping bits, with pre-clipping on.
+ *
+ * The tables count in render_cmdt_count_get and against the same limit as every command. As with the rest,
+ * render_sort_depth_set must have been called.
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param count How many tables.
+ * @param depth_z The depth for sorting, a view-space z (negative in front).
+ * @return The first table, or NULL when count is 0 or depth_z is out of the sort lists, as render_cmdt_nocheck_insert
+ * leaves such a command out.
+ *
+ * ### Example
+ * @code{.c}
+ * vdp1_cmdt_t * const hud = render_cmdts_take(2, FIX16(-1.0));
+ * if (hud != NULL) {
+ *     extern const vdp1_cmdt_t panel; // the program's own
+ *     hud[0] = panel;
+ *     hud[1] = panel;
+ * }
+ * @endcode
+ */
+extern vdp1_cmdt_t *render_cmdts_take(uint32_t count, fix16_t depth_z);
+/**
+ * As render_cmdts_take, with the tables copied from the program's array, in its order (#1145). Commands at or above
+ * VDP1_CMDT_USER_CLIP_COORD are left out, as render_cmdt_nocheck_insert leaves them; nothing is culled or turned.
+ *
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param cmdts The commands; must not be NULL. The array is never changed, and can change once it returns.
+ * @param count How many commands.
+ * @param depth_z The depth for sorting, a view-space z (negative in front).
+ *
+ * ### Example
+ * @code{.c}
+ * static vdp1_cmdt_t figure[160]; // the program's own polygons, from the back one to the front one
+ * render_cmdts_insert(figure, 160, FIX16(-100.0));
+ * @endcode
+ */
+extern void render_cmdts_insert(const vdp1_cmdt_t *cmdts, uint32_t count,
   fix16_t depth_z);
 /** A program's point projected as a mesh's point is (#396): with either camera
  * its screen point is the vertex a mesh with that point and that world matrix

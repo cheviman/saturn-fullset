@@ -2,15 +2,15 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.9
+	Version:      0.1.10
 	Created:      17-12-2026
-	Modified:     27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
 # liblayer2d: the calls
 
-From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `notice.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `layer2d/draw_list.h`, `sprite_command.h`, `scroll_plane.h`, `page_plane.h`, `rotation_plane.h`, `plane_banks.h`, `text.h`, `text_cache.h`, `text_plane.h`, `fade.h`, `loading.h`, `notice.h`, `window.h`, `sprite_vram.h`, `sprite_format.h`, `vram_pool.h`, `texture_cache.h`, `gradation.h`, `back_lines.h`, `sprite_turn.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Draw List (VDP1 command tables)
@@ -25,7 +25,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `draw_list_sprite_t` — form, zoom point, 4 vertices, character VRAM/size, flip, draw mode, colour bank, LUT/Gouraud bases.
 - `draw_list_shape_kind_t` — `DRAW_LIST_SHAPE_POLYGON`, `DRAW_LIST_SHAPE_POLYLINE`, `DRAW_LIST_SHAPE_LINE`.
 - `draw_list_shape_t` — kind, 4 vertices, colour, draw mode, Gouraud base.
-- `draw_list_init()` — cuts command table region in work RAM; call again after `vdp1_vram_partitions_set`.
+- `draw_list_init()` — the list from the heap, as long as the command table region; false (a list of no tables) with no room; call again after `vdp1_vram_partitions_set`.
+- `draw_list_memory_init(memory, tables)` — the list in the program's memory, no heap and no `malloc` linked; `DRAW_LIST_MEMORY_SIZE(tables)` bytes on `DRAW_LIST_MEMORY_ALIGN`; `tables` counts the preamble and the end.
+- `draw_list_memory_split_init(tables_memory, sort_memory, tables)` — the same in two parts, `DRAW_LIST_TABLES_SIZE` (not in low work RAM) and `DRAW_LIST_SORT_SIZE` (may be).
 - `draw_list_capacity_get()` — max tables including preamble and end.
 - `draw_list_mode_set(mode)` / `draw_list_mode_get()` — set/read the full-list or out-of-range behaviour.
 - `draw_list_begin(coords)` — opens a frame's list; waits for previous transfer; NULL takes display mode.
@@ -79,6 +81,9 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `plane_layer_set(layer, planes, count, config)` — places all planes; asserts on what a screen can't take.
 - `plane_scroll_set(layer, screen, x, y)` — scrolls plane; streams map tiles into the page.
 - `plane_map_update(layer, screen, column, row, width, height)` — shows the entries of its map the program changed; in the vertical blank.
+- `page_plane_set(planes, layout)` — NBG0 and NBG1 whose characters and names the program writes, in one copy or two (`page_plane.h`).
+- `page_plane_copy_get(planes, which)`, `page_plane_copy_flip(planes)` — the addresses of the shown or the spare copy; the change, at the next `vdp2_sync()`.
+- `page_plane_lines_get(planes, screen)`, `page_plane_columns_get(planes)` — the frame's line or column table, to write in VRAM; once a commit.
 - `plane_zoom_set(layer, screen, x, y)` — coordinate increments (NBG0/NBG1 only); asserts past 8.
 - `plane_lines_set(layer, screen, lines)` — writes line scroll table; NULL turns it off.
 - `plane_columns_set(layer, screen, values)` — vertical cell scroll values (NBG0/NBG1 only).
@@ -143,6 +148,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `text_glyph_find(font, point)` — binary search; returns glyph index or `TEXT_NO_GLYPH`.
 - `text_glyph_get(font, point)` — glyph or fallback '?'; `TEXT_NO_GLYPH` if font has neither.
 - `text_glyph_advance(font, glyph, spacing)` — pen advance in dots.
+- `text_width(font, spacing, utf8)` — dots the pen moves in the widest line, the last glyph's spacing counted.
 - `text_vdp1_t` — font pointer, glyph/LUT VRAM bases, spacing.
 - `text_vdp1_load(text, font, palette, spacing)` — places glyphs + LUT in VDP1 VRAM; false when no room.
 - `text_vdp1_draw(text, utf8, x, y, depth)` — draws string as VDP1 sprites; returns sprite count.
