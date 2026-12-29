@@ -17,11 +17,12 @@ with ffmpeg installed an MP3, an Ogg, a FLAC or an MP4's sound, and converts it 
 
 | File | Where it came from | Licence |
 |---|---|---|
-| `sdk/art/buttons/` | made for this repository by `make_buttons.py`, from the glyphs of `kenney/` (#1191) | CC0-1.0 |
+| `sdk/art/buttons/` | made for this repository by `make_buttons.py`: the two controllers from its own lines, the rest from the glyphs of `kenney/` (#1191, #1216) | CC0-1.0 |
 | `sdk/art/buttons/kenney/` | Kenney, Input Prompts 1.5A (11-07-2026), https://www.kenney.nl, the files' own names (#1191) | CC0-1.0 |
 | `sdk/samples/asset/picture.png` | made for this repository (0d3d8e3, #33) | CC0-1.0 |
 | `sdk/samples/buttons/check/held.png` | made for this repository by `make_expected.py` (#1191) | CC0-1.0 |
 | `sdk/samples/buttons/check/none.png` | made for this repository by `make_expected.py` (#1191) | CC0-1.0 |
+| `sdk/samples/buttons/check/pad3d.png` | made for this repository by `make_expected.py` (#1216) | CC0-1.0 |
 | `sdk/samples/demo3d/check/expected.png` | made for this repository: the demo's frame 349 from its start (frame 1200 on the US BIOS) on the native, `janus check --accept` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/crystal.mtl` | made for this repository by `make_models.py` (#666) | CC0-1.0 |
 | `sdk/samples/demo3d/models/crystal.obj` | made for this repository by `make_models.py` (#666) | CC0-1.0 |

@@ -7674,14 +7674,15 @@ python3 sdk/tests/assets_cc0.py --control
 
 The Saturn's buttons (#1191) come with Janus for a game to use, CC0 too: `saturn_add_button_art(<program> STYLES fill outline
 PAD)` converts them into the program, and [`art/buttons/README.md`](art/buttons/README.md) shows them. Its script draws them
-again and compares, with a dot changed as its control, and the sample's frame is checked with nothing held and with buttons
-held:
+again and compares, with a dot changed as its control, and the sample's frame is checked with nothing held, with buttons held
+and with a 3D Control Pad, whose picture is lit in the pad's place (#1216):
 
 ```
 python3 sdk/art/buttons/make_buttons.py --check
 python3 sdk/art/buttons/make_buttons.py --check --control
 python3 sdk/tests/framecheck.py build/sdk/samples/buttons/buttons.cue sdk/samples/buttons/check/none.json
 python3 sdk/tests/framecheck.py build/sdk/samples/buttons/buttons.cue sdk/samples/buttons/check/held.json --input sdk/samples/buttons/input-held.json
+python3 sdk/tests/framecheck.py build/sdk/samples/buttons/buttons.cue sdk/samples/buttons/check/pad3d.json --input sdk/samples/buttons/input-pad3d.json
 ```
 
 ## Credits

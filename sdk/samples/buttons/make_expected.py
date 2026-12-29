@@ -1,11 +1,13 @@
 """
 Name:         make_expected.py
-Description:  Writes the buttons sample's two frame checks (#1191) in check/: none.json and none.png, with nothing held, and
-              held.json and held.png, with the buttons that input-held.json holds, which it writes too. Every dot of the
-              screen is worked out from the sheets' PNGs and from what make_buttons.py says each button is, not from
+Description:  Writes the buttons sample's three frame checks (#1191, #1216) in check/: none.json and none.png, with nothing
+              held; held.json and held.png, with the buttons that input-held.json holds; and pad3d.json and pad3d.png, with
+              the 3D Control Pad that input-pad3d.json plugs in where the pad was. It writes the two inputs too. Every dot of
+              the screen is worked out from the sheets' PNGs and from what make_buttons.py says each button is, not from
               button_art.h, which is what the program goes by.
-Version:      0.1.0
+Version:      0.2.0
 Created:      29-12-2026
+Modified:     29-12-2026 (0.2.0: the two controllers, #1216)
 Author:       Sebastian Toyos
 
     python3 sdk/samples/buttons/make_expected.py
@@ -37,6 +39,10 @@ HELD = ("a", "x", "start", "up", "l")
 PAD_BYTES = {"pad1a": ("right", "left", "down", "up", "start", "a", "c", "b"), "pad1b": ("r", "x", "y", "z", "l")}
 # The pictures that are lit beside a button's own.
 ALSO = {"up": ("dpad", "dpad_up", "dpad_vertical"), "l": ("trigger_l",)}
+# The checks: what is held, and the picture of the controller on port 1, a pad unless the input changes it.
+CHECKS = (("none", (), "pad"), ("held", HELD, "pad"), ("pad3d", (), "pad_3d"))
+# A 3D Control Pad in the emulator's input, with nothing pressed and its stick and triggers at rest, as the console's (#683).
+PAD_3D_INPUT = {"peripheral1": "pad3d", "pad1a": 255, "pad1b": 255, "an1x": 128, "an1y": 128, "an1r": 0, "an1l": 0}
 
 
 def sheet(name):
@@ -58,8 +64,8 @@ def paste(screen, picture, frame, size, at):
 				screen[at[1] + y][at[0] + x] = dot
 
 
-def screen_draw(held):
-	"""The screen's rows with those buttons held."""
+def screen_draw(held, plugged):
+	"""The screen's rows with those buttons held, on the controller of that picture."""
 	screen = [[BACK] * SCREEN[0] for _ in range(SCREEN[1])]
 	paste(screen, sheet("pad.png"), 0, make_buttons.PAD, PAD_AT)
 	for kind, (width, height, names) in make_buttons.PIECES.items():
@@ -67,7 +73,7 @@ def screen_draw(held):
 			if name in names:
 				x, y = make_buttons.piece_box(name)[:2]
 				paste(screen, sheet("pad_%s.png" % kind), names.index(name), (width, height), (PAD_AT[0] + x, PAD_AT[1] + y))
-	lit = {n for name in held for n in (name, *ALSO.get(name, ()))}
+	lit = {plugged} | {n for name in held for n in (name, *ALSO.get(name, ()))}
 	styles = {style: sheet("%s_%d.png" % (style, PICTURE)) for style in make_buttons.STYLES}
 	for i, name in enumerate(make_buttons.NAMES):
 		paste(screen, styles["fill" if name in lit else "outline"], i, (PICTURE, PICTURE),
@@ -78,16 +84,17 @@ def screen_draw(held):
 def main():
 	check = HERE / "check"
 	check.mkdir(exist_ok=True)
-	for name, held in (("none", ()), ("held", HELD)):
+	for name, held, plugged in CHECKS:
 		image = Image.new("RGB", SCREEN)
-		image.putdata([dot for row in screen_draw(held) for dot in row])
+		image.putdata([dot for row in screen_draw(held, plugged) for dot in row])
 		image.save(check / (name + ".png"))
 		(check / (name + ".json")).write_text('{\n\t"frames": %d,\n\t"from": "program",\n\t"png": "%s.png"\n}\n' % (FRAMES, name),
 			encoding="utf-8", newline="\n")
 	pad = {"peripheral1": "pad"}
 	for byte, names in PAD_BYTES.items():
 		pad[byte] = 255 - sum(128 >> i for i, n in enumerate(names) if n in HELD)
-	(HERE / "input-held.json").write_text(json.dumps([{"frame": HELD_FROM, "set": pad}]) + "\n", encoding="utf-8", newline="\n")
+	for name, what in (("held", pad), ("pad3d", PAD_3D_INPUT)):
+		(HERE / ("input-%s.json" % name)).write_text(json.dumps([{"frame": HELD_FROM, "set": what}]) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

@@ -2,9 +2,10 @@
  *    Name:         main.c
  *    Description:  The buttons sample (#1191): a page of controls. The pad, with each button that is held lit on it, and
  *                  under it every picture of the set: in the outline style, and in white while what it shows is held, on
- *                  any pad, wheel or mouse of the two ports.
- *    Version:      0.1.0
+ *                  any pad, wheel or mouse of the two ports, or, for a controller, while it is plugged in.
+ *    Version:      0.2.0
  *    Created:      29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the picture of each controller that is plugged in, #1216)
  *    Author:       Sebastian Toyos
  */
 
@@ -51,6 +52,18 @@ _held_get(void)
 	return held;
 }
 
+// Whether a picture is that of something plugged in.
+static bool
+_plugged(button_art_t picture)
+{
+	for (uint8_t i = 0; i < input_count(); i++) {
+		if (button_art_device_get(input_get(i)) == picture) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // The pad, and over it the lit piece of each button that is held.
 static void
 _pad_draw(uint32_t held)
@@ -66,12 +79,14 @@ _pad_draw(uint32_t held)
 	}
 }
 
-// Every picture of the set, in white the ones that show what is held.
+// Every picture of the set, in white the ones that show what is held or plugged in.
 static void
 _pictures_draw(uint32_t held)
 {
 	for (int i = 0; i < BUTTON_ART_COUNT; i++) {
-		drawSpriteFrame(((held & button_art_inputs[i]) != 0) ? _fill : _outline, i,
+		const bool lit = ((held & button_art_inputs[i]) != 0) || _plugged((button_art_t)i);
+
+		drawSpriteFrame(lit ? _fill : _outline, i,
 		    PICTURES_X + ((i % PICTURES_ACROSS) * PICTURES_STEP), PICTURES_Y + ((i / PICTURES_ACROSS) * PICTURES_STEP),
 		    FLIP_NONE);
 	}

@@ -4,14 +4,16 @@
  *                  number in the sheets that saturn_add_button_art() converts, the button that each one shows, where each
  *                  lit piece goes on the pad, and the sheets in other colours. Written by make_buttons.py, which draws
  *                  them: a change goes there.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the 3D Control Pad, and button_art_device_get, #1216)
  *    Author:       Sebastian Toyos
  */
 
 #ifndef BUTTON_ART_H
 #define BUTTON_ART_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <input.h>
 
@@ -83,8 +85,10 @@ typedef enum button_art {
 	BUTTON_ART_MOUSE_RIGHT,
 	/** The mouse, moved. */
 	BUTTON_ART_MOUSE_MOVE,
-	/** The whole pad. */
+	/** The whole pad, small. */
 	BUTTON_ART_PAD,
+	/** The whole 3D Control Pad, small. */
+	BUTTON_ART_PAD_3D,
 	/** How many pictures there are. */
 	BUTTON_ART_COUNT
 } button_art_t;
@@ -128,6 +132,7 @@ static const uint32_t button_art_inputs[BUTTON_ART_COUNT] = {
 	/* mouse_right */ INPUT_MOUSE_RIGHT,
 	/* mouse_move */ 0,
 	/* pad */ 0,
+	/* pad_3d */ 0,
 };
 
 /** A piece of the pad when it is lit: its picture, and its place over button_art_pad, from the corner of each. */
@@ -144,17 +149,17 @@ typedef struct button_art_piece {
 
 /** The pad's lit pieces, by button_art_t's first BUTTON_ART_BUTTONS. */
 static const button_art_piece_t button_art_pieces[BUTTON_ART_BUTTONS] = {
-	/* a */ { 0, 0, 172, 107 },
-	/* b */ { 0, 1, 195, 96 },
-	/* c */ { 0, 2, 219, 86 },
-	/* x */ { 0, 3, 163, 84 },
-	/* y */ { 0, 4, 183, 74 },
-	/* z */ { 0, 5, 204, 65 },
-	/* start */ { 0, 6, 124, 88 },
-	/* up */ { 0, 7, 58, 73 },
-	/* right */ { 0, 8, 72, 86 },
-	/* down */ { 0, 9, 58, 99 },
-	/* left */ { 0, 10, 44, 86 },
+	/* a */ { 0, 0, 171, 106 },
+	/* b */ { 0, 1, 196, 90 },
+	/* c */ { 0, 2, 224, 80 },
+	/* x */ { 0, 3, 162, 78 },
+	/* y */ { 0, 4, 183, 65 },
+	/* z */ { 0, 5, 205, 58 },
+	/* start */ { 0, 6, 124, 103 },
+	/* up */ { 0, 7, 55, 71 },
+	/* right */ { 0, 8, 69, 84 },
+	/* down */ { 0, 9, 55, 97 },
+	/* left */ { 0, 10, 41, 84 },
 	/* l */ { 1, 0, 36, 14 },
 	/* r */ { 1, 1, 164, 14 },
 };
@@ -207,6 +212,43 @@ button_art_colors_set(uint16_t *to, const uint16_t *palette, uint16_t dark, uint
 			color |= (from + (((into - from) * level) / (BUTTON_ART_WHITE - BUTTON_ART_INK))) << shift;
 		}
 		to[i] = (palette[i] == 0) ? 0 : (uint16_t)color;
+	}
+}
+
+/**
+ * The picture of what is plugged in, to say which controller a player has, or to let them pick one.
+ *
+ * The 3D Control Pad with its switch in digital mode reports what the pad does (ID 02H, read on a console, #747), so then
+ * it is the pad's: its own is for the analog mode.
+ *
+ * @code
+ * const button_art_t picture = button_art_device_get(input_get(0));
+ *
+ * if (picture != BUTTON_ART_COUNT) {
+ *         drawSpriteFrame(prompts, picture, 100, 180, FLIP_NONE);
+ * }
+ * @endcode
+ *
+ * @param device One of input_get()'s, or NULL.
+ * @return BUTTON_ART_PAD, BUTTON_ART_PAD_3D or BUTTON_ART_MOUSE; BUTTON_ART_COUNT for nothing, and for a device that has no
+ *         picture here: the Mission Stick, the wheel, the gun, the keyboard and the Mega Drive's pads.
+ */
+static inline button_art_t
+button_art_device_get(const input_device_t *device)
+{
+	if (device == NULL) {
+		return BUTTON_ART_COUNT;
+	}
+	switch (device->kind) {
+	case INPUT_KIND_PAD:
+		return BUTTON_ART_PAD;
+	case INPUT_KIND_ANALOG:
+		/* The Mission Stick is of this kind too. */
+		return (device->id == ID_ANALOG) ? BUTTON_ART_PAD_3D : BUTTON_ART_COUNT;
+	case INPUT_KIND_MOUSE:
+		return BUTTON_ART_MOUSE;
+	default:
+		return BUTTON_ART_COUNT;
 	}
 }
 

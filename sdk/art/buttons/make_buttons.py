@@ -4,13 +4,14 @@ Name:         make_buttons.py
 Description:  Draws the Saturn's buttons (#1191): from the glyphs of Kenney's Input Prompts in kenney/ and a pad of our own, the
               pictures of fill/ and outline/ (SVG), their sheets of 16 colours at 16x16, 24x24 and 32x32, the pad with the
               pieces that light on it, and button_art.h, with each picture's number and each piece's place.
-Version:      0.1.0
+Version:      0.2.0
 Created:      29-12-2026
+Modified:     29-12-2026 (0.2.0: the two controllers as miniatures, and the pad's buttons at their sizes and places, #1216)
 Author:       Sebastian Toyos
 
 Kenney's pack has no Saturn. What each picture is made of: the disc, A, B, X, Y, START and the shoulders are the Xbox set's; C, Z,
 L and R, the keyboard's, whose letters are the same ones; the arrows, the cross and the stick, the Steam Controller's. The
-pad is drawn here from its own lines.
+pad and the 3D Control Pad are drawn here from their own lines.
 
 A sheet's colours are greys, from the ink to white, and one that is clear: a button of another colour is the same picture with
 another palette (button_art_colors_set()). What isn't white is ink and not clear, so a letter reads over any background.
@@ -38,7 +39,7 @@ KENNEY = HERE / "kenney"
 STYLES = ("fill", "outline")
 SIZES = ((16, 16), (24, 24), (32, 32))
 # A sheet is this many pictures across, which leaves no empty one at its end.
-ACROSS = 11
+ACROSS = 17
 # Kenney's glyphs are drawn in 64 by 64, and keep 8 clear on each side; the mouse with arrows around it, 6.
 SIDE, GLYPH, WITH_ARROWS = 64, 48, 52
 MIDDLE = SIDE / 2
@@ -81,7 +82,7 @@ CONTROL_DOT = (8, 8)
 BUTTONS = ("a", "b", "c", "x", "y", "z", "start", "up", "right", "down", "left", "l", "r")
 CROSS = ("up", "right", "down", "left", "horizontal", "vertical")
 NAMES = BUTTONS + ("trigger_l", "trigger_r", "dpad") + tuple("dpad_" + d for d in CROSS) + ("stick",) + tuple("stick_" + d for d in CROSS[:4]) + (
-	"mouse", "mouse_left", "mouse_middle", "mouse_right", "mouse_move", "pad")
+	"mouse", "mouse_left", "mouse_middle", "mouse_right", "mouse_move", "pad", "pad_3d")
 # What each picture is lit for: any of these bits.
 INPUTS = {"a": "INPUT_A", "b": "INPUT_B", "c": "INPUT_C", "x": "INPUT_X", "y": "INPUT_Y", "z": "INPUT_Z", "start": "INPUT_START",
 	"up": "INPUT_UP", "right": "INPUT_RIGHT", "down": "INPUT_DOWN", "left": "INPUT_LEFT", "l": "INPUT_L", "r": "INPUT_R",
@@ -335,8 +336,8 @@ def picture(name, style, size=None):
 		return [behind("mouse_outline", MOUSE_MOVED), (glyph(name)[0], 1)]
 	if base == "mouse":
 		return mouse(style, "scroll" if part == "middle" else part, size)
-	if name == "pad":
-		return pad_glyph(style)
+	if base == "pad":
+		return mini(name, style, size)
 	return on_body("xbox_button_a", style, letter(name), size)
 
 
@@ -355,21 +356,15 @@ WIDER = 15 / 14
 BODY, FACE, FACE_EDGE, EDGE, WELL, WELL_EDGE, KEY, WORDS = 44, 58, 92, 176, 26, 120, 84, 236
 LIT, LIT_EDGE = 200, 255
 # The buttons' middles and half their heights, and how high their letters are.
-KEYS = {"a": (188, 119, 9), "b": (211, 108, 9), "c": (235, 98, 9), "x": (179, 96, 7), "y": (199, 86, 7), "z": (220, 77, 7)}
+KEYS = {"a": (187, 118, 11), "b": (212, 102, 11), "c": (240, 92, 11), "x": (178, 90, 9), "y": (199, 77, 9), "z": (221, 70, 9)}
 SHOULDERS = {"l": (76, 27), "r": (204, 27)}
-START = (140, 100)
-CROSS_AT, ARM, REACH = (74, 98), 6.5, 19
+START, START_HALF = (140, 115), (11, 4.5)
+CROSS_AT, ARM, REACH = (71, 96), 6.5, 19
 LETTER, SMALL_LETTER = 9, 7.5
 # How much more a letter counts than the dots it covers, so that the edges of its strokes aren't too grey to read.
 LETTER_GAIN = 1.3
 # The well around the cross, half its height.
 CROSS_WELL = 26
-# The pad as a glyph: how much of its picture is as wide as the glyph, which is the shell and its edge, and the row that goes
-# to the glyph's middle; how much larger its buttons are than the pad's own, and START, to show at 16 dots; and its
-# outline's thickness.
-GLYPH_PAD, GLYPH_ROW = 266, 97
-GLYPH_KEY_MORE, GLYPH_START = 1, (5, 2)
-GLYPH_LINE = 2
 # The sheets the lit pieces come in: every button but the shoulders in one of 32x24, and the shoulders in one of 80x40.
 PIECES = {"keys": (32, 24, BUTTONS[:11]), "shoulders": (80, 40, BUTTONS[11:])}
 
@@ -404,14 +399,14 @@ def shoulder(name):
 
 def shell():
 	"""The pad's outside."""
-	return curve(mirrored([(140, 37), (112, 38), (86, 33), (56, 38), (30, 60), (13, 96), (8, 136), (17, 165), (39, 176), (64, 168),
+	return curve(mirrored([(140, 37), (112, 38), (86, 33), (56, 38), (30, 60), (13, 96), (8, 134), (16, 160), (39, 171), (64, 163),
 	    (92, 147), (118, 137), (140, 135)]))
 
 
 def face():
 	"""The raised part that the buttons are on."""
-	return curve(mirrored([(140, 47), (100, 47), (62, 50), (38, 70), (25, 102), (24, 128), (40, 146), (68, 144), (96, 131), (120, 124),
-	    (140, 123)]))
+	return curve(mirrored([(140, 47), (100, 47), (62, 50), (37, 70), (22, 102), (22, 128), (38, 146), (68, 145), (96, 135), (120, 127),
+	    (140, 126)]))
 
 
 def cross(arms=("up", "right", "down", "left")):
@@ -424,7 +419,7 @@ def cross(arms=("up", "right", "down", "left")):
 
 
 def start():
-	return circle(*START, 4, 11 / 4)
+	return circle(*START, START_HALF[1], START_HALF[0] / START_HALF[1])
 
 
 def key_shape(name):
@@ -454,16 +449,142 @@ def pad_shapes():
 	return out + [(circle(*KEYS[name]), KEY, EDGE, 1.6) for name in KEYS]
 
 
-def pad_glyph(style):
-	"""The pad as one more picture of the set, 52 across: its outline, with its buttons as holes or as dots."""
-	size = WITH_ARROWS / GLYPH_PAD
-	def small(points, by=0.0):
-		x0, y0, x1, y1 = bounds([points])
-		across, down = 1 - 2 * by / size / (x1 - x0), 1 - 2 * by / size / (y1 - y0)
-		x, y = (x0 + x1) / 2, (y0 + y1) / 2
-		return [(MIDDLE + (x + (px - x) * across - PAD[0] / 2) * size, MIDDLE + (y + (py - y) * down - GLYPH_ROW) * size) for px, py in points]
-	marks = [small(cross())] + [small(circle(x, y, r + GLYPH_KEY_MORE)) for x, y, r in KEYS.values()] + [small(circle(*START, *GLYPH_START))]
-	return [([small(shell())] + ([small(shell(), GLYPH_LINE)] if style == "outline" else []) + marks, 1)]
+# ---------------------------------------------------------------- the two controllers as pictures of the set
+# Each is a solid shape with its parts cut out, or its line with its parts in white (#1216). A round part is its middle and half
+# of its sides, in the controller's own units, where a circle is a circle; the picture is GLYPH across or GLYPH high.
+
+# The 3D Control Pad from the middle of its round body, whose half is 100: the side with the stick from the top down to its
+# grip, and the other one back up.
+ROUND_LEFT = [(0, -100), (-34, -94), (-62, -79), (-86, -64), (-100, -40), (-103, -12), (-99, 24), (-91, 68), (-78, 106), (-70, 114),
+	(-51, 114), (-44, 106), (-37, 88), (-19, 93)]
+ROUND_RIGHT = [(0, 95), (19, 93), (37, 88), (44, 106), (51, 114), (70, 114), (78, 106), (90, 68), (98, 28), (100, 0), (92, -39), (71, -70),
+	(38, -92)]
+ROUND_KEYS = {"a": (31, 8, 10), "b": (52, -3, 10), "c": (75, -10, 10), "x": (24, -19, 9), "y": (45, -28, 9), "z": (67, -34, 9)}
+# The stick, its well's half and its thumb's; the cross and its well; START, and the switch of the two modes under it.
+ROUND_STICK, ROUND_CROSS = (-63, -38, 27, 14), (-46, 24, 23)
+ROUND_START, ROUND_MODE = (0, 46, 8, 8), (0, 72, 9, 4)
+# How thick the line is in the outline style, of the 64: Kenney's 3 would reach the buttons. A dot at least.
+MINI_LINE = 2
+# What shows of the shoulders over the pad's top edge: from where to where, from its middle, how high, and in how much of it
+# they come down to the edge on the outside.
+RIM_FROM, RIM_TO, RIM, RIM_SLOPE = 44, 104, 7, 24
+# Where the buttons go at the sheets' sizes, by BUTTONS: the dots from the body's corner, and how many each one is across. At
+# the nearest dots they would touch each other or the line. At any other size they do go to the nearest.
+KEY_DOTS = {
+	("pad", 16): ((10, 5, 1), (12, 4, 1), (14, 3, 1), (9, 3, 1), (11, 2, 1), (13, 1, 1)),
+	# In the outline C would be in the line.
+	("pad", 16, "outline"): ((9, 5, 1), (11, 4, 1), (13, 3, 1), (8, 3, 1), (10, 2, 1), (12, 1, 1)),
+	("pad", 32, "outline"): ((18, 9, 3), (22, 7, 3), (26, 6, 3), (17, 5, 2), (20, 4, 2), (23, 3, 2)),
+	("pad", 24): ((14, 7, 2), (17, 6, 2), (20, 5, 2), (14, 4, 1), (16, 3, 1), (18, 2, 1)),
+	("pad", 32): ((19, 9, 3), (23, 7, 3), (27, 6, 3), (18, 5, 2), (21, 4, 2), (24, 3, 2)),
+	("pad_3d", 16): ((9, 8, 1), (11, 7, 1), (13, 6, 1), (8, 6, 1), (10, 5, 1), (12, 4, 1)),
+	("pad_3d", 24): ((13, 12, 2), (16, 11, 2), (19, 10, 2), (12, 9, 2), (15, 8, 2), (18, 7, 2)),
+	("pad_3d", 32): ((18, 16, 3), (22, 14, 3), (26, 13, 3), (17, 12, 3), (21, 10, 3), (25, 9, 3)),
+	("pad_3d", 32, "outline"): ((17, 16, 3), (21, 14, 3), (25, 13, 3), (16, 12, 3), (20, 10, 3), (24, 9, 3)),
+}
+# A box of one or two dots is filled whole: a circle in it would leave each dot three quarters covered, and grey.
+PLAIN_MOST = 2
+# Pillow's polygon has the samples of its far sides too: a box ends one before, or the next dot would be a little covered.
+SAMPLE = 1 / OVER
+
+
+def inset(points, by):
+	"""A line inside another, as far from it everywhere: each point goes in by that much across the line at it."""
+	n = len(points)
+	turn = math.copysign(by, sum(points[i - 1][0] * points[i][1] - points[i][0] * points[i - 1][1] for i in range(n)))
+	out = []
+	for i, (x, y) in enumerate(points):
+		(x0, y0), (x1, y1) = points[i - 1], points[(i + 1) % n]
+		length = math.hypot(x1 - x0, y1 - y0)
+		out.append((x - (y1 - y0) * turn / length, y + (x1 - x0) * turn / length))
+	return out
+
+
+def rims(points, scale, high):
+	"""The two strips of the shoulders, on the top edge of the pad's line, and as much under it, so that no seam shows."""
+	x0, y0, x1, y1 = bounds([points])
+	out = []
+	for side in (-1, 1):
+		edge = sorted((x, y) for x, y in points if RIM_FROM * scale <= (x - (x0 + x1) / 2) * side <= RIM_TO * scale and y < (y0 + y1) / 2)
+		def rise(x):
+			return high * min(1, (RIM_TO * scale - (x - (x0 + x1) / 2) * side) / (RIM_SLOPE * scale))
+		out.append([(x, y + rise(x)) for x, y in edge] + [(x, y - rise(x)) for x, y in edge[::-1]])
+	return out
+
+
+def mini_parts(name):
+	"""A controller's line, its buttons, its cross with its well, its stick or none, and what else is round on it."""
+	if name == "pad_3d":
+		return curve(ROUND_LEFT + ROUND_RIGHT), ROUND_KEYS, ROUND_CROSS, ROUND_STICK, (ROUND_START, ROUND_MODE)
+	# The big picture's own, without what makes its circles round on a television: the sheets' dots are square.
+	def true(x, y):
+		return (x - PAD[0] / 2) / WIDER, y
+	keys = {key: (*true(x, y), r) for key, (x, y, r) in KEYS.items()}
+	return [true(x, y) for x, y in shell()], keys, (*true(*CROSS_AT), CROSS_WELL), None, ((*true(*START), START_HALF[0] / WIDER, START_HALF[1]),)
+
+
+def plus(x, y, arm, reach):
+	"""A cross of one loop: half as thick as arm, and reach from its middle to its ends."""
+	return [(x + px, y + py) for px, py in ((-arm, -reach), (arm, -reach), (arm, -arm), (reach, -arm), (reach, arm), (arm, arm),
+	    (arm, reach), (-arm, reach), (-arm, arm), (-reach, arm), (-reach, -arm), (-arm, -arm))]
+
+
+def mini(name, style, size):
+	"""One of the two controllers. For a size in dots, its body and each of its parts are a whole number of them, on whole ones."""
+	body, keys, (cross_x, cross_y, well), stick_at, rounds = mini_parts(name)
+	x0, y0, x1, y1 = bounds([body])
+	# With no size it is worked out in the 64's own units, and nothing is rounded.
+	across, down = size or (GLYPH, GLYPH)
+	whole = nearest if size else float
+	width, height = (whole(v / max(x1 - x0, y1 - y0) * dots) for v, dots in ((x1 - x0, across), (y1 - y0, down)))
+	left, top = whole((across - width) / 2), whole((down - height) / 2)
+	scale_x, scale_y = width / (x1 - x0), height / (y1 - y0)
+
+	def at(x, y):
+		return left + (x - x0) * scale_x, top + (y - y0) * scale_y
+
+	def box(x, y, wide, high):
+		"""What is round in a box of the picture."""
+		if size and max(wide, high) <= PLAIN_MOST:
+			right, bottom = x + wide - SAMPLE, y + high - SAMPLE
+			return [(x, y), (right, y), (right, bottom), (x, bottom)]
+		return circle(x + wide / 2, y + high / 2, high / 2, wide / high)
+
+	def part(x, y, half_x, half_y):
+		"""A round part, given in the controller's units."""
+		(x, y), wide, high = at(x, y), max(1, whole(2 * half_x * scale_x)), max(1, whole(2 * half_y * scale_y))
+		return box(whole(x - wide / 2), whole(y - high / 2), wide, high)
+
+	placed = (KEY_DOTS.get((name, across, style)) or KEY_DOTS.get((name, across))) if size and across == down else None
+	parts = [box(left + x, top + y, d, d) for x, y, d in placed] if placed else [part(x, y, r, r) for x, y, r in keys.values()]
+	parts += [part(*r) for r in rounds]
+	if stick_at:
+		x, y, ring, thumb = stick_at
+		parts.append(part(x, y, ring, ring))
+		# The thumb is by its well's box, and not by its own middle, to have the same dots on every side of it.
+		begin_x, begin_y, end_x, end_y = (whole(v) for v in bounds(parts[-1:]))
+		edge = max(1, whole((ring - thumb) * scale_x))
+		parts.append(box(begin_x + edge, begin_y + edge, end_x - begin_x - 2 * edge, end_y - begin_y - 2 * edge))
+	x, y = at(cross_x, cross_y)
+	if size:
+		# The cross's arms are a dot thick, and its well is a dot more than it all around, and so an odd number across.
+		x, y = math.floor(x) + 0.5, math.floor(y) + 0.5
+		half = nearest(well * scale_x) + 0.5
+		arm, reach = 0.5, max(1.5, half - 1)
+	else:
+		half = well * scale_x
+		arm, reach = half * ARM / CROSS_WELL, half * REACH / CROSS_WELL
+	parts.append(plus(x, y, arm, reach))
+	line = [at(x, y) for x, y in body]
+	if style == "outline":
+		# The parts are a layer of their own: in the line's, what is over it would be cut out of it.
+		layers = [[line, inset(line, max(1, MINI_LINE * across / GLYPH))], parts]
+	else:
+		layers = [[line, box(x - half, y - half, 2 * half, 2 * half)] + parts]
+	high = whole(RIM * scale_y)
+	if name == "pad" and high:
+		layers.append(rims(line, scale_x, high))
+	return [(moved(loops, lambda x, y: (from_dots(x, across), from_dots(y, down))), 1) for loops in layers]
 
 
 # ---------------------------------------------------------------- dots
@@ -497,7 +618,7 @@ def sheet(style, size):
 	"""The rows of a style's sheet at a size."""
 	rows = [[0] * (size[0] * ACROSS) for _ in range(size[1] * -(-len(NAMES) // ACROSS))]
 	for i, name in enumerate(NAMES):
-		box = WITH_ARROWS if name in ("mouse_move", "pad") else GLYPH
+		box = WITH_ARROWS if name == "mouse_move" else GLYPH
 		def place(x, y):
 			return ((x - MIDDLE) / box + 0.5) * size[0], ((y - MIDDLE) / box + 0.5) * size[1]
 		picked = dots(picture(name, style, size), size, place)
@@ -600,14 +721,16 @@ def header():
  *                  number in the sheets that saturn_add_button_art() converts, the button that each one shows, where each
  *                  lit piece goes on the pad, and the sheets in other colours. Written by make_buttons.py, which draws
  *                  them: a change goes there.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the 3D Control Pad, and button_art_device_get, #1216)
  *    Author:       Sebastian Toyos
  */
 
 #ifndef BUTTON_ART_H
 #define BUTTON_ART_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <input.h>
 
@@ -619,7 +742,8 @@ typedef enum button_art {"""]
 		"trigger_l": "The 3D Control Pad's left trigger.", "trigger_r": "The 3D Control Pad's right trigger.",
 		"dpad": "The cross, with nothing pressed.", "dpad_horizontal": "The cross, left and right.",
 		"dpad_vertical": "The cross, up and down.", "stick": "The 3D Control Pad's stick, let go.",
-		"mouse": "The mouse, with nothing pressed.", "mouse_move": "The mouse, moved.", "pad": "The whole pad."}
+		"mouse": "The mouse, with nothing pressed.", "mouse_move": "The mouse, moved.", "pad": "The whole pad, small.",
+		"pad_3d": "The whole 3D Control Pad, small."}
 	sides = {"dpad": "The cross, with %s pressed.", "stick": "The stick, pushed %s.", "mouse": "The mouse's %s button."}
 	for name in NAMES:
 		base, _, part = name.partition("_")
@@ -712,6 +836,43 @@ button_art_colors_set(uint16_t *to, const uint16_t *palette, uint16_t dark, uint
 			color |= (from + (((into - from) * level) / (BUTTON_ART_WHITE - BUTTON_ART_INK))) << shift;
 		}
 		to[i] = (palette[i] == 0) ? 0 : (uint16_t)color;
+	}
+}
+
+/**
+ * The picture of what is plugged in, to say which controller a player has, or to let them pick one.
+ *
+ * The 3D Control Pad with its switch in digital mode reports what the pad does (ID 02H, read on a console, #747), so then
+ * it is the pad's: its own is for the analog mode.
+ *
+ * @code
+ * const button_art_t picture = button_art_device_get(input_get(0));
+ *
+ * if (picture != BUTTON_ART_COUNT) {
+ *         drawSpriteFrame(prompts, picture, 100, 180, FLIP_NONE);
+ * }
+ * @endcode
+ *
+ * @param device One of input_get()'s, or NULL.
+ * @return BUTTON_ART_PAD, BUTTON_ART_PAD_3D or BUTTON_ART_MOUSE; BUTTON_ART_COUNT for nothing, and for a device that has no
+ *         picture here: the Mission Stick, the wheel, the gun, the keyboard and the Mega Drive's pads.
+ */
+static inline button_art_t
+button_art_device_get(const input_device_t *device)
+{
+	if (device == NULL) {
+		return BUTTON_ART_COUNT;
+	}
+	switch (device->kind) {
+	case INPUT_KIND_PAD:
+		return BUTTON_ART_PAD;
+	case INPUT_KIND_ANALOG:
+		/* The Mission Stick is of this kind too. */
+		return (device->id == ID_ANALOG) ? BUTTON_ART_PAD_3D : BUTTON_ART_COUNT;
+	case INPUT_KIND_MOUSE:
+		return BUTTON_ART_MOUSE;
+	default:
+		return BUTTON_ART_COUNT;
 	}
 }
 
