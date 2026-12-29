@@ -214,6 +214,38 @@ For several figures that cross each other, or that stand on a ground, `bones_sce
 with both SH-2s: its example in the header is a whole frame. The scene's commands are your program's to put in VDP1 VRAM,
 not libmic3d's list's.
 
+## Sprites in the scene
+
+A coin, a tree or a puff of smoke can be a picture that always faces the camera. Each one is a point, its sides from that
+point in the scene's units, and a command that says which picture it is. libmic3d works out its size and puts it among the
+faces by its depth.
+
+```c
+#include <mic3d.h>
+
+extern const vdp1_cmdt_t coin_picture; // the program's own: mode, colours, character and size, 16 by 16 dots
+extern fix16_mat43_t road_world;
+static render_sprite_t coins[20];
+
+void
+coin_place(uint32_t i, const fix16_vec3_t *at)
+{
+	// 2 units across: from the first dot's centre to the last one's, half a dot less on each side
+	coins[i] = (render_sprite_t){ .point = *at, .left = FIX16(-0.9375), .top = FIX16(-0.9375),
+		.right = FIX16(0.9375), .bottom = FIX16(0.9375), .cmdt = &coin_picture };
+}
+
+void
+coins_draw(void)
+{
+	render_sprites_xform(coins, 20, &road_world);
+}
+```
+
+In a list of models they are an entry, `{ .sprites = coins, .sprites_count = 20, .world_matrix = &road_world }`, and in a
+posted list the second SH-2 does them. Put that entry first: at the same depth what is given first is on top, and the
+first SH-2 can then help with the models at the end of the list.
+
 ## Limits and costs
 
 - A frame holds `CONFIG_MIC3D_CMDT_COUNT` commands, 2048, and a mesh a quarter of that many points.
@@ -224,4 +256,6 @@ not libmic3d's list's.
   `render_guard_set(255)` cuts them near the screen, and `render_guard_set(RENDER_GUARD_SCREEN)` at the screen's own
   sides: the VDP1 draws less, the CPU works a little more, and the texture of a cut face slides. It holds from the next
   mesh on.
+- Each list starts by painting the rows that the V blank's erase doesn't reach. If your faces cover the lower part of the
+  screen, `render_clear_end_set(row)` ends that polygon at the row where they start, and the VDP1 has that time back.
 - `render_cull_set` leaves out whole meshes that can't be seen, and `render_mesh_stats_get` says how many it left out.

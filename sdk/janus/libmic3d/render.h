@@ -312,6 +312,11 @@ typedef struct render {
     uint32_t guard_dots;
     int16_vec2_t inner_guard;
 
+    /* The row the clear polygon ends at, not painted (render_clear_end_set,
+     * #1177): the display's height unless the program set another in this
+     * display mode */
+    uint16_t clear_end;
+
     /* The depth cue's table of colours (#1141, render_depth_cue_colors_set),
      * depth_cue_count entries a row, or NULL for the Gouraud tables. Last, so
      * that no member a program that doesn't set it reads moves */

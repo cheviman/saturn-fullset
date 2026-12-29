@@ -18508,3 +18508,39 @@ word for word at no more cycles.
 - **A face's visible side is counterclockwise**, so a character is seen turned over unless its corners or its dots count on
   it. It is the port's data's order, kept because its commands have to be the same.
 - `//?` With more commands than there is room for, a scene leaves out each worker's last ones, however near they are.
+
+### The clear polygon ends where the program's faces start (#1177, 29-12-2026)
+
+- **`render_clear_end_set(row)`**, the display's height by default. The polygon over the rows the V blank's erase isn't
+  sure to reach goes to the screen's bottom, 320x135 dots at 320x240 on NTSC: about 47,700 VDP1 cycles by the
+  emulator's figures, of the 15 ms a list has at 60 pictures a second, under faces that cover it.
+- **Not `RENDER_FLAGS_NO_CLEAR`**: it also takes the V blank's erase out, and the rows above keep the last frame.
+- **The program says it and libmic3d doesn't work it out**: to know that a frame's faces leave nothing open takes every
+  face's sides on some row, in a library that sorts by depth and never looks at that. A program knows its floor.
+- **Read at the frame's end**, into the command that already goes with the call of the list, so with two lists (#1142)
+  the one being drawn keeps its own row. Only the polygon's two bottom corners are written, over
+  `vdp1_sync_erase_cover_set`'s: libjanus needs no second form of it.
+- **It may be called while the slave has the posted meshes** (#1140): the slave never reads it.
+- `//?` Written and not built yet: `sdk/tests/mic3d_clear` is the check.
+
+### Sprites that stand in the scene (#1176, 29-12-2026)
+
+- **`render_sprites_xform()`**: a sprite is a point, its four sides from it in the scene's units and a command with its
+  picture. The issue asked for cheaper points and tables for a program that places its own sprites; two ports had written
+  the same thing over them, with the division and the products of each side besides, so the whole of it is libmic3d's.
+- **One division and four products a sprite, not four points**: its corners have its point's depth. The sides are told to
+  the centres of the picture's first and last dots, as every command's corners are, so the program takes the half dot off
+  once and not at each frame.
+- **A scaled sprite's command**, which has two corners to write. A sprite before the first sort list is left out and never
+  cut, and one past -1024..1023 is held there: a picture that large has no dots to tell it by.
+- **An instance of the list of meshes**, not a second list to post: it goes in the list's order, so given first it is over
+  the faces of its depth, and the slave does it with the rest. The master, which takes the list's last meshes at the wait
+  (#1158), leaves it to the slave as it does an animated model.
+- **The points and the tables too**: `render_points_xform()` walks its points as a mesh's are walked, with the products in
+  line and x and y worked out while the divider divides, for the perspective camera; with the orthographic one, which
+  divides nothing, it is as it was. `render_cmdts_depths_take()` is a `render_cmdts_take(1)` each, with what they share done
+  once.
+- **Sharing those points with the slave** isn't done: the slave has the sprites in a posted list, and a program that works
+  out its own commands needs the points on the master at once.
+- `//?` Written and not built yet: `sdk/tests/mic3d_sprites` is the check, and what a point, a table and a sprite cost on
+  the emulator before and after goes here with its first run (390 cycles a point and 360 a table before, by the issue).
