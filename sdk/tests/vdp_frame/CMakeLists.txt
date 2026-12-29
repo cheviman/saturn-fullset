@@ -2,9 +2,10 @@
 # Description:  Janus's vdp_frame (#582): the disc main.c makes and its controls, each a copy of vdp_frame.c with one
 #               option broken, linked in its place; sdk/tests/vdp_frame.py configures this project, builds the discs and
 #               runs them.
-# Version:      0.2.1
+# Version:      0.2.2
 # Created:      09-12-2026
-# Modified:     29-12-2026 (0.2.1: the control list's text, #550), 25-12-2026 (0.2.0: the control shown, #1041)
+# Modified:     29-12-2026 (0.2.2: the texts of the controls interlaced, fbcr and list, #1206),
+#               29-12-2026 (0.2.1: the control list's text, #550), 25-12-2026 (0.2.0: the control shown, #1041)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is: SATURN_SDK is the repository's sdk/ folder, added as subdirectory.
@@ -50,8 +51,8 @@ set(_made_up_from "if ((frame->fields >= frame->late_fields) && (count > INT8_MI
 set(_made_up_to "if (count > INT8_MIN) { /* made_up */")
 set(_reload_from "        frame->count = frame->reload;\n")
 set(_reload_to "        frame->count = 0; /* reload */\n")
-set(_interlaced_from "return (vdp_frame_late_t)(interlaced ? frame->late_interlaced : frame->late);")
-set(_interlaced_to "return (vdp_frame_late_t)(interlaced ? frame->late : frame->late); /* interlaced */")
+set(_interlaced_from "return (vdp_frame_late_t)(_frame_interlaced() ? frame->late_interlaced : frame->late);")
+set(_interlaced_to "return (vdp_frame_late_t)(_frame_interlaced() ? frame->late : frame->late); /* interlaced */")
 set(_wait_from "const uint32_t target = frame->vblank_ins + (uint32_t)count + 1;")
 set(_wait_to "const uint32_t target = frame->vblank_ins + (uint32_t)count + 2; /* wait */")
 set(_blank_from "if (!((count == 0) && _frame_count_stays(frame) && vdp2_tvmd_vblank_in())) {")
@@ -72,10 +73,10 @@ set(_mask_from "(frame->after_mask != VDP_FRAME_MASK_KEEP) ? frame->after_mask :
 set(_mask_to "(false && (frame->after_mask != VDP_FRAME_MASK_KEEP)) ? frame->after_mask : mask; /* mask */")
 set(_ist_from "if (frame->after_ist_write) {")
 set(_ist_to "if (false && frame->after_ist_write) { /* ist */")
-set(_fbcr_from "    if (frame->fbcr_write) {\n")
-set(_fbcr_to "    if (frame->fbcr_write) {\n        for (volatile uint32_t k = 0; k < 1000; k++) { } /* fbcr */\n")
-set(_list_from "    if (frame->list_due && (!counted_out || (frame->count <= 0))) {\n")
-set(_list_to "    if (true) { /* list */\n")
+set(_fbcr_from "        if (frame->fbcr_write) {\n")
+set(_fbcr_to "        if (frame->fbcr_write) {\n            for (volatile uint32_t k = 0; k < 1000; k++) { } /* fbcr */\n")
+set(_list_from "        if (send) {\n")
+set(_list_to "        if (send || true) { /* list */\n")
 
 file(READ "${_frame_source}" _frame)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_frame_source}")

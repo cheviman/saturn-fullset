@@ -3,7 +3,7 @@
  *    Description:  A frame's pacing and its V-blank hand-over (#582): how many V-blank-ins a frame lasts, the count
  *                  that runs down at each V-blank-in, a wait for the frame's end, and what the V-blank-in and the
  *                  V-blank-out do for the frame, in their order, each step an option
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      09-12-2026
  *    Modified:     18-12-2026 (0.4.1: an example for every function, #44);
  *                  14-12-2026 (0.2.0: the program's work at every V-blank-out, vdp_frame_out_set, #486)
@@ -13,6 +13,8 @@
  *                  25-12-2026 (0.6.0: VDP_FRAME_ROTATION_SHOWN, #1041)
  *                  25-12-2026 (0.7.0: after_pass, #1045)
  *                  29-12-2026 (0.8.0: count_at, the count stepped at the V-blank-out, and list_each_wait, #550)
+ *                  29-12-2026 (0.9.0: the frame buffer change by the frame's fields, by the drawing's end and by the
+ *                              interlaced field, change and change_interlaced, #1206)
  *    Author:       Sebastian Toyos
  *
  *    A field is the time from one V-blank-in to the next. The SCU raises V-blank-in where the display ends and
@@ -41,11 +43,12 @@
  *    5. the program's callback (vdp_frame_after_set), at its interrupt mask (after_mask), then the mask put back, the
  *       interrupts that waited for it let through (after_pass) and the SCU's IST written (after_ist).
  *    At the V-blank-out (vdp_sync_vblank_out_set's place):
- *    6. FBCR written (fbcr): the manual (ST-013-R3 4.2, p. 38) says FCM and FCT must be set right after the
- *       V-blank OUT interrupt; this happens first, before the first H-blank-in after it, from which FBCR's access
- *       is prohibited until the next H-blank-in (the same page);
+ *    6. FBCR written, or not (change and change_interlaced, vdp_frame_change_t): the manual (ST-013-R3 4.2, p. 38)
+ *       says FCM and FCT must be set right after the V-blank OUT interrupt; this happens first, before the first
+ *       H-blank-in after it, from which FBCR's access is prohibited until the next H-blank-in (the same page);
  *    7. the program's list (vdp_frame_list_set), once after each frame's end that waited (or after each one, with
- *       list_each_wait); with the count stepped here (count_at), at the first one that finds the count at 0 or below;
+ *       list_each_wait); with the count stepped here (count_at), at the first one that finds the count at 0 or below
+ *       (with VDP_FRAME_CHANGE_DRAWN, at 0 and with the drawing before ended);
  *    8. the count's step, when count_at is the V-blank-out;
  *    9. the program's work at every V-blank-out (vdp_frame_out_set);
  *    10. vblank_outs counted.
@@ -104,6 +107,29 @@ typedef enum vdp_frame_count_at {
     /// callback has ended, so the V-blank-outs that came while it ran are taken from it.
     VDP_FRAME_COUNT_VBLANK_OUT = 1
 } vdp_frame_count_at_t;
+
+/// @brief What a V-blank-out writes to the VDP1's FBCR (@ref vdp_frame_t's change and change_interlaced), by
+/// FCM (bit 1), FCT (bit 0), DIE (bit 3) and DIL (bit 2) (VDP1 User's Manual ST-013-R3, 4.2, p. 38-43). All but
+/// VDP_FRAME_CHANGE_FIXED choose the word themselves and don't look at fbcr_write nor fbcr.
+typedef enum vdp_frame_change {
+    /// fbcr at every V-blank-out, where fbcr_write; else nothing.
+    VDP_FRAME_CHANGE_FIXED  = 0,
+    /// The buffers change once a frame, by the count as the V-blank-out finds it. A frame of one V-blank-in (fields 1)
+    /// writes 0000, the 1-cycle mode, which changes them every field. A longer one writes nothing while the count is 2
+    /// or more, FCM alone at 1 (the manual erase of the next field, p. 41), and FCM and FCT at 0 or below (the manual
+    /// change), at every one of them until the frame ends. It needs count_at VDP_FRAME_COUNT_VBLANK_OUT.
+    VDP_FRAME_CHANGE_FIELDS = 1,
+    /// The buffers change when the VDP1 has ended drawing: with the count at 0, a list waiting and EDSR's CEF (bit 1,
+    /// 4.6) at 1, FCM and FCT are written and the list goes; otherwise nothing is written and the list waits, and
+    /// @ref vdp_frame_wait returns once it has gone. A drawing found unfinished with FBCR left in the 1-cycle mode,
+    /// where the change of every field begins the list again and it never ends, gets one FCM and FCT, and is shown
+    /// when it ends. No erase is written: the program's list draws over what was there. It needs count_at
+    /// VDP_FRAME_COUNT_VBLANK_OUT, and a late rule that keeps the count at 0.
+    VDP_FRAME_CHANGE_DRAWN  = 2,
+    /// The 1-cycle mode in double-density interlace: DIE, and DIL as TVSTAT's ODD (ST-058-R2, p. 22) reads at the
+    /// V-blank-out, 000CH where it is 1 and 0008H where it is 0 (p. 43), whatever the count holds.
+    VDP_FRAME_CHANGE_FIELD  = 3
+} vdp_frame_change_t;
 
 /// @brief How the shadow of the VDP2 registers (vdp2/map.h, vdp2_regs_shadow: 180000H to 18011EH, 144 words,
 /// ST-058-R2 16.1, Register Map, p. 296-314) goes to VDP2 at the V-blank-in after a frame's end (@ref vdp_frame_t's
@@ -208,10 +234,21 @@ typedef struct vdp_frame {
     /// SCU_IC_IST_SYSTEM_MANAGER | SCU_IC_IST_VBLANK_OUT, or gives after_pass the V-blank-out.
     uint32_t after_ist;
 
-    /// Whether fbcr is written to VDP1's FBCR at every V-blank-out.
+    /// What a V-blank-out writes to FBCR outside double-density interlace (@ref vdp_frame_change_t); the program may
+    /// change it at any time.
+    volatile uint8_t change;
+    /// What it writes in double-density interlace (TVMD's LSMD 11 in the shadow, ST-058-R2, p. 17).
+    volatile uint8_t change_interlaced;
+    /// With VDP_FRAME_CHANGE_FIXED, whether fbcr is written to VDP1's FBCR at every V-blank-out.
     bool fbcr_write;
     /// What is written (ST-013-R3 4.2, p. 38: 0000 is the 1-cycle mode, the frame buffers changed every field).
     uint16_t fbcr;
+
+    /// Janus's: whether the word the frame last wrote to FBCR has FCM and FCT at 0, the 1-cycle mode.
+    volatile bool one_cycle;
+    /// Janus's: @ref vdp_frame_change_wait is waiting, so the V-blank-outs write no FBCR, send no list and step no
+    /// count.
+    volatile bool held;
 
     /// Janus's, the program only reads them: how many V-blank-ins and V-blank-outs came since vdp_frame_start.
     volatile uint32_t vblank_ins;
@@ -248,7 +285,8 @@ typedef struct vdp_frame {
 /// back to fields - 1 at 0; the count stepped at the V-blank-in and the list asked for only by a wait that waits; the
 /// registers by an SCU DMA on level 2, waited for (Janus's own commit's level,
 /// vdp_sync.c), after each frame's end; the rotation tables with the registers; the callback at the handler's mask, nothing let through after it, no IST written; no
-/// FBCR written (Janus's VDP1 sync writes it, vdp_sync.c); no callbacks.
+/// FBCR written (VDP_FRAME_CHANGE_FIXED with fbcr_write false, in both modes: Janus's VDP1 sync writes it,
+/// vdp_sync.c); no callbacks.
 /// @param frame The frame to initialize.
 /// @param fields V-blank-ins the frame lasts, 1 or more.
 ///
@@ -396,6 +434,24 @@ extern void vdp_frame_out_set(vdp_frame_t *frame, callback_handler_t handler, vo
 /// }
 /// @endcode
 extern void vdp_frame_list_set(vdp_frame_t *frame, callback_handler_t handler, void *work);
+
+/// @brief The frame buffer change asked for now, from the program, and the wait for the drawing to end: where EDSR's
+/// CEF (bit 1, ST-013-R3 4.6) reads 0, the VDP1 still drawing, FCM and FCT go to FBCR once and the call returns when
+/// it reads 1. The write changes the buffers at the next V-blank-out, so the drawing is cut and the VDP1 begins the
+/// same list again, this time with no change of every field to cut it. Meanwhile the V-blank-outs write no FBCR, send
+/// no list and step no count, which reads count_held, and fields - 1 after. Where CEF reads 1, nothing is done.
+/// @param frame The frame whose V-blank-outs are held.
+/// @param count_held What the count reads while the call waits, for a callback that looks at it.
+/// @returns Whether the VDP1 was drawing, and the call waited.
+/// @chip VDP1 (EDSR, FBCR)
+///
+/// ### Example
+/// @code{.c}
+/// static vdp_frame_t frame;
+/// frame.change = VDP_FRAME_CHANGE_DRAWN;
+/// (void)vdp_frame_change_wait(&frame, (int8_t)(frame.fields - 1));
+/// @endcode
+extern bool vdp_frame_change_wait(vdp_frame_t *frame, int8_t count_held);
 
 /// @brief The registers' step now, outside the hand-over: the shadow to VDP2 as regs says (@ref vdp_frame_regs_t),
 /// on SCU DMA level (0 to 2) with VDP_FRAME_REGS_DMA, waited for with wait.

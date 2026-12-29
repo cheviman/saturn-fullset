@@ -2,7 +2,7 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.9.0
+ *    Version:      0.10.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
@@ -13,6 +13,8 @@
  *                  25-12-2026 (0.8.0: after_pass, and the callback's IST written at the handler's mask, #1045)
  *                  29-12-2026 (0.9.0: the count stepped at the V-blank-out, and a list left waiting by every wait,
  *                              both options, #550)
+ *                  29-12-2026 (0.10.0: the frame buffer change by the frame's fields, by the drawing's end and by the
+ *                              interlaced field, and vdp_frame_change_wait, #1206)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -60,11 +62,21 @@
 #define VDP_FRAME_ROTATION_ALIGN    32
 /* A longword's address: its low two bits 0 (SH7604 Hardware Manual 2.2.2, p. 18). */
 #define VDP_FRAME_LONG_MASK         3UL
+/* FBCR's words (VDP1 User's Manual ST-013-R3, 4.2, p. 38-43): FCM bit 1, FCT bit 0, DIL bit 2, DIE bit 3. */
+#define VDP_FRAME_FBCR_ONE_CYCLE    0x0000
+#define VDP_FRAME_FBCR_ERASE        0x0002
+#define VDP_FRAME_FBCR_CHANGE       0x0003
+#define VDP_FRAME_FBCR_DIL          0x0004
+#define VDP_FRAME_FBCR_DIE          0x0008
+#define VDP_FRAME_FBCR_MODE         (VDP_FRAME_FBCR_ERASE | 0x0001)
+/* EDSR's CEF, bit 1: the drawing has ended (ST-013-R3 4.6). */
+#define VDP_FRAME_EDSR_CEF          0x0002
 
 static void _frame_vblank_in(void *work);
 static void _frame_vblank_in_after(void *work);
 static void _frame_vblank_out(void *work);
 static bool _frame_wait_out(vdp_frame_t *frame, uint8_t fields);
+static uint8_t _frame_change(const vdp_frame_t *frame);
 
 /* The transfer's two tables: with the registers, and the rotation tables alone, whose base is on the boundary of 24
  * bytes' power of two, 32. Filled when the program gives other tables, not at each V-blank-in (#1001): nothing in them
@@ -99,6 +111,8 @@ vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
         .after_pass      = SCU_IC_MASK_NONE,
         .after_ist_write = false,
         .after_ist       = 0,
+        .change          = VDP_FRAME_CHANGE_FIXED,
+        .change_interlaced = VDP_FRAME_CHANGE_FIXED,
         .fbcr_write      = false,
         .fbcr            = 0,
         .close           = NULL,
@@ -113,11 +127,16 @@ vdp_frame_start(vdp_frame_t *frame)
 {
     assert(frame != NULL);
     assert(frame->regs_level <= VDP_FRAME_LEVEL_LAST);
+    /* The change by the count reads it before the V-blank-out's step, which needs the step there */
+    assert(((frame->change != VDP_FRAME_CHANGE_FIELDS) && (frame->change != VDP_FRAME_CHANGE_DRAWN)) ||
+        (frame->count_at == VDP_FRAME_COUNT_VBLANK_OUT));
 
     const uint8_t mask = cpu_intc_mask_get();
 
     cpu_intc_mask_set(VDP_FRAME_MASK_ALL);
 
+    frame->one_cycle = false;
+    frame->held = false;
     frame->vblank_ins = 0;
     frame->vblank_outs = 0;
     frame->vblank_in_outs = 0;
@@ -145,15 +164,46 @@ vdp_frame_stop(void)
     cpu_intc_mask_set(mask);
 }
 
-/* The late rule now: double-density interlace is TVMD's LSMD at 11 (ST-058-R2, p. 17), read in the shadow, the mode
- * the program set, which the registers' step takes to VDP2. */
+/* Double-density interlace is TVMD's LSMD at 11 (ST-058-R2, p. 17), read in the shadow, the mode the program set,
+ * which the registers' step takes to VDP2. */
+static bool
+_frame_interlaced(void)
+{
+    const uint16_t tvmd = _state_vdp2()->shadow_regs.tvmd;
+
+    return (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE);
+}
+
+/* The late rule now. */
 static vdp_frame_late_t
 _frame_late(const vdp_frame_t *frame)
 {
-    const uint16_t tvmd = _state_vdp2()->shadow_regs.tvmd;
-    const bool interlaced = (((tvmd >> VDP2_TVMD_LSMD_SHIFT) & VDP2_TVMD_LSMD_MASK) == VDP2_TVMD_LSMD_DOUBLE);
+    return (vdp_frame_late_t)(_frame_interlaced() ? frame->late_interlaced : frame->late);
+}
 
-    return (vdp_frame_late_t)(interlaced ? frame->late_interlaced : frame->late);
+/* The change rule now. The mode is read only where the two rules differ, so a frame with one rule pays nothing for
+ * it at its V-blank-outs. */
+static uint8_t
+_frame_change(const vdp_frame_t *frame)
+{
+    if (frame->change == frame->change_interlaced) {
+        return frame->change;
+    }
+
+    return _frame_interlaced() ? frame->change_interlaced : frame->change;
+}
+
+static void
+_frame_fbcr_write(vdp_frame_t *frame, uint16_t fbcr)
+{
+    MEMORY_WRITE(16, VDP1(FBCR), fbcr);
+    frame->one_cycle = ((fbcr & VDP_FRAME_FBCR_MODE) == VDP_FRAME_FBCR_ONE_CYCLE);
+}
+
+static bool
+_frame_drawn(void)
+{
+    return (MEMORY_READ(16, VDP1(EDSR)) & VDP_FRAME_EDSR_CEF) != 0;
 }
 
 /* Whether the count, at 0, stays there at the next V-blank-in. */
@@ -225,6 +275,10 @@ _frame_wait_out(vdp_frame_t *frame, uint8_t fields)
     cpu_intc_mask_set(mask);
 
     while ((int32_t)(frame->vblank_outs - target) < 0) {
+    }
+
+    /* With the change that waits for the drawing's end, the frame lasts until its list has gone */
+    while (frame->list_due && (_frame_change(frame) == VDP_FRAME_CHANGE_DRAWN)) {
     }
 
     frame->count = (int8_t)(fields - 1);
@@ -542,28 +596,74 @@ _frame_vblank_in_after(void *work)
     }
 }
 
+/* Step 6, FBCR by the change rule (vdp_frame_change_t). Returns whether the list may go at this V-blank-out: with
+ * VDP_FRAME_CHANGE_DRAWN it goes only with the change that shows the one before, so send comes back false unless the
+ * count is 0 and the drawing has ended. */
+static bool
+_frame_change_step(vdp_frame_t *frame, bool send)
+{
+    const int8_t count = frame->count;
+
+    switch (_frame_change(frame)) {
+    case VDP_FRAME_CHANGE_FIELDS:
+        if (frame->fields == 1) {
+            _frame_fbcr_write(frame, VDP_FRAME_FBCR_ONE_CYCLE);
+        } else if (count <= 0) {
+            _frame_fbcr_write(frame, VDP_FRAME_FBCR_CHANGE);
+        } else if (count == 1) {
+            _frame_fbcr_write(frame, VDP_FRAME_FBCR_ERASE);
+        }
+        return send;
+    case VDP_FRAME_CHANGE_DRAWN:
+        /* EDSR is read only with the count at 0 */
+        if (count != 0) {
+            return false;
+        }
+        if (!_frame_drawn()) {
+            if (frame->one_cycle) {
+                _frame_fbcr_write(frame, VDP_FRAME_FBCR_CHANGE);
+            }
+            return false;
+        }
+        if (send) {
+            _frame_fbcr_write(frame, VDP_FRAME_FBCR_CHANGE);
+        }
+        return send;
+    case VDP_FRAME_CHANGE_FIELD:
+        _frame_fbcr_write(frame, VDP_FRAME_FBCR_DIE |
+            ((vdp2_tvmd_field_scan_get() != 0) ? VDP_FRAME_FBCR_DIL : 0));
+        return send;
+    case VDP_FRAME_CHANGE_FIXED:
+    default:
+        if (frame->fbcr_write) {
+            _frame_fbcr_write(frame, frame->fbcr);
+        }
+        return send;
+    }
+}
+
 static void
 _frame_vblank_out(void *work)
 {
     vdp_frame_t * const frame = work;
-
-    if (frame->fbcr_write) {
-        MEMORY_WRITE(16, VDP1(FBCR), frame->fbcr);
-    }
-
     const bool counted_out = (frame->count_at == VDP_FRAME_COUNT_VBLANK_OUT);
 
-    /* With the count stepped here the list goes when it runs out: at 0 or below before this V-blank-out's step */
-    if (frame->list_due && (!counted_out || (frame->count <= 0))) {
-        if (frame->list != NULL) {
-            frame->list(frame->list_work);
+    if (!frame->held) {
+        /* With the count stepped here the list goes when it runs out: at 0 or below before this V-blank-out's step */
+        const bool send = _frame_change_step(frame,
+            frame->list_due && (!counted_out || (frame->count <= 0)));
+
+        if (send) {
+            if (frame->list != NULL) {
+                frame->list(frame->list_work);
+            }
+
+            frame->list_due = false;
         }
 
-        frame->list_due = false;
-    }
-
-    if (counted_out) {
-        _frame_count_step(frame);
+        if (counted_out) {
+            _frame_count_step(frame);
+        }
     }
 
     if (frame->out != NULL) {
@@ -571,4 +671,38 @@ _frame_vblank_out(void *work)
     }
 
     frame->vblank_outs++;
+}
+
+bool
+vdp_frame_change_wait(vdp_frame_t *frame, int8_t count_held)
+{
+    assert(frame != NULL);
+
+    WATCH_SCOPE("vdp_frame_change_wait: the VDP1's drawing");
+
+    if (_frame_drawn()) {
+        return false;
+    }
+
+    const uint8_t mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(VDP_FRAME_MASK_ALL);
+
+    frame->held = true;
+    frame->count = count_held;
+    _frame_fbcr_write(frame, VDP_FRAME_FBCR_CHANGE);
+
+    cpu_intc_mask_set(mask);
+
+    while (!_frame_drawn()) {
+    }
+
+    cpu_intc_mask_set(VDP_FRAME_MASK_ALL);
+
+    frame->count = (int8_t)(frame->fields - 1);
+    frame->held = false;
+
+    cpu_intc_mask_set(mask);
+
+    return true;
 }
