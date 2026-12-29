@@ -457,7 +457,7 @@ bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
 /// In the frame's list a kept run is one table, 32 bytes to VDP1 VRAM, whatever it holds; one by one it is a table a
 /// sprite or shape, each made, sorted and sent every frame. Writing the run is a table made and 8 longwords written
 /// to VDP1 VRAM by the CPU for each. The VDP1 draws the same, and fetches two tables more (the call and the return).
-//? The SH-2 cycles of both aren't measured yet: tests/draw_list_kept prints them on the native emulator.
+/// On chevoz, tests/draw_list_kept's 45 tables against 1,389: 23,552 SH-2 cycles a frame against 557,728; the run, 311,136.
 typedef struct draw_list_kept {
 	/// Where its first place starts.
 	vdp1_vram_t vram;

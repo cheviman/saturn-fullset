@@ -18243,7 +18243,18 @@ list sent before: the slave can't wait for it.
   (48 bytes each), and nothing when faces are drawn in pieces. A
   face that doesn't fit its mesh's records has the mesh drawn whole by the master after the slave.
   An instance that isn't a plain mesh (#1156) is the slave's, and so is what is before it in the list.
-- `//?` Not compiled or run when it was written: no time is measured, on chevoz or on the console.
+- **Measured on chevoz**, `sdk/tests/mic3d_many`, 100 meshes, the master's microseconds from the post to the wait's end, by
+  how long its own work takes in between. The commands and the picture are the same in all of them:
+
+  | scene | the slave alone | no work: whole | 11.2 ms of work: whole | of which waiting |
+  |---|---|---|---|---|
+  | plain | 22,754 | 16,502 | 19,235 | 7,044 |
+  | lit flat | 30,369 | 21,425 | 23,845 | 11,697 |
+  | depth cued | 28,148 | 19,949 | 22,349 | 10,199 |
+  | limit at 200 | 24,985 | 18,775 | 21,007 | 8,218 |
+
+  A master that comes after the slave has ended (56 ms of work) waits 36 to 38.
+- `//?` Not run on the console.
 
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 
