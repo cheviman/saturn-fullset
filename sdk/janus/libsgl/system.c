@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.22.0
+ *    Version:      0.23.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -36,6 +36,8 @@
  *                  29-12-2026 (0.21.1: DMA_ScuMemCopy's SGL exception for what Janus's DMA asserts, #1154)
  *                  29-12-2026 (0.22.0: SynchCount steps at the V-blank-out, and every slSynch leaves its list waiting,
  *                              #550)
+ *                  29-12-2026 (0.23.0: FBCR at each V-blank-out by SynchConst, SynchCount, the mode and the dynamic
+ *                              frame, and slDynamicFrame, #1206)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -124,9 +126,6 @@ FIXED MsScreenDist;
 /* TVMD's fields (VDP2 User's Manual ST-058-R2, TVMD): DISP bit 15, LSMD bits 7 and 6. */
 #define TVMD_DISP		0x8000
 #define TVMD_LSMD_DOUBLE	0x00C0
-
-/* FBCR's word at every V-blank-out (system.md, "One frame"), slInitSystem's too (Janus's base state, #584). */
-#define SGL_VDP1_FBCR		0x0000
 
 #define SGL_VDP2_VRAM_BYTES	0x00080000
 
@@ -326,6 +325,11 @@ _sgl_intback_due(void)
 #define SGL_INTF_MASK		0
 /* Every interrupt but the NMI held (SR's I3-I0, SH7604 Hardware Manual 2.1.2, p. 16): slIntFunction's change. */
 #define SGL_MASK_ALL		15
+/* What SynchCount reads while slDynamicFrame's call waits for the VDP1 (system.md, slDynamicFrame, #1206). */
+#define SGL_DYNAMIC_HELD_COUNT	3
+/* slDynamicFrame's OFF (SGL's sl_def.h). //? system.md gives ON and OFF; every other value returned 1 and what it does
+ * to the frames isn't measured: ON here. */
+#define SGL_DYNAMIC_OFF		0
 /* The steps slInitSystem moves SGL's generator (sprite.md, "The generator", #509). */
 #define SGL_RANDOM_INIT_STEPS	5
 
@@ -360,6 +364,17 @@ _sgl_frame_list(void *work __unused)
 	_sgl_list_upload();
 }
 
+/* The frame's change and late rules by the dynamic frame (system.md, SynchCount and "What FBCR gets at each
+ * V-blank-out", #1206): with it the count stays at 0 and a late frame isn't made up; without it the count goes on
+ * below 0 where SynchConst is above 1 (_sgl_frame.late_fields). Each is a byte, which a V-blank-out between the two
+ * finds old or new. */
+static void
+_sgl_frame_dynamic_set(bool dynamic)
+{
+	_sgl_frame.change = dynamic ? VDP_FRAME_CHANGE_DRAWN : VDP_FRAME_CHANGE_FIELDS;
+	_sgl_frame.late = dynamic ? VDP_FRAME_LATE_KEPT : VDP_FRAME_LATE_MADE_UP;
+}
+
 /* SGL's frame, each choice an option of Janus's vdp_frame:
  * - SynchConst is the third argument's size, 1, 2, 3 for 1, 2, 3 and 1, 2 for -1, -2, and SynchCount one less
  *   (system.md, #257). TV_704x480 with 1 gave 2: the interlaced mode's two fields. //? 0, and the other interlaced
@@ -388,7 +403,13 @@ _sgl_frame_list(void *work __unused)
  *   write opens every source but the SMPC's, whose interrupt Janus's INTBACK needs, so its IST write finds waiting only
  *   what hadn't gone to the CPU. The BIOS keeps the program's other sources masked until this handler ends, so an IST
  *   write here would drop their requests: a timer's, a sprite end's;
- * - every V-blank-out writes FBCR 0000 (system.md, "One frame", at 66745), and then the list.
+ * - FBCR at each V-blank-out as system.md's "What FBCR gets at each V-blank-out" (#1206): without interlace by
+ *   SynchConst and SynchCount (VDP_FRAME_CHANGE_FIELDS), or, with the dynamic frame (a negative third argument, or
+ *   slDynamicFrame(ON)), when the VDP1 has drawn (VDP_FRAME_CHANGE_DRAWN); with interlace by the field
+ *   (VDP_FRAME_CHANGE_FIELD). Then the list. //? SGL sends the list that was sent again at every V-blank-out of a late
+ *   frame; here VDP1 VRAM keeps it and it isn't sent again. //? The four frames slInitSystem itself runs, and the FBCR
+ *   word they leave (0003 where SynchConst is above 1), aren't run here: FBCR stays at 0000 until the frame's first
+ *   write.
  * No slIntFunction function: slInitSystem clears it (below). */
 static void
 _sgl_frame_init(uint16_t tv, int8_t frames)
@@ -401,7 +422,8 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 
 	vdp_frame_init(&_sgl_frame, fields);
 
-	_sgl_frame.late = (frames > 0) ? VDP_FRAME_LATE_MADE_UP : VDP_FRAME_LATE_KEPT;
+	_sgl_frame_dynamic_set(frames < 0);
+	_sgl_frame.change_interlaced = VDP_FRAME_CHANGE_FIELD;
 	_sgl_frame.late_interlaced = VDP_FRAME_LATE_RELOAD;
 	_sgl_frame.late_fields = SGL_LATE_FIELDS;
 	_sgl_frame.reload = SGL_INTERLACE_RELOAD;
@@ -414,8 +436,6 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 	_sgl_frame.rotation = VDP_FRAME_ROTATION_SHOWN;
 	_sgl_frame.after_mask = SGL_INTF_MASK;
 	_sgl_frame.after_pass = SGL_INTF_PASS;
-	_sgl_frame.fbcr_write = true;
-	_sgl_frame.fbcr = SGL_VDP1_FBCR;
 
 	vdp_frame_close_set(&_sgl_frame, _sgl_frame_close, NULL);
 	vdp_frame_list_set(&_sgl_frame, _sgl_frame_list, NULL);
@@ -769,10 +789,30 @@ SYS_Exit(int32_t code __unused)
 }
 
 bool
-slDynamicFrame(uint16_t on __unused)
+slDynamicFrame(uint16_t on)
 {
-	/* Every value returned 1 (system.md, round 2). //? What ON changes in the frames' pacing is not measured
-	 * (#255): nothing here. */
+	/* Every value returned 1 (system.md, round 2). Before slInitSystem there is no frame to change. //? What SGL does
+	 * then isn't measured. */
+	if (_sgl_frame.out == NULL) {
+		return true;
+	}
+
+	const bool dynamic = (on != SGL_DYNAMIC_OFF);
+
+	_sgl_frame_dynamic_set(dynamic);
+
+	/* With ON and no interlace, a VDP1 still drawing gets FBCR 0003 once and the call returns when it has ended
+	 * (system.md, slDynamicFrame, #1206). With interlace, and with OFF, no VDP1 register is read or written.
+	 *
+	 * SGL exception: with SynchConst 1 and the dynamic frame off, a call right after the slSynch that sent a list
+	 * longer than a field still reads the end of the list before, writes nothing and leaves FBCR at 0000, where the
+	 * list begins again at every field and never ends: SGL's next slSynch doesn't return (85 V-blank-outs watched).
+	 * Ours returns: the first V-blank-out that finds that drawing unfinished writes FBCR 0003
+	 * (VDP_FRAME_CHANGE_DRAWN), one change that SGL doesn't write, and the list is drawn to its end. */
+	if (dynamic && ((_sgl_system.tv & SGL_TV_INTERLACE) != SGL_TV_INTERLACE)) {
+		(void)vdp_frame_change_wait(&_sgl_frame, SGL_DYNAMIC_HELD_COUNT);
+	}
+
 	return true;
 }
 

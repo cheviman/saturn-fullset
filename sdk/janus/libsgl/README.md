@@ -390,8 +390,9 @@ make -C "<SaturnRingLib>/Samples/STL" SGLDIR=<build>/saturnringlib/sgl convert_b
     SynchCount are the frame's fields and count; the count's rule at 0 (made up below 0 with a positive third
     argument and frames of 2 fields or more, back to 1 in interlace, kept otherwise); slSynch's wait; the registers
     by the DMA above; the rotation tables at each V-blank-in with RBG0 or RBG1 on (#1041); slIntFunction's function at mask 0 and then a
-    V-blank-out that waited for it; FBCR 0000 and then the list at the V-blank-out after a slSynch that waited. slSynch,
-    slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
+    V-blank-out that waited for it; FBCR and then the list at each V-blank-out as system.md gives them (the frame's
+    change rules: by the count, by the drawing's end with the dynamic frame, by the field with interlace, #1206).
+    slSynch, slIntFunction and slDynamicFrame do no work of their own; `py sdk/tests/vdp_frame.py <reference> --controls`
     checks each option of the frame on the native, and a control for each.
     slInitSystem's state is Janus's `first_state_set` (`kernel/sys/first-state.h`, #584) with SGL's description:
     the clock step before Janus's chips start, then Janus's base state and what system.md gives for the tv

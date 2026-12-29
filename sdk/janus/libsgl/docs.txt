@@ -3651,15 +3651,17 @@ slDispSpriteHV(pos, &attr, 0);
 SGL exception: x is compared by its whole part only (the dot its command gets), while y is compared as it is, which no hardware fact asks for; taken out, sgl_list.py's records differ in 12 returns. CMDCTRL's command bits 3 to 0 are dir's XOR 3 rather than the scaled sprite's fixed command, which differs for every direction but the four-corner sprite's; taken out, list_sprites differs in 72 CMDCTRL words. A zoom code in dir's bits 11 to 8 that isn't a valid zoom point but isn't 0 goes to CMDCTRL as it is rather than being replaced by the center; taken out, list_sprites differs in 56 CMDCTRL words.
 
 @@ slDynamicFrame
-A no-op: every value tested returned 1 (system.md, round 2), and what the argument changes in the frames' pacing is not measured (#255).
+Turns the dynamic frame on (ON) or off (OFF). With it on a frame lasts until the VDP1 has ended the list before and no late frame is made up; a negative third argument of slInitSystem turns it on. With interlace it changes nothing. ON while the VDP1 is still drawing changes the frame buffers once and returns when the drawing has ended (system.md, slDynamicFrame).
+
+SGL can leave the program waiting for ever where ON comes right after the slSynch that sent a list longer than a field with SynchConst 1 and the dynamic frame off; here the program goes on.
 
 @return Always true.
 
-Goes to no call in our libraries: its own code writes no register and calls nothing, so the argument changes nothing here.
+Goes to libjanus's vdp_frame: its change rules (vdp_frame_change_t) and vdp_frame_change_wait().
 
 ### Example
 @code{.c}
-slDynamicFrame(1);
+slDynamicFrame(ON);
 @endcode
 
 @@ slExecuteEvent

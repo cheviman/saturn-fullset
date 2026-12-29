@@ -1735,17 +1735,21 @@ extern bool slDispSprite4P(FIXED *, FIXED, SPR_ATTR *);
  */
 extern bool slDispSpriteHV(FIXED *, SPR_ATTR *, ANGLE);
 /**
- * A no-op: every value tested returned 1 (system.md, round 2), and what the argument changes in the frames' pacing is
- * not measured (#255).
+ * Turns the dynamic frame on (ON) or off (OFF). With it on a frame lasts until the VDP1 has ended the list before and
+ * no late frame is made up; a negative third argument of slInitSystem turns it on. With interlace it changes nothing.
+ * ON while the VDP1 is still drawing changes the frame buffers once and returns when the drawing has ended (system.md,
+ * slDynamicFrame).
+ *
+ * SGL can leave the program waiting for ever where ON comes right after the slSynch that sent a list longer than a
+ * field with SynchConst 1 and the dynamic frame off; here the program goes on.
  *
  * @return Always true.
  *
- * Goes to no call in our libraries: its own code writes no register and calls nothing, so the argument changes nothing
- * here.
+ * Goes to libjanus's vdp_frame: its change rules (vdp_frame_change_t) and vdp_frame_change_wait().
  *
  * ### Example
  * @code{.c}
- * slDynamicFrame(1);
+ * slDynamicFrame(ON);
  * @endcode
  */
 extern bool slDynamicFrame(uint16_t);
