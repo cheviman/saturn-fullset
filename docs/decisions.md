@@ -18199,6 +18199,16 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   but its share of `render_end` isn't timed apart.
 - `//?` Nothing of it has run on the console: neither the times nor the two purges, which chevoz can't show missing.
 
+**What is not a plain mesh in a list** (#1156): an instance that is a frame or a model with fixed lists is drawn by the
+public call that takes it, with the CPUs set to the master's while the slave draws a posted list. In
+`render_meshes_xform()` the master draws it, after the run before it: the slave's whole-mesh job takes plain meshes
+only, and the split of the frame's points is the call's own. `render_between_xform()` has no instance: nothing has asked
+for it.
+
+**`render_list_call()` has no stop between the post and the wait** (#1140 with #1142): an interrupt's handler calls it at
+any time, and it reads nothing the slave changes. `render_meshes_post()` waits, on the master, for the transfer of the
+list sent before: the slave can't wait for it.
+
 ### The limit at the sides is the program's, and it cuts on the screen (#1124, 28-12-2026)
 
 - **`render_guard_set(dots)`**, 1,022 by default, at least half the display's longer side and one dot (since the section

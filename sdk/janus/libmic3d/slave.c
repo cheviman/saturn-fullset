@@ -248,7 +248,8 @@ __slave_job_start(void)
 cpu_perf_t *
 __slave_perf_get(void)
 {
-	return &_slave_perfs[_slave_perf_index];
+	// The slave asks before its purge, and the master has changed it since the last frame
+	return &_slave_perfs[*THROUGH(&_slave_perf_index)];
 }
 
 split_face_t *

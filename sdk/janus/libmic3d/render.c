@@ -1189,6 +1189,8 @@ _taken_fix(void)
 void
 render_end(void)
 {
+    POSTED_CHECK();
+
     _render_end(false);
 }
 
