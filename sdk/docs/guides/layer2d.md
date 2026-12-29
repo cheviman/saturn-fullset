@@ -29,6 +29,32 @@ frame_draw(const draw_list_sprite_t *ship, const draw_list_shape_t *shadow)
 }
 ```
 
+Command tables that somebody else made (a libmic3d model, the other SH-2's) go in at a depth too. A few are copied
+with `draw_list_cmdts_add`. Many, such as a model of hundreds, go to a called run: VDP1 VRAM of the program's own
+(`draw_list_run_t`), sent by DMA and called with one table of the list, so the CPU reads none of them. The place in the
+sort is taken with `draw_list_run_add`, and the tables may be sent later, until `draw_list_submit`:
+
+```c
+#include <draw_list.h>
+
+#define MODEL_TABLES 440
+
+static draw_list_run_t model; // draw_list_run_init() once, in sprite_vram_alloc's VRAM
+
+void
+frame_model(const vdp1_cmdt_t *tables, uint16_t count)
+{
+	draw_list_begin(NULL);
+	draw_list_run_add(&model, 10);              // behind what is added at a smaller depth
+	draw_list_run_put(&model, tables, count);   // when the other CPU has made them
+	draw_list_submit();
+}
+```
+
+With asserts, a table that would leave the list (the end, a jump, a call) or set a clip stops the program; a local
+coordinate set in the tables holds only among them. An array linked by CMDLINK, as `bones_model_linked_build` leaves
+one, goes with `draw_list_run_linked_put` or `draw_list_cmdts_linked_add`.
+
 A second screen in the same frame, a radar or the other player's half, is a window: `draw_list_window_open` starts
 one, with its own clip and origin, and it is drawn over the ones before.
 

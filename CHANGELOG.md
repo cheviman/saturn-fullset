@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: command tables of the program's own at a depth of the draw list** (#1180, `layer2d/draw_list.h`): a few
+  copied into the list (`draw_list_cmdts_add()`, `draw_list_cmdts_linked_add()` for an array linked by CMDLINK), or many
+  sent by DMA to VDP1 VRAM of the program's own and called by one table of the list (`draw_list_run_t`,
+  `draw_list_run_init()`, `draw_list_run_add()`, `draw_list_run_put()`, `draw_list_run_linked_put()`,
+  `draw_list_run_place_get()`), which may be sent after the list is closed, until its submit. On the emulator, two
+  models of 440 polygons take that frame's list 17,624 SH-2 cycles called and 261,544 copied.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update
