@@ -26,6 +26,8 @@ project by itself, and only lists the other entries of Changed and Removed.
   an overlay's code or reads its data. Off by default.
 - **The drive's status without a command** (`cd_block_status_last_get()`, #1205): a game sees the lid opened or the disc
   taken out within a second, with background reads going on too.
+- **The CD player's exit works on an emulator with no standby mode** (`cd_block_cd_player_exit()`, #1205): it stops the
+  slave and clears its notification before the jump. On saturn-chevoz f3ef7547 and before, one still up left the screen black.
 - **libmic3d: the perspective projection by its view distance** (`render_view_distance_set()`, #1210), in dots.
 - **satasset reads a COLLADA model animated by its bones** (#1088): its skin and the channels of its nodes, for
   `satasset mesh --animation` and `satasset bones`.

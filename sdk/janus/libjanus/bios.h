@@ -85,6 +85,9 @@ bios_clock_speed_get(void)
 
 /// @brief Calls the boot ROM's CD player through the address kept at 0x0600026C; does not return.
 ///
+/// The jump alone. A program leaves with cd_block_cd_player_exit(), which stops the slave and clears its notification
+/// first.
+///
 /// ### Example
 /// @code{.c}
 /// bios_cd_player_execute();

@@ -3,13 +3,14 @@
  *    Description:  The CD's audio (#108): the CD block plays a range of the disc's audio tracks, and their
  *                  samples go straight to the SCSP's external input; the SH-2 starts, pauses and stops it.
  *                  How loud it sounds is the SCSP's (scsp_sound_cdda_level_set()).
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      23-11-2026
  *    Modified:     23-11-2026
  *                  14-12-2026 (0.2.0: the TOC, a track's cue and the CD player's exit, #561)
  *                  20-12-2026 (0.3.0: an audio CD's track 1, checked against the TOC, #902)
  *                  24-12-2026 (0.3.1: __cd_block_drive_halt(), from cd-block_read.c, #1023)
  *                  27-12-2026 (0.4.0: a play from a place inside a track, #1092)
+ *                  29-12-2026 (0.5.0: the CD player's exit stops the slave and clears its notification, #1205)
  *    Author:       Sebastian Toyos
  */
 
@@ -17,6 +18,11 @@
 
 #include <bios.h>
 #include <cd-block.h>
+#include <cpu/intc.h>
+#include <cpu/map.h>
+
+#include <cpu-internal.h>
+#include <smpc-internal.h>
 
 #include "cd-block-internal.h"
 
@@ -72,6 +78,10 @@
 /* What SGL's SYS_Exit writes to HIRQ first (system.md, SYS_Exit): writing 0 clears a bit, 1 leaves it. //? Which
  * flags those are is not named in our set. */
 #define CD_PLAYER_EXIT_HIRQ	0x0BE1
+/* FTCSR's ICF (SH7604 hardware manual 11.2.5, p. 301): the input capture flag a slave's notification sets. */
+#define FTCSR_ICF		0x80
+/* Every interrupt level masked. */
+#define MASK_ALL		15
 /* Initialize CD System's parameters in SGL's SYS_Exit: all 0 (system.md: "CDC_CdInit with zeros"), where Janus's
  * cd_block_cmd_cd_system_init() gives CR4 1. //? What CR4's bits mean is not in our set. */
 #define CMD_GET_STATUS		0x00
@@ -345,6 +355,22 @@ cd_block_cd_player_exit(void)
 	(void)_command((CMD_GET_STATUS << CMD_SHIFT), 0, 0, 0);
 	(void)_command((CMD_INIT_CD_SYSTEM << CMD_SHIFT), 0, 0, 0);
 	(void)cd_block_cmd_file_abort();
+
+	/* The slave's notification taken down (#1205): the CD player opens the master's input capture interrupt after its
+	 * clock change, and with the flag still up the master would take it without end. The SH7604 clears it by itself, as
+	 * the clock change goes through the standby mode (14.4.1 and table 14.3, pp. 389-390).
+	 * //? So this is only for an emulator with no standby mode, as saturn-chevoz f3ef7547 (its issue 387).
+	 * The slave goes off first: one still running would set the flag again after the clear. With the interrupts masked,
+	 * so none of the program's runs from here to the player, which starts with them masked as well as open. */
+	cpu_intc_mask_set(MASK_ALL);
+	/* Not smpc_smc_sshoff_call(): with this CPU's interrupts masked an INTBACK may never end by itself */
+	__smpc_smc_stop_send(SMPC_SMC_SSHOFF);
+	__cpu_dual_slave_stopped();
+
+	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
+
+	/* A read, then a write with the bit at 0: that is how the flag is cleared (11.2.5, p. 301) */
+	cpu_ioregs->ftcsr &= (uint8_t)~FTCSR_ICF;
 
 	bios_cd_player_execute();
 }

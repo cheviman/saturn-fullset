@@ -584,17 +584,18 @@ extern int cd_block_cdda_track_cue(uint8_t track);
 
 /**
  * Leaves the program for the boot ROM's CD player and doesn't return: HIRQ written with 0BE1H, then Get Status
- * (00H), Initialize CD System (04H) with its parameters at 0, Abort File (75H), and the boot ROM's CD player
- * (bios_cd_player_execute()). The writes before the jump are what SGL's SYS_Exit makes (spec/sgl/system.md).
+ * (00H), Initialize CD System (04H) with its parameters at 0, Abort File (75H), the slave SH-2 stopped and its
+ * notification to the master cleared, and the boot ROM's CD player (bios_cd_player_execute()). The writes to the CD
+ * block are what SGL's SYS_Exit makes (spec/sgl/system.md).
  *
  * A running program calls it as it is: with the slave SH-2 at work, a DMA waiting, a read under way, or from the
  * V-blank-in interrupt (spec/sgl/system.md, "The state the BIOS's CD player is entered in", #1205). What the player needs
  * is work RAM the boot ROM's own code uses, as it was left at the start: 060002D0H to 060002FFH and 06000D00H to
  * 06000D7FH. Janus puts nothing there, and a program that writes there by address gets no player.
  *
- * On saturn-chevoz f3ef7547 and before, the screen stays black when a notification of the slave's is still up
- * (cpu_dual_master_notify()): that emulator has no standby mode, which clears that flag as the clock changes
- * (its issue 387).
+ * The slave's stop and the clear are for an emulator with no standby mode, as saturn-chevoz f3ef7547 and before (its
+ * issue 387): there a notification still up (cpu_dual_master_notify()) leaves the screen black, while the console's
+ * SH-2 clears it by itself as the clock changes. bios_cd_player_execute() alone doesn't make them.
  * //? Not run on the console
  *
  * ### Example
