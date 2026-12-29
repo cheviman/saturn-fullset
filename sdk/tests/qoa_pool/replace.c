@@ -1,0 +1,286 @@
+/**
+ *    Name:         replace.c
+ *    Description:  A sound played in the place of the one a slot plays (#1175, codec_qoa_pool_replace()): one that only
+ *                  fits in the room of the one it stops, one with room elsewhere, one from a sample on, one that is
+ *                  samples, a slot of two channels, a sound the program stopped itself besides, and one with nothing to
+ *                  make way. What the calls return and how long they take goes out on the master's SCI, and the sound is
+ *                  sdk/tests/qoa_pool.py's to read. The discs decode on the master or by the slave's jobs, with the pool
+ *                  in 16 or 8 bits, and with the beginnings left to jobs.
+ *    Version:      0.1.0
+ *    Created:      29-12-2026
+ *    Modified:     29-12-2026
+ *    Author:       Sebastian Toyos
+ *
+ *    The lines on the SCI, numbers decimal, are "<name> <number> <number>": qoa_pool.py says what each must be.
+ */
+
+#include <janus.h>
+
+#include <codec/qoa_pool.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "snd_b.h"
+#include "snd_d.h"
+#include "snd_fill.h"
+#include "snd_long.h"
+#include "snd_sides.h"
+
+#ifndef QOA_POOL_CPUS
+#define QOA_POOL_CPUS		CPU_JOB_MASTER
+#endif
+#ifndef QOA_POOL_PCM8B
+#define QOA_POOL_PCM8B		0
+#endif
+#ifndef QOA_POOL_BEGINS
+#define QOA_POOL_BEGINS		0
+#endif
+
+#if QOA_POOL_PCM8B
+typedef int8_t sample_t;
+#else
+typedef int16_t sample_t;
+#endif
+
+// FILL doesn't fit with LONG, with SIDES nor with the samples: each has to take its room.
+#define POOL_SAMPLES		(64 * 1024)
+#define SOUNDS			16
+#define SLICES			160
+#define BEGINS			4
+#define RATE			44100
+#define RAW_SAMPLES		40000
+#define FROM_SAMPLE		30000
+
+#define PAN_LEFT		0x1F
+#define PAN_RIGHT		0x0F
+
+// A sound is stopped or replaced this many frames after it starts, and heard for HEARD_FRAMES after that.
+#define OLD_FRAMES		6
+#define HEARD_FRAMES		20
+// The silence after each step, which tells one from the next, and the room's 100 ms over.
+#define GAP_FRAMES		16
+
+CODEC_QOA_POOL_DEFINE(_pool, POOL_SAMPLES, SOUNDS, SLICES, QOA_POOL_CPUS);
+static codec_qoa_pool_begin_t _begins[BEGINS] __aligned(16);
+
+static sample_t _raw[RAW_SAMPLES] __aligned(4);
+static const codec_qoa_pool_samples_t _sound_raw = CODEC_QOA_POOL_SAMPLES(_raw, NULL, RAW_SAMPLES, QOA_POOL_PCM8B);
+
+static void
+_line(const char *name, int32_t a, int32_t b)
+{
+	char line[64];
+
+	snprintf(line, sizeof(line), "%s %ld %ld\n", name, (long)a, (long)b);
+	printf("%s", line);
+}
+
+static uint32_t
+_us(uint32_t since)
+{
+	return cpu_perf_ticks_us(cpu_perf_count_get() - since, cpu_frt_clock_div_get(), cpu_perf_clock_get());
+}
+
+static void
+_frames(uint32_t count)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		codec_qoa_pool_update(&_pool);
+		vdp2_sync();
+		vdp2_sync_wait();
+	}
+}
+
+static codec_qoa_pool_play_t
+_sound(uint8_t slot, const void *file, uint32_t size, uint32_t rate, uint8_t pan)
+{
+	codec_qoa_pool_play_t one = { .slot = slot, .file = file, .size = size, .play = { .pan = pan } };
+
+	codec_qoa_pool_pitch_get(rate, &one.play);
+	return one;
+}
+
+static int32_t
+_play(const codec_qoa_pool_play_t *one)
+{
+	return codec_qoa_pool_play_together(&_pool, one, 1);
+}
+
+// The call, and the time until the slot is keyed on: the call's, and with beginnings the updates' until the one that
+// starts it.
+static void
+_replace(const char *name, const codec_qoa_pool_play_t *one)
+{
+	const uint32_t start = cpu_perf_count_get();
+	const int32_t result = codec_qoa_pool_replace(&_pool, one);
+
+	while (result == CODEC_QOA_POOL_OK && _pool.voices[one->slot].waiting) {
+		_frames(1);
+	}
+	scsp_sound_sync();
+	_line(name, result, (int32_t)_us(start));
+}
+
+// The end of a step: what plays is stopped, and the pool emptied for the next.
+static void
+_end(void)
+{
+	(void)codec_qoa_pool_forget(&_pool, NULL);
+	_frames(GAP_FRAMES);
+}
+
+// The steps qoa_pool.py listens to, in its order.
+static void
+_heard(void)
+{
+	const codec_qoa_pool_play_t fill = _sound(4, snd_fill, SND_FILL_SIZE, SND_FILL_RATE, PAN_LEFT);
+	const codec_qoa_pool_play_t longer = _sound(4, snd_long, SND_LONG_SIZE, SND_LONG_RATE, PAN_LEFT);
+
+	// One that only fits in the room of the one it stops
+	(void)_play(&fill);
+	_frames(OLD_FRAMES);
+	{
+		const uint32_t no_room = _pool.stats.no_room;
+
+		_replace("replace", &longer);
+		_line("refused", (int32_t)(_pool.stats.no_room - no_room), 0);
+	}
+	_frames(HEARD_FRAMES);
+	_end();
+
+	// One with room elsewhere: the play alone, the old one cut and not waited for
+	{
+		const codec_qoa_pool_play_t d = _sound(4, snd_d, SND_D_SIZE, SND_D_RATE, PAN_LEFT);
+		const codec_qoa_pool_play_t b = _sound(4, snd_b, SND_B_SIZE, SND_B_RATE, PAN_LEFT);
+
+		(void)_play(&d);
+		_frames(OLD_FRAMES);
+		_replace("elsewhere", &b);
+		_frames(HEARD_FRAMES);
+		_end();
+	}
+
+	// From a sample on
+	{
+		codec_qoa_pool_play_t from = fill;
+
+		from.from = FROM_SAMPLE;
+		(void)_play(&longer);
+		_frames(OLD_FRAMES);
+		_replace("from", &from);
+		_frames(HEARD_FRAMES);
+		_end();
+	}
+
+	// One that is samples
+	{
+		const codec_qoa_pool_play_t raw = _sound(4, &_sound_raw, sizeof(_sound_raw), RATE, PAN_LEFT);
+
+		(void)_play(&fill);
+		_frames(OLD_FRAMES);
+		_replace("samples", &raw);
+		_frames(HEARD_FRAMES);
+		_end();
+	}
+}
+
+// What only the SCI tells.
+static void
+_said(void)
+{
+	const codec_qoa_pool_play_t fill = _sound(4, snd_fill, SND_FILL_SIZE, SND_FILL_RATE, PAN_LEFT);
+	const codec_qoa_pool_play_t longer = _sound(4, snd_long, SND_LONG_SIZE, SND_LONG_RATE, PAN_LEFT);
+
+	// Control: a stop and a play, as before #1175, is refused
+	(void)_play(&fill);
+	_frames(OLD_FRAMES);
+	{
+		const int32_t stopped = codec_qoa_pool_stop(&_pool, 4);
+
+		_line("old", stopped, _play(&longer));
+	}
+	// The same stop, and then the call that waits
+	_replace("stopped", &longer);
+	_end();
+
+	// A slot of two channels, both stopped for one
+	{
+		const codec_qoa_pool_play_t sides = _sound(4, snd_sides, SND_SIDES_SIZE, SND_SIDES_RATE, 0);
+
+		(void)_play(&sides);
+		_frames(OLD_FRAMES);
+		_replace("sides", &fill);
+		_line("second", codec_qoa_pool_playing(&_pool, 5), codec_qoa_pool_playing(&_pool, 4));
+		_end();
+	}
+
+	// The room of two: one the program stops, and the slot's
+	{
+		const codec_qoa_pool_play_t d = _sound(5, snd_d, SND_D_SIZE, SND_D_RATE, PAN_RIGHT);
+
+		(void)_play(&longer);
+		(void)_play(&d);
+		_frames(OLD_FRAMES);
+		(void)codec_qoa_pool_stop(&_pool, 5);
+		_replace("two", &fill);
+		_end();
+	}
+
+	// On a slot that plays nothing, what plays stays
+	{
+		codec_qoa_pool_play_t other = longer;
+
+		other.slot = 6;
+		(void)_play(&fill);
+		_frames(OLD_FRAMES);
+
+		const uint32_t no_room = _pool.stats.no_room;
+		const int32_t result = codec_qoa_pool_replace(&_pool, &other);
+
+		_line("kept", result, codec_qoa_pool_playing(&_pool, 4));
+		_line("counted", (int32_t)(_pool.stats.no_room - no_room), 0);
+		_end();
+	}
+
+	_line("arguments", codec_qoa_pool_replace(&_pool, NULL), 0);
+}
+
+int
+main(void)
+{
+	scsp_sound_init();
+	cpu_perf_init();
+	_pool.config.pcm8b = QOA_POOL_PCM8B;
+#if QOA_POOL_BEGINS
+	_pool.config.begins = _begins;
+	_pool.config.begins_max = BEGINS;
+#endif
+
+	// What qoa_pool.py works out the same way: nothing in it repeats soon.
+	for (uint32_t i = 0; i < RAW_SAMPLES; i++) {
+		const int32_t value = (int32_t)((i * i * 31 + i * 977) & 0x3FFF) - 0x2000;
+
+		_raw[i] = (sample_t)(QOA_POOL_PCM8B ? value >> 8 : value);
+	}
+
+	_line("init", codec_qoa_pool_init(&_pool), 0);
+	_heard();
+	_said();
+	printf("done\n");
+
+	while (true) {
+		_frames(1);
+	}
+
+	return 0;
+}
+
+void
+user_init(void)
+{
+	vdp2_tvmd_display_res_set(VDP2_TVMD_INTERLACE_NONE, VDP2_TVMD_HORZ_NORMAL_A, VDP2_TVMD_VERT_224);
+	vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 3, 7));
+	vdp2_tvmd_display_set();
+}

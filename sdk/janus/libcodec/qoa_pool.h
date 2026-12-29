@@ -2,9 +2,10 @@
  *    Name:         qoa_pool.h
  *    Description:  Sound effects kept in memory as QOA (#1096): decoded into a pool of sound RAM when they are played, the
  *                  beginning at once and the rest while the slot plays, and played with no decoding while they stay there.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.4.0: sounds kept as samples, copied and not decoded, #1169);
+ *    Modified:     29-12-2026 (0.5.0: a play that takes the place of a slot's sound, codec_qoa_pool_replace(), #1175);
+ *                  29-12-2026 (0.4.0: sounds kept as samples, copied and not decoded, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
  *                  29-12-2026 (0.2.0: a play from a sample on, and the beginning left to the job, #1148);
  *                  27-12-2026
@@ -110,6 +111,12 @@ extern "C" {
 // calls hold a test of the kind of sound and an indirect call. //? Neither the bytes of one and the other nor the cycles
 // of a play and of an update, beside QOA's, are measured yet: sdk/tests/qoa_pool/samples.c prints the times.
 //
+// One sound in place of another (#1175). The room of a sound that is stopped, or played over, is kept for 100 ms, so a
+// play that only fits in it is refused just after codec_qoa_pool_stop(). codec_qoa_pool_replace() is that play: it stops
+// what the slot plays, waits in the call for the driver to take the key off and for its release, 6 ms in all after the
+// driver's, and then plays. So the new sound isn't written over the old one while the slot still reads it. It stops and
+// waits only when there is no room without that: with room, it is codec_qoa_pool_play_from().
+//
 // The slot's place is worked out from the time and the pitch: the SCSP tells it for one slot at a time and to 4,096 samples
 // (ST-077-R2 p. 89), and the driver uses that for its streams. So a pitch is changed with codec_qoa_pool_pitch_set().
 //
@@ -196,6 +203,8 @@ typedef struct codec_qoa_pool_sound {
 	uint32_t frame;
 	/** The milliseconds until which its room can't be given out, though nothing plays it. */
 	uint32_t until;
+	/** The same for a key off the pool queued, which codec_qoa_pool_replace() waits for instead. */
+	uint32_t released;
 	/** The slots, or pairs of them, that play it. */
 	uint8_t voices;
 	/** 1 or 2. */
@@ -391,7 +400,7 @@ typedef struct codec_qoa_pool_play {
 
 #define __CODEC_QOA_POOL_LINE	16
 /// @brief Defines a pool with its memory, at file scope: a static codec_qoa_pool_t of that name.
-/// @details Its work RAM is 140 bytes a sound, some 2,400 for the pool and the job's table, and 40 a slice. With 32 sounds
+/// @details Its work RAM is 144 bytes a sound, some 2,400 for the pool and the job's table, and 40 a slice. With 32 sounds
 /// and 80 slices, 9.8 KB, and 176 more for each of begins; with CPU_JOB_MASTER the job's part isn't used, and a pool filled by hand may leave its work NULL.
 /// The memory is the program's .bss, high work RAM. A program short of it fills a pool by hand, all of it in low work RAM
 /// (mm/lwram.h), which both SH-2 read:
@@ -544,6 +553,30 @@ int32_t codec_qoa_pool_play_from(codec_qoa_pool_t *pool, uint8_t slot, const voi
 /// (void)codec_qoa_pool_play_together(effects, both, 2);
 /// @endcode
 int32_t codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *plays, uint32_t count);
+
+/// @brief Plays a sound in the place of the one a slot plays, waiting for that one's room if it needs it (#1175).
+///
+/// @param pool The pool.
+/// @param play The sound, as codec_qoa_pool_play_together()'s: a QOA file or samples, from a sample on if from says so.
+/// @returns As codec_qoa_pool_play_from(). With CODEC_QOA_POOL_ERROR_NO_ROOM the slot's sound was stopped all the same:
+/// what else plays leaves no room.
+/// @details With room in the pool for the new sound it is codec_qoa_pool_play_from(), and the call costs what that does.
+/// Without it, the slot's sound is stopped and the call waits for the driver to take the key off and 6 ms more for its
+/// release, with a job of the decoding that is out waited for too; then the sound is played. It waits for the release
+/// of every sound stopped or played over in the last 100 ms, so a program that wants the room of two calls
+/// codec_qoa_pool_stop() on one and this on the other. With config.begins the new sound is heard from the update that finds
+/// its beginning there, as any other.
+///
+/// ### Example
+/// @code{.c}
+/// extern codec_qoa_pool_t *effects;	// after codec_qoa_pool_init()
+/// extern const uint32_t bang[];	// a QOA file of one channel at 22,050 Hz
+/// extern const uint32_t bang_size;
+/// codec_qoa_pool_play_t next = { .slot = 16, .file = bang, .size = bang_size };
+/// codec_qoa_pool_pitch_get(22050, &next.play);
+/// (void)codec_qoa_pool_replace(effects, &next); // whatever slot 16 played, in this same frame
+/// @endcode
+int32_t codec_qoa_pool_replace(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play);
 
 /// @brief Decodes, or copies, what comes next of the sounds that play. Once a frame.
 /// @param pool The pool.
