@@ -13,6 +13,11 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libmic3d: models of bones** (`mic3d/bones.h`, #1162): a mesh whose points are kept once, each on a bone, with 12 numbers a
+  bone and frame, turned as it is drawn, blended between two kept frames and lit in the shades of its palettes. Alone, as a
+  run of commands in the program's memory or linked by depth, on either SH-2; or many of them with a ground and loose
+  commands in one order of depth, `bones_scene_t`, whose faces both SH-2s make and which cuts what crosses the near side.
+  `mic3d/mac_row.h` has the row by point product it turns them with. satasset doesn't write such a mesh yet (#1173).
 - **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
   characters, pattern names and line tables the program writes, in one copy or in two that change with the next
   `vdp2_sync()`, with two line tables a screen and two column tables that alternate.

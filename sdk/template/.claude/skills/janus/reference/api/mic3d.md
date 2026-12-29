@@ -2,9 +2,10 @@
 	Name:         mic3d.md
 	Description:  libmic3d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.12.0
+	Version:      0.13.0
 	Created:      17-12-2026
-	Modified:     28-12-2026 (0.12.0: the limit at the sides, #1124),
+	Modified:     29-12-2026 (0.13.0: models of bones, #1162),
+	              28-12-2026 (0.12.0: the limit at the sides, #1124),
 	              27-12-2026 (0.11.0: models seen from a fixed side, #1048; 0.10.0: animated by their points, #1047),
 	              25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
 	              24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016; 0.7.0: the cull of a
@@ -15,7 +16,7 @@
 
 # libmic3d: the calls
 
-From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h`, `mic3d/texture_set.h`, `mic3d/subdivide_auto.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
+From `mic3d/mic3d.h`, `mic3d/types.h`, `mic3d/model_draw.h`, `mic3d/bones.h`, `mic3d/texture_set.h`, `mic3d/subdivide_auto.h` under `<Janus>/sh2eb-elf/include/`. This page finds the call; **the header is the reference** for
 using it (its limits, its cost, which chip it touches, and what it asserts on).
 
 ## Initialization & Camera
@@ -162,6 +163,24 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `model_points_place(const model_t *model, const model_view_t *view)` — Places the model's points through the matrix and projection into `view->placed`. Returns true if one may be `MODEL_PLACED_REACH` dots or more from the center. Uses DIVU with perspective; not from an interrupt handler.
 - `model_faces_draw(const model_t *model, const model_view_t *view, const model_list_t *list)` — `model_draw` without its first step: the faces, from points `model_points_place` placed.
 - `model_draw(const model_t *model, const model_view_t *view, const model_list_t *list)` — Draws the model: places points, culls faces by depth and side, writes commands via `list->take`/`put`. Uses DIVU with perspective; not from an interrupt handler.
+
+## Models of bones (mic3d/bones.h)
+
+Its own camera, fixed point (places 24.8, turns 2.14) and memory; no `mic3d_init`. Its commands reach libmic3d's list by
+`render_cmdts_insert`.
+
+- `bones_mesh_t`, `bones_face_t`, `bones_anim_t`, `bones_texture_t` — The mesh, which the program makes (satasset doesn't yet).
+- `bones_pose_t`, `bones_camera_t` — How and from where it is drawn; `BONES_TURN_IDENTITY`, `BONES_ONE`, `BONES_SHAPES_ALL`.
+- `bones_pose_frame_set(pose, anim, frame)` — A frame of an animation, 20.12, blended between the kept ones.
+- `bones_model_build(room, cmdts, camera, pose, behind)` — The commands in a row, the furthest first; `BONES_ROOM_SIZE()`.
+- `bones_model_linked_build(room, cmdts, camera, pose, place, list)` — The same linked by depth; `BONES_LINKED_ROOM_SIZE()`.
+- `bones_parts_set(parts, mesh)`, `bones_part_get(parts, mesh, shapes)` — The part of a mesh some of its shapes are in.
+- `bones_turn_multiply(result, a, b)`, `bones_camera_place_get(place, camera, x, y, z)` — A turn after another; a place seen.
+- `bones_scene_init(scene, config)` — Many models in one order of depth, made by both SH-2s; `BONES_SCENE_ROOM_SIZE()`.
+- `bones_scene_begin`, `bones_scene_item_add`, `bones_scene_memory_take` — A picture's items, on the master.
+- `bones_scene_work_begin`, `bones_scene_work`, `bones_scene_work_one`, `bones_scene_count_get` — A CPU's part.
+- `bones_scene_model_add`, `bones_scene_cmdt_add`, `bones_scene_camera_set`, `bones_scene_bones_get`, `bones_scene_turned_add` — In an item.
+- `bones_scene_link(scene, place, most, counts)` — The links that make the order, once both CPUs ended.
 
 ## Core Types (mic3d/types.h)
 

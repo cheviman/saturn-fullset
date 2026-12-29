@@ -1728,6 +1728,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d_model.py --cc gcc --controls
    ```
 
+   libmic3d's models of bones (`mic3d/bones.h`, #1162), [`tests/mic3d_bones`](tests/mic3d_bones): a figure of 19 boxes and
+   a ground made by the test, in a kept frame, a blended one, mirrored, wide, in part, split, linked, and in scenes with a
+   near cut and slices. On the PC each command is compared with what the script works out in floating point from the
+   header's text, and `--controls` breaks 16 rules, each of which must differ. `--disc` runs the disc: the SH-2's commands,
+   by the assembly and with one CPU and both, must be the PC's word for word, and those of `mic3d_bones_control`, with one
+   line of `bones.c` changed, must not. It prints the cycles:
+
+   ```
+   py sdk/tests/mic3d_bones.py --cc gcc
+   py sdk/tests/mic3d_bones.py --cc gcc --controls
+   py sdk/tests/mic3d_bones.py --cc gcc --disc build/sdk/tests/mic3d_bones
+   ```
+
    `near_texture.py` measures, with no disc, what a cut textured face can draw, since the VDP1 takes no
    texture coordinates, and (#147) the same floor drawn as pieces of its character: the right pixels, the
    distance in texels from the perspective-correct picture, the quads and the VDP1 VRAM. It fails if the 4x4
