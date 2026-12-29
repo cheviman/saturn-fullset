@@ -6,8 +6,8 @@ Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #1
               reason. Nothing is skipped silently.
 Version:      0.10.6
 Created:      13-12-2026
-Modified:     28-12-2026 (0.10.6: scrn_sf_cc.py, #1139);
-              28-12-2026 (0.10.5: cpu_sync_mutex.py, #1121);
+Modified:     28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
+              0.10.5: cpu_sync_mutex.py, #1121);
               28-12-2026 (0.10.4: host_names_test.py, vdp1_unread_put.py and camera.py, #1094, #1106, #1108);
               28-12-2026 (0.10.3: cd_first_read.py, cpu_dual_restart.py, dbgio_blank.py and program_file.py with its
               control, #1111, #1089, #1110, #1112);
@@ -313,6 +313,7 @@ def checks(args):
 			needs_bios=True),
 		Check("vdp1_unread_put (#1106)", [PY, "sdk/tests/vdp1_unread_put.py", f"{B}/sdk/tests/vdp1_unread_put"] + emu,
 			needs_bios=True),
+		Check("programs (#1138)", [PY, "sdk/tests/programs.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("scrn_sf_cc (#1139)", [PY, "sdk/tests/scrn_sf_cc.py", f"{B}/sdk/tests/scrn_sf_cc"] + emu, needs_bios=True),
 		Check("rotation_camera (#1108)", [PY, "sdk/tests/rotation_camera/camera.py", f"{B}/sdk/tests/rotation_camera"] + emu,
 			needs_bios=True),

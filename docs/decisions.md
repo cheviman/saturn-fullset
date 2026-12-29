@@ -18257,3 +18257,21 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
 - **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
   frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
   `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.
+
+### A program starts another one of its disc (#1138, 28-12-2026)
+
+`program_exec()`, for a game that is several programs. The PC link's run of a received program and this are one piece of
+code, `kernel/sys/program_run.c` and `program_jump.sx`: stop the machine, copy, clear, purge, jump.
+
+- **The message is a variable of the new program's**, which its file's header names, and not a fixed address: Janus has no
+  memory of its own outside the program that both could count on (the stacks and the heap move by the build's options). A
+  program that never asks for its message has no such variable, so it can't be left one, and is told so by an error.
+- **The picture kept is the VDP2's alone.** The VDP1 draws from a list the old program ends each frame, and with it stopped
+  its frame buffer is erased at the next change; keeping the sprites would mean leaving it running over VRAM the new
+  program is going to write.
+- **Only a program that asks for its message can start with the picture kept**: the other `__vdp_init()` comes in with it
+  (a weak symbol), so every other program is the bytes it was: `hello.bin` built with `vdp_init.c` as it was and as it is
+  now, the same file. It depends on `vdp_init.c` being before `program_message.c` in libjanus.a; with the two the other way
+  round ld took the second for every program, 768 bytes more in `hello`.
+- **The zeros left out are one run, the longest**, and not a packed file: since #1112 the binary has no .bss, and what is
+  left to win is in arrays with values.

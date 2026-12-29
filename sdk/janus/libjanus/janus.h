@@ -58,6 +58,7 @@
 #endif /* MALLOC_IMPL_TLSF */
 
 #include <sys/init.h>
+#include <sys/program.h>
 #include <sys/dma-queue.h>
 #include <sys/log.h>
 

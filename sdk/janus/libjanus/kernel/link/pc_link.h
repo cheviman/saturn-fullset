@@ -3,9 +3,10 @@
  *    Description:  A server for a PC on the other end of the master's SCI (#1076): it takes a block of memory, gives one
  *                  and runs a program, with antime's USB cartridge's commands as libssusb speaks them, and takes the
  *                  program's own assets converted again (#28)
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090)
+ *    Modified:     28-12-2026 (0.2.0: the program held while a PC reads its picture, #1090), 28-12-2026 (0.2.1:
+ *                  PC_LINK_STAGING_RUN_SIZE is 256, with the run shared with program_exec(), #1138)
  *    Author:       Sebastian Toyos
  *
  *    pc_link_open() takes the SCI, and pc_link_poll() goes in the program's loop, between frames. docs/pc-link.md is
@@ -61,7 +62,7 @@ __BEGIN_DECLS
 #define PC_LINK_PRIORITY_DEFAULT	15
 
 /// @brief The bytes of the staging buffer the run of a program takes for itself, at its end.
-#define PC_LINK_STAGING_RUN_SIZE	128
+#define PC_LINK_STAGING_RUN_SIZE	256
 
 /// @brief The most assets a program registers.
 #define PC_LINK_ASSETS_MAX	256

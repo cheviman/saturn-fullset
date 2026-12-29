@@ -2360,11 +2360,11 @@ Since #48 a program's own specs and script need what Janus's give a program (#18
   `.bss` goes at an explicit address after the template, `ADDR (.tdata) + SIZEOF (.tdata)`, as `janus.x`'s
   does: one with no address is placed by ld without counting `.tdata`, and can land on the template (#220). Without the fragments
   the link fails, ld naming `___master_tls`, `___slave_tls` and `___tdata_source`.
-- **The stacks**, which a disc's IP.BIN gives and a program with no disc gives itself, one `--defsym` each
-  (#235): each SH-2's top, `___master_stack` and `___slave_stack`, and each one's end, `___master_stack_end` and
+- **The stacks**, four symbols that `saturn_add_disc` and, since #1138, `saturn_add_program` give the link, with the same
+  `IP_*_STACK_*` keywords and defaults; a program that isn't built with them gives itself one `--defsym` each (#235): each SH-2's top, `___master_stack` and `___slave_stack`, and each one's end, `___master_stack_end` and
   `___slave_stack_end`, its lowest address, which the stack guard watches ("The stacks and their guard"). Tops and
-  sizes are multiples of 256 and a size at least 512, as `saturn_add_disc` checks; its defaults, as a program
-  gives them:
+  sizes are multiples of 256 and a size at least 512, as both functions check. The defaults, as a program
+  gives them; in `target_link_options` after `saturn_add_program` its own still win:
   `-Wl,--defsym=___master_stack=0x06004000 -Wl,--defsym=___master_stack_end=0x06001E00
   -Wl,--defsym=___slave_stack=0x06001E00 -Wl,--defsym=___slave_stack_end=0x06000E00`. Without them the link
   fails, ld naming them (`janus.x`'s low work RAM checks read all four, `cpu_ubc.c` the two ends). A program with
@@ -6179,6 +6179,61 @@ RAM's loaded part and its zeroed array in `.lwram.bss`, and its control, without
 ```
 python3 sdk/tests/bss_overflow.py build/sdk
 python3 sdk/tests/lwram_sections.py build/sdk
+```
+
+#### Several programs on a disc
+
+A game whose menus and levels don't fit in high work RAM together can be two programs, each with all of it (#1138).
+`program_exec()` (`<sys/program.h>`) reads another program of the disc and starts it in the place of the running one, with up
+to 256 bytes the running one leaves it, and with the picture on screen until the new one draws if it is asked to. An overlay
+(below) changes a part of a program and keeps the rest; this changes all of it.
+
+```cmake
+saturn_add_program(level SOURCES level.c)
+saturn_add_disc(menus SOURCES menus.c PROGRAMS LEVEL level MENUS menus)
+```
+
+`PROGRAMS` takes pairs: the name on the disc, 1 to 8 of `A-Z`, `0-9` and `_`, and a program of the same folder declared before
+with `saturn_add_program`. Each goes in the root as `<NAME>.PRG`, which `satsym program` writes: a header with a CRC, and the
+binary without its longest run of zeros. The disc's own program goes there by the disc's name if another is to start it
+again. A program's overlays go in the root with it; two programs with an overlay of the same name, or two with
+`LOW_WORK_RAM`, stop the configure.
+
+```c
+#include <sys/program.h>
+
+typedef struct { int32_t level; int32_t score; } hand_t; // both programs' own
+
+// The menus, with "LOADING" on screen:
+const hand_t hand = { .level = 3 };
+const program_exec_t level = {
+	.name = "LEVEL.PRG",
+	.buffer = (void *)LWRAM(0), .buffer_size = LWRAM_SIZE,
+	.message = &hand, .message_size = sizeof(hand),
+	.picture_kept = true
+};
+int error = program_exec(&level); // comes back only if it couldn't, with this program as it was
+
+// The level, from its first line on:
+const hand_t *left = program_message_get(NULL); // NULL if nobody left one
+```
+
+- **The buffer** is the caller's: 4 bytes aligned, the `.PRG`'s size and `PROGRAM_BUFFER_EXTRA` (512) more, where neither
+  program is. Low work RAM is the usual place. A program with `LOW_WORK_RAM` code or a heap there gives another part.
+- **The new program starts as from power on**: its variables have their first values, the slave, the sound CPU, the SCSP's
+  slots, the DMAs, the timers and the VDP1 are stopped, and nothing of the old one runs.
+- **The picture kept is the VDP2's screens**; the sprites go, since the VDP1's list and frame buffers are the old program's.
+  The new program's start leaves the VDP2's registers and VRAM alone, and its first `vdp2_sync()` writes every register: it
+  sets its screens before that, and clears the VRAM it uses.
+- **What fails comes back**: a file that isn't there, one that is no program or is damaged, a buffer too small or under the
+  new program, and a message for a program that never calls `program_message_get()`, each with its own error.
+
+The sample, [`samples/programs`](samples/programs/README.md), goes from a menu to a level and back. Its check has two
+more discs: the sample with a loader that doesn't write the zeros back, which must fail, and a program whose calls must all be
+refused. `//?` Not run on the console.
+
+```
+py sdk/tests/programs.py build/sdk
 ```
 
 #### Code overlays

@@ -213,9 +213,6 @@ __pc_link_core_waiting(const pc_link_core_t *core)
 // of a file isn't cut: what came after would be read as commands.
 #define PC_LINK_QUIET_MS		2000
 
-// Stops what the running program started, copies what is staged and starts the new program (pc_link_run.c).
-extern void __pc_link_run(const pc_link_core_t *core) __noreturn;
-
 // pc_link.c's, for the guest (pc_link_gdb.c).
 
 // The receive interrupt's work.

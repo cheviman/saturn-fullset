@@ -5,8 +5,9 @@
  *                  looks up addresses in a table (lookup), and puts the table in the program's own
  *                  binary (embed), which is how it gets to the console. And the program's size by memory,
  *                  function and file (size, size.c), and the order of its functions that misses the cache
- *                  least (order, order.c).
- *    Version:      0.9.0
+ *                  least (order, order.c). And the program as another one of its disc reads it (program,
+ *                  program.c).
+ *    Version:      0.10.0
  *    Created:      19-11-2026
  *    Modified:     02-12-2026 (#398: the inlined calls, from .debug_info)
  *                  14-12-2026 (0.5.0: embed's --limit takes a symbol of the ELF too, #552)
@@ -15,6 +16,7 @@
  *                  24-12-2026 (0.8.0: order, #703)
  *                  24-12-2026 (0.8.1: embed asks for the symbols' reader in the program, #1033)
  *                  28-12-2026 (0.9.0: embed refuses a table that reaches a stack in high work RAM, #1128)
+ *                  28-12-2026 (0.10.0: program, #1138)
  *    Author:       Sebastian Toyos
  */
 
@@ -32,6 +34,7 @@
 #include "jsym.h"
 #include "jsym_write.h"
 #include "order.h"
+#include "program.h"
 #include "rows.h"
 #include "size.h"
 
@@ -52,10 +55,6 @@
 
 // The sentinel for "no file index" in the DWARF-to-table mapping, from jsym.h.
 #define FILE_MAP_NONE		JSYM_NONE
-
-// The start of the names janus.x gives low work RAM's sections (.lwram, .lwram.bss, #502), which saturn.cmake's
-// binary leaves out as it does the overlays' (FUNCTIONS_OVERLAY_PREFIX).
-#define EMBED_LWRAM_PREFIX	".lwram"
 
 typedef struct build_stats {
 	uint32_t functions;
@@ -91,6 +90,7 @@ static void usage(void)
 	fprintf(stderr, "       satsym embed <elf> <binary> [--root <dir>] [--limit <address or symbol>]\n");
 	size_usage();
 	order_usage();
+	program_usage();
 }
 
 static void fail(const char *msg)
@@ -904,6 +904,7 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 	size_t binary_size = 0;
 	uint8_t *out = NULL;
 	build_stats_t stats;
+	const elf_section_t *origin_section;
 	uint32_t origin = 0xFFFFFFFFu;
 	uint32_t end = 0;
 	uint32_t symbols = 0;
@@ -941,18 +942,9 @@ static int cmd_embed(const char *elf_path, const char *binary_path, const char *
 		goto cleanup;
 	}
 
-	// Where the binary starts: the code's lowest address. .uncached is code too, in the cache-through
-	// addresses, which are above. Not the code the binary leaves out, which saturn.cmake's objcopy -R names:
-	// low work RAM's sections (LWRAM.BIN, #502) and the overlays' (their .OVL files, #905), which in low work
-	// RAM are below the program and would take the origin there.
-	for (i = 0; i < elf.section_count; i++) {
-		const elf_section_t *sec = &elf.sections[i];
-		if (strncmp(sec->name, EMBED_LWRAM_PREFIX, sizeof(EMBED_LWRAM_PREFIX) - 1u) == 0 ||
-			strncmp(sec->name, FUNCTIONS_OVERLAY_PREFIX, sizeof(FUNCTIONS_OVERLAY_PREFIX) - 1u) == 0)
-			continue;
-		if ((sec->flags & ELF_SHF_EXECINSTR) != 0u && sec->size > 0 && sec->addr < origin)
-			origin = sec->addr;
-	}
+	origin_section = functions_origin_section(&elf);
+	if (origin_section != NULL)
+		origin = origin_section->addr;
 
 	if (end < origin || symbols < origin || symbols > end || end - symbols < 12u) {
 		fail("the program's addresses aren't a Janus program's");
@@ -1056,6 +1048,8 @@ int main(int argc, char **argv)
 		return size_command(argc - 2, argv + 2);
 	if (strcmp(cmd, "order") == 0)
 		return order_command(argc - 2, argv + 2);
+	if (strcmp(cmd, "program") == 0)
+		return program_command(argc - 2, argv + 2);
 	i = 2;
 
 	if (strcmp(cmd, "build") == 0) {
