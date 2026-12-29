@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libmic3d: a program's commands over the whole scene, or under it** (`render_cmdts_over_insert()` and
+  `render_cmdts_under_insert()`, #1145): an array of the program's own VDP1 commands, drawn in its order after every face
+  of the frame (a HUD) or before the first (a background), whatever the faces' depth and with no portal's window cutting
+  them. No depth could say "over everything": in the nearest sort list a command inserted after the meshes is under their
+  faces. They count in the frame's commands and against the same limit, and a frame with them and no mesh is drawn. A
+  command costs 89 cycles of the master against 55 for a plain copy of its table, on the emulator.
 - **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
   with the data shared, so three cars run the same engine loop at three pitches. The driver copies a long sample into its ring
   some five times faster (#1136): on the native three such streams arrive in time at 88.2 kHz each, and not at 176.4. The

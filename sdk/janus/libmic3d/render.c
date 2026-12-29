@@ -423,6 +423,8 @@ static void _cmdts_reset(void);
 static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
     uint32_t color);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
+static void _cmdts_chain_insert(sort_chain_t *chain, const vdp1_cmdt_t *cmdts,
+    uint32_t count);
 
 static void _cpu_divu_ovfi_handler(void);
 
@@ -949,6 +951,54 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
 }
 
 void
+render_cmdts_under_insert(const vdp1_cmdt_t *cmdts, uint32_t count)
+{
+    _cmdts_chain_insert(&__state.sort->under, cmdts, count);
+}
+
+void
+render_cmdts_over_insert(const vdp1_cmdt_t *cmdts, uint32_t count)
+{
+    _cmdts_chain_insert(&__state.sort->over, cmdts, count);
+}
+
+/* The program's commands of one end of the scene (#1145): copied as they are,
+ * with no depth, culling or turning, to the chain render_end links before the
+ * sort lists or after them. Being in no sort list, a portal's window doesn't
+ * reach them either (#1016) */
+static void
+_cmdts_chain_insert(sort_chain_t *chain, const vdp1_cmdt_t *cmdts,
+    uint32_t count)
+{
+    assert(cmdts != NULL);
+    /* render_end links them on its way through the sort lists */
+    assert(__state.sort->sort_lists_pool != NULL);
+
+    _display_check();
+
+    uint32_t taken = 0;
+
+    for (uint32_t i = 0; i < count; i++) {
+        const vdp1_cmdt_t * const cmdt = &cmdts[i];
+
+        if (vdp1_cmdt_command_get(cmdt) >= VDP1_CMDT_USER_CLIP_COORD) {
+            continue;
+        }
+
+        vdp1_cmdt_t * const to_cmdt = _cmdts_alloc();
+
+        _byte_dots_check(cmdt->cmd_ctrl, cmdt->cmd_pmod, cmdt->cmd_colr);
+
+        *to_cmdt = *cmdt;
+
+        _cmdts_insert(to_cmdt);
+        taken++;
+    }
+
+    __sort_chain_append(chain, taken);
+}
+
+void
 render_end(void)
 {
     render_t * const render = __state.render;
@@ -1023,6 +1073,10 @@ render_end(void)
         vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
     }
 
+    /* The program's commands under the scene, the scene by depth, and those
+     * over it (#1145) */
+    __sort_chain_iterate(&__state.sort->under);
+
     if (__builtin_expect(render->windows_iterate == NULL, 1)) {
         __sort_iterate();
     } else {
@@ -1034,6 +1088,8 @@ render_end(void)
 
         render->last_cmdt_count = cmdt_count - left_out;
     }
+
+    __sort_chain_iterate(&__state.sort->over);
 
     vdp1_cmdt_t * const last_cmdt = render->sort_cmdt;
 

@@ -28,6 +28,8 @@ __sort_reset(void)
 
     sort->singles_index = 0;
     sort->max_depth = 0;
+    sort->under = (sort_chain_t){ 0 };
+    sort->over = (sort_chain_t){ 0 };
 }
 
 void
@@ -82,6 +84,30 @@ __sort_iterate(void)
 
             index = singles[index].next_single;
         } while (index != 0);
+    }
+
+    render->sort_cmdt = last_cmdt;
+}
+
+/* chain's commands after the last one linked, as __sort_iterate links a sort
+ * list's */
+void
+__sort_chain_iterate(const sort_chain_t *chain)
+{
+    render_t * const render = __state.render;
+    const sort_t * const sort = __state.sort;
+
+    const sort_single_t * const singles = sort->singles_pool;
+    vdp1_cmdt_t * const cmdts = render->cmdts_pool;
+    const uint32_t link_base = render->sort_link;
+
+    vdp1_cmdt_t *last_cmdt = render->sort_cmdt;
+
+    for (uint32_t index = chain->head; index != 0;
+         index = singles[index].next_single) {
+        vdp1_cmdt_link_set(last_cmdt, (index - 1) + link_base);
+
+        last_cmdt = &cmdts[index - 1];
     }
 
     render->sort_cmdt = last_cmdt;
