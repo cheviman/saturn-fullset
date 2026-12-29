@@ -2,9 +2,10 @@
  *    Name:         cd-block_read.c
  *    Description:  Files read from the CD in the background while the game runs (#682): see cd-block/read.h. A queue of
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
- *    Version:      0.8.0
+ *    Version:      0.8.1
  *    Created:      10-12-2026
- *    Modified:     29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE; the lead-out is read
+ *    Modified:     29-12-2026 (0.8.1: a sector waiting for a V blank to go by starves too, #1207);
+ *                  29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE; the lead-out is read
  *                  by cd_block_init(), so no first read of a frame waits for it, #1179);
  *                  28-12-2026 (0.7.1: stats.blank counts no sector whose command hasn't gone out, #982);
  *                  28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer: colour RAM written in words,
@@ -2118,10 +2119,12 @@ cd_read_update(void)
 	_e.frame_at = now;
 	if (_e.phase == PHASE_SLICE && _e.read != NULL) {
 		_stats.slice_full++;
-		// No window has had room for a sector in all this time: one is taken now, with none.
-		if (now - _e.fed_at >= _e.starved_ticks) {
-			_e.starved = true;
-		}
+	}
+	// No window has had room for a sector in all this time: one is taken now, with none. A sector that waits for a V
+	// blank to go by (PHASE_BLANK) hasn't had room either: in a program whose idle starts less than a take before the
+	// blank it is there at every update, and the window it was waiting in is closed by this one (#1207).
+	if ((_e.phase == PHASE_SLICE || _e.phase == PHASE_BLANK) && _e.read != NULL && now - _e.fed_at >= _e.starved_ticks) {
+		_e.starved = true;
 	}
 	_e.window = false;
 	_e.budget = _config.sectors_per_update;
