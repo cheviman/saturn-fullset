@@ -8,12 +8,13 @@
 #               saturn_add_dsp_program(): an SCU DSP program the build assembles into the program (#49);
 #               saturn_target_compile(): an outside library's targets compiled as a program's sources (#500);
 #               saturn_add_overlay(): a program's code overlay, read from the disc into its region (#905);
+#               PROGRAMS: a disc with several programs, one started by another (#1138);
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.41.0
+# Version:      0.42.0
 # Created:      17-11-2026
-# Modified:     28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -32,6 +33,7 @@
 #   	[COMPRESSED <files>...]           # files packed for fs_load() (satpack file), in the root by their names (#34)
 #   	[AUDIO_TRACKS <files>...]         # the audio tracks, 2 on, in this order (#177)
 #   	[ISO9660_FULL_NAMES]              # full ISO 9660 names in the primary volume, not Level 1 (#248)
+#   	[PROGRAMS <NAME> <program>...]    # programs another one starts, <NAME>.PRG in the root (#1138)
 #   	[DISC_ORDER <files>...]           # the files the game reads, in the order it reads them (#912)
 #   	[PLAYER_FILES <names>...]         # FILES and COMPRESSED a player's tool adds, left out of the kit, <name>_kit (#918)
 #   	[PLAYER_TRACKS <names|numbers>...]    # AUDIO_TRACKS a player's tool adds, left out of the kit (#1101)
@@ -76,6 +78,17 @@
 # don't change, so the program stays the root's first file, which the BIOS reads. The disc folder has no sectors: a disc
 # booted from it in the emulator doesn't show the order.
 #
+# PROGRAMS (#1138) are for a game that is more than one program, each with all of high work RAM while it runs, the menus and
+# the levels for one: <sys/program.h>'s program_exec("LEVEL.PRG") reads another from the disc and starts it in the place of
+# the running one. Each is a NAME, 1-8 of A-Z, 0-9 and _ (the disc's file names, ISO 9660 level 1), and a program of the
+# same folder, declared before with saturn_add_program(); satsym program writes it as <NAME>.PRG in the root, its binary
+# without its longest run of zeros. The disc's own program may be one of them too, by the disc's name, for another to start
+# it again: the BIOS reads A.BIN. A program's overlays go in the root with it, as its LWRAM.BIN does; two programs with an
+# overlay of the same name, or two with LOW_WORK_RAM, stop the configure, since each reads its files by those names.
+#
+#   	saturn_add_program(level SOURCES level.c)
+#   	saturn_add_disc(menus SOURCES menus.c PROGRAMS LEVEL level MENUS menus)
+#
 # PLAYER_FILES (#918) are for a game whose disc can't ship whole: a port of an arcade game carries none of the ROM's
 # data, so some of its files are made on the player's computer, from the player's own ROM set, by a tool the game
 # ships (its disc maker). They are FILES or COMPRESSED, named by their names on the disc; the disc needs them as it needs
@@ -106,17 +119,15 @@
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
 #   	[OVERLAY_REGION HIGH|LOW <size>] [LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE]
-#   	[FUNCTION_ORDER <file>] [INTEGER_PRINTF])
+#   	[FUNCTION_ORDER <file>] [INTEGER_PRINTF]
+#   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
+#   	[IP_MASTER_STACK_SIZE 0x2200] [IP_SLAVE_STACK_SIZE 0x1000])
 #
 # The program alone, as build.post.bin.mk builds it: writes <name>.elf, <name>.map and <name>.bin in the
-# current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. The stacks'
-# symbols are the IP.BIN's (ip.bin.mk's SH_DEFSYMS), so here nothing defines them: a program that links
-# Janus's crt0 gives them itself, as a make program would in SH_DEFSYMS. Four of them (#194, #235): each
-# stack's top, -Wl,--defsym=___master_stack=<address> and ___slave_stack, and each one's end, its lowest
-# address, ___master_stack_end=<top less size> and ___slave_stack_end, which the stack guard watches
-# (cpu_ubc.c). saturn_add_disc's rule holds for them: tops and sizes multiples of SATURN_STACK_GUARD_SIZE
-# (0x100), a size of at least two of it. saturn_add_disc's defaults are 0x06004000 and 0x06001E00, ends
-# 0x06001E00 and 0x06000E00.
+# current binary folder, and makes the target <name>_bin that builds them; no IP.BIN and no disc. Its stacks are
+# saturn_add_disc's, with the same four keywords and the same defaults (#1138), so it links with nothing of the caller's and
+# has the stacks of the disc that starts it. A program that gives the stacks' four symbols itself, in target_link_options
+# after this call as it had to before (#194, #235), still has its own: ld takes the last -Wl,--defsym of a symbol.
 #
 # SPECS are build.post.bin.mk's SH_SPECS: they replace janus.specs and janus-main.specs on the program's
 # compile and link, and janus-main-c++.specs still follows them when a source is C++ (SH_CXX_SPECS). A file
@@ -1599,6 +1610,9 @@ function(_saturn_program caller name)
 	if(caller STREQUAL "saturn_add_program")
 		_saturn_size_check(${name} _size_command _size_depends)
 	endif()
+	# For a disc's PROGRAMS (#1138): the folder that builds it, and its file for low work RAM.
+	set_property(GLOBAL PROPERTY SATURN_PROGRAM_FOLDER_${name} "${CMAKE_CURRENT_BINARY_DIR}")
+	set_property(GLOBAL PROPERTY SATURN_PROGRAM_LWRAM_${name} "${_lwram_image}")
 	add_custom_command(OUTPUT "${_bin}" ${_lwram_outputs} ${_overlay_outputs}
 		${_symbols_missing}
 		COMMAND "${CMAKE_OBJCOPY}" -O binary ${_objcopy_remove} "$<TARGET_FILE:${name}>" "${_bin}"
@@ -1611,8 +1625,130 @@ function(_saturn_program caller name)
 		VERBATIM)
 endfunction()
 
+# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): janus-crt0.sx loads ___master_stack and the
+# slave's entry ___slave_stack, and nothing else defines them. Four values, those of the IP_*_STACK_* keywords, an empty
+# one its default.
+# Each stack's end is its top less its size (#194): the stack guard watches the SATURN_STACK_GUARD_SIZE
+# bytes from there (cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE), a block the user break controller's address
+# mask can name only if it starts on a multiple of its size, so tops and sizes are multiples of it.
+#
+# The stacks a program gets when it names none (#194, docs/decisions.md). Sega's Technical Bulletin 35 leaves
+# 0x06000E00-0x06001FFF of the system's area for stacks, and the IP's own 0x06002000-0x06003FFF is free
+# once it has jumped to the program: 12,800 bytes from 0x06000E00 to the program at 0x06004000. The slave's
+# 4,096 run down from 0x06001E00 to the bulletin's limit, the master's 8,704 from the program's start to
+# the slave's top. A program that needs more moves a stack and says its size (the cJSON discs, tests/cjson).
+#
+# Sets, in the caller, <CPU>_STACK_ADDR for the IP.BIN, which has the tops too.
+function(_saturn_stacks caller name master_addr master_size slave_addr slave_size)
+	# cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE: the bytes at each stack's end that the stack guard watches.
+	set(SATURN_STACK_GUARD_SIZE 0x100)
+	set(_MASTER_ADDR 0x06004000)
+	set(_MASTER_SIZE 0x2200)
+	set(_SLAVE_ADDR 0x06001E00)
+	set(_SLAVE_SIZE 0x1000)
+	foreach(_cpu IN ITEMS MASTER SLAVE)
+		string(TOLOWER "${_cpu}" _lower)
+		foreach(_what IN ITEMS ADDR SIZE)
+			string(TOLOWER "${_what}" _lower_what)
+			if(NOT "${${_lower}_${_lower_what}}" STREQUAL "")
+				set(_${_cpu}_${_what} "${${_lower}_${_lower_what}}")
+			endif()
+			math(EXPR _rest "${_${_cpu}_${_what}} % ${SATURN_STACK_GUARD_SIZE}")
+			if(NOT _rest EQUAL 0)
+				message(FATAL_ERROR "${caller}(${name}): IP_${_cpu}_STACK_${_what} is ${_${_cpu}_${_what}}, "
+					"not a multiple of ${SATURN_STACK_GUARD_SIZE} (the stack guard's size, #194)")
+			endif()
+		endforeach()
+		math(EXPR _guards "${_${_cpu}_SIZE} / ${SATURN_STACK_GUARD_SIZE}")
+		if(_guards LESS 2)
+			message(FATAL_ERROR "${caller}(${name}): IP_${_cpu}_STACK_SIZE is ${_${_cpu}_SIZE}: "
+				"a stack holds its guard (${SATURN_STACK_GUARD_SIZE} bytes) and at least as much again")
+		endif()
+		math(EXPR _${_cpu}_end "${_${_cpu}_ADDR} - ${_${_cpu}_SIZE}" OUTPUT_FORMAT HEXADECIMAL)
+		set(${_cpu}_STACK_ADDR "${_${_cpu}_ADDR}" PARENT_SCOPE)
+	endforeach()
+	target_link_options(${name} PRIVATE
+		"-Wl,--defsym=___master_stack=${_MASTER_ADDR}"
+		"-Wl,--defsym=___slave_stack=${_SLAVE_ADDR}"
+		"-Wl,--defsym=___master_stack_end=${_MASTER_end}"
+		"-Wl,--defsym=___slave_stack_end=${_SLAVE_end}")
+endfunction()
+
+# PROGRAMS (#1138): in out_files and out_names, the .PRG of each pair of the disc's, each made here, and the files its
+# program reads from the root, but the disc's own program's, which saturn_add_disc puts there itself. names are those the
+# root has already.
+function(_saturn_programs name config_out names out_files out_names)
+	set(_files "")
+	set(_added "")
+	find_program(SATURN_SATSYM satsym HINTS "${SATURN_HOST_TOOLS}" ENV SATURN_HOST_TOOLS)
+	if(NOT SATURN_SATSYM)
+		message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: satsym not found: build the host tools first (tools/README.md) "
+			"and pass -DSATURN_HOST_TOOLS=<their build folder>")
+	endif()
+	list(LENGTH ARGN _count)
+	math(EXPR _odd "${_count} % 2")
+	if(_odd)
+		message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS takes pairs, <NAME> <program>, and has ${_count} words")
+	endif()
+	set(_programs "")
+	while(ARGN)
+		list(POP_FRONT ARGN _prg _program)
+		string(LENGTH "${_prg}" _length)
+		if(NOT _prg MATCHES "^[A-Z0-9_]+$" OR _length GREATER 8)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: '${_prg}': a program's name on the disc is 1 to 8 of A-Z, 0-9 "
+				"and _ (ISO 9660 level 1)")
+		endif()
+		get_property(_folder GLOBAL PROPERTY SATURN_PROGRAM_FOLDER_${_program})
+		if(NOT _folder)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: no program '${_program}': saturn_add_program(${_program} ...) "
+				"goes before this call")
+		endif()
+		# A custom command's output is another folder's only through Ninja.
+		if(NOT _folder STREQUAL CMAKE_CURRENT_BINARY_DIR)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: '${_program}' is another folder's: declare it in the disc's")
+		endif()
+		if("${_prg}.PRG" IN_LIST names OR "${_prg}.PRG" IN_LIST _added)
+			message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: '${_prg}.PRG' twice in the disc's root")
+		endif()
+		set(_file "${config_out}/${name}.programs/${_prg}.PRG")
+		add_custom_command(OUTPUT "${_file}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${config_out}/${name}.programs"
+			COMMAND "${SATURN_SATSYM}" program "$<TARGET_FILE:${_program}>" "${config_out}/${_program}.bin" "${_file}"
+			DEPENDS "${config_out}/${_program}.bin" ${_program} "${SATURN_SATSYM}"
+			COMMENT "${_prg}.PRG of ${name}"
+			VERBATIM)
+		list(APPEND _files "${_file}")
+		list(APPEND _added "${_prg}.PRG")
+		if(_program STREQUAL name OR _program IN_LIST _programs)
+			continue()
+		endif()
+		list(APPEND _programs ${_program})
+		get_property(_lwram GLOBAL PROPERTY SATURN_PROGRAM_LWRAM_${_program})
+		if(_lwram)
+			if("LWRAM.BIN" IN_LIST names OR "LWRAM.BIN" IN_LIST _added)
+				message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: '${_program}' has LOW_WORK_RAM, and the root has another "
+					"program's LWRAM.BIN, or a file of that name: one program of a disc can have it")
+			endif()
+			list(APPEND _files "${_lwram}")
+			list(APPEND _added "LWRAM.BIN")
+		endif()
+		get_property(_overlays GLOBAL PROPERTY SATURN_OVERLAYS_${_program})
+		foreach(_ovl IN LISTS _overlays)
+			if("${_ovl}.OVL" IN_LIST names OR "${_ovl}.OVL" IN_LIST _added)
+				message(FATAL_ERROR "saturn_add_disc(${name}): PROGRAMS: '${_program}' has an overlay ${_ovl}, and the root has "
+					"another program's of that name, or a file: name it otherwise")
+			endif()
+			list(APPEND _files "${config_out}/${_program}.overlays/${_ovl}.OVL")
+			list(APPEND _added "${_ovl}.OVL")
+		endforeach()
+	endwhile()
+	set(${out_files} "${_files}" PARENT_SCOPE)
+	set(${out_names} "${_added}" PARENT_SCOPE)
+endfunction()
+
 function(saturn_add_program name)
-	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
+	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
+		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -1642,6 +1778,8 @@ function(saturn_add_program name)
 		list(APPEND _args FUNCTION_ORDER "${arg_FUNCTION_ORDER}")
 	endif()
 	_saturn_program(saturn_add_program ${name} ${_args})
+	_saturn_stacks(saturn_add_program ${name} "${arg_IP_MASTER_STACK_ADDR}" "${arg_IP_MASTER_STACK_SIZE}"
+		"${arg_IP_SLAVE_STACK_ADDR}" "${arg_IP_SLAVE_STACK_SIZE}")
 	# build.post.bin.mk's last step: the binary, and nothing after it.
 	_saturn_config_folder(_config_out)
 	add_custom_target(${name}_bin ALL DEPENDS "${_config_out}/${name}.bin")
@@ -1651,7 +1789,7 @@ endfunction()
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
 		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
-		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;PLAYER_TRACKS;DISC_ORDER")
+		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;PLAYER_TRACKS;DISC_ORDER;PROGRAMS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -1659,19 +1797,8 @@ function(saturn_add_disc name)
 	if(arg_COMPRESSED AND NOT "bcl" IN_LIST arg_LIBRARIES)
 		list(APPEND arg_LIBRARIES bcl)
 	endif()
-	# The stacks a disc gets when it names none (#194, docs/decisions.md). Sega's Technical Bulletin 35 leaves
-	# 0x06000E00-0x06001FFF of the system's area for stacks, and the IP's own 0x06002000-0x06003FFF is free
-	# once it has jumped to the program: 12,800 bytes from 0x06000E00 to the program at 0x06004000. The slave's
-	# 4,096 run down from 0x06001E00 to the bulletin's limit, the master's 8,704 from the program's start to
-	# the slave's top. A disc that needs more moves a stack and says its size (the cJSON discs, tests/cjson).
-	set(SATURN_MASTER_STACK_SIZE 0x2200)
-	set(SATURN_SLAVE_STACK_SIZE 0x1000)
-	# cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE: the bytes at each stack's end that the stack guard watches.
-	set(SATURN_STACK_GUARD_SIZE 0x100)
 	foreach(_pair IN ITEMS "IP_TITLE=${name}" "IP_PRODUCT_ID=JANUS" "IP_VERSION=V1.000" "IP_RELEASE_DATE=19940101"
-			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_MASTER_STACK_ADDR=0x06004000"
-			"IP_SLAVE_STACK_ADDR=0x06001E00" "IP_MASTER_STACK_SIZE=${SATURN_MASTER_STACK_SIZE}"
-			"IP_SLAVE_STACK_SIZE=${SATURN_SLAVE_STACK_SIZE}" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
+			"IP_AREAS=JTUBKAEL" "IP_PERIPHERALS=JAMKST" "IP_1ST_READ_ADDR=0x06004000" "IP_1ST_READ_SIZE=0")
 		string(FIND "${_pair}" "=" _eq)
 		string(SUBSTRING "${_pair}" 0 ${_eq} _key)
 		math(EXPR _eq "${_eq} + 1")
@@ -1722,31 +1849,8 @@ function(saturn_add_disc name)
 		list(APPEND _args FUNCTION_ORDER "${arg_FUNCTION_ORDER}")
 	endif()
 	_saturn_program(saturn_add_disc ${name} ${_args})
-	# The stacks' tops are the IP.BIN's (ip.bin.mk's SH_DEFSYMS): janus-crt0.sx loads ___master_stack and the
-	# slave's entry ___slave_stack, and nothing else defines them.
-	# Each stack's end is its top less its size (#194): the stack guard watches the SATURN_STACK_GUARD_SIZE
-	# bytes from there (cpu/ubc.h's CPU_UBC_STACK_GUARD_SIZE), a block the user break controller's address
-	# mask can name only if it starts on a multiple of its size, so tops and sizes are multiples of it.
-	foreach(_cpu IN ITEMS MASTER SLAVE)
-		foreach(_what IN ITEMS ADDR SIZE)
-			math(EXPR _rest "${arg_IP_${_cpu}_STACK_${_what}} % ${SATURN_STACK_GUARD_SIZE}")
-			if(NOT _rest EQUAL 0)
-				message(FATAL_ERROR "saturn_add_disc(${name}): IP_${_cpu}_STACK_${_what} is ${arg_IP_${_cpu}_STACK_${_what}}, "
-					"not a multiple of ${SATURN_STACK_GUARD_SIZE} (the stack guard's size, #194)")
-			endif()
-		endforeach()
-		math(EXPR _guards "${arg_IP_${_cpu}_STACK_SIZE} / ${SATURN_STACK_GUARD_SIZE}")
-		if(_guards LESS 2)
-			message(FATAL_ERROR "saturn_add_disc(${name}): IP_${_cpu}_STACK_SIZE is ${arg_IP_${_cpu}_STACK_SIZE}: "
-				"a stack holds its guard (${SATURN_STACK_GUARD_SIZE} bytes) and at least as much again")
-		endif()
-		math(EXPR _${_cpu}_end "${arg_IP_${_cpu}_STACK_ADDR} - ${arg_IP_${_cpu}_STACK_SIZE}" OUTPUT_FORMAT HEXADECIMAL)
-	endforeach()
-	target_link_options(${name} PRIVATE
-		"-Wl,--defsym=___master_stack=${arg_IP_MASTER_STACK_ADDR}"
-		"-Wl,--defsym=___slave_stack=${arg_IP_SLAVE_STACK_ADDR}"
-		"-Wl,--defsym=___master_stack_end=${_MASTER_end}"
-		"-Wl,--defsym=___slave_stack_end=${_SLAVE_end}")
+	_saturn_stacks(saturn_add_disc ${name} "${arg_IP_MASTER_STACK_ADDR}" "${arg_IP_MASTER_STACK_SIZE}"
+		"${arg_IP_SLAVE_STACK_ADDR}" "${arg_IP_SLAVE_STACK_SIZE}")
 
 	# The headers of the files saturn_asset_file made (#913).
 	_saturn_asset_headers(${name} ${arg_FILES} ${arg_COMPRESSED})
@@ -1770,8 +1874,8 @@ function(saturn_add_disc name)
 			"-DIP_AREAS=${arg_IP_AREAS}"
 			"-DIP_PERIPHERALS=${arg_IP_PERIPHERALS}"
 			"-DIP_TITLE=${arg_IP_TITLE}"
-			"-DIP_MASTER_STACK_ADDR=${arg_IP_MASTER_STACK_ADDR}"
-			"-DIP_SLAVE_STACK_ADDR=${arg_IP_SLAVE_STACK_ADDR}"
+			"-DIP_MASTER_STACK_ADDR=${MASTER_STACK_ADDR}"
+			"-DIP_SLAVE_STACK_ADDR=${SLAVE_STACK_ADDR}"
 			"-DIP_1ST_READ_ADDR=${arg_IP_1ST_READ_ADDR}"
 			"-DIP_1ST_READ_SIZE=${arg_IP_1ST_READ_SIZE}"
 			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_make_ip.cmake"
@@ -1816,6 +1920,12 @@ function(saturn_add_disc name)
 		list(APPEND _files "${_config_out}/${name}.overlays/${_ovl}.OVL")
 		list(APPEND _names "${_ovl}.OVL")
 	endforeach()
+	# The programs another one starts (#1138), each <NAME>.PRG, and what each reads from the root.
+	if(arg_PROGRAMS)
+		_saturn_programs(${name} "${_config_out}" "${_names}" _program_files _program_names ${arg_PROGRAMS})
+		list(APPEND _files ${_program_files})
+		list(APPEND _names ${_program_names})
+	endif()
 	# The COMPRESSED files (#34): each packed by `satpack file` (its header and the stream in the one format
 	# sdk/janus/libbcl/fs_pack.h names, FS_PACK_FORMAT) into the build's folder, and put in the root under the
 	# source's own name, as FILES are; fs_load("<name>", ...) reads one back. The format is named there only, so

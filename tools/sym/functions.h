@@ -33,4 +33,13 @@ typedef struct functions_function {
 bool functions_read(const elf_t *elf, functions_function_t **out, uint32_t *count,
 	char *error, size_t error_size);
 
+// Low work RAM's sections (janus.x, #502): LWRAM.BIN's, which a program's binary leaves out as it does the overlays'.
+#define FUNCTIONS_LWRAM_PREFIX ".lwram"
+
+// The section a program's binary starts with: the one of code at the lowest address. .uncached is code too, in the
+// cache-through addresses, which are above. Not the code the binary leaves out, which saturn.cmake's objcopy -R names: low
+// work RAM's sections and the overlays', which in low work RAM are below the program and would take the origin there. NULL
+// with no code.
+const elf_section_t *functions_origin_section(const elf_t *elf);
+
 #endif

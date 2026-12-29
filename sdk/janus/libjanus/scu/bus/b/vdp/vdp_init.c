@@ -3,6 +3,8 @@
  * See LICENSE for details.
  *
  * Israel Jacquez <mrkotfw@gmail.com>
+ *
+ * Modified:     28-12-2026 (Sebastian Toyos: __vdp_init is weak, #1138)
  */
 
 #include <bios.h>
@@ -22,8 +24,12 @@ static void _vdp2_init(void);
 
 static vdp1_vram_partitions_t _vdp1_vram_partitions;
 
+/* The start's step, __vdp_init, is weak (#1138): a program that asks for its message (sys/program.h) has
+ * program_message.c's in its place, which calls this one or __vdp_init_kept */
+void __vdp_init(void) __attribute__ ((weak, alias("__vdp_init_cleared")));
+
 void
-__vdp_init(void)
+__vdp_init_cleared(void)
 {
     /* Should only be internal to vdp_init.c */
     extern void __vdp_sync_init(void);

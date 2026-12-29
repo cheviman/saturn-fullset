@@ -1,10 +1,10 @@
 /**
  *    Name:         pc_link.c
  *    Description:  The PC link on the master's SCI (#1076): the registers, the interrupts and the program's turn. The
- *                  protocol is pc_link_core.c's, and the run of a program pc_link_run.c's
- *    Version:      0.2.0
+ *                  protocol is pc_link_core.c's, and the run of a program kernel/sys/program_run.c's
+ *    Version:      0.2.1
  *    Created:      27-12-2026
- *    Modified:     28-12-2026 (0.2.0: the hold of 45H, #1090), 27-12-2026
+ *    Modified:     28-12-2026 (0.2.0: the hold of 45H, #1090; 0.2.1: the run is program_run.c's, #1138), 27-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The core has one writer at a time: the SCI's interrupts, which are all at one level, and the program's loop with
@@ -35,6 +35,8 @@
 
 #include <cpu-internal.h>
 #include <mm/lwram-internal.h>
+
+#include "sys/program-internal.h"
 
 #include "pc_link-internal.h"
 
@@ -509,7 +511,19 @@ _replace(void)
 	_sent_wait();
 	_ioregs()->scr = 0;
 
-	__pc_link_run(&_core);
+	// With nothing staged the new program is in its place already, and nothing lands on this one's memory.
+	static uint32_t room[PROGRAM_ROOM_SIZE / sizeof(uint32_t)];
+	const bool staged = (_core.staged_size != 0);
+	const program_run_t run = {
+		.moves = {
+			// An odd size copies one byte more, over the program that ends here.
+			{ .to = _core.staged_address, .from = _core.staged_from, .size = (_core.staged_size + 1) & ~1UL }
+		},
+		.entry = _core.entry,
+		.room = staged ? (void *)(uintptr_t)(_core.staging + _core.staging_size) : (void *)room
+	};
+
+	__program_run(&run);
 }
 
 // Everything the SCI has, until the command that is on the line is done: with nothing else to receive it, the program's

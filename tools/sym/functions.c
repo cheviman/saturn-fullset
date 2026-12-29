@@ -235,3 +235,20 @@ bool functions_read(const elf_t *elf, functions_function_t **out, uint32_t *coun
 
 	return true;
 }
+
+const elf_section_t *functions_origin_section(const elf_t *elf)
+{
+	const elf_section_t *origin = NULL;
+	uint32_t i;
+
+	for (i = 0; i < elf->section_count; i++) {
+		const elf_section_t *sec = &elf->sections[i];
+
+		if (strncmp(sec->name, FUNCTIONS_LWRAM_PREFIX, sizeof(FUNCTIONS_LWRAM_PREFIX) - 1u) == 0 ||
+			strncmp(sec->name, FUNCTIONS_OVERLAY_PREFIX, sizeof(FUNCTIONS_OVERLAY_PREFIX) - 1u) == 0)
+			continue;
+		if ((sec->flags & ELF_SHF_EXECINSTR) != 0u && sec->size > 0 && (origin == NULL || sec->addr < origin->addr))
+			origin = sec;
+	}
+	return origin;
+}

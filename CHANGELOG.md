@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **Several programs on a disc** (`program_exec()`, `<sys/program.h>`, #1138): one call reads another program and starts it
+  in the place of the running one, with a message of up to 256 bytes that `program_message_get()` gives it, and with the VDP2's
+  picture kept until it draws. `saturn_add_disc(... PROGRAMS LEVEL level)` puts `saturn_add_program`'s programs in the disc's
+  root, through the new `satsym program`. Sample: `samples/programs`.
+- **`saturn_add_program` gives the stacks' four symbols itself** (#1138), with `saturn_add_disc`'s `IP_*_STACK_*` keywords and
+  defaults: a program needs no `--defsym` of its own, and one that has them keeps its values.
 - **Which dots of a screen the VDP2 blends** (`vdp2_scrn_sf_cc_mode_set()`, `vdp2/scrn_funcs.h`, #1139): every dot, some
   characters', some colour codes' or those of the colours with their most significant bit at 1, the special colour calculation
   modes of SFCCMD. What the manual forbids (a mode by dot on a screen in RGB) stops with an assert.
