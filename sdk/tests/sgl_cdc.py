@@ -1,31 +1,41 @@
 #!/usr/bin/env python3
 """
 Name:         sgl_cdc.py
-Description:  SGL's CDC functions on libsgl send the CD block's commands of spec/sgl/records/cdc.txt, and return and leave
-              the drive as it says (#935)
-Version:      0.1.1
+Description:  SGL's CDC functions on libsgl send the CD block's commands of spec/sgl/records/cdc.txt, return and leave the
+              drive as it says, and take it through the states of spec/sgl/records/cdc_states.txt (#935)
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026 (0.1.1: a play's address counted from the drive's start of it, whatever its seek takes)
+Modified:     29-12-2026 (0.2.0: the record measured again on the console's drive, what hangs on a seek's time bounded,
+              and the order of the states, #1109)
 Author:       Sebastian Toyos
 
     py sdk/tests/sgl_cdc.py <build> [--keep FOLDER] [--emulator native|PATH] [--config INI] [--bios us|eur|jp|PATH]
         [--bios-dir DIR]
 
 <build> is the sdk's build tree: its toolchain and host tools build sdk/tests/sgl_cdc, a project outside sdk/, in a
-temporary folder (or --keep's). The disc has the record's two audio tracks, 4 and 6 seconds with 2 of pregap in each.
-The record, measured with Sega's CDC on the native, is the reference: each of its calls is made here in its order, and
-three things are compared: the words written to CR1 to CR4, read from the native's events between two marks; what the
-call returned; and the drive's state after it (status, flgrep, ctladr, tno and idx equal; the frame address equal in a
-pause, and within SECTORS while it plays, as the record's frames after a call are "30 to 60"). The frames of a play
-are counted from where the drive starts it: the record's emulator took one step for any seek, and one that takes the
-console's time (cheviman/saturn-chevoz#284) reads 9 to 52 sectors less 60 frames after the call. Addresses are counted
-from track 2, whose place depends on the size of track 1, the program.
+temporary folder (or --keep's). The discs have the records' two audio tracks, 4 and 6 seconds with 2 of pregap in each.
+The records, measured with Sega's CDC on the native with the console's drive (--drive console, as here), are the
+reference. Addresses are counted from track 2, whose place depends on the size of track 1, the program.
 
-Not compared: the state before the first call and after CDC_TgetToc, the program's own boot; the address in the play
-from the disc's start (DFL), which goes over track 1, and in NO_ADDRESS's play; and HIRQ's words, which are Janus's: it
-clears a play's end flag too, and waits for a reset's end by the same flag SGL clears before it.
+sgl_cdc makes each call of cdc.txt in its order, with the record's program's waits, and compares three things: the words
+written to CR1 to CR4, read from the native's events between two marks; what the call returned; and the drive's state
+after it. Every field of a state is compared exactly, but the ones the record marks "seek time": how far a drive has got
+some frames after a call depends on how long its seek takes, and no console has given that time (//?). Those are bounded
+by the record's two readings, with a seek's time and without: the status is one of the two, flgrep is between them and
+the frame address between them give or take SECTORS. An unmarked address of a playing drive may be SAMPLE off: a sector
+goes by each 13 ms, and the frames are counted from libsgl's call, not Sega's (857 read for 856 on chevoz, 26-12-2026).
+What a play goes through is held exactly by the other disc.
 
-The controls are the same disc without one function each, whose lines must differ.
+sgl_cdc_states makes each of cdc_states.txt's 10 plays and seeks and asks for the status over and over: the reports that
+differ, in order, must be the record's, address included. A state out of order or one missing must fail the comparison:
+both are tried on the disc's own output.
+
+Not compared: the state before the first call and after CDC_TgetToc, and the address on track 1, the program's own boot;
+and HIRQ's words, which are Janus's: it clears a play's end flag too, and waits for a reset's end by the same flag SGL
+clears before it. The play from the disc's start goes over track 1, longer here than on the record's disc: the disc
+waits for track 2 before its frames.
+
+The controls are sgl_cdc without one function each, whose lines must differ.
 """
 
 import argparse
@@ -40,34 +50,55 @@ from pathlib import Path
 import framecheck
 import sci_project
 
-RECORD = Path(__file__).resolve().parents[2] / "spec" / "sgl" / "records" / "cdc.txt"
+RECORDS = Path(__file__).resolve().parents[2] / "spec" / "sgl" / "records"
+RECORD = RECORDS / "cdc.txt"
+STATES_RECORD = RECORDS / "cdc_states.txt"
 
 # The record's tracks: a square wave of 4 and 6 seconds whose index 1 is two on. satdisc puts those 2 s before each file.
 RATE, HZ, LEVEL = 44100, 441, 8000
 SECONDS = (2, 4)
 
-FRAMES = 3600
+# The most frames each disc runs; it stops at its last line. The states' disc waits 900 V-blanks on the rejected play.
+FRAMES = 4800
+STATES_FRAMES = 9000
 EVENTS_FROM = 840
 # The SCU's VER, the marks, and the CD block's CR1 to CR4, in the 27 bits --events prints.
 MARK = 0x05FE00C8
 COMMAND = (0x05890018, 0x0589001C, 0x05890020, 0x05890024)
 ACCESS = re.compile(r"ev ([rw])\d a=([0-9a-f]+) v=([0-9a-f]+) ")
 
-PLAYING = 3
+# Around a marked address, the 8 sectors of about 6 frames.
 SECTORS = 8
-# Track 2's address in the record (its TOC's second longword), and the lead-out's.
+# Around an unmarked address read while the drive plays.
+SAMPLE = 1
+PLAYING = 3
+NO_FAD = 0xFFFFFF
+# A state's fields: what CDC_GetCurStat returned, status, flgrep, ctladr, tno, idx, fad. A mark's name is one of them.
+FIELDS = ("returned", "status", "flgrep", "ctladr", "tno", "idx", "fad")
+STATUS, TNO, FAD = 1, 4, 6
+# Track 2's address in the record (its TOC's second longword), and on the states' record's disc.
 TRACK_2 = 0x156
-# The native goes on from where the pickup is with a play whose start is the one that is playing: a rule of its own for
-# the ODE's drive (cheviman/saturn-chevoz#142, #253), later than the record. The drive still ends after a second pass.
-NO_ADDRESS = ("play the same, mode 1",)
+STATES_TRACK_2 = 341
 CONTROLS = ("CDC_CdInit", "CDC_CdPlay", "CDC_CdSeek", "CDC_TgetToc")
+STATES_DISC = "sgl_cdc_states"
+
+
+def number(name, value):
+	"""A field as the record writes it: the frame address in decimal, the rest in hex."""
+	return int(value) if name == "fad" else int(value, 16)
 
 
 def expected():
-	"""The record's calls: [text, returned, the commands' words, [states after it]], and its ten toc longwords."""
+	"""The record's calls: [text, returned, the commands' words, [states after it]], and its ten toc longwords. A state is
+	(its fields, {index: the other reading of a marked one})."""
 	calls, toc = [], []
 	text = RECORD.read_text(encoding="utf-8")
 	for line in text.splitlines():
+		if line.startswith("# //? seek time:"):
+			if calls:
+				for name, value in re.findall(r"(\w+) \((\w+)\)", line.split(":", 1)[1]):
+					calls[-1][3][-1][1][FIELDS.index(name)] = number(name, value)
+			continue
 		if line.startswith("#"):
 			continue
 		m = re.match(r"^(\S.*) -> (-?\d+) \| commands ([^|]*) \|", line)
@@ -76,13 +107,25 @@ def expected():
 		elif line.startswith("  status:"):
 			state = [int(line.split("returned ")[1].split()[0]), int(line.split("status=")[1], 16)]
 			if calls:
-				calls[-1][3].append(state)
+				calls[-1][3].append((state, {}))
 		elif line.startswith("   ") and calls:
 			name, value = line.strip().split("=")
-			calls[-1][3][-1].append(int(value) if name == "fad" else int(value, 16))
+			calls[-1][3][-1][0].append(number(name, value))
 		elif line.startswith("  toc"):
 			toc.append(line.split("=")[1])
 	return calls, toc
+
+
+def expected_states():
+	"""The states' record: [text, returned, [its lines]]."""
+	calls = []
+	for line in STATES_RECORD.read_text(encoding="utf-8").splitlines():
+		m = re.match(r"^(\S.*) -> (-?\d+)$", line)
+		if m and not line.startswith("#"):
+			calls.append([m.group(1), int(m.group(2)), []])
+		elif line.startswith("  ") and calls:
+			calls[-1][2].append(line.strip())
+	return calls
 
 
 def moved(words, shift):
@@ -102,13 +145,16 @@ def write_track(path, seconds):
 
 
 def run_disc(run, base, disc):
-	"""(the text's lines, the words written to CR1-CR4 between each pair of marks) of a disc."""
+	"""(the text's lines, the words written to CR1-CR4 between each pair of marks) of a disc; the states' disc gives no
+	words."""
 	out = base / f"{disc}-sci-out.txt"
 	events = base / f"{disc}-events.txt"
 	with events.open("w") as file:
-		# A CD drive, as the record's: the native's default is the ODE's.
-		done = subprocess.run([str(run.path), str(base / "build" / f"{disc}.cue"), str(FRAMES), run.bios, "--sci-out",
-			str(out), "--sci-until", "end", "--drive", "console", f"--events={EVENTS_FROM}-{FRAMES}"], stdout=file, stderr=subprocess.PIPE, text=True)
+		# A CD drive, as the records': the native's default is the ODE's.
+		frames = STATES_FRAMES if disc == STATES_DISC else FRAMES
+		events_args = [] if disc == STATES_DISC else [f"--events={EVENTS_FROM}-{frames}"]
+		done = subprocess.run([str(run.path), str(base / "build" / f"{disc}.cue"), str(frames), run.bios, "--sci-out",
+			str(out), "--sci-until", "end", "--drive", "console", *events_args], stdout=file, stderr=subprocess.PIPE, text=True)
 	if done.returncode != 0:
 		raise sci_project.ProjectError(f"FAIL {disc}: exit {done.returncode}\n{done.stderr[-2000:]}")
 	text = bytes(b for _frame, cpu, _cycle, b in sci_project.parse_sci_out(out) if cpu == "master")
@@ -127,6 +173,20 @@ def run_disc(run, base, disc):
 					segments[-1].append(list(words))
 	events.unlink()
 	return text.decode("ascii", errors="replace").splitlines(), segments[::2]
+
+
+def fits(k, got, want, other, playing):
+	"""Whether a state's field k is the record's, or within its two readings where the record marks it."""
+	if got is None:
+		return False
+	if other is None:
+		return abs(got - want) <= SAMPLE if k == FAD and playing and want != NO_FAD else got == want
+	low, high = sorted((want, other))
+	if k == STATUS:
+		return got in (want, other)
+	if k == FAD:
+		return low - SECTORS <= got <= high + SECTORS
+	return low <= got <= high
 
 
 def check(lines, commands, calls, toc):
@@ -161,20 +221,58 @@ def check(lines, commands, calls, toc):
 			wrong.append(f"{text}: commands {sent}, not {[moved(w, shift) for w in words]}")
 		if i == 0:
 			continue
-		for k, want in enumerate(states):
-			state = got[1][k] if k < len(got[1]) else [None] * 7
+		for k, (want, marks) in enumerate(states):
+			state = got[1][k] if k < len(got[1]) else [None] * len(FIELDS)
 			checks += 1
-			fad = want[6] if want[6] == 0xFFFFFF else want[6] + shift
-			# Track 1, where the program left the drive, starts at the same place in every disc.
-			if want[4] == 1 or text in NO_ADDRESS:
-				same = state[:6] == want[:6]
-			elif want[1] == PLAYING and state[6] is not None:
-				same = state[:6] == want[:6] and abs(state[6] - fad) <= SECTORS
-			else:
-				same = state == [*want[:6], fad]
-			if not same:
-				wrong.append(f"{text}, state {k + 1}: {state}, not {[*want[:6], fad]}")
+			want = list(want)
+			marks = dict(marks)
+			if want[FAD] != NO_FAD:
+				want[FAD] += shift
+				if FAD in marks:
+					marks[FAD] += shift
+			# Track 1, where the program left the drive, is read where its own boot ended.
+			compared = [f for f in range(len(FIELDS)) if not (f == FAD and want[TNO] == 1)]
+			if not all(fits(f, state[f], want[f], marks.get(f), want[STATUS] == PLAYING) for f in compared):
+				readings = " ".join(f"{FIELDS[f]} or {v}" for f, v in marks.items())
+				wrong.append(f"{text}, state {k + 1}: {state}, not {want}" + (f" ({readings})" if readings else ""))
 	return checks, wrong
+
+
+def check_states(lines, calls):
+	"""(checks, the ones that fail) of the states' disc: each call's return, and its states in order."""
+	got, shift = [], None
+	for line in lines:
+		if line.startswith("tracks "):
+			shift = int(line.split()[1]) - STATES_TRACK_2
+		elif line.startswith("call "):
+			got.append([int(line.split()[1]), []])
+		elif line.startswith("state ") and got and shift is not None:
+			fields = line.split()[1:]
+			if fields != ["..."]:
+				fields[5] = str(int(fields[5]) - shift)
+			got[-1][1].append(" ".join(fields))
+	checks, wrong = 0, []
+	for i, (text, returned, states) in enumerate(calls):
+		ret, seen = got[i] if i < len(got) else [None, []]
+		checks += 2
+		if ret != returned:
+			wrong.append(f"{text}: returned {ret}, not {returned}")
+		if seen != states:
+			k = next((k for k, (a, b) in enumerate(zip(seen, states)) if a != b), min(len(seen), len(states)))
+			wrong.append(f"{text}: {len(seen)} states for {len(states)}, the first that differs is {k + 1}: "
+				f"{seen[k] if k < len(seen) else None}, not {states[k] if k < len(states) else None}")
+	return checks, wrong
+
+
+def broken_states(lines):
+	"""The states' disc's output with two states out of order, and with one missing."""
+	at = [i for i in range(len(lines) - 1) if lines[i].startswith("state ") and lines[i + 1].startswith("state ")
+		and lines[i] != lines[i + 1]]
+	if not at:
+		return {}
+	i = at[0]
+	return {"two states out of order": [*lines[:i], lines[i + 1], lines[i], *lines[i + 2:]],
+		"a state missing": [*lines[:i], *lines[i + 1:]]}
 
 
 def main():
@@ -193,7 +291,8 @@ def main():
 		return 2
 
 	calls, toc = expected()
-	discs = {"sgl_cdc": "none", **{f"sgl_cdc_no_{name[4:].lower()}": name for name in CONTROLS}}
+	state_calls = expected_states()
+	discs = {"sgl_cdc": "none", STATES_DISC: "none", **{f"sgl_cdc_no_{name[4:].lower()}": name for name in CONTROLS}}
 	base = None
 	try:
 		_sdk, entries = sci_project.sdk_folder(args.build)
@@ -204,8 +303,10 @@ def main():
 		sci_project.build(entries, Path(__file__).resolve().parent / "sgl_cdc", base,
 			["-DSGL_CDC_DISCS=" + ";".join(f"{disc}={control}" for disc, control in discs.items()),
 			"-DSGL_CDC_TRACKS=" + ";".join(track.as_posix() for track in tracks)])
-		with ThreadPoolExecutor(max_workers=4) as pool:
-			results = dict(zip(discs, pool.map(lambda disc: check(*run_disc(run, base, disc), calls, toc), discs)))
+		with ThreadPoolExecutor(max_workers=len(discs)) as pool:
+			outputs = dict(zip(discs, pool.map(lambda disc: run_disc(run, base, disc), discs)))
+		results = {disc: check_states(output[0], state_calls) if disc == STATES_DISC else check(*output, calls, toc)
+			for disc, output in outputs.items()}
 	except sci_project.ProjectError as e:
 		print(e)
 		return 1
@@ -224,6 +325,14 @@ def main():
 		else:
 			failed += not wrong
 			print(f"{'ok  ' if wrong else 'FAIL'} {disc}: without {control} {len(wrong)} checks fail")
+	broken = broken_states(outputs[STATES_DISC][0])
+	if not broken:
+		failed += 1
+		print(f"FAIL {STATES_DISC}: no two states to break")
+	for name, lines in broken.items():
+		_checks, wrong = check_states(lines, state_calls)
+		failed += not wrong
+		print(f"{'ok  ' if wrong else 'FAIL'} {STATES_DISC} with {name}: {len(wrong)} checks fail")
 	print("PASS" if failed == 0 else f"FAIL {failed}")
 	return 1 if failed else 0
 
