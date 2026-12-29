@@ -2,9 +2,9 @@
 #	Name:         check.py
 #	Description:  Checks spec/ (#22): interface.json is well formed, every macro has its sentence, and every
 #	              function has its section in its module's file, measured or marked //?
-#	Version:      0.3.0
+#	Version:      0.4.0
 #	Created:      28-11-2026
-#	Modified:     06-12-2026
+#	Modified:     29-12-2026 (0.4.0: the records' "# program" lines, #548)
 #	Author:       Sebastian Toyos
 #
 # It reads only spec/, so the implementation side (#18) can run it too. Exit 1 when something is missing;
@@ -34,6 +34,10 @@ GENERIC = (
 	re.compile(r'^Not measured: values outside the sweep, and arguments swept together\.$'),
 )
 KINDS = ('open', 'console only', 'generic')
+# A record's line that says which program ran the lines after it (README.md, "Which program ran a line", #548).
+PROGRAM = re.compile(r'# program (\w+): scenarios (\d+) to (\d+)(, one a line)?((?:;| and) .*)?$')
+ELSEWHERE = re.compile(r'(\d+) to (\d+)(?= (?:and \d+ to \d+ )?are in (list_\w+\.txt))')
+SCENARIO = re.compile(r'\[(?:(\w+) )?(\d+)\] ')
 
 
 def sections(text):
@@ -62,6 +66,52 @@ def kind(body):
 			continue
 		return 'open'
 	return 'console only' if console else 'generic' if generic else 'open'
+
+
+def programs(folder):
+	"""Checks the records' "# program" lines (#548): the scenarios under each one are the ones it says, and each program's,
+	over every file that has some, go from 0 to its last with none missing and none twice. (programs, errors)."""
+	errors, parts, pointers = [], {}, []
+	for path in sorted(folder.glob('list_*.txt')):
+		lines = path.read_text(encoding='utf-8').splitlines()
+		if not any(line.startswith('# program ') for line in lines):
+			continue
+		part = None		# [program, its first scenario here, its last, one a line, the scenarios found, its line]
+		found = []
+		for number, line in enumerate(lines, 1):
+			if line.startswith('# program '):
+				m = PROGRAM.match(line)
+				if not m:
+					errors.append(f'{path.name}:{number}: a "# program" line that can\'t be read')
+					continue
+				part = [m[1], int(m[2]), int(m[3]), bool(m[4]), [], number]
+				found.append(part)
+				pointers += [(path.name, number, m[1], int(a), int(b), other) for a, b, other in ELSEWHERE.findall(m[5] or '')]
+			elif line and line[0] != '#':
+				m = SCENARIO.match(line)
+				if part is None:
+					errors.append(f'{path.name}:{number}: a line before the first "# program"')
+					break
+				if part[3]:
+					part[4].append(part[1] + len(part[4]))
+				elif m:
+					if m[1] not in (None, part[0]):
+						errors.append(f'{path.name}:{number}: a scenario of {m[1]} under program {part[0]}')
+					part[4].append(int(m[2]))
+		for name, first, last, _one, seen, number in found:
+			if seen != list(range(first, last + 1)):
+				errors.append(f'{path.name}:{number}: program {name}\'s scenarios {first} to {last} aren\'t the {len(seen)} under it')
+			parts.setdefault(name, []).append((first, last, path.name))
+	for name, runs in sorted(parts.items()):
+		at = 0
+		for first, last, file in sorted(runs):
+			if first != at:
+				errors.append(f'records/{file}: program {name} goes on at scenario {first}, not {at}')
+			at = last + 1
+	for file, number, name, first, last, other in pointers:
+		if (first, last, other) not in parts.get(name, []):
+			errors.append(f'{file}:{number}: {other} has no scenarios {first} to {last} of program {name}')
+	return len(parts), errors
 
 
 def main():
@@ -120,12 +170,15 @@ def main():
 			errors.append(f'{mod}.md: no section for variable {n}')
 		elif '//?' in body:
 			open_items.append((kind(body), f'{mod}.md {n} (variable): with open questions'))
+	ran, wrong = programs(HERE / 'sgl' / 'records')
+	errors += wrong
 	total = len(spec['functions'])
 	print(f'functions: {total}, measured {measured}, open {total - measured}; '
 		f'types {len(spec["types"])}, constants {len(spec["constants"])}, macros {len(spec["macros"])}, '
 		f'variables {len(spec["variables"])}')
 	counts = {k: sum(1 for c, _ in open_items if c == k) for k in KINDS}
 	print(f'sections with //?: {len(open_items)}: ' + ', '.join(f'{k} {counts[k]}' for k in KINDS))
+	print(f'programs the records name: {ran}')
 	for k in KINDS:
 		for c, o in open_items:
 			if c == k:

@@ -16,6 +16,7 @@
 #   L(c, z)  as P(c, z), but every call uses the same model, and its color is written before each call
 # "past END" is what the three tables after the END one hold. In the windows' scenarios the user clipping and local coordinates commands (CMDCTRL
 # 0008 and 000A) give only the words the VDP1 reads.
+# program list: scenarios 0 to 26
 [0] (no calls)
     every frame: 0 commands, END in table 3
 [1] S(1, 0x00640000);

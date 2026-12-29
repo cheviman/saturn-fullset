@@ -11,6 +11,7 @@
 #            each color has its own model, written before the first frame
 # The texture table given to slInitSystem: { 16, 16, 0x4000, 0x0210 }, { 32, 8, 0x4040, 0x0408 }, { 8, 24, 0x4080, 0x0118 }, { 64, 32, 0x40C0, 0x0820 }.
 # After "->", the colors in the list's order, the same in every frame: each other word is its call's.
+# program sort: scenarios 0 to 113, one a line
 S(1, 0x00640000); S(2, 0x00C80000); S(3, 0x012C0000); S(4, 0x01900000); S(5, 0x01F40000); -> 0005 0004 0003 0002 0001
 S(1, 0x01F40000); S(2, 0x01900000); S(3, 0x012C0000); S(4, 0x00C80000); S(5, 0x00640000); -> 0001 0002 0003 0004 0005
 S(1, 0x012C0000); S(2, 0x00640000); S(3, 0x01F40000); S(4, 0x00C80000); S(5, 0x01900000); -> 0003 0005 0001 0004 0002

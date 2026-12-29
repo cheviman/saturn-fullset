@@ -8,6 +8,7 @@
 # doesn't read can hold what an earlier command left there.
 # slPutPolygon's model has the four points given at z 0, one face (normal (0, 0, -1), vertices 0 1 2 3, Dual_Plane, SORT_CEN, color 1) and is drawn at z 160,
 # where a unit is a dot. The lines of the second part, the ones with slWindow, are the last the program ran.
+# program swap: scenarios 0 to 283, one a line
 slDispSprite4P((FIXED[8]){ 0xFFEC0000, 0xFFEC0000, 0x00140000, 0xFFEC0000, 0x00140000, 0x00140000, 0xFFEC0000, 0x00140000 }, 0x00C80000, &(SPR_ATTR){ 0, 0x00A8, 0x1234, 0x0567, 0x0002 }) -> returned 1; 0002 0000 00A8 1234 4000 0210 FFEC FFEC 0014 FFEC 0014 0014 FFEC 0014 0567
 slDispSprite4P((FIXED[8]){ 0xFEC00000, 0xFFEC0000, 0x00140000, 0xFFEC0000, 0x00140000, 0x00140000, 0xFFEC0000, 0x00140000 }, 0x00C80000, &(SPR_ATTR){ 0, 0x00A8, 0x1234, 0x0567, 0x0002 }) -> returned 1; 0012 0000 00A8 1234 4000 0210 0014 FFEC FEC0 FFEC FFEC 0014 0014 0014 0567
 slDispSprite4P((FIXED[8]){ 0xFFEC0000, 0xFFEC0000, 0xFEE80000, 0xFFEC0000, 0x00140000, 0x00140000, 0xFFEC0000, 0x00140000 }, 0x00C80000, &(SPR_ATTR){ 0, 0x00A8, 0x1234, 0x0567, 0x0002 }) -> returned 1; 0002 0000 00A8 1234 4000 0210 FFEC FFEC FEE8 FFEC 0014 0014 FFEC 0014 0567
