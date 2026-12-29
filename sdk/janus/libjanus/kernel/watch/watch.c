@@ -192,7 +192,8 @@ _report_write(const watch_report_t *report)
 	PUT_NAME(report->slave);
 
 	PUT("\nVDP1 busy ");
-	PUT_DECIMAL(vdp1_sync_busy() ? 1U : 0U);
+	/* Not vdp1_sync_busy(): it unmasks, and this is an interrupt's handler (#1209) */
+	PUT_DECIMAL(__vdp1_sync_pending() ? 1U : 0U);
 	PUT(" EDSR ");
 	PUT_HEX(vdp1_transfer_status_get().raw, 4);
 
