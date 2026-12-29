@@ -39,6 +39,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `render_perspective_set(angle_t fov_angle)` — Sets the FOV for perspective projection. Uses DIVU; not from an interrupt handler.
 - `render_orthographic_set(fix16_t scale)` — Sets the scale factor for orthographic projection. Uses DIVU; not from an interrupt handler.
 - `render_guard_set(uint32_t dots)` — How far from the middle of the screen a corner may go before the face is cut, from the next mesh on: `RENDER_GUARD_MAX` (1022) by default, down to the screen's own sides on each axis (`RENDER_GUARD_SCREEN`, 0). A nearer one saves VDP1 time on long faces beside the camera; a cut face's texture slides and it takes up to three commands.
+- `render_clear_end_set(uint32_t row)` — The row where the clear polygon ends, for a program whose own faces cover the screen from there down: the display's height by default. A row the V blank's erase reaches leaves the polygon out, and the erase stays. Read by `render_end` and `render_list_send`; a change of display mode puts it back.
 - `render_near_level_set(uint32_t level)` — Sets the sort list level for the near plane. Recalculates projection on display mode change.
 - `render_far_level_set(uint32_t level)` — Sets the sort list level for the far plane. Recalculates projection on display mode change.
 - `render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)` — Sets the sort list buffer and count (must be power of two). Uses DIVU; not from an interrupt handler.

@@ -31,3 +31,10 @@ where nobody sees them. `render_guard_set(dots)` brings that limit in, down to t
 - It holds from the next mesh on, so only the road can have it.
 
 `sdk/tests/mic3d_guard` measures both sides of it on a road of its own.
+
+## The rows the erase doesn't reach
+
+The VDP1's erase in the V blank reaches the first rows of the screen only, and each list starts with a polygon over the
+others. A program whose own faces cover the lower part of the screen says from which row with
+`render_clear_end_set(row)`, and the polygon ends there (#1177): at 320x240 it is 320x135 dots that nobody sees. The V
+blank's erase stays, which `RENDER_FLAGS_NO_CLEAR` takes out with the polygon.

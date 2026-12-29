@@ -609,6 +609,18 @@ render_guard_set(uint32_t dots)
 }
 
 void
+render_clear_end_set(uint32_t row)
+{
+    /* No POSTED_CHECK: only the frame's end reads it, on this CPU, so a program
+     * can work the row out while the slave draws its posted meshes (#1140) */
+    render_t * const render = __state.render;
+
+    _display_check();
+
+    render->clear_end = (uint16_t)min(row, (uint32_t)render->display.height);
+}
+
+void
 render_near_level_set(uint32_t level)
 {
     POSTED_CHECK();
@@ -1313,9 +1325,19 @@ _render_end(bool send_only)
     }
 
     /* Where the erase reaches every row the clear polygon has none to paint
-     * (#111), so it is skipped as RENDER_FLAGS_NO_CLEAR's is */
-    const bool clear =
-        (render->display.erased_rows < render->display.height);
+     * (#111), or the frame's own faces cover what is left (#1177), so it is
+     * skipped as RENDER_FLAGS_NO_CLEAR's is; the V blank erases all the same */
+    const bool clear = (render->display.erased_rows < render->clear_end);
+
+    if (clear) {
+        /* vdp1_sync_erase_cover_set's last two corners, the bottom ones, which
+         * it leaves at the screen's last row */
+        const int16_t last =
+            (int16_t)((int32_t)render->clear_end - 1 - render->clip_y);
+
+        subr_cmdt->cmd_yc = last;
+        subr_cmdt->cmd_yd = last;
+    }
 
     if (cmdt_count == 0) {
         vdp1_cmdt_link_type_set(subr_cmdt, clear
@@ -1527,6 +1549,9 @@ _display_set(void)
 
     render->clip_x = render->display.width / 2;
     render->clip_y = render->display.height / 2;
+
+    /* The rows are another screen's now (#1177) */
+    render->clear_end = render->display.height;
 }
 
 /* The program's limit in this display mode, on each axis: not under half the

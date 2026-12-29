@@ -356,6 +356,39 @@ extern void render_near_level_set(uint32_t level);
  */
 extern void render_guard_set(uint32_t dots);
 /**
+ * Sets the row the clear polygon ends at.
+ *
+ * The VDP1's erase in the V blank is sure to reach only the first rows of the screen (vdp1_sync_erase_rows_get()), and
+ * the rest is painted by a polygon in the erase's colour, the first thing each list draws. At 320x240 on NTSC it goes
+ * from row 105 to the bottom, 1.67 ms of the VDP1's time by the emulator's figures. A program whose own faces cover the
+ * lower part of the screen, as a floor or a track does, says here from which row on they do, and the polygon ends
+ * before it.
+ *
+ * - By default it is the display's height: the polygon goes to the bottom.
+ * - A row the erase already reaches leaves the polygon out. The V blank erases as always, which is what
+ *   RENDER_FLAGS_NO_CLEAR doesn't do.
+ * - What the program's faces leave open from this row down keeps what an earlier frame drew there: saying it right is the
+ *   program's part.
+ *
+ * It is read by render_end() and render_list_send(), so it is the frame's they end, and it holds for the ones after it
+ * until it is set again. Of two lists (render_two_lists_set()) the one being drawn keeps its own. It may be called
+ * between render_meshes_post() and render_meshes_wait(). A change of display mode puts it back to the height, and after
+ * one it works the projection out again, with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param row The first row the program covers, from 0 at the top, in the display mode's rows, both fields' in
+ * double-density interlace. More than the display's height is taken as that.
+ *
+ * ### Example
+ * @code{.c}
+ * extern const mesh_t floor_mesh; // the program's own: over the screen from row 120 down
+ * extern fix16_mat43_t world_matrix;
+ * render_mesh_xform(&floor_mesh, &world_matrix);
+ * render_clear_end_set(120);
+ * render_end();
+ * @endcode
+ */
+extern void render_clear_end_set(uint32_t row);
+/**
  * Sets the far plane: the view distance doubled level times. Call it after render_perspective_set.
  *
  * After a change of display mode it works the projection out again, with the DIVU:

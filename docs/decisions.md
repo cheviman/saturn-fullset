@@ -18455,3 +18455,17 @@ A Gouraud table adds the same to any colour, so the depth cue can't be a fog tha
 - **The link needs `-B` as well as `-L`** for the folder: with `-L` alone gcc took `libjanus.a` from the stage's `-B`
   folder (measured 29-12-2026, GCC 14.3, a program linked against the installed Janus of round n32). The same link showed
   `-D__ASSERT_QUIET` with `assert_quiet.sx` leaving the program's assert text out.
+
+### The clear polygon ends where the program's faces start (#1177, 29-12-2026)
+
+- **`render_clear_end_set(row)`**, the display's height by default. The polygon over the rows the V blank's erase isn't
+  sure to reach goes to the screen's bottom, 320x135 dots at 320x240 on NTSC: about 47,700 VDP1 cycles by the
+  emulator's figures, of the 15 ms a list has at 60 pictures a second, under faces that cover it.
+- **Not `RENDER_FLAGS_NO_CLEAR`**: it also takes the V blank's erase out, and the rows above keep the last frame.
+- **The program says it and libmic3d doesn't work it out**: to know that a frame's faces leave nothing open takes every
+  face's sides on some row, in a library that sorts by depth and never looks at that. A program knows its floor.
+- **Read at the frame's end**, into the command that already goes with the call of the list, so with two lists (#1142)
+  the one being drawn keeps its own row. Only the polygon's two bottom corners are written, over
+  `vdp1_sync_erase_cover_set`'s: libjanus needs no second form of it.
+- **It may be called while the slave has the posted meshes** (#1140): the slave never reads it.
+- `//?` Written and not built yet: `sdk/tests/mic3d_clear` is the check.

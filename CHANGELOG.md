@@ -106,6 +106,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **libmic3d: a program whose faces cover the lower part of the screen says from which row** (`render_clear_end_set()`,
+  #1177), and the polygon over the rows that the V blank's erase doesn't reach ends there. With no call every list is as
+  it was. `sdk/tests/mic3d_clear` checks it.
 - **libmic3d: two places in VDP1 VRAM for the frame's list** (`render_two_lists_set()`, #1142). `render_end()` sends the
   list while the VDP1 draws the one before, and the drawing then starts at the change of buffers with no list to copy:
   with 1,006 commands and 16 lit faces, on the emulator, at line 2 of the field where with one place it starts after the

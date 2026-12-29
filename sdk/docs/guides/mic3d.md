@@ -179,4 +179,6 @@ touch the `vectors`.
   `render_guard_set(255)` cuts them near the screen, and `render_guard_set(RENDER_GUARD_SCREEN)` at the screen's own
   sides: the VDP1 draws less, the CPU works a little more, and the texture of a cut face slides. It holds from the next
   mesh on.
+- Each list starts by painting the rows that the V blank's erase doesn't reach. If your faces cover the lower part of the
+  screen, `render_clear_end_set(row)` ends that polygon at the row where they start, and the VDP1 has that time back.
 - `render_cull_set` leaves out whole meshes that can't be seen, and `render_mesh_stats_get` says how many it left out.
