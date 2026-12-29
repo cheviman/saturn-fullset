@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.6.0: the program's own command tables at a depth, copied or called, #1180);
+ *    Modified:     29-12-2026 (0.7.0: a called run of several arrays, and in parts at depths of their own, #1181);
+ *                  29-12-2026 (0.6.0: the program's own command tables at a depth, copied or called, #1180);
  *                  29-12-2026 (0.5.0: draw_list_deinit() gives the list back, #1153);
  *                  29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
  *                  28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
@@ -632,6 +633,14 @@ bool draw_list_kept_add(draw_list_kept_t *kept, uint16_t depth);
 ///   waits for a transfer still going, none here): the same frame's list took 17,624.
 /// With asserts each table's words are read and checked: 125,768 and 154,048 copied, 27,688 and 47,168 called.
 /// The VDP1 draws the same either way, and fetches four tables more for a run.
+///
+/// A run of several arrays or in parts (#1181), //? on chevoz too (tests/draw_list_run_arrays), in SH-2 cycles,
+/// without asserts and with them, the transfer of an earlier array still going:
+/// - one put of 261 tables, 1,096 and 8,880; the same tables as a put and two appends, 4,424 and 10,720: some 1,700
+///   an array more, the wait for the transfer before and the tables that go around the run;
+/// - a scene's two arrays, 640 tables, as one chain: 4,384 and 36,360;
+/// - 261 tables cut in two parts: 4,168 and 13,288; two models in a run of two parts, four arrays: 8,720 and 20,240;
+/// - each part is one table of the list and three more of the run's, which the VDP1 fetches.
 
 /// Copies count of the program's command tables into the window open now at depth, in their order: tables
 /// cmdts[0] to cmdts[count - 1], cmdts[0] drawn first. They are copied by the call, so the array is the program's
@@ -675,10 +684,18 @@ bool draw_list_cmdts_add(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t dept
 bool draw_list_cmdts_linked_add(const vdp1_cmdt_t *cmdts, uint32_t place, uint16_t first, uint16_t count,
     uint16_t depth);
 
-/// The bytes of VDP1 VRAM a called run of capacity tables takes in places places (1 or 2): each place holds the
-/// run's tables, the one that the call goes to, the one that sets the local coordinates again and the one that goes
-/// back to the list, 32 bytes each (ST-013-R3 §6).
-#define DRAW_LIST_RUN_SIZE(capacity, places)	((uint32_t)(places) * ((uint32_t)(capacity) + 3U) * sizeof(vdp1_cmdt_t))
+/// The most parts a called run has: draw_list_run_t keeps a few words for each.
+#define DRAW_LIST_RUN_PARTS_MAX		4
+
+/// The bytes of VDP1 VRAM a called run of capacity tables in parts parts (1 to DRAW_LIST_RUN_PARTS_MAX) takes in
+/// places places (1 or 2): each place holds the run's tables, which its parts share, and three more for each part
+/// (the one that its call goes to, the one that sets the local coordinates again and the one that goes back to the
+/// list), 32 bytes each (ST-013-R3 §6).
+#define DRAW_LIST_RUN_PARTS_SIZE(capacity, places, parts)							\
+	((uint32_t)(places) * ((uint32_t)(capacity) + (3U * (uint32_t)(parts))) * sizeof(vdp1_cmdt_t))
+
+/// DRAW_LIST_RUN_PARTS_SIZE of a run of one part.
+#define DRAW_LIST_RUN_SIZE(capacity, places)	DRAW_LIST_RUN_PARTS_SIZE(capacity, places, 1)
 
 /// A called run (#1180): the program's command tables, sent to VDP1 VRAM of the program's own by the SCU's DMA and
 /// drawn by one table of the list, a skip call, at a depth (ST-013-R3 §6.1, p. 72, and §6.2, p. 78), as a kept run
@@ -690,6 +707,46 @@ bool draw_list_cmdts_linked_add(const vdp1_cmdt_t *cmdts, uint32_t place, uint16
 /// run was added and not sent stops the program at draw_list_submit. Sending 0 tables draws nothing. The order of
 /// the two is free, one call each a frame; a second add of the run in the same list draws it again, in a window with
 /// the same local coordinates.
+///
+/// ### Several arrays
+/// A run's tables may come from more than one array (#1181), as long as all of them together are no more than it
+/// holds. draw_list_run_put is the run's tables; draw_list_run_append sends another array after what the run has in
+/// this list, each when it is ready, until draw_list_submit(). An array linked by CMDLINK goes first
+/// (draw_list_run_linked_put), and the arrays of one chain, as a scene of the two SH-2s leaves them
+/// (bones_scene_link, mic3d/bones.h), go together with draw_list_run_chain_put:
+///
+///     static draw_list_run_t scene_run;   // draw_list_run_init(&scene_run, vram, 1200, 2), once
+///
+///     draw_list_begin(NULL);
+///     draw_list_sprite_add(&mountains, 30);
+///     draw_list_run_add(&scene_run, 20);
+///     draw_list_sprite_add(&counter, 10);
+///     // ... both SH-2s make the scene in slaves and masters ...
+///     const uint32_t place = draw_list_run_place_get(&scene_run);
+///
+///     bones_scene_link(&scene, place, 1200, counts);
+///     draw_list_run_chain_put(&scene_run, (vdp1_cmdt_t *[]){ slaves, masters }, counts, BONES_SCENE_WORKERS);
+///     draw_list_submit();
+///
+/// ### Parts
+/// A run made by draw_list_run_parts_init is cut in parts (#1181), each added at a depth of its own, in its own
+/// window if the program likes (draw_list_run_part_add), before or after the tables are sent: what goes between two
+/// parts goes through what the run holds, as the model bones_model_build leaves with its behind count. The parts are
+/// sent in their order, every array of part 0, then every array of part 1, and so on (draw_list_run_part_append; an
+/// earlier part can't be sent after a later one). A part with no tables draws nothing. draw_list_run_cut_put is one
+/// array cut in parts 0 and 1:
+///
+///     static draw_list_run_t model_run;   // draw_list_run_parts_init(&model_run, vram, 442, 2, 2), once
+///
+///     draw_list_begin(NULL);
+///     draw_list_run_part_add(&model_run, 0, 30);
+///     draw_list_sprite_add(&ring, 20);    // through the model
+///     draw_list_run_part_add(&model_run, 1, 10);
+///     const uint32_t count = bones_model_build(&room, cmdts, &camera, &pose, &behind);
+///     draw_list_run_cut_put(&model_run, cmdts, count, behind);
+///     draw_list_submit();
+///
+/// A run of one part is the run of draw_list_run_init. The linked forms take a run of one part.
 ///
 /// ### Two places
 /// The VDP1 reads the run's tables while it draws them, so with two places (DRAW_LIST_RUN_SIZE(capacity, 2)) each
@@ -710,16 +767,24 @@ typedef struct draw_list_run {
 	uint32_t put_serial;
 	/// The list being made when it was last added.
 	uint32_t add_opened;
-	/// The local coordinates of the window of its last add.
-	int16_vec2_t local;
+	/// The list being made when each part was last added.
+	uint32_t part_opened[DRAW_LIST_RUN_PARTS_MAX];
+	/// The local coordinates of the window of each part's last add.
+	int16_vec2_t local[DRAW_LIST_RUN_PARTS_MAX];
+	/// Where each part's tables start in a place, and how many it has.
+	uint16_t part_first[DRAW_LIST_RUN_PARTS_MAX];
+	uint16_t part_count[DRAW_LIST_RUN_PARTS_MAX];
 	/// The most tables it holds.
 	uint16_t capacity;
-	/// The tables of the last put.
+	/// The tables sent for this list.
 	uint16_t count;
 	/// 1 or 2.
 	uint8_t places;
 	/// The place being filled.
 	uint8_t place;
+	/// Its parts, and the one being filled.
+	uint8_t parts;
+	uint8_t part;
 } draw_list_run_t;
 
 /// Makes a called run in the program's VDP1 VRAM, with nothing in it.
@@ -812,6 +877,134 @@ bool draw_list_run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t 
 /// @endcode
 bool draw_list_run_linked_put(draw_list_run_t *run, vdp1_cmdt_t *cmdts, uint16_t count, uint16_t first,
     uint16_t last);
+
+/// Sends another array after what the run has in this list, in order (#1181): its cmdts[0] is drawn after the last
+/// table sent before. With nothing sent yet it is the run's first. It may follow draw_list_run_put,
+/// draw_list_run_linked_put or draw_list_run_chain_put; in a run of parts it goes to the part being filled. The array
+/// is the DMA's until vdp1_sync_put_wait() returns, as draw_list_run_put's is, and the call waits for the transfer of
+/// the array before it.
+///
+/// @param run The run.
+/// @param cmdts The tables, in high work RAM; NULL only with a count of 0.
+/// @param count How many.
+/// @return true when they were sent; false, the run keeping what it had, in DRAW_LIST_MODE_REFUSE, when they are more
+/// 	        than the room the run has left.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t models;
+/// extern vdp1_cmdt_t first[200], second[200]; // the program's own
+/// extern uint16_t first_count, second_count;
+/// draw_list_run_put(&models, first, first_count);
+/// draw_list_run_append(&models, second, second_count);
+/// @endcode
+bool draw_list_run_append(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count);
+
+/// Sends the arrays of one chain, linked by CMDLINK, one after the other (#1181): the chain starts at element 0 of
+/// cmdts[0], and its last table's link is the table after the last array, with the arrays made for
+/// draw_list_run_place_get(run), as bones_scene_link() leaves a scene's two. Every table's jump mode is assign or skip
+/// assign, and each links to a table of the arrays or to the one after them. A run of one part. The arrays are the
+/// DMA's as draw_list_run_put's.
+///
+/// @param run The run.
+/// @param cmdts The arrays, each in high work RAM, in the order they go to VDP1 VRAM.
+/// @param counts How many tables of each are sent; one of 0 is passed over.
+/// @param arrays How many arrays.
+/// @return true when they were sent; false, the run drawing nothing, in DRAW_LIST_MODE_REFUSE, when they are more than
+/// 	        the run holds.
+///
+/// ### Example
+/// @code{.c}
+/// #include <mic3d/bones.h>
+/// extern draw_list_run_t scene_run;
+/// extern bones_scene_t scene;
+/// extern vdp1_cmdt_t slaves[600], masters[600]; // bones_scene_begin's
+/// uint32_t counts[BONES_SCENE_WORKERS];
+/// bones_scene_link(&scene, draw_list_run_place_get(&scene_run), 1200, counts);
+/// draw_list_run_chain_put(&scene_run, (vdp1_cmdt_t *[]){ slaves, masters }, counts, BONES_SCENE_WORKERS);
+/// @endcode
+bool draw_list_run_chain_put(draw_list_run_t *run, vdp1_cmdt_t * const *cmdts, const uint32_t *counts,
+    uint32_t arrays);
+
+/// draw_list_run_init for a run cut in parts (#1181); see "Parts" above.
+///
+/// @param run The run.
+/// @param vram The VDP1 VRAM address of DRAW_LIST_RUN_PARTS_SIZE(capacity, places, parts) bytes, as
+/// 	       draw_list_run_init's.
+/// @param capacity The most tables it holds, all its parts together.
+/// @param places As draw_list_run_init's.
+/// @param parts 1 to DRAW_LIST_RUN_PARTS_MAX.
+///
+/// ### Example
+/// @code{.c}
+/// #include <sprite_vram.h>
+///
+/// static draw_list_run_t model;
+/// sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT); // once, before the first alloc
+/// void *vram = sprite_vram_alloc(SPRITE_VRAM_CHAR, DRAW_LIST_RUN_PARTS_SIZE(442, 2, 2), NULL);
+/// draw_list_run_parts_init(&model, (vdp1_vram_t)vram, 442, 2, 2);
+/// @endcode
+void draw_list_run_parts_init(draw_list_run_t *run, vdp1_vram_t vram, uint16_t capacity, uint8_t places,
+    uint8_t parts);
+
+/// As draw_list_run_add, for one part of the run: draw_list_run_add is part 0's.
+///
+/// @param run The run.
+/// @param part The part, under the run's parts.
+/// @param depth As draw_list_run_add's.
+/// @return As draw_list_run_add's.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t model;
+/// draw_list_begin(NULL);
+/// draw_list_run_part_add(&model, 0, 30); // the far side
+/// draw_list_run_part_add(&model, 1, 10); // the near side
+/// @endcode
+bool draw_list_run_part_add(draw_list_run_t *run, uint8_t part, uint16_t depth);
+
+/// As draw_list_run_append, to one part of the run: the one being filled or a later one.
+///
+/// @param run The run.
+/// @param part The part, under the run's parts and not under the one of the send before.
+/// @param cmdts As draw_list_run_append's.
+/// @param count How many.
+/// @return As draw_list_run_append's.
+///
+/// ### Example
+/// @code{.c}
+/// extern draw_list_run_t models; // of 2 parts
+/// extern vdp1_cmdt_t a[200], b[200]; // two models, as bones_model_build leaves them
+/// extern uint32_t a_count, a_behind, b_count, b_behind;
+/// draw_list_run_part_append(&models, 0, a, a_behind);
+/// draw_list_run_part_append(&models, 0, b, b_behind);
+/// draw_list_run_part_append(&models, 1, &a[a_behind], a_count - a_behind);
+/// draw_list_run_part_append(&models, 1, &b[b_behind], b_count - b_behind);
+/// @endcode
+bool draw_list_run_part_append(draw_list_run_t *run, uint8_t part, const vdp1_cmdt_t *cmdts, uint16_t count);
+
+/// Sends one array cut in two (#1181), replacing what the run had: cmdts[0] to cmdts[cut - 1] are part 0 and the rest
+/// part 1.
+///
+/// @param run The run, of 2 parts or more.
+/// @param cmdts As draw_list_run_put's.
+/// @param count How many in the whole array.
+/// @param cut How many of them are part 0's, up to count.
+/// @return As draw_list_run_put's.
+///
+/// ### Example
+/// @code{.c}
+/// #include <mic3d/bones.h>
+/// extern draw_list_run_t model; // of 2 parts
+/// extern const bones_room_t room;
+/// extern const bones_camera_t camera;
+/// extern const bones_pose_t pose;
+/// extern vdp1_cmdt_t cmdts[442];
+/// uint32_t behind;
+/// const uint32_t count = bones_model_build(&room, cmdts, &camera, &pose, &behind);
+/// draw_list_run_cut_put(&model, cmdts, count, behind);
+/// @endcode
+bool draw_list_run_cut_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t cut);
 
 /// Tables in the list now, the preamble and the windows' tables included.
 ///

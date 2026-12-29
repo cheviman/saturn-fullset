@@ -23,6 +23,12 @@ project by itself, and only lists the other entries of Changed and Removed.
   `draw_list_run_init()`, `draw_list_run_add()`, `draw_list_run_put()`, `draw_list_run_linked_put()`,
   `draw_list_run_place_get()`), which may be sent after the list is closed, until its submit. On the emulator, two
   models of 440 polygons take that frame's list 17,624 SH-2 cycles called and 261,544 copied.
+- **liblayer2d: a called run of several arrays, and in parts at depths of their own** (#1181): another array after what
+  the run has (`draw_list_run_append()`), the arrays of one chain as `bones_scene_link()` leaves a scene's two
+  (`draw_list_run_chain_put()`), and a run cut in parts, each at its own depth, for what goes through a model
+  (`draw_list_run_parts_init()`, `draw_list_run_part_add()`, `draw_list_run_part_append()`,
+  `draw_list_run_cut_put()`, `DRAW_LIST_RUN_PARTS_SIZE()`, `DRAW_LIST_RUN_PARTS_MAX`). A run of one part sends the
+  words it sent before.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update

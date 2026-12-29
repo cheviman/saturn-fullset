@@ -805,6 +805,17 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_cmdts/draw_list_cmdts.py build/sdk/tests/draw_list_cmdts --control
    ```
 
+   Called runs of several arrays and in parts (#1181), [`tests/draw_list_run_arrays`](tests/draw_list_run_arrays): a
+   `bones_scene_t` of the two SH-2s as one chain, an array appended in three, one model cut in two parts and two in one
+   run of parts, each with a polygon through them, against a disc that writes its whole list itself: the pictures must
+   be the same, and it prints what each way of sending costs. The control draws the polygon that goes through the first
+   model over it, and must fail on the picture:
+
+   ```
+   py sdk/tests/draw_list_run_arrays/draw_list_run_arrays.py build/sdk/tests/draw_list_run_arrays
+   py sdk/tests/draw_list_run_arrays/draw_list_run_arrays.py build/sdk/tests/draw_list_run_arrays --control
+   ```
+
    The screens a program writes (#1146, `layer2d/page_plane.h`), [`tests/page_planes`](tests/page_planes): NBG0 and NBG1 over
    the same characters, in two copies, with line and column tables. A frame that rewrites a whole copy, one that changes a
    few cells, columns on and off, a changed map, and line tables whose fields change

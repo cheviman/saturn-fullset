@@ -55,6 +55,52 @@ With asserts, a table that would leave the list (the end, a jump, a call) or set
 coordinate set in the tables holds only among them. An array linked by CMDLINK, as `bones_model_linked_build` leaves
 one, goes with `draw_list_run_linked_put` or `draw_list_cmdts_linked_add`.
 
+A run takes more than one array, up to the tables it holds: `draw_list_run_append` sends another after what it has,
+and `draw_list_run_chain_put` the two that `bones_scene_link` linked, so a scene made by both SH-2s goes at a depth:
+
+```c
+#include <draw_list.h>
+#include <mic3d/bones.h>
+
+static draw_list_run_t scene_run; // draw_list_run_init() once
+
+void
+frame_scene(bones_scene_t *scene, vdp1_cmdt_t *const cmdts[BONES_SCENE_WORKERS])
+{
+	uint32_t counts[BONES_SCENE_WORKERS];
+
+	draw_list_begin(NULL);
+	draw_list_run_add(&scene_run, 20);
+	// ... the sprites, and both SH-2s make the scene ...
+	bones_scene_link(scene, draw_list_run_place_get(&scene_run), 1200, counts);
+	draw_list_run_chain_put(&scene_run, cmdts, counts, BONES_SCENE_WORKERS);
+	draw_list_submit();
+}
+```
+
+What a sprite goes through is a run cut in parts (`draw_list_run_parts_init`), each added at a depth of its own, such
+as a model and the `behind` count that `bones_model_build` gives:
+
+```c
+#include <draw_list.h>
+
+static draw_list_run_t model_run; // draw_list_run_parts_init(..., 2) once
+
+void
+frame_through(const draw_list_sprite_t *ring, const vdp1_cmdt_t *tables, uint16_t count, uint16_t behind)
+{
+	draw_list_begin(NULL);
+	draw_list_run_part_add(&model_run, 0, 30);
+	draw_list_sprite_add(ring, 20);
+	draw_list_run_part_add(&model_run, 1, 10);
+	draw_list_run_cut_put(&model_run, tables, count, behind);
+	draw_list_submit();
+}
+```
+
+Several models in one run of parts go part by part with `draw_list_run_part_append`: every array of part 0 first,
+then every array of part 1.
+
 A second screen in the same frame, a radar or the other player's half, is a window: `draw_list_window_open` starts
 one, with its own clip and origin, and it is drawn over the ones before.
 

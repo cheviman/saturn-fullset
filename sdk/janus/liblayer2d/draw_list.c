@@ -5,10 +5,11 @@
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144). The program's own command
- *                  tables, copied or called (#1180).
- *    Version:      0.8.0
+ *                  tables, copied or called (#1180), a called run of several arrays and in parts (#1181).
+ *    Version:      0.9.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.8.0: the program's own command tables at a depth, #1180),
+ *    Modified:     29-12-2026 (0.9.0: a called run of several arrays and in parts, #1181),
+ *                  29-12-2026 (0.8.0: the program's own command tables at a depth, #1180),
  *                  29-12-2026 (0.7.0: draw_list_deinit(), #1153),
  *                  29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
  *                  heap's draw_list_init() in draw_list_alloc.c, #1152),
@@ -1795,16 +1796,15 @@ draw_list_cmdts_linked_add(const vdp1_cmdt_t *cmdts, uint32_t place, uint16_t fi
 	return _cmdts_add(cmdts, true, place, first, count, depth);
 }
 
-// A called run's place, table by table (draw_list.h): the table the call goes to, the run's tables, the window's
-// local coordinates and the return.
-#define _RUN_HEAD		0U
-#define _RUN_FIRST		1U
-
-// The table number of a run's table at index of a place.
+// A called run's place, table by table (draw_list.h): one table a part that its call goes to, then for each part its
+// tables, the window's local coordinates and the return. The parts follow each other, so where each starts is known
+// only once the ones before it were sent; the tables the calls go to are fixed from the init.
+//
+// The number of a table of a run at index of a place.
 static inline uint32_t
 _run_number(const draw_list_run_t *run, uint32_t place, uint32_t index)
 {
-	const uint32_t address = run->vram + (place * DRAW_LIST_RUN_SIZE(run->capacity, 1)) +
+	const uint32_t address = run->vram + (place * DRAW_LIST_RUN_PARTS_SIZE(run->capacity, 1, run->parts)) +
 	    (index * sizeof(vdp1_cmdt_t));
 
 	return (address - VDP1_VRAM(0)) / sizeof(vdp1_cmdt_t);
@@ -1826,6 +1826,28 @@ _run_table_write(const draw_list_run_t *run, uint32_t index, uint16_t ctrl, uint
 	_table_copy((vdp1_cmdt_t *)(VDP1_VRAM(0) + (_run_number(run, run->place, index) * sizeof(vdp1_cmdt_t))), &cmdt);
 }
 
+// The run of this list with no tables: part 0 is being filled. A run of several parts has every part's call go straight
+// back, as a part that nothing is sent to draws nothing; with one part the send writes that table.
+static void
+_run_empty(draw_list_run_t *run)
+{
+	run->count = 0;
+	run->part = 0;
+
+	for (uint32_t part = 0; part < run->parts; part++) {
+		run->part_first[part] = 0;
+		run->part_count[part] = 0;
+	}
+
+	run->part_first[0] = run->parts;
+
+	if (run->parts > 1) {
+		for (uint32_t part = 0; part < run->parts; part++) {
+			_run_table_write(run, part, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local[part]);
+		}
+	}
+}
+
 // The place of this list: chosen at its first use, the one the last sent list didn't name.
 static void
 _run_turn(draw_list_run_t *run)
@@ -1841,46 +1863,56 @@ _run_turn(draw_list_run_t *run)
 	}
 
 	run->serial = _serial;
-	run->count = 0;
+	_run_empty(run);
 }
 
-// The window's local coordinates, after the run's tables.
+// The window's local coordinates, after a part's tables.
 static void
-_run_local_write(const draw_list_run_t *run)
+_run_local_write(const draw_list_run_t *run, uint32_t part)
 {
-	_run_table_write(run, _RUN_FIRST + run->count, VDP1_CMDT_LOCAL_COORD, 0, run->local);
+	_run_table_write(run, (uint32_t)run->part_first[part] + run->part_count[part], VDP1_CMDT_LOCAL_COORD, 0,
+	    run->local[part]);
 }
 
 void
-draw_list_run_init(draw_list_run_t *run, vdp1_vram_t vram, uint16_t capacity, uint8_t places)
+draw_list_run_parts_init(draw_list_run_t *run, vdp1_vram_t vram, uint16_t capacity, uint8_t places, uint8_t parts)
 {
 	assert(run != NULL);
 	assert(((places == 1) || (places == 2)) && "draw_list: a called run has 1 or 2 places");
+	assert((parts >= 1) && (parts <= DRAW_LIST_RUN_PARTS_MAX) && "draw_list: a called run has 1 to 4 parts");
 
 	// CMDLINK is the address / 8 with its low 2 bits 0 (ST-013-R3 §9): 20H-byte boundaries, and below 80000H (§5.4,
 	// p. 66).
 	const uint32_t offset = vram - VDP1_VRAM(0);
 
 	assert(((offset % sizeof(vdp1_cmdt_t)) == 0) && "draw_list: a called run is not on a 20H-byte boundary");
-	assert(((offset < 0x80000) && (DRAW_LIST_RUN_SIZE(capacity, places) <= (0x80000 - offset))) &&
+	assert(((offset < 0x80000) && (DRAW_LIST_RUN_PARTS_SIZE(capacity, places, parts) <= (0x80000 - offset))) &&
 	    "draw_list: a called run goes beyond 80000H");
+	// The indices of a place's tables are kept in 16 bits.
+	assert((((uint32_t)capacity + (3U * parts)) <= UINT16_MAX) && "draw_list: a called run of too many tables");
 
+	memset(run, 0, sizeof(*run));
 	run->vram = vram;
-	run->serial = 0;
-	run->put_serial = 0;
-	run->add_opened = 0;
-	run->local = (int16_vec2_t){ .x = 0, .y = 0 };
 	run->capacity = capacity;
-	run->count = 0;
 	run->places = places;
-	run->place = 0;
+	run->parts = parts;
+	run->part_first[0] = parts;
 
 	for (uint32_t place = 0; place < places; place++) {
 		run->place = (uint8_t)place;
-		_run_table_write(run, _RUN_HEAD, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local);
+
+		for (uint32_t part = 0; part < parts; part++) {
+			_run_table_write(run, part, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local[part]);
+		}
 	}
 
 	run->place = 0;
+}
+
+void
+draw_list_run_init(draw_list_run_t *run, vdp1_vram_t vram, uint16_t capacity, uint8_t places)
+{
+	draw_list_run_parts_init(run, vram, capacity, places, 1);
 }
 
 uint32_t
@@ -1888,13 +1920,15 @@ draw_list_run_place_get(draw_list_run_t *run)
 {
 	_run_turn(run);
 
-	return _run_number(run, run->place, _RUN_FIRST);
+	return _run_number(run, run->place, run->parts);
 }
 
 bool
-draw_list_run_add(draw_list_run_t *run, uint16_t depth)
+draw_list_run_part_add(draw_list_run_t *run, uint8_t part, uint16_t depth)
 {
 	_run_turn(run);
+
+	assert((part < run->parts) && "draw_list: a part the called run doesn't have");
 
 	if (_no_tables) {
 		_refused++;
@@ -1913,37 +1947,56 @@ draw_list_run_add(draw_list_run_t *run, uint16_t depth)
 
 	if (run->add_opened != _opened) {
 		run->add_opened = _opened;
-		run->local = local;
 
 		if (run->put_serial != _serial) {
 			_runs_owed++;
-		} else {
-			_run_local_write(run);
+		}
+	}
+
+	if (run->part_opened[part] != _opened) {
+		run->part_opened[part] = _opened;
+		run->local[part] = local;
+
+		// A part not reached yet gets its local coordinates when it is sent: where it starts isn't known.
+		if ((run->put_serial == _serial) && (part <= run->part)) {
+			_run_local_write(run, part);
 		}
 	} else {
-		assert(((run->local.x == local.x) && (run->local.y == local.y)) &&
+		assert(((run->local[part].x == local.x) && (run->local[part].y == local.y)) &&
 		    "draw_list: a called run added to two windows of different local coordinates");
 	}
 
 	const uint32_t count = _list.count;
 	_pair_t * const table = (_pair_t *)&_list.tables[count];
 
-	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_LINK_TYPE_SKIP_CALL) | (_run_number(run, run->place, _RUN_HEAD) << 2);
+	table[_PAIR_CTRL_LINK] = _HIGH(VDP1_CMDT_LINK_TYPE_SKIP_CALL) | (_run_number(run, run->place, part) << 2);
 
 	for (uint32_t pair = _PAIR_CTRL_LINK + 1; pair <= _PAIR_GRDA; pair++) {
 		table[pair] = 0;
 	}
 
-	_table_commit(count, depth); // the run's call
+	_table_commit(count, depth); // the part's call
 
 	return true;
 }
 
-// The tables of a put, and what goes around them. first: the element drawn first, linked alone.
-static bool
-_run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint32_t count, bool linked, uint32_t first)
+bool
+draw_list_run_add(draw_list_run_t *run, uint16_t depth)
 {
-	_run_turn(run);
+	return draw_list_run_part_add(run, 0, depth);
+}
+
+// count tables more at the end of part, which is the one being filled or a later one, and what goes around them. first:
+// the element drawn first of an array linked alone, which is the part's first tables.
+static bool
+_run_send(draw_list_run_t *run, uint32_t part, const vdp1_cmdt_t *cmdts, uint32_t count, bool linked, uint32_t first)
+{
+	assert((part < run->parts) && "draw_list: a part the called run doesn't have");
+	assert((part >= run->part) && "draw_list: a called run's parts are sent in their order");
+
+	if ((part >= run->parts) || (part < run->part)) {
+		return false;
+	}
 
 	if ((run->add_opened == _opened) && (run->put_serial != _serial)) {
 		_runs_owed--;
@@ -1951,44 +2004,59 @@ _run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint32_t count, bool li
 
 	run->put_serial = _serial;
 
+	// The parts passed over have no tables; each takes the two after them all the same.
+	while (run->part < part) {
+		run->part_first[run->part + 1] = run->part_first[run->part] + run->part_count[run->part] + 2;
+		run->part++;
+	}
+
 	bool fits = true;
 
-	if (count > run->capacity) {
+	if (count > (uint32_t)(run->capacity - run->count)) {
 		assert((_mode == DRAW_LIST_MODE_REFUSE) && "draw_list: more tables than the called run holds");
 		_refused++;
 		fits = false;
 		count = 0;
 	}
 
-	run->count = (uint16_t)count;
+	const uint32_t at = (uint32_t)run->part_first[part] + run->part_count[part];
+	const bool starts = (run->part_count[part] == 0);
+
+	run->part_count[part] += (uint16_t)count;
+	run->count += (uint16_t)count;
 
 	if (count != 0) {
 		assert((cmdts != NULL) && (((uintptr_t)cmdts % DRAW_LIST_MEMORY_ALIGN) == 0));
 		assert((((uintptr_t)cmdts & _PHYSICAL_MB_MASK) != (LWRAM(0) & _PHYSICAL_MB_MASK)) &&
 		    "draw_list: a called run's tables are in low work RAM");
 
-		vdp1_sync_cmdt_unread_put(cmdts, (uint16_t)count, (uint16_t)_run_number(run, run->place, _RUN_FIRST));
+		vdp1_sync_cmdt_unread_put(cmdts, (uint16_t)count, (uint16_t)_run_number(run, run->place, at));
 	}
 
-	if (run->add_opened == _opened) {
-		_run_local_write(run);
+	if (run->part_opened[part] == _opened) {
+		_run_local_write(run, part);
 	}
 
-	if (count == 0) {
-		_run_table_write(run, _RUN_HEAD, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local);
-	} else {
-		_run_table_write(run, _RUN_HEAD,
-		    linked ? VDP1_CMDT_LINK_TYPE_SKIP_ASSIGN : VDP1_CMDT_LINK_TYPE_SKIP_NEXT,
-		    linked ? (uint16_t)(_run_number(run, run->place, _RUN_FIRST + first) << 2) : 0, run->local);
+	// The part's call goes to its tables once it has some: the next table with one part and the array in order, or the
+	// one CMDLINK names.
+	if (run->part_count[part] == 0) {
+		_run_table_write(run, part, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local[part]);
+	} else if (starts) {
+		const bool next = !linked && (run->parts == 1);
+
+		_run_table_write(run, part, next ? VDP1_CMDT_LINK_TYPE_SKIP_NEXT : VDP1_CMDT_LINK_TYPE_SKIP_ASSIGN,
+		    next ? 0 : (uint16_t)(_run_number(run, run->place, at + first) << 2), run->local[part]);
 	}
 
-	_run_table_write(run, _RUN_FIRST + run->count + 1, VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local);
+	_run_table_write(run, (uint32_t)run->part_first[part] + run->part_count[part] + 1,
+	    VDP1_CMDT_LINK_TYPE_SKIP_RETURN, 0, run->local[part]);
 
 	return fits;
 }
 
-bool
-draw_list_run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count)
+// The rules of an array in order.
+static inline void
+_run_order_check(const draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint32_t count)
 {
 #ifndef NDEBUG
 	for (uint32_t i = 0; (i < count) && (count <= run->capacity); i++) {
@@ -1996,13 +2064,66 @@ draw_list_run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count
 	}
 #endif /* !NDEBUG */
 
-	return _run_put(run, cmdts, count, false, 0);
+	(void)run;
+	(void)cmdts;
+	(void)count;
+}
+
+bool
+draw_list_run_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count)
+{
+	_run_order_check(run, cmdts, count);
+	_run_turn(run);
+	_run_empty(run);
+
+	return _run_send(run, 0, cmdts, count, false, 0);
+}
+
+bool
+draw_list_run_part_append(draw_list_run_t *run, uint8_t part, const vdp1_cmdt_t *cmdts, uint16_t count)
+{
+	_run_order_check(run, cmdts, count);
+	_run_turn(run);
+
+	return _run_send(run, part, cmdts, count, false, 0);
+}
+
+bool
+draw_list_run_append(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count)
+{
+	_run_turn(run);
+
+	return draw_list_run_part_append(run, run->part, cmdts, count);
+}
+
+bool
+draw_list_run_cut_put(draw_list_run_t *run, const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t cut)
+{
+	assert((run->parts >= 2) && "draw_list: a run of one part can't be cut");
+	assert((cut <= count) && "draw_list: a called run cut past its tables");
+
+	_run_order_check(run, cmdts, count);
+	_run_turn(run);
+	_run_empty(run);
+
+	// Both parts or neither.
+	if (count > run->capacity) {
+		(void)_run_send(run, 0, cmdts, count, false, 0);
+
+		return false;
+	}
+
+	(void)_run_send(run, 0, cmdts, cut, false, 0);
+
+	return _run_send(run, 1, (cut < count) ? &cmdts[cut] : NULL, (uint32_t)count - cut, false, 0);
 }
 
 bool
 draw_list_run_linked_put(draw_list_run_t *run, vdp1_cmdt_t *cmdts, uint16_t count, uint16_t first, uint16_t last)
 {
 	_run_turn(run);
+	assert((run->parts == 1) && "draw_list: a linked array takes a run of one part");
+	_run_empty(run);
 
 	if ((count != 0) && (count <= run->capacity)) {
 		assert((first < count) && (last < count) && "draw_list: a table's link leaves the array");
@@ -2012,15 +2133,76 @@ draw_list_run_linked_put(draw_list_run_t *run, vdp1_cmdt_t *cmdts, uint16_t coun
 			_cmdt_rules(_cmdt_uncached(&cmdts[i])->cmd_ctrl, VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN);
 
 			if (i != last) {
-				(void)_link_element(&cmdts[i], _run_number(run, run->place, _RUN_FIRST), count);
+				(void)_link_element(&cmdts[i], _run_number(run, run->place, run->parts), count);
 			}
 		}
 #endif /* !NDEBUG */
 
-		// The last table goes to the window's local coordinates, after the run's tables. Written through the cache,
-		// which writes work RAM, where the DMA reads it.
-		cmdts[last].cmd_link = (uint16_t)(_run_number(run, run->place, _RUN_FIRST + count) << 2);
+		// The last table goes to what follows the run's tables: the window's local coordinates, or the next array
+		// appended. Written through the cache, which writes work RAM, where the DMA reads it.
+		cmdts[last].cmd_link = (uint16_t)(_run_number(run, run->place, (uint32_t)run->parts + count) << 2);
 	}
 
-	return _run_put(run, cmdts, count, true, first);
+	return _run_send(run, 0, cmdts, count, true, first);
+}
+
+#ifndef NDEBUG
+// A chain of several arrays: each table jumps to one of the chain or to the table after the last array, and one of them
+// does that last, which is how the VDP1 gets back.
+static void
+_run_chain_check(uint32_t place, const vdp1_cmdt_t * const *cmdts, const uint32_t *counts, uint32_t arrays,
+    uint32_t total)
+{
+	uint32_t ends = 0;
+
+	for (uint32_t array = 0; array < arrays; array++) {
+		for (uint32_t i = 0; i < counts[array]; i++) {
+			const vdp1_cmdt_t * const cmdt = _cmdt_uncached(&cmdts[array][i]);
+			const uint32_t to = (uint32_t)(cmdt->cmd_link >> 2) - place;
+
+			_cmdt_rules(cmdt->cmd_ctrl, VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN);
+			assert((to <= total) && "draw_list: a table's link leaves the array");
+
+			ends += (to == total) ? 1 : 0;
+		}
+	}
+
+	assert((ends == 1) && "draw_list: a chain ends at the table after its last array");
+	(void)ends;
+}
+#endif /* !NDEBUG */
+
+bool
+draw_list_run_chain_put(draw_list_run_t *run, vdp1_cmdt_t * const *cmdts, const uint32_t *counts, uint32_t arrays)
+{
+	assert((cmdts != NULL) && (counts != NULL));
+
+	_run_turn(run);
+	assert((run->parts == 1) && "draw_list: a linked array takes a run of one part");
+	_run_empty(run);
+
+	uint32_t total = 0;
+
+	for (uint32_t array = 0; array < arrays; array++) {
+		total += counts[array];
+	}
+
+	// The chain goes whole or not at all.
+	if ((total == 0) || (total > run->capacity)) {
+		return _run_send(run, 0, NULL, total, false, 0);
+	}
+
+#ifndef NDEBUG
+	_run_chain_check(_run_number(run, run->place, run->parts), (const vdp1_cmdt_t * const *)cmdts, counts, arrays,
+	    total);
+#endif /* !NDEBUG */
+
+	// The chain starts at the first array's element 0, the run's next table, so its arrays are sent as ones in order.
+	for (uint32_t array = 0; array < arrays; array++) {
+		if (counts[array] != 0) {
+			(void)_run_send(run, 0, cmdts[array], counts[array], false, 0);
+		}
+	}
+
+	return true;
 }
