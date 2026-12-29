@@ -18648,7 +18648,8 @@ word for word at no more cycles.
 
 - The order of a frame is in CMDLINK, which the VDP1 reads only in an assign mode (ST-013-R3, CMDCTRL's JP). An AND and an OR
   a face where an assert is a load, a compare and a branch; the skip of `LINK_TYPE_SKIP_ASSIGN` stays.
-- `//?` What it costs a frame, against the word as it came, goes here with its measurement (`tests/mic3d/dual.py`).
+- The master alone, A/B/B/A on the native, every hash the same: writing it costs +0.9% in `mic3d_dual`, -0.3% in
+  `mic3d_dual_cut` and -0.3% in `mic3d_dual_pieces`; an assert in its place, +0.7%, +0.2% and +1.3%. So it stays written.
 
 ### A sound in the place of another: the pool stops, waits and plays (#1175, 29-12-2026)
 
