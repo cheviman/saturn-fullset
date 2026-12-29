@@ -4,9 +4,10 @@
  *                  (__shade_cue_update), and each face's colour (__shade_face_color) and Gouraud table
  *                  (__shade_face_slot). The arithmetic is mic3d.h's, beside render_depth_cue_set; sdk/tests/mic3d/face_shade.py checks it. One light's
  *                  level and the depth's level by a shift (#580) are mic3d/shade_rules.h's, called here.
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      08-12-2026
- *    Modified:     28-12-2026 (0.6.0: a face's light matrix given, #1125)
+ *    Modified:     28-12-2026 (0.7.0: the depth cue from a table of colours, #1141)
+ *                  28-12-2026 (0.6.0: a face's light matrix given, #1125)
  *                  24-12-2026 (0.5.0: one light's level apart, with what it reads given, #1030)
  *                  24-12-2026 (0.4.0: the cue's sort lists worked out when they change, not every mesh, #698)
  *                  24-12-2026 (0.3.1: why a flat face's colour is a function apart, #625)
@@ -23,6 +24,7 @@
 
 #include "internal.h"
 #include "mic3d/shade_rules.h"
+#include "slave.h"
 
 // A Gouraud table is 8 bytes on an 8-byte boundary (VDP1 User's Manual ST-013-R3, §3.3, Figure 3.2), and none
 // may be past 80000H, the end of VRAM (§5.4 Command Tables, page 66).
@@ -45,6 +47,7 @@ render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count, fix16_t near, fix16_t
 	render->depth_cue_near = near;
 	render->depth_cue_far = far;
 	render->depth_cue_by_shift = false;
+	render->depth_cue_colors = NULL;
 
 	__shade_cue_update();
 }
@@ -52,6 +55,9 @@ render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count, fix16_t near, fix16_t
 // The levels by a shift (#580): mic3d.h's, beside render_depth_cue_shift_set. VDP1 VRAM holds 2^16 tables of 8
 // bytes (§5.4, page 66), so a levels_log2 past 16 can't be put there.
 #define DEPTH_CUE_LEVELS_LOG2_MAX	16
+// A fix16's bits of fraction, and the most levels a sort list the table's step holds in one (#1141): 2^14.
+#define FIX16_BITS			16
+#define CUE_STEP_LOG2_MAX		14
 
 //ok, 08-12-2026
 void
@@ -74,6 +80,47 @@ render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near, uint32_t range_lo
 	render->depth_cue_by_shift = true;
 	render->depth_cue_range_log2 = range_log2;
 	render->depth_cue_levels_log2 = levels_log2;
+	render->depth_cue_colors = NULL;
+
+	__shade_cue_update();
+}
+
+// The table of colours in place of the Gouraud tables (#1141): mic3d.h's, beside render_depth_cue_colors_set. The
+// level is the Gouraud cue's: the even spread's step, or the shift's as one (__shade_cue_update).
+void
+render_depth_cue_colors_set(const rgb1555_t *colors, uint32_t levels_count, fix16_t near, fix16_t far)
+{
+	assert(colors != NULL);
+	assert(levels_count != 0);
+	assert(near < far);
+
+	render_t * const render = __state.render;
+
+	render->depth_cue_count = levels_count;
+	render->depth_cue_near = near;
+	render->depth_cue_far = far;
+	render->depth_cue_by_shift = false;
+	render->depth_cue_colors = colors;
+
+	__shade_cue_update();
+}
+
+void
+render_depth_cue_colors_shift_set(const rgb1555_t *colors, fix16_t near, uint32_t range_log2, uint32_t levels_log2)
+{
+	assert(colors != NULL);
+	assert(levels_log2 <= DEPTH_CUE_LEVELS_LOG2_MAX);
+	assert(levels_log2 <= (range_log2 + CUE_STEP_LOG2_MAX));
+
+	render_t * const render = __state.render;
+
+	render->depth_cue_count = 1U << levels_log2;
+	render->depth_cue_near = near;
+	render->depth_cue_far = near;
+	render->depth_cue_by_shift = true;
+	render->depth_cue_range_log2 = range_log2;
+	render->depth_cue_levels_log2 = levels_log2;
+	render->depth_cue_colors = colors;
 
 	__shade_cue_update();
 }
@@ -95,8 +142,16 @@ __shade_cue_update(void)
 
 	render->depth_cue_key = near_key;
 
-	// The levels by a shift need no far list nor step (#580)
+	// The levels by a shift need no far list nor step (#580), but for the table of colours (#1141), whose faces take
+	// both forms by one step: (key - near) / 2^n floored is (key - near) * 2^(16 - n) / 2^16 floored, and with
+	// n below 0 the same times 2^-n. A key is a sort list, under 2^16, so with n past 16 every level is 0.
 	if (render->depth_cue_by_shift) {
+		if (render->depth_cue_colors != NULL) {
+			const int32_t n = (int32_t)render->depth_cue_range_log2 - (int32_t)render->depth_cue_levels_log2;
+
+			render->depth_cue_step = (n > FIX16_BITS) ? 0 : (1L << (FIX16_BITS - max(n, -CUE_STEP_LOG2_MAX)));
+		}
+
 		return;
 	}
 
@@ -158,4 +213,28 @@ __shade_face_slot(int32_t depth)
 	const int32_t kept = clamp(level, 0, (int32_t)render->depth_cue_count - 1);
 
 	return (render->depth_cue_slot + kept);
+}
+
+// What a mesh's faces take of the table of colours (#1141), for faces->cue_colors and the rest (slave.h).
+void
+__shade_faces_cue_fill(faces_t *faces)
+{
+	const render_t * const render = __state.render;
+
+	faces->cue_colors = render->depth_cue_colors;
+	faces->cue_levels = render->depth_cue_count;
+	faces->cue_key = render->depth_cue_key;
+	faces->cue_step = render->depth_cue_step;
+}
+
+// mic3d.h's depth cue from a table of colours (#1141): the CMDCOLR of an untextured face sorted at depth, the row's
+// entry of its level, or 0 for a face to leave out. Out of the faces' loop, as the others (#625), and reading
+// nothing but what it is given (#1030).
+uint32_t __noinline
+__shade_face_cue_color(const faces_t *faces, int32_t depth, uint32_t row)
+{
+	const int32_t level = fix16_mul(depth - faces->cue_key, faces->cue_step);
+	const uint32_t kept = clamp(level, 0, (int32_t)faces->cue_levels - 1);
+
+	return faces->cue_colors[(row * faces->cue_levels) + kept].raw;
 }

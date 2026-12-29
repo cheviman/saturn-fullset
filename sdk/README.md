@@ -1912,6 +1912,18 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists --control
    ```
 
+   The depth cue from a table of colours (#1141, `render_depth_cue_colors_set()` and its shift form, mic3d.h) gives each
+   untextured face its row's colour at its depth's level, with no Gouraud shading, for a fog with a colour of its own.
+   `mic3d_cue_colors` draws the same meshes on one CPU, split, by `render_meshes_xform()` and with a texture's pieces set;
+   the script checks each face's words against mic3d.h's arithmetic and that the lists are the same, `--control` runs a
+   copy of `shade.c` that gives every face the first row, which must fail, and `--costs` prints what a face costs:
+
+   ```
+   py sdk/tests/mic3d/cue_colors.py build/sdk
+   py sdk/tests/mic3d/cue_colors.py build/sdk --control
+   py sdk/tests/mic3d/cue_colors.py build/sdk --costs
+   ```
+
    libmic3d on both SH-2 (#115): `render_cpus_set(RENDER_CPUS_SPLIT)` splits each mesh's points (their
    transform and, lit, their colours) between the master, the first half, and the slave, the rest, while the
    faces stay on the master; the slave's half is a job of the job system (below), which it starts unless the

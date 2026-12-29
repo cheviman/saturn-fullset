@@ -27,7 +27,8 @@
 #               pads the slave's jobs. The points discs (#396) mark each point of a mesh with
 #               render_point_xform and render_points_xform, with both cameras and with dots that aren't square, and
 #               their control negates the marks' y. The face shade discs (#574) draw faces lit flat and depth
-#               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cull discs
+#               cued, and their two controls a copy of libmic3d's shade.c with one line changed. The cue colour discs
+#               (#1141) cue faces from a table of colours, the three ways. The cull discs
 #               (#870) draw meshes at random round the view with libmic3d's cull of a whole mesh and without it. The
 #               level discs (#705) take a model of three meshes away from the camera and back, and the hide discs
 #               (#702) put occluders and portals before meshes at random. The last ones draw what satasset does to a
@@ -35,9 +36,10 @@
 #               its frames (#1047); and
 #               the point discs (#958) light meshes with libmic3d's point lights. The runs discs (#1145) draw runs.h's
 #               runs of commands at one depth, and their control gives them in the other order.
-# Version:      0.30.0
+# Version:      0.31.0
 # Created:      21-11-2026
-# Modified:     29-12-2026 (0.30.0: mic3d_runs, runs of the program's commands at one depth, #1145),
+# Modified:     28-12-2026 (0.31.0: mic3d_cue_colors, the depth cue from a table of colours, #1141),
+#               29-12-2026 (0.30.0: mic3d_runs, runs of the program's commands at one depth, #1145),
 #               26-12-2026 (0.29.0: mic3d_frames, a model animated by its points, #1047),
 #               24-12-2026 (0.28.0: the point lights, #958),
 #               24-12-2026 (0.27.0: a portal's faces, mic3d_portal, #1016),
@@ -506,6 +508,48 @@ foreach(_control IN ITEMS unturned unclamped unsided unkept)
 	# shade.c's own headers, libmic3d's internal ones
 	target_include_directories(mic3d_face_shade_${_control} PRIVATE "${_shade_dir}")
 endforeach()
+
+# libmic3d's depth cue from a table of colours (#1141): cue_colors.c draws cue_colors.h's scene on one CPU, split and by
+# render_meshes_xform, and cue_colors.py checks each face's words and that the three lists are the same. Its control
+# links the program with a copy of libmic3d's shade.c that gives every face the first row, and must fail.
+set(_ways "" _split _batch)
+set(_way 0)
+foreach(_name IN LISTS _ways)
+	saturn_add_disc(mic3d_cue_colors${_name}
+		SOURCES cue_colors.c
+		LIBRARIES mic3d
+		IP_TITLE "SATURN-FULLSET MIC3D FOG"
+	)
+	target_compile_definitions(mic3d_cue_colors${_name} PRIVATE CUE_WAY=${_way})
+	math(EXPR _way "${_way} + 1")
+endforeach()
+# With a texture's pieces set, split: the faces' loop apart for the table (render.c's _faces_cue_mixed).
+saturn_add_disc(mic3d_cue_colors_pieces
+	SOURCES cue_colors.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D FOG"
+)
+target_compile_definitions(mic3d_cue_colors_pieces PRIVATE CUE_WAY=1 CUE_PIECES=1)
+# What a face costs with each (cue_colors.py --costs): the same program against a libmic3d without the table is built
+# with CUE_COSTS_NO_COLORS.
+saturn_add_disc(mic3d_cue_costs
+	SOURCES cue_costs.c
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D COSTS"
+)
+set(_line "(row * faces->cue_levels)")
+string(FIND "${_shade}" "${_line}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "mic3d_cue_colors_control: ${_shade_source} has no '${_line}' to change")
+endif()
+string(REPLACE "${_line}" "(0 * row) /* mic3d_cue_colors_control: CMakeLists.txt */" _copy "${_shade}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shade_cue_colors.c" CONTENT "${_copy}" @ONLY NEWLINE_STYLE UNIX)
+saturn_add_disc(mic3d_cue_colors_control
+	SOURCES cue_colors.c "${CMAKE_CURRENT_BINARY_DIR}/shade_cue_colors.c"
+	LIBRARIES mic3d
+	IP_TITLE "SATURN-FULLSET MIC3D FOG"
+)
+target_include_directories(mic3d_cue_colors_control PRIVATE "${_shade_dir}")
 
 # libmic3d's cull of a whole mesh (#870): cull.c draws cull.h's steps with the cull and without it, and the command
 # lists must be the same; cull.py checks them. One disc for each display mode of MIC3D_CULL_MODE (cull.h's CULL_MODE_*:

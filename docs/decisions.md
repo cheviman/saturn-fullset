@@ -18314,3 +18314,34 @@ code, `kernel/sys/program_run.c` and `program_jump.sx`: stop the machine, copy, 
   turn's 16 bits. C's is left as it was: #1159.
 - **The check**: `sdk/tests/headers_cxx` compiles each staged header alone, and before the fix 24 of its compiles
   failed. `sdk/tests/mic3d_cxx` draws a mesh with the depth cue and a program's command from C and from C++.
+
+### The depth cue from a table of colours (#1141, 28-12-2026)
+
+A Gouraud table adds the same to any colour, so the depth cue can't be a fog that takes each colour to the fog's own.
+
+- **A face with no texture takes its CMDCOLR from the program's table**, `colors[row * levels + level]`, with no Gouraud
+  shading. The level is the cue's: spread evenly or by a shift, the shift turned into the even spread's step once a change
+  ((key - near) * 2^(16 - n) / 2^16 is (key - near) / 2^n floored), so both forms cost the same.
+- **The row is the face's `texture_slot`**, which nothing reads of an untextured face: `palette_data` keeps the face's
+  own colour, so the mesh draws as before with the cue off; it is read in the same 32-bit word as CMDCOLR, and no field
+  is added. `palette_data` as an index would have left the mesh with no colour without the table.
+- **An entry of 0000H leaves the face out** (no RGB code is one), told before the face takes a command or a place in
+  the sort. A level the program stops short of the last is the same colour repeated to the end of the row.
+- **Flat lighting doesn't apply to these faces** and textured faces aren't cued.
+- **A loop of its own** for a mesh with the table and nothing else (#1030's lesson), and another, out of the way, for
+  one with pieces or an 8-bit frame buffer's checks too: the general loop has nothing of the table's, so the Gouraud
+  cue's faces don't pay for it. With the table's code in the general loop they took 12 cycles a face more.
+- **Measured on chevoz** (`cue_colors.py --costs`: 840 faces, one CPU, cycles a face over no render flag, 335 a face):
+
+  | | cycles a face over no flag |
+  |---|---|
+  | Gouraud cue, even | +88 |
+  | Gouraud cue, by a shift | +147 |
+  | lit flat, one level | +131 |
+  | colour table, either form | +72 |
+
+  The call out of the loop costs 4.5 cycles a face against it inlined, not taken (#625, the code's size).
+- **A program that doesn't set it**: the same lists, and no mode slower than against the library without it (none 344.4 to
+  334.9, Gouraud even 428.7 to 423.2, shift 487.3 to 481.7, flat 469.5 to 465.3 cycles a face; the differences are the
+  code's place).
+- `//?` Not on the console. `//?` What the VDP1 saves by not reading a Gouraud table per face isn't measured.

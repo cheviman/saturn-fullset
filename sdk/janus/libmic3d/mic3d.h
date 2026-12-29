@@ -1553,6 +1553,69 @@ extern void render_depth_cue_set(vdp1_vram_t gst_base, uint32_t count,
 extern void render_depth_cue_shift_set(vdp1_vram_t gst_base, fix16_t near,
   uint32_t range_log2, uint32_t levels_log2);
 
+/** The depth cue from a table of colours (#1141), with RENDER_FLAGS_DEPTH_CUE,
+ * for a fog with a colour of its own, which a Gouraud table can't be: it adds
+ * the same to any colour, and a fog takes each towards its own. Each face with
+ * no texture (flags.use_texture false) gets its CMDCOLR from colors, a row for
+ * each colour and an entry in it for each level, and no Gouraud shading (its
+ * CMDPMOD's bit 2 clear, whatever the mesh gives it):
+ *
+ *   CMDCOLR = colors[row * levels_count + level]
+ *
+ * row is the face's attribute's texture_slot, which nothing else reads of a
+ * face with no texture, so palette_data keeps the face's own colour and the
+ * mesh draws as before with this cue off; with it on, its palette_data isn't
+ * read, and no face is lit flat. level is the depth cue's: render_depth_cue_set's
+ * with levels_count tables, the sort list of the face's depth (a cut face's
+ * quads each their own) spread evenly from near to far, kept from 0 to
+ * levels_count - 1. An entry of 0000H (no RGB code, ST-013-R3, §6.4, page 93)
+ * leaves the face, or the quad, out of the list: a level that is all fog, over a
+ * background of the fog's colour, costs nothing to draw. A face with a texture is
+ * drawn as the mesh has it.
+ *
+ * The table is read while the meshes are drawn, in the program's memory: it
+ * must hold levels_count entries for each row any face names, and stay as it is
+ * from a mesh's call to the end of it (render_meshes_xform and the split run it
+ * on both SH-2s). render_depth_cue_set and render_depth_cue_shift_set go back to
+ * the Gouraud tables.
+ *
+ * @param colors The table, levels_count entries a row.
+ * @param levels_count The entries of a row; must not be zero.
+ * @param near The distance in front of the eye of the first level, in units.
+ * @param far The distance in front of the eye of the last level, in units; must be greater than near.
+ *
+ * ### Example
+ * @code{.c}
+ * // 4 colours by 64 levels, worked out once towards the fog's
+ * static rgb1555_t fog[4][64];
+ * render_depth_cue_colors_set(&fog[0][0], 64, FIX16(10.0), FIX16(400.0));
+ * // a face of colour 2: attributes[f].texture_slot = 2
+ * @endcode
+ */
+extern void render_depth_cue_colors_set(const rgb1555_t *colors,
+  uint32_t levels_count, fix16_t near, fix16_t far);
+
+/** render_depth_cue_colors_set with the levels by a shift, render_depth_cue_shift_set's:
+ * 2^levels_log2 entries a row over 2^range_log2 sort lists from near's, a level
+ * each 2^(range_log2 - levels_log2) of them, held at the last one past it. A
+ * level the program wants the cue to stop at, short of the last, is the same
+ * colour repeated to the end of the row.
+ *
+ * @param colors The table, 2^levels_log2 entries a row.
+ * @param near The distance in front of the eye of the first level, in units.
+ * @param range_log2 The log2 of the number of sort lists the levels span.
+ * @param levels_log2 The log2 of the entries of a row; at most 16, and at most range_log2 + 14.
+ *
+ * ### Example
+ * @code{.c}
+ * // 8 colours by 256 levels, a level each sort list from 20 units in front of the eye
+ * static rgb1555_t fog[8][256];
+ * render_depth_cue_colors_shift_set(&fog[0][0], FIX16(20.0), 8, 8);
+ * @endcode
+ */
+extern void render_depth_cue_colors_shift_set(const rgb1555_t *colors,
+  fix16_t near, uint32_t range_log2, uint32_t levels_log2);
+
 /**
  * Sets the VRAM base address for Gouraud shading tables and calculates the slot base.
  *
