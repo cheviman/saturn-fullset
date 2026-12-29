@@ -50,6 +50,11 @@ project by itself, and only lists the other entries of Changed and Removed.
   both CPUs, with the same faces drawn and the same ones on top; the texture of a cut face slides. A mesh's faces past the
   limit are cut together when its faces are done, so the cut's code is in the SH-2's cache once for all of them. With no
   call every list is as it was. `sdk/tests/mic3d_guard` is the disc that measures it.
+- **libmic3d: the depth cue from a table of colours** (`render_depth_cue_colors_set()` and
+  `render_depth_cue_colors_shift_set()`, #1141), for a fog with a colour of its own: each face with no texture takes its
+  CMDCOLR from the program's table, a row for each of its colours (the face's `texture_slot`) and an entry for each level,
+  with no Gouraud shading, and an entry of 0000H leaves the face out. 72 cycles a face over no cue on the emulator, where
+  the Gouraud cue costs 88; it isn't timed on the console. With no call every list is as it was.
 - **libmic3d: whole meshes to the slave SH-2** (`render_meshes_xform()`, #1125). It draws a list of meshes, and with
   `RENDER_CPUS_SPLIT` the slave takes whole ones while the master does others, for scenes of many small meshes, where splitting
   each one costs the master more than it saves. On 100 meshes of 4 to 35 points the master takes 26 to 31 % less time than
