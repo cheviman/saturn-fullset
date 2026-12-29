@@ -138,8 +138,10 @@ typedef struct bones_anim {
 	uint16_t reserved;
 } bones_anim_t;
 
-/// A face's character, in the 16 colours of a palette.
-typedef struct bones_texture {
+/// A face's character, in the 16 colours of a palette. A mesh's textures are aligned to 4 bytes: a scene reads each with
+/// one long word, and the SH-2 stops with an address error on a long at any other address.
+/// An array of this type is aligned by itself; textures that are inside a file or a block of bytes must be put at one.
+typedef struct __aligned(4) bones_texture {
 	/** Where it is after the pose's first one, in CMDSRCA's units of 8 bytes. */
 	uint16_t place;
 	/** Its CMDSIZE. */
