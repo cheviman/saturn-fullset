@@ -6,9 +6,10 @@
  *                  back (sdk/tests/scu_mask_chg, on the console, #780, #822), so it is late and not lost. What loses it
  *                  is a 0 written to its IST bit meanwhile (SCU User's Manual, Table 3.8, p. 59): the cases that do are
  *                  the controls. sdk/tests/vblank_late.py reads what it writes to its debug port.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     25-12-2026 (0.3.0: the frame_pass case, vdp_sync_frame_t's after_pass, #1045);
+ *    Modified:     29-12-2026 (0.4.0: chg_old's read and write span the V-blank-out by construction, #1185);
+ *                  25-12-2026 (0.3.0: the frame_pass case, vdp_sync_frame_t's after_pass, #1045);
  *                  24-12-2026 (0.2.0: vblank_late_console, its cases on the screen, #1011)
  *    Author:       Sebastian Toyos
  */
@@ -34,6 +35,14 @@
  * 1708 cycles, well past the V-blank-out */
 #define PAST_TICKS (1708)
 
+/* chg_old's places (#1185): each field, the call whose read and write span the V-blank-out is made this much further into
+ * the callback, as vdp1_vbe's EDGE moves its handler's start. The blank is 39 lines of 1708 cycles, 8327 ticks, so the
+ * last place, 5600 ticks or some 26 lines in, is still well inside it */
+#define SPAN_PLACES (8)
+#define SPAN_PLACE_TICKS (800)
+/* Where that call stops waiting for the V-blank-out, so that a disc with none says so and doesn't hang: twice the blank */
+#define SPAN_LIMIT_TICKS (16654)
+
 /* What SGL writes to IST after slIntFunction's function (spec/sgl/system.md): every bit but the system manager's to 0 */
 #define IST_SGL (SCU_IC_IST_SYSTEM_MANAGER)
 /* The same with the V-blank-out's bit kept */
@@ -43,7 +52,7 @@ typedef enum hold {
 	HOLD_DISPLAY, /* until PAST_TICKS after the V-blank-out */
 	HOLD_FIELD,   /* the same after the next V-blank-out */
 	HOLD_CHG,     /* HOLD_DISPLAY, with scu_ic_status_chg called all along */
-	HOLD_CHG_OLD  /* the same with scu_ic_status_chg as it was before #1006 */
+	HOLD_CHG_OLD  /* the same with scu_ic_status_chg as it was before #1006, one of its calls over the V-blank-out */
 } hold_t;
 
 typedef enum place {
@@ -81,6 +90,8 @@ static volatile uint32_t _ins;
 static volatile uint32_t _outs;
 /* The V-blank-in callbacks that ended with the display already on */
 static volatile uint32_t _past;
+/* chg_old's calls that read IST before the V-blank-out and wrote it after */
+static volatile uint32_t _spans;
 static volatile hold_t _hold;
 
 static vdp_frame_t _frame;
@@ -146,6 +157,28 @@ _step(hold_t hold)
 	}
 }
 
+/* The same call with the V-blank-out between its read and its write by construction (#1185): the write waits for the bit
+ * in IST, where it stays, masked by the BIOS's trampoline. Left to the loop's timing, whether any call was over it
+ * depended on where the bus's waits came, and on saturn-chevoz a9ed3799 none was */
+static void
+_status_chg_old_span(uint32_t and_mask, uint32_t or_mask)
+{
+	volatile uint32_t * const reg_ist = (volatile uint32_t *)SCU(IST);
+
+	const uint32_t ist = *reg_ist;
+	const uint16_t start = cpu_frt_count_get();
+
+	while (((*reg_ist & SCU_IC_IST_VBLANK_OUT) == 0) &&
+	    ((uint16_t)(cpu_frt_count_get() - start) < SPAN_LIMIT_TICKS)) {
+	}
+
+	if (((ist & SCU_IC_IST_VBLANK_OUT) == 0) && ((*reg_ist & SCU_IC_IST_VBLANK_OUT) != 0)) {
+		_spans++;
+	}
+
+	*reg_ist = (ist & and_mask) | or_mask;
+}
+
 static void
 _ticks_wait(uint16_t ticks)
 {
@@ -153,6 +186,19 @@ _ticks_wait(uint16_t ticks)
 
 	while ((uint16_t)(cpu_frt_count_get() - start) < ticks) {
 	}
+}
+
+/* chg_old's calls up to `place` ticks into the callback, and there the one over the V-blank-out */
+static void
+_old_span(uint16_t place)
+{
+	const uint16_t start = cpu_frt_count_get();
+
+	while ((uint16_t)(cpu_frt_count_get() - start) < place) {
+		_step(HOLD_CHG_OLD);
+	}
+
+	_status_chg_old_span(~SCU_IC_IST_SYSTEM_MANAGER, SCU_IC_IST_NONE);
 }
 
 /* From inside the V blank until PAST_TICKS after its end */
@@ -176,6 +222,10 @@ _held(void *work __unused)
 	}
 
 	const hold_t hold = _hold;
+
+	if (hold == HOLD_CHG_OLD) {
+		_old_span((uint16_t)(((_ins - 1) % SPAN_PLACES) * SPAN_PLACE_TICKS));
+	}
 
 	_blank_pass(hold);
 
@@ -208,6 +258,7 @@ _case_run(const test_case_t *test)
 	_ins = 0;
 	_outs = 0;
 	_past = 0;
+	_spans = 0;
 
 	switch (test->place) {
 	case PLACE_IN:
@@ -242,7 +293,8 @@ _case_run(const test_case_t *test)
 
 	char line[LINE_SIZE];
 
-	(void)snprintf(line, sizeof(line), "case %s ins=%lu outs=%lu past=%lu\n", test->name, ins, outs, _past);
+	(void)snprintf(line, sizeof(line), "case %s ins=%lu outs=%lu past=%lu spans=%lu\n", test->name, ins, outs,
+	    _past, _spans);
 	_print(line);
 #ifdef VBLANK_LATE_CONSOLE
 	uint32_t * const counts = _counts[test - _cases];

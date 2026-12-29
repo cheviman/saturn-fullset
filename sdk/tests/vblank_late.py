@@ -3,9 +3,10 @@
 Name:         vblank_late.py
 Description:  The test of a V-blank-in callback that lasts past the V-blank-out (#1006): builds sdk/tests/vblank_late
               against a reference build of the SDK, runs it on the native emulator and reads its debug port.
-Version:      0.2.0
+Version:      0.3.0
 Created:      24-12-2026
-Modified:     25-12-2026 (0.2.0: frame_pass, #1045)
+Modified:     29-12-2026 (0.3.0: chg_old loses every V-blank-out it is held over, by construction, #1185);
+              25-12-2026 (0.2.0: frame_pass, #1045)
 Author:       Sebastian Toyos
 
 A V-blank-out that comes while the V-blank-in's handler masks it is not lost: its bit rises in IST with the source masked
@@ -19,8 +20,9 @@ Table 3.8, p. 59). So:
 - frame_pass: after_ist 0080, with after_pass letting the V-blank-out through before it (#1045): as many;
 - frame_0080, a control: after_ist 0080 alone: it must lose V-blank-outs;
 - chg: scu_ic_status_chg called all along the held callback, on the system manager's bit: as many;
-- chg_old, a control: the same with the call as it was before #1006, a read, the change and a write: it must lose some,
-  the ones that rose between the two;
+- chg_old, a control: the same with the call as it was before #1006, a read, the change and a write: what rises between
+  the two is lost. In each held field one call, at 8 places of the callback in turn, reads before the V-blank-out and
+  writes once its bit is up (#1185): it must lose all 60;
 - field: the callback held past the next V-blank-out too, printed and not judged: IST has one bit for the two
   V-blank-outs it holds back.
 
@@ -79,6 +81,9 @@ def judge(text):
 			problems.append(f"{name}: {c['past']} callbacks ended in the display, not {HELD_FIELDS}: nothing was held")
 		if name in EQUAL and c["outs"] != c["ins"]:
 			problems.append(f"{name}: {c['ins']} V-blank-ins and {c['outs']} V-blank-outs")
+		if name == "chg_old" and (c.get("spans") != HELD_FIELDS or c["ins"] - c["outs"] != HELD_FIELDS):
+			problems.append(f"{name}: the control spanned {c.get('spans')} V-blank-outs and lost {c['ins'] - c['outs']}, "
+				f"not {HELD_FIELDS}")
 		if name in LOSE and c["outs"] >= c["ins"]:
 			problems.append(f"{name}: the control lost no V-blank-out, so the disc can't see one lost")
 	return problems
