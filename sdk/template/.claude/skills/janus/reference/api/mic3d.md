@@ -7,10 +7,7 @@
 	Modified:     29-12-2026 (0.13.0: models of bones, #1162; 0.14.0: a loose quad or sprite, #1190;
 	              0.15.0: points that quads share),
 	              28-12-2026 (0.12.0: the limit at the sides, #1124),
-	              27-12-2026 (0.11.0: models seen from a fixed side, #1048; 0.10.0: animated by their points, #1047),
-	              25-12-2026 (0.9.0: model_faces_draw and the options of #508, #626, #386, #1044),
-	              24-12-2026 (0.8.0: the pieces libmic3d picks, #959; a portal's faces, #1016; 0.7.0: the cull of a
-	              whole mesh, #870; tlist_mesh_place, #704; lamp_group_set, #1010; point lights, #958; texture sets, #700),
+	              27-12-2026 (0.10.0, 0.11.0), 25-12-2026 (0.9.0), 24-12-2026 (0.7.0, 0.8.0),
 	              22-12-2026 (0.2.0: model_view_t's rotation_transposed, #670)
 	Author:       Sebastian Toyos
 -->

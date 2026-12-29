@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.11.0
+Version:      0.11.1
 Created:      13-12-2026
-Modified:     29-12-2026 (0.11.0: the buttons' art and its sample, #1191);
+Modified:     29-12-2026 (0.11.1: the options of FORMAT bones, #1196);
+              29-12-2026 (0.11.0: the buttons' art and its sample, #1191);
               29-12-2026 (0.10.8: the rules of the SCU's DMA, #1154, and satasset's mesh of bones, #1173);
               29-12-2026 (0.10.7: menu_rows, the menu drawn by the program, #1166);
               28-12-2026 (0.10.6: scrn_sf_cc.py, #1139, and programs.py, #1138;
@@ -301,6 +302,7 @@ def checks(args):
 		Check("dma_refused --host (#1154)", [PY, "sdk/tests/dma_refused.py", "--host", "--cc", CC]),
 		# #1173: a glTF's skin as a mesh of bones against the glTF's own arithmetic, with its controls.
 		Check("satasset_bones (#1173)", [PY, "sdk/tests/satasset_bones.py", f"{B}/tools/satasset{EXE}", "--cc", CC]),
+		Check("saturn_asset_bones (#1196)", [PY, "sdk/tests/saturn_asset_bones.py", f"{B}/tools/satasset{EXE}", "--cc", CC]),
 		Check("gen_interface --check", [PY, "sdk/janus/libsgl/gen_interface.py", "--check"]),
 		Check("gen_sine --check", [PY, "sdk/janus/libsgl/gen_sine.py", "--check"]),
 		Check("gen_first_state_base --check", [PY, "sdk/janus/libjanus/kernel/sys/gen_first_state_base.py",

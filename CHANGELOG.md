@@ -902,8 +902,18 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
-- **libmic3d: a textured face with its corners A and B before the near plane, or past a side, keeps its character's corners**
-  (#1134). It was drawn with its character turned a quarter.
+- **libmic3d: a textured face with two or three of its corners before the near plane, or past a side, keeps its character's
+  corners in their places** (#1134, #1193). With A and B past it, the character came out turned a quarter; with C or D
+  alone left, the triangle had it out of place.
+- **libmic3d: `gst_put()` and the lights' tables are sent from a RAM or ROM cartridge** (#1195), where nothing was sent and
+  nothing said. An address it can't send from asserts and names it.
+- **libcodec: a sound of two channels of `codec/qoa_pool.h` that loses one of its slots stops on the other too** (#1194).
+  It went on reading room that the pool had given to another sound.
+- **`saturn_add_asset()` and `saturn_asset_file()` take the options of `FORMAT bones`** (#1196): SCALE, RATE, STEP, ANIMATION
+  (as many as wanted), DARKEST, LOST, SHAPE_MATERIAL and WARP. The model is made again when a file its glTF names changes, and
+  an option of another format stops the configure by its name.
+- **The headers say what an overflow of the DIVU stops** (#1192): nothing, unless the program raises the interrupt's level
+  on each CPU. A valid scene overflows: a point on the camera's plane.
 - **libmic3d: a copy that draws split sets its own DIVU overflow handler on the slave** (#1168), so a second copy, in an
   overlay, sees its own overflows.
 - **`cd_read_start()` refuses a range that passes the end of the disc**, `CD_READ_ERROR_RANGE` (#1179). The read never ended.
