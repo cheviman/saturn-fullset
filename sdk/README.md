@@ -893,6 +893,37 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --control taken
    ```
 
+   What a see-through sprite covers, drawn again inside it (#1164),
+   [`tests/draw_list_see_through`](tests/draw_list_see_through): a shield, a beam and a water's surface over normal,
+   scaled and distorted sprites, polygons, a line and a polyline, some out of their boxes and some in front, in two
+   windows, against a disc that draws the same by hand, each see-through one's copies in a window of its own with the box
+   as its clip: the two pictures must be the same. A third disc fills lists with no room for the copies, and a fourth
+   prints what the call costs. Two more draw a see-through sprite over the rows the V blank's erase doesn't reach, with
+   `draw_list_erase_cover_add()` and with no cover: the same picture. The control adds the see-through ones plainly, and
+   the erase's cover as a plain polygon, and must fail on both pictures:
+
+   ```
+   py sdk/tests/draw_list_see_through/draw_list_see_through.py build/sdk/tests/draw_list_see_through
+   py sdk/tests/draw_list_see_through/draw_list_see_through.py build/sdk/tests/draw_list_see_through --control
+   ```
+
+   What the call cost in SH-2 cycles on the native emulator, over the plain add, not measured on the console:
+
+   | Tables looked at | Copied | Over the add |
+   |---|---|---|
+   | 10 normal sprites | 0 | 900 |
+   | 100 normal sprites | 0 | 4,000 |
+   | 300 normal sprites | 0 | 11,500 |
+   | 100 normal sprites | 10 | 6,400 |
+   | 100 normal sprites | 50 | 12,000 |
+   | 300 normal sprites | 50 | 20,400 |
+   | 100 normal sprites, added nearest first | 50 | 40,800 |
+   | 100 distorted sprites | 0 | 15,800 |
+
+   So about 37 cycles a normal sprite looked at, 155 a distorted one, 170 a table copied, and, for tables added with
+   the nearest first, about 23 for each pair the copies have to swap. `draw_list_sprite_add()` takes the 157 cycles a
+   sprite it took: its machine code is the same as before.
+
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
    column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
    the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc

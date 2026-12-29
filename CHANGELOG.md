@@ -89,6 +89,14 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **Held buttons that repeat** (`input_repeat_update()`, `janus/input.h`, #1166): a button acts on its press, again
   after some fields held and then every so many.
 
+- **liblayer2d: a see-through sprite over sprites** (`draw_list_see_through_sprite_add()` and
+  `draw_list_see_through_shape_add()`, `layer2d/draw_list.h`, #1164): the VDP2 blends a see-through sprite with the
+  screens and not with the sprites under it, which the VDP1 has written over. These add it and then draw again, inside
+  its box and the window's clip, the tables under it that it covers, so a player is seen inside a shield.
+  `draw_list_sprite_add()` and the other adds take what they took.
+- **liblayer2d: the erase's cover as a call** (`draw_list_erase_cover_add()`, `layer2d/draw_list.h`, #1164): the
+  polygon over the rows the variable mode's V-blank erase doesn't reach, first in the list and never drawn again inside a
+  see-through sprite. libgame2d uses it, its polygon now with pre-clipping off, as `vdp1_sync_erase_cover_set()` writes it.
 - **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
   into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
   (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1

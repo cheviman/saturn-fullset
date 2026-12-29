@@ -2,9 +2,10 @@
  *    Name:         frame.c
  *    Description:  libgame2d's frame (#46): initGame, endFrame, which closes the frame's list and changes the frame
  *                  buffers, the background, the camera and the copies to VDP1 VRAM.
- *    Version:      0.8.6
+ *    Version:      0.8.7
  *    Created:      30-11-2026
- *    Modified:     27-12-2026 (0.8.6: the split screens go with FRAME_SYNC_FIELD's registers, #1097; three tables for the
+ *    Modified:     29-12-2026 (0.8.7: the erase's cover is draw_list_erase_cover_add()'s, #1164);
+ *                  27-12-2026 (0.8.6: the split screens go with FRAME_SYNC_FIELD's registers, #1097; three tables for the
  *                  back's colour, #1104);
  *                  23-12-2026 (0.8.5: the pads of the last VBLANK-IN, #998);
  *                  22-12-2026 (0.8.4: the display stays off from a load to its frame, #920);
@@ -29,7 +30,7 @@
 #include <vdp-internal.h>
 
 #include "../liblayer2d/back_lines.h"
-#include "../liblayer2d/draw_list-internal.h"
+#include "../liblayer2d/draw_list.h"
 #include "../liblayer2d/sprite_vram.h"
 
 #include "game2d-internal.h"
@@ -52,8 +53,6 @@
 // screen with a polygon. Janus clears VBE once the change has come since, and the polygon is back to the lines the
 // blank doesn't erase: 45 lines of dots for the VDP1 to draw a frame, not 224.
 #define ERASE_COLOR		0x0000
-// Under everything: the largest depth, and the first command of the list at it.
-#define ERASE_DEPTH		UINT16_MAX
 
 // FRAME_SYNC_FIELD's (#716): Janus's automatic mode, the VDP1's 1-cycle mode (FBCR 0, ST-013-R3 4.2, p. 38), with
 // VBE 0 (clear both the VBE and FCT bits, p. 38) and the erase each field on the frame buffer shown
@@ -182,16 +181,14 @@ _field_tables(void *work)
 
 // Opens the frame's list: the preamble, and in FRAME_SYNC_LIST the polygon over the lines the blank didn't erase
 // (FRAME_SYNC_FIELD's clear is the VDP1's erase alone), none where it erases every line (PAL's longer blank). The
-// polygon is draw_list's, at its first command: Janus's vdp1_sync_erase_cover_set() writes the same one for a list a
-// program builds itself.
+// polygon is draw_list_erase_cover_add()'s, under everything, which a see-through sprite doesn't draw again (#1164).
 static void
 _list_begin(void)
 {
 	draw_list_begin(NULL);
 
-	if ((__game2d.sync != FRAME_SYNC_FIELD) && (_erase_rows < GAME_HEIGHT)) {
-		__draw_list_box_add(DRAW_LIST_VERTEX(0, _erase_rows), DRAW_LIST_VERTEX(SCREEN_LAST_X, SCREEN_LAST_Y),
-		    ERASE_COLOR, ERASE_DEPTH);
+	if (__game2d.sync != FRAME_SYNC_FIELD) {
+		(void)draw_list_erase_cover_add();
 	}
 }
 

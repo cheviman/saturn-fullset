@@ -14519,6 +14519,29 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
   box's writer is out of line for one and two words. A box of 4 x 2 cells, on chevoz: 860 cycles once in the window,
   1,416 twice, 2,601 four times, against 109 for a loop written for that one plane. Not run on the console.
 
+### What a see-through sprite covers is drawn again (#1164, 29-12-2026)
+
+- **The library draws the covered tables again, inside the sprite's box**, because the VDP2 blends the sprite layer with
+  the screens only: the VDP1 has written the see-through sprite over the others in the frame buffer. The VDP1's own
+  half-transparency needs RGB in the frame buffer, which a game of palette codes doesn't have.
+- **An add of its own** (`draw_list_see_through_*_add()`) rather than a call after the add: the mark that keeps a
+  see-through table out of later copies can't be forgotten, a refused add can't leave the call working on the table
+  before it, and the other adds don't change.
+- **The mark is the table's word at 1EH**, which the VDP1 skips when it fetches a table (ST-013-R3 §5.4, p. 66): no array
+  beside the list, and the sort moves it with its table.
+- **The copies take the see-through sprite's depth**, so the stable sort keeps them after it whatever is added later.
+- **The box is the table's own**, from its vertices and size, a scaled sprite's by Figure 6.2 (p. 75). A see-through shape
+  that isn't a rectangle draws again more than it hides, which changes no dot of what was under it.
+- **Not drawn again:** see-through tables and copies, a table clipped outside the user clip (the VDP1 keeps one user
+  clip, and it would need that one and the box), and a kept run, whose tables are in VDP1 VRAM.
+- **With no room, as many of the farthest as fit**, the rest counted, and the sprite itself stays.
+- **The erase's cover has a call of its own** (`draw_list_erase_cover_add()`): a polygon of 0000H under everything, drawn
+  again inside a see-through sprite, erases that sprite's dots. Janus's `vdp1_sync_erase_cover_set()` writes it, so
+  libgame2d's polygon now has pre-clipping off, which changes no dot of a polygon that is all on the screen.
+- **The scan reads a table's first cache line unless it meets the box**: the mark is in the second. A normal sprite
+  right of the box or under it is left out before its size is read. The first version, with one box function for every
+  table, took about 107 cycles a normal sprite looked at against 37.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

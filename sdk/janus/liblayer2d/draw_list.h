@@ -7,10 +7,12 @@
  *                  names it, or, in the mode the program chooses, a full list or a vertex out of range is
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
- *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.10.0
+ *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579). What a
+ *                  see-through sprite covers is drawn again inside it (#1164).
+ *    Version:      0.11.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.10.0: in the automatic interval draw_list_show() returns at once, #1182);
+ *    Modified:     29-12-2026 (0.11.0: see-through sprites and shapes, and the erase's cover, #1164);
+ *                  29-12-2026 (0.10.0: in the automatic interval draw_list_show() returns at once, #1182);
  *                  29-12-2026 (0.9.0: called runs in the frames' region, #1183);
  *                  29-12-2026 (0.8.0: the frame's list beside the one the VDP1 has, #1182);
  *                  29-12-2026 (0.7.0: a called run of several arrays, and in parts at depths of their own, #1181);
@@ -56,6 +58,12 @@
  *        static uint8_t list_memory[DRAW_LIST_MEMORY_SIZE(331)] __aligned(DRAW_LIST_MEMORY_ALIGN);
  *
  *        draw_list_memory_init(list_memory, 331);      // 327 sprites, the preamble's 3 and the end
+ *
+ *    A shield the player is seen through, at a nearer depth than the player, whose colour code the VDP2 blends with
+ *    the screens:
+ *
+ *        draw_list_sprite_add(&player, 20);
+ *        draw_list_see_through_sprite_add(&shield, 10);     // the player is drawn again inside the shield's box
  *
  *    Tables that are the same frame after frame are kept in VDP1 VRAM instead (#1144, draw_list_kept_t): written
  *    when they change, and added to each frame's list at a depth at the cost of one table, which calls them.
@@ -428,6 +436,91 @@ bool draw_list_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
  * @endcode
  */
 bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+
+/// As draw_list_sprite_add(), for a sprite that is seen through, and draws again, inside it, what it covers (#1164).
+///
+/// The VDP2 blends a see-through sprite with the scroll screens and not with the sprites under it, which the VDP1 has
+/// written over in the frame buffer (ST-058-R2 chapter 12, the colour calculation is between the sprite layer and the
+/// screens). Where the see-through sprite's dots are its own colour code and nothing else was over them, drawing again
+/// what it covers, after it and only inside it, shows those sprites through it: the player inside a shield.
+///
+/// ### What is drawn again
+/// The tables of the window open now that were added before this one and are under it by depth (a depth as large or
+/// larger) and whose box meets its box: normal, scaled and distorted sprites, polygons, polylines and lines, the box
+/// from each table's own vertices and size. They are added after this one, in the order the VDP1 had drawn them, with
+/// user clipping on and the user clip the smaller of this one's box and the window's own, which is in force again for
+/// what is added next. All have this one's depth, so the sort leaves them after it whatever is added later.
+///
+/// Not drawn again: a table added by this call or by draw_list_see_through_shape_add() (they are see-through), the
+/// copies made for one of them, the polygon of draw_list_erase_cover_add(), one with user clipping outside the clip (the
+/// VDP1 keeps one user clip), a kept or called run (its tables are in VRAM, where their boxes aren't read), and of the program's own
+/// tables (draw_list_cmdts_add()) those after one that sets local coordinates, which aren't the window's. So a program adds
+/// every see-through sprite with this call.
+///
+/// ### What the box costs
+/// A see-through sprite that isn't a rectangle draws again more than it hides, which changes nothing: the same dots.
+/// What does change is that a sprite added before it and nearer by depth is over the copies, as it is over it, and that
+/// a sprite added after it with a larger depth is under it and has no copy: add what a see-through one covers first.
+///
+/// ### The list's room
+/// Besides this table, the copies take two more tables (the clip before them and the window's clip after) and one each.
+/// With no room for them all, DRAW_LIST_MODE_STOP stops the program; DRAW_LIST_MODE_REFUSE adds as many of the
+/// farthest as fit between the two clips and counts each one left out in draw_list_refused_get(). The sprite itself is
+/// added either way.
+///
+/// ### Cost
+/// The call looks at every table of the window added so far; a table looked at and a table copied take the cycles
+/// sdk/README.md says (#1164), and draw_list_sprite_add() takes what it took.
+///
+/// @param sprite As draw_list_sprite_add()'s.
+/// @param depth As draw_list_sprite_add()'s.
+/// @return As draw_list_sprite_add()'s: true when the sprite was added, whatever room the copies found.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_sprite_t player;
+/// extern const draw_list_sprite_t shield; // its colour code is one the VDP2 blends
+/// draw_list_begin(NULL);
+/// draw_list_sprite_add(&player, 20);
+/// draw_list_see_through_sprite_add(&shield, 10);
+/// draw_list_submit();
+/// @endcode
+bool draw_list_see_through_sprite_add(const draw_list_sprite_t *sprite, uint16_t depth);
+
+/// As draw_list_see_through_sprite_add(), for a shape: a beam or a water's surface.
+///
+/// @param shape As draw_list_shape_add()'s.
+/// @param depth As draw_list_shape_add()'s.
+/// @return As draw_list_shape_add()'s.
+///
+/// ### Example
+/// @code{.c}
+/// extern const draw_list_shape_t water; // a polygon whose colour code is one the VDP2 blends
+/// draw_list_see_through_shape_add(&water, 5);
+/// @endcode
+bool draw_list_see_through_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+
+/// Adds the polygon over the rows the variable mode's V-blank erase doesn't reach, vdp1_sync_erase_cover_set()'s
+/// (vdp1.h, #924), in the window's local coordinates, as the list's first table: farthest, whatever depths follow and
+/// whatever the window's far limit. It takes one of the list's tables. A see-through sprite over those rows doesn't
+/// draw it again, which would erase the see-through sprite's own dots; a polygon the program adds for this by itself
+/// would be drawn again (#1164).
+///
+/// For a program in the variable mode (vdp1_sync_interval_set() negative) with the erase: the automatic and fixed
+/// modes erase in the display, the whole area. Call it right after draw_list_begin(), before any add; a window may be
+/// opened in between, and the polygon then has its local coordinates. After a table, it stops the program with an
+/// assert.
+///
+/// @return true when the table was added; false, adding nothing, where the erase reaches every row, and, in
+/// 	        DRAW_LIST_MODE_REFUSE, for a list with no room, which draw_list_refused_get() counts.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_begin(NULL);
+/// draw_list_erase_cover_add(); // rows 179 to 223 at 320 x 224 on NTSC
+/// draw_list_submit();
+/// @endcode
+bool draw_list_erase_cover_add(void);
 
 /// The bytes of VDP1 VRAM a kept run of capacity tables takes in places places (1 or 2): each place holds the
 /// run's tables and the one that goes back to the list, 32 bytes each (ST-013-R3 §6, the command table).
