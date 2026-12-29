@@ -381,13 +381,15 @@ static uint32_t _clip_corners_cut_far(const pipeline_t *pipeline,
     clip_corner_t *made) __noinline __attribute__((cold));
 static uint32_t _clip_plane_cut_far(const clip_corner_t * const *in,
     uint32_t count, const int64_t *distances, const clip_corner_t **out,
-    clip_corner_t **made, const clip_corner_t *made_end, bool colored)
-    __attribute__((cold));
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored,
+    bool textured) __attribute__((cold));
 static inline fix16_t _clip_lerp_wide(fix16_t a, fix16_t b, fix16_t t);
 static uint32_t _clip_limit_calculate(uint32_t bound);
 static uint32_t _clip_plane_cut(const clip_corner_t * const *in,
     uint32_t count, const fix16_t *distances, const clip_corner_t **out,
-    clip_corner_t **made, const clip_corner_t *made_end, bool colored);
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored,
+    bool textured);
+static inline void _clip_first_place(const clip_corner_t **corners);
 static inline uint32_t _clip_guards_past(const clip_corner_t * const *corners,
     uint32_t count, bool perspective, fix16_t guard, fix16_t *reaches);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
@@ -4485,6 +4487,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
     const bool colored = pipeline->corners_colored;
+    const bool textured = pipeline->polygon.flags.use_texture;
     const fix16_t near = render->near;
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
     const uint32_t limit =
@@ -4527,7 +4530,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
 
     if (any < 0) {
         count = _clip_plane_cut(in, count, distances, out, &made, made_end,
-            colored);
+            colored, textured);
 
         if (count == 0) {
             return 0;
@@ -4561,7 +4564,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
             }
 
             count = _clip_plane_cut(in, count, distances, out, &made, made_end,
-                colored);
+                colored, textured);
 
             if (count == 0) {
                 return 0;
@@ -4619,11 +4622,18 @@ _clip_guards_past(const clip_corner_t * const *corners, uint32_t count,
 /* The count corners of in cut by one plane, each at its distance from it, >= 0
  * inside: what is left goes to out, the corners made to *made, which moves past
  * them. Returns how many are left, and 0, the face dropped, when made has no
- * room for one more (CLIP_MADE_MAX) */
+ * room for one more (CLIP_MADE_MAX).
+ *
+ * A textured face's character has its corners on the vertices in the order they
+ * are written, A upper-left and on round (VDP1 User's Manual ST-013-R3, 7.6).
+ * A quad with A and B past the plane, and C and D inside, is walked from A as
+ * the corner made on B-C, C, D and the one made on D-A, which would turn the
+ * character a quarter: there the last goes first, in A's place (#1134). Every
+ * other pair comes out in place */
 static uint32_t
 _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
     const fix16_t *distances, const clip_corner_t **out, clip_corner_t **made,
-    const clip_corner_t *made_end, bool colored)
+    const clip_corner_t *made_end, bool colored, bool textured)
 {
     clip_corner_t *corner = *made;
     uint32_t out_count = 0;
@@ -4675,7 +4685,25 @@ _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
 
     *made = corner;
 
+    if (textured && (count == POLYGON_CORNERS) &&
+        ((distances[0] & distances[1]) < 0) &&
+        ((distances[2] | distances[3]) >= 0)) {
+        _clip_first_place(out);
+    }
+
     return out_count;
+}
+
+/* The last of four corners first, the others after it in their order */
+static inline void __always_inline
+_clip_first_place(const clip_corner_t **corners)
+{
+    const clip_corner_t * const last = corners[3];
+
+    corners[3] = corners[2];
+    corners[2] = corners[1];
+    corners[1] = corners[0];
+    corners[0] = last;
 }
 
 /* The corner at t along the edge from a to b, its colour too when something
@@ -5382,6 +5410,7 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
     const bool colored = pipeline->corners_colored;
+    const bool textured = pipeline->polygon.flags.use_texture;
     const fix16_t near = render->near;
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
 
@@ -5418,7 +5447,7 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
         }
 
         count = _clip_plane_cut_far(in, count, distances, out, &made, made_end,
-            colored);
+            colored, textured);
 
         if (count == 0) {
             return 0;
@@ -5443,7 +5472,7 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
 static uint32_t
 _clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
     const int64_t *distances, const clip_corner_t **out, clip_corner_t **made,
-    const clip_corner_t *made_end, bool colored)
+    const clip_corner_t *made_end, bool colored, bool textured)
 {
     clip_corner_t *corner = *made;
     uint32_t out_count = 0;
@@ -5499,6 +5528,13 @@ _clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
     }
 
     *made = corner;
+
+    /* As _clip_plane_cut's (#1134) */
+    if (textured && (count == POLYGON_CORNERS) &&
+        ((distances[0] & distances[1]) < 0) &&
+        ((distances[2] | distances[3]) >= 0)) {
+        _clip_first_place(out);
+    }
 
     return out_count;
 }
