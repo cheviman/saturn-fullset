@@ -83,6 +83,8 @@ from frt_perf import CLOCK_HZ
 # disc of today, still different in 32 of 32 steps, and the console hasn't run it.
 # The commit those discs were built at and the day of the run, for --console's help: what changes CONSOLE changes these.
 # 904837ad is 83546f08 of before #661's rewrite of the history, as #49, #328 and #601 name it.
+# //? Since #1174 (29-12-2026) each face's CMDCTRL in these discs' lists is a jump assign (1004H, not 0004H), as
+# libmic3d now writes it, so every disc's hashes are other ones and --console fails until the console runs them.
 CONSOLE_BUILD = "904837ad"
 CONSOLE_DATE = "08-12-2026"
 CONSOLE = {False: (0x8495AA7A, 0xE476C468), True: (0x4F578417, 0xC73AA111)}

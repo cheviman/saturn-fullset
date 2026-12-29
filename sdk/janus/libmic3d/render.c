@@ -381,13 +381,15 @@ static uint32_t _clip_corners_cut_far(const pipeline_t *pipeline,
     clip_corner_t *made) __noinline __attribute__((cold));
 static uint32_t _clip_plane_cut_far(const clip_corner_t * const *in,
     uint32_t count, const int64_t *distances, const clip_corner_t **out,
-    clip_corner_t **made, const clip_corner_t *made_end, bool colored)
-    __attribute__((cold));
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored,
+    bool textured) __attribute__((cold));
 static inline fix16_t _clip_lerp_wide(fix16_t a, fix16_t b, fix16_t t);
 static uint32_t _clip_limit_calculate(uint32_t bound);
 static uint32_t _clip_plane_cut(const clip_corner_t * const *in,
     uint32_t count, const fix16_t *distances, const clip_corner_t **out,
-    clip_corner_t **made, const clip_corner_t *made_end, bool colored);
+    clip_corner_t **made, const clip_corner_t *made_end, bool colored,
+    bool textured);
+static inline void _clip_first_place(const clip_corner_t **corners);
 static inline uint32_t _clip_guards_past(const clip_corner_t * const *corners,
     uint32_t count, bool perspective, fix16_t guard, fix16_t *reaches);
 static void _clip_corner_lerp(const clip_corner_t *a, const clip_corner_t *b,
@@ -432,6 +434,7 @@ static void _cmdts_reset(void);
 static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
     uint32_t color);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
+static inline uint32_t _face_control_link(uint32_t control);
 static vdp1_cmdt_t *_cmdts_run_alloc(uint32_t count);
 static void _taken_mark(uint32_t first, uint32_t count);
 static void _taken_fix(void);
@@ -447,6 +450,10 @@ static uint32_t _taken_end;
 
 /* CMDCTRL's END and jump bits, 15 to 12 (VDP1 User's Manual ST-013-R3) */
 #define CTRL_END_JUMP_BITS 0xF000
+/* Of them, END and the two of the jump mode that say where the VDP1 goes next:
+ * 01, to CMDLINK, is jump assign and skip assign. The bit left out, 14, only
+ * says whether the command is drawn (same manual, CMDCTRL's JP) */
+#define CTRL_END_NEXT_BITS 0xB000
 
 /* CMDPMOD's bit 11, pre-clipping off (ST-013-R3, 6.4) */
 #define PMOD_PRE_CLIPPING_DISABLE 0x0800
@@ -2299,7 +2306,7 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
 
     /* The attribute's words two at a time: CMDCTRL over CMDPMOD, and CMDCOLR
      * over the texture's slot */
-    uint32_t control_mode = _words_read(&attribute->control);
+    uint32_t control_mode = _face_control_link(_words_read(&attribute->control));
 
     uint32_t shading_slot = faces->gst_slot_base + attribute->shading_slot;
     uint32_t turn = ORIENT_TURN_NONE;
@@ -4488,6 +4495,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
     const bool colored = pipeline->corners_colored;
+    const bool textured = pipeline->polygon.flags.use_texture;
     const fix16_t near = render->near;
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
     const uint32_t limit =
@@ -4530,7 +4538,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
 
     if (any < 0) {
         count = _clip_plane_cut(in, count, distances, out, &made, made_end,
-            colored);
+            colored, textured);
 
         if (count == 0) {
             return 0;
@@ -4564,7 +4572,7 @@ _clip_corners_cut(const pipeline_t *pipeline,
             }
 
             count = _clip_plane_cut(in, count, distances, out, &made, made_end,
-                colored);
+                colored, textured);
 
             if (count == 0) {
                 return 0;
@@ -4622,11 +4630,18 @@ _clip_guards_past(const clip_corner_t * const *corners, uint32_t count,
 /* The count corners of in cut by one plane, each at its distance from it, >= 0
  * inside: what is left goes to out, the corners made to *made, which moves past
  * them. Returns how many are left, and 0, the face dropped, when made has no
- * room for one more (CLIP_MADE_MAX) */
+ * room for one more (CLIP_MADE_MAX).
+ *
+ * A textured face's character has its corners on the vertices in the order they
+ * are written, A upper-left and on round (VDP1 User's Manual ST-013-R3, 7.6).
+ * A quad with A and B past the plane, and C and D inside, is walked from A as
+ * the corner made on B-C, C, D and the one made on D-A, which would turn the
+ * character a quarter: there the last goes first, in A's place (#1134). Every
+ * other pair comes out in place */
 static uint32_t
 _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
     const fix16_t *distances, const clip_corner_t **out, clip_corner_t **made,
-    const clip_corner_t *made_end, bool colored)
+    const clip_corner_t *made_end, bool colored, bool textured)
 {
     clip_corner_t *corner = *made;
     uint32_t out_count = 0;
@@ -4678,7 +4693,25 @@ _clip_plane_cut(const clip_corner_t * const *in, uint32_t count,
 
     *made = corner;
 
+    if (textured && (count == POLYGON_CORNERS) &&
+        ((distances[0] & distances[1]) < 0) &&
+        ((distances[2] | distances[3]) >= 0)) {
+        _clip_first_place(out);
+    }
+
     return out_count;
+}
+
+/* The last of four corners first, the others after it in their order */
+static inline void __always_inline
+_clip_first_place(const clip_corner_t **corners)
+{
+    const clip_corner_t * const last = corners[3];
+
+    corners[3] = corners[2];
+    corners[2] = corners[1];
+    corners[1] = corners[0];
+    corners[0] = last;
 }
 
 /* The corner at t along the edge from a to b, its colour too when something
@@ -4847,7 +4880,8 @@ _clip_piece_emit(pipeline_t *pipeline,
         }
     }
 
-    uint32_t control = attribute->control.raw;
+    uint32_t control =
+        _face_control_link((uint32_t)attribute->control.raw << 16) >> 16;
     uint32_t draw_mode = attribute->draw_mode.raw;
     uint32_t color = attribute->palette_data.raw;
     uint32_t shading_slot;
@@ -5353,6 +5387,18 @@ _cmdts_insert(vdp1_cmdt_t *cmdt)
     vdp1_cmdt_link_type_set(cmdt, VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN);
 }
 
+/* A face's CMDCTRL, over its CMDPMOD, as the sort needs it, whatever its
+ * attribute's link_type says (#1174): the sort writes the order in CMDLINK,
+ * which the VDP1 reads only with an assign. In any other mode the faces went
+ * out in the pool's order, and the list never came back to the sort's. A skip
+ * stays one, so a face with LINK_TYPE_SKIP_ASSIGN is still not drawn */
+static inline uint32_t __always_inline
+_face_control_link(uint32_t control)
+{
+    return (control & ~((uint32_t)CTRL_END_NEXT_BITS << 16)) |
+        ((uint32_t)VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN << 16);
+}
+
 static void
 _cpu_divu_ovfi_handler(void)
 {
@@ -5385,6 +5431,7 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
 
     const bool perspective = (render->camera_type == CAMERA_TYPE_PERSPECTIVE);
     const bool colored = pipeline->corners_colored;
+    const bool textured = pipeline->polygon.flags.use_texture;
     const fix16_t near = render->near;
     const fix16_t guard = perspective ? render->guard_slope : render->guard_reach;
 
@@ -5421,7 +5468,7 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
         }
 
         count = _clip_plane_cut_far(in, count, distances, out, &made, made_end,
-            colored);
+            colored, textured);
 
         if (count == 0) {
             return 0;
@@ -5446,7 +5493,7 @@ _clip_corners_cut_far(const pipeline_t *pipeline,
 static uint32_t
 _clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
     const int64_t *distances, const clip_corner_t **out, clip_corner_t **made,
-    const clip_corner_t *made_end, bool colored)
+    const clip_corner_t *made_end, bool colored, bool textured)
 {
     clip_corner_t *corner = *made;
     uint32_t out_count = 0;
@@ -5502,6 +5549,13 @@ _clip_plane_cut_far(const clip_corner_t * const *in, uint32_t count,
     }
 
     *made = corner;
+
+    /* As _clip_plane_cut's (#1134) */
+    if (textured && (count == POLYGON_CORNERS) &&
+        ((distances[0] & distances[1]) < 0) &&
+        ((distances[2] | distances[3]) >= 0)) {
+        _clip_first_place(out);
+    }
 
     return out_count;
 }
@@ -5585,7 +5639,8 @@ __render_fixed_draw(const mesh_t *mesh, const mesh_fixed_list_t *list,
         const uint32_t depth_c = depth_values[index_c].raw;
         const uint32_t depth_d = depth_values[index_d].raw;
 
-        uint32_t control_mode = _words_read(&attribute->control);
+        uint32_t control_mode =
+            _face_control_link(_words_read(&attribute->control));
 
         const uint32_t any_past =
             (uint16_t)(depth_a | depth_b | depth_c | depth_d);

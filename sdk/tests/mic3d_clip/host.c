@@ -4,10 +4,10 @@
  *               (#980), and its cut on the screen by the program's limit (#1124), render.c's own text in clip_types.h
  *               and clip_code.h, which the script takes from it. It reads a face a line and prints the corners left of
  *               it, or of each of its pieces. With "grid" it cuts every quad of a small grid and prints the most
- *               corners a cut left and made.
- * Version:      0.4.0
+ *               corners a cut left and made. With "textured" the faces it cuts are textured ones (#1134).
+ * Version:      0.5.0
  * Created:      22-12-2026
- * Modified:     28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
+ * Modified:     29-12-2026 (0.5.0: textured faces, #1134); 28-12-2026 (0.4.0: the limit an axis, and its cut's corners with their tables' entries; 0.3.0: the
  *               limit the program sets, #1124)
  *               24-12-2026 (0.2.1: the face being cut is given, no longer the renderer's, #1014); 23-12-2026
  * Author:       Sebastian Toyos
@@ -64,6 +64,11 @@ typedef struct {
 } texture_t;
 
 typedef struct {
+    struct {
+        struct {
+            bool use_texture;
+        } flags;
+    } polygon;
     bool corners_colored;
     const texture_t *piece_texture;
 } pipeline_t;
@@ -341,6 +346,9 @@ main(int argc, char **argv)
     if ((argc == 2) && (strcmp(argv[1], "grid") == 0)) {
         return _inner_grid();
     }
+
+    _pipeline.polygon.flags.use_texture =
+        (argc == 2) && (strcmp(argv[1], "textured") == 0);
 
     int mode;
     int camera;

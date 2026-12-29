@@ -8,10 +8,13 @@ Description:  libmic3d's cut of a face by the near plane and the guard planes wi
               holds (so those faces' command lists are as they were). For a face drawn as pieces it checks every
               piece's corners, with corners over 32768 units apart too. And it checks the cut on the screen by the
               program's limit (render_guard_set, #1124): where the limit is held, what goes whole, and of what is cut,
-              its corners, colours, the side it shares with another face and the way round its character is.
-Version:      0.4.1
+              its corners, colours, the side it shares with another face and the way round its character is. And it
+              checks where each corner of a textured face cut by a plane is written (#1134): with each pair of
+              neighbouring corners past the near plane and past each side of the guard, each corner of the character
+              stays on its own.
+Version:      0.5.0
 Created:      22-12-2026
-Modified:     29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
+Modified:     29-12-2026 (0.5.0: a textured face's corners in their places, #1134); 29-12-2026 (0.4.1: CTRL_COMMAND_MASK from display.h, #1165); 28-12-2026 (0.4.0: the limit an axis, down to the screen's own side, and the cut against one in exact
               integers; 0.3.0: the limit the program sets, #1124); 23-12-2026
 Author:       Sebastian Toyos
 
@@ -20,7 +23,8 @@ Author:       Sebastian Toyos
 
 --control builds the cut without the tests of a far corner, as it was before #964 and #980: the far faces must then
 differ in both, or the check proves nothing. It also breaks the limit's cut in the ways of LIMIT_CONTROLS, one at a
-time: the check must see each.
+time: the check must see each. And it takes out the textured corners' places (#1134): the faces with A and B past a
+plane, and only those, must then be wrong.
 """
 
 import argparse
@@ -48,6 +52,8 @@ CLIP_GUARD = 1022
 # The tests of a far corner, taken out by --control: the cut's (#964) and the pieces' (#980).
 FAR_TEST = "if (__builtin_expect(far_bits >= (limit << 1), 0)) {"
 PIECES_TEST = "const bool far = ((far_bits & (PIECES_SPAN_BIAS << 1)) != 0);"
+# What puts a textured face's corners in their places (#1134), in both cuts, taken out by --control.
+PLACE_CALL = "_clip_first_place(out);"
 
 # The limit's cut (#1124), each way it is broken for --control: what it is, render.c's text and what replaces it.
 LIMIT_CONTROLS = (
@@ -84,7 +90,7 @@ FUNCTIONS = ("_clip_limit_calculate", "_clip_corner_colors_lerp", "_clip_lerp_wi
 	"_orthographic_update", "_clip_corner_lerp_far", "_clip_corner_lerp", "_subdivide_row", "_subdivide_row_calculate",
 	"_subdivide_row_calculate_far", "_pipeline_subdivide", "_guard_update", "_inner_point_past", "_inner_points_past",
 	"_inner_quad_test", "_inner_coord", "_inner_color_lerp", "_inner_side_cross", "_inner_corner_set",
-	"_inner_corner_move", "_inner_side_cut", "_inner_corners_cut")
+	"_inner_corner_move", "_inner_side_cut", "_inner_corners_cut", "_clip_first_place")
 TYPES = ("clip_corner_t", "subdivide_point_t")
 
 
@@ -126,7 +132,7 @@ def extract(source):
 	return types, "\n\n".join(out + texts) + "\n"
 
 
-def build(cc, directory, control, broken=None):
+def build(cc, directory, control, broken=None, unplaced=False):
 	source = RENDER_C.read_text(encoding="utf-8")
 	types, code = extract(source)
 	(directory / "clip_types.h").write_text(types, encoding="utf-8")
@@ -135,6 +141,10 @@ def build(cc, directory, control, broken=None):
 			if code.count(test) != 1:
 				sys.exit("control: %r is not in render.c's text once" % test)
 			code = code.replace(test, off)
+	if unplaced:
+		if code.count(PLACE_CALL) != 2:
+			sys.exit("control: %r is not in render.c's text twice" % PLACE_CALL)
+		code = code.replace(PLACE_CALL, ";")
 	if broken:
 		_, text, off = broken
 		if code.count(text) != 1:
@@ -151,13 +161,13 @@ def build(cc, directory, control, broken=None):
 	return exe
 
 
-def run(exe, cases, numbers=False, values=False):
+def run(exe, cases, numbers=False, values=False, textured=False):
 	"""Each case is (far_direct, camera, near, distance, corners), corners four (x, y, z, r, g, b) raw fix16s.
 	Returns what is left of each, a list of 6-tuples, or the line's number when it is negative or numbers is asked, or
 	all the line's numbers when values is."""
 	text = "".join("%d %d %d %d %s\n" % (c[0], c[1], c[2], c[3], " ".join(str(v) for k in c[4] for v in k))
 		for c in cases)
-	r = subprocess.run([str(exe)], input=text, capture_output=True, text=True)
+	r = subprocess.run([str(exe)] + (["textured"] if textured else []), input=text, capture_output=True, text=True)
 	if r.returncode != 0:
 		sys.exit("host.exe exit %d\n%s" % (r.returncode, r.stderr))
 	out, values_asked = [], values
@@ -670,6 +680,98 @@ def check_limit(exe, room):
 	return failures
 
 
+# The corners of a face by name, and each pair of neighbours.
+NAMES = "ABCD"
+PAIRS = ((0, 1), (1, 2), (2, 3), (3, 0))
+PLANES = ("near", "+x", "-x", "+y", "-y")
+
+
+def placed_face(plane, past, camera, distance=160):
+	"""A case whose corners in past are beyond one plane alone, and the others inside every plane: a face 20 units
+	wide at z -200 and the near plane at 10, but for the corners past it, each pushed beyond the plane."""
+	g = guard_of(camera, raw(distance))
+	side = g if camera == 1 else 200 * g
+	corners = []
+	for k, (x, y) in enumerate(((-10, 10), (10, 10), (10, -10), (-10, -10))):
+		p = [x, y, -200.0]
+		if k in past:
+			if plane == 0:
+				p[2] = 100.0
+			else:
+				axis = (plane - 1) // 2
+				p[axis] = (1 if plane & 1 else -1) * 1.5 * side
+		corners.append(tuple(raw(v) for v in p) + (raw(k * 8), raw(31 - k * 8), raw(k)))
+	return (0, camera, raw(10), raw(distance), corners)
+
+
+def on_edge(point, a, b):
+	"""Whether point lies on the side a to b, to what 16 bits of t leave, and is neither end."""
+	ab = [b[n] - a[n] for n in range(3)]
+	ap = [point[n] - a[n] for n in range(3)]
+	t = sum(x * y for x, y in zip(ab, ap)) / sum(x * x for x in ab)
+	tolerance = max(map(abs, ab)) / FIX16_ONE * 4 + 8
+	return 0 < t < 1 and all(abs(ap[n] - t * ab[n]) <= tolerance for n in range(3))
+
+
+def check_places(exe):
+	"""#1134: a textured face's corner k stays the k-th written when a plane passes two neighbouring corners, both
+	cuts, both cameras: the corner itself when it is inside, and when it is past the plane the one made on its side
+	to the neighbour that is inside. Returns the failures, one a face, each with the pair's name first."""
+	failures = []
+	faces = 0
+	for camera, distance in ((0, 160), (1, 4)):
+		for plane, name in enumerate(PLANES):
+			for pair in PAIRS:
+				case = placed_face(plane, pair, camera, distance)
+				results = run(exe, [case, (1,) + case[1:]], textured=True)
+				corners = case[4]
+				faces += 2
+				for cut, got in zip(("32-bit", "64-bit"), results):
+					wrong = len(got) != 4
+					for k in range(4 if not wrong else 0):
+						if k not in pair:
+							wrong |= tuple(got[k]) != tuple(corners[k])
+							continue
+						other = [n for n in ((k + 1) & 3, (k + 3) & 3) if n not in pair][0]
+						wrong |= not on_edge(got[k], corners[k], corners[other])
+					if wrong:
+						failures.append("%s%s past %s, camera %d, %s cut: %r" % (NAMES[pair[0]], NAMES[pair[1]], name,
+							camera, cut, [tuple(v // FIX16_ONE for v in c[:3]) for c in got]))
+	print("places: %d textured faces, %d wrong" % (faces, len(failures)))
+	return failures
+
+
+def check_others(exe_unplaced, exe):
+	"""The faces #1134 doesn't move are as they were: untextured ones, any; textured ones with one corner or three
+	past one plane, or B and C, C and D or D and A; and any other textured face has the same corners, turned round."""
+	rng = random.Random(1134)
+	cases = []
+	for camera, distance, near in cameras():
+		cases += [random_face(rng, 8, camera, distance, near) for _ in range(1500)]
+	alone = []
+	for camera, distance in ((0, 160), (1, 4)):
+		for plane in range(len(PLANES)):
+			for past in [(k,) for k in range(4)] + [tuple(p) for p in PAIRS[1:]] + [
+					tuple(k for k in range(4) if k != kept) for kept in range(4)]:
+				alone.append(placed_face(plane, past, camera, distance))
+	failures = []
+	for textured, chosen in ((False, cases + alone), (True, alone)):
+		for case, a, b in zip(chosen, run(exe_unplaced, chosen, textured=textured), run(exe, chosen,
+				textured=textured)):
+			if a != b:
+				failures.append("others (textured %d): %r was %r, now %r" % (textured, case, a, b))
+	turned = 0
+	for case, a, b in zip(cases, run(exe_unplaced, cases, textured=True), run(exe, cases, textured=True)):
+		if a == b:
+			continue
+		turned += 1
+		if not any(b == a[k:] + a[:k] for k in range(1, len(a))):
+			failures.append("others: %r was %r, now %r" % (case, a, b))
+	print("others: %d untextured and %d textured faces as they were, %d random textured ones turned, %d wrong" % (
+		len(cases) + len(alone), len(alone), turned, len(failures)))
+	return failures
+
+
 def limit_room():
 	"""The corners render.c gives the limit's cut room to leave."""
 	source = RENDER_C.read_text(encoding="utf-8")
@@ -706,12 +808,22 @@ def main():
 					"FAILED, the check passes"))
 			if not all(seen):
 				return 1
+			(base / "unplaced").mkdir(exist_ok=True)
+			moved = check_places(build(args.cc, base / "unplaced", False, unplaced=True))
+			# The pair A and B alone, past each plane, with each camera and each cut
+			only = len(moved) == 2 * 2 * len(PLANES) and all(f.startswith("AB ") for f in moved)
+			print("control: the textured corners' places taken out: %s" % ("%d wrong, all A and B's, %s" % (len(moved),
+				moved[0]) if only else "FAILED, %d wrong: %r" % (len(moved), moved[:3])))
+			if not only:
+				return 1
 			print("control: %s" % ("OK, the old code is wrong on %d faces cut and %d in pieces" % (len(cut), len(pieces))
 				if cut and pieces else "FAILED, the old code passes: the check proves nothing"))
 			return 0 if cut and pieces else 1
 		now = build(args.cc, base / "now", False)
+		(base / "unplaced").mkdir(exist_ok=True)
+		unplaced = build(args.cc, base / "unplaced", False, unplaced=True)
 		failures = (check_far(now) + check_pieces(now) + check_same(old, now) + check_same_pieces(old, now)
-			+ check_limit(now, limit_room()))
+			+ check_limit(now, limit_room()) + check_places(now) + check_others(unplaced, now))
 		for f in failures[:10]:
 			print("  " + f)
 		print("FAILED: %d" % len(failures) if failures else "OK")
