@@ -142,6 +142,12 @@ fade_out(void)
 It uses the VDP2's colour offset, so it costs a few register writes a frame, whatever is on the screen. `fade_stop`
 takes the offset off again.
 
+The offset adds, so each channel reaches its end by itself: a blue that goes to white passes through cyan. A fade by
+mix (`fade_mix_start`, or `fade_mix_begin` and `fade_mix_put` for a program that works the amounts out) takes the
+picture to a colour as a whole: `colour * (32 - amount) + target * amount`, in 32nds. It takes the screens' colour
+calculation and the line colour screen, so it isn't for a frame with something half transparent: that one fades by
+offset. `fade.h` says what it takes and has an example.
+
 ## A screen split at a line
 
 Water, a status bar, a screen in two halves: from a line down, the VDP2's registers have other values.

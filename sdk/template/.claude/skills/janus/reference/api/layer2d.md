@@ -2,9 +2,9 @@
 	Name:         layer2d.md
 	Description:  liblayer2d's calls, one line each, to find the one a task needs (#52); drafted from the headers by the
 	              local worker and read against them
-	Version:      0.1.10
+	Version:      0.1.11
 	Created:      17-12-2026
-	Modified:     29-12-2026 (0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
+	Modified:     29-12-2026 (0.1.11: the fade by mix, #1161; 0.1.10: text_width, #1150); 27-12-2026 (0.1.9: notice.h, #1095); 26-12-2026 (0.1.8: cg_shared, #1057); 24-12-2026 (0.1.7: texture_cache_peek, #959); 24-12-2026 (0.1.6: texture_cache_above, #700); 24-12-2026 (0.1.5: loading.h, #914); 23-12-2026 (0.1.4: texture_cache_add_end, #988); 22-12-2026 (0.1.3: rotation_over_set, #857); 21-12-2026 (0.1.2: texture_cache_add's cost, #968; 0.1.1: texture_cache.h, #904); 17-12-2026
 	Author:       Sebastian Toyos
 -->
 
@@ -169,7 +169,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `text_plane_clear(text, column, row, width, height)` — empties a box of cells; a page is cleared before the next one.
 - `text_plane_commit(text)` — in the vertical blank: shows it.
 
-## Fades (VDP2 colour offset)
+## Fades (by colour offset, or by mix towards a colour)
 
 - `FADE_OFFSET_MIN` (-256) / `FADE_OFFSET_MAX` (255) — 9-bit two's complement range.
 - `FADE_TO_BLACK` (-255) / `FADE_TO_WHITE` (255) — convenience offsets.
@@ -179,6 +179,10 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `fade_step(fade)` — advances one step; false at end.
 - `fade_offset_get(fade, step)` — computes offset at any step.
 - `fade_stop(fade)` — turns offset off for the fade's screens.
+- `fade_mix_t`, `fade_mix_group_t` — a mix towards `color`: line colour and back screen places, two groups of screens with their amounts (0 to `FADE_MIX_WHOLE`, 32) and sprite ratio registers (`FADE_MIX_SPRITE_ALL`).
+- `fade_mix_start(fade, mix, steps)` — a fade by mix that `fade_step` advances and `fade_stop` ends; not with half transparency.
+- `fade_mix_begin(mix)`, `fade_mix_put(mix, first, second)`, `fade_mix_end(mix)` — the same with the program's own amounts, one put a `vdp2_sync`.
+- `fade_mix_amount_get(fade, group, step)` — a group's amount at any step.
 
 ## loading.h: a loading screen that moves by itself from the V-blank-in while the program waits on the drive
 - `loading_piece_t` — a piece: what moves, a step's fields and what it has moved; the program's memory until the stop.

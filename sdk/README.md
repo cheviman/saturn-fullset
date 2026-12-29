@@ -803,6 +803,19 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/page_planes/page_planes.py build/sdk/tests/page_planes --control old_stride
    ```
 
+   The fade by mix (#1161, `layer2d/fade.h`), [`tests/fade_mix`](tests/fade_mix): NBG0, NBG1, two sprites and the back
+   screen of one colour, two groups fading to white and then from another colour, by their own amounts. Every frame the
+   emulator shows must be one of the pictures the script works out, whole and in order, so the back screen and the sprites
+   go with the planes to the bit. The variant runs it in colour RAM mode 2; the controls fade by offset and give NBG1 a
+   mix of its own first, which must stop on the fade's assert:
+
+   ```
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --variant rgb888
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --control offset
+   py sdk/tests/fade_mix/fade_mix.py build/sdk/tests/fade_mix --control taken
+   ```
+
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
    column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
    the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc

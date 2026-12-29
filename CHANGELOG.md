@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: a fade that mixes towards a colour** (`fade_mix_t`, `fade_mix_start()`, `fade_mix_begin()`,
+  `fade_mix_put()`, `fade_mix_end()`, `fade_mix_amount_get()`, `layer2d/fade.h`, #1161): the screens go to white, black or
+  any colour as a whole, `colour * (32 - amount) + target * amount` in 32nds, with the line colour screen under each one,
+  where the colour offset adds and changes hues on the way. The back screen and the sprites fade with the planes to the
+  bit, and two groups of screens by their own amounts. `fade_step()` and `fade_stop()` take it; `fade_t` gains `mix`,
+  NULL for a fade by offset.
 - **liblayer2d: the screens a program writes** (`page_plane_set()`, `layer2d/page_plane.h`, #1146): NBG0 and NBG1 whose
   characters, pattern names and line tables the program writes, in one copy or in two that change with the next
   `vdp2_sync()`, with two line tables a screen and two column tables that alternate.
