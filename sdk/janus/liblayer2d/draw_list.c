@@ -5,9 +5,11 @@
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144).
- *    Version:      0.5.0
+ *    Version:      0.6.0
  *    Created:      21-11-2026
- *    Modified:     28-12-2026 (0.5.0: kept runs, #1144),
+ *    Modified:     29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
+ *                  heap's draw_list_init() in draw_list_alloc.c, #1152),
+ *                  28-12-2026 (0.5.0: kept runs, #1144),
  *                  24-12-2026 (0.4.0: high-speed shrink, #706),
  *                  21-12-2026 (0.3.1: built without asserts, an add refuses, counts and writes as it did, #929),
  *                  21-12-2026 (0.3.0: an add writes its table once, a longword at a time, and the sort goes by the
@@ -23,10 +25,10 @@
 
 #include <assert.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <vdp.h>
+#include <scu/map.h>
 #include <vdp1/env.h>
 #include <vdp2/map.h>
 
@@ -42,6 +44,9 @@
 // have their upper 6 bits 0, so X is 0..1023; CMDYA and CMDYC their upper 7, so Y is 0..511.
 #define DRAW_LIST_CLIP_X_MAX 1023
 #define DRAW_LIST_CLIP_Y_MAX 511
+
+// The bits of an address that name its megabyte of the 29-bit space, the SH-2's partition bits (31 to 29) off.
+#define _PHYSICAL_MB_MASK	0x1FF00000UL
 
 // The table of the window's user clip and of its local coordinates, counted back from its first table.
 #define _WINDOW_CLIP_BACK	2
@@ -72,6 +77,13 @@ static struct {
 static uint16_t _capacity;
 static uint16_t *_order;
 static uint16_t *_scratch;
+
+// The list has no tables: draw_list_init() or draw_list_memory_init() found no memory (#1152). Every call that would
+// write a table returns first: _list.tables is NULL, and without asserts nothing else would stop the write.
+static bool _no_tables;
+// Gives back what the arrays in use were taken from (draw_list_alloc.c's heap blocks); NULL for the program's memory.
+// A pointer, so that nothing here names free() and a program that gives the memory links no allocator.
+static void (*_arrays_release)(void);
 
 // The mode the program chose (draw_list_mode_set); draw_list_init doesn't change it.
 static draw_list_mode_t _mode = DRAW_LIST_MODE_STOP;
@@ -566,8 +578,8 @@ _window_start(void)
 	_list.depths[_list.count - 1] = UINT16_MAX;
 }
 
-void
-draw_list_init(void)
+uint32_t
+__draw_list_region_count_get(void)
 {
 	vdp1_vram_partitions_t partitions;
 
@@ -581,25 +593,84 @@ draw_list_init(void)
 	assert((count <= 0xFFFF) &&
 	    "draw_list: the command table region holds more tables than uint16_t counts");
 
-	free(_list.tables);
-	free(_list.depths);
-	free(_order);
-	free(_scratch);
+	return count;
+}
 
-	_list.tables = malloc(count * sizeof(vdp1_cmdt_t));
-	_list.depths = malloc(count * sizeof(uint16_t));
-	_order = malloc(count * sizeof(uint16_t));
-	_scratch = malloc(count * sizeof(uint16_t));
+void
+__draw_list_arrays_release(void)
+{
+	if (_arrays_release != NULL) {
+		_arrays_release();
+		_arrays_release = NULL;
+	}
+}
 
-	assert(_list.tables != NULL);
-	assert(_list.depths != NULL);
-	assert(_order != NULL);
-	assert(_scratch != NULL);
+bool
+__draw_list_arrays_set(vdp1_cmdt_t *tables, uint16_t *depths, uint16_t *order, uint16_t *scratch, uint32_t count,
+    void (*release)(void))
+{
+	_no_tables = (tables == NULL);
+	_arrays_release = release;
 
+	_list.tables = tables;
+	_list.depths = depths;
+	_order = order;
+	_scratch = scratch;
 	_capacity = (uint16_t)count;
 	_list.count = 0;
 	_list.room = (count > (DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT)) ?
 	    (count - (DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT)) : 0;
+	_refused = 0;
+
+	return !_no_tables;
+}
+
+// No memory for the list: no tables, nothing held.
+static bool
+_arrays_none(void)
+{
+	return __draw_list_arrays_set(NULL, NULL, NULL, NULL, 0, NULL);
+}
+
+bool
+draw_list_memory_split_init(void *tables_memory, void *sort_memory, uint16_t tables)
+{
+	__draw_list_arrays_release();
+
+	// No memory is not a program error: the caller is told and decides.
+	if ((tables_memory == NULL) || (sort_memory == NULL)) {
+		return _arrays_none();
+	}
+
+	// The rest are: the assert names them, and without asserts they leave a list that writes nothing.
+	const bool aligned = (((uintptr_t)tables_memory % DRAW_LIST_MEMORY_ALIGN) == 0) &&
+	    (((uintptr_t)sort_memory % DRAW_LIST_SORT_ALIGN) == 0);
+	// The SCU's DMA, which takes the list to VDP1 VRAM, doesn't reach low work RAM (#110). The mask takes the
+	// partition's bits (cached, uncached, purge) off the address.
+	const bool low = ((uintptr_t)tables_memory & _PHYSICAL_MB_MASK) == LWRAM(0);
+	const uint32_t region = __draw_list_region_count_get();
+	const uint32_t count = (tables < region) ? tables : region;
+	const bool enough = count >= (DRAW_LIST_PREAMBLE_COUNT + DRAW_LIST_END_COUNT);
+
+	assert(aligned && "draw_list: the list's memory is not aligned");
+	assert(!low && "draw_list: the tables can't be in low work RAM, which the SCU's DMA doesn't reach");
+	assert(enough && "draw_list: fewer tables than the preamble and the end");
+
+	if (!aligned || low || !enough) {
+		return _arrays_none();
+	}
+
+	uint16_t * const sort = sort_memory;
+
+	return __draw_list_arrays_set(tables_memory, sort, sort + count, sort + (2 * count), count, NULL);
+}
+
+bool
+draw_list_memory_init(void *memory, uint16_t tables)
+{
+	void * const sort = (memory == NULL) ? NULL : ((uint8_t *)memory + DRAW_LIST_TABLES_SIZE(tables));
+
+	return draw_list_memory_split_init(memory, sort, tables);
 }
 
 uint16_t
@@ -637,6 +708,13 @@ draw_list_refused_get(void)
 void
 draw_list_begin(const vdp1_env_coords_t *coords)
 {
+	// A list with no tables: nothing to open, and nothing is written.
+	if (_no_tables) {
+		_refused = 0;
+
+		return;
+	}
+
 	assert(_list.tables != NULL);
 
 	// The previous list's transfer to VDP1 VRAM reads _list.tables; it must have ended before they are
@@ -696,6 +774,13 @@ bool
 draw_list_window_open(const draw_list_window_t *window)
 {
 	assert(window != NULL);
+
+	if (_no_tables) {
+		_refused++;
+
+		return false;
+	}
+
 	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	if (!_window_check(window)) {
@@ -735,6 +820,14 @@ _sprite_check(const draw_list_sprite_t *sprite, uint16_t depth)
 {
 	assert(sprite != NULL);
 	assert((sprite->form < DRAW_LIST_FORM_COUNT) && "draw_list: unknown sprite form");
+
+	// A list with no tables refuses in both modes: it isn't a full list, and init's false already said it.
+	if (_no_tables) {
+		_refused++;
+
+		return false;
+	}
+
 	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	// Past the window's far limit: not added, before any other work, as a program culls with it.
@@ -1103,6 +1196,14 @@ _shape_check(const draw_list_shape_t *shape, uint16_t depth)
 {
 	assert(shape != NULL);
 	assert((shape->kind < DRAW_LIST_SHAPE_KIND_COUNT) && "draw_list: unknown shape kind");
+
+	// A list with no tables refuses in both modes: it isn't a full list, and init's false already said it.
+	if (_no_tables) {
+		_refused++;
+
+		return false;
+	}
+
 	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
 	// Past the window's far limit: not added, before any other work, as a program culls with it.
@@ -1311,6 +1412,11 @@ __draw_list_box_add(uint32_t upper_left, uint32_t lower_right, uint16_t color, u
 void
 draw_list_submit(void)
 {
+	// A list with no tables sends nothing: VDP1 VRAM keeps what it had.
+	if (_no_tables) {
+		return;
+	}
+
 	assert(_list.tables != NULL);
 	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 
@@ -1476,6 +1582,13 @@ bool
 draw_list_kept_add(draw_list_kept_t *kept, uint16_t depth)
 {
 	assert(kept != NULL);
+
+	if (_no_tables) {
+		_refused++;
+
+		return false;
+	}
+
 	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
 	// With one place, the tables being written are the ones it would call.
 	assert(((kept->places == 2) || !kept->writing) && "draw_list: a kept run of one place added while written");

@@ -10,7 +10,8 @@ yourself.
 
 ## A frame of the draw list
 
-`draw_list_init` once; then, each frame, begin, add in any order, submit. The depth decides what is drawn first: the
+`draw_list_init` once (the list from the heap), or `draw_list_memory_init` with `DRAW_LIST_MEMORY_SIZE` bytes of your own,
+which links no `malloc`; then, each frame, begin, add in any order, submit. The depth decides what is drawn first: the
 larger, the farther.
 
 ```c

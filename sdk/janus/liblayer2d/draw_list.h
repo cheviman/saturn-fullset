@@ -8,9 +8,10 @@
  *                  refused (#572). A frame can hold more than one window (#572): each its own user clip and
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      21-11-2026
- *    Modified:     28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
+ *    Modified:     29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
+ *                  28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
  *                  24-12-2026 (0.2.4: high-speed shrink, #706);
  *                  18-12-2026 (0.2.3: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
@@ -39,6 +40,13 @@
  *    The windows are drawn in the order they were opened, each over the ones before it, whatever their depths:
  *    the VDP1 draws its list in order (§3.2, p. 29) and the list is sorted only inside each window.
  *
+ *    The list's memory comes from the heap (draw_list_init()) or from the program (draw_list_memory_init()), and a
+ *    program that only calls the second links no malloc():
+ *
+ *        static uint8_t list_memory[DRAW_LIST_MEMORY_SIZE(331)] __aligned(DRAW_LIST_MEMORY_ALIGN);
+ *
+ *        draw_list_memory_init(list_memory, 331);      // 327 sprites, the preamble's 3 and the end
+ *
  *    Tables that are the same frame after frame are kept in VDP1 VRAM instead (#1144, draw_list_kept_t): written
  *    when they change, and added to each frame's list at a depth at the cost of one table, which calls them.
  */
@@ -58,6 +66,7 @@
 #define _LAYER2D_DRAW_LIST_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <sys/cdefs.h>
@@ -204,15 +213,81 @@ typedef struct draw_list_shape {
 	vdp1_vram_t gouraud_base;
 } draw_list_shape_t;
 
-/// Cuts the list's tables in work RAM for the command table region vdp1_vram_partitions_set left (Janus
-/// calls it at start with vdp1/vram.h's defaults): table 0 and the region after it. Again after a new
-/// vdp1_vram_partitions_set; what was added before is dropped.
+/// The alignment the tables need in work RAM, in bytes: they are written a longword at a time.
+#define DRAW_LIST_MEMORY_ALIGN	4
+/// The alignment the sort's arrays need, in bytes: they are arrays of words.
+#define DRAW_LIST_SORT_ALIGN	2
+
+/// The bytes of the tables of a list of @p tables tables: 32 each (ST-013-R3 §6, the command table). The SCU's DMA
+/// reads them, so they can't be in low work RAM.
+#define DRAW_LIST_TABLES_SIZE(tables)	((size_t)(tables) * sizeof(vdp1_cmdt_t))
+/// The bytes of the sort's arrays of a list of @p tables tables: a depth, an order and a scratch word each, 6 bytes a
+/// table. Only the CPU reads them, so they may be in low work RAM.
+#define DRAW_LIST_SORT_SIZE(tables)	((size_t)(tables) * 3 * sizeof(uint16_t))
+/// The bytes of a whole list of @p tables tables, 38 each, for draw_list_memory_init(). @p tables counts every table
+/// of the list, as draw_list_capacity_get() does: table 0 and the rest of the preamble (DRAW_LIST_PREAMBLE_COUNT),
+/// the end (DRAW_LIST_END_COUNT), each sprite, shape and kept run added in a frame, and DRAW_LIST_WINDOW_COUNT for
+/// each window after the first.
+#define DRAW_LIST_MEMORY_SIZE(tables)	(DRAW_LIST_TABLES_SIZE(tables) + DRAW_LIST_SORT_SIZE(tables))
+
+/// Takes from the heap a list as long as the command table region vdp1_vram_partitions_set left (Janus calls it at
+/// start with vdp1/vram.h's defaults): table 0 and the region after it, 38 bytes a table. Again after a new
+/// vdp1_vram_partitions_set; what was added before is dropped. A program with no heap to spare gives the memory
+/// itself, draw_list_memory_init().
+///
+/// With no memory the list has no tables (#1152): draw_list_capacity_get() is 0, every add and every window returns
+/// false, in both modes and with no assert, draw_list_refused_get() counts them, and draw_list_begin() and
+/// draw_list_submit() write nothing.
+///
+/// @return false when the heap has no room for the list.
 ///
 /// ### Example
 /// @code{.c}
-/// draw_list_init(); // call again after a new vdp1_vram_partitions_set
+/// if (!draw_list_init()) { // call again after a new vdp1_vram_partitions_set
+/// 	abort();
+/// }
 /// @endcode
-void draw_list_init(void);
+bool draw_list_init(void);
+
+/// As draw_list_init(), with the list in the program's memory (#1152): nothing is taken from the heap, and a program
+/// that doesn't call draw_list_init() links no malloc() for the list. A static array is counted in the program's
+/// size, so the link says whether it fits.
+///
+/// The list holds @p tables tables, or as many as the command table region and table 0 if that is fewer
+/// (draw_list_capacity_get() says). The memory is the list's until the next init of either kind.
+///
+/// @param memory DRAW_LIST_MEMORY_SIZE(tables) bytes, on DRAW_LIST_MEMORY_ALIGN bytes, outside low work RAM; NULL
+/// 	       leaves a list of no tables, as draw_list_init() with no memory.
+/// @param tables The list's tables, table 0, the preamble and the end among them; 4 or more.
+/// @return false, the list having no tables, for a NULL memory; and, in a Janus without asserts, for memory not
+/// 	        aligned or in low work RAM and for fewer than 4 tables, which with asserts stop the program.
+///
+/// ### Example
+/// @code{.c}
+/// #define LIST_TABLES	(DRAW_LIST_PREAMBLE_COUNT + 327 + DRAW_LIST_END_COUNT)
+///
+/// static uint8_t list_memory[DRAW_LIST_MEMORY_SIZE(LIST_TABLES)] __aligned(DRAW_LIST_MEMORY_ALIGN);
+///
+/// draw_list_memory_init(list_memory, LIST_TABLES);
+/// @endcode
+bool draw_list_memory_init(void *memory, uint16_t tables);
+
+/// As draw_list_memory_init(), the list's two parts apart: the sort's arrays, 6 bytes of each table's 38, may be in
+/// low work RAM, which is slower (its bus is 16 bits wide, #117) and read only when a window has to be sorted.
+///
+/// @param tables_memory DRAW_LIST_TABLES_SIZE(tables) bytes, on DRAW_LIST_MEMORY_ALIGN bytes, outside low work RAM.
+/// @param sort_memory DRAW_LIST_SORT_SIZE(tables) bytes, on DRAW_LIST_SORT_ALIGN bytes, anywhere in work RAM.
+/// @param tables As draw_list_memory_init()'s.
+/// @return As draw_list_memory_init()'s; either memory NULL leaves a list of no tables.
+///
+/// ### Example
+/// @code{.c}
+/// static uint8_t list_tables[DRAW_LIST_TABLES_SIZE(512)] __aligned(DRAW_LIST_MEMORY_ALIGN);
+///
+/// // 3,072 bytes at the start of low work RAM, in a program that places nothing else there.
+/// draw_list_memory_split_init(list_tables, (void *)LWRAM(0), 512);
+/// @endcode
+bool draw_list_memory_split_init(void *tables_memory, void *sort_memory, uint16_t tables);
 
 /// How many tables the list can hold, the preamble and the end among them.
 ///
