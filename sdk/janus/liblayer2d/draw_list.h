@@ -453,9 +453,9 @@ bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
 ///
 /// Not drawn again: a table added by this call or by draw_list_see_through_shape_add() (they are see-through), the
 /// copies made for one of them, the polygon of draw_list_erase_cover_add(), one with user clipping outside the clip (the
-/// VDP1 keeps one user clip), a kept or called run (its tables are in VRAM, where their boxes aren't read), and of the program's own
-/// tables (draw_list_cmdts_add()) those after one that sets local coordinates, which aren't the window's. So a program adds
-/// every see-through sprite with this call.
+/// VDP1 keeps one user clip), a kept or called run (its tables are in VRAM, where their boxes aren't read), and of the
+/// program's own tables (draw_list_cmdts_add()) those after one that sets local coordinates, which aren't the window's.
+/// So a program adds every see-through sprite with this call.
 ///
 /// ### What the box costs
 /// A see-through sprite that isn't a rectangle draws again more than it hides, which changes nothing: the same dots.

@@ -18612,3 +18612,19 @@ word for word at no more cycles.
 - `copy_bytes` an update, 4,096 by default, on the CPU that calls, and before the decoding's job is looked at: the case is
   a slave that is busy.
 - `//?` Written and read, not compiled nor run.
+
+- Not tested: interlace, high resolution, line zoom, reductions, `dbgio` beside the screens, and the console (256 colours
+  and a plane of 2 x 2 pages are in #1163's test).
+
+### page_plane's options (#1163, 29-12-2026)
+
+- The pool of pages counts the smallest page of the screens: 1000H with 16 x 16 characters (Table 4.8, p. 84), and a screen
+  of 8 x 8 among them takes four. A screen's own set has one copy whatever the layout's.
+- The cycle patterns without NBG2, NBG3 or both are worked out by `page_plane_set()` with the data where it is, and
+  `page_plane_screen_show()` writes them with BGON. NBG0 and NBG1 aren't hidden: their vertical cell scroll shares one
+  table's stride.
+- Three line tables rely on `VDP1_SYNC_CHANGE_TOGETHER` (#1147): without it the registers written while a commit is pending
+  are sent by it, so the calls still assert. One commit may be pending. The column tables are still two.
+- A plane, for the exchange, is its map, plane size and line tables; priority, scroll, special priority and column values
+  stay with the screen.
+- Not tested: an NBG2 or NBG3 set larger than a bank, mode 2 of the special priority, and the console.
