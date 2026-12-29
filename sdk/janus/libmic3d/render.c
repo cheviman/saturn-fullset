@@ -1299,10 +1299,13 @@ render_sprites_xform(const render_sprite_t *sprites, uint32_t count,
             (from->cmd_ctrl & VDP1_CMDT_CHAR_FLIP_HV);
 
         _words_write(&to->cmd_pmod, (draw_mode << 16) | from->cmd_colr);
-        _words_write(&to->cmd_srca, _words_read(&from->cmd_srca));
-        _words_write(&to->cmd_xa,
+        /* Two members at once, so by the table's address and not cmd_srca's,
+         * which the compiler takes as 2 bytes long */
+        _words_write((uint8_t *)to + offsetof(vdp1_cmdt_t, cmd_srca),
+            _words_read(&from->cmd_srca));
+        _words_write(&to->cmd_vertices[0],
             ((uint32_t)x_left << 16) | (uint16_t)y_top);
-        _words_write(&to->cmd_xc,
+        _words_write(&to->cmd_vertices[2],
             ((uint32_t)x_right << 16) | (uint16_t)y_bottom);
 
         to->cmd_grda = from->cmd_grda;

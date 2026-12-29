@@ -18544,7 +18544,8 @@ word for word at no more cycles.
   the one being drawn keeps its own row. Only the polygon's two bottom corners are written, over
   `vdp1_sync_erase_cover_set`'s: libjanus needs no second form of it.
 - **It may be called while the slave has the posted meshes** (#1140): the slave never reads it.
-- `//?` Written and not built yet: `sdk/tests/mic3d_clear` is the check.
+- `sdk/tests/mic3d_clear`: the polygon over rows 179 to 223 with no call, 179 to 199 with row 200 and left out with row 100,
+  with one list and with two, and the same picture (chevoz, 29-12-2026). `//?` Not run on the console.
 
 ### Sprites that stand in the scene (#1176, 29-12-2026)
 
@@ -18565,8 +18566,10 @@ word for word at no more cycles.
   once.
 - **Sharing those points with the slave** isn't done: the slave has the sprites in a posted list, and a program that works
   out its own commands needs the points on the master at once.
-- `//?` Written and not built yet: `sdk/tests/mic3d_sprites` is the check, and what a point, a table and a sprite cost on
-  the emulator before and after goes here with its first run (390 cycles a point and 360 a table before, by the issue).
+- **Measured** with `sdk/tests/mic3d_sprites` on chevoz (29-12-2026), 175 sprites: 2,502 us as faces of a mesh, 812 with
+  `render_sprites_xform()` with the same commands, and 94 of the master's in a posted list. 188 tables: 1,178 us taken one by one
+  and 806 with `render_cmdts_depths_take()`. The same points: 1,495 us a call for each and 323 in one, to the same
+  coordinates with both cameras. `//?` Not run on the console.
 
 ### libmenu draws through the program only by its own update call (#1166, 29-12-2026)
 

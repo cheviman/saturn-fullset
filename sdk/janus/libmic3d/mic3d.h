@@ -686,10 +686,13 @@ extern void mesh_bound_make(mesh_t *mesh);
 typedef struct render_sprite {
     /** Where it is, in the space of the world matrix. */
     fix16_vec3_t point;
-    /** Its sides, from the point. */
+    /** Its left side, from the point. */
     fix16_t left;
+    /** Its top side, from the point. */
     fix16_t top;
+    /** Its right side, from the point. */
     fix16_t right;
+    /** Its bottom side, from the point. */
     fix16_t bottom;
     /** Its picture: a command of the program's with the draw mode, the colour, the character, its size and the Gouraud
      * table of the one to draw, and whether it is flipped. Nothing else of it is read, and several sprites may give the
