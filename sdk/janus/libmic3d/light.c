@@ -82,6 +82,8 @@ __light_init(void)
 void
 light_flat_rule_set(light_flat_rule_t rule, light_id_t id)
 {
+    POSTED_CHECK();
+
     assert((rule == LIGHT_FLAT_RULE_SUM) || (rule == LIGHT_FLAT_RULE_ONE_LEVEL));
     assert(id < LIGHT_COUNT);
 
@@ -98,6 +100,8 @@ light_flat_rule_set(light_flat_rule_t rule, light_id_t id)
 void
 light_dir_set(light_id_t id, const fix16_vec3_t *dir)
 {
+    POSTED_CHECK();
+
     assert(id < LIGHT_COUNT);
     assert(dir != NULL);
 
@@ -112,6 +116,8 @@ light_dir_set(light_id_t id, const fix16_vec3_t *dir)
 void
 light_color_set(light_id_t id, rgb1555_t color)
 {
+    POSTED_CHECK();
+
     assert(id < LIGHT_COUNT);
 
     light_t * const light = __state.light;
@@ -126,6 +132,8 @@ light_color_set(light_id_t id, rgb1555_t color)
 void
 light_toggle(light_id_t id, bool enabled)
 {
+    POSTED_CHECK();
+
     assert(id < LIGHT_COUNT);
 
     light_t * const light = __state.light;
@@ -444,6 +452,8 @@ __light_gst_pool_overrun(void)
 void
 light_gst_set(vdp1_gouraud_table_t *gouraud_tables, uint32_t count, vdp1_vram_t vram_base)
 {
+    POSTED_CHECK();
+
     light_t * const light = __state.light;
 
     light->gouraud_tables = gouraud_tables;

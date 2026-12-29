@@ -3,9 +3,11 @@
  *    Description:  render_meshes_xform (#1125): a list of meshes, the slave SH-2 taking whole ones while the master
  *                  does others. Splitting each mesh (RENDER_CPUS_SPLIT, #871) costs the master more than it saves
  *                  on small ones, since each mesh pays its own hand-off; here a run of meshes is one job.
- *    Version:      0.1.0
+ *                  render_meshes_post and render_meshes_wait (#1140): the whole list to the slave, the master out of
+ *                  libmic3d until it waits.
+ *    Version:      0.2.0
  *    Created:      28-12-2026
- *    Modified:     28-12-2026
+ *    Modified:     29-12-2026 (0.2.0: render_meshes_post and render_meshes_wait, #1140)
  *    Author:       Sebastian Toyos
  *
  *    The master culls the whole run first and deals what is seen, in order, keeping a balance of what each has: a
@@ -20,6 +22,11 @@
  *    cache once a job (the SH-2's cache has no snoop function, SH7604 hardware manual 8.5.2 and 8.5.3, p.227): none of
  *    them changes while the call runs. What a mesh sets in libmic3d's state, which the master writes for its own
  *    meshes meanwhile, the slave keeps in variables of its own (faces_t).
+ *
+ *    A posted list (#1140) needs none of that: the master calls nothing of libmic3d until it waits (POSTED_CHECK), so
+ *    the slave owns the library's whole state and runs the master's own path on it, the command tables, the sort and
+ *    the pool's Gouraud tables written in place. It purges its whole cache at the job's start and the master its own
+ *    at the wait: each reads what the other wrote, and the caches write through (8.4.2, p.219).
  */
 
 #include <assert.h>
@@ -83,6 +90,14 @@ static batch_result_t _results[BATCH_SLOTS];
 static uint32_t _done;
 static uint32_t _consumed;
 
+// The list posted (render_meshes_post), for the slave's job, which reads it after its whole purge.
+static struct {
+	const render_mesh_instance_t *instances;
+	uint32_t count;
+} __aligned(16) _list;
+// Whether the posted list is the slave's job: not on one CPU, where the post draws it. The master's only.
+static bool _list_on_slave;
+
 // The slave's own points and job, and its copies of the matrices.
 static screen_point_t _screen_points[BATCH_POINTS_MAX] __aligned(16);
 static depth_value_t _depth_values[BATCH_POINTS_MAX] __aligned(16);
@@ -91,6 +106,8 @@ static slave_job_t _mesh_job __aligned(16);
 
 static void _run_draw(void);
 static void _slave_run(void *arg);
+static void _list_draw(const render_mesh_instance_t *instances, uint32_t count);
+static void _list_run(void *arg);
 
 // Whether the slave can do a mesh whole.
 static inline bool __always_inline
@@ -102,6 +119,8 @@ _mesh_batched(const mesh_t *mesh)
 void
 render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count)
 {
+	POSTED_CHECK();
+
 	assert((instances != NULL) || (count == 0));
 
 	// One CPU, one mesh or a setting the slave has no way with: the list is its meshes one by one
@@ -142,6 +161,84 @@ render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count)
 	}
 
 	_run_draw();
+}
+
+void
+render_meshes_post(const render_mesh_instance_t *instances, uint32_t count)
+{
+	POSTED_CHECK();
+
+	assert((instances != NULL) || (count == 0));
+	assert(__state.sort->sort_lists_pool != NULL);
+
+	// A display mode set since the last call is worked out here, not in the slave's job
+	__render_display_check();
+
+	_list_on_slave = ((__state.render->cpus == RENDER_CPUS_SPLIT) && (count != 0));
+
+	if (_list_on_slave) {
+		_list.instances = instances;
+		_list.count = count;
+
+		__slave_run_post(_list_run, &_list, sizeof(_list));
+	} else {
+		_list_draw(instances, count);
+	}
+
+	__meshes_posted = 1;
+}
+
+void
+render_meshes_wait(void)
+{
+	assert((__meshes_posted != 0) && "render_meshes_wait without a render_meshes_post");
+
+	if (_list_on_slave) {
+		__slave_job_wait();
+
+		// The slave wrote libmic3d's state, its pools and the program's sort lists and tables, and this CPU's
+		// cache can hold lines of any of them (the SH-2's has no snoop function, 8.5.2 and 8.5.3, p.227)
+		cpu_cache_purge();
+	}
+
+	__meshes_posted = 0;
+}
+
+// The list's meshes that are seen, each as render_mesh_xform draws it on one CPU.
+static void
+_list_draw(const render_mesh_instance_t *instances, uint32_t count)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		const mesh_t * const mesh = instances[i].mesh;
+		const fix16_mat43_t * const world_matrix = instances[i].world_matrix;
+
+		assert(mesh != NULL);
+		assert(world_matrix != NULL);
+
+		if (__cull_mesh_seen(mesh, world_matrix)) {
+			__render_batch_mesh_draw(mesh, world_matrix);
+		}
+	}
+}
+
+// The slave's job for a posted list: the master's path, whole.
+static void
+_list_run(void *arg)
+{
+	(void)arg;
+
+	__slave_job_start();
+
+	cpu_perf_t * const perf = __slave_perf_get();
+
+	cpu_perf_start(perf);
+
+	// Everything read here the master, or a DMA, may have changed since this CPU last read it
+	cpu_cache_purge();
+
+	_list_draw(_list.instances, _list.count);
+
+	cpu_perf_stop(perf);
 }
 
 // Who does each mesh of the run, in order: the slave while what it has weighs less than BATCH_SLAVE_HALVES halves of

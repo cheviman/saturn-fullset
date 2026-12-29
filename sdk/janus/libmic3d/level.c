@@ -3,9 +3,10 @@
  *    Description:  libmic3d's levels of detail (#705): a model given as several meshes, the finest first, and the one
  *                  drawn chosen by the dots the model takes on the screen at its distance, with a margin so that one
  *                  at a threshold doesn't go back and forth between two.
- *    Version:      0.1.1
+ *    Version:      0.1.2
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.1.1: the scale is the texture sets' too, #700)
+ *    Modified:     29-12-2026 (0.1.2: its calls stop while a list is posted, #1140);
+ *                  24-12-2026 (0.1.1: the scale is the texture sets' too, #700)
  *    Author:       Sebastian Toyos
  */
 
@@ -25,6 +26,8 @@ static_assert(LEVEL_MARGIN_ONE == 256);
 const mesh_t *
 render_levels_pick(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)
 {
+	POSTED_CHECK();
+
 	assert(levels != NULL);
 	assert(levels->levels != NULL);
 	assert((levels->count > 0) && (levels->count < UINT8_MAX));
@@ -87,6 +90,8 @@ render_levels_pick(const mesh_levels_t *levels, const fix16_mat43_t *world_matri
 void
 render_levels_xform(const mesh_levels_t *levels, const fix16_mat43_t *world_matrix, uint8_t *level)
 {
+	POSTED_CHECK();
+
 	const mesh_t * const mesh = render_levels_pick(levels, world_matrix, level);
 
 	if (mesh != NULL) {

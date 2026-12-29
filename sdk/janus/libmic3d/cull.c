@@ -6,9 +6,10 @@
  *                  the command list is the same with the cull and without it. With it, the sphere of a mesh
  *                  (mesh_bound_make) and the last frame's counts.
  *                  The occluders' and the portals' tests (occlude.c) are asked here too.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.5.0: the occluders and the portals by pointers, #1021);
+ *    Modified:     29-12-2026 (0.5.1: its calls stop while a list is posted, #1140);
+ *                  24-12-2026 (0.5.0: the occluders and the portals by pointers, #1021);
  *                  24-12-2026 (0.4.0: the test without the count, #700);
  *                  24-12-2026 (0.3.0: a quick test for the frustum alone, and the whole one after it only for a mesh
  *                  it can't tell, #698);
@@ -157,6 +158,8 @@ static fix16_t _radius_stretch(fix16_t radius, uint32_t stretch, uint32_t slack)
 void
 render_cull_set(render_cull_t culls)
 {
+	POSTED_CHECK();
+
 	_cull.culls = culls;
 
 	__cull_quick_update();
@@ -165,12 +168,16 @@ render_cull_set(render_cull_t culls)
 const render_mesh_stats_t *
 render_mesh_stats_get(void)
 {
+	POSTED_CHECK();
+
 	return &_cull.last_counts;
 }
 
 void
 mesh_bound_make(mesh_t *mesh)
 {
+	POSTED_CHECK();
+
 	assert(mesh != NULL);
 	assert((mesh->points != NULL) || (mesh->points_count == 0));
 

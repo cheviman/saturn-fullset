@@ -5,9 +5,10 @@
  *                  occluder is a flat four-sided face: a mesh wholly behind it, as the camera sees it, is left out. A
  *                  portal is an opening between two rooms: what is drawn between render_portal_enter and
  *                  render_portal_leave shows only inside the rectangle of the screen the opening takes.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      24-12-2026
- *    Modified:     24-12-2026 (0.3.0: reached by pointers, and a portal's faces clipped as the list is made, #1021)
+ *    Modified:     29-12-2026 (0.3.1: its calls stop while a list is posted, #1140);
+ *                  24-12-2026 (0.3.0: reached by pointers, and a portal's faces clipped as the list is made, #1021)
  *                  24-12-2026 (0.2.0: a portal's faces clipped to its rectangle, #1016)
  *                  24-12-2026 (0.1.1: the quick test is told when there is one, #698)
  *    Author:       Sebastian Toyos
@@ -125,6 +126,8 @@ static const occlude_ops_t _ops = {
 bool
 render_occluder_add(const fix16_vec3_t *corners)
 {
+	POSTED_CHECK();
+
 	assert(corners != NULL);
 
 	__render_display_check();
@@ -164,6 +167,8 @@ render_occluder_add(const fix16_vec3_t *corners)
 bool
 render_portal_enter(const fix16_vec3_t *corners)
 {
+	POSTED_CHECK();
+
 	assert(corners != NULL);
 	assert(_occlude.portals_count < CONFIG_MIC3D_PORTALS_COUNT);
 
@@ -295,6 +300,8 @@ render_portal_enter(const fix16_vec3_t *corners)
 void
 render_portal_leave(void)
 {
+	POSTED_CHECK();
+
 	assert(_occlude.portals_count > 0);
 
 	_occlude.portals_count--;

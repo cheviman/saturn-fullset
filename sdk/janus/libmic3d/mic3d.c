@@ -18,6 +18,8 @@ static gst_t _gst;
 void
 mic3d_init(workarea_mic3d_t *workarea)
 {
+    POSTED_CHECK();
+
     assert(workarea != NULL);
 
     assert(workarea->depth_values != NULL);

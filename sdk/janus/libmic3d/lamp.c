@@ -2,8 +2,9 @@
  *    Name:         lamp.c
  *    Description:  The baked lamps that change (#1010): a group's level, in the lookup tables its faces are drawn with.
  *                  satasset makes the tables (tools/asset/model.c) and mic3d.h says what a level means.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     29-12-2026 (0.1.1: its calls stop while a list is posted, #1140)
  *    Author:       Sebastian Toyos
  */
 
@@ -32,6 +33,8 @@ _channel_scale(uint32_t color, uint32_t taken)
 void
 lamp_group_set(const lamp_table_t *tables, uint32_t count, vdp1_vram_t vram_base, uint32_t level)
 {
+	POSTED_CHECK();
+
 	assert(tables != NULL);
 	assert((vram_base % TABLE_BOUNDARY) == 0);
 	assert(level <= LAMP_LEVEL_MAX);

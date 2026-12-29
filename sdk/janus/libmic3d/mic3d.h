@@ -581,6 +581,54 @@ typedef struct render_mesh_instance {
 extern void render_meshes_xform(const render_mesh_instance_t *instances, uint32_t count);
 
 /**
+ * Hands a list of meshes to the slave SH-2 and returns at once (#1140): the slave draws it alone, as render_meshes_xform
+ * does on one CPU, the same commands sorted into the same lists in the same order, while the program goes on with its
+ * own work. render_meshes_wait ends it, and then render_cmdt_insert and render_end as always. For a program whose own
+ * logic fills the master.
+ *
+ * Between the two:
+ * - The program calls nothing of libmic3d: the slave owns its state. A call stops on an assert that names it. But
+ *   mic3d/model_draw.h's, which read and write none of that state.
+ * - What the list is drawn from stays as it was: the instances, their meshes and matrices, the textures, the camera
+ *   (camera_matrix_get's matrix too) and the display mode. A program that moves its meshes meanwhile keeps two sets of
+ *   matrices and posts one while it writes the other.
+ * - The program's own jobs (cpu/job.h) share the slave: one posted before runs before the list, and the list's end
+ *   waits for one that runs.
+ *
+ * With RENDER_CPUS_MASTER (render_cpus_set) the post draws the list itself, on the master, and the wait has nothing to
+ * wait for: the same program on one CPU. With RENDER_CPUS_SPLIT the slave must be one of the job system's workers
+ * (cpu_jobs_workers_set).
+ *
+ * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
+ *
+ * @param instances The meshes, in the order they are drawn; may be NULL when count is 0.
+ * @param count How many.
+ *
+ * ### Example
+ * @code{.c}
+ * static render_mesh_instance_t road[2];
+ * extern void logic_run(void); // the program's own, which doesn't move what road draws
+ * render_cpus_set(RENDER_CPUS_SPLIT);
+ * render_meshes_post(road, 2);
+ * logic_run();
+ * render_meshes_wait();
+ * render_end();
+ * @endcode
+ */
+extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t count);
+/**
+ * Waits for the slave to end the list render_meshes_post gave it (#1140), after which libmic3d is the program's again.
+ * Only after a render_meshes_post, once.
+ *
+ * ### Example
+ * @code{.c}
+ * render_meshes_wait();
+ * render_end();
+ * @endcode
+ */
+extern void render_meshes_wait(void);
+
+/**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands
  * for the frame. A mesh whose bounding sphere is out of view is left out before any of it (render_cull_set).
  *

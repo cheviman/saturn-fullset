@@ -12,6 +12,8 @@
 void
 camera_type_set(camera_type_t type)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     render->camera_type = type;
@@ -22,6 +24,8 @@ camera_type_set(camera_type_t type)
 void
 camera_lookat(const camera_t *camera)
 {
+    POSTED_CHECK();
+
     assert(camera != NULL);
 
     render_t * const render = __state.render;
@@ -35,6 +39,8 @@ camera_lookat(const camera_t *camera)
 void
 camera_moveto(const camera_t *camera)
 {
+    POSTED_CHECK();
+
     assert(camera != NULL);
 
     render_t * const render = __state.render;
@@ -55,6 +61,8 @@ camera_moveto(const camera_t *camera)
 fix16_mat43_t *
 camera_matrix_get(void)
 {
+    POSTED_CHECK();
+
     render_t * const render = __state.render;
 
     __cull_camera_changed(true);
