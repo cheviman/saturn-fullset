@@ -14475,6 +14475,16 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **An MCP server's paths aren't trusted** (27-12-2026, #900): the caller is an agent that may have read hostile text. The console's server
   reads and writes only inside the project's folder or `--files`, only the kinds of file it has to do with, and never over a file.
 
+### A streamed cell plane on a 640 or 704 dot screen is two pages across (#1143, 29-12-2026)
+
+- **Where the screen and a dot more don't fit one page**, `scroll_plane` sets PLSZ to 2H x 1V (ST-058-R2 p. 79) and
+  its window is the two pages, the left one first in VRAM (Figure 4.13). A plane that fits a page is placed as before,
+  with the same VRAM and register words, which scenes 0 to 19 check against the rules worked out apart. The names take
+  twice the bytes and their alignment (p. 84, Table 4.8): 8000H for two-word names of 8 x 8 patterns.
+- **`plane_map_update` divides nothing**: the window's place in the repeated map is kept when the window moves, and the
+  box's writer is out of line for one and two words. A box of 4 x 2 cells, on chevoz: 860 cycles once in the window,
+  1,416 twice, 2,601 four times, against 109 for a loop written for that one plane. Not run on the console.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).

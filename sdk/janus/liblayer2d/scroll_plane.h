@@ -5,9 +5,11 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067);
+ *    Modified:     29-12-2026 (0.4.0: planes of two pages across for a screen wider than one page's window, and
+ *                  plane_map_update's cost, #1143);
+ *                  26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067);
  *                  24-12-2026 (0.2.0: plane_map_update, and a tile set the program writes, #1008);
  *                  18-12-2026 (0.1.6: an example for every function, #44);
  *                  13-12-2026 (0.1.5: a doc comment for every public name, #44);
@@ -40,7 +42,8 @@
  *    - In a bank: first a bit map, from the bank's start (its boundary is 20000H, Table 4.11, p. 97: one a
  *      bank, which plane_banks plans, #214), or the rest of one that began in the bank before. A tile set larger
  *      than a bank is there as a bit map is, from its bank's start, its bytes rounded up to 4000H, the largest page
- *      (Table 4.8), so that what follows it starts aligned (#1067). Then the
+ *      (Table 4.8), or to the bytes of a plane of two pages of two-word names (8000H), so that what follows it
+ *      starts aligned (#1067, #1143). Then the
  *      pattern name tables of the planes that have their names there, by page size, larger first, then by
  *      screen, then the tile sets of the planes that have their characters there, by screen. A tile set two planes
  *      share (plane_t.cg_shared) is there once, by the first one's screen. A bit map's
@@ -48,13 +51,21 @@
  *      aligned. Each size is a multiple of
  *      the alignment it needs (a page, Table 4.8, p. 84; 20H a character, Table 4.2, p. 53) and the
  *      alignments fall, so nothing is left between them and a bank holds the bytes plane_banks counted.
- *    - A cell plane is one page (PLSZ 1 H page x 1 V page), and its four planes A to D (map registers, p. 87)
- *      are that page, so the screen repeats every 512 dots both ways. The page holds a window of the map:
- *      PLANE_PAGE_CELLS cells (or PLANE_PAGE_TILES 16x16 tiles) each way, starting margin cells left of and
- *      above the tile under the screen's top-left dot, margin = (page tiles - tiles the screen spans) / 2 with
- *      the screen spanning width / tile + 1 tiles (height likewise). Map tile (x, y) of the window is at page
- *      tile (x mod page tiles, y mod page tiles), and the map repeats past its edges: tile (x, y) is map entry
- *      (x mod map_width, y mod map_height).
+ *    - A cell plane is one page (PLSZ 1 H page x 1 V page), or two across (2 H pages x 1 V page, p. 79) where
+ *      the screen is wider than one page's window and the map doesn't fill its page: at 640 and 704 dots the screen
+ *      spans 81 to 89 cells of 8 dots, or 41 to 45 tiles of 16, more than a page's 64 (or 32) (#1143). Its four
+ *      planes A to D (map registers, p. 87) are that plane, so the screen repeats every 512 dots both ways, or 1024
+ *      across with two pages. The plane holds a window of the map: page tiles * pages tiles across and page tiles
+ *      down, starting margin tiles left of and above the tile under the screen's top-left dot, margin = (the
+ *      window's tiles - tiles the screen spans) / 2 with the screen spanning width / tile + 1 tiles (height
+ *      likewise). Map tile (x, y) of the window is at plane tile (x mod window width, y mod page tiles), in the
+ *      second page when its column is past a page's (page 0 then page 1 in VRAM, Figure 4.13, p. 79), and the map
+ *      repeats past its edges: tile (x, y) is map entry (x mod map_width, y mod map_height).
+ *    - A plane's names take its pages: 2000H bytes a page of 8x8 tiles in one word and 4000H in two, 800H and
+ *      1000H for 16x16 tiles (Table 4.8, p. 84). A plane of two pages is on a boundary of its own bytes (Table
+ *      4.8's note on the map number's low bit): 4000H in one word and 8000H in two, for 8x8 tiles. At 640 x 448
+ *      dots, 88 x 60 cells of 256 colours and a tile set of the whole map (337,920 bytes, two-word names): 8000H
+ *      bytes of names, after the tiles in their last bank or in another, as plane_banks places them.
  *    - Colour RAM: each plane with palettes gets a region from PLANE_CRAM_BLOCK-entry boundaries, from
  *      config->cram_first, by screen, its colour RAM address offset (CRAOFA NxCAOS, p. 217) pointing there;
  *      palette i of the plane is at entry i * colours of the region (16, 256 or 2048), so its palette number
@@ -283,7 +294,12 @@ typedef struct plane_state {
 	/// Tiles a page side, and the window's margin and top-left map tile.
 	uint8_t page_tiles;
 	/**
-	 * Tiles of margin on each side of the page's window horizontally, so the CPU can write ahead of the scroll
+	 * Pages across the plane (#1143): 2 where the screen is wider than one page's window and the map streams, else 1.
+	 * The window is page_tiles * pages tiles across and page_tiles down.
+	 */
+	uint8_t pages;
+	/**
+	 * Tiles of margin on each side of the plane's window horizontally, so the CPU can write ahead of the scroll
 	 * without disturbing what is on screen.
 	 */
 	uint8_t margin_x;
@@ -293,6 +309,9 @@ typedef struct plane_state {
 	int32_t window_x;
 	/** The map tile at the top-left of the page's window, in the vertical direction. */
 	int32_t window_y;
+	/** The column and row of the map that tile is (window_x mod map_width, window_y mod map_height). */
+	uint16_t window_map_x;
+	uint16_t window_map_y;
 	/** The current horizontal scroll position in dots, as a fix16_t. */
 	fix16_t scroll_x;
 	/** The current vertical scroll position in dots, as a fix16_t. */
@@ -392,9 +411,17 @@ extern void plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t
 extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y);
 
 /// Shows what the program changed of the plane's map (plane_t.map, which it writes itself): the pattern names of a box of
-/// its entries are written, now and by the CPU, wherever the page holds it. A program calls it in the vertical blank, or
-/// gives the pattern names' bank to the CPU (cpu_banks). The new entries' palettes and flags must be ones the plane's
-/// names can have: one word when the map it was placed with could be named so (this file's first comment).
+/// its entries are written, now and by the CPU, wherever the plane holds it (more than once where the window is larger
+/// than the map). A program calls it in the vertical blank, or gives the pattern names' bank to the CPU (cpu_banks). The
+/// new entries' palettes and flags must be ones the plane's names can have: one word when the map it was placed with
+/// could be named so (this file's first comment).
+///
+/// Cost on the native (sdk/tests/planes/update.py, #1143), a box of 4 x 2 cells of 256 colours in two-word names on a
+/// plane of two pages at 640 x 448, its bank given to the CPU and written during the display: 860 CPU cycles a call
+/// where the window holds the box once, 1,416 where it holds it twice (part of the map is in the window twice when the
+/// window is larger than the map), 2,601 four times, 1,222 on average over boxes all over the map. A loop a program
+/// writes by hand for the same eight names, working each from the cell's place and writing one copy, takes 109.
+/// //? The console hasn't run it.
 ///
 /// @param layer The layer holding the plane.
 /// @param screen The screen whose plane's map changed.
@@ -410,6 +437,12 @@ extern void plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x
 /// map[(10 * 64) + 20] = PLANE_CELL(7, 0, 0); // the door is open now
 /// vdp2_sync_wait();
 /// plane_map_update(&layer, VDP2_SCRN_NBG0, 20, 10, 1, 1);
+///
+/// // A light on a floor of 88 x 60 cells at 640 x 448: the boxes of 4 x 2 cells whose palette changed.
+/// for (uint32_t i = 0; i < 8; i++) {
+/// 	floor[((row + (i / 4)) * 88) + column + (i % 4)] = PLANE_CELL(tile[i], light, 0);
+/// }
+/// plane_map_update(&layer, VDP2_SCRN_NBG0, column, row, 4, 2);
 /// @endcode
 extern void plane_map_update(plane_layer_t *layer, vdp2_scrn_t screen, uint16_t column, uint16_t row, uint16_t width,
     uint16_t height);

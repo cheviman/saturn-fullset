@@ -13,6 +13,12 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **liblayer2d: a streamed cell plane at 640 and 704 dots** (`scroll_plane.h`, #1143). Where the screen is wider than one
+  page's window and the map doesn't fill its page, the plane takes two pages across (PLSZ 2 H pages x 1 V page), and
+  `plane_scroll_set` and `plane_map_update` work on it as on any other. Its names take 4000H bytes in one word and
+  8000H in two, for 8x8 tiles; a plane that fits in a page is placed as before. `plane_state_t` has new fields,
+  `pages`, `window_map_x` and `window_map_y`. `plane_map_update` no longer divides, and writes a box with a writer of
+  its own.
 - **A long sample plays on several slots at once** (`scsp_sound_sample_ring_take()`, #1130): one more ring for each more slot,
   with the data shared, so three cars run the same engine loop at three pitches. The driver copies a long sample into its ring
   some five times faster (#1136): on the native three such streams arrive in time at 88.2 kHz each, and not at 176.4. The

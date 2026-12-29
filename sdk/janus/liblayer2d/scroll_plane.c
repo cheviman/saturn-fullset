@@ -5,9 +5,11 @@
  *                  works out their cycle patterns (plane_banks, #123) and streams a map into its page as the
  *                  plane scrolls. The pattern name rules are pattern_name.c's since #124. scroll_plane.h says where everything goes; sdk/tests/planes/planes_rules.py works
  *                  the same out apart.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      23-11-2026
- *    Modified:     26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067)
+ *    Modified:     28-12-2026 (0.4.0: planes of two pages across for a screen wider than one page's window, and
+ *                  plane_map_update without a division, #1143)
+ *                  26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067)
  *                  24-12-2026 (0.2.0: plane_map_update, and a tile set left empty for the program to write, #1008)
  *                  22-12-2026 (0.1.8: the streaming's pattern names from what the plane fixes, #944)
  *                  21-12-2026 (0.1.7: a jump of whole periods of the map in its page writes nothing, #861)
@@ -42,6 +44,9 @@
 #define _CHAR_MASK		PATTERN_NAME_CHAR_MASK
 // The largest page, 64 x 64 names of two words, and its boundary (Table 4.8, p. 84).
 #define _PAGE_BYTES_MAX		0x4000UL
+// #1143. Pages across a plane: 2 is PLSZ's 2 H pages x 1 V page (p. 79), pages one after the other, left first (Figure
+// 4.13, p. 79), and the plane on a boundary of its own bytes (Table 4.8, p. 84: the map number's low bit unused).
+#define _PAGES_WIDE		2
 // At 16 colours, the palette number bits the one-word names' supplement holds: 6-4 (Figure 4.10, pp. 71-73).
 #define _SUPPLEMENT_PALETTE	0x70U
 // Bits a dot by colour count (Table 4.1, p. 53): 16, 256, 2048, 32,768, 16,770,000.
@@ -190,13 +195,14 @@ _tiles_bytes(const plane_t *plane)
 }
 
 // #1067. The bytes the plan counts for a tile set. One larger than a bank ends in its last bank with the pages after
-// it, which start aligned: up to the largest page's boundary. A smaller one goes after the pages.
+// it, which start aligned: up to `align`, the largest page's boundary or the largest plane of names'. A smaller one
+// goes after the pages.
 static uint32_t
-_tiles_room(const plane_t *plane)
+_tiles_room(const plane_t *plane, uint32_t align)
 {
 	const uint32_t bytes = _tiles_bytes(plane);
 
-	return (bytes <= PLANE_BANKS_BANK_SIZE) ? bytes : ((bytes + _PAGE_BYTES_MAX - 1) & ~(_PAGE_BYTES_MAX - 1));
+	return (bytes <= PLANE_BANKS_BANK_SIZE) ? bytes : ((bytes + align - 1) & ~(align - 1));
 }
 
 static uint32_t
@@ -205,6 +211,30 @@ _page_bytes(const plane_t *plane, bool two_words)
 	const uint32_t tiles = plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS;
 
 	return tiles * tiles * (two_words ? 4 : 2);
+}
+
+// #1143. The bytes of a plane's names: its pages.
+static uint32_t
+_names_bytes(const plane_state_t *state)
+{
+	return _page_bytes(state->plane, state->two_words) * state->pages;
+}
+
+// #1143. The boundary what follows a tile set larger than a bank needs: a plane of two pages of two-word names is
+// 8000H bytes, past the largest page's 4000H. Every plane of one page leaves it at 4000H, as before.
+static uint32_t
+_names_align(const plane_layer_t *layer)
+{
+	uint32_t align = _PAGE_BYTES_MAX;
+
+	for (int k = 0; k < PLANE_SCREENS; k++) {
+		const plane_state_t * const state = &layer->nbg[k];
+
+		if ((state->plane != NULL) && !state->plane->bitmap && (_names_bytes(state) > align)) {
+			align = _names_bytes(state);
+		}
+	}
+	return align;
 }
 
 static uint8_t
@@ -262,15 +292,16 @@ _jump_rest(int32_t jump, int32_t map_side, int32_t page_side)
 	return _mod(jump + (period / 2), period) - (period / 2);
 }
 
-// Writes map tiles [x0, x0 + w) x [y0, y0 + h) into the page, each at its page tile, their names in one word or two
-// (two_words is a constant in each of the two copies the compiler makes). What the plane fixes in a name is worked out
-// once before the loops (pattern_name_fix), and the name of the entry before is kept while the entry is the same, as a
-// sky's or a floor's are (#944). The map's remainder is divided out for the first tile and row alone and goes round
-// with them after: two divisions a tile were most of what one cost (#929). The page's tiles a side are 32 or 64, so
-// its remainders are masks, a negative tile's too.
+// Writes map tiles [x0, x0 + w) x [y0, y0 + h) into the page at `pn` (its VRAM address), each at its page tile, the
+// first one the map's entry (map_first, map_y), their names in one word or two (two_words is a constant in each of the
+// two copies the compiler makes). What the plane fixes in a name is worked out once before the loops
+// (pattern_name_fix), and the name of the entry before is kept while the entry is the same, as a sky's or a floor's are
+// (#944). The map's remainder is the caller's for the first tile and row and goes round with them after: two divisions
+// a tile were most of what one cost (#929). The page's tiles a side are 32 or 64, so its remainders are masks, a
+// negative tile's too.
 static inline void __always_inline
-_window_names(const plane_state_t *state, const pattern_name_fixed_t *fixed, bool two_words, int32_t x0, int32_t y0,
-    int32_t w, int32_t h)
+_window_names(const plane_state_t *state, const pattern_name_fixed_t *fixed, bool two_words, uint32_t pn, int32_t x0,
+    int32_t y0, uint32_t map_first, uint32_t map_y, int32_t w, int32_t h)
 {
 	const plane_t * const plane = state->plane;
 	const uint32_t map_width = plane->map_width;
@@ -279,12 +310,10 @@ _window_names(const plane_state_t *state, const pattern_name_fixed_t *fixed, boo
 	const uint32_t page_mask = page_width - 1;
 	// The page's entries, a power of two: a row further is a page_width further, round.
 	const uint32_t page_last = page_width * page_width - 1;
-	const uint32_t map_first = (uint32_t)_mod(x0, (int32_t)map_width);
-	uint32_t map_y = (uint32_t)_mod(y0, (int32_t)map_height);
 	const plane_cell_t *row = &plane->map[map_y * map_width];
 	uint32_t page_row = ((uint32_t)y0 & page_mask) * page_width;
-	volatile uint32_t * const page2 = (volatile uint32_t *)VDP2_VRAM_ADDR(0, state->pn_vram);
-	volatile uint16_t * const page1 = (volatile uint16_t *)VDP2_VRAM_ADDR(0, state->pn_vram);
+	volatile uint32_t * const page2 = (volatile uint32_t *)VDP2_VRAM_ADDR(0, pn);
+	volatile uint16_t * const page1 = (volatile uint16_t *)VDP2_VRAM_ADDR(0, pn);
 	plane_cell_t kept = row[map_first];
 	uint32_t word = two_words ? pattern_name_two(fixed, kept) : pattern_name_one(fixed, kept);
 
@@ -318,19 +347,104 @@ _window_names(const plane_state_t *state, const pattern_name_fixed_t *fixed, boo
 	}
 }
 
-// _window_names for a plane: w and h are above 0.
+// #1143. _window_names over the plane's pages: in a plane of two, the box is cut where it crosses from one page to the
+// other (the page of a map tile x is bit 6 of it, bit 5 for 16x16 tiles), and each part is written in its page.
+static inline void __always_inline
+_window_pages(const plane_state_t *state, const pattern_name_fixed_t *fixed, bool two_words, int32_t x0, int32_t y0,
+    uint32_t map_x, uint32_t map_y, int32_t w, int32_t h)
+{
+	if (state->pages == 1) {
+		_window_names(state, fixed, two_words, state->pn_vram, x0, y0, map_x, map_y, w, h);
+		return;
+	}
+	const uint32_t side = (uint32_t)state->page_tiles;
+	const uint32_t page_bytes = side * side * (two_words ? 4 : 2);
+
+	while (w > 0) {
+		const int32_t rest = (int32_t)(side - ((uint32_t)x0 & (side - 1)));
+		const int32_t part = (w < rest) ? w : rest;
+
+		_window_names(state, fixed, two_words, state->pn_vram + (((uint32_t)x0 & side) ? page_bytes : 0), x0, y0,
+		    map_x, map_y, part, h);
+		x0 += part;
+		w -= part;
+		map_x += (uint32_t)part;
+		while (map_x >= state->plane->map_width) {
+			map_x -= state->plane->map_width;
+		}
+	}
+}
+
+// Writes map tiles [x0, x0 + w) x [y0, y0 + h) wherever the plane holds them. w and h are above 0.
 static void
 _window_write(const plane_state_t *state, int32_t x0, int32_t y0, int32_t w, int32_t h)
 {
 	const plane_t * const plane = state->plane;
 	const pattern_name_fixed_t fixed = pattern_name_fix(plane->colours, plane->big, state->first_char,
 	    state->tile_chars);
+	const uint32_t map_x = (uint32_t)_mod(x0, (int32_t)plane->map_width);
+	const uint32_t map_y = (uint32_t)_mod(y0, (int32_t)plane->map_height);
 
 	if (state->two_words) {
-		_window_names(state, &fixed, true, x0, y0, w, h);
+		_window_pages(state, &fixed, true, x0, y0, map_x, map_y, w, h);
 	} else {
-		_window_names(state, &fixed, false, x0, y0, w, h);
+		_window_pages(state, &fixed, false, x0, y0, map_x, map_y, w, h);
 	}
+}
+
+// #1143. plane_map_update's writer: the names of a box of the map's entries (`from`, a row every map_width) at the
+// plane's tiles (x, y) and on, cut where it crosses a page. A box is a few tiles, so it has no kept name and none of
+// the streaming's rounds of the map: what a call costs is mostly what it writes.
+static inline void __always_inline
+_box_names(const plane_state_t *state, const pattern_name_fixed_t *fixed, bool two_words, uint32_t x, uint32_t y,
+    const plane_cell_t *from, uint32_t w, uint32_t h)
+{
+	const uint32_t side = (uint32_t)state->page_tiles;
+	const uint32_t mask = side - 1;
+	const uint32_t last = side * side - 1;
+	const uint32_t stride = state->plane->map_width;
+	// The second page's bit of a plane tile across, 0 in a plane of one page.
+	const uint32_t second = (state->pages == _PAGES_WIDE) ? side : 0;
+	const uint32_t first_row = (y & mask) * side;
+
+	while (w > 0) {
+		const uint32_t column = x & mask;
+		const uint32_t part = (w < (side - column)) ? w : (side - column);
+		const uint32_t pn = state->pn_vram + ((x & second) ? (side * side * (two_words ? 4 : 2)) : 0);
+		const plane_cell_t *row = from;
+		uint32_t page_row = first_row;
+
+		for (uint32_t lines = h; lines > 0; lines--) {
+			if (two_words) {
+				volatile uint32_t *to = (volatile uint32_t *)VDP2_VRAM_ADDR(0, pn) + page_row + column;
+
+				for (uint32_t i = 0; i < part; i++) {
+					*to++ = pattern_name_two(fixed, row[i]);
+				}
+			} else {
+				volatile uint16_t *to = (volatile uint16_t *)VDP2_VRAM_ADDR(0, pn) + page_row + column;
+
+				for (uint32_t i = 0; i < part; i++) {
+					*to++ = (uint16_t)pattern_name_one(fixed, row[i]);
+				}
+			}
+			row += stride;
+			page_row = (page_row + side) & last;
+		}
+		x += part;
+		from += part;
+		w -= part;
+	}
+}
+
+// #1143. Where the window's first tile is in the map, kept for plane_map_update, which then divides nothing.
+static void
+_window_at(plane_state_t *state, int32_t x, int32_t y)
+{
+	state->window_x = x;
+	state->window_y = y;
+	state->window_map_x = (uint16_t)_mod(x, (int32_t)state->plane->map_width);
+	state->window_map_y = (uint16_t)_mod(y, (int32_t)state->plane->map_height);
 }
 
 static void
@@ -354,6 +468,22 @@ _zero(uint32_t vram, uint32_t bytes)
 	for (uint32_t i = 0; i < (bytes / 4); i++) {
 		clear[i] = 0;
 	}
+}
+
+// _box_names in one word and in two, each a function of its own: inlined in plane_map_update it shared its registers
+// with the loops over the copies, and a call spent its time on the stack.
+static void __noinline
+_box_names_one(const plane_state_t *state, const pattern_name_fixed_t *fixed, uint32_t x, uint32_t y,
+    const plane_cell_t *from, uint32_t w, uint32_t h)
+{
+	_box_names(state, fixed, false, x, y, from, w, h);
+}
+
+static void __noinline
+_box_names_two(const plane_state_t *state, const pattern_name_fixed_t *fixed, uint32_t x, uint32_t y,
+    const plane_cell_t *from, uint32_t w, uint32_t h)
+{
+	_box_names(state, fixed, true, x, y, from, w, h);
 }
 
 // #125. Whether the plane shows rows or columns its scroll's window doesn't hold, and whether its map fills its page.
@@ -431,8 +561,10 @@ _check(const plane_t *plane, uint16_t width, uint16_t height)
 	const uint32_t page = plane->big ? PLANE_PAGE_TILES_BIG : PLANE_PAGE_CELLS;
 
 	// A map that fills its page whole is in the page whatever the scroll, so the screen may be wider or taller than
-	// a page (640 and 704 dots, #126): the page repeats over the plane's four planes (scroll_plane.h).
-	assert(_page_whole(plane) || ((width / dots + 1) <= page) || !"plane: the screen is wider than a page's window");
+	// a page (640 and 704 dots, #126): the page repeats over the plane's four planes (scroll_plane.h). One that
+	// doesn't takes a plane of two pages across where the screen is wider than a page's window (#1143).
+	assert(_page_whole(plane) || ((width / dots + 1) <= (page * _PAGES_WIDE)) ||
+	    !"plane: the screen is wider than two pages' window");
 	assert(_page_whole(plane) || ((height / dots + 1) <= page) || !"plane: the screen is taller than a page's window");
 	const uint32_t entries = (uint32_t)plane->map_width * plane->map_height;
 
@@ -529,8 +661,8 @@ _plan(plane_layer_t *layer, plane_banks_screens_t *screens, bool set, const plan
 			// (#214). _place() puts it there first.
 			s->cg_size = _bitmap_bytes(plane);
 		} else {
-			s->pn_size = _page_bytes(plane, state->two_words);
-			s->cg_size = _tiles_room(plane);
+			s->pn_size = _names_bytes(state);
+			s->cg_size = _tiles_room(plane, _names_align(layer));
 		}
 	}
 	// Four timings a cycle in high resolution and on the exclusive monitor, HRESO 010B to 111B (p. 31: "the
@@ -579,7 +711,8 @@ _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 			continue;
 		}
 		const uint8_t b = layer->plan.cg_bank[k];
-		uint32_t left = state->plane->bitmap ? _bitmap_bytes(state->plane) : _tiles_room(state->plane);
+		uint32_t left = state->plane->bitmap ? _bitmap_bytes(state->plane) :
+		    _tiles_room(state->plane, _names_align(layer));
 
 		state->cg_vram = (uint32_t)b * PLANE_BANKS_BANK_SIZE;
 		for (uint8_t i = b; left > 0; i++) {
@@ -601,7 +734,7 @@ _place(plane_layer_t *layer, uint32_t used[PLANE_BANKS_BANKS])
 			sizes[k] = 0;
 			if ((state->plane != NULL) && !state->plane->bitmap && (layer->plan.pn_bank[k] == b)) {
 				done[k] = false;
-				sizes[k] = _page_bytes(state->plane, state->two_words);
+				sizes[k] = _names_bytes(state);
 			}
 		}
 		for (;;) {
@@ -707,8 +840,12 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 			const uint32_t span_x = layer->width / dots + 1;
 			const uint32_t span_y = layer->height / dots + 1;
 
+			// #1143: two pages across where one page's window doesn't hold the screen and the map has to stream.
+			state->pages = (uint8_t)((!_page_whole(state->plane) && (span_x > state->page_tiles)) ? _PAGES_WIDE : 1);
+			const uint32_t window = (uint32_t)state->page_tiles * state->pages;
+
 			// A screen wider or taller than the page (#126, a page-whole map only) takes no margin.
-			state->margin_x = (uint8_t)((state->page_tiles > span_x) ? ((state->page_tiles - span_x) / 2) : 0);
+			state->margin_x = (uint8_t)((window > span_x) ? ((window - span_x) / 2) : 0);
 			state->margin_y = (uint8_t)((state->page_tiles > span_y) ? ((state->page_tiles - span_y) / 2) : 0);
 		}
 	}
@@ -830,7 +967,7 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 				.char_size = plane->big ? VDP2_SCRN_CHAR_SIZE_2X2 : VDP2_SCRN_CHAR_SIZE_1X1,
 				.pnd_size = state->two_words ? 2 : 1,
 				.aux_mode = VDP2_SCRN_AUX_MODE_0,
-				.plane_size = VDP2_SCRN_PLANE_SIZE_1X1,
+				.plane_size = (state->pages == _PAGES_WIDE) ? VDP2_SCRN_PLANE_SIZE_2X1 : VDP2_SCRN_PLANE_SIZE_1X1,
 				.cpd_base = VDP2_VRAM_ADDR(0, state->cg_vram),
 				.palette_base = _cram_entry(high * _PALETTE_SIZE[PLANE_BANKS_COLOURS_16])
 			};
@@ -842,9 +979,9 @@ plane_layer_set(plane_layer_t *layer, const plane_t *planes, uint8_t count, cons
 			};
 
 			vdp2_scrn_cell_format_set(&format, &map);
-			state->window_x = -(int32_t)state->margin_x;
-			state->window_y = -(int32_t)state->margin_y;
-			_window_write(state, state->window_x, state->window_y, state->page_tiles, state->page_tiles);
+			_window_at(state, -(int32_t)state->margin_x, -(int32_t)state->margin_y);
+			_window_write(state, state->window_x, state->window_y, (int32_t)state->page_tiles * state->pages,
+			    state->page_tiles);
 		}
 		// #125: NBG0's and NBG1's reduction designation, increments of 1, no line scroll and the cell scroll's
 		// table at zero.
@@ -899,7 +1036,9 @@ plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	if (plane->bitmap) {
 		return;
 	}
+	// The window's tiles across and down: the plane's pages (#1143).
 	const int32_t pt = state->page_tiles;
+	const int32_t ptx = pt * state->pages;
 	// Each side a constant, so its division is a shift: by a side read at run time it is libgcc's loop, twice a frame
 	// for each plane that scrolls (#929).
 	const int32_t nx = (plane->big ? _floor_div(_dots(x), PLANE_TILE_DOTS_BIG) :
@@ -910,30 +1049,31 @@ plane_scroll_set(plane_layer_t *layer, vdp2_scrn_t screen, fix16_t x, fix16_t y)
 	int32_t dy = ny - state->window_y;
 
 	// Only a jump pays for the divisions: a scroll of under a page never gets here.
-	if ((dx >= pt) || (dx <= -pt)) {
-		dx = _jump_rest(dx, plane->map_width, pt);
+	if ((dx >= ptx) || (dx <= -ptx)) {
+		dx = _jump_rest(dx, plane->map_width, ptx);
 	}
 	if ((dy >= pt) || (dy <= -pt)) {
 		dy = _jump_rest(dy, plane->map_height, pt);
 	}
-	if ((dx >= pt) || (dx <= -pt) || (dy >= pt) || (dy <= -pt)) {
-		_window_write(state, nx, ny, pt, pt);
+	if ((dx >= ptx) || (dx <= -ptx) || (dy >= pt) || (dy <= -pt)) {
+		_window_write(state, nx, ny, ptx, pt);
 	} else {
 		// The columns that enter, over the new window's rows; then the rows that enter, over its columns. The
 		// window they enter is the one before, moved by whole periods: it starts at nx - dx, ny - dy.
 		if (dx > 0) {
-			_window_write(state, nx - dx + pt, ny, dx, pt);
+			_window_write(state, nx - dx + ptx, ny, dx, pt);
 		} else if (dx < 0) {
 			_window_write(state, nx, ny, -dx, pt);
 		}
 		if (dy > 0) {
-			_window_write(state, nx, ny - dy + pt, pt, dy);
+			_window_write(state, nx, ny - dy + pt, ptx, dy);
 		} else if (dy < 0) {
-			_window_write(state, nx, ny, pt, -dy);
+			_window_write(state, nx, ny, ptx, -dy);
 		}
 	}
-	state->window_x = nx;
-	state->window_y = ny;
+	if ((nx != state->window_x) || (ny != state->window_y)) {
+		_window_at(state, nx, ny);
+	}
 }
 
 void
@@ -948,24 +1088,36 @@ plane_map_update(plane_layer_t *layer, vdp2_scrn_t screen, uint16_t column, uint
 	assert(!plane->bitmap || !"plane: a bit map has no map");
 	assert(((((uint32_t)column + width) <= plane->map_width) && (((uint32_t)row + height) <= plane->map_height)) ||
 	    !"plane: a box outside the map");
-	const int32_t right = state->window_x + state->page_tiles;
+	const int32_t right = state->window_x + (int32_t)state->page_tiles * state->pages;
 	const int32_t bottom = state->window_y + state->page_tiles;
-	// The map repeats past its edges, so the page holds the box once each map_width x map_height tiles: from the copy
-	// that starts at the window's first tile or before it, what the window has of each.
-	const int32_t first_x = state->window_x - _mod(state->window_x - column, plane->map_width);
-	const int32_t first_y = state->window_y - _mod(state->window_y - row, plane->map_height);
+	// The map repeats past its edges, so the window holds the box once each map_width x map_height tiles: from the copy
+	// that starts at the window's first tile or before it, what the window has of each. The window's first tile in the
+	// map is kept (_window_at), so a box's place takes no division: a program that changes hundreds of small boxes a
+	// frame pays the writes (#1143). Each copy's first tile in the map is the box's, further by what the window cuts.
+	int32_t before_x = (int32_t)state->window_map_x - column;
+	int32_t before_y = (int32_t)state->window_map_y - row;
 
-	for (int32_t y = first_y; y < bottom; y += plane->map_height) {
+	before_x += (before_x < 0) ? plane->map_width : 0;
+	before_y += (before_y < 0) ? plane->map_height : 0;
+	const pattern_name_fixed_t fixed = pattern_name_fix(plane->colours, plane->big, state->first_char,
+	    state->tile_chars);
+
+	for (int32_t y = state->window_y - before_y; y < bottom; y += plane->map_height) {
 		const int32_t y0 = (y > state->window_y) ? y : state->window_y;
 		const int32_t y1 = ((y + height) < bottom) ? (y + height) : bottom;
 
-		for (int32_t x = first_x; (x < right) && (y0 < y1); x += plane->map_width) {
+		for (int32_t x = state->window_x - before_x; (x < right) && (y0 < y1); x += plane->map_width) {
 			const int32_t x0 = (x > state->window_x) ? x : state->window_x;
 			const int32_t x1 = ((x + width) < right) ? (x + width) : right;
 
-			if (x0 < x1) {
-				_window_write(state, x0, y0, x1 - x0, y1 - y0);
+			if (x0 >= x1) {
+				continue;
 			}
+			const plane_cell_t * const from = &plane->map[((uint32_t)(row + (y0 - y)) * plane->map_width) +
+			    (uint32_t)(column + (x0 - x))];
+
+			(state->two_words ? _box_names_two : _box_names_one)(state, &fixed, (uint32_t)x0, (uint32_t)y0, from,
+			    (uint32_t)(x1 - x0), (uint32_t)(y1 - y0));
 		}
 	}
 }
@@ -1140,8 +1292,7 @@ plane_layer_usage_add(const plane_layer_t *layer)
 		if (plane->bitmap) {
 			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram, _bitmap_bytes(plane)) && kept;
 		} else {
-			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->pn_vram, _page_bytes(plane, state->two_words)) &&
-			    kept;
+			kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->pn_vram, _names_bytes(state)) && kept;
 			if (plane->cg_shared == 0) {
 				kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, state->cg_vram, _tiles_bytes(plane)) && kept;
 			}

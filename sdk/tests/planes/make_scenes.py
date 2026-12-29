@@ -3,9 +3,9 @@
 # Name:         make_scenes.py
 # Description:  Writes scenes.h, the scroll planes test's scenes (#122), from the table below: each tile, map,
 #               palette and picture made by a fixed rule, so main.c and planes.py read the same numbers.
-# Version:      0.1.2
+# Version:      0.2.0
 # Created:      23-11-2026
-# Modified:     29-11-2026
+# Modified:     28-12-2026 (0.2.0: planes of two pages across, #1143); 29-11-2026
 # Author:       Sebastian Toyos
 
 import argparse
@@ -223,6 +223,41 @@ BANKS[SCENE_BITMAP_KEPT] = [(255, 3), (3, 3), (255, 255), (255, 255)]
 # The #125 controls: scene 7's NBG0 line scroll table with line CONTROL_LINE_ROW's entry one dot further; a zoom
 # past ZMCTL's designation; NBG0 at 256 colours reduced up to 1/2 beside NBG2 (Table 5.2).
 CONTROL_LINE = {"scene": 7, "nbg": 0, "row": 100}
+
+# #1143: planes of two pages across, on screens of 640 and 704 dots (HRESO 010B and 011B, p. 16) in double-density
+# interlace. Each map is larger than the screen, scrolled past both pages' edges, and boxes of its entries are changed
+# after the path and written with plane_map_update: a new palette and the horizontal flip toggled. The first is a
+# port's case: a 88 x 60 map of 256 colours, a tile a place of the map, 337,920 bytes of tiles the program writes
+# itself (the table's tiles repeat), two-word names beside the tiles' end in VRAM-B0.
+WIDE_FIRST = len(SCENES)
+SCENES += [
+	{
+		"covers": "640 x 448, a plane of two pages across: 256 colours, 88 x 60 cells of two-word names streamed past both pages' edges, a tile set of 337,920 bytes the program writes, boxes of 4 x 2 written with plane_map_update",
+		"interlace": 2, "hreso": 2, "tv_width": 640, "cpu_banks": 0x8,
+		"nbg": [
+			{"kind": 1, "colours": 1, "big": 0, "tile_count": 5280, "tile_repeat": 16, "tile_by_place": 1, "palette_count": 3, "cells_len": 23, "flags": "FLIPS,PR", "map_w": 88, "map_h": 60, "map_step_x": 1, "map_step_y": 5, "priority": 6, "path": (1900, 700), "scroll": (1100, -77),
+				"updates": [(28, 48, 4, 2), (0, 0, 4, 2), (84, 58, 4, 2), (10, 30, 4, 2), (64, 10, 4, 2), (2, 40, 4, 2), (0, 20, 88, 1)]},
+			{"kind": 0},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+	{
+		"covers": "704 x 448, a plane of two pages across: 16 colours, 50 x 30 tiles of 16x16 dots in one-word names streamed past both pages' edges, boxes written with plane_map_update",
+		"interlace": 2, "hreso": 3, "tv_width": 704,
+		"nbg": [
+			{"kind": 1, "colours": 0, "big": 1, "tile_count": 6, "palette_count": 3, "cells_len": 17, "flags": "FLIPS", "map_w": 50, "map_h": 30, "map_step_x": 1, "map_step_y": 3, "priority": 5, "path": (1500, 500), "scroll": (-301, 77),
+				"updates": [(0, 0, 4, 2), (46, 28, 4, 2), (20, 10, 4, 2), (0, 15, 50, 1)]},
+			{"kind": 0},
+			{"kind": 0},
+			{"kind": 0},
+		]
+	},
+]
+BANKS[WIDE_FIRST] = [(2, 0), (255, 255), (255, 255), (255, 255)]
+BANKS[WIDE_FIRST + 1] = [(255, 255)] * 4
+# The #1143 control: the port's scene with the plane_map_update of one box skipped, the map changed all the same.
+CONTROL_WIDE = {"scene": WIDE_FIRST, "box": 3}
 
 
 def effect_values(spec, count):
@@ -639,9 +674,9 @@ def main():
 	lines.append("/**")
 	lines.append(" *    Name:         scenes.h")
 	lines.append(" *    Description:  Scenes for the scroll planes test.")
-	lines.append(" *    Version:      0.1.0")
+	lines.append(" *    Version:      0.2.0")
 	lines.append(" *    Created:      23-11-2026")
-	lines.append(" *    Modified:     23-11-2026")
+	lines.append(" *    Modified:     28-12-2026")
 	lines.append(" *    Author:       Sebastian Toyos")
 	lines.append(" *")
 	lines.append(" *    Written by make_scenes.py; do not edit by hand.")
@@ -665,6 +700,8 @@ def main():
 	lines.append("#define SCENE_CONTROL_LINE_NBG %d" % CONTROL_LINE["nbg"])
 	lines.append("#define SCENE_CONTROL_LINE_ROW %d" % CONTROL_LINE["row"])
 	lines.append("#define SCENE_CONTROL_CRAM2_SCENE %d" % CONTROL_CRAM2_SCENE)
+	lines.append("#define SCENE_CONTROL_WIDE_SCENE %d" % CONTROL_WIDE["scene"])
+	lines.append("#define SCENE_CONTROL_WIDE_BOX %d" % CONTROL_WIDE["box"])
 	lines.append("")
 	
 	for scene_idx, scene in enumerate(SCENES):
@@ -678,6 +715,11 @@ def main():
 		tv_height = 448 if interlace == 2 else 224
 		lines.append(f"#define SCENE_S{scene_idx}_INTERLACE {interlace}")
 		lines.append(f"#define SCENE_S{scene_idx}_TV_HEIGHT {tv_height}")
+		# #1143: the horizontal resolution (TVMD HRESO, p. 16), the dots it shows and the banks the CPU writes in the
+		# display (plane_banks_screens_t.cpu_banks).
+		lines.append(f"#define SCENE_S{scene_idx}_HRESO {scene.get('hreso', 0)}")
+		lines.append(f"#define SCENE_S{scene_idx}_TV_WIDTH {scene.get('tv_width', 320)}")
+		lines.append(f"#define SCENE_S{scene_idx}_CPU_BANKS {scene.get('cpu_banks', 0)}")
 		mosaic = scene.get("mosaic", (0, 1, 1))
 		lines.append(f"#define SCENE_S{scene_idx}_MOSAIC_MASK {mosaic[0]}")
 		lines.append(f"#define SCENE_S{scene_idx}_MOSAIC_H {mosaic[1]}")
@@ -750,10 +792,20 @@ def main():
 				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_MAP_HEIGHT {nbg['map_h']}")
 				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_MAP_STEP_X {nbg['map_step_x']}")
 				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_MAP_STEP_Y {nbg['map_step_y']}")
+				# #1143: a tile set the program writes, its table's tiles repeated to TILE_COUNT; a tile a place of the
+				# map; and the boxes of the map changed after the path.
+				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_TILE_REPEAT {nbg.get('tile_repeat', 0)}")
+				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_TILE_BY_PLACE {nbg.get('tile_by_place', 0)}")
+				updates = nbg.get("updates", [])
+				lines.append(f"#define SCENE_S{scene_idx}_NBG{nbg_idx}_UPDATE_COUNT {len(updates)}")
+				if updates:
+					lines.append(f"static const uint16_t scene_s{scene_idx}_nbg{nbg_idx}_updates[] = {{")
+					lines.extend(format_words([v for box in updates for v in box], 4, "%d"))
+					lines.append("};")
 				
 				# Tiles
 				tile_words = []
-				for t in range(nbg["tile_count"]):
+				for t in range(nbg.get("tile_repeat", 0) or nbg["tile_count"]):
 					tile_words.extend(make_tile(colours, big, t, nbg.get("flat", False)))
 				
 				lines.append(f"static const uint32_t scene_s{scene_idx}_nbg{nbg_idx}_tiles[] = {{")
@@ -787,7 +839,7 @@ def main():
 		
 		lines.append("")
 	
-	with open(out_path, "w") as f:
+	with open(out_path, "w", newline="\n") as f:
 		f.write("\n".join(lines))
 		f.write("\n")
 
