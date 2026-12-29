@@ -52,12 +52,6 @@ _screen_index(const page_plane_t *planes, vdp2_scrn_t screen)
 	return k;
 }
 
-static uint32_t
-_pool_bytes(const page_plane_layout_t *layout)
-{
-	return (uint32_t)layout->copies * layout->pages * PAGE_PLANE_PAGE_BYTES;
-}
-
 // The largest plane of the screens, in bytes: what the pages' block must start on a multiple of.
 static uint32_t
 _plane_bytes_max(const page_plane_layout_t *layout)
@@ -70,6 +64,24 @@ _plane_bytes_max(const page_plane_layout_t *layout)
 		}
 	}
 	return pages * PAGE_PLANE_PAGE_BYTES;
+}
+
+// From one copy's pages to the next one's, in pages: the pages rounded up to the largest plane, so that the second copy
+// starts on a plane's boundary as the first does. A plane of 2 or 4 pages ignores the low bits of its map number
+// (Table 4.8's note, p. 84): 3 pages after 3 pages would show a 2 x 1 plane at page 3 from page 2.
+static uint32_t
+_copy_pages(const page_plane_layout_t *layout)
+{
+	const uint32_t plane = _plane_bytes_max(layout) / PAGE_PLANE_PAGE_BYTES;
+
+	return ((layout->pages + plane - 1) / plane) * plane;
+}
+
+// The bytes of the block of every copy's pages, the gap between the copies included.
+static uint32_t
+_pool_bytes(const page_plane_layout_t *layout)
+{
+	return ((layout->copies - 1U) * _copy_pages(layout) + layout->pages) * PAGE_PLANE_PAGE_BYTES;
 }
 
 static void
@@ -261,7 +273,8 @@ _place(page_plane_t *planes, const plane_banks_screens_t *screens, uint8_t table
 		copy->first_char = chars / _CHAR_UNIT;
 		for (uint32_t p = 0; p < PAGE_PLANE_PAGES_MAX; p++) {
 			copy->page[p] = (p < layout->pages) ?
-			    (uint32_t *)VDP2_VRAM_ADDR(0, pn_vram + (n * layout->pages + p) * PAGE_PLANE_PAGE_BYTES) : NULL;
+			    (uint32_t *)VDP2_VRAM_ADDR(0, pn_vram + (n * _copy_pages(layout) + p) *
+			    PAGE_PLANE_PAGE_BYTES) : NULL;
 		}
 	}
 }

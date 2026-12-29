@@ -3,14 +3,16 @@
 #               page_planes.py picture by picture; page_planes_control_shown writes a scene into the copy on the screen
 #               and must show a mix; page_planes_control_map gives a two-page plane an odd page and must stop on the
 #               layer's assert; page_planes_one_copy and page_planes_nbg1_alone run the same frames with one copy and with
-#               one screen.
+#               one screen; page_planes_three_pages has 3 pages a copy under a plane of 2, and
+#               page_planes_control_old_stride places its second copy without the gap and must fail.
 # Version:      0.1.0
 # Created:      29-12-2026
 # Modified:     29-12-2026
 # Author:       Sebastian Toyos
 
 foreach(_disc IN ITEMS "page_planes=0" "page_planes_control_shown=1" "page_planes_control_map=2"
-		"page_planes_one_copy=3" "page_planes_nbg1_alone=4")
+		"page_planes_one_copy=3" "page_planes_nbg1_alone=4"
+		"page_planes_three_pages=5" "page_planes_control_old_stride=6")
 	string(REPLACE "=" ";" _pair "${_disc}")
 	list(GET _pair 0 _name)
 	list(GET _pair 1 _control)

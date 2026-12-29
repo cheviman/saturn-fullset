@@ -9,6 +9,8 @@
  *                  frame shows the mix. PAGE_PLANES_CONTROL_MAP gives a plane of two pages an odd page, which the
  *                  layer must refuse. ONE_COPY and NBG1_ALONE run the same frames with one copy and with one screen, both
  *                  leaving the banks to the layer, the second with characters that span two banks.
+ *                  THREE_PAGES has 3 pages a copy under a plane of 2 and its control, OLD_STRIDE, the placement
+ *                  without the gap, which the VDP2 shows from the page before.
  *                  The disc also times every call with the FRT and prints the cycles.
  *    Version:      0.1.0
  *    Created:      29-12-2026
@@ -28,6 +30,12 @@
 /* Not controls: the same frames with one copy, and with NBG1 alone. */
 #define ONE_COPY	3
 #define NBG1_ALONE	4
+/* Not a control: 3 pages a copy under a plane of 2, so the second copy starts past a gap; NBG0 shows page 2 and NBG1
+ * pages 0 and 1. And its control: the other copy's pages right after the first's, 3 pages on, as the layer placed them
+ * before it left the gap; the program writes them there and names them itself. */
+#define THREE_PAGES	5
+#define OLD_STRIDE	6
+#define ODD_PAGES	((PAGE_PLANES_CONTROL == THREE_PAGES) || (PAGE_PLANES_CONTROL == OLD_STRIDE))
 #ifndef PAGE_PLANES_CONTROL
 #define PAGE_PLANES_CONTROL CONTROL_NONE
 #endif
@@ -35,7 +43,7 @@
 /* The scene's numbers, page_planes.py's too. */
 #define CHAR_BYTES	0x10000UL
 #define CELLS		2048
-#define PAGES		4
+#define PAGES		(ODD_PAGES ? 3 : 4)
 #define LINES		224
 #define COLUMNS		41
 /* Frames a still picture is held. */
@@ -46,6 +54,9 @@
 #if PAGE_PLANES_CONTROL == NBG1_ALONE
 #define FEW_PAGE	2
 #define FEW_COLUMN	40
+#elif ODD_PAGES
+#define FEW_PAGE	2
+#define FEW_COLUMN	3
 #else
 #define FEW_PAGE	0
 #define FEW_COLUMN	3
@@ -64,7 +75,7 @@ static const page_plane_layout_t _layout = {
 	/* NBG1 alone: 96 KB of characters a copy, which span two banks between the copies. */
 	.char_bytes = (PAGE_PLANES_CONTROL == NBG1_ALONE) ? 0x18000UL : CHAR_BYTES,
 	.pages = PAGES,
-#if PAGE_PLANES_CONTROL >= ONE_COPY
+#if (PAGE_PLANES_CONTROL == ONE_COPY) || (PAGE_PLANES_CONTROL == NBG1_ALONE)
 	/* The layer chooses the banks. */
 	.cg_bank = PLANE_BANKS_ANY,
 	.pn_bank = PLANE_BANKS_ANY,
@@ -79,10 +90,20 @@ static const page_plane_layout_t _layout = {
 	.cpu_banks = 0x0F,
 	.nbg = {
 		{ .on = (PAGE_PLANES_CONTROL != NBG1_ALONE), .colours = PLANE_BANKS_COLOURS_16, .priority = 2,
-		    .plane_size = VDP2_SCRN_PLANE_SIZE_1X1, .map = { 0, 0, 1, 1 },
+		    .plane_size = VDP2_SCRN_PLANE_SIZE_1X1,
+#if ODD_PAGES
+		    .map = { 2, 2, 2, 2 },
+#else
+		    .map = { 0, 0, 1, 1 },
+#endif
 		    .lines = VDP2_SCRN_LS_TYPE_HORZ | VDP2_SCRN_LS_TYPE_VERT, .line_interval = 1, .columns = true },
 		{ .on = true, .colours = PLANE_BANKS_COLOURS_16, .priority = 3,
-		    .plane_size = VDP2_SCRN_PLANE_SIZE_2X1, .map = { 2, 2, 2, 2 },
+		    .plane_size = VDP2_SCRN_PLANE_SIZE_2X1,
+#if ODD_PAGES
+		    .map = { 0, 0, 0, 0 },
+#else
+		    .map = { 2, 2, 2, 2 },
+#endif
 		    .lines = VDP2_SCRN_LS_TYPE_HORZ | VDP2_SCRN_LS_TYPE_VERT, .line_interval = 1, .columns = true }
 	}
 };
@@ -179,6 +200,26 @@ _columns_write(uint32_t f)
 		to[c * _planes.column_stride + _planes.column_stride - 1] = ((c + f) % 3) << 16;
 	}
 }
+
+#if PAGE_PLANES_CONTROL == OLD_STRIDE
+/* The two screens' map registers naming the pages of `old`, as the layout's maps have them. */
+static void
+_maps_old(const page_plane_copy_t *old)
+{
+	for (uint32_t k = 0; k < PAGE_PLANE_SCREENS; k++) {
+		const vdp2_scrn_cell_format_t format = {
+			.scroll_screen = (k == 0) ? VDP2_SCRN_NBG0 : VDP2_SCRN_NBG1,
+			.char_size = VDP2_SCRN_CHAR_SIZE_1X1,
+			.pnd_size = 2
+		};
+
+		for (uint32_t i = 0; i < PAGE_PLANE_MAP_PLANES; i++) {
+			vdp2_scrn_map_plane_set(&format, (vdp2_scrn_plane_t)i,
+			    (vdp2_vram_t)(uintptr_t)old->page[_layout.nbg[k].map[i]]);
+		}
+	}
+}
+#endif
 
 static void
 _commit(void)
@@ -283,7 +324,17 @@ main(void)
 	}
 
 	/* The whole of the other copy, during the display, and the change. */
-#if PAGE_PLANES_CONTROL == CONTROL_SHOWN
+#if PAGE_PLANES_CONTROL == OLD_STRIDE
+	page_plane_copy_t old = *page_plane_copy_get(&_planes, PAGE_PLANE_SPARE);
+	uint32_t * const block = page_plane_copy_get(&_planes, PAGE_PLANE_SHOWN)->page[0];
+
+	for (uint32_t p = 0; p < PAGES; p++) {
+		old.page[p] = block + (PAGES + p) * PAGE_PLANE_PAGE_NAMES * PAGE_PLANE_PAGE_NAMES;
+	}
+	_scene_write(&old, 1);
+	page_plane_copy_flip(&_planes);
+	_maps_old(&old);
+#elif PAGE_PLANES_CONTROL == CONTROL_SHOWN
 	_scene_write(page_plane_copy_get(&_planes, PAGE_PLANE_SHOWN), 1);
 #else
 	_scene_write(page_plane_copy_get(&_planes, PAGE_PLANE_SPARE), 1);

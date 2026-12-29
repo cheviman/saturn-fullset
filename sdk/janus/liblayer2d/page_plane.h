@@ -94,7 +94,9 @@ __BEGIN_DECLS
 /// The planes of a normal screen's map, A to D (p. 87).
 #define PAGE_PLANE_MAP_PLANES	4
 /// The most pages of one copy: all the copies' pages together lie in one bank of 20000H bytes, a page of 64 x 64
-/// two-word names being 4000H (Table 4.8, p. 84).
+/// two-word names being 4000H (Table 4.8, p. 84). With two copies the second starts on a multiple of the largest plane
+/// of the screens, as a plane of 2 or 4 pages ignores the low bits of its map number (its note): `pages` rounded up to
+/// that plane, and `pages` again, are what must fit in the 8. 3 pages under a plane of 2 take 7 of them.
 #define PAGE_PLANE_PAGES_MAX	8
 /// The bytes of one page: 64 x 64 names of 4 bytes.
 #define PAGE_PLANE_PAGE_BYTES	0x4000UL
@@ -134,7 +136,8 @@ typedef struct page_plane_layout {
 	uint8_t copies;
 	/** Bytes of characters of one copy, a multiple of 20H, the character number's unit (Table 4.2, p. 53). */
 	uint32_t char_bytes;
-	/** Pages of one copy, 1 to PAGE_PLANE_PAGES_MAX / copies. */
+	/// Pages of one copy, 1 to PAGE_PLANE_PAGES_MAX; with two copies, the gap before the second counts too
+	/// (PAGE_PLANE_PAGES_MAX).
 	uint8_t pages;
 	/** The bank (vdp2_vram_bank_t) of the characters (all copies'; the first of two if they span), or PLANE_BANKS_ANY. */
 	uint8_t cg_bank;

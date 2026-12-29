@@ -4,7 +4,8 @@
 #               (--frame-hashes) must be those pictures and no other, in order, each at least once, from the first one
 #               on. --vdp2-reads must report no screen left without its reads. The controls: shown writes a whole scene
 #               into the copy on the screen, and some frame must be a mix; map gives a two-page plane an odd page, and
-#               the layer's assert must be on the screen. The disc's cycle counts are printed for the header.
+#               the layer's assert must be on the screen; old_stride places the
+#               second copy of 3 pages right after the first, and the flip must show none of the pictures. The disc's cycle counts are printed for the header.
 # Version:      0.1.0
 # Created:      29-12-2026
 # Modified:     29-12-2026
@@ -39,6 +40,8 @@ BACK = (4, 4, 4)
 # NBG0's and NBG1's map of planes A to D at the start (page_planes' layout), and NBG0's after page_plane_map_set.
 MAPS = ((0, 0, 1, 1), (2, 2, 2, 2))
 SWAPPED = (1, 1, 0, 0)
+# With 3 pages a copy, NBG0 shows page 2 and NBG1's plane of 2 pages the first two.
+MAPS_ODD = ((2, 2, 2, 2), (0, 0, 0, 0))
 
 
 def palette(number, code):
@@ -137,9 +140,10 @@ def pictures(variant):
 	if variant == "one_copy":
 		b = a
 	alone = variant == "nbg1_alone"
+	odd = variant in ("three_pages", "old_stride")
 	screens = (1,) if alone else (1, 0)
-	few = (2, 40) if alone else (0, 3)
-	maps = list(MAPS)
+	few = (2, 40) if alone else ((2, 3) if odd else (0, 3))
+	maps = list(MAPS_ODD if odd else MAPS)
 	out.append(("start", picture(a, lines(0), columns(0), maps, screens)))
 	for k in range(1, FEW + 1):
 		a.few(k, *few)
@@ -196,8 +200,9 @@ def costs(path):
 def main(argv):
 	parser = argparse.ArgumentParser(description="The screens a program writes (#1146).")
 	parser.add_argument("build", help="the folder with the discs (build/<sdk>/tests/page_planes)")
-	parser.add_argument("--control", choices=["shown", "map"], default=None, help="run that control disc only")
-	parser.add_argument("--variant", choices=["one_copy", "nbg1_alone"], default=None, help="run that disc instead")
+	parser.add_argument("--control", choices=["shown", "map", "old_stride"], default=None,
+		help="run that control disc only")
+	parser.add_argument("--variant", choices=["one_copy", "nbg1_alone", "three_pages"], default=None, help="run that disc instead")
 	parser.add_argument("--out", default=None, help="output folder (default: <build>/page_planes_out)")
 	chipcheck.add_emulator_args(parser)
 	args = parser.parse_args(argv)
@@ -220,7 +225,7 @@ def main(argv):
 		print("control map: no assert of the layer on the screen: %r" % screen)
 		return 1
 
-	expected = pictures(args.variant)
+	expected = pictures("old_stride" if args.control == "old_stride" else args.variant)
 	want = [(n, fnv1a(rgba)) for n, rgba in expected]
 	names = {}
 	for n, h in want:
@@ -268,6 +273,13 @@ def main(argv):
 		failed = True
 	figures = costs(sci)
 	print("cycles a call: %s" % (", ".join("%s %d" % (k, v) for k, v in figures.items()) if figures else "not printed"))
+	if args.control == "old_stride":
+		# The frames up to the flip are whole; from it on the 2 x 1 plane shows the page before its own.
+		if strange and [n for n, _, _ in seen][:FEW + 1] == [n for n, _ in want][:FEW + 1]:
+			print("control old_stride: failed as it must, %d frames of none of the pictures" % len(strange))
+			return 0
+		print("control old_stride: it must show the first pictures and then none of the rest")
+		return 1
 	if args.control == "shown":
 		if strange:
 			print("control shown: failed as it must, %d frames of mixed pictures" % len(strange))
