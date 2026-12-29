@@ -21,6 +21,7 @@ LIB_SRCS:= \
 	gradation.c \
 	plane_banks.c \
 	pattern_name.c \
+	page_plane.c \
 	scroll_plane.c \
 	rotation_plane.c \
 	text.c \
@@ -47,6 +48,7 @@ INSTALL_HEADER_FILES:= \
 	./:plane_banks.h:./layer2d/ \
 	./:pattern_name.h:./layer2d/ \
 	./:scroll_plane.h:./layer2d/ \
+	./:page_plane.h:./layer2d/ \
 	./:rotation_plane.h:./layer2d/ \
 	./:text.h:./layer2d/ \
 	./:text_cache.h:./layer2d/ \
