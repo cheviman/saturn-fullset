@@ -75,6 +75,10 @@ cd_block_init(void)
 
     _initialized = true;
 
+    if (__cd_read_disc_end_ask != NULL) {
+        __cd_read_disc_end_ask();
+    }
+
     return 0;
 }
 

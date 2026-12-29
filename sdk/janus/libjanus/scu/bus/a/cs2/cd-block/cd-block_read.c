@@ -4,7 +4,8 @@
  *                  reads, and the commands that take their sectors, sent from a tick of the FRT's compare B.
  *    Version:      0.8.0
  *    Created:      10-12-2026
- *    Modified:     29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE, #1179);
+ *    Modified:     29-12-2026 (0.8.0: a range past the disc's lead-out refused, CD_READ_ERROR_RANGE; the lead-out is read
+ *                  by cd_block_init(), so no first read of a frame waits for it, #1179);
  *                  28-12-2026 (0.7.1: stats.blank counts no sector whose command hasn't gone out, #982);
  *                  28-12-2026 (0.7.0: the VDP2's and the VDP1's memory as a read's buffer: colour RAM written in words,
  *                  the VDP memories' takes counted apart, the frame buffer refused, #1120);
@@ -1855,6 +1856,14 @@ _lead_out_ask(void)
 	if (entry != CD_BLOCK_TOC_ABSENT && (entry & TOC_FAD_MASK) > 150) {
 		_lead_out = entry & TOC_FAD_MASK;
 		_lead_out_mark = mark;
+	}
+}
+
+void
+__cd_read_disc_end_ask(void)
+{
+	if (!cd_read_busy()) {
+		_lead_out_ask();
 	}
 }
 

@@ -177,9 +177,10 @@ __BEGIN_DECLS
 //
 // The disc's end (#1179). A range with a sector at the lead-out or past it is refused, CD_READ_ERROR_RANGE: the drive
 // stops there, and the read would wait for sectors that never come. The lead-out is the last longword of the drive's TOC
-// (cd_block_toc_get()), which cd_read_start() reads when no read is queued, and again only once the disc may be another.
-// Where the TOC can't be read or gives no lead-out, nothing is refused. The tracks before the lead-out count as the
-// disc's, audio ones too.
+// (cd_block_toc_get()). cd_block_init() reads it, in a program that has background reads; cd_read_start() reads it again
+// only with no read queued and once the disc may be another, and then waits for it: a command and 408 bytes through the
+// data port, over a field's last 300 us on the native (sdk/tests/cd_read, the disc alt). Where the TOC can't be read or
+// gives no lead-out, nothing is refused. The tracks before the lead-out count as the disc's, audio ones too.
 //? What a console's CD block answers to a play that passes the lead-out isn't measured, nor whether a SAROO's TOC has
 // its image's lead-out; the native emulator stops at it (saturn-chevoz spec/cdblock/play.md). The blocking reads aren't
 // refused: cd_block_sector_read(), cd_block_sectors_read(), cd_block_bytes_read() and what goes through them (fopen's
@@ -438,8 +439,8 @@ int32_t cd_read_config_set(const cd_read_config_t *config);
 /// @returns CD_READ_OK, CD_READ_ERROR_ARGUMENT, CD_READ_ERROR_STREAM, CD_READ_ERROR_STATE or CD_READ_ERROR_RANGE.
 /// Refused, the read is left as it was.
 ///
-/// @details With no read queued, and the disc perhaps another than the last time, it reads the TOC first and waits for
-/// it, a command and 408 bytes through the data port.
+/// @details With no read queued, and the disc perhaps another than the one cd_block_init() found, it reads the TOC first
+/// and waits for it.
 ///
 /// @param read The read: its fad, offset, length, buffer, done, work, priority and cut set, the rest Janus's. It stays
 /// the program's to keep, untouched, until it has ended and the next cd_read_update() has told it: until then it is in
