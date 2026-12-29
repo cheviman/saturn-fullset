@@ -770,7 +770,8 @@ come on top of this (the SDK milestone's issues).
    `draw_list`'s memory (#1152), [`tests/draw_list_memory`](tests/draw_list_memory): the same frame through a list from the
    heap, from an array of the program's that holds it exactly and with the sort's arrays in low work RAM must leave the same
    command tables and picture, and the last two link no `malloc()`; with no room in the heap, with `draw_list.c`'s asserts
-   and without them, every call refuses and no table is written:
+   and without them, every call refuses and no table is written. A list given back 512 times (`draw_list_deinit`, #1153)
+   leaves the heap its room; after it no table is written, or, with the list taken once more, the frame is the same:
 
    ```
    py sdk/tests/draw_list_memory/draw_list_memory.py build/sdk/tests/draw_list_memory

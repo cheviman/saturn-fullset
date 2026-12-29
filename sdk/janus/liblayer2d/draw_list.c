@@ -5,9 +5,10 @@
  *                  by depth, opened with the preamble (system clip, user clip, local coordinates) and
  *                  closed with the end, and goes to VDP1 VRAM through Janus's vdp1_sync_cmdt_put. Windows
  *                  and the refusing mode (#572). Kept runs of tables in VDP1 VRAM (#1144).
- *    Version:      0.6.0
+ *    Version:      0.7.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
+ *    Modified:     29-12-2026 (0.7.0: draw_list_deinit(), #1153),
+ *                  29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
  *                  heap's draw_list_init() in draw_list_alloc.c, #1152),
  *                  28-12-2026 (0.5.0: kept runs, #1144),
  *                  24-12-2026 (0.4.0: high-speed shrink, #706),
@@ -78,8 +79,9 @@ static uint16_t _capacity;
 static uint16_t *_order;
 static uint16_t *_scratch;
 
-// The list has no tables: draw_list_init() or draw_list_memory_init() found no memory (#1152). Every call that would
-// write a table returns first: _list.tables is NULL, and without asserts nothing else would stop the write.
+// The list has no tables: draw_list_init() or draw_list_memory_init() found no memory (#1152), or draw_list_deinit()
+// gave it back (#1153). Every call that would write a table returns first: _list.tables is NULL, and without asserts
+// nothing else would stop the write.
 static bool _no_tables;
 // Gives back what the arrays in use were taken from (draw_list_alloc.c's heap blocks); NULL for the program's memory.
 // A pointer, so that nothing here names free() and a program that gives the memory links no allocator.
@@ -630,6 +632,16 @@ static bool
 _arrays_none(void)
 {
 	return __draw_list_arrays_set(NULL, NULL, NULL, NULL, 0, NULL);
+}
+
+void
+draw_list_deinit(void)
+{
+	// The last list sent may still be on its way to VDP1 VRAM: the SCU's DMA reads it from this memory.
+	vdp1_sync_put_wait();
+
+	__draw_list_arrays_release();
+	(void)_arrays_none();
 }
 
 bool
