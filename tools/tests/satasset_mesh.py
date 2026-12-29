@@ -9,10 +9,12 @@
                   through satasset_mesh_light.py; the levels of detail (#1015) through satasset_mesh_levels.py; the models
                   animated by their points and COLLADA (#1047) through satasset_mesh_frames.py; the models
                   seen from a fixed side (#1048) through satasset_mesh_view.py, what a model costs (#1050) through
-                  satasset_mesh_cost.py, and its sheet of pictures (#1051) through satasset_mesh_sheet.py.
-    Version:      0.14.0
+                  satasset_mesh_cost.py, and its sheet of pictures (#1051) through satasset_mesh_sheet.py; the characters
+                  drawn for a model's textured faces (#699) through satasset_mesh_bake.py.
+    Version:      0.15.0
     Created:      21-11-2026
-    Modified:     27-12-2026 (0.14.0: the sheet of pictures, satasset_mesh_sheet.py, #1051);
+    Modified:     29-12-2026 (0.15.0: the characters --bake draws, satasset_mesh_bake.py, #699);
+                  27-12-2026 (0.14.0: the sheet of pictures, satasset_mesh_sheet.py, #1051);
                   27-12-2026 (0.13.0: what a model costs, satasset_mesh_cost.py, #1050);
                   27-12-2026 (0.12.0: the models seen from a fixed side, satasset_mesh_view.py, #1048)
                   26-12-2026 (0.11.0: the animated models and COLLADA, satasset_mesh_frames.py, #1047)
@@ -870,6 +872,7 @@ def _bound_cases(run, tmp, fails):
 
 def check(run, tmp):
 	"""satasset_test.py's hook: run(*args) runs satasset in tmp; returns the failures, empty when all pass."""
+	import satasset_mesh_bake
 	import satasset_mesh_frames
 	import satasset_mesh_cost
 	import satasset_mesh_sheet
@@ -880,6 +883,7 @@ def check(run, tmp):
 	# The faces paired and merged (#699), a textured glTF, a model's light (#957) and its
 	# levels of detail (#1015), each against its own reference.
 	fails = satasset_mesh_optimize.check(run, tmp) + satasset_gltf.check_optimized(run, tmp)
+	fails += satasset_mesh_bake.check(run, tmp)
 	fails += satasset_mesh_light.check(run, tmp)
 	fails += satasset_mesh_levels.check(run, tmp)
 	# The models animated by their points and the COLLADA ones (#1047).

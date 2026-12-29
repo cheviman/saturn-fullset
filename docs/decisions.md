@@ -18476,3 +18476,22 @@ aa95b78ca against bdf2429c1, both on saturn-chevoz a9ed3799, on Windows, with th
 - **Not run**: `jo_engine.py`, which needs the recordings of Jo Engine's repository and not only its release.
 - **A folder of a build kept between rounds** (`bench-out`, of 25-12-2026) made `program_file.py` fail on Linux and macOS.
   Without it, 996 programs and none with its `.bss` in the file.
+
+### A character drawn for a model's face, --bake (#699, 29-12-2026)
+
+- **Off by default** (Sebas): `satasset mesh --bake`, `BAKE` in `saturn_add_asset`. A textured face whose texture coordinates
+  are no rectangle's has a character drawn for it from the picture, a triangle alone too, with D at C. Two textured
+  triangles then pair with any coordinates when they are bent by 20 degrees at most (Sebas; `--bake-bend`), in every frame
+  of an animated model. The pairs of before are made first, so what was cut from the picture still is.
+- **How many dots a drawn character has is the picture's own by default**, by the triangles' mapping, so no detail is lost;
+  `--bake-density` says the most a unit of the model has, since what a model needs is known by who places it. It is a
+  proposal, not decided by Sebas.
+- **Measured on the Fox of Khronos's glTF-Sample-Assets** (576 triangles, not in the repository), which satasset refused: 373
+  VDP1 commands still; 390, 419 and 436 in its three animations, 8 frames of each, and 448 or 449 in the three together,
+  by which frames are taken. Its picture's own dots are 7 a unit and don't fit in VDP1 VRAM (1,277,664 bytes); with
+  `--bake-density 1.3`, 70,880 bytes in RGB and 19,936 in 16 colours.
+- **What is given up**: the fold inside a quad, and the characters' memory. A level of detail (`--level-faces`) counts a
+  picture's part as lost with its face, and with a character a face that is nearly each one, so its levels take their
+  place later than those of a model whose faces share theirs.
+- **Not measured**: the console, and any program that draws one: the pictures were looked at in the model editor, whose
+  VDP1 is the emulator's.

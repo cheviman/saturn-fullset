@@ -5,9 +5,9 @@
 #               satpack (a file compressed for the disc) and satvideo (a video for libcodec, #50); and, installed for a game's
 #               own programs, the disc image's sources (#918), the check that reads a disc back and the disc maker's sources
 #               (#1099). With SATURN_MODEL_EDITOR, satmodel, the model editor (#1049).
-# Version:      0.10.2
+# Version:      0.10.3
 # Created:      17-11-2026
-# Modified:     28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
+# Modified:     29-12-2026 (0.10.3: satasset's mesh_bake.c, #699), 28-12-2026 (0.10.2: janus's picture.c, #1090), 28-12-2026 (0.10.1: on Windows the tools take paths outside the ANSI code page, utf8.manifest, #1094);
 #               27-12-2026 (0.10.0: share/janus/maker and check_disc.py installed, #1099);
 #               27-12-2026 (0.9.2: janus's release.c, #440);
 #               27-12-2026 (0.9.1: mesh_sheet.c, #1051);
@@ -92,12 +92,12 @@ if(WIN32)
 endif()
 
 # satasset converts a source asset into what a program compiles in (#33); model.c its 3D models (#85), colors.c
-# their textures' tables (#704), mesh_opt.c their triangles into quads (#699), mesh_levels.c their levels of detail (#1015)
+# their textures' tables (#704), mesh_opt.c their triangles into quads and mesh_bake.c those quads' characters (#699), mesh_levels.c their levels of detail (#1015)
 # and lamps.c their light (#957), dae.c the COLLADA ones and mesh_frames.c the frames of the animated ones (#1047), pcm.c its
 # sounds (#84) and rate.c the rate they are kept at (#974), chars.c the characters file of a font and po.c a game's strings (#38).
 # The models' files are apart, with the text and memory functions they share with the others: the model editor converts with
 # them too (#1049).
-set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
+set(SATASSET_MODEL_SOURCES asset/model.c asset/colors.c asset/mesh_opt.c asset/mesh_bake.c asset/mesh_levels.c asset/lamps.c asset/gltf.c
 	asset/dae.c asset/mesh_decide.c asset/mesh_doc.c asset/mesh_frames.c asset/mesh_view.c asset/vdp1_quad.c asset/mesh_cost.c asset/mesh_sheet.c frame/framecheck.c asset/xml.c asset/symbol.c asset/disc.c asset/chars.c asset/sjis.c
 	asset/editor.c asset/tiled.c asset/tiled_xml.c asset/ldtk.c asset/aseprite.c)
 list(TRANSFORM SATASSET_MODEL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
