@@ -449,6 +449,74 @@ extern vdp1_sync_change_t vdp1_sync_change_get(void);
 /// @endcode
 extern uint32_t vdp1_sync_change_late_get(void);
 
+/* #1211. In the variable mode a list that ends just after V-blank-in waits a whole field for its change, though the
+ * console still takes it in that V blank (#604): only the erase doesn't come any more (VBE, #977). vdp1_sync_late_set()
+ * takes the change there, with no erase, and Janus grows the program's covering polygon to the whole screen in the
+ * next list, which draws into the buffer that wasn't erased (#1034).
+ *
+ * The latest line to ask at, from the V-blank-in's (with one line of the blank left after it): 37 on NTSC and 87 on PAL
+ * at 224 lines, 21 and 71 at 240, 55 on PAL at 256. With VDP1_SYNC_CHANGE_TOGETHER the commit goes too, in what is left
+ * of the blank: one line less, and vdp1_sync_late_t's commit_lines. A later end waits for the next blank, as without
+ * the option.
+ *
+ * - The program's list has vdp1_sync_erase_cover_set()'s polygon at cover_index in VDP1 VRAM, before anything drawn,
+ *   and keeps it there even where the erase reaches every row (PAL): its top is what Janus writes, before each
+ *   vdp1_sync_render(). A list that paints the whole screen itself before anything else sets
+ *   VDP1_SYNC_LATE_SELF_CLEARING instead.
+ * - The polygon's time of drawing over the whole screen goes to the next list: a list that ends late again may take a
+ *   field more than it did.
+ * - The render callback, when the change is taken from the draw end, is called from the VDP1's sprite draw end
+ *   interrupt, with the interrupts masked. That interrupt is Janus's while the option is set, as with
+ *   VDP1_SYNC_CHANGE_COMMIT: a program with its own handler sets it before, and it is called after Janus's.
+ * - With VDP1_SYNC_CHANGE_TOGETHER the V-blank-in-after callback has already run, with vdp2_sync_committed() false, when
+ *   the draw end applies the commit: what that callback writes by it goes in committed.
+ * - No change is taken with a Stunner (EXTEN's EXLTEN) or in the exclusive monitor modes.
+ *
+ * Only the variable mode has it: the automatic and fixed modes keep theirs. */
+/// @brief cover_index of a list that paints the whole screen itself before it draws anything else.
+#define VDP1_SYNC_LATE_SELF_CLEARING UINT16_MAX
+
+/// @brief What vdp1_sync_late_set() needs to know of the program's lists.
+typedef struct vdp1_sync_late {
+    /// @brief The command table index in VDP1 VRAM of vdp1_sync_erase_cover_set()'s polygon, or
+    /// VDP1_SYNC_LATE_SELF_CLEARING.
+    uint16_t cover_index;
+    /// @brief The local coordinates the polygon was made with (vdp1_sync_erase_cover_set()'s origin).
+    int16_vec2_t cover_origin;
+    /// @brief With VDP1_SYNC_CHANGE_TOGETHER, the lines of V blank committed needs.
+    uint16_t commit_lines;
+    /// @brief With VDP1_SYNC_CHANGE_TOGETHER, called after a commit applied from the draw end, in its V blank and with
+    /// the interrupts masked: what the V-blank-in-after callback does by vdp2_sync_committed(). May be NULL.
+    callback_handler_t committed;
+    /// @brief committed's argument.
+    void *work;
+} vdp1_sync_late_t;
+
+/// @brief Sets whether the variable mode changes the frame buffers in the V blank a list ends in, without the erase.
+/// @chip VDP1 (FBCR, and the covering polygon in VRAM), VDP2 (VCNT, and the registers of a held commit)
+/// @details Also clears vdp1_sync_change_blank_get()'s count. Set it between syncs, as vdp1_sync_change_set(). Off, the
+/// default, a list that ends after its V-blank-in waits for the next one.
+/// @param late The program's lists, copied; NULL turns the option off.
+///
+/// ### Example
+/// @code{.c}
+/// extern vdp1_cmdt_t cmdts[64]; // clip, local coordinates at (0, 0), then the covering polygon at 2
+///
+/// vdp1_sync_erase_cover_set(&cmdts[2], INT16_VEC2(0, 0));
+/// vdp1_sync_interval_set(-1);
+/// vdp1_sync_late_set(&(const vdp1_sync_late_t){ .cover_index = 2 });
+/// @endcode
+extern void vdp1_sync_late_set(const vdp1_sync_late_t *late);
+/// @brief Returns how many of the variable mode's changes were taken in the V blank their list ended in, without the
+/// erase, since vdp1_sync_late_set().
+/// @return The count.
+///
+/// ### Example
+/// @code{.c}
+/// const uint32_t saved = vdp1_sync_change_blank_get();
+/// @endcode
+extern uint32_t vdp1_sync_change_blank_get(void);
+
 /// @brief Requests a transfer list with no command tables copied, as a put would, and runs the
 /// current interval mode's DMA step.
 /// @details Waits first for a list still being transferred or committed.

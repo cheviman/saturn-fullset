@@ -97,6 +97,8 @@ extern void __vdp_init(void);
  * #1204): no more drawing starts, no V-blank erase, and no more changes but the one that shows the last drawing where
  * the VDP1 changes by itself. This CPU's interrupts masked by the caller. */
 extern void __vdp1_sync_still(void);
+/* #1211. vdp1_erase.c: the row the covering polygon starts at in the display mode in use */
+extern uint16_t __vdp1_erase_cover_top_get(void);
 
 extern void __vdp2_commit(scu_dma_level_t level);
 /* #1147. The registers' transfer alone, from a copy of the shadow */
