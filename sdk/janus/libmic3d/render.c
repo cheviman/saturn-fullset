@@ -482,6 +482,7 @@ __render_init(void)
     render->depth_cue_by_shift = false;
     render->depth_cue_range_log2 = 0;
     render->depth_cue_levels_log2 = 0;
+    render->depth_cue_colors = NULL;
 
     _display_set();
 
@@ -782,6 +783,10 @@ _mesh_xform(const mesh_t *mesh, const fix16_mat43_t *world_matrix)
     faces->flat_row =
         &__state.light->world_light_matrix->row[__state.light->flat_id];
 
+    if ((modes & FACES_CUE_COLORS) != 0) {
+        __shade_faces_cue_fill(faces);
+    }
+
     /* The slave's part of the faces, if any, is the mesh's last faces: the
      * master works out the first ones meanwhile and then joins the slave's
      * after its own, in face order (#871) */
@@ -811,12 +816,18 @@ _faces_modes_get(void)
         modes |= FACES_FLAT;
     }
 
-    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
-        modes |= FACES_CUED;
-    }
-
     if (__shade_side_wanted()) {
         modes |= FACES_SIDED;
+    }
+
+    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
+        if (render->depth_cue_colors == NULL) {
+            modes |= FACES_CUED;
+        } else {
+            /* The table's colour replaces the face's, lit or not, and only
+             * untextured faces are cued (#1141) */
+            modes = (modes & ~(FACES_FLAT | FACES_SIDED)) | FACES_CUE_COLORS;
+        }
     }
 
     if (render->subdivide_distance != RENDER_SUBDIVIDE_NEVER) {
@@ -1604,6 +1615,24 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
     uint32_t shading_slot = faces->gst_slot_base + attribute->shading_slot;
     uint32_t turn = ORIENT_TURN_NONE;
 
+    /* The depth cue's colour of an untextured face (#1141), its row its
+     * texture_slot, which nothing else reads of one. Told before anything of
+     * the face is taken, for an entry of 0000H leaves it out; no Gouraud
+     * shading */
+    uint32_t cue_color;
+    cue_color = 0;
+
+    if (((modes & FACES_CUE_COLORS) != 0) && !polygon->flags.use_texture) {
+        cue_color =
+            __shade_face_cue_color(faces, depth, attribute->texture_slot);
+
+        if (cue_color == 0) {
+            return record;
+        }
+
+        control_mode &= ~PMOD_GOURAUD;
+    }
+
     /* The corners before the sort, which leaves their registers to it */
     if (__builtin_expect((any_past & OUTCODE_SIDES) == 0, 1)) {
         /* If no clip flags are set, disable pre-clipping. This
@@ -1673,7 +1702,8 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
 
     uint32_t color_slot = _words_read(&attribute->palette_data);
 
-    if ((modes & (FACES_LIT | FACES_FLAT | FACES_CUED | FACES_BYTE_DOTS)) != 0) {
+    if ((modes & (FACES_LIT | FACES_FLAT | FACES_CUED | FACES_CUE_COLORS |
+             FACES_BYTE_DOTS)) != 0) {
         if ((modes & FACES_LIT) != 0) {
             /* A lit face's table is of light_gst_set's pool: the slave keeps
              * its entries, and the join takes the table */
@@ -1712,6 +1742,11 @@ _face_run(pipeline_t *pipeline, const faces_t *faces, uint32_t modes,
         if ((modes & FACES_CUED) != 0) {
             control_mode |= PMOD_GOURAUD;
             shading_slot = __shade_face_slot(depth);
+        }
+
+        /* 0 on a textured face, which the cue leaves as it is */
+        if (((modes & FACES_CUE_COLORS) != 0) && (cue_color != 0)) {
+            color_slot = cue_color << 16;
         }
 
 #ifdef DEBUG
@@ -1864,6 +1899,26 @@ _face_split(pipeline_t *pipeline, const faces_t *faces,
  * each CPU's side (#1030). The rule of all the lights has the long way
  * anyway, and goes with the rest of the modes */
 #define FACES_FLAT_LOOP (FACES_FLAT | FACES_SIDED)
+#define FACES_CUE_LOOP (FACES_CUE_COLORS)
+
+/* The faces of a mesh cued from a table of colours (#1141) that go through
+ * something else too, pieces or an 8-bit frame buffer's checks, on either CPU:
+ * apart, so the general loop has nothing of the table's and a program that
+ * doesn't set it pays nothing for it. Returns the record after the last one
+ * written */
+static split_face_t * __noinline
+_faces_cue_mixed(pipeline_t *pipeline, const faces_t *faces,
+    const polygon_t *polygon, const polygon_t *polygons_end,
+    const attribute_t *attribute, split_face_t *record)
+{
+    const uint32_t modes = faces->modes | FACES_CUE_COLORS;
+
+    for (; polygon != polygons_end; polygon++, attribute++) {
+        record = _face_run(pipeline, faces, modes, polygon, attribute, record);
+    }
+
+    return record;
+}
 
 /* Faces first to end - 1 of the mesh, on the master. What a face reads of
  * libmic3d's state is in faces, once a mesh: a loop that read it face by face
@@ -1891,9 +1946,18 @@ _faces_master(pipeline_t *pipeline, const faces_t *faces, uint32_t first,
             (void)_face_run(pipeline, faces, FACES_FLAT_LOOP, polygon,
                 attribute, NULL);
         }
+    } else if (modes == FACES_CUE_LOOP) {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            (void)_face_run(pipeline, faces, FACES_CUE_LOOP, polygon,
+                attribute, NULL);
+        }
+    } else if ((modes & FACES_CUE_COLORS) != 0) {
+        (void)_faces_cue_mixed(pipeline, faces, polygon, polygons_end,
+            attribute, NULL);
     } else {
         for (; polygon != polygons_end; polygon++, attribute++) {
-            (void)_face_run(pipeline, faces, modes, polygon, attribute, NULL);
+            (void)_face_run(pipeline, faces, modes & ~FACES_CUE_COLORS,
+                polygon, attribute, NULL);
         }
     }
 
@@ -1935,10 +1999,18 @@ __faces_split_xform(const slave_job_t *job, pipeline_t *pipeline,
             record = _face_run(pipeline, faces, FACES_FLAT_LOOP, polygon,
                 attribute, record);
         }
+    } else if (modes == FACES_CUE_LOOP) {
+        for (; polygon != polygons_end; polygon++, attribute++) {
+            record = _face_run(pipeline, faces, FACES_CUE_LOOP, polygon,
+                attribute, record);
+        }
+    } else if ((modes & FACES_CUE_COLORS) != 0) {
+        record = _faces_cue_mixed(pipeline, faces, polygon, polygons_end,
+            attribute, record);
     } else {
         for (; polygon != polygons_end; polygon++, attribute++) {
-            record = _face_run(pipeline, faces, modes, polygon, attribute,
-                record);
+            record = _face_run(pipeline, faces, modes & ~FACES_CUE_COLORS,
+                polygon, attribute, record);
         }
     }
 
@@ -4017,6 +4089,21 @@ _clip_piece_emit(pipeline_t *pipeline,
     const int32_t depth = _face_depth_calculate(pipeline->polygon.flags.sort_type,
         depths[0], depths[1], depths[2], depths[3]);
 
+    /* The depth cue's colour of a quad of an untextured face (#1141), as a
+     * whole face's (_face_run), told before the quad takes anything */
+    uint32_t cue_color;
+    cue_color = 0;
+
+    if (((pipeline->faces->modes & FACES_CUE_COLORS) != 0) &&
+        !pipeline->polygon.flags.use_texture) {
+        cue_color = __shade_face_cue_color(pipeline->faces, depth,
+            attribute->texture_slot);
+
+        if (cue_color == 0) {
+            return;
+        }
+    }
+
     split_face_t *record;
     record = pipeline->record;
 
@@ -4087,7 +4174,7 @@ _clip_piece_emit(pipeline_t *pipeline,
      * table holds its whole corners' colours. The tables are libmic3d's
      * own, light_gst_set's, put with the lit ones; __light_gst_alloc stops
      * on the pool's assert past its count (#144) */
-    if (__light_enabled() || _face_gouraud(attribute)) {
+    if (__light_enabled() || (_face_gouraud(attribute) && (cue_color == 0))) {
         rgb1555_t *colors;
 
         if (on_slave) {
@@ -4112,7 +4199,10 @@ _clip_piece_emit(pipeline_t *pipeline,
 
     const bool textured = pipeline->polygon.flags.use_texture;
 
-    if (__light_flat_enabled() && !textured && __shade_color_lit(color)) {
+    if (cue_color != 0) {
+        color = cue_color;
+        draw_mode &= ~PMOD_GOURAUD;
+    } else if (__light_flat_enabled() && !textured && __shade_color_lit(color)) {
         const faces_t * const faces = pipeline->faces;
         const fix16_vec3_t * const normal =
             &faces->mesh->polygon_normals[polygon_index];
@@ -4123,7 +4213,7 @@ _clip_piece_emit(pipeline_t *pipeline,
             : __shade_face_color(color, normal, faces->light_matrix);
     }
 
-    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
+    if ((pipeline->faces->modes & FACES_CUED) != 0) {
         draw_mode |= PMOD_GOURAUD;
         shading_slot = __shade_face_slot(depth);
     }
@@ -4905,6 +4995,10 @@ __render_batch_slave_begin(slave_job_t *job)
     faces->gst_slot_base = __state.gst->slot_base;
     faces->flat_row =
         &points->world_light_matrix_copy.row[__state.light->flat_id];
+
+    if ((modes & FACES_CUE_COLORS) != 0) {
+        __shade_faces_cue_fill(faces);
+    }
 }
 
 /* What _mesh_xform and _points_xform set up for a mesh, on the slave and into

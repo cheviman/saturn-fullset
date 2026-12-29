@@ -39,6 +39,8 @@
 #define FACES_SUBDIVIDE_AUTO	0x40
 // An 8-bit frame buffer, whose commands are checked (display.h), under DEBUG.
 #define FACES_BYTE_DOTS	0x20
+// The depth cue from the program's table of colours (#1141, shade.c), in place of FACES_CUED and of FACES_FLAT.
+#define FACES_CUE_COLORS	0x80
 
 // What a mesh's faces share, worked out once by the master (render_mesh_xform) and run by both CPUs.
 typedef struct faces {
@@ -63,6 +65,13 @@ typedef struct faces {
 	// light's level (FACES_SIDED) the light's direction in the mesh's axes.
 	intptr_t normals_offset;
 	const fix16_vec3_t *flat_row;
+	// With FACES_CUE_COLORS (#1141): the table and its entries a row, and the cue's near sort list and the levels a
+	// sort list is, in fix16, for both forms of the cue (__shade_cue_update). As normals_offset, given so no face
+	// looks for them through libmic3d's state.
+	const rgb1555_t *cue_colors;
+	uint32_t cue_levels;
+	int32_t cue_key;
+	fix16_t cue_step;
 } faces_t;
 
 static_assert(sizeof(polygon_t) == sizeof(fix16_vec3_t));

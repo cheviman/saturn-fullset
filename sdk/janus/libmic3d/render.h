@@ -294,6 +294,11 @@ typedef struct render {
      * own */
     uint32_t guard_dots;
     int16_vec2_t inner_guard;
+
+    /* The depth cue's table of colours (#1141, render_depth_cue_colors_set),
+     * depth_cue_count entries a row, or NULL for the Gouraud tables. Last, so
+     * that no member a program that doesn't set it reads moves */
+    const rgb1555_t *depth_cue_colors;
 } __aligned(16) render_t;
 
 /* Divides with the DIVU (render_perspective_set): not from an interrupt handler (cpu/divu.h). */

@@ -65,7 +65,8 @@ typedef enum render_flags {
      */
     RENDER_FLAGS_FLAT_LIGHTING = 1 << 2,
     /**
-     * Gives each face the Gouraud table of its depth level set by render_depth_cue_set; does nothing when
+     * Gives each face the Gouraud table of its depth level set by render_depth_cue_set, or each untextured face the
+     * colour of its level (render_depth_cue_colors_set); the Gouraud form does nothing when
      * RENDER_FLAGS_FLAT_LIGHTING is on, because a face has only one CMDGRDA.
      */
     RENDER_FLAGS_DEPTH_CUE     = 1 << 3,
