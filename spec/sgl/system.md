@@ -1,7 +1,7 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.4.2
+	Version:      0.4.3
 	Created:      28-11-2026
 	Modified:     29-12-2026
 	Author:       Sebastian Toyos
@@ -767,4 +767,34 @@ Leaves the program for the BIOS's CD player, and doesn't come back. 0 and 1 end 
 
 Measured (#251): native emulator, commit 31809f2a, BIOS 1.01a (U), Sega's SYS (SEGA_SYS.A) with CDC (LIBCD.A) linked: one program for each argument. Between the mark before the call and the end of the run (frame 1300, over 600 frames after it) nothing after the call ran, and the last picture was the BIOS's CD player. The two arguments' pictures are equal.
 
-//? Not measured: the rest of what it does before the BIOS runs, other arguments, and what the argument means to the BIOS. Nothing on the console.
+//? Not measured: the rest of what it does before the BIOS runs (it leaves the flag of the next part as it finds it), other arguments, and what the argument means to the BIOS. Nothing on the console.
+
+### The state the BIOS's CD player is entered in (#1205)
+
+The player is entered by a call to the address that the BIOS's table holds at 0600026CH, the one Janus's bios_cd_player_execute() reads. That call alone is enough: a program that sent no command to the CD block before it gets the player too. It puts most of the machine in order itself, so few things have to be right at the call:
+
+| what | value at the call | when it isn't |
+|---|---|---|
+| work RAM high, 060002D0H to 060002FFH and 06000D00H to 06000D7FH | as the BIOS left it | the player never shows: the master ends in an exception. Each block was zeroed on its own |
+| the master's input capture flag, bit 7 of FTCSR (FFFFFE11H) | either, by the SH7604's manual; 0 on an emulator that keeps the FRT's registers through the standby mode | on that emulator the screen stays black: the player opens that interrupt after its clock change, and the master takes it again and again |
+
+**The flag, and why it isn't a condition of the player.** A write to 21800000H sets it, which is how a slave tells the master that it is done. The player changes the clock to the 320 mode's, and for that the master sleeps from about 0.6 to 6.6 frames after the call. SBYCR (FFFFFE91H) reads 80H during that sleep, so it is the standby mode, and in it every register of the FRT goes back to its initial value (SH7604 hardware manual, 14.4.1 and table 14.3, pp. 389-390): FTCSR to 00H, the flag with it. The slave is off from that change on (SMPC manual ST-169-R1, CKCHG320, p. 31), so nothing sets it again. An SGL program gets to SYS_Exit with the flag at 0, after a slSlaveFunc job too. saturn-chevoz f3ef7547 has no standby mode and keeps the flag, and that is where its black screen comes from (cheviman/saturn-chevoz#387).
+
+A program that has to leave on such an emulator too stops the slave first (SSHOFF) and then clears the flag: a read of FTCSR, and a write with bit 7 at 0. The order matters. A slave that writes 21800000H all the time and is stopped after the flag is cleared leaves the screen black, and so does one left running: the program's own interrupts are still served for the first tenths of a frame, and OutRunners' had its slave set the flag 0.39 frames after the call.
+
+**What doesn't matter.** Each of these was put in place on its own right before the call, and the player showed:
+
+  - The master: its interrupt mask at 0 and at 15; VBR in the program's memory; the stack in low work RAM and at the end of high work RAM; the cache off and with two ways; the call made from inside the V-blank-in interrupt; the FRT's overflow and compare flags set with their interrupts on; the WDT counting, and its interval flag set; the DMAC's end flag, DIVU's overflow and the SCI's empty transmitter, each with its interrupt on.
+  - The slave: waiting for work, in an endless loop, or off.
+  - The SCU: IMS with every source masked and with none; the timers on; a level 0 DMA waiting for a V-blank or an H-blank; the DSP in an endless loop.
+  - The VDP1: a manual change with no plot, TVMR at 1, the drawing stopped, VRAM filled with FFH.
+  - The VDP2: 352 dots with the 320 mode's clock, 704 by 480 interlaced, the display off, color RAM modes 1 and 2, a color offset to black, the registers from 20H to 11EH at FFFFH, VRAM and color RAM filled with FFH.
+  - The SMPC: the sound CPU off or on, the reset button disabled, the pads in the direct mode. The 352 mode's clock, when it was set through the BIOS's routine.
+  - The CD block: just initialized, a play whose sectors nobody takes, the buffer full, a data transfer or a table of contents asked for and not ended, HIRQ's mask at 0; the drive paused or on standby; the lid opened right before the call or right after it.
+  - Memory: low work RAM and sound RAM filled, high work RAM filled from the program's end on, and 06000000H to 060002CFH (but the address at 0600026CH), 06000300H to 06000CFFH and 06000D80H to 06001DFFH zeroed, in blocks.
+
+**What the player does to the machine**, in frames from the call: HIRQ's mask to 0 at once; its own commands to the CD block from 0.2 on; the clock change from 0.6 to 6.6, with the display off after it; the SCU's sources masked, the VDP1's TVMR and FBCR at 0 and PTMR at 2 by 18.2; the sound CPU off at 22. It writes over low work RAM from between the 5th and the 8th frame, and by the 30th nearly all of both work RAMs and sound RAM: nothing of the program can be counted on after the call.
+
+Measured (#1205): native emulator, saturn-chevoz f3ef7547, BIOS 1.01a (U). A small Janus program puts one thing out of place and calls the player; the verdict is the picture 400 frames later against the player's, with the same program and nothing out of place as the control. The processor's registers were read back right before the call, and the chips' writes in the trace. The memory blocks were read back in two cases only. OutRunners, a whole game, was made to leave at frames 2050, 2600 and 3300: black in the three as it is, and the player in the three with the slave stopped and the flag cleared. The flag's cause was tried on a copy of the emulator where the standby mode does to the FRT what the manual says, and nothing else: the small program, SYS_Exit(0) and OutRunners in the same three moments go from black to the player with no change of theirs. The flag set, cleared, and the control were repeated on eight more BIOS versions (1.00a U, 1.00 J, 1.01 J, the European one, V-Saturn 1.01, Hi-Saturn 1.01 and 1.02, and Game Navi 1.03), with the same results.
+
+//? Not measured on the console: that the flag reads 0 after the BIOS's clock change (the manual says so, and no probe has read it), and that the player shows with it set. Not measured either: two of these things out of place at once, but for what OutRunners has; the two memory blocks on the other BIOS versions, and which bytes of them count; a PAL program; an MPEG card or a cartridge in place.
