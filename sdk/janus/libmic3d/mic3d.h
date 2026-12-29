@@ -622,8 +622,9 @@ extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t
  *
  * A master that gets here before the slave has ended takes the list's last meshes and works them out itself while the
  * slave draws the others (#1158), so what is left is shared and not waited for. The frame is the one the slave alone
- * makes: the same faces in the same order. It takes meshes among the list's last 64, up to 128 points each and
- * CONFIG_MIC3D_POSTED_RECORDS_COUNT commands in all, and none with render_subdivide_set or tlist_pieces_set in use.
+ * makes: the same faces in the same order. Only with memory given by render_meshes_memory_set, and then it takes
+ * meshes among the list's last 64, up to 128 points each, as many as its records hold; none with render_subdivide_set
+ * or tlist_pieces_set in use.
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
@@ -634,6 +635,34 @@ extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t
  * @endcode
  */
 extern void render_meshes_wait(void);
+
+/** The bytes of a record of render_meshes_memory_set's memory: a command of a mesh the master takes. */
+#define RENDER_MESHES_RECORD_SIZE	48
+/** The bytes of that memory besides its records. */
+#define RENDER_MESHES_MEMORY_FIXED	3072
+/** The bytes to give render_meshes_memory_set for a count of records. */
+#define RENDER_MESHES_MEMORY_SIZE(records)	(RENDER_MESHES_MEMORY_FIXED + ((records) * RENDER_MESHES_RECORD_SIZE))
+
+/**
+ * Gives render_meshes_wait the memory it takes a posted list's last meshes with (#1158). With none, the wait waits for
+ * the slave to do the whole list, and the program pays no memory. A mesh taken needs a record a face and 8 more, so the
+ * records are those of the meshes the master may get to: more are not used, and a mesh that no longer fits is left to
+ * the slave, with those before it.
+ *
+ * The memory is libmic3d's from each render_meshes_post to its render_meshes_wait; out of those it is the program's,
+ * whose contents don't matter. It stays given until another call: a program that has it only for a while takes it back
+ * with NULL.
+ *
+ * @param memory The memory, of RENDER_MESHES_MEMORY_SIZE(records) bytes, with any alignment; NULL for none.
+ * @param size Its bytes. Under RENDER_MESHES_MEMORY_SIZE(1) it is as none.
+ *
+ * ### Example
+ * @code{.c}
+ * static uint8_t taken[RENDER_MESHES_MEMORY_SIZE(256)];
+ * render_meshes_memory_set(taken, sizeof(taken));
+ * @endcode
+ */
+extern void render_meshes_memory_set(void *memory, uint32_t size);
 
 /**
  * Transforms a mesh's vertices through the camera and world matrix, culls faces, and accumulates their VDP1 commands

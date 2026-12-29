@@ -41,13 +41,6 @@
 #define CONFIG_MIC3D_SPLIT_RECORDS_COUNT 256
 #endif /* !CONFIG_MIC3D_SPLIT_RECORDS_COUNT */
 
-/* The quads the master can work out of a posted list while the slave draws the rest (#1158) */
-#ifndef CONFIG_MIC3D_POSTED_RECORDS_COUNT
-/** Most commands the master works out of a render_meshes_post list at the wait, 48 bytes each: one a face of the meshes
- * it takes and a few more a mesh. Only a program that calls render_meshes_wait links them. */
-#define CONFIG_MIC3D_POSTED_RECORDS_COUNT 512
-#endif /* !CONFIG_MIC3D_POSTED_RECORDS_COUNT */
-
 /* What render_occluder_add and render_portal_enter keep (#702) */
 #ifndef CONFIG_MIC3D_OCCLUDERS_COUNT
 /** Most occluders a frame keeps (render_occluder_add): each is tested against every mesh the frustum lets through. */
