@@ -1807,7 +1807,7 @@ come on top of this (the SDK milestone's issues).
    ```
 
    A model can be animated by its points (#1047): the same faces, and each frame's points and normals, from a file a frame
-   (`FRAMES`) or a glTF's animation of nodes, morph targets or bones (#1084; `ANIMATION`), in 16 bits a number or 8 (`FRAME_BITS`), with the
+   (`FRAMES`), a glTF's animation of nodes, morph targets or bones (#1084; `ANIMATION`) or a COLLADA's of bones (#1088), in 16 bits a number or 8 (`FRAME_BITS`), with the
    normals the program reads (`FRAME_NORMALS`). `render_frame_xform` draws a frame and `render_between_xform` part of the way
    from one to another, in vectors of the program's that are free again when it returns. `mic3d_frames` draws the walker
    sample's eight files as one model and each as a still one: `frames.py` checks that in 16 bits every command is the still
@@ -2080,6 +2080,16 @@ come on top of this (the SDK milestone's issues).
    ```
    py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists
    py sdk/tests/mic3d_lists.py build/sdk/tests/mic3d_lists --control
+   ```
+
+   `mic3d_call_mask` (#1209) calls `render_list_call` with the interrupt mask at 15 and a VBLANK-OUT pending: the handler
+   runs when the mask comes down, not inside the call. Its two controls are discs of the same run and must fail.
+   `mic3d_view_distance` (#1210) works out the view distance of every angle against the exact formula and places a point
+   with `render_view_distance_set`; its control takes the sine table's entry below and must be out:
+
+   ```
+   py sdk/tests/mic3d_call_mask.py build/sdk/tests/mic3d_call_mask
+   py sdk/tests/mic3d_view_distance.py build/sdk/tests/mic3d_view_distance
    ```
 
    `render_clear_end_set()` (#1177) ends the clear polygon, the one over the rows that the V blank's erase doesn't reach,
@@ -5206,6 +5216,17 @@ save_init(&save_work);
 notice_save_ask(save_read(SAVE_DEVICE_INTERNAL, "MYGAME", &progress, sizeof(progress), NULL));
 ```
 
+`notice_halt(text, picture)` (#1204) is `notice_stop` for a game that finds its end with a frame half done, or inside an
+interrupt (a watch over a wait that doesn't end). With `picture` the last picture stays behind the text, darker;
+`notice.h` says which screens it can keep. `tests/notices_halt.py` stops a disc in five states, and its `--control` leaves
+out what stills the machine, which must show.
+
+A wait that never ends is neither an exception nor an assert, so it leaves the last picture and nothing to look at.
+`watch_start()` once and `watch_alive()` once a frame (`<janus/watch.h>`, #1203), and a program that stands still says what
+each SH-2 was waiting for: Janus's own waits have names, and the program's take one with `WATCH_SCOPE("what it waits for")`.
+A sector that comes is a sign of life. On, it takes 181 cycles a field on the emulator; a program that doesn't start it has
+nothing of it. `tests/watch.py` hangs a disc in each way, and builds the controls that must not name the wait.
+
 The programs `janus new` starts with call `notice_save_ask` already. [`samples/notices`](samples/notices/README.md) is a
 game's start whole, with Janus's look and with a game's. Its test makes each thing go wrong for real: no cartridge, a file
 of the disc with another name, data that make no sense, and a backup memory full, unformatted and with a file of another
@@ -6320,6 +6341,11 @@ needs and never places it by address:
 | Sound RAM | 512 KB | the sound driver, once `scsp_sound_init` loads it; until that, `scsp_init` or `scsp_dsp_stop`, the BIOS's DSP program writes 64 KB of it at `0x30000` (#973) | `scsp_sound_sample_load`, `scsp_sound_sample_take`, `scsp_sound_dsp_ring_take` and the streams, after the driver |
 | RAM cartridge | 1 or 4 MB, once `dram_cart_init` finds it; on a SAROO 8 MB more, if the program asks ("A SAROO's 8 MB of RAM") | nothing | `dram_cart_malloc`, `dram_cart_memalign`, `dram_cart_realloc`, `dram_cart_free` (`<mm/dram_cart_heap.h>`) |
 
+A program whose code calls plain `malloc` can send it to more than one memory (`mm_malloc_rule_set()`,
+`<janus/mm/malloc_rule.h>`, #1202): from what size on a block goes to which memory, and in what order they are tried.
+`memalign` stays in high work RAM, which is what the SCU's DMA reaches. `tests/malloc_rule.py` runs it with the cartridge,
+without it and with no low work RAM, and its `--control norule` must fail.
+
 The pads' driver takes 11 KB of high work RAM, sized for a 6-player multitap on each port with peripherals of 255
 bytes. A program that needs one controller a port and no multitap writes `SMPC_PERIPHERAL_NO_MULTITAP();` once, at
 file scope (`<smpc/peripheral.h>`, #919): the driver and `input.h` then take 0.55 KB, a port with a multitap reads as
@@ -6794,6 +6820,10 @@ filled by the program, must be as it was past DELTA's end once DELTA is loaded. 
 same program with the four overlays in one region: its nine checks that need two in must fail, and only they. An overlay
 that calls one of another region links, and one that calls another of its own doesn't, in a program with two. On the
 native (US BIOS 1.01a, 28-12-2026) all of it holds. `//?` Not run on the console.
+
+overlay_slave (#1201) has two overlays that take turns in a region, run and read by the slave, with
+`overlay_slave_purge_set()` on. overlay_slave_stale is its control: the same without the call, where the slave gets the
+overlay before from its cache and ten of the nineteen checks must fail. `//?` Not run on the console.
 
 ```
 python3 sdk/tests/overlay.py build/sdk

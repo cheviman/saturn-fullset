@@ -335,7 +335,7 @@
 #   	                                  # it takes its place, 1; more changes them nearer
 #   	[FRAMES <file>...]                # mesh: a model animated by its points (#1047): <file> is its first frame and
 #   	                                  # each of these the next, with the same triangles; one that hasn't them fails
-#   	[ANIMATION <name>]                # mesh: the frames from the animation of that name of a glTF, a frame a key.
+#   	[ANIMATION <name>]                # mesh: the frames from the animation of that name of a glTF or a .dae, a frame a key.
 #   	                                  # bones: again for more, those animations alone (default: all of them)
 #   	[ANIMATION_FRAMES <count>]        # mesh: that many of them, evenly from its first key to its last
 #   	[FRAME_BITS 8|16]                 # mesh: the numbers of a frame, 16; 8 is half the bytes, with the points moved by
@@ -362,9 +362,9 @@
 # A mesh whose source has a <file>.decisions beside it is converted with what that says of its faces and points (#1049;
 # tools/model/README.md has the format).
 #
-# bones (#1173) takes a glTF 2.0 with a skin and gives the bones_mesh_t of mic3d/bones.h and its tables (the program
+# bones (#1173) takes a glTF 2.0 or a .dae (#1088) with a skin and gives the bones_mesh_t of mic3d/bones.h and its tables (the program
 # links mic3d), with the words marked for it above and no other: one of another format is refused by name.
-# tools/asset/bones_mesh.c says the file; the buffers and pictures the glTF names are dependencies too.
+# tools/asset/bones_mesh.c says the file; the buffers and pictures the model names are dependencies too.
 #
 # The program includes "<symbol>.h": <SYMBOL>_WIDTH, <SYMBOL>_HEIGHT and const uint16_t <symbol>[];
 # with pal4 and pal8 (#83), <SYMBOL>_BPP, <SYMBOL>_COLORS, the indices in const uint8_t <symbol>[] and

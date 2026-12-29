@@ -13,6 +13,22 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A stop from anywhere** (`notice_halt()`, `layer2d/notice.h`, #1204): takes the machine as it is, from an interrupt's
+  handler too: the slave SH-2 and the sound off, the SCU's DMA ended, and the text written by this CPU alone, over the
+  notices' background or over the program's last picture, darker.
+- **A watch for waits that never end** (`watch_start()`, `watch_alive()`, `<janus/watch.h>`, #1203): after so many fields
+  with no sign of life, a screen or the program's function says what each SH-2 was waiting for and the state of the VDP1,
+  the DMAs and the CD block. A program names its own waits with `WATCH_SCOPE()`. One that doesn't start it has nothing of it.
+- **`malloc` over several memories** (`mm_malloc_rule_set()`, `<janus/mm/malloc_rule.h>`, #1202): `malloc`, `calloc`,
+  `realloc` and `free` over high work RAM, low work RAM and the RAM cartridge, by a rule of the program's: from what size on
+  a block goes to which memory, and in what order they are tried.
+- **An overlay's load can purge the slave's cache too** (`overlay_slave_purge_set()`, #1201), for a program whose slave runs
+  an overlay's code or reads its data. Off by default.
+- **The drive's status without a command** (`cd_block_status_last_get()`, #1205): a game sees the lid opened or the disc
+  taken out within a second, with background reads going on too.
+- **libmic3d: the perspective projection by its view distance** (`render_view_distance_set()`, #1210), in dots.
+- **satasset reads a COLLADA model animated by its bones** (#1088): its skin and the channels of its nodes, for
+  `satasset mesh --animation` and `satasset bones`.
 - **satasset: a model moved by its bones** (`satasset bones`, #1173): a glTF with a skin and its animations as the
   `bones_mesh_t` of `mic3d/bones.h`, the points once, each on the joint that weighs most on it, and 12 numbers a bone and
   frame. The janus skill's `models.md` says when to use it and when `satasset mesh`'s frames.
@@ -722,6 +738,13 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **`math3d_view_distance_calc()` takes every bit of the angle** (#1210), and `render_perspective_set()` with it: within
+  0.01 % of the exact distance, where it moved in steps of up to 32 dots. An angle whose half is on an entry of the sine
+  table, as 90 degrees, gives what it gave; 60 degrees on 352 dots gives 304.83 in place of 306.29.
+- **The crash screen waits for a DMA in progress before it takes the machine** (#1204), and an INTBACK left between its
+  batches no longer can hold it.
+- **`draw_list_init()`'s command tables are always in high work RAM** (#1202), which the SCU's DMA reaches, whatever rule
+  `malloc` has.
 - **libsgl: a frame's list goes to the VDP1 as SGL's does** (#550): every `slSynch` leaves its list waiting, the ones that
   return at once too, and it goes at the V-blank-out that finds `SynchCount` at 0 or less. `SynchCount` steps at the
   V-blank-out, so a `slSynch` made inside the V blank may return one V-blank-in earlier than before. Janus's `vdp_frame`
@@ -908,6 +931,8 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **libmic3d: `render_list_call()` leaves the interrupt mask as it is** (#1209). It asked `vdp1_sync_busy()`, which unmasks,
+  so a pending V blank ran its handlers inside the caller's masked part. liblayer2d's list looked the same way.
 - **A background read that never got a sector** (#1207): in a program whose idle starts less than a take before the V blank,
   `cd_read` left the read waiting for good, and every read behind it. It now gets its sector as any other that starves.
 - **libmic3d: a textured face with two or three of its corners before the near plane, or past a side, keeps its character's

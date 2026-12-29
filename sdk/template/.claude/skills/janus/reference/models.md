@@ -22,7 +22,7 @@ they pick.
 |---|---|
 | `.obj` with its `.mtl` | triangles and quads; `Kd` colours, `map_Kd` PNG textures |
 | `.gltf`, `.glb` | triangles; base colours and textures; animations of nodes, morph targets and bones (a skin) |
-| `.dae` (COLLADA) | triangles, polylists and polygons; materials by effect; the nodes' transforms; no bones (bake a frame a file, or export glTF) |
+| `.dae` (COLLADA) | triangles, polylists and polygons; materials by effect; the nodes' transforms; a skin and the animations of its joints, for `bones` and `mesh --animation` |
 
 A texture's part on a face is a rectangle of whole dots, a multiple of 8 wide: the VDP1 draws whole characters. What doesn't
 fit is refused with the file and the line or element: tell the person which face it is, don't bend the file in silence. An
@@ -306,7 +306,7 @@ main(void)
 
 ## A skinned figure: bones or frames
 
-A glTF with a skin can reach the Saturn two ways. Choose by memory and by who draws it:
+A glTF or a COLLADA with a skin can reach the Saturn two ways. Choose by memory and by who draws it:
 
 | | `satasset bones` (`mic3d/bones.h`) | `satasset mesh --animation` (`mesh_frames_t`) |
 |---|---|---|
@@ -321,7 +321,7 @@ on the screen); frames when the bend of the skin matters, or the figure is libmi
 satasset bones runner.glb runner.c runner.h runner --scale 100 --rate 30 --step 2 --depfile runner.d
 ```
 
-In a project the build runs it, and again when the glTF or a file it names changes. The words are the options below in capitals
+In a project the build runs it, and again when the model or a file it names changes. The words are the options below in capitals
 (`SHAPE_MATERIAL` is `--shape`, and takes pairs); `saturn_asset_file` takes the same ones for a file of the disc:
 
 ```cmake

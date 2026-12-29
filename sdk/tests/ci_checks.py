@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.11.3
+Version:      0.12.0
 Created:      13-12-2026
-Modified:     29-12-2026 (0.11.3: a background read that meets the V blank, #1207);
+Modified:     29-12-2026 (0.12.0: the lid, #1205, the watch, #1203, malloc's rule, #1202, and notice_halt, #1204);
+              29-12-2026 (0.11.3: a background read that meets the V blank, #1207);
               29-12-2026 (0.11.2: when a list of SGL's goes, #550);
               29-12-2026 (0.11.1: the options of FORMAT bones, #1196, and a model's memories, #1200);
               29-12-2026 (0.11.0: the buttons' art and its sample, #1191);
@@ -335,6 +336,10 @@ def checks(args):
 		Check("cd_first_read (#1111)", [PY, "sdk/tests/cd_first_read.py", f"{B}/sdk/tests/cd_first_read"] + emu,
 			needs_bios=True),
 		Check("cd_read_blank (#1207)", [PY, "sdk/tests/cd_read_blank.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("cd_lid (#1205)", [PY, "sdk/tests/cd_lid.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("watch (#1203)", [PY, "sdk/tests/watch.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("malloc_rule (#1202)", [PY, "sdk/tests/malloc_rule.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("malloc_rule --control norule (#1202)", [PY, "sdk/tests/malloc_rule.py", f"{B}/sdk", "--control", "norule"] + emu, needs_bios=True),
 		Check("cpu_dual_restart (#1089)", [PY, "sdk/tests/cpu_dual_restart.py", f"{B}/sdk/tests/cpu_dual_restart"] + emu,
 			needs_bios=True),
 		Check("cpu_sync_mutex (#1121)", [PY, "sdk/tests/cpu_sync_mutex.py", f"{B}/sdk/tests/cpu_sync_mutex"] + emu,
@@ -375,6 +380,8 @@ def checks(args):
 		# #690: what a frame check that fails leaves, on frames made there, and the comment made of it, on a GitHub made there.
 		Check("notices (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("notices --control (#1095)", [PY, "sdk/tests/notices.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
+		Check("notices_halt (#1204)", [PY, "sdk/tests/notices_halt.py", f"{B}/sdk"] + emu, needs_bios=True),
+		Check("notices_halt --control (#1204)", [PY, "sdk/tests/notices_halt.py", f"{B}/sdk", "--control"] + emu, needs_bios=True),
 		# #1115: a folder's files found from memory; the script runs its control too.
 		Check("cd_index (#1115)", [PY, "sdk/tests/cd_index.py", f"{B}/sdk"] + emu, needs_bios=True),
 		Check("frame_comment_test (#690)", [PY, "sdk/tests/frame_comment_test.py", f"{B}/tools/janus{EXE}"]),

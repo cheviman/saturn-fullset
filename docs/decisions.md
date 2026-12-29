@@ -18689,3 +18689,26 @@ word for word at no more cycles.
   two apart. Janus's `vdp_frame` keeps the V-blank-in as its default.
 - `//?` A late frame with a negative third argument of slInitSystem, and a V-blank-out while slSynch still draws the
   models, aren't measured.
+
+### The watch's hooks are empty definitions that LTO takes out (#1203, 29-12-2026)
+
+- Each of Janus's waits that can last names itself by a call to a weak empty function, which the watch's own replaces in a
+  program that starts it. A weak reference would cost its test at every wait of every program.
+- Their place in each function was chosen by comparing a program without the watch byte by byte: in the obvious places the
+  compiler gave other code, 13 cycles more in a DMA's wait, with no call left. `scu_dsp_program_end_wait()` has no name for
+  that reason.
+- An overlay's copy of the libraries has no LTO, so there the calls stay. Not measured.
+
+### malloc over several memories is a file, not a hook (#1202, 29-12-2026)
+
+- `malloc_rule.c` has strong `malloc`, `free` and `realloc` over the weak ones and is listed after them in
+  `build-files.mk`, so a program that sets no rule links what it linked. A pointer looked at in `malloc` would cost every
+  program. With a rule, a call costs 73 cycles more in `malloc` and 14 in `free` on the emulator.
+- Whether the cartridge's blocks are at the cached or the cache-through address is the rule's, not the heap's.
+- `memalign` doesn't follow the rule: the SCU's DMA doesn't reach low work RAM (#110).
+
+### The view distance is interpolated in the sine table (#1210, 29-12-2026)
+
+- Sine and cosine of half the angle are taken between two entries, with the divisions there were: at most 0.080 dots out on
+  320 for all 18,206 angles. A longer division gave 0.041, and changed what the angles on an entry give, 90 degrees among
+  them.
