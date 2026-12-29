@@ -131,6 +131,7 @@ LIB_SRCS+= \
 	libc/exit/abort_entry.sx \
 	libc/exit/assert.c \
 	libc/exit/assert_entry.sx \
+	libc/exit/assert_quiet.sx \
 	libc/exit/_exit.c
 
 LIB_SRCS+= \

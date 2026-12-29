@@ -12,9 +12,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.43.0
+# Version:      0.44.0
 # Created:      17-11-2026
-# Modified:     29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     29-12-2026 (0.44.0: ASSERTS, the libraries without their asserts' words or without the asserts, #1149); 29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -50,6 +50,7 @@
 #   	[FUNCTION_ORDER <file>]           # the functions in the order satsym order wrote (#703)
 #   	[PROFILE]                         # the profiling zones are in the program (<sys/profile.h>, #693)
 #   	[INTEGER_PRINTF]                  # printf and scanf with no floating point, 7 to 9 KB less (#1031)
+#   	[ASSERTS WORDS|QUIET|NONE]        # the libraries' asserts: with their words, without them, or none (#1149)
 #   	[IP_TITLE <text>]                 # default: <name>
 #   	[IP_PRODUCT_ID <id>]              # 1-10 printable ASCII characters; default: JANUS (#167)
 #   	[IP_AREAS JTUBKAEL]               # the region: the area symbols, each once; the codes follow (#39)
@@ -119,7 +120,7 @@
 #   	[BUILTIN_ASSETS <file> <symbol>...] [LIBRARIES <names>...]
 #   	[SPECS <files>...] [LINKER_SCRIPT <file>] [LOW_WORK_RAM] [LOW_WORK_RAM_SECTIONS <patterns>...]
 #   	[OVERLAY_REGION HIGH|LOW <size>] [LOG_LEVEL error|warn|info|debug|trace] [CRASH_SYMBOLS ON|OFF] [PROFILE]
-#   	[FUNCTION_ORDER <file>] [INTEGER_PRINTF]
+#   	[FUNCTION_ORDER <file>] [INTEGER_PRINTF] [ASSERTS WORDS|QUIET|NONE]
 #   	[IP_MASTER_STACK_ADDR 0x06004000] [IP_SLAVE_STACK_ADDR 0x06001E00]
 #   	[IP_MASTER_STACK_SIZE 0x2200] [IP_SLAVE_STACK_SIZE 0x1000])
 #
@@ -215,6 +216,16 @@
 # LOG_LEVEL is the threshold of the program's own log lines (<sys/log.h>, #26): the ones below it, more detailed, are
 # not in the program at all. `debug` when the build is Debug and `warn` when it isn't, unless it is given, whatever
 # specs the program has. libjanus's lines have their own (LIBJANUS_LOG_LEVEL, libjanus.cmake).
+#
+# ASSERTS says what a failed assert of Janus's libraries does in this program (#1149), and needs no other install of
+# Janus: the libraries are there built the three ways (libjanus.cmake). WORDS, the default: the screen and the SCI say
+# the expression, the file, the line and the function. QUIET, for a program made to be played: every condition is still
+# checked and the program still stops on the crash's screen, whose PR is in the function that asserted, with "?" for the
+# words and the file. NONE: the libraries' asserts and libmic3d's DEBUG checks are out, as LIBJANUS_DEBUG_RELEASE=0
+# builds them, and what a refused condition would have stopped goes on. What checks a file of the disc is still checked
+# in NONE, and stops with no words: cdfs (the CD's volume and directories), libgame2d's loadMusic and loadSound, and the
+# file of the sections in low work RAM. The program's own asserts are its own: as before, they are there
+# when it defines DEBUG.
 #
 # PROFILE defines JANUS_PROFILE for the program's sources, which puts <sys/profile.h>'s zones in it (#693): each zone's
 # start and end, a longword store each, which chevoz_headless --zones writes as a Perfetto trace. Without it the macros
@@ -1063,8 +1074,10 @@ endfunction()
 # the program's, types.h, config.h or text.h, in any folder it adds and in whatever order, is the one its #include finds,
 # and not a library's of the same name (#669). <mic3d/types.h> names the library's whichever way. <who> names the caller
 # in the error.
-function(_saturn_library_add target who lib named)
-	if(TARGET janus_${lib})
+function(_saturn_library_add target who lib named asserts)
+	if(asserts AND TARGET janus_${lib}_asserts_${asserts})
+		add_dependencies(${target} janus_${lib}_asserts_${asserts})
+	elseif(TARGET janus_${lib})
 		add_dependencies(${target} janus_${lib})
 	elseif(NOT EXISTS "${SATURN_JANUS_STAGE}/lib/lib${lib}.a")
 		message(FATAL_ERROR "${who}: Janus has no library '${lib}' (no lib${lib}.a in ${SATURN_JANUS_STAGE}/lib)")
@@ -1083,7 +1096,7 @@ endfunction()
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
 function(_saturn_program caller name)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF" "LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF" "ASSERTS;LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(NOT arg_SOURCES)
 		message(FATAL_ERROR "${caller}(${name}): SOURCES is required")
@@ -1154,6 +1167,23 @@ function(_saturn_program caller name)
 	_saturn_config_folder(_config_out)
 	set(_bin "${_config_out}/${name}.bin")
 	get_property(_built GLOBAL PROPERTY SATURN_JANUS_STAGE_BUILT)
+	# The libraries' asserts (#1149): with their words as they are (WORDS, the default); each still checked and the
+	# program stopped with an address and no words (QUIET); or out (NONE), but the checks of what comes from outside
+	# the program. _lib_dir is where this program's archives are: the stage's folder of libraries, or the one of them
+	# built that way (libjanus.cmake).
+	set(_lib_dir "${_built}")
+	set(_asserts "")
+	if(DEFINED arg_ASSERTS AND NOT arg_ASSERTS STREQUAL "WORDS")
+		if(NOT arg_ASSERTS MATCHES "^(QUIET|NONE)$")
+			message(FATAL_ERROR "${caller}(${name}): ASSERTS is '${arg_ASSERTS}': WORDS, QUIET or NONE")
+		endif()
+		string(TOLOWER "${arg_ASSERTS}" _asserts)
+		set(_lib_dir "${_built}/asserts-${_asserts}")
+		if(NOT TARGET janus_asserts_${_asserts} AND NOT CMAKE_CONFIGURATION_TYPES
+				AND NOT EXISTS "${_lib_dir}/libjanus.a")
+			message(FATAL_ERROR "${caller}(${name}): ASSERTS ${arg_ASSERTS}: no libjanus.a in ${_lib_dir}")
+		endif()
+	endif()
 
 	# a. The program. The specs in build.post.bin.mk's order: SH_SPECS (janus.specs, janus-main.specs, or the
 	# program's own), then SH_CXX_SPECS; janus-main-c++.specs replaces the lib spec of the specs before it (the
@@ -1174,6 +1204,13 @@ function(_saturn_program caller name)
 	# (sh2eb-elf.cmake), so CMake sees no link to read them from. sdk/tests/cxx_link.py fails if one shows up.
 	set_target_properties(${name} PROPERTIES SUFFIX ".elf" LINKER_LANGUAGE C)
 	target_link_libraries(${name} PRIVATE saturn_program)
+	if(_asserts)
+		# -B too: gcc searches a -B folder before every -L, the stage's lib/ among them (measured, #1149).
+		target_link_options(${name} BEFORE PRIVATE "-B${_lib_dir}" "-L${_lib_dir}")
+		if(TARGET janus_asserts_${_asserts})
+			add_dependencies(${name} janus_asserts_${_asserts})
+		endif()
+	endif()
 
 	# The program's own specs (#90): build.post.bin.mk passes SH_SPECS to every compile and to the link. A file
 	# that exists goes by its full path, since the compile and the link don't run in the program's folder; any
@@ -1437,9 +1474,7 @@ function(_saturn_program caller name)
 	# program gets all three: its own SPECS may still name them (SPECS janus.specs janus-main.specs) and CMake
 	# can't read a specs file; a link more gives the same bytes, a link less leaves the program stale.
 	set(_stage_files "")
-	foreach(_file IN ITEMS janus-crt0.o init.o libjanus.a)
-		list(APPEND _stage_files "${_built}/${_file}")
-	endforeach()
+	list(APPEND _stage_files "${_built}/janus-crt0.o" "${_built}/init.o" "${_lib_dir}/libjanus.a")
 	# libsgl's specs and link check too (#269, #533), staged with libsgl (libjanus.cmake). Its start files are Janus's
 	# since #583 (libsgl.a's start.o describes SGL's start): libsgl.a is the optional libraries' (below).
 	if("sgl" IN_LIST arg_LIBRARIES)
@@ -1464,10 +1499,10 @@ function(_saturn_program caller name)
 	# The optional libraries (#71): their headers (_saturn_libraries_add), and the -l on the link line ahead of the
 	# -ljanus janus-main.specs adds, which the libraries need.
 	foreach(_lib IN LISTS arg_LIBRARIES)
-		_saturn_library_add(${name} "${caller}(${name})" ${_lib} "${_named_libraries}")
+		_saturn_library_add(${name} "${caller}(${name})" ${_lib} "${_named_libraries}" "${_asserts}")
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.
-		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_built}/lib${_lib}.a")
+		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_lib_dir}/lib${_lib}.a")
 	endforeach()
 
 	# a2. The program's files linked as they are (#89).
@@ -1542,9 +1577,12 @@ function(_saturn_program caller name)
 			set(_archives "")
 			set(_library_targets "")
 			foreach(_lib IN LISTS _libraries)
-				_saturn_library_add(${_target} "saturn_add_overlay(${name} ${_ovl})" ${_lib} "${_named}")
-				list(APPEND _archives "${_built}/lib${_lib}.a")
-				if(TARGET janus_${_lib})
+				_saturn_library_add(${_target} "saturn_add_overlay(${name} ${_ovl})" ${_lib} "${_named}" "${_asserts}")
+				# The program's ASSERTS (#1149) is its overlays' too.
+				list(APPEND _archives "${_lib_dir}/lib${_lib}.a")
+				if(_asserts AND TARGET janus_${_lib}_asserts_${_asserts})
+					list(APPEND _library_targets janus_${_lib}_asserts_${_asserts})
+				elseif(TARGET janus_${_lib})
 					list(APPEND _library_targets janus_${_lib})
 				endif()
 			endforeach()
@@ -1575,7 +1613,7 @@ function(_saturn_program caller name)
 				foreach(_lib IN LISTS _libraries)
 					set(_copy "${_overlay_dir}/${_ovl}.lib${_lib}.a")
 					list(APPEND _strip COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*"
-						"--remove-section=.gnu.debuglto_*" "${_built}/lib${_lib}.a" "${_copy}")
+						"--remove-section=.gnu.debuglto_*" "${_lib_dir}/lib${_lib}.a" "${_copy}")
 					list(APPEND _stripped "${_copy}")
 				endforeach()
 				set(_link
@@ -1842,7 +1880,7 @@ endfunction()
 
 function(saturn_add_program name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
-		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE"
+		"ASSERTS;LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE"
 		"SOURCES;LIBRARIES;BUILTIN_ASSETS;SPECS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_program(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -1865,6 +1903,9 @@ function(saturn_add_program name)
 	if(arg_LOG_LEVEL)
 		list(APPEND _args LOG_LEVEL "${arg_LOG_LEVEL}")
 	endif()
+	if(DEFINED arg_ASSERTS)
+		list(APPEND _args ASSERTS "${arg_ASSERTS}")
+	endif()
 	if(NOT "${arg_CRASH_SYMBOLS}" STREQUAL "")
 		list(APPEND _args CRASH_SYMBOLS "${arg_CRASH_SYMBOLS}")
 	endif()
@@ -1882,7 +1923,7 @@ endfunction()
 
 function(saturn_add_disc name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg "ISO9660_FULL_NAMES;LOW_WORK_RAM;PROFILE;INTEGER_PRINTF"
-		"LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
+		"ASSERTS;LINKER_SCRIPT;LOG_LEVEL;CRASH_SYMBOLS;FUNCTION_ORDER;IP_TITLE;IP_PRODUCT_ID;IP_VERSION;IP_RELEASE_DATE;IP_AREAS;IP_PERIPHERALS;IP_MASTER_STACK_ADDR;IP_SLAVE_STACK_ADDR;IP_MASTER_STACK_SIZE;IP_SLAVE_STACK_SIZE;IP_1ST_READ_ADDR;IP_1ST_READ_SIZE"
 		"SOURCES;FILES;FOLDERS;COMPRESSED;LIBRARIES;BUILTIN_ASSETS;SPECS;AUDIO_TRACKS;LOW_WORK_RAM_SECTIONS;OVERLAY_REGION;PLAYER_FILES;PLAYER_TRACKS;DISC_ORDER;PROGRAMS")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_disc(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -1935,6 +1976,9 @@ function(saturn_add_disc name)
 	endif()
 	if(arg_LOG_LEVEL)
 		list(APPEND _args LOG_LEVEL "${arg_LOG_LEVEL}")
+	endif()
+	if(DEFINED arg_ASSERTS)
+		list(APPEND _args ASSERTS "${arg_ASSERTS}")
 	endif()
 	if(NOT "${arg_CRASH_SYMBOLS}" STREQUAL "")
 		list(APPEND _args CRASH_SYMBOLS "${arg_CRASH_SYMBOLS}")

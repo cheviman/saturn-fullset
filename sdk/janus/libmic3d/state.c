@@ -22,7 +22,7 @@ __posted_call(const char *name __unused)
 {
 #ifdef DEBUG
     if (cpu_dual_executor_get() == CPU_MASTER) {
-        __assert_func(__FILE__, __LINE__, name,
+        __janus_assert_fail(name,
             "libmic3d is not called between render_meshes_post and "
             "render_meshes_wait");
     }

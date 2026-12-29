@@ -5161,6 +5161,41 @@ integer `printf` and `scanf`, 7 to 9 KB of high work RAM less: `%f`, `%e` and `%
 python3 sdk/tests/stdio.py build/sdk
 ```
 
+### The libraries' asserts
+
+Janus's libraries stop a program on what the hardware won't take, with an assert that says the expression, the file, the
+line and the function. Those words are in the program. One made to be played has no reader for them, and asks for the
+libraries without them in `saturn_add_disc` or `saturn_add_program` (#1149):
+
+```cmake
+saturn_add_disc(game SOURCES main.c LIBRARIES layer2d ASSERTS QUIET)
+```
+
+| `ASSERTS` | a refused condition | the words | `tests/asserts`' program (a scroll plane, a `draw_list` shape, a line of text) |
+|---|---|---|---|
+| `WORDS`, the default | stops, and the screen and the SCI say which | in | not measured yet |
+| `QUIET` | stops on the crash's screen, `Assertion "?" failed`, its PR in the function that asserted | out | not measured yet |
+| `NONE` | goes on | out | not measured yet |
+
+- **No other install.** Each library is there built the three ways, in `lib/`, `lib/asserts-quiet/` and
+  `lib/asserts-none/`, and the program's link takes one.
+- **What a wrong value from outside the program could reach is checked in all three**, and stops with no words where the
+  words are out: the CD's volume descriptor and directory records, and how deep its folders go (`cdfs`), a song and a
+  sound as they are loaded (`loadMusic`, `loadSound`: not a song, no samples, too big for sound RAM), and the file of the
+  sections in low work RAM. In `NONE` the whole files of the first three (`cdfs.c`, `music.c`, `sound.c`) are built as in
+  `QUIET`. Backup memory's reads have no assert: they return a status.
+- `NONE` also takes out libmic3d's checks under `DEBUG`, as a Janus built with `LIBJANUS_DEBUG_RELEASE=0` does, and past a
+  refused condition the program does what the hardware or the buffer then does.
+- The program's own asserts are its own: there when it defines `DEBUG`, as before.
+
+```
+py sdk/tests/asserts/asserts.py build/sdk --run
+py sdk/tests/asserts/asserts.py build/sdk --control
+```
+
+The first reads the three builds for the words, with the one that has them as the control, and runs `asserts_stop`, a
+`QUIET` program with a prohibited draw mode. The second reads the build with words as one without, and must fail.
+
 ### The log
 
 `<sys/log.h>` (in `<janus.h>`) has `log_error`, `log_warn`, `log_info`, `log_debug` and `log_trace` (#26): printf's

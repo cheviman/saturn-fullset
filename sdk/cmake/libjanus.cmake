@@ -1,8 +1,9 @@
 # Name:         libjanus.cmake
 # Description:  Builds libjanus with CMake alone, as its GNU make build does, and stages it as libjanus installs itself.
-# Version:      0.3.4
+# Version:      0.4.0
 # Created:      17-11-2026
-# Modified:     27-12-2026 (0.3.4: libnet's own include folders, #47),
+# Modified:     29-12-2026 (0.4.0: each library built again without the words of its asserts and without them, #1149),
+#               27-12-2026 (0.3.4: libnet's own include folders, #47),
 #               24-12-2026 (0.3.3: libmic3d compiles with liblayer2d's headers, #700),
 #               15-12-2026 (0.3.2: its linker scripts and specs files only those the lists name too, #815),
 #               15-12-2026 (0.3.1: the stage's include/ holds only the headers the build-files.mk list, #801),
@@ -164,6 +165,7 @@ foreach(_dir IN LISTS _libjanus_include_dirs)
 	target_include_directories(janus PRIVATE "${_libjanus_src_root}/${_dir}")
 endforeach()
 add_library(janus::janus ALIAS janus)
+set_property(GLOBAL PROPERTY LIBJANUS_LIBRARY_TARGETS janus)
 
 # Dependencies go one way (#484, docs/decisions.md): libsgl calls our libraries, and no library but libsgl
 # includes one of the SGL face's headers or defines or calls one of its functions or variables. Each library is
@@ -303,6 +305,7 @@ function(_janus_optional_library project)
 		ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE_BUILT}"
 		OUTPUT_NAME "${_name}")
 	_libjanus_flags(janus_${_name})
+	set_property(GLOBAL APPEND PROPERTY LIBJANUS_LIBRARY_TARGETS janus_${_name})
 	target_include_directories(janus_${_name} PRIVATE "${_dir}")
 	foreach(_inc IN LISTS _libjanus_include_dirs)
 		target_include_directories(janus_${_name} PRIVATE "${_libjanus_src_root}/${_inc}")
@@ -366,6 +369,61 @@ endfunction()
 foreach(_project IN LISTS _janus_projects)
 	_janus_optional_library(${_project})
 endforeach()
+
+# Each library again for a program that asks for them without the words of their asserts, or without the asserts
+# (saturn_add_disc's ASSERTS, #1149): the same sources, includes and flags, and after them
+#   quiet: -D__ASSERT_QUIET, picolibc's assert() calls __assert_no_args(), which stops with the caller's address;
+#   none:  -UDEBUG -DNDEBUG, as LIBJANUS_DEBUG_RELEASE=0 builds them, but for the sources below, built as quiet.
+# Nothing in the sources says which way an assert goes, so a new one is covered as it is. They are archives of the same names in
+# lib/asserts-<variant>/, which the program's link searches first, so the start files and specs are lib/'s. Libraries
+# built again, and not a constant the program's LTO reads: a constant would be a load and a branch in each assert when
+# the library is compiled, before its value is known, and nothing would hold the default program to the same bytes;
+# and a program linked without LTO would keep the words.
+# The sources whose asserts check a value from outside the program, a file of the disc: they keep checking in all three
+# (sdk/README.md, "The libraries' asserts"). Whole files, so no assert in them is rewritten: cdfs.c (the volume
+# descriptor, the directory records, how deep the folders go), music.c and sound.c (a song and a sound as loaded).
+set(_libjanus_assert_data "(/kernel/fs/cd/cdfs\\.c|/libgame2d/(\\./)?music\\.c|/libgame2d/(\\./)?sound\\.c)$")
+function(_libjanus_assert_variant target variant)
+	get_target_property(_sources ${target} SOURCES)
+	get_target_property(_includes ${target} INCLUDE_DIRECTORIES)
+	get_target_property(_options ${target} COMPILE_OPTIONS)
+	get_target_property(_name ${target} OUTPUT_NAME)
+	set(_clone ${target}_asserts_${variant})
+	set(_data "")
+	if(variant STREQUAL "none")
+		set(_data ${_sources})
+		list(FILTER _data INCLUDE REGEX "${_libjanus_assert_data}")
+		list(FILTER _sources EXCLUDE REGEX "${_libjanus_assert_data}")
+	endif()
+	add_library(${_clone} STATIC ${_sources})
+	set_target_properties(${_clone} PROPERTIES
+		ARCHIVE_OUTPUT_DIRECTORY "${SATURN_JANUS_STAGE_BUILT}/asserts-${variant}"
+		OUTPUT_NAME "${_name}")
+	target_include_directories(${_clone} PRIVATE "${_includes}")
+	target_compile_options(${_clone} PRIVATE "${_options}" ${ARGN})
+	if(_data)
+		set_property(GLOBAL APPEND PROPERTY LIBJANUS_ASSERT_DATA_SOURCES ${_data})
+		add_library(${_clone}_data OBJECT ${_data})
+		target_include_directories(${_clone}_data PRIVATE "${_includes}")
+		target_compile_options(${_clone}_data PRIVATE "${_options}" -D__ASSERT_QUIET)
+		target_sources(${_clone} PRIVATE $<TARGET_OBJECTS:${_clone}_data>)
+	endif()
+	add_dependencies(janus_stage ${_clone})
+	add_dependencies(janus_asserts_${variant} ${_clone})
+endfunction()
+add_custom_target(janus_asserts_quiet)
+add_custom_target(janus_asserts_none)
+get_property(_janus_libraries GLOBAL PROPERTY LIBJANUS_LIBRARY_TARGETS)
+foreach(_library IN LISTS _janus_libraries)
+	_libjanus_assert_variant(${_library} quiet -D__ASSERT_QUIET)
+	_libjanus_assert_variant(${_library} none -UDEBUG -DNDEBUG)
+endforeach()
+# A renamed source would lose its checks without a word.
+get_property(_data_sources GLOBAL PROPERTY LIBJANUS_ASSERT_DATA_SOURCES)
+list(LENGTH _data_sources _data_count)
+if(NOT _data_count EQUAL 3)
+	message(FATAL_ERROR "libjanus: ${_data_count} of the 3 sources whose asserts stay without asserts were found")
+endif()
 
 # The stage holds the headers, linker scripts and specs files the lists name and no others (#801, #815). They are
 # copied above at configure, and a copy stayed after its entry left its list: a build folder configured again kept the

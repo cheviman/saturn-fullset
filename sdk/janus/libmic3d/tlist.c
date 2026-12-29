@@ -191,16 +191,16 @@ tlist_pieces_make(texture_pieces_t *pieces, const texture_t *texture,
 /* libmic3d stops on an assert that names the limit and how many columns were
  * asked, as light_gst_set's pool's does (#144) */
 void __noreturn
-__tlist_pieces_columns_overrun(uint32_t columns)
+__tlist_pieces_columns_overrun(uint32_t columns __unused)
 {
     char message[PIECES_COLUMNS_MESSAGE_SIZE];
 
-    (void)snprintf(message, sizeof(message),
+    __janus_assert_words((void)snprintf(message, sizeof(message),
         "%lu columns of pieces asked, TEXTURE_PIECES_COLUMNS_MAX is %lu",
-        (unsigned long)columns, (unsigned long)TEXTURE_PIECES_COLUMNS_MAX);
+        (unsigned long)columns, (unsigned long)TEXTURE_PIECES_COLUMNS_MAX));
 
     /* What assert calls, picolibc's name for it (#48) */
-    __assert_func(__FILE__, __LINE__, __function_name, message);
+    __janus_assert_fail(__function_name, message);
 }
 #endif /* DEBUG */
 

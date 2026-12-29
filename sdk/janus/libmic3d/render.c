@@ -4971,7 +4971,7 @@ _cmdts_limit_get(void)
 /* A frame of count commands, more than fit (#372): libmic3d stops on an assert
  * that names what is too small, as the pool of Gouraud tables does (#144) */
 static void
-_cmdts_limit_overrun(uint32_t count)
+_cmdts_limit_overrun(uint32_t count __unused)
 {
     vdp1_vram_partitions_t partitions;
 
@@ -4985,27 +4985,27 @@ _cmdts_limit_overrun(uint32_t count)
     char message[CMDTS_LIMIT_MESSAGE_SIZE];
 
     if ((region_count < CONFIG_MIC3D_CMDT_COUNT) && two_lists) {
-        (void)snprintf(message, sizeof(message),
+        __janus_assert_words((void)snprintf(message, sizeof(message),
             "vdp1_vram_partitions_set's %lu tables hold 2 lists of %lu, "
             "%lu asked",
             (unsigned long)(partitions.cmdt_size / sizeof(vdp1_cmdt_t)),
-            (unsigned long)region_count, (unsigned long)count);
+            (unsigned long)region_count, (unsigned long)count));
     } else if (region_count < CONFIG_MIC3D_CMDT_COUNT) {
-        (void)snprintf(message, sizeof(message),
+        __janus_assert_words((void)snprintf(message, sizeof(message),
             "vdp1_vram_partitions_set's %lu command tables hold %lu commands, "
             "%lu asked",
             (unsigned long)(partitions.cmdt_size / sizeof(vdp1_cmdt_t)),
-            (unsigned long)region_count, (unsigned long)count);
+            (unsigned long)region_count, (unsigned long)count));
     } else {
-        (void)snprintf(message, sizeof(message),
+        __janus_assert_words((void)snprintf(message, sizeof(message),
             "CONFIG_MIC3D_CMDT_COUNT %lu holds %lu commands, %lu asked",
             (unsigned long)CONFIG_MIC3D_CMDT_COUNT,
             (unsigned long)(CONFIG_MIC3D_CMDT_COUNT - 1),
-            (unsigned long)count);
+            (unsigned long)count));
     }
 
     /* What assert calls, picolibc's name for it (#48) */
-    __assert_func(__FILE__, __LINE__, __function_name, message);
+    __janus_assert_fail(__function_name, message);
 }
 #endif /* DEBUG */
 
