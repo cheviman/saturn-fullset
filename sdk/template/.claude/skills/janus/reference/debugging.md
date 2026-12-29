@@ -139,5 +139,5 @@ watches the two SH-2s, so it never stops on it.
   `saturn_add_disc(... LOG_LEVEL info)`). A call never waits.
 - **On screen**: `dbgio` (libjanus's debug text on VDP2) or libgame2d's `drawText` for a value you want to watch
   frame by frame; the MCP's `screenshot` reads it.
-- **Frame time**: libmeter (`LIBRARIES meter`, `perf_meter_init`, `perf_meter_update`), and `cpu/perf.h`
+- **Frame time**: libmeter (`LIBRARIES meter`, `perf_meter_init`, `perf_meter_update`), `vdp1_sync_time_get` (`janus/vdp1.h`) for the VDP1 alone without libmeter, and `cpu/perf.h`
   (`cpu_perf_start`, `cpu_perf_stop`, `cpu_perf_us_get`) on either CPU.

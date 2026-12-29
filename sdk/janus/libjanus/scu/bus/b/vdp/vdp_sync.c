@@ -25,6 +25,7 @@
 #include <sys/callback-list-internal.h>
 
 #include "vdp-internal.h"
+#include "vdp1_time_internal.h"
 
 /* #define VDP_SYNC_DEBUG */
 
@@ -417,8 +418,8 @@ static void _vdp1_sprite_end_claim(void);
 static void _vdp1_sprite_end_release(void);
 static void _vdp1_sprite_end_handler(void);
 
-/* Interface to either of the three modes */
-static const struct vdp1_mode_table {
+/* Interface to either of the three modes. Written only by __vdp1_sync_plot_hook_set() */
+static struct vdp1_mode_table {
     vdp1_mode_func_t dma;
     vdp1_mode_func_t sync_render;
     vdp1_mode_func_t sprite_end;
@@ -1103,6 +1104,31 @@ vdp1_sync_render(void)
  * state has no guard against the other CPU either. So they are set on the master, which each setter asserts, and
  * read without callback_shared_call's lock: on the V-blank-in that lock made the handler about 200 master cycles
  * longer, enough for libsgl's slIntFunction to run past the V-blank-out in sgl_system's intf_f1_6400 (#781, #794) */
+/* #1178. vdp1_time.c's and libmeter's. A program that uses neither links none of the three */
+void (*__vdp1_sync_plot_hook_set(void (*hook)(void)))(void)
+{
+    void (* const plot)(void) = _vdp1_mode_table[VDP1_INTERVAL_MODE_FIXED].sync_render;
+
+    _vdp1_mode_table[VDP1_INTERVAL_MODE_FIXED].sync_render = hook;
+    /* Both modes' write is the same: PTMR 01B */
+    _vdp1_mode_table[VDP1_INTERVAL_MODE_VARIABLE].sync_render = hook;
+
+    return plot;
+}
+
+bool
+__vdp1_sync_list_started(void)
+{
+    return (_state.vdp1.flags & VDP1_FLAG_REQUEST_COMMIT_LIST) == VDP1_FLAG_REQUEST_COMMIT_LIST;
+}
+
+bool
+__vdp1_sprite_end_calls(scu_ic_ihr_t handler)
+{
+    return _vdp1_sprite_end_claimed && (_vdp1_sprite_end_previous == handler) &&
+        (scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END) == _vdp1_sprite_end_handler);
+}
+
 void
 vdp1_sync_put_set(callback_handler_t callback_handler, void *work)
 {
@@ -2156,7 +2182,7 @@ _vdp1_sprite_end_claim(void)
     }
 
     /* The BIOS gives a vector with no handler its own default one, which can't be called: clearing it shows which it
-     * is (libmeter's perf_meter.c does the same) */
+     * is (vdp1_time.c does the same) */
     scu_ic_ihr_clear(SCU_IC_INTERRUPT_SPRITE_END);
 
     _vdp1_sprite_end_previous = (set != scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END)) ? set : NULL;

@@ -1,9 +1,11 @@
 /**
  *    Name:         perf_meter.c
  *    Description:  The on-screen performance meter (#29): perf_meter.h says what it counts and what it needs.
- *    Version:      0.2.4
+ *    Version:      0.3.0
  *    Created:      30-11-2026
- *    Modified:     28-12-2026 (0.2.4: vdp1_sync_cmdt_unread_put is a wait, as the puts, #1106);
+ *    Modified:     29-12-2026 (0.3.0: the VDP1's time is libjanus's, vdp1_sync_time_get, and dbgio is linked only by a
+ *                  program that draws with it, #1178);
+ *                  28-12-2026 (0.2.4: vdp1_sync_cmdt_unread_put is a wait, as the puts, #1106);
  *                  26-12-2026 (0.2.3: the VDP1's time with the change held for the commit, #1068);
  *                  25-12-2026 (0.2.2: LATE_TICKS by the FRT's divisor, #1055);
  *                  24-12-2026 (0.2.1: a memory row walks its own heap alone, #605);
@@ -12,8 +14,8 @@
  *    Author:       Sebastian Toyos
  *
  *    It measures with what Janus has: the FRT counters (cpu/perf.h, #114), the job system's (cpu/job.h, #49), the
- *    heaps' walk (mm/mm_stats.h), sprite_vram's blocks (#121), the sound driver's (scsp/sound.h) and dbgio's text
- *    beside the program's planes (#345).
+ *    heaps' walk (mm/mm_stats.h), sprite_vram's blocks (#121), the sound driver's (scsp/sound.h), the VDP1's drawings
+ *    (vdp1.h, #1178) and dbgio's text beside the program's planes (#345, perf_meter_dbgio.c).
  */
 
 #include <assert.h>
@@ -27,20 +29,20 @@
 #include <cpu/map.h>
 #include <cpu/perf.h>
 
-#include <dbgio.h>
 #include <dram-cart.h>
 #include <mm/mm_stats.h>
 #include <scsp.h>
 #include <scsp/sound.h>
-#include <scu/dma.h>
 #include <scu/ic.h>
 #include <scu/map.h>
 #include <vdp.h>
 
+#include "../libjanus/scu/bus/b/vdp/vdp1_time_internal.h"
 #include "../liblayer2d/sprite_vram.h"
 
 #include "janus_vdp_sync.h"
 #include "perf_meter.h"
+#include "perf_meter_dbgio.h"
 
 // What only some programs use: a weak reference links none of it, and is NULL in a program without it.
 extern __typeof__(cpu_jobs_started) cpu_jobs_started __weak;
@@ -61,32 +63,12 @@ extern __typeof__(sprite_vram_free_get) sprite_vram_free_get __weak;
 #define PERF_METER_COUNT	cpu_perf_count_get
 #endif
 
-// Whether hiding the text gives the program its colours back. The control sets it to 0.
-#ifndef PERF_METER_COLOURS_RESTORE
-#define PERF_METER_COLOURS_RESTORE	1
-#endif
-
 // TCR's CKS1-0 (11.2.6, p. 302). 3 counts an external clock, which has no time.
 #define TCR_CKS_MASK		0x03
 #define TCR_CKS_EXTERNAL	0x03
 
 // The master's mask at which no interrupt comes (5.1, p. 79).
 #define MASK_ALL		15
-
-// A sprite draw end interrupt taken less than this after one of Janus's handlers returned was waiting for it. The
-// return goes through the BIOS's exit of one interrupt and its entry to the other, some tens of instructions. These
-// are 512 cycles, in ticks at phi/8: another divisor makes them fewer (#1055). A drawing that really ends in them is
-// also marked '<', with its time right.
-#define LATE_TICKS		64
-
-// The SCU DMA level dbgio_flush copies its page with (kernel/dbgio/devices/vdp2.inc). Janus's commit of the VDP2's
-// registers uses it in the same handler, before, and waits for it.
-#define DBGIO_DMA_LEVEL		2
-
-// dbgio's colours with its default parameters: DEFAULT_NBGX_PAL (kernel/dbgio/devices/vdp2.c), the font's palette.
-//? dbgio has no macro for them, and colour RAM's modes 0 and 2 look for them somewhere else (#355).
-#define DBGIO_CRAM		VDP2_CRAM_MODE_0_OFFSET(0, 127, 0)
-#define DBGIO_COLOURS		16
 
 // The text's columns, and the widths of its numbers.
 #define COLUMN_FIRST		11
@@ -110,6 +92,10 @@ extern __typeof__(sprite_vram_free_get) sprite_vram_free_get __weak;
 #define ESCAPE_SIZE		16
 
 static_assert(PERF_METER_PERIOD > PERF_METER_ROWS);
+// The VDP1's mark is libjanus's.
+static_assert(((int)PERF_METER_UNKNOWN == (int)VDP1_SYNC_TIME_UNKNOWN) && ((int)PERF_METER_NONE == (int)VDP1_SYNC_TIME_NONE) &&
+    ((int)PERF_METER_EXACT == (int)VDP1_SYNC_TIME_EXACT) && ((int)PERF_METER_AT_MOST == (int)VDP1_SYNC_TIME_AT_MOST) &&
+    ((int)PERF_METER_AT_LEAST == (int)VDP1_SYNC_TIME_AT_LEAST));
 static_assert((COLUMN_SECOND + TIME_WIDTH) == PERF_METER_COLUMNS);
 
 // What the master is doing.
@@ -130,36 +116,22 @@ static volatile struct {
 	uint32_t fields;
 } _time;
 
-static volatile struct {
-	// A drawing started, and neither its end nor the change that cuts it has been seen.
-	bool drawing;
-	// The change of frame buffers started it (PTMR 10B), and the next one starts it again.
-	bool automatic;
-	uint32_t start;
-	// The last VBLANK-IN in which it wasn't over.
-	uint32_t seen;
-	// The last drawing's time, until an update takes it.
-	bool fresh;
-	uint32_t ticks;
-	perf_meter_mark_t mark;
-} _vdp1;
-
 static struct {
 	bool started;
 	perf_meter_config_t config;
 	uint8_t clock_div;
-	// The handlers it calls: Janus's, and the program's for the draw end, or NULL.
+	// The handlers it calls: vdp1_time.c's, which call Janus's.
 	scu_ic_ihr_t vblank_in;
 	scu_ic_ihr_t vblank_out;
-	scu_ic_ihr_t sprite_end;
+	// dbgio's side of the text, NULL with PERF_METER_OUTPUT_PROGRAM.
+	const struct perf_meter_dbgio *dbgio;
+	// vdp1_sync_time_t's drawings at the last update.
+	uint32_t drawings;
 	perf_meter_frame_t frame;
 	// The frame in the text, and the update in PERF_METER_PERIOD.
 	perf_meter_frame_t shot;
 	uint32_t phase;
 } _meter;
-
-// When the last of Janus's handlers returned.
-static volatile uint32_t _handler_exit;
 
 // perf_meter_slave_begin and _end: the time, and how many of each. Only the slave writes them.
 static cpu_perf_t _slave_perf;
@@ -187,8 +159,6 @@ static volatile struct {
 	// Whether colour RAM has dbgio's colours.
 	bool colours;
 } _screen;
-static uint16_t _colours_text[DBGIO_COLOURS];
-static uint16_t _colours_program[DBGIO_COLOURS];
 
 static const char * const _zone_names[PERF_METER_ZONE_COUNT] = {
 	[PERF_METER_ZONE_HWRAM]     = "WRAM-H",
@@ -239,15 +209,12 @@ _count_restart(void (*restart)(void))
 {
 	const uint8_t sr_mask = _mask_all();
 	const uint32_t before = PERF_METER_COUNT();
+	const uint32_t vdp1_before = cpu_perf_count_get();
 
 	restart();
 
-	const uint32_t moved = PERF_METER_COUNT() - before;
-
-	_time.last += moved;
-	_vdp1.start += moved;
-	_vdp1.seen += moved;
-	_handler_exit += moved;
+	_time.last += PERF_METER_COUNT() - before;
+	__vdp1_sync_time_count_moved(cpu_perf_count_get() - vdp1_before);
 
 	cpu_intc_mask_set(sr_mask);
 }
@@ -258,50 +225,18 @@ _jobs_perf_on(void)
 	cpu_jobs_perf_set(true);
 }
 
-// The drawing's end and its start, both at MASK_ALL.
-static void
-_drawing_end(uint32_t at, perf_meter_mark_t mark)
-{
-	_vdp1.ticks = at - _vdp1.start;
-	_vdp1.mark = mark;
-	_vdp1.fresh = true;
-	_vdp1.drawing = false;
-}
-
-static void
-_drawing_start(uint32_t at, bool automatic)
-{
-	if (_vdp1.drawing) {
-		_drawing_end(_vdp1.seen, PERF_METER_AT_LEAST);
-	}
-	_vdp1.drawing = true;
-	_vdp1.automatic = automatic;
-	_vdp1.start = at;
-	_vdp1.seen = at;
-}
-
-// What VBLANK-IN's handler writes, after Janus's and timed as the meter's own.
+// What VBLANK-IN's handler writes, after Janus's and timed as the meter's own. With no dbgio there is nothing: the
+// colours follow shown at once (perf_meter_shown_set).
 static void
 _screen_write(void)
 {
 	if (_screen.shown != _screen.colours) {
-		volatile uint16_t * const cram = (volatile uint16_t *)DBGIO_CRAM;
-
-		for (uint32_t i = 0; i < DBGIO_COLOURS; i++) {
-			if (_screen.shown) {
-				_colours_program[i] = cram[i];
-				cram[i] = _colours_text[i];
-			} else if (PERF_METER_COLOURS_RESTORE && (cram[i] == _colours_text[i])) {
-				cram[i] = _colours_program[i];
-			}
-		}
+		_meter.dbgio->colours_write(_screen.shown);
 		_screen.colours = _screen.shown;
 	}
 
 	if (_screen.text) {
-		dbgio_flush();
-		// The copy takes the bus from the master, so it is waited for here, where it is counted.
-		scu_dma_transfer_wait(DBGIO_DMA_LEVEL);
+		_meter.dbgio->flush();
 		_screen.text = false;
 	}
 }
@@ -313,17 +248,6 @@ _vblank_in(void)
 	const part_t from = _part_set(PART_SYNC, &now);
 
 	_time.fields++;
-	if (_vdp1.drawing) {
-		if (vdp1_transfer_status_get().cef) {
-			// In one of Janus's handlers, the draw end interrupt could have been waiting for a while.
-			_drawing_end(now, (from == PART_SYNC) ? PERF_METER_AT_MOST : PERF_METER_EXACT);
-		} else if (from != PART_SYNC) {
-			// VBLANK-OUT's handler, when this one comes inside it (#357), could be waiting after the change
-			// that cut the drawing, which stopped then.
-			_vdp1.seen = now;
-		}
-	}
-
 	_meter.vblank_in();
 
 	if (_screen.text || (_screen.shown != _screen.colours)) {
@@ -332,7 +256,7 @@ _vblank_in(void)
 	}
 
 	(void)_part_set(from, &now);
-	_handler_exit = now;
+	__vdp1_sync_time_handler_exit(now);
 }
 
 static void
@@ -341,52 +265,10 @@ _vblank_out(void)
 	uint32_t now;
 	const part_t from = _part_set(PART_SYNC, &now);
 
-	// MODR's PTM1, PTMR's bit 1 (ST-013-R3 4.9): PTMR itself can't be read.
-	if (vdp1_mode_status_get().ptm1) {
-		const uint8_t sr_mask = _mask_all();
-
-		_drawing_start(now, true);
-
-		cpu_intc_mask_set(sr_mask);
-	}
-
 	_meter.vblank_out();
 
-	// Janus's handler forgets the list once its frame buffers have changed. A drawing of it with no end was cut.
-	const uint8_t sr_mask = _mask_all();
-
-	if (_vdp1.drawing && !_vdp1.automatic && !__janus_vdp1_list_started()) {
-		_drawing_end(_vdp1.seen, PERF_METER_AT_LEAST);
-	}
-
-	cpu_intc_mask_set(sr_mask);
-
 	(void)_part_set(from, &now);
-	_handler_exit = now;
-}
-
-static void
-_sprite_end(void)
-{
-	uint32_t now;
-	const part_t from = _part_set(PART_METER, &now);
-	const uint8_t sr_mask = _mask_all();
-
-	if (_vdp1.drawing) {
-		const uint32_t late_ticks = LATE_TICKS >> (2 * _meter.clock_div);
-		const bool late = ((now - _handler_exit) < late_ticks) && ((int32_t)(_handler_exit - _vdp1.start) > 0);
-
-		_drawing_end(now, late ? PERF_METER_AT_MOST : PERF_METER_EXACT);
-	}
-
-	cpu_intc_mask_set(sr_mask);
-
-	// The program's handler isn't the meter's time.
-	(void)_part_set(from, NULL);
-
-	if (_meter.sprite_end != NULL) {
-		_meter.sprite_end();
-	}
+	__vdp1_sync_time_handler_exit(now);
 }
 
 // The calls the meter times, around Janus's (janus_vdp_sync.c). They only call them before perf_meter_init.
@@ -455,18 +337,9 @@ vdp1_sync_interval_set(int8_t interval)
 void
 vdp1_sync_render(void)
 {
-	// Janus's waits for the list to be in VDP1 VRAM. Here that is done before, so nothing is left between the
-	// count and the write of PTMR but its first lines, at MASK_ALL so that no handler comes between them.
+	// Janus's waits for the list to be in VDP1 VRAM. Here that is done before, and counted as a wait.
 	vdp1_sync_put_wait();
-
-	const uint8_t sr_mask = _mask_all();
-
-	if (_meter.started && __janus_vdp1_list_ready()) {
-		_drawing_start(PERF_METER_COUNT(), false);
-	}
 	__janus_vdp1_sync_render();
-
-	cpu_intc_mask_set(sr_mask);
 }
 
 void
@@ -523,34 +396,8 @@ vdp1_sync_cmdt_stride_put(const void *buffer, uint16_t count, uint16_t cmdt_inde
 	_wait_end(from);
 }
 
-// Starts dbgio with its text hidden, and keeps its colours aside: colour RAM stays the program's until it is shown.
-static void
-_screen_init(void)
-{
-	volatile uint16_t * const cram = (volatile uint16_t *)DBGIO_CRAM;
-
-	dbgio_init();
-	assert((dbgio_dev_selected_get() == DBGIO_DEV_NULL) &&
-	    "perf_meter: dbgio is the program's: PERF_METER_OUTPUT_PROGRAM lets it draw the text its own way");
-
-	for (uint32_t i = 0; i < DBGIO_COLOURS; i++) {
-		_colours_program[i] = cram[i];
-	}
-
-	// The meter puts the program's colours back itself, so the program's palettes may take dbgio's (#355).
-	dbgio_vdp2_cram_shared_set(true);
-	dbgio_dev_default_init(DBGIO_DEV_VDP2);
-	dbgio_display_set(false);
-	dbgio_dev_font_load();
-
-	for (uint32_t i = 0; i < DBGIO_COLOURS; i++) {
-		_colours_text[i] = cram[i];
-		cram[i] = _colours_program[i];
-	}
-}
-
 void
-perf_meter_init(const perf_meter_config_t *config)
+__perf_meter_init(const perf_meter_config_t *config, const struct perf_meter_dbgio *dbgio)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
@@ -566,38 +413,36 @@ perf_meter_init(const perf_meter_config_t *config)
 		(void)memset(_rows[row], ' ', PERF_METER_COLUMNS);
 	}
 
-	if (_meter.config.output == PERF_METER_OUTPUT_DBGIO) {
-		_screen_init();
+	_meter.dbgio = dbgio;
+	if (dbgio != NULL) {
+		dbgio->init();
 	}
 
 	if (!cpu_perf_counting()) {
 		cpu_perf_init();
 	}
 
+	// Before the meter takes the vectors: its handlers call vdp1_time.c's, whose time is then in theirs.
+	vdp1_sync_time_init();
+
+	vdp1_sync_time_t drawn;
+
+	vdp1_sync_time_get(&drawn);
+	_meter.drawings = drawn.drawings;
+
 	const uint8_t sr_mask = _mask_all();
 
 	_meter.clock_div = cpu_ioregs->tcr & TCR_CKS_MASK;
-
-	// The BIOS gives a vector with no handler its own default one, which can't be called: clearing it shows which
-	// it is, and so whether the program had set one.
-	const scu_ic_ihr_t set = scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END);
-
-	scu_ic_ihr_clear(SCU_IC_INTERRUPT_SPRITE_END);
-	_meter.sprite_end = (set != scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END)) ? set : NULL;
 
 	_meter.vblank_in = scu_ic_ihr_get(SCU_IC_INTERRUPT_VBLANK_IN);
 	_meter.vblank_out = scu_ic_ihr_get(SCU_IC_INTERRUPT_VBLANK_OUT);
 
 	_time.last = PERF_METER_COUNT();
 	_time.part = PART_WORK;
-	_handler_exit = _time.last;
 	_meter.started = true;
 
-	scu_ic_ihr_set(SCU_IC_INTERRUPT_SPRITE_END, _sprite_end);
 	scu_ic_ihr_set(SCU_IC_INTERRUPT_VBLANK_IN, _vblank_in);
 	scu_ic_ihr_set(SCU_IC_INTERRUPT_VBLANK_OUT, _vblank_out);
-	scu_ic_mask_chg(SCU_IC_MASK_ALL & ~SCU_IC_MASK_SPRITE_END, SCU_IC_MASK_NONE);
-
 	cpu_intc_mask_set(sr_mask);
 
 	perf_meter_shown_set(_meter.config.shown);
@@ -717,27 +562,26 @@ _slave_time_get(perf_meter_time_t *time)
 	_slave_read.ticks = ticks;
 }
 
+// The last drawing that ended since the last update, or the one still going.
 static void
 _vdp1_time_get(perf_meter_time_t *time, uint32_t now, uint8_t clock_div)
 {
-	const uint8_t sr_mask = _mask_all();
+	vdp1_sync_time_t last;
 
+	vdp1_sync_time_get(&last);
 	time->clock_div = clock_div;
-	// Janus's handler over it, for the change held for the commit, calls it (#1068): the program's own doesn't.
-	if ((scu_ic_ihr_get(SCU_IC_INTERRUPT_SPRITE_END) != _sprite_end) && !__janus_vdp1_sprite_end_calls(_sprite_end)) {
+
+	if (last.mark == VDP1_SYNC_TIME_UNKNOWN) {
 		time->mark = PERF_METER_UNKNOWN;
-	} else if (_vdp1.fresh) {
-		time->ticks = _vdp1.ticks;
-		time->mark = _vdp1.mark;
-	} else if (_vdp1.drawing && ((int32_t)(now - _vdp1.start) > 0)) {
-		time->ticks = now - _vdp1.start;
+	} else if (last.drawings != _meter.drawings) {
+		time->ticks = last.ticks;
+		time->mark = last.mark;
+	} else if (__vdp1_sync_time_drawing_at(now, &time->ticks)) {
 		time->mark = PERF_METER_AT_LEAST;
 	} else {
 		time->mark = PERF_METER_NONE;
 	}
-	_vdp1.fresh = false;
-
-	cpu_intc_mask_set(sr_mask);
+	_meter.drawings = last.drawings;
 }
 
 static bool
@@ -975,8 +819,6 @@ _row_make(uint32_t n)
 static void
 _text_step(void)
 {
-	const bool dbgio = (_meter.config.output == PERF_METER_OUTPUT_DBGIO);
-
 	// VBLANK-IN's handler still has the last one to copy.
 	if (_screen.text) {
 		return;
@@ -988,14 +830,14 @@ _text_step(void)
 		const uint32_t n = _meter.phase - 1;
 
 		_row_make(n);
-		if (dbgio) {
+		if (_meter.dbgio != NULL) {
 			char escape[ESCAPE_SIZE] = "\x1b[000;000H";
 
 			// The zeros before a number don't change it (kernel/dbgio/devices/cons/vt_parse.inc).
 			_number_put(escape, 2, 3, _meter.config.row + n + 1);
 			_number_put(escape, 6, 3, SCREEN_COLUMN);
-			dbgio_puts(escape);
-			dbgio_puts(_rows[n]);
+			_meter.dbgio->puts(escape);
+			_meter.dbgio->puts(_rows[n]);
 			_screen.text = (n == (PERF_METER_ROWS - 1));
 		}
 	}
@@ -1090,9 +932,8 @@ perf_meter_shown_set(bool shown)
 	const uint8_t sr_mask = _mask_all();
 
 	_screen.shown = shown;
-	if (_meter.config.output == PERF_METER_OUTPUT_DBGIO) {
-		dbgio_display_set(shown);
-		vdp2_sync();
+	if (_meter.dbgio != NULL) {
+		_meter.dbgio->display_set(shown);
 	} else {
 		// Colour RAM has nothing to change.
 		_screen.colours = shown;

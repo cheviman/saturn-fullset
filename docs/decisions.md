@@ -6187,6 +6187,14 @@ The frame of the project. The work itself lives in the repository's GitHub issue
     doesn't change the work. Measured: the whole of `perf_meter.py` also passes on a copy of 31809f2a's native, not
     committed, where VCNT counts from the display's first line. There, a frame that took two fields takes one, the
     handlers go from about 386,000 cycles to 2,700, and the work of 80,000 cycles is 82,300 on both.
+  - **The VDP1's time is libjanus's** (#1178, `vdp1_time.c`): a program that only wanted that figure paid for the whole
+    meter, dbgio included (30,960 bytes of high work RAM). It chains the draw end and V-blank vectors and hooks the mode
+    table's plot, only when `vdp1_sync_time_init()` is called; the table is in `.data` for that, its 60 bytes the only
+    change in a program that doesn't call it (same symbol sizes, same `.text`, same `___end`). The meter takes its figure
+    from there, and chooses dbgio or not in the inline `perf_meter_init`, at build time: a `--wrap` or a weak symbol
+    wouldn't drop dbgio under LTO. Measured on the native with `tests/vdp1_time.py`: 12 and 24 polygons of 48x48 give
+    5,134 and 10,224 ticks in variable interval, the same in the other intervals and changes within 180, the meter the
+    same figure as `vdp1_sync_time_get`, an endless list "at least" 103,411. //? Not run on the console.
   - The VDP1's end is the sprite draw end interrupt, and CEF is read once a field, at VBLANK-IN. That interrupt's
     level is 2, so VBLANK-IN's handler would go first if the two came together, as they always do on the native. A
     VBLANK-IN inside VBLANK-OUT's handler says nothing about a drawing that isn't over, because that handler may be

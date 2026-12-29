@@ -684,6 +684,73 @@ extern void vdp1_sync_render_set(callback_handler_t callback_handler,
 extern void vdp1_sync_transfer_over_set(callback_handler_t callback_handler,
   void *work);
 
+/* #1178. How long the VDP1 took with its last list, for a program that keeps its own pace. From the drawing's start to
+ * its end, in ticks of the master's FRT (cpu/perf.h):
+ *
+ * - The start: in the fixed and variable intervals, the write of 01B to PTMR that vdp1_sync_render() makes ("drawing
+ *   begins when the register is written", ST-013-R3 4.3, p. 44), whichever call asked for it, vdp1_sync() among them.
+ *   In the automatic one, Janus's default, PTMR is 10B and a drawing starts at each change of frame buffers, every
+ *   field: the VBLANK-OUT interrupt is taken as that change, when MODR's PTM1 says that PTMR is 10B.
+ *   //? The manual doesn't give the change's dot. FBCR can't be written from the first H-blank IN after V-blank OUT to
+ *   //? the next one (4.2, p. 38), so it seems to be there, and the start would be up to two lines early.
+ * - The end: the sprite draw end interrupt, which the VDP1 raises when it fetches the draw end command (SCU User's
+ *   Manual Table 2.1, p. 27). When it hasn't been taken by VBLANK-IN, whose level is higher, what EDSR's CEF says
+ *   there.
+ *
+ * What it is:
+ * - VDP1_SYNC_TIME_EXACT: the interrupt, or CEF at VBLANK-IN, found the end.
+ * - VDP1_SYNC_TIME_AT_MOST: the end came inside Janus's handlers and was seen when they returned. A program that masks
+ *   interrupts, or whose own handlers hold this one, sees it late too, and nothing marks that.
+ * - VDP1_SYNC_TIME_AT_LEAST: the drawing was cut by a change of frame buffers, or by the next start, and has no end
+ *   (ST-013-R3 4.6, p. 53): what it had at the last VBLANK-IN where it wasn't over.
+ * - VDP1_SYNC_TIME_NONE: none has ended yet.
+ * - VDP1_SYNC_TIME_UNKNOWN: the FRT's divisor changed during the drawing, the FRT's wraps aren't counted (a
+ *   cpu_frt_init() of the program's) or the program set the sprite draw end's handler after vdp1_sync_time_init().
+ *
+ * A list whose end is never fetched and that no change cuts isn't a drawing that ended: the figure stays the one before
+ * it. A drawing that takes several fields is one time. The figure isn't the list's cost alone: what the DMAs and the
+ * SH-2 take of the VDP1's VRAM and bus meanwhile is in it. */
+
+/// @brief How vdp1_sync_time_t's ticks are known.
+typedef enum vdp1_sync_time_mark {
+    VDP1_SYNC_TIME_UNKNOWN,  ///< Not measured: ticks means nothing.
+    VDP1_SYNC_TIME_NONE,     ///< No drawing has ended since vdp1_sync_time_init(): ticks means nothing.
+    VDP1_SYNC_TIME_EXACT,    ///< Measured from the start to the end.
+    VDP1_SYNC_TIME_AT_MOST,  ///< The end was seen late: the drawing took ticks or less.
+    VDP1_SYNC_TIME_AT_LEAST  ///< The drawing was cut: it had taken ticks or more.
+} vdp1_sync_time_mark_t;
+
+/// @brief The last drawing that ended (vdp1_sync_time_get()).
+typedef struct vdp1_sync_time {
+    uint32_t ticks;     ///< Its time, in ticks of the FRT: cpu_perf_ticks_us() gives the microseconds.
+    uint32_t drawings;  ///< How many have ended since vdp1_sync_time_init(): a new figure changes it.
+    uint8_t clock_div;  ///< TCR's CKS1-0 the ticks were counted with, as cpu_perf_ticks_us() takes it.
+    uint8_t mark;       ///< How it is known, a vdp1_sync_time_mark_t value.
+} vdp1_sync_time_t;
+
+/// @brief Starts measuring the VDP1's drawings. Called by the master, outside interrupt handlers; a second call does
+/// nothing.
+/// @details A program that doesn't call it links none of it. It calls cpu_perf_init() if the master's counter isn't
+/// running, turns the sprite draw end interrupt on and calls the handler that was there: a program with its own sets it
+/// first. It puts its handlers over Janus's VBLANK-IN's and VBLANK-OUT's too.
+///
+/// ### Example
+/// @code{.c}
+/// vdp1_sync_time_init();
+/// @endcode
+extern void vdp1_sync_time_init(void);
+/// @brief Gives the last drawing that ended. It waits for nothing.
+/// @param time Where the figure is stored.
+///
+/// ### Example
+/// @code{.c}
+/// vdp1_sync_time_t time;
+/// vdp1_sync_time_get(&time);
+/// const bool measured = (time.mark >= VDP1_SYNC_TIME_EXACT);
+/// const uint32_t us = measured ? cpu_perf_ticks_us(time.ticks, time.clock_div, cpu_perf_clock_get()) : 0;
+/// @endcode
+extern void vdp1_sync_time_get(vdp1_sync_time_t *time);
+
 __END_DECLS
 
 #endif /* !_JANUS_VDP1_H_ */

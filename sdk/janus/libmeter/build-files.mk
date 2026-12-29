@@ -2,6 +2,7 @@
 
 LIB_SRCS:= \
 	perf_meter.c \
+	perf_meter_dbgio.c \
 	janus_vdp_sync.c
 
 INSTALL_HEADER_FILES:= \
