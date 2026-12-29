@@ -2,9 +2,10 @@
  *    Name:         dae.c
  *    Description:  satasset's COLLADA reader (#1047, dae.h): the triangles of a .dae's scene, each corner's position, normal,
  *                  texture coordinate and colour, and each triangle's material, as gltf.c gives a glTF's.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      26-12-2026
- *    Modified:     29-12-2026 (0.2.0: a skin's joints and weights, and the animations' channels, #1088)
+ *    Modified:     29-12-2026 (0.2.1: a mirroring node's faces look out, as gltf.c's, #1214)
+ *                  29-12-2026 (0.2.0: a skin's joints and weights, and the animations' channels, #1088)
  *                  26-12-2026 (0.1.1: vcount is a polylist's alone, and the nodes gone through are counted, #1047)
  *    Author:       Sebastian Toyos
  *
@@ -12,7 +13,8 @@
  *    written, its nodes and the ones instance_node names; of its geometries, the meshes' triangles, polylist and polygons, of
  *    three or four corners, with VERTEX, NORMAL, TEXCOORD and COLOR; of a material, its effect's diffuse colour or picture (an
  *    unlit effect's, constant, emission). up_axis is turned to Y, as libmic3d's other formats have it. The unit isn't
- *    applied: the numbers are the file's.
+ *    applied: the numbers are the file's. A face that its nodes' matrices mirror (a negative scale on one or three axes, a
+ *    chain's counted together) has its corners turned round, so its front stays the file's (#1214).
  *
  *    A skin (instance_controller, #1088): bind_shape_matrix, the joints by sid (Name_array) or id (IDREF_array), their
  *    inverse bind matrices and any count of weights a vertex, -1 the bind shape, into what gltf.c gives of a glTF's skin.
@@ -800,7 +802,6 @@ corner_make(const Dae *d, const XmlElement *p, const Inputs *inputs, const doubl
 {
 	double got[GIVES_COUNT][4] = { { 0.0 }, { 0.0 }, { 0.0, 1.0 }, { 1.0, 1.0, 1.0 } };
 	memset(corner, 0, sizeof(*corner));
-	*mirrored = 0;
 	int vertex = 0;
 	for (int g = 0; g < GIVES_COUNT; g++) {
 		const Source *source = &inputs->source[g];
@@ -832,10 +833,11 @@ corner_make(const Dae *d, const XmlElement *p, const Inputs *inputs, const doubl
 		if (inputs->from[GIVES_NORMAL] && matrix_normals(&own, own_normals)) {
 			return fail(d, p, "a vertex its joints flatten, which leaves its normal nowhere to point", "");
 		}
-		*mirrored = matrix_determinant(&own) < 0.0;
 		corner->joint = d->skin->joint[vertex];
 		corner->lost = d->skin->lost[vertex];
 	}
+	// By the matrix that moves the point, every node over it in it: two mirrors in a chain are none.
+	*mirrored = matrix_determinant(world) < 0.0;
 	for (int k = 0; k < 3; k++) {
 		corner->bound[k] = shape ? shape->m[k][0] * v[0] + shape->m[k][1] * v[1] + shape->m[k][2] * v[2] + shape->m[k][3] : v[k];
 		corner->pos[k] = world->m[k][0] * v[0] + world->m[k][1] * v[1] + world->m[k][2] * v[2] + world->m[k][3];
@@ -884,7 +886,7 @@ face_read(Dae *d, const XmlElement *p, const Inputs *inputs, const double *indic
 		}
 		GltfTriangle *triangle = triangle_new(d);
 		triangle->corners[0] = made[0];
-		// Joints that mirror a face turn its front face round, as gltf.c's.
+		// A mirror, of its nodes or of its joints, turns a face's front to the back: the order turns it round, as gltf.c's.
 		triangle->corners[1] = made[mirrored[0] ? 2 + t : 1 + t];
 		triangle->corners[2] = made[mirrored[0] ? 1 + t : 2 + t];
 		triangle->material = material;
