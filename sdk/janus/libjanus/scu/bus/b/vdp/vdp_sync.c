@@ -20,6 +20,7 @@
 #include <scu/ic.h>
 
 #include <vdp.h>
+#include <watch.h>
 
 #include <sys/dma-queue-internal.h>
 #include <sys/callback-list-internal.h>
@@ -674,6 +675,8 @@ vdp1_sync_busy(void)
 void
 vdp1_sync_wait(void)
 {
+    WATCH_SCOPE("vdp1_sync_wait: the VDP1's list");
+
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
     const uint32_t sr_mask = cpu_intc_mask_get();
@@ -1245,6 +1248,8 @@ vdp2_sync(void)
 void
 vdp2_sync_wait(void)
 {
+    WATCH_SCOPE("vdp2_sync_wait: the V-blank-in");
+
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
     const uint32_t sr_mask = cpu_intc_mask_get();
@@ -1406,6 +1411,7 @@ static inline void __always_inline
 _vdp1_request_wait(uint8_t request, uint8_t done)
 {
     while ((_state.vdp1.flags & (request | done)) == request) {
+        WATCH_SCOPE("vdp1_sync: the list before");
     }
 }
 
@@ -1423,6 +1429,8 @@ _vdp1_unread_wait(void)
 static bool
 _vdp1_sync_end_wait(void)
 {
+    WATCH_SCOPE("vdp1_sync_render: the last sync");
+
     const bool can_end = (cpu_intc_mask_get() < VBLANK_OUT_INTERRUPT_LEVEL) &&
       ((_state.flags & (SYNC_FLAG_VDP1_SYNC | SYNC_FLAG_VDP1_VBLANK_OUT)) != SYNC_FLAG_VDP1_SYNC);
 
@@ -1471,6 +1479,8 @@ _vdp1_sync_put(void)
          * sync's end, at the VBLANK-OUT after the change, which comes with the program's next VDP2 commit */
         if ((_state.vdp1.change_commit != 0) &&
             (_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_VARIABLE)) {
+            WATCH_SCOPE("vdp1_sync: the change of list");
+
             while ((_state.flags & SYNC_FLAG_VDP1_SYNC) == SYNC_FLAG_VDP1_SYNC) {
             }
         }

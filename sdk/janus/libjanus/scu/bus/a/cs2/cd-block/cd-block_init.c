@@ -17,6 +17,7 @@
 #include <smpc/smc.h>
 
 #include <vdp2/tvmd.h>
+#include <watch.h>
 
 #include "cd-block-internal.h"
 
@@ -547,6 +548,8 @@ _fields_over(_fields_t *fields)
 static int
 _sector_take(uint8_t *output_buffer, uint32_t length, uint32_t *ready, bool goes_on)
 {
+    WATCH_SCOPE("CD block: a sector");
+
     _fields_t fields;
 
     _fields_start(&fields);
@@ -581,6 +584,7 @@ _sector_take(uint8_t *output_buffer, uint32_t length, uint32_t *ready, bool goes
 
         if (!_waited(ret)) {
             (*ready)--;
+            watch_progress();
             return ret;
         }
 

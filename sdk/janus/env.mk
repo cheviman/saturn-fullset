@@ -160,6 +160,7 @@ SHARED_INCLUDE_DIRS:= \
 	../lib$(MAIN_TARGET)/kernel \
 	../lib$(MAIN_TARGET)/kernel/dbgio \
 	../lib$(MAIN_TARGET)/kernel/input \
+	../lib$(MAIN_TARGET)/kernel/watch \
 	../lib$(MAIN_TARGET)/gamemath \
 	../lib$(MAIN_TARGET)/scu \
 	../lib$(MAIN_TARGET)/scu/bus/a/cs0/arp \

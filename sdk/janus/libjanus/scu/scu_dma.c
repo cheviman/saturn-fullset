@@ -13,6 +13,7 @@
 #include <cpu/instructions.h>
 
 #include <scu/dma.h>
+#include <watch.h>
 
 #include <sys/callback-list.h>
 
@@ -205,6 +206,8 @@ void
 scu_dma_level_wait(scu_dma_level_t level)
 {
     assert(level <= 2);
+
+    WATCH_SCOPE("scu_dma_level_wait: a DMA");
 
     while (true) {
         if (_level_state.flags[level] != LEVEL_STATE_WORKING) {

@@ -9,6 +9,7 @@
 #include <cpu/dmac.h>
 #include <cpu/intc.h>
 #include <cpu/cache.h>
+#include <watch.h>
 #include <scu/ic.h>
 
 #include <sys/callback-list.h>
@@ -211,6 +212,8 @@ cpu_dmac_channel_config_set(const cpu_dmac_cfg_t *cfg)
 void
 cpu_dmac_channel_wait(cpu_dmac_channel_t ch)
 {
+    WATCH_SCOPE("cpu_dmac_channel_wait: a DMA");
+
     volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 
     /* Don't wait if DMAC is disabled */

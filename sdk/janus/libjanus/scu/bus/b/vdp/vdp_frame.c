@@ -31,6 +31,7 @@
 #include <vdp.h>
 #include <vdp_frame.h>
 #include <vdp2/fields.h>
+#include <watch.h>
 
 #include "vdp-internal.h"
 
@@ -235,6 +236,8 @@ bool
 vdp_frame_wait(vdp_frame_t *frame)
 {
     assert(frame != NULL);
+
+    WATCH_SCOPE("vdp_frame_wait: the frame");
 
     const bool counted_out = (frame->count_at == VDP_FRAME_COUNT_VBLANK_OUT);
     const int8_t count = frame->count;

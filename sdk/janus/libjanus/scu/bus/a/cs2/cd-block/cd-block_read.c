@@ -73,6 +73,7 @@
 
 #include <cpu-internal.h>
 #include <vdp-internal.h>
+#include <watch.h>
 
 #include "cd-block-internal.h"
 
@@ -2066,6 +2067,8 @@ cd_read_wait(cd_read_t *read, uint32_t fields)
 	if (read == NULL) {
 		return CD_READ_STATE_IDLE;
 	}
+
+	WATCH_SCOPE("cd_read_wait: a read");
 
 	for (;;) {
 		if (_live(read)) {
