@@ -1,8 +1,180 @@
-# saturn-fullset
+# Janus: an open SDK for the Sega Saturn
 
-The full circle for the Sega Saturn: games come in (**decompilation or static recompilation →
-porting**), run (**emulation → hardware**) and go out again (**recompilation** to native
-executables), with an SDK that is open end to end in the middle.
+Write a Saturn game in C or C++, see it run in the emulator and boot it on the console, on Windows, Linux or macOS,
+with none of Sega's libraries. One download has the compilers, the libraries, the tools and
+[chevoz](https://github.com/cheviman/saturn-chevoz), the emulator.
+
+[**Download 0.1.0**](https://github.com/cheviman/saturn-fullset/releases/tag/v0.1.0) ·
+[Getting started](sdk/GETTING_STARTED.md) · [The manual](sdk/docs/MANUAL.md) ·
+[Changelog](CHANGELOG.md) · [Report a problem](https://github.com/cheviman/saturn-fullset/issues)
+
+| | |
+|---|---|
+| ![Sonic Rush: a boss on a round platform](docs/img/sonic-rush-boss.png) | ![Sonic Rush: a special stage in 3D](docs/img/sonic-rush-special.png) |
+| ![Sonic 2: Sonic and Tails in Chemical Plant](docs/img/sonic2-chemical-plant.png) | ![Sonic 2: the special stage in 3D](docs/img/sonic2-special.png) |
+| ![Diablo: a fight in the dungeon](docs/img/diablo-dungeon.png) | ![Diablo: the title screen](docs/img/diablo-title.png) |
+
+*Ports being made with Janus: Sonic Rush, Sonic 2 and Diablo, as chevoz draws them. They run in the emulator, and their
+run on the console is still to come. They are not released, and no game's data is in this repository.*
+
+## Start with your AI agent
+
+Paste this into Claude Code, or any agent that can run commands on your computer:
+
+```
+Read https://raw.githubusercontent.com/cheviman/saturn-fullset/main/janus-agent.md and follow it to set up Janus on this computer.
+```
+
+It downloads the package, checks it, makes a project, builds its disc and shows it to you in the emulator. It asks
+before it installs anything. [`janus-agent.md`](janus-agent.md) is everything it is told: read it first if you like.
+
+## Start by hand
+
+You need CMake 3.21 or later, Ninja, and a Saturn BIOS image dumped from your own console.
+
+1. Download [the package for your system](https://github.com/cheviman/saturn-fullset/releases/tag/v0.1.0), unpack it
+   and put its `bin` folder on the PATH.
+2. Make a project and build its disc:
+
+   ```
+   janus new mygame
+   cd mygame
+   cmake --preset saturn
+   cmake --build --preset saturn
+   ```
+
+3. Say where your BIOS is, in a file `emulator.ini` beside `CMakeLists.txt`:
+
+   ```
+   [bios]
+   default = C:/Users/me/bios/saturn-bios.bin
+   ```
+
+4. See it run:
+
+   ```
+   janus run --window
+   ```
+
+[Getting started](sdk/GETTING_STARTED.md) has each step for each system, and the console with a SAROO.
+
+## What do you want to make?
+
+| You want | Start here |
+|---|---|
+| A new 2D game | liblayer2d and libgame2d, and the samples [`tiles`](sdk/samples/tiles) and [`pong`](sdk/samples/pong) |
+| A new 3D game | libmic3d, and the sample [`demo3d`](sdk/samples/demo3d) |
+| To leave SGL behind | libsgl: SGL's names over our libraries, so your program can move at its own pace |
+| To bring a libyaul program | libjanus is libyaul renamed, and grown since |
+| To bring an arcade or a console game | [arcade-decomp](https://github.com/cheviman/arcade-decomp) and [console-decomp](https://github.com/cheviman/console-decomp) turn its program into C, checked frame by frame against MAME; Janus is where that C runs |
+
+## What is in the package
+
+| | |
+|---|---|
+| **Compilers** | GCC 14.3.0 for the SH-2 (C and C++) and for the sound 68000, already built |
+| **Libraries** | libjanus (the chips), liblayer2d and libgame2d (2D), libmic3d (3D on both SH-2s), libcodec, libbcl and libtga (sound, compression, pictures), libtask and libfiber, libmenu, libmeter, libsgl |
+| **`janus`** | makes a project, runs its disc, checks its picture against the one you expect |
+| **chevoz** | the emulator, in a window and without one: see below |
+| **Asset and disc tools** | pictures, meshes, sound and maps to the Saturn's formats, and the disc image |
+| **Debugging** | gdb with breakpoints in the emulator, VS Code set up in every new project |
+| **For AI agents** | every new project carries a skill with the SDK's knowledge, and the emulator's MCP server: the agent builds, runs, pauses, reads memory and looks at the frame |
+
+The [samples](sdk/samples) and [the documentation](sdk/docs/MANUAL.md), with a guide for each library, are in this
+repository.
+
+### chevoz, the emulator
+
+[chevoz](https://github.com/cheviman/saturn-chevoz) is how Janus knows that a disc works. It is low-level: it runs
+the real code of every chip and replaces nothing with a shortcut, and it is measured against a console. `janus run`,
+`janus check`, gdb and the MCP server all use it. It comes inside the package: there is nothing else to install.
+
+It is not the console. Where the two are known to differ is in the
+[release's notes](https://github.com/cheviman/saturn-fullset/releases/tag/v0.1.0), and the last check is always the
+real machine.
+
+## Around Janus
+
+| Project | What it is |
+|---|---|
+| [saturn-chevoz](https://github.com/cheviman/saturn-chevoz) | the emulator, on its own |
+| [arcade-decomp](https://github.com/cheviman/arcade-decomp) | tools to turn arcade programs into readable C |
+| [console-decomp](https://github.com/cheviman/console-decomp) | the same for consoles: the Mega Drive |
+
+## In the works
+
+**In this repository already, for the next release:**
+
+- **Force feedback for wheels:** a library that asks a wheel for a spring, a push or a shake.
+- **CDs with a SAROO:** a program started from the SAROO can switch to the console's own drive and play the disc in it.
+  On the console, the drive doesn't always answer yet
+  ([#909](https://github.com/cheviman/saturn-fullset/issues/909)).
+- **Network play:** libnet, with sockets, the NetLink's modem, two consoles joined by a cable, and rollback.
+- **Video from the disc** with its sound, in a codec of our own.
+- **A 3D model editor** that shows a model beside what the Saturn draws of it.
+- **Editors' files:** maps from Tiled and LDtk, sprites from Aseprite.
+- **Japanese text**, code overlays, and gdb on the real console over a serial cable.
+
+**Projects of their own, not public yet:**
+
+- **wheel2saturn:** a Raspberry Pi Pico W that connects a USB wheel to the Saturn's controller port, with force
+  feedback ([#1072](https://github.com/cheviman/saturn-fullset/issues/1072)). The board is still to be built.
+- **saturn-link:** a USB link between the PC and the console, from common parts.
+- **saturn-recomp:** recompiled games, into the Saturn and out of it.
+- **saturn-bios:** a boot ROM of our own.
+- **saroo-clone:** an open cartridge.
+
+## Made with Janus
+
+Did you make something with Janus? [Tell us](https://github.com/cheviman/saturn-fullset/issues) and it goes here.
+You can also put this in your README:
+
+[![Made with Janus](https://img.shields.io/badge/Sega_Saturn-made_with_Janus-2b4c9b)](https://github.com/cheviman/saturn-fullset)
+[![Tested on chevoz](https://img.shields.io/badge/tested_on-chevoz-e07a1f)](https://github.com/cheviman/saturn-chevoz)
+
+```
+[![Made with Janus](https://img.shields.io/badge/Sega_Saturn-made_with_Janus-2b4c9b)](https://github.com/cheviman/saturn-fullset)
+[![Tested on chevoz](https://img.shields.io/badge/tested_on-chevoz-e07a1f)](https://github.com/cheviman/saturn-chevoz)
+```
+
+## Where it stands
+
+**0.1.0 is a developer preview**, released on 20-12-2026. It makes discs that run in the emulator and on a real Saturn
+through a SAROO. A library's interface may still change before 1.0, and every change is in the
+[changelog](CHANGELOG.md). What is known not to work is listed in the
+[release's notes](https://github.com/cheviman/saturn-fullset/releases/tag/v0.1.0), and what comes next is in the
+[milestones](https://github.com/cheviman/saturn-fullset/milestones).
+
+## Questions
+
+**Does it have any of Sega's code?** No. The libraries are ours or open, and libsgl is written in a
+[clean room](docs/cleanroom.md): the side that studies Sega's library writes a specification, and the side that writes
+ours reads only that.
+
+**Where do I get a BIOS?** From your own console. Janus doesn't come with one, and the emulator needs it.
+
+**Do I need the 4 MB cartridge?** No. A program can use it if it is there.
+
+**How do I run it on my Saturn?** With a SAROO, as [getting started](sdk/GETTING_STARTED.md) shows. The build makes a
+`.cue` and an `.iso`.
+
+**Can I sell my game?** Janus is MIT. Some libraries it carries ask for their notice to be kept: see
+[License](#license).
+
+## Working on Janus itself
+
+| Folder | What |
+|---|---|
+| `sdk/` | the libraries, the samples, the project template, the compilers' recipe and the checks |
+| `tools/` | the programs that run on the PC: `janus`, discs, assets, the SCU DSP's assembler, compression |
+| `emu/` | chevoz, as a submodule: the SDK's checks run on it |
+| `spec/` | the clean-room specification of SGL and SBL |
+| `docs/` | [the decisions in force](docs/decisions.md), [the research](docs/research.md), [the plan](docs/plan.md) and [the clean room's rules](docs/cleanroom.md) |
+
+[`sdk/README.md`](sdk/README.md) builds the SDK from this repository. The work is in the
+[issues, by milestone](https://github.com/cheviman/saturn-fullset/milestones). One rule is above the rest: **the
+hardware is the source of truth**. What the real console does wins over any manual or emulator, and what isn't known is
+marked, not made up.
 
 ## A letter of intent
 
@@ -39,99 +211,6 @@ everything is shared.
 
 — Sebastian Toyos, 16-11-2026
 
-**Status, 09-12-2026:** the SDK builds discs that run on the emulator and boot on a console through a SAROO.
-New to it? [The manual](sdk/docs/MANUAL.md) says what there is to read, and
-[getting started](sdk/GETTING_STARTED.md) takes you from the package to your own disc in the emulator and on a SAROO,
-in five steps. Building the SDK itself starts at [`sdk/README.md`](sdk/README.md):
-[from nothing to a disc](sdk/README.md#from-nothing-to-a-disc) builds the SDK from this repository, and
-[a project of your own](sdk/README.md#installing-and-a-project-of-your-own) installs it and makes a project
-with `janus new`. The toolchain, GCC for the SH-2 and for the 68000, is built from its sources
-([`sdk/toolchain`](sdk/toolchain/README.md)). The SDK's checks run its discs on the native emulator in
-[`emu/`](https://github.com/cheviman/saturn-chevoz) (a submodule), headless, and compare each frame with the one
-expected. The work is in the repository's
-[issues, by milestone](https://github.com/cheviman/saturn-fullset/milestones); what exists out there and the gaps,
-in [`docs/research.md`](docs/research.md); the map by stages, in [`docs/plan.md`](docs/plan.md); the decisions in
-force, in [`docs/decisions.md`](docs/decisions.md).
-
-**The first release is the SDK 0.1**, a developer preview of the SDK alone
-([its milestone](https://github.com/cheviman/saturn-fullset/milestone/9)), not out yet: a prebuilt toolchain for
-Windows, Linux and macOS, so nobody compiles GCC ([#19](https://github.com/cheviman/saturn-fullset/issues/19));
-one getting started page from a clean machine to a `janus new` project whose disc passes its check in the emulator
-and boots on a console through a SAROO ([#474](https://github.com/cheviman/saturn-fullset/issues/474)); and our
-libraries in place of SGL's, with libsgl only SGL's names over them
-([#484](https://github.com/cheviman/saturn-fullset/issues/484)). The emulator, the BIOS, the SAROO work, the
-recompilation and the serial link are projects of their own ([saturn-chevoz](https://github.com/cheviman/saturn-chevoz),
-[saturn-bios](https://github.com/cheviman/saturn-bios), [saroo-clone](https://github.com/cheviman/saroo-clone),
-[saturn-recomp](https://github.com/cheviman/saturn-recomp), [saturn-link](https://github.com/cheviman/saturn-link)),
-and the SDK 0.1 doesn't depend on any of them being released. The emulator stays linked here, as the submodule `emu`,
-for development only: the SDK's checks run on it.
-
----
-
-## The key: leave SGL and reimplement it ourselves
-
-SGL and SBL belong to Sega. SaturnRingLib, one of the most used homebrew stacks, **runs on top of
-SGL**, and a large share of the commercial games link it. As long as that holds, nothing built on it
-is open for real. Jo Engine ran on SGL too and no longer does: it is MIT and links no Sega library (#81).
-
-The way out is a **clean-room SGL on top of Janus**, our library, which is libyaul renamed:
-
-```
-game / SRL / recompilation runtime
-        │  (SGL's API: slInitSystem, slPutPolygon, slPushMatrix...)
-  clean SGL       ← ours
-        │
-  Janus (libyaul) ← already exists: the chips, boot, toolchain, disc
-        │
-  hardware / emulator
-```
-
-- **What libyaul already solves is not redone.** Nothing is done twice.
-- **The clean room keeps two sides apart** and the record lives in git: [`docs/cleanroom.md`](docs/cleanroom.md).
-- **The emulator is the judge:** the same program linked with Sega's SGL and with ours must give the
-  same state hash and the same image, frame by frame.
-- **Written once, used everywhere:** the SDK (Jo and SRL become fully open), recompilation (SGL
-  functions recognized in a game are replaced with ours, as libultra on the N64) and decompilation
-  (those functions come out named from the start).
-
-## The tool: skill + emulator + MCP
-
-- **Skill:** the knowledge. The clean-room spec, how each piece of hardware is driven, the known
-  traps and the measurement method.
-- **Debugging emulator:** the truth. What the skill says is checked by running it. **LLE**: it runs
-  the real code of every chip and replaces nothing with a version that "behaves the same", so it
-  compares against the hardware and not against an assumption.
-- **MCP:** the hands. Build, load, pause, read memory, compare two builds frame by frame and, with
-  the cartridge, send it to the real console.
-
-It closes the loop **write → run → look → fix** without a person taking screenshots. Its quality is
-the emulator's fidelity: if the emulator is wrong, the tool confirms errors. That is why the final
-check is the real console.
-
-## The first victim: OutRunners
-
-The [OutRunners port](../outrunners-port) (Sega Multi 32, 1992), built on its decompilation, goes
-to the Saturn on this SDK. It is the real program that tells the SDK what it needs.
-
-## Layout
-
-Folders appear when their work starts; the rest of the map is in [`docs/plan.md`](docs/plan.md).
-
-| folder | what |
-|---|---|
-| `sdk/` | the SDK: Janus (libyaul renamed) and its libraries, libsgl (SGL's names over ours), the samples, the project template, the toolchain's recipe and the checks (clean side only) |
-| `tools/` | the programs the SDK's build runs on the PC: `janus` (new projects, libraries added), the disc (`satdisc`), the assets (`satasset`), the SCU DSP's assembler (`satdsp`), compression (`satpack`) and the crash screen's symbols (`satsym`) |
-| `emu/` | the native LLE debugging emulator, with its MCP server: the SDK's checks run on it. A submodule: the emulator is its own project, [saturn-chevoz](https://github.com/cheviman/saturn-chevoz), pinned here at one commit (`git submodule update --init --recursive emu`) |
-| `spec/` | the clean-room specification of SGL and SBL (spec side only) |
-| `docs/` | the decisions in force, the research, the plan by stages and the clean room's rules (the debugging contract went with the emulator) |
-
-## Platforms
-
-Windows, Linux and macOS, each change built and tested on all three: one left for later never arrives. Today the
-changes are built and checked on Windows x64 and Linux x64. macOS hasn't run yet, because the toolchain isn't built
-there: the prebuilt toolchains, macOS's one universal binary for Intel and Apple silicon, and the CI on the three
-are [#19](https://github.com/cheviman/saturn-fullset/issues/19), part of the SDK 0.1.
-
 ## Supporting it
 
 The SDK, the emulator and the tools are free, and stay free. If you want to support bringing the
@@ -153,5 +232,6 @@ the old history.
 MIT. See [`LICENSE`](LICENSE). The emulator in the `emu/` submodule is a project of its own,
 [saturn-chevoz](https://github.com/cheviman/saturn-chevoz), under its own licence (GPL v2 or later).
 The SDK's samples' and tests' assets are CC0 ([`LICENSES/CC0-1.0.txt`](LICENSES/CC0-1.0.txt)), each listed with
-where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md). libnet carries lwIP, under the 3-clause BSD licence
+where it came from in [`sdk/ASSETS.md`](sdk/ASSETS.md). The pictures of games in `docs/img` show their
+owners' work and are under none of these licences. libnet carries lwIP, under the 3-clause BSD licence
 ([`sdk/janus/libnet/lwip/COPYING`](sdk/janus/libnet/lwip/COPYING)): a program built with it gives that notice.
