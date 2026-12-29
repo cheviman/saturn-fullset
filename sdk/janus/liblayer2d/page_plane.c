@@ -4,9 +4,9 @@
  *                  pages and two line tables a screen and two column tables in VDP2 VRAM, plans the banks with
  *                  plane_banks, writes the registers through Janus's setters and hands out addresses.
  *                  sdk/tests/page_planes judges it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: page_plane_lines_fields_get, #1157)
  *    Author:       Sebastian Toyos
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure.
@@ -320,14 +320,15 @@ _tables_zero(const page_plane_t *planes)
 	}
 }
 
+// The registers of screen k's line table: the one lines_shown names, with these fields.
 static void
-_lines_register(const page_plane_t *planes, int k)
+_lines_register(const page_plane_t *planes, int k, vdp2_scrn_ls_type_t fields)
 {
 	const vdp2_scrn_ls_format_t format = {
 		.scroll_screen = _SCREEN[k],
 		.table_base = VDP2_VRAM_ADDR(0, planes->lines_vram[k][planes->lines_shown[k]]),
 		.interval = planes->layout.nbg[k].line_interval,
-		.type = planes->layout.nbg[k].lines
+		.type = fields
 	};
 
 	vdp2_scrn_ls_set(&format);
@@ -437,7 +438,7 @@ page_plane_set(page_plane_t *planes, const page_plane_layout_t *layout)
 		vdp2_scrn_reduction_xy_set(_SCREEN[k], &one);
 		regs->scrctl &= (uint16_t)~(_SCRCTL_SCREEN_MASK << (k * _SCRCTL_SHIFT_NBG1));
 		if (s->lines != 0) {
-			_lines_register(planes, k);
+			_lines_register(planes, k, s->lines);
 		}
 		vdp2_scrn_priority_set(_SCREEN[k], s->priority);
 		vdp2_scrn_scroll_x_set(_SCREEN[k], 0);
@@ -483,18 +484,38 @@ page_plane_map_set(page_plane_t *planes, vdp2_scrn_t screen, const uint8_t map[P
 	_map_registers(planes, k);
 }
 
+// Hands out screen k's other line table and names it in the registers with these fields.
+static uint32_t *
+_lines_next(page_plane_t *planes, int k, vdp2_scrn_ls_type_t fields)
+{
+	assert((planes->layout.nbg[k].lines != 0) || !"page_plane: a screen with no line table");
+	assert(!vdp2_sync_busy() || !"page_plane: a line table asked with a vdp2_sync pending: vdp2_sync_wait first");
+	planes->lines_shown[k] ^= 1;
+	_lines_register(planes, k, fields);
+
+	return (uint32_t *)VDP2_VRAM_ADDR(0, planes->lines_vram[k][planes->lines_shown[k]]);
+}
+
 uint32_t *
 page_plane_lines_get(page_plane_t *planes, vdp2_scrn_t screen)
 {
 	assert(planes != NULL);
 	const int k = _screen_index(planes, screen);
 
-	assert((planes->layout.nbg[k].lines != 0) || !"page_plane: a screen with no line table");
-	assert(!vdp2_sync_busy() || !"page_plane: a line table asked with a vdp2_sync pending: vdp2_sync_wait first");
-	planes->lines_shown[k] ^= 1;
-	_lines_register(planes, k);
+	return _lines_next(planes, k, planes->layout.nbg[k].lines);
+}
 
-	return (uint32_t *)VDP2_VRAM_ADDR(0, planes->lines_vram[k][planes->lines_shown[k]]);
+uint32_t *
+page_plane_lines_fields_get(page_plane_t *planes, vdp2_scrn_t screen, vdp2_scrn_ls_type_t fields)
+{
+	assert(planes != NULL);
+	const int k = _screen_index(planes, screen);
+
+	// The room is the layout's fields' (_place), and a table of none isn't read.
+	assert(((fields != 0) && ((fields & ~planes->layout.nbg[k].lines) == 0)) ||
+	    !"page_plane: line table fields that are none or aren't the layout's");
+
+	return _lines_next(planes, k, fields);
 }
 
 uint32_t *

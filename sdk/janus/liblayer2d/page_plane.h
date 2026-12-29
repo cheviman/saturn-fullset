@@ -5,9 +5,9 @@
  *                  banks and cycle patterns (plane_banks, #123), writes the registers and gives the program the
  *                  addresses. It copies nothing and keeps nothing in work RAM: the program's loops write the words.
  *                  sdk/tests/page_planes judges it.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026
+ *    Modified:     29-12-2026 (0.2.0: page_plane_lines_fields_get, a line table's fields by frame, #1157)
  *    Author:       Sebastian Toyos
  */
 
@@ -36,6 +36,11 @@
  *   the screen is read until the V blank that applies it;
  * - after page_plane_copy_flip() the copy that was shown is the spare one once vdp2_sync_wait() has returned.
  * The calls that hand out a table, and the flip, stop with an assert while a vdp2_sync() is pending.
+ *
+ * A line table's fields. The layout says the most a screen's table has (page_plane_screen_t.lines) and the room is made
+ * for them. page_plane_lines_get() gives a table of all of them; page_plane_lines_fields_get() gives one of some of
+ * them, for a frame that needs, say, x alone. The fields are of the table handed out: its register goes with the same
+ * vdp2_sync() as the table, and they stay until a later call gives that screen another table.
  *
  * A program's frame, with a layout of two screens that both have lines of x and y:
  * @code{.c}
@@ -69,6 +74,8 @@
  * with lines and columns (sdk/tests/page_planes prints them). Each call is register writes and address sums:
  * - page_plane_copy_get(): under 10.
  * - page_plane_lines_get(): 155 (the line table's register, after asking whether a vdp2_sync is pending).
+ * - page_plane_lines_fields_get(): not measured (sdk/tests/page_planes prints it, with the cycles of writing a frame's
+ *   tables of one field and of two).
  * - page_plane_columns_get(): 140 (110 with one screen).
  * - page_plane_columns_off(): under 10.
  * - page_plane_map_set(): 920 (vdp2_scrn_map_plane_set for each of the four planes).
@@ -122,7 +129,7 @@ typedef struct page_plane_screen {
 	/// page takes consecutive pages from a multiple of its size. The same page may be named more than once.
 	uint8_t map[PAGE_PLANE_MAP_PLANES];
 	/// The line scroll table's fields (SCRCTL, p. 137): VDP2_SCRN_LS_TYPE_HORZ, _VERT and _ZOOM_HORZ ORed, or 0 for no
-	/// table.
+	/// table. The most a frame's table has: page_plane_lines_fields_get() may ask for fewer.
 	vdp2_scrn_ls_type_t lines;
 	/// The lines an entry of the table holds for: 1, 2, 4 or 8 (NxLSS, p. 137). Ignored with no table.
 	uint8_t line_interval;
@@ -181,7 +188,8 @@ typedef struct page_plane {
 	plane_banks_plan_t plan;
 	/** The addresses of each copy. */
 	page_plane_copy_t copy[2];
-	/** Longwords of an entry of each screen's line table (its fields, in the order x, y, zoom; Figure 5.4, p. 132). */
+	/// Longwords of an entry of each screen's line table with all the layout's fields, in the order x, y, zoom (Figure
+	/// 5.4, p. 132). A table of page_plane_lines_fields_get() has as many as the fields it asked, not these.
 	uint8_t line_fields[PAGE_PLANE_SCREENS];
 	/** Entries of each screen's line table: the screen's lines over the interval. 0 with no table. */
 	uint16_t line_entries[PAGE_PLANE_SCREENS];
@@ -286,6 +294,7 @@ extern void page_plane_map_set(page_plane_t *planes, vdp2_scrn_t screen, const u
  * The frame's line table of a screen: the one that isn't on the screen, which the registers now name, so the next
  * vdp2_sync() shows it. The program writes all of it, line_entries entries of line_fields longwords each (x, y, zoom
  * increment, as 16.16 of which the chip reads 11 and 8 bits, Figure 5.4, p. 132; only the fields the layout asked).
+ * The registers take those fields too, whatever a page_plane_lines_fields_get() before asked.
  * Call it once a screen a commit: a second call gives back the table on the screen. A frame that doesn't call it
  * keeps the table shown.
  *
@@ -304,6 +313,31 @@ extern void page_plane_map_set(page_plane_t *planes, vdp2_scrn_t screen, const u
  * @endcode
  */
 extern uint32_t *page_plane_lines_get(page_plane_t *planes, vdp2_scrn_t screen);
+
+/**
+ * page_plane_lines_get() with the frame's fields: the table that isn't on the screen, which the registers now name with
+ * those fields alone. An entry is one longword for each field asked, next to each other in the order x, y, zoom
+ * (Figures 5.4 and 5.5, pp. 132-133): x alone is line_entries longwords, x and zoom are two a line, the zoom second.
+ * The interval is the layout's. Without y the lines go by the screen's vertical scroll register and increment
+ * (vdp2_scrn_scroll_y_set; page_plane_set leaves 0), without x by its horizontal one. Call it, or
+ * page_plane_lines_get(), once a screen a commit.
+ *
+ * @param planes The layer, set.
+ * @param screen A screen with a line table.
+ * @param fields VDP2_SCRN_LS_TYPE_HORZ, _VERT and _ZOOM_HORZ ORed: one at least, and only fields of the layout.
+ * @return The table, in VDP2 VRAM.
+ *
+ * ### Example
+ * @code{.c}
+ * extern page_plane_t planes; // set, NBG0 with a table of x and y
+ * uint32_t *const lines = page_plane_lines_fields_get(&planes, VDP2_SCRN_NBG0, VDP2_SCRN_LS_TYPE_HORZ);
+ * for (uint32_t i = 0; i < planes.line_entries[0]; i++) {
+ * 	lines[i] = i << 16; // x alone: a longword a line
+ * }
+ * vdp2_sync();
+ * @endcode
+ */
+extern uint32_t *page_plane_lines_fields_get(page_plane_t *planes, vdp2_scrn_t screen, vdp2_scrn_ls_type_t fields);
 
 /**
  * The frame's column table, and turns the vertical cell scroll on for the screens of the layout that take it: the
