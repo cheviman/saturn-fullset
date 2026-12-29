@@ -11,6 +11,7 @@
 #ifndef DIVU_TEST_H
 #define DIVU_TEST_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <mic3d.h>
@@ -22,5 +23,10 @@ extern uint32_t divb_draw(workarea_mic3d_t *workarea);
 // DIVUB's too: a job of the program's on the slave that raises the DIVU's interrupt level there and divides by 0.
 // Returns the level the slave had before.
 extern uint32_t divb_overflow(void);
+// DIVUA's too: the same frame with both faces, or with each face's last two corners on the camera's plane (z of 0)
+// for plane, and the DIVU's level as it is. Returns the commands the frame drew.
+extern uint32_t diva_plane(workarea_mic3d_t *workarea, bool plane);
+// DIVUB's too: the slave's DVCR's OVF, read by a job there.
+extern uint32_t divb_slave_overflowed(void);
 
 #endif /* DIVU_TEST_H */

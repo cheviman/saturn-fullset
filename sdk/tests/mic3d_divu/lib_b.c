@@ -34,6 +34,30 @@ _overflow(void *arg)
 	(void)cpu_divu_quotient_get();
 }
 
+// The slave's OVF, written by its job and read through the cache-through partition.
+static uint32_t _overflowed;
+
+static void
+_status(void *arg)
+{
+	(void)arg;
+
+	*(volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)&_overflowed) = cpu_divu_status_get();
+}
+
+uint32_t
+divb_slave_overflowed(void)
+{
+	const cpu_job_t job = {
+		.run = _status,
+		.where = CPU_JOB_SLAVE
+	};
+
+	cpu_jobs_job_wait(cpu_jobs_post(&job));
+
+	return *(volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)&_overflowed);
+}
+
 uint32_t
 divb_draw(workarea_mic3d_t *workarea)
 {

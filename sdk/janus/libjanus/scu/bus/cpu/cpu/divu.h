@@ -244,6 +244,11 @@ cpu_divu_interrupt_priority_set(uint8_t priority)
 ///
 /// @details There is no need to explicitly return via `rte` for @p ihr.
 ///
+/// It turns the interrupt on (DVCR's OVFIE) and leaves its level (IPRA bits 15-12) as it is: at 0, as a reset leaves
+/// it, the handler never runs, so the program raises it (cpu_divu_interrupt_priority_set) above the mask of the code
+/// that divides. With OVFIE on, taken or not, an overflowed quotient is the unit's intermediate result, where with it
+/// off it is H'7FFFFFFF or H'80000000 (SH7604 hardware manual 10.3.3 and table 10.2, pp. 293-294).
+///
 /// @param ihr The interrupt handler.
 ///
 /// @see cpu_divu_ovfi_clear
