@@ -14517,6 +14517,9 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **Not drawn again:** see-through tables and copies, a table clipped outside the user clip (the VDP1 keeps one user
   clip, and it would need that one and the box), and a kept run, whose tables are in VDP1 VRAM.
 - **With no room, as many of the farthest as fit**, the rest counted, and the sprite itself stays.
+- **The erase's cover has a call of its own** (`draw_list_erase_cover_add()`): a polygon of 0000H under everything, drawn
+  again inside a see-through sprite, erases that sprite's dots. Janus's `vdp1_sync_erase_cover_set()` writes it, so
+  libgame2d's polygon now has pre-clipping off, which changes no dot of a polygon that is all on the screen.
 - **The scan reads a table's first cache line unless it meets the box**: the mark is in the second. A normal sprite
   right of the box or under it is left out before its size is read. The first version, with one box function for every
   table, took about 107 cycles a normal sprite looked at against 37.

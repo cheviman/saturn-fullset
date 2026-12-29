@@ -3,8 +3,10 @@
 Name:         draw_list_see_through.py
 Description:  Checks the draw_list see-through test (#1164). The frame with draw_list_see_through_*_add() must be, dot by
               dot, the frame drawn by hand, with every table added and the copies counted; with no room for the copies the
-              calls must add as many as fit and count the rest. It prints what the call and the plain add cost.
-              --control compares the frame of the plain adds with the hand one, which must differ.
+              calls must add as many as fit and count the rest. A see-through sprite over the rows the erase doesn't
+              reach must give the same frame with draw_list_erase_cover_add() as with no cover. It prints what the call and
+              the plain add cost. --control compares the frame of the plain adds with the hand one, and that of a cover
+              added as a plain polygon with that of no cover: both must differ.
 Version:      0.1.0
 Created:      29-12-2026
 Modified:     29-12-2026
@@ -93,6 +95,15 @@ def check_refuse(vram, scene):
 	return fails
 
 
+def check_cover(name, vram, scene, adds, copies):
+	# The preamble, the adds, and the copies between their two clips.
+	want = [scene["RESULT_MAGIC"], adds, 3 + adds + copies + 2, 0]
+	got = results(vram, scene, 0, len(want))
+	if got != want:
+		return ["%s: results (magic, added, count, refused): got %s, expected %s" % (name, got, want)]
+	return []
+
+
 def print_cost(vram, scene):
 	got = results(vram, scene, 0, 2 + scene["COST_CASES"] * 3)
 	if got[0] != scene["RESULT_MAGIC"]:
@@ -137,12 +148,17 @@ def main(argv=None):
 			plain = disc("draw_list_see_through_plain")
 			dots, first = differing(plain[1], hand[1])
 			fails = check_frame("plain", plain[0], scene, 0, 0)
+			# A plain polygon is copied with the sprite, and erases the see-through one inside its box.
+			covered = disc("draw_list_see_through_cover_plain")
+			fails += check_cover("plain cover", covered[0], scene, 3, 2)
+			holes, hole = differing(covered[1], disc("draw_list_see_through_cover_none")[1])
 			for line in fails:
 				print("FAIL " + line)
-			if fails or dots <= 0:
+			if fails or dots <= 0 or holes <= 0:
 				print("draw_list_see_through: CONTROL: passed where it must fail")
 				return 1
-			print("draw_list_see_through: failed as expected (%d dots differ, first %s)" % (dots, first))
+			print("draw_list_see_through: failed as expected (%d dots differ, first %s; with a plain cover %d, first %s)" %
+				(dots, first, holes, hole))
 			return 0
 
 		call = disc("draw_list_see_through")
@@ -154,6 +170,13 @@ def main(argv=None):
 		dots, first = differing(call[1], hand[1])
 		if dots != 0:
 			fails.append("the frame differs from the hand one: %d dots, first %s" % (dots, first))
+		covered = disc("draw_list_see_through_cover")
+		bare = disc("draw_list_see_through_cover_none")
+		fails += check_cover("cover", covered[0], scene, 3, 1)
+		fails += check_cover("no cover", bare[0], scene, 2, 1)
+		holes, hole = differing(covered[1], bare[1])
+		if holes != 0:
+			fails.append("the cover changes the frame: %d dots, first %s" % (holes, hole))
 		fails += check_refuse(disc("draw_list_see_through_refuse")[0], scene)
 		fails += print_cost(disc("draw_list_see_through_cost")[0], scene)
 	except (ValueError, OSError, RuntimeError) as e:

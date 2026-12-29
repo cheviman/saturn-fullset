@@ -8,7 +8,9 @@
  *                  (PLAIN, the control), or with the plain add and then what they cover drawn again by hand, each in a
  *                  window of its own with the box as its user clip (HAND). draw_list_see_through.py compares the
  *                  pictures. REFUSE fills two lists with no room for the copies and leaves what the calls answered, and
- *                  COST times the call, in VDP1 VRAM.
+ *                  COST times the call, in VDP1 VRAM. COVER draws a see-through sprite over the rows the V blank's erase
+ *                  doesn't reach, with draw_list_erase_cover_add(), without a cover, or with the same polygon added
+ *                  plainly (the cover's control).
  *    Version:      0.1.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
@@ -35,6 +37,13 @@
 #ifndef SEE_THROUGH_COST
 #define SEE_THROUGH_COST	0
 #endif
+// The cover's discs: 0 is none of them.
+#define COVER_CALL		1
+#define COVER_NONE		2
+#define COVER_PLAIN		3
+#ifndef SEE_THROUGH_COVER
+#define SEE_THROUGH_COVER	0
+#endif
 
 // The sprite screen over the back screen (PRISA, ST-058-R2 p. 209): any priority above 0 shows it.
 #define SPRITE_PRIORITY		6
@@ -54,7 +63,7 @@
 #define SCREEN_WIDTH		320
 #define SCREEN_HEIGHT		224
 
-#if !SEE_THROUGH_REFUSE && !SEE_THROUGH_COST
+#if !SEE_THROUGH_REFUSE && !SEE_THROUGH_COST && !SEE_THROUGH_COVER
 // How an object of the scene is added.
 typedef enum {
 	FORM_NORMAL,
@@ -366,7 +375,62 @@ _frame(void)
 
 	draw_list_submit();
 }
-#endif /* !SEE_THROUGH_REFUSE && !SEE_THROUGH_COST */
+#endif /* !SEE_THROUGH_REFUSE && !SEE_THROUGH_COST && !SEE_THROUGH_COVER */
+
+#if SEE_THROUGH_COVER
+// The first row the V blank's erase doesn't reach at 320 x 224 on NTSC (vdp1_sync_erase_rows_get(), #924).
+#define COVER_TOP		179
+
+// A sprite in the rows the erase doesn't reach and a see-through one from above them to the screen's last row.
+static void
+_cover_frame(void)
+{
+	volatile uint16_t * const results = (volatile uint16_t *)VDP1_VRAM(SCENE_RESULT_VRAM);
+	uint16_t added = 0;
+
+	draw_list_begin(NULL);
+
+#if SEE_THROUGH_COVER == COVER_CALL
+	added += draw_list_erase_cover_add() ? 1 : 0;
+#elif SEE_THROUGH_COVER == COVER_PLAIN
+	const draw_list_shape_t cover = {
+		.kind = DRAW_LIST_SHAPE_POLYGON,
+		.color = 0x0000,
+		.points = { { 0, COVER_TOP }, { SCREEN_WIDTH - 1, COVER_TOP }, { SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1 },
+		    { 0, SCREEN_HEIGHT - 1 } }
+	};
+
+	added += draw_list_shape_add(&cover, UINT16_MAX) ? 1 : 0;
+#endif
+
+	const draw_list_sprite_t under = {
+		.form = DRAW_LIST_FORM_NORMAL,
+		.points = { { 40, 190 } },
+		.char_base = VDP1_VRAM(SCENE_CHAR_VRAM),
+		.width = CHAR_SIZE,
+		.height = CHAR_SIZE,
+		.draw_mode = { .raw = CHAR_PMOD }
+	};
+	const draw_list_sprite_t see_through = {
+		.form = DRAW_LIST_FORM_SCALED_CORNERS,
+		.points = { { 20, 170 }, { 100, SCREEN_HEIGHT - 1 } },
+		.char_base = VDP1_VRAM(SCENE_SOLID_VRAM),
+		.width = SOLID_SIZE,
+		.height = SOLID_SIZE,
+		.draw_mode = { .raw = CHAR_PMOD }
+	};
+
+	added += draw_list_sprite_add(&under, 20) ? 1 : 0;
+	added += draw_list_see_through_sprite_add(&see_through, 10) ? 1 : 0;
+
+	results[0] = SCENE_RESULT_MAGIC;
+	results[1] = added;
+	results[2] = draw_list_count_get();
+	results[3] = draw_list_refused_get();
+
+	draw_list_submit();
+}
+#endif /* SEE_THROUGH_COVER */
 
 #if SEE_THROUGH_REFUSE
 static uint8_t _memory[DRAW_LIST_MEMORY_SIZE(SCENE_REFUSE_TABLES)] __aligned(DRAW_LIST_MEMORY_ALIGN);
@@ -566,6 +630,14 @@ main(void)
 	while (true) {
 		vdp2_sync();
 		vdp2_sync_wait();
+	}
+#elif SEE_THROUGH_COVER
+	(void)draw_list_init();
+
+	while (true) {
+		_cover_frame();
+		vdp1_sync();
+		vdp1_sync_wait();
 	}
 #else
 	(void)draw_list_init();

@@ -782,7 +782,9 @@ come on top of this (the SDK milestone's issues).
    scaled and distorted sprites, polygons, a line and a polyline, some out of their boxes and some in front, in two
    windows, against a disc that draws the same by hand, each see-through one's copies in a window of its own with the box
    as its clip: the two pictures must be the same. A third disc fills lists with no room for the copies, and a fourth
-   prints what the call costs. The control adds the see-through ones plainly, and must fail on the picture:
+   prints what the call costs. Two more draw a see-through sprite over the rows the V blank's erase doesn't reach, with
+   `draw_list_erase_cover_add()` and with no cover: the same picture. The control adds the see-through ones plainly, and
+   the erase's cover as a plain polygon, and must fail on both pictures:
 
    ```
    py sdk/tests/draw_list_see_through/draw_list_see_through.py build/sdk/tests/draw_list_see_through

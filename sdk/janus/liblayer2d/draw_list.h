@@ -11,7 +11,7 @@
  *                  see-through sprite covers is drawn again inside it (#1164).
  *    Version:      0.5.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.5.0: see-through sprites and shapes, #1164);
+ *    Modified:     29-12-2026 (0.5.0: see-through sprites and shapes, and the erase's cover, #1164);
  *                  29-12-2026 (0.4.0: the list in the program's memory, and draw_list_init() says when there is none, #1152);
  *                  28-12-2026 (0.3.0: kept runs of tables in VDP1 VRAM, #1144);
  *                  24-12-2026 (0.2.4: high-speed shrink, #706);
@@ -421,8 +421,9 @@ bool draw_list_shape_add(const draw_list_shape_t *shape, uint16_t depth);
 /// what is added next. All have this one's depth, so the sort leaves them after it whatever is added later.
 ///
 /// Not drawn again: a table added by this call or by draw_list_see_through_shape_add() (they are see-through), the
-/// copies made for one of them, one with user clipping outside the clip (the VDP1 keeps one user clip), and a kept run
-/// (its tables are in VRAM, where their boxes aren't read). So a program adds every see-through sprite with this call.
+/// copies made for one of them, the polygon of draw_list_erase_cover_add(), one with user clipping outside the clip (the
+/// VDP1 keeps one user clip), and a kept run (its tables are in VRAM, where their boxes aren't read). So a program adds
+/// every see-through sprite with this call.
 ///
 /// ### What the box costs
 /// A see-through sprite that isn't a rectangle draws again more than it hides, which changes nothing: the same dots.
@@ -466,6 +467,28 @@ bool draw_list_see_through_sprite_add(const draw_list_sprite_t *sprite, uint16_t
 /// draw_list_see_through_shape_add(&water, 5);
 /// @endcode
 bool draw_list_see_through_shape_add(const draw_list_shape_t *shape, uint16_t depth);
+
+/// Adds the polygon over the rows the variable mode's V-blank erase doesn't reach, vdp1_sync_erase_cover_set()'s
+/// (vdp1.h, #924), in the window's local coordinates, as the list's first table: farthest, whatever depths follow and
+/// whatever the window's far limit. It takes one of the list's tables. A see-through sprite over those rows doesn't
+/// draw it again, which would erase the see-through sprite's own dots; a polygon the program adds for this by itself
+/// would be drawn again (#1164).
+///
+/// For a program in the variable mode (vdp1_sync_interval_set() negative) with the erase: the automatic and fixed
+/// modes erase in the display, the whole area. Call it right after draw_list_begin(), before any add; a window may be
+/// opened in between, and the polygon then has its local coordinates. After a table, it stops the program with an
+/// assert.
+///
+/// @return true when the table was added; false, adding nothing, where the erase reaches every row, and, in
+/// 	        DRAW_LIST_MODE_REFUSE, for a list with no room, which draw_list_refused_get() counts.
+///
+/// ### Example
+/// @code{.c}
+/// draw_list_begin(NULL);
+/// draw_list_erase_cover_add(); // rows 179 to 223 at 320 x 224 on NTSC
+/// draw_list_submit();
+/// @endcode
+bool draw_list_erase_cover_add(void);
 
 /// The bytes of VDP1 VRAM a kept run of capacity tables takes in places places (1 or 2): each place holds the
 /// run's tables and the one that goes back to the list, 32 bytes each (ST-013-R3 §6, the command table).

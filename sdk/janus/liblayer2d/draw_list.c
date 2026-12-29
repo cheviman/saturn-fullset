@@ -8,7 +8,8 @@
  *                  or shape covers, drawn again inside it (#1164).
  *    Version:      0.7.0
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.7.0: draw_list_see_through_sprite_add() and draw_list_see_through_shape_add(), #1164),
+ *    Modified:     29-12-2026 (0.7.0: draw_list_see_through_sprite_add(), draw_list_see_through_shape_add() and
+ *                  draw_list_erase_cover_add(), #1164),
  *                  29-12-2026 (0.6.0: the list in the program's memory, and a list of no tables when there is none; the
  *                  heap's draw_list_init() in draw_list_alloc.c, #1152),
  *                  28-12-2026 (0.5.0: kept runs, #1144),
@@ -416,6 +417,8 @@ _window_check(const draw_list_window_t *window)
 #define _MARK_SEE_THROUGH	0x0001U
 // A table draw_list added to draw another one again, and the two user clips around those.
 #define _MARK_COPY		0x0002U
+// The polygon over the rows the erase doesn't reach (draw_list_erase_cover_add).
+#define _MARK_ERASE_COVER	0x0004U
 
 // CMDCTRL's jump mode, bits 14 to 12, and its command, bits 3 to 0; a scaled sprite's zoom point, bits 11 to 8
 // (ST-013-R3 §6.1, p. 72).
@@ -1613,9 +1616,9 @@ _under_find(uint32_t see, uint16_t depth, const _box_t *clip)
 			continue;
 		}
 
-		// A marked one is see-through or a copy; one drawn outside the user clip (Cmod) would need that clip and the box
-		// at once, and the VDP1 keeps one. Asked after the box: the mark is in the table's second cache line, which a
-		// table that doesn't meet then doesn't read.
+		// A marked one is see-through, a copy or the erase's cover, which drawn again would erase the see-through one; one
+		// drawn outside the user clip (Cmod) would need that clip and the box at once, and the VDP1 keeps one. Asked after
+		// the box: the mark is in the table's second cache line, which a table that doesn't meet then doesn't read.
 		if ((cmdt->reserved != 0) || ((cmdt->cmd_pmod & _PMOD_CMOD) != 0)) {
 			continue;
 		}
@@ -1737,6 +1740,41 @@ draw_list_see_through_shape_add(const draw_list_shape_t *shape, uint16_t depth)
 	}
 
 	_under_redraw(depth);
+
+	return true;
+}
+
+bool
+draw_list_erase_cover_add(void)
+{
+	if (_no_tables) {
+		_refused++;
+
+		return false;
+	}
+
+	assert((_list.count >= DRAW_LIST_PREAMBLE_COUNT) && "draw_list: draw_list_begin first");
+	// Drawn after anything, it would paint over it; in a later window, over the windows before.
+	assert((_list.count == DRAW_LIST_PREAMBLE_COUNT) && "draw_list: the erase cover goes before every table");
+
+	vdp1_cmdt_t cmdt;
+
+	memset(&cmdt, 0, sizeof(cmdt));
+
+	// Where the erase reaches every row there is nothing to cover, and no table is needed.
+	if (!vdp1_sync_erase_cover_set(&cmdt, _list.tables[_list.window_first - _WINDOW_LOCAL_BACK].cmd_vertices[0]) ||
+	    !_room_check(1)) {
+		return false;
+	}
+
+	cmdt.reserved = _MARK_ERASE_COVER;
+
+	const uint32_t count = _list.count;
+
+	_table_copy(&_list.tables[count], &cmdt);
+	// The farthest depth, and the first table of the list at it: the sort leaves it first. The window's far limit is for
+	// what the program draws.
+	_table_commit(count, UINT16_MAX);
 
 	return true;
 }
