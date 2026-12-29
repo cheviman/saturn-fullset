@@ -88,7 +88,7 @@ _word(uint32_t table, uint32_t word)
 	return ((volatile uint16_t *)VDP1_VRAM(0))[table * TABLE_WORDS + word];
 }
 
-/* Until SynchCount reaches count, a V-blank-in at a time (it only goes down between two slSynch). */
+/* Until SynchCount reaches count, a V-blank-out at a time (it only goes down between two slSynch). */
 static void
 _wait_count(int8_t count)
 {

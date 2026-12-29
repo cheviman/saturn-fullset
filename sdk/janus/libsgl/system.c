@@ -296,8 +296,7 @@ _sgl_intback_due(void)
 	return true;
 }
 
-/* SynchCount at a V-blank-out (system.md, "When a frame's list goes to the VDP1", and records/synch_late.txt: it
- * changes at a V-blank-out with no V-blank-in between, #550): it goes down by one while above 0; at 0 it stays
+/* SynchCount at a V-blank-out (system.md, SynchCount, #550: not at the V-blank-in): it goes down by one while above 0; at 0 it stays
  * (VDP_FRAME_LATE_KEPT), or goes on below 0 as a signed byte where slInitSystem's third argument was positive and
  * SynchConst is above 1 (VDP_FRAME_LATE_MADE_UP in frames of SGL_LATE_FIELDS or more), or, in the one interlaced mode
  * measured (TV_704x480), goes back to 1 (VDP_FRAME_LATE_RELOAD to SGL_INTERLACE_RELOAD). //? What decides it beyond
@@ -365,9 +364,10 @@ _sgl_frame_list(void *work __unused)
  *   modes, are not measured (#257): one, and two fields for every interlaced mode.
  * - the late rules above;
  * - the count stepped at the V-blank-out, and every slSynch leaving its list waiting in place of the one that waited,
- *   which goes at the V-blank-out that takes the count below 0 (system.md, "When a frame's list goes to the VDP1",
- *   #550). //? Where the late rule keeps the count at 0 (SynchConst 1, and a negative third argument), the list goes
- *   at the V-blank-out that finds it at 0: nothing below 0 is left there, and no slSynch returns at once;
+ *   which goes at the V-blank-out that finds the count at 0 or below, before taking its 1 from it (system.md, "When
+ *   a frame's list goes to the VDP1", #550; with SynchConst 1, where the count stays at 0, records/synch_late.txt's
+ *   run f1). //? A late frame with a negative third argument, where the count stays at 0 too, is not measured: the
+ *   same rule here;
  * - the registers by the DMA above, once each SynchConst V-blank-ins, slSynch or not: "once each SynchConst
  *   V-blank-ins" (system.md, #257), and in the program whose slSynch never returned "SGL's VDP2 transfer ... went on
  *   too" (slIntFunction). SaturnRingLib's "CD - Folders" turns the display on, prints and calls no slSynch: asked for
@@ -703,8 +703,8 @@ slSynch(void)
 	 * calls: with SynchCount at c (a signed byte) and SynchConst at k, c of 0 or more waits c + 1 V-blank-outs and
 	 * returns after the last, leaving k - 1; c below 0 returns at once, leaving c + k. Called in the active display
 	 * those are c + 1 V-blank-ins; called inside the vertical blank (after a V-blank-in, before its V-blank-out) with
-	 * c at 0 it returns at that V-blank-out with no V-blank-in (system.md, 9 runs where SynchCount stays at 0, and
-	 * records/synch_late.txt where it goes below 0, #550). Either way its list waits (_sgl_frame_init). The copy of
+	 * c at 0 it returns at that V-blank-out with no V-blank-in, and with SynchConst 2 and 3 and c at 1 and 2 it lasts
+	 * 1 and 2 (system.md, SynchCount, #550). Either way its list waits (_sgl_frame_init). The copy of
 	 * the registers goes to VDP2 at the last V-blank-in of the frame. //? The same call where SynchCount goes back to
 	 * 1, and which V-blank-in carries the copy against the slSynch, are not measured (#257). */
 	/* One step of SGL's generator for each slSynch (sprite.md, "The generator", #509; list.c's _sgl_random). //? Where
