@@ -2,9 +2,10 @@
  *    Name:         size.c
  *    Description:  satsym size: what each memory of the Saturn holds of a program, by section, function, variable
  *                  and file, with budgets and the difference against another ELF (#692).
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      24-12-2026
- *    Modified:     28-12-2026 (0.2.0: each of a program's overlay regions, #1119); 24-12-2026
+ *    Modified:     29-12-2026 (0.3.0: a mesh of bones, a mesh's Gouraud tables and bank of 256 colours, and the
+ *                  arrays a model may not have, #1200); 28-12-2026 (0.2.0: each of a program's overlay regions, #1119); 24-12-2026
  *    Author:       Sebastian Toyos
  *
  *    Work RAM is measured from the ELF: every byte from its first section to its last is somebody's, a symbol's, a
@@ -119,23 +120,31 @@ typedef struct asset_array {
 	const char *format;		// the start of its name: "tile" is tile4 and tile8
 	const char *suffix;		// "" for the main array
 	zone_t zone;
+	// satasset writes it only when the model has something for it: one that isn't there is no fault
+	bool optional;
 } asset_array_t;
 
 static const asset_array_t ASSET_ARRAYS[] = {
-	{ "rgb555", "", ZONE_VDP2 },
-	{ "pal", "", ZONE_VDP2 },
-	{ "pal", "palette", ZONE_COLOR },
-	{ "tile", "", ZONE_VDP2 },
-	{ "tile", "map", ZONE_VDP2 },
-	{ "tile", "palette", ZONE_COLOR },
-	{ "sprite", "", ZONE_VDP1 },
-	{ "sprite", "palette", ZONE_COLOR },
-	{ "font", "", ZONE_VDP1 },
-	{ "font", "palette", ZONE_COLOR },
-	{ "mesh", "characters", ZONE_VDP1 },
-	{ "pcm", "", ZONE_SOUND },
-	{ "song", "", ZONE_SOUND },
-	{ "driver", "", ZONE_SOUND },	// saturn_add_sound_driver's image
+	{ "rgb555", "", ZONE_VDP2, false },
+	{ "pal", "", ZONE_VDP2, false },
+	{ "pal", "palette", ZONE_COLOR, false },
+	{ "tile", "", ZONE_VDP2, false },
+	{ "tile", "map", ZONE_VDP2, false },
+	{ "tile", "palette", ZONE_COLOR, false },
+	{ "sprite", "", ZONE_VDP1, false },
+	{ "sprite", "palette", ZONE_COLOR, false },
+	{ "font", "", ZONE_VDP1, false },
+	{ "font", "palette", ZONE_COLOR, false },
+	{ "mesh", "characters", ZONE_VDP1, true },
+	{ "mesh", "gourauds", ZONE_VDP1, true },	// the light the faces carry, which the program copies there
+	{ "mesh", "palette", ZONE_COLOR, true },	// the bank of the faces of 256 colours
+	// A mesh of bones (mic3d/bones.h): its other arrays are read by the SH-2s and stay in work RAM
+	{ "bones", "characters", ZONE_VDP1, true },
+	{ "bones", "colors", ZONE_COLOR, true },
+	{ "bones", "palettes", ZONE_COLOR, true },
+	{ "pcm", "", ZONE_SOUND, false },
+	{ "song", "", ZONE_SOUND, false },
+	{ "driver", "", ZONE_SOUND, false },	// saturn_add_sound_driver's image
 };
 
 typedef struct entry {
@@ -789,7 +798,8 @@ static uint32_t linked_size(const elf_t *elf, const char *name) {
 }
 
 // #define <SYMBOL>_<ARRAY>_SIZE's value in the header satasset --disc wrote (disc.c); the main array is DATA there.
-static bool header_size(report_t *r, const char *path, const char *symbol, const char *suffix, uint32_t *size) {
+static bool header_size(report_t *r, const char *path, const char *symbol, const char *suffix, bool optional,
+	uint32_t *size) {
 	char macro[ASSET_NAME_SIZE];
 	FILE *f = fopen(path, "rb");
 	char *line = NULL;
@@ -812,7 +822,9 @@ static bool header_size(report_t *r, const char *path, const char *symbol, const
 	}
 	fclose(f);
 	free(line);
-	return found ? true : fail(r, "%s has no %s", path, macro + 8);
+	if (!found && optional)
+		*size = 0;
+	return found || optional ? true : fail(r, "%s has no %s", path, macro + 8);
 }
 
 static bool disc_size(report_t *r, const char *path, uint32_t *size) {
@@ -840,8 +852,12 @@ static bool asset_add(report_t *r, const char *format, const char *symbol, const
 		snprintf(name, sizeof(name), "%s%s%s", symbol, a->suffix[0] != '\0' ? "_" : "", a->suffix);
 		if (header == NULL)
 			size = linked_size(&r->elf, name);
-		else if (!header_size(r, header, symbol, a->suffix, &size))
+		else if (!header_size(r, header, symbol, a->suffix, a->optional, &size))
 			return false;
+		// An optional array that isn't there: a file's header says so by having no size for it, and a program that
+		// holds the model's own struct would hold what of it the model has
+		if (a->optional && size == 0u && (header != NULL || linked_size(&r->elf, symbol) > 0u))
+			continue;
 		if (header == NULL && size == 0u) {
 			entry_t *e;
 
