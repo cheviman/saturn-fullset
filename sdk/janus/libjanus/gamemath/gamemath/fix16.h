@@ -62,7 +62,6 @@
 /// @addtogroup MATH_FIX16
 /// @{
 
-#if !defined(__cplusplus)
 /// @brief Macro for defininge @p fix16_t constant values.
 ///
 /// @note The argument is evaluated multiple times, and also otherwise you
@@ -70,9 +69,13 @@
 /// inlined functions below.
 ///
 /// @param x The constant value.
+#if !defined(__cplusplus)
 #define FIX16(x) ((fix16_t)(((x) >= 0)                                         \
     ? ((double)(x) * 65536.0 + 0.5)                                            \
     : ((double)(x) * 65536.0 - 0.5)))
+#else
+/* The same arithmetic (from_double, below), constexpr, so the constants of the C examples are written the same (#1151) */
+#define FIX16(x) (fix16_t::from_double(x))
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
@@ -140,8 +143,52 @@ struct fix16_t {
     constexpr static inline fix16_t from_double(double value);
 };
 
-static_assert(sizeof(fix16_t) == 4);
+static_assert(sizeof(fix16_t) == 4, "fix16_t is passed to and from C as its int32_t");
 #endif /* !__cplusplus */
+
+/* The 16.16 bits of a fix16_t, and a fix16_t of those bits, for inline code of a header that C and C++ compile: in
+ * C++ fix16_t is a class of one int32_t, which the SH-2 passes and returns as it does the int32_t, in the same
+ * registers (#1151, docs/decisions.md). In C both are the value itself */
+
+/// @brief The 32 bits of a fix16 value, 16.16.
+///
+/// @param value The fix16 value.
+///
+/// @return Its bits.
+///
+/// ### Example
+/// @code{.c}
+/// int32_t bits = fix16_raw_to(FIX16(1.5)); // 0x18000
+/// @endcode
+static inline int32_t __always_inline
+fix16_raw_to(fix16_t value)
+{
+#if !defined(__cplusplus)
+    return value;
+#else
+    return value.value;
+#endif /* !__cplusplus */
+}
+
+/// @brief The fix16 value of 32 bits, 16.16.
+///
+/// @param bits The bits.
+///
+/// @return The fix16 value.
+///
+/// ### Example
+/// @code{.c}
+/// fix16_t value = fix16_raw_from(0x18000); // FIX16(1.5)
+/// @endcode
+static inline fix16_t __always_inline
+fix16_raw_from(int32_t bits)
+{
+#if !defined(__cplusplus)
+    return bits;
+#else
+    return fix16_t{bits};
+#endif /* !__cplusplus */
+}
 
 /// @brief The low 32 bits of the 64-bit product of two fix16 values: the SH-2's dmuls.l, its MACL.
 ///
@@ -230,7 +277,7 @@ fix16_mul(fix16_t a, fix16_t b)
 {
 #if defined(__sh__)
     __register uint32_t mach;
-    __register fix16_t out;
+    __register int32_t out; // not a fix16_t: a C++ class in a register warns on every include (#1151)
 
     __declare_asm("\tdmuls.l %[a], %[b]\n"
                   "\tsts mach, %[mach]\n"
@@ -244,7 +291,7 @@ fix16_mul(fix16_t a, fix16_t b)
                     [b] "r" (b)
                   : "mach", "macl");
 
-    return out;
+    return fix16_raw_from(out);
 #else
     return (fix16_t)(uint32_t)(((int64_t)a * b) >> 16);
 #endif /* __sh__ */

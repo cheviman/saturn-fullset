@@ -10,8 +10,7 @@
 
 /**
  * @file
- * @brief Provides C++-only inline definitions of floating-point fmod and fmodf remainder functions for the game math
- * library.
+ * @brief C++ only: fmod and fmodf as <math.h> declares them, and a constexpr remainder for the game math library's own constants.
  */
 
 #include <sys/cdefs.h>
@@ -22,9 +21,16 @@
 /// @ingroup MATH
 
 #if defined(__cplusplus)
-constexpr static inline double fmod(double x, double y) { return (x - static_cast<int>(x / y) * y); }
+/* fmod and fmodf as <math.h> has them: the C library's. This file defined its own, static, which <math.h> or <cmath>
+ * before or after it refused (#1151). Declared and not included, since defs.h's M_PI and <math.h>'s differ */
+extern "C" {
+double fmod(double x, double y);
+float fmodf(float x, float y);
+}
 
-constexpr static inline float fmodf(float x, float y) { return (x - static_cast<int>(x / y) * y); }
+/* What angle.h's constants take the remainder with: constexpr, which <math.h>'s fmod isn't, and only for a quotient
+ * that an int holds */
+constexpr static inline double __gamemath_fmod(double x, double y) { return (x - static_cast<int>(x / y) * y); }
 #endif /* !__cplusplus */
 
 #endif /* !_JANUS_GAMEMATH_FLOAT_H_ */

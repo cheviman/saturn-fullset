@@ -12,6 +12,14 @@
 /// @brief CPU watchdog timer (WDT) helpers: register access, enable/disable, clock divisor and timer
 /// mode setup.
 
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <sys/cdefs.h>
+
+#include <cpu/map.h>
+#include <cpu/registers.h>
+
 __BEGIN_DECLS
 
 /// @defgroup CPU_WDT CPU Watchdog Timer (WDT)

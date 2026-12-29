@@ -160,8 +160,8 @@ extern void camera_type_set(camera_type_t type);
  *
  * ### Example
  * @code{.c}
- * camera_t camera = { .position = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0),
- * 	.target = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0), .up = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0) };
+ * camera_t camera = { .target = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0), // the members' order, which C++ asks for
+ * 	.up = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0), .position = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0) };
  * camera_lookat(&camera);
  * @endcode
  */
@@ -173,8 +173,8 @@ extern void camera_lookat(const camera_t *camera);
  *
  * ### Example
  * @code{.c}
- * camera_t camera = { .position = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0),
- * 	.target = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0), .up = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0) };
+ * camera_t camera = { .target = FIX16_VEC3_INITIALIZER(0.0, 0.0, 0.0), // the members' order, which C++ asks for
+ * 	.up = FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0), .position = FIX16_VEC3_INITIALIZER(0.0, 0.0, -10.0) };
  * camera_moveto(&camera);
  * @endcode
  */
@@ -767,7 +767,7 @@ extern void mesh_frame_make(const mesh_frames_t *frames, uint32_t frame,
  * @param frames The model; must not be NULL.
  * @param from The first frame, under its count.
  * @param to The second, under its count: from + 1, or 0 after the last one of a loop.
- * @param part How far from from to to, FIX16_ZERO to FIX16_ONE.
+ * @param part How far from from to to, FIX16(0.0) to FIX16(1.0).
  * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): mesh's as long as mesh is used.
  * @param mesh What render_mesh_xform takes; must not be NULL.
  *
@@ -892,7 +892,7 @@ extern void render_frame_fixed_xform(const mesh_frames_t *frames,
  * @param frames The model; must not be NULL.
  * @param from The first frame, under its count.
  * @param to The second, under its count: from + 1, or 0 after the last one of a loop.
- * @param part How far from from to to, FIX16_ZERO to FIX16_ONE.
+ * @param part How far from from to to, FIX16(0.0) to FIX16(1.0).
  * @param vectors The program's memory, `<SYMBOL>_VECTORS` of it (MESH_FRAMES_VECTORS): free again when the call returns.
  * @param world_matrix The model's world transformation matrix; must not be NULL.
  *
@@ -1067,7 +1067,7 @@ extern void render_points_xform(const fix16_mat43_t *world_matrix,
  * pieces; set before a mesh, it is that mesh's. The orthographic camera has no
  * perspective to gain from it. mic3d/subdivide_auto.h has libmic3d pick the
  * pieces of the textures that have none, by how far each face's would slide */
-#define RENDER_SUBDIVIDE_NEVER  ((fix16_t)0)
+#define RENDER_SUBDIVIDE_NEVER  ((fix16_t)INT32_C(0))
 /** Subdivides every textured face that has pieces, regardless of distance. */
 #define RENDER_SUBDIVIDE_ALWAYS ((fix16_t)INT32_MAX)
 /**

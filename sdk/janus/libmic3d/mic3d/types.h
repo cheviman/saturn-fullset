@@ -278,7 +278,7 @@ typedef struct camera {
 } camera_t;
 
 /** A sphere's radius for a mesh that has none: it is never left out whole. */
-#define MESH_BOUND_NONE ((fix16_t)0)
+#define MESH_BOUND_NONE ((fix16_t)INT32_C(0))
 
 /** The sphere round every point of a mesh, in the mesh's own axes (#870).
  * render_mesh_xform tests it against the view before it transforms a point
@@ -450,7 +450,7 @@ typedef struct mesh_fixed {
 
 /** The least reach of a point light, one unit in fix16: under it its distances
  * have too few bits */
-#define LIGHT_POINT_REACH_MIN ((fix16_t)0x10000)
+#define LIGHT_POINT_REACH_MIN ((fix16_t)INT32_C(0x10000))
 
 /** A light with a place and a reach (#958): a torch, a lamp, a fireball.
  * light_mesh_update adds it to a mesh's Gouraud tables */

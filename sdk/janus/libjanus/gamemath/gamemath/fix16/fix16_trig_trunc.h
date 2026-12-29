@@ -61,7 +61,7 @@ __BEGIN_DECLS
 
 /// The tangent fix16_tan_trunc gives at a quarter and three quarters of a turn, where the true one has no value:
 /// fix16's largest, 32767.99998.
-#define FIX16_TAN_TRUNC_POLE	((fix16_t)0x7FFFFFFF)
+#define FIX16_TAN_TRUNC_POLE	((fix16_t)INT32_C(0x7FFFFFFF))
 
 /// @brief The sine of the angle, trunc(sin(2 pi a / 65536) * 65536) (the file's header).
 ///

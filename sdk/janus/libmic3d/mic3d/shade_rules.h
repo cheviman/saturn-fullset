@@ -5,9 +5,10 @@
  *                  LIGHT_FLAT_RULE_ONE_LEVEL and for RENDER_FLAGS_DEPTH_CUE after render_depth_cue_shift_set
  *                  (mic3d.h), and a program that works its faces out itself calls them on its own. They read no
  *                  state of libmic3d's and need nothing but gamemath's fix16 vectors and matrices.
- *    Version:      0.5.0
+ *    Version:      0.5.1
  *    Created:      08-12-2026
- *    Modified:     25-12-2026 (0.5.0: light_level_turned, light_level_turned_color's level alone, #508);
+ *    Modified:     29-12-2026 (0.5.1: compiles in C++, #1151);
+ *                  25-12-2026 (0.5.0: light_level_turned, light_level_turned_color's level alone, #508);
  *                  24-12-2026 (0.4.0: light_level_color moves its three channels at once, #1030);
  *                  21-12-2026 (0.3.1: the depth level in 32 bits, #928);
  *                  21-12-2026 (0.3.0: light_entry_color, a colour moved by an entry of three channels, which
@@ -224,7 +225,7 @@ light_level_one_color(const fix16_mat33_t *turn, const fix16_vec3_t *dir, const 
 
 	fix16_mat33_vec3_mul(turn, dir, &light);
 
-	return light_level_color(color, light_level_one(fix16_vec3_dot(&light, normal), back));
+	return light_level_color(color, light_level_one(fix16_raw_to(fix16_vec3_dot(&light, normal)), back));
 }
 
 /// The light level of light_level_turned_color, below, which states its rule.
@@ -248,7 +249,7 @@ light_level_turned(const fix16_vec3_t *turned, const fix16_vec3_t *dir, bool bac
 	const fix16_vec3_t toward = { (fix16_t)((uint32_t)0 - (uint32_t)dir->x),
 		(fix16_t)((uint32_t)0 - (uint32_t)dir->y), (fix16_t)((uint32_t)0 - (uint32_t)dir->z) };
 
-	return light_level_one(fix16_vec3_dot(&normal, &toward), true);
+	return light_level_one(fix16_raw_to(fix16_vec3_dot(&normal, &toward)), true);
 }
 
 /// A face's colour lit by one light, for a face whose normal is already turned into the light's axes as the front

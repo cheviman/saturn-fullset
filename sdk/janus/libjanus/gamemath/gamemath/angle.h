@@ -28,16 +28,26 @@
 /// @ingroup MATH
 /// @{
 
-#if !defined(__cplusplus)
+/* In C++ angle_t is a class of one int16_t. From -180 to under 180 degrees a constant is what C's cast gives (#1151).
+ * Past that it takes the turn's 16 bits, 270.0 being -90.0: C's cast to int16_t, out of its range there, gives 32767
+ * with GCC's constants, and C++ doesn't take it as a constant at all */
+
 /// @brief Converts a radian value to an angle_t.
 ///
 /// @param d The angle in radians.
+#if !defined(__cplusplus)
 #define RAD2ANGLE(d) ((angle_t)((65536.0 * (d)) / (2.0 * M_PI)))
+#else
+#define RAD2ANGLE(d) (angle_t(static_cast<int16_t>(static_cast<int32_t>((65536.0 * (d)) / (2.0 * M_PI)))))
+#endif /* !__cplusplus */
 
 /// @brief Converts a degree value to an angle_t.
 ///
 /// @param d The angle in degrees.
+#if !defined(__cplusplus)
 #define DEG2ANGLE(d) ((angle_t)((65536.0 * (d)) / 360.0))
+#else
+#define DEG2ANGLE(d) (angle_t(static_cast<int16_t>(static_cast<int32_t>((65536.0 * (d)) / 360.0))))
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)
@@ -94,7 +104,7 @@ struct angle_t {
     inline size_t to_string(char* buffer, int32_t decimals = 7) const;
 };
 
-static_assert(sizeof(angle_t) == 2);
+static_assert(sizeof(angle_t) == 2, "angle_t is passed to C as its int16_t");
 
 /// @brief An Euler angle triplet: pitch, yaw and roll, as the C++ version.
 struct euler_t {
@@ -219,11 +229,11 @@ inline angle_t angle_t::from_rad(fix16_t rad) {
 constexpr inline angle_t angle_t::from_rad_double(double rad) {
     constexpr double _2pi = 2.0 * M_PI;
 
-    return angle_t{fix16_t::from_double(fmod(rad + _2pi, _2pi) / _2pi).fractional()};
+    return angle_t{fix16_t::from_double(__gamemath_fmod(rad + _2pi, _2pi) / _2pi).fractional()};
 }
 
 constexpr inline angle_t angle_t::from_deg_double(double value) {
-    return angle_t{fix16_t::from_double(fmod(value + 360.0, 360.0) / 360.0).fractional()};
+    return angle_t{fix16_t::from_double(__gamemath_fmod(value + 360.0, 360.0) / 360.0).fractional()};
 }
 
 inline size_t angle_t::to_string(char* buffer, int32_t decimals) const { return fix16_t{(uint32_t)value}.to_string(buffer, decimals); }

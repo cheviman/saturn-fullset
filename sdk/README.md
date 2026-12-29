@@ -2290,6 +2290,20 @@ slot empty (#167). Options a program adds with
 `-O` is the one in effect; a program that sets none is built with libjanus's Release flags (`-O2`), or
 Debug's (`-Og`). A C++ program (`.cpp`, `.cxx`, `.cc` or `.C` sources) is linked with gcc, as
 libjanus's make files link it, and gets libstdc++ through `janus-main-c++.specs` (below).
+
+In C++ `fix16_t` and `angle_t` are classes of one `int32_t` and one `int16_t`, which the SH-2 passes to the C
+libraries as those integers, and the constants are written as in C (#1151): `FIX16(1.5)`,
+`FIX16_VEC3_INITIALIZER(0.0, 1.0, 0.0)`, `DEG2ANGLE(90.0)`, or `1.5_fp` and `90.0_deg`. A `fix16_t` of an integer's
+bits is `fix16_raw_from(bits)`, and its bits `fix16_raw_to(value)`. `DEG2ANGLE` of a half turn or more is the
+angle's 16 bits in C++ (`DEG2ANGLE(270.0)` is -90 degrees), and 32767 in C (#1159). A member left out of a designated
+initializer, or given out of order, is C++'s to refuse: `camera_t`'s are `target`, `up`, `position`.
+[`tests/headers_cxx`](tests/headers_cxx) compiles every public header alone in C++14 and C++17 in every build of
+the SDK, and [`tests/mic3d_cxx`](tests/mic3d_cxx) draws one scene from C and from C++, whose VDP1 VRAM its script
+compares:
+
+```
+py sdk/tests/mic3d_cxx.py build/sdk/tests/mic3d_cxx
+```
 `saturn_add_asset(<program> <file.png> FORMAT rgb555)`
 converts a PNG with satasset into a `<name>.h` the program includes, and converts it again whenever the
 PNG changes. `FORMAT pal4` and `FORMAT pal8` give a 16- or 256-colour bank instead: the pixels' indices
