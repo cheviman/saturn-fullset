@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.21.0
+ *    Version:      0.22.0
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -33,6 +33,8 @@
  *                  25-12-2026 (0.20.0: slDMACopy purges the whole cache and DMA_ScuMemCopy nothing, nor waits, #981)
  *                  25-12-2026 (0.21.0: slIntFunction's function may last past the V-blank-out, and slInitSystem clears
  *                              it, #1045; one INTBACK a slSynch interval, and the entries filled at it, #948)
+ *                  29-12-2026 (0.22.0: SynchCount steps at the V-blank-out, and every slSynch leaves its list waiting,
+ *                              #550)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -162,7 +164,8 @@ extern void _sgl_peripheral_frame(void) __weak;
 extern void _sgl_peripheral_status(const uint8_t *oregs) __weak;
 
 /* Whether this V-blank-in has the INTBACK: one for each slSynch interval, in the V-blank-in that sends its registers
- * (peripheral.md, "When they change"; system.md, slIntFunction), which is the one that finds SynchCount at 0 or below.
+ * (peripheral.md, "When they change"; system.md, slIntFunction), which is the one that finds SynchCount at 0 or below
+ * (it steps at the V-blank-out, so a frame's last V-blank-in finds it at 0).
  * Smpc_Peripheral gets what the INTBACK before it read. */
 static bool _sgl_intback_due(void);
 
@@ -281,7 +284,7 @@ _Static_assert(sizeof(_sgl_frame.count) == sizeof(int8_t), "SynchCount is an int
 static bool __aligned(16)
 _sgl_intback_due(void)
 {
-	/* Before the frame's own step, which counts down */
+	/* This field's V-blank-out, which steps the count, is still to come */
 	if (_sgl_frame.count > 0) {
 		return false;
 	}
@@ -293,7 +296,8 @@ _sgl_intback_due(void)
 	return true;
 }
 
-/* SynchCount at a V-blank-in (system.md, SynchCount): it goes down by one while above 0; at 0 it stays
+/* SynchCount at a V-blank-out (system.md, "When a frame's list goes to the VDP1", and records/synch_late.txt: it
+ * changes at a V-blank-out with no V-blank-in between, #550): it goes down by one while above 0; at 0 it stays
  * (VDP_FRAME_LATE_KEPT), or goes on below 0 as a signed byte where slInitSystem's third argument was positive and
  * SynchConst is above 1 (VDP_FRAME_LATE_MADE_UP in frames of SGL_LATE_FIELDS or more), or, in the one interlaced mode
  * measured (TV_704x480), goes back to 1 (VDP_FRAME_LATE_RELOAD to SGL_INTERLACE_RELOAD). //? What decides it beyond
@@ -343,11 +347,11 @@ _sgl_frame_close(void *work __unused)
 	MsScreenDist = _sgl_system.screen_dist;
 }
 
-/* At the V-blank-out after a slSynch that waited, after FBCR (system.md, "One frame", at 66767): the list slSynch
- * closed goes to VDP1 VRAM. A slSynch that returns at once leaves its list unsent (system.md, slSynch, "A slSynch
- * that returns at once", #510): the frame asks for this step only after a wait. list.c's ready flag is set and taken
- * at once: the frame says when. //? Measured with the next slSynch made before any V-blank; that a V-blank-out
- * between the two sends nothing is the spec's sentence. */
+/* At the V-blank-out that finds SynchCount at 0 or below, after FBCR (system.md, "One frame", at 66767, and "When a
+ * frame's list goes to the VDP1", #550): the list the last slSynch closed goes to VDP1 VRAM, whether that slSynch
+ * waited or returned at once. list.c's ready flag is set and taken at once: the frame says when. //? A V-blank-out
+ * that comes while the slave still makes the list's polygons isn't measured: our slSynch draws the models before the
+ * list waits, so none goes until it has. */
 static void
 _sgl_frame_list(void *work __unused)
 {
@@ -360,6 +364,10 @@ _sgl_frame_list(void *work __unused)
  *   (system.md, #257). TV_704x480 with 1 gave 2: the interlaced mode's two fields. //? 0, and the other interlaced
  *   modes, are not measured (#257): one, and two fields for every interlaced mode.
  * - the late rules above;
+ * - the count stepped at the V-blank-out, and every slSynch leaving its list waiting in place of the one that waited,
+ *   which goes at the V-blank-out that takes the count below 0 (system.md, "When a frame's list goes to the VDP1",
+ *   #550). //? Where the late rule keeps the count at 0 (SynchConst 1, and a negative third argument), the list goes
+ *   at the V-blank-out that finds it at 0: nothing below 0 is left there, and no slSynch returns at once;
  * - the registers by the DMA above, once each SynchConst V-blank-ins, slSynch or not: "once each SynchConst
  *   V-blank-ins" (system.md, #257), and in the program whose slSynch never returned "SGL's VDP2 transfer ... went on
  *   too" (slIntFunction). SaturnRingLib's "CD - Folders" turns the display on, prints and calls no slSynch: asked for
@@ -395,6 +403,8 @@ _sgl_frame_init(uint16_t tv, int8_t frames)
 	_sgl_frame.late_interlaced = VDP_FRAME_LATE_RELOAD;
 	_sgl_frame.late_fields = SGL_LATE_FIELDS;
 	_sgl_frame.reload = SGL_INTERLACE_RELOAD;
+	_sgl_frame.count_at = VDP_FRAME_COUNT_VBLANK_OUT;
+	_sgl_frame.list_each_wait = true;
 	_sgl_frame.regs = SGL_REGS;
 	_sgl_frame.regs_level = SGL_REGS_LEVEL;
 	_sgl_frame.regs_wait = SGL_REGS_WAIT;
@@ -690,13 +700,13 @@ void
 slSynch(void)
 {
 	/* Janus's frame end with SGL's choices (_sgl_frame_init), against system.md's SynchCount, checked there on 110
-	 * calls: with SynchCount at c (a signed byte) and SynchConst at k, c of 0 or more waits c + 1 V-blank-ins and
-	 * returns after the V-blank-out that follows the last, leaving k - 1; c below 0 returns at once, leaving c + k,
-	 * its list unsent. The copy of the registers goes to VDP2 at the last of them. Called inside the vertical
-	 * blank (after a V-blank-in, before its V-blank-out) with c at 0, in the runs where SynchCount stays at 0, it
-	 * returns at that V-blank-out with no V-blank-in (system.md, 9 runs). //? The same call where SynchCount goes below
-	 * 0 or back to 1, and which V-blank-in carries the copy against the slSynch, are not measured (#257): those wait a
-	 * V-blank-in. */
+	 * calls: with SynchCount at c (a signed byte) and SynchConst at k, c of 0 or more waits c + 1 V-blank-outs and
+	 * returns after the last, leaving k - 1; c below 0 returns at once, leaving c + k. Called in the active display
+	 * those are c + 1 V-blank-ins; called inside the vertical blank (after a V-blank-in, before its V-blank-out) with
+	 * c at 0 it returns at that V-blank-out with no V-blank-in (system.md, 9 runs where SynchCount stays at 0, and
+	 * records/synch_late.txt where it goes below 0, #550). Either way its list waits (_sgl_frame_init). The copy of
+	 * the registers goes to VDP2 at the last V-blank-in of the frame. //? The same call where SynchCount goes back to
+	 * 1, and which V-blank-in carries the copy against the slSynch, are not measured (#257). */
 	/* One step of SGL's generator for each slSynch (sprite.md, "The generator", #509; list.c's _sgl_random). //? Where
 	 * in the call isn't measured: nothing in it reads the state. */
 	lcg_step(&_sgl_random);

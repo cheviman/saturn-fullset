@@ -2,7 +2,7 @@
 # Description:  libsgl's VDP1 list test (#18, #271): a disc for each program sgl_list.py writes from
 #               spec/sgl/records/list_*.txt (SGL_LIST_CASES, a folder with a cases_<name>.c for each of them, and
 #               programs.cmake, which names them with their work area's sizes).
-# Version:      0.5.2
+# Version:      0.6.0
 # Created:      30-11-2026
 # Modified:     06-12-2026 (0.2.0: polygon.c comes in libsgl.a, #386)
 #               07-12-2026 (0.3.0: the late frame's disc and its two controls, #510)
@@ -10,6 +10,7 @@
 #               08-12-2026 (0.5.0: the clearing command's controls break the options list.c passes, #579)
 #               09-12-2026 (0.5.1: the late controls over slSynch's call of Janus's vdp_frame_wait, #582)
 #               25-12-2026 (0.5.2: the cases built for size, #1044)
+#               29-12-2026 (0.6.0: sgl_list_late_sent leaves the count to the V-blank-in step from there, #550)
 # Author:       Sebastian Toyos
 
 cmake_minimum_required(VERSION 3.21)
@@ -50,9 +51,9 @@ endforeach()
 
 # The late frame (#510, late.c): spec/sgl/system.md's run of "A slSynch that returns at once", with the work area at
 # the usual sizes. Its two controls link a copy of system.c changed where slSynch returns at once, made at configure
-# time as sgl_events' controls are (a system.c without the text stops the configure): sgl_list_late_sent sends the
-# list there, for the next V-blank-out (the 01-12 review's reading of libsgl: a list waiting for a V-blank replaced
-# by the next one's), and sgl_list_late_now sends it and copies it to VDP1 VRAM at once. Both must fail.
+# time as sgl_events' controls are (a system.c without the text stops the configure): sgl_list_late_sent leaves
+# SynchCount to the V-blank-in from there, so that a list goes at the next V-blank-out whatever SynchCount holds,
+# and sgl_list_late_now sends the list and copies it to VDP1 VRAM at once. Both must fail.
 set(_late_work WORK_MAX_POLYGONS=1700 WORK_MAX_VERTICES=2500 WORK_SORT_LIST_SIZE=20472 WORK_SPRITE_BUF_SIZE=122832)
 set(_system_source "${_libsgl}/system.c")
 set(_system_at_once "\t(void)vdp_frame_wait(&_sgl_frame);\n")
@@ -63,7 +64,7 @@ if(_at EQUAL -1)
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_system_source}")
 set(_late_sent
-	"\tif (!vdp_frame_wait(&_sgl_frame)) {\n\t\t_sgl_frame.list_due = true; /* sgl_list_late_sent */\n\t}\n")
+	"\tif (!vdp_frame_wait(&_sgl_frame)) {\n\t\t_sgl_frame.count_at = VDP_FRAME_COUNT_VBLANK_IN; /* sgl_list_late_sent */\n\t}\n")
 set(_late_now
 	"\tif (!vdp_frame_wait(&_sgl_frame)) {\n\t\t_sgl_list_send(); _sgl_list_upload(); /* sgl_list_late_now */\n\t}\n")
 saturn_add_disc(sgl_list_late

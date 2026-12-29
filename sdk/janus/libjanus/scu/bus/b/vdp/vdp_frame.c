@@ -2,7 +2,7 @@
  *    Name:         vdp_frame.c
  *    Description:  A frame's pacing and its V-blank hand-over (#582): the count, the wait for the frame's end, and
  *                  the V-blank-in and V-blank-out steps, each an option (vdp_frame.h)
- *    Version:      0.8.0
+ *    Version:      0.9.0
  *    Created:      09-12-2026
  *    Modified:     14-12-2026 (0.2.0: vdp_frame_out_set, #486)
  *                  15-12-2026 (0.3.0: the rotation tables in the registers' SCU DMA, #804)
@@ -11,6 +11,8 @@
  *                  24-12-2026 (0.6.0: regs_each, the registers of a program that ends no frame, #933)
  *                  25-12-2026 (0.7.0: the rotation tables only with a rotation screen on, #1041)
  *                  25-12-2026 (0.8.0: after_pass, and the callback's IST written at the handler's mask, #1045)
+ *                  29-12-2026 (0.9.0: the count stepped at the V-blank-out, and a list left waiting by every wait,
+ *                              both options, #550)
  *    Author:       Sebastian Toyos
  *
  *    What each step does and why it is where it is: vdp_frame.h. The steps run from Janus's V-blank handlers
@@ -61,6 +63,7 @@
 static void _frame_vblank_in(void *work);
 static void _frame_vblank_in_after(void *work);
 static void _frame_vblank_out(void *work);
+static bool _frame_wait_out(vdp_frame_t *frame, uint8_t fields);
 
 /* The transfer's two tables: with the registers, and the rotation tables alone, whose base is on the boundary of 24
  * bytes' power of two, 32. Filled when the program gives other tables, not at each V-blank-in (#1001): nothing in them
@@ -84,6 +87,8 @@ vdp_frame_init(vdp_frame_t *frame, uint8_t fields)
         .late_interlaced = VDP_FRAME_LATE_RELOAD,
         .late_fields     = VDP_FRAME_LATE_FIELDS,
         .reload          = (int8_t)(fields - 1),
+        .count_at        = VDP_FRAME_COUNT_VBLANK_IN,
+        .list_each_wait  = false,
         .regs            = VDP_FRAME_REGS_DMA,
         .regs_level      = VDP_FRAME_REGS_LEVEL,
         .regs_wait       = true,
@@ -191,13 +196,55 @@ _frame_count_step(vdp_frame_t *frame)
     }
 }
 
+/* The wait with the count stepped at the V-blank-out. The count is read, the list asked for and the target taken with
+ * the interrupts masked, so that no V-blank-out steps the count between them. */
+static bool
+_frame_wait_out(vdp_frame_t *frame, uint8_t fields)
+{
+    const uint8_t mask = cpu_intc_mask_get();
+
+    cpu_intc_mask_set(VDP_FRAME_MASK_ALL);
+
+    const int8_t count = frame->count;
+
+    if ((count >= 0) || frame->list_each_wait) {
+        frame->list_due = true;
+    }
+
+    if (count < 0) {
+        frame->count = (int8_t)(count + fields);
+
+        cpu_intc_mask_set(mask);
+
+        return false;
+    }
+
+    const uint32_t target = frame->vblank_outs + (uint32_t)count + 1;
+
+    cpu_intc_mask_set(mask);
+
+    while ((int32_t)(frame->vblank_outs - target) < 0) {
+    }
+
+    frame->count = (int8_t)(fields - 1);
+
+    return true;
+}
+
 bool
 vdp_frame_wait(vdp_frame_t *frame)
 {
     assert(frame != NULL);
 
+    const bool counted_out = (frame->count_at == VDP_FRAME_COUNT_VBLANK_OUT);
     const int8_t count = frame->count;
     const uint8_t fields = frame->fields;
+
+    /* The list that waits is withdrawn before the close writes over what it is sent from: the one the close leaves
+     * takes its place. */
+    if (frame->list_each_wait) {
+        frame->list_due = false;
+    }
 
     if (frame->close != NULL) {
         frame->close(frame->close_work);
@@ -207,6 +254,14 @@ vdp_frame_wait(vdp_frame_t *frame)
     __asm__ volatile ("" : : : "memory");
 
     frame->regs_due = true;
+
+    if (counted_out) {
+        return _frame_wait_out(frame, fields);
+    }
+
+    if (frame->list_each_wait) {
+        frame->list_due = true;
+    }
 
     if (count < 0) {
         frame->count = (int8_t)(count + fields);
@@ -440,7 +495,9 @@ _frame_vblank_in(void *work)
         frame->regs_due = false;
     }
 
-    _frame_count_step(frame);
+    if (frame->count_at == VDP_FRAME_COUNT_VBLANK_IN) {
+        _frame_count_step(frame);
+    }
 
     frame->vblank_in_outs = frame->vblank_outs;
     frame->vblank_ins++;
@@ -491,12 +548,19 @@ _frame_vblank_out(void *work)
         MEMORY_WRITE(16, VDP1(FBCR), frame->fbcr);
     }
 
-    if (frame->list_due) {
+    const bool counted_out = (frame->count_at == VDP_FRAME_COUNT_VBLANK_OUT);
+
+    /* With the count stepped here the list goes when it runs out: at 0 or below before this V-blank-out's step */
+    if (frame->list_due && (!counted_out || (frame->count <= 0))) {
         if (frame->list != NULL) {
             frame->list(frame->list_work);
         }
 
         frame->list_due = false;
+    }
+
+    if (counted_out) {
+        _frame_count_step(frame);
     }
 
     if (frame->out != NULL) {
