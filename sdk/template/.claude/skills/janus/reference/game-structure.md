@@ -4,9 +4,9 @@
 	              a small first program, a screen at once, loading screens that move, long reads in reading order,
 	              data ready to use, loads per mode and level, memory without a cartridge, the numbers to measure
 	              (#910); and the game's own structure written first, in its STRUCTURE.md (#921)
-	Version:      0.2.7
+	Version:      0.2.8
 	Created:      21-12-2026
-	Modified:     28-12-2026 (0.2.7: a port has the cartridge first, then does without it); 27-12-2026 (0.2.6: what is wrong is told to the player, #1095); 26-12-2026 (0.2.5: the SAROO's 8 MB,
+	Modified:     29-12-2026 (0.2.8: the loading screen's fade, #1187); 28-12-2026 (0.2.7: a port has the cartridge first, then does without it); 27-12-2026 (0.2.6: what is wrong is told to the player, #1095); 26-12-2026 (0.2.5: the SAROO's 8 MB,
 	              #1062); 24-12-2026 (0.2.4: a budget for each zone the build checks, #692)
 	Author:       Sebastian Toyos
 -->
@@ -117,8 +117,9 @@ Any wait over about a second shows a screen that keeps moving. Two ways, both me
   through the VDP2's registers. The rules of a handler hold there: no `fix16_div` or other DIVU work
   ([traps.md](traps.md)), no CD block call. **It is ready made** (#914): liblayer2d's `loading.h`
   (`loading_start(pieces, count)`, the load, `loading_stop()`) and libgame2d's `startLoading` and `stopLoading` over
-  it. A piece is a plane that scrolls, a palette that turns, a screen or the sprites blinking, or words of VRAM; it
-  takes no callback of the game's and gives the screen back as it was. Its header says what the game leaves alone
+  it. A piece is a plane that scrolls, a palette that turns, a screen or the sprites blinking, words of VRAM, or a
+  colour offset that fades (#1187); it takes no callback of the game's and gives the screen back as it was, a fade's
+  offset where it ended. Its header says what the game leaves alone
   meanwhile, and that the VDP1's picture stays still. Native: another picture in every field of a 600 KB `fs_load()`.
   On the console `//?` #915.
 - **Reads in the frame's idle, while the game keeps drawing** (`cd-block/read.h`, #682, #715). `cd_read_start()`
