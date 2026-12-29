@@ -74,8 +74,7 @@
  * with lines and columns (sdk/tests/page_planes prints them). Each call is register writes and address sums:
  * - page_plane_copy_get(): under 10.
  * - page_plane_lines_get(): 155 (the line table's register, after asking whether a vdp2_sync is pending).
- * - page_plane_lines_fields_get(): not measured (sdk/tests/page_planes prints it, with the cycles of writing a frame's
- *   tables of one field and of two).
+ * - page_plane_lines_fields_get(): 175. Writing a frame's tables in that test: 3620 with one field, 6380 with two.
  * - page_plane_columns_get(): 140 (110 with one screen).
  * - page_plane_columns_off(): under 10.
  * - page_plane_map_set(): 920 (vdp2_scrn_map_plane_set for each of the four planes).

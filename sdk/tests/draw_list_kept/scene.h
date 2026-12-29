@@ -61,7 +61,8 @@
 
 // Where the program leaves its words, in VDP1 VRAM's last bytes (the lookup table region's end, which the program
 // doesn't use): the magic, the run's VDP1 VRAM address / 8 of each place, the tables the run holds, the calls
-// refused, and the FRT ticks (CPU clock / 32: at / 8 the list one by one goes past the 16 bits) of the frame's list and of writing the run again.
+// refused, and the FRT ticks (CPU clock / 32: at / 8 the list one by one goes past the 16 bits) of the frame's list and
+// of writing the run again.
 #define SCENE_RESULT_VRAM	0x7FFE0
 #define SCENE_RESULT_MAGIC	0x4B50
 
