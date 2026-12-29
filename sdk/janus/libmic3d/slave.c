@@ -3,9 +3,10 @@
  *    Description:  libmic3d on both SH-2 (#115): render_cpus_set, the slave's half of a mesh's points and then its
  *                  last faces (#871), posted and waited for as a job of Janus's job system (cpu/job.h, #49), and
  *                  the slave's time for its part of a frame.
- *    Version:      0.4.1
+ *    Version:      0.4.2
  *    Created:      27-11-2026
- *    Modified:     29-12-2026 (0.4.1: its calls stop while a list is posted, #1140);
+ *    Modified:     29-12-2026 (0.4.2: each copy sets its own DIVU handler on the slave, #1168);
+ *                  29-12-2026 (0.4.1: its calls stop while a list is posted, #1140);
  *                  28-12-2026 (0.4.0: what batch.c's job takes from the split's, #1125);
  *                  24-12-2026 (0.3.2: records for faces in pieces, #1014);
  *                  24-12-2026 (0.3.1: the wait for the slave's points is counted as wait, #1003);
@@ -27,10 +28,6 @@
 // render_slave_perf_get gives; render_end swaps them. Every access to a cpu_perf_t goes through the cache-through
 // partition (cpu/perf.h), so the master reads and clears what the slave counted.
 #define SLAVE_PERF_COUNTERS	2
-
-// DVCR's OVFIE (10.2.6, p.289): cpu_divu_ovfi_set turns this CPU's DIVU overflow interrupt on with its handler, and
-// the slave's start (cpu_dual's _slave_init, __cpu_divu_init) leaves it off.
-#define DIVU_DVCR_OVFIE		0x02
 
 // A shared longword's cache-through address (A31-A29 = 001, SH7604 hardware manual 8.3, table 8.2, p.216).
 #define THROUGH(p)		((volatile uint32_t *)(CPU_CACHE_THROUGH | (uintptr_t)(p)))
@@ -231,18 +228,18 @@ _slave_mesh(void *arg)
 void
 __slave_job_start(void)
 {
-	// The slave's counter and its DIVU overflow handler, set again whenever cpu_dual has started the slave again
-	// (after a clock change, #238), which a flag in work RAM, retained, wouldn't see: each interrupt is off then.
-	// Each is asked about by itself: the job system starts the FRT's counting too when its own counters are on
-	// (cpu/job.h), and a cpu_perf interval of the program's on the slave keeps its wraps (#415).
-	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
-
+	// The slave's counter is set again whenever cpu_dual has started the slave again (after a clock change, #238),
+	// which a flag in work RAM, retained, wouldn't see: its interrupt is off then. The job system starts the FRT's
+	// counting too when its own counters are on (cpu/job.h), and a cpu_perf interval of the program's on the slave
+	// keeps its wraps (#415), so it is asked about first.
 	if (!cpu_perf_counting()) {
 		cpu_perf_init();
 	}
-	if ((cpu_ioregs->dvcr & DIVU_DVCR_OVFIE) == 0) {
-		cpu_divu_ovfi_set(_slave_divu_ovfi_handler);
-	}
+
+	// Set at every job (#1168): a program can hold two copies of libmic3d (#1155), and the slave has one handler, so
+	// one that is on may be the other copy's, whose flag this one never reads, or lie in a region another overlay
+	// has been loaded over. No division is running here: a job's start is between the slave's jobs.
+	cpu_divu_ovfi_set(_slave_divu_ovfi_handler);
 }
 
 cpu_perf_t *

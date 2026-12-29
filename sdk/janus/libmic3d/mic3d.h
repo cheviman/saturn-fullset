@@ -207,6 +207,10 @@ extern fix16_mat43_t *camera_matrix_get(void);
  * table is full, drawing it first does the program's jobs, some of them on
  * the master (cpu_jobs_wait)
  *
+ * Each of libmic3d's jobs sets the slave's DIVU overflow handler to its own (#1168), over one the program set there
+ * or another copy of libmic3d's (an overlay's, #1155). The interrupt is taken only where the program raised the
+ * DIVU's level on that CPU (cpu_divu_interrupt_priority_set): Janus sets none, and a reset leaves it at 0
+ *
  * @param cpus The CPU split mode to use for mesh rendering.
  *
  * ### Example
