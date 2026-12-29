@@ -41,6 +41,11 @@ extern void vdp2_sync(void);
 /// @details Spins on SYNC_FLAG_VDP2_SYNC with every interrupt level unmasked (mask 0), then puts the
 /// mask back.
 ///
+/// Its return means the commit was taken, not always that the screen has its registers. With draw_list.h's frames'
+/// region in the automatic interval (#1182), a vdp2_sync() made with draw_list_show() is taken at one V blank, where
+/// this returns, and its registers are sent at the next one: what the commit before named is read for that field, so
+/// VRAM that alternates with each commit needs three places there (page_plane.h, rotation_plane.h, fade.h; #1189).
+///
 /// ### Example
 /// @code{.c}
 /// vdp2_sync_wait();

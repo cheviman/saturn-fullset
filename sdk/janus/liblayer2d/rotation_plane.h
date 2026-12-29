@@ -7,9 +7,10 @@
  *                  gives; a floor in perspective, a coefficient a line from a camera height and a horizon; or a
  *                  floor and a ceiling as a camera's matrix and position see them (#1108). What a screen can't take
  *                  stops with an assert naming it.
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-11-2026
- *    Modified:     28-12-2026 (0.3.0: rotation_camera_set, planes of 2 and 4 pages, tables put for the next
+ *    Modified:     29-12-2026 (0.4.0: tables_thrice, for registers that go with a list, #1189);
+ *                  28-12-2026 (0.3.0: rotation_camera_set, planes of 2 and 4 pages, tables put for the next
  *                  vdp2_sync, #1108);
  *                  22-12-2026 (0.2.3: rotation_over_set, #857);
  *                  18-12-2026 (0.2.2: an example for every function, #44);
@@ -82,6 +83,8 @@
  *    VDP1's picture: rotation_layer_config_t's tables_twice gives two sets, the writes go to the one the VDP2
  *    isn't reading, and rotation_tables_put puts its address in the register shadow (RPTA, p. 158) for the next
  *    vdp2_sync, which with vdp1_sync_change_set(VDP1_SYNC_CHANGE_COMMIT) is the V blank that shows the VDP1's frame.
+ *    With draw_list.h's frames' region in the automatic interval (#1182) the registers go one V blank after the one
+ *    vdp2_sync_wait() returns at, and the set before is read for that field: tables_thrice gives three sets (#1189).
  *
  *    Where the layer puts things, so a program (and sdk/tests/rotation/rotation_rules.py, which works it out apart)
  *    can tell:
@@ -98,7 +101,8 @@
  *      multiple of 1000H there, A's before it, the parameter tables 100H before A's (ROTATION_TABLES_END_BYTES
  *      from that multiple), so another layer can fill the bank from its start (#720). With config->tables_twice the
  *      parameter tables are both sets' (the second's 100H after the first's), then the coefficient tables, the
- *      first set's A and B and the second's (ROTATION_TABLES_TWICE_END_BYTES at the bank's end).
+ *      first set's A and B and the second's (ROTATION_TABLES_TWICE_END_BYTES at the bank's end). With
+ *      config->tables_thrice, the same with three sets (ROTATION_TABLES_THRICE_END_BYTES).
  *    - A map is map_width x map_height tiles (PLANE_PAGE_CELLS 8x8 tiles or PLANE_PAGE_TILES_BIG 16x16 ones a
  *      page, a page 512 x 512 dots). A plane is 1, 2 (2 across) or 4 pages (2 x 2), the image's plane_pages (PLSZ
  *      RxPLSZ, p. 80; pages in Figure 4.13's order, p. 79). Each side of the map is one, two or four planes, or
@@ -160,6 +164,8 @@ __BEGIN_DECLS
 #define ROTATION_TABLES_END_BYTES	(3 * ROTATION_COEF_BYTES)
 /// The same with config->tables_twice, two sets (#1108).
 #define ROTATION_TABLES_TWICE_END_BYTES	(5 * ROTATION_COEF_BYTES)
+/// The same with config->tables_thrice, three sets (#1189).
+#define ROTATION_TABLES_THRICE_END_BYTES	(7 * ROTATION_COEF_BYTES)
 /// The planes a rotation screen's display area has: A to P, 4 x 4 (map registers MPABRA to MPOPRB, p. 89).
 #define ROTATION_PLANES_SIDE	4
 /// A 2-word coefficient (Figure 6.7, p. 165): the MSB, the 7-bit line colour screen data in bits 30-24.
@@ -319,6 +325,10 @@ typedef struct rotation_layer_config {
 	/// reading, and rotation_tables_put shows it with the next vdp2_sync. Without it they write the one set, at
 	/// once, as before.
 	bool tables_twice;
+	/// Three sets instead (#1189), whatever tables_twice says: for a program whose registers go one V blank after the
+	/// one vdp2_sync_wait() returns at (draw_list.h's frames' region in the automatic interval, #1182), where the set
+	/// put before the last is read for that field.
+	bool tables_thrice;
 } rotation_layer_config_t;
 
 /// RBG0's pattern names in VRAM-A0, its characters in VRAM-A1, the tables in VRAM-B0; colour RAM from entry 0, all
@@ -364,10 +374,12 @@ typedef struct rotation_layer {
 	uint16_t width;
 	/** The display area's height in dots. */
 	uint16_t height;
-	/// The set of tables the writes go to, 0 or 1; always 0 without config's tables_twice (#1108).
+	/// The set of tables the writes go to, 0 to sets - 1; always 0 with one set (#1108).
 	uint8_t back_set;
-	/// config's tables_twice (#1108).
+	/// True with more sets than one: config's tables_twice or tables_thrice (#1108, #1189).
 	bool tables_twice;
+	/// The sets of tables: 1, 2 or 3.
+	uint8_t sets;
 } rotation_layer_t;
 
 /// A turned and scaled view (the formula above).
@@ -555,14 +567,15 @@ extern void rotation_floor_set(rotation_layer_t *layer, rotation_param_t param, 
 extern void rotation_camera_set(rotation_layer_t *layer, rotation_param_t param, const rotation_camera_t *camera,
     const rotation_surface_t *surface);
 
-/// With config's tables_twice (#1108): shows the set of tables written since the last put with the next vdp2_sync
-/// (RPTA in the register shadow, p. 158) and takes the other one for the writes after. Call it once a frame, after
+/// With config's tables_twice or tables_thrice (#1108, #1189): shows the set of tables written since the last put with the next vdp2_sync
+/// (RPTA in the register shadow, p. 158) and takes the next one for the writes after. Call it once a frame, after
 /// the frame's writes and before vdp2_sync, and write again only once that sync is committed (vdp2_sync_wait, or
 /// vdp1_sync_wait with VDP1_SYNC_CHANGE_COMMIT): until then the set being read is the one now being written. Write
-/// both parameters' tables of a frame before the put: a set keeps what was last written into it, two frames ago.
+/// both parameters' tables of a frame before the put: a set keeps what was last written into it, as many frames ago as
+/// there are sets. With the registers going with draw_list_show() (the file's top), use tables_thrice.
 /// Before the first put the VDP2 reads the first set, all zero.
 ///
-/// @param layer The layer to put the tables of; its config had tables_twice.
+/// @param layer The layer to put the tables of; its config had tables_twice or tables_thrice.
 ///
 /// ### Example
 /// @code{.c}
