@@ -828,6 +828,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_frames/draw_list_frames.py build/sdk/tests/draw_list_frames --control
    ```
 
+   In the automatic interval, where `draw_list_show` returns at once, [`tests/draw_list_auto`](tests/draw_list_auto): a
+   list and a VDP2 register a field, with some 80 % of it in the CPU and in the VDP1: every picture must have the
+   sprites and the back screen of one list, and the lists must take a field each. The control writes table 0's CMDLINK
+   itself in the V blank that sends the register, and must show them out of step:
+
+   ```
+   py sdk/tests/draw_list_auto/draw_list_auto.py build/sdk/tests/draw_list_auto
+   py sdk/tests/draw_list_auto/draw_list_auto.py build/sdk/tests/draw_list_auto --control
+   ```
+
    Called runs that share the list's region (#1183), [`tests/draw_list_region`](tests/draw_list_region): frames of 200
    and 1,300 tables by turns in a region of 1,600, then of 1,300 each, against a disc that writes them at table 0 and one
    with the run in two fixed places: every picture must be one whole list, the lists must take the fields they take with

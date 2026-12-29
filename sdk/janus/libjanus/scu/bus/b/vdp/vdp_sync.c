@@ -170,6 +170,8 @@ static bool _vdp1_sprite_end_claimed;
  * program may make the next frame's in the shadow while the commit waits */
 static vdp2_ioregs_t _vdp2_held_regs __aligned(16);
 static volatile bool _vdp2_held_valid;
+/* #1182. The held registers are a list's of draw_list_show(), for the next V blank */
+static bool _vdp2_late;
 /* #1147. Whether the last V-blank-in's handler applied a commit: vdp2_sync_committed() */
 static volatile bool _vdp2_committed;
 
@@ -2411,6 +2413,10 @@ extern void __cd_read_vblank_in(uint16_t vblank_in_frc) __weak;
 // is taken for it.
 extern void __loading_vblank_in(void) __weak;
 
+/* #1182. liblayer2d's draw_list_show() in the automatic interval: writes table 0's CMDLINK here, and true when it did.
+ * A program that doesn't link draw_list has no such call */
+extern bool __draw_list_vblank_in(void) __weak;
+
 /* The two callbacks of a V blank that finds a list ended (#906, below in the handler). Apart from it, as every step a
  * V blank may not have (#1001): the handler runs with a cold cache and pays 8 to 16 cycles a line it fetches on the
  * native, those of code it jumps over among them, and the program's work after it waits for that. The second goes by
@@ -2486,13 +2492,32 @@ _vblank_in_handler(void)
      * work calls, is committed in this V blank. The copy taken above was
      * written back over them: the request was lost, and so was any other
      * flag the callbacks changed. */
+    /* #1182. Before the look at the commit, with nothing of the program's between the two: a draw_list_show() and a
+     * vdp2_sync() made together with interrupts masked are both taken by one V blank.
+     *
+     * The registers asked for then wait for the next one. The CMDLINK written here is read by the drawing that starts at
+     * this blank's end (ST-013-R3 §4.2, p. 38), which the change that follows displays, two fields from here; registers
+     * sent in this blank show in the next field, a field before the list's sprites (tests/draw_list_auto). They are
+     * held as they are in this blank (_vdp2_hold, unused by the automatic interval otherwise). VRAM and color RAM
+     * queued go in this blank */
+    const bool linked = ((__draw_list_vblank_in != NULL) && __draw_list_vblank_in());
+    const bool late = _vdp2_late;
+
+    if (late) {
+        _vdp2_late = false;
+        _vdp2_sync_commit();
+        _vdp2_sync_commit_wait();
+    }
+
     /* #1147. Decided once: what stays asked for below is what wasn't sent here */
     const bool commit_asked = ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
     const bool commit_waits = (commit_asked && _vdp2_commit_waits());
 
-    _vdp2_committed = (commit_asked && !commit_waits);
+    const bool commit_now = (commit_asked && !commit_waits && !linked);
 
-    if (_vdp2_committed) {
+    _vdp2_committed = (commit_now || late);
+
+    if (commit_now) {
         _vdp2_sync_commit();
     }
 
@@ -2501,6 +2526,11 @@ _vblank_in_handler(void)
     }
 
     _vdp2_sync_commit_wait();
+
+    if (linked && commit_asked && !commit_waits) {
+        _vdp2_hold();
+        _vdp2_late = true;
+    }
 
     /* #1147. One that waits stays asked for */
     if (!commit_waits) {

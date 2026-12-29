@@ -45,7 +45,7 @@ using it (its limits, its cost, which chip it touches, and what it asserts on).
 - `draw_list_run_part_add(run, part, depth)` — takes a part's place in the sort, in the window open now.
 - `draw_list_run_part_append(run, part, cmdts, count)` / `draw_list_run_cut_put(run, cmdts, count, cut)` — sends part by part, in their order; one array cut in parts 0 and 1 (`bones_model_build`'s `behind`).
 - `draw_list_frames_set(vram, tables)` — the list in two places: each goes to the region, beside the one the VDP1 has; 0 tables: table 0 again.
-- `draw_list_show()` — after `draw_list_submit()`: waits for the list shown to be on screen and makes this one the drawn one (one word of table 0); replaces `vdp1_sync`/`vdp1_sync_wait`.
+- `draw_list_show()` — after `draw_list_submit()`: waits for the list shown to be on screen and makes this one the drawn one (one word of table 0); replaces `vdp1_sync`/`vdp1_sync_wait`. Automatic interval: returns at once; call it then `vdp2_sync()` with interrupts masked, region of three frames.
 - `draw_list_run_region_init(run, parts)` / `draw_list_run_room_take(run, count)` — a called run that shares the frames' region: each list takes its tables there before the sends and `draw_list_run_place_get()`.
 - `draw_list_count_get()` — tables in the list now, preamble included.
 - `draw_list_refused_get()` — refused calls since `draw_list_begin`; far-limit refusals not counted.

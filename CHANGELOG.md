@@ -32,7 +32,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 - **liblayer2d: the frame's list made while the one before is drawn** (#1182): with a region of VDP1 VRAM of the
   program's (`draw_list_frames_set()`), `draw_list_submit()` sends the list beside the one the VDP1 has and waits for
   nothing, and `draw_list_show()` makes it the drawn one by writing one word, in the variable, fixed and automatic
-  intervals. On the emulator, a list that takes the VDP1 most of a field, with half a field of the CPU's work, is shown
+  intervals. In the automatic one `draw_list_show()` returns at once: the next V-blank-in writes the word, and a
+  `vdp2_sync()` made with it, under an interrupt mask, has its registers sent one V blank later, with the list's
+  sprites; a region of three frames then never waits. On the emulator, a list that takes the VDP1 most of a field, with half a field of the CPU's work, is shown
   60 times a second and 30 at table 0. A program that doesn't ask for it sends what it sent.
 - **liblayer2d: called runs that share the frames' region, each frame with what it takes** (#1183): a run made with
   `draw_list_run_region_init()` takes each frame the tables it is going to have (`draw_list_run_room_take()`), from the

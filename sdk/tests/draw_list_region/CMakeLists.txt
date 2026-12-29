@@ -10,7 +10,7 @@
 # Author:       Sebastian Toyos
 
 set(_region_source "${CMAKE_CURRENT_SOURCE_DIR}/../../janus/liblayer2d/draw_list.c")
-set(_region_line "_frames.top ? (_frames.first + _frames.size - _frames.used - count) :")
+set(_region_line "_frames.top ? (_frames.first + _frames.size - used - count) :")
 file(READ "${_region_source}" _region)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_region_source}")
 string(FIND "${_region}" "${_region_line}" _at)
@@ -18,7 +18,14 @@ if(_at EQUAL -1)
 	message(FATAL_ERROR "draw_list_region_control: ${_region_source} has no '${_region_line}' to change")
 endif()
 # The top end taken as the bottom one: the two frames of the region lie on each other.
-string(REPLACE "${_region_line}" "_frames.top ? (_frames.first + _frames.used) :" _region "${_region}")
+string(REPLACE "${_region_line}" "_frames.top ? (_frames.first + used) :" _region "${_region}")
+# And a place that isn't free taken all the same.
+set(_region_free "if (_frames_free(at, count)) {")
+string(FIND "${_region}" "${_region_free}" _at)
+if(_at EQUAL -1)
+	message(FATAL_ERROR "draw_list_region_control: ${_region_source} has no '${_region_free}' to change")
+endif()
+string(REPLACE "${_region_free}" "if (at != 0) {" _region "${_region}")
 # file(CONFIGURE) and not file(WRITE), which ends the lines with CR LF on Windows (tests/file).
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/draw_list_region_control.c" CONTENT "${_region}" @ONLY NEWLINE_STYLE UNIX)
 

@@ -124,7 +124,9 @@ frames(void)
 }
 ```
 
-What the list shown reads is not to be written over until the next `draw_list_show`: a called run takes two places, a
+In the automatic interval (`vdp1_sync_interval_set(0)`) `draw_list_show` returns at once. Call it and `vdp2_sync`
+together with interrupts masked, the show first, so that the frame's scrolls show with its sprites, and give the region
+room for three frames. What the list shown reads is not to be written over until the next `draw_list_show`: a called run takes two places, a
 kept run that is written again too, and so do textures and Gouraud tables that change.
 
 Two places for a called run hold twice the longest it can be. A run made with `draw_list_run_region_init` shares the
