@@ -13,6 +13,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **A library that goes in the overlay that uses it** (`saturn_add_overlay(... LIBRARIES mic3d)`, #1155): the members of the
+  library that the overlay needs are linked in it, with their `.data` and `.bss`, and stay out of the resident program. Its
+  copy is its own: the program and other overlays may have the same library and share no state with it. What the program
+  undoes before loading another overlay over a library, `<mm/overlay.h>` and `sdk/README.md` say.
 - **liblayer2d: the draw list in the program's memory** (`draw_list_memory_init()`, `draw_list_memory_split_init()`,
   `layer2d/draw_list.h`, #1152): the list in a `static` array of `DRAW_LIST_MEMORY_SIZE(tables)` bytes, which the link counts,
   with no `malloc()` linked for it. The sort's 6 bytes a table may be in low work RAM.

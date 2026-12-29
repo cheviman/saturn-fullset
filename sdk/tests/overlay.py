@@ -7,10 +7,11 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               file damaged in its own way must have each load refused with the loader's own error. And the same program
               loading them in the background while it counts its frames (#908), and a program and its overlays in C++,
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
-              leave the others' overlays as they were (#1119).
-Version:      0.5.0
+              leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
+              (#1155).
+Version:      0.6.0
 Created:      21-12-2026
-Modified:     28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -57,6 +58,11 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   four in one region: the checks that need two in must fail, each of them.
 - overlay_cross_regions (#1119): an overlay calling one of another region links; overlay_cross_within, one calling
   another of its own in a program with two, must not.
+- overlay_lib (#1155): LIBA and LIBB with LIBRARIES mic3d, and the program with mic3d too. nm must find libmic3d's
+  functions once out of the region and once in each overlay, and none of what nothing uses; the .map must have them in
+  each overlay's section; on the native each copy must hold its own texture table and the resident code's must stay.
+  The control is overlay_lib_shared, the overlays with no LIBRARIES: the checks of copies must fail. And the resident
+  program of overlay_lib_alone (mic3d in the overlays alone) must end below overlay_lib_program's (in the program alone).
 
     py sdk/tests/overlay.py <repository's build of the sdk> [--keep <folder>] [--emulator native|PATH]
         [--config INI] [--bios us|eur|jp|PATH] [--bios-dir DIR]
@@ -137,6 +143,17 @@ REGIONS_LOADS = ONE_REGION_LOADS + [("NEAR", 0), ("GAMMA", 0)]
 # What must fail with the four in one region: all that needs an overlay of each half in.
 ONE_REGION_FAILS = ("both_in", "alpha_1", "low_kept", "high_kept", "unload_one", "low_behind_high", "high_behind_low",
 	"both_background", "not_dropped")
+# overlay_lib's (#1155): the resident code's table set, then each overlay's three checks, LIBA's twice.
+LIB_CHECKS = ("resident_set", "a_own", "a_copy", "a_kept", "b_own", "b_copy", "b_kept", "b_layer2d", "again_own",
+	"again_copy", "again_kept")
+LIB_LOADS = [("LIBA", 0), ("LIBB", 0), ("LIBA", 0)]
+# What must fail with the overlays calling the program's one copy.
+LIB_SHARED_FAILS = ("a_copy", "a_kept", "b_copy", "b_kept", "again_copy", "again_kept")
+# libmic3d's functions the overlays call, and names of members of it that nothing in them uses.
+LIB_USED = ("_mic3d_init", "_tlist_set", "_render_mesh_xform", "_render_end")
+LIB_UNUSED = ("_model_draw", "_model_points_place", "_texture_set_")
+# What the resident program must be smaller by with libmic3d in the overlays alone, at least: it is some 40 KB (#1155).
+LIB_RESIDENT_SAVED = 0x6000
 # The same copies' names for the linker, what follows them left out (a type the compiler spells its own way).
 CXX_NAMES = ("__Z15cxx_test_inline", "__Z17cxx_test_template", "_cxx_test_variable", "__ZN15cxx_test_member",
 	"__ZTV15cxx_test_objectILm1E", "__Z14cxx_test_where")
@@ -324,6 +341,46 @@ def check_cxx(out, base, sdk, cmake, nm):
 	return True
 
 
+def check_libraries(out, nm):
+	"""The overlays' libraries (#1155), read back from the .elf and the .map; returns whether they are right."""
+	n = "overlay_lib"
+	r = subprocess.run([nm, str(out / f"{n}.elf")], capture_output=True, text=True, check=True)
+	symbols = [(f[2], int(f[0], 16)) for f in map(str.split, r.stdout.splitlines()) if len(f) == 3]
+	where = dict(symbols)
+	start, end = where["___janus_overlay_region_start"], where["___janus_overlay_region_end"]
+	# The program's copy and each overlay's, told by libmic3d's state: LTO may inline the resident code's functions and
+	# give its names a suffix, so the functions are asked of the overlays alone.
+	for name, copies in (("___state", [False, True, True]), ("_mic3d_init", [True, True]),
+			("_tlist_set", [True, True]), ("_render_mesh_xform", [True, True])):
+		inside = sorted(start <= a < end for s, a in symbols
+			if s == name or (name == "___state" and s.startswith(name + ".")))
+		if inside != copies:
+			print(f"FAIL {n}: {name} {inside.count(False)} times out of the region and {inside.count(True)} in it, not "
+				f"{copies.count(False)} and {copies.count(True)}")
+			return False
+	unused = sorted({s for s, _ in symbols if s.startswith(LIB_UNUSED)})
+	if unused:
+		print(f"FAIL {n}: what nothing uses is linked: {' '.join(unused)}")
+		return False
+	# The .map, past what the link discarded: each overlay's section has the library's input sections.
+	placed = (out / f"{n}.map").read_text(errors="replace").split("Linker script and memory map", 1)[-1]
+	for ovl in ("LIBA", "LIBB"):
+		missing = [s for s in LIB_USED if f".overlay.{ovl}.text.{s[1:]}" not in placed]
+		if missing:
+			print(f"FAIL {n}: {n}.map has no {', '.join(missing)} in .overlay.{ovl}")
+			return False
+	# The resident size: ___bss_end with libmic3d in the overlays alone and in the program alone.
+	ends = {p: nm_symbols(nm, out / f"{p}.elf")["___bss_end"] for p in ("overlay_lib_alone", "overlay_lib_program")}
+	saved = ends["overlay_lib_program"] - ends["overlay_lib_alone"]
+	if saved < LIB_RESIDENT_SAVED:
+		print(f"FAIL {n}: the resident program ends at 0x{ends['overlay_lib_alone']:08X} with libmic3d in the overlays "
+			f"and 0x{ends['overlay_lib_program']:08X} with it in the program: {saved} bytes less, not {LIB_RESIDENT_SAVED}")
+		return False
+	print(f"PASS {n}: the program and each overlay have their own libmic3d, nothing unused is linked, and in the "
+		f"overlays alone the resident program is {saved} bytes smaller")
+	return True
+
+
 def damage(out, base, n):
 	"""n's disc with ALPHA's, BETA's and GAMMA's files each damaged in its own way, as <n>_damaged.iso and .cue in base;
 	returns whether it was made."""
@@ -433,7 +490,8 @@ def main():
 		# 1. What must build, in one build.
 		for cmd in (configure, [cmake, "--build", str(out), "--target", "overlay_disc", "overlay_high_disc",
 				"overlay_background_disc", "overlay_cxx_disc", "overlay_big_fits_bin", "overlay_cxx_in_c_bin",
-				"overlay_regions_disc", "overlay_one_region_disc", "overlay_cross_regions_bin"]):
+				"overlay_regions_disc", "overlay_one_region_disc", "overlay_cross_regions_bin", "overlay_lib_disc",
+				"overlay_lib_shared_disc", "overlay_lib_alone_bin", "overlay_lib_program_bin"]):
 			r = subprocess.run(cmd, capture_output=True, text=True)
 			if r.returncode:
 				print(buildlog.command_failure(cmd, r))
@@ -458,8 +516,9 @@ def main():
 			ok = check_link(out, n, nm) and ok
 		ok = check_cxx(out, base, sdk, cmake, nm) and ok
 		ok = check_regions(out, nm) and ok
+		ok = check_libraries(out, nm) and ok
 
-		# 4. The eight discs on the native.
+		# 4. The discs on the native.
 		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS, FRAMES),
 			("overlay_high", out / "overlay_high.cue", LOADS, CHECKS, FRAMES),
 			("overlay_background", out / "overlay_background.cue", BACKGROUND_LOADS, BACKGROUND_CHECKS, BACKGROUND_FRAMES),
@@ -476,6 +535,9 @@ def main():
 			BACKGROUND_FRAMES) and ok
 		ok = check_run(run, "overlay_one_region", out / "overlay_one_region.cue", base, ONE_REGION_LOADS, BOTH_CHECKS,
 			BACKGROUND_FRAMES, ONE_REGION_FAILS) and ok
+		ok = check_run(run, "overlay_lib", out / "overlay_lib.cue", base, LIB_LOADS, LIB_CHECKS, FRAMES) and ok
+		ok = check_run(run, "overlay_lib_shared", out / "overlay_lib_shared.cue", base, LIB_LOADS, LIB_CHECKS, FRAMES,
+			LIB_SHARED_FAILS) and ok
 
 		if not ok:
 			return 1

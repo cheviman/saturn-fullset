@@ -342,6 +342,7 @@ install(FILES
 	cmake/saturn_copy.cmake
 	cmake/saturn_tracks_clean.cmake
 	cmake/saturn_overlay_cxx.cmake
+	cmake/saturn_overlay_libraries.cmake
 	cmake/saturn_text.cmake
 	cmake/saturn_host.cmake
 	cmake/saturn_make_ip.cmake

@@ -6,17 +6,18 @@
 #               overlay that calls another. And in C++ (#1058): a disc whose resident code and two overlays share what
 #               C++ shares, an overlay in C++ of a program in C, and three like it whose static objects must stop the
 #               build. And with several regions (#1119): a disc with two in high work RAM and one in low, its control,
-#               and the cross reference within a region and between two.
-# Version:      0.4.0
+#               and the cross reference within a region and between two. And libraries in the overlays (#1155): a disc
+#               whose two overlays and program each have libmic3d, its control, and two programs for the resident size.
+# Version:      0.5.0
 # Created:      21-12-2026
-# Modified:     28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
 #   cmake -S sdk/tests/overlay -B <build> -G Ninja --toolchain <sdk>/cmake/sh2eb-elf.cmake
 #   	-DSATURN_SDK=<sdk> -DSATURN_HOST_TOOLS=<tools build> -DSATURN_BUILD_SAMPLES=OFF -DSATURN_BUILD_TESTS=OFF
 # overlay.py builds overlay_disc, overlay_high_disc, overlay_background_disc, overlay_cxx_disc, overlay_regions_disc,
-# overlay_one_region_disc, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
+# overlay_one_region_disc, overlay_lib_disc, overlay_lib_shared_disc, overlay_lib_alone_bin, overlay_lib_program_bin, overlay_big_fits_bin, overlay_cxx_in_c_bin and overlay_cross_regions_bin, then each of those
 # that must not build alone.
 
 cmake_minimum_required(VERSION 3.21)
@@ -129,6 +130,38 @@ foreach(_static IN ITEMS in_c constructor destructor atexit)
 	target_compile_definitions(overlay_cxx_${_static} PRIVATE CXX_BIG_${_define})
 	list(APPEND _cxx_big overlay_cxx_${_static})
 endforeach()
+
+# A library in the overlays (#1155): LIBA and LIBB each with libmic3d, and the program with it too. Its control: the
+# overlays with no LIBRARIES, which call the program's one copy. And for the resident size, two programs that only link:
+# libmic3d in the overlays alone, and in the program alone, neither's resident code calling it.
+foreach(_program IN ITEMS overlay_lib overlay_lib_shared overlay_lib_alone overlay_lib_program)
+	set(_libraries "")
+	if(_program MATCHES "^overlay_lib(_alone)?$")
+		set(_libraries LIBRARIES mic3d)
+	endif()
+	saturn_add_overlay(${_program} LIBA SOURCES lib_a.c ${_libraries})
+	saturn_add_overlay(${_program} LIBB SOURCES lib_b.c ${_libraries})
+endforeach()
+saturn_add_disc(overlay_lib
+	SOURCES lib_main.c
+	LIBRARIES mic3d layer2d
+	OVERLAY_REGION LOW 0x20000
+	IP_TITLE "SATURN-FULLSET OVERLAY LIB")
+target_compile_definitions(overlay_lib PRIVATE OVERLAY_TEST_RESIDENT)
+saturn_add_disc(overlay_lib_shared
+	SOURCES lib_main.c
+	LIBRARIES mic3d layer2d
+	OVERLAY_REGION LOW 0x20000
+	IP_TITLE "SATURN-FULLSET OVERLAY LIB SHARED")
+target_compile_definitions(overlay_lib_shared PRIVATE OVERLAY_TEST_RESIDENT OVERLAY_TEST_SHARED)
+saturn_add_program(overlay_lib_alone
+	SOURCES lib_main.c
+	LIBRARIES layer2d
+	OVERLAY_REGION LOW 0x20000)
+saturn_add_program(overlay_lib_program
+	SOURCES lib_main.c
+	LIBRARIES mic3d layer2d
+	OVERLAY_REGION LOW 0x20000)
 
 # A program alone has no IP.BIN to give its stacks (saturn.cmake): saturn_add_disc's defaults.
 foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross overlay_cross_regions

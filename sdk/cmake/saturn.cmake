@@ -12,9 +12,9 @@
 #               PLAYER_FILES: a disc a player's tool finishes, and its kit (#918);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_budget(): the most a program may take of each memory, and its <name>_size target (#692).
-# Version:      0.42.0
+# Version:      0.43.0
 # Created:      17-11-2026
-# Modified:     28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
+# Modified:     29-12-2026 (0.43.0: an overlay's LIBRARIES, #1155); 28-12-2026 (0.42.0: PROGRAMS, a disc with several programs, and saturn_add_program's stacks, #1138); 28-12-2026 (0.41.0: a program with several overlay regions, #1119); 28-12-2026 (0.40.0: PLAYER_FILES takes packed files, and PLAYER_TRACKS, #1101); 27-12-2026 (0.39.1: libnet's headers go before the system's, #47); 27-12-2026 (0.39.0: saturn_add_asset's RELOAD, #28); 27-12-2026 (0.38.0: a mesh's costs and its budget, MAX_FACES and MAX_MS, #1050); 26-12-2026 (0.37.0: a mesh seen from a fixed side, VIEW and FIXED, and saturn_add_model_cost, #1048); 26-12-2026 (0.36.0: a mesh animated by its points, FRAMES and ANIMATION, #1047); 26-12-2026 (0.35.0: overlays in C++, #1058); 25-12-2026 (0.34.1: a disc's files are copied by a list, #1053); 24-12-2026 (0.34.0: INTEGER_PRINTF, #1031; the crash symbols' reader only with them, #1033); 24-12-2026 (0.33.1: layer2d links after mic3d, #700); 24-12-2026 (0.33.0: FUNCTION_ORDER, #703); 24-12-2026 (0.32.0: a mesh's levels of detail, LEVEL_FACES and LEVEL_ERROR, #1015); 24-12-2026 (0.31.0: a mesh lit by a list of lamps, LAMPS, #957; in fewer commands, OPTIMIZE, OPTIMIZE_MATERIAL and WARP, #699; its colour modes, COLORS and COLORS_MATERIAL, #704); 24-12-2026 (0.30.0: saturn_add_asset takes Tiled's, LDtk's and Aseprite's files, #691, and Japanese text's options, #696); 24-12-2026 (0.29.0: a tracker's module as a song, VOICES, #707); 24-12-2026 (0.28.1: a program on libsgl links libcodec after it, whose film.h plays its movies, #936); 24-12-2026 (0.28.0: saturn_budget and <name>_size, #692); 24-12-2026 (0.27.0: saturn_asset_file, #913); 24-12-2026 (0.26.0: DISC_ORDER, #912); 22-12-2026 (0.25.0: saturn_video_file, a video the build encodes, and a sound's use, USE, #50); 22-12-2026 (0.24.1: paths keep a Windows short name, #20); 22-12-2026 (0.24.0: a sample's rate, RATE, LOSS, SILENCE and LOOP of pcm and song, #974); 21-12-2026 (0.23.0: a program's own headers come before its libraries', #669; 0.22.1: saturn_add_asset in saturn_asset.cmake, #27; 0.22.0: the overlays' files' FADs beside their table, #908; 0.21.0: PLAYER_FILES and the <name>_kit target, #918; 0.20.0: code overlays, saturn_add_overlay and OVERLAY_REGION, #905); 18-12-2026 (0.19.0: a mesh's sort types, SORT and SORT_MATERIAL, #894); 12-12-2026 (0.18.0: a font from a BDF or TTF/OTF file, SIZE, LEVELS and THRESHOLD, #695; 0.17.0: PROFILE, the profiling zones, #693; 0.16.0: a program on libsgl links libmic3d after it, whose model_draw draws its models, #586)
 # Author:       Sebastian Toyos
 
 # Needs three things, set by whoever includes it: in the repository sdk/CMakeLists.txt (after
@@ -162,6 +162,7 @@
 #
 #   saturn_add_overlay(<program> <NAME>
 #   	SOURCES <files>...                # C, C++ or assembly; before saturn_add_disc or saturn_add_program (#905)
+#   	[LIBRARIES <names>...]            # Janus's libraries that go in the overlay, its own copy of them (#1155)
 #   	[REGION <region>])                # the region it goes in, in a program with more than one (#1119)
 #
 # An overlay (#905) is code and data a program reads from its disc when it needs them, into one region every overlay of
@@ -178,6 +179,32 @@
 # function, template and virtual table it uses, and the resident code its own: saturn_overlay_cxx.cmake, which says why
 # and stops the build if anything is left to share. <mm/overlay.h> says what an overlay in C++ can't have.
 # OVERLAY_REGION links the program with its own copy of janus.x, so it doesn't go with LINKER_SCRIPT or SPECS.
+#
+# LIBRARIES (#1155) puts Janus's optional libraries in the overlay, for one that nothing else uses: the program's
+# LIBRARIES but sgl, which is the program's, with what each brings (game2d brings layer2d, the overlay's own copy even
+# when the program has it). The members of their archives that the overlay's sources need are linked in it, with their
+# .data and .bss, and what nothing in the overlay uses is left out. That copy is the overlay's: the library's names are local to it
+# (saturn_overlay_libraries.cmake), so the program and other overlays may have the same library, and they share no state.
+# Its state starts again each time the overlay is read. The resident code doesn't call it: it calls the overlay's
+# functions. What a library calls and the overlay doesn't name, libjanus and the program's LIBRARIES, is the resident
+# program's. The copy is the archive's machine code, with no LTO, so it isn't what the same calls make in a program. A
+# weak default that a program replaces by defining the name (libcodec's stream buffers) is replaced, for the overlay's
+# copy, in the overlay's sources, not in the resident code.
+# What a library keeps in cache-through data (liblayer2d's draw list on the slave, libmeter) can't be in an overlay, and
+# the link stops.
+#
+# Before another overlay is loaded over one with a library, the program undoes what the library left pointing into the
+# region, or running from it:
+#   - libmic3d: mic3d_init() sets the master's DIVU overflow handler, and a mesh drawn split sets the slave's, each
+#     cleared by cpu_divu_ovfi_clear() on that CPU (the slave's from a job of CPU_JOB_SLAVE). Uncleared, the slave's also
+#     stays in the place of the next copy's, which sets its own only where none is on. Its command tables are the
+#     VDP1's until vdp1_sync_wait() returns. After a load, the slave's cache is purged before it draws split again
+#     (<mm/overlay.h>).
+#   - libcodec: what plays is closed or stopped, which takes its hooks off the CD block; scsp_sound_init_hook_set(NULL)
+#     once a stream or a video has been open.
+#   - libgame2d: vdp1_sync_render_set() and vdp_sync_vblank_in_after_set() with NULL, after the last frame.
+#   - libnet: net_sci_close() or net_modem_close().
+#   - Any: the callbacks and jobs the program itself gave from the overlay, and a DMA from its memory.
 #
 # A program may have several regions (#1119), each with its own overlay in: OVERLAY_REGION then takes a name before each
 # one's RAM and size, `OVERLAY_REGION ZONES HIGH 0x18000 STAGE LOW 0x18000`, and each overlay says its own, REGION ZONES.
@@ -712,7 +739,7 @@ endfunction()
 # writes as <NAME>.OVL. Declared before the program (saturn_add_disc or saturn_add_program), which reads them back
 # from global properties, as the folder that calls this may not be the one that included saturn.cmake (#99).
 function(saturn_add_overlay program overlay)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "" "REGION" "SOURCES")
+	cmake_parse_arguments(PARSE_ARGV 2 arg "" "REGION" "SOURCES;LIBRARIES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -749,6 +776,14 @@ function(saturn_add_overlay program overlay)
 		cmake_path(ABSOLUTE_PATH _src BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE _src)
 		list(APPEND _sources "${_src}")
 	endforeach()
+	# Both are the program's (#1155): libjanus holds what there is one of in the machine, and the SGL face its start.
+	foreach(_lib IN ITEMS janus sgl)
+		if(_lib IN_LIST arg_LIBRARIES)
+			message(FATAL_ERROR "saturn_add_overlay(${program} ${overlay}): LIBRARIES: ${_lib} is the program's, not an "
+				"overlay's")
+		endif()
+	endforeach()
+	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_LIBRARIES "${arg_LIBRARIES}")
 	set_property(GLOBAL APPEND PROPERTY SATURN_OVERLAYS_${program} "${overlay}")
 	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_SOURCES "${_sources}")
 	set_property(GLOBAL PROPERTY SATURN_OVERLAY_${program}_${overlay}_REGION "${arg_REGION}")
@@ -985,6 +1020,65 @@ function(_saturn_overlay_script caller name overlays prefix script_var)
 	set(${script_var} "${_script}" PARENT_SCOPE)
 endfunction()
 
+# A program's LIBRARIES, or an overlay's (#1155), in <libs_var>: with what each stands on and in the link's order; and in
+# <named_var> the ones the caller named itself, whose headers it includes.
+function(_saturn_libraries_order libs_var named_var)
+	set(_libs ${${libs_var}})
+	# libgame2d stands on liblayer2d (#46), which a program that takes it needn't name; after it on the link line,
+	# where ld looks for what it leaves undefined. So does libsgl: its list is liblayer2d's draw_list_work (#579) and
+	# slDispSpriteHV's turn is sprite_turn_fine's (#577).
+	# The ones the program named itself, whose headers it includes (below): a libsgl program doesn't include the
+	# headers of the two libraries libsgl stands on (#669), a libgame2d one may (game2d.h, "With the middle layer").
+	set(_named ${_libs})
+	if("game2d" IN_LIST _libs)
+		list(APPEND _named layer2d)
+	endif()
+	if(("game2d" IN_LIST _libs) OR ("sgl" IN_LIST _libs))
+		list(REMOVE_ITEM _libs layer2d)
+		list(APPEND _libs layer2d)
+	endif()
+	# libmic3d's texture sets stand on liblayer2d's texture_cache (#700), so a program that names both has layer2d after
+	# mic3d whatever the order it names them in. One that uses no set needn't name layer2d.
+	if(("mic3d" IN_LIST _libs) AND ("layer2d" IN_LIST _libs))
+		list(REMOVE_ITEM _libs layer2d)
+		list(APPEND _libs layer2d)
+	endif()
+	# libsgl's models are libmic3d's model_draw (#586): mic3d after sgl too. A program that draws no model links
+	# none of it: model_draw.c is the only file of libmic3d's libsgl calls, and its own object in the archive.
+	if("sgl" IN_LIST _libs)
+		list(REMOVE_ITEM _libs mic3d)
+		list(APPEND _libs mic3d)
+		# And its movies are libcodec's film.h (#936), linked only where a CPK function is called.
+		list(REMOVE_ITEM _libs codec)
+		list(APPEND _libs codec)
+	endif()
+
+	set(${libs_var} "${_libs}" PARENT_SCOPE)
+	set(${named_var} "${_named}" PARENT_SCOPE)
+endfunction()
+
+# Makes <target> wait for library <lib> and, when <named> has it, include its headers, as each one's build.<name>.mk
+# gives them to a program: its folder include/<name> when the library installs its headers in one of its own (tga, bcl,
+# mic3d). Not by -I, as those .mk give it, but by -idirafter, which GCC searches after every other folder: a header of
+# the program's, types.h, config.h or text.h, in any folder it adds and in whatever order, is the one its #include finds,
+# and not a library's of the same name (#669). <mic3d/types.h> names the library's whichever way. <who> names the caller
+# in the error.
+function(_saturn_library_add target who lib named)
+	if(TARGET janus_${lib})
+		add_dependencies(${target} janus_${lib})
+	elseif(NOT EXISTS "${SATURN_JANUS_STAGE}/lib/lib${lib}.a")
+		message(FATAL_ERROR "${who}: Janus has no library '${lib}' (no lib${lib}.a in ${SATURN_JANUS_STAGE}/lib)")
+	endif()
+	if((lib IN_LIST named) AND (IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${lib}"))
+		# libnet's <arpa/inet.h> is picolibc's name too, and has more (#47): its folder goes before the system's.
+		if(lib STREQUAL "net")
+			target_include_directories(${target} PRIVATE "${SATURN_JANUS_STAGE}/include/net")
+		else()
+			target_compile_options(${target} PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/${lib}")
+		endif()
+	endif()
+endfunction()
+
 # What saturn_add_disc and saturn_add_program share: the program, its files linked in, and its binary
 # (build.pre.mk and build.post.bin.mk). <caller> names the public function in the errors; the rest are its
 # arguments.
@@ -1054,34 +1148,7 @@ function(_saturn_program caller name)
 	if(_builtin_odd)
 		message(FATAL_ERROR "${caller}(${name}): BUILTIN_ASSETS takes pairs: <file> <symbol>")
 	endif()
-	# libgame2d stands on liblayer2d (#46), which a program that takes it needn't name; after it on the link line,
-	# where ld looks for what it leaves undefined. So does libsgl: its list is liblayer2d's draw_list_work (#579) and
-	# slDispSpriteHV's turn is sprite_turn_fine's (#577).
-	# The ones the program named itself, whose headers it includes (below): a libsgl program doesn't include the
-	# headers of the two libraries libsgl stands on (#669), a libgame2d one may (game2d.h, "With the middle layer").
-	set(_named_libraries ${arg_LIBRARIES})
-	if("game2d" IN_LIST arg_LIBRARIES)
-		list(APPEND _named_libraries layer2d)
-	endif()
-	if(("game2d" IN_LIST arg_LIBRARIES) OR ("sgl" IN_LIST arg_LIBRARIES))
-		list(REMOVE_ITEM arg_LIBRARIES layer2d)
-		list(APPEND arg_LIBRARIES layer2d)
-	endif()
-	# libmic3d's texture sets stand on liblayer2d's texture_cache (#700), so a program that names both has layer2d after
-	# mic3d whatever the order it names them in. One that uses no set needn't name layer2d.
-	if(("mic3d" IN_LIST arg_LIBRARIES) AND ("layer2d" IN_LIST arg_LIBRARIES))
-		list(REMOVE_ITEM arg_LIBRARIES layer2d)
-		list(APPEND arg_LIBRARIES layer2d)
-	endif()
-	# libsgl's models are libmic3d's model_draw (#586): mic3d after sgl too. A program that draws no model links
-	# none of it: model_draw.c is the only file of libmic3d's libsgl calls, and its own object in the archive.
-	if("sgl" IN_LIST arg_LIBRARIES)
-		list(REMOVE_ITEM arg_LIBRARIES mic3d)
-		list(APPEND arg_LIBRARIES mic3d)
-		# And its movies are libcodec's film.h (#936), linked only where a CPK function is called.
-		list(REMOVE_ITEM arg_LIBRARIES codec)
-		list(APPEND arg_LIBRARIES codec)
-	endif()
+	_saturn_libraries_order(arg_LIBRARIES _named_libraries)
 
 	set(_out "${CMAKE_CURRENT_BINARY_DIR}")
 	_saturn_config_folder(_config_out)
@@ -1394,27 +1461,10 @@ function(_saturn_program caller name)
 	list(APPEND _stage_specs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/janus-stage.specs")
 	set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS ${_stage_specs})
 
-	# The optional libraries (#71), as each one's build.<name>.mk gives it to a program: -l<name>, and
-	# its folder include/<name> when the library installs its headers in one of its own (tga, bcl, mic3d). Not by -I,
-	# as those .mk give it, but by -idirafter, which GCC searches after every other folder: a header of the program's,
-	# types.h, config.h or text.h, in any folder it adds and in whatever order, is the one its #include finds, and not
-	# a library's of the same name (#669). <mic3d/types.h> names the library's whichever way.
-	# The -l goes on the link line ahead of the -ljanus janus-main.specs adds, which the libraries need.
+	# The optional libraries (#71): their headers (_saturn_libraries_add), and the -l on the link line ahead of the
+	# -ljanus janus-main.specs adds, which the libraries need.
 	foreach(_lib IN LISTS arg_LIBRARIES)
-		if(TARGET janus_${_lib})
-			add_dependencies(${name} janus_${_lib})
-		elseif(NOT EXISTS "${SATURN_JANUS_STAGE}/lib/lib${_lib}.a")
-			message(FATAL_ERROR "${caller}(${name}): Janus has no library '${_lib}' "
-				"(no lib${_lib}.a in ${SATURN_JANUS_STAGE}/lib)")
-		endif()
-		if((_lib IN_LIST _named_libraries) AND (IS_DIRECTORY "${SATURN_JANUS_STAGE}/include/${_lib}"))
-			# libnet's <arpa/inet.h> is picolibc's name too, and has more (#47): its folder goes before the system's.
-			if(_lib STREQUAL "net")
-				target_include_directories(${name} PRIVATE "${SATURN_JANUS_STAGE}/include/net")
-			else()
-				target_compile_options(${name} PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/${_lib}")
-			endif()
-		endif()
+		_saturn_library_add(${name} "${caller}(${name})" ${_lib} "${_named_libraries}")
 		target_link_libraries(${name} PRIVATE "-l${_lib}")
 		# A bare -l is no file to CMake either (#139): the archive is, so a changed one links again.
 		set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${_built}/lib${_lib}.a")
@@ -1450,7 +1500,10 @@ function(_saturn_program caller name)
 	# -ffat-lto-objects, and its -flto comes after a -fno-lto of the program's: the objects carry the machine code too,
 	# and their LTO sections go, so the program's link takes them as compiled and LTO moves nothing in or out of them.
 	# With C++ sources (#1058) ld -r also opens the COMDAT groups, and saturn_overlay_cxx.cmake, which says why, makes
-	# their weak names the overlay's own. One without is made as it always was.
+	# their weak names the overlay's own. With LIBRARIES (#1155) a second ld -r takes from their archives what the
+	# sources' object needs, and saturn_overlay_libraries.cmake makes those names the overlay's own; -d places common
+	# symbols, which would otherwise be the program's one, and --unique keeps apart sections of one name from two
+	# members, so --gc-sections drops each by itself. One with neither is made as it always was.
 	set(_overlay_outputs "")
 	set(_overlay_commands "")
 	if(_overlays)
@@ -1483,6 +1536,18 @@ function(_saturn_program caller name)
 			target_compile_options(${_target} PRIVATE "$<TARGET_PROPERTY:${name},COMPILE_OPTIONS>")
 			target_compile_definitions(${_target} PRIVATE "$<TARGET_PROPERTY:${name},COMPILE_DEFINITIONS>")
 			target_include_directories(${_target} PRIVATE "$<TARGET_PROPERTY:${name},INCLUDE_DIRECTORIES>")
+			# The overlay's own libraries (#1155), with what each brings.
+			get_property(_libraries GLOBAL PROPERTY SATURN_OVERLAY_${name}_${_ovl}_LIBRARIES)
+			_saturn_libraries_order(_libraries _named)
+			set(_archives "")
+			set(_library_targets "")
+			foreach(_lib IN LISTS _libraries)
+				_saturn_library_add(${_target} "saturn_add_overlay(${name} ${_ovl})" ${_lib} "${_named}")
+				list(APPEND _archives "${_built}/lib${_lib}.a")
+				if(TARGET janus_${_lib})
+					list(APPEND _library_targets janus_${_lib})
+				endif()
+			endforeach()
 			set_property(SOURCE ${_sources} APPEND PROPERTY OBJECT_DEPENDS ${_compile_specs} ${_spec_files})
 			set(_object "${_overlay_dir}/${_ovl}.o")
 			set(_groups "")
@@ -1498,13 +1563,42 @@ function(_saturn_program caller name)
 				set(_own COMMAND "${CMAKE_COMMAND}" "-DOBJECT=${_object}" "-DPROGRAM=${name}" "-DOVERLAY=${_ovl}"
 					"-DNM=${CMAKE_NM}" "-DOBJDUMP=${CMAKE_OBJDUMP}" "-DOBJCOPY=${CMAKE_OBJCOPY}" -P "${_own_script}")
 			endif()
+			set(_link COMMAND "${SATURN_LD}" -r ${_groups} -o "${_object}" "$<TARGET_OBJECTS:${_target}>")
+			set(_localize "")
+			set(_localize_script "")
+			if(_archives)
+				set(_sources_object "${_overlay_dir}/${_ovl}.own.o")
+				# The archives' members without their LTO sections, as machine code alone: ld -r of an object without
+				# them and members with them stops on "failed to rename output with object-only section" (binutils 2.44).
+				set(_strip "")
+				set(_stripped "")
+				foreach(_lib IN LISTS _libraries)
+					set(_copy "${_overlay_dir}/${_ovl}.lib${_lib}.a")
+					list(APPEND _strip COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*"
+						"--remove-section=.gnu.debuglto_*" "${_built}/lib${_lib}.a" "${_copy}")
+					list(APPEND _stripped "${_copy}")
+				endforeach()
+				set(_link
+					COMMAND "${SATURN_LD}" -r ${_groups} -o "${_sources_object}" "$<TARGET_OBJECTS:${_target}>"
+					COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*" "--remove-section=.gnu.debuglto_*"
+						"${_sources_object}"
+					${_strip}
+					COMMAND "${SATURN_LD}" -r -d --unique -o "${_object}" "${_sources_object}" --start-group ${_stripped}
+						--end-group)
+				set(_localize_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/saturn_overlay_libraries.cmake")
+				set(_localize COMMAND "${CMAKE_COMMAND}" "-DOBJECT=${_object}" "-DOWN=${_sources_object}"
+					"-DPROGRAM=${name}" "-DOVERLAY=${_ovl}" "-DNM=${CMAKE_NM}" "-DOBJCOPY=${CMAKE_OBJCOPY}"
+					-P "${_localize_script}")
+			endif()
 			add_custom_command(OUTPUT "${_object}"
 				COMMAND "${CMAKE_COMMAND}" -E make_directory "${_overlay_dir}"
-				COMMAND "${SATURN_LD}" -r ${_groups} -o "${_object}" "$<TARGET_OBJECTS:${_target}>"
+				${_link}
 				COMMAND "${CMAKE_OBJCOPY}" "--remove-section=.gnu.lto_*" "--remove-section=.gnu.debuglto_*"
 					"--prefix-alloc-sections=.overlay.${_ovl}" "${_object}"
+				${_localize}
 				${_own}
-				DEPENDS ${_target} "$<TARGET_OBJECTS:${_target}>" ${_own_script}
+				DEPENDS ${_target} "$<TARGET_OBJECTS:${_target}>" ${_own_script} ${_localize_script} ${_archives}
+					${_library_targets}
 				COMMAND_EXPAND_LISTS
 				COMMENT "Overlay ${_ovl} of ${name}"
 				VERBATIM)
