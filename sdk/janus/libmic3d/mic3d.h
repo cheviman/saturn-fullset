@@ -422,6 +422,50 @@ extern void render_sort_depth_set(sort_list_t *sort_list_buffer, uint16_t count)
  */
 extern void render_two_lists_set(bool two_lists);
 /**
+ * render_end in two parts, the first (#1142): sorts the frame's commands and sends the list to the half of the region the
+ * VDP1 isn't reading, and returns with no wait for a drawing or a change. render_list_call names it. Only with
+ * render_two_lists_set(true). The next frame's first command waits for this list's transfer.
+ *
+ * It waits only while the list sent before hasn't been called: without a render_list_call to come, it waits for ever, so
+ * a program that sends from its main code and calls from the VBLANK-OUT handler needs that interrupt unmasked. The
+ * Gouraud tables of light_gst_set (lit faces, faces cut or turned with shading) and the texture copies of
+ * render_subdivide_auto_set have no place in a split frame: it stops on an assert with either. Don't mix it with
+ * render_end while a list it sent hasn't been called.
+ */
+extern void render_list_send(void);
+/**
+ * The second part (#1142): writes, with this CPU, the command at table 2 that calls the list last sent, sets that list's
+ * change mode, and puts it (vdp1_sync_force_put), so that the next vdp1_sync_render starts it. It does nothing when no
+ * list was sent, or while the sync of the list before hasn't ended: a VBLANK-OUT callback can call it, vdp1_sync_render
+ * and vdp1_sync every time. It waits for nothing but the list's own transfer if that is still going.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d.h>
+ *
+ * extern const mesh_t mesh;
+ * extern const fix16_mat43_t world_matrix;
+ *
+ * static void vblank_out(void *work) {
+ * 	render_list_call();
+ * 	vdp1_sync_render();
+ * 	vdp1_sync();
+ * }
+ *
+ * void run(void) {
+ * 	vdp1_sync_interval_set(-1);
+ * 	render_two_lists_set(true);
+ * 	vdp_sync_vblank_out_set(vblank_out, NULL);
+ *
+ * 	while (true) {
+ * 		render_mesh_xform(&mesh, &world_matrix);
+ * 		render_list_send();
+ * 	}
+ * }
+ * @endcode
+ */
+extern void render_list_call(void);
+/**
  * Finishes the frame: sorts all accumulated commands, sets up the VDP1 subroutine call, and puts the command list to
  * the VDP1.
  *

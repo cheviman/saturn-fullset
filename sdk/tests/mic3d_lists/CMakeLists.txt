@@ -6,7 +6,7 @@
 # Created:      28-12-2026
 # Author:       Sebastian Toyos
 
-foreach(_disc IN ITEMS one two)
+foreach(_disc IN ITEMS one two split unlit)
 	string(TOUPPER ${_disc} _DISC)
 	foreach(_frames IN ITEMS 30 31)
 		saturn_add_disc(mic3d_lists_${_disc}${_frames}

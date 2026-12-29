@@ -7,6 +7,8 @@ Description:  libmic3d's two lists' script (#1142): runs sdk/tests/mic3d_lists' 
                 list's copy, later; every render_end() of two lists is called with the list before being drawn and
                 returns with none, which is when it writes the lights' tables;
               - the frames held after 30 and 31 frames are the same with two lists and with one, dot by dot;
+              - render_list_send() takes less of the master than render_end() at its longest, the frames of the split disc
+                are its unlit twin's dot by dot, and its drawings start by LINE_MAX;
               - a list longer than its half of the region, the automatic interval and double-density interlace stop on
                 an assert that names them.
               --control asks the one list disc for the two lists' line and the other frame's picture for this one's:
@@ -132,6 +134,30 @@ def main(argv=None):
 			check(pictures["two%d" % held] == pictures["one%d" % other], "frame %d: the picture with two lists is the "
 				"one with one, frame %d's" % (held, other))
 		check(pictures["one30"] != pictures["one31"], "the frames' pictures differ from one another")
+
+	split = {}
+	for disc in ("unlit", "split"):
+		for held in HELD:
+			name = "%s%d" % (disc, held)
+			got = run_disc(run, build, out, name)
+			record = got and read_record(got[0], d)
+			if not record:
+				check(False, "%s: no whole record, the disc didn't finish" % name)
+				continue
+			split[name] = (record, got[1].read_bytes())
+	if len(split) == 4:
+		for held in HELD:
+			(end, end_png), (send, send_png) = split["unlit%d" % held], split["split%d" % held]
+			asked = end if args.control else send
+			print(said("split%d" % held, send, d))
+			print("split%d: render_list_send() at most %d ticks of phi/8, render_end() %d" % (held,
+				send[d["ML_W_SEND_MAX"]], end[d["ML_W_SEND_MAX"]]))
+			check(asked[d["ML_W_SEND_MAX"]] < end[d["ML_W_SEND_MAX"]], "frame %d: render_list_send() takes less "
+				"than render_end()" % held)
+			check(send[d["ML_W_LINE_MAX"]] <= LINE_MAX, "frame %d: the split's drawings start by line %d: line %d" % (
+				held, LINE_MAX, send[d["ML_W_LINE_MAX"]]))
+			check(send_png == split["unlit%d" % (HELD[0] + HELD[1] - held if args.control else held)][1],
+				"frame %d: the split's picture is render_end()'s" % held)
 
 	for name, message in ASSERTS:
 		got = run_disc(run, build, out, name)

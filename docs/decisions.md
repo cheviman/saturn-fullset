@@ -18101,8 +18101,13 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
   takes it: `render_end` stops on an assert.
 - **Measured on chevoz**, `sdk/tests/mic3d_lists`, 1,006 commands and 16 lit faces, the line the drawing starts at: two
   lists 2, one list after the change 24; the frames held after 30 and 31 are equal dot by dot.
+- **`render_end` in two parts, `render_list_send` and `render_list_call`** (asked by a program at 60 pictures a second
+  whose slave draws the next frame's meshes): the single call waits up to a field for the drawing before, with the CPUs
+  standing still. The call writes table 2 by CPU, from the VBLANK-OUT handler, only once the sync of the list before has
+  ended, so no drawing can be reading it. Calling sooner, once a drawing is past table 2 by COPR, was left out: it
+  gains nothing here, the call being for the change that follows. The lights' tables and the texture copies assert there.
 - `//?` Not run on the console: neither the lines nor what the SCU's writes into VRAM cost the drawing they come in the
-  middle of (#1106).
+  middle of (#1106). The split's code and its discs haven't been built or run yet.
 
 ### Whole meshes to the slave, not halves of each (#1125, 28-12-2026)
 

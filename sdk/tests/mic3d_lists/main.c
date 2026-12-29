@@ -23,6 +23,9 @@
 #endif
 
 #define TWO_LISTS (ML_DISC != ML_DISC_ONE)
+#define SPLIT (ML_DISC == ML_DISC_SPLIT)
+// The split disc and its twin draw with no lighting, which the split has no place for.
+#define LIT ((ML_DISC != ML_DISC_SPLIT) && (ML_DISC != ML_DISC_UNLIT))
 
 #define BACK_VRAM VDP2_VRAM_ADDR(3, 0x1FFFE)
 #define SPRITE_PRIORITY 6
@@ -70,6 +73,9 @@ static fix16_mat43_t _world;
 static vdp1_gouraud_table_t _light_gouraud[LIGHT_TABLES];
 
 static volatile uint32_t _fields;
+// The split disc's: the line its drawing was started at, and the lists started
+static volatile uint32_t _split_line;
+static volatile uint32_t _split_calls;
 
 // The lists whose drawing has ended: the render callback's.
 static volatile uint32_t _drawn;
@@ -84,6 +90,31 @@ static void
 _vblank_in(void *work __unused)
 {
 	_fields++;
+}
+
+static void
+_vblank_out(void *work __unused)
+{
+	if (vdp1_sync_busy()) {
+		return;
+	}
+
+	render_list_call();
+	vdp1_sync_render();
+
+	/* VCNT holds what was last latched */
+	vdp2_tvmd_extern_latch();
+
+	const uint32_t line = vdp2_tvmd_vcount_get();
+
+	vdp1_sync();
+
+	/* A call that had a list to start */
+	if (vdp1_sync_busy()) {
+		/* At VBLANK-OUT itself VCNT still reads the frame's last line, 511 */
+		_split_line = (line >= 0x1F0) ? 0 : line;
+		_split_calls++;
+	}
 }
 
 void
@@ -228,7 +259,10 @@ main(void)
 	light_gst_set(_light_gouraud, LIGHT_TABLES, (vdp1_vram_t)partitions.gouraud_base);
 	light_color_set(0, RGB1555(1, 31, 31, 31));
 	light_toggle(0, true);
-	render_enable(RENDER_FLAGS_LIGHTING);
+
+	if (LIT) {
+		render_enable(RENDER_FLAGS_LIGHTING);
+	}
 
 	_mesh_make();
 
@@ -238,6 +272,10 @@ main(void)
 
 	vdp_sync_vblank_in_set(_vblank_in, NULL);
 	vdp1_sync_render_set(_render_end_count, NULL);
+
+	if (SPLIT) {
+		vdp_sync_vblank_out_set(_vblank_out, NULL);
+	}
 
 	uint32_t record[ML_W_DONE + 1] = {
 		[ML_W_MAGIC] = ML_MAGIC,
@@ -262,18 +300,31 @@ main(void)
 		/* The list before, its drawing not ended: no callback of it yet, and CEF, which the change clears, at 0 */
 		const bool drawing = (_drawn < frame) && (vdp1_transfer_status_get().cef == 0);
 
-		render_end();
+		const uint16_t start = cpu_frt_count_get();
 
+		if (SPLIT) {
+			render_list_send();
+		} else {
+			render_end();
+		}
+
+		const uint16_t took = (uint16_t)(cpu_frt_count_get() - start);
 		const bool idle = (vdp1_transfer_status_get().cef != 0);
 
-		vdp1_sync_render();
+		uint32_t line;
 
-		/* VCNT holds what was last latched */
-		vdp2_tvmd_extern_latch();
+		if (SPLIT) {
+			/* The line of the last list started, the one before this */
+			line = _split_line;
+		} else {
+			vdp1_sync_render();
 
-		const uint32_t line = vdp2_tvmd_vcount_get();
+			/* VCNT holds what was last latched */
+			vdp2_tvmd_extern_latch();
+			line = vdp2_tvmd_vcount_get();
 
-		vdp1_sync();
+			vdp1_sync();
+		}
 
 		if (frame >= ML_SKIP) {
 			record[ML_W_LINE_MIN] = min(record[ML_W_LINE_MIN], line);
@@ -281,12 +332,18 @@ main(void)
 			record[ML_W_LINE_SUM] += line;
 			record[ML_W_CALLED_DRAWING] += drawing ? 1 : 0;
 			record[ML_W_RETURNED_IDLE] += idle ? 1 : 0;
+			record[ML_W_SEND_MAX] = max(record[ML_W_SEND_MAX], (uint32_t)took);
+			record[ML_W_SEND_SUM] += took;
 		}
 
 		record[ML_W_FRAMES]++;
 	}
 
 	record[ML_W_FIELDS] = _fields - fields;
+
+	/* The split disc's last list is started by the handler */
+	while (SPLIT && (_split_calls < ML_FRAMES_COUNT)) {
+	}
 
 	vdp1_sync_wait();
 	_record_write(record);
