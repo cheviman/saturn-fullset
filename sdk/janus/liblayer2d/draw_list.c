@@ -1650,8 +1650,9 @@ _frames_change_wait(void)
 static uint32_t
 _frames_take(uint32_t count)
 {
-	// The sync that draw_list_show() started ends at the change.
-	if ((_frames.old.pieces != 0) && !vdp1_sync_busy()) {
+	// The sync that draw_list_show() started ends at the change. The look leaves the interrupt mask as it is (#1209):
+	// with it raised, a change that is pending is found by the wait below, which unmasks.
+	if ((_frames.old.pieces != 0) && !__vdp1_sync_pending()) {
 		_frames.old.pieces = 0;
 	}
 

@@ -162,6 +162,10 @@ extern void vdp1_sync(void);
 /// bool busy = vdp1_sync_busy();
 /// @endcode
 extern bool vdp1_sync_busy(void);
+/* The libraries' own looks, which leave the interrupt mask as it is (#1209): whether a sync is still running, and
+ * whether a put's transfer end is still to be taken. */
+extern bool __vdp1_sync_pending(void);
+extern bool __vdp1_sync_put_pending(void);
 /// @brief Waits until the VDP1 sync asked for by vdp1_sync() has finished.
 /// @details Unmasks every interrupt level while it waits, then puts the mask back.
 ///

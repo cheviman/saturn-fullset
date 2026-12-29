@@ -1487,7 +1487,11 @@ render_list_send(void)
 /* #1142. The command that calls the list last sent, written by this CPU, so
  * that it can go from the VBLANK-OUT handler. The VDP1 reads table 2 once in
  * each drawing, from command 0 on (ST-013-R3), so it is written only when no
- * drawing is in progress: the list before has been shown */
+ * drawing is in progress: the list before has been shown.
+ *
+ * #1209. The mask is the caller's all the way: the looks don't unmask, and no wait here needs an interrupt (the list's
+ * own transfer is polled by vdp1_sync_force_put). A put of the program's whose end interrupt is still to be taken
+ * would be waited for by that interrupt, so the list is left pending then */
 void
 render_list_call(void)
 {
@@ -1497,7 +1501,7 @@ render_list_call(void)
 
     assert(render->two_lists);
 
-    if (!render->list_pending || vdp1_sync_busy()) {
+    if (!render->list_pending || __vdp1_sync_pending() || __vdp1_sync_put_pending()) {
         return;
     }
 

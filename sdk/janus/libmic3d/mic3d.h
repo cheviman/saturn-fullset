@@ -496,8 +496,16 @@ extern void render_list_send(void);
 /**
  * The second part (#1142): writes, with this CPU, the command at table 2 that calls the list last sent, sets that list's
  * change mode, and puts it (vdp1_sync_force_put), so that the next vdp1_sync_render starts it. It does nothing when no
- * list was sent, or while the sync of the list before hasn't ended: a VBLANK-OUT callback can call it, vdp1_sync_render
- * and vdp1_sync every time. It waits for nothing but the list's own transfer if that is still going.
+ * list was sent, while the sync of the list before hasn't ended, or while a put of the program's own
+ * (vdp1_sync_cmdt_put and its like) hasn't had its transfer's end taken: the list then stays pending, so a program that
+ * calls it from two places has to call it again. It waits for nothing but the list's own transfer if that is still
+ * going.
+ *
+ * The master calls it, from the main code, from the VBLANK-OUT handler (vdp_sync_vblank_out_set), which can call it,
+ * vdp1_sync_render and vdp1_sync every time, or with the interrupts masked. It never changes the mask (#1209): a V blank
+ * that is pending runs its handlers only when the caller brings the mask down. It isn't reentrant: a program that calls
+ * it from the main code and from a handler masks the handler out around the main code's call. With the mask at
+ * VBLANK-OUT's level (14) or above, a sync that is running doesn't end, so nothing is called until the mask comes down.
  *
  * ### Example
  * @code{.c}
