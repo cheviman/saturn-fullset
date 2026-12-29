@@ -13,6 +13,15 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libcodec: a sound in the place of another** (`codec_qoa_pool_replace()`, `codec/qoa_pool.h`, #1175): plays a sound that
+  only fits in the room of the one its slot plays, in the same call: it stops that one and waits for its release, some
+  6 ms. With room elsewhere it waits for nothing. Stopping and playing with two calls is still refused for 100 ms.
+- **liblayer2d: a third place for what goes with the list** (#1189): with `draw_list_frames_set()` in the automatic interval
+  the registers go one V blank after `vdp2_sync_wait()` returns, and two places aren't enough. `page_plane` takes three
+  copies and three column tables (`layout.copies`, `layout.column_tables`, beside `line_tables`), and `rotation_plane` three
+  sets of tables (`config.tables_thrice`, `ROTATION_TABLES_THRICE_END_BYTES`).
+- **An overlay with libjanus's math of its own** (`saturn_add_overlay(... LIBRARIES gamemath)`, #1172): its functions and
+  tables go in the overlay where the resident program doesn't need them, and the build says what moved.
 - **libjanus: how long the VDP1 took with the last list** (`vdp1_sync_time_init()`, `vdp1_sync_time_get()`,
   `vdp1_sync_time_t`, `<janus/vdp1.h>`, #1178): from the draw start to the sprite draw end interrupt, in counts of
   `cpu/perf.h`, exact, at least or at most, in every interval and with every `vdp1_sync_change_set()`. A program that
@@ -706,6 +715,14 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Changed
 
+- **A DMA the SCU doesn't take asserts at the call** (#1154, `<scu/dma_rules.h>`): a source in low work RAM, both ends on
+  one bus, a write to the A-bus, a size past the level's or an indirect table off 32 bytes, in `scu_dma_config_set()`,
+  `scu_dma_transfer()`, `vdp_dma_enqueue()`, `vdp_dma_xfer_enqueue()`, `vdp1_sync_cmdt_put()` and
+  `vdp1_sync_cmdt_unread_put()`. It stopped the program for good at the next V-blank-in, or did nothing right.
+- **libmic3d: a face is drawn in the sort's order whatever its attribute's `link_type` says** (#1174). A mesh made in code
+  with it left at 0 broke the list's order.
+- **`mic3d/bones.h`: a mesh's textures are aligned to 4 bytes** (#1188), as they are read: `bones_texture_t` says it to the
+  compiler, and a scene asserts it. One aligned to 2 stopped with an address error.
 - **libmeter with `PERF_METER_OUTPUT_PROGRAM` doesn't link dbgio** (#1178), 30,960 bytes of high work RAM in the program
   that showed it, when the config given to `perf_meter_init` is a `const` or a local the compiler can read. `perf_meter_init`
   is now an inline function that chooses at build time; a call builds as before. Its VDP1 time is libjanus's, and reads some
@@ -878,6 +895,16 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **libmic3d: a textured face with its corners A and B before the near plane, or past a side, keeps its character's corners**
+  (#1134). It was drawn with its character turned a quarter.
+- **libmic3d: a copy that draws split sets its own DIVU overflow handler on the slave** (#1168), so a second copy, in an
+  overlay, sees its own overflows.
+- **`cd_read_start()` refuses a range that passes the end of the disc**, `CD_READ_ERROR_RANGE` (#1179). The read never ended.
+- **`saturn_add_overlay()`: an overlay whose sources are C or C++ and assembly builds** (#1167).
+- **gamemath: `DEG2ANGLE()` and `RAD2ANGLE()` of a half turn or more wrap in C** (#1159), as in C++: `DEG2ANGLE(180.0)` is
+  -32768 and `DEG2ANGLE(270.0)` -16384, where C gave 32767.
+- **gamemath: `M_PI` and the seven others don't warn after `<math.h>` or `<cmath>`** (#1171), and are `double` there in either
+  order; with `<math.h>` first they were `float`. Without it they are `float`, as before.
 - **libmic3d: `camera_lookat()` places the camera** (#1170): it left the position itself in the camera matrix's translation,
   right only for a camera on the axis it looks along, until a `camera_moveto()` with the same camera. A program that calls both
   draws the same. `fix16_mat43_lookat()` does what it did, and its text says so.

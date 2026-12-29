@@ -1477,7 +1477,8 @@ come on top of this (the SDK milestone's issues).
    A corner far from the eye (#964) is cut in 64 bits, past where a distance would not fit 32. `mic3d_clip.py`
    compiles render.c's cut on the PC and holds it to the same cut in exact integers, on the floor of #964 at
    both sides of the old limit and on random faces anywhere fix16 holds, and checks that under the limit the
-   corners are as before, bit for bit; `--control`, the cut without the far test, must fail:
+   corners are as before, bit for bit. It also checks that a textured face's corners stay in their places when a
+   plane passes two neighbouring ones (#1134). `--control`, the cut without either, must fail:
 
    ```
    py sdk/tests/mic3d_clip.py
@@ -5549,11 +5550,25 @@ python3 sdk/tests/isr_setters.py build/sdk
 python3 sdk/tests/isr_race.py build/sdk
 ```
 
+[`tests/dma_refused`](tests/dma_refused) breaks each rule of what the SCU's DMA takes (#1154) at its call, one disc a rule, and
+the assert must name it; `--host` checks the rules alone on the PC. [`tests/cd_read_end`](tests/cd_read_end) reads to a disc's
+last sector and past it (#1179). [`tests/mic3d_link`](tests/mic3d_link) draws faces given in the wrong order with `link_type`
+0 (#1174), and [`tests/mic3d_divu`](tests/mic3d_divu) has libmic3d in two overlays whose second one overflows (#1168).
+
+```
+python3 sdk/tests/dma_refused.py build/sdk
+python3 sdk/tests/dma_refused.py --host
+python3 sdk/tests/cd_read_end.py build/sdk
+python3 sdk/tests/mic3d_link.py build/sdk/tests/mic3d_link
+python3 sdk/tests/mic3d_divu.py build/sdk
+```
+
 A V-blank-in callback that lasts past the V-blank-out delays that interrupt and doesn't lose it (#1006): masked in the
 SCU's IMS by the BIOS's trampoline, it waits in IST until the handler ends. [`tests/vblank_late`](tests/vblank_late)
 holds each of Janus's V-blank-in callbacks until some 8 lines into the display, in 60 fields, and counts as many
 V-blank-outs as V-blank-ins. What loses one is a 0 written to its IST bit meanwhile, which its two controls do:
-`vdp_frame`'s `after_ist` at 0080 and `scu_ic_status_chg` as it was, a read of IST and then the write. With
+`vdp_frame`'s `after_ist` at 0080 and `scu_ic_status_chg` as it was, a read of IST and then the write, which once a
+field is made to wait for the V-blank-out between the two (#1185). With
 `vdp_frame`'s `after_pass` the V-blank-out is let through at the callback's end (#1045), and the same 0080 loses none.
 
 ```

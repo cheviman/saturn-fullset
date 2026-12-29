@@ -18412,8 +18412,8 @@ code, `kernel/sys/program_run.c` and `program_jump.sx`: stop the machine, copy, 
   3 pages under a plane of 2 take 7 of the bank's 8.
 - A table handed out twice before the commit is the one on the screen: the calls assert that no `vdp2_sync()` is pending, and
   the header says once a commit.
-- Not tested: interlace, high resolution, line zoom, reductions, 256 colours, a plane of 2 x 2 pages, `dbgio` beside the
-  screens, and the console.
+- Not tested: interlace, high resolution, line zoom, reductions, `dbgio` beside the screens, and the console (256 colours
+  and a plane of 2 x 2 pages are in #1163's test).
 
 ### libmic3d from C++ (#1151, 29-12-2026)
 
@@ -18429,9 +18429,11 @@ code, `kernel/sys/program_run.c` and `program_jump.sx`: stop the machine, copy, 
 - **`float.h` declares `fmod` and `fmodf`** where it defined its own `static` ones. It doesn't include `<math.h>`, whose
   `M_PI` and the others `defs.h` defines with other values (a `float` there). angle.h's constants take the remainder they
   took, by another name.
-- **`DEG2ANGLE` in C++ wraps past a half turn; in C it gives 32767.** C's cast of a double past `int16_t`'s range is
-  undefined, and GCC's constant folding saturates it. C++ doesn't take it as a constant, so there the value is the
-  turn's 16 bits. C's is left as it was: #1159.
+- **`DEG2ANGLE` and `RAD2ANGLE` wrap past a half turn in C and C++** (#1159). C keeps the low 16 bits by a product by
+  0x10000 and a shift back: a plain cast to `int16_t` gives the value too, but `-pedantic` warns of an overflow in a
+  static initializer (GCC 14.3).
+- **`defs.h` keeps `<math.h>`'s `M_PI` and the others** (#1171): `double` with it, `float` without it, in either order.
+  `double` always would turn a program's `float * M_PI` into soft double arithmetic without it asking.
 - **The check**: `sdk/tests/headers_cxx` compiles each staged header alone, and before the fix 24 of its compiles
   failed. `sdk/tests/mic3d_cxx` draws a mesh with the depth cue and a program's command from C and from C++.
 
@@ -18616,9 +18618,6 @@ word for word at no more cycles.
   a slave that is busy.
 - `//?` Written and read, not compiled nor run.
 
-- Not tested: interlace, high resolution, line zoom, reductions, `dbgio` beside the screens, and the console (256 colours
-  and a plane of 2 x 2 pages are in #1163's test).
-
 ### page_plane's options (#1163, 29-12-2026)
 
 - The pool of pages counts the smallest page of the screens: 1000H with 16 x 16 characters (Table 4.8, p. 84), and a screen
@@ -18631,3 +18630,41 @@ word for word at no more cycles.
 - A plane, for the exchange, is its map, plane size and line tables; priority, scroll, special priority and column values
   stay with the screen.
 - Not tested: an NBG2 or NBG3 set larger than a bank, mode 2 of the special priority, and the console.
+
+### Janus refuses a DMA the SCU doesn't take, an A-bus write among them (#1154, 29-12-2026)
+
+- The rules are arithmetic on the addresses and the size (`scu/dma_rules.h`), checked at the call by asserts: the program
+  stopped for good at the next V-blank-in, far from what caused it. With NDEBUG nothing is checked.
+- **An A-bus destination is refused**: the SCU bulletin's item 01 prohibits the write. `//?` The console ran one to its end
+  (#286), and what arrived wasn't read back.
+- An indirect table's entries aren't looked at: they may be written after the level is set up. libsgl's `DMA_ScuMemCopy`
+  keeps SGL's answer as an exception.
+
+### libmic3d writes each face's jump mode rather than asserting it (#1174, 29-12-2026)
+
+- The order of a frame is in CMDLINK, which the VDP1 reads only in an assign mode (ST-013-R3, CMDCTRL's JP). An AND and an OR
+  a face where an assert is a load, a compare and a branch; the skip of `LINK_TYPE_SKIP_ASSIGN` stays.
+- `//?` What it costs a frame, against the word as it came, goes here with its measurement (`tests/mic3d/dual.py`).
+
+### A sound in the place of another: the pool stops, waits and plays (#1175, 29-12-2026)
+
+- A stopped sound's room is held 100 ms because the call only queues the key off. `codec_qoa_pool_replace()` waits for the
+  driver to take it (`scsp_sound_sync()`) and 6 ms for the release, only when there is no room otherwise.
+- The release at RR 1FH is 256 samples (#202's console measurement), at any pitch with KRS 0. `//?` No console run has
+  watched the slot's memory accesses end.
+- Not chosen: a shorter hold in `codec_qoa_pool_stop()`. The program would still ask again, and a shorter time has no bound
+  for the driver's queue unless it is read.
+
+### A background read past the disc's end is refused by the TOC's lead-out (#1179, 29-12-2026)
+
+- The drive stops at the lead-out and the engine asked again for ever. `cd_read_start()` refuses it; an unreadable TOC
+  refuses nothing. The blocking reads end by their own bound of 900 fields and were left.
+- `//?` The console's answer to a play past the lead-out, and a SAROO's lead-out, aren't measured.
+
+### Of libjanus only gamemath may be in an overlay too (#1172, 29-12-2026)
+
+- What may be in two places has no state. The interrupt vectors, `cpu_divu_ovfi_set()`, the allocator and the sync are the
+  program's alone, and the build stops if a member of gamemath ever has a byte that is written.
+- The overlay's copies are weak and go after the libraries on the link's line, so the resident code takes its own first; what
+  two overlays have is resident. Not chosen: a second link of the program to learn what it needs.
+- It moves by archive member: a resident call of one function keeps its whole file resident for the overlays.
