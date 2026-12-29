@@ -89,6 +89,26 @@
 #define SCENE_FLOOR_B_ROW 7
 #define SCENE_FLOOR_HALF 500
 
+// Two textured faces with the mesh's Gouraud, drawn with the colour table set and again with no render flag: one cut
+// by the near plane, one past the guard at the sides (#1124). The table leaves them as they are, so each quad of one
+// draw is a quad of the other. Their textures are after the grid's, their Gouraud table is the program's, and the
+// cut's tables are light_gst_set's pool.
+#define SCENE_CUT_NEAR_TEXTURE_VRAM 0x20100
+#define SCENE_CUT_GUARD_TEXTURE_VRAM 0x20200
+#define SCENE_GST_VRAM 0x14000
+#define SCENE_POOL_VRAM 0x13000
+#define SCENE_POOL_COUNT 32
+// The near one, a floor: its row, half width and far edge. The guard one, facing the eye: its depth and its screen
+// sides in dots, the second past SCENE_GUARD_DOTS.
+#define SCENE_CUT_NEAR_Y 20
+#define SCENE_CUT_NEAR_HALF 15
+#define SCENE_CUT_NEAR_FAR 100
+#define SCENE_CUT_GUARD_DEPTH 80
+#define SCENE_CUT_GUARD_LEFT -50
+#define SCENE_CUT_GUARD_RIGHT 500
+#define SCENE_CUT_GUARD_TOP -30
+#define SCENE_CUT_GUARD_BOTTOM -10
+
 #define SCENE_BACK_COLOR 0x8000
 
 #endif /* CUE_COLORS_H */

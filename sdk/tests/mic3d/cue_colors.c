@@ -32,7 +32,10 @@
 #define FACES (SCENE_MESHES * SCENE_MESH_FACES)
 #define LEVELS (1 << SCENE_LEVELS_LOG2)
 #define FLOORS 2
-#define MESH_COUNT (SCENE_MESHES + FLOORS)
+#define CUTS 2
+#define CUT_FIRST (SCENE_MESHES + FLOORS)
+#define MESH_COUNT (CUT_FIRST + CUTS)
+#define TEXTURES (1 + CUTS)
 #define TEXTURE_SIDE 8
 
 static workarea_mic3d_depth_values_t _depth_values;
@@ -56,7 +59,13 @@ static workarea_mic3d_t _workarea = {
 };
 
 static sort_list_t _sort_lists[SCENE_SORT_LIST_COUNT];
-static texture_t _texture;
+static texture_t _textures[TEXTURES];
+static vdp1_gouraud_table_t _pool[SCENE_POOL_COUNT];
+static fix16_vec3_t _cut_points[CUTS][CORNERS];
+static fix16_vec3_t _cut_normals[CUTS][CORNERS];
+static fix16_vec3_t _cut_polygon_normals[CUTS];
+static polygon_t _cut_polygons[CUTS];
+static attribute_t _cut_attributes[CUTS];
 
 static rgb1555_t _table[SCENE_ROWS][LEVELS];
 
@@ -76,6 +85,7 @@ static fix16_mat43_t _world;
 static void _table_make(void);
 static void _meshes_make(void);
 static void _cue_tables_put(void);
+static void _cuts_make(void);
 static void _group_draw(const uint32_t *list, uint32_t count);
 
 void
@@ -112,9 +122,17 @@ main(void)
 	render_sort_depth_set(_sort_lists, SCENE_SORT_LIST_COUNT);
 	render_guard_set(SCENE_GUARD_DOTS);
 
-	_texture.vram_index = TEXTURE_VRAM_INDEX(VDP1_VRAM(SCENE_TEXTURE_VRAM));
-	_texture.size = TEXTURE_SIZE(TEXTURE_SIDE, TEXTURE_SIDE);
-	tlist_set(&_texture, 1);
+	const uint32_t texture_vram[TEXTURES] = {
+		SCENE_TEXTURE_VRAM, SCENE_CUT_NEAR_TEXTURE_VRAM, SCENE_CUT_GUARD_TEXTURE_VRAM
+	};
+
+	for (uint32_t i = 0; i < TEXTURES; i++) {
+		_textures[i].vram_index = TEXTURE_VRAM_INDEX(VDP1_VRAM(texture_vram[i]));
+		_textures[i].size = TEXTURE_SIZE(TEXTURE_SIDE, TEXTURE_SIDE);
+	}
+	tlist_set(_textures, TEXTURES);
+	gst_set(VDP1_VRAM(SCENE_GST_VRAM));
+	light_gst_set(_pool, SCENE_POOL_COUNT, VDP1_VRAM(SCENE_POOL_VRAM));
 
 #ifdef CUE_PIECES
 	// Pieces for the textured face's texture, from a distance no face is within: none is drawn in pieces, but the
@@ -128,6 +146,7 @@ main(void)
 	_table_make();
 	_cue_tables_put();
 	_meshes_make();
+	_cuts_make();
 
 	const light_id_t light = 0;
 	const fix16_vec3_t direction = { .x = 0, .y = 0, .z = FIX16(1.0f) };
@@ -145,11 +164,15 @@ main(void)
 	const uint32_t flat[] = { SCENE_MESH_FLAT_FIRST, SCENE_MESH_FLAT_FIRST + 1 };
 	const uint32_t shift[] = { SCENE_MESH_SHIFT_FIRST, SCENE_MESH_SHIFT_FIRST + 1 };
 	const uint32_t gouraud[] = { SCENE_MESH_GOURAUD_FIRST, SCENE_MESH_GOURAUD_FIRST + 1 };
+	const uint32_t cuts[] = { CUT_FIRST, CUT_FIRST + 1 };
 
 	while (true) {
 		render_depth_cue_colors_set(&_table[0][0], LEVELS, FIX16(SCENE_EVEN_NEAR), FIX16(SCENE_EVEN_FAR));
 		render_flags_set(RENDER_FLAGS_DEPTH_CUE);
 		_group_draw(even, 4);
+		_group_draw(cuts, CUTS);
+		render_flags_set(RENDER_FLAGS_NONE);
+		_group_draw(cuts, CUTS);
 
 		render_flags_set(RENDER_FLAGS_FLAT_LIGHTING | RENDER_FLAGS_DEPTH_CUE);
 		_group_draw(flat, 2);
@@ -315,6 +338,58 @@ _meshes_make(void)
 		mesh->polygons_count = 1;
 		mesh->polygon_normals = &_floor_polygon_normals[f];
 	}
+}
+
+// The two textured faces with the mesh's Gouraud, and the program's table they take, its corners' colours all apart
+static void
+_cuts_make(void)
+{
+	const fix16_t near_half = fix16_int32_from(SCENE_CUT_NEAR_HALF);
+	const fix16_t near_y = fix16_int32_from(SCENE_CUT_NEAR_Y);
+	const fix16_t near_z = fix16_int32_from(-SCENE_FLOOR_NEAR_Z);
+	const fix16_t far_z = fix16_int32_from(-SCENE_CUT_NEAR_FAR);
+
+	_cut_points[0][0] = (fix16_vec3_t){ .x = -near_half, .y = near_y, .z = far_z };
+	_cut_points[0][1] = (fix16_vec3_t){ .x = near_half, .y = near_y, .z = far_z };
+	_cut_points[0][2] = (fix16_vec3_t){ .x = near_half, .y = near_y, .z = near_z };
+	_cut_points[0][3] = (fix16_vec3_t){ .x = -near_half, .y = near_y, .z = near_z };
+
+	// As _meshes_make's: the screen's x is the world's mirrored
+	const int32_t depth = SCENE_CUT_GUARD_DEPTH;
+	const fix16_t left = -(((int64_t)SCENE_CUT_GUARD_LEFT * depth * 65536) / SCENE_SCREEN_DISTANCE);
+	const fix16_t right = -(((int64_t)SCENE_CUT_GUARD_RIGHT * depth * 65536) / SCENE_SCREEN_DISTANCE);
+	const fix16_t top = ((int64_t)SCENE_CUT_GUARD_TOP * depth * 65536) / SCENE_SCREEN_DISTANCE;
+	const fix16_t bottom = ((int64_t)SCENE_CUT_GUARD_BOTTOM * depth * 65536) / SCENE_SCREEN_DISTANCE;
+	const fix16_t z = fix16_int32_from(-depth);
+
+	_cut_points[1][0] = (fix16_vec3_t){ .x = left, .y = top, .z = z };
+	_cut_points[1][1] = (fix16_vec3_t){ .x = right, .y = top, .z = z };
+	_cut_points[1][2] = (fix16_vec3_t){ .x = right, .y = bottom, .z = z };
+	_cut_points[1][3] = (fix16_vec3_t){ .x = left, .y = bottom, .z = z };
+
+	for (uint32_t f = 0; f < CUTS; f++) {
+		_face_make(_cut_normals[f], &_cut_polygon_normals[f], &_cut_polygons[f], &_cut_attributes[f], 0, 1 + f, 0);
+		_cut_polygons[f].flags.use_texture = true;
+		_cut_attributes[f].control.raw = SCENE_CTRL_SPRITE;
+		_cut_attributes[f].draw_mode.raw = SCENE_PMOD_TEXTURE | SCENE_PMOD_GOURAUD;
+
+		mesh_t * const mesh = &_meshes[CUT_FIRST + f];
+
+		mesh->points = _cut_points[f];
+		mesh->points_count = CORNERS;
+		mesh->normals = _cut_normals[f];
+		mesh->polygons = &_cut_polygons[f];
+		mesh->attributes = &_cut_attributes[f];
+		mesh->polygons_count = 1;
+		mesh->polygon_normals = &_cut_polygon_normals[f];
+	}
+
+	volatile uint16_t * const table = (volatile uint16_t *)VDP1_VRAM(SCENE_GST_VRAM);
+
+	table[0] = 0x801F;
+	table[1] = 0x83E0;
+	table[2] = 0xFC00;
+	table[3] = 0xFFFF;
 }
 
 // The Gouraud cue's tables, a word at a time: table k's entries are 0x8000 | k

@@ -404,7 +404,8 @@ static uint32_t _clip_flags_calculate(const int16_vec2_t *screen_points,
 
 static inline uint32_t _face_turn(uint32_t clip_flags);
 static inline uint32_t _face_turn_flips(uint32_t clip_flags);
-static inline bool _face_gouraud(const attribute_t *attribute);
+static inline bool _face_gouraud(const faces_t *faces, bool textured,
+    const attribute_t *attribute);
 static void _cmdt_gouraud_turn(vdp1_cmdt_t *cmdt, uint32_t turn);
 static uint16_t _gouraud_table_turn(const volatile uint16_t *table,
     uint32_t turn);
@@ -1831,7 +1832,8 @@ _face_split(pipeline_t *pipeline, const faces_t *faces,
     const polygon_t *polygon, const attribute_t *attribute,
     const texture_pieces_t *pieces, split_face_t *record)
 {
-    if (((faces->modes & FACES_LIT) == 0) && _face_gouraud(attribute)) {
+    if (((faces->modes & FACES_LIT) == 0) &&
+        _face_gouraud(faces, polygon->flags.use_texture, attribute)) {
         return _face_defer(faces, polygon, record);
     }
 
@@ -2926,7 +2928,11 @@ _inner_table_get(vdp1_cmdt_t *cmdt, split_face_t *record)
         return light->gouraud_tables[pool_slot].colors;
     }
 
-    if (RENDER_FLAG_TEST(DEPTH_CUE)) {
+    /* The Gouraud cue's table is its level's, with four equal entries: there
+     * is nothing to cut in it. With the cue from a table of colours a textured
+     * face keeps the program's (#1141) */
+    if (RENDER_FLAG_TEST(DEPTH_CUE) &&
+        (__state.render->depth_cue_colors == NULL)) {
         return NULL;
     }
 
@@ -3229,7 +3235,8 @@ _inner_face_note(pipeline_t *pipeline, const faces_t *faces,
     const split_face_t * const records_end =
         pipeline->records_limit - (pipeline->polygons_end - (polygon + 1));
 
-    if ((((faces->modes & FACES_LIT) == 0) && _face_gouraud(attribute)) ||
+    if ((((faces->modes & FACES_LIT) == 0) &&
+            _face_gouraud(faces, polygon->flags.use_texture, attribute)) ||
         ((records_end - record) < INNER_QUADS_MAX)) {
         *record_at = _face_defer(faces, polygon, record);
 
@@ -3741,7 +3748,8 @@ _clip_corners_load(pipeline_t *pipeline,
     const attribute_t * const attribute = &mesh->attributes[polygon_index];
 
     const bool lit = __light_enabled();
-    const bool gouraud = _face_gouraud(attribute);
+    const bool gouraud =
+        _face_gouraud(faces, pipeline->polygon.flags.use_texture, attribute);
 
     const volatile uint16_t *table = NULL;
 
@@ -4174,7 +4182,10 @@ _clip_piece_emit(pipeline_t *pipeline,
      * table holds its whole corners' colours. The tables are libmic3d's
      * own, light_gst_set's, put with the lit ones; __light_gst_alloc stops
      * on the pool's assert past its count (#144) */
-    if (__light_enabled() || (_face_gouraud(attribute) && (cue_color == 0))) {
+    const bool textured = pipeline->polygon.flags.use_texture;
+
+    if (__light_enabled() ||
+        _face_gouraud(pipeline->faces, textured, attribute)) {
         rgb1555_t *colors;
 
         if (on_slave) {
@@ -4196,8 +4207,6 @@ _clip_piece_emit(pipeline_t *pipeline,
     } else {
         shading_slot = __gst_slot_calculate(attribute->shading_slot);
     }
-
-    const bool textured = pipeline->polygon.flags.use_texture;
 
     if (cue_color != 0) {
         color = cue_color;
@@ -4416,13 +4425,17 @@ _face_turn_flips(uint32_t clip_flags)
 
 /* Whether a face goes out with a table of its own Gouraud colours: one the mesh
  * shades (CMDPMOD's Gouraud bit), unless the depth cue gives it its level's
- * table instead (#574), which nothing turns or cuts. attribute is the face's
- * own */
+ * table instead (#574), which nothing turns or cuts. A cue from a table of
+ * colours leaves a textured face as the mesh has it (#1141), its Gouraud with
+ * it, and takes the bit off an untextured one. textured and attribute are the
+ * face's own */
 static inline bool __always_inline
-_face_gouraud(const attribute_t *attribute)
+_face_gouraud(const faces_t *faces, bool textured,
+    const attribute_t *attribute)
 {
     return (((attribute->draw_mode.raw & PMOD_GOURAUD) != 0) &&
-        !RENDER_FLAG_TEST(DEPTH_CUE));
+        (!RENDER_FLAG_TEST(DEPTH_CUE) ||
+            (textured && ((faces->modes & FACES_CUE_COLORS) != 0))));
 }
 
 /* render_cmdt_insert turns a program's command as _face_turn turns a face, and the VDP1 gives a Gouraud table's entry N to the vertex it

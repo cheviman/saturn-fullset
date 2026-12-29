@@ -4,7 +4,8 @@
 #               that the slave did work in all but the first, and, from cue_colors.h alone and mic3d.h's arithmetic, each
 #               face's words: the table's colour of its row and level with no Gouraud bit, its face left out when the
 #               entry is 0000H, a textured face as the mesh has it, the Gouraud cue back after it, and the floors cut by
-#               the near plane (B's quads all left out). With --control it runs the disc linked with a copy of
+#               the near plane (B's quads all left out), and two textured faces with Gouraud cut by the near plane and past
+#               the guard, each quad with its table of the pool and the same as with no render flag. With --control it runs the disc linked with a copy of
 #               libmic3d's shade.c that gives every face the first row, which must fail the check.
 #
 #               --costs prints what a face costs the master with each cue, cue_costs.c's report.
@@ -112,14 +113,46 @@ def is_floor(s, colr):
 	return colr >> 8 in (0x80 | s["FLOOR_A_ROW"], 0x80 | s["FLOOR_B_ROW"])
 
 
-def check(s, lst):
+def check_cuts(s, cuts, vram):
+	"""The textured faces with Gouraud: cuts holds, for each, its quads of both draws, with the table's cue and with no
+	render flag. Each quad's table is one of the pool's, and every quad, its table's entries for its address and its
+	link aside, is in the list an even number of times."""
 	fails, oks = [], []
+	first = s["POOL_VRAM"] >> 3
+	for name, quads in cuts.items():
+		if not quads:
+			fails.append("FAIL the textured face cut %s has no quad in the list" % name)
+			continue
+		times = {}
+		for c in quads:
+			grda = c[14]
+			if not first <= grda < first + s["POOL_COUNT"]:
+				fails.append("FAIL the textured face cut %s: CMDGRDA 0x%04X is not one of the pool's" % (name, grda))
+				continue
+			table = vram[grda * 8:grda * 8 + 8]
+			key = (c[0] & ~projection.CTRL_JP_MASK,) + c[2:14] + (table,)
+			times[key] = times.get(key, 0) + 1
+		odd = sum(1 for n in times.values() if n % 2)
+		if odd:
+			fails.append("FAIL the textured face cut %s: %d quads differ from the draw with no render flag" % (name, odd))
+		else:
+			oks.append("ok   the textured face cut %s: %d quads, as with no render flag" % (name, len(quads)))
+	return fails, oks
+
+
+def check(s, lst, vram):
+	fails, oks = [], []
+	cuts = {"by the near plane": [], "by the guard": []}
+	textures = {s["CUT_NEAR_TEXTURE_VRAM"] >> 3: "by the near plane", s["CUT_GUARD_TEXTURE_VRAM"] >> 3: "by the guard"}
 	faces = expected(s)
 	found = [[] for _ in faces]
 	floor_a, floor_b = [], []
 	words = {"CTRL": 0, "PMOD": 2, "COLR": 3, "GRDA": 14}
 	for c in lst:
 		colr = c[words["COLR"]]
+		if c[words["PMOD"]] & s["PMOD_GOURAUD"] and c[4] in textures:
+			cuts[textures[c[4]]].append(c)
+			continue
 		if is_floor(s, colr):
 			(floor_a if colr >> 8 == 0x80 | s["FLOOR_A_ROW"] else floor_b).append(c)
 			continue
@@ -163,7 +196,8 @@ def check(s, lst):
 		fails.append("FAIL floor B is past the cue and has %d quads in the list" % len(floor_b))
 	oks.append("ok   floor A: %d quads, CMDCOLR %s; floor B left out" % (len(floor_a),
 		" ".join(sorted("0x%04X" % c[3] for c in floor_a))))
-	return fails, oks
+	cut_fails, cut_oks = check_cuts(s, cuts, vram)
+	return fails + cut_fails, oks + cut_oks
 
 
 def costs(args, discs, out):
@@ -200,7 +234,8 @@ def main(argv):
 		return costs(args, discs, out)
 
 	if args.control:
-		fails, _ = check(s, commands(run_disc(args, discs, CONTROL, out / "control")))
+		vram = run_disc(args, discs, CONTROL, out / "control")
+		fails, _ = check(s, commands(vram), vram)
 		for line in fails[:8]:
 			print("       " + line)
 		print("cue_colors: the control failed as it must (%d places)" % len(fails) if fails else
@@ -217,7 +252,7 @@ def main(argv):
 		print("%s: %d commands, slave ticks %d" % (disc, len(lists[disc]), ticks))
 		if (ticks == 0) != (disc == DISCS[0]):
 			fails.append("FAIL %s: the slave's ticks are %d" % (disc, ticks))
-		f, oks = check(s, lists[disc])
+		f, oks = check(s, lists[disc], vram)
 		fails += ["%s: %s" % (disc, line) for line in f]
 		for line in oks:
 			print(line)
