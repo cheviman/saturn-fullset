@@ -1,7 +1,7 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.4.3
+	Version:      0.4.4
 	Created:      28-11-2026
 	Modified:     29-12-2026
 	Author:       Sebastian Toyos
@@ -184,7 +184,7 @@ The last 6 frames of m224 before the dump, each from one V-blank-in to the next,
 - at 11795: SCU: SCU IMS FFFFF17C
 - at 64904: interrupt, V-blank-out
 - at 64944: SCU: SCU IMS FFFFF1FE
-- at 65045: VDP1: VDP1 FBCR 0000
+- at 65045: VDP1: VDP1 FBCR 0000 (this program's third argument is 1; the others are in "What FBCR gets at each V-blank-out", below)
 - at 65070: SCU: SCU D1EN 00000000, SCU D1W 06058000, SCU D1AD 00000101, SCU D1MD 01000007, SCU D1EN 00000101
 - at 65112: interrupt, level-1 DMA end
 - at 65158: SCU: SCU IMS FFFFFDFF, SCU IMS FFFFF1FE, SCU IMS FFFFF17C
@@ -210,7 +210,41 @@ Each of the 8 slSynch calls after "case done" is between two marks; what passed 
 - fm1, third argument -1: V-blank-ins in each call 1 1 1 1 1 1 1 1; each returned 778 to 787 master cycles after the last V-blank-out.
 - fm2, third argument -2: V-blank-ins in each call 2 2 2 2 2 2 2 2; each returned 777 to 785 master cycles after the last V-blank-out.
 
-So slSynch returns once the V-blank-out of the frame it waits for has passed (the VDP1 frame change, FBCR, and the level-1 DMA above are done in that V-blank-out), and the third argument n of slInitSystem makes each slSynch last n V-blank-ins (checked for n = 1, 2 and 3). With -1 and -2 (SaturnRingLib passes -1 for SRL_FRAMERATE 0, and calls slDynamicFrame(ON), which these runs do not) each slSynch lasted 1 and 2 V-blank-ins, as 1 and 2 do. //? What a negative argument changes with slDynamicFrame on, or with a frame that draws more than the VDP1 finishes in one frame, is not measured.
+So slSynch returns once the V-blank-out of the frame it waits for has passed (the VDP1 frame change, FBCR, and the level-1 DMA above are done in that V-blank-out), and the third argument n of slInitSystem makes each slSynch last n V-blank-ins (checked for n = 1, 2 and 3). With -1 and -2 (SaturnRingLib passes -1 for SRL_FRAMERATE 0, and calls slDynamicFrame(ON), which these runs do not) each slSynch lasted 1 and 2 V-blank-ins, as 1 and 2 do. What a negative argument changes when the VDP1 needs more than one frame for a list is in the next part.
+
+### What FBCR gets at each V-blank-out (#1206)
+
+In each V-blank-out SGL writes FBCR (the VDP1's frame buffer change register, ST-013-R3 4.2) once or not at all, and starts the level-1 DMA that takes the frame's list, or doesn't. Four things decide it: SynchConst, SynchCount as the V-blank-out finds it (before taking its 1), the TV mode, and whether the dynamic frame is on. The third argument n of slInitSystem only sets two of them: SynchConst, and the dynamic frame, on where n is negative. A program that writes SynchConst, or calls slDynamicFrame, gets what the table says for what it wrote, whatever n was; n = 0 does as 1. "A new list" below is one whose slSynch was called after the last list went.
+
+Without interlace, and with the dynamic frame off (n of 0 or more, or slDynamicFrame(OFF)):
+
+| SynchConst | SynchCount | FBCR | the list |
+|---|---|---|---|
+| 1 | 0 or more | 0000 | goes when it is new and SynchCount is 0 |
+| not 1 | 2 or more | no write | no |
+| not 1 | 1 | 0002 | no |
+| not 1 | 0 or less | 0003 | goes, also when it isn't new |
+
+So with SynchConst 2 a frame is 0002, 0003; with 3, no write, 0002, 0003; with 4 and 5, one V-blank-out with no write more each. A late frame takes SynchCount below 0 and gets 0003, with the same list again, at every V-blank-out until a slSynch comes. A list the VDP1 is still drawing changes nothing here: the 0003 is written and the next list goes over it.
+
+Without interlace, and with the dynamic frame on (n below 0, or slDynamicFrame(ON)):
+
+| SynchCount | EDSR | FBCR | the list |
+|---|---|---|---|
+| not 0 | not read | no write | no |
+| 0 | read: CEF (bit 1, ST-013-R3 4.6) at 0, the VDP1 is still drawing | no write | no |
+| 0 | read: CEF at 1, no new list | no write | no |
+| 0 | read: CEF at 1, a new list | 0003 | goes |
+
+SynchConst 1 is no exception here. 0002 is never written. BEF, EDSR's bit 0, doesn't count: with EDSR at 0002 the list goes as with 0003. SynchCount stays at 0 while it waits, so a frame lasts SynchConst V-blank-outs, or as many more as the VDP1 needs to end the list before: a list is never cut, and slSynch returns after the V-blank-out in which its own goes. Late frames aren't made up.
+
+With interlace (TV_704x480 and TV_320x448), whatever SynchConst, SynchCount and the dynamic frame are, every V-blank-out reads TVSTAT and writes FBCR by the field: 000C where ODD (bit 1) is 1 and 0008 where it is 0, that is DIE set, and DIL as ODD (4.2, p. 43). It follows the field and not the count: with SynchConst 3, or SynchCount written so that the frames begin at the other field, the values keep to ODD. The list goes when it is new and SynchCount is 0, and EDSR is never read. slInitSystem leaves SynchConst at 2 for n = 1, 2, -1 and -2, and at 4 for 3 (TV_704x480; 1 and 2 also in TV_320x448).
+
+What slInitSystem itself runs before it returns (without interlace, n from -3 to 3): a first V-blank-out that gets 0000 whatever n is, then four frames, four lists, with SynchConst already set and the dynamic frame off also where n is negative. So with n = -1 those V-blank-outs get 0000, and with -2 and -3 what 2 and 3 give. The first V-blank-out after slInitSystem returns is already by the second table.
+
+Measured (#1206): native emulator, chevoz a9ed3799, Sega's SGL: [`records/synch_fbcr.txt`](records/synch_fbcr.txt), 51 programs with n from -3 to 5, SynchConst 0 to 5, slDynamicFrame before or among the frames, four TV modes, frames 1 to 12 V-blank-ins late and lists the VDP1 is still drawing up to 8 V-blank-outs later. The tables give what is written and whether the list goes at all 3369 V-blank-outs, and SynchCount's changes (below) all 1893 it could be followed through. Broken copies miss: interlace as the other modes, 1000; DIL by the count, 117; no dynamic frame, 893; the dynamic frame sending a list that isn't new, 89, not waiting for CEF, 264, writing 0002 at 1, 202; SynchConst 1 as the others, 440; 0002 also at 2, 140; the list only at 0, 78.
+
+//? Not measured: the console. The other interlaced modes. What a program sees of the VDP1's side is the native's (when the frame changes after the write, and when EDSR shows it).
 
 ### The texture table
 
@@ -412,7 +446,9 @@ The number of V-blank-ins each slSynch lasts. slInitSystem sets it from its thir
 
 Writing it changes how long the next slSynch calls last, by the rule under SynchCount: once a slSynch has left SynchCount at SynchConst - 1, each slSynch lasts SynchConst V-blank-ins. In the runs that wrote it, those calls lasted: v_c2 (SynchConst = 2): 2 2; v_c3 (SynchConst = 3): 3 3 3; v_dyn1 (slDynamicFrame(ON), then SynchConst = 1 (SaturnRingLib's SRL_FRAMERATE 0)): 1 1 1 1 1 1; v_dyn2 (slDynamicFrame(ON), then SynchConst = 2 (SaturnRingLib's SRL_FRAMERATE -2)): 2 2 2 2 2; v_f2c1 (SynchConst = 1): 1 1 1 1 1 1. The VDP2 registers are copied once each SynchConst V-blank-ins (under VDP2_RAMCTL).
 
-//? Not measured: 0, and values above 127; a negative argument with slDynamicFrame(ON) and a frame that draws more than the VDP1 finishes in one frame (with nothing drawn, v_dyn1 and v_dyn2 behaved as v_fm1 and v_fm2 in all 9 reads, the polling and the 6 timed slSynch).
+With 0 slSynch stops waiting (#1206): the first one leaves SynchCount at -1, and from there every slSynch returns at once. With the dynamic frame off every V-blank-out gets 0003 and sends the list; with it on none does any more, since SynchCount never is 0 again, and the picture stays.
+
+//? Not measured: values above 127.
 
 ## `SynchCount`
 
@@ -424,13 +460,15 @@ While nothing calls slSynch, each V-blank-out takes 1 from it while it is above 
 - it goes on below 0, as a signed byte (0, -1, -2, ..., read as 255, 254, ...): v_f2, v_f3, v_c2, v_c3, v_f2cnt5; for example v_f3 polled 2 1 0 -1 -2 -3 -4, one value a frame.
 - it goes back to 1 and down again: v_r704 (polled 1 0 1 0 1 0 1).
 
-The runs where it went below 0 are those where slInitSystem's third argument was positive and SynchConst was above 1, whether slInitSystem set it so or the program wrote it; with TV_704x480, where slInitSystem set SynchConst to 2 from an argument of 1, it went back to 1 instead.
+What decides (#1206, the same 51 programs): with interlace, a V-blank-out that finds it at 0 leaves it at 1, whatever SynchConst is (3 and 4 also go 0, 1, 0, 1) and whatever the argument's sign; without it, it stays at 0 where SynchConst is 1 or the dynamic frame is on, by the argument's sign or by slDynamicFrame(ON), and goes on below 0 everywhere else, whether slInitSystem set SynchConst or the program wrote it.
 
 slSynch, called in the active display (after a V-blank-out, before the next V-blank-in) with SynchCount at c (read as a signed byte) and SynchConst at k: when c is 0 or more it returns after c + 1 V-blank-ins, 753 to 815 master cycles after the V-blank-out that follows the last of them, and leaves SynchCount at k - 1; when c is below 0 it returns at once, with no V-blank-in or V-blank-out, and leaves c + k. Counted in V-blank-outs the rule is the same wherever it is called: it returns after c + 1 of them. Checked against all 110 calls whose c the runs know (97 that waited, 13 that did not), in all 18 runs; all of them began in the active display. Called inside the vertical blank (after a V-blank-in, before its V-blank-out) with SynchCount at 0, it returned at that V-blank-out, with no V-blank-in: the first slSynch after the case's printing (many frames long), in the runs where SynchCount stays at 0, lasted no V-blank-in and one V-blank-out where it began inside the blank (v_cnt4, v_direct, v_dist, v_dyn2, v_exten, v_f1, v_fm1, v_r240, v_ramctl) and one V-blank-in where it began in the active display (v_dyn1, v_f2c1, v_fm2). With SynchConst 2 and 3, called inside the blank with SynchCount at 0, 1 and 2, it lasted 0, 1 and 2 V-blank-ins (runs g, h and j of synch_late.txt). So frames that run late, in the runs where SynchCount goes below 0, are made up by the next slSynch calls returning at once until SynchCount is back at 0 or more: v_c2 polled down to -6, and its 6 slSynch then lasted 0 0 0 1 2 2 V-blank-ins, leaving -4 -2 0 1 1 1. Where it stays at 0, late frames are not made up: the first slSynch after the printing waited for the next V-blank-out, as above, and none of probe.c's 8 marked slSynch in those runs returned without one.
 
 Writing it sets the length of the next slSynch by that rule: SynchCount = 4 right before a slSynch made it last 5 V-blank-ins (v_cnt4, SynchConst 1), and 5 made it last 6 (v_f2cnt5, SynchConst 2).
 
-//? Not measured: what decides between staying at 0, going below it and going back to 1 beyond the runs above (the 704x480 run, the one interlaced mode measured, had a positive argument and SynchConst 2 and still went back to 1); negative values written by the program where it stays at 0.
+With the dynamic frame on, a slSynch that waits takes one V-blank-out more for each one that finds SynchCount at 0 and the VDP1 still drawing ("What FBCR gets at each V-blank-out", above). A negative value written by the program where SynchCount stays at 0 is made up as the ones below 0 are: with -3, SynchConst 1, dynamic frame off and on, three slSynch returned at once, leaving -2, -1 and 0, and the next one waited (#1206).
+
+//? Not measured: a V-blank-out that finds a negative value the program wrote, where SynchConst is 1.
 
 ## `VDP2_EXTEN`
 
@@ -557,6 +595,17 @@ It purges nothing (#981): a block read through the cache after slDMACopy's retur
 ## `slDynamicFrame`
 
 `bool slDynamicFrame(uint16_t)`
+
+Turns the dynamic frame on (ON) or off (OFF): with it on a frame lasts until the VDP1 has ended the list before, instead of a fixed number of V-blank-outs. What it changes in each V-blank-out is in "What FBCR gets at each V-blank-out", at the head of this file. A negative third argument of slInitSystem turns it on, and slDynamicFrame(OFF) takes that back; a positive one leaves it off, and slDynamicFrame(ON) turns it on, with SynchConst as it is. With interlace it changes nothing.
+
+What the call itself does (#1206):
+
+- ON, without interlace, reads EDSR. With CEF at 1 it returns with nothing written. With CEF at 0, the VDP1 still drawing, it writes 0003 to FBCR once and returns only when it reads CEF at 1. The write changes the frame at the next V-blank-out, so the drawing is cut and the VDP1 begins the same list again: a list that takes between 8 and 9 frames kept the call waiting for 8 or 9 V-blank-outs. While it waits, every V-blank-in finds SynchCount at 3, and the V-blank-outs write nothing and send no list; after it, SynchCount goes on from SynchConst - 1.
+- ON with interlace and OFF in either read and write no VDP1 register and don't wait.
+
+**ON can leave the program waiting for ever.** With SynchConst 1 and the dynamic frame off, FBCR is left at 0000, where the VDP1 changes frame, and begins its list again, at every field. A slDynamicFrame(ON) called right after the slSynch that sent a list longer than a field still reads the CEF of the list before, 1, and writes nothing: FBCR stays at 0000, the long list is cut at every field and never ends, CEF is never 1 again, and the next slSynch doesn't return (85 V-blank-outs watched, to the end of the trace). The same call a little later, once EDSR shows the VDP1 drawing, writes its 0003 and the program goes on; with SynchConst 2 FBCR is left at 0003 and the call right after slSynch does no harm.
+
+Measured (#1206): native emulator, chevoz a9ed3799, Sega's SGL: [`records/synch_fbcr.txt`](records/synch_fbcr.txt), its last part for the call. //? Not measured on the console, where the time EDSR takes to show the new list decides how long the bad moment lasts.
 
 Both calls, slDynamicFrame(ON) then slDynamicFrame(OFF), returned 1, and the dump showed no difference from the control.
 
@@ -698,7 +747,7 @@ Measured (#255): native emulator, the --events traces of "slSynch and slInitSyst
 
 Measured (#250): native emulator, commit 31809f2a: the slave's function in slSlaveFunc's record.
 
-**When a frame's list goes to the VDP1 (#18, #550).** Every slSynch leaves its frame's list waiting, in place of the one that waited, whether it waits for a V-blank or returns at once. The list goes at the next V-blank-out that finds SynchCount (above) at 0 or less, before taking its 1 from it, and at no other. So:
+**When a frame's list goes to the VDP1 (#18, #550).** Every slSynch leaves its frame's list waiting, in place of the one that waited, whether it waits for a V-blank or returns at once. The list goes at the next V-blank-out that finds SynchCount (above) at 0 or less, before taking its 1 from it, and at no other; with the dynamic frame on (a negative third argument, or slDynamicFrame(ON)) that V-blank-out must also find that the VDP1 has ended the list before ("What FBCR gets at each V-blank-out", at the head of this file, #1206). So, with it off:
 
 - A slSynch that waits returns after the V-blank-out that sent its own list, the last one it waits for: with SynchConst 2 the one in the middle sends nothing and doesn't change VDP1's frame.
 - Where SynchCount is below 0, the slSynch calls after a late frame return at once, with no V-blank-in. When the next slSynch comes before the V-blank-out that would send it, the list of the one that returned is never in VDP1 VRAM.
@@ -708,7 +757,7 @@ Measured (#550): native emulator, chevoz a9ed3799, Sega's SGL: [`records/synch_l
 
 Measured (#18): with SynchConst 2 and a frame made 5 V-blank-ins late, the late frame's own slSynch and the next one returned at once (SynchCount -1, then 1), table 3 still held the list of the frame before the late one after both, and after the next slSynch, which waited one V-blank-in, it held that slSynch's own list: of the lists 10A, 10B and 10C, only 10C was ever in VRAM. The same with the second late frame. With SynchConst 1 no slSynch returned at once, and every frame's list was in VRAM after its slSynch, the late one's included. So a list waiting for a V-blank is replaced by the next slSynch's when that one comes before the V-blank. (One slSetSprite in every frame of 40, its color the frame's number, two frames made late on purpose by a loop that counts V-blank-ins with slIntFunction; after each slSynch: SynchCount, the V-blank-ins counted, VCNT and tables 3 and 4. Native emulator, commit 1129befd, Sega's SGL.)
 
-//? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one; a V-blank-out that comes while the slave still makes the polygons of the list that waits (synch_late.txt's frames have one sprite); a late frame with a negative third argument, where SynchCount stays at 0; and on the console.
+//? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one; a V-blank-out that comes while the slave still makes the polygons of the list that waits (synch_late.txt's frames have one sprite); and on the console.
 
 ## `slTransferEntry`
 

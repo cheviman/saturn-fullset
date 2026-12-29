@@ -1,7 +1,7 @@
 <!--
 	Name:         README.md
 	Description:  What spec/ is: the clean room's output for SGL and SBL (#22), and how it is made and read
-	Version:      0.2.9
+	Version:      0.3.0
 	Created:      28-11-2026
 	Modified:     29-12-2026
 	Author:       Sebastian Toyos
@@ -115,7 +115,7 @@ Sega's original headers was not checked: the original headers were not read.
     `slScrAutoDisp_places.txt`, `rotation_copy.txt`, `lit_texture.txt` and `dma_count.txt` (#934).
   - Those of 29-12-2026, on the native of commit a9ed3799:
     - `list_dirs.txt` (#549).
-    - `synch_late.txt` (#550).
+    - `synch_late.txt` (#550) and `synch_fbcr.txt` (#1206).
     - `list_far_calls.txt`, `list_least_z.txt`, `list_near_key.txt` and `list_near_out.txt` (#1056).
     - `cdc.txt`, measured again, and `cdc_states.txt` (#1109).
 
