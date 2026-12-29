@@ -78,6 +78,8 @@ typedef struct watch_config {
 ///
 /// ### Example
 /// @code{.c}
+/// extern void frame_draw(void);
+///
 /// watch_start(NULL);
 ///
 /// while (true) {
@@ -110,6 +112,8 @@ extern void watch_alive(void);
 ///
 /// ### Example
 /// @code{.c}
+/// extern volatile bool song_ready;
+///
 /// const char * const outer = watch_wait_begin("the song's first block");
 ///
 /// while (!song_ready) {
@@ -122,6 +126,10 @@ extern const char *watch_wait_begin(const char *name);
 ///
 /// ### Example
 /// @code{.c}
+/// const char * const outer = watch_wait_begin("the menu's pictures");
+///
+/// vdp2_sync();
+/// vdp2_sync_wait();
 /// watch_wait_end(outer);
 /// @endcode
 extern void watch_wait_end(const char *outer);
@@ -129,6 +137,8 @@ extern void watch_wait_end(const char *outer);
 ///
 /// ### Example
 /// @code{.c}
+/// extern bool level_part_load(void);
+///
 /// while (level_part_load()) {
 /// 	watch_progress();
 /// }
