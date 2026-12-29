@@ -2,7 +2,7 @@
  *    Name:         math_stage.c
  *    Description:  The overlay test's overlay STAGE (#1172): libmic3d and gamemath draw a quad, the overlay's copies or the
  *                  program's by what the program gave the overlay.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -16,6 +16,9 @@
 #define SORT_LISTS	64
 // The bytes of a VDP1 command table (VDP1 User's Manual ST-013-R3, chapter 6).
 #define COMMAND_BYTES	32
+// The table of the first face's command: libmic3d's ORDER_INDEX (render.c), past its system clip, local
+// coordinates, clear polygon and draw end tables.
+#define FACE_TABLE	4
 
 static sort_list_t _sort_lists[SORT_LISTS];
 static fix16_vec3_t _points[4];
@@ -79,8 +82,9 @@ stage_run(workarea_mic3d_t *workarea, uint32_t *commands)
 	// What mic3d_init() left pointing into the region (saturn.cmake, LIBRARIES).
 	cpu_divu_ovfi_clear();
 
-	// FNV-1a over the commands in the VDP1's memory.
-	const volatile uint8_t * const vram = (const volatile uint8_t *)VDP1_VRAM(0);
+	// FNV-1a over the faces' commands in the VDP1's memory.
+	const volatile uint8_t * const vram =
+		(const volatile uint8_t *)VDP1_VRAM(FACE_TABLE * COMMAND_BYTES);
 	uint32_t hash = 0x811C9DC5UL;
 
 	for (uint32_t i = 0; i < (*commands * COMMAND_BYTES); i++) {

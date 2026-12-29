@@ -6,7 +6,7 @@
  *                  resident code calls fix16_sin() too: the program must have one sine table, which STAGE uses. With
  *                  OVERLAY_TEST_TWO: loads MATHA and MATHB, which each call fix16_sin(), and the program must have one. Each load's
  *                  and check's line goes out over the master's SCI and the screen, as main.c's.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -24,9 +24,11 @@
 
 #include "math_test.h"
 
-// The sine of 30 degrees is a half; what fix16_sin()'s table may be off by.
+// The sine of 30 degrees is a half. fix16_sin() reads a table of 1024 angles a turn with no interpolation
+// (fix16_sin.inc), so it may give the entry below by up to one step of the table, 2 pi / 1024 = 0x192 in fix16_t:
+// for 30 degrees entry 85, 0x7F8B.
 #define SINE_30		FIX16(0.5f)
-#define SINE_OFF	64
+#define SINE_OFF	0x192
 
 #ifndef OVERLAY_TEST_TWO
 static workarea_mic3d_depth_values_t _depth_values;
@@ -100,7 +102,7 @@ _load(const char *name)
 static bool
 _is_half(fix16_t sine)
 {
-	return abs((int)(sine - SINE_30)) < SINE_OFF;
+	return abs((int)(sine - SINE_30)) <= SINE_OFF;
 }
 
 int
@@ -135,9 +137,9 @@ main(void)
 		uint32_t commands = 0;
 		const uint32_t crc = stage_run(&_workarea, &commands);
 
-		// The quad and what libmic3d puts before and after it.
-		_check("commands", commands > 1, commands);
-		_check("picture", commands > 1, crc);
+		// The quad alone: render_cmdt_count_get() counts neither the clear polygon nor the list's own commands.
+		_check("commands", commands == 1, commands);
+		_check("picture", commands == 1, crc);
 	}
 #endif
 
