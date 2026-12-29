@@ -46,6 +46,7 @@
 #include <dbgio.h>
 #include <input.h>
 #include <pc_link.h>
+#include <watch.h>
 
 #include <gamemath.h>
 

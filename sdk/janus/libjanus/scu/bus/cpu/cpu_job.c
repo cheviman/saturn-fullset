@@ -28,6 +28,7 @@
 #include <cpu/registers.h>
 
 #include <scu/dsp.h>
+#include <watch.h>
 
 // kernel/crash/crash.c's (crash-internal.h says what it does). Declared here, and not included, because the stale
 // controls build a copy of this file with the installed headers alone (tests/jobs, tests/mic3d).
@@ -395,6 +396,8 @@ _idle(void)
 {
 	volatile cpu_ioregs_t * const cpu_ioregs = (volatile cpu_ioregs_t *)CPU_IOREG_BASE;
 	uint32_t turns = IDLE_LOOK_TURNS;
+
+	WATCH_SCOPE("cpu_jobs: a slave or DSP job");
 
 	__crash_slave_check();
 

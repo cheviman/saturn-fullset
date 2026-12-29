@@ -110,6 +110,7 @@ set(_libjanus_include_dirs
 	kernel/dbgio
 	kernel/input
 	kernel/link
+	kernel/watch
 	gamemath
 	scu
 	scu/bus/a/cs0/arp

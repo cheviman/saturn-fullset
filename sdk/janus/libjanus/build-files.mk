@@ -72,6 +72,12 @@ LIB_SRCS+= \
 	kernel/crash/crash_trace.c \
 	kernel/crash/jsym.c
 
+# watch_hooks.c first: the linker takes the first member of the archive that defines a name, and watch.c's are for a
+# program that asks for watch_start() alone (#1203)
+LIB_SRCS+= \
+	kernel/watch/watch_hooks.c \
+	kernel/watch/watch.c
+
 LIB_SRCS+= \
 	kernel/input/input.c
 
@@ -382,6 +388,9 @@ INSTALL_HEADER_FILES+= \
 
 INSTALL_HEADER_FILES+= \
 	./kernel/input/:input.h:janus/
+
+INSTALL_HEADER_FILES+= \
+	./kernel/watch/:watch.h:janus/
 
 INSTALL_HEADER_FILES+= \
 	./kernel/link/:pc_link.h:janus/
