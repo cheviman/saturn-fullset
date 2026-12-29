@@ -490,6 +490,7 @@ typedef struct draw_list_kept {
 /// #include <sprite_vram.h>
 ///
 /// static draw_list_kept_t window;
+/// sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT); // once, before the first alloc
 /// void *vram = sprite_vram_alloc(SPRITE_VRAM_CHAR, DRAW_LIST_KEPT_SIZE(704, 2), NULL);
 /// draw_list_kept_init(&window, (vdp1_vram_t)vram, 704, 2);
 /// @endcode
