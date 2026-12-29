@@ -50,6 +50,7 @@ What the program's side keeps up with, on the native emulator (saturn-chevoz 1f2
 | by interrupt, in a program that draws nothing | ok | ok | characters lost |
 | by interrupt, in `samples/pc_link`, which writes its screen each frame | ok at 52,488, the others not run | characters lost | not run |
 | by polling (`PC_LINK_RECEIVE_POLL`) | ok | ok | ok |
+| by DMA (`PC_LINK_RECEIVE_DMA`), in a program that draws each frame | ok | ok | ok |
 
 A character waits in one register, so the server has one character's time, 10 bits, to read it: 95 us at the second rate
 and 190 us at the fourth. V-blank's handlers run at the highest level, as the server's does, and the sample's take longer
@@ -62,7 +63,31 @@ console's rates are its own to say: a real access costs what the emulator says o
 Even at 52,488 a program can lose one: `tests/pc_link_guest` with a `log_error()` and a `printf()` each frame and its slave
 writing to work RAM without a pause loses a character about once in 40 KB, with V-blank-in's handler out of the cache, and
 none in 320 KB without the two lines. So what the PC sends is sent again when the status is 1 or 2, as `janus reload` does,
-up to four times, and a command that has no status (01H, 40H, 41H, 43H) is asked for again when no answer comes. Reception by the CPU's DMAC would wait for no handler, and isn't done.
+up to four times, and a command that has no status (01H, 40H, 41H, 43H) is asked for again when no answer comes.
+
+`//?` By interrupt at 104,976 even a program that draws nothing has next to no margin: with the same code, a few hundred
+bytes more or less before it in the program (chevoz f3ef7547, 29-12-2026) is the difference between no upload of 16 KB
+lost and all of them. None was lost at 52,488.
+
+**By DMA** (`PC_LINK_RECEIVE_DMA`, with `pc_link_config_t`'s `ring`) the SCI's receive request goes to the master's DMAC
+(SH7604 hardware manual, 9.3.2 and table 9.6, pp. 247-249) and no interrupt of the SCI is accepted, so no handler and no
+mask of the program's delays a character.
+
+- **Channel 1** (`PC_LINK_DMAC_CHANNEL`). Channel 0 is Janus's own transfers', libmic3d's and libsgl's, and each waits
+  for its channel to end. Channel 1 is `cd_read`'s copy, which the CPU makes meanwhile. A channel with a transfer under
+  way is refused (`PC_LINK_ERROR_DMAC`), and one another sets while the server is open closes it. The slave has its own
+  DMAC and its own SCI.
+- **The ring** goes back to its start when `pc_link_poll()` has taken all past its half (the DMAC has no mode that goes
+  round by itself), and is read past the cache. It wants twice what comes between two polls: 4 KB for a poll a frame.
+- **What is lost is counted** as by interrupt: the SCI's ORER and FER, looked at once the ring is empty. A ring that
+  fills stops the channel, and nothing is lost until a second character waits.
+- **An answer goes out whole in `pc_link_poll()`**, by polling: an upload holds the program for as long as it takes on
+  the line. gdb's 03H is seen there too, and stops with SIGTRAP, as by polling.
+
+On the emulator, receiving 256 KB at 209,953 in a program that draws each frame, `pc_link_poll()` takes 23 % of the
+master's time (the protocol, byte by byte; idle, 0.4 %) and the slave does 4 % less of its loop. `//?` The DMAC's own
+bus cycles are not in that: the emulator's transfer takes none. By the manual each character is one read of an on-chip
+register and one byte written to work RAM, 21,000 times a second.
 
 ## 2. A command
 
@@ -211,7 +236,7 @@ sh2eb-elf-gdb game.elf -ex "set serial baud 52488" -ex "target remote COM3"
 - **44H is for that one.** With 1, the stop's packet isn't sent, since the PC didn't ask for it and it would come in the
   middle of another answer: the PC asks for the state instead. gdb's first `q` packet ends that.
 - 03H stops the program where the receive interrupt finds it: with the interrupts masked, when they aren't any more. With
-  `PC_LINK_RECEIVE_POLL`, in `pc_link_poll()`.
+  `PC_LINK_RECEIVE_POLL` and `PC_LINK_RECEIVE_DMA`, in `pc_link_poll()`, and gdb is told SIGTRAP.
 - **What stops is the master**, and its interrupts with it. The slave, the sound CPU, the DMAs and the VDPs go on, so a
   program that waits for the V blank finds the picture some frames later. A breakpoint is a TRAPA written over the
   instruction, so it goes in work RAM only.

@@ -3,9 +3,9 @@
 Name:         pc_link_disc.py
 Description:  The PC link (#1076) on the native emulator: this program is the PC. It writes memory, runs a program and reads
               back what that one wrote and logged (#1080), damages what goes by, and says which rates each way of receiving keeps up with
-Version:      0.2.1
+Version:      0.3.0
 Created:      27-12-2026
-Modified:     28-12-2026 (0.2.1: Server takes more of the emulator's arguments, #1090), 27-12-2026
+Modified:     29-12-2026 (0.3.0: reception by DMA, #1081), 28-12-2026 (0.2.1: Server takes more of the emulator's arguments, #1090), 27-12-2026
 Author:       Sebastian Toyos
 
     py sdk/tests/pc_link_disc.py <repository's build of the sdk> [--rates] [the emulator's options]
@@ -36,7 +36,10 @@ VRAM = 0x25E40000
 REQUEST, REQUEST_MAGIC = 0x00200000, 0x50434C4B
 COUNTER, BLOCK, BLOCK_SIZE = 0x00200100, 0x00200200, 0x2000
 LOG_SIZE = 0x1000
-POLL, WIDE, LOG, RETURN = 1, 2, 4, 8
+POLL, WIDE, LOG, RETURN, DMA, SMALL, TAKEN, STEAL = 1, 2, 4, 8, 16, 32, 64, 128
+STATS, TAKEN_AT, STOLEN_AT = 0x00200180, REQUEST + 56, REQUEST + 60
+ASSET_SIZE, ASSET_LAYOUT, ASSET_COMMAND = 0x200, 0x4E313038, 0x42
+ERROR_DMAC = 8
 FRAMES = 10000000
 # The server gives a command up 2 seconds after the last byte; the PC waits for more than that of the emulator's time
 WAIT = 120.0
@@ -361,6 +364,125 @@ def protocol(server, program, sample):
 	check(counts(server) == 0, "and the slave of the one before is stopped", counts(server))
 
 
+def stats(server):
+	names = ("overruns", "framings", "damaged", "done", "frames", "poll", "ticks", "slave", "changed", "asset_sum")
+	return dict(zip(names, struct.unpack(">10I", server.download(STATS, 40))))
+
+
+def guest_open(server, program, divisor, flags):
+	"""tests/pc_link_guest at CLOCK's rate for divisor, asked and then run: whether it went up."""
+	server.upload(REQUEST, struct.pack(">IIIIII", REQUEST_MAGIC, 3, rate_near(CLOCK, divisor), flags, 0xFF, 0))
+	status = server.upload(PROGRAM, program, EXECUTE)
+	server.drain(1.0)
+	return status == OK
+
+
+def cost(first, last):
+	"""Of the time between two readings: the share in pc_link_poll(), and the slave's counts per 1000 ticks."""
+	ticks = (last["ticks"] - first["ticks"]) & 0xFFFFFFFF
+	poll = (last["poll"] - first["poll"]) & 0xFFFFFFFF
+	slave = (last["slave"] - first["slave"]) & 0xFFFFFFFF
+	return 100.0 * poll / ticks, 1000.0 * slave / ticks
+
+
+def dma(server, program):
+	"""By DMA, a program that draws each frame at the SCI's highest rate at 320 dots (#1081)."""
+	if not check(guest_open(server, program, 1, DMA), "DMA: the program goes up"):
+		return
+	server.ready()
+	data = noise(0x10000, 41)
+	time.sleep(2)
+	idle = stats(server), None
+	time.sleep(3)
+	idle = idle[0], stats(server)
+	first = stats(server)
+	wrong = 0
+	for turn in range(4):
+		if server.upload(VRAM, data) != OK or server.download(VRAM, len(data)) != data:
+			wrong += 1
+	last = stats(server)
+	rate = struct.unpack(">I", server.download(REQUEST + 20, 4))[0]
+	check(rate == rate_near(CLOCK, 1) and wrong == 0, "DMA at %d bit/s: 4 x 64 KB up, the same bytes down" % rate, wrong)
+	check((last["overruns"], last["framings"], last["damaged"]) == (0, 0, 0), "and no overrun, framing error or command lost", last)
+	check(last["frames"] - first["frames"] > 200, "the program drew meanwhile: %d frames" % (last["frames"] - first["frames"]))
+	print("     pc_link_poll() %.2f%% of the time idle, %.2f%% receiving (and sending, which holds it)" % (cost(*idle)[0],
+		cost(first, last)[0]))
+	print("     slave counts per 1000 ticks: %.2f idle, %.2f receiving" % (cost(*idle)[1], cost(first, last)[1]))
+
+	# Uploads alone, so no answer of 64 KB is in the poll's time.
+	first = stats(server)
+	for turn in range(4):
+		check_ok = server.upload(VRAM, data) == OK
+		if not check_ok:
+			break
+	last = stats(server)
+	check(check_ok and last["overruns"] == 0, "4 x 64 KB up with nothing down", last)
+	print("     receiving alone: pc_link_poll() %.2f%%, slave %.2f per 1000 ticks, %d bytes in %d frames" % (cost(first, last)
+		+ (4 * len(data), last["frames"] - first["frames"])))
+
+	# An asset, put in its place only with no DMA running: the server's own channel doesn't count.
+	asset = noise(ASSET_SIZE, 8)
+	head = struct.pack(">BIII", ASSET_COMMAND, 0, len(asset), ASSET_LAYOUT)
+	server.send(head + asset + bytes([crc(asset, crc(head))]))
+	status = server.take(1, 30.0)[0]
+	time.sleep(1)
+	now = stats(server)
+	check((status, now["changed"], now["asset_sum"]) == (OK, 1, sum(asset)), "an asset goes into its place by DMA",
+		(status, now["changed"], now["asset_sum"]))
+
+	# Control: a ring that a frame's characters don't fit in loses, and says so.
+	if not check(guest_open(server, program, 1, DMA | SMALL), "control: the program with a ring of 64 bytes goes up"):
+		return
+	server.ready()
+	before = stats(server)
+	try:
+		status = server.upload(VRAM, data[:0x4000], wait=20.0)
+	except Silence:
+		status = "no answer"
+	server.drain(2.5)
+	server.ready()
+	now = stats(server)
+	check(status != OK and now["overruns"] > before["overruns"], "control: it loses characters, counted as overruns",
+		(status, now["overruns"]))
+
+	# The server with that ring would lose the next program too: a command of a few bytes still gets through it.
+	if not check(rate_return(server, CLOCK), "and back to the rate that works"):
+		return
+
+	# Control: the same rate by interrupt, with the same program.
+	if not check(guest_open(server, program, 1, 0), "control: the program by interrupt at the same rate goes up"):
+		return
+	lost = 0
+	for turn in range(3):
+		try:
+			lost += server.upload(VRAM, data[:0x4000], wait=20.0) != OK
+		except Silence:
+			lost += 1
+		server.drain(2.5)
+	check(lost > 0, "control: by interrupt %d of 3 uploads of 16 KB are lost" % lost)
+
+
+def dma_channel(server, program):
+	"""The channel taken before the server is asked for, and after (#1081). A machine of its own: at 209,953 by interrupt
+	not even the command that asks for the safe rate is sure to get through."""
+	server.ready()
+	if not check(guest_open(server, program, 4, DMA | TAKEN), "the program with the channel taken goes up"):
+		return
+	server.ready()
+	said = struct.unpack(">I", server.download(TAKEN_AT, 4))[0]
+	check(said == ERROR_DMAC, "a channel with a transfer under way is refused", said)
+
+	if not check(guest_open(server, program, 4, DMA), "the program by DMA goes up again"):
+		return
+	server.ready()
+	server.upload(STOLEN_AT, struct.pack(">I", 0xFFFFFFFF))
+	server.upload(REQUEST + 12, struct.pack(">I", STEAL))
+	server.drain(2.0)
+	server.ready()
+	said = struct.unpack(">I", server.download(STOLEN_AT, 4))[0]
+	check(said == 0, "a channel set by another closes the server", said)
+
+
 def rate_return(server, clock):
 	"""Four bytes, asked until they get there: at a rate that loses characters a short command still does, mostly."""
 	for _ in range(20):
@@ -376,20 +498,21 @@ def rate_return(server, clock):
 	return False
 
 
-def rates(server, program):
+def rates(server, program, restart):
 	"""16 KB up and down at each rate, in each way of receiving. Then the program is told to go back to a rate that works, so one
-	that doesn't is no worse for the next."""
+	that doesn't is no worse for the next. By interrupt, above the rate that works, not even that order may get there: `restart`
+	boots another emulator then. Returns the server in use."""
 	data = noise(0x4000, 99)
 	server.ready()
 	print("     rate, dots, by: 16 KB up; 16 KB down")
 	for flags, clock in ((0, CLOCK), (WIDE, CLOCK_WIDE)):
-		for way in (0, POLL):
+		for way in (0, POLL, DMA):
 			for divisor in (1, 2, 3, 4, 8):
 				asked = rate_near(clock, divisor)
-				name = "%d, %d, %s" % (asked, 352 if flags else 320, "polling" if way else "interrupt")
+				name = "%d, %d, %s" % (asked, 352 if flags else 320, {0: "interrupt", POLL: "polling", DMA: "DMA"}[way])
 				server.upload(REQUEST, struct.pack(">IIIIII", REQUEST_MAGIC, divisor, asked, flags | way, 0xFF, 0))
 				if not check(server.upload(PROGRAM, program, EXECUTE) == OK, name + ": the program goes up"):
-					return
+					return server
 				up = down = "no answer"
 				server.drain(2.0)
 				try:
@@ -402,8 +525,14 @@ def rates(server, program):
 				print("     %s: %s; %s" % (name, "ok" if up == OK else "lost (%s)" % up, "ok" if down is True else down), flush=True)
 				if divisor >= 4 or way:
 					check(good, name)
-				if not check(rate_return(server, clock), name + ": back to the rate that works"):
-					return
+				if rate_return(server, clock):
+					continue
+				if way or divisor >= 4:
+					check(False, name + ": back to the rate that works")
+					return server
+				server = restart()
+				server.ready()
+	return server
 
 
 def main():
@@ -428,9 +557,20 @@ def main():
 	try:
 		server = Server(run, sample.with_suffix(".cue"))
 		if args.rates:
-			rates(server, program)
+			def restart():
+				nonlocal server
+				server.close()
+				server = None
+				server = Server(run, sample.with_suffix(".cue"))
+				return server
+
+			server = rates(server, program, restart)
 		else:
 			protocol(server, program, sample.with_suffix(".bin").read_bytes())
+			dma(server, program)
+			server.close()
+			server = Server(run, sample.with_suffix(".cue"))
+			dma_channel(server, program)
 	except (Silence, RuntimeError) as e:
 		check(False, "the line", e)
 	finally:

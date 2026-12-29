@@ -2,9 +2,9 @@
  *    Name:         pc_link_gdb.c
  *    Description:  gdb over the PC link's line (#91): libyaul-gdbstub started from a program that has the server open, and
  *                  the line shared by both protocols
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      27-12-2026
- *    Modified:     28-12-2026
+ *    Modified:     29-12-2026 (0.2.0: with the server receiving by DMA, #1081), 28-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The stub (cheviman/libyaul-gdbstub, MIT) is a program of its own, linked at GDB_STUB_ADDRESS. It is copied there, given
@@ -480,7 +480,13 @@ __pc_link_gdb_receive(void)
 	return stop;
 }
 
-// With PC_LINK_RECEIVE_POLL no interrupt sees the byte: the program stops here.
+static bool
+_stopping(void)
+{
+	return _stop_asked;
+}
+
+// With PC_LINK_RECEIVE_POLL and PC_LINK_RECEIVE_DMA no interrupt sees the byte: the program stops here.
 static void
 _polled(void)
 {
@@ -515,6 +521,7 @@ _closed(void)
 static const pc_link_guest_t _guest = {
 	.byte = _byte_take,
 	.polled = _polled,
+	.stopping = _stopping,
 	.closed = _closed,
 	.debug = _debug,
 	.receive_entry = __pc_link_gdb_receive_entry
