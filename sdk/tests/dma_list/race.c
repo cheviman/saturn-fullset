@@ -17,9 +17,10 @@
  *                  dma_race_free, for a console (cheviman/saturn-chevoz#290): on each level the old library's race,
  *                  held for 60 fields (the control: the copies are lost) and then not held for 1800 fields (30 s)
  *                  with copies one after another, the console's rate of lost ones; a table on the screen, no wait part.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      16-12-2026
- *    Modified:     26-12-2026 (0.2.0: dma_race_free, cheviman/saturn-chevoz#290), 16-12-2026
+ *    Modified:     29-12-2026 (0.2.1: the draw list's table on 32 bytes, which the send asserts, #1154)
+ *                  26-12-2026 (0.2.0: dma_race_free, cheviman/saturn-chevoz#290), 16-12-2026
  *    Author:       Sebastian Toyos
  */
 
@@ -65,8 +66,8 @@ static uint32_t _race_queue_lost;
 /* libsgl's level for its frame list (libsgl's list.c, SGL_DMA_LEVEL) */
 #define DRAW_LIST_LEVEL (1)
 /* An indirect table starts on the boundary of its size's power of two (Sega's bulletin on the SCU, No. 25): one
- * transfer of 12 bytes, 16 */
-#define DRAW_LIST_TABLE_ALIGN (16)
+ * transfer of 12 bytes, 32 */
+#define DRAW_LIST_TABLE_ALIGN (32)
 
 /* The wait's copy: one indirect table of 16 transfers of 800H bytes, 32 KB into bank A1, started at line WAIT_LINE of
  * the 240 the program shows, 4 lines before the V-blank-in. On the native 16 KB took 5 lines from line 100 (sdk01-r10,

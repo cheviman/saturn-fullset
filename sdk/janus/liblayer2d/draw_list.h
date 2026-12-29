@@ -9,9 +9,10 @@
  *                  local coordinates, each sorted alone, each with a far limit by depth. A program that gives
  *                  the list its memory, the words sent and the head tables uses draw_list_work.h (#579). What a
  *                  see-through sprite covers is drawn again inside it (#1164).
- *    Version:      0.11.0
+ *    Version:      0.11.1
  *    Created:      21-11-2026
- *    Modified:     29-12-2026 (0.11.0: see-through sprites and shapes, and the erase's cover, #1164);
+ *    Modified:     29-12-2026 (0.11.1: what of the program's memory the SCU's DMA reads, #1154);
+ *                  29-12-2026 (0.11.0: see-through sprites and shapes, and the erase's cover, #1164);
  *                  29-12-2026 (0.10.0: in the automatic interval draw_list_show() returns at once, #1182);
  *                  29-12-2026 (0.9.0: called runs in the frames' region, #1183);
  *                  29-12-2026 (0.8.0: the frame's list beside the one the VDP1 has, #1182);
@@ -26,6 +27,13 @@
  *                  13-12-2026 (0.2.2: a doc comment for every public name, #44);
  *                  08-12-2026 (0.2.0: windows and the refusing mode, #572; 0.2.1: draw_list_work, #579)
  *    Author:       Sebastian Toyos
+ *
+ *    What the SCU's DMA reads of the program's memory must be in work RAM-H or on the A-bus (a cartridge), not in low
+ *    work RAM (SCU User's Manual, Figure 2.2, p. 17) nor on the B-bus, where the list goes (scu/dma_rules.h, #1154):
+ *    the list's tables (draw_list_memory_init's memory, or the first of draw_list_memory_split_init's) and the tables
+ *    of a called run (draw_list_run_put and the other puts). The CPU alone reads the rest, from any memory: the sort's
+ *    arrays, the tables draw_list_cmdts_add copies and what the add calls are given. Characters and lookup tables are
+ *    drawn from VDP1 VRAM, where sprite_vram_load put them.
  *
  *    The facts are from the VDP1 User's Manual (ST-013-R3); each names its page and table. A frame:
  *

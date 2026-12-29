@@ -2,11 +2,12 @@
  *    Name:         sprite_vram.c
  *    Description:  VDP1 VRAM for sprites (#121): one vram_pool for each region vdp1_vram_partitions_set
  *                  cuts for them, and the loads queued on Janus's VBLANK-IN DMA queue.
- *    Version:      0.2.3
+ *    Version:      0.2.4
  *    Created:      21-11-2026
  *    Modified:     14-12-2026 (0.2.1: the queue's room is its capacity, which a program sets, #788)
  *                  15-12-2026 (0.2.2: a transfer of the queue is up to 100000H, #796)
  *                  15-12-2026 (0.2.3: vdp_dma_enqueue says whether it queued the load, #809)
+ *                  29-12-2026 (0.2.4: what the SCU's DMA takes is Janus's to assert, #1154)
  *    Author:       Sebastian Toyos
  */
 
@@ -107,8 +108,8 @@ sprite_vram_load(void *dst, const void *src, uint32_t size)
 	//? not known here. The emulators can't tell, they draw a frame's list at once with Draw End at the
 	//? instant the list is read (emu/src/vdp1/vdp1.cpp:704-711); the console decides (#1-#3). Until then,
 	//? a character the list being drawn still uses is not freed and placed over in the same frame.
-	//? What the SCU DMA reads from (which memories) and how src, dst and size must be aligned is the SCU
-	//? manual's; vdp_dma_enqueue passes them on as given.
+	// vdp_dma_enqueue asserts, here and not at the VBLANK-IN, what the SCU's DMA doesn't take: a src in low work
+	// RAM or on the B-bus (sprite_vram.h says where it may be; scu/dma_rules.h, #1154).
 	// Queued whole or not at all (#809): false when Janus's queue hasn't room for every transfer of the load.
 	return vdp_dma_enqueue(dst, src, size);
 }

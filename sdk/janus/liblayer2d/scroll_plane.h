@@ -5,9 +5,10 @@
  *                  pattern names built, their banks and cycle patterns worked out (plane_banks, #123), and
  *                  scrolled each frame; a map larger than the plane is streamed into it as it scrolls. What a
  *                  screen can't take stops with an assert naming the screen and what it lacks.
- *    Version:      0.4.0
+ *    Version:      0.4.1
  *    Created:      23-11-2026
- *    Modified:     29-12-2026 (0.4.0: planes of two pages across for a screen wider than one page's window, and
+ *    Modified:     29-12-2026 (0.4.1: nothing here is read by DMA, #1154);
+ *                  29-12-2026 (0.4.0: planes of two pages across for a screen wider than one page's window, and
  *                  plane_map_update's cost, #1143);
  *                  26-12-2026 (0.3.0: planes that share a tile set, and tile sets larger than a bank, #1067);
  *                  24-12-2026 (0.2.0: plane_map_update, and a tile set the program writes, #1008);
@@ -15,6 +16,10 @@
  *                  13-12-2026 (0.1.5: a doc comment for every public name, #44);
  *                  02-12-2026 (#388: plane_layer_usage_add)
  *    Author:       Sebastian Toyos
+ *
+ *    No DMA reads the program's memory here: the tiles, maps, pictures, palettes and line values are read by the CPU,
+ *    during the call that takes them, so they may be in any memory the CPU reads, low work RAM among them (which the
+ *    SCU's DMA doesn't reach: scu/dma_rules.h, #1154). The tiles and pictures start on an even address.
  *
  *    The facts are from the VDP2 User's Manual (ST-058-R2); each names its page, table or figure. Two
  *    planes, a 16-colour map on NBG0 over a 256-colour picture on NBG1:

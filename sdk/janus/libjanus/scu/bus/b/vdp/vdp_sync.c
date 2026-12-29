@@ -497,6 +497,14 @@ __vdp_sync_init(void)
 bool
 vdp_dma_enqueue(void *dst, const void *src, size_t len)
 {
+    /* #1154. At the call, not at the V-blank-in that runs the list, where a pair the SCU doesn't take holds the
+     * engine and the master for good (#286). A copy of 0 bytes queues nothing and is not looked at, nor is one
+     * that takes more transfers than the whole list holds, which is answered false (SIZE_MAX, #797): by the
+     * capacity, not the room, which the V-blank-in changes */
+    if ((len != 0) && (VDP_DMA_XFER_COUNT(len) <= (size_t)_state.dma_queue.capacity)) {
+        __scu_dma_check("vdp_dma_enqueue", (uintptr_t)dst, (uintptr_t)src, len, SIZE_MAX);
+    }
+
     /* A transfer of SCU_DMA_LEVEL_QUEUE moves at most VDP_DMA_XFER_MAX bytes
      * (vdp.h): an indirect entry's count has 20 bits, 100000H (#796). A copy is
      * queued whole or not at all (#809): the room for every transfer is asked
@@ -532,6 +540,11 @@ vdp_dma_count_get(void)
 bool
 vdp_dma_xfer_enqueue(void *dst, const void *src, size_t len)
 {
+    /* #1154, as vdp_dma_enqueue. A len of 0 or past an entry's largest is refused by the answer, as before (#797) */
+    if ((len - 1) < SCU_DMA_INDIRECT_LEN_MAX) {
+        __scu_dma_check("vdp_dma_xfer_enqueue", (uintptr_t)dst, (uintptr_t)src, len, len);
+    }
+
     return (dma_queue_enqueue(&_state.dma_queue, dst, src, len) == 0);
 }
 
@@ -872,6 +885,15 @@ vdp1_sync_change_late_get(void)
     return _vdp1_change_late_count;
 }
 
+/* #1154. A command list's put is one direct transfer of level 0 into VDP1 VRAM: what the SCU doesn't take stops at
+ * the put, naming it */
+static inline void __always_inline
+_vdp1_cmdt_put_check(const char *func, const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index)
+{
+    __scu_dma_check(func, VDP1_VRAM(index * sizeof(vdp1_cmdt_t)), (uintptr_t)cmdts, count * sizeof(vdp1_cmdt_t),
+        SCU_DMA_DIRECT_LEN_MAX_LEVEL_0);
+}
+
 void
 vdp1_sync_force_put(void)
 {
@@ -888,6 +910,8 @@ vdp1_sync_cmdt_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t index)
     if (count == 0) {
         return;
     }
+
+    _vdp1_cmdt_put_check("vdp1_sync_cmdt_put", cmdts, count, index);
 
     _vdp1_sync_put();
 
@@ -908,6 +932,8 @@ vdp1_sync_cmdt_unread_put(const vdp1_cmdt_t *cmdts, uint16_t count, uint16_t ind
     if (count == 0) {
         return;
     }
+
+    _vdp1_cmdt_put_check("vdp1_sync_cmdt_unread_put", cmdts, count, index);
 
     /* #1106. The last transfer and nothing else: the sync's state is left as it is, so no list's drawing or change is
      * waited for. A put's transfer is waited for by its end handler's flag and not by DSTA, which would leave that

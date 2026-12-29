@@ -5,11 +5,13 @@
  *                  guards around it checked; one transfer of 7104 bytes through the frame's list; a queue's refusals
  *                  past 100000H; the queue's allocators; and vdp_dma_enqueue's answer for a list without room (#809).
  *                  sdk/tests/dma_list.py reads what the disc writes to its debug port.
- *    Version:      0.3.0
+ *    Version:      0.3.1
  *    Created:      15-12-2026
  *    Modified:     15-12-2026 (0.2.0: the list full, #809)
  *                  16-12-2026 (0.2.1: the log lines' functions in check.h)
  *                  24-12-2026 (0.3.0: the list's table in the program's memory, #1025)
+ *                  29-12-2026 (0.3.1: the direct 7104's registers by hand, the calls asserting it now, and the
+ *                  old control asking for no part a full list has no room for, #1154)
  *    Author:       Sebastian Toyos
  *
  *    The direct copies (#795) take the write address add value of their destination: 2 bytes on the B-bus, 4 in work
@@ -119,7 +121,11 @@ _enqueue(void *dst, const void *src, size_t len)
 	while (len > 0) {
 		const size_t part = (len > VDP_DMA_XFER_MAX) ? VDP_DMA_XFER_MAX : len;
 
-		(void)vdp_dma_xfer_enqueue(dst, src, part);
+		/* A full list dropped the part without looking at it; vdp_dma_xfer_enqueue now asserts a part that runs
+		 * out of its memory (#1154), as SIZE_MAX's do, so a part there is no room for isn't asked for */
+		if (vdp_dma_count_get() < vdp_dma_capacity_get()) {
+			(void)vdp_dma_xfer_enqueue(dst, src, part);
+		}
 
 		dst = (uint8_t *)dst + part;
 		src = (const uint8_t *)src + part;
@@ -496,8 +502,18 @@ _part_big(void)
 	const uint32_t sr_mask2 = cpu_intc_mask_get();
 	cpu_intc_mask_set(15);
 
-	scu_dma_transfer(1, (void *)(BIG_V2_DIRECT + BIG_GUARD), _big_src, BIG_BYTES);
-	scu_dma_transfer_wait(1);
+	/* The registers by hand, scu_dma_transfer's values: the calls assert a count past the level's (#1154) */
+	volatile scu_ioregs_t * const scu_ioregs = (volatile scu_ioregs_t *)SCU_IOREG_BASE;
+
+	scu_ioregs->levels[1].dnen = 0;
+	scu_ioregs->levels[1].dnr = CPU_CACHE_THROUGH | (uintptr_t)_big_src;
+	scu_ioregs->levels[1].dnw = BIG_V2_DIRECT + BIG_GUARD;
+	scu_ioregs->levels[1].dnc = BIG_BYTES;
+	scu_ioregs->levels[1].dnad = SCU_DMA_DNAD_RA | SCU_DMA_STRIDE_2_BYTES;
+	scu_ioregs->levels[1].dnmd = SCU_DMA_START_FACTOR_ENABLE;
+	scu_ioregs->levels[1].dnen = SCU_DMA_DNEN_EN | SCU_DMA_DNEN_GO;
+	while (scu_dma_level_busy(1) != 0) {
+	}
 
 	cpu_intc_mask_set(sr_mask2);
 

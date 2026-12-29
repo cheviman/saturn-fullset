@@ -3,12 +3,13 @@
  *    Description:  VDP1 VRAM for sprites (#121): characters, colour lookup tables and Gouraud tables placed
  *                  inside the regions vdp1_vram_partitions_set cuts, each freeable, and loaded by the
  *                  SCU DMA at VBLANK-IN through Janus's queue (vdp_dma_enqueue).
- *    Version:      0.2.2
+ *    Version:      0.2.3
  *    Created:      21-11-2026
  *    Modified:     18-12-2026 (0.2.2: examples under ### Example, which clangd's hover shows as a title, #867; an
  *                  example for every function, #44);
  *                  13-12-2026 (0.2.1: a doc comment for every public name, #44);
  *                  30-11-2026
+ *                  29-12-2026 (0.2.3: the memories a load reads from, #1154)
  *    Author:       Sebastian Toyos
  */
 
@@ -139,6 +140,12 @@ bool sprite_vram_free_get(uint32_t *free);
 /// Queues the copy of size bytes from src to dst (in VDP1 VRAM) for the next VBLANK-IN. src is read then,
 /// not now, so it must stay as it is until that VBLANK-IN has passed. false when Janus's queue hasn't room for it
 /// this frame, and nothing is queued.
+///
+/// src is read by the SCU's DMA, which reaches work RAM-H and the A-bus (a cartridge), not low work RAM (SCU User's
+/// Manual, Figure 2.2, p. 17), and it can't be on the B-bus, where dst is (the VDP1's, VDP2's and sound memories):
+/// the call asserts, naming them (vdp_dma_enqueue, scu/dma_rules.h). Neither end has an alignment to keep, and size
+/// has no limit here: Janus splits a load past what one transfer holds. What is in low work RAM is copied to VRAM by
+/// the CPU instead, or to work RAM-H first.
 ///
 /// @param dst The VDP1 VRAM address to copy to.
 /// @param src The source address to copy from; must remain valid until the next VBLANK-IN.

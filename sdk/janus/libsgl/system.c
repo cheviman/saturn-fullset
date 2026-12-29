@@ -2,7 +2,7 @@
  *    Name:         system.c
  *    Description:  SGL's system module (#18): slInitSystem's base state, the frame and slSynch, the display on
  *                  and off, the DMA copies, from spec/sgl/system.md
- *    Version:      0.21.0
+ *    Version:      0.21.1
  *    Created:      28-11-2026
  *    Modified:     05-12-2026 (0.4.1: #350's table words and END's 15, #319)
  *                  05-12-2026 (0.5.0: the BIOS's exception vectors and sgl_crash_screen_set, #364)
@@ -33,6 +33,7 @@
  *                  25-12-2026 (0.20.0: slDMACopy purges the whole cache and DMA_ScuMemCopy nothing, nor waits, #981)
  *                  25-12-2026 (0.21.0: slIntFunction's function may last past the V-blank-out, and slInitSystem clears
  *                              it, #1045; one INTBACK a slSynch interval, and the entries filled at it, #948)
+ *                  29-12-2026 (0.21.1: DMA_ScuMemCopy's SGL exception for what Janus's DMA asserts, #1154)
  *    Author:       Sebastian Toyos
  *
  *    slInitSystem's state is Janus's first_state_set (kernel/sys/first-state.h, #584) run with SGL's description:
@@ -819,6 +820,16 @@ DMA_ScuMemCopy(void *dst, void *src, uint32_t size)
 	 * the destination's (#795): 4 bytes into work RAM-H, as SGL's D0AD 0102 there, and 2 into the B-bus. //? SGL's
 	 * step into the B-bus is not measured (system.md gives work RAM-H only): no SGL exception is kept for a value not
 	 * known. */
+	/* SGL exception: what Janus's call asserts (#1154), SGL's call hands to the SCU. A count of 0 or past 1 MB keeps
+	 * its low 20 bits, as D0C does (SCU User's Manual, Figure 3.3, p. 42). Both ends in work RAM-H, or a pair the SCU
+	 * doesn't take: nothing is copied and the program goes on (system.md, DMA_ScuMemCopy), here without the
+	 * DMA-illegal interrupt. */
+	size = ((size - 1U) & (SCU_DMA_DIRECT_LEN_MAX_LEVEL_0 - 1U)) + 1U;
+	if (scu_dma_refusal_get((uintptr_t)dst, (uintptr_t)src, size, SCU_DMA_DIRECT_LEN_MAX_LEVEL_0) !=
+	    SCU_DMA_REFUSAL_NONE) {
+		scu_dma_transfer_wait(SGL_SCU_DMA_LEVEL);
+		return;
+	}
 	scu_dma_transfer(SGL_SCU_DMA_LEVEL, dst, src, size);
 }
 
