@@ -180,8 +180,14 @@ static const uint16_t _PALETTE_SIZE[PLANE_BANKS_COLOURS_COUNT] = { 16, 256, 2048
 #define _CAMERA_ROLL_MAX	(_FIX16_ONE / 256)
 #define _COEF_LIMIT_LOG2	7
 
-// The sets of tables (config->tables_twice, #1108): a set's coefficient tables are two.
-#define _SETS_MAX		2
+// The sets of tables (config->tables_twice, #1108, and tables_thrice, #1189): a set's coefficient tables are two.
+#define _SETS_MAX		3
+
+static uint32_t
+_sets(const rotation_layer_config_t *config)
+{
+	return config->tables_thrice ? _SETS_MAX : (config->tables_twice ? 2 : 1);
+}
 
 const rotation_layer_config_t ROTATION_LAYER_CONFIG_DEFAULT = {
 	.cram_first = 0,
@@ -547,7 +553,8 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 	assert((count <= ROTATION_SCREENS) || !"rotation: more planes than RBG0 and RBG1");
 	memset(layer, 0, sizeof(*layer));
 	memset(_coef_written, 0, sizeof(_coef_written));
-	layer->tables_twice = config->tables_twice;
+	layer->sets = (uint8_t)_sets(config);
+	layer->tables_twice = (layer->sets > 1);
 	vdp2_tvmd_display_res_get(&layer->width, &layer->height);
 
 	bool rbg1_on = false;
@@ -639,11 +646,11 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 			rdbs |= (uint16_t)(_RDBS_CG << (cg_bank[s] * _RDBS_BITS));
 		}
 	}
-	// The tables, after the data in their bank, or at its end under its reserved bytes (#720). With two sets (#1108)
-	// both sets' parameter tables, then the first set's coefficient tables, A's and B's, and the second's.
+	// The tables, after the data in their bank, or at its end under its reserved bytes (#720). With more sets than one
+	// (#1108) all the sets' parameter tables, then the first set's coefficient tables, A's and B's, and the next ones.
 	{
 		const uint32_t base = (uint32_t)config->table_bank * PLANE_BANKS_BANK_SIZE;
-		const uint32_t sets = config->tables_twice ? _SETS_MAX : 1;
+		const uint32_t sets = layer->sets;
 		const uint32_t more = (sets - 1) * ROTATION_PARAMS * ROTATION_COEF_BYTES;
 
 		if (config->tables_at_end) {
@@ -856,11 +863,11 @@ rotation_layer_set(rotation_layer_t *layer, const rotation_plane_t *planes, uint
 		}
 	}
 	// The tables at zero until a view or a floor is set; no line reads Xst, Yst or KAst again (RPRCTL 0, p. 157), no
-	// coefficient table. With two sets the VDP2 reads the first and the writes go to the second.
-	for (uint32_t i = 0; i < ((config->tables_twice ? _SETS_MAX : 1) * ROTATION_TABLES_BYTES); i += 4) {
+	// coefficient table. With more sets than one the VDP2 reads the first and the writes go to the second.
+	for (uint32_t i = 0; i < ((uint32_t)layer->sets * ROTATION_TABLES_BYTES); i += 4) {
 		_vram_write32(layer->table_vram + i, 0);
 	}
-	layer->back_set = config->tables_twice ? 1 : 0;
+	layer->back_set = (layer->sets > 1) ? 1 : 0;
 	regs->rprctl = 0;
 	regs->ktctl = 0;
 	regs->ktaof = 0;
@@ -1147,10 +1154,12 @@ rotation_tables_put(rotation_layer_t *layer)
 	assert(layer != NULL);
 	assert(layer->tables_twice || !"rotation: rotation_tables_put without the config's tables_twice");
 
-	// The first set's address, the second's 100H after it (RPTA, p. 158), in the shadow for the next commit.
+	// The first set's address, each next one 100H after it (RPTA, p. 158), in the shadow for the next commit.
 	vdp2_scrn_rotation_table_address_set((vdp2_vram_t)VDP2_VRAM_ADDR(0,
 	    layer->table_vram + (uint32_t)layer->back_set * ROTATION_TABLES_BYTES));
-	layer->back_set ^= 1;
+	const uint8_t next = (uint8_t)(layer->back_set + 1);
+
+	layer->back_set = (next < layer->sets) ? next : 0;
 }
 
 // RPRCTL (p. 157): RAXSTRE bit 0, RAYSTRE bit 1, RAKASTRE bit 2; parameter B's eight bits up.
@@ -1248,7 +1257,7 @@ rotation_layer_usage_add(const rotation_layer_t *layer)
 	}
 	kept = vdp2_usage_add(layer, VDP2_USAGE_VRAM, layer->table_vram,
 	    layer->coef_vram[ROTATION_PARAM_B] + ROTATION_COEF_BYTES +
-	    (layer->tables_twice ? ROTATION_PARAMS * ROTATION_COEF_BYTES : 0) - layer->table_vram) && kept;
+	    (layer->sets - 1U) * ROTATION_PARAMS * ROTATION_COEF_BYTES - layer->table_vram) && kept;
 
 	return kept;
 }

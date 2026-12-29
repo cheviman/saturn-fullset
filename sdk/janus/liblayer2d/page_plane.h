@@ -1,13 +1,14 @@
 /**
  *    Name:         page_plane.h
  *    Description:  The normal scroll screens whose characters, pattern names and line tables the program writes by
- *                  itself, in one copy or in two that change with the frame (#1146). The layer places them in VDP2
+ *                  itself, in one copy or in two or three that change with the frame (#1146). The layer places them in VDP2
  *                  VRAM, plans the banks and cycle patterns (plane_banks, #123), writes the registers and gives the program
  *                  the addresses. It copies nothing and keeps nothing in work RAM: the program's loops write the words.
  *                  sdk/tests/page_planes judges it.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.3.1: page_plane_lines_off, and what a frame given up does to the tables, #1163);
+ *    Modified:     29-12-2026 (0.4.0: three copies and three column tables, for registers that go with a list, #1189);
+ *                  29-12-2026 (0.3.1: page_plane_lines_off, and what a frame given up does to the tables, #1163);
  *                  29-12-2026 (0.3.0: 16 x 16 characters, NBG2 and NBG3, three line tables, the special priority and
  *                  the exchange of planes, #1163);
  *                  29-12-2026 (0.2.0: page_plane_lines_fields_get, a line table's fields by frame, #1157)
@@ -17,7 +18,7 @@
 /**
  * @file
  * @brief The normal scroll screens whose characters, pattern names and line tables the program writes by itself, in one
- * copy or in two that change with the frame (#1146).
+ * copy or in two or three that change with the frame (#1146).
  *
  * scroll_plane.h takes a tile set and a map and streams them. This one is for a program whose names and characters are
  * its own, written or changed while it runs.
@@ -46,11 +47,11 @@
  * The special priority by character (chapter 11): a screen with special_priority takes its priority number's bit 0 from
  * each name's PAGE_PLANE_NAME_PRIORITY, or from its dots' codes too (mode 2, vdp2_scrn_sf_codes_set).
  *
- * Copies. With two, each has its own of the layout's characters and pages; the registers name the pages of one of them
- * (the shown copy), and page_plane_copy_flip() names the other's. A two-word name holds its character's number, so
- * the names of a
- * copy name that copy's characters: the program adds page_plane_copy_t's first_char to the numbers it writes. With one
- * copy the same calls work, the shown and the spare copy are one and the flip changes nothing.
+ * Copies. With two or three, each has its own of the layout's characters and pages; the registers name the pages of one
+ * of them (the shown copy), and page_plane_copy_flip() names the next one's, the spare copy, in turn. A two-word name
+ * holds its character's number, so the names of a copy name that copy's characters: the program adds
+ * page_plane_copy_t's first_char to the numbers it writes. With one copy the same calls work, the shown and the spare
+ * copy are one and the flip changes nothing.
  *
  * Everything goes to the VDP2 with the program's next vdp2_sync() (or the commit of vdp_frame.h). When a copy or a
  * table is free to be written again:
@@ -61,6 +62,15 @@
  * - after page_plane_copy_flip() the copy that was shown is the spare one once vdp2_sync_wait() has returned;
  * - a screen's own set is written as the shown copy is.
  * The calls that hand out a table, and the flip, stop with an assert while a vdp2_sync() is pending.
+ *
+ * Registers that go with a list (#1189). With draw_list.h's frames' region in the automatic interval (#1182), a
+ * vdp2_sync() made with draw_list_show() is taken at one V blank and its registers are sent at the next one, and
+ * vdp2_sync_wait() returns at the first. What the commit before took off is on the screen for that field still, so
+ * two places aren't enough. A program that does this asks for three of what it writes while it runs: copies = 3,
+ * line_tables = 3 on the screens with lines and column_tables = 3. What is handed out after vdp2_sync_wait() is then
+ * off the screen, as long as each flip and each table handed out has its own vdp2_sync(). There the shown copy reaches
+ * the screen a field after the V blank that vdp2_sync_wait() returned at, and the one before it is on the screen until
+ * then.
  *
  * A commit that waits. With VDP1_SYNC_CHANGE_TOGETHER and a variable interval (vdp1_sync_change_set, #1147),
  * vdp2_sync() keeps the registers it found, and its V blank sends those when the VDP1's list has ended: the program
@@ -122,8 +132,8 @@
  *
  * Bytes of VRAM of each table (and of the pages and characters, which the program sizes). A screen's line table: the
  * screen's lines over line_interval, x 4 x the number of fields, x line_tables (2 or 3): 224 lines of x and y in 2
- * tables are 3584, in 3 tables 5376. The two column tables: (screen width / 8 + 1) x 4 x the screens that take them, x
- * 2: 328 a table with one screen at 320 dots. A page: 4000H or 1000H (above).
+ * tables are 3584, in 3 tables 5376. The column tables: (screen width / 8 + 1) x 4 x the screens that take them, x
+ * column_tables (2 or 3): 164 a table with one screen at 320 dots. A page: 4000H or 1000H (above).
  */
 
 #ifndef _LAYER2D_PAGE_PLANE_H_
@@ -148,10 +158,10 @@ __BEGIN_DECLS
 #define PAGE_PLANE_MAP_PLANES	4
 /// The most pages of one copy: all the copies' pages together lie in one bank of 20000H bytes, so it is 32 pages of
 /// 1000H
-/// (screens of 16 x 16 characters) or 8 of 4000H (Table 4.8, p. 84). With two copies the second starts on a multiple of
-/// the largest plane of the screens, as a plane of 2 or 4 pages ignores the low bits of its map number (its note):
-/// `pages` rounded up to that plane, and `pages` again, are what must fit in the bank. 3 pages of 4000H under a
-/// plane of 2 take 7 of its 8.
+/// (screens of 16 x 16 characters) or 8 of 4000H (Table 4.8, p. 84). With two or three copies each starts on a multiple
+/// of the largest plane of the screens, as a plane of 2 or 4 pages ignores the low bits of its map number (its note):
+/// `pages` rounded up to that plane for each copy but the last, and `pages` for it, are what must fit in the bank. 3
+/// pages of 4000H under a plane of 2 take 7 of its 8 with two copies.
 #define PAGE_PLANE_PAGES_MAX	32
 /// The bytes of one page of 8 x 8 characters: 64 x 64 names of 4 bytes.
 #define PAGE_PLANE_PAGE_BYTES	0x4000UL
@@ -163,6 +173,10 @@ __BEGIN_DECLS
 #define PAGE_PLANE_PAGE_NAMES_16	32
 /// The most line tables of a screen (line_tables): one on the screen, one waiting for its commit and one being written.
 #define PAGE_PLANE_LINE_TABLES_MAX	3
+/// The most copies (layout.copies): the one on the screen, the one whose commit waits and one being written (#1189).
+#define PAGE_PLANE_COPIES_MAX	3
+/// The most column tables (layout.column_tables), for the same three.
+#define PAGE_PLANE_COLUMN_TABLES_MAX	3
 /// The special priority bit of a two-word pattern name, bit 29 (Figure 4.9, p. 69): OR it into a name of a screen with
 /// special_priority.
 #define PAGE_PLANE_NAME_PRIORITY	(1UL << 29)
@@ -214,12 +228,12 @@ typedef struct page_plane_screen {
 
 /** What a program asks the layer to place. */
 typedef struct page_plane_layout {
-	/** 1 or 2. */
+	/** 1, 2 or PAGE_PLANE_COPIES_MAX (the file's top, "Registers that go with a list"). */
 	uint8_t copies;
 	/// Bytes of characters of one copy, a multiple of 20H, the character number's unit (Table 4.2, p. 53); the screens
 	/// without a set of their own read them, and there is one at least.
 	uint32_t char_bytes;
-	/// Pages of one copy, 1 to PAGE_PLANE_PAGES_MAX; with two copies, the gap before the second counts too
+	/// Pages of one copy, 1 to PAGE_PLANE_PAGES_MAX; with more copies than one, the gaps between them count too
 	/// (PAGE_PLANE_PAGES_MAX).
 	uint8_t pages;
 	/// The bank (vdp2_vram_bank_t) of the characters (all copies'; the first of two if they span), or PLANE_BANKS_ANY.
@@ -234,6 +248,9 @@ typedef struct page_plane_layout {
 	uint8_t cpu_banks;
 	/** NBG0 to NBG3. */
 	page_plane_screen_t nbg[PAGE_PLANE_SCREENS];
+	/// The column tables, 2 (or 0) or PAGE_PLANE_COLUMN_TABLES_MAX (the file's top, "Registers that go with a
+	/// list"). Ignored when no screen takes columns.
+	uint8_t column_tables;
 } page_plane_layout_t;
 
 /** The addresses of one copy, all of them in VDP2 VRAM. */
@@ -254,7 +271,7 @@ typedef struct page_plane_copy {
 typedef enum page_plane_which {
 	/** The copy the registers name (the one on the screen, or the one the next commit puts there). */
 	PAGE_PLANE_SHOWN,
-	/** The other one; the same as the shown one with one copy. */
+	/** The one the next flip shows; the same as the shown one with one copy. */
 	PAGE_PLANE_SPARE
 } page_plane_which_t;
 
@@ -265,7 +282,7 @@ typedef struct page_plane {
 	/** The banks and cycle patterns plane_banks worked out. */
 	plane_banks_plan_t plan;
 	/** The addresses of each copy. */
-	page_plane_copy_t copy[2];
+	page_plane_copy_t copy[PAGE_PLANE_COPIES_MAX];
 	/// The character number of the first character of a screen's own set, for its names; 0 without one.
 	uint32_t own_first_char[PAGE_PLANE_SCREENS];
 	/// A screen's own set, layout.nbg[k].own_char_bytes of it; NULL without one.
@@ -288,13 +305,15 @@ typedef struct page_plane {
 	uint16_t column_count;
 	/** Each screen's line tables in VDP2 VRAM (byte offsets). */
 	uint32_t lines_vram[PAGE_PLANE_LINE_SCREENS][PAGE_PLANE_LINE_TABLES_MAX];
-	/** The two column tables (byte offsets). */
-	uint32_t columns_vram[2];
+	/** The column tables (byte offsets). */
+	uint32_t columns_vram[PAGE_PLANE_COLUMN_TABLES_MAX];
+	/** The column tables: 2 or 3; 0 when no screen takes columns. */
+	uint8_t column_tables;
 	/** The copy the registers name. */
 	uint8_t shown;
 	/** Which of each screen's line tables the registers name. */
 	uint8_t lines_shown[PAGE_PLANE_LINE_SCREENS];
-	/** Which of the two column tables the registers name. */
+	/** Which of the column tables the registers name. */
 	uint8_t columns_shown;
 	/** Bit k: NBG k is off by page_plane_screen_show(). */
 	uint8_t hidden;
@@ -362,7 +381,7 @@ extern void page_plane_set(page_plane_t *planes, const page_plane_layout_t *layo
 extern const page_plane_copy_t *page_plane_copy_get(const page_plane_t *planes, page_plane_which_t which);
 
 /**
- * Asks for the other copy to be shown: writes the screens' map registers, which the next vdp2_sync() takes. With one
+ * Asks for the spare copy to be shown: writes the screens' map registers, which the next vdp2_sync() takes. With one
  * copy it writes the same ones.
  *
  * @param planes The layer, set.

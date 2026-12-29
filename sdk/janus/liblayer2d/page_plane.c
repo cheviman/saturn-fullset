@@ -1,12 +1,13 @@
 /**
  *    Name:         page_plane.c
  *    Description:  The screens written by the program (#1146, page_plane.h): places the copies of the characters and
- *                  pages, the screens' own sets, two or three line tables a screen and two column tables in VDP2 VRAM,
+ *                  pages, the screens' own sets, two or three line tables a screen and column tables in VDP2 VRAM,
  *                  plans the banks with plane_banks, writes the registers through Janus's setters and hands out
  *                  addresses. sdk/tests/page_planes judges it.
- *    Version:      0.3.1
+ *    Version:      0.4.0
  *    Created:      29-12-2026
- *    Modified:     29-12-2026 (0.3.1: page_plane_lines_off, #1163);
+ *    Modified:     29-12-2026 (0.4.0: three copies and three column tables, #1189);
+ *                  29-12-2026 (0.3.1: page_plane_lines_off, #1163);
  *                  29-12-2026 (0.3.0: 16 x 16 characters, NBG2 and NBG3, three line tables, special priority and the
  *                  exchange of planes, #1163);
  *                  29-12-2026 (0.2.0: page_plane_lines_fields_get, #1157)
@@ -167,7 +168,10 @@ _check(const page_plane_layout_t *layout)
 {
 	bool shared = false;
 
-	assert(((layout->copies == 1) || (layout->copies == 2)) || !"page_plane: copies other than 1 or 2");
+	assert(((layout->copies >= 1) && (layout->copies <= PAGE_PLANE_COPIES_MAX)) ||
+	    !"page_plane: copies other than 1, 2 or 3");
+	assert((layout->column_tables == 0) || (layout->column_tables == 2) ||
+	    (layout->column_tables == PAGE_PLANE_COLUMN_TABLES_MAX) || !"page_plane: column tables other than 2 or 3");
 	assert(((layout->char_bytes > 0) && ((layout->char_bytes % _CHAR_UNIT) == 0)) ||
 	    !"page_plane: characters that aren't whole units of 20H bytes");
 	assert(((layout->char_bytes * layout->copies) <= VDP2_VRAM_SIZE) ||
@@ -263,7 +267,7 @@ _screens_fill(const page_plane_t *planes, plane_banks_screens_t *screens, const 
 	screens->cpu_banks = layout->cpu_banks;
 	screens->dbgio = dbgio_vdp2_default_started();
 	screens->vcs_bank = banks->tables;
-	screens->vcs_size = 2 * (uint32_t)planes->column_count * planes->column_stride * _ENTRY_BYTES;
+	screens->vcs_size = (uint32_t)planes->column_tables * planes->column_count * planes->column_stride * _ENTRY_BYTES;
 
 	uint32_t lines = 0;
 
@@ -388,8 +392,9 @@ _place(page_plane_t *planes, const plane_banks_screens_t *screens, const _banks_
 			const uint32_t pn_vram = (uint32_t)pn_bank * PLANE_BANKS_BANK_SIZE + used[pn_bank];
 
 			used[pn_bank] += _pool_bytes(layout);
-			for (int c = 0; c < 2; c++) {
-				const uint32_t n = (layout->copies == 2) ? (uint32_t)c : 0;
+			// A copy past layout.copies is the first.
+			for (int c = 0; c < PAGE_PLANE_COPIES_MAX; c++) {
+				const uint32_t n = (c < layout->copies) ? (uint32_t)c : 0;
 
 				for (uint32_t u = 0; u < PAGE_PLANE_PAGES_MAX; u++) {
 					planes->copy[c].page[u] = (u < layout->pages) ?
@@ -403,8 +408,9 @@ _place(page_plane_t *planes, const plane_banks_screens_t *screens, const _banks_
 		const uint32_t bytes = (uint32_t)planes->column_count * planes->column_stride * _ENTRY_BYTES;
 		const uint8_t b = planes->plan.vcs_bank;
 
-		planes->columns_vram[0] = (uint32_t)b * PLANE_BANKS_BANK_SIZE + used[b];
-		planes->columns_vram[1] = planes->columns_vram[0] + bytes;
+		for (uint32_t i = 0; i < planes->column_tables; i++) {
+			planes->columns_vram[i] = (uint32_t)b * PLANE_BANKS_BANK_SIZE + used[b] + i * bytes;
+		}
 	}
 
 	uint32_t at = ((uint32_t)banks->tables + 1) * PLANE_BANKS_BANK_SIZE -
@@ -425,9 +431,9 @@ _place(page_plane_t *planes, const plane_banks_screens_t *screens, const _banks_
 			planes->own_first_char[k] = vram[k] / _CHAR_UNIT;
 		}
 	}
-	for (int c = 0; c < 2; c++) {
-		// With one copy the second is the first.
-		const uint32_t chars = vram[reader] + ((layout->copies == 2) ? (uint32_t)c : 0) * layout->char_bytes;
+	for (int c = 0; c < PAGE_PLANE_COPIES_MAX; c++) {
+		// A copy past layout.copies is the first.
+		const uint32_t chars = vram[reader] + ((c < layout->copies) ? (uint32_t)c : 0) * layout->char_bytes;
 
 		planes->copy[c].chars = (void *)VDP2_VRAM_ADDR(0, chars);
 		planes->copy[c].first_char = chars / _CHAR_UNIT;
@@ -470,7 +476,7 @@ _tables_zero(const page_plane_t *planes)
 			}
 		}
 	}
-	for (int i = 0; (i < 2) && (planes->column_stride != 0); i++) {
+	for (int i = 0; i < planes->column_tables; i++) {
 		_zero(planes->columns_vram[i], (uint32_t)planes->column_count * planes->column_stride * _ENTRY_BYTES, 0);
 	}
 }
@@ -559,6 +565,9 @@ page_plane_set(page_plane_t *planes, const page_plane_layout_t *layout)
 		planes->column_stride += s->columns ? 1 : 0;
 	}
 	planes->column_count = (uint16_t)(width / _COLUMN_DOTS + 1);
+	if (planes->column_stride != 0) {
+		planes->column_tables = (layout->column_tables == 0) ? 2 : layout->column_tables;
+	}
 
 	plane_banks_screens_t screens;
 	_banks_t banks;
@@ -641,12 +650,21 @@ page_plane_set(page_plane_t *planes, const page_plane_layout_t *layout)
 	vdp2_scrn_display_set((vdp2_scrn_disp_t)disp);
 }
 
+// The copy the next flip shows: the one that has been off the screen longest.
+static uint8_t
+_copy_next(const page_plane_t *planes)
+{
+	const uint8_t next = (uint8_t)(planes->shown + 1);
+
+	return (next < planes->layout.copies) ? next : 0;
+}
+
 const page_plane_copy_t *
 page_plane_copy_get(const page_plane_t *planes, page_plane_which_t which)
 {
 	assert(planes != NULL);
 
-	return &planes->copy[planes->shown ^ ((which == PAGE_PLANE_SPARE) ? (planes->layout.copies - 1) : 0)];
+	return &planes->copy[(which == PAGE_PLANE_SPARE) ? _copy_next(planes) : planes->shown];
 }
 
 void
@@ -654,7 +672,7 @@ page_plane_copy_flip(page_plane_t *planes)
 {
 	assert(planes != NULL);
 	assert(!vdp2_sync_busy() || !"page_plane: a flip with a vdp2_sync pending: vdp2_sync_wait first");
-	planes->shown ^= (uint8_t)(planes->layout.copies - 1);
+	planes->shown = _copy_next(planes);
 	for (int k = 0; k < PAGE_PLANE_SCREENS; k++) {
 		if (planes->layout.nbg[k].on) {
 			_map_registers(planes, k);
@@ -736,7 +754,9 @@ page_plane_columns_get(page_plane_t *planes)
 	assert(planes != NULL);
 	assert((planes->column_stride != 0) || !"page_plane: no screen takes columns");
 	assert(!vdp2_sync_busy() || !"page_plane: a column table asked with a vdp2_sync pending: vdp2_sync_wait first");
-	planes->columns_shown ^= 1;
+	const uint8_t next = (uint8_t)(planes->columns_shown + 1);
+
+	planes->columns_shown = (next < planes->column_tables) ? next : 0;
 
 	const uint32_t vram = planes->columns_vram[planes->columns_shown];
 
