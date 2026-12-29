@@ -18455,3 +18455,24 @@ A Gouraud table adds the same to any colour, so the depth cue can't be a fog tha
 - **The link needs `-B` as well as `-L`** for the folder: with `-L` alone gcc took `libjanus.a` from the stage's `-B`
   folder (measured 29-12-2026, GCC 14.3, a program linked against the installed Janus of round n32). The same link showed
   `-D__ASSERT_QUIET` with `assert_quiet.sx` leaving the program's assert text out.
+
+### The heavy test of rounds n29 to n33 (29-12-2026)
+
+aa95b78ca against bdf2429c1, both on saturn-chevoz a9ed3799, on Windows, with the builds and the checks on Linux and macOS.
+
+- **892 programs in both, 1,200 frames each**: 637 the same, 78 the same pictures at other frames, 177 with other pictures,
+  all looked at. They are the registers and line numbers of the screens of an assert, times a program prints, a picture
+  that moves with the load, and controls whose result is a race: the cache not purged (`demo3d_lists_stale`,
+  `mic3d_dual_stale`) and the automatic interval (`hires_auto`, `hires_low_auto`). `mic3d_mode2_split` has 7 pictures
+  of its start with up to 51 dots of the edges changed in the two that were looked at past the first, and the same end.
+- **ember_tide's pictures come a frame later**, all of them: its check asks for frame 534. Not traced.
+- **`bench.py --control` draws a wrong picture in 6 passes of 24, and it is the emulator's**: its lump of bus waits
+  between the latch of the counters and VBE's write (cheviman/saturn-chevoz#378). With that fix alone, 0 of 24 (#1184).
+- **What fails with main's libraries too**: `sgl_cdc.py` (#1109), `bus_timing.py` (cheviman/saturn-chevoz#349),
+  `cache_timing.py`'s CACHED_S3 (#404) and `vblank_late.py`'s control (#1185).
+- **The games, 45 frames on the emulator of the pin before and on a9ed3799**: 44 the same, one with 107 dots of a car's
+  edges changed. Between the two there is only the time of a sprite drawn shorter than its character
+  (cheviman/saturn-chevoz#376).
+- **Not run**: `jo_engine.py`, which needs the recordings of Jo Engine's repository and not only its release.
+- **A folder of a build kept between rounds** (`bench-out`, of 25-12-2026) made `program_file.py` fail on Linux and macOS.
+  Without it, 996 programs and none with its `.bss` in the file.
