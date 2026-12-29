@@ -31,6 +31,9 @@ extern void __noreturn __scu_dma_refused(const char *func, scu_dma_refusal_t ref
  * 700 bytes longer, whose lines pushed 52 longwords of the program's data out of the cache (sgl_dma, #1154) */
 extern scu_dma_refusal_t __scu_dma_refusal(uintptr_t dst, uintptr_t src, size_t len, size_t len_max);
 
+/* scu_dma_transfer() for a transfer its caller has put to __scu_dma_refusal() */
+extern void __scu_dma_transfer_checked(scu_dma_level_t level, void *dst, const void *src, size_t len);
+
 /* Stops at the call what a level of len_max bytes doesn't take. As assert(), nothing with NDEBUG */
 static inline void __always_inline
 __scu_dma_check(const char *func __unused, uintptr_t dst __unused, uintptr_t src __unused, size_t len __unused,
