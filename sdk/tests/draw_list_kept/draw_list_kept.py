@@ -102,7 +102,7 @@ def main(argv=None):
 
 	scene = chipcheck.read_scene(str(pathlib.Path(__file__).resolve().parent / "scene.h"))
 	build = pathlib.Path(args.build)
-	out_dir = pathlib.Path(args.out) if args.out else build / "draw_list_kept_out"
+	out_dir = pathlib.Path(args.out) if args.out else build / ("draw_list_kept_control_out" if args.control else "draw_list_kept_out")
 	out_dir.mkdir(parents=True, exist_ok=True)
 
 	try:
@@ -155,8 +155,8 @@ def main(argv=None):
 	colours = {bytes(one_frame[2][i:i + 3]) for i in range(0, len(one_frame[2]), 4)}
 	check(len(colours) > 64, "the picture shows the plane (%d colours)" % len(colours), fails)
 
-	print("cost, SH-2 cycles (FRT ticks x 8): a frame's list kept %d, one by one %d; writing the run again %d" %
-		(kept["ticks_frame"] * 8, one["ticks_frame"] * 8, kept["ticks_write"] * 8))
+	print("cost, SH-2 cycles (FRT ticks x 32): a frame's list kept %d, one by one %d; writing the run again %d" %
+		(kept["ticks_frame"] * 32, one["ticks_frame"] * 32, kept["ticks_write"] * 32))
 	print("cost, tables sent to VDP1 VRAM a frame: kept %d, one by one %d" % (len(kept_list), len(one_list)))
 
 	if args.control:

@@ -89,7 +89,7 @@ def main(argv=None):
 
 	d = parse_header(pathlib.Path(__file__).resolve().parent / "mic3d_lists" / "lists.h")
 	build = pathlib.Path(args.build)
-	out = pathlib.Path(args.out) if args.out else build / "mic3d_lists_out"
+	out = pathlib.Path(args.out) if args.out else build / ("mic3d_lists_control_out" if args.control else "mic3d_lists_out")
 	out.mkdir(parents=True, exist_ok=True)
 	try:
 		run = framecheck.resolve_run(args)

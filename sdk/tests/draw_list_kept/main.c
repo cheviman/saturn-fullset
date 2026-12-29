@@ -238,7 +238,7 @@ main(void)
 	vdp2_sync();
 	vdp2_sync_wait();
 
-	cpu_frt_init(CPU_FRT_CLOCK_DIV_8);
+	cpu_frt_init(CPU_FRT_CLOCK_DIV_32);
 	draw_list_init();
 	draw_list_mode_set(DRAW_LIST_MODE_REFUSE);
 	(void)sprite_vram_init(SPRITE_VRAM_CHAR_BLOCK_DEFAULT);
