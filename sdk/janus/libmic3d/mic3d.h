@@ -871,57 +871,60 @@ extern void render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z);
 extern void render_cmdt_nocheck_insert(const vdp1_cmdt_t *cmdt,
   fix16_t depth_z);
 /**
- * Copies of an array of the program's commands go under the whole scene: drawn before every face and every command
- * inserted by depth, whatever theirs, a background's (#1145). The commands are drawn in the array's order; a later
- * call's in the same frame go over an earlier one's, and every one goes under the scene, whether it is called before the
- * meshes or after them.
+ * Takes count command tables of the frame's pool, one after another, for the program to write, linked to be drawn from
+ * the first to the last in depth_z's sort list: a figure or a HUD at one depth, with no copy (#1145).
  *
- * Each command goes as the program has it: nothing is culled or turned, and no portal's window cuts it, so its
- * vertices are the program's to keep where the VDP1 draws them. Commands at or above VDP1_CMDT_USER_CLIP_COORD are
- * left out, as render_cmdt_insert leaves them. They are taken from the same pool as the faces, count in
- * render_cmdt_count_get and against the same limit, and a frame with them and no mesh is drawn. As with the rest,
+ * The order within a sort list is this, of a run and of every command and face: what is inserted later is drawn first.
+ * So a run is drawn over what goes in its list after it and under what was there before. A HUD is a run at the near
+ * depth taken before the meshes, over every face of the nearest list, where those cut at the near plane are; a
+ * background is a run at the farthest depth taken after them.
+ *
+ * The program writes every one of the count tables whole, each a command that draws (under VDP1_CMDT_USER_CLIP_COORD),
+ * before render_end; nothing is culled or turned. render_end writes over CMDCTRL's bits 15 to 12 (END and the jump
+ * mode) and over CMDLINK. In a portal's window a table is cut as an inserted command is: left out when wholly outside
+ * it, and one that crosses its sides gets CMDPMOD's user clipping bits, with pre-clipping on.
+ *
+ * The tables count in render_cmdt_count_get and against the same limit as every command. As with the rest,
  * render_sort_depth_set must have been called.
  *
  * After a change of display mode it works the projection out again, with the DIVU:
  * not from an interrupt handler (cpu/divu.h).
  *
- * @param cmdts The commands; must not be NULL. The program's array is never changed, and can change once it returns.
- * @param count How many commands.
+ * @param count How many tables.
+ * @param depth_z The depth for sorting, a view-space z (negative in front).
+ * @return The first table, or NULL when count is 0 or depth_z is out of the sort lists, as render_cmdt_nocheck_insert
+ * leaves such a command out.
  *
  * ### Example
  * @code{.c}
- * static vdp1_cmdt_t sky[2]; // the program's own, set up once
- * extern const mesh_t course;
- * fix16_mat43_t world;
- * fix16_mat43_identity(&world);
- * render_cmdts_under_insert(sky, 2);
- * render_mesh_xform(&course, &world);
- * render_end();
+ * vdp1_cmdt_t * const hud = render_cmdts_take(2, FIX16(-1.0));
+ * if (hud != NULL) {
+ *     extern const vdp1_cmdt_t panel; // the program's own
+ *     hud[0] = panel;
+ *     hud[1] = panel;
+ * }
  * @endcode
  */
-extern void render_cmdts_under_insert(const vdp1_cmdt_t *cmdts, uint32_t count);
+extern vdp1_cmdt_t *render_cmdts_take(uint32_t count, fix16_t depth_z);
 /**
- * Copies of an array of the program's commands go over the whole scene: drawn after every face and every command
- * inserted by depth, whatever theirs, a HUD's (#1145). A depth can't say this: within a sort list the last command
- * inserted is drawn first, so one inserted at the nearest depth after the meshes is under every face of the nearest list.
- * A later call's commands in the same frame go over an earlier one's. Everything else is
- * render_cmdts_under_insert's.
+ * As render_cmdts_take, with the tables copied from the program's array, in its order (#1145). Commands at or above
+ * VDP1_CMDT_USER_CLIP_COORD are left out, as render_cmdt_nocheck_insert leaves them; nothing is culled or turned.
  *
- * @param cmdts The commands; must not be NULL.
+ * After a change of display mode it works the projection out again, with the DIVU:
+ * not from an interrupt handler (cpu/divu.h).
+ *
+ * @param cmdts The commands; must not be NULL. The array is never changed, and can change once it returns.
  * @param count How many commands.
+ * @param depth_z The depth for sorting, a view-space z (negative in front).
  *
  * ### Example
  * @code{.c}
- * static vdp1_cmdt_t hud[2]; // the program's own: its score and a message
- * extern const mesh_t course;
- * fix16_mat43_t world;
- * fix16_mat43_identity(&world);
- * render_mesh_xform(&course, &world);
- * render_cmdts_over_insert(hud, 2);
- * render_end();
+ * static vdp1_cmdt_t figure[160]; // the program's own polygons, from the back one to the front one
+ * render_cmdts_insert(figure, 160, FIX16(-100.0));
  * @endcode
  */
-extern void render_cmdts_over_insert(const vdp1_cmdt_t *cmdts, uint32_t count);
+extern void render_cmdts_insert(const vdp1_cmdt_t *cmdts, uint32_t count,
+  fix16_t depth_z);
 /** A program's point projected as a mesh's point is (#396): with either camera
  * its screen point is the vertex a mesh with that point and that world matrix
  * would have, y included, so a command placed on it lands on the mesh; past

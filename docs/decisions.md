@@ -18071,19 +18071,16 @@ translated SH-2 blocks (their gain isn't measured). saturn-chevoz#143 stays open
 - **The packager refuses what `image.txt` doesn't list, hidden files too** (#1132): nothing says what such a file is, and it
   could be the player's ROM under another name.
 
-### The program's commands over the scene or under it, out of the sort lists (#1145, 28-12-2026)
+### A run of the program's commands at one depth (#1145, 29-12-2026)
 
-- **`render_cmdts_over_insert()` and `render_cmdts_under_insert()`**, an array and its count. A depth can't say it: the
-  last command inserted in a sort list is drawn first, so a HUD given the nearest depth after the meshes is under every
-  face of list 0, where the faces cut at the near plane always are; inserted before them it has to be ready before the
-  scene is begun.
-- **Each takes its entry of the sort, as every command does, and goes in no sort list**: command tables and sort entries
-  keep the same index. Two chains of their own are linked by `render_end`, one before the sort lists and one after them,
-  so the walk by depth, with a portal's windows (#1016) or without, is as it was and never cuts them.
-- **As the program has them**: nothing is culled or turned, which `render_cmdt_insert` does; user clipping and local
-  coordinate commands are left out, as it leaves them.
-- **Measured on chevoz** (`mic3d_over2`, 256 commands, FRT at /8): 2,861 ticks, 89 cycles a command, against 1,746, 55, for
-  a plain copy of their tables. Making the chain once a command took 3,483. `//?` Not timed on the console.
+- **`render_cmdts_take()` and `render_cmdts_insert()`**: the tables of the pool one after another, their sort entries
+  chained and spliced at the head of one sort list, so the walk by depth, with a portal's windows (#1016) or without, is
+  as it was.
+- **No calls "over the whole scene"**, which were written first: a HUD inserted at the near depth before the meshes is
+  already over every face, since what is inserted later in a list is drawn first.
+- **The program writes `CMDCTRL` whole**, so `render_end` sets its END and jump bits, from a bit a table (256 bytes, only
+  in a program that calls `render_cmdts_take()`): the single calls and the faces pay nothing for it.
+- `//?` Its cost a command against `render_cmdt_nocheck_insert` isn't measured, nor anything of it on the console.
 
 ### Whole meshes to the slave, not halves of each (#1125, 28-12-2026)
 

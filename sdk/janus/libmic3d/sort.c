@@ -28,8 +28,6 @@ __sort_reset(void)
 
     sort->singles_index = 0;
     sort->max_depth = 0;
-    sort->under = (sort_chain_t){ 0 };
-    sort->over = (sort_chain_t){ 0 };
 }
 
 void
@@ -38,6 +36,40 @@ __sort_insert(uint32_t z)
     assert(__state.sort->sort_lists_pool != NULL);
 
     __sort_face_insert(z);
+}
+
+/* The last count commands taken go in sort list z as a run, drawn from the
+ * first taken to the last: the whole run is spliced at the head, so it is
+ * under what is inserted in z after it and over what was there (#1145) */
+void
+__sort_run_insert(uint32_t z, uint32_t count)
+{
+    sort_t * const sort = __state.sort;
+
+    assert(sort->sort_lists_pool != NULL);
+
+    if (count == 0) {
+        return;
+    }
+
+    if (z > sort->max_depth) {
+        sort->max_depth = z;
+    }
+
+    sort_list_t * const list_head = &sort->sort_lists_pool[z];
+    sort_single_t * const singles = sort->singles_pool;
+
+    const uint32_t first = sort->singles_index + 1;
+    const uint32_t last = sort->singles_index + count;
+
+    for (uint32_t index = first; index < last; index++) {
+        singles[index].next_single = index + 1;
+    }
+
+    singles[last].next_single = list_head->head;
+    list_head->head = first;
+
+    sort->singles_index = last;
 }
 
 void
@@ -84,30 +116,6 @@ __sort_iterate(void)
 
             index = singles[index].next_single;
         } while (index != 0);
-    }
-
-    render->sort_cmdt = last_cmdt;
-}
-
-/* chain's commands after the last one linked, as __sort_iterate links a sort
- * list's */
-void
-__sort_chain_iterate(const sort_chain_t *chain)
-{
-    render_t * const render = __state.render;
-    const sort_t * const sort = __state.sort;
-
-    const sort_single_t * const singles = sort->singles_pool;
-    vdp1_cmdt_t * const cmdts = render->cmdts_pool;
-    const uint32_t link_base = render->sort_link;
-
-    vdp1_cmdt_t *last_cmdt = render->sort_cmdt;
-
-    for (uint32_t index = chain->head; index != 0;
-         index = singles[index].next_single) {
-        vdp1_cmdt_link_set(last_cmdt, (index - 1) + link_base);
-
-        last_cmdt = &cmdts[index - 1];
     }
 
     render->sort_cmdt = last_cmdt;

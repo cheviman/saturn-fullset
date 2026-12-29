@@ -288,6 +288,11 @@ typedef struct render {
      * of it (#1021) */
     uint32_t (*windows_iterate)(void);
 
+    /* What render_end does to the tables render_cmdts_take gave the program
+     * before it links them, or NULL (#1145): a program that takes none links
+     * none of it */
+    void (*taken_fix)(void);
+
     /* How far from the middle of the screen a corner may be: what the program
      * set (render_guard_set, #1124), and what is in force on each axis in this
      * display mode, INNER_GUARD_NONE (render.c) for no limit but the command's

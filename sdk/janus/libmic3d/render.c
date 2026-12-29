@@ -423,10 +423,21 @@ static void _cmdts_reset(void);
 static inline void _byte_dots_check(uint32_t control, uint32_t draw_mode,
     uint32_t color);
 static void _cmdts_insert(vdp1_cmdt_t *cmdt);
-static void _cmdts_chain_insert(sort_chain_t *chain, const vdp1_cmdt_t *cmdts,
-    uint32_t count);
+static vdp1_cmdt_t *_cmdts_run_alloc(uint32_t count);
+static void _taken_mark(uint32_t first, uint32_t count);
+static void _taken_fix(void);
 
 static void _cpu_divu_ovfi_handler(void);
+
+/* The commands render_cmdts_take gave in this frame, a bit an index of the
+ * command tables' pool, and one past the last of them (#1145) */
+#define TAKEN_WORD_BITS 32
+static uint32_t _taken[(CONFIG_MIC3D_CMDT_COUNT + TAKEN_WORD_BITS - 1) /
+    TAKEN_WORD_BITS];
+static uint32_t _taken_end;
+
+/* CMDCTRL's END and jump bits, 15 to 12 (VDP1 User's Manual ST-013-R3) */
+#define CTRL_END_JUMP_BITS 0xF000
 
 /* The master's points job, kept filled but for what each mesh sets */
 static points_job_t _master_job;
@@ -461,6 +472,7 @@ __render_init(void)
     render->pipeline->note = SUBDIVIDE_NOTE_NONE;
     render->subdivide_auto = NULL;
     render->windows_iterate = NULL;
+    render->taken_fix = NULL;
 
     render->render_flags = RENDER_FLAGS_NONE;
     render->cpus = RENDER_CPUS_MASTER;
@@ -950,32 +962,45 @@ render_cmdt_insert(const vdp1_cmdt_t *cmdt, fix16_t depth_z)
     __sort_insert(normalized_z);
 }
 
-void
-render_cmdts_under_insert(const vdp1_cmdt_t *cmdts, uint32_t count)
+vdp1_cmdt_t *
+render_cmdts_take(uint32_t count, fix16_t depth_z)
 {
-    _cmdts_chain_insert(&__state.sort->under, cmdts, count);
+    _display_check();
+
+    const int32_t normalized_z = _depth_normalize(depth_z);
+
+    if ((count == 0) || (normalized_z < 0) ||
+        (normalized_z > _sort_last_list())) {
+        return NULL;
+    }
+
+    render_t * const render = __state.render;
+
+    vdp1_cmdt_t * const cmdts = _cmdts_run_alloc(count);
+
+    _taken_mark(cmdts - render->cmdts_pool, count);
+    render->taken_fix = _taken_fix;
+
+    __sort_run_insert(normalized_z, count);
+
+    return cmdts;
 }
 
 void
-render_cmdts_over_insert(const vdp1_cmdt_t *cmdts, uint32_t count)
-{
-    _cmdts_chain_insert(&__state.sort->over, cmdts, count);
-}
-
-/* The program's commands of one end of the scene (#1145): copied as they are,
- * with no depth, culling or turning, to the chain render_end links before the
- * sort lists or after them. Being in no sort list, a portal's window doesn't
- * reach them either (#1016) */
-static void
-_cmdts_chain_insert(sort_chain_t *chain, const vdp1_cmdt_t *cmdts,
-    uint32_t count)
+render_cmdts_insert(const vdp1_cmdt_t *cmdts, uint32_t count, fix16_t depth_z)
 {
     assert(cmdts != NULL);
-    /* render_end links them on its way through the sort lists */
-    assert(__state.sort->sort_lists_pool != NULL);
 
     _display_check();
 
+    const int32_t normalized_z = _depth_normalize(depth_z);
+
+    if ((normalized_z < 0) || (normalized_z > _sort_last_list())) {
+        return;
+    }
+
+    /* The tables taken are one after another, the left out ones' places
+     * taken by the next: the run is spliced once, with how many there were */
     uint32_t taken = 0;
 
     for (uint32_t i = 0; i < count; i++) {
@@ -995,7 +1020,85 @@ _cmdts_chain_insert(sort_chain_t *chain, const vdp1_cmdt_t *cmdts,
         taken++;
     }
 
-    __sort_chain_append(chain, taken);
+    __sort_run_insert(normalized_z, taken);
+}
+
+/* count tables one after another, once they are known to fit, as _cmdts_alloc
+ * does one */
+static vdp1_cmdt_t *
+_cmdts_run_alloc(uint32_t count)
+{
+    render_t * const render = __state.render;
+
+    if ((uint32_t)(render->cmdts_end - render->cmdts) < count) {
+        _cmdts_end_update();
+
+#ifdef DEBUG
+        if ((uint32_t)(render->cmdts_end - render->cmdts) < count) {
+            _cmdts_limit_overrun(_cmdts_count_get() + count);
+        }
+#endif /* DEBUG */
+    }
+
+    vdp1_cmdt_t * const cmdts = render->cmdts;
+
+    render->cmdts = cmdts + count;
+
+    return cmdts;
+}
+
+/* count is not 0 */
+static void
+_taken_mark(uint32_t first, uint32_t count)
+{
+    const uint32_t last = first + count - 1;
+    const uint32_t last_word = last / TAKEN_WORD_BITS;
+
+    uint32_t mask = UINT32_MAX << (first % TAKEN_WORD_BITS);
+
+    for (uint32_t word = first / TAKEN_WORD_BITS; word < last_word; word++) {
+        _taken[word] |= mask;
+        mask = UINT32_MAX;
+    }
+
+    _taken[last_word] |=
+        mask & (UINT32_MAX >> (TAKEN_WORD_BITS - 1 - (last % TAKEN_WORD_BITS)));
+
+    /* The pool only grows in a frame */
+    _taken_end = last + 1;
+}
+
+/* The tables the program wrote whole get the jump mode the sort's links need,
+ * with no END, as _cmdts_insert gives a copied one. Run by render_end, before
+ * the walk that sets their CMDLINK */
+static void
+_taken_fix(void)
+{
+    vdp1_cmdt_t * const cmdts = __state.render->cmdts_pool;
+
+    const uint32_t words =
+        (_taken_end + TAKEN_WORD_BITS - 1) / TAKEN_WORD_BITS;
+
+    for (uint32_t word = 0; word < words; word++) {
+        uint32_t bits = _taken[word];
+
+        _taken[word] = 0;
+
+        for (uint32_t i = word * TAKEN_WORD_BITS; bits != 0; i++, bits >>= 1) {
+            if ((bits & 1) == 0) {
+                continue;
+            }
+
+            vdp1_cmdt_t * const cmdt = &cmdts[i];
+
+            cmdt->cmd_ctrl = (cmdt->cmd_ctrl & ~CTRL_END_JUMP_BITS) |
+                VDP1_CMDT_LINK_TYPE_JUMP_ASSIGN;
+
+            _byte_dots_check(cmdt->cmd_ctrl, cmdt->cmd_pmod, cmdt->cmd_colr);
+        }
+    }
+
+    _taken_end = 0;
 }
 
 void
@@ -1073,9 +1176,11 @@ render_end(void)
         vdp1_sync_mode_set(VDP1_SYNC_MODE_ERASE_CHANGE);
     }
 
-    /* The program's commands under the scene, the scene by depth, and those
-     * over it (#1145) */
-    __sort_chain_iterate(&__state.sort->under);
+    /* The tables the program wrote (#1145), before the walk links them */
+    if (render->taken_fix != NULL) {
+        render->taken_fix();
+        render->taken_fix = NULL;
+    }
 
     if (__builtin_expect(render->windows_iterate == NULL, 1)) {
         __sort_iterate();
@@ -1088,8 +1193,6 @@ render_end(void)
 
         render->last_cmdt_count = cmdt_count - left_out;
     }
-
-    __sort_chain_iterate(&__state.sort->over);
 
     vdp1_cmdt_t * const last_cmdt = render->sort_cmdt;
 
