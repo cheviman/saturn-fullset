@@ -1,0 +1,348 @@
+# What the VDP1's FBCR gets at each V-blank-out, and whether the frame's list goes to the VDP1 at it (#1206; the rule is system.md's)
+# Measured on the native emulator, chevoz a9ed3799, BIOS 1.01a (U), with Sega's SGL, from its bus trace. The program: slInitSystem(mode, NULL, n), 8 slSynch, then what
+# the run's line says is done before frame 0, then the frames k = 0, 1, 2 ...: the change, in the frame the line gives; the load, that many slSetSprite of a polygon
+# of the whole screen, { 0x0004, 0, 0x00C0, any color, 0, 0, -160, -112, 159, -112, 159, 111, -160, 111, 0, 0 } at 300.0; slSetSprite(&(SPRITE){ 0, 0, 0x00A8, 0x100 + k,
+# 0x4000, 0x0210, the nine numbers from 11 to 19, 0 }, 200.0); a wait for as many V-blank-ins as the frame is late; slSynch(). The loads and the late frames:
+#   M  load 6 in frame 4 of every 20, 12 in 8, 24 in 12, 40 in 16; late by 1, 2, 3, 5 and 9 in the frames 4, 8, 12, 17 and 23 of every 30
+#   X  no load; late by 5, 9 and 12 in the frames 3, 6 and 9 of every 12
+#   H  a load of 40 in frame 10, none late
+#   S  no load, none late; frame 0 begins as soon as slInitSystem returns, with no slSynch before it
+# How long a load takes the VDP1, by the V-blank-outs of runs 7, 8 and 9 that still find it drawing: 6, 1; 12, 2; 24, 4; 40, 8.
+# One entry a V-blank-out, from the first of frame 0 to the last frame's, or to the end of the trace:
+#   SynchCount as the V-blank-out finds it (signed)
+#   n   a slSynch was called since the last list went
+#   e b what SGL reads in EDSR's bit 1 (CEF) in that V-blank-out: e 1, the VDP1 has ended; b 0, it is still drawing. Neither: EDSR isn't read
+#   o v what SGL reads in TVSTAT's bit 1 (ODD) in that V-blank-out: o 1, v 0. Neither: TVSTAT isn't read
+#   :   what is written to FBCR, - for no write; L when the level-1 DMA that takes the list starts
+# No other VDP1 register is written in any of them.
+## 1: TV_320x224, n = 1; M, 45 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000
+0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+## 2: TV_320x224, n = 0; M, 45 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000
+0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+## 3: TV_320x224, n = 2; M, 45 frames; SynchConst 2
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L -3:0003L -4:0003L -5:0003L -6:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1:0002 0:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+## 4: TV_320x224, n = 3; M, 45 frames; SynchConst 3
+2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002
+0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1n:0002 0n:0003L 2n:-
+1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1:0002 0n:0003L 2n:- 1n:0002 0n:0003L
+2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1:0002 0:0003L -1:0003L 1n:0002
+0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:-
+1:0002 0:0003L -1:0003L -2:0003L -3:0003L -4:0003L -5:0003L 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L
+2n:- 1n:0002 0n:0003L
+## 5: TV_320x224, n = 4; M, 45 frames; SynchConst 4
+3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:-
+1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L
+3n:- 2n:- 1n:0002 0n:0003L 3:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:-
+1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3:- 2:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L
+3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3n:- 2n:- 1n:0002 0n:0003L 3:- 2:-
+1:0002 0:0003L 3n:- 2n:- 1n:0002
+## 6: TV_320x224, n = 5; X with the loads of M, 12 frames; SynchConst 5
+4n:- 3n:- 2n:- 1n:0002 0n:0003L 4n:- 3n:- 2n:- 1n:0002 0n:0003L 4n:- 3n:- 2n:- 1n:0002
+0n:0003L 4:- 3:- 2:- 1:0002 0n:0003L 4n:- 3n:- 2n:- 1n:0002 0n:0003L 4n:- 3n:- 2n:-
+1n:0002 0n:0003L 4:- 3:- 2:- 1:0002 0:0003L -1:0003L -2:0003L -3:0003L 1n:0002 0n:0003L 4n:- 3n:-
+2n:- 1n:0002 0n:0003L 4:- 3:- 2:- 1:0002 0:0003L -1:0003L -2:0003L -3:0003L -4:0003L -5:0003L -6:0003L
+3n:- 2n:- 1n:0002 0n:0003L
+## 7: TV_320x224, n = -1; M, 45 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0ne:0003L 0nb:- 0nb:- 0ne:0003L
+0ne:0003L 0ne:0003L 0e:- 0e:- 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0b:-
+0b:- 0b:- 0b:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0e:-
+0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0e:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0e:- 0e:- 0ne:0003L 0ne:0003L 0ne:0003L
+## 8: TV_320x224, n = -2; M, 45 frames; SynchConst 2
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1:- 0ne:0003L 1n:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1:- 0e:- 0ne:0003L
+1n:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1:- 0b:- 0b:-
+0b:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1n:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0nb:-
+## 9: TV_320x224, n = -3; M, 45 frames; SynchConst 3
+2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:-
+0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2:- 1n:- 0ne:0003L 2n:-
+1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2:- 1:- 0ne:0003L 2n:- 1n:- 0nb:-
+0nb:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2:- 1:- 0b:-
+0b:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:-
+0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2:- 1:- 0e:- 0e:- 0e:- 0e:- 0e:-
+0e:- 0ne:0003L 2n:-
+## 10: TV_320x224, n = 1; before frame 0, SynchConst = 2; M, 45 frames; SynchConst 2
+0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002
+0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L 1n:0002 0n:0003L 1n:0002
+0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002
+0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L -3:0003L -4:0003L -5:0003L -6:0003L 1n:0002 0n:0003L 1n:0002
+0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002
+0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002
+0:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+## 11: TV_320x224, n = 1; before frame 0, SynchConst = 3; M, 45 frames; SynchConst 3
+0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:-
+1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L
+2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002
+0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1:0002 0:0003L -1:0003L 1n:0002 0n:0003L 2n:-
+1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1:0002 0:0003L
+-1:0003L -2:0003L -3:0003L -4:0003L -5:0003L 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002
+0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:-
+1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L
+2:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2:- 1:0002
+## 12: TV_320x224, n = 2; before frame 0, SynchConst = 1; M, 45 frames; SynchConst 1
+1n:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+## 13: TV_320x224, n = -1; before frame 0, SynchConst = 2; M, 45 frames; SynchConst 2
+0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1:- 0ne:0003L 1n:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1:- 0e:- 0ne:0003L 1n:-
+0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1:- 0b:- 0b:- 0b:-
+0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1n:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1:- 0e:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+## 14: TV_320x224, n = -2; before frame 0, SynchConst = 1; M, 45 frames; SynchConst 1
+1n:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0ne:0003L 0nb:- 0nb:-
+0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0e:- 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0b:- 0b:- 0b:- 0b:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L
+0ne:0003L 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L
+0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0e:- 0ne:0003L 0ne:0003L 0ne:0003L
+0ne:0003L 0e:- 0e:- 0ne:0003L 0ne:0003L 0ne:0003L
+## 15: TV_320x224, n = 1; before frame 0, slDynamicFrame(ON); M, 45 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0ne:0003L 0nb:- 0nb:- 0ne:0003L
+0ne:0003L 0ne:0003L 0e:- 0e:- 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0b:-
+0b:- 0b:- 0b:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0e:-
+0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0e:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0e:- 0e:- 0ne:0003L 0ne:0003L 0ne:0003L
+## 16: TV_320x224, n = 2; before frame 0, slDynamicFrame(ON); M, 45 frames; SynchConst 2
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1:- 0ne:0003L 1n:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1:- 0e:- 0ne:0003L
+1n:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1:- 0b:- 0b:-
+0b:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1n:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 1:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L
+## 17: TV_320x224, n = 1; before frame 0, slDynamicFrame(ON), slDynamicFrame(OFF); M, 45 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000
+0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+## 18: TV_320x224, n = -1; before frame 0, slDynamicFrame(OFF); M, 45 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000
+0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+## 19: TV_320x224, n = -2; before frame 0, slDynamicFrame(OFF); M, 45 frames; SynchConst 2
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L -3:0003L -4:0003L -5:0003L -6:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1:0002 0:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+## 20: TV_640x224, n = 1; M, 45 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000
+0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0:0000 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0:0000 0:0000 0n:0000L 0n:0000L 0n:0000L
+## 21: TV_640x224, n = 2; M, 45 frames; SynchConst 2
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0:0003L -1:0003L -2:0003L -3:0003L -4:0003L -5:0003L -6:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1:0002 0:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+## 22: TV_640x224, n = -1; M, 45 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0ne:0003L 0nb:- 0nb:- 0ne:0003L
+0ne:0003L 0ne:0003L 0e:- 0e:- 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0b:-
+0b:- 0b:- 0b:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0e:-
+0e:- 0e:- 0e:- 0e:- 0e:- 0e:- 0ne:0003L 0ne:0003L 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:-
+0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0e:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0e:- 0e:-
+0ne:0003L 0ne:0003L 0ne:0003L
+## 23: TV_704x480, n = 1; M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C
+## 24: TV_704x480, n = 2; M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C
+## 25: TV_704x480, n = 3; M, 45 frames; SynchConst 4
+3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008
+1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L
+3no:000C 2nv:0008 1no:000C 0nv:0008L 3o:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008
+1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3o:000C 2v:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L
+3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3o:000C 2v:0008
+1o:000C 0v:0008 1no:000C
+## 26: TV_704x480, n = -1; M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C
+## 27: TV_704x480, n = -2; M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0nv:0008L
+## 28: TV_320x448, n = 1; M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+## 29: TV_320x448, n = 2; M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+## 30: TV_704x480, n = 1; before frame 0, slDynamicFrame(ON); M, 45 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1o:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1o:000C 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C
+## 31: TV_704x480, n = 3; X, 14 frames; SynchConst 4
+3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3o:000C 2v:0008
+1o:000C 0v:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3o:000C 2v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008
+1no:000C 0nv:0008L 3o:000C 2v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0nv:0008L
+3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L 3no:000C 2nv:0008 1no:000C 0nv:0008L
+## 32: TV_704x480, n = 1; before frame 0, SynchConst = 3; X, 14 frames; SynchConst 3
+1no:000C 0nv:0008L 2no:000C 1nv:0008 0no:000CL 2nv:0008 1no:000C 0nv:0008L 2o:000C 1v:0008 0o:000C 1v:0008 0no:000CL 2nv:0008
+1no:000C 0nv:0008L 2no:000C 1nv:0008 0no:000CL 2v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0nv:0008L
+2no:000C 1nv:0008 0no:000CL 2nv:0008 1no:000C 0nv:0008L 2o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1v:0008
+0o:000C 1v:0008 0o:000C 1nv:0008 0no:000CL 2nv:0008 1no:000C 0nv:0008L 2no:000C 1nv:0008 0no:000CL 2nv:0008 1no:000C 0nv:0008L
+2no:000C 1nv:0008 0no:000CL
+## 33: TV_704x480, n = 1; before frame 0, SynchConst = 1; X with the loads of M, 30 frames; SynchConst 1
+1no:000C 0nv:0008L 0no:000CL 0nv:0008L 0o:000C 1v:0008 0o:000C 1v:0008 0no:000CL 0nv:0008L 0no:000CL 0v:0008 1o:000C 0v:0008
+1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0nv:0008L 0no:000CL 0nv:0008L 0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1v:0008
+0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1nv:0008 0no:000CL 0nv:0008L 0no:000CL 0nv:0008L 0no:000CL 0nv:0008L 0o:000C 1v:0008
+0o:000C 1v:0008 0no:000CL 0nv:0008L 0no:000CL 0v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0v:0008 1o:000C 0nv:0008L
+0no:000CL 0nv:0008L 0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1v:0008 0o:000C 1nv:0008
+0no:000CL 0nv:0008L 0no:000CL 0nv:0008L 0no:000CL 0nv:0008L 0o:000C 1v:0008 0o:000C 1v:0008 0no:000CL 0nv:0008L 0no:000CL
+## 34: TV_704x480, n = 1; in frame 8, SynchCount = 2; no load, none late, 24 frames; SynchConst 2
+1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L 1no:000C 0nv:0008L
+1no:000C 0nv:0008L 2no:000C 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008
+0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008
+0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL 1nv:0008 0no:000CL
+## 35: TV_320x224, n = 3; in frame 8, SynchConst = 1; no load, none late, 20 frames; SynchConst 3 then 1
+2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002
+0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:- 1n:0002 0n:0003L 2n:0000 1n:0000 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+## 36: TV_320x224, n = 1; in frame 10, SynchCount = -3; no load, none late, 30 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+## 37: TV_320x224, n = -1; in frame 10, SynchCount = -3; no load, none late, 30 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+## 38: TV_320x224, n = -1; in frame 11, slDynamicFrame(OFF); H, 20 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0n:0000L 0n:0000L 0n:0000L
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L
+## 39: TV_320x224, n = -2; in frame 11, slDynamicFrame(OFF); H, 20 frames; SynchConst 2
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+## 40: TV_320x224, n = 2; in frame 11, slDynamicFrame(ON); H, 20 frames; SynchConst 2
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L
+1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:0002 0n:0003L 1n:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+0nb:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1n:- 0ne:0003L
+## 41: TV_320x224, n = -1; in frame 11, slDynamicFrame(ON); H, 20 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+## 42: TV_320x224, n = 1; in frame 11, slDynamicFrame(ON); H, 20 frames; SynchConst 1
+0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0n:0000L 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:- 0nb:-
+## 43: TV_320x224, n = -1; S, 12 frames; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+## 44: TV_320x224, n = -2; S, 12 frames; SynchConst 2
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+## 45: TV_320x224, n = -3; S, 12 frames; SynchConst 3
+2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:-
+0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:- 1n:- 0ne:0003L 2n:-
+1n:- 0ne:0003L 2n:-
+## 46: TV_320x224, n = -1; S, 12 frames, after a wait for 10 V-blank-ins; SynchConst 1
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+## 47: TV_320x224, n = -2; S, 12 frames, after a wait for 10 V-blank-ins; SynchConst 2
+0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:-
+0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L 1n:- 0ne:0003L
+## 48: TV_320x224, n = 1; before frame 0, SynchConst = 0; M, 45 frames; SynchConst 0
+0n:0003L -1n:0003L -2:0003L -3n:0003L -4:0003L -5:0003L -6n:0003L -7:0003L -8:0003L -9:0003L -10:0003L -11n:0003L -12:0003L -13:0003L
+-14:0003L -15:0003L -16:0003L -17:0003L -18:0003L -19:0003L -20n:0003L -21n:0003L -22:0003L -23n:0003L -24:0003L -25:0003L
+## 49: TV_320x224, n = -1; before frame 0, SynchConst = 0; M, 45 frames; SynchConst 0
+0ne:0003L -1n:- -2n:- -3n:- -4n:- -5n:- -6n:- -7n:- -8n:- -9n:- -10n:- -11n:- -12n:- -13n:-
+-14n:- -15n:- -16n:- -17n:- -18n:- -19n:- -20n:- -21n:- -22n:- -23n:- -24n:- -25n:-
+## 50: TV_320x224, n = -1; S, 12 frames, frame 1 late by 3; SynchConst 1
+0ne:0003L 0e:- 0e:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+## 51: TV_320x224, n = -1; S, 12 frames, a load of 12 in frames 0, 1 and 2; SynchConst 1
+0ne:0003L 0nb:- 0nb:- 0ne:0003L 0nb:- 0nb:- 0ne:0003L 0nb:- 0nb:- 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+0ne:0003L 0ne:0003L 0ne:0003L 0ne:0003L
+## slDynamicFrame's own call
+# The program of H, with the call in frame 11, before the frame's sprite: either right after frame 10's slSynch (the load of 40 has just gone), or once the program
+# has read EDSR's bit 1 at 0 (the VDP1 is drawing it). A line: the mode, n, the argument, when; the EDSR the call reads first and what it writes to FBCR; the V-blank-outs
+# that pass inside it; the EDSR it reads last; SynchCount at each V-blank-in inside it. No VDP1 register but FBCR is written.
+TV_320x224, n = 1, ON, drawing: EDSR 0001; FBCR 0003; 8 V-blank-outs; EDSR 0002; SynchCount 3 3 3 3 3 3 3 3 3
+TV_320x224, n = 2, ON, drawing: EDSR 0001; FBCR 0003; 8 V-blank-outs; EDSR 0002; SynchCount 3 3 3 3 3 3 3 3 3
+TV_320x224, n = 3, ON, drawing: EDSR 0001; FBCR 0003; 8 V-blank-outs; EDSR 0002; SynchCount 3 3 3 3 3 3 3 3 3
+TV_320x224, n = -1, ON, drawing: EDSR 0001; FBCR 0003; 9 V-blank-outs; EDSR 0002; SynchCount 3 3 3 3 3 3 3 3 3
+TV_320x224, n = -2, ON, drawing: EDSR 0001; FBCR 0003; 9 V-blank-outs; EDSR 0002; SynchCount 3 3 3 3 3 3 3 3 3
+TV_704x480, n = 1, ON, drawing: EDSR not read; FBCR not written; 0 V-blank-outs; EDSR not read; SynchCount -
+TV_320x224, n = -1, OFF, drawing: EDSR not read; FBCR not written; 0 V-blank-outs; EDSR not read; SynchCount -
+TV_320x224, n = 1, OFF, drawing: EDSR not read; FBCR not written; 0 V-blank-outs; EDSR not read; SynchCount -
+TV_320x224, n = 1, ON, right after slSynch: EDSR 0003; FBCR not written; 0 V-blank-outs; EDSR 0003; SynchCount -
+TV_320x224, n = 2, ON, right after slSynch: EDSR 0003; FBCR not written; 0 V-blank-outs; EDSR 0003; SynchCount -
+TV_320x224, n = -1, ON, right after slSynch: EDSR 0003; FBCR not written; 0 V-blank-outs; EDSR 0003; SynchCount -
+TV_320x224, n = -1, OFF, right after slSynch: EDSR not read; FBCR not written; 0 V-blank-outs; EDSR not read; SynchCount -
+TV_320x224, n = -2, OFF, right after slSynch: EDSR not read; FBCR not written; 0 V-blank-outs; EDSR not read; SynchCount -
