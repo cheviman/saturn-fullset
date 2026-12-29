@@ -115,6 +115,7 @@ Sega's original headers was not checked: the original headers were not read.
     `slScrAutoDisp_places.txt`, `rotation_copy.txt`, `lit_texture.txt` and `dma_count.txt` (#934).
   - Those of 29-12-2026, on the native of commit a9ed3799:
     - `list_dirs.txt` (#549).
+    - `synch_late.txt` (#550).
 
 ### Which program ran a line
 

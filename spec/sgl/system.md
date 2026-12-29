@@ -1,9 +1,9 @@
 <!--
 	Name:         system.md
 	Description:  The behavior of SGL and SBL functions, module system (#22)
-	Version:      0.4.0
+	Version:      0.4.1
 	Created:      28-11-2026
-	Modified:     25-12-2026
+	Modified:     29-12-2026
 	Author:       Sebastian Toyos
 -->
 # System: start, frames, interrupts, the slave, DMA
@@ -698,9 +698,17 @@ Measured (#255): native emulator, the --events traces of "slSynch and slInitSyst
 
 Measured (#250): native emulator, commit 31809f2a: the slave's function in slSlaveFunc's record.
 
-**A slSynch that returns at once (#18).** Only a slSynch that waits for a V-blank gets its frame's list to the VDP1. Where SynchCount goes below 0 (SynchCount, above), the slSynch calls after a late frame that return at once, with no V-blank-in, leave nothing of their lists: the next V-blank sends the list of the slSynch that waited for it, and the lists made before it since the last one sent are never in VDP1 VRAM. With SynchConst 2 and a frame made 5 V-blank-ins late, the late frame's own slSynch and the next one returned at once (SynchCount -1, then 1), table 3 still held the list of the frame before the late one after both, and after the next slSynch, which waited one V-blank-in, it held that slSynch's own list: of the lists 10A, 10B and 10C, only 10C was ever in VRAM. The same with the second late frame. With SynchConst 1 no slSynch returned at once, and every frame's list was in VRAM after its slSynch, the late one's included. So a list waiting for a V-blank is replaced by the next slSynch's when that one comes before the V-blank. (One slSetSprite in every frame of 40, its color the frame's number, two frames made late on purpose by a loop that counts V-blank-ins with slIntFunction; after each slSynch: SynchCount, the V-blank-ins counted, VCNT and tables 3 and 4. Native emulator, commit 1129befd, Sega's SGL.)
+**When a frame's list goes to the VDP1 (#18, #550).** Every slSynch leaves its frame's list waiting, in place of the one that waited, whether it waits for a V-blank or returns at once. The list goes at the next V-blank-out that leaves SynchCount (above) below 0, each one taking 1 from it, and at no other. So:
 
-//? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one, and on the console.
+- A slSynch that waits returns after the V-blank-out that sent its own list, the last one it waits for: with SynchConst 2 the one in the middle sends nothing and doesn't change VDP1's frame.
+- Where SynchCount is below 0, the slSynch calls after a late frame return at once, with no V-blank-in. When the next slSynch comes before the V-blank-out that would send it, the list of the one that returned is never in VDP1 VRAM.
+- When a V-blank-out falls between a slSynch that returned at once and the next slSynch, what that slSynch left in SynchCount decides. At 0 or less, that V-blank-out sends the list of the slSynch that returned: VDP1's table 3 holds that frame's command from there on, with the program still at the next frame. At 1 it sends nothing, and the V-blank-out after it does, if no slSynch comes before; at 2, neither. What the program has drawn since that slSynch isn't in the list, the V-blank-in before the V-blank-out changes nothing in the table, and a V-blank-out after the one that sent it changes nothing more.
+
+Measured (#550): native emulator, chevoz a9ed3799, Sega's SGL: [`records/synch_late.txt`](records/synch_late.txt), ten programs with SynchConst 1, 2 or 3, a sprite in every frame with the frame's number as its color, and one frame of every 15 made 2 to 9 V-blank-ins late, its slSynch called in the vertical blank or in the active display and leaving SynchCount from -5 to 2. After the late slSynch the program waits in one of six ways, for none, one or two V-blank-outs or for a V-blank-in alone, with the next frame's sprite already drawn or not. The rule gives the table at all 1132 marks (after each slSynch, where the table changes during the wait, and after it). Broken copies miss: only a slSynch that waits sends its list, 120; any V-blank-out sends it, whatever SynchCount holds, 10; the V-blank-out that leaves SynchCount below 1, 7; the V-blank-in, 15. The control is the case with no V-blank-out in between: there the late frame's list is never in the table. In a trace of 77 V-blank-outs of the first program, the 40 that write 0003 to VDP1's FBCR start the level-1 DMA ("One frame with nothing drawn", at the head of this file), and the 37 that write 0002 don't: those are the ones in the middle of a slSynch, and a frame that runs late has the first kind one after another.
+
+Measured (#18): with SynchConst 2 and a frame made 5 V-blank-ins late, the late frame's own slSynch and the next one returned at once (SynchCount -1, then 1), table 3 still held the list of the frame before the late one after both, and after the next slSynch, which waited one V-blank-in, it held that slSynch's own list: of the lists 10A, 10B and 10C, only 10C was ever in VRAM. The same with the second late frame. With SynchConst 1 no slSynch returned at once, and every frame's list was in VRAM after its slSynch, the late one's included. So a list waiting for a V-blank is replaced by the next slSynch's when that one comes before the V-blank. (One slSetSprite in every frame of 40, its color the frame's number, two frames made late on purpose by a loop that counts V-blank-ins with slIntFunction; after each slSynch: SynchCount, the V-blank-ins counted, VCNT and tables 3 and 4. Native emulator, commit 1129befd, Sega's SGL.)
+
+//? Not measured: what the wait for the slave does to the number of frames when the slave's function takes longer than one; a V-blank-out that comes while the slave still makes the polygons of the list that waits (synch_late.txt's frames have one sprite); and on the console.
 
 ## `slTransferEntry`
 
