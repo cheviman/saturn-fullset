@@ -767,6 +767,16 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/draw_list_windows/draw_list_windows.py build/sdk/tests/draw_list_windows --ndebug --control
    ```
 
+   A kept run of tables (#1144), [`tests/draw_list_kept`](tests/draw_list_kept): 673 tables kept in VDP1 VRAM, written
+   three times and drawn at a depth among other sprites in two windows, against a disc that adds the same tables one by
+   one: the pictures must be the same, the run's words the other list's, and it prints what each costs. The control sorts
+   the run's call as the nearest, and must fail on the picture:
+
+   ```
+   py sdk/tests/draw_list_kept/draw_list_kept.py build/sdk/tests/draw_list_kept
+   py sdk/tests/draw_list_kept/draw_list_kept.py build/sdk/tests/draw_list_kept --control
+   ```
+
    High-speed shrink (#706), [`tests/draw_list_hss`](tests/draw_list_hss): characters 8, 16 and 32 dots wide, a colour a
    column, scaled and distorted, at 41 widths, as they are and flipped, with the bit off and on. The script works out
    the column each dot of the frame takes from the VDP1 manual's Figure 6.5 and compares every dot. The control disc

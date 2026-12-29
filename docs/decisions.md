@@ -14475,6 +14475,16 @@ recomp, si se haga asi". The rule for every game that comes to the Saturn, decom
 - **An MCP server's paths aren't trusted** (27-12-2026, #900): the caller is an agent that may have read hostile text. The console's server
   reads and writes only inside the project's folder or `--files`, only the kinds of file it has to do with, and never over a file.
 
+### A kept run of command tables (#1144, 28-12-2026)
+
+- **The list calls the run and the run returns**, with the VDP1's skip call and skip return (ST-013-R3, the jump modes
+  and CMDLINK), so nothing has to be worked out again after the sort, and a run can be called twice in a frame. The VDP1
+  keeps one return address: a run is not for a list that is itself called.
+- **The program gives the VRAM**, one or two places of it, rather than a region of draw_list's: it knows how big the run
+  is, and `sprite_vram_alloc()` or the partitions' remaining region already give such a place.
+- **A run has no depths of its own**: it is drawn in the order it was written, whole, at the depth it is added at. A run
+  that needs two depths is two runs.
+
 ## Hardware on the bench
 
 - US Saturn **Model 2** (MK-80000A).
