@@ -103,7 +103,7 @@ extern fix16_t math3d_view_distance_calc(int16_t screen_width,
 
 /// The distance math3d_view_distance_tan_calc gives when the quotient passes it or the tangent is 0: fix16's
 /// largest, 32767.99998 (#576).
-#define MATH3D_VIEW_DISTANCE_MAX ((fix16_t)0x7FFFFFFF)
+#define MATH3D_VIEW_DISTANCE_MAX ((fix16_t)INT32_C(0x7FFFFFFF))
 
 /// @brief The distance from the eye to the screen for a given tangent of half the field of view (#576): the
 /// caller's tangent, from fix16_tan_trunc, fix16_tan_trunc_step4 or its own table (fix16_angle_table_nearest_get).

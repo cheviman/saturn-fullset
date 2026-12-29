@@ -7,9 +7,10 @@
  *                  gives. Each choice is an option stated by its arithmetic. The rules are functions of their inputs
  *                  alone, so a program that works its faces out itself calls them on its own; model_draw
  *                  (model_draw.c) walks a model with them.
- *    Version:      0.7.0
+ *    Version:      0.7.1
  *    Created:      09-12-2026
- *    Modified:     25-12-2026 (0.7.0: model_points_place says whether a point is far out; a list that gives the faces to
+ *    Modified:     29-12-2026 (0.7.1: compiles in C++, #1151);
+ *                  25-12-2026 (0.7.0: model_points_place says whether a point is far out; a list that gives the faces to
  *                  draw in parts and their commands in a row, model_list_t's next and row, and whose put is only for a
  *                  corner A outside its window, #1044);
  *                  25-12-2026 (0.6.0: a lit face with a texture shaded by a table of one grey, light_tables, #508; a
@@ -511,7 +512,7 @@ model_face_depth(model_depth_t rule, const fix16_t depths[MODEL_CORNERS])
 {
 	fix16_t least = depths[0];
 	fix16_t greatest = depths[0];
-	int64_t sum = depths[0];
+	int64_t sum = fix16_raw_to(depths[0]);
 
 	// Each rule goes through the corners for its own number alone (#928).
 	switch (rule) {
@@ -527,9 +528,9 @@ model_face_depth(model_depth_t rule, const fix16_t depths[MODEL_CORNERS])
 		return greatest;
 	default:
 		for (uint32_t c = 1; c < MODEL_CORNERS; c++) {
-			sum += depths[c];
+			sum += fix16_raw_to(depths[c]);
 		}
-		return (fix16_t)(sum >> 2);
+		return fix16_raw_from((int32_t)(sum >> 2));
 	}
 }
 
@@ -545,7 +546,7 @@ model_face_depth(model_depth_t rule, const fix16_t depths[MODEL_CORNERS])
 static inline uint16_t
 model_face_key(fix16_t depth)
 {
-	return (uint16_t)(depth >> MODEL_FIX16_SHIFT);
+	return (uint16_t)(fix16_raw_to(depth) >> MODEL_FIX16_SHIFT);
 }
 
 /// The near limit a face is compared with (model_view_t's near, near_whole and near_clip_shift): near, or its whole
@@ -558,13 +559,14 @@ model_face_key(fix16_t depth)
 ///
 /// ### Example
 /// @code{.c}
-/// model_view_t view = { .near = FIX16(69.0), .near_whole = true, .near_clip_shift = 1 };
+/// model_view_t view = { .near = FIX16(69.0), .near_clip_shift = 1, .near_whole = true };
 /// int64_t limit = model_near_limit(&view, true); // 34.5, in 16.16
 /// @endcode
 static inline int64_t
 model_near_limit(const model_view_t *view, bool near_clip)
 {
-	const int64_t near = view->near_whole ? (int64_t)(view->near & ~(fix16_t)MODEL_FIX16_FRACTION) : (int64_t)view->near;
+	const int32_t plane = fix16_raw_to(view->near);
+	const int64_t near = view->near_whole ? (int64_t)(plane & ~MODEL_FIX16_FRACTION) : (int64_t)plane;
 
 	return near_clip ? (near >> view->near_clip_shift) : near;
 }
@@ -589,7 +591,7 @@ model_near_limit(const model_view_t *view, bool near_clip)
 static inline bool
 model_depth_drawn(fix16_t depth, bool near_clip, const model_view_t *view)
 {
-	const int64_t fraction = (near_clip && view->near_clip_fraction) ? (int64_t)(depth & MODEL_FIX16_FRACTION) : 0;
+	const int64_t fraction = (near_clip && view->near_clip_fraction) ? (int64_t)(fix16_raw_to(depth) & MODEL_FIX16_FRACTION) : 0;
 	const int64_t at = ((int64_t)model_face_key(depth) << MODEL_FIX16_SHIFT) | fraction;
 	const int64_t near = model_near_limit(view, near_clip);
 
@@ -654,8 +656,9 @@ model_face_back(model_cull_t cull, const fix16_vec3_t *normal, const fix16_vec3_
 		return (normal->z >= 0);
 	}
 
-	const int64_t dot = (int64_t)normal->x * corner_a->x + (int64_t)normal->y * corner_a->y +
-	    (int64_t)normal->z * corner_a->z;
+	const int64_t dot = (int64_t)fix16_raw_to(normal->x) * fix16_raw_to(corner_a->x) +
+	    (int64_t)fix16_raw_to(normal->y) * fix16_raw_to(corner_a->y) +
+	    (int64_t)fix16_raw_to(normal->z) * fix16_raw_to(corner_a->z);
 
 	return (dot >= 0);
 }
@@ -672,7 +675,7 @@ model_face_back(model_cull_t cull, const fix16_vec3_t *normal, const fix16_vec3_
 static inline int16_t
 model_shift_coord(fix16_t v)
 {
-	return (int16_t)(v >> MODEL_FIX16_SHIFT);
+	return (int16_t)(fix16_raw_to(v) >> MODEL_FIX16_SHIFT);
 }
 
 /// The model's points through view's matrix and projection, into view's placed.

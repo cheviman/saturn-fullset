@@ -24,7 +24,6 @@
 /// @ingroup MATH_FIX16_VECTOR
 /// @{
 
-#if !defined(__cplusplus)
 /// @brief Initializes a fix16_vec3_t as a brace-enclosed list of its three components, for use in a declaration.
 ///
 /// @param x The x component, a number FIX16 converts (1.0 for one).
@@ -42,12 +41,16 @@
 /// @param x The x component, a number FIX16 converts (1.0 for one).
 /// @param y The y component, a number FIX16 converts (1.0 for one).
 /// @param z The z component, a number FIX16 converts (1.0 for one).
+#if !defined(__cplusplus)
 #define FIX16_VEC3(x, y, z)                                                    \
 ((fix16_vec3_t){                                                               \
     FIX16(x),                                                                  \
     FIX16(y),                                                                  \
     FIX16(z)                                                                   \
 })
+#else
+/* C++'s own way to make the value, with no compound literal (#1151) */
+#define FIX16_VEC3(x, y, z) (fix16_vec3_t{ FIX16(x), FIX16(y), FIX16(z) })
 #endif /* !__cplusplus */
 
 #if !defined(__cplusplus)

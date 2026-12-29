@@ -13,6 +13,10 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Added
 
+- **libmic3d compiles in C++** (#1151), from C++14 on, with and without `<math.h>` or `<cmath>`. A C++ program writes the
+  constants of the C examples: `FIX16()`, `FIX16_VEC3_INITIALIZER()`, `FIX16_VEC3()`, `DEG2ANGLE()` and `RAD2ANGLE()` are
+  in C++ too. `fix16_raw_to()` and `fix16_raw_from()` (`gamemath/fix16.h`) read and make a `fix16_t`'s 16.16 bits in either
+  language. `sdk/tests/headers_cxx` compiles every public header alone in C++14 and C++17.
 - **liblayer2d: a kept run of command tables** (`draw_list_kept_t`, `layer2d/draw_list.h`, #1144): sprites and shapes written
   into the program's VDP1 VRAM once, when they change, and drawn by each frame's list at a depth at the cost of one table
   (`draw_list_kept_add()`), for a window shown a line at a time or a HUD. With two places it is rewritten while the VDP1
@@ -718,6 +722,9 @@ project by itself, and only lists the other entries of Changed and Removed.
 
 ### Fixed
 
+- **`cpu/wdt.h` compiles included first** (#1151): it named types no header it included had.
+- **`gamemath/float.h` no longer defines `fmod` and `fmodf` of its own** in C++ (#1151): they are the C library's, so
+  `<math.h>` and `<cmath>` go with gamemath in either order.
 - **A list put before the last one's sync ends is drawn** (#1131): `vdp1_sync_render()` waits for the VBLANK-OUT that ends that
   sync. It dropped the list and said nothing, so a loop of put, render and sync with no wait drew one list in twenty. Where
   that VBLANK-OUT can't come (the render callback, a V-blank-in callback) it asserts.

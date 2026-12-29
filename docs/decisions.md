@@ -18205,3 +18205,23 @@ of each side cut (48,000 quads at eight limits against the first cut on the PC, 
 - **The stack**: the cut runs under the mesh's loop, or under the note that finds 15 waiting: 264 bytes at most by the
   frames of the build measured (`_inner_piece_note` 32, `_inner_notes_cut` 20, `_inner_command_cut` 104 and
   `_inner_corners_cut` 108), where the first design's ran under every quad with some 400.
+
+### libmic3d from C++ (#1151, 29-12-2026)
+
+- **The classes go to the C libraries as their integers.** With GCC 14.3's `sh2eb-elf-g++` at `-m2 -O2`, a class of one
+  `int32_t` is passed in r4 to r7 and returned in r0 as the `int32_t` is, so a C++ program passes `fix16_t` to
+  `libmic3d.a` with nothing in between. A class of one `int16_t` (`angle_t`) is in the low 16 bits of the register, or of
+  the 4-byte stack slot, which is where the C callee reads it (`exts.w`, or `mov.w` at offset 2): the upper 16 bits are
+  left as they were. `//?` The other way isn't the same: a C++ function that returns an `angle_t` doesn't extend its sign,
+  and C code calling it takes r0 as extended. No libmic3d or libjanus call asks a program for one.
+- **An inline rule of a header reads a `fix16_t` with `fix16_raw_to()`** and makes one with `fix16_raw_from()`, which in C
+  are the value. The class's `value` would not compile in C, and a macro per language in each header would be the same
+  twice.
+- **`float.h` declares `fmod` and `fmodf`** where it defined its own `static` ones. It doesn't include `<math.h>`, whose
+  `M_PI` and the others `defs.h` defines with other values (a `float` there). angle.h's constants take the remainder they
+  took, by another name.
+- **`DEG2ANGLE` in C++ wraps past a half turn; in C it gives 32767.** C's cast of a double past `int16_t`'s range is
+  undefined, and GCC's constant folding saturates it. C++ doesn't take it as a constant, so there the value is the
+  turn's 16 bits. C's is left as it was: #1159.
+- **The check**: `sdk/tests/headers_cxx` compiles each staged header alone, and before the fix 24 of its compiles
+  failed. `sdk/tests/mic3d_cxx` draws a mesh with the depth cue and a program's command from C and from C++.
