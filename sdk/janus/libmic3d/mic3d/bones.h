@@ -3,8 +3,8 @@
  *    Description:  A model of bones turned as it is drawn, lit in shades of its palettes, as VDP1 commands in the
  *                  program's memory (#1162): alone, in a row by depth or linked by it, on either SH-2; or many of them
  *                  with loose commands in one order of depth, a scene that both SH-2s make. A loose quad or sprite placed
- *                  by the models' camera and arithmetic (#1190)
- *    Version:      0.2.0
+ *                  by the models' camera and arithmetic, and points projected once for the quads that share them (#1190)
+ *    Version:      0.3.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -36,6 +36,10 @@
  *    A loose quad or sprite: //? its SH-2 cycles aren't measured, on chevoz or a console. A corner is a place from the eye
  *    (bones_camera_place_get's products for a quad's, three rows of MAC.L for a sprite's), one division of the DIVU for
  *    each that isn't as far as the one before (39 cycles, SH7604 hardware manual 10.3, p.292), and two products.
+ *
+ *    A point of bones_points_project: //? its SH-2 cycles aren't measured either. It is a model's point, three rows of
+ *    MAC.L and a division, with two more longwords written. A quad of such points has no product of the camera's and no
+ *    division.
  */
 
 /**
@@ -305,6 +309,29 @@ typedef struct bones_box {
 	/** Where its y ends. */
 	int32_t bottom;
 } bones_box_t;
+
+/// A point turned and projected once, for the quads that share it (bones_points_project, bones_point_project).
+typedef struct bones_point {
+	/** From the eye, to the right, in 1/16 of a dot. */
+	int32_t x;
+	/** Down. */
+	int32_t y;
+	/** Away. */
+	int32_t z;
+	/// On the screen from the camera's centre, to the right, in 1/16 of a dot, taken to BONES_DOTS_MAX dots as a model's
+	/// point. It and down hold nothing for a point before the near side.
+	int16_t across;
+	/** And down. */
+	int16_t down;
+} bones_point_t;
+
+/// bones_scene_points_quad_add's option: left out if (C - A) x (D - B), x by y less y by x of the corners on the screen,
+/// is over 0, which is A, B, C and D going clockwise.
+#define BONES_QUAD_CULL_CLOCKWISE		0x0001
+/// Left out if that is under 0: counterclockwise, as the side of a model's face that is seen goes.
+#define BONES_QUAD_CULL_COUNTERCLOCKWISE	0x0002
+/// Its depth is its furthest corner's, and not the mean of the four.
+#define BONES_QUAD_FURTHEST			0x0004
 
 /// A model's commands in no order, for the VDP1 to go by their links.
 typedef struct bones_list {
@@ -976,6 +1003,97 @@ extern bool bones_scene_quad_add(bones_scene_work_t *work, const vdp1_cmdt_t *cm
  */
 extern bool bones_scene_sprite_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const int32_t place[3],
     const bones_turn_t *turn, const bones_box_t *box);
+
+/**
+ * A bone from a turn and a place that are the eye's already, for bones_points_project, or for bones_scene_turned_add
+ * without a light. A point p, in 8.8, is then turn p and place from the eye. A turn longer than a model's can have is a
+ * scale: each number is under 128.0.
+ *
+ * @param bone The bone, its light 0.
+ * @param turn By rows, the eye's x, y and z, each for the point's three: 16.16.
+ * @param place Where the point (0, 0, 0) is from the eye, x, y and z in 1/16 of a dot (bones_camera_place_get).
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * static const int32_t turn[3][3] = { { 0x20000, 0, 0 }, { 0, 0x20000, 0 }, { 0, 0, 0x20000 } }; // twice its size
+ * static const int32_t place[3] = { 0, 40 * 16, 300 * 16 };
+ * bones_bone_t bone;
+ * bones_bone_set(&bone, turn, place);
+ * @endcode
+ */
+extern void bones_bone_set(bones_bone_t *bone, const int32_t turn[3][3], const int32_t place[3]);
+
+/**
+ * Turns and projects points once, by a bone, as a model's points are: one division a point ahead of the near side. The
+ * camera's focal and near are read, and not its turn nor its place: the bone is the eye's. It uses the division unit of
+ * its CPU: either SH-2, an item's function too, not an interrupt handler (cpu/divu.h).
+ *
+ * @param to As many as the points.
+ * @param camera The camera that the quads of them are added with.
+ * @param bone The turn and the place (bones_bone_set).
+ * @param points Each one's x, y and z in 8.8, in the bone's axes, as a mesh's.
+ * @param count How many.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern const bones_camera_t camera; // the program's own
+ * extern const bones_bone_t bone; // bones_bone_set's
+ * extern const int16_t points[99 * 3];
+ * static bones_point_t projected[99];
+ * bones_points_project(projected, &camera, &bone, points, 99);
+ * @endcode
+ */
+extern void bones_points_project(bones_point_t *to, const bones_camera_t *camera, const bones_bone_t *bone,
+    const int16_t *points, uint32_t count);
+
+/**
+ * Projects a point whose x, y and z the program made, halfway between two others say: its across and down, as
+ * bones_points_project's. One before the near side is left as it was.
+ *
+ * @param point The point.
+ * @param camera The camera.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern const bones_camera_t camera; // the program's own
+ * extern const bones_point_t a, b;
+ * bones_point_t half = { .x = (a.x + b.x) / 2, .y = (a.y + b.y) / 2, .z = (a.z + b.z) / 2 };
+ * bones_point_project(&half, &camera);
+ * @endcode
+ */
+extern void bones_point_project(bones_point_t *point, const bones_camera_t *camera);
+
+/**
+ * A command on four points already projected, into a scene: the command is copied, with A, B, C and D where the points
+ * are on the screen of the worker's camera, and nothing is projected again. It is left out if a point is before the
+ * camera's near side, if the four are past one side of its half_width and half_height, or by the options. A point past
+ * BONES_DOTS_MAX is where bones_points_project took it, as a model's face's.
+ *
+ * @param work The worker's side.
+ * @param cmdt The command, with CMDCTRL's bits 15 to 12 at 0; it isn't changed.
+ * @param a The corner A.
+ * @param b B.
+ * @param c C.
+ * @param d D.
+ * @param options 0, or BONES_QUAD_CULL_CLOCKWISE, BONES_QUAD_CULL_COUNTERCLOCKWISE and BONES_QUAD_FURTHEST.
+ * @param offset Added to its depth, in 1/16 of a dot: further if over 0.
+ * @return false if it isn't added.
+ *
+ * ### Example
+ * @code{.c}
+ * #include <mic3d/bones.h>
+ * extern bones_scene_work_t *work; // given to the item's function
+ * extern const vdp1_cmdt_t tile; // the program's own
+ * extern const bones_point_t ring[2][2]; // bones_points_project's
+ * (void)bones_scene_points_quad_add(work, &tile, &ring[1][0], &ring[1][1], &ring[0][1], &ring[0][0],
+ *     BONES_QUAD_CULL_COUNTERCLOCKWISE | BONES_QUAD_FURTHEST, 0);
+ * @endcode
+ */
+extern bool bones_scene_points_quad_add(bones_scene_work_t *work, const vdp1_cmdt_t *cmdt, const bones_point_t *a,
+    const bones_point_t *b, const bones_point_t *c, const bones_point_t *d, uint32_t options, int32_t offset);
 
 /**
  * Links a scene's commands, from the furthest to the nearest, once both workers have ended and neither's writes are missing

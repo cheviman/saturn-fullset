@@ -1,7 +1,7 @@
 /**
  *    Name:         bones_internal.h
  *    Description:  What bones.c, bones_scene.c and bones_faces.sx share of a model of bones (#1162)
- *    Version:      0.2.0
+ *    Version:      0.3.0
  *    Created:      29-12-2026
  *    Modified:     29-12-2026
  *    Author:       Sebastian Toyos
@@ -31,6 +31,7 @@
 #define RATIO_SHIFT		13
 #define DOT_MOST		(BONES_DOTS_MAX << DOT_SHIFT)
 #define NORMAL_NUMBERS		4
+#define CORNERS			4
 
 // CMDCTRL and CMDPMOD (ST-013-R3, 6.2 and 6.3): a command, its jump to CMDLINK, and end codes off. A polygon has no
 // character, so its transparent dots are drawn; of a texture, colour 0 is no dot.
@@ -113,6 +114,25 @@ _is_face_out(const bones_camera_t *camera, const dot_t *a, const dot_t *b, const
 {
 	return (_is_out(a->x, b->x, c->x, d->x, camera->half_width << DOT_SHIFT) ||
 	    _is_out(a->y, b->y, c->y, d->y, camera->half_height << DOT_SHIFT));
+}
+
+// A corner's two halves, x and y in 1/16 of a dot on a longword's address, in dots from the camera's centre: together, as
+// bones_faces.sx does it.
+static inline uint32_t __always_inline
+_corner_get(const int16_t *at, int32_t centre_x, int32_t centre_y)
+{
+#if defined(__sh__)
+	// Made positive they don't mix as they are shifted; what made them so goes away with the centre
+	const uint32_t up = ((*(const pair_t *)at ^ 0x80008000UL) >> DOT_SHIFT) & 0x0FFF0FFFUL;
+	const uint32_t from = ((uint32_t)(centre_x - (0x8000 >> DOT_SHIFT) - 1) << 16) +
+	    (uint16_t)(centre_y - (0x8000 >> DOT_SHIFT));
+	const uint32_t dots = up + from;
+
+	// The lower half's carry, that the centre counts on, isn't there when it is less than 0
+	return ((int16_t)dots < 0) ? (dots + 0x10000UL) : dots;
+#else
+	return PAIR((at[0] >> DOT_SHIFT) + centre_x, (at[1] >> DOT_SHIFT) + centre_y);
+#endif
 }
 
 static inline int32_t __always_inline
