@@ -3,9 +3,10 @@
 # The tracks: 2 is 4 seconds and 3 is 6 seconds of a square wave; in the .cue each one has its index 0 at its start and its index 1 two seconds on, so
 # those 2 seconds are its pregap. "commands": what the call wrote to the CD block's CR1 to CR4 (one group of four words, in hex, for each write of CR4),
 # from the native's chip-register events between a mark before the call and one after it, and "HIRQ written", the words it wrote to HIRQ there. No call
-# wrote HIRQMASK. The same steps without the calls write none of them. After each call some frames go by (30 to 60, 20 for the repeated ones, 1 after
-# CDC_TgetToc and the last CDC_GetCurStat), and "status" is what CDC_GetCurStat wrote into a CdcStat filled with 5A (flgrep, ctladr, tno, idx and fad are its
-# report); a "status" with no call before it is some 60 to 200 frames later. "toc" is the buffer CDC_TgetToc was given, with 5A5A5A5A in all 104 longwords
+# wrote HIRQMASK. The same steps without the calls write none of them. After each call come 60 slSynch, a frame each, but 1 after CDC_TgetToc
+# and the last CDC_GetCurStat, 30 after the first two CDC_CdInit and "seek DFL", and 20 after the three plays of 60 sectors. Then "status" is what
+# CDC_GetCurStat wrote into a CdcStat filled with 5A (flgrep, ctladr, tno, idx and fad are its report). A "status" with no call before it comes 60 more after
+# the first play, 100 after the 60 sectors, 100 and 100 after mode 15 and 200 after mode 1. "toc" is the buffer CDC_TgetToc was given, with 5A5A5A5A in all 104 longwords
 # before: its first four, and the six from the 98th on. A play or seek says its arguments: the type of each position and its values, and pmode ("mode",
 # 0 when it isn't there), with every other byte of the structure at 0 (but "start NOCHG" and the next one, "start DFL, end DFL", only change the types).
 # "//? seek time" after a status: the fields of that status that depend on how long the drive takes to seek, each with what the same program read on a drive
