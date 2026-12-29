@@ -530,8 +530,10 @@ endforeach()
 
 # libmic3d's depth cue from a table of colours (#1141): cue_colors.c draws cue_colors.h's scene on one CPU, split and by
 # render_meshes_xform, and cue_colors.py checks each face's words and that the three lists are the same. Its control
-# links the program with a copy of libmic3d's shade.c that gives every face the first row, and must fail.
-set(_ways "" _split _batch)
+# links the program with a copy of libmic3d's shade.c that gives every face the first row, and must fail. The split one is
+# not named <disc>_split: split.py compares the whole of VDP1 VRAM of every pair named so, and each of these leaves its
+# own ticks there.
+set(_ways "" _two_cpus _batch)
 set(_way 0)
 foreach(_name IN LISTS _ways)
 	saturn_add_disc(mic3d_cue_colors${_name}

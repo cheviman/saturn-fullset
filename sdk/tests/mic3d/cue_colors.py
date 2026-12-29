@@ -37,7 +37,7 @@ COSTS_MODES = ("no render flag", "Gouraud cue, even", "Gouraud cue, shift", "lit
 	"colour table, even", "colour table, shift")
 COSTS_FACES = 4 * 210
 ONE = face_shade.FIX16_ONE
-DISCS = ("mic3d_cue_colors", "mic3d_cue_colors_split", "mic3d_cue_colors_batch", "mic3d_cue_colors_pieces")
+DISCS = ("mic3d_cue_colors", "mic3d_cue_colors_two_cpus", "mic3d_cue_colors_batch", "mic3d_cue_colors_pieces")
 CONTROL = "mic3d_cue_colors_control"
 # A command table's words the list is compared by: all of it but its last one (CMDGRDA is at 1CH, the end at 1EH).
 WORDS = 15
