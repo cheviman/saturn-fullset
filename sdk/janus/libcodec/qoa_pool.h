@@ -2,9 +2,10 @@
  *    Name:         qoa_pool.h
  *    Description:  Sound effects kept in memory as QOA (#1096): decoded into a pool of sound RAM when they are played, the
  *                  beginning at once and the rest while the slot plays, and played with no decoding while they stay there.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
+ *    Modified:     29-12-2026 (0.5.2: codec_qoa_pool_replace() waits for a job while the release runs, #1212);
+ *                  29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
  *                  29-12-2026 (0.5.0: a play that takes the place of a slot's sound, codec_qoa_pool_replace(), #1175);
  *                  29-12-2026 (0.4.0: sounds kept as samples, copied and not decoded, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
@@ -569,10 +570,18 @@ int32_t codec_qoa_pool_play_together(codec_qoa_pool_t *pool, const codec_qoa_poo
 /// what else plays leaves no room.
 /// @details With room in the pool for the new sound it is codec_qoa_pool_play_from(), and the call costs what that does.
 /// Without it, the slot's sound is stopped and the call waits for the driver to take the key off and 6 ms more for its
-/// release, with a job of the decoding that is out waited for too; then the sound is played. It waits for the release
-/// of every sound stopped or played over in the last 100 ms, so a program that wants the room of two calls
-/// codec_qoa_pool_stop() on one and this on the other. With config.begins the new sound is heard from the update that finds
-/// its beginning there, as any other.
+/// release; then the sound is played. A job of the decoding that is out is waited for too, while the release runs. It
+/// waits for the release of every sound stopped or played over in the last 100 ms, so a program that wants the room of
+/// two calls codec_qoa_pool_stop() on one and this on the other.
+///
+/// With config.begins the new sound is heard from the update that finds its beginning there, as any other, and that can
+/// be a frame later than with room elsewhere (#1212). The job that brings the beginning writes it into the old sound's
+/// room as it decodes, so it is posted only once the release is over: 6.9 ms after the call, against 0.5 with room. On
+/// the native emulator, one channel at 44,100 Hz with a start_ms of 50 and a hold_ms of 200, the job takes 12.7 ms (some
+/// 7.6 to decode and write the 50 ms, the rest to clear the silence after them): it is done 19.7 ms after the call
+/// against 13.3, so a program that calls right after V-blank and updates once a frame has the sound keyed on at the
+/// second V-blank instead of the first. Recovering it would take a beginning decoded into work RAM while the release
+/// runs and copied after it. //? Not measured on the console.
 ///
 /// ### Example
 /// @code{.c}

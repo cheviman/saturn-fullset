@@ -1,9 +1,10 @@
 /**
  *    Name:         qoa_pool.c
  *    Description:  Sound effects kept in memory as QOA, decoded into a pool of sound RAM as they play: see qoa_pool.h.
- *    Version:      0.5.1
+ *    Version:      0.5.2
  *    Created:      27-12-2026
- *    Modified:     29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
+ *    Modified:     29-12-2026 (0.5.2: codec_qoa_pool_replace() waits for a job while the release runs, #1212);
+ *                  29-12-2026 (0.5.1: a sound of two channels that loses a slot gives up the other, #1194);
  *                  29-12-2026 (0.5.0: a play that takes the place of a slot's sound, #1175);
  *                  29-12-2026 (0.4.0: sounds kept as samples, #1169);
  *                  29-12-2026 (0.3.0: the sounds kept in 8 bits, half the sound RAM, #1160);
@@ -1781,10 +1782,10 @@ codec_qoa_pool_stop(codec_qoa_pool_t *pool, uint8_t slot)
 	return CODEC_QOA_POOL_OK;
 }
 
-// The rooms held for key offs the pool has queued are given back: once the driver has taken them and the releases are
-// over. Nothing is waited for when there are none.
-static void
-_release_wait(codec_qoa_pool_t *pool)
+// Whether there are rooms held for key offs the pool has queued. If so it returns once the driver has taken them, and
+// since is when: their releases run from there, whatever the master does meanwhile.
+static bool
+_release_started(codec_qoa_pool_t *pool, uint32_t *since)
 {
 	const uint32_t now = _now(pool);
 	bool held = false;
@@ -1795,15 +1796,21 @@ _release_wait(codec_qoa_pool_t *pool)
 		held = held || (sound->file != NULL && (int32_t)(sound->released - now) > 0);
 	}
 	if (!held) {
-		return;
+		return false;
 	}
 	scsp_sound_sync();
+	*since = cpu_perf_count_get();
+	return true;
+}
 
+// Waits for what is left of the releases that started at since, and gives the held rooms back.
+static void
+_release_wait(codec_qoa_pool_t *pool, uint32_t since)
+{
 	const cpu_perf_clock_t clock = cpu_perf_clock_get();
 	const uint8_t div = cpu_frt_clock_div_get();
-	const uint32_t start = cpu_perf_count_get();
 
-	while (cpu_perf_ticks_us(cpu_perf_count_get() - start, div, clock) < RELEASE_US) {
+	while (cpu_perf_ticks_us(cpu_perf_count_get() - since, div, clock) < RELEASE_US) {
 	}
 
 	const uint32_t after = _now(pool);
@@ -1842,10 +1849,16 @@ codec_qoa_pool_replace(codec_qoa_pool_t *pool, const codec_qoa_pool_play_t *play
 	if (result != CODEC_QOA_POOL_OK) {
 		return result;
 	}
-	// A job that is out holds its sounds' rooms, a stopped one's too.
+	uint32_t since = 0;
+	const bool held = _release_started(pool, &since);
+
+	// A job that is out holds its sounds' rooms, a stopped one's too. It is waited for while the release runs (#1212):
+	// what it writes into a stopped sound's room is that sound's own samples.
 	(void)_job_collect(pool, true);
 	_begins_collect(pool, true);
-	_release_wait(pool);
+	if (held) {
+		_release_wait(pool, since);
+	}
 	// What was refused above is this play, not one more.
 	pool->stats.no_room = no_room;
 	return codec_qoa_pool_play_together(pool, play, 1);
