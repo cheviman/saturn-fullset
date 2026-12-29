@@ -130,6 +130,8 @@ struct vdp1_state {
     unsigned int erase_asked:1;
     /* #890. The automatic mode has a list, which the VDP1 draws every field from here on */
     unsigned int auto_draws:1;
+    /* #1147. With change_commit: the VDP2 commit waits for the list too: VDP1_SYNC_CHANGE_TOGETHER */
+    unsigned int change_together:1;
     int8_t frame_count;
     const struct vdp1_mode_table *current_mode;
 } __aligned(4);
@@ -162,6 +164,13 @@ static volatile uint32_t _vdp1_change_late_count;
 /* #977. VDP1's sprite draw end, taken for the change held for the commit (_vdp1_sprite_end_claim) */
 static scu_ic_ihr_t _vdp1_sprite_end_previous;
 static bool _vdp1_sprite_end_claimed;
+
+/* #1147. VDP1_SYNC_CHANGE_TOGETHER: the registers as vdp2_sync() found them, which its V blank sends, so that the
+ * program may make the next frame's in the shadow while the commit waits */
+static vdp2_ioregs_t _vdp2_held_regs __aligned(16);
+static volatile bool _vdp2_held_valid;
+/* #1147. Whether the last V-blank-in's handler applied a commit: vdp2_sync_committed() */
+static volatile bool _vdp2_committed;
 
 static scu_dma_handle_t _vdp1_dma_handle;
 static scu_dma_handle_t _vdp1_orderlist_dma_handle;
@@ -628,6 +637,12 @@ vdp2_sync_busy(void)
 }
 
 bool
+vdp2_sync_committed(void)
+{
+    return _vdp2_committed;
+}
+
+bool
 vdp1_sync_busy(void)
 {
     const uint32_t sr_mask = cpu_intc_mask_get();
@@ -808,13 +823,14 @@ vdp1_sync_change_set(vdp1_sync_change_t change)
     const uint32_t sr_mask = cpu_intc_mask_get();
     cpu_intc_mask_set(15);
 
-    _state.vdp1.change_commit = (change == VDP1_SYNC_CHANGE_COMMIT) ? 1 : 0;
+    _state.vdp1.change_commit = (change != VDP1_SYNC_CHANGE_DRAWN) ? 1 : 0;
+    _state.vdp1.change_together = (change == VDP1_SYNC_CHANGE_TOGETHER) ? 1 : 0;
     _state.vdp1.change_owed = VDP1_CHANGE_OWED_NONE;
     _state.vdp1.frame_count = 0;
 
     _vdp1_change_late_count = 0;
 
-    if (change == VDP1_SYNC_CHANGE_COMMIT) {
+    if (change != VDP1_SYNC_CHANGE_DRAWN) {
         _vdp1_sprite_end_claim();
     } else {
         _vdp1_sprite_end_release();
@@ -826,7 +842,11 @@ vdp1_sync_change_set(vdp1_sync_change_t change)
 vdp1_sync_change_t
 vdp1_sync_change_get(void)
 {
-    return (_state.vdp1.change_commit != 0) ? VDP1_SYNC_CHANGE_COMMIT : VDP1_SYNC_CHANGE_DRAWN;
+    if (_state.vdp1.change_commit == 0) {
+        return VDP1_SYNC_CHANGE_DRAWN;
+    }
+
+    return (_state.vdp1.change_together != 0) ? VDP1_SYNC_CHANGE_TOGETHER : VDP1_SYNC_CHANGE_COMMIT;
 }
 
 uint32_t
@@ -1093,12 +1113,35 @@ vdp1_sync_transfer_over_set(callback_handler_t callback_handler, void *work)
     callback_set(&_vdp1_transfer_over_callback, callback_handler, work);
 }
 
+/* #1147. Whether a commit's registers are held from vdp2_sync() on */
+static inline bool __always_inline
+_vdp2_together(void)
+{
+    return ((_state.vdp1.change_together != 0) && (_state.vdp1.interval_mode == VDP1_INTERVAL_MODE_VARIABLE));
+}
+
+/* #1147. The frame's registers and splits, taken as they are now. With interrupts masked: the V-blank-in handler must
+ * not send half of them. A second call before the V blank that applies them replaces them */
+static void
+_vdp2_hold(void)
+{
+    memcpy(&_vdp2_held_regs, &_state_vdp2()->shadow_regs, sizeof(_vdp2_held_regs));
+
+    if (__vdp2_split_pend != NULL) {
+        __vdp2_split_pend();
+    }
+
+    _vdp2_held_valid = true;
+}
+
 void
 vdp2_sync(void)
 {
     DEBUG_PRINTF("%s: Enter L%i\n", __function_name, __LINE__);
 
-    if ((_state.flags & (SYNC_FLAG_VDP2_SYNC)) == SYNC_FLAG_VDP2_SYNC) {
+    const bool together = _vdp2_together();
+
+    if (!together && ((_state.flags & (SYNC_FLAG_VDP2_SYNC)) == SYNC_FLAG_VDP2_SYNC)) {
         return;
     }
 
@@ -1115,6 +1158,10 @@ vdp2_sync(void)
     case 0x3:
         _state.flags |= SYNC_FLAG_INTERLACE_DOUBLE;
         break;
+    }
+
+    if (together) {
+        _vdp2_hold();
     }
 
     _state.flags |= SYNC_FLAG_VDP2_SYNC;
@@ -1257,6 +1304,7 @@ _vdp1_init(void)
     _state.vdp1.frame_count = 0;
     _state.vdp1.change_late = 0;
     _state.vdp1.change_commit = 0;
+    _state.vdp1.change_together = 0;
     _state.vdp1.change_owed = VDP1_CHANGE_OWED_NONE;
     _state.vdp1.erase_asked = 0;
 
@@ -1722,7 +1770,8 @@ _vdp1_mode_variable_vblank_in(void)
       change_commit && ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
 
     if (!list_committed && !vdp1_transfer_status_get().cef) {
-        if (commit_now) {
+        /* #1147. With VDP1_SYNC_CHANGE_TOGETHER the commit is not applied over the list: nothing is owed to it */
+        if (commit_now && (_state.vdp1.change_together == 0)) {
             /* #906. The commit comes while the list still draws: its layers show over the last list until this one
              * ends, and the buffers change at the V blank after that, late */
             _state.vdp1.change_owed = VDP1_CHANGE_OWED_DRAWING;
@@ -2042,7 +2091,9 @@ _vdp1_change_commit_check(void)
       ((state_vdp1_flags & VDP1_FLAG_LIST_COMMITTED) == VDP1_FLAG_LIST_COMMITTED);
 
     if (!list_committed && !vdp1_transfer_status_get().cef) {
-        _state.vdp1.change_owed = VDP1_CHANGE_OWED_DRAWING;
+        if (_state.vdp1.change_together == 0) {
+            _state.vdp1.change_owed = VDP1_CHANGE_OWED_DRAWING;
+        }
 
         return;
     }
@@ -2055,6 +2106,24 @@ _vdp1_change_commit_check(void)
         ((_state.vdp1.flags & VDP1_FLAG_REQUEST_CHANGE) == VDP1_FLAG_REQUEST_CHANGE)) {
         _vdp1_sprite_end_call();
     }
+}
+
+/* #1147. Whether this V blank's commit waits: VDP1_SYNC_CHANGE_TOGETHER, with a synced list rendered whose change
+ * this blank doesn't have, because it still draws or VBE was too late for it, or has at the end of its field
+ * (change_late). The commit stays asked for, so the sprite draw end, or a later V blank, asks for the change, and this
+ * passes in the blank before it. Asked after the callbacks, by what was done: the change asked for, not CEF, which may
+ * have risen since. */
+static inline bool __always_inline
+_vdp2_commit_waits(void)
+{
+    if (!_vdp2_together() || ((_state.flags & SYNC_FLAG_VDP1_SYNC) == 0)) {
+        return false;
+    }
+
+    const uint8_t state_vdp1_flags = _state.vdp1.flags;
+
+    return (((state_vdp1_flags & VDP1_FLAG_REQUEST_COMMIT_LIST) != 0) &&
+            (((state_vdp1_flags & VDP1_FLAG_REQUEST_CHANGE) == 0) || (_state.vdp1.change_late != 0)));
 }
 
 /* #977. VDP1's sprite draw end, for a commit asked for while the list still draws: the change is asked for as the list
@@ -2239,7 +2308,18 @@ _vdp2_sync_commit(void)
 
     _state.vdp2.flags = state_vdp2_flags;
 
-    __vdp2_commit(2);
+    /* #1147. The registers vdp2_sync() held, or the shadow's as they are */
+    if (_vdp2_held_valid) {
+        _vdp2_held_valid = false;
+
+        __vdp2_commit_regs(2, &_vdp2_held_regs);
+
+        if (__vdp2_split_release != NULL) {
+            __vdp2_split_release();
+        }
+    } else {
+        __vdp2_commit(2);
+    }
 
     DEBUG_PRINTF("%s: Exit L%i\n", __function_name, __LINE__);
 }
@@ -2366,7 +2446,13 @@ _vblank_in_handler(void)
      * work calls, is committed in this V blank. The copy taken above was
      * written back over them: the request was lost, and so was any other
      * flag the callbacks changed. */
-    if ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC) {
+    /* #1147. Decided once: what stays asked for below is what wasn't sent here */
+    const bool commit_asked = ((_state.flags & SYNC_FLAG_VDP2_SYNC) == SYNC_FLAG_VDP2_SYNC);
+    const bool commit_waits = (commit_asked && _vdp2_commit_waits());
+
+    _vdp2_committed = (commit_asked && !commit_waits);
+
+    if (_vdp2_committed) {
         _vdp2_sync_commit();
     }
 
@@ -2376,7 +2462,10 @@ _vblank_in_handler(void)
 
     _vdp2_sync_commit_wait();
 
-    _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
+    /* #1147. One that waits stays asked for */
+    if (!commit_waits) {
+        _state.flags &= ~SYNC_FLAG_VDP2_SYNC;
+    }
 
     /* #1097. After the commit too: the split screens' registers for this field, under the loading screen's */
     if (__vdp2_split_vblank_in != NULL) {
