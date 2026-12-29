@@ -472,7 +472,7 @@ _part_stop(uint32_t mode, uint32_t part, bool timed)
 
 // The master's own work, which touches nothing of libmic3d's
 static void
-_work(uint32_t loops)
+_master_busy(uint32_t loops)
 {
 	for (uint32_t i = 0; i < loops; i++) {
 		__asm__ volatile ("nop");
@@ -499,7 +499,7 @@ _meshes_post(uint32_t mode, bool timed)
 	if (mode == MODE_POST) {
 		cpu_jobs_wait();
 	} else {
-		_work(_take_loops[mode - MODE_TAKE_0]);
+		_master_busy(_take_loops[mode - MODE_TAKE_0]);
 	}
 
 	_part_stop(mode, PART_FREE, timed);
