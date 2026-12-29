@@ -749,7 +749,8 @@ extern void render_meshes_post(const render_mesh_instance_t *instances, uint32_t
  * makes: the same faces in the same order. It takes meshes among the list's last 64, up to 128 points each and
  * CONFIG_MIC3D_POSTED_RECORDS_COUNT commands in all, and none with render_subdivide_set or tlist_pieces_set in use.
  * It stops at an instance with frames or fixed lists, which is the slave's, so those go first in a list where there is
- * a choice.
+ * a choice. A plain mesh after one of those may not have its points in that instance's vectors, which the slave can be
+ * writing while the master reads the mesh.
  *
  * Divides with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
