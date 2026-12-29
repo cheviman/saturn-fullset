@@ -4,9 +4,10 @@
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_add_button_art(): the Saturn's buttons as pictures (#1191)
-# Version:      0.17.0
+# Version:      0.18.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     29-12-2026 (0.17.0: the options of FORMAT bones, its depfile, and the words of other formats
+# Modified:     29-12-2026 (0.18.0: each call that makes a header notes it on the program, for its overlays, #1217);
+#               29-12-2026 (0.17.0: the options of FORMAT bones, its depfile, and the words of other formats
 #               refused by name, #1196);
 #               29-12-2026 (0.16.0: the Saturn's buttons, saturn_add_button_art, #1191);
 #               27-12-2026 (0.15.0: several pictures into one tile set, MAPS, #1077);
@@ -434,6 +435,7 @@ function(saturn_add_asset name source)
 			VERBATIM)
 		# The header is a source, so it is there before the program's own files are compiled.
 		target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.h")
+		set_property(TARGET ${name} APPEND PROPERTY SATURN_PROGRAM_HEADERS "${_dir}/${arg_NAME}.h")
 		target_include_directories(${name} PRIVATE "${_dir}")
 		_saturn_builtin_asset("saturn_add_asset" ${name} "${_dir}/${arg_NAME}.qoa" ${arg_NAME})
 		_saturn_size_line(${name} asset qoa ${arg_NAME})
@@ -480,6 +482,8 @@ function(saturn_add_asset name source)
 		COMMENT "Asset ${arg_NAME} (${arg_FORMAT}) of ${name}"
 		VERBATIM)
 	target_sources(${name} PRIVATE "${_dir}/${arg_NAME}.c")
+	# The header the command makes beside the .c: the program's overlays compile after it (saturn.cmake, #1217).
+	set_property(TARGET ${name} APPEND PROPERTY SATURN_PROGRAM_HEADERS "${_dir}/${arg_NAME}.h")
 	target_include_directories(${name} PRIVATE "${_dir}")
 	if(NOT _host)
 		_saturn_size_line(${name} asset ${arg_FORMAT} ${arg_NAME})
@@ -595,6 +599,7 @@ function(_saturn_asset_headers name)
 		if(_header)
 			cmake_path(GET _header PARENT_PATH _dir)
 			target_sources(${name} PRIVATE "${_header}")
+			set_property(TARGET ${name} APPEND PROPERTY SATURN_PROGRAM_HEADERS "${_header}")
 			target_include_directories(${name} PRIVATE "${_dir}")
 			get_property(_kind GLOBAL PROPERTY "SATURN_ASSET_KIND:${_file}")
 			_saturn_size_line(${name} file ${_kind} "${_header}")

@@ -9,10 +9,10 @@ Description:  Code overlays (#905): a disc whose resident code loads three overl
               each with its own copy of what C++ shares (#1058). And a program with several regions, whose loads in one
               leave the others' overlays as they were (#1119). And overlays with a library of their own, the program with it too
               (#1155). And overlays of C or C++ and assembly (#1167). And overlays with libjanus's gamemath of their own (#1172). And the slave's cache purged by the load
-              (#1201).
-Version:      0.9.0
+              (#1201). And an overlay that includes the headers of its program's assets (#1217).
+Version:      0.10.0
 Created:      21-12-2026
-Modified:     29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
+Modified:     29-12-2026 (0.10.0: the headers of the program's assets, #1217); 29-12-2026 (0.9.0: the slave's cache purged by the load, #1201); 29-12-2026 (0.8.0: gamemath in the overlays, #1172); 29-12-2026 (0.7.0: overlays of C or C++ and assembly, #1167); 29-12-2026 (0.6.0: libraries in the overlays, #1155); 28-12-2026 (0.5.0: overlay_regions, #1119); 26-12-2026 (0.4.0: overlays in C++, #1058); 26-12-2026 (0.3.0: overlay_unload(), #1059); 21-12-2026 (0.2.0: overlay_background and its damaged disc, #908); 21-12-2026
 Author:       Sebastian Toyos
 
 Why (#905): an overlay is linked at the region with the program, in one link, and written as a file of its own with a
@@ -65,6 +65,10 @@ overlay_load() checks before it calls the overlay loaded. sdk/tests/overlay buil
   without the call: it must get the overlay before, post no job and not wait.
 - overlay_cross_regions (#1119): an overlay calling one of another region links; overlay_cross_within, one calling
   another of its own in a program with two, must not.
+- overlay_assets (#1217): an overlay that includes the headers of saturn_add_asset's (C and QOA), saturn_add_button_art's,
+  saturn_add_dsp_program's and saturn_asset_file's assets. A clean build of it alone with 16 jobs must work, and after
+  each asset is changed its file must hold the new numbers. The control is saturn.cmake before #1217, whose overlay
+  compiles before the headers are there.
 - overlay_lib (#1155): LIBA and LIBB with LIBRARIES mic3d, and the program with mic3d too. nm must find libmic3d's
   functions once out of the region and once in each overlay, and none of what nothing uses; the .map must have them in
   each overlay's section; on the native each copy must hold its own texture table and the resident code's must stay.
@@ -91,9 +95,11 @@ import argparse
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import wave
 from pathlib import Path
 
 import buildlog
@@ -193,6 +199,13 @@ MATH_RESIDENT_SAVED = 0x6000
 # The same copies' names for the linker, what follows them left out (a type the compiler spells its own way).
 CXX_NAMES = ("__Z15cxx_test_inline", "__Z17cxx_test_template", "_cxx_test_variable", "__ZN15cxx_test_member",
 	"__ZTV15cxx_test_objectILm1E", "__Z14cxx_test_where")
+# assets_ovl.c's mark and the numbers after it, as the assets are before overlay.py changes them: the rock's points, the
+# sound's samples, the DSP program's commands, the disc's rock's points and the button's number.
+ASSETS_MARK = 0x41535354
+ASSETS_NAMES = ("rock points", "sound samples", "DSP words", "disc rock points", "button")
+ASSETS_BEFORE = {"rock points": 4, "sound samples": 9000, "DSP words": 4, "disc rock points": 4, "button": 0}
+# Jobs of the clean build: enough for the overlay's compile to start beside the assets' conversion (#1217).
+ASSETS_JOBS = 16
 # A COMDAT group whose name isn't weak, for saturn_overlay_cxx.cmake's control.
 COMDAT_ASM = '\t.section .text.f,"axG",@progbits,_f,comdat\n\t.global _f\n_f:\n\trts\n\tnop\n'
 # Those that must not build, and what the build must say.
@@ -442,6 +455,53 @@ def check_math(out, nm):
 	return True
 
 
+def assets_values(out):
+	"""The numbers ASSETS.OVL holds after ASSETS_MARK: its headers' as it was compiled with them."""
+	data = (out / "overlay_assets.overlays" / "ASSETS.OVL").read_bytes()
+	at = data.find(ASSETS_MARK.to_bytes(4, "big"))
+	return None if at < 0 else dict(zip(ASSETS_NAMES, struct.unpack_from(f">{len(ASSETS_NAMES)}I", data, at + 4)))
+
+
+def check_assets(out, cmake):
+	"""#1217: the overlay's headers are its program's. A clean build of it alone, many jobs at once, and then each asset
+	changed: the overlay must be compiled again with the new numbers."""
+	build = [cmake, "--build", str(out), "--target", "overlay_assets_disc", "--parallel", str(ASSETS_JOBS)]
+	r = subprocess.run(build, capture_output=True, text=True)
+	if r.returncode:
+		print("FAIL overlay_assets: a clean build of an overlay that includes its program's assets:")
+		print(buildlog.command_failure(build, r))
+		return False
+	before = assets_values(out)
+	if before != ASSETS_BEFORE:
+		print(f"FAIL overlay_assets: ASSETS.OVL holds {before}, not {ASSETS_BEFORE}")
+		return False
+	print(f"PASS overlay_assets: a clean build with {ASSETS_JOBS} jobs compiles the overlay after its program's headers")
+	source = out / "assets_src"
+	# A point and a face more in each model, a shorter sound and one command more in the DSP's program.
+	for name in ("rock.obj", "rockfile.obj"):
+		(source / name).write_text((source / name).read_text() + "v 0 0 -20\nf 1 4 5\n")
+	with wave.open(str(source / "coin.wav"), "rb") as sound:
+		params, frames = sound.getparams(), sound.readframes(sound.getnframes() // 2)
+	with wave.open(str(source / "coin.wav"), "wb") as sound:
+		sound.setparams(params)
+		sound.writeframes(frames)
+	program = (source / "add.dsp").read_text()
+	(source / "add.dsp").write_text(program.replace("\tEND", "\tMOV 0,CT3\n\tEND"))
+	r = subprocess.run(build, capture_output=True, text=True)
+	if r.returncode:
+		print(buildlog.command_failure(build, r))
+		return False
+	after = assets_values(out)
+	# The button's number is Janus's own art's: nothing here changes it.
+	stale = [n for n in ASSETS_NAMES[:-1] if after is None or after[n] == before[n]]
+	if stale:
+		print(f"FAIL overlay_assets: the assets changed and ASSETS.OVL still has the old {', '.join(stale)}: {after}")
+		return False
+	print("PASS overlay_assets: each asset changed compiles the overlay again: " +
+		", ".join(f"{n} {before[n]} to {after[n]}" for n in ASSETS_NAMES[:-1]))
+	return True
+
+
 def damage(out, base, n):
 	"""n's disc with ALPHA's, BETA's and GAMMA's files each damaged in its own way, as <n>_damaged.iso and .cue in base;
 	returns whether it was made."""
@@ -564,8 +624,9 @@ def main():
 		print("PASS overlay_cxx_in_c: an overlay in C++ links in a program in C")
 		print("PASS overlay_cross_regions: an overlay that calls one of another region links")
 
-		ok = True
-		# 2. Those that must not link, each target alone, so that nothing else fails in its build.
+		# 2. The headers of the program's assets (#1217), which no build above made.
+		ok = check_assets(out, cmake)
+		# 3. Those that must not link, each target alone, so that nothing else fails in its build.
 		for name, message in NO_LINK:
 			r = subprocess.run([cmake, "--build", str(out), "--target", name], capture_output=True, text=True)
 			text = (r.stdout or "") + (r.stderr or "")
@@ -575,7 +636,7 @@ def main():
 				ok = False
 				print(f"FAIL {name}: exit {r.returncode}, without {message!r} in:\n{text[-2000:]}")
 
-		# 3. What linked, read back.
+		# 4. What linked, read back.
 		for n in DISCS:
 			ok = check_link(out, n, nm) and ok
 		ok = check_cxx(out, base, sdk, cmake, nm) and ok
@@ -583,7 +644,7 @@ def main():
 		ok = check_libraries(out, nm) and ok
 		ok = check_math(out, nm) and ok
 
-		# 4. The discs on the native.
+		# 5. The discs on the native.
 		discs = [("overlay", out / "overlay.cue", LOADS, CHECKS, FRAMES),
 			("overlay_high", out / "overlay_high.cue", LOADS, CHECKS, FRAMES),
 			("overlay_background", out / "overlay_background.cue", BACKGROUND_LOADS, BACKGROUND_CHECKS, BACKGROUND_FRAMES),

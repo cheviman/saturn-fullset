@@ -2,9 +2,9 @@
 # Description:  function_order_check.py's project (#703): the 3D tech demo (samples/demo3d) drawn a fixed number of
 #               pictures, with its hashes of the command lists, on both SH-2s: as a program, and with all of it, libmic3d
 #               too, in an overlay. Each disc takes the orders the script makes.
-# Version:      0.1.0
+# Version:      0.1.1
 # Created:      29-12-2026
-# Modified:     29-12-2026
+# Modified:     29-12-2026 (0.1.1: the overlay waits for its program's headers without being told, #1217)
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as tests/overlay is: in the repository's tree, SATURN_SDK is its sdk/ folder; on an installed
@@ -78,12 +78,4 @@ foreach(_disc IN ITEMS function_order_sample function_order_overlay)
 		endif()
 		saturn_add_asset(${_disc} "${_demo3d}/models/${_model}.obj" FORMAT mesh ${_sort})
 	endforeach()
-endforeach()
-
-# The overlay's sources include the models' headers, which the program's rules make: listed as the overlay's sources too,
-# they are there before it compiles. Without it the compile finds no ground00.h.
-#? saturn.cmake doesn't make an overlay wait for the program's assets (seen here, #703).
-foreach(_model IN LISTS _models)
-	target_sources(function_order_overlay_overlay_DRAW PRIVATE
-		"${CMAKE_CURRENT_BINARY_DIR}/function_order_overlay.assets/${_model}.h")
 endforeach()
