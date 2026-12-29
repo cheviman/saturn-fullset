@@ -346,8 +346,8 @@ main(void)
 	render_orthographic_set(ORTHO_CASE(ORTHO_CASE_SCALE) * ORTHO_SCALE_DOTS);
 #endif
 
-	// The camera: camera_lookat builds the rotation from the three vectors, camera_moveto then sets the
-	// translation that takes the position to the origin; together, the textbook look-at matrix.
+	// The camera: camera_lookat builds the textbook look-at matrix, and camera_moveto sets the same translation
+	// again (#1170), as the programs written while camera_lookat left the position itself there do.
 	const camera_t camera = {
 		.position = {
 			.x = fix16_int32_from(SCENE_CAMERA_X),
@@ -366,7 +366,12 @@ main(void)
 		}
 	};
 	camera_lookat(&camera);
+#ifndef MIC3D_LOOKAT_ALONE
 	camera_moveto(&camera);
+#elif MIC3D_LOOKAT_ALONE == 2
+	// The control (#1170): the position itself in the translation, as camera_lookat left it.
+	camera_matrix_get()->translation = camera.position;
+#endif
 
 	// The texture: word by word into VDP1 VRAM at the start of Janus's default texture partition, where
 	// the texture list's vram_index points.

@@ -152,7 +152,8 @@ extern void mic3d_init(workarea_mic3d_t *workarea);
  */
 extern void camera_type_set(camera_type_t type);
 /**
- * Builds the camera matrix from the camera's position, target and up vector.
+ * Builds the camera matrix from the camera's position, target and up vector: its rows are the view's axes, and its
+ * translation takes the position to the origin. A camera_moveto() of the same camera after it changes nothing (#1170).
  *
  * Normalizes with the DIVU: not from an interrupt handler (cpu/divu.h).
  *
@@ -167,7 +168,8 @@ extern void camera_type_set(camera_type_t type);
  */
 extern void camera_lookat(const camera_t *camera);
 /**
- * Moves the camera to the given position, keeping its current rotation.
+ * Moves the camera to the given position, keeping its current rotation: less work than camera_lookat() for a camera that
+ * doesn't turn.
  *
  * @param camera The camera whose position to move to; must not be NULL.
  *

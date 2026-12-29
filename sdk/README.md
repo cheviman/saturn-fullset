@@ -1277,7 +1277,12 @@ come on top of this (the SDK milestone's issues).
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f2.cue --frame-index 2
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control vertex_moved --out build/sdk/tests/mic3d/vertex_moved
    py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_f1.cue --frame-index 1 --control faces_swapped --out build/sdk/tests/mic3d/faces_swapped
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_lookat.cue --frame-index 1
+   py sdk/tests/mic3d/mic3d.py build/sdk/tests/mic3d/mic3d_lookat_control.cue --frame-index 1
    ```
+
+   `mic3d_lookat` has its camera from `camera_lookat` alone (#1170), and its control the position itself in the matrix's
+   translation, as `camera_lookat` left it: the script must fail on that one.
 
    The lit discs (#110), `mic3d_light0` to `mic3d_light4`, light the same scene with libmic3d's lights
    (`light_dir_set`, `light_color_set`, `light_toggle`), one row of `scene_light_cases` each: one, two and
