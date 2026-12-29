@@ -587,6 +587,16 @@ extern int cd_block_cdda_track_cue(uint8_t track);
  * (00H), Initialize CD System (04H) with its parameters at 0, Abort File (75H), and the boot ROM's CD player
  * (bios_cd_player_execute()). The writes before the jump are what SGL's SYS_Exit makes (spec/sgl/system.md).
  *
+ * A running program calls it as it is: with the slave SH-2 at work, a DMA waiting, a read under way, or from the
+ * V-blank-in interrupt (spec/sgl/system.md, "The state the BIOS's CD player is entered in", #1205). What the player needs
+ * is work RAM the boot ROM's own code uses, as it was left at the start: 060002D0H to 060002FFH and 06000D00H to
+ * 06000D7FH. Janus puts nothing there, and a program that writes there by address gets no player.
+ *
+ * On saturn-chevoz f3ef7547 and before, the screen stays black when a notification of the slave's is still up
+ * (cpu_dual_master_notify()): that emulator has no standby mode, which clears that flag as the clock changes
+ * (its issue 387).
+ * //? Not run on the console
+ *
  * ### Example
  * @code{.c}
  * cd_block_cd_player_exit();
