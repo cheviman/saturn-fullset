@@ -78,6 +78,9 @@ project by itself, and only lists the other entries of Changed and Removed.
   bits of `input.h` it shows and its place on the pad. CC0, from Kenney's Input Prompts. The `buttons` sample shows them.
 - **The Saturn's pad and the 3D Control Pad as miniatures** (#1216), in the same sheets and drawings: `BUTTON_ART_PAD` and
   `BUTTON_ART_PAD_3D`, and `button_art_device_get()`, the picture of what is plugged in.
+- **A disc with an IP.BIN of our own** (`saturn_add_disc`'s `IP_CODE OWN`, or `-DSATURN_IP_CODE=OWN` for a whole project,
+  cheviman/saturn-bios#3): none of the security code, area codes and start-up code that come from libyaul. It starts on
+  saturn-bios; a console's own BIOS refuses it. Without the option a disc's IP.BIN is the same as before.
 - **libcodec: a sound of `codec/qoa_pool.h` from a sample on, and its beginning left to the slave** (#1148):
   `codec_qoa_pool_play_t`'s `from` and `codec_qoa_pool_play_from()`, as after a pause, loops included. With `config.begins` a
   new sound costs the master 0.6 ms in the play where it took 6.3, on the emulator, and is heard at the first or second update

@@ -4,9 +4,10 @@ Name:         ci_checks.py
 Description:  The SDK's checks that CI runs (.github/workflows/sdk.yml, issue #19), in one list, each judged the
               way the round join scripts judge it, with every check of the list that does not run named with its
               reason. Nothing is skipped silently.
-Version:      0.12.2
+Version:      0.12.3
 Created:      13-12-2026
-Modified:     30-12-2026 (0.12.2: menu_rows's frame is looked for in the menu's folder, #1166);
+Modified:     30-12-2026 (0.12.3: ip_code.py, cheviman/saturn-bios#3);
+              30-12-2026 (0.12.2: menu_rows's frame is looked for in the menu's folder, #1166);
               29-12-2026 (0.12.1: the buttons' art has two files more, #1216);
               29-12-2026 (0.12.0: the lid, #1205, the watch, #1203, malloc's rule, #1202, and notice_halt, #1204);
               29-12-2026 (0.11.3: a background read that meets the V blank, #1207);
@@ -298,6 +299,8 @@ def checks(args):
 		# #692: a program's size by memory against its link map, and its budgets, each failing one byte under.
 		Check("size_report (#692)", [PY, "sdk/tests/size_report.py", f"{B}/sdk"]),
 		Check("size_models (#1200)", [PY, "sdk/tests/size_models.py", f"{B}/tools/satasset{EXE}", f"{B}/tools/satsym{EXE}"]),
+		# cheviman/saturn-bios#3: an IP.BIN with none of libyaul's pieces, by the commands the build runs, and the default as it was.
+		Check("ip_code (saturn-bios#3)", [PY, "sdk/tests/ip_code.py", f"{B}/sdk"]),
 		Check("sgl_names", [PY, "sdk/tests/sgl_names.py", f"{B}/sdk"]),
 		Check("sgl_list --cc", [PY, "sdk/tests/sgl_list.py", "--cc", CC]),
 		Check("sgl_list --cc controls", [PY, "sdk/tests/sgl_list.py", "--cc", CC, "--controls"]),

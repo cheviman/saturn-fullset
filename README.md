@@ -30,7 +30,8 @@ before it installs anything. [`janus-agent.md`](janus-agent.md) is everything it
 
 ## Start by hand
 
-You need CMake 3.21 or later, Ninja, and a Saturn BIOS image dumped from your own console.
+You need CMake 3.21 or later, Ninja, and a BIOS: [ours](https://github.com/cheviman/saturn-bios/releases), or an image dumped from
+your own console.
 
 1. Download [the package for your system](https://github.com/cheviman/saturn-fullset/releases/tag/v0.1.0), unpack it
    and put its `bin` folder on the PATH.
@@ -122,8 +123,20 @@ real machine.
   feedback ([#1072](https://github.com/cheviman/saturn-fullset/issues/1072)). The board is still to be built.
 - **saturn-link:** a USB link between the PC and the console, from common parts.
 - **saturn-recomp:** recompiled games, into the Saturn and out of it.
-- **saturn-bios:** a boot ROM of our own.
 - **saroo-clone:** an open cartridge.
+
+### A BIOS of our own
+
+**[saturn-bios](https://github.com/cheviman/saturn-bios)** is an open boot ROM for the Saturn, with none
+of Sega's code in it: with it, neither the emulator nor your disc needs a BIOS dumped from a console. At power on six cubes fall on
+the water, and they are its menu: saves, controllers, a music player and settings, in six languages. It starts discs of every region, the ones Janus makes among them.
+
+| | |
+|---|---|
+| ![saturn-bios: the menu's cubes](docs/img/saturn-bios-menu.png) | ![saturn-bios: the music player](docs/img/saturn-bios-music.png) |
+
+It runs on chevoz, Ymir, Mednafen and Yabause, and hasn't run on a console yet. To use it, download
+[`saturn-bios.bin`](https://github.com/cheviman/saturn-bios/releases) and name it in `emulator.ini`.
 
 ## Made with Janus
 
@@ -152,7 +165,8 @@ through a SAROO. A library's interface may still change before 1.0, and every ch
 [clean room](docs/cleanroom.md): the side that studies Sega's library writes a specification, and the side that writes
 ours reads only that.
 
-**Where do I get a BIOS?** From your own console. Janus doesn't come with one, and the emulator needs it.
+**Where do I get a BIOS?** Use [ours](#a-bios-of-our-own), or one dumped from your own console. Janus's package doesn't come with one, and
+the emulator needs it.
 
 **Do I need the 4 MB cartridge?** No. A program can use it if it is there.
 
