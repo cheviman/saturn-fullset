@@ -3,9 +3,9 @@
  *    Description:  An overlay's file on the disc (#905): the 32-byte header the link and `satpack overlay` write at the
  *                  start of `<NAME>.OVL`, which overlay_load() checks. Shared by the SH-2 (overlay.c), the linker
  *                  script saturn.cmake writes, and the host (tools/pack/satpack.c), so it takes nothing but <stdint.h>.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      21-12-2026
- *    Modified:     21-12-2026
+ *    Modified:     30-12-2026
  *    Author:       Sebastian Toyos
  *
  *    The header is the first 32 bytes of the overlay's own section, linked at the start of the region like the rest
@@ -24,7 +24,7 @@
  *    			reflected, no final XOR, as fs_pack.h's stream CRC)    (satpack)
  *    	7	1	zero: a header with it set is of a later version
  *    	8	4	the file's size, the header included                     (satpack)
- *    	12	20	the link's build id, ld's --build-id=sha1: the program carries the same 20 bytes (satpack)
+ *    	12	20	the link's build id (saturn_build_id.cmake): the program carries the same 20 bytes (satpack)
  *    	32	...	the overlay's code and data, as linked at the region's start plus 32
  */
 
@@ -62,7 +62,7 @@
 #define OVERLAY_FILE_OFFSET_SIZE	8
 /** Byte offset of the link's 20-byte build id. */
 #define OVERLAY_FILE_OFFSET_BUILD_ID	12
-/** The size in bytes of the build id: ld's --build-id=sha1, a SHA-1 of the linked output. */
+/** The size in bytes of the build id, a SHA-1: ld's --build-id=sha1 note, rewritten by saturn_build_id.cmake. */
 #define OVERLAY_FILE_BUILD_ID_SIZE	20
 
 /** A GNU build-id note's own header before the id: its name's size, the id's size and its type, a word each, and
