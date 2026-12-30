@@ -17,7 +17,7 @@ and after the last sample the recording must be silent to its end, with the slot
 ring and the SH-2 writing nothing: the silence an SH-2 that stops writing leaves.
 
 The control, feed_short_ca, is the first voice's disc with a driver that follows the feed by CA, which in a ring under
-4,096 samples never moves (SOUND_DRIVER_TEST_FEED_BY_CA): the check must refuse its recording.
+4,096 samples never moves (SOUND_DRIVER_TEST_FEED_BY_CA): the check must refuse its recording, not only its record.
 
     py sdk/tests/feed_short.py <reference build of the sdk> [--keep FOLDER] [emulator options]
 """
@@ -48,10 +48,14 @@ OUTPUTS = 4
 # Each voice's samples: 2.2 to 2.6 s, seven times its ring and more.
 COUNTS = (24000, 25600, 27200, 28800)
 SEED = 1221
-# The program starts by frame 860, and the last voice is stopped some 340 frames later.
-FRAMES = 1400
-# The BIOS's own sound is over by then: 735 outputs a frame.
+# The program starts by frame 860. The last voice is stopped some 340 frames later, and the control's, which never
+# stop, make it write its record at FS_FRAMES_MAX, 600 frames after its start.
+FRAMES = 1600
+# The program is not playing yet: 735 outputs a frame. The BIOS's own sound may still leave a level of an LSB, so the
+# play is looked for from the silence before the first output past LOUD, QUIET outputs of nothing at all.
 PROGRAM = 850 * 735
+LOUD = 64
+QUIET = 64
 FULL = 32768
 
 
@@ -67,6 +71,17 @@ def sounds_make(folder):
 				low, high = 40 + rng.next(300), 12 + rng.next(30)
 			values.append(triangle(n, low, 4500) + triangle(n, high, 2500) + rng.next(401) - 200 + 300)
 		wav_write(folder / f"v{voice}.wav", RATE, 1, values)
+
+
+def silence_before(left):
+	"""Where the silence before the program's first sound starts; PROGRAM if there is none."""
+	loud = next((n for n in range(PROGRAM, len(left)) if abs(left[n]) > LOUD / FULL), PROGRAM)
+	zeros = 0
+	for n in range(loud - 1, PROGRAM - 1, -1):
+		zeros = zeros + 1 if left[n] == 0 else 0
+		if zeros == QUIET:
+			return n
+	return PROGRAM
 
 
 def check(run, base, h, disc, voice):
@@ -117,7 +132,7 @@ def check(run, base, h, disc, voice):
 	seq = [s / FULL for s in samples] + [0.0, 0.0]
 	try:
 		found, info = sound_stream_analysis.check_channel(left, seq, 1 / OUTPUTS, len(samples), f"voice {voice}",
-			PROGRAM)
+			silence_before(left))
 	except ValueError as e:
 		found, info = [str(e)], None
 	failures.extend(found)
@@ -155,9 +170,12 @@ def main():
 		failed = 0
 		for (disc, _voice), (failures, seen) in zip(discs, ran):
 			if disc == CONTROL:
-				ok = bool(failures)
+				# By the recording: a disc that only left no record would say nothing about what is heard.
+				heard = [f for f in failures if "residual" in f]
+				ok = bool(heard)
 				print(f"{'ok  ' if ok else 'FAIL'} control {disc}: "
-					+ (f"refused, {len(failures)} failures, the first: {failures[0]}" if ok else "passed the check"))
+					+ (f"refused, {len(failures)} failures, the first of the recording: {heard[0]}"
+						if ok else f"the recording was not refused: {failures[:3]}"))
 			else:
 				ok = not failures
 				print(f"{'ok  ' if ok else 'FAIL'} {disc}: {seen}" + "".join(f"\n     {f}" for f in failures[:8]))
