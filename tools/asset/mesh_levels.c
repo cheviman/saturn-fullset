@@ -2,8 +2,9 @@
  *    Name:         mesh_levels.c
  *    Description:  A model with fewer faces (#1015), for its levels of detail: the least missed go first, and the ones left
  *                  keep their material, their picture and their colours.
- *    Version:      0.1.0
+ *    Version:      0.1.1
  *    Created:      24-12-2026
+ *    Modified:     29-12-2026 (0.1.1: said of a triangle with a character of its own, --bake, #699)
  *    Author:       Sebastian Toyos
  *
  *    The method is published, and is written here from what the papers describe: no program's code was read or copied, so
@@ -25,7 +26,8 @@
  *
  *    Why quads: the VDP1 draws a picture as a character on four corners, the whole of it (model.c). A textured face can't
  *    lose a corner, for its picture would be squashed into the other three. So a textured face is there with its four
- *    corners, wherever they went, and its whole picture, or it isn't there.
+ *    corners, wherever they went, and its whole picture, or it isn't there. A triangle whose character was drawn for it
+ *    (--bake) is the same with its three, and goes as a flat one does, by an edge closed.
  *
  *    What is kept: every face left is one of the model's, with its material, its picture, its corners' order and so its
  *    front. A corner that went to another point has that point's normal, of its normals the nearest to the corner's own, and

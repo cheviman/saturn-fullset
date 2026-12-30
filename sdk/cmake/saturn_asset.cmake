@@ -4,9 +4,10 @@
 #               saturn_asset_file(): the same conversion as a file for a Saturn program's disc (#913);
 #               saturn_add_model_cost(): a disc that measures a model (#1048);
 #               saturn_add_button_art(): the Saturn's buttons as pictures (#1191)
-# Version:      0.18.1
+# Version:      0.19.0
 # Created:      21-12-2026 (from saturn.cmake 0.21.0)
-# Modified:     30-12-2026 (0.18.1: the buttons' and the model cost's folders in a project that adds the SDK as a
+# Modified:     30-12-2026 (0.19.0: a mesh's textured faces with a character drawn for each, BAKE, BAKE_BEND and BAKE_DENSITY, #699);
+#               30-12-2026 (0.18.1: the buttons' and the model cost's folders in a project that adds the SDK as a
 #               subdirectory, #1191);
 #               29-12-2026 (0.18.0: each call that makes a header notes it on the program, for its overlays, #1217);
 #               29-12-2026 (0.17.0: the options of FORMAT bones, its depfile, and the words of other formats
@@ -76,14 +77,14 @@ function(_saturn_asset_words who)
 	# Here and not at the file's top: a caller in another folder sees the functions, not the file's variables (#99)
 	# The words that only FORMAT bones takes (#1196), and those of the other formats, which it refuses
 	set(_SATURN_BONES_WORDS SCALE STEP DARKEST LOST SHAPE_MATERIAL)
-	set(_SATURN_NOT_BONES_WORDS NO_FLIP WIDTHS FIXED CELL FRAME CHARS ONLY CACHE PLANE LAYER LEVEL HZ ENCODING GLYPH SIZE
-		LEVELS THRESHOLD SOUNDFONT VOICES USE LOSS SILENCE LOOP CHANNELS SORT COLORS OPTIMIZE LAMPS LEVEL_ERROR ANIMATION_FRAMES
+	set(_SATURN_NOT_BONES_WORDS NO_FLIP WIDTHS FIXED BAKE CELL FRAME CHARS ONLY CACHE PLANE LAYER LEVEL HZ ENCODING GLYPH SIZE
+		LEVELS THRESHOLD SOUNDFONT VOICES USE LOSS SILENCE LOOP CHANNELS SORT COLORS OPTIMIZE BAKE_BEND BAKE_DENSITY LAMPS LEVEL_ERROR ANIMATION_FRAMES
 		FRAME_BITS FRAME_NORMALS VIEW MAX_FACES MAX_MS LANGUAGES MAPS MAP_LAYERS MAP_LEVELS SORT_MATERIAL COLORS_MATERIAL
 		OPTIMIZE_MATERIAL LEVEL_FACES FRAMES)
 	if(arg_FORMAT STREQUAL "bones")
 		foreach(_word IN LISTS _SATURN_NOT_BONES_WORDS)
-			# NO_FLIP, WIDTHS and FIXED are always defined, FALSE when not given
-			if(_word MATCHES "^(NO_FLIP|WIDTHS|FIXED)$")
+			# NO_FLIP, WIDTHS, FIXED and BAKE are always defined, FALSE when not given
+			if(_word MATCHES "^(NO_FLIP|WIDTHS|FIXED|BAKE)$")
 				if(NOT arg_${_word})
 					continue()
 				endif()
@@ -220,6 +221,15 @@ macro(_saturn_asset_options who)
 	if(DEFINED arg_WARP)
 		list(APPEND _options --warp ${arg_WARP})
 	endif()
+	if(arg_BAKE)
+		list(APPEND _options --bake)
+	endif()
+	if(DEFINED arg_BAKE_BEND)
+		list(APPEND _options --bake-bend ${arg_BAKE_BEND})
+	endif()
+	if(DEFINED arg_BAKE_DENSITY)
+		list(APPEND _options --bake-density ${arg_BAKE_DENSITY})
+	endif()
 	if(arg_LAMPS)
 		cmake_path(ABSOLUTE_PATH arg_LAMPS BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
 		list(APPEND _options --lamps "${arg_LAMPS}")
@@ -329,8 +339,8 @@ function(_saturn_reload_file owner symbol out data)
 endfunction()
 
 function(saturn_add_asset name source)
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED;RELOAD"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SCALE;STEP;DARKEST;LOST"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED;BAKE;RELOAD"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;CACHE;PLANE;LAYER;LEVEL;HZ;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;BAKE_BEND;BAKE_DENSITY;LAMPS;LEVEL_ERROR;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SCALE;STEP;DARKEST;LOST"
 		"LANGUAGES;MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES;ANIMATION;SHAPE_MATERIAL")
 	if(NOT TARGET ${name})
 		message(FATAL_ERROR "saturn_add_asset(${name}): no program '${name}'; call saturn_add_disc or saturn_add_program first")
@@ -495,8 +505,8 @@ endfunction()
 # A converted asset as a file for the disc (#913), with satasset --disc; saturn.cmake's header says how it is used.
 function(saturn_asset_file variable source)
 	set(_who "saturn_asset_file(${source})")
-	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED"
-		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;LAMPS;LEVEL_ERROR;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SCALE;STEP;DARKEST;LOST;SYMBOL"
+	cmake_parse_arguments(PARSE_ARGV 2 arg "NO_FLIP;WIDTHS;FIXED;BAKE"
+		"FORMAT;NAME;CELL;FRAME;CHARS;ONLY;PLANE;LAYER;LEVEL;ENCODING;GLYPH;SIZE;LEVELS;THRESHOLD;SOUNDFONT;VOICES;USE;RATE;LOSS;SILENCE;LOOP;CHANNELS;SORT;COLORS;OPTIMIZE;WARP;BAKE_BEND;BAKE_DENSITY;LAMPS;LEVEL_ERROR;ANIMATION_FRAMES;FRAME_BITS;FRAME_NORMALS;VIEW;MAX_FACES;MAX_MS;SCALE;STEP;DARKEST;LOST;SYMBOL"
 		"MAPS;MAP_LAYERS;MAP_LEVELS;SORT_MATERIAL;COLORS_MATERIAL;OPTIMIZE_MATERIAL;LEVEL_FACES;FRAMES;ANIMATION;SHAPE_MATERIAL")
 	_saturn_asset_use("${_who}")
 	if(NOT arg_NAME OR NOT arg_FORMAT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)

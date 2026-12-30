@@ -5,9 +5,10 @@
  *                  polygon and, when the model has them, a normal a point; a face whose material has a picture
  *                  (map_Kd) is drawn with a VDP1 character cut from it (#140). A glTF 2.0 model (.gltf or .glb, #141)
  *                  goes into the same mesh through gltf.c, and a COLLADA one (.dae, #1047) through dae.c.
- *    Version:      0.19.0
+ *    Version:      0.20.0
  *    Created:      21-11-2026
- *    Modified:     28-12-2026 (0.19.0: with --optimize none a model with decisions numbers its points as without, #1133)
+ *    Modified:     29-12-2026 (0.20.0: a character drawn for each textured face that can't be cut from its picture, --bake, #699)
+ *                  28-12-2026 (0.19.0: with --optimize none a model with decisions numbers its points as without, #1133)
  *                  28-12-2026 (0.18.0: the pictures' sizes, for the decision picture, #1083)
  *                  27-12-2026 (0.17.0: a sheet of pictures, --sheet, #1051)
  *                  27-12-2026 (0.16.0: what a model costs, --costs, --max-faces and --max-ms, #1050)
@@ -30,7 +31,7 @@
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
- *                         [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
+ *                         [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
  *                         [--frame-normals all|points|faces|none] [--view <file>] [--fixed]
  *                         [--decisions <file> | --no-decisions]
@@ -51,6 +52,11 @@
  *           writes the faces as the file has them. --optimize-material gives one material's its own: libmic3d sorts a face
  *           by one depth, so a floor that things stand on may want its squares apart. --warp is how many dots of its
  *           picture two textured triangles may move it by in one quad, 0.5 when not given.
+ *           --bake draws a character for each textured face whose texture coordinates are no rectangle's (#699, mesh_bake.c),
+ *           a triangle's too, in place of refusing the model; those that can be cut from the picture still are. Two textured
+ *           triangles then pair whatever their coordinates when the fold between them is --bake-bend degrees at most, 20 when not
+ *           given. A drawn character has the picture's own dots, or --bake-density of them a unit of the model at most, for a
+ *           model that is seen from afar or doesn't fit in VDP1 VRAM; satasset says how many it has.
  *           --lamps lights the model from a list of lamps, with the shadows of its own faces (#957, lamps.c).
  *           --level-faces makes the model's levels of detail (#1015), one a count, each of that many faces at most, fewer
  *           than the one before; --level-error is how many dots a level may be off the model on the screen where it takes
@@ -92,7 +98,7 @@
  *    picture. The VDP1 draws a triangle as a quad with C and D at one point, which squashes the character's whole
  *    bottom edge into it, so no triangle of a picture comes out as the picture has it: a textured triangle needs
  *    another to make a quad with (#699, mesh_opt.c), and is refused, saying why, when it has none, or with
- *    --optimize none. A textured face's Kd is not used: the RGB colour mode takes its colours from the character
+ *    --optimize none, unless --bake draws it one. A textured face's Kd is not used: the RGB colour mode takes its colours from the character
  *    alone.
  *
  *    What it writes (the header declares, the C file defines; <SYMBOL> the symbol uppercased):
@@ -257,6 +263,7 @@
 #include "editor.h"
 #include "gltf.h"
 #include "lamps.h"
+#include "mesh_bake.h"
 #include "mesh_doc.h"
 #include "mesh_frames.h"
 #include "mesh_view.h"
@@ -453,6 +460,7 @@ static const char *const mesh_sort_types[] = { "SORT_TYPE_BFR", "SORT_TYPE_MIN",
 #define MESH_FRAMES_MAX 65535
 // How far one frame's texture coordinate may be from another's and be the same: a tool's sixth decimal.
 #define MESH_FRAME_COORD 0.00001
+#define MESH_RADIANS (3.14159265358979323846 / 180.0)
 
 typedef struct {
 	double x, y, z;
@@ -475,6 +483,7 @@ typedef struct {
 	int w, h;
 	uint16_t *words;
 	unsigned char *rgba;  // as it was read, for a caller that shows it (model_run.h), NULL otherwise
+	int baked;            // the picture its baked characters are in, one under another, -1 none
 } Picture;
 
 // A character: a rectangle of a picture, and where its words start in <symbol>_characters.
@@ -541,6 +550,12 @@ typedef struct {
 	int x, y, w, h;
 	int turn, flip;
 } Rectangle;
+
+// A character drawn for a face (--bake): the picture it is in, and where.
+typedef struct {
+	int picture;
+	Rectangle at;
+} Bake;
 
 // A face: its points, A to D, the command table fields it is drawn with, and its sort type.
 typedef struct {
@@ -634,6 +649,10 @@ typedef struct {
 	int optimize;         // a MESH_OPT_ level, --optimize's
 	MaterialOptions optimize_materials;
 	double warp;
+	double bake;          // --bake-bend's sine with --bake, less than 0 without it
+	double bake_density;  // --bake-density's, 0 none
+	Bake *bakes;
+	int bake_count, bake_cap;
 	LookupTable *tables;
 	int table_count, table_cap;
 	uint16_t palette[MESH_BANK_COLORS];
@@ -1140,11 +1159,12 @@ optimize_level(const Model *m, int material)
 	return material_option(&m->optimize_materials, material >= 0 ? m->materials[material].name : NULL, m->optimize);
 }
 
-// Whether a textured face the VDP1 can't draw is told once the faces are what they will be, and not as it is read.
+// Whether a textured face the VDP1 can't draw is told, or its character drawn, once the faces are what they will be, and not
+// as it is read.
 static int
 textures_later(const Model *m)
 {
-	return m->preview || m->decided;
+	return m->preview || m->decided || m->bake >= 0.0;
 }
 
 // Whether --optimize or --optimize-material lets any face be changed. Then the points are numbered again once the faces are
@@ -1320,6 +1340,7 @@ read_picture(Model *m, const Where *at, const char *path, const unsigned char *d
 			pixels[i * RGBA_CHANNELS + 2], pixels[i * RGBA_CHANNELS + 3]);
 	}
 	pic->rgba = NULL;
+	pic->baked = -1;
 	if (m->preview) {
 		size_t bytes = (size_t)w * (size_t)h * RGBA_CHANNELS;
 		pic->rgba = (unsigned char *)malloc(bytes);
@@ -1348,6 +1369,7 @@ mtl_ignored(const char *s)
 
 static int mtl_path(const char *obj, const char *name, char *out);
 static void model_free(Model *m);
+static int character_end(const Model *m, int i);
 
 static int
 read_mtl(Model *m, const char *path)
@@ -2386,16 +2408,169 @@ points_doubles(const Model *m, double **positions, double **normals)
 	return points;
 }
 
-// Whether a textured face can't be drawn, once the triangles are paired: one of them left alone, or a quad whose texture
-// coordinates are no character's. Says so, and 1; a preview marks the face instead.
+// The place of a character drawn for a face of a picture: another's that has the same dots, or a new one under the last. The
+// characters are in one picture, as the ones cut from it are, so they share its lookup tables.
+static Rectangle
+bake_place(Model *m, int picture, const uint16_t *dots, int w, int h)
+{
+	int baked = m->pictures[picture].baked;
+	if (baked < 0) {
+		char name[32];
+		grow((void **)&m->pictures, &m->picture_cap, m->picture_count, sizeof(Picture));
+		baked = m->picture_count++;
+		snprintf(name, sizeof(name), "picture %d, baked", picture);
+		m->pictures[baked] = (Picture){ copy_string(name), MESH_CHAR_WIDTH_MAX, 0, NULL, NULL, -1 };
+		m->pictures[picture].baked = baked;
+	}
+	Picture *to = &m->pictures[baked];
+	size_t row = (size_t)w * sizeof(uint16_t);
+	for (int i = 0; i < m->bake_count; i++) {
+		const Bake *other = &m->bakes[i];
+		int same = other->picture == baked && other->at.w == w && other->at.h == h;
+		for (int y = 0; same && y < h; y++) {
+			same = memcmp(&to->words[(size_t)(other->at.y + y) * (size_t)to->w], &dots[(size_t)y * (size_t)w], row) == 0;
+		}
+		if (same) {
+			return other->at;
+		}
+	}
+	uint16_t *words = (uint16_t *)realloc(to->words, (size_t)(to->h + h) * (size_t)to->w * sizeof(uint16_t));
+	if (!words) {
+		die_memory();
+	}
+	to->words = words;
+	memset(&words[(size_t)to->h * (size_t)to->w], 0, (size_t)h * (size_t)to->w * sizeof(uint16_t));
+	for (int y = 0; y < h; y++) {
+		memcpy(&words[(size_t)(to->h + y) * (size_t)to->w], &dots[(size_t)y * (size_t)w], row);
+	}
+	Rectangle at = { 0, to->h, w, h, 0, 0 };
+	to->h += h;
+	return at;
+}
+
+// Draws a textured face its character (mesh_bake.c), and turns its corners to go round it. 1 when its texture coordinates
+// are outside the picture.
 static int
-texture_problem(Model *m, const char *path, MeshOptFace *face)
+face_bake(Model *m, const char *path, const MeshOptPoints *points, MeshOptFace *face)
+{
+	int picture = m->materials[face->material].picture;
+	int corners = face->count;
+	if (!face->baked) {
+		// A triangle, or a quad of the file: the two triangles the diagonal A C makes.
+		static const int halves[2][MESH_BAKE_HALF] = { { 0, 1, 2 }, { 0, 2, 3 } };
+		for (int h = 0; h < corners - 2; h++) {
+			for (int i = 0; i < MESH_BAKE_HALF; i++) {
+				face->halves[h][i] = halves[h][i];
+				face->half_coords[h][i] = face->coords[halves[h][i]];
+			}
+		}
+	}
+	MeshBakeFace bake;
+	memset(&bake, 0, sizeof(bake));
+	bake.half_count = corners - 2;
+	for (int h = 0; h < bake.half_count; h++) {
+		for (int i = 0; i < MESH_BAKE_HALF; i++) {
+			const Vec2 *t = &m->vt[face->half_coords[h][i]];
+			if (!(t->u >= 0.0 && t->u <= 1.0 && t->v >= 0.0 && t->v <= 1.0)) {
+				Where at = { path, face->source };
+				return fail(&at, "a texture coordinate is outside its picture (0 to 1): --bake doesn't repeat a picture");
+			}
+			bake.halves[h][i] = face->halves[h][i];
+			bake.dots[h][i][0] = t->u * m->pictures[picture].w;
+			bake.dots[h][i][1] = (1.0 - t->v) * m->pictures[picture].h;
+		}
+	}
+	for (int k = 0; k < MESH_CORNERS; k++) {
+		int at = face->corners[k < corners ? k : corners - 1];
+		int next = face->corners[k + 1 < corners ? k + 1 : k + 1 == MESH_CORNERS ? 0 : corners - 1];
+		memcpy(bake.corners[k], points->positions + at * 3, sizeof(bake.corners[k]));
+		for (int f = 0; f <= points->frame_count; f++) {
+			const double *p = f > 0 ? points->frames + (size_t)(f - 1) * (size_t)points->count * 3 : points->positions;
+			double x = p[next * 3] - p[at * 3], y = p[next * 3 + 1] - p[at * 3 + 1], z = p[next * 3 + 2] - p[at * 3 + 2];
+			double length = sqrt(x * x + y * y + z * z);
+			bake.lengths[k] = length > bake.lengths[k] ? length : bake.lengths[k];
+		}
+	}
+	int turn, w, h;
+	mesh_bake_size(&bake, m->bake_density, &turn, &w, &h);
+	mesh_bake_turn(&bake, turn);
+	MeshOptFace old = *face;
+	for (int k = 0; k < corners; k++) {
+		face->corners[k] = old.corners[(k + turn) % corners];
+		face->coords[k] = old.coords[(k + turn) % corners];
+		face->colors[k] = old.colors[(k + turn) % corners];
+	}
+	for (int k = corners; k < MESH_CORNERS; k++) {
+		face->colors[k] = face->colors[corners - 1];
+	}
+	uint16_t *dots = (uint16_t *)malloc((size_t)w * (size_t)h * sizeof(uint16_t));
+	if (!dots) {
+		die_memory();
+	}
+	mesh_bake_dots(&bake, m->pictures[picture].words, m->pictures[picture].w, m->pictures[picture].h, w, h, dots);
+	Rectangle at = bake_place(m, picture, dots, w, h);
+	free(dots);
+	grow((void **)&m->bakes, &m->bake_cap, m->bake_count, sizeof(Bake));
+	m->bakes[m->bake_count++] = (Bake){ m->pictures[picture].baked, at };
+	face->bake = m->bake_count;
+	return 0;
+}
+
+// What --bake drew: how many characters, in how much memory, and how many dots the model's unit has in them.
+static void
+bakes_report(const Model *m, const char *path, const MeshOptPoints *points, const MeshOptFace *faces, int count)
+{
+	long bytes = 0;
+	int drawn = 0, alone = 0;
+	double dots = 0.0, area = 0.0;
+	for (int i = 0; i < m->char_count; i++) {
+		int own = 0;
+		for (int b = 0; !own && b < m->bake_count; b++) {
+			own = m->bakes[b].picture == m->chars[i].picture;
+		}
+		drawn += own;
+		bytes += own ? (long)(character_end(m, i) - m->chars[i].offset) * MESH_CHAR_WORD : 0;
+	}
+	for (int f = 0; f < count; f++) {
+		if (faces[f].bake == 0) {
+			continue;
+		}
+		const Rectangle *at = &m->bakes[faces[f].bake - 1].at;
+		alone += faces[f].count == MESH_TRIANGLE;
+		// The two halves of a triangle's character are as many dots, and one of them is of the model.
+		dots += (double)at->w * at->h / (faces[f].count == MESH_TRIANGLE ? 2.0 : 1.0);
+		for (int t = 1; t + 1 < faces[f].count; t++) {
+			double e[2][3], n[3];
+			for (int k = 0; k < 2; k++) {
+				for (int c = 0; c < 3; c++) {
+					e[k][c] = points->positions[faces[f].corners[t + k] * 3 + c] - points->positions[faces[f].corners[0] * 3 + c];
+				}
+			}
+			for (int c = 0; c < 3; c++) {
+				n[c] = e[0][(c + 1) % 3] * e[1][(c + 2) % 3] - e[0][(c + 2) % 3] * e[1][(c + 1) % 3];
+			}
+			area += sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) / 2.0;
+		}
+	}
+	printf("satasset: %s: %d characters drawn for %d faces, %d of them triangles: %ld bytes, %.3g dots a unit\n", path, drawn,
+		m->bake_count, alone, bytes, area > 0.0 ? sqrt(dots / area) : 0.0);
+}
+
+// Whether a textured face can't be drawn, once the triangles are paired: one of them left alone, or a quad whose texture
+// coordinates are no character's. Says so, and 1; a preview marks the face instead, and --bake draws it a character.
+static int
+texture_problem(Model *m, const char *path, const MeshOptPoints *points, MeshOptFace *face)
 {
 	int alone = face->count == MESH_TRIANGLE;
 	int picture = m->materials[face->material].picture;
 	Rectangle r;
-	if (!alone && texture_rectangle(m, NULL, face->coords, picture, &r) == 0) {
+	if (!alone && !face->baked && texture_rectangle(m, NULL, face->coords, picture, &r) == 0) {
 		return 0;
+	}
+	if (m->bake >= 0.0) {
+		int failed = face_bake(m, path, points, face);
+		face->problem = failed && m->preview;
+		return failed && !m->preview;
 	}
 	if (m->preview) {
 		face->problem = 1;
@@ -2447,13 +2622,13 @@ mesh_optimize(Model *m, const char *path)
 		faces[f].part = f;
 		faces[f].ring = m->ring;
 	}
-	int pairs = mesh_opt_pair(&points, faces, &count, m->warp, rectangle_fits, m);
+	int pairs = mesh_opt_pair(&points, faces, &count, m->warp, m->bake, rectangle_fits, m);
 	if (pairs < 0) {
 		die_memory();
 	}
 	int failed = 0;
 	for (int f = 0; !failed && f < count; f++) {
-		failed = faces[f].textured && texture_problem(m, path, &faces[f]);
+		failed = faces[f].textured && texture_problem(m, path, &points, &faces[f]);
 	}
 	int merged = failed ? 0 : mesh_opt_merge(&points, faces, &count);
 	if (merged < 0) {
@@ -2483,9 +2658,14 @@ mesh_optimize(Model *m, const char *path)
 				continue;
 			}
 			const Material *material = &m->materials[face->material];
+			const Bake *bake = faces[f].bake > 0 ? &m->bakes[faces[f].bake - 1] : NULL;
 			Rectangle r;
-			(void)texture_rectangle(m, NULL, face->vts, material->picture, &r);
-			texture_face(m, face, material->picture, material_option(&m->colors_materials, material->name, m->colors), &r);
+			if (bake) {
+				r = bake->at;
+			} else {
+				(void)texture_rectangle(m, NULL, face->vts, material->picture, &r);
+			}
+			texture_face(m, face, bake ? bake->picture : material->picture, material_option(&m->colors_materials, material->name, m->colors), &r);
 			for (int k = 0; k < MESH_CORNERS; k++) {
 				faces[f].corners[k] = face->corners[k];
 				faces[f].coords[k] = face->vts[(k + r.turn) % MESH_CORNERS];
@@ -2500,6 +2680,9 @@ mesh_optimize(Model *m, const char *path)
 	if (!failed) {
 		printf("satasset: %s: %d VDP1 commands from %d faces: %d pairs of triangles, %d faces merged into others\n",
 			path, count, m->face_count, pairs, merged);
+		if (m->bake_count > 0) {
+			bakes_report(m, path, &points, faces, count);
+		}
 		m->face_count = count;
 		if (changes_asked(m)) {
 			points_renumber(m);
@@ -2879,6 +3062,7 @@ frames_read(Model *m, const char *const *paths, int frames, GltfPose *pose)
 			other.optimize_materials = m->optimize_materials;
 			other.preview = m->preview;
 			other.decided = m->decided;
+			other.bake = m->bake;
 			n = &other;
 			if (pose) {
 				pose->frame = f;
@@ -4209,6 +4393,7 @@ model_free(Model *m)
 		free(m->pictures[i].rgba);
 	}
 	free(m->pictures);
+	free(m->bakes);
 	for (int i = 0; i < m->char_count; i++) {
 		free(m->chars[i].dots);
 	}
@@ -5050,6 +5235,9 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	int colors = -1;
 	int optimize = -1;
 	double warp = -1.0;
+	int bake = 0;
+	double bake_bend = -1.0;
+	double bake_density = -1.0;
 	int level_faces[MESH_LEVELS_MAX];
 	int level_faces_count = 0;
 	double level_error = -1.0;
@@ -5120,6 +5308,21 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 				why = "is given once";
 			} else if (parse_number(argv[++i], &warp) || warp < 0.0) {
 				why = "is a number of pixels, 0 or more";
+			}
+		} else if (strcmp(argv[i], "--bake") == 0) {
+			why = bake ? "is given once" : NULL;
+			bake = 1;
+		} else if (strcmp(argv[i], "--bake-bend") == 0 && i + 1 < argc) {
+			if (bake_bend >= 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &bake_bend) || !(bake_bend >= 0.0 && bake_bend < 90.0)) {
+				why = "is a number of degrees, 0 or more and less than 90";
+			}
+		} else if (strcmp(argv[i], "--bake-density") == 0 && i + 1 < argc) {
+			if (bake_density >= 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &bake_density) || !(bake_density > 0.0)) {
+				why = "is a number of dots, more than 0";
 			}
 		} else if (strcmp(argv[i], "--level-faces") == 0 && i + 1 < argc) {
 			why = level_faces_count > 0 ? "is given once" : option_counts(argv[++i], level_faces, &level_faces_count);
@@ -5197,6 +5400,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			|| strcmp(argv[i], sort_materials.option) == 0 || strcmp(argv[i], "--colors") == 0
 			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
 			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0
+			|| strcmp(argv[i], "--bake-bend") == 0 || strcmp(argv[i], "--bake-density") == 0
 			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--level-faces") == 0
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
@@ -5207,6 +5411,10 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			why = "lacks its arguments";
 		} else {
 			why = "is not an option of " MODEL_FORMAT;
+		}
+		if (!why && i + 1 >= argc && !bake && (bake_bend >= 0.0 || bake_density >= 0.0)) {
+			option = bake_bend >= 0.0 ? "--bake-bend" : "--bake-density";
+			why = "is for the characters --bake draws";
 		}
 		if (!why && i + 1 >= argc && level_error >= 0.0 && level_faces_count == 0) {
 			option = "--level-error";
@@ -5231,7 +5439,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -5260,6 +5468,8 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	m.optimize = optimize >= 0 ? optimize : MESH_OPT_MERGE;
 	m.optimize_materials = optimize_materials;
 	m.warp = warp >= 0.0 ? warp : MESH_OPT_WARP;
+	m.bake = bake ? sin((bake_bend >= 0.0 ? bake_bend : MESH_OPT_BAKE_BEND) * MESH_RADIANS) : -1.0;
+	m.bake_density = bake_density > 0.0 ? bake_density : 0.0;
 	m.frame_bytes = frame_bits == 8 ? 1 : 2;
 	m.frame_normals = frame_normals >= 0 ? frame_normals : MESH_FRAME_NORMALS_ALL;
 	m.preview = ask && ask->preview;
@@ -5395,8 +5605,9 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	}
 	long vram = (long)characters_words(&m) * MESH_CHAR_WORD + (long)m.gouraud_count * MESH_GOURAUD_BYTES;
 	if (!failed && vram > MESH_VDP1_VRAM_SIZE) {
-		fprintf(stderr, "satasset: %s: the characters%s take %ld bytes, more than VDP1 VRAM's %d\n", input,
-			m.gouraud_count > 0 ? " and Gouraud tables" : "", vram, MESH_VDP1_VRAM_SIZE);
+		fprintf(stderr, "satasset: %s: the characters%s take %ld bytes, more than VDP1 VRAM's %d%s\n", input,
+			m.gouraud_count > 0 ? " and Gouraud tables" : "", vram, MESH_VDP1_VRAM_SIZE,
+			m.bake_count > 0 ? ": --bake-density gives the drawn ones fewer dots" : "");
 		failed = 1;
 	}
 	if (!failed && run) {

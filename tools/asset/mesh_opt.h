@@ -3,9 +3,10 @@
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters. For model.c,
  *                  which reads the model and writes the mesh (mesh_opt.c says the rules and their limits).
- *    Version:      0.3.0
+ *    Version:      0.4.0
  *    Created:      24-12-2026
- *    Modified:     26-12-2026 (0.3.0: which faces a face was made of, for the model editor, #1049)
+ *    Modified:     29-12-2026 (0.4.0: pairs whose character is drawn for them, --bake, #699)
+ *                  26-12-2026 (0.3.0: which faces a face was made of, for the model editor, #1049)
  *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
  */
@@ -24,6 +25,9 @@
 
 // The most a textured pair's picture may move from where its two triangles put it, in dots of the picture (--warp).
 #define MESH_OPT_WARP 0.5
+
+// The most degrees two textured triangles may be bent by to be one quad with a character of its own (--bake-bend).
+#define MESH_OPT_BAKE_BEND 20.0
 
 // Why a triangle has no partner, the farthest any of its neighbours got: model.c says it of a textured one.
 typedef enum {
@@ -66,6 +70,10 @@ typedef struct {
 	int part;                // its place in ring, which goes round the faces one was made of: ring[part] is the next one's,
 	int *ring;               // the caller's, each its own to begin with. NULL when nobody asks
 	int problem;             // the caller's
+	int baked;               // a pair whose texture coordinates are no rectangle's: its character is to be drawn (mesh_bake.c),
+	int halves[2][3];        // from its two triangles: the corners each has, and its own texture coordinates there
+	int half_coords[2][3];
+	int bake;                // the caller's
 
 	int merged;              // the paired faces it is made of
 	int removed;
@@ -78,10 +86,11 @@ typedef struct {
 // Whether four texture coordinates, going round a quad, are the corners of a rectangle the VDP1 draws.
 typedef int (*MeshOptRectangle)(const void *context, const MeshOptFace *quad);
 
-// Pairs the triangles that may; the faces stay in the order of the first one of each pair. Returns the pairs made, -1 with
-// no memory.
-int mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, double warp, MeshOptRectangle rectangle,
-	const void *context);
+// Pairs the triangles that may; the faces stay in the order of the first one of each pair. bake is the sine two textured
+// triangles whose picture is no rectangle may be bent by to be paired as well, less than 0 for none. Returns the pairs made,
+// -1 with no memory.
+int mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, double warp, double bake,
+	MeshOptRectangle rectangle, const void *context);
 
 // Merges the flat faces that may, up to the limit mesh_opt.c states. Returns the faces it took away, -1 with no memory.
 int mesh_opt_merge(const MeshOptPoints *points, MeshOptFace *faces, int *count);

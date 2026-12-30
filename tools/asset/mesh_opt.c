@@ -2,9 +2,10 @@
  *    Name:         mesh_opt.c
  *    Description:  A model in fewer VDP1 commands (#699): pairs of triangles into quads, adjacent flat quads of one plane
  *                  into larger ones, and the faces in an order whose neighbours share points and characters.
- *    Version:      0.4.0
+ *    Version:      0.5.0
  *    Created:      24-12-2026
- *    Modified:     27-12-2026 (0.4.0: which faces a face was made of, #1049)
+ *    Modified:     29-12-2026 (0.5.0: pairs whose character is drawn for them, --bake, #699)
+ *                  27-12-2026 (0.4.0: which faces a face was made of, #1049)
  *                  26-12-2026 (0.3.0: a pair in every frame of an animated model, #1047)
  *                  24-12-2026 (0.2.0: the corners' colours, #957)
  *    Author:       Sebastian Toyos
@@ -35,6 +36,13 @@
  *    Of the pairs that may be, the ones whose quad is nearest a rectangle go first, then the ones whose triangles have the
  *    fewest others, then the ones nearest in the file. A textured triangle has one candidate at most, the one across the
  *    diagonal of its rectangle, so if a model's can all pair, they do.
+ *
+ *    Pairs that are baked (--bake). When a quad has a character of its own, drawn from the picture for it (mesh_bake.c), its
+ *    texture coordinates may be anything, and so may each triangle's on the edge they share. Two textured triangles that make
+ *    no pair by the rules above then make one when their planes are within the limit given, MESH_OPT_BAKE_BEND degrees by default,
+ *    and the rules of the corners' turns and colours hold. The model's shape is what is given up: the VDP1 draws one flat quad
+ *    where there was a fold. The pairs of the rules above are made first, so what was cut from the picture still is. Then
+ *    the least bent go first, in MESH_OPT_BEND_STEPS steps of the limit, and in a step the nearest to a rectangle.
  *
  *    Merges. Two flat faces, of one colour, the same on every corner of both, and not textured, go together when they are of one material, share an
  *    edge as above, their outline without the corners that lie on a straight line (within MESH_OPT_STRAIGHT of its
@@ -72,6 +80,9 @@
 #define MESH_OPT_MERGED 16
 // The steps a quad's shape is compared in: under them two shapes are as good.
 #define MESH_OPT_SHAPE_STEPS 256.0
+// The steps the bend of a baked pair is compared in, and where their shapes start: after every other pair's.
+#define MESH_OPT_BEND_STEPS 5
+#define MESH_OPT_BAKED_SHAPE 65536
 // The corners of two quads less the shared edge's.
 #define MESH_OPT_UNION (2 * MESH_OPT_CORNERS - 2)
 
@@ -271,16 +282,19 @@ texels_of(const MeshOptPoints *points, const MeshOptFace *t, Vector e)
 }
 
 // The pair of triangle a across its edge k with b, whose edge j is the same one: the quad, a's corners from its first with
-// b's other corner put in the edge, and its shape, 0 for a rectangle. Returns 0, or why it can't be.
+// b's other corner put in the edge, and its shape, 0 for a rectangle. bake is the sine a pair to be baked may be bent by, less
+// than 0 for one that isn't. Returns 0, or why it can't be.
 static int
-pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOptFace *b, int j, double warp,
+pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOptFace *b, int j, double warp, double bake,
 	MeshOptRectangle rectangle, const void *context, MeshOptFace *quad, int *shape, MeshOptReason *why, double *moved)
 {
 	Vector na = area_of(points, a->corners, 3);
 	Vector nb = area_of(points, b->corners, 3);
 	double sine = length(cross(direction(na), direction(nb)));
 	*why = MESH_OPT_BENT;
-	if (!(dot(na, nb) > 0.0) || !(sine <= MESH_OPT_BEND)) {
+	// A limit under the other pairs' would leave out flat ones, whose planes are as far as their coordinates' rounding.
+	double bend = bake > MESH_OPT_BEND ? bake : MESH_OPT_BEND;
+	if (!(dot(na, nb) > 0.0) || !(sine <= bend)) {
 		return 1;
 	}
 	*quad = *a;
@@ -299,6 +313,14 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 			quad->corners[quad->count++] = b->corners[(j + 2) % 3];
 		}
 	}
+	quad->baked = bake >= 0.0;
+	for (int i = 0; quad->baked && i < 3; i++) {
+		// In the quad, a's corners after its edge's start are one place on, and b's other corner is in that place.
+		quad->halves[0][i] = i + (i > k);
+		quad->half_coords[0][i] = a->coords[i];
+		quad->halves[1][i] = i == j ? (k + 2) % MESH_OPT_CORNERS : i == (j + 1) % 3 ? k : k + 1;
+		quad->half_coords[1][i] = b->coords[i];
+	}
 	*why = MESH_OPT_CONCAVE;
 	if (quad->corners[0] == quad->corners[2] || quad->corners[1] == quad->corners[3] || !convex(points, quad->corners, 4)) {
 		return 1;
@@ -313,7 +335,7 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 			return 1;
 		}
 	}
-	if (a->textured) {
+	if (a->textured && !quad->baked) {
 		*why = MESH_OPT_NO_RECTANGLE;
 		if (!rectangle(context, quad)) {
 			return 1;
@@ -349,22 +371,26 @@ pair_make(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOp
 		sum += cosine * cosine;
 	}
 	*shape = (int)floor(sum * MESH_OPT_SHAPE_STEPS + 0.5);
+	if (quad->baked) {
+		int step = (int)floor(sine / bend * MESH_OPT_BEND_STEPS);
+		*shape += MESH_OPT_BAKED_SHAPE + step * (int)(MESH_OPT_CORNERS * MESH_OPT_SHAPE_STEPS + 1.0);
+	}
 	return 0;
 }
 
 // The pair in every frame of an animated model: its shape and its picture's move are the worst of them.
 static int
 pair_frames(const MeshOptPoints *points, const MeshOptFace *a, int k, const MeshOptFace *b, int j, double warp,
-	MeshOptRectangle rectangle, const void *context, MeshOptFace *quad, int *shape, MeshOptReason *why, double *moved)
+	double bake, MeshOptRectangle rectangle, const void *context, MeshOptFace *quad, int *shape, MeshOptReason *why, double *moved)
 {
-	int failed = pair_make(points, a, k, b, j, warp, rectangle, context, quad, shape, why, moved);
+	int failed = pair_make(points, a, k, b, j, warp, bake, rectangle, context, quad, shape, why, moved);
 	for (int f = 0; !failed && f < points->frame_count; f++) {
 		MeshOptPoints frame = *points;
 		frame.positions = points->frames + (size_t)f * (size_t)points->count * 3;
 		double frame_moved = 0.0;
 		int frame_shape = 0;
 		MeshOptFace same;
-		failed = pair_make(&frame, a, k, b, j, warp, rectangle, context, &same, &frame_shape, why, &frame_moved);
+		failed = pair_make(&frame, a, k, b, j, warp, bake, rectangle, context, &same, &frame_shape, why, &frame_moved);
 		*moved = failed || frame_moved > *moved ? frame_moved : *moved;
 		*shape = frame_shape > *shape ? frame_shape : *shape;
 	}
@@ -540,8 +566,8 @@ pairs_take(MeshOptFace *faces, int count, Candidates *list, int *partners)
 }
 
 int
-mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, double warp, MeshOptRectangle rectangle,
-	const void *context)
+mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, double warp, double bake,
+	MeshOptRectangle rectangle, const void *context)
 {
 	Around around;
 	if (around_make(&around, points, faces, *count)) {
@@ -575,7 +601,10 @@ mesh_opt_pair(const MeshOptPoints *points, MeshOptFace *faces, int *count, doubl
 				int shape;
 				// The one of the two that lets it move more decides.
 				double own_a = a->limit < 0.0 ? warp : a->limit, own_b = b->limit < 0.0 ? warp : b->limit;
-				if (pair_frames(points, a, k, b, j, own_a > own_b ? own_a : own_b, rectangle, context, &quad, &shape, &why, &moved)) {
+				double own = own_a > own_b ? own_a : own_b;
+				if (pair_frames(points, a, k, b, j, own, -1.0, rectangle, context, &quad, &shape, &why, &moved)
+					&& (!a->textured || bake < 0.0
+						|| pair_frames(points, a, k, b, j, own, bake, rectangle, context, &quad, &shape, &why, &moved))) {
 					if (why > a->reason || (why == MESH_OPT_WARPED && why == a->reason && moved < a->warp)) {
 						a->reason = why;
 						a->warp = moved;
