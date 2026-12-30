@@ -7,9 +7,10 @@
  *                  VT_CONTROL_NO_END, the lists have no draw end command and every run must time out. Built with
  *                  VT_PARTS it is the second disc (#524): parts.c's cases, the same timed run, and the dots each
  *                  case left in the frame buffer.
- *    Version:      0.2.0
+ *    Version:      0.2.1
  *    Created:      03-12-2026
- *    Modified:     18-12-2026 (0.2.0: the second disc, #524; the first one's program is the same),
+ *    Modified:     30-12-2026 (0.2.1: each repeat's poll loop starts at another point of a pass, #1258),
+ *                  18-12-2026 (0.2.0: the second disc, #524; the first one's program is the same),
  *                  17-12-2026 (0.1.1: FRC set and read by the disc's own two byte accesses, the loop the console ran,
  *                  not cpu_frt_count_get's masked ones since #837)
  *    Author:       Sebastian Toyos
@@ -22,6 +23,10 @@
 #if VT_PARTS
 #include "parts.h"
 #endif
+
+// The delay's turns between one repeat's start and the next's: with 1 the three stay too near one another (SCL_ENTER1
+// 176 of 173), with 2 every row passes in five placements of the loop (the least margin 21 cycles).
+#define VT_REPEAT_DELAY_TURNS	2U
 
 #ifndef VT_CONTROL_NO_END
 #define VT_CONTROL_NO_END	0
@@ -351,7 +356,10 @@ _textures_make(void)
 
 // One run: FRC from 0, the PTMR write, then reads of FRC, COPR (a timeline's run only) and EDSR until CEF is 1. The
 // ticks are the FRC read just before the EDSR read that saw CEF: the draw end came between the read before it and
-// that one, so a run is known to within one pass of the loop (the reads it makes say how long a pass is).
+// that one, so a run is known to within one pass of the loop (the reads it makes say how long a pass is). The repeats
+// start their loop at different points of a pass, r turns of a delay apart: started all alike, the three see the draw
+// end at the same point of a pass and the least of them can be a whole pass late, which by where the code fell was
+// past sdk/tests/vdp1_timing.py's limit in one row or another (on chevoz: POLY64_MON 176 of 173, or SCL_ENTER1 192).
 static void
 _run(uint32_t k, uint32_t r, int32_t timeline)
 {
@@ -367,6 +375,8 @@ _run(uint32_t k, uint32_t r, int32_t timeline)
 
 	_frc_zero();
 	vdp1_ioregs->ptmr = PTMR_PLOT;
+	for (volatile uint32_t i = 0; i < (r * VT_REPEAT_DELAY_TURNS); i++) {
+	}
 
 	for (;;) {
 		const uint16_t frc = _frc_get();
