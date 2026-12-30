@@ -2,9 +2,9 @@
 """
 Name:         satsym_order.py
 Description:  Checks satsym order (#703) on a map and a trace made here, whose fewest misses are known by arithmetic.
-Version:      0.1.0
+Version:      0.2.0
 Created:      24-12-2026
-Modified:     24-12-2026
+Modified:     29-12-2026 (0.2.0: the slave's traces, their weights, overlays and purges)
 Author:       Sebastian Toyos
 
     py tools/tests/satsym_order.py <satsym>
@@ -16,6 +16,10 @@ hold 4 of them: least recently used and in turn, every line misses every time ro
 
 The counter-checks: with --functions 4 the fifth stays where it was; a trace of data at the same addresses as the
 functions' code moves with them; and a map with the functions together already gives as many misses as the order.
+
+The slave's: each trace runs in a cache of its own, so the same trace given as the master's and the slave's misses as
+much in each; a weight of N is the same as the trace N times. A purge empties the cache: with one a turn every line
+misses every turn however the functions lie. An overlay's functions move within its section, and go to its own file.
 """
 
 import re
@@ -104,6 +108,45 @@ def main():
 		heap = [0x06080000 + i * APART for i in range(HOT)]
 		_, misses, _ = run(satsym, folder, apart, loop(at)[:SIZE // 4] + loop(heap, 1))
 		check("data of no function stays where it is", [m[1] for m in misses], [HOT * lines * TURNS] * 2)
+
+		(folder / "s.trace").write_bytes(struct.pack(f">{len(loop(at))}I", *loop(at)))
+		slave = ("--slave", str(folder / "s.trace"))
+		_, misses, _ = run(satsym, folder, apart, loop(at), *slave)
+		check("the slave's trace has a cache of its own", misses, [(HOT * lines * TURNS, 0)] * 2 + [(HOT * lines, 0)] * 2)
+		heap_slave = ("--slave", str(folder / "h.trace"))
+		(folder / "h.trace").write_bytes(struct.pack(f">{len(loop(heap, 1))}I", *loop(heap, 1)))
+		weighted = run(satsym, folder, apart, loop(at), *heap_slave, "--slave-weight", "3")[2]
+		thrice = run(satsym, folder, apart, loop(at), str(folder / "h.trace"), str(folder / "h.trace"),
+			str(folder / "h.trace"))[2]
+		check("a slave's weight of 3 is its trace 3 times", weighted == thrice and weighted != "", True)
+
+		purged = [w for _ in range(TURNS) for w in [2, *[a + o for a in at for o in range(0, SIZE, 4)]]]
+		_, misses, _ = run(satsym, folder, apart, purged)
+		check("a purge a turn: every line misses every turn, however they lie", misses,
+			[(HOT * lines * TURNS, 0)] * 2)
+
+		region = 0x06080000
+		there = [region + i * APART for i in range(HOT)]
+		cold_there = [(f"cold{i}_{k}", a + (k + 1) * SIZE, SIZE) for i, a in enumerate(there) for k in range(APART // SIZE - 1)]
+		both = map_text([*zip(NAMES, at, [SIZE] * HOT), *cold]) + "".join(
+			f" .overlay.{ovl}.text.{name}\n                0x{a:08x}  0x{size:x} a.o\n"
+			for ovl in ("ALPHA", "BETA") for name, a, size in [*zip(NAMES, there, [SIZE] * HOT), *cold_there])
+		(folder / "a.order").unlink(missing_ok=True)
+		r, misses, order = run(satsym, folder, both, loop(there), "--overlay", "ALPHA", str(folder / "a.order"))
+		check("an overlay's functions: apart every turn, together once", misses,
+			[(HOT * lines * TURNS, 0), (HOT * lines, 0)])
+		overlay = (folder / "a.order").read_text(encoding="utf-8") if (folder / "a.order").is_file() else ""
+		check("its file has its functions alone",
+			sorted(re.findall(r"^  \*\(\.overlay\.ALPHA(\.text\..*)\)$", overlay, re.M)), sorted(WRITTEN))
+		check("no line of its file is a statement", "{" in overlay, False)
+		check("the program's file names none of them", ".overlay." in order, False)
+		_, misses, _ = run(satsym, folder, both, loop(at) + loop(there))
+		check("control: with no --overlay the region's addresses stay", misses,
+			[(2 * HOT * lines * TURNS, 0), (HOT * lines + HOT * lines * TURNS, 0)])
+		check("two overlays of one region can't both have run", run(satsym, folder, both, loop(there), "--overlay",
+			"ALPHA", str(folder / "a.order"), "--overlay", "BETA", str(folder / "b.order"))[0].returncode, 1)
+		check("an overlay that isn't there", run(satsym, folder, both, loop(there), "--overlay", "GAMMA",
+			str(folder / "g.order"))[0].returncode, 1)
 
 		check("a trace that isn't whole longwords", (folder / "odd").write_bytes(b"12345") and
 			subprocess.run([satsym, "order", str(folder / "p.map"), str(folder / "odd"), "--out", str(folder / "x")],

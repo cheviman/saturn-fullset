@@ -2,12 +2,13 @@
  *    Name:         order.c
  *    Description:  satsym order: the functions a frame runs, in the order that misses the SH-2's cache least by a trace
  *                  of the frame (#703), as a section ordering file for ld.
- *    Version:      0.1.0
+ *    Version:      0.2.0
  *    Created:      24-12-2026
- *    Modified:     24-12-2026
+ *    Modified:     29-12-2026 (0.2.0: the slave's traces, the overlays' functions and the caches' purges)
  *    Author:       Sebastian Toyos
  *
- *    satsym order <program.map> <trace>... --out <file> [--functions <n>] [--steps <n>] [--starts <n>]
+ *    satsym order <program.map> <trace>... --out <file> [--slave <trace>]... [--overlay <NAME> <file>]...
+ *        [--master-weight <n>] [--slave-weight <n>] [--functions <n>] [--steps <n>] [--starts <n>]
  *
  *    The map is the one ld wrote for the program the trace is of. GCC gives each function a section of its own
  *    (-ffunction-sections, with LTO too), and the map has each one's name, address and size, which is all that is
@@ -15,7 +16,21 @@
  *
  *    A trace is what one SH-2 read through its cache, in order: big-endian longwords, each the address of a longword,
  *    with bit 0 set for data and clear for an instruction fetch (sdk/tests/function_order.py writes them, from the
- *    emulator). An access to a function's section moves with it; the rest stay where they are.
+ *    emulator). A longword of 2 is a purge of the whole cache (CCR's CP, SH7604 hardware manual, 8.4.6): the lines
+ *    are gone from then on. An access to a function's section moves with it; the rest stay where they are. The traces
+ *    given alone are the master's, --slave's the slave's: each SH-2 has a cache of its own, so each trace is run in a
+ *    cache of its own, from empty.
+ *
+ *    One order serves both CPUs, since a function lies at one address. What is made least is the sum of every trace's
+ *    misses, each CPU's times its weight (1 and 1: a miss brings the same line by the same bus on either). Where the
+ *    two CPUs want different orders, the weights say which one the frame waits for: a program whose slave is the late
+ *    one gives --slave-weight 4, say. The misses printed are each trace's own, unweighted, so what one CPU pays for
+ *    the other is seen.
+ *
+ *    --overlay names an overlay (saturn_add_overlay) that was in its region all through the traces, and the file its
+ *    functions' order goes to, for that saturn_add_overlay's FUNCTION_ORDER. An overlay's functions stay in its
+ *    section, the program's in .text. Two overlays of one region can't be in at once, and naming both is an error;
+ *    the functions of the others aren't known, and their accesses stay where they are.
  *
  *    The cache is simulated whole: 4 KB in 64 sets of 4 lines of 16 bytes, the least recently used line replaced,
  *    code and data together (SH7604 hardware manual, section 8). A write that misses brings no line in (8.4.2), so
@@ -41,10 +56,18 @@
 #define SECTION_ALIGN		4u
 
 #define SECTION_PREFIX		".text."
+// An overlay's (saturn.cmake's --prefix-alloc-sections): .overlay.<NAME>.text.<function>
+#define OVERLAY_PREFIX		".overlay."
 #define MAP_START		"Linker script and memory map"
 
 #define ACCESS_DATA		1u
+#define ACCESS_PURGE		2u
 #define FIXED			UINT32_MAX
+#define PURGE			(UINT32_MAX - 1u)
+
+// The program and its overlays: the groups a function's section moves within. A program has few regions (#1119).
+#define GROUPS_MAX		17u
+#define PREFIX_SIZE		32u
 
 // 40 functions are 98 % of what libmic3d's frames read; a program of its own with more says so. 6000 steps from each
 // start: past them a start gains under 1 % more.
@@ -57,8 +80,16 @@ typedef struct section {
 	uint32_t address;
 	uint32_t size;
 	uint32_t uses;
+	uint32_t group;		// 0 the program, 1 on the overlays
 	bool aligned;		// a fill before it: it asked for more than SECTION_ALIGN
 } section_t;
+
+typedef struct group {
+	char prefix[PREFIX_SIZE];	// its sections' names begin with it
+	const char *name;		// the overlay's, NULL for the program
+	const char *out;		// its order's file
+	uint32_t start;			// where its first function's section is
+} group_t;
 
 typedef struct access {
 	uint32_t section;	// or FIXED
@@ -70,12 +101,15 @@ typedef struct trace {
 	const char *path;
 	access_t *accesses;
 	size_t count;
+	bool slave;
+	uint32_t weight;
 } trace_t;
 
 typedef struct order {
 	section_t *sections;
 	uint32_t section_count;
-	uint32_t start;		// where the first function's section is
+	group_t groups[GROUPS_MAX];
+	uint32_t group_count;
 	trace_t *traces;
 	uint32_t trace_count;
 	uint32_t *bases;	// each section's address in the order being tried
@@ -83,7 +117,8 @@ typedef struct order {
 
 void order_usage(void)
 {
-	fprintf(stderr, "       satsym order <map> <trace>... --out <file> [--functions <n>] [--steps <n>] [--starts <n>]\n");
+	fprintf(stderr, "       satsym order <map> <trace>... --out <file> [--slave <trace>]... [--overlay <NAME> <file>]...\n"
+		"           [--master-weight <n>] [--slave-weight <n>] [--functions <n>] [--steps <n>] [--starts <n>]\n");
 }
 
 static bool file_read(const char *path, uint8_t **out, size_t *size)
@@ -136,8 +171,19 @@ static int section_compare(const void *a, const void *b)
 	return x->address < y->address ? -1 : x->address > y->address;
 }
 
-// The input sections .text.<function> of the link. A line of the map is " .text.<name> <address> <size> <object>", the
-// numbers on the next one when the name is long. The ones the link left out are before MAP_START.
+// The group whose sections' names begin as name does, or group_count.
+static uint32_t group_of(const order_t *order, const char *name)
+{
+	uint32_t g = 0;
+
+	while (g < order->group_count && strncmp(name, order->groups[g].prefix, strlen(order->groups[g].prefix)) != 0)
+		g++;
+	return g;
+}
+
+// The input sections .text.<function> of the link, and the named overlays' .overlay.<NAME>.text.<function>. A line of
+// the map is " <section> <address> <size> <object>", the numbers on the next one when the name is long. The ones the
+// link left out are before MAP_START.
 static bool map_read(const char *path, order_t *order)
 {
 	uint8_t *text;
@@ -168,7 +214,9 @@ static bool map_read(const char *path, order_t *order)
 			filled = true;
 			continue;
 		}
-		if (strncmp(at, " " SECTION_PREFIX, strlen(" " SECTION_PREFIX)) != 0) {
+		const uint32_t group = at[0] == ' ' ? group_of(order, at + 1) : order->group_count;
+
+		if (group == order->group_count) {
 			// Any other input section ends what the fill was for
 			if (at[0] == ' ' && (at[1] == '.' || at[1] == '*'))
 				filled = false;
@@ -201,6 +249,7 @@ static bool map_read(const char *path, order_t *order)
 		section->address = (uint32_t)address;
 		section->size = (uint32_t)bytes;
 		section->uses = 0;
+		section->group = group;
 		section->aligned = filled;
 		order->section_count++;
 		filled = false;
@@ -212,7 +261,28 @@ static bool map_read(const char *path, order_t *order)
 		return false;
 	}
 	qsort(order->sections, order->section_count, sizeof(section_t), section_compare);
-	order->start = order->sections[0].address;
+	for (uint32_t g = 0; g < order->group_count; g++)
+		order->groups[g].start = FIXED;
+	for (uint32_t i = 0; i < order->section_count; i++) {
+		const section_t *s = &order->sections[i];
+		group_t *g = &order->groups[s->group];
+
+		if (g->start == FIXED)
+			g->start = s->address;
+		// Two overlays of one region lie on each other: only one was in.
+		if (i > 0 && s->address - order->sections[i - 1].address < order->sections[i - 1].size) {
+			fprintf(stderr, "satsym: error: %s: %s and %s are at the same addresses: two overlays of one region "
+				"aren't in at once, name the one the traces ran\n", path, order->sections[i - 1].name, s->name);
+			return false;
+		}
+	}
+	for (uint32_t g = 1; g < order->group_count; g++) {
+		if (order->groups[g].start == FIXED) {
+			fprintf(stderr, "satsym: error: %s has no %s section: no overlay %s of this program, or it has no function\n",
+				path, order->groups[g].prefix, order->groups[g].name);
+			return false;
+		}
+	}
 	return true;
 nomem:
 	fprintf(stderr, "satsym: error: no memory for %s\n", path);
@@ -264,11 +334,11 @@ static bool trace_read(order_t *order, trace_t *trace, const char *path)
 		access_t *access = &trace->accesses[i];
 
 		access->data = (word & ACCESS_DATA) != 0;
-		access->section = section_find(order, address);
+		access->section = (word & ACCESS_PURGE) != 0 ? PURGE : section_find(order, address);
 		access->offset = address;
-		if (access->section != FIXED) {
+		if (access->section != FIXED && access->section != PURGE) {
 			access->offset -= order->sections[access->section].address;
-			order->sections[access->section].uses++;
+			order->sections[access->section].uses += trace->weight;
 		}
 	}
 	free(bytes);
@@ -285,6 +355,12 @@ static void misses_count(const order_t *order, const trace_t *trace, uint32_t *f
 
 	for (size_t i = 0; i < trace->count; i++) {
 		const access_t *access = &trace->accesses[i];
+
+		if (access->section == PURGE) {
+			memset(held, 0, sizeof(held));
+			continue;
+		}
+
 		const uint32_t base = access->section == FIXED ? 0 : order->bases[access->section];
 		const uint32_t line = (base + access->offset) >> CACHE_LINE_SHIFT;
 		const uint32_t set = line % CACHE_SETS;
@@ -317,7 +393,7 @@ static uint64_t misses_total(const order_t *order)
 		uint32_t reads;
 
 		misses_count(order, &order->traces[t], &fetches, &reads);
-		total += (uint64_t)fetches + reads;
+		total += ((uint64_t)fetches + reads) * order->traces[t].weight;
 	}
 	return total;
 }
@@ -335,11 +411,16 @@ static uint32_t chance_below(uint32_t limit)
 
 static void order_lay(order_t *order, const uint32_t *list, uint32_t count)
 {
-	uint32_t at = order->start;
+	uint32_t at[GROUPS_MAX];
 
+	for (uint32_t g = 0; g < order->group_count; g++)
+		at[g] = order->groups[g].start;
+	// The list's functions of each group follow each other from the group's start, whatever lies between them in it.
 	for (uint32_t i = 0; i < count; i++) {
-		order->bases[list[i]] = at;
-		at += (order->sections[list[i]].size + SECTION_ALIGN - 1) & ~(SECTION_ALIGN - 1);
+		const section_t *section = &order->sections[list[i]];
+
+		order->bases[list[i]] = at[section->group];
+		at[section->group] += (section->size + SECTION_ALIGN - 1) & ~(SECTION_ALIGN - 1);
 	}
 }
 
@@ -403,40 +484,55 @@ static size_t name_stem(const order_t *order, const section_t *section)
 
 	while (stem > 0 && section->name[stem - 1] >= '0' && section->name[stem - 1] <= '9')
 		stem--;
-	if (section->name[stem] == '\0' || stem <= strlen(SECTION_PREFIX) || section->name[stem - 1] != '.')
+	if (section->name[stem] == '\0' || stem <= strlen(order->groups[section->group].prefix)
+		|| section->name[stem - 1] != '.')
 		return 0;
 	for (uint32_t i = 0; i < order->section_count; i++)
 		same += strncmp(order->sections[i].name, section->name, stem) == 0;
 	return same == 1 ? stem : 0;
 }
 
-static bool order_write(const order_t *order, const char *path, const uint32_t *list, uint32_t count)
+static void pattern_write(const order_t *order, FILE *f, const section_t *section)
 {
+	const size_t stem = name_stem(order, section);
+
+	if (stem > 0)
+		fprintf(f, "  *(%.*s*)\n", (int)stem, section->name);
+	else
+		fprintf(f, "  *(%s)\n", section->name);
+}
+
+// The program's order is a section ordering file for ld's .text; an overlay's is the lines saturn.cmake puts in its
+// overlay's section, before the rest of its .text.
+static bool order_write(const order_t *order, uint32_t group, const uint32_t *list, uint32_t count)
+{
+	const char *path = order->groups[group].out;
 	FILE *f = fopen(path, "wb");
+	uint32_t written = 0;
 	bool ok;
 
 	if (f == NULL) {
 		fprintf(stderr, "satsym: error: cannot write %s\n", path);
 		return false;
 	}
-	// .text first: it begins with the program's entry, at the address the disc's boot jumps to
 	fprintf(f, "/* Written by satsym order from a trace of the program (#703): make it again, don't edit it. */\n");
-	fprintf(f, ".text :\n{\n  *(.text)\n");
+	// .text first: it begins with the program's entry, at the address the disc's boot jumps to
+	if (group == 0)
+		fprintf(f, ".text :\n{\n  *(.text)\n");
 	for (uint32_t i = 0; i < count; i++) {
-		const section_t *section = &order->sections[list[i]];
-		const size_t stem = name_stem(order, section);
-
-		if (stem > 0)
-			fprintf(f, "  *(%.*s*)\n", (int)stem, section->name);
-		else
-			fprintf(f, "  *(%s)\n", section->name);
+		if (order->sections[list[i]].group == group) {
+			pattern_write(order, f, &order->sections[list[i]]);
+			written++;
+		}
 	}
-	fprintf(f, "}\n");
+	if (group == 0)
+		fprintf(f, "}\n");
 	ok = ferror(f) == 0;
 	if (fclose(f) != 0 || !ok) {
 		fprintf(stderr, "satsym: error: cannot write %s\n", path);
 		return false;
 	}
+	printf("%" PRIu32 " functions in %s\n", written, path);
 	return true;
 }
 
@@ -458,8 +554,8 @@ static void misses_print(const order_t *order, const char *what)
 		uint32_t reads;
 
 		misses_count(order, &order->traces[t], &fetches, &reads);
-		printf("%s  %s: %" PRIu32 " fetches and %" PRIu32 " reads miss, of %zu\n", what, order->traces[t].path, fetches,
-			reads, order->traces[t].count);
+		printf("%s  %s%s: %" PRIu32 " fetches and %" PRIu32 " reads miss, of %zu\n", what, order->traces[t].path,
+			order->traces[t].slave ? " (slave)" : "", fetches, reads, order->traces[t].count);
 	}
 }
 
@@ -468,6 +564,8 @@ int order_command(int argc, char **argv)
 	order_t order = { 0 };
 	const char *map = NULL;
 	const char *out = NULL;
+	uint32_t master_weight = 1;
+	uint32_t slave_weight = 1;
 	uint32_t functions = DEFAULT_FUNCTIONS;
 	uint32_t steps = DEFAULT_STEPS;
 	uint32_t starts = DEFAULT_STARTS;
@@ -482,9 +580,12 @@ int order_command(int argc, char **argv)
 	order.traces = calloc((size_t)argc + 1, sizeof(trace_t));
 	if (order.traces == NULL)
 		goto nomem;
+	snprintf(order.groups[0].prefix, PREFIX_SIZE, "%s", SECTION_PREFIX);
+	order.group_count = 1;
 	for (int i = 0; i < argc; i++) {
 		uint32_t *number = strcmp(argv[i], "--functions") == 0 ? &functions : strcmp(argv[i], "--steps") == 0 ? &steps :
-			strcmp(argv[i], "--starts") == 0 ? &starts : NULL;
+			strcmp(argv[i], "--starts") == 0 ? &starts : strcmp(argv[i], "--master-weight") == 0 ? &master_weight :
+			strcmp(argv[i], "--slave-weight") == 0 ? &slave_weight : NULL;
 
 		if (number != NULL || strcmp(argv[i], "--out") == 0) {
 			if (i + 1 >= argc || (number != NULL && !number_parse(argv[i + 1], number)))
@@ -492,6 +593,21 @@ int order_command(int argc, char **argv)
 			if (number == NULL)
 				out = argv[i + 1];
 			i++;
+		} else if (strcmp(argv[i], "--slave") == 0) {
+			if (i + 1 >= argc)
+				goto wrong;
+			order.traces[order.trace_count].slave = true;
+			order.traces[order.trace_count++].path = argv[++i];
+		} else if (strcmp(argv[i], "--overlay") == 0) {
+			group_t *g = &order.groups[order.group_count];
+
+			if (i + 2 >= argc || order.group_count == GROUPS_MAX
+				|| snprintf(g->prefix, PREFIX_SIZE, OVERLAY_PREFIX "%s" SECTION_PREFIX, argv[i + 1]) >= (int)PREFIX_SIZE)
+				goto wrong;
+			g->name = argv[i + 1];
+			g->out = argv[i + 2];
+			order.group_count++;
+			i += 2;
 		} else if (argv[i][0] == '-') {
 			goto wrong;
 		} else if (map == NULL) {
@@ -502,6 +618,9 @@ int order_command(int argc, char **argv)
 	}
 	if (map == NULL || out == NULL || order.trace_count == 0)
 		goto wrong;
+	order.groups[0].out = out;
+	for (uint32_t t = 0; t < order.trace_count; t++)
+		order.traces[t].weight = order.traces[t].slave ? slave_weight : master_weight;
 
 	if (!map_read(map, &order))
 		goto done;
@@ -547,9 +666,10 @@ int order_command(int argc, char **argv)
 		order.bases[i] = order.sections[i].address;
 	order_lay(&order, best, count);
 	misses_print(&order, "ordered  ");
-	if (!order_write(&order, out, best, count))
-		goto done;
-	printf("%" PRIu32 " functions in %s\n", count, out);
+	for (uint32_t g = 0; g < order.group_count; g++) {
+		if (!order_write(&order, g, best, count))
+			goto done;
+	}
 	code = 0;
 	goto done;
 

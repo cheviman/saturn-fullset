@@ -10,10 +10,12 @@
 #               whose two overlays and program each have libmic3d, its control, and two programs for the resident size. And
 #               overlays of C or C++ and assembly (#1167). And libjanus's gamemath in the overlays (#1172): a disc that
 #               draws with it there, its reference, one whose resident code needs it too, and one with two overlays that do. And the
-# slave's cache purged by the load (#1201), and its control.
-# Version:      0.8.0
+# slave's cache purged by the load (#1201), and its control. And an overlay that includes the headers of its program's
+# assets (#1217). And overlays that define what runs before a load, which must not link (#1218),
+# or C++'s operator new or delete (#1219).
+# Version:      0.11.0
 # Created:      21-12-2026
-# Modified:     29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
+# Modified:     29-12-2026 (0.11.0: C++'s operator new and delete, #1219); 29-12-2026 (0.10.0: what an overlay can't define, #1218); 29-12-2026 (0.9.0: the headers of the program's assets, #1217); 29-12-2026 (0.8.0: the slave's purge, #1201); 29-12-2026 (0.7.0: gamemath in the overlays, #1172); 29-12-2026 (0.6.0: C or C++ and assembly, #1167); 29-12-2026 (0.5.0: a library in the overlays, #1155); 28-12-2026 (0.4.0: several regions, #1119); 26-12-2026 (0.3.0: overlays in C++, #1058); 21-12-2026 (0.2.0: overlay_background, #908); 21-12-2026
 # Author:       Sebastian Toyos
 
 # A project outside sdk/, as a game is (tests/lwram_sections is the same): SATURN_SDK is the repository's sdk/ folder.
@@ -219,9 +221,79 @@ saturn_add_disc(overlay_math_two
 target_compile_definitions(overlay_math_two PRIVATE OVERLAY_TEST_TWO)
 target_compile_options(overlay_math_two PRIVATE "-idirafter${SATURN_JANUS_STAGE}/include/mic3d")
 
+# An overlay that includes the headers of its program's assets (#1217), one of each call that makes one. The sources are
+# copies in the build's folder, made once, which overlay.py changes.
+set(_assets "${CMAKE_CURRENT_BINARY_DIR}/assets_src")
+foreach(_file IN ITEMS "assets_rock.obj:rock.obj" "assets_rock.obj:rockfile.obj" "../../samples/effects/coin.wav:coin.wav"
+		"../jobs_collect/add.dsp:add.dsp")
+	string(REPLACE ":" ";" _file "${_file}")
+	list(GET _file 0 _from)
+	list(GET _file 1 _to)
+	if(NOT EXISTS "${_assets}/${_to}")
+		configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${_from}" "${_assets}/${_to}.first" COPYONLY)
+		file(RENAME "${_assets}/${_to}.first" "${_assets}/${_to}")
+	endif()
+endforeach()
+saturn_add_overlay(overlay_assets ASSETS SOURCES assets_ovl.c)
+saturn_asset_file(_rockfile "${_assets}/rockfile.obj" FORMAT mesh NAME ROCK.BIN SYMBOL rockfile)
+saturn_add_disc(overlay_assets
+	SOURCES assets_main.c
+	LIBRARIES mic3d
+	FILES "${_rockfile}"
+	OVERLAY_REGION HIGH 0x1000
+	IP_TITLE "SATURN-FULLSET OVERLAY ASSETS")
+saturn_add_asset(overlay_assets "${_assets}/rock.obj" FORMAT mesh)
+saturn_add_asset(overlay_assets "${_assets}/coin.wav" FORMAT qoa)
+saturn_add_button_art(overlay_assets STYLES fill)
+saturn_add_dsp_program(overlay_assets "${_assets}/add.dsp")
+
+# An overlay that defines what runs before it is loaded (#1218) must not link, each name in a program of its own; in an
+# overlay of C and assembly, and in one with a library, too. Their control, overlay_start_ok, has the names as its own
+# (static) or only calls them, and links.
+set(_start_programs "")
+foreach(_fault IN ITEMS user_init user_early_init main sys_start malloc watch_progress mixed lib ok)
+	set(_program overlay_start_${_fault})
+	set(_sources start_overlay.c)
+	set(_libraries "")
+	if(_fault STREQUAL "mixed")
+		list(APPEND _sources start_asm.sx)
+	elseif(_fault STREQUAL "lib")
+		set(_libraries LIBRARIES layer2d)
+	endif()
+	saturn_add_overlay(${_program} START SOURCES ${_sources} ${_libraries})
+	saturn_add_program(${_program}
+		SOURCES start_main.c
+		OVERLAY_REGION LOW 0x2000)
+	string(TOUPPER "${_fault}" _define)
+	target_compile_definitions(${_program} PRIVATE START_${_define})
+	list(APPEND _start_programs ${_program})
+endforeach()
+
+# C++'s global operator new and delete (#1219): an overlay that defines one of them must not link, each replaceable form
+# in a program of its own. Their control, overlay_operator_ok, with a library in its overlay too, uses them all and has a
+# class with its own, and links.
+set(_operator_programs "")
+foreach(_form IN ITEMS new new_array new_nothrow new_array_nothrow new_aligned new_array_aligned new_aligned_nothrow
+		new_array_aligned_nothrow delete delete_array delete_sized delete_array_sized delete_nothrow delete_array_nothrow
+		delete_aligned delete_array_aligned delete_sized_aligned delete_array_sized_aligned delete_aligned_nothrow
+		delete_array_aligned_nothrow ok)
+	set(_program overlay_operator_${_form})
+	set(_libraries "")
+	if(_form STREQUAL "ok")
+		set(_libraries LIBRARIES layer2d)
+	endif()
+	saturn_add_overlay(${_program} START SOURCES operator_overlay.cpp ${_libraries})
+	saturn_add_program(${_program}
+		SOURCES operator_main.cpp
+		OVERLAY_REGION LOW 0x2000)
+	string(TOUPPER "${_form}" _define)
+	target_compile_definitions(${_program} PRIVATE OPERATOR_${_define})
+	list(APPEND _operator_programs ${_program})
+endforeach()
+
 # A program alone has no IP.BIN to give its stacks (saturn.cmake): saturn_add_disc's defaults.
 foreach(_program IN ITEMS overlay_too_big overlay_big_fits overlay_cross overlay_cross_regions
-		overlay_cross_within ${_cxx_big})
+		overlay_cross_within ${_cxx_big} ${_start_programs} ${_operator_programs})
 	target_link_options(${_program} PRIVATE
 		"-Wl,--defsym=___master_stack=0x06004000" "-Wl,--defsym=___master_stack_end=0x06001E00"
 		"-Wl,--defsym=___slave_stack=0x06001E00" "-Wl,--defsym=___slave_stack_end=0x06000E00")
