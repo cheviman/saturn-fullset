@@ -31,7 +31,8 @@
  *                         [--sort <type>] [--sort-material <material> <type>]...
  *                         [--colors <mode>] [--colors-material <material> <mode>]...
  *                         [--optimize <level>] [--optimize-material <material> <level>]... [--warp <dots>]
- *                         [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>]
+ *                         [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--occlusion <distance>]
+ *                         [--level-faces <count>[,<count>]...] [--level-error <dots>]
  *                         [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16]
  *                         [--frame-normals all|points|faces|none] [--view <file>] [--fixed]
  *                         [--decisions <file> | --no-decisions]
@@ -58,6 +59,8 @@
  *           given. A drawn character has the picture's own dots, or --bake-density of them a unit of the model at most, for a
  *           model that is seen from afar or doesn't fit in VDP1 VRAM; satasset says how many it has.
  *           --lamps lights the model from a list of lamps, with the shadows of its own faces (#957, lamps.c).
+ *           --occlusion darkens the ambient of --lamps' list on each corner by how much of the model stands round it, up to
+ *           <distance>, in the model's own units (#1247, lamps.c): the corners of a room and the foot of a column.
  *           --level-faces makes the model's levels of detail (#1015), one a count, each of that many faces at most, fewer
  *           than the one before; --level-error is how many dots a level may be off the model on the screen where it takes
  *           its place, 1 when not given.
@@ -2011,7 +2014,9 @@ face_lamps(const Model *m, const Lamps *lamps, const LampWall *walls, int wall_c
 		for (int c = 0; c < 3 && length > 0.0; c++) {
 			normal[c] /= length;
 		}
-		lamps_light(lamps, walls, wall_count, f, at[k], centre, normal, without, light[k]);
+		if (lamps_light(lamps, walls, wall_count, f, at[k], centre, normal, flat, without, light[k])) {
+			die_memory();
+		}
 	}
 }
 
@@ -5229,6 +5234,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	}
 	const char *depfile = NULL;
 	const char *lamps_path = NULL;
+	double occlusion = 0.0;
 	const char *decisions_path = NULL;
 	int no_decisions = 0;
 	int sort = -1;
@@ -5279,6 +5285,12 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		} else if (strcmp(argv[i], "--lamps") == 0 && i + 1 < argc) {
 			why = lamps_path ? "is given once" : NULL;
 			lamps_path = argv[++i];
+		} else if (strcmp(argv[i], "--occlusion") == 0 && i + 1 < argc) {
+			if (occlusion > 0.0) {
+				why = "is given once";
+			} else if (parse_number(argv[++i], &occlusion) || !(occlusion > 0.0)) {
+				why = "takes a distance, more than 0";
+			}
 		} else if (strcmp(argv[i], "--decisions") == 0 && i + 1 < argc) {
 			why = decisions_path || no_decisions ? "is given once, or --no-decisions" : NULL;
 			decisions_path = argv[++i];
@@ -5401,7 +5413,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 			|| strcmp(argv[i], colors_materials.option) == 0 || strcmp(argv[i], "--optimize") == 0
 			|| strcmp(argv[i], optimize_materials.option) == 0 || strcmp(argv[i], "--warp") == 0
 			|| strcmp(argv[i], "--bake-bend") == 0 || strcmp(argv[i], "--bake-density") == 0
-			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--level-faces") == 0
+			|| strcmp(argv[i], "--lamps") == 0 || strcmp(argv[i], "--occlusion") == 0 || strcmp(argv[i], "--level-faces") == 0
 			|| strcmp(argv[i], "--level-error") == 0 || strcmp(argv[i], "--frame") == 0
 			|| strcmp(argv[i], "--animation") == 0 || strcmp(argv[i], "--animation-frames") == 0
 			|| strcmp(argv[i], "--frame-bits") == 0 || strcmp(argv[i], "--frame-normals") == 0
@@ -5415,6 +5427,10 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		if (!why && i + 1 >= argc && !bake && (bake_bend >= 0.0 || bake_density >= 0.0)) {
 			option = bake_bend >= 0.0 ? "--bake-bend" : "--bake-density";
 			why = "is for the characters --bake draws";
+		}
+		if (!why && i + 1 >= argc && occlusion > 0.0 && !lamps_path) {
+			option = "--occlusion";
+			why = "darkens the ambient of --lamps' list";
 		}
 		if (!why && i + 1 >= argc && level_error >= 0.0 && level_faces_count == 0) {
 			option = "--level-error";
@@ -5439,7 +5455,7 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 		}
 		if (why) {
 			fprintf(stderr, "satasset: '%s' %s\n", option, why);
-			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
+			fprintf(stderr, "usage: satasset %s <input.obj|input.gltf|input.glb|input.dae> <output.c> <output.h> <symbol> [--depfile <path>] [--sort <type>] [--sort-material <material> <type>]... [--colors <mode>] [--colors-material <material> <mode>]... [--optimize <level>] [--optimize-material <material> <level>]... [--warp <pixels>] [--bake] [--bake-bend <degrees>] [--bake-density <dots>] [--lamps <file>] [--occlusion <distance>] [--level-faces <count>[,<count>]...] [--level-error <dots>] [--frame <file>]... [--animation <name>] [--animation-frames <count>] [--frame-bits 8|16] [--frame-normals all|points|faces|none] [--view <file>] [--fixed] [--decisions <file> | --no-decisions] [--costs <file.json>] [--sheet <file.png>] [--max-faces <count>] [--max-ms <ms>]\n", MODEL_FORMAT);
 			fprintf(stderr, "       <type>: SORT_TYPE_BFR, SORT_TYPE_MIN, SORT_TYPE_MAX or SORT_TYPE_CENTER\n");
 			fprintf(stderr, "       <mode>: rgb, 16 or 256\n");
 			fprintf(stderr, "       <level>: none, pair or merge\n");
@@ -5541,6 +5557,13 @@ convert(int argc, char **argv, const ModelRunAsk *ask)
 	if (!failed && lamps_path) {
 		add_dep(&m, lamps_path);
 		failed = lamps_read(lamps_path, &lamps);
+		if (!failed && occlusion > 0.0) {
+			lamps.occlude = occlusion;
+			if (!(lamps.ambient[0] + lamps.ambient[1] + lamps.ambient[2] > 0.0)) {
+				fprintf(stderr, "satasset: %s: --occlusion darkens the ambient, and the list gives none\n", lamps_path);
+				failed = 1;
+			}
+		}
 		if (!failed) {
 			faces_lamps(&m, &lamps);
 		}

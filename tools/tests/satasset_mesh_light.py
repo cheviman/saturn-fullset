@@ -1,10 +1,11 @@
 """
     Name:         satasset_mesh_light.py
     Description:  The test of the light a model carries (#957), which satasset_mesh.py runs: a glTF's COLOR_0 and the lamps
-                  of --lamps, in the Gouraud tables of its faces, entry by entry; and the lookup tables of a group of lamps.
-    Version:      0.2.0
+                  of --lamps, in the Gouraud tables of its faces, entry by entry; the lookup tables of a group of lamps; and the ambient
+                  that --occlusion darkens.
+    Version:      0.3.0
     Created:      24-12-2026
-    Modified:     24-12-2026 (0.2.0: the groups of lamps whose light changes, #1010)
+    Modified:     30-12-2026 (0.3.0: --occlusion, #1247)
     Author:       Sebastian Toyos
 
     The reference is the model and the lamps themselves, worked out here: what a corner's colour must be, by the VDP1's
@@ -390,10 +391,105 @@ def _textured(text):
 	return [t == "true" for t in re.findall(r"\.use_texture = (true|false)", text)]
 
 
+def _corners(c, name, points, faces, options, lamps, normals=None):
+	"""Converts faces lit by lamps, one face a face, and returns each one's corners' places and colour words."""
+	c.put(name + ".txt", lamps)
+	source = c.c.obj(name, points, faces, normals)
+	if c.c.convert(name, source, ("--lamps", name + ".txt", "--optimize", "none", *options)) is None:
+		return None
+	got, _ = read(c.text(name + ".c"), name)
+	return [(corners, [tuple(b + e - 16 for b, e in zip(base, table[k] if table else (16, 16, 16))) for k in range(4)])
+		for corners, _, base, table, _ in got]
+
+
+# The ambient and the distance of the occlusion's cases: the corners' rays reach the walls within 4 units of them, and
+# nothing else of the models is within 6 of a corner it isn't beside.
+OCCLUDED_AMBIENT = 0.8
+OCCLUDED_DISTANCE = 6
+
+
+def _occlusion(c):
+	"""--occlusion (#1247): the ambient of a corner is times the part of the half sphere over it that is open, which the
+	walls round it give by their shape: all of it on a floor alone and on a corner with nothing within reach, half beside
+	one wall that goes past it, a quarter where two walls meet a floor."""
+	lit = "ambient {0} {0} {0}\n".format(OCCLUDED_AMBIENT)
+	option = ("--occlusion", str(OCCLUDED_DISTANCE))
+	word = lambda open_: tuple(int(math.floor(255 * v * math.floor(OCCLUDED_AMBIENT * open_ * 255 + 0.5) / 255 + 0.5)) >> 3
+		for v in optimize.COLORS["green"])
+	quad = lambda *p: ("green", p, None)
+
+	def check(name, points, faces, open_of):
+		got = _corners(c, name, points, faces, option, lit)
+		plain = _corners(c, name + "p", points, faces, (), lit)
+		if got is None or plain is None:
+			return
+		bad = []
+		for n, ((corners, colors), (_, before)) in enumerate(zip(got, plain, strict=True)):
+			for k, place in enumerate(corners):
+				open_ = open_of[n][points.index(place)]
+				if colors[k] != word(open_):
+					bad.append(f"face {n} at {place}: {colors[k]}, want {word(open_)} ({open_} open)")
+				if before[k] != word(1):
+					bad.append(f"face {n} at {place} without --occlusion: {before[k]}")
+		if bad:
+			c.fails.append(f"{name} (mesh occlusion): {len(bad)} wrong: {bad[:3]}")
+
+	# An open floor of four squares: nothing is over any corner, and the bytes are those without the option.
+	points = [(float(x), 0.0, float(z)) for z in (0, 4, 8) for x in (0, 4, 8)]
+	faces = [quad(a, a + 3, a + 4, a + 1) for a in (0, 1, 3, 4)]
+	check("oflat", points, faces, [{p: 1 for p in range(9)}] * 4)
+	if c.text("oflat.c").replace("oflat", "oflatp").replace("OFLAT", "OFLATP") != c.text("oflatp.c"):
+		c.fails.append("oflat (mesh occlusion): an open floor's bytes aren't those without the option")
+
+	# A corner of two walls: a floor of two squares against one wall of two that goes past them both ways.
+	points = [(0.0, 0.0, -8.0), (0.0, 0.0, 0.0), (0.0, 0.0, 8.0), (8.0, 0.0, -8.0), (8.0, 0.0, 0.0), (8.0, 0.0, 8.0),
+		(0.0, 0.0, -16.0), (0.0, 0.0, 16.0), (0.0, 8.0, -16.0), (0.0, 8.0, 0.0), (0.0, 8.0, 16.0)]
+	faces = [quad(0, 1, 4, 3), quad(1, 2, 5, 4), quad(6, 8, 9, 1), quad(1, 9, 10, 7)]
+	floor = {0: .5, 1: .5, 2: .5, 3: 1, 4: 1, 5: 1}
+	wall = {1: .5, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1}
+	check("otwo", points, faces, [floor, floor, wall, wall])
+
+	# A corner of three: a floor in the corner of two walls, each wider or taller than what it meets.
+	points = [(0.0, 0.0, 0.0), (0.0, 0.0, 8.0), (8.0, 0.0, 8.0), (8.0, 0.0, 0.0), (0.0, 8.0, 0.0), (0.0, 8.0, 16.0),
+		(0.0, 0.0, 16.0), (16.0, 0.0, 0.0), (16.0, 16.0, 0.0), (0.0, 16.0, 0.0)]
+	faces = [quad(0, 1, 2, 3), quad(0, 4, 5, 6), quad(0, 7, 8, 9)]
+	check("othree", points, faces, [{0: .25, 1: .5, 2: 1, 3: .5}, {0: .25, 4: .5, 5: 1, 6: 1}, {0: .25, 7: 1, 8: 1, 9: 1}])
+	# The control: the walls' corner taken for open is seen.
+	got = _corners(c, "othree", points, faces, option, lit)
+	if got and got[0][1][0] == word(.5):
+		c.fails.append("othree (mesh occlusion): the control, half for a quarter, wasn't seen")
+	# Nothing within a distance this short: the bytes without the option.
+	_corners(c, "onear", points, faces, ("--occlusion", "0.001"), lit)
+	_corners(c, "onearp", points, faces, (), lit)
+	if c.text("onear.c").replace("onear", "onearp").replace("ONEAR", "ONEARP") != c.text("onearp.c"):
+		c.fails.append("onear (mesh occlusion): a distance that reaches nothing changes the bytes")
+
+	# A cube seen from outside, its normals out through each corner, which lean off every face they are on: nothing
+	# stands round a convex body, so its bytes are those without the option.
+	points = [(float(x), float(y), float(z)) for x in (0, 4) for y in (0, 4) for z in (0, 4)]
+	normals = [tuple((v - 2) / 2 / math.sqrt(3) for v in p) for p in points]
+	faces = [quad(*q) for q in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))]
+	_corners(c, "ocube", points, faces, option, lit, normals)
+	_corners(c, "ocubep", points, faces, (), lit, normals)
+	if c.text("ocube.c").replace("ocube", "ocubep").replace("OCUBE", "OCUBEP") != c.text("ocubep.c"):
+		c.fails.append("ocube (mesh occlusion): a convex body with smooth normals is darkened")
+
+	source = c.c.obj("orefused", points, faces)
+	c.put("black.txt", "lamp 0 8 0 1 1 1 9\n")
+	c.c.refuse("oblack", source, "gives none", ("--lamps", "black.txt", "--occlusion", "4"))
+	for name, options, says in (("onolamps", ("--occlusion", "4"), "darkens the ambient of --lamps' list"),
+			("ozero", ("--lamps", "black.txt", "--occlusion", "0"), "takes a distance"),
+			("otwice", ("--lamps", "black.txt", "--occlusion", "1", "--occlusion", "2"), "is given once")):
+		r = c.c.convert(name, source, options, 2)
+		if r is not None and says not in r.stderr:
+			c.fails.append(f"{name} (mesh occlusion): refused saying {r.stderr.strip()!r}, not {says!r}")
+
+
 def check(run, tmp):
 	"""satasset_mesh.py's hook, as satasset_mesh_optimize.check. The mesh for the disc is sdk/tests/asset_disc's."""
 	c = Lights(run, tmp)
 	_colored(c)
 	_lamps(c)
 	_groups(c)
+	_occlusion(c)
 	return c.fails
