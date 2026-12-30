@@ -2,9 +2,9 @@
 # Description:  Makes a library linked into an overlay the overlay's own (#1155): the global names its object got from
 #               the libraries become local to it. Run by saturn_add_overlay's build with cmake -P, on an overlay with
 #               LIBRARIES.
-# Version:      0.2.0
+# Version:      0.2.1
 # Created:      29-12-2026
-# Modified:     29-12-2026 (0.2.0: WEAK, gamemath in an overlay, #1172); 29-12-2026
+# Modified:     30-12-2026 (0.2.1: the policies are set, so if() has IN_LIST on every CMake from 3.21, #1172); 29-12-2026 (0.2.0: WEAK, gamemath in an overlay, #1172); 29-12-2026
 # Author:       Sebastian Toyos
 
 # In:  OBJECT, the overlay's one object, from ld -r of OWN and the libraries; OWN, the same ld -r of the overlay's
@@ -17,6 +17,9 @@
 # the resident code's calls would go into the region. Every global that OBJECT defines and OWN doesn't is a library's,
 # and becomes local: the overlay's own calls stay with its copy, and nothing outside sees it. The sources' names stay
 # global, since the resident code calls them. What the object only refers to stays undefined, for the program's link.
+
+# A script run with -P has no policies set, and CMake before 4.0 then doesn't know if()'s IN_LIST (CMP0057).
+cmake_minimum_required(VERSION 3.21)
 
 foreach(_var IN ITEMS OBJECT OWN OVERLAY PROGRAM NM OBJCOPY)
 	if(NOT DEFINED ${_var} OR "${${_var}}" STREQUAL "")
